@@ -90,11 +90,13 @@ TEST(ParserUnknownInput, UnknownDirectiveIsNamedOnce) {
     EXPECT_EQ(count(warnings, "unknown directive .fooo is ignored"), 1u) << warnings;
 }
 
+// .TITLE is not supported; of .MEASURE the program evaluates the TRAN lines it
+// reads, and a line of another analysis is named with its text
 TEST(ParserUnknownInput, UnsupportedDirectivesAreNamed) {
     const std::string warnings = parse_warnings(
-        "t\nV1 in 0 1\nR1 in 0 1k\n.title another title\n.measure tran x max v(in)\n.end\n");
+        "t\nV1 in 0 1\nR1 in 0 1k\n.title another title\n.measure dc x max v(in)\n.end\n");
     EXPECT_EQ(count(warnings, ".title is not supported and is ignored"), 1u) << warnings;
-    EXPECT_EQ(count(warnings, ".measure is not supported and is ignored"), 1u) << warnings;
+    EXPECT_EQ(count(warnings, ".measure dc x max v(in) is not evaluated"), 1u) << warnings;
 }
 
 TEST(ParserUnknownInput, DirectivesOfThePreprocessorAndEndGiveNoWarning) {
