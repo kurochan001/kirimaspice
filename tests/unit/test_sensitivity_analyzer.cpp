@@ -57,7 +57,7 @@ R2 out 0 1000
     auto sens_result = sens_analyzer.analyze(solution);
 
     ASSERT_TRUE(sens_result.success) << sens_result.error_message;
-    ASSERT_EQ(sens_result.sensitivities.size(), 2);  // R1, R2
+    ASSERT_EQ(sens_result.sensitivities.size(), 3);  // V1, R1, R2
 
     // Find R1 sensitivity
     auto it_r1 = std::find_if(sens_result.sensitivities.begin(),
@@ -127,7 +127,7 @@ R2 out 0 1000
     auto sens_result = sens_analyzer.analyze(solution);
 
     ASSERT_TRUE(sens_result.success);
-    ASSERT_EQ(sens_result.sensitivities.size(), 2);
+    ASSERT_EQ(sens_result.sensitivities.size(), 3);  // V1, R1, R2
 
     // Central difference should give more accurate results
     auto it_r1 = std::find_if(sens_result.sensitivities.begin(),
@@ -142,11 +142,12 @@ R2 out 0 1000
     EXPECT_NEAR(it_r1->normalized_sensitivity, -0.5, 1e-4);
 }
 
-TEST(SensitivityAnalyzer, UnbalancedDivider_HigherSensitivityOnSmallerResistor) {
+TEST(SensitivityAnalyzer, UnbalancedDivider_ResistorsHaveEqualImportance) {
     // Circuit with 9:1 ratio
     // V1 (1V) -- R1 (900Ω) -- Vout -- R2 (100Ω) -- GND
     // Expected: Vout = 0.1V
-    // R2 has higher relative importance (smaller denominator)
+    // Vout = V1 R2 / (R1 + R2): the normalized sensitivity is 1 to V1,
+    // -R1/(R1+R2) = -0.9 to R1 and +R1/(R1+R2) = +0.9 to R2
 
     std::string netlist = R"(Unbalanced Divider
 V1 in 0 DC 1.0
@@ -180,12 +181,13 @@ R2 out 0 100
     ASSERT_TRUE(sens_result.success);
 
     // Results should be sorted by relative importance (descending)
-    ASSERT_EQ(sens_result.sensitivities.size(), 2);
+    ASSERT_EQ(sens_result.sensitivities.size(), 3);  // V1, R1, R2
 
-    // R2 should have higher relative importance
-    EXPECT_EQ(sens_result.sensitivities[0].device_name, "R2");
-    EXPECT_GT(sens_result.sensitivities[0].relative_importance,
-              sens_result.sensitivities[1].relative_importance);
+    // V1 first, then the two resistors, equal in importance
+    EXPECT_EQ(sens_result.sensitivities[0].device_name, "V1");
+    EXPECT_NEAR(sens_result.sensitivities[0].relative_importance, 1.0, 1e-9);
+    EXPECT_NEAR(sens_result.sensitivities[1].relative_importance, 0.9, 1e-9);
+    EXPECT_NEAR(sens_result.sensitivities[2].relative_importance, 0.9, 1e-9);
 }
 
 // ========== Sensitivity Analysis: Get/Set Parameter ==========
@@ -356,8 +358,8 @@ C1 out 0 1u
     auto sens_result = sens_analyzer.analyze(solution);
 
     ASSERT_TRUE(sens_result.success);
-    // Should have 2 parameters: R1 resistance, C1 capacitance
-    EXPECT_EQ(sens_result.sensitivities.size(), 2);
+    // Should have 3 rows: V1, R1 resistance, C1 capacitance
+    EXPECT_EQ(sens_result.sensitivities.size(), 3);
 
     // Find capacitance sensitivity
     auto it_c = std::find_if(sens_result.sensitivities.begin(),
@@ -411,8 +413,8 @@ L1 out 0 1m
     auto sens_result = sens_analyzer.analyze(solution);
 
     ASSERT_TRUE(sens_result.success);
-    // Should have 2 parameters: R1 resistance, L1 inductance
-    EXPECT_EQ(sens_result.sensitivities.size(), 2);
+    // Should have 3 rows: V1, R1 resistance, L1 inductance
+    EXPECT_EQ(sens_result.sensitivities.size(), 3);
 
     // Find inductance sensitivity
     auto it_l = std::find_if(sens_result.sensitivities.begin(),
@@ -472,8 +474,8 @@ C1 out 0 1u
     auto sens_result = sens_analyzer.analyze(solution);
 
     ASSERT_TRUE(sens_result.success);
-    // Should have 4 parameters: R1, L1, R2, C1
-    EXPECT_EQ(sens_result.sensitivities.size(), 4);
+    // Should have 5 rows: V1, R1, L1, R2, C1
+    EXPECT_EQ(sens_result.sensitivities.size(), 5);
 
     // Verify R1 sensitivity is negative (increasing R1 decreases Vout)
     auto it_r1 = std::find_if(sens_result.sensitivities.begin(),
