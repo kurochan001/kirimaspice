@@ -40,10 +40,10 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `ngspice -b circuit.cir` | `build/kirimaspice circuit.cir` |
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`、または `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
 | `.control` のブロックの中の解析をその順で、そこの `noise`、`pz`、`sens` | `op`、`dc`、`tran`、`ac` はプログラムの順で、種類ごとに 1 回実行する。`noise` と `sens` は `.NOISE`、`.SENS` の行で書く。`pz` は[ライブラリ](ARCHITECTURE.ja.md#ライブラリにあるほかの解析)で |
-| `plot`、`meas`、`wrdata`（`print` は、その前の解析の `.PRINT` の表に信号を出す） | raw ファイルを [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読む。AC の結果は必ず `<base>_ac.csv` にある |
+| `plot`、`wrdata`（`print` は、その前の解析の `.PRINT` の表に信号を出す。`meas tran` は `.MEASURE TRAN` として読む） | raw ファイルを [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読む。AC の結果は必ず `<base>_ac.csv` にある |
 
 プログラムはバッチでだけ動きます。表示するのは、動作点、DC スイープの要約、それぞれの解析の後の `.PRINT DC`、
-`.PRINT TRAN`、`.PRINT AC` の表、`.TF`、`.SENS`、`.NOISE` の結果です。`.PRINT AC` のない AC 解析では
+`.PRINT TRAN`、`.PRINT AC` の表、`.TF`、`.SENS`、`.NOISE` の結果、`.MEASURE TRAN` の測定です。`.PRINT AC` のない AC 解析では
 何も表示しません。スイープの値は raw ファイルにあります。それぞれの解析が何を表示し、何を書くかは
 [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#プログラムが解析を選ぶ仕組み)にあります。
 
@@ -54,6 +54,13 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 - [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TF`、`.SENS`、`.TRAN`、`.AC`、
   `.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` のブロックの `op`、`dc`、`tran`、`ac` のコマンドで、
   順はプログラムのものです。
+- [ ] **`.MEASURE` は `TRAN` だけで、プログラムが読む形式だけです。** `TRIG`/`TARG`、`FIND ... AT`、
+  `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG` を、ngspice-45.2 と同じ形で表示します。
+  `.MEASURE DC` と `AC`、`PARAM`、`DERIV`、`WHEN` の右辺の信号は、警告で名指しして評価しません。値は
+  kirimaspice 自身の時刻の点、つまり固定の `tstep` から求めます。0.693147 ms の RC の遅延は、10 µs の刻みで
+  0.692693 ms になりました。時刻の点で終わる区間では、ngspice-45.2 の `MAX` と `MIN` はその点を含めず、`AVG` も
+  違います。kirimaspice は波形そのものの値を出します。`TD`、`FROM`、`TO` ちょうどの交差は、ここでは数え、
+  ngspice-45.2 では数えませんでした（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **`.SENS` は表を表示します。** ngspice-45.2 は、バッチモードでは `.SENS` について何も表示せず、
   パラメーターごとのベクトルを raw ファイルに書きます。kirimaspice は、出力ごとに、パラメーターの値と感度の表を
   表示し、ファイルは書きません。行のあるパラメーターは ngspice より少なく、1 行に複数の出力を書け、AC の形式は
@@ -64,9 +71,9 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
   | 状態 | ディレクティブ |
   | --- | --- |
-  | 実行する | `.OP`、`.DC`、`.TF`、`.SENS`、`.TRAN`、`.AC`、`.NOISE`、`.FOUR`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
+  | 実行する | `.OP`、`.DC`、`.TF`、`.SENS`、`.TRAN`、`.AC`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
   | 読むが使わない | `.PZ`、`.DISTO`、`.MC`、`.WCASE`、`.OPTIMIZE`、`.PORT` |
-  | 無視する | `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
+  | 無視する | 下の `TRAN` の形式以外の `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
 
   2 行目と 3 行目のものは、`.END` を除いて、警告で名指しします。
 

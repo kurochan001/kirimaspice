@@ -104,7 +104,7 @@ and the second half of `core/device_utils.hpp` is in
 | `.OP`, or no analysis line | operating point | `V(...)` and `I(...)` | SSF, raw (ASCII, binary) |
 | `.TF` | transfer function | the gain, and the input and output resistances | none |
 | `.SENS` | sensitivity | for each output a table: each parameter's value, the sensitivity and the normalized sensitivity | none |
-| a complete `.TRAN` | transient, then `.FOUR` for each of its signals | the results of `.FOUR`, then the table of `.PRINT TRAN` | SSF, raw (ASCII, binary), WAV |
+| a complete `.TRAN` | transient, then `.FOUR` for each of its signals and the measures of `.MEASURE TRAN` | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures | SSF, raw (ASCII, binary), WAV |
 | `.AC` | AC | the table of `.PRINT AC` | always `<base>_ac.csv` |
 | `.NOISE` | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | none |
 
@@ -159,7 +159,7 @@ body and is local to each instance. Inside a `.SUBCKT`,
 element lines are stored as text and parsed at expansion, by the same
 element parsers (see [Circuit](#circuit)). Nested
 `.SUBCKT` definitions are an error. A directive the parser does not read
-is ignored with one warning (`.MEASURE` and `.TITLE` as not
+is ignored with one warning (`.TITLE` as not
 supported); every directive read is recorded in
 `SimulationConfig::directives_read`, from which the program names those
 it does not run. An element of a letter outside `BCDEFGHIKLMOQRSTVXYZ` is
@@ -474,7 +474,7 @@ its own solver. The inputs are the sources written with `AC`
 | Parameter sweep (`.STEP`) | `ParameterSweepExecutor`, which parses the netlist again per point | yes, the first `.STEP` line, by parsing the netlist again in `main.cpp` |
 | Monte Carlo, worst case | `MonteCarloExecutor`, each run seeded by `run_seed` from the base seed and the run; `WCaseAnalyzer`, whose nominal is the all-typical case (`src/analysis`) | no |
 | Optimization, BSIM4 extraction | `CircuitOptimizer`, `BSIM4ParameterExtractor`, with NLopt | no |
-| Measurements | `MeasureEngine` (`src/measure`) | no; `.MEASURE` is ignored with a warning |
+| Measurements | `MeasureEngine` (`src/measure`), on waveforms by the name of a signal; `measure::transient_measures` gives it those of a transient | yes, `.MEASURE TRAN`, after the transient; the measures of a DC sweep or of AC only as a library call |
 
 These are tested as library calls; [KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)
 lists the directives the program parses but does not run.

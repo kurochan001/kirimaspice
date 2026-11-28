@@ -19,6 +19,7 @@
 #include "kirimaspice/output/wav_writer.hpp"  // (WAV)
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/measure/transient_measures.hpp"
 #include "kirimaspice/util/units.hpp"
 
 #include <spdlog/spdlog.h>
@@ -544,6 +545,32 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                     print_transient_table(config.output.print_tran_signals, node_names, branch_names,
                                           result);
 
+                    // .MEASURE TRAN: one line per measure, in the form of
+                    // ngspice-45.2's batch output: the value, then the points
+                    // it was taken from. A measure that cannot be evaluated
+                    // is named with its reason and the others are printed;
+                    // the exit code stays 0, as ngspice-45.2's does.
+                    const auto measures = measure::transient_measures(config.measures, *circuit, result);
+                    if (!measures.empty()) {
+                        std::cout << "\n=== Measurements for Transient Analysis ===\n";
+                    }
+                    for (const auto& m : measures) {
+                        if (!m.success) {
+                            std::cout << m.name << " failed: " << m.error_message << "\n";
+                            spdlog::warn(".MEASURE {} failed: {}", m.name, m.error_message);
+                            continue;
+                        }
+                        std::cout << m.name << " = " << m.value;
+                        if (m.trig_time && m.targ_time) {
+                            std::cout << " targ= " << *m.targ_time << " trig= " << *m.trig_time;
+                        } else if (m.range_from && m.range_to && !m.at_time) {
+                            std::cout << " from= " << *m.range_from << " to= " << *m.range_to;
+                        } else if (m.at_time && m.range_from) {
+                            std::cout << " at= " << *m.at_time;
+                        }
+                        std::cout << "\n";
+                    }
+
                     // Write SSF output if requested
                     if (output_file) {
                         spdlog::info("Writing transient results to SSF: {}", *output_file);
@@ -878,6 +905,13 @@ int main(int argc, char* argv[]) {
                  {".PZ", ".DISTO", ".MC", ".MONTECARLO", ".WCASE", ".OPTIMIZE", ".PORT"}) {
                 if (first_step && config.directives_read.count(directive)) {
                     spdlog::warn("{} is read, but this program does not run it", directive);
+                }
+            }
+            // A measure of the transient has nothing to measure without one
+            if (first_step && !config.tran_requested) {
+                for (const auto& m : config.measures) {
+                    spdlog::warn(".MEASURE TRAN {} is not evaluated: the netlist has no transient analysis",
+                                 m.name);
                 }
             }
 

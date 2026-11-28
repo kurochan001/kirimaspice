@@ -68,7 +68,8 @@ varies; each has its own tests.
 The CLI runs operating-point, DC sweep (including nested sweeps), transient
 and AC analyses. It runs the operating point when the netlist has no
 analysis line. With both `.OP` and `.DC`, it runs both. `.FOUR` computes
-harmonics after a transient, and a `.TEMP` list repeats the analyses at each temperature.
+harmonics after a transient, `.MEASURE TRAN` measures its waveforms, and a
+`.TEMP` list repeats the analyses at each temperature.
 
 Directives such as `.MODEL`, `.PARAM` and `.SUBCKT` define the circuit.
 The parser also accepts directives such as `.PZ` and `.MC` for which

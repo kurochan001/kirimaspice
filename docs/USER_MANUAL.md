@@ -226,7 +226,27 @@ The other analyses in the library
 (pole-zero, distortion, S-parameters, Monte Carlo,
 worst case, optimization) are not run by the program. `.PZ`, `.DISTO`,
 `.PORT`, `.MC`, `.WCASE` and `.OPTIMIZE` are read and not run,
-each named once in a warning, and `.MEASURE` is ignored with a warning.
+each named once in a warning.
+`.MEASURE TRAN <name> <measure>` (or `.MEAS`) measures the waveforms of the
+transient and prints `<name> = <value>` under
+`=== Measurements for Transient Analysis ===`:
+
+```spice
+.MEASURE TRAN tdelay TRIG v(in) VAL=0.5 RISE=1 TARG v(out) VAL=0.5 RISE=1
+.MEASURE TRAN vmax   MAX v(out) FROM=1m TO=3m
+.MEASURE TRAN vat    FIND v(out) AT=1m
+.MEASURE TRAN t90    WHEN v(out)=0.9
+```
+
+The measures are `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`,
+`MAX`, `MIN`, `PP`, `AVG`, `RMS` and `INTEG`; the
+[Reference Manual](REFERENCE_MANUAL.md#directives) has their arguments. The
+values come from the time points of the run, so they are as fine as its
+`tstep`. A value may be a parameter or an expression of parameters
+(`VAL={half}`, `AT='tmid'`), and the `meas` command of a `.control` block
+is read in the same way. A measure that cannot be evaluated is printed as
+`<name> failed: <reason>`, and a `.MEASURE` line of another analysis or
+form is named in a warning.
 `.NOISE V(<out>[,<ref>]) <source> <DEC|OCT|LIN> <points> <fstart> <fstop>`
 prints, under `=== Noise Analysis ===`, the output noise and the
 input-referred noise at each frequency in V/sqrt(Hz) (A/sqrt(Hz) for a

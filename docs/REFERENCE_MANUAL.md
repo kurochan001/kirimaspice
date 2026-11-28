@@ -124,7 +124,7 @@ alike.
 - Lines after `.END` are read like any other, as ngspice-47 reads them,
   and so is an `.END` in an included file (run on 2026-11-21). A directive the parser does
   not read is ignored and named in one warning (`unknown directive`, or
-  `is not supported` for `.MEASURE` and `.TITLE`), and the
+  `is not supported` for `.TITLE`), and the
   program names once each directive it reads but does not run
   (`is read, but this program does not run it`). An element of a letter not in the table
   below (such as `W`) is a parse error, `Unknown element letter`, also in
@@ -515,7 +515,8 @@ parser stores it, but the program does not use it (the library can).
 | `.MC`, `.PZ`, `.DISTO`, `.PORT`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning |
 | `.CONTROL` / `.ENDC` | | taken out and run by the parser; its `op`, `dc`, `tran` and `ac` commands ask for their analyses ([below](#how-the-program-chooses-analyses)), and its other commands are named in a warning (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
 | `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref) and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC; the points per summary are not used |
-| `.TITLE`, `.MEASURE`, others | | ignored; each name in one warning |
+| `.MEASURE`, `.MEAS` | `.MEASURE TRAN <name> <measure>`, with `<measure>` one of: `TRIG <signal> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <signal> VAL=<v> ...` (either side may be `AT=<t>`); `FIND <signal> AT=<t>`; `FIND <signal> WHEN <signal>=<v> ...`; `WHEN <signal>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`; `MAX\|MIN\|PP\|AVG\|RMS\|INTEG <signal> [FROM=<t>] [TO=<t>]` | used after the transient: each measure is printed under `=== Measurements for Transient Analysis ===` as `<name> = <value>`, followed by `targ=` and `trig=`, `at=` or `from=` and `to=`, as ngspice-45.2 prints them. A signal is `v(<node>)`, `v(<node>,<node>)` or `i(<voltage source>)`, and a value a number, a parameter or an expression of parameters (`VAL={half}`, `AT='tmid'`, `AT=tmid`). Between two time points a waveform is the straight line through them; a crossing on `TD`, `FROM` or `TO` counts; `TRIG`/`TARG` gives the target less the trigger (negative when the target comes first); `MAX`, `MIN` and `PP` count the ends of `FROM`..`TO`; `AVG`, `RMS` and `INTEG` integrate by the trapezoidal rule. A measure that cannot be evaluated (no such crossing, a time outside the run, an unknown signal) is printed as `<name> failed: <reason>`, the others are printed, and the exit code stays 0, as in ngspice-45.2. A line of another analysis (`DC`, `AC`) or of another form (`PARAM`, `DERIV`, a signal on the right of `WHEN`, `GOAL`) is named in a warning and not evaluated, and so is a `.MEASURE TRAN` in a netlist without a transient. The `meas` command of a `.control` block is read as this directive (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
+| `.TITLE`, others | | ignored; each name in one warning |
 
 ### How the program chooses analyses
 
@@ -529,7 +530,8 @@ parser stores it, but the program does not use it (the library can).
   The block's `print` adds its signals to the `.PRINT` table of the
   analysis named first (`print tran v(b)`), else of the last analysis
   command before it, else of every analysis, and the output files keep
-  every signal, as in ngspice-45.2; the block's other commands, such as
+  every signal, as in ngspice-45.2; its `meas` is read as a `.MEASURE`
+  line; the block's other commands, such as
   `noise`, `pz` and `plot`, are named in a warning and not run. An analysis line counts as every other directive
   does: joined to its `+` continuation lines, in the text of `.INCLUDE`
   and `.LIB` files, in the branch of `.IF` that is taken; a comment never
@@ -570,7 +572,7 @@ sensitivity, transient, AC, noise. What each run prints and writes:
 | operating point | voltages and currents | yes, replaced by a later transient | yes | — | — |
 | transfer function | the gain, and the input and output resistances | — | — | — | — |
 | sensitivity | for each output its value and a row per parameter | — | — | — | — |
-| transient | the results of `.FOUR`, then the table of `.PRINT TRAN` | yes | yes | yes | — |
+| transient | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures of `.MEASURE TRAN` | yes | yes | yes | — |
 | AC | the table of `.PRINT AC` | — | — | — | always, named after `-o` or the netlist |
 | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | — | — | — | — |
 

@@ -91,7 +91,7 @@ flowchart LR
 | `.OP`、または解析の行がない | 動作点 | `V(...)` と `I(...)` | SSF、raw（ASCII、バイナリ） |
 | `.TF` | 伝達関数 | 利得と、入力と出力の抵抗 | なし |
 | `.SENS` | 感度 | 出力ごとの表。パラメーターごとに、値、感度、正規化した感度 | なし |
-| 完全な `.TRAN` | 過渡解析。その後に `.FOUR` を、その行の信号ごとに | `.FOUR` の結果、続いて `.PRINT TRAN` の表 | SSF、raw（ASCII、バイナリ）、WAV |
+| 完全な `.TRAN` | 過渡解析。その後に `.FOUR` を、その行の信号ごとに。続いて `.MEASURE TRAN` の測定 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて測定 | SSF、raw（ASCII、バイナリ）、WAV |
 | `.AC` | AC | `.PRINT AC` の表 | 必ず `<base>_ac.csv` |
 | `.NOISE` | ノイズ | 周波数ごとの出力の雑音と入力換算の雑音、続いて掃引全体のそれぞれの雑音 | なし |
 
@@ -132,7 +132,7 @@ flowchart TD
 
 ディレクティブは `.SUBCKT` の本体かどうかを調べる前に処理するので、サブ回路の中の `.MODEL` はグローバルに
 なります（モデル名の 2 つ目の定義は警告で名指しします）。そこにある `.PARAM` は本体と一緒に保存し、インスタンスごとにその中だけで効きます。`.SUBCKT` の中の素子の行はテキストのまま保存し、展開のときに同じ素子のパーサーで解析します（[回路](#回路)）。入れ子の
-`.SUBCKT` の定義はエラーです。パーサーが読まないディレクティブは、1 回警告して無視します（`.MEASURE`、`.TITLE` は
+`.SUBCKT` の定義はエラーです。パーサーが読まないディレクティブは、1 回警告して無視します（`.TITLE` は
 未対応として）。読んだディレクティブは `SimulationConfig::directives_read` に
 記録し、プログラムはそこから、実行しないものを名指しします。`BCDEFGHIKLMOQRSTVXYZ` 以外の文字の素子は
 `ParseError` です（`is_element_letter`）。
@@ -381,7 +381,7 @@ flowchart TD
 | パラメータスイープ（`.STEP`） | `ParameterSweepExecutor`。点ごとにネットリストを解析し直す | 使える。最初の `.STEP` の行を、`main.cpp` がネットリストを解析し直して実行する |
 | モンテカルロ、ワーストケース | `MonteCarloExecutor`（各回のシードは、基のシードと回の番号から `run_seed` が作る）、`WCaseAnalyzer`（公称はすべて typical の場合）（`src/analysis`） | 使えない |
 | 最適化、BSIM4 の抽出 | NLopt を使う `CircuitOptimizer`、`BSIM4ParameterExtractor` | 使えない |
-| 測定 | `MeasureEngine`（`src/measure`） | 使えない。`.MEASURE` は警告して無視する |
+| 測定 | `MeasureEngine`（`src/measure`）。信号の名前で引く波形に対して測る。`measure::transient_measures` が過渡解析の波形を渡す | 使える。`.MEASURE TRAN`。過渡解析の後。DC スイープと AC の測定は、ライブラリの呼び出しでだけ |
 
 これらはライブラリの呼び出しとしてテストしています。プログラムが解析しても実行しないディレクティブは
 [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力) にあります。

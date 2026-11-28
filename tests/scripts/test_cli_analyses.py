@@ -237,6 +237,46 @@ class CliAnalyses(unittest.TestCase):
         self.assertNotIn("=== Sensitivity", result.stdout)
         self.assertIn("v(nowhere)", result.stderr)
 
+    def test_measure_tran_prints_each_measure(self):
+        # v(out) is 0 until 1 ms, a ramp to 2 V at 2 ms, 2 V until 3 ms and
+        # a ramp back to 0 at 4 ms, its corners on the time grid, so the
+        # measures have closed forms; ngspice-45.2 prints d = 2.5e-03 with
+        # targ= 3.75e-03 trig= 1.25e-03, w = 1.5e-03, f = 1.9, ig = 4e-03
+        # and "measure  late  trig(TRIG) : out of interval" with exit code
+        # 0 (run on 2026-11-28). The measures are printed after the table
+        # of .PRINT TRAN
+        result, plots = self.run_deck(
+            "t\nV1 in 0 PWL(0 0 1m 0 2m 4 3m 4 4m 0 5m 0)\nR1 in out 1k\nR2 out 0 1k\n"
+            ".tran 0.1m 5m 0 0.1m\n.print tran v(out)\n"
+            ".meas tran d trig v(out) val=0.5 rise=1 targ v(out) val=0.5 fall=1\n"
+            ".meas tran w when v(out)=1\n"
+            ".meas tran f find v(out) at=1.95m\n"
+            ".meas tran mx max v(out) from=1m to=1.5m\n"
+            ".meas tran ig integ v(out) from=1m to=4m\n"
+            ".meas tran late trig v(out) val=0.5 rise=1 td=2m targ v(out) val=0.5 fall=1\n"
+            ".meas tran last max v(out)\n"
+            ".meas dc other max v(out)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertLess(result.stdout.index("=== Transient Analysis Results ==="),
+                        result.stdout.index("=== Measurements for Transient Analysis ==="))
+        lines = result.stdout.split("=== Measurements for Transient Analysis ===\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(lines.splitlines(), [
+            "d = 0.0025 targ= 0.00375 trig= 0.00125",
+            "w = 0.0015",
+            "f = 1.9",
+            "mx = 1 at= 0.0015",
+            "ig = 0.004 from= 0.001 to= 0.004",
+            "late failed: Trigger crossing not found",
+            "last = 2 at= 0.002",
+        ])
+        self.assertIn(".meas dc other max v(out) is not evaluated", result.stderr)
+
+    def test_measure_tran_without_a_transient_is_named(self):
+        result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.op\n.meas tran x max v(in)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(".MEASURE TRAN x is not evaluated: the netlist has no transient analysis", result.stderr)
+        self.assertNotIn("Measurements for Transient Analysis", result.stdout)
+
     def test_noise_prints_the_spectra_and_totals(self):
         # ngspice-45.2 gives onoise_spectrum = 2.878894e-09 and
         # inoise_spectrum = 5.757789e-09 V/sqrt(Hz) at 1 and 10 kHz for this

@@ -152,8 +152,26 @@ document also lists differences not decided there.
   are read but not run, each named in a warning;
   `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` are printed, `.SAVE` limits
   the output files, and `.STEP` runs the first `.STEP` line only (a
-  second is named in a warning).** `.MEASURE`, `.TITLE` and unknown
+  second is named in a warning).** `.TITLE` and unknown
   directives are ignored with a warning.
+- **`.MEASURE` is evaluated for the transient only, and in part of its
+  forms.** `.MEASURE DC` and `AC`, `PARAM`, `DERIV` (which ngspice-45.2
+  rejects too), a signal on the right of `WHEN` and `GOAL` are named in a
+  warning and not evaluated. The `meas` command of a `.control` block is
+  read as a `.MEASURE` line and evaluated after the transient, wherever it
+  stands in the block. The values come from the time points of the fixed step: for an RC
+  of 1 kΩ and 1 µF the delay of tau ln 2 = 0.693147 ms measures
+  0.692693 ms with a step of 10 µs, where ngspice-45.2 gives 0.6931486 ms.
+  `RMS` integrates the squares by the trapezoidal rule over the time
+  points, which for a ramp from 0 to 2 V in ten steps gives 1.15758 V
+  where the straight line has 1.15470 V (ngspice-45.2, on its own points:
+  1.15491 V). Over `FROM`..`TO`, `MAX`, `MIN` and `AVG` take the waveform
+  up to both ends; ngspice-45.2 gives 0.9 V at 1.45 ms for the maximum of
+  a ramp over 1 to 1.5 ms that reaches 1 V at 1.5 ms, and 0.9 V for an
+  average of 1 V over 1.25 to 1.75 ms. A crossing exactly on `TD`, `FROM`
+  or `TO` counts here; for a crossing at 1.5 ms ngspice-45.2 gives the
+  next one with `TD=1.5m` and "out of interval" with `FROM=1.5m TO=3m`
+  and with `FROM=1m TO=1.5m` (run on 2026-11-28).
 - **A `.control` block runs `op`, `dc`, `tran` and `ac` in the program's
   order, each kind once,** not in the order of the block as ngspice does,
   and the block's other commands (`noise`, `pz`, `sens`, `plot`, `set` and
@@ -189,7 +207,11 @@ says otherwise.
   stepping, dynamic Gmin, the continuation method and the
   pseudo-transient fallback run only when `.OPTIONS` asks for them, so a
   DC solve that Newton's method alone does not finish fails. What
-  ngspice-47 does by default is not confirmed.
+  ngspice-47 does by default is not confirmed. An example is a VDMOS of
+  the default card with 20 V over 10 Ω at its drain: the operating point
+  converges with 14 V at the gate and fails with 15 V, where
+  `.OPTIONS SOURCE_STEPPING=1` finds V(d) = 0.20693 V and
+  `GMIN_STEPPING=1` does not (run on 2026-11-28 at `a66191a`).
 - **A transient takes longer than in ngspice-47.** A ladder of 200
   sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001
   points, took 2.1 s; ngspice-47 with `tmax` 1 ns, 10 024 points, took
@@ -409,6 +431,12 @@ says otherwise.
 
 Counted on 2026-11-21 at commit `9aa304c`, the warnings at `81bfb2a`.
 
+- **Three places read a signal such as `v(out)` or `i(V1)`.**
+  `solvers::output_signal` reads it for `.TF`, `.SENS` and `.MEASURE`,
+  `print_columns` in `src/main.cpp` for `.PRINT`, and
+  `TransientSolver::run_fourier_analysis` for `.FOUR`. They differ:
+  `.MEASURE` takes `v(a,b)`, and `.PRINT TRAN v(a,b)` is left out with
+  the warning `no such node or voltage source` (run on 2026-11-28).
 - **Compiler warnings.** A full build with GCC 16.2.0 on macOS gives 559
   warning lines, at 153 places once those repeated by the headers of
   several files are counted once; 150 are in kirimaspice's own sources:
