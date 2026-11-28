@@ -2,9 +2,10 @@
 
 [English](PORTING.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-11-21 更新**、コミット `2826a81` に合わせています。この手引きは、ngspice 用に書いたネットリストを
+**2026-11-28 更新**、コミット `2b15f94` に合わせています。この手引きは、ngspice 用に書いたネットリストを
 kirimaspice で動かすためのものです。同じ点、コマンドの対応、ネットリストで確かめることを、ふつう出会う順に
-書きます。違いはどれも、kirimaspice と ngspice-47 を動かして見つけたものです。詳しいことと測った値は
+書きます。違いはどれも、kirimaspice と ngspice-47（項目に書いてあるところでは ngspice-45.2）を動かして
+見つけたものです。詳しいことと測った値は
 [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) に、書式は[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)にあります。
 
 ## 目次
@@ -28,7 +29,7 @@ SPICE の方言が分かれるところでは、kirimaspice は 5 つの規則�
 5. `gnd` は、大文字と小文字を問わずグラウンドです。
 
 モデルとサブ回路の名前は大文字と小文字を区別せず、`.MODEL` は、それを使うダイオード、バイポーラ
-トランジスタ、MOSFET、MESFET の後に書いてもかまいません。
+トランジスタ、MOSFET、MESFET、JFET の後に書いてもかまいません。
 ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイルを読み込めます
 （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#出力形式)）。
 
@@ -38,7 +39,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | --- | --- |
 | `ngspice -b circuit.cir` | `build/kirimaspice circuit.cir` |
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`、または `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
-| `.control` のブロックの中の解析をその順で、そこの `noise`、`pz`、`sens` | `op`、`dc`、`tran`、`ac` はプログラムの順で、種類ごとに 1 回実行する。ほかは[ライブラリ](ARCHITECTURE.ja.md#ライブラリにあるほかの解析)で |
+| `.control` のブロックの中の解析をその順で、そこの `noise`、`pz`、`sens` | `op`、`dc`、`tran`、`ac` はプログラムの順で、種類ごとに 1 回実行する。`noise` は `.NOISE` の行で書く。ほかは[ライブラリ](ARCHITECTURE.ja.md#ライブラリにあるほかの解析)で |
 | `plot`、`meas`、`wrdata`（`print` は、その前の解析の `.PRINT` の表に信号を出す） | raw ファイルを [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読む。AC の結果は必ず `<base>_ac.csv` にある |
 
 プログラムはバッチでだけ動きます。表示するのは、動作点、DC スイープの要約、それぞれの解析の後の `.PRINT DC`、
@@ -50,15 +51,16 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 ### 解析とディレクティブ
 
-- [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TRAN`、`.AC` と、
-  過渡解析の後の `.FOUR`、そして `.control` のブロックの `op`、`dc`、`tran`、`ac` のコマンドで、順はプログラムのものです。
+- [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TF`、`.TRAN`、`.AC`、
+  `.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` のブロックの `op`、`dc`、`tran`、`ac` のコマンドで、
+  順はプログラムのものです。
 - [ ] **`.DC` は 1 つか 2 つの電源の値だけ。** 値の数がほかの `.DC` の行（2 つ目のスイープが欠ける、2 つ目の
   後にも値がある）はエラーです。ngspice-47 は余分な値を無視します。
 - [ ] **ここでは何もしないディレクティブ：**
 
   | 状態 | ディレクティブ |
   | --- | --- |
-  | 実行する | `.OP`、`.DC`、`.TRAN`、`.AC`、`.FOUR`、`.PRINT TRAN` |
+  | 実行する | `.OP`、`.DC`、`.TF`、`.TRAN`、`.AC`、`.NOISE`、`.FOUR`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
   | 読むが使わない | `.SENS`、`.PZ`、`.DISTO`、`.MC`、`.WCASE`、`.OPTIMIZE`、`.PORT` |
   | 無視する | `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
 
@@ -92,7 +94,9 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 - [ ] **サブ回路のパラメータ。** 既定値は、ピンの後に `名前=値` で書きます。その前の `PARAMS:` はあってもなくてもかまいません。
   ngspice と同じく、サブ回路の本体からはグローバルの `.PARAM` の値が見え、`.SUBCKT` の中の `.PARAM` は
   そのサブ回路の中だけで効きます。
-- [ ] **`.FUNC` は `.PARAM` の式の中だけで。** 素子の値には使えません。
+- [ ] **`.FUNC` の引数は 3 つまで。** 関数は、ngspice-45.2 と同じく、波かっこの中のどの式でも `B` の式でも
+  呼べます。引数が 4 つ以上の関数は、ngspice-45.2 は受け付けますが、ここでは警告で名指しして定義しないので、
+  それを呼ぶとエラーになります。
 - [ ] **`.IF` で使うグローバルパラメータ。** 同じ名前には最後のグローバル定義の値を使います。
   分岐の中や条件より後に書いた定義も対象です。評価する条件に未定義の名前があるとエラーになります。
 

@@ -2,11 +2,12 @@
 
 [日本語](PORTING.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-11-21** for commit `2826a81`. This guide is for running with
+**Updated 2026-11-28** for commit `2b15f94`. This guide is for running with
 kirimaspice a netlist written for ngspice. It says what is the same, how
 the commands map, and what to check in the netlist, in the order in which
 it is usually met. Each difference was found by running kirimaspice and
-ngspice-47; the details and measurements are in
+ngspice-47, or ngspice-45.2 where an entry names it; the details and
+measurements are in
 [KNOWN_ISSUES](../KNOWN_ISSUES.md), and the syntax in the
 [Reference Manual](REFERENCE_MANUAL.md).
 
@@ -32,7 +33,8 @@ each checked against ngspice-47
 5. `gnd`, in any case, is ground.
 
 Model and subcircuit names are not case-sensitive, and a `.MODEL` may stand
-after the diodes, bipolar transistors, MOSFETs and MESFETs that use it.
+after the diodes, bipolar transistors, MOSFETs, MESFETs and JFETs that use
+it.
 ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 ([Reference Manual](REFERENCE_MANUAL.md#output-formats)).
 
@@ -42,7 +44,7 @@ ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 | --- | --- |
 | `ngspice -b circuit.cir` | `build/kirimaspice circuit.cir` |
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`, or `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
-| analyses in a `.control` block in their order, and `noise`, `pz` or `sens` there | `op`, `dc`, `tran` and `ac` run in the program's order, each kind once; for the others, the [library](ARCHITECTURE.md#other-analyses-in-the-library) |
+| analyses in a `.control` block in their order, and `noise`, `pz` or `sens` there | `op`, `dc`, `tran` and `ac` run in the program's order, each kind once; for `noise`, write a `.NOISE` line; for the others, the [library](ARCHITECTURE.md#other-analyses-in-the-library) |
 | `plot`, `meas`, `wrdata` (`print` prints its signals in the `.PRINT` table of the analysis before it) | the raw file, read with the [Python tools](USER_MANUAL.md#use-the-python-tools); the AC result is always in `<base>_ac.csv` |
 
 The program runs in batch only. It prints the operating point, a summary
@@ -57,8 +59,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 ### Analyses and directives
 
 - [ ] **Analyses as dot directives.** The program runs `.OP`, `.DC`,
-  `.TRAN` and `.AC`, and `.FOUR` after a transient, and the `op`, `dc`,
-  `tran` and `ac` commands of a `.control` block, in its own order.
+  `.TF`, `.TRAN`, `.AC` and `.NOISE`, and `.FOUR` after a transient, and
+  the `op`, `dc`, `tran` and `ac` commands of a `.control` block, in its
+  own order.
 - [ ] **`.DC` with the values of one or two sources only.** A `.DC` line
   with another count of values (an incomplete second sweep, or values
   after the second) is an error, where ngspice-47 ignores the extra ones.
@@ -66,7 +69,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
   | Status | Directives |
   | --- | --- |
-  | run | `.OP`, `.DC`, `.TRAN`, `.AC`, `.FOUR`, `.PRINT TRAN` |
+  | run | `.OP`, `.DC`, `.TF`, `.TRAN`, `.AC`, `.NOISE`, `.FOUR`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only) |
   | read, not used | `.SENS`, `.PZ`, `.DISTO`, `.MC`, `.WCASE`, `.OPTIMIZE`, `.PORT` |
   | ignored | `.MEASURE`, `.TITLE`, `.END` (lines after it are read) |
 
@@ -107,7 +110,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   the pins, after the keyword `PARAMS:` or without it. As in ngspice, a subcircuit body
   sees the global `.PARAM` values, and a `.PARAM` inside a `.SUBCKT` is
   local to it.
-- [ ] **`.FUNC` only in `.PARAM` expressions**, not in element values.
+- [ ] **`.FUNC` with at most three arguments.** A function is called in
+  every expression in braces and in `B` expressions, as in ngspice-45.2.
+  One with four or more arguments, which ngspice-45.2 accepts, is named
+  in a warning and not defined, so a call of it is an error.
 - [ ] **Global parameters in `.IF`.** The last global definition of a name
   supplies its value, even if that definition is inside a branch or below the
   condition. An undefined name in a condition that is evaluated is an error.
