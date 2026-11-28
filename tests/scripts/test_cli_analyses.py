@@ -222,6 +222,15 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(len(line), 1, result.stdout)
         self.assertIn(" Q1:VAF", line[0])
 
+    def test_sens_names_a_parameter_that_takes_no_step(self):
+        # The count of fins of a FinFET is an integer: no row, and the other
+        # rows are printed
+        result, plots = self.run_deck("t\nVdd vdd 0 5\nVg g 0 3\nRd vdd d 1k\nM1 d g 0 0 fm W=10u L=1u\n"
+                                      ".model fm NMOS LEVEL=12\n.sens v(d)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Not computed (the device takes no step of the value): M1:NFIN\n", result.stdout)
+        self.assertIn("\nRd\tresistance\t1000\t", result.stdout)
+
     def test_sens_fails_for_an_output_the_circuit_does_not_have(self):
         result, plots = self.run_deck("t\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\n.sens v(nowhere)\n.end\n")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)

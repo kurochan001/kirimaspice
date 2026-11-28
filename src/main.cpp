@@ -494,9 +494,17 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                           << row.normalized_sensitivity << "\n";
             }
         }
-        if (!sens.not_computed.empty()) {
-            std::cout << "Not computed (the value is 0):";
-            for (const auto& name : sens.not_computed) {
+        const struct {
+            const char* why;
+            const std::vector<std::string>& names;
+        } without_rows[] = {{"the value is 0", sens.not_computed},
+                            {"the device takes no step of the value", sens.not_stepped}};
+        for (const auto& list : without_rows) {
+            if (list.names.empty()) {
+                continue;
+            }
+            std::cout << "Not computed (" << list.why << "):";
+            for (const auto& name : list.names) {
                 std::cout << " " << name;
             }
             std::cout << "\n";

@@ -889,6 +889,7 @@ struct Analysis {
     std::map<std::string, SensitivityResult> rows;
     std::vector<std::string> order;
     std::vector<std::string> not_computed;
+    std::vector<std::string> not_stepped;
     Real output = 0.0;
 };
 
@@ -913,6 +914,7 @@ Analysis analysis_of(const std::string& netlist, const std::string& output = "")
     analysis.success = result.success;
     analysis.error = result.error_message;
     analysis.not_computed = result.not_computed;
+    analysis.not_stepped = result.not_stepped;
     for (const auto& row : result.sensitivities) {
         if (!output.empty() && row.output != output) {
             continue;
@@ -1147,4 +1149,46 @@ TEST(SensitivityParser, AcFormAndOtherOutputsAreErrors) {
                      ParseError)
             << line;
     }
+}
+
+// A parameter of which the device takes no stepped value is named, and the
+// analysis goes on: the count of fins NFIN of a FinFET is an integer, and
+// BSIM3 lists U0, TOX and VSAT without setting them. Their other parameters
+// and the rest of the circuit keep their rows.
+TEST(SensitivityAnalyzer, ParameterThatTakesNoStepIsNamed) {
+    const auto contains = [](const std::vector<std::string>& names, const std::string& name) {
+        return std::find(names.begin(), names.end(), name) != names.end();
+    };
+    const auto finfet = analysis_of(R"(a FinFET stage
+Vdd vdd 0 5
+Vg g 0 3
+Rd vdd d 1k
+M1 d g 0 0 fm W=10u L=1u
+.model fm NMOS LEVEL=12
+.OP
+.SENS v(d)
+.END
+)");
+    ASSERT_TRUE(finfet.success) << finfet.error;
+    EXPECT_TRUE(contains(finfet.not_stepped, "M1:NFIN"));
+    EXPECT_EQ(finfet.rows.count("M1:NFIN"), 0u);
+    EXPECT_EQ(finfet.rows.count("Rd:resistance"), 1u);
+    EXPECT_EQ(finfet.rows.count("Vdd:DC"), 1u);
+
+    const auto bsim3 = analysis_of(R"(a BSIM3 stage
+Vdd vdd 0 5
+Vg g 0 3
+Rd vdd d 1k
+M1 d g 0 0 bm W=10u L=1u
+.model bm NMOS LEVEL=8
+.OP
+.SENS v(d)
+.END
+)");
+    ASSERT_TRUE(bsim3.success) << bsim3.error;
+    for (const char* name : {"M1:U0", "M1:TOX", "M1:VSAT"}) {
+        EXPECT_TRUE(contains(bsim3.not_stepped, name)) << name;
+    }
+    EXPECT_EQ(bsim3.rows.count("M1:W"), 1u);
+    EXPECT_NE(bsim3.rows.at("M1:W").sensitivity, 0.0);
 }

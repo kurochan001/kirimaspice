@@ -673,6 +673,7 @@ element writes, and how many systems are solved.
 | Transient (`.TRAN`) | Its companion model | Its companion model | Nonlinear, real | One Newton loop per step, two for TR-BDF2 |
 | AC (`.AC`) | `jωC` | `1/(jωL)` | Linear, complex | One per frequency |
 | Transfer function (`.TF`) | Zero, as `ω = 0` | A conductance of 10⁶ S | Linear | Two: a unit source at the input, then 1 A into the output |
+| Sensitivity (`.SENS`) | Zero, as `ω = 0` | A conductance of 10⁶ S | Linear | One per parameter, with the change of its device's equations as the source |
 | Noise (`.NOISE`) | `jωC` | `1/(jωL)` | Linear, complex, adjoint | One per frequency |
 
 ### Operating point
@@ -727,10 +728,14 @@ Replace the `V1` line of the example by `V1 in 0 DC 1 AC 1` and the `.TRAN` line
 of 1053.57 Ω and an output resistance of 50.8457 Ω. They follow from the diode's slope at the
 operating point,
 `g_D = 18.67 mS`: the gain is `g/(g + g_D)`, the output resistance `1/(g + g_D)` and the input
-resistance `R + 1/g_D`. `.NOISE` solves the adjoint system once per frequency, which gives the
-transfer from every noise source to the output in one solve.
+resistance `R + 1/g_D`. `.SENS` solves that system once per parameter, with the derivative of
+the device's equations by the parameter as the source: `.sens v(out)` prints 0.0508457 for
+`V1`, the gain of `.TF`, and −2.45496e-5 V/Ω for `R1`, that gain times the current of
+0.482826 mA through `R1`, with a minus sign. `.NOISE` solves the adjoint system once per
+frequency, which gives the transfer from every noise source to the output in one solve.
 [AC solver](../src/solvers/ac_solver.cpp) ·
 [Transfer function](../src/solvers/transfer_function_solver.cpp) ·
+[Sensitivity](../src/solvers/sensitivity_analyzer.cpp) ·
 [Noise](../src/solvers/noise_solver.cpp) · [AC analysis in the architecture](ARCHITECTURE.md#ac-analysis)
 
 ## Further reading

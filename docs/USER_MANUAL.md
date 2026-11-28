@@ -219,7 +219,9 @@ one row per parameter: the element, the parameter (`DC` is a source's
 value), its value, the sensitivity (the change of the output per unit of
 the parameter) and the normalized sensitivity (the relative change of the
 output per relative change of the parameter). The rows with the largest
-normalized sensitivity come first.
+normalized sensitivity come first, and a parameter without a row (its
+value is 0, or its device takes no step of it) is named in a line that
+begins `Not computed`.
 The other analyses in the library
 (pole-zero, distortion, S-parameters, Monte Carlo,
 worst case, optimization) are not run by the program. `.PZ`, `.DISTO`,

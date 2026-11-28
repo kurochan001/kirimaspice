@@ -45,10 +45,12 @@ public:
 
     /// The sensitivities of every output of the configuration, the
     /// largest normalized sensitivity first. The analysis fails, with a
-    /// message, for an output the circuit does not have, a parameter
-    /// that does not take its step, a small-signal solution that fails and
-    /// a sensitivity that is not finite. A parameter whose value is 0 has no
-    /// step relative to its value: it is named in `not_computed`.
+    /// message, for an output the circuit does not have, a small-signal
+    /// solution that fails and a sensitivity that is not finite. Two kinds
+    /// of parameter have no row and are named instead: one whose value is 0
+    /// has no step relative to its value (`not_computed`), and one of which
+    /// the device does not take a stepped value, such as a count of fins or
+    /// a parameter the device lists but does not set (`not_stepped`).
     /// @param nominal_solution: The operating point (DCSolver::solve)
     SensitivityAnalysisResult analyze(const DenseVector& nominal_solution);
 
@@ -83,11 +85,10 @@ public:
 
 private:
     /// dF/dP at x for a parameter a device exposes, by the difference of the
-    /// device's part of F; nothing, with `error` set, when the device does
-    /// not take the stepped value
+    /// device's part of F; nothing when the device does not take a stepped
+    /// value
     std::optional<DenseVector> parameter_derivative(devices::Device& device, const std::string& parameter,
-                                                    Real value, const DenseVector& x,
-                                                    std::string& error) const;
+                                                    Real value, const DenseVector& x) const;
 
     /// d(solution)/dP from dF/dP: the small-signal circuit with -dF/dP as
     /// its excitation; empty when that solution fails

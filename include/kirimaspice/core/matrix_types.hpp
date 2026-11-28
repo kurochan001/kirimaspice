@@ -256,6 +256,9 @@ struct SensitivityAnalysisResult {
     /// The parameters whose value is 0, as "<device>:<parameter>": a step
     /// relative to the value has no size there, so they have no result
     std::vector<std::string> not_computed;
+    /// The parameters of which the device does not take a stepped value, in
+    /// the same form: they have no result either
+    std::vector<std::string> not_stepped;
 };
 
 } // namespace kirimaspice

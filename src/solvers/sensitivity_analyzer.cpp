@@ -139,12 +139,11 @@ SensitivityAnalysisResult SensitivityAnalyzer::analyze(const DenseVector& nomina
                 result.not_computed.push_back(fmt::format("{}:{}", device->name(), parameter));
                 continue;
             }
-            std::string error;
             const auto derivative =
-                parameter_derivative(*device, parameter, *value, nominal_solution, error);
+                parameter_derivative(*device, parameter, *value, nominal_solution);
             if (!derivative) {
-                result.error_message = error;
-                return result;
+                result.not_stepped.push_back(fmt::format("{}:{}", device->name(), parameter));
+                continue;
             }
             if (!add(device->name(), parameter, *value, *derivative)) {
                 return result;
@@ -171,8 +170,7 @@ SensitivityAnalysisResult SensitivityAnalyzer::analyze(const DenseVector& nomina
 std::optional<DenseVector> SensitivityAnalyzer::parameter_derivative(devices::Device& device,
                                                                      const std::string& parameter,
                                                                      Real value,
-                                                                     const DenseVector& x,
-                                                                     std::string& error) const {
+                                                                     const DenseVector& x) const {
     const Real delta = std::abs(value) * delta_relative_;
     auto residual_at = [&](Real stepped) -> std::optional<DenseVector> {
         if (!device.set_parameter(parameter, stepped)) {
@@ -182,11 +180,10 @@ std::optional<DenseVector> SensitivityAnalyzer::parameter_derivative(devices::De
     };
     auto plus = residual_at(value + delta);
     auto other = plus ? residual_at(use_central_difference_ ? value - delta : value) : std::nullopt;
-    const bool restored = device.set_parameter(parameter, value);
-    if (!plus || !other || !restored) {
-        error = fmt::format(
-            "{} does not take {} = {} for the step of its sensitivity", device.name(), parameter,
-            plus ? (use_central_difference_ ? value - delta : value) : value + delta);
+    // The value goes back whatever the steps did; a device that took neither
+    // step was not changed
+    device.set_parameter(parameter, value);
+    if (!plus || !other) {
         return std::nullopt;
     }
     const Real width = use_central_difference_ ? 2.0 * delta : delta;

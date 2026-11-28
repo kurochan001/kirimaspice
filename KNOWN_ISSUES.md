@@ -141,7 +141,10 @@ document also lists differences not decided there.
   and `N`, a bipolar transistor `IS`, `BF`, `NF`, `BR`, `NR` and `VAF`, a
   level-1 MOSFET `VTO`, `KP`, `W` and `L`, and a JFET or a BSIM4 device
   has no rows. A diode's `RS` is the row of its internal resistor,
-  `<name>#rs`. A parameter whose value is 0 is named as not computed.
+  `<name>#rs`. A parameter whose value is 0 is named as not computed,
+  which leaves out a threshold `VTO` of 0; so are the FinFET's `NFIN`, a
+  count, and `U0`, `TOX` and `VSAT` of BSIM3, which the device lists but
+  does not set.
   The AC form, `.SENS <output> AC ...`, is a parse error, and the `sens`
   command of a `.control` block is not run. Each parameter costs one
   factorization of the circuit's matrix (run on 2026-11-28).
