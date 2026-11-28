@@ -2889,37 +2889,30 @@ static void parse_step_directive(const std::vector<std::string>& tokens, ParseSt
 }
 
 static void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // Parse .SENS directive (Sensitivity analysis)
-    // Syntax: .SENS v(node1) v(node2) ...
-    // Example: .SENS v(out) v(internal)
+    // .SENS <output> [<output> ...]: the DC sensitivities of each output,
+    // v(<node>), v(<n1>,<n2>) or i(<voltage source>), the letter in either
+    // case, as .TF takes its output. ngspice-45.2 takes one output; its AC
+    // form, .SENS <output> AC DEC ..., is not read here
     if (tokens.size() < 2) {
-        throw ParseError("Invalid .SENS syntax: .SENS v(node1) [v(node2) ...]",
-                        state.line_number);
+        throw ParseError("Invalid .SENS syntax: .SENS <output> [<output> ...]", state.line_number);
     }
-
-    // Parse output nodes
     for (size_t i = 1; i < tokens.size(); ++i) {
-        std::string signal = tokens[i];
-
-        // Extract node name from v(node) format
-        if (signal.size() >= 4 && signal[0] == 'v' && signal[1] == '(') {
-            size_t close_paren = signal.find(')');
-            if (close_paren != std::string::npos) {
-                std::string node_name = signal.substr(2, close_paren - 2);
-                state.config->sensitivity.output_nodes.push_back(node_name);
-            } else {
-                throw ParseError(fmt::format("Invalid .SENS signal format: {} (expected v(node))", signal),
-                                state.line_number);
-            }
-        } else {
-            throw ParseError(fmt::format("Invalid .SENS signal format: {} (expected v(node))", signal),
-                            state.line_number);
+        const std::string& signal = tokens[i];
+        const char kind =
+            signal.empty() ? '\0'
+                           : static_cast<char>(std::tolower(static_cast<unsigned char>(signal[0])));
+        if (signal.size() < 4 || (kind != 'v' && kind != 'i') || signal[1] != '(' ||
+            signal.back() != ')') {
+            throw ParseError(
+                fmt::format("Invalid .SENS output: {} (expected v(node), v(node,node) or "
+                            "i(source); the AC form of .SENS is not read)",
+                            signal),
+                state.line_number);
         }
+        state.config->sensitivity.outputs.push_back(signal);
     }
 
-    spdlog::info("Parsed .SENS: {} output nodes",
-                state.config->sensitivity.output_nodes.size());
-
+    spdlog::info("Parsed .SENS: {} outputs", state.config->sensitivity.outputs.size());
 }
 
 static void parse_temp_directive(const std::vector<std::string>& tokens, ParseState& state) {

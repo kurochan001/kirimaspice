@@ -1,0 +1,47 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// include/kirimaspice/solvers/output_signal.hpp
+#pragma once
+
+#include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/core/types.hpp"
+
+#include <cstddef>
+#include <optional>
+#include <string>
+
+namespace kirimaspice::solvers {
+
+/// The output of .TF and of .SENS: the voltage v(<node>) or v(<n1>,<n2>),
+/// by its two nodes, or the current i(<source>) of a voltage source, by its
+/// branch. The letter is read in either case.
+struct OutputSignal {
+    bool current = false;
+    NodeId first = NODE_GND, second = NODE_GND;
+    BranchId branch = 0;
+
+    /// The output in a solution that holds the voltages of the nodes other
+    /// than ground and then the branch currents: the voltage of the first
+    /// node less that of the second, or the branch current (into the +
+    /// terminal of its source)
+    template <class Vector>
+    typename Vector::value_type value_in(const Vector& x, std::size_t nodes) const {
+        using Value = typename Vector::value_type;
+        if (current) {
+            const std::size_t k = nodes + branch;
+            return k < x.size() ? x[k] : Value{};
+        }
+        auto voltage = [&](NodeId node) {
+            return (node == NODE_GND || node - 1 >= x.size()) ? Value{} : x[node - 1];
+        };
+        return voltage(first) - voltage(second);
+    }
+};
+
+/// The output a signal names, or nothing for a node or source the circuit
+/// does not have, a single node that is ground, or a current of anything
+/// but a voltage source
+std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
+
+}  // namespace kirimaspice::solvers

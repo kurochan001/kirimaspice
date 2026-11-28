@@ -52,26 +52,23 @@ SensitivityAnalysisResult SensitivityAnalyzer::analyze(const DenseVector& nomina
     result.nominal_solution = nominal_solution;
     result.success = false;
 
-    // The outputs: the row of each node in the solution, nothing for ground
+    // The outputs, each read in a solution as .TF reads its output
     struct Output {
-        std::string node;
-        std::optional<std::size_t> row;
+        std::string name;
+        OutputSignal signal;
     };
+    const std::size_t nodes = circuit_.num_nodes() - 1;
     std::vector<Output> outputs;
-    for (const auto& node : config_.sensitivity.output_nodes) {
-        if (!circuit_.has_node(node)) {
-            result.error_message = fmt::format("the circuit has no node {}", node);
+    for (const auto& name : config_.sensitivity.outputs) {
+        const auto signal = output_signal(circuit_, name);
+        if (!signal) {
+            result.error_message = fmt::format(
+                "the output must be v(<node>), v(<node>,<node>) or "
+                "i(<voltage source>) of the circuit, not {}",
+                name);
             return result;
         }
-        const NodeId id = circuit_.get_node_id(node);
-        if (id == NODE_GND) {
-            outputs.push_back({node, std::nullopt});
-        } else if (id - 1 < nominal_solution.size()) {
-            outputs.push_back({node, id - 1});
-        } else {
-            result.error_message = fmt::format("the operating point has no row for node {}", node);
-            return result;
-        }
+        outputs.push_back({name, *signal});
     }
 
     auto add = [&](const std::string& device, const std::string& parameter, Real value,
@@ -86,17 +83,17 @@ SensitivityAnalysisResult SensitivityAnalyzer::analyze(const DenseVector& nomina
             SensitivityResult s;
             s.device_name = device;
             s.parameter_name = parameter;
-            s.output_node = output.node;
+            s.output = output.name;
             s.nominal_value = value;
-            s.nominal_output = output.row ? nominal_solution[*output.row] : 0.0;
-            s.sensitivity = output.row ? dx[*output.row] : 0.0;
+            s.nominal_output = output.signal.value_in(nominal_solution, nodes);
+            s.sensitivity = output.signal.value_in(dx, nodes);
             if (!std::isfinite(s.sensitivity)) {
                 result.error_message =
-                    fmt::format("the sensitivity of v({}) to {}:{} is not finite ({})", output.node,
+                    fmt::format("the sensitivity of {} to {}:{} is not finite ({})", output.name,
                                 device, parameter, s.sensitivity);
                 return false;
             }
-            // (dV_out / V_out) / (dP / P); 0 where the output or the value is 0
+            // (d(output) / output) / (dP / P); 0 where the output or the value is 0
             s.normalized_sensitivity =
                 (std::abs(s.nominal_output) > 1e-15 && std::abs(value) > 1e-15)
                     ? s.sensitivity * (value / s.nominal_output)

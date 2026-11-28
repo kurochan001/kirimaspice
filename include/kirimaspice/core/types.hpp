@@ -348,9 +348,11 @@ struct TemperatureSweep {
 
 /// Sensitivity analysis configuration
 /// Describes sensitivity analysis for DC operating point
-/// Calculates ∂V_out/∂P for each device parameter P
+/// Calculates d(output)/dP for each device parameter P
 struct SensitivityConfig {
-    std::vector<std::string> output_nodes;  ///< Output nodes to analyze (e.g., {"out", "internal"})
+    /// The outputs of .SENS as the netlist writes them: v(<node>),
+    /// v(<n1>,<n2>) or i(<voltage source>) (solvers::output_signal)
+    std::vector<std::string> outputs;
     Real delta_relative = 1e-6;             ///< Step of a parameter, as a part of its value
     bool calculate_normalized = true;       ///< Calculate normalized sensitivity (dV/V)/(dP/P)
 };

@@ -14,20 +14,24 @@
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/solvers/output_signal.hpp"
 
 namespace kirimaspice::solvers {
 
-/// DC sensitivity: d(V_out)/dP at the operating point, for each parameter P
+/// DC sensitivity: d(output)/dP at the operating point, for each parameter P
 /// that a device exposes (Device::get_perturbable_parameters) and for the
-/// value of each independent voltage and current source.
+/// value of each independent voltage and current source. An output is
+/// v(<node>), v(<n1>,<n2>) or i(<voltage source>), as for .TF
+/// (solvers::output_signal).
 ///
 /// At the operating point x the equations of the circuit hold, F(x, P) = 0,
 /// so J dx/dP = -dF/dP, where J is the small-signal circuit at omega = 0,
 /// the one that .TF solves (ACSolver::solve_excited). dF/dP is the
 /// difference of the one device's part of F (DCSolver::device_residual) at
 /// two values of P, with x held. No equation of a device is written a
-/// second time, and no second operating point is solved, so the result
-/// does not move with the tolerance of Newton's method.
+/// second time, and no second operating point is solved: the result is as
+/// accurate as the operating point, not the difference of two solutions
+/// that each stop at the tolerance of Newton's method.
 class SensitivityAnalyzer {
 public:
     /// The name under which the value of an independent source is a
@@ -39,9 +43,9 @@ public:
     /// @param config: Simulation configuration (contains sensitivity settings)
     SensitivityAnalyzer(const circuit::CircuitGraph& circuit, const SimulationConfig& config);
 
-    /// The sensitivities of every output node of the configuration, the
+    /// The sensitivities of every output of the configuration, the
     /// largest normalized sensitivity first. The analysis fails, with a
-    /// message, for an output node the circuit does not have, a parameter
+    /// message, for an output the circuit does not have, a parameter
     /// that does not take its step, a small-signal solution that fails and
     /// a sensitivity that is not finite. A parameter whose value is 0 has no
     /// step relative to its value: it is named in `not_computed`.

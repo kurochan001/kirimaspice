@@ -235,15 +235,15 @@ struct MeasureResult {
 // ============================================================================
 
 /// Sensitivity result for a single parameter
-/// Represents ∂V_out/∂P for one device parameter P
+/// Represents d(output)/dP for one device parameter P
 struct SensitivityResult {
     std::string device_name;        ///< Device name (e.g., "R1", "Q1")
-    std::string parameter_name;     ///< Parameter name (e.g., "resistance", "IS", "VTO")
-    std::string output_node;        ///< Output node name (e.g., "out")
+    std::string parameter_name;     ///< Parameter name (e.g., "resistance", "IS", "VTO", "DC" of a source)
+    std::string output;             ///< The output as the netlist writes it (e.g., "v(out)", "i(V1)")
     Real nominal_value;             ///< Nominal parameter value
-    Real nominal_output;            ///< Nominal output voltage V_out(P_nominal)
-    Real sensitivity;               ///< Absolute sensitivity ∂V_out/∂P [V/unit]
-    Real normalized_sensitivity;    ///< Normalized sensitivity (∂V_out/V_out)/(∂P/P) [dimensionless]
+    Real nominal_output;            ///< The output at the operating point [V or A]
+    Real sensitivity;               ///< Absolute sensitivity d(output)/dP [V or A per unit of P]
+    Real normalized_sensitivity;    ///< Normalized sensitivity (d(output)/output)/(dP/P) [dimensionless]
     Real relative_importance;       ///< |normalized_sensitivity| for ranking
 };
 

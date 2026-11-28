@@ -13,6 +13,7 @@
 #include "kirimaspice/devices/current_source.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
+#include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 namespace kirimaspice {
@@ -22,69 +23,6 @@ namespace {
 /// The resistance printed for an input that draws no current, as ngspice
 /// prints 1e20 for an infinite impedance
 constexpr Real kInfiniteResistance = 1e20;
-
-/// The output of .TF: the voltage v(<node>) or v(<n1>,<n2>), by its two
-/// nodes, or the current i(<source>) of a voltage source, by its branch
-struct Output {
-    bool current = false;
-    NodeId first = NODE_GND, second = NODE_GND;
-    BranchId branch = 0;
-};
-
-/// The output, or nothing for a node or source the circuit does not have,
-/// a single node that is ground, or a current of anything but a voltage
-/// source
-std::optional<Output> output_of(const circuit::CircuitGraph& circuit, const std::string& signal) {
-    const auto open = signal.find('(');
-    if (open == std::string::npos || signal.back() != ')') {
-        return std::nullopt;
-    }
-    const std::string kind = signal.substr(0, open);
-    const std::string inside = signal.substr(open + 1, signal.size() - open - 2);
-    if (util::equals_icase(kind, "i")) {
-        std::string name = inside;
-        util::trim_inplace(name);
-        try {
-            if (auto v = std::dynamic_pointer_cast<devices::VoltageSource>(circuit.get_device(name))) {
-                Output output;
-                output.current = true;
-                output.branch = v->branch_id();
-                return output;
-            }
-        } catch (const std::exception&) {
-        }
-        return std::nullopt;
-    }
-    if (!util::equals_icase(kind, "v")) {
-        return std::nullopt;
-    }
-    const auto comma = inside.find(',');
-    auto node = [&](std::string name) -> std::optional<NodeId> {
-        util::trim_inplace(name);
-        if (name.empty() || !circuit.has_node(name)) {
-            return std::nullopt;
-        }
-        return circuit.get_node_id(name);
-    };
-    const auto first = node(inside.substr(0, comma));
-    if (!first) {
-        return std::nullopt;
-    }
-    Output output;
-    output.first = *first;
-    if (comma == std::string::npos) {
-        if (*first == NODE_GND) {
-            return std::nullopt;
-        }
-        return output;
-    }
-    const auto second = node(inside.substr(comma + 1));
-    if (!second) {
-        return std::nullopt;
-    }
-    output.second = *second;
-    return output;
-}
 
 /// The input of .TF: an independent voltage source, by its branch, or an
 /// independent current source, by its nodes
@@ -155,7 +93,7 @@ TransferFunctionResult TransferFunctionSolver::analyze() {
     result.output_signal = config_.tf.output_signal;
     result.input_source = config_.tf.input_source;
 
-    const auto output = output_of(circuit_, config_.tf.output_signal);
+    const auto output = solvers::output_signal(circuit_, config_.tf.output_signal);
     if (!output) {
         spdlog::error(".TF: the output must be v(<node>), v(<node>,<node>) or i(<voltage source>) of the "
                       "circuit, not {}",
@@ -192,12 +130,7 @@ TransferFunctionResult TransferFunctionSolver::analyze() {
         spdlog::error(".TF: the operating point or the small-signal solution failed");
         return result;
     }
-    if (output->current) {
-        const std::size_t k = nodes + output->branch;
-        result.transfer_gain = k < x.size() ? x[k].real() : 0.0;
-    } else {
-        result.transfer_gain = voltage(x, output->first) - voltage(x, output->second);
-    }
+    result.transfer_gain = output->value_in(x, nodes).real();
     if (input->voltage) {
         // The branch current flows into the + terminal: the source delivers -I
         const std::size_t k = nodes + input->branch;

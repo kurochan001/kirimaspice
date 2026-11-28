@@ -892,7 +892,8 @@ struct Analysis {
     Real output = 0.0;
 };
 
-Analysis analysis_of(const std::string& netlist) {
+/// `output` chooses the rows of one output where the .SENS line has several
+Analysis analysis_of(const std::string& netlist, const std::string& output = "") {
     Analysis analysis;
     NetlistParser parser;
     auto parsed = parser.parse_string(netlist);
@@ -913,6 +914,9 @@ Analysis analysis_of(const std::string& netlist) {
     analysis.error = result.error_message;
     analysis.not_computed = result.not_computed;
     for (const auto& row : result.sensitivities) {
+        if (!output.empty() && row.output != output) {
+            continue;
+        }
         const std::string key = row.device_name + ":" + row.parameter_name;
         analysis.rows[key] = row;
         analysis.order.push_back(key);
@@ -1104,4 +1108,43 @@ R2 b 0 1k
     EXPECT_FALSE(a.success);
     EXPECT_NE(a.error.find("nowhere"), std::string::npos) << a.error;
     EXPECT_TRUE(a.rows.empty());
+}
+
+// The outputs are those of .TF, the letter in either case. For the divider
+// V(a,b) = V1 R1 / (R1 + R2) = 0.5 V and i(V1) = -V1 / (R1 + R2) = -0.5 mA;
+// ngspice-45.2 gives r1 = 3.7499963e-4, r2 = -1.2499987e-4 and v1 = 0.25 for
+// v(a,b), and r1 = r2 = 1.2499988e-7 and v1 = -2.5e-4 for i(v1) (run
+// 2026-11-28), with the error of its step.
+TEST(SensitivityAnalyzer, OutputsAreThoseOfTheTransferFunction) {
+    const std::string netlist = R"(a difference of nodes and a current
+V1 a 0 DC 2
+R1 a b 1k
+R2 b 0 3k
+.SENS V(a,b) i(V1)
+.END
+)";
+    const auto difference = analysis_of(netlist, "V(a,b)");
+    ASSERT_TRUE(difference.success) << difference.error;
+    EXPECT_NEAR(difference.output, 0.5, 1e-12);
+    expect_close(difference.rows.at("V1:DC").sensitivity, 0.25, 1e-9, "V1");
+    expect_close(difference.rows.at("R1:resistance").sensitivity, 3.75e-4, 1e-9, "R1");
+    expect_close(difference.rows.at("R2:resistance").sensitivity, -1.25e-4, 1e-9, "R2");
+
+    const auto current = analysis_of(netlist, "i(V1)");
+    ASSERT_TRUE(current.success) << current.error;
+    EXPECT_NEAR(current.output, -5e-4, 1e-15);
+    expect_close(current.rows.at("V1:DC").sensitivity, -2.5e-4, 1e-9, "V1");
+    expect_close(current.rows.at("R1:resistance").sensitivity, 1.25e-7, 1e-9, "R1");
+    expect_close(current.rows.at("R2:resistance").sensitivity, 1.25e-7, 1e-9, "R2");
+}
+
+// ngspice's AC form, .SENS <output> AC DEC ..., is not read: the line is an
+// error that says so, and so is an output that is neither v(...) nor i(...).
+TEST(SensitivityParser, AcFormAndOtherOutputsAreErrors) {
+    for (const std::string line : {".SENS v(b) AC DEC 5 1 1k", ".SENS b", ".SENS p(R1)", ".SENS"}) {
+        NetlistParser parser;
+        EXPECT_THROW(parser.parse_string("t\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\n" + line + "\n.END\n"),
+                     ParseError)
+            << line;
+    }
 }
