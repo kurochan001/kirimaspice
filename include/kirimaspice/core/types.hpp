@@ -351,8 +351,7 @@ struct TemperatureSweep {
 /// Calculates ∂V_out/∂P for each device parameter P
 struct SensitivityConfig {
     std::vector<std::string> output_nodes;  ///< Output nodes to analyze (e.g., {"out", "internal"})
-    Real delta_relative = 1e-6;             ///< Relative perturbation (0.0001% default)
-    Real delta_absolute = 1e-12;            ///< Absolute perturbation for near-zero values
+    Real delta_relative = 1e-6;             ///< Step of a parameter, as a part of its value
     bool calculate_normalized = true;       ///< Calculate normalized sensitivity (dV/V)/(dP/P)
 };
 

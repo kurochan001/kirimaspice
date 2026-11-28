@@ -4,45 +4,56 @@
 // include/kirimaspice/solvers/sensitivity_analyzer.hpp
 #pragma once
 
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
-
-#include <string>
-#include <vector>
 
 namespace kirimaspice::solvers {
 
-/// Sensitivity Analyzer
-/// Calculates DC sensitivity: ∂V_out/∂P for each device parameter P
-/// Uses numerical differentiation (forward or central difference)
+/// DC sensitivity: d(V_out)/dP at the operating point, for each parameter P
+/// that a device exposes (Device::get_perturbable_parameters) and for the
+/// value of each independent voltage and current source.
+///
+/// At the operating point x the equations of the circuit hold, F(x, P) = 0,
+/// so J dx/dP = -dF/dP, where J is the small-signal circuit at omega = 0,
+/// the one that .TF solves (ACSolver::solve_excited). dF/dP is the
+/// difference of the one device's part of F (DCSolver::device_residual) at
+/// two values of P, with x held. No equation of a device is written a
+/// second time, and no second operating point is solved, so the result
+/// does not move with the tolerance of Newton's method.
 class SensitivityAnalyzer {
 public:
+    /// The name under which the value of an independent source is a
+    /// parameter in the results
+    static constexpr const char* kSourceValue = "DC";
+
     /// Constructor
     /// @param circuit: Circuit to analyze
     /// @param config: Simulation configuration (contains sensitivity settings)
-    SensitivityAnalyzer(const circuit::CircuitGraph& circuit,
-                       const SimulationConfig& config);
+    SensitivityAnalyzer(const circuit::CircuitGraph& circuit, const SimulationConfig& config);
 
-    /// Perform sensitivity analysis
-    /// @param nominal_solution: Nominal DC operating point solution
-    /// @return Sensitivity analysis results
+    /// The sensitivities of every output node of the configuration, the
+    /// largest normalized sensitivity first. The analysis fails, with a
+    /// message, for an output node the circuit does not have, a parameter
+    /// that does not take its step, a small-signal solution that fails and
+    /// a sensitivity that is not finite. A parameter whose value is 0 has no
+    /// step relative to its value: it is named in `not_computed`.
+    /// @param nominal_solution: The operating point (DCSolver::solve)
     SensitivityAnalysisResult analyze(const DenseVector& nominal_solution);
 
-    /// Set numerical differentiation method
-    /// @param use_central: true = central difference (more accurate), false = forward difference (faster)
-    void set_differentiation_method(bool use_central) {
-        use_central_difference_ = use_central;
-    }
+    /// The difference that gives dF/dP of a device's parameter: central,
+    /// (F(P + d) - F(P - d)) / 2d, the default, or forward, (F(P + d) - F(P)) / d
+    void set_differentiation_method(bool use_central) { use_central_difference_ = use_central; }
 
-    /// Set perturbation parameters
-    /// @param delta_relative: Relative perturbation (default: 1e-6)
-    /// @param delta_absolute: Absolute perturbation for near-zero values (default: 1e-12)
-    void set_perturbation(Real delta_relative, Real delta_absolute) {
-        delta_relative_ = delta_relative;
-        delta_absolute_ = delta_absolute;
-    }
+    /// The step d of a device's parameter, as a part of its value
+    void set_perturbation(Real delta_relative) { delta_relative_ = delta_relative; }
 
     /// Get parameter value from device
     /// @param device_name: Device name
@@ -56,51 +67,31 @@ public:
     /// @param parameter_name: Parameter name
     /// @param value: New parameter value
     /// @return true if parameter was set successfully
-    bool set_parameter_value(const std::string& device_name,
-                            const std::string& parameter_name,
-                            Real value);
+    bool set_parameter_value(const std::string& device_name, const std::string& parameter_name, Real value);
 
-    /// Get all device parameters that can be perturbed
-    /// @return Vector of (device_name, parameter_name) pairs
+    /// The parameters the devices expose, as (device, parameter). The values
+    /// of the independent sources, which analyze() adds, are not in it.
     std::vector<std::pair<std::string, std::string>> get_perturbable_parameters() const;
 
 private:
-    /// Calculate sensitivity for a single device parameter
-    /// @param device_name: Device name (e.g., "R1", "Q1")
-    /// @param parameter_name: Parameter name (e.g., "resistance", "IS", "VTO")
-    /// @param output_node: Output node name
-    /// @param nominal_solution: Nominal DC solution
-    /// @return Sensitivity result for this parameter
-    SensitivityResult calculate_parameter_sensitivity(
-        const std::string& device_name,
-        const std::string& parameter_name,
-        const std::string& output_node,
-        const DenseVector& nominal_solution);
+    /// dF/dP at x for a parameter a device exposes, by the difference of the
+    /// device's part of F; nothing, with `error` set, when the device does
+    /// not take the stepped value
+    std::optional<DenseVector> parameter_derivative(devices::Device& device, const std::string& parameter,
+                                                    Real value, const DenseVector& x,
+                                                    std::string& error) const;
 
-    /// Calculate perturbation delta for given nominal value
-    /// @param nominal_value: Nominal parameter value
-    /// @return Perturbation delta (absolute)
-    Real calculate_delta(Real nominal_value) const;
-
-    /// Perform DC analysis with perturbed parameter
-    /// @return DC solution vector, or nullopt if convergence failed
-    std::optional<DenseVector> solve_dc_perturbed() const;
-
-    /// Get output voltage from solution vector
-    /// @param solution: DC solution vector
-    /// @param output_node: Output node name
-    /// @return Output voltage, or nullopt if node not found
-    std::optional<Real> get_output_voltage(const DenseVector& solution,
-                                           const std::string& output_node) const;
+    /// d(solution)/dP from dF/dP: the small-signal circuit with -dF/dP as
+    /// its excitation; empty when that solution fails
+    DenseVector solve_derivative(const DenseVector& residual_derivative);
 
     const circuit::CircuitGraph& circuit_;
     const SimulationConfig& config_;
-    mutable DCSolver dc_solver_;  ///< Mutable: solve() is non-const
+    DCSolver dc_solver_;     ///< for the part of F of one device
+    ACSolver small_signal_;  ///< the circuit linearized at the operating point
 
-    // Numerical differentiation settings
-    bool use_central_difference_ = false;  ///< Central difference (more accurate) vs forward difference (faster)
-    Real delta_relative_ = 1e-6;           ///< Relative perturbation (0.0001% default)
-    Real delta_absolute_ = 1e-12;          ///< Absolute perturbation for near-zero values
+    bool use_central_difference_ = true;
+    Real delta_relative_ = 1e-6;
 };
 
 } // namespace kirimaspice::solvers

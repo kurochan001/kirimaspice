@@ -75,6 +75,18 @@ public:
     void hold_node_voltages(const std::map<std::string, Real>& voltages);
     static constexpr Real kHoldConductance = 1e10;  ///< [S]
 
+    /// Stamps one device at an estimate of the solution, as every DC
+    /// iteration stamps it: a linear device by stamp_dc_linear, any other by
+    /// its GMIN and then its companion model at the estimate.
+    static void stamp_device(const devices::Device& device, MNASystem& mna, const DenseVector& x);
+
+    /// What one device adds to G x - b at x: the currents it draws out of its
+    /// nodes and the residuals of its branch equations, in the rows of the
+    /// solution. At the operating point the sum over the devices is 0; the
+    /// sensitivity analysis takes the derivative of one device's part by one
+    /// of its parameters from it.
+    DenseVector device_residual(const devices::Device& device, const DenseVector& x) const;
+
 private:
     const circuit::CircuitGraph& circuit_;  ///< Circuit reference
     SimulationConfig config_;               ///< Simulation configuration

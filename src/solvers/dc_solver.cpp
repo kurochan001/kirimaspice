@@ -154,19 +154,38 @@ void DCSolver::stamp_devices(const DenseVector& node_voltages) {
     // benchmark results: threshold=10000 based on empirical data
     ParallelDeviceStamper::execute(
         devices, mna_, thread_local_mna_mgr_,
-        [&](const devices::Device& dev, MNASystem& mna) {
-            if (dev.is_linear()) {
-                dev.stamp_dc_linear(mna, node_voltages);
-            } else {
-                // CRITICAL FIX: Stamp gmin first for numerical stability
-                // This prevents singular matrix when nonlinear devices (BJT/diode)
-                // are in cut-off state
-                dev.stamp_gmin(mna, node_voltages);
-                dev.stamp_dc_nonlinear(mna, node_voltages);
-            }
-        },
-        {.threshold = 10000, .enable_profiling = true, .name = "DC"}
-    );
+        [&](const devices::Device& dev, MNASystem& mna) { stamp_device(dev, mna, node_voltages); },
+        {.threshold = 10000, .enable_profiling = true, .name = "DC"});
+}
+
+void DCSolver::stamp_device(const devices::Device& device, MNASystem& mna, const DenseVector& x) {
+    if (device.is_linear()) {
+        device.stamp_dc_linear(mna, x);
+    } else {
+        // GMIN first: it keeps the matrix regular when a nonlinear device
+        // (a diode or a transistor) is cut off
+        device.stamp_gmin(mna, x);
+        device.stamp_dc_nonlinear(mna, x);
+    }
+}
+
+DenseVector DCSolver::device_residual(const devices::Device& device, const DenseVector& x) const {
+    MNASystem part;
+    part.resize(mna_.num_nodes, mna_.num_branches);
+    part.zero();
+    stamp_device(device, part, x);
+    DenseVector f(x.size(), 0.0);
+    for (std::size_t k = 0; k < part.G.values.size(); ++k) {
+        const std::uint32_t i = part.G.rows[k];
+        const std::uint32_t j = part.G.cols[k];
+        if (i < x.size() && j < x.size()) {
+            f[i] += part.G.values[k] * x[j];
+        }
+    }
+    for (std::size_t i = 0; i < std::min(f.size(), part.b.size()); ++i) {
+        f[i] -= part.b[i];
+    }
+    return f;
 }
 
 void DCSolver::compute_residual(const DenseVector& x, DenseVector& f) const {

@@ -253,6 +253,9 @@ struct SensitivityAnalysisResult {
     DenseVector nominal_solution;                  ///< Nominal DC operating point
     bool success = false;                          ///< Overall analysis success
     std::string error_message;                     ///< Error message if failed
+    /// The parameters whose value is 0, as "<device>:<parameter>": a step
+    /// relative to the value has no size there, so they have no result
+    std::vector<std::string> not_computed;
 };
 
 } // namespace kirimaspice

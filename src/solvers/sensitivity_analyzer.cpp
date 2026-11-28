@@ -3,23 +3,48 @@
 
 // src/solvers/sensitivity_analyzer.cpp
 #include "kirimaspice/solvers/sensitivity_analyzer.hpp"
-#include "kirimaspice/devices/device.hpp"
 
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
+
 #include <algorithm>
 #include <cmath>
 
+#include "kirimaspice/devices/current_source.hpp"
+#include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/voltage_source.hpp"
+
 namespace kirimaspice::solvers {
+
+namespace {
+
+/// dF/dP for the value of an independent source. The source's part of F is
+/// linear in its value, so the difference over a step of 1 on each side is
+/// the derivative itself, also for a source whose value is 0.
+template <class Source>
+DenseVector source_derivative(const DCSolver& dc, Source& source, const DenseVector& x) {
+    const auto setting = source.dc_setting();
+    const Real value = source.present_value();
+    source.set_dc_value(value + 1.0);
+    DenseVector derivative = dc.device_residual(source, x);
+    source.set_dc_value(value - 1.0);
+    const DenseVector minus = dc.device_residual(source, x);
+    source.restore_dc_setting(setting);
+    for (std::size_t i = 0; i < derivative.size(); ++i) {
+        derivative[i] = 0.5 * (derivative[i] - minus[i]);
+    }
+    return derivative;
+}
+
+}  // namespace
 
 SensitivityAnalyzer::SensitivityAnalyzer(const circuit::CircuitGraph& circuit,
                                          const SimulationConfig& config)
-    : circuit_(circuit)
-    , config_(config)
-    , dc_solver_(circuit, config) {
-
-    // Initialize from config
+    : circuit_(circuit),
+      config_(config),
+      dc_solver_(circuit, config),
+      small_signal_(circuit, config) {
     delta_relative_ = config.sensitivity.delta_relative;
-    delta_absolute_ = config.sensitivity.delta_absolute;
 }
 
 SensitivityAnalysisResult SensitivityAnalyzer::analyze(const DenseVector& nominal_solution) {
@@ -27,169 +52,157 @@ SensitivityAnalysisResult SensitivityAnalyzer::analyze(const DenseVector& nomina
     result.nominal_solution = nominal_solution;
     result.success = false;
 
-    spdlog::info("Starting sensitivity analysis for {} output nodes",
-                config_.sensitivity.output_nodes.size());
+    // The outputs: the row of each node in the solution, nothing for ground
+    struct Output {
+        std::string node;
+        std::optional<std::size_t> row;
+    };
+    std::vector<Output> outputs;
+    for (const auto& node : config_.sensitivity.output_nodes) {
+        if (!circuit_.has_node(node)) {
+            result.error_message = fmt::format("the circuit has no node {}", node);
+            return result;
+        }
+        const NodeId id = circuit_.get_node_id(node);
+        if (id == NODE_GND) {
+            outputs.push_back({node, std::nullopt});
+        } else if (id - 1 < nominal_solution.size()) {
+            outputs.push_back({node, id - 1});
+        } else {
+            result.error_message = fmt::format("the operating point has no row for node {}", node);
+            return result;
+        }
+    }
 
-    // Get all perturbable parameters
-    auto parameters = get_perturbable_parameters();
-    spdlog::info("Found {} perturbable parameters", parameters.size());
+    auto add = [&](const std::string& device, const std::string& parameter, Real value,
+                   const DenseVector& residual_derivative) {
+        const DenseVector dx = solve_derivative(residual_derivative);
+        if (dx.empty()) {
+            result.error_message =
+                fmt::format("the small-signal solution for {}:{} failed", device, parameter);
+            return false;
+        }
+        for (const auto& output : outputs) {
+            SensitivityResult s;
+            s.device_name = device;
+            s.parameter_name = parameter;
+            s.output_node = output.node;
+            s.nominal_value = value;
+            s.nominal_output = output.row ? nominal_solution[*output.row] : 0.0;
+            s.sensitivity = output.row ? dx[*output.row] : 0.0;
+            if (!std::isfinite(s.sensitivity)) {
+                result.error_message =
+                    fmt::format("the sensitivity of v({}) to {}:{} is not finite ({})", output.node,
+                                device, parameter, s.sensitivity);
+                return false;
+            }
+            // (dV_out / V_out) / (dP / P); 0 where the output or the value is 0
+            s.normalized_sensitivity =
+                (std::abs(s.nominal_output) > 1e-15 && std::abs(value) > 1e-15)
+                    ? s.sensitivity * (value / s.nominal_output)
+                    : 0.0;
+            s.relative_importance = std::abs(s.normalized_sensitivity);
+            result.sensitivities.push_back(s);
+        }
+        return true;
+    };
 
-    // Calculate sensitivity for each parameter and each output node
-    for (const auto& [device_name, parameter_name] : parameters) {
-        for (const auto& output_node : config_.sensitivity.output_nodes) {
-            auto sens_result = calculate_parameter_sensitivity(
-                device_name, parameter_name, output_node, nominal_solution);
-
-            if (sens_result.nominal_value != 0.0) {  // Only add if parameter exists
-                result.sensitivities.push_back(sens_result);
+    for (const auto& device : circuit_.get_devices()) {
+        if (auto v = std::dynamic_pointer_cast<devices::VoltageSource>(device)) {
+            if (!add(v->name(), kSourceValue, v->present_value(),
+                     source_derivative(dc_solver_, *v, nominal_solution))) {
+                return result;
+            }
+            continue;
+        }
+        if (auto i = std::dynamic_pointer_cast<devices::CurrentSource>(device)) {
+            if (!add(i->name(), kSourceValue, i->present_value(),
+                     source_derivative(dc_solver_, *i, nominal_solution))) {
+                return result;
+            }
+            continue;
+        }
+        for (const auto& parameter : device->get_perturbable_parameters()) {
+            const auto value = device->get_parameter(parameter);
+            if (!value) {
+                continue;
+            }
+            if (*value == 0.0) {
+                result.not_computed.push_back(fmt::format("{}:{}", device->name(), parameter));
+                continue;
+            }
+            std::string error;
+            const auto derivative =
+                parameter_derivative(*device, parameter, *value, nominal_solution, error);
+            if (!derivative) {
+                result.error_message = error;
+                return result;
+            }
+            if (!add(device->name(), parameter, *value, *derivative)) {
+                return result;
             }
         }
     }
 
     if (result.sensitivities.empty()) {
         result.error_message = "No valid sensitivity results computed";
-        spdlog::warn("Sensitivity analysis: no valid results");
         return result;
     }
 
-    // Sort by relative importance (descending)
-    std::sort(result.sensitivities.begin(), result.sensitivities.end(),
-             [](const SensitivityResult& a, const SensitivityResult& b) {
-                 return a.relative_importance > b.relative_importance;
-             });
+    // The largest normalized sensitivity first; equal ones in the order of
+    // the devices
+    std::stable_sort(result.sensitivities.begin(), result.sensitivities.end(),
+                     [](const SensitivityResult& a, const SensitivityResult& b) {
+                         return a.relative_importance > b.relative_importance;
+                     });
 
     result.success = true;
-    spdlog::info("Sensitivity analysis completed: {} sensitivity values computed",
-                result.sensitivities.size());
-
     return result;
 }
 
-SensitivityResult SensitivityAnalyzer::calculate_parameter_sensitivity(
-    const std::string& device_name,
-    const std::string& parameter_name,
-    const std::string& output_node,
-    const DenseVector& nominal_solution) {
-
-    SensitivityResult result;
-    result.device_name = device_name;
-    result.parameter_name = parameter_name;
-    result.output_node = output_node;
-
-    // Get nominal parameter value
-    auto nominal_opt = get_parameter_value(device_name, parameter_name);
-    if (!nominal_opt) {
-        result.nominal_value = 0.0;
-        result.sensitivity = 0.0;
-        result.normalized_sensitivity = 0.0;
-        result.relative_importance = 0.0;
-        return result;
-    }
-    Real nominal_value = *nominal_opt;
-    result.nominal_value = nominal_value;
-
-    // Get nominal output voltage
-    auto v_nominal_opt = get_output_voltage(nominal_solution, output_node);
-    if (!v_nominal_opt) {
-        spdlog::warn("Output node '{}' not found in solution", output_node);
-        result.nominal_output = 0.0;
-        result.sensitivity = 0.0;
-        result.normalized_sensitivity = 0.0;
-        result.relative_importance = 0.0;
-        return result;
-    }
-    Real v_nominal = *v_nominal_opt;
-    result.nominal_output = v_nominal;
-
-    // Calculate perturbation delta
-    Real delta = calculate_delta(nominal_value);
-
-    Real sensitivity = 0.0;
-
-    if (use_central_difference_) {
-        // Central difference: (f(x+δ) - f(x-δ)) / (2δ)
-
-        // Perturb parameter forward
-        set_parameter_value(device_name, parameter_name, nominal_value + delta);
-        auto solution_forward = solve_dc_perturbed();
-
-        // Perturb parameter backward
-        set_parameter_value(device_name, parameter_name, nominal_value - delta);
-        auto solution_backward = solve_dc_perturbed();
-
-        // Restore nominal value
-        set_parameter_value(device_name, parameter_name, nominal_value);
-
-        if (!solution_forward || !solution_backward) {
-            spdlog::warn("DC solver failed for parameter {}:{} (central difference)",
-                        device_name, parameter_name);
-            result.sensitivity = 0.0;
-            result.normalized_sensitivity = 0.0;
-            result.relative_importance = 0.0;
-            return result;
+std::optional<DenseVector> SensitivityAnalyzer::parameter_derivative(devices::Device& device,
+                                                                     const std::string& parameter,
+                                                                     Real value,
+                                                                     const DenseVector& x,
+                                                                     std::string& error) const {
+    const Real delta = std::abs(value) * delta_relative_;
+    auto residual_at = [&](Real stepped) -> std::optional<DenseVector> {
+        if (!device.set_parameter(parameter, stepped)) {
+            return std::nullopt;
         }
-
-        auto v_forward_opt = get_output_voltage(*solution_forward, output_node);
-        auto v_backward_opt = get_output_voltage(*solution_backward, output_node);
-
-        if (!v_forward_opt || !v_backward_opt) {
-            result.sensitivity = 0.0;
-            result.normalized_sensitivity = 0.0;
-            result.relative_importance = 0.0;
-            return result;
-        }
-
-        sensitivity = (*v_forward_opt - *v_backward_opt) / (2.0 * delta);
-
-    } else {
-        // Forward difference: (f(x+δ) - f(x)) / δ
-
-        // Perturb parameter forward
-        set_parameter_value(device_name, parameter_name, nominal_value + delta);
-        auto solution_perturbed = solve_dc_perturbed();
-
-        // Restore nominal value
-        set_parameter_value(device_name, parameter_name, nominal_value);
-
-        if (!solution_perturbed) {
-            spdlog::warn("DC solver failed for parameter {}:{} (forward difference)",
-                        device_name, parameter_name);
-            result.sensitivity = 0.0;
-            result.normalized_sensitivity = 0.0;
-            result.relative_importance = 0.0;
-            return result;
-        }
-
-        auto v_perturbed_opt = get_output_voltage(*solution_perturbed, output_node);
-        if (!v_perturbed_opt) {
-            result.sensitivity = 0.0;
-            result.normalized_sensitivity = 0.0;
-            result.relative_importance = 0.0;
-            return result;
-        }
-
-        sensitivity = (*v_perturbed_opt - v_nominal) / delta;
+        return dc_solver_.device_residual(device, x);
+    };
+    auto plus = residual_at(value + delta);
+    auto other = plus ? residual_at(use_central_difference_ ? value - delta : value) : std::nullopt;
+    const bool restored = device.set_parameter(parameter, value);
+    if (!plus || !other || !restored) {
+        error = fmt::format(
+            "{} does not take {} = {} for the step of its sensitivity", device.name(), parameter,
+            plus ? (use_central_difference_ ? value - delta : value) : value + delta);
+        return std::nullopt;
     }
-
-    result.sensitivity = sensitivity;
-
-    // Calculate normalized sensitivity: (∂V_out/V_out)/(∂P/P)
-    // = (∂V_out/∂P) * (P/V_out)
-    if (std::abs(v_nominal) > 1e-15 && std::abs(nominal_value) > 1e-15) {
-        result.normalized_sensitivity = sensitivity * (nominal_value / v_nominal);
-    } else {
-        result.normalized_sensitivity = 0.0;
+    const Real width = use_central_difference_ ? 2.0 * delta : delta;
+    for (std::size_t i = 0; i < plus->size(); ++i) {
+        (*plus)[i] = ((*plus)[i] - (*other)[i]) / width;
     }
+    return plus;
+}
 
-    result.relative_importance = std::abs(result.normalized_sensitivity);
-
-    return result;
+DenseVector SensitivityAnalyzer::solve_derivative(const DenseVector& residual_derivative) {
+    const ComplexDenseVector dx = small_signal_.solve_excited(0.0, [&](ComplexMNASystem& sys) {
+        for (std::size_t i = 0; i < residual_derivative.size() && i < sys.I.size(); ++i) {
+            sys.I[i] -= Complex(residual_derivative[i], 0.0);
+        }
+    });
+    DenseVector real(dx.size());
+    for (std::size_t i = 0; i < dx.size(); ++i) {
+        real[i] = dx[i].real();
+    }
+    return real;
 }
 
 std::optional<Real> SensitivityAnalyzer::get_parameter_value(
-    const std::string& device_name,
-    const std::string& parameter_name) const {
-
+    const std::string& device_name, const std::string& parameter_name) const {
     try {
         auto device = circuit_.get_device(device_name);
         return device->get_parameter(parameter_name);
@@ -200,11 +213,8 @@ std::optional<Real> SensitivityAnalyzer::get_parameter_value(
     }
 }
 
-bool SensitivityAnalyzer::set_parameter_value(
-    const std::string& device_name,
-    const std::string& parameter_name,
-    Real value) {
-
+bool SensitivityAnalyzer::set_parameter_value(const std::string& device_name,
+                                              const std::string& parameter_name, Real value) {
     try {
         auto device = circuit_.get_device(device_name);
         return device->set_parameter(parameter_name, value);
@@ -215,66 +225,14 @@ bool SensitivityAnalyzer::set_parameter_value(
     }
 }
 
-Real SensitivityAnalyzer::calculate_delta(Real nominal_value) const {
-    // Use relative perturbation for large values, absolute for small values
-    Real delta_rel = std::abs(nominal_value) * delta_relative_;
-    Real delta_abs = delta_absolute_;
-
-    return std::max(delta_rel, delta_abs);
-}
-
-std::optional<DenseVector> SensitivityAnalyzer::solve_dc_perturbed() const {
-    DenseVector solution;
-    SolverStats stats;
-    auto status = dc_solver_.solve(solution, stats);
-    if (status == ConvergenceStatus::SUCCESS) {
-        return solution;
-    }
-    return std::nullopt;
-}
-
-std::optional<Real> SensitivityAnalyzer::get_output_voltage(
-    const DenseVector& solution,
-    const std::string& output_node) const {
-
-    // Get node ID from name
-    NodeId node_id;
-    try {
-        node_id = circuit_.get_node_id(output_node);
-    } catch (const std::runtime_error&) {
-        return std::nullopt;
-    }
-
-    // Ground node voltage is always 0
-    if (node_id == NODE_GND) {
-        return 0.0;
-    }
-
-    // Check bounds
-    if (node_id - 1 >= solution.size()) {
-        return std::nullopt;
-    }
-
-    return solution[node_id - 1];
-}
-
 std::vector<std::pair<std::string, std::string>>
 SensitivityAnalyzer::get_perturbable_parameters() const {
     std::vector<std::pair<std::string, std::string>> parameters;
-
-    // Iterate through all devices and collect their perturbable parameters
     for (const auto& device : circuit_.get_devices()) {
-        const std::string& device_name = device->name();
-        auto param_list = device->get_perturbable_parameters();
-
-        for (const auto& param_name : param_list) {
-            parameters.push_back({device_name, param_name});
+        for (const auto& param_name : device->get_perturbable_parameters()) {
+            parameters.push_back({device->name(), param_name});
         }
     }
-
-    spdlog::debug("Found {} perturbable parameters across {} devices",
-                 parameters.size(), circuit_.get_devices().size());
-
     return parameters;
 }
 

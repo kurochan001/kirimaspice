@@ -4,11 +4,19 @@
 // tests/unit/test_sensitivity_analyzer.cpp
 // Sensitivity Analysis Engine Tests
 
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <map>
+#include <string>
+#include <vector>
+
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/sensitivity_analyzer.hpp"
-#include <gtest/gtest.h>
+#include "kirimaspice/solvers/transfer_function_solver.hpp"
 
 using namespace kirimaspice;
 using namespace kirimaspice::circuit;
@@ -867,4 +875,233 @@ M1 d g s SIMPLE_NMOS
 
     // Verify relative importance
     EXPECT_GT(it_vto->relative_importance, 0.0);
+}
+
+// ========== The values: closed forms, and the gain of .TF ==========
+
+namespace {
+
+/// The result of the .SENS line of a netlist, its rows by
+/// "<device>:<parameter>", with the operating point and the circuit
+struct Analysis {
+    bool success = false;
+    std::string error;
+    std::map<std::string, SensitivityResult> rows;
+    std::vector<std::string> order;
+    std::vector<std::string> not_computed;
+    Real output = 0.0;
+};
+
+Analysis analysis_of(const std::string& netlist) {
+    Analysis analysis;
+    NetlistParser parser;
+    auto parsed = parser.parse_string(netlist);
+    if (!parsed.circuit) {
+        analysis.error = "the netlist does not parse";
+        return analysis;
+    }
+    DCSolver dc(*parsed.circuit, parsed.config);
+    DenseVector solution;
+    SolverStats stats;
+    if (dc.solve(solution, stats) != ConvergenceStatus::SUCCESS) {
+        analysis.error = "no operating point";
+        return analysis;
+    }
+    SensitivityAnalyzer analyzer(*parsed.circuit, parsed.config);
+    const auto result = analyzer.analyze(solution);
+    analysis.success = result.success;
+    analysis.error = result.error_message;
+    analysis.not_computed = result.not_computed;
+    for (const auto& row : result.sensitivities) {
+        const std::string key = row.device_name + ":" + row.parameter_name;
+        analysis.rows[key] = row;
+        analysis.order.push_back(key);
+        analysis.output = row.nominal_output;
+    }
+    return analysis;
+}
+
+/// |a - b| within `relative` of |b|
+void expect_close(Real a, Real b, Real relative, const std::string& what) {
+    EXPECT_NEAR(a, b, relative * std::abs(b)) << what;
+}
+
+}  // namespace
+
+// V(b) = (V1 R2 + I1 R1 R2) / (R1 + R2), with V1 = 2 V, I1 = 1 mA, R1 = 1 kOhm
+// and R2 = 3 kOhm: 2.25 V. Its derivatives are 0.75 by V1, 750 by I1 and
+// 1.875e-4 by R1 and by R2; ngspice-45.2 gives 0.75, 750, 1.8749981e-4 and
+// 1.8749981e-4 (run 2026-11-28), the last two with the error of its step.
+TEST(SensitivityAnalyzer, LinearCircuitMatchesItsClosedForm) {
+    const auto a = analysis_of(R"(sensitivities of a linear circuit
+V1 a 0 DC 2
+R1 a b 1k
+R2 b 0 3k
+I1 0 b 1m
+.OP
+.SENS v(b)
+.END
+)");
+    ASSERT_TRUE(a.success) << a.error;
+    ASSERT_EQ(a.rows.size(), 4u);
+    EXPECT_NEAR(a.output, 2.25, 1e-9);
+    expect_close(a.rows.at("V1:DC").sensitivity, 0.75, 1e-9, "V1");
+    expect_close(a.rows.at("I1:DC").sensitivity, 750.0, 1e-9, "I1");
+    expect_close(a.rows.at("R1:resistance").sensitivity, 1.875e-4, 1e-9, "R1");
+    expect_close(a.rows.at("R2:resistance").sensitivity, 1.875e-4, 1e-9, "R2");
+    // (dV/V) / (dP/P): 2/3, 1/3, 1/12 and 1/4, the largest first
+    expect_close(a.rows.at("V1:DC").normalized_sensitivity, 2.0 / 3.0, 1e-9, "V1");
+    expect_close(a.rows.at("I1:DC").normalized_sensitivity, 1.0 / 3.0, 1e-9, "I1");
+    expect_close(a.rows.at("R1:resistance").normalized_sensitivity, 1.0 / 12.0, 1e-9, "R1");
+    expect_close(a.rows.at("R2:resistance").normalized_sensitivity, 0.25, 1e-9, "R2");
+    EXPECT_EQ(a.order,
+              (std::vector<std::string>{"V1:DC", "I1:DC", "R2:resistance", "R1:resistance"}));
+    EXPECT_TRUE(a.not_computed.empty());
+}
+
+// A source of 0 V has its sensitivity: V(b) = (V1 - Vm) R2 / (R1 + R2), so
+// dV(b)/dVm = -0.75. Its normalized sensitivity is 0, as its value is.
+TEST(SensitivityAnalyzer, SourceOfZeroVoltsHasItsSensitivity) {
+    const auto a = analysis_of(R"(a source of 0 V in series
+V1 a 0 DC 2
+R1 a m 1k
+Vm m b 0
+R2 b 0 3k
+.OP
+.SENS v(b)
+.END
+)");
+    ASSERT_TRUE(a.success) << a.error;
+    expect_close(a.rows.at("Vm:DC").sensitivity, -0.75, 1e-9, "Vm");
+    EXPECT_EQ(a.rows.at("Vm:DC").nominal_value, 0.0);
+    EXPECT_EQ(a.rows.at("Vm:DC").normalized_sensitivity, 0.0);
+    expect_close(a.rows.at("V1:DC").sensitivity, 0.75, 1e-9, "V1");
+}
+
+// A level-1 MOSFET in saturation with a drain resistor. With
+// A = RD (KP/2) (W/L) (VG - VTO)^2 = 2.5 the drain is at
+// VD = (VDD - A) / (1 + A LAMBDA) = 2.5 / 1.05, and dVD/dA =
+// -(1 + LAMBDA VDD) / (1 + A LAMBDA)^2. ngspice-45.2 gives 0.95238094 by
+// VDD, -4.9886621 by VG, 4.9886596 by VTO, -4.9886621e4 by KP,
+// -2.4943310e5 by W, 2.4943285e6 by L and -2.4943286e-4 by RD (run
+// 2026-11-28); its last digits carry the error of its step.
+TEST(SensitivityAnalyzer, MosfetMatchesItsClosedForm) {
+    const auto a = analysis_of(R"(sensitivities of a MOSFET stage
+Vdd vdd 0 5
+Vg g 0 2
+Rd vdd d 10k
+M1 d g 0 0 nm W=10u L=1u
+.model nm NMOS LEVEL=1 VTO=1 KP=50u LAMBDA=0.02
+.OP
+.SENS v(d)
+.END
+)");
+    ASSERT_TRUE(a.success) << a.error;
+    const Real area = 2.5, lambda = 0.02, vdd = 5.0;
+    const Real by_area = -(1.0 + lambda * vdd) / ((1.0 + area * lambda) * (1.0 + area * lambda));
+    EXPECT_NEAR(a.output, 2.5 / 1.05, 1e-6);
+    expect_close(a.rows.at("Vdd:DC").sensitivity, 1.0 / 1.05, 1e-6, "Vdd");
+    expect_close(a.rows.at("Vg:DC").sensitivity, by_area * 2.0 * area, 1e-6, "Vg");
+    expect_close(a.rows.at("M1:VTO").sensitivity, -by_area * 2.0 * area, 1e-6, "VTO");
+    expect_close(a.rows.at("M1:KP").sensitivity, by_area * area / 50e-6, 1e-6, "KP");
+    expect_close(a.rows.at("M1:W").sensitivity, by_area * area / 10e-6, 1e-6, "W");
+    expect_close(a.rows.at("M1:L").sensitivity, -by_area * area / 1e-6, 1e-6, "L");
+    expect_close(a.rows.at("Rd:resistance").sensitivity, by_area * area / 10e3, 1e-6, "Rd");
+}
+
+// A parameter as small as IS takes a step relative to its value. For
+// V1 - R1 - D1 the junction current is I = IS (exp(V/(N Vt)) - 1), and
+// (V - V1)/R1 + I + GMIN V = 0 gives dV/dIS = -(I/IS) / g and
+// dV/dN = (I + IS) V / (N^2 Vt) / g, with g = 1/R1 + (I + IS)/(N Vt) + GMIN.
+TEST(SensitivityAnalyzer, DiodeSaturationCurrentFollowsImplicitDifferentiation) {
+    const auto a = analysis_of(R"(sensitivities of a diode
+V1 a 0 DC 5
+R1 a b 1k
+D1 b 0 dm
+.model dm D IS=1e-14 N=1.2
+.OP
+.SENS v(b)
+.END
+)");
+    ASSERT_TRUE(a.success) << a.error;
+    const Real is = 1e-14, n = 1.2, r1 = 1e3, gmin = 1e-12;
+    const Real vt = core::compute_thermal_voltage(core::kSpiceReferenceTemperature);
+    const Real v = a.output;
+    const Real junction = (5.0 - v) / r1 - gmin * v;
+    const Real g = 1.0 / r1 + (junction + is) / (n * vt) + gmin;
+    expect_close(a.rows.at("D1:IS").sensitivity, -(junction / is) / g, 1e-6, "IS");
+    expect_close(a.rows.at("D1:N").sensitivity, (junction + is) * v / (n * n * vt) / g, 1e-6, "N");
+    expect_close(a.rows.at("R1:resistance").sensitivity, -((5.0 - v) / (r1 * r1)) / g, 1e-6, "R1");
+}
+
+// The sensitivity to a source is the gain .TF gives from it: both solve the
+// circuit linearized at the operating point with 1 at the source.
+TEST(SensitivityAnalyzer, SourceRowIsTheGainOfTheTransferFunction) {
+    const std::string netlist = R"(a bipolar stage
+Vcc vcc 0 12
+R1 vcc b 100k
+R2 b 0 22k
+Rc vcc c 2.2k
+Re e 0 1k
+Q1 c b e qm
+.model qm NPN IS=1e-15 BF=120 VAF=80
+.OP
+.TF v(c) Vcc
+.SENS v(c)
+.END
+)";
+    const auto a = analysis_of(netlist);
+    ASSERT_TRUE(a.success) << a.error;
+    NetlistParser parser;
+    auto parsed = parser.parse_string(netlist);
+    ASSERT_NE(parsed.circuit, nullptr);
+    TransferFunctionSolver tf(*parsed.circuit, parsed.config);
+    const auto gain = tf.analyze();
+    ASSERT_TRUE(gain.success);
+    expect_close(a.rows.at("Vcc:DC").sensitivity, gain.transfer_gain, 1e-9, "Vcc");
+    // ngspice-45.2: vcc = 0.65748660, r1 = 3.3834672e-5, r2 = -1.3897679e-4,
+    // rc = -1.2562448e-3, re = 2.3891845e-3 (run 2026-11-28; its step leaves
+    // an error of about 1e-6 of each)
+    expect_close(a.rows.at("Vcc:DC").sensitivity, 0.65748660, 2e-5, "Vcc");
+    expect_close(a.rows.at("R1:resistance").sensitivity, 3.3834672e-5, 2e-5, "R1");
+    expect_close(a.rows.at("R2:resistance").sensitivity, -1.3897679e-4, 2e-5, "R2");
+    expect_close(a.rows.at("Rc:resistance").sensitivity, -1.2562448e-3, 2e-5, "Rc");
+    expect_close(a.rows.at("Re:resistance").sensitivity, 2.3891845e-3, 2e-5, "Re");
+}
+
+// A parameter whose value is 0 has no step relative to its value: it is
+// named, not given a sensitivity of 0. VAF is 0, for no Early effect, on a
+// card that does not give it.
+TEST(SensitivityAnalyzer, ParameterOfValueZeroIsNamedNotComputed) {
+    const auto a = analysis_of(R"(a bipolar stage without VAF
+Vcc vcc 0 12
+Rb vcc b 1meg
+Rc vcc c 2.2k
+Q1 c b 0 qm
+.model qm NPN IS=1e-15 BF=120
+.OP
+.SENS v(c)
+.END
+)");
+    ASSERT_TRUE(a.success) << a.error;
+    EXPECT_EQ(a.rows.count("Q1:VAF"), 0u);
+    EXPECT_NE(std::find(a.not_computed.begin(), a.not_computed.end(), "Q1:VAF"),
+              a.not_computed.end());
+    EXPECT_EQ(a.rows.count("Q1:BF"), 1u);
+}
+
+// An output node the circuit does not have fails the analysis with a
+// message that names it; it is not a row of zeros.
+TEST(SensitivityAnalyzer, UnknownOutputNodeFailsWithItsName) {
+    const auto a = analysis_of(R"(no such node
+V1 a 0 DC 1
+R1 a b 1k
+R2 b 0 1k
+.OP
+.SENS v(nowhere)
+.END
+)");
+    EXPECT_FALSE(a.success);
+    EXPECT_NE(a.error.find("nowhere"), std::string::npos) << a.error;
+    EXPECT_TRUE(a.rows.empty());
 }
