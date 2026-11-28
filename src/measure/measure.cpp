@@ -414,7 +414,9 @@ std::optional<std::pair<Real, Real>> MeasureEngine::extreme_in_range(const Wavef
     }
     std::optional<std::pair<Real, Real>> best;
     auto take = [&](Real at, Real value) {
-        if (!best || (largest ? value > best->second : value < best->second)) {
+        // Of equal values the last counts, as in ngspice-45.2: a wave that
+        // stays at its maximum is reported at the end of it
+        if (!best || (largest ? value >= best->second : value <= best->second)) {
             best = std::pair<Real, Real>{at, value};
         }
     };

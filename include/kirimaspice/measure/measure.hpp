@@ -129,7 +129,8 @@ private:
                                                MeasureEdge edge, int occurrence, Real from, Real to);
 
     /// The largest (or smallest) value of the waveform over [from, to],
-    /// the ends of the interval included by interpolation, and its x;
+    /// the ends of the interval included by interpolation, and its x, the
+    /// last one where the waveform has that value more than once;
     /// nothing when the interval does not meet the data
     static std::optional<std::pair<Real, Real>> extreme_in_range(const WaveformData& data,
                                                                  std::optional<Real> from,

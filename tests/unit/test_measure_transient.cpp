@@ -168,6 +168,21 @@ TEST(MeasureTransient, OverARange) {
     EXPECT_NEAR(value(r, "rm"), std::sqrt(4.0 * (1.0 / 3.0 + 0.01 / 6.0)), 1e-9);
 }
 
+// Where the wave has its extreme more than once, the last x is reported:
+// v(out) is 2 V from 2 to 3 ms and 0 at 0 and from 4 to 5 ms. ngspice-45.2
+// prints at= 3e-03, 5e-03 and 3e-03 for these (run 2026-11-28).
+TEST(MeasureTransient, ExtremeThatLastsIsReportedAtItsEnd) {
+    const auto r =
+        run(".meas tran last max v(out)\n"
+            ".meas tran low min v(out)\n"
+            ".meas tran mid max v(out) from=2.5m to=5m\n");
+    EXPECT_NEAR(value(r, "last"), 2.0, 1e-9);
+    EXPECT_NEAR(*r.by_name.at("last").at_x, 3e-3, 1e-12);
+    EXPECT_NEAR(value(r, "low"), 0.0, 1e-9);
+    EXPECT_NEAR(*r.by_name.at("low").at_x, 5e-3, 1e-12);
+    EXPECT_NEAR(*r.by_name.at("mid").at_x, 3e-3, 1e-12);
+}
+
 // Signals as .TF and .SENS read them: a current of a voltage source (into
 // its + terminal) and a difference of nodes; keywords in either case and
 // blanks around "="
