@@ -204,6 +204,23 @@ struct MeasureConfig {
     MeasureEdge when_edge = MeasureEdge::CROSS; ///< Edge type for WHEN
     int when_occurrence = 1;      ///< Which occurrence
 
+    /// The signal of WHEN <signal>=<value>. With FIND <signal> WHEN ..., the
+    /// crossing of this signal gives the x at which `signal` is read; empty,
+    /// the crossing is that of `signal`.
+    std::string when_signal;
+
+    /// An occurrence of this value is the last crossing (RISE=LAST)
+    static constexpr int kLastOccurrence = -1;
+
+    /// TRIG AT=<x> and TARG AT=<x>: the point is this x, not a crossing
+    std::optional<Real> trig_at;
+    std::optional<Real> targ_at;
+
+    /// TD=<x> of TRIG, TARG and WHEN: crossings are counted from this x on
+    Real trig_td = 0.0;
+    Real targ_td = 0.0;
+    Real when_td = 0.0;
+
     // Range specification (optional)
     std::optional<Real> from; ///< Start of measurement range (time/frequency)
     std::optional<Real> to;   ///< End of measurement range (time/frequency)

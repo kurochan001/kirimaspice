@@ -62,57 +62,35 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
 
 MeasureResult MeasureEngine::measure_max(const MeasureConfig& config,
                                          const WaveformData& data) {
-    auto [start_idx, end_idx] = get_range_indices(data.x_values, config.from, config.to);
-
-    if (start_idx >= end_idx || end_idx > data.y_values.size()) {
+    const auto extreme = extreme_in_range(data, config.from, config.to, true);
+    if (!extreme) {
         return MeasureResult::failure_result(config.name, "Invalid measurement range");
     }
-
-    // Find maximum value in range
-    auto max_it = std::max_element(data.y_values.begin() + start_idx,
-                                    data.y_values.begin() + end_idx);
-
-    Real max_value = *max_it;
-    std::size_t max_idx = std::distance(data.y_values.begin(), max_it);
-
-    auto result = MeasureResult::success_result(config.name, max_value,
-                                                 determine_unit(config));
-
+    auto result =
+        MeasureResult::success_result(config.name, extreme->second, determine_unit(config));
     // Record time/frequency where maximum occurred
     if (config.analysis_type == SimMode::TRANSIENT) {
-        result.at_time = data.x_values[max_idx];
+        result.at_time = extreme->first;
     } else if (config.analysis_type == SimMode::AC) {
-        result.at_frequency = data.x_values[max_idx];
+        result.at_frequency = extreme->first;
     }
-
     return result;
 }
 
 MeasureResult MeasureEngine::measure_min(const MeasureConfig& config,
                                          const WaveformData& data) {
-    auto [start_idx, end_idx] = get_range_indices(data.x_values, config.from, config.to);
-
-    if (start_idx >= end_idx || end_idx > data.y_values.size()) {
+    const auto extreme = extreme_in_range(data, config.from, config.to, false);
+    if (!extreme) {
         return MeasureResult::failure_result(config.name, "Invalid measurement range");
     }
-
-    // Find minimum value in range
-    auto min_it = std::min_element(data.y_values.begin() + start_idx,
-                                    data.y_values.begin() + end_idx);
-
-    Real min_value = *min_it;
-    std::size_t min_idx = std::distance(data.y_values.begin(), min_it);
-
-    auto result = MeasureResult::success_result(config.name, min_value,
-                                                 determine_unit(config));
-
+    auto result =
+        MeasureResult::success_result(config.name, extreme->second, determine_unit(config));
     // Record time/frequency where minimum occurred
     if (config.analysis_type == SimMode::TRANSIENT) {
-        result.at_time = data.x_values[min_idx];
+        result.at_time = extreme->first;
     } else if (config.analysis_type == SimMode::AC) {
-        result.at_frequency = data.x_values[min_idx];
+        result.at_frequency = extreme->first;
     }
-
     return result;
 }
 
@@ -146,19 +124,12 @@ MeasureResult MeasureEngine::measure_rms(const MeasureConfig& config,
 
 MeasureResult MeasureEngine::measure_pp(const MeasureConfig& config,
                                         const WaveformData& data) {
-    auto [start_idx, end_idx] = get_range_indices(data.x_values, config.from, config.to);
-
-    if (start_idx >= end_idx || end_idx > data.y_values.size()) {
+    const auto largest = extreme_in_range(data, config.from, config.to, true);
+    const auto smallest = extreme_in_range(data, config.from, config.to, false);
+    if (!largest || !smallest) {
         return MeasureResult::failure_result(config.name, "Invalid measurement range");
     }
-
-    // Find max and min
-    auto [min_it, max_it] = std::minmax_element(data.y_values.begin() + start_idx,
-                                                  data.y_values.begin() + end_idx);
-
-    Real pp_value = *max_it - *min_it;
-
-    return MeasureResult::success_result(config.name, pp_value,
+    return MeasureResult::success_result(config.name, largest->second - smallest->second,
                                          determine_unit(config));
 }
 
@@ -257,109 +228,201 @@ MeasureResult MeasureEngine::measure_find(const MeasureConfig& config,
 
 MeasureResult MeasureEngine::measure_when(const MeasureConfig& config,
                                           const WaveformData& data) {
-    // Find crossing where signal meets threshold
-    auto crossing_opt = find_crossing(data.x_values, data.y_values,
-                                      config.when_value, config.when_edge,
-                                      config.when_occurrence);
-
-    if (!crossing_opt.has_value()) {
+    const auto crossing = when_crossing(config, data.x_values, data.y_values);
+    if (!crossing) {
         if (config.default_val.has_value()) {
             return MeasureResult::success_result(config.name, config.default_val.value(),
                                                  determine_unit(config));
-        } else {
-            return MeasureResult::failure_result(config.name,
-                "No crossing found matching criteria");
+        }
+        return MeasureResult::failure_result(config.name, "No crossing found matching criteria");
+    }
+    auto result = MeasureResult::success_result(
+        config.name, *crossing, config.analysis_type == SimMode::TRANSIENT ? "s" : "Hz");
+    if (config.analysis_type == SimMode::TRANSIENT) {
+        result.at_time = *crossing;
+    } else if (config.analysis_type == SimMode::AC) {
+        result.at_frequency = *crossing;
+    }
+    return result;
+}
+
+std::optional<Real> MeasureEngine::when_crossing(const MeasureConfig& config,
+                                                 const std::vector<Real>& x_values,
+                                                 const std::vector<Real>& y_values) {
+    if (x_values.empty()) {
+        return std::nullopt;
+    }
+    const Real from = std::max(config.when_td, config.from.value_or(x_values.front()));
+    const Real to = config.to.value_or(x_values.back());
+    return crossing_within(x_values, y_values, config.when_value, config.when_edge,
+                           config.when_occurrence, from, to);
+}
+
+MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Waveforms& waveforms) {
+    if (waveforms.x.empty()) {
+        return MeasureResult::failure_result(config.name, "the analysis has no points");
+    }
+    const std::string x_unit = config.analysis_type == SimMode::TRANSIENT ? "s" : "Hz";
+    std::string missing;
+    auto wave = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
+        auto y = waveforms.y ? waveforms.y(signal) : std::nullopt;
+        if (!y || y->size() != waveforms.x.size()) {
+            missing = signal;
+            return std::nullopt;
+        }
+        return y;
+    };
+    auto no_signal = [&]() {
+        return MeasureResult::failure_result(config.name, "the analysis has no signal " + missing);
+    };
+    // The x of TRIG or TARG: AT=<x>, or a crossing of its signal from TD on
+    auto point = [&](const std::optional<Real>& at, const std::string& signal, Real value,
+                     MeasureEdge edge, int occurrence, Real td) -> std::optional<Real> {
+        if (at) {
+            return at;
+        }
+        const auto y = wave(signal);
+        if (!y) {
+            return std::nullopt;
+        }
+        return crossing_within(waveforms.x, *y, value, edge, occurrence, td, waveforms.x.back());
+    };
+
+    switch (config.type) {
+        case MeasureType::TRIG_TARG: {
+            const auto trig = point(config.trig_at, config.trig_signal, config.trig_value,
+                                    config.trig_edge, config.trig_occurrence, config.trig_td);
+            if (!trig) {
+                return missing.empty() ? MeasureResult::failure_result(config.name,
+                                                                       "Trigger crossing not found")
+                                       : no_signal();
+            }
+            const auto targ = point(config.targ_at, config.targ_signal, config.targ_value,
+                                    config.targ_edge, config.targ_occurrence, config.targ_td);
+            if (!targ) {
+                return missing.empty()
+                           ? MeasureResult::failure_result(config.name, "Target crossing not found")
+                           : no_signal();
+            }
+            auto result = MeasureResult::success_result(config.name, *targ - *trig, x_unit);
+            result.trig_time = *trig;
+            result.targ_time = *targ;
+            return result;
+        }
+        case MeasureType::FIND: {
+            if (config.at) {
+                break;  // FIND <signal> AT=<x> reads one signal, below
+            }
+            // FIND <signal> WHEN <signal>=<value>: the signal at the crossing
+            const auto y = wave(config.when_signal.empty() ? config.signal : config.when_signal);
+            if (!y) {
+                return no_signal();
+            }
+            const auto x = when_crossing(config, waveforms.x, *y);
+            if (!x) {
+                return MeasureResult::failure_result(config.name,
+                                                     "No crossing found matching criteria");
+            }
+            const auto found = wave(config.signal);
+            if (!found) {
+                return no_signal();
+            }
+            const auto value = interpolate(waveforms.x, *found, *x);
+            if (!value) {
+                return MeasureResult::failure_result(config.name,
+                                                     "No crossing found matching criteria");
+            }
+            auto result =
+                MeasureResult::success_result(config.name, *value, determine_unit(config));
+            result.at_time = *x;
+            return result;
+        }
+        default:
+            break;
+    }
+
+    // The measures of one signal; that of WHEN is the one it names
+    const bool own_signal = config.type == MeasureType::WHEN && !config.when_signal.empty();
+    const auto y = wave(own_signal ? config.when_signal : config.signal);
+    if (!y) {
+        return no_signal();
+    }
+    WaveformData data;
+    data.x_values = waveforms.x;
+    data.y_values = *y;
+    MeasureResult result = evaluate(config, data);
+    if (result.success && config.type != MeasureType::FIND && config.type != MeasureType::WHEN) {
+        result.range_from =
+            std::max(config.from.value_or(data.x_values.front()), data.x_values.front());
+        result.range_to = std::min(config.to.value_or(data.x_values.back()), data.x_values.back());
+    }
+    return result;
+}
+
+std::optional<Real> MeasureEngine::crossing_within(const std::vector<Real>& x_values,
+                                                   const std::vector<Real>& y_values,
+                                                   Real threshold, MeasureEdge edge, int occurrence,
+                                                   Real from, Real to) {
+    if (x_values.size() < 2 || y_values.size() != x_values.size()) {
+        return std::nullopt;
+    }
+    const Real slack = 1e-9 * (x_values.back() - x_values.front());
+    std::optional<Real> last;
+    int count = 0;
+    for (std::size_t i = 0; i + 1 < y_values.size(); ++i) {
+        if (!is_valid_edge(y_values[i], y_values[i + 1], threshold, edge)) {
+            continue;
+        }
+        // On the straight line between the two points, and not outside
+        // them by rounding: a point on the threshold is the crossing
+        const Real fraction = (threshold - y_values[i]) / (y_values[i + 1] - y_values[i]);
+        const Real x = fraction >= 1.0
+                           ? x_values[i + 1]
+                           : std::clamp(x_values[i] + (x_values[i + 1] - x_values[i]) * fraction,
+                                        x_values[i], x_values[i + 1]);
+        // A crossing on an end of the interval counts; `slack` keeps one
+        // there that the rounding of a time point puts just outside
+        if (x < from - slack || x > to + slack) {
+            continue;
+        }
+        last = x;
+        if (++count == occurrence) {
+            return x;
         }
     }
-
-    auto [crossing_x, crossing_y] = crossing_opt.value();
-
-    auto result = MeasureResult::success_result(config.name, crossing_x,
-                                                 config.analysis_type == SimMode::TRANSIENT ? "s" : "Hz");
-
-    // Record where the crossing occurred
-    if (config.analysis_type == SimMode::TRANSIENT) {
-        result.at_time = crossing_x;
-    } else if (config.analysis_type == SimMode::AC) {
-        result.at_frequency = crossing_x;
-    }
-
-    return result;
+    return occurrence == MeasureConfig::kLastOccurrence ? last : std::nullopt;
 }
 
-MeasureResult MeasureEngine::measure_trig_targ(const MeasureConfig& config,
-                                               const WaveformData& trig_data,
-                                               const WaveformData& targ_data) {
-    // Find trigger crossing
-    auto trig_opt = find_crossing(trig_data.x_values, trig_data.y_values,
-                                   config.trig_value, config.trig_edge,
-                                   config.trig_occurrence);
-
-    if (!trig_opt.has_value()) {
-        return MeasureResult::failure_result(config.name, "Trigger crossing not found");
+std::optional<std::pair<Real, Real>> MeasureEngine::extreme_in_range(const WaveformData& data,
+                                                                     std::optional<Real> from,
+                                                                     std::optional<Real> to,
+                                                                     bool largest) {
+    const auto& x = data.x_values;
+    const auto& y = data.y_values;
+    if (x.empty()) {
+        return std::nullopt;
     }
-
-    auto [trig_x, trig_y] = trig_opt.value();
-
-    // Find target crossing (starting search after trigger)
-    auto targ_opt = find_crossing(targ_data.x_values, targ_data.y_values,
-                                   config.targ_value, config.targ_edge,
-                                   config.targ_occurrence);
-
-    if (!targ_opt.has_value()) {
-        return MeasureResult::failure_result(config.name, "Target crossing not found");
+    const Real a = std::max(from.value_or(x.front()), x.front());
+    const Real b = std::min(to.value_or(x.back()), x.back());
+    if (b < a) {
+        return std::nullopt;
     }
-
-    auto [targ_x, targ_y] = targ_opt.value();
-
-    // Ensure target occurs after trigger
-    if (targ_x < trig_x) {
-        return MeasureResult::failure_result(config.name,
-            "Target crossing occurs before trigger crossing");
+    std::optional<std::pair<Real, Real>> best;
+    auto take = [&](Real at, Real value) {
+        if (!best || (largest ? value > best->second : value < best->second)) {
+            best = std::pair<Real, Real>{at, value};
+        }
+    };
+    // The ends of the interval, on the straight lines between the points,
+    // and every point inside it: between points the waveform is monotonic
+    take(a, *interpolate(x, y, a));
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        if (x[i] > a && x[i] < b) {
+            take(x[i], y[i]);
+        }
     }
-
-    // Calculate delay (difference in x values)
-    Real delay = targ_x - trig_x;
-
-    auto result = MeasureResult::success_result(config.name, delay,
-                                                 config.analysis_type == SimMode::TRANSIENT ? "s" : "Hz");
-
-    // Record trigger and target times
-    result.trig_time = trig_x;
-    result.targ_time = targ_x;
-
-    if (config.analysis_type == SimMode::TRANSIENT) {
-        result.at_time = delay;
-    } else if (config.analysis_type == SimMode::AC) {
-        result.at_frequency = delay;
-    }
-
-    return result;
-}
-
-// =============================================================================
-// Helper functions
-// =============================================================================
-
-std::pair<std::size_t, std::size_t> MeasureEngine::get_range_indices(
-    const std::vector<Real>& x_values,
-    std::optional<Real> from,
-    std::optional<Real> to) {
-
-    std::size_t start_idx = 0;
-    std::size_t end_idx = x_values.size();
-
-    if (from.has_value()) {
-        auto it = std::lower_bound(x_values.begin(), x_values.end(), from.value());
-        start_idx = std::distance(x_values.begin(), it);
-    }
-
-    if (to.has_value()) {
-        auto it = std::upper_bound(x_values.begin(), x_values.end(), to.value());
-        end_idx = std::distance(x_values.begin(), it);
-    }
-
-    return {start_idx, end_idx};
+    take(b, *interpolate(x, y, b));
+    return best;
 }
 
 std::optional<std::pair<Real, Real>> MeasureEngine::integrate_range(
@@ -423,54 +486,6 @@ std::string MeasureEngine::determine_unit(const MeasureConfig& config) {
     }
 
     return "";
-}
-
-std::optional<std::pair<Real, Real>> MeasureEngine::find_crossing(
-    const std::vector<Real>& x_values,
-    const std::vector<Real>& y_values,
-    Real threshold,
-    MeasureEdge edge,
-    int occurrence,
-    std::size_t start_idx) {
-
-    if (x_values.size() < 2 || y_values.size() < 2) {
-        return std::nullopt;
-    }
-
-    int found_count = 0;
-
-    // Scan through data points looking for crossings
-    for (std::size_t i = start_idx; i < y_values.size() - 1; ++i) {
-        Real y_before = y_values[i];
-        Real y_after = y_values[i + 1];
-
-        // Check if this is a valid crossing for the specified edge type
-        if (is_valid_edge(y_before, y_after, threshold, edge)) {
-            found_count++;
-
-            // Check if this is the occurrence we're looking for
-            if (found_count == occurrence) {
-                // Perform linear interpolation to find exact crossing point
-                Real x0 = x_values[i];
-                Real x1 = x_values[i + 1];
-                Real y0 = y_values[i];
-                Real y1 = y_values[i + 1];
-
-                // Solve for x where y = threshold
-                // y = y0 + (y1 - y0) * (x - x0) / (x1 - x0) = threshold
-                // (x - x0) / (x1 - x0) = (threshold - y0) / (y1 - y0)
-                // x = x0 + (x1 - x0) * (threshold - y0) / (y1 - y0)
-
-                Real x_crossing = x0 + (x1 - x0) * (threshold - y0) / (y1 - y0);
-                Real y_crossing = threshold;
-
-                return std::make_pair(x_crossing, y_crossing);
-            }
-        }
-    }
-
-    // Crossing not found
-    return std::nullopt;
 }
 
 std::optional<Real> MeasureEngine::interpolate(const std::vector<Real>& x_values,

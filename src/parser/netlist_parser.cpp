@@ -895,6 +895,8 @@ static void execute_commands_range(
 static void run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
                                  parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
                                  circuit::CircuitGraph& circuit);
+struct ParseState;
+static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state);
 
 /// Execute control block commands and update SimulationConfig
 /// Supports echo, let, dc, ac, tran, print, if/else/end, foreach, alter commands
@@ -1056,7 +1058,8 @@ static void execute_control_commands(
                 break;
 
             case ControlCommandType::MEAS:
-                spdlog::info("MEAS command recognized (not executed in this phase)");
+                // meas <analysis> <name> <measure>: read as a .MEASURE line
+                run_control_analysis(".MEAS", cmd.args, evaluator, config, circuit);
                 break;
 
             case ControlCommandType::ALTER: {
@@ -2198,6 +2201,10 @@ static void run_control_analysis(const std::string& directive, const std::vector
     state.evaluator = &evaluator;
     state.config = &config;
     state.line_number = 0;
+    if (directive == ".MEAS") {
+        parse_measure_directive(tokens, state);
+        return;
+    }
     if (directive == ".DC") {
         parse_dc_directive(tokens, state);
     } else if (directive == ".AC") {
@@ -2913,6 +2920,258 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
     }
 
     spdlog::info("Parsed .SENS: {} outputs", state.config->sensitivity.outputs.size());
+}
+
+// .MEAS[URE] TRAN <name> <measure>: the forms of ngspice that the program
+// evaluates after the transient (measure::MeasureEngine):
+//   TRIG <signal> VAL=<v> [TD=<t>] [RISE|FALL|CROSS=<n>|LAST]   (or TRIG AT=<t>)
+//     TARG <signal> VAL=<v> [TD=<t>] [RISE|FALL|CROSS=<n>|LAST] (or TARG AT=<t>)
+//   FIND <signal> AT=<t>
+//   FIND <signal> WHEN <signal>=<v> [RISE|FALL|CROSS=<n>|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]
+//   WHEN <signal>=<v> [RISE|FALL|CROSS=<n>|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]
+//   MAX|MIN|PP|AVG|RMS|INTEG <signal> [FROM=<t>] [TO=<t>]
+// Keywords are read in either case, with or without blanks around "=". A
+// line of another analysis (DC, AC) or of a form not in this list (PARAM,
+// DERIV, a signal on the right of WHEN, GOAL) is named in a warning and
+// not evaluated: it is no error, as such a line was ignored before.
+static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state) {
+    auto not_read = [&](const std::string& why) {
+        std::string line;
+        for (const auto& token : tokens) {
+            line += (line.empty() ? "" : " ") + token;
+        }
+        spdlog::warn("Line {}: {} is not evaluated ({})", state.line_number, line, why);
+    };
+    if (tokens.size() < 4) {
+        not_read("expected .MEASURE TRAN <name> <measure>");
+        return;
+    }
+    if (util::to_upper_copy(tokens[1]) != "TRAN") {
+        not_read("only .MEASURE TRAN is evaluated");
+        return;
+    }
+
+    // The words of the measure: blanks around "=" and inside parentheses,
+    // braces and quotes are no separators
+    std::string text;
+    for (std::size_t i = 3; i < tokens.size(); ++i) {
+        text += (i > 3 ? " " : "") + tokens[i];
+    }
+    std::string packed;
+    int depth = 0;
+    bool quoted = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char ch = text[i];
+        if (ch == '(' || ch == '{') {
+            ++depth;
+        }
+        if (ch == ')' || ch == '}') {
+            --depth;
+        }
+        if (ch == '\'') {
+            quoted = !quoted;
+        }
+        if (std::isspace(static_cast<unsigned char>(ch))) {
+            std::size_t next = i;
+            while (next < text.size() && std::isspace(static_cast<unsigned char>(text[next])))
+                ++next;
+            const bool by_equals = (!packed.empty() && packed.back() == '=') ||
+                                   (next < text.size() && text[next] == '=');
+            if (depth > 0 || quoted || by_equals) {
+                continue;
+            }
+        }
+        packed += ch;
+    }
+    std::vector<std::string> words;
+    {
+        std::istringstream stream(packed);
+        std::string word;
+        while (stream >> word) {
+            words.push_back(word);
+        }
+    }
+
+    MeasureConfig measure;
+    measure.name = tokens[2];
+    measure.analysis_type = SimMode::TRANSIENT;
+
+    auto is_signal = [](const std::string& word) {
+        const auto open = word.find('(');
+        if (open == std::string::npos || open == 0 || word.back() != ')') {
+            return false;
+        }
+        const std::string kind = util::to_upper_copy(word.substr(0, open));
+        return kind == "V" || kind == "I";
+    };
+    // A value: a number with an optional scale factor, or a parameter or an
+    // expression of parameters, bare, in braces or in quotes, as ngspice-45.2
+    // takes them (val={half}, at='tmid', at=tmid)
+    auto number = [&](std::string word) -> std::optional<Real> {
+        if (word.size() >= 2 && word.front() == '\'' && word.back() == '\'') {
+            word = "{" + word.substr(1, word.size() - 2) + "}";
+        }
+        try {
+            return util::read_parameter_value(word, [&](const std::string& expression) {
+                return state.evaluator->evaluate(expression);
+            });
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    };
+    // <key>=<value> at words[i], the key in upper case
+    auto assignment = [&](std::size_t i) -> std::optional<std::pair<std::string, std::string>> {
+        if (i >= words.size()) {
+            return std::nullopt;
+        }
+        const auto eq = words[i].find('=');
+        if (eq == std::string::npos || eq == 0 || eq + 1 >= words[i].size()) {
+            return std::nullopt;
+        }
+        return std::pair<std::string, std::string>{util::to_upper_copy(words[i].substr(0, eq)),
+                                                   words[i].substr(eq + 1)};
+    };
+    // RISE, FALL or CROSS = <n> or LAST
+    auto edge = [&](const std::string& key, const std::string& value, MeasureEdge& kind,
+                    int& occurrence) {
+        if (key != "RISE" && key != "FALL" && key != "CROSS") {
+            return false;
+        }
+        if (util::to_upper_copy(value) == "LAST") {
+            occurrence = MeasureConfig::kLastOccurrence;
+        } else {
+            const auto n = number(value);
+            if (!n || *n < 1.0 || *n != std::floor(*n)) {
+                return false;
+            }
+            occurrence = static_cast<int>(*n);
+        }
+        kind = key == "RISE"   ? MeasureEdge::RISE
+               : key == "FALL" ? MeasureEdge::FALL
+                               : MeasureEdge::CROSS;
+        return true;
+    };
+
+    const std::string kind = words.empty() ? "" : util::to_upper_copy(words[0]);
+    std::size_t i = 1;
+
+    // TRIG or TARG from words[i] on: AT=<t>, or a signal with VAL, TD and an edge
+    auto trig_or_targ = [&](std::string& signal, Real& value, MeasureEdge& edge_kind,
+                            int& occurrence, Real& td, std::optional<Real>& at) {
+        bool has_value = false;
+        if (i < words.size() && is_signal(words[i])) {
+            signal = words[i++];
+        }
+        for (; i < words.size(); ++i) {
+            const auto a = assignment(i);
+            if (!a) {
+                break;  // the next keyword
+            }
+            const auto n = number(a->second);
+            if (a->first == "AT" && n && signal.empty()) {
+                at = *n;
+            } else if (a->first == "VAL" && n && !signal.empty()) {
+                value = *n;
+                has_value = true;
+            } else if (a->first == "TD" && n) {
+                td = *n;
+            } else if (!edge(a->first, a->second, edge_kind, occurrence)) {
+                return false;
+            }
+        }
+        return at.has_value() || has_value;
+    };
+    // <signal>=<value> at words[i], then edges, TD, FROM and TO to the end
+    auto when = [&]() {
+        if (i >= words.size()) {
+            return false;
+        }
+        const auto close = words[i].find(")=");
+        if (close == std::string::npos) {
+            return false;
+        }
+        const std::string signal = words[i].substr(0, close + 1);
+        const auto value = number(words[i].substr(close + 2));
+        if (!is_signal(signal) || !value) {
+            return false;
+        }
+        measure.when_signal = signal;
+        measure.when_value = *value;
+        for (++i; i < words.size(); ++i) {
+            const auto a = assignment(i);
+            if (!a) {
+                return false;
+            }
+            const auto n = number(a->second);
+            if (a->first == "TD" && n) {
+                measure.when_td = *n;
+            } else if (a->first == "FROM" && n) {
+                measure.from = *n;
+            } else if (a->first == "TO" && n) {
+                measure.to = *n;
+            } else if (!edge(a->first, a->second, measure.when_edge, measure.when_occurrence)) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    bool read = false;
+    if (kind == "TRIG") {
+        measure.type = MeasureType::TRIG_TARG;
+        read = trig_or_targ(measure.trig_signal, measure.trig_value, measure.trig_edge,
+                            measure.trig_occurrence, measure.trig_td, measure.trig_at) &&
+               i < words.size() && util::to_upper_copy(words[i]) == "TARG";
+        if (read) {
+            ++i;
+            read = trig_or_targ(measure.targ_signal, measure.targ_value, measure.targ_edge,
+                                measure.targ_occurrence, measure.targ_td, measure.targ_at) &&
+                   i == words.size();
+        }
+    } else if (kind == "WHEN") {
+        measure.type = MeasureType::WHEN;
+        read = when();
+        measure.signal = measure.when_signal;
+    } else if (kind == "FIND" && i < words.size() && is_signal(words[i])) {
+        measure.type = MeasureType::FIND;
+        measure.signal = words[i++];
+        const auto a = assignment(i);
+        if (a && a->first == "AT" && number(a->second) && i + 1 == words.size()) {
+            measure.at = *number(a->second);
+            read = true;
+        } else if (i < words.size() && util::to_upper_copy(words[i]) == "WHEN") {
+            ++i;
+            read = when();
+        }
+    } else {
+        static const std::map<std::string, MeasureType> kOverARange = {
+            {"MAX", MeasureType::MAX},       {"MIN", MeasureType::MIN},
+            {"PP", MeasureType::PP},         {"AVG", MeasureType::AVG},
+            {"RMS", MeasureType::RMS},       {"INTEG", MeasureType::INTEG},
+            {"INTEGRAL", MeasureType::INTEG}};
+        const auto found = kOverARange.find(kind);
+        if (found != kOverARange.end() && i < words.size() && is_signal(words[i])) {
+            measure.type = found->second;
+            measure.signal = words[i++];
+            read = true;
+            for (; i < words.size() && read; ++i) {
+                const auto a = assignment(i);
+                const auto n = a ? number(a->second) : std::nullopt;
+                if (a && a->first == "FROM" && n) {
+                    measure.from = *n;
+                } else if (a && a->first == "TO" && n) {
+                    measure.to = *n;
+                } else {
+                    read = false;
+                }
+            }
+        }
+    }
+    if (!read) {
+        not_read("this form of .MEASURE TRAN is not read");
+        return;
+    }
+    state.config->measures.push_back(measure);
 }
 
 static void parse_temp_directive(const std::vector<std::string>& tokens, ParseState& state) {
@@ -6495,6 +6754,10 @@ void process_line(const std::string& raw_line, ParseState& state) {
         }
         if (directive == ".STEP") { parse_step_directive(tokens, state); return; }
         if (directive == ".SENS" || directive == ".SENSITIVITY") { parse_sens_directive(tokens, state); return; }
+        if (directive == ".MEAS" || directive == ".MEASURE") {
+            parse_measure_directive(tokens, state);
+            return;
+        }
         if (directive == ".TEMP") { parse_temp_directive(tokens, state); return; }
         if (directive == ".MC" || directive == ".MONTECARLO") { parse_mc_directive(tokens, state); return; }
         if (directive == ".TF") { parse_tf_directive(tokens, state); return; }
@@ -6516,8 +6779,7 @@ void process_line(const std::string& raw_line, ParseState& state) {
             return;
         }
         if (state.warned_directives.insert(directive).second) {
-            static const std::set<std::string> kNotSupported = {".MEASURE", ".MEAS",
-                                                                ".TITLE"};
+            static const std::set<std::string> kNotSupported = {".TITLE"};
             if (kNotSupported.count(directive)) {
                 spdlog::warn("Line {}: {} is not supported and is ignored", state.line_number,
                              tokens[0]);

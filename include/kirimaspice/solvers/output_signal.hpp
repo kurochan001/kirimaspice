@@ -37,6 +37,20 @@ struct OutputSignal {
         };
         return voltage(first) - voltage(second);
     }
+
+    /// The same where the voltages of the nodes and the branch currents are
+    /// two vectors, as a point of a transient or of a DC sweep holds them
+    template <class Vector>
+    typename Vector::value_type value_of(const Vector& node_voltages, const Vector& branch_currents) const {
+        using Value = typename Vector::value_type;
+        if (current) {
+            return branch < branch_currents.size() ? branch_currents[branch] : Value{};
+        }
+        auto voltage = [&](NodeId node) {
+            return (node == NODE_GND || node - 1 >= node_voltages.size()) ? Value{} : node_voltages[node - 1];
+        };
+        return voltage(first) - voltage(second);
+    }
 };
 
 /// The output a signal names, or nothing for a node or source the circuit

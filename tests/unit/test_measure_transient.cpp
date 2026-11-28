@@ -1,0 +1,330 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// tests/unit/test_measure_transient.cpp
+// .MEASURE TRAN, from the netlist to the values (measure::transient_measures).
+//
+// The wave is piecewise linear with its corners on the time grid, so every
+// measure has a closed form: V1 = PWL(0 0 1m 0 2m 4 3m 4 4m 0 5m 0) over
+// two equal resistors gives v(out) = 0 until 1 ms, a ramp to 2 V at 2 ms,
+// 2 V until 3 ms and a ramp back to 0 at 4 ms. ngspice-45.2 gives the same
+// values for FIND, WHEN, TRIG/TARG, PP, INTEG and AVG over whole segments
+// (run 2026-11-28). Over an interval that ends between or on its time
+// points its MAX, MIN and AVG differ from the closed forms (MAX FROM=1m
+// TO=1.5m gives 0.9 at 1.45 ms there, AVG FROM=1.25m TO=1.75m gives 0.9);
+// the values here are those of the wave.
+
+#include "kirimaspice/measure/measure.hpp"
+#include "kirimaspice/measure/transient_measures.hpp"
+#include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/transient_solver.hpp"
+
+#include <spdlog/sinks/ostream_sink.h>
+#include <spdlog/spdlog.h>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace kirimaspice;
+
+namespace {
+
+const char* const kWave = "V1 in 0 PWL(0 0 1m 0 2m 4 3m 4 4m 0 5m 0)\n"
+                          "R1 in out 1k\n"
+                          "R2 out 0 1k\n"
+                          ".tran 0.1m 5m 0 0.1m\n";
+
+struct Run {
+    std::map<std::string, MeasureResult> by_name;
+    std::vector<std::string> order;
+    std::string warnings;
+    std::size_t measures_read = 0;
+};
+
+/// The measures of a netlist's transient, with the warnings of the parser
+Run run(const std::string& lines, const std::string& circuit = kWave) {
+    Run out;
+    std::ostringstream captured;
+    auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(captured);
+    sink->set_pattern("%v");
+    auto logger = std::make_shared<spdlog::logger>("measure_transient", sink);
+    logger->set_level(spdlog::level::warn);
+    const auto previous = spdlog::default_logger();
+    spdlog::set_default_logger(logger);
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string("measures\n" + circuit + lines + ".end\n");
+    spdlog::set_default_logger(previous);
+    out.warnings = captured.str();
+    if (!parsed.circuit) {
+        return out;
+    }
+    out.measures_read = parsed.config.measures.size();
+    solvers::TransientSolver solver(*parsed.circuit, parsed.config);
+    const auto& tran = parsed.config.transient;
+    const auto result = solver.solve(tran.start_time, tran.end_time, std::min(tran.initial_step, tran.max_step));
+    if (result.status != ConvergenceStatus::SUCCESS) {
+        return out;
+    }
+    for (const auto& m : measure::transient_measures(parsed.config.measures, *parsed.circuit, result)) {
+        out.by_name[m.name] = m;
+        out.order.push_back(m.name);
+    }
+    return out;
+}
+
+/// The value of a measure that succeeded, NaN otherwise
+Real value(const Run& r, const std::string& name) {
+    const auto it = r.by_name.find(name);
+    return (it != r.by_name.end() && it->second.success) ? it->second.value : std::nan("");
+}
+
+}  // namespace
+
+TEST(MeasureTransient, FindAndWhen) {
+    const auto r = run(".meas tran f1 find v(out) at=1.05m\n"
+                       ".meas tran f2 find v(out) at=1.95m\n"
+                       ".meas tran f3 find v(out) at=2.05m\n"
+                       ".meas tran w1 when v(out)=1\n"
+                       ".meas tran w2 when v(out)=1 fall=1\n"
+                       ".meas tran w3 when v(out)=1 cross=2\n"
+                       ".meas tran w4 when v(out)=1 rise=last\n"
+                       ".meas tran w5 when v(out)=1 cross=last\n"
+                       ".meas tran w6 when v(out)=1 td=2.5m\n"
+                       ".meas tran w7 when v(out)=1 from=2m to=5m\n"
+                       ".meas tran fw find v(in) when v(out)=1 fall=1\n");
+    EXPECT_EQ(r.warnings, "");
+    EXPECT_NEAR(value(r, "f1"), 0.1, 1e-9);
+    EXPECT_NEAR(value(r, "f2"), 1.9, 1e-9);
+    EXPECT_NEAR(value(r, "f3"), 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "w1"), 1.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "w2"), 3.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "w3"), 3.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "w4"), 1.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "w5"), 3.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "w6"), 3.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "w7"), 3.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "fw"), 2.0, 1e-9);
+}
+
+// The target less the trigger: negative when the target comes first, as in
+// ngspice-45.2 (-2.5 ms for `neg`)
+TEST(MeasureTransient, TrigAndTarg) {
+    const auto r = run(".meas tran d1 trig v(out) val=0.5 rise=1 targ v(out) val=0.5 fall=1\n"
+                       ".meas tran d2 trig at=1m targ v(out) val=1.5 rise=1\n"
+                       ".meas tran neg trig v(out) val=0.5 fall=1 targ v(out) val=0.5 rise=1\n"
+                       ".meas tran d3 trig v(in) val=2 rise=1 targ v(out) val=1 fall=1 td=1m\n");
+    EXPECT_EQ(r.warnings, "");
+    EXPECT_NEAR(value(r, "d1"), 2.5e-3, 1e-12);
+    EXPECT_NEAR(*r.by_name.at("d1").trig_time, 1.25e-3, 1e-12);
+    EXPECT_NEAR(*r.by_name.at("d1").targ_time, 3.75e-3, 1e-12);
+    EXPECT_NEAR(value(r, "d2"), 0.75e-3, 1e-12);
+    EXPECT_NEAR(value(r, "neg"), -2.5e-3, 1e-12);
+    // v(in) = 2 at 1.5 ms, v(out) = 1 falling at 3.5 ms
+    EXPECT_NEAR(value(r, "d3"), 2.0e-3, 1e-12);
+}
+
+TEST(MeasureTransient, OverARange) {
+    const auto r = run(".meas tran mx max v(out) from=1m to=1.5m\n"
+                       ".meas tran mx2 max v(out) from=1.25m to=1.75m\n"
+                       ".meas tran mn min v(out) from=2.5m to=3.5m\n"
+                       ".meas tran top max v(out)\n"
+                       ".meas tran pk pp v(out)\n"
+                       ".meas tran av avg v(out) from=1m to=3m\n"
+                       ".meas tran avx avg v(out) from=1.25m to=1.75m\n"
+                       ".meas tran av2 avg v(out)\n"
+                       ".meas tran ig integ v(out) from=1m to=4m\n"
+                       ".meas tran ig2 integral v(out)\n"
+                       ".meas tran flat rms v(out) from=2m to=3m\n"
+                       ".meas tran rm rms v(out) from=1m to=2m\n");
+    EXPECT_EQ(r.warnings, "");
+    // The ends of the interval count: the ramp reaches 1 V at 1.5 ms
+    EXPECT_NEAR(value(r, "mx"), 1.0, 1e-9);
+    EXPECT_NEAR(*r.by_name.at("mx").at_time, 1.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "mx2"), 1.5, 1e-9);
+    EXPECT_NEAR(*r.by_name.at("mx2").at_time, 1.75e-3, 1e-12);
+    EXPECT_NEAR(value(r, "mn"), 1.0, 1e-9);
+    EXPECT_NEAR(*r.by_name.at("mn").at_time, 3.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "top"), 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "pk"), 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "av"), 1.5, 1e-9);
+    EXPECT_NEAR(value(r, "avx"), 1.0, 1e-9);
+    EXPECT_NEAR(value(r, "av2"), 0.8, 1e-9);
+    EXPECT_NEAR(value(r, "ig"), 4e-3, 1e-12);
+    EXPECT_NEAR(value(r, "ig2"), 4e-3, 1e-12);
+    EXPECT_NEAR(*r.by_name.at("ig").range_from, 1e-3, 1e-15);
+    EXPECT_NEAR(*r.by_name.at("ig").range_to, 4e-3, 1e-15);
+    EXPECT_NEAR(value(r, "flat"), 2.0, 1e-9);
+    // RMS integrates y^2 by the trapezoidal rule over the time points
+    // (MeasureEngine::integrate_range): for the ramp 2x in ten steps of
+    // h = 0.1 the mean of y^2 is 4 (1/3 + h^2/6), where the square of the
+    // straight line has 4/3
+    EXPECT_NEAR(value(r, "rm"), std::sqrt(4.0 * (1.0 / 3.0 + 0.01 / 6.0)), 1e-9);
+}
+
+// Signals as .TF and .SENS read them: a current of a voltage source (into
+// its + terminal) and a difference of nodes; keywords in either case and
+// blanks around "="
+TEST(MeasureTransient, SignalsAndSpelling) {
+    const auto r = run(".meas tran i1 find i(V1) at=2.5m\n"
+                       ".measure tran vd find v(in,out) at=2.5m\n"
+                       ".MEAS TRAN up WHEN V(out) = 1 RISE = 1\n"
+                       ".MEASURE TRAN D TRIG V(out) VAL = 0.5 RISE = 1 TARG V(out) VAL = 0.5 FALL = 1\n");
+    EXPECT_EQ(r.warnings, "");
+    EXPECT_NEAR(value(r, "i1"), -2e-3, 1e-12);
+    EXPECT_NEAR(value(r, "vd"), 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "up"), 1.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "D"), 2.5e-3, 1e-12);
+}
+
+// A value may be a parameter or an expression of parameters, bare, in braces
+// or in quotes, with blanks inside them; ngspice-45.2 gives the same values
+// (1.25 ms, 2 V, 2 V, 2.25 ms and 2 V; run 2026-11-28)
+TEST(MeasureTransient, ValuesByParameters) {
+    const auto r =
+        run(".param half=0.5 tmid=2.5m\n"
+            ".meas tran a when v(out)={half}\n"
+            ".meas tran b find v(out) at='tmid'\n"
+            ".meas tran c find v(out) at=tmid\n"
+            ".meas tran d trig v(out) val={half} rise=1 targ v(out) val='half * 2' fall=1\n"
+            ".meas tran e max v(out) from={ tmid } to=5m\n"
+            ".meas tran bad find v(out) at=nosuchname\n");
+    EXPECT_NEAR(value(r, "a"), 1.25e-3, 1e-12);
+    EXPECT_NEAR(value(r, "b"), 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "c"), 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "d"), 2.25e-3, 1e-12);
+    EXPECT_NEAR(value(r, "e"), 2.0, 1e-9);
+    // A name that is no parameter: the line is named, and it is no error
+    EXPECT_EQ(r.by_name.count("bad"), 0u);
+    EXPECT_NE(r.warnings.find(".meas tran bad find v(out) at=nosuchname is not evaluated"),
+              std::string::npos)
+        << r.warnings;
+}
+
+// A crossing on an end of the interval counts: at TD, at FROM, at TO, and on
+// the last time point. v(out) crosses 1 V at 1.5 ms and at 3.5 ms, reaches
+// 2 V at 2 ms and returns to 0 at 4 ms; a run that stops at 1.5 ms ends on
+// the crossing. ngspice-45.2 leaves a crossing on TD, FROM or TO out (it
+// gives 3.5 ms for TD=1.5m and "out of interval" for the two intervals; run
+// 2026-11-28).
+TEST(MeasureTransient, CrossingOnAnEndOfTheInterval) {
+    const auto r =
+        run(".meas tran e1 when v(out)=1 td=1.5m\n"
+            ".meas tran e2 when v(out)=1 from=1.5m to=3m\n"
+            ".meas tran e3 when v(out)=1 from=1m to=1.5m\n"
+            ".meas tran e4 when v(out)=2 rise=1\n"
+            ".meas tran e5 when v(out)=0 fall=1\n"
+            ".meas tran e6 when v(out)=1 td=1.6m\n");
+    EXPECT_NEAR(value(r, "e1"), 1.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "e2"), 1.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "e3"), 1.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "e4"), 2.0e-3, 1e-12);
+    EXPECT_NEAR(value(r, "e5"), 4.0e-3, 1e-12);
+    EXPECT_NEAR(value(r, "e6"), 3.5e-3, 1e-12);
+
+    const auto last = run(".meas tran end when v(out)=1\n",
+                          "V1 in 0 PWL(0 0 1m 0 2m 4 3m 4 4m 0 5m 0)\nR1 in out 1k\nR2 out 0 1k\n"
+                          ".tran 0.1m 1.5m 0 0.1m\n");
+    EXPECT_NEAR(value(last, "end"), 1.5e-3, 1e-12);
+}
+
+// The meas command of a .control block is read as a .MEASURE line, as the
+// block's tran is read as .TRAN
+TEST(MeasureTransient, MeasCommandOfAControlBlock) {
+    const auto r = run(".control\ntran 0.1m 5m 0 0.1m\nmeas tran top max v(out)\n"
+                       "meas tran w when v(out)=1 fall=1\n.endc\n",
+                       "V1 in 0 PWL(0 0 1m 0 2m 4 3m 4 4m 0 5m 0)\nR1 in out 1k\nR2 out 0 1k\n");
+    EXPECT_EQ(r.measures_read, 2u);
+    EXPECT_NEAR(value(r, "top"), 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "w"), 3.5e-3, 1e-12);
+}
+
+// A measure that cannot be evaluated fails with its reason, and the others
+// are evaluated, in the order of the netlist
+TEST(MeasureTransient, FailedMeasureDoesNotStopTheOthers) {
+    const auto r = run(".meas tran late trig v(out) val=0.5 rise=1 td=2m targ v(out) val=0.5 fall=1\n"
+                       ".meas tran second when v(out)=1 rise=2\n"
+                       ".meas tran beyond find v(out) at=6m\n"
+                       ".meas tran nosig max v(nowhere)\n"
+                       ".meas tran high when v(out)=3\n"
+                       ".meas tran good max v(out)\n");
+    EXPECT_EQ(r.order, (std::vector<std::string>{"late", "second", "beyond", "nosig", "high", "good"}));
+    for (const char* name : {"late", "second", "beyond", "nosig", "high"}) {
+        EXPECT_FALSE(r.by_name.at(name).success) << name;
+        EXPECT_FALSE(r.by_name.at(name).error_message.empty()) << name;
+    }
+    EXPECT_NE(r.by_name.at("nosig").error_message.find("v(nowhere)"), std::string::npos);
+    EXPECT_NEAR(value(r, "good"), 2.0, 1e-9);
+}
+
+// Lines the program does not evaluate are named with their text in a
+// warning and are no error: a measure of another analysis, PARAM, DERIV
+// (which ngspice-45.2 rejects too) and a signal on the right of WHEN
+TEST(MeasureTransient, LinesThatAreNotEvaluatedAreNamed) {
+    const auto r = run(".meas dc dd max v(out)\n"
+                       ".meas ac g max vdb(out)\n"
+                       ".meas tran p param='1+1'\n"
+                       ".meas tran d deriv v(out) at=1m\n"
+                       ".meas tran e when v(out)=v(in)\n"
+                       ".meas tran g max v(out) goal=2\n"
+                       ".meas tran ok max v(out)\n");
+    EXPECT_EQ(r.measures_read, 1u);
+    EXPECT_NEAR(value(r, "ok"), 2.0, 1e-9);
+    for (const char* line : {".meas dc dd max v(out)", ".meas ac g max vdb(out)", ".meas tran p param='1+1'",
+                             ".meas tran d deriv v(out) at=1m", ".meas tran e when v(out)=v(in)",
+                             ".meas tran g max v(out) goal=2"}) {
+        EXPECT_NE(r.warnings.find(std::string(line) + " is not evaluated"), std::string::npos)
+            << line << "\n" << r.warnings;
+    }
+}
+
+// An RC step, 1 kohm and 1 uF: the output crosses half of the step
+// tau ln 2 = 0.693147 ms after the input (ngspice-45.2: 6.931486e-04, run
+// 2026-11-28). The fixed step of 10 us leaves 6.92693e-04 here, 6.6e-4 of
+// the value away.
+TEST(MeasureTransient, DelayOfAnRcStep) {
+    const auto r = run(".meas tran tdelay trig v(in) val=0.5 rise=1 targ v(out) val=0.5 rise=1\n",
+                       "V1 in 0 PULSE(0 1 0 1u 1u 5m 10m)\nR1 in out 1k\nC1 out 0 1u\n.tran 10u 4m 0 10u\n");
+    EXPECT_NEAR(value(r, "tdelay"), 1e-3 * std::log(2.0), 1e-3 * 1e-3 * std::log(2.0));
+}
+
+// The engine on waveforms given by hand: a point on the threshold is one
+// crossing, and a signal the analysis does not have fails the measure
+TEST(MeasureEngineWaveforms, CrossingOnAPointAndMissingSignal) {
+    measure::Waveforms waveforms;
+    waveforms.x = {0.0, 1.0, 2.0, 3.0, 4.0};
+    waveforms.y = [](const std::string& signal) -> std::optional<std::vector<Real>> {
+        if (signal == "v(a)") return std::vector<Real>{0.0, 1.0, 2.0, 1.0, 0.0};
+        return std::nullopt;
+    };
+    MeasureConfig when;
+    when.name = "w";
+    when.analysis_type = SimMode::TRANSIENT;
+    when.type = MeasureType::WHEN;
+    when.signal = when.when_signal = "v(a)";
+    when.when_value = 1.0;
+    when.when_edge = MeasureEdge::CROSS;
+    when.when_occurrence = 1;
+    auto first = measure::MeasureEngine::evaluate(when, waveforms);
+    ASSERT_TRUE(first.success) << first.error_message;
+    EXPECT_DOUBLE_EQ(first.value, 1.0);
+    when.when_occurrence = 2;
+    auto second = measure::MeasureEngine::evaluate(when, waveforms);
+    ASSERT_TRUE(second.success) << second.error_message;
+    EXPECT_DOUBLE_EQ(second.value, 3.0);
+    when.when_occurrence = 3;
+    EXPECT_FALSE(measure::MeasureEngine::evaluate(when, waveforms).success);
+    when.when_occurrence = MeasureConfig::kLastOccurrence;
+    EXPECT_DOUBLE_EQ(measure::MeasureEngine::evaluate(when, waveforms).value, 3.0);
+
+    when.when_signal = "v(b)";
+    const auto missing = measure::MeasureEngine::evaluate(when, waveforms);
+    EXPECT_FALSE(missing.success);
+    EXPECT_NE(missing.error_message.find("v(b)"), std::string::npos);
+}

@@ -7,7 +7,9 @@
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/types.hpp"
 
+#include <functional>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -29,6 +31,16 @@ struct WaveformData {
     std::size_t size() const { return x_values.size(); }
 };
 
+/// The waveforms of one analysis, by the name of a signal: the x axis they
+/// share (time or frequency), and y for a signal as the netlist writes it
+/// (v(out), i(V1)), nothing for a signal the analysis does not have. A
+/// measure that reads two signals (TRIG and TARG, FIND ... WHEN) takes them
+/// from here.
+struct Waveforms {
+    std::vector<Real> x;
+    std::function<std::optional<std::vector<Real>>(const std::string& signal)> y;
+};
+
 /// MeasureEngine: Evaluates .measure statements on waveform data
 /// Supports all SPICE-compatible measurement types:
 /// - TRIG-TARG: Delay between trigger and target crossings
@@ -43,15 +55,24 @@ public:
     /// @return Measurement result
     static MeasureResult evaluate(const MeasureConfig& config, const WaveformData& data);
 
+    /// Evaluates a measure on the waveforms of its analysis, as ngspice-45.2
+    /// evaluates .MEAS:
+    /// - TRIG ... TARG ...: the x of the target less the x of the trigger,
+    ///   each a crossing of its signal (VAL, RISE/FALL/CROSS, TD) or AT=<x>;
+    ///   negative when the target comes first.
+    /// - WHEN <signal>=<value>: the x of the crossing, among those from TD
+    ///   and FROM on and up to TO.
+    /// - FIND <signal> WHEN ...: the signal at that x. FIND <signal> AT=<x>
+    ///   and the measures over a range read one signal, as evaluate() above.
+    /// Between two points a waveform is the straight line through them. A
+    /// signal the analysis does not have, and a crossing that does not
+    /// occur, fail the measure with a message.
+    static MeasureResult evaluate(const MeasureConfig& config, const Waveforms& waveforms);
+
 private:
     // =========================================================================
     // Core measurement implementations
     // =========================================================================
-
-    /// TRIG-TARG measurement: delay between trigger and target crossings
-    static MeasureResult measure_trig_targ(const MeasureConfig& config,
-                                           const WaveformData& trig_data,
-                                           const WaveformData& targ_data);
 
     /// FIND measurement: value at specific time/frequency
     static MeasureResult measure_find(const MeasureConfig& config,
@@ -93,23 +114,29 @@ private:
     // Helper functions
     // =========================================================================
 
-    /// Find crossing point where signal crosses threshold
-    /// @param x_values Independent variable (time/frequency)
-    /// @param y_values Signal values
-    /// @param threshold Threshold value to detect crossing
-    /// @param edge Edge type (RISE, FALL, CROSS)
-    /// @param occurrence Which occurrence to find (1=first, 2=second, etc.)
-    /// @param start_idx Start search from this index
-    /// @return Pair of (crossing_x, crossing_y), or empty if not found
-    static std::optional<std::pair<Real, Real>> find_crossing(
-        const std::vector<Real>& x_values,
-        const std::vector<Real>& y_values,
-        Real threshold,
-        MeasureEdge edge,
-        int occurrence,
-        std::size_t start_idx = 0);
+    /// The x of the crossing that a WHEN asks for in a waveform: among the
+    /// crossings from TD and FROM on and up to TO (crossing_within). WHEN and
+    /// FIND ... WHEN both take it from here.
+    static std::optional<Real> when_crossing(const MeasureConfig& config, const std::vector<Real>& x_values,
+                                             const std::vector<Real>& y_values);
 
-    /// Interpolate signal value at specific x using cubic spline
+    /// The x at which a signal crosses a threshold: the crossing number
+    /// `occurrence` (MeasureConfig::kLastOccurrence: the last) of the given
+    /// edge among those with from <= x <= to, on the straight lines between
+    /// the points. A crossing on an end of the interval counts.
+    static std::optional<Real> crossing_within(const std::vector<Real>& x_values,
+                                               const std::vector<Real>& y_values, Real threshold,
+                                               MeasureEdge edge, int occurrence, Real from, Real to);
+
+    /// The largest (or smallest) value of the waveform over [from, to],
+    /// the ends of the interval included by interpolation, and its x;
+    /// nothing when the interval does not meet the data
+    static std::optional<std::pair<Real, Real>> extreme_in_range(const WaveformData& data,
+                                                                 std::optional<Real> from,
+                                                                 std::optional<Real> to, bool largest);
+
+    /// Interpolate signal value at specific x on the straight line between
+    /// the two points around it
     /// @param x_values Independent variable
     /// @param y_values Dependent variable
     /// @param x Target x value
@@ -120,16 +147,6 @@ private:
 
     /// Linear interpolation between two points (fallback for edge cases)
     static Real linear_interpolate(Real x0, Real y0, Real x1, Real y1, Real x);
-
-    /// Get range indices based on FROM and TO specifications
-    /// @param x_values Independent variable
-    /// @param from Start of range (optional)
-    /// @param to End of range (optional)
-    /// @return Pair of (start_idx, end_idx)
-    static std::pair<std::size_t, std::size_t> get_range_indices(
-        const std::vector<Real>& x_values,
-        std::optional<Real> from,
-        std::optional<Real> to);
 
     /// Integral of y, or of y^2, over [from, to] by the trapezoidal rule,
     /// with y interpolated linearly at from and to when they fall between

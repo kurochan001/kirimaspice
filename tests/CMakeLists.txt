@@ -502,6 +502,11 @@ add_executable(test_measure_time_weighted unit/test_measure_time_weighted.cpp)
 target_link_libraries(test_measure_time_weighted PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_measure_time_weighted PROPERTIES TIMEOUT 1200)
 
+# .MEASURE TRAN, from the netlist to the values
+add_executable(test_measure_transient unit/test_measure_transient.cpp)
+target_link_libraries(test_measure_transient PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_measure_transient PROPERTIES TIMEOUT 1200)
+
 # JFET devices
 add_executable(test_jfet unit/test_jfet.cpp)
 target_link_libraries(test_jfet PRIVATE kirimaspice_lib GTest::gtest_main)

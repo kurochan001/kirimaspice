@@ -204,6 +204,11 @@ struct MeasureResult {
     std::optional<Real> trig_time;    ///< Trigger time (seconds)
     std::optional<Real> targ_time;    ///< Target time (seconds)
 
+    /// Optional: the interval a measure over a range covered (AVG, RMS,
+    /// INTEG, PP, MAX, MIN), FROM and TO kept within the data
+    std::optional<Real> range_from;
+    std::optional<Real> range_to;
+
     /// Error message (if success=false)
     std::string error_message;
 
