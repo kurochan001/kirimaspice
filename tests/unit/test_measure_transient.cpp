@@ -267,18 +267,19 @@ TEST(MeasureTransient, FailedMeasureDoesNotStopTheOthers) {
 // warning and are no error: a measure of another analysis, PARAM, DERIV
 // (which ngspice-45.2 rejects too) and a signal on the right of WHEN
 TEST(MeasureTransient, LinesThatAreNotEvaluatedAreNamed) {
-    const auto r = run(".meas dc dd max v(out)\n"
-                       ".meas ac g max vdb(out)\n"
-                       ".meas tran p param='1+1'\n"
-                       ".meas tran d deriv v(out) at=1m\n"
-                       ".meas tran e when v(out)=v(in)\n"
-                       ".meas tran g max v(out) goal=2\n"
-                       ".meas tran ok max v(out)\n");
+    const auto r =
+        run(".meas sp dd max v(out)\n"
+            ".meas noise g max v(out)\n"
+            ".meas tran p param='1+1'\n"
+            ".meas tran d deriv v(out) at=1m\n"
+            ".meas tran e when v(out)=v(in)\n"
+            ".meas tran g max v(out) goal=2\n"
+            ".meas tran ok max v(out)\n");
     EXPECT_EQ(r.measures_read, 1u);
     EXPECT_NEAR(value(r, "ok"), 2.0, 1e-9);
-    for (const char* line : {".meas dc dd max v(out)", ".meas ac g max vdb(out)", ".meas tran p param='1+1'",
-                             ".meas tran d deriv v(out) at=1m", ".meas tran e when v(out)=v(in)",
-                             ".meas tran g max v(out) goal=2"}) {
+    for (const char* line : {".meas sp dd max v(out)", ".meas noise g max v(out)",
+                             ".meas tran p param='1+1'", ".meas tran d deriv v(out) at=1m",
+                             ".meas tran e when v(out)=v(in)", ".meas tran g max v(out) goal=2"}) {
         EXPECT_NE(r.warnings.find(std::string(line) + " is not evaluated"), std::string::npos)
             << line << "\n" << r.warnings;
     }

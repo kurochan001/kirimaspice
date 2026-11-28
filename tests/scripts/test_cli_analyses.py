@@ -255,7 +255,7 @@ class CliAnalyses(unittest.TestCase):
             ".meas tran ig integ v(out) from=1m to=4m\n"
             ".meas tran late trig v(out) val=0.5 rise=1 td=2m targ v(out) val=0.5 fall=1\n"
             ".meas tran last max v(out)\n"
-            ".meas dc other max v(out)\n.end\n")
+            ".meas sp other max v(out)\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertLess(result.stdout.index("=== Transient Analysis Results ==="),
                         result.stdout.index("=== Measurements for Transient Analysis ==="))
@@ -269,7 +269,7 @@ class CliAnalyses(unittest.TestCase):
             "late failed: Trigger crossing not found",
             "last = 2 at= 0.002",
         ])
-        self.assertIn(".meas dc other max v(out) is not evaluated", result.stderr)
+        self.assertIn(".meas sp other max v(out) is not evaluated", result.stderr)
 
     def test_measure_tran_without_a_transient_is_named(self):
         result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.op\n.meas tran x max v(in)\n.end\n")
