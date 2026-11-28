@@ -87,12 +87,12 @@ flowchart LR
 
 | ネットリストにあるもの | 実行するもの | 標準出力 | ファイル |
 | --- | --- | --- | --- |
-| 完全な `.DC` | DC スイープ | 要約、続いて `.PRINT DC` の表 | raw（ASCII、バイナリ） |
+| 完全な `.DC` | DC スイープ。続いて `.MEASURE DC` の測定 | 要約、続いて `.PRINT DC` の表、続いて測定 | raw（ASCII、バイナリ） |
 | `.OP`、または解析の行がない | 動作点 | `V(...)` と `I(...)` | SSF、raw（ASCII、バイナリ） |
 | `.TF` | 伝達関数 | 利得と、入力と出力の抵抗 | なし |
 | `.SENS` | 感度 | 出力ごとの表。パラメーターごとに、値、感度、正規化した感度 | なし |
 | 完全な `.TRAN` | 過渡解析。その後に `.FOUR` を、その行の信号ごとに。続いて `.MEASURE TRAN` の測定 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて測定 | SSF、raw（ASCII、バイナリ）、WAV |
-| `.AC` | AC | `.PRINT AC` の表 | 必ず `<base>_ac.csv` |
+| `.AC` | AC。続いて `.MEASURE AC` の測定 | `.PRINT AC` の表、続いて測定 | 必ず `<base>_ac.csv` |
 | `.NOISE` | ノイズ | 周波数ごとの出力の雑音と入力換算の雑音、続いて掃引全体のそれぞれの雑音 | なし |
 
 複数の解析が raw ファイルを書くと、それぞれがプロットを後ろに足します。SSF ファイルは、それぞれが
@@ -381,7 +381,7 @@ flowchart TD
 | パラメータスイープ（`.STEP`） | `ParameterSweepExecutor`。点ごとにネットリストを解析し直す | 使える。最初の `.STEP` の行を、`main.cpp` がネットリストを解析し直して実行する |
 | モンテカルロ、ワーストケース | `MonteCarloExecutor`（各回のシードは、基のシードと回の番号から `run_seed` が作る）、`WCaseAnalyzer`（公称はすべて typical の場合）（`src/analysis`） | 使えない |
 | 最適化、BSIM4 の抽出 | NLopt を使う `CircuitOptimizer`、`BSIM4ParameterExtractor` | 使えない |
-| 測定 | `MeasureEngine`（`src/measure`）。信号の名前で引く波形に対して測る。`measure::transient_measures` が過渡解析の波形を渡す | 使える。`.MEASURE TRAN`。過渡解析の後。DC スイープと AC の測定は、ライブラリの呼び出しでだけ |
+| 測定 | `MeasureEngine`（`src/measure`）。信号の名前で引く波形に対して測る。`measure::transient_measures`、`dc_sweep_measures`、`ac_measures` が、それぞれの解析の波形を渡す（`analysis_measures.hpp`） | 使える。`.MEASURE TRAN`、`DC`、`AC`。それぞれの解析の後 |
 
 これらはライブラリの呼び出しとしてテストしています。プログラムが解析しても実行しないディレクティブは
 [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力) にあります。

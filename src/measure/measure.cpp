@@ -68,6 +68,7 @@ MeasureResult MeasureEngine::measure_max(const MeasureConfig& config,
     }
     auto result =
         MeasureResult::success_result(config.name, extreme->second, determine_unit(config));
+    result.at_x = extreme->first;
     // Record time/frequency where maximum occurred
     if (config.analysis_type == SimMode::TRANSIENT) {
         result.at_time = extreme->first;
@@ -85,6 +86,7 @@ MeasureResult MeasureEngine::measure_min(const MeasureConfig& config,
     }
     auto result =
         MeasureResult::success_result(config.name, extreme->second, determine_unit(config));
+    result.at_x = extreme->first;
     // Record time/frequency where minimum occurred
     if (config.analysis_type == SimMode::TRANSIENT) {
         result.at_time = extreme->first;
@@ -217,6 +219,7 @@ MeasureResult MeasureEngine::measure_find(const MeasureConfig& config,
                                                  determine_unit(config));
 
     // Record where the measurement was taken
+    result.at_x = at_x;
     if (config.analysis_type == SimMode::TRANSIENT) {
         result.at_time = at_x;
     } else if (config.analysis_type == SimMode::AC) {
@@ -238,6 +241,7 @@ MeasureResult MeasureEngine::measure_when(const MeasureConfig& config,
     }
     auto result = MeasureResult::success_result(
         config.name, *crossing, config.analysis_type == SimMode::TRANSIENT ? "s" : "Hz");
+    result.at_x = *crossing;
     if (config.analysis_type == SimMode::TRANSIENT) {
         result.at_time = *crossing;
     } else if (config.analysis_type == SimMode::AC) {
@@ -334,6 +338,7 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
             }
             auto result =
                 MeasureResult::success_result(config.name, *value, determine_unit(config));
+            result.at_x = *x;
             result.at_time = *x;
             return result;
         }
@@ -495,10 +500,13 @@ std::optional<Real> MeasureEngine::interpolate(const std::vector<Real>& x_values
         return std::nullopt;
     }
 
-    // Check if x is within range
-    if (x < x_values.front() || x > x_values.back()) {
+    // An x that rounding puts just outside the first or the last point is
+    // that point: AT=100k on a sweep whose last frequency is 99999.99999
+    const Real slack = 1e-9 * (x_values.back() - x_values.front());
+    if (x < x_values.front() - slack || x > x_values.back() + slack) {
         return std::nullopt;
     }
+    x = std::clamp(x, x_values.front(), x_values.back());
 
     // Find the interval containing x
     auto it = std::lower_bound(x_values.begin(), x_values.end(), x);

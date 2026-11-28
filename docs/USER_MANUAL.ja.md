@@ -193,18 +193,21 @@ S パラメータ、モンテカルロ、ワーストケース、最適化）は
 `.MC`、`.WCASE`、`.OPTIMIZE` は読みますが実行せず、
 それぞれ警告を 1 回出します。
 `.MEASURE TRAN <名前> <測定>`（または `.MEAS`）は、過渡解析の波形を測り、
-`=== Measurements for Transient Analysis ===` の下に `<名前> = <値>` を表示します。
+`=== Measurements for Transient Analysis ===` の下に `<名前> = <値>` を表示します。`.MEASURE DC` と
+`.MEASURE AC` は、掃引する電源の値と周波数について同じことをします。
 
 ```spice
 .MEASURE TRAN tdelay TRIG v(in) VAL=0.5 RISE=1 TARG v(out) VAL=0.5 RISE=1
 .MEASURE TRAN vmax   MAX v(out) FROM=1m TO=3m
 .MEASURE TRAN vat    FIND v(out) AT=1m
 .MEASURE TRAN t90    WHEN v(out)=0.9
+.MEASURE DC   vth    WHEN v(out)=2.5
+.MEASURE AC   f3db   WHEN vdb(out)=-3
 ```
 
 測定は `TRIG`/`TARG`、`FIND ... AT`、`FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG` です。
-引数は[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#ディレクティブ)にあります。値は実行の時刻の点から求めるので、
-細かさは `tstep` で決まります。値には、パラメーターやパラメーターの式（`VAL={half}`、`AT='tmid'`）も書けます。
+引数は[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#ディレクティブ)にあります。値は実行の点から求めるので、
+細かさは `tstep`、スイープの刻み、1 桁あたりの点数で決まります。値には、パラメーターやパラメーターの式（`VAL={half}`、`AT='tmid'`）も書けます。
 `.control` ブロックの `meas` のコマンドも同じように読みます。評価できない測定は `<名前> failed: <理由>` と表示し、ほかの解析やほかの形式の
 `.MEASURE` の行は、警告で名指しします。
 `.NOISE V(<出力>[,<基準>]) <電源> <DEC|OCT|LIN> <点数> <開始周波数> <終了周波数>` は、`=== Noise Analysis ===` の下に、

@@ -271,6 +271,31 @@ class CliAnalyses(unittest.TestCase):
         ])
         self.assertIn(".meas sp other max v(out) is not evaluated", result.stderr)
 
+    def test_measure_dc_and_ac_print_their_measures(self):
+        # v(out) = V1 / 2: it is 0.6 V at V1 = 1.2 V and largest, 1 V, at
+        # the end of the sweep; in AC it is 0.5 at every frequency, which is
+        # 20 log10(0.5) = -6.0206 dB. Each block follows its analysis
+        result, plots = self.run_deck(
+            "t\nV1 in 0 DC 1 AC 1\nR1 in out 1k\nR2 out 0 1k\n"
+            ".dc V1 0 2 0.1\n.ac dec 10 1 100k\n"
+            ".meas dc w when v(out)=0.6\n.meas dc mx max v(out)\n"
+            ".meas ac g find vdb(out) at=1k\n.meas ac m find vm(out) at=100k\n"
+            ".meas ac bad max vxx(out)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        dc = result.stdout.split("=== Measurements for DC Analysis ===\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(dc.splitlines(), ["w = 1.2", "mx = 1 at= 2"])
+        ac = result.stdout.split("=== Measurements for AC Analysis ===\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(ac.splitlines(),
+                         ["g = -6.0206", "m = 0.5", "bad failed: the analysis has no signal vxx(out)"])
+
+    def test_measure_without_its_analysis_is_named(self):
+        result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.op\n.meas dc a max v(in)\n"
+                                      ".meas ac b max vm(in)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(".MEASURE DC a is not evaluated: the netlist has no DC sweep analysis", result.stderr)
+        self.assertIn(".MEASURE AC b is not evaluated: the netlist has no AC analysis", result.stderr)
+        self.assertNotIn("=== Measurements", result.stdout)
+
     def test_measure_tran_without_a_transient_is_named(self):
         result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.op\n.meas tran x max v(in)\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

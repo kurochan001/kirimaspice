@@ -154,11 +154,14 @@ document also lists differences not decided there.
   the output files, and `.STEP` runs the first `.STEP` line only (a
   second is named in a warning).** `.TITLE` and unknown
   directives are ignored with a warning.
-- **`.MEASURE` is evaluated for the transient only, and in part of its
-  forms.** `.MEASURE DC` and `AC`, `PARAM`, `DERIV` (which ngspice-45.2
-  rejects too), a signal on the right of `WHEN` and `GOAL` are named in a
-  warning and not evaluated. The `meas` command of a `.control` block is
-  read as a `.MEASURE` line and evaluated after the transient, wherever it
+- **`.MEASURE` is evaluated in part of its forms.** `PARAM`, `DERIV`
+  (which ngspice-45.2 rejects too), a signal on the right of `WHEN` and
+  `GOAL` are named in a warning and not evaluated, and so are the measures
+  of analyses other than the transient, the DC sweep and AC. The measures
+  of a DC sweep whose values fall (`.DC V1 2 0 -0.1`) or of a nested sweep
+  fail with that reason; ngspice-45.2 measures both over the points in
+  their order. The `meas` command of a `.control` block is
+  read as a `.MEASURE` line and evaluated after its analysis, wherever it
   stands in the block. The values come from the time points of the fixed step: for an RC
   of 1 kΩ and 1 µF the delay of tau ln 2 = 0.693147 ms measures
   0.692693 ms with a step of 10 µs, where ngspice-45.2 gives 0.6931486 ms.

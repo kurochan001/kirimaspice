@@ -2922,8 +2922,9 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
     spdlog::info("Parsed .SENS: {} outputs", state.config->sensitivity.outputs.size());
 }
 
-// .MEAS[URE] TRAN <name> <measure>: the forms of ngspice that the program
-// evaluates after the transient (measure::MeasureEngine):
+// .MEAS[URE] TRAN|DC|AC <name> <measure>: the forms of ngspice that the
+// program evaluates after that analysis (measure::MeasureEngine); <t> is a
+// time, a value of the swept source or a frequency:
 //   TRIG <signal> VAL=<v> [TD=<t>] [RISE|FALL|CROSS=<n>|LAST]   (or TRIG AT=<t>)
 //     TARG <signal> VAL=<v> [TD=<t>] [RISE|FALL|CROSS=<n>|LAST] (or TARG AT=<t>)
 //   FIND <signal> AT=<t>
@@ -2931,7 +2932,7 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
 //   WHEN <signal>=<v> [RISE|FALL|CROSS=<n>|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]
 //   MAX|MIN|PP|AVG|RMS|INTEG <signal> [FROM=<t>] [TO=<t>]
 // Keywords are read in either case, with or without blanks around "=". A
-// line of another analysis (DC, AC) or of a form not in this list (PARAM,
+// line of another analysis (SP, NOISE) or of a form not in this list (PARAM,
 // DERIV, a signal on the right of WHEN, GOAL) is named in a warning and
 // not evaluated: it is no error, as such a line was ignored before.
 static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state) {
@@ -2943,11 +2944,15 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
         spdlog::warn("Line {}: {} is not evaluated ({})", state.line_number, line, why);
     };
     if (tokens.size() < 4) {
-        not_read("expected .MEASURE TRAN <name> <measure>");
+        not_read("expected .MEASURE <analysis> <name> <measure>");
         return;
     }
-    if (util::to_upper_copy(tokens[1]) != "TRAN") {
-        not_read("only .MEASURE TRAN is evaluated");
+    // The analysis: the transient, the DC sweep or AC
+    static const std::map<std::string, SimMode> kAnalyses = {
+        {"TRAN", SimMode::TRANSIENT}, {"DC", SimMode::DC}, {"AC", SimMode::AC}};
+    const auto analysis = kAnalyses.find(util::to_upper_copy(tokens[1]));
+    if (analysis == kAnalyses.end()) {
+        not_read("only .MEASURE TRAN, DC and AC are evaluated");
         return;
     }
 
@@ -2994,15 +2999,23 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
 
     MeasureConfig measure;
     measure.name = tokens[2];
-    measure.analysis_type = SimMode::TRANSIENT;
+    measure.analysis_type = analysis->second;
 
-    auto is_signal = [](const std::string& word) {
+    // v(...) or i(...); in AC with the letters of a part after the v or i
+    // (vdb, vm, vp, vr, vi), which the analysis reads (measure::ac_measures)
+    const bool with_parts = analysis->second == SimMode::AC;
+    auto is_signal = [with_parts](const std::string& word) {
         const auto open = word.find('(');
         if (open == std::string::npos || open == 0 || word.back() != ')') {
             return false;
         }
         const std::string kind = util::to_upper_copy(word.substr(0, open));
-        return kind == "V" || kind == "I";
+        if (kind[0] != 'V' && kind[0] != 'I') {
+            return false;
+        }
+        return kind.size() == 1 ||
+               (with_parts && std::all_of(kind.begin() + 1, kind.end(),
+                                          [](unsigned char ch) { return std::isalpha(ch) != 0; }));
     };
     // A value: a number with an optional scale factor, or a parameter or an
     // expression of parameters, bare, in braces or in quotes, as ngspice-45.2
@@ -3168,7 +3181,7 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
         }
     }
     if (!read) {
-        not_read("this form of .MEASURE TRAN is not read");
+        not_read("this form of .MEASURE is not read");
         return;
     }
     state.config->measures.push_back(measure);

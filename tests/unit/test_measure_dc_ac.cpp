@@ -1,0 +1,192 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// tests/unit/test_measure_dc_ac.cpp
+// .MEASURE DC and .MEASURE AC, from the netlist to the values
+// (measure::dc_sweep_measures, measure::ac_measures).
+//
+// DC: two equal resistors give v(out) = V1 / 2 over the sweep, so every
+// measure has a closed form. AC: an RC low-pass of 1 kohm and 1 uF has
+// H(f) = 1 / (1 + j f / fc) with fc = 1 / (2 pi R C) = 159.155 Hz; between
+// two frequencies of the sweep a signal is the straight line through its
+// two values, so a crossing is that of the line between the two values of
+// H around it. ngspice-45.2 gives the same on the same grid of
+// .ac dec 10 1 100k (run 2026-11-28): when vdb(out)=-3 at 158.780 Hz,
+// when vm(out)=0.5 at 277.930 Hz, find vdb(out) at=1k = -16.07224,
+// vp = -1.412965, vm = 0.1571767, vr = 0.02470452, vi = -0.1552231, and
+// v(out) alone the real part.
+
+#include "kirimaspice/measure/analysis_measures.hpp"
+#include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/ac_solver.hpp"
+#include "kirimaspice/solvers/dc_solver.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <complex>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace kirimaspice;
+
+namespace {
+
+using Results = std::map<std::string, MeasureResult>;
+
+/// The measures of a netlist's DC sweep
+Results dc(const std::string& netlist) {
+    Results out;
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(netlist);
+    if (!parsed.circuit) {
+        return out;
+    }
+    solvers::DCSolver solver(*parsed.circuit, parsed.config);
+    DCSweepResult sweep;
+    if (solver.solve_sweep(parsed.config.dc_sweep, sweep) != ConvergenceStatus::SUCCESS) {
+        return out;
+    }
+    for (const auto& m : measure::dc_sweep_measures(parsed.config.measures, *parsed.circuit, sweep)) {
+        out[m.name] = m;
+    }
+    return out;
+}
+
+/// The measures of a netlist's AC analysis
+Results ac(const std::string& netlist) {
+    Results out;
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(netlist);
+    if (!parsed.circuit) {
+        return out;
+    }
+    solvers::ACSolver solver(*parsed.circuit, parsed.config);
+    const auto result = solver.solve();
+    if (result.status != ConvergenceStatus::SUCCESS) {
+        return out;
+    }
+    for (const auto& m : measure::ac_measures(parsed.config.measures, *parsed.circuit, result)) {
+        out[m.name] = m;
+    }
+    return out;
+}
+
+Real value(const Results& r, const std::string& name) {
+    const auto it = r.find(name);
+    return (it != r.end() && it->second.success) ? it->second.value : std::nan("");
+}
+
+const char* const kDivider = "divider\nV1 in 0 DC 1\nR1 in out 1k\nR2 out 0 1k\n";
+
+const Real kCorner = 1.0 / (2.0 * M_PI * 1e3 * 1e-6);
+std::complex<Real> low_pass(Real f) {
+    return 1.0 / std::complex<Real>(1.0, f / kCorner);
+}
+/// The point k of .ac dec 10 1 100k
+Real grid(int k) {
+    return std::pow(10.0, k / 10.0);
+}
+/// Where the straight line through (x0, y0) and (x1, y1) has the value y
+Real line_at(Real x0, Real y0, Real x1, Real y1, Real y) {
+    return x0 + (x1 - x0) * (y - y0) / (y1 - y0);
+}
+
+}  // namespace
+
+// v(out) = V1 / 2 for V1 from 0 to 2 V; i(V1) = -V1 / 2 kohm
+TEST(MeasureDc, DividerOverASweep) {
+    const auto r = dc(std::string(kDivider) + ".dc V1 0 2 0.1\n"
+                                              ".meas dc w when v(out)=0.6\n"
+                                              ".meas dc f find v(out) at=1.05\n"
+                                              ".meas dc last find v(out) at=2\n"
+                                              ".meas dc mx max v(out)\n"
+                                              ".meas dc mn min i(V1) from=0.5 to=1.5\n"
+                                              ".meas dc d trig v(out) val=0.3 rise=1 targ v(out) val=0.6 rise=1\n"
+                                              ".meas dc av avg v(out) from=0 to=1\n"
+                                              ".meas dc ig integ v(out)\n"
+                                              ".meas dc fw find i(V1) when v(out)=0.5\n"
+                                              ".end\n");
+    EXPECT_NEAR(value(r, "w"), 1.2, 1e-9);
+    EXPECT_NEAR(value(r, "f"), 0.525, 1e-9);
+    EXPECT_NEAR(value(r, "last"), 1.0, 1e-9);
+    EXPECT_NEAR(value(r, "mx"), 1.0, 1e-9);
+    EXPECT_NEAR(*r.at("mx").at_x, 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "mn"), -0.75e-3, 1e-12);
+    EXPECT_NEAR(*r.at("mn").at_x, 1.5, 1e-9);
+    EXPECT_NEAR(value(r, "d"), 0.6, 1e-9);
+    EXPECT_NEAR(value(r, "av"), 0.25, 1e-9);
+    EXPECT_NEAR(value(r, "ig"), 1.0, 1e-9);
+    EXPECT_NEAR(value(r, "fw"), -0.5e-3, 1e-12);
+}
+
+// The points of a sweep that falls, or of a nested sweep, are no waveform
+// over one rising x: each measure fails and says why. ngspice-45.2 measures
+// both over the points in their order (run 2026-11-28).
+TEST(MeasureDc, SweepThatDoesNotRiseAndNestedSweepFail) {
+    const auto falling = dc(std::string(kDivider) + ".dc V1 2 0 -0.1\n.meas dc mx max v(out)\n.end\n");
+    ASSERT_EQ(falling.count("mx"), 1u);
+    EXPECT_FALSE(falling.at("mx").success);
+    EXPECT_NE(falling.at("mx").error_message.find("do not rise"), std::string::npos);
+
+    const auto nested = dc("nested\nV1 in 0 DC 1\nV2 b 0 DC 0\nR1 in out 1k\nR2 out b 1k\n"
+                           ".dc V1 0 2 0.5 V2 0 1 1\n.meas dc mx max v(out)\n.end\n");
+    ASSERT_EQ(nested.count("mx"), 1u);
+    EXPECT_FALSE(nested.at("mx").success);
+    EXPECT_NE(nested.at("mx").error_message.find("nested"), std::string::npos);
+}
+
+TEST(MeasureAc, LowPassOverFrequency) {
+    const auto r = ac("low-pass\nV1 in 0 DC 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n.ac dec 10 1 100k\n"
+                      ".meas ac f3 when vdb(out)=-3\n"
+                      ".meas ac f3m when vm(out)=0.5\n"
+                      ".meas ac gmax max vdb(out)\n"
+                      ".meas ac g1k find vdb(out) at=1k\n"
+                      ".meas ac p1k find vp(out) at=1k\n"
+                      ".meas ac m1k find vm(out) at=1k\n"
+                      ".meas ac r1k find vr(out) at=1k\n"
+                      ".meas ac i1k find vi(out) at=1k\n"
+                      ".meas ac v1k find v(out) at=1k\n"
+                      ".meas ac end find vm(out) at=100k\n"
+                      ".meas ac ic find im(V1) at=1k\n"
+                      ".meas ac MX MAX VDB(out)\n"
+                      ".end\n");
+    const auto db = [](Real f) { return 20.0 * std::log10(std::abs(low_pass(f))); };
+    const auto mag = [](Real f) { return std::abs(low_pass(f)); };
+    // -3 dB lies between the points 22 (158.489 Hz) and 23 (199.526 Hz),
+    // 0.5 between 24 (251.189 Hz) and 25 (316.228 Hz)
+    EXPECT_NEAR(value(r, "f3"), line_at(grid(22), db(grid(22)), grid(23), db(grid(23)), -3.0), 1e-6);
+    EXPECT_NEAR(value(r, "f3"), 158.780, 1e-3);
+    EXPECT_NEAR(value(r, "f3m"), line_at(grid(24), mag(grid(24)), grid(25), mag(grid(25)), 0.5), 1e-6);
+    EXPECT_NEAR(value(r, "f3m"), 277.930, 1e-3);
+    EXPECT_NEAR(value(r, "gmax"), db(1.0), 1e-9);
+    EXPECT_NEAR(*r.at("gmax").at_x, 1.0, 1e-9);
+    const std::complex<Real> h = low_pass(1e3);
+    EXPECT_NEAR(value(r, "g1k"), 20.0 * std::log10(std::abs(h)), 1e-7);
+    EXPECT_NEAR(value(r, "p1k"), std::arg(h), 1e-9);
+    EXPECT_NEAR(value(r, "m1k"), std::abs(h), 1e-9);
+    EXPECT_NEAR(value(r, "r1k"), h.real(), 1e-9);
+    EXPECT_NEAR(value(r, "i1k"), h.imag(), 1e-9);
+    EXPECT_NEAR(value(r, "v1k"), h.real(), 1e-9);
+    EXPECT_NEAR(value(r, "end"), mag(1e5), 1e-9);
+    // The current of V1 (into its + terminal) is -(1 - H) / R
+    EXPECT_NEAR(value(r, "ic"), std::abs((1.0 - h) / 1e3), 1e-12);
+    EXPECT_NEAR(value(r, "MX"), db(1.0), 1e-9);
+}
+
+// A part the analysis does not have fails the measure with its name; the
+// letters of a part are read in AC only
+TEST(MeasureAc, UnknownPartFails) {
+    const auto r = ac("low-pass\nV1 in 0 DC 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n.ac dec 10 1 100k\n"
+                      ".meas ac bad max vxx(out)\n.meas ac good max vm(out)\n.end\n");
+    ASSERT_EQ(r.count("bad"), 1u);
+    EXPECT_FALSE(r.at("bad").success);
+    EXPECT_NE(r.at("bad").error_message.find("vxx(out)"), std::string::npos);
+    EXPECT_NEAR(value(r, "good"), std::abs(low_pass(1.0)), 1e-9);
+
+    parser::NetlistParser parser;
+    const auto parsed = parser.parse_string("t\nV1 in 0 PULSE(0 1 0 1u 1u 1m 2m)\nR1 in 0 1k\n.tran 10u 1m\n"
+                                            ".meas tran x max vdb(in)\n.end\n");
+    EXPECT_TRUE(parsed.config.measures.empty());
+}

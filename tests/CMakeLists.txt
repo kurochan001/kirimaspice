@@ -507,6 +507,11 @@ add_executable(test_measure_transient unit/test_measure_transient.cpp)
 target_link_libraries(test_measure_transient PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_measure_transient PROPERTIES TIMEOUT 1200)
 
+# .MEASURE DC and .MEASURE AC
+add_executable(test_measure_dc_ac unit/test_measure_dc_ac.cpp)
+target_link_libraries(test_measure_dc_ac PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_measure_dc_ac PROPERTIES TIMEOUT 1200)
+
 # JFET devices
 add_executable(test_jfet unit/test_jfet.cpp)
 target_link_libraries(test_jfet PRIVATE kirimaspice_lib GTest::gtest_main)

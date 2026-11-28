@@ -10,6 +10,7 @@
 #include "kirimaspice/solvers/sensitivity_analyzer.hpp"
 #include "kirimaspice/solvers/transfer_function_solver.hpp"
 #include "kirimaspice/solvers/noise_solver.hpp"
+#include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/output/ssf_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/ac_csv_writer.hpp"
@@ -19,7 +20,7 @@
 #include "kirimaspice/output/wav_writer.hpp"  // (WAV)
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/core/types.hpp"
-#include "kirimaspice/measure/transient_measures.hpp"
+#include "kirimaspice/measure/analysis_measures.hpp"
 #include "kirimaspice/util/units.hpp"
 
 #include <spdlog/spdlog.h>
@@ -107,15 +108,15 @@ static std::vector<PrintColumn> print_columns(const std::string& analysis, const
         const auto open = signal.find('(');
         const auto close = signal.rfind(')');
         std::optional<PrintColumn> column;
+        // In AC the letters after V or I name a part (solvers::ac_part_of)
         std::string part;
+        bool known_part = true;
         if (kind.size() > 1 && analysis == "AC") {
-            part = kind.substr(1);
-            std::transform(part.begin(), part.end(), part.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            const auto named = solvers::ac_part_of(kind);
+            known_part = named.has_value();
+            part = named.value_or("");
             kind = kind.substr(0, 1);
         }
-        const bool known_part = part.empty() || part == "r" || part == "i" || part == "m" || part == "p" ||
-                                part == "db";
         if (known_part && open != std::string::npos && close != std::string::npos && close > open + 1) {
             const std::string name = signal.substr(open + 1, close - open - 1);
             if (kind == "V") {
@@ -176,11 +177,7 @@ static void print_table(const std::string& analysis, const std::string& heading,
             const Value value = value_of(row, c);
             if constexpr (std::is_same_v<Value, Complex>) {
                 if (c.part.empty()) std::cout << "\t" << value.real() << "\t" << value.imag();
-                else if (c.part == "r") std::cout << "\t" << value.real();
-                else if (c.part == "i") std::cout << "\t" << value.imag();
-                else if (c.part == "m") std::cout << "\t" << std::abs(value);
-                else if (c.part == "p") std::cout << "\t" << std::arg(value);
-                else std::cout << "\t" << 20.0 * std::log10(std::abs(value));
+                else std::cout << "\t" << solvers::ac_part(value, c.part);
             } else {
                 std::cout << "\t" << value;
             }
@@ -241,6 +238,33 @@ static void print_ac_table(const std::vector<std::string>& signals, const std::v
             const std::size_t k = c.voltage ? c.index - 1 : num_nodes + c.index;
             return (c.voltage && c.index == 0) || k >= x.size() ? Complex(0.0, 0.0) : x[k];
         });
+}
+
+// The measures of .MEASURE for one analysis: one line per measure, in the
+// form of ngspice-45.2's batch output, the value and then the points it was
+// taken from. A measure that cannot be evaluated is named with its reason
+// and the others are printed; the exit code stays 0, as ngspice-45.2's does.
+static void print_measures(const char* analysis, const std::vector<MeasureResult>& measures) {
+    if (measures.empty()) {
+        return;
+    }
+    std::cout << "\n=== Measurements for " << analysis << " Analysis ===\n";
+    for (const auto& m : measures) {
+        if (!m.success) {
+            std::cout << m.name << " failed: " << m.error_message << "\n";
+            spdlog::warn(".MEASURE {} failed: {}", m.name, m.error_message);
+            continue;
+        }
+        std::cout << m.name << " = " << m.value;
+        if (m.trig_time && m.targ_time) {
+            std::cout << " targ= " << *m.targ_time << " trig= " << *m.trig_time;
+        } else if (m.at_x && m.range_from) {
+            std::cout << " at= " << *m.at_x;  // MAX and MIN
+        } else if (m.range_from && m.range_to) {
+            std::cout << " from= " << *m.range_from << " to= " << *m.range_to;
+        }
+        std::cout << "\n";
+    }
 }
 
 // Run the analyses of the netlist once, at the temperature of config: the DC
@@ -320,6 +344,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }
         std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
         print_dc_sweep_table(config.output.print_dc_signals, node_names, branch_names, config, sweep_result);
+        print_measures("DC", measure::dc_sweep_measures(config.measures, *circuit, sweep_result));
 
         if (raw_output_file) {
             output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
@@ -545,31 +570,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                     print_transient_table(config.output.print_tran_signals, node_names, branch_names,
                                           result);
 
-                    // .MEASURE TRAN: one line per measure, in the form of
-                    // ngspice-45.2's batch output: the value, then the points
-                    // it was taken from. A measure that cannot be evaluated
-                    // is named with its reason and the others are printed;
-                    // the exit code stays 0, as ngspice-45.2's does.
-                    const auto measures = measure::transient_measures(config.measures, *circuit, result);
-                    if (!measures.empty()) {
-                        std::cout << "\n=== Measurements for Transient Analysis ===\n";
-                    }
-                    for (const auto& m : measures) {
-                        if (!m.success) {
-                            std::cout << m.name << " failed: " << m.error_message << "\n";
-                            spdlog::warn(".MEASURE {} failed: {}", m.name, m.error_message);
-                            continue;
-                        }
-                        std::cout << m.name << " = " << m.value;
-                        if (m.trig_time && m.targ_time) {
-                            std::cout << " targ= " << *m.targ_time << " trig= " << *m.trig_time;
-                        } else if (m.range_from && m.range_to && !m.at_time) {
-                            std::cout << " from= " << *m.range_from << " to= " << *m.range_to;
-                        } else if (m.at_time && m.range_from) {
-                            std::cout << " at= " << *m.at_time;
-                        }
-                        std::cout << "\n";
-                    }
+                    print_measures("Transient",
+                                   measure::transient_measures(config.measures, *circuit, result));
 
                     // Write SSF output if requested
                     if (output_file) {
@@ -613,6 +615,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                             ac_result.frequency_points.size());
                 print_ac_table(config.output.print_ac_signals, node_names, branch_names,
                                circuit->num_nodes() - 1, ac_result);
+                print_measures("AC", measure::ac_measures(config.measures, *circuit, ac_result));
 
                 const std::string& ac_output_file = files.ac_csv;
 
@@ -907,11 +910,16 @@ int main(int argc, char* argv[]) {
                     spdlog::warn("{} is read, but this program does not run it", directive);
                 }
             }
-            // A measure of the transient has nothing to measure without one
-            if (first_step && !config.tran_requested) {
-                for (const auto& m : config.measures) {
-                    spdlog::warn(".MEASURE TRAN {} is not evaluated: the netlist has no transient analysis",
-                                 m.name);
+            // A measure has nothing to measure without its analysis
+            for (const auto& m : config.measures) {
+                const bool transient = m.analysis_type == SimMode::TRANSIENT;
+                const bool dc = m.analysis_type == SimMode::DC;
+                const bool runs = transient ? config.tran_requested
+                                            : dc ? config.dc_sweep_enabled : config.ac_requested;
+                if (first_step && !runs) {
+                    spdlog::warn(".MEASURE {} {} is not evaluated: the netlist has no {} analysis",
+                                 transient ? "TRAN" : dc ? "DC" : "AC", m.name,
+                                 transient ? "transient" : dc ? "DC sweep" : "AC");
                 }
             }
 

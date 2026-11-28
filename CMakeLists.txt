@@ -355,7 +355,7 @@ add_library(kirimaspice_lib STATIC
 
     # Measure
     src/measure/measure.cpp
-    src/measure/transient_measures.cpp
+    src/measure/analysis_measures.cpp
 
     # Integrators
     # src/integrators/backward_euler.cpp

@@ -428,7 +428,7 @@ V<sub>SG</sub> と V<sub>SD</sub> で使い、電流はソースからドレイ�
 | `.MC`、`.PZ`、`.DISTO`、`.PORT`、`.WCASE`、`.OPTIMIZE` | | 読むだけ。警告で名指しする |
 | `.CONTROL` / `.ENDC` | | パーサーが取り出して実行する。その `op`、`dc`、`tran`、`ac` のコマンドは、それぞれの解析を求める（[下](#プログラムが解析を選ぶ仕組み)）。ほかのコマンドは警告で名指しする（[KNOWN_ISSUES.md](../KNOWN_ISSUES.ja.md#ネットリストの入力) を参照） |
 | `.NOISE` | `.NOISE V(<出力>[,<基準>]) <電源> DEC\|OCT\|LIN <点数> <開始> <終了> [<要約の点数>]` | 使う：ngspice-45.2 の `onoise_spectrum`、`inoise_spectrum` と同じく、周波数ごとの V(出力, 基準) の出力の雑音と、それを電源（独立の電圧源か電流源）からの利得で割った入力換算の雑音。続いて `onoise_total` と `inoise_total`。掃引全体の雑音の電力を、点の間で周波数のべきとして積分した値の平方根。AC の後に `=== Noise Analysis ===` の下に表示する。要約の点数は使わない |
-| `.MEASURE`、`.MEAS` | `.MEASURE TRAN <名前> <測定>`。`<測定>` は次のどれか：`TRIG <信号> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <信号> VAL=<v> ...`（どちらの側も `AT=<t>` でよい）、`FIND <信号> AT=<t>`、`FIND <信号> WHEN <信号>=<v> ...`、`WHEN <信号>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`、`MAX\|MIN\|PP\|AVG\|RMS\|INTEG <信号> [FROM=<t>] [TO=<t>]` | 過渡解析の後に使う：測定ごとに、`=== Measurements for Transient Analysis ===` の下に `<名前> = <値>` を表示し、ngspice-45.2 の表示と同じく、`targ=` と `trig=`、`at=`、または `from=` と `to=` を続ける。信号は `v(<ノード>)`、`v(<ノード>,<ノード>)`、`i(<電圧源>)`。値は、数、パラメーター、パラメーターの式（`VAL={half}`、`AT='tmid'`、`AT=tmid`）。2 つの時刻の間の波形は、その 2 点を通る直線とする。`TD`、`FROM`、`TO` ちょうどの交差は数える。`TRIG`/`TARG` はターゲットからトリガーを引いた値（ターゲットが先なら負）。`MAX`、`MIN`、`PP` は `FROM`〜`TO` の両端を含める。`AVG`、`RMS`、`INTEG` は台形則で積分する。評価できない測定（交差がない、時刻が実行の範囲の外、信号がない）は `<名前> failed: <理由>` と表示し、ほかの測定は表示して、終了コードは ngspice-45.2 と同じく 0 のまま。ほかの解析（`DC`、`AC`）やほかの形式（`PARAM`、`DERIV`、`WHEN` の右辺の信号、`GOAL`）の行は、警告で名指しして評価しない。過渡解析のないネットリストの `.MEASURE TRAN` も同じ。`.control` ブロックの `meas` のコマンドは、このディレクティブとして読む（[KNOWN_ISSUES.md](../KNOWN_ISSUES.ja.md#ネットリストの入力) を参照） |
+| `.MEASURE`、`.MEAS` | `.MEASURE TRAN\|DC\|AC <名前> <測定>`。`<t>` は時刻、掃引する電源の値、または周波数。`<測定>` は次のどれか：`TRIG <信号> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <信号> VAL=<v> ...`（どちらの側も `AT=<t>` でよい）、`FIND <信号> AT=<t>`、`FIND <信号> WHEN <信号>=<v> ...`、`WHEN <信号>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`、`MAX\|MIN\|PP\|AVG\|RMS\|INTEG <信号> [FROM=<t>] [TO=<t>]` | その解析の後に使う：測定ごとに、`=== Measurements for Transient Analysis ===`（または `DC`、`AC`）の下に `<名前> = <値>` を表示し、ngspice-45.2 の表示と同じく、`targ=` と `trig=`、`at=`、または `from=` と `to=` を続ける。信号は `v(<ノード>)`、`v(<ノード>,<ノード>)`、`i(<電圧源>)`。値は、数、パラメーター、パラメーターの式（`VAL={half}`、`AT='tmid'`、`AT=tmid`）。AC では、`.PRINT AC` と同じく、`v` や `i` の後の文字が成分を指す（`vdb`、`vm`、ラジアンの `vp`、`vr`、`vi`）。`v(<ノード>)` だけなら、ngspice-45.2 と同じく実部。解析の 2 つの点の間の波形は、その 2 点を通る直線とする。`TD`、`FROM`、`TO` ちょうどの交差は数える。`TRIG`/`TARG` はターゲットからトリガーを引いた値（ターゲットが先なら負）。`MAX`、`MIN`、`PP` は `FROM`〜`TO` の両端を含める。`AVG`、`RMS`、`INTEG` は台形則で積分する。評価できない測定（交差がない、時刻が実行の範囲の外、信号がない）は `<名前> failed: <理由>` と表示し、ほかの測定は表示して、終了コードは ngspice-45.2 と同じく 0 のまま。値が上がっていかない DC スイープと、入れ子のスイープの測定は、その理由を付けて失敗する。ほかの解析（`SP`、`NOISE`）やほかの形式（`PARAM`、`DERIV`、`WHEN` の右辺の信号、`GOAL`）の行は、警告で名指しして評価しない。その解析のないネットリストの測定も同じ。`.control` ブロックの `meas` のコマンドは、このディレクティブとして読む（[KNOWN_ISSUES.md](../KNOWN_ISSUES.ja.md#ネットリストの入力) を参照） |
 | `.TITLE`、そのほか | | 無視。名前ごとに 1 回警告する |
 
 ### プログラムが解析を選ぶ仕組み
@@ -473,12 +473,12 @@ flowchart TD
 
 | 実行 | 標準出力 | `-o`（SSF） | `--raw-out`、`--raw-binary-out` | `--wav-out` | AC の CSV |
 | --- | --- | --- | --- | --- | --- |
-| DC スイープ | 要約、続いて `.PRINT DC` の表 | — | 書く | — | — |
+| DC スイープ | 要約、続いて `.PRINT DC` の表、続いて `.MEASURE DC` の測定 | — | 書く | — | — |
 | 動作点 | 電圧と電流 | 書く。後の過渡解析が置き換える | 書く | — | — |
 | 伝達関数 | 利得と、入力と出力の抵抗 | — | — | — | — |
 | 感度 | 出力ごとに、その値と、パラメーターごとの 1 行 | — | — | — | — |
 | 過渡解析 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて `.MEASURE TRAN` の測定 | 書く | 書く | 書く | — |
-| AC | `.PRINT AC` の表 | — | — | — | 必ず書く。名前は `-o` またはネットリストから |
+| AC | `.PRINT AC` の表、続いて `.MEASURE AC` の測定 | — | — | — | 必ず書く。名前は `-o` またはネットリストから |
 | ノイズ | 周波数ごとの出力の雑音と入力換算の雑音、続いて掃引全体のそれぞれの雑音 | — | — | — | — |
 
 ## オプション

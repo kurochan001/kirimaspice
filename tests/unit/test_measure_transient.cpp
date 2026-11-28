@@ -15,7 +15,7 @@
 // the values here are those of the wave.
 
 #include "kirimaspice/measure/measure.hpp"
-#include "kirimaspice/measure/transient_measures.hpp"
+#include "kirimaspice/measure/analysis_measures.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 

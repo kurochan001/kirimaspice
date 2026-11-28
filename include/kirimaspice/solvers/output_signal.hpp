@@ -7,6 +7,8 @@
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/core/types.hpp"
 
+#include <cmath>
+#include <complex>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -52,6 +54,24 @@ struct OutputSignal {
         return voltage(first) - voltage(second);
     }
 };
+
+/// The letters after the v or i of an AC signal, in lower case, when they
+/// name a part of its complex value: "" (v(out)), "r", "i", "m", "p" or "db"
+/// (vdb(out)); nothing for other letters. `kind` is the text before the
+/// parenthesis, in either case.
+std::optional<std::string> ac_part_of(const std::string& kind);
+
+/// The part of a complex value by those letters: the real part ("r"), the
+/// imaginary part ("i"), the magnitude ("m"), the phase in radians ("p") or
+/// 20 log10 of the magnitude ("db"). .PRINT AC and .MEASURE AC take their
+/// values here.
+inline Real ac_part(const Complex& value, const std::string& part) {
+    if (part == "i") return value.imag();
+    if (part == "m") return std::abs(value);
+    if (part == "p") return std::arg(value);
+    if (part == "db") return 20.0 * std::log10(std::abs(value));
+    return value.real();
+}
 
 /// The output a signal names, or nothing for a node or source the circuit
 /// does not have, a single node that is ground, or a current of anything

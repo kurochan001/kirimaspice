@@ -4,13 +4,28 @@
 // src/solvers/output_signal.cpp
 #include "kirimaspice/solvers/output_signal.hpp"
 
-#include "kirimaspice/devices/voltage_source.hpp"
-#include "kirimaspice/util/string_utils.hpp"
-
+#include <cctype>
 #include <exception>
 #include <memory>
 
+#include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/util/string_utils.hpp"
+
 namespace kirimaspice::solvers {
+
+std::optional<std::string> ac_part_of(const std::string& kind) {
+    if (kind.empty()) {
+        return std::nullopt;
+    }
+    std::string part = kind.substr(1);
+    for (char& ch : part) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    if (part.empty() || part == "r" || part == "i" || part == "m" || part == "p" || part == "db") {
+        return part;
+    }
+    return std::nullopt;
+}
 
 std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, const std::string& signal) {
     const auto open = signal.find('(');

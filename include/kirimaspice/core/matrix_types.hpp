@@ -200,6 +200,10 @@ struct MeasureResult {
     std::optional<Real> at_time;      ///< Time point for TRAN measurements (seconds)
     std::optional<Real> at_frequency; ///< Frequency point for AC measurements (Hz)
 
+    /// Optional: the x at which the value was taken (the time, the swept
+    /// value or the frequency), for MAX, MIN, FIND and WHEN
+    std::optional<Real> at_x;
+
     /// Optional: trigger and target times for TRIG_TARG measurements
     std::optional<Real> trig_time;    ///< Trigger time (seconds)
     std::optional<Real> targ_time;    ///< Target time (seconds)
