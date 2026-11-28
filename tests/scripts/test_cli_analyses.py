@@ -243,8 +243,9 @@ class CliAnalyses(unittest.TestCase):
         # measures have closed forms; ngspice-45.2 prints d = 2.5e-03 with
         # targ= 3.75e-03 trig= 1.25e-03, w = 1.5e-03, f = 1.9, ig = 4e-03
         # and "measure  late  trig(TRIG) : out of interval" with exit code
-        # 0 (run on 2026-11-28). The measures are printed after the table
-        # of .PRINT TRAN
+        # 0 (run on 2026-11-28). v(out) is at its maximum of 2 V from 2 to
+        # 3 ms: ngspice-45.2 prints last = 2 at= 3e-03, the last point of it.
+        # The measures are printed after the table of .PRINT TRAN
         result, plots = self.run_deck(
             "t\nV1 in 0 PWL(0 0 1m 0 2m 4 3m 4 4m 0 5m 0)\nR1 in out 1k\nR2 out 0 1k\n"
             ".tran 0.1m 5m 0 0.1m\n.print tran v(out)\n"
@@ -267,7 +268,7 @@ class CliAnalyses(unittest.TestCase):
             "mx = 1 at= 0.0015",
             "ig = 0.004 from= 0.001 to= 0.004",
             "late failed: Trigger crossing not found",
-            "last = 2 at= 0.002",
+            "last = 2 at= 0.003",
         ])
         self.assertIn(".meas sp other max v(out) is not evaluated", result.stderr)
 
