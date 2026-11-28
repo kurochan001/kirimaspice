@@ -190,6 +190,44 @@ class CliAnalyses(unittest.TestCase):
         self.assertNotIn("=== Transfer Function ===", result.stdout)
         self.assertIn("is not finite", result.stderr)
 
+    def test_sens_prints_a_table_for_each_output(self):
+        # V(b) = (V1 R2 + I1 R1 R2) / (R1 + R2) = 2.25 V: its derivatives are
+        # 0.75 by V1, 750 by I1 and 1.875e-4 by R1 and by R2, the rows in
+        # the order of the normalized sensitivities 2/3, 1/3, 1/4 and 1/12;
+        # i(V1) = (V(b) - V1) / R1 = 0.25 mA. A netlist with .SENS alone
+        # runs no operating point of its own
+        result, plots = self.run_deck("t\nV1 a 0 DC 2\nR1 a b 1k\nR2 b 0 3k\nI1 0 b 1m\n"
+                                      ".sens v(b) i(V1)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("No analysis specified", result.stdout)
+        self.assertNotIn("does not run it", result.stdout + result.stderr)
+        table = result.stdout.split("=== Sensitivity of v(b) ===\n", 1)[1].split("\n\n", 1)[0].splitlines()
+        self.assertEqual(table[0], "v(b) = 2.25")
+        self.assertEqual(table[1].split("\t"), ["Element", "Parameter", "Value", "Sensitivity", "Normalized"])
+        rows = [line.split("\t") for line in table[2:]]
+        self.assertEqual([row[:2] for row in rows],
+                         [["V1", "DC"], ["I1", "DC"], ["R2", "resistance"], ["R1", "resistance"]])
+        expected = [(2, 0.75, 2 / 3), (1e-3, 750, 1 / 3), (3000, 1.875e-4, 1 / 4), (1000, 1.875e-4, 1 / 12)]
+        for row, values in zip(rows, expected):
+            for printed, value in zip(row[2:], values):
+                self.assertAlmostEqual(float(printed) / value, 1.0, places=5)
+        self.assertIn("=== Sensitivity of i(V1) ===\ni(V1) = 0.00025\n", result.stdout)
+
+    def test_sens_names_a_parameter_of_value_zero(self):
+        # VAF is 0 on a card that does not give it: no step relative to it
+        result, plots = self.run_deck("t\nVcc vcc 0 12\nRb vcc b 1meg\nRc vcc c 2.2k\nQ1 c b 0 qm\n"
+                                      ".model qm NPN IS=1e-15 BF=120\n.sens v(c)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        line = [l for l in result.stdout.splitlines() if l.startswith("Not computed (the value is 0):")]
+        self.assertEqual(len(line), 1, result.stdout)
+        self.assertIn(" Q1:VAF", line[0])
+
+    def test_sens_fails_for_an_output_the_circuit_does_not_have(self):
+        result, plots = self.run_deck("t\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\n.sens v(nowhere)\n.end\n")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("=== Sensitivity", result.stdout)
+        self.assertIn("v(nowhere)", result.stderr)
+
     def test_noise_prints_the_spectra_and_totals(self):
         # ngspice-45.2 gives onoise_spectrum = 2.878894e-09 and
         # inoise_spectrum = 5.757789e-09 V/sqrt(Hz) at 1 and 10 kHz for this

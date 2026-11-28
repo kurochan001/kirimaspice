@@ -185,12 +185,13 @@ The program runs these analyses:
 | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]` | transient |
 | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | small-signal AC |
 | `.TF v(<node>) <source>` | the small-signal DC gain from the source to the output, and the input and output resistances |
+| `.SENS v(<node>)` | the DC sensitivity of the output to each element value, model parameter and source |
 | `.NOISE V(<out>) <source> DEC\|OCT\|LIN <n> <fstart> <fstop>` | the output noise and the input-referred noise over frequency |
 | `.TEMP <t1> <t2> ...` (°C) | every analysis at each temperature (see below) |
 | `.FOUR <f> v(<node>) ...` | the harmonics of each signal, after the transient |
 
 A netlist can ask for more than one; they run in the order DC sweep,
-operating point, transfer function, transient, AC, noise. With both `.OP` and `.DC`, both run, as
+operating point, transfer function, sensitivity, transient, AC, noise. With both `.OP` and `.DC`, both run, as
 in ngspice. A netlist that asks for none runs the operating point as for `.OP`:
 it prints the voltages and currents and writes the output files.
 
@@ -210,10 +211,19 @@ temperature in their names (see [Save the results](#save-the-results)).
 `.TF <output> <source>` prints the small-signal DC gain from the source to
 `v(<node>)`, `v(<node>,<node>)` or `i(<voltage source>)` and the input and
 output resistances,
-under `=== Transfer Function ===`. The other analyses in the library
-(pole-zero, distortion, sensitivity, S-parameters, Monte Carlo,
+under `=== Transfer Function ===`.
+`.SENS <output> [<output> ...]` prints, for each output (`v(<node>)`,
+`v(<node>,<node>)` or `i(<voltage source>)`) under
+`=== Sensitivity of <output> ===`, the output at the operating point and
+one row per parameter: the element, the parameter (`DC` is a source's
+value), its value, the sensitivity (the change of the output per unit of
+the parameter) and the normalized sensitivity (the relative change of the
+output per relative change of the parameter). The rows with the largest
+normalized sensitivity come first.
+The other analyses in the library
+(pole-zero, distortion, S-parameters, Monte Carlo,
 worst case, optimization) are not run by the program. `.PZ`, `.DISTO`,
-`.SENS`, `.PORT`, `.MC`, `.WCASE` and `.OPTIMIZE` are read and not run,
+`.PORT`, `.MC`, `.WCASE` and `.OPTIMIZE` are read and not run,
 each named once in a warning, and `.MEASURE` is ignored with a warning.
 `.NOISE V(<out>[,<ref>]) <source> <DEC|OCT|LIN> <points> <fstart> <fstop>`
 prints, under `=== Noise Analysis ===`, the output noise and the

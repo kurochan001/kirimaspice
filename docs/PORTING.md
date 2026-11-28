@@ -44,12 +44,12 @@ ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 | --- | --- |
 | `ngspice -b circuit.cir` | `build/kirimaspice circuit.cir` |
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`, or `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
-| analyses in a `.control` block in their order, and `noise`, `pz` or `sens` there | `op`, `dc`, `tran` and `ac` run in the program's order, each kind once; for `noise`, write a `.NOISE` line; for the others, the [library](ARCHITECTURE.md#other-analyses-in-the-library) |
+| analyses in a `.control` block in their order, and `noise`, `pz` or `sens` there | `op`, `dc`, `tran` and `ac` run in the program's order, each kind once; for `noise` and `sens`, write a `.NOISE` or `.SENS` line; for `pz`, the [library](ARCHITECTURE.md#other-analyses-in-the-library) |
 | `plot`, `meas`, `wrdata` (`print` prints its signals in the `.PRINT` table of the analysis before it) | the raw file, read with the [Python tools](USER_MANUAL.md#use-the-python-tools); the AC result is always in `<base>_ac.csv` |
 
 The program runs in batch only. It prints the operating point, a summary
 of a DC sweep, the tables of `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC`
-after their analyses, and the results of `.TF` and `.NOISE`; an AC
+after their analyses, and the results of `.TF`, `.SENS` and `.NOISE`; an AC
 analysis without `.PRINT AC` prints nothing;
 the values of a sweep are in the raw file. What each analysis prints and
 writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-analyses).
@@ -59,9 +59,16 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 ### Analyses and directives
 
 - [ ] **Analyses as dot directives.** The program runs `.OP`, `.DC`,
-  `.TF`, `.TRAN`, `.AC` and `.NOISE`, and `.FOUR` after a transient, and
-  the `op`, `dc`, `tran` and `ac` commands of a `.control` block, in its
-  own order.
+  `.TF`, `.SENS`, `.TRAN`, `.AC` and `.NOISE`, and `.FOUR` after a
+  transient, and the `op`, `dc`, `tran` and `ac` commands of a `.control`
+  block, in its own order.
+- [ ] **`.SENS` prints its table.** ngspice-45.2 prints nothing for
+  `.SENS` in batch mode and writes a vector for each parameter to the raw
+  file; kirimaspice prints, for each output, a table of the parameters
+  with their values and sensitivities, and writes no file. It has rows for
+  fewer parameters than ngspice, takes several outputs on the line, and
+  does not read the AC form
+  ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`.DC` with the values of one or two sources only.** A `.DC` line
   with another count of values (an incomplete second sweep, or values
   after the second) is an error, where ngspice-47 ignores the extra ones.
@@ -69,8 +76,8 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
   | Status | Directives |
   | --- | --- |
-  | run | `.OP`, `.DC`, `.TF`, `.TRAN`, `.AC`, `.NOISE`, `.FOUR`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only) |
-  | read, not used | `.SENS`, `.PZ`, `.DISTO`, `.MC`, `.WCASE`, `.OPTIMIZE`, `.PORT` |
+  | run | `.OP`, `.DC`, `.TF`, `.SENS`, `.TRAN`, `.AC`, `.NOISE`, `.FOUR`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only) |
+  | read, not used | `.PZ`, `.DISTO`, `.MC`, `.WCASE`, `.OPTIMIZE`, `.PORT` |
   | ignored | `.MEASURE`, `.TITLE`, `.END` (lines after it are read) |
 
   Each of the second and third rows, except `.END`, is named in a warning.

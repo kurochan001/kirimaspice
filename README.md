@@ -71,9 +71,9 @@ analysis line. With both `.OP` and `.DC`, it runs both. `.FOUR` computes
 harmonics after a transient, and a `.TEMP` list repeats the analyses at each temperature.
 
 Directives such as `.MODEL`, `.PARAM` and `.SUBCKT` define the circuit.
-The parser also accepts directives such as `.SENS` and `.MC` for which
-the CLI issues a warning and skips that analysis; `.TF` and `.NOISE` are
-run. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
+The parser also accepts directives such as `.PZ` and `.MC` for which
+the CLI issues a warning and skips that analysis; `.TF`, `.SENS` and
+`.NOISE` are run. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
 and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-library).
 
 Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP`,

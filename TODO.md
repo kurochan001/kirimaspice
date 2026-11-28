@@ -47,9 +47,12 @@ Small items with a direct effect on netlists written for ngspice.
   are; the first `.STEP` line only.
 - [x] **`.TF`**, through the small-signal circuit at omega = 0, with voltage
   outputs and currents of voltage sources.
-- [ ] **Directives read but not run** (M each): `.SENS`, `.MC`, `.PZ`,
-  `.DISTO`, `.PORT`, `.WCASE`, `.OPTIMIZE` and `.MEASURE`
-  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **`.SENS`**, the DC sensitivities of `v(...)` and `i(...)` outputs,
+  solved on the small-signal circuit at omega = 0 and printed as a table.
+- [ ] **Directives read but not run** (M each): `.MC`, `.PZ`, `.DISTO`,
+  `.PORT`, `.WCASE`, `.OPTIMIZE` and `.MEASURE`. ngspice-45.2 runs `.PZ`,
+  `.DISTO` and `.MEASURE`, and rejects `.MC`, `.WCASE` and `.PORT` as
+  unimplemented ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **`.NOISE`**, with the spectra and totals of ngspice.
 - [x] **`.OP` with `.DC` runs both** (S), the sweep first, as in
   ngspice-45.2's raw file.

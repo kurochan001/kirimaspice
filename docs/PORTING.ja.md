@@ -39,11 +39,11 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | --- | --- |
 | `ngspice -b circuit.cir` | `build/kirimaspice circuit.cir` |
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`、または `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
-| `.control` のブロックの中の解析をその順で、そこの `noise`、`pz`、`sens` | `op`、`dc`、`tran`、`ac` はプログラムの順で、種類ごとに 1 回実行する。`noise` は `.NOISE` の行で書く。ほかは[ライブラリ](ARCHITECTURE.ja.md#ライブラリにあるほかの解析)で |
+| `.control` のブロックの中の解析をその順で、そこの `noise`、`pz`、`sens` | `op`、`dc`、`tran`、`ac` はプログラムの順で、種類ごとに 1 回実行する。`noise` と `sens` は `.NOISE`、`.SENS` の行で書く。`pz` は[ライブラリ](ARCHITECTURE.ja.md#ライブラリにあるほかの解析)で |
 | `plot`、`meas`、`wrdata`（`print` は、その前の解析の `.PRINT` の表に信号を出す） | raw ファイルを [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読む。AC の結果は必ず `<base>_ac.csv` にある |
 
 プログラムはバッチでだけ動きます。表示するのは、動作点、DC スイープの要約、それぞれの解析の後の `.PRINT DC`、
-`.PRINT TRAN`、`.PRINT AC` の表、`.TF` と `.NOISE` の結果です。`.PRINT AC` のない AC 解析では
+`.PRINT TRAN`、`.PRINT AC` の表、`.TF`、`.SENS`、`.NOISE` の結果です。`.PRINT AC` のない AC 解析では
 何も表示しません。スイープの値は raw ファイルにあります。それぞれの解析が何を表示し、何を書くかは
 [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#プログラムが解析を選ぶ仕組み)にあります。
 
@@ -51,17 +51,21 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 ### 解析とディレクティブ
 
-- [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TF`、`.TRAN`、`.AC`、
+- [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TF`、`.SENS`、`.TRAN`、`.AC`、
   `.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` のブロックの `op`、`dc`、`tran`、`ac` のコマンドで、
   順はプログラムのものです。
+- [ ] **`.SENS` は表を表示します。** ngspice-45.2 は、バッチモードでは `.SENS` について何も表示せず、
+  パラメーターごとのベクトルを raw ファイルに書きます。kirimaspice は、出力ごとに、パラメーターの値と感度の表を
+  表示し、ファイルは書きません。行のあるパラメーターは ngspice より少なく、1 行に複数の出力を書け、AC の形式は
+  読みません（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **`.DC` は 1 つか 2 つの電源の値だけ。** 値の数がほかの `.DC` の行（2 つ目のスイープが欠ける、2 つ目の
   後にも値がある）はエラーです。ngspice-47 は余分な値を無視します。
 - [ ] **ここでは何もしないディレクティブ：**
 
   | 状態 | ディレクティブ |
   | --- | --- |
-  | 実行する | `.OP`、`.DC`、`.TF`、`.TRAN`、`.AC`、`.NOISE`、`.FOUR`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
-  | 読むが使わない | `.SENS`、`.PZ`、`.DISTO`、`.MC`、`.WCASE`、`.OPTIMIZE`、`.PORT` |
+  | 実行する | `.OP`、`.DC`、`.TF`、`.SENS`、`.TRAN`、`.AC`、`.NOISE`、`.FOUR`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
+  | 読むが使わない | `.PZ`、`.DISTO`、`.MC`、`.WCASE`、`.OPTIMIZE`、`.PORT` |
   | 無視する | `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
 
   2 行目と 3 行目のものは、`.END` を除いて、警告で名指しします。

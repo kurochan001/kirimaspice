@@ -52,6 +52,10 @@ public:
     /// @param nominal_solution: The operating point (DCSolver::solve)
     SensitivityAnalysisResult analyze(const DenseVector& nominal_solution);
 
+    /// The same, at the operating point this call solves; it fails when the
+    /// operating point does not converge. The program runs .SENS through it.
+    SensitivityAnalysisResult analyze();
+
     /// The difference that gives dF/dP of a device's parameter: central,
     /// (F(P + d) - F(P - d)) / 2d, the default, or forward, (F(P + d) - F(P)) / d
     void set_differentiation_method(bool use_central) { use_central_difference_ = use_central; }

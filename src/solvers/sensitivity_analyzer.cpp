@@ -47,6 +47,17 @@ SensitivityAnalyzer::SensitivityAnalyzer(const circuit::CircuitGraph& circuit,
     delta_relative_ = config.sensitivity.delta_relative;
 }
 
+SensitivityAnalysisResult SensitivityAnalyzer::analyze() {
+    DenseVector solution;
+    SolverStats stats;
+    if (dc_solver_.solve(solution, stats) != ConvergenceStatus::SUCCESS) {
+        SensitivityAnalysisResult result;
+        result.error_message = "the operating point did not converge";
+        return result;
+    }
+    return analyze(solution);
+}
+
 SensitivityAnalysisResult SensitivityAnalyzer::analyze(const DenseVector& nominal_solution) {
     SensitivityAnalysisResult result;
     result.nominal_solution = nominal_solution;

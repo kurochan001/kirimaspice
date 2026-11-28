@@ -511,8 +511,9 @@ parser stores it, but the program does not use it (the library can).
 | `.FOUR` | `.FOUR <frequency> <signal> ...`, each `v(<node>)` or `i(<source>)` | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it |
 | `.STEP` | `.STEP [DEC\|OCT] PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | used: every analysis runs once per value, the netlist read again with the parameter given that value; the first `.STEP` line only, a second named in a warning (below) |
 | `.TF` | `.TF v(<node>[,<node>])\|i(<voltage source>) <source>` | used: at the operating point, the small-signal DC gain from the source (an independent voltage or current source) to the output, the input resistance seen by the source and the output resistance at the output, as ngspice-45.2 gives them; printed under `=== Transfer Function ===` after the operating point; for a current output, the gain is the source's branch current (into its + terminal) and the output resistance 1e20, as ngspice-45.2 prints it; a gain or a resistance that is not finite (`inf` or `nan`, for a gain beyond the range of a number) fails the analysis with exit code 1, where ngspice-45.2 prints `inf` or `nan` |
-| `.SENS`, `.MC`, `.PZ`, `.DISTO`, `.PORT`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning |
-| `.CONTROL` / `.ENDC` | | taken out and run by the parser; of its analysis commands the program runs `dc` and `ac`, not `tran`, and `op` is named in a warning as an unknown command (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)) |
+| `.SENS` | `.SENS <output> [<output> ...]`, each `v(<node>[,<node>])` or `i(<voltage source>)` | used: at the operating point, the derivative of each output by each parameter a device exposes and by the value of each independent source (`DC`), from the circuit linearized there; printed under `=== Sensitivity of <output> ===` as the output's value and one row per parameter (element, parameter, value, sensitivity, and the normalized sensitivity (d output / output) / (d P / P)), the largest normalized sensitivity first. A parameter whose value is 0 is named as not computed. ngspice-45.2 takes one output, gives the same derivatives (`r1`, `v1`, `d1:is`) and prints nothing in batch mode; its AC form is an error here (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
+| `.MC`, `.PZ`, `.DISTO`, `.PORT`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning |
+| `.CONTROL` / `.ENDC` | | taken out and run by the parser; its `op`, `dc`, `tran` and `ac` commands ask for their analyses ([below](#how-the-program-chooses-analyses)), and its other commands are named in a warning (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
 | `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref) and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC; the points per summary are not used |
 | `.TITLE`, `.MEASURE`, others | | ignored; each name in one warning |
 
@@ -521,7 +522,7 @@ parser stores it, but the program does not use it (the library can).
 - The program runs the analyses that the parser has read: the operating
   point for `.OP`, the DC sweep for a complete `.DC` line, the transient
   for a complete `.TRAN` line, AC for `.AC`, the transfer function for
-  `.TF` and noise for `.NOISE`, and the same for the `op`,
+  `.TF`, the sensitivities for `.SENS` and noise for `.NOISE`, and the same for the `op`,
   `dc`, `tran` and `ac` commands of a `.control` block, which the parsers
   of those directives read (`run_control_analysis`). They run in the
   program's order below, each kind once, not in the order of the block.
@@ -550,6 +551,8 @@ flowchart TD
   S -- yes --> OP["operating point"]
   N --> F{"parser: .TF?"}
   F -- yes --> TF["transfer function"]
+  N --> E{"parser: .SENS?"}
+  E -- yes --> SE["sensitivity"]
   N --> TS{"parser: complete .TRAN?"}
   TS -- yes --> TR["transient, then .FOUR"]
   N --> A{"parser: .AC?"}
@@ -559,13 +562,14 @@ flowchart TD
 ```
 
 They run in this order: DC sweep, operating point, transfer function,
-transient, AC, noise. What each run prints and writes:
+sensitivity, transient, AC, noise. What each run prints and writes:
 
 | Run | Standard output | `-o` (SSF) | `--raw-out`, `--raw-binary-out` | `--wav-out` | AC CSV |
 | --- | --- | --- | --- | --- | --- |
 | DC sweep | a summary, then the table of `.PRINT DC` | — | yes | — | — |
 | operating point | voltages and currents | yes, replaced by a later transient | yes | — | — |
 | transfer function | the gain, and the input and output resistances | — | — | — | — |
+| sensitivity | for each output its value and a row per parameter | — | — | — | — |
 | transient | the results of `.FOUR`, then the table of `.PRINT TRAN` | yes | yes | yes | — |
 | AC | the table of `.PRINT AC` | — | — | — | always, named after `-o` or the netlist |
 | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | — | — | — | — |

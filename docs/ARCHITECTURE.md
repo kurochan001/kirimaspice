@@ -89,8 +89,8 @@ and the second half of `core/device_utils.hpp` is in
 4. Takes the analyses from what the parser recorded in `SimulationConfig`:
    `op_requested` (`.OP`), `dc_sweep_enabled` (a complete `.DC`),
    `tran_requested` (a complete `.TRAN`), `ac_requested` (`.AC`, or the
-   `ac` command of a `.control` block), `tf.enabled` (`.TF`) and
-   `noise.enabled` (`.NOISE`). So an analysis line counts as every
+   `ac` command of a `.control` block), `tf.enabled` (`.TF`),
+   `sensitivity.outputs` (`.SENS`) and `noise.enabled` (`.NOISE`). So an analysis line counts as every
    other directive, after continuation lines, `.INCLUDE`, `.LIB` and `.IF`;
    a netlist with none of them runs the operating point as for `.OP`. With
    `.OP` and a DC sweep, both run.
@@ -103,6 +103,7 @@ and the second half of `core/device_utils.hpp` is in
 | a complete `.DC` | DC sweep | a summary, then the table of `.PRINT DC` | raw (ASCII, binary) |
 | `.OP`, or no analysis line | operating point | `V(...)` and `I(...)` | SSF, raw (ASCII, binary) |
 | `.TF` | transfer function | the gain, and the input and output resistances | none |
+| `.SENS` | sensitivity | for each output a table: each parameter's value, the sensitivity and the normalized sensitivity | none |
 | a complete `.TRAN` | transient, then `.FOUR` for each of its signals | the results of `.FOUR`, then the table of `.PRINT TRAN` | SSF, raw (ASCII, binary), WAV |
 | `.AC` | AC | the table of `.PRINT AC` | always `<base>_ac.csv` |
 | `.NOISE` | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | none |
@@ -465,7 +466,7 @@ its own solver. The inputs are the sources written with `AC`
 | Fourier (`.FOUR`) | `FourierAnalyzer`, called by the transient solver | yes, with `.TRAN` |
 | Temperature sweep (`.TEMP`) | `solve_temp_sweep` of the DC and transient solvers | `.TEMP` is, but not through these functions: the program runs the analyses once per `.TEMP` value itself (`run_analyses` in `main.cpp`) |
 | Noise | `NoiseSolver`, adjoint method over `get_noise_sources`, at the frequencies of the AC sweep (`solvers::ac_frequency_points`) | yes, `.NOISE`: the input-referred noise over the gain from the input source (`NoiseSolver::solve` with the source's name), the totals by `solvers::integrated_noise` |
-| Sensitivity | `SensitivityAnalyzer`: for each parameter a device exposes (`set_parameter`) and each independent source's value, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) excited by the derivative of that device's part of the equations (`DCSolver::device_residual`, by a difference) | no; `.SENS` is parsed |
+| Sensitivity | `SensitivityAnalyzer`: for each parameter a device exposes (`set_parameter`) and each independent source's value, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) excited by the derivative of that device's part of the equations (`DCSolver::device_residual`, by a difference) | yes, `.SENS`: `SensitivityAnalyzer::analyze()`, at the operating point it solves |
 | Transfer function | `TransferFunctionSolver`, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) with 1 at the input, then 1 A into the output | yes |
 | Pole-zero | `PoleZeroSolver`, a placeholder | no; `.PZ` is parsed |
 | Distortion | `DistortionSolver`, ratios of small-signal magnitudes | no; `.DISTO` is parsed |

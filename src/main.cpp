@@ -7,6 +7,7 @@
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
+#include "kirimaspice/solvers/sensitivity_analyzer.hpp"
 #include "kirimaspice/solvers/transfer_function_solver.hpp"
 #include "kirimaspice/solvers/noise_solver.hpp"
 #include "kirimaspice/output/ssf_writer.hpp"
@@ -274,7 +275,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     const bool run_dc_sweep = config.dc_sweep_enabled;
     const bool asks_for_none = !config.op_requested && !config.dc_sweep_enabled &&
-                               !config.tran_requested && !config.ac_requested && !config.tf.enabled &&
+                               !config.tran_requested && !config.ac_requested &&
+                               !config.tf.enabled && config.sensitivity.outputs.empty() &&
                                !config.noise.enabled;
     // A netlist without an analysis line runs the operating point as if it had
     // .OP; .OP with .DC runs both, as ngspice-45.2 does (run 2026-11-28)
@@ -460,6 +462,45 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                   << " Ohm\n";
         std::cout << "Output resistance at " << config.tf.output_signal << " = " << tf.output_resistance
                   << " Ohm\n";
+    }
+
+    // .SENS <output> ...: the derivative of each output by each parameter the
+    // devices expose and by each independent source's value, at the operating
+    // point (SensitivityAnalyzer), one table per output with the largest
+    // normalized sensitivity first. ngspice-45.2 prints nothing for .SENS in
+    // batch mode and writes these derivatives to its raw file.
+    if (!config.sensitivity.outputs.empty()) {
+        spdlog::info("Running sensitivity analysis...");
+        solvers::SensitivityAnalyzer analyzer(*circuit, config);
+        const SensitivityAnalysisResult sens = analyzer.analyze();
+        if (!sens.success) {
+            spdlog::error("Sensitivity analysis failed: {}", sens.error_message);
+            return kExitAnalysisFailed;
+        }
+        for (const auto& output : config.sensitivity.outputs) {
+            std::cout << "\n=== Sensitivity of " << output << " ===\n";
+            bool first = true;
+            for (const auto& row : sens.sensitivities) {
+                if (row.output != output) {
+                    continue;
+                }
+                if (first) {
+                    std::cout << output << " = " << row.nominal_output << "\n";
+                    std::cout << "Element\tParameter\tValue\tSensitivity\tNormalized\n";
+                    first = false;
+                }
+                std::cout << row.device_name << "\t" << row.parameter_name << "\t"
+                          << row.nominal_value << "\t" << row.sensitivity << "\t"
+                          << row.normalized_sensitivity << "\n";
+            }
+        }
+        if (!sens.not_computed.empty()) {
+            std::cout << "Not computed (the value is 0):";
+            for (const auto& name : sens.not_computed) {
+                std::cout << " " << name;
+            }
+            std::cout << "\n";
+        }
     }
 
         // Run transient analysis if requested
@@ -825,8 +866,8 @@ int main(int argc, char* argv[]) {
             // The directives the parser reads for the library that this program
             // does not run: each is named once, so that no result is taken for
             // one of them
-            for (const char* directive : {".SENS", ".SENSITIVITY", ".PZ", ".DISTO",
-                                          ".MC", ".MONTECARLO", ".WCASE", ".OPTIMIZE", ".PORT"}) {
+            for (const char* directive :
+                 {".PZ", ".DISTO", ".MC", ".MONTECARLO", ".WCASE", ".OPTIMIZE", ".PORT"}) {
                 if (first_step && config.directives_read.count(directive)) {
                     spdlog::warn("{} is read, but this program does not run it", directive);
                 }

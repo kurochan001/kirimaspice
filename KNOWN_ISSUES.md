@@ -134,7 +134,18 @@ document also lists differences not decided there.
   `IS` is not affected.
 - **`.MODEL` has no SCR or TRIAC type:** `S` and `Y` take `NAME=value`
   parameters on their lines only, and a model name there is an error.
-- **`.SENS`, `.MC`, `.PZ`, `.DISTO`, `.PORT`, `.WCASE` and `.OPTIMIZE`
+- **`.SENS` gives the sensitivities to the parameters the devices expose
+  and to the sources' values, not to every parameter ngspice lists.**
+  ngspice-45.2 has a vector for each instance and model parameter (`r1_m`,
+  `d1_area`, `d1:tnom`); here a resistor has its resistance, a diode `IS`
+  and `N`, a bipolar transistor `IS`, `BF`, `NF`, `BR`, `NR` and `VAF`, a
+  level-1 MOSFET `VTO`, `KP`, `W` and `L`, and a JFET or a BSIM4 device
+  has no rows. A diode's `RS` is the row of its internal resistor,
+  `<name>#rs`. A parameter whose value is 0 is named as not computed.
+  The AC form, `.SENS <output> AC ...`, is a parse error, and the `sens`
+  command of a `.control` block is not run. Each parameter costs one
+  factorization of the circuit's matrix (run on 2026-11-28).
+- **`.MC`, `.PZ`, `.DISTO`, `.PORT`, `.WCASE` and `.OPTIMIZE`
   are read but not run, each named in a warning;
   `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` are printed, `.SAVE` limits
   the output files, and `.STEP` runs the first `.STEP` line only (a
