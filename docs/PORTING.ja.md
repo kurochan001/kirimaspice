@@ -112,6 +112,9 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   同じデバイスを指しているかを確かめてください（ここでは ngspice のレベルの一覧と比べていません）。ほかの
   `LEVEL` は、ngspice と同じくエラーで、ngspice の MOS9 である `LEVEL=9` もエラーです
   （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル)）。
+- [ ] **バイポーラのカードには必ず `IS` を。** `IS` のないカードは、ここでは 10<sup>−14</sup> A、ngspice-45.2 では
+  10<sup>−16</sup> A になるので、同じ V<sub>BE</sub> で電流が 100 倍違います
+  （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **`S` と `Y` のパラメータは素子の行に。** `.MODEL` には SCR や TRIAC の型がありません。
 - [ ] **`J` 素子で 1 以外の `B` は使えない。** JFET のカードのドーピングの裾のパラメーターは、名前を挙げて警告し、
   使いません。`RD`、`RS`、温度係数は ngspice と同じく読みます。

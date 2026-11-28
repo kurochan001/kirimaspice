@@ -100,6 +100,10 @@ commit.
   substrate junction, XTF, VTF, ITF, PTF, XCJC, FC, the charges' cross
   derivative and the temperature of the junction potentials
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [ ] **The bipolar transistor's default `IS`** (S). 10<sup>−16</sup> A, as
+  in ngspice-45.2, in place of 10<sup>−14</sup> A; one existing test builds
+  on the present default, so a person decides first
+  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **The level-1 MOSFET's capacitances and bulk junctions** (M)
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **The diode's remaining parameters** (S): FC, KF, AF, TNOM, EG, XTI
@@ -123,6 +127,9 @@ commit.
   not ported.
 - [ ] **The FinFET** (M): the jump at the threshold, W<sub>eff</sub>, the
   reverse mode, `TFIN` and `VSAT`
+  ([device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **An operating point for an SCR or TRIAC below its holding current**
+  (M). Between conducting and blocking the model has no state
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The MESFET's gate junctions and charges** (M)
   ([device models](KNOWN_ISSUES.md#device-models)).

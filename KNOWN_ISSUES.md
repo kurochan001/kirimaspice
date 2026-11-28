@@ -126,6 +126,12 @@ document also lists differences not decided there.
   scales IS, ISE, ISC, BF and BR by SPICE's Gummel–Poon laws (since
   `ba291cd`), but not the junction potentials or the depletion
   capacitances (read in the code at `ba291cd`).
+- **The default `IS` of a bipolar transistor is 10<sup>−14</sup> A, where
+  ngspice-45.2 takes 10<sup>−16</sup> A.** With the card `.model qm NPN`,
+  V<sub>BE</sub> = 0.6 V and V<sub>CE</sub> = 1 V, the collector current
+  is 1.18719e-4 A here and 1.18720e-6 A in ngspice-45.2, whose `showmod`
+  gives `is` as 1e-16 (run on 2026-11-28 at `2b15f94`). A card that gives
+  `IS` is not affected.
 - **`.MODEL` has no SCR or TRIAC type:** `S` and `Y` take `NAME=value`
   parameters on their lines only, and a model name there is an error.
 - **`.SENS`, `.MC`, `.PZ`, `.DISTO`, `.PORT`, `.WCASE` and `.OPTIMIZE`
@@ -176,11 +182,15 @@ says otherwise.
   0.36 to 0.40 s (macOS arm64, 2026-11-21). The cause is not
   investigated.
 - **Of the devices, only the diode (since `36d8f96`), the bipolar
-  transistor and the JFET carry a GMIN across their junctions.** The level-1 and
-  level-3 MOSFETs, BSIM3, the SiC MOSFET and the VDMOS stamp
-  theirs in `stamp_dc_linear`, which no solver calls for a nonlinear
-  device, so they have none. SPICE puts it across the bulk junctions,
-  which these models mostly do not have (read in the code at `63ce9a6`).
+  transistor and the JFET carry a GMIN across their junctions.** The GaN
+  HEMT, the FinFET, the VDMOS and the IGBT have 10<sup>−12</sup> S between
+  drain and source (collector and emitter) instead: turned off with 10 V
+  across, each draws 10<sup>−11</sup> A. The level-1 and level-3 MOSFETs,
+  BSIM3 and the SiC MOSFET stamp theirs in `stamp_dc_linear`, which no
+  solver calls for a nonlinear device, so they have none and draw 0 A in
+  that circuit (run on 2026-11-28 at `2b15f94`). SPICE puts it across the
+  bulk junctions, which these models mostly do not have (read in the code
+  at `63ce9a6`).
 - **`.AC LIN 2` gives both ends; ngspice-47 gives the start only.**
   `.ac lin 2 1 10` gives 1 and 10 Hz here and 1 Hz in ngspice-47, whose
   linear step is 0 for fewer than three points (run on 2026-11-21). The
@@ -214,6 +224,14 @@ says otherwise.
   junction voltage), which shows below the threshold: for the card of
   `tests/unit/test_bsim4_reference.cpp` at V<sub>GS</sub> = 0.2 V the
   channel currents agree and `i(vd)` is larger by GMIN·V<sub>DB</sub>.
+- **An SCR or TRIAC that has fired in a circuit that cannot supply its
+  holding current has no operating point.** The model conducts only while
+  its current is at least `IH`, and blocks only below `VBF` (`VBO` of the
+  TRIAC) with a gate current below `IGT`; where neither holds, the DC
+  solve fails after 100 iterations. With 5 V, `VBF=3` (or `VBO=3`) and the
+  default `IH` of 10 mA, a series resistor of 340 Ω gives 10.29 mA, and
+  one of 360 Ω, which would give 9.7 mA, fails (run on 2026-11-28 at
+  `2b15f94`).
 - **BSIM3 (`LEVEL` 8 and 49) is a simplified model, not BSIM3v3**
   (`src/devices/bsim3_core.cpp`, about 450 lines). For TOX = 3 nm,
   VTH0 = 0.5 V, U0 = 670 cm²/Vs, VSAT = 8e4 m/s and W/L = 10 µm / 1 µm at
