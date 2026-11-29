@@ -148,10 +148,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 ### Models
 
 - [ ] **The parameters the models read.** The diode reads `IS`, `N`,
-  `CJO`, `VJ`, `M`, `RS`, `TT`, `BV` and `IBV`, and the other models read
-  part of their parameters. Every model names the rest of its card and of
-  its element line in a warning, except a few names that level 3 accepts
-  on its card without using them
+  `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV` and `FC`, and the other models
+  read part of their parameters. Every model names the rest of its card
+  and of its element line in a warning, except a few names that level 3
+  accepts on its card without using them
   ([Reference Manual](REFERENCE_MANUAL.md#models)).
 - [ ] **The `LEVEL` of each MOSFET card.** The levels here are 1, 3,
   8/49 (BSIM3), 10 (SiC), 11 (GaN HEMT), 12 (FinFET), 14/54

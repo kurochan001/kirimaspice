@@ -69,6 +69,7 @@ public:
     Real junction_capacitance() const { return cj0_; }
     Real junction_potential() const { return vj_; }
     Real grading_coefficient() const { return m_; }
+    Real forward_bias_coefficient() const { return fc_; }
     NodeId anode() const { return nodes_[0]; }
     NodeId cathode() const { return nodes_[1]; }
 
@@ -140,6 +141,7 @@ private:
     Real tt_ = 0.0;  // Transit time [s]: the diffusion charge TT I
     Real bv_ = 0.0;     // Reverse breakdown voltage [V]; 0 for none
     Real ibv_ = 1e-3;   // Current at the breakdown voltage [A]
+    Real fc_ = 0.5;     // FC: the depletion capacitance is a straight line from FC VJ on
 
     /// The junction's own conductance, and the breakdown current
     /// -IBV exp(-(BV + V)/(N Vt)) with its conductance (SPICE's diode)

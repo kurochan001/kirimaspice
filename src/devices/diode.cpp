@@ -12,10 +12,6 @@
 
 namespace kirimaspice::devices {
 
-namespace {
-constexpr Real kFc = 0.5;  // FC, the forward-bias coefficient of the depletion capacitance
-}  // namespace
-
 Diode::Diode(DeviceId id, const std::string& name,
              NodeId anode, NodeId cathode,
              Real is, Real n, Real cj0, Real vj, Real m,
@@ -244,7 +240,7 @@ Real Diode::get_junction_capacitance(Real voltage) const {
     // SPICE's depletion capacitance (core::depletion): CJO (1 - V/VJ)^-M
     // below FC VJ, and above it the straight line that leaves the curve
     // there with its slope
-    return core::depletion(voltage, cj0_, vj_, m_, kFc).c;
+    return core::depletion(voltage, cj0_, vj_, m_, fc_).c;
 }
 
 void Diode::stamp_transient(MNASystem& mna,
@@ -554,6 +550,8 @@ std::optional<Real> Diode::get_parameter(const std::string& param_name) const {
         return bv_;
     } else if (param_name == "IBV" || param_name == "ibv") {
         return ibv_;
+    } else if (param_name == "FC" || param_name == "fc") {
+        return fc_;
     }
     return std::nullopt;  // Parameter not found
 }
@@ -565,6 +563,16 @@ bool Diode::set_parameter(const std::string& param_name, Real value) {
             return false;
         }
         tt_ = value;
+        return true;
+    }
+    if (param_name == "FC" || param_name == "fc") {
+        // Below 1: at FC = 1 the line would leave the curve at VJ, where the
+        // curve has no value
+        if (!(value < 1.0)) {
+            spdlog::warn("Diode {}: FC must be below 1 (got {}), not updated", name_, value);
+            return false;
+        }
+        fc_ = value;
         return true;
     }
     if (param_name == "BV" || param_name == "bv" || param_name == "IBV" || param_name == "ibv") {

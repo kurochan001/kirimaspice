@@ -4711,7 +4711,8 @@ static void warn_unused_card_names(ParseState& state, const std::string& what,
 static void parse_diode_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
     // Diode: D<name> <anode> <cathode> [model_name] [is=<value> n=<value>]
     // The card gives IS, N, CJO (or CJ0), VJ (or PB) and M (or MJ), with the
-    // defaults of ngspice-47 (1e-14 A, 1, 0, 1 V, 0.5); the element line may
+    // defaults of ngspice-47 (1e-14 A, 1, 0, 1 V, 0.5), RS, TT, BV and IBV,
+    // and FC (0.5, as in ngspice-45.2, run 2026-11-29); the element line may
     // give IS and N. Every other name is not used and is named in a warning.
     if (tokens.size() < 3) {
         throw ParseError("Invalid diode syntax: D<name> <anode> <cathode> [model | parameters]", state.line_number);
@@ -4728,6 +4729,7 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     Real bv = 0.0;   // breakdown voltage, none when 0
     Real ibv = 0.0;  // current at BV, the device's 1 mA when 0
     Real rs = 0.0;   // series resistance
+    Real fc = 0.5;   // the depletion capacitance is a straight line from FC VJ on
 
     // Check if tokens[3] is a model reference
     size_t param_start = 3;
@@ -4760,9 +4762,17 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
                     else if (key == "bv") bv = value;
                     else if (key == "rs") rs = value;
                     else if (key == "ibv") ibv = value;
+                    else if (key == "fc") fc = value;
                     else unused.push_back(key);
                 }
                 warn_unused_card_names(state, "Diode model " + potential_model, unused);
+                // ngspice-45.2 takes any FC and has no capacitance (NaN) above
+                // VJ for one from 1 on; here that card is an error
+                if (!(fc < 1.0)) {
+                    throw ParseError(fmt::format("Diode model {}: FC must be below 1 (got {})",
+                                                 potential_model, fc),
+                                     state.line_number);
+                }
 
                 param_start = 4;  // Skip model name in parameter parsing
             }
@@ -4815,6 +4825,7 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     if (ibv != 0.0) {
         diode->set_parameter("ibv", ibv);
     }
+    diode->set_parameter("fc", fc);
     spdlog::debug("Added diode: {} {} {} Is={:.3e}A N={:.3f} Cj0={:.3e}F Vj={:.3f}V M={:.3f}",
                   dev_name, anode, cathode, is, n, cj0, vj, m);
 }

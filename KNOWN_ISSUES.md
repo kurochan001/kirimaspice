@@ -100,9 +100,9 @@ document also lists differences not decided there.
   elements of the scope in the order the expressions name them; whether
   ngspice-45.2 numbers them alike is not confirmed (its two probes in the
   run of 2026-11-28 were on one node).
-- **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV` and
-  `IBV` only, not `FC`, `KF`, `AF` and the others, which it names in a
-  warning (its FC is 0.5); the bipolar
+- **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`
+  and `FC` only, not `KF`, `AF` and the others, which it names in a
+  warning; the bipolar
   transistor does not read `RE`, `RC`, `CJS`, `XTF`, `VTF`, `ITF`, `PTF`,
   `XCJC` and `FC`; the level-1 MOSFET has no capacitances and no bulk
   junctions.** Other parameters on the cards of these devices and of the
@@ -110,7 +110,10 @@ document also lists differences not decided there.
   ([Reference Manual](docs/REFERENCE_MANUAL.md#models)). Among them are
   `TNOM` of the diode and of the level-1 MOSFET, which take 27 °C, and
   `EG` and `XTI` of the diode, which takes 1.11 eV and 3 (run on
-  2026-11-21 at `21bb991`). Level 3 accepts `LAMBDA`, `RS`, `RD`, `CJ`,
+  2026-11-21 at `21bb991`). The diode's `FC` is as ngspice-45.2 takes it,
+  a negative one too, but one from 1 on is an error here: ngspice-45.2
+  takes that card and has no capacitance (NaN) above VJ (run 2026-11-29).
+  Level 3 accepts `LAMBDA`, `RS`, `RD`, `CJ`,
   `CJSW` and `MJSW` without a warning and does not use them.
 - **The bipolar transistor implements the Gummel–Poon currents in one
   device for NPN and PNP, with limits on its parasitics.** The currents

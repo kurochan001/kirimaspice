@@ -7,6 +7,8 @@
 // bias is CJO / (1 - V/VJ)^M (the SPICE diode), so a resistor R in series
 // with the diode at a reverse bias V is a low-pass of 1 / (1 + j w R C(V)).
 // A name the diode does not use is named in a warning.
+// The card also gives FC, where the capacitance leaves that curve for a
+// straight line (ngspice-45.2, run 2026-11-29).
 
 #include <gtest/gtest.h>
 
@@ -207,4 +209,60 @@ TEST(DiodeCard, CapacitanceAboveFcVjLeavesTheCurveWithItsSlope) {
         1e6);
     EXPECT_NEAR(v.real(), 4.290920e-01, 2e-6);
     EXPECT_NEAR(v.imag(), -4.90480e-01, 2e-6);
+}
+
+namespace {
+
+// The diode D1 of a netlist with the card of DM
+std::shared_ptr<devices::Diode> diode_of(const std::string& card) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string("t\nV1 a 0 1\nD1 a 0 DM\n" + card + "\n.end\n");
+    return std::dynamic_pointer_cast<devices::Diode>(parsed.circuit->get_device("D1"));
+}
+
+}  // namespace
+
+TEST(DiodeCard, FcFromTheCard) {
+    // FC is where the straight line leaves the curve, FC VJ. ngspice-45.2's
+    // @d1[cd] for CJO 1 pF, VJ 1 V and M 0.5 (run 2026-11-29), which are the
+    // values of CJO / (1 - FC)^1.5 (1 - 1.5 FC + 0.5 V) above FC VJ and of
+    // CJO / sqrt(1 - V) below it:
+    //   at 0.8 V   FC 0: 1.400000e-12, FC 0.3: 1.622096e-12,
+    //              FC 0.95, the curve: 2.236068e-12, FC -0.2: 1.293234e-12
+    //   at 0.97 V  FC 0.96: 5.625000e-12
+    //   at 1.2 V   FC 0.99: 1.150000e-10
+    const struct {
+        const char* fc;
+        double v, c;
+    } points[] = {
+        {"0", 0.8, 1.400000e-12},    {"0.3", 0.8, 1.622096e-12},   {"0.95", 0.8, 2.236068e-12},
+        {"-0.2", 0.8, 1.293234e-12}, {"0.96", 0.97, 5.625000e-12}, {"0.99", 1.2, 1.150000e-10},
+    };
+    for (const auto& p : points) {
+        const auto d = diode_of(std::string(".model DM D CJO=1p VJ=1 M=0.5 FC=") + p.fc);
+        ASSERT_NE(d, nullptr);
+        EXPECT_NEAR(d->get_junction_capacitance(p.v), p.c, 1e-6 * p.c) << p.fc;
+    }
+    // 0.5 when the card does not give it
+    EXPECT_EQ(diode_of(".model DM D CJO=1p")->forward_bias_coefficient(), 0.5);
+    EXPECT_EQ(diode_of(".model DM D CJO=1p FC=0.3")->get_parameter("FC").value(), 0.3);
+}
+
+TEST(DiodeCard, FcFromOneOnIsAnError) {
+    // At FC = 1 the line would leave the curve at VJ, where the curve has
+    // no value; ngspice-45.2 takes the card and gives NaN above VJ
+    // (FC=1.5 at 1.2 V, run 2026-11-29)
+    for (const char* fc : {"1", "1.5"}) {
+        try {
+            diode_of(std::string(".model DM D CJO=1p FC=") + fc);
+            ADD_FAILURE() << "no error for FC=" << fc;
+        } catch (const std::exception& e) {
+            EXPECT_NE(std::string(e.what()).find("Diode model DM: FC must be below 1"),
+                      std::string::npos)
+                << e.what();
+        }
+    }
+    devices::Diode d(1, "D1", 1, 0);
+    EXPECT_FALSE(d.set_parameter("FC", 1.0));
+    EXPECT_EQ(d.forward_bias_coefficient(), 0.5);
 }
