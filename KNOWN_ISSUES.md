@@ -205,6 +205,10 @@ says otherwise.
   prediction from the start of the step is exact, the function returned
   1/n for the step to point n, where 0 is expected (measured at `3854fbd`
   on 2026-11-28 on Linux x86-64 with GCC 15.2.0, by calling the device).
+  `Inductor::get_physical_lte` does the same with `flux_prev_`: with 1 V
+  held across 1 mH, where a prediction from the start of the step is
+  exact, it returned 1/n for the step to point n (measured at `dfad21f`
+  on 2026-11-29, likewise).
   The program does not use this path.
 - **No convergence aid is on by default.** Source stepping, Gmin
   stepping, dynamic Gmin, the continuation method and the

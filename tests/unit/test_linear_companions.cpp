@@ -303,6 +303,49 @@ TEST(LinearCompanions, InductorAcceptsTheCurrentOfItsCompanion) {
     }
 }
 
+// The error estimate of a step compares the flux predicted from the last
+// point, Phi + h v, with the flux L i of the new solution, before that
+// solution is accepted: i is the current of the companion stamped for the
+// step, g v + i_eq, under every method.
+TEST(LinearCompanions, InductorErrorEstimateTakesTheCurrentOfItsCompanion) {
+    const Real l = 3e-3, dt = 1e-6, chgtol = 1e-14;
+    const Real i1 = 0.3, v1 = 0.8, v_new = 0.4;
+    const TR_BDF2_Coefficients two = second_stage(dt);
+    struct Method {
+        const char* name;
+        IntegrationMethod method;
+        const BDFCoefficients* bdf;
+        const TR_BDF2_Coefficients* tr_bdf2;
+    };
+    const Method methods[] = {
+        {"backward Euler", IntegrationMethod::BACKWARD_EULER, nullptr, nullptr},
+        {"trapezoidal rule", IntegrationMethod::TRAPEZOIDAL, nullptr, nullptr},
+        {"BDF2", IntegrationMethod::GEAR2, nullptr, nullptr},
+        {"BDF3", IntegrationMethod::GEAR3, nullptr, nullptr},
+        {"BDF2 with coefficients", IntegrationMethod::GEAR2, &kBdf, nullptr},
+        {"BDF3 with coefficients", IntegrationMethod::GEAR3, &kBdf, nullptr},
+        {"TR-BDF2, stage 2", IntegrationMethod::TR_BDF2, nullptr, &two},
+    };
+    for (const Method& m : methods) {
+        devices::Inductor inductor(1, "L1", 1, NODE_GND, l);
+        // The operating point leaves the current of the DC short and its flux
+        inductor.accept_operating_point(point(i1 / devices::Inductor::kDcConductance));
+        ASSERT_NEAR(inductor.current_prev(), i1, 1e-15);
+        ASSERT_NEAR(inductor.get_flux(), l * i1, 1e-18);
+        inductor.set_current_prev2(0.25);
+        inductor.set_current_prev3(0.2);
+        inductor.set_voltage_prev(v1);
+
+        const Stamp s = stamp_of(inductor, dt, m.method, m.bdf, m.tr_bdf2);
+        const Real predicted = l * i1 + dt * v1;
+        const Real corrected = l * (s.g * v_new + s.i_eq);
+        const Real expected = devices::Inductor::flux_lte(predicted, corrected, chgtol);
+        ASSERT_GT(expected, 1e-6) << m.name;
+        EXPECT_NEAR(inductor.get_physical_lte(chgtol, point(v_new)), expected, 1e-9 * expected)
+            << m.name;
+    }
+}
+
 // A coupled pair, L dI/dt = V with L = [[L1, M], [M, L2]]: the stamps of
 // the two inductors and of the coupling together are the method's step of
 // that equation. With Gamma the inverse of L:

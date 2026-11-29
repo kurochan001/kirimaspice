@@ -193,7 +193,8 @@ private:
 
     /// The companion of the step last stamped, the current g v + i_eq from
     /// np to nn (device_utils::inductor_companion): stamp_transient stamps
-    /// it, and accept_solution takes the accepted point's current from it
+    /// it, and accept_solution and get_physical_lte take the new point's
+    /// current from it
     device_utils::InductorCompanion companion() const;
 };
 

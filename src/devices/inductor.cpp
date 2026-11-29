@@ -225,70 +225,28 @@ Real Inductor::get_physical_lte(Real chgtol, const DenseVector& node_voltages) c
         return 0.0;
     }
 
-    // Physical quantity-based error estimation
-    // Predictor-corrector approach for flux Φ = L * I
-    //
-    // Theory: The actual physical quantity for an inductor is flux Φ = L * I.
-    // We use a predictor-corrector method to estimate the local truncation error:
-    //   Predictor: Φ_pred = Φ(t) + dt * V(t)  (1st order extrapolation, since dΦ/dt = V)
-    //   Corrector: Φ_corr = L * I(t+dt)       (actual computed result from new solution)
-    //   Error: ΔΦ = |Φ_corr - Φ_pred|
-    //
-    // This is more accurate than current-based error estimation because:
-    // 1. Flux is the conserved quantity (dΦ/dt = V)
-    // 2. Current can have large relative changes while flux changes smoothly
-    // 3. This matches ngspice's flux-based error control for inductors
-    //
-    // Note: We normalize by (chgtol/sec) to make flux error comparable to charge error:
-    //   LTE = ΔΦ / (chgtol / 1sec) = ΔΦ * 1sec / chgtol
-    //   Units: (Wb) * (1/s) / (C) = (V·s) * (1/s) / (A·s) = V / A (dimensionless ratio)
-    //
-    // CRITICAL FIX: Compute Φ_corr from node_voltages (new solution) instead of
-    // using flux_ (which is not yet updated at LTE calculation time)
+    // The flux L I, of which the voltage is the derivative, predicted from
+    // the last accepted point by one step of that derivative and compared
+    // with the flux of the new solution. node_voltages holds that solution,
+    // which accept_solution has not taken yet, so the new current is that of
+    // the stamped companion.
+    const NodeId np = nodes_[0];
+    const NodeId nn = nodes_[1];
+    const Real v_np = (np == NODE_GND) ? 0.0 : node_voltages[np];
+    const Real v_nn = (nn == NODE_GND) ? 0.0 : node_voltages[nn];
+    const Real voltage_new = v_np - v_nn;
 
-    // Get voltage from new solution
-    NodeId np = nodes_[0];
-    NodeId nn = nodes_[1];
-    Real v_np = (np == NODE_GND) ? 0.0 : node_voltages[np];
-    Real v_nn = (nn == NODE_GND) ? 0.0 : node_voltages[nn];
-    Real voltage_new = v_np - v_nn;
-
-    // Calculate new current from voltage using integration method
-    Real current_new;
+    Real current_new = 0.0;
     if (last_timestep_ > 0.0) {
-        if (last_method_ == IntegrationMethod::TRAPEZOIDAL) {
-            // Trapezoidal: I(t+Δt) = I(t) + (Δt/2L)[V(t+Δt) + V(t)]
-            current_new = current_prev_ + (last_timestep_ / (2.0 * inductance_)) * (voltage_new + voltage_prev_);
-        } else if (last_method_ == IntegrationMethod::GEAR2) {
-            // BDF2: I_{n+1} = (2Δt/3L)*V_{n+1} + (4/3)*I_n - (1/3)*I_{n-1}
-            current_new = ((2.0 * last_timestep_) / (3.0 * inductance_)) * voltage_new +
-                          (4.0 / 3.0) * current_prev_ - (1.0 / 3.0) * current_prev2_;
-        } else if (last_method_ == IntegrationMethod::GEAR3) {
-            // BDF3: I_{n+1} = (6Δt/11L)*V_{n+1} + (18/11)*I_n - (9/11)*I_{n-1} + (2/11)*I_{n-2}
-            current_new = ((6.0 * last_timestep_) / (11.0 * inductance_)) * voltage_new +
-                          (18.0 / 11.0) * current_prev_ - (9.0 / 11.0) * current_prev2_ + (2.0 / 11.0) * current_prev3_;
-        } else {
-            // Backward Euler: I(t+Δt) = I(t) + (Δt/L) * V(t+Δt)
-            current_new = current_prev_ + (last_timestep_ / inductance_) * voltage_new;
-        }
-    } else {
-        // DC initialization
-        current_new = 0.0;
+        const device_utils::InductorCompanion ic = companion();
+        current_new = ic.g * voltage_new + ic.i_eq;
     }
 
-    // Predictor: Φ_pred = Φ_prev + dt * V_prev (1st order extrapolation)
-    Real Phi_pred = flux_prev_ + last_timestep_ * voltage_prev_;
-
-    // Corrector: Φ_corr = L * I_new (actual computed result from new solution)
-    Real Phi_corr = inductance_ * current_new;
+    const Real phi_pred = flux_prev_ + last_timestep_ * voltage_prev_;
+    const Real phi_corr = inductance_ * current_new;
 
     // Normalized error of the flux (flux_lte, shared with MutualInductance)
-    Real lte = flux_lte(Phi_pred, Phi_corr, chgtol);
-
-    spdlog::trace("{} physical_lte: V_new={:.6e}, I_new={:.6e}, Φ_prev={:.6e}, Φ_pred={:.6e}, Φ_corr={:.6e}, LTE={:.6e}",
-                 name_, voltage_new, current_new, flux_prev_, Phi_pred, Phi_corr, lte);
-
-    return lte;
+    return flux_lte(phi_pred, phi_corr, chgtol);
 }
 
 void Inductor::stamp_ac(ComplexMNASystem& sys,
