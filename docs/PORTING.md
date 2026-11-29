@@ -65,8 +65,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   block, in its own order.
 - [ ] **`.MEASURE TRAN`, `DC` and `AC`, in the forms the program reads.**
   `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`, `MAX`, `MIN`,
-  `PP`, `AVG`, `RMS` and `INTEG` are printed as ngspice-45.2 prints them.
-  `PARAM`, `DERIV` and a signal on the right of `WHEN` are named in a
+  `PP`, `AVG`, `RMS`, `INTEG` and `PARAM` are printed as ngspice-45.2
+  prints them; a `PARAM` names the measures of its own analysis only.
+  `DERIV` and a signal on the right of `WHEN` are named in a
   warning and not evaluated, and the measures of a DC sweep that falls or
   is nested fail, where ngspice-45.2 measures the points in their order.
   The values come from

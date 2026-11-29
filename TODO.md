@@ -51,7 +51,7 @@ Small items with a direct effect on netlists written for ngspice.
   solved on the small-signal circuit at omega = 0 and printed as a table.
 - [x] **`.MEASURE TRAN`, `DC` and `AC`**: `TRIG`/`TARG`, `FIND`, `WHEN`
   and the measures over a range, printed as ngspice-45.2 prints them.
-- [ ] **The rest of `.MEASURE`** (M): `PARAM`, a signal on the right of
+- [ ] **The rest of `.MEASURE`** (M): a signal on the right of
   `WHEN`, a sweep that falls and a nested sweep
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **Directives read but not run** (M each): `.MC`, `.PZ`, `.DISTO`,

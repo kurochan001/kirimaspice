@@ -154,10 +154,15 @@ document also lists differences not decided there.
   the output files, and `.STEP` runs the first `.STEP` line only (a
   second is named in a warning).** `.TITLE` and unknown
   directives are ignored with a warning.
-- **`.MEASURE` is evaluated in part of its forms.** `PARAM`, `DERIV`
+- **`.MEASURE` is evaluated in part of its forms.** `DERIV`
   (which ngspice-45.2 rejects too), a signal on the right of `WHEN` and
   `GOAL` are named in a warning and not evaluated, and so are the measures
-  of analyses other than the transient, the DC sweep and AC. The measures
+  of analyses other than the transient, the DC sweep and AC. A `PARAM`
+  names the measures of its own analysis: one that names a measure of
+  another analysis fails (what ngspice-45.2 does there is not confirmed;
+  its batch mode did not run two analyses of one deck). The `meas`
+  command of a `.control` block takes `param=` here as the directive
+  does; ngspice-45.2's `meas` command fails on it. The measures
   of a DC sweep whose values fall (`.DC V1 2 0 -0.1`) or of a nested sweep
   fail with that reason; ngspice-45.2 measures both over the points in
   their order. The `meas` command of a `.control` block is

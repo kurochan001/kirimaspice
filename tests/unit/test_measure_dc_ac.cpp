@@ -48,7 +48,9 @@ Results dc(const std::string& netlist) {
     if (solver.solve_sweep(parsed.config.dc_sweep, sweep) != ConvergenceStatus::SUCCESS) {
         return out;
     }
-    for (const auto& m : measure::dc_sweep_measures(parsed.config.measures, *parsed.circuit, sweep)) {
+    const measure::MeasureNames names{parsed.config.global_params, parsed.config.global_funcs};
+    for (const auto& m :
+         measure::dc_sweep_measures(parsed.config.measures, *parsed.circuit, sweep, names)) {
         out[m.name] = m;
     }
     return out;
@@ -67,7 +69,9 @@ Results ac(const std::string& netlist) {
     if (result.status != ConvergenceStatus::SUCCESS) {
         return out;
     }
-    for (const auto& m : measure::ac_measures(parsed.config.measures, *parsed.circuit, result)) {
+    const measure::MeasureNames names{parsed.config.global_params, parsed.config.global_funcs};
+    for (const auto& m :
+         measure::ac_measures(parsed.config.measures, *parsed.circuit, result, names)) {
         out[m.name] = m;
     }
     return out;
@@ -189,4 +193,42 @@ TEST(MeasureAc, UnknownPartFails) {
     const auto parsed = parser.parse_string("t\nV1 in 0 PULSE(0 1 0 1u 1u 1m 2m)\nR1 in 0 1k\n.tran 10u 1m\n"
                                             ".meas tran x max vdb(in)\n.end\n");
     EXPECT_TRUE(parsed.config.measures.empty());
+}
+
+// A PARAM names the measures of its own analysis: with a DC sweep and a
+// transient in one netlist, a PARAM of the sweep that names a measure of the
+// transient fails. (Whether ngspice-45.2 lets it is not confirmed: its batch
+// mode did not run two analyses in one deck.)
+TEST(MeasureDc, ParamNamesTheMeasuresOfItsAnalysis) {
+    const auto r = dc(std::string(kDivider) +
+                      ".param k=3\n.dc V1 0 2 0.1\n.tran 1m 2m\n"
+                      ".meas dc mx max v(out)\n"
+                      ".meas dc scaled param='mx*k'\n"
+                      ".meas tran top max v(out)\n"
+                      ".meas dc other param='top+1'\n"
+                      ".end\n");
+    EXPECT_NEAR(value(r, "scaled"), 3.0, 1e-9);
+    ASSERT_EQ(r.count("other"), 1u);
+    EXPECT_FALSE(r.at("other").success);
+    EXPECT_EQ(r.count("top"), 0u);
+}
+
+// Without the netlist's parameters a PARAM of measures alone has its value,
+// and one that names a parameter fails; it is not left out
+TEST(MeasureDc, ParamWithoutTheNamesOfTheNetlist) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(std::string(kDivider) +
+                                      ".param k=3\n.dc V1 0 2 0.1\n"
+                                      ".meas dc mx max v(out)\n"
+                                      ".meas dc twice param='mx*2'\n"
+                                      ".meas dc scaled param='mx*k'\n.end\n");
+    ASSERT_NE(parsed.circuit, nullptr);
+    solvers::DCSolver solver(*parsed.circuit, parsed.config);
+    DCSweepResult sweep;
+    ASSERT_EQ(solver.solve_sweep(parsed.config.dc_sweep, sweep), ConvergenceStatus::SUCCESS);
+    const auto results = measure::dc_sweep_measures(parsed.config.measures, *parsed.circuit, sweep);
+    ASSERT_EQ(results.size(), 3u);
+    EXPECT_TRUE(results[1].success);
+    EXPECT_NEAR(results[1].value, 2.0, 1e-9);
+    EXPECT_FALSE(results[2].success);
 }

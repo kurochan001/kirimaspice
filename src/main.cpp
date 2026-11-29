@@ -298,6 +298,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // The signals the output files hold: all, or those of .SAVE
     const output::SavedSignals saved(config.output, node_names, branch_names);
 
+    // What a PARAM measure may name beside the measures of its analysis
+    const measure::MeasureNames measure_names{config.global_params, config.global_funcs};
+
     const bool run_dc_sweep = config.dc_sweep_enabled;
     const bool asks_for_none = !config.op_requested && !config.dc_sweep_enabled &&
                                !config.tran_requested && !config.ac_requested &&
@@ -344,7 +347,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }
         std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
         print_dc_sweep_table(config.output.print_dc_signals, node_names, branch_names, config, sweep_result);
-        print_measures("DC", measure::dc_sweep_measures(config.measures, *circuit, sweep_result));
+        print_measures("DC", measure::dc_sweep_measures(config.measures, *circuit, sweep_result, measure_names));
 
         if (raw_output_file) {
             output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
@@ -571,7 +574,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                           result);
 
                     print_measures("Transient",
-                                   measure::transient_measures(config.measures, *circuit, result));
+                                   measure::transient_measures(config.measures, *circuit, result, measure_names));
 
                     // Write SSF output if requested
                     if (output_file) {
@@ -615,7 +618,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                             ac_result.frequency_points.size());
                 print_ac_table(config.output.print_ac_signals, node_names, branch_names,
                                circuit->num_nodes() - 1, ac_result);
-                print_measures("AC", measure::ac_measures(config.measures, *circuit, ac_result));
+                print_measures("AC", measure::ac_measures(config.measures, *circuit, ac_result, measure_names));
 
                 const std::string& ac_output_file = files.ac_csv;
 

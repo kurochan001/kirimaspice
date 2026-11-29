@@ -239,10 +239,12 @@ transient and prints `<name> = <value>` under
 .MEASURE TRAN t90    WHEN v(out)=0.9
 .MEASURE DC   vth    WHEN v(out)=2.5
 .MEASURE AC   f3db   WHEN vdb(out)=-3
+.MEASURE TRAN slew   PARAM='vmax/tdelay'
 ```
 
 The measures are `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`,
-`MAX`, `MIN`, `PP`, `AVG`, `RMS` and `INTEG`; the
+`MAX`, `MIN`, `PP`, `AVG`, `RMS`, `INTEG` and `PARAM`, an expression of
+the other measures of its analysis and of parameters; the
 [Reference Manual](REFERENCE_MANUAL.md#directives) has their arguments. The
 values come from the points of the run, so they are as fine as its
 `tstep`, the step of its sweep or its points per decade. A value may be a parameter or an expression of parameters

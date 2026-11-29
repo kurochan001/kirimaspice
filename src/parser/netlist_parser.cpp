@@ -2931,9 +2931,10 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
 //   FIND <signal> WHEN <signal>=<v> [RISE|FALL|CROSS=<n>|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]
 //   WHEN <signal>=<v> [RISE|FALL|CROSS=<n>|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]
 //   MAX|MIN|PP|AVG|RMS|INTEG <signal> [FROM=<t>] [TO=<t>]
+//   PARAM=<expression> of measures, parameters and functions
 // Keywords are read in either case, with or without blanks around "=". A
-// line of another analysis (SP, NOISE) or of a form not in this list (PARAM,
-// DERIV, a signal on the right of WHEN, GOAL) is named in a warning and
+// line of another analysis (SP, NOISE) or of a form not in this list
+// (DERIV, a signal on the right of WHEN, GOAL) is named in a warning and
 // not evaluated: it is no error, as such a line was ignored before.
 static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state) {
     auto not_read = [&](const std::string& why) {
@@ -3130,7 +3131,18 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
     };
 
     bool read = false;
-    if (kind == "TRIG") {
+    if (kind.rfind("PARAM=", 0) == 0) {
+        // PARAM=<expression>, in quotes, in braces or bare: the rest of the line
+        std::string expression = packed.substr(packed.find('=') + 1);
+        util::trim_inplace(expression);
+        if (expression.size() >= 2 && ((expression.front() == '\'' && expression.back() == '\'') ||
+                                       (expression.front() == '{' && expression.back() == '}'))) {
+            expression = expression.substr(1, expression.size() - 2);
+        }
+        measure.type = MeasureType::PARAM;
+        measure.expression = expression;
+        read = !expression.empty();
+    } else if (kind == "TRIG") {
         measure.type = MeasureType::TRIG_TARG;
         read = trig_or_targ(measure.trig_signal, measure.trig_value, measure.trig_edge,
                             measure.trig_occurrence, measure.trig_td, measure.trig_at) &&

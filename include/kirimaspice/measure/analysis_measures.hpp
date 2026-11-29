@@ -10,27 +10,45 @@
 #include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 
+#include <map>
+#include <string>
 #include <vector>
 
 namespace kirimaspice::measure {
+
+/// What a PARAM measure may name beside the measures of its analysis: the
+/// global parameters and the functions of the netlist
+/// (SimulationConfig::global_params and global_funcs)
+struct MeasureNames {
+    std::map<std::string, Real> parameters;
+    std::map<std::string, std::string> functions;
+};
 
 // The .MEASURE lines of one analysis among `measures`, each evaluated on the
 // result of that analysis (MeasureEngine::evaluate), in the order of the
 // netlist. A signal is v(<node>), v(<n1>,<n2>) or i(<voltage source>), as
 // .TF and .SENS read their outputs (solvers::output_signal). A measure that
 // cannot be evaluated is in the list with `success` false and its reason.
+//
+// A PARAM measure is evaluated after the others of its analysis, in the
+// order of the netlist, as ngspice-45.2 does: it may name a measure of the
+// same analysis that stands after it, and a PARAM before it, and it fails
+// when it names a measure that failed or a PARAM after it. A measure hides
+// a parameter of its name.
 
 /// .MEASURE TRAN: x is the time
 std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& measures,
                                               const circuit::CircuitGraph& circuit,
-                                              const solvers::TransientResult& result);
+                                              const solvers::TransientResult& result,
+                                              const MeasureNames& names = {});
 
 /// .MEASURE DC: x is the value of the swept source. The measures of a
 /// nested sweep, and of a sweep whose values do not rise, fail with that
 /// reason: the points are then no waveform over one rising x.
 std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& measures,
                                              const circuit::CircuitGraph& circuit,
-                                             const DCSweepResult& result);
+                                             const DCSweepResult& result,
+                                             const MeasureNames& names = {});
 
 /// .MEASURE AC: x is the frequency. A signal names a part of the complex
 /// value by the letters after its v or i, as .PRINT AC does
@@ -38,6 +56,7 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
 /// real part, as in ngspice-45.2.
 std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measures,
                                        const circuit::CircuitGraph& circuit,
-                                       const solvers::ACResult& result);
+                                       const solvers::ACResult& result,
+                                       const MeasureNames& names = {});
 
 }  // namespace kirimaspice::measure

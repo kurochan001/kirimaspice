@@ -72,7 +72,9 @@ Run run(const std::string& lines, const std::string& circuit = kWave) {
     if (result.status != ConvergenceStatus::SUCCESS) {
         return out;
     }
-    for (const auto& m : measure::transient_measures(parsed.config.measures, *parsed.circuit, result)) {
+    const measure::MeasureNames names{parsed.config.global_params, parsed.config.global_funcs};
+    for (const auto& m :
+         measure::transient_measures(parsed.config.measures, *parsed.circuit, result, names)) {
         out.by_name[m.name] = m;
         out.order.push_back(m.name);
     }
@@ -258,6 +260,103 @@ TEST(MeasureTransient, MeasCommandOfAControlBlock) {
     EXPECT_EQ(r.measures_read, 2u);
     EXPECT_NEAR(value(r, "top"), 2.0, 1e-9);
     EXPECT_NEAR(value(r, "w"), 3.5e-3, 1e-12);
+}
+
+// PARAM=<expression> of the measures of the analysis, the parameters and the
+// functions of the netlist, evaluated after the other measures: `early`
+// names a measure that stands after it. top = 2 V and w = 1.5 ms, so
+// ratio = 4000/3; ngspice-45.2 gives the same values (run 2026-11-29).
+TEST(MeasureTransient, ParamOfMeasuresAndParameters) {
+    const auto r =
+        run(".param half=0.5 k=3\n"
+            ".func dbl(x) {2*x}\n"
+            ".meas tran early param='top*2'\n"
+            ".meas tran top max v(out)\n"
+            ".meas tran w when v(out)=1\n"
+            ".meas tran ratio param='top/w'\n"
+            ".meas tran twice param='top*2'\n"
+            ".meas tran withp param='top*k+half'\n"
+            ".meas tran onlyp param='k*half'\n"
+            ".meas tran chain param='twice+1'\n"
+            ".meas tran bare param=top*3\n"
+            ".meas tran braces param={top*4}\n"
+            ".meas tran spaced param = 'top * 2 + 1'\n"
+            ".meas tran fn param='max(top,5)+sqrt(16)'\n"
+            ".meas tran fd param='dbl(top)+k'\n"
+            ".MEAS TRAN upper PARAM='TOP*2'\n");
+    EXPECT_EQ(r.warnings, "");
+    EXPECT_NEAR(value(r, "early"), 4.0, 1e-9);
+    EXPECT_NEAR(value(r, "ratio"), 4000.0 / 3.0, 1e-6);
+    EXPECT_NEAR(value(r, "twice"), 4.0, 1e-9);
+    EXPECT_NEAR(value(r, "withp"), 6.5, 1e-9);
+    EXPECT_NEAR(value(r, "onlyp"), 1.5, 1e-12);
+    EXPECT_NEAR(value(r, "chain"), 5.0, 1e-9);
+    EXPECT_NEAR(value(r, "bare"), 6.0, 1e-9);
+    EXPECT_NEAR(value(r, "braces"), 8.0, 1e-9);
+    EXPECT_NEAR(value(r, "spaced"), 5.0, 1e-9);
+    EXPECT_NEAR(value(r, "fn"), 9.0, 1e-9);
+    EXPECT_NEAR(value(r, "fd"), 7.0, 1e-9);
+    EXPECT_NEAR(value(r, "upper"), 4.0, 1e-9);
+    // No points are printed for it
+    EXPECT_FALSE(r.by_name.at("ratio").at_x.has_value());
+    EXPECT_FALSE(r.by_name.at("ratio").range_from.has_value());
+}
+
+// Values of measures go into the expression whatever their size and sign:
+// the same wave with nanoseconds for milliseconds has d = 2.5 ns, w = 1.5 ns,
+// neg = -2.5 ns and imin = -2 mA. ngspice-45.2 gives 4e+08, 1.33333e+09,
+// -5e-09, 0 and 2.25e-18 (run 2026-11-29).
+TEST(MeasureTransient, ParamOfSmallAndNegativeValues) {
+    const auto r =
+        run(".meas tran top max v(out)\n"
+            ".meas tran w when v(out)=1\n"
+            ".meas tran d trig v(out) val=0.5 rise=1 targ v(out) val=0.5 fall=1\n"
+            ".meas tran neg trig v(out) val=0.5 fall=1 targ v(out) val=0.5 rise=1\n"
+            ".meas tran imin min i(V1)\n"
+            ".meas tran inv param='1/d'\n"
+            ".meas tran slew param='top/w'\n"
+            ".meas tran negp param='neg*2'\n"
+            ".meas tran ip param='imin*1k+top'\n"
+            ".meas tran tiny param='w*w'\n",
+            "V1 in 0 PWL(0 0 1n 0 2n 4 3n 4 4n 0 5n 0)\nR1 in out 1k\nR2 out 0 1k\n"
+            ".tran 0.1n 5n 0 0.1n\n");
+    EXPECT_NEAR(value(r, "inv"), 4e8, 4e8 * 1e-9);
+    EXPECT_NEAR(value(r, "slew"), 4e9 / 3.0, 4e9 / 3.0 * 1e-9);
+    EXPECT_NEAR(value(r, "negp"), -5e-9, 5e-9 * 1e-9);
+    EXPECT_NEAR(value(r, "ip"), 0.0, 1e-9);
+    EXPECT_NEAR(value(r, "tiny"), 2.25e-18, 2.25e-18 * 1e-9);
+}
+
+// What a PARAM may not use, as in ngspice-45.2 (run 2026-11-29): a measure
+// that failed, a PARAM that stands after it, and so each of two that name
+// each other, and a name that is nothing. A measure hides a parameter and a
+// constant of its name: k is the measure (2), not the .param (3), and e is
+// the measure (1), not Euler's number.
+TEST(MeasureTransient, ParamThatCannotBeEvaluatedFailsByName) {
+    const auto r =
+        run(".param k=3\n"
+            ".meas tran top max v(out)\n"
+            ".meas tran never when v(out)=3\n"
+            ".meas tran usebad param='never*2'\n"
+            ".meas tran p1 param='p2+1'\n"
+            ".meas tran p2 param='top*2'\n"
+            ".meas tran c1 param='c2+1'\n"
+            ".meas tran c2 param='c1+1'\n"
+            ".meas tran unknown param='nosuch*2'\n"
+            ".meas tran k max v(out)\n"
+            ".meas tran usek param='k*10'\n"
+            ".meas tran e find v(out) at=1.5m\n"
+            ".meas tran usee param='e*2'\n");
+    for (const char* name : {"usebad", "p1", "c1", "c2", "unknown"}) {
+        EXPECT_FALSE(r.by_name.at(name).success) << name;
+    }
+    EXPECT_NE(r.by_name.at("usebad").error_message.find("never"), std::string::npos);
+    EXPECT_NE(r.by_name.at("p1").error_message.find("p2"), std::string::npos);
+    EXPECT_NE(r.by_name.at("unknown").error_message.find("nosuch"), std::string::npos);
+    EXPECT_NEAR(value(r, "p2"), 4.0, 1e-9);
+    EXPECT_NEAR(value(r, "usek"), 20.0, 1e-9);
+    EXPECT_NEAR(value(r, "e"), 1.0, 1e-9);
+    EXPECT_NEAR(value(r, "usee"), 2.0, 1e-9);
 }
 
 // A measure that cannot be evaluated fails with its reason, and the others

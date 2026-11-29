@@ -162,6 +162,7 @@ enum class MeasureType {
     PP,         ///< Peak-to-peak value (MAX - MIN)
     INTEG,      ///< Integral (area under curve)
     DERIV,      ///< Derivative at specific point
+    PARAM,      ///< An expression of other measures and of parameters
 };
 
 /// Edge detection type for TRIG/TARG/WHEN measurements
@@ -233,6 +234,11 @@ struct MeasureConfig {
 
     // Goal specification (for optimization)
     std::optional<Real> goal; ///< Target goal value
+
+    /// PARAM=<expression>: the expression, without its quotes or braces. It
+    /// may name the measures of its analysis, the global parameters and the
+    /// functions of the netlist.
+    std::string expression;
 };
 
 /// Number of points of a linear sweep from start to stop by step, as in a

@@ -203,9 +203,11 @@ S パラメータ、モンテカルロ、ワーストケース、最適化）は
 .MEASURE TRAN t90    WHEN v(out)=0.9
 .MEASURE DC   vth    WHEN v(out)=2.5
 .MEASURE AC   f3db   WHEN vdb(out)=-3
+.MEASURE TRAN slew   PARAM='vmax/tdelay'
 ```
 
-測定は `TRIG`/`TARG`、`FIND ... AT`、`FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG` です。
+測定は `TRIG`/`TARG`、`FIND ... AT`、`FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG` と、
+同じ解析のほかの測定とパラメーターの式である `PARAM` です。
 引数は[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#ディレクティブ)にあります。値は実行の点から求めるので、
 細かさは `tstep`、スイープの刻み、1 桁あたりの点数で決まります。値には、パラメーターやパラメーターの式（`VAL={half}`、`AT='tmid'`）も書けます。
 `.control` ブロックの `meas` のコマンドも同じように読みます。評価できない測定は `<名前> failed: <理由>` と表示し、ほかの解析やほかの形式の

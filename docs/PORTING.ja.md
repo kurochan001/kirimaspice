@@ -55,8 +55,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   `.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` のブロックの `op`、`dc`、`tran`、`ac` のコマンドで、
   順はプログラムのものです。
 - [ ] **`.MEASURE` は `TRAN`、`DC`、`AC` で、プログラムが読む形式だけです。** `TRIG`/`TARG`、`FIND ... AT`、
-  `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG` を、ngspice-45.2 と同じ形で表示します。
-  `PARAM`、`DERIV`、`WHEN` の右辺の信号は、警告で名指しして評価しません。値が下がっていく DC スイープと
+  `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG`、`PARAM` を、ngspice-45.2 と同じ形で表示します。
+  `PARAM` が名指せるのは、同じ解析の測定だけです。`DERIV`、`WHEN` の右辺の信号は、警告で名指しして評価しません。値が下がっていく DC スイープと
   入れ子のスイープの測定は失敗します（ngspice-45.2 は、点をその順のまま測ります）。値は
   kirimaspice 自身の時刻の点、つまり固定の `tstep` から求めます。0.693147 ms の RC の遅延は、10 µs の刻みで
   0.692693 ms になりました。時刻の点で終わる区間では、ngspice-45.2 の `MAX` と `MIN` はその点を含めず、`AVG` も

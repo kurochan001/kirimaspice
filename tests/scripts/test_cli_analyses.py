@@ -289,6 +289,30 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(ac.splitlines(),
                          ["g = -6.0206", "m = 0.5", "bad failed: the analysis has no signal vxx(out)"])
 
+    def test_measure_param_prints_its_value(self):
+        # top = 2 V and w = 1.5 ms on the wave of the test above; a PARAM
+        # is an expression of measures and parameters, printed with its
+        # value alone, and one that names a failed measure fails
+        result, plots = self.run_deck(
+            "t\n.param k=3\nV1 in 0 PWL(0 0 1m 0 2m 4 3m 4 4m 0 5m 0)\nR1 in out 1k\nR2 out 0 1k\n"
+            ".tran 0.1m 5m 0 0.1m\n"
+            ".meas tran early param='top*k'\n"
+            ".meas tran top max v(out)\n"
+            ".meas tran w when v(out)=1\n"
+            ".meas tran ratio param='top/w'\n"
+            ".meas tran never when v(out)=3\n"
+            ".meas tran usebad param='never*2'\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.split("=== Measurements for Transient Analysis ===\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(lines.splitlines(), [
+            "early = 6",
+            "top = 2 at= 0.003",
+            "w = 0.0015",
+            "ratio = 1333.33",
+            "never failed: No crossing found matching criteria",
+            "usebad failed: it uses the measure never, which has no value",
+        ])
+
     def test_measure_without_its_analysis_is_named(self):
         result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.op\n.meas dc a max v(in)\n"
                                       ".meas ac b max vm(in)\n.end\n")

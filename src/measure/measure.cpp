@@ -263,6 +263,12 @@ std::optional<Real> MeasureEngine::when_crossing(const MeasureConfig& config,
 }
 
 MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Waveforms& waveforms) {
+    if (config.type == MeasureType::PARAM) {
+        // No waveform is read: it is evaluated from the other measures of
+        // its analysis (measure::transient_measures and the others)
+        return MeasureResult::failure_result(
+            config.name, "a PARAM measure is evaluated with those of its analysis");
+    }
     if (waveforms.x.empty()) {
         return MeasureResult::failure_result(config.name, "the analysis has no points");
     }

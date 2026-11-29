@@ -4,28 +4,133 @@
 // src/measure/analysis_measures.cpp
 #include "kirimaspice/measure/analysis_measures.hpp"
 
+#include <fmt/format.h>
+
+#include <cctype>
+#include <cmath>
+#include <exception>
+#include <memory>
 #include <optional>
 #include <string>
 
 #include "kirimaspice/measure/measure.hpp"
+#include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/util/string_utils.hpp"
 
 namespace kirimaspice::measure {
 
 namespace {
 
+/// `expression` with each name of a measure written as its value, so that a
+/// measure hides a parameter or a constant of its name (a measure named e).
+/// `values` has the measures by their names in upper case, without a value
+/// for one that failed or is not evaluated yet; `without` gets the first such
+/// name the expression uses. A name before "(" is a function, not a measure.
+std::string with_measures(const std::string& expression,
+                          const std::map<std::string, std::optional<Real>>& values,
+                          std::string& without) {
+    auto word_char = [](char ch) {
+        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_';
+    };
+    std::string out;
+    for (std::size_t i = 0; i < expression.size();) {
+        const char ch = expression[i];
+        const bool starts_name =
+            (std::isalpha(static_cast<unsigned char>(ch)) || ch == '_') &&
+            (i == 0 || !(word_char(expression[i - 1]) || expression[i - 1] == '.'));
+        if (!starts_name) {
+            out += ch;
+            ++i;
+            continue;
+        }
+        std::size_t end = i;
+        while (end < expression.size() && word_char(expression[end])) {
+            ++end;
+        }
+        std::size_t next = end;
+        while (next < expression.size() &&
+               std::isspace(static_cast<unsigned char>(expression[next]))) {
+            ++next;
+        }
+        const std::string name = expression.substr(i, end - i);
+        const auto found = values.find(util::to_upper_copy(name));
+        if (found == values.end() || (next < expression.size() && expression[next] == '(')) {
+            out += name;
+        } else if (found->second) {
+            out += fmt::format("({:.17g})", *found->second);
+        } else {
+            if (without.empty()) {
+                without = name;
+            }
+            out += name;
+        }
+        i = end;
+    }
+    return out;
+}
+
 /// The measures of one analysis on its waveforms; with `reason`, each fails
-/// with it
+/// with it. The PARAM measures come last, in the order of the netlist.
 std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measures,
                                         SimMode analysis, const Waveforms& waveforms,
-                                        const std::string& reason = "") {
+                                        const MeasureNames& names, const std::string& reason = "") {
     std::vector<MeasureResult> results;
+    std::vector<const MeasureConfig*> configs;
+    std::map<std::string, std::optional<Real>> values;
     for (const auto& measure : measures) {
         if (measure.analysis_type != analysis) {
             continue;
         }
-        results.push_back(reason.empty() ? MeasureEngine::evaluate(measure, waveforms)
-                                         : MeasureResult::failure_result(measure.name, reason));
+        configs.push_back(&measure);
+        if (!reason.empty()) {
+            results.push_back(MeasureResult::failure_result(measure.name, reason));
+        } else if (measure.type == MeasureType::PARAM) {
+            results.push_back(MeasureResult::failure_result(measure.name, "not evaluated"));
+        } else {
+            results.push_back(MeasureEngine::evaluate(measure, waveforms));
+        }
+        const MeasureResult& result = results.back();
+        values[util::to_upper_copy(measure.name)] =
+            result.success ? std::optional<Real>(result.value) : std::nullopt;
+    }
+    if (!reason.empty()) {
+        return results;
+    }
+
+    std::unique_ptr<parser::ExpressionEvaluator> evaluator;
+    for (std::size_t i = 0; i < configs.size(); ++i) {
+        if (configs[i]->type != MeasureType::PARAM) {
+            continue;
+        }
+        if (!evaluator) {
+            evaluator = std::make_unique<parser::ExpressionEvaluator>();
+            for (const auto& [name, value] : names.parameters) {
+                evaluator->set_variable(name, value);
+            }
+            evaluator->set_functions(names.functions, names.parameters);
+        }
+        std::string without;
+        const std::string expression = with_measures(configs[i]->expression, values, without);
+        if (!without.empty()) {
+            results[i] = MeasureResult::failure_result(
+                configs[i]->name, "it uses the measure " + without + ", which has no value");
+            continue;
+        }
+        try {
+            const Real value = evaluator->evaluate(expression);
+            if (!std::isfinite(value)) {
+                results[i] =
+                    MeasureResult::failure_result(configs[i]->name, "its value is not finite");
+                continue;
+            }
+            results[i] = MeasureResult::success_result(configs[i]->name, value);
+            values[util::to_upper_copy(configs[i]->name)] = value;
+        } catch (const std::exception& e) {
+            results[i] = MeasureResult::failure_result(
+                configs[i]->name,
+                fmt::format("{} cannot be evaluated: {}", configs[i]->expression, e.what()));
+        }
     }
     return results;
 }
@@ -34,7 +139,8 @@ std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measur
 
 std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& measures,
                                               const circuit::CircuitGraph& circuit,
-                                              const solvers::TransientResult& result) {
+                                              const solvers::TransientResult& result,
+                                              const MeasureNames& names) {
     Waveforms waveforms;
     waveforms.x.reserve(result.timepoints.size());
     for (const auto& point : result.timepoints) {
@@ -52,12 +158,13 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
         }
         return y;
     };
-    return evaluate_all(measures, SimMode::TRANSIENT, waveforms);
+    return evaluate_all(measures, SimMode::TRANSIENT, waveforms, names);
 }
 
 std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& measures,
                                              const circuit::CircuitGraph& circuit,
-                                             const DCSweepResult& result) {
+                                             const DCSweepResult& result,
+                                             const MeasureNames& names) {
     Waveforms waveforms;
     std::string reason;
     waveforms.x.reserve(result.points.size());
@@ -81,12 +188,12 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
         }
         return y;
     };
-    return evaluate_all(measures, SimMode::DC, waveforms, reason);
+    return evaluate_all(measures, SimMode::DC, waveforms, names, reason);
 }
 
 std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measures,
                                        const circuit::CircuitGraph& circuit,
-                                       const solvers::ACResult& result) {
+                                       const solvers::ACResult& result, const MeasureNames& names) {
     const std::size_t nodes = circuit.num_nodes() - 1;
     Waveforms waveforms;
     waveforms.x.reserve(result.frequency_points.size());
@@ -113,7 +220,7 @@ std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measure
         }
         return y;
     };
-    return evaluate_all(measures, SimMode::AC, waveforms);
+    return evaluate_all(measures, SimMode::AC, waveforms, names);
 }
 
 }  // namespace kirimaspice::measure
