@@ -42,9 +42,11 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
                                               const solvers::TransientResult& result,
                                               const MeasureNames& names = {});
 
-/// .MEASURE DC: x is the value of the swept source. The measures of a
-/// nested sweep, and of a sweep whose values do not rise, fail with that
-/// reason: the points are then no waveform over one rising x.
+/// .MEASURE DC: x is the value of the swept source. A sweep whose values
+/// fall is measured on its points in their order, along -x: RISE and FALL
+/// are those of the points as they were swept, and a delay and an integral
+/// come out negative. The measures of a nested sweep fail with that
+/// reason: its points are no waveform over one x.
 std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& measures,
                                              const circuit::CircuitGraph& circuit,
                                              const DCSweepResult& result,

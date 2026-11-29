@@ -306,6 +306,24 @@ class CliAnalyses(unittest.TestCase):
         lines = result.stdout.split("=== Measurements for Transient Analysis ===\n", 1)[1].split("\n\n", 1)[0]
         self.assertEqual(lines.splitlines(), ["t1 = 0.00159091", "t2 = 0.00361111", "f1 = 2.36364"])
 
+    def test_measure_dc_of_a_falling_sweep_follows_its_points(self):
+        # v(out) = V1 / 2 with V1 from 2 V down to 0: 0.4 V at V1 = 0.8 V,
+        # and from 0.8 V (at 1.6 V) to 0.2 V (at 0.4 V) the swept value goes
+        # down by 1.2 V. ngspice-45.2 prints w = 8.00000e-01 and
+        # d = -1.200000e+00 targ= 4.000000e-01 trig= 1.600000e+00 (run on
+        # 2026-11-29)
+        result, plots = self.run_deck(
+            "t\nV1 in 0 DC 1\nR1 in out 1k\nR2 out 0 1k\n.dc V1 2 0 -0.1\n"
+            ".meas dc w when v(out)=0.4\n"
+            ".meas dc d trig v(out) val=0.8 fall=1 targ v(out) val=0.2 fall=1\n"
+            ".meas dc mx max v(out)\n"
+            ".meas dc up when v(out)=0.4 rise=1\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.split("=== Measurements for DC Analysis ===\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(lines.splitlines(), [
+            "w = 0.8", "d = -1.2 targ= 0.4 trig= 1.6", "mx = 1 at= 2",
+            "up failed: No crossing found matching criteria"])
+
     def test_measure_param_prints_its_value(self):
         # top = 2 V and w = 1.5 ms on the wave of the test above; a PARAM
         # is an expression of measures and parameters, printed with its

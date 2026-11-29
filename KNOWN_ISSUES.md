@@ -167,9 +167,26 @@ document also lists differences not decided there.
   its batch mode did not run two analyses of one deck). The `meas`
   command of a `.control` block takes `param=` here as the directive
   does; ngspice-45.2's `meas` command fails on it. The measures
-  of a DC sweep whose values fall (`.DC V1 2 0 -0.1`) or of a nested sweep
-  fail with that reason; ngspice-45.2 measures both over the points in
-  their order. The `meas` command of a `.control` block is
+  of a nested sweep fail with that reason. ngspice-45.2 measures the
+  points of all its inner sweeps as one row: for v(out) = (V1 + V2)/2
+  with `.dc V1 0 2 0.5 V2 0 1 1`, `integ v(out)` gives 1.5 where the two
+  sweeps have 1 and 2, and `when v(out)=0.6 fall=1` gives 0.2 where
+  nothing falls (run on 2026-11-29). A DC sweep whose values fall
+  (`.DC V1 2 0 -0.1`) is measured on its points in their order, as
+  ngspice-45.2 measures it. Beside what the ends of `FROM`..`TO` make
+  different on any sweep (above), three things differ on v(out) = V1/2: `TD`
+  is where the count of crossings starts on the way down, so
+  `when v(out)=0.4 td=0.5` fails here (0.8 V comes before 0.5 V) and gives
+  0.8 in ngspice-45.2; `INTEG` over `FROM`..`TO` is the signed area, −0.5
+  for `from=1.5 to=0.5`, where ngspice-45.2 prints 0 with `from= nan`; and
+  `from=` and `to=` are printed as the ends gone through, `from= 2 to= 0`,
+  where ngspice-45.2 prints `from= -1.000000e+99` for `AVG` (run on
+  2026-11-29). On a curved waveform `INTEG` and `AVG` differ from
+  ngspice-45.2 in the fourth digit: with a diode (`IS=1e-14`) across the
+  output of that divider and `.dc V1 0 2 0.1`, `INTEG` is 0.856116 here
+  and 8.56552e-01 there. Whether that comes from the rule of integration
+  or from the points of the diode is not confirmed; to check, compare the
+  raw files of the two programs. The `meas` command of a `.control` block is
   read as a `.MEASURE` line and evaluated after its analysis, wherever it
   stands in the block. The values come from the time points of the fixed step: for an RC
   of 1 kΩ and 1 µF the delay of tau ln 2 = 0.693147 ms measures

@@ -70,8 +70,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   `WHEN <signal>=<signal>` is where the two cross; in AC its right side
   takes `vdb(...)` and the other parts, which ngspice-45.2 does not read.
   `DERIV` is named in a
-  warning and not evaluated, and the measures of a DC sweep that falls or
-  is nested fail, where ngspice-45.2 measures the points in their order.
+  warning and not evaluated. A DC sweep that falls is measured on its
+  points in their order, as in ngspice-45.2, except that `TD` counts
+  there; the measures of a nested sweep fail, where ngspice-45.2 measures
+  the points of all its sweeps as one row.
   The values come from
   kirimaspice's own time points, a fixed `tstep`: an RC delay of
   0.693147 ms measured 0.692693 ms with a step of 10 µs. Over an interval

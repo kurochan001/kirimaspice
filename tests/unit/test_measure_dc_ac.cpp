@@ -204,6 +204,97 @@ TEST(MeasureDcAc, WhenTwoSignalsCross) {
     EXPECT_NEAR(value(f, "called"), value(f, "plain"), 1e-12);
 }
 
+// A sweep that falls, V1 from 2 V down to 0, is measured on its points in
+// their order: v(out) = V1 / 2 falls from 1 V to 0. What a measure reads
+// off the waveform (FIND, MAX, MIN, PP, AVG, RMS) is what the rising sweep
+// gives; RISE and FALL are those of the points as swept, so v(out) only
+// falls; a delay and an integral are negative, the x going down; FROM and
+// TO name the two ends of an interval in either order; and TD is where the
+// count of crossings starts on the way down. ngspice-45.2 on this circuit
+// and sweep: when v(out)=0.4 gives 8.00000e-01, with fall=1 the same and
+// with rise=1 "out of interval"; trig v(out) val=0.8 fall=1 targ v(out)
+// val=0.2 fall=1 gives -1.200000e+00 with trig= 1.600000e+00 and targ=
+// 4.000000e-01; max v(out) from=1.5 to=0.5 gives 7.500000e-01 at
+// 1.500000e+00; when v(out)=0.4 with from=1.5 to=0.5 or from=0.5 to=1.5
+// gives 8.00000e-01 and with from=0.1 to=0.5 "out of interval" (run
+// 2026-11-29). Where it differs (TD, INTEG over FROM..TO) KNOWN_ISSUES has
+// its output.
+TEST(MeasureDc, SweepThatFallsIsMeasuredInTheOrderOfItsPoints) {
+    const std::string measures =
+        ".meas dc mx max v(out)\n"
+        ".meas dc mn min v(out)\n"
+        ".meas dc pp pp v(out)\n"
+        ".meas dc av avg v(out)\n"
+        ".meas dc rm rms v(out)\n"
+        ".meas dc f find v(out) at=0.75\n"
+        ".meas dc ig integ v(out)\n"
+        ".meas dc w when v(out)=0.4\n"
+        ".meas dc wf when v(out)=0.4 fall=1\n"
+        ".meas dc wr when v(out)=0.4 rise=1\n"
+        ".meas dc fw find v(in) when v(out)=0.4\n"
+        ".meas dc d trig v(out) val=0.8 fall=1 targ v(out) val=0.2 fall=1\n"
+        ".meas dc d2 trig at=1.5 targ v(out) val=0.2 cross=1\n"
+        ".meas dc td1 when v(out)=0.4 td=1.5\n"
+        ".meas dc td2 when v(out)=0.4 td=0.5\n"
+        ".meas dc in1 when v(out)=0.4 from=1.5 to=0.5\n"
+        ".meas dc in2 when v(out)=0.4 from=0.5 to=1.5\n"
+        ".meas dc in3 when v(out)=0.4 from=0.1 to=0.5\n"
+        ".meas dc av2 avg v(out) from=2 to=1\n"
+        ".meas dc ig2 integ v(out) from=1.5 to=0.5\n"
+        ".meas dc ig3 integ v(out) from=0.5 to=1.5\n"
+        ".meas dc mx2 max v(out) from=1.5 to=0.5\n"
+        ".meas dc twice param='2*w'\n"
+        ".meas dc area param='ig*2'\n.end\n";
+    const auto r = dc(std::string(kDivider) + ".dc V1 2 0 -0.1\n" + measures);
+    const auto up = dc(std::string(kDivider) + ".dc V1 0 2 0.1\n" + measures);
+
+    // Read off the waveform: as on the rising sweep
+    for (const char* name : {"mx", "mn", "pp", "av", "rm", "f"}) {
+        ASSERT_TRUE(r.at(name).success) << name;
+        EXPECT_NEAR(value(r, name), value(up, name), 1e-12) << name;
+    }
+    EXPECT_NEAR(value(r, "mx"), 1.0, 1e-12);
+    EXPECT_NEAR(*r.at("mx").at_x, 2.0, 1e-12);
+    EXPECT_NEAR(*r.at("mn").at_x, 0.0, 1e-9);
+    EXPECT_NEAR(value(r, "f"), 0.375, 1e-12);
+    EXPECT_NEAR(value(r, "av"), 0.5, 1e-12);
+    // The interval is gone through from 2 V to 0
+    EXPECT_NEAR(*r.at("av").range_from, 2.0, 1e-12);
+    EXPECT_NEAR(*r.at("av").range_to, 0.0, 1e-9);
+
+    // The area with the x going down: minus that of the rising sweep, 1 V^2
+    EXPECT_NEAR(value(r, "ig"), -1.0, 1e-12);
+    EXPECT_NEAR(value(up, "ig"), 1.0, 1e-12);
+
+    // Crossings in the order of the points
+    EXPECT_NEAR(value(r, "w"), 0.8, 1e-12);
+    EXPECT_NEAR(value(r, "wf"), 0.8, 1e-12);
+    EXPECT_FALSE(r.at("wr").success);
+    EXPECT_NEAR(value(r, "fw"), 0.8, 1e-12);
+    EXPECT_NEAR(value(r, "d"), -1.2, 1e-12);
+    EXPECT_NEAR(*r.at("d").trig_time, 1.6, 1e-12);
+    EXPECT_NEAR(*r.at("d").targ_time, 0.4, 1e-12);
+    EXPECT_NEAR(value(r, "d2"), -1.1, 1e-12);
+
+    // TD on the way down: 0.8 V comes after 1.5 V and before 0.5 V
+    EXPECT_NEAR(value(r, "td1"), 0.8, 1e-12);
+    EXPECT_FALSE(r.at("td2").success);
+
+    // FROM and TO, in either order
+    EXPECT_NEAR(value(r, "in1"), 0.8, 1e-12);
+    EXPECT_NEAR(value(r, "in2"), 0.8, 1e-12);
+    EXPECT_FALSE(r.at("in3").success);
+    EXPECT_NEAR(value(r, "av2"), 0.75, 1e-12);
+    EXPECT_NEAR(value(r, "ig2"), -0.5, 1e-12);
+    EXPECT_NEAR(value(r, "ig3"), -0.5, 1e-12);
+    EXPECT_NEAR(value(r, "mx2"), 0.75, 1e-12);
+    EXPECT_NEAR(*r.at("mx2").at_x, 1.5, 1e-12);
+
+    // A PARAM takes the values as they are reported
+    EXPECT_NEAR(value(r, "twice"), 1.6, 1e-12);
+    EXPECT_NEAR(value(r, "area"), -2.0, 1e-12);
+}
+
 // The points of a nested sweep are no waveform over one x: each measure
 // fails and says why. ngspice-45.2 measures them over the points in their
 // order (run 2026-11-28).

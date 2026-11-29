@@ -70,11 +70,63 @@ std::string with_measures(const std::string& expression,
     return out;
 }
 
+/// A sweep whose values fall is measured along -x, on the same points in
+/// the same order. RISE and FALL are then those of the points as they were
+/// swept, an interval is gone through from its larger end, and a delay and
+/// an integral come out negative, as ngspice-45.2 has them. `mirrored`
+/// turns what a measure takes from the x axis, and `turn_back` what it
+/// gives back on it.
+MeasureConfig mirrored(MeasureConfig config) {
+    auto turn = [](std::optional<Real>& x) {
+        if (x) {
+            x = -*x;
+        }
+    };
+    turn(config.at);
+    turn(config.trig_at);
+    turn(config.targ_at);
+    turn(config.trig_td);
+    turn(config.targ_td);
+    turn(config.when_td);
+    if (config.from && config.to) {
+        // The two ends of an interval, in either order
+        const Real low = std::min(*config.from, *config.to);
+        const Real high = std::max(*config.from, *config.to);
+        config.from = -high;
+        config.to = -low;
+    } else {
+        turn(config.from);
+        turn(config.to);
+    }
+    return config;
+}
+
+void turn_back(MeasureResult& result, MeasureType type) {
+    if (!result.success) {
+        return;
+    }
+    // A value that is an x, a length along x or an area over x; the value
+    // of a signal (FIND, MAX, MIN, PP, AVG, RMS) stays
+    if (type == MeasureType::WHEN || type == MeasureType::TRIG_TARG || type == MeasureType::INTEG) {
+        result.value = -result.value;
+    }
+    for (std::optional<Real>* x :
+         {&result.at_x, &result.at_time, &result.at_frequency, &result.trig_time, &result.targ_time,
+          &result.range_from, &result.range_to}) {
+        if (*x) {
+            *x = -**x;
+        }
+    }
+}
+
 /// The measures of one analysis on its waveforms; with `reason`, each fails
-/// with it. The PARAM measures come last, in the order of the netlist.
+/// with it. With `along_minus_x` the waveforms hold -x of a sweep that
+/// falls (mirrored, turn_back). The PARAM measures come last, in the order
+/// of the netlist, and take the values as they are reported.
 std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measures,
                                         SimMode analysis, const Waveforms& waveforms,
-                                        const MeasureNames& names, const std::string& reason = "") {
+                                        const MeasureNames& names, const std::string& reason = "",
+                                        bool along_minus_x = false) {
     std::vector<MeasureResult> results;
     std::vector<const MeasureConfig*> configs;
     std::map<std::string, std::optional<Real>> values;
@@ -87,6 +139,9 @@ std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measur
             results.push_back(MeasureResult::failure_result(measure.name, reason));
         } else if (measure.type == MeasureType::PARAM) {
             results.push_back(MeasureResult::failure_result(measure.name, "not evaluated"));
+        } else if (along_minus_x) {
+            results.push_back(MeasureEngine::evaluate(mirrored(measure), waveforms));
+            turn_back(results.back(), measure.type);
         } else {
             results.push_back(MeasureEngine::evaluate(measure, waveforms));
         }
@@ -167,14 +222,26 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
                                              const MeasureNames& names) {
     Waveforms waveforms;
     std::string reason;
+    bool rises = true, falls = true;
     waveforms.x.reserve(result.points.size());
     for (const auto& point : result.points) {
         if (point.nested_sweep_value) {
             reason = "a nested sweep is not measured";
-        } else if (!waveforms.x.empty() && !(point.sweep_value > waveforms.x.back())) {
-            reason = "the values of the sweep do not rise";
+        } else if (!waveforms.x.empty()) {
+            rises = rises && point.sweep_value > waveforms.x.back();
+            falls = falls && point.sweep_value < waveforms.x.back();
         }
         waveforms.x.push_back(point.sweep_value);
+    }
+    // A sweep that falls is measured along -x (mirrored, turn_back)
+    const bool along_minus_x = reason.empty() && falls && !rises;
+    if (reason.empty() && !rises && !falls) {
+        reason = "the values of the sweep neither rise nor fall";
+    }
+    if (along_minus_x) {
+        for (Real& x : waveforms.x) {
+            x = -x;
+        }
     }
     waveforms.y = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
         const auto output = solvers::output_signal(circuit, signal);
@@ -188,7 +255,7 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
         }
         return y;
     };
-    return evaluate_all(measures, SimMode::DC, waveforms, names, reason);
+    return evaluate_all(measures, SimMode::DC, waveforms, names, reason, along_minus_x);
 }
 
 std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measures,
