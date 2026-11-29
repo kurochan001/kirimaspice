@@ -244,15 +244,27 @@ static void print_ac_table(const std::vector<std::string>& signals, const std::v
 // form of ngspice-45.2's batch output, the value and then the points it was
 // taken from. A measure that cannot be evaluated is named with its reason
 // and the others are printed; the exit code stays 0, as ngspice-45.2's does.
-static void print_measures(const char* analysis, const std::vector<MeasureResult>& measures) {
+// The measures of a nested DC sweep come in groups, one for each value of
+// the outer source, each under the line "<outer source> = <value>:".
+static void print_measures(const char* analysis, const std::vector<MeasureResult>& measures,
+                           const std::string& outer_source = "") {
     if (measures.empty()) {
         return;
     }
     std::cout << "\n=== Measurements for " << analysis << " Analysis ===\n";
+    std::optional<Real> group;
     for (const auto& m : measures) {
+        std::string where;
+        if (m.outer_sweep_value) {
+            if (!group || *group != *m.outer_sweep_value) {
+                group = m.outer_sweep_value;
+                std::cout << outer_source << " = " << *group << ":\n";
+            }
+            where = fmt::format(" for {} = {}", outer_source, *group);
+        }
         if (!m.success) {
             std::cout << m.name << " failed: " << m.error_message << "\n";
-            spdlog::warn(".MEASURE {} failed: {}", m.name, m.error_message);
+            spdlog::warn(".MEASURE {} failed{}: {}", m.name, where, m.error_message);
             continue;
         }
         std::cout << m.name << " = " << m.value;
@@ -347,7 +359,10 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }
         std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
         print_dc_sweep_table(config.output.print_dc_signals, node_names, branch_names, config, sweep_result);
-        print_measures("DC", measure::dc_sweep_measures(config.measures, *circuit, sweep_result, measure_names));
+        print_measures(
+            "DC",
+            measure::dc_sweep_measures(config.measures, *circuit, sweep_result, measure_names),
+            config.dc_sweep.nested_sweep ? config.dc_sweep.nested_sweep->source_name : "");
 
         if (raw_output_file) {
             output::RawWriter raw_writer(*raw_output_file, raw_append_mode);

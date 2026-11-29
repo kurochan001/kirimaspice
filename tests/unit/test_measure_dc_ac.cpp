@@ -56,6 +56,22 @@ Results dc(const std::string& netlist) {
     return out;
 }
 
+/// The measures of a netlist's DC sweep, all of them in their order
+std::vector<MeasureResult> dc_all(const std::string& netlist) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(netlist);
+    if (!parsed.circuit) {
+        return {};
+    }
+    solvers::DCSolver solver(*parsed.circuit, parsed.config);
+    DCSweepResult sweep;
+    if (solver.solve_sweep(parsed.config.dc_sweep, sweep) != ConvergenceStatus::SUCCESS) {
+        return {};
+    }
+    const measure::MeasureNames names{parsed.config.global_params, parsed.config.global_funcs};
+    return measure::dc_sweep_measures(parsed.config.measures, *parsed.circuit, sweep, names);
+}
+
 /// The measures of a netlist's AC analysis
 Results ac(const std::string& netlist) {
     Results out;
@@ -385,4 +401,126 @@ TEST(MeasureDc, ParamWithoutTheNamesOfTheNetlist) {
     EXPECT_TRUE(results[1].success);
     EXPECT_NEAR(results[1].value, 2.0, 1e-9);
     EXPECT_FALSE(results[2].success);
+}
+
+namespace {
+
+// Each measure of `group` against the measure of `single` by the same
+// position: what each reports, within `tolerance`
+void expect_same_measures(const std::vector<MeasureResult>& group,
+                          const std::vector<MeasureResult>& single, Real tolerance) {
+    ASSERT_EQ(group.size(), single.size());
+    for (std::size_t i = 0; i < group.size(); ++i) {
+        const MeasureResult& a = group[i];
+        const MeasureResult& b = single[i];
+        SCOPED_TRACE(b.name);
+        EXPECT_EQ(a.name, b.name);
+        ASSERT_EQ(a.success, b.success) << a.error_message << " / " << b.error_message;
+        if (!a.success) {
+            EXPECT_EQ(a.error_message, b.error_message);
+            continue;
+        }
+        EXPECT_NEAR(a.value, b.value, tolerance * (1.0 + std::abs(b.value)));
+        for (const auto& [x, y] : {std::pair{a.at_x, b.at_x},
+                                   {a.trig_time, b.trig_time},
+                                   {a.targ_time, b.targ_time},
+                                   {a.range_from, b.range_from},
+                                   {a.range_to, b.range_to}}) {
+            ASSERT_EQ(x.has_value(), y.has_value());
+            if (x) {
+                EXPECT_NEAR(*x, *y, tolerance * (1.0 + std::abs(*y)));
+            }
+        }
+    }
+}
+
+// The measures of the nested sweep for the outer value `outer`
+std::vector<MeasureResult> group_of(const std::vector<MeasureResult>& all, Real outer) {
+    std::vector<MeasureResult> group;
+    for (const auto& m : all) {
+        EXPECT_TRUE(m.outer_sweep_value.has_value()) << m.name;
+        if (m.outer_sweep_value && *m.outer_sweep_value == outer) {
+            group.push_back(m);
+        }
+    }
+    return group;
+}
+
+}  // namespace
+
+// A nested sweep is measured once for each value of its outer source, on the
+// inner sweep of the first source at that value: each group of measures is
+// that of the single sweep with the outer source fixed there, as a person
+// decided on 2026-11-29. ngspice-45.2 measures the points of all its inner
+// sweeps as one row instead (KNOWN_ISSUES). With v(out) = (V1 + V2) / 2, for
+// V2 = 0 v(out) runs from 0 to 1 and for V2 = 1 from 0.5 to 1.5, so a WHEN at
+// 0.3 is found in the first group only; PARAM names the MAX of its own group.
+TEST(MeasureDc, NestedSweepIsMeasuredForEachOuterValue) {
+    const auto circuit = [](const std::string& v2) {
+        return "nested\nV1 in 0 DC 1\nV2 b 0 DC " + v2 + "\nR1 in out 1k\nR2 out b 1k\n";
+    };
+    const std::string measures =
+        ".meas dc mx max v(out)\n.meas dc mn min v(out)\n.meas dc w when v(out)=0.3\n"
+        ".meas dc s integ v(out)\n.meas dc a avg v(out) from=0.5 to=1.5\n"
+        ".meas dc f find v(out) at=1.2\n"
+        ".meas dc up trig v(out) val=0.6 rise=1 targ v(out) val=0.9 rise=1\n"
+        ".meas dc down trig v(out) val=0.9 fall=1 targ v(out) val=0.6 fall=1\n"
+        ".meas dc twice param='mx*2'\n";
+    const struct {
+        const char* what;
+        const char* inner;
+        const char* outer;
+        std::vector<Real> outer_values;
+    } cases[] = {
+        {"rising", "0 2 0.1", "0 1 1", {0.0, 1.0}},
+        {"falling", "2 0 -0.1", "0 1 1", {0.0, 1.0}},
+        {"one outer value", "0 2 0.1", "1 1 1", {1.0}},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.what);
+        const auto nested = dc_all(circuit("0") + ".dc V1 " + c.inner + " V2 " + c.outer + "\n" +
+                                   measures + ".end\n");
+        ASSERT_EQ(nested.size(), 9 * c.outer_values.size());
+        for (const Real outer : c.outer_values) {
+            SCOPED_TRACE(outer);
+            const auto group = group_of(nested, outer);
+            const auto single = dc_all(circuit(std::to_string(outer)) + ".dc V1 " + c.inner + "\n" +
+                                       measures + ".end\n");
+            expect_same_measures(group, single, 1e-12);
+            ASSERT_EQ(group.size(), 9u);
+            EXPECT_NEAR(group[0].value, (2.0 + outer) / 2.0, 1e-12);   // mx
+            EXPECT_EQ(group[2].success, outer == 0.0);                 // w
+            EXPECT_NEAR(group[8].value, 2.0 * group[0].value, 1e-12);  // twice
+        }
+    }
+}
+
+// The same for a diode, whose inner sweeps the solver starts from the point
+// before: within the tolerance of its Newton iterations
+TEST(MeasureDc, NestedSweepOfADiodeIsMeasuredForEachOuterValue) {
+    const auto circuit = [](const std::string& v2) {
+        return "diode\nV1 in 0 DC 1\nV2 b 0 DC " + v2 +
+               "\nR1 in out 1k\nD1 out b dm\n.model dm D IS=1e-14\n";
+    };
+    const std::string measures =
+        ".meas dc mx max v(out)\n.meas dc w when v(out)=0.8\n.meas dc s integ i(V1)\n";
+    const auto nested =
+        dc_all(circuit("0") + ".dc V1 0 2 0.05 V2 0 0.5 0.5\n" + measures + ".end\n");
+    ASSERT_EQ(nested.size(), 6u);
+    for (const Real outer : {0.0, 0.5}) {
+        SCOPED_TRACE(outer);
+        expect_same_measures(
+            group_of(nested, outer),
+            dc_all(circuit(std::to_string(outer)) + ".dc V1 0 2 0.05\n" + measures + ".end\n"),
+            1e-6);
+    }
+    EXPECT_TRUE(group_of(nested, 0.5).at(1).success);  // v(out) passes 0.8 above 0.5 V
+}
+
+// A single sweep has no outer value
+TEST(MeasureDc, SingleSweepHasNoOuterValue) {
+    const auto single =
+        dc_all(std::string(kDivider) + ".dc V1 0 2 0.1\n.meas dc mx max v(out)\n.end\n");
+    ASSERT_EQ(single.size(), 1u);
+    EXPECT_FALSE(single[0].outer_sweep_value.has_value());
 }

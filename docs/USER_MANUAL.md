@@ -229,7 +229,8 @@ worst case, optimization) are not run by the program. `.PZ`, `.DISTO`,
 each named once in a warning.
 `.MEASURE TRAN <name> <measure>` (or `.MEAS`) measures the waveforms of the
 transient and prints `<name> = <value>` under
-`=== Measurements for Transient Analysis ===`; `.MEASURE DC` and
+`=== Measurements for Transient Analysis ===`; `.MEASURE DC` (once for each value
+of the outer source of a nested sweep, under `<source> = <value>:`) and
 `.MEASURE AC` do the same over the swept source and over frequency:
 
 ```spice

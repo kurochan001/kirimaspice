@@ -194,7 +194,8 @@ S パラメータ、モンテカルロ、ワーストケース、最適化）は
 それぞれ警告を 1 回出します。
 `.MEASURE TRAN <名前> <測定>`（または `.MEAS`）は、過渡解析の波形を測り、
 `=== Measurements for Transient Analysis ===` の下に `<名前> = <値>` を表示します。`.MEASURE DC` と
-`.MEASURE AC` は、掃引する電源の値と周波数について同じことをします。
+`.MEASURE AC` は、掃引する電源の値と周波数について同じことをします。入れ子のスイープの `.MEASURE DC` は、
+外側の電源の値ごとに `<電源> = <値>:` の下に表示します。
 
 ```spice
 .MEASURE TRAN tdelay TRIG v(in) VAL=0.5 RISE=1 TARG v(out) VAL=0.5 RISE=1

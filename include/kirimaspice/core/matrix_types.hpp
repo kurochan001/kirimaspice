@@ -213,6 +213,10 @@ struct MeasureResult {
     std::optional<Real> range_from;
     std::optional<Real> range_to;
 
+    /// Optional: for a measure of a nested DC sweep, the value of the outer
+    /// source whose inner sweep it was taken on
+    std::optional<Real> outer_sweep_value;
+
     /// Error message (if success=false)
     std::string error_message;
 

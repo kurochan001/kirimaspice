@@ -51,9 +51,8 @@ Small items with a direct effect on netlists written for ngspice.
   solved on the small-signal circuit at omega = 0 and printed as a table.
 - [x] **`.MEASURE TRAN`, `DC` and `AC`**: `TRIG`/`TARG`, `FIND`, `WHEN`
   and the measures over a range, printed as ngspice-45.2 prints them.
-- [ ] **The rest of `.MEASURE`** (M): a nested sweep. What its measures
-  are is for a person to decide; ngspice-45.2 joins the inner sweeps into
-  one row ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **The rest of `.MEASURE`** (M): a nested sweep is measured once
+  for each value of its outer source, as a person decided on 2026-11-29.
 - [ ] **Directives read but not run** (M each): `.MC`, `.PZ`, `.DISTO`,
   `.PORT`, `.WCASE` and `.OPTIMIZE`. ngspice-45.2 runs `.PZ` and
   `.DISTO`, and rejects `.MC`, `.WCASE` and `.PORT` as

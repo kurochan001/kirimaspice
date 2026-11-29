@@ -216,18 +216,22 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
     return evaluate_all(measures, SimMode::TRANSIENT, waveforms, names);
 }
 
-std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& measures,
-                                             const circuit::CircuitGraph& circuit,
-                                             const DCSweepResult& result,
-                                             const MeasureNames& names) {
+namespace {
+
+// The measures of one sweep of a source, the points [first, last) of a DC
+// sweep: x is the swept value, along -x when the values fall
+std::vector<MeasureResult> one_sweep_measures(const std::vector<MeasureConfig>& measures,
+                                              const circuit::CircuitGraph& circuit,
+                                              const std::vector<DCSweepPoint>& points,
+                                              std::size_t first, std::size_t last,
+                                              const MeasureNames& names) {
     Waveforms waveforms;
     std::string reason;
     bool rises = true, falls = true;
-    waveforms.x.reserve(result.points.size());
-    for (const auto& point : result.points) {
-        if (point.nested_sweep_value) {
-            reason = "a nested sweep is not measured";
-        } else if (!waveforms.x.empty()) {
+    waveforms.x.reserve(last - first);
+    for (std::size_t k = first; k < last; ++k) {
+        const DCSweepPoint& point = points[k];
+        if (!waveforms.x.empty()) {
             rises = rises && point.sweep_value > waveforms.x.back();
             falls = falls && point.sweep_value < waveforms.x.back();
         }
@@ -249,13 +253,41 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
             return std::nullopt;
         }
         std::vector<Real> y;
-        y.reserve(result.points.size());
-        for (const auto& point : result.points) {
-            y.push_back(output->value_of(point.node_voltages, point.branch_currents));
+        y.reserve(last - first);
+        for (std::size_t k = first; k < last; ++k) {
+            y.push_back(output->value_of(points[k].node_voltages, points[k].branch_currents));
         }
         return y;
     };
     return evaluate_all(measures, SimMode::DC, waveforms, names, reason, along_minus_x);
+}
+
+}  // namespace
+
+std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& measures,
+                                             const circuit::CircuitGraph& circuit,
+                                             const DCSweepResult& result,
+                                             const MeasureNames& names) {
+    // One inner sweep after another: the points of one value of the outer
+    // source follow each other (DCSolver::solve_sweep); a single sweep is one
+    std::vector<MeasureResult> all;
+    const auto& points = result.points;
+    std::size_t first = 0;
+    do {
+        std::size_t last = first;
+        while (last < points.size() &&
+               points[last].nested_sweep_value == points[first].nested_sweep_value) {
+            ++last;
+        }
+        for (auto& m : one_sweep_measures(measures, circuit, points, first, last, names)) {
+            if (first < points.size()) {
+                m.outer_sweep_value = points[first].nested_sweep_value;
+            }
+            all.push_back(std::move(m));
+        }
+        first = last;
+    } while (first < points.size());
+    return all;
 }
 
 std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measures,

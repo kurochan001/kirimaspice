@@ -324,6 +324,43 @@ class CliAnalyses(unittest.TestCase):
             "w = 0.8", "d = -1.2 targ= 0.4 trig= 1.6", "mx = 1 at= 2",
             "up failed: No crossing found matching criteria"])
 
+    def test_measure_dc_of_a_nested_sweep_prints_each_inner_sweep(self):
+        # v(out) = (V1 + V2) / 2: for V2 = 0 the largest value is 1 at
+        # V1 = 2 and v(out) is 0.3 at V1 = 0.6; for V2 = 1 the largest is 1.5
+        # and v(out) never is 0.3. Each inner sweep is measured on its own,
+        # under the line of its value of V2, and a failed measure names that
+        # value on standard error
+        result, plots = self.run_deck(
+            "t\nV1 in 0 DC 1\nV2 b 0 DC 0\nR1 in out 1k\nR2 out b 1k\n"
+            ".dc V1 0 2 0.1 V2 0 1 1\n"
+            ".meas dc mx max v(out)\n.meas dc w when v(out)=0.3\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.split("=== Measurements for DC Analysis ===\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(lines.splitlines(), [
+            "V2 = 0:", "mx = 1 at= 2", "w = 0.6",
+            "V2 = 1:", "mx = 1.5 at= 2", "w failed: No crossing found matching criteria"])
+        self.assertIn(".MEASURE w failed for V2 = 1: No crossing found matching criteria",
+                      result.stderr)
+
+    def test_measure_dc_of_a_nested_sweep_in_a_control_block_and_a_step(self):
+        # The same in a .control block and under .STEP: one block of groups
+        # for each run
+        result, _ = self.run_deck(
+            "t\nV1 in 0 DC 1\nV2 b 0 DC 0\nR1 in out 1k\nR2 out b 1k\n"
+            ".control\ndc V1 0 2 0.1 V2 0 1 1\nmeas dc mx max v(out)\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.split("=== Measurements for DC Analysis ===\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(lines.splitlines(), ["V2 = 0:", "mx = 1 at= 2", "V2 = 1:", "mx = 1.5 at= 2"])
+        result, _ = self.run_deck(
+            "t\nV1 in 0 DC 1\nV2 b 0 DC 0\nR1 in out {r}\nR2 out b 1k\n.param r=1k\n"
+            ".step param r list 1k 3k\n.dc V1 0 2 0.1 V2 0 1 1\n.meas dc mx max v(out)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        blocks = result.stdout.split("=== Measurements for DC Analysis ===\n")[1:]
+        self.assertEqual(len(blocks), 2)
+        # With R1 = 3k: v(out) = (V1 + 3 V2) / 4, 0.5 and 1.25 at V1 = 2
+        self.assertEqual(blocks[1].split("\n\n", 1)[0].splitlines(),
+                         ["V2 = 0:", "mx = 0.5 at= 2", "V2 = 1:", "mx = 1.25 at= 2"])
+
     def test_measure_param_prints_its_value(self):
         # top = 2 V and w = 1.5 ms on the wave of the test above; a PARAM
         # is an expression of measures and parameters, printed with its

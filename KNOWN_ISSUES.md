@@ -206,12 +206,15 @@ document also lists differences not decided there.
   another analysis fails (what ngspice-45.2 does there is not confirmed;
   its batch mode did not run two analyses of one deck). The `meas`
   command of a `.control` block takes `param=` here as the directive
-  does; ngspice-45.2's `meas` command fails on it. The measures
-  of a nested sweep fail with that reason. ngspice-45.2 measures the
-  points of all its inner sweeps as one row: for v(out) = (V1 + V2)/2
-  with `.dc V1 0 2 0.5 V2 0 1 1`, `integ v(out)` gives 1.5 where the two
-  sweeps have 1 and 2, and `when v(out)=0.6 fall=1` gives 0.2 where
-  nothing falls (run on 2026-11-29). A DC sweep whose values fall
+  does; ngspice-45.2's `meas` command fails on it. A nested sweep is
+  measured once for each value of its outer source, on the inner sweep of
+  the first source at that value, with x the first source's value, as a
+  person decided on 2026-11-29; each group is printed under the line
+  `<outer source> = <value>:`. ngspice-45.2 measures the points of all
+  its inner sweeps as one row instead: for v(out) = (V1 + V2)/2 with
+  `.dc V1 0 2 0.5 V2 0 1 1`, `integ v(out)` gives 1.5 there and 1 and 2
+  here, and `when v(out)=0.6 fall=1` gives 0.2 there, where nothing falls,
+  and fails here (run on 2026-11-29). A DC sweep whose values fall
   (`.DC V1 2 0 -0.1`) is measured on its points in their order, as
   ngspice-45.2 measures it. Beside what the ends of `FROM`..`TO` make
   different on any sweep (above), three things differ on v(out) = V1/2: `TD`
