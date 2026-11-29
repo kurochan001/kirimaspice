@@ -106,7 +106,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [ ] **FinFET**（M）。しきい値での跳び、W<sub>eff</sub>、逆方向のモード、`TFIN` と `VSAT` です
   （[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません。
-  時間刻みをやり直すときに、ラッチも元に戻りません（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
+  ラッチは Newton 法の反復の途中の値で入ったり切れたりします（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **MESFET のゲートの接合と電荷**（M）。既定値も ngspice-45.2 と違います。変えるかどうかは、人が
   決めることです（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [x] **ノイズ**（S）。簡略版の BSIM3 と GaN HEMT は 4kT·(2/3)·g<sub>m</sub> を、レベル 3、MESFET、SCR、TRIAC の

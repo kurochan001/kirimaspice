@@ -45,6 +45,7 @@ void TRIAC::reset_state() {
     latched_neg_ = false;
     imt_prev_ = 0.0;
     first_accept_ = true;
+    saved_ = {};
     spdlog::trace("TRIAC {}: State reset to blocking mode (both directions)", name());
 }
 

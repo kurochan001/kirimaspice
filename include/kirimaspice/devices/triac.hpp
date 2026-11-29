@@ -112,6 +112,18 @@ public:
     Real get_physical_lte(Real /*chgtol*/, const DenseVector& /*node_voltages*/) const override { return 0.0; }
 
     // State management
+    // The latches, which the stamps of a Newton iteration set and clear, and
+    // what accept_solution keeps: a time step that is given up leaves them
+    // as they were when it began
+    void save_state() override {
+        saved_ = {latched_pos_, latched_neg_, imt_prev_, first_accept_};
+    }
+    void restore_state() override {
+        latched_pos_ = saved_.latched_pos;
+        latched_neg_ = saved_.latched_neg;
+        imt_prev_ = saved_.imt_prev;
+        first_accept_ = saved_.first_accept;
+    }
     void reset_state() override;
     void accept_solution(const DenseVector& node_voltages) override;
 
@@ -139,6 +151,11 @@ private:
     mutable bool latched_neg_;   // Latching state for negative direction (MT2 < MT1)
     mutable Real imt_prev_;      // Previous MT2-MT1 current [A] (for turn-off detection)
     mutable bool first_accept_;  // First accept_solution() call flag
+    struct Saved {
+        bool latched_pos = false, latched_neg = false;
+        Real imt_prev = 0.0;
+        bool first_accept = true;
+    } saved_;  // save_state
 
     // Helper methods
     Real compute_gate_current(Real vg_mt1) const;

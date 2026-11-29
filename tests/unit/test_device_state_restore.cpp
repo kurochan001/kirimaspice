@@ -13,6 +13,13 @@
 // The level-1 and level-3 MOSFETs are not here: with a model card they
 // stamp no capacitance in a transient (KNOWN_ISSUES), so nothing in their
 // stamps shows their history.
+//
+// The SCR and the TRIAC have no capacitance; their history is the latch,
+// which their stamps set and clear. It has a memory only where neither
+// happens: with the defaults (VTM 1.5 V, RON 0.1 ohm, IH 10 mA, VBF and VBO
+// 400 V) between 1.501 V and 400 V across the device, with the gate below
+// its trigger (1 V for the SCR, 3 V for the TRIAC). The test puts the step
+// that follows a point given up there, where the latch is what it was left.
 
 #include <gtest/gtest.h>
 
@@ -151,6 +158,102 @@ TEST(DeviceStateRestore, APointGivenUpLeavesNoTraceInTheNextStep) {
                 EXPECT_GT(largest_difference(before, with_the_point), 0.0) << what;
             }
             EXPECT_EQ(largest_difference(before, after), 0.0) << what;
+        }
+    }
+}
+
+namespace {
+
+// The stamp and the accepted vector for chosen voltages of the nodes a, b
+// and g of a netlist
+struct Bias {
+    Real a, b, g;
+};
+DenseVector stamp_vector_at(const circuit::CircuitGraph& circuit, std::uint32_t nodes,
+                            std::uint32_t branches, const Bias& bias) {
+    DenseVector x(nodes + branches, 0.0);
+    x[circuit.get_node_id("a") - 1] = bias.a;
+    x[circuit.get_node_id("b") - 1] = bias.b;
+    x[circuit.get_node_id("g") - 1] = bias.g;
+    return x;
+}
+DenseVector accepted_vector_at(const circuit::CircuitGraph& circuit, std::uint32_t nodes,
+                               const Bias& bias) {
+    DenseVector x(nodes + 1, 0.0);
+    x[circuit.get_node_id("a")] = bias.a;
+    x[circuit.get_node_id("b")] = bias.b;
+    x[circuit.get_node_id("g")] = bias.g;
+    return x;
+}
+
+}  // namespace
+
+TEST(DeviceStateRestore, ScrAndTriacTakeTheirLatchBack) {
+    const struct {
+        const char* name;
+        const char* device;
+        const char* line;
+        Real direction;  // of the voltage across the device
+    } cases[] = {
+        {"SCR", "S1", "S1 a b g", 1.0},
+        {"TRIAC, MT2 above MT1", "Y1", "Y1 a b g", 1.0},
+        {"TRIAC, MT2 below MT1", "Y1", "Y1 a b g", -1.0},
+    };
+    for (const auto& c : cases) {
+        // b is 0.5 V above ground, so that the voltages are differences
+        const Bias holds{0.5 + 5.0 * c.direction, 0.5, 0.5};  // the latch stays as it is
+        const Bias fires{0.5 + 5.0 * c.direction, 0.5, 4.5};  // the gate triggers
+        const Bias drops{0.5 + 1.0 * c.direction, 0.5, 0.5};  // below VTM: under IH
+        for (const bool conducting : {false, true}) {
+            for (const bool stage_point : {false, true}) {
+                const std::string what = std::string(c.name) +
+                                         (conducting ? ", conducting" : ", blocking") +
+                                         (stage_point ? ", a point accepted" : "");
+                const std::string netlist =
+                    std::string("latch\n") + c.line + "\nRa a 0 1k\nRb b 0 1k\nRg g 0 1k\n.end\n";
+                parser::NetlistParser parser;
+                auto parsed = parser.parse_string(netlist);
+                auto twin_parsed = parser::NetlistParser().parse_string(netlist);
+                auto device = parsed.circuit->get_device(c.device);
+                auto twin = twin_parsed.circuit->get_device(c.device);
+                ASSERT_TRUE(device && twin) << what;
+                const std::uint32_t nodes = parsed.circuit->num_nodes();
+                const std::uint32_t branches =
+                    static_cast<std::uint32_t>(parsed.circuit->get_voltage_sources().size());
+                const auto stamp_at = [&](devices::Device& d, const circuit::CircuitGraph& g,
+                                          const Bias& bias) {
+                    return stamped(d, nodes, branches, stamp_vector_at(g, nodes, branches, bias));
+                };
+
+                // The same history for the device and its twin
+                for (auto* pair : {&parsed, &twin_parsed}) {
+                    auto d = pair->circuit->get_device(c.device);
+                    if (conducting) {
+                        stamp_at(*d, *pair->circuit, fires);
+                    }
+                    stamp_at(*d, *pair->circuit, holds);
+                    d->accept_solution(accepted_vector_at(*pair->circuit, nodes, holds));
+                }
+
+                // A point that is given up changes the latch of the device
+                const Bias& given_up = conducting ? drops : fires;
+                device->save_state();
+                stamp_at(*device, *parsed.circuit, given_up);
+                if (stage_point) {
+                    device->accept_solution(accepted_vector_at(*parsed.circuit, nodes, given_up));
+                }
+                const MNASystem untouched = stamp_at(*twin, *twin_parsed.circuit, holds);
+                device->restore_state();
+                const MNASystem after = stamp_at(*device, *parsed.circuit, holds);
+                EXPECT_EQ(largest_difference(untouched, after), 0.0) << what;
+
+                // The bias of the next step keeps the latch as it finds it:
+                // the same point without restore_state leaves its trace
+                device->save_state();
+                stamp_at(*device, *parsed.circuit, given_up);
+                const MNASystem left = stamp_at(*device, *parsed.circuit, holds);
+                EXPECT_GT(largest_difference(untouched, left), 0.0) << what;
+            }
         }
     }
 }

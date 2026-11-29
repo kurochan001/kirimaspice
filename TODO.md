@@ -142,7 +142,7 @@ commit.
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **An operating point for an SCR or TRIAC below its holding current**
   (M). Between conducting and blocking the model has no state, and the
-  latch is not restored when a time step is given up
+  iterates of a Newton iteration set and clear the latch
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The MESFET's gate junctions and charges** (M), and its defaults,
   which are not ngspice-45.2's: a person decides whether they change

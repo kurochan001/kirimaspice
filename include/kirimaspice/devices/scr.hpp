@@ -314,10 +314,21 @@ public:
     }
 
     // State management
+    // The latch, which the stamps of a Newton iteration set and clear, and
+    // what accept_solution keeps: a time step that is given up leaves them
+    // as they were when it began
+    void save_state() override { saved_ = {latched_on_, i12_prev_, first_accept_}; }
+    void restore_state() override {
+        latched_on_ = saved_.latched_on;
+        i12_prev_ = saved_.i12_prev;
+        first_accept_ = saved_.first_accept;
+    }
+
     void reset_state() override {
         latched_on_ = false;
         i12_prev_ = 0.0;
         first_accept_ = true;
+        saved_ = {};
         if constexpr (Pol == SCRPolarity::N) {
             spdlog::trace("SCR_N {}: State reset", name());
         } else {
@@ -472,6 +483,11 @@ private:
     mutable bool latched_on_;    // Latching state
     mutable Real i12_prev_;      // Previous T1-T2 current [A]
     mutable bool first_accept_;  // First accept_solution() call flag
+    struct Saved {
+        bool latched_on = false;
+        Real i12_prev = 0.0;
+        bool first_accept = true;
+    } saved_;  // save_state
 
     // Helper methods
     Real compute_gate_current(Real vg_t2) const {
