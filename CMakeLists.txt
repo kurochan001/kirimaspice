@@ -262,11 +262,11 @@ if(BUILD_BENCHMARKS)
         GIT_TAG 344117638c8ff7e239044fd0fa7085839fc03021 # v1.8.3
     )
     set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
-    # GCC 14 + libstdc++ の警告で -Werror が落ちるのを回避
+    # Keep the warnings of GCC 14 with libstdc++ from failing the build under -Werror
     set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(benchmark)
     kirimaspice_build_only(${benchmark_SOURCE_DIR})
-    # それでも一部環境で -Werror が残ることがあるため、明示的に無効化
+    # -Werror can still remain in some environments, so it is turned off explicitly
     if(TARGET benchmark)
         target_compile_options(benchmark PRIVATE -Wno-error -Wno-error=maybe-uninitialized -Wno-maybe-uninitialized)
     endif()

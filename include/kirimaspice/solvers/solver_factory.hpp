@@ -17,7 +17,7 @@ namespace kirimaspice::solvers {
 enum class SolverBackend {
     KLU,
     SUPERLU_DIST,
-    // KLU_SUN,        // SUNDIALS KLU adapter（将来）
+    // KLU_SUN,        // SUNDIALS KLU adapter (later)
 };
 
 /// Choose backend via priority: ENV -> build default (KLU)
@@ -30,7 +30,7 @@ std::unique_ptr<ISparseLinearSolver> make_solver(SolverBackend backend);
 std::optional<SolverBackend> parse_backend_string(const std::string& s);
 
 // --- CLI overrides (optional) ---
-// Set from main() when parsing command-line flags. If unset, ENV/ビルド既定にフォールバック。
+// Set from main() when parsing command-line flags. If unset, the environment variable and then the default of the build apply.
 void set_cli_backend_override(const std::optional<std::string>& backend_name);
 void set_cli_fallback_order(const std::vector<std::string>& order); // e.g., {"klu"}
 void set_cli_strict_backend(bool strict);

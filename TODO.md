@@ -169,8 +169,8 @@ commit.
   written once.
 - [ ] **Compiler warnings** (S): 150 in kirimaspice's own sources
   ([source code](KNOWN_ISSUES.md#source-code)).
-- [ ] **Comments in Japanese** to English (S)
-  ([source code](KNOWN_ISSUES.md#source-code)).
+- [x] **Comments in Japanese** to English (S): in `src/`, `include/`,
+  `tests/` and `CMakeLists.txt`.
 - [ ] **One directory of helpers** (S): `util/` and `utils/`
   ([source code](KNOWN_ISSUES.md#source-code)).
 - [ ] **Split the large files** (M), `netlist_parser.cpp` first

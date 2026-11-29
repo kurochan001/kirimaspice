@@ -455,8 +455,5 @@ Counted on 2026-11-21 at commit `9aa304c`, the warnings at `81bfb2a`.
   (4657), `src/devices/bsim4_core.cpp` (3082),
   `src/circuit/circuit_graph.cpp` (2135) and `tests/unit/test_bsim3.cpp`
   (2009).
-- **Comments in Japanese.** 46 lines in 11 files of `src/` and `include/`
-  hold Japanese text, most in `mosfet_bsim4_params.hpp` (19) and
-  `mosfet_bsim3_params.hpp` (13); with the tests, 56 lines in 17 files.
 - **Two directories of helpers**, `include/kirimaspice/util/` and
   `include/kirimaspice/utils/`.

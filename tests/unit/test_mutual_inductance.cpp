@@ -338,7 +338,8 @@ Rload out 0 50
     for (const auto& tp : result.timepoints) {
         vmax = std::max(vmax, tp.node_voltages[n_out - 1]);
     }
-    // Ideal 1:1 xfmr → 約1Vピークを期待（数値安定化で若干低下を許容）
+    // Ideal 1:1 xfmr → a peak of about 1 V is expected (a little less is allowed, for the
+    // numerical stabilization)
     EXPECT_GT(vmax, 0.5);
     EXPECT_LT(vmax, 1.1);
 }
@@ -373,7 +374,7 @@ K1 L1 L2 1.0
     for (const auto& tp : result.timepoints) {
         vmax = std::max(vmax, tp.node_voltages[n_out - 1]);
     }
-    // 無負荷でも 1:1 比に近いピークを期待（0.5V 以上あれば十分）
+    // Even without a load a peak near the 1:1 ratio is expected (0.5 V or more is enough)
     EXPECT_GT(vmax, 0.5);
 }
 

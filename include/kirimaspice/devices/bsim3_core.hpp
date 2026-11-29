@@ -55,7 +55,8 @@ private:
     Real calc_vdseff(Real vds, Real vdsat) const;
 
     /// Subthreshold drain current (Vgs below effective Vth, but > 0).
-    /// BSIM3 スタイルの指数テール＋W/L スケーリング＋nfactor・VOFF・Vds 依存を近似的に実装する。
+    /// An approximation of the exponential tail in the style of BSIM3, with the W/L scaling
+    /// and the dependence on nfactor, VOFF and Vds.
     Real compute_ids_subthreshold(Real vgs, Real vds, Real vbs, Real vth,
                                   Real leff, Real weff, Real temperature) const;
 

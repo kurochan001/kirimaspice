@@ -19,7 +19,7 @@ TEST(TransientAdaptive, PhysicalLteUnlocksStepGrowth) {
     SimulationConfig config;
     config.transient.use_initial_conditions = true;
     config.transient.use_adaptive_timestep = true;
-    config.transient.initial_step = 1e-7;  // 十分小さい初期ステップ
+    config.transient.initial_step = 1e-7;  // an initial step that is small enough
     config.transient.max_step = 1e-3;
     config.transient.min_step = 1e-9;
     config.transient.method = IntegrationMethod::GEAR2;
@@ -28,7 +28,7 @@ TEST(TransientAdaptive, PhysicalLteUnlocksStepGrowth) {
     TransientSolver solver(circuit, config);
 
     Real t_start = 0.0;
-    Real t_stop = 2e-3; // 2ms (約2τ)
+    Real t_stop = 2e-3; // 2 ms (about 2 tau)
 
     auto result = solver.solve(t_start, t_stop, config.transient.initial_step);
     ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
@@ -45,7 +45,7 @@ TEST(TransientAdaptive, PhysicalLteUnlocksStepGrowth) {
 
     bool observed_growth = false;
     for (size_t i = 1; i < timesteps.size(); ++i) {
-        // history_count が十分大きくなると 1.1 を超える伸びが許可される
+        // Once history_count is large enough, a growth beyond 1.1 is allowed
         if (i >= 20 && timesteps[i - 1] > 0.0) {
             Real ratio = timesteps[i] / timesteps[i - 1];
             if (ratio > 1.11) {

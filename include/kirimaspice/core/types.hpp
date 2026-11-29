@@ -827,7 +827,7 @@ struct SimulationConfig {
         Real start_time = 0.0;         ///< Start time [s]
         Real end_time = 1e-3;          ///< End time [s]
         Real max_step = 1e-6;          ///< Maximum timestep [s]
-        Real min_step = 1e-15;         ///< Minimum timestep [s] (ngspiceのdelmin相当を緩める)
+        Real min_step = 1e-15;         ///< Minimum timestep [s] (the counterpart of ngspice's delmin, relaxed)
         Real initial_step = 1e-9;      ///< Initial timestep [s]
 
         bool use_adaptive_timestep = false; ///< Enable adaptive timestep control
@@ -836,7 +836,7 @@ struct SimulationConfig {
         IntegrationMethod method = IntegrationMethod::TRAPEZOIDAL;
         ErrorEstimation error_est = ErrorEstimation::PHYSICAL;
 
-        // ngspice準拠のデフォルト値に緩和
+        // Relaxed to defaults that follow ngspice
         Real lte_abstol = 1e-6; ///< Local truncation error (absolute)
         Real lte_reltol = 1e-3; ///< Local truncation error (relative)
         Real trtol = 7.0;       ///< Truncation tolerance (ngspice TRTOL)
@@ -865,7 +865,7 @@ struct SimulationConfig {
         };
 
         SweepType sweep_type = SweepType::DEC;  ///< Sweep type (default: decade)
-        Real start_freq = 0.0;                  ///< Start frequency [Hz] (.ac 未指定時は 0)
+        Real start_freq = 0.0;                  ///< Start frequency [Hz] (0 when no .ac is given)
         Real stop_freq = 0.0;                   ///< Stop frequency [Hz]
         std::uint32_t num_points = 100;         ///< Number of frequency points
 

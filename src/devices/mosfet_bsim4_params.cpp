@@ -295,7 +295,7 @@ void BSIM4Params::compute_derived_params(Real temp) {
         spdlog::warn("BSIM4: Cannot calculate vbi (ndep or nsd <= 0), using default vbi = {:.3f}V", vbi);
     }
 
-    // Calculate other derived parameters (Cox) using model epsrox (high-k対応)
+    // Calculate other derived parameters (Cox) using model epsrox (for high-k dielectrics)
     if (toxe > 0.0) {
         const Real cox = epsrox * eps0 / toxe;  // Oxide capacitance per area [F/m²]
         spdlog::trace("BSIM4: Cox = epsrox*eps0/toxe = {:.6e} F/m² (epsrox={:.3f})", cox, epsrox);

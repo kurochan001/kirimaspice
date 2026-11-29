@@ -58,7 +58,7 @@ static bool is_backend_built(SolverBackend b) {
         case SolverBackend::KLU: return true;
         case SolverBackend::SUPERLU_DIST:
 #if defined(KIRIMASPICE_WITH_SUPERLUDIST) && (KIRIMASPICE_WITH_SUPERLUDIST)
-            // 実装・検出は将来対応
+            // Its implementation and detection are left for later
             return false;
 #else
             return false;

@@ -4,5 +4,5 @@
 // src/solvers/superlu_dist_solver.cpp
 #include "kirimaspice/solvers/superlu_dist_solver.hpp"
 
-// スケルトン（未実装）— 将来、3DトポロジやGPU検出を追加
+// A skeleton, not implemented; a 3D topology and GPU detection may be added later
 

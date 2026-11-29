@@ -148,11 +148,11 @@ int main() {
     std::cout << "=== Emitter Resistor Matrix Singularity Debug ===\n";
     std::cout << "Comparing working vs. failing configurations\n";
 
-    // Analyze working configuration (emitter直接接地)
+    // Analyze working configuration (emitter grounded directly)
     analyze_netlist("tests/integration/test_multi_device_working.cir",
                     "WORKING: Emitter directly grounded");
 
-    // Analyze failing configuration (emitter抵抗経由接地)
+    // Analyze failing configuration (emitter grounded through a resistor)
     analyze_netlist("tests/integration/test_multi_device.cir",
                     "FAILING: Emitter via resistor");
 

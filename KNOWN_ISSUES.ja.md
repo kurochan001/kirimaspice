@@ -319,7 +319,4 @@ ngspice について書いていることは、それぞれのマニュアルに
 - **大きいファイル。** 2000 行を超えるソースのファイルが 5 つあります。`src/parser/netlist_parser.cpp`
   （6509 行）、`tests/unit/test_parser.cpp`（4657 行）、`src/devices/bsim4_core.cpp`（3082 行）、
   `src/circuit/circuit_graph.cpp`（2135 行）、`tests/unit/test_bsim3.cpp`（2009 行）です。
-- **日本語のコメント。** `src/` と `include/` の 11 のファイルの 46 行に日本語があります。多いのは
-  `mosfet_bsim4_params.hpp`（19 行）と `mosfet_bsim3_params.hpp`（13 行）です。テストを含めると 17 の
-  ファイルの 56 行です。
 - **補助のディレクトリが 2 つあります。** `include/kirimaspice/util/` と `include/kirimaspice/utils/` です。

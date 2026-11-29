@@ -127,7 +127,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   1 か所になりました。
 - [ ] **コンパイラの警告**（S）。kirimaspice 自身のソースに 150 個あります
   （[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
-- [ ] **日本語のコメントを英語にする**（S）（[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
+- [x] **日本語のコメントを英語にする**（S）。`src/`、`include/`、`tests/`、`CMakeLists.txt` の分です。
 - [ ] **補助のディレクトリを 1 つにする**（S）。`util/` と `utils/` です
   （[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
 - [ ] **大きなファイルを分ける**（M）。まず `netlist_parser.cpp` です（[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。

@@ -138,7 +138,7 @@ TEST(TransientHighQ, AdaptiveBdf3StrictToleranceMatchesNgspiceReference) {
     TransientSolver solver(circuit, config);
     auto result = solver.solve(0.0, 1e-3, 100e-9);
     ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-    ASSERT_GT(result.timepoints.size(), 200u); // 厳しい設定ではステップ数が増加する
+    ASSERT_GT(result.timepoints.size(), 200u); // with strict settings the number of steps grows
 
     NodeId node_out = circuit.get_node_id("out");
     Real max_error = 0.0;

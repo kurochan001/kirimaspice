@@ -34,7 +34,7 @@ Rload out 0 1k
     cfg.transient.method = IntegrationMethod::GEAR2;
     cfg.transient.initial_step = 0.1e-9;
     cfg.transient.max_step = 1.0e-9;
-    // ngspice寄りに緩和（拒否連鎖を避ける）
+    // Relaxed towards ngspice (avoids a chain of rejected steps)
     cfg.transient.min_step = 1e-15;
     cfg.transient.trtol = 7.0;
     cfg.transient.lte_reltol = 1e-3;

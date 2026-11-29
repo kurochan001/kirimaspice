@@ -41,7 +41,7 @@ struct BSIM4Params {
     Real type = 1.0;
     Real version = 4.83;    ///< Declared BSIM4 version (4.8.3 default)
     //==========================================================================
-    // Process Parameters (デバイスプロセス依存パラメータ)
+    // Process Parameters
     //==========================================================================
 
     Real toxe = 3.0e-9;     ///< Electrical gate oxide thickness [m] (30Å default)
@@ -113,14 +113,14 @@ struct BSIM4Params {
     // Real theta0vb0 = 0.0;   ///< DIBL coefficient theta at Vbs=0 (derived) - NOW INSTANCE-SPECIFIC
     Real vbi = 0.7;         ///< Built-in voltage [V] (derived: Vtm0 * log(nsd * ndep / (ni * ni)))
 
-    // Quantum Correction Parameters (量子補正パラメータ - Coxeff calculation)
+    // Quantum Correction Parameters (Coxeff calculation)
     Real vtfbphi2 = 0.0;    ///< Vt*(Vfb+phi) for quantum correction [V] (derived)
     Real vtfbphi1 = 0.0;    ///< Field term of MOBMOD 2: 2 or 2.5 (TYPE VTH0 - VFB - phi) [V] (derived)
     Real epssub = 0.0;      ///< Substrate permittivity [F/m] (derived)
     Real coxp = 0.0;        ///< Physical oxide capacitance (toxp-based) [F/m²] (derived)
 
     //==========================================================================
-    // Threshold Voltage Parameters (しきい値電圧パラメータ)
+    // Threshold Voltage Parameters
     //==========================================================================
 
     Real vth0 = 0.7;        ///< Threshold voltage at Vbs=0, long/wide channel [V]
@@ -149,7 +149,7 @@ struct BSIM4Params {
     Real dvtp5 = 0.0;       ///< Sixth parameter for Vth adjustment [V]
 
     //==========================================================================
-    // Mobility Parameters (移動度パラメータ)
+    // Mobility Parameters
     //==========================================================================
 
     Real u0 = 0.067;        ///< Low-field mobility at tnom [m²/Vs] (NMOS default; see u0_given)
@@ -185,7 +185,7 @@ struct BSIM4Params {
     Real etab = -0.07;      ///< Body-bias coefficient of DIBL effect [V⁻¹]
 
     //==========================================================================
-    // Channel Length Modulation & DIBL Parameters (チャネル長変調・DIBLパラメータ)
+    // Channel Length Modulation & DIBL Parameters
     //==========================================================================
 
     Real pclm = 1.3;        ///< Channel length modulation parameter
@@ -205,7 +205,7 @@ struct BSIM4Params {
     Real beta0 = 0.0;       ///< Second parameter of channel length modulation
 
     //==========================================================================
-    // Temperature Parameters (温度依存性パラメータ)
+    // Temperature Parameters
     //==========================================================================
 
     Real tnom = 300.15;     ///< Parameter measurement temperature [K] (27°C)
@@ -222,7 +222,7 @@ struct BSIM4Params {
     // Note: 'at' and 'prt' are already defined in Process and Mobility sections
 
     //==========================================================================
-    // Gate Current (ゲート電流パラメータ - BSIM4新規)
+    // Gate Current Parameters (new in BSIM4)
     //==========================================================================
 
     Real igbmod = 0;        ///< Flag for gate-to-bulk tunneling current model
@@ -254,7 +254,7 @@ struct BSIM4Params {
     Real phieot = 0.7;      ///< Surface potential used with the eot model [V]
 
     //==========================================================================
-    // GIDL/GISL Parameters (ゲート誘起ドレイン漏れ電流 - BSIM4新規)
+    // GIDL/GISL Parameters (gate-induced drain leakage, new in BSIM4)
     //==========================================================================
 
     Real gidlmod = 0;       ///< Flag for GIDL model
@@ -276,7 +276,7 @@ struct BSIM4Params {
     Real idovvdsc = 1.0e-9;   ///< Clamp for Idov-Vds term in CV/Noise equations
 
     //==========================================================================
-    // STI Parameters (浅溝素子分離 - BSIM4新規)
+    // STI Parameters (shallow trench isolation, new in BSIM4)
     //==========================================================================
 
     Real saref = 1.0e-6;    ///< Reference distance between OD edge and poly [m]
@@ -302,7 +302,7 @@ struct BSIM4Params {
     Real lodeta0 = 1.0;     ///< Eta0 shift parameter for LOD
 
     //==========================================================================
-    // Well Proximity Effect (WPE) Parameters (ウェル近接効果 - BSIM4新規)
+    // Well Proximity Effect (WPE) Parameters (new in BSIM4)
     //==========================================================================
 
     Real web = 0.0;         ///< WPE width parameter [m]
@@ -314,7 +314,7 @@ struct BSIM4Params {
     Real wpemod = 0;        ///< Flag for WPE model
 
     //==========================================================================
-    // Gate Overlap Capacitance Parameters (ゲート重なり容量パラメータ)
+    // Gate Overlap Capacitance Parameters
     //==========================================================================
 
     Real cgso = 0.0;        ///< Gate-source overlap capacitance per width [F/m]
@@ -339,7 +339,7 @@ struct BSIM4Params {
     Real voffcv = 0.0;      ///< C-V lateral shift parameter [V]
 
     //==========================================================================
-    // Junction Diode Parameters (接合ダイオードパラメータ)
+    // Junction Diode Parameters
     //==========================================================================
 
     Real cjs = 5.0e-4;      ///< Source bottom junction capacitance per area [F/m²]
@@ -378,7 +378,7 @@ struct BSIM4Params {
     Real xtid = 3.0;        ///< Drain junction current temperature exponent
 
     //==========================================================================
-    // Asymmetric S/D Junction Diode Model (非対称S/D接合モデル - BSIM4拡張)
+    // Asymmetric S/D Junction Diode Model (a BSIM4 extension)
     //==========================================================================
 
     Real jtss = 0.0;        ///< Source bottom saturation current density [A/m²]
@@ -401,7 +401,7 @@ struct BSIM4Params {
     Real vtsswgd = 10.0;    ///< Drain gate-edge thermal voltage [V]
 
     //==========================================================================
-    // Noise Parameters (ノイズパラメータ)
+    // Noise Parameters
     //==========================================================================
 
     Real noia = 1.0e20;     ///< Noise parameter A [m⁻¹]
@@ -419,7 +419,7 @@ struct BSIM4Params {
     Real rnoib = 0.5164;    ///< Ratio of noib for saturation/linear
 
     //==========================================================================
-    // Layout-Dependent Parasitics (レイアウト依存寄生 - BSIM4拡張)
+    // Layout-Dependent Parasitics (a BSIM4 extension)
     //==========================================================================
 
     Real dmcg = 0.0;        ///< Distance from gate contact center to S/D contact [m]
@@ -432,7 +432,7 @@ struct BSIM4Params {
     Real ngcon = 1.0;       ///< Number of gate contacts
 
     //==========================================================================
-    // Geometry Scaling Parameters (幾何学的スケーリングパラメータ)
+    // Geometry Scaling Parameters
     //==========================================================================
 
     Real xl = 0.0;          ///< Length offset due to mask and etch [m]
@@ -457,7 +457,7 @@ struct BSIM4Params {
     Real wwlc = 0.0;        ///< Width reduction parameter for C-V [m²·m]
 
     //==========================================================================
-    // Instance Parameters (インスタンスパラメータ、デバイスごとに設定)
+    // Instance Parameters (set for each device)
     //==========================================================================
 
     Real w = 5.0e-6;        ///< Drawn channel width [m] (5µm default)
@@ -487,7 +487,7 @@ struct BSIM4Params {
     Real icvbs = 0.0;       ///< Initial Vbs for transient analysis [V]
 
     //==========================================================================
-    // Model Selection Flags (モデル選択フラグ)
+    // Model Selection Flags
     //==========================================================================
 
     int mobmod = 0;         ///< Mobility model selector (0/1/2)
@@ -507,7 +507,7 @@ struct BSIM4Params {
     int tempmod = 0;        ///< Temperature model selector
 
     //==========================================================================
-    // Numerical Control Parameters (数値制御パラメータ - KirimaSpice拡張)
+    // Numerical Control Parameters (a kirimaspice extension)
     //==========================================================================
 
 

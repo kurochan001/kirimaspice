@@ -27,7 +27,7 @@ SimulationMetrics simulate_metrics(IntegrationMethod method, Real timestep) {
     circuit.add_capacitor("C1", "vout", "0", 10e-6);
 
     SimulationConfig config;
-    config.transient.use_initial_conditions = true; // ステップ応答
+    config.transient.use_initial_conditions = true; // step response
     config.transient.use_adaptive_timestep = false;
     config.transient.method = method;
     config.transient.adaptive_order = false;

@@ -9,7 +9,8 @@
 
 namespace kirimaspice::solvers {
 
-/// SuperLU_DIST バックエンド（スケルトン）。未実装ビルドでは常に失敗を返す。
+/// The SuperLU_DIST backend (a skeleton). A build without its implementation always
+/// returns failure.
 class SuperLUDISTSolver final : public ISparseLinearSolver {
 public:
     bool analyze_and_factorize(const SparseMatrix&) override {

@@ -15,7 +15,7 @@ namespace kirimaspice::devices {
 /// Total: ~100 parameters
 struct BSIM3Params {
     //==========================================================================
-    // Process Parameters (デバイスプロセス依存パラメータ)
+    // Process Parameters
     //==========================================================================
 
     Real tox = 1.5e-8;      ///< Gate oxide thickness [m] (150Å default)
@@ -42,7 +42,7 @@ struct BSIM3Params {
     Real vbm = -3.0;        ///< Maximum Vbs [V]
 
     //==========================================================================
-    // Threshold Voltage Parameters (しきい値電圧パラメータ)
+    // Threshold Voltage Parameters
     //==========================================================================
 
     Real vth0 = 0.7;        ///< Threshold voltage at Vbs=0, long/wide channel [V]
@@ -62,7 +62,7 @@ struct BSIM3Params {
     Real dsub = 0.56;       ///< DIBL coefficient in linear region (alias for drout)
 
     //==========================================================================
-    // Mobility Parameters (移動度パラメータ)
+    // Mobility Parameters
     //==========================================================================
 
     Real u0 = 670.0;        ///< Low-field mobility at tnom [cm²/Vs]
@@ -79,7 +79,7 @@ struct BSIM3Params {
     Real etab = -0.07;      ///< Body-bias coefficient of DIBL effect [V⁻¹]
 
     //==========================================================================
-    // Channel Length Modulation Parameters (チャネル長変調パラメータ)
+    // Channel Length Modulation Parameters
     //==========================================================================
 
     Real pclm = 1.3;        ///< Channel length modulation parameter
@@ -96,7 +96,7 @@ struct BSIM3Params {
     Real b1 = 0.0;          ///< Abulk narrow width parameter [m]
 
     //==========================================================================
-    // Impact Ionization Parameters (衝突イオン化パラメータ)
+    // Impact Ionization Parameters
     //==========================================================================
 
     Real alpha0 = 0.0;      ///< First parameter of impact ionization current [m/V]
@@ -104,7 +104,7 @@ struct BSIM3Params {
     Real beta0 = 30.0;      ///< Substrate current parameter [V]
 
     //==========================================================================
-    // Gate Overlap Capacitance Parameters (ゲート重なり容量パラメータ)
+    // Gate Overlap Capacitance Parameters
     //==========================================================================
 
     Real cgso = 0.0;        ///< Gate-source overlap capacitance per width [F/m]
@@ -113,7 +113,7 @@ struct BSIM3Params {
     Real xpart = 0.0;       ///< Channel charge partitioning (0=50/50, 1=0/100)
 
     //==========================================================================
-    // Intrinsic Capacitance Parameters (内部容量パラメータ)
+    // Intrinsic Capacitance Parameters
     //==========================================================================
 
     Real cf = 0.0;          ///< Fringing field capacitance [F/m]
@@ -128,7 +128,7 @@ struct BSIM3Params {
     Real voffcv = 0.0;      ///< C-V lateral shift parameter [V]
 
     //==========================================================================
-    // Junction Diode Parameters (接合ダイオードパラメータ)
+    // Junction Diode Parameters
     //==========================================================================
 
     Real cj = 5.0e-4;       ///< Bottom junction capacitance per area [F/m²]
@@ -146,7 +146,7 @@ struct BSIM3Params {
     Real xti = 3.0;         ///< Junction current temperature exponent coefficient
 
     //==========================================================================
-    // Temperature Parameters (温度依存性パラメータ)
+    // Temperature Parameters
     //==========================================================================
 
     Real tnom = 300.15;     ///< Parameter measurement temperature [K] (27°C)
@@ -159,7 +159,7 @@ struct BSIM3Params {
     Real uc1 = -0.056;      ///< Temperature coefficient of uc [V⁻¹]
 
     //==========================================================================
-    // Noise Parameters (ノイズパラメータ)
+    // Noise Parameters
     //==========================================================================
 
     Real kf = 0.0;          ///< Flicker noise coefficient
@@ -171,7 +171,7 @@ struct BSIM3Params {
     Real em = 4.1e7;        ///< Saturation field [V/m]
 
     //==========================================================================
-    // Geometry Scaling Parameters (幾何学的スケーリングパラメータ)
+    // Geometry Scaling Parameters
     //==========================================================================
 
     Real lint = 0.0;        ///< Length offset for I-V model [m]
@@ -194,7 +194,7 @@ struct BSIM3Params {
     Real wwlc = 0.0;        ///< Width reduction parameter for C-V [m²·m]
 
     //==========================================================================
-    // Instance Parameters (インスタンスパラメータ、デバイスごとに設定)
+    // Instance Parameters (set for each device)
     //==========================================================================
 
     Real w = 5.0e-6;        ///< Drawn channel width [m] (5µm default)
@@ -211,7 +211,7 @@ struct BSIM3Params {
     Real icvbs = 0.0;       ///< Initial Vbs for transient analysis [V]
 
     //==========================================================================
-    // Binning Parameters (ビニング用パラメータ、先進的な用途)
+    // Binning Parameters (for advanced use)
     //==========================================================================
     // Note: Binning allows parameter variation with W/L
     // Format: parameter + "0" suffix (e.g., vth00, k10, u00)
