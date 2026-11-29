@@ -603,9 +603,25 @@ void CircuitGraph::add_diode(const std::string& name,
 void CircuitGraph::add_bjt(const std::string& name, const std::string& collector,
                            const std::string& base, const std::string& emitter, bool pnp,
                            const devices::BJTParams& p) {
-    const NodeId collector_id = add_node(collector);
+    // The terminals first, in this order, so that a transistor without RC
+    // and RE has the nodes it had
+    add_node(collector);
     const NodeId base_id = add_node(base);
-    const NodeId emitter_id = add_node(emitter);
+    add_node(emitter);
+    // RC and RE, as SPICE has them and as the JFET's RD and RS are built: the
+    // junctions sit between internal nodes, with a resistor from the
+    // collector and from the emitter to its node
+    std::string inner_collector = collector, inner_emitter = emitter;
+    if (p.rc > 0.0) {
+        inner_collector = name + "#collector";
+        add_resistor(name + "#rc", collector, inner_collector, p.rc);
+    }
+    if (p.re > 0.0) {
+        inner_emitter = name + "#emitter";
+        add_resistor(name + "#re", emitter, inner_emitter, p.re);
+    }
+    const NodeId collector_id = add_node(inner_collector);
+    const NodeId emitter_id = add_node(inner_emitter);
     const DeviceId id = next_device_id_++;
     std::shared_ptr<devices::Device> bjt;
     if (pnp) {

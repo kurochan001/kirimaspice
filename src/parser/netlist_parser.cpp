@@ -5410,6 +5410,15 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
         state.warned_card_names.insert("BJT " + type_or_model + ": fc limited").second) {
         spdlog::warn("BJT model {}: FC limited to {}", type_or_model, devices::kBjtMaxFc);
     }
+    // A negative RE or RC is not put in the circuit (CircuitGraph::add_bjt
+    // takes the positive ones) and is named, once per card
+    for (const auto& [what, value] :
+         {std::pair<const char*, Real>{"RE", params.re}, {"RC", params.rc}}) {
+        if (value < 0.0 &&
+            state.warned_card_names.insert("BJT " + type_or_model + ": negative " + what).second) {
+            spdlog::warn("BJT model {}: a negative {} is not used", type_or_model, what);
+        }
+    }
     state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params);
     spdlog::debug("Added BJT_{}: {} C={} B={} E={} Is={:.3e}A BF={:.1f} VAF={:.3g} IKF={:.3g}",
                   pnp ? "PNP" : "NPN", dev_name, collector, base, emitter, params.is,

@@ -26,9 +26,11 @@ enum class BJTPolarity { NPN, PNP };
 /// Vbe and Vbc for NPN, Veb and Vcb for PNP. The currents are then those that
 /// flow into the collector and the base of the NPN-like device.
 ///
-/// Not modelled (KNOWN_ISSUES): the series resistances RB, RE and RC (RB, RBM
-/// and IRB are read and give get_base_resistance), the substrate junction,
-/// XTF, VTF, ITF, PTF and XCJC.
+/// RE and RC are resistors outside the device, which CircuitGraph::add_bjt
+/// builds between the terminals and internal nodes. Not modelled
+/// (KNOWN_ISSUES): the series resistance RB (RB, RBM and IRB are read and
+/// give get_base_resistance), the substrate junction, XTF, VTF, ITF, PTF and
+/// XCJC.
 template <BJTPolarity Pol>
 class BJT : public Device {
 public:

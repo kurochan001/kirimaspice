@@ -18,6 +18,8 @@ bool set_bjt_parameter(BJTParams& p, const std::string& key, Real value) {
     else if (key == "rb") p.rb = value;
     else if (key == "rbm") p.rbm = value;
     else if (key == "irb") p.irb = value;
+    else if (key == "re") p.re = value;
+    else if (key == "rc") p.rc = value;
     else if (key == "ise") p.ise = value;
     else if (key == "ne") p.ne = value;
     else if (key == "isc") p.isc_leak = value;

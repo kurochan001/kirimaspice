@@ -103,7 +103,7 @@ document also lists differences not decided there.
 - **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`,
   `FC`, `XTI`, `EG`, `TNOM`, `KF` and `AF` only, and names the others in
   a warning; the bipolar
-  transistor does not read `RE`, `RC`, `CJS`, `XTF`, `VTF`, `ITF`, `PTF`
+  transistor does not read `CJS`, `XTF`, `VTF`, `ITF`, `PTF`
   and `XCJC`; the level-1 MOSFET has no capacitances and no bulk
   junctions.** Other parameters on the cards of these devices and of the
   MOSFET levels are named in a warning
@@ -142,8 +142,13 @@ document also lists differences not decided there.
   thermal voltage's; where ngspice-45.2 puts GMIN in the
   base current is not confirmed (to check, change V<sub>BE</sub> and
   V<sub>BC</sub> one at a time in such a run). RB, RBM and IRB give the base
-  resistance through an accessor, but that resistance is not stamped;
-  RE, RC, the substrate junction, XTF, VTF, ITF, PTF and XCJC are not
+  resistance through an accessor, but that resistance is not stamped, so
+  a card with RB, RE and RC has two of its three series resistances. A
+  negative RE or RC is named in a warning and not used, where ngspice-45.2
+  puts the negative resistance in the circuit (with RE=−1 it finds no
+  operating point for 0.75 V on the base and 5 V through 100 Ω to the
+  collector; run 2026-11-29). The
+  substrate junction, XTF, VTF, ITF, PTF and XCJC are not
   modelled. The transient integrates the
   voltage-dependent capacitances rather than the junction charges, and
   AC and transient omit the derivative of B-E charge by VBC. Temperature
@@ -159,7 +164,8 @@ document also lists differences not decided there.
   and `N`, a bipolar transistor `IS`, `BF`, `NF`, `BR`, `NR` and `VAF`, a
   level-1 MOSFET `VTO`, `KP`, `W` and `L`, and a JFET or a BSIM4 device
   has no rows. A diode's `RS` is the row of its internal resistor,
-  `<name>#rs`. A parameter whose value is 0 is named as not computed,
+  `<name>#rs`, and a bipolar transistor's `RE` and `RC` those of
+  `<name>#re` and `<name>#rc`. A parameter whose value is 0 is named as not computed,
   which leaves out a threshold `VTO` of 0; so are the FinFET's `NFIN`, a
   count, and `U0`, `TOX` and `VSAT` of BSIM3, which the device lists but
   does not set.

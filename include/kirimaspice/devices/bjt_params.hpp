@@ -29,6 +29,9 @@ struct BJTParams {
     Real beta_r = 1.0, nr = 1.0;
     Real vaf = 0.0, var = 0.0, ikf = 0.0, ikr = 0.0;
     Real rb = 0.0, rbm = 0.0, irb = 0.0;
+    /// RE and RC: resistors in series with the emitter and the collector,
+    /// which CircuitGraph::add_bjt builds when they are positive
+    Real re = 0.0, rc = 0.0;
     Real ise = 0.0, ne = 1.5;
     Real isc_leak = 0.0, nc = 2.0;  ///< SPICE's ISC and NC, the B-C leakage
     Real cje = 0.0, vje = 0.75, mje = 0.33;
@@ -41,7 +44,7 @@ struct BJTParams {
 };
 
 /// Set one parameter by its SPICE name in lower case (IS, BF, NF, BR, NR,
-/// VAF or VA, VAR or VB, IKF or IK, IKR, RB, RBM, IRB, ISE, NE, ISC, NC,
+/// VAF or VA, VAR or VB, IKF or IK, IKR, RB, RBM, IRB, RE, RC, ISE, NE, ISC, NC,
 /// CJE, VJE or PE, MJE or ME, CJC, VJC or PC, MJC or MC, FC, TF, TR, KF, AF,
 /// FF, XTI, XTB, EG and TNOM in degrees Celsius; N for NF on an element line)
 /// and say whether the name is one. The model card and the element line both
