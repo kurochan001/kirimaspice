@@ -2928,13 +2928,14 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
 //   TRIG <signal> VAL=<v> [TD=<t>] [RISE|FALL|CROSS=<n>|LAST]   (or TRIG AT=<t>)
 //     TARG <signal> VAL=<v> [TD=<t>] [RISE|FALL|CROSS=<n>|LAST] (or TARG AT=<t>)
 //   FIND <signal> AT=<t>
-//   FIND <signal> WHEN <signal>=<v> [RISE|FALL|CROSS=<n>|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]
-//   WHEN <signal>=<v> [RISE|FALL|CROSS=<n>|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]
+//   FIND <signal> WHEN <condition> [RISE|FALL|CROSS=<n>|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]
+//   WHEN <condition> [RISE|FALL|CROSS=<n>|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]
+//     with <condition> one of <signal>=<v> and <signal>=<signal>
 //   MAX|MIN|PP|AVG|RMS|INTEG <signal> [FROM=<t>] [TO=<t>]
 //   PARAM=<expression> of measures, parameters and functions
 // Keywords are read in either case, with or without blanks around "=". A
 // line of another analysis (SP, NOISE) or of a form not in this list
-// (DERIV, a signal on the right of WHEN, GOAL) is named in a warning and
+// (DERIV, GOAL) is named in a warning and
 // not evaluated: it is no error, as such a line was ignored before.
 static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state) {
     auto not_read = [&](const std::string& why) {
@@ -3095,7 +3096,10 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
         }
         return at.has_value() || has_value;
     };
-    // <signal>=<value> at words[i], then edges, TD, FROM and TO to the end
+    // <signal>=<value> or <signal>=<signal> at words[i], then edges, TD,
+    // FROM and TO to the end. The right side is a signal only when the
+    // whole of it has the form of one: an expression that holds a signal is
+    // not read.
     auto when = [&]() {
         if (i >= words.size()) {
             return false;
@@ -3105,12 +3109,26 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
             return false;
         }
         const std::string signal = words[i].substr(0, close + 1);
-        const auto value = number(words[i].substr(close + 2));
-        if (!is_signal(signal) || !value) {
+        const std::string right = words[i].substr(close + 2);
+        if (!is_signal(signal)) {
             return false;
         }
         measure.when_signal = signal;
-        measure.when_value = *value;
+        // One pair of parentheses that closes at the end, as v(a) or v(a,b)
+        const bool right_is_one_signal = is_signal(right) &&
+                                         std::count(right.begin(), right.end(), '(') == 1 &&
+                                         right.find(')') == right.size() - 1;
+        // A value first: what evaluates is a value, also a call that has
+        // the form of a signal, as if(...) or a .FUNC named vlim(...) in AC
+        if (const auto value = number(right)) {
+            measure.when_value = *value;
+        } else if (right_is_one_signal) {
+            // The two signals cross where their difference crosses 0
+            measure.when_against = right;
+            measure.when_value = 0.0;
+        } else {
+            return false;
+        }
         for (++i; i < words.size(); ++i) {
             const auto a = assignment(i);
             if (!a) {

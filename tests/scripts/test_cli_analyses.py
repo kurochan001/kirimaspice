@@ -289,6 +289,23 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(ac.splitlines(),
                          ["g = -6.0206", "m = 0.5", "bad failed: the analysis has no signal vxx(out)"])
 
+    def test_measure_when_of_two_signals_prints_where_they_cross(self):
+        # Beside the wave of the tests above, v(ref) falls in a straight
+        # line from 1.5 V to 0.5 V over the run: v(out) rises through it at
+        # 3.5/2200 s and falls through it at 6.5/1800 s. ngspice-45.2
+        # prints t1 = 1.59091e-03, t2 = 3.61111e-03 and f1 = 2.363636e+00
+        # (run on 2026-11-29)
+        result, plots = self.run_deck(
+            "t\nV1 in 0 PWL(0 0 1m 0 2m 4 3m 4 4m 0 5m 0)\nR1 in out 1k\nR2 out 0 1k\n"
+            "V2 ref 0 PWL(0 1.5 5m 0.5)\nR3 ref 0 1k\n"
+            ".tran 0.1m 5m 0 0.1m\n"
+            ".meas tran t1 when v(out)=v(ref)\n"
+            ".meas tran t2 when v(out)=v(ref) fall=1\n"
+            ".meas tran f1 find v(in) when v(out)=v(ref)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.split("=== Measurements for Transient Analysis ===\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(lines.splitlines(), ["t1 = 0.00159091", "t2 = 0.00361111", "f1 = 2.36364"])
+
     def test_measure_param_prints_its_value(self):
         # top = 2 V and w = 1.5 ms on the wave of the test above; a PARAM
         # is an expression of measures and parameters, printed with its

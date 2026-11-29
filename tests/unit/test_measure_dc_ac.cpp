@@ -125,6 +125,61 @@ TEST(MeasureDc, DividerOverASweep) {
     EXPECT_NEAR(value(r, "fw"), -0.5e-3, 1e-12);
 }
 
+// WHEN <signal>=<signal>, where the two cross. DC: v(out) = V1 / 2 meets
+// the 0.6 V of a second source at V1 = 1.2 V. AC: beside the low-pass a
+// high-pass of the same corner, f/fc times the low-pass in magnitude, so
+// the two meet at fc = 159.155 Hz; between the points 22 (158.489 Hz) and
+// 23 (199.526 Hz) of the sweep each signal is a straight line, which puts
+// the crossing of the two lines a little above fc. In AC the right side
+// takes the parts of a signal as the left side does; ngspice-45.2 reads
+// v(...) and i(...) there only (it takes i(v1)=i(v2)), and stops at
+// vdb(hp) with "Undefined parameter [vdb]" (run 2026-11-29). What
+// evaluates is a value, also where it looks like a part of a signal: a
+// call of if(...) or of a .FUNC whose name begins with v.
+TEST(MeasureDcAc, WhenTwoSignalsCross) {
+    const auto d = dc(std::string(kDivider) +
+                      "V2 ref 0 DC 0.6\nR3 ref 0 1k\n.dc V1 0 2 0.1\n"
+                      ".meas dc x when v(out)=v(ref)\n"
+                      ".meas dc up when v(out)=v(ref) rise=1\n"
+                      ".meas dc down when v(out)=v(ref) fall=1\n"
+                      ".meas dc at find v(in) when v(out)=v(ref)\n.end\n");
+    EXPECT_NEAR(value(d, "x"), 1.2, 1e-9);
+    EXPECT_NEAR(value(d, "up"), 1.2, 1e-9);
+    EXPECT_FALSE(d.at("down").success);
+    EXPECT_NEAR(value(d, "at"), 1.2, 1e-9);
+
+    const auto a =
+        ac("two filters\nV1 in 0 DC 0 AC 1\nR1 in lp 1k\nC1 lp 0 1u\nC2 in hp 1u\n"
+           "R2 hp 0 1k\n.ac dec 10 1 100k\n"
+           ".meas ac fdb when vdb(lp)=vdb(hp)\n"
+           ".meas ac fm when vm(lp)=vm(hp)\n"
+           ".meas ac g find vdb(lp) when vm(lp)=vm(hp)\n.end\n");
+    const auto lp = [](Real f) { return std::abs(low_pass(f)); };
+    const auto hp = [](Real f) { return f / kCorner * std::abs(low_pass(f)); };
+    const auto db = [](Real m) { return 20.0 * std::log10(m); };
+    const Real f0 = grid(22), f1 = grid(23);
+    // The difference of the two signals is a straight line too
+    const Real fdb = line_at(f0, db(lp(f0)) - db(hp(f0)), f1, db(lp(f1)) - db(hp(f1)), 0.0);
+    const Real fm = line_at(f0, lp(f0) - hp(f0), f1, lp(f1) - hp(f1), 0.0);
+    EXPECT_NEAR(value(a, "fdb"), fdb, 1e-6);
+    EXPECT_NEAR(value(a, "fm"), fm, 1e-6);
+    EXPECT_NEAR(fdb, kCorner, 1e-3 * kCorner);
+    EXPECT_NEAR(fm, kCorner, 1e-3 * kCorner);
+    // vdb(lp) on its own line at that frequency
+    EXPECT_NEAR(value(a, "g"), db(lp(f0)) + (db(lp(f1)) - db(lp(f0))) * (fm - f0) / (f1 - f0),
+                1e-6);
+
+    const auto f =
+        ac("low-pass\n.func vlim(x) {x-3}\nV1 in 0 DC 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n"
+           ".ac dec 10 1 100k\n"
+           ".meas ac plain when vdb(out)=-3\n"
+           ".meas ac chosen when vdb(out)=if(1,-3,-6)\n"
+           ".meas ac called when vdb(out)=vlim(0)\n.end\n");
+    EXPECT_NEAR(value(f, "plain"), 158.780, 1e-3);
+    EXPECT_NEAR(value(f, "chosen"), value(f, "plain"), 1e-12);
+    EXPECT_NEAR(value(f, "called"), value(f, "plain"), 1e-12);
+}
+
 // The points of a sweep that falls, or of a nested sweep, are no waveform
 // over one rising x: each measure fails and says why. ngspice-45.2 measures
 // both over the points in their order (run 2026-11-28).

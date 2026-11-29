@@ -210,6 +210,12 @@ struct MeasureConfig {
     /// the crossing is that of `signal`.
     std::string when_signal;
 
+    /// The signal on the right of WHEN <signal>=<signal>: the two cross
+    /// where their difference, the left one less this one, crosses
+    /// when_value, which is 0 for such a line, and RISE and FALL are those
+    /// of the difference. Empty for WHEN <signal>=<value>.
+    std::string when_against;
+
     /// An occurrence of this value is the last crossing (RISE=LAST)
     static constexpr int kLastOccurrence = -1;
 

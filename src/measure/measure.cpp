@@ -285,6 +285,22 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
     auto no_signal = [&]() {
         return MeasureResult::failure_result(config.name, "the analysis has no signal " + missing);
     };
+    // The waveform whose crossing WHEN takes: its signal, less the signal on
+    // its right when it has one (MeasureConfig::when_against)
+    auto when_wave = [&]() -> std::optional<std::vector<Real>> {
+        auto y = wave(config.when_signal.empty() ? config.signal : config.when_signal);
+        if (!y || config.when_against.empty()) {
+            return y;
+        }
+        const auto against = wave(config.when_against);
+        if (!against) {
+            return std::nullopt;
+        }
+        for (std::size_t i = 0; i < y->size(); ++i) {
+            (*y)[i] -= (*against)[i];
+        }
+        return y;
+    };
     // The x of TRIG or TARG: AT=<x>, or a crossing of its signal from TD on
     auto point = [&](const std::optional<Real>& at, const std::string& signal, Real value,
                      MeasureEdge edge, int occurrence, Real td) -> std::optional<Real> {
@@ -324,7 +340,7 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
                 break;  // FIND <signal> AT=<x> reads one signal, below
             }
             // FIND <signal> WHEN <signal>=<value>: the signal at the crossing
-            const auto y = wave(config.when_signal.empty() ? config.signal : config.when_signal);
+            const auto y = when_wave();
             if (!y) {
                 return no_signal();
             }
@@ -352,9 +368,8 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
             break;
     }
 
-    // The measures of one signal; that of WHEN is the one it names
-    const bool own_signal = config.type == MeasureType::WHEN && !config.when_signal.empty();
-    const auto y = wave(own_signal ? config.when_signal : config.signal);
+    // The measures of one waveform; that of WHEN is the one it names
+    const auto y = config.type == MeasureType::WHEN ? when_wave() : wave(config.signal);
     if (!y) {
         return no_signal();
     }

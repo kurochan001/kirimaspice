@@ -67,7 +67,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`, `MAX`, `MIN`,
   `PP`, `AVG`, `RMS`, `INTEG` and `PARAM` are printed as ngspice-45.2
   prints them; a `PARAM` names the measures of its own analysis only.
-  `DERIV` and a signal on the right of `WHEN` are named in a
+  `WHEN <signal>=<signal>` is where the two cross; in AC its right side
+  takes `vdb(...)` and the other parts, which ngspice-45.2 does not read.
+  `DERIV` is named in a
   warning and not evaluated, and the measures of a DC sweep that falls or
   is nested fail, where ngspice-45.2 measures the points in their order.
   The values come from

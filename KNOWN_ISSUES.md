@@ -155,9 +155,13 @@ document also lists differences not decided there.
   second is named in a warning).** `.TITLE` and unknown
   directives are ignored with a warning.
 - **`.MEASURE` is evaluated in part of its forms.** `DERIV`
-  (which ngspice-45.2 rejects too), a signal on the right of `WHEN` and
+  (which ngspice-45.2 rejects too) and
   `GOAL` are named in a warning and not evaluated, and so are the measures
-  of analyses other than the transient, the DC sweep and AC. A `PARAM`
+  of analyses other than the transient, the DC sweep and AC. On the right
+  of `WHEN`, a signal is read and an expression that holds one is not; in
+  AC the signal may be a part (`when vdb(a)=vdb(b)`), where ngspice-45.2
+  reads `v(...)` and `i(...)` only and stops with `Undefined parameter
+  [vdb]` (run on 2026-11-29). A `PARAM`
   names the measures of its own analysis: one that names a measure of
   another analysis fails (what ngspice-45.2 does there is not confirmed;
   its batch mode did not run two analyses of one deck). The `meas`

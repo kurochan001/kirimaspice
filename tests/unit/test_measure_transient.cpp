@@ -397,6 +397,52 @@ TEST(MeasureTransient, LinesThatAreNotEvaluatedAreNamed) {
     }
 }
 
+// WHEN <signal>=<signal>: where the two cross. Beside the wave, v(ref)
+// falls in a straight line from 1.5 V to 0.5 V over the 5 ms. v(out) rises
+// through it where 2000 (t - 1 ms) = 1.5 - 200 t, at t = 3.5/2200 s, and
+// falls through it where 8 - 2000 t = 1.5 - 200 t, at t = 6.5/1800 s; the
+// corners of both lie on the time grid, so the straight lines between the
+// points give these to rounding. RISE and FALL are those of the left signal
+// less the right one. ngspice-45.2 prints 1.59091e-03 and 3.61111e-03, and
+// for v(in) at them 2.363636e+00 and 1.555556e+00 (run 2026-11-29).
+TEST(MeasureTransient, WhenTwoSignalsCross) {
+    const std::string circuit = std::string(kWave) + "V2 ref 0 PWL(0 1.5 5m 0.5)\nR3 ref 0 1k\n";
+    const auto r =
+        run(".meas tran t1 when v(out)=v(ref)\n"
+            ".meas tran t2 when v(out)=v(ref) fall=1\n"
+            ".meas tran t3 when v(out)=v(ref) cross=2\n"
+            ".meas tran t4 when v(out)=v(ref) cross=last\n"
+            ".meas tran t5 when v(ref)=v(out) rise=1\n"
+            ".meas tran t6 when v(out)=v(ref) td=3m\n"
+            ".meas tran t7 when v(out)=v(ref) from=3m to=5m\n"
+            ".meas tran t8 when v(out)=v(ref) rise=2\n"
+            ".meas tran f1 find v(in) when v(out)=v(ref)\n"
+            ".meas tran f2 find v(in) when v(out)=v(ref) fall=1\n"
+            ".meas tran gone when v(out)=v(nowhere)\n"
+            ".meas tran sum when v(out)=v(ref)/2\n",
+            circuit);
+    const Real up = 3.5 / 2200.0, down = 6.5 / 1800.0;
+    EXPECT_NEAR(value(r, "t1"), up, 1e-12);
+    for (const char* name : {"t2", "t3", "t4", "t5", "t6", "t7"}) {
+        EXPECT_NEAR(value(r, name), down, 1e-12) << name;
+    }
+    // v(in) is twice v(out), on its ramps 4000 V/s
+    EXPECT_NEAR(value(r, "f1"), 4000.0 * (up - 1e-3), 1e-9);
+    EXPECT_NEAR(value(r, "f2"), 4.0 - 4000.0 * (down - 3e-3), 1e-9);
+    // v(out) rises through v(ref) once
+    EXPECT_FALSE(r.by_name.at("t8").success);
+    // A signal the analysis does not have fails the measure by its name
+    EXPECT_FALSE(r.by_name.at("gone").success);
+    EXPECT_NE(r.by_name.at("gone").error_message.find("v(nowhere)"), std::string::npos)
+        << r.by_name.at("gone").error_message;
+    // An expression that holds a signal is not a signal: the line is named
+    // in a warning and not evaluated
+    EXPECT_EQ(r.by_name.count("sum"), 0u);
+    EXPECT_NE(r.warnings.find(".meas tran sum when v(out)=v(ref)/2 is not evaluated"),
+              std::string::npos)
+        << r.warnings;
+}
+
 // An RC step, 1 kohm and 1 uF: the output crosses half of the step
 // tau ln 2 = 0.693147 ms after the input (ngspice-45.2: 6.931486e-04, run
 // 2026-11-28). The fixed step of 10 us leaves 6.92693e-04 here, 6.6e-4 of

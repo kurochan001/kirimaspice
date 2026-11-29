@@ -248,7 +248,8 @@ the other measures of its analysis and of parameters; the
 [Reference Manual](REFERENCE_MANUAL.md#directives) has their arguments. The
 values come from the points of the run, so they are as fine as its
 `tstep`, the step of its sweep or its points per decade. A value may be a parameter or an expression of parameters
-(`VAL={half}`, `AT='tmid'`), and the `meas` command of a `.control` block
+(`VAL={half}`, `AT='tmid'`), `WHEN v(a)=v(b)` is where two signals cross,
+and the `meas` command of a `.control` block
 is read in the same way. A measure that cannot be evaluated is printed as
 `<name> failed: <reason>`, and a `.MEASURE` line of another analysis or
 form is named in a warning.
