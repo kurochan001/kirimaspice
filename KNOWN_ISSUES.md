@@ -122,8 +122,14 @@ document also lists differences not decided there.
   A negative `KF` of the diode is named in a warning and not used;
   ngspice-45.2 takes it and gives NaN for the flicker noise and for the
   spectrum (run 2026-11-29).
-  Level 3 accepts `LAMBDA`, `CJ`,
-  `CJSW` and `MJSW` without a warning and does not use them. Its `RD` and
+  Level 3 names `LAMBDA` and the bulk junction capacitances, `CBD`,
+  `CBS`, `CJ`, `CJSW`, `MJ`, `MJSW` and `PB`, in a warning and does not use
+  them: `LAMBDA` is no parameter of ngspice-45.2's level 3 either
+  ("unrecognized parameter", run 2026-11-29), and no stamp reads the
+  junction capacitances. Of level 3's capacitances the AC analysis has
+  the overlaps `CGSO`, `CGDO` and `CGBO` only, not the intrinsic gate
+  capacitance of `TOX`, and the transient has none (runs with and without
+  each name, 2026-11-29). Its `RD` and
   `RS` are in the circuit when positive; a negative one is named in a
   warning and not used, where ngspice-45.2 puts the negative resistance in
   (−5.5896072e-04 A for `RD=-100` at 0.5 V on the drain and 5 V on the

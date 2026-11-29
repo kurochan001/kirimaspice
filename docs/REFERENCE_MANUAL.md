@@ -433,8 +433,10 @@ ETA, KAPPA, DELTA and NFS; PHI, GAMMA and VTO that the card does not give
 follow from NSUB (and TPG, NSS). As in SPICE, RD and RS of a level 3
 card, when positive, lie between the drain and the source and the
 internal nodes `<name>#drain` and `<name>#source`, where the channel is.
-LAMBDA, CJ, CJSW and MJSW are
-accepted on a level 3 card without a warning and not used. The parameter
+LAMBDA and the bulk junction capacitances CBD, CBS, CJ, CJSW, MJ, MJSW
+and PB on a level 3 card are named in a warning and not used; of its
+capacitances, the AC analysis has the overlaps CGSO, CGDO and CGBO
+([known issues](../KNOWN_ISSUES.md#netlist-input)). The parameter
 lists are in `parse_mosfet_device` in `src/parser/netlist_parser.cpp`, and
 for BSIM4 in `bsim4_params_from_model` in
 `src/devices/mosfet_bsim4_params.cpp`. Levels 10, 11, 12, 20 and 21 start

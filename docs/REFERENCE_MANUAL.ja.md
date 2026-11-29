@@ -350,7 +350,9 @@ ngspice と同じ方法で読みます。その端子に 0 V の電源 `v_<名�
 VMAX、ETA、KAPPA、DELTA、NFS で計算します。カードにない PHI、GAMMA、VTO は NSUB（と TPG、NSS）から
 求めます。SPICE と同じく、レベル 3 のカードの RD と RS は、正の値のとき、ドレイン・ソースと内部ノード
 `<名前>#drain`・`<名前>#source` の間に入り、チャネルは内部ノードの側にあります。
-LAMBDA、CJ、CJSW、MJSW は、レベル 3 のカードにあっても警告なしに受け付け、使いません。
+レベル 3 のカードの LAMBDA と、バルクの接合容量の CBD、CBS、CJ、CJSW、MJ、MJSW、PB は、警告で名指しして
+使いません。レベル 3 の容量のうち、AC 解析に入るのは重なり容量の CGSO、CGDO、CGBO です
+（[既知の問題](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 パラメーターの一覧は `src/parser/netlist_parser.cpp` の `parse_mosfet_device` に、BSIM4 では
 `src/devices/mosfet_bsim4_params.cpp` の `bsim4_params_from_model` にあります。レベル 10、11、12、20、21 は、
 デバイス自身の（その極性の）既定値から始め、カードの、次に素子の行のパラメーターを名前で受け取ります。

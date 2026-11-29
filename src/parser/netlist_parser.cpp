@@ -5780,6 +5780,18 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         level3_params.l = l;
         warn_negative_series_resistances(state, "MOSFET model " + type_or_model + " (level 3)",
                                          {{"RD", level3_params.rd}, {"RS", level3_params.rs}});
+        // The names the card may give and no analysis uses: LAMBDA, which is
+        // no parameter of SPICE's level 3, and those of the bulk junction
+        // capacitances, CBD, CBS, CJ, CJSW, MJ, MJSW and PB, which no stamp
+        // reads (the AC stamp has the overlap capacitances CGSO, CGDO and
+        // CGBO, the transient's none)
+        std::vector<std::string> unused;
+        for (const char* name : {"lambda", "cbd", "cbs", "cj", "cjsw", "mj", "mjsw", "pb"}) {
+            if (model.params.count(name)) {
+                unused.push_back(name);
+            }
+        }
+        warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 3)", unused);
 
         // Level 3: use bulk node determined earlier (4-terminal or 3-terminal)
         if (mosfet_type == "LEVEL3_N") {
