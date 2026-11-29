@@ -322,7 +322,7 @@ at that line. An instance parameter overrides the model's.
 
 | Element | Parameters (default) |
 | --- | --- |
-| `D` | `IS` (1e-14 A), `N` (1), `CJO` or `CJ0` (0), `VJ` or `PB` (1 V), `M` or `MJ` (0.5), `RS` (0 Ω), `TT` (0 s), `BV` (none), `IBV` (1 mA), the defaults of ngspice-47; `FC` (0.5, below 1), `XTI` (3), `EG` (1.11 eV), `TNOM` (27 °C), the defaults of ngspice-45.2 (run 2026-11-29); `IS` and `N` also on the element line; other names, on the card or the line, are named in a warning and not used (`KF` and `AF` among them) |
+| `D` | `IS` (1e-14 A), `N` (1), `CJO` or `CJ0` (0), `VJ` or `PB` (1 V), `M` or `MJ` (0.5), `RS` (0 Ω), `TT` (0 s), `BV` (none), `IBV` (1 mA), the defaults of ngspice-47; `FC` (0.5, below 1), `XTI` (3), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), the defaults of ngspice-45.2 (run 2026-11-29); `IS` and `N` also on the element line; other names, on the card or the line, are named in a warning and not used |
 | `Q` | `IS` (1e-14 A), `BF` (100), `NF` or `N` on the instance (1), `BR` (1), `NR` (1), `VAF` or `VA` (∞), `VAR` or `VB` (∞), `IKF` or `IK` (∞), `IKR` (∞), `RB`, `RBM`, `IRB` (0), `ISE` (0), `NE` (1.5), `ISC` (0), `NC` (2), `CJE` (0), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33), `CJC` (0), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33), `TF`, `TR` (0), `XTI` (3), `XTB` (0), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), `FF` (1); the card first, then the element line |
 | `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), noise `KF` (0), `AF` (1), `EF` (1); other names, on the card or the line (`M=` among them), are named in a warning. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
 | `J` | `NJF` or `PJF`, ngspice's level 1 (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` = 1 only; the others are named in a warning and not used ([known issues](../KNOWN_ISSUES.md#device-models)) |
@@ -351,7 +351,9 @@ at that line. An instance parameter overrides the model's.
   the reverse current grows by e every N·Vt below it. The junction
   capacitance is `CJO`·(1 − V/`VJ`)<sup>−`M`</sup> below `FC`·`VJ`, and
   from there on the straight line that leaves that curve with its slope;
-  an `FC` from 1 on is an error.
+  an `FC` from 1 on is an error. The noise sources are the shot noise
+  2q·|I| and the flicker noise `KF`·|I|<sup>`AF`</sup>/f, with I the
+  current through the junction and its GMIN, in either direction.
 - With temperature, the bipolar transistor scales IS, BF, BR, ISE and ISC
   by SPICE's Gummel–Poon laws with `XTI`, `XTB` and `EG`; its junction
   potentials and capacitances do not change

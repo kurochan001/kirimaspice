@@ -348,12 +348,10 @@ void Diode::stamp_ac(ComplexMNASystem& sys, Real omega,
 
 std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution,
                                                     Real frequency) const {
-    // SPICE's diode: shot noise 2 q |Id| [A^2/Hz], a current source across
-    // the junction, at every current, reverse ones too. Id is the current
-    // the stamps take: the junction's, with its breakdown, and that of the
-    // GMIN in parallel with it.
-    (void)frequency;  // white
-
+    // SPICE's diode: shot noise 2 q |Id| and flicker noise KF |Id|^AF / f
+    // [A^2/Hz], current sources across the junction, at every current,
+    // reverse ones too. Id is the current the stamps take: the junction's,
+    // with its breakdown, and that of the GMIN in parallel with it.
     const NodeId anode_node = nodes_[0];
     const NodeId cathode_node = nodes_[1];
     const Real v_anode = (anode_node == NODE_GND) ? 0.0 : dc_solution[anode_node - 1];
@@ -364,6 +362,10 @@ std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution
     std::vector<NoiseSource> sources;
     sources.push_back(
         {name_ + "_shot", anode_node, cathode_node, 2.0 * q_electron * current, true});
+    if (kf_ > 0.0 && frequency > 0.0) {
+        sources.push_back({name_ + "_flicker", anode_node, cathode_node,
+                           core::flicker_noise_simple_sq(current, kf_, af_, 1.0, frequency), true});
+    }
     return sources;
 }
 
@@ -522,6 +524,10 @@ std::optional<Real> Diode::get_parameter(const std::string& param_name) const {
         return ibv_;
     } else if (param_name == "FC" || param_name == "fc") {
         return fc_;
+    } else if (param_name == "KF" || param_name == "kf") {
+        return kf_;
+    } else if (param_name == "AF" || param_name == "af") {
+        return af_;
     }
     return std::nullopt;  // Parameter not found
 }
@@ -533,6 +539,18 @@ bool Diode::set_parameter(const std::string& param_name, Real value) {
             return false;
         }
         tt_ = value;
+        return true;
+    }
+    if (param_name == "KF" || param_name == "kf") {
+        if (value < 0.0) {
+            spdlog::warn("Diode {}: KF must be non-negative (got {}), not updated", name_, value);
+            return false;
+        }
+        kf_ = value;
+        return true;
+    }
+    if (param_name == "AF" || param_name == "af") {
+        af_ = value;
         return true;
     }
     if (param_name == "FC" || param_name == "fc") {

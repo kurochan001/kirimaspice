@@ -115,8 +115,8 @@ commit.
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **The level-1 MOSFET's capacitances and bulk junctions** (M)
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
-- [ ] **The diode's remaining parameters** (S): FC, KF, AF, TNOM, EG, XTI
-  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **The diode's remaining parameters** (S): `FC`, `KF`, `AF`, `TNOM`,
+  `EG` and `XTI` are read from the card, with the values of ngspice-45.2.
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
   Implemented in `57a155a` and covered by the inverter-chain regression enabled in `6b334da`.
 - [ ] **BSIM4 intrinsic capacitance for `CAPMOD=0` and `1`, and source

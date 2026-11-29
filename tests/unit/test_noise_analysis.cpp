@@ -953,3 +953,55 @@ TEST(NoiseAnalysisTest, DiodeShotNoiseInReverseBias) {
                     1e-5 * 1.287481e-08);
     }
 }
+
+TEST(NoiseAnalysisTest, DiodeFlickerNoiseFromKfAndAf) {
+    // SPICE's diode has the flicker noise KF |Id|^AF / f beside its shot
+    // noise. ngspice-45.2 (run 2026-11-29), in V/sqrt(Hz) at v(a) at 1, 10
+    // and 100 Hz:
+    //   5 V through 10 kohm into IS=1e-14 KF=1e-12 AF=1.5, Id = 4.366321e-04 A:
+    //     onoise_d1_1overf 1.778759e-07, 5.624930e-08, 1.778759e-08
+    //     onoise_d1_id     6.965598e-10
+    //     onoise_spectrum  1.778773e-07, 5.625366e-08, 1.780139e-08
+    //   -5 V into IS=1e-9 KF=1e-6 AF=1.5, Id = -1.005e-09 A:
+    //     onoise_d1_1overf 1.784944e-06, 5.644487e-07, 1.784944e-07
+    // By hand the first is sqrt(1e-12 x (4.366321e-04)^1.5 / f) / (1e-4 S + gd)
+    // with gd = 1.688125e-02 S, and the reverse one sqrt(1e-6 x (1.005e-09)^1.5 / f)
+    // x 10 kohm: the magnitude of the current, as in the shot noise.
+    // The forward values are 2.9e-5 (flicker, spectrum) and 5.9e-5 (shot)
+    // below ngspice-45.2's and are checked within 1e-4: the operating point
+    // this program stops at is 3.2 uV above the exact one (0.6336879 V for
+    // 0.6336847 V), which raises gd by 1.2e-4 and Id with it; by hand these
+    // two give the differences.
+    const double f[] = {1.0, 10.0, 100.0};
+    const NoiseResult forward = diode_noise("5", ".model DM D IS=1e-14 KF=1e-12 AF=1.5");
+    ASSERT_EQ(forward.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(forward.frequency_points.size(), 3u);
+    ASSERT_TRUE(forward.contributions.count("D1_flicker"));
+    const double spectrum[] = {1.778773e-07, 5.625366e-08, 1.780139e-08};
+    for (size_t i = 0; i < 3; ++i) {
+        SCOPED_TRACE(f[i]);
+        const double flicker = 1.778759e-07 / std::sqrt(f[i]);
+        EXPECT_NEAR(std::sqrt(forward.contributions.at("D1_flicker")[i]), flicker, 1e-4 * flicker);
+        EXPECT_NEAR(std::sqrt(forward.contributions.at("D1_shot")[i]), 6.965598e-10,
+                    1e-4 * 6.965598e-10);
+        EXPECT_NEAR(forward.output_noise[i], spectrum[i], 1e-4 * spectrum[i]);
+    }
+
+    const NoiseResult reverse = diode_noise("-5", ".model DM D IS=1e-9 KF=1e-6 AF=1.5");
+    ASSERT_EQ(reverse.status, ConvergenceStatus::SUCCESS);
+    ASSERT_TRUE(reverse.contributions.count("D1_flicker"));
+    for (size_t i = 0; i < 3; ++i) {
+        SCOPED_TRACE(f[i]);
+        const double flicker = 1.784944e-06 / std::sqrt(f[i]);
+        EXPECT_NEAR(std::sqrt(reverse.contributions.at("D1_flicker")[i]), flicker, 1e-5 * flicker);
+    }
+
+    // No KF, no flicker source; AF alone is 1
+    const NoiseResult plain = diode_noise("5", ".model DM D IS=1e-14");
+    EXPECT_FALSE(plain.contributions.count("D1_flicker"));
+    const NoiseResult af1 = diode_noise("5", ".model DM D IS=1e-14 KF=1e-12");
+    ASSERT_TRUE(af1.contributions.count("D1_flicker"));
+    // KF Id / f in place of KF Id^1.5 / f: the ratio is Id^-0.5
+    EXPECT_NEAR(af1.contributions.at("D1_flicker")[0] / forward.contributions.at("D1_flicker")[0],
+                1.0 / std::sqrt(4.366321e-04), 1e-3 / std::sqrt(4.366321e-04));
+}

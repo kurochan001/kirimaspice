@@ -106,7 +106,7 @@ public:
     Real get_capacitance(Real voltage) const;
     bool has_capacitance() const { return cj0_ > 0.0 || tt_ > 0.0; }
 
-    /// Noise analysis: shot noise
+    /// Noise analysis: shot noise 2 q |Id| and flicker noise KF |Id|^AF / f
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                 Real frequency) const override;
 
@@ -142,6 +142,8 @@ private:
     Real bv_ = 0.0;     // Reverse breakdown voltage [V]; 0 for none
     Real ibv_ = 1e-3;   // Current at the breakdown voltage [A]
     Real fc_ = 0.5;     // FC: the depletion capacitance is a straight line from FC VJ on
+    Real kf_ = 0.0;     // KF and AF: the flicker noise KF |Id|^AF / f
+    Real af_ = 1.0;
 
     /// The junction's own conductance, and the breakdown current
     /// -IBV exp(-(BV + V)/(N Vt)) with its conductance (SPICE's diode)

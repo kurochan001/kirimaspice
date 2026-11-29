@@ -4712,10 +4712,11 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     // Diode: D<name> <anode> <cathode> [model_name] [is=<value> n=<value>]
     // The card gives IS, N, CJO (or CJ0), VJ (or PB) and M (or MJ), with the
     // defaults of ngspice-47 (1e-14 A, 1, 0, 1 V, 0.5), RS, TT, BV and IBV,
-    // and, with the defaults of ngspice-45.2 (run 2026-11-29), FC (0.5) and
+    // and, with the defaults of ngspice-45.2 (run 2026-11-29), FC (0.5),
     // XTI, EG and TNOM (in degrees Celsius) of the temperature laws (3,
-    // 1.11 eV, 27); the element line may give IS and N. Every other name is
-    // not used and is named in a warning.
+    // 1.11 eV, 27), and KF and AF of the flicker noise (0, 1); the element
+    // line may give IS and N. Every other name is not used and is named in a
+    // warning.
     if (tokens.size() < 3) {
         throw ParseError("Invalid diode syntax: D<name> <anode> <cathode> [model | parameters]", state.line_number);
     }
@@ -4735,6 +4736,8 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     Real xti = 3.0;  // IS(T): the exponent of T/TNOM
     Real eg = 1.11;  // IS(T): the energy gap [eV]
     Real tnom = 300.15;  // the temperature of the card's values [K], 27 C
+    Real kf = 0.0;   // flicker noise KF |Id|^AF / f
+    Real af = 1.0;
 
     // Check if tokens[3] is a model reference
     size_t param_start = 3;
@@ -4771,6 +4774,8 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
                     else if (key == "xti") xti = value;
                     else if (key == "eg") eg = value;
                     else if (key == "tnom") tnom = core::celsius_to_kelvin(value);
+                    else if (key == "kf") kf = value;
+                    else if (key == "af") af = value;
                     else unused.push_back(key);
                 }
                 warn_unused_card_names(state, "Diode model " + potential_model, unused);
@@ -4834,6 +4839,8 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
         diode->set_parameter("ibv", ibv);
     }
     diode->set_parameter("fc", fc);
+    diode->set_parameter("kf", kf);
+    diode->set_parameter("af", af);
     spdlog::debug("Added diode: {} {} {} Is={:.3e}A N={:.3f} Cj0={:.3e}F Vj={:.3f}V M={:.3f}",
                   dev_name, anode, cathode, is, n, cj0, vj, m);
 }

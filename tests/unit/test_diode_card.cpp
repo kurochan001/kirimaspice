@@ -9,7 +9,8 @@
 // A name the diode does not use is named in a warning.
 // The card also gives FC, where the capacitance leaves that curve for a
 // straight line, and XTI, EG and TNOM of the temperature laws
-// (ngspice-45.2, run 2026-11-29).
+// (ngspice-45.2, run 2026-11-29). KF and AF, of the flicker noise, are
+// checked in test_noise_analysis.cpp.
 
 #include <gtest/gtest.h>
 
@@ -324,7 +325,7 @@ TEST(DiodeCard, NamesTheDiodeReadsAreNotWarned) {
     parser.parse_string(
         "t\nV1 a 0 1\nD1 a 0 DM\n"
         ".model DM D IS=1e-14 N=1 CJO=1p VJ=1 M=0.5 RS=1 TT=1n BV=5 IBV=1m "
-        "FC=0.4 XTI=2 EG=0.69 TNOM=50\n.end\n");
+        "FC=0.4 XTI=2 EG=0.69 TNOM=50 KF=1e-16 AF=1.2\n.end\n");
     spdlog::set_default_logger(previous);
     EXPECT_EQ(captured.str().find("is not used"), std::string::npos) << captured.str();
 }

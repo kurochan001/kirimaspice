@@ -101,8 +101,8 @@ document also lists differences not decided there.
   ngspice-45.2 numbers them alike is not confirmed (its two probes in the
   run of 2026-11-28 were on one node).
 - **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`,
-  `FC`, `XTI`, `EG` and `TNOM` only, not `KF`, `AF` and the others, which
-  it names in a warning; the bipolar
+  `FC`, `XTI`, `EG`, `TNOM`, `KF` and `AF` only, and names the others in
+  a warning; the bipolar
   transistor does not read `RE`, `RC`, `CJS`, `XTF`, `VTF`, `ITF`, `PTF`,
   `XCJC` and `FC`; the level-1 MOSFET has no capacitances and no bulk
   junctions.** Other parameters on the cards of these devices and of the
