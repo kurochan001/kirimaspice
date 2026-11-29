@@ -5,6 +5,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include <optional>
 
@@ -12,9 +13,9 @@ namespace kirimaspice::devices {
 
 /// Inductor: Linear 2-terminal dynamic device
 /// V = L * dI/dt
-/// Backward Euler companion model (Norton equivalent):
-/// I = G_eq * V + I_eq
-/// where G_eq = Δt/L, I_eq = I_prev + Δt/L * V_prev
+/// In a transient its companion over a time step is the Norton form
+/// I = G_eq * V + I_eq, by the transient's method
+/// (device_utils::inductor_companion)
 class Inductor : public Device {
 public:
     Inductor(DeviceId id, const std::string& name,
@@ -71,7 +72,7 @@ public:
     /// accept_operating_point)
     void accept_operating_point(const DenseVector& node_voltages) override;
 
-    // Transient analysis: Backward Euler companion model
+    // Transient analysis: the companion of the step, by the method
     void stamp_transient(MNASystem& mna,
                         const DenseVector& node_voltages,
                         Real timestep,
@@ -136,7 +137,16 @@ public:
     Real voltage_gamma() const { return voltage_gamma_; }
     Real last_timestep() const { return last_timestep_; }
     IntegrationMethod last_method() const { return last_method_; }
-    int tr_bdf2_stage() const { return tr_bdf2_stage_; }
+    /// The currents of the history as the companion of a step takes them
+    /// (device_utils::inductor_companion): those accepted at the last three
+    /// time points, or, in TR-BDF2's second stage, the point of its first
+    /// stage before them. MutualInductance stamps a coupling from the same
+    /// currents.
+    struct CurrentHistory {
+        Real i1, i2, i3;
+    };
+    CurrentHistory current_history(IntegrationMethod method,
+                                   const TR_BDF2_Coefficients* tr_bdf2) const;
     /// Add a coupling's current (MutualInductance::accept_solution) to the
     /// point the last accept_solution recorded: the gamma point after the
     /// first stage of TR-BDF2, the new time point otherwise
@@ -170,21 +180,21 @@ private:
     mutable IntegrationMethod method_saved_;  // Saved method for restore
     mutable bool first_accept_;  // Flag for first accept_solution() call
 
-    // BDF coefficients for variable-timestep integration (saved from stamp_transient)
-    mutable Real bdf_alpha0_;  // α₀ coefficient
-    mutable Real bdf_alpha1_;  // α₁ coefficient
-    mutable Real bdf_alpha2_;  // α₂ coefficient
-    mutable Real bdf_alpha3_;  // α₃ coefficient (for BDF3)
-    mutable Real bdf_beta0_;   // β₀ coefficient
-    mutable bool use_bdf_var_;  // Flag: true if using variable-timestep BDF
-
     // TR-BDF2 intermediate state (Stage 1 gamma-point solution)
     mutable Real current_gamma_;  // I(t + γΔt) - current at gamma point (Stage 1 solution)
     mutable Real voltage_gamma_;  // V(t + γΔt) - voltage at gamma point (Stage 1 solution)
     mutable Real current_gamma_saved_;  // Saved gamma current for restore
     mutable Real voltage_gamma_saved_;  // Saved gamma voltage for restore
-    mutable int tr_bdf2_stage_;   // Current TR-BDF2 stage (1 or 2, saved from stamp_transient)
     mutable bool is_coupled_;     // Flag: true if part of a mutual inductance pair
+
+    // The coefficients of the step last stamped, for accept_solution
+    mutable std::optional<BDFCoefficients> bdf_;
+    mutable std::optional<TR_BDF2_Coefficients> tr_bdf2_;
+
+    /// The companion of the step last stamped, the current g v + i_eq from
+    /// np to nn (device_utils::inductor_companion): stamp_transient stamps
+    /// it, and accept_solution takes the accepted point's current from it
+    device_utils::InductorCompanion companion() const;
 };
 
 } // namespace kirimaspice::devices

@@ -1311,6 +1311,10 @@ add_executable(test_device_capacitor_methods unit/test_device_capacitor_methods.
 target_link_libraries(test_device_capacitor_methods PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_device_capacitor_methods PROPERTIES TIMEOUT 1200)
 
+add_executable(test_linear_companions unit/test_linear_companions.cpp)
+target_link_libraries(test_linear_companions PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_linear_companions PROPERTIES TIMEOUT 1200)
+
 add_executable(test_breakdown unit/test_breakdown.cpp)
 target_link_libraries(test_breakdown PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_breakdown PROPERTIES TIMEOUT 1200)

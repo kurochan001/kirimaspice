@@ -120,8 +120,9 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 
 ## 6. ソースコード
 
-- [ ] **コンデンサ、インダクタ、相互インダクタンスに `device_utils::capacitor_companion` を通す**（S）。
-  コンパニオンの式を 1 か所に書くためです（[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
+- [x] **コンデンサ、インダクタ、相互インダクタンスに `device_utils::capacitor_companion` を通す**（S）。
+  インダクタと相互インダクタンスは、その双対の `inductor_companion` を通します。各積分法のコンパニオンの式は
+  1 か所になりました。
 - [ ] **コンパイラの警告**（S）。kirimaspice 自身のソースに 150 個あります
   （[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
 - [ ] **日本語のコメントを英語にする**（S）（[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。

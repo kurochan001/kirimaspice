@@ -310,9 +310,11 @@ flowchart TD
   過渡解析ではそれを外します。
 - **方法**（`IntegrationMethod`）。後退オイラー法、台形則（既定）、BDF2（`gear`、`gear2`、`bdf2`）、
   BDF3（`gear3`、`bdf3`）、TR-BDF2 で、`.OPTIONS METHOD=` で選びます。各デバイスの `stamp_transient` が、
-  その方法のコンパニオンモデルを書きます。ダイオード、BJT、BSIM3、BSIM4、IGBT は容量を
-  `device_utils::capacitor_companion` を通して積分し、SiC MOSFET、GaN HEMT、VDMOS、FinFET、MESFET は、
-  必要な履歴を持つ `device_utils::CapacitorHistory` を通して積分します。BSIM4 の `CAPMOD=2` は
+  その方法のコンパニオンモデルを書きます。その式は、どのデバイスの分も
+  `device_utils::capacitor_companion` にあります。キャパシタはそれを使い、インダクタと相互インダクタンスは、
+  その双対（電流と電圧を入れ替えた `device_utils::inductor_companion`）を使います。ダイオード、BJT、BSIM3、
+  BSIM4、IGBT は容量を `device_utils::capacitor_companion` を通して積分し、SiC MOSFET、GaN HEMT、VDMOS、
+  FinFET、MESFET は、必要な履歴を持つ `device_utils::CapacitorHistory` を通して積分します。BSIM4 の `CAPMOD=2` は
   端子電荷にも共通の積分則を適用し、ステップを棄却したときに戻せるよう、受理した電荷と電流を保存します。
 - **固定刻み。プログラムが使う経路です。** 刻みは TSTEP と TMAX の短いほうです（`main.cpp`。TMAX が
   ないか 0 ならパーサーが TSTEP にします）。`run_timestepping_loop` は電源の折れ点（`Waveform::breakpoints`。
@@ -393,9 +395,6 @@ flowchart TD
   BSIM4 を評価しますが、`MOSFET_BSIM4::get_noise_sources` は代わりに簡略化した関数を使い、
   `BSIM4ParameterExtractor` も同じです。SiC MOSFET、GaN HEMT、VDMOS は、DC、AC、ノイズのどれでも、
   電流を 1 つの `drain_current` で評価し、IGBT は `collector_current` で評価します。
-- **キャパシタ、インダクタ、相互インダクタンスは、コンパニオンモデルの式を自分で書いています。** ダイオード、
-  BJT、BSIM3、BSIM4、IGBT が使う `device_utils::capacitor_companion` を使いません。数値は同じです
-  （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ソースコード)）。
 - **温度を種類ごとに設定します。** `apply_temperature_to_devices` は、一覧にない種類を飛ばします
   （[デバイス](#デバイス)を参照）。
 - **Newton 法のループを何度も書いています。** `solve_standard`、電源ステッピングと gmin ステッピング、

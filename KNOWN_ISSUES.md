@@ -456,8 +456,3 @@ Counted on 2026-11-21 at commit `9aa304c`, the warnings at `81bfb2a`.
   `mosfet_bsim3_params.hpp` (13); with the tests, 56 lines in 17 files.
 - **Two directories of helpers**, `include/kirimaspice/util/` and
   `include/kirimaspice/utils/`.
-- **The capacitor, the inductor and the mutual inductance write their own
-  companion formulas** instead of `device_utils::capacitor_companion`,
-  which the diode, the BJT, BSIM3, BSIM4 and the IGBT use; they give the
-  same numbers, but the equations are not written once (read in the code
-  at `63ce9a6`).

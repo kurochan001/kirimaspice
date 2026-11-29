@@ -321,6 +321,3 @@ ngspice について書いていることは、それぞれのマニュアルに
   `mosfet_bsim4_params.hpp`（19 行）と `mosfet_bsim3_params.hpp`（13 行）です。テストを含めると 17 の
   ファイルの 56 行です。
 - **補助のディレクトリが 2 つあります。** `include/kirimaspice/util/` と `include/kirimaspice/utils/` です。
-- **キャパシタ、インダクタ、相互インダクタンスは、コンパニオンモデルの式を自分で書いています。** ダイオード、
-  BJT、BSIM3、BSIM4、IGBT が使う `device_utils::capacitor_companion` を使いません。数値は同じですが、式が
-  1 か所に書かれていません（`63ce9a6` でコードを読みました）。

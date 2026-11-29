@@ -313,9 +313,10 @@ end of `h`. The stages share symbolic analysis where possible, but numeric
 factorization still occurs; do not interpret that as one factorization per
 step. The first stage stamps the sources at `t + gamma*h`, its own time,
 and the second at `t + h` (`solve_timestep_tr_bdf2`); the ramp experiment
-below shows second-order error reduction. The discrete capacitor and
-inductor, the diode, BJT, BSIM3, BSIM4 and IGBT through
-`device_utils::capacitor_companion`, and the SiC MOSFET, GaN HEMT, VDMOS,
+below shows second-order error reduction. The capacitor, the diode, BJT,
+BSIM3, BSIM4 and IGBT through `device_utils::capacitor_companion`, the
+inductor and the mutual inductance through its dual
+`device_utils::inductor_companion`, and the SiC MOSFET, GaN HEMT, VDMOS,
 FinFET and MESFET through `device_utils::CapacitorHistory`, take the
 coefficients of each stage.
 Transmission lines keep their own clock at the time points, not at the
@@ -677,8 +678,8 @@ expected values needs human review under the project rules.
 | [Netlist parser](../src/parser/netlist_parser.cpp) | `parse_tran_directive`, `parse_options_directive`, nodal initial conditions and model parameters |
 | [CLI](../src/main.cpp) | `run_analyses`, output routing and exit status |
 | [Device interface](../include/kirimaspice/devices/device.hpp) | Stamping, state save/restore, acceptance and physical LTE hooks |
-| [Shared device helpers](../include/kirimaspice/core/device_utils.hpp) | `capacitor_companion` and method fallback |
-| [Discrete capacitor](../src/devices/capacitor.cpp), [inductor](../src/devices/inductor.cpp) | Companion coefficients and stored voltage/current history |
+| [Shared device helpers](../include/kirimaspice/core/device_utils.hpp) | `capacitor_companion`, its dual `inductor_companion`, and method fallback |
+| [Discrete capacitor](../src/devices/capacitor.cpp), [inductor](../src/devices/inductor.cpp) | Stored voltage/current history, and the companion taken from the shared helpers |
 | [Transient tests](../tests/unit/test_transient_solver.cpp) | RC/RL solutions, initial states, endpoints, TSTART and retried source time |
 | [Initial step tests](../tests/unit/test_initial_timestep_control.cpp) | Adaptive startup and step growth |
 | [LTE tests](../tests/unit/test_lte_tolerance.cpp), [predictor/corrector tests](../tests/unit/test_predictor_corrector_lte.cpp) | Error estimator and tolerance behaviour in selected circuits |

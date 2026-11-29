@@ -3,6 +3,7 @@
 
 // include/kirimaspice/devices/capacitor.hpp
 #pragma once
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include <optional>
 
@@ -10,8 +11,8 @@ namespace kirimaspice::devices {
 
 /// Capacitor: Linear 2-terminal dynamic device
 /// I = C * dV/dt
-/// Backward Euler companion model: I = G_eq * V + I_eq
-/// where G_eq = C/Δt, I_eq = -C/Δt * V_prev
+/// In a transient its companion over a time step is I = G_eq * V + I_eq,
+/// by the transient's method (device_utils::capacitor_companion)
 class Capacitor : public Device {
 public:
     Capacitor(DeviceId id, const std::string& name,
@@ -32,7 +33,7 @@ public:
         // Capacitor is linear
     }
 
-    // Transient analysis: Backward Euler companion model
+    // Transient analysis: the companion of the step, by the method
     void stamp_transient(MNASystem& mna,
                         const DenseVector& node_voltages,
                         Real timestep,
@@ -97,20 +98,20 @@ private:
     mutable IntegrationMethod method_saved_;  // Saved method for restore
     mutable bool first_accept_;  // Flag for first accept_solution() call
 
-    // BDF coefficients for variable-timestep integration (saved from stamp_transient)
-    mutable Real bdf_alpha0_;  // α₀ coefficient
-    mutable Real bdf_alpha1_;  // α₁ coefficient
-    mutable Real bdf_alpha2_;  // α₂ coefficient
-    mutable Real bdf_alpha3_;  // α₃ coefficient (for BDF3)
-    mutable Real bdf_beta0_;   // β₀ coefficient
-    mutable bool use_bdf_var_;  // Flag: true if using variable-timestep BDF
-
     // TR-BDF2 intermediate state (Stage 1 gamma-point solution)
     mutable Real voltage_gamma_;  // V(t + γΔt) - voltage at gamma point (Stage 1 solution)
     mutable Real current_gamma_;  // I(t + γΔt) - current at gamma point (Stage 1 solution)
     mutable Real voltage_gamma_saved_;  // Saved gamma voltage for restore
     mutable Real current_gamma_saved_;  // Saved gamma current for restore
-    mutable int tr_bdf2_stage_;   // Current TR-BDF2 stage (1 or 2, saved from stamp_transient)
+
+    // The coefficients of the step last stamped, for accept_solution
+    mutable std::optional<BDFCoefficients> bdf_;
+    mutable std::optional<TR_BDF2_Coefficients> tr_bdf2_;
+
+    /// The companion of the step last stamped, the current g v + i_eq from
+    /// np to nn (device_utils::capacitor_companion): stamp_transient stamps
+    /// it, and accept_solution takes the accepted point's current from it
+    device_utils::CapacitorCompanion companion() const;
 };
 
 } // namespace kirimaspice::devices

@@ -265,9 +265,9 @@ TR-BDF2は `gamma = 2 - sqrt(2)` を使う2段法として実装されていま�
 段の間で可能な範囲のシンボリック解析を共有しますが、数値因子分解は行います。
 1ステップに因子分解が1回だけという意味ではありません。第1段は電源を自身の時刻 `t + gamma*h` で、
 第2段は `t + h` で書き込みます（`solve_timestep_tr_bdf2`）。後のランプ実験では、誤差の減り方が2次相当です。
-単体のコンデンサとインダクタ、および `device_utils::capacitor_companion` を通すダイオード、BJT、BSIM3、
-BSIM4、IGBT、`device_utils::CapacitorHistory` を通す SiC MOSFET、GaN HEMT、VDMOS、FinFET、MESFET は、
-各段の係数を使います。伝送線路は、自分の時計を第1段の時刻ではなく時刻の点に
+`device_utils::capacitor_companion` を通すコンデンサ、ダイオード、BJT、BSIM3、BSIM4、IGBT、その双対の
+`device_utils::inductor_companion` を通すインダクタと相互インダクタンス、`device_utils::CapacitorHistory` を
+通す SiC MOSFET、GaN HEMT、VDMOS、FinFET、MESFET は、各段の係数を使います。伝送線路は、自分の時計を第1段の時刻ではなく時刻の点に
 合わせて進めます。
 
 ## 固定刻みの1ステップと収束
@@ -579,8 +579,8 @@ CLIは過渡解析に失敗すると非ゼロで終了し、その過渡解析�
 | [ネットリストパーサー](../src/parser/netlist_parser.cpp) | `parse_tran_directive`、`parse_options_directive`、ノード初期条件とモデルパラメータ |
 | [CLI](../src/main.cpp) | `run_analyses`、出力先と終了状態 |
 | [素子インターフェース](../include/kirimaspice/devices/device.hpp) | スタンプ、状態の保存・復元、受理、物理量LTEのフック |
-| [共通の素子ヘルパー](../include/kirimaspice/core/device_utils.hpp) | `capacitor_companion` と積分法の切り替え |
-| [単体コンデンサ](../src/devices/capacitor.cpp)、[インダクタ](../src/devices/inductor.cpp) | コンパニオン係数と電圧・電流の履歴 |
+| [共通の素子ヘルパー](../include/kirimaspice/core/device_utils.hpp) | `capacitor_companion`、その双対の `inductor_companion`、積分法の切り替え |
+| [単体コンデンサ](../src/devices/capacitor.cpp)、[インダクタ](../src/devices/inductor.cpp) | 電圧・電流の履歴と、共通ヘルパーから受け取るコンパニオン |
 | [過渡解析テスト](../tests/unit/test_transient_solver.cpp) | RC・RLの解、初期状態、終了時刻、TSTART、再試行時の電源時刻 |
 | [初期刻みのテスト](../tests/unit/test_initial_timestep_control.cpp) | 可変刻みの開始処理と刻みの拡大 |
 | [LTEのテスト](../tests/unit/test_lte_tolerance.cpp)、[予測子・修正子のテスト](../tests/unit/test_predictor_corrector_lte.cpp) | 選んだ回路での誤差推定と許容値の動作 |

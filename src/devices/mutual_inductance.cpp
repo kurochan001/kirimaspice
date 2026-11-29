@@ -86,7 +86,7 @@ void MutualInductance::stamp_transient(MNASystem& mna,
                                         IntegrationMethod method,
                                         const BDFCoefficients* bdf_coef,
                                const TR_BDF2_Coefficients* tr_bdf2_coef) const {
-    (void)method; (void)bdf_coef; (void)tr_bdf2_coef;
+    (void)node_voltages;
 
     if (!L1_ || !L2_) {
         throw std::runtime_error(
@@ -111,54 +111,26 @@ void MutualInductance::stamp_transient(MNASystem& mna,
         debug_once = false;
     }
 
-    // Generalized coefficients for linear multi-inductor companion model
-    // dI/dt ≈ (α0 I_{n+1} + α1 I_n + α2 I_{n-1} + α3 I_{n-2}) / β0
-    // => I_{n+1} = (β0/α0) L^{-1} V_{n+1} - (α1/α0) I_n - (α2/α0) I_{n-1} - (α3/α0) I_{n-2}
-    Real alpha0 = 1.0, alpha1 = -1.0, alpha2 = 0.0, alpha3 = 0.0;
-    Real beta0  = timestep; // BE default (β0 = Δt)
-    bool need_hist2 = false, need_hist3 = false;
-
-    switch (method) {
-        case IntegrationMethod::GEAR2:
-            if (bdf_coef) {
-                alpha0 = bdf_coef->alpha0; alpha1 = bdf_coef->alpha1; alpha2 = bdf_coef->alpha2; beta0 = bdf_coef->beta0;
-            } else {
-                // BDF2: (3I_{n+1} - 4I_n + I_{n-1}) / (2Δt)
-                // => alpha0=3, alpha1=-4, alpha2=1, beta0=2Δt
-                alpha0 = 3.0; alpha1 = -4.0; alpha2 = 1.0; beta0 = 2.0 * timestep;
-            }
-            need_hist2 = true;
-            break;
-        case IntegrationMethod::GEAR3:
-            if (bdf_coef) {
-                alpha0 = bdf_coef->alpha0; alpha1 = bdf_coef->alpha1; alpha2 = bdf_coef->alpha2; alpha3 = bdf_coef->alpha3; beta0 = bdf_coef->beta0;
-            } else {
-                // BDF3: (11I_{n+1} - 18I_n + 9I_{n-1} - 2I_{n-2}) / (6Δt)
-                alpha0 = 11.0; alpha1 = -18.0; alpha2 = 9.0; alpha3 = -2.0; beta0 = 6.0 * timestep;
-            }
-            need_hist2 = need_hist3 = true;
-            break;
-        case IntegrationMethod::TR_BDF2:
-            if (tr_bdf2_coef && tr_bdf2_coef->stage == 2) {
-                // Stage 2 behaves like BDF2 with custom coefficients and full_dt
-                alpha0 = tr_bdf2_coef->alpha0;
-                alpha1 = tr_bdf2_coef->alpha1; // multiplies I_gamma
-                alpha2 = tr_bdf2_coef->alpha2; // multiplies I_n
-                beta0  = tr_bdf2_coef->beta0 * tr_bdf2_coef->full_dt;
-                need_hist2 = true;
-            } else {
-                // Stage1 (trap) : use trapezoidal-like scale (γΔt/2)
-                Real stage_dt = tr_bdf2_coef ? tr_bdf2_coef->stage_dt : timestep;
-                alpha0 = 1.0; alpha1 = -1.0; alpha2 = 0.0; alpha3 = 0.0; beta0 = stage_dt * 0.5;
-            }
-            break;
-        case IntegrationMethod::TRAPEZOIDAL:
-            alpha0 = 1.0; alpha1 = -1.0; alpha2 = 0.0; alpha3 = 0.0; beta0 = 0.5 * timestep;
-            break;
-        default: // BACKWARD_EULER など
-            alpha0 = 1.0; alpha1 = -1.0; alpha2 = 0.0; alpha3 = 0.0; beta0 = timestep;
-            break;
-    }
+    // The method's step for coupled inductors, L dI/dt = V with the
+    // inductance matrix L:
+    //   I(n+1) = scale L^-1 V(n+1) + (the history's part of each current)
+    //            + weight L^-1 V(n)
+    // The companion of a unit inductance gives the three
+    // (device_utils::inductor_companion): scale is its conductance, the
+    // history's part its current without the last voltage, and weight the
+    // factor of that voltage, which is 0 except for the trapezoidal rule and
+    // the first stage of TR-BDF2.
+    const auto unit = [&](const Inductor::CurrentHistory& h, Real v1) {
+        return device_utils::inductor_companion(method, 1.0, timestep, h.i1, h.i2, h.i3, v1,
+                                                bdf_coef, tr_bdf2_coef);
+    };
+    const Real scale = unit({0.0, 0.0, 0.0}, 0.0).g;
+    const Real weight = unit({0.0, 0.0, 0.0}, 1.0).i_eq;
+    // The history's part of an inductor's current, which the inductor stamps
+    // of its own (Inductor::stamp_transient)
+    const auto history_current = [&](const Inductor& inductor) {
+        return unit(inductor.current_history(method, tr_bdf2_coef), 0.0).i_eq;
+    };
 
     // A group of inductors that K lines couple among themselves: its lead
     // stamps the companion of the group's whole inductance matrix, as below
@@ -171,13 +143,6 @@ void MutualInductance::stamp_transient(MNASystem& mna,
         const auto& inductors = group_->inductors;
         const std::size_t n = inductors.size();
         const auto gamma = group_->inverse();
-        const Real scale = beta0 / alpha0;
-        const Real coeff1 = -alpha1 / alpha0, coeff2 = -alpha2 / alpha0, coeff3 = -alpha3 / alpha0;
-        const bool trapezoidal_like =
-            method == IntegrationMethod::TRAPEZOIDAL ||
-            (method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef && tr_bdf2_coef->stage == 1);
-        const bool second_stage = method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef &&
-                                  tr_bdf2_coef->stage == 2;
         auto idx = [](NodeId node) { return (node == NODE_GND) ? -1 : static_cast<int>(node - 1); };
         std::vector<const Inductor*> ind(n);
         std::vector<int> np(n), nn(n);
@@ -187,13 +152,7 @@ void MutualInductance::stamp_transient(MNASystem& mna,
             np[i] = idx(ind[i]->np());
             nn[i] = idx(ind[i]->nn());
             v_prev[i] = ind[i]->voltage_prev();
-            // The history each inductor stamps of its own (Inductor::
-            // stamp_transient); TR-BDF2's second stage takes I(t + gamma h)
-            // and I(t)
-            const Real i1 = second_stage ? ind[i]->current_gamma() : ind[i]->current_prev();
-            const Real i2 = second_stage ? ind[i]->current_prev() : (need_hist2 ? ind[i]->current_prev2() : 0.0);
-            const Real i3 = need_hist3 ? ind[i]->current_prev3() : 0.0;
-            base[i] = coeff1 * i1 + coeff2 * i2 + coeff3 * i3;
+            base[i] = history_current(*ind[i]);
         }
         group_g_.assign(n, std::vector<Real>(n, 0.0));
         group_dg_.assign(n, std::vector<Real>(n, 0.0));
@@ -205,11 +164,14 @@ void MutualInductance::stamp_transient(MNASystem& mna,
                 group_g_[i][j] = scale * gamma[i][j];
                 group_dg_[i][j] = group_g_[i][j] - ((i == j) ? g_self : 0.0);
             }
-            if (trapezoidal_like) {
+            if (weight != 0.0) {
+                // The last voltages: through L^-1 for the group, through
+                // 1 / L_i in the inductor's own stamp
                 for (std::size_t j = 0; j < n; ++j) {
-                    group_i_[i] += group_g_[i][j] * v_prev[j];
+                    group_i_[i] += (weight * gamma[i][j]) * v_prev[j];
                 }
-                group_di_[i] = group_i_[i] - (base[i] + g_self * v_prev[i]);
+                group_di_[i] =
+                    group_i_[i] - (base[i] + (weight / ind[i]->inductance()) * v_prev[i]);
             }
         }
         // The current dG_ij v_j from np_i to nn_i, and the history di_i
@@ -226,26 +188,18 @@ void MutualInductance::stamp_transient(MNASystem& mna,
             if (nn[i] >= 0) mna.b[static_cast<std::size_t>(nn[i])] += group_di_[i];
         }
         stamped_ = true;
-        stamped_dt_ = second_stage || (method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef)
-                          ? tr_bdf2_coef->full_dt
-                          : timestep;
+        stamped_dt_ = (method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef) ? tr_bdf2_coef->full_dt
+                                                                             : timestep;
         return;
     }
 
-    // Companion conductances derived from coupled inductance matrix
-    // dI/dt ≈ (α₀ I_{n+1} + α₁ I_n + α₂ I_{n-1} + α₃ I_{n-2}) / β₀
-    // I_{n+1} = (β₀/α₀) L^{-1} V_{n+1} - Σ (α_i/α₀) I_{n+1-i}
-    // → G = (β₀/α₀) L^{-1}
+    // The conductances of the coupled pair, G = scale L^-1
     const InverseInductance inverse = inverse_inductance();
-    Real scale = beta0 / alpha0;
     Real g11_target = scale * inverse.g11;  // coefficient for v1
     Real g22_target = scale * inverse.g22;  // coefficient for v2
     Real g12 = scale * inverse.g12;         // coefficient for v2 into i1
     Real g21 = g12;                         // symmetric
 
-    // Existing self stamps from each inductor (added separately)
-    Real gL1 = scale / L1;
-    Real gL2 = scale / L2;
     Real delta_g1 = scale * inverse.delta11;
     Real delta_g2 = scale * inverse.delta22;
 
@@ -291,29 +245,6 @@ void MutualInductance::stamp_transient(MNASystem& mna,
         if (row >= 0) mna.b[static_cast<std::size_t>(row)] += val;
     };
 
-    // history currents from inductor states (include cross-history for coupled model)
-    Real i1_prev = ind1->current_prev();
-    Real i2_prev = ind2->current_prev();
-    Real i1_prev2 = need_hist2 ? ind1->current_prev2() : 0.0;
-    Real i2_prev2 = need_hist2 ? ind2->current_prev2() : 0.0;
-    Real i1_prev3 = need_hist3 ? ind1->current_prev3() : 0.0;
-    Real i2_prev3 = need_hist3 ? ind2->current_prev3() : 0.0;
-
-    // TR-BDF2's second stage: alpha1 multiplies I(t + gamma h) and alpha2
-    // I(t), as in Inductor::stamp_transient
-    if (method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef) {
-        if (tr_bdf2_coef->stage == 2) {
-            i1_prev = ind1->current_gamma();
-            i2_prev = ind2->current_gamma();
-            i1_prev2 = ind1->current_prev();
-            i2_prev2 = ind2->current_prev();
-        }
-    }
-
-    Real coeff1 = -alpha1 / alpha0;
-    Real coeff2 = -alpha2 / alpha0;
-    Real coeff3 = -alpha3 / alpha0;
-
     // Helper: inject to each node pair (similar pattern to self conductance)
     auto stamp_hist = [&](int p, int n, Real ihist) {
         // Follow inductor sign convention: positive ihist is current from p -> n
@@ -327,13 +258,14 @@ void MutualInductance::stamp_transient(MNASystem& mna,
     // Self inductors already stamp their own history terms (i_eq).
     // To avoid double counting, only the *difference* between the
     // coupled companion model and the uncoupled self stamps is added.
-    // For BDF (Gear2/Gear3) this difference is zero; for trapezoidal-
-    // like stages the delta captures (delta_g * V_prev + cross V terms).
+    // Where the method takes no last voltage (backward Euler, BDF) this
+    // difference is zero; where it does, the delta holds
+    // (delta_g * V_prev + cross V terms).
     // ------------------------------------------------------------
 
     // Base history that *each* inductor has already injected (self terms only)
-    Real i1_base = coeff1 * i1_prev + coeff2 * i1_prev2 + coeff3 * i1_prev3;
-    Real i2_base = coeff1 * i2_prev + coeff2 * i2_prev2 + coeff3 * i2_prev3;
+    Real i1_base = history_current(*ind1);
+    Real i2_base = history_current(*ind2);
 
     // Target history for the coupled model.
     // BDF-family methods do not couple past currents across inductors;
@@ -341,17 +273,17 @@ void MutualInductance::stamp_transient(MNASystem& mna,
     Real i1_target = i1_base;
     Real i2_target = i2_base;
 
-    // Trapezoidal-like stages include previous voltages
-    if (method == IntegrationMethod::TRAPEZOIDAL ||
-        (method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef && tr_bdf2_coef->stage == 1)) {
-        Real v1_prev = ind1->voltage_prev();
-        Real v2_prev = ind2->voltage_prev();
-        i1_target += g11_target * v1_prev + g12 * v2_prev;
-        i2_target += g21 * v1_prev + g22_target * v2_prev;
+    // The last voltages, where the method takes them: through L^-1 for the
+    // pair, through 1 / L in each inductor's own stamp
+    if (weight != 0.0) {
+        const Real v1_prev = ind1->voltage_prev();
+        const Real v2_prev = ind2->voltage_prev();
+        const Real w12 = weight * inverse.g12;
+        i1_target += (weight * inverse.g11) * v1_prev + w12 * v2_prev;
+        i2_target += w12 * v1_prev + (weight * inverse.g22) * v2_prev;
 
-        // Self inductors already contributed gL*V_prev on their own.
-        i1_base += gL1 * v1_prev;
-        i2_base += gL2 * v2_prev;
+        i1_base += (weight / L1) * v1_prev;
+        i2_base += (weight / L2) * v2_prev;
     }
 
     // Only add the delta that is missing from the uncoupled stamps

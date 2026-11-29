@@ -389,10 +389,13 @@ steps in time.
 - **Methods** (`IntegrationMethod`): backward Euler, trapezoidal (the
   default), BDF2 (`gear`, `gear2`, `bdf2`), BDF3 (`gear3`, `bdf3`), and
   TR-BDF2, chosen with `.OPTIONS METHOD=`. Each device's
-  `stamp_transient` writes the companion model of the method. The diode,
-  BJT, BSIM3, BSIM4 and IGBT integrate their capacitances through
-  `device_utils::capacitor_companion`, and the SiC MOSFET, GaN HEMT,
-  VDMOS, FinFET and MESFET through `device_utils::CapacitorHistory`, which
+  `stamp_transient` writes the companion model of the method, which
+  `device_utils::capacitor_companion` holds for all of them. The
+  capacitor takes it, the inductor and the mutual inductance take its
+  dual (`device_utils::inductor_companion`, with the current and the
+  voltage exchanged), the diode, BJT, BSIM3, BSIM4 and IGBT integrate
+  their capacitances through it, and the SiC MOSFET, GaN HEMT, VDMOS,
+  FinFET and MESFET through `device_utils::CapacitorHistory`, which
   keeps the history it needs. BSIM4 also uses the shared integration rule
   for its `CAPMOD=2` terminal charges, saving the accepted charges and
   currents so they can be restored after a rejected step.
@@ -488,10 +491,6 @@ lists the directives the program parses but does not run.
   simplified functions instead, and so does `BSIM4ParameterExtractor`.
   The SiC MOSFET, the GaN HEMT and the VDMOS evaluate their current in one
   `drain_current` for DC, AC and noise, and the IGBT in `collector_current`.
-- **The capacitor, the inductor and the mutual inductance write their
-  own companion formulas** instead of `device_utils::capacitor_companion`,
-  which the diode, the BJT, BSIM3, BSIM4 and the IGBT take; the numbers
-  are the same ([KNOWN_ISSUES](../KNOWN_ISSUES.md#source-code)).
 - **Temperature is applied type by type** in
   `apply_temperature_to_devices`, which skips the types it does not list
   (see [Devices](#devices)).

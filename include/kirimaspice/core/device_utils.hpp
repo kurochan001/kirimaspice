@@ -755,6 +755,32 @@ inline CapacitorCompanion capacitor_companion(IntegrationMethod method, Real c, 
     return cc;
 }
 
+/// The companion of an inductance L over one time step of the given method:
+/// the current g v + i_eq from its first node to its second for the voltage
+/// v at the end of the step. It is capacitor_companion with the current and
+/// the voltage exchanged (v = L di/dt for i = C dv/dt), which gives
+/// v = r i + v_eq, solved for the current: g = 1 / r and i_eq = -v_eq / r.
+/// i1, i2, i3 are the currents accepted at the last three time points and v1
+/// the voltage at the last one, which the trapezoidal rule needs. With L = 1
+/// it gives the method's own step: g is the factor of the voltage's integral
+/// over the step, and i_eq the history's part of the new current.
+struct InductorCompanion {
+    Real g = 0.0;
+    Real i_eq = 0.0;
+};
+inline InductorCompanion inductor_companion(IntegrationMethod method, Real l, Real dt, Real i1,
+                                            Real i2, Real i3, Real v1,
+                                            const BDFCoefficients* bdf,
+                                            const TR_BDF2_Coefficients* tr_bdf2 = nullptr) {
+    const CapacitorCompanion dual = capacitor_companion(method, l, dt, i1, i2, i3, v1, bdf, tr_bdf2);
+    InductorCompanion ic;
+    if (dual.g > 0.0) {
+        ic.g = 1.0 / dual.g;
+        ic.i_eq = -dual.i_eq / dual.g;
+    }
+    return ic;
+}
+
 /// The history of one capacitance between two nodes, integrated by the
 /// transient's method as capacitor_companion gives it: the voltages
 /// accepted at the last three time points, the capacitor's current at the

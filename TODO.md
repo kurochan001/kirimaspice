@@ -161,9 +161,10 @@ commit.
 
 ## 6. Source code
 
-- [ ] **The capacitor, the inductor and the mutual inductance through
-  `device_utils::capacitor_companion`** (S), so that the companion is
-  written once ([source code](KNOWN_ISSUES.md#source-code)).
+- [x] **The capacitor, the inductor and the mutual inductance through
+  `device_utils::capacitor_companion`** (S): the inductors through its
+  dual, `inductor_companion`, so that the companion of each method is
+  written once.
 - [ ] **Compiler warnings** (S): 150 in kirimaspice's own sources
   ([source code](KNOWN_ISSUES.md#source-code)).
 - [ ] **Comments in Japanese** to English (S)
