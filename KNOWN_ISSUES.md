@@ -428,10 +428,26 @@ says otherwise.
   2026-11-21; BSIM3 and the GaN HEMT since 2026-11-29, for which the
   reference is that formula, not a run of another simulator); BSIM4 does
   not (see its entry above). The
-  level-1 flicker noise lacks C<sub>ox</sub> and takes `EF` on the area,
-  where ngspice-47 has
-  KF·I<sub>d</sub><sup>AF</sup>/(f<sup>EF</sup>·C<sub>ox</sub>·W·L) (not
-  compared by running it). Level 3, the MESFET, the SCR and the TRIAC
+  level-1 flicker noise is
+  `KF`·|I<sub>d</sub>|<sup>`AF`</sup>/(f·W·L)<sup>`EF`</sup>.
+  ngspice-45.2's (run 2026-11-29) is
+  `KF`·g<sub>m</sub><sup>2</sup>/(C<sub>ox</sub>·W·(L − 2·`LD`)·f<sup>`AF`</sup>)
+  by default, its `NLEV` 2 and 3, with `AF` the exponent of the frequency;
+  `NLEV=0` gives
+  `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·L<sub>eff</sub><sup>2</sup>·f)
+  and `NLEV=1`
+  `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·W·L<sub>eff</sub>·f).
+  C<sub>ox</sub> is that of `TOX`, or of 100 nm on a card without `TOX`,
+  and `EF` is not a parameter there. For `KP`=50u, `VTO`=1, `KF`=1e-26,
+  `AF`=1, `TOX`=20n, W = 10 µm, L = 1 µm at V<sub>GS</sub> = 2 V and 1 kHz
+  ngspice-45.2 gives 1.447955·10<sup>−22</sup> A²/Hz and kirimaspice
+  2.5·10<sup>−22</sup> A²/Hz. Level 1 here does not read `TOX`, which in
+  ngspice-45.2 also sets `KP` = `U0`·C<sub>ox</sub> on a card without `KP`
+  (5.18·10<sup>−4</sup> A at that bias, where the default `KP` gives
+  10<sup>−4</sup> A), so the flicker noise waits for the level-1 item of
+  the TODO list, and what becomes of `EF` is for a person to decide. The
+  level-1 channel noise is ngspice-45.2's (4kT × 3.33333·10<sup>−4</sup> S
+  for g<sub>m</sub> = 5·10<sup>−4</sup> S). Level 3, the MESFET, the SCR and the TRIAC
   have no temperature model: their noise sources take the circuit's
   temperature, as those of every device do and as ngspice-45.2's MESFET
   does (run 2026-11-29), and their currents do not change with it. `TNOM`

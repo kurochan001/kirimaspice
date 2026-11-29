@@ -113,8 +113,12 @@ commit.
   in ngspice-45.2, in place of 10<sup>−14</sup> A; one existing test builds
   on the present default, so a person decides first
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
-- [ ] **The level-1 MOSFET's capacitances and bulk junctions** (M)
-  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [ ] **The level-1 MOSFET's capacitances and bulk junctions** (M), and
+  its process parameters: `TOX` and `U0` for `KP`, and the flicker noise
+  of ngspice-45.2, which needs C<sub>ox</sub>; what becomes of `EF` is
+  for a person to decide
+  ([netlist input](KNOWN_ISSUES.md#netlist-input),
+  [device models](KNOWN_ISSUES.md#device-models)).
 - [x] **The diode's remaining parameters** (S): `FC`, `KF`, `AF`, `TNOM`,
   `EG` and `XTI` are read from the card, with the values of ngspice-45.2.
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
@@ -144,8 +148,10 @@ commit.
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The MESFET's gate junctions and charges** (M)
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **Noise** (S): the level-1 flicker noise
-  ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **Noise** (S): the simplified BSIM3 and the GaN HEMT take
+  4kT·(2/3)·g<sub>m</sub>, and the noise of level 3, the MESFET, the SCR
+  and the TRIAC the circuit's temperature. The 8/3 of BSIM4 and the
+  level-1 flicker noise are in the items of those devices above.
 - [ ] **The level-1 overlap capacitances by the transient's method** (S),
   through `device_utils::CapacitorHistory`
   ([TRANSIENT_ANALYSIS](docs/TRANSIENT_ANALYSIS.md)).

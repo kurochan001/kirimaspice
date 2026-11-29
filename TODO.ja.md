@@ -84,8 +84,10 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [ ] **バイポーラトランジスタの `IS` の既定値**（S）。10<sup>−14</sup> A を、ngspice-45.2 と同じ 10<sup>−16</sup> A に
   します。既存のテスト 1 件が今の既定値を前提にしているので、先に人と決めます
   （[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
-- [ ] **レベル 1 の MOSFET の容量とバルクの接合**（M）
-  （[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
+- [ ] **レベル 1 の MOSFET の容量とバルクの接合**（M）。プロセスのパラメーターも含みます。`KP` を決める
+  `TOX` と `U0`、それと C<sub>ox</sub> が要る ngspice-45.2 のフリッカーノイズです。`EF` をどうするかは、
+  人が決めることです（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)、
+  [デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [x] **ダイオードの残りのパラメーター**（S）。`FC`、`KF`、`AF`、`TNOM`、`EG`、`XTI` をカードから読み、
   値は ngspice-45.2 と合います。
 - [x] **BSIM4 の既定の `CAPMOD=2` に端子電荷モデルを実装する**（L）。`57a155a` で実装し、
@@ -107,8 +109,9 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません。
   時間刻みをやり直すときに、ラッチも元に戻りません（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **MESFET のゲートの接合と電荷**（M）（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
-- [ ] **ノイズ**（S）。レベル 1 のフリッカーノイズです
-  （[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
+- [x] **ノイズ**（S）。簡略版の BSIM3 と GaN HEMT は 4kT·(2/3)·g<sub>m</sub> を、レベル 3、MESFET、SCR、TRIAC の
+  ノイズは回路の温度を使います。BSIM4 の 8/3 とレベル 1 のフリッカーノイズは、上のそれぞれのデバイスの
+  項目に移しました。
 - [ ] **レベル 1 の重なり容量を過渡解析の積分法で積分する**（S）。`device_utils::CapacitorHistory` を通します
   （[TRANSIENT_ANALYSIS](docs/TRANSIENT_ANALYSIS.ja.md)）。
 - [ ] **近似でない有損失線路 `O`**（L）。Roychowdhury と Pederson の LTRA の畳み込みです

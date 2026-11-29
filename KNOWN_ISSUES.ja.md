@@ -293,9 +293,19 @@ ngspice について書いていることは、それぞれのマニュアルに
 - **ノイズ源のいくつかが SPICE と違います。** レベル 1、
   レベル 3、簡略版の BSIM3、GaN HEMT、MESFET、FinFET、IGBT のチャネルの熱雑音は SPICE の 4kT·(2/3)·g<sub>m</sub> です（レベル 3 は
   2026-11-21 から。BSIM3 と GaN HEMT は 2026-11-29 からで、この 2 つの基準はこの式であり、ほかのシミュレータの
-  実行ではありません）。BSIM4 は違います（上の BSIM4 の項目）。レベル 1 のフリッカーノイズには C<sub>ox</sub> がなく、`EF` を面積に掛けています。
-  ngspice-47 では KF·I<sub>d</sub><sup>AF</sup>/(f<sup>EF</sup>·C<sub>ox</sub>·W·L) です（実行して比べては
-  いません）。レベル 3、MESFET、SCR、TRIAC には温度のモデルがありません。
+  実行ではありません）。BSIM4 は違います（上の BSIM4 の項目）。レベル 1 のフリッカーノイズは
+  `KF`·|I<sub>d</sub>|<sup>`AF`</sup>/(f·W·L)<sup>`EF`</sup> です。ngspice-45.2 では（2026-11-29 に実行）、既定の
+  `NLEV` 2 と 3 で `KF`·g<sub>m</sub><sup>2</sup>/(C<sub>ox</sub>·W·(L − 2·`LD`)·f<sup>`AF`</sup>) で、`AF` は
+  周波数の指数です。`NLEV=0` では `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·L<sub>eff</sub><sup>2</sup>·f)、
+  `NLEV=1` では `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·W·L<sub>eff</sub>·f) です。C<sub>ox</sub> は
+  `TOX` から、`TOX` のないカードでは 100 nm から決まり、`EF` というパラメーターはありません。`KP`=50u、`VTO`=1、
+  `KF`=1e-26、`AF`=1、`TOX`=20n、W = 10 µm、L = 1 µm、V<sub>GS</sub> = 2 V、1 kHz で、ngspice-45.2 は
+  1.447955·10<sup>−22</sup> A²/Hz、kirimaspice は 2.5·10<sup>−22</sup> A²/Hz です。ここのレベル 1 は `TOX` を
+  読みません。ngspice-45.2 では、`KP` のないカードで `TOX` が `KP` = `U0`·C<sub>ox</sub> も決めるので
+  （このバイアスで 5.18·10<sup>−4</sup> A。既定の `KP` では 10<sup>−4</sup> A）、フリッカーノイズは TODO の
+  レベル 1 の項目で扱います。`EF` をどうするかは、人が決めることです。レベル 1 のチャネルの熱雑音は
+  ngspice-45.2 と同じです（g<sub>m</sub> = 5·10<sup>−4</sup> S で 4kT × 3.33333·10<sup>−4</sup> S）。
+  レベル 3、MESFET、SCR、TRIAC には温度のモデルがありません。
   ノイズ源は、ほかのデバイスと同じく、また ngspice-45.2 の MESFET と同じく（2026-11-29 に実行）、回路の温度を
   使いますが、電流は温度で変わりません。MESFET、SCR、TRIAC のカードの `TNOM` は読みますが、解析では何も
   変えません。
