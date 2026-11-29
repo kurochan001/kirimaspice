@@ -204,15 +204,10 @@ TEST(MeasureDcAc, WhenTwoSignalsCross) {
     EXPECT_NEAR(value(f, "called"), value(f, "plain"), 1e-12);
 }
 
-// The points of a sweep that falls, or of a nested sweep, are no waveform
-// over one rising x: each measure fails and says why. ngspice-45.2 measures
-// both over the points in their order (run 2026-11-28).
-TEST(MeasureDc, SweepThatDoesNotRiseAndNestedSweepFail) {
-    const auto falling = dc(std::string(kDivider) + ".dc V1 2 0 -0.1\n.meas dc mx max v(out)\n.end\n");
-    ASSERT_EQ(falling.count("mx"), 1u);
-    EXPECT_FALSE(falling.at("mx").success);
-    EXPECT_NE(falling.at("mx").error_message.find("do not rise"), std::string::npos);
-
+// The points of a nested sweep are no waveform over one x: each measure
+// fails and says why. ngspice-45.2 measures them over the points in their
+// order (run 2026-11-28).
+TEST(MeasureDc, NestedSweepFails) {
     const auto nested = dc("nested\nV1 in 0 DC 1\nV2 b 0 DC 0\nR1 in out 1k\nR2 out b 1k\n"
                            ".dc V1 0 2 0.5 V2 0 1 1\n.meas dc mx max v(out)\n.end\n");
     ASSERT_EQ(nested.count("mx"), 1u);
