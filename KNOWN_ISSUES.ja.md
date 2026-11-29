@@ -94,7 +94,15 @@ ngspice について書いていることは、それぞれのマニュアルに
 - **バイポーラトランジスタは、NPN と PNP に共通のデバイスで Gummel–Poon の電流を扱いますが、寄生成分に
   制限があります。** 電流とその解析的な微分は `BJT::evaluate` で一緒に求めます。順方向能動、飽和、
   逆方向能動、高注入での電流は、ngspice-47 と相対誤差 2e-5 以内で一致します（2026-11-15 に実行。
-  `tests/unit/test_bjt_gummel_poon.cpp`）。RB、RBM、IRB からベース抵抗を求めるアクセサーはありますが、
+  `tests/unit/test_bjt_gummel_poon.cpp`）。ベース電流に入る GMIN の分は ngspice-45.2 と違います。パラメーターの
+  ないカードで V<sub>BE</sub> = 0.6 V、V<sub>CE</sub> = 1 V のとき、ngspice-45.2 ではベース電流が GMIN × 0.2 V、
+  コレクタ電流が GMIN × 1.4 V 増えます（2026-11-29 に実行。`.OPTIONS GMIN` を 1e-12 から 1e-10 まで変更）。
+  kirimaspice では GMIN × (0.6 V/BF − 0.4 V/BR) と GMIN × 1.4 V が入っています。これは式と既定の GMIN での
+  手計算によるもので、GMIN を変えた実行で確かめたものではありません。既定の GMIN でのベース電流は、ここでは
+  1.187147532e-08 A、ngspice-45.2 では 1.187216280e-08 A で、6·10<sup>−5</sup> 違います。そのうち
+  0.8·10<sup>−5</sup> は熱電圧の差です。ngspice-45.2 が
+  ベース電流のどこに GMIN を入れているかは未確認です（確かめるには、同じ実行で V<sub>BE</sub> と
+  V<sub>BC</sub> を 1 つずつ変えます）。RB、RBM、IRB からベース抵抗を求めるアクセサーはありますが、
   その抵抗はスタンプに入りません。RE、RC、基板接合、XTF、VTF、ITF、PTF、XCJC はモデル化せず、FC は
   0.5 に固定しています。過渡解析は接合の電荷ではなく電圧依存の容量を積分し、AC と過渡解析は B-E の電荷の
   VBC による微分を含みません。温度は IS、ISE、ISC、BF、BR を SPICE の Gummel–Poon の法則で変えます

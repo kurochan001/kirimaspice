@@ -129,7 +129,19 @@ document also lists differences not decided there.
   and their analytic derivatives share `BJT::evaluate`. Forward-active,
   saturation, reverse-active and high-injection currents agree with
   ngspice-47 within 2e-5 relative error (run on 2026-11-15;
-  `tests/unit/test_bjt_gummel_poon.cpp`). RB, RBM and IRB give the base
+  `tests/unit/test_bjt_gummel_poon.cpp`). The share of GMIN in the base
+  current is not ngspice-45.2's: for a card without parameters at
+  V<sub>BE</sub> = 0.6 V, V<sub>CE</sub> = 1 V, ngspice-45.2's base
+  current rises by GMIN × 0.2 V and its collector current by GMIN × 1.4 V
+  (run 2026-11-29, `.OPTIONS GMIN` from 1e-12 to 1e-10). kirimaspice's
+  hold GMIN × (0.6 V/BF − 0.4 V/BR) and GMIN × 1.4 V, by its equations
+  and a hand calculation at the default GMIN, not by a run that changes
+  GMIN. At the default GMIN
+  the base currents are 1.187147532e-08 A here and 1.187216280e-08 A
+  there, 6·10<sup>−5</sup> apart, of which 0.8·10<sup>−5</sup> is the
+  thermal voltage's; where ngspice-45.2 puts GMIN in the
+  base current is not confirmed (to check, change V<sub>BE</sub> and
+  V<sub>BC</sub> one at a time in such a run). RB, RBM and IRB give the base
   resistance through an accessor, but that resistance is not stamped;
   RE, RC, the substrate junction, XTF, VTF, ITF, PTF and XCJC are not
   modelled, and FC is fixed at 0.5. The transient integrates the
