@@ -19,6 +19,7 @@
 #include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "kirimaspice/devices/diode.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
@@ -159,4 +160,51 @@ TEST(DiodeCard, SeriesResistanceSitsBeforeTheJunction) {
     ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
     EXPECT_NEAR(-x.back(), 8.84890e-3, 1e-7);  // ngspice-47 prints 6 digits
     EXPECT_NEAR(x[parsed.circuit->get_node_id("d1#internal") - 1], 0.711511, 1e-6);
+}
+
+namespace {
+
+// v(a) at the frequency f of the netlist's AC analysis
+Complex ac_voltage_at_a(const std::string& netlist, double f) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(netlist);
+    SimulationConfig config = parsed.config;
+    config.ac.sweep_type = SimulationConfig::AC::SweepType::LIN;
+    config.ac.start_freq = config.ac.stop_freq = f;
+    config.ac.num_points = 1;
+    solvers::ACSolver solver(*parsed.circuit, config);
+    const auto result = solver.solve();
+    EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    return result.frequency_points.at(0).solution.at(parsed.circuit->get_node_id("a") - 1);
+}
+
+}  // namespace
+
+TEST(DiodeCard, CapacitanceAboveFcVjLeavesTheCurveWithItsSlope) {
+    // From FC VJ on (FC 0.5), SPICE's depletion capacitance is the straight
+    // line CJO / (1 - FC)^(1 + M) (1 - FC (1 + M) + M V/VJ), which leaves
+    // CJO (1 - V/VJ)^-M at FC VJ with its slope there. For CJO 1 pF, VJ 1 V
+    // and M 0.5 at 0.8 V: 1 pF / 0.5^1.5 x 0.65 = 1.838478 pF, and
+    // ngspice-45.2 gives @d1[cd] = 1.838478e-12 (run 2026-11-29). With the
+    // slope M C(FC VJ)/VJ, half of it, the capacitance would be 1.6263 pF.
+    devices::Diode d(1, "D1", 1, 0, 1e-14, 1.0, 1e-12, 1.0, 0.5);
+    EXPECT_NEAR(d.get_junction_capacitance(0.8), 1.838478e-12, 1e-18);
+    const double h = 1e-6;
+    const double below =
+        (d.get_junction_capacitance(0.5) - d.get_junction_capacitance(0.5 - h)) / h;
+    const double above =
+        (d.get_junction_capacitance(0.5 + h) - d.get_junction_capacitance(0.5)) / h;
+    EXPECT_NEAR(below, 0.5e-12 / std::pow(0.5, 1.5), 1e-17);  // M CJO / VJ (1 - FC)^-(1 + M)
+    EXPECT_NEAR(above, below, 1e-17);
+
+    // Through the AC analysis: 0.8 V through 100 kohm at 1 MHz, with
+    // IS = 1e-22 A so that the junction's conductance (1.04e-7 S) is small
+    // beside w C. ngspice-45.2 gives v(a) = 4.290920e-01 - 4.90480e-01j
+    // (run 2026-11-29); with 1.6263 pF it would be 0.489329 - 0.494841j.
+    const Complex v = ac_voltage_at_a(
+        "t\nV1 in 0 DC 0.8 AC 1\nR1 in a 100k\nD1 a 0 DM\n"
+        ".model DM D IS=1e-22 CJO=1p VJ=1 M=0.5\n.end\n",
+        1e6);
+    EXPECT_NEAR(v.real(), 4.290920e-01, 2e-6);
+    EXPECT_NEAR(v.imag(), -4.90480e-01, 2e-6);
 }

@@ -12,6 +12,10 @@
 
 namespace kirimaspice::devices {
 
+namespace {
+constexpr Real kFc = 0.5;  // FC, the forward-bias coefficient of the depletion capacitance
+}  // namespace
+
 Diode::Diode(DeviceId id, const std::string& name,
              NodeId anode, NodeId cathode,
              Real is, Real n, Real cj0, Real vj, Real m,
@@ -237,35 +241,10 @@ Real Diode::get_capacitance(Real voltage) const {
 }
 
 Real Diode::get_junction_capacitance(Real voltage) const {
-    // Junction capacitance (SPICE model):
-    // For reverse bias (V < Vj): Cj = Cj0 / (1 - V/Vj)^M
-    // For forward bias (V >= Vj): use linear approximation to avoid singularity
-
-    if (cj0_ == 0.0) {
-        return 0.0;  // No junction capacitance
-    }
-
-    // Forward bias limit (FC parameter in SPICE, typically 0.5)
-    constexpr Real FC = 0.5;
-    Real fc_vj = FC * vj_;
-
-    if (voltage < fc_vj) {
-        // Normal reverse bias region
-        Real factor = 1.0 - voltage / vj_;
-        if (factor <= 0.0) {
-            // Avoid singularity
-            spdlog::warn("{} junction capacitance singularity at V={:.3f}V (Vj={:.3f}V)",
-                        name_, voltage, vj_);
-            return cj0_ * 100.0;  // Arbitrary large value
-        }
-        return cj0_ / std::pow(factor, m_);
-    } else {
-        // Forward bias: linear extrapolation from FC*Vj
-        // Cj(V) = Cj(FC*Vj) * (1 + M*(V - FC*Vj)/Vj)
-        Real cj_fc = cj0_ / std::pow(1.0 - FC, m_);
-        Real slope = m_ * cj_fc / vj_;
-        return cj_fc + slope * (voltage - fc_vj);
-    }
+    // SPICE's depletion capacitance (core::depletion): CJO (1 - V/VJ)^-M
+    // below FC VJ, and above it the straight line that leaves the curve
+    // there with its slope
+    return core::depletion(voltage, cj0_, vj_, m_, kFc).c;
 }
 
 void Diode::stamp_transient(MNASystem& mna,
