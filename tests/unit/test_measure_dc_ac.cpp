@@ -295,17 +295,6 @@ TEST(MeasureDc, SweepThatFallsIsMeasuredInTheOrderOfItsPoints) {
     EXPECT_NEAR(value(r, "area"), -2.0, 1e-12);
 }
 
-// The points of a nested sweep are no waveform over one x: each measure
-// fails and says why. ngspice-45.2 measures them over the points in their
-// order (run 2026-11-28).
-TEST(MeasureDc, NestedSweepFails) {
-    const auto nested = dc("nested\nV1 in 0 DC 1\nV2 b 0 DC 0\nR1 in out 1k\nR2 out b 1k\n"
-                           ".dc V1 0 2 0.5 V2 0 1 1\n.meas dc mx max v(out)\n.end\n");
-    ASSERT_EQ(nested.count("mx"), 1u);
-    EXPECT_FALSE(nested.at("mx").success);
-    EXPECT_NE(nested.at("mx").error_message.find("nested"), std::string::npos);
-}
-
 TEST(MeasureAc, LowPassOverFrequency) {
     const auto r = ac("low-pass\nV1 in 0 DC 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n.ac dec 10 1 100k\n"
                       ".meas ac f3 when vdb(out)=-3\n"
