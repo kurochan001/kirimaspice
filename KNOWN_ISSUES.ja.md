@@ -209,6 +209,18 @@ ngspice について書いていることは、それぞれのマニュアルに
   DC、過渡、AC の解析は `BSIM4Core`（`src/devices/bsim4_core.cpp`）を通して BSIM4 を評価します。
   ノイズ源（`MOSFET_BSIM4::get_noise_sources`）と `BSIM4ParameterExtractor` は、代わりに
   `src/devices/mosfet_bsim4.cpp` の `compute_drain_current` と `compute_threshold_voltage` を使います。
+  ノイズは ngspice-45.2 と大きく違います（2026-11-29 に実行。`validation/bsim4_vdsat_branch.cir` のカード、
+  W = 5 µm、L = 45 nm、ドレインは 1 Ω 経由、1 kHz）。ngspice-45.2 のチャネルのノイズ `onoise.m1.id` は、
+  V<sub>GS</sub> = 1.0 V、V<sub>DS</sub> = 1.50 V（g<sub>m</sub> 1.24·10<sup>−2</sup> S、g<sub>ds</sub>
+  5.7·10<sup>−3</sup> S）で 4kT × 5.48·10<sup>−3</sup> S、V<sub>GS</sub> = 1.5 V、V<sub>DS</sub> = 0.049 V
+  （g<sub>m</sub> 5.5·10<sup>−4</sup> S、g<sub>ds</sub> 1.30·10<sup>−2</sup> S）で 4kT × 1.47·10<sup>−2</sup> S
+  です。g<sub>m</sub> の定数倍では、この両方にはなりません。kirimaspice の 4kT·(8/3)·g<sub>m</sub> は、
+  同じ点で 4kT × 2.86·10<sup>4</sup> S と 4kT × 1.58·10<sup>−3</sup> S で、1 つ目は ngspice-45.2 のパワーの
+  約 5·10<sup>6</sup> 倍です。この g<sub>m</sub> は、別のモデルの電流を 1 µV 離れた 2 点で計算した差分商で、
+  1 つ目の点では、3.55 mA の電流に対して 1.07·10<sup>4</sup> S になります。理由は未確認です（確かめるには、
+  そのバイアスで `MOSFET_BSIM4::get_noise_sources` の差分商の 2 つの電流を表示します）。
+  また、ngspice-45.2 は `KF` のないカードでもフリッカーノイズを出します（`onoise.m1.1overf`。最初の点で
+  1.87·10<sup>−8</sup> V/√Hz）。kirimaspice は `KF` があるときだけです。
 - **BSIM4 には、ソースとドレインの接合の DC モデルがありません。** ngspice-47 の `i(vd)` は、これらの
   GMIN の電流（10<sup>−12</sup> S と接合の電圧の積）も含むので、しきい値より下で差が見えます。
   `tests/unit/test_bsim4_reference.cpp` のカードで V<sub>GS</sub> = 0.2 V のとき、チャネルの電流は
@@ -278,10 +290,10 @@ ngspice について書いていることは、それぞれのマニュアルに
   VGS = 1.5 V、VDS = 2 V、VBS = 0.2 V で、どちらも 373.723 µA で、VBS に対して 2.79e-4 A/V で増えますが、
   ngspice-47 は g<sub>mbs</sub> = 3.348e-4 S を出します。これは g<sub>m</sub>·GAMMA/(2·sarg) で、sarg は
   順バイアスで平方根の代わりになる式です（2026-11-21 に `21bb991` で実行）。
-- **ノイズ源のいくつかが SPICE と違います**（コードで読みました）。BSIM4 のチャネルの熱雑音は 4kT·(8/3)·g<sub>m</sub> で、レベル 1、
-  レベル 3、簡略版の BSIM3、GaN HEMT、MESFET、FinFET、IGBT は SPICE の 4kT·(2/3)·g<sub>m</sub> です（レベル 3 は
+- **ノイズ源のいくつかが SPICE と違います**（コードで読みました）。レベル 1、
+  レベル 3、簡略版の BSIM3、GaN HEMT、MESFET、FinFET、IGBT のチャネルの熱雑音は SPICE の 4kT·(2/3)·g<sub>m</sub> です（レベル 3 は
   2026-11-21 から。BSIM3 と GaN HEMT は 2026-11-29 からで、この 2 つの基準はこの式であり、ほかのシミュレータの
-  実行ではありません）。レベル 1 のフリッカーノイズには C<sub>ox</sub> がなく、`EF` を面積に掛けています。
+  実行ではありません）。BSIM4 は違います（上の BSIM4 の項目）。レベル 1 のフリッカーノイズには C<sub>ox</sub> がなく、`EF` を面積に掛けています。
   ngspice-47 では KF·I<sub>d</sub><sup>AF</sup>/(f<sup>EF</sup>·C<sub>ox</sub>·W·L) です（実行して比べては
   いません）。温度のモデルのないレベル 3 はノイズの温度に 300.15 K を、MESFET と SCR は TNOM を使います。
   抵抗とレベル 1 は自分の温度を使います。

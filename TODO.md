@@ -122,7 +122,8 @@ commit.
 - [ ] **BSIM4 intrinsic capacitance for `CAPMOD=0` and `1`, and source
   and drain junction currents in DC** ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **BSIM4's noise and parameter extractor through the device's
-  equations** (M), not a separate model
+  equations** (M), not a separate model, and BSIM4's own noise model in
+  place of 4kT·(8/3)·g<sub>m</sub>, which no coefficient mends
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **BSIM4's remaining parameters and limits** (M): MOBMOD 3 to 6,
   `RDSMOD`, `TEMPMOD`, `RDSWMIN`, `DROUT = 0`, `DSUB = 0`, `MAX_EXP`
@@ -143,7 +144,7 @@ commit.
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The MESFET's gate junctions and charges** (M)
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **Noise** (S): the 8/3 of BSIM4, the
+- [ ] **Noise** (S): the
   level-1 flicker noise, the temperatures of level 3, the MESFET and the
   SCR ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The level-1 overlap capacitances by the transient's method** (S),

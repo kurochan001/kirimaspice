@@ -305,6 +305,25 @@ says otherwise.
   The noise sources (`MOSFET_BSIM4::get_noise_sources`) and
   `BSIM4ParameterExtractor` instead use `compute_drain_current` and
   `compute_threshold_voltage` in `src/devices/mosfet_bsim4.cpp`.
+  The noise is far from ngspice-45.2's (run 2026-11-29: the card of
+  `validation/bsim4_vdsat_branch.cir`, W = 5 µm, L = 45 nm, the drain
+  through 1 Ω, at 1 kHz). ngspice-45.2's channel noise `onoise.m1.id` is
+  4kT × 5.48·10<sup>−3</sup> S at V<sub>GS</sub> = 1.0 V, V<sub>DS</sub> =
+  1.50 V (g<sub>m</sub> 1.24·10<sup>−2</sup> S, g<sub>ds</sub>
+  5.7·10<sup>−3</sup> S) and 4kT × 1.47·10<sup>−2</sup> S at
+  V<sub>GS</sub> = 1.5 V, V<sub>DS</sub> = 0.049 V (g<sub>m</sub>
+  5.5·10<sup>−4</sup> S, g<sub>ds</sub> 1.30·10<sup>−2</sup> S), so no
+  multiple of g<sub>m</sub> gives both. kirimaspice's
+  4kT·(8/3)·g<sub>m</sub> is 4kT × 2.86·10<sup>4</sup> S and
+  4kT × 1.58·10<sup>−3</sup> S there, the first about 5·10<sup>6</sup>
+  times ngspice-45.2's power. Its g<sub>m</sub> is the quotient of two
+  currents of the separate model 1 µV apart, 1.07·10<sup>4</sup> S at the
+  first bias for a current of 3.55 mA; why is not confirmed (to check,
+  print the two currents of the quotient in
+  `MOSFET_BSIM4::get_noise_sources` at that bias).
+  ngspice-45.2 also has flicker noise on a card without `KF`
+  (`onoise.m1.1overf`, 1.87·10<sup>−8</sup> V/√Hz at the first bias);
+  kirimaspice has it only with `KF`.
 - **BSIM4 has no DC model of its source and drain junctions.** ngspice-47's
   `i(vd)` holds their GMIN currents as well (10<sup>−12</sup> S times the
   junction voltage), which shows below the threshold: for the card of
@@ -403,12 +422,12 @@ says otherwise.
   with VBS, but ngspice-47 reports g<sub>mbs</sub> = 3.348e-4 S, which is
   g<sub>m</sub>·GAMMA/(2·sarg) with sarg the expression that replaces the
   root for a forward bias (run on 2026-11-21 at `21bb991`).
-- **Some noise sources differ from SPICE's** (read in the code). The channel thermal noise of
-  BSIM4 is 4kT·(8/3)·g<sub>m</sub>, where level 1, level 3, the
+- **Some noise sources differ from SPICE's** (read in the code). Level 1, level 3, the
   simplified BSIM3, the GaN HEMT, the MESFET, the FinFET and the IGBT take
-  SPICE's 4kT·(2/3)·g<sub>m</sub> (level 3 since 2026-11-21; BSIM3 and the
-  GaN HEMT since 2026-11-29, for which the reference is that formula, not
-  a run of another simulator). The
+  SPICE's channel thermal noise 4kT·(2/3)·g<sub>m</sub> (level 3 since
+  2026-11-21; BSIM3 and the GaN HEMT since 2026-11-29, for which the
+  reference is that formula, not a run of another simulator); BSIM4 does
+  not (see its entry above). The
   level-1 flicker noise lacks C<sub>ox</sub> and takes `EF` on the area,
   where ngspice-47 has
   KF·I<sub>d</sub><sup>AF</sup>/(f<sup>EF</sup>·C<sub>ox</sub>·W·L) (not

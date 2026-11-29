@@ -92,7 +92,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   `6b334da` で 3 段インバータの回帰テストを通常実行に戻しました。
 - [ ] **BSIM4 の `CAPMOD=0` と `1` の内部容量、および DC でのソース・ドレイン接合電流を実装する**
   （[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
-- [ ] **BSIM4 のノイズとパラメーター抽出を素子の式で計算する**（M）。今は別のモデルを使っています
+- [ ] **BSIM4 のノイズとパラメーター抽出を素子の式で計算する**（M）。今は別のモデルを使っています。
+  4kT·(8/3)·g<sub>m</sub> も、係数を変えるだけでは合わないので、BSIM4 自身のノイズのモデルに置き換えます
   （[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **BSIM4 の残りのパラメーターと制限**（M）。MOBMOD 3〜6、`RDSMOD`、`TEMPMOD`、`RDSWMIN`、
   `DROUT = 0`、`DSUB = 0`、`MAX_EXP` です（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
@@ -106,7 +107,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません。
   時間刻みをやり直すときに、ラッチも元に戻りません（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **MESFET のゲートの接合と電荷**（M）（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
-- [ ] **ノイズ**（S）。BSIM4 の 8/3、レベル 1 のフリッカーノイズ、レベル 3・MESFET・SCR の
+- [ ] **ノイズ**（S）。レベル 1 のフリッカーノイズ、レベル 3・MESFET・SCR の
   温度です（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **レベル 1 の重なり容量を過渡解析の積分法で積分する**（S）。`device_utils::CapacitorHistory` を通します
   （[TRANSIENT_ANALYSIS](docs/TRANSIENT_ANALYSIS.ja.md)）。
