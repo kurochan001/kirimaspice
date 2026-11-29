@@ -8,7 +8,8 @@
 // with the diode at a reverse bias V is a low-pass of 1 / (1 + j w R C(V)).
 // A name the diode does not use is named in a warning.
 // The card also gives FC, where the capacitance leaves that curve for a
-// straight line (ngspice-45.2, run 2026-11-29).
+// straight line, and XTI, EG and TNOM of the temperature laws
+// (ngspice-45.2, run 2026-11-29).
 
 #include <gtest/gtest.h>
 
@@ -265,4 +266,65 @@ TEST(DiodeCard, FcFromOneOnIsAnError) {
     devices::Diode d(1, "D1", 1, 0);
     EXPECT_FALSE(d.set_parameter("FC", 1.0));
     EXPECT_EQ(d.forward_bias_coefficient(), 0.5);
+}
+
+TEST(DiodeCard, XtiEgAndTnomFromTheCard) {
+    // 0.5 V across a diode of IS=1e-14 N=1.2 CJO=1p VJ=0.8 M=0.4, with what
+    // the card and the netlist add: ngspice-45.2's @d1[id] and @d1[cd] (run
+    // 2026-11-29). TNOM is the temperature of the card's values, so with
+    // TNOM=50 and no temperature given the diode is at 27 C with an IS given
+    // at 50 C, and at 50 C the capacitance is the card's again. EG enters IS(T)
+    // only: at 77 C the capacitance is the same with EG=0.69, since VJ(T)
+    // and CJO(T) take the band gap of silicon.
+    // The currents differ from ngspice-45.2's by 6e-6 at most. 5.5e-6 of
+    // that is in the thermal voltage at 27 C: by hand the first current is
+    // 9.912792e-08 with the 2019 values of k and q, which this program
+    // takes, and 9.912846e-08 with those of 2014.
+    const struct {
+        const char* card;
+        const char* line;
+        double id, cd;
+    } cases[] = {
+        {"", "", 9.912846e-08, 1.451459e-12},
+        {"TNOM=50", "", 6.465713e-09, 1.396625e-12},
+        {"TNOM=50", ".options temp=50", 3.149583e-08, 1.451459e-12},
+        {"", ".options temp=77", 2.411571e-06, 1.598959e-12},
+        {"EG=0.69", ".options temp=77", 3.492341e-07, 1.598959e-12},
+        {"XTI=2", ".options temp=77", 2.120981e-06, 1.598959e-12},
+        {"EG=0.69 XTI=2 TNOM=50", ".options temp=77", 5.581397e-08, 1.521846e-12},
+        {"EG=0.69", ".options temp=-20", 2.078340e-08, 1.335717e-12},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(std::string(c.card) + " " + c.line);
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_string(
+            std::string(
+                "t\nV1 a 0 0.5\nD1 a 0 DM\n.model DM D IS=1e-14 N=1.2 CJO=1p VJ=0.8 M=0.4 ") +
+            c.card + "\n" + c.line + "\n.end\n");
+        solvers::DCSolver solver(*parsed.circuit, parsed.config);
+        DenseVector x;
+        SolverStats stats;
+        ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+        EXPECT_NEAR(-x.back(), c.id, 2e-5 * c.id);  // I(V1), the last unknown
+        const auto d = std::dynamic_pointer_cast<devices::Diode>(parsed.circuit->get_device("D1"));
+        ASSERT_NE(d, nullptr);
+        EXPECT_NEAR(d->get_junction_capacitance(0.5), c.cd, 1e-5 * c.cd);
+    }
+}
+
+TEST(DiodeCard, NamesTheDiodeReadsAreNotWarned) {
+    std::ostringstream captured;
+    auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(captured);
+    sink->set_pattern("%v");
+    auto logger = std::make_shared<spdlog::logger>("diode_card_read", sink);
+    logger->set_level(spdlog::level::warn);
+    const auto previous = spdlog::default_logger();
+    spdlog::set_default_logger(logger);
+    parser::NetlistParser parser;
+    parser.parse_string(
+        "t\nV1 a 0 1\nD1 a 0 DM\n"
+        ".model DM D IS=1e-14 N=1 CJO=1p VJ=1 M=0.5 RS=1 TT=1n BV=5 IBV=1m "
+        "FC=0.4 XTI=2 EG=0.69 TNOM=50\n.end\n");
+    spdlog::set_default_logger(previous);
+    EXPECT_EQ(captured.str().find("is not used"), std::string::npos) << captured.str();
 }

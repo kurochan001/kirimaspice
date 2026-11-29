@@ -100,17 +100,23 @@ document also lists differences not decided there.
   elements of the scope in the order the expressions name them; whether
   ngspice-45.2 numbers them alike is not confirmed (its two probes in the
   run of 2026-11-28 were on one node).
-- **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`
-  and `FC` only, not `KF`, `AF` and the others, which it names in a
-  warning; the bipolar
+- **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`,
+  `FC`, `XTI`, `EG` and `TNOM` only, not `KF`, `AF` and the others, which
+  it names in a warning; the bipolar
   transistor does not read `RE`, `RC`, `CJS`, `XTF`, `VTF`, `ITF`, `PTF`,
   `XCJC` and `FC`; the level-1 MOSFET has no capacitances and no bulk
   junctions.** Other parameters on the cards of these devices and of the
   MOSFET levels are named in a warning
-  ([Reference Manual](docs/REFERENCE_MANUAL.md#models)). Among them are
-  `TNOM` of the diode and of the level-1 MOSFET, which take 27 °C, and
-  `EG` and `XTI` of the diode, which takes 1.11 eV and 3 (run on
-  2026-11-21 at `21bb991`). The diode's `FC` is as ngspice-45.2 takes it,
+  ([Reference Manual](docs/REFERENCE_MANUAL.md#models)). Among them is
+  `TNOM` of the level-1 MOSFET, which takes 27 °C (run on
+  2026-11-21 at `21bb991`). `.OPTIONS TNOM`, which in ngspice-45.2 is the
+  `TNOM` of the cards that give none (run 2026-11-29), is not read and is
+  named in a warning: a card's own `TNOM` is the only one. The diode's
+  currents differ from ngspice-45.2's by 6·10<sup>−6</sup> at most with
+  `XTI`, `EG` and `TNOM` on the card; 5.5·10<sup>−6</sup> of that is in
+  the thermal voltage at 27 °C, where the 2019 values of k and q, which
+  kirimaspice takes, and those of 2014 give by hand this program's
+  current and ngspice-45.2's. The diode's `FC` is as ngspice-45.2 takes it,
   a negative one too, but one from 1 on is an error here: ngspice-45.2
   takes that card and has no capacitance (NaN) above VJ (run 2026-11-29).
   Level 3 accepts `LAMBDA`, `RS`, `RD`, `CJ`,

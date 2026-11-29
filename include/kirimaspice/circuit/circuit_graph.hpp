@@ -240,6 +240,9 @@ public:
     /// @param cathode Cathode node name
     /// @param is Saturation current [A] (default: 1e-14)
     /// @param n Emission coefficient (default: 1.0)
+    /// @param xti, eg, tnom The temperature laws: the exponent of T/TNOM and
+    ///        the energy gap [eV] of IS(T), and the temperature of the
+    ///        card's values [K]
     void add_diode(const std::string& name,
                   const std::string& anode,
                   const std::string& cathode,
@@ -247,7 +250,10 @@ public:
                   Real n = 1.0,
                   Real cj0 = 0.0,
                   Real vj = 1.0,
-                  Real m = 0.5);
+                  Real m = 0.5,
+                  Real xti = 3.0,
+                  Real eg = 1.11,
+                  Real tnom = 300.15);
 
     /// Add BJT NPN transistor
     /// @param name Device name (e.g., "Q1")

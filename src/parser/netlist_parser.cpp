@@ -4712,8 +4712,10 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     // Diode: D<name> <anode> <cathode> [model_name] [is=<value> n=<value>]
     // The card gives IS, N, CJO (or CJ0), VJ (or PB) and M (or MJ), with the
     // defaults of ngspice-47 (1e-14 A, 1, 0, 1 V, 0.5), RS, TT, BV and IBV,
-    // and FC (0.5, as in ngspice-45.2, run 2026-11-29); the element line may
-    // give IS and N. Every other name is not used and is named in a warning.
+    // and, with the defaults of ngspice-45.2 (run 2026-11-29), FC (0.5) and
+    // XTI, EG and TNOM (in degrees Celsius) of the temperature laws (3,
+    // 1.11 eV, 27); the element line may give IS and N. Every other name is
+    // not used and is named in a warning.
     if (tokens.size() < 3) {
         throw ParseError("Invalid diode syntax: D<name> <anode> <cathode> [model | parameters]", state.line_number);
     }
@@ -4730,6 +4732,9 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     Real ibv = 0.0;  // current at BV, the device's 1 mA when 0
     Real rs = 0.0;   // series resistance
     Real fc = 0.5;   // the depletion capacitance is a straight line from FC VJ on
+    Real xti = 3.0;  // IS(T): the exponent of T/TNOM
+    Real eg = 1.11;  // IS(T): the energy gap [eV]
+    Real tnom = 300.15;  // the temperature of the card's values [K], 27 C
 
     // Check if tokens[3] is a model reference
     size_t param_start = 3;
@@ -4763,6 +4768,9 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
                     else if (key == "rs") rs = value;
                     else if (key == "ibv") ibv = value;
                     else if (key == "fc") fc = value;
+                    else if (key == "xti") xti = value;
+                    else if (key == "eg") eg = value;
+                    else if (key == "tnom") tnom = core::celsius_to_kelvin(value);
                     else unused.push_back(key);
                 }
                 warn_unused_card_names(state, "Diode model " + potential_model, unused);
@@ -4814,7 +4822,7 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
         junction_anode = dev_name + "#internal";
         state.circuit->add_resistor(dev_name + "#rs", anode, junction_anode, rs);
     }
-    state.circuit->add_diode(dev_name, junction_anode, cathode, is, n, cj0, vj, m);
+    state.circuit->add_diode(dev_name, junction_anode, cathode, is, n, cj0, vj, m, xti, eg, tnom);
     auto diode = state.circuit->get_device(dev_name);
     if (tt != 0.0) {
         diode->set_parameter("tt", tt);

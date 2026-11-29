@@ -579,12 +579,16 @@ void CircuitGraph::add_diode(const std::string& name,
                              Real n,
                              Real cj0,
                              Real vj,
-                             Real m) {
+                             Real m,
+                             Real xti,
+                             Real eg,
+                             Real tnom) {
     NodeId anode_id = add_node(anode);
     NodeId cathode_id = add_node(cathode);
 
     DeviceId id = next_device_id_++;
-    auto diode = std::make_shared<devices::Diode>(id, name, anode_id, cathode_id, is, n, cj0, vj, m);
+    auto diode = std::make_shared<devices::Diode>(id, name, anode_id, cathode_id, is, n, cj0, vj, m,
+                                                  xti, eg, tnom);
 
     register_device(name, diode);
 
