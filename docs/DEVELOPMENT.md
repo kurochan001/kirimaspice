@@ -172,7 +172,7 @@ The places a new device touches:
 | `CMakeLists.txt` | the `.cpp` file in the sources of `kirimaspice_lib` (they are listed, not globbed) |
 | `src/parser/netlist_parser.cpp` | the element or the `LEVEL` of a `.MODEL` card, and its parameters |
 | `is_element_letter`, `rename_body_line` (`src/parser/netlist_parser.cpp`) | a new element letter, and which of its tokens are nodes or names of other elements, so that it works inside a `.SUBCKT` |
-| `apply_temperature_to_devices` (`src/solvers/temperature_utils.cpp`) | a call of the device's `set_temperature`, if it depends on temperature |
+| `apply_temperature_to_devices` (`src/solvers/temperature_utils.cpp`) | a call of the device's `set_temperature`, if it depends on temperature, be it only in the 4kT of a noise source |
 | `tests/unit/`, `tests/CMakeLists.txt` | the tests and their registration |
 | `ECL_FILES` in `tools/check_spdx.py`, [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md) | only for code based on BSIM model code |
 | [Reference Manual](REFERENCE_MANUAL.md#elements) and its Japanese version | the element, its parameters and their defaults |

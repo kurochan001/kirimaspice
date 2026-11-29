@@ -64,7 +64,7 @@ public:
           beta_(beta), vto_(vto), lambda_(lambda), alpha_(alpha), b_(b), vp_(vp),
           cgs_(cgs), cgd_(cgd), cds_(cds),
           kf_(kf), af_(af), ef_(ef),
-          tnom_(tnom) {
+          tnom_(tnom), temperature_(tnom) {
 
         // Parameter validation
         if (beta_ <= 0.0) {
@@ -214,7 +214,7 @@ public:
         }
 
         const Real k_boltzmann = 1.380649e-23;
-        const Real T = tnom_;
+        const Real T = temperature_;
         const Real gm = std::abs(compute_transconductance(v_ctrl, v_ds));
 
         NoiseSource thermal_noise;
@@ -470,6 +470,10 @@ public:
     Real vto() const { return vto_; }
 
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
+
+    /// The circuit's temperature [K], which the noise sources take (SPICE's
+    /// 4kT). The device's currents do not change with it.
+    void set_temperature(Real temp_kelvin) { temperature_ = temp_kelvin; }
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
     Real lambda() const { return lambda_; }
 
@@ -624,6 +628,7 @@ private:
     Real cgs_, cgd_, cds_;
     Real kf_, af_, ef_;
     Real tnom_;
+    Real temperature_;  // the circuit's, for the noise sources [K]
 
     // State variables (unified naming)
     bool enable_voltage_limiting_ = true;

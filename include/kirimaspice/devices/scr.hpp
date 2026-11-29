@@ -90,7 +90,7 @@ public:
         : Device(id, name, device_type),
           nodes_{t1, t2, gate},
           vbf_(vbf), igt_(igt), ih_(ih), il_(il), vgt_(vgt),
-          ron_(ron), vtm_(vtm), dv_dt_(dv_dt), tnom_(tnom),
+          ron_(ron), vtm_(vtm), dv_dt_(dv_dt), tnom_(tnom), temperature_(tnom),
           latched_on_(false), i12_prev_(0.0), first_accept_(true) {
 
         if constexpr (Pol == SCRPolarity::N) {
@@ -216,6 +216,10 @@ public:
     }
 
     bool is_linear() const override { return false; }
+
+    /// The circuit's temperature [K], which the noise sources take (SPICE's
+    /// 4kT). The device's currents do not change with it.
+    void set_temperature(Real temp_kelvin) { temperature_ = temp_kelvin; }
     bool is_dynamic() const override { return false; }  // No dynamic capacitance
 
     // AC analysis: Small-signal linearization
@@ -290,7 +294,7 @@ public:
         // i_n^2 = 4kT / RON
         if (latched_on_) {
             constexpr Real k_boltzmann = 1.380649e-23;
-            Real thermal_noise_psd = 4.0 * k_boltzmann * tnom_ / std::max(ron_, 1e-6);
+            Real thermal_noise_psd = 4.0 * k_boltzmann * temperature_ / std::max(ron_, 1e-6);
             sources.push_back({
                 name() + "_thermal",
                 nodes_[0],  // T1
@@ -462,6 +466,7 @@ private:
     Real vtm_;     // On-state voltage drop [V]
     Real dv_dt_;   // dv/dt rating [V/μs]
     Real tnom_;    // Nominal temperature [K]
+    Real temperature_;  // the circuit's, for the noise source [K]
 
     // State variables
     mutable bool latched_on_;    // Latching state

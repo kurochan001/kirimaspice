@@ -380,7 +380,10 @@ at that line. An instance parameter overrides the model's.
   device that reads it; so are `.TEMP` and `.OPTIONS TEMP`. The default
   `TNOM` is 27 °C. The level-1 MOSFET does not read it (it is named in a
   warning) and takes 27 °C. `.OPTIONS TNOM` is not read either: a card's
-  own `TNOM` is the only one.
+  own `TNOM` is the only one. The `TNOM` of `S`, `Y` and `Z` is read and
+  changes nothing in an analysis: these devices and level 3 have no
+  temperature model, and their noise sources take the circuit's
+  temperature.
 - Model names are compared without regard to case. A `.MODEL` inside a
   `.SUBCKT` is local to that subcircuit's body, where it hides a model of
   its name from the top level, and is not found outside it; one at the

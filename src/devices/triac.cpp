@@ -15,7 +15,7 @@ TRIAC::TRIAC(DeviceId id, const std::string& name,
              Real vbo, Real igt, Real ih, Real vgt, Real ron, Real vtm, Real dv_dt, Real tnom)
     : Device(id, name, DeviceType::TRIAC),
       nodes_{mt2, mt1, gate},
-      vbo_(vbo), igt_(igt), ih_(ih), vgt_(vgt), ron_(ron), vtm_(vtm), dv_dt_(dv_dt), tnom_(tnom),
+      vbo_(vbo), igt_(igt), ih_(ih), vgt_(vgt), ron_(ron), vtm_(vtm), dv_dt_(dv_dt), tnom_(tnom), temperature_(tnom),
       latched_pos_(false), latched_neg_(false), imt_prev_(0.0), first_accept_(true) {
 
     // Parameter validation
@@ -284,7 +284,7 @@ std::vector<NoiseSource> TRIAC::get_noise_sources(const DenseVector& /*dc_soluti
     // Thermal noise from on-state resistance
     // Noise spectral density: 4kT/R [A²/Hz]
     const Real k = 1.380649e-23;  // Boltzmann constant [J/K]
-    const Real T = tnom_;          // Temperature [K]
+    const Real T = temperature_;  // the circuit's temperature [K]
     const Real spectral_density = 4.0 * k * T / ron_;  // [A²/Hz]
 
     sources.push_back({

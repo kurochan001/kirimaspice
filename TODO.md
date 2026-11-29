@@ -144,9 +144,8 @@ commit.
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The MESFET's gate junctions and charges** (M)
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **Noise** (S): the
-  level-1 flicker noise, the temperatures of level 3, the MESFET and the
-  SCR ([device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **Noise** (S): the level-1 flicker noise
+  ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The level-1 overlap capacitances by the transient's method** (S),
   through `device_utils::CapacitorHistory`
   ([TRANSIENT_ANALYSIS](docs/TRANSIENT_ANALYSIS.md)).

@@ -146,7 +146,7 @@ noreply でないコミットの作者です。出てはいけない名前は、
 | `CMakeLists.txt` | `kirimaspice_lib` のソースへの `.cpp` のファイル（ソースはグロブで集めず、列挙しています） |
 | `src/parser/netlist_parser.cpp` | 素子、または `.MODEL` カードの `LEVEL` と、そのパラメータ |
 | `is_element_letter`、`rename_body_line`（`src/parser/netlist_parser.cpp`） | 新しい素子の文字と、その字句のどれがノードやほかの素子の名前か。これで `.SUBCKT` の中でも使える |
-| `apply_temperature_to_devices`（`src/solvers/temperature_utils.cpp`） | 温度に依存するなら、デバイスの `set_temperature` の呼び出し |
+| `apply_temperature_to_devices`（`src/solvers/temperature_utils.cpp`） | 温度に依存するなら（ノイズ源の 4kT だけでも）、デバイスの `set_temperature` の呼び出し |
 | `tests/unit/`、`tests/CMakeLists.txt` | テストとその登録 |
 | `tools/check_spdx.py` の `ECL_FILES`、[THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.ja.md) | BSIM のモデルのコードに基づくコードのときだけ |
 | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#素子)（英語版と日本語版） | 素子、そのパラメータ、その既定値 |

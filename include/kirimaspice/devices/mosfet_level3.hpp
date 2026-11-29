@@ -76,6 +76,10 @@ public:
     // Device interface
     const std::vector<NodeId>& nodes() const override { return nodes_; }
     bool is_linear() const override { return false; }
+
+    /// The circuit's temperature [K], which the noise sources take (SPICE's
+    /// 4kT). The device's currents do not change with it.
+    void set_temperature(Real temp_kelvin) { temperature_ = temp_kelvin; }
     bool is_dynamic() const override {
         return (params_.cgso > 0.0 || params_.cgdo > 0.0 || params_.cgbo > 0.0 ||
                 params_.cbd > 0.0 || params_.cbs > 0.0);
@@ -206,6 +210,7 @@ private:
     MOSFETLevel3Params params_;  ///< Model parameters
 
     // Derived parameters
+    Real temperature_ = 300.15;  ///< The circuit's, for the noise sources [K]
     Real cox_;    ///< Oxide capacitance per unit area [F/m²]
     Real beta_;   ///< Transconductance parameter [A/V²]
     Real fs_;     ///< Surface state factor

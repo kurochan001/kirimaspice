@@ -94,6 +94,10 @@ public:
                         const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr) const override;
 
     bool is_linear() const override { return false; }
+
+    /// The circuit's temperature [K], which the noise sources take (SPICE's
+    /// 4kT). The device's currents do not change with it.
+    void set_temperature(Real temp_kelvin) { temperature_ = temp_kelvin; }
     bool is_dynamic() const override { return false; }  // No dynamic capacitance in this model
 
     // AC analysis: Small-signal linearization
@@ -128,6 +132,7 @@ private:
     Real vtm_;     // On-state voltage drop [V]
     Real dv_dt_;   // dv/dt rating [V/μs] (future use)
     Real tnom_;    // Nominal temperature [K]
+    Real temperature_;  // the circuit's, for the noise source [K]
 
     // State variables (bidirectional latching)
     mutable bool latched_pos_;   // Latching state for positive direction (MT2 > MT1)

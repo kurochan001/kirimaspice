@@ -17,6 +17,10 @@
 #include "kirimaspice/devices/vdmos.hpp"   // Unified VDMOS
 #include "kirimaspice/devices/igbt.hpp"  // Unified IGBT
 #include "kirimaspice/devices/finfet.hpp"
+#include "kirimaspice/devices/mesfet.hpp"
+#include "kirimaspice/devices/mosfet_level3.hpp"
+#include "kirimaspice/devices/scr.hpp"
+#include "kirimaspice/devices/triac.hpp"
 
 namespace kirimaspice::solvers {
 
@@ -88,6 +92,29 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
                 break;
             case DeviceType::FINFET_P:
                 if (auto* m = dynamic_cast<devices::FinFET_P*>(device.get())) m->set_temperature(temp_K);
+                break;
+            // The devices below have no temperature model: only their
+            // noise sources take the temperature
+            case DeviceType::MOSFET_LEVEL3_N:
+                if (auto* m = dynamic_cast<devices::MOSFET_Level3_N*>(device.get())) m->set_temperature(temp_K);
+                break;
+            case DeviceType::MOSFET_LEVEL3_P:
+                if (auto* m = dynamic_cast<devices::MOSFET_Level3_P*>(device.get())) m->set_temperature(temp_K);
+                break;
+            case DeviceType::MESFET_N:
+                if (auto* m = dynamic_cast<devices::MESFET_N*>(device.get())) m->set_temperature(temp_K);
+                break;
+            case DeviceType::MESFET_P:
+                if (auto* m = dynamic_cast<devices::MESFET_P*>(device.get())) m->set_temperature(temp_K);
+                break;
+            case DeviceType::SCR_N:
+                if (auto* s = dynamic_cast<devices::SCR_N*>(device.get())) s->set_temperature(temp_K);
+                break;
+            case DeviceType::SCR_P:
+                if (auto* s = dynamic_cast<devices::SCR_P*>(device.get())) s->set_temperature(temp_K);
+                break;
+            case DeviceType::TRIAC:
+                if (auto* t = dynamic_cast<devices::TRIAC*>(device.get())) t->set_temperature(temp_K);
                 break;
             default:
                 break; // Devices without temperature support remain unchanged

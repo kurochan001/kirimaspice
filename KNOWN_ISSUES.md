@@ -422,7 +422,7 @@ says otherwise.
   with VBS, but ngspice-47 reports g<sub>mbs</sub> = 3.348e-4 S, which is
   g<sub>m</sub>·GAMMA/(2·sarg) with sarg the expression that replaces the
   root for a forward bias (run on 2026-11-21 at `21bb991`).
-- **Some noise sources differ from SPICE's** (read in the code). Level 1, level 3, the
+- **Some noise sources differ from SPICE's.** Level 1, level 3, the
   simplified BSIM3, the GaN HEMT, the MESFET, the FinFET and the IGBT take
   SPICE's channel thermal noise 4kT·(2/3)·g<sub>m</sub> (level 3 since
   2026-11-21; BSIM3 and the GaN HEMT since 2026-11-29, for which the
@@ -431,9 +431,12 @@ says otherwise.
   level-1 flicker noise lacks C<sub>ox</sub> and takes `EF` on the area,
   where ngspice-47 has
   KF·I<sub>d</sub><sup>AF</sup>/(f<sup>EF</sup>·C<sub>ox</sub>·W·L) (not
-  compared by running it). Level 3, which has no temperature model, takes
-  300.15 K as its noise temperature, and the MESFET and the SCR their TNOM;
-  the resistor and level 1 take their own temperature.
+  compared by running it). Level 3, the MESFET, the SCR and the TRIAC
+  have no temperature model: their noise sources take the circuit's
+  temperature, as those of every device do and as ngspice-45.2's MESFET
+  does (run 2026-11-29), and their currents do not change with it. `TNOM`
+  on the cards of the MESFET, the SCR and the TRIAC is read and changes
+  nothing in an analysis.
 - **The MESFET has ngspice's `LEVEL=1` only,** Statz's model (0.240741 A
   for BETA 0.1, VTO −2 V, B 0.3, ALPHA 2, VGS = 0 and VDS = 1 V, as
   ngspice-47 gives, run on 2026-11-21); its other levels, other models,
