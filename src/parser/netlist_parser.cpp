@@ -5404,6 +5404,12 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
         }
     }
 
+    // An FC above 0.9999 is taken as 0.9999 (the device limits it), named
+    // once per card, as ngspice-45.2 does
+    if (params.fc > devices::kBjtMaxFc &&
+        state.warned_card_names.insert("BJT " + type_or_model + ": fc limited").second) {
+        spdlog::warn("BJT model {}: FC limited to {}", type_or_model, devices::kBjtMaxFc);
+    }
     state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params);
     spdlog::debug("Added BJT_{}: {} C={} B={} E={} Is={:.3e}A BF={:.1f} VAF={:.3g} IKF={:.3g}",
                   pnp ? "PNP" : "NPN", dev_name, collector, base, emitter, params.is,

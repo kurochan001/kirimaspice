@@ -613,13 +613,13 @@ void CircuitGraph::add_bjt(const std::string& name, const std::string& collector
             id, name, collector_id, base_id, emitter_id, p.is, p.beta_f, p.nf, p.isc, p.beta_r,
             p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
             p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
-            p.eg, p.tnom);
+            p.eg, p.tnom, p.fc);
     } else {
         bjt = std::make_shared<devices::BJT_NPN>(
             id, name, collector_id, base_id, emitter_id, p.is, p.beta_f, p.nf, p.isc, p.beta_r,
             p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
             p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
-            p.eg, p.tnom);
+            p.eg, p.tnom, p.fc);
     }
     register_device(name, bjt);
     auto [edge, success] = boost::add_edge(collector_id, emitter_id, graph_);

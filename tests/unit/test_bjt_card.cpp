@@ -7,8 +7,13 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <memory>
+#include <sstream>
 #include <string>
+
+#include <spdlog/sinks/ostream_sink.h>
+#include <spdlog/spdlog.h>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/bjt_npn.hpp"
@@ -98,4 +103,76 @@ TEST(BjtCard, DefaultIsOfTheCardIsThatOfNgspice) {
     EXPECT_EQ(
         std::dynamic_pointer_cast<devices::BJT_PNP>(circuit.get_device("Q2"))->saturation_current(),
         devices::kDefaultBjtIs);
+}
+
+// FC of the card: the depletion capacitances of both junctions are straight
+// lines from FC VJE and FC VJC on (core::depletion). ngspice-45.2's @q1[cpi]
+// and @q1[cmu] (run 2026-11-29) for CJE=1p VJE=0.75 MJE=0.33 CJC=0.5p VJC=0.6
+// MJC=0.4 without TF and TR, at VBE = 0.7 V and VBC = 0.5 V, NPN and PNP
+// alike; they are the formula's values. With FC 0.95 both junctions are
+// still on their curves.
+TEST(BjtCard, FcFromTheCard) {
+    const struct {
+        const char* fc;
+        double cpi, cmu;
+    } cases[] = {
+        {"", 1.616519e-12, 8.356883e-13},         {" FC=0.5", 1.616519e-12, 8.356883e-13},
+        {" FC=0.3", 1.460776e-12, 7.524230e-13},  {" FC=0.8", 2.075009e-12, 1.015282e-12},
+        {" FC=0", 1.308000e-12, 6.666667e-13},    {" FC=-0.2", 1.235076e-12, 6.249429e-13},
+        {" FC=0.95", 2.444050e-12, 1.023836e-12},
+    };
+    for (const char* type : {"NPN", "PNP"}) {
+        for (const auto& c : cases) {
+            SCOPED_TRACE(std::string(type) + c.fc);
+            parser::NetlistParser parser;
+            auto parsed = parser.parse_string(
+                std::string("t\nVB b 0 0\nVC c 0 0\nQ1 c b 0 qm\n.model qm ") + type +
+                " IS=1e-16 CJE=1p VJE=0.75 MJE=0.33 CJC=0.5p VJC=0.6 MJC=0.4" + c.fc + "\n.end\n");
+            const auto q = parsed.circuit->get_device("Q1");
+            ASSERT_NE(q, nullptr);
+            devices::BJT_NPN::Capacitances caps;
+            if (const auto n = std::dynamic_pointer_cast<devices::BJT_NPN>(q)) {
+                caps = n->capacitances(0.7, 0.5);
+            } else {
+                const auto p = std::dynamic_pointer_cast<devices::BJT_PNP>(q);
+                ASSERT_NE(p, nullptr);
+                const auto pc = p->capacitances(0.7, 0.5);
+                caps.cbe = pc.cbe;
+                caps.cbc = pc.cbc;
+            }
+            EXPECT_NEAR(caps.cbe, c.cpi, 1e-6 * c.cpi);
+            EXPECT_NEAR(caps.cbc, c.cmu, 1e-6 * c.cmu);
+        }
+    }
+}
+
+// An FC above 0.9999 is taken as 0.9999 and named in a warning, once for a
+// card, as in ngspice-45.2 ("parameter fc limited to 0.9999" for FC=0.99991,
+// 1 and 1.5, and none for 0.9999; run 2026-11-29)
+TEST(BjtCard, FcIsLimited) {
+    std::ostringstream captured;
+    auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(captured);
+    sink->set_pattern("%v");
+    auto logger = std::make_shared<spdlog::logger>("bjt_fc", sink);
+    logger->set_level(spdlog::level::warn);
+    const auto previous = spdlog::default_logger();
+    spdlog::set_default_logger(logger);
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(
+        "t\nVB b 0 0\nQ1 b b 0 qm\nQ2 b b 0 qm\nQ3 b b 0 qk\n"
+        ".model qm NPN CJE=1p FC=1.5\n.model qk NPN CJE=1p FC=0.9999\n"
+        ".end\n");
+    spdlog::set_default_logger(previous);
+    const std::string warnings = captured.str();
+    const std::string expected = "BJT model QM: FC limited to 0.9999";
+    const auto first = warnings.find(expected);
+    ASSERT_NE(first, std::string::npos) << warnings;
+    EXPECT_EQ(warnings.find(expected, first + 1), std::string::npos) << warnings;
+    EXPECT_EQ(warnings.find("QK"), std::string::npos) << warnings;
+    EXPECT_EQ(parsed.circuit->get_device("Q1")->get_parameter("FC").value_or(0.0), 0.9999);
+    EXPECT_EQ(parsed.circuit->get_device("Q3")->get_parameter("FC").value_or(0.0), 0.9999);
+    // At VBE = 0.7 V both 0.9999 and 0.95 leave the junction on its curve
+    const auto q1 = std::dynamic_pointer_cast<devices::BJT_NPN>(parsed.circuit->get_device("Q1"));
+    ASSERT_NE(q1, nullptr);
+    EXPECT_NEAR(q1->capacitances(0.7, -1.0).cbe, 1e-12 * std::pow(1.0 - 0.7 / 0.75, -0.33), 1e-18);
 }

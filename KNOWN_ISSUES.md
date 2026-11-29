@@ -103,8 +103,8 @@ document also lists differences not decided there.
 - **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`,
   `FC`, `XTI`, `EG`, `TNOM`, `KF` and `AF` only, and names the others in
   a warning; the bipolar
-  transistor does not read `RE`, `RC`, `CJS`, `XTF`, `VTF`, `ITF`, `PTF`,
-  `XCJC` and `FC`; the level-1 MOSFET has no capacitances and no bulk
+  transistor does not read `RE`, `RC`, `CJS`, `XTF`, `VTF`, `ITF`, `PTF`
+  and `XCJC`; the level-1 MOSFET has no capacitances and no bulk
   junctions.** Other parameters on the cards of these devices and of the
   MOSFET levels are named in a warning
   ([Reference Manual](docs/REFERENCE_MANUAL.md#models)). Among them is
@@ -144,7 +144,7 @@ document also lists differences not decided there.
   V<sub>BC</sub> one at a time in such a run). RB, RBM and IRB give the base
   resistance through an accessor, but that resistance is not stamped;
   RE, RC, the substrate junction, XTF, VTF, ITF, PTF and XCJC are not
-  modelled, and FC is fixed at 0.5. The transient integrates the
+  modelled. The transient integrates the
   voltage-dependent capacitances rather than the junction charges, and
   AC and transient omit the derivative of B-E charge by VBC. Temperature
   scales IS, ISE, ISC, BF and BR by SPICE's Gummel–Poon laws (since

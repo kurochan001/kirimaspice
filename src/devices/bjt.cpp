@@ -15,7 +15,6 @@ namespace kirimaspice::devices {
 namespace {
 
 constexpr Real kGmin = 1e-12;    // [S] across each junction, as SPICE adds GMIN
-constexpr Real kFc = 0.5;        // forward-bias coefficient of the depletion capacitance
 constexpr Real kMaxExpArg = 80;  // exp() beyond this is continued linearly
 
 // isat (exp(v / n_vt) - 1), continued with its slope beyond kMaxExpArg
@@ -47,14 +46,14 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId bas
               Real is, Real beta_f, Real nf, Real isc, Real beta_r, Real nr, Real vaf, Real var,
               Real ikf, Real ikr, Real rb, Real rbm, Real irb, Real ise, Real ne, Real isc_leak,
               Real nc, Real cje, Real vje, Real mje, Real cjc, Real vjc, Real mjc, Real tf, Real tr,
-              Real kf, Real af, Real ff, Real xti, Real xtb, Real eg, Real tnom)
+              Real kf, Real af, Real ff, Real xti, Real xtb, Real eg, Real tnom, Real fc)
     : Device(id, name, Pol == BJTPolarity::NPN ? DeviceType::BJT_NPN : DeviceType::BJT_PNP),
       nodes_{collector, base, emitter},
       is_(is), beta_f_(beta_f), nf_(nf), isc_(isc > 0.0 ? isc : is), beta_r_(beta_r), nr_(nr),
       vaf_(vaf), var_(var), ikf_(ikf), ikr_(ikr), rb_(rb), rbm_(rbm > 0.0 ? rbm : rb), irb_(irb),
       ise_(ise), ne_(ne), isc_leak_(isc_leak), nc_(nc), cje_(cje), vje_(vje), mje_(mje),
-      cjc_(cjc), vjc_(vjc), mjc_(mjc), tf_(tf), tr_(tr), kf_(kf), af_(af), ff_(ff), xti_(xti),
-      xtb_(xtb), eg_(eg), tnom_(tnom), isc_tracks_is_(isc <= 0.0) {
+      cjc_(cjc), vjc_(vjc), mjc_(mjc), tf_(tf), tr_(tr), fc_(std::min(fc, kBjtMaxFc)), kf_(kf),
+      af_(af), ff_(ff), xti_(xti), xtb_(xtb), eg_(eg), tnom_(tnom), isc_tracks_is_(isc <= 0.0) {
     if (is_ <= 0.0) throw std::runtime_error("BJT " + name + ": IS must be above 0");
     if (beta_f_ <= 0.0 || beta_r_ <= 0.0) throw std::runtime_error("BJT " + name + ": BF and BR must be above 0");
     if (nf_ <= 0.0 || nr_ <= 0.0 || ne_ <= 0.0 || nc_ <= 0.0) {
@@ -179,8 +178,8 @@ typename BJT<Pol>::Charges BJT<Pol>::junction_charges(Real vbe, Real vbc) const 
     const Real i_f = junction_current(vbe, nf_ * vt_, is_);
     const Real i_r = junction_current(vbc, nr_ * vt_, isc_);
     Charges q;
-    q.qbe = core::depletion(vbe, cje_, vje_, mje_, kFc).q + tf_ * i_f / c.qb;
-    q.qbc = core::depletion(vbc, cjc_, vjc_, mjc_, kFc).q + tr_ * i_r;
+    q.qbe = core::depletion(vbe, cje_, vje_, mje_, fc_).q + tf_ * i_f / c.qb;
+    q.qbc = core::depletion(vbc, cjc_, vjc_, mjc_, fc_).q + tr_ * i_r;
     return q;
 }
 
@@ -428,6 +427,7 @@ std::optional<Real> BJT<Pol>::get_parameter(const std::string& param_name) const
     if (key == "NC") return nc_;
     if (key == "CJE") return cje_;
     if (key == "CJC") return cjc_;
+    if (key == "FC") return fc_;
     return std::nullopt;
 }
 

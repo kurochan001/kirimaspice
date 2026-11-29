@@ -28,7 +28,7 @@ enum class BJTPolarity { NPN, PNP };
 ///
 /// Not modelled (KNOWN_ISSUES): the series resistances RB, RE and RC (RB, RBM
 /// and IRB are read and give get_base_resistance), the substrate junction,
-/// XTF, VTF, ITF, PTF, XCJC and an FC other than 0.5.
+/// XTF, VTF, ITF, PTF and XCJC.
 template <BJTPolarity Pol>
 class BJT : public Device {
 public:
@@ -42,7 +42,7 @@ public:
         Real isc_leak = 0.0, Real nc = 2.0, Real cje = 0.0, Real vje = 0.75, Real mje = 0.33,
         Real cjc = 0.0, Real vjc = 0.75, Real mjc = 0.33, Real tf = 0.0, Real tr = 0.0,
         Real kf = 0.0, Real af = 1.0, Real ff = 1.0, Real xti = 3.0, Real xtb = 0.0,
-        Real eg = 1.11, Real tnom = 300.15);
+        Real eg = 1.11, Real tnom = 300.15, Real fc = 0.5);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
     NodeId collector() const { return nodes_[0]; }
@@ -134,7 +134,7 @@ public:
     Real get_base_resistance(Real vbe, Real vbc) const;
 
     /// The capacitances of the B-E and B-C junctions: depletion (CJE, VJE,
-    /// MJE; CJC, VJC, MJC; FC = 0.5) and diffusion (TF If / qb, TR Ir)
+    /// MJE; CJC, VJC, MJC; FC for both) and diffusion (TF If / qb, TR Ir)
     struct Capacitances {
         Real cbe = 0.0, cbc = 0.0;
     };
@@ -164,6 +164,7 @@ private:
     Real is_, beta_f_, nf_, isc_, beta_r_, nr_, vaf_, var_, ikf_, ikr_;
     Real rb_, rbm_, irb_, ise_, ne_, isc_leak_, nc_;
     Real cje_, vje_, mje_, cjc_, vjc_, mjc_, tf_, tr_;
+    Real fc_;  // FC, at most kBjtMaxFc
     Real kf_, af_, ff_, xti_, xtb_, eg_, tnom_;
     Real is_tnom_, isc_tnom_, ise_tnom_, isc_leak_tnom_, beta_f_tnom_, beta_r_tnom_;
     Real temp_;  // the present temperature [K]: TNOM until set_temperature

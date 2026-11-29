@@ -106,7 +106,7 @@ commit.
 ## 4. Device models
 
 - [ ] **The bipolar transistor's parasitics** (M): RB, RE, RC, the
-  substrate junction, XTF, VTF, ITF, PTF, XCJC, FC, the charges' cross
+  substrate junction, XTF, VTF, ITF, PTF, XCJC, the charges' cross
   derivative and the temperature of the junction potentials
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **The bipolar transistor's default `IS`** (S): 10<sup>−16</sup> A, as
