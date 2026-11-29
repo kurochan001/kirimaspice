@@ -394,7 +394,11 @@ at that line. An instance parameter overrides the model's.
   element may come before its model. An element whose model is not
   defined anywhere is an error
   (`Undefined diode model`, `Undefined BJT model`, `Undefined MESFET
-  model`, `Undefined MOSFET model`), given at the element's line.
+  model`, `Undefined MOSFET model`), given at the element's line. The
+  words `NPN`, `PNP`, `NMOS`, `PMOS`, `NMF` and `PMF` on an element line
+  name a card when the netlist has one of that name where the line can
+  see it, before or after the line, as in ngspice-45.2; without such a
+  card they stand for the type with its defaults.
 
 For `NMOS` and `PMOS`, `LEVEL` selects the device:
 

@@ -320,6 +320,9 @@ ngspice と同じ方法で読みます。その端子に 0 V の電源 `v_<名�
 - `.MODEL` の行はネットリスト全体に効きます。`D`、`Q`、`M`、`Z` の素子は、モデルより前にあっても
   構いません。どこにも定義されていないモデルを使う素子はエラーで、その素子の行を示します
   （`Undefined diode model`、`Undefined BJT model`、`Undefined MESFET model`、`Undefined MOSFET model`）。
+  素子の行の `NPN`、`PNP`、`NMOS`、`PMOS`、`NMF`、`PMF` は、その行から見えるところに同じ名前のカードが
+  あれば、行の前後どちらにあっても、ngspice-45.2 と同じくそのカードを指します。そういうカードがなければ、
+  既定値を使うその種類のデバイスを表します。
 
 `NMOS` と `PMOS` では、`LEVEL` でデバイスを選びます。
 

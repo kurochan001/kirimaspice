@@ -1940,6 +1940,9 @@ struct ParseState {
     // read.
     std::vector<std::pair<std::string, std::size_t>> deferred_elements;
     bool resolving_deferred = false;
+    // The .MODEL cards whose name is a type keyword of an element line (NPN,
+    // NMOS, NMF, ...), in upper case (read_keyword_named_cards)
+    std::set<std::string> keyword_named_cards;
     std::set<std::string> warned_directives;  // each named in one warning
     std::set<std::string> warned_card_names;  // "<what>: <name>", each in one warning
     // The parameters that the .FUNC bodies of a B expression see: the
@@ -4708,6 +4711,27 @@ static void warn_unused_card_names(ParseState& state, const std::string& what,
     }
 }
 
+// The card that a type keyword on an element line (NPN, PNP, NMOS, PMOS, NMF,
+// PMF) names, or nullptr when the keyword names no card and stands for the
+// type with its defaults. An element line names a model, and a card of that
+// name is that model wherever it lies in the netlist, as in ngspice-45.2
+// (run 2026-11-29: Q1 c b 0 NPN with .model NPN NPN(IS=1e-15 BF=50) carries
+// 1.18720e-05 A at VBE = 0.6 V, and an M and a Z line take the cards named
+// NMOS and NMF that follow them). While such a card is still further down, the
+// line is put off as any line whose model comes later is (UnresolvedDefinition);
+// a card of that name that the line cannot see, one local to a subcircuit,
+// leaves the keyword.
+static const ModelDefinition* card_named_as_keyword(const std::string& keyword, ParseState& state) {
+    if (const ModelDefinition* model = state.config->find_model(keyword)) {
+        return model;
+    }
+    if (state.keyword_named_cards.count(keyword) && !state.resolving_deferred) {
+        throw UnresolvedDefinition(fmt::format("The model {} is defined further down", keyword),
+                                   state.line_number);
+    }
+    return nullptr;
+}
+
 static void parse_diode_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
     // Diode: D<name> <anode> <cathode> [model_name] [is=<value> n=<value>]
     // The card gives IS, N, CJO (or CJ0), VJ (or PB) and M (or MJ), with the
@@ -5190,8 +5214,9 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
         std::transform(potential_model.begin(), potential_model.end(),
                      potential_model.begin(), ::toupper);
 
-        // Check if it's a type specifier (NMF or PMF)
-        if (potential_model == "NMF" || potential_model == "PMF") {
+        // A type specifier (NMF or PMF) that names no card
+        if ((potential_model == "NMF" || potential_model == "PMF") &&
+            card_named_as_keyword(potential_model, state) == nullptr) {
             mesfet_type = potential_model;
             is_p_channel = (potential_model == "PMF");
             if (is_p_channel) {
@@ -5346,10 +5371,12 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
     // The card's parameters, then the element line's (set_bjt_parameter)
     bool pnp = false;
     devices::BJTParams params;
-    if (type_or_model == "NPN" || type_or_model == "PNP") {
+    const bool keyword = type_or_model == "NPN" || type_or_model == "PNP";
+    const ModelDefinition* found_model = keyword ? card_named_as_keyword(type_or_model, state)
+                                                 : state.config->find_model(type_or_model);
+    if (keyword && found_model == nullptr) {
         pnp = type_or_model == "PNP";
     } else {
-        const ModelDefinition* found_model = state.config->find_model(type_or_model);
         if (found_model == nullptr) {
             throw UnresolvedDefinition(fmt::format("Undefined BJT model: {}", type_or_model), state.line_number);
         }
@@ -5494,8 +5521,11 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     // The SiC MOSFET, GaN HEMT, FinFET, VDMOS and IGBT take their parameters
     // by name with their own defaults (set_parameters_by_name)
 
-    // Check if it's a model reference first (higher priority)
-    const ModelDefinition* found_model = state.config->find_model(type_or_model);
+    // Check if it's a model reference first (higher priority); NMOS or PMOS
+    // may name a card further down the netlist (card_named_as_keyword)
+    const ModelDefinition* found_model = (type_or_model == "NMOS" || type_or_model == "PMOS")
+                                             ? card_named_as_keyword(type_or_model, state)
+                                             : state.config->find_model(type_or_model);
 
     if (found_model != nullptr) {
         // Model reference found
@@ -6671,6 +6701,26 @@ static std::string map_node_voltages(
 // each scope: an I(name) in a .SUBCKT names an element of that body. A K
 // line has no terminal, and a name no element of the scope has gets none;
 // both are errors of CircuitGraph::resolve_controlled_source_references.
+// The .MODEL cards named as a type keyword, read before the elements so that
+// an element line knows that its NPN, NMOS or NMF may be a card further down
+// (card_named_as_keyword)
+static void read_keyword_named_cards(const std::string& content, ParseState& state) {
+    static const std::set<std::string> kKeywords = {"NPN", "PNP", "NMOS", "PMOS", "NMF", "PMF"};
+    std::istringstream input(content);
+    std::string line;
+    while (std::getline(input, line)) {
+        std::istringstream words(line);
+        std::string directive, name;
+        if (!(words >> directive >> name) || util::to_upper_copy(directive) != ".MODEL") {
+            continue;
+        }
+        name = util::to_upper_copy(name);
+        if (kKeywords.count(name)) {
+            state.keyword_named_cards.insert(name);
+        }
+    }
+}
+
 static void read_current_probes(const std::string& content, SimulationConfig& config) {
     struct Scope {
         std::map<std::string, char> letters;  // each element, in upper case, with its letter
@@ -7199,6 +7249,7 @@ public:
         }
 
         read_current_probes(preprocessed_content, config);
+        read_keyword_named_cards(preprocessed_content, state);
 
         pegtl::memory_input input(preprocessed_content, "netlist");
 
