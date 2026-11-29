@@ -138,12 +138,6 @@ document also lists differences not decided there.
   scales IS, ISE, ISC, BF and BR by SPICE's Gummel–Poon laws (since
   `ba291cd`), but not the junction potentials or the depletion
   capacitances (read in the code at `ba291cd`).
-- **The default `IS` of a bipolar transistor is 10<sup>−14</sup> A, where
-  ngspice-45.2 takes 10<sup>−16</sup> A.** With the card `.model qm NPN`,
-  V<sub>BE</sub> = 0.6 V and V<sub>CE</sub> = 1 V, the collector current
-  is 1.18719e-4 A here and 1.18720e-6 A in ngspice-45.2, whose `showmod`
-  gives `is` as 1e-16 (run on 2026-11-28 at `2b15f94`). A card that gives
-  `IS` is not affected.
 - **`.MODEL` has no SCR or TRIAC type:** `S` and `Y` take `NAME=value`
   parameters on their lines only, and a model name there is an error.
 - **`.SENS` gives the sensitivities to the parameters the devices expose

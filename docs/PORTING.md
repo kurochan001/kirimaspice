@@ -161,10 +161,6 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   ngspice's list of levels here). Any other `LEVEL` is an error, as in
   ngspice, and so is `LEVEL=9`, ngspice's MOS9
   ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)).
-- [ ] **`IS` on every bipolar card.** A card without `IS` takes
-  10<sup>−14</sup> A here and 10<sup>−16</sup> A in ngspice-45.2, so at the
-  same V<sub>BE</sub> the currents differ by a factor of 100
-  ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`S` and `Y` parameters on the element line.** `.MODEL` has no
   SCR or TRIAC type.
 - [ ] **`J` elements with `B` other than 1.** A JFET card's doping-tail

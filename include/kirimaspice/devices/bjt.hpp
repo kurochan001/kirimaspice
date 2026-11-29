@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "kirimaspice/devices/bjt_params.hpp"
 #include "kirimaspice/devices/device.hpp"
 
 #include <array>
@@ -34,7 +35,8 @@ public:
     static constexpr Real polarity = (Pol == BJTPolarity::NPN) ? 1.0 : -1.0;
 
     BJT(DeviceId id, const std::string& name, NodeId collector, NodeId base, NodeId emitter,
-        Real is = 1e-14, Real beta_f = 100.0, Real nf = 1.0, Real isc = -1.0, Real beta_r = 1.0,
+        Real is = kDefaultBjtIs, Real beta_f = 100.0, Real nf = 1.0, Real isc = -1.0,
+        Real beta_r = 1.0,
         Real nr = 1.0, Real vaf = 0.0, Real var = 0.0, Real ikf = 0.0, Real ikr = 0.0,
         Real rb = 0.0, Real rbm = 0.0, Real irb = 0.0, Real ise = 0.0, Real ne = 1.5,
         Real isc_leak = 0.0, Real nc = 2.0, Real cje = 0.0, Real vje = 0.75, Real mje = 0.33,

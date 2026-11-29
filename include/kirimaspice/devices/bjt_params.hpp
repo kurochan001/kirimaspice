@@ -10,11 +10,17 @@
 
 namespace kirimaspice::devices {
 
+/// The default IS of a bipolar transistor [A], that of ngspice-45.2 (its
+/// showmod of an NPN card without parameters, run 2026-11-28). The cards the
+/// parser reads (BJTParams), the constructors of BJT_NPN and BJT_PNP and
+/// CircuitGraph::add_bjt_npn and add_bjt_pnp take it from here.
+inline constexpr Real kDefaultBjtIs = 1e-16;
+
 /// The parameters of a bipolar transistor, as the constructors of BJT_NPN and
 /// BJT_PNP take them, with SPICE's defaults (0 for VAF, VAR, IKF and IKR is
 /// infinite). TNOM is in kelvin.
 struct BJTParams {
-    Real is = 1e-14, beta_f = 100.0, nf = 1.0;
+    Real is = kDefaultBjtIs, beta_f = 100.0, nf = 1.0;
     Real isc = -1.0;  ///< B-C saturation current of the transport model, -1: IS
     Real beta_r = 1.0, nr = 1.0;
     Real vaf = 0.0, var = 0.0, ikf = 0.0, ikr = 0.0;

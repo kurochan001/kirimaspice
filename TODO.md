@@ -109,10 +109,8 @@ commit.
   substrate junction, XTF, VTF, ITF, PTF, XCJC, FC, the charges' cross
   derivative and the temperature of the junction potentials
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
-- [ ] **The bipolar transistor's default `IS`** (S). 10<sup>−16</sup> A, as
-  in ngspice-45.2, in place of 10<sup>−14</sup> A; one existing test builds
-  on the present default, so a person decides first
-  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **The bipolar transistor's default `IS`** (S): 10<sup>−16</sup> A, as
+  in ngspice-45.2, for the cards and for the library's calls alike.
 - [ ] **The level-1 MOSFET's capacitances and bulk junctions** (M), and
   its process parameters: `TOX` and `U0` for `KP`, and the flicker noise
   of ngspice-45.2, which needs C<sub>ox</sub>; what becomes of `EF` is

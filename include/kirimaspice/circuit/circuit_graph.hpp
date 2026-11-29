@@ -260,7 +260,7 @@ public:
     /// @param collector Collector node name
     /// @param base Base node name
     /// @param emitter Emitter node name
-    /// @param is Saturation current [A] (default: 1e-14)
+    /// @param is Saturation current [A] (default: devices::kDefaultBjtIs, 1e-16)
     /// @param beta_f Forward current gain (default: 100.0)
     /// @param n Emission coefficient (default: 1.0)
     /// @param kf Flicker noise coefficient (default: 0.0)
@@ -280,7 +280,7 @@ public:
                      const std::string& collector,
                      const std::string& base,
                      const std::string& emitter,
-                     Real is = 1e-14,
+                     Real is = devices::kDefaultBjtIs,
                      Real beta_f = 100.0,
                      Real n = 1.0,
                      Real kf = 0.0,
@@ -296,7 +296,7 @@ public:
     /// @param collector Collector node name
     /// @param base Base node name
     /// @param emitter Emitter node name
-    /// @param is Saturation current [A] (default: 1e-14)
+    /// @param is Saturation current [A] (default: devices::kDefaultBjtIs, 1e-16)
     /// @param beta_f Forward current gain (default: 100.0)
     /// @param n Emission coefficient (default: 1.0)
     /// @param kf Flicker noise coefficient (default: 0.0)
@@ -310,7 +310,7 @@ public:
                      const std::string& collector,
                      const std::string& base,
                      const std::string& emitter,
-                     Real is = 1e-14,
+                     Real is = devices::kDefaultBjtIs,
                      Real beta_f = 100.0,
                      Real n = 1.0,
                      Real kf = 0.0,
