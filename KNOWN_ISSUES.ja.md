@@ -335,10 +335,12 @@ ngspice について書いていることは、それぞれのマニュアルに
 - **MESFET は ngspice の `LEVEL=1`、Statz のモデルだけです**（BETA 0.1、VTO −2 V、B 0.3、ALPHA 2、VGS = 0、
   VDS = 1 V で、ngspice-47 と同じ 0.240741 A。2026-11-21 に実行）。ngspice のほかのレベルは別のモデルで、
   エラーにします。ngspice の MESFET のゲートの接合と電荷のモデルはなく、`CGS`、`CGD`、`CDS` は一定です。
-  Curtice のモデルはライブラリだけのものです（`MESFETModel::CURTICE`）。既定値は ngspice-45.2 と違います
-  （2026-11-29 に実行）。`BETA` はここでは 0.1、ngspice-45.2 では 0.0025、`LAMBDA` は 0.05 と 0、`CGS` は 1 pF と 0、
-  `CGD` は 0.5 pF と 0 です。ほかに何も書かない `.model zm NMF` のカードは、V<sub>GS</sub> = −1 V、
-  V<sub>DS</sub> = 3 V で、ここでは 0.0884615 A、ngspice-45.2 では 1.92308·10<sup>−3</sup> A を流します。
+  Curtice のモデルはライブラリだけのものです（`MESFETModel::CURTICE`）。既定値は、2026-11-29 から
+  ngspice-45.2 と同じです。ngspice-45.2 の MESFET にない `CDS` の既定値は 0 です。`PMF` のカードに書いた `VTO` は、
+  ここでは素子の符号で、ngspice-45.2 では N チャネルの向きで読みます。V<sub>GS</sub> = +1 V、V<sub>DS</sub> = −3 V で、
+  `VTO=2` はここでは 1.92308·10<sup>−3</sup> A、ngspice-45.2 では 4.01·10<sup>−12</sup> A、`VTO=-2` はここでは 0 A、
+  ngspice-45.2 では 1.92308·10<sup>−3</sup> A です。`VTO` のないカードは、どちらも 1.92308·10<sup>−3</sup> A です
+  （2026-11-29 に実行）。
 - **JFET は ngspice のレベル 1 から、ドーピングの裾とノイズを除いたものです。** 1 以外の `B` は使いません。容量は、
   ダイオードと同じく、最後に受け入れた点の電圧で評価して積分し、電荷としては扱いません。10 kΩ を通して
   1 pF のゲートに段差を加えると、ngspice-45.2 との差は最大 1.5 mV です（2026-11-28 に実行）。デバイス自身の

@@ -5200,18 +5200,18 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
 
     // Default MESFET parameters
     int model = 1;           // the netlist's LEVEL: 1, Statz's model, as in ngspice
-    Real beta = 0.1;         // Transconductance parameter [A/V²]
+    Real beta = devices::kDefaultMesfetBeta;  // ngspice-45.2's defaults (mesfet_defaults.hpp)
     // Threshold voltage [V]: the device's default for its polarity
     // (MESFET::default_vto, -2 V for n-channel and +2 V for p-channel
     // depletion), n-channel until the polarity is known
     Real vto = devices::MESFET_N::default_vto;
-    Real lambda = 0.05;      // Channel length modulation [1/V]
+    Real lambda = devices::kDefaultMesfetLambda;
     Real alpha = 2.0;        // Saturation voltage parameter [1/V] (Curtice)
     Real b = 0.3;            // Doping tail parameter (Statz)
     Real vp = 3.0;           // Pinch-off voltage [V] (Statz)
-    Real cgs = 1e-12;        // Gate-source capacitance [F]
-    Real cgd = 0.5e-12;      // Gate-drain capacitance [F]
-    Real cds = 0.1e-12;      // Drain-source capacitance [F]
+    Real cgs = devices::kDefaultMesfetCgs;
+    Real cgd = devices::kDefaultMesfetCgd;
+    Real cds = devices::kDefaultMesfetCds;
     Real kf = 0.0;           // Flicker noise coefficient
     Real af = 1.0;           // Flicker noise current exponent
     Real ef = 1.0;           // Flicker noise frequency exponent

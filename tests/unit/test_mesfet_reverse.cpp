@@ -12,8 +12,12 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
+#include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 
 using namespace kirimaspice;
@@ -86,4 +90,80 @@ TEST(MesfetLevels, DefaultIsStatzAndOtherLevelsAreErrors) {
     parser::NetlistParser parser;
     EXPECT_THROW(parser.parse_string("t\nVD d 0 1\nZ1 d 0 0 mm\n.model mm NMF LEVEL=2\n.end\n"),
                  parser::ParseError);
+}
+
+// A card that gives nothing takes ngspice-45.2's defaults (its showmod of an
+// NMF and a PMF card, run 2026-11-29): BETA 0.0025, LAMBDA 0 and no
+// capacitances; ngspice-45.2's MESFET has no CDS, whose default here is 0.
+// Its currents: i(vd) = -1.9230769e-03 A for the NMF at VGS = -1 V,
+// VDS = 3 V, and 1.92307693e-03 A for the PMF at the mirrored bias, which is
+// 0.0025 x 1 / 1.3. Before, the defaults BETA 0.1 and LAMBDA 0.05 gave
+// 0.0884615 A.
+TEST(MesfetDefaults, BareCardsAreThoseOfNgspice) {
+    const struct {
+        const char* type;
+        double sign, id;
+    } cases[] = {{"NMF", 1.0, -1.9230769e-03}, {"PMF", -1.0, 1.92307693e-03}};
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.type);
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_string("t\nVG g 0 DC " + std::to_string(-1.0 * c.sign) +
+                                          "\nVD d 0 DC " + std::to_string(3.0 * c.sign) +
+                                          "\nZ1 d g 0 zm\n.model zm " + c.type + "\n.end\n");
+        solvers::DCSolver solver(*parsed.circuit, parsed.config);
+        DenseVector x;
+        SolverStats stats;
+        ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+        EXPECT_NEAR(solver.get_branch_current("VD").value(), c.id, 2e-6 * std::abs(c.id));
+        const auto z = parsed.circuit->get_device("Z1");
+        EXPECT_EQ(z->get_parameter("BETA").value(), devices::kDefaultMesfetBeta);
+        EXPECT_EQ(z->get_parameter("LAMBDA").value(), 0.0);
+        for (const char* name : {"CGS", "CGD", "CDS"}) {
+            EXPECT_EQ(z->get_parameter(name).value(), 0.0) << name;
+        }
+    }
+    EXPECT_EQ(devices::kDefaultMesfetBeta, 0.0025);
+}
+
+// Without capacitances a bare card has none in AC either: at 1 GHz, 3 V
+// through 1 kohm to the drain and AC 1 through 1 kohm to the gate at -1 V,
+// ngspice-45.2 gives v(d) = -2.6546515 and v(gi) = 0.999999995, both real
+// (run 2026-11-29). With the former 0.1 pF of CDS alone, v(d) had an
+// imaginary part.
+TEST(MesfetDefaults, BareCardHasNoCapacitanceInAc) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(
+        "t\nVDD vdd 0 3\nVG g 0 DC -1 AC 1\nRG g gi 1k\nRL vdd d 1k\nZ1 d gi 0 zn\n"
+        ".model zn NMF\n.end\n");
+    SimulationConfig config = parsed.config;
+    config.ac.sweep_type = SimulationConfig::AC::SweepType::LIN;
+    config.ac.num_points = 1;
+    config.ac.start_freq = config.ac.stop_freq = 1e9;
+    solvers::ACSolver solver(*parsed.circuit, config);
+    const auto result = solver.solve();
+    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    const auto& x = result.frequency_points.at(0).solution;
+    const Complex vd = x.at(parsed.circuit->get_node_id("d") - 1);
+    const Complex vg = x.at(parsed.circuit->get_node_id("gi") - 1);
+    EXPECT_NEAR(vd.real(), -2.6546515, 2e-6 * 2.65);
+    EXPECT_NEAR(vd.imag(), 0.0, 1e-12);
+    EXPECT_NEAR(vg.real(), 0.999999995, 1e-8);
+    EXPECT_NEAR(vg.imag(), 0.0, 1e-12);
+}
+
+// The library's calls take the same defaults
+TEST(MesfetDefaults, LibraryCallsTakeTheSameDefaults) {
+    const devices::MESFET_N direct(1, "Z1", 1, 2, 0);
+    circuit::CircuitGraph circuit;
+    circuit.add_mesfet_n("Z2", "d", "g", "0");
+    circuit.add_mesfet_p("Z3", "d", "g", "0");
+    const std::vector<const devices::Device*> devices = {&direct, circuit.get_device("Z2").get(),
+                                                         circuit.get_device("Z3").get()};
+    for (const devices::Device* z : devices) {
+        SCOPED_TRACE(z->name());
+        EXPECT_EQ(z->get_parameter("BETA").value(), devices::kDefaultMesfetBeta);
+        for (const char* name : {"LAMBDA", "CGS", "CGD", "CDS"}) {
+            EXPECT_EQ(z->get_parameter(name).value(), 0.0) << name;
+        }
+    }
 }

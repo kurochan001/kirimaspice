@@ -7,6 +7,7 @@
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/devices/mesfet_defaults.hpp"
 #include <spdlog/spdlog.h>
 #include <cmath>
 #include <algorithm>
@@ -45,15 +46,15 @@ public:
     MESFET(DeviceId id, const std::string& name,
            NodeId drain, NodeId gate, NodeId source,
            MESFETModel model = MESFETModel::CURTICE,
-           Real beta = 0.1,
+           Real beta = kDefaultMesfetBeta,
            Real vto = default_vto,
-           Real lambda = 0.05,
+           Real lambda = kDefaultMesfetLambda,
            Real alpha = 2.0,
            Real b = 0.3,
            Real vp = 3.0,
-           Real cgs = 1e-12,
-           Real cgd = 0.5e-12,
-           Real cds = 0.1e-12,
+           Real cgs = kDefaultMesfetCgs,
+           Real cgd = kDefaultMesfetCgd,
+           Real cds = kDefaultMesfetCds,
            Real kf = 0.0,
            Real af = 1.0,
            Real ef = 1.0,

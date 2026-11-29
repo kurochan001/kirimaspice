@@ -200,8 +200,7 @@ TEST(NoiseCoefficients, ConductingScrAndTriacTakeTheCircuitsTemperature) {
 
 TEST(NoiseCoefficients, MesfetNoiseAt127CAgainstNgspice) {
     // ngspice-45.2 (run 2026-11-29): VG -1 V, 3 V through 1 ohm to the drain
-    // of BETA=0.01 VTO=-2 LAMBDA=0 (its default LAMBDA; this program's is
-    // 0.05), at 1 kHz. onoise_z1_id is 1.226353e-11 V/sqrt(Hz) at 27 C and
+    // of BETA=0.01 VTO=-2 LAMBDA=0, at 1 kHz. onoise_z1_id is 1.226353e-11 V/sqrt(Hz) at 27 C and
     // 1.415983e-11 at 127 C, a ratio of powers of 400.15/300.15 with the
     // same gm (1.36095e-2 S by a difference of its DC currents, and
     // 4kT (2/3) gm = 1.50396e-22 A^2/Hz at 27 C); onoise_spectrum is

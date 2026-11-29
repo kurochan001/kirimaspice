@@ -143,8 +143,8 @@ commit.
   (M). Between conducting and blocking the model has no state, and the
   iterates of a Newton iteration set and clear the latch
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **The MESFET's gate junctions and charges** (M), and its defaults,
-  which are not ngspice-45.2's: a person decides whether they change
+- [ ] **The MESFET's gate junctions and charges** (M), and how a `VTO`
+  on a `PMF` card is read, which differs from ngspice-45.2's
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [x] **Noise** (S): the simplified BSIM3 and the GaN HEMT take
   4kT·(2/3)·g<sub>m</sub>, and the noise of level 3, the MESFET, the SCR

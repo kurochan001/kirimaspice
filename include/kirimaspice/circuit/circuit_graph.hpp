@@ -13,6 +13,7 @@
 #include "kirimaspice/devices/bjt_pnp.hpp"
 #include "kirimaspice/devices/waveform.hpp"
 #include "kirimaspice/devices/igbt.hpp"
+#include "kirimaspice/devices/mesfet_defaults.hpp"
 #include <boost/graph/adjacency_list.hpp>
 #include <string>
 #include <vector>
@@ -956,15 +957,15 @@ public:
     /// @param gate Gate node
     /// @param source Source node
     /// @param model 1=Curtice, 2=Statz (default: 1)
-    /// @param beta Transconductance parameter [A/V²] (default: 0.1, typical 0.01-0.5)
+    /// @param beta Transconductance parameter [A/V²] (default: 0.0025, devices::kDefaultMesfetBeta)
     /// @param vto Threshold voltage [V] (default: -2.0, negative for n-channel depletion)
-    /// @param lambda Channel length modulation [1/V] (default: 0.05)
+    /// @param lambda Channel length modulation [1/V] (default: 0)
     /// @param alpha Saturation voltage parameter [1/V] (Curtice, default: 2.0)
     /// @param b Doping tail parameter (Statz, default: 0.3)
     /// @param vp Pinch-off voltage [V] (Statz, default: 3.0)
-    /// @param cgs Gate-source capacitance [F] (default: 1e-12)
-    /// @param cgd Gate-drain capacitance [F] (default: 0.5e-12)
-    /// @param cds Drain-source capacitance [F] (default: 0.1e-12)
+    /// @param cgs Gate-source capacitance [F] (default: 0)
+    /// @param cgd Gate-drain capacitance [F] (default: 0)
+    /// @param cds Drain-source capacitance [F] (default: 0)
     /// @param kf Flicker noise coefficient (default: 0.0)
     /// @param af Flicker noise current exponent (default: 1.0)
     /// @param ef Flicker noise frequency exponent (default: 1.0)
@@ -974,15 +975,15 @@ public:
                       const std::string& gate,
                       const std::string& source,
                       int model = 1,
-                      Real beta = 0.1,
+                      Real beta = devices::kDefaultMesfetBeta,
                       Real vto = -2.0,
-                      Real lambda = 0.05,
+                      Real lambda = devices::kDefaultMesfetLambda,
                       Real alpha = 2.0,
                       Real b = 0.3,
                       Real vp = 3.0,
-                      Real cgs = 1e-12,
-                      Real cgd = 0.5e-12,
-                      Real cds = 0.1e-12,
+                      Real cgs = devices::kDefaultMesfetCgs,
+                      Real cgd = devices::kDefaultMesfetCgd,
+                      Real cds = devices::kDefaultMesfetCds,
                       Real kf = 0.0,
                       Real af = 1.0,
                       Real ef = 1.0,
@@ -995,15 +996,15 @@ public:
     /// @param gate Gate node
     /// @param source Source node
     /// @param model 1=Curtice, 2=Statz (default: 1)
-    /// @param beta Transconductance parameter [A/V²] (default: 0.1)
+    /// @param beta Transconductance parameter [A/V²] (default: 0.0025, devices::kDefaultMesfetBeta)
     /// @param vto Threshold voltage [V] (default: 2.0, positive for p-channel depletion)
-    /// @param lambda Channel length modulation [1/V] (default: 0.05)
+    /// @param lambda Channel length modulation [1/V] (default: 0)
     /// @param alpha Saturation voltage parameter [1/V] (Curtice, default: 2.0)
     /// @param b Doping tail parameter (Statz, default: 0.3)
     /// @param vp Pinch-off voltage [V] (Statz, default: 3.0)
-    /// @param cgs Gate-source capacitance [F] (default: 1e-12)
-    /// @param cgd Gate-drain capacitance [F] (default: 0.5e-12)
-    /// @param cds Drain-source capacitance [F] (default: 0.1e-12)
+    /// @param cgs Gate-source capacitance [F] (default: 0)
+    /// @param cgd Gate-drain capacitance [F] (default: 0)
+    /// @param cds Drain-source capacitance [F] (default: 0)
     /// @param kf Flicker noise coefficient (default: 0.0)
     /// @param af Flicker noise current exponent (default: 1.0)
     /// @param ef Flicker noise frequency exponent (default: 1.0)
@@ -1013,15 +1014,15 @@ public:
                       const std::string& gate,
                       const std::string& source,
                       int model = 1,
-                      Real beta = 0.1,
+                      Real beta = devices::kDefaultMesfetBeta,
                       Real vto = 2.0,
-                      Real lambda = 0.05,
+                      Real lambda = devices::kDefaultMesfetLambda,
                       Real alpha = 2.0,
                       Real b = 0.3,
                       Real vp = 3.0,
-                      Real cgs = 1e-12,
-                      Real cgd = 0.5e-12,
-                      Real cds = 0.1e-12,
+                      Real cgs = devices::kDefaultMesfetCgs,
+                      Real cgd = devices::kDefaultMesfetCgd,
+                      Real cds = devices::kDefaultMesfetCds,
                       Real kf = 0.0,
                       Real af = 1.0,
                       Real ef = 1.0,
