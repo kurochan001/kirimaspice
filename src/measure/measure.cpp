@@ -256,7 +256,8 @@ std::optional<Real> MeasureEngine::when_crossing(const MeasureConfig& config,
     if (x_values.empty()) {
         return std::nullopt;
     }
-    const Real from = std::max(config.when_td, config.from.value_or(x_values.front()));
+    const Real from =
+        std::max(config.when_td.value_or(x_values.front()), config.from.value_or(x_values.front()));
     const Real to = config.to.value_or(x_values.back());
     return crossing_within(x_values, y_values, config.when_value, config.when_edge,
                            config.when_occurrence, from, to);
@@ -303,7 +304,8 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
     };
     // The x of TRIG or TARG: AT=<x>, or a crossing of its signal from TD on
     auto point = [&](const std::optional<Real>& at, const std::string& signal, Real value,
-                     MeasureEdge edge, int occurrence, Real td) -> std::optional<Real> {
+                     MeasureEdge edge, int occurrence,
+                     const std::optional<Real>& td) -> std::optional<Real> {
         if (at) {
             return at;
         }
@@ -311,7 +313,8 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
         if (!y) {
             return std::nullopt;
         }
-        return crossing_within(waveforms.x, *y, value, edge, occurrence, td, waveforms.x.back());
+        return crossing_within(waveforms.x, *y, value, edge, occurrence,
+                               td.value_or(waveforms.x.front()), waveforms.x.back());
     };
 
     switch (config.type) {

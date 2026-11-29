@@ -183,7 +183,11 @@ document also lists differences not decided there.
   average of 1 V over 1.25 to 1.75 ms. A crossing exactly on `TD`, `FROM`
   or `TO` counts here; for a crossing at 1.5 ms ngspice-45.2 gives the
   next one with `TD=1.5m` and "out of interval" with `FROM=1.5m TO=3m`
-  and with `FROM=1m TO=1.5m` (run on 2026-11-28).
+  and with `FROM=1m TO=1.5m` (run on 2026-11-28). In a DC sweep `TD` is
+  where the count of crossings starts, as in a transient; ngspice-45.2
+  takes no notice of it there: for v(out) = V1/2 over 0 to 2 V,
+  `when v(out)=0.4 td=1.5` gives 0.8 V in ngspice-45.2 and fails here
+  (run on 2026-11-29).
 - **A `.control` block runs `op`, `dc`, `tran` and `ac` in the program's
   order, each kind once,** not in the order of the block as ngspice does,
   and the block's other commands (`noise`, `pz`, `sens`, `plot`, `set` and

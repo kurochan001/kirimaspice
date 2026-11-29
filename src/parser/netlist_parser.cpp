@@ -3072,7 +3072,7 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
 
     // TRIG or TARG from words[i] on: AT=<t>, or a signal with VAL, TD and an edge
     auto trig_or_targ = [&](std::string& signal, Real& value, MeasureEdge& edge_kind,
-                            int& occurrence, Real& td, std::optional<Real>& at) {
+                            int& occurrence, std::optional<Real>& td, std::optional<Real>& at) {
         bool has_value = false;
         if (i < words.size() && is_signal(words[i])) {
             signal = words[i++];

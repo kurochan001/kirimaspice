@@ -223,10 +223,12 @@ struct MeasureConfig {
     std::optional<Real> trig_at;
     std::optional<Real> targ_at;
 
-    /// TD=<x> of TRIG, TARG and WHEN: crossings are counted from this x on
-    Real trig_td = 0.0;
-    Real targ_td = 0.0;
-    Real when_td = 0.0;
+    /// TD=<x> of TRIG, TARG and WHEN: crossings are counted from this x on.
+    /// Without it they are counted from the first point of the analysis,
+    /// which for a DC sweep may lie below 0.
+    std::optional<Real> trig_td;
+    std::optional<Real> targ_td;
+    std::optional<Real> when_td;
 
     // Range specification (optional)
     std::optional<Real> from; ///< Start of measurement range (time/frequency)

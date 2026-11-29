@@ -125,6 +125,30 @@ TEST(MeasureDc, DividerOverASweep) {
     EXPECT_NEAR(value(r, "fw"), -0.5e-3, 1e-12);
 }
 
+// A sweep through negative values: v(out) = V1 / 2 crosses -0.5 V at
+// V1 = -1 V, -0.8 V at -1.6 V and -0.2 V at -0.4 V. Without TD the
+// crossings are counted from the first point of the sweep, not from 0;
+// ngspice-45.2 gives w = -1.00000e+00, d = 1.200000e+00 with trig=
+// -1.600000e+00 and targ= -4.000000e-01, and f = -1.000000e+00 (run
+// 2026-11-29).
+TEST(MeasureDc, CrossingsBelowZeroOfASweepThroughNegativeValues) {
+    const auto r = dc(std::string(kDivider) +
+                      ".dc V1 -2 2 0.1\n"
+                      ".meas dc w when v(out)=-0.5\n"
+                      ".meas dc d trig v(out) val=-0.8 rise=1 targ v(out) val=-0.2 rise=1\n"
+                      ".meas dc f find v(in) when v(out)=-0.5\n"
+                      ".meas dc late when v(out)=-0.5 td=0\n"
+                      ".meas dc after when v(out)=0.5 td=0\n.end\n");
+    EXPECT_NEAR(value(r, "w"), -1.0, 1e-9);
+    EXPECT_NEAR(value(r, "d"), 1.2, 1e-9);
+    EXPECT_NEAR(*r.at("d").trig_time, -1.6, 1e-9);
+    EXPECT_NEAR(*r.at("d").targ_time, -0.4, 1e-9);
+    EXPECT_NEAR(value(r, "f"), -1.0, 1e-9);
+    // TD, when the line has it, is where the count starts
+    EXPECT_FALSE(r.at("late").success);
+    EXPECT_NEAR(value(r, "after"), 1.0, 1e-9);
+}
+
 // WHEN <signal>=<signal>, where the two cross. DC: v(out) = V1 / 2 meets
 // the 0.6 V of a second source at V1 = 1.2 V. AC: beside the low-pass a
 // high-pass of the same corner, f/fc times the low-pass in magnitude, so
