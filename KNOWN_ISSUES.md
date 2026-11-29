@@ -412,8 +412,7 @@ says otherwise.
   KF·I<sub>d</sub><sup>AF</sup>/(f<sup>EF</sup>·C<sub>ox</sub>·W·L) (not
   compared by running it). Level 3, which has no temperature model, takes
   300.15 K as its noise temperature, and the MESFET and the SCR their TNOM;
-  the resistor and level 1 take their own temperature. The diode gives no
-  shot noise below 1 fA.
+  the resistor and level 1 take their own temperature.
 - **The MESFET has ngspice's `LEVEL=1` only,** Statz's model (0.240741 A
   for BETA 0.1, VTO −2 V, B 0.3, ALPHA 2, VGS = 0 and VDS = 1 V, as
   ngspice-47 gives, run on 2026-11-21); its other levels, other models,

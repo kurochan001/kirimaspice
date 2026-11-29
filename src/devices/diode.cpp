@@ -348,53 +348,23 @@ void Diode::stamp_ac(ComplexMNASystem& sys, Real omega,
 
 std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution,
                                                     Real frequency) const {
-    // Shot noise: I_n² = 2qI_d (A²/Hz)
-    // This is the Schottky shot noise arising from discrete charge carrier flow
-    //
-    // Physical constants:
-    // - q = 1.602176634e-19 C (elementary charge)
-    // - I_d = DC diode current [A]
-    //
-    // Derivation:
-    // Shot noise arises from quantization of charge carriers
-    // Spectral density is frequency-independent (white noise)
-    // Proportional to DC current flowing through the device
-    //
-    // The noise is represented as a current source in parallel with the diode
+    // SPICE's diode: shot noise 2 q |Id| [A^2/Hz], a current source across
+    // the junction, at every current, reverse ones too. Id is the current
+    // the stamps take: the junction's, with its breakdown, and that of the
+    // GMIN in parallel with it.
+    (void)frequency;  // white
 
-    (void)frequency;  // White noise - frequency-independent
+    const NodeId anode_node = nodes_[0];
+    const NodeId cathode_node = nodes_[1];
+    const Real v_anode = (anode_node == NODE_GND) ? 0.0 : dc_solution[anode_node - 1];
+    const Real v_cathode = (cathode_node == NODE_GND) ? 0.0 : dc_solution[cathode_node - 1];
+    const Real voltage = v_anode - v_cathode;
+    const Real current = std::abs(get_current(voltage) + gmin_default * voltage);
 
-    // Get DC operating point voltage
-    NodeId anode_node = nodes_[0];
-    NodeId cathode_node = nodes_[1];
-
-    Real V_anode = (anode_node == NODE_GND) ? 0.0 : dc_solution[anode_node - 1];
-    Real V_cathode = (cathode_node == NODE_GND) ? 0.0 : dc_solution[cathode_node - 1];
-    Real V_d = V_anode - V_cathode;  // Diode voltage (anode - cathode)
-
-    // Calculate DC current through diode
-    Real I_d = get_current(V_d);
-
-    // Shot noise is only significant for forward-biased diodes (I_d > 0)
-    // For reverse bias or very small currents, noise is negligible
-    if (I_d < 1e-15) {  // Threshold: 1fA
-        return {};  // No significant shot noise
-    }
-
-    // Calculate spectral density: I_n² = 2qI_d (A²/Hz)
-    Real I_n_squared = 2.0 * q_electron * I_d;
-
-    NoiseSource shot;
-    shot.name = name_ + "_shot";
-    shot.node_p = nodes_[0];  // Anode
-    shot.node_n = nodes_[1];  // Cathode
-    shot.spectral_density = I_n_squared;
-    shot.is_current = true;  // Current noise source
-
-    spdlog::trace("Diode {} shot noise: I_n² = {:.3e} A²/Hz (I_d = {:.3e} A, V_d = {:.3e} V)",
-                  name_, I_n_squared, I_d, V_d);
-
-    return {shot};
+    std::vector<NoiseSource> sources;
+    sources.push_back(
+        {name_ + "_shot", anode_node, cathode_node, 2.0 * q_electron * current, true});
+    return sources;
 }
 
 void Diode::save_state() {

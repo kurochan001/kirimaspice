@@ -283,7 +283,7 @@ ngspice について書いていることは、それぞれのマニュアルに
   2026-11-21 から）。レベル 1 のフリッカーノイズには C<sub>ox</sub> がなく、`EF` を面積に掛けています。
   ngspice-47 では KF·I<sub>d</sub><sup>AF</sup>/(f<sup>EF</sup>·C<sub>ox</sub>·W·L) です（実行して比べては
   いません）。温度のモデルのないレベル 3 はノイズの温度に 300.15 K を、MESFET と SCR は TNOM を使います。
-  抵抗とレベル 1 は自分の温度を使います。ダイオードは 1 fA より下でショット雑音を出しません。
+  抵抗とレベル 1 は自分の温度を使います。
 - **MESFET は ngspice の `LEVEL=1`、Statz のモデルだけです**（BETA 0.1、VTO −2 V、B 0.3、ALPHA 2、VGS = 0、
   VDS = 1 V で、ngspice-47 と同じ 0.240741 A。2026-11-21 に実行）。ngspice のほかのレベルは別のモデルで、
   エラーにします。ngspice の MESFET のゲートの接合と電荷のモデルはなく、`CGS`、`CGD`、`CDS` は一定です。

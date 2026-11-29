@@ -915,3 +915,41 @@ TEST(NoiseAnalysis, MatchesNgspice) {
             << c.what;
     }
 }
+
+namespace {
+
+// The noise at v(a) of V1 - 10 kohm - a - D1 to ground, at 1, 10 and 100 Hz
+NoiseResult diode_noise(const std::string& v1, const std::string& card) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string("t\nV1 in 0 DC " + v1 + " AC 1\nR1 in a 10k\nD1 a 0 DM\n" +
+                                      card + "\n.end\n");
+    SimulationConfig config = parsed.config;
+    config.ac.sweep_type = SimulationConfig::AC::SweepType::DEC;
+    config.ac.num_points = 1;
+    config.ac.start_freq = 1.0;
+    config.ac.stop_freq = 100.0;
+    NoiseSolver solver(*parsed.circuit, config);
+    return solver.solve("V1", parsed.circuit->get_node_id("a"), parsed.circuit->get_node_id("0"));
+}
+
+}  // namespace
+
+TEST(NoiseAnalysisTest, DiodeShotNoiseInReverseBias) {
+    // SPICE's diode gives the shot noise 2 q |Id| at every current. -5 V
+    // through 10 kohm into IS = 1e-9 A: Id = -1.005e-9 A, IS and the 5 V
+    // across the GMIN of 1e-12 S, and through the 10 kohm seen from the node
+    // sqrt(2 q 1.005e-9) x 1e4 = 1.79454e-10 V/sqrt(Hz), ngspice-45.2's
+    // onoise_d1_id (1.794540e-10; its onoise_r1 is 1.287481e-08; run
+    // 2026-11-29). The program gave no shot noise below 1 fA, so none in
+    // reverse bias.
+    const NoiseResult result = diode_noise("-5", ".model DM D IS=1e-9");
+    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(result.frequency_points.size(), 3u);
+    ASSERT_TRUE(result.contributions.count("D1_shot"));
+    for (size_t i = 0; i < 3; ++i) {
+        EXPECT_NEAR(std::sqrt(result.contributions.at("D1_shot")[i]), 1.794540e-10,
+                    1e-5 * 1.794540e-10);
+        EXPECT_NEAR(std::sqrt(result.contributions.at("R1_thermal")[i]), 1.287481e-08,
+                    1e-5 * 1.287481e-08);
+    }
+}
