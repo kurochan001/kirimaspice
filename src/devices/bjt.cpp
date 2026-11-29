@@ -38,34 +38,6 @@ Real junction_current(Real v, Real n_vt, Real isat) {
     return junction(v, n_vt, isat).i;
 }
 
-// The charge of a depletion capacitance CJ (1 - v/VJ)^-M, continued linearly
-// in the capacitance above FC VJ (SPICE's F1, F2, F3), and that capacitance
-struct Depletion {
-    Real q = 0.0, c = 0.0;
-};
-Depletion depletion(Real v, Real cj, Real vj, Real m) {
-    Depletion d;
-    if (cj <= 0.0) {
-        return d;
-    }
-    const Real fcv = kFc * vj;
-    if (v < fcv) {
-        const Real arg = 1.0 - v / vj;
-        const Real sarg = std::pow(arg, -m);
-        d.c = cj * sarg;
-        d.q = (std::abs(1.0 - m) < 1e-12) ? -cj * vj * std::log(arg)
-                                           : cj * vj * (1.0 - arg * sarg) / (1.0 - m);
-    } else {
-        const Real f1 = (std::abs(1.0 - m) < 1e-12) ? -vj * std::log(1.0 - kFc)
-                                                     : vj * (1.0 - std::pow(1.0 - kFc, 1.0 - m)) / (1.0 - m);
-        const Real f2 = std::pow(1.0 - kFc, 1.0 + m);
-        const Real f3 = 1.0 - kFc * (1.0 + m);
-        d.c = cj / f2 * (f3 + m * v / vj);
-        d.q = cj * f1 + cj / f2 * (f3 * (v - fcv) + m / (2.0 * vj) * (v * v - fcv * fcv));
-    }
-    return d;
-}
-
 int index_of(NodeId n) { return (n == NODE_GND) ? -1 : static_cast<int>(n - 1); }
 
 }  // namespace
@@ -207,8 +179,8 @@ typename BJT<Pol>::Charges BJT<Pol>::junction_charges(Real vbe, Real vbc) const 
     const Real i_f = junction_current(vbe, nf_ * vt_, is_);
     const Real i_r = junction_current(vbc, nr_ * vt_, isc_);
     Charges q;
-    q.qbe = depletion(vbe, cje_, vje_, mje_).q + tf_ * i_f / c.qb;
-    q.qbc = depletion(vbc, cjc_, vjc_, mjc_).q + tr_ * i_r;
+    q.qbe = core::depletion(vbe, cje_, vje_, mje_, kFc).q + tf_ * i_f / c.qb;
+    q.qbc = core::depletion(vbc, cjc_, vjc_, mjc_, kFc).q + tr_ * i_r;
     return q;
 }
 

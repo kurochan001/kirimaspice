@@ -307,15 +307,8 @@ private:
     }
 
     /// The depletion capacitance of zero-bias value c0 at v
-    Real capacitance(Real c0, Real v) const {
-        if (c0 <= 0.0) {
-            return 0.0;
-        }
-        if (v < fc_ * pb_) {
-            return c0 / std::sqrt(1.0 - v / pb_);
-        }
-        return c0 / std::pow(1.0 - fc_, 1.5) * (1.0 - 1.5 * fc_ + 0.5 * v / pb_);
-    }
+    /// (core::depletion with the grading coefficient 0.5)
+    Real capacitance(Real c0, Real v) const { return core::depletion(v, c0, pb_, 0.5, fc_).c; }
 
     /// The DC currents linearized at the present iterate: the channel and
     /// the two gate junctions with their GMIN. With `limit`, each junction

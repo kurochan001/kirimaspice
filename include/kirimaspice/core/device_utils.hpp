@@ -339,6 +339,42 @@ inline Real depletion_capacitance_at(Real capacitance, Real potential, Real pote
     return capacitance * (at_t / at_tnom);
 }
 
+/// The charge q and the capacitance c of SPICE's depletion capacitance at
+/// the voltage v, for the zero-bias capacitance CJ, the junction potential
+/// VJ, the grading coefficient M and the coefficient FC:
+///   below FC VJ   c = CJ (1 - v/VJ)^-M
+///   from FC VJ    c = CJ / (1 - FC)^(1 + M) (1 - FC (1 + M) + M v/VJ),
+/// the straight line that leaves the curve at FC VJ with its slope there
+/// (SPICE's F2 and F3). q is the integral of c from 0 (F1 up to FC VJ).
+/// The diode's junction, the bipolar transistor's two junctions and the
+/// JFET's gate junctions (M = 0.5) take it.
+struct Depletion {
+    Real q = 0.0;
+    Real c = 0.0;
+};
+inline Depletion depletion(Real v, Real cj, Real vj, Real m, Real fc) {
+    Depletion d;
+    if (cj <= 0.0) {
+        return d;
+    }
+    const Real fcv = fc * vj;
+    if (v < fcv) {
+        const Real arg = 1.0 - v / vj;
+        const Real sarg = std::pow(arg, -m);
+        d.c = cj * sarg;
+        d.q = (std::abs(1.0 - m) < 1e-12) ? -cj * vj * std::log(arg)
+                                           : cj * vj * (1.0 - arg * sarg) / (1.0 - m);
+    } else {
+        const Real f1 = (std::abs(1.0 - m) < 1e-12) ? -vj * std::log(1.0 - fc)
+                                                     : vj * (1.0 - std::pow(1.0 - fc, 1.0 - m)) / (1.0 - m);
+        const Real f2 = std::pow(1.0 - fc, 1.0 + m);
+        const Real f3 = 1.0 - fc * (1.0 + m);
+        d.c = cj / f2 * (f3 + m * v / vj);
+        d.q = cj * f1 + cj / f2 * (f3 * (v - fcv) + m / (2.0 * vj) * (v * v - fcv * fcv));
+    }
+    return d;
+}
+
 /// Scale resistance with temperature (positive temperature coefficient)
 /// R(T) = R(Tnom) × (T/Tnom)^TC
 ///
