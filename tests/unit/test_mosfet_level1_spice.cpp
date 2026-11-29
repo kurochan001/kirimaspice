@@ -128,8 +128,8 @@ TEST(MosfetLevel1Spice, UnusedCardNamesAreWarned) {
     const auto previous = spdlog::default_logger();
     spdlog::set_default_logger(logger);
     parser::NetlistParser parser;
-    parser.parse_string("t\nV1 d 0 1\nM1 d d 0 0 NX\n.model NX NMOS LEVEL=1 TOX=1e-8\n.end\n");
+    parser.parse_string("t\nV1 d 0 1\nM1 d d 0 0 NX\n.model NX NMOS LEVEL=1 ZED=1e-8\n.end\n");
     spdlog::set_default_logger(previous);
-    EXPECT_NE(captured.str().find("MOSFET model NX (level 1): tox is not used"), std::string::npos)
+    EXPECT_NE(captured.str().find("MOSFET model NX (level 1): zed is not used"), std::string::npos)
         << captured.str();
 }
