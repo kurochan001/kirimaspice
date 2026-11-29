@@ -1835,7 +1835,7 @@ TEST(MOSFET_BSIM3_N_Noise, ChannelThermalNoise_ActiveRegion) {
     EXPECT_EQ(thermal.node_n, 0);  // Source (GND)
     EXPECT_TRUE(thermal.is_current);
 
-    // Thermal noise: I_n² = 4kT × (8/3) × g_m
+    // Thermal noise: I_n² = 4kT × (2/3) × g_m
     // At 300K, 4kT ≈ 1.66e-20
     // For W/L = 10, g_m is on the order of 10^-4 S
     // Expected: I_n² ≈ 1e-24 A²/Hz range

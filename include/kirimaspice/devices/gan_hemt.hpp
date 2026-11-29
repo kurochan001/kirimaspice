@@ -514,8 +514,9 @@ std::vector<NoiseSource> GaN_HEMT<Pol>::get_noise_sources(
     const DrainCurrent dc = drain_current(vgs_eff, vds_eff);
     const Real gm = std::abs(dc.gm);
 
-    // Thermal noise: 4kT × (8/3) × gm
-    Real thermal_psd = device_utils::thermal_noise_psd(temperature_, gm, 8.0 / 3.0);
+    // Channel thermal noise: 4kT (2/3) gm, SPICE's for a long channel
+    // (device_utils::thermal_noise_psd), as the other FETs take it
+    Real thermal_psd = device_utils::thermal_noise_psd(temperature_, gm);
     sources.push_back({name_ + "_thermal", drain, source, thermal_psd, true});
 
     // Flicker noise

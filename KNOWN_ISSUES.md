@@ -404,9 +404,11 @@ says otherwise.
   g<sub>m</sub>·GAMMA/(2·sarg) with sarg the expression that replaces the
   root for a forward bias (run on 2026-11-21 at `21bb991`).
 - **Some noise sources differ from SPICE's** (read in the code). The channel thermal noise of
-  BSIM3, BSIM4 and the GaN HEMT is 4kT·(8/3)·g<sub>m</sub>, where level 1,
-  level 3, the MESFET, the FinFET and the IGBT take SPICE's
-  4kT·(2/3)·g<sub>m</sub> (level 3 since 2026-11-21). The
+  BSIM4 is 4kT·(8/3)·g<sub>m</sub>, where level 1, level 3, the
+  simplified BSIM3, the GaN HEMT, the MESFET, the FinFET and the IGBT take
+  SPICE's 4kT·(2/3)·g<sub>m</sub> (level 3 since 2026-11-21; BSIM3 and the
+  GaN HEMT since 2026-11-29, for which the reference is that formula, not
+  a run of another simulator). The
   level-1 flicker noise lacks C<sub>ox</sub> and takes `EF` on the area,
   where ngspice-47 has
   KF·I<sub>d</sub><sup>AF</sup>/(f<sup>EF</sup>·C<sub>ox</sub>·W·L) (not

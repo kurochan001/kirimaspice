@@ -106,7 +106,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません。
   時間刻みをやり直すときに、ラッチも元に戻りません（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **MESFET のゲートの接合と電荷**（M）（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
-- [ ] **ノイズ**（S）。BSIM3、BSIM4、GaN HEMT の 8/3、レベル 1 のフリッカーノイズ、レベル 3・MESFET・SCR の
+- [ ] **ノイズ**（S）。BSIM4 の 8/3、レベル 1 のフリッカーノイズ、レベル 3・MESFET・SCR の
   温度です（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **レベル 1 の重なり容量を過渡解析の積分法で積分する**（S）。`device_utils::CapacitorHistory` を通します
   （[TRANSIENT_ANALYSIS](docs/TRANSIENT_ANALYSIS.ja.md)）。

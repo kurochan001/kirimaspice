@@ -6,6 +6,8 @@
 // at its temperature, and of the level-3 MOSFET in either direction of the
 // channel. Before, the resistor and level 1 took 300.15 K at any
 // temperature, and level 3 took 8/3 and gave none in reverse.
+// The simplified BSIM3 (levels 8 and 49) and the GaN HEMT (level 11) take
+// the same 4kT (2/3) gm; they took 8/3, four times the power.
 
 #include <gtest/gtest.h>
 
@@ -96,4 +98,28 @@ TEST(NoiseCoefficients, Level1ChannelNoiseAtItsTemperature) {
     ASSERT_GT(gm, 1e-6);
     const double noise = channel_noise(solve(mosfet(2.0, 1.5, 0.0, card)));
     EXPECT_NEAR(noise, 4.0 * kBoltzmann * 400.15 * (2.0 / 3.0) * gm, 1e-4 * noise);
+}
+
+TEST(NoiseCoefficients, SimplifiedBsim3AndGanHemtChannelNoiseIsTwoThirdsOfGm) {
+    // 4kT (2/3) gm with gm the slope of the drain current the netlist
+    // gives, dI(VD)/dVG by a central difference, at 27 C
+    const struct {
+        const char* what;
+        const char* card;
+        double vd, vg;
+    } cases[] = {
+        {"BSIM3", ".model mm NMOS LEVEL=8", 2.0, 1.5},
+        {"BSIM3, level 49", ".model mm NMOS LEVEL=49", 2.0, 1.5},
+        {"GaN HEMT", ".model mm NMOS LEVEL=11", 5.0, 0.0},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.what);
+        const double dv = 1e-4;
+        const double gm = (-unknown(solve(mosfet(c.vd, c.vg + dv, 0.0, c.card)), "I(VD)") +
+                           unknown(solve(mosfet(c.vd, c.vg - dv, 0.0, c.card)), "I(VD)")) /
+                          (2.0 * dv);
+        ASSERT_GT(gm, 1e-6);
+        const double noise = channel_noise(solve(mosfet(c.vd, c.vg, 0.0, c.card)));
+        EXPECT_NEAR(noise, 4.0 * kBoltzmann * 300.15 * (2.0 / 3.0) * gm, 1e-4 * noise);
+    }
 }

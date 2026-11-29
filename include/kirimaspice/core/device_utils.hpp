@@ -399,7 +399,7 @@ inline Real scale_resistance_temperature(Real r0, Real tc,
 /// S_i = 4kT × γ × gm [A²/Hz]
 ///
 /// @param gm Transconductance [S]
-/// @param gamma Noise coefficient (2/3 for long-channel MOSFET, 8/3 for short-channel)
+/// @param gamma Noise coefficient (2/3 in SPICE's channel thermal noise, 8kT gm / 3)
 /// @param temp Temperature [K]
 /// @return Thermal noise current spectral density [A²/Hz]
 inline Real thermal_noise_current_sq(Real gm, Real gamma, Real temp) {

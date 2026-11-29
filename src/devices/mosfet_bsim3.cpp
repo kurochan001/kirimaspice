@@ -858,9 +858,9 @@ std::vector<NoiseSource> MOSFET_BSIM3<P>::get_noise_sources(const DenseVector& d
     Real ids = get_drain_current(v_gs_eff, v_ds_eff, v_bs_eff);
     Real gm = get_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
 
-    // Channel thermal noise: I_n^2 = 4kT × (8/3) × gm
-    Real thermal_coefficient = 8.0 / 3.0;
-    Real thermal_psd = 4.0 * k_boltzmann * temp_ * thermal_coefficient * gm;
+    // Channel thermal noise: 4kT (2/3) gm, SPICE's for a long channel
+    // (device_utils::thermal_noise_psd), as the other FETs take it
+    Real thermal_psd = device_utils::thermal_noise_psd(temp_, gm);
 
     NoiseSource thermal_noise;
     thermal_noise.name = name_ + "_thermal";

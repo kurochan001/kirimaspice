@@ -278,9 +278,10 @@ ngspice について書いていることは、それぞれのマニュアルに
   VGS = 1.5 V、VDS = 2 V、VBS = 0.2 V で、どちらも 373.723 µA で、VBS に対して 2.79e-4 A/V で増えますが、
   ngspice-47 は g<sub>mbs</sub> = 3.348e-4 S を出します。これは g<sub>m</sub>·GAMMA/(2·sarg) で、sarg は
   順バイアスで平方根の代わりになる式です（2026-11-21 に `21bb991` で実行）。
-- **ノイズ源のいくつかが SPICE と違います**（コードで読みました）。BSIM3、BSIM4、GaN HEMT のチャネルの熱雑音は 4kT·(8/3)·g<sub>m</sub> で、レベル 1、
-  レベル 3、MESFET、FinFET、IGBT は SPICE の 4kT·(2/3)·g<sub>m</sub> です（レベル 3 は
-  2026-11-21 から）。レベル 1 のフリッカーノイズには C<sub>ox</sub> がなく、`EF` を面積に掛けています。
+- **ノイズ源のいくつかが SPICE と違います**（コードで読みました）。BSIM4 のチャネルの熱雑音は 4kT·(8/3)·g<sub>m</sub> で、レベル 1、
+  レベル 3、簡略版の BSIM3、GaN HEMT、MESFET、FinFET、IGBT は SPICE の 4kT·(2/3)·g<sub>m</sub> です（レベル 3 は
+  2026-11-21 から。BSIM3 と GaN HEMT は 2026-11-29 からで、この 2 つの基準はこの式であり、ほかのシミュレータの
+  実行ではありません）。レベル 1 のフリッカーノイズには C<sub>ox</sub> がなく、`EF` を面積に掛けています。
   ngspice-47 では KF·I<sub>d</sub><sup>AF</sup>/(f<sup>EF</sup>·C<sub>ox</sub>·W·L) です（実行して比べては
   いません）。温度のモデルのないレベル 3 はノイズの温度に 300.15 K を、MESFET と SCR は TNOM を使います。
   抵抗とレベル 1 は自分の温度を使います。
