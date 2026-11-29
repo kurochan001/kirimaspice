@@ -56,6 +56,10 @@ Inductor::CurrentHistory Inductor::current_history(IntegrationMethod method,
 }
 
 device_utils::InductorCompanion Inductor::companion() const {
+    // No step, no change of the current: the inductor holds its last one
+    if (!(last_timestep_ > 0.0)) {
+        return {0.0, current_prev_};
+    }
     const TR_BDF2_Coefficients* tr_bdf2 = tr_bdf2_ ? &*tr_bdf2_ : nullptr;
     const CurrentHistory h = current_history(last_method_, tr_bdf2);
     return device_utils::inductor_companion(last_method_, inductance_, last_timestep_, h.i1, h.i2,

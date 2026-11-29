@@ -235,6 +235,10 @@ TEST(LinearCompanions, InductorStampsTheMethodsFormulas) {
 
     expect_stamp(stamp_of(inductor, dt, IntegrationMethod::BACKWARD_EULER), dt / l, i1,
                  "backward Euler");
+    // Over no time the current cannot change: a source of the last current
+    const Stamp held = stamp_of(inductor, 0.0, IntegrationMethod::TRAPEZOIDAL);
+    EXPECT_EQ(held.g, 0.0);
+    EXPECT_EQ(held.i_eq, i1);
     expect_stamp(stamp_of(inductor, dt, IntegrationMethod::TRAPEZOIDAL), dt / (2.0 * l),
                  i1 + dt / (2.0 * l) * v1, "trapezoidal rule");
     expect_stamp(stamp_of(inductor, dt, IntegrationMethod::GEAR2), 2.0 * dt / (3.0 * l),
