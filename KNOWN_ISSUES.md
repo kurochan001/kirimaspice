@@ -458,7 +458,12 @@ says otherwise.
   ngspice-47 gives, run on 2026-11-21); its other levels, other models,
   are an error. The gate junctions and the charge model of ngspice's
   MESFET are not modelled; `CGS`, `CGD` and `CDS` are constant. Curtice's
-  model is the library's only (`MESFETModel::CURTICE`).
+  model is the library's only (`MESFETModel::CURTICE`). The defaults are
+  not ngspice-45.2's (run 2026-11-29): `BETA` is 0.1 here and 0.0025
+  there, `LAMBDA` 0.05 and 0, `CGS` 1 pF and 0, `CGD` 0.5 pF and 0; a card
+  `.model zm NMF` with nothing else carries 0.0884615 A here and
+  1.92308·10<sup>−3</sup> A there at V<sub>GS</sub> = −1 V, V<sub>DS</sub> =
+  3 V.
 - **The JFET is ngspice's level 1 without its doping tail and its
   noise.** `B` other than 1 is not used. The capacitances are integrated
   at the voltage of the last accepted point, as the diode's are, not as

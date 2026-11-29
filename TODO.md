@@ -146,7 +146,8 @@ commit.
   (M). Between conducting and blocking the model has no state, and the
   latch is not restored when a time step is given up
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **The MESFET's gate junctions and charges** (M)
+- [ ] **The MESFET's gate junctions and charges** (M), and its defaults,
+  which are not ngspice-45.2's: a person decides whether they change
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [x] **Noise** (S): the simplified BSIM3 and the GaN HEMT take
   4kT·(2/3)·g<sub>m</sub>, and the noise of level 3, the MESFET, the SCR
