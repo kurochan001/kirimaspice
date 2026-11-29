@@ -72,8 +72,9 @@ TEST(FetLimiting, Level1MosfetLimitsALargeStep) {
 }
 
 TEST(FetLimiting, MesfetLimitsALargeStep) {
-    const auto [far, same] = limited_far_then_same(
-        "t\nZ1 1 2 0 ZM\n.model ZM NMF VTO=-2 BETA=0.01\n.end\n", "Z1", DenseVector{10.0, 5.0});
+    const auto [far, same] =
+        limited_far_then_same("t\nZ1 1 2 0 ZM\n.model ZM NMF VTO=-2 BETA=0.01 LAMBDA=0.05\n.end\n",
+                              "Z1", DenseVector{10.0, 5.0});
     EXPECT_TRUE(far);
     EXPECT_FALSE(same);
 }

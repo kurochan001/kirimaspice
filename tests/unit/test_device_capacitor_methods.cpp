@@ -53,7 +53,8 @@ std::vector<double> gate_voltage(const std::string& netlist, double stop, double
 
 TEST(DeviceCapacitorMethods, GateCapacitancesFollowTheMethod) {
     const Case cases[] = {
-        {"MESFET", "Z1 0 g 0 mm", ".model mm NMF CGS=1p CGD=0.5p CDS=0.1p", "1.5p"},
+        {"MESFET", "Z1 0 g 0 mm", ".model mm NMF BETA=0.1 LAMBDA=0.05 CGS=1p CGD=0.5p CDS=0.1p",
+         "1.5p"},
         {"GaN HEMT", "M1 0 g 0 mm", ".model mm nmos level=11 cgs=1p cgd=0.5p cds=0.1p", "1.5p"},
         {"VDMOS", "M1 0 g 0 mm", ".model mm nmos level=20 cgs=1p cgdmax=0.5p cgdmin=0.1p cds=0.1p", "1.5p"},
         {"SiC MOSFET", "M1 0 g 0 mm", ".model mm nmos level=10 cgso=1n cgdo=0.5n w=1e-3", "1.5p"},

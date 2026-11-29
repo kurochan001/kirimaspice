@@ -475,7 +475,7 @@ TEST(BehavioralSource, CurrentOfAnElementIsThatOfItsFirstTerminal) {
         std::string name, lines;
         bool conducts;
     } cases[] = {
-        {"Z1", "Rg a g 10k\nZ1 n g 0 zm\n.model zm NMF\n", true},
+        {"Z1", "Rg a g 10k\nZ1 n g 0 zm\n.model zm NMF BETA=0.1 LAMBDA=0.05\n", true},
         {"O1", "O1 n 0 c 0 R=10 L=250n C=100p G=1m TD=5n\nRc c 0 1k\n", true},
         {"S1", "Rg g 0 10k\nS1 n 0 g VBF=50\n", false},
         {"Y1", "Rg g 0 10k\nY1 n 0 g\n", false},

@@ -141,7 +141,7 @@ TEST(NoiseCoefficients, Level3AndMesfetChannelNoiseAtTheCircuitsTemperature) {
         const char* card;
     } fets[] = {
         {"level 3", "M1", "M1 d g 0 0 mm W=10u L=2u", ".model mm NMOS LEVEL=3 VTO=0.7 KP=5e-5"},
-        {"MESFET", "Z1", "Z1 d g 0 zm", ".model zm NMF BETA=0.01 VTO=-2"},
+        {"MESFET", "Z1", "Z1 d g 0 zm", ".model zm NMF BETA=0.01 VTO=-2 LAMBDA=0.05"},
     };
     for (const auto& c : fets) {
         SCOPED_TRACE(c.what);

@@ -84,6 +84,8 @@ TEST(LimitingState, Level1MosfetResetsAndRestoresTheLastEvaluation) {
 
 TEST(LimitingState, MesfetResetsAndRestoresTheLastEvaluation) {
     check_limiting_state([] {
-        return std::make_unique<devices::MESFET_N>(1, "Z1", 1, 2, 0);
+        return std::make_unique<devices::MESFET_N>(
+            1, "Z1", 1, 2, 0, devices::MESFETModel::CURTICE, 0.1, devices::MESFET_N::default_vto,
+            0.05, 2.0, 0.3, 3.0, 1e-12, 0.5e-12, 0.1e-12);
     });
 }
