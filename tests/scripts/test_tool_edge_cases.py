@@ -78,6 +78,41 @@ class ToolEdgeCases(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("No analysis specified", result.stderr)
 
+    def included_deck(self):
+        """A deck whose resistor value comes from a file beside it."""
+        (self.directory / "parts").mkdir()
+        (self.directory / "parts" / "values.inc").write_text(".param rload=3k\n")
+        text = ("Divider with an included value\nV1 in 0 DC 4 AC 1\nR1 in out 1k\nR2 out 0 {rload}\n"
+                ".include parts/values.inc\n.dc V1 4 4 1\n.ac lin 1 1k 1k\n.end\n")
+        path = self.directory / "divider.cir"
+        path.write_text(text)
+        return path, text
+
+    def test_python_api_runs_a_file_with_a_relative_include(self):
+        path, _ = self.included_deck()
+        session = kirimaspice_pyapi.KirimaspiceSession(BINARY)
+        result = session.run_file(path, ["--log-level", "error"])
+        # 4 V over 1 kohm and the included 3 kohm
+        self.assertAlmostEqual(result.series("v(out)")[-1], 3.0, places=9)
+        # As when the program runs alone, the AC CSV lies beside the netlist
+        self.assertTrue((self.directory / "divider_ac.csv").exists())
+
+    def test_python_api_runs_text_with_a_relative_include_from_its_directory(self):
+        path, text = self.included_deck()
+        before = sorted(p.name for p in self.directory.iterdir())
+        session = kirimaspice_pyapi.KirimaspiceSession(BINARY)
+        result = session.run_netlist(text, ["--log-level", "error"], base_dir=self.directory)
+        self.assertAlmostEqual(result.series("v(out)")[-1], 3.0, places=9)
+        # The file written for the run is gone, and the AC CSV beside it
+        self.assertEqual(sorted(p.name for p in self.directory.iterdir()), before)
+
+    def test_python_api_text_without_a_directory_does_not_find_the_include(self):
+        _, text = self.included_deck()
+        session = kirimaspice_pyapi.KirimaspiceSession(BINARY)
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                session.run_netlist(text, ["--log-level", "error"])
+
     def test_raw_parser_rejects_truncated_or_complex_data(self):
         raw = self.directory / "data.raw"
         for content in [RAW.replace("Points: 1", "Points: 2"), RAW.rsplit("2\n", 1)[0],

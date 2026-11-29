@@ -362,22 +362,31 @@ are installed. Each looks for the program at `build/kirimaspice` and takes
 
 ### Run a netlist from Python
 
-`tools/kirimaspice_pyapi.py` runs a netlist with `--raw-out` in a temporary
-directory and reads the ASCII raw file:
+`tools/kirimaspice_pyapi.py` runs a netlist with `--raw-out`, writes the
+ASCII raw file to a temporary directory and reads it:
 
 ```python
 from pathlib import Path
 from tools.kirimaspice_pyapi import KirimaspiceSession
 
 session = KirimaspiceSession()   # build/kirimaspice, or KirimaspiceSession(Path(...))
-result = session.run_netlist(Path("examples/rc_step.sp").read_text())
+result = session.run_file(Path("examples/rc_step.sp"))
 time, vout = result.series("time"), result.series("v(out)")
 print(vout[time.index(1e-3)])    # 0.6321053249481
 ```
 
 - Run it from the top of the source tree, or put the tree on `PYTHONPATH`.
 - Signal names are in lower case: `time`, `v(out)`, `i(v1)`.
-- `run_netlist` raises an exception when the program fails. The program's
+- `run_file(path)` runs the netlist file where it is, so the relative
+  paths of its `.INCLUDE` and `.LIB` lines hold, and an AC analysis
+  leaves its CSV beside the netlist as when the program runs alone.
+- `run_netlist(text)` runs a netlist given as text, from a temporary
+  directory, where relative `.INCLUDE` and `.LIB` paths find nothing.
+  With `run_netlist(text, base_dir=directory)` the text is written to a
+  file in that directory for the run, so such paths start there; the
+  file, and the CSV an AC analysis writes beside it, are removed after
+  the run.
+- Both raise an exception when the program fails. The program's
   own output is not captured: its results go to standard output and its
   log lines to standard error, as when it runs alone.
 - Only the first plot of the raw file is read: for a netlist with `.op` and
@@ -387,9 +396,7 @@ print(vout[time.index(1e-3)])    # 0.6321053249481
 From the command line, `python3 tools/kirimaspice_pyapi.py <netlist>`
 prints the names of the signals and the first samples of the first signal,
 and `--csv <file>` (with pandas) writes all of them to a CSV file. The
-netlist is copied to a temporary directory and run there, so a relative
-`.INCLUDE` path and the AC CSV refer to that directory (read in the code,
-not run).
+netlist is run where it is (`run_file`).
 
 ### Work interactively
 

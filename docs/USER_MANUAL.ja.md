@@ -302,7 +302,7 @@ pandas、matplotlib、numpy が入っていると機能が増えます。どれ�
 
 ### Python からネットリストを実行する
 
-`tools/kirimaspice_pyapi.py` は、一時ディレクトリでネットリストを `--raw-out` 付きで実行し、ASCII の
+`tools/kirimaspice_pyapi.py` は、ネットリストを `--raw-out` 付きで実行し、一時ディレクトリに書いた ASCII の
 raw ファイルを読みます。
 
 ```python
@@ -310,14 +310,21 @@ from pathlib import Path
 from tools.kirimaspice_pyapi import KirimaspiceSession
 
 session = KirimaspiceSession()   # build/kirimaspice。または KirimaspiceSession(Path(...))
-result = session.run_netlist(Path("examples/rc_step.sp").read_text())
+result = session.run_file(Path("examples/rc_step.sp"))
 time, vout = result.series("time"), result.series("v(out)")
 print(vout[time.index(1e-3)])    # 0.6321053249481
 ```
 
 - ソースの最上位で実行するか、ソースのディレクトリを `PYTHONPATH` に入れてください。
 - 信号の名前は小文字です。`time`、`v(out)`、`i(v1)` のようになります。
-- プログラムが失敗すると、`run_netlist` は例外を投げます。プログラム自身の出力は取り込みません。単独で
+- `run_file(path)` は、ネットリストのファイルをその場所で実行します。そのため、`.INCLUDE` と `.LIB` の
+  相対パスがそのまま通ります。AC 解析の CSV は、プログラムを単独で動かしたときと同じく、ネットリストの
+  隣に残ります。
+- `run_netlist(text)` は、文字列で渡したネットリストを一時ディレクトリから実行します。そこでは、相対パスの
+  `.INCLUDE` と `.LIB` は何も見つけません。`run_netlist(text, base_dir=directory)` とすると、実行の間だけ
+  そのディレクトリのファイルに文字列を書くので、相対パスはそこが基準になります。そのファイルと、AC 解析が
+  隣に書く CSV は、実行のあとで消します。
+- プログラムが失敗すると、どちらも例外を投げます。プログラム自身の出力は取り込みません。単独で
   動かしたときと同じく、結果は標準出力に、ログの行は標準エラーに出ます。
 - raw ファイルの最初のプロットだけを読みます。`.op` と `.tran` のあるネットリストでは、結果は動作点で、
   過渡解析ではありません。
@@ -325,8 +332,7 @@ print(vout[time.index(1e-3)])    # 0.6321053249481
 
 コマンドラインから `python3 tools/kirimaspice_pyapi.py <ネットリスト>` と実行すると、信号の名前と、
 最初の信号の最初のいくつかの値を表示します。`--csv <ファイル>`（pandas が要ります）を付けると、全部を
-CSV に書きます。ネットリストは一時ディレクトリにコピーしてそこで実行するので、相対パスの `.INCLUDE` と
-AC の CSV は、そのディレクトリが基準になります（コードを読んで確かめたもので、実行はしていません）。
+CSV に書きます。ネットリストは、その場所で実行します（`run_file`）。
 
 ### 対話的に使う
 

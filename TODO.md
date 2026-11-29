@@ -157,8 +157,9 @@ commit.
 - [ ] **SSF** (M): a written specification, a scale for small values,
   exact block times, the version, and a file for DC sweeps
   ([command line and output](KNOWN_ISSUES.md#command-line-and-output)).
-- [ ] **`run_netlist` of the Python tools with relative `.include`** (S)
-  ([command line and output](KNOWN_ISSUES.md#command-line-and-output)).
+- [x] **`run_netlist` of the Python tools with relative `.include`** (S):
+  `run_file` runs a netlist file where it is, and `run_netlist` takes the
+  directory of the text's relative paths as `base_dir`.
 
 ## 6. Source code
 

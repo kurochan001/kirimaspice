@@ -128,23 +128,56 @@ class KirimaspiceSession:
         if not self.binary.exists():
             raise FileNotFoundError(f"kirimaspice binary not found at {self.binary}")
 
-    def run_netlist(self, netlist_text: str, extra_args: Optional[List[str]] = None) -> RawResult:
+    def run_file(self, netlist_path, extra_args: Optional[List[str]] = None) -> RawResult:
+        """Run a netlist file where it is.
+
+        The program reads the relative paths of .include and .lib lines from
+        the directory of the file that holds them, so they hold here. As
+        when the program runs alone, an AC analysis leaves its CSV file
+        beside the netlist.
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            return self._run(Path(netlist_path), Path(tmpdir) / "out.raw", extra_args or [])
+
+    def run_netlist(self, netlist_text: str, extra_args: Optional[List[str]] = None,
+                    base_dir=None) -> RawResult:
+        """Run a netlist given as text.
+
+        base_dir is the directory that the relative paths of the text's
+        .include and .lib lines start from: the text is written to a file
+        there for the run, and the file is removed after it, with the CSV
+        file an AC analysis writes beside it. Without base_dir the text is
+        run from a temporary directory, where such paths find nothing.
+        """
         extra_args = extra_args or []
         with tempfile.TemporaryDirectory() as tmpdir:
-            tmp_path = Path(tmpdir)
-            deck = tmp_path / "circuit.sp"
-            deck.write_text(netlist_text)
-            raw_path = tmp_path / "out.raw"
-            cmd = [str(self.binary), str(deck), "--raw-out", str(raw_path)] + extra_args
-            env = os.environ.copy()
-            env.setdefault("OMP_NUM_THREADS", "1")
-            completed = subprocess.run(cmd, env=env, text=True)
-            if completed.returncode != 0:
-                raise RuntimeError(f"kirimaspice exited with code {completed.returncode}")
-            if not raw_path.exists():
-                raise FileNotFoundError("RAW output was not generated")
-            samples = parse_ascii_raw(raw_path)
-            return RawResult(samples)
+            raw_path = Path(tmpdir) / "out.raw"
+            if base_dir is None:
+                deck = Path(tmpdir) / "circuit.sp"
+                deck.write_text(netlist_text)
+                return self._run(deck, raw_path, extra_args)
+            handle, name = tempfile.mkstemp(prefix="kirimaspice_", suffix=".sp", dir=base_dir, text=True)
+            deck = Path(name)
+            try:
+                with os.fdopen(handle, "w") as stream:
+                    stream.write(netlist_text)
+                return self._run(deck, raw_path, extra_args)
+            finally:
+                # The program names its AC CSV after the netlist, <stem>_ac...csv
+                for written in [deck, *deck.parent.glob(deck.stem + "_ac*.csv")]:
+                    written.unlink(missing_ok=True)
+
+    def _run(self, deck: Path, raw_path: Path, extra_args: List[str]) -> RawResult:
+        cmd = [str(self.binary), str(deck), "--raw-out", str(raw_path)] + extra_args
+        env = os.environ.copy()
+        env.setdefault("OMP_NUM_THREADS", "1")
+        completed = subprocess.run(cmd, env=env, text=True)
+        if completed.returncode != 0:
+            raise RuntimeError(f"kirimaspice exited with code {completed.returncode}")
+        if not raw_path.exists():
+            raise FileNotFoundError("RAW output was not generated")
+        samples = parse_ascii_raw(raw_path)
+        return RawResult(samples)
 
 
 def main() -> None:
@@ -155,7 +188,7 @@ def main() -> None:
     args = parser.parse_args()
 
     session = KirimaspiceSession(Path(args.binary))
-    data = session.run_netlist(Path(args.netlist).read_text())
+    data = session.run_file(Path(args.netlist))
     if args.csv:
         if not HAS_PANDAS:
             raise RuntimeError("pandas is required for CSV export")

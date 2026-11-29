@@ -415,10 +415,6 @@ says otherwise.
   its blocks are the time times 10⁹, truncated (`.tran 0.3n 3n` gives 0,
   0, 0, 0, 1, 1, ...), and its header says version 3.4 where
   `file.version` says 4.3 (run and read on 2026-11-21 at `63ce9a6`).
-- **`run_netlist` of `tools/kirimaspice_pyapi.py` writes the netlist's
-  text into a temporary directory and runs it there,** so a relative
-  `.include` fails through it and kirimaspice exits with 1 (run on
-  2026-11-21 at `63ce9a6`).
 
 ## Platforms
 
