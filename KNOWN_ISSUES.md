@@ -279,6 +279,12 @@ says otherwise.
   default `IH` of 10 mA, a series resistor of 340 Ω gives 10.29 mA, and
   one of 360 Ω, which would give 9.7 mA, fails (run on 2026-11-28 at
   `2b15f94`).
+- **The SCR and the TRIAC keep their latch through a time step that is
+  given up.** They have no `save_state` and `restore_state`: the stamps
+  of a Newton iteration set and clear the latch, and after a step that
+  did not converge it stays as that step left it. The other devices with
+  a history restore it (`DeviceStateRestore` in the tests). Read in the
+  code on 2026-11-29; a transient that shows it was not run.
 - **BSIM3 (`LEVEL` 8 and 49) is a simplified model, not BSIM3v3**
   (`src/devices/bsim3_core.cpp`, about 450 lines). For TOX = 3 nm,
   VTH0 = 0.5 V, U0 = 670 cm²/Vs, VSAT = 8e4 m/s and W/L = 10 µm / 1 µm at

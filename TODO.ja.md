@@ -102,8 +102,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   ngspice の BSIM1（その `LEVEL` 4）は移植していません。
 - [ ] **FinFET**（M）。しきい値での跳び、W<sub>eff</sub>、逆方向のモード、`TFIN` と `VSAT` です
   （[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
-- [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません
-  （[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
+- [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません。
+  時間刻みをやり直すときに、ラッチも元に戻りません（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **MESFET のゲートの接合と電荷**（M）（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **ノイズ**（S）。BSIM3、BSIM4、GaN HEMT の 8/3、レベル 1 のフリッカーノイズ、レベル 3・MESFET・SCR の
   温度です（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。

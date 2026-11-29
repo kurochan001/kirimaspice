@@ -138,7 +138,8 @@ commit.
   reverse mode, `TFIN` and `VSAT`
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **An operating point for an SCR or TRIAC below its holding current**
-  (M). Between conducting and blocking the model has no state
+  (M). Between conducting and blocking the model has no state, and the
+  latch is not restored when a time step is given up
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The MESFET's gate junctions and charges** (M)
   ([device models](KNOWN_ISSUES.md#device-models)).
