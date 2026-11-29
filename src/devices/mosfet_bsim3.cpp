@@ -324,8 +324,8 @@ void MOSFET_BSIM3<P>::stamp_ac(ComplexMNASystem& sys, Real omega,
 // State Management
 //==============================================================================
 
-template<Polarity P>
-void MOSFET_BSIM3<P>::save_state() const {
+template <Polarity P>
+void MOSFET_BSIM3<P>::save_state() {
     vgs_saved_ = vgs_prev_;
     vgs_saved2_ = vgs_prev2_;
     vgs_saved3_ = vgs_prev3_;
@@ -346,10 +346,16 @@ void MOSFET_BSIM3<P>::save_state() const {
     charge_gb_saved_ = charge_gb_prev_;
     charge_bd_saved_ = charge_bd_prev_;
     charge_bs_saved_ = charge_bs_prev_;
+    const Real charge_now[5] = {charge_gs_, charge_gd_, charge_gb_, charge_bd_, charge_bs_};
+    for (int k = 0; k < 5; ++k) {
+        charge_now_saved_[k] = charge_now[k];
+        icap_saved_[k] = icap_prev_[k];
+    }
+    first_accept_saved_ = first_accept_;
 }
 
-template<Polarity P>
-void MOSFET_BSIM3<P>::restore_state() const {
+template <Polarity P>
+void MOSFET_BSIM3<P>::restore_state() {
     vgs_prev_ = vgs_saved_;
     vgs_prev2_ = vgs_saved2_;
     vgs_prev3_ = vgs_saved3_;
@@ -370,6 +376,15 @@ void MOSFET_BSIM3<P>::restore_state() const {
     charge_gb_prev_ = charge_gb_saved_;
     charge_bd_prev_ = charge_bd_saved_;
     charge_bs_prev_ = charge_bs_saved_;
+    charge_gs_ = charge_now_saved_[0];
+    charge_gd_ = charge_now_saved_[1];
+    charge_gb_ = charge_now_saved_[2];
+    charge_bd_ = charge_now_saved_[3];
+    charge_bs_ = charge_now_saved_[4];
+    for (int k = 0; k < 5; ++k) {
+        icap_prev_[k] = icap_saved_[k];
+    }
+    first_accept_ = first_accept_saved_;
 }
 
 template<Polarity P>

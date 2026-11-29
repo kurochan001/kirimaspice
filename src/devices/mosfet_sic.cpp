@@ -377,6 +377,24 @@ void MOSFET_SiC<P>::reset_state() {
     cgd_hist_.reset();
 }
 
+template <Polarity P>
+void MOSFET_SiC<P>::save_state() {
+    vgs_saved_ = vgs_prev_;
+    vgd_saved_ = vgd_prev_;
+    vds_saved_ = vds_prev_;
+    cgs_saved_ = cgs_hist_;
+    cgd_saved_ = cgd_hist_;
+}
+
+template <Polarity P>
+void MOSFET_SiC<P>::restore_state() {
+    vgs_prev_ = vgs_saved_;
+    vgd_prev_ = vgd_saved_;
+    vds_prev_ = vds_saved_;
+    cgs_hist_ = cgs_saved_;
+    cgd_hist_ = cgd_saved_;
+}
+
 template<Polarity P>
 void MOSFET_SiC<P>::accept_solution(const DenseVector& node_voltages) {
     NodeId nd = nodes_[0];

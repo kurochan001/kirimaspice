@@ -504,6 +504,40 @@ public:
         spdlog::trace("IGBT<{}> '{}' reset state", is_n_channel ? "N" : "P", name());
     }
 
+    // The state accept_solution leaves, kept for a step that is given up
+    // (Device::save_state, Device::restore_state). The VCE of the last
+    // evaluation, from which the step limiting starts, goes with it.
+    void save_state() override {
+        saved_.vge[0] = vge_prev_;
+        saved_.vge[1] = vge_prev2_;
+        saved_.vge[2] = vge_prev3_;
+        saved_.vce[0] = vce_prev_;
+        saved_.vce[1] = vce_prev2_;
+        saved_.vce[2] = vce_prev3_;
+        saved_.ic = ic_prev_;
+        saved_.is = is_prev_;
+        saved_.ich = ich_prev_;
+        saved_.time = time_prev_;
+        saved_.ige = ige_prev_;
+        saved_.ice = ice_prev_;
+        saved_.vce_last_eval = vce_last_eval_;
+    }
+    void restore_state() override {
+        vge_prev_ = saved_.vge[0];
+        vge_prev2_ = saved_.vge[1];
+        vge_prev3_ = saved_.vge[2];
+        vce_prev_ = saved_.vce[0];
+        vce_prev2_ = saved_.vce[1];
+        vce_prev3_ = saved_.vce[2];
+        ic_prev_ = saved_.ic;
+        is_prev_ = saved_.is;
+        ich_prev_ = saved_.ich;
+        time_prev_ = saved_.time;
+        ige_prev_ = saved_.ige;
+        ice_prev_ = saved_.ice;
+        vce_last_eval_ = saved_.vce_last_eval;
+    }
+
     void accept_solution(const DenseVector& node_voltages) override {
         Real vc = (collector_ != NODE_GND) ? node_voltages[collector_] : 0.0;
         Real vg = (gate_ != NODE_GND) ? node_voltages[gate_] : 0.0;
@@ -620,6 +654,15 @@ private:
     mutable Real vce_last_eval_ = 0.0;
     mutable bool limited_in_last_stamp_ = false;
     bool enable_voltage_limiting_ = true;
+
+    // The accepted state at save_state: the voltages of the last three
+    // points, the currents and the time of the last one
+    struct Accepted {
+        Real vge[3] = {0.0, 0.0, 0.0};
+        Real vce[3] = {0.0, 0.0, 0.0};
+        Real ic = 0.0, is = 0.0, ich = 0.0, time = 0.0, ige = 0.0, ice = 0.0;
+        Real vce_last_eval = 0.0;
+    } saved_;
 
     /// The conductance across C-E that the DC, transient and AC stamps add
     static constexpr Real kGmin = 1e-12;

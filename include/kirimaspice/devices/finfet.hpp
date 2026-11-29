@@ -130,6 +130,20 @@ public:
         cgs_hist_.reset();
         cgd_hist_.reset();
     }
+    // The state accept_solution leaves, kept for a step that is given up
+    // (Device::save_state, Device::restore_state)
+    void save_state() override {
+        v_gs_saved_ = v_gs_prev_;
+        v_gd_saved_ = v_gd_prev_;
+        cgs_saved_ = cgs_hist_;
+        cgd_saved_ = cgd_hist_;
+    }
+    void restore_state() override {
+        v_gs_prev_ = v_gs_saved_;
+        v_gd_prev_ = v_gd_saved_;
+        cgs_hist_ = cgs_saved_;
+        cgd_hist_ = cgd_saved_;
+    }
 
     // Parameter access
     std::optional<Real> get_parameter(const std::string& param_name) const override;
@@ -226,6 +240,9 @@ private:
     mutable Real v_gs_prev_ = 0.0;  ///< Accepted Vg - Vs
     mutable Real v_gd_prev_ = 0.0;  ///< Accepted Vg - Vd
     device_utils::CapacitorHistory cgs_hist_, cgd_hist_;
+    // The four above at save_state
+    Real v_gs_saved_ = 0.0, v_gd_saved_ = 0.0;
+    device_utils::CapacitorHistory cgs_saved_, cgd_saved_;
 
     // Noise parameters
     Real kf_;       ///< Flicker noise coefficient

@@ -102,8 +102,8 @@ public:
                                                Real frequency) const override;
 
     // State management
-    void save_state() const;
-    void restore_state() const;
+    void save_state() override;
+    void restore_state() override;
     // Record an accepted time point (Device::accept_solution: ground at
     // element 0, node k at element k)
     void accept_solution(const DenseVector& node_voltages) override;
@@ -248,6 +248,11 @@ private:
     mutable Real vbs_saved_ = 0.0, vbs_saved2_ = 0.0, vbs_saved3_ = 0.0;
     mutable Real charge_gs_saved_ = 0.0, charge_gd_saved_ = 0.0;
     mutable Real charge_gb_saved_ = 0.0, charge_bd_saved_ = 0.0, charge_bs_saved_ = 0.0;
+    // The charges at the last point (cgs, cgd, cgb, cbd, cbs), the
+    // capacitances' currents there and first_accept_, at save_state
+    Real charge_now_saved_[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+    Real icap_saved_[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+    bool first_accept_saved_ = true;
 
     mutable bool first_accept_ = true;  ///< First accept flag
 

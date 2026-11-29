@@ -312,16 +312,43 @@ public:
         spdlog::trace("MESFET_{} {}: State reset", polarity_char(), this->name());
     }
 
-    // The voltages of the last evaluation, from which the step limiting
-    // starts, go with the state that a rejected step restores
+    // The state accept_solution leaves, kept for a step that is given up
+    // (Device::save_state, Device::restore_state). The voltages of the last
+    // evaluation, from which the step limiting starts, go with it.
     void save_state() override {
         ctrl_last_eval_saved_ = ctrl_last_eval_;
         ds_last_eval_saved_ = ds_last_eval_;
+        saved_.v_gs = v_gs_prev_;
+        saved_.v_gd = v_gd_prev_;
+        saved_.v_ds = v_ds_prev_;
+        saved_.v_gs2 = v_gs_prev2_;
+        saved_.v_gd2 = v_gd_prev2_;
+        saved_.v_ds2 = v_ds_prev2_;
+        saved_.charge_gs = charge_gs_prev_;
+        saved_.charge_gd = charge_gd_prev_;
+        saved_.charge_ds = charge_ds_prev_;
+        saved_.first_accept = first_accept_;
+        saved_.cgs = cgs_hist_;
+        saved_.cgd = cgd_hist_;
+        saved_.cds = cds_hist_;
     }
 
     void restore_state() override {
         ctrl_last_eval_ = ctrl_last_eval_saved_;
         ds_last_eval_ = ds_last_eval_saved_;
+        v_gs_prev_ = saved_.v_gs;
+        v_gd_prev_ = saved_.v_gd;
+        v_ds_prev_ = saved_.v_ds;
+        v_gs_prev2_ = saved_.v_gs2;
+        v_gd_prev2_ = saved_.v_gd2;
+        v_ds_prev2_ = saved_.v_ds2;
+        charge_gs_prev_ = saved_.charge_gs;
+        charge_gd_prev_ = saved_.charge_gd;
+        charge_ds_prev_ = saved_.charge_ds;
+        first_accept_ = saved_.first_accept;
+        cgs_hist_ = saved_.cgs;
+        cgd_hist_ = saved_.cgd;
+        cds_hist_ = saved_.cds;
     }
 
     void accept_solution(const DenseVector& node_voltages) override {
@@ -616,6 +643,13 @@ private:
     mutable Real charge_gd_prev_ = 0.0;
     mutable Real charge_ds_prev_ = 0.0;
     mutable bool first_accept_ = true;
+    // The accepted state above at save_state
+    struct Accepted {
+        Real v_gs = 0.0, v_gd = 0.0, v_ds = 0.0, v_gs2 = 0.0, v_gd2 = 0.0, v_ds2 = 0.0;
+        Real charge_gs = 0.0, charge_gd = 0.0, charge_ds = 0.0;
+        bool first_accept = true;
+        device_utils::CapacitorHistory cgs, cgd, cds;
+    } saved_;
 };
 
 // Type aliases for backward compatibility

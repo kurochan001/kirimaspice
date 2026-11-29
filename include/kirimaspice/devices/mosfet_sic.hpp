@@ -148,6 +148,10 @@ public:
 
     void accept_solution(const DenseVector& node_voltages) override;
     void reset_state() override;
+    /// The state accept_solution leaves, kept for a step that is given up
+    /// (Device::save_state, Device::restore_state)
+    void save_state() override;
+    void restore_state() override;
 
     // Temperature control
     void set_temperature(Real temp_kelvin);
@@ -266,6 +270,9 @@ private:
     mutable Real vgd_prev_ = 0.0;
     mutable Real vds_prev_ = 0.0;
     device_utils::CapacitorHistory cgs_hist_, cgd_hist_;  // CGSO W, CGDO W
+    // The five above at save_state
+    Real vgs_saved_ = 0.0, vgd_saved_ = 0.0, vds_saved_ = 0.0;
+    device_utils::CapacitorHistory cgs_saved_, cgd_saved_;
 };
 
 // Explicit template instantiation declarations

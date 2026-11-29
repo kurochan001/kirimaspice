@@ -156,6 +156,25 @@ public:
         cds_hist_.accept(vds_prev_);
     }
 
+    // The state accept_solution leaves, kept for a step that is given up
+    // (Device::save_state, Device::restore_state)
+    void save_state() override {
+        vgs_saved_ = vgs_prev_;
+        vgd_saved_ = vgd_prev_;
+        vds_saved_ = vds_prev_;
+        cgs_saved_ = cgs_hist_;
+        cgd_saved_ = cgd_hist_;
+        cds_saved_ = cds_hist_;
+    }
+    void restore_state() override {
+        vgs_prev_ = vgs_saved_;
+        vgd_prev_ = vgd_saved_;
+        vds_prev_ = vds_saved_;
+        cgs_hist_ = cgs_saved_;
+        cgd_hist_ = cgd_saved_;
+        cds_hist_ = cds_saved_;
+    }
+
     // Parameter access for sensitivity analysis
     [[nodiscard]] std::optional<Real> get_parameter(const std::string& param_name) const override {
         if (param_name == "vto" || param_name == "VTO") return vto_;
@@ -234,6 +253,9 @@ private:
     mutable Real vgd_prev_ = 0.0;
     mutable Real vds_prev_ = 0.0;
     device_utils::CapacitorHistory cgs_hist_, cgd_hist_, cds_hist_;
+    // The six above at save_state
+    Real vgs_saved_ = 0.0, vgd_saved_ = 0.0, vds_saved_ = 0.0;
+    device_utils::CapacitorHistory cgs_saved_, cgd_saved_, cds_saved_;
 
     // The drain current of the model and its derivatives
     struct DrainCurrent {
