@@ -84,8 +84,8 @@ Small items with a direct effect on netlists written for ngspice.
   bipolar transistor and the JFET have it ([analyses](KNOWN_ISSUES.md#analyses)).
 - [x] **Input-referred noise** (S): divided by the gain from the input
   source in the call by a source's name, which `.NOISE` uses.
-- [ ] **A gradient for `LD_SLSQP`** (S)
-  ([analyses](KNOWN_ISSUES.md#analyses)).
+- [x] **A gradient for `LD_SLSQP`** (S): central differences of the
+  objective, and a search in parameters scaled to their bounds.
 
 ## 3. Test quality
 

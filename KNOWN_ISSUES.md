@@ -250,9 +250,13 @@ says otherwise.
   program gives 1.28742e-6 V, the analytic value, where ngspice-45.2
   prints 1.619906e-6 V (run 2026-11-28). `onoise_total` and the spectra
   agree.
-- **The optimizer's `LD_SLSQP` gets no gradient:**
-  `nlopt_objective_wrapper` ignores `grad` (read in the code at
-  `63ce9a6`; not confirmed by a run).
+- **The optimizer passes no `CONSTRAINT=` of `.OPTIMIZE` to NLopt.**
+  `SLSQP` names them in a warning and searches within the bounds of the
+  parameters alone; `COBYLA` and the others do not read them (read in the
+  code at `d1e704e`; not confirmed by a run). `SLSQP` takes the gradient
+  of the objective by central differences, two more solves of the circuit
+  for each parameter at every point of its search, and `max_evaluations`
+  counts those solves.
 
 ## Device models
 

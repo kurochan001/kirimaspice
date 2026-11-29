@@ -43,6 +43,21 @@ private:
     /// @param params Parameter values
     void apply_parameters(const std::vector<Real>& params);
 
+    /// The gradient of the objective at params, where it has the value
+    /// objective, by central differences of evaluate_objective, one
+    /// parameter at a time (two more solves each; one where the parameter
+    /// lies on a bound). A gradient-based algorithm (LD_SLSQP) asks for it.
+    void objective_gradient(const std::vector<Real>& params, Real objective,
+                            std::vector<double>& grad);
+
+    /// The step of objective_gradient's differences, relative to the
+    /// parameter. The objective comes from a solve that stops at RELTOL, so
+    /// a step near the rounding of a double would difference the solver's
+    /// noise. With 1e-3 the error of the central difference itself is of
+    /// the order of the step's square, 1e-6 of the slope, for an objective
+    /// that varies on the scale of the parameter.
+    static constexpr Real kGradientStep = 1e-3;
+
     /// Simple grid search optimization (placeholder implementation, legacy)
     /// @return Optimal parameter values
     std::vector<Real> grid_search_optimize();
@@ -72,7 +87,8 @@ private:
 
     /// NLopt objective function wrapper (static callback)
     /// @param x Parameter values
-    /// @param grad Gradient (not used for gradient-free methods)
+    /// @param grad Gradient, filled by objective_gradient; empty when the
+    ///        algorithm takes none (the derivative-free ones)
     /// @param data User data (CircuitOptimizer*)
     /// @return Objective function value
     static double nlopt_objective_wrapper(const std::vector<double>& x,

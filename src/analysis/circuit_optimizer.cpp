@@ -389,7 +389,60 @@ double CircuitOptimizer::nlopt_objective_wrapper(const std::vector<double>& x,
     // Evaluate objective function
     Real objective = optimizer->evaluate_objective(params);
 
+    // A gradient-based algorithm passes the vector to fill
+    if (!grad.empty()) {
+        optimizer->objective_gradient(params, objective, grad);
+    }
+
     return static_cast<double>(objective);
+}
+
+void CircuitOptimizer::objective_gradient(const std::vector<Real>& params, Real objective,
+                                          std::vector<double>& grad) {
+    std::fill(grad.begin(), grad.end(), 0.0);
+    // No value at the point itself (its solve failed): no slope to give
+    if (!std::isfinite(objective)) {
+        return;
+    }
+    for (std::size_t i = 0; i < params.size() && i < grad.size(); ++i) {
+        const auto& parameter = config_.optimizer.parameters[i];
+        // The step is relative to the parameter, or to its range where the
+        // parameter is 0
+        Real scale = std::abs(params[i]);
+        if (scale == 0.0) {
+            const Real range = parameter.upper_bound - parameter.lower_bound;
+            scale = (std::isfinite(range) && range > 0.0) ? range : 1.0;
+        }
+        const Real step = kGradientStep * scale;
+
+        // The two points of the difference stay inside the bounds: on a
+        // bound the point itself is one of them, and its value is known
+        Real x_up = std::min(params[i] + step, parameter.upper_bound);
+        Real x_down = std::max(params[i] - step, parameter.lower_bound);
+        auto value_at = [&](Real x) {
+            if (x == params[i]) {
+                return objective;
+            }
+            std::vector<Real> moved = params;
+            moved[i] = x;
+            return evaluate_objective(moved);
+        };
+        Real f_up = value_at(x_up);
+        Real f_down = value_at(x_down);
+        // A point whose solve fails has no value: the point itself takes
+        // its place
+        if (!std::isfinite(f_up)) {
+            x_up = params[i];
+            f_up = objective;
+        }
+        if (!std::isfinite(f_down)) {
+            x_down = params[i];
+            f_down = objective;
+        }
+        if (x_up > x_down) {
+            grad[i] = static_cast<double>((f_up - f_down) / (x_up - x_down));
+        }
+    }
 }
 
 std::vector<Real> CircuitOptimizer::cobyla_optimize() {
@@ -608,42 +661,70 @@ std::vector<Real> CircuitOptimizer::slsqp_optimize() {
         // Create NLopt optimizer (SLSQP = LD_SLSQP, local gradient-based with constraints)
         nlopt::opt opt(nlopt::LD_SLSQP, num_params);
 
-        // Set bounds
-        std::vector<double> lower_bounds(num_params);
-        std::vector<double> upper_bounds(num_params);
+        // The search runs in the parameters scaled to their bounds,
+        // u = (x - lower) / (upper - lower). In the parameters themselves,
+        // the slope of an objective of volts over a resistance of kilohms is
+        // tiny against the parameter: a resistance of 3 kohm moved by
+        // 0.19 milliohm, and the tolerance on the objective then took the
+        // search for finished (measured with NLopt 2.11.0).
+        struct Scaled {
+            CircuitOptimizer* optimizer;
+            std::vector<Real> lower;
+            std::vector<Real> range;
+        } scaled{this, std::vector<Real>(num_params), std::vector<Real>(num_params)};
         for (std::size_t i = 0; i < num_params; ++i) {
-            lower_bounds[i] = config_.optimizer.parameters[i].lower_bound;
-            upper_bounds[i] = config_.optimizer.parameters[i].upper_bound;
+            const auto& parameter = config_.optimizer.parameters[i];
+            const Real range = parameter.upper_bound - parameter.lower_bound;
+            scaled.lower[i] = parameter.lower_bound;
+            // Bounds that leave no range: the parameter stays at its bound
+            scaled.range[i] = (std::isfinite(range) && range > 0.0) ? range : 0.0;
         }
-        opt.set_lower_bounds(lower_bounds);
-        opt.set_upper_bounds(upper_bounds);
+        opt.set_lower_bounds(std::vector<double>(num_params, 0.0));
+        opt.set_upper_bounds(std::vector<double>(num_params, 1.0));
 
-        // Set objective function (minimize)
-        opt.set_min_objective(nlopt_objective_wrapper, this);
+        // The objective (minimized) and its gradient, by the chain rule
+        const nlopt::vfunc scaled_objective = [](const std::vector<double>& u,
+                                                 std::vector<double>& grad, void* data) -> double {
+            const auto* scale = static_cast<const Scaled*>(data);
+            std::vector<Real> params(u.size());
+            for (std::size_t i = 0; i < u.size(); ++i) {
+                params[i] = scale->lower[i] + u[i] * scale->range[i];
+            }
+            const Real objective = scale->optimizer->evaluate_objective(params);
+            if (!grad.empty()) {
+                scale->optimizer->objective_gradient(params, objective, grad);
+                for (std::size_t i = 0; i < grad.size(); ++i) {
+                    grad[i] *= scale->range[i];
+                }
+            }
+            return static_cast<double>(objective);
+        };
+        opt.set_min_objective(scaled_objective, &scaled);
 
         // Set stopping criteria
         opt.set_xtol_rel(config_.optimizer.tolerances.xtol_rel);
         if (config_.optimizer.tolerances.xtol_abs > 0.0) {
-            opt.set_xtol_abs(config_.optimizer.tolerances.xtol_abs);
+            std::vector<double> xtol_abs(num_params, 0.0);
+            for (std::size_t i = 0; i < num_params; ++i) {
+                if (scaled.range[i] > 0.0) {
+                    xtol_abs[i] = config_.optimizer.tolerances.xtol_abs / scaled.range[i];
+                }
+            }
+            opt.set_xtol_abs(xtol_abs);
         }
         opt.set_ftol_rel(config_.optimizer.tolerances.ftol_rel);
         if (config_.optimizer.tolerances.ftol_abs > 0.0) {
             opt.set_ftol_abs(config_.optimizer.tolerances.ftol_abs);
         }
-        opt.set_maxeval(config_.optimizer.max_evaluations);
+        // max_evaluations counts solves of the circuit. NLopt counts the
+        // points of the search, each of which takes its own solve and up to
+        // two more per parameter for the gradient (objective_gradient).
+        const std::size_t solves_per_point = 1 + 2 * num_params;
+        opt.set_maxeval(static_cast<int>(
+            std::max<std::size_t>(1, config_.optimizer.max_evaluations / solves_per_point)));
         if (config_.optimizer.max_time > 0.0) {
             opt.set_maxtime(config_.optimizer.max_time);
         }
-
-        // Set initial step size for gradient computation (SLSQP-specific feature)
-        // Use 1% of the parameter range as initial step for numerical differentiation
-        std::vector<double> initial_step(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            Real range = config_.optimizer.parameters[i].upper_bound -
-                         config_.optimizer.parameters[i].lower_bound;
-            initial_step[i] = 0.01 * range;  // 1% step for gradient estimation
-        }
-        opt.set_initial_step(initial_step);
 
         // Add inequality constraints (if any)
         // SLSQP supports nonlinear constraints: g(x) <= 0 form
@@ -655,9 +736,14 @@ std::vector<Real> CircuitOptimizer::slsqp_optimize() {
         }
 
         // Set initial values
-        std::vector<double> x(num_params);
+        std::vector<double> x(num_params, 0.0);
         for (std::size_t i = 0; i < num_params; ++i) {
-            x[i] = config_.optimizer.parameters[i].initial_value;
+            if (scaled.range[i] > 0.0) {
+                x[i] =
+                    std::clamp((config_.optimizer.parameters[i].initial_value - scaled.lower[i]) /
+                                   scaled.range[i],
+                               0.0, 1.0);
+            }
         }
 
         // Run optimization
@@ -690,8 +776,11 @@ std::vector<Real> CircuitOptimizer::slsqp_optimize() {
         spdlog::info("SLSQP optimization completed: result={}, objective={:.6e}, evaluations={}",
                      result_str, minf, num_evaluations_);
 
-        // Convert result back to std::vector<Real>
-        std::vector<Real> optimal_params(x.begin(), x.end());
+        // Back from the scaled parameters
+        std::vector<Real> optimal_params(num_params);
+        for (std::size_t i = 0; i < num_params; ++i) {
+            optimal_params[i] = scaled.lower[i] + x[i] * scaled.range[i];
+        }
         return optimal_params;
 
     } catch (const std::exception& e) {

@@ -568,6 +568,85 @@ Vin in 0 DC 10
     EXPECT_GT(opt_result.optimal_value, 0.0);  // v(out) should be positive
 }
 
+// LD_SLSQP moves along the gradient of the objective, which the optimizer
+// takes by differences of the circuit's solution. v(a) = R2 / (R1 + R2) and
+// v(out) = v(a) (1 - v(a)), which is largest, 1/4, where v(a) = 1/2, that is
+// at R1 = R2 = 1 kohm, inside the bounds. Without a gradient the search
+// stays at its start, R1 = 3 kohm, where v(out) = 3/16.
+TEST(SLSQP_Integration, FindsAnOptimumInsideTheBounds) {
+    std::string netlist = R"(* an optimum inside the bounds
+Vin in 0 DC 1
+R1 in a 3k
+R2 a 0 1k
+B1 out 0 V=v(a)*(1-v(a))
+R3 out 0 1k
+.OPTIMIZE SLSQP OBJECTIVE=v(out) MAX PARAM=R1.resistance:3k:100:10k
+.END
+)";
+
+    NetlistParser parser;
+    auto result = parser.parse_string(netlist);
+
+    CircuitOptimizer optimizer(*result.circuit, result.config);
+    OptimizerResult opt_result = optimizer.optimize();
+
+    ASSERT_TRUE(opt_result.success);
+    // The stopping tolerance of 1e-4 on v(out), which is flat at its
+    // largest value, leaves R1 within a few percent
+    EXPECT_NEAR(opt_result.optimal_parameters["R1.resistance"], 1000.0, 50.0);
+    // A maximum is reported with its sign changed
+    EXPECT_NEAR(opt_result.optimal_value, -0.25, 1e-4);
+}
+
+// v(out) = 5 R2 / (R1 + R2) falls as R1 grows, so its smallest value lies on
+// the upper bound of R1: 5 / 11 V at 10 kohm
+TEST(SLSQP_Integration, ReachesTheBoundOfAnObjectiveThatFalls) {
+    std::string netlist = R"(* an optimum on a bound
+R1 in out 1k
+R2 out 0 1k
+Vin in 0 DC 5
+.OPTIMIZE SLSQP OBJECTIVE=v(out) MIN PARAM=R1.resistance:1k:100:10k
+.END
+)";
+
+    NetlistParser parser;
+    auto result = parser.parse_string(netlist);
+
+    CircuitOptimizer optimizer(*result.circuit, result.config);
+    OptimizerResult opt_result = optimizer.optimize();
+
+    ASSERT_TRUE(opt_result.success);
+    EXPECT_NEAR(opt_result.optimal_parameters["R1.resistance"], 10000.0, 1.0);
+    EXPECT_NEAR(opt_result.optimal_value, 5.0 / 11.0, 1e-6);
+}
+
+// max_evaluations counts solves of the circuit, those of the gradient's
+// differences among them
+TEST(SLSQP_Integration, EvaluationLimitCountsTheSolvesOfTheGradient) {
+    std::string netlist = R"(* an optimum inside the bounds, few evaluations
+Vin in 0 DC 1
+R1 in a 3k
+R2 a 0 1k
+B1 out 0 V=v(a)*(1-v(a))
+R3 out 0 1k
+.OPTIMIZE SLSQP OBJECTIVE=v(out) MAX PARAM=R1.resistance:3k:100:10k
+.END
+)";
+
+    NetlistParser parser;
+    auto result = parser.parse_string(netlist);
+    result.config.optimizer.max_evaluations = 9;
+
+    CircuitOptimizer optimizer(*result.circuit, result.config);
+    OptimizerResult opt_result = optimizer.optimize();
+
+    ASSERT_TRUE(opt_result.success);
+    // Three solves for each point of the search (the point and the two of
+    // its difference), and one more for the reported value
+    EXPECT_LE(opt_result.num_evaluations, 10u);
+    EXPECT_GT(opt_result.num_evaluations, 3u);
+}
+
 // ============================================================================
 // Nelder-Mead Integration Tests
 // ============================================================================
