@@ -119,6 +119,9 @@ document also lists differences not decided there.
   current and ngspice-45.2's. The diode's `FC` is as ngspice-45.2 takes it,
   a negative one too, but one from 1 on is an error here: ngspice-45.2
   takes that card and has no capacitance (NaN) above VJ (run 2026-11-29).
+  A negative `KF` of the diode is named in a warning and not used;
+  ngspice-45.2 takes it and gives NaN for the flicker noise and for the
+  spectrum (run 2026-11-29).
   Level 3 accepts `LAMBDA`, `RS`, `RD`, `CJ`,
   `CJSW` and `MJSW` without a warning and does not use them.
 - **The bipolar transistor implements the Gummel–Poon currents in one
