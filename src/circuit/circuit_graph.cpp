@@ -1848,7 +1848,7 @@ void CircuitGraph::add_tline_lossy(const std::string& name,
 
 void CircuitGraph::add_tline_lumped(const std::string& name,
                                     const std::string& ap, const std::string& an,
-                                    const std::string& bp, const std::string& bn,
+                                    const std::string& bp, const std::string& /*bn*/,
                                     Real z0, Real td,
                                     int num_sections) {
     // Validate parameters

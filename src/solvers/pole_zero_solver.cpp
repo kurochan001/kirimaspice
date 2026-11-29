@@ -116,9 +116,9 @@ void PoleZeroSolver::print_result(const PoleZeroResult& result) {
 
 std::vector<ComplexPoleZero> PoleZeroSolver::compute_poles(
     const circuit::CircuitGraph& circuit,
-    const std::string& node1,
-    const std::string& node2,
-    const std::string& input_source) {
+    const std::string& /*node1*/,
+    const std::string& /*node2*/,
+    const std::string& /*input_source*/) {
 
     std::vector<ComplexPoleZero> poles;
 
@@ -127,19 +127,11 @@ std::vector<ComplexPoleZero> PoleZeroSolver::compute_poles(
     // For complex circuits, use AC analysis to estimate poles numerically
 
     // Count circuit components
-    std::uint32_t num_resistors = 0;
     std::uint32_t num_capacitors = 0;
     std::uint32_t num_inductors = 0;
-    Real total_resistance = 0.0;
-    Real total_capacitance = 0.0;
-    Real total_inductance = 0.0;
 
     for (const auto& device : circuit.get_devices()) {
-        if (device->type() == DeviceType::RESISTOR) {
-            num_resistors++;
-            // Simplified: sum resistances (assumes series connection)
-            // In reality, we'd need circuit topology analysis
-        } else if (device->type() == DeviceType::CAPACITOR) {
+        if (device->type() == DeviceType::CAPACITOR) {
             num_capacitors++;
         } else if (device->type() == DeviceType::INDUCTOR) {
             num_inductors++;
@@ -168,10 +160,10 @@ std::vector<ComplexPoleZero> PoleZeroSolver::compute_poles(
 }
 
 std::vector<ComplexPoleZero> PoleZeroSolver::compute_zeros(
-    const circuit::CircuitGraph& circuit,
-    const std::string& node1,
-    const std::string& node2,
-    const std::string& input_source) {
+    const circuit::CircuitGraph& /*circuit*/,
+    const std::string& /*node1*/,
+    const std::string& /*node2*/,
+    const std::string& /*input_source*/) {
 
     std::vector<ComplexPoleZero> zeros;
 

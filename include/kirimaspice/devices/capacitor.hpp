@@ -23,13 +23,13 @@ public:
     const std::vector<NodeId>& nodes() const override { return nodes_; }
 
     // DC analysis: capacitor is open circuit
-    void stamp_dc_linear(MNASystem& mna,
-                        const DenseVector& node_voltages) const override {
+    void stamp_dc_linear(MNASystem& /*mna*/,
+                        const DenseVector& /*node_voltages*/) const override {
         // Open circuit in DC analysis
     }
 
-    void stamp_dc_nonlinear(MNASystem& mna,
-                           const DenseVector& node_voltages) const override {
+    void stamp_dc_nonlinear(MNASystem& /*mna*/,
+                           const DenseVector& /*node_voltages*/) const override {
         // Capacitor is linear
     }
 

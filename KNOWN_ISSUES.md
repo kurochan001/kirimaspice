@@ -436,7 +436,7 @@ says otherwise.
 
 ## Source code
 
-Counted on 2026-11-21 at commit `9aa304c`, the warnings at `81bfb2a`.
+Counted on 2026-11-21 at commit `9aa304c`, where no other date is given.
 
 - **Three places read a signal such as `v(out)` or `i(V1)`.**
   `solvers::output_signal` reads it for `.TF`, `.SENS` and `.MEASURE`,
@@ -444,12 +444,14 @@ Counted on 2026-11-21 at commit `9aa304c`, the warnings at `81bfb2a`.
   `TransientSolver::run_fourier_analysis` for `.FOUR`. They differ:
   `.MEASURE` takes `v(a,b)`, and `.PRINT TRAN v(a,b)` is left out with
   the warning `no such node or voltage source` (run on 2026-11-28).
-- **Compiler warnings.** A full build with GCC 16.2.0 on macOS gives 559
-  warning lines, at 153 places once those repeated by the headers of
-  several files are counted once; 150 are in kirimaspice's own sources:
-  125 `-Wunused-parameter`, 17 `-Wunused-variable`, 4
-  `-Wunused-but-set-variable`, 3 `-Woverloaded-virtual` and 1
-  `-Wunused-function`. Other compilers are not counted.
+- **Compiler warnings are counted on Linux only.** With GCC 15.2.0 and
+  with clang 20.1.8 on Linux x86-64, the library and the program build
+  without a warning in kirimaspice's own sources (counted on 2026-11-29;
+  before, GCC gave them at 125 places and clang at 138). With GCC 16.2.0
+  on macOS, where 150 places were counted on 2026-11-21, this is not
+  confirmed: build there and count the `warning:` lines under `src/` and
+  `include/`. The warning flags are set for the library; the tests are
+  compiled without them.
 - **Large files.** Five source files have more than 2000 lines:
   `src/parser/netlist_parser.cpp` (6509), `tests/unit/test_parser.cpp`
   (4657), `src/devices/bsim4_core.cpp` (3082),

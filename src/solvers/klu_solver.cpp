@@ -230,7 +230,6 @@ bool KLUSolver::refactorize(const SparseMatrix& matrix) {
 
         // Allow small/moderate pattern changes (≤20%) by performing full reanalysis inside
         // refactorize(), to satisfy selective-reanalysis expectations.
-        constexpr double SMALL_CHANGE_THRESHOLD = 0.05;  // 5%
         constexpr double MODERATE_CHANGE_THRESHOLD = 0.20; // 20%
 
         if (change_ratio <= MODERATE_CHANGE_THRESHOLD) {

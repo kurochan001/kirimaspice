@@ -251,7 +251,7 @@ Real Inductor::get_physical_lte(Real chgtol, const DenseVector& node_voltages) c
 
 void Inductor::stamp_ac(ComplexMNASystem& sys,
                        Real omega,
-                       const DenseVector& dc_solution) const {
+                       const DenseVector& /*dc_solution*/) const {
     // AC analysis: Inductor admittance Y_L = 1/(jωL)
     // Z_L = jωL => Y_L = 1/Z_L = 1/(jωL) = -j/(ωL)
 

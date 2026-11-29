@@ -18,7 +18,7 @@ VCCS::VCCS(DeviceId id, const std::string& name,
 }
 
 void VCCS::stamp_dc_linear(MNASystem& mna,
-                           const DenseVector& node_voltages) const {
+                           const DenseVector& /*node_voltages*/) const {
     // MNA stamp for VCCS:
     // I(n+ -> n-) = Gm * [V(ncp) - V(ncn)]
     //
@@ -68,17 +68,17 @@ void VCCS::stamp_dc_linear(MNASystem& mna,
 
 void VCCS::stamp_transient(MNASystem& mna,
                            const DenseVector& node_voltages,
-                           Real timestep,
-                           IntegrationMethod method,
-                           const BDFCoefficients* bdf_coef,
-                               const TR_BDF2_Coefficients* tr_bdf2_coef) const {
+                           Real /*timestep*/,
+                           IntegrationMethod /*method*/,
+                           const BDFCoefficients* /*bdf_coef*/,
+                               const TR_BDF2_Coefficients* /*tr_bdf2_coef*/) const {
     // VCCS is a linear, static device: same as DC
     stamp_dc_linear(mna, node_voltages);
 }
 
 void VCCS::stamp_ac(ComplexMNASystem& sys,
                      Real omega,
-                     const DenseVector& dc_solution) const {
+                     const DenseVector& /*dc_solution*/) const {
     // AC analysis stamp for VCCS
     // Same structure as DC, but with complex matrices
     // I(n+ -> n-) = Gm * [V(ncp) - V(ncn)]

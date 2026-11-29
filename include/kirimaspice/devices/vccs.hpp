@@ -40,8 +40,8 @@ public:
     void stamp_dc_linear(MNASystem& mna,
                         const DenseVector& node_voltages) const override;
 
-    void stamp_dc_nonlinear(MNASystem& mna,
-                           const DenseVector& node_voltages) const override {
+    void stamp_dc_nonlinear(MNASystem& /*mna*/,
+                           const DenseVector& /*node_voltages*/) const override {
         // VCCS is linear
     }
 

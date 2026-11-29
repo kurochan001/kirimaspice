@@ -27,7 +27,7 @@ public:
 
     // DC analysis: inductor is short circuit
     void stamp_dc_linear(MNASystem& mna,
-                        const DenseVector& node_voltages) const override {
+                        const DenseVector& /*node_voltages*/) const override {
         // Short circuit in DC analysis
         // Treat as very small resistor (R = 1μΩ → G = 1e6 S)
         // Note: Too large values (>1e9) cause numerical conditioning issues
@@ -58,8 +58,8 @@ public:
         }
     }
 
-    void stamp_dc_nonlinear(MNASystem& mna,
-                           const DenseVector& node_voltages) const override {
+    void stamp_dc_nonlinear(MNASystem& /*mna*/,
+                           const DenseVector& /*node_voltages*/) const override {
         // Inductor is linear
     }
 

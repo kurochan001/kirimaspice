@@ -364,7 +364,7 @@ public:
         std::string lower_name = param_name;
         std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(), ::tolower);
 
-        auto log_name = [this]() {
+        auto log_name = []() {
             if constexpr (Pol == SCRPolarity::N) return "SCR_N";
             else return "SCR_P";
         };

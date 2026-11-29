@@ -25,7 +25,7 @@ Resistor::Resistor(DeviceId id, const std::string& name,
 }
 
 void Resistor::stamp_dc_linear(MNASystem& mna,
-                               const DenseVector& node_voltages) const {
+                               const DenseVector& /*node_voltages*/) const {
     // MNA stamp for resistor:
     // G matrix contributions:
     //   G[np, np] += g
@@ -62,17 +62,17 @@ void Resistor::stamp_dc_linear(MNASystem& mna,
 
 void Resistor::stamp_transient(MNASystem& mna,
                                const DenseVector& node_voltages,
-                               Real timestep,
-                               IntegrationMethod method,
-                               const BDFCoefficients* bdf_coef,
-                               const TR_BDF2_Coefficients* tr_bdf2_coef) const {
+                               Real /*timestep*/,
+                               IntegrationMethod /*method*/,
+                               const BDFCoefficients* /*bdf_coef*/,
+                               const TR_BDF2_Coefficients* /*tr_bdf2_coef*/) const {
     // Resistor is static - transient stamp same as DC (bdf_coef ignored)
     stamp_dc_linear(mna, node_voltages);
 }
 
 void Resistor::stamp_ac(ComplexMNASystem& sys,
-                       Real omega,
-                       const DenseVector& dc_solution) const {
+                       Real /*omega*/,
+                       const DenseVector& /*dc_solution*/) const {
     // AC analysis: Resistor is frequency-independent
     // Y_R = G (pure real, no imaginary part)
 

@@ -270,7 +270,7 @@ private:
     mutable IntegrationMethod last_method_ = IntegrationMethod::BACKWARD_EULER;
 
     // Helper functions
-    void stamp_gmin(MNASystem& mna) const;
+    void stamp_terminal_gmin(MNASystem& mna) const;
 
     /// Calculate threshold voltage [V]
     Real calculate_vth(Real v_bs_eff, Real leff, Real weff) const;

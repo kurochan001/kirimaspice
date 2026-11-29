@@ -19,7 +19,7 @@ VCVS::VCVS(DeviceId id, const std::string& name,
 }
 
 void VCVS::stamp_dc_linear(MNASystem& mna,
-                           const DenseVector& node_voltages) const {
+                           const DenseVector& /*node_voltages*/) const {
     // MNA stamp for VCVS:
     // Extended MNA system: [ G  C ] [ V ] = [ I ]
     //                      [ D  0 ] [ J ]   [ E ]
@@ -83,17 +83,17 @@ void VCVS::stamp_dc_linear(MNASystem& mna,
 
 void VCVS::stamp_transient(MNASystem& mna,
                            const DenseVector& node_voltages,
-                           Real timestep,
-                           IntegrationMethod method,
-                           const BDFCoefficients* bdf_coef,
-                               const TR_BDF2_Coefficients* tr_bdf2_coef) const {
+                           Real /*timestep*/,
+                           IntegrationMethod /*method*/,
+                           const BDFCoefficients* /*bdf_coef*/,
+                               const TR_BDF2_Coefficients* /*tr_bdf2_coef*/) const {
     // VCVS is a linear, static device: same as DC
     stamp_dc_linear(mna, node_voltages);
 }
 
 void VCVS::stamp_ac(ComplexMNASystem& sys,
                      Real omega,
-                     const DenseVector& dc_solution) const {
+                     const DenseVector& /*dc_solution*/) const {
     // AC analysis stamp for VCVS
     // Same structure as DC, but with complex matrices
     // Constraint: V(np) - V(nn) = A * [V(ncp) - V(ncn)]

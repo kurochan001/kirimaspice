@@ -115,7 +115,7 @@ public:
     [[nodiscard]] bool is_dynamic() const override { return (cgs_ > 0.0 || cgdmax_ > 0.0 || cds_ > 0.0); }
 
     void stamp_dc_linear(MNASystem& mna, const DenseVector& /*node_voltages*/) const override {
-        stamp_gmin(mna);
+        stamp_terminal_gmin(mna);
     }
 
     void stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltages) const override;
@@ -273,7 +273,7 @@ private:
     static constexpr Real gmin_default = 1e-12;
     static constexpr Real k_boltzmann = 1.380649e-23;
 
-    void stamp_gmin(MNASystem& mna) const {
+    void stamp_terminal_gmin(MNASystem& mna) const {
         NodeId nd = nodes_[0], ng = nodes_[1], ns = nodes_[2];
         Real g = gmin_default;
 

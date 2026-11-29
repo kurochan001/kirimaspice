@@ -69,9 +69,9 @@ MOSFET_BSIM3<P>::MOSFET_BSIM3(DeviceId id, const std::string& name,
 
 template<Polarity P>
 void MOSFET_BSIM3<P>::stamp_dc_linear(MNASystem& mna,
-                                       const DenseVector& node_voltages) const {
+                                       const DenseVector& /*node_voltages*/) const {
     // BSIM3 is nonlinear - only add gmin for numerical stability
-    stamp_gmin(mna);
+    stamp_terminal_gmin(mna);
 }
 
 template<Polarity P>
@@ -577,7 +577,7 @@ std::vector<std::string> MOSFET_BSIM3<P>::get_perturbable_parameters() const {
 //==============================================================================
 
 template<Polarity P>
-void MOSFET_BSIM3<P>::stamp_gmin(MNASystem& mna) const {
+void MOSFET_BSIM3<P>::stamp_terminal_gmin(MNASystem& mna) const {
     NodeId d = nodes_[0];
     NodeId s = nodes_[2];
 
@@ -595,7 +595,6 @@ Real MOSFET_BSIM3<P>::calculate_vth(Real v_bs_eff, Real leff, Real weff) const {
     Real vth0 = params_.vth0;
     Real k1 = params_.k1;
     Real k2 = params_.k2;
-    Real k3 = params_.k3;
 
     // Body effect
     Real phi_s = 2.0 * vt_ * std::log(params_.nch / 1.45e10);
@@ -613,8 +612,8 @@ Real MOSFET_BSIM3<P>::calculate_vth(Real v_bs_eff, Real leff, Real weff) const {
 }
 
 template<Polarity P>
-Real MOSFET_BSIM3<P>::calculate_mobility(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff,
-                                          Real vth, Real leff, Real weff) const {
+Real MOSFET_BSIM3<P>::calculate_mobility(Real v_gs_eff, Real /*v_ds_eff*/, Real v_bs_eff,
+                                          Real vth, Real /*leff*/, Real /*weff*/) const {
     Real u0 = apply_temp_mobility(params_.u0);
     Real ua = params_.ua;
     Real ub = params_.ub;
@@ -770,7 +769,6 @@ void MOSFET_BSIM3<P>::get_gate_capacitances(Real v_gs_eff, Real v_ds_eff, Real v
 
     Real vth = calculate_vth(v_bs_eff, leff, weff);
     vth = apply_temp_vth(vth, v_bs_eff);
-    Real vgst = v_gs_eff - vth;
 
     Region region = get_region(v_gs_eff, v_ds_eff, v_bs_eff);
 

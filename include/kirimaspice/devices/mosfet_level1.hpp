@@ -74,8 +74,8 @@ public:
 
     // DC analysis: Nonlinear device requires Newton-Raphson
     void stamp_dc_linear(MNASystem& mna,
-                        const DenseVector& node_voltages) const override {
-        stamp_gmin(mna);
+                        const DenseVector& /*node_voltages*/) const override {
+        stamp_terminal_gmin(mna);
     }
 
     void stamp_dc_nonlinear(MNASystem& mna,
@@ -222,7 +222,7 @@ protected:
 
 private:
     /// Stamp small conductance gmin for numerical stability
-    void stamp_gmin(MNASystem& mna) const;
+    void stamp_terminal_gmin(MNASystem& mna) const;
 
     std::vector<NodeId> nodes_;  // [drain, gate, source], and bulk when it is another node
     NodeId bulk_;                // the source until set_body

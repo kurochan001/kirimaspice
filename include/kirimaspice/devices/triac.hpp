@@ -105,7 +105,7 @@ public:
                                                Real frequency) const override;
 
     // LTE for adaptive timestepping
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override { return 0.0; }
+    Real get_physical_lte(Real /*chgtol*/, const DenseVector& /*node_voltages*/) const override { return 0.0; }
 
     // State management
     void reset_state() override;

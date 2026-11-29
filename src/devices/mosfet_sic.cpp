@@ -119,7 +119,7 @@ Real MOSFET_SiC<P>::compute_temperature_scaled_rdrift() const {
 }
 
 template<Polarity P>
-void MOSFET_SiC<P>::stamp_gmin(MNASystem& mna) const {
+void MOSFET_SiC<P>::stamp_terminal_gmin(MNASystem& mna) const {
     NodeId nd = nodes_[0];
     NodeId ng = nodes_[1];
     NodeId ns = nodes_[2];

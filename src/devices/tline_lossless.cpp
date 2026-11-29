@@ -58,7 +58,7 @@ void TLineLossless::stamp_dc_linear(MNASystem& mna,
 }
 
 void TLineLossless::stamp_transient(MNASystem& mna,
-                                   const DenseVector& node_voltages,
+                                   const DenseVector& /*node_voltages*/,
                                    Real timestep,
                                    IntegrationMethod method,
                                    const BDFCoefficients* bdf_coef,

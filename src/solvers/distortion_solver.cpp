@@ -14,7 +14,7 @@
 
 namespace kirimaspice {
 
-DistortionResult DistortionSolver::analyze(const circuit::CircuitGraph& circuit,
+DistortionResult DistortionSolver::analyze(const circuit::CircuitGraph& /*circuit*/,
                                             const SimulationConfig& config,
                                             const std::vector<Real>& ac_freqs,
                                             const std::vector<std::vector<std::complex<Real>>>& ac_results) {
@@ -197,10 +197,10 @@ Real DistortionSolver::compute_thd(const std::vector<HarmonicComponent>& harmoni
 }
 
 Real DistortionSolver::compute_imd(
-    Real f1,
-    Real f2,
-    const std::vector<Real>& ac_freqs,
-    const std::vector<Real>& ac_mags) {
+    Real /*f1*/,
+    Real /*f2*/,
+    const std::vector<Real>& /*ac_freqs*/,
+    const std::vector<Real>& /*ac_mags*/) {
 
     // Initial Implementation:
     // Intermodulation distortion computation requires multi-tone AC analysis

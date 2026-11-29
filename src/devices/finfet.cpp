@@ -40,7 +40,7 @@ FinFET<P>::FinFET(DeviceId id, const std::string& name,
 }
 
 template<Polarity P>
-void FinFET<P>::stamp_gmin(MNASystem& mna) const {
+void FinFET<P>::stamp_terminal_gmin(MNASystem& mna) const {
     NodeId nd = nodes_[0];  // Drain
     NodeId ns = nodes_[2];  // Source
 
@@ -177,7 +177,7 @@ void FinFET<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_volta
     stamp_channel(mna.G, nd, ng, ns, dc.gm, dc.gds);
     if (nd >= 0) mna.b[nd] -= i_eq;
     if (ns >= 0) mna.b[ns] += i_eq;
-    stamp_gmin(mna);
+    stamp_terminal_gmin(mna);
 
     spdlog::trace("FinFET {} DC: Vgs_eff={:.6f}V Vds_eff={:.6f}V Id={:.3e}A Gm={:.3e}S Gds={:.3e}S",
                   name_, v_gs_eff, v_ds_eff, dc.id, dc.gm, dc.gds);

@@ -115,7 +115,7 @@ public:
     /// element 0 and node k at element k (core::accepted_node_voltage), as
     /// TransientSolver::accept_devices builds it; the stamps' vectors instead
     /// hold node k at element k - 1.
-    virtual void accept_solution(const DenseVector& node_voltages) {}
+    virtual void accept_solution(const DenseVector& /*node_voltages*/) {}
 
     /// Record the operating point that starts a transient (not with UIC),
     /// in the same layout as accept_solution. A device whose transient
@@ -139,7 +139,7 @@ public:
     /// Physical quantity-based LTE estimation
     /// Returns normalized error: |ΔQ|/chgtol or |ΔΦ|/(chgtol/sec)
     /// node_voltages: Current solution voltages (for computing new charge/flux)
-    virtual Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const { return 0.0; }
+    virtual Real get_physical_lte(Real /*chgtol*/, const DenseVector& /*node_voltages*/) const { return 0.0; }
 
     /// Noise analysis: Get noise sources
     /// Returns vector of noise sources contributed by this device

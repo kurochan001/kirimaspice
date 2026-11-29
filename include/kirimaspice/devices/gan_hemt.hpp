@@ -249,7 +249,7 @@ private:
     device_utils::CapacitorHistory cgs_saved_, cgd_saved_, cds_saved_;
 
     // Helper methods
-    void stamp_gmin(MNASystem& mna) const {
+    void stamp_terminal_gmin(MNASystem& mna) const {
         NodeId drain = nodes_[0], source = nodes_[2];
         constexpr Real gmin = 1e-12;
         auto nd = (drain == NODE_GND) ? -1 : static_cast<int>(drain - 1);
@@ -378,7 +378,7 @@ void GaN_HEMT<Pol>::stamp_dc_nonlinear(MNASystem& mna,
 
     // Cutoff region
     if (!conducting(vgs_eff, vds_eff)) {
-        stamp_gmin(mna);
+        stamp_terminal_gmin(mna);
         return;
     }
     if (vds_eff > vbd_ && !breakdown_warned_) {

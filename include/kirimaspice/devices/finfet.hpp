@@ -105,8 +105,8 @@ public:
     bool is_dynamic() const override { return (cgs_ > 0.0 || cgd_ > 0.0); }
 
     void stamp_dc_linear(MNASystem& mna,
-                        const DenseVector& node_voltages) const override {
-        stamp_gmin(mna);
+                        const DenseVector& /*node_voltages*/) const override {
+        stamp_terminal_gmin(mna);
     }
 
     void stamp_dc_nonlinear(MNASystem& mna,
@@ -196,7 +196,7 @@ protected:
     }
 
 private:
-    void stamp_gmin(MNASystem& mna) const;
+    void stamp_terminal_gmin(MNASystem& mna) const;
 
     /// The drain current of the model and its derivatives
     struct DrainCurrent {

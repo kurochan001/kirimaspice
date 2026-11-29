@@ -192,7 +192,7 @@ Real BSIM4ParameterExtractor::simulate_ids(Real vgs, Real vds, Real vbs) {
 
 double BSIM4ParameterExtractor::nlopt_objective_wrapper(
     const std::vector<double>& x,
-    std::vector<double>& grad,
+    std::vector<double>& /*grad*/,
     void* data) {
 
     auto* extractor = static_cast<BSIM4ParameterExtractor*>(data);

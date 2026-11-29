@@ -227,11 +227,9 @@ void TRIAC::stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_so
     const NodeId g = nodes_[2];
 
     // Get DC operating point
-    const Real v_mt2 = (mt2 > 0) ? dc_solution[mt2 - 1] : 0.0;
     const Real v_mt1 = (mt1 > 0) ? dc_solution[mt1 - 1] : 0.0;
     const Real v_g = (g > 0) ? dc_solution[g - 1] : 0.0;
 
-    const Real vmt = v_mt2 - v_mt1;
     const Real vg_mt1 = v_g - v_mt1;
 
     // Small-signal linearization
@@ -270,7 +268,7 @@ void TRIAC::stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_so
     }
 }
 
-std::vector<NoiseSource> TRIAC::get_noise_sources(const DenseVector& dc_solution, Real frequency) const {
+std::vector<NoiseSource> TRIAC::get_noise_sources(const DenseVector& /*dc_solution*/, Real frequency) const {
     (void)frequency;  // Noise is frequency-independent in this model
 
     std::vector<NoiseSource> sources;

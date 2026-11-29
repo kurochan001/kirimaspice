@@ -67,9 +67,9 @@ public:
     TransientSolver(const TransientSolver&) = delete;
     TransientSolver& operator=(const TransientSolver&) = delete;
 
-    // Movable (unique_ptr is movable, reference member prevents default move)
+    // Move-constructible; the reference members cannot be assigned anew
     TransientSolver(TransientSolver&&) noexcept = default;
-    TransientSolver& operator=(TransientSolver&&) noexcept = default;
+    TransientSolver& operator=(TransientSolver&&) = delete;
 
     /// Run transient analysis from t_start to t_stop
     TransientResult solve(Real t_start, Real t_stop, Real timestep);

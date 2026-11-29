@@ -61,9 +61,10 @@ public:
     ACSolver(const ACSolver&) = delete;
     ACSolver& operator=(const ACSolver&) = delete;
 
-    // Movable (unique_ptr is movable, reference member prevents default move)
-    ACSolver(ACSolver&&) noexcept = default;
-    ACSolver& operator=(ACSolver&&) noexcept = default;
+    // Not movable either: the memory pools cannot be moved, and the
+    // reference members cannot be assigned anew
+    ACSolver(ACSolver&&) = delete;
+    ACSolver& operator=(ACSolver&&) = delete;
 
     /// Perform AC analysis
     /// @return AC analysis result with frequency response

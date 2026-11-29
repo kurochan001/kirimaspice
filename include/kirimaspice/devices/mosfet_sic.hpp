@@ -128,8 +128,8 @@ public:
     bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0 || cjo_ > 0.0); }
 
     void stamp_dc_linear(MNASystem& mna,
-                        const DenseVector& node_voltages) const override {
-        stamp_gmin(mna);
+                        const DenseVector& /*node_voltages*/) const override {
+        stamp_terminal_gmin(mna);
     }
 
     void stamp_dc_nonlinear(MNASystem& mna,
@@ -223,7 +223,7 @@ protected:
     }
 
 private:
-    void stamp_gmin(MNASystem& mna) const;
+    void stamp_terminal_gmin(MNASystem& mna) const;
     Real compute_temperature_scaled_vth() const;
     Real compute_temperature_scaled_kp() const;
     Real compute_temperature_scaled_rdrift() const;

@@ -41,10 +41,6 @@ inline void add_entry_if_valid(MNASystem& mna, int row, int col, Real value) {
     }
 }
 
-inline bool is_finite(Real value) {
-    return std::isfinite(value);
-}
-
 // theta0vb0, the DIBL factor of Vth at Vbs = 0: the short-channel factor of
 // DSUB Leff / lt0 with lt0 = factor1 sqrt(Xdep0), as the BSIM4 4.8.3 code
 // computes it (b4temp.c). Xdep0, factor1 and Leff are positive.
@@ -601,7 +597,7 @@ Real MOSFET_BSIM4<P>::compute_threshold_voltage(Real vds, Real vbs) const {
 //==============================================================================
 
 template<Polarity P>
-Real MOSFET_BSIM4<P>::compute_mobility(Real vgs, Real vth, Real weff, Real leff) const {
+Real MOSFET_BSIM4<P>::compute_mobility(Real vgs, Real vth, Real /*weff*/, Real /*leff*/) const {
     Real vgs_eff = vgs - vth;
     if (vgs_eff <= 0.0) {
         return params_.u0;
@@ -634,7 +630,7 @@ Real MOSFET_BSIM4<P>::compute_mobility(Real vgs, Real vth, Real weff, Real leff)
 }
 
 template<Polarity P>
-Real MOSFET_BSIM4<P>::compute_drain_current(Real vgs, Real vds, Real vbs, Real vth) const {
+Real MOSFET_BSIM4<P>::compute_drain_current(Real vgs, Real vds, Real /*vbs*/, Real vth) const {
     const Real kb = 1.380649e-23;
     const Real q = 1.602176634e-19;
     const Real T = temperature_;

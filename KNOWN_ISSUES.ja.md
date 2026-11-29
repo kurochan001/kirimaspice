@@ -305,17 +305,17 @@ ngspice について書いていることは、それぞれのマニュアルに
 
 ## ソースコード
 
-2026-11-21 に、コミット `9aa304c` で数えました。警告はコミット `81bfb2a` で数えました。
+ほかの日付を書いていないものは、2026-11-21 に、コミット `9aa304c` で数えました。
 
 - **`v(out)` や `i(V1)` のような信号を読む場所が 3 つあります。** `.TF`、`.SENS`、`.MEASURE` は
   `solvers::output_signal` で、`.PRINT` は `src/main.cpp` の `print_columns` で、`.FOUR` は
   `TransientSolver::run_fourier_analysis` で読みます。読み方が違い、`.MEASURE` は `v(a,b)` を受け付けますが、
   `.PRINT TRAN v(a,b)` は `no such node or voltage source` の警告を出して外します（2026-11-28 に実行）。
-- **コンパイラの警告。** macOS の GCC 16.2.0 で全体をビルドすると、警告の行は 559 行です。いくつもの
-  ファイルのヘッダで繰り返されるものを 1 つと数えると 153 か所で、そのうち 150 か所が kirimaspice 自身の
-  ソースにあります。内訳は `-Wunused-parameter` が 125、`-Wunused-variable` が 17、
-  `-Wunused-but-set-variable` が 4、`-Woverloaded-virtual` が 3、`-Wunused-function` が 1 です。ほかの
-  コンパイラでは数えていません。
+- **コンパイラの警告は、Linux でしか数えていません。** Linux x86-64 の GCC 15.2.0 と clang 20.1.8 では、
+  ライブラリとプログラムをビルドしても、kirimaspice 自身のソースに警告は出ません（2026-11-29 に数えました。
+  それまでは GCC で 125 か所、clang で 138 か所でした）。2026-11-21 に 150 か所を数えた macOS の
+  GCC 16.2.0 では確かめていません。確かめるには、そこでビルドして、`src/` と `include/` の `warning:` の
+  行を数えます。警告のオプションはライブラリに付けていて、テストには付けていません。
 - **大きいファイル。** 2000 行を超えるソースのファイルが 5 つあります。`src/parser/netlist_parser.cpp`
   （6509 行）、`tests/unit/test_parser.cpp`（4657 行）、`src/devices/bsim4_core.cpp`（3082 行）、
   `src/circuit/circuit_graph.cpp`（2135 行）、`tests/unit/test_bsim3.cpp`（2009 行）です。

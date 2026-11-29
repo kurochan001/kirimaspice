@@ -250,7 +250,7 @@ Real NoiseSolver::calculate_transfer_function(const NoiseSource& source,
 }
 
 Real NoiseSolver::calculate_voltage_gain(NodeId input_node,
-                                         NodeId output_node,
+                                         NodeId /*output_node*/,
                                          const ComplexDenseVector& lambda) {
     std::uint32_t num_nodes = circuit_.num_nodes() - 1;
 

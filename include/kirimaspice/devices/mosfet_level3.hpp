@@ -179,7 +179,7 @@ protected:
     }
 
 private:
-    void stamp_gmin(MNASystem& mna) const;
+    void stamp_terminal_gmin(MNASystem& mna) const;
 
     /// Terminal voltages from a vector with node k at element k - 1
     void terminal_voltages(const DenseVector& v, Real& vd, Real& vg, Real& vs, Real& vb) const;

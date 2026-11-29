@@ -1265,7 +1265,6 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real ndep = std::max(params_.ndep, 1e15);  // Doping [cm^-3]
     const Real phi_xdep = std::max(params_.phi, 0.1);  // Surface potential [V]
     const Real Xdep0 = std::sqrt(2.0 * epssub_pdibl / (qElectron * ndep * 1e6)) * std::sqrt(phi_xdep);
-    const Real sqrt_Xdep0 = std::sqrt(std::max(Xdep0, 1e-10));
 
     // Calculate T5 for thetaRout (PDIBLC model)
     // Reference: ngspice b4temp.c lines ~2300-2320
@@ -1828,34 +1827,12 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
     const Real n = th.n;
 
     // Device geometry
-    const Real weff = params_.get_weff();
     const Real leff = params_.get_leff();
 
     // Quantum-Corrected Gate Capacitance (Coxeff) and transconductance parameter beta.
     // Reference: ngspice b4ld.c lines 1810-1827. Extracted to compute_coxeff_and_beta().
     const auto [Coxeff, beta] = compute_coxeff_and_beta(vgsteff, th.ueff);
     (void)Coxeff;  // Coxeff not otherwise used in compute_cdrain; beta is consumed below.
-
-    // ===================================================================
-    // Use VADIBL from ThresholdState (calculated in compute_threshold)
-    // Reference: BSIM4.8.3 b4ld.c lines 1913-1961
-    // ===================================================================
-    const Real VADIBL = th.vadibl;
-
-    // ===================================================================
-    // Enhanced Channel Length Modulation with PDIBLC
-    // Use VADIBL from ThresholdState with ngspice-compatible formula
-    // ===================================================================
-
-    Real lambda;
-    if (VADIBL < 1e5 && vgsteff > 0.0) {
-        // Use VADIBL from ThresholdState (ngspice b4ld.c compatible)
-        lambda = 1.0 / std::max(VADIBL, 1e-9);
-    } else {
-        // Fallback to simple pclm model when VADIBL is effectively infinite
-        // PCLM model: lambda = pclm / leff (not pclm * leff!)
-        lambda = params_.pclm / guard_positive(leff, 1e-9);
-    }
 
     // ===================================================================
     // Lambda function for Ids calculation (RDSW self-consistent iteration)
@@ -2289,7 +2266,6 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
             // dfgche2_dVb = dVdseff_dVb / EsatL
             // dgche_dVb = (beta * dfgche1_dVb - gche * dfgche2_dVb) / fgche2
             // ===================================================================
-            const Real T0_offset = 0.5 * abulk * vdseff / Vgst2Vtm_safe;  // = 1 - T0_gche
             const Real dT0_dVb = -0.5 * (th.dAbulk_dVb * vdseff + abulk * dVdseff_dVb) / Vgst2Vtm_safe;
             const Real dfgche1_dVb = T0_gche * dVgsteff_dVb + vgsteff * dT0_dVb;
             const Real dfgche2_dVb = dVdseff_dVb / std::max(EsatL_local, 1e-9);
@@ -2507,7 +2483,6 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
 
             // Store dIds_dVb for use in gmb formula
             // This replaces the old "Gmb_before ≈ 0" assumption
-            const Real dIds_dVb_cascaded = dIds_dVb;
 
             // ===================================================================
             // Complete gds calculation based on ngspice b4ld.c
@@ -2713,7 +2688,6 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
             //
             // Previous formula was missing the direct vdseff contribution.
             // Note: Ids_actual is already defined above (line 2185) as ids_cond × vdseff
-            const Real dVgsteff_dVg_safe = std::max(std::abs(dVgsteff_dVg), 1e-12);
 
             // =====================================================================
             // Simplified gmb formula

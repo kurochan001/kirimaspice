@@ -46,13 +46,13 @@ public:
     }
 
     // DC analysis: No additional stamps (inductors are short circuits)
-    void stamp_dc_linear(MNASystem& mna,
-                        const DenseVector& node_voltages) const override {
+    void stamp_dc_linear(MNASystem& /*mna*/,
+                        const DenseVector& /*node_voltages*/) const override {
         // No additional DC stamps needed
     }
 
-    void stamp_dc_nonlinear(MNASystem& mna,
-                           const DenseVector& node_voltages) const override {
+    void stamp_dc_nonlinear(MNASystem& /*mna*/,
+                           const DenseVector& /*node_voltages*/) const override {
         // Linear device
     }
 

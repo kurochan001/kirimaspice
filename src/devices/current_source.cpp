@@ -22,7 +22,7 @@ CurrentSource::CurrentSource(DeviceId id, const std::string& name,
 }
 
 void CurrentSource::stamp_dc_linear(MNASystem& mna,
-                                    const DenseVector& node_voltages) const {
+                                    const DenseVector& /*node_voltages*/) const {
     // MNA stamp for independent current source:
     // Current flows from nn to np (convention)
     // KCL at np: +I (current entering)
@@ -55,10 +55,10 @@ void CurrentSource::stamp_dc_linear(MNASystem& mna,
 
 void CurrentSource::stamp_transient(MNASystem& mna,
                                     const DenseVector& node_voltages,
-                                    Real timestep,
-                                    IntegrationMethod method,
-                                    const BDFCoefficients* bdf_coef,
-                               const TR_BDF2_Coefficients* tr_bdf2_coef) const {
+                                    Real /*timestep*/,
+                                    IntegrationMethod /*method*/,
+                                    const BDFCoefficients* /*bdf_coef*/,
+                               const TR_BDF2_Coefficients* /*tr_bdf2_coef*/) const {
     // Independent current source: same as DC (bdf_coef ignored)
     stamp_dc_linear(mna, node_voltages);
 }

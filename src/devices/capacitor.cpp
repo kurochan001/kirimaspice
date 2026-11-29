@@ -223,7 +223,7 @@ Real Capacitor::get_physical_lte(Real chgtol, const DenseVector& node_voltages) 
 
 void Capacitor::stamp_ac(ComplexMNASystem& sys,
                         Real omega,
-                        const DenseVector& dc_solution) const {
+                        const DenseVector& /*dc_solution*/) const {
     // AC analysis: Capacitor admittance Y_C = jωC
     // In frequency domain: I = jωC * V
 

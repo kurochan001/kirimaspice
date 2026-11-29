@@ -68,14 +68,6 @@ static bool is_backend_built(SolverBackend b) {
     }
 }
 
-static std::string backend_to_string(SolverBackend b) {
-    switch (b) {
-        case SolverBackend::KLU: return "klu";
-        case SolverBackend::SUPERLU_DIST: return "superlu_dist";
-        default: return "unknown";
-    }
-}
-
 SolverBackend choose_backend() {
     // 1) CLI override
     if (g_cli_backend.has_value()) {

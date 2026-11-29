@@ -38,9 +38,9 @@ public:
     DCSolver(const DCSolver&) = delete;
     DCSolver& operator=(const DCSolver&) = delete;
 
-    // Movable (unique_ptr is movable, reference member prevents default move)
+    // Move-constructible; the reference members cannot be assigned anew
     DCSolver(DCSolver&&) noexcept = default;
-    DCSolver& operator=(DCSolver&&) noexcept = default;
+    DCSolver& operator=(DCSolver&&) = delete;
 
     /// Solve DC operating point
     /// @param solution Output: node voltages and branch currents

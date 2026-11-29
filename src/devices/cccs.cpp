@@ -21,7 +21,7 @@ CCCS::CCCS(DeviceId id, const std::string& name,
 }
 
 void CCCS::stamp_dc_linear(MNASystem& mna,
-                           const DenseVector& node_voltages) const {
+                           const DenseVector& /*node_voltages*/) const {
     // MNA stamp for CCCS:
     // I(n+ -> n-) = F * I_control
     //
@@ -64,17 +64,17 @@ void CCCS::stamp_dc_linear(MNASystem& mna,
 
 void CCCS::stamp_transient(MNASystem& mna,
                            const DenseVector& node_voltages,
-                           Real timestep,
-                           IntegrationMethod method,
-                           const BDFCoefficients* bdf_coef,
-                               const TR_BDF2_Coefficients* tr_bdf2_coef) const {
+                           Real /*timestep*/,
+                           IntegrationMethod /*method*/,
+                           const BDFCoefficients* /*bdf_coef*/,
+                               const TR_BDF2_Coefficients* /*tr_bdf2_coef*/) const {
     // CCCS is a linear, static device: same as DC
     stamp_dc_linear(mna, node_voltages);
 }
 
 void CCCS::stamp_ac(ComplexMNASystem& sys,
                      Real omega,
-                     const DenseVector& dc_solution) const {
+                     const DenseVector& /*dc_solution*/) const {
     // AC analysis stamp for CCCS
     // Same structure as DC, but with complex matrices
     // I(n+ -> n-) = F * I_control

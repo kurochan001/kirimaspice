@@ -200,7 +200,7 @@ Real MOSFET_Level1<P>::get_output_conductance(Real v_gs_eff, Real v_ds_eff) cons
 }
 
 template<Polarity P>
-void MOSFET_Level1<P>::stamp_gmin(MNASystem& mna) const {
+void MOSFET_Level1<P>::stamp_terminal_gmin(MNASystem& mna) const {
     // Add small conductance gmin between each terminal pair for numerical stability
     NodeId nd = nodes_[0];  // Drain
     NodeId ng = nodes_[1];  // Gate
@@ -438,12 +438,12 @@ void MOSFET_Level1<P>::stamp_transient(MNASystem& mna,
 }
 
 template<Polarity P>
-Real MOSFET_Level1<P>::get_gate_source_capacitance(Real v_gs_eff, Real v_ds_eff) const {
+Real MOSFET_Level1<P>::get_gate_source_capacitance(Real /*v_gs_eff*/, Real /*v_ds_eff*/) const {
     return cgso_ * w_;
 }
 
 template<Polarity P>
-Real MOSFET_Level1<P>::get_gate_drain_capacitance(Real v_gs_eff, Real v_ds_eff) const {
+Real MOSFET_Level1<P>::get_gate_drain_capacitance(Real /*v_gs_eff*/, Real /*v_ds_eff*/) const {
     return cgdo_ * w_;
 }
 

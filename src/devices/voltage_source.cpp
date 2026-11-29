@@ -22,7 +22,7 @@ VoltageSource::VoltageSource(DeviceId id, const std::string& name,
 }
 
 void VoltageSource::stamp_dc_linear(MNASystem& mna,
-                                    const DenseVector& node_voltages) const {
+                                    const DenseVector& /*node_voltages*/) const {
     // MNA stamp for independent voltage source:
     // Extended MNA system: [ G  C ] [ V ] = [ I ]
     //                      [ D  0 ] [ J ]   [ E ]
@@ -75,17 +75,17 @@ void VoltageSource::stamp_dc_linear(MNASystem& mna,
 
 void VoltageSource::stamp_transient(MNASystem& mna,
                                     const DenseVector& node_voltages,
-                                    Real timestep,
-                                    IntegrationMethod method,
-                                    const BDFCoefficients* bdf_coef,
-                               const TR_BDF2_Coefficients* tr_bdf2_coef) const {
+                                    Real /*timestep*/,
+                                    IntegrationMethod /*method*/,
+                                    const BDFCoefficients* /*bdf_coef*/,
+                               const TR_BDF2_Coefficients* /*tr_bdf2_coef*/) const {
     // Independent voltage source: same as DC (bdf_coef ignored)
     stamp_dc_linear(mna, node_voltages);
 }
 
 void VoltageSource::stamp_ac(ComplexMNASystem& sys,
-                              Real omega,
-                              const DenseVector& dc_solution) const {
+                              Real /*omega*/,
+                              const DenseVector& /*dc_solution*/) const {
     // AC analysis stamp for voltage source
     // Complex voltage constraint: V(np) - V(nn) = V_ac * e^(jφ)
     // Same MNA structure as DC, but with complex RHS

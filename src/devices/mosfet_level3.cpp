@@ -260,7 +260,7 @@ Real MOSFET_Level3<P>::get_bulk_transconductance(Real v_gs_eff, Real v_ds_eff, R
 template<Polarity P>
 void MOSFET_Level3<P>::stamp_dc_linear(MNASystem& mna, const DenseVector& /*node_voltages*/) const {
     // Nonlinear device: only stamp Gmin in linear phase
-    stamp_gmin(mna);
+    stamp_terminal_gmin(mna);
 }
 
 namespace {
@@ -329,7 +329,7 @@ void MOSFET_Level3<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& nod
 }
 
 template<Polarity P>
-void MOSFET_Level3<P>::stamp_gmin(MNASystem& mna) const {
+void MOSFET_Level3<P>::stamp_terminal_gmin(MNASystem& mna) const {
     std::uint32_t d = (nodes_[0] == NODE_GND) ? NODE_INVALID : (nodes_[0] - 1);
     std::uint32_t g = (nodes_[1] == NODE_GND) ? NODE_INVALID : (nodes_[1] - 1);
     std::uint32_t s = (nodes_[2] == NODE_GND) ? NODE_INVALID : (nodes_[2] - 1);
