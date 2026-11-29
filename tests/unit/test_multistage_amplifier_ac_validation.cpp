@@ -49,7 +49,7 @@ protected:
         circuit.add_resistor("Rc1", "vcc", "c1", 4.7e3);            // Collector
         circuit.add_resistor("Re1", "e1", "0", 1e3);                // Emitter
         circuit.add_capacitor("Ce1", "e1", "0", 100e-6);            // Bypass
-        circuit.add_bjt_npn("Q1", "c1", "base1", "e1");             // NPN
+        circuit.add_bjt_npn("Q1", "c1", "base1", "e1", 1e-14);             // NPN
 
         // Stage 2: Common-emitter amplifier
         circuit.add_capacitor("Cc", "c1", "base2", 10e-6);          // Coupling
@@ -58,7 +58,7 @@ protected:
         circuit.add_resistor("Rc2", "vcc", "c2", 4.7e3);            // Collector
         circuit.add_resistor("Re2", "e2", "0", 1e3);                // Emitter
         circuit.add_capacitor("Ce2", "e2", "0", 100e-6);            // Bypass
-        circuit.add_bjt_npn("Q2", "c2", "base2", "e2");             // NPN
+        circuit.add_bjt_npn("Q2", "c2", "base2", "e2", 1e-14);             // NPN
 
         // Output
         circuit.add_capacitor("Cout", "c2", "out", 10e-6);          // Output coupling
@@ -290,8 +290,8 @@ protected:
         circuit.add_resistor("R2", "base1", "0", 22e3);
 
         // Darlington pair: Q1 drives Q2
-        circuit.add_bjt_npn("Q1", "vcc", "base1", "e1");       // Q1: collector to Vcc
-        circuit.add_bjt_npn("Q2", "c2", "e1", "e2");           // Q2: base from Q1 emitter
+        circuit.add_bjt_npn("Q1", "vcc", "base1", "e1", 1e-14);       // Q1: collector to Vcc
+        circuit.add_bjt_npn("Q2", "c2", "e1", "e2", 1e-14);           // Q2: base from Q1 emitter
 
         // Collector resistor (for Q2)
         circuit.add_resistor("Rc", "vcc", "c2", 4.7e3);

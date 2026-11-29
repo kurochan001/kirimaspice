@@ -86,7 +86,7 @@ TEST(DeviceStateRestore, APointGivenUpLeavesNoTraceInTheNextStep) {
         {"capacitor", "C1", "C1 a b 1p"},
         {"inductor", "L1", "L1 a b 1u"},
         {"diode", "D1", "D1 a b dm\n.model dm D cjo=1p tt=1n"},
-        {"bipolar transistor", "Q1", "Q1 a b c qm\n.model qm NPN cje=1p cjc=1p tf=1n"},
+        {"bipolar transistor", "Q1", "Q1 a b c qm\n.model qm NPN is=1e-14 cje=1p cjc=1p tf=1n"},
         {"JFET", "J1", "J1 a b c jm\n.model jm NJF cgs=1p cgd=1p"},
         {"MESFET", "Z1", "Z1 a b c zm\n.model zm NMF cgs=1p cgd=0.5p cds=0.1p"},
         {"BSIM3", "M1", "M1 a b c d mm W=10u L=1u\n.model mm nmos level=8"},

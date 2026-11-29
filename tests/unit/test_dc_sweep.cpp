@@ -267,7 +267,7 @@ TEST_F(DCSweepTest, BJTTransferCurve) {
     circuit.add_voltage_source("VBB", "vbb", "0", 0.0);  // Will be swept
     circuit.add_resistor("RC", "vcc", "c", 1000.0);
     circuit.add_resistor("RB", "vbb", "b", 10000.0);
-    circuit.add_bjt_npn("Q1", "c", "b", "0");  // Collector, Base, Emitter
+    circuit.add_bjt_npn("Q1", "c", "b", "0", 1e-14);  // Collector, Base, Emitter
 
     // BJT model
     ModelDefinition bjt_model;

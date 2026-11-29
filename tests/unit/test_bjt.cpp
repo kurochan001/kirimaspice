@@ -58,7 +58,7 @@ TEST(BJT_NPN, ConstructionWithInvalidParameters) {
 TEST(BJT_NPN, BaseCurrentForwardActive) {
     // Standard BJT: Is=1e-14A, βF=100, N=1.0
     // At T=300.15K, Vt ≈ 25.85mV
-    BJT_NPN bjt(1, "Q1", 1, 2, 0);
+    BJT_NPN bjt(1, "Q1", 1, 2, 0, 1e-14);
 
     // Forward active region: Vbe = 0.7V, Vbc = 0V (reverse biased)
     // Ib = (Is/βF) * (exp(Vbe/(N*Vt)) - 1)
@@ -233,7 +233,7 @@ TEST(BJT_Circuit, AddBJTToCircuit) {
     CircuitGraph circuit;
 
     // Add BJT with default parameters
-    EXPECT_NO_THROW(circuit.add_bjt_npn("Q1", "collector", "base", "emitter"));
+    EXPECT_NO_THROW(circuit.add_bjt_npn("Q1", "collector", "base", "emitter", 1e-14));
 
     EXPECT_TRUE(circuit.has_node("collector"));
     EXPECT_TRUE(circuit.has_node("base"));
@@ -284,7 +284,7 @@ TEST(BJT_Circuit, CommonEmitterAmplifier) {
     circuit.add_voltage_source("VBB", "vbb", "0", 0.7);  // Fixed base voltage
     circuit.add_resistor("RC", "vcc", "c", 1000.0);      // Collector resistor
     circuit.add_resistor("RB", "vbb", "b", 100.0);       // Small base resistor
-    circuit.add_bjt_npn("Q1", "c", "b", "0");            // BJT: C, B, E
+    circuit.add_bjt_npn("Q1", "c", "b", "0", 1e-14);            // BJT: C, B, E
 
     DCSolver solver(circuit);
     DenseVector solution;
@@ -325,7 +325,7 @@ TEST(BJT_Circuit, BJTCutoffRegion) {
     CircuitGraph circuit;
     circuit.add_voltage_source("VCC", "vcc", "0", 5.0);
     circuit.add_resistor("RC", "vcc", "c", 1000.0);
-    circuit.add_bjt_npn("Q1", "c", "0", "0");  // Base = GND
+    circuit.add_bjt_npn("Q1", "c", "0", "0", 1e-14);  // Base = GND
 
     DCSolver solver(circuit);
     DenseVector solution;
@@ -362,7 +362,7 @@ TEST(BJT_Circuit, BJTSaturationRegion) {
     circuit.add_voltage_source("VBB", "vbb", "0", 0.9);  // Moderate base voltage
     circuit.add_resistor("RC", "vcc", "c", 1000.0);
     circuit.add_resistor("RB", "vbb", "b", 1000.0);  // Moderate RB for stable operation
-    circuit.add_bjt_npn("Q1", "c", "b", "0");
+    circuit.add_bjt_npn("Q1", "c", "b", "0", 1e-14);
 
     DCSolver solver(circuit);
     DenseVector solution;

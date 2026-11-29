@@ -91,7 +91,7 @@ CircuitGraph create_bjt_amplifier_chain(size_t num_stages) {
 
         // Common-emitter amplifier
         circuit.add_resistor("Rb" + std::to_string(i + 1), prev_node, base_node, 10e3);  // Base resistor
-        circuit.add_bjt_npn("Q" + std::to_string(i + 1), coll_node, base_node, emit_node);  // NPN BJT
+        circuit.add_bjt_npn("Q" + std::to_string(i + 1), coll_node, base_node, emit_node, 1e-14);  // NPN BJT
         circuit.add_voltage_source("Vcc" + std::to_string(i + 1), coll_node, "0", 5.0);  // Vcc = 5V
         circuit.add_resistor("Rc" + std::to_string(i + 1), coll_node, out_node, 1e3);  // Collector resistor
         circuit.add_resistor("Re" + std::to_string(i + 1), emit_node, "0", 100);  // Emitter resistor

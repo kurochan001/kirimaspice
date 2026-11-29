@@ -29,7 +29,7 @@ TEST(BJTPNPTest, ActiveRegionDC) {
     circuit.add_resistor("Rb", "vbb", "b", 10000.0);
     circuit.add_resistor("Re", "vcc", "e", 1000.0);
     circuit.add_resistor("Rc", "c", "0", 2000.0);
-    circuit.add_bjt_pnp("Q1", "c", "b", "e");
+    circuit.add_bjt_pnp("Q1", "c", "b", "e", 1e-14);
 
     DCSolver solver(circuit);
     DenseVector solution;
@@ -88,7 +88,7 @@ TEST(BJTPNPTest, CutoffRegion) {
     circuit.add_resistor("Rb", "b", "0", 10000.0);
     circuit.add_resistor("Re", "vcc", "e", 1000.0);
     circuit.add_resistor("Rc", "c", "0", 2000.0);
-    circuit.add_bjt_pnp("Q1", "c", "b", "e");
+    circuit.add_bjt_pnp("Q1", "c", "b", "e", 1e-14);
 
     DCSolver solver(circuit);
     DenseVector solution;
@@ -125,7 +125,7 @@ TEST(BJTPNPTest, SaturationRegion) {
     circuit.add_resistor("Rb", "vbb", "b", 1000.0);
     circuit.add_resistor("Re", "vcc", "e", 500.0);
     circuit.add_resistor("Rc", "c", "0", 10000.0);
-    circuit.add_bjt_pnp("Q1", "c", "b", "e");
+    circuit.add_bjt_pnp("Q1", "c", "b", "e", 1e-14);
 
     DCSolver solver(circuit);
     DenseVector solution;
@@ -176,7 +176,7 @@ TEST(BJTPNPTest, PolarityComparison) {
     pnp_circuit.add_resistor("Rb", "vbb", "b", 10000.0);
     pnp_circuit.add_resistor("Re", "vcc", "e", 1000.0);
     pnp_circuit.add_resistor("Rc", "c", "0", 2000.0);
-    pnp_circuit.add_bjt_pnp("Q1", "c", "b", "e");
+    pnp_circuit.add_bjt_pnp("Q1", "c", "b", "e", 1e-14);
 
     DCSolver pnp_solver(pnp_circuit);
     DenseVector pnp_solution;
@@ -194,7 +194,7 @@ TEST(BJTPNPTest, PolarityComparison) {
     npn_circuit.add_resistor("Rb", "vbb", "b", 100.0);
     npn_circuit.add_resistor("Re", "e", "0", 1000.0);
     npn_circuit.add_resistor("Rc", "vcc", "c", 2000.0);
-    npn_circuit.add_bjt_npn("Q1", "c", "b", "e");
+    npn_circuit.add_bjt_npn("Q1", "c", "b", "e", 1e-14);
 
     DCSolver npn_solver(npn_circuit);
     DenseVector npn_solution;

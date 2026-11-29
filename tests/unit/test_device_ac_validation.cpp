@@ -131,7 +131,7 @@ protected:
         circuit.add_resistor("Rload", "out", "0", 10000.0);  // 10kΩ
 
         // BJT (NPN, β=100, default parameters)
-        circuit.add_bjt_npn("Q1", "collector", "base", "emitter");
+        circuit.add_bjt_npn("Q1", "collector", "base", "emitter", 1e-14);
 
         return circuit;
     }
