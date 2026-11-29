@@ -122,8 +122,17 @@ document also lists differences not decided there.
   A negative `KF` of the diode is named in a warning and not used;
   ngspice-45.2 takes it and gives NaN for the flicker noise and for the
   spectrum (run 2026-11-29).
-  Level 3 accepts `LAMBDA`, `RS`, `RD`, `CJ`,
-  `CJSW` and `MJSW` without a warning and does not use them.
+  Level 3 accepts `LAMBDA`, `CJ`,
+  `CJSW` and `MJSW` without a warning and does not use them. Its `RD` and
+  `RS` are in the circuit when positive; a negative one is named in a
+  warning and not used, where ngspice-45.2 puts the negative resistance in
+  (−5.5896072e-04 A for `RD=-100` at 0.5 V on the drain and 5 V on the
+  gate of VTO=0.7 KP=5e-5, 10 µm by 2 µm, where the card without `RD`
+  gives −5.0625e-04 A; run 2026-11-29). `RSH`, which level 3 names in a
+  warning, is the `RD` and `RS` of a ngspice-45.2 card that gives neither
+  (4.34624679 V at the drain with `RSH=10` where the card without it gives
+  4.34252507 V, for 5 V through 1 kΩ, 3 V on the gate and 10 Ω under the
+  source).
 - **The bipolar transistor implements the Gummel–Poon currents in one
   device for NPN and PNP, with limits on its parasitics.** The currents
   and their analytic derivatives share `BJT::evaluate`. Forward-active,
@@ -164,8 +173,9 @@ document also lists differences not decided there.
   and `N`, a bipolar transistor `IS`, `BF`, `NF`, `BR`, `NR` and `VAF`, a
   level-1 MOSFET `VTO`, `KP`, `W` and `L`, and a JFET or a BSIM4 device
   has no rows. A diode's `RS` is the row of its internal resistor,
-  `<name>#rs`, and a bipolar transistor's `RE` and `RC` those of
-  `<name>#re` and `<name>#rc`. A parameter whose value is 0 is named as not computed,
+  `<name>#rs`, a bipolar transistor's `RE` and `RC` those of
+  `<name>#re` and `<name>#rc`, and a level-3 MOSFET's `RD` and `RS` those
+  of `<name>#rd` and `<name>#rs`. A parameter whose value is 0 is named as not computed,
   which leaves out a threshold `VTO` of 0; so are the FinFET's `NFIN`, a
   count, and `U0`, `TOX` and `VSAT` of BSIM3, which the device lists but
   does not set.

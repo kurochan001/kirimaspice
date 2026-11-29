@@ -348,7 +348,9 @@ ngspice と同じ方法で読みます。その端子に 0 V の電源 `v_<名�
 レベル 3、9、8/49、14/54 のパラメーター名は、それぞれの Berkeley のモデルのマニュアルに従います。
 レベル 3 は SPICE のレベル 3 の式を、TOX、NSUB、NSS、TPG、XJ、LD、WD、VTO、PHI、GAMMA、UO、KP、THETA、
 VMAX、ETA、KAPPA、DELTA、NFS で計算します。カードにない PHI、GAMMA、VTO は NSUB（と TPG、NSS）から
-求めます。LAMBDA、RS、RD、CJ、CJSW、MJSW は、レベル 3 のカードにあっても警告なしに受け付け、使いません。
+求めます。SPICE と同じく、レベル 3 のカードの RD と RS は、正の値のとき、ドレイン・ソースと内部ノード
+`<名前>#drain`・`<名前>#source` の間に入り、チャネルは内部ノードの側にあります。
+LAMBDA、CJ、CJSW、MJSW は、レベル 3 のカードにあっても警告なしに受け付け、使いません。
 パラメーターの一覧は `src/parser/netlist_parser.cpp` の `parse_mosfet_device` に、BSIM4 では
 `src/devices/mosfet_bsim4_params.cpp` の `bsim4_params_from_model` にあります。レベル 10、11、12、20、21 は、
 デバイス自身の（その極性の）既定値から始め、カードの、次に素子の行のパラメーターを名前で受け取ります。

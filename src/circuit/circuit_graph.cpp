@@ -600,28 +600,27 @@ void CircuitGraph::add_diode(const std::string& name,
     spdlog::debug("Added diode: {} {} {} Is={:.3e}A N={:.3f}", name, anode, cathode, is, n);
 }
 
+NodeId CircuitGraph::series_resistor_node(const std::string& device, const std::string& terminal,
+                                          const char* node, const char* resistor, Real resistance) {
+    if (!(resistance > 0.0)) {
+        return add_node(terminal);
+    }
+    const std::string inner = device + "#" + node;
+    add_resistor(device + "#" + resistor, terminal, inner, resistance);
+    return add_node(inner);
+}
+
 void CircuitGraph::add_bjt(const std::string& name, const std::string& collector,
                            const std::string& base, const std::string& emitter, bool pnp,
                            const devices::BJTParams& p) {
     // The terminals first, in this order, so that a transistor without RC
-    // and RE has the nodes it had
+    // and RE has the nodes it had; then RC and RE (series_resistor_node),
+    // between the collector and the emitter and the nodes of the junctions
     add_node(collector);
     const NodeId base_id = add_node(base);
     add_node(emitter);
-    // RC and RE, as SPICE has them and as the JFET's RD and RS are built: the
-    // junctions sit between internal nodes, with a resistor from the
-    // collector and from the emitter to its node
-    std::string inner_collector = collector, inner_emitter = emitter;
-    if (p.rc > 0.0) {
-        inner_collector = name + "#collector";
-        add_resistor(name + "#rc", collector, inner_collector, p.rc);
-    }
-    if (p.re > 0.0) {
-        inner_emitter = name + "#emitter";
-        add_resistor(name + "#re", emitter, inner_emitter, p.re);
-    }
-    const NodeId collector_id = add_node(inner_collector);
-    const NodeId emitter_id = add_node(inner_emitter);
+    const NodeId collector_id = series_resistor_node(name, collector, "collector", "rc", p.rc);
+    const NodeId emitter_id = series_resistor_node(name, emitter, "emitter", "re", p.re);
     const DeviceId id = next_device_id_++;
     std::shared_ptr<devices::Device> bjt;
     if (pnp) {
@@ -846,10 +845,15 @@ void CircuitGraph::add_mosfet_level3_n(const std::string& name,
                                          const std::string& source,
                                          const std::string& bulk,
                                          const devices::MOSFETLevel3Params& params) {
-    NodeId drain_id = add_node(drain);
+    // The terminals first, so that a device without RD and RS has the nodes
+    // it had; then RD and RS (series_resistor_node), between the drain and
+    // the source and the nodes of the channel
+    add_node(drain);
     NodeId gate_id = add_node(gate);
-    NodeId source_id = add_node(source);
+    add_node(source);
     NodeId bulk_id = add_node(bulk);
+    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.rd);
+    NodeId source_id = series_resistor_node(name, source, "source", "rs", params.rs);
 
     DeviceId id = next_device_id_++;
     auto mosfet = std::make_shared<devices::MOSFET_Level3_N>(id, name, drain_id, gate_id, source_id, bulk_id, params);
@@ -877,10 +881,15 @@ void CircuitGraph::add_mosfet_level3_p(const std::string& name,
                                          const std::string& source,
                                          const std::string& bulk,
                                          const devices::MOSFETLevel3Params& params) {
-    NodeId drain_id = add_node(drain);
+    // The terminals first, so that a device without RD and RS has the nodes
+    // it had; then RD and RS (series_resistor_node), between the drain and
+    // the source and the nodes of the channel
+    add_node(drain);
     NodeId gate_id = add_node(gate);
-    NodeId source_id = add_node(source);
+    add_node(source);
     NodeId bulk_id = add_node(bulk);
+    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.rd);
+    NodeId source_id = series_resistor_node(name, source, "source", "rs", params.rs);
 
     DeviceId id = next_device_id_++;
     auto mosfet = std::make_shared<devices::MOSFET_Level3_P>(id, name, drain_id, gate_id, source_id, bulk_id, params);

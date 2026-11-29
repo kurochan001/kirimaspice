@@ -430,7 +430,10 @@ The parameter names of levels 3, 9, 8/49 and 14/54 follow the respective
 Berkeley model manuals. Level 3 computes SPICE's level 3 equations with
 TOX, NSUB, NSS, TPG, XJ, LD, WD, VTO, PHI, GAMMA, UO, KP, THETA, VMAX,
 ETA, KAPPA, DELTA and NFS; PHI, GAMMA and VTO that the card does not give
-follow from NSUB (and TPG, NSS). LAMBDA, RS, RD, CJ, CJSW and MJSW are
+follow from NSUB (and TPG, NSS). As in SPICE, RD and RS of a level 3
+card, when positive, lie between the drain and the source and the
+internal nodes `<name>#drain` and `<name>#source`, where the channel is.
+LAMBDA, CJ, CJSW and MJSW are
 accepted on a level 3 card without a warning and not used. The parameter
 lists are in `parse_mosfet_device` in `src/parser/netlist_parser.cpp`, and
 for BSIM4 in `bsim4_params_from_model` in

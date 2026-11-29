@@ -4732,6 +4732,20 @@ static const ModelDefinition* card_named_as_keyword(const std::string& keyword, 
     return nullptr;
 }
 
+// A negative series resistance of a card (RE and RC of a bipolar transistor,
+// RD and RS of a level-3 MOSFET) is not put in the circuit
+// (CircuitGraph::series_resistor_node takes the positive ones) and is named,
+// once per card. ngspice-45.2 puts the negative resistance in the circuit.
+static void warn_negative_series_resistances(
+    ParseState& state, const std::string& what,
+    std::initializer_list<std::pair<const char*, Real>> resistances) {
+    for (const auto& [name, value] : resistances) {
+        if (value < 0.0 && state.warned_card_names.insert(what + ": negative " + name).second) {
+            spdlog::warn("{}: a negative {} is not used", what, name);
+        }
+    }
+}
+
 static void parse_diode_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
     // Diode: D<name> <anode> <cathode> [model_name] [is=<value> n=<value>]
     // The card gives IS, N, CJO (or CJ0), VJ (or PB) and M (or MJ), with the
@@ -5410,15 +5424,8 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
         state.warned_card_names.insert("BJT " + type_or_model + ": fc limited").second) {
         spdlog::warn("BJT model {}: FC limited to {}", type_or_model, devices::kBjtMaxFc);
     }
-    // A negative RE or RC is not put in the circuit (CircuitGraph::add_bjt
-    // takes the positive ones) and is named, once per card
-    for (const auto& [what, value] :
-         {std::pair<const char*, Real>{"RE", params.re}, {"RC", params.rc}}) {
-        if (value < 0.0 &&
-            state.warned_card_names.insert("BJT " + type_or_model + ": negative " + what).second) {
-            spdlog::warn("BJT model {}: a negative {} is not used", type_or_model, what);
-        }
-    }
+    warn_negative_series_resistances(state, "BJT model " + type_or_model,
+                                     {{"RE", params.re}, {"RC", params.rc}});
     state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params);
     spdlog::debug("Added BJT_{}: {} C={} B={} E={} Is={:.3e}A BF={:.1f} VAF={:.3g} IKF={:.3g}",
                   pnp ? "PNP" : "NPN", dev_name, collector, base, emitter, params.is,
@@ -5771,6 +5778,8 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         // Override with instance parameters (W, L from tokens)
         level3_params.w = w;
         level3_params.l = l;
+        warn_negative_series_resistances(state, "MOSFET model " + type_or_model + " (level 3)",
+                                         {{"RD", level3_params.rd}, {"RS", level3_params.rs}});
 
         // Level 3: use bulk node determined earlier (4-terminal or 3-terminal)
         if (mosfet_type == "LEVEL3_N") {
