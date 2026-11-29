@@ -28,6 +28,11 @@ constexpr Real celsius_to_kelvin(Real celsius) {
 /// Used in devices for gmin (minimum junction conductance)
 constexpr Real GMIN_DEFAULT = 1e-12;  // [S]
 
+/// The permittivity of the gate oxide of SPICE's MOSFET levels 1 and 3,
+/// 3.9 eps0 [F/m]: KP = U0 Cox with Cox = this / TOX gives ngspice-45.2's
+/// level-1 current within 3e-7 (run 2026-11-29)
+constexpr Real OXIDE_PERMITTIVITY = 3.453143e-11;
+
 /// Small epsilon for numerical comparisons
 constexpr Real EPSILON_SMALL = 1e-12;
 

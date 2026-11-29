@@ -4,6 +4,7 @@
 // src/devices/mosfet_level1.cpp
 // Unified MOSFET Level 1 (Shichman-Hodges) template implementation
 #include "kirimaspice/devices/mosfet_level1.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
@@ -17,7 +18,7 @@ MOSFET_Level1<P>::MOSFET_Level1(DeviceId id, const std::string& name,
                                   NodeId drain, NodeId gate, NodeId source,
                                   Real kp, Real w, Real l, Real vth,
                                   Real cgso, Real cgdo, Real cgbo,
-                                  Real kf, Real af, Real ef, Real gamma,
+                                  Real kf, Real af, Real gamma,
                                   Real kt1, Real kt2, Real ute, Real tnom)
     : MOSFET_Base(id, name, (P == Polarity::N) ? DeviceType::MOSFET_N : DeviceType::MOSFET_P)
     , nodes_{drain, gate, source}
@@ -31,7 +32,6 @@ MOSFET_Level1<P>::MOSFET_Level1(DeviceId id, const std::string& name,
     , cgbo_(cgbo)
     , kf_(kf)
     , af_(af)
-    , ef_(ef)
     , gamma_(gamma)
     , vth_tnom_(vth)
     , kp_tnom_(kp)
@@ -120,6 +120,14 @@ void MOSFET_Level1<P>::set_body(NodeId bulk, Real gamma, Real phi, Real lambda) 
         nodes_.push_back(bulk);
     }
     set_temperature(temperature_);  // PHI(T) and VTO(T) with the new body
+}
+
+template<Polarity P>
+void MOSFET_Level1<P>::set_oxide_thickness(Real tox) {
+    if (!(tox > 0.0)) {
+        throw std::runtime_error("MOSFET " + name_ + ": TOX must be above 0");
+    }
+    tox_ = tox;
 }
 
 template<Polarity P>
@@ -601,13 +609,14 @@ std::vector<NoiseSource> MOSFET_Level1<P>::get_noise_sources(const DenseVector& 
         sources.push_back(thermal);
     }
 
-    // Flicker noise
+    // Flicker noise, SPICE's level 1 as ngspice-45.2 has it by default (its
+    // NLEV 2 and 3): KF gm^2 / (Cox W L f^AF), Cox = 3.9 eps0 / TOX
+    // (set_oxide_thickness), none where no current flows
     constexpr Real I_threshold = 1e-15;
 
     if (kf_ > 0.0 && std::abs(I_d) > I_threshold && frequency > 0.0) {
-        Real W_L = w_ * l_;
-        Real I_n_f_squared = kf_ * std::pow(std::abs(I_d), af_) /
-                            (std::pow(frequency, ef_) * std::pow(W_L, ef_));
+        const Real cox = core::OXIDE_PERMITTIVITY / tox_;
+        Real I_n_f_squared = kf_ * g_m * g_m / (cox * w_ * l_ * std::pow(frequency, af_));
 
         NoiseSource flicker;
         flicker.name = name_ + "_flicker";

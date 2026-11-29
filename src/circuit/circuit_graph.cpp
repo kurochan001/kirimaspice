@@ -752,7 +752,6 @@ void CircuitGraph::add_mosfet_n(const std::string& name,
                                 Real cgbo,
                                 Real kf,
                                 Real af,
-                                Real ef,
                                 Real gamma,
                                 Real kt1,
                                 Real kt2,
@@ -766,7 +765,7 @@ void CircuitGraph::add_mosfet_n(const std::string& name,
     auto mosfet = std::make_shared<devices::MOSFET_N>(id, name, drain_id, gate_id, source_id,
                                                         kp, w, l, vth,
                                                         cgso, cgdo, cgbo,  // Overlap capacitances
-                                                        kf, af, ef, gamma, // Noise parameters
+                                                        kf, af, gamma,     // Noise parameters
                                                         kt1, kt2, ute, tnom); // Temperature parameters
 
     register_device(name, mosfet);
@@ -800,7 +799,6 @@ void CircuitGraph::add_mosfet_p(const std::string& name,
                                 Real cgbo,
                                 Real kf,
                                 Real af,
-                                Real ef,
                                 Real gamma,
                                 Real kt1,
                                 Real kt2,
@@ -814,7 +812,7 @@ void CircuitGraph::add_mosfet_p(const std::string& name,
     auto mosfet = std::make_shared<devices::MOSFET_P>(id, name, drain_id, gate_id, source_id,
                                                         kp, w, l, vth,
                                                         cgso, cgdo, cgbo,  // Overlap capacitances
-                                                        kf, af, ef, gamma, // Noise parameters
+                                                        kf, af, gamma,     // Noise parameters
                                                         kt1, kt2, ute, tnom); // Temperature parameters
 
     register_device(name, mosfet);

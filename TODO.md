@@ -110,11 +110,9 @@ commit.
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **The bipolar transistor's default `IS`** (S): 10<sup>−16</sup> A, as
   in ngspice-45.2, for the cards and for the library's calls alike.
-- [ ] **The level-1 MOSFET's capacitances and bulk junctions** (M), and
-  its process parameters: `TOX` and `U0` for `KP`, and the flicker noise
-  of ngspice-45.2, which needs C<sub>ox</sub>; what becomes of `EF` is
-  for a person to decide
-  ([netlist input](KNOWN_ISSUES.md#netlist-input),
+- [ ] **The level-1 MOSFET's capacitances and bulk junctions** (M),
+  among them the gate capacitance of `TOX`, which `KP` and the flicker
+  noise already take ([netlist input](KNOWN_ISSUES.md#netlist-input),
   [device models](KNOWN_ISSUES.md#device-models)).
 - [x] **The diode's remaining parameters** (S): `FC`, `KF`, `AF`, `TNOM`,
   `EG` and `XTI` are read from the card, with the values of ngspice-45.2.

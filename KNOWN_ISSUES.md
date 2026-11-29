@@ -466,24 +466,27 @@ says otherwise.
   2026-11-21; BSIM3 and the GaN HEMT since 2026-11-29, for which the
   reference is that formula, not a run of another simulator); BSIM4 does
   not (see its entry above). The
-  level-1 flicker noise is
-  `KF`·|I<sub>d</sub>|<sup>`AF`</sup>/(f·W·L)<sup>`EF`</sup>.
-  ngspice-45.2's (run 2026-11-29) is
-  `KF`·g<sub>m</sub><sup>2</sup>/(C<sub>ox</sub>·W·(L − 2·`LD`)·f<sup>`AF`</sup>)
-  by default, its `NLEV` 2 and 3, with `AF` the exponent of the frequency;
-  `NLEV=0` gives
+  level-1 flicker noise is ngspice-45.2's default since 2026-11-29,
+  `KF`·g<sub>m</sub><sup>2</sup>/(C<sub>ox</sub>·W·L·f<sup>`AF`</sup>),
+  with `AF` the exponent of the frequency and C<sub>ox</sub> that of
+  `TOX`, or of 100 nm on a card without `TOX`; it agrees with
+  ngspice-45.2 within 10<sup>−5</sup> in saturation, in the linear region,
+  with `LAMBDA` and for a PMOS (1.447955·10<sup>−22</sup> A²/Hz for
+  `KP`=50u, `VTO`=1, `KF`=1e-26, `AF`=1, `TOX`=20n, W = 10 µm, L = 1 µm at
+  V<sub>GS</sub> = 2 V and 1 kHz; run 2026-11-29). What ngspice-45.2 does
+  beside it is not here: `LD` (its L − 2·`LD`) is not read, and `NLEV`,
+  which there selects
   `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·L<sub>eff</sub><sup>2</sup>·f)
-  and `NLEV=1`
-  `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·W·L<sub>eff</sub>·f).
-  C<sub>ox</sub> is that of `TOX`, or of 100 nm on a card without `TOX`,
-  and `EF` is not a parameter there. For `KP`=50u, `VTO`=1, `KF`=1e-26,
-  `AF`=1, `TOX`=20n, W = 10 µm, L = 1 µm at V<sub>GS</sub> = 2 V and 1 kHz
-  ngspice-45.2 gives 1.447955·10<sup>−22</sup> A²/Hz and kirimaspice
-  2.5·10<sup>−22</sup> A²/Hz. Level 1 here does not read `TOX`, which in
-  ngspice-45.2 also sets `KP` = `U0`·C<sub>ox</sub> on a card without `KP`
-  (5.18·10<sup>−4</sup> A at that bias, where the default `KP` gives
-  10<sup>−4</sup> A), so the flicker noise waits for the level-1 item of
-  the TODO list, and what becomes of `EF` is for a person to decide. The
+  for 0 and
+  `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·W·L<sub>eff</sub>·f)
+  for 1 (as far as runs with `AF` = 1 and no `LD` show), is named in a
+  warning. `EF`, which ngspice-45.2's level 1 does not
+  have, is named in a warning too, and the library's calls no longer take
+  it. A card without `KP` takes `KP` = `U0`·C<sub>ox</sub> from `TOX`, with
+  `U0` (or `UO`) 600 cm²/Vs by default, as in ngspice-45.2; the gate
+  capacitance that `TOX` gives there (at 1 GHz, 0.994796676 − 0.071946157j
+  at a gate fed through 1 kΩ, against 1 without `TOX`) is not built, and a
+  card with `TOX` says so in a warning. The
   level-1 channel noise is ngspice-45.2's (4kT × 3.33333·10<sup>−4</sup> S
   for g<sub>m</sub> = 5·10<sup>−4</sup> S). Level 3, the MESFET, the SCR and the TRIAC
   have no temperature model: their noise sources take the circuit's

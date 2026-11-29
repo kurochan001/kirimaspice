@@ -5530,12 +5530,12 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     Real l = 1e-6;       // Default
     Real vth = 0.7;      // Will be set based on type
     Real kf = 0.0;       // Flicker noise coefficient
-    Real af = 1.0;       // Flicker noise current exponent
-    Real ef = 1.0;       // Flicker noise frequency exponent
+    Real af = 1.0;       // Flicker noise exponent (level 1: of the frequency)
     Real gamma = 2.0 / 3.0;  // Channel thermal noise coefficient (SPICE's level 1)
     Real gamma_body = 0.0;   // Level 1: GAMMA of the card, the body effect
     Real phi = 0.6;          // Level 1: PHI
     Real lambda = 0.0;       // Level 1: LAMBDA
+    std::optional<Real> level1_tox;  // Level 1: TOX of the card
     Real mult_i = 1.0;   // BSIM4 variability multiplier for current
     Real mult_q = 1.0;   // BSIM4 variability multiplier for charge
     Real mult_fn = 1.0;  // BSIM4 variability multiplier for flicker noise
@@ -5630,16 +5630,32 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         }
         if (model.params.count("kf")) kf = model.params.at("kf");
         if (model.params.count("af")) af = model.params.at("af");
-        if (model.params.count("ef")) ef = model.params.at("ef");
         if (mosfet_type == "NMOS" || mosfet_type == "PMOS") {
             // SPICE's level 1: GAMMA is the body effect; the names it does
-            // not use are named
+            // not use are named. TOX gives Cox = 3.9 eps0 / TOX, and a card
+            // without KP takes KP = U0 Cox, U0 (or UO) 600 cm^2/Vs, as in
+            // ngspice-45.2 (run 2026-11-29); Cox is also that of the flicker
+            // noise (MOSFET_Level1::set_oxide_thickness)
             static const std::set<std::string> kLevel1 = {"level", "kp", "w", "l", "vth", "vto",
-                                                          "kf", "af", "ef", "gamma", "phi",
-                                                          "lambda"};
+                                                          "kf", "af", "gamma", "phi", "lambda",
+                                                          "tox", "u0", "uo"};
             if (model.params.count("gamma")) gamma_body = model.params.at("gamma");
             if (model.params.count("phi")) phi = model.params.at("phi");
             if (model.params.count("lambda")) lambda = model.params.at("lambda");
+            if (model.params.count("tox")) {
+                level1_tox = model.params.at("tox");
+                if (!(*level1_tox > 0.0)) {
+                    throw ParseError(fmt::format("MOSFET model {} (level 1): TOX must be above 0",
+                                                 type_or_model),
+                                     state.line_number);
+                }
+                if (!model.params.count("kp")) {
+                    const Real u0 = model.params.count("u0")   ? model.params.at("u0")
+                                    : model.params.count("uo") ? model.params.at("uo")
+                                                               : 600.0;
+                    kp = u0 * 1e-4 * core::OXIDE_PERMITTIVITY / *level1_tox;
+                }
+            }
             std::vector<std::string> unused;
             for (const auto& [key, value] : model.params) {
                 if (!kLevel1.count(key)) {
@@ -5647,6 +5663,12 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
                 }
             }
             warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 1)", unused);
+            // ngspice-45.2 builds the gate capacitance from TOX; here it
+            // sets KP and the flicker noise only
+            if (level1_tox) {
+                warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 1)",
+                                       {"the gate capacitance of tox"});
+            }
         }
     } else if (type_or_model == "NMOS" || type_or_model == "PMOS") {
         // Direct type specification (no model defined)
@@ -5684,8 +5706,6 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
                 kf = value;
             } else if (key == "af") {
                 af = value;
-            } else if (key == "ef") {
-                ef = value;
             } else if (key == "mult_i") {
                 mult_i = value;
             } else if (key == "mult_q") {
@@ -6093,16 +6113,24 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     } else if (mosfet_type == "NMOS" || mosfet_type == "PMOS") {
         // The element line of level 1 gives KP, W, L, VTH and the noise
         // parameters
-        warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af", "ef"});
+        warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af"});
         // A level-1 card has no overlap capacitances (CGSO, CGDO, CGBO = 0)
         if (mosfet_type == "NMOS") {
             state.circuit->add_mosfet_n(dev_name, drain, gate, source, kp, w, l, vth, 0.0, 0.0, 0.0,
-                                        kf, af, ef, gamma);
+                                        kf, af, gamma);
         } else {
             state.circuit->add_mosfet_p(dev_name, drain, gate, source, kp, w, l, vth, 0.0, 0.0, 0.0,
-                                        kf, af, ef, gamma);
+                                        kf, af, gamma);
         }
         set_level1_body(*state.circuit, dev_name, bulk, gamma_body, phi, lambda);
+        if (level1_tox) {
+            const auto device = state.circuit->get_device(dev_name);
+            if (auto* n = dynamic_cast<devices::MOSFET_N*>(device.get())) {
+                n->set_oxide_thickness(*level1_tox);
+            } else if (auto* p = dynamic_cast<devices::MOSFET_P*>(device.get())) {
+                p->set_oxide_thickness(*level1_tox);
+            }
+        }
         spdlog::debug("Added MOSFET_{}: {} D={} G={} S={} B={} Kp={:.3e}A/V² W={:.3e}m L={:.3e}m Vth={:.3f}V",
                       mosfet_type == "NMOS" ? "N" : "P", dev_name, drain, gate, source, bulk, kp, w,
                       l, vth);

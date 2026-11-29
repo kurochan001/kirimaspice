@@ -233,3 +233,116 @@ TEST(NoiseCoefficients, MesfetNoiseAt127CAgainstNgspice) {
         EXPECT_NEAR(result.output_noise[0], c.total, 1e-5 * c.total);
     }
 }
+
+namespace {
+
+// The flicker noise current [A^2/Hz] of M1 at the operating point of 5 V
+// through 1 kohm to the drain and VG on the gate, at f
+double level1_flicker(const std::string& card, const std::string& size, double vg, double f) {
+    const auto s = solve("t\nVDD vdd 0 5\nVG g 0 " + std::to_string(vg) +
+                         "\nRL vdd d 1k\nM1 d g 0 0 nm " + size + "\n" + card + "\n.end\n");
+    for (const auto& source : s.parsed.circuit->get_device("M1")->get_noise_sources(s.x, f)) {
+        if (source.name.find("flicker") != std::string::npos) {
+            return source.spectral_density;
+        }
+    }
+    ADD_FAILURE() << "no flicker noise source";
+    return 0.0;
+}
+
+}  // namespace
+
+// The level-1 flicker noise is ngspice-45.2's by default (its NLEV 2 and 3):
+// KF gm^2 / (Cox W L f^AF), with Cox = 3.9 eps0 / TOX, or of 100 nm on a card
+// without TOX, and AF the exponent of the frequency. ngspice-45.2's current
+// density from onoise_m1_1overf (run 2026-11-29), KP=50u VTO=1 KF=1e-26 AF=1
+// TOX=20n, W=10u L=1u, VG = 2 V, 1 kHz, and one change at a time. Before,
+// the program took KF Id^AF / (f W L)^EF without Cox: 2.5e-22 for the first.
+TEST(NoiseCoefficients, Level1FlickerNoiseAsNgspice) {
+    const std::string base = "KP=50u VTO=1 KF=1e-26";
+    const auto card = [&](const std::string& extra) {
+        return ".model nm NMOS(LEVEL=1 " + base + " " + extra + ")";
+    };
+    const struct {
+        const char* what;
+        std::string card, size;
+        double vg, f, s;
+    } cases[] = {
+        {"base", card("AF=1 TOX=20n"), "W=10u L=1u", 2.0, 1e3, 1.447955e-22},
+        {"W=20u", card("AF=1 TOX=20n"), "W=20u L=1u", 2.0, 1e3, 2.895912e-22},
+        {"L=2u", card("AF=1 TOX=20n"), "W=10u L=2u", 2.0, 1e3, 1.809945e-23},
+        {"TOX=40n", card("AF=1 TOX=40n"), "W=10u L=1u", 2.0, 1e3, 2.895912e-22},
+        {"AF=1.5", card("AF=1.5 TOX=20n"), "W=10u L=1u", 2.0, 1e3, 4.578838e-24},
+        {"AF=2", card("AF=2 TOX=20n"), "W=10u L=1u", 2.0, 1e3, 1.447956e-25},
+        {"AF=0.5", card("AF=0.5 TOX=20n"), "W=10u L=1u", 2.0, 1e3, 4.578839e-21},
+        {"10 kHz", card("AF=1 TOX=20n"), "W=10u L=1u", 2.0, 1e4, 1.447956e-23},
+        {"no TOX", card("AF=1"), "W=10u L=1u", 2.0, 1e3, 7.239780e-22},
+        {"VG = 3 V", card("AF=1 TOX=20n"), "W=10u L=1u", 3.0, 1e3, 5.791825e-22},
+        {"VG = 1.5 V", card("AF=1 TOX=20n"), "W=10u L=1u", 1.5, 1e3, 3.619890e-23},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.what);
+        EXPECT_NEAR(level1_flicker(c.card, c.size, c.vg, c.f), c.s, 1e-5 * c.s);
+    }
+    // KF scales it
+    EXPECT_NEAR(level1_flicker(".model nm NMOS(LEVEL=1 KP=50u VTO=1 KF=2e-26 TOX=20n)",
+                               "W=10u L=1u", 2.0, 1e3),
+                2.895912e-22, 1e-5 * 2.895912e-22);
+}
+
+// In saturation without LAMBDA gm^2 is 2 KP W/L Id, so the runs above do not
+// tell gm^2 from Id; deep in the linear region and with LAMBDA they do, and
+// ngspice-45.2 takes gm^2 (run 2026-11-29, 1 kHz): 3.592724e-25 A^2/Hz at
+// VG = 5 V with 5 V through 50 kohm to the drain (VDS = 0.0498 V), where
+// 2 KF KP Id / (Cox L^2 f) would be 5.7e-23, and 3.100917e-22 with
+// LAMBDA=0.1 at VG = 2 V. A PMOS with TOX and no KP takes KP = U0 Cox with
+// the same U0 600: 5.17971574e-04 A from 5 V at VG = 3 V into 1 kohm, and
+// 6.215659e-22 A^2/Hz.
+TEST(NoiseCoefficients, Level1FlickerNoiseOutsideSaturationAndForPmos) {
+    const auto flicker_and_current = [](const std::string& netlist) {
+        const auto s = solve(netlist);
+        double density = 0.0;
+        for (const auto& source : s.parsed.circuit->get_device("M1")->get_noise_sources(s.x, 1e3)) {
+            if (source.name.find("flicker") != std::string::npos) {
+                density = source.spectral_density;
+            }
+        }
+        return std::pair{density, unknown(s, "I(VDD)")};
+    };
+    const auto linear = flicker_and_current(
+        "t\nVDD vdd 0 5\nVG g 0 5\nRL vdd d 50k\nM1 d g 0 0 nm W=10u L=1u\n"
+        ".model nm NMOS(LEVEL=1 KP=50u VTO=1 KF=1e-26 AF=1 TOX=20n)\n.end\n");
+    EXPECT_NEAR(linear.first, 3.592724e-25, 1e-5 * 3.592724e-25);
+    const auto lambda = flicker_and_current(
+        "t\nVDD vdd 0 5\nVG g 0 2\nRL vdd d 1k\nM1 d g 0 0 nm W=10u L=1u\n"
+        ".model nm NMOS(LEVEL=1 KP=50u VTO=1 LAMBDA=0.1 KF=1e-26 AF=1 TOX=20n)\n.end\n");
+    EXPECT_NEAR(lambda.first, 3.100917e-22, 1e-5 * 3.100917e-22);
+    const auto pmos = flicker_and_current(
+        "t\nVDD vdd 0 5\nVG g 0 3\nRL d 0 1k\nM1 d g vdd vdd pm W=10u L=1u\n"
+        ".model pm PMOS(LEVEL=1 VTO=-1 KF=1e-26 AF=1 TOX=20n)\n.end\n");
+    EXPECT_NEAR(pmos.first, 6.215659e-22, 1e-5 * 6.215659e-22);
+    EXPECT_NEAR(pmos.second, -5.17971574e-04, 3e-6 * 5.18e-4);
+}
+
+// A level-1 card without KP and with TOX takes KP = U0 Cox, U0 (or UO)
+// 600 cm^2/Vs by default, as ngspice-45.2: with VTO=1, W=10u L=1u and
+// VG = 2 V, i(vdd) = -5.1797157e-04 A for TOX=20n, -2.5898579e-04 A for
+// U0=300 TOX=20n (UO=600 as U0=600), and -1e-4 A, KP 2e-5, without TOX
+// whatever U0 is (run 2026-11-29). A KP the card gives stays.
+TEST(NoiseCoefficients, Level1KpFromU0AndTox) {
+    const struct {
+        const char* card;
+        double i;
+    } cases[] = {
+        {"VTO=1 TOX=20n", -5.1797157e-04},       {"VTO=1 UO=600 TOX=20n", -5.1797157e-04},
+        {"VTO=1 U0=300 TOX=20n", -2.5898579e-04}, {"VTO=1 U0=300", -1.0e-04},
+        {"VTO=1 KP=50u TOX=40n", -2.5e-04},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.card);
+        const auto s = solve(std::string("t\nVDD vdd 0 5\nVG g 0 2\nRL vdd d 1k\nM1 d g 0 0 nm W=10u "
+                                         "L=1u\n.model nm NMOS(LEVEL=1 ") +
+                             c.card + ")\n.end\n");
+        EXPECT_NEAR(unknown(s, "I(VDD)"), c.i, 3e-6 * std::abs(c.i));
+    }
+}

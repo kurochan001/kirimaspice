@@ -59,9 +59,8 @@ public:
                   Real cgso = 0.0,     // G-S overlap capacitance per width [F/m]
                   Real cgdo = 0.0,     // G-D overlap capacitance per width [F/m]
                   Real cgbo = 0.0,     // G-B overlap capacitance per length [F/m]
-                  Real kf = 0.0,       // Flicker noise coefficient
-                  Real af = 1.0,       // Flicker noise current exponent
-                  Real ef = 1.0,       // Flicker noise frequency exponent
+                  Real kf = 0.0,       // Flicker noise coefficient (SPICE's KF)
+                  Real af = 1.0,       // Flicker noise frequency exponent (SPICE's AF)
                   Real gamma = 0.667,  // Channel thermal noise coefficient
                   Real kt1 = 0.0,      // VTO temperature coefficient [V/K]
                   Real kt2 = 0.0,      // VTO second-order temperature coefficient [V/K²]
@@ -110,6 +109,11 @@ public:
     /// potential, V) and LAMBDA (channel-length modulation, 1/V) of SPICE's
     /// level 1
     void set_body(NodeId bulk, Real gamma, Real phi, Real lambda);
+
+    /// TOX [m] of the card: Cox = 3.9 eps0 / TOX of the flicker noise
+    /// (get_noise_sources); 100 nm until it is set, as in ngspice-45.2.
+    /// It gives no gate capacitance here.
+    void set_oxide_thickness(Real tox);
 
     /// Set the threshold voltage VTO at TNOM (for parameter sweeps); the
     /// device takes it at its present temperature
@@ -244,9 +248,9 @@ private:
     Real cgso_;  // G-S overlap capacitance per width [F/m]
     Real cgdo_;  // G-D overlap capacitance per width [F/m]
     Real cgbo_;  // G-B overlap capacitance per length [F/m]
-    Real kf_;    // Flicker noise coefficient
-    Real af_;    // Flicker noise current exponent
-    Real ef_;    // Flicker noise frequency exponent
+    Real kf_;    // Flicker noise coefficient (KF)
+    Real af_;    // Flicker noise frequency exponent (AF)
+    Real tox_ = 1e-7;  // TOX [m], for Cox of the flicker noise; SPICE's 100 nm without one
     Real gamma_; // Channel thermal noise coefficient
 
     // Temperature reference values

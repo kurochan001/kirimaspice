@@ -524,7 +524,8 @@ M1 2 3 0 NMOS kp=200u w=10u l=1u vth=0.7
 // ========================================
 TEST(NoiseAnalysisTest, MOSFETNChannelFlickerNoise) {
     // Circuit: NMOS with flicker noise
-    // Expected: Flicker noise I_n² = K_f * I_D^AF / (f^EF * (W*L)^EF)
+    // Expected: Flicker noise I_n² = K_f * gm^2 / (Cox W L f^AF), Cox of 100 nm
+    // without TOX (SPICE's level 1); EF on the line is named as not used
     std::string netlist = R"(MOSFET N Flicker Noise Test
 Vdd 1 0 DC 5.0
 Rd 1 2 10k

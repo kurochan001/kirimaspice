@@ -332,8 +332,7 @@ public:
     /// @param l Channel length [m] (default: 1e-6)
     /// @param vth Threshold voltage [V] (default: 0.7)
     /// @param kf Flicker noise coefficient (default: 0.0)
-    /// @param af Flicker noise current exponent (default: 1.0)
-    /// @param ef Flicker noise frequency exponent (default: 1.0)
+    /// @param af Flicker noise frequency exponent, SPICE's AF (default: 1.0)
     /// @param gamma Channel thermal noise coefficient (default: 0.667)
     void add_mosfet_n(const std::string& name,
                       const std::string& drain,
@@ -348,7 +347,6 @@ public:
                       Real cgbo = 0.0,
                       Real kf = 0.0,
                       Real af = 1.0,
-                      Real ef = 1.0,
                       Real gamma = 0.667,
                       Real kt1 = 0.0,
                       Real kt2 = 0.0,
@@ -365,8 +363,7 @@ public:
     /// @param l Channel length [m] (default: 1e-6)
     /// @param vth Threshold voltage [V] (default: -0.7, NEGATIVE for P-channel)
     /// @param kf Flicker noise coefficient (default: 0.0)
-    /// @param af Flicker noise current exponent (default: 1.0)
-    /// @param ef Flicker noise frequency exponent (default: 1.0)
+    /// @param af Flicker noise frequency exponent, SPICE's AF (default: 1.0)
     /// @param gamma Channel thermal noise coefficient (default: 0.667)
     void add_mosfet_p(const std::string& name,
                       const std::string& drain,
@@ -381,7 +378,6 @@ public:
                       Real cgbo = 0.0,
                       Real kf = 0.0,
                       Real af = 1.0,
-                      Real ef = 1.0,
                       Real gamma = 0.667,
                       Real kt1 = 0.0,
                       Real kt2 = 0.0,

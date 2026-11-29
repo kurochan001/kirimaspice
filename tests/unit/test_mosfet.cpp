@@ -417,12 +417,12 @@ TEST(MOSFET_N, TemperatureEffect_KT1_Linear) {
     MOSFET_N mosfet(1, "M1", 1, 2, 0,
                     2e-5, 10e-6, 1e-6, 0.7,  // kp, w, l, vth
                     0.0, 0.0, 0.0,            // cgso, cgdo, cgbo
-                    0.0, 1.0, 1.0, 0.667,     // kf, af, ef, gamma
+                    0.0, 1.0, 0.667,          // kf, af, gamma
                     kt1, 0.0, -1.5, 300.15);  // KT1, KT2, UTE, TNOM
     MOSFET_N without_kt(2, "M2", 1, 2, 0,
                         2e-5, 10e-6, 1e-6, 0.7,
                         0.0, 0.0, 0.0,
-                        0.0, 1.0, 1.0, 0.667,
+                        0.0, 1.0, 0.667,
                         0.0, 0.0, -1.5, 300.15);
 
     // At nominal temperature (300.15K = 27°C)
@@ -461,12 +461,12 @@ TEST(MOSFET_N, TemperatureEffect_KT2_Quadratic) {
     MOSFET_N mosfet(1, "M1", 1, 2, 0,
                     2e-5, 10e-6, 1e-6, 0.7,
                     0.0, 0.0, 0.0,
-                    0.0, 1.0, 1.0, 0.667,
+                    0.0, 1.0, 0.667,
                     kt1, kt2, -1.5, 300.15);
     MOSFET_N without_kt(2, "M2", 1, 2, 0,
                         2e-5, 10e-6, 1e-6, 0.7,
                         0.0, 0.0, 0.0,
-                        0.0, 1.0, 1.0, 0.667,
+                        0.0, 1.0, 0.667,
                         0.0, 0.0, -1.5, 300.15);
 
     // At nominal temperature
@@ -497,7 +497,7 @@ TEST(MOSFET_N, TemperatureEffect_UTE_Mobility) {
     MOSFET_N mosfet(1, "M1", 1, 2, 0,
                     2e-5, 10e-6, 1e-6, 0.7,
                     0.0, 0.0, 0.0,
-                    0.0, 1.0, 1.0, 0.667,
+                    0.0, 1.0, 0.667,
                     0.0, 0.0, ute, 300.15);
 
     // At nominal temperature
@@ -535,7 +535,7 @@ TEST(MOSFET_N, TemperatureEffect_Combined) {
     MOSFET_N mosfet(1, "M1", 1, 2, 0,
                     2e-5, 10e-6, 1e-6, 0.7,
                     0.0, 0.0, 0.0,
-                    0.0, 1.0, 1.0, 0.667,
+                    0.0, 1.0, 0.667,
                     kt1, kt2, ute, 300.15);
 
     // At nominal temperature (300.15K)
@@ -577,7 +577,7 @@ TEST(MOSFET_N, TemperatureParameterGetters) {
     MOSFET_N mosfet(1, "M1", 1, 2, 0,
                     2e-5, 10e-6, 1e-6, 0.7,
                     0.0, 0.0, 0.0,
-                    0.0, 1.0, 1.0, 0.667,
+                    0.0, 1.0, 0.667,
                     kt1, kt2, ute, tnom);
 
     EXPECT_NEAR(mosfet.get_kt1(), -0.002, 1e-10);
@@ -613,7 +613,7 @@ TEST(MOSFET_Circuit, TemperatureEffectInCircuit) {
     circuit.add_mosfet_n("M1", "d", "vgs", "0",
                          2e-5, 10e-6, 1e-6, 0.7,
                          0.0, 0.0, 0.0,
-                         0.0, 1.0, 1.0, 0.667,
+                         0.0, 1.0, 0.667,
                          -0.003, 0.0, -1.5, 300.15);
 
     // Solve at nominal temperature (300.15K = 27°C)

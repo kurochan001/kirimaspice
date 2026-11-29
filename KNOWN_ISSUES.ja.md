@@ -316,17 +316,19 @@ ngspice について書いていることは、それぞれのマニュアルに
 - **ノイズ源のいくつかが SPICE と違います。** レベル 1、
   レベル 3、簡略版の BSIM3、GaN HEMT、MESFET、FinFET、IGBT のチャネルの熱雑音は SPICE の 4kT·(2/3)·g<sub>m</sub> です（レベル 3 は
   2026-11-21 から。BSIM3 と GaN HEMT は 2026-11-29 からで、この 2 つの基準はこの式であり、ほかのシミュレータの
-  実行ではありません）。BSIM4 は違います（上の BSIM4 の項目）。レベル 1 のフリッカーノイズは
-  `KF`·|I<sub>d</sub>|<sup>`AF`</sup>/(f·W·L)<sup>`EF`</sup> です。ngspice-45.2 では（2026-11-29 に実行）、既定の
-  `NLEV` 2 と 3 で `KF`·g<sub>m</sub><sup>2</sup>/(C<sub>ox</sub>·W·(L − 2·`LD`)·f<sup>`AF`</sup>) で、`AF` は
-  周波数の指数です。`NLEV=0` では `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·L<sub>eff</sub><sup>2</sup>·f)、
-  `NLEV=1` では `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·W·L<sub>eff</sub>·f) です。C<sub>ox</sub> は
-  `TOX` から、`TOX` のないカードでは 100 nm から決まり、`EF` というパラメーターはありません。`KP`=50u、`VTO`=1、
-  `KF`=1e-26、`AF`=1、`TOX`=20n、W = 10 µm、L = 1 µm、V<sub>GS</sub> = 2 V、1 kHz で、ngspice-45.2 は
-  1.447955·10<sup>−22</sup> A²/Hz、kirimaspice は 2.5·10<sup>−22</sup> A²/Hz です。ここのレベル 1 は `TOX` を
-  読みません。ngspice-45.2 では、`KP` のないカードで `TOX` が `KP` = `U0`·C<sub>ox</sub> も決めるので
-  （このバイアスで 5.18·10<sup>−4</sup> A。既定の `KP` では 10<sup>−4</sup> A）、フリッカーノイズは TODO の
-  レベル 1 の項目で扱います。`EF` をどうするかは、人が決めることです。レベル 1 のチャネルの熱雑音は
+  実行ではありません）。BSIM4 は違います（上の BSIM4 の項目）。レベル 1 のフリッカーノイズは、
+  2026-11-29 から ngspice-45.2 の既定の式 `KF`·g<sub>m</sub><sup>2</sup>/(C<sub>ox</sub>·W·L·f<sup>`AF`</sup>) です。
+  `AF` は周波数の指数で、C<sub>ox</sub> は `TOX` から、`TOX` のないカードでは 100 nm から決まります。ngspice-45.2 と、
+  飽和領域でも線形領域でも、`LAMBDA` があっても、PMOS でも 10<sup>−5</sup> 以内で一致します（`KP`=50u、`VTO`=1、`KF`=1e-26、`AF`=1、`TOX`=20n、W = 10 µm、L = 1 µm、
+  V<sub>GS</sub> = 2 V、1 kHz で 1.447955·10<sup>−22</sup> A²/Hz。2026-11-29 に実行）。ngspice-45.2 のそれ以外の
+  ことはここにはありません。`LD`（ngspice の L − 2·`LD`）は読まず、ngspice で 0 なら
+  `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·L<sub>eff</sub><sup>2</sup>·f)、1 なら
+  `KF`·I<sub>d</sub><sup>`AF`</sup>/(C<sub>ox</sub>·W·L<sub>eff</sub>·f) を選ぶ `NLEV` は警告で名指しします
+  （この 2 つの式は `AF` = 1、`LD` なしの実行で確かめた範囲のものです）。
+  ngspice-45.2 のレベル 1 にない `EF` も警告で名指しし、ライブラリの関数の引数からも外しました。`KP` のない
+  カードは、ngspice-45.2 と同じく `TOX` から `KP` = `U0`·C<sub>ox</sub> とし、`U0`（または `UO`）の既定値は
+  600 cm²/Vs です。ngspice で `TOX` が作るゲート容量（1 GHz で、1 kΩ を通したゲートが 0.994796676 − 0.071946157j。
+  `TOX` がなければ 1）はここでは作らず、`TOX` のあるカードはそのことを警告で言います。レベル 1 のチャネルの熱雑音は
   ngspice-45.2 と同じです（g<sub>m</sub> = 5·10<sup>−4</sup> S で 4kT × 3.33333·10<sup>−4</sup> S）。
   レベル 3、MESFET、SCR、TRIAC には温度のモデルがありません。
   ノイズ源は、ほかのデバイスと同じく、また ngspice-45.2 の MESFET と同じく（2026-11-29 に実行）、回路の温度を

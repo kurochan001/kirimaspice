@@ -5,6 +5,7 @@
 // Unified MOSFET Level 3 template class
 #pragma once
 
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
@@ -154,7 +155,7 @@ public:
     static constexpr Real k_boltzmann = 1.380649e-23;
     static constexpr Real q_electron = 1.602176634e-19;
     static constexpr Real eps_si = 1.03594e-10;  // ε_Si = 11.7 × ε_0
-    static constexpr Real eps_ox = 3.453143e-11; // ε_ox = 3.9 × ε_0
+    static constexpr Real eps_ox = core::OXIDE_PERMITTIVITY;  // ε_ox = 3.9 × ε_0
 
 protected:
     /// Get effective threshold voltage (|Vth| for P-channel)
