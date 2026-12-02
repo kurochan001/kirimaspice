@@ -388,6 +388,13 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
     return result;
 }
 
+// Roundoff at one bound must not grow with the distance to the other.
+static bool outside_bounds(Real x, Real low, Real high, Real span) {
+    const Real low_slack = 1e-9 * std::min(std::abs(low), span);
+    const Real high_slack = 1e-9 * std::min(std::abs(high), span);
+    return x < low - low_slack || x > high + high_slack;
+}
+
 std::optional<Real> MeasureEngine::crossing_within(const std::vector<Real>& x_values,
                                                    const std::vector<Real>& y_values,
                                                    Real threshold, MeasureEdge edge, int occurrence,
@@ -395,7 +402,6 @@ std::optional<Real> MeasureEngine::crossing_within(const std::vector<Real>& x_va
     if (x_values.size() < 2 || y_values.size() != x_values.size()) {
         return std::nullopt;
     }
-    const Real slack = 1e-9 * (x_values.back() - x_values.front());
     std::optional<Real> last;
     int count = 0;
     for (std::size_t i = 0; i + 1 < y_values.size(); ++i) {
@@ -409,9 +415,8 @@ std::optional<Real> MeasureEngine::crossing_within(const std::vector<Real>& x_va
                            ? x_values[i + 1]
                            : std::clamp(x_values[i] + (x_values[i + 1] - x_values[i]) * fraction,
                                         x_values[i], x_values[i + 1]);
-        // A crossing on an end of the interval counts; `slack` keeps one
-        // there that the rounding of a time point puts just outside
-        if (x < from - slack || x > to + slack) {
+        // A crossing at either end counts within the roundoff of that bound.
+        if (outside_bounds(x, from, to, x_values.back() - x_values.front())) {
             continue;
         }
         last = x;
@@ -528,8 +533,7 @@ std::optional<Real> MeasureEngine::interpolate(const std::vector<Real>& x_values
 
     // An x that rounding puts just outside the first or the last point is
     // that point: AT=100k on a sweep whose last frequency is 99999.99999
-    const Real slack = 1e-9 * (x_values.back() - x_values.front());
-    if (x < x_values.front() - slack || x > x_values.back() + slack) {
+    if (outside_bounds(x, x_values.front(), x_values.back(), x_values.back() - x_values.front())) {
         return std::nullopt;
     }
     x = std::clamp(x, x_values.front(), x_values.back());

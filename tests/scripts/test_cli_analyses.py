@@ -492,6 +492,16 @@ class CliAnalyses(unittest.TestCase):
             expected_gain = max(float(gain) / 2, 1e-10)
             self.assertAlmostEqual(output_noise / input_noise / expected_gain, 1.0, places=5)
 
+    def test_measure_bounds_on_a_wide_ac_sweep(self):
+        result, _ = self.run_deck(
+            "t\nV1 in 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n.ac dec 1 1 10G\n"
+            ".meas ac outside find vm(out) at=0\n.meas ac first find vm(out) at=1\n"
+            ".meas ac early when vm(out)=0.999 to=1\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("outside failed", result.stdout)
+        self.assertIn("first = ", result.stdout)
+        self.assertIn("early failed", result.stdout)
+
     def test_directive_the_program_does_not_run_is_named(self):
         result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.OPTIMIZE COBYLA OBJECTIVE=v(in) MAX PARAM=R1.resistance:1k:100:10k\n"
                                       ".op\n.end\n")
