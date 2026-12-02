@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <charconv>
+#include <limits>
 
 using namespace kirimaspice;
 
@@ -80,6 +81,19 @@ static std::optional<std::string> with_suffix(const std::optional<std::string>& 
     }
     const std::string stem = path_stem(*path);
     return stem + suffix + path->substr(stem.size());
+}
+
+// Preserve compact sweep labels when they round-trip. Compare temperatures
+// in kelvins so converting back to Celsius does not expose rounding noise.
+static std::string sweep_label(Real value, Real offset = 0.0) {
+    const Real displayed = value - offset;
+    for (int digits = 6; digits <= std::numeric_limits<Real>::max_digits10; ++digits) {
+        const std::string label = fmt::format("{:.{}g}", displayed, digits);
+        Real rounded{};
+        const auto parsed = std::from_chars(label.data(), label.data() + label.size(), rounded);
+        if (parsed.ec == std::errc{} && rounded + offset == value) return label;
+    }
+    return fmt::format("{}", displayed);
 }
 
 // The tables of .PRINT DC, .PRINT TRAN and .PRINT AC after their analysis:
@@ -893,7 +907,7 @@ int main(int argc, char* argv[]) {
         for (const auto& step_value : step_values) {
             std::string step_suffix;
             if (step_value) {
-                const std::string value = fmt::format("{:g}", *step_value);
+                const std::string value = sweep_label(*step_value);
                 step_suffix = "_" + step_name + "_" + value;
                 std::cout << "\n=== Step " << step_name << " = " << value << " ===\n";
                 spdlog::info("Running the analyses for {} = {}", step_name, value);
@@ -964,7 +978,7 @@ int main(int argc, char* argv[]) {
                     run_config.temp_sweep.enabled = false;
                 }
                 if (several_temperatures) {
-                    const std::string celsius = fmt::format("{:g}", *temperature - 273.15);
+                    const std::string celsius = sweep_label(*temperature, 273.15);
                     suffix += "_" + celsius + "C";
                     spdlog::info("Running the analyses at {} °C", celsius);
                     std::cout << "\n=== Temperature " << celsius << " °C ===\n";

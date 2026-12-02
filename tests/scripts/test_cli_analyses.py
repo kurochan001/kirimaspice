@@ -7,6 +7,7 @@ as for .OP, when the netlist has no analysis line (main.cpp's run_analyses).
 ngspice-47 runs the transient of the continued .TRAN below (run on
 2026-11-20)."""
 import argparse
+import csv
 from pathlib import Path
 import subprocess
 import sys
@@ -188,6 +189,24 @@ class CliAnalyses(unittest.TestCase):
                     self.assertEqual(plots, ["DC Operating Point"])
                     self.assertIn("=== Step p = 2 ===", result.stdout)
                     self.assertIn("V(out) = 2 V", result.stdout)
+
+    def test_close_step_values_each_keep_their_ac_csv(self):
+        result, _ = self.run_deck(
+            "t\n.param p=1\nV1 out 0 DC 0 AC {p}\nR1 out 0 1k\n"
+            ".step param p list 1.0000001 1.0000002\n.ac lin 1 1k 1k\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for value in ("1.0000001", "1.0000002"):
+            self.assertIn(f"=== Step p = {value} ===", result.stdout)
+            with (self.directory / f"circuit_ac_p_{value}.csv").open() as f:
+                row = next(csv.DictReader(line for line in f if not line.startswith("#")))
+            self.assertAlmostEqual(float(row["v(out)_real"]), float(value), places=12)
+
+    def test_close_temperatures_each_keep_their_ac_csv(self):
+        result, _ = self.run_deck("t\nV1 out 0 AC 1\nR1 out 0 1k\n"
+                                  ".temp 25.1 25.000001 25.000002\n.ac lin 1 1k 1k\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(p.name for p in self.directory.glob("circuit_ac_*.csv")),
+                         ["circuit_ac_25.000001C.csv", "circuit_ac_25.000002C.csv", "circuit_ac_25.1C.csv"])
 
     def test_ac_from_zero_hertz_is_run_and_fails(self):
         # A decade sweep from 0 Hz has no points (log 0); the .AC line is
