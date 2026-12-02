@@ -2748,7 +2748,7 @@ static Real evaluate_param_value(const std::string& value_str, const std::map<st
     return util::read_parameter_value(value_str, evaluate);
 }
 
-static void parse_step_directive(const std::vector<std::string>& tokens, ParseState& state) {
+static StepConfig read_step_config(const std::vector<std::string>& tokens, std::size_t line_number) {
     // Parse .STEP directive (Parameter sweep)
     // Syntax: .STEP [dec|oct] param <param_name> <start> <stop> <step>
     // Examples:
@@ -2759,7 +2759,7 @@ static void parse_step_directive(const std::vector<std::string>& tokens, ParseSt
 
     if (tokens.size() < 5) {
         throw ParseError("Invalid .STEP syntax: .STEP [dec|oct] param <name> <start> <stop> <step>",
-                        state.line_number);
+                        line_number);
     }
 
     StepConfig step_config;
@@ -2783,21 +2783,21 @@ static void parse_step_directive(const std::vector<std::string>& tokens, ParseSt
     // Next token should be "param"
     if (param_idx >= tokens.size()) {
         throw ParseError("Invalid .STEP syntax: missing 'param' keyword",
-                        state.line_number);
+                        line_number);
     }
 
     std::string keyword = tokens[param_idx];
     std::transform(keyword.begin(), keyword.end(), keyword.begin(), ::tolower);
     if (keyword != "param") {
         throw ParseError(fmt::format("Invalid .STEP syntax: expected 'param', got '{}'", keyword),
-                        state.line_number);
+                        line_number);
     }
     ++param_idx;
 
     // Parameter name
     if (param_idx >= tokens.size()) {
         throw ParseError("Invalid .STEP syntax: missing parameter name",
-                        state.line_number);
+                        line_number);
     }
     step_config.param_name = tokens[param_idx++];
 
@@ -2817,7 +2817,7 @@ static void parse_step_directive(const std::vector<std::string>& tokens, ParseSt
         // Parse LIST values: all remaining tokens
         if (param_idx >= tokens.size()) {
             throw ParseError("Invalid .STEP LIST: no values provided",
-                            state.line_number);
+                            line_number);
         }
 
         step_config.list_values.clear();
@@ -2835,7 +2835,7 @@ static void parse_step_directive(const std::vector<std::string>& tokens, ParseSt
         // Parse start, stop, step values for LIN/DEC/OCT
         if (param_idx + 2 >= tokens.size()) {
             throw ParseError("Invalid .STEP syntax: missing start/stop/step values",
-                            state.line_number);
+                            line_number);
         }
 
         step_config.start_value = parse_value_with_unit(tokens[param_idx++]);
@@ -2847,26 +2847,35 @@ static void parse_step_directive(const std::vector<std::string>& tokens, ParseSt
     if (step_config.sweep_type == StepType::LIN) {
         if (step_config.step_value == 0.0) {
             throw ParseError("Invalid .STEP: step size cannot be zero for LIN sweep",
-                            state.line_number);
+                            line_number);
         }
         if ((step_config.stop_value > step_config.start_value && step_config.step_value < 0) ||
             (step_config.stop_value < step_config.start_value && step_config.step_value > 0)) {
             throw ParseError("Invalid .STEP: step direction doesn't match start/stop range",
-                            state.line_number);
+                            line_number);
         }
     }
 
     if (step_config.sweep_type == StepType::DEC || step_config.sweep_type == StepType::OCT) {
         if (step_config.start_value <= 0 || step_config.stop_value <= 0) {
             throw ParseError("Invalid .STEP: start and stop values must be positive for DEC/OCT sweep",
-                            state.line_number);
+                            line_number);
         }
         if (step_config.step_value < 1) {
             throw ParseError("Invalid .STEP: points per decade/octave must be >= 1",
-                            state.line_number);
+                            line_number);
         }
     }
 
+    return step_config;
+}
+
+static Real first_step_value(const StepConfig& step) {
+    return step.sweep_type == StepType::LIST ? step.list_values.front() : step.start_value;
+}
+
+static void parse_step_directive(const std::vector<std::string>& tokens, ParseState& state) {
+    const StepConfig step_config = read_step_config(tokens, state.line_number);
     // Store step configuration
     state.config->step_configs.push_back(step_config);
 
@@ -7277,6 +7286,53 @@ public:
         const std::string& content,
         const std::unordered_map<std::string, Real>& initial_params = {}
     ) {
+        if (!initial_params.empty()) {
+            return parse_circuit(content, initial_params);
+        }
+        try {
+            return parse_circuit(content, initial_params);
+        } catch (const ParseError&) {
+            // An unseeded parse can fail when a .STEP supplies a parameter
+            // used by an element, a .PARAM or an .IF. Try the first value
+            // from the deck, accepting it only if the normal parser selects
+            // that sweep (after conditionals, control blocks and subcircuits).
+            std::istringstream lines(content);
+            std::string line;
+            std::getline(lines, line);  // title
+            std::size_t line_number = 1;
+            while (std::getline(lines, line)) {
+                ++line_number;
+                line = line.substr(0, line.find(';'));
+                util::trim_inplace(line);
+                if (line.empty() || line.front() != '.') continue;
+                const auto tokens = util::split_netlist_line(line);
+                if (tokens.empty() || !util::equals_icase(tokens.front(), ".STEP")) continue;
+                try {
+                    const auto step = read_step_config(tokens, line_number);
+                    const Real first = first_step_value(step);
+                    auto result = parse_circuit(content, {{step.param_name, first}});
+                    const auto& active = result.config.step_configs;
+                    if (!active.empty() && util::equals_icase(active.front().param_name, step.param_name) &&
+                        first_step_value(active.front()) == first) {
+                        return result;
+                    }
+                } catch (const std::runtime_error&) {
+                    // A directive in a discarded branch may not even be valid.
+                }
+            }
+            throw;
+        }
+    }
+
+    // Legacy: parse and return circuit only (for backward compatibility)
+    std::unique_ptr<circuit::CircuitGraph> parse_legacy(const std::string& content) {
+        NetlistParseResult result = parse(content);
+        return std::move(result.circuit);
+    }
+
+private:
+    NetlistParseResult parse_circuit(const std::string& content,
+                                     const std::unordered_map<std::string, Real>& initial_params) {
         // Check for empty netlist
         if (content.empty()) {
             throw ParseError("Empty netlist", 1);
@@ -7371,12 +7427,6 @@ public:
         circuit->set_subcircuit_line_reader(std::make_shared<BodyLineReader>(config));
 
         return NetlistParseResult(std::move(circuit), std::move(config));
-    }
-
-    // Legacy: parse and return circuit only (for backward compatibility)
-    std::unique_ptr<circuit::CircuitGraph> parse_legacy(const std::string& content) {
-        NetlistParseResult result = parse(content);
-        return std::move(result.circuit);
     }
 };
 

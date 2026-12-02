@@ -161,6 +161,22 @@ class CliAnalyses(unittest.TestCase):
         self.assertTrue((self.directory / "out_rl_1000.ssf").exists())
         self.assertTrue((self.directory / "out_rl_3000.ssf").exists())
 
+    def test_step_can_supply_the_parameter_without_a_param_default(self):
+        # The unused branch must not seed the sweep. The active parameter
+        # also has to be available while resolving other global definitions.
+        result, plots = self.run_deck(
+            "t\n.if 0\n.step param unused list 5\n.endif\n.param bias={2*p}\n"
+            "V1 out 0 {bias}\nR1 out 0 1k\n.step param p list 1 3\n.op\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(plots, ["DC Operating Point"] * 2)
+        self.assertIn("V(out) = 2 V", result.stdout)
+        self.assertIn("V(out) = 6 V", result.stdout)
+
+    def test_step_in_an_inactive_branch_cannot_define_a_parameter(self):
+        result, _ = self.run_deck("t\n.if 0\n.step param p list 2\n.endif\n"
+                                  "V1 out 0 {p}\nR1 out 0 1k\n.op\n.end\n")
+        self.assertEqual(result.returncode, 2, result.stderr)
+
     def test_ac_from_zero_hertz_is_run_and_fails(self):
         # A decade sweep from 0 Hz has no points (log 0); the .AC line is
         # still an analysis line, so the program reports the failure
