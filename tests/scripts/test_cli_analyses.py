@@ -177,6 +177,18 @@ class CliAnalyses(unittest.TestCase):
                                   "V1 out 0 {p}\nR1 out 0 1k\n.op\n.end\n")
         self.assertEqual(result.returncode, 2, result.stderr)
 
+    def test_log_step_with_one_point_uses_the_start(self):
+        for kind in ("dec", "oct"):
+            for stop in ("2", "2.1"):
+                with self.subTest(kind=kind, stop=stop):
+                    result, plots = self.run_deck(
+                        f"t\n.param p=1\nV1 out 0 {{p}}\nR1 out 0 1k\n"
+                        f".step {kind} param p 2 {stop} 1\n.op\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(plots, ["DC Operating Point"])
+                    self.assertIn("=== Step p = 2 ===", result.stdout)
+                    self.assertIn("V(out) = 2 V", result.stdout)
+
     def test_ac_from_zero_hertz_is_run_and_fails(self):
         # A decade sweep from 0 Hz has no points (log 0); the .AC line is
         # still an analysis line, so the program reports the failure

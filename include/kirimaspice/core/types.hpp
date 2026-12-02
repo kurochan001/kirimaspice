@@ -4,6 +4,7 @@
 // include/kirimaspice/core/types.hpp
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -319,40 +321,25 @@ struct StepConfig {
             return points;
         }
 
-        if (sweep_type == StepType::DEC) {
-            // Decade logarithmic sweep (improved: support fractional decades)
-            int num_points_per_decade = static_cast<int>(step_value);
-            if (num_points_per_decade < 1) num_points_per_decade = 1;
-
-            Real log_start = std::log10(start_value);
-            Real log_stop = std::log10(stop_value);
-            // Use floating-point decades to support fractional decades
-            Real num_decades = std::abs(log_stop - log_start);
-            int total_points = static_cast<int>(num_decades * num_points_per_decade) + 1;
-
-            for (int i = 0; i < total_points; ++i) {
-                Real log_val = log_start + (log_stop - log_start) * i / (total_points - 1);
-                points.push_back(std::pow(10.0, log_val));
+        if (sweep_type == StepType::DEC || sweep_type == StepType::OCT) {
+            const bool decades = sweep_type == StepType::DEC;
+            const Real log_start = decades ? std::log10(start_value) : std::log2(start_value);
+            const Real log_stop = decades ? std::log10(stop_value) : std::log2(stop_value);
+            const Real density = std::max(1.0, std::trunc(step_value));
+            const Real intervals = std::floor(std::abs(log_stop - log_start) * density);
+            if (!(intervals < static_cast<Real>(points.max_size()))) {
+                throw std::length_error(".STEP has too many logarithmic sweep points");
             }
-            return points;
-        }
-
-        if (sweep_type == StepType::OCT) {
-            // Octave logarithmic sweep (improved: support fractional octaves)
-            int num_points_per_octave = static_cast<int>(step_value);
-            if (num_points_per_octave < 1) num_points_per_octave = 1;
-
-            Real log2_start = std::log2(start_value);
-            Real log2_stop = std::log2(stop_value);
-            // Use floating-point octaves to support fractional octaves
-            Real num_octaves = std::abs(log2_stop - log2_start);
-            int total_points = static_cast<int>(num_octaves * num_points_per_octave) + 1;
-
-            for (int i = 0; i < total_points; ++i) {
-                Real log2_val = log2_start + (log2_stop - log2_start) * i / (total_points - 1);
-                points.push_back(std::pow(2.0, log2_val));
+            const auto count = static_cast<std::size_t>(intervals);
+            points.reserve(count + 1);
+            points.push_back(start_value);
+            for (std::size_t i = 1; i < count; ++i) {
+                const Real log_value = log_start + (log_stop - log_start) * i / count;
+                points.push_back(std::pow(decades ? 10.0 : 2.0, log_value));
             }
-            return points;
+            if (count > 0) {
+                points.push_back(stop_value);
+            }
         }
 
         return points;
