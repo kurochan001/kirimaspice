@@ -143,6 +143,26 @@ TEST(MatrixTypesTest, SparseMatrixToCSC) {
     EXPECT_DOUBLE_EQ(values[5], 6.0);
 }
 
+// Rounding makes the order of duplicate stamps observable. A cancelled
+// coefficient still occupies a slot, even when it is the only one in a column.
+TEST(MatrixTypesTest, SparseMatrixToCSCPreservesStampOrderAndStructuralZeros) {
+    SparseMatrix mat;
+    mat.n_cols = 6;
+    for (int i = 0; i < 32; ++i) {
+        mat.add_entry(3, 2, 1e20);
+        mat.add_entry(1, 2, 1.0);
+        mat.add_entry(3, 2, -1e20);
+        mat.add_entry(3, 2, 1.0);
+    }
+    mat.add_entry(0, 4, 2.0);
+    mat.add_entry(0, 4, -2.0);
+
+    mat.to_csc(mat.cols, mat.rows, mat.values);
+    EXPECT_EQ(mat.cols, (std::vector<std::uint32_t>{0, 0, 0, 2, 2, 3, 3}));
+    EXPECT_EQ(mat.rows, (std::vector<std::uint32_t>{1, 3, 0}));
+    EXPECT_EQ(mat.values, (std::vector<Real>{32.0, 1.0, 0.0}));
+}
+
 // Test MNASystem resize
 TEST(MatrixTypesTest, MNASystemResize) {
     MNASystem mna;

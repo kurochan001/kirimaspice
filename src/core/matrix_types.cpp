@@ -5,7 +5,7 @@
 #include "kirimaspice/core/matrix_types.hpp"
 
 #include <algorithm>
-#include <map>
+#include <numeric>
 #include <stdexcept>
 #include <fmt/format.h>
 
@@ -33,67 +33,65 @@ void SparseMatrix::add_entry(std::uint32_t row, std::uint32_t col, Real value) {
     n_cols = std::max(n_cols, col + 1);
 }
 
+namespace {
+
+// Bucket the COO stamps by column. Within a column sort by row, retaining
+// insertion order for each coefficient so its floating-point sum is unchanged.
+template <class Matrix, class Value>
+void collect_columns(const Matrix& matrix, std::vector<std::uint32_t>& col_ptr,
+                     std::vector<std::uint32_t>& row_idx, std::vector<Value>& values_out) {
+    if (matrix.rows.size() != matrix.cols.size() || matrix.rows.size() != matrix.values.size()) {
+        throw std::runtime_error(fmt::format(
+            "SparseMatrix::to_csc: Inconsistent COO dimensions (rows={}, cols={}, values={})",
+            matrix.rows.size(), matrix.cols.size(), matrix.values.size()));
+    }
+
+    std::vector<std::size_t> column_ends(matrix.n_cols, 0);
+    for (const auto col : matrix.cols) {
+        ++column_ends.at(col);
+    }
+    std::exclusive_scan(column_ends.begin(), column_ends.end(), column_ends.begin(), std::size_t{0});
+    std::vector<std::size_t> order(matrix.values.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        order[column_ends[matrix.cols[i]]++] = i;
+    }
+
+    // Construct the output separately: callers can reuse the COO arrays for CSC.
+    std::vector<std::uint32_t> offsets(static_cast<std::size_t>(matrix.n_cols) + 1, 0);
+    std::vector<std::uint32_t> sorted_rows;
+    std::vector<Value> sums;
+    sorted_rows.reserve(order.size());
+    sums.reserve(order.size());
+    auto first = order.begin();
+    for (std::size_t col = 0; col < matrix.n_cols; ++col) {
+        const auto last = order.begin() + column_ends[col];
+        std::sort(first, last, [&](std::size_t a, std::size_t b) {
+            if (matrix.rows[a] == matrix.rows[b]) return a < b;
+            return matrix.rows[a] < matrix.rows[b];
+        });
+        while (first != last) {
+            const auto row = matrix.rows[*first];
+            Value sum{};
+            do {
+                sum += matrix.values[*first++];
+            } while (first != last && matrix.rows[*first] == row);
+            // A zero sum still belongs to the symbolic sparsity pattern.
+            sorted_rows.push_back(row);
+            sums.push_back(sum);
+        }
+        offsets[col + 1] = sorted_rows.size();
+    }
+    col_ptr.swap(offsets);
+    row_idx.swap(sorted_rows);
+    values_out.swap(sums);
+}
+
+}  // namespace
+
 void SparseMatrix::to_csc(std::vector<std::uint32_t>& col_ptr,
                           std::vector<std::uint32_t>& row_idx,
                           std::vector<Real>& values_out) const {
-    // Validate COO array consistency
-    if (rows.size() != cols.size() || rows.size() != values.size()) {
-        throw std::runtime_error(fmt::format(
-            "SparseMatrix::to_csc: Inconsistent COO dimensions (rows={}, cols={}, values={})",
-            rows.size(), cols.size(), values.size()));
-    }
-
-    // COO to CSC conversion
-    // Note: The map accumulation loop (lines 33-36) is inherently sequential
-    // due to std::map's red-black tree structure. Parallelizing it would require
-    // thread-local maps and merging, which adds complexity for limited benefit
-    // since to_csc() is called less frequently than zero().
-
-    // Create a map to accumulate values for duplicate (row, col) pairs
-    std::map<std::pair<std::uint32_t, std::uint32_t>, Real> entries;
-
-    for (std::size_t i = 0; i < values.size(); ++i) {
-        auto key = std::make_pair(rows[i], cols[i]);
-        entries[key] += values[i];
-    }
-
-    // Count entries per column (including zeros)
-    // IMPORTANT: Do NOT filter by numerical value here!
-    // The sparsity pattern must be fixed throughout Newton iterations,
-    // regardless of whether accumulated values happen to be zero.
-    std::vector<std::uint32_t> col_counts(n_cols, 0);
-    for (const auto& [key, val] : entries) {
-        col_counts[key.second]++;
-    }
-
-    // Build col_ptr (column pointers)
-    // Note: This is a prefix sum operation, which is inherently sequential
-    // Parallel prefix sum algorithms exist but add complexity for minimal benefit
-    col_ptr.resize(n_cols + 1);
-    col_ptr[0] = 0;
-    for (std::uint32_t j = 0; j < n_cols; ++j) {
-        col_ptr[j + 1] = col_ptr[j] + col_counts[j];
-    }
-
-    // Allocate output arrays
-    std::size_t total_nnz = col_ptr[n_cols];
-    row_idx.resize(total_nnz);
-    values_out.resize(total_nnz);
-
-    // Fill in row_idx and values_out in column-major order
-    // IMPORTANT: Include ALL entries, even if value is zero.
-    // This maintains fixed sparsity pattern required by KLU solver.
-    std::vector<std::uint32_t> col_offsets = col_ptr;
-    for (const auto& [key, val] : entries) {
-        std::uint32_t col = key.second;
-        std::uint32_t row = key.first;
-        std::uint32_t idx = col_offsets[col]++;
-        row_idx[idx] = row;
-        values_out[idx] = val;
-    }
-
-    // Note: padding is applied in reserve() for memory allocation
-    // to_csc() maintains exact size for API compatibility with existing code
+    collect_columns(*this, col_ptr, row_idx, values_out);
 }
 
 void SparseMatrix::reserve(std::size_t estimated_nnz) {
@@ -213,52 +211,7 @@ void ComplexSparseMatrix::add_entry(std::uint32_t row, std::uint32_t col, Comple
 void ComplexSparseMatrix::to_csc(std::vector<std::uint32_t>& col_ptr,
                                  std::vector<std::uint32_t>& row_idx,
                                  std::vector<Complex>& values_out) const {
-    // COO to CSC conversion (same notes as SparseMatrix)
-    // Map accumulation and prefix sum are kept sequential for simplicity
-
-    // Create a map to accumulate values for duplicate (row, col) pairs
-    std::map<std::pair<std::uint32_t, std::uint32_t>, Complex> entries;
-
-    for (std::size_t i = 0; i < values.size(); ++i) {
-        auto key = std::make_pair(rows[i], cols[i]);
-        entries[key] += values[i];
-    }
-
-    // Count entries per column (including zeros)
-    // IMPORTANT: Do NOT filter by numerical value here!
-    // The sparsity pattern must be fixed throughout Newton iterations,
-    // regardless of whether accumulated values happen to be zero.
-    std::vector<std::uint32_t> col_counts(n_cols, 0);
-    for (const auto& [key, val] : entries) {
-        col_counts[key.second]++;
-    }
-
-    // Build col_ptr (column pointers) - sequential prefix sum
-    col_ptr.resize(n_cols + 1);
-    col_ptr[0] = 0;
-    for (std::uint32_t j = 0; j < n_cols; ++j) {
-        col_ptr[j + 1] = col_ptr[j] + col_counts[j];
-    }
-
-    // Allocate output arrays
-    std::size_t total_nnz = col_ptr[n_cols];
-    row_idx.resize(total_nnz);
-    values_out.resize(total_nnz);
-
-    // Fill in row_idx and values_out in column-major order
-    // IMPORTANT: Include ALL entries, even if value is zero.
-    // This maintains fixed sparsity pattern required by KLU solver.
-    std::vector<std::uint32_t> col_offsets = col_ptr;
-    for (const auto& [key, val] : entries) {
-        std::uint32_t col = key.second;
-        std::uint32_t row = key.first;
-        std::uint32_t idx = col_offsets[col]++;
-        row_idx[idx] = row;
-        values_out[idx] = val;
-    }
-
-    // Note: padding is applied in reserve() for memory allocation
-    // to_csc() maintains exact size for API compatibility with existing code
+    collect_columns(*this, col_ptr, row_idx, values_out);
 }
 
 void ComplexSparseMatrix::reserve(std::size_t estimated_nnz) {

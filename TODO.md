@@ -67,7 +67,9 @@ Small items with a direct effect on netlists written for ngspice.
 ## 2. Analyses
 
 - [ ] **The transient's speed** (M). A ladder of 200 sections takes longer
-  than in ngspice-47; profile it first
+  than in ngspice-47. The first profile led to faster COO-to-CSC
+  conversion. The per-device KCL check and repeated symbolic analysis
+  remain candidates for further measurement
   ([analyses](KNOWN_ISSUES.md#analyses)).
 - [ ] **The adaptive time step** (L): make the library's adaptive path
   correct (BDF2 and BDF3 of fixed order on a circuit at rest, the first

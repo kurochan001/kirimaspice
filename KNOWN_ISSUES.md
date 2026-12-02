@@ -295,8 +295,20 @@ says otherwise.
 - **A transient takes longer than in ngspice-47.** A ladder of 200
   sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001
   points, took 2.1 s; ngspice-47 with `tmax` 1 ns, 10 024 points, took
-  0.36 to 0.40 s (macOS arm64, 2026-11-21). The cause is not
-  investigated.
+  0.36 to 0.40 s (macOS arm64, 2026-11-21).
+  A separate [reproducible ladder](tests/benchmarks/rc_ladder.py) has 202
+  unknowns (201 node voltages and one source current). A time profile at
+  `9158d05` showed work in the per-device KCL check, the conversion of
+  COO stamps to compressed sparse columns, and KLU's symbolic analysis.
+  Grouping the stamps by column reduced the median time from 2.27 to
+  1.82 s saving only the far end, and from 2.59 to 2.12 s saving all
+  signals. All 10 001 points were bit-for-bit identical to the previous
+  build. ngspice-47 took 0.29 and 0.35 s respectively for 10 015 points
+  (macOS arm64, Release, six timed runs per configuration, 2026-12-03).
+  To reproduce, run `python3 tests/benchmarks/rc_ladder.py > ladder.cir`
+  (add `--all-nodes` to the generator for all signals), then time
+  `build/kirimaspice ladder.cir --log-level error --raw-binary-out k.raw`
+  and `ngspice -n -b -r ng.raw ladder.cir`.
 - **Of the devices, only the diode (since `36d8f96`), the bipolar
   transistor and the JFET carry a GMIN across their junctions.** The GaN
   HEMT, the FinFET, the VDMOS and the IGBT have 10<sup>−12</sup> S between
