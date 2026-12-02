@@ -114,8 +114,8 @@ NoiseResult NoiseSolver::run(NodeId output_node, NodeId reference_node,
 
     std::uint32_t num_nodes = circuit_.num_nodes() - 1; // Exclude GND
     std::uint32_t num_branches = count_branch_devices();
-    if (output_node == 0 || output_node > num_nodes) {
-        spdlog::error("NoiseSolver: output node {} is not a node of the circuit", output_node);
+    if (output_node > num_nodes || reference_node > num_nodes) {
+        spdlog::error("NoiseSolver: invalid output node pair ({}, {})", output_node, reference_node);
         result.status = ConvergenceStatus::NUMERICAL_ERROR;
         return result;
     }
@@ -137,11 +137,11 @@ NoiseResult NoiseSolver::run(NodeId output_node, NodeId reference_node,
         // Solve adjoint system: Y^H × Λ = e_out
         // e_out has 1 at output node, 0 elsewhere
         ComplexDenseVector e_out(system.size(), Complex(0.0, 0.0));
-        if (output_node > 0 && output_node <= num_nodes) {
+        if (output_node != NODE_GND) {
             e_out[output_node - 1] = Complex(1.0, 0.0);
         }
-        if (reference_node > 0 && reference_node <= num_nodes) {
-            e_out[reference_node - 1] = Complex(-1.0, 0.0);
+        if (reference_node != NODE_GND) {
+            e_out[reference_node - 1] -= Complex(1.0, 0.0);
         }
 
         // Solve Y^H × Λ = e_out

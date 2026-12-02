@@ -675,7 +675,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             };
             const auto output = node_of(config.noise.output_node);
             const auto reference = node_of(config.noise.reference_node);
-            if (!output || !reference || *output == NODE_GND) {
+            if (!output || !reference) {
                 spdlog::error(".NOISE: V({},{}) names no node of the circuit", config.noise.output_node,
                               config.noise.reference_node);
                 return kExitAnalysisFailed;

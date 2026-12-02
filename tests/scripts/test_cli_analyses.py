@@ -467,6 +467,18 @@ class CliAnalyses(unittest.TestCase):
         self.assertAlmostEqual(float(totals["onoise_total"].split()[0]) / 2.731159e-07, 1.0, places=5)
         self.assertAlmostEqual(float(totals["inoise_total"].split()[0]) / 5.462318e-07, 1.0, places=5)
 
+    def test_differential_noise_is_independent_of_terminal_order(self):
+        spectra = []
+        for output in ("out,0", "0,out", "out,out"):
+            result, _ = self.run_deck("t\nV1 in 0 DC 0 AC 1\nR1 in out 1k\nR2 out 0 1k\n"
+                                      f".noise v({output}) V1 lin 1 1k 1k\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            line = result.stdout.split("=== Noise Analysis ===\n")[1].splitlines()[1]
+            spectra.append([float(x) for x in line.split()[1:]])
+        self.assertGreater(spectra[0][0], 0.0)
+        self.assertEqual(spectra[1], spectra[0])
+        self.assertEqual(spectra[2], [0.0, 0.0])
+
     def test_directive_the_program_does_not_run_is_named(self):
         result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.OPTIMIZE COBYLA OBJECTIVE=v(in) MAX PARAM=R1.resistance:1k:100:10k\n"
                                       ".op\n.end\n")
