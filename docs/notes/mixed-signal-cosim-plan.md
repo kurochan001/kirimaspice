@@ -14,7 +14,16 @@ identical digital transitions on a 1 ps grid in kirimasim 0.4.0
 oscillator and three-bit SAR ADC. Both hosts support the six callbacks
 and operations listed below, including ending the run with `vpiFinish`.
 The time-zero implementation iterates in the writable phase with a limit
-of 64 operating-point solves. M4 and M5 remain open.
+of 64 operating-point solves. In M4, native FST doubles for the RC circuit
+matched the C session at all 11 committed times, including two early input
+changes. A separate run stopped between analog points and recorded the final
+voltage. Surfer 0.7.0 loaded the two voltages and digital marker together.
+M5 adds a real-valued drive for a constant independent voltage source. A
+three-level input drove an RC circuit within 3.51 µV of its analytic
+response. A bidirectional GPIO used the digital output enable to separate
+the drive from the analog readback. After release, its RC pull-up reached
+the Schmitt threshold at 2,687,008 ps in both hosts (analytic 2,687,006.74
+ps). Both tests used a 1 ps reporting tick.
 
 ## Contents
 
