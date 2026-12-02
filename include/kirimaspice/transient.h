@@ -66,6 +66,31 @@ typedef int (*kirimaspice_initial_input_reader)(void* context, const char* name,
 kirimaspice_status kirimaspice_transient_begin_file_with_reader(const char* path,
     kirimaspice_initial_input_reader reader, void* context, kirimaspice_transient** out, kirimaspice_error* error);
 
+typedef struct kirimaspice_source_voltage {
+    const char* source;
+    double volts;
+} kirimaspice_source_voltage;
+
+/* Zero-initialize this struct before setting the desired initial inputs.
+   Explicit digital values override the reader. All values are consumed
+   before the operating point, on the caller's thread. */
+typedef struct kirimaspice_session_inputs {
+    const kirimaspice_drive* digital;
+    size_t digital_count;
+    kirimaspice_initial_input_reader read_digital;
+    void* context;
+    const kirimaspice_source_voltage* voltages;
+    size_t voltage_count;
+} kirimaspice_session_inputs;
+kirimaspice_status kirimaspice_transient_begin_configured(const char* netlist,
+    const kirimaspice_session_inputs* inputs, kirimaspice_transient** out, kirimaspice_error* error);
+kirimaspice_status kirimaspice_transient_begin_file_configured(const char* path,
+    const kirimaspice_session_inputs* inputs, kirimaspice_transient** out, kirimaspice_error* error);
+/* At a committed point, set a constant independent voltage source in volts.
+   The next integration step sees the change. */
+kirimaspice_status kirimaspice_transient_drive_voltage(kirimaspice_transient* session, const char* source,
+                                                      double volts, kirimaspice_error* error);
+
 /* Names are available by index until NULL. Read a tentative A/D sample by output index.
    Apply its transport delay after commit. Drive a D/A at a committed point. */
 const char* kirimaspice_transient_input_name(const kirimaspice_transient* session, size_t index);

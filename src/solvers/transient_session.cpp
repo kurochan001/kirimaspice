@@ -35,6 +35,11 @@ struct TransientSession::Impl {
     std::vector<std::string> nodes, branches, inputs, outputs;
     std::vector<devices::DacBridge*> dac;
     std::vector<const devices::AdcBridge*> adc;
+    struct DrivenSource {
+        devices::VoltageSource* source;
+        devices::VoltageSource::DcSetting original;
+    };
+    std::vector<DrivenSource> voltage_sources;
     Real tolerance = std::numeric_limits<Real>::infinity();
     Position current;
     ConvergenceStatus status = ConvergenceStatus::SUCCESS;
@@ -42,6 +47,7 @@ struct TransientSession::Impl {
 
     ~Impl() {
         if (solver) solver->set_device_time(std::nullopt);
+        for (auto& entry : voltage_sources) entry.source->restore_dc_setting(entry.original);
     }
 
     Real voltage(NodeId node) const {
@@ -87,9 +93,23 @@ struct TransientSession::Impl {
         for (const auto& drive : drives) apply_drive(drive.signal, drive.value, true);
     }
 
+    void apply_voltage(std::string_view name, Real volts) {
+        if (!std::isfinite(volts)) throw std::invalid_argument("source voltage must be finite");
+        for (const auto& entry : voltage_sources) {
+            auto* source = entry.source;
+            if (!util::equals_icase(source->name(), name)) continue;
+            if (source->dc_value() != volts) {
+                source->set_dc_value(volts);
+                if (solver) solver->history_count_ = 0;
+            }
+            return;
+        }
+        throw std::invalid_argument("a constant independent voltage source is required: " + std::string(name));
+    }
+
     void begin(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
                Real first, Real end, Real timestep, std::span<const DigitalDrive> drives,
-               const InitialInputReader& read_input = {}) {
+               const InitialInputReader& read_input, std::span<const SourceVoltage> voltages) {
         if (config.transient.use_adaptive_timestep) {
             throw std::invalid_argument("a session requires fixed-step integration");
         }
@@ -101,7 +121,13 @@ struct TransientSession::Impl {
         dt = timestep;
         nodes = circuit.get_node_names();
         nodes.erase(nodes.begin());  // MNA omits ground
-        for (const auto& source : circuit.get_voltage_sources()) branches.push_back(source->name());
+        for (const auto& device : circuit.get_voltage_sources()) {
+            branches.push_back(device->name());
+            auto* source = dynamic_cast<devices::VoltageSource*>(device.get());
+            if (source && !source->waveform() && !dynamic_cast<devices::DacBridge*>(source))
+                voltage_sources.push_back({source, source->dc_setting()});
+        }
+        for (const auto& drive : voltages) apply_voltage(drive.source, drive.volts);
 
         bind_ports(circuit, drives, read_input);
         solver = std::make_unique<TransientSolver>(circuit, config, SolverExecution{});
@@ -231,6 +257,9 @@ struct TransientSession::Impl {
 
 TransientSession::TransientSession(parser::NetlistParseResult input, std::span<const DigitalDrive> drives,
                                    const InitialInputReader& read_input)
+    : TransientSession(std::move(input), drives, read_input, {}) {}
+TransientSession::TransientSession(parser::NetlistParseResult input, std::span<const DigitalDrive> drives,
+                                   const InitialInputReader& read_input, std::span<const SourceVoltage> voltages)
     : impl_(std::make_unique<Impl>()) {
     impl_->owned = std::move(input);
     auto& [circuit, config] = impl_->owned;
@@ -246,13 +275,17 @@ TransientSession::TransientSession(parser::NetlistParseResult input, std::span<c
     circuit->set_simulation_config(&config);
     circuit->expand_all_subcircuits();
     impl_->begin(*circuit, config, tran.start_time, tran.end_time,
-                 std::min(tran.initial_step, tran.max_step), drives, read_input);
+                 std::min(tran.initial_step, tran.max_step), drives, read_input, voltages);
 }
 
 TransientSession::TransientSession(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
                                    Real first, Real stop, Real timestep, std::span<const DigitalDrive> drives)
+    : TransientSession(circuit, config, first, stop, timestep, drives, {}) {}
+TransientSession::TransientSession(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                                   Real first, Real stop, Real timestep, std::span<const DigitalDrive> drives,
+                                   std::span<const SourceVoltage> voltages)
     : impl_(std::make_unique<Impl>()) {
-    impl_->begin(circuit, config, first, stop, timestep, drives);
+    impl_->begin(circuit, config, first, stop, timestep, drives, {}, voltages);
 }
 TransientSession::~TransientSession() = default;
 
@@ -265,6 +298,10 @@ void TransientSession::rollback() { impl_->rollback(); }
 void TransientSession::drive(std::string_view signal, devices::Logic value) {
     if (impl_->final) throw std::logic_error("commit or roll back the analog point before driving an input");
     impl_->apply_drive(signal, value, false);
+}
+void TransientSession::drive_voltage(std::string_view source, Real volts) {
+    if (impl_->final) throw std::logic_error("commit or roll back the analog point before driving a source");
+    impl_->apply_voltage(source, volts);
 }
 const std::vector<std::string>& TransientSession::input_names() const { return impl_->inputs; }
 const std::vector<std::string>& TransientSession::output_names() const { return impl_->outputs; }

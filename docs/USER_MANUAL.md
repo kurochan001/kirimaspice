@@ -87,6 +87,17 @@ history. Copy any waveform arrays you need to retain before advancing or
 rolling back. End each session when finished. The
 [C test](../tests/unit/test_transient_c.c) shows the complete call sequence.
 
+A host can set the DC value of an independent voltage source in the initial
+operating point, then change its voltage at a committed time. Supply the
+source name and volts as `kirimaspice_source_voltage` entries in a
+zero-initialized `kirimaspice_session_inputs`, then pass it to
+`kirimaspice_transient_begin_configured` (text) or
+`kirimaspice_transient_begin_file_configured` (file). Call
+`kirimaspice_transient_drive_voltage` for subsequent changes. Values are
+held between changes. The first step after a change restarts integration
+history. A source with its own transient waveform cannot also take a host
+voltage.
+
 ## Run your first simulation
 
 The repository has a small voltage divider in

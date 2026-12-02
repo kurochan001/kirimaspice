@@ -57,5 +57,20 @@ int main(void) {
     CHECK(kirimaspice_transient_sample(s, 0, &sample) == KIRIMASPICE_OK && sample.value == KIRIMASPICE_LOGIC_0);
     kirimaspice_transient_end(s);
     kirimaspice_transient_end(NULL);
+    const char* divider = "C voltage drive\nV1 in 0 9\nR1 in out 1k\nR2 out 0 1k\n.tran 1n 4n\n.end\n";
+    kirimaspice_source_voltage bias = {"v1", 3.5};
+    kirimaspice_session_inputs inputs = {0};
+    inputs.voltages = &bias;
+    inputs.voltage_count = 1;
+    CHECK(kirimaspice_transient_begin_configured(divider, &inputs, &s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_point(s, &point) == KIRIMASPICE_OK && point.node_voltages[1] == 1.75);
+    CHECK(kirimaspice_transient_drive_voltage(s, "V1", -1.0, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, 1e-9, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_point(s, &point) == KIRIMASPICE_OK && point.node_voltages[1] == -.5);
+    CHECK(kirimaspice_transient_drive_voltage(s, "V1", 0, &error) == KIRIMASPICE_INVALID_STATE);
+    kirimaspice_transient_end(s);
+    inputs.voltages = NULL;
+    CHECK(kirimaspice_transient_begin_configured(divider, &inputs, &s, &error) == KIRIMASPICE_INVALID_ARGUMENT);
+    CHECK(!s);
     return 0;
 }

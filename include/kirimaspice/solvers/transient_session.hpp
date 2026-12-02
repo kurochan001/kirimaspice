@@ -27,6 +27,11 @@ struct DigitalDrive {
     devices::Logic value;
 };
 
+struct SourceVoltage {
+    std::string_view source;
+    Real volts;
+};
+
 struct DigitalSample {
     devices::Logic value = devices::Logic::x;
     Real time = 0.0;   ///< Most recent crossing, or the initial point.
@@ -42,10 +47,15 @@ public:
     using InitialInputReader = std::function<devices::Logic(const std::string&)>;
     explicit TransientSession(parser::NetlistParseResult netlist, std::span<const DigitalDrive> inputs = {},
                               const InitialInputReader& read_input = {});
+    TransientSession(parser::NetlistParseResult netlist, std::span<const DigitalDrive> inputs,
+                     const InitialInputReader& read_input, std::span<const SourceVoltage> voltages);
     /// Use an already expanded circuit, as for TransientSolver::solve. The
     /// caller keeps it alive and reserves its devices for this session.
     TransientSession(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
                      Real first, Real stop, Real timestep, std::span<const DigitalDrive> inputs = {});
+    TransientSession(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                     Real first, Real stop, Real timestep, std::span<const DigitalDrive> inputs,
+                     std::span<const SourceVoltage> voltages);
     ~TransientSession();
     TransientSession(const TransientSession&) = delete;
     TransientSession& operator=(const TransientSession&) = delete;
@@ -60,6 +70,9 @@ public:
     /// Initial D/A values supplied to the constructor apply to the operating
     /// point (omitted inputs start at X). Later changes start at a final point.
     void drive(std::string_view signal, devices::Logic value);
+    /// Override a constant independent voltage source at a committed point.
+    /// The original DC setting is restored when a borrowed session ends.
+    void drive_voltage(std::string_view source, Real volts);
     const std::vector<std::string>& input_names() const;
     const std::vector<std::string>& output_names() const;
     const DigitalSample& sample(std::size_t output) const;

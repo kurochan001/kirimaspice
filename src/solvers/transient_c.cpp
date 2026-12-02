@@ -51,30 +51,37 @@ Logic logic(kirimaspice_logic value) {
     }
 }
 
-kirimaspice_status begin(const char* input, bool file, const kirimaspice_drive* inputs, size_t count,
-                        kirimaspice_transient** out, kirimaspice_error* error,
-                        kirimaspice_initial_input_reader reader = nullptr, void* context = nullptr) {
+kirimaspice_status begin(const char* input, bool file, const kirimaspice_session_inputs& initial,
+                        kirimaspice_transient** out, kirimaspice_error* error) {
     if (out) *out = nullptr;
-    if (!input || !out || (count && !inputs)) return report(error, KIRIMASPICE_INVALID_ARGUMENT, "missing input or output handle");
+    if (!input || !out || (initial.digital_count && !initial.digital) || (initial.voltage_count && !initial.voltages))
+        return report(error, KIRIMASPICE_INVALID_ARGUMENT, "missing input or output handle");
     return checked(error, [&] {
         std::vector<kirimaspice::solvers::DigitalDrive> drives;
-        for (size_t i = 0; i < count; ++i) {
-            if (!inputs[i].signal) throw std::invalid_argument("missing digital signal name");
-            drives.push_back({inputs[i].signal, logic(inputs[i].value)});
+        for (size_t i = 0; i < initial.digital_count; ++i) {
+            const auto& drive = initial.digital[i];
+            if (!drive.signal) throw std::invalid_argument("missing digital signal name");
+            drives.push_back({drive.signal, logic(drive.value)});
+        }
+        std::vector<kirimaspice::solvers::SourceVoltage> voltages;
+        for (size_t i = 0; i < initial.voltage_count; ++i) {
+            const auto& drive = initial.voltages[i];
+            if (!drive.source) throw std::invalid_argument("missing voltage source name");
+            voltages.push_back({drive.source, drive.volts});
         }
         NetlistParser parser;
         try {
             auto deck = file ? parser.parse_file(input) : parser.parse_string(input);
             TransientSession::InitialInputReader read_input;
-            if (reader) {
-                read_input = [=](const std::string& name) {
+            if (initial.read_digital) {
+                read_input = [&initial](const std::string& name) {
                     kirimaspice_logic value = KIRIMASPICE_LOGIC_X;
-                    if (reader(context, name.c_str(), &value) != 0)
+                    if (initial.read_digital(initial.context, name.c_str(), &value) != 0)
                         throw std::invalid_argument("could not resolve D/A input: " + name);
                     return logic(value);
                 };
             }
-            *out = new kirimaspice_transient{TransientSession(std::move(deck), drives, read_input)};
+            *out = new kirimaspice_transient{TransientSession(std::move(deck), drives, read_input, voltages)};
         } catch (const kirimaspice::solvers::TransientInitializationError&) {
             throw;
         } catch (const std::runtime_error& e) {
@@ -87,18 +94,18 @@ kirimaspice_status begin(const char* input, bool file, const kirimaspice_drive* 
 } // namespace
 
 kirimaspice_status kirimaspice_transient_begin(const char* netlist, kirimaspice_transient** out, kirimaspice_error* error) {
-    return begin(netlist, false, nullptr, 0, out, error);
+    return begin(netlist, false, {}, out, error);
 }
 kirimaspice_status kirimaspice_transient_begin_file(const char* path, kirimaspice_transient** out, kirimaspice_error* error) {
-    return begin(path, true, nullptr, 0, out, error);
+    return begin(path, true, {}, out, error);
 }
 kirimaspice_status kirimaspice_transient_begin_with_inputs(const char* netlist, const kirimaspice_drive* inputs,
         size_t count, kirimaspice_transient** out, kirimaspice_error* error) {
-    return begin(netlist, false, inputs, count, out, error);
+    return begin(netlist, false, {inputs, count, nullptr, nullptr, nullptr, 0}, out, error);
 }
 kirimaspice_status kirimaspice_transient_begin_file_with_inputs(const char* path, const kirimaspice_drive* inputs,
         size_t count, kirimaspice_transient** out, kirimaspice_error* error) {
-    return begin(path, true, inputs, count, out, error);
+    return begin(path, true, {inputs, count, nullptr, nullptr, nullptr, 0}, out, error);
 }
 kirimaspice_status kirimaspice_transient_begin_file_with_reader(const char* path,
         kirimaspice_initial_input_reader reader, void* context, kirimaspice_transient** out, kirimaspice_error* error) {
@@ -106,7 +113,20 @@ kirimaspice_status kirimaspice_transient_begin_file_with_reader(const char* path
         if (out) *out = nullptr;
         return report(error, KIRIMASPICE_INVALID_ARGUMENT, "missing initial input reader");
     }
-    return begin(path, true, nullptr, 0, out, error, reader, context);
+    return begin(path, true, {nullptr, 0, reader, context, nullptr, 0}, out, error);
+}
+kirimaspice_status kirimaspice_transient_begin_configured(const char* netlist, const kirimaspice_session_inputs* inputs,
+        kirimaspice_transient** out, kirimaspice_error* error) {
+    return begin(netlist, false, inputs ? *inputs : kirimaspice_session_inputs{}, out, error);
+}
+kirimaspice_status kirimaspice_transient_begin_file_configured(const char* path, const kirimaspice_session_inputs* inputs,
+        kirimaspice_transient** out, kirimaspice_error* error) {
+    return begin(path, true, inputs ? *inputs : kirimaspice_session_inputs{}, out, error);
+}
+kirimaspice_status kirimaspice_transient_drive_voltage(kirimaspice_transient* s, const char* source, double volts,
+                                                      kirimaspice_error* error) {
+    if (!s || !source) return report(error, KIRIMASPICE_INVALID_ARGUMENT, "missing session or voltage source");
+    return checked(error, [&] { s->session.drive_voltage(source, volts); return KIRIMASPICE_OK; });
 }
 const char* kirimaspice_transient_input_name(const kirimaspice_transient* s, size_t index) {
     return s && index < s->session.input_names().size() ? s->session.input_names()[index].c_str() : nullptr;

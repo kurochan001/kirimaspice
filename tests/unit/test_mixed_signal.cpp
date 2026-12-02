@@ -133,6 +133,36 @@ TEST(MixedSignal, FailedFanoutDriveLeavesEveryChannelAtItsOriginalLevel) {
     EXPECT_EQ(voltage(s, "q"), 0.0);
 }
 
+TEST(MixedSignal, HostVoltageStartsInTheOperatingPointAndSurvivesRollback) {
+    parser::NetlistParser parser;
+    auto p = parser.parse_string("host voltage\nVbias vin 0 4\nR1 vin cap 1k\nC1 cap 0 1n\n"
+                                 "Vpulse bp 0 PULSE(0 1 1u 1n 1n 1u 4u)\nRp bp 0 1k\n.tran 1n 2u\n.end\n");
+    const auto writable = std::dynamic_pointer_cast<devices::VoltageSource>(p.circuit->get_device("Vbias"));
+    ASSERT_TRUE(writable);
+    const SourceVoltage initial{"vbias", 1.0};
+    {
+        TransientSession s(*p.circuit, p.config, 0, 2e-6, 1e-9, {}, std::span(&initial, 1));
+        EXPECT_DOUBLE_EQ(voltage(s, "cap"), 1.0);
+        s.drive_voltage("VBIAS", 2.0);
+        ASSERT_NO_FATAL_FAILURE(reach(s, 100e-9));
+        EXPECT_NEAR(voltage(s, "cap"), 2.0 - std::exp(-.1), 1e-6);
+        const Real first = voltage(s, "cap");
+        EXPECT_THROW(s.drive_voltage("Vbias", -1.0), std::logic_error);
+        s.rollback();
+        EXPECT_EQ(s.point().time, 0);
+        ASSERT_NO_FATAL_FAILURE(reach(s, 100e-9));
+        EXPECT_EQ(voltage(s, "cap"), first);
+        s.commit();
+        EXPECT_THROW(s.drive_voltage("Vpulse", 0), std::invalid_argument);
+        EXPECT_THROW(s.drive_voltage("R1", 1), std::invalid_argument);
+        EXPECT_THROW(s.drive_voltage("Vbias", std::numeric_limits<Real>::infinity()), std::invalid_argument);
+    }
+    EXPECT_EQ(writable->dc_value(), 4.0);
+    const std::array<SourceVoltage, 2> invalid{{initial, {"R1", 0.0}}};
+    EXPECT_THROW(TransientSession(*p.circuit, p.config, 0, 2e-6, 1e-9, {}, invalid), std::invalid_argument);
+    EXPECT_EQ(writable->dc_value(), 4.0);
+}
+
 TEST(MixedSignal, Ngspice47DefaultsAndSchmittThresholds) {
     const DeviceType type = DeviceType::ADC_BRIDGE;
     devices::AdcBridge defaults(0, "a", 1, "q", ModelDefinition{"m", type, {}, {}});

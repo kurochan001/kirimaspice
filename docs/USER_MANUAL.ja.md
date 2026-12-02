@@ -77,6 +77,15 @@ cmake --install build --prefix "$PWD/install" --component transient-api
 波形配列を後で使う場合は、次に進む前や巻き戻す前にコピーしてください。
 最後に `end` でセッションを解放します。[C のテスト](../tests/unit/test_transient_c.c) に呼び出しの全例があります。
 
+ホストは独立電圧源の初期 DC 電圧を指定でき、各確定時刻で電圧を更新できます。
+初期値は電源名と電圧（V）の組 `kirimaspice_source_voltage` を、ゼロ初期化した
+`kirimaspice_session_inputs` に設定します。ネットリスト文字列は
+`kirimaspice_transient_begin_configured`、ファイルは
+`kirimaspice_transient_begin_file_configured` に渡します。その後の変更には
+`kirimaspice_transient_drive_voltage` を使います。電圧は次の変更まで保持され、
+変更直後のステップで積分履歴を再開します。独自の過渡波形を持つ電源に
+ホスト電圧を重ねて指定することはできません。
+
 ## 最初のシミュレーション
 
 リポジトリの `examples/test_simple_divider.sp` に、小さな分圧回路があります。
