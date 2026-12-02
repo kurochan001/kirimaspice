@@ -19,24 +19,28 @@ kirimaspice は、開発初期のオープンソースの SPICE 回路シミュ�
 
 ## 現状
 
-2026-11-23 にコミット `6b334da` で `python3 tools/local_ci.py` を実行し、すべての検査に合格しました。
-環境は macOS 27.2.1（arm64）、GCC 16.2.0、CMake 4.4.4、SuiteSparse 7.6.1 です。
+2026-12-03 にコミット `9b1e259` で `python3 tools/local_ci.py` を実行し、すべての検査に合格しました。
+環境は macOS 27.2.1（arm64）、GCC 16.2.0、CMake 4.4.4、SuiteSparse 7.7.0 です。
 ngspice-47 を実行して結果を照合するテストも含みます。
 
 | macOS での CTest の結果 | 件数 |
 | --- | ---: |
-| 登録 | 1505 |
-| 合格 | 1505 |
+| 登録 | 1667 |
+| 合格 | 1667 |
 | 失敗 | 0 |
 | スキップ | 0 |
 | 無効 | 0 |
 
-ダイオードと BJT のテスト 6 件は、プロジェクトのモデルカードを使って実行できます。
-BSIM4 の 3 段インバータのテストも通常実行の対象です。ngspice-47 との波形の最大誤差は
-2.51 mV で、許容値は 50 mV です。
+ダイオードと BJT のテスト 6 件は、プロジェクトのモデルカードを使います。BSIM4 の 3 段インバータのテストは、
+各段の出力を同梱の ngspice-47 の波形と照合します。許容誤差は 50 mV です。
+[測定した誤差と既知の問題](KNOWN_ISSUES.ja.md#テスト)
 
-コミット `8e748f7` では、Ubuntu 24.04 の GCC・Clang によるビルドとテスト、
-リポジトリの履歴検査に合格しました。[この版の CI 結果](https://github.com/kurochan001/kirimaspice/actions/runs/45192220562) · [既知の問題](KNOWN_ISSUES.ja.md)
+C++ API と C API では、呼び出し側が固定ステップの過渡解析を進め、計算点を確定し、確定した点に戻せます。
+混合信号のテストでは、実数値による電圧源の駆動、双方向 GPIO、アナログとデジタルの波形の同一 FST への記録を検証しました。
+[組み込み手順](docs/USER_MANUAL.ja.md#過渡解析を別のプログラムから使う) · [混合信号の検証結果](docs/notes/mixed-signal-cosim-plan.ja.md)
+
+Ubuntu 24.04 の CI は GCC と Clang でビルドとテストを行い、リポジトリの履歴も検査します。
+[この版の CI 結果](https://github.com/kurochan001/kirimaspice/actions/runs/46995571100)
 
 ## 扱えるもの
 

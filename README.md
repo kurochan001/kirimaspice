@@ -21,24 +21,30 @@ tests and the review, under the [AI policy](docs/spec/AI_POLICY.md).
 
 ## Status
 
-On 2026-11-23, `python3 tools/local_ci.py` passed at commit `6b334da` on
-macOS 27.2.1 (arm64) with GCC 16.2.0, CMake 4.4.4 and SuiteSparse 7.6.1.
-The run included the live comparison with ngspice-47.
+On 2026-12-03, `python3 tools/local_ci.py` passed at `9b1e259` on macOS
+27.2.1 (arm64) with GCC 16.2.0, CMake 4.4.4 and SuiteSparse 7.7.0.
+The run included live comparisons with ngspice-47.
 
 | CTest tests on macOS | Count |
 | --- | ---: |
-| Registered | 1505 |
-| Passed | 1505 |
+| Registered | 1667 |
+| Passed | 1667 |
 | Failed | 0 |
 | Skipped | 0 |
 | Disabled | 0 |
 
-The six diode and BJT tests now use the project's own model cards.
-The three-stage BSIM4 inverter test runs in the default suite. Its largest
-waveform error against ngspice-47 was 2.51 mV (limit 50 mV).
+The six diode and BJT tests run with the project's own model cards. The
+three-stage BSIM4 inverter test checks all three outputs against the stored
+ngspice-47 waveforms with a 50 mV limit.
+[Reference errors and known issues](KNOWN_ISSUES.md#tests)
 
-On Ubuntu 24.04, the GCC and Clang builds and the repository history check
-passed at `8e748f7`. [CI run for `8e748f7`](https://github.com/kurochan001/kirimaspice/actions/runs/45192220562) · [Known issues](KNOWN_ISSUES.md)
+The C++ and C APIs let a host advance a fixed-step transient, commit a
+point or roll back to it. Mixed-signal tests cover real-valued voltage
+drives, bidirectional GPIO and analog and digital signals in one FST file.
+[Embedding guide](docs/USER_MANUAL.md#embed-a-transient-session) · [Mixed-signal results](docs/notes/mixed-signal-cosim-plan.md)
+
+The Ubuntu 24.04 workflow checks GCC, Clang and the repository history.
+[CI for `9b1e259`](https://github.com/kurochan001/kirimaspice/actions/runs/46995571100)
 
 ## What it handles
 

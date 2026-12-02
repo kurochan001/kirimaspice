@@ -7,7 +7,7 @@
 
 ## テスト
 
-`6b334da` の macOS では 1505 件すべてが合格しました。`ManufacturerModels.*` と
+macOS のテスト件数は [README の現状](README.ja.md#現状) に掲載しています。`ManufacturerModels.*` と
 `BJTModelTest.SimpleCommonEmitter` の計 6 件は、[tests/models](tests/models) にあるダイオードと
 NPN のテスト用モデルカードを使います。既知の失敗の一覧に登録されたテストはありません。
 

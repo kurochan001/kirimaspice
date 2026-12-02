@@ -8,7 +8,7 @@ and SuiteSparse 7.6.1 unless an entry says otherwise.
 
 ## Tests
 
-At `6b334da` the macOS run passed all 1505 tests. The five
+The [README status](README.md#status) gives the macOS test totals. The five
 `ManufacturerModels.*` tests and `BJTModelTest.SimpleCommonEmitter`
 use the diode and NPN example cards in [tests/models](tests/models).
 The known-failure list is empty.
