@@ -137,6 +137,12 @@ private:
     // The last stamp was the operating point's: the history is its steady
     // state (accept_solution)
     mutable bool last_stamp_was_dc_ = false;
+    Checkpoint checkpoint() override {
+        // The next trial saves its own rejection history before stamping.
+        return checkpoint_fields(history_, current_time_, last_timestep_,
+                                 last_stamp_was_first_stage_, last_stamp_was_dc_);
+    }
+
     void save_state() override;
     void restore_state() override;
     void reset_state() override;

@@ -104,11 +104,10 @@ void MutualInductance::stamp_transient(MNASystem& mna,
     Real L1 = ind1->inductance();
     Real L2 = ind2->inductance();
     Real M = mutual_inductance();
-    static bool debug_once = true;
-    if (debug_once) {
+    if (debug_once_) {
         spdlog::info("MutualInductance {} first stamp: L1={:.3e}, L2={:.3e}, M={:.3e}",
                      name(), L1, L2, M);
-        debug_once = false;
+        debug_once_ = false;
     }
 
     // The method's step for coupled inductors, L dI/dt = V with the

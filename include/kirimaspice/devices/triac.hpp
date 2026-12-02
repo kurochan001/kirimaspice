@@ -115,6 +115,8 @@ public:
     // The latches, which the stamps of a Newton iteration set and clear, and
     // what accept_solution keeps: a time step that is given up leaves them
     // as they were when it began
+    Checkpoint checkpoint() override { return checkpoint_fields(*this); }
+
     void save_state() override {
         saved_ = {latched_pos_, latched_neg_, imt_prev_, first_accept_};
     }

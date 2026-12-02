@@ -20,7 +20,16 @@ enum class SolverBackend {
     // KLU_SUN,        // SUNDIALS KLU adapter (later)
 };
 
-/// Choose backend via priority: ENV -> build default (KLU)
+/// Settings captured before the first stamp. Embedded sessions use KLU on
+/// the caller's thread and never consult process-wide CLI or debug settings.
+struct SolverExecution {
+    SolverBackend backend = SolverBackend::KLU;
+    bool parallel_stamping = false;
+    bool dump_dc_system = false;
+};
+SolverExecution default_solver_execution();
+
+/// Choose the configured backend for a standalone solver.
 SolverBackend choose_backend();
 
 /// Create a solver instance for the given backend

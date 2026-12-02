@@ -142,15 +142,14 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
     const Real id_eq = ids - gm * vgs - gds * vds - gmb * vbs;
 
     // DEBUG: Log BSIM4 operating point values
-    thread_local static int log_count = 0;
-    if (log_count < 20) {
-        spdlog::debug("{} eval [call {}]:", polarity_name(), log_count);
+    if (log_count_ < 20) {
+        spdlog::debug("{} eval [call {}]:", polarity_name(), log_count_);
         spdlog::debug("  Terminal voltages: vgs={:.6f}, vds={:.6f}, vbs={:.6f}", vgs, vds, vbs);
         spdlog::debug("  Node voltages: vd={:.6f}, vg={:.6f}, vs={:.6f}, vb={:.6f}", vd, vg, vs, vb);
         spdlog::debug("  DC current: ids={:.6e} A", ids);
         spdlog::debug("  Transconductances: gm={:.6e} S, gds={:.6e} S, gmb={:.6e} S", gm, gds, gmb);
         spdlog::debug("  Equivalent current: id_eq={:.6e} A", id_eq);
-        log_count++;
+        log_count_++;
     }
 
     const int nd_idx = node_index(drain_);

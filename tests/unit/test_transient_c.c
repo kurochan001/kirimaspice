@@ -1,0 +1,61 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#include "kirimaspice/transient.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s\n", __LINE__, #x); return 1; } } while (0)
+
+int main(void) {
+    const char* deck = "RC\nV1 in 0 1\nR1 in out 1k\nC1 out 0 1u\n.tran 100u 1m uic\n.end\n";
+    kirimaspice_transient* s = NULL;
+    kirimaspice_error error;
+    kirimaspice_point point;
+    double stop = 0;
+    CHECK(kirimaspice_transient_begin(NULL, &s, &error) == KIRIMASPICE_INVALID_ARGUMENT);
+    CHECK(!s && error.message[0]);
+    CHECK(kirimaspice_transient_begin("missing analysis\nR1 a 0 1k\n.end\n", &s, &error) != KIRIMASPICE_OK);
+    CHECK(!s && error.message[0]);
+    CHECK(kirimaspice_transient_begin(deck, &s, &error) == KIRIMASPICE_OK);
+    CHECK(s && !error.message[0]);
+    CHECK(kirimaspice_transient_stop_time(s, &stop) == KIRIMASPICE_OK && stop == 1e-3);
+    CHECK(kirimaspice_transient_point(s, &point) == KIRIMASPICE_OK);
+    CHECK(point.time == 0 && point.node_count == 2 && point.branch_count == 1);
+    CHECK(strcmp(kirimaspice_transient_node_name(s, 1), "out") == 0);
+    CHECK(kirimaspice_transient_branch_name(s, 0) && !kirimaspice_transient_node_name(s, 2));
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_point(s, &point) == KIRIMASPICE_OK);
+    CHECK(point.node_voltages[1] > 0.09090 && point.node_voltages[1] < 0.09092);
+    CHECK(point.branch_currents[0] < 0);
+    const double first = point.time;
+    CHECK(kirimaspice_transient_commit(s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_rollback(s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_point(s, &point) == KIRIMASPICE_OK && point.time == first);
+    CHECK(kirimaspice_transient_advance(s, -1, &error) == KIRIMASPICE_INVALID_ARGUMENT && error.message[0]);
+    kirimaspice_transient_end(s);
+    const char* mixed = "C bridges\nA1 [d] [v] dac\nA2 [v] [q] adc\nR1 v 0 1k\n"
+        ".model dac dac_bridge(t_rise=1n)\n.model adc adc_bridge(in_low=.2 in_high=.8)\n.tran .1n 2n\n.end\n";
+    const kirimaspice_drive initial = {"d", KIRIMASPICE_LOGIC_0};
+    CHECK(kirimaspice_transient_begin_with_inputs(mixed, &initial, 1, &s, &error) == KIRIMASPICE_OK);
+    CHECK(strcmp(kirimaspice_transient_input_name(s, 0), "d") == 0 && !kirimaspice_transient_input_name(s, 1));
+    CHECK(strcmp(kirimaspice_transient_output_name(s, 0), "q") == 0);
+    kirimaspice_digital_sample sample;
+    CHECK(kirimaspice_transient_sample(s, 0, &sample) == KIRIMASPICE_OK && sample.value == KIRIMASPICE_LOGIC_0);
+    CHECK(kirimaspice_transient_drive(s, "d", KIRIMASPICE_LOGIC_1, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_stop_time(s, &stop) == KIRIMASPICE_OK);
+    unsigned steps = 0;
+    do {
+        CHECK(++steps < 50);
+        CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_OK);
+        CHECK(kirimaspice_transient_sample(s, 0, &sample) == KIRIMASPICE_OK);
+    } while (sample.value == KIRIMASPICE_LOGIC_0);
+    CHECK(sample.value == KIRIMASPICE_LOGIC_X && sample.time >= .2e-9 && sample.time < .202e-9);
+    CHECK(kirimaspice_transient_rollback(s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_sample(s, 0, &sample) == KIRIMASPICE_OK && sample.value == KIRIMASPICE_LOGIC_0);
+    kirimaspice_transient_end(s);
+    kirimaspice_transient_end(NULL);
+    return 0;
+}

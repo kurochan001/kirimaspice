@@ -71,14 +71,14 @@
 
 読んだのは文書だけで、コードは読んでいません。それぞれ、何に使ったかを書きます。
 
-- **ngspice マニュアル、バージョン 46（2026-03-31）。** 第 8 章の `d_cosim`
+- **ngspice マニュアル、バージョン 47（2026-08-11）。** 第 8 章の `d_cosim`
   コードモデルは、Verilog のシミュレーション（Verilator か Icarus Verilog の
   `libvvp`）を ngspice の中に持ち、ngspice が主導します。マニュアルはこうした
   下位シミュレーションを、時間ステップを捨てられないものとし、Verilog の
   時間精度を過渡解析のステップより十分小さくするよう求めています。ブリッジは
   `dac_bridge`（8.3.1）が `out_low` 0、`out_high` 1、`out_undef` 0.5、
   `input_load` 1 pF、`t_rise` 1 ns、`t_fall` 1 ns、`adc_bridge`（8.3.2）が
-  `in_low` 1.0、`in_high` 2.0、`rise_delay` 1 ns、`fall_delay` 1 ns です。
+  `in_low` 0.1、`in_high` 0.9、`rise_delay` 1 ns、`fall_delay` 1 ns です。
   使ったもの：戻れないのはデジタル側だという扱いと、ブリッジのパラメータの
   名前と既定値（決定 D3）。
 - **SpiceBind**（BSD-3-Clause、README のみ）。ngspice を HDL シミュレータに
@@ -267,8 +267,8 @@ Icarus Verilog のインストール（新しいツール）、D1 で (a) を選
 
 ## 出典
 
-- ngspice マニュアル、バージョン 46、8.3.1 節と 8.3.2 節、第 8 章の `d_cosim`
-  モデル：<https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml>
+- ngspice マニュアル、バージョン 47、8.3.1 節と 8.3.2 節、第 8 章の `d_cosim`
+  モデル：<https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf>
 - ngspice、「Co-simulation Verilog – ngspice, example SAR ADC」（2024-01-11）：
   <https://ngspice.sourceforge.io/docs/others/Verilog-CoSim.pdf>
 - SpiceBind の README：<https://github.com/themperek/spicebind>

@@ -32,8 +32,13 @@ namespace kirimaspice::solvers {
 
 DCSolver::DCSolver(const circuit::CircuitGraph& circuit,
                    const SimulationConfig& config)
+    : DCSolver(circuit, config, default_solver_execution()) {}
+
+DCSolver::DCSolver(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                           SolverExecution execution)
     : circuit_(circuit)
-    , config_(config) {
+    , config_(config)
+    , execution_(execution) {
     // Calculate MNA system size
     std::uint32_t num_nodes = circuit_.num_nodes() - 1;  // Exclude GND
     std::uint32_t num_branches = 0;
@@ -64,7 +69,7 @@ DCSolver::DCSolver(const circuit::CircuitGraph& circuit,
                  total_nodes, num_branches, mna_.size());
 
     // Create linear solver backend (ENV or default)
-    lin_solver_ = make_solver(choose_backend());
+    lin_solver_ = make_solver(execution.backend);
 }
 
 DCSolver::~DCSolver() = default;
@@ -155,7 +160,7 @@ void DCSolver::stamp_devices(const DenseVector& node_voltages) {
     ParallelDeviceStamper::execute(
         devices, mna_, thread_local_mna_mgr_,
         [&](const devices::Device& dev, MNASystem& mna) { stamp_device(dev, mna, node_voltages); },
-        {.threshold = 10000, .enable_profiling = true, .name = "DC"});
+        {.threshold = 10000, .name = "DC", .enabled = execution_.parallel_stamping});
 }
 
 void DCSolver::stamp_device(const devices::Device& device, MNASystem& mna, const DenseVector& x) {
@@ -357,7 +362,7 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
 
         // KIRIMASPICE_DEBUG_DUMP (core/constants.hpp) writes the system of
         // the second Newton iteration to files
-        if (iter == 1 && std::getenv("KIRIMASPICE_DEBUG_DUMP")) {
+        if (iter == 1 && execution_.dump_dc_system) {
             dump_mna_system_to_files(x_new);
         }
 

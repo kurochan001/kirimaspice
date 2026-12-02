@@ -76,14 +76,14 @@ person.
 
 Only documentation was read; no code. Each idea is used as noted.
 
-- **ngspice manual, version 46 (2026-03-31).** The `d_cosim` code model in
+- **ngspice manual, version 47 (2026-08-11).** The `d_cosim` code model in
   chapter 8 holds a Verilog simulation, Verilator or Icarus Verilog's
   `libvvp`, inside ngspice, which leads. The manual calls such a
   sub-simulation one that cannot discard time steps, and asks for a
   Verilog time precision small against the transient step. Its bridges:
   `dac_bridge` (8.3.1) with `out_low` 0, `out_high` 1, `out_undef` 0.5,
   `input_load` 1 pF, `t_rise` 1 ns and `t_fall` 1 ns; `adc_bridge` (8.3.2)
-  with `in_low` 1.0, `in_high` 2.0, `rise_delay` 1 ns and `fall_delay`
+  with `in_low` 0.1, `in_high` 0.9, `rise_delay` 1 ns and `fall_delay`
   1 ns. Used here: the digital side as the one that cannot go back, and
   the names and defaults of the bridge parameters (decision D3).
 - **SpiceBind** (BSD-3-Clause; its README only). A VPI plugin that embeds
@@ -286,8 +286,8 @@ M1 and M2 add no dependency.
 
 ## Sources
 
-- ngspice manual, version 46, sections 8.3.1 and 8.3.2 and the `d_cosim`
-  model of chapter 8: <https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml>
+- ngspice manual, version 47, sections 8.3.1 and 8.3.2 and the `d_cosim`
+  model of chapter 8: <https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf>
 - ngspice, "Co-simulation Verilog – ngspice, example SAR ADC" (2024-01-11):
   <https://ngspice.sourceforge.io/docs/others/Verilog-CoSim.pdf>
 - SpiceBind README: <https://github.com/themperek/spicebind>

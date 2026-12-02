@@ -41,6 +41,13 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(plots, ["Transient Analysis"])
 
+    def test_bridge_requires_a_session_and_names_the_element(self):
+        result, plots = self.run_deck(
+            "host required\nAread [v] [q] adc\nV1 v 0 1\n.model adc adc_bridge\n.tran 1n 2n\n.end\n")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("aread requires a mixed-signal session", (result.stdout + result.stderr).lower())
+        self.assertFalse(plots)
+
     def test_tran_in_a_comment_runs_nothing(self):
         result, plots = self.run_deck(CIRCUIT + "* it ran .tran 1n 1u once\n.op\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

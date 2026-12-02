@@ -57,6 +57,26 @@ ctest --test-dir build --output-on-failure
 実行のときに最初に出すログの行にも版があります。結果を再現したいときは、版とビルドしたコミットを結果と
 一緒に残してください。
 
+### 過渡解析を別のプログラムから使う
+
+C++ の `TransientSession` には、解析済みのネットリストを渡すか、展開済みの回路を
+セッション終了まで貸し出せます。C API はネットリストの文字列またはファイルを受け取ります。
+共有ライブラリと C ヘッダーは次のコマンドでインストールできます。
+
+```sh
+cmake --build build --target kirimaspice_c
+cmake --install build --prefix "$PWD/install" --component transient-api
+```
+
+`<kirimaspice/transient.h>` をインクルードし、`-lkirimaspice_c` でリンクします。
+実行時には共有ライブラリと SuiteSparse をローダーが見つけられるようにしてください。
+ハンドルごとに一つの固定ステップ過渡解析を、呼び出し元のスレッドで実行します。
+`begin` で時刻ゼロの解が得られます。`advance(limit)` は受理したステップ一つ分だけ進むので、
+指定時刻まで繰り返します。格子点の間にイベントを指定すると、その時刻まで短いステップを取ります。
+`commit` は現在の解を確定し、`rollback` は素子の履歴も含めて直前の確定点に戻します。
+波形配列を後で使う場合は、次に進む前や巻き戻す前にコピーしてください。
+最後に `end` でセッションを解放します。[C のテスト](../tests/unit/test_transient_c.c) に呼び出しの全例があります。
+
 ## 最初のシミュレーション
 
 リポジトリの `examples/test_simple_divider.sp` に、小さな分圧回路があります。

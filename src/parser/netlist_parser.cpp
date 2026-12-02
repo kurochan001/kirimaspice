@@ -3940,7 +3940,11 @@ static void parse_model_directive(const std::vector<std::string>& tokens, ParseS
 
     // Parse device type
     DeviceType device_type;
-    if (device_type_str == "NPN") {
+    if (device_type_str == "DAC_BRIDGE") {
+        device_type = DeviceType::DAC_BRIDGE;
+    } else if (device_type_str == "ADC_BRIDGE") {
+        device_type = DeviceType::ADC_BRIDGE;
+    } else if (device_type_str == "NPN") {
         device_type = DeviceType::BJT_NPN;
     } else if (device_type_str == "PNP") {
         device_type = DeviceType::BJT_PNP;
@@ -3959,7 +3963,7 @@ static void parse_model_directive(const std::vector<std::string>& tokens, ParseS
     } else if (device_type_str == "PJF") {
         device_type = DeviceType::JFET_P;
     } else {
-        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected NPN, PNP, D, NMOS, PMOS, NMF, PMF, NJF, PJF)",
+        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected NPN, PNP, D, NMOS, PMOS, NMF, PMF, NJF, PJF, DAC_BRIDGE, ADC_BRIDGE)",
                                     device_type_str), state.line_number);
     }
 
@@ -5493,14 +5497,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     // 3-terminal: M<name> <drain> <gate> <source> <NMOS|PMOS|model> [params]
     // 4-terminal: M<name> <drain> <gate> <source> <bulk> <model> [params]
 
-    // DEBUG: Entry point detection
-    thread_local static int mosfet_parse_count = 0;
-    if (mosfet_parse_count < 3) {
-        spdlog::debug("=== MOSFET parser ENTRY [call {}] ===", mosfet_parse_count);
-        spdlog::debug("  Line: {}", line);
-        spdlog::debug("  Tokens: [{}]", fmt::join(tokens, ", "));
-        mosfet_parse_count++;
-    }
+    spdlog::trace("Parsing MOSFET line: {}", line);
 
     if (tokens.size() < 5) {
         throw ParseError("Invalid MOSFET syntax: M<name> <drain> <gate> <source> [<bulk>] <NMOS|PMOS|model> [parameters]", state.line_number);
@@ -6565,15 +6562,54 @@ static void parse_subcircuit_instance_device(const std::vector<std::string>& tok
                  instance_name, subcircuit_type, connected_nodes.size(), instance_params.size());
 }
 
+// Read the two bracketed port vectors. Brackets can touch the pin names
+// or be separated from them by whitespace.
+static std::array<std::vector<std::string>, 2> bridge_pins(
+        const std::vector<std::string>& tokens, std::size_t line) {
+    auto bad = [&] { return ParseError("Expected Aname [inputs] [outputs] model", line); };
+    if (tokens.size() < 3) throw bad();
+    std::string pins;
+    for (auto it = tokens.begin() + 1; it != tokens.end() - 1; ++it) {
+        pins += *it;
+        pins += ' ';
+    }
+    std::array<std::vector<std::string>, 2> groups;
+    std::size_t pos = 0;
+    for (auto& group : groups) {
+        pos = pins.find_first_not_of(' ', pos);
+        if (pos == std::string::npos || pins[pos++] != '[') throw bad();
+        while (true) {
+            pos = pins.find_first_not_of(' ', pos);
+            if (pos == std::string::npos || pins[pos] == '[') throw bad();
+            if (pins[pos] == ']') { ++pos; break; }
+            const auto end = pins.find_first_of(" []", pos);
+            group.push_back(pins.substr(pos, end - pos));
+            pos = end;
+        }
+        if (group.empty()) throw bad();
+    }
+    if (pins.find_first_not_of(' ', pos) != std::string::npos || groups[0].size() != groups[1].size())
+        throw bad();
+    return groups;
+}
+
+static void parse_bridge_device(const std::vector<std::string>& tokens, const std::string& name,
+                                ParseState& state) {
+    const auto pins = bridge_pins(tokens, state.line_number);
+    const auto* model = state.config->find_model(tokens.back());
+    if (!model) throw UnresolvedDefinition("Undefined bridge model: " + tokens.back(), state.line_number);
+    state.circuit->add_bridge(name, pins[0], pins[1], *model);
+}
+
 // The letters of the elements the program simulates; an element of another
 // letter is not dropped, since the circuit would then be another one
 static bool is_element_letter(char letter) {
-    return std::string_view("BCDEFGHIJKLMOQRSTVXYZ").find(letter) != std::string_view::npos;
+    return std::string_view("ABCDEFGHIJKLMOQRSTVXYZ").find(letter) != std::string_view::npos;
 }
 
 static ParseError unknown_element_letter(char letter, const std::string& name, std::size_t line) {
     return ParseError(fmt::format("Unknown element letter '{}' in '{}'; the elements are "
-                                  "B C D E F G H I J K L M O Q R S T V X Y Z",
+                                  "A B C D E F G H I J K L M O Q R S T V X Y Z",
                                   letter, name),
                       line);
 }
@@ -6590,6 +6626,7 @@ static void parse_element(const std::vector<std::string>& tokens, char dev_type,
     }
     try {
         switch (dev_type) {
+            case 'A': parse_bridge_device(tokens, dev_name, state); break;
             case 'R': parse_resistor_device(tokens, dev_name, state); break;
             case 'B': parse_behavioral_source_device(tokens, dev_name, state); break;
             case 'C': parse_capacitor_device(tokens, dev_name, state); break;
@@ -7101,6 +7138,18 @@ static std::vector<std::string> rename_body_line(
         }
     };
     switch (type) {
+        case 'A': {
+            auto pins = bridge_pins(tokens, line_number);
+            const auto model = tokens.back();
+            tokens.resize(1);
+            for (auto& group : pins) {
+                tokens.emplace_back("[");
+                for (const auto& pin : group) tokens.push_back(map_node(pin));
+                tokens.emplace_back("]");
+            }
+            tokens.push_back(model);
+            break;
+        }
         case 'R': case 'C': case 'L': case 'V': case 'I': case 'D':
             nodes(1, 2);
             break;

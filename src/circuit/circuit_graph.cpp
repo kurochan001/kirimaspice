@@ -9,6 +9,7 @@
 #include "kirimaspice/core/constants.hpp"  // For MAX_SUBCIRCUIT_ITERATIONS
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/resistor.hpp"
+#include "kirimaspice/devices/bridge.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
@@ -189,6 +190,35 @@ std::vector<std::string> CircuitGraph::get_node_names() const {
 //==============================================================================
 // Device Management
 //==============================================================================
+
+void CircuitGraph::add_bridge(const std::string& name, const std::vector<std::string>& inputs,
+                              const std::vector<std::string>& outputs, const ModelDefinition& model) {
+    const bool dac = model.device_type == DeviceType::DAC_BRIDGE;
+    if ((!dac && model.device_type != DeviceType::ADC_BRIDGE) ||
+        inputs.empty() || inputs.size() != outputs.size()) {
+        throw std::invalid_argument(name + ": expected matching input and output vectors and a bridge model");
+    }
+    if (std::ranges::any_of(bridge_names_, [&](const auto& other) {
+            return fold_node_name(other) == fold_node_name(name);
+        })) throw std::invalid_argument(name + ": duplicate bridge");
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        const auto channel = inputs.size() == 1 ? name : fmt::format("{}[{}]", name, i);
+        const NodeId node = add_node(dac ? outputs[i] : inputs[i]);
+        const auto digital = fold_node_name(dac ? inputs[i] : outputs[i]);
+        const auto id = next_device_id_++;
+        if (dac) {
+            auto source = std::make_shared<devices::DacBridge>(id, channel, node, digital, model);
+            source->set_branch_id(static_cast<BranchId>(voltage_sources_.size()));
+            register_device(channel, source);
+            voltage_sources_.push_back(std::move(source));
+            auto [edge, inserted] = boost::add_edge(node, NODE_GND, graph_);
+            if (inserted) graph_[edge].device_id = id;
+        } else {
+            register_device(channel, std::make_shared<devices::AdcBridge>(id, channel, node, digital, model));
+        }
+    }
+    bridge_names_.push_back(name);
+}
 
 void CircuitGraph::add_resistor(const std::string& name,
                                 const std::string& np,

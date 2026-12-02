@@ -162,6 +162,8 @@ public:
     /// evaluation, from which the step limiting starts: save_state and
     /// restore_state carry both, reset_state sets both to their initial
     /// values, the limiting then starting from 0 V as for a new device
+    Checkpoint checkpoint() override { return checkpoint_fields(*this); }
+
     void save_state() override;
     void restore_state() override;
     void reset_state() override;

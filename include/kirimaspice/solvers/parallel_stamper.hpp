@@ -38,6 +38,7 @@ struct ParallelStampConfig {
     std::size_t threshold = 10000;      ///< Device count threshold for parallel execution
     bool enable_profiling = true;       ///< Enable profiling output
     std::string_view name = "Solver";   ///< Name for profiling logs (e.g., "DC", "Transient")
+    bool enabled = true;                ///< Allow work on OpenMP threads
 };
 
 /**
@@ -95,7 +96,7 @@ public:
     {
         const std::size_t num_devices = devices.size();
 
-        if (num_devices < config.threshold) {
+        if (!config.enabled || num_devices < config.threshold) {
             // Small circuits: sequential is faster (avoid parallelization overhead)
             execute_sequential(devices, global_mna, std::forward<StampFunc>(stamp_func));
         } else {

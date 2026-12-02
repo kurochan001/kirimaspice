@@ -1,0 +1,33 @@
+ADC threshold levels and DAC ramp reversal (ngspice reference)
+* Run with ngspice -n -b bridge_levels_and_edges.cir.
+* ngspice-47, 2026-12-03. At 0.5, 0.75 and 1 V, dl/dm/dh were 0/U/1.
+* With only the two end levels supplied, vl/vm/vh were 0.2/0.7/1.2 V.
+* dp changed to U, 1, U, 0 at 2.036, 2.068, 3.036, 3.068 ns.
+* A full 1 V edge takes 4 ns. The interrupted edge kept its 0.25 V/ns
+* slope until dp selected a target below the present output. At 2.5,
+* 3.08, 3.5 and 4.5 ns, v(out) was 0.116, 0.255, 0.150 and 0 V.
+Vlow lo 0 0.5
+Vmid mid 0 0.75
+Vhigh hi 0 1
+Vpulse in 0 PWL(0 0 2n 0 2.1n 1.5 3n 1.5 3.1n 0 10n 0)
+Aread [lo mid hi in] [dl dm dh dp] levels
+Alevels [dl dm dh] [vl vm vh] custom
+Aedge [dp] [out] ramp
+.model levels adc_bridge(in_low=0.5 in_high=1 rise_delay=1p fall_delay=1p)
+.model custom dac_bridge(out_low=0.2 out_high=1.2)
+.model ramp dac_bridge(t_rise=4n t_fall=4n)
+Rl vl 0 1k
+Rm vm 0 1k
+Rh vh 0 1k
+Ro out 0 1k
+.control
+tran 2p 10n
+eprint dl dm dh dp
+print v(vl)[0] v(vm)[0] v(vh)[0]
+meas tran rising find v(out) at=2.5n
+meas tran reversing find v(out) at=3.08n
+meas tran falling find v(out) at=3.5n
+meas tran settled find v(out) at=4.5n
+quit
+.endc
+.end

@@ -127,6 +127,7 @@ void Inductor::add_current_delta(Real delta) {
 
 void Inductor::reset_state() {
     // Reset all state variables to initial values
+    first_accept_ = true;
     current_prev_ = 0.0;
     voltage_prev_ = 0.0;
     current_prev2_ = 0.0;

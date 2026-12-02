@@ -174,6 +174,8 @@ public:
 
     bool limited_in_last_stamp() const override { return limited_; }
 
+    Checkpoint checkpoint() override { return checkpoint_fields(*this); }
+
     void save_state() override {
         saved_gs_ = gs_history_;
         saved_gd_ = gd_history_;

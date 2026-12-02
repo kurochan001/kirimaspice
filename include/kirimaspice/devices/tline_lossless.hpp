@@ -65,6 +65,12 @@ public:
                  const DenseVector& dc_solution) const override;
 
     // State management
+    Checkpoint checkpoint() override {
+        // The next trial saves its own rejection history before stamping.
+        return checkpoint_fields(history_, current_time_, last_timestep_,
+                                 last_stamp_was_first_stage_, last_stamp_was_dc_);
+    }
+
     void save_state() override;
     void restore_state() override;
     void reset_state() override;

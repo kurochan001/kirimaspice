@@ -120,9 +120,8 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
     // The temperature dependence chain: T → Vt → phi → Xdep → lt1 → Theta0 → Delt_vth → Vth
 
     // DEBUG: Log phi before save
-    thread_local static int eval_call_count = 0;
     spdlog::debug("[evaluate call {}] BEFORE save: phi={:.6e}, sqrtPhi={:.6e}, Xdep0={:.6e}",
-                 eval_call_count, params_.phi, params_.sqrtPhi, params_.Xdep0);
+                 eval_call_count_, params_.phi, params_.sqrtPhi, params_.Xdep0);
 
     BSIM4Params saved_params = params_;  // Save original params
 
@@ -133,8 +132,8 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
     const Real phi_nom = params_.phi;          // For V0 = vbi - phi in Delt_vth
 
     spdlog::debug("[evaluate call {}] AFTER save: saved phi={:.6e}, sqrtPhi={:.6e}, vbi={:.6e}, Xdep0={:.6e}",
-                 eval_call_count, saved_params.phi, saved_params.sqrtPhi, saved_params.vbi, saved_params.Xdep0);
-    spdlog::debug("[evaluate call {}] Nominal values for Vth calculation:", eval_call_count);
+                 eval_call_count_, saved_params.phi, saved_params.sqrtPhi, saved_params.vbi, saved_params.Xdep0);
+    spdlog::debug("[evaluate call {}] Nominal values for Vth calculation:", eval_call_count_);
     spdlog::debug("  sqrtPhi_nom = {:.6e} (for k1ox term)", sqrtPhi_nom);
     spdlog::debug("  vbi_nom     = {:.6e} (for V0 in Delt_vth)", vbi_nom);
     spdlog::debug("  phi_nom     = {:.6e} (for V0 in Delt_vth)", phi_nom);
@@ -143,7 +142,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
     params_.compute_derived_params(temperature);  // Compute temp-dependent params on mutable member
 
     spdlog::debug("[evaluate call {}] AFTER compute_derived (T={:.2f}K): phi={:.6e}, sqrtPhi={:.6e}, Xdep0={:.6e}",
-                 eval_call_count, temperature, params_.phi, params_.sqrtPhi, params_.Xdep0);
+                 eval_call_count_, temperature, params_.phi, params_.sqrtPhi, params_.Xdep0);
 
     const Real mult_current = std::max(params_.m, 1.0) *
                               std::max(params_.nf, 1.0) *
@@ -192,10 +191,10 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
     params_ = saved_params;
 
     spdlog::debug("[evaluate call {}] AFTER restore: phi={:.6e}, sqrtPhi={:.6e}, Xdep0={:.6e}",
-                 eval_call_count, params_.phi, params_.sqrtPhi, params_.Xdep0);
+                 eval_call_count_, params_.phi, params_.sqrtPhi, params_.Xdep0);
     spdlog::debug("[evaluate call {}] Returning: vth={:.6e} V, vdsat={:.6e} V\n",
-                 eval_call_count, op.vth, op.vdsat);
-    eval_call_count++;
+                 eval_call_count_, op.vth, op.vdsat);
+    eval_call_count_++;
 
     return op;
 }
@@ -471,10 +470,9 @@ BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real 
     // ===================================================================
     // DEBUG: Trace vbs → vbs_eff transformation for large body bias (M3)
     // ===================================================================
-    thread_local static int vbs_debug_count = 0;
-    const bool debug_vbs = (bias.vbs < -1.5 && vbs_debug_count < 5);  // Target M3 device
+    const bool debug_vbs = (bias.vbs < -1.5 && vbs_debug_count_ < 5);  // Target M3 device
     if (debug_vbs) {
-        spdlog::debug("=== compute_bias() call {} - vbs_eff transformation (M3) ===", vbs_debug_count);
+        spdlog::debug("=== compute_bias() call {} - vbs_eff transformation (M3) ===", vbs_debug_count_);
         spdlog::debug("  Input vbs (after clamp)   = {:+.6e} V", bias.vbs);
         spdlog::debug("  params_.vbsc              = {:+.6e} V", params_.vbsc);
         spdlog::debug("  params_.phi               = {:+.6e} V", params_.phi);
@@ -550,8 +548,8 @@ BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real 
         spdlog::debug("  [Final results]");
         spdlog::debug("    phis = params_.phi - vbs_eff = {:+.6e} V", bias.phis);
         spdlog::debug("    sqrt_phis                    = {:+.6e}", bias.sqrt_phis);
-        spdlog::debug("=== End compute_bias() call {} ===\n", vbs_debug_count);
-        vbs_debug_count++;
+        spdlog::debug("=== End compute_bias() call {} ===\n", vbs_debug_count_);
+        vbs_debug_count_++;
     }
     bias.dPhis_dVb = -1.0;
     // fix: Pure partial derivative d(sqrt(phis))/d(Vbseff)
@@ -626,9 +624,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real dDelt_vth_dVb = params_.dvt0 * dlt1_dVb * V0_nom;
 
     // DEBUG: Print intermediate values for Delt_vth calculation
-    thread_local static int debug_delt_count = 0;
-    if (debug_delt_count < 3) {
-        spdlog::debug("BSIM4 Delt_vth intermediate values (call #{}):", debug_delt_count);
+    if (debug_delt_count_ < 3) {
+        spdlog::debug("BSIM4 Delt_vth intermediate values (call #{}):", debug_delt_count_);
         spdlog::debug("  vbs_eff  = {:+.6e} V", bias.vbs_eff);
         spdlog::debug("  Xdep     = {:+.6e} m", Xdep);
         spdlog::debug("  T3       = {:+.6e} m", T3);
@@ -645,7 +642,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
                      params_.vbi, params_.phi, V0_operating);
         spdlog::debug("  Delt_vth = dvt0*Theta0*V0_nom = {:.6e} * {:.6e} * {:.6e} = {:+.6e} V",
                      params_.dvt0, Theta0, V0_nom, Delt_vth);
-        debug_delt_count++;
+        debug_delt_count_++;
     }
 
     // CRITICAL FIX: Use phi_nom (nominal temperature) not params_.phi (operating temperature)
@@ -701,9 +698,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     Real term_T1 = T1;
     Real term_dibl_sft = -DIBL_Sft;
 
-    thread_local static int vth_debug_count = 0;
-    if (vth_debug_count < 60) {  // Log first 60 calls to capture convergence
-        spdlog::debug("==== BSIM4 compute_threshold DEBUG [call {}] ====", vth_debug_count);
+    if (vth_debug_count_ < 60) {  // Log first 60 calls to capture convergence
+        spdlog::debug("==== BSIM4 compute_threshold DEBUG [call {}] ====", vth_debug_count_);
         spdlog::debug("  Input:  vgs_eff={:.6f} V, vds={:.6f} V, vbs_eff={:.6f} V", bias.vgs_eff, bias.vds, bias.vbs_eff);
         spdlog::debug("  Temperature: {:.6f} K ({:.2f}°C), Tnom: {:.6f} K, TempRatio: {:.6f}",
                      T, T - 273.15, params_.tnom, TempRatio);
@@ -724,7 +720,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("      T1_temp = {:+.6e} V", T1_temp);
         spdlog::debug("    -DIBL_Sft = {:+.6e} V (eta0={:.3e}, theta0vb0={:.3e}, vds={:.6f})",
                      term_dibl_sft, params_.eta0, theta0vb0, bias.vds);
-        vth_debug_count++;
+        vth_debug_count_++;
     }
 
     // Complete BSIM4.8.3 Vth formula
@@ -736,12 +732,11 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // Note: We ignore T2 (narrow-width dvt0w term) for now as dvt0w=0 in test case
     th.vth = term_vth0 + term_k1 + term_k2 + term_delt + term_k3 + term_T1 + term_dibl_sft;
 
-    // DEBUG: Print final Vth (continue from vth_debug_count)
+    // DEBUG: Print final Vth (continue from vth_debug_count_)
     // TEMPORARY: Use warning for investigation
-    thread_local static int vth_final_count = 0;
-    if (vth_final_count < 5) {
+    if (vth_final_count_ < 5) {
         spdlog::debug("  FINAL Vth = {:+.6e} V (for mobility calc: e_eff = T0/toxe)", th.vth);
-        vth_final_count++;
+        vth_final_count_++;
     }
 
     // Calculate derivatives for gmb (dVth/dVb)
@@ -761,9 +756,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     th.dVth_dVd = -dDIBL_Sft_dVd;
 
     // Debug dVth_dVb breakdown
-    thread_local static int dvth_debug_count = 0;
-    if (dvth_debug_count < 2) {
-        spdlog::debug("==== dVth_dVb Term Breakdown (call {}) ====", dvth_debug_count);
+    if (dvth_debug_count_ < 2) {
+        spdlog::debug("==== dVth_dVb Term Breakdown (call {}) ====", dvth_debug_count_);
         spdlog::debug("  sqrtPhis         = {:.6e}", sqrtPhis);
         spdlog::debug("  dVbs_eff_dVb     = {:.6e}", bias.dVbs_eff_dVb);
         spdlog::debug("  dSqrtPhis_dVb    = {:.6e} (-0.5/sqrtPhis * dVbs_eff_dVb)", dSqrtPhis_dVb);
@@ -777,19 +771,18 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  term5 (-etab)    = {:.6e}", term5);
         spdlog::debug("  dVth_dVb (total) = {:.6e}", th.dVth_dVb);
         spdlog::debug("  Expected (physics): ≈ -0.23 for k1=0.53, sqrtPhis≈1.15");
-        dvth_debug_count++;
+        dvth_debug_count_++;
     }
 
     // DEBUG: Log dVth_dVb value and components
-    thread_local static int vth_call_count = 0;
-    if (vth_call_count < 20) {  // Log first 20 calls
+    if (vth_call_count_ < 20) {  // Log first 20 calls
         spdlog::debug("compute_threshold [call {}]: vbs_eff={:.6e}, dVbs_eff_dVb={:.6e}, vds={:.6f}",
-                     vth_call_count, bias.vbs_eff, bias.dVbs_eff_dVb, bias.vds);
+                     vth_call_count_, bias.vbs_eff, bias.dVbs_eff_dVb, bias.vds);
         spdlog::debug("  dVth_dVb terms: k1ox*...={:.6e}, k2={:.6e}, -dDelt={:.6e}, k3b*...={:.6e}, dT1={:.6e}, -etab*vds*theta0vb0={:.6e}",
                      term1, term2, term3, term4, dT1_dVb, term5);
         spdlog::debug("  etab={:.6f}, theta0vb0={:.6e} (instance-specific)", params_.etab, theta0vb0);
         spdlog::debug("  dVth_dVb total={:.6e} (gmb will be: -{:.6e} × gm)", th.dVth_dVb, th.dVth_dVb);
-        vth_call_count++;
+        vth_call_count_++;
     }
 
     // ===================================================================
@@ -983,9 +976,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     Abulk *= keta_factor;
 
     // DEBUG: Print Abulk value with ngspice-compatible AGS formula
-    thread_local static int abulk_call_count = 0;
-    if (abulk_call_count < 5) {  // Print first 5 calls to see convergence
-        spdlog::debug("BSIM4 Abulk [call {}] ngspice AGS formula:", abulk_call_count);
+    if (abulk_call_count_ < 5) {  // Print first 5 calls to see convergence
+        spdlog::debug("BSIM4 Abulk [call {}] ngspice AGS formula:", abulk_call_count_);
         spdlog::debug("  vgs={:.4f}V, vth={:.4f}V, vgsteff_for_ags={:.4f}V",
                      bias.vgs, th.vth, vgsteff_for_ags);
         spdlog::debug("  T1_body={:.4e}, T2_geom={:.4e}, T5_geom={:.4f}",
@@ -994,7 +986,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
                      1.0 + T1_body * T2_geom, dAbulk_dVg);
         spdlog::debug("  Abulk = {:.4f} + ({:.4e})*{:.4f} = {:.4f}",
                      1.0 + T1_body * T2_geom, dAbulk_dVg, vgsteff_for_ags, Abulk);
-        abulk_call_count++;
+        abulk_call_count_++;
     }
 
     // Subthreshold slope factor n with CDSC/CDSCB/CDSCD and derivatives (ngspice b4ld.c)
@@ -1028,9 +1020,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     th.n = std::clamp(th.n, 1.0, 3.0);
 
     // DEBUG: n calculation breakdown
-    thread_local static int n_debug_count = 0;
-    if (n_debug_count < 5) {
-        spdlog::debug("n calculation [debug {}]:", n_debug_count);
+    if (n_debug_count_ < 5) {
+        spdlog::debug("n calculation [debug {}]:", n_debug_count_);
         spdlog::debug("  cdep0     = {:.6e}", cdep0);
         spdlog::debug("  tmp1_n    = cdep0 = {:.6e}", tmp1_n);
         spdlog::debug("  tmp2_n    = nfactor * tmp1_n = {:.3e} * {:.6e} = {:.6e}",
@@ -1042,7 +1033,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  tmp4_n    = (tmp2_n + tmp3_n*Theta0 + cit) / Cox_phys = {:.6e}", tmp4_n);
         spdlog::debug("  n (raw)   = 1 + tmp4_n = {:.6f}", 1.0 + tmp4_n);
         spdlog::debug("  n (clamped) = {:.6f}", th.n);
-        n_debug_count++;
+        n_debug_count_++;
     }
 
     // DO NOT clamp vgsteff to 0 for mobility calculation
@@ -1187,9 +1178,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // The subthreshold correction will be applied at the current stage instead
 
     // Log Abulk, EsatL, vdsat calculation details (only when converged)
-    thread_local static int vdsat_log_count = 0;
-    if (vgsteff > 0.1 && vdsat_log_count < 15) {  // Only log for non-zero vgsteff (increased limit)
-        spdlog::debug("BSIM4 vdsat calculation details (converged, call #{}):", vdsat_log_count);
+    if (vgsteff > 0.1 && vdsat_log_count_ < 15) {  // Only log for non-zero vgsteff (increased limit)
+        spdlog::debug("BSIM4 vdsat calculation details (converged, call #{}):", vdsat_log_count_);
         spdlog::debug("  vgsteff  = {:.6e} V", vgsteff);
         spdlog::debug("  ueff     = {:.6e} m²/Vs (mobility_safe)", mobility_safe);
         spdlog::debug("  vsat     = {:.6e} m/s", vsat);
@@ -1200,12 +1190,11 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  vgsteff/EsatL = {:.6e}", vgsteff/std::max(EsatL, 1e-12));
         spdlog::debug("  Denominator = Abulk + vgsteff/EsatL = {:.6e}", Abulk + vgsteff/EsatL);
         spdlog::debug("  vdsat    = {:.6e} V", th.vdsat);
-        vdsat_log_count++;
+        vdsat_log_count_++;
     }
 
     // DEBUG: Print vdsat calculation
-    static bool debug_vdsat_printed = false;
-    if (!debug_vdsat_printed) {
+    if (!debug_vdsat_printed_) {
         spdlog::debug("BSIM4 vdsat calculation:");
         spdlog::debug("  vgsteff       = {:+.6e} V", vgsteff);
         spdlog::debug("  ueff (mobility) = {:+.6e} m²/V-s", th.ueff);
@@ -1214,7 +1203,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  EsatL         = {:+.6e} V (vsat/mobility*leff)", EsatL);
         spdlog::debug("  Abulk         = {:+.6e}", Abulk);
         spdlog::debug("  vdsat         = {:+.6e} V", th.vdsat);
-        debug_vdsat_printed = true;
+        debug_vdsat_printed_ = true;
     }
 
     // Store temperature for use in compute_cdrain
@@ -1239,9 +1228,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     th.pvag_term = PvagTerm;
 
     // DEBUG: PvagTerm calculation (first 2 calls)
-    thread_local static int pvag_count = 0;
-    if (pvag_count < 2) {
-        spdlog::debug("=== PvagTerm Calculation (call {}) ===", pvag_count);
+    if (pvag_count_ < 2) {
+        spdlog::debug("=== PvagTerm Calculation (call {}) ===", pvag_count_);
         spdlog::debug("  pvag     = {:.6e}", params_.pvag);
         spdlog::debug("  EsatL    = {:.6e} V", EsatL);
         spdlog::debug("  vgsteff  = {:.6e} V", vgsteff);
@@ -1252,7 +1240,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
             spdlog::debug("  T9_pvag  = {:.6e} (T8×vgsteff)", T9_pvag_dbg);
         }
         spdlog::debug("  PvagTerm = {:.6f}", PvagTerm);
-        pvag_count++;
+        pvag_count_++;
     }
 
     // ===================================================================
@@ -1279,9 +1267,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real thetaRout = params_.pdiblc1 * T5 + params_.pdiblc2;
 
     // DEBUG: thetaRout calculation (first 2 calls)
-    thread_local static int theta_count = 0;
-    if (theta_count < 2) {
-        spdlog::debug("=== thetaRout Calculation (call {}) ===", theta_count);
+    if (theta_count_ < 2) {
+        spdlog::debug("=== thetaRout Calculation (call {}) ===", theta_count_);
         spdlog::debug("  drout     = {:.6e}", params_.drout);
         spdlog::debug("  leff      = {:.6e} m", leff);
         spdlog::debug("  toxe      = {:.6e} m", params_.toxe);
@@ -1294,7 +1281,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  pdiblc1   = {:.6e}", params_.pdiblc1);
         spdlog::debug("  pdiblc2   = {:.6e}", params_.pdiblc2);
         spdlog::debug("  thetaRout = {:.6e}", thetaRout);
-        theta_count++;
+        theta_count_++;
     }
 
     // Apply body-effect correction with pdiblcb
@@ -1320,9 +1307,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         }
 
         // DEBUG: VADIBL calculation details (first 2 calls)
-        thread_local static int vadibl_calc_count = 0;
-        if (vadibl_calc_count < 2) {
-            spdlog::debug("=== VADIBL Calculation (call {}) ===", vadibl_calc_count);
+        if (vadibl_calc_count_ < 2) {
+            spdlog::debug("=== VADIBL Calculation (call {}) ===", vadibl_calc_count_);
             spdlog::debug("  vgsteff    = {:.6e} V", vgsteff);
             spdlog::debug("  Vtm        = {:.6e} V", Vtm);
             spdlog::debug("  Vgst2Vtm   = {:.6e} V (vgsteff + 2×Vtm)", Vgst2Vtm);
@@ -1334,7 +1320,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
             spdlog::debug("  thetaRout  = {:.6e} (pdiblc1={:.4f}, pdiblc2={:.4f})", thetaRout, params_.pdiblc1, params_.pdiblc2);
             spdlog::debug("  vadibl_factor = {:.6f}", vadibl_factor);
             spdlog::debug("  VADIBL(raw)= {:.6e} V", VADIBL);
-            vadibl_calc_count++;
+            vadibl_calc_count_++;
         }
     } else {
         VADIBL = 1e6;
@@ -1374,8 +1360,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     th.vadits = VADITS;
 
     // DEBUG: Log VADITS calculation (first call only)
-    static bool vadits_calc_logged = false;
-    if (!vadits_calc_logged) {
+    if (!vadits_calc_logged_) {
         spdlog::debug("=== VADITS Calculation (Debug) ===");
         spdlog::debug("  pdits      = {:.6e}", params_.pdits);
         spdlog::debug("  pditsl     = {:.6e}", params_.pditsl);
@@ -1383,7 +1368,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  Leff       = {:.6e} m", leff);
         spdlog::debug("  VADITS     = {:.6e} V", VADITS);
         spdlog::debug("  VADITS < 1e5? {}", (VADITS < 1e5) ? "YES (will be applied)" : "NO (disabled)");
-        vadits_calc_logged = true;
+        vadits_calc_logged_ = true;
     }
 
     // Calculate Cclm (Channel Length Modulation coefficient)
@@ -1520,9 +1505,8 @@ Real BSIM4Core::compute_vgsteff_smoothed(
         dT9_dVg = T3 * (mstar - 1.0) * ExpVgst_offset / std::max(Vtm, 1e-6);
 
         // DEBUG: T9 calculation
-        thread_local static int t9_debug_count = 0;
-        if (t9_debug_count < 2) {
-            spdlog::debug("==== T9 (quantum) Debug (call {}) ====", t9_debug_count);
+        if (t9_debug_count_ < 2) {
+            spdlog::debug("==== T9 (quantum) Debug (call {}) ====", t9_debug_count_);
             spdlog::debug("  T1_offset = {:.6e} (voffcbn - (1-mstar)*Vgst)", T1_offset);
             spdlog::debug("  T2_offset = {:.6e} (T1_offset / n*Vtm)", T2_offset);
             spdlog::debug("  ExpVgst_offset = {:.6e} (exp(T2_offset))", ExpVgst_offset);
@@ -1532,13 +1516,12 @@ Real BSIM4Core::compute_vgsteff_smoothed(
             spdlog::debug("  dT9_dVg (before *= dVgs_eff_dVg) = {:.6e}", dT9_dVg);
             spdlog::debug("  dVgs_eff_dVg = {:.6e}", dVgs_eff_dVg);
             spdlog::debug("  dT9_dVg (after *= dVgs_eff_dVg) = {:.6e}", dT9_dVg * dVgs_eff_dVg);
-            t9_debug_count++;
+            t9_debug_count_++;
         }
 
         // Debug dT9_dVb individual terms
-        thread_local static int dt9_debug_count = 0;
-        if (dt9_debug_count < 2) {
-            spdlog::debug("==== dT9_dVb Term Breakdown (call {}) ====", dt9_debug_count);
+        if (dt9_debug_count_ < 2) {
+            spdlog::debug("==== dT9_dVb Term Breakdown (call {}) ====", dt9_debug_count_);
             spdlog::debug("  T4             = {:.6e}", T4);
             spdlog::debug("  T5             = {:.6e}", T5);
             spdlog::debug("  dn_dVb         = {:.6e}", dn_dVb);
@@ -1549,7 +1532,7 @@ Real BSIM4Core::compute_vgsteff_smoothed(
             spdlog::debug("  Term3: -T5*dn_dVb           = {:.6e}", -T5 * dn_dVb);
             spdlog::debug("  dT9_dVb (sum of terms)      = {:.6e}", T4 * dn_dVb - dT9_dVg * dVth_dVb - T5 * dn_dVb);
             spdlog::debug("  Expected (for ngspice):     ≈ +1.5 (positive!)");
-            dt9_debug_count++;
+            dt9_debug_count_++;
         }
 
         dT9_dVb = T4 * dn_dVb - dT9_dVg * dVth_dVb - T5 * dn_dVb;
@@ -1572,9 +1555,8 @@ Real BSIM4Core::compute_vgsteff_smoothed(
 
 
     // Debug logging (+ derivative debugging)
-    thread_local static int vgsteff_debug_count = 0;
-    if (vgsteff_debug_count < 2) {
-        spdlog::debug("==== Vgsteff Derivative Debug (call {}) ====", vgsteff_debug_count);
+    if (vgsteff_debug_count_ < 2) {
+        spdlog::debug("==== Vgsteff Derivative Debug (call {}) ====", vgsteff_debug_count_);
         spdlog::debug("  Inputs:");
         spdlog::debug("    Vgst (raw)     = {:.6e} V", Vgst);
         spdlog::debug("    n              = {:.6e}", n);
@@ -1605,7 +1587,7 @@ Real BSIM4Core::compute_vgsteff_smoothed(
         spdlog::debug("  Output:");
         spdlog::debug("    Vgsteff        = {:.6e} V", Vgsteff);
         spdlog::debug("    dVgsteff_dVg   = {:.6e}", dVgsteff_dVg);
-        vgsteff_debug_count++;
+        vgsteff_debug_count_++;
     }
     spdlog::debug("==== Vgsteff Smoothing Function ====");
     spdlog::debug("  Inputs:");

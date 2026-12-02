@@ -114,6 +114,10 @@ SolverBackend choose_backend() {
     return SolverBackend::KLU;
 }
 
+SolverExecution default_solver_execution() {
+    return {choose_backend(), true, std::getenv("KIRIMASPICE_DEBUG_DUMP") != nullptr};
+}
+
 std::unique_ptr<ISparseLinearSolver> make_solver(SolverBackend backend) {
     switch (backend) {
         case SolverBackend::KLU:

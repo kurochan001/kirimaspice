@@ -107,6 +107,11 @@ public:
     /// "I(<source>)"
     std::string unknown_name(std::uint32_t index) const;
 
+    /// One XSPICE A instance can connect several digital/analog pin pairs.
+    void add_bridge(const std::string& name, const std::vector<std::string>& inputs,
+                    const std::vector<std::string>& outputs, const ModelDefinition& model);
+    const std::vector<std::string>& bridge_names() const { return bridge_names_; }
+
     // Device management
     /// Add resistor
     /// @param name Device name (e.g., "R1")
@@ -1193,6 +1198,7 @@ public:
     void expand_all_subcircuits();
 
 private:
+    std::vector<std::string> bridge_names_;
     /// Every device enters the circuit here. Its name must not be in use, as
     /// in ngspice ("device already exists").
     /// @throws std::runtime_error if another device has the name

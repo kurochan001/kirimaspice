@@ -3,7 +3,9 @@
 
 // include/kirimaspice/devices/device.hpp
 #pragma once
+#include <functional>
 #include <limits>
+#include <tuple>
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
 #include <vector>
@@ -104,6 +106,12 @@ public:
     virtual void set_time(std::optional<Real> time) { (void)time; }
 
     /// State save/restore (for dynamic elements)
+    // A session checkpoint survives any number of Newton retries and accepted
+    // steps. The returned operation restores this same instance, repeatedly.
+    // Devices without history need no checkpoint; source time is set by the solver.
+    using Checkpoint = std::function<void()>;
+    virtual Checkpoint checkpoint() { return {}; }
+
     virtual void save_state() {}
     virtual void restore_state() {}
     virtual void reset_state() {}  // Reset to initial state (for reused circuits)
@@ -196,6 +204,13 @@ public:
     std::uint32_t extra_node_base() const { return extra_node_base_; }
 
 protected:
+    template<class... Fields>
+    static Checkpoint checkpoint_fields(Fields&... fields) {
+        return [target = std::tie(fields...), saved = std::make_tuple(fields...)]() mutable {
+            target = saved;
+        };
+    }
+
     DeviceId id_;
     std::string name_;
     DeviceType type_;

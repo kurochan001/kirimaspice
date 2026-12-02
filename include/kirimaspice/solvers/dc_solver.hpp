@@ -31,6 +31,8 @@ public:
     explicit DCSolver(const circuit::CircuitGraph& circuit,
                       const SimulationConfig& config = SimulationConfig{});
 
+    DCSolver(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                    SolverExecution execution);
     ~DCSolver();
 
     // Explicit copy/move semantics
@@ -90,6 +92,7 @@ public:
 private:
     const circuit::CircuitGraph& circuit_;  ///< Circuit reference
     SimulationConfig config_;               ///< Simulation configuration
+    SolverExecution execution_;
     MNASystem mna_;                         ///< MNA system
     std::unique_ptr<ISparseLinearSolver> lin_solver_;  ///< Linear solver (selectable backend)
     DenseVector last_solution_;             ///< Last solved solution

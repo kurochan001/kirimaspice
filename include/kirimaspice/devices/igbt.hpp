@@ -507,6 +507,8 @@ public:
     // The state accept_solution leaves, kept for a step that is given up
     // (Device::save_state, Device::restore_state). The VCE of the last
     // evaluation, from which the step limiting starts, goes with it.
+    Checkpoint checkpoint() override { return checkpoint_fields(*this); }
+
     void save_state() override {
         saved_.vge[0] = vge_prev_;
         saved_.vge[1] = vge_prev2_;

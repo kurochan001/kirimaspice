@@ -103,6 +103,8 @@ public:
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                Real frequency) const override;
 
+    Checkpoint checkpoint() override { return checkpoint_fields(*this); }
+
     void save_state() override;
     void restore_state() override;
     void accept_solution(const DenseVector& node_voltages) override;

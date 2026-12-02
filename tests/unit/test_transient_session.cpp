@@ -1,0 +1,196 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#include "kirimaspice/solvers/transient_session.hpp"
+#include <gtest/gtest.h>
+
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <random>
+
+using namespace kirimaspice;
+using namespace kirimaspice::solvers;
+
+namespace {
+const std::string rc = "session\nV1 in 0 1\nR1 in out 1k\nC1 out 0 1u\n";
+
+void same_values(const DenseVector& a, const DenseVector& b) {
+    ASSERT_EQ(a.size(), b.size());
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        ASSERT_EQ(std::bit_cast<std::uint64_t>(a[i]), std::bit_cast<std::uint64_t>(b[i])) << i;
+    }
+}
+void same_point(const TimePoint& a, const TimePoint& b) {
+    ASSERT_EQ(std::bit_cast<std::uint64_t>(a.time), std::bit_cast<std::uint64_t>(b.time));
+    same_values(a.node_voltages, b.node_voltages);
+    same_values(a.branch_currents, b.branch_currents);
+}
+
+TransientResult solve_once(parser::NetlistParseResult parsed) {
+    parsed.circuit->set_simulation_config(&parsed.config);
+    parsed.circuit->expand_all_subcircuits();
+    TransientSolver solver(*parsed.circuit, parsed.config);
+    const auto& tran = parsed.config.transient;
+    return solver.solve(tran.start_time, tran.end_time, std::min(tran.initial_step, tran.max_step));
+}
+
+void exercise_pieces(TransientSession& session, const TransientResult& reference) {
+    ASSERT_EQ(reference.status, ConvergenceStatus::SUCCESS);
+    ASSERT_FALSE(reference.timepoints.empty());
+    const auto& points = reference.timepoints;
+    while (session.point().time < points.front().time) {
+        ASSERT_EQ(session.advance(points.front().time), ConvergenceStatus::SUCCESS);
+    }
+    same_point(session.point(), points.front());
+    session.commit();
+    std::mt19937 random(3741);
+    for (std::size_t first = 0; first + 1 < points.size();) {
+        const std::size_t last = std::min(points.size() - 1, first + 1 + random() % 17);
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            for (std::size_t i = first + 1; i <= last; ++i) {
+                SCOPED_TRACE(i);
+                ASSERT_EQ(session.advance(points[last].time), ConvergenceStatus::SUCCESS);
+                ASSERT_NO_FATAL_FAILURE(same_point(session.point(), points[i]));
+            }
+            if (attempt == 0) {
+                session.rollback();
+                ASSERT_NO_FATAL_FAILURE(same_point(session.point(), points[first]));
+            }
+        }
+        session.commit();
+        first = last;
+    }
+    EXPECT_EQ(session.point().time, session.stop_time());
+}
+
+void check_deck(const std::string& deck) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(deck);
+    if (!parsed.config.temp_sweep.temperatures.empty())
+        parsed.config.temperature = parsed.config.temp_sweep.temperatures.front();
+    const auto reference = solve_once(std::move(parsed));
+    TransientSession session(parser.parse_string(deck));
+    exercise_pieces(session, reference);
+}
+
+TEST(TransientSession, NearbyWaveformCornersUseTheSameGridAsOneShot) {
+    // The two corners straddle the same time within the accumulated grid rounding.
+    check_deck("corners\nV1 in 0 PWL(0 0 1.25u 1 1.250001u 1.2 3u 0)\n"
+               "R1 in out 1k\nC1 out 0 1n\n.tran 1u 5u uic\n.end\n");
+}
+
+TEST(TransientSession, RoundoffBetweenHostTickAndAnalogGridNeedsOnlyOneStep) {
+    parser::NetlistParser parser;
+    TransientSession session(parser.parse_string(rc + ".tran 100u 1m uic\n.end\n"));
+    ASSERT_EQ(session.advance(session.stop_time()), ConvergenceStatus::SUCCESS);
+    const auto tick = std::nextafter(session.point().time, session.stop_time());
+    session.rollback();
+    ASSERT_EQ(session.advance(tick), ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(session.point().time, tick);
+}
+
+TEST(TransientSession, RetakesTransmissionLineHistoryAndCoupledCurrents) {
+    for (const char* line : {"T1 a 0 b 0 Z0=50 TD=2n",
+                             "O1 a 0 b 0 R=5 L=250n C=100p G=0 TD=2n",
+                             "L1 a 0 10n\nL2 b 0 15n\nK1 L1 L2 .75"}) {
+        SCOPED_TRACE(line);
+        check_deck(std::string("waves\nV1 in 0 PULSE(0 1 2n .1n .3n 5n 20n)\nR1 in a 50\n") +
+                   line + "\nR2 b 0 50\n.tran .3n 40n\n.end\n");
+    }
+}
+
+TEST(TransientSession, RetakesNonlinearChargeAcrossIntegrationMethods) {
+    const std::string deck =
+        "junctions\n.subckt load a b\nD1 a b junction\nC1 b 0 2n\n.ends\n"
+        ".model junction D(IS=1e-12 CJO=10p TT=2n)\n.temp 65\n"
+        "V1 in 0 PWL(0 0 1u 1 3u .1 5u 1)\nR1 in a 100\nX1 a out load\nR2 out 0 1k\n";
+    for (const char* method : {"be", "trap", "bdf2", "bdf3", "tr_bdf2"}) {
+        SCOPED_TRACE(method);
+        check_deck(deck + ".options method=" + method + "\n.tran 25n 6u\n.end\n");
+    }
+}
+
+class SessionDeck : public testing::TestWithParam<const char*> {};
+TEST_P(SessionDeck, PiecesAndRetakenPiecesMatchTheWholeWaveform) {
+    const std::string path = std::string(KIRIMASPICE_SOURCE_DIR) + "/" + GetParam();
+    parser::NetlistParser parser;
+    const auto reference = solve_once(parser.parse_file(path));
+    TransientSession session(parser.parse_file(path));
+    exercise_pieces(session, reference);
+}
+INSTANTIATE_TEST_SUITE_P(TransientNetlists, SessionDeck, testing::Values(
+    "examples/rc_step.sp", "examples/rc_discharge.sp", "tests/netlists/repl_rc.sp",
+    "tests/validation/circuits/rc_transient.cir", "tests/validation/circuits/rl_transient.cir",
+    "tests/validation/circuits/rlc_transient.cir", "tests/validation/test_bdf_rl.sp",
+    "tests/validation/test_bdf_rc.sp", "validation/rlc_resonance.cir",
+    "validation/rlc_resonance_bdf2.cir", "validation/rlc_resonance_bdf3.cir",
+    "validation/rlc_resonance_R5_bdf2.cir", "validation/rlc_resonance_R5_bdf3.cir",
+    "validation/rlc_resonance_R20_bdf2.cir", "validation/rlc_resonance_R20_bdf3.cir",
+    "validation/bsim4_inv_chain.cir"));
+
+
+TEST(TransientSession, IndependentSessionsCanInterleaveAndRollbackAtDifferentTimes) {
+    parser::NetlistParser parser;
+    const auto a = rc + ".tran 100u 1m uic\n.end\n";
+    const auto b = "RL\nV1 in 0 SIN(0 2 1500)\nR1 in out 1k\nL1 out 0 10m\n.tran 50u 1m uic\n.end\n";
+    const auto whole_a = solve_once(parser.parse_string(a)), whole_b = solve_once(parser.parse_string(b));
+    ASSERT_EQ(whole_a.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(whole_b.status, ConvergenceStatus::SUCCESS);
+    TransientSession one(parser.parse_string(a)), two(parser.parse_string(b));
+    for (std::size_t i = 1; i < whole_b.timepoints.size(); ++i) {
+        ASSERT_EQ(two.advance(two.stop_time()), ConvergenceStatus::SUCCESS);
+        if (i < whole_a.timepoints.size()) {
+            ASSERT_EQ(one.advance(one.stop_time()), ConvergenceStatus::SUCCESS);
+            ASSERT_NO_FATAL_FAILURE(same_point(one.point(), whole_a.timepoints[i]));
+            one.commit();
+        }
+        two.rollback();
+        ASSERT_NO_FATAL_FAILURE(same_point(two.point(), whole_b.timepoints[i - 1]));
+        ASSERT_EQ(two.advance(two.stop_time()), ConvergenceStatus::SUCCESS);
+        ASSERT_NO_FATAL_FAILURE(same_point(two.point(), whole_b.timepoints[i]));
+        two.commit();
+    }
+}
+
+TEST(TransientSession, OffGridEventRetakesAShorterPieceAndReturnsToTheGrid) {
+    parser::NetlistParser parser;
+    const auto deck = rc + ".tran 100u 1m uic\n.end\n";
+    auto event_deck = parser.parse_string(deck);
+    const Real event = 125e-6;
+    event_deck.config.transient.start_time = event; // independent one-shot boundary
+    const auto expected = solve_once(std::move(event_deck));
+    TransientSession session(parser.parse_string(deck));
+    ASSERT_EQ(session.advance(session.stop_time()), ConvergenceStatus::SUCCESS);
+    session.commit();
+    ASSERT_EQ(session.advance(session.stop_time()), ConvergenceStatus::SUCCESS);
+    session.rollback();
+    ASSERT_EQ(session.advance(event), ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(session.point().time, event);
+    exercise_pieces(session, expected);
+}
+
+TEST(TransientSession, RollbackRecoversAfterExceedingTheStepLimit) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(rc + ".tran 100u 1m uic\n.end\n");
+    parsed.config.transient.max_timesteps = 2;
+    TransientSession session(std::move(parsed));
+    ASSERT_EQ(session.advance(1e-3), ConvergenceStatus::SUCCESS);
+    session.commit();
+    const TimePoint committed = session.point();
+    ASSERT_EQ(session.advance(1e-3), ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(session.advance(1e-3), ConvergenceStatus::MAX_ITERATIONS);
+    EXPECT_THROW(session.commit(), std::logic_error);
+    session.rollback();
+    same_point(session.point(), committed);
+    const Real limit = 1.5e-4;
+    ASSERT_EQ(session.advance(limit), ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(session.point().time, limit);
+    EXPECT_THROW(session.advance(-1), std::invalid_argument);
+    EXPECT_THROW(session.advance(std::numeric_limits<Real>::quiet_NaN()), std::invalid_argument);
+    ASSERT_EQ(session.advance(limit), ConvergenceStatus::SUCCESS);
+    session.commit();
+    session.rollback();
+    EXPECT_EQ(session.point().time, limit);
+}
+} // namespace

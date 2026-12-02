@@ -60,6 +60,8 @@ class TransientSolver {
 public:
     explicit TransientSolver(const circuit::CircuitGraph& circuit,
                             const SimulationConfig& config = SimulationConfig{});
+    TransientSolver(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                    SolverExecution execution);
     ~TransientSolver();
 
     // Explicit copy/move semantics
@@ -87,8 +89,16 @@ public:
     const MNASystem& get_mna_system() const { return mna_; }
 
 private:
+    friend class TransientSession;
+    struct SegmentEnd { Real time; bool restart; };
+    std::vector<SegmentEnd> segment_ends(Real first, Real stop, Real dt) const;
+    TransientResult begin_run(Real& timestep);
+    static bool fixed_segment_finished(Real time, Real segment_end, Real dt);
+    void fixed_step(TransientResult& result, DenseVector& solution, Real& time, Real segment_end,
+                    Real dt, std::uint32_t& step_count, Real limit);
     const circuit::CircuitGraph& circuit_;
     SimulationConfig config_;
+    SolverExecution execution_;
     MNASystem mna_;
     std::unique_ptr<ISparseLinearSolver> lin_solver_;
     std::unique_ptr<DCSolver> dc_solver_;

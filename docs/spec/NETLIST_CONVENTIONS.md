@@ -84,6 +84,36 @@ Order of the example `.dc V1 0 1 0.5 V2 0 1 1` used below:
   run, `V1 a gnd DC 1` with `R1 a GND 1k` gave `v(a)` = 1 V.
 - **Before:** `GND` was ground only inside subcircuits.
 
+## 6. Mixed-signal boundary elements
+
+A session reads `Aname [inputs] [outputs] model` for the voltage form of
+`adc_bridge` and `dac_bridge`. The vectors have equal nonzero lengths and
+pair in order. Digital names are case-insensitive and separate from the
+analog nodes. The standalone program reports an input error naming the
+bridge. An embedding program supplies the digital inputs to the session.
+
+- A D/A 0 or 1 drives `out_low` or `out_high` (defaults 0 and 1 V). X
+  drives `out_undef`, which defaults to their midpoint. A full upward or
+  downward transition takes `t_rise` or `t_fall` (both default to 1 ns).
+  A partial or interrupted transition uses the same slope from the
+  present voltage. The digital pin's `input_load` defaults to 1 pF.
+- An A/D gives 1 at or above `in_high` (default 0.9 V), 0 at or below
+  `in_low` (default 0.1 V), and X in the open interval. At equal
+  thresholds equality gives 1. Reversing the thresholds selects Schmitt
+  behaviour. The upper and lower thresholds switch the output to 1 and 0
+  respectively. Between them the previous value is held (initially 0).
+  The session reports the change at the
+  analog crossing and supplies the transport delay for the digital
+  scheduler. The defaults of `rise_delay` and `fall_delay` are 1 ns.
+- kirimaspice extensions are `cross_tol` for the time bracket of
+  a detected transition (default 1 ps), and `r_z` for the resistance
+  of a Z output to ground (default 1 TΩ).
+- ngspice-47 gave 0, U and 1 at 0.5, 0.75 and 1 V with thresholds 0.5
+  and 1 V. With 0.2 and 1.2 V end levels the unknown level was 0.7 V.
+  See the [reference circuit and measured ramp](../../tests/validation/ngspice/bridge_levels_and_edges.cir)
+  and the [defaults and hysteresis reference](../../tests/validation/ngspice/bridge_defaults_and_hysteresis.cir).
+  See [ngspice 47 manual, sections 8.3.1 and 8.3.2](https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf#page=240).
+
 ## Not decided here
 
 - ngspice treats node names without regard to case in batch mode

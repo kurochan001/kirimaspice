@@ -242,6 +242,14 @@ add_executable(test_dc_sweep unit/test_dc_sweep.cpp)
 target_link_libraries(test_dc_sweep PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_dc_sweep PROPERTIES TIMEOUT 1200)
 
+add_executable(test_transient_session unit/test_transient_session.cpp unit/test_mixed_signal.cpp)
+target_link_libraries(test_transient_session PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_transient_session PROPERTIES TIMEOUT 1200)
+
+add_executable(test_transient_c unit/test_transient_c.c)
+target_link_libraries(test_transient_c PRIVATE kirimaspice_c)
+add_test(NAME transient_c_api COMMAND test_transient_c)
+
 add_executable(test_transient_solver unit/test_transient_solver.cpp)
 target_link_libraries(test_transient_solver PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_transient_solver PROPERTIES TIMEOUT 1200)

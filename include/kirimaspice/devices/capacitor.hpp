@@ -50,6 +50,12 @@ public:
     bool is_dynamic() const override { return true; }
 
     // State management
+    Checkpoint checkpoint() override {
+        return checkpoint_fields(voltage_prev_, current_prev_, voltage_prev2_, voltage_prev3_,
+                                 charge_, charge_prev_, timestep_, last_method_, first_accept_,
+                                 voltage_gamma_, current_gamma_, bdf_, tr_bdf2_);
+    }
+
     void save_state() override;
     void restore_state() override;
     void reset_state() override;

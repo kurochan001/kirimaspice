@@ -65,6 +65,28 @@ its version, for example `kirimaspice 0.0.0`, and the first line it logs
 in a run gives it too. Keep the version, and the commit you built, with
 any result you want to reproduce.
 
+### Embed a transient session
+
+A C++ caller can give a parsed netlist to `TransientSession`, or lend it an
+expanded circuit for the duration of a run. The C API accepts netlist text
+or a file. Build and install its shared library and C header with:
+
+```sh
+cmake --build build --target kirimaspice_c
+cmake --install build --prefix "$PWD/install" --component transient-api
+```
+
+Include `<kirimaspice/transient.h>` and link with `-lkirimaspice_c`.
+The runtime loader must be able to find that library and SuiteSparse.
+Each handle solves one fixed-step transient on its caller's thread.
+`begin` returns the point at time zero. `advance(limit)` takes one
+accepted step, so repeat it to reach the limit. An event between grid
+points inserts a shorter integration step. `commit` makes the current
+point final. `rollback` restores the last final point, including device
+history. Copy any waveform arrays you need to retain before advancing or
+rolling back. End each session when finished. The
+[C test](../tests/unit/test_transient_c.c) shows the complete call sequence.
+
 ## Run your first simulation
 
 The repository has a small voltage divider in

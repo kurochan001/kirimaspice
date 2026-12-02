@@ -132,6 +132,8 @@ public:
     }
     // The state accept_solution leaves, kept for a step that is given up
     // (Device::save_state, Device::restore_state)
+    Checkpoint checkpoint() override { return checkpoint_fields(*this); }
+
     void save_state() override {
         v_gs_saved_ = v_gs_prev_;
         v_gd_saved_ = v_gd_prev_;

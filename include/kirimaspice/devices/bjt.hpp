@@ -66,6 +66,11 @@ public:
     bool is_dynamic() const override { return cje_ > 0.0 || cjc_ > 0.0 || tf_ > 0.0 || tr_ > 0.0; }
 
     void accept_solution(const DenseVector& node_voltages) override;
+    Checkpoint checkpoint() override {
+        return checkpoint_fields(history_, vbe_last_eval_, vbc_last_eval_, limited_in_last_stamp_,
+                                 cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_, cap_stamped_);
+    }
+
     void save_state() override;
     void restore_state() override;
     void reset_state() override;

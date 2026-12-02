@@ -116,6 +116,9 @@ public:
     void accept_solution(const DenseVector& node_voltages) override;
     /// Back to the state before any transient: no voltage or current history
     void reset_state() override;
+    Checkpoint checkpoint() override {
+        return checkpoint_fields(history_, cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_);
+    }
     void save_state() override { saved_history_ = history_; }
     void restore_state() override { history_ = saved_history_; }
 
@@ -156,6 +159,9 @@ public:
     NodeId bulk() const { return bulk_; }
 
 private:
+    // Diagnostic limits belong to this device instance.
+    mutable int log_count_ = 0;
+
     std::vector<NodeId> nodes_;  ///< [drain, gate, source, bulk]
     NodeId drain_;               ///< Drain node
     NodeId gate_;                ///< Gate node

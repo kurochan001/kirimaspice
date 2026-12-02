@@ -5,6 +5,7 @@
 // Unified MOSFET BSIM3v3.3 template class
 // Reference: BSIM3v3.3 User's Manual (UC Berkeley, 2005)
 #pragma once
+#include <array>
 
 #include <optional>
 
@@ -102,6 +103,13 @@ public:
                                                Real frequency) const override;
 
     // State management
+    Checkpoint checkpoint() override {
+        return checkpoint_fields(vgs_prev_, vgs_prev2_, vgs_prev3_, vgd_prev_, vgd_prev2_, vgd_prev3_,
+            vgb_prev_, vgb_prev2_, vgb_prev3_, vbd_prev_, vbd_prev2_, vbd_prev3_,
+            vbs_prev_, vbs_prev2_, vbs_prev3_, charge_gs_, charge_gs_prev_, charge_gd_, charge_gd_prev_,
+            charge_gb_, charge_gb_prev_, charge_bd_, charge_bd_prev_, charge_bs_, charge_bs_prev_,
+            icap_prev_, first_accept_, cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_, timestep_, last_method_);
+    }
     void save_state() override;
     void restore_state() override;
     // Record an accepted time point (Device::accept_solution: ground at
@@ -260,7 +268,7 @@ private:
     // The capacitances' currents at the last accepted point (cgs, cgd, cgb,
     // cbd, cbs), for the trapezoidal rule, and the step they were
     // integrated with (device_utils::capacitor_companion)
-    mutable Real icap_prev_[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+    mutable std::array<Real, 5> icap_prev_{};
     mutable Real cap_dt_ = 0.0;
     mutable IntegrationMethod cap_method_ = IntegrationMethod::BACKWARD_EULER;
     mutable std::optional<BDFCoefficients> cap_bdf_;

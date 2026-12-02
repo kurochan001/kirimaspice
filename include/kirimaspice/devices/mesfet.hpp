@@ -316,6 +316,8 @@ public:
     // The state accept_solution leaves, kept for a step that is given up
     // (Device::save_state, Device::restore_state). The voltages of the last
     // evaluation, from which the step limiting starts, go with it.
+    Checkpoint checkpoint() override { return checkpoint_fields(*this); }
+
     void save_state() override {
         ctrl_last_eval_saved_ = ctrl_last_eval_;
         ds_last_eval_saved_ = ds_last_eval_;

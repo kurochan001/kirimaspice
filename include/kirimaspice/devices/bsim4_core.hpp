@@ -140,6 +140,26 @@ public:
                                            Real vth, Real temperature) const;
 
 private:
+    // Diagnostic limits belong to this device instance.
+    mutable std::uint64_t eval_call_count_ = 0;
+    mutable int vbs_debug_count_ = 0;
+    mutable int debug_delt_count_ = 0;
+    mutable int vth_debug_count_ = 0;
+    mutable int vth_final_count_ = 0;
+    mutable int dvth_debug_count_ = 0;
+    mutable int vth_call_count_ = 0;
+    mutable int abulk_call_count_ = 0;
+    mutable int n_debug_count_ = 0;
+    mutable int vdsat_log_count_ = 0;
+    mutable bool debug_vdsat_printed_ = false;
+    mutable int pvag_count_ = 0;
+    mutable int theta_count_ = 0;
+    mutable int vadibl_calc_count_ = 0;
+    mutable bool vadits_calc_logged_ = false;
+    mutable int t9_debug_count_ = 0;
+    mutable int dt9_debug_count_ = 0;
+    mutable int vgsteff_debug_count_ = 0;
+
     BSIM4BiasState compute_bias(Real vg, Real vd, Real vs, Real vb, Real temperature) const;
     BSIM4ThresholdState compute_threshold(const BSIM4BiasState& bias,
                                            Real temperature, Real theta0vb0,

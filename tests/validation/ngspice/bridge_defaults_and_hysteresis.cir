@@ -1,0 +1,31 @@
+Default ADC levels and reversed thresholds in ngspice
+* ngspice -n -b bridge_defaults_and_hysteresis.cir, ngspice-47, 2026-12-03.
+* With the default model, 0.1/.100001/.5/.899999/.9 V gave 0/U/U/U/1.
+* With reversed thresholds the mid-band initial event was 0u (logic 0).
+* The ramp reached .8 V at 4 ns and .2 V at 9 ns. The digital output
+* changed to 1 at 4.001 ns and back to 0 at 9.001 ns after its 1 ps delay.
+V0 low 0 .1
+Va justabove 0 .100001
+V1 mid 0 .5
+Vb justbelow 0 .899999
+V2 high 0 .9
+Vtest wave 0 PWL(0 0 1n 0 2n .2 3n .5 4n .8 5n .8 6n 1 7n .8 8n .5 9n .2 10n .2 11n 0)
+Alevels [low justabove mid justbelow high] [dlo da dmid db dhi] defaults
+Aschmitt [low mid high wave] [hlo hmid hhi edges] memory
+.model defaults adc_bridge
+.model memory adc_bridge(in_low=.8 in_high=.2 rise_delay=1p fall_delay=1p)
+Aprobe [dlo dmid dhi hlo hmid hhi edges] [a b c d e f g] dac
+.model dac dac_bridge
+R1 a 0 1k
+R2 b 0 1k
+R3 c 0 1k
+R4 d 0 1k
+R5 e 0 1k
+R6 f 0 1k
+R7 g 0 1k
+.control
+tran 1p 12n
+eprint dlo da dmid db dhi hlo hmid hhi edges
+quit
+.endc
+.end

@@ -932,6 +932,10 @@ int main(int argc, char* argv[]) {
 
             // Expand subcircuits if any
             circuit->expand_all_subcircuits();
+            if (!circuit->bridge_names().empty()) {
+                spdlog::error("{} requires a mixed-signal session", circuit->bridge_names().front());
+                return kExitInputError;
+            }
 
             spdlog::info("Circuit: {}", circuit->title());
             spdlog::info("Nodes: {}", circuit->num_nodes());

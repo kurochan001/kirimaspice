@@ -13,6 +13,8 @@ elseif(NOT CMAKE_CXX_STANDARD MATCHES "^(23|26)$")
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# The C ABI links the simulator and its static dependencies into a shared library.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Build options
 option(BUILD_TESTS "Build tests" ON)
@@ -292,6 +294,7 @@ add_library(kirimaspice_lib STATIC
 
     # Devices
     src/devices/resistor.cpp
+    src/devices/bridge.cpp
     src/devices/capacitor.cpp
     src/devices/inductor.cpp
     src/devices/voltage_source.cpp
@@ -333,6 +336,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/superlu_dist_solver.cpp
     src/solvers/dc_solver.cpp
     src/solvers/convergence_checker.cpp
+    src/solvers/transient_session.cpp
     src/solvers/transient_solver.cpp
     src/solvers/ac_solver.cpp
     src/solvers/noise_solver.cpp
@@ -415,8 +419,24 @@ target_compile_options(kirimaspice_lib PRIVATE
 )
 
 #==============================================================================
-# Main executable
+# Public C interface
 #==============================================================================
+add_library(kirimaspice_c SHARED src/solvers/transient_c.cpp)
+target_link_libraries(kirimaspice_c PRIVATE kirimaspice_lib)
+target_include_directories(kirimaspice_c PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>)
+# A simulator loading the C ABI may already use its own fmt, Boost or KLU.
+# Keep the C++ implementation and the static archives out of its exports.
+if(APPLE)
+    target_link_options(kirimaspice_c PRIVATE "LINKER:-exported_symbol,_kirimaspice_*")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(kirimaspice_c PRIVATE "LINKER:--version-script,${CMAKE_CURRENT_SOURCE_DIR}/src/solvers/transient.map")
+    set_property(TARGET kirimaspice_c APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/solvers/transient.map")
+elseif(WIN32)
+    set_target_properties(kirimaspice_c PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif()
+
 add_executable(kirimaspice src/main.cpp)
 target_link_libraries(kirimaspice PRIVATE kirimaspice_lib)
 
@@ -430,10 +450,16 @@ endif()
 #==============================================================================
 # Installation
 #==============================================================================
-# The program alone: the library's headers need fmt, spdlog, Boost, KLU and
+# The default install contains the program. The C++ library's headers need fmt, spdlog, Boost, KLU and
 # OpenMP, which are not installed with it, and no package configuration
 # describes the library yet
 install(TARGETS kirimaspice RUNTIME DESTINATION bin)
+
+# Embedders can install the standalone C ABI with --component transient-api.
+install(TARGETS kirimaspice_c COMPONENT transient-api EXCLUDE_FROM_ALL
+    LIBRARY DESTINATION lib RUNTIME DESTINATION bin ARCHIVE DESTINATION lib)
+install(FILES include/kirimaspice/transient.h DESTINATION include/kirimaspice
+    COMPONENT transient-api EXCLUDE_FROM_ALL)
 
 #==============================================================================
 # Documentation (Doxygen)

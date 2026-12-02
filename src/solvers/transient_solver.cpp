@@ -62,9 +62,14 @@ Real advance_time(Real t, Real t_stop, Real dt) {
 
 TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit,
                                  const SimulationConfig& config)
+    : TransientSolver(circuit, config, default_solver_execution()) {}
+
+TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                           SolverExecution execution)
     : circuit_(circuit)
     , config_(config)
-    , dc_solver_(std::make_unique<DCSolver>(circuit, config)) {
+    , execution_(execution)
+    , dc_solver_(std::make_unique<DCSolver>(circuit, config, execution)) {
 
     // Calculate MNA system size
     std::uint32_t num_nodes = circuit_.num_nodes() - 1;  // Exclude GND
@@ -95,7 +100,7 @@ TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit,
                  total_nodes, num_branches, mna_.size());
 
     // Create linear solver backend (ENV or default)
-    lin_solver_ = make_solver(choose_backend());
+    lin_solver_ = make_solver(execution.backend);
 
     // Auto-correction: TR-BDF2 + PREDICTOR_CORRECTOR is inefficient (237x overhead)
     // Automatically switch to PHYSICAL LTE for optimal performance
@@ -112,15 +117,6 @@ TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit,
             spdlog::info("LTE estimation method changed: COMBINED -> PHYSICAL");
         }
     }
-
-    // Reset state of all dynamic devices (Capacitor, Inductor)
-    // This is critical for temperature sweep where multiple TransientSolver instances
-    // are created for the same circuit. Without reset, charge/flux history accumulates.
-    for (const auto& device : circuit_.get_devices()) {
-        if (device->is_dynamic()) {
-            device->reset_state();
-        }
-    }
 }
 
 TransientSolver::~TransientSolver() = default;
@@ -135,32 +131,8 @@ TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep)
         ~OutsideTransientOnExit() { solver.set_device_time(std::nullopt); }
     } outside_on_exit{*this};
 
-    // No step longer than a device's model allows (Device::max_time_step:
-    // the delay of a transmission line), as SPICE limits the step to the
-    // shortest line delay
-    for (const auto& device : circuit_.get_devices()) {
-        const Real limit = device->max_time_step();
-        if (limit > 0.0 && limit < timestep) {
-            spdlog::info("The step is limited to {:g} s by {}", limit, device->name());
-            timestep = limit;
-        }
-        if (limit > 0.0 && limit < config_.transient.max_step) {
-            config_.transient.max_step = limit;
-        }
-    }
-
-    spdlog::info("Starting transient analysis: t=[{}, {}], dt={}",
-                 t_start, t_stop, timestep);
-
-    // Every device at the circuit temperature, 27 C unless .TEMP or
-    // .OPTIONS TEMP gives another (as DCSolver::solve)
-    apply_temperature_to_devices(circuit_, config_.temperature);
-    apply_voltage_limiting_option(circuit_, config_);
-
-    // Step 1: Initialize simulation (DC operating point / UIC mode / Pure DC),
-    // at time 0 whatever t_start is: as in SPICE, the transient is simulated
-    // from 0 and only the points from t_start on are kept
-    auto result = initialize_simulation(0.0, timestep);
+    spdlog::info("Starting transient analysis: t=[{}, {}], dt={}", t_start, t_stop, timestep);
+    auto result = begin_run(timestep);
     if (result.status != ConvergenceStatus::SUCCESS) {
         return result;
     }
@@ -192,6 +164,32 @@ TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep)
     }
 
     return result;
+}
+
+TransientResult TransientSolver::begin_run(Real& timestep) {
+    // No step longer than a device's model allows (Device::max_time_step:
+    // the delay of a transmission line), as SPICE limits the step to the
+    // shortest line delay
+    for (const auto& device : circuit_.get_devices()) {
+        const Real limit = device->max_time_step();
+        if (limit > 0.0 && limit < timestep) {
+            spdlog::info("The step is limited to {:g} s by {}", limit, device->name());
+            timestep = limit;
+        }
+        if (limit > 0.0 && limit < config_.transient.max_step) {
+            config_.transient.max_step = limit;
+        }
+    }
+
+    // Every device at the circuit temperature, 27 C unless .TEMP or
+    // .OPTIONS TEMP gives another (as DCSolver::solve)
+    apply_temperature_to_devices(circuit_, config_.temperature);
+    apply_voltage_limiting_option(circuit_, config_);
+
+    // Step 1: Initialize simulation (DC operating point / UIC mode / Pure DC),
+    // at time 0 whatever t_start is: as in SPICE, the transient is simulated
+    // from 0 and only the points from t_start on are kept
+    return initialize_simulation(0.0, timestep);
 }
 
 void TransientSolver::run_fourier_analysis(const TransientResult& result,
@@ -314,7 +312,7 @@ void TransientSolver::stamp_devices_transient(const DenseVector& node_voltages,
         [&](const Device& dev, MNASystem& mna) {
             dev.stamp_transient(mna, node_voltages, timestep, method, bdf_coef, tr_bdf2_coef);
         },
-        {.threshold = 1000000, .enable_profiling = true, .name = "Transient"}
+        {.threshold = 1000000, .name = "Transient", .enabled = execution_.parallel_stamping}
     );
 }
 
@@ -1348,11 +1346,6 @@ void TransientSolver::initialize_uic_mode(TransientResult& result, Real t_start,
     // If .IC is specified, use those initial conditions instead of zero
     spdlog::debug("UIC mode: initializing voltages and currents");
 
-    // Reset all device states to initial values
-    for (const auto& device : circuit_.get_devices()) {
-        device->reset_state();
-    }
-
     // Initialize with zeros first
     std::fill(solution.begin(), solution.end(), 0.0);
 
@@ -1428,11 +1421,6 @@ bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
     // Standard mode: Solve DC operating point for initial conditions
     // (Inductors treated as short circuits, capacitors as open circuits)
     spdlog::debug("Dynamic devices detected: solving DC operating point for initial conditions");
-
-    // Reset all device states before DC solve
-    for (const auto& device : circuit_.get_devices()) {
-        device->reset_state();
-    }
 
     // Without UIC, .IC values hold their nodes during this operating point
     // and are released for the transient (SPICE's transient operating point)
@@ -1544,6 +1532,15 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
     TransientResult result;
     result.status = ConvergenceStatus::SUCCESS;
     result.stats = SolverStats{};
+
+    // A new run has no previous step, including when the same solver is reused.
+    current_order_ = 1;
+    history_count_ = 0;
+    timestep_history_.clear();
+    solution_history_.clear();
+    for (const auto& device : circuit_.get_devices()) {
+        device->reset_state();
+    }
 
     // The operating point that starts a transient is the circuit at time 0,
     // also after an earlier transient on the same devices (.TEMP)
@@ -1668,150 +1665,158 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
     }
 }
 
+bool TransientSolver::fixed_segment_finished(Real time, Real segment_end, Real dt) {
+    return step_toward(time, segment_end, dt) == 0.0;
+}
+
 void TransientSolver::run_fixed_timestepping(TransientResult& result, DenseVector& solution,
                                              Real& t, Real t_stop, Real dt, std::uint32_t& step_count) {
-    while (step_toward(t, t_stop, dt) > 0.0) {
-        // Check ITL5 limit (max timesteps)
-        if (step_count >= config_.transient.max_timesteps) {
-            spdlog::error("Transient analysis exceeded ITL5 limit (max_timesteps={})",
-                         config_.transient.max_timesteps);
-            result.status = ConvergenceStatus::MAX_ITERATIONS;
-            return;
-        }
-
-        // Back onto the grid of dt after a breakpoint between two of its points
-        Real dt_grid = dt;
-        const Real next_grid = (std::floor(t / dt + 1e-6) + 1.0) * dt;
-        if (next_grid - t < dt * (1.0 - 1e-9)) {
-            dt_grid = next_grid - t;
-        }
-        Real dt_target = step_toward(t, t_stop, dt_grid);
-        Real dt_attempt = dt_target;
-        std::uint32_t attempt = 0;
-        ConvergenceStatus status = ConvergenceStatus::SUCCESS;
-        std::uint32_t iter_count = 0;
-        bool tried_backwards = false;  // try a lower-order fallback before shrinking dt
-
-        while (true) {
-            // Set current time for this timestep (solving for t + dt_attempt)
-            current_time_ = t + dt_attempt;
-
-            spdlog::trace("Timestep {} (attempt {}): t={}, dt_attempt={}",
-                          step_count + 1, attempt + 1, t, dt_attempt);
-
-            // Save device states before attempting this timestep
-            save_device_states();
-
-            // Use configured integration method (with warm-up fallback)
-            IntegrationMethod method = config_.transient.method;
-            if (tried_backwards) {
-                method = IntegrationMethod::BACKWARD_EULER; // conservative fallback
-            } else if (method == IntegrationMethod::TRAPEZOIDAL ||
-                       method == IntegrationMethod::TR_BDF2) {
-                // The trapezoidal rule uses the device currents of the previous
-                // point. At the first point they come only from the initial
-                // conditions (a capacitor started with UIC has current 0), so
-                // the first step is a backward-Euler step, as for BDF2 below.
-                if (history_count_ < 1) method = IntegrationMethod::BACKWARD_EULER;
-            } else if (method == IntegrationMethod::GEAR2) {
-                if (history_count_ < 2) method = IntegrationMethod::BACKWARD_EULER;
-            } else if (method == IntegrationMethod::GEAR3) {
-                if (history_count_ < 1) {
-                    method = IntegrationMethod::BACKWARD_EULER;
-                } else if (history_count_ < 3) {
-                    method = IntegrationMethod::GEAR2;
-                }
-            }
-
-            // Solve for this timestep
-            status = solve_timestep(solution, dt_attempt, iter_count, method);
-            result.stats.total_iterations += iter_count;
-
-            if (status == ConvergenceStatus::SUCCESS) {
-                break; // accept
-            }
-
-            // Retry with fallback or smaller timestep if allowed
-            restore_device_states();
-
-            // First, try a lower-order BACKWARD_EULER solve at the same dt before shrinking
-            if (!tried_backwards && method != IntegrationMethod::BACKWARD_EULER) {
-                tried_backwards = true;
-                continue;
-            }
-
-            if (dt_attempt <= config_.transient.min_step || attempt >= 15) {
-                spdlog::error("Timestep {} failed to converge (t={}, dt={:.3e}) after {} attempts",
-                              step_count + 1, t, dt_attempt, attempt + 1);
-                result.status = status;
-                return;
-            }
-
-            dt_attempt = std::max(config_.transient.min_step, dt_attempt * 0.5);
-            attempt++;
-            tried_backwards = false; // reset fallback for new smaller dt
-        }
-
-        // Accept solution and update device histories
-        accept_timestep_solution(solution);
-        step_count++;
-
-        // Maintain timestep history for variable-step BDF support
-        if (timestep_history_.size() >= 3) {
-            timestep_history_.erase(timestep_history_.begin());
-        }
-        timestep_history_.push_back(dt_attempt);
-
-        // Advance time
-        t = advance_time(t, t_stop, dt_attempt);
-
-        // Save timepoint
-        TimePoint tp;
-        tp.time = t;
-        tp.node_voltages.resize(mna_.num_nodes);
-        tp.branch_currents.resize(mna_.num_branches);
-
-        for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
-            tp.node_voltages[i] = solution[i];
-        }
-        for (std::size_t i = 0; i < mna_.num_branches; ++i) {
-            tp.branch_currents[i] = solution[mna_.num_nodes + i];
-        }
-
-        result.timepoints.push_back(tp);
-
-        // Track accepted step count for LTE warm-up/order control
-        update_history_count();
-
-        if (step_count % 100 == 0) {
-            spdlog::debug("Completed {} timesteps (t={})", step_count, t);
-        }
+    while (!fixed_segment_finished(t, t_stop, dt)) {
+        fixed_step(result, solution, t, t_stop, dt, step_count, t_stop);
+        if (result.status != ConvergenceStatus::SUCCESS) return;
     }
 }
 
-bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_start,
-                                             Real t_stop, Real timestep) {
-    // Get solution from initial timepoint (time 0)
-    DenseVector solution(result.timepoints[0].node_voltages.size() +
-                        result.timepoints[0].branch_currents.size());
-    for (std::size_t i = 0; i < result.timepoints[0].node_voltages.size(); ++i) {
-        solution[i] = result.timepoints[0].node_voltages[i];
-    }
-    for (std::size_t i = 0; i < result.timepoints[0].branch_currents.size(); ++i) {
-        solution[result.timepoints[0].node_voltages.size() + i] =
-            result.timepoints[0].branch_currents[i];
+void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution, Real& t,
+                                 Real t_stop, Real dt, std::uint32_t& step_count, Real limit) {
+    // Check ITL5 limit (max timesteps)
+    if (step_count >= config_.transient.max_timesteps) {
+        spdlog::error("Transient analysis exceeded ITL5 limit (max_timesteps={})",
+                     config_.transient.max_timesteps);
+        result.status = ConvergenceStatus::MAX_ITERATIONS;
+        return;
     }
 
-    // Time-stepping loop initialization: from 0 to t_start, whose points are
-    // dropped, and on to t_stop. Each part ends on its end (step_toward), so
-    // a point lies on t_start and on every breakpoint of a source: the
-    // corners of PULSE and PWL and the delays of SIN and EXP
-    // (Waveform::breakpoints), where a fixed step would cut a corner or
-    // step over a pulse.
-    Real t = 0.0;
-    current_time_ = 0.0;
-    std::uint32_t step_count = 0;
-    const Real t_first = std::min(std::max(t_start, 0.0), t_stop);
+    // Back onto the grid of dt after a breakpoint between two of its points
+    Real dt_grid = dt;
+    const Real next_grid = (std::floor(t / dt + 1e-6) + 1.0) * dt;
+    if (next_grid - t < dt * (1.0 - 1e-9)) {
+        dt_grid = next_grid - t;
+    }
+    Real dt_attempt = step_toward(t, t_stop, dt_grid);
+    // An externally inserted point can be within the rounding tolerance
+    // of a breakpoint. The short remainder still ends at that breakpoint.
+    if (dt_attempt == 0.0) dt_attempt = t_stop - t;
+    // A caller's limit can cut a natural step. Preserve the original dt
+    // exactly when the limit already lands on that step's rounded endpoint.
+    const Real natural_end = advance_time(t, t_stop, dt_attempt);
+    // An externally supplied tick and t + dt can represent the same physical
+    // endpoint a few ulps apart. Land on the caller's time in one solve:
+    // a second, roundoff-sized step would destroy the companion current.
+    const Real roundoff = std::min(kStepRounding * dt_attempt,
+                                   4.0 * std::numeric_limits<Real>::epsilon() * natural_end);
+    if (natural_end > limit ||
+        (natural_end < limit && limit < t_stop && limit - natural_end <= roundoff)) {
+        t_stop = limit;
+        dt_attempt = limit - t;
+    }
+    std::uint32_t attempt = 0;
+    ConvergenceStatus status = ConvergenceStatus::SUCCESS;
+    std::uint32_t iter_count = 0;
+    bool tried_backwards = false;  // try a lower-order fallback before shrinking dt
+
+    while (true) {
+        if (!(advance_time(t, t_stop, dt_attempt) > t)) {
+            result.status = ConvergenceStatus::TIMESTEP_TOO_SMALL;
+            return;
+        }
+        // Set current time for this timestep (solving for t + dt_attempt)
+        current_time_ = advance_time(t, t_stop, dt_attempt);
+
+        spdlog::trace("Timestep {} (attempt {}): t={}, dt_attempt={}",
+                      step_count + 1, attempt + 1, t, dt_attempt);
+
+        // Save device states before attempting this timestep
+        save_device_states();
+
+        // Use configured integration method (with warm-up fallback)
+        IntegrationMethod method = config_.transient.method;
+        if (tried_backwards) {
+            method = IntegrationMethod::BACKWARD_EULER; // conservative fallback
+        } else if (method == IntegrationMethod::TRAPEZOIDAL ||
+                   method == IntegrationMethod::TR_BDF2) {
+            // The trapezoidal rule uses the device currents of the previous
+            // point. At the first point they come only from the initial
+            // conditions (a capacitor started with UIC has current 0), so
+            // the first step is a backward-Euler step, as for BDF2 below.
+            if (history_count_ < 1) method = IntegrationMethod::BACKWARD_EULER;
+        } else if (method == IntegrationMethod::GEAR2) {
+            if (history_count_ < 2) method = IntegrationMethod::BACKWARD_EULER;
+        } else if (method == IntegrationMethod::GEAR3) {
+            if (history_count_ < 1) {
+                method = IntegrationMethod::BACKWARD_EULER;
+            } else if (history_count_ < 3) {
+                method = IntegrationMethod::GEAR2;
+            }
+        }
+
+        // Solve for this timestep
+        status = solve_timestep(solution, dt_attempt, iter_count, method);
+        result.stats.total_iterations += iter_count;
+
+        if (status == ConvergenceStatus::SUCCESS) {
+            break; // accept
+        }
+
+        // Retry with fallback or smaller timestep if allowed
+        restore_device_states();
+
+        // First, try a lower-order BACKWARD_EULER solve at the same dt before shrinking
+        if (!tried_backwards && method != IntegrationMethod::BACKWARD_EULER) {
+            tried_backwards = true;
+            continue;
+        }
+
+        if (dt_attempt <= config_.transient.min_step || attempt >= 15) {
+            spdlog::error("Timestep {} failed to converge (t={}, dt={:.3e}) after {} attempts",
+                          step_count + 1, t, dt_attempt, attempt + 1);
+            result.status = status;
+            return;
+        }
+
+        dt_attempt = std::max(config_.transient.min_step, dt_attempt * 0.5);
+        attempt++;
+        tried_backwards = false; // reset fallback for new smaller dt
+    }
+
+    // Accept solution and update device histories
+    accept_timestep_solution(solution);
+    step_count++;
+
+    // Maintain timestep history for variable-step BDF support
+    if (timestep_history_.size() >= 3) {
+        timestep_history_.erase(timestep_history_.begin());
+    }
+    timestep_history_.push_back(dt_attempt);
+
+    // Advance time
+    t = advance_time(t, t_stop, dt_attempt);
+
+    // Save timepoint
+    TimePoint tp;
+    tp.time = t;
+    tp.node_voltages.resize(mna_.num_nodes);
+    tp.branch_currents.resize(mna_.num_branches);
+
+    for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
+        tp.node_voltages[i] = solution[i];
+    }
+    for (std::size_t i = 0; i < mna_.num_branches; ++i) {
+        tp.branch_currents[i] = solution[mna_.num_nodes + i];
+    }
+
+    result.timepoints.push_back(std::move(tp));
+
+    // Track accepted step count for LTE warm-up/order control
+    update_history_count();
+
+    if (step_count % 100 == 0) {
+        spdlog::debug("Completed {} timesteps (t={})", step_count, t);
+    }
+}
+
+std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
+        Real t_first, Real t_stop, Real timestep) const {
     // The breakpoints of the sources, where the integration starts again
     std::vector<Real> breakpoints;
     for (const auto& device : circuit_.get_devices()) {
@@ -1827,10 +1832,6 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
     }
     std::sort(breakpoints.begin(), breakpoints.end());
 
-    // Determine timestep strategy
-    bool use_adaptive = config_.transient.use_adaptive_timestep;
-    Real dt = use_adaptive ? config_.transient.initial_step : timestep;
-
     // The ends of the parts: the breakpoints, t_first and t_stop. The loop
     // takes no step shorter than the rounding of its steps (step_toward), so
     // an end that close to the one before it is not reached apart from it:
@@ -1838,11 +1839,7 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
     // the points on t_first and t_stop are kept, and of breakpoints closer
     // than 1e-9 of a step to each other the first stands for them. An end
     // is a restart when a breakpoint is among those it stands for.
-    struct SegmentEnd {
-        Real time;
-        bool restart;
-    };
-    const Real longest_step = use_adaptive ? std::max(config_.transient.max_step, timestep)
+    const Real longest_step = config_.transient.use_adaptive_timestep ? std::max(config_.transient.max_step, timestep)
                                            : timestep;
     const Real unreachable = kStepRounding * longest_step;
     const bool has_first = t_first > 0.0 && t_first < t_stop;
@@ -1868,11 +1865,41 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
     std::stable_sort(segment_ends.begin(), segment_ends.end(),
                      [](const SegmentEnd& a, const SegmentEnd& b) { return a.time < b.time; });
 
+    return segment_ends;
+}
+
+bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_start,
+                                             Real t_stop, Real timestep) {
+    // Get solution from initial timepoint (time 0)
+    DenseVector solution(result.timepoints[0].node_voltages.size() +
+                        result.timepoints[0].branch_currents.size());
+    for (std::size_t i = 0; i < result.timepoints[0].node_voltages.size(); ++i) {
+        solution[i] = result.timepoints[0].node_voltages[i];
+    }
+    for (std::size_t i = 0; i < result.timepoints[0].branch_currents.size(); ++i) {
+        solution[result.timepoints[0].node_voltages.size() + i] =
+            result.timepoints[0].branch_currents[i];
+    }
+
+    // Time-stepping loop initialization: from 0 to t_start, whose points are
+    // dropped, and on to t_stop. Each part ends on its end (step_toward), so
+    // a point lies on t_start and on every breakpoint of a source: the
+    // corners of PULSE and PWL and the delays of SIN and EXP
+    // (Waveform::breakpoints), where a fixed step would cut a corner or
+    // step over a pulse.
+    Real t = 0.0;
+    current_time_ = 0.0;
+    std::uint32_t step_count = 0;
+    const Real t_first = std::min(std::max(t_start, 0.0), t_stop);
+    // Determine timestep strategy
+    bool use_adaptive = config_.transient.use_adaptive_timestep;
+    Real dt = use_adaptive ? config_.transient.initial_step : timestep;
+
     spdlog::info("Time-stepping: {} (dt={})",
                  use_adaptive ? "adaptive" : "fixed", dt);
 
     // Run appropriate timestepping loop
-    for (const SegmentEnd& segment_end : segment_ends) {
+    for (const SegmentEnd& segment_end : segment_ends(t_first, t_stop, timestep)) {
         if (use_adaptive) {
             run_adaptive_timestepping(result, solution, t, segment_end.time, dt, step_count);
         } else {
@@ -1924,34 +1951,13 @@ ConvergenceStatus TransientSolver::solve_temp_sweep(Real t_start, Real t_stop, R
         SimulationConfig temp_config = config_;
         temp_config.temperature = temp;
 
-        // Update temperature for all temperature-dependent devices
-        apply_temperature_to_devices(circuit_, temp);
-
-        // Reset state of all dynamic devices (Capacitor, Inductor)
-        // This clears charge/flux history to prevent accumulation across temperature points
-        for (const auto& device : circuit_.get_devices()) {
-            if (device->is_dynamic()) {
-                device->reset_state();
-            }
-        }
-
         spdlog::debug("Temperature Sweep: Point {}/{} T={:.2f}K ({:.2f}°C)",
                      i + 1, config_.temp_sweep.temperatures.size(),
                      temp, temp - 273.15);
 
         // Create a new TransientSolver for this temperature
         // (This ensures clean state for each temperature point)
-        TransientSolver temp_solver(circuit_, temp_config);
-
-        // CRITICAL: Reset device states again after TransientSolver construction
-        // The constructor calls reset_state(), but we need to ensure a clean state
-        // before solve() is called, since solve() may modify device states during
-        // DC operating point calculation
-        for (const auto& device : circuit_.get_devices()) {
-            if (device->is_dynamic()) {
-                device->reset_state();
-            }
-        }
+        TransientSolver temp_solver(circuit_, temp_config, execution_);
 
         // Run transient analysis at this temperature
         TransientResult tran_result = temp_solver.solve(t_start, t_stop, timestep);

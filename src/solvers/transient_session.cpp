@@ -1,0 +1,277 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#include "kirimaspice/solvers/transient_session.hpp"
+
+#include "kirimaspice/util/string_utils.hpp"
+
+#include <cmath>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+
+namespace kirimaspice::solvers {
+
+struct TransientSession::Impl {
+    struct Position {
+        TimePoint point;
+        DenseVector solution;
+        std::vector<DigitalSample> outputs;
+        std::uint32_t steps = 0;
+        std::size_t segment = 0;
+    };
+    struct Checkpoint {
+        Position position;
+        std::uint32_t history_count;
+        std::vector<Real> timesteps;
+        std::vector<DenseVector> solutions;
+        std::vector<devices::Device::Checkpoint> devices;
+    };
+
+    parser::NetlistParseResult owned;
+    Real stop;
+    std::unique_ptr<TransientSolver> solver;
+    Real dt;
+    std::vector<TransientSolver::SegmentEnd> ends;
+    std::vector<std::string> nodes, branches, inputs, outputs;
+    std::vector<devices::DacBridge*> dac;
+    std::vector<const devices::AdcBridge*> adc;
+    Real tolerance = std::numeric_limits<Real>::infinity();
+    Position current;
+    ConvergenceStatus status = ConvergenceStatus::SUCCESS;
+    std::optional<Checkpoint> final;
+
+    ~Impl() {
+        if (solver) solver->set_device_time(std::nullopt);
+    }
+
+    Real voltage(NodeId node) const {
+        return node == NODE_GND ? 0.0 : current.point.node_voltages.at(node - 1);
+    }
+
+    void apply_drive(std::string_view signal, devices::Logic value, bool initial) {
+        bool found = false;
+        std::vector<std::pair<devices::DacBridge*, devices::DacBridge::Ramp>> changes;
+        for (auto* port : dac) {
+            if (!util::equals_icase(port->signal, signal)) continue;
+            found = true;
+            if (initial || value != port->value()) {
+                auto ramp = port->next_ramp(value, initial ? 0.0 : current.point.time,
+                                            initial ? 0.0 : voltage(port->np()), initial);
+                changes.emplace_back(port, ramp);
+            }
+        }
+        if (!found) throw std::invalid_argument("unknown D/A input: " + std::string(signal));
+        for (const auto& [port, ramp] : changes) port->apply_ramp(ramp);
+        if (!initial && !changes.empty()) solver->history_count_ = 0;
+    }
+
+    void bind_ports(const circuit::CircuitGraph& circuit, std::span<const DigitalDrive> drives,
+                    const InitialInputReader& read_input) {
+        for (const auto& dev : circuit.get_devices()) {
+            if (auto* port = dynamic_cast<devices::DacBridge*>(dev.get())) {
+                if (std::ranges::find(inputs, port->signal) == inputs.end()) inputs.push_back(port->signal);
+                dac.push_back(port);
+                port->apply_ramp(port->next_ramp(devices::Logic::x, 0.0, 0.0, true));
+            } else if (auto* port = dynamic_cast<devices::AdcBridge*>(dev.get())) {
+                if (std::ranges::find(outputs, port->signal) != outputs.end()) {
+                    throw std::invalid_argument("multiple A/D drivers for " + port->signal);
+                }
+                outputs.push_back(port->signal);
+                adc.push_back(port);
+                tolerance = std::min(tolerance, port->crossing_tolerance);
+            }
+        }
+        if (read_input) {
+            for (const auto& name : inputs) apply_drive(name, read_input(name), true);
+        }
+        for (const auto& drive : drives) apply_drive(drive.signal, drive.value, true);
+    }
+
+    void begin(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+               Real first, Real end, Real timestep, std::span<const DigitalDrive> drives,
+               const InitialInputReader& read_input = {}) {
+        if (config.transient.use_adaptive_timestep) {
+            throw std::invalid_argument("a session requires fixed-step integration");
+        }
+        if (!std::isfinite(timestep) || timestep <= 0.0 || !std::isfinite(end) || end <= 0.0 ||
+            !std::isfinite(first) || first < 0.0 || first > end) {
+            throw std::invalid_argument("invalid transient time interval or step");
+        }
+        stop = end;
+        dt = timestep;
+        nodes = circuit.get_node_names();
+        nodes.erase(nodes.begin());  // MNA omits ground
+        for (const auto& source : circuit.get_voltage_sources()) branches.push_back(source->name());
+
+        bind_ports(circuit, drives, read_input);
+        solver = std::make_unique<TransientSolver>(circuit, config, SolverExecution{});
+        auto initial = solver->begin_run(dt);
+        if (initial.status != ConvergenceStatus::SUCCESS) throw TransientInitializationError(initial.status);
+        ends = solver->segment_ends(first, stop, dt);
+        current.point = std::move(initial.timepoints.front());
+        current.solution = current.point.node_voltages;
+        const auto& currents = current.point.branch_currents;
+        current.solution.insert(current.solution.end(), currents.begin(), currents.end());
+        for (auto* port : adc) {
+            current.outputs.push_back({port->read(voltage(port->nodes().front()), devices::Logic::x), 0.0, 0.0});
+        }
+    }
+
+    Checkpoint capture() const {
+        Checkpoint saved{current, solver->history_count_, solver->timestep_history_, solver->solution_history_, {}};
+        for (const auto& device : solver->circuit_.get_devices()) {
+            if (auto restore = device->checkpoint()) saved.devices.push_back(std::move(restore));
+        }
+        return saved;
+    }
+
+    ConvergenceStatus step(Real limit) {
+        // A natural segment too short to yield a point is also skipped by
+        // the one-shot loop. An explicit limit inside it is still reachable.
+        while (ends[current.segment].time <= current.point.time ||
+               (ends[current.segment].time < limit &&
+                solver->fixed_segment_finished(current.point.time, ends[current.segment].time, dt))) {
+            if (ends[current.segment].restart) solver->history_count_ = 0;
+            ++current.segment;
+        }
+        TransientResult step{};
+        Real time = current.point.time;
+        Real end = ends[current.segment].time;
+        for (auto* port : dac) {
+            if (port->ramp_end() > time) end = std::min(end, port->ramp_end());
+        }
+        solver->fixed_step(step, current.solution, time, end, dt, current.steps, limit);
+        if (step.status == ConvergenceStatus::SUCCESS) {
+            current.point = std::move(step.timepoints.back());
+            if (std::ranges::any_of(dac, [time](const auto* port) { return port->ramp_end() == time; })) {
+                solver->history_count_ = 0;
+            }
+        }
+        return step.status;
+    }
+
+    void restore(const Checkpoint& saved) {
+        for (const auto& restore_device : saved.devices) restore_device();
+        current = saved.position;
+        solver->history_count_ = saved.history_count;
+        solver->timestep_history_ = saved.timesteps;
+        solver->solution_history_ = saved.solutions;
+        solver->current_time_ = current.point.time;
+        solver->set_device_time(current.point.time);
+    }
+
+    bool changed_outputs() const {
+        for (std::size_t i = 0; i < adc.size(); ++i) {
+            const auto previous = current.outputs[i].value;
+            if (adc[i]->read(voltage(adc[i]->nodes().front()), previous) != previous) return true;
+        }
+        return false;
+    }
+
+    void sample_outputs() {
+        using devices::Logic;
+        for (std::size_t i = 0; i < adc.size(); ++i) {
+            auto& sample = current.outputs[i];
+            const auto* port = adc[i];
+            const auto next = port->read(voltage(port->nodes().front()), sample.value);
+            if (next == sample.value) continue;
+            const bool rising = next == Logic::one || (next == Logic::x && sample.value == Logic::zero);
+            sample = {next, current.point.time, rising ? port->rise_delay : port->fall_delay};
+        }
+    }
+
+    ConvergenceStatus locate_crossing(const Checkpoint& start) {
+        Real lo = start.position.point.time, hi = current.point.time;
+        while (hi - lo > tolerance) {
+            const Real mid = std::midpoint(lo, hi);
+            if (mid == lo || mid == hi) break;
+            restore(start);
+            const auto status = step(mid);
+            if (status != ConvergenceStatus::SUCCESS) return status;
+            if (changed_outputs()) {
+                hi = current.point.time;
+            } else if (current.point.time < mid) {
+                // Newton accepted a shorter step. Return it and search the next interval.
+                return ConvergenceStatus::SUCCESS;
+            } else {
+                lo = mid;
+            }
+        }
+        if (current.point.time == hi) return ConvergenceStatus::SUCCESS;
+        restore(start);
+        return step(hi);
+    }
+
+    ConvergenceStatus advance(Real limit) {
+        if (!std::isfinite(limit) || limit < current.point.time || limit > stop) {
+            throw std::invalid_argument("advance limit is outside the remaining interval");
+        }
+        if (limit == current.point.time || status != ConvergenceStatus::SUCCESS) return status;
+        if (!final) final.emplace(capture());
+        std::optional<Checkpoint> previous;
+        if (!adc.empty() && current.point.time != final->position.point.time) previous.emplace(capture());
+        // A partial trial cannot be committed, even if a device throws.
+        status = ConvergenceStatus::NUMERICAL_ERROR;
+        auto result = step(limit);
+        if (result == ConvergenceStatus::SUCCESS && changed_outputs()) {
+            result = locate_crossing(previous ? *previous : *final);
+            if (result == ConvergenceStatus::SUCCESS) sample_outputs();
+        }
+        return status = result;
+    }
+
+    void rollback() {
+        if (!final) return;
+        status = ConvergenceStatus::NUMERICAL_ERROR;
+        restore(*final);
+        status = ConvergenceStatus::SUCCESS;
+        final.reset();
+    }
+};
+
+TransientSession::TransientSession(parser::NetlistParseResult input, std::span<const DigitalDrive> drives,
+                                   const InitialInputReader& read_input)
+    : impl_(std::make_unique<Impl>()) {
+    impl_->owned = std::move(input);
+    auto& [circuit, config] = impl_->owned;
+    if (!circuit || !config.tran_requested || !config.step_configs.empty() ||
+        config.temp_sweep.temperatures.size() > 1) {
+        throw std::invalid_argument("a session requires one .TRAN without a sweep");
+    }
+    if (!config.temp_sweep.temperatures.empty()) config.temperature = config.temp_sweep.temperatures.front();
+    const auto& tran = config.transient;
+    if (!std::isfinite(tran.initial_step) || !std::isfinite(tran.max_step)) {
+        throw std::invalid_argument("invalid transient step");
+    }
+    circuit->set_simulation_config(&config);
+    circuit->expand_all_subcircuits();
+    impl_->begin(*circuit, config, tran.start_time, tran.end_time,
+                 std::min(tran.initial_step, tran.max_step), drives, read_input);
+}
+
+TransientSession::TransientSession(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                                   Real first, Real stop, Real timestep, std::span<const DigitalDrive> drives)
+    : impl_(std::make_unique<Impl>()) {
+    impl_->begin(circuit, config, first, stop, timestep, drives);
+}
+TransientSession::~TransientSession() = default;
+
+ConvergenceStatus TransientSession::advance(Real limit) { return impl_->advance(limit); }
+void TransientSession::commit() {
+    if (impl_->status != ConvergenceStatus::SUCCESS) throw std::logic_error("cannot commit a failed step");
+    impl_->final.reset();
+}
+void TransientSession::rollback() { impl_->rollback(); }
+void TransientSession::drive(std::string_view signal, devices::Logic value) {
+    if (impl_->final) throw std::logic_error("commit or roll back the analog point before driving an input");
+    impl_->apply_drive(signal, value, false);
+}
+const std::vector<std::string>& TransientSession::input_names() const { return impl_->inputs; }
+const std::vector<std::string>& TransientSession::output_names() const { return impl_->outputs; }
+const DigitalSample& TransientSession::sample(std::size_t output) const { return impl_->current.outputs.at(output); }
+Real TransientSession::stop_time() const { return impl_->stop; }
+const TimePoint& TransientSession::point() const { return impl_->current.point; }
+const std::vector<std::string>& TransientSession::node_names() const { return impl_->nodes; }
+const std::vector<std::string>& TransientSession::branch_names() const { return impl_->branches; }
+
+} // namespace kirimaspice::solvers

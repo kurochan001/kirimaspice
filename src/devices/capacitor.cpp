@@ -99,6 +99,7 @@ void Capacitor::restore_state() {
 
 void Capacitor::reset_state() {
     // Reset all state variables to initial values
+    first_accept_ = true;
     voltage_prev_ = 0.0;
     current_prev_ = 0.0;
     voltage_prev2_ = 0.0;

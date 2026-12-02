@@ -7,6 +7,8 @@
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include <bit>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <spdlog/spdlog.h>
@@ -15,6 +17,106 @@
 using namespace kirimaspice;
 using namespace kirimaspice::circuit;
 using namespace kirimaspice::solvers;
+
+namespace {
+
+void expect_identical_waveforms(const TransientResult& first, const TransientResult& second) {
+    ASSERT_EQ(first.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(second.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(first.timepoints.size(), second.timepoints.size());
+    for (std::size_t i = 0; i < first.timepoints.size(); ++i) {
+        SCOPED_TRACE(i);
+        const auto& a = first.timepoints[i];
+        const auto& b = second.timepoints[i];
+        ASSERT_EQ(std::bit_cast<std::uint64_t>(a.time), std::bit_cast<std::uint64_t>(b.time));
+        ASSERT_EQ(a.node_voltages.size(), b.node_voltages.size());
+        for (std::size_t j = 0; j < a.node_voltages.size(); ++j) {
+            ASSERT_EQ(std::bit_cast<std::uint64_t>(a.node_voltages[j]),
+                      std::bit_cast<std::uint64_t>(b.node_voltages[j])) << "node " << j;
+        }
+        ASSERT_EQ(a.branch_currents.size(), b.branch_currents.size());
+        for (std::size_t j = 0; j < a.branch_currents.size(); ++j) {
+            ASSERT_EQ(std::bit_cast<std::uint64_t>(a.branch_currents[j]),
+                      std::bit_cast<std::uint64_t>(b.branch_currents[j])) << "branch " << j;
+        }
+    }
+}
+
+} // namespace
+
+TEST(TransientSolver, RepeatedRunsStartWithEmptyIntegrationHistory) {
+    CircuitGraph circuit;
+    circuit.add_voltage_source("V1", "in", "0", 1.0);
+    circuit.add_resistor("R1", "in", "out", 1000.0);
+    circuit.add_capacitor("C1", "out", "0", 1e-6);
+    constexpr Real dt = 1e-4;
+
+    for (const auto method : {IntegrationMethod::TRAPEZOIDAL, IntegrationMethod::GEAR2,
+                              IntegrationMethod::GEAR3, IntegrationMethod::TR_BDF2}) {
+        SCOPED_TRACE(static_cast<int>(method));
+        SimulationConfig config;
+        config.transient.use_initial_conditions = true;
+        config.transient.method = method;
+        TransientSolver solver(circuit, config);
+        const auto first = solver.solve(0.0, 4.5 * dt, dt);
+        const auto second = solver.solve(0.0, 4.5 * dt, dt);
+        ASSERT_GE(first.timepoints.size(), 2u);
+        // The first step after UIC is backward Euler: Vout = Vin * dt / (RC + dt).
+        EXPECT_NEAR(first.timepoints[1].node_voltages[1], dt / (1e-3 + dt), 1e-14);
+        expect_identical_waveforms(first, second);
+    }
+}
+
+TEST(TransientSolver, RepeatedRunsMatchOnTransientExamplesAndRlcValidationDecks) {
+    parser::NetlistParser parser;
+    for (const char* deck : {"examples/rc_step.sp", "examples/rc_discharge.sp",
+                             "tests/validation/circuits/rc_transient.cir",
+                             "tests/validation/circuits/rl_transient.cir",
+                             "tests/validation/circuits/rlc_transient.cir"}) {
+        SCOPED_TRACE(deck);
+        auto parsed = parser.parse_file(std::string(KIRIMASPICE_SOURCE_DIR) + "/" + deck);
+        const auto& tran = parsed.config.transient;
+        const Real dt = std::min(tran.initial_step, tran.max_step);
+        TransientSolver solver(*parsed.circuit, parsed.config);
+        const auto first = solver.solve(tran.start_time, tran.end_time, dt);
+        const auto second = solver.solve(tran.start_time, tran.end_time, dt);
+        expect_identical_waveforms(first, second);
+    }
+}
+
+TEST(TransientSolver, ReusedCapacitorStartsWithZeroCurrentAtTheOperatingPoint) {
+    CircuitGraph circuit;
+    circuit.add_voltage_source("V1", "in", "0", 1.0);
+    circuit.add_resistor("R1", "in", "out", 1000.0);
+    circuit.add_capacitor("C1", "out", "0", 1e-6);
+    TransientSolver solver(circuit);
+    const auto capacitor = circuit.get_device("C1");
+    ASSERT_TRUE(capacitor);
+    for (int run = 0; run < 2; ++run) {
+        SCOPED_TRACE(run);
+        ASSERT_EQ(solver.solve(0.0, 0.0, 1e-6).status, ConvergenceStatus::SUCCESS);
+        // At the operating point Q = C * 1 V and I = 0. A step that holds
+        // that voltage must have zero charge prediction error for any dt.
+        MNASystem mna;
+        mna.resize(2, 1);
+        capacitor->stamp_transient(mna, {1.0, 1.0}, 1e-6, IntegrationMethod::BACKWARD_EULER);
+        EXPECT_EQ(capacitor->get_physical_lte(1e-14, {0.0, 1.0, 1.0}), 0.0);
+    }
+}
+
+TEST(TransientSolver, ConstructingAnotherSolverPreservesTheCircuitsCharge) {
+    CircuitGraph circuit;
+    circuit.add_voltage_source("V1", "out", "0", 1.0);
+    circuit.add_capacitor("C1", "out", "0", 1e-6);
+    TransientSolver first(circuit);
+    ASSERT_EQ(first.solve(0.0, 1e-5, 1e-6).status, ConvergenceStatus::SUCCESS);
+    const auto capacitor = circuit.get_device("C1");
+    ASSERT_TRUE(capacitor);
+    const Real charge = capacitor->get_charge();
+    ASSERT_NEAR(charge, 1e-6, 1e-18);
+    TransientSolver second(circuit);
+    EXPECT_EQ(capacitor->get_charge(), charge);
+}
 
 // Test 1: RC circuit step response
 // V1=10V (DC), R=1kΩ, C=1µF

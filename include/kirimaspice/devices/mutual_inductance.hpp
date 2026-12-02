@@ -79,6 +79,8 @@ public:
                   const DenseVector& dc_solution) const override;
 
     bool is_linear() const override { return true; }
+    Checkpoint checkpoint() override { return checkpoint_fields(*this); }
+
     bool is_dynamic() const override { return true; }
 
     /// Local truncation error of the coupled fluxes Φ1 = L1*I1 + M*I2 and
@@ -144,6 +146,9 @@ public:
     }
 
 private:
+    // Diagnostic limits belong to this device instance.
+    mutable bool debug_once_ = true;
+
     std::shared_ptr<const CoupledGroup> group_;
     bool lead_ = false;
     // The group's companion of the last stamped step, as stamped_g11_ ...
