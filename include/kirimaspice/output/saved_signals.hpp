@@ -8,6 +8,7 @@
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include <spdlog/spdlog.h>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,11 @@ public:
                 spdlog::warn(".SAVE {}: no such node or voltage source; left out", signal);
             }
         }
+    }
+
+    bool keeps_all() const {
+        return std::find(keep_nodes_.begin(), keep_nodes_.end(), false) == keep_nodes_.end() &&
+               std::find(keep_branches_.begin(), keep_branches_.end(), false) == keep_branches_.end();
     }
 
     /// The node names the files take, ground first as the writers expect

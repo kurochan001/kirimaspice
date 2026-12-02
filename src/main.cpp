@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <charconv>
 #include <limits>
+#include <utility>
 
 using namespace kirimaspice;
 
@@ -378,6 +379,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             measure::dc_sweep_measures(config.measures, *circuit, sweep_result, measure_names),
             config.dc_sweep.nested_sweep ? config.dc_sweep.nested_sweep->source_name : "");
 
+        if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+            sweep_result = saved.apply(std::move(sweep_result));
+        }
         if (raw_output_file) {
             output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
             std::optional<std::string> nested_name;
@@ -388,7 +392,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                       nested_name,
                                       saved.node_names(),
                                       saved.branch_names(),
-                                      saved.apply(sweep_result));
+                                      sweep_result);
             raw_append_mode = true;
         }
 
@@ -402,7 +406,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                               nested_name,
                                               saved.node_names(),
                                               saved.branch_names(),
-                                              saved.apply(sweep_result));
+                                              sweep_result);
             raw_binary_append_mode = true;
         }
     }
@@ -592,36 +596,36 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                  result.timepoints.size());
                     spdlog::info("Total iterations: {}", result.stats.total_iterations);
 
-                    auto node_names = circuit->get_node_names();
-                    auto voltage_sources = circuit->get_voltage_sources();
-                    std::vector<std::string> branch_names;
-                    branch_names.reserve(voltage_sources.size());
-                    for (const auto& vsrc : voltage_sources) {
-                        branch_names.push_back(vsrc->name());
-                    }
                     print_transient_table(config.output.print_tran_signals, node_names, branch_names,
                                           result);
 
                     print_measures("Transient",
                                    measure::transient_measures(config.measures, *circuit, result, measure_names));
 
+                    // WAV uses the complete result. The other formats share one selection.
+                    std::optional<solvers::TransientResult> filtered;
+                    if ((output_file || raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+                        filtered.emplace(wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
+                    }
+                    const auto& file_result = filtered ? *filtered : result;
+
                     // Write SSF output if requested
                     if (output_file) {
                         spdlog::info("Writing transient results to SSF: {}", *output_file);
                         output::SSFWriter writer(*output_file);
-                        writer.write_transient_analysis(saved.apply(result), saved.node_names(), saved.branch_names());
+                        writer.write_transient_analysis(file_result, saved.node_names(), saved.branch_names());
                         spdlog::info("SSF file written successfully");
                     }
 
                     if (raw_output_file) {
                         output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
-                        raw_writer.write_transient(saved.node_names(), saved.branch_names(), saved.apply(result));
+                        raw_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
                         raw_append_mode = true;
                     }
 
                     if (raw_binary_output_file) {
                         output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
-                        raw_binary_writer.write_transient(saved.node_names(), saved.branch_names(), saved.apply(result));
+                        raw_binary_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
                         raw_binary_append_mode = true;
                     }
 

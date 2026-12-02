@@ -139,6 +139,22 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(self.raw_variables(binary), [["V1", "v(b)", "i(v1)"], ["v(b)", "i(v1)"],
                                                      ["time", "v(b)", "i(v1)"]])
 
+    def test_save_shares_filtered_results_and_keeps_wav_channels(self):
+        deck = self.directory / "multi.cir"
+        wav = self.directory / "all.wav"
+        raw = self.directory / "selected.raw"
+        command = [str(BINARY), str(deck), "--wav-out", str(wav), "--raw-out", str(raw),
+                   "--raw-binary-out", str(self.directory / "selected.bin"),
+                   "-o", str(self.directory / "selected.ssf")]
+        circuit = CIRCUIT + ".tran 10u 1m\n"
+        deck.write_text(circuit + ".end\n")
+        subprocess.run(command, cwd=self.directory, check=True, capture_output=True, timeout=60)
+        all_channels = wav.read_bytes()
+        deck.write_text(circuit + ".save v(out)\n.end\n")
+        subprocess.run(command, cwd=self.directory, check=True, capture_output=True, timeout=60)
+        self.assertEqual(self.raw_variables(raw), [["time", "v(out)"]])
+        self.assertEqual(wav.read_bytes(), all_channels)
+
     def test_step_runs_every_analysis_for_each_value(self):
         # .STEP param reads the netlist again with each value given and runs
         # its analyses (main.cpp); V(b) of the divider is rl/(1k + rl), the

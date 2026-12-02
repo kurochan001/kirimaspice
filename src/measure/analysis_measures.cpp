@@ -6,6 +6,7 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <exception>
@@ -21,6 +22,11 @@
 namespace kirimaspice::measure {
 
 namespace {
+
+bool has_measures_for(const std::vector<MeasureConfig>& measures, SimMode mode) {
+    return std::any_of(measures.begin(), measures.end(),
+                       [mode](const auto& m) { return m.analysis_type == mode; });
+}
 
 /// `expression` with each name of a measure written as its value, so that a
 /// measure hides a parameter or a constant of its name (a measure named e).
@@ -196,6 +202,7 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
                                               const circuit::CircuitGraph& circuit,
                                               const solvers::TransientResult& result,
                                               const MeasureNames& names) {
+    if (!has_measures_for(measures, SimMode::TRANSIENT)) return {};
     Waveforms waveforms;
     waveforms.x.reserve(result.timepoints.size());
     for (const auto& point : result.timepoints) {
@@ -268,6 +275,7 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
                                              const circuit::CircuitGraph& circuit,
                                              const DCSweepResult& result,
                                              const MeasureNames& names) {
+    if (!has_measures_for(measures, SimMode::DC)) return {};
     // One inner sweep after another: the points of one value of the outer
     // source follow each other (DCSolver::solve_sweep); a single sweep is one
     std::vector<MeasureResult> all;
@@ -293,6 +301,7 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
 std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measures,
                                        const circuit::CircuitGraph& circuit,
                                        const solvers::ACResult& result, const MeasureNames& names) {
+    if (!has_measures_for(measures, SimMode::AC)) return {};
     const std::size_t nodes = circuit.num_nodes() - 1;
     Waveforms waveforms;
     waveforms.x.reserve(result.frequency_points.size());
