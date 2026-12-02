@@ -2,12 +2,19 @@
 
 [日本語](mixed-signal-cosim-plan.ja.md) · [Documentation guide](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-Date: 2026-12-02. Base `89da8a0`; kirimasim read at `78813921`. Status:
-**proposed, not yet approved.** Written at the maintainer's request of
-2026-12-02. Nothing in `docs/spec/`, `CLAUDE.md` or the code changes with
-this note; the decisions it needs are listed in
-[Decisions for a person](#decisions-for-a-person) and are made only by a
-person.
+The original proposal was written on 2026-12-02 against kirimaspice
+`89da8a0` and kirimasim `78813921`. The baseline and design alternatives
+below describe that proposal.
+
+**Progress on 2026-12-03.** M1 and M2 provide fixed-step sessions, rollback,
+D/A drives and A/D samples through the C++ and C APIs. The bridge models
+were checked against ngspice 47. For M3, a local VPI bridge produced
+identical digital transitions on a 1 ps grid in kirimasim 0.4.0
+(`042c95bf5648`) and Icarus Verilog 13.0 for the sine comparator, RC
+oscillator and three-bit SAR ADC. Both hosts support the six callbacks
+and operations listed below, including ending the run with `vpiFinish`.
+The time-zero implementation iterates in the writable phase with a limit
+of 64 operating-point solves. M4 and M5 remain open.
 
 ## Contents
 
