@@ -68,8 +68,8 @@ Small items with a direct effect on netlists written for ngspice.
 
 - [ ] **The transient's speed** (M). A ladder of 200 sections takes longer
   than in ngspice-47. The first profile led to faster COO-to-CSC
-  conversion. The per-device KCL check and repeated symbolic analysis
-  remain candidates for further measurement
+  conversion and reuse of KLU's symbolic analysis. The per-device KCL
+  check remains a candidate for further measurement
   ([analyses](KNOWN_ISSUES.md#analyses)).
 - [x] **Adaptive integration startup and physical LTE**. The library builds
   history before using the named higher-order method. BDF2 and BDF3 keep

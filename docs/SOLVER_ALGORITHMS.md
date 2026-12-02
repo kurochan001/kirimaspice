@@ -313,13 +313,14 @@ triangular, so the solve itself is a forward and a backward substitution.
 | Step | When | KLU function called |
 | --- | --- | --- |
 | Convert the entries to compressed columns | Every iteration | — (`SparseMatrix::to_csc`) |
-| Analyze the sparse structure | First iteration of a transient step or of an operating point | `klu_analyze` |
-| Factor the numerical matrix | Every iteration, with the stored analysis after the first | `klu_factor` |
+| Analyze the sparse structure | First factorization, or after a change in dimension or sparsity pattern | `klu_analyze` |
+| Factor the numerical matrix | Every iteration, using the current symbolic analysis | `klu_factor` |
 | Substitute forward and backward | Every iteration | `klu_solve` |
 
-On an ordinary transient step, KLU first analyzes the sparse structure and factors the numerical
-matrix. Later iterations reuse that structure and factor the new values. The second stage of a
-TR-BDF2 step reuses the analysis of the first. If the factorization finds the matrix singular,
+KLU can keep the symbolic analysis across Newton iterations, time steps and the two stages
+of TR-BDF2. The solver checks the dimension, the column pointers and the row indices.
+An entry that sums to zero still occupies its structural position. Each numerical
+factorization chooses pivots for the current values. If the factorization finds the matrix singular,
 the error message names the unknown of the failing column, as `V(node)` or `I(source)`.
 [KLU interface](../src/solvers/klu_solver.cpp)
 

@@ -300,9 +300,9 @@ cards) takes its gate junctions' capacitances through
   one benchmark use), then the build default; the program sets none, and
   the environment is not read. KLU is the only
   working backend: `SuperLUDISTSolver` returns `false` from every method.
-- In a Newton loop, the first iteration analyses and factorises, and the
-  later ones refactorise with the stored symbolic analysis while the
-  pattern stays the same.
+- KLU compares the compressed-column structure on each factorization.
+  A matching pattern reuses the symbolic analysis across Newton iterations
+  and time steps. Each numerical factorization selects its pivots afresh.
 - `ParallelDeviceStamper` stamps devices on OpenMP threads, each into its
   own system, and merges them. It is used at 10 000 devices or more in
   DC; the transient threshold, 1 000 000, keeps it off in practice.

@@ -113,9 +113,10 @@ private:
     /// singular column when KLU found one
     void record_factor_failure(const char* what);
 
-    /// Convert COO to CSC and update internal storage in-place
-    /// Returns false if sparsity pattern has changed
-    bool update_csc_inplace(const SparseMatrix& matrix, bool verify_pattern);
+    // A refactor request accepts the same pattern or a change of at most 20%.
+    bool factorize(const SparseMatrix& matrix, bool refactor);
+    void compare_columns(const std::vector<std::uint32_t>& columns,
+                         const std::vector<std::uint32_t>& rows, PatternDifference& diff) const;
 };
 
 } // namespace kirimaspice::solvers

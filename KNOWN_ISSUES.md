@@ -283,6 +283,11 @@ says otherwise.
   signals. All 10 001 points were bit-for-bit identical to the previous
   build. ngspice-47 took 0.29 and 0.35 s respectively for 10 015 points
   (macOS arm64, Release, six timed runs per configuration, 2026-12-03).
+  Reusing KLU's symbolic analysis across steps reduced ten structural
+  analyses to one in a ten-step run with twenty numeric factorizations.
+  In a separate comparison against `ddb9887` on the far-end case,
+  median user CPU time fell from 1.45 to 1.29 s and elapsed time from
+  2.15 to 1.98 s (ten timed runs per build, alternating their order).
   To reproduce, run `python3 tests/benchmarks/rc_ladder.py > ladder.cir`
   (add `--all-nodes` to the generator for all signals), then time
   `build/kirimaspice ladder.cir --log-level error --raw-binary-out k.raw`

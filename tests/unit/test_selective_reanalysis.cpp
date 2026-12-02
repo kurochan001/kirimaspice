@@ -187,3 +187,47 @@ TEST_F(SelectiveReanalysisTest, EdgeCase_ExactThreshold20Percent) {
     // At 20%, should trigger moderate change warning (not error)
     EXPECT_TRUE(solver.refactorize(matrix_threshold));
 }
+
+// Identity and permutation have the same stored entries (including zeros),
+// but require different numerical pivots. A singular intermediate solve
+// must report its column and allow the next full analysis to recover.
+TEST(KLUSymbolicReuse, RepeatedAnalysisRepivotsAndRecoversFromSingularity) {
+    KLUSolver solver;
+    SparseMatrix matrix;
+    matrix.add_entry(0, 0, 1.0);
+    matrix.add_entry(1, 0, 0.0);
+    matrix.add_entry(0, 1, 0.0);
+    matrix.add_entry(1, 1, 1.0);
+    const DenseVector rhs{2.0, 3.0};
+    DenseVector result;
+    ASSERT_TRUE(solver.analyze_and_factorize(matrix));
+    ASSERT_TRUE(solver.solve(rhs, result));
+    EXPECT_EQ(result, rhs);
+
+    matrix.values = {0.0, 1.0, 1.0, 0.0};
+    ASSERT_TRUE(solver.analyze_and_factorize(matrix));
+    ASSERT_TRUE(solver.solve(rhs, result));
+    EXPECT_EQ(result, (DenseVector{3.0, 2.0}));
+
+    matrix.values = {0.0, 0.0, 1.0, 0.0};
+    EXPECT_FALSE(solver.analyze_and_factorize(matrix));
+    EXPECT_TRUE(solver.singular_column().has_value());
+    EXPECT_FALSE(solver.is_initialized());
+    EXPECT_FALSE(solver.solve(rhs, result));
+
+    SparseMatrix diagonal;
+    diagonal.add_entry(0, 0, 2.0);
+    diagonal.add_entry(1, 1, 3.0);
+    ASSERT_TRUE(solver.analyze_and_factorize(diagonal));
+    EXPECT_FALSE(solver.singular_column().has_value());
+    ASSERT_TRUE(solver.solve(rhs, result));
+    EXPECT_EQ(result, (DenseVector{1.0, 1.0}));
+
+    // Identical column pointers and entry count, different row indices.
+    SparseMatrix off_diagonal;
+    off_diagonal.add_entry(1, 0, 1.0);
+    off_diagonal.add_entry(0, 1, 1.0);
+    ASSERT_TRUE(solver.analyze_and_factorize(off_diagonal));
+    ASSERT_TRUE(solver.solve(rhs, result));
+    EXPECT_EQ(result, (DenseVector{3.0, 2.0}));
+}
