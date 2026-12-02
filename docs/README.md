@@ -62,6 +62,15 @@ The documents under [spec/](spec/) are decisions; each gives its status.
 - [AI_POLICY](spec/AI_POLICY.md): how AI tools are used and who approves
   what (approved).
 
+## Plans
+
+The documents under [notes/](notes/) are plans and proposals; each gives
+its status, and none of them is a decision until a person approves it.
+
+- [Mixed-signal co-simulation with kirimasim](notes/mixed-signal-cosim-plan.md):
+  a bridge loaded into kirimasim through VPI, the transient session and
+  the boundary elements it needs, milestones and decisions (proposed).
+
 ## Project
 
 - [SECURITY](../SECURITY.md): reporting a vulnerability.

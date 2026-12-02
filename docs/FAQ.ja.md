@@ -214,6 +214,7 @@ Issue として作ったもの、API やコマンドラインで作ったもの�
 
 [kirimasim](https://github.com/kurochan001/kirimasim) は姉妹プロジェクトの SystemVerilog シミュレータです。
 波形の形式の共有と、ミックスドシグナルの協調シミュレーションは、後の目標です。
+[協調シミュレーションの計画](notes/mixed-signal-cosim-plan.ja.md)を提案しています（未承認）。
 
 ### ライセンスは？
 

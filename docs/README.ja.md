@@ -50,6 +50,15 @@
   ngspice に従う 5 つの規則（承認）。
 - [AI_POLICY](spec/AI_POLICY.ja.md)：AI ツールの使い方と、誰が何を承認するか（承認）。
 
+## 計画
+
+[notes/](notes/) の文書は計画と提案で、それぞれに状態が書いてあります。人が
+承認するまで、どれも決定事項ではありません。
+
+- [kirimasim とのミックスドシグナル協調シミュレーション](notes/mixed-signal-cosim-plan.ja.md)：
+  VPI で kirimasim に読み込むブリッジ、それに要る過渡解析のセッションと境界の
+  素子、マイルストーンと決めること（提案）。
+
 ## プロジェクト
 
 - [SECURITY](../SECURITY.ja.md)：脆弱性の報告。

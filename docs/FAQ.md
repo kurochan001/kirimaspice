@@ -255,7 +255,9 @@ Privately, through GitHub's private vulnerability reporting, as
 
 [kirimasim](https://github.com/kurochan001/kirimasim) is its sister project,
 a SystemVerilog simulator. Sharing waveform formats and mixed-signal
-co-simulation with it are goals for later.
+co-simulation with it are goals for later. A
+[plan for the co-simulation](notes/mixed-signal-cosim-plan.md) is
+proposed, not yet approved.
 
 ### What is the license?
 
