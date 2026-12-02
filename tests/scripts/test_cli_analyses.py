@@ -479,6 +479,19 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(spectra[1], spectra[0])
         self.assertEqual(spectra[2], [0.0, 0.0])
 
+    def test_input_noise_at_a_transfer_null(self):
+        # ngspice-47 limits the gain magnitude to 1e-10 in inoise_spectrum.
+        for gain in ("0", "1e-22", "1e-8"):
+            result, _ = self.run_deck(
+                f"t\nV1 in 0 DC 0 AC 1\nE1 drv 0 in 0 {gain}\n"
+                "R1 drv out 1k\nR2 out 0 1k\n.noise v(out) V1 lin 1 1k 1k\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            line = result.stdout.split("=== Noise Analysis ===\n")[1].splitlines()[1]
+            _, output_noise, input_noise = map(float, line.split())
+            self.assertGreater(input_noise, 0.0)
+            expected_gain = max(float(gain) / 2, 1e-10)
+            self.assertAlmostEqual(output_noise / input_noise / expected_gain, 1.0, places=5)
+
     def test_directive_the_program_does_not_run_is_named(self):
         result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.OPTIMIZE COBYLA OBJECTIVE=v(in) MAX PARAM=R1.resistance:1k:100:10k\n"
                                       ".op\n.end\n")

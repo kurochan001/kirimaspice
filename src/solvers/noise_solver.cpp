@@ -64,7 +64,11 @@ NoiseResult NoiseSolver::solve(const std::string& input_source, NodeId output_no
         result.status = ConvergenceStatus::NUMERICAL_ERROR;
         return result;
     }
-    return run(output_node, reference_node, gain_of);
+    return run(output_node, reference_node, [&](const ComplexDenseVector& lambda) {
+        // ngspice-47 limits the squared source gain to 1e-20 from below.
+        // Its input-referred spectrum stays finite even at a transfer null.
+        return std::max(gain_of(lambda), 1e-10);
+    });
 }
 
 NoiseResult NoiseSolver::run(NodeId output_node, NodeId reference_node,
