@@ -24,12 +24,11 @@ Inductor::Inductor(DeviceId id, const std::string& name,
     , current_saved2_(0.0)  // For BDF2
     , current_saved3_(0.0)  // For BDF3
     , flux_(0.0)
-    , flux_prev_(0.0)  // For physical LTE estimation
+    , flux_saved_(0.0)
     , last_timestep_(0.0)  // No step stamped yet (see reset_state)
     , last_method_(IntegrationMethod::BACKWARD_EULER)  // Default method
     , timestep_saved_(0.0)
     , method_saved_(IntegrationMethod::BACKWARD_EULER)  // Default method for saved state
-    , first_accept_(true)  // initialize to true
     , current_gamma_(0.0)  // TR-BDF2 intermediate state
     , voltage_gamma_(0.0)
     , current_gamma_saved_(0.0)
@@ -91,6 +90,7 @@ void Inductor::stamp_transient(MNASystem& mna,
 }
 
 void Inductor::save_state() {
+    flux_saved_ = flux_;
     current_saved_ = current_prev_;
     voltage_saved_ = voltage_prev_;
     current_saved2_ = current_prev2_;
@@ -103,6 +103,7 @@ void Inductor::save_state() {
 }
 
 void Inductor::restore_state() {
+    flux_ = flux_saved_;
     current_prev_ = current_saved_;
     voltage_prev_ = voltage_saved_;
     current_prev2_ = current_saved2_;
@@ -127,7 +128,6 @@ void Inductor::add_current_delta(Real delta) {
 
 void Inductor::reset_state() {
     // Reset all state variables to initial values
-    first_accept_ = true;
     current_prev_ = 0.0;
     voltage_prev_ = 0.0;
     current_prev2_ = 0.0;
@@ -137,7 +137,7 @@ void Inductor::reset_state() {
     current_saved2_ = 0.0;
     current_saved3_ = 0.0;
     flux_ = 0.0;
-    flux_prev_ = 0.0;  // Reset flux history for temperature sweep
+    flux_saved_ = 0.0;
     current_gamma_ = 0.0;  // TR-BDF2 gamma point current
     voltage_gamma_ = 0.0;  // TR-BDF2 gamma point voltage
     current_gamma_saved_ = 0.0;
@@ -161,7 +161,7 @@ void Inductor::apply_initial_condition() {
     }
     // The inductor carrying its IC through all of its history
     current_prev_ = current_prev2_ = current_prev3_ = current_gamma_ = *initial_current_;
-    flux_ = flux_prev_ = inductance_ * *initial_current_;
+    flux_ = inductance_ * *initial_current_;
 }
 
 void Inductor::accept_operating_point(const DenseVector& node_voltages) {
@@ -175,8 +175,6 @@ void Inductor::accept_operating_point(const DenseVector& node_voltages) {
     current_prev3_ = current_prev_;
     voltage_prev_ = voltage;
     flux_ = inductance_ * current_prev_;
-    flux_prev_ = flux_;
-    first_accept_ = false;
     spdlog::trace("{} accept_operating_point: I = {:.6e} A", name_, current_prev_);
 }
 
@@ -209,15 +207,7 @@ void Inductor::accept_solution(const DenseVector& node_voltages) {
     current_prev2_ = current_old;
     voltage_prev_ = voltage_new;
 
-    if (first_accept_) {
-        // The first accepted point: no earlier flux to predict from
-        flux_ = inductance_ * current_prev_;
-        flux_prev_ = flux_;
-        first_accept_ = false;
-    } else {
-        flux_prev_ = flux_;
-        flux_ = inductance_ * current_prev_;
-    }
+    flux_ = inductance_ * current_prev_;
 
     spdlog::trace("{} accept: V={:.6e}, I_old={:.6e}, I={:.6e}, I_prev2={:.6e}, I_prev3={:.6e}",
                   name_, voltage_new, current_old, current_prev_, current_prev2_, current_prev3_);
@@ -247,7 +237,7 @@ Real Inductor::get_physical_lte(Real chgtol, const DenseVector& node_voltages) c
         current_new = ic.g * voltage_new + ic.i_eq;
     }
 
-    const Real phi_pred = flux_prev_ + last_timestep_ * voltage_prev_;
+    const Real phi_pred = flux_ + last_timestep_ * voltage_prev_;
     const Real phi_corr = inductance_ * current_new;
 
     // Normalized error of the flux (flux_lte, shared with MutualInductance)

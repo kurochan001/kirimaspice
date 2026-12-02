@@ -436,10 +436,12 @@ Always inspect `result.status` before consuming `timepoints`.
 With `adaptive_order=true` (the default), the selector determines the method
 from available history and error estimates, rather than preserving the
 named `method`. Order 2 normally selects BDF2, or trapezoidal when
-`prefer_trapezoidal=true`. Turning `adaptive_order` off is not equivalent
-to the fixed-step startup path: fixed GEAR2 with nonzero UIC in the
-discharge probe exhausted its startup rejection limit. Such combinations
-need separate validation before use.
+`prefer_trapezoidal=true`. With `adaptive_order=false`, the fixed-step and adaptive paths use the
+same startup formulas. The first accepted step uses BE. A requested BDF2
+takes two BE steps before switching to BDF2. A requested BDF3 takes one BE
+step and two BDF2 steps before switching to BDF3. A failed trial leaves
+that history count unchanged. In the discharge example above, fixed-order
+adaptive GEAR2 reached 1 ms with 0.367868 V (analytic value 0.367879 V).
 
 ```mermaid
 flowchart LR

@@ -153,6 +153,9 @@ private:
                                 const BDFCoefficients* bdf_coef = nullptr,
                                 const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr);
 
+    /// Choose a formula whose history is available at this accepted point.
+    IntegrationMethod startup_method(IntegrationMethod requested) const;
+
     /// Perform one Newton-Raphson step at given timepoint
     ConvergenceStatus solve_timestep(DenseVector& solution, Real timestep,
                                     std::uint32_t& iterations,

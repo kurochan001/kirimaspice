@@ -316,8 +316,19 @@ void TransientSolver::stamp_devices_transient(const DenseVector& node_voltages,
     );
 }
 
-// CRITICAL FIX: Changed return type to include both accepted_dt and next_dt
-// Return: {status, accepted_dt, next_dt, accepted}
+IntegrationMethod TransientSolver::startup_method(IntegrationMethod requested) const {
+    // At the initial point there is no measured interval or capacitor current.
+    // BE needs just the initial voltages and currents. Ramp the BDF order
+    // using accepted steps, so retrying a step never invents history.
+    if (history_count_ == 0 || (requested == IntegrationMethod::GEAR2 && history_count_ < 2)) {
+        return IntegrationMethod::BACKWARD_EULER;
+    }
+    if (requested == IntegrationMethod::GEAR3 && history_count_ < 3) {
+        return IntegrationMethod::GEAR2;
+    }
+    return requested;
+}
+
 std::tuple<ConvergenceStatus, Real, Real, bool>
 TransientSolver::solve_timestep_adaptive(DenseVector& solution,
                                         Real current_dt,
@@ -344,7 +355,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         // Select integration methods with adaptive order control
         IntegrationMethod method_high = config_.transient.adaptive_order ?
             select_integration_order(0.5) :  // Provisional call with moderate LTE
-            config_.transient.method;
+            startup_method(config_.transient.method);
 
         Real lte_voltage = 0.0;
         DenseVector solution_high;
@@ -1729,26 +1740,8 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         // Save device states before attempting this timestep
         save_device_states();
 
-        // Use configured integration method (with warm-up fallback)
-        IntegrationMethod method = config_.transient.method;
-        if (tried_backwards) {
-            method = IntegrationMethod::BACKWARD_EULER; // conservative fallback
-        } else if (method == IntegrationMethod::TRAPEZOIDAL ||
-                   method == IntegrationMethod::TR_BDF2) {
-            // The trapezoidal rule uses the device currents of the previous
-            // point. At the first point they come only from the initial
-            // conditions (a capacitor started with UIC has current 0), so
-            // the first step is a backward-Euler step, as for BDF2 below.
-            if (history_count_ < 1) method = IntegrationMethod::BACKWARD_EULER;
-        } else if (method == IntegrationMethod::GEAR2) {
-            if (history_count_ < 2) method = IntegrationMethod::BACKWARD_EULER;
-        } else if (method == IntegrationMethod::GEAR3) {
-            if (history_count_ < 1) {
-                method = IntegrationMethod::BACKWARD_EULER;
-            } else if (history_count_ < 3) {
-                method = IntegrationMethod::GEAR2;
-            }
-        }
+        const IntegrationMethod method = tried_backwards ? IntegrationMethod::BACKWARD_EULER
+                                                        : startup_method(config_.transient.method);
 
         // Solve for this timestep
         status = solve_timestep(solution, dt_attempt, iter_count, method);

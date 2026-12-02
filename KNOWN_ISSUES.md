@@ -258,31 +258,9 @@ document also lists differences not decided there.
 Measured with the program built from commit `91af284`, unless an entry
 says otherwise.
 
-- In the library's adaptive time-step path, which the program does not
-  use, a fixed `TRAPEZOIDAL` method starts without the backward-Euler step
-  that the fixed-step path takes (read in the code, not run).
 - **`TRTOL`, `CHGTOL`, the `LTE_*` options, `ERROR_EST` and `MAXORD` have
   no effect**, because they act on the adaptive path that the program
   does not use (read in the code).
-- **The library's adaptive path fails on a circuit at rest with BDF2 or
-  BDF3 of fixed order.** A 1 kΩ, 1 µF RC circuit started from its
-  operating point (no `UIC`) fails at t = 0, the step shrinking to
-  10<sup>-12</sup> s; BDF1 and the order control finish.
-  `BDFOrderComparisonTest.FinalValueConvergence` passes over these two
-  runs (measured on 2026-11-20).
-- **The capacitor's charge estimate for the adaptive path starts one point
-  early.** `Capacitor::get_physical_lte` predicts the charge as
-  `charge_prev_ + h × current_prev_`, and `charge_prev_` holds the charge
-  of the accepted point before the start of the step, not the charge at
-  its start (`Capacitor::accept_solution`). On a voltage ramp, where a
-  prediction from the start of the step is exact, the function returned
-  1/n for the step to point n, where 0 is expected (measured at `3854fbd`
-  on 2026-11-28 on Linux x86-64 with GCC 15.2.0, by calling the device).
-  `Inductor::get_physical_lte` does the same with `flux_prev_`: with 1 V
-  held across 1 mH, where a prediction from the start of the step is
-  exact, it returned 1/n for the step to point n (measured at `dfad21f`
-  on 2026-11-29, likewise).
-  The program does not use this path.
 - **No convergence aid is on by default.** Source stepping, Gmin
   stepping, dynamic Gmin, the continuation method and the
   pseudo-transient fallback run only when `.OPTIONS` asks for them, so a

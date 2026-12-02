@@ -569,10 +569,13 @@ two measured fixed-step runs to illustrate the decision.
 
 After 20 accepted steps since startup or a source breakpoint, the solver also considers
 estimates from dynamic devices that supply one. For example, the capacitor predicts charge from
-a stored charge and its last current, `Q_pred = charge_prev_ + h × current_prev_`. It
-compares that with `Q_corr = C v_next`, dividing the absolute difference by
-`max(|Q_corr|, |Q_pred|) + CHGTOL`. [Known issues](../KNOWN_ISSUES.md#analyses) records which
-stored charge this prediction starts from at this revision.
+the last accepted charge and current, `Q_pred = Q_n + h × I_n`. The candidate
+voltage gives `Q_corr = C v_next`. The normalized error is
+`|Q_corr − Q_pred| / (max(|Q_corr|, |Q_pred|) + CHGTOL)`.
+An uncoupled inductor likewise predicts `Φ_pred = Φ_n + h × V_n` and compares it
+with `L i_next` from the candidate companion current. A constant current through a
+capacitor or constant voltage across an inductor gives an exact linear prediction,
+including when the next step size changes.
 The solver takes the maximum of the voltage and device estimates as `E`. Rejection restores
 device state and retries from the same starting time. Acceptance records the solution and the
 step actually taken.

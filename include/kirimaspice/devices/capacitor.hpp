@@ -52,7 +52,7 @@ public:
     // State management
     Checkpoint checkpoint() override {
         return checkpoint_fields(voltage_prev_, current_prev_, voltage_prev2_, voltage_prev3_,
-                                 charge_, charge_prev_, timestep_, last_method_, first_accept_,
+                                 charge_, timestep_, last_method_, first_accept_,
                                  voltage_gamma_, current_gamma_, bdf_, tr_bdf2_);
     }
 
@@ -97,12 +97,13 @@ private:
     mutable Real voltage_saved2_; // Saved V(t-Δt) for restore
     mutable Real voltage_saved3_; // Saved V(t-2Δt) for restore
     mutable Real charge_;        // Q = C * V (current)
-    mutable Real charge_prev_;   // Q(t-Δt) - charge at previous timestep (for physical LTE)
+    mutable Real charge_saved_;
     mutable Real timestep_;      // Current timestep (for accept_solution)
     mutable IntegrationMethod last_method_;  // Integration method used in last stamp
     mutable Real timestep_saved_;  // Saved timestep for restore
     mutable IntegrationMethod method_saved_;  // Saved method for restore
     mutable bool first_accept_;  // Flag for first accept_solution() call
+    bool first_accept_saved_ = true;
 
     // TR-BDF2 intermediate state (Stage 1 gamma-point solution)
     mutable Real voltage_gamma_;  // V(t + γΔt) - voltage at gamma point (Stage 1 solution)

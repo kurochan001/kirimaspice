@@ -22,7 +22,7 @@ Capacitor::Capacitor(DeviceId id, const std::string& name,
     , voltage_saved2_(0.0)  // For BDF2
     , voltage_saved3_(0.0)  // For BDF3
     , charge_(0.0)
-    , charge_prev_(0.0)  // For physical LTE estimation
+    , charge_saved_(0.0)
     , timestep_(1e-9)  // Default timestep
     , last_method_(IntegrationMethod::BACKWARD_EULER)  // Default method
     , timestep_saved_(1e-9)  // Initialize saved timestep
@@ -74,6 +74,8 @@ void Capacitor::stamp_transient(MNASystem& mna, const DenseVector& node_voltages
 }
 
 void Capacitor::save_state() {
+    charge_saved_ = charge_;
+    first_accept_saved_ = first_accept_;
     voltage_saved_ = voltage_prev_;
     current_saved_ = current_prev_;
     voltage_saved2_ = voltage_prev2_;
@@ -86,6 +88,8 @@ void Capacitor::save_state() {
 }
 
 void Capacitor::restore_state() {
+    charge_ = charge_saved_;
+    first_accept_ = first_accept_saved_;
     voltage_prev_ = voltage_saved_;
     current_prev_ = current_saved_;
     voltage_prev2_ = voltage_saved2_;
@@ -109,7 +113,8 @@ void Capacitor::reset_state() {
     voltage_saved2_ = 0.0;
     voltage_saved3_ = 0.0;
     charge_ = 0.0;
-    charge_prev_ = 0.0;  // Reset charge history for temperature sweep
+    charge_saved_ = 0.0;
+    first_accept_saved_ = true;
     voltage_gamma_ = 0.0;  // TR-BDF2 gamma point voltage
     current_gamma_ = 0.0;  // TR-BDF2 gamma point current
     voltage_gamma_saved_ = 0.0;
@@ -130,7 +135,7 @@ void Capacitor::apply_initial_condition() {
     // history, no current
     voltage_prev_ = voltage_prev2_ = voltage_prev3_ = voltage_gamma_ = *initial_voltage_;
     current_prev_ = current_gamma_ = 0.0;
-    charge_ = charge_prev_ = capacitance_ * *initial_voltage_;
+    charge_ = capacitance_ * *initial_voltage_;
 }
 
 void Capacitor::accept_solution(const DenseVector& node_voltages) {
@@ -158,67 +163,29 @@ void Capacitor::accept_solution(const DenseVector& node_voltages) {
     voltage_prev_ = voltage_new;
 
     if (first_accept_) {
-        // The first accepted point is the operating point, where no step
-        // ended: no current, and no earlier charge to predict from
+        // The operating point has no preceding interval from which to infer current.
         current_prev_ = 0.0;
-        charge_ = capacitance_ * voltage_prev_;
-        charge_prev_ = charge_;
         first_accept_ = false;
-    } else {
-        charge_prev_ = charge_;
-        charge_ = capacitance_ * voltage_prev_;
     }
+    charge_ = capacitance_ * voltage_prev_;
 
     spdlog::trace("{} accept: V_prev={:.6e}, V_prev2={:.6e}, V_prev3={:.6e}, I_prev={:.6e}", name_,
                   voltage_prev_, voltage_prev2_, voltage_prev3_, current_prev_);
 }
 
 Real Capacitor::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    // Physical quantity-based error estimation
-    // Predictor-corrector approach for charge Q = C * V
-    //
-    // Theory: The actual physical quantity for a capacitor is charge Q = C * V.
-    // We use a predictor-corrector method to estimate the local truncation error:
-    //   Predictor: Q_pred = Q(t) + dt * I(t)  (1st order extrapolation)
-    //   Corrector: Q_corr = C * V(t+dt)       (actual computed result from new solution)
-    //   Error: ΔQ = |Q_corr - Q_pred|
-    //
-    // This is more accurate than voltage-based error estimation because:
-    // 1. Charge is the conserved quantity (dQ/dt = I)
-    // 2. Voltage can have large relative changes while charge changes smoothly
-    // 3. This matches ngspice's CHGTOL-based error control
-    //
-    // CRITICAL FIX: Compute Q_corr from node_voltages (new solution) instead of
-    // using charge_ (which is not yet updated at LTE calculation time)
-
-    // Get voltage from new solution
-    NodeId np = nodes_[0];
-    NodeId nn = nodes_[1];
-    Real v_np = (np == NODE_GND) ? 0.0 : node_voltages[np];
-    Real v_nn = (nn == NODE_GND) ? 0.0 : node_voltages[nn];
-    Real voltage_new = v_np - v_nn;
-
-    // Predictor: Q_pred = Q_prev + dt * I_prev (1st order extrapolation)
-    Real Q_pred = charge_prev_ + timestep_ * current_prev_;
-
-    // Corrector: Q_corr = C * V_new (actual computed result from new solution)
-    Real Q_corr = capacitance_ * voltage_new;
-
-    // Error: ΔQ = |Q_corr - Q_pred|
-    Real Q_error = std::abs(Q_corr - Q_pred);
-
-    // Final: ngspice-compatible scaling (SPICE3f5 heritage)
-    // Use additive scaling: max(|Q|) + chgtol
-    // This provides smooth transition between absolute (small Q) and relative (large Q) error control
-    // Reference: ngspice src/spicelib/analysis/cktdump.c, Berkeley SPICE3f5
-    Real Q_scale = std::max(std::abs(Q_corr), std::abs(Q_pred)) + chgtol;
-
-    // Normalized error: LTE = ΔQ / Q_scale
-    Real lte = Q_error / Q_scale;
-
-    spdlog::trace("{} physical_lte: V_new={:.6e}, Q_prev={:.6e}, Q_pred={:.6e}, Q_corr={:.6e}, ΔQ={:.6e}, Q_scale={:.6e}, LTE={:.6e}",
-                 name_, voltage_new, charge_prev_, Q_pred, Q_corr, Q_error, Q_scale, lte);
-
+    const Real v_np = (nodes_[0] == NODE_GND) ? 0.0 : node_voltages[nodes_[0]];
+    const Real v_nn = (nodes_[1] == NODE_GND) ? 0.0 : node_voltages[nodes_[1]];
+    // Q(t + h) predicted from the last accepted charge and current, compared
+    // with the charge at the candidate voltage before accepting that point.
+    const Real predicted = charge_ + timestep_ * current_prev_;
+    const Real corrected = capacitance_ * (v_np - v_nn);
+    const Real scale = std::max(std::abs(corrected), std::abs(predicted)) + chgtol;
+    const Real error = std::abs(corrected - predicted);
+    const Real lte = error / scale;
+    spdlog::trace("{} physical_lte: V_new={:.6e}, Q_start={:.6e}, Q_pred={:.6e}, "
+                  "Q_corr={:.6e}, ΔQ={:.6e}, Q_scale={:.6e}, LTE={:.6e}",
+                  name_, v_np - v_nn, charge_, predicted, corrected, error, scale, lte);
     return lte;
 }
 

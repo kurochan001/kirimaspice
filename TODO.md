@@ -71,13 +71,15 @@ Small items with a direct effect on netlists written for ngspice.
   conversion. The per-device KCL check and repeated symbolic analysis
   remain candidates for further measurement
   ([analyses](KNOWN_ISSUES.md#analyses)).
-- [ ] **The adaptive time step** (L): make the library's adaptive path
-  correct (BDF2 and BDF3 of fixed order on a circuit at rest, the first
-  step of the trapezoidal rule, the capacitor's charge estimate and the
-  inductor's flux estimate, which start one point early), then decide
-  with a person whether the
-  program uses it, which would also give `TRTOL`, `CHGTOL` and the `LTE_*`
-  options an effect ([analyses](KNOWN_ISSUES.md#analyses)).
+- [x] **Adaptive integration startup and physical LTE**. The library builds
+  history before using the named higher-order method. BDF2 and BDF3 keep
+  a circuit at rest, and capacitor charge and inductor flux predictions
+  start at the last accepted point. See the
+  [regression tests](tests/unit/test_adaptive_physical_lte.cpp).
+- [ ] **Adaptive steps in the CLI** (L). Decide with a person whether the
+  program uses the library's adaptive path. This would give `TRTOL`,
+  `CHGTOL` and the `LTE_*` options an effect
+  ([analyses](KNOWN_ISSUES.md#analyses)).
 - [ ] **Convergence aids by default** (M): measure what ngspice-47 does
   when Newton's method alone fails, then decide with a person
   ([analyses](KNOWN_ISSUES.md#analyses)).
