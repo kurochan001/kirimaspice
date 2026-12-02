@@ -874,12 +874,13 @@ bool TransientSolver::check_convergence(const DenseVector& x_new,
     const StampContext& context = stamp_context_;
     const BDFCoefficients* bdf = context.bdf ? &*context.bdf : nullptr;
     const TR_BDF2_Coefficients* tr_bdf2 = context.tr_bdf2 ? &*context.tr_bdf2 : nullptr;
+    auto stamp = [&](const devices::Device& dev, MNASystem& mna) {
+        dev.stamp_transient(mna, x_new, context.timestep, context.method, bdf, tr_bdf2);
+    };
     std::vector<std::function<void(MNASystem&)>> contributions;
+    contributions.reserve(circuit_.get_devices().size());
     for (const auto& device : circuit_.get_devices()) {
-        const devices::Device* dev = device.get();
-        contributions.emplace_back([dev, &x_new, &context, bdf, tr_bdf2](MNASystem& mna) {
-            dev->stamp_transient(mna, x_new, context.timestep, context.method, bdf, tr_bdf2);
-        });
+        contributions.emplace_back([dev = device.get(), &stamp](MNASystem& mna) { stamp(*dev, mna); });
     }
     if (!kirchhoff_current_law_holds(x_new, mna_.num_nodes, mna_.num_branches, contributions,
                                      tran_config.reltol, tran_config.abstol, tran_config.vntol)) {

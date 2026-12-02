@@ -274,20 +274,26 @@ says otherwise.
   sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001
   points, took 2.1 s; ngspice-47 with `tmax` 1 ns, 10 024 points, took
   0.36 to 0.40 s (macOS arm64, 2026-11-21).
-  A separate [reproducible ladder](tests/benchmarks/rc_ladder.py) has 202
-  unknowns (201 node voltages and one source current). A time profile at
-  `9158d05` showed work in the per-device KCL check, the conversion of
-  COO stamps to compressed sparse columns, and KLU's symbolic analysis.
-  Grouping the stamps by column reduced the median time from 2.27 to
-  1.82 s saving only the far end, and from 2.59 to 2.12 s saving all
-  signals. All 10 001 points were bit-for-bit identical to the previous
-  build. ngspice-47 took 0.29 and 0.35 s respectively for 10 015 points
-  (macOS arm64, Release, six timed runs per configuration, 2026-12-03).
-  Reusing KLU's symbolic analysis across steps reduced ten structural
-  analyses to one in a ten-step run with twenty numeric factorizations.
-  In a separate comparison against `ddb9887` on the far-end case,
-  median user CPU time fell from 1.45 to 1.29 s and elapsed time from
-  2.15 to 1.98 s (ten timed runs per build, alternating their order).
+  A [reproducible ladder](tests/benchmarks/rc_ladder.py) has 202 unknowns
+  (201 node voltages and one source current). A profile at `9158d05`
+  identified per-device KCL checks, COO-to-CSC conversion and KLU's
+  symbolic analysis. The solver now groups stamps by column, reuses the
+  symbolic analysis for matching patterns and checks blocks of zero
+  RHS entries together. In ten steps the structural analyses fell from
+  ten to one, with twenty numerical factorizations in both builds.
+
+  | Binary raw output | Before (`9158d05`) | After these changes | ngspice-47 |
+  | --- | ---: | ---: | ---: |
+  | Far-end voltage | 2.34 s | 0.98 s | 0.30 s |
+  | All 203 vectors | 2.54 s | 1.09 s | 0.35 s |
+
+  Times are medians of six runs per configuration after warm-up on macOS
+  arm64 (Release, 2026-12-03), rotating the order of the three executables.
+  All 10 001 points and saved values matched the previous build bit for
+  bit. ngspice-47 wrote 10 015 points. Interpolating its far-end voltage
+  onto the 10 000 kirimaspice points in their common time interval gave a
+  maximum difference of 6.26 nV (rounded up). The KCL check still reads
+  the dense RHS for each device.
   To reproduce, run `python3 tests/benchmarks/rc_ladder.py > ladder.cir`
   (add `--all-nodes` to the generator for all signals), then time
   `build/kirimaspice ladder.cir --log-level error --raw-binary-out k.raw`

@@ -13,11 +13,13 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <string>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/solvers/convergence_checker.hpp"
 
 using namespace kirimaspice;
 using namespace kirimaspice::solvers;
@@ -70,4 +72,32 @@ TEST(DcConvergenceKcl, ConvergedDiodeMeetsKcl) {
     const Real i_diode = 1e-14 * (std::exp(vd / vt) - 1.0);
     const Real i_resistor = (5.0 - vd) / 1e3;
     EXPECT_NEAR(i_diode, i_resistor, 1e-3 * i_resistor);
+}
+
+// A current source can contribute only to b, including at the end of the
+// branch rows. Matrix-touched rows and RHS-only rows may also occur together.
+TEST(KirchhoffCurrentLaw, ChecksRightHandSideOnlyRows) {
+    constexpr std::uint32_t nodes = 130;
+    const DenseVector x(nodes + 1, 1.0);
+    std::vector<std::function<void(MNASystem&)>> stamps{
+        [](MNASystem& mna) {
+            mna.G.add_entry(0, 0, 1.0);
+            mna.b[0] = 1.0;
+            mna.b[63] = -0.0;
+            mna.b[64] = 2.0;
+            mna.b.back() = 0.5;
+        },
+        [](MNASystem& mna) {
+            mna.b[64] = -2.0;
+            mna.b.back() = -0.5;
+        }
+    };
+    auto balanced = [&] {
+        return kirchhoff_current_law_holds(x, nodes, 1, stamps, 0.0, 1e-12, 1e-6);
+    };
+    EXPECT_TRUE(balanced());
+    stamps.emplace_back([](MNASystem& mna) { mna.b.back() = 0.125; });
+    EXPECT_FALSE(balanced());
+    stamps.back() = [](MNASystem& mna) { mna.b.back() = std::numeric_limits<Real>::quiet_NaN(); };
+    EXPECT_FALSE(balanced());
 }

@@ -15,7 +15,9 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 
 namespace kirimaspice::solvers {
 
@@ -39,6 +41,15 @@ bool kirchhoff_current_law_holds(
 
     MNASystem scratch;
     scratch.resize(num_nodes, num_branches);
+    auto finish_row = [&](std::size_t i) {
+        part[i] -= scratch.b[i];
+        magnitude[i] += std::abs(scratch.b[i]);
+        sum[i] += part[i];
+        scale[i] = std::max(scale[i], std::abs(part[i]));
+        part[i] = 0.0;
+        scratch.b[i] = 0.0;
+        touched[i] = 0;
+    };
     for (const auto& contribute : contributions) {
         scratch.G.rows.clear();
         scratch.G.cols.clear();
@@ -60,20 +71,18 @@ bool kirchhoff_current_law_holds(
                 rows.push_back(i);
             }
         }
-        for (std::uint32_t i = 0; i < n; ++i) {
-            if (scratch.b[i] != 0.0 && !touched[i]) {
-                touched[i] = 1;
-                rows.push_back(i);
+        for (const auto row : rows) finish_row(row);
+
+        // A current source can write only b. Most devices have already had
+        // those rows cleared above. Skip entire blocks of positive zeros;
+        // every other bit pattern is checked with the usual numeric test.
+        static constexpr std::array<Real, 64> zero{};
+        for (std::size_t begin = 0; begin < n; begin += zero.size()) {
+            const auto count = std::min(n - begin, zero.size());
+            if (std::memcmp(scratch.b.data() + begin, zero.data(), count * sizeof(Real)) == 0) continue;
+            for (std::size_t i = begin; i < begin + count; ++i) {
+                if (scratch.b[i] != 0.0) finish_row(i);
             }
-        }
-        for (const std::uint32_t i : rows) {
-            part[i] -= scratch.b[i];
-            magnitude[i] += std::abs(scratch.b[i]);
-            sum[i] += part[i];
-            scale[i] = std::max(scale[i], std::abs(part[i]));
-            part[i] = 0.0;
-            scratch.b[i] = 0.0;
-            touched[i] = 0;
         }
     }
 
