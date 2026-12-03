@@ -21,6 +21,10 @@ tests and the review, under the [AI policy](docs/spec/AI_POLICY.md).
 
 ## Status
 
+![Development checklist by area and the five verified mixed-signal milestones.](docs/figures/development-progress.svg)
+
+Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
+
 On 2026-12-03, `python3 tools/local_ci.py` passed at `9b1e259` on macOS
 27.2.1 (arm64) with GCC 16.2.0, CMake 4.4.4 and SuiteSparse 7.7.0.
 The run included live comparisons with ngspice-47.

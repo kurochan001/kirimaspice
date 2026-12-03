@@ -19,6 +19,10 @@ kirimaspice は、開発初期のオープンソースの SPICE 回路シミュ�
 
 ## 現状
 
+![開発分野別の完了・残り件数と、検証済みのデジタル・アナログ混在シミュレーションのマイルストーン M1〜M5。](docs/figures/development-progress.ja.svg)
+
+上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
+
 2026-12-03 にコミット `9b1e259` で `python3 tools/local_ci.py` を実行し、すべての検査に合格しました。
 環境は macOS 27.2.1（arm64）、GCC 16.2.0、CMake 4.4.4、SuiteSparse 7.7.0 です。
 ngspice-47 を実行して結果を照合するテストも含みます。
