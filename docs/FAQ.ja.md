@@ -213,8 +213,8 @@ Issue として作ったもの、API やコマンドラインで作ったもの�
 ### kirimaspice と kirimasim の関係は？
 
 [kirimasim](https://github.com/kurochan001/kirimasim) は姉妹プロジェクトの SystemVerilog シミュレータです。
-波形の形式の共有と、ミックスドシグナルの協調シミュレーションは、後の目標です。
-[協調シミュレーションの計画](notes/mixed-signal-cosim-plan.ja.md)を提案しています（未承認）。
+VPI ブリッジを介して kirimaspice の固定ステップ過渡解析を駆動し、結果を読み戻せます。
+kirimasim では両側の信号を一つの FST に記録できます。[デジタル・アナログ混在シミュレーションの例と検証結果](MIXED_SIGNAL.ja.md)
 
 ### ライセンスは？
 

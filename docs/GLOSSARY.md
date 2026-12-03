@@ -86,7 +86,7 @@ For practical questions see the [FAQ](FAQ.md).
 
 | Term | Meaning |
 | --- | --- |
-| kirimasim | The sister project, a SystemVerilog simulator. Shared waveform formats and mixed-signal co-simulation with it are goals for later |
+| kirimasim | The sister project, a SystemVerilog simulator. Its VPI plugins can connect a kirimaspice transient session and expose analog voltages to its waveform writer. [Mixed-signal simulation](MIXED_SIGNAL.md) |
 | <a id="ngspice"></a>ngspice | The open-source SPICE simulator that kirimaspice follows where SPICE dialects differ and may run for reference, recording its version (ngspice-47 for [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md)) |
 | <a id="expected-value"></a>expected value | The value a test checks. It comes from a model's specification, an analytic solution or a recorded reference run, and changing an existing one needs its own commit and a person's approval ([AI_POLICY](spec/AI_POLICY.md)) |
 | <a id="known-failures"></a>known failures | `tests/known_failures.txt`: the tests that fail today. `tools/local_ci.py` fails on other failures, and on any test that could not start |

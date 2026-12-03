@@ -41,7 +41,7 @@ ngspice-47 waveforms with a 50 mV limit.
 The C++ and C APIs let a host advance a fixed-step transient, commit a
 point or roll back to it. Mixed-signal tests cover real-valued voltage
 drives, bidirectional GPIO and analog and digital signals in one FST file.
-[Embedding guide](docs/USER_MANUAL.md#embed-a-transient-session) · [Mixed-signal results](docs/notes/mixed-signal-cosim-plan.md)
+[Embedding guide](docs/USER_MANUAL.md#embed-a-transient-session) · [Mixed-signal connections, timing and results](docs/MIXED_SIGNAL.md)
 
 The Ubuntu 24.04 workflow checks GCC, Clang and the repository history.
 [CI for `9b1e259`](https://github.com/kurochan001/kirimaspice/actions/runs/46995571100)

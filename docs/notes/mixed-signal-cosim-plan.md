@@ -3,8 +3,9 @@
 [日本語](mixed-signal-cosim-plan.ja.md) · [Documentation guide](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
 The original proposal was written on 2026-12-02 against kirimaspice
-`89da8a0` and kirimasim `78813921`. The baseline and design alternatives
-below describe that proposal.
+`89da8a0` and kirimasim `78813921`. The sections from “Summary” onward record the original proposal and acceptance criteria.
+For the implemented signal paths, scheduling and a runnable example, see the
+[mixed-signal simulation guide](../MIXED_SIGNAL.md).
 
 **Progress on 2026-12-03.** M1 and M2 provide fixed-step sessions, rollback,
 D/A drives and A/D samples through the C++ and C APIs. The bridge models

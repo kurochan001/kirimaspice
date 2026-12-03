@@ -254,10 +254,9 @@ Privately, through GitHub's private vulnerability reporting, as
 ### How is kirimaspice related to kirimasim?
 
 [kirimasim](https://github.com/kurochan001/kirimasim) is its sister project,
-a SystemVerilog simulator. Sharing waveform formats and mixed-signal
-co-simulation with it are goals for later. A
-[plan for the co-simulation](notes/mixed-signal-cosim-plan.md) is
-proposed, not yet approved.
+a SystemVerilog simulator. A VPI bridge lets it drive and sample a fixed-step
+kirimaspice session. The host can record both signal types in one FST file.
+[Mixed-signal example and verification](MIXED_SIGNAL.md)
 
 ### What is the license?
 

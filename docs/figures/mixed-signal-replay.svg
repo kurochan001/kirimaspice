@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="260" viewBox="0 0 820 260" role="img" aria-labelledby="title desc">
+  <title id="title">An input arrives before the tentative analog endpoint</title>
+  <desc id="desc">At T0 both simulators agree. The analog session has tried T1 when the digital input changes at Tx. Only the analog session returns to T0 and solves to Tx with the old drive. From Tx it uses the settled new drive.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#145c86"/></marker>
+    <marker id="next" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#137365"/></marker>
+  </defs>
+  <rect width="820" height="260" rx="8" fill="white"/>
+  <g stroke="#bdcbd0" stroke-dasharray="4 5"><path d="M174 48V213 M463 48V213 M694 48V213"/></g>
+  <g font-family="sans-serif" fill="#243847">
+    <g text-anchor="middle" font-size="19" font-weight="bold"><text x="174" y="31">T₀</text><text x="463" y="31">Tₓ</text><text x="694" y="31">T₁</text></g>
+    <g font-size="16"><text x="20" y="80">HDL event time</text><text x="20" y="140">Analog trial</text><text x="20" y="200">Analog replay</text></g>
+    <path d="M174 74H768" fill="none" stroke="#145c86" stroke-width="3" marker-end="url(#arrow)"/>
+    <path d="M174 134H694" stroke="#798b96" fill="none" stroke-width="3" stroke-dasharray="7 5"/>
+    <path d="M174 194H463" stroke="#145c86" fill="none" stroke-width="4"/>
+    <path d="M463 194H766" stroke="#137365" fill="none" stroke-width="3" marker-end="url(#next)"/>
+    <g fill="#145c86"><circle cx="174" cy="74" r="5"/><circle cx="174" cy="134" r="5"/><circle cx="174" cy="194" r="5"/><circle cx="463" cy="194" r="6"/></g>
+    <path d="M463 65l9 9-9 9-9-9Z" fill="#145c86"/>
+    <path d="M687 127l14 14m0-14-14 14" stroke="#915328" stroke-width="3"/>
+    <g font-size="15" text-anchor="middle">
+      <text x="463" y="59">input changes</text><text x="608" y="119">discard trial</text>
+      <text x="312" y="183">old drive</text><text x="618" y="183" fill="#137365">new drive</text>
+      <text x="174" y="237">commit</text><text x="463" y="237">commit</text>
+    </g>
+  </g>
+</svg>

@@ -16,6 +16,7 @@
 | この結果は正しい？ 間違っていると分かっていることは？ | [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) | [FAQ](FAQ.ja.md#結果と精度) |
 | ネットリストから行列を作り、次の時刻の電圧をどう求める？ | [回路方程式の解き方](SOLVER_ALGORITHMS.ja.md) | [設計](ARCHITECTURE.ja.md) |
 | 過渡解析の設定を選び、波形の精度を確かめるには？ | [過渡解析](TRANSIENT_ANALYSIS.ja.md)（草案） | |
+| SystemVerilog の信号と SPICE の節点をどうつなぐ？ | [デジタル・アナログ混在シミュレーション](MIXED_SIGNAL.ja.md) | [セッション API](USER_MANUAL.ja.md#過渡解析を別のプログラムから使う) |
 | Python から動かすには？ | [ユーザーマニュアル：Python のツール](USER_MANUAL.ja.md#python-のツールを使う) | |
 | コードはどう組み立てられている？ | [設計](ARCHITECTURE.ja.md) | |
 | コードを変え、テストし、push するには？ | [開発](DEVELOPMENT.ja.md) | [CONTRIBUTING](../CONTRIBUTING.ja.md)、[CLAUDE.md](../CLAUDE.ja.md) |
@@ -55,9 +56,7 @@
 [notes/](notes/) の文書は計画と提案で、それぞれに状態が書いてあります。人が
 承認するまで、どれも決定事項ではありません。
 
-- [kirimasim とのミックスドシグナル協調シミュレーション](notes/mixed-signal-cosim-plan.ja.md)：
-  VPI で kirimasim に読み込むブリッジ、それに要る過渡解析のセッションと境界の
-  素子、マイルストーンと決めること（提案）。
+- [デジタル・アナログ混在シミュレーションの開発計画](notes/mixed-signal-cosim-plan.ja.md)には、当初の設計案、M1〜M5 の完了条件と実装結果があります。
 
 ## プロジェクト
 

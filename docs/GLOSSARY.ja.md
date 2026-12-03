@@ -84,7 +84,7 @@
 
 | 用語 | 意味 |
 | --- | --- |
-| kirimasim | 姉妹プロジェクトの SystemVerilog シミュレータ。波形の形式の共有と、ミックスドシグナルの協調シミュレーションは、後の目標 |
+| kirimasim | 姉妹プロジェクトの SystemVerilog シミュレータ。VPI ブリッジで kirimaspice の過渡解析と連携し、電圧と論理信号を同じ波形ファイルに記録できる。[デジタル・アナログ混在シミュレーション](MIXED_SIGNAL.ja.md) |
 | <a id="ngspice"></a>ngspice | SPICE の方言が違うところで kirimaspice が合わせる、オープンソースの SPICE シミュレータ。参照のために、版を記録して動かすことがある（[NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md) では ngspice-47） |
 | <a id="expected-value"></a>期待値 | テストが確かめる値。モデルの仕様、解析解、記録した参照の実行から決め、既存の期待値の変更は、独立したコミットと人の承認が必要（[AI_POLICY](spec/AI_POLICY.ja.md)） |
 | <a id="known-failures"></a>既知の失敗 | `tests/known_failures.txt`：今は失敗するテストの一覧。`tools/local_ci.py` は、ほかの失敗があるときと、起動できなかったテストがあるときに失敗する |

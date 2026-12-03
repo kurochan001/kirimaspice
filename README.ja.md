@@ -36,8 +36,8 @@ ngspice-47 を実行して結果を照合するテストも含みます。
 [測定した誤差と既知の問題](KNOWN_ISSUES.ja.md#テスト)
 
 C++ API と C API では、呼び出し側が固定ステップの過渡解析を進め、計算点を確定し、確定した点に戻せます。
-混合信号のテストでは、実数値による電圧源の駆動、双方向 GPIO、アナログとデジタルの波形の同一 FST への記録を検証しました。
-[組み込み手順](docs/USER_MANUAL.ja.md#過渡解析を別のプログラムから使う) · [混合信号の検証結果](docs/notes/mixed-signal-cosim-plan.ja.md)
+デジタル・アナログ混在シミュレーションでは、実数値による電圧源の駆動、双方向 GPIO、アナログとデジタルの波形の同一 FST への記録を検証しました。
+[組み込み手順](docs/USER_MANUAL.ja.md#過渡解析を別のプログラムから使う) · [接続例・タイミング図・検証結果](docs/MIXED_SIGNAL.ja.md)
 
 Ubuntu 24.04 の CI は GCC と Clang でビルドとテストを行い、リポジトリの履歴も検査します。
 [この版の CI 結果](https://github.com/kurochan001/kirimaspice/actions/runs/46995571100)
