@@ -161,6 +161,11 @@ public:
         return {};  // No noise by default
     }
 
+    /// True if every RHS row written by the DC (including gmin) and transient
+    /// stamps also has a matrix entry in that stamp. KCL already visits these
+    /// rows. Models that can write an RHS-only row require the full check.
+    virtual bool rhs_rows_covered_by_matrix() const { return false; }
+
     /// Is device linear? (R, C, L, independent sources are true)
     virtual bool is_linear() const = 0;
 

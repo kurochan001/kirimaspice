@@ -4,6 +4,7 @@
 // src/solvers/dc_solver.cpp
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kcl_residual.hpp"
 #include "kirimaspice/solvers/factorization_failure.hpp"
 
 // Only the device headers used directly here are included
@@ -219,6 +220,8 @@ bool DCSolver::check_convergence(const DenseVector& x_new, const DenseVector& x_
                                  Real extra_gmin) const {
     const auto& dc_config = config_.dc;
 
+    if (x_new.size() < mna_.b.size() || x_new.size() != x_old.size()) return false;
+
     // An iterate from a stamp with a limited junction is not a solution yet
     if (any_device_limited(circuit_)) {
         return false;
@@ -236,36 +239,31 @@ bool DCSolver::check_convergence(const DenseVector& x_new, const DenseVector& x_
 
     // KCL at x_new, with each device's current there (as build_mna_system
     // stamps it), the held nodes and the extra gmin
-    std::vector<std::function<void(MNASystem&)>> contributions;
+    KclResidual residual(x_new, mna_.num_nodes, mna_.num_branches);
     for (const auto& device : circuit_.get_devices()) {
-        const devices::Device* dev = device.get();
-        contributions.emplace_back([dev, &x_new](MNASystem& mna) {
-            if (dev->is_linear()) {
-                dev->stamp_dc_linear(mna, x_new);
+        residual.add([&](MNASystem& mna) {
+            if (device->is_linear()) {
+                device->stamp_dc_linear(mna, x_new);
             } else {
-                dev->stamp_gmin(mna, x_new);
-                dev->stamp_dc_nonlinear(mna, x_new);
+                device->stamp_gmin(mna, x_new);
+                device->stamp_dc_nonlinear(mna, x_new);
             }
-        });
+        }, device->rhs_rows_covered_by_matrix());
     }
     for (const auto& [row, voltage] : held_nodes_) {
-        contributions.emplace_back([row = row, voltage = voltage](MNASystem& mna) {
+        residual.add([&](MNASystem& mna) {
             mna.G.add_entry(row, row, kHoldConductance);
             mna.b[row] += kHoldConductance * voltage;
-        });
+        }, true);
     }
     if (extra_gmin > 0.0) {
-        const std::uint32_t num_nodes = mna_.num_nodes;
-        contributions.emplace_back([num_nodes, extra_gmin](MNASystem& mna) {
-            for (std::uint32_t i = 0; i < num_nodes; ++i) {
+        residual.add([&](MNASystem& mna) {
+            for (std::uint32_t i = 0; i < mna_.num_nodes; ++i) {
                 mna.G.add_entry(i, i, extra_gmin);
             }
-        });
+        }, true);
     }
-    if (!kirchhoff_current_law_holds(x_new, mna_.num_nodes, mna_.num_branches, contributions,
-                                     dc_config.reltol, dc_config.abstol, dc_config.vntol)) {
-        return false;
-    }
+    if (!residual.holds(dc_config.reltol, dc_config.abstol, dc_config.vntol)) return false;
 
     // The stamps at x_new must not have limited a junction either
     return !any_device_limited(circuit_);

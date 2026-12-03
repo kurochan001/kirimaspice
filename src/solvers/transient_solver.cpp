@@ -3,6 +3,7 @@
 
 // src/solvers/transient_solver.cpp
 #include "kirimaspice/solvers/transient_solver.hpp"
+#include "kcl_residual.hpp"
 #include "kirimaspice/solvers/factorization_failure.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/fourier_analyzer.hpp"
@@ -852,6 +853,8 @@ bool TransientSolver::check_convergence(const DenseVector& x_new,
                                        const DenseVector& x_old) const {
     const auto& tran_config = config_.transient;
 
+    if (x_new.size() < mna_.b.size() || x_new.size() != x_old.size()) return false;
+
     // An iterate from a stamp with a limited junction is not a solution yet
     if (any_device_limited(circuit_)) {
         return false;
@@ -874,18 +877,13 @@ bool TransientSolver::check_convergence(const DenseVector& x_new,
     const StampContext& context = stamp_context_;
     const BDFCoefficients* bdf = context.bdf ? &*context.bdf : nullptr;
     const TR_BDF2_Coefficients* tr_bdf2 = context.tr_bdf2 ? &*context.tr_bdf2 : nullptr;
-    auto stamp = [&](const devices::Device& dev, MNASystem& mna) {
-        dev.stamp_transient(mna, x_new, context.timestep, context.method, bdf, tr_bdf2);
-    };
-    std::vector<std::function<void(MNASystem&)>> contributions;
-    contributions.reserve(circuit_.get_devices().size());
+    KclResidual residual(x_new, mna_.num_nodes, mna_.num_branches);
     for (const auto& device : circuit_.get_devices()) {
-        contributions.emplace_back([dev = device.get(), &stamp](MNASystem& mna) { stamp(*dev, mna); });
+        residual.add([&](MNASystem& mna) {
+            device->stamp_transient(mna, x_new, context.timestep, context.method, bdf, tr_bdf2);
+        }, device->rhs_rows_covered_by_matrix());
     }
-    if (!kirchhoff_current_law_holds(x_new, mna_.num_nodes, mna_.num_branches, contributions,
-                                     tran_config.reltol, tran_config.abstol, tran_config.vntol)) {
-        return false;
-    }
+    if (!residual.holds(tran_config.reltol, tran_config.abstol, tran_config.vntol)) return false;
     return !any_device_limited(circuit_);
 }
 

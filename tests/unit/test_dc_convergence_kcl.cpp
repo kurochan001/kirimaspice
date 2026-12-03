@@ -12,11 +12,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <string>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/devices/capacitor.hpp"
+#include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/convergence_checker.hpp"
@@ -100,4 +103,43 @@ TEST(KirchhoffCurrentLaw, ChecksRightHandSideOnlyRows) {
     EXPECT_FALSE(balanced());
     stamps.back() = [](MNASystem& mna) { mna.b.back() = std::numeric_limits<Real>::quiet_NaN(); };
     EXPECT_FALSE(balanced());
+}
+
+// The independent current source writes two RHS-only rows between the two
+// resistor stamps. Its 2 mA flows out of a and into b.
+TEST(DcConvergenceKcl, BalancesCurrentSourceBetweenResistors) {
+    const auto op = solve("source and loads\nR1 a 0 1k\nI1 a b 2m\nR2 b 0 2k\n.end\n");
+    ASSERT_EQ(op.status, ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(voltage(op, "a"), -2.0, 1e-9);
+    EXPECT_NEAR(voltage(op, "b"), 4.0, 1e-9);
+}
+
+// A charged capacitor or energized inductor stamps a history current beside
+// its conductance. Every nonzero RHS row must occur in G for the sparse KCL
+// check, whether the return terminal is grounded or another node.
+TEST(KirchhoffCurrentLaw, PassiveHistoryCurrentsHaveMatrixRows) {
+    constexpr NodeId high = 65;
+    const DenseVector x(high, 0.0);
+    for (NodeId low : {NODE_GND, NodeId{1}}) {
+        devices::Capacitor capacitor(0, "C1", high, low, 1e-6);
+        devices::Inductor inductor(1, "L1", high, low, 1e-3);
+        capacitor.set_initial_condition(2.0);
+        inductor.set_initial_condition(0.5);
+        auto check = [&](devices::Device& device) {
+            ASSERT_TRUE(device.rhs_rows_covered_by_matrix());
+            device.apply_initial_condition();
+            MNASystem mna;
+            mna.resize(high, 0);
+            device.stamp_transient(mna, x, 1e-6, IntegrationMethod::BACKWARD_EULER);
+            ASSERT_NE(mna.b[high - 1], 0.0);
+            if (low != NODE_GND) EXPECT_EQ(mna.b[low - 1], -mna.b[high - 1]);
+            for (std::size_t i = 0; i < mna.b.size(); ++i) {
+                if (mna.b[i] != 0.0) {
+                    EXPECT_NE(std::find(mna.G.rows.begin(), mna.G.rows.end(), i), mna.G.rows.end());
+                }
+            }
+        };
+        check(capacitor);
+        check(inductor);
+    }
 }

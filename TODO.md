@@ -68,8 +68,9 @@ Small items with a direct effect on netlists written for ngspice.
 
 - [ ] **The transient's speed** (M). On the 200-section ladder, column
   assembly, symbolic reuse and faster per-device KCL checks more than
-  halved the wall time. Reading a dense RHS for each device remains a
-  scaling cost. The
+  halved the wall time. KCL now visits only the stamped matrix rows for
+  resistors, capacitors and inductors. Scanning the full RHS for other
+  device models remains a scaling cost. The
   [measurements and reproducer](KNOWN_ISSUES.md#analyses) include ngspice-47.
 - [x] **Adaptive integration startup and physical LTE**. The library builds
   history before using the named higher-order method. BDF2 and BDF3 keep

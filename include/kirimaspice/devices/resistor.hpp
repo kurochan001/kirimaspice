@@ -45,6 +45,7 @@ public:
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                 Real frequency) const override;
 
+    bool rhs_rows_covered_by_matrix() const override { return true; }
     bool is_linear() const override { return true; }
     bool is_dynamic() const override { return false; }
 

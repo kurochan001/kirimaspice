@@ -10,6 +10,7 @@
  */
 
 #include "kirimaspice/solvers/convergence_checker.hpp"
+#include "kcl_residual.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 
 #include <spdlog/spdlog.h>
@@ -27,78 +28,77 @@ namespace {
 constexpr Real kRoundingAllowance = 1e-12;
 }  // namespace
 
-bool kirchhoff_current_law_holds(
-    const DenseVector& x, std::uint32_t num_nodes, std::uint32_t num_branches,
-    const std::vector<std::function<void(MNASystem&)>>& contributions, Real reltol,
-    Real abstol, Real vntol) {
-    const std::size_t n = static_cast<std::size_t>(num_nodes) + num_branches;
-    if (x.size() < n) {
-        return false;
-    }
-    DenseVector sum(n, 0.0), scale(n, 0.0), part(n, 0.0), magnitude(n, 0.0);
-    std::vector<char> touched(n, 0);
-    std::vector<std::uint32_t> rows;
+KclResidual::KclResidual(const DenseVector& x, std::uint32_t num_nodes, std::uint32_t num_branches)
+    : x_(x), sum_(static_cast<std::size_t>(num_nodes) + num_branches),
+      scale_(sum_.size()), part_(sum_.size()), magnitude_(sum_.size()), touched_(sum_.size()) {
+    scratch_.resize(num_nodes, num_branches);
+}
 
-    MNASystem scratch;
-    scratch.resize(num_nodes, num_branches);
-    auto finish_row = [&](std::size_t i) {
-        part[i] -= scratch.b[i];
-        magnitude[i] += std::abs(scratch.b[i]);
-        sum[i] += part[i];
-        scale[i] = std::max(scale[i], std::abs(part[i]));
-        part[i] = 0.0;
-        scratch.b[i] = 0.0;
-        touched[i] = 0;
-    };
-    for (const auto& contribute : contributions) {
-        scratch.G.rows.clear();
-        scratch.G.cols.clear();
-        scratch.G.values.clear();
-        contribute(scratch);
+void KclResidual::finish_row(std::size_t row) {
+    part_[row] -= scratch_.b[row];
+    magnitude_[row] += std::abs(scratch_.b[row]);
+    sum_[row] += part_[row];
+    scale_[row] = std::max(scale_[row], std::abs(part_[row]));
+    part_[row] = 0.0;
+    scratch_.b[row] = 0.0;
+    touched_[row] = 0;
+}
 
-        // G_d x at the rows the contribution touched, then minus b_d there
-        // and wherever else it wrote b
-        rows.clear();
-        for (std::size_t k = 0; k < scratch.G.values.size(); ++k) {
-            const std::uint32_t i = scratch.G.rows[k];
-            const std::uint32_t j = scratch.G.cols[k];
-            if (i >= n || j >= n) continue;
-            const Real term = scratch.G.values[k] * x[j];
-            part[i] += term;
-            magnitude[i] += std::abs(term);
-            if (!touched[i]) {
-                touched[i] = 1;
-                rows.push_back(i);
-            }
-        }
-        for (const auto row : rows) finish_row(row);
-
-        // A current source can write only b. Most devices have already had
-        // those rows cleared above. Skip entire blocks of positive zeros;
-        // every other bit pattern is checked with the usual numeric test.
-        static constexpr std::array<Real, 64> zero{};
-        for (std::size_t begin = 0; begin < n; begin += zero.size()) {
-            const auto count = std::min(n - begin, zero.size());
-            if (std::memcmp(scratch.b.data() + begin, zero.data(), count * sizeof(Real)) == 0) continue;
-            for (std::size_t i = begin; i < begin + count; ++i) {
-                if (scratch.b[i] != 0.0) finish_row(i);
-            }
+void KclResidual::accumulate(bool rhs_rows_covered_by_matrix) {
+    const auto n = sum_.size();
+    const auto& G = scratch_.G;
+    rows_.clear();
+    for (std::size_t k = 0; k < G.values.size(); ++k) {
+        const auto i = G.rows[k];
+        const auto j = G.cols[k];
+        if (i >= n || j >= n) continue;
+        const Real term = G.values[k] * x_[j];
+        part_[i] += term;
+        magnitude_[i] += std::abs(term);
+        if (!touched_[i]) {
+            touched_[i] = 1;
+            rows_.push_back(i);
         }
     }
+    for (const auto row : rows_) finish_row(row);
+    if (rhs_rows_covered_by_matrix) return;
 
-    for (std::size_t i = 0; i < n; ++i) {
-        // ... plus the rounding of the terms the row adds up, which a large
-        // conductance (a line's DC stamp, a held node) makes larger than
-        // ABSTOL
-        const Real tolerance = reltol * scale[i] + (i < num_nodes ? abstol : vntol) +
-                               kRoundingAllowance * magnitude[i];
-        if (!(std::abs(sum[i]) <= tolerance)) {
-            spdlog::debug("KCL: row {} has {:.3e} {} (tolerance {:.3e})", i, sum[i],
-                          i < num_nodes ? "A" : "V", tolerance);
+    // A current source can write only b. Skip entire blocks of positive
+    // zeros; every other bit pattern is checked with the usual numeric test.
+    static constexpr std::array<Real, 64> zero{};
+    for (std::size_t begin = 0; begin < n; begin += zero.size()) {
+        const auto count = std::min(n - begin, zero.size());
+        if (std::memcmp(scratch_.b.data() + begin, zero.data(), count * sizeof(Real)) == 0) continue;
+        for (std::size_t i = begin; i < begin + count; ++i) {
+            if (scratch_.b[i] != 0.0) finish_row(i);
+        }
+    }
+}
+
+bool KclResidual::holds(Real reltol, Real abstol, Real vntol) const {
+    for (std::size_t i = 0; i < sum_.size(); ++i) {
+        // Large conductances (a line's DC stamp, a held node) can make
+        // rounding of the individual terms larger than ABSTOL.
+        const bool node = i < scratch_.num_nodes;
+        const Real tolerance = reltol * scale_[i] + (node ? abstol : vntol) +
+                               kRoundingAllowance * magnitude_[i];
+        if (!(std::abs(sum_[i]) <= tolerance)) {
+            spdlog::debug("KCL: row {} has {:.3e} {} (tolerance {:.3e})", i, sum_[i],
+                          node ? "A" : "V", tolerance);
             return false;
         }
     }
     return true;
+}
+
+bool kirchhoff_current_law_holds(
+    const DenseVector& x, std::uint32_t num_nodes, std::uint32_t num_branches,
+    const std::vector<std::function<void(MNASystem&)>>& contributions, Real reltol,
+    Real abstol, Real vntol) {
+    if (x.size() < static_cast<std::size_t>(num_nodes) + num_branches) return false;
+    KclResidual residual(x, num_nodes, num_branches);
+    for (const auto& stamp : contributions) residual.add(stamp);
+    return residual.holds(reltol, abstol, vntol);
 }
 
 bool any_device_limited(const circuit::CircuitGraph& circuit) {

@@ -292,8 +292,13 @@ says otherwise.
   All 10 001 points and saved values matched the previous build bit for
   bit. ngspice-47 wrote 10 015 points. Interpolating its far-end voltage
   onto the 10 000 kirimaspice points in their common time interval gave a
-  maximum difference of 6.26 nV (rounded up). The KCL check still reads
-  the dense RHS for each device.
+  maximum difference of 6.26 nV (rounded up).
+  On 2026-12-04 the DC and transient KCL checks began using the stamped
+  matrix rows for resistors, capacitors and inductors. Other device models
+  still scan the full RHS. Against `6d76f78` on the same 200-section ladder,
+  the median of six alternating runs after warm-up fell from 1.35 to 0.99 s for
+  the far-end voltage and from 1.64 to 1.16 s for all 203 vectors (macOS arm64,
+  Release). All times and saved values matched bit for bit.
   To reproduce, run `python3 tests/benchmarks/rc_ladder.py > ladder.cir`
   (add `--all-nodes` to the generator for all signals), then time
   `build/kirimaspice ladder.cir --log-level error --raw-binary-out k.raw`
