@@ -4,7 +4,7 @@
 
 Terms used in the [README](../README.md), the [User Manual](USER_MANUAL.md),
 the [Reference Manual](REFERENCE_MANUAL.md) and the other documents, with
-what they mean in kirimaspice. **Updated 2026-11-15** for commit `eaf0629`.
+what they mean in kirimaspice. **Updated 2026-12-06** for commit `60c52d5`.
 For practical questions see the [FAQ](FAQ.md).
 
 - [Netlists](#netlists) · [Sources and devices](#sources-and-devices) ·
@@ -22,11 +22,12 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="node"></a>node | A connection point named on element lines. Node names are not case-sensitive, and are written in lower case |
 | <a id="ground"></a>ground | The reference node, 0 V: `0`, or `gnd` in any case. Inside kirimaspice it is node 0, `NODE_GND` |
 | continuation line | A line that starts with `+` and continues the line before it |
-| <a id="model-card"></a>model card | A `.MODEL` line: a named set of device parameters. Its name is not case-sensitive, and it may stand after the `D`, `Q`, `M` and `Z` elements that use it |
+| <a id="model-card"></a>model card | A `.MODEL` line: a named set of device parameters. Its name is not case-sensitive, and it may stand after the `D`, `Q`, `M`, `J`, `Z` and `A` elements that use it |
 | `LEVEL` | The model-card parameter that selects the MOSFET model: 1, 3, BSIM3, BSIM4 and others ([Reference Manual](REFERENCE_MANUAL.md#models)) |
 | <a id="subcircuit"></a>subcircuit | A circuit defined between `.SUBCKT` and `.ENDS` and placed with an `X` element. Its name is not case-sensitive. Its internal nodes and elements get names such as `x1.n1` and `X1.R1` ([Reference Manual](REFERENCE_MANUAL.md#elements)) |
-| <a id="parameter"></a>parameter | A name defined with `.PARAM`, used in `{...}` expressions; `.FUNC` defines a function for `.PARAM` expressions |
+| <a id="parameter"></a>parameter | A name defined with `.PARAM`, used in `{...}` expressions. The global `.PARAM` lines are read before the others, and of two definitions of a name the last is used. `.FUNC` defines a function for `{...}` expressions and `B` sources |
 | expression | A value in braces, `{...}`, evaluated with the ExprTk library; its numbers take scale factors, as in ngspice |
+| <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran` and `ac` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, and runs the analyses in its own order ([User Manual](USER_MANUAL.md#choose-the-analyses)) |
 | <a id="scale-factor"></a>scale factor | A suffix that scales a number, in any case: `T`, `G`, `MEG`, `K`, `MIL`, `M` (milli), `U`, `N`, `P`, `F`, `A` (atto). Mega is `MEG` |
 
 ## Sources and devices
@@ -35,11 +36,13 @@ For practical questions see the [FAQ](FAQ.md).
 | --- | --- |
 | independent source | A voltage (`V`) or current (`I`) source whose value does not depend on the circuit. It has a DC value and may have an AC input and a transient waveform (`PULSE`, `SIN`, `EXP`, `PWL`, `SFFM`) ([Reference Manual](REFERENCE_MANUAL.md#sources)) |
 | <a id="ac-input"></a>AC input | A source whose line has `AC [<magnitude> [<phase>]]`; only such sources drive an AC analysis |
-| controlled source | A source whose value depends on a voltage (`E` gives a voltage, `G` a current) or on the current of a voltage source (`H` gives a voltage, `F` a current) |
-| <a id="behavioural-source"></a>behavioural source | A `B` element whose voltage or current is an expression of node voltages and `TIME`, the time of the transient |
+| controlled source | A source whose value depends on a voltage (`E` gives a voltage, `G` a current) or on the current of a voltage source (`H` gives a voltage, `F` a current). In the `POLY(<n>)` form the value is a polynomial of the controls |
+| <a id="behavioural-source"></a>behavioural source | A `B` element whose voltage or current is an expression of node voltages, element currents (`I(<name>)`), parameters, `.FUNC` functions and `TIME`, the time of the transient |
 | <a id="branch-current"></a>branch current | The current of a voltage source, `E`, `H` or voltage-form `B` source, solved as its own unknown. It is positive when it flows into the `+` terminal through the source, so a source delivering current has a negative current |
-| level-1 MOSFET | SPICE's square-law MOSFET model (Shichman–Hodges): parameters `KP`, `W`, `L`, `VTO`, `GAMMA` (body effect), `PHI`, `LAMBDA` (channel-length modulation) and noise parameters, with the defaults of ngspice-47 |
+| level-1 MOSFET | SPICE's square-law MOSFET model (Shichman–Hodges): parameters `KP`, `W`, `L`, `VTO`, `GAMMA` (body effect), `PHI`, `LAMBDA` (channel-length modulation), `TOX` and `U0` (which give `KP` when the card has none) and noise parameters, with the defaults of ngspice-47 |
 | BSIM3, BSIM4 | The Berkeley short-channel MOSFET models. The BSIM4 code is based on BSIM4 4.8.3 and keeps its ECL-2.0 notice ([THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)) |
+| <a id="jfet"></a>JFET | A `J` element with an `NJF` or `PJF` card: the junction field-effect transistor of ngspice's level 1 (Shichman–Hodges) |
+| <a id="mesfet"></a>MESFET | A `Z` element with an `NMF` or `PMF` card. `LEVEL=1`, the default, is Statz's model, as in ngspice; other levels are errors |
 | <a id="mutual-inductance"></a>mutual inductance | A `K` element coupling two inductors with coefficient k, so that M = k·√(L1·L2) |
 | <a id="lossless-line"></a>lossless line | A `T` element: a transmission line with characteristic impedance `Z0` and delay `TD`, simulated by the method of characteristics |
 | lossy line | An `O` element: a transmission line with resistance, inductance, capacitance and conductance per unit length |
@@ -52,7 +55,12 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="dc-sweep"></a>DC sweep | Operating points while a source steps through a range (`.DC`). With two sources, the first is swept for each value of the second |
 | <a id="transient"></a>transient analysis | The solution over time (`.TRAN`), from an operating point or, with `UIC`, from the values of `.IC` |
 | <a id="ac-analysis"></a>AC analysis | The small-signal response over frequency (`.AC`), linearized at the operating point and driven by the AC inputs |
+| <a id="transfer-function"></a>transfer function | The small-signal DC gain from a source to an output, with the input and output resistances, at the operating point (`.TF`) |
+| <a id="sensitivity"></a>sensitivity analysis | The change of a DC output per unit change of each element value, model parameter and source value, also normalized, at the operating point (`.SENS`) |
+| <a id="noise-analysis"></a>noise analysis | The output noise and the input-referred noise over frequency, from the noise sources of the devices at the operating point (`.NOISE`) |
+| <a id="measure"></a>measure | A value taken from the result of a transient, a DC sweep or an AC analysis, such as a delay, a crossing, an extreme or an average (`.MEASURE`), printed after the analysis |
 | temperature sweep | Every analysis at each temperature of a `.TEMP` list; one value is `.OPTIONS TEMP` ([Reference Manual](REFERENCE_MANUAL.md#directives)) |
+| <a id="parameter-step"></a>parameter step | Every analysis once for each value of a parameter (`.STEP PARAM`), the netlist read again with that value |
 | <a id="fourier"></a>Fourier analysis | The harmonics and the THD of a signal over the last period of a transient (`.FOUR`), printed after the transient |
 | <a id="uic"></a>`UIC` | "Use initial conditions": on a `.TRAN` line, start the transient from the `.IC` values instead of from an operating point. Without `UIC`, the operating point holds the `.IC` nodes at their values |
 | library-only analysis | Pole-zero, distortion, S-parameters, Monte Carlo, worst case and optimization: implemented in the library and its tests, not run by the program ([Architecture](ARCHITECTURE.md#other-analyses-in-the-library)) |
@@ -78,6 +86,7 @@ For practical questions see the [FAQ](FAQ.md).
 | --- | --- |
 | <a id="raw-file"></a>SPICE3 raw file | The waveform file of SPICE3 and ngspice, in ASCII (`--raw-out`) or binary (`--raw-binary-out`). Each analysis is a plot: a header listing the variables, then one value per variable for each point |
 | scale variable | The first variable of a plot, against which the others are given: `time`, or the swept source |
+| `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN` or `AC` prints a table of its signals after that analysis; `.SAVE` limits the raw and SSF files to its signals ([User Manual](USER_MANUAL.md#save-the-results)) |
 | <a id="ssf"></a>SSF | kirimaspice's own binary waveform format (`-o`), with zstd-compressed data blocks. Its specification is not published yet |
 | AC CSV | The text file of an AC analysis, `<base>_ac.csv`: real part, imaginary part, magnitude in dB and phase of each node voltage per frequency |
 | WAV output | A transient result written as audio (`--wav-out`), one channel per node, ±1 V full scale |

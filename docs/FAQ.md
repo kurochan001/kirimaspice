@@ -2,7 +2,7 @@
 
 [日本語](FAQ.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-11-15** for commit `eaf0629`. These answers describe what
+**Updated 2026-12-06** for commit `60c52d5`. These answers describe what
 kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 [Reference Manual](REFERENCE_MANUAL.md) give the details,
 [KNOWN_ISSUES](../KNOWN_ISSUES.md) the known problems, and the
@@ -20,8 +20,12 @@ kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 
 It is in early development and has no release yet (version 0.0.0). The
 program runs the [operating point](GLOSSARY.md#operating-point),
-[DC sweep](GLOSSARY.md#dc-sweep), [transient](GLOSSARY.md#transient) and
-[AC](GLOSSARY.md#ac-analysis) analyses of a netlist. Several elements and
+[DC sweep](GLOSSARY.md#dc-sweep), [transient](GLOSSARY.md#transient),
+[AC](GLOSSARY.md#ac-analysis), [transfer function](GLOSSARY.md#transfer-function),
+[sensitivity](GLOSSARY.md#sensitivity) and [noise](GLOSSARY.md#noise-analysis)
+analyses of a netlist, with [`.MEASURE`](GLOSSARY.md#measure) and
+[`.FOUR`](GLOSSARY.md#fourier) after them, at each temperature of `.TEMP`
+and each value of [`.STEP PARAM`](GLOSSARY.md#parameter-step). Several elements and
 directives have limits that matter in practice, for example which device
 parameters the parser reads; read
 [KNOWN_ISSUES](../KNOWN_ISSUES.md) before relying on a result.
@@ -44,13 +48,16 @@ a warning and the run goes on without that setting.
 ### Where is the result of an AC analysis?
 
 Open `<base>_ac.csv`, where `<base>` is the `-o` path, or the netlist path,
-without its extension. With several temperatures on `.TEMP`, each run has
-its own file, for example `out_ac_27C.csv`. See [Save the results](USER_MANUAL.md#save-the-results).
+without its extension. With several temperatures on `.TEMP`, or under
+`.STEP PARAM`, each run has its own file, for example `out_ac_27C.csv`.
+`.PRINT AC vdb(out) vp(out)` also prints those signals as a table. See
+[Save the results](USER_MANUAL.md#save-the-results).
 
 ### Why is my DC sweep not printed?
 
-The program prints only a summary of a sweep. Add `--raw-out <file>` to get
-the values.
+Without `.PRINT DC`, the program prints only a summary of a sweep.
+`.PRINT DC v(out) i(V1)` prints a table of those signals, and
+`--raw-out <file>` writes every value to a raw file.
 
 ## Netlists and compatibility
 
@@ -62,9 +69,10 @@ source currents, the order of a nested `.DC` and `gnd`
 ([NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md)); each of these was
 checked by running ngspice-47. For `PULSE`, an omitted rise or fall time
 defaults to `TSTEP`. An explicit zero gives an ideal step in kirimaspice,
-while ngspice-47 uses a ramp lasting `TSTEP`. Other differences concern
-analyses inside `.control`, `.DC` replacing `.OP`, and which device
-parameters the parser reads. [Moving from ngspice](PORTING.md) and
+while ngspice-47 uses a ramp lasting `TSTEP` (both checked on 2026-12-06).
+Other differences concern the order of the analyses inside `.control`,
+the fixed time step of the transient, and which device parameters the
+parser reads. [Moving from ngspice](PORTING.md) and
 [KNOWN_ISSUES](../KNOWN_ISSUES.md) list them.
 
 ### Does it read netlists written for HSPICE or Spectre?
@@ -91,7 +99,7 @@ therefore shows a negative current ([branch current](GLOSSARY.md#branch-current)
 Only sources written with `AC` are inputs of an AC analysis. Write
 `AC 1` (or `AC` alone) on the source that drives the circuit.
 
-### Why does `Undefined BJT model` (or MOSFET, diode, MESFET) appear?
+### Why does `Undefined BJT model` (or MOSFET, diode, JFET, MESFET) appear?
 
 No `.MODEL` in the netlist has that name. Model names are not
 case-sensitive, and the `.MODEL` may stand before or after these elements;
@@ -179,16 +187,21 @@ their results are not confirmed; see the
 not installed. Twenty comparison tests were skipped earlier because they
 looked for reference data in a directory where it was not; they now run.
 So do the BSIM4 temperature and VDSAT branch tests, against a committed
-ngspice-45.2 reference and values verified with ngspice-45.2
-([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)).
+ngspice-45.2 reference and values verified with ngspice-45.2, and the
+BSIM4 inverter-chain transient, against a stored ngspice-47 waveform
+([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)). At commit `60c52d5`, CI
+reported one skipped test of 1669.
 
 ## Platforms and performance
 
 ### Which platforms does it run on?
 
-It is built and tested on macOS 27.2 (arm64) with GCC 16.2.0, Homebrew's
-clang 23.1.4 and Apple clang 21.0.0, and in CI on Ubuntu 24.04 (x86-64)
-with GCC 13.3.0 and clang 18.1.3. Windows is not tested.
+At commit `60c52d5` it was built and tested on macOS 27.2.1 (arm64) with
+GCC 16.2.0, and in CI on Ubuntu 24.04 (x86-64) with GCC 13.3.0 and clang
+18.1.3. Homebrew's clang 23.1.4 and Apple clang 21.0.0 gave the same test
+results on 2026-11-14; with this commit they are not confirmed (build
+with `CMAKE_CXX_COMPILER` set to each and run CTest to check). Windows is
+not tested.
 
 ### Does it use more than one thread?
 
@@ -199,7 +212,10 @@ speed-up has not been measured.
 
 ### How fast is it?
 
-Not measured. No benchmark results are published yet.
+No general benchmark has been run. [KNOWN_ISSUES](../KNOWN_ISSUES.md#analyses)
+records one measured case, the transient of a 200-section RC ladder, which
+kirimaspice runs more slowly than ngspice-47, with the commands to
+reproduce it.
 
 ## Development and contributions
 

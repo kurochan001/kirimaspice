@@ -3,13 +3,10 @@
 [日本語](USER_MANUAL.ja.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
 This manual covers building kirimaspice, writing a netlist, running the
-analyses the program offers and reading the results. It was checked on
-**2026-11-14** against commit `91af284`, reviewed again on **2026-11-15**
-at commit `db0fef6` and updated the same day for the fixes up to commit
-`eaf0629`, built on macOS 27.2 (arm64) with GCC 16.2.0; the program
-reported `kirimaspice v0.0.0`. On **2026-11-21** it was reviewed again
-against commit `2826a81`, and the values its examples show were checked
-by running that build.
+analyses the program offers and reading the results. It was reviewed on
+**2026-12-06** against commit `60c52d5`, built on macOS 27.2.1 (arm64)
+with GCC 16.2.0; the program reported `kirimaspice v0.0.0`, and the values
+its examples show were checked by running that build.
 
 For lookup by option, element, directive or output format, use the
 [Reference Manual](REFERENCE_MANUAL.md). For what is known to be wrong or
@@ -98,6 +95,13 @@ held between changes. The first step after a change restarts integration
 history. A source with its own transient waveform cannot also take a host
 voltage.
 
+`A` elements of the `dac_bridge` and `adc_bridge` models connect a session
+to the logic signals of its host: `kirimaspice_transient_drive` drives a
+logic input and `kirimaspice_transient_sample` reads a logic output.
+[Mixed-signal simulation](MIXED_SIGNAL.md) shows them with kirimasim. The
+program alone does not run such a netlist: it stops with
+`<name> requires a mixed-signal session` and exit code 2.
+
 ## Run your first simulation
 
 The repository has a small voltage divider in
@@ -157,7 +161,7 @@ surprise someone who has used another SPICE simulator; the
 - **The first line is the title**, whatever it contains, also when it is
   empty, as in ngspice: a netlist that starts with an empty line has an
   empty title, and its second line is read as a line of the circuit.
-  `.title` is ignored.
+  `.title` is ignored with a warning.
 - **Comments:** a line whose first non-blank character is `*`, and anything
   after `;` on a line.
 - **Continuation:** a line that starts with `+` continues the line before
@@ -221,6 +225,7 @@ The program runs these analyses:
 | `.SENS v(<node>)` | the DC sensitivity of the output to each element value, model parameter and source |
 | `.NOISE V(<out>) <source> DEC\|OCT\|LIN <n> <fstart> <fstop>` | the output noise and the input-referred noise over frequency |
 | `.TEMP <t1> <t2> ...` (°C) | every analysis at each temperature (see below) |
+| `.STEP PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | every analysis once for each value of the parameter (see below) |
 | `.FOUR <f> v(<node>) ...` | the harmonics of each signal, after the transient |
 
 A netlist can ask for more than one; they run in the order DC sweep,
@@ -233,13 +238,21 @@ after its `+` continuation lines are joined, in the text of `.INCLUDE` and
 `.LIB` files, and in the branch of `.IF` that is taken, never in a
 comment; `.OPTIONS` is no analysis line. The analysis commands `op`,
 `dc`, `tran` and `ac` of a `.control` block ask for their analyses as the
-directives do; the program runs them in its own order, each kind once. The [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
+directives do; the program runs them in its own order, each kind once.
+The block's `print` command adds its signals to the `.PRINT` table of an
+analysis. The [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
 draws these rules as a chart.
 
 `.TEMP` with one value means `.OPTIONS TEMP` with that value. With several
 values, every analysis runs at each of them, each run after a line
 `=== Temperature <t> °C ===`, and its SSF, WAV and AC CSV files carry the
 temperature in their names (see [Save the results](#save-the-results)).
+
+`.STEP PARAM <name> ...` runs every analysis once for each value of the
+parameter; the netlist is read again with that value. Each run follows a
+line `=== Step <name> = <value> ===`, and its SSF, WAV and AC CSV files
+carry `_<name>_<value>` in their names. Only the first `.STEP` line is
+run; another is named in a warning.
 
 `.TF <output> <source>` prints the small-signal DC gain from the source to
 `v(<node>)`, `v(<node>,<node>)` or `i(<voltage source>)` and the input and
@@ -258,8 +271,8 @@ begins `Not computed`.
 The other analyses in the library
 (pole-zero, distortion, S-parameters, Monte Carlo,
 worst case, optimization) are not run by the program. `.PZ`, `.DISTO`,
-`.PORT`, `.MC`, `.WCASE` and `.OPTIMIZE` are read and not run,
-each named once in a warning.
+`.PORT`, `.MC` (or `.MONTECARLO`), `.WCASE` and `.OPTIMIZE` are read and
+not run, each named once in a warning.
 `.MEASURE TRAN <name> <measure>` (or `.MEAS`) measures the waveforms of the
 transient and prints `<name> = <value>` under
 `=== Measurements for Transient Analysis ===`; `.MEASURE DC` (once for each value
@@ -285,8 +298,9 @@ values come from the points of the run, so they are as fine as its
 (`VAL={half}`, `AT='tmid'`), `WHEN v(a)=v(b)` is where two signals cross,
 and the `meas` command of a `.control` block
 is read in the same way. A measure that cannot be evaluated is printed as
-`<name> failed: <reason>`, and a `.MEASURE` line of another analysis or
-form is named in a warning.
+`<name> failed: <reason>` and the exit code stays 0. A `.MEASURE` line of
+another analysis or form, or of an analysis the netlist does not run, is
+named in a warning.
 `.NOISE V(<out>[,<ref>]) <source> <DEC|OCT|LIN> <points> <fstart> <fstop>`
 prints, under `=== Noise Analysis ===`, the output noise and the
 input-referred noise at each frequency in V/sqrt(Hz) (A/sqrt(Hz) for a
@@ -300,9 +314,11 @@ line per voltage source (and per `E`, `H` and voltage-form `B` source).
 
 ### DC sweep
 
-The program prints a summary (source, range, number of points solved). The
-values are written only to a raw file, so add `--raw-out` after the
-netlist:
+The program prints a summary (source, range, number of points solved).
+With `.PRINT DC v(<node>) i(<source>) ...` it also prints a table: a
+column of the swept source (two for a nested sweep) and one column per
+signal, one row per point. Every value is written to a raw file when you
+add `--raw-out`:
 
 ```sh
 build/kirimaspice examples/diode_iv.sp --raw-out diode_iv.raw
@@ -318,10 +334,9 @@ and puts a point on each corner of the sources (the breakpoints of
 `PULSE`, `PWL`, `SIN` and `EXP`). As in SPICE,
 the simulation runs from 0 and the results are kept from `tstart` on, with
 a point on `tstart`. With `UIC`,
-the transient starts from the values in `.IC` and the `IC=` of capacitors
-(a voltage) and inductors (a current) instead of from an operating
-point; `.IC` must be written with an upper-case `V`, as in
-`.IC V(out)=1`. Without `UIC`, the operating point that starts the
+the transient starts from the values in `.IC` (as in `.IC V(out)=1`) and
+the `IC=` of capacitors (a voltage) and inductors (a current) instead of
+from an operating point. Without `UIC`, the operating point that starts the
 transient holds the `.IC` nodes at their values, and the transient then
 releases them, as in ngspice.
 
@@ -330,8 +345,11 @@ For the RC example above, `V(out)` is 0.632105 V at 1 ms. An ideal instantaneous
 
 ### AC
 
-The AC result is not printed. It is always written to a CSV file (see
-[Save the results](#save-the-results)). Only the sources written with
+The AC result is always written to a CSV file (see
+[Save the results](#save-the-results)). It is printed only for the signals
+of `.PRINT AC`: `v(<node>)` and `i(<source>)` give a real and an imaginary
+column, and `vdb`, `vm`, `vp` (radians), `vr` and `vi` (and the same with
+`i`) give one part. Only the sources written with
 `AC [<mag> [<phase>]]` are inputs of the AC analysis; `AC` without a
 magnitude means 1. A supply with only a DC value still sets the bias point at which
 the solver linearizes nonlinear devices. Its small-signal excitation is zero.
@@ -358,14 +376,21 @@ Not every run writes every file:
 | DC sweep | yes | — | — | — |
 | transient | yes | yes | yes | — |
 | AC | — | — | — | yes |
+| transfer function, sensitivity, noise | — | — | — | — |
 
 A netlist without an analysis line runs the operating point, as if it had
-`.OP`.
+`.OP`. The results of `.TF`, `.SENS` and `.NOISE` are only printed.
 
 Under a `.TEMP` list of several values, the raw files hold the plots of
 every temperature in turn, and the other files are written once per
 temperature, with `_<t>C` before the extension: `out_27C.ssf`,
-`out_100C.ssf`, `out_ac_27C.csv`.
+`out_100C.ssf`, `out_ac_27C.csv`. Under `.STEP PARAM`, the same holds for
+each value of the parameter, with `_<name>_<value>`: `out_rv_1000.ssf`,
+`out_ac_rv_1000.csv`.
+
+`.SAVE v(<node>) i(<source>) ...` keeps only those signals in the raw and
+SSF files; `.SAVE all` keeps every one. The WAV file and the AC CSV hold
+every node either way.
 
 - When a netlist runs more than one analysis, the raw file holds one plot
   per analysis, one after another. The SSF file holds one analysis: with
@@ -469,8 +494,8 @@ python3 tools/ngspice_shim.py -b -r out.raw circuit.cir
   ignored with a message.
 - `KIRIMASPICE_BIN` names the program, as `--binary` does.
 - The netlists are read by kirimaspice, with its limits: for example,
-  the analyses inside `.control` run in the program's order, and its
-  other commands are not run.
+  the analyses inside `.control` run in the program's order, each kind
+  once, and commands such as `plot` and `set` are not run.
 - The script's help says it is meant for KiCad and Qucs-S. Use with them
   is not confirmed.
 
@@ -487,13 +512,15 @@ R1 in out 1k
 R2 out 0 {RLOAD}
 ```
 
-- A value in braces is an expression. It can use parameters defined
-  earlier, `pi`, `e` and the usual mathematical functions. A `.PARAM`
-  value is an expression without braces too (`.param r = 2*1000`).
+- A value in braces is an expression. It can use parameters, `pi`, `e`
+  and the usual mathematical functions. A `.PARAM` value is an expression
+  without braces too (`.param r = 2*1000`).
+- The global `.PARAM` lines are read before the other lines, so an
+  element may use a parameter defined after it. If a parameter is defined
+  twice, the last value is used.
 - A function defined with `.FUNC` can be called in any value in braces,
   as in `.PARAM VH={HALF(VIN)}` above or in `R1 in out {HALF(2k)}`, and in
   the expression of a `B` source, wherever its `.FUNC` line is.
-- If a parameter is defined twice, the first value is kept.
 
 ### Subcircuits
 
@@ -554,9 +581,8 @@ on further methods for finding it. Each takes
 | `PSEUDO_TRANSIENT=1` | march a pseudo-transient with small capacitors to ground |
 | `ITL1=<n>` | the iteration limit (default 100) |
 
-`.NODESET V(<node>)=<value>` gives a starting guess; like `.IC`, it needs
-an upper-case `V`. The tolerances, the integration method and the other
-options are listed in the
+`.NODESET V(<node>)=<value>` gives a starting guess. The tolerances, the
+integration method and the other options are listed in the
 [Reference Manual](REFERENCE_MANUAL.md#options).
 
 ## Interpret exit codes and messages
@@ -565,7 +591,7 @@ options are listed in the
 | --- | --- |
 | 0 | the requested analyses finished, or `--help` or `--version` |
 | 1 | an analysis failed (also the operating point of a netlist without analysis lines) |
-| 2 | the command line or the netlist is wrong: no netlist was given, a second netlist, an unknown option or an option without its value, a rejected option value (for example a non-numeric `--wav-sample-rate`), a file that could not be read, a netlist that could not be parsed, or an output file that could not be written |
+| 2 | the command line or the netlist is wrong: no netlist was given, a second netlist, an unknown option or an option without its value, a rejected option value (for example a non-numeric `--wav-sample-rate`), a file that could not be read, a netlist that could not be parsed, a netlist with `A` bridge elements (they need a host), or an output file that could not be written |
 | 3 | an internal error of the program |
 | other | the program was stopped by a signal |
 
@@ -588,6 +614,8 @@ matter), and check that the file holding the model is read with
 `.INCLUDE` or `.LIB`. On a four-terminal MOSFET line whose model is not
 defined, the parser takes the line as three-terminal, so the message names
 the bulk node instead: `M1 a a 0 0 NOM` gives `Undefined MOSFET model: 0`.
+`Undefined JFET model` and `Undefined MESFET model` mean the same for
+`J` and `Z` lines.
 
 ### `PULSE takes 2 to 7 arguments`
 

@@ -2,7 +2,7 @@
 
 [English](FAQ.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-11-15 更新**（コミット `eaf0629`）。ここでの答えは、今の kirimaspice の振る舞いです。詳しくは
+**2026-12-06 更新**（コミット `60c52d5`）。ここでの答えは、今の kirimaspice の振る舞いです。詳しくは
 [ユーザーマニュアル](USER_MANUAL.ja.md)と[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)に、分かっている
 問題は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) に、用語は[用語集](GLOSSARY.ja.md)にあります。
 
@@ -18,7 +18,11 @@
 
 開発の初期で、リリースはまだありません（版は 0.0.0）。プログラムは、ネットリストの
 [動作点](GLOSSARY.ja.md#operating-point)、[DC スイープ](GLOSSARY.ja.md#dc-sweep)、
-[過渡解析](GLOSSARY.ja.md#transient)、[AC 解析](GLOSSARY.ja.md#ac-analysis)を実行します。
+[過渡解析](GLOSSARY.ja.md#transient)、[AC 解析](GLOSSARY.ja.md#ac-analysis)、
+[伝達関数](GLOSSARY.ja.md#transfer-function)、[感度](GLOSSARY.ja.md#sensitivity)、
+[雑音解析](GLOSSARY.ja.md#noise-analysis)を実行し、その後に [`.MEASURE`](GLOSSARY.ja.md#measure) と
+[`.FOUR`](GLOSSARY.ja.md#fourier) を求めます。`.TEMP` の温度ごと、[`.STEP PARAM`](GLOSSARY.ja.md#parameter-step)
+の値ごとにも実行します。
 パーサーが読むデバイスのパラメーターなど、実際に効いてくる制限が
 いくつかあるので、結果に頼る前に [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) を読んでください。
 
@@ -38,12 +42,14 @@
 ### AC 解析の結果はどこにありますか？
 
 `<base>_ac.csv` を開いてください。`<base>` は、`-o` のパス（なければネットリストのパス）から
-拡張子を除いたものです。`.TEMP` に複数の温度を指定すると、`out_ac_27C.csv` のように温度ごとの
-ファイルができます。詳しくは[結果を保存する](USER_MANUAL.ja.md#結果を保存する)をご覧ください。
+拡張子を除いたものです。`.TEMP` に複数の温度を指定したときや `.STEP PARAM` があるときは、
+`out_ac_27C.csv` のように実行ごとのファイルができます。`.PRINT AC vdb(out) vp(out)` があると、その信号を
+表にして表示もします。詳しくは[結果を保存する](USER_MANUAL.ja.md#結果を保存する)をご覧ください。
 
 ### DC スイープの結果が表示されないのはなぜですか？
 
-プログラムはスイープの要約だけを表示します。値が欲しいときは `--raw-out <ファイル>` を付けてください。
+`.PRINT DC` がなければ、プログラムはスイープの要約だけを表示します。`.PRINT DC v(out) i(V1)` を書くと
+その信号の表を表示し、`--raw-out <ファイル>` を付けるとすべての値を raw ファイルに書きます。
 
 ## ネットリストと互換性
 
@@ -53,8 +59,8 @@ SPICE のネットリストを読みます。SPICE の方言が違うところ�
 入れ子の `.DC` の順、`gnd` では [ngspice](GLOSSARY.ja.md#ngspice) に合わせています
 （[NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md)）。どれも ngspice-47 を動かして確かめました。
 `PULSE` の立ち上がり・立ち下がり時間を省くと `TSTEP` になります。明示的に 0 を指定すると、
-kirimaspice では瞬時に切り替わり、ngspice-47 では `TSTEP` をかけて変化します。
-ほかに、`.control` 内で実行する解析、`.DC` が `.OP` に代わる点、読み込むデバイスのパラメーターにも違いがあります。
+kirimaspice では瞬時に切り替わり、ngspice-47 では `TSTEP` をかけて変化します（どちらも 2026-12-06 に確認）。
+ほかに、`.control` 内の解析を実行する順、過渡解析の固定の時間刻み、読み込むデバイスのパラメーターにも違いがあります。
 [ngspice からの移行](PORTING.ja.md)と [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) に並べてあります。
 
 ### HSPICE や Spectre 向けに書いたネットリストを読めますか？
@@ -78,7 +84,7 @@ SPICE と同じく、電圧源の電流は `+` 端子から電源の中を通る
 AC 解析の入力になるのは、`AC` を書いた電源だけです。回路を駆動する電源に `AC 1`（または `AC` だけ）を
 書いてください。
 
-### `Undefined BJT model`（または MOSFET、diode、MESFET）が出るのはなぜですか？
+### `Undefined BJT model`（または MOSFET、diode、JFET、MESFET）が出るのはなぜですか？
 
 その名前の `.MODEL` がネットリストにありません。モデル名は大文字と小文字を区別せず、これらの素子の
 `.MODEL` は素子の前にも後ろにも置けます。綴りと、モデルのあるファイルを `.INCLUDE` や `.LIB` で読んでいるかを確かめてください。
@@ -149,16 +155,18 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 `BSIM4ComprehensiveTest.NgspiceComparison` は、ngspice が入っていなければスキップされます。
 比較のテスト 20 件は、参照データがない場所を探していたため以前はスキップされていましたが、今は
 実行されます。BSIM4 の温度のテストはリポジトリに入れた ngspice-45.2 の参照データに対して、
-VDSAT 分岐のテストは ngspice-45.2 で確認した参照値に対して実行されます
-（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#テスト)）。
+VDSAT 分岐のテストは ngspice-45.2 で確認した参照値に対して、BSIM4 のインバーターチェーンの過渡解析は
+保存した ngspice-47 の波形に対して実行されます（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#テスト)）。
+コミット `60c52d5` では、CI は 1669 件のうち 1 件をスキップしました。
 
 ## プラットフォームと性能
 
 ### どのプラットフォームで動きますか？
 
-macOS 27.2（arm64）で GCC 16.2.0、Homebrew の clang 23.1.4、Apple clang 21.0.0 を使って、CI では
-Ubuntu 24.04（x86-64）で GCC 13.3.0 と clang 18.1.3 を使って、ビルドとテストを行っています。Windows は
-試していません。
+コミット `60c52d5` では、macOS 27.2.1（arm64）で GCC 16.2.0 を使って、CI では Ubuntu 24.04（x86-64）で
+GCC 13.3.0 と clang 18.1.3 を使って、ビルドとテストを行いました。Homebrew の clang 23.1.4 と Apple clang 21.0.0
+は 2026-11-14 には同じテストの結果でしたが、このコミットでは未確認です（`CMAKE_CXX_COMPILER` にそれぞれを
+指定してビルドし、CTest を実行すれば確かめられます）。Windows は試していません。
 
 ### 複数のスレッドを使いますか？
 
@@ -168,7 +176,9 @@ configure のときに OpenMP が見つかると、AC 解析は周波数の点�
 
 ### どのくらい速いですか？
 
-測っていません。ベンチマークの結果はまだ公開していません。
+一般的なベンチマークは行っていません。[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#解析) に、測った例が 1 つ
+あります。200 段の RC ラダーの過渡解析で、kirimaspice は ngspice-47 より時間がかかります。再現のための
+コマンドもそこにあります。
 
 ## 開発と貢献
 
