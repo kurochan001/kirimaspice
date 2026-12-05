@@ -4,13 +4,13 @@
 
 たとえば GPIO を解放すると、デジタル回路の出力はその時刻にハイインピーダンス（Z）になります。一方、端子電圧はプルアップ抵抗を通して徐々に上がります。受信側がいつ 1 を読むかを求めるには、論理イベントと回路の電圧を同じ時間軸で扱います。これが**デジタル・アナログ混在シミュレーション**（アナログ・デジタル混在、ミックスドシグナル）です。
 
-kirimasim が SystemVerilog のイベントを進め、kirimaspice が SPICE ネットリストの電圧・電流を計算します。この二つのシミュレータを同期させる方式を**協調シミュレーション**と呼びます。以下は 2026-12-03 に検証した M1〜M5 の動作です。
+kirimasim が SystemVerilog のイベントを進め、kirimaspice が SPICE ネットリストの電圧・電流を計算します。この二つのシミュレータを同期させる方式を**協調シミュレーション**と呼びます。以下は 2026-12-03 に検証した M1〜M5 の動作で、2026-12-06 に kirimaspice `60c52d5` と照らし合わせました。
 
 ## 何をどちらに渡すか
 
 ![左が SystemVerilog、右が kirimaspice。上の矢印は論理値・実数による駆動、下の矢印は論理判定・確定電圧の読み戻しを表す。](figures/mixed-signal-bridge.svg)
 
-VPI（Verilog Procedural Interface）ブリッジは HDL ホストに読み込むプラグインです。ブリッジが C API を呼ぶと、その下の C++ 過渡解析セッションが固定ステップで回路を解きます。FST 波形ファイルを書くのはデジタル側のホストで、以下の FST の例では kirimasim を使います。
+VPI（Verilog Procedural Interface）ブリッジは HDL ホストに読み込むプラグインです。このプラグインはこのリポジトリにはなく、どこで公開されるかは未確認です（[計画](notes/mixed-signal-cosim-plan.ja.md#人が決めること)の決定 D1）。以下の plusarg は、ここに記録した実行で使ったプラグインのものです。ブリッジが C API を呼ぶと、その下の C++ 過渡解析セッションが固定ステップで回路を解きます。FST 波形ファイルを書くのはデジタル側のホストで、以下の FST の例では kirimasim を使います。
 
 | 渡したいもの | 接続方法 | 受け手に届く値 |
 | --- | --- | --- |
@@ -98,4 +98,4 @@ ctest --test-dir build -R '^(MixedSignal[.]|transient_c_api$)' --output-on-failu
 | M4 — 波形記録 | RC 回路の 11 確定時刻で FST の電圧を C API と照合。指定した電圧差の境界と HDL の途中終了も検証 |
 | M5 — 実数と双方向端子 | 実数電圧源 1 個で 322 点を照合し、RC 解析解との最大誤差は 3.51 µV。2 個の電源の同時変更は 300 点で一致。GPIO の解放は上表のとおり |
 
-macOS arm64 と Ubuntu aarch64 で、kirimaspice `9b1e259`、kirimasim `e8812898f6c5`、Icarus Verilog 13.0 を使い、両ホストのデジタル遷移と実数電圧を照合しました。kirimasim が各 OS で書いた 7 個の FST からも同じ時刻・値を読み戻せました。[境界素子のテスト](../tests/unit/test_mixed_signal.cpp) · [C からの呼び出し例](../tests/unit/test_transient_c.c)
+macOS arm64 と Ubuntu aarch64 で、kirimaspice `9b1e259`、kirimasim `e8812898f6c5`、Icarus Verilog 13.0 を使い、両ホストのデジタル遷移と実数電圧を照合しました。kirimasim が各 OS で書いた 7 個の FST からも同じ時刻・値を読み戻せました。2026-12-06 に macOS arm64 の kirimaspice `60c52d5` で、`MixedSignal` と `transient_c_api` のテストは成功し、上の比較器のネットリストを C API で動かすと、0.25 V を 40,215.33 ps と 459,784.73 ps で横切りました。ホストとの実行はやり直していません。[境界素子のテスト](../tests/unit/test_mixed_signal.cpp) · [C からの呼び出し例](../tests/unit/test_transient_c.c)

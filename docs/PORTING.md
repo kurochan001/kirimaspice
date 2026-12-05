@@ -2,7 +2,7 @@
 
 [日本語](PORTING.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-11-30** for commit `4d70fd6`. This guide is for running with
+**Updated 2026-12-06** for commit `60c52d5`. This guide is for running with
 kirimaspice a netlist written for ngspice. It says what is the same, how
 the commands map, and what to check in the netlist, in the order in which
 it is usually met. Each difference was found by running kirimaspice and
@@ -20,7 +20,7 @@ measurements are in
 
 ## What is the same
 
-Where SPICE dialects differ, kirimaspice follows ngspice in five rules,
+Where SPICE dialects differ, kirimaspice follows ngspice in six rules,
 each checked against ngspice-47
 ([NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md)):
 
@@ -31,6 +31,9 @@ each checked against ngspice-47
    into the `+` terminal, so a supply that delivers current is negative.
 4. In a nested `.DC`, the first source is the inner loop.
 5. `gnd`, in any case, is ground.
+6. The `adc_bridge` and `dac_bridge` models of `A` elements take
+   ngspice's parameter names and defaults; they run only in a
+   mixed-signal session.
 
 Model and subcircuit names are not case-sensitive, and a `.MODEL` may stand
 after the diodes, bipolar transistors, MOSFETs, MESFETs and JFETs that use
@@ -49,8 +52,8 @@ ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 
 The program runs in batch only. It prints the operating point, a summary
 of a DC sweep, the tables of `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC`
-after their analyses, the results of `.TF`, `.SENS` and `.NOISE`, and
-the measures of `.MEASURE`; an AC
+after their analyses, the results of `.TF`, `.SENS`, `.NOISE` and
+`.FOUR`, and the measures of `.MEASURE`; an AC
 analysis without `.PRINT AC` prints nothing;
 the values of a sweep are in the raw file. What each analysis prints and
 writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-analyses).
@@ -77,9 +80,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   row.
   The values come from
   kirimaspice's own time points, a fixed `tstep`: an RC delay of
-  0.693147 ms measured 0.692693 ms with a step of 10 µs. Over an interval
-  that ends on a time point, ngspice-45.2's `MAX` and `MIN` leave that
-  point out and its `AVG` differs; kirimaspice gives the values of the
+  0.693147 ms (1 kΩ and 1 µF) measured 0.693202 ms with a step of
+  10 µs. Over an interval that ends on a time point, ngspice-45.2's
+  `MAX` and `MIN` leave that point out and its `AVG` differs; kirimaspice gives the values of the
   waveform. A crossing exactly on `TD`, `FROM` or `TO` counts here and
   did not in ngspice-45.2
   ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
@@ -91,8 +94,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   does not read the AC form
   ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`.DC` with the values of one or two sources only.** A `.DC` line
-  with another count of values (an incomplete second sweep, or values
-  after the second) is an error, where ngspice-47 ignores the extra ones.
+  with values after the second sweep is an error, where ngspice-47 ignores
+  them. A line with fewer than four values is skipped with a warning, where
+  ngspice-47 stops with an error; an incomplete second sweep is an error
+  in both.
 - [ ] **Directives that do nothing here:**
 
   | Status | Directives |
@@ -102,10 +107,15 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   | ignored | `.MEASURE` in other forms than those above, `.TITLE`, `.END` (lines after it are read) |
 
   Each of the second and third rows, except `.END`, is named in a warning.
+  `.PZ` and `.DISTO` are read in forms of their own,
+  `.PZ <node> <node> <source> POL|ZER|PZ` and
+  `.DISTO <rload> <inter> [<skew>]`; ngspice's forms, such as
+  `.pz 1 0 3 0 cur pol` and `.disto dec 10 1k 10k`, are errors here.
 
 - [ ] **`.TEMP`.** One value is `.OPTIONS TEMP`, as in ngspice. A list of
-  values, which ngspice-47 rejects, runs every analysis at each value and
-  names the SSF, WAV and AC CSV files after the temperature.
+  values, which ngspice-47 does not take (it warns and runs at 27 °C), runs
+  every analysis at each value, names the SSF, WAV and AC CSV files after
+  the temperature, and writes one plot for each value in the raw file.
 - [ ] **A netlist without analyses.** ngspice does nothing; kirimaspice
   computes the operating point as for `.OP`, prints the voltages and
   currents and writes the output files.
@@ -124,9 +134,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **A `PULSE` with `TR` or `TF` of 0 is an ideal step.** The corner
   takes the level before it and the step after it the new level, which
   gives the analytic step response; ngspice-47 ramps a zero `TR` or `TF`
-  over `TSTEP`, so its result depends on `TSTEP` (0.6131 V where the ideal
-  step gives 0.6321 V for `PULSE(0 1 0 0 0 1m 2m)` into 1 kΩ and 1 µF at
-  1 ms). Give the rise you mean when the two must agree.
+  over `TSTEP`, so its result depends on `TSTEP` (0.6131 V with a `TSTEP`
+  of 100 µs, where the ideal step gives 0.6321 V, for
+  `PULSE(0 1 0 0 0 1m 2m)` into 1 kΩ and 1 µF at 1 ms). Give the rise
+  you mean when the two must agree.
 - [ ] **`I(...)` in a `B` expression names an element of the top level,
   or of the same subcircuit as the `B` source.** `I(R1)` is read as in
   ngspice; an element inside a subcircuit instance cannot be named from
@@ -138,10 +149,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   the pins, after the keyword `PARAMS:` or without it. As in ngspice, a subcircuit body
   sees the global `.PARAM` values, and a `.PARAM` inside a `.SUBCKT` is
   local to it.
-- [ ] **`.FUNC` with at most three arguments.** A function is called in
+- [ ] **`.FUNC` with one to three arguments.** A function is called in
   every expression in braces and in `B` expressions, as in ngspice-45.2.
-  One with four or more arguments, which ngspice-45.2 accepts, is named
-  in a warning and not defined, so a call of it is an error.
+  One with no argument or with four or more, which ngspice-47 accepts, is
+  named in a warning and not defined, so a call of it is an error.
 - [ ] **Global parameters in `.IF`.** The last global definition of a name
   supplies its value, even if that definition is inside a branch or below the
   condition. An undefined name in a condition that is evaluated is an error.
@@ -161,8 +172,18 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   ngspice's list of levels here). Any other `LEVEL` is an error, as in
   ngspice, and so is `LEVEL=9`, ngspice's MOS9
   ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)).
-- [ ] **`S` and `Y` parameters on the element line.** `.MODEL` has no
-  SCR or TRIAC type.
+- [ ] **Element letters and model types.** The elements are
+  `A B C D E F G H I J K L M O Q R S T V X Y Z`; any other letter, such
+  as ngspice's `W`, `U`, `P` or `N`, is an error. `S` is an SCR and `Y` a TRIAC, with
+  their parameters on the element line, and `O` takes `R`, `L`, `C`, `G`
+  and `TD` on its line. `.MODEL` takes the types `D`, `NPN`, `PNP`,
+  `NMOS`, `PMOS`, `NJF`, `PJF`, `NMF`, `PMF`, `ADC_BRIDGE` and
+  `DAC_BRIDGE`; a card of another type, such as ngspice's `SW`, `CSW`, `R`
+  or `LTRA`, is an error, so ngspice's switches and the lines that name
+  such a card must be rewritten. An `A` element is an `adc_bridge` or a
+  `dac_bridge` for a [mixed-signal session](MIXED_SIGNAL.md); run alone,
+  the program stops with an input error that names it
+  ([Reference Manual](REFERENCE_MANUAL.md#elements)).
 - [ ] **`J` elements with `B` other than 1.** A JFET card's doping-tail
   parameter is named in a warning and not used; `RD`, `RS` and the
   temperature coefficients are read as in ngspice.

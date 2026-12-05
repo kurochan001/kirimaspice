@@ -108,8 +108,9 @@ bridge. An embedding program supplies the digital inputs to the session.
 - kirimaspice extensions are `cross_tol` for the time bracket of
   a detected transition (default 1 ps), and `r_z` for the resistance
   of a Z output to ground (default 1 TΩ).
-- ngspice-47 gave 0, U and 1 at 0.5, 0.75 and 1 V with thresholds 0.5
-  and 1 V. With 0.2 and 1.2 V end levels the unknown level was 0.7 V.
+- ngspice-47, run on 2026-12-03 and again on 2026-12-06, gave 0, U and 1
+  at 0.5, 0.75 and 1 V with thresholds 0.5 and 1 V. With 0.2 and 1.2 V
+  end levels the unknown level was 0.7 V.
   See the [reference circuit and measured ramp](../../tests/validation/ngspice/bridge_levels_and_edges.cir)
   and the [defaults and hysteresis reference](../../tests/validation/ngspice/bridge_defaults_and_hysteresis.cir).
   See [ngspice 47 manual, sections 8.3.1 and 8.3.2](https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf#page=240).

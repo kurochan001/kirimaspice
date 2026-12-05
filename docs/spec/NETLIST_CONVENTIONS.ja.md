@@ -90,7 +90,7 @@ ngspice-47（Homebrew、macOS arm64）で小さなネットリストを動かし
   返します。`rise_delay` と `fall_delay` の既定は各 1 ns です。
 - kirimaspice の拡張 `cross_tol` は検出した交差時刻を挟む区間の許容幅（既定 1 ps）、`r_z` は Z 出力と
   接地の間の抵抗（既定 1 TΩ）です。
-- ngspice-47 でしきい値を 0.5 V、1 V とすると、入力 0.5 V、0.75 V、1 V で
+- ngspice-47 でしきい値を 0.5 V、1 V とすると（2026-12-03 に実行し、2026-12-06 にも同じ結果）、入力 0.5 V、0.75 V、1 V で
   出力は 0、U、1 でした。D/A の両端が 0.2 V、1.2 V のとき、不定値は 0.7 V でした。
   [参照回路とランプの実測値](../../tests/validation/ngspice/bridge_levels_and_edges.cir)
   と[既定値・ヒステリシスの参照回路](../../tests/validation/ngspice/bridge_defaults_and_hysteresis.cir)

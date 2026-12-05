@@ -5,7 +5,8 @@
 Follow one voltage source, resistor and capacitor from a netlist to a matrix and then to one
 point on a waveform. Adding a diode to the same circuit shows where the Jacobian and Newton
 iteration enter the calculation. The netlist examples, their voltages and the step and iteration
-counts were run again with kirimaspice at `3854fbd` (Linux x86-64, GCC 15.2.0). The solve times
+counts were run again with kirimaspice at `60c52d5` on 2026-12-06 (macOS arm64, GCC 16.2.0) and
+gave the values of the earlier run at `3854fbd` (Linux x86-64, GCC 15.2.0). The solve times
 in the [cost comparison](#measure-cost-and-accuracy-on-the-same-rc-circuit) are those measured
 at `770db19`. Each figure is either computed from the formulas in the text or drawn from these
 runs; the paragraph under it says which. `tools/solver_figures.py` draws the figures other than
@@ -273,10 +274,11 @@ proposal of 2 V is evaluated at 0.753 V. From 0 V, a proposal of 1 V is evaluate
 near the knee of the exponential, and the iteration climbs from there. The limit depends on the
 previous iterate, so at a converged solution, where the proposal equals the previous voltage, it
 changes nothing. An iteration in which a device limited a voltage is not accepted as converged.
-The diode, the bipolar transistor and the JFET limit their junctions by this rule. Field-effect
-transistors limit their gate and drain voltages by rules of their own
+The diode, the bipolar transistor and the JFET limit their junctions by this rule. The level-1
+MOSFET and the MESFET limit their gate and drain voltages by rules of their own, and the IGBT its
+collector-emitter voltage by the drain rule; the other MOSFET models limit nothing
 ([Architecture](ARCHITECTURE.md#dc-analysis)). `.OPTIONS VOLTAGE_LIMITING=0` turns the limits
-off. [Limiting rules](../include/kirimaspice/core/device_utils.hpp)
+off, except those of the JFET. [Limiting rules](../include/kirimaspice/core/device_utils.hpp)
 
 ### Decide that the iteration has converged
 
@@ -659,7 +661,8 @@ iteration count and elapsed time were both about half. To measure waveform error
 interpolate `v(out)` for each run onto the same 1 µs grid and take the largest absolute
 difference from the exact `1 − exp(−t/(1 ms))` V.
 
-The steps, iterations and errors were the same at `3854fbd` on Linux x86-64 with GCC 15.2.0.
+The steps, iterations and errors were the same at `60c52d5` on macOS arm64 with GCC 16.2.0 and at
+`3854fbd` on Linux x86-64 with GCC 15.2.0.
 Timing used a macOS arm64 Release build with GCC 16.2.0 at `770db19` and was not measured again.
 Each run used a fresh circuit and solver, with logging off.
 Only `solve()` was timed. The reported times are medians of 21 runs per setting, rotating

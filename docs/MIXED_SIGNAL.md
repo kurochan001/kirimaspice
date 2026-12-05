@@ -4,13 +4,13 @@
 
 When a GPIO releases a pin, the digital driver goes to high impedance (Z) at that instant. The pin voltage takes time to rise through a pull-up resistor. To find when a receiver will read 1, a mixed-signal simulation puts logic events and circuit voltages on the same time axis.
 
-kirimasim advances the SystemVerilog event queue and kirimaspice solves the voltages and currents in a SPICE netlist. Synchronizing the two simulators is called **co-simulation**. This guide describes the M1–M5 implementation verified on 2026-12-03.
+kirimasim advances the SystemVerilog event queue and kirimaspice solves the voltages and currents in a SPICE netlist. Synchronizing the two simulators is called **co-simulation**. This guide describes the M1–M5 implementation verified on 2026-12-03 and reviewed against kirimaspice `60c52d5` on 2026-12-06.
 
 ## Choose a signal connection
 
 ![SystemVerilog is on the left and kirimaspice on the right. Logic and real drives travel to SPICE. Logic decisions and committed node voltages travel back to HDL.](figures/mixed-signal-bridge.svg)
 
-The HDL host loads a Verilog Procedural Interface (VPI) plugin. The plugin calls the C API, backed by a fixed-step C++ transient session. The digital host writes the FST waveform file. The FST examples below use kirimasim.
+The HDL host loads a Verilog Procedural Interface (VPI) plugin. The plugin is not in this repository, and where it is published is not confirmed (decision D1 of the [plan](notes/mixed-signal-cosim-plan.md#decisions-for-a-person)); the plusargs below are those of the plugin used for the runs recorded here. The plugin calls the C API, backed by a fixed-step C++ transient session. The digital host writes the FST waveform file. The FST examples below use kirimasim.
 
 | Signal path | Connection | What the receiver sees |
 | --- | --- | --- |
@@ -98,4 +98,4 @@ The reversed settings `in_low=.75 in_high=.65` give different rising and falling
 | M4 — waveform recording | Compared FST voltages with the C API at all eleven committed RC times. Exercised the voltage-filter boundary and early HDL finish |
 | M5 — real drives and bidirectional pins | One real source gave 322 observations with maximum RC error 3.51 µV. For two simultaneously changing sources all 300 observations matched. The GPIO release is shown above |
 
-The macOS arm64 and Ubuntu aarch64 runs used kirimaspice `9b1e259`, kirimasim `e8812898f6c5` and Icarus Verilog 13.0. Both hosts agreed on digital events and real voltages. The seven FST files written by kirimasim on each OS yielded the same times and values. [Boundary-element tests](../tests/unit/test_mixed_signal.cpp) · [C caller example](../tests/unit/test_transient_c.c)
+The macOS arm64 and Ubuntu aarch64 runs used kirimaspice `9b1e259`, kirimasim `e8812898f6c5` and Icarus Verilog 13.0. Both hosts agreed on digital events and real voltages. The seven FST files written by kirimasim on each OS yielded the same times and values. At kirimaspice `60c52d5` on macOS arm64 (2026-12-06), the `MixedSignal` and `transient_c_api` tests passed, and the comparator netlist above, run through the C API, crossed 0.25 V at 40,215.33 ps and 459,784.73 ps; the runs with the hosts were not repeated. [Boundary-element tests](../tests/unit/test_mixed_signal.cpp) · [C caller example](../tests/unit/test_transient_c.c)
