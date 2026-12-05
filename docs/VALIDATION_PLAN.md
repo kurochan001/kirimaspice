@@ -2,7 +2,8 @@
 
 [日本語](VALIDATION_PLAN.ja.md) · [Development](DEVELOPMENT.md) · [Known issues](../KNOWN_ISSUES.md)
 
-**Status: working draft, recorded 2026-11-15.** This document preserves the
+**Status: working draft, recorded 2026-11-15; reviewed on 2026-12-06
+against commit `60c52d5`.** This document preserves the
 priorities discussed after the repository review, with completion criteria
 and a starting point for the next session. The English version is the main
 version; the Japanese version follows it.
@@ -95,15 +96,15 @@ action requiring an explicit request.
   solution worked by hand within 3e-7 dB. The helper that reported 0 dB
   against a zero reference was corrected.
 - [x] Restore six tests that depended on missing diode and BJT model files.
-  `45a7bf2` supplies project-owned test cards and `91b4def` removes the
+  `1a8a334` supplies project-owned test cards and `ae9a6a4` removes the
   six cases from the known-failure list.
 - [x] Investigate the remaining CMOS near-zero assertion against the
   analytic solution and floating-point error. Done in `6088f8a`: the exact
   value is 0 V and -4.1e-25 V is roundoff; the lower bound now allows
   -1e-12 V, and the test leaves `tests/known_failures.txt`.
-- [x] Restore the BSIM4 inverter-chain comparison. `adc1013` records the
-  ngspice-47 reference, `57a155a` implements the terminal-charge model,
-  and `6b334da` enables the test. All three stages meet the 50 mV limit.
+- [x] Restore the BSIM4 inverter-chain comparison. `1adca2a` records the
+  ngspice-47 reference, `cf89994` implements the terminal-charge model,
+  and `2e68dfe` enables the test. All three stages meet the 50 mV limit.
   The BSIM4 temperature test now runs against the committed
   ngspice-45.2 reference (commit `7f3bd69`); on Linux (x86-64) the model
   matches it within 0.65% (Vth), 2.41% (Ids) and 2.44% (Vdsat). The VDSAT
@@ -179,7 +180,8 @@ rules already defined in CLAUDE.md and AI_POLICY.
 1. Read this plan, CLAUDE.md, AI_POLICY and KNOWN_ISSUES; inspect the current
    branch, working tree and approval record.
 2. Check which review fixes and proposals have actually been applied. Start
-   with the first incomplete priority. All items in priority 2 are complete.
+   with the first incomplete priority. All items in priority 2 are complete;
+   at `60c52d5`, `tests/known_failures.txt` lists no test.
    For current test counts, see the [README status](../README.md#status).
 3. After meaningful changes, update completion markers with the commit,
    verification command and result, and record unresolved questions.

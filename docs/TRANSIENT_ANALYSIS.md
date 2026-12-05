@@ -2,13 +2,14 @@
 
 [日本語](TRANSIENT_ANALYSIS.ja.md) · [Documentation guide](README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-Status: **working draft for review**. Checked on **2026-11-15** against
-commit `0cb0ac3`, on the macOS arm64 build, and reviewed again on
-**2026-11-21** against commit `2826a81`: most of its measurements were run
-again on that build, and those that had changed were corrected. It was
-updated on **2026-11-21** at commit `9bc2043` for the fixes since
-`2826a81`; the measurements those fixes changed were run again on that
-build. This is a description of the
+Status: **working draft for review**. Checked first on **2026-11-15**
+against commit `0cb0ac3`, on the macOS arm64 build, and reviewed again on
+**2026-12-06** against commit `60c52d5` on the same platform: the
+examples, the time-boundary probes, the discharge and ramp studies, the
+diode probe, the ngspice-47 pulse comparison, the adaptive API example
+and the targeted test selection were run again on that build and give
+the numbers below; a number given with another commit was measured at
+that commit. This is a description of the
 implementation and its measured behaviour, not a new specification.
 Examples and measurements below use kirimaspice unless stated otherwise.
 The diagrams describe this implementation; they are not copied from a
@@ -316,8 +317,8 @@ and the second at `t + h` (`solve_timestep_tr_bdf2`); the ramp experiment
 below shows second-order error reduction. The capacitor, the diode, BJT,
 BSIM3, BSIM4 and IGBT through `device_utils::capacitor_companion`, the
 inductor and the mutual inductance through its dual
-`device_utils::inductor_companion`, and the SiC MOSFET, GaN HEMT, VDMOS,
-FinFET and MESFET through `device_utils::CapacitorHistory`, take the
+`device_utils::inductor_companion`, and the JFET, SiC MOSFET, GaN HEMT,
+VDMOS, FinFET and MESFET through `device_utils::CapacitorHistory`, take the
 coefficients of each stage.
 Transmission lines keep their own clock at the time points, not at the
 first stage's time.
@@ -386,7 +387,7 @@ For measured step counts, solve times and waveform errors on the same circuit, s
 
 Adaptive stepping must be enabled through `SimulationConfig` in C++.
 There is no netlist/CLI switch that sets `use_adaptive_timestep=true` at
-this baseline. Options such as `LTE_RELTOL`, `ERROR_EST` and `MAXORD` can
+`60c52d5`. Options such as `LTE_RELTOL`, `ERROR_EST` and `MAXORD` can
 be parsed without activating that path. The order selector currently
 implements orders 1 through 3, even though the parser accepts larger
 `MAXORD` values.
@@ -502,8 +503,8 @@ complete.
 Use the exact discharge deck above, add `.OPTIONS METHOD=<name>` before
 `.tran`, and repeat with `TSTEP=10u`, `5u` and `2.5u`. Select the
 **Transient Analysis** plot from the raw file. Compare `V(out)` at exactly
-1 ms with `exp(-1)`. These absolute errors, in volts, were measured at the
-baseline commit:
+1 ms with `exp(-1)`. These absolute errors, in volts, were measured at
+`60c52d5`:
 
 | Method | 10 microseconds | 5 microseconds | 2.5 microseconds | Reduction when halved |
 | --- | --- | --- | --- | --- |
@@ -571,22 +572,25 @@ as an oracle. They do not establish a universal recommended step size.
 
 ## Device model limits
 
-The following are code-inspection findings at the baseline unless a
+The following are code-inspection findings at `60c52d5` unless a
 measurement is explicitly stated. A method option controls the solver's
 request; each device determines its actual discretization.
 
 | Device/path | Relevant transient behaviour or limitation |
 | --- | --- |
-| Discrete `C`, `L` | Dedicated BE, trapezoidal, BDF2, BDF3 and TR-BDF2 companions |
+| Discrete `C`, `L` | BE, trapezoidal, BDF2, BDF3 and TR-BDF2 companions from `device_utils::capacitor_companion`, the inductor's from its dual `inductor_companion` |
 | Mutual inductance | Accepted after inductors; inductors that two or more `K` lines couple among themselves take the inverse of their whole inductance matrix (`MutualInductance::CoupledGroup`); a single pair at `k = 1` keeps the magnetizing inductance |
 | Diode | A card sets `CJO`, `VJ`, `M`, `FC` and `TT`, so the capacitance (junction and diffusion) depends on the voltage; the shared capacitor helper integrates it for every method |
 | BJT | Integrates differential capacitances rather than junction charge, through the shared helper for every method; a cross derivative is missing |
+| JFET | Gate junction capacitances through `device_utils::CapacitorHistory`, by the chosen method |
 | Level-1 MOSFET | No capacitance from a netlist (the parser names `CGSO`, `CGDO` and `CGBO` as not used); overlap capacitors set through the API use BE regardless of the requested method |
 | Level-3 MOSFET | Transient stamp has no intrinsic capacitance contribution; AC capacitances do not establish transient support |
 | BSIM3 | Shared capacitor helper for every method |
 | BSIM4 | The default `CAPMOD=2` integrates the four terminal charges using the selected method. `CAPMOD=0` and `1` use simplified Meyer capacitances. Overlap, fringe and junction capacitances use the shared capacitor helper. |
 | SiC, GaN, VDMOS, FinFET, MESFET | Capacitances through `device_utils::CapacitorHistory`, by the chosen method |
 | IGBT | `CGE` and `CCE` through the shared capacitor helper for every method; the tail is the stored-carrier current, a lag of `TAU` behind the channel current, integrated exactly between accepted points |
+| SCR, TRIAC | No capacitance; their history is the latch, which their stamps set and clear, and a step given up restores it with the rest of their state |
+| `A` bridges | Only in a mixed-signal session ([MIXED_SIGNAL](MIXED_SIGNAL.md)); the CLI rejects a netlist with one |
 | Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`) |
 | Lossy transmission line | Up to 16 sections of the constant-parameter (Bergeron) line, lossless with the loss lumped at their ends; the step is no longer than a section's delay; the history starts from the operating point |
 
@@ -608,7 +612,7 @@ is not an exhaustive validation of every device.
 
 | Output | Suitable use and limits |
 | --- | --- |
-| Console table | Only with `.PRINT TRAN`: time and the listed `v()` and `i()` signals, with 6 digits |
+| Console table | Only with `.PRINT TRAN`: time and the listed `v()` and `i()` signals, with 6 digits; the values of `.MEASURE TRAN` follow it |
 | ASCII/binary raw | Preserve accepted timepoints and source branch currents; use for numerical comparisons |
 | SSF | Quantizes voltages to microvolts, currents to microamps and times to whole nanoseconds; unsuitable for finer accuracy checks |
 | WAV | Interpolated audio-rate samples, with voltages clipped to the audio range of -1 to +1; use for listening |
@@ -630,8 +634,10 @@ reconstructing a uniform grid from `TSTEP`.
 
 The CLI prints the signals of `.PRINT TRAN` after a transient, and
 nothing without it; `.SAVE` limits the raw and SSF files to its signals
-(not the WAV file), and the CLI does not run `.MEASURE`. Compute measurements from the desired
-raw plot or use the library explicitly. `.FOUR` operates on the retained
+(not the WAV file). After the table the CLI prints the measures of
+`.MEASURE TRAN`, evaluated on all the signals of the retained points
+(`measure::transient_measures`); compute other measurements from the
+desired raw plot. `.FOUR` operates on the retained
 transient points and needs sufficient data for its last-period analysis;
 currents are supported there for independent voltage sources, not every
 raw branch variable. Check its own messages: a successful transient status
@@ -679,29 +685,35 @@ expected values needs human review under the project rules.
 | [Configuration](../include/kirimaspice/core/types.hpp) | `SimulationConfig::Transient`, `IntegrationMethod`, `ErrorEstimation` |
 | [Netlist parser](../src/parser/netlist_parser.cpp) | `parse_tran_directive`, `parse_options_directive`, nodal initial conditions and model parameters |
 | [CLI](../src/main.cpp) | `run_analyses`, output routing and exit status |
+| [Transient session](../src/solvers/transient_session.cpp) | `TransientSession`: the fixed step one step at a time, with `commit` and `rollback`, for a mixed-signal host ([MIXED_SIGNAL](MIXED_SIGNAL.md)) |
 | [Device interface](../include/kirimaspice/devices/device.hpp) | Stamping, state save/restore, acceptance and physical LTE hooks |
 | [Shared device helpers](../include/kirimaspice/core/device_utils.hpp) | `capacitor_companion`, its dual `inductor_companion`, and method fallback |
 | [Discrete capacitor](../src/devices/capacitor.cpp), [inductor](../src/devices/inductor.cpp) | Stored voltage/current history, and the companion taken from the shared helpers |
 | [Transient tests](../tests/unit/test_transient_solver.cpp) | RC/RL solutions, initial states, endpoints, TSTART and retried source time |
 | [Initial step tests](../tests/unit/test_initial_timestep_control.cpp) | Adaptive startup and step growth |
 | [LTE tests](../tests/unit/test_lte_tolerance.cpp), [predictor/corrector tests](../tests/unit/test_predictor_corrector_lte.cpp) | Error estimator and tolerance behaviour in selected circuits |
+| [State restore tests](../tests/unit/test_device_state_restore.cpp), [session tests](../tests/unit/test_transient_session.cpp) | A step given up leaves no history in the devices; commit, rollback and drives of a session |
 
 On 2026-11-15, the following targeted selection ran **74 tests: 74 passed,
-0 failed, 0 skipped** at `0cb0ac3`:
+0 failed, 0 skipped** at `0cb0ac3`. At `60c52d5` it selects 86 tests
+(`ctest -N`); on 2026-12-06 the nine test programs that hold them,
+run with these suites as a GoogleTest filter, passed all 86:
 
 ```sh
 ctest --test-dir build -j4 --output-on-failure \
   -R '^(TransientSolver|TransientTemperatureSweep|TransientAdaptive|InitialTimestepControlTest|LTEToleranceTest|PredictorCorrectorLTETest|MOSFET_[NP]_Transient|MOSFET_Transient|MutualInductanceTransient|SourceWaveforms)\.'
 ```
 
-Separately, the documented CLI timing/accuracy experiments ran 38 netlists:
-30 discharge/ramp comparisons, three time-boundary probes, the quickstart,
-two initialization variants, the explicit-DC/waveform comparison and an
-intentional `ITL5` failure. The adaptive API example and two-method diode
-probe were compiled and run. The ramp and diode errors above illustrate
-the limits of that 74-test selection.
+Separately, the documented CLI timing/accuracy experiments ran 38 netlists
+at `0cb0ac3`: 30 discharge/ramp comparisons, three time-boundary probes,
+the quickstart, two initialization variants, the explicit-DC/waveform
+comparison and an intentional `ITL5` failure. The adaptive API example and
+two-method diode probe were compiled and run. The ramp and diode errors
+above illustrate the limits of that 74-test selection. On 2026-12-06 these
+experiments, the diode probe with all five methods and the adaptive API
+example were run again at `60c52d5`.
 
-Since `6b334da`, the default CTest suite also compares all three BSIM4
+Since `2e68dfe`, the default CTest suite also compares all three BSIM4
 inverter outputs against a stored ngspice-47 waveform. To run that
 comparison alone:
 

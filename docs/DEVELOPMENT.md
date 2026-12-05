@@ -2,7 +2,7 @@
 
 [日本語](DEVELOPMENT.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-11-21** for commit `2826a81`. This guide is for people who
+**Updated 2026-12-06** for commit `60c52d5`. This guide is for people who
 change kirimaspice: how to build it for development, how the tests are laid
 out and run, what to check before a push, and how to add a device model or
 fix a bug within the project's rules. [CONTRIBUTING](../CONTRIBUTING.md)
@@ -56,7 +56,7 @@ ctest --test-dir build --output-on-failure
 
 | Directory | What is there | Run by CTest |
 | --- | --- | --- |
-| `tests/unit/` | GoogleTest programs, one per source file, for one class or one function each | yes, every case |
+| `tests/unit/` | GoogleTest programs, mostly one per source file, for one class or one function each; `test_transient_c.c`, a C program that drives the C interface of a transient session | yes, every case |
 | `tests/integration/` | GoogleTest programs that parse a netlist and run an analysis | yes |
 | `tests/validation/` | comparisons with ngspice reference data in `validation/`, and standalone investigation programs | 5 of the 47 programs (GoogleTest); the other 42 are built but not run |
 | `tests/scripts/` | Python tests: the command line, the Python tools, the [examples](../examples/README.md), a BSIM4 DC smoke test; and the install check, `check_install.cmake` | yes |
@@ -67,8 +67,10 @@ ctest --test-dir build --output-on-failure
 GoogleTest programs are registered with `gtest_discover_tests`, so CTest
 lists each test case as `Suite.Name`. The command-line tests (`cli_*`,
 among them the `.TEMP` runs `cli_temperature_*`), the examples
-(`example_*`), the Python tools (`python_tools_*`), `bsim4_dc_smoke`, `install_program_only` and `MutualInductanceFixTest` are registered with
-`add_test`, one CTest test each. The [README status](../README.md#status) gives the measured totals on macOS.
+(`example_*`), the Python tools (`python_tools_*`), `bsim4_dc_smoke`,
+`install_program_only`, `transient_c_api` (the C program) and
+`MutualInductanceFixTest` are registered with `add_test`, one CTest test
+each. The [README status](../README.md#status) gives the measured totals on macOS.
 
 Tests write their files under the build tree, each in a directory of its
 own: `<build>/tests/test_output/<Suite.Name>/` for a GoogleTest case and
@@ -173,6 +175,7 @@ The places a new device touches:
 | `src/parser/netlist_parser.cpp` | the element or the `LEVEL` of a `.MODEL` card, and its parameters |
 | `is_element_letter`, `rename_body_line` (`src/parser/netlist_parser.cpp`) | a new element letter, and which of its tokens are nodes or names of other elements, so that it works inside a `.SUBCKT` |
 | `apply_temperature_to_devices` (`src/solvers/temperature_utils.cpp`) | a call of the device's `set_temperature`, if it depends on temperature, be it only in the 4kT of a noise source |
+| `save_state`, `restore_state` and `checkpoint` of the class, `tests/unit/test_device_state_restore.cpp` | for a device with transient history: all the state its stamps and `accept_solution` change, so that a step given up or a session's rollback leaves none of it; a case in the test |
 | `tests/unit/`, `tests/CMakeLists.txt` | the tests and their registration |
 | `ECL_FILES` in `tools/check_spdx.py`, [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md) | only for code based on BSIM model code |
 | [Reference Manual](REFERENCE_MANUAL.md#elements) and its Japanese version | the element, its parameters and their defaults |
@@ -255,7 +258,11 @@ cmake --build build-bench --target bench_device_stamping
 `tests/benchmarks/`: `bench_large_circuit`, `bench_solver_backends_ac`,
 `bench_sparse_refactorize`, `bench_sparse_matrix_zero`,
 `bench_device_stamping` and `bench_dc_thread_profile`. CTest does not run
-them, CI does not build them, and no results are published.
+them, CI does not build them, and their results are not published.
+`tests/benchmarks/rc_ladder.py` prints a 200-section RC ladder netlist
+that both the program and ngspice run;
+[KNOWN_ISSUES](../KNOWN_ISSUES.md#analyses) records how long each takes
+and how to repeat the comparison.
 
 ## Debugging aids
 
@@ -266,7 +273,9 @@ them, CI does not build them, and no results are published.
 - `KIRIMASPICE_DEBUG_DUMP`, set to any value, writes the MNA system of
   the second Newton iteration of each DC solve to `debug_coo.txt`,
   `debug_csc.txt`, `debug_b.txt` and `debug_x.txt` in the current
-  directory ([Reference Manual](REFERENCE_MANUAL.md#environment-variables)).
+  directory ([Reference Manual](REFERENCE_MANUAL.md#environment-variables));
+  a mixed-signal session does not read it.
 - `--raw-out` writes every node voltage and branch current of the
-  operating point, a DC sweep or a transient;
+  operating point, a DC sweep or a transient (only those of `.SAVE` when
+  the netlist has it);
   [Python tools](USER_MANUAL.md#use-the-python-tools) read it.

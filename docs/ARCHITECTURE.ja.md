@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-11-21 更新**、コミット `2826a81` に合わせています。この文書は、kirimaspice の作りを説明します。
+**2026-12-06 更新**、コミット `60c52d5` に合わせています。この文書は、kirimaspice の作りを説明します。
 ライブラリの部品、ネットリストがそれらを通る道筋、設計がまだ意図どおりになっていない箇所です。コードを
 読んで書きました。実行しても確かめたものは、そう書いています。場所は行番号ではなく、ファイルと関数で
 示します。コードに手を入れるときは [DEVELOPMENT](DEVELOPMENT.ja.md) を、用語は[用語集](GLOSSARY.ja.md)を
@@ -49,7 +49,8 @@ flowchart LR
 おおむね `kirimaspice::<ディレクトリ>` です。例外は次のとおりです。`core/types.hpp` と `core/matrix_types.hpp`
 は `kirimaspice` にあります。`FourierAnalyzer`、`DistortionSolver`、`PoleZeroSolver`、`TransferFunctionSolver`
 は、`kirimaspice::solvers` ではなく `kirimaspice` にあります。`core/device_utils.hpp` の後半は
-`kirimaspice::device_utils` にあります。
+`kirimaspice::device_utils` にあります。`include/kirimaspice/` の直下にある `transient.h` は C のヘッダーで、
+名前は `kirimaspice_` で始まります。
 
 | ディレクトリ | 中身 |
 | --- | --- |
@@ -61,7 +62,11 @@ flowchart LR
 | `measure` | `.MEASURE` 風の測定をする `MeasureEngine` |
 | `output` | SPICE3 raw（ASCII とバイナリ）、SSF、AC の CSV、Touchstone、WAV |
 | `core` | 型（`SimulationConfig`、`IntegrationMethod`）、行列（`SparseMatrix`、`MNASystem`）、定数、デバイスの補助 |
-| `util`、`utils` | ヘッダーだけ。`util` に文字列の補助、倍率（`units.hpp`）、電源の書式。`utils` に `MemoryPool` |
+| `util`、`utils` | ヘッダーだけ。`util` に文字列の補助、式の定数と `.FUNC` の関数と名前、倍率（`units.hpp`）、電源の書式。`utils` に `MemoryPool` |
+
+`include/kirimaspice/transient.h` は、ミックスドシグナルの過渡解析のセッションの C インターフェースです
+（[過渡解析](#過渡解析)を参照）。`src/solvers/transient_c.cpp` がそれを実装し、CMake が共有ライブラリ
+`kirimaspice_c` にビルドします。
 
 ## プログラムの 1 回の実行
 
@@ -73,12 +78,17 @@ flowchart LR
    2 つ目のネットリストは、終了コード 2 のエラーです。終了コードは kirimasim と同じで、0 は終了、1 は解析の
    失敗、2 はコマンドラインか入力の誤り（書けない出力ファイル、`output::OutputFileError` を含む）、3 は
    内部の誤りです。
-2. `NetlistParser::parse_file` を呼びます。これは回路と `SimulationConfig` を返します。`.TEMP` があると、
-   最初の温度が基準の温度になります。
+2. `NetlistParser::parse_file` を呼びます。これは回路と `SimulationConfig` を返します。`.STEP param` が
+   あると、段階 2 から 5 をパラメータの値ごとに 1 回ずつ実行します。その値を与えてネットリストを解析し直し、
+   各回の結果は `=== Step <名前> = <値> ===` の行の後に続きます。`.STEP` の行が複数あれば、最初の行を
+   実行します。`.TEMP` があると、最初の温度が基準の温度になります。
 3. `CircuitGraph::expand_all_subcircuits` を呼びます。展開はパーサーではなく、プログラムの仕事です。
+   `A` の素子（ミックスドシグナルのブリッジ）があるネットリストは、ここで終了コード 2 のエラーになります。
+   ミックスドシグナルのセッションが必要だからです。
 4. 解析を、パーサーが `SimulationConfig` に記録したものから取ります。`op_requested`（`.OP`）、
-   `dc_sweep_enabled`（完全な `.DC`）、`tran_requested`（完全な `.TRAN`）、`ac_requested`（`.AC`、または
-   `.control` のブロックの `ac` のコマンド）、`tf.enabled`（`.TF`）、`sensitivity.outputs`（`.SENS`）、`noise.enabled`（`.NOISE`）です。
+   `dc_sweep_enabled`（完全な `.DC`）、`tran_requested`（完全な `.TRAN`）、`ac_requested`（`.AC`）、
+   `tf.enabled`（`.TF`）、`sensitivity.outputs`（`.SENS`）、`noise.enabled`（`.NOISE`）です。`.control` の
+   ブロックの `op`、`dc`、`tran`、`ac` のコマンドは、はじめの 4 つを、それぞれのディレクティブと同じに設定します。
    そのため解析の行は、継続行、`.INCLUDE`、`.LIB`、`.IF` の後で、
    ほかのディレクティブと同じに数えます。どれもないネットリストは、`.OP` と同じく動作点を実行します。
    `.OP` と DC スイープの両方があれば、両方を実行します。
@@ -97,8 +107,9 @@ flowchart LR
 
 複数の解析が raw ファイルを書くと、それぞれがプロットを後ろに足します。SSF ファイルは、それぞれが
 書き直します。`.TEMP` に複数の値を並べると、raw ファイルにはすべての実行のプロットが入り、各実行の
-SSF、WAV、AC の CSV の名前には、その温度が付きます（`out_27C.ssf`、`out_ac_27C.csv`）。`.FOUR` の行は、
-過渡解析のソルバーの中で評価します。
+SSF、WAV、AC の CSV の名前には、その温度が付きます（`out_27C.ssf`、`out_ac_27C.csv`）。`.STEP param` の
+もとでは、パラメータの名前と値が付きます（`out_rv_1000.ssf`）。`.FOUR` の行は、過渡解析のソルバーの中で
+評価します。
 
 ## パーサー
 
@@ -110,18 +121,22 @@ SSF、WAV、AC の CSV の名前には、その温度が付きます（`out_27C.
    行番号は前処理の後の行を数えます。
 2. 呼び出し側が上書きした値を優先して、グローバルの `.PARAM` を解決します。
    その値で条件分岐を選び、次に `.CONTROL` ブロックを取り出します。
-3. PEGTL による処理。文法はテキストをタイトルの行とほかの行に分けるだけで、それぞれの行は
+3. 素子より先に 2 つを読みます。`B` の式の `I(...)` が電流を読む素子で、直列に 0 V の電源を受けるもの
+   （`read_current_probes`。`I(R1)` は `v_R1` の電流を読みます）と、`NPN` のような型の名前を付けた `.MODEL`
+   カード（`read_keyword_named_cards`）です。
+4. PEGTL による処理。文法はテキストをタイトルの行とほかの行に分けるだけで、それぞれの行は
    `process_line` に渡ります。その中の解析は、手書きの字句の切り出し（`util::split_netlist_tokens`）です。
    文法が読めないテキストは、捨てずに `ParseError` にします。
-4. あとで定義されるモデルかサブ回路を指していたために後回しにした行（下の「後回しにする素子」）を、もう一度解析します。
-5. 素子どうしの参照の解決。`F` と `H` の制御電源、`K` のインダクタです。
-6. `.CONTROL` のブロックのコマンド。
+5. あとで定義されるモデルかサブ回路を指していたために後回しにした行（下の「後回しにする素子」）を、もう一度解析します。
+6. 素子どうしの参照の解決。`F` と `H` の制御電源、`K` のインダクタです。
+7. `.CONTROL` のブロックのコマンド。
 
 ```mermaid
 flowchart TD
   A[preprocess_includes] --> B[preprocess_lib_sections] --> C[preprocess_continuations]
   C --> P[read_global_definitions] --> D[preprocess_conditionals] --> E[preprocess_control_blocks]
-  E --> G["PEGTL による処理：行ごとに process_line"]
+  E --> R["read_current_probes、read_keyword_named_cards"]
+  R --> G["PEGTL による処理：行ごとに process_line"]
   G -->|ディレクティブ| H["parse_*_directive"]
   G -->|".SUBCKT の中"| I["本体をテキストのまま保存"]
   G -->|素子| J["parse_*_device"]
@@ -134,12 +149,15 @@ flowchart TD
 なります（モデル名の 2 つ目の定義は警告で名指しします）。そこにある `.PARAM` は本体と一緒に保存し、インスタンスごとにその中だけで効きます。`.SUBCKT` の中の素子の行はテキストのまま保存し、展開のときに同じ素子のパーサーで解析します（[回路](#回路)）。入れ子の
 `.SUBCKT` の定義はエラーです。パーサーが読まないディレクティブは、1 回警告して無視します（`.TITLE` は
 未対応として）。読んだディレクティブは `SimulationConfig::directives_read` に
-記録し、プログラムはそこから、実行しないものを名指しします。`BCDEFGHIKLMOQRSTVXYZ` 以外の文字の素子は
+記録し、プログラムはそこから、実行しないものを名指しします。`ABCDEFGHIJKLMOQRSTVXYZ` 以外の文字の素子は
 `ParseError` です（`is_element_letter`）。
 
-**使う前に定義されていないモデルとサブ回路。** ダイオード、BJT、MOSFET、MESFET の解析は、モデルがまだ
-分からないと、`X` の解析はサブ回路がまだ分からないと、`UnresolvedDefinition` を投げます。`process_line` は
-その行を保存し、PEGTL の処理の後で保存した行をもう一度解析します。そこでも定義がなければ `ParseError` です。
+**使う前に定義されていないモデルとサブ回路。** モデルを指す素子（ダイオード、BJT、JFET、MOSFET、MESFET、
+SCR、TRIAC、`A` のブリッジ）の解析はモデルがまだ分からないと、`X` の解析はサブ回路がまだ分からないと、
+省いた引数の既定値を `.TRAN` から取る電源の波形は `.TRAN` をまだ読んでいないと、`UnresolvedDefinition` を
+投げます。`process_line` はその行を保存し、PEGTL の処理の後で保存した行をもう一度解析します。そこでも
+モデルかサブ回路がなければ `ParseError` で、`.TRAN` のないネットリストの波形は TSTEP = 0、上限のない
+TSTOP を取ります。
 
 **式**は ExprTk を使い、4 か所でそれぞれ別の記号表を用意します。中括弧の素子の値（`ExpressionEvaluator` を
 通した `read_element_value`）、`.PARAM`（`evaluate_param_value`。すべての `.FUNC` を登録します。`read_global_definitions` が
@@ -172,8 +190,8 @@ flowchart TD
   `singular matrix: check V(b)` のように報告します。
 - デバイスは `std::shared_ptr<Device>` として、名前と順番で持ちます。
 - 電流が方程式の未知数になるデバイスは、`voltage_sources_` にも入れ、その中の位置を枝の番号にします。
-  独立電圧源（DC と波形）、電圧の形の `B` 電源、`E`、`H` です。インダクタには枝がなく、DC では 10⁶ S の
-  コンダクタンスです。
+  独立電圧源（DC と波形、`read_current_probes` の 0 V の電源）、電圧の形の `B` 電源、`E`、`H`、`A` の
+  ブリッジの D/A の側（`DacBridge`）です。インダクタには枝がなく、DC では 10⁶ S のコンダクタンスです。
 - ノード k は方程式の k − 1 行目、枝 b は (ノードの数 − 1) + b 行目です。系の大きさは、グラウンドを除いた
   ノードの数と枝の数の和です。
 - Boost.Graph の `adjacency_list` は、ノードごとの頂点とデバイスごとの辺を受け取りますが、どこからも
@@ -200,6 +218,8 @@ flowchart TD
 | `stamp_transient(mna, v, dt, method, ...)` | 過渡解析。積分法のコンパニオンモデル |
 | `stamp_ac`、`linearize_at` | AC。動作点での小信号の書き込み |
 | `save_state`、`restore_state`、`reset_state`、`accept_solution` | 過渡解析の履歴。ステップごとに残すか戻す |
+| `checkpoint` | ミックスドシグナルのセッションが、何ステップ進んでも戻れる履歴の復元点 |
+| `rhs_rows_covered_by_matrix` | 書き込みが書く右辺のどの行にも行列の要素があるか。あれば電流則の判定で右辺全体を走査しなくてよい |
 | `get_charge`、`get_flux`、`get_physical_lte` | 電荷と磁束からの局所打ち切り誤差 |
 | `get_noise_sources` | ノイズ |
 | `get_parameter`、`set_parameter`、`get_perturbable_parameters` | 感度、ワーストケース、最適化 |
@@ -212,7 +232,8 @@ flowchart TD
 `DCSolver::solve`、`DCSolver::solve_sweep`、`TransientSolver::solve` は、始めに
 `SimulationConfig::temperature`（`.TEMP` か `.OPTIONS TEMP` がなければ 27 °C）でこれを呼ぶので、`.TEMP` が
 なくても、すべての解析が回路の温度でデバイスを評価します。ほかの解析は動作点を `DCSolver::solve` から
-取ります。レベル 3、MESFET、SCR、TRIAC、抵抗以外の受動素子はそこに入っておらず、この関数は飛ばします。
+取ります。レベル 3、MESFET、SCR、TRIAC には温度のモデルがなく、この関数はノイズ源のためだけに温度を
+渡します。抵抗以外の受動素子、電源、`A` のブリッジはそこに入っておらず、この関数は飛ばします。
 ダイオード、BJT、レベル 1 の MOSFET、抵抗は、`set_parameter` で設定したパラメーターを TNOM での値として
 持ち、今の温度に合わせて変えます。
 
@@ -223,14 +244,15 @@ flowchart TD
 | ダイオードとバイポーラ | diode、bjt（bjt_npn と bjt_pnp は別名） |
 | MOSFET | mosfet_base、mosfet_level1、mosfet_level3、mosfet_bsim3（bsim3_core と一緒に）、mosfet_bsim4（bsim4_core とそのパラメータと一緒に）、mosfet_sic、finfet |
 | パワー素子とそのほか | gan_hemt、vdmos、igbt、jfet、mesfet、scr、triac |
+| ミックスドシグナルの境界 | bridge（`DacBridge` と `AdcBridge`。`A` の素子） |
 
 MOSFET のモデルは、`Polarity`（`polarity.hpp`）についてのクラステンプレートです。GaN HEMT、IGBT、JFET、
 MESFET、SCR、VDMOS は、それぞれ自分の極性の列挙型（`GaNPolarity` など）についてのテンプレートで、ヘッダーに
 だけあります。レベル 1、レベル 3、BSIM3、BSIM4、SiC、FinFET は、それぞれの `.cpp` で明示的に
 実体化します。バイポーラトランジスタは `BJT<BJTPolarity>` で、`bjt.cpp` で NPN と PNP を実体化します。
 `BJT_NPN` と `BJT_PNP` はその別名です。DC、AC、過渡、ノイズ解析の電流と解析的な微分は
-`BJT::evaluate` から取り、容量は接合の電荷から求めます。JFET（`J`、`NJF` と `PJF` のカード）は、ダイオードと
-同じく、ゲートの接合の容量を `device_utils::CapacitorHistory` で積分します。
+`BJT::evaluate` から取り、容量は接合の電荷から求めます。JFET（`J`、`NJF` と `PJF` のカード）は、ゲートの
+接合の容量を、キャパシタと同じく `device_utils::CapacitorHistory` で積分します。
 
 ## 方程式と線形ソルバー
 
@@ -241,7 +263,10 @@ MESFET、SCR、VDMOS は、それぞれ自分の極性の列挙型（`GaNPolarit
   （`src/solvers/solver_factory.cpp`）は、ライブラリの呼び出し側が設定した上書き（`set_cli_backend_override`。
   単体テスト 1 つとベンチマーク 1 つが使う）、ビルドの既定の順に選びます。プログラムは何も設定せず、
   環境変数は読みません。動く
-  バックエンドは KLU だけで、`SuperLUDISTSolver` はどのメソッドも `false` を返します。
+  バックエンドは KLU だけで、`SuperLUDISTSolver` はどのメソッドも `false` を返します。DC と過渡解析の
+  ソルバーは、バックエンド、並列の書き込み、`KIRIMASPICE_DEBUG_DUMP` によるデバッグの書き出しを
+  `SolverExecution`（`default_solver_execution`）として受け取ります。ミックスドシグナルのセッションは、
+  呼び出し側のスレッドで KLU を使い、ほかの 2 つは使いません。
 - KLU は分解のたびに圧縮列形式の構造を照合し、同じならニュートン反復や時間ステップを
   またいで構造解析の結果を再利用します。各数値分解で、その時点の値に応じたピボットを選びます。
 - `ParallelDeviceStamper` は、OpenMP のスレッドでデバイスをそれぞれ別の系に書き込み、まとめます。DC では
@@ -270,6 +295,8 @@ flowchart TD
 `DCSolver::solve`（`src/solvers/dc_solver.cpp`）は、オプションで求められていれば、この優先順で電源
 ステッピング、gmin ステッピング、継続法を行い、そうでなければ Newton 法のループ `solve_standard` を行います。
 `PSEUDO_TRANSIENT=1` のときは、それが失敗すると疑似過渡法に切り替えます（既定では切り替えません）。
+gmin ステッピングと動的 gmin は、グラウンドへのシャントを除いた回路の求解で終わるので、グラウンドへの
+経路のない回路は、これらがあってもなくても失敗します。
 
 - **初期推定値。** 0 と、`.NODESET` が名指すノードではその値です（`DCSolver::initialize_solution`）。
   デバイスの種類やつながり方からは何も推定しません。`.NODESET` があると、`DCSolver::solve` は、SPICE と
@@ -279,16 +306,19 @@ flowchart TD
   （`DCSolver::check_convergence`）。
 - **収束。** まず一歩の大きさを調べます。ノードが不合格になるのは、変化が `vntol` と、値の `reltol` 倍の
   両方を超えたときだけです（枝の電流は `abstol`）。次に、新しい解でキルヒホッフの電流則を調べます
-  （`kirchhoff_current_law_holds`）。各デバイスをそこで空の系に書き込むと、その寄与
+  （`src/solvers/kcl_residual.hpp` の `KclResidual`。`kirchhoff_current_law_holds` もこれを使います）。
+  各デバイスをそこで空の系に書き込むと、その寄与
   G<sub>d</sub>·x − b<sub>d</sub> はデバイス自身の電流になります。各行の和は、その行で最大の寄与の
   `reltol` 倍に `abstol`（枝の行は `vntol`）と、丸めの分として項の大きさの 10<sup>−12</sup> 倍を加えた
   値より小さくなければなりません。反復で解いた gmin（gmin ステッピング、動的 gmin）と固定したノードも
-  寄与に含めます。gmin ステッピングと動的 gmin は、グラウンドへのシャントを除いた回路の求解で終わるので、
-  グラウンドへの経路のない回路は、これらがあってもなくても失敗します。過渡解析の 1 ステップの Newton 反復も、そのステップの各デバイスの `stamp_transient` で
+  寄与に含めます。寄与は行列の要素のない右辺の行を書くことがある（電流源がそうです）ので、判定は
+  それぞれの右辺全体を、0 の塊を飛ばしながら走査します。ただし、抵抗、キャパシタ、インダクタ、固定した
+  ノード、gmin は、書く行のすべてに行列の要素があるので（`rhs_rows_covered_by_matrix`）、走査しません。
+  過渡解析の 1 ステップの Newton 反復も、そのステップの各デバイスの `stamp_transient` で
   同じ判定をします（`TransientSolver::check_convergence`）。そのため、書き込みはデバイスの履歴を変えては
   いけません。履歴を進めるのは `accept_solution` です。
 - **制限。** Newton 法の一歩全体は制限しません。SPICE と同じく、デバイスが自分の電圧を制限します。
-  ダイオードとバイポーラトランジスタ（NPN と PNP）は、反復の間に接合電圧が動く幅を
+  ダイオード、バイポーラトランジスタ（NPN と PNP）、JFET のゲートの接合は、反復の間に接合電圧が動く幅を
   制限し（`core::limit_junction_step`。SPICE と同じです）、IGBT は V<sub>CE</sub> を SPICE3 の FET の
   V<sub>DS</sub> の規則で制限します（`core::limit_fet_drain_step`）。レベル 1 の MOSFET と MESFET は、V<sub>GS</sub> を
   SPICE3 の FET のゲートの規則で（`core::limit_fet_gate_step`。逆モードでは V<sub>GD</sub>）、V<sub>DS</sub> をドレインの
@@ -313,8 +343,8 @@ flowchart TD
   その方法のコンパニオンモデルを書きます。その式は、どのデバイスの分も
   `device_utils::capacitor_companion` にあります。キャパシタはそれを使い、インダクタと相互インダクタンスは、
   その双対（電流と電圧を入れ替えた `device_utils::inductor_companion`）を使います。ダイオード、BJT、BSIM3、
-  BSIM4、IGBT は容量を `device_utils::capacitor_companion` を通して積分し、SiC MOSFET、GaN HEMT、VDMOS、
-  FinFET、MESFET は、必要な履歴を持つ `device_utils::CapacitorHistory` を通して積分します。BSIM4 の `CAPMOD=2` は
+  BSIM4、IGBT は容量を `device_utils::capacitor_companion` を通して積分し、JFET、SiC MOSFET、GaN HEMT、
+  VDMOS、FinFET、MESFET は、必要な履歴を持つ `device_utils::CapacitorHistory` を通して積分します。BSIM4 の `CAPMOD=2` は
   端子電荷にも共通の積分則を適用し、ステップを棄却したときに戻せるよう、受理した電荷と電流を保存します。
 - **固定刻み。プログラムが使う経路です。** 刻みは TSTEP と TMAX の短いほうです（`main.cpp`。TMAX が
   ないか 0 ならパーサーが TSTEP にします）。`run_timestepping_loop` は電源の折れ点（`Waveform::breakpoints`。
@@ -341,6 +371,12 @@ flowchart TD
   受け入れます。
 - **TR-BDF2** は、電源を t + γ·Δt で取る γ·Δt（γ = 2 − √2）の台形則の段と、Δt までの BDF2 の段を進めます。
   伝送線路は第 1 段の受理を無視するので、その時計は時刻の点にとどまります。
+- **セッション。ライブラリの中だけです。** `TransientSession`（`src/solvers/transient_session.cpp`）は、
+  ミックスドシグナルのホストのために、固定刻みの `.TRAN` を 1 つ実行します。`advance` は、プログラムの経路と
+  同じ `TransientSolver::fixed_step` で、多くとも 1 ステップ進めます。`commit` はその点を確定し、`rollback` は
+  ソルバーの履歴と、各デバイスを `checkpoint` を通して、最後の確定の時点に戻します。`drive` と
+  `drive_voltage` は、確定した点で、`A` のブリッジの入力と、一定の独立電圧源の値を変えます。
+  `include/kirimaspice/transient.h` は同じことを C に提供します（[MIXED_SIGNAL](MIXED_SIGNAL.ja.md)）。
 
 ## AC 解析
 
@@ -384,6 +420,7 @@ flowchart TD
 | モンテカルロ、ワーストケース | `MonteCarloExecutor`（各回のシードは、基のシードと回の番号から `run_seed` が作る）、`WCaseAnalyzer`（公称はすべて typical の場合）（`src/analysis`） | 使えない |
 | 最適化、BSIM4 の抽出 | NLopt を使う `CircuitOptimizer`、`BSIM4ParameterExtractor` | 使えない |
 | 測定 | `MeasureEngine`（`src/measure`）。信号の名前で引く波形に対して測る。`measure::transient_measures`、`dc_sweep_measures`、`ac_measures` が、それぞれの解析の波形を渡す（`analysis_measures.hpp`） | 使える。`.MEASURE TRAN`、`DC`、`AC`。それぞれの解析の後 |
+| ミックスドシグナルの過渡解析 | `TransientSession` と `A` のブリッジ、その C インターフェースの `transient.h`（[過渡解析](#過渡解析)を参照） | 使えない。プログラムは `A` の素子のあるネットリストをエラーにし、C インターフェースを呼ぶ HDL シミュレータの VPI プラグインのようなホストが実行する（[MIXED_SIGNAL](MIXED_SIGNAL.ja.md)） |
 
 これらはライブラリの呼び出しとしてテストしています。プログラムが解析しても実行しないディレクティブは
 [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力) にあります。
@@ -403,8 +440,7 @@ flowchart TD
   違います。
 - **ソルバーが `const CircuitGraph&` のデバイスを変えます。** スイープの電源の値、温度、過渡解析の始めの
   状態のリセットです。続けて実行する解析は、その状態を共有します。
-- **静的な状態があります。** ソルバーの工場は `set_cli_backend_override` などで設定した上書きを静的変数に持ち、`bsim4_core.cpp` と
-  `mutual_inductance.cpp` のいくつかの関数は、OpenMP が並列に実行しうる経路で関数内の静的変数を持ちます。
+- **静的な状態があります。** ソルバーの工場は `set_cli_backend_override` などで設定した上書きを静的変数に持ちます。
 - **使われていない部分。** `CircuitGraph` の Boost.Graph、BSIM4 が `extra_node_count` で宣言する内部ノード
   （ソルバーは 0 個として扱います）、SuperLU_DIST のバックエンド、止めてある DC スイープの並列化、
   `BSIM4Core::compute_cdrain` の解析的な微分、テストだけが呼ぶ `CircuitGraph::add_sin_voltage_source`、

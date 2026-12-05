@@ -2,7 +2,7 @@
 
 [English](DEVELOPMENT.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-11-21 更新**、コミット `2826a81` に合わせています。この手引きは、kirimaspice を変える人のための
+**2026-12-06 更新**、コミット `60c52d5` に合わせています。この手引きは、kirimaspice を変える人のための
 ものです。開発用のビルド、テストの構成と実行、push の前に確かめること、プロジェクトの決まりの中で
 デバイスモデルを足したり不具合を直したりする方法を書きます。受け付ける貢献は
 [CONTRIBUTING](../CONTRIBUTING.ja.md) に、人にもエージェントにも等しく適用される決まりは
@@ -49,7 +49,7 @@ ctest --test-dir build --output-on-failure
 
 | ディレクトリ | 中身 | CTest が実行するか |
 | --- | --- | --- |
-| `tests/unit/` | GoogleTest のプログラム。ソースファイル 1 つに 1 つで、それぞれ 1 つのクラスか関数を調べる | する。すべてのケース |
+| `tests/unit/` | GoogleTest のプログラム。おおむねソースファイル 1 つに 1 つで、それぞれ 1 つのクラスか関数を調べる。過渡解析のセッションの C インターフェースを動かす C のプログラム `test_transient_c.c` | する。すべてのケース |
 | `tests/integration/` | ネットリストを読んで解析を走らせる GoogleTest のプログラム | する |
 | `tests/validation/` | `validation/` にある ngspice の参照データとの比較と、調査用の単体のプログラム | 47 個のうち 5 個（GoogleTest）。残りの 42 個はビルドされるが実行されない |
 | `tests/scripts/` | Python のテスト。コマンドライン、Python のツール、[例題](../examples/README.ja.md)、BSIM4 の DC の簡単な確認。インストールの確認 `check_install.cmake` | する |
@@ -60,7 +60,8 @@ ctest --test-dir build --output-on-failure
 GoogleTest のプログラムは `gtest_discover_tests` で登録するので、CTest はテストケースを 1 つずつ
 `Suite.Name` として並べます。コマンドラインのテスト（`cli_*`。`.TEMP` の実行を調べる `cli_temperature_*`
 もその中にあります）、例題（`example_*`）、Python のツール（`python_tools_*`）、`bsim4_dc_smoke`、
-`install_program_only`、`MutualInductanceFixTest` は `add_test` で登録し、それぞれが CTest の 1 つのテストです。
+`install_program_only`、`transient_c_api`（C のプログラム）、`MutualInductanceFixTest` は `add_test` で登録し、
+それぞれが CTest の 1 つのテストです。
 macOS の実測件数は [README の「現状」](../README.ja.md#現状) にあります。
 
 テストは、ファイルをビルドのツリーの下の、テストごとのディレクトリに書きます。GoogleTest のケースは
@@ -147,6 +148,7 @@ noreply でないコミットの作者です。出てはいけない名前は、
 | `src/parser/netlist_parser.cpp` | 素子、または `.MODEL` カードの `LEVEL` と、そのパラメータ |
 | `is_element_letter`、`rename_body_line`（`src/parser/netlist_parser.cpp`） | 新しい素子の文字と、その字句のどれがノードやほかの素子の名前か。これで `.SUBCKT` の中でも使える |
 | `apply_temperature_to_devices`（`src/solvers/temperature_utils.cpp`） | 温度に依存するなら（ノイズ源の 4kT だけでも）、デバイスの `set_temperature` の呼び出し |
+| クラスの `save_state`、`restore_state`、`checkpoint`、`tests/unit/test_device_state_restore.cpp` | 過渡解析の履歴を持つデバイスなら、書き込みと `accept_solution` が変える状態のすべて。あきらめたステップやセッションの巻き戻しが何も残さないように。テストにはそのケース |
 | `tests/unit/`、`tests/CMakeLists.txt` | テストとその登録 |
 | `tools/check_spdx.py` の `ECL_FILES`、[THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.ja.md) | BSIM のモデルのコードに基づくコードのときだけ |
 | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#素子)（英語版と日本語版） | 素子、そのパラメータ、その既定値 |
@@ -217,7 +219,9 @@ cmake --build build-bench --target bench_device_stamping
 `BUILD_BENCHMARKS=ON` にすると、Google Benchmark を取ってきて、`tests/benchmarks/` のプログラムをビルド
 します。`bench_large_circuit`、`bench_solver_backends_ac`、`bench_sparse_refactorize`、
 `bench_sparse_matrix_zero`、`bench_device_stamping`、`bench_dc_thread_profile` です。CTest は実行せず、CI は
-ビルドせず、結果は公開していません。
+ビルドせず、その結果は公開していません。`tests/benchmarks/rc_ladder.py` は、このプログラムと ngspice の
+両方が実行する 200 段の RC ラダーのネットリストを書き出します。それぞれにかかる時間と、比較のやり直し方は
+[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#解析) にあります。
 
 ## デバッグの助け
 
@@ -226,6 +230,8 @@ cmake --build build-bench --target bench_device_stamping
   変える必要があります。
 - `KIRIMASPICE_DEBUG_DUMP` は、どんな値でも設定すると、DC の解を求めるたびに、Newton 法の 2 回目の反復の
   MNA の系を、今のディレクトリの `debug_coo.txt`、`debug_csc.txt`、`debug_b.txt`、`debug_x.txt` に書きます
-  （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#環境変数)）。
-- `--raw-out` は、動作点、DC スイープ、過渡解析の、すべてのノードの電圧と枝の電流を書きます。
+  （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#環境変数)）。ミックスドシグナルのセッションは、これを
+  読みません。
+- `--raw-out` は、動作点、DC スイープ、過渡解析の、すべてのノードの電圧と枝の電流を書きます（ネットリストに
+  `.SAVE` があれば、その信号だけです）。
   [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読めます。

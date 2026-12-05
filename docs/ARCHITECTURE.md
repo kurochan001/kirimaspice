@@ -2,7 +2,7 @@
 
 [日本語](ARCHITECTURE.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-11-21** for commit `2826a81`. This document describes how
+**Updated 2026-12-06** for commit `60c52d5`. This document describes how
 kirimaspice is built: the parts of the library, the path a netlist takes
 through them, and the places where the design is not yet as intended. It
 was written by reading the code; what was also run says so. Places are
@@ -53,8 +53,10 @@ The headers are in `include/kirimaspice/<directory>/`, the sources in
 The exceptions: `core/types.hpp` and `core/matrix_types.hpp` are in
 `kirimaspice`; `FourierAnalyzer`, `DistortionSolver`, `PoleZeroSolver` and
 `TransferFunctionSolver` are in `kirimaspice`, not `kirimaspice::solvers`;
-and the second half of `core/device_utils.hpp` is in
-`kirimaspice::device_utils`.
+the second half of `core/device_utils.hpp` is in
+`kirimaspice::device_utils`; and `transient.h`, at the top of
+`include/kirimaspice/`, is a C header whose names start with
+`kirimaspice_`.
 
 | Directory | Holds |
 | --- | --- |
@@ -66,7 +68,12 @@ and the second half of `core/device_utils.hpp` is in
 | `measure` | `MeasureEngine` for `.MEASURE`-style measurements |
 | `output` | SPICE3 raw (ASCII and binary), SSF, AC CSV, Touchstone, WAV |
 | `core` | types (`SimulationConfig`, `IntegrationMethod`), matrices (`SparseMatrix`, `MNASystem`), constants, device helpers |
-| `util`, `utils` | headers only: string helpers, scale factors (`units.hpp`) and source syntax in `util`; `MemoryPool` in `utils` |
+| `util`, `utils` | headers only: string helpers, the constants, `.FUNC` functions and names of expressions, scale factors (`units.hpp`) and source syntax in `util`; `MemoryPool` in `utils` |
+
+`include/kirimaspice/transient.h` is the C interface of a mixed-signal
+transient session (see [Transient analysis](#transient-analysis));
+`src/solvers/transient_c.cpp` implements it, and CMake builds it into the
+shared library `kirimaspice_c`.
 
 ## A run of the program
 
@@ -82,18 +89,24 @@ and the second half of `core/device_utils.hpp` is in
    output file that cannot be written, `output::OutputFileError`,
    included), 3 an internal error.
 2. Calls `NetlistParser::parse_file`, which returns the circuit and a
-   `SimulationConfig`. With `.TEMP`, the first temperature becomes the
-   base temperature.
+   `SimulationConfig`. With `.STEP param`, steps 2 to 5 run once for each
+   value of the parameter: the netlist is parsed again with that value
+   given, and each run's results follow a line `=== Step <name> =
+   <value> ===`; of several `.STEP` lines, the first is run. With
+   `.TEMP`, the first temperature becomes the base temperature.
 3. Calls `CircuitGraph::expand_all_subcircuits`. Expansion is the
-   program's step, not the parser's.
+   program's step, not the parser's. A netlist with an `A` element (a
+   mixed-signal bridge) is then an error with exit code 2: it needs a
+   mixed-signal session.
 4. Takes the analyses from what the parser recorded in `SimulationConfig`:
    `op_requested` (`.OP`), `dc_sweep_enabled` (a complete `.DC`),
-   `tran_requested` (a complete `.TRAN`), `ac_requested` (`.AC`, or the
-   `ac` command of a `.control` block), `tf.enabled` (`.TF`),
-   `sensitivity.outputs` (`.SENS`) and `noise.enabled` (`.NOISE`). So an analysis line counts as every
-   other directive, after continuation lines, `.INCLUDE`, `.LIB` and `.IF`;
-   a netlist with none of them runs the operating point as for `.OP`. With
-   `.OP` and a DC sweep, both run.
+   `tran_requested` (a complete `.TRAN`), `ac_requested` (`.AC`),
+   `tf.enabled` (`.TF`), `sensitivity.outputs` (`.SENS`) and
+   `noise.enabled` (`.NOISE`); the `op`, `dc`, `tran` and `ac` commands of
+   a `.control` block set the first four as their directives do. So an
+   analysis line counts as every other directive, after continuation
+   lines, `.INCLUDE`, `.LIB` and `.IF`; a netlist with none of them runs
+   the operating point as for `.OP`. With `.OP` and a DC sweep, both run.
 5. Runs the analyses through `run_analyses`, once per `.TEMP` value with
    that temperature in its `SimulationConfig` (once without `.TEMP`), in
    the order of the table, and writes their results:
@@ -111,8 +124,10 @@ and the second half of `core/device_utils.hpp` is in
 When more than one analysis writes a raw file, each appends a plot to it;
 the SSF file is rewritten by each. Under a `.TEMP` list of several values
 the raw files hold the plots of every run, and the SSF, WAV and AC CSV
-names of a run carry its temperature (`out_27C.ssf`, `out_ac_27C.csv`).
-A `.FOUR` line is evaluated inside the transient solver.
+names of a run carry its temperature (`out_27C.ssf`, `out_ac_27C.csv`);
+under `.STEP param` they carry the parameter and its value
+(`out_rv_1000.ssf`). A `.FOUR` line is evaluated inside the transient
+solver.
 
 ## Parser
 
@@ -129,21 +144,27 @@ steps:
 2. Resolve the global `.PARAM` definitions, keeping any parameter overrides
    supplied by the caller. Use these values to select conditional branches,
    then extract the `.CONTROL` block.
-3. A PEGTL pass. The grammar only splits the text into a title line and
+3. Two scans of the text before the elements are read: the elements whose current an
+   `I(...)` of a `B` expression reads, which get a 0 V source in series
+   (`read_current_probes`; `I(R1)` reads the current of `v_R1`), and the
+   `.MODEL` cards named like a type keyword such as `NPN`
+   (`read_keyword_named_cards`).
+4. A PEGTL pass. The grammar only splits the text into a title line and
    other lines; each line goes to `process_line`, where the parsing is
    hand-written tokenising (`util::split_netlist_tokens`). Text that the
    grammar cannot read is a `ParseError`, not dropped.
-4. The lines held back because they named a model or a subcircuit
+5. The lines held back because they named a model or a subcircuit
    defined later ("deferred elements", see below), parsed again.
-5. The resolution of references between elements: the controlling
+6. The resolution of references between elements: the controlling
    sources of `F` and `H`, the inductors of `K`.
-6. The commands of a `.CONTROL` block.
+7. The commands of a `.CONTROL` block.
 
 ```mermaid
 flowchart TD
   A[preprocess_includes] --> B[preprocess_lib_sections] --> C[preprocess_continuations]
   C --> P[read_global_definitions] --> D[preprocess_conditionals] --> E[preprocess_control_blocks]
-  E --> G["PEGTL pass: process_line for each line"]
+  E --> R["read_current_probes, read_keyword_named_cards"]
+  R --> G["PEGTL pass: process_line for each line"]
   G -->|directive| H["parse_*_directive"]
   G -->|inside .SUBCKT| I["the body, stored as text"]
   G -->|element| J["parse_*_device"]
@@ -162,14 +183,18 @@ element parsers (see [Circuit](#circuit)). Nested
 is ignored with one warning (`.TITLE` as not
 supported); every directive read is recorded in
 `SimulationConfig::directives_read`, from which the program names those
-it does not run. An element of a letter outside `BCDEFGHIKLMOQRSTVXYZ` is
+it does not run. An element of a letter outside `ABCDEFGHIJKLMOQRSTVXYZ` is
 a `ParseError` (`is_element_letter`).
 
-**Models and subcircuits defined after use.** The parsers of diodes,
-BJTs, MOSFETs and MESFETs throw `UnresolvedDefinition` when the model is
-not known yet, and that of `X` when the subcircuit is not.
+**Models and subcircuits defined after use.** The parsers of the elements
+that name a model (diodes, BJTs, JFETs, MOSFETs, MESFETs, SCRs, TRIACs
+and `A` bridges) throw `UnresolvedDefinition` when the model is not known
+yet, that of `X` when the subcircuit is not, and a source waveform whose
+omitted arguments default from `.TRAN` when no `.TRAN` has been read.
 `process_line` stores the line, and after the PEGTL pass the stored lines
-are parsed again; a definition still missing is then a `ParseError`.
+are parsed again; a model or subcircuit still missing is then a
+`ParseError`, and a waveform in a netlist without `.TRAN` takes TSTEP = 0
+and an unbounded TSTOP.
 
 **Expressions** use ExprTk, set up in four places, each with its own
 symbol table: element values in braces (`read_element_value` through the
@@ -212,9 +237,10 @@ devices:
 - Devices are held as `std::shared_ptr<Device>`, by name and in order.
 - Every device whose current is an unknown of the equations is also kept
   in `voltage_sources_`, and its branch number is its position there:
-  independent voltage sources (DC and waveforms), voltage-form `B`
-  sources, `E` and `H`. Inductors have no branch: in DC they are a
-  conductance of 10⁶ S.
+  independent voltage sources (DC and waveforms, and the 0 V sources of
+  `read_current_probes`), voltage-form `B` sources, `E`, `H` and the D/A
+  side of an `A` bridge (`DacBridge`). Inductors have no branch: in DC
+  they are a conductance of 10⁶ S.
 - Node k is row k − 1 of the equations, and branch b is row
   (number of nodes − 1) + b. The size of the system is the number of
   nodes without ground plus the number of branches.
@@ -246,6 +272,8 @@ Every device derives from `Device` (`include/kirimaspice/devices/device.hpp`):
 | `stamp_transient(mna, v, dt, method, ...)` | transient: the companion model of the integration method |
 | `stamp_ac`, `linearize_at` | AC: the small-signal stamp at the operating point |
 | `save_state`, `restore_state`, `reset_state`, `accept_solution` | the history of a transient, kept or rolled back per step |
+| `checkpoint` | a restore point of that history that a mixed-signal session rolls back to, over any number of steps |
+| `rhs_rows_covered_by_matrix` | whether every right-hand-side row a stamp writes also has a matrix entry, so that the current-law check can skip the scan of the whole right-hand side |
 | `get_charge`, `get_flux`, `get_physical_lte` | the local truncation error from charges and fluxes |
 | `get_noise_sources` | noise |
 | `get_parameter`, `set_parameter`, `get_perturbable_parameters` | sensitivity, worst case, optimization |
@@ -262,8 +290,10 @@ call it at their start with `SimulationConfig::temperature`, 27 °C unless
 `.TEMP` or `.OPTIONS TEMP` gives another, so every analysis evaluates the
 devices at the circuit temperature, also without `.TEMP`; the other
 analyses take their operating point from `DCSolver::solve`. Level 3, the
-MESFET, the SCR, the TRIAC and the passive devices other than the
-resistor are not among them, and the function skips them. The diode, the
+MESFET, the SCR and the TRIAC have no temperature model: the function
+gives them the temperature for their noise sources only. The passive
+devices other than the resistor, the sources and the `A` bridges are not
+among them, and the function skips them. The diode, the
 BJT, the level-1 MOSFET and the resistor keep a parameter set through
 `set_parameter` at TNOM and scale it to the present temperature.
 
@@ -274,6 +304,7 @@ BJT, the level-1 MOSFET and the resistor keep a parameter set through
 | diodes and bipolar | diode, bjt (bjt_npn and bjt_pnp are aliases) |
 | MOSFET | mosfet_base, mosfet_level1, mosfet_level3, mosfet_bsim3 (with bsim3_core), mosfet_bsim4 (with bsim4_core and its parameters), mosfet_sic, finfet |
 | power and others | gan_hemt, vdmos, igbt, jfet, mesfet, scr, triac |
+| mixed-signal boundary | bridge (`DacBridge` and `AdcBridge`, the `A` element) |
 
 The MOSFET models are class templates over `Polarity` (`polarity.hpp`).
 The GaN HEMT, IGBT, JFET, MESFET, SCR and VDMOS are templates over their
@@ -284,8 +315,8 @@ explicitly in their `.cpp` files. The bipolar transistor is
 `BJT_NPN` and `BJT_PNP` are aliases. Its currents and analytic derivatives
 come from `BJT::evaluate` in DC, AC, transient and noise analysis. Its
 junction charges give the capacitances. The JFET (`J`, `NJF` and `PJF`
-cards) takes its gate junctions' capacitances through
-`device_utils::CapacitorHistory`, as the diode does.
+cards) integrates its gate junctions' capacitances as capacitors are
+integrated, through `device_utils::CapacitorHistory`.
 
 ## Equations and linear solvers
 
@@ -300,6 +331,10 @@ cards) takes its gate junctions' capacitances through
   one benchmark use), then the build default; the program sets none, and
   the environment is not read. KLU is the only
   working backend: `SuperLUDISTSolver` returns `false` from every method.
+  The DC and transient solvers take the backend, parallel stamping and the debug dump of
+  `KIRIMASPICE_DEBUG_DUMP` as a `SolverExecution`
+  (`default_solver_execution`); a mixed-signal session takes KLU on the
+  caller's thread, without the other two.
 - KLU compares the compressed-column structure on each factorization.
   A matching pattern reuses the symbolic analysis across Newton iterations
   and time steps. Each numerical factorization selects its pivots afresh.
@@ -348,19 +383,25 @@ ground fails with them as without them.
 - **Convergence.** First the step: a node fails only when its change
   exceeds both `vntol` and `reltol` times its value (`abstol` for branch
   currents). Then Kirchhoff's current law at the new solution
-  (`kirchhoff_current_law_holds`): each device is stamped there into an
-  empty system, its contribution G<sub>d</sub>·x − b<sub>d</sub> is its own
+  (`KclResidual` in `src/solvers/kcl_residual.hpp`, which
+  `kirchhoff_current_law_holds` also uses): each device is stamped there
+  into an empty system, its contribution G<sub>d</sub>·x − b<sub>d</sub> is its own
   current, and each row's sum must be below `reltol` times its largest
   contribution plus `abstol` (`vntol` for branch rows), plus 10<sup>−12</sup>
   of the magnitudes of its terms for rounding. The gmin that the iteration
   solved with (gmin stepping, dynamic gmin) and the held nodes are
-  contributions too. The Newton iteration of a transient step takes the
+  contributions too. A contribution may write a right-hand-side row that
+  has no matrix entry (a current source does), so the check scans the
+  whole right-hand side of each, skipping blocks of zeros, except for the
+  resistor, the capacitor, the inductor, the held nodes and the gmin,
+  whose rows all have matrix entries (`rhs_rows_covered_by_matrix`). The
+  Newton iteration of a transient step takes the
   same test with each device's `stamp_transient` of that step
   (`TransientSolver::check_convergence`), so a stamp must not change the
   device's history; `accept_solution` advances it.
 - **Limiting.** The Newton step as a whole is not limited; as in SPICE,
-  the devices limit their own voltages. The diode and the bipolar
-  transistor (NPN and PNP) limit
+  the devices limit their own voltages. The diode, the bipolar
+  transistor (NPN and PNP) and the JFET's gate junctions limit
   how far a junction voltage moves from one iteration to the next
   (`core::limit_junction_step`, as SPICE does), the IGBT limits its V<sub>CE</sub>
   by SPICE3's rule for a FET's V<sub>DS</sub> (`core::limit_fet_drain_step`),
@@ -394,8 +435,8 @@ steps in time.
   capacitor takes it, the inductor and the mutual inductance take its
   dual (`device_utils::inductor_companion`, with the current and the
   voltage exchanged), the diode, BJT, BSIM3, BSIM4 and IGBT integrate
-  their capacitances through it, and the SiC MOSFET, GaN HEMT, VDMOS,
-  FinFET and MESFET through `device_utils::CapacitorHistory`, which
+  their capacitances through it, and the JFET, SiC MOSFET, GaN HEMT,
+  VDMOS, FinFET and MESFET through `device_utils::CapacitorHistory`, which
   keeps the history it needs. BSIM4 also uses the shared integration rule
   for its `CAPMOD=2` terminal charges, saving the accepted charges and
   currents so they can be restored after a rejected step.
@@ -432,6 +473,16 @@ steps in time.
   sources at t + γ·Δt, and a BDF2 stage to Δt. The transmission lines
   ignore the accept of the first stage, so their clock stays on the time
   points.
+- **Sessions, in the library.** `TransientSession`
+  (`src/solvers/transient_session.cpp`) runs one fixed-step `.TRAN` for a
+  mixed-signal host. `advance` takes at most one step through the same
+  `TransientSolver::fixed_step` as the program's path, `commit` makes the
+  point final, and `rollback` returns the solver's history and every
+  device, through its `checkpoint`, to the last commit. `drive` and
+  `drive_voltage` change the inputs of the `A` bridges and the value of a
+  constant independent voltage source at a committed point.
+  `include/kirimaspice/transient.h`
+  gives the same to C ([MIXED_SIGNAL](MIXED_SIGNAL.md)).
 
 ## AC analysis
 
@@ -478,6 +529,7 @@ its own solver. The inputs are the sources written with `AC`
 | Monte Carlo, worst case | `MonteCarloExecutor`, each run seeded by `run_seed` from the base seed and the run; `WCaseAnalyzer`, whose nominal is the all-typical case (`src/analysis`) | no |
 | Optimization, BSIM4 extraction | `CircuitOptimizer`, `BSIM4ParameterExtractor`, with NLopt | no |
 | Measurements | `MeasureEngine` (`src/measure`), on waveforms by the name of a signal; `measure::transient_measures`, `dc_sweep_measures` and `ac_measures` give it those of their analyses (`analysis_measures.hpp`) | yes, `.MEASURE TRAN`, `DC` and `AC`, each after its analysis |
+| Mixed-signal transient | `TransientSession` with the `A` bridges, and its C interface `transient.h` (see [Transient analysis](#transient-analysis)) | no; the program rejects a netlist with an `A` element, and a host runs it, such as a VPI plugin of an HDL simulator that calls the C interface ([MIXED_SIGNAL](MIXED_SIGNAL.md)) |
 
 These are tested as library calls; [KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)
 lists the directives the program parses but does not run.
@@ -503,9 +555,7 @@ lists the directives the program parses but does not run.
   in a sweep, temperatures, and the state reset at the start of a
   transient. Analyses that run one after another share that state.
 - **Some state is static.** The solver factory keeps the overrides set
-  through `set_cli_backend_override` and its siblings in statics, and a few functions in `bsim4_core.cpp` and
-  `mutual_inductance.cpp` keep function-local statics on paths that
-  OpenMP can run in parallel.
+  through `set_cli_backend_override` and its siblings in statics.
 - **Unused parts.** The Boost.Graph of `CircuitGraph`, the extra internal
   nodes that BSIM4 declares through `extra_node_count` (the solvers take
   none), the SuperLU_DIST backend, the parallel DC sweep, which is
