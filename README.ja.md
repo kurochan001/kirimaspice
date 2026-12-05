@@ -13,7 +13,7 @@
 
 kirimaspice は、開発初期のオープンソースの SPICE 回路シミュレータで、SystemVerilog シミュレータ
 [kirimasim](https://github.com/kurochan001/kirimasim) の姉妹プロジェクトです。SPICE のネットリストを読み、
-動作点、DC スイープ、過渡、AC の解析を行い、結果を SPICE3 の raw ファイル、CSV、SSF、WAV で書き出します。
+動作点、DC スイープ、過渡、AC、ノイズ、伝達関数、感度の解析を行い、結果を SPICE3 の raw ファイル、CSV、SSF、WAV で書き出します。
 リリースはまだありません。コードの大部分は AI のツールが生成しています。仕様、テスト、レビューには、
 [AI ポリシー](docs/spec/AI_POLICY.ja.md)のもとで人が責任を持ちます。
 
@@ -23,14 +23,14 @@ kirimaspice は、開発初期のオープンソースの SPICE 回路シミュ�
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-03 にコミット `9b1e259` で `python3 tools/local_ci.py` を実行し、すべての検査に合格しました。
+コミット `60c52d5` で、CTest のすべてのテストに合格しました。
 環境は macOS 27.2.1（arm64）、GCC 16.2.0、CMake 4.4.4、SuiteSparse 7.7.0 です。
-ngspice-47 を実行して結果を照合するテストも含みます。
+ngspice-47 を実行して結果を照合するテストも含みます。`tests/known_failures.txt` に載っているテストはありません。
 
 | macOS での CTest の結果 | 件数 |
 | --- | ---: |
-| 登録 | 1667 |
-| 合格 | 1667 |
+| 登録 | 1669 |
+| 合格 | 1669 |
 | 失敗 | 0 |
 | スキップ | 0 |
 | 無効 | 0 |
@@ -40,11 +40,11 @@ ngspice-47 を実行して結果を照合するテストも含みます。
 [測定した誤差と既知の問題](KNOWN_ISSUES.ja.md#テスト)
 
 C++ API と C API では、呼び出し側が固定ステップの過渡解析を進め、計算点を確定し、確定した点に戻せます。
-デジタル・アナログ混在シミュレーションでは、実数値による電圧源の駆動、双方向 GPIO、アナログとデジタルの波形の同一 FST への記録を検証しました。
+kirimasim と組み合わせたデジタル・アナログ混在シミュレーションで、実数値による電圧源の駆動、双方向 GPIO、アナログとデジタルの波形の同一 FST への記録を検証しました。
 [組み込み手順](docs/USER_MANUAL.ja.md#過渡解析を別のプログラムから使う) · [接続例・タイミング図・検証結果](docs/MIXED_SIGNAL.ja.md)
 
-Ubuntu 24.04 の CI は GCC と Clang でビルドとテストを行い、リポジトリの履歴も検査します。
-[この版の CI 結果](https://github.com/kurochan001/kirimaspice/actions/runs/46995571100)
+Ubuntu 24.04 の CI は GCC と Clang のそれぞれで `tools/local_ci.py` を実行し、リポジトリの履歴も検査します。
+[`60c52d5` の CI 結果](https://github.com/kurochan001/kirimaspice/actions/runs/47209702151)
 
 ## 扱えるもの
 
@@ -52,6 +52,7 @@ Ubuntu 24.04 の CI は GCC と Clang でビルドとテストを行い、リポ
 
 | 文字 | 素子 |
 | --- | --- |
+| `A` | デジタル・アナログ混在のブリッジ（`adc_bridge`、`dac_bridge`）。呼び出し側のプログラムが動かす過渡解析のセッション用で、CLI は入力のエラーで止まる |
 | `R`、`C`、`L` | 抵抗、キャパシタ、インダクタ |
 | `K` | 相互インダクタンス |
 | `V`、`I` | 独立電圧源、独立電流源 |
@@ -72,7 +73,8 @@ Ubuntu 24.04 の CI は GCC と Clang でビルドとテストを行い、リポ
 
 CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解析を実行します。解析の行が
 1 つもなければ動作点を求めます。`.OP` と `.DC` を併記すると両方を実行します。
-`.FOUR` は過渡解析の結果から高調波を求め、`.MEASURE` は過渡解析、DC スイープ、AC の波形を測り、`.TEMP` で温度を複数指定すると各温度で解析を繰り返します。
+`.FOUR` は過渡解析の結果から高調波を求め、`.MEASURE` は過渡解析、DC スイープ、AC の波形を測ります。`.TEMP` で温度を複数指定すると各温度で、
+`.STEP PARAM` ではパラメータの値ごとに解析を繰り返します。
 
 `.MODEL`、`.PARAM`、`.SUBCKT` などは回路を定義します。一方、`.PZ`、`.MC` などは
 パーサーが受け付けても CLI は警告を出し、その解析を実行しません。`.TF`、`.SENS`、`.NOISE` は実行します。各ディレクティブの扱いは[リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md#ディレクティブ)、
@@ -87,7 +89,7 @@ CMake 3.25 以上、C++23 のコンパイラ、Ninja、Python 3、SuiteSparse �
 SuiteSparse 7.6.1 に含まれる版）、Git が必要です。最初の configure にはネットワーク接続が必要です。CMake は
 Boost のリリースアーカイブを取得してチェックサムを照合し、残りの依存は Git で指定のコミットを取得します。
 
-Ubuntu 24.04 の場合（CI が入れるパッケージと、CI のランナーには最初から入っている Git です）：
+Ubuntu 24.04 の場合（CI が入れるパッケージのうち Clang 以外と、CI のランナーには最初から入っている Git です）：
 
 ```sh
 sudo apt install build-essential cmake ninja-build python3 libsuitesparse-dev git
@@ -137,6 +139,7 @@ build/kirimaspice examples/test_simple_divider.sp
 - [リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md)：オプション、素子、ディレクティブ、出力形式
 - [回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md)：MNA、スタンプ、ニュートン法、時間積分、誤差推定を RC 回路で追う
 - [例題](examples/README.ja.md)：解析解のある小さなネットリスト。CTest が確かめる
+- [デジタル・アナログ混在シミュレーション](docs/MIXED_SIGNAL.ja.md)：kirimasim の SystemVerilog の信号と SPICE の節点のつなぎ方と、M1〜M5 の結果
 - [ngspice からの移行](docs/PORTING.ja.md)：同じ点と、ネットリストの確認項目
 - [用語集](docs/GLOSSARY.ja.md)：文書で使う用語
 - [FAQ](docs/FAQ.ja.md)：ネットリストの実行から貢献まで、よくある質問

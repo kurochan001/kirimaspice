@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-11-15** for commit `eaf0629`. Choose a document by what you
+**Updated 2026-12-06** for commit `60c52d5`. Choose a document by what you
 want to do. The guides and manuals say near their top the commit they were
 checked against, and KNOWN_ISSUES and the examples say the commit of their
 measurements; when a document and the program disagree, the program is
@@ -34,6 +34,13 @@ a result.
 - [Reference Manual](REFERENCE_MANUAL.md): the command line, environment
   variables, exit codes, netlist syntax, elements, models, directives,
   options, output formats and build options.
+- [How the circuit solver works](SOLVER_ALGORITHMS.md): an RC circuit
+  followed from its netlist to a matrix and to a point on a waveform, with
+  a diode added to show Newton iteration.
+- [Transient analysis](TRANSIENT_ANALYSIS.md) (draft): choosing the
+  transient settings and checking the accuracy of a waveform.
+- [Mixed-signal simulation](MIXED_SIGNAL.md): connecting SystemVerilog
+  signals in kirimasim to SPICE nodes, with the M1–M5 results.
 - [Moving from ngspice](PORTING.md): what is the same, how the commands
   map, and a checklist for a netlist.
 - [FAQ](FAQ.md) and [Glossary](GLOSSARY.md): common questions and the
@@ -59,17 +66,24 @@ a result.
 The documents under [spec/](spec/) are decisions; each gives its status.
 
 - [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md): where SPICE dialects
-  differ, the five rules in which kirimaspice follows ngspice (approved).
+  differ, the rules in which kirimaspice follows ngspice. Rules 1–5 were
+  approved on 2026-11-14. Rule 6, on the mixed-signal boundary elements,
+  was added on 2026-12-03; its approval is not confirmed, as its commit,
+  `3ba997f`, has no `Approved-by`.
 - [AI_POLICY](spec/AI_POLICY.md): how AI tools are used and who approves
   what (approved).
 
 ## Plans
 
-The documents under [notes/](notes/) are plans and proposals; each gives
-its status, and none of them is a decision until a person approves it.
+The documents under [notes/](notes/) and the validation plan are plans
+and proposals; each gives its status, and none of them is a decision until
+a person approves it.
 
 - [Mixed-signal co-simulation with kirimasim](notes/mixed-signal-cosim-plan.md):
   original design options, M1–M5 acceptance criteria and implementation results.
+- [Validation improvement plan](VALIDATION_PLAN.md): the priorities for
+  validating the existing implementation, with completion criteria
+  (working draft).
 
 ## Project
 

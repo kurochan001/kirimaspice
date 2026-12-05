@@ -6,7 +6,7 @@ Small netlists that show one feature each. Every one has an analytic
 solution, and CTest runs each one and compares the result with it, within
 the tolerance given for that example in the table
 (`tests/scripts/test_examples.py`, tests `example_*`). The program's values quoted below are from a run at commit
-`db0fef6`; CTest checks them against the analytic values, not these
+`60c52d5` on 2026-12-06; CTest checks them against the analytic values, not these
 digits. Run the examples from the top of the source tree after
 [building](../docs/USER_MANUAL.md#build).
 
@@ -57,8 +57,10 @@ with SPICE's GMIN of 10⁻¹² S in parallel with the junction, and
 `i(v1)` is −I. The program agrees with this to better than one part in a
 million at every point of the sweep, for example −1.18719×10⁻⁴ A at 0.6 V
 and −0.270827 A at 0.8 V. ngspice-47 gives −1.18720×10⁻⁴ A and −0.270830 A,
-up to 1.1×10⁻⁵ apart relative to the value; whether that comes from its values of k and q is not
-confirmed. Above about 0.73 V
+up to 1.1×10⁻⁵ apart relative to the value from 0.1 V up; whether that comes from its values of k and q is not
+confirmed. At 0.05 V, where the current is about 10⁻¹³ A, ngspice-47's sweep
+gives −6.93×10⁻¹⁴ A with its default options and −1.09110×10⁻¹³ A, as the
+program does, with `.OPTIONS ABSTOL=1e-20` (run on 2026-12-06). Above about 0.73 V
 the Newton iteration limits how far the junction voltage moves per step,
 as SPICE does; the converged result is still that of the equation.
 
@@ -101,8 +103,8 @@ build/kirimaspice examples/rc_lowpass_ac.sp -o rc_lowpass
 
 Open `rc_lowpass_ac.csv`. With a unit input (`AC 1`), compare `v(out)_mag_dB`
 with the gain in the upper plot and `v(out)_phase_deg` with the phase in the
-lower plot. The solver includes a 10⁻¹² S shunt (`GMIN`) at node `out`,
-which affects the last digits of the CSV.
+lower plot. The AC solver adds no conductance from the nodes to ground, so
+the CSV agrees with the ideal RC filter to rounding.
 
 ![RC low-pass gain and phase from 10 Hz to 100 kHz. Both decrease with frequency. At the cutoff near 159 Hz the gain is −3.01 dB and the phase is −45°.](../docs/figures/rc-lowpass-bode.svg)
 
