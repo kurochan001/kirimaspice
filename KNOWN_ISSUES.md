@@ -4,7 +4,11 @@
 
 This list holds what has been measured or read in the code. Measurements
 were made on 2026-11-14 on macOS 27.2 (arm64) with GCC 16.2.0, CMake 4.4.4
-and SuiteSparse 7.6.1 unless an entry says otherwise.
+and SuiteSparse 7.6.1 unless an entry says otherwise. On 2026-12-06 every
+entry was checked against commit `60c52d5`, by a run or in the code and its
+history; an entry whose result did not change keeps the date and commit of
+its measurement. The runs at `60c52d5` used a Release build on macOS 27.2.1
+(arm64) with GCC 16.2.0, CMake 4.4.4 and SuiteSparse 7.7.0.
 
 ## Tests
 
@@ -29,27 +33,36 @@ The known-failure list is empty.
   ngspice-45.2, and the inverter-chain reference described below. The twenty comparison tests that read `validation/` were
   skipped until their data paths were corrected; they have run since then
   on Linux (x86-64) with clang 20.1.8 and GCC 15.2.0, and CI run
-  44613253295 passed them with GCC 13.3.0 and clang 18.1.3; other
-  platforms are not confirmed. The decks that write the AC reference
-  CSVs are in `validation/`. No deck in the repository writes
-  `validation/diode_ac_ngspice.csv` or the `validation/resistor_mesh_*_dc.csv`
-  files, so how those were produced is not confirmed.
+  44613253295 passed them with GCC 13.3.0 and clang 18.1.3. At `60c52d5`
+  they pass on macOS (arm64) too, where CTest skips no test; Windows is
+  not confirmed. The decks that write the AC reference CSVs are in
+  `validation/`. `tests/validation/diode_ac.cir` and
+  `tests/validation/resistor_mesh_*.cir` write ngspice's output to `.dat`
+  and `.txt` files, not to `validation/diode_ac_ngspice.csv` and
+  `validation/resistor_mesh_*_dc.csv`. Those CSVs agree with ngspice-47's
+  output of these decks: the diode's within 3·10<sup>−8</sup> (relative)
+  at all 11 frequencies, and the five node voltages of each mesh, given to
+  six digits, within 5·10<sup>−7</sup> V (run on 2026-12-06). Which
+  version wrote the CSVs, and how they were made from that output, is not
+  confirmed.
 - `BSIM4TemperatureValidationTest.TemperatureSweepValidation` reads
   `tests/validation/bsim4_temperature_refs.json`, which
   `scripts/bench/generate_bsim4_temperature_refs.py` generated with
-  ngspice-45.2. On Linux (x86-64) the model matches that reference:
+  ngspice-45.2. On Linux (x86-64), and on macOS at `60c52d5`, the model
+  matches that reference:
   average errors are 0.09% (Vth), 1.99% (Ids) and 1.66% (Vdsat); the
   worst points are 0.65%, 2.41% and 2.44%.
 - `BSIM4ComprehensiveTest.NgspiceComparison` runs `ngspice` and is skipped
   when ngspice is not installed. On macOS with ngspice-47 from Homebrew it
   runs and passes.
-- `BSIM4ComprehensiveTest.VdsatBranchSelection` reads the reference from
+- `BSIM4ComprehensiveTest.VdsatBranchSelection` compares with 2.10 A and
+  0.838 V, stored in the test as the rounded result of
   `validation/bsim4_vdsat_branch.cir`. With ngspice-45.2 that deck gives
-  id = 2.1016 A and vdsat = 0.8418 V; the test passes, 0.08% and 0.45%
-  from the stored values.
+  id = 2.1016 A and vdsat = 0.8418 V. kirimaspice's values are 0.08% and
+  0.45% from the stored ones, and the test passes (also at `60c52d5`).
 - `BSIM4Transient.InverterChain_MatchesNgspiceReference` and the reference
   generator read the [same netlist](validation/bsim4_inv_chain.cir) (Gear,
-  1 ps step, 10 ns duration). On macOS at `6b334da`, the maximum absolute
+  1 ps step, 10 ns duration). On macOS at `60c52d5`, the maximum absolute
   voltage errors against ngspice-47 were 2.51 mV at n1, 2.07 mV at n2
   and 2.39 mV at n3. The limit is 50 mV at each node.
 - At commit `02261a2` on macOS, CTest had 1188 tests: 1158 passed, 22 were
@@ -65,8 +78,10 @@ The known-failure list is empty.
   at `63ce9a6`).
 - **Some tests cannot fail, or check little** (read at `63ce9a6`). The
   VDMOS tests `LinearRegion` and `SaturationRegion` read a node that a
-  source fixes; of the MESFET's drain currents only `LEVEL=2`'s is checked
-  against a value (`MesfetStatz`); the "ngspice validation" references of the transmission-line tests are DC values;
+  source fixes; the tests of the library's Curtice MESFET check only that
+  the solve converges (Statz's `LEVEL=1` currents are checked against
+  values in `MesfetStatz` and `MesfetDefaults`, read at `60c52d5`); the
+  "ngspice validation" references of the transmission-line tests are DC values;
   `bsim4_dc_smoke` checks only that Id is finite;
   `BSIM4NgspiceCompareTest.IdsVsNgspice_T27C` passes with errors up to
   100 % (its comment says 30 %) and sets DVT0, DVT1, ETA0 and K3 to 0,
@@ -94,12 +109,14 @@ document also lists differences not decided there.
 - **`I(<name>)` in a `B` expression names an element of the `B` source's
   own scope only:** the top level, or the same subcircuit. An element
   inside a subcircuit instance cannot be named from outside it (`I(X1.R1)`
-  is an error); what ngspice-45.2 does there is not confirmed (run a
-  netlist that names such an element). The probe's node is
-  `<node>_vmeas_<k>`, as in ngspice-45.2, where `<k>` counts the probed
-  elements of the scope in the order the expressions name them; whether
-  ngspice-45.2 numbers them alike is not confirmed (its two probes in the
-  run of 2026-11-28 were on one node).
+  is an error); ngspice-47 stops there too (`unknown controlling source
+  v_x1.r1`, run on 2026-12-06), and ngspice-45.2 is not confirmed. The
+  probe's node is `<node>_vmeas_<k>`, as in ngspice-45.2, where `<k>`
+  counts the probed elements of the scope in the order the expressions
+  name them. ngspice-47 numbers them alike: for `I(R2)*1k + I(R1)*10k`,
+  with R1 on node `a` and R2 on node `c`, both programs make `c_vmeas_0`
+  and `a_vmeas_1` (run on 2026-12-06). For ngspice-45.2 this is not
+  confirmed.
 - **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`,
   `FC`, `XTI`, `EG`, `TNOM`, `KF` and `AF` only, and names the others in
   a warning; the bipolar
@@ -188,12 +205,15 @@ document also lists differences not decided there.
   The AC form, `.SENS <output> AC ...`, is a parse error, and the `sens`
   command of a `.control` block is not run. Each parameter costs one
   factorization of the circuit's matrix (run on 2026-11-28).
-- **`.MC`, `.PZ`, `.DISTO`, `.PORT`, `.WCASE` and `.OPTIMIZE`
-  are read but not run, each named in a warning;
+- **`.MC` (also `.MONTECARLO`), `.PZ`, `.DISTO`, `.PORT`, `.WCASE` and
+  `.OPTIMIZE` are read but not run, each named in a warning;
   `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` are printed, `.SAVE` limits
   the output files, and `.STEP` runs the first `.STEP` line only (a
   second is named in a warning).** `.TITLE` and unknown
-  directives are ignored with a warning.
+  directives are ignored with a warning. `.PZ` and `.DISTO` are read in
+  forms of their own: ngspice's `.pz in 0 out 0 vol pz` and
+  `.disto dec 10 1k 10k` are parse errors here (run on 2026-12-06 at
+  `60c52d5`).
 - **`.MEASURE` is evaluated in part of its forms.** `DERIV`
   (which ngspice-45.2 rejects too) and
   `GOAL` are named in a warning and not evaluated, and so are the measures
@@ -233,7 +253,8 @@ document also lists differences not decided there.
   read as a `.MEASURE` line and evaluated after its analysis, wherever it
   stands in the block. The values come from the time points of the fixed step: for an RC
   of 1 kΩ and 1 µF the delay of tau ln 2 = 0.693147 ms measures
-  0.692693 ms with a step of 10 µs, where ngspice-45.2 gives 0.6931486 ms.
+  0.693202 ms with a step of 10 µs (`WHEN v(out)=0.5`, at `60c52d5`),
+  where ngspice-45.2 gives 0.6931486 ms.
   `RMS` integrates the squares by the trapezoidal rule over the time
   points, which for a ramp from 0 to 2 V in ten steps gives 1.15758 V
   where the straight line has 1.15470 V (ngspice-45.2, on its own points:
@@ -249,9 +270,10 @@ document also lists differences not decided there.
   `when v(out)=0.4 td=1.5` gives 0.8 V in ngspice-45.2 and fails here
   (run on 2026-11-29).
 - **A `.control` block runs `op`, `dc`, `tran` and `ac` in the program's
-  order, each kind once,** not in the order of the block as ngspice does,
-  and the block's other commands (`noise`, `pz`, `sens`, `plot`, `set` and
-  others) are named in a warning and not run.
+  order, each kind once,** not in the order of the block as ngspice does.
+  `noise`, `pz`, `sens` and the other commands the block does not know are
+  named in a warning and not run; `plot`, `set` and `run` are not run either and
+  are named only in an info message (run on 2026-12-06 at `60c52d5`).
 
 ## Analyses
 
@@ -332,7 +354,7 @@ says otherwise.
 - **The optimizer passes no `CONSTRAINT=` of `.OPTIMIZE` to NLopt.**
   `SLSQP` names them in a warning and searches within the bounds of the
   parameters alone; `COBYLA` and the others do not read them (read in the
-  code at `d1e704e`; not confirmed by a run). `SLSQP` takes the gradient
+  code at `60c52d5`; not confirmed by a run). `SLSQP` takes the gradient
   of the objective by central differences, two more solves of the circuit
   for each parameter at every point of its search, and `max_evaluations`
   counts those solves.
@@ -388,7 +410,7 @@ says otherwise.
   for these two or for the other devices of that test; to check, run one
   whose step fails and compare it with a run of a smaller fixed step.
 - **BSIM3 (`LEVEL` 8 and 49) is a simplified model, not BSIM3v3**
-  (`src/devices/bsim3_core.cpp`, about 450 lines). For TOX = 3 nm,
+  (`src/devices/bsim3_core.cpp`, 387 lines at `60c52d5`). For TOX = 3 nm,
   VTH0 = 0.5 V, U0 = 670 cm²/Vs, VSAT = 8e4 m/s and W/L = 10 µm / 1 µm at
   VD = VG = 1 V it gives 6.230e-4 A, where ngspice-47's BSIM3 gives
   3.151e-4 A (run on 2026-11-15). It takes U0 in cm²/Vs whatever its size,
@@ -519,7 +541,9 @@ says otherwise.
   charges; a gate step through 10 kOhm into 1 pF differs from
   ngspice-45.2 by 1.5 mV at most (run 2026-11-28). The device has no
   noise sources of its own; `RD` and `RS`, which are resistors of the
-  circuit, have their thermal noise.
+  circuit, have their thermal noise. `.OPTIONS VOLTAGE_LIMITING=0` does
+  not turn off the limiting of its gate junctions: the JFET does not
+  take `Device::set_voltage_limiting` (read in the code at `60c52d5`).
 - **The FinFET is a simplified square-law model** (`src/devices/finfet.cpp`).
   Below the threshold its current is β·V<sub>t</sub><sup>2</sup>·exp(…)·(1 −
   exp(−V<sub>DS</sub>/V<sub>t</sub>)), which at the threshold is about
@@ -560,8 +584,9 @@ says otherwise.
   and Apple clang 21.0.0 (no OpenMP) give the same test results.
 - On Ubuntu 24.04 (x86-64), CI builds and tests with GCC 13.3.0 and clang
   18.1.3 (libstdc++), CMake 3.31.6 and SuiteSparse 7.6.1 from
-  `libsuitesparse-dev`. Whether its results now equal those on macOS
-  is not confirmed; CI's test summary shows it.
+  `libsuitesparse-dev`. At `60c52d5` (CI run 47209702151), each compiler
+  passed 1668 of the 1669 tests and skipped one; the nightly job that
+  installs ngspice (run 47457858689, GCC) passed all 1669, as macOS does.
 - On 2026-11-14, the README's steps were followed in a fresh `ubuntu:24.04`
   container on arm64 (Colima on macOS): GCC 13.3.0, CMake 3.28.3, Ninja
   1.11.1, Python 3.12.3, Git 2.43.0 and `libsuitesparse-dev`
@@ -574,26 +599,28 @@ says otherwise.
 
 ## Source code
 
-Counted on 2026-11-21 at commit `9aa304c`, where no other date is given.
+Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
 
 - **Three places read a signal such as `v(out)` or `i(V1)`.**
   `solvers::output_signal` reads it for `.TF`, `.SENS` and `.MEASURE`,
   `print_columns` in `src/main.cpp` for `.PRINT`, and
   `TransientSolver::run_fourier_analysis` for `.FOUR`. They differ:
-  `.MEASURE` takes `v(a,b)`, and `.PRINT TRAN v(a,b)` is left out with
-  the warning `no such node or voltage source` (run on 2026-11-28).
-- **Compiler warnings are counted on Linux only.** With GCC 15.2.0 and
-  with clang 20.1.8 on Linux x86-64, the library and the program build
-  without a warning in kirimaspice's own sources (counted on 2026-11-29;
-  before, GCC gave them at 125 places and clang at 138). With GCC 16.2.0
-  on macOS, where 150 places were counted on 2026-11-21, this is not
-  confirmed: build there and count the `warning:` lines under `src/` and
-  `include/`. The warning flags are set for the library; the tests are
+  `.MEASURE` takes `v(a,b)`; `.PRINT TRAN v(a,b)` is left out with the
+  warning `no such node or voltage source` (run on 2026-11-28), and
+  `.FOUR` gives the error `Node not found for Fourier analysis` for it.
+- **Compiler warnings.** With GCC 15.2.0 and with clang 20.1.8 on Linux
+  x86-64 (counted on 2026-11-29), and with GCC 16.2.0 on macOS arm64, the
+  library and the program build without a warning in kirimaspice's own
+  sources. Before, GCC gave them at 125 places and clang at 138 on Linux,
+  and GCC 16.2.0 at 150 on macOS (2026-11-21). Clang on macOS is not
+  confirmed: build with it and count the `warning:` lines under `src/` and
+  `include/`. The warning flags are set for the library; `src/main.cpp`,
+  the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
 - **Large files.** Five source files have more than 2000 lines:
-  `src/parser/netlist_parser.cpp` (6509), `tests/unit/test_parser.cpp`
-  (4657), `src/devices/bsim4_core.cpp` (3082),
-  `src/circuit/circuit_graph.cpp` (2135) and `tests/unit/test_bsim3.cpp`
-  (2009).
+  `src/parser/netlist_parser.cpp` (7667), `tests/unit/test_parser.cpp`
+  (4552), `src/devices/bsim4_core.cpp` (3146),
+  `src/circuit/circuit_graph.cpp` (2354) and `tests/unit/test_bsim3.cpp`
+  (2005).
 - **Two directories of helpers**, `include/kirimaspice/util/` and
   `include/kirimaspice/utils/`.

@@ -4,6 +4,9 @@
 
 この一覧には、測ったこと、またはコードで読んだことだけを載せています。特に書いていない限り、
 測定は 2026-11-14 に、macOS 27.2（arm64）、GCC 16.2.0、CMake 4.4.4、SuiteSparse 7.6.1 で行いました。
+2026-12-06 に、すべての項目をコミット `60c52d5` に照らして、実行するか、コードとその履歴を読んで確かめました。
+結果が変わらなかった項目は、測ったときの日付とコミットのままにしています。`60c52d5` での実行には、macOS 27.2.1
+（arm64）、GCC 16.2.0、CMake 4.4.4、SuiteSparse 7.7.0 の Release ビルドを使いました。
 
 ## テスト
 
@@ -26,22 +29,27 @@ NPN のテスト用モデルカードを使います。既知の失敗の一覧�
   下記のインバータの参照波形があります。
   `validation/` を読む比較のテスト 20 件は、データの探索先を直すまでスキップされていました。
   それ以後は Linux（x86-64）の clang 20.1.8 と GCC 15.2.0 で実行し、CI run 44613253295 では
-  GCC 13.3.0 と clang 18.1.3 でもすべて合格しました。ほかの環境は未確認です。
-  AC 参照の CSV を書くデッキは `validation/` にあります。`validation/diode_ac_ngspice.csv` と
-  `validation/resistor_mesh_*_dc.csv` を書くデッキはリポジトリにないため、これらの作られ方は
-  未確認です。
+  GCC 13.3.0 と clang 18.1.3 でもすべて合格しました。`60c52d5` では macOS（arm64）でも合格し、CTest は
+  どのテストもスキップしません。Windows は未確認です。
+  AC 参照の CSV を書くデッキは `validation/` にあります。`tests/validation/diode_ac.cir` と
+  `tests/validation/resistor_mesh_*.cir` は ngspice の出力を `.dat` と `.txt` のファイルに書き、
+  `validation/diode_ac_ngspice.csv` と `validation/resistor_mesh_*_dc.csv` には書きません。これらの CSV は、
+  このデッキの ngspice-47 の出力と一致します。ダイオードは 11 の周波数すべてで相対 3·10<sup>−8</sup> 以内、
+  各メッシュの 5 つのノード電圧は、6 桁で書かれた値が 5·10<sup>−7</sup> V 以内です（2026-12-06 に実行）。
+  CSV を書いた版と、その出力から CSV をどう作ったかは未確認です。
 - `BSIM4TemperatureValidationTest.TemperatureSweepValidation` は、
   `scripts/bench/generate_bsim4_temperature_refs.py` が ngspice-45.2 で生成した
-  `tests/validation/bsim4_temperature_refs.json` を読みます。Linux（x86-64）では、実装はこの参照に
+  `tests/validation/bsim4_temperature_refs.json` を読みます。Linux（x86-64）でも、`60c52d5` の macOS でも、実装はこの参照に
   平均 0.09%（Vth）、1.99%（Ids）、1.66%（Vdsat）で一致し、最悪の点は 0.65%、2.41%、2.44% です。
 - `BSIM4ComprehensiveTest.NgspiceComparison` は `ngspice` を実行し、ngspice が入っていなければ
   スキップされます。macOS で Homebrew の ngspice-47 を入れると、実行して合格します。
-- `BSIM4ComprehensiveTest.VdsatBranchSelection` は、`validation/bsim4_vdsat_branch.cir` の
-  参照を読みます。ngspice-45.2 では、このデッキは id = 2.1016 A、vdsat = 0.8418 V を与え、
-  テストは保存した値から 0.08% と 0.45% の差で合格します。
+- `BSIM4ComprehensiveTest.VdsatBranchSelection` は、`validation/bsim4_vdsat_branch.cir` の結果を丸めて
+  テストに保存した 2.10 A と 0.838 V と比べます。ngspice-45.2 では、このデッキは id = 2.1016 A、
+  vdsat = 0.8418 V を与えます。kirimaspice の値は保存した値から 0.08% と 0.45% の差で、テストは合格します
+  （`60c52d5` でも同じです）。
 - `BSIM4Transient.InverterChain_MatchesNgspiceReference` と参照データの生成スクリプトは、
   [同じ回路](validation/bsim4_inv_chain.cir) を Gear 法、1 ps 刻みで 10 ns まで解析します。
-  `6b334da` の macOS での ngspice-47 との最大絶対電圧誤差は、n1 が 2.51 mV、n2 が 2.07 mV、
+  `60c52d5` の macOS での ngspice-47 との最大絶対電圧誤差は、n1 が 2.51 mV、n2 が 2.07 mV、
   n3 が 2.39 mV でした。許容値は各ノードとも 50 mV です。
 - コミット `02261a2` の macOS では、CTest のテストは 1188 件でした。1158 件が合格、22 件がスキップ
   （当時はデータを別のディレクトリで探していた比較のテスト 20 件、`TemperatureSweepValidation`、
@@ -51,8 +59,9 @@ NPN のテスト用モデルカードを使います。既知の失敗の一覧�
   `test_initial_timestep_control` のテストは、`UIC` なしで DC 電源の動作点から始まるので、回路は静止した
   ままで、LTE のコードが何をしても確認は成り立ちます（`63ce9a6` でテストを読みました）。
 - **失敗しえないテストや、確かめることの少ないテストがあります**（`63ce9a6` で読みました）。VDMOS の
-  `LinearRegion` と `SaturationRegion` は電源が固定するノードを読み、MESFET のドレイン電流の値を確かめるのは
-  `LEVEL=2` のもの（`MesfetStatz`）だけで、伝送線路のテストの「ngspice validation」の参照は DC の値です。`bsim4_dc_smoke` は Id が有限で
+  `LinearRegion` と `SaturationRegion` は電源が固定するノードを読みます。ライブラリの Curtice の MESFET の
+  テストは、計算が収束することだけを確かめます（Statz の `LEVEL=1` の電流は、`MesfetStatz` と `MesfetDefaults`
+  で値と比べます。`60c52d5` で読みました）。伝送線路のテストの「ngspice validation」の参照は DC の値です。`bsim4_dc_smoke` は Id が有限で
   あることだけを確かめ、`BSIM4NgspiceCompareTest.IdsVsNgspice_T27C` は誤差 100 % まで合格し（コメントは
   30 % と書いています）、DVT0、DVT1、ETA0、K3 を BSIM4 の既定値でない 0 にしています。BJT の検証の
   プログラムのいくつかは名前と違う領域を確かめるか、5〜21 % を許します。レベル 3 の「Meyer」容量の
@@ -71,11 +80,11 @@ ngspice について書いていることは、それぞれのマニュアルに
   `TIME` を 0、すべての電圧と電流を 0 として一度評価して確かめるので、これが残るのは、その評価が届かない失敗
   （そのときに通らない `? :` の分岐にある、失敗する `.FUNC` など）だけです。
 - **`B` の式の `I(<名前>)` が指せるのは、その `B` 電源と同じ範囲（最上位、または同じサブサーキット）の素子だけです。**
-  サブサーキットのインスタンスの中の素子を、その外から指すことはできません（`I(X1.R1)` はエラーです）。ngspice-45.2 が
-  そこでどうするかは確かめていません（そのような素子を指すネットリストを実行すれば分かります）。プローブのノードは
+  サブサーキットのインスタンスの中の素子を、その外から指すことはできません（`I(X1.R1)` はエラーです）。ngspice-47 も
+  そこで止まります（`unknown controlling source v_x1.r1`。2026-12-06 に実行）。ngspice-45.2 は未確認です。プローブのノードは
   ngspice-45.2 と同じ `<ノード>_vmeas_<k>` で、`<k>` はその範囲でプローブを入れた素子を、式が指した順に数えます。
-  ngspice-45.2 が同じ順に番号を付けるかは確かめていません（2026-11-28 の実行では、2 つのプローブが同じノードに
-  ありました）。
+  ngspice-47 も同じ順に番号を付けます。R1 がノード `a`、R2 がノード `c` にあるとき、`I(R2)*1k + I(R1)*10k` では
+  どちらのプログラムも `c_vmeas_0` と `a_vmeas_1` を作ります（2026-12-06 に実行）。ngspice-45.2 では未確認です。
 - **ダイオードが読むのは `IS`、`N`、`CJO`、`VJ`、`M`、`RS`、`TT`、`BV`、`IBV`、`FC`、`XTI`、`EG`、`TNOM`、`KF`、`AF`
   だけで、ほかは警告で名指しします。バイポーラトランジスタは `CJS`、`XTF`、`VTF`、`ITF`、`PTF`、`XCJC` を
   読みません。レベル 1 の MOSFET には、キャパシタンスとバルクの接合がありません。**
@@ -129,10 +138,12 @@ ngspice について書いていることは、それぞれのマニュアルに
   計算しなかったものとして名指しするので、0 のしきい値 `VTO` も外れます。個数である FinFET の `NFIN` と、
   BSIM3 が一覧に挙げながら設定できない `U0`、`TOX`、`VSAT` も同じです。AC の形式 `.SENS <出力> AC ...` はパースエラーで、`.control` ブロックの
   `sens` のコマンドは実行しません。パラメーター 1 つにつき、回路の行列を 1 回分解します（2026-11-28 に実行）。
-- **`.MC`、`.PZ`、`.DISTO`、`.PORT`、`.WCASE`、`.OPTIMIZE` は読みますが実行せず、
+- **`.MC`（`.MONTECARLO` も）、`.PZ`、`.DISTO`、`.PORT`、`.WCASE`、`.OPTIMIZE` は読みますが実行せず、
   それぞれ警告で名指しします。`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC` は表示し、`.SAVE` は出力のファイルを絞り、
   `.STEP` は最初の `.STEP` の行だけを実行します（2 行目からは警告で名指しします）。**
-  `.TITLE` と知らないディレクティブは、警告を出して無視します。
+  `.TITLE` と知らないディレクティブは、警告を出して無視します。`.PZ` と `.DISTO` は独自の形で読むので、
+  ngspice の `.pz in 0 out 0 vol pz` や `.disto dec 10 1k 10k` は、ここでは構文エラーです（2026-12-06 に
+  `60c52d5` で実行）。
 - **`.MEASURE` は、形式の一部だけを評価します。** `DERIV`（ngspice-45.2 も受け付けません）と `GOAL` は、
   警告で名指しして評価しません。過渡解析、DC スイープ、AC 以外の解析の測定も同じです。`WHEN` の右辺は、
   信号なら読み、信号を含む式は読みません。AC では右辺の信号に成分を書けます（`when vdb(a)=vdb(b)`）。
@@ -158,7 +169,8 @@ ngspice について書いていることは、それぞれのマニュアルに
   ダイオードの点の違いかは確かめていません。確かめるには、2 つのプログラムの raw ファイルを比べます。`.control`
   ブロックの `meas` のコマンドは `.MEASURE` の行として読み、ブロックのどこにあってもその解析の後に評価します。
   値は固定の刻みの時刻の点から求めます。1 kΩ と 1 µF の RC では、
-  tau ln 2 = 0.693147 ms の遅延が、10 µs の刻みで 0.692693 ms になります（ngspice-45.2 は 0.6931486 ms）。
+  tau ln 2 = 0.693147 ms の遅延が、10 µs の刻みで 0.693202 ms になります（`WHEN v(out)=0.5`、`60c52d5` で測定。
+  ngspice-45.2 は 0.6931486 ms）。
   `RMS` は、時刻の点の上で二乗を台形則で積分するので、0 から 2 V までを 10 刻みで上がるランプでは、直線なら
   1.15470 V のところ 1.15758 V になります（ngspice-45.2 は、自分の時刻の点で 1.15491 V）。`FROM`〜`TO` では、
   `MAX`、`MIN`、`AVG` は両端までの波形を取ります。ngspice-45.2 は、1.5 ms で 1 V に届くランプの 1〜1.5 ms の
@@ -168,8 +180,8 @@ ngspice について書いていることは、それぞれのマニュアルに
   同じく、交差を数え始める位置です。ngspice-45.2 は DC では `TD` を見ません。0〜2 V の v(out) = V1/2 で
   `when v(out)=0.4 td=1.5` は、ngspice-45.2 では 0.8 V、ここでは失敗です（2026-11-29 に実行）。
 - **`.control` ブロックは、`op`、`dc`、`tran`、`ac` を、プログラムの順で種類ごとに 1 回実行します。** ngspice のように
-  ブロックの中の順では実行せず、ブロックのほかのコマンド（`noise`、`pz`、`sens`、`plot`、`set` など）は、警告で
-  名指しして実行しません。
+  ブロックの中の順では実行しません。`noise`、`pz`、`sens` など、ブロックが知らないコマンドは、警告で名指しして実行しません。
+  `plot`、`set`、`run` も実行せず、info のメッセージで名指しするだけです（2026-12-06 に `60c52d5` で実行）。
 
 ## 解析
 
@@ -227,7 +239,7 @@ ngspice について書いていることは、それぞれのマニュアルに
   スペクトルはどちらでも各点で √(4kTR) で、このプログラムは解析解の 1.28742e-6 V を出し、ngspice-45.2 は
   1.619906e-6 V を出します（2026-11-28 に実行）。`onoise_total` とスペクトルは一致します。
 - **最適化は、`.OPTIMIZE` の `CONSTRAINT=` を NLopt に渡しません。** `SLSQP` は警告に名前を出し、
-  パラメータの上下限の中だけで探索します。`COBYLA` などは読みません（`d1e704e` でコードを読みました。
+  パラメータの上下限の中だけで探索します。`COBYLA` などは読みません（`60c52d5` でコードを読みました。
   実行しては確かめていません）。`SLSQP` は目的関数の勾配を中心差分で求めるので、探索の 1 点ごとに、
   パラメータ 1 つにつき回路をさらに 2 回解きます。`max_evaluations` はその回数も数えます。
 
@@ -266,7 +278,7 @@ ngspice について書いていることは、それぞれのマニュアルに
   テストのほかの素子でも実行していません。確かめるには、刻みが失敗する過渡解析を実行し、もっと小さい
   固定の刻みでの結果と比べます。
 - **BSIM3（`LEVEL` 8 と 49）は簡略化したモデルで、BSIM3v3 ではありません**（`src/devices/bsim3_core.cpp`、
-  約 450 行）。TOX = 3 nm、VTH0 = 0.5 V、U0 = 670 cm²/Vs、VSAT = 8e4 m/s、W/L = 10 µm / 1 µm、
+  `60c52d5` で 387 行）。TOX = 3 nm、VTH0 = 0.5 V、U0 = 670 cm²/Vs、VSAT = 8e4 m/s、W/L = 10 µm / 1 µm、
   VD = VG = 1 V で 6.230e-4 A になりますが、ngspice-47 の BSIM3 は 3.151e-4 A です（2026-11-15 に実行）。
   U0 は大きさにかかわらず cm²/Vs として読みます。ngspice-47 は 1 以下の U0 を m²/Vs として読みます
   （`u0=0.067` と `u0=670` で同じ電流）。V<sub>DS</sub> < 0 では電流が流れません（逆方向のモードも
@@ -354,7 +366,9 @@ ngspice について書いていることは、それぞれのマニュアルに
 - **JFET は ngspice のレベル 1 から、ドーピングの裾とノイズを除いたものです。** 1 以外の `B` は使いません。容量は、
   ダイオードと同じく、最後に受け入れた点の電圧で評価して積分し、電荷としては扱いません。10 kΩ を通して
   1 pF のゲートに段差を加えると、ngspice-45.2 との差は最大 1.5 mV です（2026-11-28 に実行）。デバイス自身の
-  ノイズ源はありません。`RD` と `RS` は回路の抵抗なので、その熱雑音は入ります。
+  ノイズ源はありません。`RD` と `RS` は回路の抵抗なので、その熱雑音は入ります。`.OPTIONS VOLTAGE_LIMITING=0`
+  でも、ゲートの接合の制限は止まりません。JFET は `Device::set_voltage_limiting` を受け取らないからです
+  （`60c52d5` でコードを読みました）。
 - **FinFET は簡略化した二乗則のモデルです**（`src/devices/finfet.cpp`）。しきい値より下の電流は
   β·V<sub>t</sub><sup>2</sup>·exp(…)·(1 − exp(−V<sub>DS</sub>/V<sub>t</sub>)) で、しきい値では
   ほぼ β·V<sub>t</sub><sup>2</sup> になりますが、その上の二乗則は 0 から始まるので、そこで電流が跳びます
@@ -386,8 +400,9 @@ ngspice について書いていることは、それぞれのマニュアルに
 - macOS（arm64）では、GCC 16.2.0、Homebrew の clang 23.1.4（libc++、OpenMP あり）、Apple clang 21.0.0
   （OpenMP なし）のテストの結果が同じです。
 - Ubuntu 24.04（x86-64）では、CI が GCC 13.3.0 と clang 18.1.3（libstdc++）、CMake 3.31.6、
-  `libsuitesparse-dev` の SuiteSparse 7.6.1 でビルドとテストを行います。結果が今の macOS と同じかは
-  未確認です。CI のテストの要約で分かります。
+  `libsuitesparse-dev` の SuiteSparse 7.6.1 でビルドとテストを行います。`60c52d5`（CI run 47209702151）では、
+  どちらのコンパイラーでも 1669 件のテストのうち 1668 件が合格し、1 件がスキップされました。ngspice を入れる
+  夜間のジョブ（run 47457858689、GCC）は、macOS と同じく 1669 件すべてに合格しました。
 - 2026-11-14 に、arm64 の新しい `ubuntu:24.04` のコンテナ（macOS 上の Colima）で、README の手順どおりに
   行いました。GCC 13.3.0、CMake 3.28.3、Ninja 1.11.1、Python 3.12.3、Git 2.43.0、`libsuitesparse-dev`
   1:7.6.1+dfsg-1build1 で、ビルドでき、登録された 1097 件のテストのうち、1066 件が合格、23 件がスキップ、
@@ -397,18 +412,20 @@ ngspice について書いていることは、それぞれのマニュアルに
 
 ## ソースコード
 
-ほかの日付を書いていないものは、2026-11-21 に、コミット `9aa304c` で数えました。
+ほかの日付を書いていないものは、2026-12-06 に、コミット `60c52d5` で数えました。
 
 - **`v(out)` や `i(V1)` のような信号を読む場所が 3 つあります。** `.TF`、`.SENS`、`.MEASURE` は
   `solvers::output_signal` で、`.PRINT` は `src/main.cpp` の `print_columns` で、`.FOUR` は
   `TransientSolver::run_fourier_analysis` で読みます。読み方が違い、`.MEASURE` は `v(a,b)` を受け付けますが、
-  `.PRINT TRAN v(a,b)` は `no such node or voltage source` の警告を出して外します（2026-11-28 に実行）。
-- **コンパイラの警告は、Linux でしか数えていません。** Linux x86-64 の GCC 15.2.0 と clang 20.1.8 では、
-  ライブラリとプログラムをビルドしても、kirimaspice 自身のソースに警告は出ません（2026-11-29 に数えました。
-  それまでは GCC で 125 か所、clang で 138 か所でした）。2026-11-21 に 150 か所を数えた macOS の
-  GCC 16.2.0 では確かめていません。確かめるには、そこでビルドして、`src/` と `include/` の `warning:` の
-  行を数えます。警告のオプションはライブラリに付けていて、テストには付けていません。
+  `.PRINT TRAN v(a,b)` は `no such node or voltage source` の警告を出して外し（2026-11-28 に実行）、`.FOUR` は
+  `Node not found for Fourier analysis` のエラーを出します。
+- **コンパイラの警告。** Linux x86-64 の GCC 15.2.0 と clang 20.1.8（2026-11-29 に数えました）でも、macOS arm64 の
+  GCC 16.2.0 でも、ライブラリとプログラムをビルドして、kirimaspice 自身のソースに警告は出ません。それまでは、
+  Linux の GCC で 125 か所、clang で 138 か所、macOS の GCC 16.2.0 で 150 か所でした（2026-11-21）。macOS の
+  clang では確かめていません。確かめるには、それでビルドして、`src/` と `include/` の `warning:` の行を数えます。
+  警告のオプションはライブラリに付けていて、`src/main.cpp`、C のインターフェース（`src/solvers/transient_c.cpp`）、
+  テストには付けていません。
 - **大きいファイル。** 2000 行を超えるソースのファイルが 5 つあります。`src/parser/netlist_parser.cpp`
-  （6509 行）、`tests/unit/test_parser.cpp`（4657 行）、`src/devices/bsim4_core.cpp`（3082 行）、
-  `src/circuit/circuit_graph.cpp`（2135 行）、`tests/unit/test_bsim3.cpp`（2009 行）です。
+  （7667 行）、`tests/unit/test_parser.cpp`（4552 行）、`src/devices/bsim4_core.cpp`（3146 行）、
+  `src/circuit/circuit_graph.cpp`（2354 行）、`tests/unit/test_bsim3.cpp`（2005 行）です。
 - **補助のディレクトリが 2 つあります。** `include/kirimaspice/util/` と `include/kirimaspice/utils/` です。

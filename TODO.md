@@ -2,10 +2,11 @@
 
 [日本語](TODO.ja.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Written 2026-11-21** at commit `6004202`. The work still to do, in the
-order recommended. [KNOWN_ISSUES](KNOWN_ISSUES.md) describes each item
-with what was measured; this list says what to do about it. Size: S is a
-day or less, M a few days, L a week or more (estimates, not measured).
+**Written 2026-11-21** at commit `6004202`, and checked against commit
+`60c52d5` on 2026-12-06. The work still to do, in the order recommended.
+[KNOWN_ISSUES](KNOWN_ISSUES.md) describes each item with what was
+measured; this list says what to do about it. Size: S is a day or less, M
+a few days, L a week or more (estimates, not measured).
 Tick an item when its fix is pushed, and remove its entry from
 KNOWN_ISSUES in the same commit.
 
@@ -13,7 +14,7 @@ KNOWN_ISSUES in the same commit.
 
 Small items with a direct effect on netlists written for ngspice.
 
-- [x] **Global parameters in `.IF` and `.ELSEIF`** (S). Since `0faf3b9`,
+- [x] **Global parameters in `.IF` and `.ELSEIF`** (S). Since `aa81d0d`,
   both conditions use the final global `.PARAM` values, including forward definitions.
 - [x] **`.FUNC` in element values** (S). Functions can be called in
   every expression in braces and in `B` expressions, also in subcircuit
@@ -57,12 +58,16 @@ Small items with a direct effect on netlists written for ngspice.
   `.PORT`, `.WCASE` and `.OPTIMIZE`. ngspice-45.2 runs `.PZ` and
   `.DISTO`, and rejects `.MC`, `.WCASE` and `.PORT` as
   unimplemented ([netlist input](KNOWN_ISSUES.md#netlist-input)).
-- [x] **`.NOISE`**, with the spectra and totals of ngspice.
+- [x] **`.NOISE`**, with the spectra and totals of ngspice; `inoise_total`
+  differs where the gain changes with frequency
+  ([analyses](KNOWN_ISSUES.md#analyses)).
 - [x] **`.OP` with `.DC` runs both** (S), the sweep first, as in
   ngspice-45.2's raw file.
 - [x] **Analyses in `.control` blocks** (M): `op`, `dc` (also nested),
-  `tran` and `ac`, read by their directives' parsers; the others are
-  named in a warning.
+  `tran` and `ac`, read by their directives' parsers; `print` and `meas`
+  run too. Of the commands not run, `plot`, `set` and `run` are named in
+  an info message and the others in a warning
+  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 
 ## 2. Analyses
 
@@ -104,8 +109,8 @@ commit.
   `bsim4_dc_smoke`, `BSIM4NgspiceCompareTest.IdsVsNgspice_T27C` (errors up
   to 100 %), the BJT validation programs, the level-3 Meyer tests
   ([tests](KNOWN_ISSUES.md#tests)).
-- [x] **Restore the six diode and BJT tests** (M). `45a7bf2` supplies
-  the project-owned model cards. `91b4def` removes the passing cases from the known-failure list.
+- [x] **Restore the six diode and BJT tests** (M). `1a8a334` supplies
+  the project-owned model cards. `ae9a6a4` removes the passing cases from the known-failure list.
 
 ## 4. Device models
 
@@ -122,7 +127,7 @@ commit.
 - [x] **The diode's remaining parameters** (S): `FC`, `KF`, `AF`, `TNOM`,
   `EG` and `XTI` are read from the card, with the values of ngspice-45.2.
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
-  Implemented in `57a155a` and covered by the inverter-chain regression enabled in `6b334da`.
+  Implemented in `cf89994` and covered by the inverter-chain regression enabled in `2e68dfe`.
 - [ ] **BSIM4 intrinsic capacitance for `CAPMOD=0` and `1`, and source
   and drain junction currents in DC** ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **BSIM4's noise and parameter extractor through the device's
@@ -176,7 +181,8 @@ commit.
   dual, `inductor_companion`, so that the companion of each method is
   written once.
 - [x] **Compiler warnings** (S): none left in kirimaspice's own sources
-  with GCC 15.2.0 and clang 20.1.8 on Linux; macOS is not confirmed
+  with GCC 15.2.0 and clang 20.1.8 on Linux and with GCC 16.2.0 on macOS;
+  clang on macOS is not confirmed
   ([source code](KNOWN_ISSUES.md#source-code)).
 - [x] **Comments in Japanese** to English (S): in `src/`, `include/`,
   `tests/` and `CMakeLists.txt`.
