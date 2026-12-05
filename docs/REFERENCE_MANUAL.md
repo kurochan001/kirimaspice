@@ -10,7 +10,10 @@ output files of the program `kirimaspice`. It was written on
 the build of commit `2826a81` (macOS 27.2, arm64, GCC 16.2.0, `kirimaspice
 0.0.0`); the entries corrected then were checked by running that build.
 The entries that the fixes up to commit `9bc2043` changed were updated
-on the same day.
+on the same day. On **2026-12-06** the whole manual was reviewed again
+against the code and the build of commit `60c52d5` (macOS 27.2.1, arm64,
+GCC 16.2.0, `kirimaspice 0.0.0`); the entries corrected then were checked
+by running that build, and by running ngspice-47 where they name it.
 Where an entry was read in the code but not run, it says so. For a guided first run, use
 the [User Manual](USER_MANUAL.md); for what is wrong or missing, see
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
@@ -72,7 +75,7 @@ the SuperLU_DIST backend of the library is a placeholder.
 | --- | --- |
 | 0 | the requested analyses finished, or `--help` or `--version` |
 | 1 | an analysis failed (also the operating point of a netlist without analysis lines) |
-| 2 | an error of the command line or the input: no netlist, a second netlist, an unknown option or one without its value, a rejected option value such as a non-numeric `--wav-sample-rate` or an unknown `--log-level`, a file that cannot be read, a parse error, an error in building the circuit, an output file that cannot be written |
+| 2 | an error of the command line or the input: no netlist, a second netlist, an unknown option or one without its value, a rejected option value such as a non-numeric `--wav-sample-rate` or an unknown `--log-level`, a file that cannot be read, a parse error, an error in building the circuit (also an `A` element, which needs a mixed-signal session), an output file that cannot be written |
 | 3 | an internal error: an exception while an analysis runs, or one not derived from `std::exception` |
 | other | the program was stopped by a signal |
 
@@ -110,8 +113,9 @@ alike.
   file's directory when the library is there, and otherwise, as one named
   in the netlist, relative to the netlist's directory. `.LIB <file>`
   without a section inserts the whole file; an
-  `.INCLUDE` inside a `.LIB` section is not inserted, and is named in the
-  warning `unknown directive .INCLUDE is ignored`.
+  `.INCLUDE` inside a `.LIB` section is not inserted, and the warning
+  `unknown directive <directive> is ignored` names it as written
+  (`.include`).
 - The first line is the title, also when it is empty, as in ngspice-47.
 - A line whose first non-blank character is `*` is a comment. `;` starts a
   comment that runs to the end of the line. There is no other comment
@@ -179,9 +183,9 @@ group is one token even if it contains spaces, and one that follows `=`
 stays in the same token, so `IS={ISAT}` and `IS={a * 2}` are each one
 parameter, on a `.MODEL` line too. The arguments of a source waveform may
 have spaces inside braces. A `.PARAM` value without braces is a number
-or, failing that, an expression (`.param r = 2*1000` gives 2000, as in
-ngspice-47); scale factors are not accepted in such an expression either
-(`.param r = 2*1k` is an error).
+or, failing that, an expression, whose numbers take scale factors as in
+braces: `.param r = 2*1000` and `.param r = 2*1k` both give 2000, as in
+ngspice-47 (run 2026-12-06).
 
 ## Elements
 
@@ -215,6 +219,7 @@ are the same element, and a second is an error.
 | Lossless line | `T<name> <a+> <a-> <b+> <b-> Z0=<v> TD=<v>` | both required and positive; `ZO` is accepted for `Z0`; the transient takes no step longer than `TD` |
 | Lossy line | `O<name> <a+> <a-> <b+> <b-> R=<v> L=<v> C=<v> G=<v> TD=<v>` | per unit length; `TD`, `L` and `C` above 0; the length is `TD`/√(`L`·`C`); DC and AC use the line's exact two-port; the transient takes up to 16 sections of the lossless line with their loss lumped at their ends, and no step longer than a section's delay ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | Subcircuit instance | `X<name> <nodes...> <subckt> [NAME=<v> ...]` |
+| Mixed-signal bridge | `A<name> [<inputs>] [<outputs>] <model>` | `<model>` is an `ADC_BRIDGE` card (nodes in, digital names out) or a `DAC_BRIDGE` card (digital names in, nodes out); the two lists, in brackets, are of equal length and pair in order; the card's parameters are in [NETLIST_CONVENTIONS.md](spec/NETLIST_CONVENTIONS.md#6-mixed-signal-boundary-elements). Only a mixed-signal session of the library simulates it ([MIXED_SIGNAL.md](MIXED_SIGNAL.md)): the program stops with `<name> requires a mixed-signal session` and exit code 2 |
 
 In the `POLY` form, as in SPICE, the output is a polynomial of the `<n>`
 controls x1 ... xn (the voltages of the node pairs of `E` and `G`, written
@@ -316,14 +321,14 @@ method and AC take the derivatives of the expression by central differences.
 ### Parameters of the simpler devices
 
 These are the parameters the parser reads; any other parameter in the
-element line or the `.MODEL` card of `D`, `Q`, `Z` and level-1 `M` is not
+element line or the `.MODEL` card of `D`, `Q`, `Z`, `J` and level-1 `M` is not
 used and is named in a warning: a card's once per card, an element line's
 at that line. An instance parameter overrides the model's.
 
 | Element | Parameters (default) |
 | --- | --- |
 | `D` | `IS` (1e-14 A), `N` (1), `CJO` or `CJ0` (0), `VJ` or `PB` (1 V), `M` or `MJ` (0.5), `RS` (0 Ω), `TT` (0 s), `BV` (none), `IBV` (1 mA), the defaults of ngspice-47; `FC` (0.5, below 1), `XTI` (3), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), the defaults of ngspice-45.2 (run 2026-11-29); `IS` and `N` also on the element line; other names, on the card or the line, are named in a warning and not used |
-| `Q` | `IS` (1e-16 A, as in ngspice-45.2), `BF` (100), `NF` or `N` on the instance (1), `BR` (1), `NR` (1), `VAF` or `VA` (∞), `VAR` or `VB` (∞), `IKF` or `IK` (∞), `IKR` (∞), `RB`, `RBM`, `IRB` (0), `RE`, `RC` (0 Ω), `ISE` (0), `NE` (1.5), `ISC` (0), `NC` (2), `CJE` (0), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33), `CJC` (0), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33), `FC` (0.5; one above 0.9999 is taken as 0.9999 with a warning, as in ngspice-45.2), `TF`, `TR` (0), `XTI` (3), `XTB` (0), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), `FF` (1); the card first, then the element line |
+| `Q` | `IS` (1e-16 A, as in ngspice-45.2), `BF` (100), `NF` or `N` (1), `BR` (1), `NR` (1), `VAF` or `VA` (∞), `VAR` or `VB` (∞), `IKF` or `IK` (∞), `IKR` (∞), `RB`, `RBM`, `IRB` (0), `RE`, `RC` (0 Ω), `ISE` (0), `NE` (1.5), `ISC` (0), `NC` (2), `CJE` (0), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33), `CJC` (0), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33), `FC` (0.5; one above 0.9999 is taken as 0.9999 with a warning, as in ngspice-45.2), `TF`, `TR` (0), `XTI` (3), `XTB` (0), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), `FF` (1); the card first, then the element line |
 | `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; the gate capacitance of `TOX` is not built, which a warning says; other names, on the card or the line (`M=` among them), are named in a warning. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
 | `J` | `NJF` or `PJF`, ngspice's level 1 (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` = 1 only; the others are named in a warning and not used ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | `Z` | `LEVEL`/`MODEL` (1, the default and the only level, as ngspice-47's: Statz, β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>) below V<sub>DS</sub> = 3/α; another `LEVEL` is an error; [known issues](../KNOWN_ISSUES.md#device-models)), `BETA` (0.0025), `VTO` (−2 V; +2 V when the element line says `PMF` or the card is a `PMF` card, with the device's sign, where ngspice-45.2 reads a `PMF` card's `VTO` in the N-channel frame and shows −2 V; [known issues](../KNOWN_ISSUES.md#device-models)), `LAMBDA` (0), `ALPHA` (2), `B` (0.3), `CGS`, `CGD` (0), the defaults of ngspice-45.2, `CDS` (0), `KF`, `AF`, `EF`, `TNOM` (27 °C) |
@@ -366,8 +371,8 @@ at that line. An instance parameter overrides the model's.
   potentials and capacitances do not change
   ([known issues](../KNOWN_ISSUES.md#netlist-input)).
 - `S` and `Y` take parameters only on the element line: `.MODEL` has no
-  SCR or TRIAC type, and a model name on their line that is not defined
-  before them is ignored without a message.
+  SCR or TRIAC type, so a model name on their line is an error
+  (`Undefined SCR model`, `Undefined TRIAC model`).
 - With three terminals, `M` ties the bulk to the source. The parser treats
   a line as four-terminal when its sixth token starts with `NMOS` or
   `PMOS` or names a model of the netlist.
@@ -380,7 +385,8 @@ at that line. An instance parameter overrides the model's.
 ```
 
 - `<type>` is `NPN`, `PNP`, `D` (or `DIODE`), `NMOS`, `PMOS`, `NMF`,
-  `PMF`, `NJF` or `PJF`, in any case. Any other type is an error.
+  `PMF`, `NJF` or `PJF`, or, for `A` elements, `ADC_BRIDGE` or
+  `DAC_BRIDGE`, in any case. Any other type is an error.
 - Parameter names are not case-sensitive; `NAME = value` with spaces is
   accepted; values may be expressions in braces.
 - `TNOM`, on a card or an element line, is in °C, as in SPICE, for every
@@ -397,11 +403,12 @@ at that line. An instance parameter overrides the model's.
   top level is seen everywhere. Of two `.MODEL` lines of a name in one
   scope, in any case, the first is used and the second is named in a
   warning, as in ngspice-47.
-- A `.MODEL` line applies to the whole netlist: a `D`, `Q`, `M` or `Z`
-  element may come before its model. An element whose model is not
+- A `.MODEL` line applies to the whole netlist: a `D`, `Q`, `M`, `Z`, `J`
+  or `A` element may come before its model. An element whose model is not
   defined anywhere is an error
   (`Undefined diode model`, `Undefined BJT model`, `Undefined MESFET
-  model`, `Undefined MOSFET model`), given at the element's line. The
+  model`, `Undefined MOSFET model`, `Undefined JFET model`, `Undefined
+  bridge model`), given at the element's line. The
   words `NPN`, `PNP`, `NMOS`, `PMOS`, `NMF` and `PMF` on an element line
   name a card when the netlist has one of that name where the line can
   see it, before or after the line, as in ngspice-45.2; without such a
@@ -428,7 +435,7 @@ At levels 3, 8/49 and 12, other names on the element line, `AD`, `AS`,
 `PD`, `PS`, `NRD`, `NRS` and `M` among them, are named in a warning and
 not used.
 
-The parameter names of levels 3, 9, 8/49 and 14/54 follow the respective
+The parameter names of levels 3, 8/49 and 14/54 follow the respective
 Berkeley model manuals. Level 3 computes SPICE's level 3 equations with
 TOX, NSUB, NSS, TPG, XJ, LD, WD, VTO, PHI, GAMMA, UO, KP, THETA, VMAX,
 ETA, KAPPA, DELTA and NFS; PHI, GAMMA and VTO that the card does not give
@@ -523,10 +530,10 @@ parser stores it, but the program does not use it (the library can).
 | `.AC` | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | used; `DEC`, `OCT`: from `<fstart>` up by a fixed ratio while at most `<fstop>` + ratio × `<fstop>` × `RELTOL`, as ngspice-47: `OCT` by 2<sup>1/n</sup>; `DEC` by 10<sup>1/n</sup> when `<fstop>` is less than a decade above `<fstart>` (`.AC DEC 3 10 50` gives 10, 21.54, 46.42 Hz), and otherwise by the ratio that reaches `<fstop>` in floor(`<n>` × the number of decades) steps (`.AC DEC 2 1 50` gives 1, 3.684, 13.57, 50 Hz); `LIN`: `<n>` points in all, both ends included ([known issues](../KNOWN_ISSUES.md#analyses)); `<n>` is a whole number of at least 1, and another is an error |
 | `.TEMP` | `.TEMP <t1> [<t2> ...]` (°C) | used; one value is `.OPTIONS TEMP=<t1>` (as in ngspice-47, which takes one value only); with several, every analysis runs at each value (see [below](#how-the-program-chooses-analyses)) |
 | `.OPTIONS`, `.OPTION` | `.OPTIONS <name>=<value> ...` | used; see [Options](#options) |
-| `.IC` | `.IC V(<node>)=<value> ...` | used by a transient: with `UIC` it starts from these values, without `UIC` its operating point holds the nodes at them; `V` must be upper case |
-| `.NODESET` | `.NODESET V(<node>)=<value> ...` | used as in SPICE: the operating point is first solved with these nodes held at their values, then the hold is released and the solve goes on from there (with source or gmin stepping or continuation, the values are only the initial guess); `V` must be upper case |
+| `.IC` | `.IC V(<node>)=<value> ...` | used by a transient: with `UIC` it starts from these values, without `UIC` its operating point holds the nodes at them; `V` in either case |
+| `.NODESET` | `.NODESET V(<node>)=<value> ...` | used as in SPICE: the operating point is first solved with these nodes held at their values, then the hold is released and the solve goes on from there (with source or gmin stepping or continuation, the values are only the initial guess); `V` in either case |
 | `.PARAM` | `.PARAM <name>=<value> ...` | used; the global lines are read before every other line, as in ngspice-47: an element may use a parameter defined after it, of two definitions of a name the last is used, and an expression takes the other parameters' final values; a definition that cannot be solved is an error |
-| `.FUNC` | `.FUNC <name>(<a>[,<b>[,<c>]]) {<expr>}` | used in every expression in braces and in `B` expressions, wherever the line is; up to three arguments; the body sees its arguments, ExprTk's constants and `e`, the parameters where it is called (in a subcircuit the instance's) and the other functions, as in ngspice-45.2; an argument hides a parameter of its name; a function that calls itself is an error (more than 100 nested calls) |
+| `.FUNC` | `.FUNC <name>(<a>[,<b>[,<c>]]) {<expr>}` | used in every expression in braces and in `B` expressions, wherever the line is; one to three arguments (a function with none or more than three is named in a warning and not defined); the body sees its arguments, ExprTk's constants and `e`, the parameters where it is called (in a subcircuit the instance's) and the other functions, as in ngspice-45.2; an argument hides a parameter of its name; a function that calls itself is an error (more than 100 nested calls) |
 | `.MODEL` | see [Models](#models) | used |
 | `.SUBCKT` / `.ENDS` | `.SUBCKT <name> <pins...> [PARAMS:] [NAME=<default> ...]` | used; no nesting of definitions; `PARAMS:` is optional, on `X` lines too; a `.SUBCKT` without `.ENDS` is an error |
 | `.GLOBAL` | `.GLOBAL <node> ...` | used in subcircuit expansion |
@@ -534,14 +541,14 @@ parser stores it, but the program does not use it (the library can).
 | `.LIB` / `.ENDL` | `.LIB <file> [<section>]` | used; without a section, the whole file |
 | `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<expr>)` or `.IF(<expr>)`; `.ELSEIF` for `.ELIF` | conditions use the final global `.PARAM` values. A condition that cannot be evaluated is a parse error. Use `.ELSEIF` for ngspice-47 compatibility |
 | `.END` | `.END` | ignored; lines after it are read, as in ngspice-47 |
-| `.PRINT`, `.SAVE` | `.PRINT DC\|TRAN\|AC <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` used: their signals are the table of their analysis on standard output (below); `.SAVE` used: the raw files (ASCII and binary) and the SSF file hold only its signals (`v(<node>)`, `i(<source>)` or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV file is not changed |
-| `.FOUR` | `.FOUR <frequency> <signal> ...`, each `v(<node>)` or `i(<source>)` | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it |
-| `.STEP` | `.STEP [DEC\|OCT] PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | used: every analysis runs once per value, the netlist read again with the parameter given that value; the first `.STEP` line only, a second named in a warning (below) |
-| `.TF` | `.TF v(<node>[,<node>])\|i(<voltage source>) <source>` | used: at the operating point, the small-signal DC gain from the source (an independent voltage or current source) to the output, the input resistance seen by the source and the output resistance at the output, as ngspice-45.2 gives them; printed under `=== Transfer Function ===` after the operating point; for a current output, the gain is the source's branch current (into its + terminal) and the output resistance 1e20, as ngspice-45.2 prints it; a gain or a resistance that is not finite (`inf` or `nan`, for a gain beyond the range of a number) fails the analysis with exit code 1, where ngspice-45.2 prints `inf` or `nan` |
-| `.SENS` | `.SENS <output> [<output> ...]`, each `v(<node>[,<node>])` or `i(<voltage source>)` | used: at the operating point, the derivative of each output by each parameter a device exposes and by the value of each independent source (`DC`), from the circuit linearized there; printed under `=== Sensitivity of <output> ===` as the output's value and one row per parameter (element, parameter, value, sensitivity, and the normalized sensitivity (d output / output) / (d P / P)), the largest normalized sensitivity first. A parameter whose value is 0, or of which the device takes no stepped value (a count such as `NFIN`), has no row and is named in a line `Not computed (...)`. ngspice-45.2 takes one output, gives the same derivatives (`r1`, `v1`, `d1:is`) and prints nothing in batch mode; its AC form is an error here (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
-| `.MC`, `.PZ`, `.DISTO`, `.PORT`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning |
-| `.CONTROL` / `.ENDC` | | taken out and run by the parser; its `op`, `dc`, `tran` and `ac` commands ask for their analyses ([below](#how-the-program-chooses-analyses)), and its other commands are named in a warning (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
-| `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref) and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC; the points per summary are not used |
+| `.PRINT`, `.SAVE` | `.PRINT DC\|TRAN\|AC <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` used: their signals are the table of their analysis on standard output (below); a `.PRINT` of another analysis (`OP`, `NOISE`) is named in a warning and ignored; `.SAVE` used: the raw files (ASCII and binary) and the SSF file hold only its signals (`v(<node>)`, `i(<source>)` or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed |
+| `.FOUR`, `.FOURIER` | `.FOUR <frequency> <signal> ...`, each `v(<node>)` or `i(<source>)` | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it |
+| `.STEP` | `.STEP [DEC\|OCT] PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | used: every analysis runs once per value, the netlist read again with the parameter given that value; the parameter needs no `.PARAM` line, since an element, a `.PARAM` or an `.IF` may take it from the `.STEP` line alone; the first `.STEP` line only, a second named in a warning (below) |
+| `.TF` | `.TF v(<node>[,<node>])\|i(<voltage source>) <source>`, `v` and `i` in either case | used: at the operating point, the small-signal DC gain from the source (an independent voltage or current source) to the output, the input resistance seen by the source and the output resistance at the output, as ngspice-45.2 gives them; printed under `=== Transfer Function ===` after the operating point; for a current output, the gain is the source's branch current (into its + terminal) and the output resistance 1e20, as ngspice-45.2 prints it; a gain or a resistance that is not finite (`inf` or `nan`, for a gain beyond the range of a number) fails the analysis with exit code 1, where ngspice-45.2 prints `inf` or `nan` |
+| `.SENS`, `.SENSITIVITY` | `.SENS <output> [<output> ...]`, each `v(<node>[,<node>])` or `i(<voltage source>)` | used: at the operating point, the derivative of each output by each parameter a device exposes and by the value of each independent source (`DC`), from the circuit linearized there; printed under `=== Sensitivity of <output> ===` as the output's value and one row per parameter (element, parameter, value, sensitivity, and the normalized sensitivity (d output / output) / (d P / P)), the largest normalized sensitivity first. A parameter whose value is 0, or of which the device takes no stepped value (a count such as `NFIN`), has no row and is named in a line `Not computed (...)`. ngspice-45.2 takes one output, gives the same derivatives (`r1`, `v1`, `d1:is`) and prints nothing in batch mode; its AC form is an error here (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
+| `.MC`, `.MONTECARLO`, `.PZ`, `.DISTO`, `.PORT`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning; a line that the parser cannot read (`.MC 10 OP`) is a parse error |
+| `.CONTROL` / `.ENDC` | | taken out and run by the parser; its `op`, `dc`, `tran` and `ac` commands ask for their analyses, `print` adds to the `.PRINT` tables and `meas` is read as `.MEASURE` ([below](#how-the-program-chooses-analyses)); its other commands are not run (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
+| `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref), either node of which may be ground, and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; a gain below 1e-10 is taken as 1e-10, so that the input-referred noise stays finite where the gain is 0, as ngspice-47 gives it (run 2026-12-06); then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC; the points per summary are not used |
 | `.MEASURE`, `.MEAS` | `.MEASURE TRAN\|DC\|AC <name> <measure>`, with `<t>` a time, a value of the swept source or a frequency, and `<measure>` one of: `TRIG <signal> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <signal> VAL=<v> ...` (either side may be `AT=<t>`); `FIND <signal> AT=<t>`; `FIND <signal> WHEN <signal>=<v> ...`; `WHEN <signal>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`, where `<v>` may be a second signal; `MAX\|MIN\|PP\|AVG\|RMS\|INTEG <signal> [FROM=<t>] [TO=<t>]`; `PARAM=<expression>` | used after its analysis: each measure is printed under `=== Measurements for Transient Analysis ===` (or `DC`, `AC`) as `<name> = <value>`, followed by `targ=` and `trig=`, `at=` or `from=` and `to=`, as ngspice-45.2 prints them. A signal is `v(<node>)`, `v(<node>,<node>)` or `i(<voltage source>)`, and a value a number, a parameter or an expression of parameters (`VAL={half}`, `AT='tmid'`, `AT=tmid`). In AC the letters after `v` or `i` name a part, as for `.PRINT AC` (`vdb`, `vm`, `vp` in radians, `vr`, `vi`), and `v(<node>)` alone is the real part, as in ngspice-45.2. Between two points of the analysis a waveform is the straight line through them; a crossing on `TD`, `FROM` or `TO` counts; `WHEN <signal>=<signal>` is where the two cross, with `RISE` and `FALL` those of the left signal less the right one (in AC the right side takes the parts too, `vdb(a)=vdb(b)`; an expression that holds a signal is not read); `TRIG`/`TARG` gives the target less the trigger (negative when the target comes first); `MAX`, `MIN` and `PP` count the ends of `FROM`..`TO`, and `at=` is the last x of an extreme the waveform has more than once; `AVG`, `RMS` and `INTEG` integrate by the trapezoidal rule. A measure that cannot be evaluated (no such crossing, a time outside the run, an unknown signal) is printed as `<name> failed: <reason>`, the others are printed, and the exit code stays 0, as in ngspice-45.2. A DC sweep whose values fall is measured on its points in their order: `RISE` and `FALL` are those of the points as swept, `TRIG`/`TARG` and `INTEG` come out negative, `FROM` and `TO` name the two ends of an interval in either order, and `TD` is where the count of crossings starts on the way down. A nested sweep is measured once for each value of its outer source, on the inner sweep of the first source at that value, each group printed under `<outer source> = <value>:`, and a `PARAM` names the measures of its own group. `PARAM=<expression>` (in quotes, in braces or bare) is an expression of the measures of its analysis, the global parameters and the `.FUNC` functions, evaluated after the other measures in the order of the netlist, as in ngspice-45.2: it may name a measure that stands after it and a `PARAM` before it, a measure hides a parameter of its name, and it fails when it names a measure that failed, a `PARAM` after it or a measure of another analysis. A line of another analysis (`SP`, `NOISE`) or of another form (`DERIV`, `GOAL`) is named in a warning and not evaluated, and so is a measure in a netlist without its analysis. The `meas` command of a `.control` block is read as this directive (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
 | `.TITLE`, others | | ignored; each name in one warning |
 
@@ -556,10 +563,14 @@ parser stores it, but the program does not use it (the library can).
   program's order below, each kind once, not in the order of the block.
   The block's `print` adds its signals to the `.PRINT` table of the
   analysis named first (`print tran v(b)`), else of the last analysis
-  command before it, else of every analysis, and the output files keep
+  command before it (none after `op`, which has no table), else of every
+  analysis, and the output files keep
   every signal, as in ngspice-45.2; its `meas` is read as a `.MEASURE`
-  line; the block's other commands, such as
-  `noise`, `pz` and `plot`, are named in a warning and not run. An analysis line counts as every other directive
+  line. Its `let`, `echo`, `alter`, `if`, `foreach`, `while` and `repeat`
+  are carried out as the block is read, after the netlist's elements and
+  before any analysis; `run`, `plot`, `set` and `quit` are named at the
+  `info` level, and the other commands, such as `noise`, `pz`, `sens` and
+  `tf`, in a warning, and none of these is run. An analysis line counts as every other directive
   does: joined to its `+` continuation lines, in the text of `.INCLUDE`
   and `.LIB` files, in the branch of `.IF` that is taken; a comment never
   counts, and `.OPTIONS` is no analysis line. With both `.OP` and `.DC`,
@@ -606,8 +617,11 @@ sensitivity, transient, AC, noise. What each run prints and writes:
 ## Options
 
 Each option is `<name>=<value>`; names are not case-sensitive. A value is a
-plain number (no scale suffix) unless the table says otherwise. A malformed
-or unknown option gives a warning and is ignored.
+number, read as an element value is, with a scale factor and a unit
+(`RELTOL=10m` is 0.01, `ITL1=1k` is 1000, as ngspice-45.2 reads them),
+unless the table gives names; an iteration limit, a count or a switch
+takes a whole number. A malformed or unknown option, a value that is not a
+number and a fraction for a whole number give a warning and are ignored.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -639,7 +653,7 @@ or unknown option gives a warning and is ignored.
 | `CONTINUATION_STEPS`, `CONTINUATION_START` | 8, 0.05 | its steps and starting value |
 | `PSEUDO_TRANSIENT` | 0 | 1 turns the pseudo-transient on |
 | `PSEUDO_DT`, `PSEUDO_STEPS`, `PSEUDO_CAP` | 1e-9, 30, 1e-12 | its step, count and capacitance |
-| `VOLTAGE_LIMITING` | 1 | junction voltage limiting; 0 turns it off |
+| `VOLTAGE_LIMITING` | 1 | junction voltage limiting; 0 turns it off, except in the JFET ([known issues](../KNOWN_ISSUES.md#device-models)) |
 
 The options marked "no effect in the program" act only on the adaptive
 time step, which the program does not use: its transient steps by the
@@ -672,13 +686,24 @@ results are:
   with a `Frequency (Hz)` column; `v(<node>)` and `i(<source>)` give two
   columns, `_real` and `_imag`, as the AC CSV file names them, and `vr`,
   `vi`, `vm`, `vp` (radians), `vdb` and `ir`, `ii`, `im`, `ip`, `idb` one
-  each, as ngspice-45.2 takes them. Without it, nothing.
+  each, as ngspice-45.2 takes them. Without it, nothing;
+- transfer function, sensitivity and the measures of `.MEASURE`: under
+  the headings that the [directive table](#directives) gives;
+- noise: `=== Noise Analysis ===`, then a tab-separated table with the
+  columns `Frequency (Hz)`, `onoise (V/sqrt(Hz))` and `inoise`, in
+  V/sqrt(Hz) for a voltage source and A/sqrt(Hz) for a current source,
+  then the lines `onoise_total = <value> V` and `inoise_total = <value>
+  V` (or `A`).
 
 With `.STEP`, each step's results follow a line `=== Step <name> =
 <value> ===`, its plots are added to the raw files, and its SSF, WAV and
 AC CSV files carry `_<name>_<value>` before their extension
 (`out_rl_1000.ssf`); under `.TEMP` as well, the steps are the outer loop
-(`out_rl_1000_27C.ssf`). ngspice has no `.STEP`; this follows the `.TEMP`
+(`out_rl_1000_27C.ssf`). `<name>` is written as on the `.STEP` line, and
+`<value>`, as the temperatures of `.TEMP`, in the form of C's `%g` with
+six significant digits, or with as many more as it takes to give the
+value exactly (`0.1234567`, `1e+06`), so that two values never share a
+name. ngspice has no `.STEP`; this follows the `.TEMP`
 runs.
 
 Under a `.TEMP` list of several values, each run's results follow a line
@@ -698,7 +723,8 @@ and `Variables`, followed by `Values`.
 
 The names of nodes and sources are in lower case, as ngspice-47 writes
 them (`v(out)`, `i(v1)`); a sweep variable keeps the source's name as
-written (`V1`). Ground (the node `0`) is not a variable. Each analysis run appends one plot
+written (`V1`). Ground (the node `0`) is not a variable. With `.SAVE`,
+the nodes and sources are those it names. Each analysis run appends one plot
 to the same file. Each point holds one value per variable, the first on the
 line with the point index.
 
@@ -721,7 +747,7 @@ A binary file with a fixed header (`SSF`), a list of `key=value` metadata
 (`file.format`, `file.version` 4.3, `file.generator`, `file.analysis`,
 `file.timestamp`, `axis.0.*`, and `signal.<n>.name`, `.node` or
 `.device`, `.quantity`, `.unit`; the signals are `v(<node>)` of every node
-but ground, then `i(<source>)`), and data
+but ground, then `i(<source>)`, or with `.SAVE` those it names), and data
 blocks compressed with zstd. Its specification is not
 published in this repository; the writer is `src/output/ssf_writer.cpp`.
 
@@ -729,7 +755,8 @@ published in this repository; the writer is `src/output/ssf_writer.cpp`.
 
 The file `<base>_ac.csv`, where `<base>` is the `-o` path, or the netlist
 path, without the extension of its last component (`_ac_<t>C.csv` under a
-`.TEMP` list). Lines that start with `#` give
+`.TEMP` list, `_ac_<name>_<value>.csv` under `.STEP`, and
+`_ac_<name>_<value>_<t>C.csv` under both). Lines that start with `#` give
 `AC Analysis Result`, the title, date, simulator, analysis type, number of
 points and nodes, frequency range, status, number of linear solves and
 time. Then a header and one row per
@@ -768,6 +795,14 @@ this). The library and its headers are not installed: they need fmt,
 spdlog, Boost, KLU and OpenMP, which are not installed with them, and no
 package configuration describes the library yet.
 
+The build also makes `kirimaspice_c`, a shared library with the C
+interface of the library's transient session, which a mixed-signal host
+drives ([MIXED_SIGNAL.md](MIXED_SIGNAL.md)).
+`cmake --install build --component transient-api` installs it to `lib/`
+under the prefix, with its header `include/kirimaspice/transient.h`; at
+run time the loader must find it and KLU
+([User Manual](USER_MANUAL.md#embed-a-transient-session)).
+
 ## Source files
 
 - The command line: `src/main.cpp`.
@@ -776,3 +811,5 @@ package configuration describes the library yet.
   `SimulationConfig` in `include/kirimaspice/core/types.hpp`.
 - Subcircuit expansion: `src/circuit/circuit_graph.cpp`.
 - Output writers: `src/output/`.
+- The transient session and its C interface: `src/solvers/transient_session.cpp`,
+  `src/solvers/transient_c.cpp` and `include/kirimaspice/transient.h`.
