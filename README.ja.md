@@ -83,6 +83,57 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 電圧源と電流源には DC 値、AC 入力のほか、`PULSE`、`SIN`、`EXP`、`PWL`、`SFFM` の
 波形を指定できます。線形ソルバーは SuiteSparse の KLU です。
 
+## ほかの SPICE シミュレータとの比較
+
+無料で使える SPICE シミュレータと kirimaspice を並べました。有償の商用製品は含めていません。
+ほかのプログラムの項目は、2026-12-06 に表の下の出典で確認しました。「未確認」は確認していない項目で、
+各プログラムの文書で確かめられます。
+
+| | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 開発元 | The kirimaspice Authors | ngspice の開発者 | Sandia National Laboratories | Analog Devices（当初は Linear Technology） | Qorvo | UC Berkeley | UC Berkeley |
+| 開始 | 2026 年 | 1999 年 | 1999 年。オープンソースは 6.0（2013 年）から | 1999 年 | 2023 年 | 1989 年 | 1975 年 |
+| 最新のリリース | まだない | 47（2026 年 8 月） | 7.10（2025 年） | 26.1.1（Windows x64）、26.0.2（macOS） | 未確認 | 3f5（1993 年） | 2G6（1983 年） |
+| 開発 | 継続中（初期段階） | 継続中 | 継続中 | 継続中 | 継続中 | 3f5 の後のリリースはない | 終了。2G6 が FORTRAN 版の最後 |
+| 言語 | C++23 | C | C++ | 未確認 | 未確認 | C | FORTRAN |
+| ライセンス | Apache-2.0 WITH LLVM-exception | 修正 BSD（一部のファイルは異なる） | GPL-3.0-or-later | フリーウェア（ソース非公開） | フリーウェア（ソース非公開）。商用利用も無料 | BSD（現在） | パブリックドメイン |
+| OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX ワークステーション | 未確認 |
+| 使い方 | コマンドライン（バッチ）。過渡解析のセッションを動かす C と C++ の API。Python のツール | コマンドライン（対話とバッチ）。共有ライブラリ | コマンドライン。C と Python のインターフェース | 回路図エディタと波形ビューア | 回路図エディタと波形ビューア | コマンドラインと X Window のプロット | テキストのネットリストを読み、ラインプリンタ用のリストを出力 |
+| デジタル・アナログ混在 | kirimasim と、C API と VPI プラグインでつなぐ | XSPICE のデジタルモデル。`d_cosim` で Verilog や VHDL | Python か VPI で連携 | 理想論理ゲート（`A` デバイス） | Verilog と C++ のブロック | 未確認 | 未確認 |
+| テスト | CTest 1669 件。`60c52d5` ですべて合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
+| ソースからのビルド | CMake と Ninja | `configure` と `make` | CMake（Autotools は 7.10 で非推奨） | ソースなし（インストーラ） | ソースなし（インストーラ） | 未確認 | 未確認 |
+| 主な用途 | kirimasim とのデジタル・アナログ混在。ソルバーを順に追う文書 | 汎用。KiCad や Qucs-S の裏で動く | 並列計算機（MPI）での大規模な回路 | Analog Devices のモデルを使うアナログ回路 | 電源回路とアナログ回路 | ngspice の土台 | SPICE を広く使われるものにした版 |
+
+<details>
+<summary>出典（2026-12-06 に確認）</summary>
+
+- kirimaspice：[現状](#現状)、[KNOWN_ISSUES のプラットフォーム](KNOWN_ISSUES.ja.md#プラットフォーム)、[デジタル・アナログ混在シミュレーション](docs/MIXED_SIGNAL.ja.md)
+- ngspice：[Wikipedia: Ngspice](https://en.wikipedia.org/wiki/Ngspice)（リリース 47、言語、OS、`d_cosim`、共有ライブラリ）、
+  [リリースのファイル](https://sourceforge.net/projects/ngspice/files/ng-spice-rework/)、
+  [FAQ](https://ngspice.sourceforge.io/faq.html)（ライセンス）、
+  [Quality](https://ngspice.sourceforge.io/quality.html)（`make check`）、
+  [Debian のソースパッケージの ChangeLog](https://sources.debian.org/src/ngspice/26-1/doc/ChangeLog)（1999 年からの記録）、
+  [Wikipedia: List of free electronics circuit simulators](https://en.wikipedia.org/wiki/List_of_free_electronics_circuit_simulators)（KiCad、Qucs-S）
+- Xyce：[About Xyce](https://xyce.sandia.gov/about-xyce/)（C++、1999 年から、MPI、ライセンス）、
+  [Downloads](https://xyce.sandia.gov/downloads/)（OS）、
+  [News](https://xyce.sandia.gov/news/)（7.10）、
+  [Release Notes 7.10](https://www.osti.gov/servlets/purl/2585573)（CMake、Autotools）、
+  [GOMACTech 2019 の発表資料](https://www.osti.gov/servlets/purl/1639584)（最初のオープンソース版は 2013 年の 6.0）、
+  [デジタル・アナログ混在のアプリケーションノート](https://xyce.sandia.gov/files/xyce/AppNote-MixedSignal.pdf)、
+  [リリース 7.5 のファイル](https://xyce.sandia.gov/?p=1391)（回帰テスト一式）、
+  [GitHub](https://github.com/Xyce/Xyce)（バージョン 3 以降）
+- LTspice：[analog.com/ltspice](https://www.analog.com/ltspice)（版、OS、回路図と波形ビューア、モデル）、
+  [Wikipedia: LTspice](https://en.wikipedia.org/wiki/LTspice)（1999 年、Linear Technology、フリーウェア）、
+  [An Introduction to Using Logic Gates in LTspice](https://www.allaboutcircuits.com/technical-articles/an-introduction-to-using-logic-gates-in-ltspice/)
+- QSPICE：[Qorvo: QSPICE](https://qorvo.com/design-hub/design-tools/interactive/qspice)（商用利用も無料、OS）、
+  [Qorvo のプレスリリース（2023-07-25）](https://www.qorvo.com/about/news-events/news-releases/2023/qorvo-qspice-revolutionizes-circuit-simulation-for-power-and-analog-designers)、
+  [Qorvo のニュース（2025 年）](https://www.qorvo.com/newsroom/news/2025/qorvo-adds-modeling-capabilities-to-award-winning-qspice-circuit-simulation-software)、
+  [Hackster.io](https://www.hackster.io/news/qorvo-s-qspice-is-a-free-next-generation-mixed-mode-spice-simulation-tool-bd3222ea0e77)（回路図エディタ、プロット）、
+  [Hackaday](https://hackaday.com/2023/08/25/qspice-picks-up-where-ltspice-left-us)（Verilog と C++）
+- Spice3 と SPICE2：[Wikipedia: SPICE](https://en.wikipedia.org/wiki/SPICE)
+
+</details>
+
 ## ビルド
 
 CMake 3.25 以上、C++23 のコンパイラ、Ninja、Python 3、SuiteSparse の開発用ファイル（KLU 2.3.2 以上。

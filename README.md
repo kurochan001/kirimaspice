@@ -95,6 +95,58 @@ and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-li
 Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP`,
 `PWL` and `SFFM` waveforms. The linear solver is KLU from SuiteSparse.
 
+## Compared with other SPICE simulators
+
+The table sets kirimaspice beside SPICE simulators that are free to use;
+paid commercial products are left out. The entries for the other programs
+were checked on 2026-12-06 against the sources listed under the table.
+"Not confirmed" marks what was not checked; their documents can settle it.
+
+| | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Developer | The kirimaspice Authors | ngspice contributors | Sandia National Laboratories | Analog Devices (first Linear Technology) | Qorvo | UC Berkeley | UC Berkeley |
+| Since | 2026 | 1999 | 1999; open source since 6.0 (2013) | 1999 | 2023 | 1989 | 1975 |
+| Latest release | None yet | 47 (August 2026) | 7.10 (2025) | 26.1.1 (Windows x64), 26.0.2 (macOS) | Not confirmed | 3f5 (1993) | 2G6 (1983) |
+| Development | Active, early stage | Active | Active | Active | Active | No release after 3f5 | Ended; 2G6 was the last FORTRAN version |
+| Language | C++23 | C | C++ | Not confirmed | Not confirmed | C | FORTRAN |
+| License | Apache-2.0 WITH LLVM-exception | Modified BSD; some files differ | GPL-3.0-or-later | Freeware, closed source | Freeware, closed source; free for commercial use | BSD (today) | Public domain |
+| Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX workstations | Not confirmed |
+| Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
+| Mixed-signal | With kirimasim, through the C API and a VPI plugin | XSPICE digital models; Verilog or VHDL through `d_cosim` | Coupling through Python or VPI | Ideal logic gates (`A` devices) | Verilog and C++ blocks | Not confirmed | Not confirmed |
+| Tests | 1669 CTest tests, all passed at `60c52d5` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
+| Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
+| Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
+
+<details>
+<summary>Sources (checked 2026-12-06)</summary>
+
+- kirimaspice: [Status](#status), [platforms in KNOWN_ISSUES](KNOWN_ISSUES.md#platforms), [Mixed-signal simulation](docs/MIXED_SIGNAL.md)
+- ngspice: [Wikipedia: Ngspice](https://en.wikipedia.org/wiki/Ngspice) (release 47, language, systems, `d_cosim`, shared library);
+  [release files](https://sourceforge.net/projects/ngspice/files/ng-spice-rework/);
+  [FAQ](https://ngspice.sourceforge.io/faq.html) (license);
+  [Quality](https://ngspice.sourceforge.io/quality.html) (`make check`);
+  [ChangeLog in Debian's source package](https://sources.debian.org/src/ngspice/26-1/doc/ChangeLog) (entries from 1999);
+  [Wikipedia: List of free electronics circuit simulators](https://en.wikipedia.org/wiki/List_of_free_electronics_circuit_simulators) (KiCad, Qucs-S)
+- Xyce: [About Xyce](https://xyce.sandia.gov/about-xyce/) (C++, since 1999, MPI, license);
+  [Downloads](https://xyce.sandia.gov/downloads/) (systems);
+  [News](https://xyce.sandia.gov/news/) (7.10);
+  [Release Notes 7.10](https://www.osti.gov/servlets/purl/2585573) (CMake, Autotools);
+  [GOMACTech 2019 slides](https://www.osti.gov/servlets/purl/1639584) (first open-source release, 6.0 in 2013);
+  [Mixed-signal application note](https://xyce.sandia.gov/files/xyce/AppNote-MixedSignal.pdf);
+  [release 7.5 files](https://xyce.sandia.gov/?p=1391) (regression suite);
+  [GitHub](https://github.com/Xyce/Xyce) (version 3 or later)
+- LTspice: [analog.com/ltspice](https://www.analog.com/ltspice) (versions, systems, schematic and waveform viewer, models);
+  [Wikipedia: LTspice](https://en.wikipedia.org/wiki/LTspice) (1999, Linear Technology, freeware);
+  [An Introduction to Using Logic Gates in LTspice](https://www.allaboutcircuits.com/technical-articles/an-introduction-to-using-logic-gates-in-ltspice/)
+- QSPICE: [Qorvo: QSPICE](https://qorvo.com/design-hub/design-tools/interactive/qspice) (free for commercial use, systems);
+  [Qorvo press release, 2023-07-25](https://www.qorvo.com/about/news-events/news-releases/2023/qorvo-qspice-revolutionizes-circuit-simulation-for-power-and-analog-designers);
+  [Qorvo news, 2025](https://www.qorvo.com/newsroom/news/2025/qorvo-adds-modeling-capabilities-to-award-winning-qspice-circuit-simulation-software);
+  [Hackster.io](https://www.hackster.io/news/qorvo-s-qspice-is-a-free-next-generation-mixed-mode-spice-simulation-tool-bd3222ea0e77) (schematic editor, plots);
+  [Hackaday](https://hackaday.com/2023/08/25/qspice-picks-up-where-ltspice-left-us) (Verilog and C++)
+- Spice3 and SPICE2: [Wikipedia: SPICE](https://en.wikipedia.org/wiki/SPICE)
+
+</details>
+
 ## Building
 
 You need CMake 3.25 or newer, a C++23 compiler, Ninja, Python 3, and the
