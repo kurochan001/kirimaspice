@@ -3,7 +3,8 @@
 [日本語](TODO.ja.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
 **Written 2026-11-21** at commit `6004202`, and checked against commit
-`60c52d5` on 2026-12-06. The work still to do, in the order recommended.
+`60c52d5` on 2026-12-06, when eleven items were added for known issues
+that had none. The work still to do, in the order recommended.
 [KNOWN_ISSUES](KNOWN_ISSUES.md) describes each item with what was
 measured; this list says what to do about it. Size: S is a day or less, M
 a few days, L a week or more (estimates, not measured).
@@ -68,6 +69,20 @@ Small items with a direct effect on netlists written for ngspice.
   run too. Of the commands not run, `plot`, `set` and `run` are named in
   an info message and the others in a warning
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [ ] **A `B` expression that fails when it is evaluated** (S): it gives
+  0 and the run goes on. Find what ngspice-47 does, then decide with a
+  person whether the run stops ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [ ] **`.OPTIONS TNOM`** (S): the `TNOM` of the cards that give none, as
+  ngspice-45.2 reads it; today it is warned and not read ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [ ] **AC `.SENS` and the `sens` command** (M): `.SENS <output> AC ...`
+  is a parse error, and a `.control` block does not run `sens` ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [ ] **`GOAL` and expressions in `.MEASURE`** (M): `GOAL`, an expression
+  on the right of `WHEN`, and a `PARAM` that names a measure of another
+  analysis; `DERIV`, which ngspice-45.2 rejects too, after a person
+  decides ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [ ] **A `.control` block in its own order** (M): each command where it
+  stands, and an analysis as often as the block names it, as ngspice does;
+  today the program's order, each kind once ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 
 ## 2. Analyses
 
@@ -111,6 +126,10 @@ commit.
   ([tests](KNOWN_ISSUES.md#tests)).
 - [x] **Restore the six diode and BJT tests** (M). `1a8a334` supplies
   the project-owned model cards. `ae9a6a4` removes the passing cases from the known-failure list.
+- [ ] **The ngspice versions of the reference data** (M): most data in
+  `validation/` and `tests/validation/` do not record the ngspice that
+  wrote them. Record it, or rerun the decks with a recorded version
+  ([tests](KNOWN_ISSUES.md#tests)).
 
 ## 4. Device models
 
@@ -164,6 +183,17 @@ commit.
 - [ ] **The lossy line `O` without its approximation** (L): the LTRA
   convolution of Roychowdhury and Pederson
   ([device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **The JFET's noise and `B`** (M): the device's own noise sources and
+  the doping tail of `B` other than 1, as ngspice-45.2 has them ([device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **BSIM4's gm, gds and gmb from analytic derivatives** (M): today
+  central differences of the drain current, seven evaluations a stamp,
+  while `BSIM4Core::compute_cdrain` computes derivatives that are not
+  used ([device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **Level 3's junctions, temperature and capacitances** (M): DC
+  junction diodes, temperature dependence and capacitances in the
+  transient, and the cause of the 12 % with `VMAX` and `KAPPA`. Where
+  ngspice-47 departs from the published equations, level 3 keeps to the
+  published ones ([device models](KNOWN_ISSUES.md#device-models)).
 
 ## 5. Output and tools
 
@@ -193,3 +223,10 @@ commit.
 - [x] **The Monte Carlo "GPU" path** (S): removed. `MonteCarloBatchExecutor`
   had no GPU code and no caller; `MonteCarloExecutor::execute_dc_monte_carlo_fast`
   is the path it ran.
+- [ ] **One reader of signals** (M): `.TF`, `.SENS`, `.MEASURE`, `.PRINT`
+  and `.FOUR` through `solvers::output_signal`, so that `v(a,b)` reads the
+  same in each ([source code](KNOWN_ISSUES.md#source-code)).
+- [ ] **The SuperLU_DIST placeholder** (S): KLU is the only working linear
+  solver. Remove the placeholder, as the Monte Carlo "GPU" path was, or
+  implement it; decide with a person
+  ([device models](KNOWN_ISSUES.md#device-models)).
