@@ -23,10 +23,9 @@ option(ENABLE_COVERAGE "Enable coverage" OFF)
 option(SANITIZE_ADDRESS "Enable AddressSanitizer" OFF)
 
 # Solver backends (docs: role separation)
-option(KIRIMASPICE_WITH_SUPERLUDIST "Build with SuperLU_DIST backend" OFF)
 option(KIRIMASPICE_WITH_SUNDIALS "Build with SUNDIALS adapters" OFF)
-set(KIRIMASPICE_SOLVER "KLU" CACHE STRING "Default solver backend (KLU|SUPERLU_DIST|KLU_SUN)")
-set_property(CACHE KIRIMASPICE_SOLVER PROPERTY STRINGS KLU SUPERLU_DIST KLU_SUN)
+set(KIRIMASPICE_SOLVER "KLU" CACHE STRING "Default solver backend (KLU|KLU_SUN)")
+set_property(CACHE KIRIMASPICE_SOLVER PROPERTY STRINGS KLU KLU_SUN)
 
 # Coverage flags
 if(ENABLE_COVERAGE)
@@ -333,7 +332,6 @@ add_library(kirimaspice_lib STATIC
     src/solvers/klu_solver.cpp
     src/solvers/factorization_failure.cpp
     src/solvers/solver_factory.cpp
-    src/solvers/superlu_dist_solver.cpp
     src/solvers/dc_solver.cpp
     src/solvers/convergence_checker.cpp
     src/solvers/transient_session.cpp
@@ -403,7 +401,6 @@ target_compile_definitions(kirimaspice_lib
     PUBLIC
         KIRIMASPICE_VERSION="${PROJECT_VERSION}"
         KIRIMASPICE_BUILD_DEFAULT_SOLVER="${KIRIMASPICE_SOLVER}"
-        KIRIMASPICE_WITH_SUPERLUDIST=$<BOOL:${KIRIMASPICE_WITH_SUPERLUDIST}>
         KIRIMASPICE_WITH_SUNDIALS=$<BOOL:${KIRIMASPICE_WITH_SUNDIALS}>
 )
 
@@ -478,37 +475,4 @@ if(DOXYGEN_FOUND)
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         COMMENT "Generating API documentation with Doxygen"
     )
-endif()
-#==============================================================================
-# Optional: SuperLU_DIST detection (placeholder)
-#==============================================================================
-if(KIRIMASPICE_WITH_SUPERLUDIST)
-    # Allow user to specify SUPERLUDIST_ROOT
-    if(DEFINED ENV{SUPERLUDIST_ROOT} AND NOT DEFINED SUPERLUDIST_ROOT)
-        set(SUPERLUDIST_ROOT $ENV{SUPERLUDIST_ROOT})
-    endif()
-
-    find_path(SUPERLUDIST_INCLUDE_DIR
-        NAMES superlu_defs.h superlu_dist_config.h
-        HINTS ${SUPERLUDIST_ROOT}
-        PATH_SUFFIXES include include/superlu_dist
-    )
-
-    find_library(SUPERLUDIST_LIBRARY
-        NAMES superlu_dist psuperlu_dist
-        HINTS ${SUPERLUDIST_ROOT}
-        PATH_SUFFIXES lib lib64
-    )
-
-    if(SUPERLUDIST_INCLUDE_DIR AND SUPERLUDIST_LIBRARY)
-        add_library(SuperLU::DIST UNKNOWN IMPORTED)
-        set_target_properties(SuperLU::DIST PROPERTIES
-            IMPORTED_LOCATION "${SUPERLUDIST_LIBRARY}"
-            INTERFACE_INCLUDE_DIRECTORIES "${SUPERLUDIST_INCLUDE_DIR}"
-        )
-        message(STATUS "SuperLU_DIST include: ${SUPERLUDIST_INCLUDE_DIR}")
-        message(STATUS "SuperLU_DIST lib: ${SUPERLUDIST_LIBRARY}")
-    else()
-        message(WARNING "SuperLU_DIST not found — backend remains stub-only")
-    endif()
 endif()

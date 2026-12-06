@@ -230,7 +230,6 @@ commit.
 - [ ] **One reader of signals** (M): `.TF`, `.SENS`, `.MEASURE`, `.PRINT`
   and `.FOUR` through `solvers::output_signal`, so that `v(a,b)` reads the
   same in each ([source code](KNOWN_ISSUES.md#source-code)).
-- [ ] **The SuperLU_DIST placeholder** (S): KLU is the only working linear
-  solver. Remove the placeholder, as the Monte Carlo "GPU" path was, or
-  implement it; decide with a person
-  ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **The SuperLU_DIST placeholder** (S): removed, as a person decided
+  on 2026-12-06. Its solver class returned `false` from every method and
+  no option chose it; KLU is the only linear solver.

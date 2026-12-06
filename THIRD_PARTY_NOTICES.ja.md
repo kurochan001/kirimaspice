@@ -79,8 +79,7 @@ OpenMP が見つかった場合は、コンパイラの OpenMP ランタイム�
 ## 使っていないもの
 
 - NLopt の Luksan のソルバー（LGPL-2.1-or-later）：`NLOPT_LUKSAN=OFF` で外している。
-- SuperLU と SuperLU_MT：使っていない。
-- SuperLU_DIST：`KIRIMASPICE_WITH_SUPERLUDIST=ON` にすると CMake は探すが、何もリンクしない。バックエンドは仮置き。
+- SuperLU、SuperLU_MT、SuperLU_DIST：使っていない。
 - SUNDIALS：オプション `KIRIMASPICE_WITH_SUNDIALS` はマクロを定義するだけで、何も探さず、何もリンクしない。
 - SuiteSparse のほかのパッケージ（CHOLMOD、UMFPACK など）：リンクしない。
 

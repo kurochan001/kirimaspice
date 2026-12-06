@@ -564,8 +564,6 @@ says otherwise.
   steps of 0.1 ns and R = 5 Ω/m the far end is 0.37 V 0.2 ns after the
   edge arrives, where LTRA gives 0.45 V, and 0.02 ns steps agree (run on
   2026-11-21). Each section's delay TD/M bounds the step.
-- KLU is the only working linear solver. The SuperLU_DIST backend of the
-  library is a placeholder, and the program has no option to choose it.
 
 ## Command line and output
 

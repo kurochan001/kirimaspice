@@ -16,7 +16,6 @@ namespace kirimaspice::solvers {
 /// Supported solver backends (expand as implementations land)
 enum class SolverBackend {
     KLU,
-    SUPERLU_DIST,
     // KLU_SUN,        // SUNDIALS KLU adapter (later)
 };
 
@@ -35,7 +34,7 @@ SolverBackend choose_backend();
 /// Create a solver instance for the given backend
 std::unique_ptr<ISparseLinearSolver> make_solver(SolverBackend backend);
 
-/// Parse backend string (e.g., "KLU", "SUPERLU_DIST"). Returns std::nullopt on failure.
+/// Parse backend string (e.g., "KLU"). Returns std::nullopt on failure.
 std::optional<SolverBackend> parse_backend_string(const std::string& s);
 
 // --- CLI overrides (optional) ---
@@ -43,9 +42,5 @@ std::optional<SolverBackend> parse_backend_string(const std::string& s);
 void set_cli_backend_override(const std::optional<std::string>& backend_name);
 void set_cli_fallback_order(const std::vector<std::string>& order); // e.g., {"klu"}
 void set_cli_strict_backend(bool strict);
-
-// Optional: SUPERLU_DIST parameters (accepted and stored for future use)
-void set_cli_superludist_topology(const std::string& topo);
-void set_cli_superludist_grid(const std::string& grid);
 
 } // namespace kirimaspice::solvers

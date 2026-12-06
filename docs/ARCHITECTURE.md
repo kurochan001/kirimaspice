@@ -330,7 +330,7 @@ integrated, through `device_utils::CapacitorHistory`.
   library caller set (`set_cli_backend_override`, which one unit test and
   one benchmark use), then the build default; the program sets none, and
   the environment is not read. KLU is the only
-  working backend: `SuperLUDISTSolver` returns `false` from every method.
+  backend.
   The DC and transient solvers take the backend, parallel stamping and the debug dump of
   `KIRIMASPICE_DEBUG_DUMP` as a `SolverExecution`
   (`default_solver_execution`); a mixed-signal session takes KLU on the
@@ -558,7 +558,7 @@ lists the directives the program parses but does not run.
   through `set_cli_backend_override` and its siblings in statics.
 - **Unused parts.** The Boost.Graph of `CircuitGraph`, the extra internal
   nodes that BSIM4 declares through `extra_node_count` (the solvers take
-  none), the SuperLU_DIST backend, the parallel DC sweep, which is
+  none), the parallel DC sweep, which is
   disabled, the analytic derivatives of
   `BSIM4Core::compute_cdrain`, and `CircuitGraph::add_sin_voltage_source`,
   `add_pulse_voltage_source` and `add_pwl_voltage_source`, which only

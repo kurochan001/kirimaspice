@@ -54,8 +54,7 @@ kirimaspice --version | --help
 | `--wav-bits <n>` | WAV のサンプルの大きさ：8、16、24、32（既定 16） |
 | `--log-level <レベル>` | 標準エラーに出すメッセージの最も低いレベル：`error`、`warning`、`info`（既定）、`debug`。ほかの値はエラー |
 
-線形ソルバーは KLU です。ほかを選ぶオプションはありません。ライブラリの SuperLU_DIST のバックエンドは
-仮置きです。
+線形ソルバーは KLU で、プログラムにもライブラリにもほかのソルバーはありません。
 
 ## 環境変数
 
@@ -643,7 +642,6 @@ PCM で、ノード（グラウンドを除く）ごとに 1 チャンネルで�
 | `BUILD_BENCHMARKS` | OFF | ベンチマークをビルドする |
 | `ENABLE_COVERAGE` | OFF | `--coverage` を付ける（GCC と Clang） |
 | `SANITIZE_ADDRESS` | OFF | AddressSanitizer 付きでビルドする（GCC と Clang） |
-| `KIRIMASPICE_WITH_SUPERLUDIST` | OFF | SuperLU_DIST の仮置き |
 | `KIRIMASPICE_WITH_SUNDIALS` | OFF | マクロを定義するだけ |
 | `KIRIMASPICE_SOLVER` | `KLU` | 既定のバックエンドの名前 |
 

@@ -60,8 +60,7 @@ says which.
 | `--wav-bits <n>` | WAV sample size: 8, 16, 24 or 32 (default 16) |
 | `--log-level <level>` | the lowest level of the messages on standard error: `error`, `warning`, `info` (default) or `debug`; another value is an error |
 
-The linear solver is KLU. The program has no option to choose another:
-the SuperLU_DIST backend of the library is a placeholder.
+The linear solver is KLU, the only one the program and the library have.
 
 ## Environment variables
 
@@ -785,7 +784,6 @@ and larger values are clipped. 8-bit samples are unsigned; 16-, 24- and
 | `BUILD_BENCHMARKS` | OFF | build the benchmarks |
 | `ENABLE_COVERAGE` | OFF | add `--coverage` (GCC and Clang) |
 | `SANITIZE_ADDRESS` | OFF | build with AddressSanitizer (GCC and Clang) |
-| `KIRIMASPICE_WITH_SUPERLUDIST` | OFF | the SuperLU_DIST placeholder |
 | `KIRIMASPICE_WITH_SUNDIALS` | OFF | sets a macro only |
 | `KIRIMASPICE_SOLVER` | `KLU` | default backend name |
 

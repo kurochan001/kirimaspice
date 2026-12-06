@@ -262,8 +262,8 @@ MESFET、SCR、VDMOS は、それぞれ自分の極性の列挙型（`GaNPolarit
 - ソルバーは `ISparseLinearSolver` を通して線形ソルバーを使います。`choose_backend`
   （`src/solvers/solver_factory.cpp`）は、ライブラリの呼び出し側が設定した上書き（`set_cli_backend_override`。
   単体テスト 1 つとベンチマーク 1 つが使う）、ビルドの既定の順に選びます。プログラムは何も設定せず、
-  環境変数は読みません。動く
-  バックエンドは KLU だけで、`SuperLUDISTSolver` はどのメソッドも `false` を返します。DC と過渡解析の
+  環境変数は読みません。
+  バックエンドは KLU だけです。DC と過渡解析の
   ソルバーは、バックエンド、並列の書き込み、`KIRIMASPICE_DEBUG_DUMP` によるデバッグの書き出しを
   `SolverExecution`（`default_solver_execution`）として受け取ります。ミックスドシグナルのセッションは、
   呼び出し側のスレッドで KLU を使い、ほかの 2 つは使いません。
@@ -442,7 +442,7 @@ flowchart TD
   状態のリセットです。続けて実行する解析は、その状態を共有します。
 - **静的な状態があります。** ソルバーの工場は `set_cli_backend_override` などで設定した上書きを静的変数に持ちます。
 - **使われていない部分。** `CircuitGraph` の Boost.Graph、BSIM4 が `extra_node_count` で宣言する内部ノード
-  （ソルバーは 0 個として扱います）、SuperLU_DIST のバックエンド、止めてある DC スイープの並列化、
+  （ソルバーは 0 個として扱います）、止めてある DC スイープの並列化、
   `BSIM4Core::compute_cdrain` の解析的な微分、テストだけが呼ぶ `CircuitGraph::add_sin_voltage_source`、
   `add_pulse_voltage_source`、`add_pwl_voltage_source` です（パーサーは `add_voltage_source_with_waveform`
   を使います）。

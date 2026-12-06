@@ -4,7 +4,6 @@
 // src/solvers/solver_factory.cpp
 #include "kirimaspice/solvers/solver_factory.hpp"
 #include "kirimaspice/solvers/klu_solver_adapter.hpp"
-#include "kirimaspice/solvers/superlu_dist_solver.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -23,7 +22,6 @@ std::optional<SolverBackend> parse_backend_string(const std::string& s) {
     const std::string u = to_upper(s);
     if (u == "KLU") return SolverBackend::KLU;
     if (u == "KLU_SUN") return SolverBackend::KLU; // KLU_SUN is alias for KLU (native SUNDIALS KLU integration)
-    if (u == "SUPERLU_DIST") return SolverBackend::SUPERLU_DIST;
     return std::nullopt;
 }
 
@@ -31,8 +29,6 @@ std::optional<SolverBackend> parse_backend_string(const std::string& s) {
 static std::optional<std::string> g_cli_backend;
 static std::vector<std::string> g_cli_fallback_order; // lower-case names
 static bool g_cli_strict = false;
-static std::string g_cli_sld_topology;
-static std::string g_cli_sld_grid;
 
 void set_cli_backend_override(const std::optional<std::string>& backend_name) {
     g_cli_backend = backend_name;
@@ -49,20 +45,10 @@ void set_cli_fallback_order(const std::vector<std::string>& order) {
 
 void set_cli_strict_backend(bool strict) { g_cli_strict = strict; }
 
-void set_cli_superludist_topology(const std::string& topo) { g_cli_sld_topology = topo; }
-void set_cli_superludist_grid(const std::string& grid) { g_cli_sld_grid = grid; }
-
 // helper: available at build-time?
 static bool is_backend_built(SolverBackend b) {
     switch (b) {
         case SolverBackend::KLU: return true;
-        case SolverBackend::SUPERLU_DIST:
-#if defined(KIRIMASPICE_WITH_SUPERLUDIST) && (KIRIMASPICE_WITH_SUPERLUDIST)
-            // Its implementation and detection are left for later
-            return false;
-#else
-            return false;
-#endif
         default:
             return false;
     }
@@ -74,10 +60,6 @@ SolverBackend choose_backend() {
         auto b = parse_backend_string(*g_cli_backend);
         if (b && is_backend_built(*b)) {
             spdlog::info("Solver backend (CLI): {}", *g_cli_backend);
-            if (*b == SolverBackend::SUPERLU_DIST) {
-                if (!g_cli_sld_topology.empty()) spdlog::info("SUPERLU_DIST topology: {}", g_cli_sld_topology);
-                if (!g_cli_sld_grid.empty()) spdlog::info("SUPERLU_DIST grid: {}", g_cli_sld_grid);
-            }
             return *b;
         }
         if (g_cli_strict) {
@@ -123,8 +105,6 @@ std::unique_ptr<ISparseLinearSolver> make_solver(SolverBackend backend) {
         case SolverBackend::KLU:
         default:
             return std::make_unique<KluSolverAdapter>();
-        case SolverBackend::SUPERLU_DIST:
-            return std::make_unique<SuperLUDISTSolver>();
     }
 }
 

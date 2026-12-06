@@ -82,9 +82,7 @@ into this repository.
 ## Not used
 
 - NLopt's Luksan solvers (LGPL-2.1-or-later): left out with `NLOPT_LUKSAN=OFF`.
-- SuperLU and SuperLU_MT: not used.
-- SuperLU_DIST: with `KIRIMASPICE_WITH_SUPERLUDIST=ON`, CMake looks for it,
-  but nothing is linked; the backend is a placeholder.
+- SuperLU, SuperLU_MT and SuperLU_DIST: not used.
 - SUNDIALS: the option `KIRIMASPICE_WITH_SUNDIALS` only sets a macro; nothing
   is searched for or linked.
 - The other SuiteSparse packages (CHOLMOD, UMFPACK and so on): not linked.
