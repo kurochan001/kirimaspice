@@ -53,8 +53,8 @@ Real BehavioralSource::evaluate_expression(Real time, const DenseVector& x, std:
     try {
         return evaluator_(time, x, num_nodes, controlling_branches_);
     } catch (const std::exception& e) {
-        spdlog::error("BehavioralSource '{}': expression evaluation failed: {}", name(), e.what());
-        return 0.0;  // Fallback to zero
+        throw ExpressionEvaluationError(
+            fmt::format("{}: the expression failed at TIME = {}: {}", name(), time, e.what()));
     }
 }
 

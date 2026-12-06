@@ -18,6 +18,7 @@
 #include "kirimaspice/output/raw_binary_writer.hpp"  // (Raw Binary)
 #include "kirimaspice/output/saved_signals.hpp"
 #include "kirimaspice/output/wav_writer.hpp"  // (WAV)
+#include "kirimaspice/devices/behavioral_source.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
@@ -1014,6 +1015,9 @@ int main(int argc, char* argv[]) {
     } catch (const output::OutputFileError& e) {
         spdlog::error("Error: {}", e.what());
         return kExitInputError;
+    } catch (const devices::ExpressionEvaluationError& e) {
+        spdlog::error("Error: {}", e.what());
+        return kExitAnalysisFailed;
     } catch (const std::exception& e) {
         if (analysing) {
             spdlog::error("Internal error: {}", e.what());

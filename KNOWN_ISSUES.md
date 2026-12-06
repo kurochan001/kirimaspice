@@ -101,11 +101,6 @@ running ngspice-47 and removed by following ngspice, as
 [NETLIST_CONVENTIONS.md](docs/spec/NETLIST_CONVENTIONS.md) sets out; that
 document also lists differences not decided there.
 
-- **A `B` expression that fails when it is evaluated gives 0, with an
-  error message at each evaluation, and the run goes on.** It is checked
-  once when the line is read, at `TIME` 0 with every voltage and current
-  0, so this is left only for a failure that that evaluation does not
-  reach, such as a failing `.FUNC` in a branch of `? :` not taken there.
 - **`I(<name>)` in a `B` expression names an element of the `B` source's
   own scope only:** the top level, or the same subcircuit. An element
   inside a subcircuit instance cannot be named from outside it (`I(X1.R1)`

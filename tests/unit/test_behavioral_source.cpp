@@ -613,3 +613,62 @@ TEST(BehavioralSource, FunctionThatFailsIsAnErrorOfTheLine) {
         }
     }
 }
+
+// The bodies of the functions a B expression calls are compiled when the
+// line is read (util::ExpressionFunctions::check_calls), also in a branch
+// of ? : that the evaluation at TIME 0 does not take, and of the functions
+// those bodies call. ngspice-47 stops at the input with "Undefined
+// parameter [nosuch]" for the first netlist (run 2026-12-06).
+TEST(BehavioralSource, FunctionInABranchNotTakenIsCheckedWhenRead) {
+    for (const std::string functions :
+         {".func bad(x) {x + nosuch}\n", ".func bad(x) {inner(x)}\n.func inner(y) {y * nosuch}\n"}) {
+        kirimaspice::parser::NetlistParser parser;
+        const std::string netlist = "t\n" + functions +
+                                    "V1 in 0 1\nB1 out 0 V = time > 1m ? bad(1) : 0\nR1 out 0 1k\n"
+                                    ".tran 0.1m 2m\n.end\n";
+        try {
+            parser.parse_string(netlist);
+            ADD_FAILURE() << functions << ": no error";
+        } catch (const kirimaspice::parser::ParseError& e) {
+            EXPECT_NE(std::string(e.what()).find("nosuch"), std::string::npos) << e.what();
+        }
+    }
+}
+
+// The check uses the parameters of the scope the function is called in: a
+// body that reads a parameter of a subcircuit instance is checked there, and
+// a function that no line outside the subcircuit calls is not checked
+// outside it. V(out) = k V(in) = 3 V.
+TEST(BehavioralSource, FunctionCheckUsesTheParametersOfItsCaller) {
+    kirimaspice::parser::NetlistParser parser;
+    auto result = parser.parse_string(
+        "t\n.func gain(x) {k*x}\nV1 in 0 1\nX1 in out amp k=3\nRo out 0 1k\n"
+        ".subckt amp a o k=1\nB1 o 0 V={gain(V(a))}\n.ends\n.end\n");
+    ASSERT_TRUE(result.circuit);
+    result.circuit->expand_all_subcircuits();
+    kirimaspice::solvers::DCSolver solver(*result.circuit, result.config);
+    DenseVector solution;
+    kirimaspice::SolverStats stats;
+    ASSERT_EQ(solver.solve(solution, stats), kirimaspice::ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(solution[result.circuit->get_node_id("out") - 1], 3.0, 1e-9);
+}
+
+// A failure that the reading does not find stops the analysis: a function
+// that calls itself only beyond the operating point of the reading (V(a) =
+// 0 there) nests 200 calls at V(a) = 200 V, more than kMaxDepth
+TEST(BehavioralSource, FailureDuringTheAnalysisStopsIt) {
+    kirimaspice::parser::NetlistParser parser;
+    auto result = parser.parse_string(
+        "t\n.func f(x) {x > 0 ? f(x-1) : 0}\nV1 a 0 200\nB1 b 0 V={f(V(a))}\nR1 b 0 1k\n.end\n");
+    ASSERT_TRUE(result.circuit);
+    kirimaspice::solvers::DCSolver solver(*result.circuit, result.config);
+    DenseVector solution;
+    kirimaspice::SolverStats stats;
+    try {
+        (void)solver.solve(solution, stats);
+        ADD_FAILURE() << "no error";
+    } catch (const kirimaspice::devices::ExpressionEvaluationError& e) {
+        EXPECT_NE(std::string(e.what()).find("B1"), std::string::npos) << e.what();
+        EXPECT_NE(std::string(e.what()).find("nests more than"), std::string::npos) << e.what();
+    }
+}

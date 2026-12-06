@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #include "kirimaspice/transient.h"
+#include "kirimaspice/devices/behavioral_source.hpp"
 #include "kirimaspice/solvers/transient_session.hpp"
 
 #include <cstdio>
@@ -27,6 +28,8 @@ kirimaspice_status checked(kirimaspice_error* error, F&& action) noexcept {
         if (error) error->message[0] = '\0';
         return action();
     } catch (const kirimaspice::solvers::TransientInitializationError& e) {
+        return report(error, KIRIMASPICE_SOLVE_FAILED, e.what());
+    } catch (const kirimaspice::devices::ExpressionEvaluationError& e) {
         return report(error, KIRIMASPICE_SOLVE_FAILED, e.what());
     } catch (const kirimaspice::parser::ParseError& e) {
         return report(error, KIRIMASPICE_INPUT_ERROR, e.what());

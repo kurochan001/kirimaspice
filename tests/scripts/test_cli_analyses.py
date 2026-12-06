@@ -238,6 +238,16 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertNotIn("No analysis specified", result.stdout)
 
+    def test_failing_b_expression_stops_the_run(self):
+        # A function that calls itself only where V(a) > 0 passes the check
+        # of the B line (V(a) = 0 there) and fails in the operating point at
+        # V(a) = 200 V: the program stops with exit code 1, as a person
+        # decided on 2026-12-06, and names the source
+        result, plots = self.run_deck("t\n.func f(x) {x > 0 ? f(x-1) : 0}\nV1 a 0 200\n"
+                                      "B1 b 0 V={f(V(a))}\nR1 b 0 1k\n.op\n.end\n")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("b1: the expression failed", result.stderr.lower())
+
     def test_tf_prints_the_transfer_function(self):
         # ngspice-45.2 gives transfer_function = 0.75, input impedance 4000
         # and output impedance 750 for this divider (run on 2026-11-28); a

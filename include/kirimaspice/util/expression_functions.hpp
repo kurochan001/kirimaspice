@@ -9,8 +9,10 @@
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <array>
+#include <cctype>
 #include <map>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -93,6 +95,18 @@ public:
         return n;
     }
 
+    /// Compile the body, with every argument 0, in the scope as it stands:
+    /// an error naming the function when the body names what the scope
+    /// does not hold
+    void check() {
+        std::array<Real, kMaxArguments> values{};
+        exprtk::symbol_table<Real> table;
+        exprtk::expression<Real> expression;
+        compile(values, table, expression);
+    }
+
+    const std::string& body() const { return body_; }
+
 private:
     Real call(std::array<Real, kMaxArguments> values) {
         static thread_local int depth = 0;
@@ -105,9 +119,18 @@ private:
                 ".FUNC {} nests more than {} calls: does it call itself?",
                 name_, kMaxDepth));
         }
+        exprtk::symbol_table<Real> table;
+        exprtk::expression<Real> expression;
+        compile(values, table, expression);
+        return expression.value();
+    }
+
+    /// Fill `table` with what the body sees and compile the body into
+    /// `expression`, which reads the arguments from `values`
+    void compile(std::array<Real, kMaxArguments>& values, exprtk::symbol_table<Real>& table,
+                 exprtk::expression<Real>& expression) {
         // A name already in the table is not added again: the arguments come
         // first, so they hide parameters and functions of their names.
-        exprtk::symbol_table<Real> table;
         for (std::size_t i = 0; i < names_.size(); ++i) {
             table.add_variable(names_[i], values[i]);
         }
@@ -123,14 +146,12 @@ private:
                 table.add_function(name, *function);
             }
         }
-        exprtk::expression<Real> expression;
         expression.register_symbol_table(table);
         exprtk::parser<Real> parser;
         if (!parser.compile(expand_scale_factors(body_), expression)) {
             throw std::runtime_error(fmt::format("Failed to compile .FUNC expression: {}: {}", body_,
                                                  parser.error()));
         }
-        return expression.value();
     }
 
     std::string name_;
@@ -175,6 +196,31 @@ public:
         }
     }
 
+    /// Compile the body of every function that `expression` calls, and of
+    /// the functions those bodies call, in this scope, so that a body that
+    /// names what the scope does not hold is an error where the expression
+    /// is read, also in a branch of `? :` that an evaluation would not take.
+    /// ngspice-47 stops at the input there with "Undefined parameter" (run
+    /// 2026-12-06).
+    void check_calls(const std::string& expression) const {
+        std::vector<ExpressionFunction*> pending;
+        std::set<const ExpressionFunction*> seen;
+        auto queue_calls = [&](const std::string& text) {
+            for (const auto& [name, function] : scope_->functions) {
+                if (calls(text, name) && seen.insert(function.get()).second) {
+                    pending.push_back(function.get());
+                }
+            }
+        };
+        queue_calls(expression);
+        while (!pending.empty()) {
+            ExpressionFunction* function = pending.back();
+            pending.pop_back();
+            function->check();
+            queue_calls(function->body());
+        }
+    }
+
     /// Remove from `table` every function that add_to added
     void remove_from(exprtk::symbol_table<Real>& table) const {
         for (const auto& [name, function] : scope_->functions) {
@@ -183,6 +229,26 @@ public:
     }
 
 private:
+    /// Whether `text` calls `name`: the name, in any case, as a whole word
+    /// followed by an opening parenthesis
+    static bool calls(const std::string& text, const std::string& name) {
+        auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+        auto lower = [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); };
+        for (std::size_t i = 0; i + name.size() <= text.size(); ++i) {
+            if (i > 0 && word(text[i - 1])) continue;
+            bool match = true;
+            for (std::size_t k = 0; k < name.size() && match; ++k) {
+                match = lower(text[i + k]) == lower(name[k]);
+            }
+            if (!match) continue;
+            std::size_t j = i + name.size();
+            if (j < text.size() && word(text[j])) continue;
+            while (j < text.size() && (text[j] == ' ' || text[j] == '\t')) ++j;
+            if (j < text.size() && text[j] == '(') return true;
+        }
+        return false;
+    }
+
     // Held where it does not move, as each function refers to it
     std::shared_ptr<ExpressionFunctionScope> scope_;
 };

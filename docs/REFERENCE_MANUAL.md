@@ -310,9 +310,13 @@ node are parts of the circuit and appear in the results (`I(v_R1)` and
 has no terminal, and a name that no element of the top level, or of the
 same subcircuit, has are errors. `TIME` is the time of the transient, and 0 in the operating
 point (also in the one that starts a transient). An expression that
-cannot be compiled, or that fails when it is evaluated once at `TIME` 0
-with every voltage and current 0 (a `.FUNC` whose body cannot be compiled,
-or one that calls itself), is an error at the `B` line. Both forms work in the
+cannot be compiled, one that calls a `.FUNC` whose body cannot be compiled
+where it is called (also in a branch of `? :`, and in the functions that
+body calls), and one that fails when it is evaluated once at `TIME` 0 with
+every voltage and current 0 (as a `.FUNC` that calls itself) are input
+errors at the `B` line, as ngspice-47 stops at the input. An evaluation
+that still fails during an analysis stops the run with an error that
+names the source, and the program exits with 1. Both forms work in the
 operating point, the transient and AC; in AC analysis a `B` source is its
 linearization at the operating point, with no AC input of its own. Newton's
 method and AC take the derivatives of the expression by central differences.

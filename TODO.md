@@ -69,11 +69,11 @@ Small items with a direct effect on netlists written for ngspice.
   run too. Of the commands not run, `plot`, `set` and `run` are named in
   an info message and the others in a warning
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
-- [ ] **A `B` expression that fails when it is evaluated** (S): it gives
-  0 and the run goes on, where ngspice-47 stops at the input with
-  `Undefined parameter`. Decided on 2026-12-06: check each `.FUNC` body
-  when it is read, an input error, and stop a run in which an evaluation
-  still fails ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **A `B` expression that fails when it is evaluated** (S), as a
+  person decided on 2026-12-06: the bodies of the functions a `B` line
+  calls are checked where it is read, an input error as in ngspice-47,
+  and an evaluation that still fails stops the run with exit code 1
+  (`ExpressionFunctions::check_calls`, `ExpressionEvaluationError`).
 - [ ] **`.OPTIONS TNOM`** (S): the `TNOM` of the cards that give none, as
   ngspice-45.2 reads it; today it is warned and not read ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **AC `.SENS` and the `sens` command** (M): `.SENS <output> AC ...`

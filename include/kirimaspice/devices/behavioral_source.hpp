@@ -6,11 +6,20 @@
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/core/types.hpp"
 #include <functional>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace kirimaspice::devices {
+
+/// A B expression that fails when it is evaluated during an analysis: the
+/// analysis stops (the program exits with 1), as a person decided on
+/// 2026-12-06, rather than taking 0 for the value
+class ExpressionEvaluationError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 
 /// Behavioral Source: Arbitrary voltage or current source defined by expression
 /// B{name} n+ n- V={expression}  (voltage source)

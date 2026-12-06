@@ -492,13 +492,15 @@ void CircuitGraph::add_behavioral_source(const std::string& name,
                 "cannot compile the expression '{}': {}", expression, parser.error()));
         }
     }
-    // A .FUNC body is compiled when the function is called, so a body that
-    // cannot be compiled, or a function that calls itself, fails only then.
-    // One evaluation here, at TIME 0 with every voltage and current 0, makes
-    // that an error of this line rather than a source of 0 at every
-    // evaluation (evaluate_expression). A function called only in a branch
-    // not taken there is not reached.
+    // A .FUNC body is compiled when the function is called. The bodies of
+    // the functions the expression calls are compiled here once
+    // (ExpressionFunctions::check_calls), in every branch, and one
+    // evaluation, at TIME 0 with every voltage and current 0, finds a
+    // function that calls itself: both are errors of this line, as
+    // ngspice-47 stops at the input. A failure left for a run stops it
+    // (BehavioralSource::evaluate_expression).
     try {
+        compiled->functions.check_calls(processed_expr);
         (void)compiled->expr.value();
     } catch (const std::exception& e) {
         throw std::runtime_error(fmt::format("cannot evaluate the expression '{}': {}", expression, e.what()));
