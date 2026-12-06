@@ -56,7 +56,10 @@ TEST(BehavioralSource, NullEvaluatorReturnsZero) {
     EXPECT_TRUE(mna.G.nnz() == 0);
 }
 
-TEST(BehavioralSource, ExceptionEvaluatorFallsBackToZero) {
+// An evaluation that fails stops the analysis with an error that names the
+// source and the cause (devices::ExpressionEvaluationError), as a person
+// decided on 2026-12-06, rather than taking 0 for the value
+TEST(BehavioralSource, ExceptionEvaluatorStopsTheAnalysis) {
     auto throwing_eval = [](Real /*t*/, const DenseVector& /*v*/) -> Real {
         throw std::runtime_error("boom");
     };
@@ -69,10 +72,13 @@ TEST(BehavioralSource, ExceptionEvaluatorFallsBackToZero) {
     auto mna = make_mna(/*nodes*/1);
     auto v = make_voltages(1);
 
-    src.stamp_dc_nonlinear(mna, v);
-
-    EXPECT_EQ(mna.b[0], 0.0);
-    EXPECT_TRUE(mna.G.nnz() == 0);
+    try {
+        src.stamp_dc_nonlinear(mna, v);
+        ADD_FAILURE() << "no error";
+    } catch (const kirimaspice::devices::ExpressionEvaluationError& e) {
+        EXPECT_NE(std::string(e.what()).find("BEXC"), std::string::npos) << e.what();
+        EXPECT_NE(std::string(e.what()).find("boom"), std::string::npos) << e.what();
+    }
 }
 
 namespace {
