@@ -7,9 +7,12 @@
 kirimaspice is an open-source SPICE circuit simulator written in C++23. The
 static library `kirimaspice_lib` holds the netlist parser, the circuit, the
 device models, the solvers, the analyses and the output writers; the program
-`kirimaspice` is a thin command-line front end over it. It is a sister
-project of kirimasim, a SystemVerilog simulator: sharing waveform formats and
-mixed-signal co-simulation with it are goals for later. The README gives the
+`kirimaspice` is a thin command-line front end over it, and the shared
+library `kirimaspice_c` gives a host program a C interface to a fixed-step
+transient session. It is a sister project of kirimasim, a SystemVerilog
+simulator, and runs mixed-signal co-simulation with it through that
+session and the `A` bridge elements; the digital host writes the waveform
+file ([docs/MIXED_SIGNAL.md](docs/MIXED_SIGNAL.md)). The README gives the
 status.
 
 ## Layout
@@ -19,16 +22,19 @@ status.
 | `parser` | Netlist parsing (PEGTL; expressions with ExprTk) |
 | `circuit` | Circuit graph and subcircuit expansion (Boost.Graph) |
 | `devices` | Device models |
-| `solvers` | DC, AC, transient, noise and the other analyses; the sparse linear solver (KLU) |
+| `solvers` | DC, AC, transient, noise and the other analyses; the transient session for a host program (`TransientSession`); the sparse linear solver (KLU) |
 | `analysis` | Monte Carlo, worst case, optimization (NLopt), BSIM4 parameter extraction |
 | `measure` | `.measure` |
 | `output` | SPICE3 raw (ASCII and binary), SSF, CSV, Touchstone, WAV |
 | `core`, `util`, `utils` | Types, matrices, constants, helpers (`util` and `utils` are headers only, under `include/kirimaspice/`) |
 
+- `include/kirimaspice/transient.h` is the C interface of the transient
+  session; `src/solvers/transient_c.cpp` implements it, and the shared
+  library `kirimaspice_c` exports it.
 - Keep the library and the program apart: `src/main.cpp` reads the command
   line and calls the library, and holds no simulation logic.
-- Namespaces are `kirimaspice::<directory>`. Names on a future C boundary
-  start with `kirimaspice_` and `KIRIMASPICE_`.
+- Namespaces are `kirimaspice::<directory>`. Names of the C interface start
+  with `kirimaspice_` and `KIRIMASPICE_`.
 
 ## Build and test commands
 

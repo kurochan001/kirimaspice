@@ -7,8 +7,11 @@
 kirimaspice は、C++23 で書かれたオープンソースの SPICE 回路シミュレータです。
 静的ライブラリ `kirimaspice_lib` が、ネットリストのパーサー、回路、デバイスモデル、
 ソルバー、解析、出力を持ち、プログラム `kirimaspice` はその上の薄いコマンドラインの
-入り口です。SystemVerilog シミュレータ kirimasim の姉妹プロジェクトで、波形形式の
-共通化とアナログ・デジタル協調シミュレーションは後の目標です。現状は README にあります。
+入り口です。共有ライブラリ `kirimaspice_c` は、ホストのプログラムに、固定刻みの過渡解析の
+セッションへの C のインターフェースを与えます。SystemVerilog シミュレータ kirimasim の
+姉妹プロジェクトで、そのセッションと `A` のブリッジ素子を通して、kirimasim とアナログ・デジタル
+協調シミュレーションを行います。波形のファイルはデジタルのホストが書きます
+（[docs/MIXED_SIGNAL.ja.md](docs/MIXED_SIGNAL.ja.md)）。現状は README にあります。
 
 ## 構成
 
@@ -17,15 +20,17 @@ kirimaspice は、C++23 で書かれたオープンソースの SPICE 回路シ�
 | `parser` | ネットリストの解析（PEGTL、式は ExprTk） |
 | `circuit` | 回路グラフとサブサーキットの展開（Boost.Graph） |
 | `devices` | デバイスモデル |
-| `solvers` | DC、AC、過渡、ノイズなどの解析と、疎行列の線形ソルバー（KLU） |
+| `solvers` | DC、AC、過渡、ノイズなどの解析、ホストのプログラムのための過渡解析のセッション（`TransientSession`）、疎行列の線形ソルバー（KLU） |
 | `analysis` | モンテカルロ、ワーストケース、最適化（NLopt）、BSIM4 のパラメータ抽出 |
 | `measure` | `.measure` |
 | `output` | SPICE3 の raw（ASCII とバイナリ）、SSF、CSV、Touchstone、WAV |
 | `core`、`util`、`utils` | 型、行列、定数、補助（`util` と `utils` はヘッダーだけで、`include/kirimaspice/` にあります） |
 
+- `include/kirimaspice/transient.h` は、過渡解析のセッションの C のインターフェースです。
+  `src/solvers/transient_c.cpp` がそれを実装し、共有ライブラリ `kirimaspice_c` がそれを公開します。
 - ライブラリとプログラムを分けたままにします。`src/main.cpp` はコマンドラインを読んで
   ライブラリを呼ぶだけで、シミュレーションの処理を持ちません。
-- 名前空間は `kirimaspice::<ディレクトリ名>` です。将来の C の境界の名前は
+- 名前空間は `kirimaspice::<ディレクトリ名>` です。C のインターフェースの名前は
   `kirimaspice_` と `KIRIMASPICE_` で始めます。
 
 ## ビルドとテストのコマンド
