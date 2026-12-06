@@ -385,6 +385,52 @@ transient guide covers the breakpoints and device support.
 [Integration methods and startup](TRANSIENT_ANALYSIS.md#integration-methods) ·
 [TR-BDF2 stage-time tests](../tests/unit/test_tr_bdf2_accuracy.cpp)
 
+### Where the BDF coefficients come from
+
+A backward differentiation formula of order `k` passes a polynomial of degree `k` through the
+new value and `k` accepted ones, at `t_{n+1}, t_n, …, t_{n+1−k}`, and takes its slope at
+`t_{n+1}` as the derivative there. With `h = t_{n+1} − t_n` the result has the form
+
+```math
+h\,y'(t_{n+1}) \approx \alpha_0 y_{n+1} + \alpha_1 y_n + \dots + \alpha_k y_{n+1-k},
+```
+
+so a capacitor gives `i_next = (C/h)(α₀ v_next + α₁ v_n + …)`: `G_eq = α₀ C/h`, and the other
+terms make up `I_eq`. Each `α_i` is `h` times the slope at `t_{n+1}` of the Lagrange basis
+polynomial that is 1 at `t_{n+1−i}` and 0 at the other points. Writing `τ_j = t_{n+1−j}`, so
+that `τ_0 = t_{n+1}`,
+
+```math
+\alpha_0 = h\sum_{j=1}^{k}\frac{1}{\tau_0-\tau_j},\qquad
+\alpha_i = h\,\frac{\prod_{j\ne 0,i}(\tau_0-\tau_j)}{\prod_{j\ne i}(\tau_i-\tau_j)}
+\quad (i = 1,\dots,k).
+```
+
+Two checks follow from the construction. The coefficients add up to zero, as a constant has no
+slope, and the formula is exact for every polynomial of degree up to `k`. With equal steps it
+gives the coefficients of the table above: `1, −1` for BE, `3/2, −2, 1/2` for BDF2 and
+`11/6, −3, 3/2, −1/3` for BDF3. The inductor takes the same coefficients, with its current in
+place of the voltage and `L` in place of `C`, and the solver turns the result into a Norton
+companion (`device_utils::inductor_companion`).
+
+The coefficients depend only on the ratios of the step lengths. Suppose the RC example takes
+BDF2 steps of 100 µs and then halves the step to 50 µs. Seen from `t_n`, the points `t_{n+1}`,
+`t_n` and `t_{n−1}` are at 50 µs, 0 and −100 µs, and the formula gives:
+
+| Steps | `α₀` | `α₁` | `α₂` |
+| --- | ---: | ---: | ---: |
+| Equal | 3/2 | −2 | 1/2 |
+| 50 µs after 100 µs | 4/3 | −3/2 | 1/6 |
+
+At the shorter step `C/h = 20 mS`, so `G_eq` is 26.7 mS rather than 30 mS. Equal-step
+coefficients kept after the change would not even follow a ramp: for `y = t` they give
+`h y′ = 3/2·50 − 2·0 + 1/2·(−100) = 25` µs where it is 50 µs, half the slope. The solver
+therefore computes BDF2 from the ratio of the new step to the previous one, in the closed form
+of the [transient guide](TRANSIENT_ANALYSIS.md#equations-and-companion-models), and BDF3 from
+the new step and the two before it with the formula above
+(`TransientSolver::compute_bdf2_coefficients` and `compute_bdf3_coefficients`). A BDF3 step of
+50 µs after two of 100 µs, for example, uses `23/15, −15/8, 5/12, −3/40`.
+
 ### Check the order by halving the step
 
 Run the RC example to 1 ms, one time constant, with a step that divides it into 5 to 320 parts,
@@ -461,6 +507,15 @@ stable in the whole left half-plane, with one exception: the boundary of BDF3 cr
 imaginary axis into the left half-plane, by at most 0.083 near `Im z = ±1.30`, and returns to
 the axis at `Im z = ±1.94`. The unstable region of TR-BDF2 reaches `Re z = 11.7` and
 `Im z = ±6.8`; that of the trapezoidal rule is the whole right half-plane.
+
+The sector of a BDF narrows as its order rises. The boundaries of their stability regions give a
+half-angle of about 73.35° for BDF4, 51.84° for BDF5 and 17.84° for BDF6. From order 7 on, a BDF
+is not stable even as `h` tends to zero, so it cannot be used, and no linear multistep method of
+order above 2 is A-stable. The formulas of kirimaspice stop at BDF3, and its adaptive order
+control chooses among orders 1 to 3
+([adaptive stepping](TRANSIENT_ANALYSIS.md#adaptive-stepping-in-the-library)).
+[Exact BDF stability angles](https://arxiv.org/abs/1901.08347) ·
+[Zero-stability and A-stability of BDF](https://en.wikipedia.org/wiki/Backward_differentiation_formula)
 
 ![Signed amplification of one RC decay mode. At steps much longer than the time constant, trapezoidal approaches minus one while BE and TR-BDF2 approach zero.](figures/solver-damping.svg)
 
@@ -755,3 +810,10 @@ assembly, linear and nonlinear solves, and numerical integration in SPICE, see N
 report.
 [Original MNA paper (IBM Research)](https://research.ibm.com/publications/the-modified-nodal-approach-to-network-analysis) ·
 [SPICE2 technical report (UC Berkeley)](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1975/9602.html)
+
+Gear's book presents the backward differentiation formulas and their use for stiff equations.
+Chapter V of the second volume of Hairer and Wanner treats multistep methods for stiff
+problems, the BDF among them, and their stability.
+C. W. Gear, *Numerical Initial Value Problems in Ordinary Differential Equations*,
+Prentice-Hall, 1971 ·
+[E. Hairer and G. Wanner, *Solving Ordinary Differential Equations II*, 2nd ed., Springer, 1996](https://link.springer.com/10.1007/978-3-642-05221-7)

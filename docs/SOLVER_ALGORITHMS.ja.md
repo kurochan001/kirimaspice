@@ -357,6 +357,44 @@ CLIの既定は台形則で、第1ステップにはBEを使って履歴を作�
 折れ点の扱いと素子ごとの対応範囲は過渡解析ガイドにまとめています。
 [積分法と開始手順](TRANSIENT_ANALYSIS.ja.md#積分法) · [TR-BDF2の段時刻のテスト](../tests/unit/test_tr_bdf2_accuracy.cpp)
 
+### BDFの係数はどこから来るか
+
+`k` 次の後退差分公式は、新しい値と受理済みの `k` 個の値（時刻 `t_{n+1}, t_n, …, t_{n+1−k}`）を通る `k` 次の多項式を作り、`t_{n+1}` での傾きをその時刻の微分とします。
+`h = t_{n+1} − t_n` とすると、結果は次の形になります。
+
+```math
+h\,y'(t_{n+1}) \approx \alpha_0 y_{n+1} + \alpha_1 y_n + \dots + \alpha_k y_{n+1-k}
+```
+
+コンデンサなら `i_next = (C/h)(α₀ v_next + α₁ v_n + …)` で、`G_eq = α₀ C/h`、残りの項が `I_eq` になります。
+各 `α_i` は、点 `t_{n+1−i}` で1、ほかの点で0になるラグランジュ基底多項式の `t_{n+1}` での傾きに `h` を掛けたものです。
+`τ_j = t_{n+1−j}`（つまり `τ_0 = t_{n+1}`）と書くと、次のようになります。
+
+```math
+\alpha_0 = h\sum_{j=1}^{k}\frac{1}{\tau_0-\tau_j},\qquad
+\alpha_i = h\,\frac{\prod_{j\ne 0,i}(\tau_0-\tau_j)}{\prod_{j\ne i}(\tau_i-\tau_j)}
+\quad (i = 1,\dots,k)
+```
+
+作り方から二つのことが確かめられます。定数の傾きは0なので係数の和は0になり、`k` 次以下の多項式には公式が厳密に成り立ちます。
+刻みが等しければ上の表の係数になり、BEは `1, −1`、BDF2は `3/2, −2, 1/2`、BDF3は `11/6, −3, 3/2, −1/3` です。
+インダクタは、電圧の代わりに電流、`C` の代わりに `L` を置いて同じ係数を使い、ソルバーがその結果をノートン型のコンパニオンモデルに直します（`device_utils::inductor_companion`）。
+
+係数は刻み幅の比だけで決まります。
+RC例題がBDF2を100 µs刻みで進めたあと、刻みを50 µsに半減したとします。
+`t_n` から見ると `t_{n+1}`、`t_n`、`t_{n−1}` は50 µs、0、−100 µsにあり、公式から次の係数が出ます。
+
+| 刻み | `α₀` | `α₁` | `α₂` |
+| --- | ---: | ---: | ---: |
+| 等刻み | 3/2 | −2 | 1/2 |
+| 100 µsのあとの50 µs | 4/3 | −3/2 | 1/6 |
+
+短い刻みでは `C/h = 20 mS` なので、`G_eq` は30 mSではなく26.7 mSです。
+刻みが変わったあとも等刻みの係数を使い続けると、ランプさえ正しく微分できません。
+`y = t` に当てはめると `h y′ = 3/2·50 − 2·0 + 1/2·(−100) = 25` µsとなり、正しい50 µsの半分の傾きになります。
+そこでソルバーは、BDF2の係数を新しい刻みと一つ前の刻みの比から[過渡解析ガイド](TRANSIENT_ANALYSIS.ja.md#方程式とコンパニオンモデル)の閉じた式で求め、BDF3の係数を新しい刻みとその前の二つの刻みから上の式で求めます（`TransientSolver::compute_bdf2_coefficients` と `compute_bdf3_coefficients`）。
+たとえば100 µsの刻みが二つ続いたあとの50 µsのBDF3は、`23/15, −15/8, 5/12, −3/40` を使います。
+
 ### 刻みを半分にして次数を確かめる
 
 RC例題を時定数と同じ1 msまで、その区間を5〜320等分する刻みで実行し、1 msの `v(out)` を厳密値 `1 − e⁻¹ = 0.632121 V` と比べます。
@@ -414,6 +452,12 @@ RCの放電なら `λ = −1/(RC)` です。厳密解は1歩で `exp(z)` 倍に�
 陽的Euler法は小さな円の中でしか安定でないので、速いモードがあると短い刻みを強いられます。
 陰的な方法は左半面全体で安定ですが、一つ例外があります。BDF3の境界は虚軸を越えて左半面に入り、`Im z = ±1.30` の付近で最大0.083だけ入り込み、`Im z = ±1.94` で虚軸に戻ります。
 TR-BDF2の不安定な領域は `Re z = 11.7`、`Im z = ±6.8` まで広がり、台形則の不安定な領域は右半面の全体です。
+
+BDFの扇形は次数が上がるほど狭くなります。
+安定領域の境界から求めると、半角はBDF4で約73.35°、BDF5で約51.84°、BDF6で約17.84°です。
+7次以上のBDFは `h` を0に近づけても安定にならないので使えません。また、2次を超える線形多段法はA安定になりえません。
+kirimaspiceの公式はBDF3までで、適応次数制御も1〜3次から選びます（[ライブラリの可変刻み](TRANSIENT_ANALYSIS.ja.md#ライブラリの可変刻み)）。
+[BDFの安定角の厳密値](https://arxiv.org/abs/1901.08347) · [BDFの零安定性とA安定性](https://en.wikipedia.org/wiki/Backward_differentiation_formula)
 
 ![RCの減衰モードに対する1歩の増幅率。刻みを時定数より十分長くすると、台形則はマイナス1に、BEとTR-BDF2はゼロに近づく。](figures/solver-damping.svg)
 
@@ -665,3 +709,8 @@ Newton法だけで収束しないときは、Gminステッピング、次にソ�
 MNAの原論文は Ho、Ruehli、Brennan によるものです。
 方程式の構成、線形・非線形の求解、数値積分をSPICEの文脈でたどるには、Nagel の技術報告も参照できます。
 [MNA原論文（IBM Research）](https://research.ibm.com/publications/the-modified-nodal-approach-to-network-analysis) · [SPICE2技術報告（UC Berkeley）](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1975/9602.html)
+
+後退差分公式と、その硬い方程式への使い方は Gear の著書にあります。
+Hairer と Wanner の第2巻の第V章は、BDFを含む多段法を硬い問題に使うときの性質と安定性を扱っています。
+C. W. Gear, *Numerical Initial Value Problems in Ordinary Differential Equations*, Prentice-Hall, 1971 ·
+[E. Hairer, G. Wanner, *Solving Ordinary Differential Equations II*, 2nd ed., Springer, 1996](https://link.springer.com/10.1007/978-3-642-05221-7)
