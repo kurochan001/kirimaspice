@@ -2393,6 +2393,12 @@ static void parse_options_directive(const std::vector<std::string>& tokens, Pars
                 spdlog::debug("Set source_start={}", *v);
             }
         }
+        else if (opt_name == "op_fallback") {
+            if (auto v = safe_stoi(opt_value, "op_fallback")) {
+                state.config->dc.op_fallback = (*v != 0);
+                spdlog::debug("Set op_fallback={}", state.config->dc.op_fallback);
+            }
+        }
         // Parse Gmin Stepping parameters
         else if (opt_name == "gmin_stepping") {
             if (auto v = safe_stoi(opt_value, "gmin_stepping")) {

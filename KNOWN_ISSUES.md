@@ -279,15 +279,6 @@ says otherwise.
 - **`TRTOL`, `CHGTOL`, the `LTE_*` options, `ERROR_EST` and `MAXORD` have
   no effect**, because they act on the adaptive path that the program
   does not use (read in the code).
-- **No convergence aid is on by default.** Source stepping, Gmin
-  stepping, dynamic Gmin, the continuation method and the
-  pseudo-transient fallback run only when `.OPTIONS` asks for them, so a
-  DC solve that Newton's method alone does not finish fails. What
-  ngspice-47 does by default is not confirmed. An example is a VDMOS of
-  the default card with 20 V over 10 Ω at its drain: the operating point
-  converges with 14 V at the gate and fails with 15 V, where
-  `.OPTIONS SOURCE_STEPPING=1` finds V(d) = 0.20693 V and
-  `GMIN_STEPPING=1` does not (run on 2026-11-28 at `a66191a`).
 - **A transient takes longer than in ngspice-47.** A ladder of 200
   sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001
   points, took 2.1 s; ngspice-47 with `tmax` 1 ns, 10 024 points, took

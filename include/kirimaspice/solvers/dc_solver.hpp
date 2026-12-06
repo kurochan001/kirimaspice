@@ -167,6 +167,17 @@ private:
                                      const DenseVector* initial_guess = nullptr);
 
 private:
+    /// The operating point by Newton's method: continuation when it is
+    /// asked for, the .NODESET pass, the plain iteration, and the
+    /// pseudo-transient when it is asked for
+    ConvergenceStatus solve_by_newton(DenseVector& solution, SolverStats& stats);
+
+    /// After solve_by_newton failed with `failed`: Gmin stepping, then
+    /// source stepping (SimulationConfig::DC::op_fallback). The solution and
+    /// statistics of the failed solve are kept when both fail.
+    ConvergenceStatus solve_with_fallback(DenseVector& solution, SolverStats& stats,
+                                          ConvergenceStatus failed);
+
     /// Set voltage/current source value by name
     /// @param source_name Name of source (e.g., "V1", "I1")
     /// @param value New DC value [V or A]

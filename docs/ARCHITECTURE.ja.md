@@ -295,6 +295,7 @@ flowchart TD
 `DCSolver::solve`（`src/solvers/dc_solver.cpp`）は、オプションで求められていれば、この優先順で電源
 ステッピング、gmin ステッピング、継続法を行い、そうでなければ Newton 法のループ `solve_standard` を行います。
 `PSEUDO_TRANSIENT=1` のときは、それが失敗すると疑似過渡法に切り替えます（既定では切り替えません）。
+これらが失敗すると、`OP_FALLBACK=0` でなければ、`solve_with_fallback` が gmin ステッピング、次に電源ステッピングを試します。
 gmin ステッピングと動的 gmin は、グラウンドへのシャントを除いた回路の求解で終わるので、グラウンドへの
 経路のない回路は、これらがあってもなくても失敗します。
 

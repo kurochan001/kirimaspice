@@ -568,8 +568,10 @@ The [runnable example](../examples/params_subckt.sp) includes `X1`.
 
 ## Help the operating point converge
 
-When the operating point does not converge, the following `.OPTIONS` turn
-on further methods for finding it. Each takes
+When Newton's method alone does not reach the operating point, the
+program tries Gmin stepping and then source stepping by itself, and says
+so in a warning; `.OPTIONS OP_FALLBACK=0` turns that off. The following
+`.OPTIONS` choose a method instead. Each takes
 `<name>=<value>`; a value is a number, with a scale factor if you like.
 
 | Option | Effect |

@@ -485,6 +485,14 @@ ConvergenceStatus DCSolver::solve(DenseVector& solution, SolverStats& stats) {
         return solve_with_gmin_stepping(solution, stats);
     }
 
+    const auto status = solve_by_newton(solution, stats);
+    if (status == ConvergenceStatus::SUCCESS || !config_.dc.op_fallback) {
+        return status;
+    }
+    return solve_with_fallback(solution, stats, status);
+}
+
+ConvergenceStatus DCSolver::solve_by_newton(DenseVector& solution, SolverStats& stats) {
     if (config_.dc.enable_continuation_method && !config_.dc.enable_source_stepping) {
         auto status = solve_with_continuation(solution, stats);
         if (status == ConvergenceStatus::SUCCESS) {
@@ -545,6 +553,40 @@ ConvergenceStatus DCSolver::solve(DenseVector& solution, SolverStats& stats) {
     }
 
     return status;
+}
+
+// When Newton's method alone does not reach the operating point, Gmin
+// stepping and then source stepping are tried without being asked, as a
+// person decided on 2026-12-06 (TODO, Analyses); a circuit that Newton's
+// method solves is not affected. .OPTIONS OP_FALLBACK=0 leaves the failure.
+ConvergenceStatus DCSolver::solve_with_fallback(DenseVector& solution, SolverStats& stats,
+                                                ConvergenceStatus failed) {
+    const DenseVector failed_solution = solution;
+    const SolverStats failed_stats = stats;
+    struct Aid {
+        const char* name;
+        ConvergenceStatus (DCSolver::*solve)(DenseVector&, SolverStats&);
+    };
+    const char* tried = "Newton's method alone";
+    for (const Aid aid : {Aid{"Gmin stepping", &DCSolver::solve_with_gmin_stepping},
+                          Aid{"source stepping", &DCSolver::solve_with_source_stepping}}) {
+        spdlog::warn("DC: the operating point did not converge by {}; trying {}", tried, aid.name);
+        tried = aid.name;
+        DenseVector x;
+        SolverStats aid_stats;
+        if ((this->*aid.solve)(x, aid_stats) == ConvergenceStatus::SUCCESS) {
+            solution = std::move(x);
+            stats = aid_stats;
+            stats.total_iterations += failed_stats.total_iterations;
+            stats.jacobian_evals += failed_stats.jacobian_evals;
+            stats.linear_solves += failed_stats.linear_solves;
+            stats.function_evals += failed_stats.function_evals;
+            return ConvergenceStatus::SUCCESS;
+        }
+    }
+    solution = failed_solution;
+    stats = failed_stats;
+    return failed;
 }
 
 void DCSolver::dump_mna_system_to_files(const DenseVector& x_new) const {

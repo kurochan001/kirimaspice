@@ -1,0 +1,89 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// When Newton's method alone does not reach the operating point, the DC
+// solver tries Gmin stepping and then source stepping without being asked
+// (DCSolver::solve_with_fallback), as a person decided on 2026-12-06;
+// .OPTIONS OP_FALLBACK=0 leaves the failure.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <string>
+
+#include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/dc_solver.hpp"
+
+using namespace kirimaspice;
+
+namespace {
+
+struct GateSolve {
+    ConvergenceStatus status;
+    Real v_gate = 0.0;
+    std::uint32_t iterations = 0;
+};
+
+// A JFET's gate driven from `volts` through `ohms`, drain and source
+// grounded: two gate junctions in parallel
+GateSolve solve_gate(Real volts, Real ohms, const std::string& options) {
+    const std::string netlist = "gate\nV1 in 0 DC " + std::to_string(volts) + "\nR1 in g " +
+                                std::to_string(ohms) +
+                                "\nJ1 0 g 0 JM\n.MODEL JM NJF(IS=1e-14 N=1)\n" + options + ".end\n";
+    parser::NetlistParser parser;
+    auto result = parser.parse_string(netlist);
+    EXPECT_TRUE(result.circuit);
+    solvers::DCSolver solver(*result.circuit, result.config);
+    DenseVector solution;
+    SolverStats stats;
+    GateSolve run{solver.solve(solution, stats)};
+    if (run.status == ConvergenceStatus::SUCCESS) {
+        run.v_gate = solution[result.circuit->get_node_id("g") - 1];
+        run.iterations = stats.total_iterations;
+    }
+    return run;
+}
+
+// (volts - V) / ohms = 2 IS (exp(V / Vt) - 1) at 300.15 K; the GMIN of
+// 1e-12 S across each junction is below the tolerance
+Real analytic_gate(Real volts, Real ohms) {
+    constexpr Real is = 1e-14;
+    const Real vt = core::compute_thermal_voltage(300.15);
+    Real v = 0.7;
+    for (int i = 0; i < 100; ++i) {
+        const Real f = (volts - v) / ohms - 2.0 * is * std::expm1(v / vt);
+        const Real df = -1.0 / ohms - 2.0 * is / vt * std::exp(v / vt);
+        v -= f / df;
+    }
+    return v;
+}
+
+}  // namespace
+
+// Without junction limiting, Newton's method from 0 V overshoots the gate
+// of 5 V through 10 Ohm and does not converge in ITL1 = 100 iterations; the
+// fallback reaches the analytic operating point within the solver's own
+// tolerance, RELTOL |V| + VNTOL
+TEST(DCOperatingPointFallback, SteppingReachesWhatNewtonAloneDoesNot) {
+    const GateSolve without = solve_gate(5.0, 10.0, ".OPTIONS VOLTAGE_LIMITING=0 OP_FALLBACK=0\n");
+    EXPECT_NE(without.status, ConvergenceStatus::SUCCESS);
+
+    const GateSolve with = solve_gate(5.0, 10.0, ".OPTIONS VOLTAGE_LIMITING=0\n");
+    ASSERT_EQ(with.status, ConvergenceStatus::SUCCESS);
+    const Real expected = analytic_gate(5.0, 10.0);
+    EXPECT_NEAR(with.v_gate, expected, 1e-3 * std::abs(expected) + 1e-6);
+}
+
+// A circuit that Newton's method solves is solved as before: the same
+// point in the same number of iterations, with or without the fallback
+TEST(DCOperatingPointFallback, ConvergingCircuitIsNotAffected) {
+    const GateSolve with = solve_gate(5.0, 10.0, "");
+    const GateSolve without = solve_gate(5.0, 10.0, ".OPTIONS OP_FALLBACK=0\n");
+    ASSERT_EQ(with.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(without.status, ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(with.v_gate, without.v_gate);
+    EXPECT_EQ(with.iterations, without.iterations);
+    const Real expected = analytic_gate(5.0, 10.0);
+    EXPECT_NEAR(with.v_gate, expected, 1e-3 * std::abs(expected) + 1e-6);
+}

@@ -104,10 +104,12 @@ Small items with a direct effect on netlists written for ngspice.
   gives `TRTOL`, `CHGTOL` and the `LTE_*` options an effect; fixed steps
   stay the default until a comparison with ngspice-47 decides it
   ([analyses](KNOWN_ISSUES.md#analyses)).
-- [ ] **Convergence aids by default** (M). Decided on 2026-12-06: when
-  Newton's method alone fails, try Gmin stepping and then source stepping
-  without being asked; a circuit that converges today keeps its result
-  ([analyses](KNOWN_ISSUES.md#analyses)).
+- [x] **Convergence aids by default** (M), as a person decided on
+  2026-12-06: when Newton's method alone fails, Gmin stepping and then
+  source stepping are tried (`DCSolver::solve_with_fallback`,
+  `.OPTIONS OP_FALLBACK=0` to turn it off); a circuit that converges
+  without them keeps its result. What ngspice-47 does by default is not
+  confirmed.
 - [ ] **GMIN in the other devices' junctions** (M): only the diode, the
   bipolar transistor and the JFET have it ([analyses](KNOWN_ISSUES.md#analyses)).
 - [x] **Input-referred noise** (S): divided by the gain from the input

@@ -656,6 +656,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `CONTINUATION_STEPS`, `CONTINUATION_START` | 8, 0.05 | its steps and starting value |
 | `PSEUDO_TRANSIENT` | 0 | 1 turns the pseudo-transient on |
 | `PSEUDO_DT`, `PSEUDO_STEPS`, `PSEUDO_CAP` | 1e-9, 30, 1e-12 | its step, count and capacitance |
+| `OP_FALLBACK` | 1 | when Newton's method alone does not reach an operating point (also at a DC sweep point and before a transient), Gmin stepping and then source stepping are tried, with the settings above; 0 leaves the failure. `GMIN_STEPPING=1` or `SOURCE_STEPPING=1` runs that method alone instead |
 | `VOLTAGE_LIMITING` | 1 | junction voltage limiting; 0 turns it off |
 
 The options marked "no effect in the program" act only on the adaptive

@@ -238,6 +238,10 @@ add_executable(test_voltage_limiting unit/test_voltage_limiting.cpp)
 target_link_libraries(test_voltage_limiting PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_voltage_limiting PROPERTIES TIMEOUT 1200)
 
+add_executable(test_dc_op_fallback unit/test_dc_op_fallback.cpp)
+target_link_libraries(test_dc_op_fallback PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_dc_op_fallback PROPERTIES TIMEOUT 1200)
+
 add_executable(test_dc_sweep unit/test_dc_sweep.cpp)
 target_link_libraries(test_dc_sweep PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_dc_sweep PROPERTIES TIMEOUT 1200)

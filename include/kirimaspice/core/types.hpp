@@ -792,6 +792,10 @@ struct SimulationConfig {
         std::uint32_t source_stepping_max_iterations = 0; ///< Max iterations per step (ITL6, 0=use ITL1)
         std::uint32_t dc_sweep_max_iterations = 0;        ///< DC sweep max iterations per point (ITL2, 0=use ITL1)
 
+        /// When Newton's method alone does not converge, try Gmin stepping and
+        /// then source stepping (.OPTIONS OP_FALLBACK, 0 turns it off)
+        bool op_fallback = true;
+
         // Gmin Stepping
         bool enable_gmin_stepping = false;          ///< Enable Gmin stepping for difficult circuits
         std::uint32_t gmin_stepping_steps = 5;      ///< Number of Gmin stepping iterations

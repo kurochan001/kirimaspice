@@ -367,7 +367,8 @@ flowchart TD
 preference, source stepping, gmin stepping or continuation when an option
 asks for it, and otherwise `solve_standard`, the Newton loop; with
 `PSEUDO_TRANSIENT=1`, pseudo-transient continuation is its fallback (it is
-off by default). Gmin stepping and dynamic gmin end with a solve of the
+off by default). When these fail, `solve_with_fallback` tries gmin
+stepping and then source stepping, unless `OP_FALLBACK=0`. Gmin stepping and dynamic gmin end with a solve of the
 circuit without their shunt to ground, so a circuit with no path to
 ground fails with them as without them.
 
