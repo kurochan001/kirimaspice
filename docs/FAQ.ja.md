@@ -119,9 +119,10 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 
 ### 時間刻みは可変ですか？
 
-プログラムでは可変ではありません。`tstep`（`tmax` が短ければ `tmax`）で刻み、電源の角にも刻みを合わせます
-（[TRANSIENT_ANALYSIS](TRANSIENT_ANALYSIS.ja.md)）。ライブラリには
-[LTE](GLOSSARY.ja.md#lte) から刻みを選ぶ可変刻みの経路がありますが、プログラムはまだ使いません。
+既定では可変ではありません。`tstep`（`tmax` が短ければ `tmax`）で刻み、電源の角にも刻みを合わせます
+（[TRANSIENT_ANALYSIS](TRANSIENT_ANALYSIS.ja.md)）。`.OPTIONS ADAPTIVE_STEP=1` を指定すると、
+[LTE](GLOSSARY.ja.md#lte) から刻みを選び、`tmax` まで伸ばします。刻みを伸ばすには、`tstep` より長い `tmax` を
+与えてください。どちらを既定にするかは、ngspice-47 と比べてから決めます。
 
 ### 商用シミュレータと比べていますか？
 

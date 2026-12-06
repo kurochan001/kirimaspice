@@ -561,7 +561,7 @@ two measured fixed-step runs to illustrate the decision.
 
 | Setting in `config.transient` | Default | Role |
 | --- | ---: | --- |
-| `use_adaptive_timestep` | `false` | Selects the adaptive path |
+| `use_adaptive_timestep` | `false` | Selects the adaptive path (`.OPTIONS ADAPTIVE_STEP=1`) |
 | `initial_step` | 1 ns; `TSTEP` after parsing a netlist | First trial step |
 | `max_step`, `min_step` | 1 µs, 10⁻¹⁵ s; `max_step` is `TMAX`, or `TSTEP` without it, after parsing | Bounds of the step |
 | `lte_abstol`, `lte_reltol` | 1 µV, 10⁻³ | Scales of `E_V` |
@@ -615,7 +615,7 @@ flowchart LR
 
 ## When adaptive steps save simulation time
 
-The normal CLI uses fixed stepping. Its nominal integration step is the `.TRAN` value `TSTEP`,
+By default the CLI uses fixed stepping. Its nominal integration step is the `.TRAN` value `TSTEP`,
 capped by `TMAX` when the latter is smaller. The delay of a transmission line shorter than that
 lowers the step for the whole run. Source breakpoints, the stop time or a failed Newton solve
 can shorten a single step. The fixed-step loop then aims for its time grid again. A flat
@@ -623,11 +623,11 @@ waveform does not cause it to skip several grid points based on LTE. For example
 `.TRAN 1u 10m 0 100u UIC` normally advances by 1 µs in the CLI.
 [CLI step selection](../src/main.cpp) · [Fixed-step loop](../src/solvers/transient_solver.cpp)
 
-The C++ library enables adaptive stepping with `config.transient.use_adaptive_timestep = true`.
+`.OPTIONS ADAPTIVE_STEP=1` in a netlist, or `config.transient.use_adaptive_timestep = true` in
+the C++ library, enables adaptive stepping.
 Set the starting step `initial_step` and the ceiling `max_step`. In a parsed netlist, omitting
 `TMAX` sets that ceiling to `TSTEP`, so allow a larger maximum to grow beyond the starting
-step. The line above sets a 1 µs start and a 100 µs ceiling. At this revision the CLI and
-netlist have no switch to enable adaptive stepping.
+step. The line above sets a 1 µs start and a 100 µs ceiling.
 [Library configuration example](TRANSIENT_ANALYSIS.md#adaptive-stepping-in-the-library) ·
 [Parsing the time settings](../src/parser/netlist_parser.cpp)
 

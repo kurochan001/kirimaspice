@@ -104,11 +104,11 @@ are in seconds; `10u` is 10 microseconds and `1m` is 1 millisecond.
 | `TMAX` | The step is `TSTEP` or `TMAX`, whichever is shorter; a `TMAX` of 0 counts as not given |
 | `UIC` | For a dynamic circuit, initialize from `.IC` and zeros instead of solving DC |
 
-The CLI uses `run_fixed_timestepping`. It reduces a step when Newton
-iteration fails, but does not estimate LTE to control that step. The
-library has a separate adaptive path:
+By default the CLI uses `run_fixed_timestepping`. It reduces a step when
+Newton iteration fails, but does not estimate LTE to control that step.
+`.OPTIONS ADAPTIVE_STEP=1` selects the adaptive path instead:
 
-| Behaviour | CLI | C++ API with `use_adaptive_timestep=true` |
+| Behaviour | Fixed (default) | Adaptive (`ADAPTIVE_STEP=1`, or `use_adaptive_timestep=true` in C++) |
 | --- | --- | --- |
 | Ordinary step size | `TSTEP` | Adapted from `config.transient.initial_step` |
 | Shorter steps on nonlinear failure | Yes | Yes |
@@ -385,10 +385,10 @@ study or activate LTE control in the CLI.
 
 For measured step counts, solve times and waveform errors on the same circuit, see the [RC cost and accuracy comparison](SOLVER_ALGORITHMS.md#measure-cost-and-accuracy-on-the-same-rc-circuit).
 
-Adaptive stepping must be enabled through `SimulationConfig` in C++.
-There is no netlist/CLI switch that sets `use_adaptive_timestep=true` at
-`60c52d5`. Options such as `LTE_RELTOL`, `ERROR_EST` and `MAXORD` can
-be parsed without activating that path. The order selector currently
+In C++, adaptive stepping is enabled through `SimulationConfig`; in a
+netlist, `.OPTIONS ADAPTIVE_STEP=1` sets `use_adaptive_timestep=true`,
+and options such as `LTE_RELTOL`, `ERROR_EST` and `MAXORD` then act on
+it. The order selector currently
 implements orders 1 through 3, even though the parser accepts larger
 `MAXORD` values.
 

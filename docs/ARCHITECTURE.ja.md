@@ -347,7 +347,7 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   BSIM4、IGBT は容量を `device_utils::capacitor_companion` を通して積分し、JFET、SiC MOSFET、GaN HEMT、
   VDMOS、FinFET、MESFET は、必要な履歴を持つ `device_utils::CapacitorHistory` を通して積分します。BSIM4 の `CAPMOD=2` は
   端子電荷にも共通の積分則を適用し、ステップを棄却したときに戻せるよう、受理した電荷と電流を保存します。
-- **固定刻み。プログラムが使う経路です。** 刻みは TSTEP と TMAX の短いほうです（`main.cpp`。TMAX が
+- **固定刻み。プログラムの既定です。** 刻みは TSTEP と TMAX の短いほうです（`main.cpp`。TMAX が
   ないか 0 ならパーサーが TSTEP にします）。`run_timestepping_loop` は電源の折れ点（`Waveform::breakpoints`。
   `PULSE` の角、`PWL` の点、`SIN` と `EXP` の遅れ）ごとに区間を区切るので、そこに必ず点があります。
   その後、刻みは格子に戻り、積分はそこから後退オイラー法の 1 ステップでやり直します（`history_count_`
@@ -364,9 +364,10 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
     Q -->|いいえ| H["刻みを半分にする"] --> S
     Q -->|はい| E["過渡解析は失敗"]
   ```
-- **可変刻み。ライブラリの中だけです。** `solve_timestep_adaptive` は、次数の違う 2 つの方法の組か、
+- **可変刻み。`ADAPTIVE_STEP=1` のときです。** `solve_timestep_adaptive` は、次数の違う 2 つの方法の組か、
   予測子と修正子から局所打ち切り誤差を見積もり、20 歩受け入れた後はデバイスの `get_physical_lte` も
-  使います。次数も変えられます。この経路を使うネットリストのオプションはありません。
+  使います。次数も変え、次の刻みは `lte_target` を目標にします。`.OPTIONS ADAPTIVE_STEP=1` でこの経路を
+  使います（`SimulationConfig::Transient::use_adaptive_timestep`）。過渡解析のセッションはこれを受け付けません。
 - **ステップの受け入れ。** `accept_timestep_solution` は、要素 0 をグラウンドにしたノードの電圧を、
   すべてのデバイスの `accept_solution` に渡します。相互インダクタンスは、そのインダクタの後、最後に
   受け入れます。

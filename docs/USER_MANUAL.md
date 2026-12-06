@@ -329,7 +329,8 @@ build/kirimaspice examples/diode_iv.sp --raw-out diode_iv.raw
 Without `.PRINT TRAN` the program prints no table; with `.PRINT TRAN
 v(<node>) i(<source>) ...` it prints a `Time (s)` column and one column per
 signal, one row per time point. Raw and SSF record the signal traces. WAV resamples node voltages
-at the audio sample rate. The program steps by `tstep`, or by `tmax` when that is shorter,
+at the audio sample rate. The program steps by `tstep`, or by `tmax` when that is shorter
+(with `.OPTIONS ADAPTIVE_STEP=1`, by steps chosen from the truncation error, up to `tmax`),
 and puts a point on each corner of the sources (the breakpoints of
 `PULSE`, `PWL`, `SIN` and `EXP`). As in SPICE,
 the simulation runs from 0 and the results are kept from `tstart` on, with

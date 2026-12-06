@@ -91,10 +91,10 @@ C1 out 0 1u
 | `TMAX` | 刻みは `TSTEP` と `TMAX` の短いほう。0 の `TMAX` は指定なしとみなす |
 | `UIC` | 動的回路ではDC解析を行わず、`.IC` とゼロで初期化する |
 
-CLIは `run_fixed_timestepping` を使います。Newton反復に失敗した場合は刻みを縮めますが、
-局所打ち切り誤差（LTE）による刻み制御は行いません。ライブラリには別の可変刻み経路があります。
+CLIは、既定では `run_fixed_timestepping` を使います。Newton反復に失敗した場合は刻みを縮めますが、
+局所打ち切り誤差（LTE）による刻み制御は行いません。`.OPTIONS ADAPTIVE_STEP=1` では、代わりに可変刻みの経路を使います。
 
-| 動作 | CLI | `use_adaptive_timestep=true` のC++ API |
+| 動作 | 固定刻み（既定） | 可変刻み（`ADAPTIVE_STEP=1`、C++ では `use_adaptive_timestep=true`） |
 | --- | --- | --- |
 | 通常の刻み | `TSTEP` | `config.transient.initial_step` から調整 |
 | 非線形収束失敗時の刻み縮小 | あり | あり |
@@ -328,9 +328,8 @@ CLIのLTE制御も有効になりません。
 
 固定刻みと可変刻みで同じRC回路を解いたときの歩数、計算時間、波形誤差は、[速度と精度の測定例](SOLVER_ALGORITHMS.ja.md#同じrc回路で速度と精度を測る)を参照してください。
 
-可変刻みはC++の `SimulationConfig` で有効にします。`60c52d5` の時点では、
-`use_adaptive_timestep=true` にするネットリスト・CLIのスイッチはありません。
-`LTE_RELTOL`、`ERROR_EST`、`MAXORD` などを読み込めても、その経路を有効にすることにはなりません。
+可変刻みは、C++では `SimulationConfig` で、ネットリストでは `.OPTIONS ADAPTIVE_STEP=1` で有効にします。
+このとき `LTE_RELTOL`、`ERROR_EST`、`MAXORD` などがこの経路に効きます。
 次数選択が実装しているのは1〜3次で、パーサーがより大きな `MAXORD` を受け付けても増えません。
 
 次の完全なAPI例は既存のライブラリに対してコンパイルし、上の放電ネットリストで実行しました。

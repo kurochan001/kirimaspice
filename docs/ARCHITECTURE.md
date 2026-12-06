@@ -441,7 +441,7 @@ steps in time.
   keeps the history it needs. BSIM4 also uses the shared integration rule
   for its `CAPMOD=2` terminal charges, saving the accepted charges and
   currents so they can be restored after a rejected step.
-- **Fixed steps, the path the program uses.** The step is the shorter of
+- **Fixed steps, the program's default.** The step is the shorter of
   TSTEP and TMAX (`main.cpp`; the parser sets TMAX to TSTEP when it is
   absent or 0). `run_timestepping_loop` ends a segment at each source
   breakpoint (`Waveform::breakpoints`: the corners of `PULSE`, the points
@@ -462,11 +462,14 @@ steps in time.
     Q -->|no| H["halve the step"] --> S
     Q -->|yes| E[the transient fails]
   ```
-- **Adaptive steps, in the library only.** `solve_timestep_adaptive`
+- **Adaptive steps, with `ADAPTIVE_STEP=1`.** `solve_timestep_adaptive`
   estimates the local truncation error from a pair of methods of
   different order, or from a predictor and a corrector, and after 20
   accepted steps also from the devices' `get_physical_lte`; it can change
-  the order. No netlist option turns this path on.
+  the order, and aims the next step at `lte_target`. `.OPTIONS
+  ADAPTIVE_STEP=1` turns this path on
+  (`SimulationConfig::Transient::use_adaptive_timestep`); the transient
+  session refuses it.
 - **Accepting a step.** `accept_timestep_solution` passes the node
   voltages, with ground as element 0, to every device's `accept_solution`;
   mutual inductances are accepted last, after their inductors.

@@ -143,10 +143,13 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 ### 過渡解析
 
 - [ ] **時間刻み。** プログラムは `tstep`（`tmax` が短ければ `tmax`）の固定の刻みで進み、電源の角にも刻みを
-  合わせます。打ち切り誤差による制御はありません。ngspice は刻みを自分で選ぶので、kirimaspice には、回路のいちばん速い変化に足りる
-  小さな `tstep` を与えてください。
+  合わせます。`.OPTIONS ADAPTIVE_STEP=1` を指定したときだけ、打ち切り誤差から刻みを選びます。ngspice は刻みを
+  自分で選ぶので、kirimaspice には、回路のいちばん速い変化に足りる小さな `tstep` を与えるか、`tmax` を付けて
+  `ADAPTIVE_STEP=1` を指定してください。
 - [ ] **最初のステップ。** 台形則では、最初のステップは後退オイラー法です。
-- [ ] **時間刻みのオプション。** `TRTOL`、`CHGTOL`、`LTE_*` のオプション、`ERROR_EST`、`MAXORD` は効きません。
+- [ ] **時間刻みのオプション。** `TRTOL`、`CHGTOL`、`LTE_*` のオプション、`ERROR_EST`、`MAXORD` は
+  `ADAPTIVE_STEP=1` のときだけ効きます。そのとき `METHOD` の代わりに次数制御が `MAXORD` までの後退オイラー法、
+  BDF2、BDF3 を選びます。
 
 ## 結果を比べる
 

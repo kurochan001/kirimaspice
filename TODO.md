@@ -99,10 +99,15 @@ Small items with a direct effect on netlists written for ngspice.
   a circuit at rest, and capacitor charge and inductor flux predictions
   start at the last accepted point. See the
   [regression tests](tests/unit/test_adaptive_physical_lte.cpp).
-- [ ] **Adaptive steps in the CLI, as an option** (L). Decided on
-  2026-12-06: an `.OPTIONS` selects the library's adaptive path, which
-  gives `TRTOL`, `CHGTOL` and the `LTE_*` options an effect; fixed steps
-  stay the default until a comparison with ngspice-47 decides it
+- [x] **Adaptive steps in the CLI, as an option** (L), as a person
+  decided on 2026-12-06: `.OPTIONS ADAPTIVE_STEP=1` selects the library's
+  adaptive path (`TransientSolver::run_adaptive_timestepping`), on which
+  `TRTOL`, `CHGTOL`, the `LTE_*` options, `ERROR_EST` and `MAXORD` act;
+  the transient session refuses it. Fixed steps stay the default.
+- [ ] **The default time step, against ngspice-47** (M). Compare the
+  fixed and the adaptive steps with ngspice-47 on the examples (points,
+  run time, waveform), then decide which is the default; on the adaptive
+  path `METHOD` gives way to the order control
   ([analyses](KNOWN_ISSUES.md#analyses)).
 - [x] **Convergence aids by default** (M), as a person decided on
   2026-12-06: when Newton's method alone fails, Gmin stepping and then

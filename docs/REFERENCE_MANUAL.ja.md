@@ -426,7 +426,7 @@ V<sub>SG</sub> と V<sub>SD</sub> で使い、電流はソースからドレイ�
 | --- | --- | --- |
 | `.OP` | `.OP` | 使う：動作点（[下](#プログラムが解析を選ぶ仕組み)を参照） |
 | `.DC` | `.DC <電源> <開始> <終了> <刻み> [<電源2> <開始2> <終了2> <刻み2>]` | 使う。`<電源>` は電圧源か電流源で、`<電源2>` の値ごとに掃引する。刻み 0 はエラー。値の数が 4 でも 8 でもない行もエラー（4 より少なければ警告を出して飛ばす。ngspice-47 は 9 番目の値を無視する） |
-| `.TRAN` | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]` | 使う。プログラムは `tstep`（`tmax` が短ければ `tmax`）で刻み、電源の折れ点（`PULSE` と `PWL` の角、`SIN` と `EXP` の遅延）ごとにも刻みを合わせる。SPICE と同じく、シミュレーションは 0 から行い、`tstart` 以降の点を残す。`tstart` ちょうどにも点を置く。`tstart` は `tstop` より小さくなければならず、0 の `tmax` は指定なしとみなし、負の `tmax` はエラー |
+| `.TRAN` | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]` | 使う。プログラムは `tstep`（`tmax` が短ければ `tmax`）で刻み（`.OPTIONS ADAPTIVE_STEP=1` では打ち切り誤差から選んだ刻みで、`tmax` まで）、電源の折れ点（`PULSE` と `PWL` の角、`SIN` と `EXP` の遅延）ごとにも刻みを合わせる。SPICE と同じく、シミュレーションは 0 から行い、`tstart` 以降の点を残す。`tstart` ちょうどにも点を置く。`tstart` は `tstop` より小さくなければならず、0 の `tmax` は指定なしとみなし、負の `tmax` はエラー |
 | `.AC` | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | 使う。`DEC`、`OCT`：ngspice-47 と同じく、`<fstart>` から一定の比で、`<fstop>` + 比 × `<fstop>` × `RELTOL` 以下の間取る。`OCT` は 2<sup>1/n</sup> 倍。`DEC` は、`<fstop>` が `<fstart>` の 10 倍に満たなければ 10<sup>1/n</sup> 倍（`.AC DEC 3 10 50` は 10、21.54、46.42 Hz）、そうでなければ floor(`<n>` × デケード数) 刻みで `<fstop>` に届く比（`.AC DEC 2 1 50` は 1、3.684、13.57、50 Hz）。`LIN`：全部で `<n>` 点、両端を含む（[既知の問題](../KNOWN_ISSUES.ja.md#解析)）。`<n>` は 1 以上の整数で、それ以外はエラー |
 | `.TEMP` | `.TEMP <t1> [<t2> ...]`（°C） | 使う。値が 1 つなら `.OPTIONS TEMP=<t1>` と同じ（値を 1 つしか取らない ngspice-47 と同じ）。複数なら、値ごとにすべての解析を実行する（[下](#プログラムが解析を選ぶ仕組み)を参照） |
 | `.OPTIONS`、`.OPTION` | `.OPTIONS <名前>=<値> ...` | 使う。[オプション](#オプション)を参照 |
@@ -526,11 +526,12 @@ flowchart TD
 | `ITL5` | 100000 | 過渡解析のステップ数の上限 |
 | `ITL6` | 0（`ITL1` を使う） | ソースステッピングの 1 段あたりの反復の上限 |
 | `METHOD` | `trap` | `trap`/`trapezoidal`、`euler`/`be`/`bdf1`、`gear`/`gear2`/`bdf2`、`gear3`/`bdf3`、`tr_bdf2`/`trbdf2` |
-| `MAXORD`、`MAXORDER` | 3 | 最高次数。1 から 6（プログラムでは効かない） |
-| `TRTOL` | 7 | 打ち切り誤差の許容の係数（プログラムでは効かない） |
-| `CHGTOL` | 1e-14 | 電荷の許容誤差（C）（プログラムでは効かない） |
-| `LTE_ABSTOL`、`LTE_RELTOL` | 1e-6、1e-3 | 局所打ち切り誤差の許容（プログラムでは効かない） |
-| `ERROR_EST`、`ERRMETHOD` | `physical` | `physical`/`charge`/`embedded`、`predictor_corrector`/`pc`/`dvdt`、`combined`/`both`（プログラムでは効かない） |
+| `ADAPTIVE_STEP` | 0 | 1 で、過渡解析の刻みを固定の刻みの代わりに局所打ち切り誤差から選び、`tmax` まで伸ばす。このとき `METHOD` の代わりに次数制御が後退オイラー法、BDF2、BDF3 を選ぶ |
+| `MAXORD`、`MAXORDER` | 3 | 最高次数。1 から 6。次数制御は 3 より上には上げない（`ADAPTIVE_STEP=1` のときだけ） |
+| `TRTOL` | 7 | 下の許容誤差を単位にした推定値が `TRTOL` 以下なら刻みを受理する。次の刻みは 1（`TRTOL` のほうが小さければ `TRTOL`）を目標にする（`ADAPTIVE_STEP=1` のときだけ） |
+| `CHGTOL` | 1e-14 | 電荷の許容誤差（C）（`ADAPTIVE_STEP=1` のときだけ） |
+| `LTE_ABSTOL`、`LTE_RELTOL` | 1e-6、1e-3 | 局所打ち切り誤差の許容（`ADAPTIVE_STEP=1` のときだけ） |
+| `ERROR_EST`、`ERRMETHOD` | `physical` | `physical`/`charge`/`embedded`、`predictor_corrector`/`pc`/`dvdt`、`combined`/`both`（`ADAPTIVE_STEP=1` のときだけ） |
 | `GMIN_STEPPING` | 0 | 1 で gmin ステッピングを有効にする。そのコンダクタンスなしの求解で終える |
 | `GMIN_STEPS`、`GMIN_START`、`GMIN_END` | 5、1e-6、1e-12 | その段数と範囲 |
 | `SOURCE_STEPPING` | 0 | 1 でソースステッピングを有効にする |
@@ -546,8 +547,10 @@ flowchart TD
 | `OP_FALLBACK` | 1 | Newton 法だけで動作点（DC スイープの各点や、過渡解析の前のものも）が求まらないとき、上の設定で Gmin ステッピング、次にソースステッピングを試す。0 で失敗のままにする。`GMIN_STEPPING=1` や `SOURCE_STEPPING=1` は、代わりにその方法だけを使う |
 | `VOLTAGE_LIMITING` | 1 | 接合電圧の制限。0 で無効 |
 
-「プログラムでは効かない」と書いたオプションは、適応的な時間刻みにだけ効きますが、プログラムはそれを
-使いません。プログラムの過渡解析は `tstep` と `tmax` の短いほうで刻み、電源の折れ点にも刻みを合わせます。動作点が収束しないときにそれぞれの方法をどう
+「`ADAPTIVE_STEP=1` のときだけ」と書いたオプションは、可変の時間刻みにだけ効きます。指定がなければ、過渡解析は
+`tstep` と `tmax` の短いほうで刻み、電源の折れ点にも刻みを合わせます。指定すると、刻みは `tstep` から始まり、
+`tmax`（`tmax` がなければ `tstep`）より長くはならず、やはり折れ点で止まります。C インターフェースの過渡解析の
+セッションは固定の刻みだけを使い、`ADAPTIVE_STEP=1` を受け付けません。動作点が収束しないときにそれぞれの方法をどう
 使うかは `src/solvers/dc_solver.cpp` にあり、このマニュアルでは説明しません。
 
 ## 出力形式

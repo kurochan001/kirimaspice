@@ -139,11 +139,13 @@ integrates its capacitances by the method chosen.
 
 ### Is the time step adaptive?
 
-Not in the program: it steps by `tstep`, or by `tmax` when it is
+Not by default: the program steps by `tstep`, or by `tmax` when it is
 shorter, and onto the corners of the sources
-([TRANSIENT_ANALYSIS](TRANSIENT_ANALYSIS.md)). The library has an
-adaptive path that chooses each step from the [LTE](GLOSSARY.md#lte); the
-program does not use it yet.
+([TRANSIENT_ANALYSIS](TRANSIENT_ANALYSIS.md)). With
+`.OPTIONS ADAPTIVE_STEP=1` it chooses each step from the
+[LTE](GLOSSARY.md#lte), up to `tmax`; give a `tmax` longer than `tstep`
+to let the step grow. Which of the two is the default waits for a
+comparison with ngspice-47.
 
 ### Do you check against commercial simulators?
 

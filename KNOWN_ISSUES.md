@@ -276,9 +276,12 @@ document also lists differences not decided there.
 Measured with the program built from commit `91af284`, unless an entry
 says otherwise.
 
-- **`TRTOL`, `CHGTOL`, the `LTE_*` options, `ERROR_EST` and `MAXORD` have
-  no effect**, because they act on the adaptive path that the program
-  does not use (read in the code).
+- **With `ADAPTIVE_STEP=1`, `METHOD` is not followed.** The order control
+  chooses backward Euler, BDF2 or BDF3, up to `MAXORD`, in place of the
+  method named (`TransientSolver::select_integration_order`, read in the
+  code), so `METHOD=trap` integrates by BDF2 there. Whether the adaptive
+  steps of ngspice-47 keep the method named is not confirmed; to check,
+  run one circuit there with `METHOD=trap` and `METHOD=gear` and compare.
 - **A transient takes longer than in ngspice-47.** A ladder of 200
   sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001
   points, took 2.1 s; ngspice-47 with `tmax` 1 ns, 10 024 points, took

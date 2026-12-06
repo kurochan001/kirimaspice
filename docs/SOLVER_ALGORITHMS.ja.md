@@ -501,7 +501,7 @@ E_V=\max_{\text{nodes }j}
 
 | `config.transient` の設定 | 既定値 | 役割 |
 | --- | ---: | --- |
-| `use_adaptive_timestep` | `false` | 可変刻みの経路を選ぶ |
+| `use_adaptive_timestep` | `false` | 可変刻みの経路を選ぶ（`.OPTIONS ADAPTIVE_STEP=1`） |
 | `initial_step` | 1 ns。ネットリストを読み込むと `TSTEP` | 最初に試す刻み |
 | `max_step`、`min_step` | 1 µs、10⁻¹⁵ s。ネットリストを読み込むと `max_step` は `TMAX`（省略時は `TSTEP`） | 刻みの上限と下限 |
 | `lte_abstol`、`lte_reltol` | 1 µV、10⁻³ | `E_V` の尺度 |
@@ -550,16 +550,16 @@ flowchart LR
 
 ## 可変ステップで計算時間を短くする
 
-通常のCLIは固定刻みです。`.TRAN` の `TSTEP` が基本の積分刻みで、`TMAX` がそれより短い場合は `TMAX` を使います。
+CLIは、既定では固定刻みです。`.TRAN` の `TSTEP` が基本の積分刻みで、`TMAX` がそれより短い場合は `TMAX` を使います。
 それより短い伝送線路の遅延があると、解析全体の刻みがその値まで短くなります。
 電源波形の折れ点や終了時刻に合わせるとき、ニュートン反復に失敗したときには、その1歩の刻みが短くなることがあります。
 固定刻み経路はその後も元の時間格子を目指すため、波形が平らになってもLTEを見て格子の何点分もまとめて進むことはありません。
 例えば `.TRAN 1u 10m 0 100u UIC` は、CLIでは基本的に1 µsずつ進みます。
 [CLIの刻み選択](../src/main.cpp) · [固定刻みの処理](../src/solvers/transient_solver.cpp)
 
-C++ライブラリでは `config.transient.use_adaptive_timestep = true` とし、開始刻み `initial_step` と上限 `max_step` を設定します。
+ネットリストでは `.OPTIONS ADAPTIVE_STEP=1`、C++ライブラリでは `config.transient.use_adaptive_timestep = true` とし、開始刻み `initial_step` と上限 `max_step` を設定します。
 ネットリストを読み込んだ場合、`TMAX` を省略すると上限も `TSTEP` になるため、開始刻みを超えて成長させるには上限を大きく取ります。
-上の `.TRAN` なら開始1 µs、上限100 µsです。可変刻みを有効にするCLIオプションやネットリスト指定は現時点ではありません。
+上の `.TRAN` なら開始1 µs、上限100 µsです。
 [ライブラリの設定例](TRANSIENT_ANALYSIS.ja.md#ライブラリの可変刻み) · [時間指定の読み込み](../src/parser/netlist_parser.cpp)
 
 可変刻みでは、変化が速く推定誤差が大きい区間は短い刻みで解き、緩やかな区間では次の刻みを伸ばします。

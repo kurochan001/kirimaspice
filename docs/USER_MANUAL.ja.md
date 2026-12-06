@@ -278,7 +278,8 @@ build/kirimaspice examples/diode_iv.sp --raw-out diode_iv.raw
 
 `.PRINT TRAN` がなければ表は表示しません。`.PRINT TRAN v(<ノード>) i(<電源>) ...` があると、
 `Time (s)` の列と信号ごとの列からなる表を、時点ごとに 1 行で表示します。raw と SSF は各信号の波形を記録します。
-WAV はノード電圧を音声のサンプルレートで取り直して保存します。プログラムは `tstep`（`tmax` が短ければ `tmax`）で刻み、電源の角（`PULSE`、`PWL`、
+WAV はノード電圧を音声のサンプルレートで取り直して保存します。プログラムは `tstep`（`tmax` が短ければ `tmax`）で刻み
+（`.OPTIONS ADAPTIVE_STEP=1` では打ち切り誤差から選んだ刻みで、`tmax` まで）、電源の角（`PULSE`、`PWL`、
 `SIN`、`EXP` の折れ点）にも点を置きます。SPICE と同じく、
 シミュレーションは 0 から行い、`tstart` 以降の結果を残します。`tstart` ちょうどにも点を置きます。
 `UIC` を付けると、動作点からではなく、`.IC` の値（`.IC V(out)=1` のように書きます）と、キャパシタ（電圧）と

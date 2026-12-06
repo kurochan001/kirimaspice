@@ -191,14 +191,17 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 ### Transient
 
 - [ ] **The time step.** The program steps by `tstep` (or `tmax` when it
-  is shorter), fixed, and onto the corners of the sources; there is no
-  control by the truncation error. ngspice
-  chooses its steps, so give kirimaspice a `tstep` small enough for the
-  fastest change of the circuit.
+  is shorter), fixed, and onto the corners of the sources, unless
+  `.OPTIONS ADAPTIVE_STEP=1` asks for steps chosen from the truncation
+  error. ngspice chooses its steps, so give kirimaspice a `tstep` small
+  enough for the fastest change of the circuit, or `ADAPTIVE_STEP=1` with
+  a `tmax`.
 - [ ] **The first step.** With the trapezoidal rule, the first step is a
   backward Euler step.
 - [ ] **Options of the time step.** `TRTOL`, `CHGTOL`, the `LTE_*`
-  options, `ERROR_EST` and `MAXORD` have no effect.
+  options, `ERROR_EST` and `MAXORD` act only with `ADAPTIVE_STEP=1`, and
+  there `METHOD` gives way to the order control (backward Euler, BDF2 or
+  BDF3 up to `MAXORD`).
 
 ## Compare the results
 

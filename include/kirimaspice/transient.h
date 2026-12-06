@@ -47,7 +47,8 @@ typedef struct kirimaspice_point {
     size_t branch_count;
 } kirimaspice_point;
 
-/* Begin one fixed-step .TRAN. Times are seconds. On failure *out is NULL.
+/* Begin one fixed-step .TRAN (a deck with .OPTIONS ADAPTIVE_STEP=1 is
+   refused with KIRIMASPICE_INVALID_ARGUMENT). Times are seconds. On failure *out is NULL.
    begin_file resolves .include relative to the deck. The optional error
    buffer is caller-owned. Each handle is used serially by its caller. */
 kirimaspice_status kirimaspice_transient_begin(const char* netlist, kirimaspice_transient** out,

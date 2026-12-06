@@ -529,7 +529,7 @@ parser stores it, but the program does not use it (the library can).
 | --- | --- | --- |
 | `.OP` | `.OP` | used: operating point (see [below](#how-the-program-chooses-analyses)) |
 | `.DC` | `.DC <src> <start> <stop> <step> [<src2> <start2> <stop2> <step2>]` | used; `<src>` is a voltage or current source and is swept for each value of `<src2>`; a zero step is an error; so is a line with another number of values than four or eight (fewer than four: skipped with a warning; ngspice-47 ignores a ninth value) |
-| `.TRAN` | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]` | used; the program steps by `tstep`, or by `tmax` when it is shorter, and onto every breakpoint of a source (the corners of `PULSE` and `PWL`, the delays of `SIN` and `EXP`); as in SPICE, the simulation runs from 0 and keeps the points from `tstart` on, with a point on `tstart`; `tstart` must be less than `tstop`, a `tmax` of 0 is not given, and a negative `tmax` is an error |
+| `.TRAN` | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]` | used; the program steps by `tstep`, or by `tmax` when it is shorter (with `.OPTIONS ADAPTIVE_STEP=1`, by steps chosen from the truncation error, up to `tmax`), and onto every breakpoint of a source (the corners of `PULSE` and `PWL`, the delays of `SIN` and `EXP`); as in SPICE, the simulation runs from 0 and keeps the points from `tstart` on, with a point on `tstart`; `tstart` must be less than `tstop`, a `tmax` of 0 is not given, and a negative `tmax` is an error |
 | `.AC` | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | used; `DEC`, `OCT`: from `<fstart>` up by a fixed ratio while at most `<fstop>` + ratio × `<fstop>` × `RELTOL`, as ngspice-47: `OCT` by 2<sup>1/n</sup>; `DEC` by 10<sup>1/n</sup> when `<fstop>` is less than a decade above `<fstart>` (`.AC DEC 3 10 50` gives 10, 21.54, 46.42 Hz), and otherwise by the ratio that reaches `<fstop>` in floor(`<n>` × the number of decades) steps (`.AC DEC 2 1 50` gives 1, 3.684, 13.57, 50 Hz); `LIN`: `<n>` points in all, both ends included ([known issues](../KNOWN_ISSUES.md#analyses)); `<n>` is a whole number of at least 1, and another is an error |
 | `.TEMP` | `.TEMP <t1> [<t2> ...]` (°C) | used; one value is `.OPTIONS TEMP=<t1>` (as in ngspice-47, which takes one value only); with several, every analysis runs at each value (see [below](#how-the-program-chooses-analyses)) |
 | `.OPTIONS`, `.OPTION` | `.OPTIONS <name>=<value> ...` | used; see [Options](#options) |
@@ -639,11 +639,12 @@ number and a fraction for a whole number give a warning and are ignored.
 | `ITL5` | 100000 | limit on transient steps |
 | `ITL6` | 0 (use `ITL1`) | iteration limit per source-stepping step |
 | `METHOD` | `trap` | `trap`/`trapezoidal`, `euler`/`be`/`bdf1`, `gear`/`gear2`/`bdf2`, `gear3`/`bdf3`, `tr_bdf2`/`trbdf2` |
-| `MAXORD`, `MAXORDER` | 3 | highest order, 1 to 6 (no effect in the program) |
-| `TRTOL` | 7 | truncation error tolerance factor (no effect in the program) |
-| `CHGTOL` | 1e-14 | charge tolerance (C) (no effect in the program) |
-| `LTE_ABSTOL`, `LTE_RELTOL` | 1e-6, 1e-3 | local truncation error tolerances (no effect in the program) |
-| `ERROR_EST`, `ERRMETHOD` | `physical` | `physical`/`charge`/`embedded`, `predictor_corrector`/`pc`/`dvdt`, `combined`/`both` (no effect in the program) |
+| `ADAPTIVE_STEP` | 0 | 1 chooses each transient step from the local truncation error, in place of the fixed step, up to `tmax`; the order control then chooses backward Euler, BDF2 or BDF3 in place of `METHOD` |
+| `MAXORD`, `MAXORDER` | 3 | highest order, 1 to 6; the order control goes no higher than 3 (only with `ADAPTIVE_STEP=1`) |
+| `TRTOL` | 7 | a step is accepted when its estimate, in units of the tolerances below, is at most `TRTOL`; the next step aims at 1, or at `TRTOL` when that is smaller (only with `ADAPTIVE_STEP=1`) |
+| `CHGTOL` | 1e-14 | charge tolerance (C) (only with `ADAPTIVE_STEP=1`) |
+| `LTE_ABSTOL`, `LTE_RELTOL` | 1e-6, 1e-3 | local truncation error tolerances (only with `ADAPTIVE_STEP=1`) |
+| `ERROR_EST`, `ERRMETHOD` | `physical` | `physical`/`charge`/`embedded`, `predictor_corrector`/`pc`/`dvdt`, `combined`/`both` (only with `ADAPTIVE_STEP=1`) |
 | `GMIN_STEPPING` | 0 | 1 turns gmin stepping on; it ends with a solve without its conductance |
 | `GMIN_STEPS`, `GMIN_START`, `GMIN_END` | 5, 1e-6, 1e-12 | its steps and range |
 | `SOURCE_STEPPING` | 0 | 1 turns source stepping on |
@@ -659,9 +660,12 @@ number and a fraction for a whole number give a warning and are ignored.
 | `OP_FALLBACK` | 1 | when Newton's method alone does not reach an operating point (also at a DC sweep point and before a transient), Gmin stepping and then source stepping are tried, with the settings above; 0 leaves the failure. `GMIN_STEPPING=1` or `SOURCE_STEPPING=1` runs that method alone instead |
 | `VOLTAGE_LIMITING` | 1 | junction voltage limiting; 0 turns it off |
 
-The options marked "no effect in the program" act only on the adaptive
-time step, which the program does not use: its transient steps by the
-shorter of `tstep` and `tmax`, and onto the breakpoints of the sources. How each method is applied when the operating point does not
+The options marked "only with `ADAPTIVE_STEP=1`" act on the variable
+time step alone. Without it, the transient steps by the shorter of
+`tstep` and `tmax`, and onto the breakpoints of the sources; with it, the
+step starts at `tstep`, grows no longer than `tmax` (`tstep` when `tmax`
+is not given), and also stops on the breakpoints. The transient session
+of the C interface takes fixed steps only and refuses `ADAPTIVE_STEP=1`. How each method is applied when the operating point does not
 converge is in `src/solvers/dc_solver.cpp`; this manual does not describe
 it.
 

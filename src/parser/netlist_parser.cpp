@@ -2284,6 +2284,15 @@ static void parse_options_directive(const std::vector<std::string>& tokens, Pars
                 spdlog::warn("Unknown error estimation method: {}, using default", opt_value);
             }
         }
+        // The transient's step: fixed by default, chosen by the local
+        // truncation error with ADAPTIVE_STEP=1, as a person decided on
+        // 2026-12-06 (TransientSolver::run_adaptive_timestepping)
+        else if (opt_name == "adaptive_step") {
+            if (auto v = safe_stoi(opt_value, "adaptive_step")) {
+                state.config->transient.use_adaptive_timestep = (*v != 0);
+                spdlog::debug("Set adaptive_step={}", state.config->transient.use_adaptive_timestep);
+            }
+        }
         // Parse tolerance parameters (safe parsing)
         else if (opt_name == "trtol") {
             if (auto v = safe_stod(opt_value, "trtol")) {

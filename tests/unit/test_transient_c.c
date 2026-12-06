@@ -17,6 +17,10 @@ int main(void) {
     CHECK(!s && error.message[0]);
     CHECK(kirimaspice_transient_begin("missing analysis\nR1 a 0 1k\n.end\n", &s, &error) != KIRIMASPICE_OK);
     CHECK(!s && error.message[0]);
+    /* A session takes fixed steps and refuses the variable step */
+    CHECK(kirimaspice_transient_begin("adaptive\nV1 a 0 1\nR1 a 0 1k\n.options adaptive_step=1\n.tran 1u 1m\n.end\n",
+                                      &s, &error) == KIRIMASPICE_INVALID_ARGUMENT);
+    CHECK(!s && error.message[0]);
     CHECK(kirimaspice_transient_begin(deck, &s, &error) == KIRIMASPICE_OK);
     CHECK(s && !error.message[0]);
     CHECK(kirimaspice_transient_stop_time(s, &stop) == KIRIMASPICE_OK && stop == 1e-3);
