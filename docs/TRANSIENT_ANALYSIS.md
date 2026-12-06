@@ -475,7 +475,9 @@ conservation guarantee.
 
 Defaults are `lte_abstol=1e-6`, `lte_reltol=1e-3`, `trtol=7` and
 `chgtol=1e-14`. A step is accepted when its normalized estimate is at most
-`TRTOL`; the step proposal aims at an estimate of 1, with a safety factor
+`TRTOL`; the step proposal aims at an estimate of 1, or of `TRTOL` when
+that is smaller, so that a rejected step is retried with a shorter one,
+with a safety factor
 and limited growth/shrinkage, then applies step bounds. A local estimate
 does not bound the global error of a whole waveform. Device method
 support and startup still require checks.

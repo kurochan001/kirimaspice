@@ -588,8 +588,10 @@ maximum error for the whole waveform.
 
 | Rule for the next step | Value |
 | --- | --- |
-| Basic multiplier | `0.9 × max(E, 10⁻¹⁰)^(−1/(p+1))`, with `p` the order used by the controller |
-| Bounds of the multiplier | 0.5 to 1.1 in the first 10 accepted steps after startup or a breakpoint; afterwards 0.5 to 1.2 when `E < 0.1`, and 0.5 to 1.1 otherwise |
+| Target `T` | 1, or `TRTOL` when that is smaller, so that a rejected step is retried with a shorter one (`lte_target`) |
+| Basic multiplier | `0.9 × (T / max(E, 10⁻¹⁰))^(1/(p+1))`, with `p` the order used by the controller |
+| Bounds of the multiplier | 0.5 to 1.1 in the first 10 accepted steps after startup or a breakpoint; afterwards 0.5 to 1.2 when `E < 0.1 T`, and 0.5 to 1.1 otherwise |
+| Order | raised when `E < 0.2 T` and the history allows it, lowered when `E > 1.5 T` |
 | Bounds of the step | `min_step` to `max_step` |
 | On a change of order | The step is multiplied by 0.8 |
 

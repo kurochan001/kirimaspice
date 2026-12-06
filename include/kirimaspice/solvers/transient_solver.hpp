@@ -220,9 +220,14 @@ private:
     std::pair<Real, bool> adjust_timestep(Real current_dt, Real lte_estimate,
                                           std::uint32_t order) const;
 
+    /// The normalized estimate that the next step aims at: 1, or TRTOL when
+    /// that is smaller, so that the acceptance test passes it
+    Real lte_target() const;
+
     /// Select integration order based on error estimate and history availability
+    /// (the estimate as a fraction of lte_target())
     /// Returns the appropriate IntegrationMethod for current conditions
-    IntegrationMethod select_integration_order(Real lte_estimate);
+    IntegrationMethod select_integration_order(Real lte_ratio);
 
     /// Update history count after accepting a timestep
     void update_history_count();

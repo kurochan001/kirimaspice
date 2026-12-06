@@ -537,7 +537,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         // Final: Track order changes for timestep adjustment
         std::uint32_t previous_order = current_order_;
         if (config_.transient.adaptive_order) {
-            method_high = select_integration_order(lte);
+            method_high = select_integration_order(lte / lte_target());
         }
 
         // Adjust timestep and check acceptance
@@ -1046,15 +1046,12 @@ Real TransientSolver::estimate_lte_predictor_corrector(const DenseVector& predic
 std::pair<Real, bool> TransientSolver::adjust_timestep(Real current_dt,
                                                        Real lte_estimate,
                                                        std::uint32_t order) const {
-    // Target: LTE ≈ 1.0 (normalized)
-    // Safety factor: 0.9
-    // Timestep adjustment: dt_new = dt_old * (1.0 / LTE)^(1/(order+1))
-
-    Real target_lte = 1.0;
+    // A step is accepted when its normalized estimate is at most TRTOL; the
+    // next step aims at lte_target(), with a safety factor of 0.9
+    // dt_new = dt_old * 0.9 * (target / LTE)^(1/(order+1))
+    const Real target_lte = lte_target();
     Real safety = 0.9;
 
-    // Accept step if LTE < TRTOL (ngspice-compatible truncation tolerance)
-    // Changed from hardcoded 10.0 to configurable trtol (default 2.0)
     bool accept = (lte_estimate <= config_.transient.trtol);
 
     // Calculate timestep multiplier
@@ -1075,7 +1072,7 @@ std::pair<Real, bool> TransientSolver::adjust_timestep(Real current_dt,
         max_increase = 1.1;
         spdlog::trace("Initial timestep control active (history_count={}): max_increase={:.2f}",
                      history_count_, max_increase);
-    } else if (lte_estimate < 0.1) {
+    } else if (lte_estimate < 0.1 * target_lte) {
         // Normal operation with good accuracy: allow 1.2x
         max_increase = 1.2;
     } else {
@@ -1099,7 +1096,17 @@ std::pair<Real, bool> TransientSolver::adjust_timestep(Real current_dt,
     return {new_dt, accept};
 }
 
-IntegrationMethod TransientSolver::select_integration_order(Real lte_estimate) {
+// A step-size controller aims at an error that its acceptance test passes,
+// so that a rejected step (estimate above TRTOL) is retried with a shorter
+// one (Hairer, Norsett and Wanner, Solving Ordinary Differential Equations
+// I, section II.4): 1, the scale of LTE_RELTOL and LTE_ABSTOL, or TRTOL
+// when that is smaller. The order control (select_integration_order) and
+// the step (adjust_timestep) both measure the estimate against it.
+Real TransientSolver::lte_target() const {
+    return std::min<Real>(1.0, config_.transient.trtol);
+}
+
+IntegrationMethod TransientSolver::select_integration_order(Real lte_ratio) {
     // If adaptive order control is disabled, use fixed method
     if (!config_.transient.adaptive_order) {
         return config_.transient.method;
@@ -1120,16 +1127,16 @@ IntegrationMethod TransientSolver::select_integration_order(Real lte_estimate) {
     // Adjusted thresholds from 0.1/2.0 to 0.2/1.5 for better responsiveness
     std::uint32_t new_order = current_order_;
 
-    if (lte_estimate < 0.2 && current_order_ < max_available_order) {
+    if (lte_ratio < 0.2 && current_order_ < max_available_order) {
         // Error small: try increasing order
         new_order = current_order_ + 1;
-        spdlog::debug("Increasing order: {} -> {} (LTE={:.3e})",
-                     current_order_, new_order, lte_estimate);
-    } else if (lte_estimate > 1.5 && current_order_ > 1) {
+        spdlog::debug("Increasing order: {} -> {} (LTE/target={:.3e})",
+                     current_order_, new_order, lte_ratio);
+    } else if (lte_ratio > 1.5 && current_order_ > 1) {
         // Error large: decrease order for stability
         new_order = current_order_ - 1;
-        spdlog::debug("Decreasing order: {} -> {} (LTE={:.3e})",
-                     current_order_, new_order, lte_estimate);
+        spdlog::debug("Decreasing order: {} -> {} (LTE/target={:.3e})",
+                     current_order_, new_order, lte_ratio);
     }
 
     // Update current order

@@ -166,3 +166,35 @@ TEST(TransientAdaptive, NamedMethodsStartFromTheBackwardEulerPoint) {
                     first.time / (1e-3 + first.time), 1e-14);
     }
 }
+
+// A step is accepted when its normalized estimate is at most TRTOL, and the
+// next step aims at an estimate of 1, or of TRTOL when that is smaller, as
+// does the order control, so that a step-size controller's rejected step
+// is retried with a shorter one (Hairer, Norsett and Wanner, Solving
+// Ordinary Differential Equations I, section II.4). Then each lower TRTOL
+// below 1 takes more steps, and a TRTOL above 1 only lets more steps pass.
+TEST(TransientAdaptive, LowerTrtolBelowOneTakesMoreSteps) {
+    auto steps = [](Real trtol) {
+        CircuitGraph circuit;
+        circuit.add_voltage_source("V1", "in", "0", 1.0);
+        circuit.add_resistor("R1", "in", "out", 1000.0);
+        circuit.add_capacitor("C1", "out", "0", 1e-6);
+        SimulationConfig config;
+        config.transient.use_initial_conditions = true;
+        config.transient.use_adaptive_timestep = true;
+        config.transient.initial_step = 1e-5;
+        config.transient.max_step = 1e-3;
+        config.transient.trtol = trtol;
+        TransientSolver solver(circuit, config);
+        const auto result = solver.solve(0.0, 5e-3, 1e-5);
+        EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS) << trtol;
+        return result.timepoints.size();
+    };
+    EXPECT_EQ(steps(7.0), steps(1.0));
+    std::size_t previous = steps(1.0);
+    for (Real trtol : {0.5, 0.2, 0.1, 0.05, 0.01}) {
+        const std::size_t taken = steps(trtol);
+        EXPECT_GT(taken, previous) << trtol;
+        previous = taken;
+    }
+}
