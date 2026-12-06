@@ -5,7 +5,8 @@
 The original proposal was written on 2026-12-02 against kirimaspice
 `89da8a0` and kirimasim `78813921`. The sections from “Summary” onward record the original proposal and acceptance criteria.
 For the implemented signal paths, scheduling and a runnable example, see the
-[mixed-signal simulation guide](../MIXED_SIGNAL.md).
+[mixed-signal simulation guide](../MIXED_SIGNAL.md). What a person decided
+is in [What was decided](#what-was-decided).
 
 **Progress on 2026-12-03.** M1 and M2 provide fixed-step sessions, rollback,
 D/A drives and A/D samples through the C++ and C APIs. The bridge models
@@ -37,6 +38,7 @@ ps). Both tests used a 1 ps reporting tick.
 - [Milestones](#milestones)
 - [What kirimasim is asked for](#what-kirimasim-is-asked-for)
 - [Decisions for a person](#decisions-for-a-person)
+  - [What was decided](#what-was-decided)
 - [Out of scope](#out-of-scope)
 - [Sources](#sources)
 
@@ -290,6 +292,25 @@ that kirimasim does not have yet.
 Other approvals the plan needs: this plan; installing Icarus Verilog in CI
 for M3's comparison (a new tool); and, under D1 (a), the new repository.
 M1 and M2 add no dependency.
+
+### What was decided
+
+Recorded on 2026-12-06 against `ba1d2f9`: a person approved these as the
+code of that commit implements them.
+
+| | Taken | Where in this repository |
+| --- | --- | --- |
+| D1 | Open. The bridge is not in this repository, and where it is published is not confirmed | — |
+| D2 | C over the C++ API | `include/kirimaspice/transient.h`, the library `kirimaspice_c` |
+| D3 | ngspice's `A` element with `adc_bridge` and `dac_bridge`, as rule 6 of [NETLIST_CONVENTIONS](../spec/NETLIST_CONVENTIONS.md#6-mixed-signal-boundary-elements) (approved on 2026-12-06) | `src/parser/netlist_parser.cpp`, `src/devices/bridge.cpp` |
+| D4 | One scope, given to the bridge as `+ams_scope`. The session compares digital names without case, and two names that differ only in case are an error (`MixedSignal.RejectsMismatchedPortsAndMultipleDrivers`) | `src/solvers/transient_session.cpp` |
+| D5 | As rule 6: X between thresholds in their usual order, the last value held when they are reversed; `r_z` 1 TΩ for Z; `cross_tol` 1 ps | `src/devices/bridge.cpp` |
+| D6 | Iteration in slot 0, by the bridge. The session applies the initial drives in the operating point; the limit of 64 solves that [MIXED_SIGNAL](../MIXED_SIGNAL.md) reports is the bridge's and is not confirmed from this repository | `kirimaspice_transient_begin_with_inputs` |
+| D7 | An error that names the bridge: `kirimaspice` prints `A1 requires a mixed-signal session` and exits with 2 | `src/main.cpp` |
+
+Of the other approvals: CI does not install Icarus Verilog, and M3's
+comparisons with it were local runs; the new repository of D1 (a) follows
+D1, which is open.
 
 ## Out of scope
 

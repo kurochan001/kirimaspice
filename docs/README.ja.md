@@ -54,8 +54,7 @@
 
 - [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md)：SPICE の方言が分かれるところで、kirimaspice が
   ngspice に従う規則。規則 1〜5 は 2026-11-14 に承認されました。デジタル・アナログ混在の境界素子についての
-  規則 6 は 2026-12-03 に加わりましたが、承認は未確認です。そのコミット `3ba997f` に `Approved-by` が
-  ありません。
+  規則 6 は 2026-12-03 に加わり、2026-12-06 に承認されました。
 - [AI_POLICY](spec/AI_POLICY.ja.md)：AI ツールの使い方と、誰が何を承認するか（承認）。
 
 ## 計画

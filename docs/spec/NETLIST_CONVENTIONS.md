@@ -2,7 +2,7 @@
 
 [日本語](NETLIST_CONVENTIONS.ja.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-Status: **approved (2026-11-14)**.
+Status: **approved (2026-11-14)**; rule 6 approved on 2026-12-06.
 
 kirimaspice reads netlists written for SPICE simulators, which differ in a
 few conventions. For the points below kirimaspice follows ngspice, so that
