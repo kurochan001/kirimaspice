@@ -126,13 +126,13 @@ public:
     void stamp_dc_linear(MNASystem&, const DenseVector&) const override {}
 
     void stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltages) const override {
-        stamp_currents(mna, node_voltages, true);
+        stamp_currents(mna, node_voltages, enable_voltage_limiting_);
     }
 
     void stamp_transient(MNASystem& mna, const DenseVector& node_voltages, Real timestep,
                          IntegrationMethod method, const BDFCoefficients* bdf_coef = nullptr,
                          const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr) const override {
-        stamp_currents(mna, node_voltages, true);
+        stamp_currents(mna, node_voltages, enable_voltage_limiting_);
         if (!is_dynamic()) {
             return;
         }
@@ -173,6 +173,10 @@ public:
     }
 
     bool limited_in_last_stamp() const override { return limited_; }
+    /// .OPTIONS VOLTAGE_LIMITING=0 turns the gate junctions' limiting off
+    /// (solvers::apply_voltage_limiting_option)
+    void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
+    bool voltage_limiting_enabled() const { return enable_voltage_limiting_; }
 
     Checkpoint checkpoint() override { return checkpoint_fields(*this); }
 
@@ -384,6 +388,7 @@ private:
     mutable device_utils::CapacitorHistory gs_history_, gd_history_;
     device_utils::CapacitorHistory saved_gs_, saved_gd_;
     mutable std::optional<Real> vgs_last_, vgd_last_;  // the junction voltages last evaluated
+    bool enable_voltage_limiting_ = true;  // limit the gate junctions' steps (stamp_currents)
     mutable bool limited_ = false;
 };
 

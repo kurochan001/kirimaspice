@@ -9,6 +9,7 @@
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/diode.hpp"
+#include "kirimaspice/devices/jfet.hpp"
 #include <spdlog/spdlog.h>
 #include <cmath>
 
@@ -286,6 +287,55 @@ TEST_F(VoltageLimitingTest, OptionTurnsLimitingOff) {
         EXPECT_EQ(diode->voltage_limiting_enabled(), !option_off);
         const NodeId a = result.circuit->get_node_id("a");
         EXPECT_NEAR(solution[a - 1], 0.8112793029, result.config.dc.vntol);
+    }
+}
+
+// The JFET takes the option too (Reference Manual, Options: 0 turns the
+// junction limiting off in every device). Its gate behind 1 kOhm, with
+// drain and source grounded, is two junctions in parallel:
+// (1 - V) / 1000 = 2 IS (exp(V / Vt) - 1), the GMIN of 1e-12 S being below
+// the tolerance; a drive this small converges without limiting too. After
+// the solve, a stamp at a gate of 3 V is limited only with the option on.
+TEST_F(VoltageLimitingTest, OptionTurnsJfetLimitingOff) {
+    constexpr Real is = 1e-14;
+    const Real vt = core::compute_thermal_voltage(300.15);
+    Real expected = 0.6;
+    for (int i = 0; i < 50; ++i) {
+        const Real f = (1.0 - expected) / 1000.0 - 2.0 * is * std::expm1(expected / vt);
+        const Real df = -1e-3 - 2.0 * is / vt * std::exp(expected / vt);
+        expected -= f / df;
+    }
+    for (const bool option_off : {false, true}) {
+        SCOPED_TRACE(option_off ? "VOLTAGE_LIMITING=0" : "default");
+        std::string netlist =
+            "jfet limiting option\nV1 in 0 DC 1\nR1 in g 1k\nJ1 0 g 0 JM\n"
+            ".MODEL JM NJF(IS=1e-14 N=1)\n";
+        if (option_off) {
+            netlist += ".OPTIONS VOLTAGE_LIMITING=0\n";
+        }
+        netlist += ".end\n";
+        parser::NetlistParser parser;
+        auto result = parser.parse_string(netlist);
+        ASSERT_TRUE(result.circuit);
+        solvers::DCSolver solver(*result.circuit, result.config);
+        DenseVector solution;
+        SolverStats stats;
+        ASSERT_EQ(solver.solve(solution, stats), ConvergenceStatus::SUCCESS);
+
+        auto device = result.circuit->get_device("J1");
+        auto* jfet = dynamic_cast<devices::JFET_N*>(device.get());
+        ASSERT_NE(jfet, nullptr);
+        EXPECT_EQ(jfet->voltage_limiting_enabled(), !option_off);
+        const NodeId g = result.circuit->get_node_id("g");
+        EXPECT_NEAR(solution[g - 1], expected, result.config.dc.vntol);
+
+        DenseVector far = solution;
+        far[g - 1] = 3.0;
+        MNASystem mna;
+        mna.resize(static_cast<std::uint32_t>(far.size()), 0);
+        mna.zero();
+        jfet->stamp_dc_nonlinear(mna, far);
+        EXPECT_EQ(jfet->limited_in_last_stamp(), !option_off);
     }
 }
 

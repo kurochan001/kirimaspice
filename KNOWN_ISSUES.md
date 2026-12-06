@@ -541,9 +541,7 @@ says otherwise.
   charges; a gate step through 10 kOhm into 1 pF differs from
   ngspice-45.2 by 1.5 mV at most (run 2026-11-28). The device has no
   noise sources of its own; `RD` and `RS`, which are resistors of the
-  circuit, have their thermal noise. `.OPTIONS VOLTAGE_LIMITING=0` does
-  not turn off the limiting of its gate junctions: the JFET does not
-  take `Device::set_voltage_limiting` (read in the code at `60c52d5`).
+  circuit, have their thermal noise.
 - **The FinFET is a simplified square-law model** (`src/devices/finfet.cpp`).
   Below the threshold its current is β·V<sub>t</sub><sup>2</sup>·exp(…)·(1 −
   exp(−V<sub>DS</sub>/V<sub>t</sub>)), which at the threshold is about

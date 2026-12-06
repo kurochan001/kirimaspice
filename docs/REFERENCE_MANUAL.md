@@ -653,7 +653,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `CONTINUATION_STEPS`, `CONTINUATION_START` | 8, 0.05 | its steps and starting value |
 | `PSEUDO_TRANSIENT` | 0 | 1 turns the pseudo-transient on |
 | `PSEUDO_DT`, `PSEUDO_STEPS`, `PSEUDO_CAP` | 1e-9, 30, 1e-12 | its step, count and capacitance |
-| `VOLTAGE_LIMITING` | 1 | junction voltage limiting; 0 turns it off, except in the JFET ([known issues](../KNOWN_ISSUES.md#device-models)) |
+| `VOLTAGE_LIMITING` | 1 | junction voltage limiting; 0 turns it off |
 
 The options marked "no effect in the program" act only on the adaptive
 time step, which the program does not use: its transient steps by the

@@ -542,7 +542,7 @@ flowchart TD
 | `CONTINUATION_STEPS`、`CONTINUATION_START` | 8、0.05 | その段数と最初の値 |
 | `PSEUDO_TRANSIENT` | 0 | 1 で疑似過渡を有効にする |
 | `PSEUDO_DT`、`PSEUDO_STEPS`、`PSEUDO_CAP` | 1e-9、30、1e-12 | その刻み、回数、キャパシタンス |
-| `VOLTAGE_LIMITING` | 1 | 接合電圧の制限。0 で無効（JFET を除く。[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
+| `VOLTAGE_LIMITING` | 1 | 接合電圧の制限。0 で無効 |
 
 「プログラムでは効かない」と書いたオプションは、適応的な時間刻みにだけ効きますが、プログラムはそれを
 使いません。プログラムの過渡解析は `tstep` と `tmax` の短いほうで刻み、電源の折れ点にも刻みを合わせます。動作点が収束しないときにそれぞれの方法をどう

@@ -278,7 +278,7 @@ The diode, the bipolar transistor and the JFET limit their junctions by this rul
 MOSFET and the MESFET limit their gate and drain voltages by rules of their own, and the IGBT its
 collector-emitter voltage by the drain rule; the other MOSFET models limit nothing
 ([Architecture](ARCHITECTURE.md#dc-analysis)). `.OPTIONS VOLTAGE_LIMITING=0` turns the limits
-off, except those of the JFET. [Limiting rules](../include/kirimaspice/core/device_utils.hpp)
+off in every device. [Limiting rules](../include/kirimaspice/core/device_utils.hpp)
 
 ### Decide that the iteration has converged
 
