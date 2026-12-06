@@ -215,7 +215,8 @@ document also lists differences not decided there.
   `.disto dec 10 1k 10k` are parse errors here (run on 2026-12-06 at
   `60c52d5`).
 - **`.MEASURE` is evaluated in part of its forms.** `DERIV`
-  (which ngspice-45.2 rejects too) and
+  (which ngspice-45.2 and ngspice-47 reject too, and which a person
+  decided on 2026-12-06 to leave so) and
   `GOAL` are named in a warning and not evaluated, and so are the measures
   of analyses other than the transient, the DC sweep and AC. On the right
   of `WHEN`, a signal is read and an expression that holds one is not; in

@@ -274,19 +274,20 @@ Icarus Verilog のインストール（新しいツール）、D1 で (a) を選
 ### 決まったこと
 
 2026-12-06 に `ba1d2f9` を基に記録しました。そのコミットのコードが実装しているとおりに、人が承認しました。
+同じ日のうちに、D1 も、ブリッジを置いているリポジトリとして記録しました。
 
 | | 採ったもの | このリポジトリでの場所 |
 | --- | --- | --- |
-| D1 | 未定。ブリッジはこのリポジトリになく、どこで公開するかは未確認 | — |
+| D1 | (a)。[kirimasim-ams](https://github.com/kurochan001/kirimasim-ams)。2026-12-02 から公開、Apache-2.0 WITH LLVM-exception | 別のリポジトリ |
 | D2 | C++ API の上の C | `include/kirimaspice/transient.h`、ライブラリ `kirimaspice_c` |
 | D3 | ngspice の `A` 素子と `adc_bridge`・`dac_bridge`。[NETLIST_CONVENTIONS](../spec/NETLIST_CONVENTIONS.ja.md#6-混合信号の境界素子) の規則 6（2026-12-06 に承認） | `src/parser/netlist_parser.cpp`、`src/devices/bridge.cpp` |
 | D4 | 1 つのスコープ。ブリッジに `+ams_scope` で渡す。セッションはデジタルの名前を大文字小文字を区別せずに比べ、大文字小文字だけが違う 2 つの名前はエラー（`MixedSignal.RejectsMismatchedPortsAndMultipleDrivers`） | `src/solvers/transient_session.cpp` |
 | D5 | 規則 6 のとおり。しきい値が通常の順ならその間は X、逆にすると直前の値を保つ。Z の `r_z` は 1 TΩ、`cross_tol` は 1 ps | `src/devices/bridge.cpp` |
-| D6 | スロット 0 の中での繰り返し。ブリッジが行う。セッションは初期の駆動を動作点に使う。[MIXED_SIGNAL](../MIXED_SIGNAL.ja.md) にある 64 回という上限はブリッジのもので、このリポジトリからは未確認 | `kirimaspice_transient_begin_with_inputs` |
+| D6 | スロット 0 の中での繰り返し。ブリッジが行い、動作点は 64 回までです（kirimasim-ams の `src/bridge.cpp`）。セッションは初期の駆動を動作点に使う | `kirimaspice_transient_begin_with_inputs` |
 | D7 | ブリッジを名指しするエラー。`kirimaspice` は `A1 requires a mixed-signal session` と出して、終了コード 2 で終わる | `src/main.cpp` |
 
-ほかの承認のうち、CI は Icarus Verilog をインストールしておらず、M3 の Icarus との比較は手元での実行です。
-D1 (a) の新しいリポジトリは D1 次第で、D1 は未定です。
+ほかの承認のうち、このリポジトリの CI は Icarus Verilog をインストールしていません。kirimasim-ams の CI が
+Icarus Verilog 13.0 をビルドし、両方のホストで比べています。D1 (a) の新しいリポジトリは kirimasim-ams です。
 
 ## 範囲外
 

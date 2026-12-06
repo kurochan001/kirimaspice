@@ -10,7 +10,7 @@ kirimasim が SystemVerilog のイベントを進め、kirimaspice が SPICE ネ
 
 ![左が SystemVerilog、右が kirimaspice。上の矢印は論理値・実数による駆動、下の矢印は論理判定・確定電圧の読み戻しを表す。](figures/mixed-signal-bridge.svg)
 
-VPI（Verilog Procedural Interface）ブリッジは HDL ホストに読み込むプラグインです。このプラグインはこのリポジトリにはなく、どこで公開されるかは未確認です（[計画](notes/mixed-signal-cosim-plan.ja.md#人が決めること)の決定 D1）。以下の plusarg は、ここに記録した実行で使ったプラグインのものです。ブリッジが C API を呼ぶと、その下の C++ 過渡解析セッションが固定ステップで回路を解きます。FST 波形ファイルを書くのはデジタル側のホストで、以下の FST の例では kirimasim を使います。
+VPI（Verilog Procedural Interface）ブリッジは HDL ホストに読み込むプラグインです。このプラグインは、専用のリポジトリ [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams) にあります（[計画](notes/mixed-signal-cosim-plan.ja.md#決まったこと)の決定 D1）。以下の plusarg は、そのプラグインのものです。ブリッジが C API を呼ぶと、その下の C++ 過渡解析セッションが固定ステップで回路を解きます。FST 波形ファイルを書くのはデジタル側のホストで、以下の FST の例では kirimasim を使います。
 
 | 渡したいもの | 接続方法 | 受け手に届く値 |
 | --- | --- | --- |

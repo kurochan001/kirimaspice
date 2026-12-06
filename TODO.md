@@ -70,16 +70,18 @@ Small items with a direct effect on netlists written for ngspice.
   an info message and the others in a warning
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **A `B` expression that fails when it is evaluated** (S): it gives
-  0 and the run goes on. Find what ngspice-47 does, then decide with a
-  person whether the run stops ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+  0 and the run goes on, where ngspice-47 stops at the input with
+  `Undefined parameter`. Decided on 2026-12-06: check each `.FUNC` body
+  when it is read, an input error, and stop a run in which an evaluation
+  still fails ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`.OPTIONS TNOM`** (S): the `TNOM` of the cards that give none, as
   ngspice-45.2 reads it; today it is warned and not read ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **AC `.SENS` and the `sens` command** (M): `.SENS <output> AC ...`
   is a parse error, and a `.control` block does not run `sens` ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`GOAL` and expressions in `.MEASURE`** (M): `GOAL`, an expression
   on the right of `WHEN`, and a `PARAM` that names a measure of another
-  analysis; `DERIV`, which ngspice-45.2 rejects too, after a person
-  decides ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+  analysis. `DERIV` stays a warning, as ngspice-47 rejects it too
+  (decided on 2026-12-06) ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **A `.control` block in its own order** (M): each command where it
   stands, and an analysis as often as the block names it, as ngspice does;
   today the program's order, each kind once ([netlist input](KNOWN_ISSUES.md#netlist-input)).
@@ -97,12 +99,14 @@ Small items with a direct effect on netlists written for ngspice.
   a circuit at rest, and capacitor charge and inductor flux predictions
   start at the last accepted point. See the
   [regression tests](tests/unit/test_adaptive_physical_lte.cpp).
-- [ ] **Adaptive steps in the CLI** (L). Decide with a person whether the
-  program uses the library's adaptive path. This would give `TRTOL`,
-  `CHGTOL` and the `LTE_*` options an effect
+- [ ] **Adaptive steps in the CLI, as an option** (L). Decided on
+  2026-12-06: an `.OPTIONS` selects the library's adaptive path, which
+  gives `TRTOL`, `CHGTOL` and the `LTE_*` options an effect; fixed steps
+  stay the default until a comparison with ngspice-47 decides it
   ([analyses](KNOWN_ISSUES.md#analyses)).
-- [ ] **Convergence aids by default** (M): measure what ngspice-47 does
-  when Newton's method alone fails, then decide with a person
+- [ ] **Convergence aids by default** (M). Decided on 2026-12-06: when
+  Newton's method alone fails, try Gmin stepping and then source stepping
+  without being asked; a circuit that converges today keeps its result
   ([analyses](KNOWN_ISSUES.md#analyses)).
 - [ ] **GMIN in the other devices' junctions** (M): only the diode, the
   bipolar transistor and the JFET have it ([analyses](KNOWN_ISSUES.md#analyses)).

@@ -296,21 +296,22 @@ M1 and M2 add no dependency.
 ### What was decided
 
 Recorded on 2026-12-06 against `ba1d2f9`: a person approved these as the
-code of that commit implements them.
+code of that commit implements them, and later that day recorded D1 as
+the repository that holds the bridge.
 
 | | Taken | Where in this repository |
 | --- | --- | --- |
-| D1 | Open. The bridge is not in this repository, and where it is published is not confirmed | — |
+| D1 | (a): [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams), public since 2026-12-02, under Apache-2.0 WITH LLVM-exception | another repository |
 | D2 | C over the C++ API | `include/kirimaspice/transient.h`, the library `kirimaspice_c` |
 | D3 | ngspice's `A` element with `adc_bridge` and `dac_bridge`, as rule 6 of [NETLIST_CONVENTIONS](../spec/NETLIST_CONVENTIONS.md#6-mixed-signal-boundary-elements) (approved on 2026-12-06) | `src/parser/netlist_parser.cpp`, `src/devices/bridge.cpp` |
 | D4 | One scope, given to the bridge as `+ams_scope`. The session compares digital names without case, and two names that differ only in case are an error (`MixedSignal.RejectsMismatchedPortsAndMultipleDrivers`) | `src/solvers/transient_session.cpp` |
 | D5 | As rule 6: X between thresholds in their usual order, the last value held when they are reversed; `r_z` 1 TΩ for Z; `cross_tol` 1 ps | `src/devices/bridge.cpp` |
-| D6 | Iteration in slot 0, by the bridge. The session applies the initial drives in the operating point; the limit of 64 solves that [MIXED_SIGNAL](../MIXED_SIGNAL.md) reports is the bridge's and is not confirmed from this repository | `kirimaspice_transient_begin_with_inputs` |
+| D6 | Iteration in slot 0, by the bridge, with a limit of 64 operating points (`src/bridge.cpp` of kirimasim-ams). The session applies the initial drives in the operating point | `kirimaspice_transient_begin_with_inputs` |
 | D7 | An error that names the bridge: `kirimaspice` prints `A1 requires a mixed-signal session` and exits with 2 | `src/main.cpp` |
 
-Of the other approvals: CI does not install Icarus Verilog, and M3's
-comparisons with it were local runs; the new repository of D1 (a) follows
-D1, which is open.
+Of the other approvals: this repository's CI does not install Icarus
+Verilog; kirimasim-ams's CI builds Icarus Verilog 13.0 and runs the
+comparisons in both hosts. The new repository of D1 (a) is kirimasim-ams.
 
 ## Out of scope
 

@@ -10,7 +10,7 @@ kirimasim advances the SystemVerilog event queue and kirimaspice solves the volt
 
 ![SystemVerilog is on the left and kirimaspice on the right. Logic and real drives travel to SPICE. Logic decisions and committed node voltages travel back to HDL.](figures/mixed-signal-bridge.svg)
 
-The HDL host loads a Verilog Procedural Interface (VPI) plugin. The plugin is not in this repository, and where it is published is not confirmed (decision D1 of the [plan](notes/mixed-signal-cosim-plan.md#decisions-for-a-person)); the plusargs below are those of the plugin used for the runs recorded here. The plugin calls the C API, backed by a fixed-step C++ transient session. The digital host writes the FST waveform file. The FST examples below use kirimasim.
+The HDL host loads a Verilog Procedural Interface (VPI) plugin. The plugin lives in a repository of its own, [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams) (decision D1 of the [plan](notes/mixed-signal-cosim-plan.md#what-was-decided)); the plusargs below are its own. The plugin calls the C API, backed by a fixed-step C++ transient session. The digital host writes the FST waveform file. The FST examples below use kirimasim.
 
 | Signal path | Connection | What the receiver sees |
 | --- | --- | --- |
