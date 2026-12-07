@@ -80,6 +80,8 @@ a person approves it.
 
 - [Mixed-signal co-simulation with kirimasim](notes/mixed-signal-cosim-plan.md):
   original design options, M1–M5 acceptance criteria and implementation results.
+- [Handoff of 2026-12-07](notes/claude-code-handoff-2026-12-07.md): what the
+  review of the kirimasim series left here.
 - [Validation improvement plan](VALIDATION_PLAN.md): the priorities for
   validating the existing implementation, with completion criteria
   (working draft).
