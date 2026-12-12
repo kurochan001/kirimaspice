@@ -32,6 +32,8 @@ For a worked RC example, assemble its stamps, differentiate the equations and ca
 - [Equations and companion models](#equations-and-companion-models)
 - [Integration methods](#integration-methods)
   - [Choose a method from the waveform](#choose-a-method-from-the-waveform)
+  - [Where TR-BDF2 helps](#where-tr-bdf2-helps)
+  - [Which method to try first](#which-method-to-try-first)
 - [One fixed step and convergence](#one-fixed-step-and-convergence)
 - [Adaptive stepping in the library](#adaptive-stepping-in-the-library)
 - [Check accuracy](#check-accuracy)
@@ -116,7 +118,7 @@ Newton iteration fails, but does not estimate LTE to control that step.
 | LTE acceptance/rejection | No | Yes |
 | Maximum step setting | The step is at most `TMAX` | Used by the step controller |
 | Steps onto source breakpoints | Yes | Yes |
-| Automatic integration order | No | Controlled by `adaptive_order` |
+| Automatic integration order | No | Only with `METHOD` omitted or `METHOD=auto` (`adaptive_order=true` in C++) |
 
 Three measured examples make the timing rules concrete:
 
@@ -144,12 +146,11 @@ next point on; ngspice-47 instead ramps a zero `TR` or `TF` over
 `.tran 0.1m 1m`, ngspice-47 gives 0.6131 V at 1 ms, this program
 0.630669 V, the ideal step 0.632121 V). The fixed step keeps its points at
 multiples of the step as well, so a corner between two of them adds
-points without moving the others. After a corner the next step is a
-backward-Euler step and the orders of BDF build up again, as at time 0;
-a trapezoidal step many time constants long would ring. The steps
-between corners are still fixed: choose `TSTEP` to resolve the fastest
-relevant change, oscillation and device dynamics, and verify by halving
-it.
+points without moving the others. After a corner the solver discards the old
+step and prediction history. It restarts with BE and rebuilds the history for
+multistep methods. TR-BDF2 uses a [two-stage restart](#where-tr-bdf2-helps).
+On the fixed grid, choose `TSTEP` to resolve the fastest relevant changes
+and oscillations, then check by halving it.
 
 Use one `.TRAN`. The CLI runs the transient when the parser has read a
 complete `.TRAN`, continued, included or in the branch of `.IF` taken, as
@@ -291,16 +292,21 @@ adding an integration stage or an error-estimation solve.
 
 ## Integration methods
 
-Select a method with, for example, `.OPTIONS METHOD=gear`. The startup rules
-below are for fixed stepping; the adaptive path has its own order control.
+`ADAPTIVE_STEP` controls the step size. A named `METHOD` selects the formula on
+either grid, with the startup steps below. For example, `.OPTIONS METHOD=ndf2 ADAPTIVE_STEP=1`
+varies the step size and uses NDF2 once enough history is available.
+With `METHOD` omitted or `METHOD=auto`, fixed steps use trapezoidal integration
+and adaptive steps select BE, BDF2 or BDF3 up to `MAXORD`. To reproduce the
+old automatic selection in a deck that names a method, use `METHOD=auto`.
 
-| `METHOD` names | Method | Nominal order | Fixed-step startup |
+| `METHOD` names | Method | Nominal order | Startup at time zero |
 | --- | --- | --- | --- |
 | `euler`, `be`, `bdf1` | Backward Euler (BE) | 1 | BE throughout |
 | `trap`, `trapezoidal` | Trapezoidal rule (default) | 2 | First step BE |
 | `gear`, `gear2`, `bdf2` | BDF2 | 2 | First two steps BE |
 | `gear3`, `bdf3` | BDF3 | 3 | First step BE, next two BDF2 |
-| `tr_bdf2`, `trbdf2` | TR-BDF2 | 2 | First step BE |
+| `ndf2` | NDF2 | 2 | First step BE, next two BDF2 |
+| `tr_bdf2`, `trbdf2`, `tr-bdf2` | TR-BDF2 | 2 | First step BE |
 
 BE is dissipative and can suppress real ringing. Trapezoidal integration
 has less numerical damping but can produce alternating numerical ringing
@@ -311,9 +317,10 @@ whole-run guarantee with the current startup sequence.
 
 TR-BDF2 is implemented as two stages with `gamma = 2 - sqrt(2)`: a
 trapezoidal stage over `gamma*h`, followed by a modified BDF2 stage to the
-end of `h`. The stages share symbolic analysis where possible, but numeric
-factorization still occurs; do not interpret that as one factorization per
-step. The first stage stamps the sources at `t + gamma*h`, its own time,
+end of `h`. Both stages use the same diagonal coefficient. KLU reuses
+the numerical LU factors when the entire assembled matrix matches.
+A changed coefficient requires a new factorization. Each stage solves
+with its own right-hand side. The first stage stamps the sources at `t + gamma*h`,
 and the second at `t + h` (`solve_timestep_tr_bdf2`); the ramp experiment
 below shows second-order error reduction. The capacitor, the diode, BJT,
 BSIM3, BSIM4 and IGBT through `device_utils::capacitor_companion`, the
@@ -337,8 +344,26 @@ that the actual step halves.
 | What you see | Methods to compare | What to check |
 | --- | --- | --- |
 | Successive points alternate high and low after a switch changes state | The default `trap`, then `tr_bdf2` and `gear2` | A period that halves with the step suggests numerical ringing. The period of a physical resonance should settle to a fixed value as the step shrinks. |
-| An oscillator loses or gains amplitude | Start with `trap` and compare `gear2`, `gear3` and `tr_bdf2` | After the same number of cycles, check amplitude and the time of a zero crossing in the same direction separately. Damping by `be` can hide an instability. |
+| An oscillator loses or gains amplitude | Start with `trap` and compare `gear2`, `gear3`, `ndf2` and `tr_bdf2` | After the same number of cycles, check amplitude and the time of a zero crossing in the same direction separately. Damping by `be` can hide an instability. |
 | An A/D output changes unexpectedly | `trap` and `tr_bdf2` | Compare the committed pin voltages and the number and times of threshold crossings. Check that the steps resolve the waveform on both sides of a crossing. |
+
+### Where TR-BDF2 helps
+
+| Property | TRAP | Gear2 | NDF2 | TR-BDF2 |
+| --- | :---: | :---: | :---: | :---: |
+| Second order | ○ | ○ | ○ | ○ |
+| A-stable at constant step size | ○ | ○ | ○ | ○ |
+| Suppression of high-frequency numerical ringing | △ | ◎ | ○ | ◎ |
+| Amplitude retention | ◎ | △ | ◎ | ○ |
+| Phase accuracy | ○ | △ | ○ | ◎ |
+| No need for values at several past times | ○ | × | × | ○ |
+| Implicit stages per step | 1 | 1 | 1 | 2 |
+
+For yes/no properties, ○ means yes and × means no. For the three qualitative
+comparisons, ◎ is strongest, ○ good and △ weaker. The ringing row refers to
+fast decaying modes. Amplitude and phase refer to the [ideal LC example](SOLVER_ALGORITHMS.md#compare-amplitude-and-phase-in-an-ideal-lc-circuit)
+after 100 cycles at 100 steps per cycle. The stage counts exclude startup, error
+estimates and retries. Each stage can take several Newton iterations.
 
 **TR-BDF2 helps when you want to follow a slow signal after a fast transient has died away.**
 Both trapezoidal integration and TR-BDF2 are A-stable. TR-BDF2 is also L-stable,
@@ -357,12 +382,29 @@ To compare run times, choose the step for each method that gives the same accura
 in the voltage or crossing time of interest.
 
 A [mixed-signal session](MIXED_SIGNAL.md#when-an-input-changes-during-an-analog-step)
-uses fixed steps. A change in the D/A drive restarts integration, so even `tr_bdf2`
-takes the first step with BE. If the input changes every step, the session may keep
-using BE. Rollback still has to restore device state with a one-step method.
-In the CLI, [`ADAPTIVE_STEP=1`](#adaptive-stepping-in-the-library) lets automatic
-order control choose among BE, BDF2 and BDF3, so even with `METHOD=tr_bdf2`
-that path will not select TR-BDF2.
+uses fixed steps. At a source corner, a change in D/A drive or a change to a driven
+voltage, the previous derivative can be stale. For `tr_bdf2` the first step after
+each event uses [SDIRK2](https://doi.org/10.3389/fphy.2014.00040), a second-order,
+L-stable two-stage formula. It takes a BE substep of length $d h$, where
+$d=1-1/\sqrt{2}$, then solves for the endpoint. It has the same scalar decay
+factor as TR-BDF2. Even if the input changes every step, the restart still takes
+two stages. The next uninterrupted step returns to TR-BDF2. At time zero
+without an input change the first step remains BE.
+
+### Which method to try first
+
+| Use case | Suggested method |
+| --- | --- |
+| General circuits | TRAP |
+| Speed with strong damping of fast transients | Gear2 |
+| Balance between accuracy and speed | NDF2 |
+| High accuracy and stability | TR-BDF2 |
+| Mixed-signal simulation | TR-BDF2 |
+| Recovery after convergence failure | BE |
+
+Treat these as starting points. For speed, compare run times at the same
+waveform error. For an oscillator check both amplitude and phase. For a
+mixed-signal circuit compare the threshold crossing times as well.
 
 ## One fixed step and convergence
 
@@ -386,8 +428,8 @@ flowchart TD
 ```
 
 At each Newton iteration, devices linearize their contributions and the
-sparse solver solves `G x_new = b`. The first iteration analyzes and
-factorizes the matrix; later iterations refactorize it. Success requires
+sparse solver solves `G x_new = b`. KLU checks whether it can reuse the
+previous factors at each iteration. Success requires
 small changes in both node voltages and source branch currents:
 
 ```text
@@ -428,10 +470,9 @@ For measured step counts, solve times and waveform errors on the same circuit, s
 
 In C++, adaptive stepping is enabled through `SimulationConfig`; in a
 netlist, `.OPTIONS ADAPTIVE_STEP=1` sets `use_adaptive_timestep=true`,
-and options such as `LTE_RELTOL`, `ERROR_EST` and `MAXORD` then act on
-it. The order selector currently
-implements orders 1 through 3, even though the parser accepts larger
-`MAXORD` values.
+and enables `LTE_RELTOL` and `ERROR_EST`. `MAXORD` applies only to automatic
+order selection. The selector implements orders 1 through 3 even though the
+parser accepts higher limits.
 
 This complete API example was compiled against the existing library and
 run on the discharge netlist above. Link it with `kirimaspice_lib` using the
@@ -470,19 +511,16 @@ int main(int argc, char** argv) {
 ```
 
 The circuit must outlive the solver, which holds a reference to it. The
-configuration is copied when the solver is constructed. Construct a fresh
-solver for each independent run, preferably from a fresh parsed circuit:
-`solve()` does not reset all solver history/order state for reuse.
+configuration is copied when the solver is constructed. Each run starts with
+empty step and prediction histories.
 Always inspect `result.status` before consuming `timepoints`.
 
-With `adaptive_order=true` (the default), the selector determines the method
-from available history and error estimates, rather than preserving the
-named `method`. Order 2 normally selects BDF2, or trapezoidal when
-`prefer_trapezoidal=true`. With `adaptive_order=false`, the fixed-step and adaptive paths use the
-same startup formulas. The first accepted step uses BE. A requested BDF2
-takes two BE steps before switching to BDF2. A requested BDF3 takes one BE
-step and two BDF2 steps before switching to BDF3. A failed trial leaves
-that history count unchanged. In the discharge example above, fixed-order
+When configuring C++ directly, set `adaptive_order=false` alongside
+`method` to keep the named formula on adaptive steps. The netlist parser
+does this for every explicit method except `auto`. With `adaptive_order=true`
+(the C++ default), order 2 normally selects BDF2, or trapezoidal when
+`prefer_trapezoidal=true`. Only accepted steps count toward startup.
+At `60c52d5` in the discharge example above, fixed-order
 adaptive GEAR2 reached 1 ms with 0.367868 V (analytic value 0.367879 V).
 
 ```mermaid
@@ -501,7 +539,10 @@ The default `ErrorEstimation::PHYSICAL` uses an embedded low/high-order
 voltage comparison during startup. `PREDICTOR_CORRECTOR` compares an
 extrapolated solution with the corrected one; it also uses embedded solves
 while building history. `COMBINED` takes the larger available estimate.
-The embedded voltage estimate is:
+For a named method taking a BE step, including startup, or for `MAXORD=1`
+in automatic mode, the embedded estimate compares a full BE step with two
+half steps. It doubles the normalized difference and keeps the full step
+on acceptance. The normalized voltage difference is
 
 ```text
 max over node voltages of
@@ -523,9 +564,10 @@ and limited growth/shrinkage, then applies step bounds. A local estimate
 does not bound the global error of a whole waveform. Device method
 support and startup still require checks.
 
-If `method=TR_BDF2` is set, the constructor changes
-`PREDICTOR_CORRECTOR` or `COMBINED` estimation to `PHYSICAL` and logs the
-change. Its performance rationale has not been independently measured here.
+TR-BDF2 supports `ERROR_EST=pc` and `combined`. Only accepted endpoints
+feed the predictor. An internal stage or a rejected trial never adds a
+point. The [method tests](../tests/unit/test_transient_methods.cpp) also
+check retries at a pulse edge and rollback after repeated D/A changes.
 
 ## Check accuracy
 
@@ -621,7 +663,7 @@ request; each device determines its actual discretization.
 
 | Device/path | Relevant transient behaviour or limitation |
 | --- | --- |
-| Discrete `C`, `L` | BE, trapezoidal, BDF2, BDF3 and TR-BDF2 companions from `device_utils::capacitor_companion`, the inductor's from its dual `inductor_companion` |
+| Discrete `C`, `L` | BE, trapezoidal, BDF2, BDF3, NDF2 and TR-BDF2 companions from `device_utils::capacitor_companion`, the inductor's from its dual `inductor_companion` |
 | Mutual inductance | Accepted after inductors; inductors that two or more `K` lines couple among themselves take the inverse of their whole inductance matrix (`MutualInductance::CoupledGroup`); a single pair at `k = 1` keeps the magnetizing inductance |
 | Diode | A card sets `CJO`, `VJ`, `M`, `FC` and `TT`, so the capacitance (junction and diffusion) depends on the voltage; the shared capacitor helper integrates it for every method |
 | BJT | Integrates differential capacitances rather than junction charge, through the shared helper for every method; a cross derivative is missing |

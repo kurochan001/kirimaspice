@@ -429,7 +429,7 @@ steps in time.
   held at their values (`DCSolver::hold_node_voltages`, a conductance of
   10¹⁰ S each), which the transient then releases.
 - **Methods** (`IntegrationMethod`): backward Euler, trapezoidal (the
-  default), BDF2 (`gear`, `gear2`, `bdf2`), BDF3 (`gear3`, `bdf3`), and
+  default), BDF2 (`gear`, `gear2`, `bdf2`), BDF3 (`gear3`, `bdf3`), NDF2, and
   TR-BDF2, chosen with `.OPTIONS METHOD=`. Each device's
   `stamp_transient` writes the companion model of the method, which
   `device_utils::capacitor_companion` holds for all of them. The
@@ -446,10 +446,10 @@ steps in time.
   absent or 0). `run_timestepping_loop` ends a segment at each source
   breakpoint (`Waveform::breakpoints`: the corners of `PULSE`, the points
   of `PWL`, the delays of `SIN` and `EXP`), so a point lies on each; the
-  steps then return to the grid, and the integration restarts there with
-  a backward-Euler step (`history_count_` is reset). Backward Euler takes
-  the first step (the first two under BDF2), and BDF3 takes BDF2 steps while its
-  history has one or two points. A step that fails is tried again with
+  steps then return to the grid. `restart_integration` resets the order,
+  step history and predictor. BE starts the run (two BE steps for BDF2).
+  BDF3 and NDF2 take two BDF2 steps after BE. TR-BDF2 uses SDIRK2 for the
+  step after an event. A step that fails is tried again with
   backward Euler, then with the step halved, up to 15 times. There is no
   control by the truncation error.
 
@@ -463,20 +463,19 @@ steps in time.
     Q -->|yes| E[the transient fails]
   ```
 - **Adaptive steps, with `ADAPTIVE_STEP=1`.** `solve_timestep_adaptive`
-  estimates the local truncation error from a pair of methods of
-  different order, or from a predictor and a corrector, and after 20
-  accepted steps also from the devices' `get_physical_lte`; it can change
-  the order, and aims the next step at `lte_target`. `.OPTIONS
-  ADAPTIVE_STEP=1` turns this path on
-  (`SimulationConfig::Transient::use_adaptive_timestep`); the transient
-  session refuses it.
+  estimates local error from two solutions or from a prediction and a
+  correction. After 20 accepted steps it also checks `get_physical_lte`.
+  A named formula disables automatic order selection. Only `METHOD=auto`
+  or an omitted `METHOD` lets the order vary. The transient session takes
+  fixed steps only.
 - **Accepting a step.** `accept_timestep_solution` passes the node
   voltages, with ground as element 0, to every device's `accept_solution`;
   mutual inductances are accepted last, after their inductors.
 - **TR-BDF2** takes a trapezoidal stage over γ·Δt (γ = 2 − √2), with the
   sources at t + γ·Δt, and a BDF2 stage to Δt. The transmission lines
-  ignore the accept of the first stage, so their clock stays on the time
-  points.
+  ignore the first stage. Only accepted endpoints enter the predictor.
+  KLU reuses numerical LU factors if both the structure and every value
+  of the assembled matrix are unchanged.
 - **Sessions, in the library.** `TransientSession`
   (`src/solvers/transient_session.cpp`) runs one fixed-step `.TRAN` for a
   mixed-signal host. `advance` takes at most one step through the same

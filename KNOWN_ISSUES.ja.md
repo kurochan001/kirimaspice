@@ -184,10 +184,6 @@ ngspice について書いていることは、それぞれのマニュアルに
 
 特に書いていない限り、コミット `91af284` からビルドしたプログラムで測りました。
 
-- **`ADAPTIVE_STEP=1` では `METHOD` に従いません。** 指定した方法の代わりに、次数制御が `MAXORD` までの
-  後退オイラー法、BDF2、BDF3 を選びます（`TransientSolver::select_integration_order`、コードで読みました）。
-  そのため `METHOD=trap` でも BDF2 で積分します。ngspice-47 の可変刻みが指定した方法を保つかは未確認です。
-  確かめるには、同じ回路を ngspice-47 で `METHOD=trap` と `METHOD=gear` で解いて比べます。
 - **過渡解析は ngspice-47 より時間がかかります。** 100 Ω と 10 pF を 200 段つないだはしご（未知数 201）を
   `.TRAN 1n 10u` で 10 001 点計算すると 2.1 秒でした。`tmax` を 1 ns にした ngspice-47 は 10 024 点で
   0.36〜0.40 秒でした（macOS arm64、2026-11-21）。

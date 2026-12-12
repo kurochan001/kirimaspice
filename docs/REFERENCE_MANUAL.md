@@ -638,9 +638,9 @@ number and a fraction for a whole number give a warning and are ignored.
 | `ITL4` | 20 | iteration limit per transient step |
 | `ITL5` | 100000 | limit on transient steps |
 | `ITL6` | 0 (use `ITL1`) | iteration limit per source-stepping step |
-| `METHOD` | `trap` | `trap`/`trapezoidal`, `euler`/`be`/`bdf1`, `gear`/`gear2`/`bdf2`, `gear3`/`bdf3`, `tr_bdf2`/`trbdf2` |
-| `ADAPTIVE_STEP` | 0 | 1 chooses each transient step from the local truncation error, in place of the fixed step, up to `tmax`; the order control then chooses backward Euler, BDF2 or BDF3 in place of `METHOD` |
-| `MAXORD`, `MAXORDER` | 3 | highest order, 1 to 6; the order control goes no higher than 3 (only with `ADAPTIVE_STEP=1`) |
+| `METHOD` | `auto` | `trap`/`trapezoidal`, `euler`/`be`/`bdf1`, `gear`/`gear2`/`bdf2`, `gear3`/`bdf3`, `ndf2`, `tr_bdf2`/`trbdf2`/`tr-bdf2`. Omitted or `auto` selects `trap` on fixed steps and automatic order on adaptive steps. |
+| `ADAPTIVE_STEP` | 0 | 1 chooses the step size from local truncation error up to `tmax`. A named method is used after [startup](TRANSIENT_ANALYSIS.md#integration-methods). |
+| `MAXORD`, `MAXORDER` | 3 | Automatic order only (`ADAPTIVE_STEP=1`). Accepts 1 to 6 and selects among BE, BDF2 and BDF3 up to that limit. |
 | `TRTOL` | 7 | a step is accepted when its estimate, in units of the tolerances below, is at most `TRTOL`; the next step aims at 1, or at `TRTOL` when that is smaller (only with `ADAPTIVE_STEP=1`) |
 | `CHGTOL` | 1e-14 | charge tolerance (C) (only with `ADAPTIVE_STEP=1`) |
 | `LTE_ABSTOL`, `LTE_RELTOL` | 1e-6, 1e-3 | local truncation error tolerances (only with `ADAPTIVE_STEP=1`) |
@@ -663,7 +663,7 @@ number and a fraction for a whole number give a warning and are ignored.
 The options marked "only with `ADAPTIVE_STEP=1`" act on the variable
 time step alone. Without it, the transient steps by the shorter of
 `tstep` and `tmax`, and onto the breakpoints of the sources; with it, the
-step starts at `tstep`, grows no longer than `tmax` (`tstep` when `tmax`
+step starts at the smaller of `tstep` and `tmax`, grows no longer than `tmax` (`tstep` when `tmax`
 is not given), and also stops on the breakpoints. The transient session
 of the C interface takes fixed steps only and refuses `ADAPTIVE_STEP=1`. How each method is applied when the operating point does not
 converge is in `src/solvers/dc_solver.cpp`; this manual does not describe

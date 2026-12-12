@@ -340,7 +340,7 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   ノードをその値に固定して解き（`DCSolver::hold_node_voltages`。それぞれ 10¹⁰ S のコンダクタンス）、
   過渡解析ではそれを外します。
 - **方法**（`IntegrationMethod`）。後退オイラー法、台形則（既定）、BDF2（`gear`、`gear2`、`bdf2`）、
-  BDF3（`gear3`、`bdf3`）、TR-BDF2 で、`.OPTIONS METHOD=` で選びます。各デバイスの `stamp_transient` が、
+  BDF3（`gear3`、`bdf3`）、NDF2、TR-BDF2 で、`.OPTIONS METHOD=` で選びます。各デバイスの `stamp_transient` が、
   その方法のコンパニオンモデルを書きます。その式は、どのデバイスの分も
   `device_utils::capacitor_companion` にあります。キャパシタはそれを使い、インダクタと相互インダクタンスは、
   その双対（電流と電圧を入れ替えた `device_utils::inductor_companion`）を使います。ダイオード、BJT、BSIM3、
@@ -350,8 +350,9 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
 - **固定刻み。プログラムの既定です。** 刻みは TSTEP と TMAX の短いほうです（`main.cpp`。TMAX が
   ないか 0 ならパーサーが TSTEP にします）。`run_timestepping_loop` は電源の折れ点（`Waveform::breakpoints`。
   `PULSE` の角、`PWL` の点、`SIN` と `EXP` の遅れ）ごとに区間を区切るので、そこに必ず点があります。
-  その後、刻みは格子に戻り、積分はそこから後退オイラー法の 1 ステップでやり直します（`history_count_`
-  を戻します）。最初のステップ（BDF2 では最初の 2 ステップ）は後退オイラー法で進み、BDF3 は、履歴が 1 点か 2 点の間は
+  その後、刻みは格子に戻り、`restart_integration` が次数、刻みの履歴、予測用の履歴をリセットします。
+  開始時は BE（BDF2 では最初の 2 歩）を使います。TR-BDF2 は入力変化直後の 1 歩に SDIRK2 を使います。
+  BDF3 と NDF2 は最初の BE に続く 2 歩を
   BDF2 のステップで進みます。失敗したステップは、後退オイラー法でやり直し、それでも駄目なら刻みを半分にして、
   15 回までやり直します。打ち切り誤差による制御はありません。
 
@@ -364,15 +365,15 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
     Q -->|いいえ| H["刻みを半分にする"] --> S
     Q -->|はい| E["過渡解析は失敗"]
   ```
-- **可変刻み。`ADAPTIVE_STEP=1` のときです。** `solve_timestep_adaptive` は、次数の違う 2 つの方法の組か、
-  予測子と修正子から局所打ち切り誤差を見積もり、20 歩受け入れた後はデバイスの `get_physical_lte` も
-  使います。次数も変え、次の刻みは `lte_target` を目標にします。`.OPTIONS ADAPTIVE_STEP=1` でこの経路を
-  使います（`SimulationConfig::Transient::use_adaptive_timestep`）。過渡解析のセッションはこれを受け付けません。
+- **可変刻み。`ADAPTIVE_STEP=1` のときです。** `solve_timestep_adaptive` は 2 つの解、または予測値と
+  修正値から局所誤差を見積もり、20 歩受理した後は素子の `get_physical_lte` も使います。次数を自動選択するのは
+  `METHOD` を省略したときと `METHOD=auto` のときだけです。過渡解析のセッションは固定刻み専用です。
 - **ステップの受け入れ。** `accept_timestep_solution` は、要素 0 をグラウンドにしたノードの電圧を、
   すべてのデバイスの `accept_solution` に渡します。相互インダクタンスは、そのインダクタの後、最後に
   受け入れます。
 - **TR-BDF2** は、電源を t + γ·Δt で取る γ·Δt（γ = 2 − √2）の台形則の段と、Δt までの BDF2 の段を進めます。
-  伝送線路は第 1 段の受理を無視するので、その時計は時刻の点にとどまります。
+  伝送線路は第 1 段の受理を無視します。予測には受理した終点だけを使います。
+  KLU は行列の構造と全要素の値が変わらなければ LU 因子を再利用します。
 - **セッション。ライブラリの中だけです。** `TransientSession`（`src/solvers/transient_session.cpp`）は、
   ミックスドシグナルのホストのために、固定刻みの `.TRAN` を 1 つ実行します。`advance` は、プログラムの経路と
   同じ `TransientSolver::fixed_step` で、多くとも 1 ステップ進めます。`commit` はその点を確定し、`rollback` は

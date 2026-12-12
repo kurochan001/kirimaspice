@@ -317,12 +317,14 @@ triangular, so the solve itself is a forward and a backward substitution.
 | --- | --- | --- |
 | Convert the entries to compressed columns | Every iteration | — (`SparseMatrix::to_csc`) |
 | Analyze the sparse structure | First factorization, or after a change in dimension or sparsity pattern | `klu_analyze` |
-| Factor the numerical matrix | Every iteration, using the current symbolic analysis | `klu_factor` |
+| Factor the numerical matrix | First use or a change in structure or values | `klu_factor` |
 | Substitute forward and backward | Every iteration | `klu_solve` |
 
 KLU can keep the symbolic analysis across Newton iterations, time steps and the two stages
 of TR-BDF2. The solver checks the dimension, the column pointers and the row indices.
-An entry that sums to zero still occupies its structural position. Each numerical
+If all entries in the compressed columns also match, KLU reuses the numerical LU
+factors and solves with the new right-hand side. An entry that sums to zero still
+occupies its structural position. Each new numerical
 factorization chooses pivots for the current values. If the factorization finds the matrix singular,
 the error message names the unknown of the failing column, as `V(node)` or `I(source)`.
 [KLU interface](../src/solvers/klu_solver.cpp)
@@ -359,6 +361,8 @@ equation used in this circuit, stay the same.
   polynomial interpolating the new and past voltages. For constant steps BDF2 gives
   `i_next = (C/h)(3v_next/2 − 2v_n + v_{n−1}/2)`. BDF3 goes back one more point. When step
   lengths vary, the solver recalculates the coefficients using the previous step lengths.
+- **NDF2 (second order)** uses the same three past voltages as BDF3. It adds a
+  correction to BDF2, described [below](#compare-amplitude-and-phase-in-an-ideal-lc-circuit).
 - **TR-BDF2 (second order)** first takes a trapezoidal stage to `t_n + γh`, with `γ = 2 − √2`. A
   BDF2 stage uses the intermediate and starting values to reach `t_n + h`. Each stage evaluates
   sources at its own time and runs its own Newton iteration.
@@ -374,6 +378,7 @@ The fourth column is the value for the example, where `C/h = 10 mS`.
 | `TRAP` (default) | 2 | `2C/h` | 20 mS | `−(2C/h) v_n − i_n` | First step BE |
 | `GEAR2` (BDF2) | 2 | `3C/(2h)` | 15 mS | `−(C/h)(2v_n − v_{n−1}/2)` | First two steps BE |
 | `GEAR3` (BDF3) | 3 | `11C/(6h)` | 18.3 mS | `−(C/h)(3v_n − 3v_{n−1}/2 + v_{n−2}/3)` | First step BE, next two BDF2 |
+| `NDF2` | 2 | `5C/(3h)` | 16.7 mS | `−(C/h)(5v_n/2 − v_{n−1} + v_{n−2}/6)` | First step BE, next two BDF2 |
 | `TR_BDF2`, stage 1 | 2 | `2C/(γh)` | 34.1 mS | `−(2C/(γh)) v_n − i_n` | First step BE |
 | `TR_BDF2`, stage 2 | | `(2−γ)C/((1−γ)h)` | 34.1 mS | `−(C/h)(v_γ − (1−γ)² v_n)/(γ(1−γ))` | |
 
@@ -381,8 +386,8 @@ With `γ = 2 − √2` the two stages of TR-BDF2 have the same conductance, `(2 
 `v_γ` is the voltage that the first stage found at `t_n + γh`.
 
 The CLI defaults to the trapezoidal rule with one BE startup step to establish history. The
-example requests BE on every step. A startup sequence repeats after each source breakpoint. The
-transient guide covers the breakpoints and device support.
+example requests BE on every step. A source breakpoint repeats the startup sequence,
+except that TR-BDF2 takes a [two-stage restart](TRANSIENT_ANALYSIS.md#where-tr-bdf2-helps).
 [Integration methods and startup](TRANSIENT_ANALYSIS.md#integration-methods) ·
 [TR-BDF2 stage-time tests](../tests/unit/test_tr_bdf2_accuracy.cpp)
 
@@ -584,14 +589,14 @@ iterations of a kirimaspice run.
 | GEAR2 | 96.2159% | −47.12° | 99.5154% | −11.83° |
 | GEAR3 | 103.9596% | −0.17° | 100.4878% | −0.01° |
 | TR_BDF2 | 99.9427% | −5.75° | 99.9928% | −1.44° |
-| NDF2 (unimplemented) | 99.9950% | −23.69° | 99.9998% | −5.92° |
+| NDF2 | 99.9950% | −23.69° | 99.9998% | −5.92° |
 
 Negative phase errors indicate lag. At 100 steps per cycle the trapezoidal rule
 preserves amplitude but lags by 11.84°. TR-BDF2 loses about 0.057% of the amplitude
 and lags by 5.75°. BDF3 gets the phase close yet adds about 4% to the amplitude.
 Checking only the zero-crossing times would miss this growth.
 
-**NDF2 is included for comparison only.** kirimaspice does not implement `METHOD=ndf2`.
+**Select NDF2 with `.OPTIONS METHOD=ndf2`.**
 We use the second-order numerical differentiation formula (NDF) with $\kappa=-1/9$
 from [Shampine and Reichelt, section 2.1 and Table 1](https://www.mathworks.com/help/pdf_doc/otherdocs/ode_suite.pdf).
 For a constant step $h$ it gives
@@ -604,8 +609,17 @@ This adds the third backward difference divided by $6h$ to the BDF2 derivative.
 It retains A-stability and halves the leading coefficient of the local truncation
 error relative to BDF2. Neither the total waveform error nor the run time is
 guaranteed to halve. NDF2 takes one implicit stage per step and uses three
-past values. A step change requires handling the history before applying this
-equal-step formula. [TR-BDF2 was developed as a one-step method for circuit and semiconductor device simulation](https://doi.org/10.1016/0168-9274(95)00115-8).
+past values.
+
+For unequal steps kirimaspice uses the following extension. Let $D_2$ and $D_3$
+be the derivatives of the quadratic and cubic interpolants at the new endpoint
+using the actual accepted times. Use $(D_2+D_3)/2$. Both differentiate a
+quadratic exactly, and for equal steps their average gives the formula above.
+The constant-step stability result does not establish stability for arbitrary
+step ratios. The [regression tests](../tests/unit/test_transient_methods.cpp)
+check the derivative by divided differences on the accepted grid.
+
+[TR-BDF2 was developed as a one-step method for circuit and semiconductor device simulation](https://doi.org/10.1016/0168-9274(95)00115-8).
 It computes a fresh intermediate point each step. At 100 steps per cycle in this
 example, NDF2 retains more amplitude and TR-BDF2 has less phase lag.
 See [Choose a method from the waveform](TRANSIENT_ANALYSIS.md#choose-a-method-from-the-waveform).
@@ -674,7 +688,10 @@ the voltage estimates.
 
 - **Compare integration formulas.** Solve from the same time and device history to the same
   endpoint with, for example, BE and BDF2. The `PHYSICAL` setting uses this voltage comparison.
-  During startup both solves can use BE and give a voltage difference of zero.
+  A named method at a BE step (including startup), or automatic selection capped at
+  order 1, uses twice the normalized difference between BE and two half steps of BE.
+  Only the full step is kept. During multi-order automatic startup both solves can
+  use BE and give a voltage difference of zero.
 - **Predict and correct.** Extrapolate from accepted voltages and compare the prediction with
   the result of the implicit solve. With two stored points, the extrapolation scales the last
   voltage change by the trial step divided by the previous step. Pure `PREDICTOR_CORRECTOR` also
@@ -696,7 +713,7 @@ two measured fixed-step runs to illustrate the decision.
 | `trtol` | 7 | A trial step is accepted when `E ≤ trtol` |
 | `chgtol` | 10⁻¹⁴ C | Scale of the devices' charge estimates |
 | `error_est` | `PHYSICAL` | Which voltage estimates are compared |
-| `adaptive_order`, `max_order` | `true`, 3 | The order control chooses the formula in place of `METHOD`: BE at order 1, BDF2 at order 2, BDF3 at order 3 |
+| `adaptive_order`, `max_order` | `true`, 3 | Select BE, BDF2 or BDF3 only with `METHOD` omitted or `auto`. A named method sets `adaptive_order=false`. |
 
 After 20 accepted steps since startup or a source breakpoint, the solver also considers
 estimates from dynamic devices that supply one. For example, the capacitor predicts charge from
@@ -719,9 +736,14 @@ maximum error for the whole waveform.
 | Target `T` | 1, or `TRTOL` when that is smaller, so that a rejected step is retried with a shorter one (`lte_target`) |
 | Basic multiplier | `0.9 × (T / max(E, 10⁻¹⁰))^(1/(p+1))`, with `p` the order used by the controller |
 | Bounds of the multiplier | 0.5 to 1.1 in the first 10 accepted steps after startup or a breakpoint; afterwards 0.5 to 1.2 when `E < 0.1 T`, and 0.5 to 1.1 otherwise |
-| Order | raised when `E < 0.2 T` and the history allows it, lowered when `E > 1.5 T` |
+| Automatic order | raised when `E < 0.2 T` and the history allows it, lowered when `E > 1.5 T` |
 | Bounds of the step | `min_step` to `max_step` |
 | On a change of order | The step is multiplied by 0.8 |
+
+For a named method, the controller uses $p=1$ for a comparison with BE
+and $p=2$ for BDF3 against BDF2. Pure prediction uses $p=1$ for a line
+and $p=2$ for a quadratic. The device estimate takes $p=1$ when it dominates.
+A rejected step that cannot shrink any further returns `TIMESTEP_TOO_SMALL`.
 
 [Adaptive API example](TRANSIENT_ANALYSIS.md#adaptive-stepping-in-the-library) ·
 [Prediction, rejection and step control](../src/solvers/transient_solver.cpp)

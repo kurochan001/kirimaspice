@@ -147,9 +147,9 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   自分で選ぶので、kirimaspice には、回路のいちばん速い変化に足りる小さな `tstep` を与えるか、`tmax` を付けて
   `ADAPTIVE_STEP=1` を指定してください。
 - [ ] **最初のステップ。** 台形則では、最初のステップは後退オイラー法です。
-- [ ] **時間刻みのオプション。** `TRTOL`、`CHGTOL`、`LTE_*` のオプション、`ERROR_EST`、`MAXORD` は
-  `ADAPTIVE_STEP=1` のときだけ効きます。そのとき `METHOD` の代わりに次数制御が `MAXORD` までの後退オイラー法、
-  BDF2、BDF3 を選びます。
+- [ ] **時間刻みのオプション。** `TRTOL`、`CHGTOL`、`LTE_*`、`ERROR_EST` は `ADAPTIVE_STEP=1` のときだけ効きます。
+  可変刻みでも明示した積分法が使われます。従来どおり次数を自動選択するには、`METHOD` を省くか
+  `METHOD=auto` とします。`MAXORD` はこの自動選択だけに効きます。
 
 ## 結果を比べる
 

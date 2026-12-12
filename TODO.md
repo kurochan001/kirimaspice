@@ -106,9 +106,10 @@ Small items with a direct effect on netlists written for ngspice.
   the transient session refuses it. Fixed steps stay the default.
 - [ ] **The default time step, against ngspice-47** (M). Compare the
   fixed and the adaptive steps with ngspice-47 on the examples (points,
-  run time, waveform), then decide which is the default; on the adaptive
-  path `METHOD` gives way to the order control
-  ([analyses](KNOWN_ISSUES.md#analyses)).
+  run time, waveform), then decide which is the default.
+- [x] **Method selection on adaptive steps.** `METHOD=auto` leaves order selection
+  to the solver. Named methods, including NDF2 and TR-BDF2, keep their own
+  [startup and restart rules](docs/TRANSIENT_ANALYSIS.md#integration-methods).
 - [x] **Convergence aids by default** (M), as a person decided on
   2026-12-06: when Newton's method alone fails, Gmin stepping and then
   source stepping are tried (`DCSolver::solve_with_fallback`,

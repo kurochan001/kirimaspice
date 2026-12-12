@@ -525,9 +525,9 @@ flowchart TD
 | `ITL4` | 20 | 過渡解析の 1 ステップあたりの反復の上限 |
 | `ITL5` | 100000 | 過渡解析のステップ数の上限 |
 | `ITL6` | 0（`ITL1` を使う） | ソースステッピングの 1 段あたりの反復の上限 |
-| `METHOD` | `trap` | `trap`/`trapezoidal`、`euler`/`be`/`bdf1`、`gear`/`gear2`/`bdf2`、`gear3`/`bdf3`、`tr_bdf2`/`trbdf2` |
-| `ADAPTIVE_STEP` | 0 | 1 で、過渡解析の刻みを固定の刻みの代わりに局所打ち切り誤差から選び、`tmax` まで伸ばす。このとき `METHOD` の代わりに次数制御が後退オイラー法、BDF2、BDF3 を選ぶ |
-| `MAXORD`、`MAXORDER` | 3 | 最高次数。1 から 6。次数制御は 3 より上には上げない（`ADAPTIVE_STEP=1` のときだけ） |
+| `METHOD` | `auto` | `trap`/`trapezoidal`、`euler`/`be`/`bdf1`、`gear`/`gear2`/`bdf2`、`gear3`/`bdf3`、`ndf2`、`tr_bdf2`/`trbdf2`/`tr-bdf2`。省略時と `auto` では固定刻みなら `trap`、可変刻みなら次数を自動選択 |
+| `ADAPTIVE_STEP` | 0 | 1 で局所打ち切り誤差から刻み幅を選び、`tmax` まで伸ばす。積分法を明示すれば[開始処理](TRANSIENT_ANALYSIS.ja.md#積分法)後は指定した方法で進む |
+| `MAXORD`、`MAXORDER` | 3 | `ADAPTIVE_STEP=1` の自動選択時のみ。1 から 6 を受け付け、指定した次数を上限に BE、BDF2、BDF3 から選ぶ |
 | `TRTOL` | 7 | 下の許容誤差を単位にした推定値が `TRTOL` 以下なら刻みを受理する。次の刻みは 1（`TRTOL` のほうが小さければ `TRTOL`）を目標にする（`ADAPTIVE_STEP=1` のときだけ） |
 | `CHGTOL` | 1e-14 | 電荷の許容誤差（C）（`ADAPTIVE_STEP=1` のときだけ） |
 | `LTE_ABSTOL`、`LTE_RELTOL` | 1e-6、1e-3 | 局所打ち切り誤差の許容（`ADAPTIVE_STEP=1` のときだけ） |
@@ -548,7 +548,7 @@ flowchart TD
 | `VOLTAGE_LIMITING` | 1 | 接合電圧の制限。0 で無効 |
 
 「`ADAPTIVE_STEP=1` のときだけ」と書いたオプションは、可変の時間刻みにだけ効きます。指定がなければ、過渡解析は
-`tstep` と `tmax` の短いほうで刻み、電源の折れ点にも刻みを合わせます。指定すると、刻みは `tstep` から始まり、
+`tstep` と `tmax` の短いほうで刻み、電源の折れ点にも刻みを合わせます。指定すると、刻みは `tstep` と `tmax` の短いほうから始まり、
 `tmax`（`tmax` がなければ `tstep`）より長くはならず、やはり折れ点で止まります。C インターフェースの過渡解析の
 セッションは固定の刻みだけを使い、`ADAPTIVE_STEP=1` を受け付けません。動作点が収束しないときにそれぞれの方法をどう
 使うかは `src/solvers/dc_solver.cpp` にあり、このマニュアルでは説明しません。

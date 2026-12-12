@@ -199,9 +199,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **The first step.** With the trapezoidal rule, the first step is a
   backward Euler step.
 - [ ] **Options of the time step.** `TRTOL`, `CHGTOL`, the `LTE_*`
-  options, `ERROR_EST` and `MAXORD` act only with `ADAPTIVE_STEP=1`, and
-  there `METHOD` gives way to the order control (backward Euler, BDF2 or
-  BDF3 up to `MAXORD`).
+  options and `ERROR_EST` act only with `ADAPTIVE_STEP=1`. A named method now
+  takes effect there too. For the previous automatic order selection, omit
+  `METHOD` or set `METHOD=auto`. Only that selection uses `MAXORD`.
 
 ## Compare the results
 
