@@ -4,23 +4,22 @@
 // tools/solver_guide_runs.cpp
 // The library runs that docs/SOLVER_ALGORITHMS.md quotes in "Measure cost and
 // accuracy on the same RC circuit": the RC charging example to 10 ms through
-// TransientSolver with GEAR2, with fixed steps of 1 us and 15 us and with the
-// adaptive path (adaptive_order, max_order 2, a 1 us first step, a 100 us
-// ceiling, default tolerances).
-//
-// Each line "run <name> ..." gives the accepted steps, the Newton iterations,
-// the LTE rejections and the largest error of v(out) against
-// 1 - exp(-t / 1 ms), after linear interpolation onto a 1 us grid. The lines
-// "time <t>" give the accepted times of the adaptive run, which
-// tools/solver_figures.py draws. No times are measured here.
+// TransientSolver. Compare explicit GEAR2 and NDF2 at two fixed steps and with
+// adaptive stepping. Keep automatic order selection as a separate reference.
+// The "time" lines give each adaptive run's accepted times for solver_figures.py.
+// Pass --timing for medians of solve() alone, with a fresh circuit per run.
 
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <iomanip>
 #include <iostream>
+#include <string_view>
+#include <utility>
 
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
@@ -45,25 +44,47 @@ constexpr Real kTau = 1e-3;
 struct Run {
     solvers::TransientResult result;
     NodeId out = NODE_GND;
+    double solve_ms = 0;
 };
 
-Run run(bool adaptive, Real step) {
+struct Case {
+    const char* name;
+    IntegrationMethod method;
+    Real step;
+    bool adaptive;
+    bool auto_order = false;
+};
+
+constexpr Case kCases[] = {
+    {"fixed_1u", IntegrationMethod::GEAR2, 1e-6, false},
+    {"ndf2_1u", IntegrationMethod::NDF2, 1e-6, false},
+    {"fixed_15u", IntegrationMethod::GEAR2, 15e-6, false},
+    {"ndf2_15u", IntegrationMethod::NDF2, 15e-6, false},
+    {"gear2", IntegrationMethod::GEAR2, 1e-6, true},
+    {"ndf2", IntegrationMethod::NDF2, 1e-6, true},
+    {"adaptive", IntegrationMethod::GEAR2, 1e-6, true, true},
+};
+
+Run run(const Case& c) {
     parser::NetlistParser parser;
     auto parsed = parser.parse_string(kNetlist);
     parsed.circuit->expand_all_subcircuits();
     auto config = parsed.config;
-    config.transient.method = IntegrationMethod::GEAR2;
-    config.transient.use_adaptive_timestep = adaptive;
-    if (adaptive) {
-        config.transient.adaptive_order = true;
+    config.transient.method = c.method;
+    config.transient.use_adaptive_timestep = c.adaptive;
+    config.transient.adaptive_order = c.auto_order;
+    if (c.adaptive) {
         config.transient.max_order = 2;
         config.transient.initial_step = 1e-6;
         config.transient.max_step = 1e-4;
     } else {
-        config.transient.max_step = step;
+        config.transient.max_step = c.step;
     }
     solvers::TransientSolver solver(*parsed.circuit, config);
-    return {solver.solve(0.0, kStop, step), parsed.circuit->get_node_id("out")};
+    const auto start = std::chrono::steady_clock::now();
+    auto result = solver.solve(0.0, kStop, c.step);
+    const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+    return {std::move(result), parsed.circuit->get_node_id("out"), elapsed.count()};
 }
 
 /// The largest |v(out) - (1 - exp(-t / tau))| on a 1 us grid, with v(out)
@@ -90,17 +111,14 @@ Real max_error(const Run& r) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 2 || (argc == 2 && std::string_view(argv[1]) != "--timing")) {
+        std::cerr << "Usage: solver_guide_runs [--timing]\n";
+        return 1;
+    }
     spdlog::set_level(spdlog::level::off);
-    struct Case {
-        const char* name;
-        bool adaptive;
-        Real step;
-    };
-    const Case cases[] = {
-        {"fixed_1u", false, 1e-6}, {"fixed_15u", false, 15e-6}, {"adaptive", true, 1e-6}};
-    for (const auto& c : cases) {
-        const Run r = run(c.adaptive, c.step);
+    for (const auto& c : kCases) {
+        const Run r = run(c);
         if (r.result.status != ConvergenceStatus::SUCCESS || r.result.timepoints.empty()) {
             std::cerr << "solver_guide_runs: the run " << c.name << " failed\n";
             return 1;
@@ -111,8 +129,28 @@ int main() {
                   << " max_error_mV=" << std::setprecision(6) << max_error(r) * 1e3 << "\n";
         if (c.adaptive) {
             for (const auto& point : r.result.timepoints) {
-                std::cout << "time " << std::setprecision(12) << point.time << "\n";
+                std::cout << "time " << c.name << " " << std::setprecision(12) << point.time << "\n";
             }
+        }
+    }
+    if (argc == 2) {
+        // The runs above warm up each case. Rotate the first case on every pass.
+        constexpr std::size_t kRepeats = 21;
+        std::array<std::array<double, kRepeats>, std::size(kCases)> times{};
+        for (std::size_t pass = 0; pass < kRepeats; ++pass) {
+            for (std::size_t j = 0; j < times.size(); ++j) {
+                const auto i = (pass + j) % times.size();
+                const Run r = run(kCases[i]);
+                if (r.result.status != ConvergenceStatus::SUCCESS || r.result.timepoints.empty()) {
+                    std::cerr << "Timing failed for " << kCases[i].name << "\n";
+                    return 1;
+                }
+                times[i][pass] = r.solve_ms;
+            }
+        }
+        for (std::size_t i = 0; i < times.size(); ++i) {
+            std::sort(times[i].begin(), times[i].end());
+            std::cout << "median_ms " << kCases[i].name << " " << times[i][kRepeats / 2] << "\n";
         }
     }
     return 0;

@@ -6,9 +6,10 @@ Follow one voltage source, resistor and capacitor from a netlist to a matrix and
 point on a waveform. Adding a diode to the same circuit shows where the Jacobian and Newton
 iteration enter the calculation. The netlist examples, their voltages and the step and iteration
 counts were run again with kirimaspice at `60c52d5` on 2026-12-06 (macOS arm64, GCC 16.2.0) and
-gave the values of the earlier run at `3854fbd` (Linux x86-64, GCC 15.2.0). The solve times
-in the [cost comparison](#measure-cost-and-accuracy-on-the-same-rc-circuit) are those measured
-at `770db19`. Each figure is either computed from the formulas in the text or drawn from these
+gave the values of the earlier run at `3854fbd` (Linux x86-64, GCC 15.2.0).
+The step-halving experiment, the two-time-constant example and the
+[cost comparison](#measure-cost-and-accuracy-on-the-same-rc-circuit) were rerun with NDF2
+included at `76d648c` (Linux x86-64, GCC 14.2.0). Each figure is either computed from the formulas in the text or drawn from these
 runs; the paragraph under it says which. `tools/solver_figures.py` draws the figures other than
 the circuit and prints the numbers quoted from the same runs.
 
@@ -367,7 +368,7 @@ equation used in this circuit, stay the same.
   BDF2 stage uses the intermediate and starting values to reach `t_n + h`. Each stage evaluates
   sources at its own time and runs its own Newton iteration.
 
-![Time axis with the points t_n-2, t_n-1, t_n, t_n + gamma h and t_n+1, and one row per formula. Backward Euler uses the voltage at t_n. The trapezoidal rule uses the voltage and the current at t_n. BDF2 uses the voltages at t_n-1 and t_n, BDF3 also the voltage at t_n-2. The first stage of TR-BDF2 solves the intermediate point from the voltage and current at t_n, and its second stage solves t_n+1 from t_n and the intermediate point.](figures/solver-stencils.svg)
+![Time axis with the points t_n-2, t_n-1, t_n, t_n + gamma h and t_n+1, and one row per formula. Backward Euler uses the voltage at t_n. The trapezoidal rule uses the voltage and the current at t_n. BDF2 uses the voltages at t_n-1 and t_n. BDF3 and NDF2 also use the voltage at t_n-2. The first stage of TR-BDF2 solves the intermediate point from the voltage and current at t_n, and its second stage solves t_n+1 from t_n and the intermediate point.](figures/solver-stencils.svg)
 
 For a capacitor at a constant step, each formula gives the companion `i_next = G_eq v_next + I_eq`.
 The fourth column is the value for the example, where `C/h = 10 mS`.
@@ -419,23 +420,29 @@ gives the coefficients of the table above: `1, −1` for BE, `3/2, −2, 1/2` fo
 place of the voltage and `L` in place of `C`, and the solver turns the result into a Norton
 companion (`device_utils::inductor_companion`).
 
-The coefficients depend only on the ratios of the step lengths. Suppose the RC example takes
-BDF2 steps of 100 µs and then halves the step to 50 µs. Seen from `t_n`, the points `t_{n+1}`,
-`t_n` and `t_{n−1}` are at 50 µs, 0 and −100 µs, and the formula gives:
+The coefficients depend only on the ratios of the step lengths. Suppose the RC example takes two steps of 100 µs
+and then halves the step to 50 µs. Relative to `t_n`, the new point and the three previous
+points are at 50, 0, −100 and −200 µs. NDF2 averages the BDF2 and BDF3 coefficients at these
+same times, taking `α₃ = 0` for BDF2.
 
-| Steps | `α₀` | `α₁` | `α₂` |
-| --- | ---: | ---: | ---: |
-| Equal | 3/2 | −2 | 1/2 |
-| 50 µs after 100 µs | 4/3 | −3/2 | 1/6 |
+| Method | Steps | `α₀` | `α₁` | `α₂` | `α₃` |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `GEAR2` | Equal | 3/2 | −2 | 1/2 | 0 |
+| `GEAR3` | Equal | 11/6 | −3 | 3/2 | −1/3 |
+| `NDF2` | Equal | 5/3 | −5/2 | 1 | −1/6 |
+| `GEAR2` | Halved | 4/3 | −3/2 | 1/6 | 0 |
+| `GEAR3` | Halved | 23/15 | −15/8 | 5/12 | −3/40 |
+| `NDF2` | Halved | 43/30 | −27/16 | 7/24 | −3/80 |
 
-At the shorter step `C/h = 20 mS`, so `G_eq` is 26.7 mS rather than 30 mS. Equal-step
-coefficients kept after the change would not even follow a ramp: for `y = t` they give
+At the shorter step `C/h = 20 mS`, so `G_eq` is 26.7 mS for BDF2, 30.7 mS for BDF3 and
+28.7 mS for NDF2. Equal-step
+coefficients kept after the change would not even follow a ramp: for `y = t` the equal-step BDF2 coefficients give
 `h y′ = 3/2·50 − 2·0 + 1/2·(−100) = 25` µs where it is 50 µs, half the slope. The solver
 therefore computes BDF2 from the ratio of the new step to the previous one, in the closed form
 of the [transient guide](TRANSIENT_ANALYSIS.md#equations-and-companion-models), and BDF3 from
 the new step and the two before it with the formula above
-(`TransientSolver::compute_bdf2_coefficients` and `compute_bdf3_coefficients`). A BDF3 step of
-50 µs after two of 100 µs, for example, uses `23/15, −15/8, 5/12, −3/40`.
+(`TransientSolver::compute_bdf2_coefficients` and `compute_bdf3_coefficients`).
+`TransientSolver::get_bdf_coefficients` combines the two for NDF2.
 
 ### Check the order by halving the step
 
@@ -443,21 +450,24 @@ Run the RC example to 1 ms, one time constant, with a step that divides it into 
 and compare `v(out)` there with the exact `1 − e⁻¹ = 0.632121 V`. Each column changes only
 `.OPTIONS METHOD`.
 
-| Step | `BE` | `TRAP` | `GEAR2` | `GEAR3` | `TR_BDF2` |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 200 µs | 34.0 mV | 5.56 mV | 15.2 mV | 8.43 mV | 6.07 mV |
-| 100 µs | 17.7 mV | 1.45 mV | 3.54 mV | 2.38 mV | 1.59 mV |
-| 50 µs | 9.01 mV | 0.372 mV | 0.859 mV | 0.627 mV | 0.410 mV |
-| 25 µs | 4.55 mV | 94.4 µV | 212 µV | 160 µV | 104 µV |
-| 12.5 µs | 2.29 mV | 23.8 µV | 52.9 µV | 40.5 µV | 26.2 µV |
-| 6.25 µs | 1.15 mV | 5.97 µV | 13.2 µV | 10.2 µV | 6.58 µV |
-| 3.125 µs | 0.574 mV | 1.49 µV | 3.30 µV | 2.56 µV | 1.65 µV |
-| Ratio of the last two rows | 2.00 | 3.99 | 4.00 | 3.99 | 3.99 |
+| Step | `BE` | `TRAP` | `GEAR2` | `GEAR3` | `NDF2` | `TR_BDF2` |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 200 µs | 34.0 mV | 5.56 mV | 15.2 mV | 8.43 mV | 8.00 mV | 6.07 mV |
+| 100 µs | 17.7 mV | 1.45 mV | 3.54 mV | 2.38 mV | 2.02 mV | 1.59 mV |
+| 50 µs | 9.01 mV | 0.372 mV | 0.859 mV | 0.627 mV | 0.512 mV | 0.410 mV |
+| 25 µs | 4.55 mV | 94.4 µV | 212 µV | 160 µV | 129 µV | 104 µV |
+| 12.5 µs | 2.29 mV | 23.8 µV | 52.9 µV | 40.5 µV | 32.3 µV | 26.2 µV |
+| 6.25 µs | 1.15 mV | 5.97 µV | 13.2 µV | 10.2 µV | 8.10 µV | 6.58 µV |
+| 3.125 µs | 0.574 mV | 1.49 µV | 3.30 µV | 2.56 µV | 2.03 µV | 1.65 µV |
+| Ratio of the last two rows | 2.00 | 3.99 | 4.00 | 3.99 | 4.00 | 3.99 |
 
-![Log-log plot of the error at 1 ms against the step length from 3.125 to 200 microseconds. The backward-Euler line has slope 1. The lines of the trapezoidal rule and of BDF2 have slope 2 and lie below it.](figures/solver-order.svg)
+![Above, the log-log slopes of error at 1 ms are 1 for BE and 2 for TRAP and GEAR2. Below, NDF2 has about 1.36 times the TRAP error at fine steps, less than either Gear method.](figures/solver-order.svg)
 
-Halving the step halves the error of BE and quarters the error of the second-order methods. The
-figure draws three of the columns; the TR-BDF2 errors are about 10 % above the trapezoidal ones.
+In the upper panel, halving the step roughly halves the BE error and quarters the TRAP
+and GEAR2 errors. For NDF2 the last two errors also give a ratio of 4.00 before rounding
+the voltages. The lower panel divides each error by the TRAP error at the same step to
+separate the curves. At 3.125 µs the NDF2 error is 1.36 times the TRAP error and about 62 %
+of the GEAR2 error.
 `GEAR3` also quarters its error: with the BE and BDF2 steps of its startup, a fixed-step run is
 second-order as a whole.
 
@@ -494,6 +504,10 @@ when the slow waveform would allow a larger one.
   86°. A weakly damped oscillation near the imaginary axis can fall outside the stable region
   at some step sizes. These results concern constant-step formulas. Startup and changes in
   step length also affect a computed waveform. [BDF stability regions](https://sundials.readthedocs.io/en/v6.3.0/cvode/Mathematics_link.html#bdf-stability-limit-detection) · [BDF stability angles](https://arxiv.org/abs/1901.08347)
+- **NDF2** is also A-stable at constant steps. Setting $\xi=e^{i\theta}$ in the equation
+  below gives $\operatorname{Re} z=\tfrac{2}{3}(1-\cos\theta)^3\ge 0$ on the boundary.
+  All three roots approach zero as $z\to-\infty$ on the real axis, so they remain inside
+  the unit circle throughout the open left half-plane.
 
 | Method | Factor for one mode | As `z → −∞` | A-stable | Damps a very fast mode |
 | --- | --- | --- | --- | --- |
@@ -503,8 +517,9 @@ when the slow waveform would allow a larger one.
 | `TR_BDF2`, `γ = 2 − √2` | `(1 + (√2 − 1)z)/(1 − (1 − 1/√2)z)²` | 0 | Yes | Yes (L-stable) |
 | `GEAR2` (BDF2) | Roots `ξ` of `(3/2 − z)ξ² − 2ξ + 1/2 = 0` | 0 | Yes | Yes |
 | `GEAR3` (BDF3) | Roots `ξ` of `(11/6 − z)ξ³ − 3ξ² + 3ξ/2 − 1/3 = 0` | 0 | No: A(α), α ≈ 86.03° | Yes |
+| `NDF2` | Roots `ξ` of `(10 − 6z)ξ³ − 15ξ² + 6ξ − 1 = 0` | 0 | Yes | Yes |
 
-![Seven panels of the complex plane of z, with the stable region shaded. Forward Euler is stable only inside a disc of radius 1 centred at minus 1. Backward Euler is stable outside a disc of radius 1 centred at plus 1. The trapezoidal rule is stable in the left half-plane. TR-BDF2, BDF2 and BDF3 are stable outside a closed region in the right half-plane. An enlarged panel shows the boundary of BDF3 crossing into the left half-plane by 0.083.](figures/solver-stability-regions.svg)
+![Eight panels of the complex plane of z, with the stable region shaded. Forward Euler is stable only inside a disc of radius 1 centred at minus 1. Backward Euler is stable outside a disc of radius 1 centred at plus 1. The trapezoidal rule is stable in the left half-plane. TR-BDF2, BDF2 and NDF2 are stable outside a closed region in the right half-plane. An enlarged panel shows the boundary of BDF3 crossing into the left half-plane by 0.083.](figures/solver-stability-regions.svg)
 
 Each panel shades the values of `z = hλ` for which no mode grows, computed from the factors and
 recurrences in the table. A decaying mode lies in the left half of a panel. Forward Euler is
@@ -523,14 +538,18 @@ control chooses among orders 1 to 3
 [Exact BDF stability angles](https://arxiv.org/abs/1901.08347) ·
 [Zero-stability and A-stability of BDF](https://en.wikipedia.org/wiki/Backward_differentiation_formula)
 
-![Signed amplification of one RC decay mode. At steps much longer than the time constant, trapezoidal approaches minus one while BE and TR-BDF2 approach zero.](figures/solver-damping.svg)
+![Above, the signed factor tends to minus one for TRAP and zero for BE and TR-BDF2 as the step grows. Below, the largest root modulus tends to zero for GEAR2, GEAR3 and NDF2.](figures/solver-damping.svg)
 
 The horizontal axis is the ratio of step length to time constant, `h/τ`, on a logarithmic
-scale. The vertical axis is the signed factor multiplying the voltage deviation in one step.
+scale. The upper panel shows the signed factor multiplying the voltage deviation in one step.
 The dotted curve gives the exact decay. Beyond the open circle at `h/τ = 2` the trapezoidal
 factor reverses sign and retains more amplitude as the ratio grows. BE and TR-BDF2 damp
 the fast component in that limit. The TR-BDF2 factor is negative for `h/τ > 2.41` and is
 lowest, −0.207, at `h/τ = 8.24`.
+
+The lower panel shows the largest root modulus $\rho=\max_j |\xi_j|$ at constant steps.
+GEAR2, GEAR3 and NDF2 use several past values, so the ratio of successive voltages can
+vary. The value of $\rho$ gives the amplitude factor per step for the slowest decaying root.
 
 ### Try two time constants
 
@@ -544,8 +563,9 @@ Cfast fast 0 1n
 .IC V(in)=1 V(out)=0 V(fast)=1
 ```
 
-Keep the 100 µs step and vary `METHOD`. These are measured voltages at 200 µs. All three
-runs take their first step with BE.
+Keep the 100 µs step and vary `METHOD`. These are measured voltages at 200 µs. All six
+runs take their first step with BE. At step two `GEAR2` still uses BE, while `GEAR3` and
+`NDF2` use BDF2.
 
 | Solution or `METHOD` | `v(fast)` (fast decay) | `v(out)` (slow charge) |
 | --- | ---: | ---: |
@@ -553,22 +573,36 @@ runs take their first step with BE.
 | `BE` | +0.0980 mV | 0.173554 V |
 | `TRAP` | −9.5127 mV | 0.177489 V |
 | `TR_BDF2` | −0.4362 mV | 0.177454 V |
+| `GEAR2` | +0.0980 mV | 0.173554 V |
+| `GEAR3` | −4.7310 mV | 0.176136 V |
+| `NDF2` | −4.7310 mV | 0.176136 V |
 
 For the fast mode `z = −100`. The first BE step leaves about 9.901 mV. A trapezoidal step
 multiplies that by `−49/51`, producing a negative voltage in a passive RC discharge whose
 exact voltage is always positive. On the slow node trapezoidal and TR-BDF2 differ by only
 about 35 µV, while the fast node shows how differently they damp.
 
-![The fast node from 100 to 1000 microseconds at a 100 microsecond step. All three methods give 9.90 mV after the first step. The trapezoidal rule then alternates between about minus 9.5 and plus 9.1 mV and still has minus 6.9 mV at 1 ms. Backward Euler and TR-BDF2 stay within half a millivolt of zero.](figures/solver-ringing.svg)
+![Above, TRAP alternates in sign and retains −6.9 mV at 1 ms. Below, the multistep methods from 300 µs on a microvolt scale. At 400 µs GEAR3 gives +97.91 µV and NDF2 gives +59.27 µV.](figures/solver-ringing.svg)
 
 Extend the stop time to `1m` to obtain the figure. The exact voltage is zero on this scale.
-The ratio of successive values of `v(fast)` in each run equals the factor of its method.
+For the one-step methods in the upper panel, the ratio of successive `v(fast)` values after
+startup equals the factor of the method.
 
 | `METHOD` | Measured ratio of successive `v(fast)` | `R(−100)` from the formula | `v(fast)` at 1 ms |
 | --- | ---: | ---: | ---: |
 | `BE` | 0.009901 | `1/101` = 0.009901 | 9.05 × 10⁻²¹ V |
 | `TRAP` | −0.960784 | `−49/51` = −0.960784 | −6.9074 mV |
 | `TR_BDF2` | −0.044059 | −0.044059 | −6.19 × 10⁻¹⁵ V |
+
+The lower panel uses microvolts and starts at step three. `GEAR3` and `NDF2` share the
+same startup and first use different formulas at step four (400 µs). NDF2 then leaves
+about 39 µV less voltage than GEAR3.
+
+| `METHOD` | Computed $\rho(-100)$ | `v(fast)` at 400 µs | `v(fast)` at 1 ms |
+| --- | ---: | ---: | ---: |
+| `GEAR2` | 0.070186 | −1.41 µV | 3.91 × 10⁻¹³ V |
+| `GEAR3` | 0.162558 | +97.91 µV | 8.07 × 10⁻¹⁰ V |
+| `NDF2` | 0.129923 | +59.27 µV | 9.46 × 10⁻¹¹ V |
 
 To measure the fast transient itself, reduce the step until its time scale is resolved and
 compare waveforms. Stability concerns amplification of decaying modes, Newton convergence
@@ -740,7 +774,7 @@ maximum error for the whole waveform.
 | Bounds of the step | `min_step` to `max_step` |
 | On a change of order | The step is multiplied by 0.8 |
 
-For a named method, the controller uses $p=1$ for a comparison with BE
+For a named method, the controller uses $p=1$ for a comparison with BE (including NDF2 against BE)
 and $p=2$ for BDF3 against BDF2. Pure prediction uses $p=1$ for a line
 and $p=2$ for a quadratic. The device estimate takes $p=1$ when it dominates.
 A rejected step that cannot shrink any further returns `TIMESTEP_TOO_SMALL`.
@@ -790,35 +824,36 @@ persistent fast changes or a small step ceiling leaves less room for savings.
 
 ### Measure cost and accuracy on the same RC circuit
 
-Use the original charging circuit (1 ms time constant, no diode) and extend the stop time to
-10 ms. Both paths ran through the same C++ library with `GEAR2`. The adaptive path used
-`adaptive_order=true`, `max_order=2`, a 1 µs initial step, a 100 µs ceiling and default error
-tolerances. Two fixed steps were measured, 1 µs and 15 µs. The latter achieved a waveform
-error comparable to the adaptive run.
+Solve the original charging circuit (1 ms time constant, no diode) to 10 ms with the
+same C++ library. For explicit `GEAR2` and `NDF2` set `adaptive_order=false`. All adaptive
+runs start at 1 µs with a 100 µs ceiling and default tolerances. The last row lets the
+solver choose between BE and BDF2 with `adaptive_order=true` and `max_order=2`.
 
-| Step selection | Accepted steps | Newton iterations | Max voltage error | Median solve time |
-| --- | ---: | ---: | ---: | ---: |
-| Fixed 1 µs | 10,000 | 10,692 | 0.00124 mV | 19.51 ms |
-| Fixed 15 µs | 667 | 1,334 | 0.282 mV | 2.01 ms |
-| Adaptive, 1 µs start and 100 µs ceiling | 156 | 624 | 0.295 mV | 0.95 ms |
+| Method | Step | Accepted steps | Newton iterations | Max voltage error | Median solve time |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `GEAR2` | Fixed 1 µs | 10,000 | 10,692 | 0.00124 mV | 12.18 ms |
+| `NDF2` | Fixed 1 µs | 10,000 | 10,692 | 0.000730 mV | 11.59 ms |
+| `GEAR2` | Fixed 15 µs | 667 | 1,334 | 0.282 mV | 1.06 ms |
+| `NDF2` | Fixed 15 µs | 667 | 1,334 | 0.180 mV | 1.01 ms |
+| `GEAR2` | Adaptive | 151 | 608 | 0.327 mV | 0.63 ms |
+| `NDF2` | Adaptive | 151 | 606 | 0.156 mV | 0.64 ms |
+| Auto (BE / BDF2) | Adaptive | 156 | 624 | 0.295 mV | 0.65 ms |
 
-![Step length on a logarithmic scale against time from 0 to 10 ms. The adaptive run starts at 1 microsecond, grows by 10 to 20 percent per step, reaches its 100 microsecond ceiling at 2.1 ms and stays there. Horizontal lines mark the fixed steps of 15 and 1 microseconds.](figures/solver-adaptive-steps.svg)
+![Step length over 10 ms. GEAR2 and NDF2 nearly overlap and take 151 steps each. Automatic order takes 156. All three reach the 100 µs ceiling at about 2 ms.](figures/solver-adaptive-steps.svg)
 
-The figure shows the step that the adaptive run took from each accepted point. The first steps
-are 1, 1.1, 1.21, 1.065 and 1.171 µs: growth by the bound of 1.1, and once a factor of 0.8 when
-the order changed. The run reached its 100 µs ceiling at 2.14 ms and recorded zero LTE
-rejections. Its last step is shorter, to end at the stop time. Against fixed 15 µs it took
-about a quarter as many accepted steps. Its steps include error-estimation solves, so the
-iteration count and elapsed time were both about half. To measure waveform error, linearly
-interpolate `v(out)` for each run onto the same 1 µs grid and take the largest absolute
-difference from the exact `1 − exp(−t/(1 ms))` V.
+The figure shows the step taken from each accepted point. GEAR2 reached the ceiling at
+2.07 ms, NDF2 at 2.00 ms and automatic order at 2.14 ms. None recorded an LTE rejection.
+Each took a shorter final step to reach the stop time.
 
-The steps, iterations and errors were the same at `60c52d5` on macOS arm64 with GCC 16.2.0 and at
-`3854fbd` on Linux x86-64 with GCC 15.2.0.
-Timing used a macOS arm64 Release build with GCC 16.2.0 at `770db19` and was not measured again.
-Each run used a fresh circuit and solver, with logging off.
-Only `solve()` was timed. The reported times are medians of 21 runs per setting, rotating
-the execution order after an initial warm-up for each setting.
+For each run, linearly interpolate `v(out)` onto the same 1 µs grid and take the largest
+absolute difference from the exact `1 − exp(−t/(1 ms))` V. With adaptive stepping on
+this circuit, GEAR2 and NDF2 took the same number of steps. The maximum NDF2 error was
+about 48 % of the GEAR2 error. Solve times were similar and depend on the circuit and host.
+
+Each run at `76d648c` (Linux x86-64, GCC 14.2.0, Release) used a fresh circuit and solver
+with logging off. Only `solve()` was timed. The table gives the medians of 21 runs per
+setting, rotating the order after one warm-up per setting. Run
+`build/tests/solver_guide_runs --timing` to repeat the measurements.
 
 ## Solve the same circuit in DC and AC
 

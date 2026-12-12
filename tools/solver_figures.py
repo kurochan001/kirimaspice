@@ -242,7 +242,12 @@ def factor_trbdf2(z):
     return ((1 + g * z / 2) / (1 - g * z / 2) - (1 - g) ** 2) / (g * (2 - g) * (1 - (1 - g) * z / (2 - g)))
 
 
-BDF_ALPHA = {2: [1.5, -2, 0.5], 3: [11 / 6, -3, 1.5, -1 / 3]}
+MULTISTEP = {
+    "GEAR2": [1.5, -2, 0.5],
+    "GEAR3": [11 / 6, -3, 1.5, -1 / 3],
+    "NDF2": [5 / 3, -2.5, 1, -1 / 6],
+}
+MULTISTEP_STYLES = [("GEAR2", C_GEAR, "2 4"), ("GEAR3", C_BE, "7 4"), ("NDF2", ACCENT, None)]
 
 
 def bdf_locus(k, n):
@@ -273,9 +278,10 @@ def poly_roots(coeffs):
     return roots
 
 
-def bdf_stable(z, k):
-    alpha = BDF_ALPHA[k]
-    return max(abs(r) for r in poly_roots([alpha[0] - z] + alpha[1:])) <= 1 + 1e-9
+def root_radius(method, z):
+    """Largest modulus of the constant-step characteristic roots."""
+    alpha = MULTISTEP[method]
+    return max(abs(r) for r in poly_roots([alpha[0] - z] + alpha[1:]))
 
 
 # ---------------------------------------------------------------------- figures from formulas
@@ -385,9 +391,10 @@ def damping(out, facts):
     facts.append(f"solver-damping: TR-BDF2 factor is zero at h/tau = {1 / (math.sqrt(2) - 1):.3f} and lowest, "
                  f"{lowest[0]:.4f}, at h/tau = {lowest[1]:.2f}; R(-100): BE {factor_be(-100):.6f}, "
                  f"TRAP {factor_trap(-100):.6f}, TR-BDF2 {factor_trbdf2(-100).real:.6f}")
-    s = Svg(680, 320, "One-step amplification of an RC decay mode",
+    s = Svg(680, 602, "Damping of an RC decay mode at constant step length",
             "Backward Euler and TR-BDF2 approach zero at large h over tau. Trapezoidal integration crosses "
-            "zero at h over tau equal to two and approaches minus one.")
+            "zero at h over tau equal to two and approaches minus one. Below, the maximum root modulus "
+            "approaches zero for GEAR2, GEAR3 and NDF2.")
     p = Plot(s, 70, 44, 580, 216, (0.01, 1000), (-1.1, 1.1), xlog=True)
     p.frame([(10.0 ** k, f"{10.0 ** k:g}") for k in range(-2, 4)],
             [(v / 2, minus(f"{v / 2:.1f}")) for v in range(-2, 3)], "h / τ", "R(−h / τ)", xgrid=True, zero=0)
@@ -399,6 +406,13 @@ def damping(out, facts):
     s.dot(p.X(2), p.Y(0), C_TRAP, hollow=True)
     s.legend(p.x + 84, 26, [("exp(−h/τ)", C_REF, "2 5"), ("BE", C_BE, None), ("TRAP", C_TRAP, "7 4"),
                             ("TR-BDF2", C_TRB, "9 3 2 3")])
+    q = Plot(s, 70, 360, 580, 182, (0.01, 1000), (0, 1.05), xlog=True)
+    q.frame([(10.0 ** k, f"{10.0 ** k:g}") for k in range(-2, 4)],
+            [(v / 4, f"{v / 4:g}") for v in range(5)], "h / τ", "Max root modulus ρ", xgrid=True)
+    for method, color, dash in MULTISTEP_STYLES:
+        q.curve([(x, root_radius(method, -x)) for x in xs], color, dash=dash)
+        facts.append(f"solver-damping: {method} rho(-100) = {root_radius(method, -100):.6f}")
+    s.legend(q.x + 140, 338, MULTISTEP_STYLES)
     s.save(out / "solver-damping.svg")
 
 
@@ -427,6 +441,9 @@ def stability_regions(out, facts):
     b2 = [(z.real, z.imag) for z in bdf_locus(2, 361)]
     b3 = [(z.real, z.imag) for z in bdf_locus(3, 361)]
 
+    # NDF2 averages the derivative formulas on the same unit-circle points.
+    ndf = [((x + u) / 2, (y + v) / 2) for (x, y), (u, v) in zip(b2, b3)]
+
     def circle(cx):
         return [(cx + math.cos(a), math.sin(a)) for a in linspace(0, 2 * math.pi, 181)[:-1]]
 
@@ -442,8 +459,9 @@ def stability_regions(out, facts):
         "forward Euler": agreement(circle(-1.0), lambda z: abs(1 + z) <= 1, unstable_inside=False),
         "BE": agreement(circle(1.0), lambda z: abs(factor_be(z)) <= 1),
         "TR-BDF2": agreement(tr, lambda z: abs(factor_trbdf2(z)) <= 1),
-        "BDF2": agreement(b2, lambda z: bdf_stable(z, 2)),
-        "BDF3": agreement(b3, lambda z: bdf_stable(z, 3)),
+        "BDF2": agreement(b2, lambda z: root_radius("GEAR2", z) <= 1 + 1e-9),
+        "BDF3": agreement(b3, lambda z: root_radius("GEAR3", z) <= 1 + 1e-9),
+        "NDF2": agreement(ndf, lambda z: root_radius("NDF2", z) <= 1 + 1e-9),
     }
     if min(checks.values()) < 0.995:
         raise SystemExit(f"solver_figures: a stability boundary disagrees with its definition: {checks}")
@@ -457,9 +475,9 @@ def stability_regions(out, facts):
                  f"{sum(cross) / len(cross):.3f}; TR-BDF2 unstable up to Re z = {max(x for x, _ in tr):.2f}, "
                  f"Im z = {max(y for _, y in tr):.2f}")
 
-    s = Svg(800, 420, "Regions of absolute stability in the plane of z = h times lambda",
-            "Seven panels. Shaded: a decaying or growing mode does not grow in the computation. Forward Euler "
-            "is stable only inside a unit disc at minus one. Backward Euler, BDF2 and TR-BDF2 are stable "
+    s = Svg(800, 446, "Regions of absolute stability in the plane of z = h times lambda",
+            "Eight panels. Shaded: a decaying or growing mode does not grow in the computation. Forward Euler "
+            "is stable only inside a unit disc at minus one. Backward Euler, BDF2, NDF2 and TR-BDF2 are stable "
             "everywhere outside a closed region in the right half-plane. The trapezoidal rule is stable "
             "exactly in the left half-plane. The boundary of BDF3 crosses the imaginary axis into the left "
             "half-plane by at most 0.083.")
@@ -470,6 +488,7 @@ def stability_regions(out, facts):
         ("Trapezoidal", "half", None),
         ("TR-BDF2", "hole", tr),
         ("BDF2 (GEAR2)", "hole", b2),
+        ("NDF2", "hole", ndf),
         ("BDF3 (GEAR3)", "hole", b3),
         ("BDF3, near the imaginary axis", "zoom", b3),
     ]
@@ -521,15 +540,11 @@ def stability_regions(out, facts):
             s.line(X(-1 / 12), Y(1.299), X(0.1), Y(1.299), stroke=RULE)
             s.text(X(0.12), Y(1.299) + 4, "−0.083", size=11)
         s.text(px + pw / 2, py + ph + 30, "Re z", size=11, anchor="middle", fill=MUTED)
-    lx, ly = origin(7)
-    s.rect(lx, ly + 6, 22, 14, fill=STABLE, stroke=C_BE, width=1.5)
-    s.text(lx + 30, ly + 18, "stable: no mode grows", size=12)
-    s.rect(lx, ly + 32, 22, 14, fill="#fff", stroke=RULE)
-    s.text(lx + 30, ly + 44, "unstable", size=12)
-    s.text(lx, ly + 72, "Horizontal: Re z,", size=12, fill=MUTED)
-    s.text(lx, ly + 88, "vertical: Im z, z = hλ.", size=12, fill=MUTED)
-    s.text(lx, ly + 110, "A decaying mode has", size=12, fill=MUTED)
-    s.text(lx, ly + 126, "Re z < 0 (left half).", size=12, fill=MUTED)
+    s.rect(42, 411, 22, 14, fill=STABLE, stroke=C_BE, width=1.5)
+    s.text(72, 423, "stable", size=12)
+    s.rect(144, 411, 22, 14, fill="#fff", stroke=RULE)
+    s.text(174, 423, "unstable", size=12)
+    s.text(280, 423, "Vertical axis Im z      •      z = hλ      •      Decay for Re z < 0", size=12, fill=MUTED)
     s.save(out / "solver-stability-regions.svg")
 
 
@@ -547,7 +562,7 @@ def observed_order(out, facts, session):
     exact = 1 - math.exp(-1)
     parts = [5, 10, 20, 40, 80, 160, 320]
     errors = {}
-    for method in ("BE", "TRAP", "GEAR2", "GEAR3", "TR_BDF2"):
+    for method in ("BE", "TRAP", *MULTISTEP, "TR_BDF2"):
         errors[method] = []
         for n in parts:
             run = session.run_netlist(RC_EXAMPLE.format(method=method, step=f"{stop / n:.12g}", stop=f"{stop:.12g}"),
@@ -559,9 +574,10 @@ def observed_order(out, facts, session):
             errors[method].append(abs(v[k] - exact))
         facts.append(f"solver-order: {method:8s}" + " ".join(f"{e:.3e}" for e in errors[method])
                      + f"  ratio of the last two {errors[method][-2] / errors[method][-1]:.2f}")
-    s = Svg(640, 340, "Error at 1 ms against the step length",
+    s = Svg(670, 590, "Error at 1 ms against the step length",
             "Log-log plot for the RC example. Halving the step halves the error of backward Euler and "
-            "quarters the error of the trapezoidal rule and of BDF2.")
+            "quarters the error of the trapezoidal rule and of BDF2. The lower panel compares the errors "
+            "of GEAR2, GEAR3, NDF2 and TR-BDF2 relative to the trapezoidal rule.")
     p = Plot(s, 78, 44, 470, 230, (2.5, 250), (5e-7, 1e-1), xlog=True, ylog=True, ytitle_dx=58)
     xt = [(1e6 * stop / n, f"{1e6 * stop / n:g}") for n in reversed(parts)]
     yt = [(1e-6, "1 µV"), (1e-5, "10 µV"), (1e-4, "100 µV"), (1e-3, "1 mV"), (1e-2, "10 mV"), (1e-1, "100 mV")]
@@ -579,21 +595,33 @@ def observed_order(out, facts, session):
         s.path([(p.X(x0), p.Y(y0)), (p.X(x1), p.Y(y0)), (p.X(x1), p.Y(y1)), (p.X(x0), p.Y(y0))], RULE,
                width=1, close=True)
         s.text(p.X(x1) + 6, p.Y(math.sqrt(y0 * y1)) + 4, label, size=12, fill=MUTED)
+    # Resolve closely spaced second-order curves by dividing by the TRAP error at each h.
+    q = Plot(s, p.x, 370, p.w, 164, p.xlim, (0.9, 2.9), xlog=True, ytitle_dx=58)
+    q.frame(xt, [(v / 2, f"{v / 2:g}") for v in range(2, 6)], "Step length h [µs]", "Error / TRAP error",
+            xgrid=True, zero=1)
+    lower = MULTISTEP_STYLES + [("TR_BDF2", C_TRAP, "9 3 2 3")]
+    for key, color, dash in lower:
+        pts = [(1e6 * stop / n, e / ref) for n, e, ref in zip(parts, errors[key], errors["TRAP"])]
+        q.curve(pts, color, dash=dash)
+        q.dots(pts, color, r=3.5)
+        offset = {"GEAR3": -6, "NDF2": 6}.get(key, 0)
+        s.text(q.X(pts[0][0]) + 10, q.Y(pts[0][1]) + 4 + offset, key.replace("_", "-"), size=12)
+    s.legend(q.x, 350, [(key.replace("_", "-"), color, dash) for key, color, dash in lower])
     s.save(out / "solver-order.svg")
 
 
 def ringing(out, facts, session):
     data = {}
-    for method in ("BE", "TRAP", "TR_BDF2"):
+    for method in ("BE", "TRAP", "TR_BDF2", *MULTISTEP):
         run = session.run_netlist(TWO_TIME_CONSTANTS.format(method=method), ["--log-level", "error"])
         data[method] = list(zip(run.series("time"), run.series("v(fast)"), run.series("v(out)")))
         fast = [v for _, v, _ in data[method]]
-        facts.append(f"solver-ringing: {method:8s} at 200 us v(fast)={fast[2]:.7e} V v(out)={data[method][2][2]:.7f} V;"
-                     f" ratio of successive v(fast) {fast[3] / fast[2]:.6f}; at 1 ms {fast[-1]:.4e} V")
-    s = Svg(640, 320, "Fast node of the two-time-constant example at a 100 µs step",
-            "The exact voltage is zero on this scale after the first step. The trapezoidal rule alternates "
-            "between about plus and minus 9 mV and loses 4 percent per step. Backward Euler and TR-BDF2 are "
-            "below 0.5 mV from the second step on.")
+        ratio = "" if method in MULTISTEP else f" ratio of successive v(fast) {fast[3] / fast[2]:.6f}"
+        facts.append(f"solver-ringing: {method:8s} at 200 us v(fast)={fast[2]:.7e} V v(out)={data[method][2][2]:.7f} V"
+                     f" at 400 us v(fast)={fast[4]:.7e} V; at 1 ms {fast[-1]:.4e} V" + ratio)
+    s = Svg(640, 594, "Fast node of the two-time-constant example at a 100 µs step",
+            "Above, the trapezoidal rule alternates between about plus and minus 9 mV. Below, the multistep "
+            "runs from 300 microseconds on a finer scale. At 400 microseconds NDF2 leaves 59 microvolts.")
     p = Plot(s, 70, 44, 500, 216, (50, 1050), (-12, 12))
     p.frame([(t, str(t)) for t in range(100, 1001, 100)],
             [(v, minus(f"{v:+d}".replace("+0", "0"))) for v in range(-12, 13, 4)],
@@ -609,37 +637,55 @@ def ringing(out, facts, session):
     s.text(p.X(last[0] * 1e6) + 10, p.Y(0) - 8, "BE,", size=12)
     s.text(p.X(last[0] * 1e6) + 10, p.Y(0) + 8, "TR-BDF2", size=12)
     s.text(p.X(100) + 10, p.Y(9.901) - 4, "first step, BE in all three: 9.90 mV", size=12, fill=MUTED)
+    q = Plot(s, 70, 354, 500, 182, (275, 1025), (-160, 120))
+    q.frame([(t, str(t)) for t in range(300, 1001, 100)],
+            [(v, minus(str(v))) for v in range(-150, 101, 50)], "Time [µs]", "v(fast) [µV]", zero=0)
+    for key, color, dash in MULTISTEP_STYLES:
+        pts = [(t * 1e6, v * 1e6) for t, v, _ in data[key][3:]]
+        q.curve(pts, color, dash=dash)
+        q.dots(pts, color, r=3.5)
+    s.legend(q.x, 334, MULTISTEP_STYLES)
+    for key in ("GEAR3", "NDF2"):
+        v = data[key][4][1] * 1e6
+        s.text(q.X(500), q.Y(v) + 4, f"{key}   {v:+.2f} µV", size=12)
     s.save(out / "solver-ringing.svg")
 
 
 def adaptive_steps(out, facts, runs_tool):
     done = subprocess.run([str(runs_tool)], capture_output=True, text=True, check=True)
-    t = []
+    styles = [("gear2", C_GEAR, "2 4"), ("ndf2", ACCENT, None), ("adaptive", C_BE, "7 4")]
+    times = {key: [] for key, _, _ in styles}
     for line in done.stdout.splitlines():
         if line.startswith("run "):
             facts.append("solver-adaptive-steps: " + line)
         elif line.startswith("time "):
-            t.append(float(line.split()[1]))
-    h = [b - a for a, b in zip(t, t[1:])]
-    ceiling = next(t[i] for i in range(len(h)) if h[i] >= 0.99e-4)
-    facts.append("solver-adaptive-steps: first steps " + ", ".join(f"{x * 1e6:.4g}" for x in h[:5])
-                 + f" us; ceiling reached at {ceiling * 1e3:.3f} ms; last step {h[-1] * 1e6:.4g} us")
-    s = Svg(640, 320, "Step length chosen by the adaptive path on the RC example",
-            "The adaptive run starts at 1 microsecond, grows by 10 to 20 percent per step and reaches its "
-            "100 microsecond ceiling at 2.1 ms. It takes 156 steps where the fixed steps of 15 and 1 "
-            "microseconds take 667 and 10,000.")
-    p = Plot(s, 70, 30, 388, 230, (0, 10), (0.7, 150), ylog=True)
+            _, key, time = line.split()
+            times[key].append(float(time))
+    s = Svg(680, 330, "Step length chosen by the adaptive path on the RC example",
+            "The step lengths of GEAR2 and NDF2 nearly coincide. Each takes 151 steps, compared with "
+            "156 for automatic order up to two. All three reach the 100 microsecond ceiling.")
+    p = Plot(s, 70, 54, 444, 216, (0, 10), (0.7, 150), ylog=True)
     p.frame([(v, str(v)) for v in range(0, 11, 2)], [(1, "1"), (10, "10"), (100, "100")],
             "Time [ms]", "Step length [µs]")
-    for step, label in ((15, "Fixed 15 µs, 667 steps"), (1, "Fixed 1 µs, 10,000 steps")):
+    for step in (15, 1):
         s.line(p.x, p.Y(step), p.x + p.w, p.Y(step), stroke=C_REF, width=2)
-        s.text(p.x + p.w + 8, p.Y(step) + 4, label, size=12)
-    stair = []
-    for i, step in enumerate(h):
-        stair += [(t[i] * 1e3, step * 1e6), (t[i + 1] * 1e3, step * 1e6)]
-    p.curve(stair, C_BE)
-    s.text(p.x + p.w + 8, p.Y(100) + 4, f"Adaptive, {len(h)} steps", size=12)
-    s.text(p.X(2.3), p.Y(100) + 18, "ceiling max_step = 100 µs", size=12, fill=MUTED)
+        s.text(p.x + p.w + 8, p.Y(step) + 4, f"Fixed {step} µs", size=12)
+    labels = []
+    for key, color, dash in styles:
+        t = times[key]
+        h = [b - a for a, b in zip(t, t[1:])]
+        ceiling = next(t[i] for i in range(len(h)) if h[i] >= 1e-4 - 1e-12)
+        facts.append(f"solver-adaptive-steps: {key} first steps " + ", ".join(f"{x * 1e6:.4g}" for x in h[:5])
+                     + f" us; ceiling reached at {ceiling * 1e3:.3f} ms; last step {h[-1] * 1e6:.4g} us")
+        stair = []
+        for i, step in enumerate(h):
+            stair += [(t[i] * 1e3, step * 1e6), (t[i + 1] * 1e3, step * 1e6)]
+        p.curve(stair, color, dash=dash)
+        label = "Auto (orders 1–2)" if key == "adaptive" else key.upper()
+        labels.append((f"{label}, {len(h)} steps", color, dash))
+    s.legend(p.x, 28, labels)
+    s.text(p.x + p.w + 8, p.Y(100) + 4, "Ceiling 100 µs", size=12)
+    s.text(p.X(3), p.Y(36), "GEAR2 and NDF2 nearly overlap", size=12, fill=MUTED)
     s.save(out / "solver-adaptive-steps.svg")
 
 
@@ -819,9 +865,9 @@ def companion(out):
 
 
 def stencils(out):
-    s = Svg(700, 318, "Stored points that each integration formula uses",
+    s = Svg(700, 352, "Stored points that each integration formula uses",
             "Backward Euler uses the voltage at t_n. The trapezoidal rule uses the voltage and the current "
-            "at t_n. BDF2 uses the voltages at t_n and t_n-1, BDF3 also the voltage at t_n-2. TR-BDF2 first "
+            "at t_n. BDF2 uses the voltages at t_n and t_n-1. BDF3 and NDF2 also use the voltage at t_n-2. TR-BDF2 first "
             "solves the point t_n + gamma h with the trapezoidal rule, then t_n+1 with a BDF2 formula over "
             "t_n and that intermediate point.")
     x0, dx = 318, 102
@@ -835,12 +881,13 @@ def stencils(out):
     for k, x in tx.items():
         s.line(x, top - 30, x, top - 22, stroke=AXIS)
         s.text(x, top - 38, labels[k], anchor="middle", size=12.5, raw=True, italic=True)
-        s.line(x, top - 14, x, top + 5 * dy + 12, stroke=GRID)
+        s.line(x, top - 14, x, top + 6 * dy + 12, stroke=GRID)
     rows = [
         ("Backward Euler", "order 1", [(0, "v")], 1),
         ("Trapezoidal", "order 2", [(0, "vi")], 1),
         ("BDF2 (GEAR2)", "order 2", [(-1, "v"), (0, "v")], 1),
         ("BDF3 (GEAR3)", "order 3", [(-2, "v"), (-1, "v"), (0, "v")], 1),
+        ("NDF2", "order 2", [(-2, "v"), (-1, "v"), (0, "v")], 1),
         ("TR-BDF2, stage 1", "trapezoidal", [(0, "vi")], "g"),
         ("TR-BDF2, stage 2", "BDF2 formula", [(0, "v"), ("g", "v")], 1),
     ]
@@ -855,7 +902,7 @@ def stencils(out):
                 s.add(f'<circle cx="{f(tx[k])}" cy="{f(y)}" r="8.5" fill="#fff" stroke="{AXIS}" stroke-width="1.5"/>')
             s.add(f'<circle cx="{f(tx[k])}" cy="{f(y)}" r="5" fill="{AXIS}"/>')
         s.add(f'<circle cx="{f(tx[target])}" cy="{f(y)}" r="6" fill="#fff" stroke="{ACCENT}" stroke-width="2.5"/>')
-    ly = top + 6 * dy + 14
+    ly = top + len(rows) * dy + 14
     s.add(f'<circle cx="32" cy="{ly - 4}" r="5" fill="{AXIS}"/>')
     s.text(46, ly, "stored voltage", size=12)
     s.add(f'<circle cx="170" cy="{ly - 4}" r="8.5" fill="#fff" stroke="{AXIS}" stroke-width="1.5"/>'
