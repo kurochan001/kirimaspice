@@ -38,12 +38,11 @@ Diode::Diode(DeviceId id, const std::string& name,
     , voltage_saved2_(0.0)
     , voltage_saved3_(0.0)
     , charge_(0.0)
-    , charge_prev_(0.0)
+    , charge_saved_(0.0)
     , timestep_(0.0)
     , last_method_(IntegrationMethod::BACKWARD_EULER)
     , timestep_saved_(0.0)
-    , method_saved_(IntegrationMethod::BACKWARD_EULER)
-    , first_accept_(true) {
+    , method_saved_(IntegrationMethod::BACKWARD_EULER) {
 
     if (is <= 0.0) {
         throw std::runtime_error("Diode saturation current must be positive: " + name);
@@ -270,13 +269,8 @@ void Diode::stamp_transient(MNASystem& mna,
     timestep_ = timestep;
     last_method_ = method;
 
-    // Get node voltages with bounds checking
-    // Use safe_get_node_voltage for bounds checking
-    NodeId anode_node = nodes_[0];
-    NodeId cathode_node = nodes_[1];
-    Real v_anode = core::safe_get_node_voltage(node_voltages, anode_node);
-    Real v_cathode = core::safe_get_node_voltage(node_voltages, cathode_node);
-    Real voltage = v_anode - v_cathode;
+    const NodeId anode_node = nodes_[0];
+    const NodeId cathode_node = nodes_[1];
 
     // The junction capacitance at the voltage of the last accepted point,
     // integrated as a capacitor is (device_utils::capacitor_companion) from
@@ -292,9 +286,6 @@ void Diode::stamp_transient(MNASystem& mna,
     const int anode_idx = (anode_node == NODE_GND) ? -1 : static_cast<int>(anode_node - 1);
     const int cathode_idx = (cathode_node == NODE_GND) ? -1 : static_cast<int>(cathode_node - 1);
     device_utils::stamp_capacitor_companion(mna, anode_idx, cathode_idx, cc.g, cc.i_eq, 1.0);
-
-    // Update charge for LTE calculation
-    charge_ = cj * voltage;
 }
 
 void Diode::stamp_ac(ComplexMNASystem& sys, Real omega,
@@ -376,6 +367,7 @@ void Diode::save_state() {
     timestep_saved_ = timestep_;
     method_saved_ = last_method_;
     current_saved_ = current_prev_;
+    charge_saved_ = charge_;
 }
 
 void Diode::restore_state() {
@@ -385,27 +377,26 @@ void Diode::restore_state() {
     timestep_ = timestep_saved_;
     last_method_ = method_saved_;
     current_prev_ = current_saved_;
+    charge_ = charge_saved_;
+    cap_stamped_ = false;
 }
 
 void Diode::reset_state() {
     voltage_prev_ = voltage_prev2_ = voltage_prev3_ = 0.0;
     voltage_saved_ = voltage_saved2_ = voltage_saved3_ = 0.0;
-    charge_ = charge_prev_ = 0.0;
+    charge_ = charge_saved_ = 0.0;
     timestep_ = timestep_saved_ = 0.0;
     last_method_ = method_saved_ = IntegrationMethod::BACKWARD_EULER;
     current_prev_ = current_saved_ = 0.0;
     cap_bdf_.reset();
     cap_tr_bdf2_.reset();
     cap_stamped_ = false;
-    first_accept_ = true;
     v_last_eval_ = 0.0;
     limited_in_last_stamp_ = false;
 }
 
 void Diode::accept_solution(const DenseVector& node_voltages) {
     // Update voltage history for next timestep
-    // Use safe_get_node_voltage for bounds checking
-    // NOTE: Original code had bug - used [anode_node] without -1 offset
     NodeId anode_node = nodes_[0];
     NodeId cathode_node = nodes_[1];
 
@@ -438,69 +429,26 @@ void Diode::accept_solution(const DenseVector& node_voltages) {
     voltage_prev2_ = voltage_prev_;
     voltage_prev_ = voltage_new;
 
-    // Update charge and save previous charge
-    // On first call, initialize charge_prev from current state
-    if (first_accept_) {
-        // First accept_solution(): Initialize history from DC operating point
-        Real cj = get_junction_capacitance(voltage_prev_);
-        charge_ = cj * voltage_prev_;
-        charge_prev_ = charge_;  // No prediction on first step
-        first_accept_ = false;
-        spdlog::trace("{} accept_first: charge initialized to {:.6e}", name_, charge_);
-    } else {
-        // Subsequent calls: Normal history update
-        charge_prev_ = charge_;
-        Real cj = get_junction_capacitance(voltage_prev_);
-        charge_ = cj * voltage_prev_;
-    }
+    // A trial stamp must not overwrite the charge at the accepted point.
+    charge_ = get_junction_capacitance(voltage_prev_) * voltage_prev_;
 
     spdlog::trace("{} accept (after): V_prev={:.6e}, V_prev2={:.6e}, V_prev3={:.6e}",
                  name_, voltage_prev_, voltage_prev2_, voltage_prev3_);
 }
 
 Real Diode::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    // Physical quantity-based error estimation
-    // For diode junction capacitance: Q = Cj(V) * V
-    //
-    // Predictor-corrector approach:
-    //   Predictor: Q_pred = Q_prev (no prediction, use last value)
-    //   Corrector: Q_corr = Cj(V_new) * V_new (actual computed result)
-    //   Error: ΔQ = |Q_corr - Q_pred|
+    if (cj0_ == 0.0) return 0.0;
 
-    // If no junction capacitance, return zero error
-    if (cj0_ == 0.0) {
-        return 0.0;
-    }
-
-    // Get voltage from new solution with bounds checking
-    // Use safe_get_node_voltage for bounds checking
-    // NOTE: Original code had bug - used [anode_node] without -1 offset
-    NodeId anode_node = nodes_[0];
-    NodeId cathode_node = nodes_[1];
-    Real v_anode = core::safe_get_node_voltage(node_voltages, anode_node);
-    Real v_cathode = core::safe_get_node_voltage(node_voltages, cathode_node);
-    Real voltage_new = v_anode - v_cathode;
-
-    // Predictor: Use previous charge (simple 0th order hold)
-    Real Q_pred = charge_prev_;
-
-    // Corrector: Q_corr = Cj(V_new) * V_new
-    Real cj_new = get_junction_capacitance(voltage_new);
-    Real Q_corr = cj_new * voltage_new;
-
-    // Error: ΔQ = |Q_corr - Q_pred|
-    Real Q_error = std::abs(Q_corr - Q_pred);
-
-    // ngspice-compatible scaling: max(|Q|) + chgtol
-    Real Q_scale = std::max(std::abs(Q_corr), std::abs(Q_pred)) + chgtol;
-
-    // Normalized error: LTE = ΔQ / Q_scale
-    Real lte = Q_error / Q_scale;
-
-    spdlog::trace("{} physical_lte: V_new={:.6e}, Q_prev={:.6e}, Q_pred={:.6e}, Q_corr={:.6e}, ΔQ={:.6e}, Q_scale={:.6e}, LTE={:.6e}",
-                 name_, voltage_new, charge_prev_, Q_pred, Q_corr, Q_error, Q_scale, lte);
-
-    return lte;
+    // LTE receives the same ground-inclusive vector as accept_solution.
+    // At stage 2 the device already holds the intermediate point. Measure
+    // the change from the start of the full step in that case.
+    const Real v = core::accepted_node_voltage(node_voltages, nodes_[0]) -
+                   core::accepted_node_voltage(node_voltages, nodes_[1]);
+    const Real candidate = get_junction_capacitance(v) * v;
+    const Real start = cap_stamped_ && cap_tr_bdf2_ && cap_tr_bdf2_->stage == 2
+                           ? charge_saved_ : charge_;
+    const Real scale = std::max(std::abs(candidate), std::abs(start)) + chgtol;
+    return scale > 0.0 ? std::abs(candidate - start) / scale : 0.0;
 }
 
 // ========== Sensitivity Analysis: Parameter Access ==========

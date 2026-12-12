@@ -494,15 +494,10 @@ Real MOSFET_BSIM3<P>::get_physical_lte(Real chgtol, const DenseVector& node_volt
         return dq / (chgtol + q_scale);
     };
 
-    NodeId d = nodes_[0];
-    NodeId g = nodes_[1];
-    NodeId s = nodes_[2];
-    NodeId b = nodes_[3];
-
-    Real vd = (d == 0) ? 0.0 : node_voltages[d - 1];
-    Real vg = (g == 0) ? 0.0 : node_voltages[g - 1];
-    Real vs = (s == 0) ? 0.0 : node_voltages[s - 1];
-    Real vb = (b == 0) ? 0.0 : node_voltages[b - 1];
+    const Real vd = core::accepted_node_voltage(node_voltages, nodes_[0]);
+    const Real vg = core::accepted_node_voltage(node_voltages, nodes_[1]);
+    const Real vs = core::accepted_node_voltage(node_voltages, nodes_[2]);
+    const Real vb = core::accepted_node_voltage(node_voltages, nodes_[3]);
 
     Real v_gs_eff, v_ds_eff, v_bs_eff;
     compute_effective_voltages(vd, vg, vs, vb, v_gs_eff, v_ds_eff, v_bs_eff);
@@ -515,11 +510,14 @@ Real MOSFET_BSIM3<P>::get_physical_lte(Real chgtol, const DenseVector& node_volt
     Real vbs = (P == Polarity::N) ? (vb - vs) : (vs - vb);
     get_junction_capacitances(vbd, vbs, cbd, cbs);
 
-    Real lte_gs = calc_lte(charge_gs_, charge_gs_prev_, cgs);
-    Real lte_gd = calc_lte(charge_gd_, charge_gd_prev_, cgd);
-    Real lte_gb = calc_lte(charge_gb_, charge_gb_prev_, cgb);
-    Real lte_bd = calc_lte(charge_bd_, charge_bd_prev_, cbd);
-    Real lte_bs = calc_lte(charge_bs_, charge_bs_prev_, cbs);
+    // Compare the candidate with the last whole step. At stage 2 the
+    // first stage has shifted that point into the previous charge slot.
+    const bool second = cap_tr_bdf2_ && cap_tr_bdf2_->stage == 2;
+    const Real lte_gs = calc_lte(cgs * (vg - vs), second ? charge_gs_prev_ : charge_gs_, cgs);
+    const Real lte_gd = calc_lte(cgd * (vg - vd), second ? charge_gd_prev_ : charge_gd_, cgd);
+    const Real lte_gb = calc_lte(cgb * (vg - vb), second ? charge_gb_prev_ : charge_gb_, cgb);
+    const Real lte_bd = calc_lte(cbd * (vb - vd), second ? charge_bd_prev_ : charge_bd_, cbd);
+    const Real lte_bs = calc_lte(cbs * (vb - vs), second ? charge_bs_prev_ : charge_bs_, cbs);
 
     return std::sqrt(lte_gs * lte_gs + lte_gd * lte_gd + lte_gb * lte_gb +
                      lte_bd * lte_bd + lte_bs * lte_bs);

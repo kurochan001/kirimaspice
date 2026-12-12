@@ -380,12 +380,12 @@ void BJT<Pol>::reset_state() {
 template <BJTPolarity Pol>
 Real BJT<Pol>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
     // The change of the junction charges over the step, against CHGTOL
-    const auto [vbe, vbc] = junction_voltages(node_voltages, false);
+    const auto [vbe, vbc] = junction_voltages(node_voltages, true);
+    const auto& start = cap_stamped_ && cap_tr_bdf2_ && cap_tr_bdf2_->stage == 2
+                            ? saved_history_ : history_;
+    if (!start.valid || chgtol <= 0.0) return 0.0;
     const Charges q = junction_charges(vbe, vbc);
-    if (!history_.valid || chgtol <= 0.0) {
-        return 0.0;
-    }
-    return (std::abs(q.qbe - history_.qbe) + std::abs(q.qbc - history_.qbc)) / chgtol;
+    return (std::abs(q.qbe - start.qbe) + std::abs(q.qbc - start.qbc)) / chgtol;
 }
 
 template <BJTPolarity Pol>

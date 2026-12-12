@@ -243,4 +243,54 @@ TEST(TransientMethods, TrBdf2RepeatedDacEdgesAndRollback) {
     }
 }
 
+// The vector for physical LTE, like accept_solution, has ground at zero.
+// With distinct pin voltages, a one-place shift produces a nonzero error
+// even at rest. A changed candidate must also be observable before accept.
+TEST(TransientMethods, JunctionChargeEstimatesUseTheCandidateAtTheCorrectNodes) {
+    for (const std::string device : {
+             "D1 a c dm\n.model dm D cjo=2p",
+             "Q1 a b c qm\n.model qm NPN cje=1p cjc=1p",
+             "Z1 a b c zm\n.model zm NMF cgs=1p cgd=0.5p cds=0.1p",
+             "M1 a b c d mm W=10u L=1u\n.model mm nmos level=8",
+             "M1 a b c d mm W=10u L=1u\n.model mm nmos level=14"}) {
+        SCOPED_TRACE(device);
+        auto deck = parse("method=ndf2", "1n 10n",
+                          "junctions\nRa a 0 1k\nRb b 0 1k\nRc c 0 1k\nRd d 0 1k\n" + device + "\n");
+        auto part = deck.circuit->get_device(device.substr(0, 2));
+        ASSERT_TRUE(part);
+        DenseVector v(deck.circuit->num_nodes(), 0);
+        v.at(deck.circuit->get_node_id("a")) = 0.4;
+        v.at(deck.circuit->get_node_id("b")) = 0.85;
+        v.at(deck.circuit->get_node_id("c")) = 0.25;
+        v.at(deck.circuit->get_node_id("d")) = 0.1;
+        part->accept_operating_point(v);
+        part->save_state();
+        EXPECT_NEAR(part->get_physical_lte(1e-14, v), 0, 1e-12);
+        DenseVector changed = v;
+        changed.at(deck.circuit->get_node_id("c")) += 0.05;
+        EXPECT_GT(part->get_physical_lte(1e-14, changed), 0);
+        part->accept_solution(changed);
+        part->restore_state();
+        EXPECT_NEAR(part->get_physical_lte(1e-14, v), 0, 1e-12);
+    }
+}
+
+TEST(TransientMethods, AdaptiveJunctionCapacitanceDoesNotStallAfterWarmup) {
+    // A small junction capacitance in parallel with the 100 nF load.
+    // The 0.8 ms high plateau is eight time constants long.
+    const std::string diode =
+        "diode\nV1 in 0 PWL(0 0 200u 0.85 1m 0.85 1.05m 0 2m 0)\n"
+        "R1 in out 1k\nC1 out 0 100n\nD1 out 0 dm\n.model dm D(IS=1p N=1 CJO=2p TT=1n)\n";
+    for (const std::string method : {"ndf2", "tr_bdf2"}) {
+        SCOPED_TRACE(method);
+        auto [r, out] = run("adaptive_step=1 method=" + method + " lte_reltol=1e-5 itl5=10000",
+                            "5u 2m 0 50u", diode);
+        ASSERT_FALSE(r.timepoints.empty());
+        EXPECT_DOUBLE_EQ(r.timepoints.back().time, 2e-3);
+        // After the ramp down, passive discharge is at least as fast
+        // as an RC decay from 0.85 V over 9.5 nominal time constants.
+        EXPECT_NEAR(r.timepoints.back().node_voltages.at(out), 0.0, 1e-4);
+    }
+}
+
 }  // namespace

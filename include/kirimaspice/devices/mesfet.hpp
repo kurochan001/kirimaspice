@@ -7,6 +7,7 @@
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/mesfet_defaults.hpp"
 #include <spdlog/spdlog.h>
 #include <cmath>
@@ -254,13 +255,9 @@ public:
             return 0.0;
         }
 
-        const NodeId d = nodes_[0];
-        const NodeId g = nodes_[1];
-        const NodeId s = nodes_[2];
-
-        const Real vd = (d > 0) ? node_voltages[d - 1] : 0.0;
-        const Real vg = (g > 0) ? node_voltages[g - 1] : 0.0;
-        const Real vs = (s > 0) ? node_voltages[s - 1] : 0.0;
+        const Real vd = core::accepted_node_voltage(node_voltages, nodes_[0]);
+        const Real vg = core::accepted_node_voltage(node_voltages, nodes_[1]);
+        const Real vs = core::accepted_node_voltage(node_voltages, nodes_[2]);
 
         Real v_gs, v_gd, v_ds;
         if constexpr (Pol == MESFETPolarity::N) {

@@ -169,13 +169,12 @@ private:
     mutable Real voltage_saved_; // Saved voltage for restore
     mutable Real voltage_saved2_; // Saved V(t-Δt) for restore
     mutable Real voltage_saved3_; // Saved V(t-2Δt) for restore
-    mutable Real charge_;        // Q = ∫Cj(V)dV (current charge)
-    mutable Real charge_prev_;   // Q(t-Δt) - charge at previous timestep (for physical LTE)
+    Real charge_;        // Cj(V) V at the most recently accepted point
+    Real charge_saved_;  // Charge before a trial step
     mutable Real timestep_;      // Current timestep (for accept_solution)
     mutable IntegrationMethod last_method_;  // Integration method used in last stamp
     mutable Real timestep_saved_;  // Saved timestep for restore
     mutable IntegrationMethod method_saved_;  // Saved method for restore
-    mutable bool first_accept_;  // Flag for first accept_solution() call
 
     // The companion of the junction capacitance (device_utils::
     // capacitor_companion): the capacitor's current at the last accepted

@@ -24,6 +24,7 @@
 
 #include "kirimaspice/devices/mosfet_bsim4.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include <spdlog/spdlog.h>
 #include <cmath>
 #include <limits>
@@ -462,15 +463,12 @@ Real MOSFET_BSIM4<P>::get_physical_lte(Real chgtol, const DenseVector& node_volt
         return 0.0;
     }
 
-    const int nd_idx = (drain_ == NODE_GND) ? -1 : static_cast<int>(drain_ - 1);
-    const int ng_idx = (gate_ == NODE_GND) ? -1 : static_cast<int>(gate_ - 1);
-    const int ns_idx = (source_ == NODE_GND) ? -1 : static_cast<int>(source_ - 1);
-    const int nb_idx = (bulk_ == NODE_GND) ? -1 : static_cast<int>(bulk_ - 1);
-
-    Real vg = (ng_idx >= 0) ? node_voltages[ng_idx] : 0.0;
-    Real vd = (nd_idx >= 0) ? node_voltages[nd_idx] : 0.0;
-    Real vs = (ns_idx >= 0) ? node_voltages[ns_idx] : 0.0;
-    Real vb = (nb_idx >= 0) ? node_voltages[nb_idx] : 0.0;
+    const Real vg = core::accepted_node_voltage(node_voltages, gate_);
+    const Real vd = core::accepted_node_voltage(node_voltages, drain_);
+    const Real vs = core::accepted_node_voltage(node_voltages, source_);
+    const Real vb = core::accepted_node_voltage(node_voltages, bulk_);
+    const auto& start = cap_dt_ > 0 && cap_tr_bdf2_ && cap_tr_bdf2_->stage == 2
+                            ? saved_history_ : history_;
 
     Real vgs = vg - vs;
     Real vgd = vg - vd;
@@ -491,25 +489,25 @@ Real MOSFET_BSIM4<P>::get_physical_lte(Real chgtol, const DenseVector& node_volt
         return delta_q / (chgtol + q_scale);
     };
 
-    Real lte_gs = compute_lte(caps.cgs, vgs, history_.branch_q[0]);
+    Real lte_gs = compute_lte(caps.cgs, vgs, start.branch_q[0]);
     total_lte_sq += lte_gs * lte_gs;
 
-    Real lte_gd = compute_lte(caps.cgd, vgd, history_.branch_q[1]);
+    Real lte_gd = compute_lte(caps.cgd, vgd, start.branch_q[1]);
     total_lte_sq += lte_gd * lte_gd;
 
-    Real lte_gb = compute_lte(caps.cgb, vgb, history_.branch_q[2]);
+    Real lte_gb = compute_lte(caps.cgb, vgb, start.branch_q[2]);
     total_lte_sq += lte_gb * lte_gb;
 
-    Real lte_bd = compute_lte(caps.cbd, vbd, history_.branch_q[3]);
+    Real lte_bd = compute_lte(caps.cbd, vbd, start.branch_q[3]);
     total_lte_sq += lte_bd * lte_bd;
 
-    Real lte_bs = compute_lte(caps.cbs, vbs, history_.branch_q[4]);
+    Real lte_bs = compute_lte(caps.cbs, vbs, start.branch_q[4]);
     total_lte_sq += lte_bs * lte_bs;
 
     if (params_.uses_terminal_charges()) {
         const auto q = core_.intrinsic_charges({vg, vd, vs, vb}, temperature_, theta0vb0_);
         for (int i = 0; i < 4; ++i) {
-            const Real prev = history_.intrinsic_q[0][i];
+            const Real prev = start.intrinsic_q[0][i];
             const Real error = (q[i] - prev) / (chgtol + std::max(std::abs(prev), std::abs(q[i])));
             total_lte_sq += error * error;
         }
