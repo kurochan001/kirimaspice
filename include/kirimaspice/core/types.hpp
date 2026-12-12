@@ -107,16 +107,22 @@ enum class IntegrationMethod {
     GEAR2,          ///< 2nd order Gear
     GEAR3,          ///< 3rd order Gear
     TR_BDF2,        ///< TR-BDF2 (2nd order)
+    NDF2,           ///< 2nd order numerical differentiation formula
 };
 
 /// Variable-timestep BDF coefficients
-/// Used for accurate integration with non-uniform timesteps in BDF2/BDF3 methods
+/// Used for accurate integration with non-uniform timesteps in BDF2, BDF3 and NDF2
 struct BDFCoefficients {
     Real alpha0;  ///< Coefficient for V_{n+1}
     Real alpha1;  ///< Coefficient for V_n
     Real alpha2;  ///< Coefficient for V_{n-1}
-    Real alpha3;  ///< Coefficient for V_{n-2} (BDF3 only)
+    Real alpha3;  ///< Coefficient for V_{n-2} (BDF3 and NDF2)
     Real beta0;   ///< Effective timestep denominator
+
+    static constexpr BDFCoefficients uniform_ndf2(Real h) {
+        // BDF2 plus the third backward difference divided by 6h.
+        return {10.0 / 6.0, -15.0 / 6.0, 1.0, -1.0 / 6.0, h};
+    }
 };
 
 /// TR-BDF2 two-stage coefficients
@@ -132,6 +138,7 @@ struct TR_BDF2_Coefficients {
     Real alpha1;  ///< Coefficient for V_{n+γ}
     Real alpha2;  ///< Coefficient for V_n
     Real beta0;   ///< Effective timestep denominator
+    bool restart = false;  ///< SDIRK2 stages after a change of drive
 };
 
 /// Error estimation method
@@ -857,7 +864,7 @@ struct SimulationConfig {
         std::uint32_t max_timesteps = 100000; ///< Maximum total timesteps (ITL5) - increased for complex adaptive circuits, prevents infinite loops
 
         std::uint32_t max_order = 3; ///< Maximum order (Gear methods) - increased from 2 to allow BDF3
-        bool adaptive_order = true;  ///< Adaptive order control
+        bool adaptive_order = true;  ///< Automatic order for adaptive steps unless METHOD was named
         bool prefer_trapezoidal = false; ///< Use TRAPEZOIDAL instead of GEAR2 for order-2 (default: false = use GEAR2/BDF2)
     } transient;
 

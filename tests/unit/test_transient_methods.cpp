@@ -1,0 +1,246 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <span>
+#include <string>
+#include <utility>
+
+#include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/klu_solver.hpp"
+#include "kirimaspice/solvers/transient_session.hpp"
+#include "kirimaspice/solvers/transient_solver.hpp"
+
+using namespace kirimaspice;
+using namespace kirimaspice::solvers;
+
+namespace {
+
+const std::string rc = "step\nV1 in 0 1\nR1 in out 1k\nC1 out 0 1u\n";
+
+auto parse(const std::string& options, const std::string& tran = "50u 1m 0 200u UIC",
+           const std::string& circuit = rc) {
+    parser::NetlistParser parser;
+    return parser.parse_string(circuit + ".options " + options + "\n.tran " + tran + "\n.end\n");
+}
+
+auto run(const std::string& options, const std::string& tran = "50u 1m 0 200u UIC",
+         const std::string& circuit = rc) {
+    auto deck = parse(options, tran, circuit);
+    const auto out = deck.circuit->get_node_id("out") - 1;
+    const auto& t = deck.config.transient;
+    TransientSolver solver(*deck.circuit, deck.config);
+    auto result = solver.solve(t.start_time, t.end_time, std::min(t.initial_step, t.max_step));
+    EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    return std::pair{std::move(result), out};
+}
+
+// Amplification of the decaying mode, h in time constants.
+Real gain(Real h) {
+    const Real d = 1.0 - 1.0 / std::sqrt(2.0);
+    return (1.0 - (std::sqrt(2.0) - 1.0) * h) / std::pow(1.0 + d * h, 2);
+}
+
+TEST(TransientMethods, StepSelectionIsIndependentOfOptionOrder) {
+    EXPECT_TRUE(parse("adaptive_step=1").config.transient.adaptive_order);
+    for (const std::string name : {"be", "trap", "gear", "bdf2", "gear3", "tr_bdf2", "NDF2"}) {
+        SCOPED_TRACE(name);
+        EXPECT_FALSE(parse("method=" + name + " adaptive_step=1").config.transient.adaptive_order);
+        EXPECT_FALSE(parse("adaptive_step=1 method=" + name).config.transient.adaptive_order);
+    }
+    const auto t = parse("method=gear3 method=auto adaptive_step=1").config.transient;
+    EXPECT_TRUE(t.adaptive_order);
+    EXPECT_EQ(t.method, IntegrationMethod::TRAPEZOIDAL);
+    EXPECT_EQ(parse("method=TR-BDF2").config.transient.method, IntegrationMethod::TR_BDF2);
+    EXPECT_EQ(parse("method=ndf2").config.transient.method, IntegrationMethod::NDF2);
+}
+
+TEST(TransientMethods, NamedMethodsOverrideMaxordOnTheActualAdaptiveGrid) {
+    // MAXORD=1 confines AUTO to BE. Check every accepted interval of the
+    // other methods independently, including startup and the shortened last step.
+    for (const std::string name : {"auto", "be", "trap", "gear2", "gear3", "ndf2", "trbdf2"}) {
+        SCOPED_TRACE(name);
+        auto [r, out] = run("adaptive_step=1 maxord=1 method=" + name);
+        const auto& p = r.timepoints;
+        ASSERT_GT(p.size(), 5u);
+        EXPECT_DOUBLE_EQ(p.back().time, 1e-3);
+        auto y = [&](std::size_t i) { return p[i].node_voltages.at(out); };
+        auto h = [&](std::size_t i) { return (p[i].time - p[i - 1].time) * 1e3; };
+        bool varied = false;
+        for (std::size_t i = 1; i < p.size(); ++i) {
+            SCOPED_TRACE(i);
+            varied |= std::abs(h(i) - h(1)) > 1e-6;
+            const Real slope = (y(i) - y(i - 1)) / h(i);
+            if (name == "be" || name == "auto" || i == 1 || (name == "gear2" && i == 2)) {
+                EXPECT_NEAR(slope, 1 - y(i), 1e-8);
+            } else if (name == "trap") {
+                EXPECT_NEAR(slope, 1 - (y(i) + y(i - 1)) / 2, 1e-8);
+            } else if (name == "trbdf2") {
+                EXPECT_NEAR(y(i), 1 + (y(i - 1) - 1) * gain(h(i)), 1e-11);
+            } else {
+                // Newton divided differences on the measured grid, as
+                // opposed to the solver's Lagrange derivative coefficients.
+                const Real prev = (y(i - 1) - y(i - 2)) / h(i - 1);
+                const Real second = (slope - prev) / (h(i) + h(i - 1));
+                Real derivative = slope + h(i) * second;
+                if (i >= 4 && name != "gear2") {
+                    const Real older = (y(i - 2) - y(i - 3)) / h(i - 2);
+                    const Real prev2 = (prev - older) / (h(i - 1) + h(i - 2));
+                    const Real third = (second - prev2) / (h(i) + h(i - 1) + h(i - 2));
+                    derivative += (name == "ndf2" ? 0.5 : 1.0) * h(i) * (h(i) + h(i - 1)) * third;
+                }
+                EXPECT_NEAR(derivative, 1 - y(i), 1e-8);
+            }
+        }
+        EXPECT_TRUE(varied);
+        if (name == "be") EXPECT_GT(r.stats.timestep_rejects, 0u);
+    }
+}
+
+TEST(TransientMethods, EqualStepNdf2ForChargeAndFlux) {
+    for (bool rl : {false, true}) {
+        const std::string circuit = rl ? "rl\nV1 in 0 1\nR1 in out 1k\nL1 out 0 1\n" : rc;
+        auto [r, out] = run("method=ndf2", "100u 1m UIC", circuit);
+        ASSERT_EQ(r.timepoints.size(), 11u);
+        Real a = 0, b = 0, c = 0;
+        constexpr Real h = 0.1;
+        for (std::size_t i = 1; i < r.timepoints.size(); ++i) {
+            const Real v = r.timepoints[i].node_voltages.at(out);
+            Real expected = (15 * a - 6 * b + c + 6 * h) / (10 + 6 * h);
+            if (i == 1) expected = h / (1 + h);
+            else if (i < 4) expected = (4 * a - b + 2 * h) / (3 + 2 * h);
+            EXPECT_NEAR(rl ? 1 - v : v, expected, 1e-11) << i;
+            c = b;
+            b = a;
+            a = expected;
+        }
+    }
+}
+
+TEST(TransientMethods, Ndf2ConvergesAtSecondOrder) {
+    auto error = [](const std::string& step) {
+        auto [r, out] = run("method=ndf2", step + " 1m UIC");
+        return std::abs(r.timepoints.back().node_voltages.at(out) - (1 - std::exp(-1.0)));
+    };
+    const Real ratio = error("20u") / error("10u");
+    EXPECT_GT(ratio, 3.8);
+    EXPECT_LT(ratio, 4.2);
+}
+
+TEST(TransientMethods, RejectedMinimumStepCannotCrossTheStopTime) {
+    auto deck = parse("method=tr_bdf2 adaptive_step=1 lte_reltol=1e-6", "100u 50u 0 100u UIC");
+    auto& t = deck.config.transient;
+    t.min_step = 100e-6;
+    TransientSolver solver(*deck.circuit, deck.config);
+    const auto r = solver.solve(0, t.end_time, t.initial_step);
+    EXPECT_EQ(r.status, ConvergenceStatus::TIMESTEP_TOO_SMALL);
+    EXPECT_EQ(r.stats.timestep_rejects, 1u);
+    ASSERT_EQ(r.timepoints.size(), 1u);
+    EXPECT_EQ(r.timepoints.back().time, 0);
+}
+
+TEST(TransientMethods, RepeatedMatrixUsesNewRhsAndAnyCoefficientChange) {
+    // The same linear circuit can have different sources or history at
+    // each stage. A small coefficient change must still invalidate the LU.
+    KLUSolver solver;
+    SparseMatrix g;
+    g.n_rows = g.n_cols = 2;
+    g.add_entry(0, 0, 2.0);
+    g.add_entry(1, 1, 4.0);
+    DenseVector x;
+    ASSERT_TRUE(solver.analyze_and_factorize(g));
+    ASSERT_TRUE(solver.solve({2, 8}, x));
+    EXPECT_EQ(x, (DenseVector{1, 2}));
+    ASSERT_TRUE(solver.refactorize(g));
+    ASSERT_TRUE(solver.solve({4, 4}, x));
+    EXPECT_EQ(x, (DenseVector{2, 1}));
+    g.values[0] += 1e-10;
+    ASSERT_TRUE(solver.refactorize(g));
+    ASSERT_TRUE(solver.solve({4, 4}, x));
+    EXPECT_DOUBLE_EQ(x[0], 4.0 / g.values[0]);
+    g.values[0] = 0;
+    EXPECT_FALSE(solver.refactorize(g));
+    g.values[0] = 2;
+    ASSERT_TRUE(solver.analyze_and_factorize(g));
+    ASSERT_TRUE(solver.solve({2, 8}, x));
+    EXPECT_EQ(x, (DenseVector{1, 2}));
+}
+
+TEST(TransientMethods, TrBdf2RejectsDoNotAdvanceHistory) {
+    std::size_t embedded_points = 0;
+    for (const std::string estimate : {"physical", "pc", "combined"}) {
+        SCOPED_TRACE(estimate);
+        auto [r, out] = run("method=tr_bdf2 adaptive_step=1 lte_reltol=1e-5 error_est=" + estimate);
+        ASSERT_GT(r.stats.timestep_rejects, 0u);
+        ASSERT_GT(r.timepoints.size(), 3u);
+        // On this smooth decay a quadratic predictor permits a larger
+        // step. A silent override to PHYSICAL would give identical grids.
+        if (estimate == "physical") embedded_points = r.timepoints.size();
+        if (estimate == "pc") EXPECT_LT(r.timepoints.size(), embedded_points);
+        Real y = 0;
+        for (std::size_t i = 1; i < r.timepoints.size(); ++i) {
+            const auto& p = r.timepoints[i];
+            const Real h = 1e3 * (p.time - r.timepoints[i - 1].time);
+            y = i == 1 ? h / (1 + h) : 1 + (y - 1) * gain(h);
+            ASSERT_NEAR(p.node_voltages.at(out), y, 1e-10) << i;
+        }
+    }
+}
+
+TEST(TransientMethods, TrBdf2RestartsAtTheActualSourceEdge) {
+    // The pulse jumps immediately after the corner. Every post-edge
+    // interval, including the first accepted retry, has the same gain law.
+    for (const std::string adaptive : {"0", "1"}) {
+        auto [r, out] = run("method=tr_bdf2 adaptive_step=" + adaptive, "100u 1m 0 100u",
+                            "pulse\nV1 in 0 PULSE(0 1 250u 0 0 2m 4m)\nR1 in out 1k\nC1 out 0 1u\n");
+        if (adaptive == "1") EXPECT_GT(r.stats.timestep_rejects, 0u);
+        Real y = 0.0;
+        bool corner = false;
+        for (std::size_t i = 1; i < r.timepoints.size(); ++i) {
+            const auto& p = r.timepoints[i];
+            if (corner) y = 1 + (y - 1) * gain(1e3 * (p.time - r.timepoints[i - 1].time));
+            if (std::abs(p.time - 250e-6) < 1e-15) corner = true;
+            ASSERT_NEAR(p.node_voltages.at(out), y, 1e-10) << i;
+        }
+        EXPECT_TRUE(corner);
+    }
+}
+
+TEST(TransientMethods, TrBdf2PredictorUsesOnlyWholeSteps) {
+    // A linear source is predicted exactly even when the step grows.
+    for (const std::string estimate : {"pc", "combined"}) {
+        auto [r, out] = run("method=tr_bdf2 adaptive_step=1 error_est=" + estimate,
+                            "10u 1m 0 100u", "ramp\nV1 out 0 PWL(0 0 1m 1)\nC1 out 0 1u\n");
+        EXPECT_EQ(r.stats.timestep_rejects, 0u);
+        EXPECT_LT(r.timepoints.size(), 40u);
+        EXPECT_NEAR(r.timepoints.back().node_voltages.at(out), 1.0, 1e-12);
+    }
+}
+
+TEST(TransientMethods, TrBdf2RepeatedDacEdgesAndRollback) {
+    using devices::Logic;
+    auto deck = parse("method=tr_bdf2", "200u 2m",
+                      "dac\nA1 [d] [in] dac\n.model dac dac_bridge(t_rise=0 t_fall=0)\n"
+                      "R1 in out 1k\nC1 out 0 1u\n");
+    const auto out = deck.circuit->get_node_id("out") - 1;
+    const DigitalDrive initial{"d", Logic::zero};
+    TransientSession session(std::move(deck), std::span(&initial, 1));
+    Real y = 0.0;
+    for (int i = 1; i <= 10; ++i) {
+        const Real input = i % 2;
+        session.drive("d", input == 1 ? Logic::one : Logic::zero);
+        y = input + (y - input) * gain(0.2);
+        ASSERT_EQ(session.advance(session.stop_time()), ConvergenceStatus::SUCCESS);
+        const Real first = session.point().node_voltages.at(out);
+        EXPECT_NEAR(first, y, 1e-11) << i;
+        session.rollback();
+        ASSERT_EQ(session.advance(session.stop_time()), ConvergenceStatus::SUCCESS);
+        EXPECT_EQ(session.point().node_voltages.at(out), first);
+        session.commit();
+    }
+}
+
+}  // namespace

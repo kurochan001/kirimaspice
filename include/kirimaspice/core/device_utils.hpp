@@ -759,10 +759,12 @@ inline CapacitorCompanion capacitor_companion(IntegrationMethod method, Real c, 
                 cc.i_eq = (c / dt) * (-2.0 * v1 + 0.5 * v2);
             }
             break;
+        case IntegrationMethod::NDF2:
         case IntegrationMethod::GEAR3:
-            if (bdf) {
-                cc.g = c * bdf->alpha0 / bdf->beta0;
-                cc.i_eq = (c / bdf->beta0) * (bdf->alpha1 * v1 + bdf->alpha2 * v2 + bdf->alpha3 * v3);
+            if (bdf || method == IntegrationMethod::NDF2) {
+                const auto coef = bdf ? *bdf : BDFCoefficients::uniform_ndf2(dt);
+                cc.g = c * coef.alpha0 / coef.beta0;
+                cc.i_eq = (c / coef.beta0) * (coef.alpha1 * v1 + coef.alpha2 * v2 + coef.alpha3 * v3);
             } else {
                 cc.g = (11.0 / 6.0) * c / dt;
                 cc.i_eq = (c / dt) * (-3.0 * v1 + 1.5 * v2 - v3 / 3.0);
@@ -770,8 +772,10 @@ inline CapacitorCompanion capacitor_companion(IntegrationMethod method, Real c, 
             break;
         case IntegrationMethod::TR_BDF2:
             if (tr_bdf2 && tr_bdf2->stage == 1 && tr_bdf2->stage_dt > 0.0) {
-                cc.g = 2.0 * c / tr_bdf2->stage_dt;
-                cc.i_eq = -cc.g * v1 - i1;
+                // An input jump invalidates the old derivative. The first
+                // SDIRK2 stage takes a backward Euler substep in that case.
+                cc.g = (tr_bdf2->restart ? 1.0 : 2.0) * c / tr_bdf2->stage_dt;
+                cc.i_eq = -cc.g * v1 - (tr_bdf2->restart ? 0.0 : i1);
                 break;
             }
             if (tr_bdf2 && tr_bdf2->stage == 2 && tr_bdf2->beta0 * tr_bdf2->full_dt > 0.0) {

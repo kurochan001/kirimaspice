@@ -110,6 +110,8 @@ private:
     std::uint32_t current_order_ = 1;  ///< Current integration order (1=BDF1, 2=BDF2, 3=BDF3)
     std::uint32_t history_count_ = 0;  ///< Number of accumulated history steps
 
+    bool after_event_ = false;  ///< First step after a breakpoint or host drive change
+
     // Variable-timestep BDF support
     std::vector<Real> timestep_history_;  ///< History of last 3 timesteps for BDF coefficient computation
 
@@ -153,6 +155,9 @@ private:
                                 const BDFCoefficients* bdf_coef = nullptr,
                                 const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr);
 
+    /// Invalidate extrapolation and multistep history at a source or host event.
+    void restart_integration();
+
     /// Choose a formula whose history is available at this accepted point.
     IntegrationMethod startup_method(IntegrationMethod requested) const;
 
@@ -166,7 +171,7 @@ private:
     /// Solve one timestep using full TR-BDF2 two-stage method
     /// Stage 1: Trapezoidal rule from t_n to t_n + γΔt (γ = 2 - √2)
     /// Stage 2: BDF2 from t_n, t_n+γΔt to t_n+Δt
-    /// Returns convergence status
+    /// After a breakpoint use two SDIRK2 stages without the old derivative.
     ConvergenceStatus solve_timestep_tr_bdf2(DenseVector& solution, Real timestep,
                                             std::uint32_t& iterations);
 
@@ -188,8 +193,8 @@ private:
     /// Restore device states (for rejected timesteps)
     void restore_device_states();
 
-    /// Accept timestep solution and update device histories
-    void accept_timestep_solution(const DenseVector& solution);
+    /// Pass a stage or endpoint to devices. Only endpoints feed the predictor.
+    void accept_timestep_solution(const DenseVector& solution, bool intermediate = false);
 
     /// Let every device accept node_voltages (index 0 = ground). Mutual
     /// inductances correct the currents their inductors have just stored, so
@@ -206,14 +211,6 @@ private:
     /// @param current_dt Current timestep
     /// @return Predicted solution vector
     DenseVector predict_solution(Real current_dt) const;
-
-    /// Estimate local truncation error using Predictor-Corrector difference
-    /// Uses difference between predicted and corrected solutions as error estimate
-    /// @param predicted Predicted solution (from extrapolation)
-    /// @param corrected Corrected solution (from Newton-Raphson)
-    /// @return Maximum normalized LTE across all nodes
-    Real estimate_lte_predictor_corrector(const DenseVector& predicted,
-                                          const DenseVector& corrected) const;
 
     /// Calculate new timestep based on LTE estimation
     /// Returns {new_timestep, accept_current_step}
@@ -246,7 +243,7 @@ private:
     BDFCoefficients compute_bdf3_coefficients(Real dt_n, Real dt_prev1, Real dt_prev2) const;
 
     /// Get BDF coefficients for current method and timestep
-    /// @param method Integration method (GEAR2 or GEAR3)
+    /// @param method Integration method (GEAR2, GEAR3 or NDF2)
     /// @param dt_n Current timestep
     /// @return BDF coefficients (uniform coefficients if not enough history)
     BDFCoefficients get_bdf_coefficients(IntegrationMethod method, Real dt_n) const;

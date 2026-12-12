@@ -2221,7 +2221,7 @@ static void parse_options_directive(const std::vector<std::string>& tokens, Pars
     // Parse .OPTION directive (ngspice-compatible)
     // Syntax: .OPTION optname=value optname=value ...
     // Supported options:
-    //   Integration methods: method=trap|gear|euler|bdf2|bdf3|gear2|gear3|tr_bdf2
+    //   Integration methods: method=trap|gear|euler|bdf2|bdf3|gear2|gear3|tr_bdf2|ndf2|auto
     //   Error estimation: error_est=physical|predictor_corrector|combined
     //   Tolerances: trtol, chgtol, abstol, reltol, vntol, lte_abstol, lte_reltol
     //   Iteration limits: itl1, itl2, itl4
@@ -2250,24 +2250,28 @@ static void parse_options_directive(const std::vector<std::string>& tokens, Pars
 
         // Parse integration method
         if (opt_name == "method") {
-            if (opt_value == "trap" || opt_value == "trapezoidal") {
-                state.config->transient.method = IntegrationMethod::TRAPEZOIDAL;
-                spdlog::debug("Set method=TRAPEZOIDAL");
+            auto& tran = state.config->transient;
+            if (opt_value == "trap" || opt_value == "trapezoidal" || opt_value == "auto") {
+                tran.method = IntegrationMethod::TRAPEZOIDAL;
             } else if (opt_value == "euler" || opt_value == "be" || opt_value == "bdf1") {
-                state.config->transient.method = IntegrationMethod::BACKWARD_EULER;
-                spdlog::debug("Set method=BACKWARD_EULER");
+                tran.method = IntegrationMethod::BACKWARD_EULER;
             } else if (opt_value == "gear" || opt_value == "gear2" || opt_value == "bdf2") {
-                state.config->transient.method = IntegrationMethod::GEAR2;
-                spdlog::debug("Set method=GEAR2");
+                tran.method = IntegrationMethod::GEAR2;
             } else if (opt_value == "gear3" || opt_value == "bdf3") {
-                state.config->transient.method = IntegrationMethod::GEAR3;
-                spdlog::debug("Set method=GEAR3");
-            } else if (opt_value == "tr_bdf2" || opt_value == "trbdf2") {
-                state.config->transient.method = IntegrationMethod::TR_BDF2;
-                spdlog::debug("Set method=TR_BDF2");
+                tran.method = IntegrationMethod::GEAR3;
+            } else if (opt_value == "tr_bdf2" || opt_value == "trbdf2" || opt_value == "tr-bdf2") {
+                tran.method = IntegrationMethod::TR_BDF2;
+            } else if (opt_value == "ndf2") {
+                tran.method = IntegrationMethod::NDF2;
             } else {
-                spdlog::warn("Unknown integration method: {}, using default", opt_value);
+                spdlog::warn("Ignoring unknown integration method: {}", opt_value);
+                continue;
             }
+            // ADAPTIVE_STEP controls the step size independently of METHOD.
+            // A named formula opts out of automatic order even when it is
+            // the fixed-step default (trap). Last valid METHOD wins.
+            tran.adaptive_order = opt_value == "auto";
+            spdlog::debug("Set method={}", opt_value);
         }
         // Parse error estimation method (KirimaSpice extension)
         else if (opt_name == "error_est" || opt_name == "errmethod") {

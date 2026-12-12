@@ -102,22 +102,6 @@ TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit, const Sim
 
     // Create linear solver backend (ENV or default)
     lin_solver_ = make_solver(execution.backend);
-
-    // Auto-correction: TR-BDF2 + PREDICTOR_CORRECTOR is inefficient (237x overhead)
-    // Automatically switch to PHYSICAL LTE for optimal performance
-    if (config_.transient.method == IntegrationMethod::TR_BDF2) {
-        if (config_.transient.error_est == ErrorEstimation::PREDICTOR_CORRECTOR) {
-            spdlog::warn("TR-BDF2 with PREDICTOR_CORRECTOR LTE is inefficient (237x overhead)");
-            spdlog::warn("Automatically switching to PHYSICAL LTE for optimal performance");
-            config_.transient.error_est = ErrorEstimation::PHYSICAL;
-            spdlog::info("LTE estimation method changed: PREDICTOR_CORRECTOR -> PHYSICAL");
-        } else if (config_.transient.error_est == ErrorEstimation::COMBINED) {
-            spdlog::warn("TR-BDF2 with COMBINED LTE includes inefficient PREDICTOR_CORRECTOR");
-            spdlog::warn("Automatically switching to PHYSICAL LTE for optimal performance");
-            config_.transient.error_est = ErrorEstimation::PHYSICAL;
-            spdlog::info("LTE estimation method changed: COMBINED -> PHYSICAL");
-        }
-    }
 }
 
 TransientSolver::~TransientSolver() = default;
@@ -288,12 +272,14 @@ void TransientSolver::stamp_devices_transient(const DenseVector& node_voltages,
     const BDFCoefficients* bdf_coef = bdf_coef_in;
     BDFCoefficients coef;  // Local storage for computed coefficients
 
-    if (bdf_coef == nullptr && (method == IntegrationMethod::GEAR2 || method == IntegrationMethod::GEAR3)) {
+    if (!bdf_coef && (method == IntegrationMethod::GEAR2 || method == IntegrationMethod::GEAR3 ||
+                      method == IntegrationMethod::NDF2)) {
         coef = get_bdf_coefficients(method, timestep);
         bdf_coef = &coef;
 
         spdlog::trace("stamp_devices_transient: method={}, dt={:.3e}, using variable-timestep BDF coefficients",
-                     (method == IntegrationMethod::GEAR2) ? "GEAR2" : "GEAR3", timestep);
+                     method == IntegrationMethod::GEAR2 ? "GEAR2" :
+                     method == IntegrationMethod::GEAR3 ? "GEAR3" : "NDF2", timestep);
     }
     stamp_context_.timestep = timestep;
     stamp_context_.method = method;
@@ -317,14 +303,27 @@ void TransientSolver::stamp_devices_transient(const DenseVector& node_voltages,
     );
 }
 
+void TransientSolver::restart_integration() {
+    history_count_ = 0;
+    current_order_ = 1;
+    solution_history_.clear();
+    timestep_history_.clear();
+    after_event_ = true;
+}
+
 IntegrationMethod TransientSolver::startup_method(IntegrationMethod requested) const {
+    // A two-stage restart needs no derivative from before the event.
+    if (after_event_ && requested == IntegrationMethod::TR_BDF2) {
+        return requested;
+    }
     // At the initial point there is no measured interval or capacitor current.
     // BE needs just the initial voltages and currents. Ramp the BDF order
     // using accepted steps, so retrying a step never invents history.
     if (history_count_ == 0 || (requested == IntegrationMethod::GEAR2 && history_count_ < 2)) {
         return IntegrationMethod::BACKWARD_EULER;
     }
-    if (requested == IntegrationMethod::GEAR3 && history_count_ < 3) {
+    if ((requested == IntegrationMethod::GEAR3 || requested == IntegrationMethod::NDF2) &&
+        history_count_ < 3) {
         return IntegrationMethod::GEAR2;
     }
     return requested;
@@ -335,163 +334,86 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
                                         Real current_dt,
                                         std::uint32_t& iterations,
                                         std::uint32_t& rejects) {
-    // Embedded method: solve with both low and high order methods
-    // Use LTE estimation to accept/reject and adjust timestep
-    // With adaptive order control, select appropriate methods based on history
-
     constexpr std::uint32_t max_timestep_rejects = 20;  // Allow more rejects for sharp transients
     std::uint32_t reject_count = 0;
 
-    // The caller set current_time_ to the end of this step. Every attempt,
-    // including one retried with a smaller current_dt, solves for the time
-    // step_start + current_dt, and sources are evaluated at that time.
-    const Real step_start = current_time_ - current_dt;
+    // Retry from the exact accepted time, even at a source breakpoint.
+    const Real step_start = current_time_;
 
     while (reject_count < max_timestep_rejects) {
         current_time_ = step_start + current_dt;
+        if (!(current_time_ > step_start)) {
+            return {ConvergenceStatus::TIMESTEP_TOO_SMALL, current_dt, current_dt, false};
+        }
 
         // Save device states before attempting this timestep
         save_device_states();
 
-        // Select integration methods with adaptive order control
-        IntegrationMethod method_high = config_.transient.adaptive_order ?
-            select_integration_order(0.5) :  // Provisional call with moderate LTE
-            startup_method(config_.transient.method);
+        const auto& tran = config_.transient;
+        const IntegrationMethod method = tran.adaptive_order
+            ? select_integration_order(0.5) : startup_method(tran.method);
+        if (!tran.adaptive_order) {
+            current_order_ = method == IntegrationMethod::BACKWARD_EULER ? 1u :
+                             method == IntegrationMethod::GEAR3 ? 3u : 2u;
+        }
+
+        // A prediction needs two accepted endpoints in the current segment.
+        // COMBINED uses just the embedded estimate until then.
+        const bool predict = tran.error_est != ErrorEstimation::PHYSICAL &&
+                             solution_history_.size() >= 2;
+        const bool embedded = !predict || tran.error_est == ErrorEstimation::COMBINED;
+        const auto solve_trial = [&](DenseVector& x, Real step, IntegrationMethod formula) {
+            std::uint32_t count = 0;
+            const auto status = solve_timestep(x, step, count, formula);
+            iterations += count;
+            return status;
+        };
+
+        DenseVector reference;
+        // Also cover BE startup for a named method. In multi-order AUTO
+        // mode keep the existing startup and order promotion sequence.
+        const bool double_be = method == IntegrationMethod::BACKWARD_EULER &&
+                               (!tran.adaptive_order || tran.max_order == 1);
+        if (embedded) {
+            reference = solution;
+            auto status = ConvergenceStatus::SUCCESS;
+            if (double_be) {
+                // Comparing BE with itself would report zero error forever.
+                // Compare the requested full step with two disposable halves.
+                const Real half = 0.5 * current_dt;
+                current_time_ = step_start + half;
+                status = solve_trial(reference, half, method);
+                if (status == ConvergenceStatus::SUCCESS) {
+                    accept_timestep_solution(reference, true);
+                    current_time_ = step_start + current_dt;
+                    status = solve_trial(reference, half, method);
+                }
+            } else {
+                const auto lower = method == IntegrationMethod::GEAR3
+                    ? IntegrationMethod::GEAR2 : IntegrationMethod::BACKWARD_EULER;
+                status = solve_trial(reference, current_dt, lower);
+            }
+            restore_device_states();
+            if (status != ConvergenceStatus::SUCCESS)
+                return {status, current_dt, current_dt, false};
+        }
+
+        DenseVector predicted;
+        if (predict) predicted = predict_solution(current_dt);
+        DenseVector solution_high = embedded ? solution : predicted;
+        const auto status = solve_trial(solution_high, current_dt, method);
+        if (status != ConvergenceStatus::SUCCESS) {
+            restore_device_states();
+            return {status, current_dt, current_dt, false};
+        }
 
         Real lte_voltage = 0.0;
-        DenseVector solution_high;
-        std::uint32_t iter_high = 0;
-        ConvergenceStatus status_high;
-
-        // Choose error estimation method based on configuration
-        const bool use_predictor_corrector =
-            (config_.transient.error_est == ErrorEstimation::PREDICTOR_CORRECTOR) ||
-            (config_.transient.error_est == ErrorEstimation::COMBINED);
-
-        const bool use_embedded =
-            (config_.transient.error_est == ErrorEstimation::PHYSICAL) ||
-            (config_.transient.error_est == ErrorEstimation::COMBINED);
-
-        // Warm-up mode for P-C method: need at least 2 solutions in history for reliable prediction
-        // During warm-up (first 1-2 steps), use PHYSICAL LTE instead to build history
-        const bool pc_warmup_active = use_predictor_corrector && (solution_history_.size() < 2);
-
-        if (use_predictor_corrector && !use_embedded && !pc_warmup_active) {
-            // Pure Predictor-Corrector difference-based LTE estimation
-
-            // For P-C method, we need at least 2 solutions in history for good prediction
-            const bool has_history = !solution_history_.empty();
-
-            DenseVector solution_predicted;
-            if (has_history) {
-                // Predictor: Extrapolate from past solutions
-                solution_predicted = predict_solution(current_dt);
-            } else {
-                // No history: use current solution as prediction
-                solution_predicted = solution;
-                spdlog::trace("P-C method: No history, using current solution as prediction");
-            }
-
-            // Corrector: Solve with Newton-Raphson (uses prediction as initial guess)
-            solution_high = solution_predicted;  // Use prediction as initial guess
-
-            if (method_high == IntegrationMethod::TR_BDF2) {
-                status_high = solve_timestep_tr_bdf2(solution_high, current_dt, iter_high);
-            } else {
-                status_high = solve_timestep(solution_high, current_dt, iter_high, method_high);
-            }
-
-            if (status_high != ConvergenceStatus::SUCCESS) {
-                restore_device_states();
-                return {status_high, current_dt, current_dt, false};
-            }
-
-            iterations += iter_high;
-
-            // Estimate LTE from P-C difference
-            lte_voltage = estimate_lte_predictor_corrector(solution_predicted, solution_high);
-
-            spdlog::trace("P-C method: predictor-corrector difference LTE={:.3e}", lte_voltage);
-
-        } else if (use_embedded || pc_warmup_active) {
-            // Traditional embedded method (low-order vs high-order)
-            // This is the Berkeley SPICE approach
-            // Also used during P-C warm-up to build solution history
-
-            if (pc_warmup_active) {
-                spdlog::trace("P-C warm-up mode (step {}): using PHYSICAL LTE to build history",
-                             solution_history_.size());
-            }
-
-            // Determine low order method (one level below for LTE estimation)
-            IntegrationMethod method_low = IntegrationMethod::BACKWARD_EULER;
-            if (method_high == IntegrationMethod::GEAR2 || method_high == IntegrationMethod::TR_BDF2) {
-                method_low = IntegrationMethod::BACKWARD_EULER;
-            } else if (method_high == IntegrationMethod::GEAR3) {
-                method_low = IntegrationMethod::GEAR2;
-            } else if (method_high == IntegrationMethod::TRAPEZOIDAL) {
-                method_low = IntegrationMethod::BACKWARD_EULER;
-            }
-
-            // Solve with low-order method
-            DenseVector solution_low = solution;
-            std::uint32_t iter_low = 0;
-            ConvergenceStatus status_low = solve_timestep(solution_low, current_dt,
-                                                          iter_low, method_low);
-
-            if (status_low != ConvergenceStatus::SUCCESS) {
-                restore_device_states();
-                return {status_low, current_dt, current_dt, false};
-            }
-
-            iterations += iter_low;
-
-            // Restore device states for second solve
-            restore_device_states();
-
-            // Solve with high-order method
-            solution_high = solution;
-
-            if (method_high == IntegrationMethod::TR_BDF2) {
-                status_high = solve_timestep_tr_bdf2(solution_high, current_dt, iter_high);
-            } else {
-                status_high = solve_timestep(solution_high, current_dt, iter_high, method_high);
-            }
-
-            if (status_high != ConvergenceStatus::SUCCESS) {
-                restore_device_states();
-                return {status_high, current_dt, current_dt, false};
-            }
-
-            iterations += iter_high;
-
-            // Estimate LTE from embedded method
-            lte_voltage = estimate_lte(solution_low, solution_high);
-
-            // If COMBINED mode, also calculate P-C difference for comparison
-            if (use_predictor_corrector && !solution_history_.empty()) {
-                DenseVector solution_predicted = predict_solution(current_dt);
-                Real lte_pc = estimate_lte_predictor_corrector(solution_predicted, solution_high);
-                lte_voltage = std::max(lte_voltage, lte_pc);
-                spdlog::trace("COMBINED: embedded LTE + P-C LTE = {:.3e}", lte_voltage);
-            }
-        } else {
-            // Fallback: solve once with high-order method
-            solution_high = solution;
-
-            if (method_high == IntegrationMethod::TR_BDF2) {
-                status_high = solve_timestep_tr_bdf2(solution_high, current_dt, iter_high);
-            } else {
-                status_high = solve_timestep(solution_high, current_dt, iter_high, method_high);
-            }
-
-            if (status_high != ConvergenceStatus::SUCCESS) {
-                restore_device_states();
-                return {status_high, current_dt, current_dt, false};
-            }
-
-            iterations += iter_high;
-            lte_voltage = 0.1;  // Assume moderate error
+        if (embedded) {
+            lte_voltage = estimate_lte(reference, solution_high);
+            if (double_be) lte_voltage *= 2.0;  // leading error of the full step
+        }
+        if (predict) {
+            lte_voltage = std::max(lte_voltage, estimate_lte(predicted, solution_high));
         }
 
         // Physical quantity-based LTE estimation
@@ -537,11 +459,20 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         // Final: Track order changes for timestep adjustment
         std::uint32_t previous_order = current_order_;
         if (config_.transient.adaptive_order) {
-            method_high = select_integration_order(lte / lte_target());
+            select_integration_order(lte / lte_target());
         }
 
-        // Adjust timestep and check acceptance
-        auto [new_dt, accept] = adjust_timestep(current_dt, lte, current_order_);
+        // For a named formula, a comparison with BE measures a difference
+        // of order h^2, even when the accepted solution is second order.
+        // BDF3 vs BDF2 and a quadratic predictor give order h^3.
+        auto control_order = current_order_;
+        if (!tran.adaptive_order) {
+            const auto embedded_order = method == IntegrationMethod::GEAR3 ? 2u : 1u;
+            const auto prediction_order = solution_history_.size() >= 3 ? 2u : 1u;
+            control_order = embedded ? embedded_order : prediction_order;
+            if (lte_physical > lte_voltage) control_order = 1;
+        }
+        auto [new_dt, accept] = adjust_timestep(current_dt, lte, control_order);
 
         // Final: Reduce timestep when order changes
         // Order changes require recalibration of timestep for stability
@@ -568,9 +499,14 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         } else {
             // Reject and retry with smaller timestep
             restore_device_states();
-            current_dt = new_dt;
             reject_count++;
             rejects++;
+            if (new_dt >= current_dt) {
+                // Already at the minimum, or clipped to a shorter interval.
+                // Increasing a rejected step could overrun a breakpoint.
+                return {ConvergenceStatus::TIMESTEP_TOO_SMALL, current_dt, current_dt, false};
+            }
+            current_dt = new_dt;
 
             spdlog::debug("Timestep REJECTED ({}): LTE={:.3e} too large, retrying with dt={:.3e}",
                          reject_count, lte, current_dt);
@@ -613,7 +549,7 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
 
         // Factorize and solve
         bool factorize_ok;
-        if (iter == 0) {
+        if (iter == 0 && !(tr_bdf2_coef && tr_bdf2_coef->stage == 2)) {
             factorize_ok = lin_solver_->analyze_and_factorize(mna_.G);
         } else {
             factorize_ok = lin_solver_->refactorize(mna_.G);
@@ -649,204 +585,53 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
 ConvergenceStatus TransientSolver::solve_timestep_tr_bdf2(DenseVector& solution,
                                                           Real timestep,
                                                           std::uint32_t& iterations) {
-    // TR-BDF2 two-stage method (Bank & Rose, 1981)
-    // γ = 2 - √2 ≈ 0.585786437626905
-    // Stage 1: Trapezoidal rule from t_n to t_n + γΔt
-    // Stage 2: Modified BDF2 from t_n + γΔt to t_n + Δt
-    //
-    // KEY OPTIMIZATION: With γ = 2 - √2, both stages have the same coefficient α
-    // α_stage1 = 2/(γh) = α_stage2 = (2-γ)/((1-γ)h) = (2+√2)/h
-    // This allows us to reuse the LU factorization of (G + αC) for both stages
+    // The caller owns the pre-trial device snapshot and restores it on
+    // any failure or LTE rejection. Never publish an intermediate solution
+    // to the caller, the extrapolator, or the output time grid.
+    constexpr Real gamma = 2.0 - 1.41421356237309504880;
+    constexpr Real diagonal = gamma / 2.0;
+    const Real fraction = after_event_ ? diagonal : gamma;
+    const Real end = current_time_;
+    TR_BDF2_Coefficients stage{};
+    stage.restart = after_event_;
+    stage.stage = 1;
+    stage.gamma = fraction;
+    stage.full_dt = timestep;
+    stage.stage_dt = fraction * timestep;
+    DenseVector intermediate = solution;
+    current_time_ = (end - timestep) + stage.stage_dt;
+    auto status = solve_timestep(intermediate, stage.stage_dt, iterations,
+                                 IntegrationMethod::TR_BDF2, nullptr, &stage);
+    current_time_ = end;
+    if (status != ConvergenceStatus::SUCCESS) return status;
+    accept_timestep_solution(intermediate, true);
 
-    constexpr Real gamma = 2.0 - 1.41421356237309504880;  // 2 - √2
-
-    iterations = 0;
-
-    // Save device states before TR-BDF2 (for potential rejection at higher level)
-    save_device_states();
-
-    // Stage 1: Trapezoidal rule with reduced timestep γΔt
-    Real gamma_step = gamma * timestep;
-
-    // The caller set current_time_ to the end of the step, t_n + Δt. Stage 1
-    // solves for t_n + γΔt, so the sources take that time
-    // (stamp_devices_transient); stage 2 and the caller have the end again,
-    // however this returns.
-    struct EndOfStepOnExit {
-        Real& time;
-        Real end;
-        ~EndOfStepOnExit() { time = end; }
-    } end_of_step_on_exit{current_time_, current_time_};
-    current_time_ = (end_of_step_on_exit.end - timestep) + gamma_step;
-
-    // Create TR-BDF2 Stage 1 coefficients
-    TR_BDF2_Coefficients stage1_coef;
-    stage1_coef.stage = 1;
-    stage1_coef.gamma = gamma;
-    stage1_coef.stage_dt = gamma_step;
-    stage1_coef.full_dt = timestep;
-    stage1_coef.alpha0 = 0.0;  // Not used in Stage 1
-    stage1_coef.alpha1 = 0.0;
-    stage1_coef.alpha2 = 0.0;
-    stage1_coef.beta0 = 0.0;
-
-    spdlog::trace("TR-BDF2 Stage 1: Trapezoidal rule, γΔt={:.3e} (gamma={:.6f})",
-                 gamma_step, gamma);
-
-    // Newton-Raphson iteration for Stage 1
-    DenseVector x_old = solution;
-    DenseVector solution_gamma = solution;
-    std::uint32_t iter_stage1 = 0;
-    bool symbolic_analyzed = false;  // Track if symbolic analysis is done
-
-    for (std::uint32_t iter = 0; iter < config_.transient.max_iterations; ++iter) {
-        iter_stage1++;
-
-        // Build MNA system at current operating point
-        build_mna_transient(x_old, gamma_step, IntegrationMethod::TR_BDF2, nullptr, &stage1_coef);
-
-        // Factorize: analyze once, then numeric factorize each iteration
-        bool factorize_ok;
-        if (!symbolic_analyzed) {
-            // First iteration: perform symbolic + numeric factorization
-            factorize_ok = lin_solver_->analyze_and_factorize(mna_.G);
-            symbolic_analyzed = true;
-            spdlog::trace("TR-BDF2 Stage 1: Symbolic analysis + numeric factorization (iter={})", iter);
-        } else {
-            // Subsequent iterations: only numeric factorization (reuse symbolic)
-            factorize_ok = lin_solver_->refactorize(mna_.G);
-            spdlog::trace("TR-BDF2 Stage 1: Numeric factorization only (iter={})", iter);
-        }
-
-        if (!factorize_ok) {
-            spdlog::error("Linear solver factorization failed: {}",
-                          factorization_failure(circuit_, *lin_solver_));
-            restore_device_states();
-            return ConvergenceStatus::SINGULAR_MATRIX;
-        }
-
-        // Solve G*x_new = b
-        DenseVector x_new;
-        bool solve_ok = lin_solver_->solve(mna_.b, x_new);
-
-        if (!solve_ok) {
-            spdlog::error("Linear solver failed: {}", lin_solver_->last_error());
-            restore_device_states();
-            return ConvergenceStatus::NUMERICAL_ERROR;
-        }
-
-        // Check convergence
-        if (check_convergence(x_new, x_old)) {
-            solution_gamma = x_new;
-            spdlog::trace("TR-BDF2 Stage 1 converged in {} iterations", iter_stage1);
-            break;
-        }
-
-        x_old = x_new;
-
-        if (iter == config_.transient.max_iterations - 1) {
-            spdlog::warn("TR-BDF2 Stage 1 failed to converge in {} iterations", iter_stage1);
-            restore_device_states();
-            return ConvergenceStatus::MAX_ITERATIONS;
-        }
+    stage.stage = 2;
+    stage.stage_dt = (1.0 - fraction) * timestep;
+    if (after_event_) {
+        // An input jump invalidates the old current/voltage derivative.
+        // Alexander's L-stable SDIRK2 uses an implicit Euler stage at d*h
+        // and y_end = y_n + (1-d)/d (y_stage - y_n) + d*h*f_end.
+        // It shares the diagonal and scalar stability function of TR-BDF2.
+        const Real weight = (1.0 - diagonal) / diagonal;
+        stage.alpha0 = 1.0;
+        stage.alpha1 = -weight;
+        stage.alpha2 = weight - 1.0;
+        stage.beta0 = diagonal;
+    } else {
+        // Normalize the BDF2 row to use exactly the same diagonal as
+        // stage 1, including roundoff. Only the history weights differ.
+        stage.alpha0 = 1.0;
+        stage.alpha2 = (1.0 - gamma) * (1.0 - gamma) / (gamma * (2.0 - gamma));
+        stage.alpha1 = -(1.0 + stage.alpha2);
+        stage.beta0 = diagonal;
     }
-
-    iterations += iter_stage1;
-
-    // Temporarily accept Stage 1 solution to update device histories
-    // This allows Stage 2 to use solution_gamma as previous state
-    accept_timestep_solution(solution_gamma);
-    current_time_ = end_of_step_on_exit.end;
-
-    // Stage 2: Modified BDF2 from t_n to t_n + Δt (using V_n and V_{n+γ})
-    // Modified BDF2 coefficients derived from Lagrange interpolation:
-    // For 3-point BDF using (0,V_n), (γΔt,V_{n+γ}), (Δt,V_{n+1}):
-    // dV/dt|_{t=Δt} = [(1-γ)²V_n - V_{n+γ} + γ(2-γ)V_{n+1}] / [(1-γ)γΔt]
-    // BDF form: [α₀V_{n+1} + α₁V_{n+γ} + α₂V_n] / (β₀Δt) = dV/dt
-    // With β₀ = (1-γ)γ:
-    //   α₀ = γ(2-γ)
-    //   α₁ = -1
-    //   α₂ = (1-γ)²
-    //   β₀ = (1-γ)γ
-    Real one_minus_gamma = 1.0 - gamma;
-    Real two_minus_gamma = 2.0 - gamma;
-    Real alpha0 = gamma * two_minus_gamma;
-    Real alpha1 = -1.0;
-    Real alpha2 = one_minus_gamma * one_minus_gamma;
-    Real beta0 = one_minus_gamma * gamma;
-
-    TR_BDF2_Coefficients stage2_coef;
-    stage2_coef.stage = 2;
-    stage2_coef.gamma = gamma;
-    stage2_coef.stage_dt = timestep - gamma_step;  // (1-γ)Δt
-    stage2_coef.full_dt = timestep;
-    stage2_coef.alpha0 = alpha0;
-    stage2_coef.alpha1 = alpha1;
-    stage2_coef.alpha2 = alpha2;
-    stage2_coef.beta0 = beta0;
-
-    spdlog::trace("TR-BDF2 Stage 2: Modified BDF2, Δt={:.3e}, α₀={:.6f}, α₁={:.6f}, α₂={:.6f}",
-                 timestep, alpha0, alpha1, alpha2);
-
-    // Newton-Raphson iteration for Stage 2
-    // CRITICAL: Reuse symbolic factorization from Stage 1
-    // Because γ = 2 - √2, both stages have the same α coefficient
-    x_old = solution_gamma;
-    DenseVector solution_final = solution_gamma;
-    std::uint32_t iter_stage2 = 0;
-
-    for (std::uint32_t iter = 0; iter < config_.transient.max_iterations; ++iter) {
-        iter_stage2++;
-
-        // Build MNA system at current operating point
-        build_mna_transient(x_old, timestep, IntegrationMethod::TR_BDF2, nullptr, &stage2_coef);
-
-        // OPTIMIZATION: Only numeric factorization (reuse symbolic from Stage 1)
-        // This is the key benefit of γ = 2 - √2: both stages have the same matrix structure
-        bool factorize_ok = lin_solver_->refactorize(mna_.G);
-        spdlog::trace("TR-BDF2 Stage 2: Numeric factorization only (reusing symbolic, iter={})", iter);
-
-        if (!factorize_ok) {
-            spdlog::error("Linear solver factorization failed: {}",
-                          factorization_failure(circuit_, *lin_solver_));
-            return ConvergenceStatus::SINGULAR_MATRIX;
-        }
-
-        // Solve G*x_new = b
-        DenseVector x_new;
-        bool solve_ok = lin_solver_->solve(mna_.b, x_new);
-
-        if (!solve_ok) {
-            spdlog::error("Linear solver failed: {}", lin_solver_->last_error());
-            return ConvergenceStatus::NUMERICAL_ERROR;
-        }
-
-        // Check convergence
-        if (check_convergence(x_new, x_old)) {
-            solution_final = x_new;
-            spdlog::trace("TR-BDF2 Stage 2 converged in {} iterations", iter_stage2);
-            break;
-        }
-
-        x_old = x_new;
-
-        if (iter == config_.transient.max_iterations - 1) {
-            spdlog::warn("TR-BDF2 Stage 2 failed to converge in {} iterations", iter_stage2);
-            return ConvergenceStatus::MAX_ITERATIONS;
-        }
-    }
-
-    iterations += iter_stage2;
-
-    // Update solution with Stage 2 result
-    solution = solution_final;
-
-    spdlog::trace("TR-BDF2 complete: total_iterations={} (Stage1={}, Stage2={})",
-                 iterations, iter_stage1, iter_stage2);
-    spdlog::debug("TR-BDF2 LU factorization reuse: 1 symbolic analysis + {} numeric factorizations",
-                 iter_stage1 + iter_stage2);
-
-    return ConvergenceStatus::SUCCESS;
+    std::uint32_t second_iterations = 0;
+    status = solve_timestep(intermediate, timestep, second_iterations,
+                            IntegrationMethod::TR_BDF2, nullptr, &stage);
+    iterations += second_iterations;
+    if (status == ConvergenceStatus::SUCCESS) solution = std::move(intermediate);
+    return status;
 }
 
 bool TransientSolver::check_convergence(const DenseVector& x_new,
@@ -912,7 +697,7 @@ void TransientSolver::accept_devices(const DenseVector& node_voltages) {
     }
 }
 
-void TransientSolver::accept_timestep_solution(const DenseVector& solution) {
+void TransientSolver::accept_timestep_solution(const DenseVector& solution, bool intermediate) {
     // Convert solution to node voltages (including GND=0)
     DenseVector node_voltages(mna_.num_nodes + 1);
     node_voltages[0] = 0.0;  // GND
@@ -923,6 +708,7 @@ void TransientSolver::accept_timestep_solution(const DenseVector& solution) {
 
     // Update each device's state
     accept_devices(node_voltages);
+    if (intermediate) return;
 
     // Save solution history for predictor-corrector error estimation
     // Keep last 3 solutions for quadratic extrapolation
@@ -960,11 +746,6 @@ Real TransientSolver::estimate_lte(const DenseVector& solution_low_order,
 }
 
 DenseVector TransientSolver::predict_solution(Real current_dt) const {
-    // Predictor using extrapolation from past solutions
-    // Order depends on available history:
-    // - 0 history: use current solution (0th order hold)
-    // - 1 history: linear extrapolation
-    // - 2+ history: quadratic extrapolation (Adams-Bashforth 2nd order)
 
     const std::size_t system_size = mna_.size();
     DenseVector predicted(system_size, 0.0);
@@ -988,7 +769,7 @@ DenseVector TransientSolver::predict_solution(Real current_dt) const {
     const auto& x_n_minus_1 = solution_history_[solution_history_.size() - 2];
     const Real dt_prev = timestep_history_.back();
 
-    if (solution_history_.size() == 2) {
+    if (solution_history_.size() == 2 || timestep_history_.size() < 2) {
         // Linear extrapolation: x_pred = x_n + (x_n - x_{n-1}) * dt_current / dt_prev
         Real ratio = current_dt / dt_prev;
         for (std::size_t i = 0; i < system_size; ++i) {
@@ -996,51 +777,18 @@ DenseVector TransientSolver::predict_solution(Real current_dt) const {
         }
         spdlog::trace("Predictor: Linear extrapolation (ratio={:.3f})", ratio);
     } else {
-        // Quadratic extrapolation (Adams-Bashforth 2nd order)
-        // x_pred = x_n + dt * (1.5 * f_n - 0.5 * f_{n-1})
-        // Approximation: f ≈ (x_n - x_{n-1}) / dt_prev
+        // Newton interpolation through the last three accepted endpoints.
+        // The two secant slopes live at different interval midpoints.
         const auto& x_n_minus_2 = solution_history_[solution_history_.size() - 3];
         const Real dt_prev_2 = timestep_history_[timestep_history_.size() - 2];
-
+        const Real weight = (current_dt + dt_prev) / (dt_prev + dt_prev_2);
         for (std::size_t i = 0; i < system_size; ++i) {
-            Real f_n = (x_n[i] - x_n_minus_1[i]) / dt_prev;
-            Real f_n_minus_1 = (x_n_minus_1[i] - x_n_minus_2[i]) / dt_prev_2;
-            predicted[i] = x_n[i] + current_dt * (1.5 * f_n - 0.5 * f_n_minus_1);
+            const Real slope = (x_n[i] - x_n_minus_1[i]) / dt_prev;
+            const Real previous = (x_n_minus_1[i] - x_n_minus_2[i]) / dt_prev_2;
+            predicted[i] = x_n[i] + current_dt * (slope + weight * (slope - previous));
         }
-        spdlog::trace("Predictor: Quadratic extrapolation (Adams-Bashforth 2)");
     }
-
     return predicted;
-}
-
-Real TransientSolver::estimate_lte_predictor_corrector(const DenseVector& predicted,
-                                                        const DenseVector& corrected) const {
-    // Predictor-Corrector difference-based LTE estimation
-    // LTE ≈ |x_corrected - x_predicted|
-    //
-    // Theoretical basis: The difference between predictor and corrector
-    // is proportional to the local truncation error of the integration method
-
-    Real lte_abstol = config_.transient.lte_abstol;
-    Real lte_reltol = config_.transient.lte_reltol;
-    Real max_lte = 0.0;
-
-    // Check LTE for node voltages only (not branch currents)
-    for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
-        Real v_pred = predicted[i];
-        Real v_corr = corrected[i];
-        Real error = std::abs(v_corr - v_pred);
-        Real scale = lte_reltol * std::max(std::abs(v_corr), std::abs(v_pred)) + lte_abstol;
-        Real normalized_lte = error / scale;
-
-        max_lte = std::max(max_lte, normalized_lte);
-
-        spdlog::trace("P-C LTE estimation: node[{}] V_pred={:.6e}, V_corr={:.6e}, "
-                     "error={:.6e}, normalized_lte={:.6e}",
-                     i, v_pred, v_corr, error, normalized_lte);
-    }
-
-    return max_lte;
 }
 
 std::pair<Real, bool> TransientSolver::adjust_timestep(Real current_dt,
@@ -1107,11 +855,6 @@ Real TransientSolver::lte_target() const {
 }
 
 IntegrationMethod TransientSolver::select_integration_order(Real lte_ratio) {
-    // If adaptive order control is disabled, use fixed method
-    if (!config_.transient.adaptive_order) {
-        return config_.transient.method;
-    }
-
     // Determine maximum available order based on history
     // CRITICAL FIX: BDF2 needs 2 history points (V_n and V_{n-1}), not 1
     // BDF3 needs 3 history points (V_n, V_{n-1}, V_{n-2}), not 2
@@ -1161,6 +904,7 @@ IntegrationMethod TransientSolver::select_integration_order(Real lte_ratio) {
 }
 
 void TransientSolver::update_history_count() {
+    after_event_ = false;
     // Increment history counter, capped at max_order
     if (history_count_ != std::numeric_limits<std::uint32_t>::max()) {
         history_count_++;
@@ -1303,14 +1047,26 @@ BDFCoefficients TransientSolver::compute_bdf3_coefficients(Real dt_n, Real dt_pr
 }
 
 BDFCoefficients TransientSolver::get_bdf_coefficients(IntegrationMethod method, Real dt_n) const {
-    if (method == IntegrationMethod::GEAR2 && timestep_history_.size() >= 1) {
-        // Variable-timestep BDF2
+    if (method == IntegrationMethod::NDF2) {
+        if (timestep_history_.size() < 2) return BDFCoefficients::uniform_ndf2(dt_n);
+        const Real h1 = timestep_history_.back();
+        const Real h2 = timestep_history_[timestep_history_.size() - 2];
+        if (h1 == dt_n && h2 == dt_n) return BDFCoefficients::uniform_ndf2(dt_n);
+
+        // On equal steps NDF2 (kappa = -1/9) is (D2 + D3)/2, where Dk
+        // differentiates the degree-k interpolant at the new time. Use
+        // the same combination on actual accepted times. Both derivatives
+        // are exact on quadratics, and D3 cancels half the cubic defect of D2.
+        const auto d2 = compute_bdf2_coefficients(dt_n, h1);
+        const auto d3 = compute_bdf3_coefficients(dt_n, h1, h2);
+        return {0.5 * (d2.alpha0 + d3.alpha0), 0.5 * (d2.alpha1 + d3.alpha1),
+                0.5 * (d2.alpha2 + d3.alpha2), 0.5 * d3.alpha3, dt_n};
+    }
+    if (method == IntegrationMethod::GEAR2 && !timestep_history_.empty()) {
         return compute_bdf2_coefficients(dt_n, timestep_history_.back());
     } else if (method == IntegrationMethod::GEAR3 && timestep_history_.size() >= 2) {
-        // Variable-timestep BDF3
-        Real dt_prev1 = timestep_history_[timestep_history_.size() - 1];
-        Real dt_prev2 = timestep_history_[timestep_history_.size() - 2];
-        return compute_bdf3_coefficients(dt_n, dt_prev1, dt_prev2);
+        return compute_bdf3_coefficients(dt_n, timestep_history_.back(),
+                                         timestep_history_[timestep_history_.size() - 2]);
     } else {
         // Not enough history: return uniform-timestep coefficients
         BDFCoefficients coef;
@@ -1551,6 +1307,7 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
     result.stats = SolverStats{};
 
     // A new run has no previous step, including when the same solver is reused.
+    after_event_ = false;
     current_order_ = 1;
     history_count_ = 0;
     timestep_history_.clear();
@@ -1606,8 +1363,8 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
         std::uint32_t attempt = 0;
 
         while (true) {
-            // Set current time for this timestep (solving for t + dt_attempt)
-            current_time_ = t + dt_attempt;
+            // The adaptive loop sets the source time for each trial.
+            current_time_ = t;
 
             spdlog::trace("Timestep {} (attempt {}): t={}, dt_attempt={}",
                           step_count + 1, attempt + 1, t, dt_attempt);
@@ -1622,14 +1379,17 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
 
             if (status != ConvergenceStatus::SUCCESS) {
                 // NR failed: try a smaller timestep before bailing out
-                if (dt_attempt <= config_.transient.min_step || attempt >= 10) {
+                if (status == ConvergenceStatus::TIMESTEP_TOO_SMALL ||
+                    accepted_dt <= config_.transient.min_step || attempt >= 10) {
                     spdlog::error("Timestep {} failed (t={}, dt={:.3e}) after {} attempts: status={}",
                                  step_count + 1, t, dt_attempt, attempt + 1, static_cast<int>(status));
                     result.status = status;
                     return;
                 }
 
-                dt_attempt = std::max(config_.transient.min_step, dt_attempt * 0.5);
+                // A Newton failure can follow one or more LTE retries.
+                // Halve the failing trial, not the original proposal.
+                dt_attempt = std::max(config_.transient.min_step, accepted_dt * 0.5);
                 attempt++;
                 continue;
             }
@@ -1892,7 +1652,8 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
     const Real t_first = std::min(std::max(t_start, 0.0), t_stop);
     // Determine timestep strategy
     bool use_adaptive = config_.transient.use_adaptive_timestep;
-    Real dt = use_adaptive ? config_.transient.initial_step : timestep;
+    Real dt = use_adaptive ? std::min(config_.transient.initial_step, config_.transient.max_step)
+                           : timestep;
 
     spdlog::info("Time-stepping: {} (dt={})",
                  use_adaptive ? "adaptive" : "fixed", dt);
@@ -1907,13 +1668,8 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
         if (result.status != ConvergenceStatus::SUCCESS) {
             return false;
         }
-        // At a corner of a source the past says nothing of the next step:
-        // start again as at time 0, with one backward-Euler step (the
-        // trapezoidal rule, not L-stable, rings when that step is many time
-        // constants long) and the orders of BDF built up again
-        if (segment_end.restart) {
-            history_count_ = 0;
-        }
+        // Neither step ratios nor the extrapolator may span a source corner.
+        if (segment_end.restart) restart_integration();
     }
 
     if (t_first > 0.0) {

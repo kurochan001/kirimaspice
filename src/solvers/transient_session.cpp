@@ -22,6 +22,7 @@ struct TransientSession::Impl {
     struct Checkpoint {
         Position position;
         std::uint32_t history_count;
+        bool after_event;
         std::vector<Real> timesteps;
         std::vector<DenseVector> solutions;
         std::vector<devices::Device::Checkpoint> devices;
@@ -68,7 +69,7 @@ struct TransientSession::Impl {
         }
         if (!found) throw std::invalid_argument("unknown D/A input: " + std::string(signal));
         for (const auto& [port, ramp] : changes) port->apply_ramp(ramp);
-        if (!initial && !changes.empty()) solver->history_count_ = 0;
+        if (!initial && !changes.empty()) solver->restart_integration();
     }
 
     void bind_ports(const circuit::CircuitGraph& circuit, std::span<const DigitalDrive> drives,
@@ -100,7 +101,7 @@ struct TransientSession::Impl {
             if (!util::equals_icase(source->name(), name)) continue;
             if (source->dc_value() != volts) {
                 source->set_dc_value(volts);
-                if (solver) solver->history_count_ = 0;
+                if (solver) solver->restart_integration();
             }
             return;
         }
@@ -144,7 +145,8 @@ struct TransientSession::Impl {
     }
 
     Checkpoint capture() const {
-        Checkpoint saved{current, solver->history_count_, solver->timestep_history_, solver->solution_history_, {}};
+        Checkpoint saved{current, solver->history_count_, solver->after_event_,
+                         solver->timestep_history_, solver->solution_history_, {}};
         for (const auto& device : solver->circuit_.get_devices()) {
             if (auto restore = device->checkpoint()) saved.devices.push_back(std::move(restore));
         }
@@ -157,7 +159,7 @@ struct TransientSession::Impl {
         while (ends[current.segment].time <= current.point.time ||
                (ends[current.segment].time < limit &&
                 solver->fixed_segment_finished(current.point.time, ends[current.segment].time, dt))) {
-            if (ends[current.segment].restart) solver->history_count_ = 0;
+            if (ends[current.segment].restart) solver->restart_integration();
             ++current.segment;
         }
         TransientResult step{};
@@ -170,7 +172,7 @@ struct TransientSession::Impl {
         if (step.status == ConvergenceStatus::SUCCESS) {
             current.point = std::move(step.timepoints.back());
             if (std::ranges::any_of(dac, [time](const auto* port) { return port->ramp_end() == time; })) {
-                solver->history_count_ = 0;
+                solver->restart_integration();
             }
         }
         return step.status;
@@ -180,6 +182,7 @@ struct TransientSession::Impl {
         for (const auto& restore_device : saved.devices) restore_device();
         current = saved.position;
         solver->history_count_ = saved.history_count;
+        solver->after_event_ = saved.after_event;
         solver->timestep_history_ = saved.timesteps;
         solver->solution_history_ = saved.solutions;
         solver->current_time_ = current.point.time;
