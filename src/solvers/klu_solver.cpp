@@ -132,11 +132,18 @@ bool KLUSolver::factorize(const SparseMatrix& matrix, bool refactor) {
             return false;
         }
     } else if (numeric_) {
+        // TR-BDF2 has the same diagonal coefficient at both stages.
+        // Reuse LU only after checking the entire assembled matrix. A
+        // different RHS needs a new solve, but no new factorization.
+        if (values == values_) {
+            spdlog::debug("KLU reused numeric factors (n={}, nnz={})", n_, values_.size());
+            return true;
+        }
         klu_free_numeric(&numeric_, &common_);
     }
 
-    // Always factor the new values with fresh pivot selection, even if the
-    // sparsity pattern is unchanged (e.g. a switch has changed state).
+    // A change in any value needs fresh pivot selection, even with the
+    // same pattern (e.g. a switch has changed state).
     values_ = std::move(values);
     numeric_ = klu_factor(col_ptr_.data(), row_idx_.data(), values_.data(), symbolic_, &common_);
     if (!numeric_) {
