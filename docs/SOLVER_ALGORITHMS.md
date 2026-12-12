@@ -20,6 +20,7 @@ the circuit and prints the numbers quoted from the same runs.
 - [Add a diode and solve with Newton's method](#add-a-diode-and-solve-with-newtons-method)
 - [Change the integration method](#change-the-integration-method)
 - [Stiffness and numerical stability](#stiffness-and-numerical-stability)
+  - [Compare amplitude and phase in an ideal LC circuit](#compare-amplitude-and-phase-in-an-ideal-lc-circuit)
 - [Estimate the error and decide on a step](#estimate-the-error-and-decide-on-a-step)
 - [When adaptive steps save simulation time](#when-adaptive-steps-save-simulation-time)
 - [Solve the same circuit in DC and AC](#solve-the-same-circuit-in-dc-and-ac)
@@ -568,6 +569,78 @@ To measure the fast transient itself, reduce the step until its time scale is re
 compare waveforms. Stability concerns amplification of decaying modes, Newton convergence
 concerns the equations at a given time, and the LTE estimate below concerns the accuracy of one
 step.
+
+### Compare amplitude and phase in an ideal LC circuit
+
+An LC circuit with no resistance keeps its amplitude and returns to its starting
+phase after 100 cycles. Measure **amplitude retention** and **phase error** separately.
+The table evaluates the formulas alone. It excludes the BE startup and Newton
+iterations of a kirimaspice run.
+
+| Formula | Amplitude at 100 steps/cycle | Phase error | Amplitude at 200 steps/cycle | Phase error |
+| --- | ---: | ---: | ---: | ---: |
+| BE | 2.7813 × 10⁻⁷% | −47.26° | 0.0052% | −11.84° |
+| TRAP | 100.0000% | −11.84° | 100.0000% | −2.96° |
+| GEAR2 | 96.2159% | −47.12° | 99.5154% | −11.83° |
+| GEAR3 | 103.9596% | −0.17° | 100.4878% | −0.01° |
+| TR_BDF2 | 99.9427% | −5.75° | 99.9928% | −1.44° |
+| NDF2 (unimplemented) | 99.9950% | −23.69° | 99.9998% | −5.92° |
+
+Negative phase errors indicate lag. At 100 steps per cycle the trapezoidal rule
+preserves amplitude but lags by 11.84°. TR-BDF2 loses about 0.057% of the amplitude
+and lags by 5.75°. BDF3 gets the phase close yet adds about 4% to the amplitude.
+Checking only the zero-crossing times would miss this growth.
+
+**NDF2 is included for comparison only.** kirimaspice does not implement `METHOD=ndf2`.
+We use the second-order numerical differentiation formula (NDF) with $\kappa=-1/9$
+from [Shampine and Reichelt, section 2.1 and Table 1](https://www.mathworks.com/help/pdf_doc/otherdocs/ode_suite.pdf).
+For a constant step $h$ it gives
+
+$$
+y'_{n+1} \approx \frac{10y_{n+1}-15y_n+6y_{n-1}-y_{n-2}}{6h}.
+$$
+
+This adds the third backward difference divided by $6h$ to the BDF2 derivative.
+It retains A-stability and halves the leading coefficient of the local truncation
+error relative to BDF2. Neither the total waveform error nor the run time is
+guaranteed to halve. NDF2 takes one implicit stage per step and uses three
+past values. A step change requires handling the history before applying this
+equal-step formula. [TR-BDF2 was developed as a one-step method for circuit and semiconductor device simulation](https://doi.org/10.1016/0168-9274(95)00115-8).
+It computes a fresh intermediate point each step. At 100 steps per cycle in this
+example, NDF2 retains more amplitude and TR-BDF2 has less phase lag.
+See [Choose a method from the waveform](TRANSIENT_ANALYSIS.md#choose-a-method-from-the-waveform).
+
+<details>
+<summary>Reproduce the table with the Python 3 standard library</summary>
+
+Represent an LC oscillation by a complex number $u$ with $u'=i\omega u$ and $u(0)=1$.
+For $N$ equal steps per cycle, $z=i\omega h=2\pi i/N$. Start the history with the exact
+solution. After 100 cycles, report the magnitude as a percentage and the argument
+in degrees. The phase drift stays below half a cycle in these examples.
+
+```python
+from cmath import exp, phase
+from math import degrees, pi, sqrt
+
+for n in (100, 200):
+    z = 2j * pi / n
+    gain = (1 + (sqrt(2) - 1)*z) / (1 - (1 - 1/sqrt(2))*z)**2
+    formulas = {
+        "BE":      lambda a, b, c: a / (1 - z),
+        "TRAP":    lambda a, b, c: a * (1 + z/2) / (1 - z/2),
+        "GEAR2":   lambda a, b, c: (4*a - b) / (3 - 2*z),
+        "GEAR3":   lambda a, b, c: (18*a - 9*b + 2*c) / (11 - 6*z),
+        "TR_BDF2": lambda a, b, c: gain * a,
+        "NDF2":    lambda a, b, c: (15*a - 6*b + c) / (10 - 6*z),
+    }
+    for name, advance in formulas.items():
+        a, b, c = 1, exp(-z), exp(-2*z)
+        for _ in range(100 * n):
+            a, b, c = advance(a, b, c), a, b
+        print(n, name, 100 * abs(a), degrees(phase(a)))
+```
+
+</details>
 
 ## Estimate the error and decide on a step
 

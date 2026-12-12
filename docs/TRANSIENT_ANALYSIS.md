@@ -31,6 +31,7 @@ For a worked RC example, assemble its stamps, differentiate the equations and ca
 - [Initial conditions](#initial-conditions)
 - [Equations and companion models](#equations-and-companion-models)
 - [Integration methods](#integration-methods)
+  - [Choose a method from the waveform](#choose-a-method-from-the-waveform)
 - [One fixed step and convergence](#one-fixed-step-and-convergence)
 - [Adaptive stepping in the library](#adaptive-stepping-in-the-library)
 - [Check accuracy](#check-accuracy)
@@ -322,6 +323,46 @@ VDMOS, FinFET and MESFET through `device_utils::CapacitorHistory`, take the
 coefficients of each stage.
 Transmission lines keep their own clock at the time points, not at the
 first stage's time.
+
+### Choose a method from the waveform
+
+To compare methods on one circuit, start with fixed steps and change only `METHOD`.
+Then halve the step for each method. If `TMAX` limits the step, adjust it too so
+that the actual step halves.
+
+```spice
+.OPTIONS METHOD=tr_bdf2 ADAPTIVE_STEP=0
+```
+
+| What you see | Methods to compare | What to check |
+| --- | --- | --- |
+| Successive points alternate high and low after a switch changes state | The default `trap`, then `tr_bdf2` and `gear2` | A period that halves with the step suggests numerical ringing. The period of a physical resonance should settle to a fixed value as the step shrinks. |
+| An oscillator loses or gains amplitude | Start with `trap` and compare `gear2`, `gear3` and `tr_bdf2` | After the same number of cycles, check amplitude and the time of a zero crossing in the same direction separately. Damping by `be` can hide an instability. |
+| An A/D output changes unexpectedly | `trap` and `tr_bdf2` | Compare the committed pin voltages and the number and times of threshold crossings. Check that the steps resolve the waveform on both sides of a crossing. |
+
+**TR-BDF2 helps when you want to follow a slow signal after a fast transient has died away.**
+Both trapezoidal integration and TR-BDF2 are A-stable. TR-BDF2 is also L-stable,
+so it strongly damps modes that decay much faster than the step can resolve.
+In the [RC circuit with two time constants](SOLVER_ALGORITHMS.md#try-two-time-constants),
+switching from trapezoidal integration to TR-BDF2 brings the fast branch closer
+to zero at 200 µs, from −9.51 mV to −0.44 mV. The slow branch changes by only about 35 µV.
+To measure the fast discharge itself, shorten the step to resolve its time constant.
+[Amplitude and phase in an ideal LC circuit](SOLVER_ALGORITHMS.md#compare-amplitude-and-phase-in-an-ideal-lc-circuit)
+show a different tradeoff.
+
+**TR-BDF2 takes two stages within one step.** The second stage uses the starting point
+and the intermediate point found by the first stage. `gear2` needs the solution one step before
+the starting point. TR-BDF2 avoids that requirement at the cost of two Newton loops per step.
+To compare run times, choose the step for each method that gives the same accuracy
+in the voltage or crossing time of interest.
+
+A [mixed-signal session](MIXED_SIGNAL.md#when-an-input-changes-during-an-analog-step)
+uses fixed steps. A change in the D/A drive restarts integration, so even `tr_bdf2`
+takes the first step with BE. If the input changes every step, the session may keep
+using BE. Rollback still has to restore device state with a one-step method.
+In the CLI, [`ADAPTIVE_STEP=1`](#adaptive-stepping-in-the-library) lets automatic
+order control choose among BE, BDF2 and BDF3, so even with `METHOD=tr_bdf2`
+that path will not select TR-BDF2.
 
 ## One fixed step and convergence
 
