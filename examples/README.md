@@ -5,7 +5,7 @@
 Small netlists that show one feature each. Every one has an analytic
 solution, and CTest runs each one and compares the result with it, within
 the tolerance given for that example in the table
-(`tests/scripts/test_examples.py`, tests `example_*`). The program's values quoted below are from a run at commit
+(`tests/scripts/test_examples.py`, tests `example_*`). Unless labelled otherwise, the measurements are from
 `60c52d5` on 2026-12-06; CTest checks them against the analytic values, not these
 digits. Run the examples from the top of the source tree after
 [building](../docs/USER_MANUAL.md#build).
@@ -86,14 +86,21 @@ Without `UIC`, the operating point that starts the transient holds V(out)
 at 1 V and the transient releases it, as in SPICE, so the result is the
 same (CTest checks both).
 
-The exact value at 1 ms is e⁻¹ = 0.367879. Change `METHOD` on the
-`.OPTIONS` line to compare the methods:
+Change only `METHOD` on the `.OPTIONS` line. The example specifies `trap`.
+These measurements at `4959c20` use a fixed 10 µs step. The errors against
+the exact $e^{-1}$ V at 1 ms were calculated before rounding for display.
 
-| `METHOD` | Method | Order | V(out) at 1 ms |
-| --- | --- | --- | --- |
-| `trap` (default) | trapezoidal | 2 | 0.367895 |
-| `gear` | BDF2 | 2 | 0.367913 |
-| `euler` | backward Euler | 1 | 0.369711 |
+| `METHOD` | Formula | Nominal order | V(out) at 1 ms [V] | Absolute error [V] |
+| --- | --- | ---: | ---: | ---: |
+| `euler` | BE | 1 | 0.36971121 | 1.83177e-3 |
+| `trap` | TRAP | 2 | 0.36789468 | 1.52375e-5 |
+| `gear` | BDF2 | 2 | 0.36791326 | 3.38212e-5 |
+| `gear3` | BDF3 | 3 | 0.36790544 | 2.60034e-5 |
+| `ndf2` | NDF2 | 2 | 0.36790015 | 2.07137e-5 |
+| `tr_bdf2` | TR-BDF2 | 2 | 0.36789624 | 1.67985e-5 |
+
+The tolerances in the overview apply to the cases CTest checks for this example.
+Compare all six methods in the [step-halving study](../docs/TRANSIENT_ANALYSIS.md#reproducible-discharge-study).
 
 ## RC low-pass filter
 

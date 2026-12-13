@@ -4,10 +4,11 @@
 // tools/solver_guide_runs.cpp
 // The library runs that docs/SOLVER_ALGORITHMS.md quotes in "Measure cost and
 // accuracy on the same RC circuit": the RC charging example to 10 ms through
-// TransientSolver. Compare explicit GEAR2 and NDF2 at two fixed steps and with
+// TransientSolver. Compare the six named methods at two fixed steps and with
 // adaptive stepping. Keep automatic order selection as a separate reference.
 // The "time" lines give each adaptive run's accepted times for solver_figures.py.
 // Pass --timing for medians of solve() alone, with a fresh circuit per run.
+// --csv reports the same measurements for the cost plot, without the time grids.
 
 #include <spdlog/spdlog.h>
 
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iomanip>
 #include <iostream>
 #include <string_view>
@@ -56,12 +58,24 @@ struct Case {
 };
 
 constexpr Case kCases[] = {
+    {"be_1u", IntegrationMethod::BACKWARD_EULER, 1e-6, false},
+    {"trap_1u", IntegrationMethod::TRAPEZOIDAL, 1e-6, false},
     {"fixed_1u", IntegrationMethod::GEAR2, 1e-6, false},
+    {"gear3_1u", IntegrationMethod::GEAR3, 1e-6, false},
     {"ndf2_1u", IntegrationMethod::NDF2, 1e-6, false},
+    {"tr_bdf2_1u", IntegrationMethod::TR_BDF2, 1e-6, false},
+    {"be_15u", IntegrationMethod::BACKWARD_EULER, 15e-6, false},
+    {"trap_15u", IntegrationMethod::TRAPEZOIDAL, 15e-6, false},
     {"fixed_15u", IntegrationMethod::GEAR2, 15e-6, false},
+    {"gear3_15u", IntegrationMethod::GEAR3, 15e-6, false},
     {"ndf2_15u", IntegrationMethod::NDF2, 15e-6, false},
+    {"tr_bdf2_15u", IntegrationMethod::TR_BDF2, 15e-6, false},
+    {"be", IntegrationMethod::BACKWARD_EULER, 1e-6, true},
+    {"trap", IntegrationMethod::TRAPEZOIDAL, 1e-6, true},
     {"gear2", IntegrationMethod::GEAR2, 1e-6, true},
+    {"gear3", IntegrationMethod::GEAR3, 1e-6, true},
     {"ndf2", IntegrationMethod::NDF2, 1e-6, true},
+    {"tr_bdf2", IntegrationMethod::TR_BDF2, 1e-6, true},
     {"adaptive", IntegrationMethod::GEAR2, 1e-6, true, true},
 };
 
@@ -112,21 +126,34 @@ Real max_error(const Run& r) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc > 2 || (argc == 2 && std::string_view(argv[1]) != "--timing")) {
-        std::cerr << "Usage: solver_guide_runs [--timing]\n";
+    const std::string_view option = argc > 1 ? argv[1] : "";
+    const bool csv = option == "--csv";
+    if (argc > 2 || (argc == 2 && option != "--timing" && !csv)) {
+        std::cerr << "Usage: solver_guide_runs [--timing | --csv]\n";
         return 1;
     }
     spdlog::set_level(spdlog::level::off);
-    for (const auto& c : kCases) {
+    struct Summary {
+        std::size_t accepted;
+        std::uint64_t newton;
+        std::uint32_t rejects;
+        Real error_mv;
+    };
+    std::array<Summary, std::size(kCases)> stats{};
+    for (std::size_t i = 0; i < stats.size(); ++i) {
+        const auto& c = kCases[i];
         const Run r = run(c);
         if (r.result.status != ConvergenceStatus::SUCCESS || r.result.timepoints.empty()) {
             std::cerr << "solver_guide_runs: the run " << c.name << " failed\n";
             return 1;
         }
-        std::cout << "run " << c.name << " accepted=" << r.result.timepoints.size() - 1
-                  << " newton=" << r.result.stats.total_iterations
-                  << " rejects=" << r.result.stats.timestep_rejects
-                  << " max_error_mV=" << std::setprecision(6) << max_error(r) * 1e3 << "\n";
+        const auto& result = r.result;
+        stats[i] = {result.timepoints.size() - 1, result.stats.total_iterations,
+                    result.stats.timestep_rejects, max_error(r) * 1e3};
+        if (csv) continue;
+        std::cout << "run " << c.name << " accepted=" << stats[i].accepted
+                  << " newton=" << stats[i].newton << " rejects=" << stats[i].rejects
+                  << " max_error_mV=" << std::setprecision(6) << stats[i].error_mv << "\n";
         if (c.adaptive) {
             for (const auto& point : r.result.timepoints) {
                 std::cout << "time " << c.name << " " << std::setprecision(12) << point.time << "\n";
@@ -148,9 +175,19 @@ int main(int argc, char** argv) {
                 times[i][pass] = r.solve_ms;
             }
         }
+        if (csv) {
+            std::cout << "case,accepted,newton,rejects,max_error_mV,median_ms\n";
+        }
         for (std::size_t i = 0; i < times.size(); ++i) {
             std::sort(times[i].begin(), times[i].end());
-            std::cout << "median_ms " << kCases[i].name << " " << times[i][kRepeats / 2] << "\n";
+            const auto median = times[i][kRepeats / 2];
+            if (csv) {
+                const auto& row = stats[i];
+                std::cout << kCases[i].name << ',' << row.accepted << ',' << row.newton << ','
+                          << row.rejects << ',' << row.error_mv << ',' << median << '\n';
+            } else {
+                std::cout << "median_ms " << kCases[i].name << " " << median << "\n";
+            }
         }
     }
     return 0;

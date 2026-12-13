@@ -635,8 +635,8 @@ number and a fraction for a whole number give a warning and are ignored.
 | `VNTOL` | 1e-6 | voltage tolerance (DC and transient) |
 | `ITL1` | 100 | DC iteration limit |
 | `ITL2` | 0 (use `ITL1`) | iteration limit per DC sweep point |
-| `ITL4` | 20 | iteration limit per transient step |
-| `ITL5` | 100000 | limit on transient steps |
+| `ITL4` | 20 | Newton iteration limit per transient solve, applied separately to each TR-BDF2 stage and each error-estimation solve |
+| `ITL5` | 100000 | Limit on accepted transient steps, including those before `TSTART`. Internal stages and rejected trials do not count. |
 | `ITL6` | 0 (use `ITL1`) | iteration limit per source-stepping step |
 | `METHOD` | `auto` | `trap`/`trapezoidal`, `euler`/`be`/`bdf1`, `gear`/`gear2`/`bdf2`, `gear3`/`bdf3`, `ndf2`, `tr_bdf2`/`trbdf2`/`tr-bdf2`. Omitted or `auto` selects `trap` on fixed steps and automatic order on adaptive steps. |
 | `ADAPTIVE_STEP` | 0 | 1 chooses the step size from local truncation error up to `tmax`. A named method is used after [startup](TRANSIENT_ANALYSIS.md#integration-methods). |

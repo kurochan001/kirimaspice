@@ -7,11 +7,10 @@ point on a waveform. Adding a diode to the same circuit shows where the Jacobian
 iteration enter the calculation. The netlist examples, their voltages and the step and iteration
 counts were run again with kirimaspice at `60c52d5` on 2026-12-06 (macOS arm64, GCC 16.2.0) and
 gave the values of the earlier run at `3854fbd` (Linux x86-64, GCC 15.2.0).
-The step-halving experiment, the two-time-constant example and the
-[cost comparison](#measure-cost-and-accuracy-on-the-same-rc-circuit) were rerun with NDF2
-included at `76d648c` (Linux x86-64, GCC 14.2.0). Each figure is either computed from the formulas in the text or drawn from these
-runs; the paragraph under it says which. `tools/solver_figures.py` draws the figures other than
-the circuit and prints the numbers quoted from the same runs.
+The step-halving and two-time-constant examples include NDF2 and were measured at
+`76d648c` and checked at `4959c20`. The [cost comparison](#measure-cost-and-accuracy-on-the-same-rc-circuit)
+uses the library at `4959c20` and the measurement tool in this revision of the guide.
+`tools/solver_figures.py` draws all figures except the circuit from formulas or measured data.
 
 ## Contents
 
@@ -458,7 +457,7 @@ and compare `v(out)` there with the exact `1 − e⁻¹ = 0.632121 V`. Each colu
 | 25 µs | 4.55 mV | 94.4 µV | 212 µV | 160 µV | 129 µV | 104 µV |
 | 12.5 µs | 2.29 mV | 23.8 µV | 52.9 µV | 40.5 µV | 32.3 µV | 26.2 µV |
 | 6.25 µs | 1.15 mV | 5.97 µV | 13.2 µV | 10.2 µV | 8.10 µV | 6.58 µV |
-| 3.125 µs | 0.574 mV | 1.49 µV | 3.30 µV | 2.56 µV | 2.03 µV | 1.65 µV |
+| 3.125 µs | 0.574 mV | 1.49 µV | 3.30 µV | 2.55 µV | 2.03 µV | 1.65 µV |
 | Ratio of the last two rows | 2.00 | 3.99 | 4.00 | 3.99 | 4.00 | 3.99 |
 
 ![Above, the log-log slopes of error at 1 ms are 1 for BE and 2 for TRAP and GEAR2. Below, NDF2 has about 1.36 times the TRAP error at fine steps, less than either Gear method.](figures/solver-order.svg)
@@ -625,6 +624,10 @@ iterations of a kirimaspice run.
 | TR_BDF2 | 99.9427% | −5.75° | 99.9928% | −1.44° |
 | NDF2 | 99.9950% | −23.69° | 99.9998% | −5.92° |
 
+![Ideal LC after 100 cycles. GEAR3 amplifies with little phase error. NDF2 nearly preserves amplitude but lags in phase.](figures/solver-lc.svg)
+
+The left panel zooms in on 95–105% amplitude retention, with BE labelled
+numerically outside that range. The right panel shows phase error.
 Negative phase errors indicate lag. At 100 steps per cycle the trapezoidal rule
 preserves amplitude but lags by 11.84°. TR-BDF2 loses about 0.057% of the amplitude
 and lags by 5.75°. BDF3 gets the phase close yet adds about 4% to the amplitude.
@@ -640,10 +643,27 @@ y'_{n+1} \approx \frac{10y_{n+1}-15y_n+6y_{n-1}-y_{n-2}}{6h}.
 $$
 
 This adds the third backward difference divided by $6h$ to the BDF2 derivative.
-It retains A-stability and halves the leading coefficient of the local truncation
-error relative to BDF2. Neither the total waveform error nor the run time is
-guaranteed to halve. NDF2 takes one implicit stage per step and uses three
-past values.
+NDF2 is A-stable at constant step size and uses three past values and one implicit stage.
+**The leading coefficient that halves relative to BDF2 is that of the residual.**
+For a smooth ODE $y'=f(t,y)$, start one step from exact, equally spaced history.
+Let $R$ be the residual after substituting the exact solution and $\delta$ the
+computed endpoint minus the exact one.
+
+$$
+R=\sum_j \alpha_j y(t_{n+1-j})-h y'(t_{n+1}),\qquad
+\delta=y_{n+1}-y(t_{n+1}).
+$$
+
+Taylor expansion gives the following coefficients of $h^3 y^{(3)}(t_{n+1})$.
+For a bounded Jacobian of $f$, the leading term in $\delta$ comes from $-R/\alpha_0$.
+
+| Formula | Endpoint weight $\alpha_0$ | Residual $R$ | One-step solution error $\delta$ |
+| --- | ---: | ---: | ---: |
+| BDF2 | $3/2$ | $-1/3$ | $2/9$ |
+| NDF2 | $5/3$ | $-1/6$ | $1/10$ |
+
+The solution error coefficients therefore have ratio $(1/10)/(2/9)=9/20$.
+This ratio does not predict the total waveform error or run time of a circuit.
 
 For unequal steps kirimaspice uses the following extension. Let $D_2$ and $D_3$
 be the derivatives of the quadratic and cubic interpolants at the new endpoint
@@ -720,7 +740,7 @@ The absolute tolerance provides a scale near zero volts. The relative tolerance 
 grow with signal amplitude. The maximum runs over node voltages. There are two ways to obtain
 the voltage estimates.
 
-- **Compare integration formulas.** Solve from the same time and device history to the same
+- **Embedded comparison.** Solve from the same time and device history to the same
   endpoint with, for example, BE and BDF2. The `PHYSICAL` setting uses this voltage comparison.
   A named method at a BE step (including startup), or automatic selection capped at
   order 1, uses twice the normalized difference between BE and two half steps of BE.
@@ -728,9 +748,26 @@ the voltage estimates.
   use BE and give a voltage difference of zero.
 - **Predict and correct.** Extrapolate from accepted voltages and compare the prediction with
   the result of the implicit solve. With two stored points, the extrapolation scales the last
-  voltage change by the trial step divided by the previous step. Pure `PREDICTOR_CORRECTOR` also
-  uses the predicted solution as Newton's initial guess. While building its history it uses two
-  solves for comparison. `COMBINED` uses the larger of the available estimates.
+  voltage change by the trial step divided by the previous step. With two accepted endpoints
+  in the segment, `ERROR_EST=pc` (`PREDICTOR_CORRECTOR`) also uses the prediction as Newton's
+  initial guess and skips the reference solve. Until then it uses the embedded comparison.
+  The `combined` setting keeps the embedded comparison and takes the larger estimate
+  when prediction is available.
+
+**How many solves does one trial take?** Count one Newton loop per implicit stage.
+Each row assumes all stages converge. A retry counts as another trial.
+
+| Actual formula | Embedded reference | Stages including reference | Stages on fixed steps or with a usable `pc` prediction |
+| --- | --- | ---: | ---: |
+| BE for a named method (including startup) or auto with `MAXORD=1` | Two BE half steps | 3 | 1 |
+| BE in auto with `MAXORD` of 2 or more | One BE step | 2 | 1 |
+| TRAP, BDF2, NDF2 | One BE step | 2 | 1 |
+| BDF3 | One BDF2 step | 2 | 1 |
+| TR-BDF2 or SDIRK2 after an input change | One BE step | 3 | 2 |
+
+For example, adaptive TR-BDF2 with the default `physical` setting takes one BE
+reference stage plus two main stages. `ITL4` limits iterations separately in
+each stage. Only an accepted full step counts toward `ITL5`.
 
 Run the example separately with `METHOD=BE` and `METHOD=TRAP`. Both take the same BE step to 100
 µs. From that common history they reach 200 µs at `0.1735537 V` and `0.1774892 V` respectively.
@@ -741,8 +778,8 @@ two measured fixed-step runs to illustrate the decision.
 | Setting in `config.transient` | Default | Role |
 | --- | ---: | --- |
 | `use_adaptive_timestep` | `false` | Selects the adaptive path (`.OPTIONS ADAPTIVE_STEP=1`) |
-| `initial_step` | 1 ns; `TSTEP` after parsing a netlist | First trial step |
-| `max_step`, `min_step` | 1 µs, 10⁻¹⁵ s; `max_step` is `TMAX`, or `TSTEP` without it, after parsing | Bounds of the step |
+| `initial_step` | 1 ns; `TSTEP` after parsing a netlist | Requested first step, capped by `max_step` and device limits |
+| `max_step`, `min_step` | 1 µs, 10⁻¹⁵ s; `max_step` is `TMAX`, or `TSTEP` if omitted or zero, after parsing | Bounds of the step |
 | `lte_abstol`, `lte_reltol` | 1 µV, 10⁻³ | Scales of `E_V` |
 | `trtol` | 7 | A trial step is accepted when `E ≤ trtol` |
 | `chgtol` | 10⁻¹⁴ C | Scale of the devices' charge estimates |
@@ -809,35 +846,55 @@ waveform does not cause it to skip several grid points based on LTE. For example
 
 `.OPTIONS ADAPTIVE_STEP=1` in a netlist, or `config.transient.use_adaptive_timestep = true` in
 the C++ library, enables adaptive stepping.
-Set the starting step `initial_step` and the ceiling `max_step`. In a parsed netlist, omitting
-`TMAX` sets that ceiling to `TSTEP`, so allow a larger maximum to grow beyond the starting
-step. The line above sets a 1 µs start and a 100 µs ceiling.
+The initial step is the smaller of `initial_step` and `max_step`, subject to device
+limits. An omitted or zero `TMAX` sets the ceiling to `TSTEP`. To grow beyond
+`TSTEP`, give a larger `TMAX`. The example starts at 1 µs with a 100 µs ceiling.
 [Library configuration example](TRANSIENT_ANALYSIS.md#adaptive-stepping-in-the-library) ·
 [Parsing the time settings](../src/parser/netlist_parser.cpp)
 
 Where the waveform changes rapidly and the estimated error is large, the adaptive solver
 takes short steps. During smooth intervals it can increase the next step. Reaching the same
 stop time in fewer steps can save device stamps, numerical factorizations and Newton
-iterations. There is also work per trial. The default error estimator solves to the same
-endpoint with two integration formulas, and rejected trials consume time. A waveform with
+iterations. The default estimator also needs a reference solution.
+Rejected trials consume time as well. A waveform with
 persistent fast changes or a small step ceiling leaves less room for savings.
 
 ### Measure cost and accuracy on the same RC circuit
 
 Solve the original charging circuit (1 ms time constant, no diode) to 10 ms with the
-same C++ library. For explicit `GEAR2` and `NDF2` set `adaptive_order=false`. All adaptive
+same C++ library. All six named methods use `adaptive_order=false`. Adaptive
 runs start at 1 µs with a 100 µs ceiling and default tolerances. The last row lets the
 solver choose between BE and BDF2 with `adaptive_order=true` and `max_order=2`.
 
 | Method | Step | Accepted steps | Newton iterations | Max voltage error | Median solve time |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `GEAR2` | Fixed 1 µs | 10,000 | 10,692 | 0.00124 mV | 12.18 ms |
-| `NDF2` | Fixed 1 µs | 10,000 | 10,692 | 0.000730 mV | 11.59 ms |
-| `GEAR2` | Fixed 15 µs | 667 | 1,334 | 0.282 mV | 1.06 ms |
-| `NDF2` | Fixed 15 µs | 667 | 1,334 | 0.180 mV | 1.01 ms |
-| `GEAR2` | Adaptive | 151 | 608 | 0.327 mV | 0.63 ms |
-| `NDF2` | Adaptive | 151 | 606 | 0.156 mV | 0.64 ms |
-| Auto (BE / BDF2) | Adaptive | 156 | 624 | 0.295 mV | 0.65 ms |
+| `BE` | Fixed 1 µs | 10,000 | 10,692 | 0.184 mV | 14.36 ms |
+| `TRAP` | Fixed 1 µs | 10,000 | 10,692 | 0.000499 mV | 13.70 ms |
+| `GEAR2` | Fixed 1 µs | 10,000 | 10,692 | 0.00124 mV | 14.69 ms |
+| `GEAR3` | Fixed 1 µs | 10,000 | 10,692 | 0.000724 mV | 15.47 ms |
+| `NDF2` | Fixed 1 µs | 10,000 | 10,692 | 0.00073 mV | 14.74 ms |
+| `TR_BDF2` | Fixed 1 µs | 10,000 | 20,803 | 0.000499 mV | 26.54 ms |
+| `BE` | Fixed 15 µs | 667 | 1,334 | 2.75 mV | 1.21 ms |
+| `TRAP` | Fixed 15 µs | 667 | 1,334 | 0.136 mV | 1.22 ms |
+| `GEAR2` | Fixed 15 µs | 667 | 1,334 | 0.282 mV | 1.25 ms |
+| `GEAR3` | Fixed 15 µs | 667 | 1,334 | 0.179 mV | 1.33 ms |
+| `NDF2` | Fixed 15 µs | 667 | 1,334 | 0.18 mV | 1.25 ms |
+| `TR_BDF2` | Fixed 15 µs | 667 | 2,666 | 0.136 mV | 2.31 ms |
+| `BE` | Adaptive | 150 | 900 | 7.25 mV | 1.04 ms |
+| `TRAP` | Adaptive | 150 | 602 | 0.0967 mV | 0.77 ms |
+| `GEAR2` | Adaptive | 151 | 608 | 0.327 mV | 0.77 ms |
+| `GEAR3` | Adaptive | 126 | 506 | 0.633 mV | 0.69 ms |
+| `NDF2` | Adaptive | 151 | 606 | 0.156 mV | 0.82 ms |
+| `TR_BDF2` | Adaptive | 150 | 900 | 0.135 mV | 1.03 ms |
+| Auto (BE / BDF2) | Adaptive | 156 | 624 | 0.295 mV | 0.82 ms |
+
+![RC charging cost and error for six methods. Adaptive GEAR2 and NDF2 take the same step count, with lower error for NDF2.](figures/solver-cost.svg)
+
+Both axes are logarithmic. Points farther left take less time, and lower
+points have smaller maximum voltage errors. The cross in each panel marks
+the same automatic-order run. Adaptive GEAR3 takes just 126 steps but has
+about four times the error of adaptive NDF2. The next plot isolates the
+step sequences for GEAR2, NDF2 and automatic order.
 
 ![Step length over 10 ms. GEAR2 and NDF2 nearly overlap and take 151 steps each. Automatic order takes 156. All three reach the 100 µs ceiling at about 2 ms.](figures/solver-adaptive-steps.svg)
 
@@ -848,12 +905,31 @@ Each took a shorter final step to reach the stop time.
 For each run, linearly interpolate `v(out)` onto the same 1 µs grid and take the largest
 absolute difference from the exact `1 − exp(−t/(1 ms))` V. With adaptive stepping on
 this circuit, GEAR2 and NDF2 took the same number of steps. The maximum NDF2 error was
-about 48 % of the GEAR2 error. Solve times were similar and depend on the circuit and host.
+about 48 % of the GEAR2 error. These measurements include interpolation
+error. Times depend on host load and the relative costs may change on another circuit.
 
-Each run at `76d648c` (Linux x86-64, GCC 14.2.0, Release) used a fresh circuit and solver
-with logging off. Only `solve()` was timed. The table gives the medians of 21 runs per
-setting, rotating the order after one warm-up per setting. Run
-`build/tests/solver_guide_runs --timing` to repeat the measurements.
+**Measurement procedure**
+
+Each run used the library at `4959c20` (Linux x86-64,
+GCC 14.2.0, Release), a fresh circuit and solver, and logging off. We timed only
+`solve()` and report the median of 21 runs per setting, rotating the order
+after one warm-up per setting. Another build was running during timing.
+
+`4959c20` introduced `--timing`. To reproduce all 19 cases with `--csv`,
+build the [measurement tool](../tools/solver_guide_runs.cpp) from the same
+revision as this guide.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON
+cmake --build build --target kirimaspice solver_guide_runs
+build/tests/solver_guide_runs --csv > build/solver-cost.csv
+python3 tools/solver_figures.py --timings build/solver-cost.csv --out build/figures
+```
+
+Omit `--timings` to draw the scatter plot from the [published CSV](benchmarks/data/solver-cost.csv).
+In that file `fixed_1u` and `fixed_15u` denote GEAR2, and `adaptive` denotes
+automatic order. Running the tool with `--timing` also prints the accepted times
+for the adaptive cases.
 
 ## Solve the same circuit in DC and AC
 
@@ -864,7 +940,7 @@ element writes, and how many systems are solved.
 | --- | --- | --- | --- | --- |
 | Operating point (`.OP`) | Nothing: an open circuit | A conductance of 10⁶ S | Nonlinear, real | One Newton loop |
 | DC sweep (`.DC`) | Nothing | A conductance of 10⁶ S | Nonlinear, real | One Newton loop per source value, each from the initial guess |
-| Transient (`.TRAN`) | Its companion model | Its companion model | Nonlinear, real | One Newton loop per step, two for TR-BDF2 |
+| Transient (`.TRAN`) | Its companion model | Its companion model | Nonlinear, real | One Newton loop per stage. A regular fixed step takes one stage, TR-BDF2 takes two. Count error estimation and retries separately. |
 | AC (`.AC`) | `jωC` | `1/(jωL)` | Linear, complex | One per frequency |
 | Transfer function (`.TF`) | Zero, as `ω = 0` | A conductance of 10⁶ S | Linear | Two: a unit source at the input, then 1 A into the output |
 | Sensitivity (`.SENS`) | Zero, as `ω = 0` | A conductance of 10⁶ S | Linear | One per parameter, with the change of its device's equations as the source |

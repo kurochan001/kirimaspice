@@ -11,24 +11,26 @@
 Three kinds of figure:
 
   from formulas    solver-newton, solver-newton-convergence, solver-junction-limit,
-                   solver-stability-regions, solver-damping
+                   solver-stability-regions, solver-damping, solver-lc
   from runs        solver-order and solver-ringing run the program
                    (--kirimaspice, build/kirimaspice by default);
                    solver-adaptive-steps runs the library through
                    tools/solver_guide_runs.cpp (--runs-tool,
                    build/tests/solver_guide_runs by default)
+                   solver-cost reads the recorded medians and errors (--timings)
   diagrams         solver-flow, solver-stamps, solver-companion, solver-stencils
 
 The numbers that the document quotes from the same data are printed on
 standard output. Only the Python standard library is needed.
 
-The series colours passed the checks of a palette validator on a white
+The original series colours passed the checks of a palette validator on a white
 surface (lightness, chroma, separation under colour-vision deficiency,
 contrast): #1b64be, #a44919, #00856f, #7a4fd0, in this order.
 """
 
 import argparse
 import cmath
+import csv
 import math
 import random
 import subprocess
@@ -548,6 +550,106 @@ def stability_regions(out, facts):
     s.save(out / "solver-stability-regions.svg")
 
 
+def lc_response(name, steps):
+    """Exact starting history for u' = i omega u. Return amplitude in % and phase in degrees."""
+    z = 2j * math.pi / steps
+    count = 100 * steps
+    if name in MULTISTEP:
+        coeff = MULTISTEP[name]
+        history = [cmath.exp(-j * z) for j in range(len(coeff) - 1)]
+        for _ in range(count):
+            value = -sum(a * u for a, u in zip(coeff[1:], history)) / (coeff[0] - z)
+            history = [value] + history[:-1]
+        end = history[0]
+    else:
+        factor = {"BE": factor_be, "TRAP": factor_trap, "TR_BDF2": factor_trbdf2}[name]
+        end = factor(z) ** count
+    return 100 * abs(end), math.degrees(cmath.phase(end))
+
+
+def lc_comparison(out, facts):
+    s = Svg(740, 372, "Ideal LC response after 100 cycles",
+            "At 100 and 200 steps per cycle BE loses almost all amplitude. GEAR3 amplifies "
+            "the oscillation. TR-BDF2 has less phase lag than TRAP and NDF2.")
+    s.text(18, 28, "Ideal LC after 100 cycles", size=17, weight="bold")
+    for i, (steps, color) in enumerate([(100, C_BE), (200, C_TRAP)]):
+        s.dot(427 + i * 154, 23, color, r=5, hollow=bool(i))
+        s.text(439 + i * 154, 28, f"{steps} steps/cycle")
+    names = ("BE", "TRAP", "GEAR2", "GEAR3", "NDF2", "TR_BDF2")
+    for i, name in enumerate(names):
+        y = 93 + i * 43
+        if i % 2 == 0:
+            s.rect(12, y - 21, 716, 42, fill="#f4f7fa", rx=4)
+        s.text(21, y + 5, name.replace("_", "-"), weight="bold")
+    for x, title, start, step, unit in [(108, "Amplitude retained", 95, 2.5, "%"),
+                                        (446, "Phase error", -50, 12.5, "°")]:
+        s.text(x + 132, 60, title, anchor="middle", weight="bold")
+        for i in range(5):
+            tick = start + i * step
+            xx = x + 66 * i
+            s.line(xx, 72, xx, 330, stroke=RULE if tick in (0, 100) else GRID)
+            s.text(xx, 351, minus(f"{tick:g}") + unit, anchor="middle", fill=MUTED, size=12)
+    for i, name in enumerate(names):
+        for j, (steps, color) in enumerate([(100, C_BE), (200, C_TRAP)]):
+            amplitude, phase = lc_response(name, steps)
+            facts.append(f"solver-lc: {name} {steps} steps/cycle {amplitude:.9g}% {phase:.5f} degrees")
+            y = 86 + 43 * i + 14 * j
+            if amplitude < 95:
+                s.rect(116, y - 6, 82, 13, fill="#f4f7fa")
+                s.text(122, y + 4, f"{amplitude:.4g}%", size=12, fill=color)
+            else:
+                s.dot(108 + (amplitude - 95) * 26.4, y, color, r=5, hollow=bool(j))
+            s.dot(710 + phase * 5.28, y, color, r=5, hollow=bool(j))
+    s.save(out / "solver-lc.svg")
+
+
+
+def cost_accuracy(out, source):
+    """Same log scales in each panel. Keep the published plot independent of host timing."""
+    with source.open(encoding="utf-8", newline="") as data:
+        rows = {row["case"]: (float(row["median_ms"]), float(row["max_error_mV"]))
+                for row in csv.DictReader(data)}
+    s = Svg(740, 502, "RC charging: solve time and maximum voltage error",
+            "Time increases to the right and error increases upward. The three step settings "
+            "for each named method share the same axes. The cross marks automatic order 1–2.")
+    s.text(20, 28, "RC charging over 10 ms", size=17, weight="bold")
+    s.text(718, 27, "Lower left is faster and more accurate", fill=MUTED, anchor="end")
+    s.dot(88, 53, C_BE, r=5)
+    s.text(101, 58, "Fixed 1 µs")
+    s.rect(230, 48, 10, 10, C_TRAP)
+    s.text(249, 58, "Fixed 15 µs")
+    s.dot(404, 53, C_TRB, r=5, hollow=True)
+    s.text(417, 58, "Adaptive")
+    s.text(552, 59, "×", size=20, fill=C_GEAR, weight="bold")
+    s.text(573, 58, "Auto (orders 1–2)")
+    s.text(18, 275, "Max error [mV]", anchor="middle", rot=-90)
+    s.text(389, 486, "Median solve time [ms]", anchor="middle")
+    xmin = min(0.4, min(t for t, _ in rows.values()) / 1.2)
+    xmax = max(40, max(t for t, _ in rows.values()) * 1.2)
+    xt = [(10**e, f"{10**e:g}") for e in range(math.ceil(math.log10(xmin)), math.floor(math.log10(xmax)) + 1)]
+    ymin = min(0.00025, min(err for _, err in rows.values()) / 1.5)
+    ymax = max(15, max(err for _, err in rows.values()) * 1.5)
+    yt = [(10**e, f"{10**e:g}") for e in range(math.ceil(math.log10(ymin)), math.floor(math.log10(ymax)) + 1)]
+    for i, key in enumerate(("be", "trap", "gear2", "gear3", "ndf2", "tr_bdf2")):
+        x, y = 86 + (i % 3) * 222, 103 + (i // 3) * 203
+        s.text(x + 92, y - 12, key.upper().replace("_", "-"), weight="bold", anchor="middle")
+        p = Plot(s, x, y, 184, 134, (xmin, xmax), (ymin, ymax), xlog=True, ylog=True)
+        p.frame(xt, [(v, label if i % 3 == 0 else "") for v, label in yt], xgrid=True)
+        # The original helper called its two fixed GEAR2 cases fixed_1u and fixed_15u.
+        fixed = "fixed" if key == "gear2" else key
+        t, err = rows["adaptive"]
+        xx, yy = p.X(t), p.Y(err)
+        for sign in (-1, 1):
+            s.line(xx - 5, yy - sign * 5, xx + 5, yy + sign * 5, C_GEAR, width=2)
+        p.dots([rows[fixed + "_1u"]], C_BE, r=5)
+        t, err = rows[fixed + "_15u"]
+        s.rect(p.X(t) - 5, p.Y(err) - 5, 10, 10, C_TRAP)
+        t, err = rows[key]
+        s.add(f'<circle cx="{f(p.X(t))}" cy="{f(p.Y(err))}" r="6" fill="none" stroke="{C_TRB}" stroke-width="2"/>')
+    s.save(out / "solver-cost.svg")
+
+
+
 # ---------------------------------------------------------------------- figures from runs
 
 RC_EXAMPLE = ("RC charging from an initial voltage\nV1 in 0 1\nR1 in out 1k\nC1 out 0 1u\n"
@@ -572,7 +674,7 @@ def observed_order(out, facts, session):
             if abs(time[k] - stop) > 1e-12:
                 raise SystemExit(f"solver_figures: {method} at {n} steps has no point at 1 ms")
             errors[method].append(abs(v[k] - exact))
-        facts.append(f"solver-order: {method:8s}" + " ".join(f"{e:.3e}" for e in errors[method])
+        facts.append(f"solver-order: {method:8s}" + " ".join(f"{e:.7e}" for e in errors[method])
                      + f"  ratio of the last two {errors[method][-2] / errors[method][-1]:.2f}")
     s = Svg(670, 590, "Error at 1 ms against the step length",
             "Log-log plot for the RC example. Halving the step halves the error of backward Euler and "
@@ -660,7 +762,8 @@ def adaptive_steps(out, facts, runs_tool):
             facts.append("solver-adaptive-steps: " + line)
         elif line.startswith("time "):
             _, key, time = line.split()
-            times[key].append(float(time))
+            if key in times:
+                times[key].append(float(time))
     s = Svg(680, 330, "Step length chosen by the adaptive path on the RC example",
             "The step lengths of GEAR2 and NDF2 nearly coincide. Each takes 151 steps, compared with "
             "156 for automatic order up to two. All three reach the 100 microsecond ceiling.")
@@ -923,6 +1026,8 @@ def main() -> int:
                     help="the program, for solver-order and solver-ringing")
     ap.add_argument("--runs-tool", type=Path, default=ROOT / "build" / "tests" / "solver_guide_runs",
                     help="the build of tools/solver_guide_runs.cpp, for solver-adaptive-steps")
+    ap.add_argument("--timings", type=Path, default=ROOT / "docs" / "benchmarks" / "data" / "solver-cost.csv",
+                    help="measurements from solver_guide_runs --csv, for solver-cost")
     ap.add_argument("--skip-runs", action="store_true", help="leave out the figures that need a run")
     args = ap.parse_args()
     out = args.out
@@ -938,7 +1043,9 @@ def main() -> int:
     stamps(out)
     companion(out)
     stencils(out)
-    written = 9
+    lc_comparison(out, facts)
+    cost_accuracy(out, args.timings)
+    written = 11
     if not args.skip_runs:
         for path, option in ((args.kirimaspice, "--kirimaspice"), (args.runs_tool, "--runs-tool")):
             if not path.exists():

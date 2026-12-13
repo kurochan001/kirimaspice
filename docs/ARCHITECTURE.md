@@ -2,7 +2,8 @@
 
 [日本語](ARCHITECTURE.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-06** for commit `60c52d5`. This document describes how
+**Reviewed 2026-12-06** at `60c52d5`. The integration methods reflect `4959c20`.
+This document describes how
 kirimaspice is built: the parts of the library, the path a netlist takes
 through them, and the places where the design is not yet as intended. It
 was written by reading the code; what was also run says so. Places are
@@ -430,14 +431,13 @@ steps in time.
   10¹⁰ S each), which the transient then releases.
 - **Methods** (`IntegrationMethod`): backward Euler, trapezoidal (the
   default), BDF2 (`gear`, `gear2`, `bdf2`), BDF3 (`gear3`, `bdf3`), NDF2, and
-  TR-BDF2, chosen with `.OPTIONS METHOD=`. Each device's
-  `stamp_transient` writes the companion model of the method, which
-  `device_utils::capacitor_companion` holds for all of them. The
-  capacitor takes it, the inductor and the mutual inductance take its
+  TR-BDF2, chosen with `.OPTIONS METHOD=`. Each device implements its
+  discretization in `stamp_transient`, subject to [model limits](TRANSIENT_ANALYSIS.md#device-model-limits).
+  The capacitor uses `device_utils::capacitor_companion`. The inductor and mutual inductance take its
   dual (`device_utils::inductor_companion`, with the current and the
-  voltage exchanged), the diode, BJT, BSIM3, BSIM4 and IGBT integrate
-  their capacitances through it, and the JFET, SiC MOSFET, GaN HEMT,
-  VDMOS, FinFET and MESFET through `device_utils::CapacitorHistory`, which
+  voltage exchanged). Diodes, BJTs, BSIM3, BSIM4 and IGBTs use the capacitor
+  helper for capacitances. JFETs, SiC MOSFETs, GaN HEMTs,
+  VDMOS, FinFETs and MESFETs use `device_utils::CapacitorHistory`, which
   keeps the history it needs. BSIM4 also uses the shared integration rule
   for its `CAPMOD=2` terminal charges, saving the accepted charges and
   currents so they can be restored after a rejected step.

@@ -2,7 +2,8 @@
 
 [日本語](FAQ.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-06** for commit `60c52d5`. These answers describe what
+**Reviewed 2026-12-06** at `60c52d5`. The integration methods reflect `4959c20`.
+These answers describe what
 kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 [Reference Manual](REFERENCE_MANUAL.md) give the details,
 [KNOWN_ISSUES](../KNOWN_ISSUES.md) the known problems, and the
@@ -122,20 +123,31 @@ charge at 1 ms (0.632105 V against 0.632121 V for an ideal step).
 
 ### Which integration method should I use?
 
-The default, `trap`, is second order. On an RC discharge from 1 V
-([rc_discharge.sp](../examples/rc_discharge.sp): `.IC V(out)=1` and
-`.TRAN 10u 1m UIC`, RC = 1 ms) the value at 1 ms was:
+Start with the fixed-step default `trap` (trapezoidal). If successive samples
+alternate high and low after switching, compare `tr_bdf2` and `gear`.
+For an oscillator check amplitude and phase separately. See
+[choosing a method from the waveform](TRANSIENT_ANALYSIS.md#choose-a-method-from-the-waveform).
 
-| `METHOD` | Method | Order | V(out) at 1 ms | Error |
-| --- | --- | --- | --- | --- |
-| (exact) | e⁻¹ | | 0.367879 | |
-| `trap` (default) | trapezoidal | 2 | 0.367895 | 1.6·10⁻⁵ |
-| `gear` | BDF2 | 2 | 0.367913 | 3.4·10⁻⁵ |
-| `euler` | backward Euler | 1 | 0.369711 | 1.8·10⁻³ |
+Change only `.OPTIONS METHOD=<name>` in the [RC discharge](../examples/rc_discharge.sp).
+With 1 V initially, a 1 ms time constant and a fixed 10 µs step, the exact voltage
+at 1 ms is $e^{-1}$ V.
 
-Set the method with `.OPTIONS METHOD=<name>`
-([examples](../examples/README.md#rc-discharge-and-the-integration-methods)). Every device
-integrates its capacitances by the method chosen.
+| `METHOD` | Formula | Nominal order | V(out) at 1 ms [V] | Absolute error [V] |
+| --- | --- | ---: | ---: | ---: |
+| `euler` | BE | 1 | 0.36971121 | 1.83177e-3 |
+| `trap` | TRAP | 2 | 0.36789468 | 1.52375e-5 |
+| `gear` | BDF2 | 2 | 0.36791326 | 3.38212e-5 |
+| `gear3` | BDF3 | 3 | 0.36790544 | 2.60034e-5 |
+| `ndf2` | NDF2 | 2 | 0.36790015 | 2.07137e-5 |
+| `tr_bdf2` | TR-BDF2 | 2 | 0.36789624 | 1.67985e-5 |
+
+With `ADAPTIVE_STEP=1` a named method still applies after startup. Omitting
+`METHOD` or setting it to `auto` on this path selects among BE, BDF2 and BDF3
+up to `MAXORD`.
+
+Capacitance handling depends on the [device model](TRANSIENT_ANALYSIS.md#device-model-limits).
+Level-1 MOSFET overlap capacitances supplied via the API always use BE.
+Level-3 MOSFETs contribute no internal capacitance in transient analysis.
 
 ### Is the time step adaptive?
 

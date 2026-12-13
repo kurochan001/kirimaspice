@@ -2,7 +2,8 @@
 
 [English](ARCHITECTURE.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-06 更新**、コミット `60c52d5` に合わせています。この文書は、kirimaspice の作りを説明します。
+**2026-12-06 に全体を確認**。基準は `60c52d5` です。積分法の説明は `4959c20` に合わせて更新しました。
+この文書は、kirimaspice の作りを説明します。
 ライブラリの部品、ネットリストがそれらを通る道筋、設計がまだ意図どおりになっていない箇所です。コードを
 読んで書きました。実行しても確かめたものは、そう書いています。場所は行番号ではなく、ファイルと関数で
 示します。コードに手を入れるときは [DEVELOPMENT](DEVELOPMENT.ja.md) を、用語は[用語集](GLOSSARY.ja.md)を
@@ -340,9 +341,9 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   ノードをその値に固定して解き（`DCSolver::hold_node_voltages`。それぞれ 10¹⁰ S のコンダクタンス）、
   過渡解析ではそれを外します。
 - **方法**（`IntegrationMethod`）。後退オイラー法、台形則（既定）、BDF2（`gear`、`gear2`、`bdf2`）、
-  BDF3（`gear3`、`bdf3`）、NDF2、TR-BDF2 で、`.OPTIONS METHOD=` で選びます。各デバイスの `stamp_transient` が、
-  その方法のコンパニオンモデルを書きます。その式は、どのデバイスの分も
-  `device_utils::capacitor_companion` にあります。キャパシタはそれを使い、インダクタと相互インダクタンスは、
+  BDF3（`gear3`、`bdf3`）、NDF2、TR-BDF2 で、`.OPTIONS METHOD=` で選びます。
+  各デバイスの `stamp_transient` が離散化を実装します。[モデルごとの制約](TRANSIENT_ANALYSIS.ja.md#デバイスモデルの制約)があります。
+  キャパシタは `device_utils::capacitor_companion` を使い、インダクタと相互インダクタンスは、
   その双対（電流と電圧を入れ替えた `device_utils::inductor_companion`）を使います。ダイオード、BJT、BSIM3、
   BSIM4、IGBT は容量を `device_utils::capacitor_companion` を通して積分し、JFET、SiC MOSFET、GaN HEMT、
   VDMOS、FinFET、MESFET は、必要な履歴を持つ `device_utils::CapacitorHistory` を通して積分します。BSIM4 の `CAPMOD=2` は

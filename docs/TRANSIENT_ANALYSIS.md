@@ -9,7 +9,8 @@ examples, the time-boundary probes, the discharge and ramp studies, the
 diode probe, the ngspice-47 pulse comparison, the adaptive API example
 and the targeted test selection were run again on that build and give
 the numbers below; a number given with another commit was measured at
-that commit. This is a description of the
+that commit. The integration methods, step control and device limits reflect `4959c20`.
+This is a description of the
 implementation and its measured behaviour, not a new specification.
 Examples and measurements below use kirimaspice unless stated otherwise.
 The diagrams describe this implementation; they are not copied from a
@@ -101,10 +102,10 @@ are in seconds; `10u` is 10 microseconds and `1m` is 1 millisecond.
 
 | Field | Current CLI behaviour |
 | --- | --- |
-| `TSTEP` | Nominal integration step, not just the output interval |
+| `TSTEP` | Nominal grid spacing for fixed steps, requested initial size for adaptive steps |
 | `TSTOP` | Last simulated time; the final step is shortened to land on it |
 | `TSTART` | Retain points starting here, after simulating from zero; default 0 |
-| `TMAX` | The step is `TSTEP` or `TMAX`, whichever is shorter; a `TMAX` of 0 counts as not given |
+| `TMAX` | Step ceiling. An omitted or zero value defaults to `TSTEP`. |
 | `UIC` | For a dynamic circuit, initialize from `.IC` and zeros instead of solving DC |
 
 By default the CLI uses `run_fixed_timestepping`. It reduces a step when
@@ -113,14 +114,18 @@ Newton iteration fails, but does not estimate LTE to control that step.
 
 | Behaviour | Fixed (default) | Adaptive (`ADAPTIVE_STEP=1`, or `use_adaptive_timestep=true` in C++) |
 | --- | --- | --- |
-| Ordinary step size | `TSTEP` | Adapted from `config.transient.initial_step` |
+| CLI starting step | `min(TSTEP, TMAX)` | `min(TSTEP, TMAX)` |
 | Shorter steps on nonlinear failure | Yes | Yes |
 | LTE acceptance/rejection | No | Yes |
-| Maximum step setting | The step is at most `TMAX` | Used by the step controller |
+| Subsequent steps | Aim for the same grid | May grow up to `TMAX` |
 | Steps onto source breakpoints | Yes | Yes |
 | Automatic integration order | No | Only with `METHOD` omitted or `METHOD=auto` (`adaptive_order=true` in C++) |
 
-Three measured examples make the timing rules concrete:
+For example, `.tran 1u 10m 0 100u` gives a fixed grid of 1 µs or an adaptive
+start of 1 µs with a 100 µs ceiling. Both paths also limit the starting
+step and ceiling to device bounds such as transmission-line delays.
+
+These three measurements use fixed steps.
 
 | Directive | Retained times, without convergence retries |
 | --- | --- |
@@ -128,12 +133,13 @@ Three measured examples make the timing rules concrete:
 | `.tran 10u 1m 205u` | 205, 210, 220, ..., 990, 1000 microseconds; 81 points |
 | `.tran 10u 1m 0 2u` | 0, 2, ..., 1000 microseconds; 501 points |
 
-`TSTART` is an actual step boundary: the solver first ends a segment
-there, then continues. A non-grid `TSTART` therefore adds one point and
-can change the numerical result slightly, rather than merely hiding some
-rows; the other points stay on the grid. A source breakpoint closer to
-`TSTART` or `TSTOP` than the loop can step (10<sup>−5</sup> of `TSTEP`)
-merges into that end, so both ends keep their points.
+`TSTART` is a step boundary. On a fixed grid an off-grid `TSTART` adds a
+point before the solver returns to the grid. With adaptive stepping, error
+estimates determine subsequent points. Splitting the interval can slightly
+change the result on either path. A source breakpoint merges into `TSTART` or `TSTOP` if its distance from
+that boundary is at most $10^{-5}$ times the reference step. The CLI
+uses the fixed grid spacing or the adaptive ceiling as the reference step,
+after applying device limits.
 Discarding the earlier points happens after successful time stepping;
 partial results returned after a library failure may still contain them.
 
@@ -299,14 +305,40 @@ With `METHOD` omitted or `METHOD=auto`, fixed steps use trapezoidal integration
 and adaptive steps select BE, BDF2 or BDF3 up to `MAXORD`. To reproduce the
 old automatic selection in a deck that names a method, use `METHOD=auto`.
 
-| `METHOD` names | Method | Nominal order | Startup at time zero |
-| --- | --- | --- | --- |
-| `euler`, `be`, `bdf1` | Backward Euler (BE) | 1 | BE throughout |
-| `trap`, `trapezoidal` | Trapezoidal rule (default) | 2 | First step BE |
-| `gear`, `gear2`, `bdf2` | BDF2 | 2 | First two steps BE |
-| `gear3`, `bdf3` | BDF3 | 3 | First step BE, next two BDF2 |
-| `ndf2` | NDF2 | 2 | First step BE, next two BDF2 |
-| `tr_bdf2`, `trbdf2`, `tr-bdf2` | TR-BDF2 | 2 | First step BE |
+```mermaid
+flowchart TD
+    A{"METHOD?"} -->|auto or omitted| B{"ADAPTIVE_STEP"}
+    A -->|Named formula| C{"ADAPTIVE_STEP"}
+    B -->|0| D["Fixed step, TRAP"]
+    B -->|1| E["Adaptive, auto up to MAXORD"]
+    C -->|0| F["Fixed step, named formula"]
+    C -->|1| G["Adaptive, named formula"]
+```
+
+| `METHOD` names | Formula | Nominal order | Implicit stages | Constant-step stability |
+| --- | --- | ---: | ---: | --- |
+| `euler`, `be`, `bdf1` | Backward Euler (BE) | 1 | 1 | L-stable |
+| `trap`, `trapezoidal` | Trapezoidal (TRAP) | 2 | 1 | A-stable |
+| `gear`, `gear2`, `bdf2` | BDF2 | 2 | 1 | A-stable |
+| `gear3`, `bdf3` | BDF3 | 3 | 1 | A(α)-stable, half-angle about 86° |
+| `ndf2` | NDF2 | 2 | 1 | A-stable |
+| `tr_bdf2`, `trbdf2`, `tr-bdf2` | TR-BDF2 | 2 | 2 | L-stable |
+
+Stage counts refer to the formula itself. L-stability implies A-stability.
+See the [stability regions](SOLVER_ALGORITHMS.md#stiffness-and-numerical-stability).
+
+**Startup and restart** count accepted steps. The table assumes no retries
+or further breakpoints. A source breakpoint resets the history. Crossing
+`TSTART` alone leaves it intact.
+
+| Selection | Step 1 from time zero | Step 1 after a breakpoint | Step 2 | Step 3 | Step 4 onward |
+| --- | --- | --- | --- | --- | --- |
+| BE | BE | BE | BE | BE | BE |
+| TRAP | BE | BE | TRAP | TRAP | TRAP |
+| BDF2 | BE | BE | BE | BDF2 | BDF2 |
+| BDF3 | BE | BE | BDF2 | BDF2 | BDF3 |
+| NDF2 | BE | BE | BDF2 | BDF2 | NDF2 |
+| TR-BDF2 | BE | SDIRK2 | TR-BDF2 | TR-BDF2 | TR-BDF2 |
 
 BE is dissipative and can suppress real ringing. Trapezoidal integration
 has less numerical damping but can produce alternating numerical ringing
@@ -348,6 +380,8 @@ that the actual step halves.
 | An A/D output changes unexpectedly | `trap` and `tr_bdf2` | Compare the committed pin voltages and the number and times of threshold crossings. Check that the steps resolve the waveform on both sides of a crossing. |
 
 ### Where TR-BDF2 helps
+
+This comparison covers the four second-order methods.
 
 | Property | TRAP | Gear2 | NDF2 | TR-BDF2 |
 | --- | :---: | :---: | :---: | :---: |
@@ -524,21 +558,25 @@ At `60c52d5` in the discharge example above, fixed-order
 adaptive GEAR2 reached 1 ms with 0.367868 V (analytic value 0.367879 V).
 
 ```mermaid
-flowchart LR
-    A["Trial step and order"] --> B["Low/high-order solves<br/>or predictor/corrector"]
-    B --> C["Normalized voltage difference<br/>plus supported physical LTE after warmup"]
-    C --> D{"LTE <= TRTOL?"}
-    D -->|yes| E["Accept high-order solution<br/>advance by accepted step"]
-    E --> F["Propose next step and order"]
+flowchart TD
+    A["Trial step and formula"] --> B["Embedded comparison, predictor-corrector or both"]
+    B --> C["Normalize voltage error and include supported physical LTE after warmup"]
+    C --> D{"LTE ≤ TRTOL?"}
+    D -->|yes| E["Accept the full-step solution and advance time"]
+    E --> F["Propose next step and update order if automatic"]
     F --> A
-    D -->|no| G["Restore device states<br/>reduce step and retry"]
+    D -->|no| G["Restore device states and reduce step"]
     G --> A
 ```
 
-The default `ErrorEstimation::PHYSICAL` uses an embedded low/high-order
-voltage comparison during startup. `PREDICTOR_CORRECTOR` compares an
-extrapolated solution with the corrected one; it also uses embedded solves
-while building history. `COMBINED` takes the larger available estimate.
+The default `ERROR_EST=physical` compares a reference solution with the
+full-step solution (embedded comparison). The `pc` setting uses this
+comparison until two accepted endpoints are available in this segment,
+then compares the prediction with the corrected solution. The `combined`
+setting keeps the embedded comparison and takes the larger estimate when
+prediction is possible. This choice affects the
+[solve count per trial](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step).
+
 For a named method taking a BE step, including startup, or for `MAXORD=1`
 in automatic mode, the embedded estimate compares a full BE step with two
 half steps. It doubles the normalized difference and keeps the full step
@@ -588,8 +626,8 @@ complete.
 Use the exact discharge deck above, add `.OPTIONS METHOD=<name>` before
 `.tran`, and repeat with `TSTEP=10u`, `5u` and `2.5u`. Select the
 **Transient Analysis** plot from the raw file. Compare `V(out)` at exactly
-1 ms with `exp(-1)`. These absolute errors, in volts, were measured at
-`60c52d5`:
+1 ms with `exp(-1)`. The table gives absolute errors in volts for all six
+methods measured on the same Linux x86-64 build at `4959c20`.
 
 | Method | 10 microseconds | 5 microseconds | 2.5 microseconds | Reduction when halved |
 | --- | --- | --- | --- | --- |
@@ -597,11 +635,12 @@ Use the exact discharge deck above, add `.OPTIONS METHOD=<name>` before
 | `trap` | `1.52375e-5` | `3.82066e-6` | `9.56587e-7` | About 4 |
 | `gear` | `3.38212e-5` | `8.44250e-6` | `2.10911e-6` | About 4 |
 | `gear3` | `2.60034e-5` | `6.52907e-6` | `1.63578e-6` | About 4, including startup |
+| `ndf2` | `2.07137e-5` | `5.18644e-6` | `1.29762e-6` | About 4 |
 | `tr_bdf2` | `1.67985e-5` | `4.21301e-6` | `1.05494e-6` | About 4 for this source-free decay |
 
 An observed order can be estimated as
-`p = log2(error(h) / error(h/2))`. This is evidence about this circuit,
-time and startup, not proof for all models or waveforms.
+`p = log2(error(h) / error(h/2))`. NDF2 gives 1.998 from 10 to 5 µs and
+1.999 from 5 to 2.5 µs. These orders apply to this circuit, time and startup.
 
 ### A time-dependent source exposes a different limit
 
@@ -630,8 +669,8 @@ At 1 ms it is again `exp(-1)` volts.
 The error drops by about 4 when the step is halved, second-order
 behaviour. Until commit `d251cbd` both stages took the sources at the end
 of the step, and this ramp gave `9.36316e-4 V`, `4.65525e-4 V` and
-`2.32098e-4 V`, an error that halved with the step. Every method now gives
-the discharge table's errors for this ramp.
+`2.32098e-4 V`, an error that halved with the step. At `4959c20` all six methods matched
+the discharge errors to the digits shown.
 
 ### Apply the same procedure to a real circuit
 
@@ -657,9 +696,19 @@ as an oracle. They do not establish a universal recommended step size.
 
 ## Device model limits
 
-The following are code-inspection findings at `60c52d5` unless a
-measurement is explicitly stated. A method option controls the solver's
-request; each device determines its actual discretization.
+At `4959c20`, ✓ means the indicated capacitance or inductance follows the selected
+method, BE means backward Euler is always used, and — means there is no such
+transient capacitance term. The table covers these storage terms only.
+
+| Device or input path | BE | TRAP | BDF2 | BDF3 | NDF2 | TR-BDF2 |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `C`, `L` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Diode, BJT, BSIM3, BSIM4, IGBT | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| JFET, SiC MOSFET, GaN HEMT, VDMOS, FinFET, MESFET | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Level-1 MOSFET (API) | BE | BE | BE | BE | BE | BE |
+| Level-1 MOSFET (netlist), Level-3 MOSFET | — | — | — | — | — | — |
+
+The model details below identify the quantities integrated and the limitations.
 
 | Device/path | Relevant transient behaviour or limitation |
 | --- | --- |
@@ -679,12 +728,13 @@ request; each device determines its actual discretization.
 | Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`) |
 | Lossy transmission line | Up to 16 sections of the constant-parameter (Bergeron) line, lossless with the loss lumped at their ends; the step is no longer than a section's delay; the history starts from the operating point |
 
-A netlist probe checks the diode against a capacitor: with nearly
+At `4959c20` we compared a diode with a capacitor. With nearly
 constant `CJO=1e-6`, `M=1e-8`, a 1 kohm resistor and a 0 to -1 V linear
 ramp over 1 ms, the final node voltages at `h=10 us` are `-0.369711 V`
 with BE, `-0.367895 V` with the trapezoidal rule, `-0.367913 V` with
-BDF2, `-0.367905 V` with BDF3 and `-0.367896 V` with TR-BDF2, those of a
-1 µF capacitor in its place; the constant-capacitance RC limit is
+BDF2, `-0.367905 V` with BDF3, `-0.367900 V` with NDF2 and `-0.367896 V`
+with TR-BDF2. They agree to the digits shown with a 1 µF capacitor in its
+place. The constant-capacitance RC limit is
 `-exp(-1) V`. Until commits `b9f980a` and `514ec66` the diode wrote its
 own companion, and the trapezoidal rule gave `-0.569003 V` and TR-BDF2
 `-0.500217 V`: changing the solver option alone cannot establish model
@@ -778,6 +828,17 @@ expected values needs human review under the project rules.
 | [Initial step tests](../tests/unit/test_initial_timestep_control.cpp) | Adaptive startup and step growth |
 | [LTE tests](../tests/unit/test_lte_tolerance.cpp), [predictor/corrector tests](../tests/unit/test_predictor_corrector_lte.cpp) | Error estimator and tolerance behaviour in selected circuits |
 | [State restore tests](../tests/unit/test_device_state_restore.cpp), [session tests](../tests/unit/test_transient_session.cpp) | A step given up leaves no history in the devices; commit, rollback and drives of a session |
+| [Integration methods](../tests/unit/test_transient_methods.cpp), [TR-BDF2](../tests/unit/test_tr_bdf2_accuracy.cpp) | Named methods and `MAXORD`, NDF2 coefficients and order, TR-BDF2 stage time, retries and restarts |
+| [Adaptive options](../tests/unit/test_transient_adaptive_option.cpp), [physical LTE](../tests/unit/test_adaptive_physical_lte.cpp) | Step growth, tolerances, charge and flux prediction |
+
+After building the tests, run these suites to check integration methods and adaptive steps.
+
+```sh
+ctest --test-dir build -j4 --output-on-failure --no-tests=error \
+  -R '^(TransientMethods|TransientTrBdf2|TransientAdaptive|TransientAdaptiveOption)\.'
+```
+
+**Earlier verification runs**
 
 On 2026-11-15, the following targeted selection ran **74 tests: 74 passed,
 0 failed, 0 skipped** at `0cb0ac3`. At `60c52d5` it selects 86 tests
@@ -795,7 +856,7 @@ the quickstart, two initialization variants, the explicit-DC/waveform
 comparison and an intentional `ITL5` failure. The adaptive API example and
 two-method diode probe were compiled and run. The ramp and diode errors
 above illustrate the limits of that 74-test selection. On 2026-12-06 these
-experiments, the diode probe with all five methods and the adaptive API
+experiments, the diode probe with the five methods available then and the adaptive API
 example were run again at `60c52d5`.
 
 Since `2e68dfe`, the default CTest suite also compares all three BSIM4
