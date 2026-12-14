@@ -415,7 +415,9 @@ endif()
 
 # Compiler warnings
 target_compile_options(kirimaspice_lib PRIVATE
-    $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic -Wno-dangling-reference>
+    $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall -Wextra -Wpedantic>
+    # A GCC 13 warning that clang does not have
+    $<$<CXX_COMPILER_ID:GNU>:-Wno-dangling-reference>
     $<$<CXX_COMPILER_ID:MSVC>:/W4>
 )
 
