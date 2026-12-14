@@ -310,4 +310,55 @@ TEST(TransientMethods, AdaptiveJunctionCapacitanceDoesNotStallAfterWarmup) {
     }
 }
 
+TEST(TransientMethods, MesfetChargeEstimateUsesTheWholeTrBdf2Step) {
+    for (const std::string model : {"NMF", "PMF"}) {
+        SCOPED_TRACE(model);
+        const std::string ramp = "gate ramp\nVd d 0 1\nVg out 0 PWL(0 0 0.1 1)\n"
+                                 "Z1 d out 0 zm\n.model zm " + model + " cgs=1p cgd=0 cds=0\n";
+        auto [r, gate] = run("method=tr_bdf2 adaptive_step=1 trtol=0.03 chgtol=1e-18",
+                             "1m 30m 0 1m", ramp);
+        ASSERT_GT(r.timepoints.size(), 21u);
+        EXPECT_GT(r.stats.timestep_rejects, 0u);
+        // After warm-up the physical estimate includes the change in the
+        // 1 pF gate-source charge from the previous accepted endpoint.
+        for (std::size_t i = 21; i < r.timepoints.size(); ++i) {
+            const Real previous = 1e-12 * r.timepoints[i - 1].node_voltages.at(gate);
+            const Real charge = 1e-12 * r.timepoints[i].node_voltages.at(gate);
+            EXPECT_LE(std::abs(charge - previous),
+                      0.03 * (1e-18 + std::max(std::abs(previous), std::abs(charge))));
+        }
+    }
+}
+
+TEST(TransientMethods, Bsim3ClearsTheTrialStageOnAcceptanceAndRollback) {
+    auto deck = parse("method=tr_bdf2", "10m 100m", "gate ramp\nVd d 0 1\n"
+                      "Vg g 0 PWL(0 0 1 1)\nM1 d g 0 0 mm w=10u l=1u\n.model mm nmos level=8\n");
+    TransientSolver solver(*deck.circuit, deck.config);
+    const auto r = solver.solve(0, 0.1, 0.01);
+    ASSERT_EQ(r.status, ConvergenceStatus::SUCCESS);
+    const auto device = deck.circuit->get_device("M1");
+    ASSERT_TRUE(device);
+    const auto& x = r.timepoints.back().node_voltages;
+    DenseVector accepted{0.0};
+    accepted.insert(accepted.end(), x.begin(), x.end());
+    // The change from an accepted point to itself is zero, including after
+    // discarding a trial stamped with stage-2 coefficients.
+    EXPECT_NEAR(device->get_physical_lte(1e-15, accepted), 0.0, 1e-12);
+    device->save_state();
+    MNASystem mna;
+    mna.resize(x.size(), 0);
+    TR_BDF2_Coefficients stage{};
+    stage.stage = 2;
+    stage.gamma = 2.0 - std::sqrt(2.0);
+    stage.full_dt = 0.01;
+    stage.stage_dt = (1.0 - stage.gamma) * stage.full_dt;
+    stage.alpha0 = 1.0;
+    stage.beta0 = stage.gamma / 2.0;
+    stage.alpha2 = (1.0 - stage.gamma) / 2.0;
+    stage.alpha1 = -(1.0 + stage.alpha2);
+    device->stamp_transient(mna, x, stage.full_dt, IntegrationMethod::TR_BDF2, nullptr, &stage);
+    device->restore_state();
+    EXPECT_NEAR(device->get_physical_lte(1e-15, accepted), 0.0, 1e-12);
+}
+
 }  // namespace

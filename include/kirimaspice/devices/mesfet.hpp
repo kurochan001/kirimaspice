@@ -374,10 +374,14 @@ public:
             v_ds_prev_ = vs - vd;
         }
 
+        const bool intermediate = cgs_hist_.is_tr_bdf2_first_stage();
         cgs_hist_.accept(v_gs_prev_);
         cgd_hist_.accept(v_gd_prev_);
         cds_hist_.accept(v_ds_prev_);
 
+        // Stage 2 needs the intermediate voltages in the companions, but
+        // the charge change for LTE spans the whole attempted step.
+        if (intermediate) return;
         charge_gs_prev_ = cgs_ * v_gs_prev_;
         charge_gd_prev_ = cgd_ * v_gd_prev_;
         charge_ds_prev_ = cds_ * v_ds_prev_;

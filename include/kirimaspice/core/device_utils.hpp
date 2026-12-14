@@ -871,6 +871,10 @@ public:
     /// The voltage accepted at the last time point
     Real last_voltage() const { return v1_; }
 
+    bool is_tr_bdf2_first_stage() const {
+        return stamped_ && tr_bdf2_ && tr_bdf2_->stage == 1;
+    }
+
 private:
     Real v1_ = 0.0, v2_ = 0.0, v3_ = 0.0, i1_ = 0.0;
     mutable Real c_ = 0.0, dt_ = 0.0;

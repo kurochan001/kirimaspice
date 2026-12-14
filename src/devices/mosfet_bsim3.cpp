@@ -385,6 +385,8 @@ void MOSFET_BSIM3<P>::restore_state() {
         icap_prev_[k] = icap_saved_[k];
     }
     first_accept_ = first_accept_saved_;
+    cap_tr_bdf2_.reset();
+    cap_dt_ = 0.0;
 }
 
 template<Polarity P>
@@ -475,6 +477,8 @@ void MOSFET_BSIM3<P>::accept_solution(const DenseVector& node_voltages) {
     charge_bs_ = cbs * vbs_new;
 
     first_accept_ = false;
+    cap_tr_bdf2_.reset();
+    cap_dt_ = 0.0;
 }
 
 //==============================================================================
