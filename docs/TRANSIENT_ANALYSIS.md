@@ -425,6 +425,13 @@ factor as TR-BDF2. Even if the input changes every step, the restart still takes
 two stages. The next uninterrupted step returns to TR-BDF2. At time zero
 without an input change the first step remains BE.
 
+![Two time lines from t_n to t_n + h. Above, an uninterrupted TR-BDF2 step: a trapezoidal stage to t_n + γh, then BDF2 to the end. Below, the first step after an event: a BE stage to t_n + dh, then the endpoint. The stage points are not output.](figures/tr-bdf2-stages.svg)
+
+The figure places the two stages of each step on the time axis. Each
+stage is a Newton solve of its own, with the sources at its own end
+time. The stage point is not a time point of the result, and the
+predictor does not see it.
+
 ### Which method to try first
 
 | Use case | Suggested method |

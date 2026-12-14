@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="372" viewBox="0 0 820 372" role="img" aria-labelledby="title desc">
+  <title id="title">TR-BDF2 の 1 ステップと SDIRK2 による再開の 2 段</title>
+  <desc id="desc">1 ステップは t_n から t_n + h まで。イベントがなければ、第 1 段は t_n + γh までの台形則、第 2 段は x_n、段の点、終点を通る BDF2。t_n で電源の折れ点か外部からの駆動の変化があると、第 1 段は t_n + dh までの後退オイラーで t_n より前の電流を使わず、第 2 段は x_n と段の点から終点を求める。段の点は出力せず、予測にも使わない。</desc>
+  <defs>
+    <marker id="s1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#145c86"/></marker>
+    <marker id="s2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#137365"/></marker>
+  </defs>
+  <rect width="820" height="372" rx="8" fill="white"/>
+  <g stroke="#bdcbd0" stroke-dasharray="4 5"><path d="M230 40V284 M760 40V284"/></g>
+  <g font-family="sans-serif" fill="#243847">
+    <g text-anchor="middle" font-size="19" font-weight="bold"><text x="230" y="28">tₙ</text><text x="760" y="28">tₙ + h</text></g>
+
+    <!-- Row 1: uninterrupted TR-BDF2 step -->
+    <text x="20" y="116" font-size="16" font-weight="bold">入力の変化がない</text>
+    <text x="20" y="136" font-size="15">TR-BDF2</text>
+    <path d="M230 120H760" stroke="#798b96" stroke-width="2"/>
+    <path d="M232 112Q385 62 534 112" fill="none" stroke="#145c86" stroke-width="3" marker-end="url(#s1)"/>
+    <path d="M546 112Q650 62 754 112" fill="none" stroke="#137365" stroke-width="3" marker-end="url(#s2)"/>
+    <g font-size="15" text-anchor="middle">
+      <text x="385" y="56" fill="#145c86" font-weight="bold">第 1 段：γh の台形則</text>
+      <text x="385" y="74" fill="#145c86">xₙ と電流 iₙ から</text>
+      <text x="650" y="56" fill="#137365" font-weight="bold">第 2 段：tₙ + h までの BDF2</text>
+      <text x="650" y="74" fill="#137365">xₙ、段の点、xₙ₊₁ を通る</text>
+    </g>
+    <circle cx="230" cy="120" r="6" fill="#145c86"/>
+    <circle cx="540" cy="120" r="6" fill="white" stroke="#145c86" stroke-width="2.5"/>
+    <circle cx="760" cy="120" r="6" fill="#137365"/>
+    <text x="540" y="146" font-size="15" text-anchor="middle">tₙ + γh</text>
+
+    <!-- Row 2: restart after an event -->
+    <text x="20" y="246" font-size="16" font-weight="bold">イベントの直後</text>
+    <text x="20" y="266" font-size="15">SDIRK2</text>
+    <path d="M230 250H760" stroke="#798b96" stroke-width="2"/>
+    <path d="M232 242Q308 196 379 242" fill="none" stroke="#145c86" stroke-width="3" marker-end="url(#s1)"/>
+    <path d="M391 242Q572 182 754 242" fill="none" stroke="#137365" stroke-width="3" marker-end="url(#s2)"/>
+    <g font-size="15" text-anchor="middle">
+      <text x="308" y="186" fill="#145c86" font-weight="bold">第 1 段：dh の BE</text>
+      <text x="308" y="204" fill="#145c86">tₙ より前の電流は使わない</text>
+      <text x="580" y="186" fill="#137365" font-weight="bold">第 2 段：終点</text>
+      <text x="580" y="204" fill="#137365">xₙ と段の点から求める</text>
+    </g>
+    <path d="M230 241l9 9-9 9-9-9Z" fill="#915328"/>
+    <circle cx="385" cy="250" r="6" fill="white" stroke="#145c86" stroke-width="2.5"/>
+    <circle cx="760" cy="250" r="6" fill="#137365"/>
+    <text x="385" y="276" font-size="15" text-anchor="middle">tₙ + dh</text>
+
+    <!-- Notes -->
+    <path d="M20 298H800" stroke="#d5dde0"/>
+    <g font-size="14">
+      <circle cx="28" cy="317" r="5" fill="white" stroke="#145c86" stroke-width="2"/>
+      <text x="40" y="322">段の点：出力に書かず、予測にも使わない</text>
+      <path d="M512 309l8 8-8 8-8-8Z" fill="#915328"/>
+      <text x="526" y="322">電源の折れ点、外部からの駆動の変化</text>
+      <text x="20" y="344">γ = 2 − √2 ≈ 0.586、d = γ/2 = 1 − 1/√2 ≈ 0.293。電源の値は各段の終わりの時刻で求める。</text>
+      <text x="20" y="364">どの段でもキャパシタ C のコンダクタンスは 2C/(γh)（インダクタ L では γh/(2L)）で同じ。</text>
+    </g>
+  </g>
+</svg>
