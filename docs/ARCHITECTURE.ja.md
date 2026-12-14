@@ -44,6 +44,11 @@ flowchart LR
     DC & TR & AC -->|結果| W["main.cpp が src/output の<br/>書き出しを呼ぶ"]
 ```
 
+ライブラリをリンクするターゲットは、プログラムのほかに 2 つあります。共有ライブラリ `kirimaspice_c` は
+過渡解析のセッションの C のインターフェースをホストのプログラムに提供し、テストのプログラムはライブラリを直接リンクします。
+
+![静的ライブラリ kirimaspice_lib は、CMake が取得する依存とシステムの SuiteSparse をリンクする。プログラム kirimaspice、共有ライブラリ kirimaspice_c、テストのプログラムがこれをリンクする。Python のツールはプログラムを実行し、kirimasim-ams の VPI プラグインは kirimaspice_c を読み込み、CTest はテストを実行する。](figures/build-targets.ja.svg)
+
 ## ディレクトリ
 
 ヘッダーは `include/kirimaspice/<ディレクトリ>/`、ソースは `src/<ディレクトリ>/` にあり、名前空間は

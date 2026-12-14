@@ -47,6 +47,12 @@ flowchart LR
     DC & TR & AC -->|results| W["main.cpp calls the writers<br/>in src/output"]
 ```
 
+The program is one of three targets that link the library. The shared
+library `kirimaspice_c` gives a host program the C interface of a
+transient session, and the test programs link the library directly:
+
+![The static library kirimaspice_lib links the dependencies that CMake fetches and SuiteSparse from the system. The program kirimaspice, the shared library kirimaspice_c and the test programs link it. The Python tools run the program, the kirimasim-ams VPI plugin loads kirimaspice_c, and CTest runs the tests.](figures/build-targets.svg)
+
 ## Directories
 
 The headers are in `include/kirimaspice/<directory>/`, the sources in

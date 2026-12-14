@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="336" viewBox="0 0 880 336" role="img" aria-labelledby="title desc">
+  <title id="title">Build targets of kirimaspice and what uses them</title>
+  <desc id="desc">The static library kirimaspice_lib links the dependencies that CMake fetches and the SuiteSparse libraries of the system. The program kirimaspice, the shared library kirimaspice_c and the test programs link the library. The Python tools and test scripts run the program; the kirimasim-ams VPI plugin loads kirimaspice_c; CTest runs the tests.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#145c86"/></marker>
+    <marker id="u" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#137365"/></marker>
+  </defs>
+  <rect width="880" height="336" rx="8" fill="white"/>
+  <g font-family="sans-serif" fill="#243847">
+    <g font-size="13" text-anchor="middle" fill="#657e88" font-weight="bold">
+      <text x="120" y="24">DEPENDENCIES</text><text x="375" y="24">LIBRARY</text><text x="600" y="24">TARGETS</text><text x="790" y="24">USED BY</text>
+    </g>
+
+    <!-- dependencies -->
+    <rect x="20" y="40" width="200" height="118" rx="8" fill="#f6f7f8" stroke="#c0c8cd"/>
+    <text x="120" y="64" font-size="15" font-weight="bold" text-anchor="middle">Fetched by CMake</text>
+    <g font-size="14" text-anchor="middle">
+      <text x="120" y="88">fmt · spdlog · PEGTL</text><text x="120" y="108">ExprTk · Boost.Graph</text>
+      <text x="120" y="128">zstd · NLopt</text><text x="120" y="148" fill="#657e88">built in, statically</text>
+    </g>
+    <rect x="20" y="176" width="200" height="98" rx="8" fill="#f6f7f8" stroke="#c0c8cd"/>
+    <text x="120" y="200" font-size="15" font-weight="bold" text-anchor="middle">From the system</text>
+    <g font-size="14" text-anchor="middle">
+      <text x="120" y="224">SuiteSparse: KLU, BTF,</text><text x="120" y="244">AMD, COLAMD, config</text>
+      <text x="120" y="264" fill="#657e88">linked dynamically</text>
+    </g>
+    <path d="M220 110H290" stroke="#798b96" stroke-width="2.5" marker-end="url(#a)"/>
+    <path d="M220 214H290" stroke="#798b96" stroke-width="2.5" marker-end="url(#a)"/>
+
+    <!-- library -->
+    <rect x="294" y="60" width="162" height="194" rx="10" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="375" y="90" font-size="17" font-weight="bold" text-anchor="middle">kirimaspice_lib</text>
+    <text x="375" y="112" font-size="14" text-anchor="middle" fill="#657e88">static library</text>
+    <g font-size="14" text-anchor="middle">
+      <text x="375" y="146">parser · circuit</text><text x="375" y="168">devices · solvers</text>
+      <text x="375" y="190">analysis · measure</text><text x="375" y="212">output</text>
+    </g>
+
+    <!-- targets -->
+    <g fill="#edf6f3" stroke="#abc9c0" stroke-width="1.5">
+      <rect x="520" y="40" width="160" height="62" rx="8"/><rect x="520" y="126" width="160" height="62" rx="8"/><rect x="520" y="212" width="160" height="62" rx="8"/>
+    </g>
+    <g text-anchor="middle">
+      <g font-size="16" font-weight="bold"><text x="600" y="66">kirimaspice</text><text x="600" y="152">kirimaspice_c</text><text x="600" y="238">test programs</text></g>
+      <g font-size="13"><text x="600" y="88">program, src/main.cpp</text><text x="600" y="174">shared, transient.h</text><text x="600" y="260">GoogleTest</text></g>
+    </g>
+    <g stroke="#145c86" stroke-width="2.5" fill="none">
+      <path d="M456 120L516 76" marker-end="url(#a)"/><path d="M456 157H516" marker-end="url(#a)"/><path d="M456 194L516 238" marker-end="url(#a)"/>
+    </g>
+
+    <!-- users -->
+    <g fill="#fbf8ef" stroke="#d6cba5" stroke-width="1.5">
+      <rect x="720" y="40" width="144" height="62" rx="8"/><rect x="720" y="126" width="144" height="62" rx="8"/><rect x="720" y="212" width="144" height="62" rx="8"/>
+    </g>
+    <g text-anchor="middle">
+      <g font-size="14" font-weight="bold"><text x="792" y="66">tools/*.py</text><text x="792" y="152">kirimasim-ams</text><text x="792" y="238">CTest</text></g>
+      <g font-size="13"><text x="792" y="88">tests/scripts/*.py</text><text x="792" y="174">VPI plugin</text><text x="792" y="260">ctest, local_ci.py</text></g>
+    </g>
+    <g stroke="#137365" stroke-width="2.5" fill="none">
+      <path d="M720 71H684" marker-end="url(#u)"/><path d="M720 157H684" marker-end="url(#u)"/><path d="M720 243H684" marker-end="url(#u)"/>
+    </g>
+    <g font-size="12" fill="#137365" text-anchor="middle"><text x="702" y="64">run</text><text x="702" y="150">load</text><text x="702" y="236">run</text></g>
+
+    <!-- install -->
+    <path d="M20 292H860" stroke="#d5dde0"/>
+    <text x="20" y="318" font-size="14">cmake --install installs the program; with --component transient-api, kirimaspice_c and transient.h.</text>
+  </g>
+</svg>
