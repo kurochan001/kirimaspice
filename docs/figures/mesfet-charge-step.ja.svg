@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="ja" width="820" height="340" viewBox="0 0 820 340" role="img" aria-labelledby="title desc">
+  <title id="title">MESFET の電荷変化はどの区間で測るか</title>
+  <desc id="desc">TR-BDF2 の 1 歩でゲート・ソース間の電荷が 10 fC から 13 fC まで直線的に増える例。中間点の電圧を第 2 段に使い、電荷の推定には始点から試行終点までの変化 3 fC を使う。</desc>
+  <rect width="820" height="340" rx="8" fill="white"/>
+  <g font-family="system-ui, sans-serif">
+  <text x="24" y="36" text-anchor="start" font-size="22" fill="#213b48" font-weight="bold">MESFET の電荷変化はどの区間で測るか</text>
+  <text x="24" y="68" text-anchor="start" font-size="16" fill="#485f6b">TR-BDF2 でゲート・ソース間の電荷が直線的に増える例</text>
+  <text x="24" y="96" text-anchor="start" font-size="15" fill="#213b48" font-weight="bold">電荷 (fC)</text>
+  <path d="M110 104V211H734" fill="none" stroke="#8b9ba4" stroke-width="1.5"/>
+  <text x="96" y="191" text-anchor="end" font-size="16" fill="#213b48">10</text>
+  <path d="M110 186H726" fill="none" stroke="#c3d1d7" stroke-width="1.1" stroke-dasharray="4 5"/>
+  <text x="96" y="121" text-anchor="end" font-size="16" fill="#213b48">13</text>
+  <path d="M110 116H726" fill="none" stroke="#c3d1d7" stroke-width="1.1" stroke-dasharray="4 5"/>
+  <path d="M142 211V186" fill="none" stroke="#a3b6be" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <path d="M479 211V145" fill="none" stroke="#a3b6be" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <path d="M718 211V116" fill="none" stroke="#a3b6be" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <path d="M142 186L718 116" fill="none" stroke="#145c86" stroke-width="3"/>
+  <circle cx="142" cy="186" r="6" fill="#145c86" stroke="#145c86" stroke-width="3"/>
+  <circle cx="479" cy="145" r="6" fill="white" stroke="#145c86" stroke-width="3"/>
+  <circle cx="718" cy="116" r="6" fill="#145c86" stroke="#145c86" stroke-width="3"/>
+  <text x="479" y="102" text-anchor="middle" font-size="15" fill="#145c86" font-weight="bold">第 2 段に使う電圧</text>
+  <text x="142" y="237" text-anchor="middle" font-size="16" fill="#213b48">始点</text>
+  <text x="479" y="237" text-anchor="middle" font-size="16" fill="#213b48">第 1 段の終点</text>
+  <text x="718" y="237" text-anchor="middle" font-size="16" fill="#213b48">試行終点</text>
+  <text x="142" y="261" text-anchor="middle" font-size="16" fill="#485f6b">tₙ</text>
+  <text x="479" y="261" text-anchor="middle" font-size="16" fill="#485f6b">tₙ + γh</text>
+  <text x="718" y="261" text-anchor="middle" font-size="16" fill="#485f6b">tₙ + h</text>
+  <path d="M142 272v10H718v-10" fill="none" stroke="#116958" stroke-width="2.5"/>
+  <text x="430" y="315" text-anchor="middle" font-size="19" fill="#116958" font-weight="bold">このステップでの電荷変化　|ΔQ| = 13 − 10 = 3 fC</text>
+  </g>
+</svg>

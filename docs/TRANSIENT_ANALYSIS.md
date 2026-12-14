@@ -593,6 +593,8 @@ max over node voltages of
 |V_high - V_low| / (lte_abstol + lte_reltol * max(|V_high|, |V_low|))
 ```
 
+![For a 1 V RC charge with a 1 ms time constant, one 10 µs step gives 9.90099 mV and two 5 µs steps give 9.92550 mV. The normalized estimate is 4.486. TRTOL=7 accepts the full step. TRTOL=1 retries from zero time.](figures/be-step-doubling.svg)
+
 MNA branch currents are not part of that voltage estimate. After 20
 accepted steps since time 0 or the last source breakpoint, the solver also takes the maximum with dynamic devices'
 `get_physical_lte()` results; the base implementation returns zero, so
@@ -733,6 +735,10 @@ The model details below identify the quantities integrated and the limitations.
 | `A` bridges | Only in a mixed-signal session ([MIXED_SIGNAL](MIXED_SIGNAL.md)); the CLI rejects a netlist with one |
 | Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`) |
 | Lossy transmission line | Up to 16 sections of the constant-parameter (Bergeron) line, lossless with the loss lumped at their ends; the step is no longer than a section's delay; the history starts from the operating point |
+
+![A gate–source charge rises linearly from 10 to 13 fC during one TR-BDF2 trial. The intermediate voltage feeds stage 2. The charge estimate spans the full 3 fC change between the start and the trial endpoint.](figures/mesfet-charge-step.svg)
+
+The MESFET evaluates this change separately for its gate–source, gate–drain and drain–source capacitances. Each change is divided by `CHGTOL` plus the larger endpoint charge magnitude. The model combines the three ratios by taking the square root of their sum of squares.
 
 At `4959c20` we compared a diode with a capacitor. With nearly
 constant `CJO=1e-6`, `M=1e-8`, a 1 kohm resistor and a 0 to -1 V linear

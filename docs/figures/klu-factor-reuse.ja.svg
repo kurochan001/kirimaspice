@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="ja" width="820" height="282" viewBox="0 0 820 282" role="img" aria-labelledby="title desc">
+  <title id="title">Ax = b を解くとき、KLU はどこから再開するか</title>
+  <desc id="desc">行列構造が変わると構造解析・LU 分解・代入を行う。格納位置が同じで係数だけ変わると LU 分解から、右辺 b だけ変わると保存した LU 因子を使う代入から始める。</desc>
+  <rect width="820" height="282" rx="8" fill="white"/>
+  <g font-family="system-ui, sans-serif">
+  <text x="24" y="36" text-anchor="start" font-size="22" fill="#213b48" font-weight="bold">Ax = b を解くとき、KLU はどこから再開するか</text>
+  <text x="24" y="66" text-anchor="start" font-size="16" fill="#485f6b">今回の変化に当てはまる列から下に進み、右向きの矢印をたどります。</text>
+  <text x="144" y="112" text-anchor="middle" font-size="17" fill="#213b48" font-weight="bold">初回、または構造が変化</text>
+  <text x="144" y="139" text-anchor="middle" font-size="15" fill="#485f6b">行列の大きさや格納位置が変化</text>
+  <path d="M144 153v32" fill="none" stroke="#145c86" stroke-width="2"/>
+  <path d="M139 179l5 6 5 -6" fill="none" stroke="#145c86" stroke-width="2"/>
+  <rect x="32" y="195" width="224" height="68" rx="7" fill="#e9f3f4"/>
+  <text x="144" y="222" text-anchor="middle" font-size="19" fill="#116958" font-weight="bold">構造を解析</text>
+  <text x="144" y="247" text-anchor="middle" font-size="16" fill="#213b48">klu_analyze</text>
+  <text x="410" y="112" text-anchor="middle" font-size="17" fill="#213b48" font-weight="bold">構造は同じ、係数が変化</text>
+  <text x="410" y="139" text-anchor="middle" font-size="15" fill="#485f6b">構造解析の結果を再利用</text>
+  <path d="M410 153v32" fill="none" stroke="#145c86" stroke-width="2"/>
+  <path d="M405 179l5 6 5 -6" fill="none" stroke="#145c86" stroke-width="2"/>
+  <rect x="298" y="195" width="224" height="68" rx="7" fill="#e9f3f4"/>
+  <text x="410" y="222" text-anchor="middle" font-size="19" fill="#116958" font-weight="bold">行列を LU 分解</text>
+  <text x="410" y="247" text-anchor="middle" font-size="16" fill="#213b48">klu_factor</text>
+  <text x="676" y="112" text-anchor="middle" font-size="17" fill="#213b48" font-weight="bold">行列は同じ、右辺 b が変化</text>
+  <text x="676" y="139" text-anchor="middle" font-size="15" fill="#485f6b">数値分解した LU 因子を再利用</text>
+  <path d="M676 153v32" fill="none" stroke="#145c86" stroke-width="2"/>
+  <path d="M671 179l5 6 5 -6" fill="none" stroke="#145c86" stroke-width="2"/>
+  <rect x="564" y="195" width="224" height="68" rx="7" fill="#e9f3f4"/>
+  <text x="676" y="222" text-anchor="middle" font-size="19" fill="#116958" font-weight="bold">代入して x を求める</text>
+  <text x="676" y="247" text-anchor="middle" font-size="16" fill="#213b48">klu_solve</text>
+  <path d="M258 229h37m-7 -6 7 6 -7 6" fill="none" stroke="#116958" stroke-width="2.5"/>
+  <path d="M524 229h37m-7 -6 7 6 -7 6" fill="none" stroke="#116958" stroke-width="2.5"/>
+  </g>
+</svg>

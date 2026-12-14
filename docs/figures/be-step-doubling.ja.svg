@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="ja" width="820" height="393" viewBox="0 0 820 393" role="img" aria-labelledby="title desc">
+  <title id="title">後退オイラー法で 1 歩と半刻み 2 歩を比べる</title>
+  <desc id="desc">1 V で時定数 1 ms の RC 回路を充電する。10 µs の 1 歩は 9.90099 mV、5 µs の 2 歩は 9.92550 mV。正規化した推定値は 4.486 で、TRTOL=7 なら 1 歩の解を受理し、TRTOL=1 なら時刻 0 からやり直す。</desc>
+  <rect width="820" height="393" rx="8" fill="white"/>
+  <g font-family="system-ui, sans-serif">
+  <text x="24" y="36" text-anchor="start" font-size="22" fill="#213b48" font-weight="bold">後退オイラー法で 1 歩と半刻み 2 歩を比べる</text>
+  <text x="24" y="67" text-anchor="start" font-size="16" fill="#485f6b">0 V から 1 V への RC 充電　　時定数 RC = 1 ms　　最初に試す刻み h = 10 µs</text>
+  <text x="200" y="108" text-anchor="middle" font-size="16" fill="#213b48" font-weight="bold">0 µs</text>
+  <path d="M200 118v105" fill="none" stroke="#b9c8ce" stroke-width="1.5" stroke-dasharray="4 5"/>
+  <text x="387" y="108" text-anchor="middle" font-size="16" fill="#213b48" font-weight="bold">5 µs</text>
+  <path d="M387 118v105" fill="none" stroke="#b9c8ce" stroke-width="1.5" stroke-dasharray="4 5"/>
+  <text x="574" y="108" text-anchor="middle" font-size="16" fill="#213b48" font-weight="bold">10 µs</text>
+  <path d="M574 118v105" fill="none" stroke="#b9c8ce" stroke-width="1.5" stroke-dasharray="4 5"/>
+  <text x="24" y="153" text-anchor="start" font-size="17" fill="#145c86" font-weight="bold">元の刻みで 1 歩</text>
+  <text x="24" y="215" text-anchor="start" font-size="17" fill="#116958" font-weight="bold">半分の刻みで 2 歩</text>
+  <path d="M200 147H574" fill="none" stroke="#145c86" stroke-width="3"/>
+  <path d="M200 209H574" fill="none" stroke="#116958" stroke-width="3"/>
+  <circle cx="200" cy="147" r="6" fill="#145c86" stroke="#145c86" stroke-width="3"/>
+  <circle cx="574" cy="147" r="6" fill="#145c86" stroke="#145c86" stroke-width="3"/>
+  <circle cx="200" cy="209" r="6" fill="#116958" stroke="#116958" stroke-width="3"/>
+  <circle cx="387" cy="209" r="6" fill="white" stroke="#116958" stroke-width="3"/>
+  <circle cx="574" cy="209" r="6" fill="white" stroke="#116958" stroke-width="3"/>
+  <text x="387" y="190" text-anchor="middle" font-size="15" fill="#116958">4.97512 mV</text>
+  <text x="602" y="153" text-anchor="start" font-size="19" fill="#145c86" font-weight="bold">9.90099 mV</text>
+  <text x="602" y="215" text-anchor="start" font-size="19" fill="#116958" font-weight="bold">9.92550 mV</text>
+  <path d="M24 243H796" fill="none" stroke="#cedbdf" stroke-width="1.5"/>
+  <text x="24" y="277" text-anchor="start" font-size="19" fill="#213b48" font-weight="bold">E ≈ 2 × 24.507 µV / (1 µV + 0.001 × 9.92550 mV) ≈ 4.486</text>
+  <rect x="24" y="297" width="375" height="74" rx="7" fill="#e6f3ef"/>
+  <rect x="409" y="297" width="387" height="74" rx="7" fill="#fcf1e7"/>
+  <text x="40" y="323" text-anchor="start" font-size="17" fill="#116958" font-weight="bold">TRTOL = 7　受理</text>
+  <text x="40" y="351" text-anchor="start" font-size="16" fill="#213b48">元の刻みで求めた 9.90099 mV を採用。</text>
+  <text x="425" y="323" text-anchor="start" font-size="17" fill="#874816" font-weight="bold">TRTOL = 1　再試行</text>
+  <text x="425" y="351" text-anchor="start" font-size="16" fill="#213b48">時刻 0 µs から、より短い刻みで計算。</text>
+  </g>
+</svg>

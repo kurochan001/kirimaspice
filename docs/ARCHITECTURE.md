@@ -349,6 +349,8 @@ integrated, through `device_utils::CapacitorHistory`.
   own system, and merges them. It is used at 10 000 devices or more in
   DC; the transient threshold, 1 000 000, keeps it off in practice.
 
+![A new matrix structure requires analysis, LU factorization and a solve. Changed values in the same positions require factorization and a solve. If only b changes, the solve reuses the LU factors.](figures/klu-factor-reuse.svg)
+
 ## DC analysis
 
 The diagram shows the main loop of `solve_standard`. Selection of this

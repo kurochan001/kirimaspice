@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="820" height="340" viewBox="0 0 820 340" role="img" aria-labelledby="title desc">
+  <title id="title">Which charge change does a MESFET measure?</title>
+  <desc id="desc">A gate–source charge rises linearly from 10 to 13 fC during one TR-BDF2 trial. The intermediate voltage feeds stage 2. The charge estimate spans the full 3 fC change between the start and the trial endpoint.</desc>
+  <rect width="820" height="340" rx="8" fill="white"/>
+  <g font-family="system-ui, sans-serif">
+  <text x="24" y="36" text-anchor="start" font-size="22" fill="#213b48" font-weight="bold">Which charge change does a MESFET measure?</text>
+  <text x="24" y="68" text-anchor="start" font-size="16" fill="#485f6b">TR-BDF2  ·  example with linearly rising gate–source charge</text>
+  <text x="24" y="96" text-anchor="start" font-size="15" fill="#213b48" font-weight="bold">Charge (fC)</text>
+  <path d="M110 104V211H734" fill="none" stroke="#8b9ba4" stroke-width="1.5"/>
+  <text x="96" y="191" text-anchor="end" font-size="16" fill="#213b48">10</text>
+  <path d="M110 186H726" fill="none" stroke="#c3d1d7" stroke-width="1.1" stroke-dasharray="4 5"/>
+  <text x="96" y="121" text-anchor="end" font-size="16" fill="#213b48">13</text>
+  <path d="M110 116H726" fill="none" stroke="#c3d1d7" stroke-width="1.1" stroke-dasharray="4 5"/>
+  <path d="M142 211V186" fill="none" stroke="#a3b6be" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <path d="M479 211V145" fill="none" stroke="#a3b6be" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <path d="M718 211V116" fill="none" stroke="#a3b6be" stroke-width="1.2" stroke-dasharray="3 4"/>
+  <path d="M142 186L718 116" fill="none" stroke="#145c86" stroke-width="3"/>
+  <circle cx="142" cy="186" r="6" fill="#145c86" stroke="#145c86" stroke-width="3"/>
+  <circle cx="479" cy="145" r="6" fill="white" stroke="#145c86" stroke-width="3"/>
+  <circle cx="718" cy="116" r="6" fill="#145c86" stroke="#145c86" stroke-width="3"/>
+  <text x="479" y="102" text-anchor="middle" font-size="15" fill="#145c86" font-weight="bold">Voltage for stage 2</text>
+  <text x="142" y="237" text-anchor="middle" font-size="16" fill="#213b48">Start</text>
+  <text x="479" y="237" text-anchor="middle" font-size="16" fill="#213b48">Stage 1</text>
+  <text x="718" y="237" text-anchor="middle" font-size="16" fill="#213b48">Trial endpoint</text>
+  <text x="142" y="261" text-anchor="middle" font-size="16" fill="#485f6b">tₙ</text>
+  <text x="479" y="261" text-anchor="middle" font-size="16" fill="#485f6b">tₙ + γh</text>
+  <text x="718" y="261" text-anchor="middle" font-size="16" fill="#485f6b">tₙ + h</text>
+  <path d="M142 272v10H718v-10" fill="none" stroke="#116958" stroke-width="2.5"/>
+  <text x="430" y="315" text-anchor="middle" font-size="19" fill="#116958" font-weight="bold">Full-step change  |ΔQ| = 13 − 10 = 3 fC</text>
+  </g>
+</svg>
