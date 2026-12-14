@@ -742,10 +742,9 @@ the voltage estimates.
 
 - **Embedded comparison.** Solve from the same time and device history to the same
   endpoint with, for example, BE and BDF2. The `PHYSICAL` setting uses this voltage comparison.
-  A named method at a BE step (including startup), or automatic selection capped at
-  order 1, uses twice the normalized difference between BE and two half steps of BE.
-  Only the full step is kept. During multi-order automatic startup both solves can
-  use BE and give a voltage difference of zero.
+  Whenever the selected formula is BE, compare one full step with two half steps
+  and double their normalized difference. On acceptance, keep the full step.
+  This also estimates the error at startup and after a source breakpoint.
 - **Predict and correct.** Extrapolate from accepted voltages and compare the prediction with
   the result of the implicit solve. With two stored points, the extrapolation scales the last
   voltage change by the trial step divided by the previous step. With two accepted endpoints
@@ -759,8 +758,7 @@ Each row assumes all stages converge. A retry counts as another trial.
 
 | Actual formula | Embedded reference | Stages including reference | Stages on fixed steps or with a usable `pc` prediction |
 | --- | --- | ---: | ---: |
-| BE for a named method (including startup) or auto with `MAXORD=1` | Two BE half steps | 3 | 1 |
-| BE in auto with `MAXORD` of 2 or more | One BE step | 2 | 1 |
+| BE, including automatic order selection | Two BE half steps | 3 | 1 |
 | TRAP, BDF2, NDF2 | One BE step | 2 | 1 |
 | BDF3 | One BDF2 step | 2 | 1 |
 | TR-BDF2 or SDIRK2 after an input change | One BE step | 3 | 2 |
@@ -807,7 +805,7 @@ maximum error for the whole waveform.
 | Target `T` | 1, or `TRTOL` when that is smaller, so that a rejected step is retried with a shorter one (`lte_target`) |
 | Basic multiplier | `0.9 × (T / max(E, 10⁻¹⁰))^(1/(p+1))`, with `p` the order used by the controller |
 | Bounds of the multiplier | 0.5 to 1.1 in the first 10 accepted steps after startup or a breakpoint; afterwards 0.5 to 1.2 when `E < 0.1 T`, and 0.5 to 1.1 otherwise |
-| Automatic order | raised when `E < 0.2 T` and the history allows it, lowered when `E > 1.5 T` |
+| Automatic order | after two accepted startup steps, try order 2 if `MAXORD` permits it. Otherwise raise the order when `E < 0.2 T` and history permits, and lower it when `E > 1.5 T` |
 | Bounds of the step | `min_step` to `max_step` |
 | On a change of order | The step is multiplied by 0.8 |
 

@@ -584,9 +584,8 @@ setting keeps the embedded comparison and takes the larger estimate when
 prediction is possible. This choice affects the
 [solve count per trial](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step).
 
-For a named method taking a BE step, including startup, or for `MAXORD=1`
-in automatic mode, the embedded estimate compares a full BE step with two
-half steps. It doubles the normalized difference and keeps the full step
+Whenever a trial uses BE, including during automatic order selection, the
+embedded estimate compares a full BE step with two half steps. It doubles the normalized difference and keeps the full step
 on acceptance. The normalized voltage difference is
 
 ```text

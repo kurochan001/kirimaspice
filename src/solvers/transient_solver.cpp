@@ -370,10 +370,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         };
 
         DenseVector reference;
-        // Also cover BE startup for a named method. In multi-order AUTO
-        // mode keep the existing startup and order promotion sequence.
-        const bool double_be = method == IntegrationMethod::BACKWARD_EULER &&
-                               (!tran.adaptive_order || tran.max_order == 1);
+        const bool double_be = method == IntegrationMethod::BACKWARD_EULER;
         if (embedded) {
             reference = solution;
             auto status = ConvergenceStatus::SUCCESS;
@@ -489,6 +486,12 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
 
             // Update history count for next timestep
             update_history_count();
+            // Once startup has supplied two accepted intervals, try the
+            // second-order formula. A genuine BE estimate normally settles
+            // near the step controller's target, above the promotion threshold.
+            if (tran.adaptive_order && tran.max_order >= 2 && history_count_ == 2) {
+                current_order_ = 2;
+            }
 
             spdlog::debug("Timestep ACCEPTED: dt={:.3e}, LTE={:.3e}, next_dt={:.3e}, order={}",
                          current_dt, lte, new_dt, current_order_);

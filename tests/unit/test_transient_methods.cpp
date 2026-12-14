@@ -130,6 +130,23 @@ TEST(TransientMethods, Ndf2ConvergesAtSecondOrder) {
     EXPECT_LT(ratio, 4.2);
 }
 
+TEST(TransientMethods, AutomaticOrderEstimatesTheFirstBackwardEulerStep) {
+    const std::string discharge = "discharge\nR1 out 0 1k\nC1 out 0 1u\n.ic v(out)=1\n";
+    for (const std::string estimator : {"physical", "pc", "combined"}) {
+        SCOPED_TRACE(estimator);
+        auto [r, out] = run("method=auto adaptive_step=1 trtol=1 lte_reltol=1e-3 "
+                            "lte_abstol=1e-6 error_est=" + estimator, "1m 1m UIC", discharge);
+        ASSERT_GT(r.timepoints.size(), 2u);
+        EXPECT_GT(r.stats.timestep_rejects, 0u);
+        const auto& first = r.timepoints[1];
+        const Real h = first.time / 1e-3;  // in RC time constants
+        const Real full = 1 / (1 + h);
+        const Real halves = 1 / std::pow(1 + h / 2, 2);
+        EXPECT_NEAR(first.node_voltages.at(out), full, 1e-12);
+        EXPECT_LE(2 * std::abs(full - halves), 1e-6 + 1e-3 * full);
+    }
+}
+
 TEST(TransientMethods, RejectedMinimumStepCannotCrossTheStopTime) {
     auto deck = parse("method=tr_bdf2 adaptive_step=1 lte_reltol=1e-6", "100u 50u 0 100u UIC");
     auto& t = deck.config.transient;
