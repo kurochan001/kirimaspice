@@ -81,10 +81,14 @@ kirimaspice_build_only(${fmt_SOURCE_DIR})
 #==============================================================================
 # Dependency: spdlog
 #==============================================================================
+# v1.17.0 converts fmt::format_string to a string_view, which {fmt} 12.2
+# deprecates: every logging call warned. The fix (gabime/spdlog#3541 and
+# #3543) is on the v1.x branch but in no release yet; move to the next
+# release when there is one.
 FetchContent_Declare(
     spdlog
     GIT_REPOSITORY https://github.com/gabime/spdlog.git
-    GIT_TAG 79524ddd08a4ec981b7fea76afd08ee05f83755d # v1.17.0
+    GIT_TAG d5af52d903ed69f96c7350155e94aeff248b31eb # v1.x, 2026-02-23, after v1.17.0
 )
 set(SPDLOG_FMT_EXTERNAL ON CACHE BOOL "" FORCE)
 set(SPDLOG_COMPILED_LIB ON CACHE BOOL "" FORCE)
