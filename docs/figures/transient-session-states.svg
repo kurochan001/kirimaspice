@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="424" viewBox="0 0 820 424" role="img" aria-labelledby="title desc">
+  <title id="title">States of a transient session</title>
+  <desc id="desc">Begin leaves the session at a committed point at time zero. Advance takes steps that stay tentative until commit makes the last one final or rollback returns to the committed point with its device history. A failed step leaves the session in a failed state until rollback. Drives are accepted only at a committed point.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#145c86"/></marker>
+    <marker id="ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#137365"/></marker>
+    <marker id="back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#915328"/></marker>
+  </defs>
+  <rect width="820" height="424" rx="8" fill="white"/>
+  <g font-family="sans-serif" fill="#243847">
+    <!-- begin -->
+    <circle cx="145" cy="46" r="7" fill="#243847"/>
+    <path d="M145 54V116" stroke="#243847" stroke-width="2.5" marker-end="url(#a)"/>
+    <text x="158" y="51" font-size="15">begin…()</text>
+
+    <!-- states -->
+    <rect x="50" y="120" width="190" height="80" rx="10" fill="#edf6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <rect x="330" y="120" width="190" height="80" rx="10" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <rect x="610" y="120" width="190" height="80" rx="10" fill="#f8f0ea" stroke="#d2b39c" stroke-width="1.5"/>
+    <g text-anchor="middle">
+      <g font-size="17" font-weight="bold"><text x="145" y="153">Committed point</text><text x="425" y="153">Tentative points</text><text x="705" y="153">Failed step</text></g>
+      <g font-size="14"><text x="145" y="178">time 0 after begin</text><text x="425" y="178">steps since the commit</text><text x="705" y="178">advance: SOLVE_FAILED</text></g>
+    </g>
+
+    <!-- advance -->
+    <path d="M240 160H326" stroke="#145c86" stroke-width="2.5" marker-end="url(#a)"/>
+    <text x="284" y="151" font-size="14" text-anchor="middle" fill="#145c86">advance</text>
+    <path d="M466 120C466 82 506 82 506 116" fill="none" stroke="#145c86" stroke-width="2.5" marker-end="url(#a)"/>
+    <text x="486" y="74" font-size="14" text-anchor="middle" fill="#145c86">advance again</text>
+    <path d="M520 160H606" stroke="#915328" stroke-width="2.5" marker-end="url(#back)"/>
+    <text x="563" y="151" font-size="14" text-anchor="middle" fill="#915328">a step fails</text>
+
+    <!-- commit -->
+    <path d="M380 120Q285 66 196 116" fill="none" stroke="#137365" stroke-width="2.5" marker-end="url(#ok)"/>
+    <text x="288" y="80" font-size="14" text-anchor="middle" fill="#137365">commit: the last point is final</text>
+
+    <!-- rollback -->
+    <path d="M396 200Q290 252 196 204" fill="none" stroke="#915328" stroke-width="2.5" marker-end="url(#back)"/>
+    <text x="292" y="250" font-size="14" text-anchor="middle" fill="#915328">rollback</text>
+    <path d="M705 200C705 304 112 304 112 204" fill="none" stroke="#915328" stroke-width="2.5" marker-end="url(#back)"/>
+    <text x="410" y="298" font-size="14" text-anchor="middle" fill="#915328">rollback: the only way out of a failed step</text>
+
+    <!-- notes -->
+    <path d="M20 318H800" stroke="#d5dde0"/>
+    <g font-size="14">
+      <text x="20" y="342">rollback restores the committed point with the device history; commit discards the old checkpoint.</text>
+      <text x="20" y="364">Only at the committed point: drive and drive_voltage. A changed drive restarts integration at the next step.</text>
+      <text x="20" y="386">A failing advance from either state ends in the failed step. INVALID_STATE: commit after a failure,</text>
+      <text x="20" y="406">or a drive while tentative points exist. end releases the handle in any state.</text>
+    </g>
+  </g>
+</svg>

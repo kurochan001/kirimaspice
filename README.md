@@ -205,7 +205,7 @@ The [documentation guide](docs/README.md) helps choose a document by what
 you want to do.
 
 - [User Manual](docs/USER_MANUAL.md): building, writing a netlist, running and reading the results, the Python tools
-- [Reference Manual](docs/REFERENCE_MANUAL.md): options, elements, directives and output formats
+- [Reference Manual](docs/REFERENCE_MANUAL.md): options, elements, directives, output formats and the C interface
 - [How the circuit solver works](docs/SOLVER_ALGORITHMS.md): MNA, device stamps, Newton iteration, integration and error estimation, followed in an RC circuit
 - [Examples](examples/README.md): small netlists with analytic solutions, checked by CTest
 - [Mixed-signal simulation](docs/MIXED_SIGNAL.md): connecting SystemVerilog signals in kirimasim to SPICE nodes, with the M1–M5 results

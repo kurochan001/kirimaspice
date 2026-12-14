@@ -84,6 +84,11 @@ history. Copy any waveform arrays you need to retain before advancing or
 rolling back. End each session when finished. The
 [C test](../tests/unit/test_transient_c.c) shows the complete call sequence.
 
+![Begin leaves a committed point at time 0. Advance adds tentative points; commit makes the last one final and rollback returns to the committed point. A failed step stays until rollback, and drives are accepted only at the committed point.](figures/transient-session-states.svg)
+
+The [C interface reference](REFERENCE_MANUAL.md#c-interface) lists every
+function, the state in which it may be called and the status it returns.
+
 A host can set the DC value of an independent voltage source in the initial
 operating point, then change its voltage at a committed time. Supply the
 source name and volts as `kirimaspice_source_voltage` entries in a

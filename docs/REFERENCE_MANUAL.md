@@ -30,6 +30,7 @@ the [User Manual](USER_MANUAL.md); for what is wrong or missing, see
 - [Options](#options)
 - [Output formats](#output-formats)
 - [Build options](#build-options)
+- [C interface](#c-interface)
 - [Source files](#source-files)
 
 ## Command line
@@ -809,6 +810,50 @@ drives ([MIXED_SIGNAL.md](MIXED_SIGNAL.md)).
 under the prefix, with its header `include/kirimaspice/transient.h`; at
 run time the loader must find it and KLU
 ([User Manual](USER_MANUAL.md#embed-a-transient-session)).
+
+## C interface
+
+`include/kirimaspice/transient.h` declares the C interface of a
+fixed-step transient session, and `kirimaspice_c` exports it. These
+tables were written on 2026-12-14 from `src/solvers/transient_c.cpp` and
+`src/solvers/transient_session.cpp`; the C test `transient_c_api` runs
+most of the calls. The
+[User Manual](USER_MANUAL.md#embed-a-transient-session) draws the states
+of a session that the second column names: the committed point, tentative
+points after `advance`, and a failed step.
+
+| Function | Allowed in | What it does |
+| --- | --- | --- |
+| `kirimaspice_transient_begin` | — | Parses netlist text, solves the operating point at time 0 and returns a session at that committed point |
+| `kirimaspice_transient_begin_file` | — | The same for a file; `.INCLUDE` is resolved relative to it |
+| `kirimaspice_transient_begin_with_inputs`, `…_begin_file_with_inputs` | — | Also take the values of D/A inputs for the operating point; an input not given starts at X |
+| `kirimaspice_transient_begin_file_with_reader` | — | Asks a callback for the value of each D/A input, once per input, before the operating point |
+| `kirimaspice_transient_begin_configured`, `…_begin_file_configured` | — | Take a zero-initialized `kirimaspice_session_inputs`: D/A values (which take precedence over the reader), a reader, and DC voltages of independent voltage sources |
+| `kirimaspice_transient_advance` | any | Takes one step that ends no later than `limit`; repeat until the point's time is `limit`. A limit off the step grid inserts a step at that time; a limit at the current time does nothing |
+| `kirimaspice_transient_commit` | committed, tentative | Makes the current point final |
+| `kirimaspice_transient_rollback` | any | Returns to the committed point with the device history |
+| `kirimaspice_transient_drive` | committed | Sets a D/A input (`dac_bridge`) to 0, 1, X or Z |
+| `kirimaspice_transient_drive_voltage` | committed | Sets a constant independent voltage source, in volts |
+| `kirimaspice_transient_point` | any | The current point: its time, the node voltages without ground and the branch currents. The arrays are borrowed until the next `advance`, `rollback` or `end` |
+| `kirimaspice_transient_node_name`, `…_branch_name` | any | The names, in the order of the point's arrays; NULL past the end. Valid until `end` |
+| `kirimaspice_transient_input_name`, `…_output_name` | any | The names of the D/A inputs and A/D outputs; NULL past the end |
+| `kirimaspice_transient_sample` | any | An A/D output at the current point, tentative or not: 0, 1 or X, the time of its last crossing and its transport delay, which the host applies after commit |
+| `kirimaspice_transient_stop_time` | any | `TSTOP` of the `.TRAN` |
+| `kirimaspice_transient_end` | any | Releases the session, tentative points included; accepts NULL |
+
+A changed drive restarts integration at the next step, as a source
+breakpoint does ([Transient analysis](TRANSIENT_ANALYSIS.md#integration-methods)).
+The functions that take a `kirimaspice_error*` write a message into it
+when they fail and clear it when they succeed; it may be NULL.
+
+| Status | Returned when |
+| --- | --- |
+| `KIRIMASPICE_OK` | The call did what it says |
+| `KIRIMASPICE_INVALID_ARGUMENT` | A NULL handle or pointer; an unknown D/A input; a source that is not a constant independent voltage source, or a voltage that is not finite; an `advance` limit outside the rest of the run; a reader that returns nonzero; a netlist the session cannot run, which needs one `.TRAN` with fixed steps (no `.OPTIONS ADAPTIVE_STEP=1`, no `.STEP`, at most one `.TEMP` value) |
+| `KIRIMASPICE_INPUT_ERROR` | `begin…`: the netlist cannot be read or parsed, or its circuit cannot be built |
+| `KIRIMASPICE_SOLVE_FAILED` | `begin…`: the operating point at time 0 failed; `advance`: the step failed. A `B` expression that fails during either counts. After a failed step `advance` returns it again until `rollback` |
+| `KIRIMASPICE_INVALID_STATE` | `commit` after a failed step; `drive` or `drive_voltage` while tentative points exist |
+| `KIRIMASPICE_INTERNAL_ERROR` | Any other exception |
 
 ## Source files
 

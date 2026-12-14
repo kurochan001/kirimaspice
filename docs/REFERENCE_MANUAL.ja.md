@@ -26,6 +26,7 @@ ngspice-47 を挙げた項目は ngspice-47 も実行して確かめました。
 - [オプション](#オプション)
 - [出力形式](#出力形式)
 - [ビルドのオプション](#ビルドのオプション)
+- [C のインターフェース](#c-のインターフェース)
 - [ソースファイル](#ソースファイル)
 
 ## コマンドライン
@@ -661,6 +662,45 @@ fmt、spdlog、Boost、KLU、OpenMP を必要としますが、それらは一�
 `cmake --install build --component transient-api` は、これをプレフィックスの下の `lib/` に、ヘッダ
 `include/kirimaspice/transient.h` と一緒にインストールします。実行時には、ローダーがこれと KLU を見つけられなければ
 なりません（[ユーザーマニュアル](USER_MANUAL.ja.md#過渡解析を別のプログラムから使う)）。
+
+## C のインターフェース
+
+`include/kirimaspice/transient.h` は固定刻みの過渡解析のセッションの C のインターフェースを宣言し、
+`kirimaspice_c` がそれを公開します。この節の表は 2026-12-14 に `src/solvers/transient_c.cpp` と
+`src/solvers/transient_session.cpp` から書きました。呼び出しの大部分は C のテスト `transient_c_api` が実行します。
+2 列目の状態（確定点、`advance` の後の仮の点、失敗したステップ）は
+[ユーザーマニュアル](USER_MANUAL.ja.md#過渡解析を別のプログラムから使う)の図にあります。
+
+| 関数 | 呼べる状態 | 働き |
+| --- | --- | --- |
+| `kirimaspice_transient_begin` | — | ネットリストの文字列を解析し、時刻 0 の動作点を解いて、その確定点にあるセッションを返す |
+| `kirimaspice_transient_begin_file` | — | 同じことをファイルで行う。`.INCLUDE` はそのファイルからの相対パスで探す |
+| `kirimaspice_transient_begin_with_inputs`、`…_begin_file_with_inputs` | — | 動作点での D/A 入力の値も受け取る。指定しない入力は X で始まる |
+| `kirimaspice_transient_begin_file_with_reader` | — | 動作点の前に、D/A 入力ごとに 1 回ずつ、コールバックに値を尋ねる |
+| `kirimaspice_transient_begin_configured`、`…_begin_file_configured` | — | ゼロで初期化した `kirimaspice_session_inputs` を受け取る。D/A の値（リーダーより優先）、リーダー、独立電圧源の DC 電圧 |
+| `kirimaspice_transient_advance` | すべて | `limit` を越えない 1 ステップを進める。点の時刻が `limit` になるまで繰り返す。刻みの格子から外れた `limit` はその時刻にステップを挟み、現在の時刻と同じ `limit` では何もしない |
+| `kirimaspice_transient_commit` | 確定点、仮の点 | 現在の点を確定する |
+| `kirimaspice_transient_rollback` | すべて | 素子の履歴とともに確定点へ戻る |
+| `kirimaspice_transient_drive` | 確定点 | D/A 入力（`dac_bridge`）を 0、1、X、Z のいずれかにする |
+| `kirimaspice_transient_drive_voltage` | 確定点 | 定数の独立電圧源の電圧（V）を設定する |
+| `kirimaspice_transient_point` | すべて | 現在の点。時刻、グラウンドを除くノード電圧、枝電流。配列は次の `advance`、`rollback`、`end` まで借りたもの |
+| `kirimaspice_transient_node_name`、`…_branch_name` | すべて | 点の配列と同じ順の名前。範囲外は NULL。`end` まで有効 |
+| `kirimaspice_transient_input_name`、`…_output_name` | すべて | D/A 入力と A/D 出力の名前。範囲外は NULL |
+| `kirimaspice_transient_sample` | すべて | 現在の点（仮の点も含む）での A/D 出力。0、1、X のいずれかと、最後に横切った時刻、伝搬遅延（ホストが commit の後に加える） |
+| `kirimaspice_transient_stop_time` | すべて | `.TRAN` の `TSTOP` |
+| `kirimaspice_transient_end` | すべて | 仮の点も含めてセッションを解放する。NULL も受け付ける |
+
+駆動が変わると、電源の折れ点と同じく次のステップで積分をやり直します（[過渡解析](TRANSIENT_ANALYSIS.ja.md#積分法)）。
+`kirimaspice_error*` を取る関数は、失敗するとそこにメッセージを書き、成功すると空にします。NULL でもかまいません。
+
+| 状態コード | 返す場合 |
+| --- | --- |
+| `KIRIMASPICE_OK` | 呼び出しが書いてあるとおりに終わった |
+| `KIRIMASPICE_INVALID_ARGUMENT` | NULL のハンドルやポインタ。知らない D/A 入力。定数の独立電圧源でない電源、有限でない電圧。残りの区間の外にある `advance` の `limit`。0 以外を返したリーダー。セッションで動かせないネットリスト（固定刻みの `.TRAN` が 1 つ必要で、`.OPTIONS ADAPTIVE_STEP=1`、`.STEP`、2 つ以上の `.TEMP` の値は使えない） |
+| `KIRIMASPICE_INPUT_ERROR` | `begin…`：ネットリストを読めない、解析できない、回路を組み立てられない |
+| `KIRIMASPICE_SOLVE_FAILED` | `begin…`：時刻 0 の動作点が解けなかった。`advance`：ステップが失敗した。どちらも、途中で失敗した `B` の式を含む。ステップが失敗した後は、`rollback` するまで `advance` はこれを返し続ける |
+| `KIRIMASPICE_INVALID_STATE` | ステップの失敗後の `commit`。仮の点があるときの `drive` と `drive_voltage` |
+| `KIRIMASPICE_INTERNAL_ERROR` | そのほかの例外 |
 
 ## ソースファイル
 

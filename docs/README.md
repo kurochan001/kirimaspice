@@ -33,7 +33,8 @@ a result.
   solutions; CTest checks each of them.
 - [Reference Manual](REFERENCE_MANUAL.md): the command line, environment
   variables, exit codes, netlist syntax, elements, models, directives,
-  options, output formats and build options.
+  options, output formats, build options and the C interface of the
+  transient session.
 - [How the circuit solver works](SOLVER_ALGORITHMS.md): an RC circuit
   followed from its netlist to a matrix and to a point on a waveform, with
   a diode added to show Newton iteration.

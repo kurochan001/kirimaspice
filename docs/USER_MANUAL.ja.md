@@ -76,6 +76,10 @@ cmake --install build --prefix "$PWD/install" --component transient-api
 波形配列を後で使う場合は、次に進む前や巻き戻す前にコピーしてください。
 最後に `end` でセッションを解放します。[C のテスト](../tests/unit/test_transient_c.c) に呼び出しの全例があります。
 
+![begin の後は時刻 0 の確定点にある。advance で仮の点が増え、commit で最後の点が確定し、rollback で確定点に戻る。失敗したステップは rollback するまで残り、駆動の変更は確定点でだけ受け付ける。](figures/transient-session-states.ja.svg)
+
+すべての関数と、それを呼べる状態、返す状態コードは、[リファレンスマニュアルの C のインターフェース](REFERENCE_MANUAL.ja.md#c-のインターフェース)にあります。
+
 ホストは独立電圧源の初期 DC 電圧を指定でき、各確定時刻で電圧を更新できます。
 初期値は電源名と電圧（V）の組 `kirimaspice_source_voltage` を、ゼロ初期化した
 `kirimaspice_session_inputs` に設定します。ネットリスト文字列は

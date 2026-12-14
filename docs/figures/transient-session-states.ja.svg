@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="424" viewBox="0 0 820 424" role="img" aria-labelledby="title desc">
+  <title id="title">過渡解析のセッションの状態</title>
+  <desc id="desc">begin の後、セッションは時刻 0 の確定点にある。advance で進めたステップは仮の点で、commit で最後の点が確定するか、rollback で確定点と素子の履歴に戻る。ステップが失敗すると rollback するまで失敗の状態に留まる。駆動の変更は確定点でだけ受け付ける。</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#145c86"/></marker>
+    <marker id="ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#137365"/></marker>
+    <marker id="back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#915328"/></marker>
+  </defs>
+  <rect width="820" height="424" rx="8" fill="white"/>
+  <g font-family="sans-serif" fill="#243847">
+    <!-- begin -->
+    <circle cx="145" cy="46" r="7" fill="#243847"/>
+    <path d="M145 54V116" stroke="#243847" stroke-width="2.5" marker-end="url(#a)"/>
+    <text x="158" y="51" font-size="15">begin…()</text>
+
+    <!-- states -->
+    <rect x="50" y="120" width="190" height="80" rx="10" fill="#edf6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <rect x="330" y="120" width="190" height="80" rx="10" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <rect x="610" y="120" width="190" height="80" rx="10" fill="#f8f0ea" stroke="#d2b39c" stroke-width="1.5"/>
+    <g text-anchor="middle">
+      <g font-size="17" font-weight="bold"><text x="145" y="153">確定点</text><text x="425" y="153">仮の点</text><text x="705" y="153">失敗したステップ</text></g>
+      <g font-size="14"><text x="145" y="178">begin の直後は時刻 0</text><text x="425" y="178">確定後に進めたステップ</text><text x="705" y="178">advance が SOLVE_FAILED</text></g>
+    </g>
+
+    <!-- advance -->
+    <path d="M240 160H326" stroke="#145c86" stroke-width="2.5" marker-end="url(#a)"/>
+    <text x="284" y="151" font-size="14" text-anchor="middle" fill="#145c86">advance</text>
+    <path d="M466 120C466 82 506 82 506 116" fill="none" stroke="#145c86" stroke-width="2.5" marker-end="url(#a)"/>
+    <text x="486" y="74" font-size="14" text-anchor="middle" fill="#145c86">さらに advance</text>
+    <path d="M520 160H606" stroke="#915328" stroke-width="2.5" marker-end="url(#back)"/>
+    <text x="563" y="151" font-size="14" text-anchor="middle" fill="#915328">失敗</text>
+
+    <!-- commit -->
+    <path d="M380 120Q285 66 196 116" fill="none" stroke="#137365" stroke-width="2.5" marker-end="url(#ok)"/>
+    <text x="288" y="80" font-size="14" text-anchor="middle" fill="#137365">commit：最後の点を確定</text>
+
+    <!-- rollback -->
+    <path d="M396 200Q290 252 196 204" fill="none" stroke="#915328" stroke-width="2.5" marker-end="url(#back)"/>
+    <text x="292" y="250" font-size="14" text-anchor="middle" fill="#915328">rollback</text>
+    <path d="M705 200C705 304 112 304 112 204" fill="none" stroke="#915328" stroke-width="2.5" marker-end="url(#back)"/>
+    <text x="410" y="298" font-size="14" text-anchor="middle" fill="#915328">rollback：失敗から抜ける唯一の方法</text>
+
+    <!-- notes -->
+    <path d="M20 318H800" stroke="#d5dde0"/>
+    <g font-size="14">
+      <text x="20" y="342">rollback は確定点と素子の履歴を元に戻し、commit は古いチェックポイントを捨てます。</text>
+      <text x="20" y="364">drive と drive_voltage は確定点でだけ呼べます。駆動が変わると、次のステップで積分の履歴を初めからやり直します。</text>
+      <text x="20" y="386">advance が失敗すると、どちらの状態からでも「失敗したステップ」になります。失敗後の commit と、</text>
+      <text x="20" y="406">仮の点があるときの drive は INVALID_STATE を返します。end はどの状態でもハンドルを解放します。</text>
+    </g>
+  </g>
+</svg>
