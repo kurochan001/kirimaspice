@@ -21,6 +21,14 @@ int main(void) {
     CHECK(kirimaspice_transient_begin("adaptive\nV1 a 0 1\nR1 a 0 1k\n.options adaptive_step=1\n.tran 1u 1m\n.end\n",
                                       &s, &error) == KIRIMASPICE_INVALID_ARGUMENT);
     CHECK(!s && error.message[0]);
+    /* A netlist that cannot be read is an input error. A B expression that
+       fails in the operating point, here by nesting 200 calls at V(a) = 200 V,
+       stops the analysis as a failed step does. */
+    CHECK(kirimaspice_transient_begin("bad\nR1 a 0\n.tran 1u 10u\n.end\n", &s, &error) == KIRIMASPICE_INPUT_ERROR);
+    CHECK(!s && error.message[0]);
+    CHECK(kirimaspice_transient_begin("deep\n.func f(x) {x > 0 ? f(x-1) : 0}\nV1 a 0 200\nB1 b 0 V={f(V(a))}\n"
+                                      "R1 b 0 1k\n.tran 1u 10u\n.end\n", &s, &error) == KIRIMASPICE_SOLVE_FAILED);
+    CHECK(!s && strstr(error.message, "B1"));
     CHECK(kirimaspice_transient_begin(deck, &s, &error) == KIRIMASPICE_OK);
     CHECK(s && !error.message[0]);
     CHECK(kirimaspice_transient_stop_time(s, &stop) == KIRIMASPICE_OK && stop == 1e-3);

@@ -87,6 +87,10 @@ kirimaspice_status begin(const char* input, bool file, const kirimaspice_session
             *out = new kirimaspice_transient{TransientSession(std::move(deck), drives, read_input, voltages)};
         } catch (const kirimaspice::solvers::TransientInitializationError&) {
             throw;
+        } catch (const kirimaspice::devices::ExpressionEvaluationError&) {
+            // A B expression that fails in the operating point stops the
+            // analysis, as in advance and in the program (exit code 1).
+            throw;
         } catch (const std::runtime_error& e) {
             // Includes unreadable files and errors expanding subcircuits.
             return report(error, KIRIMASPICE_INPUT_ERROR, e.what());
