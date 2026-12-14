@@ -174,7 +174,7 @@ TEST(TransientAdaptive, NamedMethodsStartFromTheBackwardEulerPoint) {
 // Ordinary Differential Equations I, section II.4). Then each lower TRTOL
 // below 1 takes more steps, and a TRTOL above 1 only lets more steps pass.
 TEST(TransientAdaptive, LowerTrtolBelowOneTakesMoreSteps) {
-    auto steps = [](Real trtol) {
+    auto simulate = [](Real trtol) {
         CircuitGraph circuit;
         circuit.add_voltage_source("V1", "in", "0", 1.0);
         circuit.add_resistor("R1", "in", "out", 1000.0);
@@ -186,14 +186,22 @@ TEST(TransientAdaptive, LowerTrtolBelowOneTakesMoreSteps) {
         config.transient.max_step = 1e-3;
         config.transient.trtol = trtol;
         TransientSolver solver(circuit, config);
-        const auto result = solver.solve(0.0, 5e-3, 1e-5);
+        auto result = solver.solve(0.0, 5e-3, 1e-5);
         EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS) << trtol;
-        return result.timepoints.size();
+        return result;
     };
-    EXPECT_EQ(steps(7.0), steps(1.0));
-    std::size_t previous = steps(1.0);
+    // For tau = 1 ms and h = 10 us, one BE step gives 1 - 1/1.01 V;
+    // two half steps give 1 - 1/1.005^2 V. Their normalized estimate
+    // is 4.486, between the two acceptance thresholds.
+    const auto loose = simulate(7.0);
+    const auto unit = simulate(1.0);
+    ASSERT_GT(loose.timepoints.size(), 1u);
+    ASSERT_GT(unit.timepoints.size(), 1u);
+    EXPECT_DOUBLE_EQ(loose.timepoints[1].time, 1e-5);
+    EXPECT_LT(unit.timepoints[1].time, loose.timepoints[1].time);
+    std::size_t previous = unit.timepoints.size();
     for (Real trtol : {0.5, 0.2, 0.1, 0.05, 0.01}) {
-        const std::size_t taken = steps(trtol);
+        const std::size_t taken = simulate(trtol).timepoints.size();
         EXPECT_GT(taken, previous) << trtol;
         previous = taken;
     }
