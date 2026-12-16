@@ -48,7 +48,6 @@ MOSFET_Level3<P>::MOSFET_Level3(DeviceId id, const std::string& name,
     // TPG, NSS): PHI = 2 Vt ln(NSUB / ni) with ni = 1.45e10 cm^-3, GAMMA =
     // sqrt(2 q epsSi NSUB) / Cox, VTO = VFB + TYPE (GAMMA sqrt(PHI) + PHI)
     // with VFB = PHIms - q NSS / Cox
-    constexpr Real type = (P == Polarity::N) ? 1.0 : -1.0;
     const Real vt_nom = k_boltzmann * params_.tnom / q_electron;
     const Real nsub_si = params_.nsub * 1e6;
     phi_tnom_ = params_.phi;
@@ -60,20 +59,6 @@ MOSFET_Level3<P>::MOSFET_Level3(DeviceId id, const std::string& name,
         gamma_ = std::sqrt(2.0 * eps_si * q_electron * nsub_si) / cox_;
     }
     xd_ = (nsub_si > 0.0) ? std::sqrt(2.0 * eps_si / (q_electron * nsub_si)) : 0.0;
-    Real vto = params_.vto;
-    if (!params_.vto_given && nsub_si > 0.0) {
-        const Real tnom = params_.tnom;
-        const Real egfet = 1.16 - 7.02e-4 * tnom * tnom / (tnom + 1108.0);
-        // the gate's work function: 3.2 V for aluminium (TPG = 0), and for
-        // silicon 3.25 V plus Eg when its type is the substrate's opposite
-        const Real wkfng = (params_.tpg == 0.0)
-                               ? 3.2
-                               : 3.25 + 0.5 * egfet * (1.0 - type * params_.tpg);
-        const Real phims = wkfng - (3.25 + 0.5 * egfet + type * 0.5 * phi_tnom_);
-        const Real vfb = phims - q_electron * params_.nss * 1e4 / cox_;
-        vto = vfb + type * (gamma_ * std::sqrt(phi_tnom_) + phi_tnom_);
-    }
-    vto_tnom_ = vto;
     set_temperature(params_.tnom);
     sigma_ = params_.eta * 8.15e-22 / (cox_ * leff * leff * leff);
     narrow_factor_ = params_.delta * 0.5 * 3.14159265358979323846 * eps_si / cox_;
@@ -83,6 +68,20 @@ MOSFET_Level3<P>::MOSFET_Level3(DeviceId id, const std::string& name,
                  "Cox={:.3e}F/m^2, β={:.3e}A/V^2)",
                  name, Traits::type_string, drain, gate, source, bulk,
                  params_.w, params_.l, leff, weff, cox_, beta_);
+}
+
+template<Polarity P>
+Real MOSFET_Level3<P>::nominal_threshold() const {
+    if (params_.vto_given || params_.nsub <= 0.0) return params_.vto;
+    constexpr Real type = (P == Polarity::N) ? 1.0 : -1.0;
+    const Real tnom = params_.tnom;
+    const Real egfet = 1.16 - 7.02e-4 * tnom * tnom / (tnom + 1108.0);
+    // The gate work function is 3.2 V for aluminium (TPG = 0), and for
+    // silicon 3.25 V plus Eg when its type is the substrate's opposite.
+    const Real wkfng = (params_.tpg == 0.0) ? 3.2 : 3.25 + 0.5 * egfet * (1.0 - type * params_.tpg);
+    const Real phims = wkfng - (3.25 + 0.5 * egfet + type * 0.5 * phi_tnom_);
+    const Real vfb = phims - q_electron * params_.nss * 1e4 / cox_;
+    return vfb + type * (gamma_ * std::sqrt(phi_tnom_) + phi_tnom_);
 }
 
 template<Polarity P>
@@ -101,7 +100,7 @@ void MOSFET_Level3<P>::set_temperature(Real temp_kelvin) {
     mobility_ = params_.uo * 1e-4 * mobility_scale;
     beta_ = process_transconductance() * (params_.get_weff() / params_.get_leff()) * mobility_scale;
     constexpr Real type = P == Polarity::N ? 1.0 : -1.0;
-    const auto threshold = core::mos_threshold_at(vto_tnom_, phi_tnom_, gamma_, type,
+    const auto threshold = core::mos_threshold_at(nominal_threshold(), phi_tnom_, gamma_, type,
                                                   temp_kelvin, params_.tnom);
     phi_ = threshold.phi;
     vbi_ = threshold.vbi;
@@ -485,8 +484,13 @@ template<Polarity P>
 bool MOSFET_Level3<P>::set_parameter(const std::string& param_name, Real value) {
     if (!std::isfinite(value)) return false;
     if (param_name == "VTO" || param_name == "vto" || param_name == "VTH" || param_name == "vth") {
-        params_.vto = vto_tnom_ = value;
+        params_.vto = value;
         params_.vto_given = true;
+    } else if (param_name == "THETA" || param_name == "theta") {
+        params_.theta = value;
+    } else if (param_name == "GAMMA" || param_name == "gamma") {
+        params_.gamma = gamma_ = value;
+        params_.gamma_given = true;
     } else if (param_name == "UO" || param_name == "uo") {
         if (value <= 0.0) {
             spdlog::warn("{}: UO must be positive (got {}), not updated", name_, value);

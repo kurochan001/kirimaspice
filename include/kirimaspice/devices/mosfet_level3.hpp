@@ -225,6 +225,9 @@ private:
     /// Terminal voltages from a vector with node k at element k - 1
     void terminal_voltages(const DenseVector& v, Real& vd, Real& vg, Real& vs, Real& vb) const;
 
+    /// VTO at TNOM, from the card or from the substrate and gate work function.
+    Real nominal_threshold() const;
+
     /// KP, or UO Cox when the card gives no KP [A/V^2]
     Real process_transconductance() const;
 
@@ -249,7 +252,7 @@ private:
     // Derived parameters
     Real temperature_;  ///< Operating temperature [K]
     Real mobility_;     ///< Low-field mobility at the operating temperature [m²/(V s)]
-    Real phi_tnom_, vto_tnom_;  ///< Supplied or derived at the model temperature
+    Real phi_tnom_;  ///< Supplied or derived at the model temperature
     Real cox_;    ///< Oxide capacitance per unit area [F/m²]
     Real beta_;   ///< Transconductance parameter [A/V²]
     Real fs_;     ///< Surface state factor

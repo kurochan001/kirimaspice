@@ -379,6 +379,29 @@ class CliAnalyses(unittest.TestCase):
         rows = self.ac_sensitivity_rows(result.stdout, "v(out)")
         self.assertLess(abs(rows[100, "Vin", "DC"] + 0.69428), 2e-4)
 
+    def test_level_three_body_effect_and_mobility_sensitivities(self):
+        # Central differences of fresh ngspice-47 model cards with a 1e-5 step.
+        # Setting KAPPA=0 isolates the body effect and mobility from length modulation.
+        # A derived VTO changes with GAMMA, whereas an explicit VTO stays fixed.
+        for kind, sign, temp, threshold, gamma, theta in (
+                ("NMOS", 1, 27, "VTO=.6", (.19326941, .27070472), (.28873630, .89035339)),
+                ("PMOS", -1, 27, "", (-1.11776597, .83002025), (-.77705136, 1.64541016)),
+                ("NMOS", 1, 60, "", (.95961431, .69500934), (.72477444, 1.48164471))):
+            with self.subTest(kind=kind, temp=temp, threshold=threshold):
+                deck = (f"level 3 sensitivity\nVdd dd 0 {4*sign}\nRd dd d 1k\n"
+                        f"Vg g 0 DC {1.6*sign} AC 1\nVb b 0 {-0.3*sign}\nM1 d g 0 b qm L=1u W=10u\n"
+                        f".model qm {kind}(LEVEL=3 KAPPA=0 KP=100u TOX=30n NSUB=1e16 {threshold} "
+                        f"PHI=.7 GAMMA=.5 THETA=.1)\n.options temp={temp} reltol=1e-9\n"
+                        ".sens v(d)\n.sens v(d) ac lin 1 1000 1000\n.end\n")
+                result, _ = self.run_deck(deck)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                dc = {row[1]: float(row[3]) for line in result.stdout.splitlines()
+                      if (row := line.split("\t"))[0] == "M1"}
+                ac = self.ac_sensitivity_rows(result.stdout, "v(d)")
+                for param, (expected_dc, expected_ac) in (("GAMMA", gamma), ("THETA", theta)):
+                    self.assertAlmostEqual(dc[param], expected_dc, delta=abs(expected_dc) * 1e-5)
+                    self.assertLess(abs(ac[1000, "M1", param] - expected_ac), abs(expected_ac) * .002)
+
     def test_ac_sensitivity_preserves_each_sweep_and_names_invalid_output(self):
         circuit = "t\nV1 in 0 AC 1\nR1 in out 1k\nR2 out 0 1k\n"
         result, _ = self.run_deck(circuit + ".sens v(out) ac lin 1 10 10\n"
