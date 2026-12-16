@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -70,10 +71,18 @@ struct Polynomial {
 
 // Discard only roundoff relative to the terms from which this coefficient
 // was formed. A small physical time constant by itself is significant.
+long double coefficient(std::initializer_list<long double> terms) {
+    long double sum = 0, magnitude = 0;
+    for (const auto term : terms) {
+        sum += term;
+        magnitude += std::abs(term);
+    }
+    return std::isfinite(magnitude) &&
+           std::abs(sum) <= 32 * std::numeric_limits<Real>::epsilon() * magnitude ? 0 : sum;
+}
+
 long double difference(long double a, long double b) {
-    const long double x = a - b;
-    return std::abs(x) <= 32 * std::numeric_limits<Real>::epsilon() *
-                          (std::abs(a) + std::abs(b)) ? 0 : x;
+    return coefficient({a, -b});
 }
 
 std::vector<ComplexPoleZero> roots(Polynomial p) {
@@ -249,13 +258,17 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         for (std::size_t i = 0; i < storage.size(); ++i)
             a[i][j] = storage[i].port.value_in(x, system.num_nodes) * storage[j].weight;
     }
-    Polynomial denominator{1, a[0][0] + a[1][1],
-        difference(a[0][0] * a[1][1], a[0][1] * a[1][0])};
+    const auto& [a00, a01] = a[0];
+    const auto& [a10, a11] = a[1];
+    Polynomial denominator{1, coefficient({a00, a11}), difference(a00 * a11, a01 * a10)};
+    // Accumulate each coefficient of the bordered determinant with the
+    // magnitudes of *all* its products. A rank deficiency can cancel terms
+    // from different cofactors even if neither cofactor is small.
     Polynomial numerator{gain,
-        difference(gain * denominator.c1, w[0] * v[0] + w[1] * v[1]),
-        difference(gain * denominator.c2,
-                   w[0] * difference(a[1][1] * v[0], a[0][1] * v[1]) +
-                   w[1] * difference(a[0][0] * v[1], a[1][0] * v[0]))};
+        coefficient({gain * a00, gain * a11, -w[0] * v[0], -w[1] * v[1]}),
+        coefficient({gain * a00 * a11, -gain * a01 * a10,
+                     -w[0] * a11 * v[0], w[0] * a01 * v[1],
+                     -w[1] * a00 * v[1], w[1] * a10 * v[0]})};
 
     if (shift != 0.0) {
         auto translate = [&](Polynomial& p) {
