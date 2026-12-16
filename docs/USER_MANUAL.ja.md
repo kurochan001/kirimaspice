@@ -254,6 +254,7 @@ S パラメータ、モンテカルロ、ワーストケース、最適化）は
 .MEASURE TRAN vmax   MAX v(out) FROM=1m TO=3m
 .MEASURE TRAN vat    FIND v(out) AT=1m
 .MEASURE TRAN t90    WHEN v(out)=0.9
+.MEASURE TRAN tcross WHEN v(out)=par('v(in)-0.25')
 .MEASURE DC   vth    WHEN v(out)=2.5
 .MEASURE AC   f3db   WHEN vdb(out)=-3
 .MEASURE TRAN slew   PARAM='vmax/tdelay'
@@ -263,6 +264,8 @@ S パラメータ、モンテカルロ、ワーストケース、最適化）は
 同じ解析のほかの測定とパラメーターの式である `PARAM` です。
 引数は[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#ディレクティブ)にあります。値は実行の点から求めるので、
 細かさは `tstep`、スイープの刻み、1 桁あたりの点数で決まります。値には、パラメーターやパラメーターの式（`VAL={half}`、`AT='tmid'`）も書けます。`WHEN v(a)=v(b)` は、2 つの信号が交わる点です。
+`WHEN v(out)=par('v(in)-0.25')` は、入力が出力を 0.25 V 上回る点を求めます。
+DC・過渡解析では保存した各点で式を評価します。AC 解析では動作点で式を線形化し、左辺で指定した成分を比較します。
 `.control` ブロックの `meas` のコマンドも同じように読みます。評価できない測定は `<名前> failed: <理由>` と表示し、
 終了コードは 0 のままです。ほかの解析やほかの形式の `.MEASURE` の行と、ネットリストが実行しない解析の
 `.MEASURE` の行は、警告で名指しします。

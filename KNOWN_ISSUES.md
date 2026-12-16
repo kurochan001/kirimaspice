@@ -217,9 +217,14 @@ document also lists differences not decided there.
   (which ngspice-45.2 and ngspice-47 reject too, and which a person
   decided on 2026-12-06 to leave so) and
   `GOAL` are named in a warning and not evaluated, and so are the measures
-  of analyses other than the transient, the DC sweep and AC. On the right
-  of `WHEN`, a signal is read and an expression that holds one is not; in
-  AC the signal may be a part (`when vdb(a)=vdb(b)`), where ngspice-45.2
+  of analyses other than the transient, the DC sweep and AC. The right side
+  of `WHEN` accepts a signal or a waveform expression inside `par('...')`
+  or `par({...})`. The expression can read node voltages and the currents
+  that have a branch unknown. In AC, the left operand selects the component
+  of the expression’s small-signal response. `TIME` is zero outside transient
+  analysis, as for B sources here. In a DC sweep from 0 to 1 V by 0.01 V,
+  ngspice-47 evaluated `TIME` as 0.39 at 0.40 V. A separate signal on the
+  right can also specify its own component (`when vdb(a)=vdb(b)`), where ngspice-45.2
   reads `v(...)` and `i(...)` only and stops with `Undefined parameter
   [vdb]` (run on 2026-11-29). A `PARAM`
   names the measures of its own analysis: one that names a measure of

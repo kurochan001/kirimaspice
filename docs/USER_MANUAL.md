@@ -298,6 +298,7 @@ of the outer source of a nested sweep, under `<source> = <value>:`) and
 .MEASURE TRAN vmax   MAX v(out) FROM=1m TO=3m
 .MEASURE TRAN vat    FIND v(out) AT=1m
 .MEASURE TRAN t90    WHEN v(out)=0.9
+.MEASURE TRAN tcross WHEN v(out)=par('v(in)-0.25')
 .MEASURE DC   vth    WHEN v(out)=2.5
 .MEASURE AC   f3db   WHEN vdb(out)=-3
 .MEASURE TRAN slew   PARAM='vmax/tdelay'
@@ -310,8 +311,11 @@ the other measures of its analysis and of parameters; the
 values come from the points of the run, so they are as fine as its
 `tstep`, the step of its sweep or its points per decade. A value may be a parameter or an expression of parameters
 (`VAL={half}`, `AT='tmid'`), `WHEN v(a)=v(b)` is where two signals cross,
-and the `meas` command of a `.control` block
-is read in the same way. A measure that cannot be evaluated is printed as
+and `WHEN v(out)=par('v(in)-0.25')` finds where the input exceeds the
+output by 0.25 V. DC and transient measurements evaluate the expression
+at the saved points. AC measurements linearize it at the operating point
+and compare the component named on the left. The `meas` command in a
+`.control` block accepts the same syntax. A measure that cannot be evaluated is printed as
 `<name> failed: <reason>` and the exit code stays 0. A `.MEASURE` line of
 another analysis or form, or of an analysis the netlist does not run, is
 named in a warning.
