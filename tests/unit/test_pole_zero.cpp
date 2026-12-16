@@ -438,6 +438,82 @@ TEST(PoleZeroSolver, CubicHighPassHasThreeZerosAtTheOrigin) {
     EXPECT_EQ(r.dc_gain, 0);
 }
 
+// Series windings carry the same current. Reversing one dot changes
+// L1 + L2 + 2M to L1 + L2 - 2M, with M = 0.5 sqrt(1mH * 4mH) = 1mH.
+TEST(PoleZeroSolver, SeriesWindingsUseThePhysicalDotOrientation) {
+    for (const bool reversed : {false, true}) {
+        const std::string terminals = reversed ? "out mid" : "mid out";
+        const auto r = pole_zero("K1 l1 L2 .5\nL1 in mid 1m\nL2 " + terminals +
+                                 " 4m\nRload out 0 7\n.pz in 0 out 0 vol pz");
+        ASSERT_TRUE(r.success) << r.error_message;
+        expect_real_roots(r.poles, {-7.0 / (reversed ? 3e-3 : 7e-3)});
+        EXPECT_TRUE(r.zeros.empty());
+        EXPECT_NEAR(r.dc_gain, 1.0, 1e-12);
+    }
+}
+
+// Parallel windings form a loop of shorts at DC. The circulating-current
+// mode gives both polynomials a root at zero, leaving unity DC voltage gain.
+TEST(PoleZeroSolver, ParallelWindingsKeepTheirCommonDcRootAfterAShift) {
+    for (const bool reversed : {false, true}) {
+        const std::string terminals = reversed ? "out in" : "in out";
+        const auto r = pole_zero("R1 out 0 1\nL1 in out 1m\nL2 " + terminals +
+                                 " 1m\nK12 L1 L2 .5\n.pz in 0 out 0 vol pz");
+        ASSERT_TRUE(r.success) << r.error_message;
+        expect_real_roots(r.poles, {0, -2 / (reversed ? .5e-3 : 1.5e-3)});
+        expect_real_roots(r.zeros, {0});
+        EXPECT_NEAR(r.dc_gain, 1.0, 1e-10);
+    }
+}
+
+// Equal 1-ohm terminations and equal inductances L give poles
+// -1/(L+M) and -1/(L-M). At perfect coupling only the first is finite.
+TEST(PoleZeroSolver, LoadedTransformerLosesOneFinitePoleAtPerfectCoupling) {
+    for (const bool perfect : {false, true}) {
+        const std::string k = perfect ? "1" : ".5";
+        const auto r = pole_zero("R1 in a 1\nL1 a 0 1m\nL2 out 0 1m\nK12 L1 L2 " + k +
+                                 "\nR2 out 0 1\n.pz in 0 out 0 vol pz");
+        ASSERT_TRUE(r.success) << r.error_message;
+        if (perfect) expect_real_roots(r.poles, {-500.0});
+        else expect_real_roots(r.poles, {-2000.0, -2000.0 / 3.0});
+        expect_real_roots(r.zeros, {0});
+        EXPECT_EQ(r.dc_gain, 0);
+    }
+}
+
+// An unloaded secondary shunted by C gives H(s) = s M /
+// [R + s L1 + s^2 R L2 C + s^3 (L1 L2 - M^2) C].
+TEST(PoleZeroSolver, SecondaryCapacitorResonatesWithTheCoupledWindings) {
+    const auto r = pole_zero("R1 in a 1\nL1 a 0 1m\nL2 out 0 1m\nK12 L1 L2 .5\n"
+                             "C2 out 0 1m\n.pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 3u);
+    std::vector<Real> imag_parts;
+    for (const auto& pole : r.poles) {
+        const auto x = pole.value * 1e-3;
+        EXPECT_NEAR(std::abs(((.75 * x + 1.0) * x + 1.0) * x + 1.0), 0, 1e-11);
+        imag_parts.push_back(x.imag());
+    }
+    std::sort(imag_parts.begin(), imag_parts.end());
+    EXPECT_LT(imag_parts[0], -1);
+    EXPECT_EQ(imag_parts[1], 0);
+    EXPECT_GT(imag_parts[2], 1);
+    expect_real_roots(r.zeros, {0});
+    EXPECT_EQ(r.dc_gain, 0);
+}
+
+// Two links on three windings: the eigenvalues of the inductance matrix
+// are L and L(1 +/- sqrt(2)/2). Two successive inductions give two DC zeros.
+TEST(PoleZeroSolver, SharedWindingCouplesAllThreeBranchCurrents) {
+    const auto r = pole_zero("R1 in a 1\nL1 a 0 1m\nL2 b 0 1m\nL3 out 0 1m\n"
+                             "R2 b 0 1\nR3 out 0 1\nK12 L1 L2 .5\nK23 L2 L3 .5\n"
+                             ".pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    expect_real_roots(r.poles, {-1000, -1000 / (1 + std::sqrt(.5)), -1000 / (1 - std::sqrt(.5))});
+    expect_real_roots(r.zeros, {0, 0});
+    EXPECT_EQ(r.dc_gain, 0);
+}
+
 TEST(PoleZeroSolver, ClampedCapacitorAddsNoFinitePoleOrZero) {
     // Cin is across the ideal voltage input. The two remaining capacitors
     // share the output as the single free storage voltage.

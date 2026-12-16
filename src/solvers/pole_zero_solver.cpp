@@ -12,6 +12,7 @@
 #include "kirimaspice/devices/jfet.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"
 #include "kirimaspice/devices/mosfet_level3.hpp"
+#include "kirimaspice/devices/mutual_inductance.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
@@ -310,6 +311,8 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     // G+sE, with capacitors open and one ideal voltage constraint for each
     // inductor at s=0. The existing branch numbers keep their layout.
     std::vector<Storage> storage;
+    std::map<DeviceId, std::size_t> coil_index;
+    std::vector<const devices::MutualInductance*> couplings;
     std::map<std::pair<NodeId, NodeId>, long double> capacitances;
     auto add_capacitance = [&](NodeId np, NodeId nn, Real value) {
         if (np != nn && value != 0) capacitances[std::minmax(np, nn)] += value;
@@ -327,9 +330,13 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         }
         case DeviceType::INDUCTOR: {
             const auto& coil = static_cast<const devices::Inductor&>(*device);
+            coil_index.emplace(coil.id(), storage.size());
             storage.push_back({branch(branches++), -coil.inductance()});
             break;
         }
+        case DeviceType::MUTUAL_INDUCTANCE:
+            couplings.push_back(static_cast<const devices::MutualInductance*>(device.get()));
+            break;
         case DeviceType::MOSFET_N: case DeviceType::MOSFET_P:
         case DeviceType::MOSFET_LEVEL3_N: case DeviceType::MOSFET_LEVEL3_P:
         case DeviceType::BJT_NPN: case DeviceType::BJT_PNP:
@@ -384,18 +391,34 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     for (const auto& [nodes, capacitance] : capacitances)
         storage.push_back({voltage(nodes.first, nodes.second), capacitance});
 
+    // E = U W U^T. A winding voltage is s(L i + M i_other), so a K line
+    // adds -M between two existing branch currents without introducing a port.
+    const auto count = static_cast<unsigned>(storage.size());
+    PortMatrix weights{};
+    for (unsigned i = 0; i < count; ++i) weights[i][i] = storage[i].weight;
+    for (const auto* k : couplings) {
+        const auto i = coil_index.at(circuit.get_device(k->inductor1_name())->id());
+        const auto j = coil_index.at(circuit.get_device(k->inductor2_name())->id());
+        const Real mutual = k->mutual_inductance();
+        weights[i][j] -= mutual;
+        weights[j][i] -= mutual;
+    }
+
     auto solver = solvers::make_solver(solvers::choose_backend());
     Real shift = 0.0;
     if (!solver->analyze_and_factorize(system.G)) {
         // A regular cubic pencil cannot be singular at four distinct points.
         for (const Real trial : {1.0, -1.0, 2.0}) {
             auto shifted = system.G;
-            for (const auto& element : storage) {
-                port_entries(element.port, system.num_nodes, [&](auto row, Real a) {
-                    port_entries(element.port, system.num_nodes, [&](auto col, Real b) {
-                        shifted.add_entry(row, col, trial * element.weight * a * b);
+            for (unsigned i = 0; i < count; ++i) {
+                for (unsigned j = 0; j < count; ++j) {
+                    if (weights[i][j] == 0) continue;
+                    port_entries(storage[i].port, system.num_nodes, [&](auto row, Real a) {
+                        port_entries(storage[j].port, system.num_nodes, [&](auto col, Real b) {
+                            shifted.add_entry(row, col, trial * weights[i][j] * a * b);
+                        });
                     });
-                });
+                }
             }
             if (solver->analyze_and_factorize(shifted)) {
                 shift = trial;
@@ -413,21 +436,42 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         return x;
     };
 
-    // E = U diag(d) U^T. One solve per column of U gives the port
-    // matrix A = U^T (G+shift*E)^-1 U diag(d). Border it by the
-    // response to the input and the output response to each storage port.
+    // Solve once per unit port, then weight those responses by W. The
+    // last row observes the output and the last column drives the input.
     const auto driven = solve(drive);
-    const auto count = static_cast<unsigned>(storage.size());
     PortMatrix matrix{};
+    PortMatrix response{};
     matrix[count][count] = output.value_in(driven, system.num_nodes);
     for (unsigned j = 0; j < count; ++j) {
         const auto x = solve(storage[j].port);
         matrix[j][count] = storage[j].port.value_in(driven, system.num_nodes);
-        matrix[count][j] = output.value_in(x, system.num_nodes) * storage[j].weight;
+        response[count][j] = output.value_in(x, system.num_nodes);
         for (unsigned i = 0; i < count; ++i)
-            matrix[i][j] = storage[i].port.value_in(x, system.num_nodes) * storage[j].weight;
+            response[i][j] = storage[i].port.value_in(x, system.num_nodes);
     }
-    const auto [numerator, denominator] = transfer_polynomials(matrix, count, shift);
+    for (unsigned i = 0; i <= count; ++i) {
+        for (unsigned j = 0; j < count; ++j) {
+            CoefficientSum weighted;
+            for (unsigned k = 0; k < count; ++k) weighted.add(response[i][k] * weights[k][j]);
+            matrix[i][j] = weighted.value();
+        }
+    }
+    auto [numerator, denominator] = transfer_polynomials(matrix, count, shift);
+    if (shift != 0) {
+        // G is singular. At s=0 the denominator vanishes, and the numerator
+        // vanishes exactly when G bordered by the input and output is singular.
+        // Translating back from a shift can leave distinct roundoff residues
+        // in these constants and give a wrong DC limit for parallel windings.
+        denominator[0] = 0;
+        if (numerator[0] != 0) {
+            auto bordered = system.G;
+            const auto last = bordered.n_rows;
+            bordered.n_rows = bordered.n_cols = last + 1;
+            port_entries(drive, system.num_nodes, [&](auto row, Real sign) { bordered.add_entry(row, last, sign); });
+            port_entries(output, system.num_nodes, [&](auto col, Real sign) { bordered.add_entry(last, col, sign); });
+            if (!solver->analyze_and_factorize(bordered)) numerator[0] = 0;
+        }
+    }
     // The limit from positive real s, including common factors at zero.
     const auto first_n = std::find_if(numerator.begin(), numerator.end(), [](auto x) { return x != 0; });
     const auto first_d = std::find_if(denominator.begin(), denominator.end(), [](auto x) { return x != 0; });
