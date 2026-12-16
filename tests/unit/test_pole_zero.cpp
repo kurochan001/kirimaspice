@@ -261,6 +261,37 @@ TEST(PoleZeroSolver, TwoSectionLadderAndCurrentPort) {
     }
 }
 
+TEST(PoleZeroSolver, ParallelCapacitorsShareOneStorageVoltage) {
+    // Each pair sums even when a capacitor is reversed. The feedforward
+    // capacitance is 1 uF and the load 0.5 uF. The shorted cap contributes
+    // no current. H = (1/2k+s*1u)/(1/2k+1/1k+s*1.5u).
+    const auto r = pole_zero("R1 in out 2k\nR2 out 0 1k\n"
+                             "C1 in out 400n\nC2 out in 600n\nC3 out 0 200n\n"
+                             "C4 0 out 300n\nCshort in in 1\n.pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    EXPECT_NEAR(r.dc_gain, 1.0 / 3.0, 1e-12);
+    ASSERT_EQ(r.poles.size(), 1u);
+    ASSERT_EQ(r.zeros.size(), 1u);
+    EXPECT_NEAR(r.poles[0].value.real(), -1000.0, 1e-6);
+    EXPECT_NEAR(r.zeros[0].value.real(), -500.0, 1e-6);
+}
+
+TEST(PoleZeroSolver, ParallelCapacitorsWithAnInductorKeepBothRLCPoles) {
+    // C = 100 nF + 200 nF + 700 nF. ngspice-47 gives
+    // -500 +/- j3122.499 for the series RLC using these three capacitors.
+    const auto r = pole_zero("R1 in m 100\nL1 m out 100m\nC1 out 0 100n\n"
+                             "C2 0 out 200n\nC3 out 0 700n\n.pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 2u);
+    EXPECT_NEAR(r.dc_gain, 1.0, 1e-12);
+    EXPECT_TRUE(r.zeros.empty());
+    for (const auto& pole : r.poles) {
+        EXPECT_NEAR(pole.value.real(), -500.0, 1e-6);
+        EXPECT_NEAR(std::abs(pole.value.imag()), std::sqrt(1e7 - 250000.0), 1e-6);
+    }
+    EXPECT_LT(r.poles[0].value.imag() * r.poles[1].value.imag(), 0.0);
+}
+
 TEST(PoleZeroSolver, HighPassHasAnOriginZeroAndHonoursRequestedRoots) {
     for (const auto mode : {"PZ", "ZER", "POL"}) {
         const auto r = pole_zero("C1 in out 500n\nR1 out 0 4k\n.pz in 0 out 0 vol " +

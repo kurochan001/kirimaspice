@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <stdexcept>
 
@@ -161,12 +162,16 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     // G+sE, with capacitors open and one ideal voltage constraint for each
     // inductor at s=0. The existing branch numbers keep their layout.
     std::vector<Storage> storage;
+    std::map<std::pair<NodeId, NodeId>, long double> capacitances;
     const BranchId first_coil = branches;
     for (const auto& device : circuit.get_devices()) {
         switch (device->type()) {
         case DeviceType::CAPACITOR: {
             const auto& cap = static_cast<const devices::Capacitor&>(*device);
-            storage.push_back({voltage(cap.np(), cap.nn()), cap.capacitance()});
+            // C u u^T is the same in either orientation. Branches across
+            // the same two nodes therefore share one storage voltage.
+            if (cap.np() != cap.nn())
+                capacitances[std::minmax(cap.np(), cap.nn())] += cap.capacitance();
             break;
         }
         case DeviceType::INDUCTOR: {
@@ -181,8 +186,10 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             throw std::runtime_error("unsupported device in pole-zero analysis: " + device->name());
         }
     }
-    if (storage.size() > 2)
-        throw std::runtime_error("pole-zero analysis currently supports at most two capacitors or inductors");
+    if (storage.size() + capacitances.size() > 2)
+        throw std::runtime_error("pole-zero analysis supports up to two capacitor node pairs or inductors in total");
+    for (const auto& [nodes, capacitance] : capacitances)
+        storage.push_back({voltage(nodes.first, nodes.second), capacitance});
 
     solvers::apply_temperature_to_devices(circuit, temperature);
     MNASystem system;
