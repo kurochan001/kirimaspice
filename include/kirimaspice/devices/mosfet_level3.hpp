@@ -6,9 +6,11 @@
 #pragma once
 
 #include "kirimaspice/core/constants.hpp"
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
+#include <array>
 #include <cmath>
 
 namespace kirimaspice::devices {
@@ -78,8 +80,7 @@ public:
     const std::vector<NodeId>& nodes() const override { return nodes_; }
     bool is_linear() const override { return false; }
 
-    /// The circuit's temperature [K], which the noise sources take (SPICE's
-    /// 4kT). The device's currents do not change with it.
+    /// Set the operating temperature [K] of the channel, its derivatives and noise.
     void set_temperature(Real temp_kelvin);
     bool is_dynamic() const override {
         return (params_.cgso > 0.0 || params_.cgdo > 0.0 || params_.cgbo > 0.0 ||
@@ -109,12 +110,9 @@ public:
         compute_effective_voltages(vd, vg, vs, vb, vgs, vds, vbs);
         stamp_channel(matrix, get_transconductance(vgs, vds, vbs),
                       get_output_conductance(vgs, vds, vbs), get_bulk_transconductance(vgs, vds, vbs));
-        auto overlap = [&](NodeId terminal, Real cap) {
+        for (const auto& [terminal, cap] : overlaps()) {
             if (cap > 0.0) stamp_c(gate(), terminal, cap);
-        };
-        overlap(source(), params_.cgso * params_.get_weff());
-        overlap(drain(), params_.cgdo * params_.get_weff());
-        overlap(bulk(), params_.cgbo * params_.get_leff());
+        }
     }
 
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
@@ -124,6 +122,7 @@ public:
 
     void save_state() override;
     void restore_state() override;
+    void reset_state() override;
     void accept_solution(const DenseVector& node_voltages) override;
     Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
 
@@ -261,38 +260,17 @@ private:
     Real sigma_ = 0.0;          ///< static feedback, ETA 8.15e-22 / (Cox Leff^3) [V/V]
     Real narrow_factor_ = 0.0;  ///< DELTA pi epsSi / (2 Cox) [m]
 
-    // State variables (for BDF integration)
-    // Named generically: v1 = Vgs(N)/Vsg(P), v2 = Vgd(N)/Vsd(P), etc.
-    mutable Real v1_prev_ = 0.0, v1_prev2_ = 0.0, v1_prev3_ = 0.0;
-    mutable Real v1_saved_ = 0.0, v1_saved2_ = 0.0, v1_saved3_ = 0.0;
-    mutable Real charge_1_ = 0.0, charge_1_prev_ = 0.0;
+    struct Overlap {
+        NodeId terminal;
+        Real capacitance;
+    };
+    std::array<Overlap, 3> overlaps() const {
+        return {{{source(), params_.cgso * params_.get_weff()},
+                 {drain(), params_.cgdo * params_.get_weff()},
+                 {bulk(), params_.cgbo * params_.get_leff()}}};
+    }
+    std::array<device_utils::CapacitorHistory, 3> history_, saved_history_;
 
-    mutable Real v2_prev_ = 0.0, v2_prev2_ = 0.0, v2_prev3_ = 0.0;
-    mutable Real v2_saved_ = 0.0, v2_saved2_ = 0.0, v2_saved3_ = 0.0;
-    mutable Real charge_2_ = 0.0, charge_2_prev_ = 0.0;
-
-    mutable Real v3_prev_ = 0.0, v3_prev2_ = 0.0, v3_prev3_ = 0.0;
-    mutable Real v3_saved_ = 0.0, v3_saved2_ = 0.0, v3_saved3_ = 0.0;
-    mutable Real charge_3_ = 0.0, charge_3_prev_ = 0.0;
-
-    mutable Real vbs_prev_ = 0.0, vbs_prev2_ = 0.0, vbs_prev3_ = 0.0;
-    mutable Real vbs_saved_ = 0.0, vbs_saved2_ = 0.0, vbs_saved3_ = 0.0;
-    mutable Real charge_bs_ = 0.0, charge_bs_prev_ = 0.0;
-
-    mutable Real vbd_prev_ = 0.0, vbd_prev2_ = 0.0, vbd_prev3_ = 0.0;
-    mutable Real vbd_saved_ = 0.0, vbd_saved2_ = 0.0, vbd_saved3_ = 0.0;
-    mutable Real charge_bd_ = 0.0, charge_bd_prev_ = 0.0;
-
-    mutable Real timestep_ = 0.0;
-    mutable IntegrationMethod last_method_ = IntegrationMethod::BACKWARD_EULER;
-    mutable Real timestep_saved_ = 0.0;
-    mutable IntegrationMethod method_saved_ = IntegrationMethod::BACKWARD_EULER;
-    mutable bool first_accept_ = true;
-
-    // BDF coefficients cache
-    mutable Real bdf_alpha0_ = 0.0, bdf_alpha1_ = 0.0, bdf_alpha2_ = 0.0, bdf_alpha3_ = 0.0;
-    mutable Real bdf_beta0_ = 0.0;
-    mutable bool use_bdf_var_ = false;
 };
 
 // Explicit template instantiation declarations

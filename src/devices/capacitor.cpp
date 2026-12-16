@@ -180,12 +180,9 @@ Real Capacitor::get_physical_lte(Real chgtol, const DenseVector& node_voltages) 
     // with the charge at the candidate voltage before accepting that point.
     const Real predicted = charge_ + timestep_ * current_prev_;
     const Real corrected = capacitance_ * (v_np - v_nn);
-    const Real scale = std::max(std::abs(corrected), std::abs(predicted)) + chgtol;
-    const Real error = std::abs(corrected - predicted);
-    const Real lte = error / scale;
-    spdlog::trace("{} physical_lte: V_new={:.6e}, Q_start={:.6e}, Q_pred={:.6e}, "
-                  "Q_corr={:.6e}, ΔQ={:.6e}, Q_scale={:.6e}, LTE={:.6e}",
-                  name_, v_np - v_nn, charge_, predicted, corrected, error, scale, lte);
+    const Real lte = device_utils::normalized_charge_error(predicted, corrected, chgtol);
+    spdlog::trace("{} physical_lte: V_new={:.6e}, Q_start={:.6e}, Q_pred={:.6e}, Q_corr={:.6e}, LTE={:.6e}",
+                  name_, v_np - v_nn, charge_, predicted, corrected, lte);
     return lte;
 }
 

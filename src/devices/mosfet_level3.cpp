@@ -346,17 +346,14 @@ void MOSFET_Level3<P>::stamp_transient(MNASystem& mna,
                                         IntegrationMethod method,
                                         const BDFCoefficients* bdf_coef,
                                         const TR_BDF2_Coefficients* tr_bdf2_coef) const {
-    (void)bdf_coef;
-    (void)tr_bdf2_coef;
-
-    // First, stamp DC nonlinear behavior
     stamp_dc_nonlinear(mna, node_voltages);
-
-    // TODO: Full capacitance model (Meyer/Ward) to be implemented
-    // For now, simplified transient stamp
-
-    spdlog::trace("{}: transient stamp at timestep={:.3e}s (method={}, simplified)",
-                 name_, timestep, static_cast<int>(method));
+    const auto index = [](NodeId n) { return n == NODE_GND ? -1 : static_cast<int>(n - 1); };
+    const auto caps = overlaps();
+    for (std::size_t i = 0; i < caps.size(); ++i) {
+        const auto& [terminal, cap] = caps[i];
+        if (cap > 0.0)
+            history_[i].stamp(mna, index(gate()), index(terminal), cap, method, timestep, bdf_coef, tr_bdf2_coef);
+    }
 }
 
 template<Polarity P>
@@ -432,90 +429,38 @@ std::vector<NoiseSource> MOSFET_Level3<P>::get_noise_sources(const DenseVector& 
 
 template<Polarity P>
 void MOSFET_Level3<P>::save_state() {
-    v1_saved_ = v1_prev_;
-    v1_saved2_ = v1_prev2_;
-    v1_saved3_ = v1_prev3_;
-    v2_saved_ = v2_prev_;
-    v2_saved2_ = v2_prev2_;
-    v2_saved3_ = v2_prev3_;
-    v3_saved_ = v3_prev_;
-    v3_saved2_ = v3_prev2_;
-    v3_saved3_ = v3_prev3_;
-    vbs_saved_ = vbs_prev_;
-    vbs_saved2_ = vbs_prev2_;
-    vbs_saved3_ = vbs_prev3_;
-    vbd_saved_ = vbd_prev_;
-    vbd_saved2_ = vbd_prev2_;
-    vbd_saved3_ = vbd_prev3_;
-    timestep_saved_ = timestep_;
-    method_saved_ = last_method_;
+    saved_history_ = history_;
 }
 
 template<Polarity P>
 void MOSFET_Level3<P>::restore_state() {
-    v1_prev_ = v1_saved_;
-    v1_prev2_ = v1_saved2_;
-    v1_prev3_ = v1_saved3_;
-    v2_prev_ = v2_saved_;
-    v2_prev2_ = v2_saved2_;
-    v2_prev3_ = v2_saved3_;
-    v3_prev_ = v3_saved_;
-    v3_prev2_ = v3_saved2_;
-    v3_prev3_ = v3_saved3_;
-    vbs_prev_ = vbs_saved_;
-    vbs_prev2_ = vbs_saved2_;
-    vbs_prev3_ = vbs_saved3_;
-    vbd_prev_ = vbd_saved_;
-    vbd_prev2_ = vbd_saved2_;
-    vbd_prev3_ = vbd_saved3_;
-    timestep_ = timestep_saved_;
-    last_method_ = method_saved_;
+    history_ = saved_history_;
+}
+
+template<Polarity P>
+void MOSFET_Level3<P>::reset_state() {
+    history_ = {};
+    saved_history_ = {};
 }
 
 template<Polarity P>
 void MOSFET_Level3<P>::accept_solution(const DenseVector& node_voltages) {
-    (void)node_voltages;
-
-    if (first_accept_) {
-        first_accept_ = false;
-        return;
-    }
-
-    // Shift voltage histories
-    v1_prev3_ = v1_prev2_;
-    v1_prev2_ = v1_prev_;
-
-    v2_prev3_ = v2_prev2_;
-    v2_prev2_ = v2_prev_;
-
-    v3_prev3_ = v3_prev2_;
-    v3_prev2_ = v3_prev_;
-
-    vbs_prev3_ = vbs_prev2_;
-    vbs_prev2_ = vbs_prev_;
-
-    vbd_prev3_ = vbd_prev2_;
-    vbd_prev2_ = vbd_prev_;
-
-    // Update charge for physical LTE
-    charge_1_prev_ = charge_1_;
-    charge_2_prev_ = charge_2_;
-    charge_3_prev_ = charge_3_;
-    charge_bs_prev_ = charge_bs_;
-    charge_bd_prev_ = charge_bd_;
+    const Real vg = core::accepted_node_voltage(node_voltages, gate());
+    const auto caps = overlaps();
+    for (std::size_t i = 0; i < caps.size(); ++i)
+        history_[i].accept(vg - core::accepted_node_voltage(node_voltages, caps[i].terminal));
 }
 
 template<Polarity P>
 Real MOSFET_Level3<P>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    (void)node_voltages;
-
-    Real lte_1 = std::abs(charge_1_ - charge_1_prev_) / chgtol;
-    Real lte_2 = std::abs(charge_2_ - charge_2_prev_) / chgtol;
-    Real lte_3 = std::abs(charge_3_ - charge_3_prev_) / chgtol;
-    Real lte_bs = std::abs(charge_bs_ - charge_bs_prev_) / chgtol;
-    Real lte_bd = std::abs(charge_bd_ - charge_bd_prev_) / chgtol;
-
-    return lte_1 + lte_2 + lte_3 + lte_bs + lte_bd;
+    const Real vg = core::accepted_node_voltage(node_voltages, gate());
+    const auto caps = overlaps();
+    Real worst = 0.0;
+    for (std::size_t i = 0; i < caps.size(); ++i) {
+        const Real v = vg - core::accepted_node_voltage(node_voltages, caps[i].terminal);
+        worst = std::max(worst, history_[i].linear_charge_lte(v, chgtol, saved_history_[i]));
+    }
+    return worst;
 }
 
 template<Polarity P>

@@ -132,8 +132,6 @@ TEST(NoiseCoefficients, SimplifiedBsim3AndGanHemtChannelNoiseIsTwoThirdsOfGm) {
 TEST(NoiseCoefficients, Level3AndMesfetChannelNoiseAtTheCircuitsTemperature) {
     // Level 3 and the MESFET at 127 C: the channel noise is 4kT (2/3) gm
     // with T = 400.15 K and gm the slope of the current at that temperature.
-    // (Their currents do not change with the temperature today; nothing
-    // here depends on that.)
     const struct {
         const char* what;
         const char* device;

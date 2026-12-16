@@ -592,6 +592,36 @@ class CliAnalyses(unittest.TestCase):
                 self.assertEqual([(float(x), float(y)) for x, y in re.findall(pattern, zeros, re.M)],
                                  [(0, 0)])
 
+    def test_level_three_transient_overlaps_follow_their_physical_terminals(self):
+        # A 0.4 V ramp on one terminal feeds the gate through 1 pF.
+        # At one RC time after the ramp midpoint the excess gate voltage
+        # is 0.4 exp(-1) sinh(x)/x, with x = rise_time / (2 RC) = .005.
+        cases = (("NMOS", 1, "s", "CGSO=100n", "be"), ("PMOS", -1, "s", "CGSO=100n", "trap"),
+                 ("NMOS", 1, "d", "CGDO=100n", "gear2"), ("PMOS", -1, "d", "CGDO=100n", "gear3"),
+                 ("NMOS", 1, "b", "CGBO=1u", "tr_bdf2"), ("PMOS", -1, "b", "CGBO=1u", "ndf2"))
+        for model, sign, driven, overlap, method in cases:
+            with self.subTest(model=model, driven=driven, method=method):
+                sources = []
+                for node, bias in (("d", 3), ("s", 0), ("b", -.8)):
+                    first, last = sign * bias, sign * (bias + .4)
+                    value = f"PWL(0 {first} 10n {first} 11n {last})" if node == driven else str(first)
+                    sources.append(f"V{node} {node} 0 {value}\n")
+                values = []
+                for external in (False, True):
+                    card = "" if external else overlap
+                    capacitor = f"Cov g {driven} 1p\n" if external else ""
+                    result, _ = self.run_deck(f"level 3 overlap\nVbias bias 0 {sign*1.1}\nRg bias g 100k\n" +
+                        "".join(sources) + f"M1 d g s b qm W=10u L=1u\n.model qm {model}(LEVEL=3 "
+                        f"VTO={sign*.6} KP=100u {card})\n{capacitor}.options reltol=1e-7 method={method}\n"
+                        ".tran .25n 150n 0 .25n\n.measure tran vgtest find v(g) at=110.5n\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    sample = re.search(r"^vgtest = (\S+)", result.stdout, re.M)
+                    self.assertIsNotNone(sample, result.stdout)
+                    values.append(sign * float(sample[1]))
+                expected = 1.1 + .4 * math.exp(-1) * math.sinh(.005) / .005
+                self.assertAlmostEqual(values[0], expected, delta=6e-4)
+                self.assertAlmostEqual(values[0], values[1], delta=1e-4)
+
     def test_pole_zero_reports_invalid_ports_and_unsupported_circuits(self):
         for body, expected_exit, message in (
             ("R1 in out 1k\n.pz in 0 out 0 other pz", 2, "VOL or CUR"),

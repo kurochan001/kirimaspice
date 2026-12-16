@@ -259,8 +259,8 @@ TEST(Level3SeriesResistance, InternalNodes) {
 // resistors outside, in the operating point, the AC analysis and the
 // transient, for both polarities. This holds whatever the model's currents.
 // The AC point has the overlap capacitances CGSO and CGDO, which the AC stamp
-// puts at the internal nodes; the transient stamps no capacitance of level 3
-// (KNOWN_ISSUES), so there the two circuits are resistive. ngspice-45.2 has
+// puts at the internal nodes. Both circuits use those same nodes for the
+// transient overlap capacitors. ngspice-45.2 has
 // the same identity at 100 MHz (v(d) = -0.634546197 + 0.006792219616j for
 // both, run 2026-11-29); its imaginary part is not this program's
 // (0.00634057), which stamps no intrinsic gate capacitance.

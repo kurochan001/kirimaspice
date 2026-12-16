@@ -18,7 +18,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,6 +28,7 @@
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/inductor.hpp"
+#include "kirimaspice/devices/mosfet_level3.hpp"
 #include "kirimaspice/devices/mutual_inductance.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
@@ -453,4 +456,41 @@ TEST(LinearCompanions, InductorFollowsItsDualCapacitorUnderEveryMethod) {
         EXPECT_GT(largest, 0.9) << m.name;  // 2.7 ms after the edge, tau = 1 ms
         EXPECT_LT(worst, 1e-9) << m.name;
     }
+}
+
+TEST(LinearCompanions, LevelThreeOverlapRestoresHistoryAfterAStageOrRetry) {
+    devices::MOSFETLevel3Params params;
+    params.w = 10e-6;
+    params.cgso = 100e-9;
+    devices::MOSFET_Level3_N mos(1, "M1", 0, 1, 0, 0, params);
+    devices::Capacitor cap(2, "C1", 1, 0, params.cgso * params.get_weff());
+    const Real dt = 1e-8, chgtol = 1e-15;
+    auto compare = [&](IntegrationMethod method, Real step, const TR_BDF2_Coefficients* stage = nullptr) {
+        const Stamp m = stamp_of(mos, step, method, nullptr, stage);
+        const Stamp c = stamp_of(cap, step, method, nullptr, stage);
+        EXPECT_DOUBLE_EQ(m.g, c.g);
+        EXPECT_DOUBLE_EQ(m.i_eq, c.i_eq);
+        EXPECT_NEAR(mos.get_physical_lte(chgtol, point(1.25)),
+                    cap.get_physical_lte(chgtol, point(1.25)), 8 * std::numeric_limits<Real>::epsilon());
+    };
+    for (devices::Device* device : std::array<devices::Device*, 2>{&mos, &cap}) {
+        device->accept_solution(point(1.0));
+        stamp_of(*device, dt, IntegrationMethod::BACKWARD_EULER);
+        device->accept_solution(point(1.1));
+        device->save_state();
+    }
+    const auto first = first_stage(dt);
+    compare(IntegrationMethod::TR_BDF2, first.stage_dt, &first);
+    mos.accept_solution(point(1.17));
+    cap.accept_solution(point(1.17));
+    const auto second = second_stage(dt);
+    compare(IntegrationMethod::TR_BDF2, dt, &second);
+    mos.restore_state();
+    cap.restore_state();
+    compare(IntegrationMethod::TRAPEZOIDAL, .5 * dt);
+    mos.reset_state();
+    cap.reset_state();
+    mos.accept_solution(point(-.5));
+    cap.accept_solution(point(-.5));
+    compare(IntegrationMethod::BACKWARD_EULER, dt);
 }

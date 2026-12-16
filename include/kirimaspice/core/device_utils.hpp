@@ -837,6 +837,13 @@ inline InductorCompanion inductor_companion(IntegrationMethod method, Real l, Re
     return ic;
 }
 
+/// Relative error between the charge predicted at the start of a step and
+/// the charge at its candidate voltage. CHGTOL bounds the scale near zero.
+inline Real normalized_charge_error(Real predicted, Real corrected, Real chgtol) {
+    const Real scale = std::max(std::abs(predicted), std::abs(corrected)) + chgtol;
+    return scale == 0.0 ? 0.0 : std::abs(corrected - predicted) / scale;
+}
+
 /// The history of one capacitance between two nodes, integrated by the
 /// transient's method as capacitor_companion gives it: the voltages
 /// accepted at the last three time points, the capacitor's current at the
@@ -886,6 +893,14 @@ public:
 
     /// The voltage accepted at the last time point
     Real last_voltage() const { return v1_; }
+
+    /// Error of a constant capacitance, using the accepted charge and
+    /// current at the beginning of the full step for both TR-BDF2 stages.
+    Real linear_charge_lte(Real voltage, Real chgtol, const CapacitorHistory& saved) const {
+        if (!stamped_ || c_ <= 0.0) return 0.0;
+        const auto& start = tr_bdf2_ && tr_bdf2_->stage == 2 ? saved : *this;
+        return normalized_charge_error(c_ * start.v1_ + dt_ * start.i1_, c_ * voltage, chgtol);
+    }
 
     bool is_tr_bdf2_first_stage() const {
         return stamped_ && tr_bdf2_ && tr_bdf2_->stage == 1;
