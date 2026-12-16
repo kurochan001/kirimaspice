@@ -53,7 +53,8 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId bas
       vaf_(vaf), var_(var), ikf_(ikf), ikr_(ikr), rb_(rb), rbm_(rbm > 0.0 ? rbm : rb), irb_(irb),
       ise_(ise), ne_(ne), isc_leak_(isc_leak), nc_(nc), cje_(cje), vje_(vje), mje_(mje),
       cjc_(cjc), vjc_(vjc), mjc_(mjc), tf_(tf), tr_(tr), fc_(std::min(fc, kBjtMaxFc)), kf_(kf),
-      af_(af), ff_(ff), xti_(xti), xtb_(xtb), eg_(eg), tnom_(tnom), isc_tracks_is_(isc <= 0.0) {
+      af_(af), ff_(ff), xti_(xti), xtb_(xtb), eg_(eg), tnom_(tnom),
+      cje_tnom_(cje), vje_tnom_(vje), cjc_tnom_(cjc), vjc_tnom_(vjc), isc_tracks_is_(isc <= 0.0) {
     if (is_ <= 0.0) throw std::runtime_error("BJT " + name + ": IS must be above 0");
     if (beta_f_ <= 0.0 || beta_r_ <= 0.0) throw std::runtime_error("BJT " + name + ": BF and BR must be above 0");
     if (nf_ <= 0.0 || nr_ <= 0.0 || ne_ <= 0.0 || nc_ <= 0.0) {
@@ -92,6 +93,11 @@ void BJT<Pol>::set_temperature(Real temp_kelvin) {
     isc_leak_ = isc_leak_tnom_ * std::exp(factlog / nc_) / bfactor;
     beta_f_ = beta_f_tnom_ * bfactor;
     beta_r_ = beta_r_tnom_ * bfactor;
+
+    vje_ = core::junction_potential_at(vje_tnom_, temp_kelvin, tnom_);
+    vjc_ = core::junction_potential_at(vjc_tnom_, temp_kelvin, tnom_);
+    cje_ = core::depletion_capacitance_at(cje_tnom_, vje_tnom_, vje_, mje_, temp_kelvin, tnom_);
+    cjc_ = core::depletion_capacitance_at(cjc_tnom_, vjc_tnom_, vjc_, mjc_, temp_kelvin, tnom_);
 }
 
 // SPICE's Gummel-Poon model:
@@ -389,8 +395,8 @@ std::optional<Real> BJT<Pol>::get_parameter(const std::string& param_name) const
     if (key == "NE") return ne_;
     if (key == "ISC") return isc_leak_tnom_;
     if (key == "NC") return nc_;
-    if (key == "CJE") return cje_;
-    if (key == "CJC") return cjc_;
+    if (key == "CJE") return cje_tnom_;
+    if (key == "CJC") return cjc_tnom_;
     if (key == "FC") return fc_;
     return std::nullopt;
 }
@@ -432,9 +438,9 @@ bool BJT<Pol>::set_parameter(const std::string& param_name, Real value) {
     } else if (key == "NC" && value > 0.0) {
         nc_ = value;
     } else if (key == "CJE" && value >= 0.0) {
-        cje_ = value;
+        cje_tnom_ = value;
     } else if (key == "CJC" && value >= 0.0) {
-        cjc_ = value;
+        cjc_tnom_ = value;
     } else {
         return false;
     }

@@ -101,8 +101,8 @@ public:
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
 
     /// Scale IS (XTI, EG), BF and BR (XTB), and ISE and ISC (XTI, EG, NE or
-    /// NC, XTB) to temp_kelvin by SPICE's Gummel-Poon laws; the junction
-    /// potentials and capacitances are not scaled
+    /// NC, XTB) to temp_kelvin. Both junctions use their temperature-
+    /// adjusted potential and zero-bias depletion capacitance.
     void set_temperature(Real temp_kelvin);
 
     // Parameters
@@ -206,6 +206,7 @@ private:
     Real fc_;  // FC, at most kBjtMaxFc
     Real kf_, af_, ff_, xti_, xtb_, eg_, tnom_;
     Real is_tnom_, isc_tnom_, ise_tnom_, isc_leak_tnom_, beta_f_tnom_, beta_r_tnom_;
+    Real cje_tnom_, vje_tnom_, cjc_tnom_, vjc_tnom_;
     Real temp_;  // the present temperature [K]: TNOM until set_temperature
     Real vt_;
     bool isc_tracks_is_;

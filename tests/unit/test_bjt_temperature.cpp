@@ -107,3 +107,36 @@ TEST(BjtTemperature, ReverseJunctionAndCollectorLeakage) {
     EXPECT_NEAR(c.first, -3.19507e-06, 5e-5 * 3.19507e-06);  // ngspice-47
     EXPECT_NEAR(c.base, -1.47704e-06, 5e-5 * 1.47704e-06);
 }
+
+TEST(BjtTemperature, BothJunctionCapacitancesFollowTemperatureAndModelEdits) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string("junction temperatures\nQ1 c b 0 qm\n"
+                                      ".model qm NPN(TNOM=60 CJE=8p VJE=.75 MJE=.33 "
+                                      "CJC=3p VJC=.7 MJC=.45)\n.end\n");
+    auto q = std::dynamic_pointer_cast<devices::BJT_NPN>(parsed.circuit->get_device("Q1"));
+    ASSERT_TRUE(q);
+    // ngspice-47: 1 V AC on the base, both other terminals grounded
+    // for AC. Im(I(Ve)) and Im(I(Vc)) divided by 2πf give Cbe and Cbc.
+    struct Sample { Real celsius, vbe, vbc, cbe, cbc; };
+    const Sample samples[] = {
+        {-10, .55, -1.5, 1.04041410383392e-11, 1.72723055175842e-12},
+        {95, -.8, .2, 6.38010164573645e-12, 3.70238042543974e-12},
+        {-10, .55, -1.5, 1.04041410383392e-11, 1.72723055175842e-12},
+    };
+    for (const auto& s : samples) {
+        q->set_temperature(s.celsius + 273.15);
+        const auto caps = q->capacitances(s.vbe, s.vbc);
+        EXPECT_NEAR(caps.cbe / s.cbe, 1.0, 1e-7);
+        EXPECT_NEAR(caps.cbc / s.cbc, 1.0, 1e-7);
+    }
+
+    // Editing the model card specifies zero-bias capacitances at TNOM.
+    // At fixed temperature each junction's charge is linear in its own Cj.
+    ASSERT_TRUE(q->set_parameter("CJE", 16e-12));
+    ASSERT_TRUE(q->set_parameter("CJC", 1.5e-12));
+    EXPECT_EQ(q->get_parameter("CJE"), 16e-12);
+    EXPECT_EQ(q->get_parameter("CJC"), 1.5e-12);
+    const auto updated = q->capacitances(.55, -1.5);
+    EXPECT_NEAR(updated.cbe / (2 * samples[0].cbe), 1.0, 1e-7);
+    EXPECT_NEAR(updated.cbc / (.5 * samples[0].cbc), 1.0, 1e-7);
+}
