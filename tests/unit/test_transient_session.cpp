@@ -90,6 +90,20 @@ TEST(TransientSession, RoundoffBetweenHostTickAndAnalogGridNeedsOnlyOneStep) {
     EXPECT_EQ(session.point().time, tick);
 }
 
+TEST(TransientSession, AccumulatedGridRoundingLandsOnEachHostTick) {
+    parser::NetlistParser parser;
+    TransientSession session(parser.parse_string(rc + ".tran 2.5p 300p uic\n.end\n"));
+    for (int tick = 1; tick <= 2; ++tick) {
+        const Real limit = tick * 1e-10;
+        for (int i = 0; i < 40; ++i) {
+            ASSERT_LT(session.point().time, limit);
+            ASSERT_EQ(session.advance(limit), ConvergenceStatus::SUCCESS);
+        }
+        EXPECT_EQ(session.point().time, limit);
+        session.commit();
+    }
+}
+
 TEST(TransientSession, RetakesTransmissionLineHistoryAndCoupledCurrents) {
     for (const char* line : {"T1 a 0 b 0 Z0=50 TD=2n",
                              "O1 a 0 b 0 R=5 L=250n C=100p G=0 TD=2n",

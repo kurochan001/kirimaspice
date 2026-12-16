@@ -16,6 +16,7 @@ struct TransientSession::Impl {
         TimePoint point;
         DenseVector solution;
         std::vector<DigitalSample> outputs;
+        std::vector<Real> ramp_ends;  // Pending D/A breakpoints by channel, zero once consumed.
         std::uint32_t steps = 0;
         std::size_t segment = 0;
     };
@@ -58,18 +59,22 @@ struct TransientSession::Impl {
 
     void apply_drive(std::string_view signal, devices::Logic value, bool initial) {
         bool found = false;
-        std::vector<std::pair<devices::DacBridge*, devices::DacBridge::Ramp>> changes;
-        for (auto* port : dac) {
+        std::vector<std::pair<std::size_t, devices::DacBridge::Ramp>> changes;
+        for (std::size_t i = 0; i < dac.size(); ++i) {
+            auto* port = dac[i];
             if (!util::equals_icase(port->signal, signal)) continue;
             found = true;
             if (initial || value != port->value()) {
                 auto ramp = port->next_ramp(value, initial ? 0.0 : current.point.time,
                                             initial ? 0.0 : voltage(port->np()), initial);
-                changes.emplace_back(port, ramp);
+                changes.emplace_back(i, ramp);
             }
         }
         if (!found) throw std::invalid_argument("unknown D/A input: " + std::string(signal));
-        for (const auto& [port, ramp] : changes) port->apply_ramp(ramp);
+        for (const auto& [i, ramp] : changes) {
+            dac[i]->apply_ramp(ramp);
+            current.ramp_ends[i] = ramp.end > ramp.start ? ramp.end : 0.0;
+        }
         if (!initial && !changes.empty()) solver->restart_integration();
     }
 
@@ -89,6 +94,7 @@ struct TransientSession::Impl {
                 tolerance = std::min(tolerance, port->crossing_tolerance);
             }
         }
+        current.ramp_ends.resize(dac.size());
         if (read_input) {
             for (const auto& name : inputs) apply_drive(name, read_input(name), true);
         }
@@ -166,15 +172,27 @@ struct TransientSession::Impl {
         TransientResult step{};
         Real time = current.point.time;
         Real end = ends[current.segment].time;
-        for (auto* port : dac) {
-            if (port->ramp_end() > time) end = std::min(end, port->ramp_end());
+        for (Real ramp_end : current.ramp_ends) {
+            if (ramp_end <= time) continue;
+            // A host tick just beyond the end of a ramp represents the same
+            // boundary. Keep a genuinely short ramp by scaling to its remainder.
+            if (ramp_end < limit && solver->fixed_segment_finished(ramp_end, limit, std::min(dt, ramp_end - time))) {
+                ramp_end = limit;
+            }
+            end = std::min(end, ramp_end);
         }
         solver->fixed_step(step, current.solution, time, end, dt, current.steps, limit, &step_error);
         if (step.status == ConvergenceStatus::SUCCESS) {
+            const Real taken = time - current.point.time;
             current.point = std::move(step.timepoints.back());
-            if (std::ranges::any_of(dac, [time](const auto* port) { return port->ramp_end() == time; })) {
-                solver->restart_integration();
+            bool restart = false;
+            for (Real& ramp_end : current.ramp_ends) {
+                if (ramp_end > 0.0 && solver->fixed_segment_finished(time, ramp_end, taken)) {
+                    ramp_end = 0.0;
+                    restart = true;
+                }
             }
+            if (restart) solver->restart_integration();
         }
         return step.status;
     }

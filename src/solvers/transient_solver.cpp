@@ -1485,13 +1485,11 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
     // A caller's limit can cut a natural step. Preserve the original dt
     // exactly when the limit already lands on that step's rounded endpoint.
     const Real natural_end = advance_time(t, t_stop, dt_attempt);
-    // An externally supplied tick and t + dt can represent the same physical
-    // endpoint a few ulps apart. Land on the caller's time in one solve:
-    // a second, roundoff-sized step would destroy the companion current.
-    const Real roundoff = std::min(kStepRounding * dt_attempt,
-                                   4.0 * std::numeric_limits<Real>::epsilon() * natural_end);
+    // Accumulating the analog steps and multiplying host ticks can round
+    // differently. Use the same allowance as the segment grid, and only
+    // extend a step to a limit inside the current segment.
     if (natural_end > limit ||
-        (natural_end < limit && limit < t_stop && limit - natural_end <= roundoff)) {
+        (natural_end < limit && limit < t_stop && fixed_segment_finished(natural_end, limit, dt_attempt))) {
         t_stop = limit;
         dt_attempt = limit - t;
     }

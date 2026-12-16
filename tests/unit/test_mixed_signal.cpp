@@ -48,6 +48,33 @@ TEST(MixedSignal, RampDrivesTheAnalyticRCResponseAndEndsOnItsBreakpoint) {
     EXPECT_TRUE(hit_end);
 }
 
+TEST(MixedSignal, RoundedRampEndpointConsumesOneHostStepAndCanBeReplayed) {
+    parser::NetlistParser parser;
+    constexpr Real rise = 1e-9;
+    const auto deck = "ramp endpoint\nA1 [D] [src] dac\nR1 src out 1k\nC1 out 0 1p\n"
+                      ".model dac dac_bridge(t_rise=1n)\n.options itl5=2 method=tr_bdf2\n"
+                      ".tran 1n 4n\n.end\n";
+    TransientSession exact(parser.parse_string(deck), std::span(&initially_low, 1));
+    exact.drive("D", Logic::one);
+    ASSERT_EQ(exact.advance(rise), ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(exact.advance(2 * rise), ConvergenceStatus::SUCCESS);
+    const Real after_restart = voltage(exact, "out");
+
+    for (Real tick : {std::nextafter(rise, 0.0), std::nextafter(rise, 2 * rise)}) {
+        TransientSession session(parser.parse_string(deck), std::span(&initially_low, 1));
+        session.drive("D", Logic::one);
+        for (int trial = 0; trial < 2; ++trial) {
+            ASSERT_EQ(session.advance(tick), ConvergenceStatus::SUCCESS);
+            ASSERT_EQ(session.point().time, tick);
+            EXPECT_NEAR(voltage(session, "src"), 1.0, 1e-14);
+            ASSERT_EQ(session.advance(2 * rise), ConvergenceStatus::SUCCESS);
+            EXPECT_EQ(session.point().time, 2 * rise);
+            EXPECT_NEAR(voltage(session, "out"), after_restart, 1e-12);
+            if (trial == 0) session.rollback();
+        }
+    }
+}
+
 TEST(MixedSignal, ThresholdTimeRollbackAndTransportDelay) {
     parser::NetlistParser parser;
     auto p = parser.parse_string("threshold\nA1 [d] [src] dac\nA2 [out] [edge] adc\n"
