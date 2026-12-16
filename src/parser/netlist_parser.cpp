@@ -3487,47 +3487,37 @@ static void parse_four_directive(const std::vector<std::string>& tokens, ParseSt
 }
 
 static void parse_pz_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // Parse .PZ directive (Pole-Zero analysis)
-    // Syntax: .PZ node1 node2 input_source {POL|ZER|PZ}
-    // Example: .PZ out 0 Vin PZ
-    // Example: .PZ out 0 Vin POL
-    if (tokens.size() < 5) {
-        throw ParseError("Invalid .PZ syntax: .PZ node1 node2 input_source {POL|ZER|PZ}",
-                        state.line_number);
-    }
-
-    std::string node1 = tokens[1];
-    std::string node2 = tokens[2];
-    std::string input_source = tokens[3];
-    std::string type_str = tokens[4];
-
-    // Parse analysis type (case-insensitive)
-    SimulationConfig::PZ::AnalysisType type;
-    std::string type_upper = type_str;
-    std::transform(type_upper.begin(), type_upper.end(), type_upper.begin(),
-                  [](unsigned char c) { return std::toupper(c); });
-
-    if (type_upper == "POL" || type_upper == "POLES") {
-        type = SimulationConfig::PZ::AnalysisType::POLES_ONLY;
-    } else if (type_upper == "ZER" || type_upper == "ZEROS") {
-        type = SimulationConfig::PZ::AnalysisType::ZEROS_ONLY;
-    } else if (type_upper == "PZ") {
-        type = SimulationConfig::PZ::AnalysisType::POLES_ZEROS;
+    // Two-terminal-pair SPICE form, or the named input source form.
+    SimulationConfig::PZ pz;
+    if (tokens.size() == 7) {
+        pz.input_positive = tokens[1];
+        pz.input_negative = tokens[2];
+        pz.node1 = tokens[3];
+        pz.node2 = tokens[4];
+        if (util::equals_icase(tokens[5], "vol"))
+            pz.drive = SimulationConfig::PZ::Drive::VOLTAGE_PORT;
+        else if (util::equals_icase(tokens[5], "cur"))
+            pz.drive = SimulationConfig::PZ::Drive::CURRENT_PORT;
+        else
+            throw ParseError(".PZ input port requires VOL or CUR", state.line_number);
+    } else if (tokens.size() == 5) {
+        pz.node1 = tokens[1];
+        pz.node2 = tokens[2];
+        pz.input_source = tokens[3];
     } else {
-        throw ParseError(fmt::format("Invalid .PZ analysis type: {} (expected POL, ZER, or PZ)", type_str),
-                        state.line_number);
+        throw ParseError(".PZ requires in+ in- out+ out- VOL|CUR POL|ZER|PZ, "
+                         "or out+ out- source POL|ZER|PZ", state.line_number);
     }
+    const auto type = util::to_upper_copy(tokens.back());
+    if (type == "POL" || type == "POLES")
+        pz.type = SimulationConfig::PZ::AnalysisType::POLES_ONLY;
+    else if (type == "ZER" || type == "ZEROS")
+        pz.type = SimulationConfig::PZ::AnalysisType::ZEROS_ONLY;
+    else if (type != "PZ")
+        throw ParseError("invalid .PZ analysis type: " + tokens.back(), state.line_number);
 
-    // Store configuration
-    state.config->pz.node1 = node1;
-    state.config->pz.node2 = node2;
-    state.config->pz.input_source = input_source;
-    state.config->pz.type = type;
-    state.config->pz.enabled = true;
-
-    spdlog::info("Parsed .PZ: nodes=({}, {}), source={}, type={}",
-                node1, node2, input_source, type_str);
-
+    pz.enabled = true;
+    state.config->pz = std::move(pz);
 }
 
 static void parse_disto_directive(const std::vector<std::string>& tokens, ParseState& state) {

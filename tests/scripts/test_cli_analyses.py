@@ -425,6 +425,31 @@ class CliAnalyses(unittest.TestCase):
         self.assertNotIn("=== Sensitivity", result.stdout)
         self.assertIn("v(nowhere)", result.stderr)
 
+    def test_pole_zero_ports_compute_the_lead_network(self):
+        # H(s)=(1+s*2ms)/(3+s*2ms). Both roots are finite and distinct.
+        result, _ = self.run_deck(
+            "lead network\nRtop in out 2k\nCff in out 1u\nRbot out 0 1k\n"
+            ".pz in 0 out 0 vol pz\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("=== DC Operating Point ===", result.stdout)
+        self.assertIn("DC Gain: 3.333333e-01", result.stdout)
+        self.assertRegex(result.stdout, r"(?s)Poles .*?1\s+-1.500000e\+03")
+        self.assertRegex(result.stdout, r"(?s)Zeros .*?1\s+-5.000000e\+02")
+
+    def test_pole_zero_reports_invalid_ports_and_unsupported_circuits(self):
+        for body, expected_exit, message in (
+            ("R1 in out 1k\n.pz in 0 out 0 other pz", 2, "VOL or CUR"),
+            ("R1 in out 1k\n.pz in 0 missing 0 vol pz", 1, "missing"),
+            ("Vdrive in 0 0\nR1 in out 1k\n.pz in 0 out 0 vol pz", 1, "singular"),
+            ("Vdrive in 0 0\nR1 in out 1k\nD1 out 0 dm\n.model dm D\n"
+             ".pz out 0 Vdrive pz", 1, "unsupported device"),
+        ):
+            with self.subTest(message=message):
+                result, _ = self.run_deck("invalid transfer\n" + body + "\n.end\n")
+                self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn("=== DC Operating Point ===", result.stdout)
+
     def test_measure_tran_prints_each_measure(self):
         # v(out) is 0 until 1 ms, a ramp to 2 V at 2 ms, 2 V until 3 ms and
         # a ramp back to 0 at 4 ms, its corners on the time grid, so the

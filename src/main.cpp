@@ -9,6 +9,7 @@
 #include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/sensitivity_analyzer.hpp"
 #include "kirimaspice/solvers/transfer_function_solver.hpp"
+#include "kirimaspice/solvers/pole_zero_solver.hpp"
 #include "kirimaspice/solvers/noise_solver.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/output/ssf_writer.hpp"
@@ -352,7 +353,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const bool asks_for_none = !config.op_requested && !config.dc_sweep_enabled &&
                                !config.tran_requested && !config.ac_requested &&
                                !config.tf.enabled && config.sensitivity.outputs.empty() &&
-                               config.ac_sensitivity.empty() && !config.noise.enabled;
+                               config.ac_sensitivity.empty() && !config.noise.enabled && !config.pz.enabled;
     // A netlist without an analysis line runs the operating point as if it had
     // .OP; .OP with .DC runs both, as ngspice-45.2 does (run 2026-11-28)
     const bool run_dc_point = config.op_requested || asks_for_none;
@@ -524,6 +525,15 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 return kExitAnalysisFailed;
             }
         }
+    }
+
+    if (config.pz.enabled) {
+        const auto pz = PoleZeroSolver::analyze(*circuit, config);
+        if (!pz.success) {
+            std::cerr << "Pole-zero analysis failed: " << pz.error_message << "\n";
+            return kExitAnalysisFailed;
+        }
+        PoleZeroSolver::print_result(pz);
     }
 
     // .TF <output> <source>: the small-signal DC gain from the source to
@@ -972,7 +982,7 @@ int main(int argc, char* argv[]) {
             // does not run: each is named once, so that no result is taken for
             // one of them
             for (const char* directive :
-                 {".PZ", ".DISTO", ".MC", ".MONTECARLO", ".WCASE", ".OPTIMIZE", ".PORT"}) {
+                 {".DISTO", ".MC", ".MONTECARLO", ".WCASE", ".OPTIMIZE", ".PORT"}) {
                 if (first_step && config.directives_read.count(directive)) {
                     spdlog::warn("{} is read, but this program does not run it", directive);
                 }

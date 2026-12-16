@@ -8,6 +8,8 @@
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 using namespace kirimaspice;
@@ -174,6 +176,102 @@ Vin in 0 DC 1
 
     // DC gain = R2 / (R1 + R2) = 1k / (2k + 1k) = 1/3
     EXPECT_NEAR(pz_result.dc_gain, 1.0 / 3.0, 0.01);
+}
+
+// At Vsig = 0 the 4 V supply biases the output to 2 V. The small-signal
+// transfer remains 1/2. The capacitor sees the two resistors in parallel,
+// giving a 1 ms time constant. Changing C must change the pole.
+TEST(PoleZeroSolver, BiasedDividerUsesSmallSignalGainAndPhysicalPole) {
+    for (const Real capacitance : {2e-6, 5e-7}) {
+        const std::string deck =
+            "biased low-pass\nVsig in 0 0\nVbias supply 0 4\n"
+            "Rup supply out 1k\nRin in out 1k\nCload out 0 " +
+            std::string(capacitance == 2e-6 ? "2u" : "0.5u") +
+            "\n.PZ out 0 Vsig PZ\n.end\n";
+        NetlistParser parser;
+        const auto parsed = parser.parse_string(deck);
+        const auto result = PoleZeroSolver::analyze(*parsed.circuit, parsed.config);
+        ASSERT_TRUE(result.success);
+        EXPECT_NEAR(result.dc_gain, 0.5, 1e-7);
+        ASSERT_EQ(result.poles.size(), 1u);
+        EXPECT_NEAR(result.poles.front().value.real(), -1.0 / (500 * capacitance), 1e-3);
+        EXPECT_NEAR(result.poles.front().value.imag(), 0.0, 1e-7);
+        EXPECT_TRUE(result.zeros.empty());
+    }
+}
+
+// Read through the same parser as the command-line program.
+static PoleZeroResult pole_zero(const std::string& deck) {
+    NetlistParser parser;
+    const auto parsed = parser.parse_string("two-port test\n" + deck + "\n.end\n");
+    return PoleZeroSolver::analyze(*parsed.circuit, parsed.config);
+}
+
+TEST(PoleZeroSolver, VoltagePortSeriesRLCUsesBothEnergyStorageElements) {
+    const auto r = pole_zero("R1 in mid 100\nL1 mid out 100m\nC1 out 0 1u\n"
+                             ".pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    EXPECT_NEAR(r.dc_gain, 1.0, 1e-12);
+    ASSERT_EQ(r.poles.size(), 2u);
+    // H(s)=1/(1+sRC+s^2 LC). ngspice-47 gives -500 +/- j3122.499.
+    for (const auto& z : r.poles) {
+        EXPECT_NEAR(z.value.real(), -500.0, 1e-6);
+        EXPECT_NEAR(std::abs(z.value.imag()), std::sqrt(1e7 - 250000.0), 1e-6);
+        EXPECT_FALSE(z.is_real);
+    }
+    EXPECT_LT(r.poles[0].value.imag() * r.poles[1].value.imag(), 0.0);
+    EXPECT_TRUE(r.zeros.empty());
+}
+
+TEST(PoleZeroSolver, TwoSectionLadderAndCurrentPort) {
+    const auto ladder = pole_zero("R1 in a 1k\nR2 a b 1k\nC1 a 0 1u\nC2 b 0 1u\n"
+                                  ".pz in 0 b 0 vol pz");
+    ASSERT_TRUE(ladder.success) << ladder.error_message;
+    ASSERT_EQ(ladder.poles.size(), 2u);
+    EXPECT_TRUE(ladder.zeros.empty());
+    std::array<Real, 2> poles{ladder.poles[0].value.real(), ladder.poles[1].value.real()};
+    std::sort(poles.begin(), poles.end());
+    EXPECT_NEAR(poles[0], -500.0 * (3 + std::sqrt(5.0)), 1e-7);
+    EXPECT_NEAR(poles[1], -500.0 * (3 - std::sqrt(5.0)), 1e-7);
+
+    // Unit current into out gives R/(1+sRC). A named current source from
+    // ground into out has the same input orientation.
+    for (const auto line : {".pz out 0 out 0 CUR POL", ".pz out 0 Idrive pol"}) {
+        const auto cur = pole_zero("Idrive 0 out 2m\nR1 out 0 2k\nC1 out 0 250n\n" +
+                                   std::string(line));
+        ASSERT_TRUE(cur.success) << cur.error_message;
+        EXPECT_NEAR(cur.dc_gain, 2000.0, 1e-6);
+        ASSERT_EQ(cur.poles.size(), 1u);
+        EXPECT_NEAR(cur.poles.front().value.real(), -2000.0, 1e-6);
+    }
+}
+
+TEST(PoleZeroSolver, HighPassHasAnOriginZeroAndHonoursRequestedRoots) {
+    for (const auto mode : {"PZ", "ZER", "POL"}) {
+        const auto r = pole_zero("C1 in out 500n\nR1 out 0 4k\n.pz in 0 out 0 vol " +
+                                 std::string(mode));
+        ASSERT_TRUE(r.success) << r.error_message;
+        EXPECT_NEAR(r.dc_gain, 0.0, 1e-12);
+        if (std::string(mode) != "ZER") {
+            ASSERT_EQ(r.poles.size(), 1u);
+            EXPECT_NEAR(r.poles.front().value.real(), -500.0, 1e-7);
+        } else EXPECT_TRUE(r.poles.empty());
+        if (std::string(mode) != "POL") {
+            ASSERT_EQ(r.zeros.size(), 1u);
+            EXPECT_EQ(r.zeros.front().value, Complex(0.0, 0.0));
+        } else EXPECT_TRUE(r.zeros.empty());
+    }
+}
+
+TEST(PoleZeroSolver, CurrentDrivenCapacitorHasAPoleAtTheOrigin) {
+    // A 1 A input into an ideal capacitor yields Z(s)=1/(s C).
+    const auto r = pole_zero("C1 out 0 2u\n.pz out 0 out 0 cur pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 1u);
+    EXPECT_EQ(r.poles[0].value, Complex(0.0, 0.0));
+    EXPECT_TRUE(std::isinf(r.dc_gain));
+    EXPECT_GT(r.dc_gain, 0);
+    EXPECT_TRUE(r.zeros.empty());
 }
 
 TEST(PoleZeroSolver, RCCircuit_HasPole) {

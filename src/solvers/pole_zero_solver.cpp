@@ -2,67 +2,298 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // src/solvers/pole_zero_solver.cpp
-#include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
-#include "kirimaspice/solvers/dc_solver.hpp"
-#include "kirimaspice/solvers/ac_solver.hpp"
-#include "kirimaspice/devices/device.hpp"
+
+#include "kirimaspice/devices/capacitor.hpp"
+#include "kirimaspice/devices/current_source.hpp"
+#include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/solvers/solver_factory.hpp"
+#include "kirimaspice/solvers/temperature_utils.hpp"
 
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <stdexcept>
 
 namespace kirimaspice {
+namespace {
+
+using Port = solvers::OutputSignal;
+
+Port voltage(NodeId positive, NodeId negative) {
+    Port port;
+    port.first = positive;
+    port.second = negative;
+    return port;
+}
+
+Port branch(BranchId index) {
+    Port port;
+    port.current = true;
+    port.branch = index;
+    return port;
+}
+
+// A port reads u^T x. The same incidence column u injects a unit input.
+template<class Add>
+void port_entries(const Port& port, std::uint32_t nodes, Add add) {
+    if (port.current) {
+        add(nodes + port.branch, 1.0);
+    } else {
+        if (port.first != NODE_GND) add(port.first - 1, 1.0);
+        if (port.second != NODE_GND) add(port.second - 1, -1.0);
+    }
+}
+
+DenseVector excitation(const Port& port, const MNASystem& system) {
+    DenseVector rhs(system.b.size(), 0.0);
+    port_entries(port, system.num_nodes, [&](auto row, Real sign) { rhs[row] += sign; });
+    return rhs;
+}
+
+struct Storage {
+    Port port;
+    long double weight;  // C for a voltage across a capacitor, -L for a branch current
+};
+
+struct Polynomial {
+    long double c0, c1, c2;
+};
+
+// Discard only roundoff relative to the terms from which this coefficient
+// was formed. A small physical time constant by itself is significant.
+long double difference(long double a, long double b) {
+    const long double x = a - b;
+    return std::abs(x) <= 32 * std::numeric_limits<Real>::epsilon() *
+                          (std::abs(a) + std::abs(b)) ? 0 : x;
+}
+
+std::vector<ComplexPoleZero> roots(Polynomial p) {
+    const auto scale = std::max({std::abs(p.c0), std::abs(p.c1), std::abs(p.c2)});
+    if (!std::isfinite(p.c0) || !std::isfinite(p.c1) || !std::isfinite(p.c2))
+        throw std::runtime_error("non-finite transfer polynomial");
+    if (scale != 0.0L) {
+        p.c0 /= scale;
+        p.c1 /= scale;
+        p.c2 /= scale;
+    }
+    std::vector<ComplexPoleZero> result;
+    auto root = [&](long double re, long double im = 0.0L) {
+        ComplexPoleZero z;
+        z.value = {static_cast<Real>(re), static_cast<Real>(im)};
+        if (!std::isfinite(z.value.real()) || !std::isfinite(z.value.imag()))
+            throw std::runtime_error("pole or zero outside the finite range");
+        z.is_real = im == 0.0L;
+        const Real magnitude = std::abs(z.value);
+        z.frequency_hz = magnitude / (2.0 * std::numbers::pi_v<Real>);
+        z.damping_ratio = magnitude > 0.0 ? -z.value.real() / magnitude : 0.0;
+        result.push_back(z);
+    };
+    if (p.c2 == 0) {
+        if (p.c1 != 0) root(-p.c0 / p.c1);
+        return result;
+    }
+    const long double discriminant = difference(p.c1 * p.c1, 4 * p.c0 * p.c2);
+    if (discriminant < 0) {
+        const auto re = -p.c1 / (2 * p.c2);
+        const auto im = std::sqrt(-discriminant) / (2 * std::abs(p.c2));
+        root(re, im);
+        root(re, -im);
+    } else if (discriminant == 0) {
+        root(-p.c1 / (2 * p.c2));
+        root(-p.c1 / (2 * p.c2));
+    } else {
+        const auto q = -0.5L * (p.c1 + std::copysign(std::sqrt(discriminant), p.c1));
+        root(q / p.c2);
+        root(p.c0 / q);
+    }
+    return result;
+}
+
+Port named_drive(const circuit::CircuitGraph& circuit, const std::string& name) {
+    const auto device = circuit.get_device(name);
+    if (const auto* v = dynamic_cast<const devices::VoltageSource*>(device.get()))
+        return branch(v->branch_id());
+    if (const auto* i = dynamic_cast<const devices::CurrentSource*>(device.get()))
+        return voltage(i->nodes()[1], i->nodes()[0]);  // current leaves its positive node
+    throw std::runtime_error("input must be an independent voltage or current source: " + name);
+}
+
+void add_voltage_constraint(MNASystem& system, BranchId id, NodeId np, NodeId nn) {
+    const auto row = system.num_nodes + id;
+    port_entries(voltage(np, nn), system.num_nodes, [&](auto node, Real sign) {
+        system.G.add_entry(node, row, sign);
+        system.G.add_entry(row, node, sign);
+    });
+}
+
+void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                    PoleZeroResult& result) {
+    const auto& pz = config.pz;
+    const Port output = voltage(circuit.get_node_id(pz.node1), circuit.get_node_id(pz.node2));
+    if (output.first == output.second)
+        throw std::runtime_error("the two output terminals are the same node");
+    const auto fixed_branches = static_cast<BranchId>(circuit.get_voltage_sources().size());
+    BranchId branches = fixed_branches;
+    Port drive;
+    Port input_terminals;
+    std::string input_label = pz.input_source;
+    using Drive = SimulationConfig::PZ::Drive;
+    if (pz.drive == Drive::NAMED_SOURCE) {
+        drive = named_drive(circuit, pz.input_source);
+    } else {
+        input_terminals = voltage(circuit.get_node_id(pz.input_positive),
+                                  circuit.get_node_id(pz.input_negative));
+        if (input_terminals.first == input_terminals.second)
+            throw std::runtime_error("the two input terminals are the same node");
+        drive = pz.drive == Drive::VOLTAGE_PORT ? branch(branches++) : input_terminals;
+        input_label = fmt::format("{}({},{})", pz.drive == Drive::VOLTAGE_PORT ? "V" : "I",
+                                  pz.input_positive, pz.input_negative);
+    }
+    result.transfer_function = fmt::format("V({},{})/{}", pz.node1, pz.node2, input_label);
+
+    // G+sE, with capacitors open and one ideal voltage constraint for each
+    // inductor at s=0. The existing branch numbers keep their layout.
+    std::vector<Storage> storage;
+    const BranchId first_coil = branches;
+    for (const auto& device : circuit.get_devices()) {
+        switch (device->type()) {
+        case DeviceType::CAPACITOR: {
+            const auto& cap = static_cast<const devices::Capacitor&>(*device);
+            storage.push_back({voltage(cap.np(), cap.nn()), cap.capacitance()});
+            break;
+        }
+        case DeviceType::INDUCTOR: {
+            const auto& coil = static_cast<const devices::Inductor&>(*device);
+            storage.push_back({branch(branches++), -coil.inductance()});
+            break;
+        }
+        case DeviceType::RESISTOR: case DeviceType::VSOURCE: case DeviceType::ISOURCE:
+        case DeviceType::VCVS: case DeviceType::VCCS: case DeviceType::CCCS: case DeviceType::CCVS:
+            break;
+        default:
+            throw std::runtime_error("unsupported device in pole-zero analysis: " + device->name());
+        }
+    }
+    if (storage.size() > 2)
+        throw std::runtime_error("pole-zero analysis currently supports at most two capacitors or inductors");
+
+    solvers::apply_temperature_to_devices(circuit, config.temperature);
+    MNASystem system;
+    system.resize(circuit.num_nodes() - 1, branches);
+    if (pz.drive == Drive::VOLTAGE_PORT)
+        add_voltage_constraint(system, drive.branch, input_terminals.first, input_terminals.second);
+    BranchId coil_branch = first_coil;
+    for (const auto& device : circuit.get_devices()) {
+        if (device->type() == DeviceType::INDUCTOR) {
+            add_voltage_constraint(system, coil_branch++, device->nodes()[0], device->nodes()[1]);
+        } else {
+            device->stamp_dc_linear(system, system.x);
+        }
+    }
+    auto solver = solvers::make_solver(solvers::choose_backend());
+    Real shift = 0.0;
+    if (!solver->analyze_and_factorize(system.G)) {
+        // An integrator can have a pole at zero. Factor at s=1 instead and
+        // translate the resulting polynomials from t=s-1 back to s.
+        shift = 1.0;
+        for (const auto& element : storage) {
+            port_entries(element.port, system.num_nodes, [&](auto row, Real a) {
+                port_entries(element.port, system.num_nodes, [&](auto col, Real b) {
+                    system.G.add_entry(row, col, shift * element.weight * a * b);
+                });
+            });
+        }
+        if (!solver->analyze_and_factorize(system.G))
+            throw std::runtime_error("singular small-signal matrix at the input and output ports");
+    }
+    auto solve = [&](const Port& port) {
+        DenseVector x(system.b.size());
+        if (!solver->solve(excitation(port, system), x) ||
+            !std::ranges::all_of(x, [](Real v) { return std::isfinite(v); }))
+            throw std::runtime_error("the DC small-signal solve failed");
+        return x;
+    };
+
+    // E = U diag(d) U^T. One solve per column of U gives the port
+    // matrix A = U^T G^-1 U diag(d); det(I+sA) is the denominator.
+    // With v = U^T G^-1 b and w = c^T G^-1 U diag(d), the numerator
+    // is H(0) det(I+sA) - s w adj(I+sA) v.
+    const auto driven = solve(drive);
+    const long double gain = output.value_in(driven, system.num_nodes);
+    std::array<std::array<long double, 2>, 2> a{};
+    std::array<long double, 2> v{}, w{};
+    for (std::size_t j = 0; j < storage.size(); ++j) {
+        const auto x = solve(storage[j].port);
+        v[j] = storage[j].port.value_in(driven, system.num_nodes);
+        w[j] = output.value_in(x, system.num_nodes) * storage[j].weight;
+        for (std::size_t i = 0; i < storage.size(); ++i)
+            a[i][j] = storage[i].port.value_in(x, system.num_nodes) * storage[j].weight;
+    }
+    Polynomial denominator{1, a[0][0] + a[1][1],
+        difference(a[0][0] * a[1][1], a[0][1] * a[1][0])};
+    Polynomial numerator{gain,
+        difference(gain * denominator.c1, w[0] * v[0] + w[1] * v[1]),
+        difference(gain * denominator.c2,
+                   w[0] * difference(a[1][1] * v[0], a[0][1] * v[1]) +
+                   w[1] * difference(a[0][0] * v[1], a[1][0] * v[0]))};
+
+    if (shift != 0.0) {
+        auto translate = [&](Polynomial& p) {
+            p.c0 = difference(p.c0, shift * difference(p.c1, shift * p.c2));
+            p.c1 = difference(p.c1, 2 * shift * p.c2);
+        };
+        translate(denominator);
+        translate(numerator);
+    }
+    // The limit from positive real s, including common factors at zero.
+    const std::array<long double, 3> n{numerator.c0, numerator.c1, numerator.c2};
+    const std::array<long double, 3> d{denominator.c0, denominator.c1, denominator.c2};
+    const auto first_n = std::find_if(n.begin(), n.end(), [](auto x) { return x != 0; });
+    const auto first_d = std::find_if(d.begin(), d.end(), [](auto x) { return x != 0; });
+    if (first_d == d.end()) throw std::runtime_error("singular transfer denominator");
+    if (first_n != n.end()) {
+        const auto order = (first_n - n.begin()) - (first_d - d.begin());
+        if (order == 0) result.dc_gain = static_cast<Real>(*first_n / *first_d);
+        if (order < 0) result.dc_gain = std::copysign(std::numeric_limits<Real>::infinity(),
+                                                      *first_n / *first_d);
+    }
+
+    using Type = SimulationConfig::PZ::AnalysisType;
+    if (pz.type != Type::POLES_ONLY) {
+        if (numerator.c0 == 0 && numerator.c1 == 0 && numerator.c2 == 0)
+            throw std::runtime_error("the transfer is identically zero");
+        result.zeros = roots(numerator);
+    }
+    if (pz.type != Type::ZEROS_ONLY) result.poles = roots(denominator);
+    result.success = true;
+}
+
+} // namespace
 
 PoleZeroResult PoleZeroSolver::analyze(const circuit::CircuitGraph& circuit,
                                        const SimulationConfig& config) {
     PoleZeroResult result;
-
-    if (!config.pz.enabled) {
-        spdlog::error("Pole-Zero analysis not enabled");
-        return result;
+    if (!config.pz.enabled) return result;
+    try {
+        solve_transfer(circuit, config, result);
+    } catch (const std::exception& e) {
+        result.error_message = e.what();
+        spdlog::error(".PZ: {}", result.error_message);
     }
-
-    // Build transfer function description
-    result.transfer_function = fmt::format("V({}) - V({}) / V({})",
-                                          config.pz.node1,
-                                          config.pz.node2,
-                                          config.pz.input_source);
-
-    spdlog::info("Starting Pole-Zero analysis: {}", result.transfer_function);
-
-    // Compute DC gain
-    result.dc_gain = compute_dc_gain(circuit, config, config.pz.node1, config.pz.node2,
-                                     config.pz.input_source);
-
-    spdlog::info("DC gain: {}", result.dc_gain);
-
-    // Compute poles if requested
-    if (config.pz.type == SimulationConfig::PZ::AnalysisType::POLES_ONLY ||
-        config.pz.type == SimulationConfig::PZ::AnalysisType::POLES_ZEROS) {
-        result.poles = compute_poles(circuit, config.pz.node1, config.pz.node2,
-                                    config.pz.input_source);
-        spdlog::info("Found {} poles", result.poles.size());
-    }
-
-    // Compute zeros if requested
-    if (config.pz.type == SimulationConfig::PZ::AnalysisType::ZEROS_ONLY ||
-        config.pz.type == SimulationConfig::PZ::AnalysisType::POLES_ZEROS) {
-        result.zeros = compute_zeros(circuit, config.pz.node1, config.pz.node2,
-                                    config.pz.input_source);
-        spdlog::info("Found {} zeros", result.zeros.size());
-    }
-
-    result.success = true;
     return result;
 }
 
 void PoleZeroSolver::print_result(const PoleZeroResult& result) {
     if (!result.success) {
-        fmt::print("\nPole-Zero analysis FAILED\n");
+        fmt::print("\nPole-Zero analysis failed: {}\n", result.error_message);
         return;
     }
 
@@ -112,150 +343,6 @@ void PoleZeroSolver::print_result(const PoleZeroResult& result) {
         }
         fmt::print("\n");
     }
-}
-
-std::vector<ComplexPoleZero> PoleZeroSolver::compute_poles(
-    const circuit::CircuitGraph& circuit,
-    const std::string& /*node1*/,
-    const std::string& /*node2*/,
-    const std::string& /*input_source*/) {
-
-    std::vector<ComplexPoleZero> poles;
-
-    // Initial Implementation:
-    // For simple RC/RL circuits, compute poles analytically
-    // For complex circuits, use AC analysis to estimate poles numerically
-
-    // Count circuit components
-    std::uint32_t num_capacitors = 0;
-    std::uint32_t num_inductors = 0;
-
-    for (const auto& device : circuit.get_devices()) {
-        if (device->type() == DeviceType::CAPACITOR) {
-            num_capacitors++;
-        } else if (device->type() == DeviceType::INDUCTOR) {
-            num_inductors++;
-        }
-    }
-
-    // For 1st-order RC circuit: pole at s = -1/(RC)
-    // For 1st-order RL circuit: pole at s = -R/L
-    // This is a simplified implementation for demonstration
-
-    spdlog::warn("Pole-Zero analysis: Analytical pole computation not yet fully implemented");
-    spdlog::warn("Using placeholder pole calculation for simple circuits");
-
-    // Placeholder: Add a single real pole for RC circuits
-    if (num_capacitors == 1 && num_inductors == 0) {
-        // Assume simple RC: pole at -1/(RC) rad/s
-        // For now, use placeholder value
-        ComplexPoleZero pole;
-        pole.value = std::complex<Real>(-1000.0, 0.0);  // -1000 rad/s (placeholder)
-        pole.is_real = true;
-        calculate_frequency_damping(pole);
-        poles.push_back(pole);
-    }
-
-    return poles;
-}
-
-std::vector<ComplexPoleZero> PoleZeroSolver::compute_zeros(
-    const circuit::CircuitGraph& /*circuit*/,
-    const std::string& /*node1*/,
-    const std::string& /*node2*/,
-    const std::string& /*input_source*/) {
-
-    std::vector<ComplexPoleZero> zeros;
-
-    // Initial Implementation:
-    // Zeros are typically at s=0 for simple lowpass/highpass filters
-    // Full implementation would use AC analysis to find numerator roots
-
-    spdlog::warn("Pole-Zero analysis: Analytical zero computation not yet fully implemented");
-
-    return zeros;
-}
-
-Real PoleZeroSolver::compute_dc_gain(
-    const circuit::CircuitGraph& circuit,
-    const SimulationConfig& config,
-    const std::string& node1,
-    const std::string& node2,
-    const std::string& input_source) {
-
-    // Use DC solver with caller's config (inherits gmin, temperature, solver options)
-    solvers::DCSolver dc_solver(circuit, config);
-
-    DenseVector solution(circuit.num_nodes() - 1 + circuit.get_devices().size());
-    SolverStats stats;
-
-    auto status = dc_solver.solve(solution, stats);
-    if (status != ConvergenceStatus::SUCCESS) {
-        spdlog::error("DC analysis failed for pole-zero gain calculation");
-        return 0.0;
-    }
-
-    // Get output voltage V(node1) - V(node2)
-    try {
-        Real v_out1 = 0.0;
-        Real v_out2 = 0.0;
-
-        if (node1 != NODE_GND_NAME) {
-            std::uint32_t node_id1 = circuit.get_node_id(node1);
-            v_out1 = solution[node_id1 - 1];
-        }
-
-        if (node2 != NODE_GND_NAME) {
-            std::uint32_t node_id2 = circuit.get_node_id(node2);
-            v_out2 = solution[node_id2 - 1];
-        }
-
-        Real v_out = v_out1 - v_out2;
-
-        // Get actual input source DC voltage from circuit
-        Real v_in = 1.0;  // Default: 1V normalization (SPICE standard)
-        for (const auto& device : circuit.get_devices()) {
-            if (util::equals_icase(device->name(), input_source)) {
-                if (auto vsrc = std::dynamic_pointer_cast<devices::VoltageSource>(device)) {
-                    Real dc_value = vsrc->dc_value();
-                    if (std::abs(dc_value) > 1e-12) {
-                        v_in = dc_value;
-                        spdlog::debug("PoleZero: Using input source DC value: {} V", v_in);
-                    } else {
-                        // DC value is 0 (common in AC analysis)
-                        // Use 1V normalization (SPICE .PZ standard assumption)
-                        spdlog::info("PoleZero: Input source DC=0, using 1V normalization");
-                    }
-                }
-                break;
-            }
-        }
-
-        return v_out / v_in;
-
-    } catch (const std::exception& e) {
-        spdlog::error("Error computing DC gain: {}", e.what());
-        return 0.0;
-    }
-}
-
-void PoleZeroSolver::calculate_frequency_damping(ComplexPoleZero& pz) {
-    Real sigma = pz.value.real();
-    Real omega = pz.value.imag();
-
-    // Natural frequency: omega_n = |s| / (2*pi) [Hz]
-    Real omega_n_rad = std::sqrt(sigma * sigma + omega * omega);
-    pz.frequency_hz = omega_n_rad / (2.0 * std::numbers::pi);
-
-    // Damping ratio: zeta = -sigma / omega_n
-    if (omega_n_rad > 0.0) {
-        pz.damping_ratio = -sigma / omega_n_rad;
-    } else {
-        pz.damping_ratio = 0.0;
-    }
-
-    // Check if real pole (no imaginary part)
-    pz.is_real = (std::abs(omega) < 1e-10);
 }
 
 } // namespace kirimaspice

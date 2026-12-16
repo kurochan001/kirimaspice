@@ -946,6 +946,9 @@ struct SimulationConfig {
         };
         AnalysisType type = AnalysisType::POLES_ZEROS;  ///< Analysis type
         bool enabled = false;  ///< Whether PZ analysis is requested
+        enum class Drive { NAMED_SOURCE, VOLTAGE_PORT, CURRENT_PORT };
+        Drive drive = Drive::NAMED_SOURCE;
+        std::string input_positive, input_negative;  ///< Input terminals for VOL or CUR
     } pz;
 
     // Distortion analysis
@@ -1065,6 +1068,7 @@ struct PoleZeroResult {
     Real dc_gain = 0.0;                   ///< DC gain H(0)
     std::string transfer_function;        ///< Description (e.g., "V(out)/V(in)")
     bool success = false;                 ///< Whether analysis succeeded
+    std::string error_message;            ///< Reason an enabled analysis failed
 };
 
 /// Harmonic distortion component
