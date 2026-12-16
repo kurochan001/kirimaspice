@@ -383,3 +383,54 @@ TEST(Level3SeriesResistance, NegativeRdOrRsIsNamedAndNotUsed) {
     EXPECT_NEAR(point.at("I(VD)"), 2.0 * -5.0625000e-04, 1e-9);  // two devices without RD
     EXPECT_FALSE(point.count("V(m1#drain)"));
 }
+
+TEST(Level3Temperature, DrainCurrentUsesOperatingAndModelTemperature) {
+    // ngspice-47 DC at fixed terminal voltages, with and without explicit KP.
+    // VMAX exercises the temperature-dependent mobility in the saturation field.
+    struct Sample {
+        const char* card;
+        Real vd, vg, vb, celsius, current;
+    };
+    const Sample samples[] = {
+        {"NMOS(LEVEL=3 VTO=.6 KP=100u GAMMA=.5 PHI=.7 THETA=.04)", 5, 1.3, -.4, 50, -1.51388601765e-4},
+        {"PMOS(LEVEL=3 VTO=-.6 KP=100u GAMMA=.5 PHI=.7 THETA=.04)", -5, -1.3, .4, -10, 1.54743073716e-4},
+        {"NMOS(LEVEL=3 TNOM=60 VTO=.6 UO=430 GAMMA=.4 PHI=.75 THETA=.1 TOX=40n)",
+         .1, 1.2, -.5, 90, -1.46716907448e-5},
+        {"NMOS(LEVEL=3 VTO=.6 KP=100u UO=530 VMAX=100k THETA=.1 TOX=40n)", 3, 1.4, 0, 90, -1.98372741717e-4},
+    };
+    for (const auto& s : samples) {
+        const auto op = operating_point("level 3 temperature\nVD d 0 " + std::to_string(s.vd) +
+            "\nVg g 0 " + std::to_string(s.vg) + "\nVb b 0 " + std::to_string(s.vb) +
+            "\nM1 d g 0 b qm L=1u W=10u\n.model qm " + s.card + "\n.options reltol=1e-8 temp=" +
+            std::to_string(s.celsius) + "\n.end\n");
+        EXPECT_NEAR(op.at("I(VD)") / s.current, 1.0, 1e-5) << s.card << " at " << s.celsius;
+    }
+}
+
+TEST(Level3Temperature, ParameterEditsAndRepeatedTemperaturesMatchAFreshDevice) {
+    MOSFETLevel3Params params;
+    params.vto = .6;
+    params.vto_given = true;
+    params.kp = 70e-6;
+    params.eta = .03;
+    params.ld = .05e-6;
+    params.l = 1e-6;
+    params.w = 9e-6;
+    MOSFET_Level3_N edited(1, "M1", 1, 2, 0, 0, params);
+    edited.set_temperature(343.15);
+    ASSERT_TRUE(edited.set_parameter("VTO", .75));
+    ASSERT_TRUE(edited.set_parameter("L", 1.5e-6));
+    ASSERT_TRUE(edited.set_parameter("W", 12e-6));
+    ASSERT_TRUE(edited.set_parameter("UO", 450));
+    params.vto = .75;
+    params.l = 1.5e-6;
+    params.w = 12e-6;
+    params.uo = 450;
+    MOSFET_Level3_N fresh(2, "M2", 1, 2, 0, 0, params);
+    for (const Real temp : {273.15, 343.15, params.tnom}) {
+        edited.set_temperature(temp);
+        fresh.set_temperature(temp);
+        EXPECT_DOUBLE_EQ(edited.transconductance_parameter(), fresh.transconductance_parameter());
+        EXPECT_DOUBLE_EQ(edited.get_drain_current(1.4, 2, -.2), fresh.get_drain_current(1.4, 2, -.2));
+    }
+}

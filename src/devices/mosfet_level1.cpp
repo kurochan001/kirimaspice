@@ -89,15 +89,12 @@ void MOSFET_Level1<P>::set_temperature(Real temp_kelvin) {
     constexpr Real type = (P == Polarity::N) ? 1.0 : -1.0;
     const Real ratio = temp_kelvin / tnom_;
     const Real dt = temp_kelvin - tnom_;
-    const Real dphi = (ratio - 1.0) * phi_tnom_ + core::band_gap_potential(temp_kelvin) -
-                      ratio * core::band_gap_potential(tnom_);
-    const Real half_deg = 0.5 * (core::silicon_band_gap(tnom_) - core::silicon_band_gap(temp_kelvin));
     const Real dvto_kt = kt1_ * dt + kt2_ * dt * dt;
-    phi_ = phi_tnom_ + dphi;
-    vbi_eff_ = type * (vth_tnom_ + half_deg + dvto_kt) - gamma_body_ * std::sqrt(phi_tnom_) +
-               0.5 * dphi;
-    vth_ = vth_tnom_ + half_deg + dvto_kt +
-           type * (gamma_body_ * (std::sqrt(phi_) - std::sqrt(phi_tnom_)) + 0.5 * dphi);
+    const auto threshold = core::mos_threshold_at(vth_tnom_ + dvto_kt, phi_tnom_, gamma_body_,
+                                                  type, temp_kelvin, tnom_);
+    phi_ = threshold.phi;
+    vbi_eff_ = threshold.vbi;
+    vth_ = threshold.vto;
 
     kp_ = kp_tnom_ * std::pow(ratio, ute_);
     beta_ = kp_ * w_ / l_;

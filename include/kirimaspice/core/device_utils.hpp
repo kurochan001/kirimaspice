@@ -320,6 +320,22 @@ inline Real junction_potential_at(Real potential, Real temp, Real tnom) {
     return potential + ((ratio - 1.0) * (potential - p_tnom) + (band_gap_potential(temp) - p_tnom));
 }
 
+/// Surface potential, built-in potential in the channel's effective-voltage
+/// convention, and signed zero-bias threshold of SPICE's MOS levels 1 and 3.
+struct MosThreshold {
+    Real phi, vbi, vto;
+};
+inline MosThreshold mos_threshold_at(Real vto_nom, Real phi_nom, Real gamma, Real type,
+                                     Real temp, Real tnom) {
+    const Real phi = junction_potential_at(phi_nom, temp, tnom);
+    const Real dphi = phi - phi_nom;
+    const Real half_deg = 0.5 * (silicon_band_gap(tnom) - silicon_band_gap(temp));
+    const Real vbi = type * (vto_nom + half_deg) - gamma * std::sqrt(phi_nom) + 0.5 * dphi;
+    const Real vto = vto_nom + half_deg +
+                     type * (gamma * (std::sqrt(phi) - std::sqrt(phi_nom)) + 0.5 * dphi);
+    return {phi, vbi, vto};
+}
+
 /// SPICE's zero-bias depletion capacitance at the temperature T, for a
 /// capacitance C and a junction potential P at TNOM, the potential
 /// P(T) = junction_potential_at(P, T, TNOM) and the grading coefficient M.

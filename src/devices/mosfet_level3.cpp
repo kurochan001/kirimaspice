@@ -18,6 +18,7 @@ MOSFET_Level3<P>::MOSFET_Level3(DeviceId id, const std::string& name,
     : Device(id, name, device_type)
     , nodes_{drain, gate, source, bulk}
     , params_(params)
+    , temperature_(params.tnom)
     , cox_(0.0)
     , beta_(0.0)
     , fs_(0.0)
@@ -33,10 +34,6 @@ MOSFET_Level3<P>::MOSFET_Level3(DeviceId id, const std::string& name,
 
     // Oxide capacitance per unit area: Cox = εox / tox [F/m^2]
     cox_ = eps_ox / params_.tox;
-
-    // Transconductance parameter: β = μ × Cox × W/L [A/V^2]
-    // Note: uo is in cm^2/V-s, need to convert to m^2/V-s
-    beta_ = process_transconductance() * (weff / leff);
 
     // Surface potential coefficient (for body effect)
     // fs = sqrt(2 × q × εsi × Nsub) / Cox
@@ -54,9 +51,9 @@ MOSFET_Level3<P>::MOSFET_Level3(DeviceId id, const std::string& name,
     constexpr Real type = (P == Polarity::N) ? 1.0 : -1.0;
     const Real vt_nom = k_boltzmann * params_.tnom / q_electron;
     const Real nsub_si = params_.nsub * 1e6;
-    phi_ = params_.phi;
+    phi_tnom_ = params_.phi;
     if (!params_.phi_given && nsub_si > 1.45e16) {
-        phi_ = std::max(0.1, 2.0 * vt_nom * std::log(nsub_si / 1.45e16));
+        phi_tnom_ = std::max(0.1, 2.0 * vt_nom * std::log(nsub_si / 1.45e16));
     }
     gamma_ = params_.gamma;
     if (!params_.gamma_given && nsub_si > 0.0) {
@@ -72,11 +69,12 @@ MOSFET_Level3<P>::MOSFET_Level3(DeviceId id, const std::string& name,
         const Real wkfng = (params_.tpg == 0.0)
                                ? 3.2
                                : 3.25 + 0.5 * egfet * (1.0 - type * params_.tpg);
-        const Real phims = wkfng - (3.25 + 0.5 * egfet + type * 0.5 * phi_);
+        const Real phims = wkfng - (3.25 + 0.5 * egfet + type * 0.5 * phi_tnom_);
         const Real vfb = phims - q_electron * params_.nss * 1e4 / cox_;
-        vto = vfb + type * (gamma_ * std::sqrt(phi_) + phi_);
+        vto = vfb + type * (gamma_ * std::sqrt(phi_tnom_) + phi_tnom_);
     }
-    vbi_ = type * vto - gamma_ * std::sqrt(phi_);
+    vto_tnom_ = vto;
+    set_temperature(params_.tnom);
     sigma_ = params_.eta * 8.15e-22 / (cox_ * leff * leff * leff);
     narrow_factor_ = params_.delta * 0.5 * 3.14159265358979323846 * eps_si / cox_;
 
@@ -92,6 +90,21 @@ Real MOSFET_Level3<P>::process_transconductance() const {
     // KP when the card gives it, as in SPICE, and UO Cox otherwise (UO in
     // cm^2/Vs)
     return (params_.kp > 0.0) ? params_.kp : params_.uo * 1e-4 * cox_;
+}
+
+template<Polarity P>
+void MOSFET_Level3<P>::set_temperature(Real temp_kelvin) {
+    if (!(temp_kelvin > 0.0) || !(params_.tnom > 0.0))
+        throw std::runtime_error("MOSFET temperature must be above absolute zero: " + name_);
+    temperature_ = temp_kelvin;
+    const Real mobility_scale = std::pow(temp_kelvin / params_.tnom, -1.5);
+    mobility_ = params_.uo * 1e-4 * mobility_scale;
+    beta_ = process_transconductance() * (params_.get_weff() / params_.get_leff()) * mobility_scale;
+    constexpr Real type = P == Polarity::N ? 1.0 : -1.0;
+    const auto threshold = core::mos_threshold_at(vto_tnom_, phi_tnom_, gamma_, type,
+                                                  temp_kelvin, params_.tnom);
+    phi_ = threshold.phi;
+    vbi_ = threshold.vbi;
 }
 
 // The SPICE level 3 MOSFET, written from its published equations (A.
@@ -132,7 +145,7 @@ typename MOSFET_Level3<P>::Point MOSFET_Level3<P>::evaluate_forward(Real vgs, Re
     Point out;
     const Real leff = params_.get_leff();
     const Real weff = params_.get_weff();
-    const Real vt = k_boltzmann * params_.tnom / q_electron;
+    const Real vt = k_boltzmann * temperature_ / q_electron;
 
     // Threshold: Vbi - SIGMA VDS + GAMMA Fs sqrt(PHI - VBS) + Fn (PHI - VBS)
     Real sqphbs = 0.0, phibs = 0.0;
@@ -159,7 +172,7 @@ typename MOSFET_Level3<P>::Point MOSFET_Level3<P>::evaluate_forward(Real vgs, Re
     // Mobility THETA degrades, and the saturation voltage, with VMAX
     const Real vov = vgsx - out.vth;
     const Real fgate = 1.0 / (1.0 + params_.theta * vov);
-    const Real us = params_.uo * 1e-4 * fgate;
+    const Real us = mobility_ * fgate;
     const Real vsat = vov / (1.0 + fbody);
     Real vdsc = 0.0;
     if (params_.vmax > 0.0) {
@@ -173,7 +186,7 @@ typename MOSFET_Level3<P>::Point MOSFET_Level3<P>::evaluate_forward(Real vgs, Re
     // by 1 + VDS / Vdsc with VMAX
     const Real vdsx = std::min(vds, out.vdsat);
     const Real fdrain = (params_.vmax > 0.0) ? 1.0 / (1.0 + vdsx / vdsc) : 1.0;
-    const Real beta = process_transconductance() * weff / leff * fgate;
+    const Real beta = beta_ * fgate;
     Real ids = beta * fdrain * (vov - 0.5 * (1.0 + fbody) * vdsx) * vdsx;
 
     // Channel-length modulation above Vdsat: Ids / (1 - dL / Leff), with
@@ -381,8 +394,7 @@ std::vector<NoiseSource> MOSFET_Level3<P>::get_noise_sources(const DenseVector& 
     constexpr Real I_threshold = 1e-15;
 
     // Channel thermal noise: I²n = 4kT × (2/3) × gm, SPICE's for level 3
-    // (and level 1), at the circuit's temperature (set_temperature); the
-    // currents of level 3 are those of 300.15 K at any temperature.
+    // (and level 1), with gm and T taken at the operating temperature.
     // In reverse mode gm, dIds/dVgs at fixed Vds, is the negative of the
     // reversed device's, so its magnitude is taken.
     gm = std::abs(gm);
@@ -526,50 +538,36 @@ std::optional<Real> MOSFET_Level3<P>::get_parameter(const std::string& param_nam
 
 template<Polarity P>
 bool MOSFET_Level3<P>::set_parameter(const std::string& param_name, Real value) {
+    if (!std::isfinite(value)) return false;
     if (param_name == "VTO" || param_name == "vto" || param_name == "VTH" || param_name == "vth") {
-        params_.vto = value;
-        spdlog::trace("{}: set VTO = {} V", name_, params_.vto);
-        return true;
+        params_.vto = vto_tnom_ = value;
+        params_.vto_given = true;
     } else if (param_name == "UO" || param_name == "uo") {
         if (value <= 0.0) {
             spdlog::warn("{}: UO must be positive (got {}), not updated", name_, value);
             return false;
         }
         params_.uo = value;
-        Real leff = params_.get_leff();
-        Real weff = params_.get_weff();
-        beta_ = process_transconductance() * (weff / leff);
-        spdlog::trace("{}: set UO = {} cm^2/V-s (beta = {:.3e} A/V^2)",
-                     name_, params_.uo, beta_);
-        return true;
     } else if (param_name == "W" || param_name == "w") {
-        if (value <= 0.0) {
-            spdlog::warn("{}: W must be positive (got {}), not updated", name_, value);
+        if (value <= 0.0 || value <= 2.0 * params_.wd) {
+            spdlog::warn("{}: W and its effective value must be positive (got {}), not updated", name_, value);
             return false;
         }
         params_.w = value;
-        Real uo_si = params_.uo * 1e-4;
-        Real leff = params_.get_leff();
-        Real weff = params_.get_weff();
-        beta_ = uo_si * cox_ * (weff / leff);
-        spdlog::trace("{}: set W = {} m (beta = {:.3e} A/V^2)",
-                     name_, params_.w, beta_);
-        return true;
     } else if (param_name == "L" || param_name == "l") {
-        if (value <= 0.0) {
-            spdlog::warn("{}: L must be positive (got {}), not updated", name_, value);
+        if (value <= 0.0 || value <= 2.0 * params_.ld) {
+            spdlog::warn("{}: L and its effective value must be positive (got {}), not updated", name_, value);
             return false;
         }
         params_.l = value;
-        Real uo_si = params_.uo * 1e-4;
-        Real leff = params_.get_leff();
-        Real weff = params_.get_weff();
-        beta_ = uo_si * cox_ * (weff / leff);
-        spdlog::trace("{}: set L = {} m (beta = {:.3e} A/V^2)",
-                     name_, params_.l, beta_);
-        return true;
+        const Real leff = params_.get_leff();
+        sigma_ = params_.eta * 8.15e-22 / (cox_ * leff * leff * leff);
+    } else {
+        return false;
     }
-    return false;
+    set_temperature(temperature_);
+    spdlog::trace("{}: set {} = {} (beta = {:.3e} A/V²)", name_, param_name, value, beta_);
+    return true;
 }
 
 template<Polarity P>
