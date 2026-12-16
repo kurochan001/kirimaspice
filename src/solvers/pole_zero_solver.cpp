@@ -7,7 +7,9 @@
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/current_source.hpp"
 #include "kirimaspice/devices/inductor.hpp"
+#include "kirimaspice/devices/jfet.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/solvers/solver_factory.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
@@ -257,8 +259,28 @@ void add_voltage_constraint(MNASystem& system, BranchId id, NodeId np, NodeId nn
     });
 }
 
+// Newton updates the junction limiters even on a failed iteration. A
+// separate small-signal request must not seed the next analysis with them.
+DenseVector solve_bias(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                       const std::vector<devices::Device*>& junctions) {
+    struct Restore {
+        std::vector<devices::Device::Checkpoint> saved;
+        ~Restore() { for (auto& restore : saved) restore(); }
+    } state;
+    for (auto* junction : junctions) {
+        state.saved.push_back(junction->checkpoint());
+        junction->reset_state();
+    }
+    solvers::DCSolver dc(circuit, config);
+    DenseVector bias;
+    SolverStats stats;
+    if (dc.solve(bias, stats) != ConvergenceStatus::SUCCESS)
+        throw std::runtime_error("the DC operating point for pole-zero analysis did not converge");
+    return bias;
+}
+
 void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig::PZ& pz,
-                    Real temperature, PoleZeroResult& result) {
+                    const SimulationConfig& config, PoleZeroResult& result) {
     const Port output = voltage(circuit.get_node_id(pz.node1), circuit.get_node_id(pz.node2));
     if (output.first == output.second)
         throw std::runtime_error("the two output terminals are the same node");
@@ -285,6 +307,10 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     // inductor at s=0. The existing branch numbers keep their layout.
     std::vector<Storage> storage;
     std::map<std::pair<NodeId, NodeId>, long double> capacitances;
+    auto add_capacitance = [&](NodeId np, NodeId nn, Real value) {
+        if (np != nn && value != 0) capacitances[std::minmax(np, nn)] += value;
+    };
+    std::vector<devices::Device*> junctions;
     const BranchId first_coil = branches;
     for (const auto& device : circuit.get_devices()) {
         switch (device->type()) {
@@ -292,8 +318,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             const auto& cap = static_cast<const devices::Capacitor&>(*device);
             // C u u^T is the same in either orientation. Branches across
             // the same two nodes therefore share one storage voltage.
-            if (cap.np() != cap.nn())
-                capacitances[std::minmax(cap.np(), cap.nn())] += cap.capacitance();
+            add_capacitance(cap.np(), cap.nn(), cap.capacitance());
             break;
         }
         case DeviceType::INDUCTOR: {
@@ -301,6 +326,9 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             storage.push_back({branch(branches++), -coil.inductance()});
             break;
         }
+        case DeviceType::JFET_N: case DeviceType::JFET_P:
+            junctions.push_back(device.get());
+            break;
         case DeviceType::RESISTOR: case DeviceType::VSOURCE: case DeviceType::ISOURCE:
         case DeviceType::VCVS: case DeviceType::VCCS: case DeviceType::CCCS: case DeviceType::CCVS:
             break;
@@ -308,12 +336,14 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             throw std::runtime_error("unsupported device in pole-zero analysis: " + device->name());
         }
     }
-    if (storage.size() + capacitances.size() > max_storage)
-        throw std::runtime_error("pole-zero analysis supports up to three capacitor node pairs or inductors in total");
-    for (const auto& [nodes, capacitance] : capacitances)
-        storage.push_back({voltage(nodes.first, nodes.second), capacitance});
-
-    solvers::apply_temperature_to_devices(circuit, temperature);
+    solvers::apply_temperature_to_devices(circuit, config.temperature);
+    // The small-signal test source does not change the netlist's DC bias.
+    DenseVector bias;
+    if (!junctions.empty()) bias = solve_bias(circuit, config, junctions);
+    auto junction_admittance = [&](NodeId np, NodeId nn, Real g, Real c) {
+        add_capacitance(np, nn, c);
+        return g;
+    };
     MNASystem system;
     system.resize(circuit.num_nodes() - 1, branches);
     if (pz.drive == Drive::VOLTAGE_PORT)
@@ -322,10 +352,19 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     for (const auto& device : circuit.get_devices()) {
         if (device->type() == DeviceType::INDUCTOR) {
             add_voltage_constraint(system, coil_branch++, device->nodes()[0], device->nodes()[1]);
+        } else if (device->type() == DeviceType::JFET_N) {
+            static_cast<const devices::JFET_N&>(*device).stamp_small_signal(system.G, bias, junction_admittance);
+        } else if (device->type() == DeviceType::JFET_P) {
+            static_cast<const devices::JFET_P&>(*device).stamp_small_signal(system.G, bias, junction_admittance);
         } else {
             device->stamp_dc_linear(system, system.x);
         }
     }
+    if (storage.size() + capacitances.size() > max_storage)
+        throw std::runtime_error("pole-zero analysis supports up to three capacitor node pairs or inductors in total");
+    for (const auto& [nodes, capacitance] : capacitances)
+        storage.push_back({voltage(nodes.first, nodes.second), capacitance});
+
     auto solver = solvers::make_solver(solvers::choose_backend());
     Real shift = 0.0;
     if (!solver->analyze_and_factorize(system.G)) {
@@ -395,15 +434,22 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
 
 PoleZeroResult PoleZeroSolver::analyze(const circuit::CircuitGraph& circuit,
                                        const SimulationConfig& config) {
-    return analyze(circuit, config.pz, config.temperature);
+    return analyze(circuit, config.pz, config);
 }
 
 PoleZeroResult PoleZeroSolver::analyze(const circuit::CircuitGraph& circuit,
                                        const SimulationConfig::PZ& request, Real temperature) {
+    SimulationConfig config;
+    config.temperature = temperature;
+    return analyze(circuit, request, config);
+}
+
+PoleZeroResult PoleZeroSolver::analyze(const circuit::CircuitGraph& circuit,
+                                       const SimulationConfig::PZ& request, const SimulationConfig& config) {
     PoleZeroResult result;
     if (!request.enabled) return result;
     try {
-        solve_transfer(circuit, request, temperature, result);
+        solve_transfer(circuit, request, config, result);
     } catch (const std::exception& e) {
         result.error_message = e.what();
         spdlog::error(".PZ: {}", result.error_message);

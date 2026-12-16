@@ -515,6 +515,34 @@ class CliAnalyses(unittest.TestCase):
                     self.assertLess(abs(match - root), 2e-6 * abs(root))
                     roots.remove(match)
 
+    def test_jfet_pole_zero_uses_the_dc_bias_for_both_polarities(self):
+        # Saturated common-source stage, lambda=0. With an ideal gate drive,
+        # H(s) = (s*Cgd-gm)/(1/Rload+s*(Cload+Cgd)), neglecting the
+        # gate leakage. ngspice-47 agrees within the leakage correction.
+        for model, sign in (("NJF", 1), ("PJF", -1)):
+            for bias in (0.5, 1.0):
+                with self.subTest(model=model, bias=bias):
+                    overdrive = 2 - bias
+                    gm = 2e-3 * overdrive
+                    drain = 5 - overdrive**2
+                    cgd = 10e-12 / math.sqrt(1 + bias + drain)
+                    result, _ = self.run_deck(
+                        f"JFET common-source\nVdd supply 0 {sign*5}\nVbias bias 0 {-sign*bias}\n"
+                        f"Rbias bias gate 1meg\nRload supply drain 1k\nJ1 drain gate 0 jf\n"
+                        f".model jf {model}(vto=-2 beta=1m lambda=0 is=1e-15 cgs=4p cgd=10p pb=1)\n"
+                        "Cload drain 0 1n\n.pz gate 0 drain 0 vol pz\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    sections = result.stdout.split("Zeros (s-plane):")
+                    self.assertEqual(len(sections), 2, result.stdout)
+                    for section, value in zip(sections, (-1e-3 / (1e-9 + cgd), gm / cgd)):
+                        roots = re.findall(r"^\s*\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+", section, re.M)
+                        self.assertEqual(len(roots), 1, section)
+                        self.assertAlmostEqual(float(roots[0][0]) / value, 1, delta=3e-5)
+                        self.assertEqual(float(roots[0][1]), 0)
+                    gain = re.search(r"DC Gain: (\S+)", result.stdout)
+                    self.assertIsNotNone(gain, result.stdout)
+                    self.assertAlmostEqual(float(gain[1]) / (-1000 * gm), 1, delta=3e-5)
+
     def test_pole_zero_reports_invalid_ports_and_unsupported_circuits(self):
         for body, expected_exit, message in (
             ("R1 in out 1k\n.pz in 0 out 0 other pz", 2, "VOL or CUR"),

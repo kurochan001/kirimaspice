@@ -7,10 +7,12 @@
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/devices/jfet.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 using namespace kirimaspice;
 using namespace kirimaspice::parser;
@@ -444,6 +446,72 @@ TEST(PoleZeroSolver, ClampedCapacitorAddsNoFinitePoleOrZero) {
     expect_real_roots(r.poles, {-1000});
     expect_real_roots(r.zeros, {-500});
     EXPECT_NEAR(r.dc_gain, 1.0 / 3, 1e-12);
+}
+
+// Reconstruct H(jω) from finite, nonzero roots and a finite DC gain.
+static Complex frequency_response(const PoleZeroResult& result, Real hz) {
+    const Complex s(0, 2 * std::numbers::pi_v<Real> * hz);
+    Complex response = result.dc_gain;
+    for (const auto& zero : result.zeros) response *= 1.0 - s / zero.value;
+    for (const auto& pole : result.poles) response /= 1.0 - s / pole.value;
+    return response;
+}
+
+TEST(PoleZeroSolver, JfetNamedVoltageInputUsesTemperatureAndSeriesResistances) {
+    // ngspice-47 AC at -10 °C, with a unit AC voltage at the named source.
+    const auto r = pole_zero("Vdd supply 0 5\nVbias bias 0 -1\nVsig drive bias 0\n"
+                             "Rg drive g 10k\nRd supply d 1k\nJ1 d g 0 jf\nCload d 0 1n\n"
+                             ".model jf NJF(BETA=1m VTO=-2 IS=1e-15 CGS=4p CGD=10p PB=1 "
+                             "LAMBDA=.01 RD=100 RS=50 VTOTC=1m BEX=-.2)\n"
+                             ".options temp=-10 reltol=1e-7\n.pz d 0 Vsig pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 3u);
+    ASSERT_EQ(r.zeros.size(), 2u);
+    EXPECT_NEAR(r.dc_gain, -1.88107134064, 2e-6);
+    const std::pair<Real, Complex> samples[] = {
+        {1e4, {-1.87188855847, 0.135075212884}},
+        {1e6, {0.0678479859536, 0.243464954963}},
+        {1e8, {6.18383130197e-5, -9.41324011282e-5}},
+    };
+    for (const auto& [hz, reference] : samples)
+        EXPECT_LT(std::abs(frequency_response(r, hz) / reference - 1.0), 3e-6) << hz;
+}
+
+TEST(PoleZeroSolver, JfetGateCurrentInputAgreesWithNamedCurrentSource) {
+    // Unit current flows into the gate in both forms. ngspice-47 AC gives
+    // the transimpedance below on the common-source stage at 1 MHz.
+    for (const auto request : {".pz g 0 d 0 cur pz", ".pz d 0 Isig pz"}) {
+        const auto r = pole_zero("Vdd supply 0 5\nVbias bias 0 -.5\nRdc drive bias 1m\n"
+                                 "Rg drive g 10k\nIsig 0 g 0\nRd supply d 1k\n"
+                                 "J1 d g 0 jf\nCload d 0 1n\n"
+                                 ".model jf NJF(BETA=1m VTO=-2 IS=1e-15 CGS=4p CGD=10p "
+                                 "PB=1 LAMBDA=.01)\n.options reltol=1e-7\n" + std::string(request));
+        ASSERT_TRUE(r.success) << r.error_message;
+        const Complex reference(1073.29909405, 3654.44290260);
+        EXPECT_LT(std::abs(frequency_response(r, 1e6) / reference - 1.0), 2e-6);
+    }
+}
+
+TEST(PoleZeroSolver, FailedJfetBiasPreservesTheLimiterForAnotherAnalysis) {
+    NetlistParser parser;
+    auto parsed = parser.parse_string(
+        "limited Newton budget\nVdd supply 0 5\nVg g 0 -.5\nRd supply d 1k\n"
+        "J1 d g 0 jf\n.model jf NJF(VTO=-2 BETA=1m)\nCload d 0 1n\n"
+        ".options itl1=1 op_fallback=0 voltage_limiting=0\n.pz d 0 Vg pz\n.end\n");
+    const auto jfet = std::dynamic_pointer_cast<devices::JFET_N>(parsed.circuit->get_device("J1"));
+    ASSERT_TRUE(jfet);
+    ASSERT_TRUE(jfet->voltage_limiting_enabled());
+    const auto failed = PoleZeroSolver::analyze(*parsed.circuit, parsed.config);
+    EXPECT_FALSE(failed.success);
+    EXPECT_NE(failed.error_message.find("DC operating point"), std::string::npos);
+    EXPECT_TRUE(failed.poles.empty());
+    EXPECT_TRUE(jfet->voltage_limiting_enabled());
+
+    parsed.config.dc.max_iterations = 100;
+    const auto retried = PoleZeroSolver::analyze(*parsed.circuit, parsed.config);
+    ASSERT_TRUE(retried.success) << retried.error_message;
+    EXPECT_TRUE(jfet->voltage_limiting_enabled());
+    EXPECT_NEAR(retried.dc_gain, -3.0, 1e-6);
 }
 
 TEST(PoleZeroSolver, RCCircuit_HasPole) {

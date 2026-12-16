@@ -530,7 +530,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     if (config.pz.enabled) {
         for (std::size_t i = 0; i <= config.earlier_pz.size(); ++i) {
             const auto& request = i < config.earlier_pz.size() ? config.earlier_pz[i] : config.pz;
-            const auto result = PoleZeroSolver::analyze(*circuit, request, config.temperature);
+            const auto result = PoleZeroSolver::analyze(*circuit, request, config);
             if (!result.success) {
                 std::cerr << "Pole-zero analysis failed: " << result.error_message << "\n";
                 return kExitAnalysisFailed;

@@ -146,30 +146,43 @@ public:
     }
 
     void stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const override {
+        stamp_small_signal(sys.Y, dc_solution, [omega](NodeId, NodeId, Real g, Real c) {
+            return Complex(g, omega * c);
+        });
+    }
+
+    /// Linearize the channel and both gate junctions at the DC operating
+    /// point. AC uses g+jωC for each junction. Pole-zero analysis places g
+    /// in its conductance matrix and collects C on the same terminal pair.
+    template<class Matrix, class JunctionAdmittance>
+    void stamp_small_signal(Matrix& matrix, const DenseVector& dc_solution,
+                            JunctionAdmittance admittance) const {
         const Real vg = voltage(dc_solution, nodes_[1]);
         const Real vgs = polarity_sign * (vg - voltage(dc_solution, nodes_[2]));
         const Real vgd = polarity_sign * (vg - voltage(dc_solution, nodes_[0]));
         const Channel ch = channel(vgs, vgs - vgd);
         const int d = index(nodes_[0]), g = index(nodes_[1]), s = index(nodes_[2]);
-        auto add = [&](int r, int c, Complex v) {
-            if (r >= 0 && c >= 0) sys.Y.add_entry(r, c, v);
+        auto add = [&](int r, int c, auto v) {
+            if (r >= 0 && c >= 0) matrix.add_entry(r, c, v);
         };
         // Drain-to-source current gm (Vg - Vs) + gds (Vd - Vs)
-        add(d, g, Complex(ch.gm, 0.0));
-        add(d, s, Complex(-ch.gm - ch.gds, 0.0));
-        add(d, d, Complex(ch.gds, 0.0));
-        add(s, g, Complex(-ch.gm, 0.0));
-        add(s, s, Complex(ch.gm + ch.gds, 0.0));
-        add(s, d, Complex(-ch.gds, 0.0));
+        add(d, g, ch.gm);
+        add(d, s, -ch.gm - ch.gds);
+        add(d, d, ch.gds);
+        add(s, g, -ch.gm);
+        add(s, s, ch.gm + ch.gds);
+        add(s, d, -ch.gds);
         // Each gate junction: its conductance with GMIN, and its capacitance
-        auto branch = [&](int a, int b, Complex y) {
+        auto branch = [&](int a, int b, auto y) {
             add(a, a, y);
             add(b, b, y);
             add(a, b, -y);
             add(b, a, -y);
         };
-        branch(g, s, Complex(junction_conductance(vgs) + kGmin, omega * capacitance(cgs_, vgs)));
-        branch(g, d, Complex(junction_conductance(vgd) + kGmin, omega * capacitance(cgd_, vgd)));
+        branch(g, s, admittance(nodes_[1], nodes_[2], junction_conductance(vgs) + kGmin,
+                                capacitance(cgs_, vgs)));
+        branch(g, d, admittance(nodes_[1], nodes_[0], junction_conductance(vgd) + kGmin,
+                                capacitance(cgd_, vgd)));
     }
 
     bool limited_in_last_stamp() const override { return limited_; }
