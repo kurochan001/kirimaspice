@@ -200,17 +200,23 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     auto solver = solvers::make_solver(solvers::choose_backend());
     Real shift = 0.0;
     if (!solver->analyze_and_factorize(system.G)) {
-        // An integrator can have a pole at zero. Factor at s=1 instead and
-        // translate the resulting polynomials from t=s-1 back to s.
-        shift = 1.0;
-        for (const auto& element : storage) {
-            port_entries(element.port, system.num_nodes, [&](auto row, Real a) {
-                port_entries(element.port, system.num_nodes, [&](auto col, Real b) {
-                    system.G.add_entry(row, col, shift * element.weight * a * b);
+        // A regular pencil of degree at most two cannot be singular at
+        // all three of s=0,+1,-1. Even the first shift can be a pole.
+        for (const Real trial : {1.0, -1.0}) {
+            auto shifted = system.G;
+            for (const auto& element : storage) {
+                port_entries(element.port, system.num_nodes, [&](auto row, Real a) {
+                    port_entries(element.port, system.num_nodes, [&](auto col, Real b) {
+                        shifted.add_entry(row, col, trial * element.weight * a * b);
+                    });
                 });
-            });
+            }
+            if (solver->analyze_and_factorize(shifted)) {
+                shift = trial;
+                break;
+            }
         }
-        if (!solver->analyze_and_factorize(system.G))
+        if (shift == 0.0)
             throw std::runtime_error("singular small-signal matrix at the input and output ports");
     }
     auto solve = [&](const Port& port) {

@@ -289,6 +289,26 @@ TEST(PoleZeroSolver, CurrentDrivenCapacitorHasAPoleAtTheOrigin) {
     EXPECT_TRUE(r.zeros.empty());
 }
 
+TEST(PoleZeroSolver, RegularPencilWithPolesAtZeroAndTheFirstShift) {
+    // (s-1) V(b) = Iin and s V(a) = -V(b), hence H=-1/[s(s-1)].
+    // ngspice-47 also returns both poles, at 0 and +1 per second.
+    for (const auto request : {".pz b 0 a 0 cur pz", ".pz a 0 Iin pz"}) {
+        const auto r = pole_zero("C1 a 0 1\nC2 b 0 1\nGneg b 0 b 0 -1\n"
+                                 "Gcouple a 0 b 0 1\nIin 0 b 0\n" + std::string(request));
+        ASSERT_TRUE(r.success) << r.error_message;
+        EXPECT_TRUE(std::isinf(r.dc_gain));
+        EXPECT_GT(r.dc_gain, 0);
+        EXPECT_TRUE(r.zeros.empty());
+        ASSERT_EQ(r.poles.size(), 2u);
+        std::array<Real, 2> poles{r.poles[0].value.real(), r.poles[1].value.real()};
+        std::sort(poles.begin(), poles.end());
+        EXPECT_NEAR(poles[0], 0.0, 1e-12);
+        EXPECT_NEAR(poles[1], 1.0, 1e-12);
+        EXPECT_EQ(r.poles[0].value.imag(), 0.0);
+        EXPECT_EQ(r.poles[1].value.imag(), 0.0);
+    }
+}
+
 TEST(PoleZeroSolver, RCCircuit_HasPole) {
     std::string netlist = R"(RC Lowpass Filter
 R1 in out 159
