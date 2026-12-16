@@ -704,6 +704,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = ControlCommandType::LET;
         // let <var> = <expression>
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "SENS") {
+        cmd.type = ControlCommandType::SENS;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "MEAS" || keyword == "MEASURE") {
         cmd.type = ControlCommandType::MEAS;
         // meas <analysis> <name> <type> <signal> ...
@@ -897,6 +900,7 @@ static void run_control_analysis(const std::string& directive, const std::vector
                                  circuit::CircuitGraph& circuit);
 struct ParseState;
 static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state);
+static void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& state);
 
 /// Execute control block commands and update SimulationConfig
 /// Supports echo, let, dc, ac, tran, print, if/else/end, foreach, alter commands
@@ -1055,6 +1059,10 @@ static void execute_control_commands(
             case ControlCommandType::OP:
                 config.op_requested = true;
                 last_analysis = "op";
+                break;
+
+            case ControlCommandType::SENS:
+                run_control_analysis(".SENS", cmd.args, evaluator, config, circuit);
                 break;
 
             case ControlCommandType::MEAS:
@@ -1368,6 +1376,10 @@ static void execute_commands_range(
 
             case ControlCommandType::END:
                 // Do nothing - block terminator
+                break;
+
+            case ControlCommandType::SENS:
+                run_control_analysis(".SENS", cmd.args, evaluator, config, circuit);
                 break;
 
             case ControlCommandType::ECHO:
@@ -2211,9 +2223,9 @@ static void run_control_analysis(const std::string& directive, const std::vector
     state.line_number = 0;
     if (directive == ".MEAS") {
         parse_measure_directive(tokens, state);
-        return;
-    }
-    if (directive == ".DC") {
+    } else if (directive == ".SENS") {
+        parse_sens_directive(tokens, state);
+    } else if (directive == ".DC") {
         parse_dc_directive(tokens, state);
     } else if (directive == ".AC") {
         parse_ac_directive(tokens, state);
@@ -2937,14 +2949,13 @@ static void parse_step_directive(const std::vector<std::string>& tokens, ParseSt
 }
 
 static void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // .SENS <output> [<output> ...]: the DC sensitivities of each output,
-    // v(<node>), v(<n1>,<n2>) or i(<voltage source>), the letter in either
-    // case, as .TF takes its output. ngspice-45.2 takes one output; its AC
-    // form, .SENS <output> AC DEC ..., is not read here
-    if (tokens.size() < 2) {
-        throw ParseError("Invalid .SENS syntax: .SENS <output> [<output> ...]", state.line_number);
+    // A final DC selects the operating-point sensitivity, which is also
+    // the default for both .SENS and the sens command in ngspice-47.
+    const auto end = tokens.size() - (util::equals_icase(tokens.back(), "DC") ? 1 : 0);
+    if (end < 2) {
+        throw ParseError("Invalid .SENS syntax: .SENS <output> [<output> ...] [DC]", state.line_number);
     }
-    for (size_t i = 1; i < tokens.size(); ++i) {
+    for (size_t i = 1; i < end; ++i) {
         const std::string& signal = tokens[i];
         const char kind =
             signal.empty() ? '\0'
@@ -2957,8 +2968,9 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
                             signal),
                 state.line_number);
         }
-        state.config->sensitivity.outputs.push_back(signal);
     }
+    auto& outputs = state.config->sensitivity.outputs;
+    outputs.insert(outputs.end(), tokens.begin() + 1, tokens.begin() + end);
 
     spdlog::info("Parsed .SENS: {} outputs", state.config->sensitivity.outputs.size());
 }

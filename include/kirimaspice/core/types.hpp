@@ -439,7 +439,8 @@ enum class ControlCommandType {
     OP,         ///< op, the operating point
     MEAS,       ///< meas <analysis> <name> <type> <signal> ...
     ALTER,      ///< alter <device> <param>=<value>
-    UNKNOWN     ///< Unknown command (for future extension)
+    UNKNOWN,    ///< Unknown command (for future extension)
+    SENS        ///< sens <output> [dc], operating-point sensitivity
 };
 
 /// Single control command

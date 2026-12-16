@@ -293,6 +293,21 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(float(printed) / value, 1.0, places=5)
         self.assertIn("=== Sensitivity of i(V1) ===\ni(V1) = 0.00025\n", result.stdout)
 
+    def test_sens_control_uses_the_operating_point_derivatives(self):
+        # V(out) = 3 Rb / (Ra + Rb). At 1k and 2k its derivatives are
+        # -2/3000 and 1/3000 V/ohm. ngspice-47 gives these for both forms.
+        circuit = "t\nV1 in 0 3\nRa in out 1k\nRb out 0 2k\n"
+        for request in (".sens v(out) dc", ".control\nSeNs v(out)\n.endc",
+                        ".control\nrepeat 1\nsens v(out) DC\nend\n.endc"):
+            with self.subTest(request=request):
+                result, _ = self.run_deck(circuit + request + "\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("=== Sensitivity of v(out) ===", result.stdout)
+                resistances = {cols[0]: float(cols[3]) for line in result.stdout.splitlines()
+                               if len(cols := line.split("\t")) == 5 and cols[1] == "resistance"}
+                self.assertAlmostEqual(resistances["Ra"], -2 / 3000, places=9)
+                self.assertAlmostEqual(resistances["Rb"], 1 / 3000, places=9)
+
     def test_sens_names_a_parameter_of_value_zero(self):
         # VAF is 0 on a card that does not give it: no step relative to it
         result, plots = self.run_deck("t\nVcc vcc 0 12\nRb vcc b 1meg\nRc vcc c 2.2k\nQ1 c b 0 qm\n"
