@@ -74,7 +74,7 @@ struct Storage {
     long double weight;  // C for a voltage across a capacitor, -L for a branch current
 };
 
-constexpr unsigned max_storage = 3;
+constexpr unsigned max_storage = 4;
 using Polynomial = std::array<long double, max_storage + 1>;  // ascending powers
 using PortMatrix = std::array<Polynomial, max_storage + 1>;
 
@@ -100,7 +100,7 @@ long double coefficient(std::initializer_list<long double> terms) {
     return total.value();
 }
 
-// Expand a minor of the at-most-4x4 port matrix along its first row.
+// Expand a minor of the at-most-5x5 port matrix along its first row.
 // The signs alternate over the remaining columns.
 void add_minor(CoefficientSum& total, const PortMatrix& matrix,
                unsigned rows, unsigned columns, long double product = 1) {
@@ -133,14 +133,19 @@ Transfer transfer_polynomials(const PortMatrix& matrix, unsigned n, long double 
         add_minor(num[power], matrix, subset | border, subset | border);
     }
     auto polynomial = [&](const auto& sums) -> Polynomial {
-        const auto a = sums[0].value(), b = sums[1].value();
-        const auto c = sums[2].value(), d = sums[3].value();
-        if (shift == 0) return {a, b, c, d};
-        // Substitute t=s-shift, preserving cancellations in each coefficient.
-        const auto square = shift * shift;
-        return {coefficient({a, -shift * b, square * c, -shift * square * d}),
-                coefficient({b, -2 * shift * c, 3 * square * d}),
-                coefficient({c, -3 * shift * d}), d};
+        // Translate t=s-shift with the binomial coefficients, retaining the
+        // scale of the terms which may cancel in each coefficient.
+        Polynomial poly{};
+        for (unsigned j = 0; j <= n; ++j) {
+            CoefficientSum sum;
+            long double factor = 1;
+            for (unsigned k = j; k <= n; ++k) {
+                sum.add(factor * sums[k].value());
+                factor *= -shift * (k + 1) / (k + 1 - j);
+            }
+            poly[j] = sum.value();
+        }
+        return poly;
     };
     return {polynomial(num), polynomial(den)};
 }
@@ -149,7 +154,7 @@ Transfer transfer_polynomials(const PortMatrix& matrix, unsigned n, long double 
 // a double root, this selects the simple root and leaves the double root to
 // the quadratic. Reversed Horner evaluation avoids cubing a large frequency.
 long double real_cubic_root(const Polynomial& p, long double inflection) {
-    const auto [d, c, b, a] = p;
+    const auto [d, c, b, a, quartic] = p;
     auto value = [&](long double x) {
         if (std::abs(x) <= 1)
             return std::fma(std::fma(std::fma(a, x, b), x, c), x, d);
@@ -182,23 +187,25 @@ long double real_cubic_root(const Polynomial& p, long double inflection) {
     }
 }
 
-std::vector<ComplexPoleZero> roots(Polynomial p) {
-    if (!std::ranges::all_of(p, [](auto x) { return std::isfinite(x); }))
-        throw std::runtime_error("non-finite transfer polynomial");
+ComplexPoleZero pole_or_zero(long double re, long double im = 0) {
+    ComplexPoleZero z;
+    z.value = {static_cast<Real>(re), static_cast<Real>(im)};
+    if (!std::isfinite(z.value.real()) || !std::isfinite(z.value.imag()))
+        throw std::runtime_error("pole or zero outside the finite range");
+    z.is_real = im == 0;
+    const Real magnitude = std::abs(z.value);
+    z.frequency_hz = magnitude / (2.0 * std::numbers::pi_v<Real>);
+    z.damping_ratio = magnitude > 0.0 ? -z.value.real() / magnitude : 0.0;
+    return z;
+}
+
+std::vector<ComplexPoleZero> lower_order_roots(Polynomial p) {
     std::vector<ComplexPoleZero> result;
-    auto root = [&](long double re, long double im = 0.0L) {
-        ComplexPoleZero z;
-        z.value = {static_cast<Real>(re), static_cast<Real>(im)};
-        if (!std::isfinite(z.value.real()) || !std::isfinite(z.value.imag()))
-            throw std::runtime_error("pole or zero outside the finite range");
-        z.is_real = im == 0.0L;
-        const Real magnitude = std::abs(z.value);
-        z.frequency_hz = magnitude / (2.0 * std::numbers::pi_v<Real>);
-        z.damping_ratio = magnitude > 0.0 ? -z.value.real() / magnitude : 0.0;
-        result.push_back(z);
+    auto root = [&](long double re, long double im = 0) {
+        result.push_back(pole_or_zero(re, im));
     };
     if (p[3] != 0) {
-        const auto [d, c, b, a] = p;
+        const auto [d, c, b, a, quartic] = p;
         if (d == 0) {
             root(0);
             p = {c, b, a, 0};
@@ -225,7 +232,7 @@ std::vector<ComplexPoleZero> roots(Polynomial p) {
     }
     const auto scale = std::max({std::abs(p[0]), std::abs(p[1]), std::abs(p[2])});
     if (scale != 0) for (auto& x : p) x /= scale;
-    const auto [c, b, a, unused] = p;
+    const auto [c, b, a, cubic, quartic] = p;
     if (a == 0) {
         if (b != 0) root(-c / b);
         return result;
@@ -244,6 +251,104 @@ std::vector<ComplexPoleZero> roots(Polynomial p) {
         root(q / a);
         root(c / q);
     }
+    return result;
+}
+
+std::vector<ComplexPoleZero> roots(const Polynomial& p) {
+    if (!std::ranges::all_of(p, [](auto x) { return std::isfinite(x); }))
+        throw std::runtime_error("non-finite transfer polynomial");
+    if (p[4] == 0)
+        return lower_order_roots(p);
+    if (p[0] == 0) {
+        auto result = lower_order_roots({p[1], p[2], p[3], p[4]});
+        result.push_back(pole_or_zero(0));
+        return result;
+    }
+    // Scale s by a power of two before forming the monic quartic.
+    // The largest monic coefficient after scaling is of order one.
+    long double log_scale = -std::numeric_limits<long double>::infinity();
+    for (int i = 0; i < 4; ++i) {
+        if (p[i] != 0)
+            log_scale = std::max(log_scale,
+                                 (std::log2(std::abs(p[i])) - std::log2(std::abs(p[4]))) / (4 - i));
+    }
+    const int exponent = static_cast<int>(std::ceil(log_scale));
+    int leading_exp;
+    const auto leading = std::frexp(p[4], &leading_exp);
+    Polynomial scaled{};
+    for (int i = 0; i < 4; ++i) {
+        int e;
+        const auto m = std::frexp(p[i], &e);
+        scaled[i] = std::scalbn(m / leading, e - leading_exp - exponent * (4 - i));
+        if (scaled[i] == 0 && p[i] != 0)
+            throw std::runtime_error("quartic coefficients outside the finite range");
+    }
+    const auto [d, c, b, a, unused] = scaled;
+    std::vector<ComplexPoleZero> result;
+    auto root = [&](long double real, long double imag = 0) {
+        result.push_back(pole_or_zero(std::scalbn(real, exponent), std::scalbn(imag, exponent)));
+    };
+    auto quadratic = [&](long double linear, long double constant) {
+        for (const auto& z : lower_order_roots({constant, linear, 1}))
+            root(z.value.real(), z.value.imag());
+    };
+    // A perfect square can have two double roots or a quadruple root.
+    if (d > 0) {
+        for (const auto q : {std::sqrt(d), -std::sqrt(d)}) {
+            if (coefficient({b, -a * a / 4, -2 * q}) == 0 && coefficient({c, -a * q}) == 0) {
+                quadratic(a / 2, q);
+                quadratic(a / 2, q);
+                return result;
+            }
+        }
+    }
+    // A real triple root is a root of P, P' and P''. Detect it before
+    // roundoff splits it into a simple real root and a conjugate pair.
+    for (const auto& candidate : lower_order_roots({2 * b, 6 * a, 12})) {
+        if (!candidate.is_real)
+            continue;
+        const long double r = candidate.value.real();
+        const auto r2 = r * r, r3 = r2 * r;
+        if (r != 0 && coefficient({r3 * r, a * r3, b * r2, c * r, d}) == 0 &&
+            coefficient({4 * r3, 3 * a * r2, 2 * b * r, c}) == 0) {
+            root(r);
+            root(r);
+            root(r);
+            root(((d / r) / r) / r);
+            return result;
+        }
+    }
+    // (x^2 + h x + q)(x^2 + k x + t). Eliminating h and k gives
+    // the cubic below in y=q+t. Its largest real root gives a real
+    // factorization: (q-t)^2 = y^2-4d, (h-k)^2 = a^2-4(b-y).
+    const auto resolvent = lower_order_roots(
+        {coefficient({4 * b * d, -a * a * d, -c * c}), coefficient({a * c, -4 * d}), -b, 1});
+    long double y = -std::numeric_limits<long double>::infinity();
+    for (const auto& z : resolvent)
+        if (z.is_real)
+            y = std::max(y, static_cast<long double>(z.value.real()));
+    const auto dq = coefficient({y * y, -4 * d});
+    const auto dh = coefficient({a * a, -4 * b, 4 * y});
+    if (!std::isfinite(y) || dq < 0 || dh < 0)
+        throw std::runtime_error("could not factor the quartic transfer polynomial");
+    const auto q = (y + std::copysign(std::sqrt(dq), y)) / 2;
+    if (q == 0)
+        throw std::runtime_error("quartic factor outside the finite range");
+    const auto t = d / q;
+    long double h, k;
+    if (std::abs(q - t) > .25L * (std::abs(q) + std::abs(t))) {
+        // Well separated constants let the linear terms follow from
+        // h+k=a, ht+kq=c, without subtracting a near-equal pair b,y.
+        h = std::fma(a, q, -c) / (q - t);
+        k = std::fma(-a, t, c) / (q - t);
+    } else {
+        h = (a + std::copysign(std::sqrt(dh), a)) / 2;
+        k = h == 0 ? 0 : (b - y) / h;
+        if (std::abs(h * t + k * q - c) > std::abs(h * q + k * t - c))
+            std::swap(h, k);
+    }
+    quadratic(h, q);
+    quadratic(k, t);
     return result;
 }
 
@@ -387,7 +492,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         }
     }
     if (storage.size() + capacitances.size() > max_storage)
-        throw std::runtime_error("pole-zero analysis supports up to three capacitor node pairs or inductors in total");
+        throw std::runtime_error("pole-zero analysis supports up to four capacitor node pairs or inductors in total");
     for (const auto& [nodes, capacitance] : capacitances)
         storage.push_back({voltage(nodes.first, nodes.second), capacitance});
 
@@ -407,8 +512,8 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     auto solver = solvers::make_solver(solvers::choose_backend());
     Real shift = 0.0;
     if (!solver->analyze_and_factorize(system.G)) {
-        // A regular cubic pencil cannot be singular at four distinct points.
-        for (const Real trial : {1.0, -1.0, 2.0}) {
+        // A regular quartic pencil cannot be singular at five distinct points.
+        for (const Real trial : {1.0, -1.0, 2.0, -2.0}) {
             auto shifted = system.G;
             for (unsigned i = 0; i < count; ++i) {
                 for (unsigned j = 0; j < count; ++j) {

@@ -393,6 +393,112 @@ TEST(PoleZeroSolver, MultiplicityAndSeparatedTimeConstantsOfThreeRCStages) {
     check("100f", "1n", "1", {-1e10, -1e6, -1e-3});
 }
 
+// Four isolated RC stages have the four poles -1/(R C). Their algebraic
+// multiplicities and their separation are independent of the sparse solver.
+TEST(PoleZeroSolver, FourRCStagesPreserveRepeatedAndSeparatedPoles) {
+    auto check = [](const std::array<std::string, 4>& caps, const std::vector<Real>& expected) {
+        const auto r = pole_zero("R1 in a 1k\nC1 a 0 " + caps[0] +
+                                 "\nE1 x 0 a 0 1\n"
+                                 "R2 x b 1k\nC2 b 0 " +
+                                 caps[1] +
+                                 "\nE2 y 0 b 0 1\n"
+                                 "R3 y c 1k\nC3 c 0 " +
+                                 caps[2] +
+                                 "\nE3 z 0 c 0 1\n"
+                                 "R4 z out 1k\nC4 out 0 " +
+                                 caps[3] + "\n.pz in 0 out 0 vol pz");
+        ASSERT_TRUE(r.success) << r.error_message;
+        expect_real_roots(r.poles, expected);
+        EXPECT_TRUE(r.zeros.empty());
+        EXPECT_NEAR(r.dc_gain, 1, 1e-12);
+    };
+    check({"1u", "2u", "4u", "8u"}, {-1000, -500, -250, -125});
+    check({"1p", "1n", "1u", "1m"}, {-1e9, -1e6, -1e3, -1});
+    check({"1u", "1u", "4u", "4u"}, {-1000, -1000, -250, -250});
+    check({"1u", "1u", "1u", "4u"}, {-1000, -1000, -1000, -250});
+    check({"1u", "1u", "1u", "1u"}, {-1000, -1000, -1000, -1000});
+}
+
+// Each series RLC stage has the conjugate poles of LC s^2 + RC s + 1.
+// Both a repeated pair and two disjoint pairs must keep their multiplicities.
+TEST(PoleZeroSolver, TwoResonatorsGiveTwoConjugatePolePairs) {
+    for (const bool repeated : {false, true}) {
+        const std::string second = repeated ? "R2 y b 20\nL2 b out 1m\nC2 out 0 1u\n"
+                                            : "R2 y b 10\nL2 b out 2m\nC2 out 0 2u\n";
+        const auto r = pole_zero("R1 in a 20\nL1 a x 1m\nC1 x 0 1u\nE1 y 0 x 0 1\n" + second +
+                                 ".pz in 0 out 0 vol pz");
+        ASSERT_TRUE(r.success) << r.error_message;
+        ASSERT_EQ(r.poles.size(), 4u);
+        std::vector<Complex> actual;
+        for (const auto& z : r.poles)
+            actual.push_back(z.value);
+        const Complex first(-10000, 30000);
+        const Complex other = repeated ? first : Complex(-2500, std::sqrt(250e6 - 2500.0 * 2500));
+        for (const auto want : {first, std::conj(first), other, std::conj(other)}) {
+            const auto best = std::min_element(actual.begin(), actual.end(), [&](auto a, auto b) {
+                return std::abs(a - want) < std::abs(b - want);
+            });
+            EXPECT_LE(std::abs(*best - want), 1e-9 * std::abs(want));
+            actual.erase(best);
+        }
+        EXPECT_TRUE(r.zeros.empty());
+        EXPECT_NEAR(r.dc_gain, 1, 1e-12);
+    }
+}
+
+TEST(PoleZeroSolver, ActiveFourthOrderCircuitPreservesATripleRealPole) {
+    // Three negative conductances give an unstable triple pole, and a
+    // positive conductance gives the stable simple pole of the cascade.
+    const auto r = pole_zero(
+        "Ca a 0 1\nCb b 0 1\nCc c 0 1\nCd d 0 1\n"
+        "Ga a 0 a 0 -243.27\nGb b 0 b 0 -243.27\nGc c 0 c 0 -243.27\n"
+        "Gd d 0 d 0 495.07\nG1 b 0 a 0 1\nG2 c 0 b 0 1\nG3 d 0 c 0 1\n"
+        ".pz a 0 d 0 cur pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    expect_real_roots(r.poles, {243.27, 243.27, 243.27, -495.07});
+    EXPECT_TRUE(r.zeros.empty());
+}
+
+TEST(PoleZeroSolver, UnbufferedFourSectionRCLadderIncludesLoading) {
+    const auto r = pole_zero(
+        "R1 in a 1k\nC1 a 0 1u\nR2 a b 1k\nC2 b 0 1u\n"
+        "R3 b c 1k\nC3 c 0 1u\nR4 c out 1k\nC4 out 0 1u\n.pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    std::vector<Real> expected;
+    for (int k = 1; k <= 4; ++k)
+        expected.push_back(-2000 * (1 - std::cos((2 * k - 1) * std::numbers::pi_v<Real> / 9)));
+    expect_real_roots(r.poles, expected);
+    EXPECT_TRUE(r.zeros.empty());
+    EXPECT_NEAR(r.dc_gain, 1, 1e-12);
+}
+
+TEST(PoleZeroSolver, FourLeadStagesHaveFourFiniteZeros) {
+    // Each buffered stage contributes (1+sRC)/(3+sRC).
+    const auto r = pole_zero(
+        "Vin in 0 0\nR1 in a 1k\nRa a 0 500\nC1 in a 1u\nE1 x 0 a 0 1\n"
+        "R2 x b 1k\nRb b 0 500\nC2 x b 2u\nE2 y 0 b 0 1\n"
+        "R3 y c 1k\nRc c 0 500\nC3 y c 4u\nE3 z 0 c 0 1\n"
+        "R4 z out 1k\nRd out 0 500\nC4 z out 8u\n.pz out 0 Vin pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    expect_real_roots(r.zeros, {-1000, -500, -250, -125});
+    expect_real_roots(r.poles, {-3000, -1500, -750, -375});
+    EXPECT_NEAR(r.dc_gain, 1.0 / 81, 1e-12);
+}
+
+TEST(PoleZeroSolver, FourSingularShiftsLeaveTheFifthFactorizationPoint) {
+    // A chain of four voltage-controlled current sources gives
+    // H = -1/[s(s-1)(s+1)(s-2)]. Its four poles are the first four trial shifts.
+    const auto r = pole_zero(
+        "Ca a 0 1\nCb b 0 1\nCc c 0 1\nCd d 0 1\n"
+        "G1 a 0 b 0 1\nG2 b 0 c 0 1\nG3 c 0 d 0 1\n"
+        "Gb b 0 b 0 -1\nGc c 0 c 0 1\nGd d 0 d 0 -2\n.pz d 0 a 0 cur pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    expect_real_roots(r.poles, {-1, 0, 1, 2});
+    EXPECT_TRUE(r.zeros.empty());
+    EXPECT_TRUE(std::isinf(r.dc_gain));
+    EXPECT_LT(r.dc_gain, 0);
+}
+
 TEST(PoleZeroSolver, CubicNumeratorHasARealZeroAndAConjugatePair) {
     // The buffered sum is 1+1/D with D=1+sRC+s^2 LC; the last stage
     // contributes the real zero. ngspice-47 gives -250, -500 +/- j4444.097.
