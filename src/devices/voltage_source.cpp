@@ -122,11 +122,15 @@ void VoltageSource::stamp_ac(ComplexMNASystem& sys,
     Complex V_complex = ac_magnitude_ * std::exp(Complex(0.0, phase_rad));
 
     // Stamp RHS vector (complex voltage source value)
-    sys.I[br] = V_complex;
+    stamp_ac_excitation(sys, V_complex);
 
     spdlog::trace("AC stamp: Vsrc {} at branch {}, V_ac={}V∠{}° = {} + j{}",
                   name(), branch_id_, ac_magnitude_, ac_phase_,
                   std::real(V_complex), std::imag(V_complex));
+}
+
+void VoltageSource::stamp_ac_excitation(ComplexMNASystem& sys, Complex phasor) const {
+    sys.I[sys.num_nodes + branch_id_] = phasor;
 }
 
 } // namespace kirimaspice::devices

@@ -345,6 +345,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/parameter_sweep.cpp
     src/solvers/output_signal.cpp
     src/solvers/sensitivity_analyzer.cpp
+    src/solvers/ac_sensitivity.cpp
     src/solvers/transfer_function_solver.cpp
     src/solvers/fourier_analyzer.cpp
     src/solvers/pole_zero_solver.cpp

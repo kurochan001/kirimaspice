@@ -70,6 +70,9 @@ public:
     /// @return AC analysis result with frequency response
     ACResult solve();
 
+    /// Bias at which the most recent solve linearized the devices.
+    const DenseVector& operating_point() const { return dc_solution_; }
+
     /// The small-signal solution at angular frequency `omega` for an
     /// excitation of one's own: the operating point is computed (once),
     /// every device is stamped at it as solve() stamps it, and the

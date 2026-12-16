@@ -46,6 +46,9 @@ public:
                  Real omega,
                  const DenseVector& dc_solution) const override;
 
+    /// Apply this source's orientation to a phasor on the AC right-hand side.
+    void stamp_ac_excitation(ComplexMNASystem& sys, Complex phasor) const;
+
     bool is_linear() const override { return true; }
     bool is_dynamic() const override { return false; }
 

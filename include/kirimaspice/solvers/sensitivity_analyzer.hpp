@@ -18,6 +18,20 @@
 
 namespace kirimaspice::solvers {
 
+/// One complex small-signal derivative at a frequency in Hz.
+struct ACSensitivityRow {
+    std::string output, device, parameter;
+    Real frequency, parameter_value;
+    Complex nominal_output, derivative;
+};
+
+struct ACSensitivityResult {
+    std::vector<ACSensitivityRow> rows;
+    std::vector<std::string> not_computed, not_stepped;
+    std::string error_message;
+    bool success = false;
+};
+
 /// DC sensitivity: d(output)/dP at the operating point, for each parameter P
 /// that a device exposes (Device::get_perturbable_parameters) and for the
 /// value of each independent voltage and current source. An output is
@@ -57,6 +71,12 @@ public:
     /// The same, at the operating point this call solves; it fails when the
     /// operating point does not converge. The program runs .SENS through it.
     SensitivityAnalysisResult analyze();
+
+    /// Complex derivatives of the requested AC outputs over the sweep.
+    /// Stepped device and bias parameters include changes of operating point.
+    /// ACMAG and ACPHASE use a unit excitation at the nominal bias.
+    ACSensitivityResult analyze_ac(const SimulationConfig::AC& sweep,
+                                   const std::vector<std::string>& outputs) const;
 
     /// The difference that gives dF/dP of a device's parameter: central,
     /// (F(P + d) - F(P - d)) / 2d, the default, or forward, (F(P + d) - F(P)) / d

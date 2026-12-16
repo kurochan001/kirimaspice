@@ -78,6 +78,12 @@ void CurrentSource::stamp_ac(ComplexMNASystem& sys,
     Real phase_rad = ac_phase_deg_ * DEG_TO_RAD;
     Complex I_complex = ac_magnitude_ * std::exp(j * phase_rad);
 
+    stamp_ac_excitation(sys, I_complex);
+
+    spdlog::trace("AC current source {} stamped: {}A∠{}°", name(), ac_magnitude_, ac_phase_deg_);
+}
+
+void CurrentSource::stamp_ac_excitation(ComplexMNASystem& sys, Complex phasor) const {
     NodeId np = nodes_[0];
     NodeId nn = nodes_[1];
     auto np_idx = (np == NODE_GND) ? -1 : static_cast<int>(np - 1);
@@ -87,13 +93,11 @@ void CurrentSource::stamp_ac(ComplexMNASystem& sys,
     // At n+ (np): current LEAVES → negative injection (-I)
     // At n- (nn): current ENTERS → positive injection (+I)
     if (np_idx >= 0 && static_cast<std::size_t>(np_idx) < sys.I.size()) {
-        sys.I[np_idx] -= I_complex;
+        sys.I[np_idx] -= phasor;
     }
     if (nn_idx >= 0 && static_cast<std::size_t>(nn_idx) < sys.I.size()) {
-        sys.I[nn_idx] += I_complex;
+        sys.I[nn_idx] += phasor;
     }
-
-    spdlog::trace("AC current source {} stamped: {}A∠{}°", name(), ac_magnitude_, ac_phase_deg_);
 }
 
 } // namespace kirimaspice::devices

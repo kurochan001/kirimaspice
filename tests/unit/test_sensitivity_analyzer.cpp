@@ -13,6 +13,7 @@
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/devices/current_source.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/sensitivity_analyzer.hpp"
@@ -1191,4 +1192,34 @@ M1 d g 0 0 bm W=10u L=1u
     }
     EXPECT_EQ(bsim3.rows.count("M1:W"), 1u);
     EXPECT_NE(bsim3.rows.at("M1:W").sensitivity, 0.0);
+}
+
+// dV(out)/dRa = -Vin Rb/(Ra+Rb)^2 for the AC voltage divider. An
+// independent source with no AC magnitude still has a derivative by ACMAG.
+TEST(SensitivityAnalyzer, ACPhasorDerivativesAndRestoredParameters) {
+    NetlistParser parser;
+    auto parsed = parser.parse_string("t\nVin in 0 AC 3 90\nRa in out 1k\nRb out 0 2k\n"
+                                      "Iaux 0 out PULSE(0 1m 1n 1n 1n 2n 10n)\n.end\n");
+    SimulationConfig::AC sweep;
+    sweep.start_freq = sweep.stop_freq = 100.0;
+    SensitivityAnalyzer analyzer(*parsed.circuit, parsed.config);
+    for (bool central : {false, true}) {
+        analyzer.set_differentiation_method(central);
+        const auto result = analyzer.analyze_ac(sweep, {"v(out)"});
+        ASSERT_TRUE(result.success) << result.error_message;
+        std::map<std::string, Complex> derivatives;
+        for (const auto& row : result.rows) {
+            EXPECT_EQ(row.frequency, 100.0);
+            EXPECT_LT(std::abs(row.nominal_output - Complex(0, 2)), 1e-10);
+            derivatives[row.device + ":" + row.parameter] = row.derivative;
+        }
+        EXPECT_LT(std::abs(derivatives.at("Ra:resistance") - Complex(0, -2.0/3000)), 1e-9);
+        EXPECT_LT(std::abs(derivatives.at("Iaux:ACMAG") - 2000.0/3), 1e-8);
+        EXPECT_EQ(derivatives.at("Iaux:ACPHASE"), Complex{});
+        EXPECT_EQ(derivatives.at("Vin:DC"), Complex{});
+        EXPECT_EQ(analyzer.get_parameter_value("Ra", "resistance"), 1000.);
+        const auto aux = std::dynamic_pointer_cast<devices::CurrentSource>(parsed.circuit->get_device("Iaux"));
+        ASSERT_NE(aux, nullptr);
+        EXPECT_FALSE(aux->dc_setting().given);
+    }
 }
