@@ -562,14 +562,11 @@ TEST(PoleZeroSolver, FailedBjtBiasPreservesChargeHistoryAndLimiter) {
     EXPECT_EQ(q->get_charge(), saved_charge);
 }
 
-TEST(PoleZeroSolver, LevelOneMosGateBiasMovesTheFeedforwardZero) {
-    // ngspice-47, with the drain biased through 2 kΩ and loaded by 1 nF.
-    // An ideal AC gate drive clamps Cgs. Without Cgd there is no finite zero.
-    struct Sample { Real vg, gain, pole, zero, pole_without_cgd; };
-    const Sample samples[] = {
-        {1.0, -.8743949168, -501098.9021, 4.385964912e8, -501600.001},
-        {1.3, -1.510253974, -504395.6054, 7.625272330e8, -504900.001},
-    };
+// ngspice-47, with the drain biased through 2 kΩ and loaded by 1 nF.
+// An ideal AC gate drive clamps Cgs. Without Cgd there is no finite zero.
+struct MosGateSample { Real vg, gain, pole, zero, pole_without_cgd; };
+
+static void check_mos_gate_transfer(const std::string& model, const std::array<MosGateSample, 2>& samples) {
     for (const int sign : {1, -1}) {
         for (const auto& sample : samples) {
             for (const bool cgd : {true, false}) {
@@ -577,7 +574,7 @@ TEST(PoleZeroSolver, LevelOneMosGateBiasMovesTheFeedforwardZero) {
                     "\nVbias bias 0 " + std::to_string(sign * sample.vg) +
                     "\nRg bias g 1m\nRd vdd d 2k\nCl d 0 1n\nM1 d g 0 0 qm W=10u L=1u\n.model qm " +
                     (sign == 1 ? "NMOS(VTO=.6" : "PMOS(VTO=-.6") +
-                    " LEVEL=1 KP=100u LAMBDA=.02 CGSO=200n CGDO=" + (cgd ? "100n" : "0") +
+                    " " + model + " KP=100u CGSO=200n CGDO=" + (cgd ? "100n" : "0") +
                     ")\n.options reltol=1e-8\n.pz g 0 d 0 vol pz");
                 ASSERT_TRUE(r.success) << r.error_message;
                 ASSERT_EQ(r.poles.size(), 1u);
@@ -591,6 +588,49 @@ TEST(PoleZeroSolver, LevelOneMosGateBiasMovesTheFeedforwardZero) {
                 }
             }
         }
+    }
+}
+
+TEST(PoleZeroSolver, LevelOneMosGateBiasMovesTheFeedforwardZero) {
+    check_mos_gate_transfer("LEVEL=1 LAMBDA=.02", {{
+        {1.0, -.8743949168, -501098.9021, 4.385964912e8, -501600.001},
+        {1.3, -1.510253974, -504395.6054, 7.625272330e8, -504900.001},
+    }});
+}
+
+TEST(PoleZeroSolver, LevelThreeMosGateBiasMovesTheFeedforwardZero) {
+    check_mos_gate_transfer("LEVEL=3 THETA=.04", {{
+        {1.0, -.781201560839, -499500.5005, 3.906007812e8, -500000.001},
+        {1.3, -1.34332086515, -499500.5005, 6.716604339e8, -500000.001},
+    }});
+}
+
+TEST(PoleZeroSolver, LevelThreeMosReverseTransferFollowsTheAcResponse) {
+    // With drain and source interchanged the physical CGSO couples the gate
+    // to the output. Mirror the terminals and the two overlaps together.
+    const std::string common = "Vdd supply 0 5\nVbias bias 0 1.3\nVdrive inp bias 0\n"
+                               "Rg inp g 10k\nRd supply out 2k\nCload out 0 1n\n";
+    const std::string model = ".model qm NMOS(LEVEL=3 VTO=.6 KP=100u THETA=.04 ";
+    const std::string request = ")\n.options reltol=1e-8\n.pz out 0 Vdrive pz";
+    const auto reverse = pole_zero(common + "M1 0 g out 0 qm W=10u L=1u\n" + model +
+                                   "CGSO=200n CGDO=100n" + request);
+    const auto forward = pole_zero(common + "M1 out g 0 0 qm W=10u L=1u\n" + model +
+                                   "CGSO=100n CGDO=200n" + request);
+    ASSERT_TRUE(reverse.success) << reverse.error_message;
+    ASSERT_TRUE(forward.success) << forward.error_message;
+    ASSERT_EQ(reverse.poles.size(), 2u);
+    ASSERT_EQ(reverse.zeros.size(), 1u);
+    EXPECT_GT(reverse.zeros.front().value.real(), 0.0);
+    // Independent ngspice-47 AC values include intrinsic gate capacitance.
+    const std::pair<Real, Complex> reference[] = {
+        {1e4, {-1.32143924165, .171404495863}},
+        {1e6, {.0127898461471, .102384504171}},
+        {1e8, {6.2231022171e-5, -.000102558425427}},
+    };
+    for (const auto& [hz, measured] : reference) {
+        const Complex h = frequency_response(reverse, hz);
+        EXPECT_LT(std::abs(h / frequency_response(forward, hz) - 1.0), 1e-6) << hz;
+        EXPECT_LT(std::abs(h / measured - 1.0), 1e-3) << hz;
     }
 }
 

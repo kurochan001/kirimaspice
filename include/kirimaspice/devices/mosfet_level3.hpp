@@ -100,6 +100,23 @@ public:
     void stamp_ac(ComplexMNASystem& sys, Real omega,
                  const DenseVector& dc_solution) const override;
 
+    /// The level-3 AC model includes the biased channel and gate overlaps.
+    /// AC uses jωC for each overlap, pole-zero analysis retains the pair and C.
+    template<class Matrix, class StampCapacitance>
+    void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
+        Real vd, vg, vs, vb, vgs, vds, vbs;
+        terminal_voltages(bias, vd, vg, vs, vb);
+        compute_effective_voltages(vd, vg, vs, vb, vgs, vds, vbs);
+        stamp_channel(matrix, get_transconductance(vgs, vds, vbs),
+                      get_output_conductance(vgs, vds, vbs), get_bulk_transconductance(vgs, vds, vbs));
+        auto overlap = [&](NodeId terminal, Real cap) {
+            if (cap > 0.0) stamp_c(gate(), terminal, cap);
+        };
+        overlap(source(), params_.cgso * params_.get_weff());
+        overlap(drain(), params_.cgdo * params_.get_weff());
+        overlap(bulk(), params_.cgbo * params_.get_leff());
+    }
+
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                Real frequency) const override;
 
@@ -186,6 +203,24 @@ protected:
     }
 
 private:
+    // Derivatives of the drain current by the gate, drain, bulk and source
+    // voltages. The same terminal orientation applies to both polarities.
+    template<class Matrix>
+    void stamp_channel(Matrix& matrix, Real gm, Real gds, Real gmb) const {
+        auto add = [&](NodeId row, NodeId col, Real value) {
+            if (row != NODE_GND && col != NODE_GND) matrix.add_entry(row - 1, col - 1, value);
+        };
+        const Real gss = gm + gds + gmb;
+        add(drain(), gate(), gm);
+        add(drain(), drain(), gds);
+        add(drain(), bulk(), gmb);
+        add(drain(), source(), -gss);
+        add(source(), gate(), -gm);
+        add(source(), drain(), -gds);
+        add(source(), bulk(), -gmb);
+        add(source(), source(), gss);
+    }
+
     void stamp_terminal_gmin(MNASystem& mna) const;
 
     /// Terminal voltages from a vector with node k at element k - 1

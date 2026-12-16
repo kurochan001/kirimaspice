@@ -265,27 +265,6 @@ void MOSFET_Level3<P>::stamp_dc_linear(MNASystem& mna, const DenseVector& /*node
 
 namespace {
 
-// The current from drain to source has the derivatives gm, gds, gmb and
-// -(gm + gds + gmb) with respect to the gate, drain, bulk and source voltages,
-// for both polarities: for P it is -Ids(VSG, VSD, VSB), whose effective
-// voltages are the negatives of VGS, VDS and VBS.
-template <typename Matrix, typename T>
-void stamp_channel(Matrix& m, std::uint32_t d, std::uint32_t g, std::uint32_t s, std::uint32_t b,
-                   T gm, T gds, T gmb) {
-    const T gss = gm + gds + gmb;
-    auto add = [&](std::uint32_t row, std::uint32_t col, T value) {
-        if (row != NODE_INVALID && col != NODE_INVALID) m.add_entry(row, col, value);
-    };
-    add(d, g, gm);
-    add(d, d, gds);
-    add(d, b, gmb);
-    add(d, s, -gss);
-    add(s, g, -gm);
-    add(s, d, -gds);
-    add(s, b, -gmb);
-    add(s, s, gss);
-}
-
 std::uint32_t row_of(NodeId node) {
     return (node == NODE_GND) ? NODE_INVALID : static_cast<std::uint32_t>(node - 1);
 }
@@ -320,10 +299,8 @@ void MOSFET_Level3<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& nod
     const Real i_eq = i_ds - gm * (vg - vs) - gds * (vd - vs) - gmb * (vb - vs);
 
     const std::uint32_t d = row_of(nodes_[0]);
-    const std::uint32_t g = row_of(nodes_[1]);
     const std::uint32_t s = row_of(nodes_[2]);
-    const std::uint32_t b = row_of(nodes_[3]);
-    stamp_channel(mna.G, d, g, s, b, gm, gds, gmb);
+    stamp_channel(mna.G, gm, gds, gmb);
     if (d != NODE_INVALID) mna.b[d] -= i_eq;
     if (s != NODE_INVALID) mna.b[s] += i_eq;
 }
@@ -372,44 +349,11 @@ void MOSFET_Level3<P>::stamp_transient(MNASystem& mna,
 template<Polarity P>
 void MOSFET_Level3<P>::stamp_ac(ComplexMNASystem& sys, Real omega,
                                  const DenseVector& dc_solution) const {
-    // Extract DC operating point
-    Real vd = 0.0, vg = 0.0, vs = 0.0, vb = 0.0;
-    terminal_voltages(dc_solution, vd, vg, vs, vb);
-
-    Real v_gs_eff, v_ds_eff, v_bs_eff;
-    compute_effective_voltages(vd, vg, vs, vb, v_gs_eff, v_ds_eff, v_bs_eff);
-
-    // Get small-signal parameters
-    Real gm = get_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
-    Real gds = get_output_conductance(v_gs_eff, v_ds_eff, v_bs_eff);
-    Real gmb = get_bulk_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
-
-    // Get capacitances (simplified - overlap only)
-    Real cgs = params_.cgso * params_.get_weff();
-    Real cgd = params_.cgdo * params_.get_weff();
-    Real cgb = params_.cgbo * params_.get_leff();
-
-    std::uint32_t d = (nodes_[0] == NODE_GND) ? NODE_INVALID : (nodes_[0] - 1);
-    std::uint32_t g = (nodes_[1] == NODE_GND) ? NODE_INVALID : (nodes_[1] - 1);
-    std::uint32_t s = (nodes_[2] == NODE_GND) ? NODE_INVALID : (nodes_[2] - 1);
-    std::uint32_t b = (nodes_[3] == NODE_GND) ? NODE_INVALID : (nodes_[3] - 1);
-
-    Complex j_omega(0.0, omega);
-
-    // The small-signal current from drain to source, as in the DC stamp
-    stamp_channel(sys.Y, d, g, s, b, Complex(gm, 0.0), Complex(gds, 0.0), Complex(gmb, 0.0));
-
-    // Stamp capacitances: Y = jωC, between two nodes or, when one of them
-    // is ground, on the other's diagonal
-    auto index = [](std::uint32_t n) { return (n == NODE_INVALID) ? -1 : static_cast<int>(n); };
-    auto stamp_cap = [&](std::uint32_t n1, std::uint32_t n2, Real cap) {
-        if (cap > 0.0) {
-            device_utils::stamp_complex_capacitor(sys.Y, index(n1), index(n2), j_omega * cap, 1.0);
-        }
-    };
-    stamp_cap(g, s, cgs);
-    stamp_cap(g, d, cgd);
-    stamp_cap(g, b, cgb);
+    stamp_small_signal(sys.Y, dc_solution, [&](NodeId a, NodeId b, Real cap) {
+        const int i = a == NODE_GND ? -1 : static_cast<int>(a - 1);
+        const int j = b == NODE_GND ? -1 : static_cast<int>(b - 1);
+        device_utils::stamp_complex_capacitor(sys.Y, i, j, Complex(0, omega * cap), 1.0);
+    });
 }
 
 template<Polarity P>
