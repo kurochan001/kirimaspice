@@ -51,6 +51,7 @@ ACResult ACSolver::solve() {
         result.status = ConvergenceStatus::NUMERICAL_ERROR;
         return result;
     }
+    result.operating_point = dc_solution_;
     spdlog::info("DC operating point computed successfully");
 
     // Step 2: Linearize devices at DC operating point

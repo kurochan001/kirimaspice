@@ -256,6 +256,7 @@ struct MeasureConfig {
     /// PARAM=<expression>: the expression, without its quotes or braces. It
     /// may name the measures of its analysis, the global parameters and the
     /// functions of the netlist.
+    /// Also holds the body of par(...) on the right of WHEN.
     std::string expression;
 };
 

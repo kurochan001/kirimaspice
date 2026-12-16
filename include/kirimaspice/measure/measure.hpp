@@ -39,6 +39,9 @@ struct WaveformData {
 struct Waveforms {
     std::vector<Real> x;
     std::function<std::optional<std::vector<Real>>(const std::string& signal)> y;
+    /// Evaluate a par expression on these points. In AC, the left signal
+    /// selects the part of the linearized response to compare.
+    std::function<std::vector<Real>(const std::string& expression, const std::string& left)> par;
 };
 
 /// MeasureEngine: Evaluates .measure statements on waveform data

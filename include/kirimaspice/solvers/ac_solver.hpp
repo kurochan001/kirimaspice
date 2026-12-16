@@ -42,6 +42,7 @@ struct ACResult {
     std::vector<ACFrequencyPoint> frequency_points; ///< Results at each frequency
     ConvergenceStatus status;                       ///< Overall convergence status
     SolverStats stats;                              ///< Solver statistics
+    DenseVector operating_point;                    ///< Bias used to linearize this sweep
 };
 
 /// AC analysis solver

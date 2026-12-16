@@ -8,6 +8,7 @@
 #include <fmt/format.h>
 #include <cctype>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 
@@ -75,6 +76,22 @@ inline std::string substitute_parameter_names(
         i = j;
     }
     return out;
+}
+
+/// Substitute global .PARAM values without changing names inside V(...) or I(...).
+inline std::string substitute_parameter_names(const std::string& expression,
+                                              const std::map<std::string, Real>& parameters) {
+    if (parameters.empty()) {
+        return expression;
+    }
+    return util::substitute_parameter_names(expression, [&](const std::string& name) -> std::optional<Real> {
+        for (const auto& [key, value] : parameters) {
+            if (util::equals_icase(key, name)) {
+                return value;
+            }
+        }
+        return std::nullopt;
+    });
 }
 
 }  // namespace kirimaspice::util

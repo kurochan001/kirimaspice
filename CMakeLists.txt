@@ -293,6 +293,7 @@ add_library(kirimaspice_lib STATIC
 
     # Circuit
     src/circuit/circuit_graph.cpp
+    src/circuit/signal_expression.cpp
     src/circuit/subcircuit.cpp  # Subcircuit support
 
     # Devices

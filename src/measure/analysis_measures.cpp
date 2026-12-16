@@ -12,9 +12,14 @@
 #include <exception>
 #include <memory>
 #include <optional>
+#include <span>
+#include <stdexcept>
 #include <string>
 
+#include "kirimaspice/circuit/signal_expression.hpp"
 #include "kirimaspice/measure/measure.hpp"
+#include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/partial_derivative.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/util/string_utils.hpp"
@@ -22,6 +27,87 @@
 namespace kirimaspice::measure {
 
 namespace {
+
+// Resolve only the inputs named by the expression, once per measurement.
+// Evaluating it reads saved solutions and leaves the circuit unchanged.
+class WaveformExpression {
+public:
+    WaveformExpression(const std::string& text, const circuit::CircuitGraph& circuit,
+                       const MeasureNames& names)
+        : expression_(util::substitute_parameter_names(text, names.parameters),
+                      names.functions, names.parameters) {
+        for (std::size_t i = 0; i < expression_.nodes().size(); ++i) {
+            const auto& name = expression_.nodes()[i];
+            if (!circuit.has_node(name))
+                throw std::runtime_error(fmt::format("the analysis has no signal v({})", name));
+            solvers::OutputSignal voltage;
+            voltage.first = circuit.get_node_id(name);
+            if (voltage.first == NODE_GND) continue;  // ground is constant, including in AC
+            inputs_.push_back({&expression_.voltages()[i], voltage});
+        }
+        for (std::size_t i = 0; i < expression_.sources().size(); ++i) {
+            const auto& name = expression_.sources()[i];
+            const auto branch = circuit.current_branch(name);
+            if (!branch)
+                throw std::runtime_error(fmt::format("the analysis has no branch current i({})", name));
+            solvers::OutputSignal current;
+            current.current = true;
+            current.branch = *branch;
+            inputs_.push_back({&expression_.currents()[i], current});
+        }
+    }
+
+    template<class Points, class TimeOf>
+    std::vector<Real> samples(const Points& points, TimeOf time_of) {
+        std::vector<Real> values;
+        values.reserve(points.size());
+        for (const auto& point : points) {
+            for (const auto& input : inputs_)
+                *input.value = input.signal.value_of(point.node_voltages, point.branch_currents);
+            const Real value = expression_.evaluate(time_of(point));
+            if (!std::isfinite(value)) throw std::runtime_error("non-finite waveform value");
+            values.push_back(value);
+        }
+        return values;
+    }
+
+    std::vector<Real> small_signal(const solvers::ACResult& result, std::size_t nodes,
+                                   const std::string& left) {
+        if (result.operating_point.empty()) throw std::runtime_error("missing AC operating point");
+        const auto part = solvers::ac_part_of(left.substr(0, left.find('(')));
+        if (!part) throw std::runtime_error("unknown AC signal component");
+
+        for (const auto& input : inputs_)
+            *input.value = input.signal.value_in(result.operating_point, nodes);
+        if (!std::isfinite(expression_.evaluate(0.0)))
+            throw std::runtime_error("non-finite value at the AC operating point");
+
+        std::vector<Real> slopes;
+        for (const auto& input : inputs_) {
+            const Real slope = util::partial_derivative(*input.value, input.signal.current ? 1e-3 : 1.0,
+                                                        [&] { return expression_.evaluate(0.0); });
+            if (!std::isfinite(slope)) throw std::runtime_error("non-finite small-signal derivative");
+            slopes.push_back(slope);
+        }
+        std::vector<Real> values;
+        values.reserve(result.frequency_points.size());
+        for (const auto& point : result.frequency_points) {
+            Complex response{};
+            for (std::size_t i = 0; i < inputs_.size(); ++i)
+                response += slopes[i] * inputs_[i].signal.value_in(point.solution, nodes);
+            values.push_back(solvers::ac_part(response, *part));
+        }
+        return values;
+    }
+
+private:
+    struct Input {
+        Real* value;
+        solvers::OutputSignal signal;
+    };
+    circuit::SignalExpression expression_;
+    std::vector<Input> inputs_;
+};
 
 bool has_measures_for(const std::vector<MeasureConfig>& measures, SimMode mode) {
     return std::any_of(measures.begin(), measures.end(),
@@ -220,6 +306,10 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
         }
         return y;
     };
+    waveforms.par = [&](const std::string& text, const std::string&) {
+        return WaveformExpression(text, circuit, names).samples(result.timepoints,
+            [](const auto& point) { return point.time; });
+    };
     return evaluate_all(measures, SimMode::TRANSIENT, waveforms, names);
 }
 
@@ -265,6 +355,10 @@ std::vector<MeasureResult> one_sweep_measures(const std::vector<MeasureConfig>& 
             y.push_back(output->value_of(points[k].node_voltages, points[k].branch_currents));
         }
         return y;
+    };
+    waveforms.par = [&](const std::string& text, const std::string&) {
+        return WaveformExpression(text, circuit, names).samples(
+            std::span(points).subspan(first, last - first), [](const auto&) { return 0.0; });
     };
     return evaluate_all(measures, SimMode::DC, waveforms, names, reason, along_minus_x);
 }
@@ -327,6 +421,9 @@ std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measure
             y.push_back(solvers::ac_part(output->value_in(point.solution, nodes), *part));
         }
         return y;
+    };
+    waveforms.par = [&](const std::string& text, const std::string& left) {
+        return WaveformExpression(text, circuit, names).small_signal(result, nodes, left);
     };
     return evaluate_all(measures, SimMode::AC, waveforms, names);
 }

@@ -3167,9 +3167,8 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
         return at.has_value() || has_value;
     };
     // <signal>=<value> or <signal>=<signal> at words[i], then edges, TD,
-    // FROM and TO to the end. The right side is a signal only when the
-    // whole of it has the form of one: an expression that holds a signal is
-    // not read.
+    // FROM and TO to the end. par('...') and par({...}) are waveform
+    // expressions; a bare signal on the right is read as a single signal.
     auto when = [&]() {
         if (i >= words.size()) {
             return false;
@@ -3196,6 +3195,11 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
             // The two signals cross where their difference crosses 0
             measure.when_against = right;
             measure.when_value = 0.0;
+        } else if (right.size() > 7 && util::equals_icase(right.substr(0, 4), "par(") &&
+                   right.back() == ')' &&
+                   ((right[4] == '\'' && right[right.size() - 2] == '\'') ||
+                    (right[4] == '{' && right[right.size() - 2] == '}'))) {
+            measure.expression = right.substr(5, right.size() - 7);
         } else {
             return false;
         }
@@ -4367,22 +4371,6 @@ static void parse_resistor_device(const std::vector<std::string>& tokens, const 
     spdlog::debug("Added resistor: {} {} {} {}Ω", dev_name, np, nn, value);
 }
 
-// The expression of a B source with each global .PARAM name, in any case,
-// written as its value, as ngspice-47 reads .PARAM names there (V={g*V(a)}
-// with .param g=2; util::substitute_parameter_names)
-static std::string substitute_global_params(const std::string& expression, const SimulationConfig& config) {
-    if (config.global_params.empty()) {
-        return expression;
-    }
-    return util::substitute_parameter_names(expression, [&](const std::string& name) -> std::optional<Real> {
-        for (const auto& [key, value] : config.global_params) {
-            if (util::equals_icase(key, name)) {
-                return value;
-            }
-        }
-        return std::nullopt;
-    });
-}
 
 // The form of a B line and where its expression begins: the first token,
 // from the fourth on, that starts with V= or I=, the letter in either case.
@@ -4463,7 +4451,7 @@ static void parse_behavioral_source_device(const std::vector<std::string>& token
         }
     }
 
-    expression = substitute_global_params(expression, *state.config);
+    expression = util::substitute_parameter_names(expression, state.config->global_params);
     state.circuit->add_behavioral_source(
         dev_name, np, nn, type, expression, state.config->global_funcs,
         state.function_parameters ? *state.function_parameters : state.config->global_params);

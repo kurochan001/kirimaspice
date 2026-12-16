@@ -1160,6 +1160,9 @@ public:
     /// This must be called after all devices are added, before running simulation
     void resolve_controlled_source_references();
 
+    /// The current unknown of a source named in an expression.
+    std::optional<BranchId> current_branch(const std::string& name) const;
+
     /// Resolve inductor references for MutualInductance devices
     /// This must be called after all devices are added, before running simulation
     void resolve_mutual_inductance_references();

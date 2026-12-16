@@ -4,7 +4,7 @@
 // src/circuit/circuit_graph.cpp
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/circuit/subcircuit.hpp"
-#include "kirimaspice/util/expression_functions.hpp"
+#include "kirimaspice/circuit/signal_expression.hpp"
 #include "kirimaspice/core/types.hpp"  // For SimulationConfig and ModelDefinition
 #include "kirimaspice/core/constants.hpp"  // For MAX_SUBCIRCUIT_ITERATIONS
 #include "kirimaspice/devices/device.hpp"
@@ -42,7 +42,6 @@
 #include <spdlog/spdlog.h>
 #include <fmt/format.h>
 #include <fmt/ranges.h>  // fmt::join
-#include <exprtk.hpp>
 #include <stdexcept>
 #include <algorithm>
 #include <set>
@@ -344,97 +343,6 @@ void CircuitGraph::add_current_source(const std::string& name,
                  name, np, nn, dc_value, ac_magnitude, ac_phase);
 }
 
-// The ExprTk variable of the k-th node that a B source expression names. A
-// number, not the node's name: node names may hold any character, where
-// ExprTk names may not.
-static std::string node_voltage_variable(std::size_t k) {
-    return "node_voltage_" + std::to_string(k);
-}
-
-// The ExprTk variable of the k-th source whose current a B source expression
-// reads, I(name)
-static std::string source_current_variable(std::size_t k) {
-    return "source_current_" + std::to_string(k);
-}
-
-// Rewrite each V(node) of a B source expression, with V in either case, as
-// the variable of its node, each V(n1,n2) as the difference of the
-// variables of its two nodes, as SPICE reads it, and each I(name) as the
-// variable of that source's current; list the distinct nodes and sources
-// named in the order of the variables. This is the only place that reads
-// node and source references in B expressions.
-static std::string rewrite_node_voltages(const std::string& expression,
-                                         std::vector<std::string>& nodes,
-                                         std::vector<std::string>& sources) {
-    std::string out;
-    out.reserve(expression.size());
-    std::size_t i = 0;
-    while (i < expression.size()) {
-        const char c = expression[i];
-        const bool starts_name = i == 0 ||
-            !(std::isalnum(static_cast<unsigned char>(expression[i - 1])) || expression[i - 1] == '_');
-        if ((c == 'I' || c == 'i') && starts_name && i + 1 < expression.size() &&
-            expression[i + 1] == '(') {
-            const std::size_t close = expression.find(')', i + 2);
-            std::string source = close == std::string::npos ? std::string()
-                                                            : expression.substr(i + 2, close - i - 2);
-            source.erase(0, source.find_first_not_of(" \t"));
-            source.erase(source.find_last_not_of(" \t") + 1);
-            if (!source.empty() && source.find(',') == std::string::npos) {
-                // Element names are compared without case, as SPICE does
-                auto it = std::find_if(sources.begin(), sources.end(), [&](const std::string& known) {
-                    return util::equals_icase(known, source);
-                });
-                if (it == sources.end()) {
-                    it = sources.insert(sources.end(), source);
-                }
-                out += source_current_variable(static_cast<std::size_t>(it - sources.begin()));
-                i = close + 1;
-                continue;
-            }
-        }
-        if ((c == 'V' || c == 'v') && starts_name && i + 1 < expression.size() &&
-            expression[i + 1] == '(') {
-            const std::size_t close = expression.find(')', i + 2);
-            if (close != std::string::npos) {
-                auto trimmed = [](std::string name) {
-                    name.erase(0, name.find_first_not_of(" \t"));
-                    name.erase(name.find_last_not_of(" \t") + 1);
-                    return name;
-                };
-                auto variable_of = [&](const std::string& node) {
-                    auto it = std::find(nodes.begin(), nodes.end(), node);
-                    if (it == nodes.end()) {
-                        it = nodes.insert(nodes.end(), node);
-                    }
-                    return node_voltage_variable(static_cast<std::size_t>(it - nodes.begin()));
-                };
-                const std::string inside = expression.substr(i + 2, close - i - 2);
-                const std::size_t comma = inside.find(',');
-                if (comma == std::string::npos) {
-                    const std::string node = trimmed(inside);
-                    if (!node.empty()) {
-                        out += variable_of(node);
-                        i = close + 1;
-                        continue;
-                    }
-                } else {
-                    const std::string first = trimmed(inside.substr(0, comma));
-                    const std::string second = trimmed(inside.substr(comma + 1));
-                    if (!first.empty() && !second.empty()) {
-                        out += "(" + variable_of(first) + " - " + variable_of(second) + ")";
-                        i = close + 1;
-                        continue;
-                    }
-                }
-            }
-        }
-        out += c;
-        ++i;
-    }
-    return out;
-}
-
 void CircuitGraph::add_behavioral_source(const std::string& name,
                                          const std::string& np,
                                          const std::string& nn,
@@ -447,85 +355,31 @@ void CircuitGraph::add_behavioral_source(const std::string& name,
 
     DeviceId id = next_device_id_++;
 
-    std::vector<std::string> referenced_nodes;
-    std::vector<std::string> referenced_sources;
-    const std::string processed_expr = rewrite_node_voltages(expression, referenced_nodes, referenced_sources);
-
-    // The nodes the expression reads. A node that no element names is still
-    // a node of the circuit, as in ngspice-47, which reports it as singular.
+    auto compiled = std::make_shared<SignalExpression>(expression, functions, parameters);
     std::vector<NodeId> referenced_ids;
-    for (const auto& node : referenced_nodes) {
+    for (const auto& node : compiled->nodes()) {
         referenced_ids.push_back(add_node(node));
-    }
-
-    // The expression, compiled once; each evaluation sets TIME and the node
-    // voltages and evaluates it. An expression that cannot be compiled is an
-    // error in the netlist rather than a source of 0 at every evaluation. It
-    // may call the .FUNC functions (util::ExpressionFunctions), which live
-    // as long as the compiled expression.
-    struct Compiled {
-        Real time = 0.0;
-        std::vector<Real> voltages;
-        std::vector<Real> currents;
-        util::ExpressionFunctions functions;
-        exprtk::symbol_table<Real> symbol_table;
-        exprtk::expression<Real> expr;
-    };
-    auto compiled = std::make_shared<Compiled>();
-    compiled->voltages.assign(referenced_nodes.size(), 0.0);
-    compiled->functions = util::ExpressionFunctions(functions, parameters);
-    compiled->symbol_table.add_variable("TIME", compiled->time);
-    compiled->symbol_table.add_constants();
-    compiled->functions.add_to(compiled->symbol_table);
-    for (std::size_t i = 0; i < referenced_nodes.size(); ++i) {
-        compiled->symbol_table.add_variable(node_voltage_variable(i), compiled->voltages[i]);
-    }
-    compiled->currents.assign(referenced_sources.size(), 0.0);
-    for (std::size_t i = 0; i < referenced_sources.size(); ++i) {
-        compiled->symbol_table.add_variable(source_current_variable(i), compiled->currents[i]);
-    }
-    compiled->expr.register_symbol_table(compiled->symbol_table);
-    {
-        exprtk::parser<Real> parser;
-        if (!parser.compile(util::expand_scale_factors(processed_expr), compiled->expr)) {
-            throw std::runtime_error(fmt::format(
-                "cannot compile the expression '{}': {}", expression, parser.error()));
-        }
-    }
-    // A .FUNC body is compiled when the function is called. The bodies of
-    // the functions the expression calls are compiled here once
-    // (ExpressionFunctions::check_calls), in every branch, and one
-    // evaluation, at TIME 0 with every voltage and current 0, finds a
-    // function that calls itself: both are errors of this line, as
-    // ngspice-47 stops at the input. A failure left for a run stops it
-    // (BehavioralSource::evaluate_expression).
-    try {
-        compiled->functions.check_calls(processed_expr);
-        (void)compiled->expr.value();
-    } catch (const std::exception& e) {
-        throw std::runtime_error(fmt::format("cannot evaluate the expression '{}': {}", expression, e.what()));
     }
 
     auto evaluator = [compiled, referenced_ids](Real time, const DenseVector& node_voltages,
                                                 std::size_t num_nodes,
                                                 const std::vector<BranchId>& branches) -> Real {
-        compiled->time = time;
         for (std::size_t i = 0; i < referenced_ids.size(); ++i) {
             const NodeId node = referenced_ids[i];
             const auto k = static_cast<std::size_t>(node) - 1;
-            compiled->voltages[i] = (node == NODE_GND || k >= node_voltages.size())
+            compiled->voltages()[i] = (node == NODE_GND || k >= node_voltages.size())
                                         ? 0.0
                                         : node_voltages[k];
         }
-        for (std::size_t i = 0; i < compiled->currents.size() && i < branches.size(); ++i) {
+        for (std::size_t i = 0; i < compiled->currents().size() && i < branches.size(); ++i) {
             const std::size_t k = num_nodes + static_cast<std::size_t>(branches[i]);
-            compiled->currents[i] = k < node_voltages.size() ? node_voltages[k] : 0.0;
+            compiled->currents()[i] = k < node_voltages.size() ? node_voltages[k] : 0.0;
         }
-        return compiled->expr.value();
+        return compiled->evaluate(time);
     };
 
     auto bsource = std::make_shared<devices::BehavioralSource>(
-        id, name, np_id, nn_id, type, expression, evaluator, referenced_ids, referenced_sources);
+        id, name, np_id, nn_id, type, expression, evaluator, referenced_ids, compiled->sources());
 
     // If voltage source, add to voltage_sources_ and assign branch_id
     if (type == BehavioralSourceType::VOLTAGE) {
@@ -2000,6 +1854,14 @@ std::shared_ptr<devices::Device> CircuitGraph::get_device(const std::string& nam
     return it->second;
 }
 
+std::optional<BranchId> CircuitGraph::current_branch(const std::string& name) const {
+    const auto found = device_map_.find(device_key(name));
+    if (found == device_map_.end()) return std::nullopt;
+    const auto it = std::find(voltage_sources_.begin(), voltage_sources_.end(), found->second);
+    if (it == voltage_sources_.end()) return std::nullopt;
+    return static_cast<BranchId>(it - voltage_sources_.begin());
+}
+
 void CircuitGraph::resolve_controlled_source_references() {
     // Resolve control voltage source references for CCCS and CCVS
     for (auto& device : devices_) {
@@ -2017,18 +1879,17 @@ void CircuitGraph::resolve_controlled_source_references() {
             }
             std::vector<BranchId> branches;
             for (const auto& source : bsource->controlling_sources()) {
-                const auto found = device_map_.find(device_key(source));
-                const auto control = found == device_map_.end() ? nullptr : found->second;
-                const auto it = std::find(voltage_sources_.begin(), voltage_sources_.end(), control);
-                if (!control || it == voltage_sources_.end()) {
+                const auto branch = current_branch(source);
+                if (!branch) {
+                    const bool exists = device_map_.contains(device_key(source));
                     throw std::runtime_error(fmt::format(
                         "{}: I({}) reads the current into the first terminal of an element of "
                         "the B source's own .SUBCKT or of the top level; {}",
                         bsource->name(), source,
-                        control ? fmt::format("{} is not one (a K line has no terminal)", source)
+                        exists ? fmt::format("{} is not one (a K line has no terminal)", source)
                                 : fmt::format("no element is named {}", source)));
                 }
-                branches.push_back(static_cast<BranchId>(it - voltage_sources_.begin()));
+                branches.push_back(*branch);
             }
             bsource->set_controlling_branches(std::move(branches));
             continue;

@@ -3,6 +3,7 @@
 
 // src/devices/behavioral_source.cpp
 #include "kirimaspice/devices/behavioral_source.hpp"
+#include "kirimaspice/util/partial_derivative.hpp"
 #include <spdlog/spdlog.h>
 #include <fmt/format.h>
 
@@ -75,13 +76,9 @@ BehavioralSource::Linearization BehavioralSource::linearize(
             return;
         }
         const Real v = x[k];
-        const Real h = 1e-6 * std::max(floor, std::abs(v));
-        x[k] = v + h;
-        const Real up = evaluate_expression(time, x, num_nodes);
-        x[k] = v - h;
-        const Real down = evaluate_expression(time, x, num_nodes);
-        x[k] = v;
-        const Real derivative = (up - down) / (2.0 * h);
+        const Real derivative = util::partial_derivative(x[k], floor, [&] {
+            return evaluate_expression(time, x, num_nodes);
+        });
         if (derivative != 0.0 && std::isfinite(derivative)) {
             lin.derivatives.emplace_back(static_cast<int>(k), derivative);
             lin.norton -= derivative * v;

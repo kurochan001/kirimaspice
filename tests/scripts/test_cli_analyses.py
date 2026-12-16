@@ -11,6 +11,7 @@ import cmath
 import math
 import csv
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -475,6 +476,70 @@ class CliAnalyses(unittest.TestCase):
         ac = result.stdout.split("=== Measurements for AC Analysis ===\n", 1)[1].split("\n\n", 1)[0]
         self.assertEqual(ac.splitlines(),
                          ["g = -6.0206", "m = 0.5", "bad failed: the analysis has no signal vxx(out)"])
+
+    def test_measure_when_waveform_expression_in_dc_and_transient(self):
+        # v(out) is half of v(in). It reaches v(in) - 0.25 at 0.5 V
+        # on the sweep and at 0.5 ms on the 1 V/ms input ramp.
+        result, _ = self.run_deck(
+            "two linear ramps\nV1 in 0 PWL(0 0 1m 1)\nR1 in out 1k\nR2 out 0 1k\n"
+            ".dc V1 0 1 .01\n.tran 10u 1m\n"
+            ".meas dc bias when v(out)=par('v(in) - .25') fall=1\n"
+            ".meas tran t when v(out)=par('v(in) - .25') fall=1\n"
+            ".meas tran y find v(out) when v(out)=par('v(in) - .25')\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name, expected in (("bias", 0.5), ("t", 0.5e-3), ("y", 0.25)):
+            match = re.search(rf"^{name} = (\S+)", result.stdout, re.MULTILINE)
+            self.assertIsNotNone(match, result.stdout + result.stderr)
+            self.assertAlmostEqual(float(match[1]), expected, delta=1e-8)
+
+    def test_measure_par_uses_saved_signals_parameters_and_functions(self):
+        result, _ = self.run_deck(
+            "descending divider\n.param offset=0.25\n.func shift(x) {x-offset}\n"
+            "V1 in 0 0\nR1 in out 1k\nR2 out 0 1k\n.dc V1 1 0 -.01\n"
+            ".meas dc w when v(out)=PAR({shift(v(IN,0))}) rise=1\n"
+            ".meas dc i when v(out)=par('-2k*i(v1)-OFFSET') rise=1\n"
+            ".meas dc bad when v(out)=par('v(missing)+1')\n"
+            ".meas dc badcurrent when v(out)=par('i(R1)')\n"
+            ".meas dc invalid when v(out)=par('v(in)+')\n"
+            ".meas dc nonfinite when v(out)=par('sqrt(-1)+v(in)')\n"
+            ".meas dc maxout max v(out)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^w = 0\.5$")
+        self.assertRegex(result.stdout, r"(?m)^i = 0\.5$")
+        self.assertRegex(result.stdout, r"(?m)^bad failed: .*no signal v\(missing\)")
+        self.assertRegex(result.stdout, r"(?m)^badcurrent failed: .*no branch current i\(R1\)")
+        self.assertRegex(result.stdout, r"(?m)^invalid failed: .*cannot compile")
+        self.assertRegex(result.stdout, r"(?m)^nonfinite failed: .*non-finite")
+        self.assertRegex(result.stdout, r"(?m)^maxout = 0\.5 ")
+
+    def test_control_measure_par_reads_transient_time_and_ground(self):
+        result, _ = self.run_deck(
+            "sampling time\nVin in 0 PWL(0 0 1m 1)\nR1 in 0 1k\n.tran 10u 1m\n"
+            ".control\nmeas tran timed when v(in)=par('500*time + v(0) + 0.25')\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^timed = 0\.0005$")
+
+    def test_measure_ac_par_uses_bias_derivatives_and_the_left_component(self):
+        # The derivative of v(in)^2/8 at 2 V is 0.5. The constant contributes
+        # no small-signal response. Magnitude crosses 0.5 at sqrt(3)*fc.
+        # The second source fixes -10 degrees. The filter output starts at
+        # 30 degrees, and its phase meets the reference at tan(40 deg)*fc.
+        result, _ = self.run_deck(
+            "small-signal measurement\nVin in 0 DC 2 AC 1 30\n"
+            "Vref ref 0 AC 0.5 -10\nR1 in out 1k\nC1 out 0 1u\n.ac lin 401 1 401\n"
+            ".meas ac gain when vm(out)=par('v(in)^2/8+0.4')\n"
+            ".meas ac phase when vp(out)=par('v(ref)')\n"
+            ".meas ac realpart when vr(out)=par('v(ref)')\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        fc = 1 / (2 * math.pi * 1e-3)
+        target = 0.5 * math.cos(math.radians(10))
+        # Re{exp(j*30)/(1+j*x)} = (cos(30)+x*sin(30))/(1+x*x).
+        real_x = (0.5 + math.sqrt(0.25 + 4*target*(math.cos(math.radians(30))-target))) / (2*target)
+        for name, expected in (("gain", math.sqrt(3)*fc),
+                               ("phase", math.tan(math.radians(40))*fc), ("realpart", real_x*fc)):
+            match = re.search(rf"^{name} = (\S+)", result.stdout, re.MULTILINE)
+            self.assertIsNotNone(match, result.stdout + result.stderr)
+            self.assertAlmostEqual(float(match[1]), expected, delta=0.01)
 
     def test_measure_when_of_two_signals_prints_where_they_cross(self):
         # Beside the wave of the tests above, v(ref) falls in a straight

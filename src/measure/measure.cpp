@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <spdlog/spdlog.h>
 
 namespace kirimaspice::measure {
@@ -275,6 +276,7 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
     }
     const std::string x_unit = config.analysis_type == SimMode::TRANSIENT ? "s" : "Hz";
     std::string missing;
+    std::string expression_error;
     auto wave = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
         auto y = waveforms.y ? waveforms.y(signal) : std::nullopt;
         if (!y || y->size() != waveforms.x.size()) {
@@ -284,21 +286,39 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
         return y;
     };
     auto no_signal = [&]() {
-        return MeasureResult::failure_result(config.name, "the analysis has no signal " + missing);
+        return MeasureResult::failure_result(config.name, expression_error.empty()
+            ? "the analysis has no signal " + missing : expression_error);
     };
     // The waveform whose crossing WHEN takes: its signal, less the signal on
     // its right when it has one (MeasureConfig::when_against)
     auto when_wave = [&]() -> std::optional<std::vector<Real>> {
-        auto y = wave(config.when_signal.empty() ? config.signal : config.when_signal);
-        if (!y || config.when_against.empty()) {
-            return y;
+        const auto& left = config.when_signal.empty() ? config.signal : config.when_signal;
+        auto y = wave(left);
+        if (!y || (config.when_against.empty() && config.expression.empty())) return y;
+
+        std::optional<std::vector<Real>> against;
+        if (config.expression.empty()) {
+            against = wave(config.when_against);
+        } else {
+            try {
+                if (!waveforms.par) throw std::runtime_error("no waveform expression evaluator");
+                against = waveforms.par(config.expression, left);
+                if (against->size() != y->size())
+                    throw std::runtime_error("waveform length differs from the analysis");
+            } catch (const std::exception& e) {
+                expression_error = "par(" + config.expression + "): " + e.what();
+                return std::nullopt;
+            }
         }
-        const auto against = wave(config.when_against);
         if (!against) {
             return std::nullopt;
         }
         for (std::size_t i = 0; i < y->size(); ++i) {
             (*y)[i] -= (*against)[i];
+            if (!config.expression.empty() && !std::isfinite((*y)[i])) {
+                expression_error = "non-finite waveform difference in WHEN";
+                return std::nullopt;
+            }
         }
         return y;
     };
