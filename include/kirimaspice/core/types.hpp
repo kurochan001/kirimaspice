@@ -441,7 +441,8 @@ enum class ControlCommandType {
     MEAS,       ///< meas <analysis> <name> <type> <signal> ...
     ALTER,      ///< alter <device> <param>=<value>
     UNKNOWN,    ///< Unknown command (for future extension)
-    SENS        ///< sens <output> [dc|ac ...]
+    SENS,       ///< sens <output> [dc|ac ...]
+    PZ          ///< pz <input and output ports> <analysis type>
 };
 
 /// Single control command
@@ -949,7 +950,8 @@ struct SimulationConfig {
         enum class Drive { NAMED_SOURCE, VOLTAGE_PORT, CURRENT_PORT };
         Drive drive = Drive::NAMED_SOURCE;
         std::string input_positive, input_negative;  ///< Input terminals for VOL or CUR
-    } pz;
+    } pz;  ///< Last request (also used by single-analysis callers)
+    std::vector<PZ> earlier_pz;  ///< Earlier requests in execution order
 
     // Distortion analysis
     struct Distortion {

@@ -134,9 +134,8 @@ void add_voltage_constraint(MNASystem& system, BranchId id, NodeId np, NodeId nn
     });
 }
 
-void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
-                    PoleZeroResult& result) {
-    const auto& pz = config.pz;
+void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig::PZ& pz,
+                    Real temperature, PoleZeroResult& result) {
     const Port output = voltage(circuit.get_node_id(pz.node1), circuit.get_node_id(pz.node2));
     if (output.first == output.second)
         throw std::runtime_error("the two output terminals are the same node");
@@ -185,7 +184,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     if (storage.size() > 2)
         throw std::runtime_error("pole-zero analysis currently supports at most two capacitors or inductors");
 
-    solvers::apply_temperature_to_devices(circuit, config.temperature);
+    solvers::apply_temperature_to_devices(circuit, temperature);
     MNASystem system;
     system.resize(circuit.num_nodes() - 1, branches);
     if (pz.drive == Drive::VOLTAGE_PORT)
@@ -280,10 +279,15 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
 
 PoleZeroResult PoleZeroSolver::analyze(const circuit::CircuitGraph& circuit,
                                        const SimulationConfig& config) {
+    return analyze(circuit, config.pz, config.temperature);
+}
+
+PoleZeroResult PoleZeroSolver::analyze(const circuit::CircuitGraph& circuit,
+                                       const SimulationConfig::PZ& request, Real temperature) {
     PoleZeroResult result;
-    if (!config.pz.enabled) return result;
+    if (!request.enabled) return result;
     try {
-        solve_transfer(circuit, config, result);
+        solve_transfer(circuit, request, temperature, result);
     } catch (const std::exception& e) {
         result.error_message = e.what();
         spdlog::error(".PZ: {}", result.error_message);

@@ -704,6 +704,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = ControlCommandType::LET;
         // let <var> = <expression>
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "PZ") {
+        cmd.type = ControlCommandType::PZ;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "SENS") {
         cmd.type = ControlCommandType::SENS;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
@@ -891,6 +894,7 @@ static void execute_commands_range(
     parser::ExpressionEvaluator& evaluator,
     SimulationConfig& config,
     std::map<std::string, Real>& variables,
+    std::string& last_analysis,
     circuit::CircuitGraph& circuit);  // Forward declaration
 
 // An analysis command of a .control block, read by the parser of its
@@ -901,6 +905,7 @@ static void run_control_analysis(const std::string& directive, const std::vector
 struct ParseState;
 static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state);
 static void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& state);
+static void parse_pz_directive(const std::vector<std::string>& tokens, ParseState& state);
 
 /// Execute control block commands and update SimulationConfig
 /// Supports echo, let, dc, ac, tran, print, if/else/end, foreach, alter commands
@@ -915,7 +920,7 @@ static void execute_control_commands(
     }
 
     spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
-    std::string last_analysis;  // dc, ac, tran or op: the last analysis command read
+    std::string last_analysis;  // Target of the next unqualified print command
 
     for (size_t i = 0; i < control_block.commands.size(); ++i) {
         const auto& cmd = control_block.commands[i];
@@ -1061,6 +1066,11 @@ static void execute_control_commands(
                 last_analysis = "op";
                 break;
 
+            case ControlCommandType::PZ:
+                run_control_analysis(".PZ", cmd.args, evaluator, config, circuit);
+                last_analysis = "pz";
+                break;
+
             case ControlCommandType::SENS:
                 run_control_analysis(".SENS", cmd.args, evaluator, config, circuit);
                 break;
@@ -1167,6 +1177,7 @@ static void execute_control_commands(
                             evaluator,
                             config,
                             control_block.variables,
+                            last_analysis,
                             circuit);
                     } catch (const ParseError&) {
                         throw;
@@ -1230,6 +1241,7 @@ static void execute_control_commands(
                             evaluator,
                             config,
                             control_block.variables,
+                            last_analysis,
                             circuit);
 
                         iteration++;
@@ -1298,6 +1310,7 @@ static void execute_control_commands(
                             evaluator,
                             config,
                             control_block.variables,
+                            last_analysis,
                             circuit);
                     } catch (const ParseError&) {
                         throw;
@@ -1335,6 +1348,7 @@ static void execute_commands_range(
     parser::ExpressionEvaluator& evaluator,
     SimulationConfig& config,
     std::map<std::string, Real>& variables,
+    std::string& last_analysis,
     circuit::CircuitGraph& circuit)
 {
     for (size_t i = start_index; i < end_index; ++i) {
@@ -1382,6 +1396,11 @@ static void execute_commands_range(
 
             case ControlCommandType::END:
                 // Do nothing - block terminator
+                break;
+
+            case ControlCommandType::PZ:
+                run_control_analysis(".PZ", cmd.args, evaluator, config, circuit);
+                last_analysis = "pz";
                 break;
 
             case ControlCommandType::SENS:
@@ -1503,6 +1522,7 @@ static void execute_commands_range(
                             evaluator,
                             config,
                             variables,
+                            last_analysis,
                             circuit);
                     } catch (const ParseError&) {
                         throw;
@@ -1566,6 +1586,7 @@ static void execute_commands_range(
                             evaluator,
                             config,
                             variables,
+                            last_analysis,
                             circuit);
 
                         iteration++;
@@ -1634,6 +1655,7 @@ static void execute_commands_range(
                             evaluator,
                             config,
                             variables,
+                            last_analysis,
                             circuit);
                     } catch (const ParseError&) {
                         throw;
@@ -2237,6 +2259,8 @@ static void run_control_analysis(const std::string& directive, const std::vector
         parse_measure_directive(tokens, state);
     } else if (directive == ".SENS") {
         parse_sens_directive(tokens, state);
+    } else if (directive == ".PZ") {
+        parse_pz_directive(tokens, state);
     } else if (directive == ".DC") {
         parse_dc_directive(tokens, state);
     } else if (directive == ".AC") {
@@ -3517,6 +3541,8 @@ static void parse_pz_directive(const std::vector<std::string>& tokens, ParseStat
         throw ParseError("invalid .PZ analysis type: " + tokens.back(), state.line_number);
 
     pz.enabled = true;
+    if (state.config->pz.enabled)
+        state.config->earlier_pz.push_back(std::move(state.config->pz));
     state.config->pz = std::move(pz);
 }
 

@@ -207,6 +207,21 @@ static PoleZeroResult pole_zero(const std::string& deck) {
     return PoleZeroSolver::analyze(*parsed.circuit, parsed.config);
 }
 
+TEST(PoleZeroSolver, SingleRequestApiUsesTheLastTransfer) {
+    NetlistParser parser;
+    const auto parsed = parser.parse_string(
+        "two observations\nV1 in 0 0\nR1 in out 2k\nR2 out 0 1k\n"
+        ".pz in 0 V1 pol\n.pz out 0 V1 pol\n.end\n");
+    ASSERT_EQ(parsed.config.earlier_pz.size(), 1u);
+    const auto first = PoleZeroSolver::analyze(*parsed.circuit, parsed.config.earlier_pz.front(),
+                                               parsed.config.temperature);
+    const auto last = PoleZeroSolver::analyze(*parsed.circuit, parsed.config);
+    ASSERT_TRUE(first.success) << first.error_message;
+    ASSERT_TRUE(last.success) << last.error_message;
+    EXPECT_NEAR(first.dc_gain, 1.0, 1e-12);
+    EXPECT_NEAR(last.dc_gain, 1.0 / 3.0, 1e-12);
+}
+
 TEST(PoleZeroSolver, VoltagePortSeriesRLCUsesBothEnergyStorageElements) {
     const auto r = pole_zero("R1 in mid 100\nL1 mid out 100m\nC1 out 0 1u\n"
                              ".pz in 0 out 0 vol pz");

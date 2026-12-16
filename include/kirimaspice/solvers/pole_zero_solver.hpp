@@ -20,6 +20,10 @@ public:
     static PoleZeroResult analyze(const circuit::CircuitGraph& circuit,
                                    const SimulationConfig& config);
 
+    /// Analyze one of several requested transfers at the circuit temperature.
+    static PoleZeroResult analyze(const circuit::CircuitGraph& circuit,
+                                  const SimulationConfig::PZ& request, Real temperature);
+
     /// Print pole-zero analysis result to console
     /// @param result Pole-zero analysis result
     static void print_result(const PoleZeroResult& result);

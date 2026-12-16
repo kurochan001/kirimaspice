@@ -436,6 +436,58 @@ class CliAnalyses(unittest.TestCase):
         self.assertRegex(result.stdout, r"(?s)Poles .*?1\s+-1.500000e\+03")
         self.assertRegex(result.stdout, r"(?s)Zeros .*?1\s+-5.000000e\+02")
 
+    def test_pole_zero_keeps_each_directive_and_control_loop_request(self):
+        # The two RC outputs have the same two natural poles. Changing the
+        # observed branch changes which pole is cancelled by a zero.
+        result, _ = self.run_deck(
+            "two outputs\nR1 in a 1k\nC1 a 0 1u\nR2 in b 2k\nC2 b 0 1u\n"
+            ".pz in 0 a 0 vol zer\n.pz in 0 b 0 vol zer\n"
+            ".control\nrepeat 2\npz in 0 a 0 vol zer\nend\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        blocks = result.stdout.split("Pole-Zero Analysis Results")[1:]
+        self.assertEqual(len(blocks), 4, result.stdout + result.stderr)
+        expected = (-500.0, -1000.0, -500.0, -500.0)
+        for block, zero in zip(blocks, expected):
+            match = re.search(r"Zeros \(s-plane\):.*?^\s*1\s+(\S+)", block, re.MULTILINE | re.DOTALL)
+            self.assertIsNotNone(match, block)
+            self.assertAlmostEqual(float(match[1]), zero)
+            self.assertNotIn("Poles (s-plane)", block)
+
+    def test_control_pole_zero_uses_only_the_selected_branch(self):
+        # A current input at the output sees R/(1+sRC). With R=2k and
+        # C=1u the only pole is -500/s. The other branch must never run.
+        result, plots = self.run_deck(
+            "selected port\nR1 out 0 2k\nC1 out 0 1u\n"
+            ".control\nif 0\npz malformed\nelse\npz out 0 out 0 cur pol\n"
+            "end\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count("Pole-Zero Analysis Results"), 1)
+        self.assertRegex(result.stdout, r"(?s)Poles .*?1\s+-5.000000e\+02")
+        self.assertIn("DC Gain: 2.000000e+03", result.stdout)
+        self.assertNotIn("DC Operating Point", plots)
+
+    def test_print_after_control_pole_zero_does_not_select_the_previous_dc_table(self):
+        for command in ("pz out 0 Vin pol", "repeat 2\npz out 0 Vin pol\nend"):
+            with self.subTest(command=command):
+                result, _ = self.run_deck(
+                    "print target\nVin in 0 0\nR1 in out 1k\nC1 out 0 1u\n"
+                    ".control\ndc Vin 0 1 1\n" + command + "\nprint v(out)\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("Pole-Zero Analysis Results", result.stdout)
+                self.assertNotIn("DC Sweep Table", result.stdout)
+
+    def test_pole_zero_preserves_errors_from_earlier_requests_and_control(self):
+        for commands, code, message in (
+            (".pz missing 0 V1 pol\n.pz out 0 V1 pol", 1, "missing"),
+            (".control\nrepeat 2\npz in 0 out 0 vol bad\nend\n.endc", 2, "analysis type"),
+        ):
+            with self.subTest(commands=commands):
+                result, _ = self.run_deck("invalid request\nV1 in 0 0\nR1 in out 1k\n"
+                                          "C1 out 0 1u\n" + commands + "\n.end\n")
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn("Pole-Zero Analysis Results", result.stdout)
+
     def test_pole_zero_reports_invalid_ports_and_unsupported_circuits(self):
         for body, expected_exit, message in (
             ("R1 in out 1k\n.pz in 0 out 0 other pz", 2, "VOL or CUR"),
