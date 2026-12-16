@@ -340,6 +340,112 @@ TEST(PoleZeroSolver, RegularPencilWithPolesAtZeroAndTheFirstShift) {
     }
 }
 
+// Match the roots as a multiset so multiplicity matters and solver order does not.
+static void expect_real_roots(const std::vector<ComplexPoleZero>& roots, std::vector<Real> expected) {
+    ASSERT_EQ(roots.size(), expected.size());
+    std::vector<Real> actual;
+    for (const auto& z : roots) {
+        EXPECT_TRUE(z.is_real);
+        EXPECT_EQ(z.value.imag(), 0);
+        actual.push_back(z.value.real());
+    }
+    std::sort(actual.begin(), actual.end());
+    std::sort(expected.begin(), expected.end());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_NEAR(actual[i], expected[i], 1e-10 * std::abs(expected[i]));
+    }
+}
+
+TEST(PoleZeroSolver, ThreeBufferedLeadStagesHaveThreeZerosAndThreePoles) {
+    // Each stage is (1+sRC)/(3+sRC), with RC=1,2,4 ms.
+    const std::string deck =
+        "Vin in 0 0\nR1 in a 1k\nRa a 0 500\nC1 in a 1u\nE1 x 0 a 0 1\n"
+        "R2 x b 1k\nRb b 0 500\nC2 x b 2u\nE2 y 0 b 0 1\n"
+        "R3 y out 1k\nRc out 0 500\nC3 y out 4u\n.pz out 0 Vin ";
+    for (const std::string mode : {"PZ", "ZER", "POL"}) {
+        const auto r = pole_zero(deck + mode);
+        ASSERT_TRUE(r.success) << r.error_message;
+        EXPECT_NEAR(r.dc_gain, 1.0 / 27, 1e-12);
+        if (mode != "ZER") expect_real_roots(r.poles, {-3000, -1500, -750});
+        else EXPECT_TRUE(r.poles.empty());
+        if (mode != "POL") expect_real_roots(r.zeros, {-1000, -500, -250});
+        else EXPECT_TRUE(r.zeros.empty());
+    }
+}
+
+TEST(PoleZeroSolver, MultiplicityAndSeparatedTimeConstantsOfThreeRCStages) {
+    auto check = [](const std::string& c1, const std::string& c2, const std::string& c3,
+                    const std::vector<Real>& expected) {
+        const auto r = pole_zero("R1 in a 1k\nC1 a 0 " + c1 + "\nE1 x 0 a 0 1\n"
+                                 "R2 x b 1k\nC2 b 0 " + c2 + "\nE2 y 0 b 0 1\n"
+                                 "R3 y out 1k\nC3 out 0 " + c3 + "\n.pz in 0 out 0 vol pz");
+        ASSERT_TRUE(r.success) << r.error_message;
+        expect_real_roots(r.poles, expected);
+        EXPECT_TRUE(r.zeros.empty());
+        EXPECT_NEAR(r.dc_gain, 1.0, 1e-12);
+    };
+    // The buffers isolate the three time constants, each pole is -1/RC.
+    check("1u", "1u", "1u", {-1000, -1000, -1000});
+    check("1u", "1u", "4u", {-1000, -1000, -250});
+    check("100f", "1n", "1", {-1e10, -1e6, -1e-3});
+}
+
+TEST(PoleZeroSolver, CubicNumeratorHasARealZeroAndAConjugatePair) {
+    // The buffered sum is 1+1/D with D=1+sRC+s^2 LC; the last stage
+    // contributes the real zero. ngspice-47 gives -250, -500 +/- j4444.097.
+    const auto r = pole_zero("R1 in a 100\nL1 a mid 100m\nC1 mid 0 1u\n"
+                             "Esum sum mid in 0 1\nEbuf buf 0 sum 0 1\n"
+                             "R2 buf out 1k\nRb out 0 500\nCf buf out 4u\n"
+                             ".pz in 0 out 0 vol zer");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.zeros.size(), 3u);
+    EXPECT_TRUE(r.poles.empty());
+    EXPECT_NEAR(r.dc_gain, 2.0 / 3, 1e-12);
+    std::vector<Real> imaginary;
+    for (const auto& z : r.zeros) {
+        EXPECT_NEAR(z.value.real(), z.is_real ? -250.0 : -500.0, 1e-7);
+        imaginary.push_back(z.value.imag());
+    }
+    std::sort(imaginary.begin(), imaginary.end());
+    EXPECT_NEAR(imaginary[0], -std::sqrt(19750000.0), 1e-7);
+    EXPECT_EQ(imaginary[1], 0.0);
+    EXPECT_NEAR(imaginary[2], std::sqrt(19750000.0), 1e-7);
+}
+
+TEST(PoleZeroSolver, ThreePolesAtTheFirstThreeFactorizationPoints) {
+    // For a unit current at c, (s+1)Vc=1, (s-1)Vb=-Vc, sVa=-Vb.
+    // Translating back from the fourth factorization point gives 0,-1,+1.
+    const auto r = pole_zero("Ca a 0 1\nCb b 0 1\nCc c 0 1\nG1 a 0 b 0 1\n"
+                             "G2 b 0 c 0 1\nGb b 0 b 0 -1\nGc c 0 c 0 1\n"
+                             ".pz c 0 a 0 cur pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    expect_real_roots(r.poles, {-1, 0, 1});
+    EXPECT_TRUE(r.zeros.empty());
+    EXPECT_TRUE(std::isinf(r.dc_gain));
+    EXPECT_LT(r.dc_gain, 0);
+}
+
+TEST(PoleZeroSolver, CubicHighPassHasThreeZerosAtTheOrigin) {
+    const auto r = pole_zero("C1 in a 1u\nR1 a 0 1k\nE1 x 0 a 0 1\n"
+                             "C2 x b 2u\nR2 b 0 1k\nE2 y 0 b 0 1\n"
+                             "C3 y out 4u\nR3 out 0 1k\n.pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    expect_real_roots(r.zeros, {0, 0, 0});
+    expect_real_roots(r.poles, {-1000, -500, -250});
+    EXPECT_EQ(r.dc_gain, 0);
+}
+
+TEST(PoleZeroSolver, ClampedCapacitorAddsNoFinitePoleOrZero) {
+    // Cin is across the ideal voltage input. The two remaining capacitors
+    // share the output as the single free storage voltage.
+    const auto r = pole_zero("R1 in out 2k\nR2 out 0 1k\nCin in 0 5u\n"
+                             "Cf in out 1u\nCl out 0 0.5u\n.pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    expect_real_roots(r.poles, {-1000});
+    expect_real_roots(r.zeros, {-500});
+    EXPECT_NEAR(r.dc_gain, 1.0 / 3, 1e-12);
+}
+
 TEST(PoleZeroSolver, RCCircuit_HasPole) {
     std::string netlist = R"(RC Lowpass Filter
 R1 in out 159

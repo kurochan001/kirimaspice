@@ -17,11 +17,13 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <initializer_list>
 #include <limits>
 #include <map>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
 
 namespace kirimaspice {
@@ -65,35 +67,117 @@ struct Storage {
     long double weight;  // C for a voltage across a capacitor, -L for a branch current
 };
 
-struct Polynomial {
-    long double c0, c1, c2;
-};
+constexpr unsigned max_storage = 3;
+using Polynomial = std::array<long double, max_storage + 1>;  // ascending powers
+using PortMatrix = std::array<Polynomial, max_storage + 1>;
 
-// Discard only roundoff relative to the terms from which this coefficient
-// was formed. A small physical time constant by itself is significant.
-long double coefficient(std::initializer_list<long double> terms) {
+// A coefficient may cancel between different determinants. Keep the scale
+// of every constituent product until all terms of that power are present.
+struct CoefficientSum {
     long double sum = 0, magnitude = 0;
-    for (const auto term : terms) {
+
+    void add(long double term) {
         sum += term;
         magnitude += std::abs(term);
     }
-    return std::isfinite(magnitude) &&
-           std::abs(sum) <= 32 * std::numeric_limits<Real>::epsilon() * magnitude ? 0 : sum;
+
+    long double value() const {
+        return std::isfinite(magnitude) &&
+               std::abs(sum) <= 32 * std::numeric_limits<Real>::epsilon() * magnitude ? 0 : sum;
+    }
+};
+
+long double coefficient(std::initializer_list<long double> terms) {
+    CoefficientSum total;
+    for (const auto term : terms) total.add(term);
+    return total.value();
 }
 
-long double difference(long double a, long double b) {
-    return coefficient({a, -b});
+// Expand a minor of the at-most-4x4 port matrix along its first row.
+// The signs alternate over the remaining columns.
+void add_minor(CoefficientSum& total, const PortMatrix& matrix,
+               unsigned rows, unsigned columns, long double product = 1) {
+    if (rows == 0) {
+        total.add(product);
+        return;
+    }
+    const auto row = std::countr_zero(rows);
+    for (unsigned left = columns; left != 0; left &= left - 1) {
+        const auto col = std::countr_zero(left);
+        add_minor(total, matrix, rows & (rows - 1), columns ^ (1u << col),
+                  product * matrix[row][col]);
+        product = -product;
+    }
+}
+
+struct Transfer {
+    Polynomial numerator{}, denominator{};
+};
+
+Transfer transfer_polynomials(const PortMatrix& matrix, unsigned n, long double shift) {
+    // In det(I+tA), the coefficient of t^k is the sum of the principal
+    // minors of A of size k. Border each minor by v, w and gain for the
+    // transfer numerator, det([I+tA, v; t*w, gain]).
+    std::array<CoefficientSum, max_storage + 1> num{}, den{};
+    const unsigned border = 1u << n;
+    for (unsigned subset = 0; subset < border; ++subset) {
+        const auto power = std::popcount(subset);
+        add_minor(den[power], matrix, subset, subset);
+        add_minor(num[power], matrix, subset | border, subset | border);
+    }
+    auto polynomial = [&](const auto& sums) -> Polynomial {
+        const auto a = sums[0].value(), b = sums[1].value();
+        const auto c = sums[2].value(), d = sums[3].value();
+        if (shift == 0) return {a, b, c, d};
+        // Substitute t=s-shift, preserving cancellations in each coefficient.
+        const auto square = shift * shift;
+        return {coefficient({a, -shift * b, square * c, -shift * square * d}),
+                coefficient({b, -2 * shift * c, 3 * square * d}),
+                coefficient({c, -3 * shift * d}), d};
+    };
+    return {polynomial(num), polynomial(den)};
+}
+
+// Start at the inflection and bracket an outer real root. For a cubic with
+// a double root, this selects the simple root and leaves the double root to
+// the quadratic. Reversed Horner evaluation avoids cubing a large frequency.
+long double real_cubic_root(const Polynomial& p, long double inflection) {
+    const auto [d, c, b, a] = p;
+    auto value = [&](long double x) {
+        if (std::abs(x) <= 1)
+            return std::fma(std::fma(std::fma(a, x, b), x, c), x, d);
+        const auto u = 1 / x;
+        const auto reversed = std::fma(std::fma(std::fma(d, u, c), u, b), u, a);
+        return x < 0 ? -reversed : reversed;
+    };
+    long double near = inflection;
+    const auto at_turn = value(near);
+    if (at_turn == 0) return near;
+    const bool negative = std::signbit(at_turn);
+    const bool left = negative == std::signbit(a);
+    const auto limit = std::numeric_limits<long double>::max();
+    long double far = std::copysign(std::max(1.0L, std::abs(near)), left ? -1.0L : 1.0L);
+    while (true) {
+        const auto at_far = value(far);
+        if (at_far == 0) return far;
+        if (std::signbit(at_far) != negative) break;
+        if (std::abs(far) == limit)
+            throw std::runtime_error("pole or zero outside the finite range");
+        far = std::copysign(std::min(2 * std::abs(far), limit), far);
+    }
+    while (true) {
+        const auto middle = std::midpoint(near, far);
+        if (middle == near || middle == far) return middle;
+        const auto at_middle = value(middle);
+        if (at_middle == 0) return middle;
+        if (std::signbit(at_middle) == negative) near = middle;
+        else far = middle;
+    }
 }
 
 std::vector<ComplexPoleZero> roots(Polynomial p) {
-    const auto scale = std::max({std::abs(p.c0), std::abs(p.c1), std::abs(p.c2)});
-    if (!std::isfinite(p.c0) || !std::isfinite(p.c1) || !std::isfinite(p.c2))
+    if (!std::ranges::all_of(p, [](auto x) { return std::isfinite(x); }))
         throw std::runtime_error("non-finite transfer polynomial");
-    if (scale != 0.0L) {
-        p.c0 /= scale;
-        p.c1 /= scale;
-        p.c2 /= scale;
-    }
     std::vector<ComplexPoleZero> result;
     auto root = [&](long double re, long double im = 0.0L) {
         ComplexPoleZero z;
@@ -106,23 +190,52 @@ std::vector<ComplexPoleZero> roots(Polynomial p) {
         z.damping_ratio = magnitude > 0.0 ? -z.value.real() / magnitude : 0.0;
         result.push_back(z);
     };
-    if (p.c2 == 0) {
-        if (p.c1 != 0) root(-p.c0 / p.c1);
+    if (p[3] != 0) {
+        const auto [d, c, b, a] = p;
+        if (d == 0) {
+            root(0);
+            p = {c, b, a, 0};
+        } else {
+            const auto turn = -(b / 3) / a;
+            if (!std::isfinite(turn))
+                throw std::runtime_error("pole or zero outside the finite range");
+            // A triple root r satisfies c=-br and d=-cr/3. Recognize it
+            // before trying to locate a sign change on its flat tangent.
+            if (coefficient({c, b * turn}) == 0 && coefficient({d, (c / 3) * turn}) == 0) {
+                for (int i = 0; i < 3; ++i) root(turn);
+                return result;
+            }
+            const auto r = real_cubic_root(p, turn);
+            root(r);
+            // P=(s-r)(a s^2+B s+C). Compute B from the end with less
+            // absolute roundoff, including for widely separated poles.
+            const auto constant = -d / r;
+            const auto tail_scale = (std::abs(constant) + std::abs(c)) / std::abs(r);
+            const auto head_scale = std::abs(b) + std::abs(a * r);
+            const auto linear = head_scale <= tail_scale ? std::fma(a, r, b) : (constant - c) / r;
+            p = {constant, linear, a, 0};
+        }
+    }
+    const auto scale = std::max({std::abs(p[0]), std::abs(p[1]), std::abs(p[2])});
+    if (scale != 0) for (auto& x : p) x /= scale;
+    const auto [c, b, a, unused] = p;
+    if (a == 0) {
+        if (b != 0) root(-c / b);
         return result;
     }
-    const long double discriminant = difference(p.c1 * p.c1, 4 * p.c0 * p.c2);
+    const long double discriminant = coefficient({b * b, -4 * c * a});
     if (discriminant < 0) {
-        const auto re = -p.c1 / (2 * p.c2);
-        const auto im = std::sqrt(-discriminant) / (2 * std::abs(p.c2));
+        const auto re = -b / (2 * a);
+        const auto im = std::sqrt(-discriminant) / (2 * std::abs(a));
         root(re, im);
         root(re, -im);
     } else if (discriminant == 0) {
-        root(-p.c1 / (2 * p.c2));
-        root(-p.c1 / (2 * p.c2));
+        root(-b / (2 * a));
+        root(-b / (2 * a));
     } else {
-        const auto q = -0.5L * (p.c1 + std::copysign(std::sqrt(discriminant), p.c1));
-        root(q / p.c2);
-        root(p.c0 / q);
+        const auto q = -0.5L * (b + std::copysign(std::sqrt(discriminant), b));
+        root(q / a);
+        root(c / q);
     }
     return result;
 }
@@ -195,8 +308,8 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             throw std::runtime_error("unsupported device in pole-zero analysis: " + device->name());
         }
     }
-    if (storage.size() + capacitances.size() > 2)
-        throw std::runtime_error("pole-zero analysis supports up to two capacitor node pairs or inductors in total");
+    if (storage.size() + capacitances.size() > max_storage)
+        throw std::runtime_error("pole-zero analysis supports up to three capacitor node pairs or inductors in total");
     for (const auto& [nodes, capacitance] : capacitances)
         storage.push_back({voltage(nodes.first, nodes.second), capacitance});
 
@@ -216,9 +329,8 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     auto solver = solvers::make_solver(solvers::choose_backend());
     Real shift = 0.0;
     if (!solver->analyze_and_factorize(system.G)) {
-        // A regular pencil of degree at most two cannot be singular at
-        // all three of s=0,+1,-1. Even the first shift can be a pole.
-        for (const Real trial : {1.0, -1.0}) {
+        // A regular cubic pencil cannot be singular at four distinct points.
+        for (const Real trial : {1.0, -1.0, 2.0}) {
             auto shifted = system.G;
             for (const auto& element : storage) {
                 port_entries(element.port, system.num_nodes, [&](auto row, Real a) {
@@ -244,48 +356,26 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     };
 
     // E = U diag(d) U^T. One solve per column of U gives the port
-    // matrix A = U^T G^-1 U diag(d); det(I+sA) is the denominator.
-    // With v = U^T G^-1 b and w = c^T G^-1 U diag(d), the numerator
-    // is H(0) det(I+sA) - s w adj(I+sA) v.
+    // matrix A = U^T (G+shift*E)^-1 U diag(d). Border it by the
+    // response to the input and the output response to each storage port.
     const auto driven = solve(drive);
-    const long double gain = output.value_in(driven, system.num_nodes);
-    std::array<std::array<long double, 2>, 2> a{};
-    std::array<long double, 2> v{}, w{};
-    for (std::size_t j = 0; j < storage.size(); ++j) {
+    const auto count = static_cast<unsigned>(storage.size());
+    PortMatrix matrix{};
+    matrix[count][count] = output.value_in(driven, system.num_nodes);
+    for (unsigned j = 0; j < count; ++j) {
         const auto x = solve(storage[j].port);
-        v[j] = storage[j].port.value_in(driven, system.num_nodes);
-        w[j] = output.value_in(x, system.num_nodes) * storage[j].weight;
-        for (std::size_t i = 0; i < storage.size(); ++i)
-            a[i][j] = storage[i].port.value_in(x, system.num_nodes) * storage[j].weight;
+        matrix[j][count] = storage[j].port.value_in(driven, system.num_nodes);
+        matrix[count][j] = output.value_in(x, system.num_nodes) * storage[j].weight;
+        for (unsigned i = 0; i < count; ++i)
+            matrix[i][j] = storage[i].port.value_in(x, system.num_nodes) * storage[j].weight;
     }
-    const auto& [a00, a01] = a[0];
-    const auto& [a10, a11] = a[1];
-    Polynomial denominator{1, coefficient({a00, a11}), difference(a00 * a11, a01 * a10)};
-    // Accumulate each coefficient of the bordered determinant with the
-    // magnitudes of *all* its products. A rank deficiency can cancel terms
-    // from different cofactors even if neither cofactor is small.
-    Polynomial numerator{gain,
-        coefficient({gain * a00, gain * a11, -w[0] * v[0], -w[1] * v[1]}),
-        coefficient({gain * a00 * a11, -gain * a01 * a10,
-                     -w[0] * a11 * v[0], w[0] * a01 * v[1],
-                     -w[1] * a00 * v[1], w[1] * a10 * v[0]})};
-
-    if (shift != 0.0) {
-        auto translate = [&](Polynomial& p) {
-            p.c0 = difference(p.c0, shift * difference(p.c1, shift * p.c2));
-            p.c1 = difference(p.c1, 2 * shift * p.c2);
-        };
-        translate(denominator);
-        translate(numerator);
-    }
+    const auto [numerator, denominator] = transfer_polynomials(matrix, count, shift);
     // The limit from positive real s, including common factors at zero.
-    const std::array<long double, 3> n{numerator.c0, numerator.c1, numerator.c2};
-    const std::array<long double, 3> d{denominator.c0, denominator.c1, denominator.c2};
-    const auto first_n = std::find_if(n.begin(), n.end(), [](auto x) { return x != 0; });
-    const auto first_d = std::find_if(d.begin(), d.end(), [](auto x) { return x != 0; });
-    if (first_d == d.end()) throw std::runtime_error("singular transfer denominator");
-    if (first_n != n.end()) {
-        const auto order = (first_n - n.begin()) - (first_d - d.begin());
+    const auto first_n = std::find_if(numerator.begin(), numerator.end(), [](auto x) { return x != 0; });
+    const auto first_d = std::find_if(denominator.begin(), denominator.end(), [](auto x) { return x != 0; });
+    if (first_d == denominator.end()) throw std::runtime_error("singular transfer denominator");
+    if (first_n != numerator.end()) {
+        const auto order = (first_n - numerator.begin()) - (first_d - denominator.begin());
         if (order == 0) result.dc_gain = static_cast<Real>(*first_n / *first_d);
         if (order < 0) result.dc_gain = std::copysign(std::numeric_limits<Real>::infinity(),
                                                       *first_n / *first_d);
@@ -293,7 +383,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
 
     using Type = SimulationConfig::PZ::AnalysisType;
     if (pz.type != Type::POLES_ONLY) {
-        if (numerator.c0 == 0 && numerator.c1 == 0 && numerator.c2 == 0)
+        if (first_n == numerator.end())
             throw std::runtime_error("the transfer is identically zero");
         result.zeros = roots(numerator);
     }

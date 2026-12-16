@@ -488,6 +488,33 @@ class CliAnalyses(unittest.TestCase):
                 self.assertIn(message, result.stderr)
                 self.assertNotIn("Pole-Zero Analysis Results", result.stdout)
 
+    def test_pole_zero_three_storage_ladder_and_buffered_rlc(self):
+        # The uniform RC ladder with a fixed input and an open output has
+        # eigenvalues -2*(1-cos((2k-1)*pi/7))/(RC). The buffered RLC
+        # transfer is the product of a series RLC and one RC low-pass.
+        circuits = (
+            ("R1 in a 1k\nR2 a b 1k\nR3 b out 1k\n"
+             "C1 a 0 1u\nC2 b 0 1u\nC3 out 0 1u",
+             [-2000 * (1 - math.cos((2 * k - 1) * math.pi / 7)) for k in (1, 2, 3)]),
+            ("R1 in a 100\nL1 a mid 100m\nC1 mid 0 1u\n"
+             "E1 buf 0 mid 0 1\nR2 buf out 4k\nC2 out 0 1u",
+             [-250, complex(-500, math.sqrt(9750000)), complex(-500, -math.sqrt(9750000))]),
+        )
+        for network, expected in circuits:
+            with self.subTest(network=network):
+                result, _ = self.run_deck("three storage elements\n" + network +
+                                          "\n.pz in 0 out 0 vol pz\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("DC Gain: 1.000000e+00", result.stdout)
+                self.assertNotIn("Zeros (s-plane)", result.stdout)
+                roots = [complex(float(re_part), float(im_part)) for re_part, im_part in
+                         re.findall(r"^\s*\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+", result.stdout, re.M)]
+                self.assertEqual(len(roots), len(expected), result.stdout)
+                for root in expected:
+                    match = min(roots, key=lambda z: abs(z - root))
+                    self.assertLess(abs(match - root), 2e-6 * abs(root))
+                    roots.remove(match)
+
     def test_pole_zero_reports_invalid_ports_and_unsupported_circuits(self):
         for body, expected_exit, message in (
             ("R1 in out 1k\n.pz in 0 out 0 other pz", 2, "VOL or CUR"),
