@@ -1141,10 +1141,9 @@ R2 b 0 3k
     expect_close(current.rows.at("R2:resistance").sensitivity, 1.25e-7, 1e-9, "R2");
 }
 
-// ngspice's AC form, .SENS <output> AC DEC ..., is not read: the line is an
-// error that says so, and so is an output that is neither v(...) nor i(...).
-TEST(SensitivityParser, AcFormAndOtherOutputsAreErrors) {
-    for (const std::string line : {".SENS v(b) AC DEC 5 1 1k", ".SENS b", ".SENS p(R1)", ".SENS"}) {
+// A frequency sweep needs a positive point count and an output signal.
+TEST(SensitivityParser, RejectsInvalidAcSweepsAndOutputs) {
+    for (const std::string line : {".SENS v(b) AC DEC 0 1 1k", ".SENS b", ".SENS p(R1)", ".SENS"}) {
         NetlistParser parser;
         EXPECT_THROW(parser.parse_string("t\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\n" + line + "\n.END\n"),
                      ParseError)
