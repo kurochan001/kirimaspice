@@ -73,6 +73,19 @@ TEST(NetlistTemperatures, TnomOnACardIsInCelsius) {
     }
 }
 
+// At T = TNOM the card's KP and VTO apply directly. With W/L = 1 and
+// |VDS| = 1 V the level-1 triode current is 1 mA for both polarities.
+TEST(NetlistTemperatures, Level1UsesTheNominalTemperatureOnItsCard) {
+    for (const bool pmos : {false, true}) {
+        const Real sign = pmos ? -1.0 : 1.0;
+        const std::string model = pmos ? "pmos vto=-0.5" : "nmos vto=0.5";
+        const std::string elements = "M1 d g 0 0 m W=1u L=1u\n.model m " + model +
+                                     " level=1 kp=1m lambda=0{t}\n";
+        EXPECT_NEAR(drain_current(elements, " tnom=60", sign, 2 * sign, 60),
+                    -sign * 1e-3, 2e-10);
+    }
+}
+
 // TNOM = 27 on a MESFET card, and on the element line of an SCR and a TRIAC
 // (which take parameters only there), is 300.15 K in the device.
 TEST(NetlistTemperatures, TnomOnAnElementLineIsInCelsius) {

@@ -5560,6 +5560,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     Real gamma_body = 0.0;   // Level 1: GAMMA of the card, the body effect
     Real phi = 0.6;          // Level 1: PHI
     Real lambda = 0.0;       // Level 1: LAMBDA
+    Real level1_tnom = core::celsius_to_kelvin(27.0);
     std::optional<Real> level1_tox;  // Level 1: TOX of the card
     Real mult_i = 1.0;   // BSIM4 variability multiplier for current
     Real mult_q = 1.0;   // BSIM4 variability multiplier for charge
@@ -5662,8 +5663,11 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             // ngspice-45.2 (run 2026-11-29); Cox is also that of the flicker
             // noise (MOSFET_Level1::set_oxide_thickness)
             static const std::set<std::string> kLevel1 = {"level", "kp", "w", "l", "vth", "vto",
-                                                          "kf", "af", "gamma", "phi", "lambda",
+                                                          "kf", "af", "gamma", "phi", "lambda", "tnom",
                                                           "tox", "u0", "uo"};
+            if (const auto it = model.params.find("tnom"); it != model.params.end()) {
+                level1_tnom = core::celsius_to_kelvin(it->second);
+            }
             if (model.params.count("gamma")) gamma_body = model.params.at("gamma");
             if (model.params.count("phi")) phi = model.params.at("phi");
             if (model.params.count("lambda")) lambda = model.params.at("lambda");
@@ -6142,10 +6146,10 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         // A level-1 card has no overlap capacitances (CGSO, CGDO, CGBO = 0)
         if (mosfet_type == "NMOS") {
             state.circuit->add_mosfet_n(dev_name, drain, gate, source, kp, w, l, vth, 0.0, 0.0, 0.0,
-                                        kf, af, gamma);
+                                        kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
         } else {
             state.circuit->add_mosfet_p(dev_name, drain, gate, source, kp, w, l, vth, 0.0, 0.0, 0.0,
-                                        kf, af, gamma);
+                                        kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
         }
         set_level1_body(*state.circuit, dev_name, bulk, gamma_body, phi, lambda);
         if (level1_tox) {
