@@ -227,7 +227,8 @@ The program runs these analyses:
 | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]` | transient |
 | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | small-signal AC |
 | `.TF v(<node>) <source>` | the small-signal DC gain from the source to the output, and the input and output resistances |
-| `.SENS v(<node>)` | the DC sensitivity of the output to each element value, model parameter and source |
+| `.SENS v(<node>)` | DC sensitivity at the operating point |
+| `.SENS v(out) AC DEC 10 1k 100k` | complex AC sensitivity from 1 kHz to 100 kHz, with ten points per decade |
 | `.NOISE V(<out>) <source> DEC\|OCT\|LIN <n> <fstart> <fstop>` | the output noise and the input-referred noise over frequency |
 | `.TEMP <t1> <t2> ...` (°C) | every analysis at each temperature (see below) |
 | `.STEP PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | every analysis once for each value of the parameter (see below) |
@@ -273,6 +274,14 @@ output per relative change of the parameter). The rows with the largest
 normalized sensitivity come first, and a parameter without a row (its
 value is 0, or its device takes no step of it) is named in a line that
 begins `Not computed`.
+
+An AC sensitivity sweep uses the sources’ AC excitations. For example,
+`.sens v(out) ac lin 3 100 300` prints derivatives at 100, 200 and 300 Hz.
+The columns `dRe/dP` and `dIm/dP` are the real and imaginary parts of the
+change in the output phasor per unit change in the named parameter.
+For sources, `DC` varies the bias, `ACMAG` varies the AC amplitude and
+`ACPHASE` varies the phase in degrees. Inside a `.control` block, write
+`sens` with the same arguments.
 The other analyses in the library
 (pole-zero, distortion, S-parameters, Monte Carlo,
 worst case, optimization) are not run by the program. `.PZ`, `.DISTO`,

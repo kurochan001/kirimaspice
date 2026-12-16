@@ -76,8 +76,8 @@ Small items with a direct effect on netlists written for ngspice.
   (`ExpressionFunctions::check_calls`, `ExpressionEvaluationError`).
 - [x] **`.OPTIONS TNOM`** (S). A top-level option sets the reference temperature
   for model cards that omit it, including cards inside subcircuits ([netlist input](KNOWN_ISSUES.md#netlist-input)).
-- [ ] **AC `.SENS` and the `sens` command** (M): `.SENS <output> AC ...`
-  is a parse error, and a `.control` block does not run `sens` ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **AC `.SENS` and the `sens` command** (M). Both accept DC or an AC
+  sweep. AC reports complex derivatives at each frequency ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`GOAL` and expressions in `.MEASURE`** (M): `GOAL`, an expression
   on the right of `WHEN`, and a `PARAM` that names a measure of another
   analysis. `DERIV` stays a warning, as ngspice-47 rejects it too

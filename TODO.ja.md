@@ -57,8 +57,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   止めます（`ExpressionFunctions::check_calls`、`ExpressionEvaluationError`）。
 - [x] **`.OPTIONS TNOM`**（S）。トップレベルで指定すると、基準温度を省略したカードに適用されます。
   サブサーキット内のカードにも適用されます（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
-- [ ] **AC の `.SENS` と `sens` のコマンド**（M）。`.SENS <出力> AC ...` は構文エラーで、`.control` ブロックは
-  `sens` を実行しません（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
+- [x] **AC の `.SENS` と `sens` コマンド**（M）。どちらも DC と AC スイープに対応し、
+  AC では周波数ごとの複素微分を表示します（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **`.MEASURE` の `GOAL` と式**（M）。`GOAL`、`WHEN` の右辺の式、ほかの解析の測定を名指しする `PARAM` です。
   `DERIV` は、ngspice-47 も受け付けないので、警告のままにします（2026-12-06 に決定）
   （[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。

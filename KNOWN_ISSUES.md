@@ -197,9 +197,13 @@ document also lists differences not decided there.
   which leaves out a threshold `VTO` of 0; so are the FinFET's `NFIN`, a
   count, and `U0`, `TOX` and `VSAT` of BSIM3, which the device lists but
   does not set.
-  The AC form, `.SENS <output> AC ...`, is a parse error, and the `sens`
-  command of a `.control` block is not run. Each parameter costs one
-  factorization of the circuit's matrix (run on 2026-11-28).
+  Each DC parameter costs one factorization of the small-signal matrix.
+  AC sensitivity includes changes in DC bias. In a 1 kΩ series resistor
+  feeding a diode (IS = 1 pA, N = 1) at 0.64 V DC with 1 V AC excitation,
+  the 100 Hz derivative of the diode voltage phasor with respect to source
+  bias is −0.69428 V/V. Separate ngspice-47 AC runs at 0.6399 and 0.6401 V
+  confirm this derivative. Its `sens` command reports zero for this bias
+  derivative (checked 2026-12-17).
 - **`.MC` (also `.MONTECARLO`), `.PZ`, `.DISTO`, `.PORT`, `.WCASE` and
   `.OPTIMIZE` are read but not run, each named in a warning;
   `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` are printed, `.SAVE` limits
@@ -267,7 +271,7 @@ document also lists differences not decided there.
   (run on 2026-11-29).
 - **A `.control` block runs `op`, `dc`, `tran` and `ac` in the program's
   order, each kind once,** not in the order of the block as ngspice does.
-  `noise`, `pz`, `sens` and the other commands the block does not know are
+  `noise`, `pz` and the other commands the block does not know are
   named in a warning and not run; `plot`, `set` and `run` are not run either and
   are named only in an info message (run on 2026-12-06 at `60c52d5`).
 
