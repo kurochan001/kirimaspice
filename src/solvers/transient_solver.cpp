@@ -1458,12 +1458,17 @@ void TransientSolver::run_fixed_timestepping(TransientResult& result, DenseVecto
 }
 
 void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution, Real& t,
-                                 Real t_stop, Real dt, std::uint32_t& step_count, Real limit) {
-    // Check ITL5 limit (max timesteps)
+                                 Real t_stop, Real dt, std::uint32_t& step_count, Real limit, std::string* failure) {
+    auto fail = [&](ConvergenceStatus status, std::string message) {
+        result.status = status;
+        spdlog::error("{}", message);
+        if (failure) *failure = std::move(message);
+    };
+    const auto step_number = static_cast<std::uint64_t>(step_count) + 1;
     if (step_count >= config_.transient.max_timesteps) {
-        spdlog::error("Transient analysis exceeded ITL5 limit (max_timesteps={})",
-                     config_.transient.max_timesteps);
-        result.status = ConvergenceStatus::MAX_ITERATIONS;
+        fail(ConvergenceStatus::MAX_ITERATIONS,
+             fmt::format("transient step {} at t={} s: ITL5 limit of {} steps reached",
+                         step_number, t, config_.transient.max_timesteps));
         return;
     }
 
@@ -1497,7 +1502,9 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
 
     while (true) {
         if (!(advance_time(t, t_stop, dt_attempt) > t)) {
-            result.status = ConvergenceStatus::TIMESTEP_TOO_SMALL;
+            fail(ConvergenceStatus::TIMESTEP_TOO_SMALL,
+                 fmt::format("transient step {} at t={} s: timestep {} s is too small to advance",
+                             step_number, t, dt_attempt));
             return;
         }
         // Set current time for this timestep (solving for t + dt_attempt)
@@ -1530,9 +1537,16 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         }
 
         if (dt_attempt <= config_.transient.min_step || attempt >= 15) {
-            spdlog::error("Timestep {} failed to converge (t={}, dt={:.3e}) after {} attempts",
-                          step_count + 1, t, dt_attempt, attempt + 1);
-            result.status = status;
+            std::string cause;
+            if (status == ConvergenceStatus::SINGULAR_MATRIX) {
+                cause = "matrix factorization failed: " + factorization_failure(circuit_, *lin_solver_);
+            } else if (status == ConvergenceStatus::NUMERICAL_ERROR) {
+                cause = "numerical error in linear solve: " + lin_solver_->last_error();
+            } else {
+                cause = fmt::format("Newton iteration limit (ITL4={}) reached", config_.transient.max_iterations);
+            }
+            fail(status, fmt::format("transient step {} from t={} s with dt={} s: {}",
+                                     step_number, t, dt_attempt, cause));
             return;
         }
 

@@ -175,8 +175,11 @@ const char* kirimaspice_transient_branch_name(const kirimaspice_transient* s, si
 kirimaspice_status kirimaspice_transient_advance(kirimaspice_transient* s, double limit, kirimaspice_error* error) {
     if (!s) return report(error, KIRIMASPICE_INVALID_ARGUMENT, "missing session");
     return checked(error, [&] {
-        if (s->session.advance(limit) != kirimaspice::ConvergenceStatus::SUCCESS)
-            return report(error, KIRIMASPICE_SOLVE_FAILED, "transient step failed; rollback before retry");
+        if (s->session.advance(limit) != kirimaspice::ConvergenceStatus::SUCCESS) {
+            const auto& cause = s->session.step_error();
+            const auto message = (cause.empty() ? "transient step failed" : cause) + "; rollback before retry";
+            return report(error, KIRIMASPICE_SOLVE_FAILED, message.c_str());
+        }
         return KIRIMASPICE_OK;
     });
 }

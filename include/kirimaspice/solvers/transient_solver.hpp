@@ -95,7 +95,7 @@ private:
     TransientResult begin_run(Real& timestep);
     static bool fixed_segment_finished(Real time, Real segment_end, Real dt);
     void fixed_step(TransientResult& result, DenseVector& solution, Real& time, Real segment_end,
-                    Real dt, std::uint32_t& step_count, Real limit);
+                    Real dt, std::uint32_t& step_count, Real limit, std::string* failure = nullptr);
     const circuit::CircuitGraph& circuit_;
     SimulationConfig config_;
     SolverExecution execution_;

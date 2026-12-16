@@ -44,6 +44,7 @@ struct TransientSession::Impl {
     Real tolerance = std::numeric_limits<Real>::infinity();
     Position current;
     ConvergenceStatus status = ConvergenceStatus::SUCCESS;
+    std::string step_error;
     std::optional<Checkpoint> final;
 
     ~Impl() {
@@ -168,7 +169,7 @@ struct TransientSession::Impl {
         for (auto* port : dac) {
             if (port->ramp_end() > time) end = std::min(end, port->ramp_end());
         }
-        solver->fixed_step(step, current.solution, time, end, dt, current.steps, limit);
+        solver->fixed_step(step, current.solution, time, end, dt, current.steps, limit, &step_error);
         if (step.status == ConvergenceStatus::SUCCESS) {
             current.point = std::move(step.timepoints.back());
             if (std::ranges::any_of(dac, [time](const auto* port) { return port->ramp_end() == time; })) {
@@ -241,12 +242,17 @@ struct TransientSession::Impl {
         if (!adc.empty() && current.point.time != final->position.point.time) previous.emplace(capture());
         // A partial trial cannot be committed, even if a device throws.
         status = ConvergenceStatus::NUMERICAL_ERROR;
-        auto result = step(limit);
-        if (result == ConvergenceStatus::SUCCESS && changed_outputs()) {
-            result = locate_crossing(previous ? *previous : *final);
-            if (result == ConvergenceStatus::SUCCESS) sample_outputs();
+        try {
+            auto result = step(limit);
+            if (result == ConvergenceStatus::SUCCESS && changed_outputs()) {
+                result = locate_crossing(previous ? *previous : *final);
+                if (result == ConvergenceStatus::SUCCESS) sample_outputs();
+            }
+            return status = result;
+        } catch (const std::exception& e) {
+            step_error = e.what();
+            throw;
         }
-        return status = result;
     }
 
     void rollback() {
@@ -254,6 +260,7 @@ struct TransientSession::Impl {
         status = ConvergenceStatus::NUMERICAL_ERROR;
         restore(*final);
         status = ConvergenceStatus::SUCCESS;
+        step_error.clear();
         final.reset();
     }
 };
@@ -293,6 +300,7 @@ TransientSession::TransientSession(const circuit::CircuitGraph& circuit, const S
 TransientSession::~TransientSession() = default;
 
 ConvergenceStatus TransientSession::advance(Real limit) { return impl_->advance(limit); }
+const std::string& TransientSession::step_error() const { return impl_->step_error; }
 void TransientSession::commit() {
     if (impl_->status != ConvergenceStatus::SUCCESS) throw std::logic_error("cannot commit a failed step");
     impl_->final.reset();

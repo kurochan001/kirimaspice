@@ -48,6 +48,53 @@ int main(void) {
     CHECK(kirimaspice_transient_point(s, &point) == KIRIMASPICE_OK && point.time == first);
     CHECK(kirimaspice_transient_advance(s, -1, &error) == KIRIMASPICE_INVALID_ARGUMENT && error.message[0]);
     kirimaspice_transient_end(s);
+    /* ITL5 counts accepted steps. Rolling back the second step frees its slot. */
+    CHECK(kirimaspice_transient_begin("step budget\nV1 in 0 1\nR1 in out 1k\nC1 out 0 1u\n"
+                                      ".options itl5=2\n.tran 10u 100u\n.end\n", &s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_stop_time(s, &stop) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_commit(s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_SOLVE_FAILED);
+    CHECK(strstr(error.message, "ITL5") && strstr(error.message, "2 steps"));
+    const kirimaspice_error budget = error;
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_SOLVE_FAILED);
+    CHECK(strcmp(error.message, budget.message) == 0);
+    CHECK(kirimaspice_transient_rollback(s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_OK && !error.message[0]);
+    kirimaspice_transient_end(s);
+
+    /* The driven source changes after initialization. One Newton iteration
+       cannot both change its voltage and verify convergence, even after halving. */
+    CHECK(kirimaspice_transient_begin("Newton limit\nV1 in 0 0\nR1 in out 1k\nC1 out 0 1u\n"
+                                      ".options itl4=1\n.tran 10u 100u\n.end\n", &s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_stop_time(s, &stop) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_drive_voltage(s, "V1", 1, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_SOLVE_FAILED);
+    CHECK(strstr(error.message, "Newton") && strstr(error.message, "step 1") && strstr(error.message, "t=0"));
+    CHECK(!strstr(error.message, "ITL5"));
+    CHECK(kirimaspice_transient_rollback(s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_drive_voltage(s, "V1", 0, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, stop, &error) == KIRIMASPICE_OK && !error.message[0]);
+    kirimaspice_transient_end(s);
+
+    /* UIC starts without factoring this singular pair of ideal sources. */
+    CHECK(kirimaspice_transient_begin("singular\nV1 n 0 0\nV2 n 0 0\nR1 n out 1k\nC1 out 0 1p\n"
+                                      ".tran 1n 4n uic\n.end\n", &s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, 1e-9, &error) == KIRIMASPICE_SOLVE_FAILED);
+    CHECK(strstr(error.message, "singular matrix") && strstr(error.message, "step 1"));
+    kirimaspice_transient_end(s);
+
+    CHECK(kirimaspice_transient_begin("expression during advance\n.func f(x) {x > 0 ? f(x-1) : 0}\n"
+                                      "V1 in 0 0\nB1 b 0 V={f(V(in))}\nC1 b 0 1p\n.tran 1n 4n\n.end\n",
+                                      &s, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_drive_voltage(s, "V1", 200, &error) == KIRIMASPICE_OK);
+    CHECK(kirimaspice_transient_advance(s, 1e-9, &error) == KIRIMASPICE_SOLVE_FAILED);
+    CHECK(strstr(error.message, "B1"));
+    CHECK(kirimaspice_transient_advance(s, 1e-9, &error) == KIRIMASPICE_SOLVE_FAILED);
+    CHECK(strstr(error.message, "B1"));
+    kirimaspice_transient_end(s);
+
     const char* mixed = "C bridges\nA1 [d] [v] dac\nA2 [v] [q] adc\nR1 v 0 1k\n"
         ".model dac dac_bridge(t_rise=1n)\n.model adc adc_bridge(in_low=.2 in_high=.8)\n.tran .1n 2n\n.end\n";
     const kirimaspice_drive initial = {"d", KIRIMASPICE_LOGIC_0};

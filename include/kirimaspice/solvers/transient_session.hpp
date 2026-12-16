@@ -64,6 +64,7 @@ public:
     /// A limit at the current time is a no-op. An off-grid limit deliberately
     /// inserts a numerical step. A failed step can be retried after rollback.
     ConvergenceStatus advance(Real limit);
+    const std::string& step_error() const;  ///< Diagnostic of the failed advance, until rollback.
     void commit();    ///< Make the current point final and discard the old checkpoint.
     void rollback();  ///< Undo all steps since commit (initially, since time zero).
 
