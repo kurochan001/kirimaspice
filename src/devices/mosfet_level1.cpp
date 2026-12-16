@@ -351,55 +351,8 @@ void MOSFET_Level1<P>::stamp_dc_nonlinear(MNASystem& mna,
     spdlog::trace("{} stamp_nonlinear: V_gs_eff={:.6f}V, V_ds_eff={:.6f}V, Id={:.6e}A, gm={:.6e}S, gds={:.6e}S, region={}",
                  name_, v_gs_eff, v_ds_eff, id, gm, gds, region_str);
 
-    // Convert to MNA indices
-    auto nd_idx = (nd == NODE_GND) ? -1 : static_cast<int>(nd - 1);
-    auto ng_idx = (ng == NODE_GND) ? -1 : static_cast<int>(ng - 1);
-    auto ns_idx = (ns == NODE_GND) ? -1 : static_cast<int>(ns - 1);
-
-    // Stamp transconductance gm (gate-source voltage controls drain current)
-    // MNA form: Id = gm × (Vg - Vs) + gds × (Vd - Vs) + id_eq
-    if (nd_idx >= 0) {
-        if (ng_idx >= 0) {
-            mna.G.add_entry(nd_idx, ng_idx, gm);
-        }
-        if (ns_idx >= 0) {
-            mna.G.add_entry(nd_idx, ns_idx, -gm);
-        }
-    }
-    if (ns_idx >= 0) {
-        if (ng_idx >= 0) {
-            mna.G.add_entry(ns_idx, ng_idx, -gm);
-        }
-        mna.G.add_entry(ns_idx, ns_idx, gm);
-    }
-
-    // Stamp output conductance gds
-    if (nd_idx >= 0) {
-        mna.G.add_entry(nd_idx, nd_idx, gds);
-        if (ns_idx >= 0) {
-            mna.G.add_entry(nd_idx, ns_idx, -gds);
-        }
-    }
-    if (ns_idx >= 0) {
-        if (nd_idx >= 0) {
-            mna.G.add_entry(ns_idx, nd_idx, -gds);
-        }
-        mna.G.add_entry(ns_idx, ns_idx, gds);
-    }
-
-    // Stamp the body transconductance gmb (bulk-source voltage)
-    const int nb_idx = (nb == NODE_GND) ? -1 : static_cast<int>(nb - 1);
-    if (gmb != 0.0) {
-        if (nd_idx >= 0) {
-            if (nb_idx >= 0) mna.G.add_entry(nd_idx, nb_idx, gmb);
-            if (ns_idx >= 0) mna.G.add_entry(nd_idx, ns_idx, -gmb);
-        }
-        if (ns_idx >= 0) {
-            if (nb_idx >= 0) mna.G.add_entry(ns_idx, nb_idx, -gmb);
-            mna.G.add_entry(ns_idx, ns_idx, gmb);
-        }
-    }
-
+    stamp_channel_jacobian(mna.G, cc);
+    const int nd_idx = matrix_index(nd), ns_idx = matrix_index(ns);
     // Stamp RHS (equivalent current source)
     if (nd_idx >= 0) {
         mna.b[nd_idx] -= id_eq;
@@ -458,116 +411,10 @@ Real MOSFET_Level1<P>::get_gate_drain_capacitance(Real /*v_gs_eff*/, Real /*v_ds
 template<Polarity P>
 void MOSFET_Level1<P>::stamp_ac(ComplexMNASystem& sys, Real omega,
                                  const DenseVector& dc_solution) const {
-    NodeId nd_node = nodes_[0];
-    NodeId ng_node = nodes_[1];
-    NodeId ns_node = nodes_[2];
-
-    const NodeId nb_node = bulk_;
-
-    // Get DC operating point voltages
-    Real v_d = (nd_node == NODE_GND) ? 0.0 : dc_solution[nd_node - 1];
-    Real v_g = (ng_node == NODE_GND) ? 0.0 : dc_solution[ng_node - 1];
-    Real v_s = (ns_node == NODE_GND) ? 0.0 : dc_solution[ns_node - 1];
-    Real v_b = (nb_node == NODE_GND) ? 0.0 : dc_solution[nb_node - 1];
-
-    // Compute effective voltages
-    Real v_gs_eff, v_ds_eff;
-    compute_effective_voltages(v_d, v_g, v_s, v_gs_eff, v_ds_eff);
-
-    // Calculate small-signal parameters
-    const ChannelCurrent cc = channel_current(v_gs_eff, v_ds_eff, effective_vbs(v_b, v_s));
-    Real gm = cc.gm;
-    Real gds = cc.gds;
-    Real gmb = cc.gmb;
-    Real cgs = get_gate_source_capacitance(v_gs_eff, v_ds_eff);
-    Real cgd = get_gate_drain_capacitance(v_gs_eff, v_ds_eff);
-
-    spdlog::trace("{} stamp_ac: V_gs_eff={:.6f}V, V_ds_eff={:.6f}V, Gm={:.6e}S, gds={:.6e}S, Cgs={:.6e}F, Cgd={:.6e}F",
-                 name_, v_gs_eff, v_ds_eff, gm, gds, cgs, cgd);
-
-    // Convert to MNA indices
-    auto nd_idx = (nd_node == NODE_GND) ? -1 : static_cast<int>(nd_node - 1);
-    auto ng_idx = (ng_node == NODE_GND) ? -1 : static_cast<int>(ng_node - 1);
-    auto ns_idx = (ns_node == NODE_GND) ? -1 : static_cast<int>(ns_node - 1);
-
-    // Admittances
-    Complex ygs(0.0, omega * cgs);
-    Complex ygd(0.0, omega * cgd);
-    Complex yds(gds, 0.0);
-    Complex gmvgs(gm, 0.0);
-
-    // Stamp G-S capacitance
-    if (ng_idx >= 0) {
-        sys.Y.add_entry(ng_idx, ng_idx, ygs);
-        if (ns_idx >= 0) {
-            sys.Y.add_entry(ng_idx, ns_idx, -ygs);
-        }
-    }
-    if (ns_idx >= 0) {
-        sys.Y.add_entry(ns_idx, ns_idx, ygs);
-        if (ng_idx >= 0) {
-            sys.Y.add_entry(ns_idx, ng_idx, -ygs);
-        }
-    }
-
-    // Stamp G-D capacitance
-    if (ng_idx >= 0) {
-        sys.Y.add_entry(ng_idx, ng_idx, ygd);
-        if (nd_idx >= 0) {
-            sys.Y.add_entry(ng_idx, nd_idx, -ygd);
-        }
-    }
-    if (nd_idx >= 0) {
-        sys.Y.add_entry(nd_idx, nd_idx, ygd);
-        if (ng_idx >= 0) {
-            sys.Y.add_entry(nd_idx, ng_idx, -ygd);
-        }
-    }
-
-    // Stamp D-S output conductance
-    if (nd_idx >= 0) {
-        sys.Y.add_entry(nd_idx, nd_idx, yds);
-        if (ns_idx >= 0) {
-            sys.Y.add_entry(nd_idx, ns_idx, -yds);
-        }
-    }
-    if (ns_idx >= 0) {
-        sys.Y.add_entry(ns_idx, ns_idx, yds);
-        if (nd_idx >= 0) {
-            sys.Y.add_entry(ns_idx, nd_idx, -yds);
-        }
-    }
-
-    // Stamp controlled current source: Id = Gm × (Vg - Vs)
-    // This uses MNA convention for current direction
-    if (nd_idx >= 0) {
-        if (ng_idx >= 0) {
-            sys.Y.add_entry(nd_idx, ng_idx, +gmvgs);
-        }
-        if (ns_idx >= 0) {
-            sys.Y.add_entry(nd_idx, ns_idx, -gmvgs);
-        }
-    }
-    if (ns_idx >= 0) {
-        if (ng_idx >= 0) {
-            sys.Y.add_entry(ns_idx, ng_idx, -gmvgs);
-        }
-        sys.Y.add_entry(ns_idx, ns_idx, +gmvgs);
-    }
-
-    // Stamp the body transconductance: gmb × (Vb - Vs)
-    const int nb_idx = (nb_node == NODE_GND) ? -1 : static_cast<int>(nb_node - 1);
-    if (gmb != 0.0) {
-        const Complex y_mb(gmb, 0.0);
-        if (nd_idx >= 0) {
-            if (nb_idx >= 0) sys.Y.add_entry(nd_idx, nb_idx, y_mb);
-            if (ns_idx >= 0) sys.Y.add_entry(nd_idx, ns_idx, -y_mb);
-        }
-        if (ns_idx >= 0) {
-            if (nb_idx >= 0) sys.Y.add_entry(ns_idx, nb_idx, -y_mb);
-            sys.Y.add_entry(ns_idx, ns_idx, y_mb);
-        }
-    }
+    stamp_small_signal(sys.Y, dc_solution, [&](NodeId a, NodeId b, Real capacitance) {
+        device_utils::stamp_complex_conductance_ds(sys.Y, matrix_index(a), matrix_index(b),
+                                                  Complex(0, omega * capacitance));
+    });
 }
 
 template<Polarity P>

@@ -569,6 +569,29 @@ class CliAnalyses(unittest.TestCase):
                             self.assertAlmostEqual(float(roots[0][0]) / value, 1, delta=2e-5)
                             self.assertEqual(float(roots[0][1]), 0)
 
+    def test_level_one_mos_gate_bulk_overlap_in_ac_and_pole_zero(self):
+        # CGBO × L = 2 pF feeds the bulk, loaded by 10 kΩ and 3 pF.
+        # H(s) = s R Cgb / (1 + s R (Cgb + Cload)). ngspice-47 gives
+        # 0.03593206338 + j0.1143753128 at 1 MHz for both polarities.
+        for model, sign in (("NMOS", 1), ("PMOS", -1)):
+            with self.subTest(model=model):
+                result, _ = self.run_deck(
+                    f"gate to bulk\nVd d 0 {5*sign}\nVg g 0 DC {1.3*sign} AC 1\n"
+                    "Rbulk b 0 10k\nCload b 0 3p\nM1 d g 0 b qm W=10u L=1u\n"
+                    f".model qm {model}(LEVEL=1 VTO={.6*sign} KP=100u CGBO=2u)\n"
+                    ".ac lin 1 1e6 1e6\n.print ac vr(b) vi(b)\n.pz b 0 Vg pz\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                row = re.search(r"^1e\+06\s+(\S+)\s+(\S+)", result.stdout, re.M)
+                self.assertIsNotNone(row, result.stdout)
+                self.assertAlmostEqual(float(row[1]), 0.03593206338, delta=1e-6)
+                self.assertAlmostEqual(float(row[2]), 0.1143753128, delta=1e-6)
+                poles, zeros = result.stdout.split("Zeros (s-plane):")
+                pattern = r"^\s*\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+"
+                self.assertEqual([(float(x), float(y)) for x, y in re.findall(pattern, poles, re.M)],
+                                 [(-2e7, 0)])
+                self.assertEqual([(float(x), float(y)) for x, y in re.findall(pattern, zeros, re.M)],
+                                 [(0, 0)])
+
     def test_pole_zero_reports_invalid_ports_and_unsupported_circuits(self):
         for body, expected_exit, message in (
             ("R1 in out 1k\n.pz in 0 out 0 other pz", 2, "VOL or CUR"),

@@ -95,6 +95,20 @@ public:
     void stamp_ac(ComplexMNASystem& sys, Real omega,
                   const DenseVector& dc_solution) const override;
 
+    /// AC and pole-zero analysis use the same channel derivatives and
+    /// overlap capacitances at the netlist operating point.
+    template<class Matrix, class StampCapacitance>
+    void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
+        auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : bias[node - 1]; };
+        Real vgs, vds;
+        compute_effective_voltages(voltage(drain()), voltage(gate()), voltage(source()), vgs, vds);
+        const auto channel = channel_current(vgs, vds, effective_vbs(voltage(bulk()), voltage(source())));
+        stamp_channel_jacobian(matrix, channel);
+        stamp_c(gate(), source(), get_gate_source_capacitance(vgs, vds));
+        stamp_c(gate(), drain(), get_gate_drain_capacitance(vgs, vds));
+        stamp_c(gate(), bulk(), cgbo_ * l_);
+    }
+
     // Accessors
     Real process_transconductance() const { return kp_; }
     Real channel_width() const { return w_; }
@@ -227,6 +241,19 @@ protected:
     }
 
 private:
+    static int matrix_index(NodeId node) {
+        return node == NODE_GND ? -1 : static_cast<int>(node - 1);
+    }
+
+    template<class Matrix>
+    void stamp_channel_jacobian(Matrix& matrix, const ChannelCurrent& channel) const {
+        const int d = matrix_index(drain()), s = matrix_index(source());
+        device_utils::stamp_vccs_3terminal(matrix, d, matrix_index(gate()), s, channel.gm, Traits::current_sign);
+        device_utils::stamp_conductance_ds(matrix, d, s, channel.gds);
+        if (channel.gmb != 0.0)
+            device_utils::stamp_vccs_3terminal(matrix, d, matrix_index(bulk()), s, channel.gmb, Traits::current_sign);
+    }
+
     /// Stamp small conductance gmin for numerical stability
     void stamp_terminal_gmin(MNASystem& mna) const;
 

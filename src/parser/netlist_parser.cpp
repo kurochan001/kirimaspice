@@ -5611,6 +5611,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     Real gamma_body = 0.0;   // Level 1: GAMMA of the card, the body effect
     Real phi = 0.6;          // Level 1: PHI
     Real lambda = 0.0;       // Level 1: LAMBDA
+    Real cgso = 0.0, cgdo = 0.0, cgbo = 0.0;  // Level-1 overlap capacitances per metre
     Real level1_tnom = state.default_tnom_kelvin();
     std::optional<Real> level1_tox;  // Level 1: TOX of the card
     Real mult_i = 1.0;   // BSIM4 variability multiplier for current
@@ -5715,7 +5716,10 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             // noise (MOSFET_Level1::set_oxide_thickness)
             static const std::set<std::string> kLevel1 = {"level", "kp", "w", "l", "vth", "vto",
                                                           "kf", "af", "gamma", "phi", "lambda", "tnom",
-                                                          "tox", "u0", "uo"};
+                                                          "tox", "u0", "uo", "cgso", "cgdo", "cgbo"};
+            if (model.params.count("cgso")) cgso = model.params.at("cgso");
+            if (model.params.count("cgdo")) cgdo = model.params.at("cgdo");
+            if (model.params.count("cgbo")) cgbo = model.params.at("cgbo");
             if (const auto it = model.params.find("tnom"); it != model.params.end()) {
                 level1_tnom = core::celsius_to_kelvin(it->second);
             }
@@ -6194,12 +6198,11 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         // The element line of level 1 gives KP, W, L, VTH and the noise
         // parameters
         warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af"});
-        // A level-1 card has no overlap capacitances (CGSO, CGDO, CGBO = 0)
         if (mosfet_type == "NMOS") {
-            state.circuit->add_mosfet_n(dev_name, drain, gate, source, kp, w, l, vth, 0.0, 0.0, 0.0,
+            state.circuit->add_mosfet_n(dev_name, drain, gate, source, kp, w, l, vth, cgso, cgdo, cgbo,
                                         kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
         } else {
-            state.circuit->add_mosfet_p(dev_name, drain, gate, source, kp, w, l, vth, 0.0, 0.0, 0.0,
+            state.circuit->add_mosfet_p(dev_name, drain, gate, source, kp, w, l, vth, cgso, cgdo, cgbo,
                                         kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
         }
         set_level1_body(*state.circuit, dev_name, bulk, gamma_body, phi, lambda);
