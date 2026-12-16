@@ -440,7 +440,7 @@ enum class ControlCommandType {
     MEAS,       ///< meas <analysis> <name> <type> <signal> ...
     ALTER,      ///< alter <device> <param>=<value>
     UNKNOWN,    ///< Unknown command (for future extension)
-    SENS        ///< sens <output> [dc], operating-point sensitivity
+    SENS        ///< sens <output> [dc|ac ...]
 };
 
 /// Single control command
@@ -986,6 +986,13 @@ struct SimulationConfig {
 
     /// .OPTIONS TNOM in netlist units, the reference for models with no TNOM.
     std::optional<Real> nominal_temperature_celsius;
+
+    /// Each AC .SENS line has its own outputs and frequency sweep.
+    struct ACSensitivity {
+        std::vector<std::string> outputs;
+        AC sweep;
+    };
+    std::vector<ACSensitivity> ac_sensitivity;
 };
 
 /// Solver convergence status

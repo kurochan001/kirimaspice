@@ -7,6 +7,8 @@ as for .OP, when the netlist has no analysis line (main.cpp's run_analyses).
 ngspice-47 runs the transient of the continued .TRAN below (run on
 2026-11-20)."""
 import argparse
+import cmath
+import math
 import csv
 from pathlib import Path
 import subprocess
@@ -307,6 +309,86 @@ class CliAnalyses(unittest.TestCase):
                                if len(cols := line.split("\t")) == 5 and cols[1] == "resistance"}
                 self.assertAlmostEqual(resistances["Ra"], -2 / 3000, places=9)
                 self.assertAlmostEqual(resistances["Rb"], 1 / 3000, places=9)
+
+    def test_ac_sensitivities_of_rc_voltage_and_source_current(self):
+        # H = 1 / (1 + jwRC) and I(Vin) = -jwC * H at unit excitation.
+        # Independent single-frequency ngspice-47 runs also give these
+        # complex derivatives at 100, 200 and 300 Hz.
+        r, c = 1000.0, 1e-6
+        circuit = "t\nVin in 0 0 AC 1\nRpath in out 1k\nCload out 0 1u\n"
+        for request in (".sens v(out) i(Vin) AC LIN 3 100 300",
+                        ".control\nsens v(out) i(Vin) ac lin 3 100 300\n.endc"):
+            with self.subTest(request=request):
+                result, plots = self.run_deck(circuit + request + "\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(plots, [])
+                self.assertNotIn("=== DC Operating Point ===", result.stdout)
+                for output in ("v(out)", "i(Vin)"):
+                    rows = self.ac_sensitivity_rows(result.stdout, output)
+                    self.assertEqual({key[0] for key in rows}, {100., 200., 300.})
+                    for f in (100., 200., 300.):
+                        jw = 2j * math.pi * f
+                        h = 1 / (1 + jw*r*c)
+                        if output == "v(out)":
+                            dr, dc, gain = -jw*c*h*h, -jw*r*h*h, h
+                        else:
+                            dr, dc, gain = (jw*c*h)**2, -jw*h*h, -jw*c*h
+                        for name, par, expected in (("Rpath", "resistance", dr),
+                                                    ("Cload", "capacitance", dc),
+                                                    ("Vin", "ACMAG", gain),
+                                                    ("Vin", "ACPHASE", 1j * math.pi/180 * gain)):
+                            self.assertLess(abs(rows[f, name, par] - expected), 1e-5*abs(expected))
+
+    @staticmethod
+    def ac_sensitivity_rows(stdout, output):
+        table = stdout.split("=== AC sensitivity of " + output + " ===\n", 1)[1].split("\n\n", 1)[0]
+        rows = {}
+        for line in table.splitlines()[1:]:
+            columns = line.split("\t")
+            if len(columns) == 6:
+                f, name, parameter, _, real, imag = columns
+                rows[float(f), name, parameter] = complex(float(real), float(imag))
+        return rows
+
+    def test_ac_sensitivity_uses_only_the_selected_source_for_acmag(self):
+        # Current flows from 0 into out through Idrive, then through the
+        # 2k resistor to Vin. Superposition isolates each source's gain.
+        deck = ("t\nVbias in 0 DC 0 AC 1 90\nR1 in out 2k\nIdrive 0 out DC 0 AC 2m -30\n"
+                ".sens v(out) ac oct 1 100 200\n.ac lin 1 400 400\n.print ac vr(out)\n.end\n")
+        result, plots = self.run_deck(deck)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, [])
+        _, ac_rows = self.table(result.stdout, "AC Analysis Table")
+        self.assertEqual([row[0] for row in ac_rows], [400.])
+        rows = self.ac_sensitivity_rows(result.stdout, "v(out)")
+        self.assertEqual({key[0] for key in rows}, {100., 200.})
+        gain = 2000 * cmath.exp(-1j * math.pi / 6)
+        self.assertLess(abs(rows[100, "Idrive", "ACMAG"] - gain), 1e-5 * abs(gain))
+        self.assertLess(abs(rows[100, "Idrive", "ACPHASE"] - gain * .002j * math.pi/180), 1e-6)
+        self.assertLess(abs(rows[100, "Vbias", "ACMAG"] - 1j), 1e-6)
+
+    def test_ac_sensitivity_includes_diode_bias_change(self):
+        # With a 1k series resistor H = 1/(1 + R*g), where g is the diode
+        # conductance at the DC operating point. A normal ngspice-47 AC
+        # run at 0.6399 and 0.6401 V gives dH/dVin = -0.69428 / V.
+        deck = ("t\nVin in 0 DC .64 AC 1\nR1 in out 1k\nD1 out 0 md\n.model md D(IS=1p)\n"
+                ".sens v(out) ac dec 1 100 100\n.end\n")
+        result, _ = self.run_deck(deck)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = self.ac_sensitivity_rows(result.stdout, "v(out)")
+        self.assertLess(abs(rows[100, "Vin", "DC"] + 0.69428), 2e-4)
+
+    def test_ac_sensitivity_preserves_each_sweep_and_names_invalid_output(self):
+        circuit = "t\nV1 in 0 AC 1\nR1 in out 1k\nR2 out 0 1k\n"
+        result, _ = self.run_deck(circuit + ".sens v(out) ac lin 1 10 10\n"
+                                  ".sens i(V1) ac dec 1 100 1k\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name, frequencies in (("v(out)", {10.}), ("i(V1)", {100., 1000.})):
+            rows = self.ac_sensitivity_rows(result.stdout, name)
+            self.assertEqual({key[0] for key in rows}, frequencies)
+        bad, _ = self.run_deck(circuit + ".sens v(missing) ac lin 1 10 10\n.end\n")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("v(missing)", bad.stderr)
 
     def test_sens_names_a_parameter_of_value_zero(self):
         # VAF is 0 on a card that does not give it: no step relative to it

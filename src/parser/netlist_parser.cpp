@@ -2949,30 +2949,35 @@ static void parse_step_directive(const std::vector<std::string>& tokens, ParseSt
 }
 
 static void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // A final DC selects the operating-point sensitivity, which is also
-    // the default for both .SENS and the sens command in ngspice-47.
-    const auto end = tokens.size() - (util::equals_icase(tokens.back(), "DC") ? 1 : 0);
-    if (end < 2) {
-        throw ParseError("Invalid .SENS syntax: .SENS <output> [<output> ...] [DC]", state.line_number);
+    const auto ac = std::find_if(tokens.begin() + 1, tokens.end(), [](const auto& word) {
+        return util::equals_icase(word, "AC");
+    });
+    const bool explicit_dc = ac == tokens.end() && util::equals_icase(tokens.back(), "DC");
+    const auto end = explicit_dc ? tokens.end() - 1 : ac;
+    if (end <= tokens.begin() + 1) {
+        throw ParseError("Invalid .SENS syntax: expected at least one output", state.line_number);
     }
-    for (size_t i = 1; i < end; ++i) {
-        const std::string& signal = tokens[i];
-        const char kind =
-            signal.empty() ? '\0'
-                           : static_cast<char>(std::tolower(static_cast<unsigned char>(signal[0])));
+    for (auto it = tokens.begin() + 1; it != end; ++it) {
+        const auto& signal = *it;
+        const auto kind = signal.empty() ? 0 : std::tolower(static_cast<unsigned char>(signal.front()));
         if (signal.size() < 4 || (kind != 'v' && kind != 'i') || signal[1] != '(' ||
             signal.back() != ')') {
-            throw ParseError(
-                fmt::format("Invalid .SENS output: {} (expected v(node), v(node,node) or "
-                            "i(source); the AC form of .SENS is not read)",
-                            signal),
-                state.line_number);
+            throw ParseError(fmt::format("Invalid .SENS output: {} (expected v(node), v(node,node) or i(source))",
+                                         signal), state.line_number);
         }
     }
-    auto& outputs = state.config->sensitivity.outputs;
-    outputs.insert(outputs.end(), tokens.begin() + 1, tokens.begin() + end);
-
-    spdlog::info("Parsed .SENS: {} outputs", state.config->sensitivity.outputs.size());
+    if (ac != tokens.end()) {
+        if (tokens.end() - ac != 5) {
+            throw ParseError("Expected AC <DEC|LIN|OCT> <points> <start> <stop> after .SENS outputs",
+                             state.line_number);
+        }
+        const auto sweep = read_ac_sweep(tokens, static_cast<std::size_t>(ac - tokens.begin()) + 1,
+                                         SimulationConfig::AC{}, state);
+        state.config->ac_sensitivity.push_back({{tokens.begin() + 1, end}, sweep});
+    } else {
+        auto& outputs = state.config->sensitivity.outputs;
+        outputs.insert(outputs.end(), tokens.begin() + 1, end);
+    }
 }
 
 // .MEAS[URE] TRAN|DC|AC <name> <measure>: the forms of ngspice that the

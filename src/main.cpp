@@ -295,6 +295,25 @@ static void print_measures(const char* analysis, const std::vector<MeasureResult
     }
 }
 
+static void print_skipped_sensitivities(const std::vector<std::string>& not_computed,
+                                        const std::vector<std::string>& not_stepped) {
+    const struct {
+        const char* why;
+        const std::vector<std::string>& names;
+    } without_rows[] = {{"the value is 0", not_computed},
+                        {"the device takes no step of the value", not_stepped}};
+    for (const auto& list : without_rows) {
+        if (list.names.empty()) {
+            continue;
+        }
+        std::cout << "Not computed (" << list.why << "):";
+        for (const auto& name : list.names) {
+            std::cout << " " << name;
+        }
+        std::cout << "\n";
+    }
+}
+
 // Run the analyses of the netlist once, at the temperature of config: the DC
 // sweep, the operating point, the transfer function, the transient (with
 // .FOUR), AC and noise, in this order, or the operating point when the
@@ -333,7 +352,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const bool asks_for_none = !config.op_requested && !config.dc_sweep_enabled &&
                                !config.tran_requested && !config.ac_requested &&
                                !config.tf.enabled && config.sensitivity.outputs.empty() &&
-                               !config.noise.enabled;
+                               config.ac_sensitivity.empty() && !config.noise.enabled;
     // A netlist without an analysis line runs the operating point as if it had
     // .OP; .OP with .DC runs both, as ngspice-45.2 does (run 2026-11-28)
     const bool run_dc_point = config.op_requested || asks_for_none;
@@ -557,21 +576,28 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                           << row.normalized_sensitivity << "\n";
             }
         }
-        const struct {
-            const char* why;
-            const std::vector<std::string>& names;
-        } without_rows[] = {{"the value is 0", sens.not_computed},
-                            {"the device takes no step of the value", sens.not_stepped}};
-        for (const auto& list : without_rows) {
-            if (list.names.empty()) {
-                continue;
-            }
-            std::cout << "Not computed (" << list.why << "):";
-            for (const auto& name : list.names) {
-                std::cout << " " << name;
-            }
-            std::cout << "\n";
+        print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
+    }
+
+    for (const auto& request : config.ac_sensitivity) {
+        solvers::SensitivityAnalyzer analyzer(*circuit, config);
+        const auto sens = analyzer.analyze_ac(request.sweep, request.outputs);
+        if (!sens.success) {
+            spdlog::error("AC sensitivity analysis failed: {}", sens.error_message);
+            return kExitAnalysisFailed;
         }
+        for (const auto& output : request.outputs) {
+            std::cout << "\n=== AC sensitivity of " << output << " ===\n"
+                      << "Frequency (Hz)\tElement\tParameter\tValue\tdRe/dP\tdIm/dP\n";
+            for (const auto& row : sens.rows) {
+                if (row.output == output) {
+                    std::cout << row.frequency << "\t" << row.device << "\t" << row.parameter << "\t"
+                              << row.parameter_value << "\t" << row.derivative.real() << "\t"
+                              << row.derivative.imag() << "\n";
+                }
+            }
+        }
+        print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
     }
 
         // Run transient analysis if requested
