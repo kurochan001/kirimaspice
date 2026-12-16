@@ -1168,6 +1168,8 @@ static void execute_control_commands(
                             config,
                             control_block.variables,
                             circuit);
+                    } catch (const ParseError&) {
+                        throw;
                     } catch (const std::exception& e) {
                         spdlog::error("FOREACH iteration failed for value '{}': {}", value_str, e.what());
                     }
@@ -1231,6 +1233,8 @@ static void execute_control_commands(
                             circuit);
 
                         iteration++;
+                    } catch (const ParseError&) {
+                        throw;
                     } catch (const std::exception& e) {
                         spdlog::error("WHILE iteration {} failed: {}", iteration, e.what());
                         break;
@@ -1295,6 +1299,8 @@ static void execute_control_commands(
                             config,
                             control_block.variables,
                             circuit);
+                    } catch (const ParseError&) {
+                        throw;
                     } catch (const std::exception& e) {
                         spdlog::error("REPEAT iteration {} failed: {}", iteration, e.what());
                         break;
@@ -1498,6 +1504,8 @@ static void execute_commands_range(
                             config,
                             variables,
                             circuit);
+                    } catch (const ParseError&) {
+                        throw;
                     } catch (const std::exception& e) {
                         spdlog::error("Nested FOREACH iteration failed for value '{}': {}", value_str, e.what());
                     }
@@ -1561,6 +1569,8 @@ static void execute_commands_range(
                             circuit);
 
                         iteration++;
+                    } catch (const ParseError&) {
+                        throw;
                     } catch (const std::exception& e) {
                         spdlog::error("Nested WHILE iteration {} failed: {}", iteration, e.what());
                         break;
@@ -1625,6 +1635,8 @@ static void execute_commands_range(
                             config,
                             variables,
                             circuit);
+                    } catch (const ParseError&) {
+                        throw;
                     } catch (const std::exception& e) {
                         spdlog::error("Nested REPEAT iteration {} failed: {}", iteration, e.what());
                         break;
@@ -2028,11 +2040,11 @@ static SimulationConfig::AC read_ac_sweep(const std::vector<std::string>& tokens
 
     try {
         sweep.num_points = read_ac_point_count(tokens[first + 1]);
+        sweep.start_freq = parse_value_with_unit(tokens[first + 2]);
+        sweep.stop_freq = parse_value_with_unit(tokens[first + 3]);
     } catch (const std::runtime_error& e) {
         throw ParseError(e.what(), state.line_number);
     }
-    sweep.start_freq = parse_value_with_unit(tokens[first + 2]);
-    sweep.stop_freq = parse_value_with_unit(tokens[first + 3]);
     return sweep;
 }
 

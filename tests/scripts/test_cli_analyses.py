@@ -390,6 +390,16 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(bad.returncode, 1)
         self.assertIn("v(missing)", bad.stderr)
 
+    def test_invalid_sensitivity_inside_a_control_loop_is_an_input_error(self):
+        circuit = "t\nV1 out 0 AC 1\nR1 out 0 1k\n.control\n"
+        for loop in ("repeat 1", "foreach p 1", "while 1"):
+            with self.subTest(loop=loop):
+                deck = circuit + loop + "\nrepeat 1\nsens v(out) ac lin 1 bad 10\nend\nend\n.endc\n.end\n"
+                result, _ = self.run_deck(deck)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("Parse error", result.stderr)
+                self.assertNotIn("=== DC Operating Point ===", result.stdout)
+
     def test_sens_names_a_parameter_of_value_zero(self):
         # VAF is 0 on a card that does not give it: no step relative to it
         result, plots = self.run_deck("t\nVcc vcc 0 12\nRb vcc b 1meg\nRc vcc c 2.2k\nQ1 c b 0 qm\n"
