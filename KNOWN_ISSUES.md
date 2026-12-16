@@ -119,11 +119,11 @@ document also lists differences not decided there.
   and `XCJC`; the level-1 MOSFET has no capacitances and no bulk
   junctions.** Other parameters on the cards of these devices and of the
   MOSFET levels are named in a warning
-  ([Reference Manual](docs/REFERENCE_MANUAL.md#models)). Among them is
-  `TNOM` of the level-1 MOSFET, which takes 27 °C (run on
-  2026-11-21 at `21bb991`). `.OPTIONS TNOM`, which in ngspice-45.2 is the
-  `TNOM` of the cards that give none (run 2026-11-29), is not read and is
-  named in a warning: a card's own `TNOM` is the only one. The diode's
+  ([Reference Manual](docs/REFERENCE_MANUAL.md#models)). A top-level
+  `.OPTIONS TNOM` supplies the default for cards that omit `TNOM`, including
+  level-1 MOSFETs. Inside a `.SUBCKT`, the simulator warns and ignores the
+  option. ngspice-47 applies it globally when that subcircuit is instantiated
+  (checked 2026-12-17). The diode's
   currents differ from ngspice-45.2's by 6·10<sup>−6</sup> at most with
   `XTI`, `EG` and `TNOM` on the card; 5.5·10<sup>−6</sup> of that is in
   the thermal voltage at 27 °C, where the 2019 values of k and q, which

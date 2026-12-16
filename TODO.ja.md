@@ -55,8 +55,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **評価のときに失敗する `B` の式**（S）。2026-12-06 に人が決めたとおり、`B` の行が呼ぶ関数の本体を
   その行を読むときに確かめて、ngspice-47 と同じく入力エラーにし、それでも評価が失敗した実行は終了コード 1 で
   止めます（`ExpressionFunctions::check_calls`、`ExpressionEvaluationError`）。
-- [ ] **`.OPTIONS TNOM`**（S）。ngspice-45.2 と同じく、`TNOM` のないカードの `TNOM` にします。
-  今は警告を出して読みません（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
+- [x] **`.OPTIONS TNOM`**（S）。トップレベルで指定すると、基準温度を省略したカードに適用されます。
+  サブサーキット内のカードにも適用されます（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **AC の `.SENS` と `sens` のコマンド**（M）。`.SENS <出力> AC ...` は構文エラーで、`.control` ブロックは
   `sens` を実行しません（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **`.MEASURE` の `GOAL` と式**（M）。`GOAL`、`WHEN` の右辺の式、ほかの解析の測定を名指しする `PARAM` です。

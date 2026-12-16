@@ -198,7 +198,7 @@ are the same element, and a second is an error.
 
 | Element | Syntax | Notes |
 | --- | --- | --- |
-| Resistor | `R<name> <n+> <n-> <value> [TC1=<v>] [TC2=<v>]` | R(T) = R (1 + TC1 (T − TNOM) + TC2 (T − TNOM)²), TNOM 27 °C, as in SPICE; other tokens are named in a warning and not used |
+| Resistor | `R<name> <n+> <n-> <value> [TC1=<v>] [TC2=<v>]` | R(T) = R (1 + TC1 (T − TNOM) + TC2 (T − TNOM)²), TNOM from `.OPTIONS TNOM` (default 27 °C); other tokens are named in a warning and not used |
 | Capacitor | `C<name> <n+> <n-> <value> [IC=<V>]` | `IC=`: the voltage from `<n+>` to `<n->` at the start of a transient under `UIC`, not used without it; other tokens are named in a warning and not used |
 | Inductor | `L<name> <n+> <n-> <value> [IC=<A>]` | `IC=`: the current from `<n+>` through the inductor to `<n->` at the start of a transient under `UIC`, not used without it; other tokens are named in a warning and not used |
 | Mutual inductance | `K<name> <L1> <L2> <k>` | `<L1>`, `<L2>` are inductor names; `<k>` outside 0 to 1 is an error; inductors that several `K` lines couple among themselves take the inverse of their whole inductance matrix, as in ngspice-47 |
@@ -333,7 +333,7 @@ at that line. An instance parameter overrides the model's.
 | --- | --- |
 | `D` | `IS` (1e-14 A), `N` (1), `CJO` or `CJ0` (0), `VJ` or `PB` (1 V), `M` or `MJ` (0.5), `RS` (0 Ω), `TT` (0 s), `BV` (none), `IBV` (1 mA), the defaults of ngspice-47; `FC` (0.5, below 1), `XTI` (3), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), the defaults of ngspice-45.2 (run 2026-11-29); `IS` and `N` also on the element line; other names, on the card or the line, are named in a warning and not used |
 | `Q` | `IS` (1e-16 A, as in ngspice-45.2), `BF` (100), `NF` or `N` (1), `BR` (1), `NR` (1), `VAF` or `VA` (∞), `VAR` or `VB` (∞), `IKF` or `IK` (∞), `IKR` (∞), `RB`, `RBM`, `IRB` (0), `RE`, `RC` (0 Ω), `ISE` (0), `NE` (1.5), `ISC` (0), `NC` (2), `CJE` (0), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33), `CJC` (0), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33), `FC` (0.5; one above 0.9999 is taken as 0.9999 with a warning, as in ngspice-45.2), `TF`, `TR` (0), `XTI` (3), `XTB` (0), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), `FF` (1); the card first, then the element line |
-| `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; the gate capacitance of `TOX` is not built, which a warning says; other names, on the card or the line (`M=` among them), are named in a warning. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
+| `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TNOM` (°C), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; the gate capacitance of `TOX` is not built, which a warning says; other names, on the card or the line (`M=` among them), are named in a warning. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
 | `J` | `NJF` or `PJF`, ngspice's level 1 (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` = 1 only; the others are named in a warning and not used ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | `Z` | `LEVEL`/`MODEL` (1, the default and the only level, as ngspice-47's: Statz, β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>) below V<sub>DS</sub> = 3/α; another `LEVEL` is an error; [known issues](../KNOWN_ISSUES.md#device-models)), `BETA` (0.0025), `VTO` (−2 V; +2 V when the element line says `PMF` or the card is a `PMF` card, with the device's sign, where ngspice-45.2 reads a `PMF` card's `VTO` in the N-channel frame and shows −2 V; [known issues](../KNOWN_ISSUES.md#device-models)), `LAMBDA` (0), `ALPHA` (2), `B` (0.3), `CGS`, `CGD` (0), the defaults of ngspice-45.2, `CDS` (0), `KF`, `AF`, `EF`, `TNOM` (27 °C) |
 | `S` | `VBF` (400 V), `IGT` (20 mA), `IH` (10 mA), `IL` (30 mA), `VGT` (1 V), `RON` (0.1 Ω), `VTM` (1.5 V), `DV_DT` (10), `TNOM` (27 °C) |
@@ -349,7 +349,7 @@ at that line. An instance parameter overrides the model's.
   capacitances and no bulk junctions. With
   temperature, KP, PHI and VTO follow SPICE's level-1 laws through the
   band gap of silicon (KP ∝ (T/TNOM)<sup>−1.5</sup>; PHI(T) and the
-  built-in voltage, from which VTO(T) follows), with TNOM 27 °C.
+  built-in voltage, from which VTO(T) follows). The card can set `TNOM`.
 - The diode carries 10<sup>−12</sup> S in parallel with its junction, as
   SPICE's GMIN, in DC, transient and AC; the `GMIN` option does not change
   it. With temperature, IS, VJ and CJO follow SPICE's diode laws from
@@ -393,11 +393,12 @@ at that line. An instance parameter overrides the model's.
   `DAC_BRIDGE`, in any case. Any other type is an error.
 - Parameter names are not case-sensitive; `NAME = value` with spaces is
   accepted; values may be expressions in braces.
-- `TNOM`, on a card or an element line, is in °C, as in SPICE, for every
-  device that reads it; so are `.TEMP` and `.OPTIONS TEMP`. The default
-  `TNOM` is 27 °C. The level-1 MOSFET does not read it (it is named in a
-  warning) and takes 27 °C. `.OPTIONS TNOM` is not read either: a card's
-  own `TNOM` is the only one. The `TNOM` of `S`, `Y` and `Z` is read and
+- `TNOM` is the temperature in °C at which the model parameters were measured.
+  A card's own `TNOM` takes precedence over the top-level `.OPTIONS TNOM`
+  wherever the option appears. The default is 27 °C. For example, with
+  `.OPTIONS TEMP=80 TNOM=40`, the devices operate at 80 °C and a card
+  without `TNOM` supplies parameters measured at 40 °C.
+  The `TNOM` of `S`, `Y` and `Z` is read and
   changes nothing in an analysis: these devices and level 3 have no
   temperature model, and their noise sources take the circuit's
   temperature.
@@ -630,6 +631,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `TEMP` | 27 | temperature in °C at which every analysis evaluates the devices, also without `.TEMP` |
+| `TNOM` | 27 | model reference temperature in °C, set at the top level. A model card can override it. |
 | `GMIN` | 1e-12 | minimum conductance (S): the least shunt of dynamic gmin, a convergence aid of the operating point; no analysis adds it from the nodes to ground |
 | `ABSTOL` | 1e-12 | absolute current tolerance (DC and transient) |
 | `RELTOL` | 1e-3 | relative tolerance (DC and transient) |

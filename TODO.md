@@ -74,8 +74,8 @@ Small items with a direct effect on netlists written for ngspice.
   calls are checked where it is read, an input error as in ngspice-47,
   and an evaluation that still fails stops the run with exit code 1
   (`ExpressionFunctions::check_calls`, `ExpressionEvaluationError`).
-- [ ] **`.OPTIONS TNOM`** (S): the `TNOM` of the cards that give none, as
-  ngspice-45.2 reads it; today it is warned and not read ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **`.OPTIONS TNOM`** (S). A top-level option sets the reference temperature
+  for model cards that omit it, including cards inside subcircuits ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **AC `.SENS` and the `sens` command** (M): `.SENS <output> AC ...`
   is a parse error, and a `.control` block does not run `sens` ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`GOAL` and expressions in `.MEASURE`** (M): `GOAL`, an expression
