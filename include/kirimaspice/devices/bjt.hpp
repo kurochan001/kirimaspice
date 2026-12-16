@@ -60,6 +60,17 @@ public:
                          IntegrationMethod method, const BDFCoefficients* bdf_coef = nullptr,
                          const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr) const override;
     void stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const override;
+    /// Linearize at the original circuit's bias. AC stamps jωC and pole-zero
+    /// analysis collects each capacitance on its physical terminal pair.
+    template<class Matrix, class StampCapacitance>
+    void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
+        const auto [vbe, vbc] = junction_voltages(bias, false);
+        stamp_jacobian(matrix, derivatives(vbe, vbc));
+        const auto caps = capacitances(vbe, vbc);
+        stamp_c(base(), emitter(), caps.cbe);
+        stamp_c(base(), collector(), caps.cbc);
+    }
+
     void stamp_gmin(MNASystem& mna, const DenseVector& node_voltages) const override;
 
     bool is_linear() const override { return false; }
@@ -67,7 +78,8 @@ public:
 
     void accept_solution(const DenseVector& node_voltages) override;
     Checkpoint checkpoint() override {
-        return checkpoint_fields(history_, vbe_last_eval_, vbc_last_eval_, limited_in_last_stamp_,
+        return checkpoint_fields(history_, saved_history_, enable_voltage_limiting_, vbe_last_eval_,
+                                 vbc_last_eval_, limited_in_last_stamp_,
                                  cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_, cap_stamped_);
     }
 
@@ -150,6 +162,26 @@ public:
     Real get_feedback_capacitance(Real vbe, Real vbc) const { return capacitances(vbe, vbc).cbc; }
 
 private:
+    template<class Matrix>
+    void stamp_jacobian(Matrix& matrix, const Derivatives& d) const {
+        const auto nc = collector(), nb = base(), ne = emitter();
+        auto add = [&](NodeId row, NodeId col, Real g) {
+            if (row != NODE_GND && col != NODE_GND) matrix.add_entry(row - 1, col - 1, g);
+        };
+        // Collector: Ic leaves the node into the device
+        add(nc, nb, d.dic_dvbe + d.dic_dvbc);
+        add(nc, ne, -d.dic_dvbe);
+        add(nc, nc, -d.dic_dvbc);
+        // Base: Ib leaves the node into the device
+        add(nb, nb, d.dib_dvbe + d.dib_dvbc);
+        add(nb, ne, -d.dib_dvbe);
+        add(nb, nc, -d.dib_dvbc);
+        // Emitter: Ic + Ib come out of the device into the node
+        add(ne, nb, -(d.dic_dvbe + d.dic_dvbc + d.dib_dvbe + d.dib_dvbc));
+        add(ne, ne, d.dic_dvbe + d.dib_dvbe);
+        add(ne, nc, d.dic_dvbc + d.dib_dvbc);
+    }
+
     struct Evaluation {
         Currents currents;
         Derivatives derivatives;

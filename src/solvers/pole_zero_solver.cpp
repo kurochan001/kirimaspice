@@ -4,6 +4,8 @@
 // src/solvers/pole_zero_solver.cpp
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
 
+#include "kirimaspice/devices/bjt_npn.hpp"
+#include "kirimaspice/devices/bjt_pnp.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/current_source.hpp"
 #include "kirimaspice/devices/inductor.hpp"
@@ -326,6 +328,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             storage.push_back({branch(branches++), -coil.inductance()});
             break;
         }
+        case DeviceType::BJT_NPN: case DeviceType::BJT_PNP:
         case DeviceType::JFET_N: case DeviceType::JFET_P:
             junctions.push_back(device.get());
             break;
@@ -352,6 +355,10 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     for (const auto& device : circuit.get_devices()) {
         if (device->type() == DeviceType::INDUCTOR) {
             add_voltage_constraint(system, coil_branch++, device->nodes()[0], device->nodes()[1]);
+        } else if (device->type() == DeviceType::BJT_NPN) {
+            static_cast<const devices::BJT_NPN&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
+        } else if (device->type() == DeviceType::BJT_PNP) {
+            static_cast<const devices::BJT_PNP&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
         } else if (device->type() == DeviceType::JFET_N) {
             static_cast<const devices::JFET_N&>(*device).stamp_small_signal(system.G, bias, junction_admittance);
         } else if (device->type() == DeviceType::JFET_P) {

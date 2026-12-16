@@ -7,6 +7,7 @@
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/devices/bjt_npn.hpp"
 #include "kirimaspice/devices/jfet.hpp"
 
 #include <algorithm>
@@ -512,6 +513,53 @@ TEST(PoleZeroSolver, FailedJfetBiasPreservesTheLimiterForAnotherAnalysis) {
     ASSERT_TRUE(retried.success) << retried.error_message;
     EXPECT_TRUE(jfet->voltage_limiting_enabled());
     EXPECT_NEAR(retried.dc_gain, -3.0, 1e-6);
+}
+
+TEST(PoleZeroSolver, BjtFiniteBaseDriveIncludesBothJunctionsAndSeriesResistances) {
+    // A finite base drive exposes both junction capacitances, including
+    // the TF diffusion charge. Independent ngspice-47 AC with unit Vdrive.
+    const auto r = pole_zero("Vdd supply 0 5\nVbias bias 0 .65\nVdrive inp bias 0\n"
+                             "Rb inp b 10k\nRload supply c 1k\nCload c 0 1n\nQ1 c b 0 qm\n"
+                             ".model qm NPN(IS=1e-15 BF=100 BR=1 CJE=5p CJC=2p VJC=.75 "
+                             "MJC=.33 TF=100p RC=10 RE=5)\n.options reltol=1e-8\n.pz c 0 Vdrive pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 3u);
+    // Use the BJT model's 2e-5 relative tolerance against ngspice-47.
+    EXPECT_NEAR(r.dc_gain / -1.94968283553, 1.0, 2e-5);
+    const std::pair<Real, Complex> points[] = {
+        {1e4, {-1.94105465923408, .1335681765285004}},
+        {1e6, {.07244612142511152, .2638652299793111}},
+        {1e8, {6.873274254207322e-5, -1.77703259234853e-5}},
+    };
+    for (const auto& [hz, expected] : points)
+        EXPECT_LT(std::abs(frequency_response(r, hz) / expected - 1.0), 2e-5) << hz;
+}
+
+TEST(PoleZeroSolver, FailedBjtBiasPreservesChargeHistoryAndLimiter) {
+    NetlistParser parser;
+    auto parsed = parser.parse_string(
+        "BJT state across a failed DC solve\nVdd c 0 5\nVb b 0 .65\nQ1 c b 0 qm\n"
+        ".model qm NPN(CJE=5p)\n.options itl1=1 op_fallback=0 voltage_limiting=0\n"
+        ".pz c 0 Vb pz\n.end\n");
+    const auto q = std::dynamic_pointer_cast<devices::BJT_NPN>(parsed.circuit->get_device("Q1"));
+    ASSERT_TRUE(q);
+    DenseVector voltages(parsed.circuit->num_nodes());
+    voltages[q->base()] = .4;
+    q->accept_solution(voltages);
+    q->save_state();
+    const Real saved_charge = q->get_charge();
+    voltages[q->base()] = .5;
+    q->accept_solution(voltages);
+    const Real current_charge = q->get_charge();
+    ASSERT_NE(saved_charge, current_charge);
+
+    const auto result = PoleZeroSolver::analyze(*parsed.circuit, parsed.config);
+    EXPECT_FALSE(result.success);
+    EXPECT_NE(result.error_message.find("DC operating point"), std::string::npos);
+    EXPECT_TRUE(q->voltage_limiting_enabled());
+    EXPECT_EQ(q->get_charge(), current_charge);
+    q->restore_state();
+    EXPECT_EQ(q->get_charge(), saved_charge);
 }
 
 TEST(PoleZeroSolver, RCCircuit_HasPole) {

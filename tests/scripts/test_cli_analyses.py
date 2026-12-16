@@ -543,6 +543,32 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(gain, result.stdout)
                     self.assertAlmostEqual(float(gain[1]) / (-1000 * gm), 1, delta=3e-5)
 
+    def test_bipolar_pole_zero_tracks_base_bias_for_both_polarities(self):
+        # The fixed base voltage clamps the base-emitter capacitance.
+        # The base-collector capacitance gives the feedforward zero. These
+        # values come from independent ngspice-47 PZ and low-frequency AC.
+        for model, sign in (("NPN", 1), ("PNP", -1)):
+            for vb, gain, pole, zero in ((0.60, -0.458998684, -998941.297, 4.33088698e8),
+                                         (0.65, -3.17215927, -998933.005, 2.96980897e9)):
+                for cjc, expected in (("2p", (pole, zero)), ("0", (-1e6,))):
+                    with self.subTest(model=model, vb=vb, cjc=cjc):
+                        result, _ = self.run_deck(
+                            f"common emitter\nVdd supply 0 {5*sign}\nVbias bias 0 {sign*vb}\n"
+                            "Rb bias b 1m\nRload supply c 1k\nCload c 0 1n\nQ1 c b 0 qm\n"
+                            f".model qm {model}(IS=1e-15 BF=100 BR=1 CJE=5p CJC={cjc} "
+                            "VJC=.75 MJC=.33 TF=100p)\n.options reltol=1e-8\n.pz b 0 c 0 vol pz\n.end\n")
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        measured_gain = re.search(r"DC Gain: (\S+)", result.stdout)
+                        self.assertIsNotNone(measured_gain, result.stdout)
+                        self.assertAlmostEqual(float(measured_gain[1]) / gain, 1, delta=2e-5)
+                        sections = result.stdout.split("Zeros (s-plane):")
+                        self.assertEqual(len(sections), len(expected), result.stdout)
+                        for section, value in zip(sections, expected):
+                            roots = re.findall(r"^\s*\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+", section, re.M)
+                            self.assertEqual(len(roots), 1, section)
+                            self.assertAlmostEqual(float(roots[0][0]) / value, 1, delta=2e-5)
+                            self.assertEqual(float(roots[0][1]), 0)
+
     def test_pole_zero_reports_invalid_ports_and_unsupported_circuits(self):
         for body, expected_exit, message in (
             ("R1 in out 1k\n.pz in 0 out 0 other pz", 2, "VOL or CUR"),

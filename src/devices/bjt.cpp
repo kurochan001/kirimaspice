@@ -235,21 +235,7 @@ void BJT<Pol>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltag
     const Real ib_eq = polarity * (c.ib - d.dib_dvbe * vbe_lim - d.dib_dvbc * vbc_lim);
 
     const int nc = index_of(nodes_[0]), nb = index_of(nodes_[1]), ne = index_of(nodes_[2]);
-    auto add = [&](int row, int col, Real g) {
-        if (row >= 0 && col >= 0) mna.G.add_entry(row, col, g);
-    };
-    // Collector: Ic leaves the node into the device
-    add(nc, nb, d.dic_dvbe + d.dic_dvbc);
-    add(nc, ne, -d.dic_dvbe);
-    add(nc, nc, -d.dic_dvbc);
-    // Base: Ib leaves the node into the device
-    add(nb, nb, d.dib_dvbe + d.dib_dvbc);
-    add(nb, ne, -d.dib_dvbe);
-    add(nb, nc, -d.dib_dvbc);
-    // Emitter: Ic + Ib come out of the device into the node
-    add(ne, nb, -(d.dic_dvbe + d.dic_dvbc + d.dib_dvbe + d.dib_dvbc));
-    add(ne, ne, d.dic_dvbe + d.dib_dvbe);
-    add(ne, nc, d.dic_dvbc + d.dib_dvbc);
+    stamp_jacobian(mna.G, d);
     if (nc >= 0) mna.b[nc] -= ic_eq;
     if (nb >= 0) mna.b[nb] -= ib_eq;
     if (ne >= 0) mna.b[ne] += ic_eq + ib_eq;
@@ -296,32 +282,10 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
 
 template <BJTPolarity Pol>
 void BJT<Pol>::stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const {
-    const auto [vbe, vbc] = junction_voltages(dc_solution, false);
-    const Derivatives d = derivatives(vbe, vbc);
-    const Capacitances c = capacitances(vbe, vbc);
-    const int nc = index_of(nodes_[0]), nb = index_of(nodes_[1]), ne = index_of(nodes_[2]);
-    auto add = [&](int row, int col, Complex y) {
-        if (row >= 0 && col >= 0) sys.Y.add_entry(row, col, y);
-    };
-    // The linearized currents, as in the DC stamp
-    add(nc, nb, Complex(d.dic_dvbe + d.dic_dvbc, 0.0));
-    add(nc, ne, Complex(-d.dic_dvbe, 0.0));
-    add(nc, nc, Complex(-d.dic_dvbc, 0.0));
-    add(nb, nb, Complex(d.dib_dvbe + d.dib_dvbc, 0.0));
-    add(nb, ne, Complex(-d.dib_dvbe, 0.0));
-    add(nb, nc, Complex(-d.dib_dvbc, 0.0));
-    add(ne, nb, Complex(-(d.dic_dvbe + d.dic_dvbc + d.dib_dvbe + d.dib_dvbc), 0.0));
-    add(ne, ne, Complex(d.dic_dvbe + d.dib_dvbe, 0.0));
-    add(ne, nc, Complex(d.dic_dvbc + d.dib_dvbc, 0.0));
-    // The junction capacitances, between base and emitter and base and collector
-    auto admittance = [&](int a, int b, Complex y) {
-        add(a, a, y);
-        add(b, b, y);
-        add(a, b, -y);
-        add(b, a, -y);
-    };
-    admittance(nb, ne, Complex(0.0, omega * c.cbe));
-    admittance(nb, nc, Complex(0.0, omega * c.cbc));
+    stamp_small_signal(sys.Y, dc_solution, [&](NodeId a, NodeId b, Real capacitance) {
+        device_utils::stamp_complex_conductance_ds(sys.Y, index_of(a), index_of(b),
+                                                  Complex(0, omega * capacitance));
+    });
 }
 
 template <BJTPolarity Pol>
