@@ -26,14 +26,14 @@ responsible for the specifications, the tests and the review, under the
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-At `60c52d5`, every CTest test passed on macOS 27.2.1 (arm64) with
+At `9905bad`, every CTest test passed on macOS 27.2.1 (arm64) with
 GCC 16.2.0, CMake 4.4.4 and SuiteSparse 7.7.0. The run included live
 comparisons with ngspice-47. `tests/known_failures.txt` lists no test.
 
 | CTest tests on macOS | Count |
 | --- | ---: |
-| Registered | 1669 |
-| Passed | 1669 |
+| Registered | 1709 |
+| Passed | 1709 |
 | Failed | 0 |
 | Skipped | 0 |
 | Disabled | 0 |
@@ -87,9 +87,8 @@ a `.TEMP` list repeats the analyses at each temperature, and `.STEP PARAM`
 repeats them at each value of a parameter.
 
 Directives such as `.MODEL`, `.PARAM` and `.SUBCKT` define the circuit.
-The parser also accepts directives such as `.PZ` and `.MC` for which
-the CLI issues a warning and skips that analysis; `.TF`, `.SENS` and
-`.NOISE` are run. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
+The CLI runs `.TF`, `.SENS`, `.NOISE` and low-order RLC pole-zero analysis
+(`.PZ`). It warns when a parsed directive such as `.MC` or `.DISTO` is skipped. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
 and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-library).
 
 Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP`,

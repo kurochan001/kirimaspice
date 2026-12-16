@@ -52,7 +52,7 @@ ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 
 The program runs in batch only. It prints the operating point, a summary
 of a DC sweep, the tables of `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC`
-after their analyses, the results of `.TF`, `.SENS`, `.NOISE` and
+after their analyses, the results of `.TF`, `.PZ`, `.SENS`, `.NOISE` and
 `.FOUR`, and the measures of `.MEASURE`; an AC
 analysis without `.PRINT AC` prints nothing;
 the values of a sweep are in the raw file. What each analysis prints and
@@ -63,7 +63,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 ### Analyses and directives
 
 - [ ] **Analyses as dot directives.** The program runs `.OP`, `.DC`,
-  `.TF`, `.SENS`, `.TRAN`, `.AC` and `.NOISE`, and `.FOUR` after a
+  `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC` and `.NOISE`, and `.FOUR` after a
   transient, and the `op`, `dc`, `tran` and `ac` commands of a `.control`
   block, in its own order.
 - [ ] **`.MEASURE TRAN`, `DC` and `AC`, in the forms the program reads.**
@@ -102,15 +102,14 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
   | Status | Directives |
   | --- | --- |
-  | run | `.OP`, `.DC`, `.TF`, `.SENS`, `.TRAN`, `.AC`, `.NOISE`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only) |
-  | read, not used | `.PZ`, `.DISTO`, `.MC`, `.WCASE`, `.OPTIMIZE`, `.PORT` |
+  | run | `.OP`, `.DC`, `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.NOISE`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only) |
+  | read, not used | `.DISTO`, `.MC`, `.WCASE`, `.OPTIMIZE`, `.PORT` |
   | ignored | `.MEASURE` in other forms than those above, `.TITLE`, `.END` (lines after it are read) |
 
   Each of the second and third rows, except `.END`, is named in a warning.
-  `.PZ` and `.DISTO` are read in forms of their own,
-  `.PZ <node> <node> <source> POL|ZER|PZ` and
-  `.DISTO <rload> <inter> [<skew>]`; ngspice's forms, such as
-  `.pz 1 0 3 0 cur pol` and `.disto dec 10 1k 10k`, are errors here.
+  The two-port form `.pz 1 0 3 0 cur pol` and the named-source form
+  `.pz out 0 Vin pol` both run within the RLC limits in the reference manual.
+  `.DISTO` takes the local form `.DISTO <rload> <inter> [<skew>]`.
 
 - [ ] **`.TEMP`.** One value is `.OPTIONS TEMP`, as in ngspice. A list of
   values, which ngspice-47 does not take (it warns and runs at 27 °C), runs

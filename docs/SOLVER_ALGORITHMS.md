@@ -1014,6 +1014,22 @@ gives the derivative with respect to phase in degrees.
 [DC sensitivity](../src/solvers/sensitivity_analyzer.cpp) · [AC sensitivity](../src/solvers/ac_sensitivity.cpp) ·
 [Noise](../src/solvers/noise_solver.cpp) · [AC analysis in the architecture](ARCHITECTURE.md#ac-analysis)
 
+### Poles and zeros of a linear RLC transfer
+
+For a unit input, the output is $H(s)=c^T(G+sE)^{-1}b$. Voltage inputs
+impose a unit voltage between the input terminals. Current inputs inject
+a unit current into the positive terminal and draw it from the negative terminal.
+The static sources retain their small-signal constraints. Their DC biases do
+not enter the excitation. Each capacitor contributes one voltage difference to
+$E$, and each inductor contributes a branch-current unknown through $v=sLi$.
+
+With up to two storage elements the determinant and the transfer numerator
+have degree at most two. The solver factors the sparse matrix once and solves
+for the input and each storage port to form these polynomials. If the matrix
+is singular at $s=0$, it tries $s=1$ and translates the polynomials back.
+For example, an equal-resistor divider with a shunt capacitor has
+$H(s)=0.5/(1+s(R/2)C)$. Changing $C$ moves the pole while the DC gain stays 0.5.
+
 ## Further reading
 
 Ho, Ruehli and Brennan introduced the MNA formulation. For the relationship between equation

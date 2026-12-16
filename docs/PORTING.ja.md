@@ -45,7 +45,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `plot`、`wrdata`（`print` は、その前の解析の `.PRINT` の表に信号を出す。`meas` は `.MEASURE` として読む） | raw ファイルを [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読む。AC の結果は必ず `<base>_ac.csv` にある |
 
 プログラムはバッチでだけ動きます。表示するのは、動作点、DC スイープの要約、それぞれの解析の後の `.PRINT DC`、
-`.PRINT TRAN`、`.PRINT AC` の表、`.TF`、`.SENS`、`.NOISE`、`.FOUR` の結果、`.MEASURE` の測定です。`.PRINT AC` のない AC 解析では
+`.PRINT TRAN`、`.PRINT AC` の表、`.TF`、`.PZ`、`.SENS`、`.NOISE`、`.FOUR` の結果、`.MEASURE` の測定です。`.PRINT AC` のない AC 解析では
 何も表示しません。スイープの値は raw ファイルにあります。それぞれの解析が何を表示し、何を書くかは
 [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#プログラムが解析を選ぶ仕組み)にあります。
 
@@ -53,7 +53,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 ### 解析とディレクティブ
 
-- [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TF`、`.SENS`、`.TRAN`、`.AC`、
+- [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、
   `.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` のブロックの `op`、`dc`、`tran`、`ac` のコマンドで、
   順はプログラムのものです。
 - [ ] **`.MEASURE` は `TRAN`、`DC`、`AC` で、プログラムが読む形式だけです。** `TRIG`/`TARG`、`FIND ... AT`、
@@ -76,13 +76,12 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
   | 状態 | ディレクティブ |
   | --- | --- |
-  | 実行する | `.OP`、`.DC`、`.TF`、`.SENS`、`.TRAN`、`.AC`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
-  | 読むが使わない | `.PZ`、`.DISTO`、`.MC`、`.WCASE`、`.OPTIMIZE`、`.PORT` |
+  | 実行する | `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
+  | 読むが使わない | `.DISTO`、`.MC`、`.WCASE`、`.OPTIMIZE`、`.PORT` |
   | 無視する | 上の形式以外の `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
 
-  2 行目と 3 行目のものは、`.END` を除いて、警告で名指しします。`.PZ` と `.DISTO` は独自の形式、
-  `.PZ <ノード> <ノード> <電源> POL|ZER|PZ` と `.DISTO <rload> <inter> [<skew>]` で読みます。
-  `.pz 1 0 3 0 cur pol` や `.disto dec 10 1k 10k` のような ngspice の形式は、ここではエラーです。
+  2 行目と 3 行目のものは、`.END` を除いて、警告で名指しします。極・零点解析は、二端子対の `.pz 1 0 3 0 cur pol` と入力電源名を使う `.pz out 0 Vin pol` を受け付けます。
+  対応する RLC 回路の範囲はリファレンスマニュアルにあります。`.DISTO` は `.DISTO <rload> <inter> [<skew>]` の形式です。
 
 - [ ] **`.TEMP`。** 値が 1 つなら、ngspice と同じく `.OPTIONS TEMP` です。値を並べると（ngspice-47 は
   これを受け付けず、警告を出して 27 °C で実行します）、それぞれの値ですべての解析を実行し、SSF、WAV、

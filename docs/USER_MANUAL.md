@@ -275,6 +275,12 @@ normalized sensitivity come first, and a parameter without a row (its
 value is 0, or its device takes no step of it) is named in a line that
 begins `Not computed`.
 
+For a voltage transfer, `.PZ in 0 out 0 VOL PZ` prints its DC gain,
+poles and zeros. `CUR` drives a unit current into the positive input
+terminal. Use `POL` or `ZER` to request just the poles or just the zeros.
+A series 1 kΩ resistor driving a 1 µF capacitor to ground has one pole
+at −1000 s⁻¹ and DC gain 1 at the capacitor. Resistors, independent sources, linear controlled sources and up to two capacitors or inductors are supported.
+
 An AC sensitivity sweep uses the sources’ AC excitations. For example,
 `.sens v(out) ac lin 3 100 300` prints derivatives at 100, 200 and 300 Hz.
 The columns `dRe/dP` and `dIm/dP` are the real and imaginary parts of the
@@ -283,8 +289,8 @@ For sources, `DC` varies the bias, `ACMAG` varies the AC amplitude and
 `ACPHASE` varies the phase in degrees. Inside a `.control` block, write
 `sens` with the same arguments.
 The other analyses in the library
-(pole-zero, distortion, S-parameters, Monte Carlo,
-worst case, optimization) are not run by the program. `.PZ`, `.DISTO`,
+(distortion, S-parameters, Monte Carlo,
+worst case, optimization) are not run by the program. `.DISTO`,
 `.PORT`, `.MC` (or `.MONTECARLO`), `.WCASE` and `.OPTIMIZE` are read and
 not run, each named once in a warning.
 `.MEASURE TRAN <name> <measure>` (or `.MEAS`) measures the waveforms of the

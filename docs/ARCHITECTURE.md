@@ -533,7 +533,7 @@ its own solver. The inputs are the sources written with `AC`
 | Noise | `NoiseSolver`, adjoint method over `get_noise_sources`, at the frequencies of the AC sweep (`solvers::ac_frequency_points`) | yes, `.NOISE`: the input-referred noise over the gain from the input source (`NoiseSolver::solve` with the source's name), the totals by `solvers::integrated_noise` |
 | Sensitivity | `SensitivityAnalyzer`: for each parameter a device exposes (`set_parameter`) and each independent source's value, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) excited by the derivative of that device's part of the equations (`DCSolver::device_residual`, by a difference) | yes, `.SENS`: `SensitivityAnalyzer::analyze()`, at the operating point it solves |
 | Transfer function | `TransferFunctionSolver`, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) with 1 at the input, then 1 A into the output | yes |
-| Pole-zero | `PoleZeroSolver`, a placeholder | no; `.PZ` is parsed |
+| Pole-zero | `PoleZeroSolver` solves the small-signal transfer polynomials for up to two capacitors or inductors | `.PZ` |
 | Distortion | `DistortionSolver`, ratios of small-signal magnitudes | no; `.DISTO` is parsed |
 | S-parameters | `SParameterSolver`, with `TouchstoneWriter` | no; `.PORT` is parsed |
 | Parameter sweep (`.STEP`) | `ParameterSweepExecutor`, which parses the netlist again per point | yes, the first `.STEP` line, by parsing the netlist again in `main.cpp` |

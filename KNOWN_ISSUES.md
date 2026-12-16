@@ -204,15 +204,18 @@ document also lists differences not decided there.
   bias is −0.69428 V/V. Separate ngspice-47 AC runs at 0.6399 and 0.6401 V
   confirm this derivative. Its `sens` command reports zero for this bias
   derivative (checked 2026-12-17).
-- **`.MC` (also `.MONTECARLO`), `.PZ`, `.DISTO`, `.PORT`, `.WCASE` and
+- **`.MC` (also `.MONTECARLO`), `.DISTO`, `.PORT`, `.WCASE` and
   `.OPTIMIZE` are read but not run, each named in a warning;
   `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` are printed, `.SAVE` limits
   the output files, and `.STEP` runs the first `.STEP` line only (a
   second is named in a warning).** `.TITLE` and unknown
-  directives are ignored with a warning. `.PZ` and `.DISTO` are read in
-  forms of their own: ngspice's `.pz in 0 out 0 vol pz` and
-  `.disto dec 10 1k 10k` are parse errors here (run on 2026-12-06 at
-  `60c52d5`).
+  directives are ignored with a warning. The ngspice form
+  `.disto dec 10 1k 10k` is a parse error here.
+- **Pole-zero analysis has a device and order limit.** Resistors, independent sources, linear controlled sources and up to two capacitors or inductors are supported.
+  The CLI accepts two-port and named-source requests and identifies unsupported
+  circuits. With two 1 kΩ resistors between the input, output and a fixed
+  bias, the gain is 0.5 and the pole is −4000 s⁻¹ for 0.5 µF at the output.
+  The two-port result agrees with ngspice-47 (2026-12-17).
 - **`.MEASURE` is evaluated in part of its forms.** `DERIV`
   (which ngspice-45.2 and ngspice-47 reject too, and which a person
   decided on 2026-12-06 to leave so) and
