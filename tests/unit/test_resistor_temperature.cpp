@@ -46,3 +46,19 @@ TEST(ResistorTemperature, ValueSetByNameIsTheValueAtTnom) {
     EXPECT_NEAR(r.resistance(), 3500.0, 1e-9);
     EXPECT_NEAR(*r.get_parameter("R"), 2000.0, 1e-12);
 }
+
+// At 77 C relative to TNOM = 60 C, R = 1k * (1 + .01 * 17 + .0001 * 17^2).
+TEST(ResistorTemperature, GlobalTnomSetsTheReferenceForBothCoefficients) {
+    EXPECT_NEAR(source_current(".options temp=77 tnom=60\n"), 1.0 / 1198.9, 1e-12);
+    EXPECT_NEAR(source_current(".options temp=60 tnom=60\n"), 1.0 / 1000.0, 1e-12);
+}
+
+TEST(ResistorTemperature, ChangingCoefficientsKeepsTheParsedTnom) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string("t\nR1 a 0 1k\n.options tnom=60\n.end\n");
+    const auto r = std::dynamic_pointer_cast<devices::Resistor>(parsed.circuit->get_device("R1"));
+    ASSERT_NE(r, nullptr);
+    r->set_temperature_coefficients(0.01, 0.0);
+    r->set_temperature(350.15);
+    EXPECT_NEAR(r->resistance(), 1170.0, 1e-9);
+}

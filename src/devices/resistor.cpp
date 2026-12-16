@@ -150,6 +150,11 @@ std::vector<NoiseSource> Resistor::get_noise_sources(const DenseVector& dc_solut
 
 // ========== Sensitivity Analysis: Parameter Access ==========
 
+void Resistor::set_temperature_coefficients(Real tc1, Real tc2, Real tnom_kelvin) {
+    tnom_ = tnom_kelvin;
+    set_temperature_coefficients(tc1, tc2);
+}
+
 void Resistor::set_temperature_coefficients(Real tc1, Real tc2) {
     tc1_ = tc1;
     tc2_ = tc2;

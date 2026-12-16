@@ -1931,6 +1931,11 @@ struct ParseState {
     SimulationConfig* config = nullptr;  // NEW: Simulation configuration
     std::size_t line_number = 1;
 
+    // The reference temperature for elements with no model card of their own.
+    Real default_tnom_kelvin() const {
+        return core::celsius_to_kelvin(config->nominal_temperature_celsius.value_or(27.0));
+    }
+
     // Subcircuit parsing state
     std::optional<circuit::SubcircuitDefinition> current_subcircuit;
     bool inside_subcircuit = false;
@@ -1941,7 +1946,7 @@ struct ParseState {
     std::vector<std::pair<std::string, std::size_t>> deferred_elements;
     bool resolving_deferred = false;
     // The .MODEL cards whose name is a type keyword of an element line (NPN,
-    // NMOS, NMF, ...), in upper case (read_keyword_named_cards)
+    // NMOS, NMF, ...), in upper case (read_model_context)
     std::set<std::string> keyword_named_cards;
     std::set<std::string> warned_directives;  // each named in one warning
     std::set<std::string> warned_card_names;  // "<what>: <name>", each in one warning
@@ -2225,7 +2230,7 @@ static void parse_options_directive(const std::vector<std::string>& tokens, Pars
     //   Error estimation: error_est=physical|predictor_corrector|combined
     //   Tolerances: trtol, chgtol, abstol, reltol, vntol, lte_abstol, lte_reltol
     //   Iteration limits: itl1, itl2, itl4
-    //   Numerical stability: gmin, temp
+    //   Numerical stability and temperatures: gmin, temp, tnom
     //   Integration parameters: maxord (1-6)
     //   Source Stepping: source_stepping, source_steps, source_start
     //   Gmin Stepping: gmin_stepping, gmin_steps, gmin_start, gmin_end
@@ -2369,6 +2374,11 @@ static void parse_options_directive(const std::vector<std::string>& tokens, Pars
             if (auto v = safe_stod(opt_value, "gmin")) {
                 state.config->gmin = *v;
                 spdlog::debug("Set GMIN (minimum conductance)={}", *v);
+            }
+        } else if (opt_name == "tnom") {
+            // read_model_context reads the top-level option before creating any device.
+            if (state.inside_subcircuit) {
+                spdlog::warn("Line {}: .OPTIONS TNOM inside a .SUBCKT is ignored", state.line_number);
             }
         } else if (opt_name == "temp") {
             // Temperature in Celsius, convert to Kelvin
@@ -4176,6 +4186,13 @@ static void parse_model_directive(const std::vector<std::string>& tokens, ParseS
         }
     }
 
+    // The model parameters are in netlist units here. Only semiconductor
+    // cards inherit TNOM. Bridge cards have their own parameter sets.
+    if (state.config->nominal_temperature_celsius &&
+        device_type != DeviceType::ADC_BRIDGE && device_type != DeviceType::DAC_BRIDGE) {
+        params.try_emplace("tnom", *state.config->nominal_temperature_celsius);
+    }
+
     // Store model definition
     ModelDefinition model;
     model.name = model_name;
@@ -4313,9 +4330,9 @@ static void parse_resistor_device(const std::vector<std::string>& tokens, const 
     }
 
     state.circuit->add_resistor(dev_name, np, nn, value);
-    if (tc1 != 0.0 || tc2 != 0.0) {
+    if (tc1 != 0.0 || tc2 != 0.0 || state.config->nominal_temperature_celsius) {
         if (auto* r = dynamic_cast<devices::Resistor*>(state.circuit->get_device(dev_name).get())) {
-            r->set_temperature_coefficients(tc1, tc2);
+            r->set_temperature_coefficients(tc1, tc2, state.default_tnom_kelvin());
         }
     }
     spdlog::debug("Added resistor: {} {} {} {}Ω", dev_name, np, nn, value);
@@ -4805,7 +4822,7 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     Real fc = 0.5;   // the depletion capacitance is a straight line from FC VJ on
     Real xti = 3.0;  // IS(T): the exponent of T/TNOM
     Real eg = 1.11;  // IS(T): the energy gap [eV]
-    Real tnom = 300.15;  // the temperature of the card's values [K], 27 C
+    Real tnom = state.default_tnom_kelvin();
     Real kf = 0.0;   // flicker noise KF |Id|^AF / f
     Real af = 1.0;
 
@@ -4934,7 +4951,7 @@ static void parse_scr_device(const std::vector<std::string>& tokens, const std::
     Real ron = 0.1;     // On-state resistance [Ω] (0.01-1Ω typical)
     Real vtm = 1.5;     // On-state voltage drop [V] (1-2V typical)
     Real dv_dt = 10.0;  // dv/dt rating [V/μs] (optional, future use)
-    Real tnom = 300.15; // Nominal temperature [K] (27°C)
+    Real tnom = state.default_tnom_kelvin();
 
     // Check if tokens[4] is a model reference
     size_t param_start = 4;
@@ -5039,7 +5056,7 @@ static void parse_triac_device(const std::vector<std::string>& tokens, const std
     Real ron = 0.1;      // On-state resistance [Ω] (0.01-1Ω typical)
     Real vtm = 1.5;      // On-state voltage drop [V] (1-2V typical)
     Real dv_dt = 10.0;   // dv/dt rating [V/μs] (optional, for snubber circuit design)
-    Real tnom = 300.15;  // Nominal temperature [K] (27°C)
+    Real tnom = state.default_tnom_kelvin();
 
     // Check if tokens[4] is a model reference
     size_t param_start = 4;
@@ -5247,7 +5264,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
     Real kf = 0.0;           // Flicker noise coefficient
     Real af = 1.0;           // Flicker noise current exponent
     Real ef = 1.0;           // Flicker noise frequency exponent
-    Real tnom = 300.15;      // Nominal temperature [K] (27°C)
+    Real tnom = state.default_tnom_kelvin();
 
     // Determine channel type: NMF (n-channel) or PMF (p-channel)
     std::string mesfet_type;  // Will be set to "NMF" or "PMF"
@@ -5421,6 +5438,7 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
     const ModelDefinition* found_model = keyword ? card_named_as_keyword(type_or_model, state)
                                                  : state.config->find_model(type_or_model);
     if (keyword && found_model == nullptr) {
+        params.tnom = state.default_tnom_kelvin();
         pnp = type_or_model == "PNP";
     } else {
         if (found_model == nullptr) {
@@ -5560,7 +5578,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     Real gamma_body = 0.0;   // Level 1: GAMMA of the card, the body effect
     Real phi = 0.6;          // Level 1: PHI
     Real lambda = 0.0;       // Level 1: LAMBDA
-    Real level1_tnom = core::celsius_to_kelvin(27.0);
+    Real level1_tnom = state.default_tnom_kelvin();
     std::optional<Real> level1_tox;  // Level 1: TOX of the card
     Real mult_i = 1.0;   // BSIM4 variability multiplier for current
     Real mult_q = 1.0;   // BSIM4 variability multiplier for charge
@@ -6824,6 +6842,59 @@ static std::string map_node_voltages(
     const std::string& expression, const std::function<std::string(const std::string&)>& map_node,
     const std::function<std::string(const std::string&)>& map_name);
 
+// Read the model names that double as element keywords, and the global
+// nominal temperature, before any element is built. An option after the
+// element or its card applies just as one before them does (ngspice-47).
+static void read_model_context(const std::string& content, ParseState& state) {
+    static const std::set<std::string> kKeywords = {"NPN", "PNP", "NMOS", "PMOS", "NMF", "PMF"};
+    std::istringstream input(content);
+    std::string line;
+    std::getline(input, line);  // the title
+    bool inside_subcircuit = false;
+    std::size_t line_number = 1;
+    while (std::getline(input, line)) {
+        ++line_number;
+        const auto statement = util::ltrim_view(std::string_view(line).substr(0, line.find(';')));
+        if (statement.empty() || statement.front() != '.') {
+            continue;
+        }
+        const auto directive = statement.substr(0, statement.find_first_of(" \t\v\f\r"));
+        if (util::equals_icase(directive, ".MODEL")) {
+            const auto rest = util::ltrim_view(statement.substr(directive.size()));
+            const auto name = util::to_upper_copy(rest.substr(0, rest.find_first_of(" \t\v\f\r")));
+            if (kKeywords.count(name)) {
+                state.keyword_named_cards.insert(name);
+            }
+        } else if (util::equals_icase(directive, ".SUBCKT")) {
+            inside_subcircuit = true;
+        } else if (util::equals_icase(directive, ".ENDS")) {
+            inside_subcircuit = false;
+        } else if (!inside_subcircuit && (util::equals_icase(directive, ".OPTION") ||
+                                         util::equals_icase(directive, ".OPTIONS"))) {
+            const auto tokens = util::split_netlist_line(statement);
+            for (std::size_t i = 1; i < tokens.size(); ++i) {
+                const auto eq = tokens[i].find('=');
+                if (eq == std::string::npos || !util::equals_icase(tokens[i].substr(0, eq), "tnom")) {
+                    continue;
+                }
+                const auto value = tokens[i].substr(eq + 1);
+                // Brace expressions see the same global parameters and functions as elements.
+                state.line_number = line_number;
+                const auto celsius = value.starts_with('{')
+                    ? std::optional<Real>(read_element_value(value, state)) : safe_stod(value, "tnom");
+                if (celsius) {
+                    if (!std::isfinite(*celsius) || core::celsius_to_kelvin(*celsius) <= 0.0) {
+                        throw ParseError(".OPTIONS TNOM must be finite and above absolute zero", line_number);
+                    }
+                    state.config->nominal_temperature_celsius = *celsius;
+                    break;  // ngspice-47 takes the first valid TNOM on this line.
+                }
+            }
+        }
+    }
+    state.line_number = 1;
+}
+
 // The current probes of the netlist (SimulationConfig::current_probes). A B
 // expression reads the current of an element as I(name): directly for a
 // voltage source, an E or H source and a voltage-form B source, whose
@@ -6834,26 +6905,6 @@ static std::string map_node_voltages(
 // each scope: an I(name) in a .SUBCKT names an element of that body. A K
 // line has no terminal, and a name no element of the scope has gets none;
 // both are errors of CircuitGraph::resolve_controlled_source_references.
-// The .MODEL cards named as a type keyword, read before the elements so that
-// an element line knows that its NPN, NMOS or NMF may be a card further down
-// (card_named_as_keyword)
-static void read_keyword_named_cards(const std::string& content, ParseState& state) {
-    static const std::set<std::string> kKeywords = {"NPN", "PNP", "NMOS", "PMOS", "NMF", "PMF"};
-    std::istringstream input(content);
-    std::string line;
-    while (std::getline(input, line)) {
-        std::istringstream words(line);
-        std::string directive, name;
-        if (!(words >> directive >> name) || util::to_upper_copy(directive) != ".MODEL") {
-            continue;
-        }
-        name = util::to_upper_copy(name);
-        if (kKeywords.count(name)) {
-            state.keyword_named_cards.insert(name);
-        }
-    }
-}
-
 static void read_current_probes(const std::string& content, SimulationConfig& config) {
     struct Scope {
         std::map<std::string, char> letters;  // each element, in upper case, with its letter
@@ -7441,7 +7492,7 @@ private:
         }
 
         read_current_probes(preprocessed_content, config);
-        read_keyword_named_cards(preprocessed_content, state);
+        read_model_context(preprocessed_content, state);
 
         pegtl::memory_input input(preprocessed_content, "netlist");
 

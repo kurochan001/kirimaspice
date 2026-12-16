@@ -57,8 +57,9 @@ public:
 
     /// The first- and second-order temperature coefficients of SPICE's
     /// resistor: R(T) = R (1 + TC1 (T - TNOM) + TC2 (T - TNOM)^2), with R the
-    /// value at TNOM (27 C)
+    /// value at TNOM (27 C by default)
     void set_temperature_coefficients(Real tc1, Real tc2);
+    void set_temperature_coefficients(Real tc1, Real tc2, Real tnom_kelvin);
     /// The resistance at temp_K (kelvin), from the value at TNOM
     void set_temperature(Real temp_K);
 

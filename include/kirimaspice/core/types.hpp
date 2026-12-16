@@ -982,6 +982,9 @@ struct SimulationConfig {
         std::string file_path = ""; ///< Empty = disabled
         bool noise_detail = false;  ///< Enable detailed noise contribution logs
     } logging;
+
+    /// .OPTIONS TNOM in netlist units, the reference for models with no TNOM.
+    std::optional<Real> nominal_temperature_celsius;
 };
 
 /// Solver convergence status

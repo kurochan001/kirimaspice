@@ -12,6 +12,7 @@
 #include <string>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/devices/diode.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
@@ -121,4 +122,54 @@ TEST(NetlistTemperatures, SicThresholdFollowsKt1AndKt2) {
             drain_current("M1 d g 0 m\n" + card + "{t}", "", sign * 1.0, sign * 4.0, 127.0);
         EXPECT_NEAR(-sign * i_vd, 1e-3 * ((4.0 - 1.6) * 1.0 - 0.5), 1e-9) << type;
     }
+}
+
+// At TEMP = TNOM = 60 C the diode uses its specified IS at the applied
+// 0.6 V. ngspice-47 gives -11.9288 uA through the source; a 27 C card at
+// the same operating temperature gives -1.14463 mA.
+TEST(NetlistTemperatures, GlobalTnomAppliesInEitherOrderAndTheCardWins) {
+    const std::string card = ".model md D(IS=1e-14 N=1{t})\n";
+    const std::string diode = "D1 d 0 md\n";
+    for (const auto& deck : {".options tnom=60\n" + card + diode,
+                             card + diode + ".option TnOm = 60\n",
+                             diode + card + ".options tnom=27\n.options tnom={ref}\n.param ref=60\n",
+                             card + diode + ".option tnom=60 tnom=27\n"}) {
+        EXPECT_NEAR(drain_current(deck, "", 0.6, 0.0, 60), -11.9288e-6, 2e-10) << deck;
+        EXPECT_NEAR(drain_current(deck, " tnom=27", 0.6, 0.0, 60), -1.14463e-3, 2e-8) << deck;
+    }
+}
+
+TEST(NetlistTemperatures, GlobalTnomReachesLocalModelsAndCardlessElements) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(
+        "tnom\n.model md d(tnom=15)\n"
+        ".subckt pair a b\n.model md d\nDlocal a 0 md\nDbare b 0\n.ends\n"
+        "X1 a b pair\nDglobal c 0 md\nS1 a 0 b tnom=40\nY1 a 0 b\n"
+        ".model bridge adc_bridge\n.options tnom=60\n.end\n");
+    parsed.circuit->expand_all_subcircuits();
+    for (const auto& [name, kelvin] : {
+             std::pair{"X1.Dlocal", 333.15}, {"X1.Dbare", 333.15}, {"Dglobal", 288.15}}) {
+        const auto diode = std::dynamic_pointer_cast<devices::Diode>(parsed.circuit->get_device(name));
+        ASSERT_NE(diode, nullptr) << name;
+        EXPECT_DOUBLE_EQ(diode->get_tnom(), kelvin) << name;
+    }
+    for (const auto& [name, kelvin] : {std::pair{"S1", 313.15}, {"Y1", 333.15}}) {
+        const auto dev = parsed.circuit->get_device(name);
+        ASSERT_NE(dev, nullptr) << name;
+        EXPECT_EQ(dev->get_parameter("tnom"), kelvin) << name;
+    }
+    ASSERT_NE(parsed.config.find_model("bridge"), nullptr);
+    EXPECT_FALSE(parsed.config.find_model("bridge")->params.contains("tnom"));
+}
+
+TEST(NetlistTemperatures, TnomLeavesTheOperatingTemperatureIndependent) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(
+        ".options tnom=90\nR1 a 0 1k\n* .options tnom=90\n"
+        ".options tnom=40 ; tnom=90\n.if (0)\n.options tnom=90\n.endif\n"
+        ".options tnom=nonsense\n.end\n");
+    EXPECT_EQ(parsed.config.nominal_temperature_celsius, 40);
+    EXPECT_DOUBLE_EQ(parsed.config.temperature, 300.15);
+    EXPECT_FALSE(parsed.config.temperature_explicitly_set);
+    EXPECT_THROW(parser.parse_string("t\n.options tnom=-273.15\n.end\n"), parser::ParseError);
 }
