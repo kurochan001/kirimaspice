@@ -32,7 +32,6 @@
 namespace kirimaspice::devices {
 namespace {
 
-constexpr Real kBoltz = 1.380649e-23;      // J/K
 constexpr Real qElectron = 1.602176634e-19;  // C
 constexpr Real eps0 = 8.8541878128e-12;    // F/m
 constexpr Real EPSILON_OX = 3.9 * 8.8541878128e-12;  // SiO2 permittivity [F/m]
@@ -222,7 +221,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     const auto& p = params_;  // nominal material parameters; Vtm and Vth use operating T
     if (!p.uses_terminal_charges()) return {};
 
-    const Real vt = kBoltz * temperature / qElectron;
+    const Real vt = bsim4_thermal_voltage(temperature);
     const Real leff = p.get_leff();
     const Real length = p.l + p.xl - 2.0 * (std::isnan(p.dlc) ? p.lint : p.dlc);
     const Real width = p.w / p.nf + p.xw - 2.0 * (std::isnan(p.dwc) ? p.wint : p.dwc);
@@ -238,8 +237,8 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
                      rolloff * (p.vbi - p.phi) + p.k3 * p.toxe * p.phi / (p.get_weff() + p.w0) +
                      p.k1ox * p.sqrtPhi * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) +
                      (p.kt1 + p.kt1l / leff) * (temperature / p.tnom - 1.0);
-    const Real debye = std::sqrt(p.epssub * kBoltz * p.tnom /
-                                 (qElectron * qElectron * p.ndep * 1e6)) / 3.0;
+    const Real debye = std::sqrt(p.epssub * bsim4_thermal_voltage(p.tnom) /
+                                 (qElectron * p.ndep * 1e6)) / 3.0;
     const Real acde = p.acde * std::pow(p.ndep / 2e16, -0.25);
     const Real abulk_factor = 1.0 + std::pow(p.clc / length, p.cle);
     auto charge = [&](const BSIM4Terminals& v) -> BSIM4Terminals {
@@ -840,7 +839,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         n_debug_count_++;
     }
 
-    const Real Vtm = kBoltz * T / qElectron;
+    const Real Vtm = bsim4_thermal_voltage(T);
     compute_gate_overdrive(bias, th);
     const Real vgsteff = th.vgsteff;
 
@@ -1183,12 +1182,10 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
 // Vgsteff Smoothing Function
 void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4ThresholdState& th) const {
     // Physical constants (local definitions to avoid dependency on external headers)
-    const Real kb = 1.380649e-23;      // Boltzmann constant [J/K]
-    const Real q = 1.602176634e-19;    // Elementary charge [C]
     const Real pi = 3.14159265358979323846;  // Pi
     const Real eps0 = 8.854187817e-12; // Vacuum permittivity [F/m]
 
-    const Real Vtm = kb * th.temperature / q;
+    const Real Vtm = bsim4_thermal_voltage(th.temperature);
     const Real n = th.n;
 
     // Raw Vgst (can be negative in subthreshold region)
@@ -1205,7 +1202,7 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
     // cdep0: Depletion capacitance [F/m²]
     // Formula: cdep0 = sqrt(q * ε_sub * N_dep / (2 * φ))
     const Real epssub = params_.epsrsub * eps0;
-    const Real cdep0 = std::sqrt(q * epssub * params_.ndep * 1.0e6 / (2.0 * params_.phi));
+    const Real cdep0 = std::sqrt(qElectron * epssub * params_.ndep * 1.0e6 / (2.0 * params_.phi));
 
     // coxe: Oxide capacitance [F/m²]
     const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
@@ -1540,11 +1537,8 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
     // BSIM4 analytical drain current calculation
     // Reference: BSIM4.8.3 User's Manual, ngspice b4ld.c
 
-    // Physical constants
-    const Real k = 1.380649e-23;  // Boltzmann constant [J/K]
-    const Real q = 1.602176634e-19;  // Elementary charge [C]
     const Real T = th.temperature;  // Use temperature from ThresholdState
-    const Real Vt = k * T / q;  // Thermal voltage [V]
+    const Real Vt = bsim4_thermal_voltage(T);  // Thermal voltage [V]
 
     const Real vgsteff = th.vgsteff;
     const Real dVgsteff_dVg = th.dVgsteff_dVg;
@@ -1697,7 +1691,7 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
             // where Vgst2Vtm = Vgsteff + 2*Vt (effective gate overdrive + thermal correction)
             // This keeps T0 positive even in deep saturation!
             // Vgst2Vtm is already computed above (line ~1415), reuse it via th.vgst2vtm or recompute
-            const Real Vgst2Vtm_gche = vgsteff + 2.0 * (kBoltz * T / qElectron);
+            const Real Vgst2Vtm_gche = vgsteff + 2.0 * Vt;
             const Real T0_gche = 1.0 - 0.5 * abulk * vdseff / std::max(Vgst2Vtm_gche, 1e-9);
 
             // fgche1: Linear in Vgsteff (NOT quadratic!)
@@ -2524,7 +2518,7 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
 Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
                             Real& vth_out, Real& vdsat_out) const {
     const Real T = guard_positive(temperature, params_.tnom);
-    const Real Vt = kBoltz * T / qElectron;
+    const Real Vt = bsim4_thermal_voltage(T);
 
     const Real weff = guard_positive(params_.get_weff(), 1e-9);
     const Real leff = guard_positive(params_.get_leff(), 1e-9);

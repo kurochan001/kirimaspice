@@ -33,6 +33,12 @@
 
 namespace kirimaspice::devices {
 
+// BSIM4's thermal voltage [V] at a temperature in kelvin. The model's k/q
+// is measurable from the slope of its surface potential versus ln(NDEP).
+constexpr Real bsim4_thermal_voltage(Real kelvin) {
+    return 8.617087e-5 * kelvin;
+}
+
 /// BSIM4.8.3 model parameters
 /// Default values from BSIM4.8.3 User's Manual Table 7.1
 /// Total: ~300 parameters

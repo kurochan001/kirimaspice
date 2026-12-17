@@ -524,10 +524,7 @@ void MOSFET_BSIM4<P>::compute_effective_dimensions(Real& weff, Real& leff) const
 
 template<Polarity P>
 Real MOSFET_BSIM4<P>::compute_threshold_voltage(Real vds, Real vbs) const {
-    const Real kb = 1.380649e-23;
-    const Real q = 1.602176634e-19;
-    const Real T = temperature_;
-    const Real Vt = kb * T / q;
+    const Real Vt = bsim4_thermal_voltage(temperature_);
 
     const Real phi_s = 2.0 * Vt * 17.0;
 
@@ -563,7 +560,7 @@ Real MOSFET_BSIM4<P>::compute_threshold_voltage(Real vds, Real vbs) const {
         dvth_wpe = params_.k3 * (params_.w0 / weff - 1.0);
     }
 
-    Real delta_temp = T - params_.tnom;
+    Real delta_temp = temperature_ - params_.tnom;
     Real dvth_temp = params_.kt1 * delta_temp + params_.kt2 * vbs * delta_temp;
 
     Real vth = params_.vth0 + vth_body + dvth_sce + dvth_dibl + dvth_wpe + dvth_temp;
@@ -614,10 +611,7 @@ Real MOSFET_BSIM4<P>::compute_mobility(Real vgs, Real vth, Real /*weff*/, Real /
 
 template<Polarity P>
 Real MOSFET_BSIM4<P>::compute_drain_current(Real vgs, Real vds, Real /*vbs*/, Real vth) const {
-    const Real kb = 1.380649e-23;
-    const Real q = 1.602176634e-19;
-    const Real T = temperature_;
-    const Real Vt = kb * T / q;
+    const Real Vt = bsim4_thermal_voltage(temperature_);
 
     Real weff, leff;
     compute_effective_dimensions(weff, leff);
@@ -659,7 +653,7 @@ Real MOSFET_BSIM4<P>::compute_drain_current(Real vgs, Real vds, Real /*vbs*/, Re
     Real cox = epsilon_ox / params_.toxe;
     Real beta = mu_eff * cox * weff / leff;
 
-    Real delta_temp = T - params_.tnom;
+    Real delta_temp = temperature_ - params_.tnom;
     Real vsat_temp = params_.vsat - params_.at * delta_temp;
     if (vsat_temp < 0.0) vsat_temp = 0.0;
 

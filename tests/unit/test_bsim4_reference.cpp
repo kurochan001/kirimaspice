@@ -776,6 +776,32 @@ TEST(BSIM4AgainstNgspice, StrongBodyBias) {
     }
 }
 
+// ngspice-47 OP, VDS=0 and VGS=0.9 V in channel coordinates. Isolating
+// K1 makes the threshold sensitive to the nominal surface potential alone.
+TEST(BSIM4AgainstNgspice, BodyEffectAcrossNominalTemperatureAndDoping) {
+    struct Point { Real tnom_c, ndep, vbs, vth; };
+    const Point points[] = {
+        {0.0, 5e16, -0.5, 0.695375511119248},
+        {27.0, 1.7e17, -3.0, 1.338733783883039},
+        {75.0, 5e17, -1.0, 0.854929265978977},
+    };
+    for (const auto& p : points) {
+        for (const int sign : {1, -1}) {
+            auto model = devices::bsim4_params_from_model(
+                {{"toxe", 3e-9}, {"vth0", sign * 0.5}, {"u0", 0.067}, {"vsat", 8e4},
+                 {"tnom", p.tnom_c}, {"ndep", p.ndep}, {"k1", 0.8}, {"k2", 0.0},
+                 {"k3", 0.0}, {"dvt0", 0.0}, {"lpe0", 0.0}, {"lpeb", 0.0}}, "ch");
+            model.w = 1e-6;
+            model.l = 0.18e-6;
+            model.type = sign;
+            model.compute_derived_params(model.tnom);
+            devices::BSIM4Core core(model, sign < 0);
+            const auto op = core.evaluate(sign * 0.9, 0.0, 0.0, sign * p.vbs, model.tnom, 0.0);
+            EXPECT_NEAR(sign * op.vth, p.vth, 1e-10) << "TNOM=" << p.tnom_c << " type=" << sign;
+        }
+    }
+}
+
 // A TNOM other than 27 C: phi and Vbi take the intrinsic carrier density at
 // TNOM, 1.45e10 (TNOM / 300.15)^1.5 exp(Eg0(300.15) / (2 Vt(300.15)) -
 // Eg0(TNOM) / (2 Vt(TNOM))) cm^-3 (BSIM4 4.8.3 b4temp.c). ngspice-47, run
