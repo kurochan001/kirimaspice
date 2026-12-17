@@ -79,19 +79,31 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId bas
 
 template <BJTPolarity Pol>
 BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId intrinsic_base,
-              NodeId emitter, const BJTParams& p, std::optional<NodeId> base_contact)
+              NodeId emitter, const BJTParams& p, std::optional<NodeId> base_contact,
+              std::optional<NodeId> substrate)
     : BJT(id, name, collector, intrinsic_base, emitter, p.is, p.beta_f, p.nf, p.isc, p.beta_r,
           p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
           p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
           p.eg, p.tnom, p.fc) {
+    const auto s = substrate.value_or(NODE_GND);
+    const bool vertical = p.subs == 0 ? Pol == BJTPolarity::NPN : p.subs == 1;
+    // Preserve the three-terminal model when no substrate is requested.
+    // Its mirrored NPN/PNP currents have no extra terminal-to-ground GMIN.
+    if (substrate || p.cjs > 0.0 || p.subs != 0)
+        substrate_nodes_ = vertical ? std::pair{s, collector} : std::pair{intrinsic_base, s};
+    cjs_ = cjs_tnom_ = p.cjs;
+    vjs_ = vjs_tnom_ = p.vjs;
+    mjs_ = p.mjs;
     xtf_ = p.xtf;
     vtf_ = p.vtf;
     itf_ = p.itf;
     if (p.rbm_given && p.rbm >= 0.0) rbm_ = p.rbm;
     if (base_contact && rb_ > 0.0 && *base_contact != intrinsic_base) {
+        base_contact_ = base_contact;
         nodes_.push_back(*base_contact);
         if (p.xcjc >= 0.0 && p.xcjc <= 1.0) xcjc_ = p.xcjc;
     }
+    if (substrate) nodes_.push_back(*substrate);
 }
 
 template <BJTPolarity Pol>
@@ -120,6 +132,10 @@ void BJT<Pol>::set_temperature(Real temp_kelvin) {
 
     vje_ = core::junction_potential_at(vje_tnom_, temp_kelvin, tnom_);
     vjc_ = core::junction_potential_at(vjc_tnom_, temp_kelvin, tnom_);
+    if (cjs_tnom_ > 0.0) {
+        vjs_ = core::junction_potential_at(vjs_tnom_, temp_kelvin, tnom_);
+        cjs_ = core::depletion_capacitance_at(cjs_tnom_, vjs_tnom_, vjs_, mjs_, temp_kelvin, tnom_);
+    }
     cje_ = core::depletion_capacitance_at(cje_tnom_, vje_tnom_, vje_, mje_, temp_kelvin, tnom_);
     cjc_ = core::depletion_capacitance_at(cjc_tnom_, vjc_tnom_, vjc_, mjc_, temp_kelvin, tnom_);
 }
@@ -275,13 +291,10 @@ std::array<Real, 2> BJT<Pol>::junction_voltages(const DenseVector& v, bool groun
 }
 
 template <BJTPolarity Pol>
-Real BJT<Pol>::external_junction_voltage(const DenseVector& v, bool ground_at_zero) const {
-    if (ground_at_zero) {
-        return polarity * (core::accepted_node_voltage(v, nodes_[3]) -
-                           core::accepted_node_voltage(v, collector()));
-    }
-    return polarity * (core::safe_get_node_voltage(v, nodes_[3]) -
-                       core::safe_get_node_voltage(v, collector()));
+Real BJT<Pol>::branch_voltage(const DenseVector& v, bool ground_at_zero, NodeId p, NodeId n) {
+    if (ground_at_zero)
+        return polarity * (core::accepted_node_voltage(v, p) - core::accepted_node_voltage(v, n));
+    return polarity * (core::safe_get_node_voltage(v, p) - core::safe_get_node_voltage(v, n));
 }
 
 template <BJTPolarity Pol>
@@ -314,6 +327,10 @@ void BJT<Pol>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltag
 
     const int nc = index_of(nodes_[0]), nb = index_of(nodes_[1]), ne = index_of(nodes_[2]);
     stamp_jacobian(mna.G, e);
+    // ngspice-47 includes substrate GMIN in its DC and transient currents.
+    // Its clamped AC substrate current contains only the junction capacitance.
+    const auto [sp, sn] = substrate_nodes_;
+    if (sp != sn) stamp_admittance(mna.G, sp, sn, sp, sn, kGmin);
     if (nc >= 0) mna.b[nc] -= ic_eq;
     if (nb >= 0) mna.b[nb] -= ib_eq;
     if (ne >= 0) mna.b[ne] += ic_eq + ib_eq;
@@ -360,7 +377,13 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
     if (has_external_capacitance()) {
         const Real vbx = external_junction_voltage(node_voltages, false);
         const auto bx = external_depletion(vbx);
-        stamp(nodes_[3], collector(), h.qbx, h.ibx, bx.q, bx.c, vbx);
+        stamp(*base_contact_, collector(), h.qbx, h.ibx, bx.q, bx.c, vbx);
+    }
+    if (cjs_ > 0.0) {
+        const auto [p, n] = substrate_nodes_;
+        const Real vsub = branch_voltage(node_voltages, false, p, n);
+        const auto sub = substrate_depletion(vsub);
+        stamp(p, n, h.qsub, h.isub, sub.q, sub.c, vsub);
     }
 }
 
@@ -395,6 +418,10 @@ void BJT<Pol>::accept_solution(const DenseVector& node_voltages) {
     } else {
         h.qbx.initialize(0.0);
         h.ibx = 0.0;
+    }
+    if (cjs_ > 0.0) {
+        const auto [p, n] = substrate_nodes_;
+        accept(h.qsub, h.isub, substrate_depletion(branch_voltage(node_voltages, true, p, n)).q);
     }
     h.valid = true;
     cap_stamped_ = false;
@@ -432,7 +459,9 @@ Real BJT<Pol>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) c
     const Charges q = junction_charges(vbe, vbc);
     const Real qbx = has_external_capacitance()
         ? external_depletion(external_junction_voltage(node_voltages, true)).q : 0.0;
-    return (std::abs(q.qbe - start.qbe.latest()) + std::abs(q.qbc - start.qbc.latest()) +
+    const auto [p, n] = substrate_nodes_;
+    const Real qsub = cjs_ > 0.0 ? substrate_depletion(branch_voltage(node_voltages, true, p, n)).q : 0.0;
+    return (std::abs(qsub - start.qsub.latest()) + std::abs(q.qbe - start.qbe.latest()) + std::abs(q.qbc - start.qbc.latest()) +
             std::abs(qbx - start.qbx.latest())) / chgtol;
 }
 
@@ -447,9 +476,9 @@ std::vector<NoiseSource> BJT<Pol>::get_noise_sources(const DenseVector& dc_solut
     constexpr Real q = 1.602176634e-19;
     sources.push_back({name_ + "_shot_ic", nodes_[0], nodes_[2], 2.0 * q * std::abs(c.ic), true});
     sources.push_back({name_ + "_shot_ib", nodes_[1], nodes_[2], 2.0 * q * std::abs(c.ib), true});
-    if (nodes_.size() == 4) {
+    if (base_contact_) {
         const Real thermal = core::thermal_noise_current_sq(base_contact_conductance(c), 1.0, temp_);
-        sources.push_back({name_ + "_rb_thermal", nodes_[3], base(), thermal, true});
+        sources.push_back({name_ + "_rb_thermal", *base_contact_, base(), thermal, true});
     }
     if (kf_ > 0.0 && frequency > 0.0) {
         sources.push_back({name_ + "_flicker", nodes_[1], nodes_[2],

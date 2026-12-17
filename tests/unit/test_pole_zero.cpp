@@ -799,6 +799,27 @@ TEST(PoleZeroSolver, CollectorSenseVoltageUsesNoExtraPoleZeroStoragePort) {
     EXPECT_LT(std::abs(frequency_response(result, 1e8) / Complex(.01654292648, -.1161797871) - 1.0), 3e-5);
 }
 
+TEST(PoleZeroSolver, LateralSubstrateChargeDrivesTheBaseThroughItsContact) {
+    // ngspice-47 at three frequencies, with the base contact after the
+    // single substrate charge and a 1 kΩ load at the external base.
+    const auto result = pole_zero("Vs s 0 DC .25 AC 1\nRload out 0 1k\nQ1 0 out 0 s qm\n"
+        ".model qm PNP(IS=1e-16 CJS=20p VJS=.8 MJS=.4 SUBS=-1 RC=170 RB=170 FC=.25)\n"
+        ".options temp=65 reltol=1e-8\n.pz out 0 Vs pz");
+    ASSERT_TRUE(result.success) << result.error_message;
+    ASSERT_EQ(result.poles.size(), 1u);
+    ASSERT_EQ(result.zeros.size(), 1u);
+    EXPECT_NEAR(std::abs(result.zeros[0].value), 0.0, 1e-8);
+    // For H(s) = k s/(s+a), a = 2πf Im(H)/Re(H). This also checks the
+    // pole when the DC gain is zero and cannot normalize a root product.
+    for (const auto& [hz, gain] : std::array{
+             std::pair{1e6, Complex(.02484185349, .14358006729)},
+             std::pair{1e7, Complex(.64067801049, .37029681342)},
+             std::pair{1e8, Complex(.85185517459, .04923522448)}}) {
+        const Real pole = -2 * std::numbers::pi_v<Real> * hz * gain.imag() / gain.real();
+        EXPECT_LT(std::abs(result.poles[0].value / pole - 1.0), 4e-5);
+    }
+}
+
 TEST(PoleZeroSolver, CollectorBiasModulatesTransitChargeWithoutEarlyEffect) {
     // Independent ngspice-47 AC with no VAF, IKR or CJC. The collector
     // controls BE diffusion charge through VTF alone.

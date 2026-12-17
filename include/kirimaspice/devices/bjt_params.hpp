@@ -44,11 +44,14 @@ struct BJTParams {
     bool rbm_given = false; // The default RBM is RB. A card may explicitly set RBM to zero.
     Real xcjc = 1.0; // Fraction of CJC at the intrinsic base.
     Real xtf = 0.0, vtf = 0.0, itf = 0.0; // Forward transit-time modulation.
+    Real cjs = 0.0, vjs = 0.75, mjs = 0.0;
+    int subs = 0; // Omitted: vertical for NPN, lateral for PNP.
 };
 
 /// Set one parameter by its SPICE name in lower case (IS, BF, NF, BR, NR,
 /// VAF or VA, VAR or VB, IKF or IK, IKR, RB, RBM, IRB, RE, RC, ISE, NE, ISC, NC,
-/// CJE, VJE or PE, MJE or ME, CJC, VJC or PC, MJC or MC, XCJC, FC, TF, XTF, VTF, ITF, TR, KF, AF,
+/// CJE, VJE or PE, MJE or ME, CJC, VJC or PC, MJC or MC, XCJC, CJS or CCS,
+/// VJS or PS, MJS or MS, SUBS, FC, TF, XTF, VTF, ITF, TR, KF, AF,
 /// FF, XTI, XTB, EG and TNOM in degrees Celsius; N for NF on an element line)
 /// and say whether the name is one. The model card and the element line both
 /// set the parameters here, the element line last.

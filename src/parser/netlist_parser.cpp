@@ -5455,17 +5455,26 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
     }
 }
 
+// A fourth node precedes the model. Use the same decision when mapping
+// the pins of a subcircuit and when constructing the device.
+static std::size_t bjt_model_index(const std::vector<std::string>& tokens, const SimulationConfig& config) {
+    if (tokens.size() < 6 || tokens[5].find('=') != std::string::npos) return 4;
+    const std::string candidate = util::to_upper_copy(tokens[5]);
+    return candidate == "NPN" || candidate == "PNP" || config.find_model(candidate) ? 5 : 4;
+}
+
 static void parse_bjt_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
-    // BJT: Q<name> <collector> <base> <emitter> <type_or_model> [is=<value>] [bf=<value>] [n=<value>]
+    // BJT: Q<name> <collector> <base> <emitter> [substrate] <type_or_model> [is=<value>] [bf=<value>] [n=<value>]
     // type: NPN or PNP, or model_name (e.g., 2N3904)
     if (tokens.size() < 5) {
-        throw ParseError("Invalid BJT syntax: Q<name> <collector> <base> <emitter> <NPN|PNP|model> [parameters]", state.line_number);
+        throw ParseError("Invalid BJT syntax: Q<name> <collector> <base> <emitter> [substrate] <NPN|PNP|model> [parameters]", state.line_number);
     }
     std::string collector = tokens[1];
     std::string base = tokens[2];
     std::string emitter = tokens[3];
-    std::string type_or_model = tokens[4];
-    std::transform(type_or_model.begin(), type_or_model.end(), type_or_model.begin(), ::toupper);
+    const auto model_index = bjt_model_index(tokens, *state.config);
+    const auto substrate = model_index == 5 ? std::optional(tokens[4]) : std::nullopt;
+    const std::string type_or_model = util::to_upper_copy(tokens[model_index]);
 
     // Check if it's a model reference
     // The card's parameters, then the element line's (set_bjt_parameter)
@@ -5494,7 +5503,7 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
         warn_unused_card_names(state, "BJT model " + type_or_model, unused);
     }
 
-    for (size_t i = 5; i < tokens.size(); ++i) {
+    for (size_t i = model_index + 1; i < tokens.size(); ++i) {
         std::string param = tokens[i];
         std::transform(param.begin(), param.end(), param.begin(), ::tolower);
         const size_t eq_pos = param.find('=');
@@ -5513,7 +5522,7 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
     }
     warn_negative_series_resistances(state, "BJT model " + type_or_model,
                                      {{"RB", params.rb}, {"RBM", params.rbm}, {"RE", params.re}, {"RC", params.rc}});
-    state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params);
+    state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params, substrate);
     spdlog::debug("Added BJT_{}: {} C={} B={} E={} Is={:.3e}A BF={:.1f} VAF={:.3g} IKF={:.3g}",
                   pnp ? "PNP" : "NPN", dev_name, collector, base, emitter, params.is,
                   params.beta_f, params.vaf, params.ikf);
@@ -7299,7 +7308,10 @@ static std::vector<std::string> rename_body_line(
         case 'K':
             names(1, 2);
             break;
-        case 'Q': case 'Z': case 'S': case 'Y': case 'J':
+        case 'Q':
+            nodes(1, bjt_model_index(tokens, config) - 1);
+            break;
+        case 'Z': case 'S': case 'Y': case 'J':
             nodes(1, 3);
             break;
         case 'M':

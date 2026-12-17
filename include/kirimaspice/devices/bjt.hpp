@@ -33,7 +33,7 @@ enum class BJTPolarity { NPN, PNP };
 /// resistance from the intrinsic bias in DC, transient, AC, noise and PZ.
 /// XCJC splits collector depletion capacitance between these base nodes.
 /// XTF, VTF and ITF modulate forward diffusion charge. The substrate
-/// junction and excess phase (PTF) remain open.
+/// stores depletion charge at the internal collector (vertical) or base (lateral).
 template <BJTPolarity Pol>
 class BJT : public Device {
 public:
@@ -50,7 +50,8 @@ public:
         Real eg = 1.11, Real tnom = 300.15, Real fc = 0.5);
 
     BJT(DeviceId id, const std::string& name, NodeId collector, NodeId intrinsic_base,
-        NodeId emitter, const BJTParams& params, std::optional<NodeId> base_contact = std::nullopt);
+        NodeId emitter, const BJTParams& params, std::optional<NodeId> base_contact = std::nullopt,
+        std::optional<NodeId> substrate = std::nullopt);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
     NodeId collector() const { return nodes_[0]; }
@@ -79,7 +80,11 @@ public:
         stamp_c(base(), emitter(), caps.cbe);
         stamp_c(base(), collector(), caps.cbc);
         if (has_external_capacitance()) {
-            stamp_c(nodes_[3], collector(), external_depletion(external_junction_voltage(bias, false)).c);
+            stamp_c(*base_contact_, collector(), external_depletion(external_junction_voltage(bias, false)).c);
+        }
+        if (cjs_ > 0.0) {
+            const auto [p, n] = substrate_nodes_;
+            stamp_c(p, n, substrate_depletion(branch_voltage(bias, false, p, n)).c);
         }
         return charge.dqbe_dvbc;
     }
@@ -96,7 +101,7 @@ public:
 
     bool is_linear() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }
-    bool is_dynamic() const override { return cje_ > 0.0 || cjc_ > 0.0 || tf_ > 0.0 || tr_ > 0.0; }
+    bool is_dynamic() const override { return cje_ > 0.0 || cjc_ > 0.0 || cjs_ > 0.0 || tf_ > 0.0 || tr_ > 0.0; }
 
     void accept_solution(const DenseVector& node_voltages) override;
     Checkpoint checkpoint() override {
@@ -108,7 +113,7 @@ public:
     void save_state() override;
     void restore_state() override;
     void reset_state() override;
-    Real get_charge() const override { return history_.qbe.latest() + history_.qbc.latest() + history_.qbx.latest(); }
+    Real get_charge() const override { return history_.qbe.latest() + history_.qbc.latest() + history_.qbx.latest() + history_.qsub.latest(); }
     Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
 
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
@@ -212,8 +217,8 @@ private:
         add(ne, nb, -(d.dic_dvbe + d.dic_dvbc + d.dib_dvbe + d.dib_dvbc));
         add(ne, ne, d.dic_dvbe + d.dib_dvbe);
         add(ne, nc, d.dic_dvbc + d.dib_dvbc);
-        if (nodes_.size() == 4) {
-            const auto contact = nodes_[3];
+        if (base_contact_) {
+            const auto contact = *base_contact_;
             const Real gx = base_contact_conductance(point.currents);
             add(nb, nb, gx);
             add(nb, contact, -gx);
@@ -238,12 +243,23 @@ private:
     std::array<Real, 2> junction_voltages(const DenseVector& v, bool ground_at_zero) const;
 
     bool has_external_capacitance() const { return xcjc_ < 1.0 && cjc_ > 0.0; }
-    Real external_junction_voltage(const DenseVector& v, bool ground_at_zero) const;
+    static Real branch_voltage(const DenseVector& v, bool ground_at_zero, NodeId p, NodeId n);
+    Real external_junction_voltage(const DenseVector& v, bool ground_at_zero) const {
+        return branch_voltage(v, ground_at_zero, *base_contact_, collector());
+    }
+    core::Depletion substrate_depletion(Real voltage) const {
+        // The substrate junction continues linearly from zero forward bias.
+        return core::depletion(voltage, cjs_, vjs_, mjs_, 0.0);
+    }
     core::Depletion external_depletion(Real vbx) const {
         return core::depletion(vbx, (1.0 - xcjc_) * cjc_, vjc_, mjc_, fc_);
     }
 
-    std::vector<NodeId> nodes_;  // collector, intrinsic base, emitter, optional external base
+    std::vector<NodeId> nodes_;  // intrinsic C/B/E, then optional contact and substrate
+    std::optional<NodeId> base_contact_;
+    std::pair<NodeId, NodeId> substrate_nodes_{NODE_GND, NODE_GND};
+    Real cjs_ = 0.0, vjs_ = .75, mjs_ = 0.0;
+    Real cjs_tnom_ = 0.0, vjs_tnom_ = .75;
 
     // Parameters (at the present temperature; _tnom at TNOM)
     Real is_, beta_f_, nf_, isc_, beta_r_, nr_, vaf_, var_, ikf_, ikr_;
@@ -267,8 +283,8 @@ private:
     // Integrate each physical charge using the unit-capacitance companion.
     // Its samples are Q, and its accepted derivative is the junction current.
     struct History {
-        device_utils::MultistepHistory qbe, qbc, qbx;
-        Real ibe = 0.0, ibc = 0.0, ibx = 0.0;
+        device_utils::MultistepHistory qbe, qbc, qbx, qsub;
+        Real ibe = 0.0, ibc = 0.0, ibx = 0.0, isub = 0.0;
         bool valid = false;
     };
     History history_;

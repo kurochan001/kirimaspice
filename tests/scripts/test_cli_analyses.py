@@ -658,6 +658,62 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(ib / emitter, -1, delta=3e-5)
                 self.assertLess(abs(ic), 1e-15)
 
+    def test_bipolar_substrate_capacitance_reaches_the_intrinsic_terminal(self):
+        # ngspice-47, with the substrate driven in AC. A nested subcircuit
+        # makes the fourth pin distinct from a new unconnected local node.
+        for model, temp, bias, params, load, capacitance in (
+                ("NPN", 27, .4, "", "Vc", 2.4e-11),
+                ("PNP", 65, -.4, "", "Vb", 1.743689674e-11),
+                ("PNP", 27, -.4, "SUBS=1", "Vc", 2.4e-11),
+                ("NPN", 27, .4, "SUBS=-1", "Vb", 1.700566001e-11)):
+            with self.subTest(model=model, temp=temp, params=params):
+                result, _ = self.run_deck("four terminal bipolar transistor\n"
+                    "Vc c 0 0\nVb b 0 0\nVe e 0 0\n"
+                    f"Vs sub 0 DC {bias} AC 1\nX1 c b e sub cell\n"
+                    ".subckt cell c b e s\nQ1 c b e s qm\n.ends cell\n"
+                    f".model qm {model}(IS=1e-15 CJS=20p VJS=.8 MJS=.4 FC=.25 {params})\n"
+                    f".options temp={temp}\n.ac lin 1 1meg 1meg\n"
+                    ".print ac ii(Vs) ii(Vc) ii(Vb) ii(Ve)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                _, sub, collector, base, emitter = rows[0]
+                self.assertAlmostEqual(-sub / (2 * math.pi * 1e6) / capacitance, 1, delta=2e-5)
+                self.assertAlmostEqual((collector if load == "Vc" else base) / sub, -1, delta=2e-5)
+                self.assertLess(abs(base if load == "Vc" else collector), 1e-15)
+                self.assertLess(abs(emitter), 1e-15)
+
+    def test_bipolar_omitted_substrate_is_ground_and_explicit_substrate_carries_gmin(self):
+        # ngspice-47: with only CJS, MJS defaults to zero. Driving the
+        # collector of this grounded NPN gives the full constant 20 pF.
+        for substrate in ("", "0 "):
+            with self.subTest(substrate=substrate):
+                ac, _ = self.run_deck("grounded substrate\nVc c 0 DC .62 AC 1\n"
+                    f"Q1 c 0 0 {substrate}qm\n.model qm NPN(CJS=20p)\n"
+                    ".ac lin 1 1meg 1meg\n.print ac ii(Vc)\n.end\n")
+                self.assertEqual(ac.returncode, 0, ac.stdout + ac.stderr)
+                _, rows = self.table(ac.stdout, "AC Analysis Table")
+                self.assertAlmostEqual(-rows[0][1] / (2 * math.pi * 1e6), 20e-12, delta=1e-16)
+        dc, _ = self.run_deck("substrate leakage at default ISS=0\n"
+            "Vc c 0 .068\nVs s 0 .4\nQ1 c 0 0 s qm\n.model qm NPN()\n.op\n.end\n")
+        self.assertEqual(dc.returncode, 0, dc.stdout + dc.stderr)
+        current = re.search(r"I\(Vs\)\s*=\s*(\S+)", dc.stdout, re.I)
+        self.assertIsNotNone(current, dc.stdout)
+        self.assertAlmostEqual(float(current[1]), -.332e-12, delta=1e-18)
+
+    def test_bipolar_substrate_ramp_transfers_depletion_charge(self):
+        # ngspice-47. The lateral PNP junction crosses zero bias during
+        # the ramp. After the ramp the 300 Ω load discharges through RB.
+        result, _ = self.run_deck("PNP substrate ramp\n"
+            "Vs s 0 PWL(0 -.25 5n -.25 25n .25 100n .25)\nRload out 0 300\nQ1 0 out 0 s qm\n"
+            ".model qm PNP(IS=1e-16 CJS=20p VJS=.8 MJS=.4 SUBS=-1 RC=170 RB=170)\n"
+            ".options temp=65 reltol=1e-8 method=trap\n.tran .02n 50n 0 .02n\n"
+            ".meas tran ramp find v(out) at=20n\n.meas tran tail find v(out) at=40n\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for label, expected in (("ramp", .117471), ("tail", .0316945)):
+            sample = re.search(r"^" + label + r"\s*=\s*(\S+)", result.stdout, re.M)
+            self.assertIsNotNone(sample, result.stdout)
+            self.assertAlmostEqual(float(sample[1]), expected, delta=2e-6)
+
     def test_bipolar_forward_transit_time_modulation(self):
         # ngspice-47. Separate emitter and collector excitations on clamped
         # terminals isolate the two partial derivatives of forward charge.

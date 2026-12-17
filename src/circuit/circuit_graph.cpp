@@ -498,12 +498,13 @@ NodeId CircuitGraph::series_resistor_node(const std::string& device, const std::
 
 void CircuitGraph::add_bjt(const std::string& name, const std::string& collector,
                            const std::string& base, const std::string& emitter, bool pnp,
-                           const devices::BJTParams& p) {
+                           const devices::BJTParams& p, const std::optional<std::string>& substrate) {
     // Keep the external terminals in netlist order, then add internal nodes
     // for the contacts that have a series resistance.
     add_node(collector);
     const NodeId contact = add_node(base);
     add_node(emitter);
+    const auto substrate_id = substrate ? std::optional(add_node(*substrate)) : std::nullopt;
     const NodeId collector_id = series_resistor_node(name, collector, "collector", "rc", p.rc);
     const NodeId emitter_id = series_resistor_node(name, emitter, "emitter", "re", p.re);
     const NodeId intrinsic_base = p.rb > 0.0 ? add_node(name + "#base") : contact;
@@ -511,10 +512,10 @@ void CircuitGraph::add_bjt(const std::string& name, const std::string& collector
     std::shared_ptr<devices::Device> bjt;
     if (pnp) {
         bjt = std::make_shared<devices::BJT_PNP>(
-            id, name, collector_id, intrinsic_base, emitter_id, p, contact);
+            id, name, collector_id, intrinsic_base, emitter_id, p, contact, substrate_id);
     } else {
         bjt = std::make_shared<devices::BJT_NPN>(
-            id, name, collector_id, intrinsic_base, emitter_id, p, contact);
+            id, name, collector_id, intrinsic_base, emitter_id, p, contact, substrate_id);
     }
     register_device(name, bjt);
     auto [edge, success] = boost::add_edge(collector_id, emitter_id, graph_);

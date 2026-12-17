@@ -280,7 +280,7 @@ public:
     /// parser adds every BJT through this
     void add_bjt(const std::string& name, const std::string& collector,
                  const std::string& base, const std::string& emitter, bool pnp,
-                 const devices::BJTParams& params);
+                 const devices::BJTParams& params, const std::optional<std::string>& substrate = std::nullopt);
 
     void add_bjt_npn(const std::string& name,
                      const std::string& collector,

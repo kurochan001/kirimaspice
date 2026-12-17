@@ -33,6 +33,10 @@ bool set_bjt_parameter(BJTParams& p, const std::string& key, Real value) {
     else if (key == "cjc") p.cjc = value;
     else if (key == "vjc" || key == "pc") p.vjc = value;
     else if (key == "mjc" || key == "mc") p.mjc = value;
+    else if (key == "cjs" || key == "ccs") p.cjs = value;
+    else if ((key == "vjs" || key == "ps") && value > 0.0) p.vjs = value;
+    else if (key == "mjs" || key == "ms") p.mjs = value;
+    else if (key == "subs" && (value == 1.0 || value == -1.0)) p.subs = static_cast<int>(value);
     else if (key == "xcjc" && value >= 0.0 && value <= 1.0) p.xcjc = value;
     else if (key == "fc") p.fc = value;
     else if (key == "tf") p.tf = value;
