@@ -405,6 +405,57 @@ TEST(BSIM4AgainstNgspice, LongChannelDibl) {
     }
 }
 
+// ngspice-47 operating points for the threshold shift at short DSUB lengths.
+// The body-biased sample crosses the low-ETA transition through ETAB.
+TEST(BSIM4AgainstNgspice, DrainInducedBarrierLowering) {
+    struct Point {
+        const char* parameters;
+        Reference bias;
+    };
+    const Point points[] = {
+        {"dsub=.05", {1.8, 1.8, 0.0, 1.92622117e-3, 8.39395294e-4, 9.00364148e-4, -1.06976198e-3}},
+        {"dsub=.01", {1.2, 0.5, -0.5, 1.10445882e-2, 7.56415869e-4, 2.59133357e-2, -5.76965361e-3}},
+        {"dsub=.05 eta0=-.002 etab=.0015",
+         {1.2, 1.0, 0.0, 2.35446240e-4, 5.95890101e-4, 5.00198635e-5, 7.43565233e-5}},
+        {"dsub=.05 eta0=.0002 etab=.0015",
+         {1.2, 1.0, -0.5, 2.05376225e-4, 5.83344829e-4, 4.47589796e-5, 4.87707173e-5}},
+    };
+    for (const auto& p : points) {
+        const std::string card =
+            std::string(".model ch nmos level=14 version=4.8.1 toxe=3n vth0=.5 u0=.067 vsat=8e4 ") +
+            p.parameters + "\n";
+        const auto& ref = p.bias;
+        const auto row = drain_row_of_m1("M1 d g s b ch L=.18u W=1u", card, ref.vds, ref.vgs, 0.0, ref.vbs);
+        SCOPED_TRACE(card);
+        EXPECT_NEAR(row.ids, ref.id, 2e-4 * ref.id);
+        EXPECT_NEAR(row.gm, ref.gm, 1e-3 * std::abs(ref.gm));
+        EXPECT_NEAR(row.gds, ref.gds, 1e-3 * std::abs(ref.gds));
+        EXPECT_NEAR(row.gmb, ref.gmbs, 1e-3 * std::abs(ref.gmbs));
+    }
+}
+
+// With DSUB omitted, DROUT also sets the threshold-shift length. The
+// ngspice-47 reference below is intrinsic drain current (@m1[id]), measured
+// separately from the terminal GMIN current of a clamped voltage source.
+TEST(BSIM4AgainstNgspice, ZeroDiblLength) {
+    struct Point { const char* parameters; Real id; };
+    const Point points[] = {
+        {"dsub=0", 1.64216631e-14},
+        {"drout=0", 1.73948284e-14},
+        {"drout=0 dsub=.56", 1.24382554e11},
+    };
+    for (const auto& p : points) {
+        for (const int sign : {1, -1}) {
+            const std::string card = std::string(".model ch ") +
+                (sign > 0 ? "nmos vth0=.5" : "pmos vth0=-.5") +
+                " level=14 version=4.8.1 toxe=3n u0=.067 vsat=8e4 " + p.parameters + "\n";
+            const auto row = drain_row_of_m1("M1 d g s b ch L=.18u W=1u", card,
+                                             sign * 1.8, sign * 1.8, 0.0, 0.0);
+            EXPECT_NEAR(sign * row.ids, p.id, 1e-15 + 2e-4 * p.id) << card;
+        }
+    }
+}
+
 // PRT, the temperature coefficient of the source/drain resistance: for
 // TEMPMOD = 0, BSIM4 adds PRT (T / TNOM - 1) to RDSW and to RDSWMIN, and sets
 // either to zero where it then is negative (BSIM4 4.8.3 b4temp.c and

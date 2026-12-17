@@ -666,22 +666,13 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real T1_temp = (params_.kt1 + params_.kt1l / leff + params_.kt2 * bias.vbs_eff) * TempRatio;
     const Real T1 = T1_lpe + T1_temp;
 
-    // ===================================================================
-    // Correct DIBL_Sft calculation using eta0/etab parameters
-    // Reference: ngspice b4ld.c DIBL_Sft calculation
-    // The DIBL effect on Vth uses eta0/etab, NOT pdiblc1/pdiblc2
-    // pdiblc parameters are for VADIBL (output conductance), not Vth DIBL
-    // ===================================================================
-    // Formula: DIBL_Sft = (eta0 + etab * Vbs_eff) * theta0vb0 * Vds
-
-    const Real eta_eff = params_.eta0 + params_.etab * bias.vbs_eff;
+    // BSIM4 threshold DIBL (manual 2.32–2.34). The low-eta continuation
+    // measured in ngspice-47 meets the linear branch with unit slope.
+    const Real eta = params_.eta0 + params_.etab * bias.vbs_eff;
+    const Real eta_scale = eta < 1e-4 ? 1.0 / (3.0 - 2e4 * eta) : 1.0;
+    const Real eta_eff = eta < 1e-4 ? (2e-4 - eta) * eta_scale : eta;
     const Real dDIBL_Sft_dVd = eta_eff * theta0vb0;
-    Real DIBL_Sft = dDIBL_Sft_dVd * bias.vds;
-
-    // Light clamp to prevent unrealistic values while allowing ngspice-compatible DIBL
-    // At Vds=2V with eta0=0.08, theta0vb0=0.83: DIBL_Sft ≈ 0.133V (matches ngspice)
-    const Real DIBL_MAX = 0.5;  // Allow up to 0.5V DIBL shift for extreme bias
-    DIBL_Sft = std::clamp(DIBL_Sft, -DIBL_MAX, DIBL_MAX);
+    const Real DIBL_Sft = dDIBL_Sft_dVd * bias.vds;
 
     // VTH0 is signed as on the card (negative for a PMOS); the threshold of
     // the N-channel equations takes TYPE * VTH0 (BSIM4 4.8.3 b4ld.c)
@@ -751,7 +742,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // T1 temperature term has Vbseff dependence through kt2
     const Real dT1_dVb = params_.kt2 * TempRatio;
     // DIBL_Sft has etab dependence
-    const Real term5 = -params_.etab * bias.vds * theta0vb0;
+    const Real term5 = -params_.etab * eta_scale * eta_scale * bias.vds * theta0vb0;
     th.dVth_dVb = term1 + term2 + term3 + term4 + dT1_dVb + term5;
     th.dVth_dVd = -dDIBL_Sft_dVd;
 
@@ -1991,15 +1982,10 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
             // Reference: Idsa = Idl * (1 + diffVds/VADIBL)
             // ===================================================================
             const Real diffVds = bias.vds - vdseff;  // Actual Vds - Effective Vds
-            if (th.vadibl < 1e5) {
-                // Apply VADIBL multiplication
-                const Real T9_vadibl = diffVds / std::max(th.vadibl, 1e-9);
-                const Real vadibl_factor = 1.0 + T9_vadibl;
-                ids_cond = Idl * vadibl_factor;
-            } else {
-                // VADIBL is effectively infinite (no DIBL effect)
-                ids_cond = Idl;
-            }
+            // DROUT near zero can give a small, positive Early voltage.
+            const Real inv_vadibl = th.vadibl > 0.0 && th.vadibl < 1e5 ? 1.0 / th.vadibl : 0.0;
+            const Real dibl_factor = 1.0 + diffVds * inv_vadibl;
+            ids_cond = Idl * dibl_factor;
 
             // ===================================================================
             // Add VADITS multiplication (ngspice b4ld.c lines 2037-2044)
@@ -2279,11 +2265,7 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
 
             // Step 2: VADIBL cascade
             // dIdsa_dVg = T0 * dIdl_dVg - Idl * dVdseff_dVg / VADIBL
-            if (th.vadibl < 1e5 && th.vadibl > 1e-9) {
-                const Real T9_vadibl = diffVds / th.vadibl;
-                const Real T0_vadibl = 1.0 + T9_vadibl;  // = vadibl_factor
-                dIds_dVgsteff = T0_vadibl * dIds_dVgsteff - Idl * dVdseff_dVgs / th.vadibl;
-            }
+            dIds_dVgsteff = dibl_factor * dIds_dVgsteff - Idl * dVdseff_dVgs * inv_vadibl;
 
             // Step 3: VADITS cascade
             // dIdsa_dVg = T0 * dIdsa_dVg - Idsa * dVdseff_dVg / VADITS
@@ -2407,11 +2389,7 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
 
             // Step 2: VADIBL cascade for gmb
             // dIdsa_dVb = T0 * dIdl_dVb - Idl * dVdseff_dVb / VADIBL
-            if (th.vadibl < 1e5 && th.vadibl > 1e-9) {
-                const Real T9_vadibl_b = diffVds / th.vadibl;
-                const Real T0_vadibl_b = 1.0 + T9_vadibl_b;
-                dIds_dVb = T0_vadibl_b * dIds_dVb - Idl * dVdseff_dVb / th.vadibl;
-            }
+            dIds_dVb = dibl_factor * dIds_dVb - Idl * dVdseff_dVb * inv_vadibl;
 
             // Step 3: VADITS cascade for gmb
             // dIdsa_dVb = T0 * dIdsa_dVb - Idsa * dVdseff_dVb / VADITS
@@ -2579,14 +2557,8 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
             const Real dIdl_dVd = T1_idl * dgche_dVd;
 
             // Step 5-6: VADIBL effect (CLM-like term)
-            const Real T0_vadibl = 1.0 + diffVds / std::max(th.vadibl, 1e-9);
-            Real gds_clm = 0.0;
-            if (th.vadibl < 1e5) {
-                gds_clm = Idl * (1.0 - dVdseff_dVds) / std::max(th.vadibl, 1e-9);
-            }
-
-            // Final gds: T0_vadibl * dIdl_dVd + CLM term
-            const Real gds_direct = T0_vadibl * dIdl_dVd;
+            const Real gds_clm = Idl * (1.0 - dVdseff_dVds) * inv_vadibl;
+            const Real gds_direct = dibl_factor * dIdl_dVd;
             gds_tmp = gds_direct + gds_clm;
 
             // ===================================================================
