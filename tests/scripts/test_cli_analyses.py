@@ -658,6 +658,44 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(ib / emitter, -1, delta=3e-5)
                 self.assertLess(abs(ic), 1e-15)
 
+    def test_bipolar_excess_phase_rotates_the_collector_transconductance(self):
+        # ngspice-47 at 100 MHz. The saturated PNP also has reverse
+        # transport, Early and high-injection effects and modulated TF.
+        for model, sign, temp, vb, vc, phase, drive, extra, expected in (
+                ("NPN", 1, 27, .66, 1.56, 45, "e", "", complex(.004112316957, -.002211878891)),
+                ("PNP", -1, 65, .65, .05, 120, "b",
+                 "VAF=25 VAR=8 IKF=2m IKR=20u XTF=1.5 VTF=.6 ITF=.5m ISE=1f ISC=1f",
+                 complex(.004665462447, .009076729723))):
+            with self.subTest(model=model):
+                ac, _ = self.run_deck(f"excess phase\nVb b 0 DC {sign*vb} AC {int(drive=='b')}\n"
+                    f"Vc c 0 {sign*vc}\nVe e 0 DC 0 AC {int(drive=='e')}\nQ1 c b e qm\n"
+                    f".model qm {model}(IS=1e-15 BF=100 BR=2 TF=1n TR=.2n CJC=1p PTF={phase} {extra})\n"
+                    f".options temp={temp}\n.ac lin 1 100meg 100meg\n.print ac ir(Vc) ii(Vc)\n.end\n")
+                self.assertEqual(ac.returncode, 0, ac.stdout + ac.stderr)
+                _, rows = self.table(ac.stdout, "AC Analysis Table")
+                self.assertLess(abs(complex(*rows[0][1:]) / expected - 1), 4e-5)
+
+    def test_bipolar_excess_phase_delays_forward_transport_on_a_ramp(self):
+        # ngspice-47 sampled on its accepted 10 ps maximum steps. The
+        # second circuit varies base charge by moving only the collector.
+        for model, sign, b0, b1, c0, c1, phase, extra, first, last in (
+                ("PNP", -1, .63, .68, 1.5, 1.5, 120, "", .0006439996521, .001908841634),
+                ("NPN", 1, .68, .68, .05, .25, 45,
+                 "VAF=25 VAR=8 IKF=2m IKR=20u XTF=1.5 VTF=.6 ITF=.5m", -.0009596340911, -.001268692486)):
+            with self.subTest(model=model):
+                def ramp(start, end):
+                    return f"PWL(0 {sign*start} 4n {sign*start} 6n {sign*end} 20n {sign*end})"
+                result, _ = self.run_deck(f"delayed collector current\nVb b 0 {ramp(b0,b1)}\n"
+                    f"Vc c 0 {ramp(c0,c1)}\nVe e 0 0\nQ1 c b e qm\n"
+                    f".model qm {model}(IS=1e-15 BF=100 BR=2 TF=2n PTF={phase} {extra})\n"
+                    ".options temp=65 reltol=1e-9 method=trap\n.tran .01n 12n 0 .01n\n"
+                    ".meas tran edge find i(Vc) at=6.5n\n.meas tran tail find i(Vc) at=11n\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for name, expected in (("edge", first), ("tail", last)):
+                    sample = re.search(r"^" + name + r"\s*=\s*(\S+)", result.stdout, re.M)
+                    self.assertIsNotNone(sample, result.stdout)
+                    self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
+
     def test_bipolar_substrate_diode_current_and_small_signal_response(self):
         # ngspice-47 has a DC substrate diode current. A clamped terminal
         # has zero AC conductance when the substrate capacitance is zero.

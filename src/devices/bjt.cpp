@@ -99,6 +99,9 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId int
     cjs_ = cjs_tnom_ = p.cjs;
     vjs_ = vjs_tnom_ = p.vjs;
     mjs_ = p.mjs;
+    if (p.ptf < 0.0) throw std::invalid_argument("BJT " + name + ": PTF must be nonnegative");
+    if (tf_ > 0.0) phase_delay_ = tf_ * ((std::numbers::pi_v<Real> / 180.0) * p.ptf);
+    if (!std::isfinite(phase_delay_)) throw std::invalid_argument("BJT " + name + ": excess phase delay is out of range");
     xtf_ = p.xtf;
     vtf_ = p.vtf;
     itf_ = p.itf;
@@ -186,6 +189,11 @@ typename BJT<Pol>::Evaluation BJT<Pol>::evaluate(Real vbe, Real vbc) const {
     c.qb = qb;
     e.dqb_dvbe = dqb_be;
     e.dqb_dvbc = dqb_bc;
+    if (phase_delay_ > 0.0) {
+        e.forward_transport = i_f / qb;
+        e.dforward_dvbe = (g_f - e.forward_transport * dqb_be) / qb;
+        e.dforward_dvbc = -e.forward_transport * dqb_bc / qb;
+    }
     c.ic = transport - i_r / beta_r_ - leak_bc.i;
     c.ib = i_f / beta_f_ + leak_be.i + i_r / beta_r_ + leak_bc.i;
     auto& d = e.derivatives;
@@ -306,6 +314,11 @@ Real BJT<Pol>::branch_voltage(const DenseVector& v, bool ground_at_zero, NodeId 
 
 template <BJTPolarity Pol>
 void BJT<Pol>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltages) const {
+    stamp_nonlinear(mna, node_voltages, false);
+}
+
+template <BJTPolarity Pol>
+void BJT<Pol>::stamp_nonlinear(MNASystem& mna, const DenseVector& node_voltages, bool transient) const {
     auto [vbe, vbc] = junction_voltages(node_voltages, false);
 
     // Limit the step of each junction voltage from its last evaluation
@@ -319,7 +332,13 @@ void BJT<Pol>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltag
     iteration_.vbc = vbc_lim;
     iteration_.limited = (vbe_lim != vbe) || (vbc_lim != vbc);
 
-    const Evaluation e = evaluate(vbe_lim, vbc_lim);
+    Evaluation e = evaluate(vbe_lim, vbc_lim);
+    if (transient && phase_delay_ > 0.0 && history_.valid) {
+        const auto phase = advance_phase(e.forward_transport);
+        e.currents.ic += phase.next.current - e.forward_transport;
+        e.derivatives.dic_dvbe -= phase.history_weight * e.dforward_dvbe;
+        e.derivatives.dic_dvbc -= phase.history_weight * e.dforward_dvbc;
+    }
     const auto& c = e.currents;
     const auto& d = e.derivatives;
 
@@ -385,8 +404,8 @@ template <BJTPolarity Pol>
 void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages, Real timestep,
                                IntegrationMethod method, const BDFCoefficients* bdf_coef,
                                const TR_BDF2_Coefficients* tr_bdf2_coef) const {
-    stamp_dc_nonlinear(mna, node_voltages);
     if (!is_dynamic()) {
+        stamp_dc_nonlinear(mna, node_voltages);
         return;
     }
     cap_dt_ = timestep;
@@ -394,6 +413,7 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
     cap_bdf_ = bdf_coef ? std::optional<BDFCoefficients>(*bdf_coef) : std::nullopt;
     cap_tr_bdf2_ = tr_bdf2_coef ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2_coef) : std::nullopt;
     cap_stamped_ = true;
+    stamp_nonlinear(mna, node_voltages, true);
 
     // i = a Q(v) + history. Newton's slope is a dQ/dv and its
     // equivalent current is i minus the slope times the evaluation voltage.
@@ -425,20 +445,53 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
     }
 }
 
+// The SPICE transient excess-phase approximation filters forward transport:
+// tau² y''/3 + tau y' + y = If/qb. Backward Euler on y and tau*y'
+// uses the actual interval between samples, including a TR-BDF2 substep.
+template <BJTPolarity Pol>
+typename BJT<Pol>::PhaseStep BJT<Pol>::advance_phase(Real forward_transport) const {
+    const Real dt = cap_tr_bdf2_ && cap_method_ == IntegrationMethod::TR_BDF2 && cap_tr_bdf2_->stage_dt > 0.0
+                    ? cap_tr_bdf2_->stage_dt : cap_dt_;
+    const Real scale = std::max(phase_delay_, dt);
+    const Real t = phase_delay_ / scale, h = dt / scale;
+    const Real den = t * t + 3.0 * h * (t + h);
+    const Real old_weight = t * (t + 3.0 * h) / den;
+    const Real new_weight = 3.0 * h * h / den;
+    const Real mixed = t * h / den;
+    const auto& old = history_.phase;
+    return {{old_weight * old.current + new_weight * forward_transport + mixed * old.scaled_rate,
+             t * t / den * old.scaled_rate + 3.0 * mixed * (forward_transport - old.current)}, old_weight};
+}
+
 template <BJTPolarity Pol>
 void BJT<Pol>::stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const {
     auto stamp = [&](NodeId p, NodeId n, NodeId cp, NodeId cn, Real capacitance) {
         stamp_admittance(sys.Y, p, n, cp, cn, Complex(0, omega * capacitance));
     };
     stamp_small_signal(sys.Y, dc_solution, [&](NodeId p, NodeId n, Real c) { stamp(p, n, p, n, c); }, stamp);
+    if (phase_delay_ > 0.0) {
+        // ngspice-47 rotates gm+go, the collector-current slope by Vbe
+        // at fixed Vbc. The phase current flows from collector to emitter.
+        const auto [vbe, vbc] = junction_voltages(dc_solution, false);
+        const Real angle = omega * phase_delay_;
+        const Real half_sine = std::sin(0.5 * angle);
+        const Complex rotation_minus_one(-2.0 * half_sine * half_sine, -std::sin(angle));
+        stamp_admittance(sys.Y, collector(), emitter(), base(), emitter(),
+                         derivatives(vbe, vbc).dic_dvbe * rotation_minus_one);
+    }
 }
 
 template <BJTPolarity Pol>
 void BJT<Pol>::accept_solution(const DenseVector& node_voltages) {
     // node_voltages holds ground at element 0
     const auto [vbe, vbc] = junction_voltages(node_voltages, true);
-    const Charges q = junction_charges(vbe, vbc);
+    const auto point = evaluate(vbe, vbc);
+    const Charges q = junction_storage(vbe, vbc, point).q;
     auto& h = history_;
+    if (phase_delay_ > 0.0) {
+        h.phase = cap_stamped_ && h.valid ? advance_phase(point.forward_transport).next
+                                          : PhaseState{point.forward_transport, 0.0};
+    }
     const auto* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
     auto accept = [&](auto& samples, Real& current, Real value) {
         if (cap_stamped_ && h.valid) {

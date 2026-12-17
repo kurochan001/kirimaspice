@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <utility>
 
@@ -332,6 +333,48 @@ TYPED_TEST(BjtSharedModel, ForwardTransitChargeUsesTheForwardBiasAndItsOwnExpone
         const Real expected = p.tf * current * (vbe > 0.0 ? 1.0 + p.xtf * std::exp(100.0) : 1.0);
         EXPECT_NEAR(q.get_charge(), expected, std::abs(expected) * 1e-12);
     }
+}
+
+TYPED_TEST(BjtSharedModel, ForwardPhaseUsesBothStageIntervalsAndRollsBack) {
+    devices::BJTParams p;
+    p.is = 1e-15;
+    p.tf = 2e-9;
+    p.ptf = 90.0;
+    const Real tau = p.tf * std::numbers::pi_v<Real> / 2;
+    const Real sign = TypeParam::polarity;
+    TypeParam q(1, "Q1", 1, 2, 0, p);
+    q.set_voltage_limiting(false);
+    auto forward = [&](Real v) {
+        return p.is * std::expm1(v / core::compute_thermal_voltage(p.tnom)) + 1e-12 * v;
+    };
+    auto step = [&](Real v, Real dt, const TR_BDF2_Coefficients* tr) {
+        const DenseVector x{sign * v, sign * v};  // Vbc=0, so Ic is only the delayed forward current
+        MNASystem mna;
+        mna.resize(2, 0);
+        q.stamp_transient(mna, x, dt, tr ? IntegrationMethod::TR_BDF2 : IntegrationMethod::BACKWARD_EULER,
+                          nullptr, tr);
+        Real ic = -mna.b[0];
+        for (std::size_t i = 0; i < mna.G.rows.size(); ++i) {
+            if (mna.G.rows[i] == 0) ic += mna.G.values[i] * x[mna.G.cols[i]];
+        }
+        q.accept_solution({0, x[0], x[1]});
+        return sign * ic;
+    };
+    q.accept_operating_point({0, sign * .61, sign * .61});
+    q.save_state();
+    step(.70, 4 * tau, nullptr);
+    q.restore_state();
+
+    // Backward Euler on the two phase states over tau then 2*tau.
+    // The second TR-BDF2 stamp receives the full 3*tau interval.
+    TR_BDF2_Coefficients tr{1, 1.0/3.0, tau, 3*tau, 1, -1, 0, 1};
+    const Real first = (4*forward(.61) + 3*forward(.66)) / 7;
+    const Real rate = 3*(forward(.66) - forward(.61)) / 7;
+    EXPECT_NEAR(step(.66, tau, &tr) / first, 1.0, 1e-11);
+    tr.stage = 2;
+    tr.stage_dt = 2*tau;
+    const Real second = (7*first + 12*forward(.64) + 2*rate) / 19;
+    EXPECT_NEAR(step(.64, tr.full_dt, &tr) / second, 1.0, 1e-11);
 }
 
 TYPED_TEST(BjtSharedModel, RejectedTrialRestoresAllThreeJunctionLimiters) {

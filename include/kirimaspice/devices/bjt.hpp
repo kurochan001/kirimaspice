@@ -192,6 +192,7 @@ private:
         Currents currents;
         Derivatives derivatives;
         Real dqb_dvbe = 0.0, dqb_dvbc = 0.0;
+        Real forward_transport = 0.0, dforward_dvbe = 0.0, dforward_dvbc = 0.0;
     };
     Evaluation evaluate(Real vbe, Real vbc) const;
     Real base_resistance(const Currents& currents) const;
@@ -242,6 +243,7 @@ private:
     std::array<Real, 2> junction_voltages(const DenseVector& v, bool ground_at_zero) const;
 
     bool has_external_capacitance() const { return xcjc_ < 1.0 && cjc_ > 0.0; }
+    void stamp_nonlinear(MNASystem& mna, const DenseVector& voltages, bool transient) const;
     void stamp_substrate(MNASystem& mna, const DenseVector& voltages) const;
     static Real branch_voltage(const DenseVector& v, bool ground_at_zero, NodeId p, NodeId n);
     Real external_junction_voltage(const DenseVector& v, bool ground_at_zero) const {
@@ -268,6 +270,7 @@ private:
     Real cje_, vje_, mje_, cjc_, vjc_, mjc_, tf_, tr_;
     Real xcjc_ = 1.0;
     Real xtf_ = 0.0, vtf_ = 0.0, itf_ = 0.0;
+    Real phase_delay_ = 0.0;
     Real fc_;  // FC, at most kBjtMaxFc
     Real kf_, af_, ff_, xti_, xtb_, eg_, tnom_;
     Real is_tnom_, isc_tnom_, ise_tnom_, isc_leak_tnom_, beta_f_tnom_, beta_r_tnom_;
@@ -286,7 +289,18 @@ private:
 
     // Integrate each physical charge using the unit-capacitance companion.
     // Its samples are Q, and its accepted derivative is the junction current.
+    struct PhaseState {
+        Real current = 0.0;
+        Real scaled_rate = 0.0;  // phase_delay * d(current)/dt
+    };
+    struct PhaseStep {
+        PhaseState next;
+        Real history_weight;    // 1 - d(next.current)/d(forward_transport)
+    };
+    PhaseStep advance_phase(Real forward_transport) const;
+
     struct History {
+        PhaseState phase;
         device_utils::MultistepHistory qbe, qbc, qbx, qsub;
         Real ibe = 0.0, ibc = 0.0, ibx = 0.0, isub = 0.0;
         bool valid = false;

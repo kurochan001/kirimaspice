@@ -45,6 +45,7 @@ bool set_bjt_parameter(BJTParams& p, const std::string& key, Real value) {
     else if (key == "xtf") p.xtf = value;
     else if (key == "vtf") p.vtf = value;
     else if (key == "itf") p.itf = value;
+    else if (key == "ptf" && value >= 0.0) p.ptf = value;
     else if (key == "tr") p.tr = value;
     else if (key == "kf") p.kf = value;
     else if (key == "af") p.af = value;

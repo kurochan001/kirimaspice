@@ -799,6 +799,24 @@ TEST(PoleZeroSolver, CollectorSenseVoltageUsesNoExtraPoleZeroStoragePort) {
     EXPECT_LT(std::abs(frequency_response(result, 1e8) / Complex(.01654292648, -.1161797871) - 1.0), 3e-5);
 }
 
+TEST(PoleZeroSolver, BipolarExcessPhaseKeepsTheQuasistaticPoleZeroModel) {
+    // Native ngspice-47 PZ gives the same four roots at PTF=0,45,120.
+    const auto result = pole_zero("Vbias bias 0 -.68\nRb bias b 100\nVsup supply 0 -1.5\n"
+        "Rc supply c 100\nIin 0 b DC 0 AC 1\nRe e 0 20\nQ1 c b e qm\n"
+        ".model qm PNP(IS=1e-15 BF=100 TF=1n PTF=120 VAF=25 IKF=3m CJE=2p CJC=1p TR=.5n)\n"
+        ".options temp=65 reltol=1e-8\n.pz c 0 Iin pz");
+    ASSERT_TRUE(result.success) << result.error_message;
+    auto check = [](const auto& roots, std::array<Real, 2> expected) {
+        ASSERT_EQ(roots.size(), expected.size());
+        for (const auto ref : expected)
+            EXPECT_TRUE(std::ranges::any_of(roots, [ref](const auto& root) {
+                return std::abs(root.value / ref - 1.0) < 4e-5;
+            })) << ref;
+    };
+    check(result.poles, {-1.149157296e10, -4.054928264e8});
+    check(result.zeros, {-8.773554275e9, 6.187446090e9});
+}
+
 TEST(PoleZeroSolver, LateralSubstrateChargeDrivesTheBaseThroughItsContact) {
     // ngspice-47 at three frequencies, with the base contact after the
     // single substrate charge and a 1 kΩ load at the external base.
