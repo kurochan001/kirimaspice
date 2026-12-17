@@ -212,22 +212,29 @@ std::pair<Real, Real> BSIM4JunctionDiode::diffusion_current(Real voltage) const 
 
 Real BSIM4Params::transport_parameter(Real nominal, Real coefficient, Real temperature) const {
     // BSIM4 4.8.3, sections 13.2 and 13.4.
-    if (tempmod == 1) return nominal * (1.0 + coefficient * (temperature - tnom));
+    if (uses_nondefault_temperature_model()) return nominal * (1.0 + coefficient * (temperature - tnom));
     return nominal + coefficient * (temperature / tnom - 1.0);
 }
 
 std::array<Real, 4> BSIM4Params::mobility_coefficients(Real temperature) const {
-    // Equation 13.15 specifies an additive UB coefficient in mode 1.
-    return {transport_parameter(ua, ua1, temperature), ub + ub1 * (temperature / tnom - 1.0),
+    const Real ratio = temperature / tnom;
+    if (tempmod == 3) {
+        // BSIM4 4.8.3, equations 13.20–13.23.
+        return {ua * std::pow(ratio, ua1), ub * std::pow(ratio, ub1),
+                uc * std::pow(ratio, uc1), ud * std::pow(ratio, ud1)};
+    }
+    // Equation 13.15 specifies an additive UB coefficient in modes 1 and 2.
+    return {transport_parameter(ua, ua1, temperature), ub + ub1 * (ratio - 1.0),
             transport_parameter(uc, uc1, temperature), transport_parameter(ud, ud1, temperature)};
 }
 
 Real BSIM4Params::saturation_velocity(Real temperature) const {
-    // BSIM4 4.8.3, section 13.3. AT has different units in the two modes.
-    if (tempmod == 1) {
+    // BSIM4 4.8.3, section 13.3. Modes 1–3 use AT per kelvin.
+    if (uses_nondefault_temperature_model()) {
         const Real velocity = vsat * (1.0 - at * (temperature - tnom));
         if (!(velocity > 0.0) || !std::isfinite(velocity)) {
-            throw std::domain_error("BSIM4 TEMPMOD=1 requires positive finite VSAT at the operating temperature");
+            throw std::domain_error("BSIM4 TEMPMOD=" + std::to_string(tempmod) +
+                                    " requires positive finite VSAT at the operating temperature");
         }
         return velocity;
     }
@@ -710,7 +717,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "dwc") bsim4_params.dwc = value;
         else if (key == "cvchargemod") bsim4_params.cvchargemod = static_cast<int>(value);
         else if (key == "capmod") bsim4_params.capmod = static_cast<int>(value);
-        else if (key == "tempmod" && (value == 0.0 || value == 1.0))
+        else if (key == "tempmod" && value >= 0.0 && value <= 3.0 && value == std::trunc(value))
             bsim4_params.tempmod = static_cast<int>(value);
         else if (key == "diomod" && (value == 0.0 || value == 1.0 || value == 2.0))
             bsim4_params.diomod = static_cast<int>(value);

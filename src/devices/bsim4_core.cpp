@@ -156,7 +156,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
                  eval_call_count_, params_.phi, params_.sqrtPhi, params_.Xdep0);
 
     // Validate the requested temperature before changing the material parameters.
-    if (params_.tempmod == 1) params_.saturation_velocity(temperature);
+    if (params_.uses_nondefault_temperature_model()) params_.saturation_velocity(temperature);
     BSIM4Params saved_params = params_;  // Save original params
 
     // CRITICAL: Store nominal-temperature values for Vth calculation

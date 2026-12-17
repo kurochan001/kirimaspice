@@ -696,6 +696,26 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_tempmod_two_and_three_transport(self):
+        # ngspice-47 with explicit gate overlaps; unit AC gate excitation.
+        for mode, kind, sign, temp, vg, vd, vb, current, gm in (
+                (2, "NMOS", 1, 80, 1.3, 1.2, 0, -1.598963241e-4, -3.438683255e-4),
+                (3, "NMOS", 1, 80, 1.3, 1.2, 0, -1.885183913e-4, -3.868158030e-4),
+                (3, "PMOS", -1, -20, 1, .05, -.2, 1.902026581e-5, -7.460462770e-5)):
+            with self.subTest(mode=mode, kind=kind, temp=temp):
+                result, _ = self.run_deck(
+                    f"BSIM4 transport temperature selectors\nVg g 0 {sign*vg} AC 1\n"
+                    f"Vd d 0 {sign*vd}\nVb b 0 {sign*vb}\nM1 d g 0 b ch W=1u L=.18u\n"
+                    f".model ch {kind} LEVEL=14 TOXE=3n VTH0={sign*.5} U0=.067 TEMPMOD={mode} "
+                    "UA=1.4n UB=1.7e-18 UC=-3e-10 UD=3e17 UA1=.01 UB1=0 UC1=.02 UD1=.015 "
+                    "VSAT=8e4 AT=.002 RDSW=150 RDSWMIN=40 PRT=.008 KT1=-.22 KT1L=1e-8 KT2=.07 "
+                    f"CGSO=1n CGDO=1n\n.options temp={temp}\n.dc Vg {sign*vg} {sign*vg} 1\n"
+                    ".print dc i(Vd)\n.ac lin 1 1meg 1meg\n.print ac ir(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for table, expected in (("DC Sweep Table", current), ("AC Analysis Table", gm)):
+                    _, rows = self.table(result.stdout, table)
+                    self.assertAlmostEqual(rows[0][1] / expected, 1.0, delta=4e-5)
+
     def test_bsim4_tempmod_one_transport_parameters(self):
         # ngspice-47 with a clamped drain. DC measures the device current,
         # and a unit gate excitation measures the real transconductance.

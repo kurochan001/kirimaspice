@@ -548,6 +548,32 @@ TEST(BSIM4AgainstNgspice, NarrowWidthThresholdFromDeviceParameters) {
     }
 }
 
+// BSIM4 4.8.3, equations 13.20–25 and 13.32. Doubling the absolute
+// temperature isolates the four mobility exponents, including a negative
+// exponent on a negative coefficient. PRT and AT still use the kelvin change.
+TEST(BSIM4Temperature, ModeThreeUsesPowerLawsOnlyForMobility) {
+    devices::BSIM4Params p;
+    p.tempmod = 3;
+    p.tnom = 200.0;
+    p.ua = 2e-9;
+    p.ub = 4e-18;
+    p.uc = -1e-9;
+    p.ud = 2e17;
+    p.ua1 = 1.0;
+    p.ub1 = -1.0;
+    p.uc1 = -2.0;
+    p.ud1 = 2.0;
+    p.vsat = 80000.0;
+    p.at = .001;
+    const auto [ua, ub, uc, ud] = p.mobility_coefficients(400.0);
+    EXPECT_DOUBLE_EQ(ua, 4e-9);
+    EXPECT_DOUBLE_EQ(ub, 2e-18);
+    EXPECT_DOUBLE_EQ(uc, -2.5e-10);
+    EXPECT_DOUBLE_EQ(ud, 8e17);
+    EXPECT_DOUBLE_EQ(p.transport_parameter(120.0, .0005, 400.0), 132.0);
+    EXPECT_DOUBLE_EQ(p.saturation_velocity(400.0), 64000.0);
+}
+
 // PRT, the temperature coefficient of the source/drain resistance: for
 // TEMPMOD = 0, BSIM4 adds PRT (T / TNOM - 1) to RDSW and to RDSWMIN, and sets
 // either to zero where it then is negative (BSIM4 4.8.3 b4temp.c and

@@ -580,7 +580,8 @@ struct BSIM4Params {
     BSIM4JunctionGeometry junction_geometry(bool source) const;
     BSIM4JunctionDiode junction_diode(bool source, Real temperature) const;
 
-    /// UA, UC, UD and internal series resistance at operating temperature [K].
+    bool uses_nondefault_temperature_model() const { return tempmod >= 1 && tempmod <= 3; }
+    /// Linear temperature scaling of the internal resistance and mobility parameters.
     Real transport_parameter(Real nominal, Real coefficient, Real temperature) const;
     /// UA, UB, UC and UD, in that order (BSIM4 section 13.2).
     std::array<Real, 4> mobility_coefficients(Real temperature) const;
