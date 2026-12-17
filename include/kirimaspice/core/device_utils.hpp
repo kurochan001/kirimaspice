@@ -375,11 +375,10 @@ inline Depletion depletion(Real v, Real cj, Real vj, Real m, Real fc) {
     }
     const Real fcv = fc * vj;
     if (v < fcv) {
-        const Real arg = 1.0 - v / vj;
-        const Real sarg = std::pow(arg, -m);
-        d.c = cj * sarg;
-        d.q = (std::abs(1.0 - m) < 1e-12) ? -cj * vj * std::log(arg)
-                                           : cj * vj * (1.0 - arg * sarg) / (1.0 - m);
+        const Real log_arg = std::log1p(-v / vj);
+        d.c = cj * std::exp(-m * log_arg);
+        // expm1 preserves small voltage increments and the limit as m approaches 1.
+        d.q = -cj * vj * (m == 1.0 ? log_arg : std::expm1((1.0 - m) * log_arg) / (1.0 - m));
     } else {
         const Real f1 = (std::abs(1.0 - m) < 1e-12) ? -vj * std::log(1.0 - fc)
                                                      : vj * (1.0 - std::pow(1.0 - fc, 1.0 - m)) / (1.0 - m);

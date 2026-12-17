@@ -395,6 +395,9 @@ struct BSIM4Params {
     Real mjswgd = 0.33;     ///< Drain gate-edge sidewall grading coefficient
     Real pbswgs = 1.0;      ///< Source gate-edge sidewall built-in potential [V]
     Real pbswgd = 1.0;      ///< Drain gate-edge sidewall built-in potential [V]
+    // Bottom, isolation-edge and gate-edge junction C-V temperature coefficients.
+    Real tcj = 0.0, tcjsw = 0.0, tcjswg = 0.0;  ///< Capacitance slopes [1/K]
+    Real tpb = 0.0, tpbsw = 0.0, tpbswg = 0.0;  ///< Potential slopes [V/K]
     Real jss = 1.0e-4;      ///< Source bottom junction saturation current density [A/m²]
     Real jsd = 1.0e-4;      ///< Drain bottom junction saturation current density [A/m²]
     Real jsws = 0.0;        ///< Source sidewall junction saturation current [A/m]

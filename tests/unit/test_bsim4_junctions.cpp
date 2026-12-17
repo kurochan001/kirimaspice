@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/devices/bsim4_core.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
@@ -156,4 +157,55 @@ TEST(Bsim4Junctions, TrapCurrentSlopeBeyondTheExponentialLimit) {
         EXPECT_NEAR(i, current, 1e-8 * std::abs(current));
         EXPECT_NEAR(g, slope, 1e-8 * slope);
     }
+}
+
+// Integrating the drain and source supply currents in ngspice-47 while the
+// bulk ramps from zero gives these charges [fC] at 80 C, for one device.
+TEST(Bsim4Junctions, BulkChargeAndDifferentialCapacitance) {
+    auto p = devices::bsim4_params_from_model(
+        {{"cjs", .006}, {"cjd", .008}, {"pbs", .85}, {"pbd", .95}, {"mjs", .45},
+         {"mjd", .52}, {"cjsws", 0}, {"cjswgs", 0}, {"tcj", .003}, {"tpb", .002}}, "ch");
+    p.as = 2e-12;
+    p.ad = 4e-12;
+    p.m = 3;
+    p.mult_q = 2;
+    for (const Real sign : {1.0, -1.0}) {
+        devices::BSIM4Core core(p, sign < 0.0);
+        const auto caps = [&](Real vb) {
+            return core.compute_capacitances(-sign, 0, 0, vb, sign * .5, 353.15);
+        };
+        // At an infinitesimal reverse bias the integral tends to C(0)*V.
+        const Real small_reverse = -sign * 1e-17;
+        const auto near_zero = caps(small_reverse);
+        EXPECT_NEAR(near_zero.qbs, near_zero.cbs * small_reverse, 1e-45);
+        for (const auto& [voltage, qd, qs] : {std::array{-.6, -19.1752, -7.23155},
+                                             std::array{.15, 5.82027, 2.18084}}) {
+            const Real vb = sign * voltage;
+            const auto at = caps(vb);
+            EXPECT_NEAR(at.qbd * 1e15, sign * 6 * qd, 0.0006);
+            EXPECT_NEAR(at.qbs * 1e15, sign * 6 * qs, 0.0006);
+            constexpr Real h = 1e-6;
+            const auto lo = caps(vb - h);
+            const auto hi = caps(vb + h);
+            EXPECT_NEAR((hi.qbd - lo.qbd) / (2 * h), at.cbd, 1e-9 * at.cbd);
+            EXPECT_NEAR((hi.qbs - lo.qbs) / (2 * h), at.cbs, 1e-9 * at.cbs);
+        }
+    }
+}
+
+TEST(Bsim4Junctions, NominalAndOperatingPotentialFloors) {
+    auto p = devices::bsim4_params_from_model(
+        {{"cjs", .006}, {"pbs", .05}, {"mjs", .45}, {"cjsws", 0}, {"cjswgs", 0},
+         {"tpb", .002}, {"tcj", .025}}, "ch");
+    p.as = 2e-12;
+    devices::BSIM4Core core(p, false);
+    // Nominal potential is 0.1 V. At 80 C it reaches the 0.01 V
+    // operating floor. At -20 C the zero-bias capacitance reaches zero.
+    auto junction = [&](Real temperature) {
+        return core.compute_capacitances(-1, 0, 0, .2, .5, temperature);
+    };
+    EXPECT_NEAR(junction(300.15).cbs, 12e-15 * 1.9, 1e-27);
+    EXPECT_NEAR(junction(353.15).cbs, 12e-15 * 2.325 * 10, 1e-27);
+    EXPECT_EQ(junction(253.15).cbs, 0);
+    EXPECT_EQ(junction(253.15).qbs, 0);
 }

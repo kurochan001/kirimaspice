@@ -54,6 +54,8 @@ struct BSIM4Capacitances {
     Real cbs = 0.0;
     // Total gate-side branch charge [C] when the overlap depends on bias.
     std::optional<Real> qgs, qgd;
+    // Bulk-side diffusion junction depletion charges [C].
+    Real qbd = 0.0, qbs = 0.0;
 };
 
 struct BSIM4BiasState {

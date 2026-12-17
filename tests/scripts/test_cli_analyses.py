@@ -696,6 +696,44 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_junction_depletion_temperature_and_body_drive(self):
+        # BSIM4 11.2, 13.6 and ngspice-47. The two diffusion areas and
+        # perimeters differ, with separate bottom, isolation and gate edges.
+        model = ("TOXE=3n XPART=-1 CF=0 CGSO=0 CGDO=0 CGBO=0 CJS=.006 CJD=.008 "
+                 "CJSWS=7e-10 CJSWD=9e-10 CJSWGS=8e-10 CJSWGD=5e-10 PBS=.85 PBD=.95 "
+                 "PBSWS=.72 PBSWD=.9 PBSWGS=.75 PBSWGD=.8 MJS=.45 MJD=.52 MJSWS=.28 "
+                 "MJSWD=.35 MJSWGS=.38 MJSWGD=.42 TCJ=.003 TCJSW=.005 TCJSWG=.004 "
+                 "TPB=.002 TPBSW=.001 TPBSWG=.0015")
+        instance = "M1 d g s b ch W=2u L=.35u AD=4p AS=2p PD=6u PS=5u"
+        for sign, temp, bias, nf, expected in (
+                (1, 80, .2, 3, (47.94175082, 20.62895876, -68.57070958)),
+                (-1, -20, -.6, 1, (24.67778856, 10.68189085, -35.35967941))):
+            with self.subTest(sign=sign, temp=temp):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 body excitation\nVb b 0 0 AC 1\nVd d 0 {-sign*bias}\nVs s 0 {-sign*bias}\n"
+                    f"Vg g 0 {-sign}\n{instance} NF={nf}\n.model ch {kind} LEVEL=14 VTH0={sign*.5} "
+                    f"{model}\n.options TEMP={temp} TNOM=27\n.ac lin 1 1meg 1meg\n"
+                    ".print ac ii(Vd) ii(Vs) ii(Vb)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                for current, capacitance in zip(rows[0][1:], expected, strict=True):
+                    self.assertAlmostEqual(current * 1e15 / (2 * math.pi * 1e6), capacitance,
+                                           delta=1e-4)
+        with self.subTest(analysis="transient"):
+            result, _ = self.run_deck(
+                "BSIM4 resistive body drive\nVdrive in 0 PWL(0 -.9 .2n -.9 .8n .18 1.3n .18 "
+                "1.9n -.8 2.6n -.8)\nRload in b 5k\nVd d 0 0\nVs s 0 0\nVg g 0 -1.2\n"
+                f"{instance}\n.model ch NMOS LEVEL=14 VTH0=.5 {model}\n"
+                ".options TEMP=80 TNOM=27 METHOD=trap RELTOL=1e-6 ABSTOL=1e-13 VNTOL=1e-9\n"
+                ".tran 2p 2.6n 0 2p\n.meas tran rising find v(b) at=.98n\n"
+                ".meas tran falling find v(b) at=1.76n\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for label, expected in (("rising", -.0382135), ("falling", -.207980)):
+                sample = re.search(rf"^{label}\s*=\s*(\S+)", result.stdout, re.MULTILINE)
+                self.assertIsNotNone(sample, result.stdout)
+                self.assertAlmostEqual(float(sample[1]), expected, delta=8e-5)
+
     def test_bsim4_ldd_overlap_capacitance_at_bias(self):
         # ngspice-47, signed capacitance in fF under a unit gate excitation.
         for sign, vg, vd, vb, cap, extra, reference in (

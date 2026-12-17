@@ -19,6 +19,7 @@
 // Modified for this project: rewritten in C++ with a different structure.
 
 #include "kirimaspice/devices/bsim4_core.hpp"
+#include "kirimaspice/core/device_utils.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -81,6 +82,29 @@ BSIM4Terminals physical_charges(BSIM4Terminals q, bool reverse, Real polarity) {
     if (reverse) std::swap(q[1], q[2]);
     for (auto& value : q) value *= polarity;
     return q;
+}
+
+// BSIM4 sections 11.2 and 13.6. Each diffusion region has its own
+// zero-bias capacitance, built-in potential and grading exponent.
+core::Depletion junction_depletion(const BSIM4Params& p, bool source, Real voltage, Real temperature) {
+    const auto geometry = p.junction_geometry(source);
+    const Real dt = temperature - p.tnom;
+    core::Depletion total;
+    auto add = [&](Real size, Real density, Real potential, Real grading, Real tc, Real tp) {
+        const Real c0 = size * density * std::max(0.0, 1.0 + tc * dt);
+        if (c0 <= 0.0) return;
+        const Real pb = std::max(0.01, std::max(0.1, potential) - tp * dt);
+        const auto region = core::depletion(voltage, c0, pb, grading, 0.0);
+        total.q += region.q;
+        total.c += region.c;
+    };
+    add(geometry.area, source ? p.cjs : p.cjd, source ? p.pbs : p.pbd,
+        source ? p.mjs : p.mjd, p.tcj, p.tpb);
+    add(geometry.isolation_edge, source ? p.cjsws : p.cjswd, source ? p.pbsws : p.pbswd,
+        source ? p.mjsws : p.mjswd, p.tcjsw, p.tpbsw);
+    add(geometry.gate_edge, source ? p.cjswgs : p.cjswgd, source ? p.pbswgs : p.pbswgd,
+        source ? p.mjswgs : p.mjswgd, p.tcjswg, p.tpbswg);
+    return total;
 }
 
 // Charge partition for the normalized device, ordered G, D, S, B.
@@ -526,35 +550,8 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     const Real vbs_raw = polarity_ * (vb - vs);
     const Real vbd_raw = polarity_ * (vb - vd);
 
-    // Guard against pb=0 division in junction capacitance
-    auto compute_cj = [](Real cj0, Real vj, Real pb, Real mj) {
-        if (cj0 <= 0.0) return 0.0;
-        const Real pb_safe = std::max(std::abs(pb), 0.1);  // Typical pb ~ 0.8-1.0V
-        if (vj >= 0.0) {
-            return cj0 * (1.0 + mj * vj / pb_safe);
-        }
-        Real arg = 1.0 - vj / pb_safe;
-        if (arg <= 0.0) return cj0 * 1e3;
-        return cj0 / std::pow(arg, mj);
-    };
-
-    const auto drain = params_.junction_geometry(false);
-    const auto source = params_.junction_geometry(true);
-    Real cbd = 0.0, cbs = 0.0;
-    // Drain side
-    Real cj0_d = params_.cjd * drain.area;
-    Real cj0_sw_d = params_.cjswd * drain.isolation_edge;
-    Real cj0_swg_d = params_.cjswgd * drain.gate_edge;
-    cbd += compute_cj(cj0_d, vbd_raw, params_.pbd, params_.mjd);
-    cbd += compute_cj(cj0_sw_d, vbd_raw, params_.pbswd, params_.mjswd);
-    cbd += compute_cj(cj0_swg_d, vbd_raw, params_.pbswgd, params_.mjswgd);
-    // Source side
-    Real cj0_s = params_.cjs * source.area;
-    Real cj0_sw_s = params_.cjsws * source.isolation_edge;
-    Real cj0_swg_s = params_.cjswgs * source.gate_edge;
-    cbs += compute_cj(cj0_s, vbs_raw, params_.pbs, params_.mjs);
-    cbs += compute_cj(cj0_sw_s, vbs_raw, params_.pbsws, params_.mjsws);
-    cbs += compute_cj(cj0_swg_s, vbs_raw, params_.pbswgs, params_.mjswgs);
+    const auto drain = junction_depletion(params_, false, vbd_raw, temperature);
+    const auto source = junction_depletion(params_, true, vbs_raw, temperature);
 
     // M devices in parallel carry M times every capacitance, as they carry
     // M times the current (evaluate's mult_current); the NF fingers are in
@@ -567,8 +564,10 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     caps.cgs = m * cgs;
     caps.cgd = m * cgd;
     caps.cgb = m * cgb;
-    caps.cbd = m * cbd;
-    caps.cbs = m * cbs;
+    caps.cbd = m * drain.c;
+    caps.cbs = m * source.c;
+    caps.qbd = polarity_ * m * drain.q;
+    caps.qbs = polarity_ * m * source.q;
     if (m != 0.0 && (params_.capmod == 1 || params_.capmod == 2)) {
         // BSIM4 7.87–7.90. Work in polarity-normalized physical Vgs/Vgd.
         // AC needs dQ/dV and transient needs Q including the linear overlap.

@@ -53,7 +53,7 @@ struct CapacitiveBranch {
 std::array<CapacitiveBranch, 5> capacitive_branches(const BSIM4Capacitances& c,
                                                     Real vg, Real vd, Real vs, Real vb) {
     return {{{vg - vs, c.cgs, c.qgs}, {vg - vd, c.cgd, c.qgd}, {vg - vb, c.cgb},
-             {vb - vd, c.cbd}, {vb - vs, c.cbs}}};
+             {vb - vd, c.cbd, c.qbd}, {vb - vs, c.cbs, c.qbs}}};
 }
 
 // theta0vb0, the DIBL factor of Vth at Vbs = 0: the short-channel factor of

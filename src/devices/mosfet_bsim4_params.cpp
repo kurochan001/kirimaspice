@@ -725,6 +725,12 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
             bsim4_params.tempmod = static_cast<int>(value);
         else if (key == "diomod" && (value == 0.0 || value == 1.0 || value == 2.0))
             bsim4_params.diomod = static_cast<int>(value);
+        else if (key == "tcj") bsim4_params.tcj = value;
+        else if (key == "tcjsw") bsim4_params.tcjsw = value;
+        else if (key == "tcjswg") bsim4_params.tcjswg = value;
+        else if (key == "tpb") bsim4_params.tpb = value;
+        else if (key == "tpbsw") bsim4_params.tpbsw = value;
+        else if (key == "tpbswg") bsim4_params.tpbswg = value;
         else if (key == "jtweff") bsim4_params.jtweff = value;
         else if (key == "jsd") bsim4_params.jsd = value;
         else if (key == "permod") bsim4_params.permod = static_cast<int>(value);
