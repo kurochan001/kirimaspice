@@ -696,6 +696,59 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_diffusion_width_of_junctions_and_series_resistance(self):
+        # ngspice-47 bulk excitation. DWJ and its default DWC set the
+        # physical gate edge and isolation perimeter of each finger.
+        for sign, nf, bias, layout, edges, expected in (
+                (1, 3, .24, "DWC=80n DWJ=115n", "PS=3.1u PD=3.7u",
+                 (1.94109072e-8, 1.16552101e-8, 6.10332950e-8, 3.12508931e-8)),
+                (-1, 2, -.6, "DWC=80n", "",
+                 (1.96800000e-12, 1.81600000e-12, 3.08534559e-8, 2.54541011e-8))):
+            with self.subTest(sign=sign, nf=nf):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"Diffusion width under body excitation\nVd d 0 0\nVs s 0 0\n"
+                    f"Vb b 0 {sign*bias} AC 1\nVg g 0 {-sign*1.5}\n"
+                    f"M1 d g s b ch W=1.8u L=.22u NF={nf} {edges} AS=.01p AD=.01p\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n XPART=-1 CF=0 "
+                    f"CGSO=0 CGDO=0 CGBO=0 XW=20n WINT=30n PERMOD=1 {layout} "
+                    "CJS=0 CJD=0 CJSWS=.8n CJSWD=1.6n CJSWGS=2.5n CJSWGD=4n "
+                    "JSS=0 JSD=0 JSWS=2e-7 JSWD=3e-7 JSWGS=6e-7 JSWGD=9e-7 "
+                    "MJS=.4 MJSWS=.4 MJSWGS=.4 PBS=.85 PBSWS=.85 PBSWGS=.85\n"
+                    f".dc Vb {sign*bias} {sign*bias} 1\n.print dc i(Vd) i(Vs)\n"
+                    ".ac lin 1 1meg 1meg\n.print ac ii(Vd) ii(Vs)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, dc = self.table(result.stdout, "DC Sweep Table")
+                _, ac = self.table(result.stdout, "AC Analysis Table")
+                for got, ref in zip((*dc[0][1:], *ac[0][1:]), expected, strict=True):
+                    self.assertAlmostEqual(got, ref, delta=2e-5 * abs(ref))
+
+        # BSIM4 5.17. WR scales the internal diffusion resistance with WeffCJ.
+        with self.subTest(effect="series resistance"):
+            result, _ = self.run_deck(
+                "PMOS diffusion resistance\nVg g 0 -1.3 AC 1\nVd d 0 -.9\nVb b 0 .1\n"
+                "M1 d g 0 b ch W=1.8u L=.22u NF=3\n.model ch PMOS LEVEL=14 VTH0=-.5 "
+                "TOXE=3n U0=.06 XW=20n WINT=30n DWC=80n DWJ=115n WR=1.4 RDSW=400 "
+                "RDSWMIN=70 PRWG=.35 PRWB=.1 JSS=0 JSD=0\n"
+                ".dc Vg -1.3 -1.3 1\n.print dc i(Vd)\n"
+                ".ac lin 1 1meg 1meg\n.print ac ir(Vd)\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            _, dc = self.table(result.stdout, "DC Sweep Table")
+            _, ac = self.table(result.stdout, "AC Analysis Table")
+            self.assertAlmostEqual(dc[0][1], 3.00299353e-4, delta=6e-9)
+            self.assertAlmostEqual(ac[0][1], -5.92643443e-4, delta=1.2e-8)
+
+    def test_bsim4_rejects_nonpositive_junction_width(self):
+        # ngspice-47 stops device setup when WeffCJ reaches zero.
+        for reduction in ("500n", "510n"):
+            with self.subTest(reduction=reduction):
+                result, _ = self.run_deck(
+                    "BSIM4 diffusion width limit\nVd d 0 .3\nVg g 0 1\n"
+                    f"M1 d g 0 0 ch W=1u L=.2u\n.model ch NMOS LEVEL=14 DWJ={reduction}\n"
+                    ".op\n.end\n")
+                self.assertGreater(result.returncode, 0)
+                self.assertIn("positive effective junction width", result.stderr)
+
     def test_bsim4_pocket_implant_threshold_shift(self):
         # BSIM4 2.20–2.22, ngspice-47. With NFACTOR, CDSC and CIT zero
         # the swing factor is one, isolating the pocket and asymmetric terms.

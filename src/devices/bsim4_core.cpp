@@ -163,6 +163,9 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
     if (!(params_.cv_length() > 0.0) || !(params_.cv_width() > 0.0)) {
         throw std::domain_error("BSIM4 requires positive effective C-V length and width");
     }
+    if (!(params_.junction_width() > 0.0)) {
+        throw std::domain_error("BSIM4 requires positive effective junction width");
+    }
     // BSIM4 section 7.5 and appendix A, note 6. An explicitly supplied
     // zero disables that overlap. Only an explicitly positive DLC selects
     // the oxide-length formula, even when the C-V length defaults to LINT.
@@ -2818,12 +2821,10 @@ Real BSIM4Core::compute_mobility(Real vgt_eff, Real vth, Real vbs_eff, Real temp
 std::pair<Real, Real> BSIM4Core::compute_rds0(Real temperature) const {
     const Real rdsw = params_.transport_parameter(params_.rdsw, params_.prt, temperature);
     const Real minimum = params_.transport_parameter(params_.rdswmin, params_.prt, temperature);
-    const Real weff = params_.get_weff();  // Effective width [m]
-    const Real nf = params_.nf;            // Number of fingers
-    const Real PowWeffWr = std::pow(weff * 1.0e6, params_.wr) * nf;
-
-    const Real rds0 = params_.rdsw < 0.0 ? 0.0 : rdsw * nf / PowWeffWr;
-    const Real rdswmin = minimum * nf / PowWeffWr;
+    // BSIM4 5.17 uses the single finger's diffusion width in micrometres.
+    const Real width_factor = std::pow(params_.junction_width() * 1e6, params_.wr);
+    const Real rds0 = params_.rdsw < 0.0 ? 0.0 : rdsw / width_factor;
+    const Real rdswmin = minimum / width_factor;
     return {std::max(rds0, 0.0), std::max(rdswmin, 0.0)};
 }
 

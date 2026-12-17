@@ -70,10 +70,11 @@ Real BSIM4Params::asymmetric_pocket_amplitude() const {
 BSIM4JunctionGeometry BSIM4Params::junction_geometry(bool source) const {
     // BSIM4 sections 11.2 and 12.2, GEOMOD=0 with zero diffusion lengths.
     const Real fingers = std::max(nf, 1.0);
-    const Real width = get_weff() > 0.0 ? fingers * get_weff() : w;
+    const Real finger_width = junction_width();
+    const Real width = fingers * finger_width;
     const int source_ends = std::fmod(fingers, 2.0) == 0.0 ? (min == 0 ? 2 : 0) : 1;
     const Real perimeter = source ? ps : pd;
-    const Real isolation = std::isnan(perimeter) ? (source ? source_ends : 2 - source_ends) * width / fingers
+    const Real isolation = std::isnan(perimeter) ? (source ? source_ends : 2 - source_ends) * finger_width
                            : std::max(0.0, perimeter - (permod ? width : 0.0));
     return {source ? as : ad, isolation, width};
 }
@@ -739,6 +740,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "voffcvl") bsim4_params.voffcvl = value;
         else if (key == "dlc") bsim4_params.dlc = value;
         else if (key == "dwc") bsim4_params.dwc = value;
+        else if (key == "dwj") bsim4_params.dwj = value;
         else if (key == "cvchargemod") bsim4_params.cvchargemod = static_cast<int>(value);
         else if (key == "capmod") bsim4_params.capmod = static_cast<int>(value);
         else if (key == "tempmod" && value >= 0.0 && value <= 3.0 && value == std::trunc(value))

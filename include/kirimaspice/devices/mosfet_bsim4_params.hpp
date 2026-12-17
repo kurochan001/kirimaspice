@@ -476,7 +476,7 @@ struct BSIM4Params {
     Real dmci = 0.0;        ///< Distance from gate contact center to isolation edge [m]
     Real dmdg = 0.0;        ///< Distance from S/D contact center to gate edge [m]
     Real dmcgt = 0.0;       ///< Distance from gate contact center to gate edge (top) [m]
-    Real dwj = 0.0;         ///< Offset of S/D junction depth [m]
+    Real dwj = std::numeric_limits<Real>::quiet_NaN();  ///< Junction width reduction (defaults to DWC) [m]
     Real xgw = 0.0;         ///< Distance from gate contact to channel edge [m]
     Real xgl = 0.0;         ///< Offset of gate length [m]
     Real ngcon = 1.0;       ///< Number of gate contacts
@@ -587,6 +587,12 @@ struct BSIM4Params {
     Real cv_length() const { return l + xl - 2.0 * (std::isnan(dlc) ? lint : dlc); }
     Real cv_width() const { return w / nf + xw - 2.0 * cv_width_reduction(); }
     Real cv_width_reduction() const { return std::isnan(dwc) ? wint : dwc; }
+
+    /// Effective diffusion width of one finger (BSIM4 1.17).
+    Real junction_width() const {
+        const Real reduction = std::isnan(dwj) ? cv_width_reduction() : dwj;
+        return w / std::max(nf, 1.0) + xw - 2.0 * reduction;
+    }
 
     Real asymmetric_pocket_amplitude() const;
 

@@ -209,3 +209,23 @@ TEST(Bsim4Junctions, NominalAndOperatingPotentialFloors) {
     EXPECT_EQ(junction(253.15).cbs, 0);
     EXPECT_EQ(junction(253.15).qbs, 0);
 }
+
+// BSIM4 1.17 and appendix A: DWJ defaults to DWC, which defaults to WINT.
+// Explicit zero and negative reductions are valid and act on every finger.
+TEST(Bsim4Junctions, DiffusionWidthDefaultAndExplicitOverrides) {
+    auto p = devices::bsim4_params_from_model({{"wint", 30e-9}, {"xw", 20e-9}}, "ch");
+    p.w = 1.8e-6;
+    p.nf = 3;
+    p.ps = 3.1e-6;
+    EXPECT_NEAR(p.junction_width(), .56e-6, 1e-20);
+    p.dwc = 80e-9;
+    EXPECT_NEAR(p.junction_width(), .46e-6, 1e-20);
+    p.dwj = 0.0;
+    EXPECT_NEAR(p.junction_width(), .62e-6, 1e-20);
+    p.dwj = -20e-9;
+    const auto geom = p.junction_geometry(true);
+    EXPECT_NEAR(geom.gate_edge, 3 * .66e-6, 1e-20);
+    EXPECT_NEAR(geom.isolation_edge, 3.1e-6 - 3 * .66e-6, 1e-20);
+    EXPECT_NEAR(p.get_weff(), .56e-6, 1e-20);
+    EXPECT_NEAR(p.cv_width(), .46e-6, 1e-20);
+}
