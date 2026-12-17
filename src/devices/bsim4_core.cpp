@@ -3030,10 +3030,12 @@ Real BSIM4Core::compute_vdsat_complex(Real Vgst2Vtm, Real Abulk, Real EsatL,
     // T3 calculation (square root term)
     const Real T3 = std::sqrt(T1 * T1 - 2.0 * T0 * T2);
 
-    // Final vdsat
-    // Guard against T0=0 division
-    const Real T0_safe = guard_positive(std::abs(T0), 1e-12);
-    const Real Vdsat = (T1 - T3) / (T0 >= 0.0 ? T0_safe : -T0_safe);
+    // The smaller root of T0*V^2/2 - T1*V + T2 = 0. Rationalizing
+    // the difference avoids cancellation as Rds tends to zero and gives
+    // the linear limit T2/T1 when the quadratic coefficient vanishes.
+    const Real half_sum = 0.5 * T1 + 0.5 * T3;
+    const Real Vdsat = T1 >= 0.0 && half_sum > 0.0 ? T2 / half_sum
+                       : (T1 - T3) / std::copysign(guard_positive(std::abs(T0), 1e-12), T0);
 
     if (spdlog::should_log(spdlog::level::debug)) {
         spdlog::debug("  Intermediate terms:");
@@ -3044,7 +3046,7 @@ Real BSIM4Core::compute_vdsat_complex(Real Vgst2Vtm, Real Abulk, Real EsatL,
         spdlog::debug("    T1 = {:.6e}", T1);
         spdlog::debug("    T2 = {:.6e}", T2);
         spdlog::debug("    T3 = {:.6e}", T3);
-        spdlog::debug("  → Vdsat = (T1 - T3) / T0 = ({:.6e} - {:.6e}) / {:.6e} = {:.6e} V", T1, T3, T0, Vdsat);
+        spdlog::debug("  Vdsat  = {:.6e} V", Vdsat);
     }
 
     return Vdsat;

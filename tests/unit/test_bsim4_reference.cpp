@@ -478,6 +478,20 @@ TEST(BSIM4AgainstNgspice, ConductanceAtTheDrainSourceInterchange) {
     }
 }
 
+// As RDSW tends to zero the saturation-voltage quadratic reduces to its
+// linear root. An increment of 1e-8 ohm·um at W=1 um changes the internal
+// voltage by less than 10 pV for this sub-milliampere operating point.
+TEST(BSIM4AgainstNgspice, SaturationVoltageIsContinuousAtZeroResistance) {
+    const auto current = [](const char* resistance) {
+        const std::string card = std::string(".model ch nmos level=14 version=4.8.1 toxe=3n vth0=.5 ") +
+                                 "u0=.067 vsat=8e4 rdsw=" + resistance + "\n";
+        return drain_row_of_m1("M1 d g s b ch L=.18u W=1u", card, 1.8, 1.8, 0.0, 0.0).ids;
+    };
+    const Real ideal = current("0");
+    EXPECT_NEAR(ideal, 7.67226225e-4, 2e-4 * ideal);  // ngspice-47 at RDSW=0
+    EXPECT_NEAR(current("1e-8"), ideal, 1e-9 * ideal);
+}
+
 // PRT, the temperature coefficient of the source/drain resistance: for
 // TEMPMOD = 0, BSIM4 adds PRT (T / TNOM - 1) to RDSW and to RDSWMIN, and sets
 // either to zero where it then is negative (BSIM4 4.8.3 b4temp.c and
