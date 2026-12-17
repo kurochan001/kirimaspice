@@ -182,8 +182,42 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
     params_.compute_derived_params(params_.tnom);
 }
 
+Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const {
+    // BSIM4 10.10: use the I-V overdrive, the C-V lengths and bulk factor,
+    // and the effective oxide capacitance at this bias.
+    const Real fingers = std::max(params_.nf, 1.0);
+    const Real length_cv = dimensions_.cv_length;
+    const Real abulk = th.abulk0 * th.keta_factor * (1.0 + std::pow(params_.clc / length_cv, params_.cle));
+    const Real vgsteff = th.vgsteff;
+    const Real vd = compute_vdseff(vgsteff / abulk, bias.vds, 0.02).first;
+    const Real drop = abulk * vd;
+    const Real mean = vgsteff - 0.5 * drop;
+    const Real coxeff = compute_coxeff_and_beta(vgsteff, th.ueff).first;
+    const Real qinv = fingers * length_cv * dimensions_.cv_width * coxeff *
+                      (mean + drop * drop / (12.0 * (mean + 1e-20)));
+
+    // Equation 10.9 puts the diffusion resistance in series with the
+    // conductance of the inversion layer. NF fingers share the voltage.
+    const Real channel = th.ueff * qinv / (dimensions_.length * dimensions_.length);
+    const Real resistance = compute_rds(vgsteff, bias.sqrt_phis, th.temperature) / fingers;
+    return std::max(params_.m, 1.0) * std::max(params_.mult_i, 1e-3) *
+           channel / (1.0 + resistance * channel);
+}
+
 BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
-                                         Real temperature, Real theta0vb0) const {
+                                        Real temperature, Real theta0vb0) const {
+    return evaluate_bias(vg, vd, vs, vb, temperature, theta0vb0, nullptr);
+}
+
+BSIM4NoiseOperatingPoint BSIM4Core::evaluate_noise(Real vg, Real vd, Real vs, Real vb,
+                                                   Real temperature, Real theta0vb0) const {
+    BSIM4NoiseOperatingPoint noise;
+    noise.ids = evaluate_bias(vg, vd, vs, vb, temperature, theta0vb0, &noise).ids;
+    return noise;
+}
+
+BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb, Real temperature,
+                                             Real theta0vb0, BSIM4NoiseOperatingPoint* noise) const {
     // Thread-safety: Lock mutex to prevent concurrent modification of params_
     // This is necessary because evaluate() modifies the mutable params_ member
     // during temperature-dependent calculations (compute_derived_params).
@@ -243,6 +277,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
         }
         if (th_out != nullptr) {
             *th_out = th;
+            if (noise && params_.ntnoi > 0.0) noise->thermal_conductance = thermal_noise_conductance(bias, th);
         }
         return polarity_ * ids * mult_current;
     };
@@ -251,27 +286,29 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
     BSIM4OperatingPoint op;
     op.ids = drain_current(vgs, vds, vbs, &th_at_bias);
 
-    // gm, gds and gmb are the derivatives of that same current with respect
-    // to the gate, drain and bulk voltages at fixed source voltage.
-    constexpr Real kStep = 1e-6;  // [V]
-    op.gm = (drain_current(vgs + kStep, vds, vbs, nullptr) -
-             drain_current(vgs - kStep, vds, vbs, nullptr)) / (2.0 * kStep);
-    // Stay on the same drain/source branch when the two terminals approach
-    // one another. At the interchange, I can have a Vds*abs(Vds) term. A
-    // one-sided quadratic derivative cancels that term on its own branch.
-    constexpr Real kSmallStep = 1e-10;  // V
-    if (std::abs(vds) <= kSmallStep) {
-        const Real h = std::copysign(kSmallStep, vds == 0.0 ? polarity_ : vds);
-        const Real first = drain_current(vgs, vds + h, vbs, nullptr) - op.ids;
-        const Real second = drain_current(vgs, vds + 2.0 * h, vbs, nullptr) - op.ids;
-        op.gds = (4.0 * first - second) / (2.0 * h);
-    } else {
-        const Real h = std::min(kStep, 0.5 * std::abs(vds));
-        op.gds = (drain_current(vgs, vds + h, vbs, nullptr) -
-                  drain_current(vgs, vds - h, vbs, nullptr)) / (2.0 * h);
+    if (!noise) {
+        // gm, gds and gmb are the derivatives of that same current with respect
+        // to the gate, drain and bulk voltages at fixed source voltage.
+        constexpr Real kStep = 1e-6;  // [V]
+        op.gm = (drain_current(vgs + kStep, vds, vbs, nullptr) -
+                 drain_current(vgs - kStep, vds, vbs, nullptr)) / (2.0 * kStep);
+        // Stay on the same drain/source branch when the two terminals approach
+        // one another. At the interchange, I can have a Vds*abs(Vds) term. A
+        // one-sided quadratic derivative cancels that term on its own branch.
+        constexpr Real kSmallStep = 1e-10;  // V
+        if (std::abs(vds) <= kSmallStep) {
+            const Real h = std::copysign(kSmallStep, vds == 0.0 ? polarity_ : vds);
+            const Real first = drain_current(vgs, vds + h, vbs, nullptr) - op.ids;
+            const Real second = drain_current(vgs, vds + 2.0 * h, vbs, nullptr) - op.ids;
+            op.gds = (4.0 * first - second) / (2.0 * h);
+        } else {
+            const Real h = std::min(kStep, 0.5 * std::abs(vds));
+            op.gds = (drain_current(vgs, vds + h, vbs, nullptr) -
+                      drain_current(vgs, vds - h, vbs, nullptr)) / (2.0 * h);
+        }
+        op.gmb = (drain_current(vgs, vds, vbs + kStep, nullptr) -
+                  drain_current(vgs, vds, vbs - kStep, nullptr)) / (2.0 * kStep);
     }
-    op.gmb = (drain_current(vgs, vds, vbs + kStep, nullptr) -
-              drain_current(vgs, vds, vbs - kStep, nullptr)) / (2.0 * kStep);
     op.vth = polarity_ * th_at_bias.vth;
     op.vdsat = polarity_ * th_at_bias.vdsat;
 

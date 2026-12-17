@@ -769,13 +769,9 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
     const Real vd = core::safe_get_node_voltage(dc_solution, drain_);
     const Real vs = core::safe_get_node_voltage(dc_solution, source_);
     const Real vb = core::safe_get_node_voltage(dc_solution, bulk_);
-    const auto op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
-
-    // Approximate channel thermal noise, using the compact model's gm.
-    if (params_.ntnoi > 0.0 && std::abs(op.gm) > 1e-15) {
-        constexpr Real thermal_coeff = 8.0 / 3.0;
-        const Real density = core::thermal_noise_current_sq(std::abs(op.gm), thermal_coeff, temperature_) *
-                             params_.ntnoi;
+    const auto op = core_.evaluate_noise(vg, vd, vs, vb, temperature_, theta0vb0_);
+    if (op.thermal_conductance > 0.0) {
+        const Real density = core::thermal_noise_current_sq(op.thermal_conductance, params_.ntnoi, temperature_);
         sources.push_back({name_ + "_thermal", drain_, source_, density, true});
     }
 

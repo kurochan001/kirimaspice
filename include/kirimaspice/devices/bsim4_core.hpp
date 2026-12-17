@@ -42,6 +42,11 @@ struct BSIM4OperatingPoint {
     Real vdseff = 0.0;           ///< Effective Vds used in final multiplication [V]
 };
 
+struct BSIM4NoiseOperatingPoint {
+    Real ids = 0.0;                  ///< Total physical drain-to-source channel current [A]
+    Real thermal_conductance = 0.0;  ///< Channel noise conductance before NTNOI [S]
+};
+
 // Physical terminals in gate, drain, source, bulk order.
 using BSIM4Terminals = std::array<Real, 4>;
 using BSIM4ChargeJacobian = std::array<BSIM4Terminals, 4>;
@@ -134,6 +139,8 @@ public:
     /// @return Operating point (ids, gm, gds, gmb, vth, vdsat)
     BSIM4OperatingPoint evaluate(Real vg, Real vd, Real vs, Real vb,
                                    Real temperature, Real theta0vb0) const;
+    BSIM4NoiseOperatingPoint evaluate_noise(Real vg, Real vd, Real vs, Real vb,
+                                            Real temperature, Real theta0vb0) const;
 
     /// Quasi-static intrinsic charges [C] and optional dQi/dVj [F] (BSIM4 chapter 7).
     BSIM4Terminals intrinsic_charges(const BSIM4Terminals& voltages, Real temperature,
@@ -148,6 +155,9 @@ public:
                                            Real vth, Real temperature) const;
 
 private:
+    BSIM4OperatingPoint evaluate_bias(Real vg, Real vd, Real vs, Real vb, Real temperature,
+                                      Real theta0vb0, BSIM4NoiseOperatingPoint* noise) const;
+
     // Diagnostic limits belong to this device instance.
     mutable std::uint64_t eval_call_count_ = 0;
     mutable int vbs_debug_count_ = 0;
@@ -175,6 +185,7 @@ private:
     BSIM4ThresholdState compute_threshold(const BSIM4BiasState& bias,
                                            Real temperature, Real theta0vb0,
                                            Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const;
+    Real thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const;
     Real compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
                         Real& gm, Real& gds, Real& gmb) const;
     Real compute_ids(Real vgs, Real vds, Real vbs, Real temperature,

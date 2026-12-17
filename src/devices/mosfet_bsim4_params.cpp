@@ -830,6 +830,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "af") bsim4_params.af = value;
         else if (key == "ef") bsim4_params.ef = value;
         else if (key == "kf") bsim4_params.kf = value;
+        else if (key == "tnoimod" && value == 0.0) bsim4_params.tnoimod = 0;
         else if (key == "ntnoi") bsim4_params.ntnoi = value;
         else if (key == "permod") bsim4_params.permod = static_cast<int>(value);
         else if (key == "gidlmod") bsim4_params.gidlmod = static_cast<int>(value);

@@ -1782,6 +1782,34 @@ class CliAnalyses(unittest.TestCase):
         self.assertAlmostEqual(float(totals["onoise_total"].split()[0]) / 2.731159e-07, 1.0, places=5)
         self.assertAlmostEqual(float(totals["inoise_total"].split()[0]) / 5.462318e-07, 1.0, places=5)
 
+    def test_bsim4_thermal_noise_from_channel_charge_and_diffusion_resistance(self):
+        # ngspice-47, BSIM4 10.9 and 10.10. The drain-current probe has a
+        # noiseless 1 ohm transimpedance. Channel noise is white, even at VDS=0.
+        for sign, vg, vd, vb, nf, copies, temp, transport, variability, ref in (
+                (1, .98, .035, -.13, 1, 1, 27, "", "", 6.255684765e-12),
+                (-1, 1, 0, -.13, 3, 2, 80, "RDSW=750 RDSWMIN=110 DWJ=65n WR=1.4 PRWG=.3 PRWB=.15",
+                 "", 5.912242943e-12),
+                (1, .75, -.27, -.35, 3, 1, 27, "DLC=42n DWC=95n", "", 3.914507801e-12),
+                (-1, .34, .52, -.18, 1, 2, 80, "UA=6e-10 UB=2e-18 UC=-4e-11 UTE=-1.4",
+                 "", 1.132016390e-13),
+                (1, 1.1, .82, -.13, 3, 2, 27, "", "MULT_I=2.2 MULT_FN=3", 1.215283412e-11)):
+            with self.subTest(sign=sign, vd=vd, transport=transport):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 channel thermal noise\nVd dd 0 {sign*vd}\nVprobe dd d 0\n"
+                    f"Vg g 0 {sign*vg} AC 1\nVs s 0 0\nVb b 0 {sign*vb}\nH1 out 0 Vprobe 1\n"
+                    f"M1 d g s b ch W=1.8u L=.22u NF={nf} M={copies} {variability}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n U0=.065 LINT=6n XL=8n "
+                    "WINT=8n XW=10n FNOIMOD=0 KF=0 TNOIMOD=0 NTNOI=1 RDSW=0 RDSWMIN=0 "
+                    "MOBMOD=0 UA=0 UB=0 UC=0 UD=0 UTE=0 UA1=0 UB1=0 UC1=0 UD1=0 "
+                    f"A0=0 AGS=0 B0=0 K1=0 K2=0 KETA=0 CLC=0 {transport}\n"
+                    f".options temp={temp} tnom=27 gmin=1e-12\n.noise v(out) Vg dec 1 10 1000\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = re.findall(r"^(10|100|1000)\t([^\t]+)\t", result.stdout, re.M)
+                self.assertEqual(len(rows), 3)
+                for _, density in rows:
+                    self.assertAlmostEqual(float(density), ref, delta=3e-5 * ref)
+
     def test_bsim4_empirical_flicker_noise_uses_channel_current(self):
         # BSIM4 equation 10.1, ngspice-47. A noiseless 1 ohm transimpedance
         # reads the drain current. NTNOI=0 isolates flicker at all three frequencies.
