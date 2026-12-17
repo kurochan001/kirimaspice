@@ -25,6 +25,7 @@
 
 #include <optional>
 
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
@@ -117,10 +118,10 @@ public:
     /// Back to the state before any transient: no voltage or current history
     void reset_state() override;
     Checkpoint checkpoint() override {
-        return checkpoint_fields(history_, cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_);
+        return checkpoint_fields(history_, saved_history_, cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_);
     }
     void save_state() override { saved_history_ = history_; }
-    void restore_state() override { history_ = saved_history_; }
+    void restore_state() override { history_ = saved_history_; cap_dt_ = 0.0; }
 
     // Physical LTE estimation
     Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
@@ -174,9 +175,9 @@ private:
     // rejected steps must restore all accepted charges and currents together.
     using Branches = std::array<Real, 5>;
     struct History {
-        std::array<Branches, 3> branch_v{};
+        std::array<device_utils::MultistepHistory, 5> branch_v;
         Branches branch_i{}, branch_q{};
-        std::array<BSIM4Terminals, 3> intrinsic_q{};
+        std::array<device_utils::MultistepHistory, 4> intrinsic_q;
         BSIM4Terminals intrinsic_i{};
     };
     History history_, saved_history_;

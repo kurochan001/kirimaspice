@@ -221,8 +221,7 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
     const int negative[] = {ns_idx, nd_idx, nb_idx, nd_idx, ns_idx};
     const auto& h = history_;
     for (size_t k = 0; k < c.size(); ++k) {
-        const auto cc = device_utils::capacitor_companion(method, c[k], timestep, h.branch_v[0][k],
-            h.branch_v[1][k], h.branch_v[2][k], h.branch_i[k], bdf_coef, tr_bdf2_coef);
+        const auto cc = h.branch_v[k].companion(method, c[k], timestep, h.branch_i[k], bdf_coef, tr_bdf2_coef);
         device_utils::stamp_capacitor_companion(mna, positive[k], negative[k], cc.g, cc.i_eq, 1.0);
     }
 
@@ -235,9 +234,8 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
             if (node[i] < 0) continue;
             // Apply the integration rule to Qi itself. Its Newton slope is
             // the present-time coefficient times the full row dQi/dV.
-            const auto cc = device_utils::capacitor_companion(method, 1.0, timestep,
-                history_.intrinsic_q[0][i], history_.intrinsic_q[1][i], history_.intrinsic_q[2][i],
-                history_.intrinsic_i[i], bdf_coef, tr_bdf2_coef);
+            const auto cc = h.intrinsic_q[i].companion(method, 1.0, timestep, h.intrinsic_i[i],
+                                                      bdf_coef, tr_bdf2_coef);
             Real current = cc.g * q[i] + cc.i_eq;
             for (int j = 0; j < 4; ++j) {
                 if (node[j] < 0) continue;
@@ -408,36 +406,24 @@ void MOSFET_BSIM4<P>::accept_solution(const DenseVector& node_voltages) {
     const auto caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
     const Branches c{caps.cgs, caps.cgd, caps.cgb, caps.cbd, caps.cbs};
     auto& h = history_;
+    const auto* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
+    const auto* bdf = cap_bdf_ ? &*cap_bdf_ : nullptr;
+    auto accept = [&](auto& samples, Real& current, Real value, Real capacitance) {
+        if (cap_dt_ > 0.0) {
+            samples.accept_step(value, capacitance, current, cap_method_, cap_dt_, bdf, tr);
+        } else {
+            samples.initialize(value);
+            current = 0.0;
+        }
+    };
     for (size_t k = 0; k < c.size(); ++k) {
-        const auto cc = device_utils::capacitor_companion(cap_method_, c[k], cap_dt_,
-            h.branch_v[0][k], h.branch_v[1][k], h.branch_v[2][k], h.branch_i[k],
-            cap_bdf_ ? &*cap_bdf_ : nullptr, cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr);
-        h.branch_i[k] = cc.g * v[k] + cc.i_eq;
+        accept(h.branch_v[k], h.branch_i[k], v[k], c[k]);
         h.branch_q[k] = c[k] * v[k];
-    }
-    if (cap_dt_ > 0.0) {
-        h.branch_v = {v, h.branch_v[0], h.branch_v[1]};
-    } else {
-        h.branch_v.fill(v);
     }
 
     if (params_.uses_terminal_charges()) {
         const auto q = core_.intrinsic_charges({vg, vd, vs, vb}, temperature_, theta0vb0_);
-        if (cap_dt_ > 0.0) {
-            for (int i = 0; i < 4; ++i) {
-                const auto cc = device_utils::capacitor_companion(cap_method_, 1.0, cap_dt_,
-                    history_.intrinsic_q[0][i], history_.intrinsic_q[1][i], history_.intrinsic_q[2][i],
-                    history_.intrinsic_i[i], cap_bdf_ ? &*cap_bdf_ : nullptr,
-                    cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr);
-                history_.intrinsic_i[i] = cc.g * q[i] + cc.i_eq;
-            }
-            history_.intrinsic_q[2] = history_.intrinsic_q[1];
-            history_.intrinsic_q[1] = history_.intrinsic_q[0];
-            history_.intrinsic_q[0] = q;
-        } else {
-            history_.intrinsic_q.fill(q);
-            history_.intrinsic_i = {};
-        }
+        for (std::size_t i = 0; i < q.size(); ++i) accept(h.intrinsic_q[i], h.intrinsic_i[i], q[i], 1.0);
     }
 
     cap_dt_ = 0.0;
@@ -507,7 +493,7 @@ Real MOSFET_BSIM4<P>::get_physical_lte(Real chgtol, const DenseVector& node_volt
     if (params_.uses_terminal_charges()) {
         const auto q = core_.intrinsic_charges({vg, vd, vs, vb}, temperature_, theta0vb0_);
         for (int i = 0; i < 4; ++i) {
-            const Real prev = start.intrinsic_q[0][i];
+            const Real prev = start.intrinsic_q[i].latest();
             const Real error = (q[i] - prev) / (chgtol + std::max(std::abs(prev), std::abs(q[i])));
             total_lte_sq += error * error;
         }

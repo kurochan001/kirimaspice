@@ -844,9 +844,11 @@ inline Real normalized_charge_error(Real predicted, Real corrected, Real chgtol)
     return scale == 0.0 ? 0.0 : std::abs(corrected - predicted) / scale;
 }
 
-/// Voltages used in a capacitor's multistep derivative. Only TR-BDF2's
-/// second stage uses the intermediate voltage. BDF steps use full endpoints.
-class CapacitorVoltages {
+/// Accepted scalar samples of a multistep derivative. For a branch
+/// capacitance these are voltages. To differentiate Q directly the samples
+/// are charges and the scale of the companion is one. BDF steps use full
+/// endpoints. Only the second stage of TR-BDF2 uses its intermediate point.
+class MultistepHistory {
 public:
     void initialize(Real v) {
         v1_ = v2_ = v3_ = v;
@@ -864,6 +866,18 @@ public:
         }
     }
 
+    /// Record the sample and the derivative at a completed endpoint. The
+    /// TR-BDF2 intermediate value is needed only to evaluate the next stage.
+    void accept_step(Real value, Real scale, Real& current, IntegrationMethod method, Real dt,
+                     const BDFCoefficients* bdf, const TR_BDF2_Coefficients* tr) {
+        const bool intermediate = method == IntegrationMethod::TR_BDF2 && tr && tr->stage == 1;
+        if (!intermediate) {
+            const auto step = companion(method, scale, dt, current, bdf, tr);
+            current = step.g * value + step.i_eq;
+        }
+        accept(value, intermediate);
+    }
+
     Real endpoint() const { return v1_; }
     Real latest() const { return gamma_.value_or(v1_); }
 
@@ -878,6 +892,8 @@ private:
     Real v1_ = 0.0, v2_ = 0.0, v3_ = 0.0;
     std::optional<Real> gamma_;
 };
+
+using CapacitorVoltages = MultistepHistory;
 
 /// The history of one capacitance between two nodes, integrated by the
 /// transient's method as capacitor_companion gives it: the voltages
@@ -910,16 +926,13 @@ public:
 
     /// The accepted voltage v (from n1 to n2) at a time point
     void accept(Real v) {
-        const bool intermediate = is_tr_bdf2_first_stage();
-        if (!intermediate) {
-            if (stamped_ && c_ > 0.0) {
-                const CapacitorCompanion cc = companion();
-                i1_ = cc.g * v + cc.i_eq;
-            } else {
-                i1_ = 0.0;
-            }
+        if (stamped_) {
+            voltages_.accept_step(v, c_, i1_, method_, dt_, bdf_ ? &*bdf_ : nullptr,
+                                  tr_bdf2_ ? &*tr_bdf2_ : nullptr);
+        } else {
+            i1_ = 0.0;
+            voltages_.accept(v, false);
         }
-        voltages_.accept(v, intermediate);
         stamped_ = false;
     }
 
@@ -954,7 +967,7 @@ private:
                                    tr_bdf2_ ? &*tr_bdf2_ : nullptr);
     }
 
-    CapacitorVoltages voltages_;
+    MultistepHistory voltages_;
     Real i1_ = 0.0;
     mutable Real c_ = 0.0, dt_ = 0.0;
     mutable IntegrationMethod method_ = IntegrationMethod::BACKWARD_EULER;

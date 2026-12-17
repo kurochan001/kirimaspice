@@ -356,19 +356,14 @@ void BJT<Pol>::accept_solution(const DenseVector& node_voltages) {
     const Charges q = junction_charges(vbe, vbc);
     auto& h = history_;
     const auto* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
-    const bool intermediate = cap_method_ == IntegrationMethod::TR_BDF2 && tr && tr->stage == 1;
     auto accept = [&](auto& samples, Real& current, Real value) {
-        if (!cap_stamped_ || !h.valid) {
+        if (cap_stamped_ && h.valid) {
+            samples.accept_step(value, 1.0, current, cap_method_, cap_dt_,
+                                cap_bdf_ ? &*cap_bdf_ : nullptr, tr);
+        } else {
             current = 0.0;
             samples.initialize(value);
-            return;
         }
-        if (!intermediate) {
-            const auto step = samples.companion(cap_method_, 1.0, cap_dt_, current,
-                                                cap_bdf_ ? &*cap_bdf_ : nullptr, tr);
-            current = step.g * value + step.i_eq;
-        }
-        samples.accept(value, intermediate);
     };
     accept(h.qbe, h.ibe, q.qbe);
     accept(h.qbc, h.ibc, q.qbc);

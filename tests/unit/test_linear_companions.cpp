@@ -580,3 +580,39 @@ TEST(LinearCompanions, JunctionsKeepFullEndpointsAcrossTRBDF2) {
     devices::Diode diode(3, "D1", 1, 0, 1e-14, 1.0, c, 2.0, .5);
     expect_junction_bdf_history(diode, c / std::sqrt(1 - .3 / 2), c / std::sqrt(1 - .4 / 2));
 }
+
+// A BDF3 step following two TR-BDF2 stages sees only complete endpoints.
+// Vary the intermediate gate bias: it changes the second-stage source but
+// has no effect on the source of that subsequent BDF3 step.
+TEST(LinearCompanions, BSIM4BranchAndTerminalChargesKeepOnlyFullEndpoints) {
+    for (const std::string& model : {"nmos", "pmos"}) {
+        const Real sign = model == "nmos" ? 1.0 : -1.0;
+        for (const std::string& parameters : {"xpart=-1 cgso=50n", "xpart=0 cgso=0"}) {
+            SCOPED_TRACE(model + " " + parameters);
+            auto history_sources = [&](Real gamma) {
+                parser::NetlistParser parser;
+                auto circuit = parser.parse_string("gate at node one\nVg g 0 0\nM1 0 g 0 0 qm W=10u L=180n\n"
+                    ".model qm " + model + "(level=14 capmod=2 vth0=" + std::to_string(sign * .5) +
+                    " toxe=3n cgdo=0 cgbo=0 cf=0 " + parameters + ")\n.end\n");
+                auto q = circuit.circuit->get_device("M1");
+                constexpr Real dt = 1e-9;
+                q->accept_operating_point(point(sign * .45));
+                stamp_of(*q, dt, IntegrationMethod::BACKWARD_EULER);
+                q->accept_solution(point(sign * .65));
+                q->save_state();
+                const auto first = first_stage(dt);
+                stamp_of(*q, first.stage_dt, IntegrationMethod::TR_BDF2, nullptr, &first);
+                q->accept_solution(point(sign * gamma));
+                const auto second = second_stage(dt);
+                const auto inside = stamp_of(*q, dt, IntegrationMethod::TR_BDF2, nullptr, &second);
+                q->accept_solution(point(sign * .9));
+                const auto following = stamp_of(*q, dt, IntegrationMethod::GEAR3);
+                return std::pair{inside.i_eq, following.i_eq};
+            };
+            const auto a = history_sources(.70);
+            const auto b = history_sources(.85);
+            EXPECT_GT(std::abs(a.first - b.first), 1e-9);
+            EXPECT_NEAR(a.second, b.second, 1e-15);
+        }
+    }
+}

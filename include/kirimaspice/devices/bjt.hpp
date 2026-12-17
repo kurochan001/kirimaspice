@@ -265,7 +265,7 @@ private:
     // Integrate each physical charge using the unit-capacitance companion.
     // Its samples are Q, and its accepted derivative is the junction current.
     struct History {
-        device_utils::CapacitorVoltages qbe, qbc, qbx;
+        device_utils::MultistepHistory qbe, qbc, qbx;
         Real ibe = 0.0, ibc = 0.0, ibx = 0.0;
         bool valid = false;
     };
