@@ -270,3 +270,35 @@ TEST(NetlistPowerDevices, TakeTheDevicesDefaults) {
         EXPECT_NEAR(current(*parsed.circuit), api, 1e-12 * std::abs(api)) << "LEVEL=" << d.level;
     }
 }
+
+// Exchanging a symmetric channel's ends leaves its terminal currents and
+// the loaded AC gain unchanged. Equal gate capacitances isolate transport.
+TEST(PChannelStamps, FinFetExchangesDrainAndSourceInReverse) {
+    auto orientation = [](bool swapped) -> AddDevice {
+        return [swapped](CircuitGraph& circuit, bool p) {
+            const char* drain = swapped ? "s" : "d";
+            const char* source = swapped ? "d" : "s";
+            if (p) {
+                circuit.add_finfet_p("M1", drain, "g", source, 2, 40e-9, 7e-9, -0.42,
+                                     0.03, 1e5, 0.072, 0.041, 1e-9, 1e-15, 1e-15);
+            } else {
+                circuit.add_finfet_n("M1", drain, "g", source, 2, 40e-9, 7e-9, 0.42,
+                                     0.03, 1e5, 0.072, 0.041, 1e-9, 1e-15, 1e-15);
+            }
+        };
+    };
+    for (const bool pm : {false, true}) {
+        for (const Real gate : {0.22, 0.85, 1.4}) {
+            SCOPED_TRACE(::testing::Message() << "PMOS=" << pm << ", gate=" << gate);
+            const auto reference = orientation(true);
+            const auto reverse = orientation(false);
+            const Real current = drain_source_current(reference, pm, 0.8, gate, 0.1);
+            EXPECT_GT(std::abs(current), 1e-13);
+            EXPECT_NEAR(drain_source_current(reverse, pm, 0.8, gate, 0.1), current,
+                        1e-16 + 1e-8 * std::abs(current));
+            const Complex gain = drain_ac_voltage(reference, pm, 0.8, gate, 0.1, 2000);
+            EXPECT_NEAR(std::abs(drain_ac_voltage(reverse, pm, 0.8, gate, 0.1, 2000) - gain),
+                        0.0, 1e-12 + 1e-7 * std::abs(gain));
+        }
+    }
+}

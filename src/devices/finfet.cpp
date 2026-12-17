@@ -102,6 +102,15 @@ void stamp_admittance(Matrix& m, int a, int b, T y) {
 
 template<Polarity P>
 typename FinFET<P>::DrainCurrent FinFET<P>::drain_current(Real v_gs_eff, Real v_ds_eff) const {
+    if (v_ds_eff >= 0.0) return forward_current(v_gs_eff, v_ds_eff);
+    // For Vds < 0, Id = -Iforward(Vgs - Vds, -Vds). Differentiate with
+    // respect to the original terminals, keeping their physical identities.
+    const auto reverse = forward_current(v_gs_eff - v_ds_eff, -v_ds_eff);
+    return {-reverse.id, -reverse.gm, reverse.gds + reverse.gm};
+}
+
+template<Polarity P>
+typename FinFET<P>::DrainCurrent FinFET<P>::forward_current(Real v_gs_eff, Real v_ds_eff) const {
     // Threshold at the operating temperature, VTH + KT1 (T - TNOM) with VTH
     // signed as given (negative for P), taken as a magnitude for P; lowered
     // by DIBL for VDS > 0
@@ -123,7 +132,7 @@ typename FinFET<P>::DrainCurrent FinFET<P>::drain_current(Real v_gs_eff, Real v_
         const Real vt = k_boltzmann * temperature_ / q_electron;
         const Real n = ss_ / (vt * std::log(10.0));
         const Real channel = beta * vt * vt * std::exp((v_gs_eff - vth_eff) / (n * vt));
-        const Real drain_factor = 1.0 - std::exp(-v_ds_eff / vt);
+        const Real drain_factor = -std::expm1(-v_ds_eff / vt);
         out.id = channel * drain_factor;
         out.gm = out.id / (n * vt);
         out.gds = channel * std::exp(-v_ds_eff / vt) / vt + out.gm * dibl_slope;

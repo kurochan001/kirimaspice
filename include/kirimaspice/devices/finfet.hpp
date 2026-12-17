@@ -211,6 +211,7 @@ private:
     /// and VSD for P) and the operating temperature. The DC, transient and
     /// AC stamps and the noise sources all take it from here.
     DrainCurrent drain_current(Real v_gs_eff, Real v_ds_eff) const;
+    DrainCurrent forward_current(Real vgs, Real vds) const;
 
     /// Terminal voltages from a vector with node k at element k - 1
     void terminal_voltages(const DenseVector& v, Real& vd, Real& vg, Real& vs) const;
