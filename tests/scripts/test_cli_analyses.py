@@ -1841,6 +1841,72 @@ class CliAnalyses(unittest.TestCase):
         self.assertAlmostEqual(float(totals["onoise_total"].split()[0]) / 2.731159e-07, 1.0, places=5)
         self.assertAlmostEqual(float(totals["inoise_total"].split()[0]) / 5.462318e-07, 1.0, places=5)
 
+    @staticmethod
+    def distributed_gate_model(sign, cap):
+        kind = "NMOS" if sign == 1 else "PMOS"
+        return (
+            f".model ch {kind} LEVEL=14 CAPMOD={cap} VTH0={sign*.49} TOXE=3n TOXP=3n "
+            "U0=.065 VSAT=90000 AT=0 ADOS=1 UTE=0 MOBMOD=0 UA=2e-10 UB=1e-18 UC=-3e-11 "
+            "UD=0 UA1=0 UB1=0 UC1=0 UD1=0 A0=0 B0=0 KETA=0 K1=0 K2=0 RDSW=0 RDSWMIN=0 "
+            "DWJ=18n WINT=12n LINT=9n XW=10n FNOIMOD=0 KF=0 TNOIMOD=0 NTNOI=0 "
+            "NGCON=2 XGW=50n RSHG=11 XRCRG1=3.8 XRCRG2=.4 RGATEMOD=3 "
+            "CGSO=550p CGDO=700p CGBO=140p CF=60p CGSL=1.1n CGDL=2.15n CKAPPAS=.34 CKAPPAD=.81\n")
+
+    def test_bsim4_distributed_gate_overlap(self):
+        # ngspice-47 at 100 GHz. Gate, drain and source excitations distinguish
+        # overlaps at the electrode from charge at the intrinsic gate.
+        for sign, vg, vd, vb, cap, drive, nf, copies, mi, ygate, ydrain, noise in (
+                (1, .99, .036, -.18, 0, "g", 1, 1, 1, .00323131652+.00628697446j,
+                 -.00154113066-.00334648331j, 2.90005196e-12),
+                (-1, .69, -.29, -.41, 1, "d", 2, .5, 1.6, -.00112477715-.00446860806j,
+                 .00145022770+.00391017227j, 1.58267281e-12),
+                (-1, 1.1, .85, -.17, 2, "g", 1, 1, 1, .00314953707+.01161881625j,
+                 -.000473152325-.00726243639j, 4.93879554e-12),
+                (1, .23, .57, -.16, 1, "s", 2, .5, 1.6, -.000019759502-.00167475911j,
+                 .0000108715828-.00000000767495j, 9.38314369e-13)):
+            with self.subTest(capmod=cap, drive=drive, polarity=sign):
+                sources = "".join(f"V{p} {p} 0 {sign*v} AC {int(p == drive)}\n"
+                                  for p, v in zip("gdsb", (vg, vd, 0, vb)))
+                result, _ = self.run_deck(
+                    "Distributed gate resistance\n" + sources + "Hout out 0 Vg 1\n"
+                    f"M1 d g s b ch W=2.4u L=.28u NF={nf} M={copies} MULT_I={mi} MULT_Q=1.35\n"
+                    + self.distributed_gate_model(sign, cap)
+                    + ".options temp=75 tnom=27 gmin=1e-12\n.ac lin 1 100g 100g\n"
+                    ".print ac ir(Vg) ii(Vg) ir(Vd) ii(Vd)\n.noise v(out) Vg lin 1 100g 100g\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                ac, spectra = result.stdout.split("=== Noise")
+                def at_frequency(table):
+                    for line in table.splitlines():
+                        fields = line.split("\t")
+                        if len(fields) > 1 and re.fullmatch(r"[\d.eE+-]+", fields[0]) and float(fields[0]) == 1e11:
+                            return list(map(float, fields[1:]))
+                    self.fail("missing 100 GHz data row")
+                gr, gi, dr, di = at_frequency(ac)
+                for actual, expected in ((-complex(gr, gi), ygate), (-complex(dr, di), ydrain)):
+                    self.assertLess(abs(actual - expected), 3e-5 * abs(expected))
+                self.assertAlmostEqual(at_frequency(spectra)[0], noise, delta=3e-5 * noise)
+
+    def test_bsim4_distributed_gate_transient_charge(self):
+        # ngspice-47, 1 ps maximum step. Both edges drive the overlap at the
+        # electrode while the intrinsic charge responds at the channel gate.
+        for sign, cap, vd, vb, nf, copies, mi, method, refs in (
+                (1, 1, .85, -.17, 1, 1, 1, "trap", (.810330, .861399, .380612, .766467)),
+                (-1, 2, -.29, -.41, 2, .5, 1.6, "gear", (-.844073, .221507, -.359791, .262658))):
+            with self.subTest(polarity=sign, method=method):
+                result, _ = self.run_deck(
+                    f"Gate overlap charge\nVin in 0 PULSE({sign*.23} {sign*1.19} 50p 90p 90p 300p 1n)\n"
+                    f"Rin in g 240\nVdd dd 0 {sign*vd}\nRd dd d 320\nCd d 0 75f\nVb b 0 {sign*vb}\n"
+                    f"M1 d g 0 b ch W=2.4u L=.28u NF={nf} M={copies} MULT_I={mi} MULT_Q=1.35\n"
+                    + self.distributed_gate_model(sign, cap)
+                    + f".options temp=75 tnom=27 gmin=1e-12 reltol=1e-7 method={method}\n.tran 1p 950p 0 1p\n"
+                    + "".join(f".meas tran {node}{t} find v({node}) at={t}p\n"
+                              for t in (110, 520) for node in ("g", "d")) + ".end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for label, ref in zip(("g110", "d110", "g520", "d520"), refs, strict=True):
+                    value = re.search(rf"^{label}\s*=\s*([^\s]+)", result.stdout, re.I | re.M)
+                    self.assertIsNotNone(value, result.stdout)
+                    self.assertAlmostEqual(float(value[1]), ref, delta=6e-5)
+
     def test_bsim4_intrinsic_input_resistance(self):
         # BSIM4 9.6 and 9.10. ngspice-47 driving-point admittance at 1 and
         # 100 GHz. The gate branch includes the electrode and the channel's

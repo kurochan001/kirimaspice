@@ -606,6 +606,7 @@ struct BSIM4Params {
     Real asymmetric_pocket_amplitude() const;
 
     Real gate_electrode_resistance() const;  ///< Lumped electrode resistance [ohm]
+    bool has_intrinsic_gate_resistance() const { return rgatemod == 2 || rgatemod == 3; }
     Real diffusion_resistance(bool source) const;  ///< External diffusion resistance [ohm]
     BSIM4JunctionGeometry junction_geometry(bool source) const;
     BSIM4JunctionDiode junction_diode(bool source, Real temperature) const;

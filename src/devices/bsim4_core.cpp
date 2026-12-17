@@ -415,7 +415,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         op.gm = gm;
         op.gds = gds;
         op.gmb = gmb;
-        if (params_.rgatemod == 2) op.d_input_conductance = gradient(&Response::input_conductance);
+        if (params_.has_intrinsic_gate_resistance()) op.d_input_conductance = gradient(&Response::input_conductance);
     }
     op.vth = polarity_ * th_at_bias.vth;
     op.vdsat = polarity_ * th_at_bias.vdsat;
@@ -2848,7 +2848,7 @@ BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const 
 
     // BSIM4 9.6. The single-finger channel conductance is available
     // before multiplication by Vdseff, including at zero drain bias.
-    const Real input_conductance = params_.rgatemod == 2 ?
+    const Real input_conductance = params_.has_intrinsic_gate_resistance() ?
         params_.xrcrg1 * (ids_cond + params_.xrcrg2 * beta * Vt) : 0.0;
     return {.ids = std::max(ids_total, 0.0), .gm = gm, .gds = gds, .gmb = gmb,
             .ids_conductance = ids_cond, .vdseff = vdseff, .input_conductance = input_conductance};

@@ -98,8 +98,8 @@ Real BSIM4Params::asymmetric_pocket_amplitude() const {
 Real BSIM4Params::gate_electrode_resistance() const {
     // BSIM4 9.10 and 12.1 use the diffusion width of one finger and the
     // physical gate length, before the I–V or C–V length corrections.
-    if (rgatemod != 1 && rgatemod != 2) return 0.0;
-    if (rgatemod == 2 && xrcrg1 <= 0.0) {
+    if (rgatemod != 1 && !has_intrinsic_gate_resistance()) return 0.0;
+    if (has_intrinsic_gate_resistance() && xrcrg1 <= 0.0) {
         spdlog::warn("BSIM4 XRCRG1 is nonpositive for the intrinsic gate input resistance");
     }
     const Real length = l + xl - xgl;
@@ -640,7 +640,8 @@ bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real v
     else if (key == "l") p.l = value;
     else if (key == "nf") p.nf = value;
     else if (key == "min") p.min = value;
-    else if (key == "rgatemod" && (value == 0.0 || value == 1.0 || value == 2.0)) p.rgatemod = static_cast<int>(value);
+    else if (key == "rgatemod" && value >= 0.0 && value <= 3.0 && value == std::trunc(value))
+        p.rgatemod = static_cast<int>(value);
     else if (key == "ngcon") p.ngcon = value;
     else if (key == "xgw") p.xgw = value;
     else if (key == "geomod" && value >= 0.0 && value <= 10.0 && value == std::trunc(value))

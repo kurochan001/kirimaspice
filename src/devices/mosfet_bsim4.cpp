@@ -271,7 +271,8 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
 
     // BSIM4 core capacitances at this bias
     const BSIM4OperatingPoint op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
-    const BSIM4Capacitances caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
+    const Real v_overlap = core::safe_get_node_voltage(node_voltages, overlap_gate_node());
+    const BSIM4Capacitances caps = core_.compute_capacitances(v_overlap, vd, vs, vb, op.vth, temperature_);
     const int nd_idx = (drain_ == NODE_GND) ? -1 : static_cast<int>(drain_ - 1);
     const int ng_idx = (gate_ == NODE_GND) ? -1 : static_cast<int>(gate_ - 1);
     const int ns_idx = (source_ == NODE_GND) ? -1 : static_cast<int>(source_ - 1);
@@ -283,8 +284,9 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
     cap_method_ = method;
     cap_bdf_ = bdf_coef ? std::optional<BDFCoefficients>(*bdf_coef) : std::nullopt;
     cap_tr_bdf2_ = tr_bdf2_coef ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2_coef) : std::nullopt;
-    const auto branches = capacitive_branches(caps, vg, vd, vs, vb);
-    const int positive[] = {ng_idx, ng_idx, ng_idx, nb_idx, nb_idx};
+    const auto branches = capacitive_branches(caps, v_overlap, vd, vs, vb);
+    const int overlap = node_index(overlap_gate_node());
+    const int positive[] = {overlap, overlap, overlap, nb_idx, nb_idx};
     const int negative[] = {ns_idx, nd_idx, nb_idx, nd_idx, ns_idx};
     const auto& h = history_;
     for (std::size_t k = 0; k < branches.size(); ++k) {
@@ -332,6 +334,17 @@ BSIM4Terminals MOSFET_BSIM4<P>::terminal_voltages(const DenseVector& solution) c
             core::safe_get_node_voltage(solution, source_), core::safe_get_node_voltage(solution, bulk_)};
 }
 
+// BSIM4 9.2.2 puts the three physical overlaps on the electrode for
+// RGATEMOD=3. The intrinsic terminal charges still follow the inner gate.
+// Outside the defined CAPMOD range the legacy Meyer branches are combined.
+template<Polarity P>
+NodeId MOSFET_BSIM4<P>::overlap_gate_node() const {
+    if (params_.rgatemod == 3 && params_.capmod >= 0 && params_.capmod <= 2) {
+        return gate_electrode_.value_or(gate_);
+    }
+    return gate_;
+}
+
 template<Polarity P>
 std::array<NodeId, 5> MOSFET_BSIM4<P>::admittance_nodes() const {
     return {gate_, drain_, source_, bulk_, gate_electrode_.value_or(NODE_GND)};
@@ -342,7 +355,8 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
     const auto voltage = terminal_voltages(solution);
     const auto [vg, vd, vs, vb] = voltage;
     const auto op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
-    const auto caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
+    const Real v_overlap = core::safe_get_node_voltage(solution, overlap_gate_node());
+    const auto caps = core_.compute_capacitances(v_overlap, vd, vs, vb, op.vth, temperature_);
     TerminalAdmittance y{};
     if (params_.uses_terminal_charges()) {
         BSIM4ChargeJacobian dq;
@@ -362,9 +376,10 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
     const Real scale = params_.m * params_.mult_i;
     const Real gbd = drain_diode_.evaluate(Traits::voltage_sign * (vb - vd)).second;
     const Real gbs = source_diode_.evaluate(Traits::voltage_sign * (vb - vs)).second;
-    branch(gate, source, {0.0, omega * caps.cgs});
-    branch(gate, drain, {0.0, omega * caps.cgd});
-    branch(gate, bulk, {0.0, omega * caps.cgb});
+    const int overlap = overlap_gate_node() == gate_ ? gate : electrode;
+    branch(overlap, source, {0.0, omega * caps.cgs});
+    branch(overlap, drain, {0.0, omega * caps.cgd});
+    branch(overlap, bulk, {0.0, omega * caps.cgb});
     branch(bulk, drain, {scale * (gbd + core::GMIN_DEFAULT), omega * caps.cbd});
     branch(bulk, source, {scale * (gbs + core::GMIN_DEFAULT), omega * caps.cbs});
 
@@ -408,8 +423,9 @@ void MOSFET_BSIM4<P>::accept_solution(const DenseVector& node_voltages) {
     Real vb = (bulk_ != NODE_GND) ? node_voltages[bulk_] : 0.0;
 
     const auto op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
-    const auto caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
-    const auto branches = capacitive_branches(caps, vg, vd, vs, vb);
+    const Real v_overlap = core::accepted_node_voltage(node_voltages, overlap_gate_node());
+    const auto caps = core_.compute_capacitances(v_overlap, vd, vs, vb, op.vth, temperature_);
+    const auto branches = capacitive_branches(caps, v_overlap, vd, vs, vb);
     auto& h = history_;
     const auto* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
     const auto* bdf = cap_bdf_ ? &*cap_bdf_ : nullptr;
@@ -463,11 +479,12 @@ Real MOSFET_BSIM4<P>::get_physical_lte(Real chgtol, const DenseVector& node_volt
                             ? saved_history_ : history_;
 
     const BSIM4OperatingPoint op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
-    const BSIM4Capacitances caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
+    const Real v_overlap = core::accepted_node_voltage(node_voltages, overlap_gate_node());
+    const BSIM4Capacitances caps = core_.compute_capacitances(v_overlap, vd, vs, vb, op.vth, temperature_);
 
     Real total_lte_sq = 0.0;
 
-    const auto branches = capacitive_branches(caps, vg, vd, vs, vb);
+    const auto branches = capacitive_branches(caps, v_overlap, vd, vs, vb);
     for (std::size_t k = 0; k < branches.size(); ++k) {
         const auto& branch = branches[k];
         if (branch.capacitance <= 0.0 && !branch.nonlinear_charge) continue;

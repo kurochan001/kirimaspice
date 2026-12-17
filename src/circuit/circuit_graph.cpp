@@ -863,7 +863,7 @@ void CircuitGraph::add_mosfet_bsim4(const std::string& name, const std::string& 
     const Real gate_resistance = params.gate_electrode_resistance();
     NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.diffusion_resistance(false));
     const NodeId contact = series_resistor_node(name, gate, "gate", "rg", gate_resistance);
-    const bool input_resistance = params.rgatemod == 2;
+    const bool input_resistance = params.has_intrinsic_gate_resistance();
     const NodeId gate_id = input_resistance ? add_node(name + "#gate_intrinsic") : contact;
     NodeId source_id = series_resistor_node(name, source, "source", "rs", params.diffusion_resistance(true));
     NodeId bulk_id = add_node(bulk);

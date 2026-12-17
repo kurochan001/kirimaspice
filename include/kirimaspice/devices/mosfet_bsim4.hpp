@@ -167,6 +167,7 @@ private:
     // channel input resistance. The intrinsic charges retain four ports.
     using TerminalAdmittance = std::array<std::array<Complex, 5>, 5>;
     std::array<NodeId, 5> admittance_nodes() const;
+    NodeId overlap_gate_node() const;
     BSIM4Terminals terminal_voltages(const DenseVector& solution) const;
     TerminalAdmittance terminal_admittance(Real omega, const DenseVector& solution) const;
 
