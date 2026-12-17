@@ -3,6 +3,7 @@
 
 #include "kirimaspice/devices/bjt.hpp"
 
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 
 #include <algorithm>
@@ -78,7 +79,10 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId int
           p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
           p.eg, p.tnom, p.fc) {
     if (p.rbm_given && p.rbm >= 0.0) rbm_ = p.rbm;
-    if (base_contact && rb_ > 0.0 && *base_contact != intrinsic_base) nodes_.push_back(*base_contact);
+    if (base_contact && rb_ > 0.0 && *base_contact != intrinsic_base) {
+        nodes_.push_back(*base_contact);
+        if (p.xcjc >= 0.0 && p.xcjc <= 1.0) xcjc_ = p.xcjc;
+    }
 }
 
 template <BJTPolarity Pol>
@@ -210,7 +214,7 @@ typename BJT<Pol>::Charges BJT<Pol>::junction_charges(Real vbe, Real vbc) const 
     const Real i_r = junction_current(vbc, nr_ * vt_, isc_);
     Charges q;
     q.qbe = core::depletion(vbe, cje_, vje_, mje_, fc_).q + tf_ * i_f / c.qb;
-    q.qbc = core::depletion(vbc, cjc_, vjc_, mjc_, fc_).q + tr_ * i_r;
+    q.qbc = core::depletion(vbc, xcjc_ * cjc_, vjc_, mjc_, fc_).q + tr_ * i_r;
     return q;
 }
 
@@ -235,6 +239,16 @@ std::array<Real, 2> BJT<Pol>::junction_voltages(const DenseVector& v, bool groun
     };
     const Real vc = voltage(nodes_[0]), vb = voltage(nodes_[1]), ve = voltage(nodes_[2]);
     return {polarity * (vb - ve), polarity * (vb - vc)};
+}
+
+template <BJTPolarity Pol>
+Real BJT<Pol>::external_junction_voltage(const DenseVector& v, bool ground_at_zero) const {
+    if (ground_at_zero) {
+        return polarity * (core::accepted_node_voltage(v, nodes_[3]) -
+                           core::accepted_node_voltage(v, collector()));
+    }
+    return polarity * (core::safe_get_node_voltage(v, nodes_[3]) -
+                       core::safe_get_node_voltage(v, collector()));
 }
 
 template <BJTPolarity Pol>
@@ -307,6 +321,12 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
     const auto bc = h.vbc.companion(method, c.cbc, timestep, h.ibc, bdf_coef, tr_bdf2_coef);
     device_utils::stamp_capacitor_companion(mna, npn ? nb : ne, npn ? ne : nb, be.g, be.i_eq, 1.0);
     device_utils::stamp_capacitor_companion(mna, npn ? nb : nc, npn ? nc : nb, bc.g, bc.i_eq, 1.0);
+    if (has_external_capacitance()) {
+        const int nx = index_of(nodes_[3]);
+        const Real cbx = external_depletion(external_junction_voltage(node_voltages, false)).c;
+        const auto bx = h.vbx.companion(method, cbx, timestep, h.ibx, bdf_coef, tr_bdf2_coef);
+        device_utils::stamp_capacitor_companion(mna, npn ? nx : nc, npn ? nc : nx, bx.g, bx.i_eq, 1.0);
+    }
 }
 
 template <BJTPolarity Pol>
@@ -321,6 +341,9 @@ template <BJTPolarity Pol>
 void BJT<Pol>::accept_solution(const DenseVector& node_voltages) {
     // node_voltages holds ground at element 0
     const auto [vbe, vbc] = junction_voltages(node_voltages, true);
+    const bool split = has_external_capacitance();
+    const Real vbx = split ? external_junction_voltage(node_voltages, true) : 0.0;
+    const auto bx_charge = external_depletion(vbx);
     auto& h = history_;
     if (cap_stamped_ && h.valid) {
         // The capacitor currents at the accepted point, from the companion of
@@ -334,18 +357,26 @@ void BJT<Pol>::accept_solution(const DenseVector& node_voltages) {
             const auto bc = h.vbc.companion(cap_method_, c.cbc, cap_dt_, h.ibc, bdf, tr);
             h.ibe = be.g * vbe + be.i_eq;
             h.ibc = bc.g * vbc + bc.i_eq;
+            if (split) {
+                const auto bx = h.vbx.companion(cap_method_, bx_charge.c, cap_dt_, h.ibx, bdf, tr);
+                h.ibx = bx.g * vbx + bx.i_eq;
+            }
         }
         h.vbe.accept(vbe, intermediate);
         h.vbc.accept(vbc, intermediate);
+        if (split) h.vbx.accept(vbx, intermediate);
     } else {
         h.ibe = 0.0;
         h.ibc = 0.0;
+        h.ibx = 0.0;
         h.vbe.initialize(vbe);
         h.vbc.initialize(vbc);
+        if (split) h.vbx.initialize(vbx);
     }
     const Charges q = junction_charges(vbe, vbc);
     h.qbe = q.qbe;
     h.qbc = q.qbc;
+    h.qbx = bx_charge.q;
     h.valid = true;
     cap_stamped_ = false;
 }
@@ -379,7 +410,10 @@ Real BJT<Pol>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) c
                             ? saved_history_ : history_;
     if (!start.valid || chgtol <= 0.0) return 0.0;
     const Charges q = junction_charges(vbe, vbc);
-    return (std::abs(q.qbe - start.qbe) + std::abs(q.qbc - start.qbc)) / chgtol;
+    const Real qbx = has_external_capacitance()
+        ? external_depletion(external_junction_voltage(node_voltages, true)).q : 0.0;
+    return (std::abs(q.qbe - start.qbe) + std::abs(q.qbc - start.qbc) +
+            std::abs(qbx - start.qbx)) / chgtol;
 }
 
 template <BJTPolarity Pol>

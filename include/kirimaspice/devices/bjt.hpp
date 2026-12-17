@@ -31,7 +31,8 @@ enum class BJTPolarity { NPN, PNP };
 /// builds between the terminals and internal nodes. With positive RB the
 /// graph also supplies an external base contact. The device evaluates its
 /// resistance from the intrinsic bias in DC, transient, AC, noise and PZ.
-/// The substrate junction, XTF, VTF, ITF, PTF and XCJC remain open.
+/// XCJC splits collector depletion capacitance between these base nodes.
+/// The substrate junction, XTF, VTF, ITF and PTF remain open.
 template <BJTPolarity Pol>
 class BJT : public Device {
 public:
@@ -73,6 +74,9 @@ public:
         const auto caps = capacitances(vbe, vbc);
         stamp_c(base(), emitter(), caps.cbe);
         stamp_c(base(), collector(), caps.cbc);
+        if (has_external_capacitance()) {
+            stamp_c(nodes_[3], collector(), external_depletion(external_junction_voltage(bias, false)).c);
+        }
     }
 
     void stamp_gmin(MNASystem& mna, const DenseVector& node_voltages) const override;
@@ -91,7 +95,7 @@ public:
     void save_state() override;
     void restore_state() override;
     void reset_state() override;
-    Real get_charge() const override { return history_.qbe + history_.qbc; }
+    Real get_charge() const override { return history_.qbe + history_.qbc + history_.qbx; }
     Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
 
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
@@ -213,12 +217,19 @@ private:
     /// (node k at element k - 1, or at element k when ground_at_zero)
     std::array<Real, 2> junction_voltages(const DenseVector& v, bool ground_at_zero) const;
 
+    bool has_external_capacitance() const { return xcjc_ < 1.0 && cjc_ > 0.0; }
+    Real external_junction_voltage(const DenseVector& v, bool ground_at_zero) const;
+    core::Depletion external_depletion(Real vbx) const {
+        return core::depletion(vbx, (1.0 - xcjc_) * cjc_, vjc_, mjc_, fc_);
+    }
+
     std::vector<NodeId> nodes_;  // collector, intrinsic base, emitter, optional external base
 
     // Parameters (at the present temperature; _tnom at TNOM)
     Real is_, beta_f_, nf_, isc_, beta_r_, nr_, vaf_, var_, ikf_, ikr_;
     Real rb_, rbm_, irb_, ise_, ne_, isc_leak_, nc_;
     Real cje_, vje_, mje_, cjc_, vjc_, mjc_, tf_, tr_;
+    Real xcjc_ = 1.0;
     Real fc_;  // FC, at most kBjtMaxFc
     Real kf_, af_, ff_, xti_, xtb_, eg_, tnom_;
     Real is_tnom_, isc_tnom_, ise_tnom_, isc_leak_tnom_, beta_f_tnom_, beta_r_tnom_;
@@ -236,9 +247,9 @@ private:
     // of the last three and the capacitor currents of the last one; the
     // companion of the step the stamp built, for accept_solution
     struct History {
-        device_utils::CapacitorVoltages vbe, vbc;
-        Real ibe = 0.0, ibc = 0.0;
-        Real qbe = 0.0, qbc = 0.0;
+        device_utils::CapacitorVoltages vbe, vbc, vbx;
+        Real ibe = 0.0, ibc = 0.0, ibx = 0.0;
+        Real qbe = 0.0, qbc = 0.0, qbx = 0.0;
         bool valid = false;
     };
     History history_;

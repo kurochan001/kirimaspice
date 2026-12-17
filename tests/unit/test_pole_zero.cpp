@@ -755,6 +755,26 @@ TEST(PoleZeroSolver, BjtBaseContactParticipatesInTheSmallSignalTransfer) {
     EXPECT_LT(std::abs(frequency_response(result, 1e6) / reference - 1.0), 1e-4);
 }
 
+TEST(PoleZeroSolver, BipolarCollectorChargeUsesBothBaseNodes) {
+    // ngspice-47 AC sweeps. Forward bias of the collector junction in the
+    // second circuit exposes TR diffusion charge, all on the intrinsic side.
+    struct Bias { Real supply, base; std::string tr; Complex at_1mhz, at_100mhz; };
+    const Bias points[] = {
+        {-5.0, -.72, "1n", {-7.007136718, 2.488893123}, {.384019213, .298252733}},
+        {-.05, -.68, "20n", {-.0307777121, .0683825232}, {.732475571, .00456323201}},
+    };
+    for (const auto& [supply, base, tr, low, high] : points) {
+        const auto result = pole_zero("Vcc supply 0 " + std::to_string(supply) +
+            "\nRc supply out 180\nVb base 0 DC " + std::to_string(base) + " AC 1\nQ1 out base 0 qm\n"
+            ".model qm PNP(IS=1e-15 BF=100 RB=250 RC=25 RE=10 XCJC=.35 CJE=5p CJC=100p "
+            "VJC=.7 MJC=.4 FC=.45 TR=" + tr + ")\nCload out 0 15p\n"
+            ".options temp=65 reltol=1e-8\n.pz out 0 Vb pz");
+        ASSERT_TRUE(result.success) << result.error_message;
+        EXPECT_LT(std::abs(frequency_response(result, 1e6) / low - 1.0), 2e-5) << supply;
+        EXPECT_LT(std::abs(frequency_response(result, 1e8) / high - 1.0), 2e-5) << supply;
+    }
+}
+
 TEST(PoleZeroSolver, FailedBjtBiasPreservesChargeHistoryAndLimiter) {
     NetlistParser parser;
     auto parsed = parser.parse_string(

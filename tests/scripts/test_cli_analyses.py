@@ -638,6 +638,31 @@ class CliAnalyses(unittest.TestCase):
                 spectrum = result.stdout.split("=== Noise Analysis ===\n")[1].splitlines()[1]
                 self.assertAlmostEqual(float(spectrum.split()[1]) / noise, 1, delta=1e-4)
 
+    def test_bipolar_collector_capacitance_partition(self):
+        # ngspice-47 at 100 MHz and 30 ns into a base-drive step. RC and RE
+        # distinguish the intrinsic collector and emitter from their terminals.
+        for sign, temp, fraction, gain, voltage in (
+                (1, 27, 0, complex(.957482539, .259683810), 4.88336),
+                (-1, 65, .35, complex(.384019213, .298252733), -4.76769)):
+            with self.subTest(sign=sign, fraction=fraction):
+                model = "NPN" if sign == 1 else "PNP"
+                circuit = (f"collector charge partition\nVcc supply 0 {sign*5}\nRc supply out 180\n"
+                           f"Q1 out base 0 qm\n.model qm {model}(IS=1e-15 BF=100 RB=250 RC=25 RE=10 "
+                           f"CJE=5p CJC=100p VJC=.7 MJC=.4 FC=.45 TR=1n XCJC={fraction})\n"
+                           f"Cload out 0 15p\n.options temp={temp} reltol=1e-8 method=trap\n")
+                ac, _ = self.run_deck(circuit + f"Vb base 0 DC {sign*.72} AC 1\n"
+                                      ".ac lin 1 100meg 100meg\n.print ac vr(out) vi(out)\n.end\n")
+                self.assertEqual(ac.returncode, 0, ac.stdout + ac.stderr)
+                _, rows = self.table(ac.stdout, "AC Analysis Table")
+                self.assertLess(abs(complex(*rows[0][1:]) / gain - 1), 2e-5)
+                tran, _ = self.run_deck(circuit + f"Vb base 0 PWL(0 {sign*.64} 5n {sign*.64} "
+                                        f"7n {sign*.72} 200n {sign*.72})\n.tran .02n 32n 0 .02n\n"
+                                        ".meas tran sample find v(out) at=30n\n.end\n")
+                self.assertEqual(tran.returncode, 0, tran.stdout + tran.stderr)
+                sample = re.search(r"^sample\s*=\s*(\S+)", tran.stdout, re.M)
+                self.assertIsNotNone(sample, tran.stdout)
+                self.assertAlmostEqual(float(sample[1]), voltage, delta=2e-4)
+
     def test_grounded_bipolar_base_contact_matches_an_external_transient_resistor(self):
         # A grounded base contact carries the same current as a 250 ohm
         # resistor to ground. Step the emitter so the junction charges move.

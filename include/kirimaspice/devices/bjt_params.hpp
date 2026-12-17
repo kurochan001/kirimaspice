@@ -42,11 +42,12 @@ struct BJTParams {
     Real xti = 3.0, xtb = 0.0, eg = 1.11;
     Real tnom = 300.15;
     bool rbm_given = false; // The default RBM is RB. A card may explicitly set RBM to zero.
+    Real xcjc = 1.0; // Fraction of CJC at the intrinsic base.
 };
 
 /// Set one parameter by its SPICE name in lower case (IS, BF, NF, BR, NR,
 /// VAF or VA, VAR or VB, IKF or IK, IKR, RB, RBM, IRB, RE, RC, ISE, NE, ISC, NC,
-/// CJE, VJE or PE, MJE or ME, CJC, VJC or PC, MJC or MC, FC, TF, TR, KF, AF,
+/// CJE, VJE or PE, MJE or ME, CJC, VJC or PC, MJC or MC, XCJC, FC, TF, TR, KF, AF,
 /// FF, XTI, XTB, EG and TNOM in degrees Celsius; N for NF on an element line)
 /// and say whether the name is one. The model card and the element line both
 /// set the parameters here, the element line last.

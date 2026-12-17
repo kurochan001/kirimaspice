@@ -282,6 +282,25 @@ TYPED_TEST(BjtSharedModel, DerivativesFollowLinearExponentialContinuation) {
     EXPECT_NEAR(d.dib_dvbc, conductance, conductance * 1e-14);
 }
 
+TYPED_TEST(BjtSharedModel, ExternalCollectorChargeFollowsTheContactAndSurvivesRollback) {
+    devices::BJTParams p;
+    p.rb = 250;
+    p.cjc = 100e-12;
+    p.mjc = 0;
+    p.xcjc = .35;
+    TypeParam q(1, "Q1", 1, 2, 0, p, 3);
+    DenseVector v(4, 0.0);
+    q.accept_operating_point(v);
+    q.save_state();
+    v[3] = TypeParam::polarity * .2;
+    const Real expected = (1.0 - p.xcjc) * p.cjc * .2;
+    EXPECT_NEAR(q.get_physical_lte(expected, v), 1.0, 1e-12);
+    q.accept_solution(v);
+    EXPECT_NEAR(q.get_charge(), expected, 1e-24);
+    q.restore_state();
+    EXPECT_DOUBLE_EQ(q.get_charge(), 0.0);
+}
+
 // Integrate CJE (1 - Vbe/VJE)^-MJE analytically, without diffusion charge or
 // a B-C capacitance. The accepted charge is exposed to error estimation and
 // restored on rejection.
