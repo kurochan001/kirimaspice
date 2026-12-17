@@ -11,6 +11,7 @@
 // and the IGBT none (its solution is V(c) = 100/10001 V, IGBTNetlist tests).
 
 #include <gtest/gtest.h>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <cmath>
@@ -141,5 +142,54 @@ TEST(KirchhoffCurrentLaw, PassiveHistoryCurrentsHaveMatrixRows) {
         };
         check(capacitor);
         check(inductor);
+    }
+}
+
+// KCL can skip the full RHS only when every channel, junction and history
+// current lands on a row already visited by the same device's matrix stamp.
+TEST(KirchhoffCurrentLaw, SemiconductorTerminalCurrentsHaveMatrixRows) {
+    const int terminals[][4] = {
+        {1, 2, 3, 4}, {0, 2, 3, 4}, {1, 0, 3, 4}, {1, 2, 0, 0}, {0, 2, 0, 0},
+        {1, 0, 0, 0}, {0, 0, 3, 0}, {0, 0, 0, 4}, {1, 2, 1, 0}, {1, 1, 3, 3},
+        {1, 3, 3, 1}, {0, 0, 0, 0}
+    };
+    for (const auto& [d, g, s, b] : terminals) {
+        const auto netlist = fmt::format(
+            "terminal rows\nD1 {0} {2} dm\nQ1 {0} {1} {2} qn\nQ2 {0} {1} {2} qp\n"
+            "J1 {0} {1} {2} jn\nJ2 {0} {1} {2} jp\nZ1 {0} {1} {2} zn\nZ2 {0} {1} {2} zp\n"
+            "M1 {0} {1} {2} {3} mn\nM2 {0} {1} {2} {3} mp\n"
+            "M3 {0} {1} {2} {3} m3n\nM4 {0} {1} {2} {3} m3p\n"
+            ".model dm D(cjo=2p)\n.model qn NPN(cje=2p cjc=3p)\n.model qp PNP(cje=2p cjc=3p)\n"
+            ".model jn NJF(cgs=2p cgd=3p)\n.model jp PJF(cgs=2p cgd=3p)\n"
+            ".model zn NMF(cgs=2p cgd=3p cds=4p)\n.model zp PMF(cgs=2p cgd=3p cds=4p)\n"
+            ".model mn NMOS(cgso=200n cgdo=300n cgbo=1u)\n.model mp PMOS(cgso=200n cgdo=300n cgbo=1u)\n"
+            ".model m3n NMOS(level=3 cgso=200n cgdo=300n cgbo=1u)\n"
+            ".model m3p PMOS(level=3 cgso=200n cgdo=300n cgbo=1u)\n.end\n", d, g, s, b);
+        auto parsed = parser::NetlistParser().parse_string(netlist);
+        const auto count = parsed.circuit->num_nodes() - 1;
+        DenseVector accepted(count + 1), bias(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            accepted[i + 1] = .03 * (i + 1);
+            bias[i] = -.02 * (i + 1);
+        }
+        for (const auto& device : parsed.circuit->get_devices()) {
+            SCOPED_TRACE(fmt::format("{}: {} {} {} {}", device->name(), d, g, s, b));
+            ASSERT_TRUE(device->rhs_rows_covered_by_matrix());
+            device->accept_solution(accepted);
+            MNASystem dc, transient;
+            dc.resize(count, 0);
+            transient.resize(count, 0);
+            device->stamp_gmin(dc, bias);
+            device->stamp_dc_nonlinear(dc, bias);
+            device->stamp_transient(transient, bias, 1e-9, IntegrationMethod::TRAPEZOIDAL);
+            if (d == 1 && g == 2 && s == 3 && b == 4) EXPECT_NE(dc.b, transient.b);
+            for (const auto* stamp : {&dc, &transient}) {
+                for (std::size_t row = 0; row < count; ++row) {
+                    if (stamp->b[row] != 0) {
+                        EXPECT_NE(std::find(stamp->G.rows.begin(), stamp->G.rows.end(), row), stamp->G.rows.end());
+                    }
+                }
+            }
+        }
     }
 }

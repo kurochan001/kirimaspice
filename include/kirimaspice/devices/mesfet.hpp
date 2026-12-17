@@ -152,6 +152,9 @@ public:
 
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return true; }
+    // Both channel endpoints have Jacobian rows. The capacitor companions
+    // also stamp a diagonal wherever they inject a history current.
+    bool rhs_rows_covered_by_matrix() const override { return true; }
 
     void stamp_ac(ComplexMNASystem& sys, Real omega,
                   const DenseVector& dc_solution) const override {

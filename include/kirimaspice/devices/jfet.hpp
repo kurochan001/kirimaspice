@@ -125,6 +125,9 @@ public:
     const std::vector<NodeId>& nodes() const override { return nodes_; }
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return cgs_ > 0.0 || cgd_ > 0.0; }
+    // Channel, gate-junction and capacitor-companion currents all have
+    // conductance entries on their non-ground terminal rows.
+    bool rhs_rows_covered_by_matrix() const override { return true; }
 
     void stamp_dc_linear(MNASystem&, const DenseVector&) const override {}
 

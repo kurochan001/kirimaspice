@@ -79,6 +79,7 @@ public:
     // Device interface
     const std::vector<NodeId>& nodes() const override { return nodes_; }
     bool is_linear() const override { return false; }
+    bool rhs_rows_covered_by_matrix() const override { return true; }
 
     /// Set the operating temperature [K] of the channel, its derivatives and noise.
     void set_temperature(Real temp_kelvin);

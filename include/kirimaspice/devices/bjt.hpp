@@ -74,6 +74,7 @@ public:
     void stamp_gmin(MNASystem& mna, const DenseVector& node_voltages) const override;
 
     bool is_linear() const override { return false; }
+    bool rhs_rows_covered_by_matrix() const override { return true; }
     bool is_dynamic() const override { return cje_ > 0.0 || cjc_ > 0.0 || tf_ > 0.0 || tr_ > 0.0; }
 
     void accept_solution(const DenseVector& node_voltages) override;

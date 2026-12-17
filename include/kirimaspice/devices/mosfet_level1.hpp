@@ -90,6 +90,7 @@ public:
                         const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr) const override;
 
     bool is_linear() const override { return false; }
+    bool rhs_rows_covered_by_matrix() const override { return true; }
     bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0); }
 
     // AC analysis: Small-signal linearization
