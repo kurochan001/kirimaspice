@@ -560,7 +560,7 @@ struct BSIM4Params {
     //==========================================================================
 
     bool uses_terminal_charges() const {
-        return (capmod == 1 || capmod == 2) && xpart >= 0.0 && mult_q != 0.0;
+        return capmod >= 0 && capmod <= 2 && xpart >= 0.0 && mult_q != 0.0;
     }
 
     /// Effective channel length [m]: the drawn length with the mask and etch

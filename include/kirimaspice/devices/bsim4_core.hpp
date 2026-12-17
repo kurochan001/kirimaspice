@@ -162,6 +162,9 @@ private:
     mutable int dt9_debug_count_ = 0;
     mutable int vgsteff_debug_count_ = 0;
 
+    BSIM4Terminals piecewise_charges(const BSIM4Terminals& v, Real temperature, Real theta0vb0,
+                                    Real oxide_cap, Real abulk_factor, BSIM4ChargeJacobian* jacobian) const;
+
     BSIM4BiasState compute_bias(Real vg, Real vd, Real vs, Real vb, Real temperature) const;
     BSIM4ThresholdState compute_threshold(const BSIM4BiasState& bias,
                                            Real temperature, Real theta0vb0,

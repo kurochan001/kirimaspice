@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <iostream>
 #include <limits>
 #include <numbers>
@@ -73,6 +74,38 @@ inline T guard_positive(T value, T fallback) {
         return fallback;
     }
     return value;
+}
+
+BSIM4Terminals physical_charges(BSIM4Terminals q, bool reverse, Real polarity) {
+    if (reverse) std::swap(q[1], q[2]);
+    for (auto& value : q) value *= polarity;
+    return q;
+}
+
+// Charge partition for the normalized device, ordered G, D, S, B.
+// The effective drain bias and the bulk field charge come from the selected
+// capacitance model (BSIM4 4.8.3 sections 7.4.1 through 7.4.3).
+template<typename T>
+std::array<T, 4> inversion_charges(T drive, T vd, T abulk, Real c, T field_charge,
+                                   Real xpart, Real mean_offset = 1e-20) {
+    const T drop = abulk * vd;
+    const T mean = drive - 0.5 * drop + mean_offset;
+    const T shape = 0.5 - drop / (12.0 * mean);
+    const T channel = c * (drive - drop * shape);
+    const T bulk = c * (1.0 - abulk) * vd * shape - field_charge;
+
+    T source;
+    if (xpart < 0.5) {  // 40/60 partition at saturation
+        const T moment = drive * (drive * (drive - 4.0 * drop / 3.0) +
+                            2.0 * drop * drop / 3.0) - 2.0 * drop * drop * drop / 15.0;
+        source = -0.5 * c * moment / (mean * mean);
+    } else if (xpart > 0.5) {
+        source = -c * (0.5 * drive + 0.25 * drop - drop * drop / (24.0 * mean));
+    } else {
+        source = -0.5 * channel;
+    }
+    const T drain = -channel - source;
+    return {channel - bulk, drain, source, bulk};
 }
 
 }  // namespace
@@ -214,6 +247,87 @@ Real BSIM4Core::saturation_velocity(Real T) const {
     return std::max(params_.vsat - params_.at * (T / params_.tnom - 1.0), 1e4);
 }
 
+// BSIM4 4.8.3 section 7.4.1. Work in forward-oriented gate, drain and
+// bulk voltages referred to the source, then map both matrix axes back.
+BSIM4Terminals BSIM4Core::piecewise_charges(const BSIM4Terminals& v, Real temperature,
+                                            Real theta0vb0, Real oxide_cap, Real abulk_factor,
+                                            BSIM4ChargeJacobian* jacobian) const {
+    const auto& p = params_;
+    const auto bias = compute_bias(v[0], v[1], v[2], v[3], temperature);
+    // Vbs,CV follows the terminal voltage in reverse bias. At zero its
+    // value is exactly zero and its derivative is the forward-side slope.
+    const Real vbs = bias.vbs <= 0.0 ? bias.vbs : p.phi - bias.phis;
+    const Real dvbs = bias.vbs < 0.0 ? 1.0 : bias.dVbs_eff_dVb;
+    const Real arg = bias.vgs_eff - vbs - p.vfbcv;
+    const Real body = p.k1ox * bias.sqrt_phis;
+    const Real drive = bias.vgs_eff - (p.vfbcv + p.phi + body);
+    BSIM4Terminals q{};
+    if (arg <= 0.0 || drive <= 0.0) {
+        Real gate = oxide_cap * arg;
+        Real slope = oxide_cap;
+        if (arg > 0.0) {
+            const Real half_k = 0.5 * p.k1ox;
+            const Real root = std::sqrt(half_k * half_k + arg);
+            gate = oxide_cap * p.k1ox * (root - half_k);
+            slope = oxide_cap * half_k / root;
+        }
+        q = {gate, 0.0, 0.0, -gate};
+        if (jacobian) {
+            (*jacobian)[0][0] = slope * bias.dVgs_eff_dVg;
+            (*jacobian)[0][3] = -slope * dvbs;
+            (*jacobian)[3][0] = -(*jacobian)[0][0];
+            (*jacobian)[3][3] = -(*jacobian)[0][3];
+        }
+    } else {
+        auto bulk_factor = [&](const BSIM4BiasState& b) {
+            const auto th = compute_threshold(b, temperature, theta0vb0, p.sqrtPhi, p.vbi, p.phi);
+            return th.abulk0 * th.keta_factor * abulk_factor;
+        };
+        const Real abulk = bulk_factor(bias);
+        const bool saturated = bias.vds >= drive / abulk;
+        auto inversion = [&](auto overdrive, auto drain, auto factor, auto body_term) {
+            if (saturated) {
+                const auto channel = (2.0 / 3.0) * oxide_cap * overdrive;
+                const auto bulk = oxide_cap * ((1.0 - factor) * overdrive / (3.0 * factor) - body_term);
+                const Real fraction = p.xpart < 0.5 ? 0.4 : p.xpart > 0.5 ? 0.0 : 0.5;
+                const auto qd = -fraction * channel;
+                return std::array{channel - bulk, qd, -channel - qd, bulk};
+            }
+            return inversion_charges(overdrive, drain, factor, oxide_cap, oxide_cap * body_term, p.xpart, 0.0);
+        };
+        q = inversion(drive, bias.vds, abulk, body);
+        if (jacobian) {
+            // Abulk depends smoothly on bulk bias within either orientation.
+            // Differentiate the active charge formula with an imaginary step:
+            // Im(Q(x+i*h))/h evaluates its slope without crossing a region
+            // boundary or subtracting nearly equal terminal charges.
+            constexpr Real h = 1e-6;
+            auto at_bulk = [&](Real vb) {
+                return bulk_factor(compute_bias(v[0], v[1], v[2], vb, temperature));
+            };
+            const Real da = (at_bulk(v[3] + polarity_ * h) - at_bulk(v[3] - polarity_ * h)) / (2.0 * h);
+            const Real db = p.k1ox * bias.dsqrtPhis_dVb * bias.dVbs_eff_dVb;
+            constexpr Real step = 1e-30;
+            for (int j : {0, 1, 3}) {
+                const Real dbody = j == 3 ? db : 0.0;
+                const Real ddrive = (j == 0 ? bias.dVgs_eff_dVg : 0.0) - dbody;
+                const auto dq = inversion(Complex{drive, step * ddrive},
+                    Complex{bias.vds, j == 1 ? step : 0.0}, Complex{abulk, j == 3 ? step * da : 0.0},
+                    Complex{body, step * dbody});
+                for (int i = 0; i < 4; ++i) (*jacobian)[i][j] = dq[i].imag() / step;
+            }
+        }
+    }
+    if (jacobian) {
+        for (auto& row : *jacobian) row[2] = -(row[0] + row[1] + row[3]);
+        if (bias.reverse_mode) {
+            std::swap((*jacobian)[1], (*jacobian)[2]);
+            for (auto& row : *jacobian) std::swap(row[1], row[2]);
+        }
+    }
+    return physical_charges(q, bias.reverse_mode, polarity_);
+}
+
 BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real temperature,
                                             Real theta0vb0, BSIM4ChargeJacobian* jacobian) const {
     std::lock_guard<std::mutex> lock(evaluate_mutex_);
@@ -228,6 +342,12 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     const Real area = length * width * p.nf * p.m * p.mult_q;
     if (length <= 0.0 || width <= 0.0 || p.ndep <= 0.0) return {};
 
+    const Real coxe = p.epsrox * eps0 / p.toxe;
+    const Real abulk_factor = 1.0 + std::pow(p.clc / length, p.cle);
+    if (p.capmod == 0) {
+        return piecewise_charges(voltages, temperature, theta0vb0, area * coxe, abulk_factor, jacobian);
+    }
+
     // Flat-band voltage at zero body and drain bias, including length, width
     // and temperature corrections (4.8.3 b4temp). Geometry uses nominal phi.
     const Real lt = p.factor1 * std::sqrt(p.Xdep0);
@@ -237,16 +357,16 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
                      rolloff * (p.vbi - p.phi) + p.k3 * p.toxe * p.phi / (p.get_weff() + p.w0) +
                      p.k1ox * p.sqrtPhi * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) +
                      (p.kt1 + p.kt1l / leff) * (temperature / p.tnom - 1.0);
-    const Real coxe = p.epsrox * eps0 / p.toxe;
     const bool use_centroid = p.capmod == 2;
     const Real debye = use_centroid ? std::sqrt(p.epssub * bsim4_thermal_voltage(p.tnom) /
                                  (qElectron * p.ndep * 1e6)) / 3.0 : 0.0;
     const Real acde = use_centroid ? p.acde * std::pow(p.ndep / 2e16, -0.25) : 0.0;
-    const Real abulk_factor = 1.0 + std::pow(p.clc / length, p.cle);
     auto charge = [&](const BSIM4Terminals& v) -> BSIM4Terminals {
         const auto bias = compute_bias(v[0], v[1], v[2], v[3], temperature);
         const auto th = compute_threshold(bias, temperature, theta0vb0, p.sqrtPhi, p.vbi, p.phi);
         const Real vgb = bias.vgs_eff - (bias.vbs_eff < 0.0 ? bias.vbs_eff : p.phi - bias.phis);
+        const Real abulk = th.abulk0 * th.keta_factor * abulk_factor;
+        const Real oxide_cap = area * coxe;
         const Real raw = bias.vgs_eff - th.vth;
         const Real nvt = th.n * vt;
         auto overdrive = [](Real v, Real scale) {
@@ -266,7 +386,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
 
         // The single-equation model uses the electrical oxide capacitance
         // and the C-V gate overdrive (BSIM4 4.8.3 section 7.4.2).
-        Real cacc = area * coxe;
+        Real cacc = oxide_cap;
         Real c = cacc;
         Real drive = vgst;
         const Real k = p.k1ox;
@@ -297,27 +417,9 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
                                k * (std::sqrt(0.25 * k * k + dep) - 0.5 * k);
         const Real field_charge = cacc * (vfbeff - vfb + depletion);
 
-        const Real abulk = th.abulk0 * th.keta_factor * abulk_factor;
         const Real vd = compute_vdseff(drive / abulk, bias.vds, 0.02).first;
-        const Real drop = abulk * vd;
-        const Real mean = drive - 0.5 * drop + 1e-20;
-        const Real shape = 0.5 - drop / (12.0 * mean);
-        const Real channel = c * (drive - drop * shape);
-        const Real bulk = c * (1.0 - abulk) * vd * shape - field_charge;
-
-        Real source;
-        if (p.xpart < 0.5) {  // 40/60 partition at saturation
-            const Real moment = drive * (drive * (drive - 4.0 * drop / 3.0) +
-                                2.0 * drop * drop / 3.0) - 2.0 * drop * drop * drop / 15.0;
-            source = -0.5 * c * moment / (mean * mean);
-        } else if (p.xpart > 0.5) {
-            source = -c * (0.5 * drive + 0.25 * drop - drop * drop / (24.0 * mean));
-        } else {
-            source = -0.5 * channel;
-        }
-        const Real drain = -channel - source;
-        return {polarity_ * (channel - bulk), polarity_ * (bias.reverse_mode ? source : drain),
-                polarity_ * (bias.reverse_mode ? drain : source), polarity_ * bulk};
+        return physical_charges(inversion_charges(drive, vd, abulk, c, field_charge, p.xpart),
+                                bias.reverse_mode, polarity_);
     };
 
     const auto q = charge(voltages);
@@ -356,7 +458,7 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     if (leff <= 0.0) leff = params_.l;
 
     Real cgs = 0.0, cgd = 0.0, cgb = 0.0;
-    if (params_.capmod != 1 && params_.capmod != 2 && params_.xpart >= 0.0) {
+    if ((params_.capmod < 0 || params_.capmod > 2) && params_.xpart >= 0.0) {
         const auto bias = compute_bias(vg, vd, vs, vb, temperature);
         // Gate oxide capacitance
         const Real epsilon_ox = EPSILON_OX;     // SiO2 permittivity [F/m]

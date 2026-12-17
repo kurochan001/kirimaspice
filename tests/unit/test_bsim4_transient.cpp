@@ -244,3 +244,50 @@ TEST(BSIM4Transient, CapmodOneChargesFollowPhysicalTerminals) {
         EXPECT_NEAR(charge[0] + charge[1] + charge[2] + charge[3], 0.0, 1e-29);
     }
 }
+
+// ngspice-47 reports the gate charge slope in fF on either side of the
+// piecewise model's inversion threshold at Vbs=-0.2 V and Vds=0.1 V.
+TEST(BSIM4Transient, CapmodZeroGateSlopeAtInversionOnset) {
+    auto p = devices::bsim4_params_from_model({
+        {"capmod", 0}, {"toxe", 3e-9}, {"vth0", .5}, {"u0", .067}, {"vsat", 8e4},
+        {"k1", .55}, {"k2", 0}, {"a0", 0}, {"keta", 0}, {"clc", 0}, {"cle", 1}, {"xpart", 1}}, "m");
+    p.w = 1e-6;
+    p.l = .18e-6;
+    p.compute_derived_params(p.tnom);
+    const auto theta = devices::bsim4_short_channel_factor(
+        p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
+    devices::BSIM4Core model(p, false);
+    for (auto [vg, cgg] : {std::pair{.3766818522265812, .44325285946},
+                           std::pair{.3766820522265812, 1.38125208}}) {
+        devices::BSIM4ChargeJacobian dq;
+        const auto q = model.intrinsic_charges({vg, .1, 0, -.2}, p.tnom, theta, &dq);
+        EXPECT_NEAR(dq[0][0] * 1e15, cgg, 4e-6);
+        EXPECT_DOUBLE_EQ(q[1], 0.0);
+        EXPECT_NEAR(q[0] + q[1] + q[2] + q[3], 0.0, 1e-29);
+    }
+}
+
+// ngspice-47, 27 C. In reverse operation the electrical drain carries
+// the source partition. At zero body bias the bulk AC slope is evaluated
+// on the forward-bias side, even when rounding shifts Vbseff below zero.
+TEST(BSIM4Transient, CapmodZeroPhysicalChargesAndZeroBodyBiasSlope) {
+    auto p = devices::bsim4_params_from_model({
+        {"capmod", 0}, {"toxe", 3e-9}, {"vth0", -.5}, {"u0", .067}, {"vsat", 8e4}}, "m");
+    p.w = 1e-6;
+    p.l = .18e-6;
+    p.type = -1;
+    p.compute_derived_params(p.tnom);
+    const auto theta = devices::bsim4_short_channel_factor(
+        p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
+    devices::BSIM4Core model(p, true);
+    const auto q = model.intrinsic_charges({-.85, .15, 0, .25}, p.tnom, theta);
+    const std::array expected{-2.29764315, .75797969, .66574188, .87392159};
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_NEAR(q[i] * 1e15, expected[i], 4e-6);
+    }
+    for (auto [vb, cgb] : {std::pair{1e-7, -2.07187812}, std::pair{0.0, -2.06891709}}) {
+        devices::BSIM4ChargeJacobian dq;
+        model.intrinsic_charges({1.5, -.1, 0, vb}, p.tnom, theta, &dq);
+        EXPECT_NEAR(dq[0][3] * 1e15, cgb, 4e-6);
+    }
+}

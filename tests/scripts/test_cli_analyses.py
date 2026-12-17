@@ -696,6 +696,40 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_capmod_zero_depletion_and_channel_partition(self):
+        # ngspice-47, external gate and drain capacitance in fF for a
+        # unit gate excitation. All extrinsic capacitances are disabled.
+        for kind, sign, vg, vd, vb, temp, card, cgg, cdg in (
+                ("NMOS", 1, -.35, .1, 0, 27, "", .4770710134, 0.0),
+                ("NMOS", 1, .9, .9, 0, 27, "XPART=1", 1.691153111, 0.0),
+                ("PMOS", -1, .85, -.15, -.25, 75, "XPART=.5", 2.056721071, -1.022336378),
+                ("NMOS", 1, .4, .1, -.2, 27, "VFBCV=-.7", .3419024843, 0.0)):
+            with self.subTest(kind=kind, card=card):
+                result, _ = self.run_deck(f"piecewise intrinsic charges\nVg g 0 {sign*vg} AC 1\n"
+                    f"Vd d 0 {sign*vd}\nVb b 0 {sign*vb}\nM1 d g 0 b ch W=1u L=.18u\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n U0=.067 VSAT=8e4 CAPMOD=0 "
+                    f"CGSO=0 CGDO=0 CGBO=0 CF=0 CJS=0 CJSWS=0 CJSWGS=0 {card}\n"
+                    f".options temp={temp}\n.ac lin 1 1meg 1meg\n.print ac ii(Vg) ii(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                for current, expected in zip(rows[0][1:], (cgg, cdg), strict=True):
+                    self.assertAlmostEqual(-current * 1e15 / (2 * math.pi * 1e6), expected, delta=2e-5)
+
+    def test_bsim4_capmod_zero_gate_voltage_across_threshold(self):
+        # ngspice-47: a 100 kOhm gate load makes both edges sensitive to
+        # the depletion and inversion charges. Maximum transient step 2 ps.
+        result, _ = self.run_deck("gate charge across threshold\nRg in g 100k\n"
+            "Vi in 0 PWL(0 .3 .2n .3 .7n -.9 1.35n -.9 1.85n .3 2.5n .3)\nVd d 0 -.1\n"
+            "Vb b 0 .15\nM1 d g 0 b ch W=1u L=.18u\n.model ch PMOS LEVEL=14 TOXE=3n VTH0=-.5 "
+            "U0=.067 VSAT=8e4 CAPMOD=0 XPART=.5 CGSO=0 CGDO=0 CGBO=0 CF=0 CJS=0 CJSWS=0 CJSWGS=0\n"
+            ".options method=trap temp=75 reltol=1e-8 vntol=1e-12 abstol=1e-15\n.tran 2p 2.5n 0 2p\n"
+            ".meas tran down find v(g) at=.55n\n.meas tran up find v(g) at=1.9n\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name, ref in (("down", -.304528), ("up", .243896)):
+            sample = re.search(rf"^{name}\s*=\s*(\S+)", result.stdout, re.M)
+            self.assertIsNotNone(sample, result.stdout)
+            self.assertAlmostEqual(float(sample[1]), ref, delta=1e-4)
+
     def test_bsim4_capmod_one_terminal_capacitances(self):
         # ngspice-47 at 1 MHz. With the four terminal voltages clamped and
         # extrinsic capacitances set to zero, -Im(I)/omega is dQ/dV in F.
