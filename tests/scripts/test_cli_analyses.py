@@ -1907,6 +1907,33 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(value, result.stdout)
                     self.assertAlmostEqual(float(value[1]), ref, delta=6e-5)
 
+    def test_level1_parallel_multiplier(self):
+        # ngspice-47, N/P and both drain directions. M scales current,
+        # gate overlap and independent thermal/flicker noise powers.
+        for sign, vg, vd, vb, mult, temp, kf, refs in (
+                (-1, .94, .13, -.17, .15, 27, 1e-23,
+                 (2.6940765525e-6, 9.48217725e-6, 3.2110218512e-12, 7.1036310294e-11)),
+                (1, 1.42, 1.1, -.28, 2.3, 78, 0,
+                 (-.00034861352192, .00080001109789, 4.9235668386e-11, 3.2160313542e-12)),
+                (-1, .84, -.49, -.63, 4, -20, 0,
+                 (-.00053535509163, -.0012480945884, 8.5627249366e-11, 3.4106617282e-12))):
+            with self.subTest(mult=mult, temperature=temp):
+                kind = "nmos" if sign > 0 else "pmos"
+                result, _ = self.run_deck(
+                    f"Level 1 parallel devices\nVg g 0 {sign*vg} AC 1\nVd d 0 {sign*vd}\n"
+                    f"Vb b 0 {sign*vb}\nHout out 0 Vd 1\nM1 d g 0 b ch W=4.3u L=.8u M={mult}\n"
+                    f".model ch {kind} LEVEL=1 VTO={sign*.55} KP=90u GAMMA=.42 PHI=.68 LAMBDA=.04 "
+                    f"CGSO=320p CGDO=450p CGBO=120p KF={kf} AF=1\n"
+                    f".options temp={temp} tnom=27 gmin=1e-12\n.dc Vd {sign*vd} {sign*vd} .01\n"
+                    ".print dc i(Vd)\n.ac lin 1 1k 1k\n.print ac ir(Vd) ii(Vg)\n.noise v(out) Vg lin 1 1k 1k\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                tables, noise = result.stdout.split("=== Noise")
+                rows = [list(map(float, line.split())) for line in tables.splitlines()
+                        if re.match(r"^[\d.eE+-]+\t", line)]
+                spectrum = float(re.search(r"^[\d.eE+-]+\t([^\s]+)\t", noise, re.M)[1])
+                for actual, expected in zip((rows[0][1], -rows[1][1], -rows[1][2], spectrum), refs, strict=True):
+                    self.assertAlmostEqual(actual, expected, delta=2e-5 * abs(expected))
+
     def test_bsim4_layout_contact_resistance(self):
         # ngspice-47, BSIM4 tables 12.1–12.2. The gate drive measures the
         # loaded DC/AC current and the independent diffusion resistor noise.

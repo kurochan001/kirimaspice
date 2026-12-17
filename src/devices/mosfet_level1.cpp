@@ -104,6 +104,15 @@ void MOSFET_Level1<P>::set_temperature(Real temp_kelvin) {
 }
 
 template<Polarity P>
+void MOSFET_Level1<P>::set_parallel_multiplier(Real copies) {
+    if (!(copies > 0.0) || !std::isfinite(copies)) {
+        spdlog::warn("{}: MOSFET parallel multiplier M must be positive and finite; keeping {}", name_, copies_);
+        return;
+    }
+    copies_ = copies;
+}
+
+template<Polarity P>
 void MOSFET_Level1<P>::set_body(NodeId bulk, Real gamma, Real phi, Real lambda) {
     if (gamma < 0.0 || phi <= 0.0 || lambda < 0.0) {
         throw std::runtime_error("MOSFET level 1 needs GAMMA >= 0, PHI > 0 and LAMBDA >= 0: " + name_);
@@ -161,7 +170,7 @@ typename MOSFET_Level1<P>::ChannelCurrent MOSFET_Level1<P>::forward_current(Real
     const Threshold th = threshold(v_bs_eff);
     const Real vov = v_gs_eff - th.vth;
     if (vov <= 0.0) {
-        return {0.0, gmin_default, gmin_default, 0.0};  // cutoff
+        return {0.0, copies_ * gmin_default, copies_ * gmin_default, 0.0};  // cutoff
     }
     const Real vds = std::max(v_ds_eff, 0.0);
     const Real clm = 1.0 + lambda_ * vds;
@@ -177,7 +186,8 @@ typename MOSFET_Level1<P>::ChannelCurrent MOSFET_Level1<P>::forward_current(Real
         gds = 0.5 * beta_ * vov * vov * lambda_;
     }
     const Real gmb = -gm * th.dvth_dvbs;
-    return {id, std::max(gm, gmin_default), std::max(gds, gmin_default), gmb};
+    return {copies_ * id, copies_ * std::max(gm, gmin_default), copies_ * std::max(gds, gmin_default),
+            copies_ * gmb};
 }
 
 template<Polarity P>
@@ -210,7 +220,7 @@ void MOSFET_Level1<P>::stamp_terminal_gmin(MNASystem& mna) const {
     NodeId nd = nodes_[0];  // Drain
     NodeId ng = nodes_[1];  // Gate
     NodeId ns = nodes_[2];  // Source
-    Real g = gmin_default;
+    const Real g = copies_ * gmin_default;
 
     // D-S conductance
     auto nd_idx = (nd == NODE_GND) ? -1 : static_cast<int>(nd - 1);
@@ -408,8 +418,9 @@ std::vector<NoiseSource> MOSFET_Level1<P>::get_noise_sources(const DenseVector& 
     compute_effective_voltages(V_d, V_g, V_s, v_gs_eff, v_ds_eff);
 
     const ChannelCurrent cc = channel_current(v_gs_eff, v_ds_eff, effective_vbs(V_b, V_s));
-    Real I_d = std::abs(cc.id);
-    Real g_m = std::abs(cc.gm);
+    // Independent copies add in noise power. Evaluate the unit model first.
+    const Real I_d = std::abs(cc.id) / copies_;
+    const Real g_m = std::abs(cc.gm) / copies_;
 
     constexpr Real gm_threshold = 1e-15;
 
@@ -422,7 +433,7 @@ std::vector<NoiseSource> MOSFET_Level1<P>::get_noise_sources(const DenseVector& 
         thermal.name = name_ + "_thermal";
         thermal.node_p = drain_node;
         thermal.node_n = source_node;
-        thermal.spectral_density = I_n_th_squared;
+        thermal.spectral_density = copies_ * I_n_th_squared;
         thermal.is_current = true;
 
         sources.push_back(thermal);
@@ -441,7 +452,7 @@ std::vector<NoiseSource> MOSFET_Level1<P>::get_noise_sources(const DenseVector& 
         flicker.name = name_ + "_flicker";
         flicker.node_p = drain_node;
         flicker.node_n = source_node;
-        flicker.spectral_density = I_n_f_squared;
+        flicker.spectral_density = copies_ * I_n_f_squared;
         flicker.is_current = true;
 
         sources.push_back(flicker);

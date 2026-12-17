@@ -124,6 +124,7 @@ public:
     /// potential, V) and LAMBDA (channel-length modulation, 1/V) of SPICE's
     /// level 1
     void set_body(NodeId bulk, Real gamma, Real phi, Real lambda);
+    void set_parallel_multiplier(Real copies);
 
     /// TOX [m] of the card: Cox = 3.9 eps0 / TOX of the flicker noise
     /// (get_noise_sources); 100 nm until it is set, as in ngspice-45.2.
@@ -278,10 +279,12 @@ private:
     Real l_;     // Channel length [m]
     Real vth_;   // Threshold voltage [V] (negative for P-channel)
     GateOverlaps overlaps() const {
-        return {{{source(), cgso_ * w_}, {drain(), cgdo_ * w_}, {bulk(), cgbo_ * l_}}};
+        return {{{source(), copies_ * cgso_ * w_}, {drain(), copies_ * cgdo_ * w_},
+                 {bulk(), copies_ * cgbo_ * l_}}};
     }
     GateOverlapHistory overlap_history_, saved_overlap_history_;
 
+    Real copies_ = 1.0;  // Instance multiplier M
     Real cgso_;  // G-S overlap capacitance per width [F/m]
     Real cgdo_;  // G-D overlap capacitance per width [F/m]
     Real cgbo_;  // G-B overlap capacitance per length [F/m]

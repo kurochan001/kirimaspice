@@ -5563,15 +5563,17 @@ static std::size_t mosfet_model_index(const std::vector<std::string>& tokens,
     return (nmos_or_pmos || config.find_model(candidate) != nullptr) ? 5 : 4;
 }
 
-// The bulk, GAMMA, PHI and LAMBDA of a level-1 element (MOSFET_Level1::set_body)
-static void set_level1_body(circuit::CircuitGraph& circuit, const std::string& name,
-                            const std::string& bulk, Real gamma, Real phi, Real lambda) {
+// Apply the body connection, body effect and parallel multiplier to a level-1 element.
+static void set_level1_instance(circuit::CircuitGraph& circuit, const std::string& name,
+                            const std::string& bulk, Real gamma, Real phi, Real lambda, Real copies) {
     const NodeId bulk_id = circuit.add_node(bulk);
     const auto device = circuit.get_device(name);
     if (auto* n = dynamic_cast<devices::MOSFET_N*>(device.get())) {
         n->set_body(bulk_id, gamma, phi, lambda);
+        n->set_parallel_multiplier(copies);
     } else if (auto* p = dynamic_cast<devices::MOSFET_P*>(device.get())) {
         p->set_body(bulk_id, gamma, phi, lambda);
+        p->set_parallel_multiplier(copies);
     }
 }
 
@@ -6210,7 +6212,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     } else if (mosfet_type == "NMOS" || mosfet_type == "PMOS") {
         // The element line of level 1 gives KP, W, L, VTH and the noise
         // parameters
-        warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af"});
+        warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af", "m"});
         if (mosfet_type == "NMOS") {
             state.circuit->add_mosfet_n(dev_name, drain, gate, source, kp, w, l, vth, cgso, cgdo, cgbo,
                                         kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
@@ -6218,7 +6220,9 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             state.circuit->add_mosfet_p(dev_name, drain, gate, source, kp, w, l, vth, cgso, cgdo, cgbo,
                                         kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
         }
-        set_level1_body(*state.circuit, dev_name, bulk, gamma_body, phi, lambda);
+        const auto copies = instance_params.find("m");
+        set_level1_instance(*state.circuit, dev_name, bulk, gamma_body, phi, lambda,
+                            copies == instance_params.end() ? 1.0 : copies->second);
         if (level1_tox) {
             const auto device = state.circuit->get_device(dev_name);
             if (auto* n = dynamic_cast<devices::MOSFET_N*>(device.get())) {
