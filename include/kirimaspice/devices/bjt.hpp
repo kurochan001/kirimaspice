@@ -107,7 +107,7 @@ public:
     void save_state() override;
     void restore_state() override;
     void reset_state() override;
-    Real get_charge() const override { return history_.qbe + history_.qbc + history_.qbx; }
+    Real get_charge() const override { return history_.qbe.latest() + history_.qbc.latest() + history_.qbx.latest(); }
     Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
 
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
@@ -262,13 +262,11 @@ private:
     mutable Real vbe_last_eval_ = 0.0;  // iteration state of the step limiting
     mutable Real vbc_last_eval_ = 0.0;
 
-    // History of the capacitances at accepted points: the junction voltages
-    // of the last three and the capacitor currents of the last one; the
-    // companion of the step the stamp built, for accept_solution
+    // Integrate each physical charge using the unit-capacitance companion.
+    // Its samples are Q, and its accepted derivative is the junction current.
     struct History {
-        device_utils::CapacitorVoltages vbe, vbc, vbx;
+        device_utils::CapacitorVoltages qbe, qbc, qbx;
         Real ibe = 0.0, ibc = 0.0, ibx = 0.0;
-        Real qbe = 0.0, qbc = 0.0, qbx = 0.0;
         bool valid = false;
     };
     History history_;

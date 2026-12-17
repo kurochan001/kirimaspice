@@ -658,6 +658,25 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(ib / emitter, -1, delta=3e-5)
                 self.assertLess(abs(ic), 1e-15)
 
+    def test_bipolar_collector_ramp_changes_emitter_diffusion_current(self):
+        # ngspice-47, 2 ns collector ramps with a finite emitter impedance.
+        # The sampled emitter voltage exposes both the charge transfer during
+        # the ramp and its relaxation after the collector has stopped moving.
+        for model, sign, temp, vb, start, end, params, peak, later in (
+                ("NPN", 1, 27, .7, 1, 3, "VAF=25", .0174459, .0170589),
+                ("PNP", -1, 65, .68, .05, .25, "VAF=25 IKF=2m IKR=20u", -.0471472, -.0403437)):
+            with self.subTest(model=model):
+                result, _ = self.run_deck(f"collector ramp\nVb b 0 {sign*vb}\n"
+                    f"Vc c 0 PWL(0 {sign*start} 4n {sign*start} 6n {sign*end} 50n {sign*end})\n"
+                    f"Re e 0 50\nQ1 c b e qm\n.model qm {model}(IS=1e-15 BF=100 TF=10n {params})\n"
+                    f".options temp={temp} reltol=1e-8 method=trap\n.tran .01n 15n 0 .01n\n"
+                    ".meas tran ramp find v(e) at=6n\n.meas tran settle find v(e) at=8n\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for label, expected in (("ramp", peak), ("settle", later)):
+                    sample = re.search(r"^" + label + r"\s*=\s*(\S+)", result.stdout, re.M)
+                    self.assertIsNotNone(sample, result.stdout)
+                    self.assertAlmostEqual(float(sample[1]), expected, delta=1e-5)
+
     def test_bipolar_collector_capacitance_partition(self):
         # ngspice-47 at 100 MHz and 30 ns into a base-drive step. RC and RE
         # distinguish the intrinsic collector and emitter from their terminals.

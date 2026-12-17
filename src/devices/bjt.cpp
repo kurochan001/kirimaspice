@@ -34,6 +34,15 @@ Junction junction(Real v, Real n_vt, Real isat) {
     return {isat * std::expm1(arg), isat * std::exp(arg) / n_vt};
 }
 
+// Current y * (Vcp - Vcn) injected from p to n, for either real or AC MNA.
+template<class Matrix, class Admittance>
+void stamp_admittance(Matrix& matrix, NodeId p, NodeId n, NodeId cp, NodeId cn, Admittance y) {
+    if (p != NODE_GND && cp != NODE_GND) matrix.add_entry(p - 1, cp - 1, y);
+    if (p != NODE_GND && cn != NODE_GND) matrix.add_entry(p - 1, cn - 1, -y);
+    if (n != NODE_GND && cp != NODE_GND) matrix.add_entry(n - 1, cp - 1, -y);
+    if (n != NODE_GND && cn != NODE_GND) matrix.add_entry(n - 1, cn - 1, y);
+}
+
 int index_of(NodeId n) { return (n == NODE_GND) ? -1 : static_cast<int>(n - 1); }
 
 }  // namespace
@@ -308,36 +317,34 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
     cap_tr_bdf2_ = tr_bdf2_coef ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2_coef) : std::nullopt;
     cap_stamped_ = true;
 
-    // Each junction capacitance at the present iterate, integrated as a
-    // capacitor is (device_utils::capacitor_companion) from the history of
-    // the accepted points. The voltages are those of the NPN-like device, so
-    // the companion's current flows from base to emitter (to collector) for
-    // NPN and the other way for PNP: its nodes are swapped for PNP.
-    const auto [vbe, vbc] = junction_voltages(node_voltages, false);
-    const Capacitances c = capacitances(vbe, vbc);
-    const int nc = index_of(nodes_[0]), nb = index_of(nodes_[1]), ne = index_of(nodes_[2]);
-    const bool npn = Pol == BJTPolarity::NPN;
+    // i = a Q(v) + history. Newton's slope is a dQ/dv and its
+    // equivalent current is i minus the slope times the evaluation voltage.
+    // The two intrinsic voltages use the same Newton limiting as the DC current.
+    const Real vbe = vbe_last_eval_, vbc = vbc_last_eval_;
+    const auto charge = junction_storage(vbe, vbc, evaluate(vbe, vbc));
     const auto& h = history_;
-    const auto be = h.vbe.companion(method, c.cbe, timestep, h.ibe, bdf_coef, tr_bdf2_coef);
-    const auto bc = h.vbc.companion(method, c.cbc, timestep, h.ibc, bdf_coef, tr_bdf2_coef);
-    device_utils::stamp_capacitor_companion(mna, npn ? nb : ne, npn ? ne : nb, be.g, be.i_eq, 1.0);
-    device_utils::stamp_capacitor_companion(mna, npn ? nb : nc, npn ? nc : nb, bc.g, bc.i_eq, 1.0);
+    auto stamp = [&](NodeId p, NodeId n, const auto& samples, Real old_current, Real q,
+                     Real c, Real v, Real cross = 0.0) {
+        const auto step = samples.companion(method, 1.0, timestep, old_current, bdf_coef, tr_bdf2_coef);
+        const Real offset = step.i_eq + step.g * (q - c * v - cross * vbc);
+        device_utils::stamp_capacitor_companion(mna, index_of(p), index_of(n),
+                                                step.g * c, polarity * offset, 1.0);
+        if (cross != 0.0)
+            stamp_admittance(mna.G, p, n, base(), collector(), step.g * cross);
+    };
+    stamp(base(), emitter(), h.qbe, h.ibe, charge.q.qbe, charge.caps.cbe, vbe, charge.dqbe_dvbc);
+    stamp(base(), collector(), h.qbc, h.ibc, charge.q.qbc, charge.caps.cbc, vbc);
     if (has_external_capacitance()) {
-        const int nx = index_of(nodes_[3]);
-        const Real cbx = external_depletion(external_junction_voltage(node_voltages, false)).c;
-        const auto bx = h.vbx.companion(method, cbx, timestep, h.ibx, bdf_coef, tr_bdf2_coef);
-        device_utils::stamp_capacitor_companion(mna, npn ? nx : nc, npn ? nc : nx, bx.g, bx.i_eq, 1.0);
+        const Real vbx = external_junction_voltage(node_voltages, false);
+        const auto bx = external_depletion(vbx);
+        stamp(nodes_[3], collector(), h.qbx, h.ibx, bx.q, bx.c, vbx);
     }
 }
 
 template <BJTPolarity Pol>
 void BJT<Pol>::stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const {
     auto stamp = [&](NodeId p, NodeId n, NodeId cp, NodeId cn, Real capacitance) {
-        const Complex y(0, omega * capacitance);
-        if (p != NODE_GND && cp != NODE_GND) sys.Y.add_entry(p - 1, cp - 1, y);
-        if (p != NODE_GND && cn != NODE_GND) sys.Y.add_entry(p - 1, cn - 1, -y);
-        if (n != NODE_GND && cp != NODE_GND) sys.Y.add_entry(n - 1, cp - 1, -y);
-        if (n != NODE_GND && cn != NODE_GND) sys.Y.add_entry(n - 1, cn - 1, y);
+        stamp_admittance(sys.Y, p, n, cp, cn, Complex(0, omega * capacitance));
     };
     stamp_small_signal(sys.Y, dc_solution, [&](NodeId p, NodeId n, Real c) { stamp(p, n, p, n, c); }, stamp);
 }
@@ -346,42 +353,31 @@ template <BJTPolarity Pol>
 void BJT<Pol>::accept_solution(const DenseVector& node_voltages) {
     // node_voltages holds ground at element 0
     const auto [vbe, vbc] = junction_voltages(node_voltages, true);
-    const bool split = has_external_capacitance();
-    const Real vbx = split ? external_junction_voltage(node_voltages, true) : 0.0;
-    const auto bx_charge = external_depletion(vbx);
-    auto& h = history_;
-    if (cap_stamped_ && h.valid) {
-        // The capacitor currents at the accepted point, from the companion of
-        // the step that ended there
-        const TR_BDF2_Coefficients* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
-        const bool intermediate = cap_method_ == IntegrationMethod::TR_BDF2 && tr && tr->stage == 1;
-        if (!intermediate) {
-            const Capacitances c = capacitances(vbe, vbc);
-            const BDFCoefficients* bdf = cap_bdf_ ? &*cap_bdf_ : nullptr;
-            const auto be = h.vbe.companion(cap_method_, c.cbe, cap_dt_, h.ibe, bdf, tr);
-            const auto bc = h.vbc.companion(cap_method_, c.cbc, cap_dt_, h.ibc, bdf, tr);
-            h.ibe = be.g * vbe + be.i_eq;
-            h.ibc = bc.g * vbc + bc.i_eq;
-            if (split) {
-                const auto bx = h.vbx.companion(cap_method_, bx_charge.c, cap_dt_, h.ibx, bdf, tr);
-                h.ibx = bx.g * vbx + bx.i_eq;
-            }
-        }
-        h.vbe.accept(vbe, intermediate);
-        h.vbc.accept(vbc, intermediate);
-        if (split) h.vbx.accept(vbx, intermediate);
-    } else {
-        h.ibe = 0.0;
-        h.ibc = 0.0;
-        h.ibx = 0.0;
-        h.vbe.initialize(vbe);
-        h.vbc.initialize(vbc);
-        if (split) h.vbx.initialize(vbx);
-    }
     const Charges q = junction_charges(vbe, vbc);
-    h.qbe = q.qbe;
-    h.qbc = q.qbc;
-    h.qbx = bx_charge.q;
+    auto& h = history_;
+    const auto* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
+    const bool intermediate = cap_method_ == IntegrationMethod::TR_BDF2 && tr && tr->stage == 1;
+    auto accept = [&](auto& samples, Real& current, Real value) {
+        if (!cap_stamped_ || !h.valid) {
+            current = 0.0;
+            samples.initialize(value);
+            return;
+        }
+        if (!intermediate) {
+            const auto step = samples.companion(cap_method_, 1.0, cap_dt_, current,
+                                                cap_bdf_ ? &*cap_bdf_ : nullptr, tr);
+            current = step.g * value + step.i_eq;
+        }
+        samples.accept(value, intermediate);
+    };
+    accept(h.qbe, h.ibe, q.qbe);
+    accept(h.qbc, h.ibc, q.qbc);
+    if (has_external_capacitance()) {
+        accept(h.qbx, h.ibx, external_depletion(external_junction_voltage(node_voltages, true)).q);
+    } else {
+        h.qbx.initialize(0.0);
+        h.ibx = 0.0;
+    }
     h.valid = true;
     cap_stamped_ = false;
 }
@@ -394,6 +390,7 @@ void BJT<Pol>::save_state() {
 template <BJTPolarity Pol>
 void BJT<Pol>::restore_state() {
     history_ = saved_history_;
+    cap_stamped_ = false;
 }
 
 template <BJTPolarity Pol>
@@ -417,8 +414,8 @@ Real BJT<Pol>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) c
     const Charges q = junction_charges(vbe, vbc);
     const Real qbx = has_external_capacitance()
         ? external_depletion(external_junction_voltage(node_voltages, true)).q : 0.0;
-    return (std::abs(q.qbe - start.qbe) + std::abs(q.qbc - start.qbc) +
-            std::abs(qbx - start.qbx)) / chgtol;
+    return (std::abs(q.qbe - start.qbe.latest()) + std::abs(q.qbc - start.qbc.latest()) +
+            std::abs(qbx - start.qbx.latest())) / chgtol;
 }
 
 template <BJTPolarity Pol>

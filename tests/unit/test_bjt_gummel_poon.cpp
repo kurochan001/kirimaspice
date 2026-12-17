@@ -282,6 +282,39 @@ TYPED_TEST(BjtSharedModel, DerivativesFollowLinearExponentialContinuation) {
     EXPECT_NEAR(d.dib_dvbc, conductance, conductance * 1e-14);
 }
 
+// For VAF alone, Qbe = TF If (1 - Vbc/VAF). A backward Euler step
+// delivers the difference of these charges even when both voltages move.
+TYPED_TEST(BjtSharedModel, FiniteStepTransfersTheDifferenceOfDiffusionCharges) {
+    devices::BJTParams p;
+    p.is = 1e-15;
+    p.tf = 10e-9;
+    p.vaf = 25;
+    TypeParam q(1, "Q1", 1, 2, 0, p);
+    q.set_voltage_limiting(false);
+    const Real sign = TypeParam::polarity;
+    const Real dt = 5e-9;
+    q.accept_operating_point({0.0, sign * (.60 + .7), sign * .60});
+    const DenseVector x{sign * (.67 + 1.3), sign * .67};
+    MNASystem dc, tran;
+    dc.resize(2, 0);
+    tran.resize(2, 0);
+    q.stamp_dc_nonlinear(dc, x);
+    q.stamp_transient(tran, x, dt, IntegrationMethod::BACKWARD_EULER);
+    auto current = [&](const MNASystem& mna, std::size_t row) {
+        Real value = -mna.b[row];
+        for (std::size_t i = 0; i < mna.G.rows.size(); ++i) {
+            if (mna.G.rows[i] == row) value += mna.G.values[i] * x[mna.G.cols[i]];
+        }
+        return value;
+    };
+    auto charge = [&](Real vbe, Real vbc) {
+        return p.tf * p.is * std::expm1(vbe / core::compute_thermal_voltage(p.tnom)) * (1 - vbc / p.vaf);
+    };
+    const Real delta_q = charge(.67, -1.3) - charge(.60, -.7);
+    EXPECT_NEAR(sign * dt * (current(tran, 1) - current(dc, 1)) / delta_q, 1.0, 1e-10);
+    EXPECT_NEAR(current(tran, 0) - current(dc, 0), 0.0, 1e-15);
+}
+
 TYPED_TEST(BjtSharedModel, ExternalCollectorChargeFollowsTheContactAndSurvivesRollback) {
     devices::BJTParams p;
     p.rb = 250;
