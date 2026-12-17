@@ -1,7 +1,7 @@
 // Copyright (c) 2026 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #include "kirimaspice/transient.h"
-#include "kirimaspice/devices/behavioral_source.hpp"
+#include "kirimaspice/devices/device_evaluation_error.hpp"
 #include "kirimaspice/solvers/transient_session.hpp"
 
 #include <cstdio>
@@ -29,7 +29,7 @@ kirimaspice_status checked(kirimaspice_error* error, F&& action) noexcept {
         return action();
     } catch (const kirimaspice::solvers::TransientInitializationError& e) {
         return report(error, KIRIMASPICE_SOLVE_FAILED, e.what());
-    } catch (const kirimaspice::devices::ExpressionEvaluationError& e) {
+    } catch (const kirimaspice::devices::DeviceEvaluationError& e) {
         return report(error, KIRIMASPICE_SOLVE_FAILED, e.what());
     } catch (const kirimaspice::parser::ParseError& e) {
         return report(error, KIRIMASPICE_INPUT_ERROR, e.what());
@@ -87,8 +87,8 @@ kirimaspice_status begin(const char* input, bool file, const kirimaspice_session
             *out = new kirimaspice_transient{TransientSession(std::move(deck), drives, read_input, voltages)};
         } catch (const kirimaspice::solvers::TransientInitializationError&) {
             throw;
-        } catch (const kirimaspice::devices::ExpressionEvaluationError&) {
-            // A B expression that fails in the operating point stops the
+        } catch (const kirimaspice::devices::DeviceEvaluationError&) {
+            // A device equation that fails at the operating point stops the
             // analysis, as in advance and in the program (exit code 1).
             throw;
         } catch (const std::runtime_error& e) {

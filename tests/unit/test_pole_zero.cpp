@@ -799,6 +799,17 @@ TEST(PoleZeroSolver, CollectorSenseVoltageUsesNoExtraPoleZeroStoragePort) {
     EXPECT_LT(std::abs(frequency_response(result, 1e8) / Complex(.01654292648, -.1161797871) - 1.0), 3e-5);
 }
 
+TEST(PoleZeroSolver, CollectorBiasModulatesTransitChargeWithoutEarlyEffect) {
+    // Independent ngspice-47 AC with no VAF, IKR or CJC. The collector
+    // controls BE diffusion charge through VTF alone.
+    const auto result = pole_zero("Vb b 0 -.68\nVc c 0 DC -.1 AC 1\nRe e 0 50\nQ1 c b e qm\n"
+        ".model qm PNP(IS=1e-15 BF=100 TF=1n XTF=1.5 VTF=.6)\n"
+        ".options temp=65 reltol=1e-8\n.pz e 0 Vc pz");
+    ASSERT_TRUE(result.success) << result.error_message;
+    ASSERT_EQ(result.poles.size(), 1u);
+    EXPECT_LT(std::abs(frequency_response(result, 1e8) / Complex(.00344479285, -.03962817352) - 1.0), 5e-5);
+}
+
 TEST(PoleZeroSolver, FailedBjtBiasPreservesChargeHistoryAndLimiter) {
     NetlistParser parser;
     auto parsed = parser.parse_string(

@@ -32,7 +32,8 @@ enum class BJTPolarity { NPN, PNP };
 /// graph also supplies an external base contact. The device evaluates its
 /// resistance from the intrinsic bias in DC, transient, AC, noise and PZ.
 /// XCJC splits collector depletion capacitance between these base nodes.
-/// The substrate junction, XTF, VTF, ITF and PTF remain open.
+/// XTF, VTF and ITF modulate forward diffusion charge. The substrate
+/// junction and excess phase (PTF) remain open.
 template <BJTPolarity Pol>
 class BJT : public Device {
 public:
@@ -249,6 +250,7 @@ private:
     Real rb_, rbm_, irb_, ise_, ne_, isc_leak_, nc_;
     Real cje_, vje_, mje_, cjc_, vjc_, mjc_, tf_, tr_;
     Real xcjc_ = 1.0;
+    Real xtf_ = 0.0, vtf_ = 0.0, itf_ = 0.0;
     Real fc_;  // FC, at most kBjtMaxFc
     Real kf_, af_, ff_, xti_, xtb_, eg_, tnom_;
     Real is_tnom_, isc_tnom_, ise_tnom_, isc_leak_tnom_, beta_f_tnom_, beta_r_tnom_;

@@ -658,6 +658,48 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(ib / emitter, -1, delta=3e-5)
                 self.assertLess(abs(ic), 1e-15)
 
+    def test_bipolar_forward_transit_time_modulation(self):
+        # ngspice-47. Separate emitter and collector excitations on clamped
+        # terminals isolate the two partial derivatives of forward charge.
+        for model, sign, temp, vbe, vbc, params, cbe, cross in (
+                ("NPN", 1, 27, .68, -.8, "XTF=1.5 VTF=.6", 1.513698981e-11, 1.610322079e-13),
+                ("PNP", -1, 65, .72, .42, "XTF=1.5 VTF=.6 ITF=.5m", 3.872086216e-10, 1.154281082e-11),
+                ("NPN", 1, 27, .68, -.8, "XTF=-.2", 7.595808265e-12, -7.976522179e-15),
+                ("NPN", 1, 27, .68, -.8, "XTF=1 VTF=-.6", 3.346147618e-11, -7.866820332e-13),
+                ("NPN", 1, 27, .68, -.8, "XTF=1 ITF=-.5m", 7.127211979e-11, -2.199425505e-14),
+                ("PNP", -1, 27, .56, -3, "XTF=1.5 VTF=0 ITF=0", 2.734612601e-13, -2.527366510e-16)):
+            for emitter_drive, expected in ((1, cbe), (0, cross)):
+                with self.subTest(model=model, params=params, emitter_drive=emitter_drive):
+                    result, _ = self.run_deck(f"modulated transit time\nVb b 0 {sign*vbe}\n"
+                        f"Vc c 0 DC {sign*(vbe-vbc)} AC {1-emitter_drive}\nVe e 0 DC 0 AC {emitter_drive}\n"
+                        f"Q1 c b e qm\n.model qm {model}(IS=1e-15 BF=100 VAF=25 IKF=5m TF=1n {params})\n"
+                        f".options temp={temp} reltol=1e-8\n.ac lin 1 1meg 1meg\n.print ac ii(Ve)\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    _, rows = self.table(result.stdout, "AC Analysis Table")
+                    measured = -rows[0][1] / (2 * math.pi * 1e6)
+                    self.assertAlmostEqual(measured / expected, 1, delta=5e-5)
+
+    def test_bipolar_modulated_transit_charge_tracks_a_collector_ramp(self):
+        # ngspice-47, 65 °C. The collector ramps for 2 ns with a 50 Ω emitter load.
+        result, _ = self.run_deck("PNP transit charge\nVb b 0 -.68\n"
+            "Vc c 0 PWL(0 -.05 4n -.05 6n -.25 50n -.25)\nRe e 0 50\nQ1 c b e qm\n"
+            ".model qm PNP(IS=1e-15 BF=100 TF=1n VAF=25 IKF=5m XTF=1.5 VTF=.6 ITF=.5m)\n"
+            ".options temp=65 reltol=1e-8 method=trap\n.tran .01n 10n 0 .01n\n"
+            ".meas tran ramp find v(e) at=6n\n.meas tran settle find v(e) at=8n\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for label, expected in (("ramp", -.0286124), ("settle", -.0322736)):
+            sample = re.search(r"^" + label + r"\s*=\s*(\S+)", result.stdout, re.M)
+            self.assertIsNotNone(sample, result.stdout)
+            self.assertAlmostEqual(float(sample[1]), expected, delta=2e-6)
+
+    def test_bipolar_transit_charge_overflow_reports_an_analysis_failure(self):
+        # Vbc/(1.44 VTF) exceeds 710. ngspice-47 prints a non-finite emitter current.
+        result, _ = self.run_deck("transit charge overflow\nVb b 0 .72\nVc c 0 .3\n"
+            "Ve e 0 DC 0 AC 1\nQ1 c b e qm\n.model qm NPN(IS=1e-15 TF=1n XTF=1.5 VTF=.4m)\n"
+            ".ac lin 3 1meg 3meg\n.end\n")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("forward transit charge", (result.stderr + result.stdout).lower())
+
     def test_bipolar_collector_ramp_changes_emitter_diffusion_current(self):
         # ngspice-47, 2 ns collector ramps with a finite emitter impedance.
         # The sampled emitter voltage exposes both the charge transfer during

@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <stdexcept>
+#include "kirimaspice/devices/device_evaluation_error.hpp"
 
 namespace kirimaspice::devices {
 
@@ -83,6 +84,9 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId int
           p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
           p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
           p.eg, p.tnom, p.fc) {
+    xtf_ = p.xtf;
+    vtf_ = p.vtf;
+    itf_ = p.itf;
     if (p.rbm_given && p.rbm >= 0.0) rbm_ = p.rbm;
     if (base_contact && rb_ > 0.0 && *base_contact != intrinsic_base) {
         nodes_.push_back(*base_contact);
@@ -221,13 +225,32 @@ typename BJT<Pol>::JunctionStorage BJT<Pol>::junction_storage(Real vbe, Real vbc
     const auto forward = junction(vbe, nf_ * vt_, is_);
     const auto reverse = junction(vbc, nr_ * vt_, isc_);
     const Real qb = bias.currents.qb;
-    const Real diffusion = tf_ * forward.i / qb;
-    // Differentiate TF * If / qb with respect to both junction voltages.
-    // The cross derivative contributes current only between base and emitter.
+    Real diffusion = tf_ * forward.i / qb;
+    Real forward_slope = tf_ * forward.g;
+    Real voltage_slope = 0.0;
+    const bool modulated = xtf_ != 0.0 && tf_ != 0.0 && vbe > 0.0;
+    if (modulated) {
+        // Additional forward charge is (TF If/qb) w, where
+        // w = XTF exp(Vbc/(1.44 VTF)) a², a = If/(If + ITF).
+        // An omitted or zero VTF or ITF makes its factor one.
+        const Real sum = forward.i + itf_;
+        if (itf_ != 0.0 && sum == 0.0)
+            throw DeviceEvaluationError("BJT " + name_ + ": forward current + ITF is zero");
+        const Real a = itf_ == 0.0 ? 1.0 : forward.i / sum;
+        const Real voltage_factor = vtf_ == 0.0 ? 1.0 : std::exp((vbc / 1.44) / vtf_);
+        const Real w = xtf_ * a * a * voltage_factor;
+        const Real extra = diffusion * w;
+        diffusion += extra;
+        // d(If a²)/dIf = a² (3 - 2a).
+        forward_slope += forward_slope * w * (3.0 - 2.0 * a);
+        if (vtf_ != 0.0) voltage_slope = (extra / 1.44) / vtf_;
+    }
+    const Real cbe = be.c + (forward_slope - diffusion * bias.dqb_dvbe) / qb;
+    const Real cross = voltage_slope - diffusion * bias.dqb_dvbc / qb;
+    if (modulated && (!std::isfinite(diffusion) || !std::isfinite(cbe) || !std::isfinite(cross)))
+        throw DeviceEvaluationError("BJT " + name_ + ": forward transit charge or derivative is out of range");
     return {{be.q + diffusion, bc.q + tr_ * reverse.i},
-            {std::max(0.0, be.c + (tf_ * forward.g - diffusion * bias.dqb_dvbe) / qb),
-             std::max(0.0, bc.c + tr_ * reverse.g)},
-            -diffusion * bias.dqb_dvbc / qb};
+            {modulated ? cbe : std::max(0.0, cbe), std::max(0.0, bc.c + tr_ * reverse.g)}, cross};
 }
 
 template <BJTPolarity Pol>

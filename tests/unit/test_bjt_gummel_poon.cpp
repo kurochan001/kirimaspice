@@ -315,6 +315,25 @@ TYPED_TEST(BjtSharedModel, FiniteStepTransfersTheDifferenceOfDiffusionCharges) {
     EXPECT_NEAR(current(tran, 0) - current(dc, 0), 0.0, 1e-15);
 }
 
+TYPED_TEST(BjtSharedModel, ForwardTransitChargeUsesTheForwardBiasAndItsOwnExponential) {
+    devices::BJTParams p;
+    p.is = 1e-15;
+    p.tf = 1e-9;
+    p.xtf = 1.5;
+    p.vtf = .42 / (1.44 * 100.0);
+    const Real vt = core::compute_thermal_voltage(p.tnom);
+    const Real sign = TypeParam::polarity;
+    TypeParam q(1, "Q1", 1, 2, 0, p);
+    // Fix Vbc at .42 V. Its exponential argument is 100, while the
+    // independent emitter-junction exponential is in its normal range.
+    for (const Real vbe : {-0.2, 0.0, .72}) {
+        q.accept_operating_point({0.0, sign * (vbe - .42), sign * vbe});
+        const Real current = p.is * std::expm1(vbe / vt);
+        const Real expected = p.tf * current * (vbe > 0.0 ? 1.0 + p.xtf * std::exp(100.0) : 1.0);
+        EXPECT_NEAR(q.get_charge(), expected, std::abs(expected) * 1e-12);
+    }
+}
+
 TYPED_TEST(BjtSharedModel, ExternalCollectorChargeFollowsTheContactAndSurvivesRollback) {
     devices::BJTParams p;
     p.rb = 250;

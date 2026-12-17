@@ -13,6 +13,7 @@
 #include <cmath>
 #include <algorithm>
 #include <chrono>
+#include <exception>
 
 // OpenMP parallelization support
 #ifdef _OPENMP
@@ -76,6 +77,7 @@ ACResult ACSolver::solve() {
     // Step 4: Solve at each frequency
     spdlog::info("Step 4/4: Solving AC system at each frequency");
 
+    std::vector<std::exception_ptr> errors(frequencies.size());
     // Parallelize frequency sweep loop
     // Each frequency point is independent and can be computed in parallel
     // Thread-safe: solve_at_frequency() creates thread-local linear solver
@@ -101,7 +103,15 @@ ACResult ACSolver::solve() {
                      i + 1, frequencies.size(), f, omega);
         #endif
 
-        ComplexDenseVector V_complex = solve_at_frequency(omega);
+        ComplexDenseVector V_complex;
+        try {
+            V_complex = solve_at_frequency(omega);
+        } catch (...) {
+            // An exception cannot leave its OpenMP worker. Report the first
+            // failed frequency in sweep order after the workers have joined.
+            errors[i] = std::current_exception();
+            continue;
+        }
 
         ACFrequencyPoint point;
         point.frequency = f;
@@ -122,6 +132,10 @@ ACResult ACSolver::solve() {
             result.frequency_points.push_back(point);
             total_frequency_points_++;
         }
+    }
+
+    for (const auto& error : errors) {
+        if (error) std::rethrow_exception(error);
     }
 
     // Sort frequency points by frequency (parallel loop produces unordered results)
