@@ -882,6 +882,12 @@ std::string preprocess_control_blocks(
 // .CONTROL/.ENDC Command Execution
 //==============================================================================
 
+static bool opens_control_block(ControlCommandType type) {
+    return type == ControlCommandType::IF || type == ControlCommandType::FOREACH ||
+           type == ControlCommandType::WHILE || type == ControlCommandType::DOWHILE ||
+           type == ControlCommandType::REPEAT;
+}
+
 // Stop at the end of the current loop body when looking for a matching terminator.
 static int find_matching_block_end(
     const std::vector<ControlCommand>& commands,
@@ -893,9 +899,7 @@ static int find_matching_block_end(
     for (size_t i = opener + 1; i < limit; ++i) {
         const auto& cmd = commands[i];
 
-        if (cmd.type == ControlCommandType::IF || cmd.type == ControlCommandType::FOREACH ||
-            cmd.type == ControlCommandType::WHILE || cmd.type == ControlCommandType::DOWHILE ||
-            cmd.type == ControlCommandType::REPEAT) {
+        if (opens_control_block(cmd.type)) {
             nesting_level++;
         } else if (cmd.type == ControlCommandType::END) {
             if (nesting_level == 0) {
@@ -929,6 +933,7 @@ struct ControlBindings {
     std::map<std::string, std::string> words;
     std::map<std::string, Real> constants;
     std::map<std::string, Real> plot_scalars;
+    std::map<size_t, int> repeat_counts;
     bool on_analysis_plot = false;
     std::string last_analysis;  // Target of an unqualified print command
 
@@ -941,6 +946,28 @@ struct ControlBindings {
     void begin_plot() {
         on_analysis_plot = true;
         plot_scalars.clear();
+    }
+
+    // ngspice-47 reads repeat counts when it reads the outermost compound
+    // command, before any assignment or foreach iteration in that block.
+    size_t capture_repeat_counts(const std::vector<ControlCommand>& commands,
+                                 size_t opener, size_t limit) {
+        const auto end = find_matching_block_end(commands, opener, limit, false);
+        const size_t next = end < 0 ? limit : static_cast<size_t>(end) + 1;
+        repeat_counts.clear();
+        for (size_t i = opener; i < next; ++i) {
+            const auto& cmd = commands[i];
+            if (cmd.type != ControlCommandType::REPEAT || cmd.args.empty() ||
+                cmd.args.front().find('$') == std::string::npos) continue;
+            auto token = cmd.args.front();
+            if (expand(token)) {
+                repeat_counts[i] = safe_stoi(token, "REPEAT").value_or(0);
+            } else {
+                spdlog::warn("Undefined REPEAT count '{}', using one", token);
+                repeat_counts[i] = 1;
+            }
+        }
+        return next;
     }
 
     // Expand each selected request at the point where the loop reaches it.
@@ -1011,8 +1038,12 @@ static size_t execute_commands_range(
         if (print_target) bindings.last_analysis = print_target;
     };
 
+    size_t next_compound = start;
     for (size_t i = start; i < limit; ++i) {
         const auto& cmd = commands[i];
+        if (depth == 0 && i >= next_compound && opens_control_block(cmd.type)) {
+            next_compound = bindings.capture_repeat_counts(commands, i, limit);
+        }
 
         switch (cmd.type) {
             case ControlCommandType::IF: {
@@ -1326,7 +1357,9 @@ static size_t execute_commands_range(
                     spdlog::error("REPEAT command without matching END: {}", cmd.raw_command);
                     break;
                 }
-                const int repeat_count = safe_stoi(cmd.args[0], "REPEAT").value_or(0);
+                const auto captured = bindings.repeat_counts.find(i);
+                const int repeat_count = captured != bindings.repeat_counts.end()
+                    ? captured->second : safe_stoi(cmd.args[0], "REPEAT").value_or(0);
                 if (repeat_count < 0) {
                     spdlog::warn("REPEAT count must be nonnegative: {}", cmd.args[0]);
                 }

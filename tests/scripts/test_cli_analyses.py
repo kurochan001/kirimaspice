@@ -109,6 +109,19 @@ class CliAnalyses(unittest.TestCase):
                 gains = re.findall(r"^Transfer function .*? = (\S+)", result.stdout, re.M)
                 self.assertEqual(list(map(float, gains)), [1, 0.75, 1, 0.75])
 
+    def test_control_repeat_captures_variable_counts_before_the_compound_runs(self):
+        # ngspice-47 reads the counts of a compound command together. A new
+        # top-level repeat sees the updated value. An undefined count means one.
+        result, _ = self.run_deck(
+            "Capture repeat counts\nVin in 0 1\nR1 in a 1k\nR2 a 0 3k\n.control\n"
+            "let size=2\nrepeat 2\nlet size=3\nrepeat $&size\ntf v(a) Vin\nend\nend\n"
+            "repeat $&size\ntf v(in) Vin\nend\n"
+            "foreach count 2 4\nrepeat $count\ntf v(a) Vin\nend\nend\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        gains = re.findall(r"^Transfer function .*? = (\S+)", result.stdout, re.M)
+        self.assertEqual(list(map(float, gains)), [0.75] * 4 + [1] * 3 + [0.75] * 2)
+        self.assertIn("$count", result.stdout + result.stderr)
+
     def test_control_dowhile_checks_condition_after_the_body(self):
         # ngspice-47: even a false initial condition selects one iteration.
         for limit, expected in ((0, "ababc"), (1, "ababc"), (3, "aac")):
