@@ -2573,6 +2573,28 @@ class CliAnalyses(unittest.TestCase):
                 for actual, expected in zip((id_, is_, -ib), (cd, cs, cd + cs), strict=True):
                     self.assertAlmostEqual(actual / omega, expected, delta=8e-6 * expected)
 
+    def test_level1_bulk_charge_crosses_the_forward_knee(self):
+        # For a symmetric small ramp, the transferred charge is the span
+        # times the knee capacitance, up to terms cubic in the span.
+        for kind, sign, grading in (("nmos", 1, 1 - 1.1e-12), ("pmos", -1, 1 + 3e-12)):
+            with self.subTest(kind=kind):
+                fc, potential, half_span = .42, .78, 1e-7
+                start = sign * (fc * potential - half_span)
+                stop = sign * (fc * potential + half_span)
+                result, _ = self.run_deck(
+                    f"Bulk junction ramp\nVd d 0 0\nVg g 0 {-2*sign}\n"
+                    f"Vb b 0 PWL(0 {start:.17g} 10n {start:.17g} 30n {stop:.17g} 50n {stop:.17g})\n"
+                    "M1 d g 0 b ch W=2u L=.5u\n"
+                    f".model ch {kind} level=1 VTO={sign*.7} IS=1e-32 CBD=2.7n CBS=0 "
+                    f"PB={potential} MJ={grading:.17g} FC={fc}\n"
+                    ".options temp=27 tnom=27 gmin=1e-20 reltol=1e-10 abstol=1e-18 method=gear\n"
+                    ".tran 40p 50n 0 40p\n.meas tran total integ i(Vd) from=5n to=45n\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                value = re.search(r"^total\s*=\s*(\S+)", result.stdout, re.M)
+                self.assertIsNotNone(value, result.stdout)
+                expected = sign * 2 * half_span * 2.7e-9 / (1 - fc)**grading
+                self.assertAlmostEqual(float(value[1]), expected, delta=2e-5 * abs(expected))
+
     def test_level1_bulk_charge_in_loaded_subcircuit(self):
         # ngspice-47, 1 ps maximum step. A body pulse excites two different
         # RC loads. Sample both the rising and falling charge trajectories.

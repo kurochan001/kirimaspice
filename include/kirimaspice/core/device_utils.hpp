@@ -362,32 +362,30 @@ inline Real depletion_capacitance_at(Real capacitance, Real potential, Real pote
 ///   from FC VJ    c = CJ / (1 - FC)^(1 + M) (1 - FC (1 + M) + M v/VJ),
 /// the straight line that leaves the curve at FC VJ with its slope there
 /// (SPICE's F2 and F3). q is the integral of c from 0 (F1 up to FC VJ).
-/// The diode's junction, the bipolar transistor's two junctions and the
-/// JFET's gate junctions (M = 0.5) take it.
+/// Used by diode, BJT, JFET and MOS bulk junctions.
 struct Depletion {
     Real q = 0.0;
     Real c = 0.0;
 };
 inline Depletion depletion(Real v, Real cj, Real vj, Real m, Real fc) {
-    Depletion d;
     if (cj <= 0.0) {
-        return d;
+        return {};
     }
-    const Real fcv = fc * vj;
-    if (v < fcv) {
-        const Real log_arg = std::log1p(-v / vj);
-        d.c = cj * std::exp(-m * log_arg);
-        // expm1 preserves small voltage increments and the limit as m approaches 1.
-        d.q = -cj * vj * (m == 1.0 ? log_arg : std::expm1((1.0 - m) * log_arg) / (1.0 - m));
-    } else {
-        const Real f1 = (std::abs(1.0 - m) < 1e-12) ? -vj * std::log(1.0 - fc)
-                                                     : vj * (1.0 - std::pow(1.0 - fc, 1.0 - m)) / (1.0 - m);
-        const Real f2 = std::pow(1.0 - fc, 1.0 + m);
-        const Real f3 = 1.0 - fc * (1.0 + m);
-        d.c = cj / f2 * (f3 + m * v / vj);
-        d.q = cj * f1 + cj / f2 * (f3 * (v - fcv) + m / (2.0 * vj) * (v * v - fcv * fcv));
+    const Real offset = std::fma(-fc, vj, v);
+    const bool above_knee = offset >= 0.0;
+    const Real ratio = above_knee ? fc : v / vj;
+    // Near the junction potential, subtract the voltages before dividing.
+    const Real log_base = !above_knee && ratio > 0.5
+        ? std::log((vj - v) / vj) : std::log1p(-ratio);
+    const Real power = 1.0 - m;
+    const Real c = cj * std::exp(-m * log_base);
+    const Real q = -cj * vj * (power == 0.0 ? log_base : std::expm1(power * log_base) / power);
+    if (!above_knee) {
+        return {q, c};
     }
-    return d;
+    // Integrate the linear capacitance starting from the value at the knee.
+    const Real relative_rise = m * (offset / (vj * (1.0 - fc)));
+    return {q + (c * offset) * (1.0 + 0.5 * relative_rise), c * (1.0 + relative_rise)};
 }
 
 /// Scale resistance with temperature (positive temperature coefficient)

@@ -565,6 +565,29 @@ void expect_junction_bdf_history(devices::Device& device, Real stage_cap, Real e
 }
 } // namespace
 
+TEST(DepletionCharge, IntegratesAcrossTheForwardKnee) {
+    constexpr Real potential = 0.78;
+    constexpr Real cj = 27e-12;
+    for (const Real fc : {0.42, 0.68}) {
+        for (const Real grading : {1.0 - 1.1e-12, 1.0, 1.0 + 3e-12}) {
+            const Real knee = fc * potential;
+            const Real half_span = 1e-7;
+            const auto low = core::depletion(knee - half_span, cj, potential, grading, fc);
+            const auto high = core::depletion(knee + half_span, cj, potential, grading, fc);
+            // The mean capacitance over this symmetric interval equals the
+            // knee capacitance to second order in the voltage increment.
+            const Real expected = 2.0 * half_span * cj / std::pow(1.0 - fc, grading);
+            EXPECT_NEAR(high.q - low.q, expected, expected * 2e-8);
+        }
+    }
+    // For M = 1/2 the rationalized primitive at the knee is finite even
+    // when 1 - FC is indistinguishable from one in floating point.
+    constexpr Real tiny_fc = 1e-18;
+    const Real small_q = 2.0 * cj * tiny_fc / (1.0 + std::sqrt(1.0 - tiny_fc));
+    EXPECT_NEAR(core::depletion(tiny_fc, cj, 1.0, 0.5, tiny_fc).q,
+                small_q, small_q * 2e-15);
+}
+
 // Both bipolar junctions have constant capacitance with zero grading and
 // transit time. The diode uses the depletion capacitance at its last bias.
 TEST(LinearCompanions, JunctionsKeepFullEndpointsAcrossTRBDF2) {
