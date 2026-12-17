@@ -506,16 +506,27 @@ std::optional<std::pair<Real, Real>> MeasureEngine::integrate_range(
                       ? f(y[static_cast<std::size_t>(std::distance(x.begin(), inside)) - 1])
                       : f(*interpolate(x, y, a));
     Real integral = 0.0;
+    Real correction = 0.0;
+    // Neumaier summation preserves small areas between charging and
+    // discharging pulses even when the larger areas cancel later.
+    auto add_area = [&](Real area) {
+        const Real next = integral + area;
+        if (std::isfinite(next)) {
+            correction += std::abs(integral) >= std::abs(area)
+                ? (integral - next) + area : (area - next) + integral;
+        }
+        integral = next;
+    };
     for (auto it = inside; it != x.end() && *it < b; ++it) {
         const auto i = static_cast<std::size_t>(std::distance(x.begin(), it));
         const Real f_i = f(y[i]);
-        integral += (f_prev + f_i) / 2.0 * (x[i] - x_prev);
+        add_area((f_prev + f_i) / 2.0 * (x[i] - x_prev));
         x_prev = x[i];
         f_prev = f_i;
     }
-    integral += (f_prev + f(*interpolate(x, y, b))) / 2.0 * (b - x_prev);
+    add_area((f_prev + f(*interpolate(x, y, b))) / 2.0 * (b - x_prev));
 
-    return std::pair<Real, Real>{integral, b - a};
+    return std::pair<Real, Real>{integral + correction, b - a};
 }
 
 std::string MeasureEngine::determine_unit(const MeasureConfig& config) {

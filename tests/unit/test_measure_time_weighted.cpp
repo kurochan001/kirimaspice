@@ -114,3 +114,16 @@ TEST(MeasureTimeWeighted, EmptyIntervalFails) {
     config.to = 2e-3;
     EXPECT_FALSE(MeasureEngine::evaluate(config, corners()).success);
 }
+
+TEST(MeasureTimeWeighted, OppositeCurrentPulsesPreserveSmallNetCharge) {
+    constexpr Real small = 0x1p-54;
+    WaveformData data;
+    data.x_values = {0, 1, 2, 3, 4, 5, 6};
+    data.y_values = {0, 1, 0, small, 0, -1, 0};
+    for (const auto type : {MeasureType::INTEG, MeasureType::AVG}) {
+        const auto result = MeasureEngine::evaluate(measure_of(type), data);
+        ASSERT_TRUE(result.success) << result.error_message;
+        // The unit triangles cancel; only the area of the middle one remains.
+        EXPECT_DOUBLE_EQ(result.value, type == MeasureType::INTEG ? small : small / 6.0);
+    }
+}
