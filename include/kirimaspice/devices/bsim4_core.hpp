@@ -46,6 +46,9 @@ struct BSIM4NoiseOperatingPoint {
     Real ids = 0.0;                  ///< Total physical drain-to-source channel current [A]
     Real thermal_conductance = 0.0;  ///< Channel noise power divided by 4kT [S]
     Real unified_flicker_power = 0.0; ///< Unified channel noise at 1 Hz [A²/Hz]
+    Real induced_noise_conductance = 0.0; ///< Total mode-2 drain noise divided by 4kT [S]
+    Real gate_noise_time = 0.0;          ///< Gate-induced noise time constant [s]
+    Real gate_noise_correlation = 0.0;   ///< Magnitude of the quadrature correlation
     Real source_noise_resistance = 0.0; ///< Series voltage noise power divided by 4kT [ohm]
 };
 
@@ -191,6 +194,8 @@ private:
                                            Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const;
     Real unified_flicker_power(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
                               const BSIM4OperatingPoint& current, Real noise_length) const;
+    void induced_gate_noise(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
+                            Real vdseff, BSIM4NoiseOperatingPoint& noise) const;
     Real thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const;
     BSIM4OperatingPoint compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const;
     Real compute_ids(Real vgs, Real vds, Real vbs, Real temperature,

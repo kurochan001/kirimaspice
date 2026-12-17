@@ -226,6 +226,50 @@ Real BSIM4Core::unified_flicker_power(const BSIM4BiasState& bias, const BSIM4Thr
     return params_.parallel_copies() * params_.mult_fn * lower / (1.0 + lower / std::max(inversion, weak));
 }
 
+void BSIM4Core::induced_gate_noise(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
+                                  Real vdseff, BSIM4NoiseOperatingPoint& noise) const {
+    // BSIM4 10.15-10.21. Express the reciprocal denominator with Vgsteff
+    // in the numerator to retain the weak-inversion limit.
+    const Real vg = th.vgsteff;
+    const Real vt2 = 2.0 * bsim4_thermal_voltage(th.temperature);
+    const Real length = dimensions_.length;
+    const Real drop = th.abulk * vdseff / (vg + vt2);  // 1 - eta
+    const Real sum = 2.0 - drop;                       // 1 + eta
+    const Real inv = vg / (sum * vg + th.abulk * vt2);
+    const Real ratio = drop * inv;
+    const Real lv = 1.0 + vdseff / th.esat_length;   // Lvsat / Leff
+    const Real gamma = (0.5 * sum + drop * ratio / 6.0) / lv;
+    const Real delta = lv * lv * lv * inv * inv / 6.0 *
+                       (sum - (5.0 * sum * inv + 1.0) * drop * ratio / 15.0 +
+                        drop * ratio * ratio * ratio / 9.0);
+    const Real epsilon = lv * ratio * (1.0 + ratio * ratio / 3.0) / 6.0;
+
+    const Real drive = vg / th.esat_length;
+    const Real length_factor = length * drive * drive;
+    const Real beta = params_.rnoia * (1.0 + params_.tnoia * length_factor);
+    const Real theta = params_.rnoib * (1.0 + params_.tnoib * length_factor);
+    const Real drain_factor = gamma * 3.0 * beta * beta;
+    const Real gate_factor = delta * 3.75 * theta * theta;
+    if (!(drain_factor > 0.0 && gate_factor > 0.0)) return;
+
+    // The low-field channel conductance and active C-V area of one copy
+    // set the roll-off. Parallel copies scale power without changing it.
+    const auto [cox, transconductance] = compute_coxeff_and_beta(vg, th.ueff);
+    const Real fingers = std::max(params_.nf, 1.0);
+    const Real gche = transconductance * vg * 0.5 * sum / lv;
+    const Real resistance = compute_rds(vg, bias.sqrt_phis, th.temperature);
+    const Real gd0 = fingers * transconductance * vg / (1.0 + gche * resistance);
+    if (!(gd0 > 0.0)) return;
+    const Real cap = fingers * cox * dimensions_.cv_length * dimensions_.cv_width;
+    const Real correlation = params_.rnoic * (1.0 + params_.tnoic * length_factor);
+    const Real c = std::clamp(epsilon / std::sqrt(gamma * delta) * correlation / 0.395, 0.0, 1.0);
+    noise.induced_noise_conductance = params_.parallel_copies() * params_.channel_current_factor() *
+                                      gd0 * drain_factor;
+    noise.gate_noise_time = (cap / gd0) * std::sqrt(gate_factor / drain_factor);
+    noise.gate_noise_correlation = c;
+    noise.thermal_conductance = noise.induced_noise_conductance * (1.0 - c) * (1.0 + c);
+}
+
 Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const {
     // BSIM4 10.10: use the I-V overdrive, the C-V lengths and bulk factor,
     // and the effective oxide capacitance at this bias.
@@ -330,7 +374,9 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
             if (noise && params_.fnoimod == 1) {
                 noise->unified_flicker_power = unified_flicker_power(bias, th, current, noise_length);
             }
-            if (noise && !partition_noise && params_.ntnoi > 0.0) {
+            if (noise && params_.tnoimod == 2) {
+                induced_gate_noise(bias, th, current.vdseff, *noise);
+            } else if (noise && params_.tnoimod == 0 && params_.ntnoi > 0.0) {
                 noise->thermal_conductance = params_.ntnoi * thermal_noise_conductance(bias, th);
             }
         }

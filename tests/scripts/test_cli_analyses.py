@@ -1841,6 +1841,47 @@ class CliAnalyses(unittest.TestCase):
         self.assertAlmostEqual(float(totals["onoise_total"].split()[0]) / 2.731159e-07, 1.0, places=5)
         self.assertAlmostEqual(float(totals["inoise_total"].split()[0]) / 5.462318e-07, 1.0, places=5)
 
+    def test_bsim4_induced_gate_noise_and_drain_correlation(self):
+        # A capacitor shifts the measured gate current by 90 degrees. Adding
+        # it to the intrinsic drain current makes the sign of the imaginary
+        # cross spectrum visible at the output. References from ngspice-47,
+        # except the ADOS=0 row (manual equations 10.15-10.31 with Coxeff=Cox)
+        # and RNOIB=0 (both spectra vanish per the condition above 10.22).
+        length_model = "RNOIA=.68 RNOIB=.32 RNOIC=.3 TNOIA=1.4e6 TNOIB=2.1e6 TNOIC=1.9e6"
+        for sign, vg, vd, vb, nf, model, gain, refs in (
+                (1, 1.04, .84, -.2, 1, "ADOS=0 TOXP=3n", 100,
+                 (5.206273821e-12, 5.201812791e-12, 5.224032573e-12, 1.828006681e-10)),
+                (1, 1.04, .84, -.2, 1, "RNOIB=0", 100, (0, 0, 0, 0)),
+                (1, 1.04, .84, -.2, 1, "RNOIC=0", 100,
+                 (4.936931717e-12, 4.936976666e-12, 5.365794478e-12, 1.743561492e-10)),
+                (1, 1.04, .84, -.2, 1, "RNOIC=8", 100,
+                 (4.936721027e-12, 4.915863647e-12, 2.834919429e-12, 1.693493084e-10)),
+                (-1, .71, -.28, -.4, 3, "RNOIC=8", -100,
+                 (4.762257240e-12, 4.782109091e-12, 6.762851341e-12, 1.713399188e-10)),
+                (-1, .93, .035, -.13, 3, length_model, 0,
+                 (1.531275097e-15, 1.531271776e-14, 1.530939813e-13, 1.498795810e-12)),
+                (1, 1, 0, -.13, 1, "", 0,
+                 (1.745180955e-15, 1.745174766e-14, 1.744556157e-13, 1.685832158e-12))):
+            with self.subTest(sign=sign, vd=vd, model=model):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                probe = "Vs -1" if vd < 0 else "Vprobe 1"
+                output = (f"Hd channel 0 {probe}\nHg image 0 Vg -1\nCphase image iq 1p\n"
+                          f"Vq iq 0 0\nHsum out channel Vq {gain}\n") if gain else "Hg out 0 Vg -1\n"
+                result, _ = self.run_deck(
+                    f"BSIM4 induced gate noise\nVd dd 0 {sign*vd}\nVprobe dd d 0\n"
+                    f"Vg g 0 {sign*vg} AC 1\nVs s 0 0\nVb b 0 {sign*vb}\n{output}"
+                    f"M1 d g s b ch W=1.8u L=.22u NF={nf}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n U0=.065 VSAT=90000 AT=0 "
+                    "LINT=6n XL=8n WINT=8n XW=10n FNOIMOD=0 KF=0 TNOIMOD=2 RDSW=0 RDSWMIN=0 "
+                    "MOBMOD=0 UA=0 UB=0 UC=0 UD=0 UTE=0 UA1=0 UB1=0 UC1=0 UD1=0 A0=0 AGS=0 "
+                    f"B0=0 K1=0 K2=0 KETA=0 CLC=0 {model}\n"
+                    ".options temp=27 tnom=27 gmin=1e-12\n.noise v(out) Vg dec 1 100meg 100g\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = re.findall(r"^[\d.eE+-]+\t([^\s]+)\t", result.stdout, re.M)
+                self.assertEqual(len(rows), len(refs))
+                for value, ref in zip(rows, refs, strict=True):
+                    self.assertAlmostEqual(float(value), ref, delta=3e-5 * ref)
+
     def test_bsim4_partitioned_thermal_noise_at_gate_and_diffusions(self):
         # BSIM4 10.11-10.14 and ngspice-47. A noiseless 1 ohm
         # transimpedance measures the named terminal's short-circuit current.

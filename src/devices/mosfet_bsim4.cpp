@@ -689,6 +689,20 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
         sources.push_back({name_ + "_thermal", drain_, source_, density, true});
     }
 
+    if (op.induced_noise_conductance > 0.0) {
+        // Mode 2 pairs a fraction of the intrinsic drain current with a
+        // gate current in quadrature. Both return through the channel source.
+        const bool reverse = Traits::voltage_sign * (vd - vs) < 0.0;
+        const Real wt = (2.0 * std::numbers::pi * frequency) * op.gate_noise_time;
+        const Complex gate_weight{0.0, std::isinf(wt) ? 1.0 : wt / std::hypot(1.0, wt)};
+        const Real drain_weight = op.gate_noise_correlation;
+        const Real density = core::thermal_noise_current_sq(op.induced_noise_conductance, 1.0, temperature_);
+        NoiseSource induced{name_ + "_induced_gate", NODE_GND, NODE_GND, density, true};
+        induced.terminal_weights = {{reverse ? source_ : drain_, drain_weight}, {gate_, gate_weight},
+                                    {reverse ? drain_ : source_, -drain_weight - gate_weight}};
+        sources.push_back(std::move(induced));
+    }
+
     if (op.source_noise_resistance > 0.0) {
         // A voltage in series with an intrinsic terminal drives all four
         // terminal currents through its column of the device admittance.

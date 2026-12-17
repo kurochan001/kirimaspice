@@ -477,10 +477,12 @@ struct BSIM4Params {
     Real ef = 1.0;          ///< Flicker noise frequency exponent
     Real af = 1.0;          ///< Flicker noise current exponent
     Real kf = 0.0;          ///< Flicker noise coefficient
-    Real tnoia = 1.5;       ///< Temperature coefficient of noia
-    Real tnoib = 3.5;       ///< Temperature coefficient of noib
-    Real rnoia = 0.577;     ///< Ratio of noia for saturation/linear
-    Real rnoib = 0.5164;    ///< Ratio of noib for saturation/linear
+    Real tnoia = 1.5;       ///< Length dependence of the channel-noise coefficient
+    Real tnoib = 3.5;       ///< Length dependence of the gate-noise coefficient
+    Real tnoic = 0.0;       ///< Length dependence of the gate/drain correlation
+    Real rnoia = 0.577;     ///< Channel thermal-noise coefficient
+    Real rnoib = 0.5164;    ///< Gate thermal-noise coefficient
+    Real rnoic = 0.395;     ///< Gate/drain thermal-noise correlation coefficient
 
     //==========================================================================
     // Layout-Dependent Parasitics (a BSIM4 extension)
