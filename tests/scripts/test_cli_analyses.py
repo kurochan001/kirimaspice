@@ -94,6 +94,21 @@ class CliAnalyses(unittest.TestCase):
                 self.assertEqual([float(gain) for gain in gains], [.25, .75])
                 self.assertIn("condition", result.stderr.lower())
 
+    def test_control_flow_uses_current_shell_words_and_scalar_values(self):
+        # ngspice-47 expands a foreach list on entry and a while/dowhile
+        # condition on each test. The divider gives gains of 0.75 and 1.
+        for loop in ("while", "dowhile"):
+            with self.subTest(loop=loop):
+                result, _ = self.run_deck(
+                    "Control expression arguments\nVin in 0 1\nR1 in a 1k\nR2 a 0 3k\n.control\n"
+                    "let Count=0\nlet limit=2\nlet factor=3\n"
+                    f"{loop} $&Count < $&limit\nforeach step 2 $&factor\n"
+                    "let product=$step * 2\nif $&product > 5\ntf v(a) Vin\nelse\ntf v(in) Vin\n"
+                    "end\nend\nlet Count=$&Count + 1\nend\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                gains = re.findall(r"^Transfer function .*? = (\S+)", result.stdout, re.M)
+                self.assertEqual(list(map(float, gains)), [1, 0.75, 1, 0.75])
+
     def test_control_dowhile_checks_condition_after_the_body(self):
         # ngspice-47: even a false initial condition selects one iteration.
         for limit, expected in ((0, "ababc"), (1, "ababc"), (3, "aac")):

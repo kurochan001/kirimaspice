@@ -1020,9 +1020,9 @@ static size_t execute_commands_range(
                 if (cmd.args.empty()) {
                     spdlog::warn("IF command missing condition: {}", cmd.raw_command);
                 } else {
-                    const auto condition = fmt::format("{}", fmt::join(cmd.args, " "));
+                    auto condition = fmt::format("{}", fmt::join(cmd.args, " "));
                     try {
-                        selected = evaluator.evaluate(condition) != 0.0;
+                        selected = bindings.expand(condition) && evaluator.evaluate(condition) != 0.0;
                         spdlog::info("IF: condition='{}' evaluated to {}", condition, selected);
                     } catch (const std::exception& e) {
                         spdlog::error("IF condition evaluation failed: {}", e.what());
@@ -1071,12 +1071,8 @@ static size_t execute_commands_range(
                 if (cmd.args.size() >= 3 && cmd.args[1] == "=") {
                     std::string var_name = cmd.args[0];
 
-                    // Join remaining tokens as expression
-                    std::string expression = cmd.args[2];
-                    for (size_t i = 3; i < cmd.args.size(); ++i) {
-                        expression += " " + cmd.args[i];
-                    }
-
+                    auto expression = fmt::format("{}", fmt::join(cmd.args.begin() + 2, cmd.args.end(), " "));
+                    if (!bindings.expand(expression)) break;
                     try {
                         Real value = evaluator.evaluate(expression);
                         variables[var_name] = value;
@@ -1221,7 +1217,6 @@ static size_t execute_commands_range(
                 }
 
                 std::string loop_var = cmd.args[0];
-                std::vector<std::string> values(cmd.args.begin() + 1, cmd.args.end());
 
                 // Find matching END
                 int end_index = find_matching_block_end(commands, i, limit, false);
@@ -1230,6 +1225,12 @@ static size_t execute_commands_range(
                     break;
                 }
 
+                // Snapshot the expanded list before the body can change its names.
+                std::vector<std::string> values;
+                for (auto it = cmd.args.begin() + 1; it != cmd.args.end(); ++it) {
+                    auto word = *it;
+                    if (bindings.expand(word)) values.push_back(std::move(word));
+                }
                 spdlog::info("FOREACH: var={}, values={}", loop_var, values.size());
 
                 // Execute loop body for each value
@@ -1266,11 +1267,7 @@ static size_t execute_commands_range(
                     break;
                 }
 
-                // Join all args to form the condition expression
-                std::string condition = cmd.args[0];
-                for (size_t j = 1; j < cmd.args.size(); ++j) {
-                    condition += " " + cmd.args[j];
-                }
+                const auto condition = fmt::format("{}", fmt::join(cmd.args, " "));
 
                 // Find matching END
                 int end_index = find_matching_block_end(commands, i, limit, false);
@@ -1288,8 +1285,9 @@ static size_t execute_commands_range(
                 while (iteration < MAX_ITERATIONS) {
                     try {
                         // DOWHILE enters the body once before evaluating its condition.
-                        if ((!post_test || iteration > 0) && evaluator.evaluate(condition) == 0.0) {
-                            break;
+                        if (!post_test || iteration > 0) {
+                            auto current = condition;
+                            if (!bindings.expand(current) || evaluator.evaluate(current) == 0.0) break;
                         }
 
                         spdlog::debug("  {} iteration {}", name, iteration);
