@@ -253,6 +253,7 @@ private:
 
     mutable BSIM4Params params_;  // mutable to allow temperature updates in evaluate()
     Real polarity_;  ///< +1 for N-channel, -1 for P-channel
+    const Real pocket_amplitude_;  ///< Size-dependent coefficient of tanh(DVTP4 Vds) [V]
 
     /// Mutex to protect evaluate() from concurrent access
     /// The evaluate() method modifies mutable params_ during temperature-dependent

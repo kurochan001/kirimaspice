@@ -177,12 +177,12 @@ struct BSIM4Params {
     Real vth0_wl = 0.0;     ///< Width and length cross term for VTH0 [Vm²]
     Real lpe0 = 1.74e-7;    ///< Lateral non-uniform doping parameter at Vbs=0 [m] (ngspice default)
     Real lpeb = 0.0;        ///< Lateral non-uniform doping effect on Vth [Vm]
-    Real dvtp0 = 0.0;       ///< First parameter for Vth adjustment [m]
-    Real dvtp1 = 0.0;       ///< Second parameter for Vth adjustment [V]
-    Real dvtp2 = 0.0;       ///< Third parameter for Vth adjustment [V]
-    Real dvtp3 = 0.0;       ///< Fourth parameter for Vth adjustment [V]
-    Real dvtp4 = 0.0;       ///< Fifth parameter for Vth adjustment [V]
-    Real dvtp5 = 0.0;       ///< Sixth parameter for Vth adjustment [V]
+    Real dvtp0 = 0.0;       ///< Pocket-implant length [m]
+    Real dvtp1 = 0.0;       ///< Drain-bias dependence of the pocket length [1/V]
+    Real dvtp2 = 0.0;       ///< Length-dependent asymmetric shift [V m^DVTP3]
+    Real dvtp3 = 0.0;       ///< Length exponent of the asymmetric shift
+    Real dvtp4 = 0.0;       ///< Drain-bias scale of the asymmetric shift [1/V]
+    Real dvtp5 = 0.0;       ///< Length-independent asymmetric shift [V]
 
     //==========================================================================
     // Mobility Parameters
@@ -587,6 +587,8 @@ struct BSIM4Params {
     Real cv_length() const { return l + xl - 2.0 * (std::isnan(dlc) ? lint : dlc); }
     Real cv_width() const { return w / nf + xw - 2.0 * cv_width_reduction(); }
     Real cv_width_reduction() const { return std::isnan(dwc) ? wint : dwc; }
+
+    Real asymmetric_pocket_amplitude() const;
 
     BSIM4JunctionGeometry junction_geometry(bool source) const;
     BSIM4JunctionDiode junction_diode(bool source, Real temperature) const;

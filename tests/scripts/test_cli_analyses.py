@@ -696,6 +696,34 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_pocket_implant_threshold_shift(self):
+        # BSIM4 2.20–2.22, ngspice-47. With NFACTOR, CDSC and CIT zero
+        # the swing factor is one, isolating the pocket and asymmetric terms.
+        for sign, mode, temp, vg, vd, vb, length, pocket, expected in (
+                (1, 0, -20, .67, .35, -.2, .5, "DVTP0=50n DVTP1=1.7",
+                 (-3.82821167e-6, -7.79675377e-5, -3.47010520e-8)),
+                (1, 2, -20, .82, 1.1, -.1, .18, "DVTP4=2.1 DVTP5=.055",
+                 (-8.26089806e-5, -5.22996518e-4, -2.33372258e-8)),
+                (-1, 2, 80, .33, -.35, -.55, .18,
+                 "DVTP0=50n DVTP1=1.7 DVTP2=2e-4 DVTP3=.28 DVTP4=1.6 DVTP5=.02",
+                 (-5.57629824e-6, 1.10690485e-4, -2.11554544e-8))):
+            with self.subTest(pocket=pocket, sign=sign):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 pocket implant\nVg g 0 {sign*vg} AC 1\n"
+                    f"Vd d 0 {sign*vd}\nVb b 0 {sign*vb}\nM1 d g 0 b ch W=1u L={length}u\n"
+                    f".model ch {kind} LEVEL=14 TOXE=3n VTH0={sign*.45} U0=.06 TNOM=27 "
+                    f"TEMPMOD={mode} AT=0 UA1=0 UB1=0 UC1=0 UD1=0 "
+                    f"NFACTOR=0 CDSC=0 CDSCB=0 CDSCD=0 CIT=0 {pocket}\n"
+                    f".options TEMP={temp} RELTOL=1e-9 ABSTOL=1e-16\n"
+                    f".dc Vg {sign*vg} {sign*vg} 1\n.print dc i(Vd)\n"
+                    ".ac lin 1 1meg 1meg\n.print ac ir(Vd) ii(Vg)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, dc = self.table(result.stdout, "DC Sweep Table")
+                _, ac = self.table(result.stdout, "AC Analysis Table")
+                for got, ref in zip((dc[0][1], *ac[0][1:]), expected, strict=True):
+                    self.assertAlmostEqual(got, ref, delta=3e-5 * abs(ref))
+
     def test_bsim4_threshold_and_offset_temperature_coefficients(self):
         # BSIM4 13.3, 13.4, 13.6 and 13.7. ngspice-47 at two
         # temperatures under unit gate excitation (DC I, AC gm and AC Igate).

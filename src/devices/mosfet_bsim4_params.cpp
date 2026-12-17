@@ -58,6 +58,15 @@ std::pair<Real, Real> trap_exponential(Real x) {
 
 }  // namespace
 
+Real BSIM4Params::asymmetric_pocket_amplitude() const {
+    if (dvtp4 == 0.0) return 0.0;
+    if (dvtp2 == 0.0) return dvtp5;
+    // Combine the coefficient and inverse length power before exponentiating:
+    // the voltage can be representable even when Leff^-DVTP3 alone is not.
+    const Real log_magnitude = std::log(std::abs(dvtp2)) - dvtp3 * std::log(get_leff());
+    return dvtp5 + std::copysign(std::exp(log_magnitude), dvtp2);
+}
+
 BSIM4JunctionGeometry BSIM4Params::junction_geometry(bool source) const {
     // BSIM4 sections 11.2 and 12.2, GEOMOD=0 with zero diffusion lengths.
     const Real fingers = std::max(nf, 1.0);
@@ -638,6 +647,12 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "dvt0") bsim4_params.dvt0 = value;
         else if (key == "dvt1") bsim4_params.dvt1 = value;
         else if (key == "dvt2") bsim4_params.dvt2 = value;
+        else if (key == "dvtp0") bsim4_params.dvtp0 = value;
+        else if (key == "dvtp1") bsim4_params.dvtp1 = value;
+        else if (key == "dvtp2") bsim4_params.dvtp2 = value;
+        else if (key == "dvtp3") bsim4_params.dvtp3 = value;
+        else if (key == "dvtp4") bsim4_params.dvtp4 = value;
+        else if (key == "dvtp5") bsim4_params.dvtp5 = value;
         else if (key == "drout") bsim4_params.drout = value;
         else if (key == "dsub") bsim4_params.dsub = value;
         else if (key == "lpe0") bsim4_params.lpe0 = value;

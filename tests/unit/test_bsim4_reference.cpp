@@ -919,3 +919,38 @@ TEST(BSIM4AgainstNgspice, FlatBandTemperatureInAccumulation) {
         EXPECT_NEAR(q[0], qgate, 1e-20) << mode;
     }
 }
+
+// BSIM4 2.20–2.22. With NFACTOR=CDSC=CIT=0 the ideality is one.
+// The common threshold cancels when the pocket terms are disabled.
+TEST(BSIM4AgainstNgspice, PocketShiftAtOperatingAndNominalTemperature) {
+    for (int mode : {0, 1, 2, 3}) {
+        auto p = devices::bsim4_params_from_model(
+            {{"tnom", 27}, {"tempmod", mode}, {"vth0", .45}, {"toxe", 3e-9}, {"at", 0},
+             {"nfactor", 0}, {"cdsc", 0}, {"cit", 0}, {"dvtp1", -80}, {"dvtp4", 2.1}}, "ch");
+        p.l = .18e-6;
+        p.w = 1e-6;
+        devices::BSIM4Core reference(p, false);
+        p.dvtp0 = 50e-9;
+        p.dvtp5 = .055;
+        devices::BSIM4Core pocket(p, false);
+        for (const Real vd : {0.0, -.35, 1.1}) {
+            const Real temp = 353.15;
+            const Real drop = std::abs(vd);
+            const Real vt = devices::bsim4_thermal_voltage(mode < 2 ? temp : p.tnom);
+            const Real expected = vt * std::log1p(50.0 / 180.0 * (1.0 + std::exp(80 * drop)))
+                                  - .055 * std::tanh(2.1 * drop);
+            const auto base = reference.evaluate(.7, vd, 0.0, -.5, temp, 0.0);
+            const auto op = pocket.evaluate(.7, vd, 0.0, -.5, temp, 0.0);
+            EXPECT_NEAR(op.vth - base.vth, expected, 1e-12) << mode << ' ' << vd;
+        }
+    }
+}
+
+TEST(BSIM4AgainstNgspice, PocketLengthFactorKeepsRepresentableVoltage) {
+    // Equation 2.22 for the drawn length 1 um and a negative DVTP2.
+    // The length power alone is 1e312, but the voltage is representable.
+    auto p = devices::bsim4_params_from_model(
+        {{"dvtp2", -1e-300}, {"dvtp3", 52}, {"dvtp4", 1}, {"dvtp5", .25}}, "ch");
+    p.l = 1e-6;
+    EXPECT_NEAR(p.asymmetric_pocket_amplitude(), .25 - 1e12, .2);
+}

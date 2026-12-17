@@ -150,7 +150,8 @@ BSIM4ShortChannelFactor bsim4_short_channel_factor(Real x) {
 }
 
 BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
-    : params_(params), polarity_(p_channel ? -1.0 : 1.0) {
+    : params_(params), polarity_(p_channel ? -1.0 : 1.0),
+      pocket_amplitude_(params.asymmetric_pocket_amplitude()) {
     // Align parameter polarity with device type for vtfbphi2/vfb calculations
     params_.type = polarity_;
     // BSIM4 manual section 7.5.1, eq. 7.86. An explicit CF=0 disables the
@@ -992,6 +993,30 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     }
 
     const Real Vtm = bsim4_thermal_voltage(T);
+    // Pocket-implant DITS, BSIM4 2.20–2.22. The logarithmic shift depends
+    // on the subthreshold swing, so its derivatives include dn/dV.
+    if (params_.dvtp0 > 0.0) {
+        const Real ratio = params_.dvtp0 / leff;
+        const Real base = std::log1p(ratio);
+        const Real exponent = -params_.dvtp1 * bias.vds;
+        // log(1 + ratio + ratio*exp(x)) = base + log(1 + exp(z)).
+        // Only exponentiate a nonpositive argument, including for negative DVTP1.
+        const Real z = std::log(ratio) - base + exponent;
+        const Real e = std::exp(-std::abs(z));
+        const Real vt_pocket = params_.tempmod == 2 || params_.tempmod == 3
+                               ? bsim4_thermal_voltage(params_.tnom) : Vtm;
+        const Real per_n = vt_pocket * (base + std::max(0.0, z) + std::log1p(e));
+        const Real weight = (z >= 0.0 ? 1.0 : e) / (1.0 + e);
+        th.vth += th.n * per_n;
+        th.dVth_dVb += th.dn_dVb * per_n;
+        th.dVth_dVd += th.dn_dVd * per_n;
+        th.dVth_dVd -= th.n * vt_pocket * params_.dvtp1 * weight;
+    }
+    if (pocket_amplitude_ != 0.0) {
+        const Real shift = std::tanh(params_.dvtp4 * bias.vds);
+        th.vth -= pocket_amplitude_ * shift;
+        th.dVth_dVd -= pocket_amplitude_ * ((1.0 - shift * shift) * params_.dvtp4);
+    }
     compute_gate_overdrive(bias, th);
     const Real vgsteff = th.vgsteff;
 
