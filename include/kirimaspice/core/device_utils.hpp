@@ -910,17 +910,25 @@ public:
     template<typename MNA>
     void stamp(MNA& mna, int n1, int n2, Real c, IntegrationMethod method, Real dt,
                const BDFCoefficients* bdf, const TR_BDF2_Coefficients* tr_bdf2) const {
-        c_ = c;
-        dt_ = dt;
-        method_ = method;
-        bdf_ = bdf ? std::optional<BDFCoefficients>(*bdf) : std::nullopt;
-        tr_bdf2_ = tr_bdf2 ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2) : std::nullopt;
-        stamped_ = true;
+        prepare(c, method, dt, bdf, tr_bdf2);
         if (c <= 0.0) {
             return;
         }
         const CapacitorCompanion cc = companion();
         stamp_capacitor_companion(mna, n1, n2, cc.g, cc.i_eq, 1.0);
+    }
+
+    /// For a nonlinear branch, accept() takes physical charge instead of
+    /// voltage. Differentiate that charge using the same multistep history,
+    /// then linearize the trial current at v using dq/dv.
+    template<typename MNA>
+    void stamp_charge(MNA& mna, int n1, int n2, Real v, const core::Depletion& sample,
+                      IntegrationMethod method, Real dt, const BDFCoefficients* bdf,
+                      const TR_BDF2_Coefficients* tr_bdf2) const {
+        prepare(1.0, method, dt, bdf, tr_bdf2);
+        const auto cc = companion();
+        stamp_capacitor_companion(mna, n1, n2, cc.g * sample.c,
+                                  cc.i_eq + cc.g * (sample.q - sample.c * v), 1.0);
     }
 
     /// The accepted voltage v (from n1 to n2) at a time point
@@ -961,6 +969,16 @@ public:
     }
 
 private:
+    void prepare(Real c, IntegrationMethod method, Real dt, const BDFCoefficients* bdf,
+                 const TR_BDF2_Coefficients* tr_bdf2) const {
+        c_ = c;
+        dt_ = dt;
+        method_ = method;
+        bdf_ = bdf ? std::optional<BDFCoefficients>(*bdf) : std::nullopt;
+        tr_bdf2_ = tr_bdf2 ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2) : std::nullopt;
+        stamped_ = true;
+    }
+
     CapacitorCompanion companion() const {
         return voltages_.companion(method_, c_, dt_, i1_, bdf_ ? &*bdf_ : nullptr,
                                    tr_bdf2_ ? &*tr_bdf2_ : nullptr);

@@ -1907,6 +1907,53 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(value, result.stdout)
                     self.assertAlmostEqual(float(value[1]), ref, delta=6e-5)
 
+    def test_level1_bulk_depletion_capacitance(self):
+        # ngspice-47. At 1 GHz excite the bulk and measure both diffusion
+        # currents. CBD/CBS override only their bottom-plate contributions.
+        for sign, vd, vs, vb, copies, temp, tnom, card, cd, cs in (
+                (1, .42, .13, -.1, 1, 27, 27, "CBD=27f CBS=15f CJ=.004 CJSW=.3n",
+                 2.5437172381e-14, 1.5575886112e-14),
+                (-1, -.03, .18, .51, 2.3, 75, 27, "CJ=.004 CJSW=.3n",
+                 9.8430509514e-14, 4.2474262701e-14),
+                (1, -.08, .24, .248, 1, 80, 42, "CBD=0 CJ=.004 CJSW=.3n",
+                 4.2256144788e-15, 1.4613449855e-14),
+                (-1, .49, -.18, .16, 2.3, -20, 27, "CBS=42f CJ=.007 CJSW=.65n",
+                 9.7790099743e-14, 1.2340830233e-13)):
+            with self.subTest(card=card, temperature=temp):
+                kind = "nmos" if sign > 0 else "pmos"
+                result, _ = self.run_deck(
+                    f"Level 1 junction capacitance\nVg g 0 {-2*sign}\nVd d 0 {sign*vd}\n"
+                    f"Vs s 0 {sign*vs}\nVb b 0 {sign*vb} AC 1\n"
+                    f"M1 d g s b ch W=2u L=.5u M={copies} AD=6p AS=3p PD=12u PS=7u\n"
+                    f".model ch {kind} LEVEL=1 VTO={sign*.55} KP=.0004 {card} PB=.78 MJ=.38 MJSW=.23 FC=.42\n"
+                    f".options temp={temp} tnom={tnom}\n.ac lin 1 1g 1g\n.print ac ii(Vd) ii(Vs) ii(Vb)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                row = next(ln for ln in result.stdout.splitlines() if re.match(r"^[\d.eE+-]+\t", ln))
+                _, id_, is_, ib = map(float, row.split())
+                omega = 2 * math.pi * 1e9
+                for actual, expected in zip((id_, is_, -ib), (cd, cs, cd + cs), strict=True):
+                    self.assertAlmostEqual(actual / omega, expected, delta=8e-6 * expected)
+
+    def test_level1_bulk_charge_in_loaded_subcircuit(self):
+        # ngspice-47, 1 ps maximum step. A body pulse excites two different
+        # RC loads. Sample both the rising and falling charge trajectories.
+        for method in ("trap", "bdf3", "tr-bdf2"):
+            with self.subTest(method=method):
+                result, _ = self.run_deck(
+                    "PMOS bulk charge\nVg g 0 2\nVb b 0 PULSE(.07 -.43 100p 200p 200p 500p 2n)\n"
+                    "Vdd vd 0 -.12\nRd vd d 7400\nVss vs 0 -.02\nRs vs s 12600\n"
+                    "X1 d g s b cell\n.subckt cell d g s b\n"
+                    "M1 d g s b ch W=2u L=.5u M=2.3 AD=6p AS=3p PD=12u PS=7u\n"
+                    ".model ch PMOS LEVEL=1 VTO=-.55 KP=.0004 IS=1e-25 CJ=.004 CJSW=.3n "
+                    "PB=.78 MJ=.38 MJSW=.23 FC=.42\n.ends cell\n"
+                    f".options temp=75 tnom=27 reltol=1e-7 method={method}\n.tran 1p 1.65n 0 1p\n"
+                    ".meas tran rise find v(d) at=247p\n.meas tran fall find v(s) at=1070p\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for name, expected in (("rise", -.434043), ("fall", .256696)):
+                    value = re.search(rf"^{name}\s*=\s*(\S+)", result.stdout, re.M)
+                    self.assertIsNotNone(value, result.stdout)
+                    self.assertAlmostEqual(float(value[1]), expected, delta=4e-5)
+
     def test_level1_parallel_multiplier(self):
         # ngspice-47, N/P and both drain directions. M scales current,
         # gate overlap and independent thermal/flicker noise powers.

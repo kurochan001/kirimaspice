@@ -1114,3 +1114,17 @@ TEST(PoleZeroSolver, Bsim4ExternalAccessResistanceFollowsAc) {
     const Complex measured(.0442998351, .1052300375);
     EXPECT_LT(std::abs(frequency_response(r, 1e10) / measured - 1.0), 1e-5);
 }
+
+// ngspice-47. The output diffusion capacitance is linearized at a
+// nonzero body bias and transformed from the card's nominal temperature.
+TEST(PoleZeroSolver, Level1BulkChargeSetsLoadedPole) {
+    const auto r = pole_zero(
+        "Vg g 0 2\nVbb bb 0 -.248\nRb bb in 1\nVsup sup 0 -.24\nRo sup s 5100\nVd d 0 .08\n"
+        "M1 d g s in ch W=2u L=.5u AS=3p AD=6p PS=7u PD=12u M=2.3\n"
+        ".model ch PMOS LEVEL=1 VTO=-.55 KP=.0004 IS=1e-25 CJ=.004 CJSW=.3n "
+        "PB=.78 MJ=.38 MJSW=.23 FC=.42\n.options temp=47 tnom=27 gmin=1e-14\n.pz in 0 s 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 1u);
+    EXPECT_NEAR(r.poles[0].value.real() / -5.9161330082e9, 1.0, 1e-6);
+    EXPECT_EQ(r.poles[0].value.imag(), 0.0);
+}

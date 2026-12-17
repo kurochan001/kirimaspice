@@ -14,6 +14,16 @@
 
 namespace kirimaspice::devices {
 
+/// Zero-bias bulk capacitances [F] of one level-1 MOSFET, in drain/source order.
+struct MosBulkCapacitances {
+    std::array<Real, 2> bottom{}, sidewall{};
+    Real potential = .8, bottom_grading = .5, sidewall_grading = .5, forward_fraction = .5;
+    bool active() const {
+        return bottom[0] > 0 || bottom[1] > 0 || sidewall[0] > 0 || sidewall[1] > 0;
+    }
+    MosBulkCapacitances at_temperature(Real kelvin, Real tnom) const;
+};
+
 /// MOSFET Level 1 (Shichman-Hodges) template class
 /// Unified implementation for both N-channel and P-channel
 ///
@@ -41,7 +51,7 @@ namespace kirimaspice::devices {
 ///
 /// The bulk is the source, and GAMMA and LAMBDA are 0, until set_body
 /// gives them (the parser does, for every level-1 element). The bulk
-/// junctions of SPICE's level 1 are not modelled.
+/// junctions contribute their depletion charges when capacitances are supplied.
 template<Polarity P>
 class MOSFET_Level1 : public MOSFET_Base {
 public:
@@ -91,7 +101,7 @@ public:
 
     bool is_linear() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }
-    bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0); }
+    bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0 || bulk_caps_.active()); }
 
     // AC analysis: Small-signal linearization
     void stamp_ac(ComplexMNASystem& sys, Real omega,
@@ -108,6 +118,10 @@ public:
         stamp_channel_jacobian(matrix, channel);
         for (const auto& [terminal, cap] : overlaps())
             stamp_c(gate(), terminal, cap);
+        if (bulk_caps_.active()) {
+            for (const auto& branch : bulk_branches(voltage(bulk()), voltage(drain()), voltage(source())))
+                if (branch.charge.c > 0.0) stamp_c(bulk(), branch.terminal, branch.charge.c);
+        }
     }
 
     // Accessors
@@ -125,6 +139,7 @@ public:
     /// level 1
     void set_body(NodeId bulk, Real gamma, Real phi, Real lambda);
     void set_parallel_multiplier(Real copies);
+    void set_bulk_capacitances(const MosBulkCapacitances& caps);
 
     /// TOX [m] of the card: Cox = 3.9 eps0 / TOX of the flicker noise
     /// (get_noise_sources); 100 nm until it is set, as in ngspice-45.2.
@@ -174,7 +189,11 @@ public:
     /// Accept solution for transient analysis (updates voltage history)
     void accept_solution(const DenseVector& node_voltages) override;
 
-    Real get_charge() const override { return overlap_history_.charge(); }
+    Real get_charge() const override {
+        Real charge = overlap_history_.charge();
+        for (const auto& history : bulk_history_) charge += history.last_voltage();
+        return charge;
+    }
 
     /// The gate-capacitance history and the voltages of the last
     /// evaluation, from which the step limiting starts: save_state and
@@ -283,6 +302,15 @@ private:
                  {bulk(), copies_ * cgbo_ * l_}}};
     }
     GateOverlapHistory overlap_history_, saved_overlap_history_;
+
+    struct BulkBranch {
+        NodeId terminal;
+        Real voltage;
+        core::Depletion charge;
+    };
+    std::array<BulkBranch, 2> bulk_branches(Real vb, Real vd, Real vs) const;
+    MosBulkCapacitances nominal_bulk_caps_, bulk_caps_;
+    std::vector<device_utils::CapacitorHistory> bulk_history_, saved_bulk_history_;
 
     Real copies_ = 1.0;  // Instance multiplier M
     Real cgso_;  // G-S overlap capacitance per width [F/m]

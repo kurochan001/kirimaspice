@@ -13,6 +13,49 @@
 
 namespace kirimaspice::devices {
 
+MosBulkCapacitances MosBulkCapacitances::at_temperature(Real kelvin, Real tnom) const {
+    auto scaled = *this;
+    if (!active() || kelvin == tnom) return scaled;
+    scaled.potential = core::junction_potential_at(potential, kelvin, tnom);
+    if (!(scaled.potential > 0.0)) throw std::domain_error("MOSFET bulk junction potential must be positive");
+    for (std::size_t i = 0; i < bottom.size(); ++i) {
+        scaled.bottom[i] = core::depletion_capacitance_at(bottom[i], potential, scaled.potential,
+                                                           bottom_grading, kelvin, tnom);
+        scaled.sidewall[i] = core::depletion_capacitance_at(sidewall[i], potential, scaled.potential,
+                                                             sidewall_grading, kelvin, tnom);
+    }
+    return scaled;
+}
+
+template<Polarity P>
+void MOSFET_Level1<P>::set_bulk_capacitances(const MosBulkCapacitances& caps) {
+    for (std::size_t i = 0; i < caps.bottom.size(); ++i) {
+        if (caps.bottom[i] < 0.0 || caps.sidewall[i] < 0.0)
+            throw std::domain_error("MOSFET bulk junction capacitances must be nonnegative");
+    }
+    if (caps.active() && (!(caps.potential > 0.0) || !(caps.forward_fraction < 1.0)))
+        throw std::domain_error("MOSFET bulk junction requires PB > 0 and FC < 1");
+    bulk_caps_ = caps.at_temperature(temperature_, tnom_);
+    nominal_bulk_caps_ = caps;
+    bulk_history_.resize(caps.active() ? 2 : 0);
+    saved_bulk_history_ = bulk_history_;
+}
+
+template<Polarity P>
+std::array<typename MOSFET_Level1<P>::BulkBranch, 2> MOSFET_Level1<P>::bulk_branches(Real vb, Real vd, Real vs) const {
+    const auto& c = bulk_caps_;
+    std::array<BulkBranch, 2> branches{{{drain(), vb - vd, {}}, {source(), vb - vs, {}}}};
+    for (std::size_t i = 0; i < branches.size(); ++i) {
+        auto& branch = branches[i];
+        if (branch.terminal == bulk()) continue;
+        const Real v = Traits::voltage_sign * branch.voltage;
+        const auto bottom = core::depletion(v, c.bottom[i], c.potential, c.bottom_grading, c.forward_fraction);
+        const auto side = core::depletion(v, c.sidewall[i], c.potential, c.sidewall_grading, c.forward_fraction);
+        branch.charge = {Traits::voltage_sign * copies_ * (bottom.q + side.q), copies_ * (bottom.c + side.c)};
+    }
+    return branches;
+}
+
 template<Polarity P>
 MOSFET_Level1<P>::MOSFET_Level1(DeviceId id, const std::string& name,
                                   NodeId drain, NodeId gate, NodeId source,
@@ -73,6 +116,7 @@ void MOSFET_Level1<P>::set_temperature(Real temp_kelvin) {
     if (temp_kelvin <= 0.0) {
         throw std::runtime_error("Temperature must be positive: " + name_);
     }
+    bulk_caps_ = nominal_bulk_caps_.at_temperature(temp_kelvin, tnom_);
     temperature_ = temp_kelvin;
 
     // SPICE's level 1, with r = T/TNOM, the band gap
@@ -378,6 +422,15 @@ void MOSFET_Level1<P>::stamp_transient(MNASystem& mna,
                                         const TR_BDF2_Coefficients* tr_bdf2_coef) const {
     stamp_dc_nonlinear(mna, node_voltages);
     overlap_history_.stamp(mna, gate(), overlaps(), timestep, method, bdf_coef, tr_bdf2_coef);
+    if (!bulk_caps_.active()) return;
+    auto voltage = [&](NodeId n) { return core::safe_get_node_voltage(node_voltages, n); };
+    const auto branches = bulk_branches(voltage(bulk()), voltage(drain()), voltage(source()));
+    for (std::size_t i = 0; i < branches.size(); ++i) {
+        const auto& b = branches[i];
+        if (b.charge.c > 0.0)
+            bulk_history_[i].stamp_charge(mna, matrix_index(bulk()), matrix_index(b.terminal), b.voltage,
+                                          b.charge, method, timestep, bdf_coef, tr_bdf2_coef);
+    }
 }
 
 template<Polarity P>
@@ -464,6 +517,7 @@ std::vector<NoiseSource> MOSFET_Level1<P>::get_noise_sources(const DenseVector& 
 template<Polarity P>
 void MOSFET_Level1<P>::save_state() {
     saved_overlap_history_ = overlap_history_;
+    saved_bulk_history_ = bulk_history_;
     vgs_last_eval_saved_ = vgs_last_eval_;
     vds_last_eval_saved_ = vds_last_eval_;
 }
@@ -471,6 +525,7 @@ void MOSFET_Level1<P>::save_state() {
 template<Polarity P>
 void MOSFET_Level1<P>::restore_state() {
     overlap_history_ = saved_overlap_history_;
+    bulk_history_ = saved_bulk_history_;
     vgs_last_eval_ = vgs_last_eval_saved_;
     vds_last_eval_ = vds_last_eval_saved_;
 }
@@ -479,6 +534,8 @@ template<Polarity P>
 void MOSFET_Level1<P>::reset_state() {
     overlap_history_ = {};
     saved_overlap_history_ = {};
+    for (auto& h : bulk_history_) h.reset();
+    saved_bulk_history_ = bulk_history_;
     vgs_last_eval_ = vds_last_eval_ = 0.0;
     vgs_last_eval_saved_ = vds_last_eval_saved_ = 0.0;
     limited_in_last_stamp_ = false;
@@ -487,11 +544,21 @@ void MOSFET_Level1<P>::reset_state() {
 template<Polarity P>
 void MOSFET_Level1<P>::accept_solution(const DenseVector& node_voltages) {
     overlap_history_.accept(node_voltages, gate(), overlaps());
+    if (!bulk_caps_.active()) return;
+    auto voltage = [&](NodeId n) { return core::accepted_node_voltage(node_voltages, n); };
+    const auto branches = bulk_branches(voltage(bulk()), voltage(drain()), voltage(source()));
+    for (std::size_t i = 0; i < branches.size(); ++i) bulk_history_[i].accept(branches[i].charge.q);
 }
 
 template<Polarity P>
 Real MOSFET_Level1<P>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    return overlap_history_.lte(chgtol, node_voltages, gate(), overlaps(), saved_overlap_history_);
+    Real worst = overlap_history_.lte(chgtol, node_voltages, gate(), overlaps(), saved_overlap_history_);
+    if (!bulk_caps_.active()) return worst;
+    auto voltage = [&](NodeId n) { return core::accepted_node_voltage(node_voltages, n); };
+    const auto branches = bulk_branches(voltage(bulk()), voltage(drain()), voltage(source()));
+    for (std::size_t i = 0; i < branches.size(); ++i)
+        worst = std::max(worst, bulk_history_[i].linear_charge_lte(branches[i].charge.q, chgtol, saved_bulk_history_[i]));
+    return worst;
 }
 
 template<Polarity P>

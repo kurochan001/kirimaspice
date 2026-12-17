@@ -5563,18 +5563,24 @@ static std::size_t mosfet_model_index(const std::vector<std::string>& tokens,
     return (nmos_or_pmos || config.find_model(candidate) != nullptr) ? 5 : 4;
 }
 
-// Apply the body connection, body effect and parallel multiplier to a level-1 element.
-static void set_level1_instance(circuit::CircuitGraph& circuit, const std::string& name,
-                            const std::string& bulk, Real gamma, Real phi, Real lambda, Real copies) {
-    const NodeId bulk_id = circuit.add_node(bulk);
-    const auto device = circuit.get_device(name);
-    if (auto* n = dynamic_cast<devices::MOSFET_N*>(device.get())) {
-        n->set_body(bulk_id, gamma, phi, lambda);
-        n->set_parallel_multiplier(copies);
-    } else if (auto* p = dynamic_cast<devices::MOSFET_P*>(device.get())) {
-        p->set_body(bulk_id, gamma, phi, lambda);
-        p->set_parallel_multiplier(copies);
-    }
+static devices::MosBulkCapacitances level1_bulk_capacitances(const ModelDefinition* model,
+                                                              const std::map<std::string, Real>& instance) {
+    devices::MosBulkCapacitances caps;
+    if (!model) return caps;
+    auto value = [](const auto& params, const char* key, Real fallback) {
+        const auto found = params.find(key);
+        return found == params.end() ? fallback : found->second;
+    };
+    const auto& card = model->params;
+    const Real cj = value(card, "cj", 0.0), cjsw = value(card, "cjsw", 0.0);
+    caps.bottom = {value(card, "cbd", cj * value(instance, "ad", 0.0)),
+                   value(card, "cbs", cj * value(instance, "as", 0.0))};
+    caps.sidewall = {cjsw * value(instance, "pd", 0.0), cjsw * value(instance, "ps", 0.0)};
+    caps.potential = value(card, "pb", caps.potential);
+    caps.bottom_grading = value(card, "mj", caps.bottom_grading);
+    caps.sidewall_grading = value(card, "mjsw", caps.sidewall_grading);
+    caps.forward_fraction = value(card, "fc", caps.forward_fraction);
+    return caps;
 }
 
 static void parse_mosfet_device(const std::vector<std::string>& tokens, const std::string& dev_name, const std::string& line, ParseState& state) {
@@ -5731,7 +5737,8 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             // noise (MOSFET_Level1::set_oxide_thickness)
             static const std::set<std::string> kLevel1 = {"level", "kp", "w", "l", "vth", "vto",
                                                           "kf", "af", "gamma", "phi", "lambda", "tnom",
-                                                          "tox", "u0", "uo", "cgso", "cgdo", "cgbo"};
+                                                          "tox", "u0", "uo", "cgso", "cgdo", "cgbo",
+                                                          "cbd", "cbs", "cj", "cjsw", "mj", "mjsw", "pb", "fc"};
             if (model.params.count("cgso")) cgso = model.params.at("cgso");
             if (model.params.count("cgdo")) cgdo = model.params.at("cgdo");
             if (model.params.count("cgbo")) cgbo = model.params.at("cgbo");
@@ -6210,9 +6217,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         set_parameters_by_name(*igbt, instance_params, "IGBT " + dev_name);
         spdlog::debug("Added {}: {} C={} G={} E={}", mosfet_type, dev_name, drain, gate, source);
     } else if (mosfet_type == "NMOS" || mosfet_type == "PMOS") {
-        // The element line of level 1 gives KP, W, L, VTH and the noise
-        // parameters
-        warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af", "m"});
+        warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af", "m", "ad", "as", "pd", "ps"});
         if (mosfet_type == "NMOS") {
             state.circuit->add_mosfet_n(dev_name, drain, gate, source, kp, w, l, vth, cgso, cgdo, cgbo,
                                         kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
@@ -6220,17 +6225,17 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             state.circuit->add_mosfet_p(dev_name, drain, gate, source, kp, w, l, vth, cgso, cgdo, cgbo,
                                         kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
         }
-        const auto copies = instance_params.find("m");
-        set_level1_instance(*state.circuit, dev_name, bulk, gamma_body, phi, lambda,
-                            copies == instance_params.end() ? 1.0 : copies->second);
-        if (level1_tox) {
-            const auto device = state.circuit->get_device(dev_name);
-            if (auto* n = dynamic_cast<devices::MOSFET_N*>(device.get())) {
-                n->set_oxide_thickness(*level1_tox);
-            } else if (auto* p = dynamic_cast<devices::MOSFET_P*>(device.get())) {
-                p->set_oxide_thickness(*level1_tox);
-            }
-        }
+        const auto device = state.circuit->get_device(dev_name);
+        const NodeId bulk_id = state.circuit->add_node(bulk);
+        auto configure = [&](auto& mosfet) {
+            mosfet.set_body(bulk_id, gamma_body, phi, lambda);
+            if (const auto m = instance_params.find("m"); m != instance_params.end())
+                mosfet.set_parallel_multiplier(m->second);
+            if (level1_tox) mosfet.set_oxide_thickness(*level1_tox);
+            mosfet.set_bulk_capacitances(level1_bulk_capacitances(found_model, instance_params));
+        };
+        if (auto* n = dynamic_cast<devices::MOSFET_N*>(device.get())) configure(*n);
+        else if (auto* p = dynamic_cast<devices::MOSFET_P*>(device.get())) configure(*p);
         spdlog::debug("Added MOSFET_{}: {} D={} G={} S={} B={} Kp={:.3e}A/V² W={:.3e}m L={:.3e}m Vth={:.3f}V",
                       mosfet_type == "NMOS" ? "N" : "P", dev_name, drain, gate, source, bulk, kp, w,
                       l, vth);
