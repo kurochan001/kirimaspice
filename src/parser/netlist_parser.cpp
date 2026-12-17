@@ -764,9 +764,8 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = ControlCommandType::FOREACH;
         // foreach <var> <list...>
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
-    } else if (keyword == "WHILE") {
-        cmd.type = ControlCommandType::WHILE;
-        // while <condition>
+    } else if (keyword == "WHILE" || keyword == "DOWHILE") {
+        cmd.type = keyword == "WHILE" ? ControlCommandType::WHILE : ControlCommandType::DOWHILE;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
     } else if (keyword == "REPEAT") {
         cmd.type = ControlCommandType::REPEAT;
@@ -886,7 +885,8 @@ static int find_matching_block_end(
         const auto& cmd = commands[i];
 
         if (cmd.type == ControlCommandType::IF || cmd.type == ControlCommandType::FOREACH ||
-            cmd.type == ControlCommandType::WHILE || cmd.type == ControlCommandType::REPEAT) {
+            cmd.type == ControlCommandType::WHILE || cmd.type == ControlCommandType::DOWHILE ||
+            cmd.type == ControlCommandType::REPEAT) {
             nesting_level++;
         } else if (cmd.type == ControlCommandType::END) {
             if (nesting_level == 0) {
@@ -1191,10 +1191,12 @@ static size_t execute_commands_range(
                 break;
             }
 
-            case ControlCommandType::WHILE: {
-                // WHILE command: while <condition>
+            case ControlCommandType::WHILE:
+            case ControlCommandType::DOWHILE: {
+                const bool post_test = cmd.type == ControlCommandType::DOWHILE;
+                const char* name = post_test ? "DOWHILE" : "WHILE";
                 if (cmd.args.empty()) {
-                    spdlog::warn("WHILE command requires a condition: {}", cmd.raw_command);
+                    spdlog::warn("{} command requires a condition: {}", name, cmd.raw_command);
                     break;
                 }
 
@@ -1207,11 +1209,11 @@ static size_t execute_commands_range(
                 // Find matching END
                 int end_index = find_matching_block_end(commands, i, limit, false);
                 if (end_index == -1) {
-                    spdlog::error("WHILE command without matching END: {}", cmd.raw_command);
+                    spdlog::error("{} command without matching END: {}", name, cmd.raw_command);
                     break;
                 }
 
-                spdlog::info("WHILE: condition={}", condition);
+                spdlog::info("{}: condition={}", name, condition);
 
                 // Execute while loop (with maximum iteration limit for safety)
                 const int MAX_ITERATIONS = 10000;
@@ -1219,14 +1221,12 @@ static size_t execute_commands_range(
 
                 while (iteration < MAX_ITERATIONS) {
                     try {
-                        // Evaluate condition
-                        Real result = evaluator.evaluate(condition);
-                        if (result == 0.0) {
-                            // Condition is false, exit loop
+                        // DOWHILE enters the body once before evaluating its condition.
+                        if ((!post_test || iteration > 0) && evaluator.evaluate(condition) == 0.0) {
                             break;
                         }
 
-                        spdlog::debug("  WHILE iteration {}, condition = {}", iteration, result);
+                        spdlog::debug("  {} iteration {}", name, iteration);
 
                         const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
                         if (levels > 1) return levels - 1;
@@ -1236,13 +1236,13 @@ static size_t execute_commands_range(
                     } catch (const ParseError&) {
                         throw;
                     } catch (const std::exception& e) {
-                        spdlog::error("WHILE iteration {} failed: {}", iteration, e.what());
+                        spdlog::error("{} iteration {} failed: {}", name, iteration, e.what());
                         break;
                     }
                 }
 
                 if (iteration >= MAX_ITERATIONS) {
-                    spdlog::warn("WHILE loop exceeded maximum iterations ({})", MAX_ITERATIONS);
+                    spdlog::warn("{} loop exceeded maximum iterations ({})", name, MAX_ITERATIONS);
                 }
 
                 // Skip to END

@@ -67,6 +67,21 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(real, gain.real, places=6)
                 self.assertAlmostEqual(imag, gain.imag, places=6)
 
+    def test_control_dowhile_checks_condition_after_the_body(self):
+        # ngspice-47: even a false initial condition selects one iteration.
+        for limit, expected in ((0, "ababc"), (1, "ababc"), (3, "aac")):
+            with self.subTest(limit=limit):
+                result, _ = self.run_deck(
+                    "Post-test control loop\nVin in 0 1\nR1 in a 1k\nR2 a b 1k\n"
+                    "R3 b c 1k\nR4 c 0 1k\n.control\nlet k = 0\nif 0\n"
+                    "dowhile 1\ntf v(in) Vin\nbreak\nend\nelse\n"
+                    f"repeat 2\nlet k = 0\ndowhile k < {limit}\ntf v(a) Vin\n"
+                    "let k = k + 1\nif k > 1\nbreak 2\nend\nend\ntf v(b) Vin\nend\n"
+                    "end\ntf v(c) Vin\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                nodes = re.findall(r"^Transfer function v\(([^)]+)\)/Vin =", result.stdout, re.M)
+                self.assertEqual("".join(nodes), expected)
+
     def test_control_break_unwinds_only_the_selected_loops(self):
         # ngspice-47. The six-resistor string identifies each command by its gain.
         for outer, inner in (("repeat 3", "repeat 2"), ("foreach x 1 2 3", "repeat 2"),

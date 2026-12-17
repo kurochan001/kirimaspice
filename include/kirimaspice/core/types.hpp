@@ -446,7 +446,8 @@ enum class ControlCommandType {
     PZ,         ///< pz <input and output ports> <analysis type>
     NOISE,      ///< noise <output> <source> <frequency sweep>
     TF,         ///< tf <output> <source>
-    BREAK       ///< break [number of enclosing loops]
+    BREAK,      ///< break [number of enclosing loops]
+    DOWHILE     ///< dowhile <condition>, tested after the body
 };
 
 /// Single control command
