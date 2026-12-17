@@ -105,6 +105,9 @@ public:
     /// current) override it; the others ignore it.
     virtual void set_time(std::optional<Real> time) { (void)time; }
 
+    /// Resolve any source timing arguments supplied by a transient request.
+    virtual void set_transient_times(Real, Real) {}
+
     /// State save/restore (for dynamic elements)
     // A session checkpoint survives any number of Newton retries and accepted
     // steps. The returned operation restores this same instance, repeatedly.

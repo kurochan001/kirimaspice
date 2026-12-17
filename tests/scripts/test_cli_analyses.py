@@ -87,6 +87,25 @@ class CliAnalyses(unittest.TestCase):
         measures = re.findall(r"(?m)^level = (\S+)", result.stdout)
         self.assertEqual(list(map(float, measures)), [0.36, 0.52])
 
+    def test_control_source_defaults_use_the_step_and_stop_of_each_transient(self):
+        # ngspice-47. PULSE rise time and EXP time constants follow TSTEP,
+        # SIN frequency follows 1/TSTOP. TMAX limits the integration step.
+        for source, element in (("Vsrc out 0", "R1 out 0 1k"), ("Isrc 0 out", "R1 out 0 1")):
+            for shape in ("PULSE(0 1 2n)", "SIN(0 1)", "EXP(0 1 2n)", "SFFM(0 1)"):
+                with self.subTest(source=source, shape=shape):
+                    result, _ = self.run_deck(
+                        f"Implicit waveform times\n{source} {shape}\n{element}\n.control\n"
+                        "tran 8n .7u 0 .1n\nmeas tran level find v(out) at=6n\n"
+                        "tran 50n 2.3u 0 .1n\nmeas tran level find v(out) at=27n\n.endc\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    values = [float(v) for v in re.findall(r"(?m)^level = (\S+)", result.stdout)]
+                    self.assertEqual(len(values), 2)
+                    for actual, t, stop in zip(values, (6e-9, 27e-9), (0.7e-6, 2.3e-6)):
+                        phase = 2 * math.pi * t / stop
+                        expected = {"PULSE": 0.5, "SIN": math.sin(phase), "EXP": -math.expm1(-0.5),
+                                    "SFFM": math.sin(5 * phase + 0.01 * math.sin(500 * phase))}
+                        self.assertAlmostEqual(actual, expected[shape.split("(")[0]], delta=4e-4)
+
     def test_control_tran_restarts_each_plot_and_selects_uic_per_request(self):
         # ngspice-47. The UIC run charges an initially empty capacitor toward
         # 1 V. A fresh operating point starts the other run at 1 V.

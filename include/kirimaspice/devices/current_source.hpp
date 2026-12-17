@@ -55,16 +55,21 @@ public:
     // Accessors
     /// A transient waveform, as for VoltageSource::set_waveform
     void set_waveform(std::shared_ptr<const Waveform> waveform, bool dc_given) {
-        waveform_ = std::move(waveform);
+        waveform_.set(std::move(waveform));
         dc_given_ = dc_given;
     }
     const Waveform* waveform() const { return waveform_.get(); }
-    void set_time(std::optional<Real> time) override { time_ = time; }
+    void set_transient_times(Real step, Real stop) override { waveform_.begin(step, stop); }
+    void set_time(std::optional<Real> time) override {
+        time_ = time;
+        if (!time) waveform_.end();
+    }
 
     /// The value the next stamp takes, before source stepping
     Real present_value() const {
-        if (waveform_ && time_) return waveform_->evaluate(*time_);
-        if (waveform_ && !dc_given_) return waveform_->evaluate(0.0);
+        if (time_ || !dc_given_) {
+            if (const auto* shape = waveform()) return shape->evaluate(time_.value_or(0.0));
+        }
         return dc_value_;
     }
 
@@ -103,7 +108,7 @@ private:
     Real scale_factor_ = 1.0;  // Source stepping scale factor
     Real ac_magnitude_ = 0.0;   // AC magnitude (A)
     Real ac_phase_deg_ = 0.0;   // AC phase [deg]
-    std::shared_ptr<const Waveform> waveform_;  // none for a DC source
+    SourceWaveform waveform_;  // none for a DC source
     bool dc_given_ = true;
     std::optional<Real> time_;  // the transient's time, none outside one
 };

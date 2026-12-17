@@ -92,7 +92,7 @@ private:
     friend class TransientSession;
     struct SegmentEnd { Real time; bool restart; };
     std::vector<SegmentEnd> segment_ends(Real first, Real stop, Real dt) const;
-    TransientResult begin_run(Real& timestep);
+    TransientResult begin_run(Real& timestep, Real stop);
     static bool fixed_segment_finished(Real time, Real segment_end, Real dt);
     void fixed_step(TransientResult& result, DenseVector& solution, Real& time, Real segment_end,
                     Real dt, std::uint32_t& step_count, Real limit, std::string* failure = nullptr);

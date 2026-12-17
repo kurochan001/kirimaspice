@@ -17,6 +17,11 @@ class Waveform {
 public:
     virtual ~Waveform() = default;
 
+    /// A source with omitted timing arguments may need a different shape
+    /// for each transient. An empty result keeps the reference shape.
+    virtual std::shared_ptr<const Waveform> for_transient(Real, Real) const { return {}; }
+    virtual const Waveform& reference_shape() const { return *this; }
+
     /// Evaluate waveform at given time
     /// @param time Simulation time (seconds)
     /// @return The value at time t
@@ -29,6 +34,30 @@ public:
         (void)t_stop;
         (void)out;
     }
+};
+
+/// The netlist shape and, while a transient runs, the shape resolved for
+/// its TSTEP and TSTOP. Each independent source owns its run-time state.
+class SourceWaveform {
+public:
+    void set(std::shared_ptr<const Waveform> shape) {
+        reference_ = std::move(shape);
+        active_.reset();
+    }
+
+    void begin(Real step, Real stop) {
+        active_ = reference_ ? reference_->for_transient(step, stop) : nullptr;
+    }
+    void end() { active_.reset(); }
+
+    const Waveform* get() const {
+        if (active_) return active_.get();
+        return reference_ ? &reference_->reference_shape() : nullptr;
+    }
+
+private:
+    std::shared_ptr<const Waveform> reference_;
+    std::shared_ptr<const Waveform> active_;
 };
 
 /// Sinusoidal waveform, SPICE syntax SIN(VO VA FREQ TD THETA PHASE):

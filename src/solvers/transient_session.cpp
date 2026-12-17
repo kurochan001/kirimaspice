@@ -139,7 +139,7 @@ struct TransientSession::Impl {
 
         bind_ports(circuit, drives, read_input);
         solver = std::make_unique<TransientSolver>(circuit, config, SolverExecution{});
-        auto initial = solver->begin_run(dt);
+        auto initial = solver->begin_run(dt, stop);
         if (initial.status != ConvergenceStatus::SUCCESS) throw TransientInitializationError(initial.status);
         ends = solver->segment_ends(first, stop, dt);
         current.point = std::move(initial.timepoints.front());

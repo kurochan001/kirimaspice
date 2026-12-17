@@ -118,7 +118,7 @@ TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep)
     } outside_on_exit{*this};
 
     spdlog::info("Starting transient analysis: t=[{}, {}], dt={}", t_start, t_stop, timestep);
-    auto result = begin_run(timestep);
+    auto result = begin_run(timestep, t_stop);
     if (result.status != ConvergenceStatus::SUCCESS) {
         return result;
     }
@@ -152,11 +152,15 @@ TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep)
     return result;
 }
 
-TransientResult TransientSolver::begin_run(Real& timestep) {
+TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
+    // Waveform defaults use the requested output step, before TMAX or a
+    // transmission-line delay limits the numerical integration step.
+    const Real source_step = config_.tran_requested ? config_.transient.initial_step : timestep;
     // No step longer than a device's model allows (Device::max_time_step:
     // the delay of a transmission line), as SPICE limits the step to the
     // shortest line delay
     for (const auto& device : circuit_.get_devices()) {
+        device->set_transient_times(source_step, stop);
         const Real limit = device->max_time_step();
         if (limit > 0.0 && limit < timestep) {
             spdlog::info("The step is limited to {:g} s by {}", limit, device->name());

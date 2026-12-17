@@ -1776,7 +1776,10 @@ struct netlist : pegtl::seq<
 //==============================================================================
 // Parse State
 //==============================================================================
+class TimedSourceWaveform;
 struct ParseState {
+    // Top-level sources that need a .control tran not yet read.
+    std::vector<std::shared_ptr<TimedSourceWaveform>>* pending_source_times = nullptr;
     circuit::CircuitGraph* circuit = nullptr;
     ExpressionEvaluator* evaluator = nullptr;
     SimulationConfig* config = nullptr;  // NEW: Simulation configuration
@@ -4413,30 +4416,16 @@ static std::vector<std::string> split_waveform_arguments(const std::string& insi
     return arguments;
 }
 
-static std::shared_ptr<const devices::Waveform> make_waveform(const std::string& keyword,
-                                                              const std::vector<Real>& a,
-                                                              ParseState& state) {
+using SourceTimes = std::pair<Real, Real>;
+
+template<class Times>
+static std::shared_ptr<const devices::Waveform> build_source_waveform(
+    const std::string& keyword, const std::vector<Real>& a, size_t line, bool has_tran, Times tran) {
     const auto need = [&](std::size_t low, std::size_t high, const char* syntax) {
         if (a.size() < low || a.size() > high) {
             throw ParseError(fmt::format("{} takes {} ({} given)", keyword, syntax, a.size()),
-                             state.line_number);
+                             line);
         }
-    };
-    // The arguments SPICE defaults from .TRAN (ngspice manual, section 4.1,
-    // and ngspice-47's runs): TSTEP and TSTOP of the netlist's .TRAN. A source before its .TRAN waits
-    // for the end of the netlist, as an element before its model does; a
-    // netlist without .TRAN takes TSTEP = 0 and an unbounded TSTOP (the
-    // waveform then holds the values it reaches, which an operating point,
-    // at time 0, does not see)
-    const auto tran = [&]() -> std::pair<Real, Real> {
-        if (state.config->tran_requested) {
-            return {state.config->transient.initial_step, state.config->transient.end_time};
-        }
-        if (!state.resolving_deferred) {
-            throw UnresolvedDefinition(keyword + " takes the defaults of its arguments from .TRAN",
-                                       state.line_number);
-        }
-        return {0.0, std::numeric_limits<Real>::infinity()};
     };
     const auto arg = [&](std::size_t k, auto fallback) { return a.size() > k ? a[k] : fallback(); };
     const auto zero = [] { return 0.0; };
@@ -4466,11 +4455,11 @@ static std::shared_ptr<const devices::Waveform> make_waveform(const std::string&
         const Real td2 = arg(4, [&] { return td1 + tran().first; });
         const Real tau2 = arg(5, tstep);
         if (tau1 <= 0.0 || tau2 <= 0.0) {
-            throw ParseError(state.config->tran_requested || (a.size() > 3 && a.size() > 5)
+            throw ParseError(has_tran || (a.size() > 3 && a.size() > 5)
                                  ? std::string("EXP needs positive TAU1 and TAU2")
                                  : std::string("EXP needs positive TAU1 and TAU2, which default to "
                                                "the TSTEP of .TRAN, and the netlist has no .TRAN"),
-                             state.line_number);
+                             line);
         }
         return std::make_shared<devices::ExpWaveform>(a[0], a[1], td1, tau1, td2, tau2);
     }
@@ -4484,10 +4473,10 @@ static std::shared_ptr<const devices::Waveform> make_waveform(const std::string&
         Real mdi = arg(3, [] { return 90.0; });
         const Real fs = (a.size() > 4 && a[4] != 0.0) ? a[4] : 500.0 / tran().second;
         if (fs > 0.0 && mdi > fc / fs) {
-            spdlog::warn("Line {}: SFFM: MDI {} is limited to FC/FS = {}", state.line_number, mdi, fc / fs);
+            spdlog::warn("Line {}: SFFM: MDI {} is limited to FC/FS = {}", line, mdi, fc / fs);
             mdi = fc / fs;
         } else if (mdi < 0.0) {
-            spdlog::warn("Line {}: SFFM: MDI {} is set to 0", state.line_number, mdi);
+            spdlog::warn("Line {}: SFFM: MDI {} is set to 0", line, mdi);
             mdi = 0.0;
         }
         return std::make_shared<devices::SffmWaveform>(a[0], a[1], fc, mdi, fs, arg(5, zero), arg(6, zero),
@@ -4497,16 +4486,79 @@ static std::shared_ptr<const devices::Waveform> make_waveform(const std::string&
     if (a.size() < 2 || a.size() % 2 != 0) {
         throw ParseError(fmt::format("PWL takes pairs of time and value ({} numbers given)",
                                      a.size()),
-                         state.line_number);
+                         line);
     }
     std::vector<std::pair<Real, Real>> points;
     for (std::size_t k = 0; k < a.size(); k += 2) {
         if (!points.empty() && a[k] < points.back().first) {
-            throw ParseError("PWL times must not decrease", state.line_number);
+            throw ParseError("PWL times must not decrease", line);
         }
         points.emplace_back(a[k], a[k + 1]);
     }
     return std::make_shared<devices::PWLWaveform>(std::move(points));
+}
+
+// Only shapes with an omitted timing argument retain their original
+// parameters. All runs use the same builder as an explicit .TRAN card.
+class TimedSourceWaveform final : public devices::Waveform {
+public:
+    TimedSourceWaveform(std::string keyword, std::vector<Real> args, size_t line,
+                        std::shared_ptr<const devices::Waveform> reference)
+        : keyword_(std::move(keyword)), args_(std::move(args)), line_(line),
+          reference_(std::move(reference)) {}
+
+    void resolve_reference(const SimulationConfig& config) {
+        const SourceTimes times = config.tran_requested
+            ? SourceTimes{config.transient.initial_step, config.transient.end_time}
+            : SourceTimes{0.0, std::numeric_limits<Real>::infinity()};
+        reference_ = build_source_waveform(keyword_, args_, line_, config.tran_requested, [&] { return times; });
+    }
+    std::shared_ptr<const devices::Waveform> for_transient(Real step, Real stop) const override {
+        return build_source_waveform(keyword_, args_, line_, true, [&] { return SourceTimes{step, stop}; });
+    }
+    const devices::Waveform& reference_shape() const override {
+        if (!reference_) throw ParseError("Source timing has not been resolved", line_);
+        return *reference_;
+    }
+    Real evaluate(Real time) const override { return reference_shape().evaluate(time); }
+    void breakpoints(Real stop, std::vector<Real>& out) const override {
+        reference_shape().breakpoints(stop, out);
+    }
+
+private:
+    std::string keyword_;
+    std::vector<Real> args_;
+    size_t line_;
+    std::shared_ptr<const devices::Waveform> reference_;
+};
+
+static std::shared_ptr<const devices::Waveform> make_waveform(const std::string& keyword,
+                                                              const std::vector<Real>& args,
+                                                              ParseState& state) {
+    struct AwaitControlTimes {};
+    bool uses_times = false;
+    auto times = [&]() -> SourceTimes {
+        uses_times = true;
+        if (state.config->tran_requested) {
+            return {state.config->transient.initial_step, state.config->transient.end_time};
+        }
+        if (!state.resolving_deferred) {
+            throw UnresolvedDefinition(keyword + " takes the defaults of its arguments from .TRAN",
+                                       state.line_number);
+        }
+        if (state.pending_source_times) throw AwaitControlTimes{};
+        return {0.0, std::numeric_limits<Real>::infinity()};
+    };
+    std::shared_ptr<const devices::Waveform> reference;
+    try {
+        reference = build_source_waveform(keyword, args, state.line_number, state.config->tran_requested, times);
+    } catch (const AwaitControlTimes&) {
+        // Complete the nominal shape once the selected control analyses are known.
+    }
+    if (!uses_times) return reference;
+    auto timed = std::make_shared<TimedSourceWaveform>(keyword, args, state.line_number, reference);
+    if (!reference) state.pending_source_times->push_back(timed);
+    return timed;
 }
 
 static SourceSpecification parse_source_specification(const std::vector<std::string>& tokens,
@@ -7393,6 +7445,7 @@ private:
         SimulationConfig config;
         config.global_params.insert(initial_params.begin(), initial_params.end());
 
+        std::vector<std::shared_ptr<TimedSourceWaveform>> pending_source_times;
         ParseState state;
         state.circuit = circuit.get();
         state.evaluator = &eval;
@@ -7411,6 +7464,7 @@ private:
             if (control_block.enabled) {
                 spdlog::debug(".CONTROL/.ENDC block found with {} commands", control_block.commands.size());
                 config.control_block = control_block;
+                state.pending_source_times = &pending_source_times;
             }
         } catch (const ParseError& e) {
             throw;  // Re-throw ParseError as-is
@@ -7471,6 +7525,7 @@ private:
         // Execute control block commands (if present)
         if (config.control_block.has_value()) {
             execute_control_commands(config.control_block.value(), eval, config, *circuit);
+            for (const auto& shape : pending_source_times) shape->resolve_reference(config);
         }
 
         // Subcircuit bodies are read as the top level is, at expansion
