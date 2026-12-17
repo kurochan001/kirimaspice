@@ -44,7 +44,8 @@ struct BSIM4OperatingPoint {
 
 struct BSIM4NoiseOperatingPoint {
     Real ids = 0.0;                  ///< Total physical drain-to-source channel current [A]
-    Real thermal_conductance = 0.0;  ///< Channel noise conductance before NTNOI [S]
+    Real thermal_conductance = 0.0;  ///< Channel noise power divided by 4kT [S]
+    Real source_noise_resistance = 0.0; ///< Series voltage noise power divided by 4kT [ohm]
 };
 
 // Physical terminals in gate, drain, source, bulk order.
@@ -95,6 +96,7 @@ struct BSIM4ThresholdState {
     Real dn_dVb = 0.0;  ///< VBS derivative of n factor (CDSCB dependence)
     Real ueff = 0.0;
     Real vsat = 0.0;
+    Real esat_length = 0.0;  ///< Saturation field times effective channel length [V]
     Real vdsat = 0.0;
     Real temperature = 300.15;  ///< Operating temperature [K]
     Real vadibl = 1e6;  ///< DIBL voltage [V]
@@ -186,8 +188,7 @@ private:
                                            Real temperature, Real theta0vb0,
                                            Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const;
     Real thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const;
-    Real compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
-                        Real& gm, Real& gds, Real& gmb) const;
+    BSIM4OperatingPoint compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const;
     Real compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
                      Real& vth_out, Real& vdsat_out) const;
     Real compute_mobility(Real vgt_eff, Real vth, Real vbs_eff, Real temperature) const;

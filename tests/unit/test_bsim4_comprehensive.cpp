@@ -290,6 +290,24 @@ TEST_F(BSIM4ComprehensiveTest, NoiseSourceGeneration) {
     }
 }
 
+// ngspice-47: at Vgs=.17 V and Vds=1.15 V, increasing AGIDL
+// changes the terminal current while @id and the flicker spectrum stay fixed.
+TEST_F(BSIM4ComprehensiveTest, ChannelNoiseExcludesGateInducedDrainLeakage) {
+    params_.tnoimod = 1;
+    params_.agidl = 0.0;
+    BSIM4Core channel(params_, false);
+    params_.agidl = 1e-5;
+    BSIM4Core with_leakage(params_, false);
+    const auto ref = channel.evaluate_noise(.17, 1.15, 0.0, -.18, 300.15, 1.0);
+    const auto noise = with_leakage.evaluate_noise(.17, 1.15, 0.0, -.18, 300.15, 1.0);
+    const auto dc = with_leakage.evaluate(.17, 1.15, 0.0, -.18, 300.15, 1.0);
+    EXPECT_GT(dc.ids, noise.ids);
+    EXPECT_GT(ref.ids, 0.0);
+    EXPECT_DOUBLE_EQ(noise.ids, ref.ids);
+    EXPECT_DOUBLE_EQ(noise.thermal_conductance, ref.thermal_conductance);
+    EXPECT_DOUBLE_EQ(noise.source_noise_resistance, ref.source_noise_resistance);
+}
+
 // Test 9: Parameter extraction consistency
 TEST_F(BSIM4ComprehensiveTest, ParameterConsistency) {
     // Verify that extracted parameters are within physical bounds

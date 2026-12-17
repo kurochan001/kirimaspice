@@ -264,20 +264,24 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     // voltages relative to the source. compute_bias swaps drain and
     // source when Vds < 0, so the current then changes sign.
     BSIM4ThresholdState th_at_bias;
+    Real channel_conductance = 0.0;
+    const bool partition_noise = noise && params_.tnoimod == 1;
     auto drain_current = [&](Real g, Real d, Real b, BSIM4ThresholdState* th_out) {
         const BSIM4BiasState bias = compute_bias(g, d, 0.0, b, temperature);
         const BSIM4ThresholdState th =
             compute_threshold(bias, temperature, theta0vb0, sqrtPhi_nom, vbi_nom, phi_nom);
-        Real unused_gm = 0.0;
-        Real unused_gds = 0.0;
-        Real unused_gmb = 0.0;
-        Real ids = compute_cdrain(bias, th, unused_gm, unused_gds, unused_gmb);
+        const auto current = compute_cdrain(bias, th);
+        // Channel noise excludes the junction leakage currents at the drain.
+        Real ids = noise ? current.ids_conductance * current.vdseff : current.ids;
         if (bias.reverse_mode) {
             ids = -ids;
         }
         if (th_out != nullptr) {
             *th_out = th;
-            if (noise && params_.ntnoi > 0.0) noise->thermal_conductance = thermal_noise_conductance(bias, th);
+            channel_conductance = current.ids_conductance;
+            if (noise && !partition_noise && params_.ntnoi > 0.0) {
+                noise->thermal_conductance = params_.ntnoi * thermal_noise_conductance(bias, th);
+            }
         }
         return polarity_ * ids * mult_current;
     };
@@ -286,7 +290,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     BSIM4OperatingPoint op;
     op.ids = drain_current(vgs, vds, vbs, &th_at_bias);
 
-    if (!noise) {
+    if (!noise || partition_noise) {
         // gm, gds and gmb are the derivatives of that same current with respect
         // to the gate, drain and bulk voltages at fixed source voltage.
         constexpr Real kStep = 1e-6;  // [V]
@@ -311,6 +315,27 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     }
     op.vth = polarity_ * th_at_bias.vth;
     op.vdsat = polarity_ * th_at_bias.vdsat;
+
+    if (partition_noise) {
+        // BSIM4 10.11-10.14. Express the transconductances in the
+        // intrinsic forward orientation before partitioning the noise.
+        const bool reverse = polarity_ * vds < 0.0;
+        const Real gm_bulk = reverse ? -(op.gm + op.gmb) : op.gm + op.gmb;
+        const Real gd = reverse ? op.gds + op.gm + op.gmb : op.gds;
+        const Real length = dimensions_.length;
+        const Real drive = th_at_bias.vgsteff / std::max(th_at_bias.esat_length, 1e-9);
+        const Real factor = length * drive * drive;
+        const Real beta = params_.rnoia * (1.0 + params_.tnoia * factor);
+        const Real theta = std::min({0.9, 0.9 * beta, params_.rnoib * (1.0 + params_.tnoib * factor)});
+        const Real conductance = mult_current * std::max(channel_conductance, params_.idovvdsc);
+        if (conductance > 0.0) {
+            noise->source_noise_resistance = theta * theta / conductance;
+            const Real total = gd + beta * gm_bulk;
+            const Real source = gd + gm_bulk;
+            noise->thermal_conductance = std::max(0.0, total * total / conductance -
+                                                       source * source * noise->source_noise_resistance);
+        }
+    }
 
     // Restore original params to prevent interference between multiple evaluate() calls
     params_ = saved_params;
@@ -1134,6 +1159,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real mobility_safe = std::max(th.ueff, 1e-6);  // Guard: minimum 1e-6 m²/V-s
     const Real Esat = 2.0 * vsat / mobility_safe;
     const Real EsatL = Esat * leff;
+    th.esat_length = EsatL;
 
     // vdsat branch selection logic
 
@@ -1743,8 +1769,7 @@ Real BSIM4Core::compute_vascbe(Real vds, Real Vdseff, Real leff) const {
     return VASCBE;
 }
 
-Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
-                               Real& gm, Real& gds, Real& gmb) const {
+BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const {
     // BSIM4 analytical drain current calculation
     // Reference: BSIM4.8.3 User's Manual, ngspice b4ld.c
 
@@ -1890,10 +1915,7 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
 
             // fgche2: Velocity saturation denominator
             // T9 = vdseff / EsatL, where EsatL = Esat * Leff
-            // Recalculate EsatL here since it may not be in lambda scope
-            const Real mobility_sat = std::max(th.ueff, 1e-6);
-            const Real Esat_local = 2.0 * th.vsat / mobility_sat;
-            const Real EsatL_local = Esat_local * leff;
+            const Real EsatL_local = th.esat_length;
             const Real T9_gche = vdseff / std::max(EsatL_local, 1e-9);
             const Real fgche2 = 1.0 + T9_gche;
 
@@ -2685,9 +2707,9 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
     // ===================================================================
 
     // Clamp conductances to physically reasonable values
-    gm = clamp_conductance(gm_tmp);
-    gds = clamp_conductance(gds_tmp);
-    gmb = clamp_conductance(gmb_tmp);
+    const Real gm = clamp_conductance(gm_tmp);
+    Real gds = clamp_conductance(gds_tmp);
+    const Real gmb = clamp_conductance(gmb_tmp);
 
     // ===================================================================
     // RDSW effect on output conductance
@@ -2719,7 +2741,8 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
     // Total drain current includes channel current + leakage currents
     const Real ids_total = ids + Igidl + Igisl;
 
-    return std::max(ids_total, 0.0);
+    return {.ids = std::max(ids_total, 0.0), .gm = gm, .gds = gds, .gmb = gmb,
+            .ids_conductance = ids_cond, .vdseff = vdseff};
 }
 Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
                             Real& vth_out, Real& vdsat_out) const {

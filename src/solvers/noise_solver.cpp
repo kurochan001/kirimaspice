@@ -165,17 +165,7 @@ NoiseResult NoiseSolver::run(NodeId output_node, NodeId reference_node,
         Real total_noise_squared = 0.0;
 
         for (const auto& source : noise_sources) {
-            // Transfer function: H = Λ[node_p] - Λ[node_n]
-            Complex H(0.0, 0.0);
-            if (source.node_p > 0 && source.node_p <= num_nodes) {
-                H += lambda[source.node_p - 1];
-            }
-            if (source.node_n > 0 && source.node_n <= num_nodes) {
-                H -= lambda[source.node_n - 1];
-            }
-
-            // |H|² × S_n
-            Real H_mag_squared = std::norm(H);  // |H|²
+            const Real H_mag_squared = calculate_transfer_function(source, lambda);
             Real contribution = H_mag_squared * source.spectral_density;
             total_noise_squared += contribution;
 
@@ -237,8 +227,7 @@ std::vector<NoiseSource> NoiseSolver::collect_noise_sources(Real frequency) {
 }
 
 Real NoiseSolver::calculate_transfer_function(const NoiseSource& source,
-                                               const ComplexDenseVector& lambda,
-                                               NodeId /*output_node*/) {
+                                               const ComplexDenseVector& lambda) const {
     std::uint32_t num_nodes = circuit_.num_nodes() - 1;
 
     // Transfer function: H = Λ[node_p] - Λ[node_n]
@@ -250,6 +239,11 @@ Real NoiseSolver::calculate_transfer_function(const NoiseSource& source,
         H -= lambda[source.node_n - 1];
     }
 
+    // H is the conjugate of the transfer since lambda solves the Hermitian
+    // adjoint. Sum weighted injections coherently before taking the magnitude.
+    for (const auto& [node, weight] : source.terminal_weights) {
+        if (node > 0 && node <= num_nodes) H += std::conj(weight) * lambda[node - 1];
+    }
     return std::norm(H);  // Return |H|²
 }
 

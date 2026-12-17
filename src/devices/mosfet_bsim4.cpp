@@ -28,6 +28,7 @@
 #include <spdlog/spdlog.h>
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 namespace kirimaspice::devices {
 namespace {
@@ -302,143 +303,58 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
 //==============================================================================
 
 template<Polarity P>
-void MOSFET_BSIM4<P>::stamp_ac(ComplexMNASystem& mna, Real omega,
-                                const DenseVector& dc_solution) const {
-    Real vg = (gate_ != NODE_GND) ? dc_solution[gate_ - 1] : 0.0;
-    Real vd = (drain_ != NODE_GND) ? dc_solution[drain_ - 1] : 0.0;
-    Real vs = (source_ != NODE_GND) ? dc_solution[source_ - 1] : 0.0;
-    Real vb = (bulk_ != NODE_GND) ? dc_solution[bulk_ - 1] : 0.0;
+BSIM4Terminals MOSFET_BSIM4<P>::terminal_voltages(const DenseVector& solution) const {
+    return {core::safe_get_node_voltage(solution, gate_), core::safe_get_node_voltage(solution, drain_),
+            core::safe_get_node_voltage(solution, source_), core::safe_get_node_voltage(solution, bulk_)};
+}
 
-    Real vgs = vg - vs;
-    Real vds = vd - vs;
-    Real vbs = vb - vs;
-
-    const BSIM4OperatingPoint op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
-    Real gm = op.gm;
-    Real gds = op.gds;
-    Real gmb = op.gmb;
-
-    const BSIM4Capacitances caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
-    Real cgs = caps.cgs;
-    Real cgd = caps.cgd;
-    Real cgb = caps.cgb;
-    Real cbd = caps.cbd;
-    Real cbs = caps.cbs;
-
-    spdlog::trace("{} {} stamp_ac: Vgs={:.6f}V, Vds={:.6f}V, Vbs={:.6f}V, "
-                  "Gm={:.6e}S, Gds={:.6e}S, Gmb={:.6e}S, "
-                  "Cgs={:.6e}F, Cgd={:.6e}F, Cgb={:.6e}F, Cbd={:.6e}F, Cbs={:.6e}F, ω={:.3e}rad/s",
-                  polarity_name(), name_, vgs, vds, vbs, gm, gds, gmb, cgs, cgd, cgb, cbd, cbs, omega);
-
-    const int nd_idx = (drain_ == NODE_GND) ? -1 : static_cast<int>(drain_ - 1);
-    const int ng_idx = (gate_ == NODE_GND) ? -1 : static_cast<int>(gate_ - 1);
-    const int ns_idx = (source_ == NODE_GND) ? -1 : static_cast<int>(source_ - 1);
-    const int nb_idx = (bulk_ == NODE_GND) ? -1 : static_cast<int>(bulk_ - 1);
-
-    // omega is the angular frequency [rad/s], as Device::stamp_ac and the
-    // AC solver pass it
-    Complex ygs(0.0, omega * cgs);
-    Complex ygd(0.0, omega * cgd);
-    Complex ygb(0.0, omega * cgb);
-    const Real scale = params_.m * params_.mult_i;
-    const Real gbd = drain_diode_.evaluate(Traits::voltage_sign * (vb - vd)).second;
-    const Real gbs = source_diode_.evaluate(Traits::voltage_sign * (vb - vs)).second;
-    Complex ybd(scale * (gbd + core::GMIN_DEFAULT), omega * cbd);
-    Complex ybs(scale * (gbs + core::GMIN_DEFAULT), omega * cbs);
-    Complex yds(gds, 0.0);
-    Complex gmvgs(gm, 0.0);
-    Complex gmbvbs(gmb, 0.0);
-
+template<Polarity P>
+auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const BSIM4Terminals& voltage) const -> TerminalAdmittance {
+    const auto [vg, vd, vs, vb] = voltage;
+    const auto op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
+    const auto caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
+    TerminalAdmittance y{};
     if (params_.uses_terminal_charges()) {
         BSIM4ChargeJacobian dq;
-        core_.intrinsic_charges({vg, vd, vs, vb}, temperature_, theta0vb0_, &dq);
-        const int node[] = {ng_idx, nd_idx, ns_idx, nb_idx};
-        for (int i = 0; i < 4; ++i) {
-            if (node[i] < 0) continue;
-            for (int j = 0; j < 4; ++j) {
-                if (node[j] >= 0) mna.Y.add_entry(node[i], node[j], Complex(0.0, omega * dq[i][j]));
-            }
+        core_.intrinsic_charges(voltage, temperature_, theta0vb0_, &dq);
+        for (size_t i = 0; i < y.size(); ++i) {
+            for (size_t j = 0; j < y.size(); ++j) y[i][j] = {0.0, omega * dq[i][j]};
         }
     }
 
-    // Stamp G-S capacitance
-    if (ng_idx >= 0) {
-        mna.Y.add_entry(ng_idx, ng_idx, ygs);
-        if (ns_idx >= 0) mna.Y.add_entry(ng_idx, ns_idx, -ygs);
-    }
-    if (ns_idx >= 0) {
-        mna.Y.add_entry(ns_idx, ns_idx, ygs);
-        if (ng_idx >= 0) mna.Y.add_entry(ns_idx, ng_idx, -ygs);
-    }
+    enum { gate, drain, source, bulk };
+    auto branch = [&](int p, int n, Complex admittance) {
+        y[p][p] += admittance;
+        y[n][n] += admittance;
+        y[p][n] -= admittance;
+        y[n][p] -= admittance;
+    };
+    const Real scale = params_.m * params_.mult_i;
+    const Real gbd = drain_diode_.evaluate(Traits::voltage_sign * (vb - vd)).second;
+    const Real gbs = source_diode_.evaluate(Traits::voltage_sign * (vb - vs)).second;
+    branch(gate, source, {0.0, omega * caps.cgs});
+    branch(gate, drain, {0.0, omega * caps.cgd});
+    branch(gate, bulk, {0.0, omega * caps.cgb});
+    branch(bulk, drain, {scale * (gbd + core::GMIN_DEFAULT), omega * caps.cbd});
+    branch(bulk, source, {scale * (gbs + core::GMIN_DEFAULT), omega * caps.cbs});
 
-    // Stamp G-D capacitance (Miller)
-    if (ng_idx >= 0) {
-        mna.Y.add_entry(ng_idx, ng_idx, ygd);
-        if (nd_idx >= 0) mna.Y.add_entry(ng_idx, nd_idx, -ygd);
+    const BSIM4Terminals d_ids = {op.gm, op.gds, -(op.gm + op.gds + op.gmb), op.gmb};
+    for (size_t j = 0; j < y.size(); ++j) {
+        y[drain][j] += d_ids[j];
+        y[source][j] -= d_ids[j];
     }
-    if (nd_idx >= 0) {
-        mna.Y.add_entry(nd_idx, nd_idx, ygd);
-        if (ng_idx >= 0) mna.Y.add_entry(nd_idx, ng_idx, -ygd);
-    }
+    return y;
+}
 
-    // Stamp G-B capacitance
-    if (ng_idx >= 0) {
-        mna.Y.add_entry(ng_idx, ng_idx, ygb);
-        if (nb_idx >= 0) mna.Y.add_entry(ng_idx, nb_idx, -ygb);
-    }
-    if (nb_idx >= 0) {
-        mna.Y.add_entry(nb_idx, nb_idx, ygb);
-        if (ng_idx >= 0) mna.Y.add_entry(nb_idx, ng_idx, -ygb);
-    }
-
-    // Stamp B-D junction capacitance
-    if (nb_idx >= 0) {
-        mna.Y.add_entry(nb_idx, nb_idx, ybd);
-        if (nd_idx >= 0) mna.Y.add_entry(nb_idx, nd_idx, -ybd);
-    }
-    if (nd_idx >= 0) {
-        mna.Y.add_entry(nd_idx, nd_idx, ybd);
-        if (nb_idx >= 0) mna.Y.add_entry(nd_idx, nb_idx, -ybd);
-    }
-
-    // Stamp B-S junction capacitance
-    if (nb_idx >= 0) {
-        mna.Y.add_entry(nb_idx, nb_idx, ybs);
-        if (ns_idx >= 0) mna.Y.add_entry(nb_idx, ns_idx, -ybs);
-    }
-    if (ns_idx >= 0) {
-        mna.Y.add_entry(ns_idx, ns_idx, ybs);
-        if (nb_idx >= 0) mna.Y.add_entry(ns_idx, nb_idx, -ybs);
-    }
-
-    // Stamp D-S output conductance
-    if (nd_idx >= 0) {
-        mna.Y.add_entry(nd_idx, nd_idx, yds);
-        if (ns_idx >= 0) mna.Y.add_entry(nd_idx, ns_idx, -yds);
-    }
-    if (ns_idx >= 0) {
-        mna.Y.add_entry(ns_idx, ns_idx, yds);
-        if (nd_idx >= 0) mna.Y.add_entry(ns_idx, nd_idx, -yds);
-    }
-
-    // Stamp Gm controlled current source
-    if (nd_idx >= 0) {
-        if (ng_idx >= 0) mna.Y.add_entry(nd_idx, ng_idx, +gmvgs);
-        if (ns_idx >= 0) mna.Y.add_entry(nd_idx, ns_idx, -gmvgs);
-    }
-    if (ns_idx >= 0) {
-        if (ng_idx >= 0) mna.Y.add_entry(ns_idx, ng_idx, -gmvgs);
-        if (ns_idx >= 0) mna.Y.add_entry(ns_idx, ns_idx, +gmvgs);
-    }
-
-    // Stamp Gmb controlled current source
-    if (nd_idx >= 0) {
-        if (nb_idx >= 0) mna.Y.add_entry(nd_idx, nb_idx, +gmbvbs);
-        if (ns_idx >= 0) mna.Y.add_entry(nd_idx, ns_idx, -gmbvbs);
-    }
-    if (ns_idx >= 0) {
-        if (nb_idx >= 0) mna.Y.add_entry(ns_idx, nb_idx, -gmbvbs);
-        if (ns_idx >= 0) mna.Y.add_entry(ns_idx, ns_idx, +gmbvbs);
+template<Polarity P>
+void MOSFET_BSIM4<P>::stamp_ac(ComplexMNASystem& mna, Real omega, const DenseVector& dc_solution) const {
+    const auto y = terminal_admittance(omega, terminal_voltages(dc_solution));
+    const std::array nodes = {gate_, drain_, source_, bulk_};
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (nodes[i] == NODE_GND) continue;
+        for (size_t j = 0; j < nodes.size(); ++j) {
+            if (nodes[j] != NODE_GND) mna.Y.add_entry(nodes[i] - 1, nodes[j] - 1, y[i][j]);
+        }
     }
 }
 
@@ -765,14 +681,27 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
                                                               Real frequency) const {
     std::vector<NoiseSource> sources;
 
-    const Real vg = core::safe_get_node_voltage(dc_solution, gate_);
-    const Real vd = core::safe_get_node_voltage(dc_solution, drain_);
-    const Real vs = core::safe_get_node_voltage(dc_solution, source_);
-    const Real vb = core::safe_get_node_voltage(dc_solution, bulk_);
+    const auto voltage = terminal_voltages(dc_solution);
+    const auto [vg, vd, vs, vb] = voltage;
     const auto op = core_.evaluate_noise(vg, vd, vs, vb, temperature_, theta0vb0_);
     if (op.thermal_conductance > 0.0) {
-        const Real density = core::thermal_noise_current_sq(op.thermal_conductance, params_.ntnoi, temperature_);
+        const Real density = core::thermal_noise_current_sq(op.thermal_conductance, 1.0, temperature_);
         sources.push_back({name_ + "_thermal", drain_, source_, density, true});
+    }
+
+    if (op.source_noise_resistance > 0.0) {
+        // A voltage in series with an intrinsic terminal drives all four
+        // terminal currents through its column of the device admittance.
+        const auto y = terminal_admittance(2.0 * std::numbers::pi * frequency, voltage);
+        const std::array nodes = {gate_, drain_, source_, bulk_};
+        const size_t channel_source = Traits::voltage_sign * (vd - vs) < 0.0 ? 1 : 2;
+        constexpr Real boltzmann = 1.380649e-23;  // J/K
+        const Real density = 4.0 * boltzmann * temperature_ * op.source_noise_resistance;
+        NoiseSource partition{name_ + "_source_partition", NODE_GND, NODE_GND, density, false};
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            partition.terminal_weights.emplace_back(nodes[i], y[i][channel_source]);
+        }
+        sources.push_back(std::move(partition));
     }
 
     if (params_.fnoimod == 0 && params_.kf > 0.0 && params_.mult_fn > 0.0 && frequency > 0.0) {

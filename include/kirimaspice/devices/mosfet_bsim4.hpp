@@ -162,6 +162,10 @@ public:
     NodeId bulk() const { return bulk_; }
 
 private:
+    using TerminalAdmittance = std::array<std::array<Complex, 4>, 4>;
+    BSIM4Terminals terminal_voltages(const DenseVector& solution) const;
+    TerminalAdmittance terminal_admittance(Real omega, const BSIM4Terminals& voltage) const;
+
     // Diagnostic limits belong to this device instance.
     mutable int log_count_ = 0;
 

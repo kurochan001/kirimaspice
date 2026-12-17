@@ -104,19 +104,8 @@ private:
      */
     std::vector<NoiseSource> collect_noise_sources(Real frequency);
 
-    /**
-     * @brief Calculate noise transfer function from source to output
-     * @param source Noise source
-     * @param ac_solution AC solution vector at current frequency
-     * @param output_node Output node for noise measurement
-     * @return Transfer function magnitude squared (V²/V² or V²/A²)
-     *
-     * For voltage noise source: H(jω) = V_out / V_noise
-     * For current noise source: H(jω) = V_out / I_noise
-     */
-    Real calculate_transfer_function(const NoiseSource& source,
-                                      const ComplexDenseVector& ac_solution,
-                                      NodeId output_node);
+    /// Squared transfer from one independent noise source through the adjoint solution.
+    Real calculate_transfer_function(const NoiseSource& source, const ComplexDenseVector& lambda) const;
 
     /**
      * @brief Calculate voltage gain from input to output

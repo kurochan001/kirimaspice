@@ -1029,6 +1029,9 @@ struct NoiseSource {
     NodeId node_n;           ///< Negative terminal node (0 for grounded)
     Real spectral_density;   ///< Noise spectral density (V²/Hz or A²/Hz)
     bool is_current;         ///< true: current source, false: voltage source
+    // Additional terminal currents driven by this same random source.
+    // For a series voltage source these weights are admittances [S].
+    std::vector<std::pair<NodeId, Complex>> terminal_weights{};
 };
 
 /// Fourier harmonic component

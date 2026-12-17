@@ -1812,6 +1812,62 @@ class CliAnalyses(unittest.TestCase):
         self.assertAlmostEqual(float(totals["onoise_total"].split()[0]) / 2.731159e-07, 1.0, places=5)
         self.assertAlmostEqual(float(totals["inoise_total"].split()[0]) / 5.462318e-07, 1.0, places=5)
 
+    def test_bsim4_partitioned_thermal_noise_at_gate_and_diffusions(self):
+        # BSIM4 10.11-10.14 and ngspice-47. A noiseless 1 ohm
+        # transimpedance measures the named terminal's short-circuit current.
+        for sign, vg, vd, vb, copies, sheet, probe, model, refs in (
+                (1, 1.04, .84, -.2, 1, 0, "Vg", "",
+                 (3.334891241e-18, 3.334891241e-15, 3.334891241e-12)),
+                (-1, .71, -.28, -.4, 2, 5, "Vg", "RNOIA=.65 RNOIB=1.4",
+                 (4.946687596e-18, 4.946687595e-15, 4.946052921e-12)),
+                (1, .93, .035, -.13, 1, 5, "Vprobe", "RNOIA=.68 RNOIB=0",
+                 (5.251134801e-12, 5.251134830e-12, 5.279871171e-12)),
+                (-1, 1, 0, -.13, 1, 5, "Vs", "",
+                 (6.185898308e-12, 6.185899154e-12, 6.980744914e-12))):
+            with self.subTest(probe=probe, vd=vd):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 partitioned thermal noise\nVd dd 0 {sign*vd}\nVprobe dd d 0\n"
+                    f"Vg g 0 {sign*vg} AC 1\nVs s 0 0\nVb b 0 {sign*vb}\nH1 out 0 {probe} 1\n"
+                    f"M1 d g s b ch W=1.8u L=.22u M={copies} NRD=.75 NRS=2.25\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n U0=.065 VSAT=90000 AT=0 "
+                    f"LINT=6n XL=8n WINT=8n XW=10n RSH={sheet} CGSO=350p CGDO=100p CGBO=30p "
+                    "FNOIMOD=0 KF=0 TNOIMOD=1 RDSW=0 RDSWMIN=0 MOBMOD=0 UA=0 UB=0 UC=0 UD=0 "
+                    f"UTE=0 UA1=0 UB1=0 UC1=0 UD1=0 A0=0 AGS=0 B0=0 K1=0 K2=0 KETA=0 CLC=0 {model}\n"
+                    ".options temp=27 tnom=27 gmin=1e-12\n.noise v(out) Vg dec 1 100k 100g\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = {float(f): float(a) for f, a in re.findall(
+                    r"^([\d.eE+-]+)\t([^\s]+)\t", result.stdout, re.M)}
+                for frequency, ref in zip((1e5, 1e8, 1e11), refs, strict=True):
+                    self.assertAlmostEqual(rows[frequency], ref, delta=5e-5 * ref)
+
+    def test_bsim4_partition_noise_with_loaded_gate_and_drain(self):
+        # ngspice-47. The series voltage source drives currents with different
+        # phases at the gate and drain, which are both loaded and measured.
+        for sign, vg, vd, nf, model, expected in (
+                (1, 1.04, .84, 3, "RNOIA=.63 RNOIB=.29 TNOIA=1.6e6 TNOIB=.85e6",
+                 (2.864410021e-9, 2.134678341e-9, 3.450882096e-10, 5.100715407e-11)),
+                (-1, .71, -.28, 1, "RNOIA=.65 RNOIB=1.4",
+                 (2.329743956e-9, 1.865355514e-9, 3.474552667e-10, 6.367293797e-11))):
+            with self.subTest(sign=sign):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                vb = -.2 if sign == 1 else -.4
+                result, _ = self.run_deck(
+                    f"BSIM4 differential output noise\nVd dd 0 {sign*vd}\nRd dd d 120\n"
+                    f"Vg gg 0 {sign*vg} AC 1\nRg gg g 280\nVs ss 0 0\nRs ss s 45\nVb b 0 {sign*vb}\n"
+                    "Cgg g 0 .48p\nCdd d 0 .8p\nCsd s d .2p\n"
+                    f"M1 d g s b ch W=1.8u L=.22u NF={nf} NRD=.75 NRS=2.25\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n U0=.065 VSAT=90000 AT=0 "
+                    "LINT=6n XL=8n WINT=8n XW=10n RSH=4 CGSO=1.2n CGDO=1.9n CGBO=100p "
+                    "FNOIMOD=0 KF=0 TNOIMOD=1 RDSW=0 RDSWMIN=0 MOBMOD=0 UA=0 UB=0 UC=0 UD=0 "
+                    f"UTE=0 UA1=0 UB1=0 UC1=0 UD1=0 A0=0 AGS=0 B0=0 K1=0 K2=0 KETA=0 CLC=0 {model}\n"
+                    ".options temp=27 tnom=27 gmin=1e-12 reltol=1e-9\n.noise v(g,d) Vg dec 1 100meg 100g\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = re.findall(r"^[\d.eE+-]+\t([^\s]+)\t", result.stdout, re.M)
+                self.assertEqual(len(rows), len(expected))
+                for actual, ref in zip(rows, expected, strict=True):
+                    self.assertAlmostEqual(float(actual), ref, delta=2e-5 * ref)
+
     def test_bsim4_thermal_noise_from_channel_charge_and_diffusion_resistance(self):
         # ngspice-47, BSIM4 10.9 and 10.10. The drain-current probe has a
         # noiseless 1 ohm transimpedance. Channel noise is white, even at VDS=0.
