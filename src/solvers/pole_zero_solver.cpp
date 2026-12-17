@@ -70,11 +70,6 @@ DenseVector excitation(const Port& port, const MNASystem& system) {
     return rhs;
 }
 
-struct Storage {
-    Port port;
-    long double weight;  // C for a voltage across a capacitor, -L for a branch current
-};
-
 constexpr unsigned max_storage = 4;
 using Polynomial = std::array<long double, max_storage + 1>;  // ascending powers
 using PortMatrix = std::array<Polynomial, max_storage + 1>;
@@ -92,6 +87,20 @@ struct CoefficientSum {
     long double value() const {
         return std::isfinite(magnitude) &&
                std::abs(sum) <= 32 * std::numeric_limits<Real>::epsilon() * magnitude ? 0 : sum;
+    }
+};
+
+// The contribution to E is the injection column times a weighted sum
+// of sensing rows. A controlled charge may sense a different port.
+struct Storage {
+    Port port;
+    struct Term { Port sense; long double weight; };
+    std::vector<Term> terms;
+
+    long double value_in(const DenseVector& x, std::uint32_t nodes) const {
+        CoefficientSum total;
+        for (const auto& [sense, weight] : terms) total.add(weight * sense.value_in(x, nodes));
+        return total.value();
     }
 };
 
@@ -419,10 +428,14 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     std::vector<Storage> storage;
     std::map<DeviceId, std::size_t> coil_index;
     std::vector<const devices::MutualInductance*> couplings;
-    std::map<std::pair<NodeId, NodeId>, long double> capacitances;
-    auto add_capacitance = [&](NodeId np, NodeId nn, Real value) {
-        if (np != nn && value != 0) capacitances[std::minmax(np, nn)] += value;
+    using NodePair = std::pair<NodeId, NodeId>;
+    std::map<NodePair, std::map<NodePair, long double>> capacitances;
+    auto add_charge = [&](NodeId p, NodeId n, NodeId cp, NodeId cn, Real value) {
+        if (p == n || cp == cn || value == 0) return;
+        const bool same_orientation = (p < n) == (cp < cn);
+        capacitances[std::minmax(p, n)][std::minmax(cp, cn)] += same_orientation ? value : -value;
     };
+    auto add_capacitance = [&](NodeId p, NodeId n, Real value) { add_charge(p, n, p, n, value); };
     std::vector<devices::Device*> junctions;
     const BranchId first_coil = branches;
     for (const auto& device : circuit.get_devices()) {
@@ -437,7 +450,8 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         case DeviceType::INDUCTOR: {
             const auto& coil = static_cast<const devices::Inductor&>(*device);
             coil_index.emplace(coil.id(), storage.size());
-            storage.push_back({branch(branches++), -coil.inductance()});
+            const auto port = branch(branches++);
+            storage.push_back({port, {{port, -coil.inductance()}}});
             break;
         }
         case DeviceType::MUTUAL_INDUCTANCE:
@@ -482,9 +496,9 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         } else if (device->type() == DeviceType::MOSFET_LEVEL3_P) {
             static_cast<const devices::MOSFET_Level3_P&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
         } else if (device->type() == DeviceType::BJT_NPN) {
-            static_cast<const devices::BJT_NPN&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
+            static_cast<const devices::BJT_NPN&>(*device).stamp_small_signal(system.G, bias, add_capacitance, add_charge);
         } else if (device->type() == DeviceType::BJT_PNP) {
-            static_cast<const devices::BJT_PNP&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
+            static_cast<const devices::BJT_PNP&>(*device).stamp_small_signal(system.G, bias, add_capacitance, add_charge);
         } else if (device->type() == DeviceType::MESFET_N) {
             static_cast<const devices::MESFET_N&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
         } else if (device->type() == DeviceType::MESFET_P) {
@@ -497,22 +511,22 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             device->stamp_dc_linear(system, system.x);
         }
     }
-    if (storage.size() + capacitances.size() > max_storage)
+    for (const auto& [output_nodes, inputs] : capacitances) {
+        Storage row{voltage(output_nodes.first, output_nodes.second), {}};
+        for (const auto& [nodes, c] : inputs) {
+            if (c != 0.0L) row.terms.push_back({voltage(nodes.first, nodes.second), c});
+        }
+        if (!row.terms.empty()) storage.push_back(std::move(row));
+    }
+    if (storage.size() > max_storage)
         throw std::runtime_error("pole-zero analysis supports up to four capacitor node pairs or inductors in total");
-    for (const auto& [nodes, capacitance] : capacitances)
-        storage.push_back({voltage(nodes.first, nodes.second), capacitance});
-
-    // E = U W U^T. A winding voltage is s(L i + M i_other), so a K line
-    // adds -M between two existing branch currents without introducing a port.
     const auto count = static_cast<unsigned>(storage.size());
-    PortMatrix weights{};
-    for (unsigned i = 0; i < count; ++i) weights[i][i] = storage[i].weight;
     for (const auto* k : couplings) {
         const auto i = coil_index.at(circuit.get_device(k->inductor1_name())->id());
         const auto j = coil_index.at(circuit.get_device(k->inductor2_name())->id());
         const Real mutual = k->mutual_inductance();
-        weights[i][j] -= mutual;
-        weights[j][i] -= mutual;
+        storage[i].terms.push_back({storage[j].port, -mutual});
+        storage[j].terms.push_back({storage[i].port, -mutual});
     }
 
     auto solver = solvers::make_solver(solvers::choose_backend());
@@ -521,15 +535,14 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         // A regular quartic pencil cannot be singular at five distinct points.
         for (const Real trial : {1.0, -1.0, 2.0, -2.0}) {
             auto shifted = system.G;
-            for (unsigned i = 0; i < count; ++i) {
-                for (unsigned j = 0; j < count; ++j) {
-                    if (weights[i][j] == 0) continue;
-                    port_entries(storage[i].port, system.num_nodes, [&](auto row, Real a) {
-                        port_entries(storage[j].port, system.num_nodes, [&](auto col, Real b) {
-                            shifted.add_entry(row, col, trial * weights[i][j] * a * b);
+            for (const auto& entry : storage) {
+                port_entries(entry.port, system.num_nodes, [&](auto row, Real a) {
+                    for (const auto& [sense, weight] : entry.terms) {
+                        port_entries(sense, system.num_nodes, [&](auto col, Real b) {
+                            shifted.add_entry(row, col, trial * weight * a * b);
                         });
-                    });
-                }
+                    }
+                });
             }
             if (solver->analyze_and_factorize(shifted)) {
                 shift = trial;
@@ -547,25 +560,18 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         return x;
     };
 
-    // Solve once per unit port, then weight those responses by W. The
-    // last row observes the output and the last column drives the input.
+    // With E = U V^T the reduced matrix is V^T (G + shift E)^-1 U.
+    // Each column needs one solve. The border observes the output and
+    // drives the input through the same factorization.
     const auto driven = solve(drive);
     PortMatrix matrix{};
-    PortMatrix response{};
     matrix[count][count] = output.value_in(driven, system.num_nodes);
     for (unsigned j = 0; j < count; ++j) {
         const auto x = solve(storage[j].port);
-        matrix[j][count] = storage[j].port.value_in(driven, system.num_nodes);
-        response[count][j] = output.value_in(x, system.num_nodes);
+        matrix[j][count] = storage[j].value_in(driven, system.num_nodes);
+        matrix[count][j] = output.value_in(x, system.num_nodes);
         for (unsigned i = 0; i < count; ++i)
-            response[i][j] = storage[i].port.value_in(x, system.num_nodes);
-    }
-    for (unsigned i = 0; i <= count; ++i) {
-        for (unsigned j = 0; j < count; ++j) {
-            CoefficientSum weighted;
-            for (unsigned k = 0; k < count; ++k) weighted.add(response[i][k] * weights[k][j]);
-            matrix[i][j] = weighted.value();
-        }
+            matrix[i][j] = storage[i].value_in(x, system.num_nodes);
     }
     auto [numerator, denominator] = transfer_polynomials(matrix, count, shift);
     if (shift != 0) {

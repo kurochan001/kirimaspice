@@ -638,6 +638,26 @@ class CliAnalyses(unittest.TestCase):
                 spectrum = result.stdout.split("=== Noise Analysis ===\n")[1].splitlines()[1]
                 self.assertAlmostEqual(float(spectrum.split()[1]) / noise, 1, delta=1e-4)
 
+    def test_bipolar_collector_drive_changes_base_emitter_diffusion_charge(self):
+        # All three terminals are voltage-clamped. With no CJC or TR, the
+        # collector supplies no displacement current. Its small-signal
+        # voltage still changes Qbe through the normalized base charge.
+        # The following 1 MHz emitter currents are from ngspice-47.
+        for model, sign, temp, vb, vc, params, emitter in (
+                ("NPN", 1, 27, .72, 3, "VAF=25", 3.087926087e-6),
+                ("PNP", -1, 65, .6, .1, "IKR=20u", 4.083688113e-5)):
+            with self.subTest(model=model):
+                result, _ = self.run_deck(f"collector drive\nVb b 0 {sign*vb}\nVc c 0 DC {sign*vc} AC 1\n"
+                    f"Ve e 0 0\nQ1 c b e qm\n.model qm {model}(IS=1e-15 BF=100 TF=10n {params})\n"
+                    f".options temp={temp} reltol=1e-8\n.ac lin 1 1meg 1meg\n"
+                    ".print ac ii(Ve) ii(Vb) ii(Vc)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                _, ie, ib, ic = rows[0]
+                self.assertAlmostEqual(ie / emitter, 1, delta=3e-5)
+                self.assertAlmostEqual(ib / emitter, -1, delta=3e-5)
+                self.assertLess(abs(ic), 1e-15)
+
     def test_bipolar_collector_capacitance_partition(self):
         # ngspice-47 at 100 MHz and 30 ns into a base-drive step. RC and RE
         # distinguish the intrinsic collector and emitter from their terminals.

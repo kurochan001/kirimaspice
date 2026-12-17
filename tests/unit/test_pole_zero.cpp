@@ -775,6 +775,30 @@ TEST(PoleZeroSolver, BipolarCollectorChargeUsesBothBaseNodes) {
     }
 }
 
+TEST(PoleZeroSolver, CollectorDrivesBaseEmitterChargeWithoutACollectorCapacitor) {
+    // ngspice-47 voltage gain from the collector source to the finite
+    // emitter load. Only the base-emitter port stores diffusion charge.
+    const auto result = pole_zero("Vb b 0 -.68\nVc c 0 DC -.1 AC 1\nRe e 0 50\nQ1 c b e qm\n"
+        ".model qm PNP(IS=1e-15 BF=100 TF=10n VAF=25 IKF=2m IKR=20u)\n"
+        ".options temp=65 reltol=1e-8\n.pz e 0 Vc pz");
+    ASSERT_TRUE(result.success) << result.error_message;
+    ASSERT_EQ(result.poles.size(), 1u);
+    EXPECT_LT(std::abs(frequency_response(result, 1e6) / Complex(.1632577963, .00488371851) - 1.0), 3e-5);
+    EXPECT_LT(std::abs(frequency_response(result, 1e8) / Complex(.3286418496, .06459142414) - 1.0), 3e-5);
+}
+
+TEST(PoleZeroSolver, CollectorSenseVoltageUsesNoExtraPoleZeroStoragePort) {
+    // The same collector-to-emitter coupling drives a three-stage RC load.
+    // The four energy-storage branches give four poles. AC gain from ngspice-47.
+    const auto result = pole_zero("Vb b 0 -.68\nVc c 0 DC -.1 AC 1\nRe e 0 50\nQ1 c b e qm\n"
+        ".model qm PNP(IS=1e-15 BF=100 TF=10n VAF=25 IKF=2m IKR=20u)\n"
+        "R1 e a 40\nC1 a 0 33p\nR2 a u 90\nC2 u 0 14p\nR3 u out 70\nC3 out 0 5p\n"
+        ".options temp=65 reltol=1e-8\n.pz out 0 Vc pz");
+    ASSERT_TRUE(result.success) << result.error_message;
+    ASSERT_EQ(result.poles.size(), 4u);
+    EXPECT_LT(std::abs(frequency_response(result, 1e8) / Complex(.01654292648, -.1161797871) - 1.0), 3e-5);
+}
+
 TEST(PoleZeroSolver, FailedBjtBiasPreservesChargeHistoryAndLimiter) {
     NetlistParser parser;
     auto parsed = parser.parse_string(

@@ -67,16 +67,28 @@ public:
     void stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const override;
     /// Linearize at the original circuit's bias. AC stamps jωC and pole-zero
     /// analysis collects each capacitance on its physical terminal pair.
+    /// The three-argument form returns the additional signed dQbe/dVbc.
     template<class Matrix, class StampCapacitance>
-    void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
+    Real stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
         const auto [vbe, vbc] = junction_voltages(bias, false);
-        stamp_jacobian(matrix, evaluate(vbe, vbc));
-        const auto caps = capacitances(vbe, vbc);
+        const auto point = evaluate(vbe, vbc);
+        stamp_jacobian(matrix, point);
+        const auto charge = junction_storage(vbe, vbc, point);
+        const auto& caps = charge.caps;
         stamp_c(base(), emitter(), caps.cbe);
         stamp_c(base(), collector(), caps.cbc);
         if (has_external_capacitance()) {
             stamp_c(nodes_[3], collector(), external_depletion(external_junction_voltage(bias, false)).c);
         }
+        return charge.dqbe_dvbc;
+    }
+
+    /// The current that charges the B-E port also depends on dVbc/dt.
+    template<class Matrix, class StampCapacitance, class StampControlled>
+    void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c,
+                            StampControlled stamp_controlled) const {
+        const Real cross = stamp_small_signal(matrix, bias, stamp_c);
+        if (cross != 0.0) stamp_controlled(base(), emitter(), base(), collector(), cross);
     }
 
     void stamp_gmin(MNASystem& mna, const DenseVector& node_voltages) const override;
@@ -174,6 +186,7 @@ private:
     struct Evaluation {
         Currents currents;
         Derivatives derivatives;
+        Real dqb_dvbe = 0.0, dqb_dvbc = 0.0;
     };
     Evaluation evaluate(Real vbe, Real vbc) const;
     Real base_resistance(const Currents& currents) const;
@@ -212,6 +225,12 @@ private:
     struct Charges {
         Real qbe = 0.0, qbc = 0.0;
     };
+    struct JunctionStorage {
+        Charges q;
+        Capacitances caps;
+        Real dqbe_dvbc;
+    };
+    JunctionStorage junction_storage(Real vbe, Real vbc, const Evaluation& bias) const;
     Charges junction_charges(Real vbe, Real vbc) const;
     /// The junction voltages of the NPN-like device from node voltages
     /// (node k at element k - 1, or at element k when ground_at_zero)

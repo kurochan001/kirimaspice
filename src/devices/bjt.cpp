@@ -34,10 +34,6 @@ Junction junction(Real v, Real n_vt, Real isat) {
     return {isat * std::expm1(arg), isat * std::exp(arg) / n_vt};
 }
 
-Real junction_current(Real v, Real n_vt, Real isat) {
-    return junction(v, n_vt, isat).i;
-}
-
 int index_of(NodeId n) { return (n == NODE_GND) ? -1 : static_cast<int>(n - 1); }
 
 }  // namespace
@@ -152,6 +148,8 @@ typename BJT<Pol>::Evaluation BJT<Pol>::evaluate(Real vbe, Real vbc) const {
     Evaluation e;
     auto& c = e.currents;
     c.qb = qb;
+    e.dqb_dvbe = dqb_be;
+    e.dqb_dvbc = dqb_bc;
     c.ic = transport - i_r / beta_r_ - leak_bc.i;
     c.ib = i_f / beta_f_ + leak_be.i + i_r / beta_r_ + leak_bc.i;
     auto& d = e.derivatives;
@@ -207,27 +205,30 @@ Real BJT<Pol>::base_contact_conductance(const Currents& c) const {
 }
 
 template <BJTPolarity Pol>
+typename BJT<Pol>::JunctionStorage BJT<Pol>::junction_storage(Real vbe, Real vbc,
+                                                              const Evaluation& bias) const {
+    const auto be = core::depletion(vbe, cje_, vje_, mje_, fc_);
+    const auto bc = core::depletion(vbc, xcjc_ * cjc_, vjc_, mjc_, fc_);
+    const auto forward = junction(vbe, nf_ * vt_, is_);
+    const auto reverse = junction(vbc, nr_ * vt_, isc_);
+    const Real qb = bias.currents.qb;
+    const Real diffusion = tf_ * forward.i / qb;
+    // Differentiate TF * If / qb with respect to both junction voltages.
+    // The cross derivative contributes current only between base and emitter.
+    return {{be.q + diffusion, bc.q + tr_ * reverse.i},
+            {std::max(0.0, be.c + (tf_ * forward.g - diffusion * bias.dqb_dvbe) / qb),
+             std::max(0.0, bc.c + tr_ * reverse.g)},
+            -diffusion * bias.dqb_dvbc / qb};
+}
+
+template <BJTPolarity Pol>
 typename BJT<Pol>::Charges BJT<Pol>::junction_charges(Real vbe, Real vbc) const {
-    // Depletion charges, and the diffusion charges TF If / qb and TR Ir
-    const Currents c = currents(vbe, vbc);
-    const Real i_f = junction_current(vbe, nf_ * vt_, is_);
-    const Real i_r = junction_current(vbc, nr_ * vt_, isc_);
-    Charges q;
-    q.qbe = core::depletion(vbe, cje_, vje_, mje_, fc_).q + tf_ * i_f / c.qb;
-    q.qbc = core::depletion(vbc, xcjc_ * cjc_, vjc_, mjc_, fc_).q + tr_ * i_r;
-    return q;
+    return junction_storage(vbe, vbc, evaluate(vbe, vbc)).q;
 }
 
 template <BJTPolarity Pol>
 typename BJT<Pol>::Capacitances BJT<Pol>::capacitances(Real vbe, Real vbc) const {
-    // The derivatives of the charges, by central differences
-    constexpr Real h = 1e-6;  // [V]
-    Capacitances c;
-    c.cbe = (junction_charges(vbe + h, vbc).qbe - junction_charges(vbe - h, vbc).qbe) / (2.0 * h);
-    c.cbc = (junction_charges(vbe, vbc + h).qbc - junction_charges(vbe, vbc - h).qbc) / (2.0 * h);
-    c.cbe = std::max(c.cbe, 0.0);
-    c.cbc = std::max(c.cbc, 0.0);
-    return c;
+    return junction_storage(vbe, vbc, evaluate(vbe, vbc)).caps;
 }
 
 template <BJTPolarity Pol>
@@ -331,10 +332,14 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
 
 template <BJTPolarity Pol>
 void BJT<Pol>::stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const {
-    stamp_small_signal(sys.Y, dc_solution, [&](NodeId a, NodeId b, Real capacitance) {
-        device_utils::stamp_complex_conductance_ds(sys.Y, index_of(a), index_of(b),
-                                                  Complex(0, omega * capacitance));
-    });
+    auto stamp = [&](NodeId p, NodeId n, NodeId cp, NodeId cn, Real capacitance) {
+        const Complex y(0, omega * capacitance);
+        if (p != NODE_GND && cp != NODE_GND) sys.Y.add_entry(p - 1, cp - 1, y);
+        if (p != NODE_GND && cn != NODE_GND) sys.Y.add_entry(p - 1, cn - 1, -y);
+        if (n != NODE_GND && cp != NODE_GND) sys.Y.add_entry(n - 1, cp - 1, -y);
+        if (n != NODE_GND && cn != NODE_GND) sys.Y.add_entry(n - 1, cn - 1, y);
+    };
+    stamp_small_signal(sys.Y, dc_solution, [&](NodeId p, NodeId n, Real c) { stamp(p, n, p, n, c); }, stamp);
 }
 
 template <BJTPolarity Pol>
