@@ -917,7 +917,7 @@ static int find_matching_block_end(
 
 // An analysis command of a .control block, read by the parser of its
 // directive (defined with the directive parsers below)
-static void run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
+static bool run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
                                  parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
                                  circuit::CircuitGraph& circuit);
 struct ParseState;
@@ -1086,7 +1086,7 @@ static size_t execute_commands_range(
                                 const char* print_target = nullptr) {
         auto args = cmd.args;
         if (!bindings.expand_arguments(args)) return;
-        run_control_analysis(directive, args, evaluator, config, circuit);
+        if (!run_control_analysis(directive, args, evaluator, config, circuit)) return;
         if (directive != ".MEAS") bindings.begin_plot();
         if (print_target) bindings.last_analysis = print_target;
     };
@@ -1201,7 +1201,7 @@ static size_t execute_commands_range(
             // and tran are read by the parsers of .DC, .AC and .TRAN
             // (run_control_analysis), op asks for the operating point as .OP
             // does. The CLI groups requests by analysis, retaining the
-            // selected AC sweep and its print and measure commands.
+            // selected waveform sweeps and their print and measure commands.
             case ControlCommandType::DC:
                 request_analysis(".DC", cmd, "dc");
                 break;
@@ -1932,7 +1932,7 @@ static void parse_noise_directive(const std::vector<std::string>& tokens, ParseS
     state.config->noise = std::move(noise);
 }
 
-static void parse_dc_directive(const std::vector<std::string>& tokens, ParseState& state) {
+static bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .DC directive (DC Sweep)
     // Syntax 1D: .DC source_name start stop step
     // Syntax 2D: .DC source1 start1 stop1 step1 source2 start2 stop2 step2
@@ -1943,7 +1943,7 @@ static void parse_dc_directive(const std::vector<std::string>& tokens, ParseStat
     if (tokens.size() < 5) {
         spdlog::warn("Skipping incomplete .DC directive at line {} (expected: .DC source start stop step)",
                     state.line_number);
-        return;
+        return false;
     }
 
     // A sweep is four values, and a nested sweep four more. Any other count
@@ -2004,9 +2004,10 @@ static void parse_dc_directive(const std::vector<std::string>& tokens, ParseStat
     state.config->dc_sweep = *primary_sweep;
     state.config->dc_sweep_enabled = true;
 
+    return true;
 }
 
-static void parse_tran_directive(const std::vector<std::string>& tokens, ParseState& state) {
+static bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .TRAN directive (Transient analysis)
     // Syntax: .TRAN TSTEP TSTOP [TSTART [TMAX]] [UIC]
     // Example: .tran 0.1m 5m
@@ -2016,7 +2017,7 @@ static void parse_tran_directive(const std::vector<std::string>& tokens, ParseSt
     if (tokens.size() < 3) {
         spdlog::warn("Skipping incomplete .TRAN directive at line {} (expected: .TRAN tstep tstop [tstart] [tmax] [UIC])",
                     state.line_number);
-        return;
+        return false;
     }
 
     // Helper to check if a token is the UIC flag
@@ -2040,7 +2041,7 @@ static void parse_tran_directive(const std::vector<std::string>& tokens, ParseSt
     if (numeric_tokens.size() < 2) {
         spdlog::warn("Skipping incomplete .TRAN directive at line {} (expected: .TRAN tstep tstop [tstart] [tmax] [UIC])",
                     state.line_number);
-        return;
+        return false;
     }
 
     // TSTEP, TSTOP, TSTART and TMAX (read_transient_times)
@@ -2051,9 +2052,7 @@ static void parse_tran_directive(const std::vector<std::string>& tokens, ParseSt
     }
 
     // Set UIC flag
-    if (has_uic) {
-        state.config->transient.use_initial_conditions = true;
-    }
+    state.config->transient.use_initial_conditions = has_uic;
     state.config->tran_requested = true;
 
     spdlog::info("Parsed .TRAN: tstep={}, tstop={}, tstart={}, tmax={}, UIC={}",
@@ -2063,9 +2062,10 @@ static void parse_tran_directive(const std::vector<std::string>& tokens, ParseSt
                 state.config->transient.max_step,
                 has_uic);
 
+    return true;
 }
 
-static void run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
+static bool run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
                                  parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
                                  circuit::CircuitGraph& circuit) {
     std::vector<std::string> tokens{directive};
@@ -2086,14 +2086,19 @@ static void run_control_analysis(const std::string& directive, const std::vector
     } else if (directive == ".PZ") {
         parse_pz_directive(tokens, state);
     } else if (directive == ".DC") {
-        parse_dc_directive(tokens, state);
+        if (!parse_dc_directive(tokens, state)) return false;
+        config.control_sweeps.dc.push_back({config.dc_sweep, config.output.print_dc_signals.size(),
+                                            config.measures.size()});
     } else if (directive == ".AC") {
         parse_ac_directive(tokens, state);
-        config.control_ac_sweeps.push_back({config.ac, config.output.print_ac_signals.size(),
+        config.control_sweeps.ac.push_back({config.ac, config.output.print_ac_signals.size(),
                                             config.measures.size()});
     } else {
-        parse_tran_directive(tokens, state);
+        if (!parse_tran_directive(tokens, state)) return false;
+        config.control_sweeps.tran.push_back({config.transient, config.output.print_tran_signals.size(),
+                                              config.measures.size()});
     }
+    return true;
 }
 
 static void parse_options_directive(const std::vector<std::string>& tokens, ParseState& state) {

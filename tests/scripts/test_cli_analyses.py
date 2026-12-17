@@ -67,6 +67,47 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(real, gain.real, places=6)
                 self.assertAlmostEqual(imag, gain.imag, places=6)
 
+    def test_control_dc_sweeps_restore_sources_and_keep_their_outputs(self):
+        # ngspice-47. VA and VB drive the output through 1 and 2 kOhm and
+        # the load is 1 kOhm. Their gains are therefore 0.4 and 0.2.
+        result, plots = self.run_deck(
+            "Two DC plots\nVA a 0 .3\nVB b 0 -.2\nRa a out 1k\nRb b out 2k\nRL out 0 1k\n"
+            ".print dc v(out)\n.control\ndc VA 0 1 .5\nprint v(b)\nmeas dc level max v(out)\n"
+            "dc VB 0 2 1\nprint v(a)\nmeas dc level max v(out)\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, ["DC Sweep", "DC Sweep"])
+        tables = result.stdout.split("=== DC Sweep Table ===")[1:]
+        self.assertEqual(len(tables), 2)
+        for i, (source, fixed, maximum, voltage) in enumerate((("VA", "b", 1, -0.2), ("VB", "a", 2, 0.3))):
+            with self.subTest(source=source):
+                headers, rows = self.table("=== DC Sweep Table ===" + tables[i], "DC Sweep Table")
+                self.assertEqual(headers, [source, "v(out)", f"v({fixed})"])
+                self.assertEqual([row[0] for row in rows], [0, maximum / 2, maximum])
+                self.assertEqual([row[2] for row in rows], [voltage] * 3)
+        measures = re.findall(r"(?m)^level = (\S+)", result.stdout)
+        self.assertEqual(list(map(float, measures)), [0.36, 0.52])
+
+    def test_control_tran_restarts_each_plot_and_selects_uic_per_request(self):
+        # ngspice-47. The UIC run charges an initially empty capacitor toward
+        # 1 V. A fresh operating point starts the other run at 1 V.
+        result, plots = self.run_deck(
+            "Restart transient plots\nVin in 0 1\nR1 in out 1k\nC1 out 0 1n ic=0\n.control\n"
+            "tran 1n .8u 0 1n uic\nprint v(out)\nmeas tran level find v(out) at=.5u\n"
+            "tran 1n .7u 0 1n\nprint v(in)\nmeas tran level find v(out) at=.5u\n"
+            ".endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, ["Transient Analysis", "Transient Analysis"])
+        tables = result.stdout.split("=== Transient Analysis Results ===")[1:]
+        self.assertEqual(len(tables), 2)
+        for table, name, stop in zip(tables, ("v(out)", "v(in)"), (0.8e-6, 0.7e-6)):
+            cols, rows = self.table("=== Transient Analysis Results ===" + table, "Transient Analysis Results")
+            self.assertEqual(cols, ["Time (s)", name])
+            self.assertAlmostEqual(rows[-1][0], stop, delta=1e-15)
+        values = [float(v) for v in re.findall(r"(?m)^level = (\S+)", result.stdout)]
+        self.assertEqual(len(values), 2)
+        self.assertAlmostEqual(values[0], -math.expm1(-0.5), delta=1e-3)
+        self.assertAlmostEqual(values[1], 1.0, delta=1e-6)
+
     def test_control_ac_measures_and_prints_each_selected_sweep(self):
         # ngspice-47 computes each measurement on the sweep just requested.
         # A divider loaded with C has H(f) = 1/(1+R1/R2+j*2*pi*f*R1*C).

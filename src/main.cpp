@@ -193,11 +193,11 @@ static void print_transient_table(const std::vector<std::string>& signals,
 }
 
 static void print_dc_sweep_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
-                                 const SimulationConfig& config,
+                                 const DCSweepConfig& sweep,
                                  const DCSweepResult& result) {
-    std::string x_title = config.dc_sweep.source_name;
-    if (config.dc_sweep.nested_sweep) {
-        x_title += "\t" + config.dc_sweep.nested_sweep->source_name;
+    std::string x_title = sweep.source_name;
+    if (sweep.nested_sweep) {
+        x_title += "\t" + sweep.nested_sweep->source_name;
     }
     print_table<Real>(
         "DC", "DC Sweep Table", x_title, signals, circuit, result.points.size(),
@@ -322,7 +322,7 @@ static bool run_waveform_sweeps(const Sweep& sweep,
 // Returns the exit code. raw_append and raw_binary_append carry over from
 // run to run, so the raw files hold the plots of every run.
 static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationConfig& config,
-                        const OutputFiles& files, bool& raw_append_mode,
+                        const SimulationConfig::ControlSweeps& control_sweeps, const OutputFiles& files, bool& raw_append_mode,
                         bool& raw_binary_append_mode) {
     auto* circuit = &circuit_graph;
     const auto& output_file = files.ssf;
@@ -359,73 +359,78 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     // Run DC sweep analysis if requested via .DC
     if (run_dc_sweep) {
-        spdlog::info("Running DC sweep analysis...");
-        solvers::DCSolver dc_solver(*circuit, config);
-        DCSweepResult sweep_result;
-        auto sweep_status = dc_solver.solve_sweep(config.dc_sweep, sweep_result);
+        auto run_dc = [&](const DCSweepConfig& sweep, const auto& signals, const auto& measures, bool) {
+            spdlog::info("Running DC sweep analysis...");
+            solvers::DCSolver dc_solver(*circuit, config);
+            DCSweepResult sweep_result;
+            auto sweep_status = dc_solver.solve_sweep(sweep, sweep_result);
 
-        if (sweep_status != ConvergenceStatus::SUCCESS) {
-            spdlog::error("DC sweep failed; no sweep output written");
-            return kExitAnalysisFailed;
-        }
-
-        std::cout << "\n=== DC Sweep Results ===\n";
-        std::cout << "Source " << config.dc_sweep.source_name
-                  << " swept from " << config.dc_sweep.start_value
-                  << " to " << config.dc_sweep.stop_value
-                  << " (step=" << config.dc_sweep.step_value << ")\n";
-        if (config.dc_sweep.nested_sweep) {
-            const auto& nested = *config.dc_sweep.nested_sweep;
-            std::cout << "Nested source " << nested.source_name
-                      << " swept from " << nested.start_value
-                      << " to " << nested.stop_value
-                      << " (step=" << nested.step_value << ")\n";
-        }
-        std::cout << "Points solved: " << sweep_result.points.size()
-                  << " (status=" << (sweep_result.all_converged() ? "SUCCESS" : "PARTIAL") << ")\n";
-        if (!sweep_result.points.empty()) {
-            const auto& first = sweep_result.points.front();
-            const auto& last = sweep_result.points.back();
-            std::cout << "First sweep value: " << first.sweep_value
-                      << ", last sweep value: " << last.sweep_value << "\n";
-        }
-        std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
-        print_dc_sweep_table(config.output.print_dc_signals, *circuit, config, sweep_result);
-        print_measures(
-            "DC",
-            measure::dc_sweep_measures(config.measures, *circuit, sweep_result, measure_names),
-            config.dc_sweep.nested_sweep ? config.dc_sweep.nested_sweep->source_name : "");
-
-        if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
-            sweep_result = saved.apply(std::move(sweep_result));
-        }
-        if (raw_output_file) {
-            output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
-            std::optional<std::string> nested_name;
-            if (config.dc_sweep.nested_sweep) {
-                nested_name = config.dc_sweep.nested_sweep->source_name;
+            if (sweep_status != ConvergenceStatus::SUCCESS) {
+                spdlog::error("DC sweep failed; no sweep output written");
+                return false;
             }
-            raw_writer.write_dc_sweep(config.dc_sweep.source_name,
-                                      nested_name,
-                                      saved.node_names(),
-                                      saved.branch_names(),
-                                      sweep_result);
-            raw_append_mode = true;
-        }
 
-        if (raw_binary_output_file) {
-            output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
-            std::optional<std::string> nested_name;
-            if (config.dc_sweep.nested_sweep) {
-                nested_name = config.dc_sweep.nested_sweep->source_name;
+            std::cout << "\n=== DC Sweep Results ===\n";
+            std::cout << "Source " << sweep.source_name
+                      << " swept from " << sweep.start_value
+                      << " to " << sweep.stop_value
+                      << " (step=" << sweep.step_value << ")\n";
+            if (sweep.nested_sweep) {
+                const auto& nested = *sweep.nested_sweep;
+                std::cout << "Nested source " << nested.source_name
+                          << " swept from " << nested.start_value
+                          << " to " << nested.stop_value
+                          << " (step=" << nested.step_value << ")\n";
             }
-            raw_binary_writer.write_dc_sweep(config.dc_sweep.source_name,
-                                              nested_name,
-                                              saved.node_names(),
-                                              saved.branch_names(),
-                                              sweep_result);
-            raw_binary_append_mode = true;
-        }
+            std::cout << "Points solved: " << sweep_result.points.size()
+                      << " (status=" << (sweep_result.all_converged() ? "SUCCESS" : "PARTIAL") << ")\n";
+            if (!sweep_result.points.empty()) {
+                const auto& first = sweep_result.points.front();
+                const auto& last = sweep_result.points.back();
+                std::cout << "First sweep value: " << first.sweep_value
+                          << ", last sweep value: " << last.sweep_value << "\n";
+            }
+            std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
+            print_dc_sweep_table(signals, *circuit, sweep, sweep_result);
+            print_measures(
+                "DC",
+                measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names),
+                sweep.nested_sweep ? sweep.nested_sweep->source_name : "");
+
+            if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+                sweep_result = saved.apply(std::move(sweep_result));
+            }
+            if (raw_output_file) {
+                output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
+                std::optional<std::string> nested_name;
+                if (sweep.nested_sweep) {
+                    nested_name = sweep.nested_sweep->source_name;
+                }
+                raw_writer.write_dc_sweep(sweep.source_name,
+                                          nested_name,
+                                          saved.node_names(),
+                                          saved.branch_names(),
+                                          sweep_result);
+                raw_append_mode = true;
+            }
+
+            if (raw_binary_output_file) {
+                output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
+                std::optional<std::string> nested_name;
+                if (sweep.nested_sweep) {
+                    nested_name = sweep.nested_sweep->source_name;
+                }
+                raw_binary_writer.write_dc_sweep(sweep.source_name,
+                                                  nested_name,
+                                                  saved.node_names(),
+                                                  saved.branch_names(),
+                                                  sweep_result);
+                raw_binary_append_mode = true;
+            }
+            return true;
+        };
+        if (!run_waveform_sweeps(config.dc_sweep, control_sweeps.dc, config.output.print_dc_signals,
+                                 config.measures, run_dc)) return kExitAnalysisFailed;
     }
 
     // Run single-point DC analysis (legacy .DC/.OP)
@@ -615,70 +620,67 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
     }
 
-        // Run transient analysis if requested
         if (config.tran_requested) {
-            // The times of the .TRAN line (read_transient_times): the step is
-            // TSTEP, or TMAX when that is shorter (the parser sets TMAX to
-            // TSTEP when the line has none or gives 0), so no step is longer
-            // than TMAX
-            const Real t_start = config.transient.start_time;
-            const Real t_stop = config.transient.end_time;
-            const Real t_step = std::min(config.transient.initial_step, config.transient.max_step);
-
-            spdlog::info("Running transient analysis: {} to {} s (step: {} s)",
-                         t_start, t_stop, t_step);
-
-            solvers::TransientSolver tran_solver(*circuit, config);
-
-            {
-                auto result = tran_solver.solve(t_start, t_stop, t_step);
-
-                if (result.status == ConvergenceStatus::SUCCESS) {
-                    spdlog::info("Transient analysis completed: {} timepoints",
-                                 result.timepoints.size());
-                    spdlog::info("Total iterations: {}", result.stats.total_iterations);
-
-                    print_transient_table(config.output.print_tran_signals, *circuit, result);
-
-                    print_measures("Transient",
-                                   measure::transient_measures(config.measures, *circuit, result, measure_names));
-
-                    // WAV uses the complete result. The other formats share one selection.
-                    std::optional<solvers::TransientResult> filtered;
-                    if ((output_file || raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
-                        filtered.emplace(wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
-                    }
-                    const auto& file_result = filtered ? *filtered : result;
-
-                    // Write SSF output if requested
-                    if (output_file) {
-                        spdlog::info("Writing transient results to SSF: {}", *output_file);
-                        output::SSFWriter writer(*output_file);
-                        writer.write_transient_analysis(file_result, saved.node_names(), saved.branch_names());
-                        spdlog::info("SSF file written successfully");
-                    }
-
-                    if (raw_output_file) {
-                        output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
-                        raw_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
-                        raw_append_mode = true;
-                    }
-
-                    if (raw_binary_output_file) {
-                        output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
-                        raw_binary_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
-                        raw_binary_append_mode = true;
-                    }
-
-                    if (wav_output_file) {
-                        output::WavWriter wav_writer(*wav_output_file, wav_sample_rate, wav_bits_per_sample);
-                        wav_writer.write_transient(node_names, result);
-                    }
-                } else {
+            // A new solver resets the device histories and computes the
+            // initial operating point according to this request's UIC flag.
+            std::optional<SimulationConfig> plot_config;
+            if (control_sweeps.tran.size() > 1) plot_config.emplace(config);
+            auto run_tran = [&](const SimulationConfig::Transient& sweep, const auto& signals,
+                                const auto& measures, bool last) {
+                if (plot_config) plot_config->transient = sweep;
+                const Real step = std::min(sweep.initial_step, sweep.max_step);
+                spdlog::info("Running transient analysis: {} to {} s (step: {} s)",
+                             sweep.start_time, sweep.end_time, step);
+                solvers::TransientSolver solver(*circuit, plot_config ? *plot_config : config);
+                auto result = solver.solve(sweep.start_time, sweep.end_time, step);
+                if (result.status != ConvergenceStatus::SUCCESS) {
                     spdlog::error("Transient analysis failed");
-                    return kExitAnalysisFailed;
+                    return false;
                 }
-            }
+                spdlog::info("Transient analysis completed: {} timepoints",
+                             result.timepoints.size());
+                spdlog::info("Total iterations: {}", result.stats.total_iterations);
+
+                print_transient_table(signals, *circuit, result);
+
+                print_measures("Transient",
+                               measure::transient_measures(measures, *circuit, result, measure_names));
+
+                // WAV uses the complete result. The other formats share one selection.
+                std::optional<solvers::TransientResult> filtered;
+                if (((last && output_file) || raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+                    filtered.emplace(last && wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
+                }
+                const auto& file_result = filtered ? *filtered : result;
+
+                // Write SSF output if requested
+                if (last && output_file) {
+                    spdlog::info("Writing transient results to SSF: {}", *output_file);
+                    output::SSFWriter writer(*output_file);
+                    writer.write_transient_analysis(file_result, saved.node_names(), saved.branch_names());
+                    spdlog::info("SSF file written successfully");
+                }
+
+                if (raw_output_file) {
+                    output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
+                    raw_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
+                    raw_append_mode = true;
+                }
+
+                if (raw_binary_output_file) {
+                    output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
+                    raw_binary_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
+                    raw_binary_append_mode = true;
+                }
+
+                if (last && wav_output_file) {
+                    output::WavWriter wav_writer(*wav_output_file, wav_sample_rate, wav_bits_per_sample);
+                    wav_writer.write_transient(node_names, result);
+                }
+                return true;
+            };
+            if (!run_waveform_sweeps(config.transient, control_sweeps.tran, config.output.print_tran_signals,
+                                     config.measures, run_tran)) return kExitAnalysisFailed;
         }
 
         if (config.ac_requested) {
@@ -702,7 +704,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 }
                 return true;
             };
-            if (!run_waveform_sweeps(config.ac, config.control_ac_sweeps, config.output.print_ac_signals,
+            if (!run_waveform_sweeps(config.ac, control_sweeps.ac, config.output.print_ac_signals,
                                      config.measures, run_ac)) return kExitAnalysisFailed;
         }
 
@@ -963,6 +965,9 @@ int main(int argc, char* argv[]) {
             }
             auto& circuit = parse_result.circuit;
             auto& config = parse_result.config;
+            // Keep the plot list outside the numerical configuration copied
+            // for each temperature and solver.
+            const auto control_sweeps = std::move(config.control_sweeps);
 
             // If .TEMP is specified, use the first temperature as the base temperature
             bool has_temp_sweep = config.temp_sweep.enabled && !config.temp_sweep.temperatures.empty();
@@ -1042,7 +1047,7 @@ int main(int argc, char* argv[]) {
                 const OutputFiles files{with_suffix(output_file, suffix), ac_csv, raw_output_file,
                                         raw_binary_output_file, with_suffix(wav_output_file, suffix),
                                         wav_sample_rate, wav_bits_per_sample};
-                const int code = run_analyses(*circuit, run_config, files, raw_append_mode,
+                const int code = run_analyses(*circuit, run_config, control_sweeps, files, raw_append_mode,
                                               raw_binary_append_mode);
                 if (code != 0) {
                     return code;

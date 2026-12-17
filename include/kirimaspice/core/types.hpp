@@ -904,7 +904,11 @@ struct SimulationConfig {
         Real input_magnitude = 1.0;             ///< AC input magnitude (V or A)
         Real input_phase = 0.0;                 ///< AC input phase [degrees]
     } ac;
-    std::vector<ControlWaveformSweep<AC>> control_ac_sweeps;
+    struct ControlSweeps {
+        std::vector<ControlWaveformSweep<DCSweepConfig>> dc;
+        std::vector<ControlWaveformSweep<Transient>> tran;
+        std::vector<ControlWaveformSweep<AC>> ac;
+    } control_sweeps;
 
     // Measure statements
     std::vector<MeasureConfig> measures;  ///< .measure statements to evaluate after simulation
