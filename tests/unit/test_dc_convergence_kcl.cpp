@@ -20,6 +20,9 @@
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
+#include "kirimaspice/devices/current_source.hpp"
+#include "kirimaspice/devices/voltage_source.hpp"
+#include "../../src/solvers/kcl_residual.hpp"
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
@@ -191,5 +194,38 @@ TEST(KirchhoffCurrentLaw, SemiconductorTerminalCurrentsHaveMatrixRows) {
                 }
             }
         }
+    }
+}
+
+// A branch residual and current sources on either side of an empty block
+// of node equations must all contribute to the same convergence check.
+TEST(KirchhoffCurrentLaw, ChecksIndependentCurrentSourcesAtTheirTerminals) {
+    constexpr NodeId high = 131;
+    const DenseVector x(high + 1, 0.0);
+    for (NodeId low : {NODE_GND, NodeId{2}, high}) {
+        devices::CurrentSource source(0, "I1", low, high, 2e-3);
+        ASSERT_EQ(source.rhs_only_nodes().size(), 2u);
+        KclResidual check(x, high, 1);
+        check.add_device(source, [&](MNASystem& mna) { source.stamp_dc_linear(mna, x); });
+        EXPECT_EQ(check.holds(0, 1e-12, 1e-6), low == high);
+        source.set_dc_value(-2e-3);
+        check.add_device(source, [&](MNASystem& mna) {
+            source.stamp_transient(mna, x, 1e-6, IntegrationMethod::BACKWARD_EULER);
+        });
+        EXPECT_TRUE(check.holds(0, 1e-12, 1e-6));
+        check.add([](MNASystem& mna) { mna.b.back() = 1e-3; });
+        EXPECT_FALSE(check.holds(0, 1e-12, 1e-6));
+    }
+}
+
+TEST(KirchhoffCurrentLaw, VoltageSourceBranchIsCheckedWithBothPinsGrounded) {
+    const DenseVector x(2, 0.0);
+    for (NodeId n : {NODE_GND, NodeId{1}}) {
+        devices::VoltageSource source(0, "V1", n, NODE_GND, 1.0);
+        source.set_branch_id(0);
+        EXPECT_EQ(source.rhs_rows_covered_by_matrix(), n != NODE_GND);
+        KclResidual check(x, 1, 1);
+        check.add_device(source, [&](MNASystem& mna) { source.stamp_dc_linear(mna, x); });
+        EXPECT_FALSE(check.holds(0, 1e-12, 1e-6));
     }
 }

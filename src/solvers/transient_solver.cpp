@@ -642,9 +642,9 @@ bool TransientSolver::check_convergence(const DenseVector& x_new,
     const TR_BDF2_Coefficients* tr_bdf2 = context.tr_bdf2 ? &*context.tr_bdf2 : nullptr;
     KclResidual residual(x_new, mna_.num_nodes, mna_.num_branches);
     for (const auto& device : circuit_.get_devices()) {
-        residual.add([&](MNASystem& mna) {
+        residual.add_device(*device, [&](MNASystem& mna) {
             device->stamp_transient(mna, x_new, context.timestep, context.method, bdf, tr_bdf2);
-        }, device->rhs_rows_covered_by_matrix());
+        });
     }
     if (!residual.holds(tran_config.reltol, tran_config.abstol, tran_config.vntol)) return false;
     return !any_device_limited(circuit_);

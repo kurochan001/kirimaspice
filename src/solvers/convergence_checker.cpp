@@ -44,7 +44,7 @@ void KclResidual::finish_row(std::size_t row) {
     touched_[row] = 0;
 }
 
-void KclResidual::accumulate(bool rhs_rows_covered_by_matrix) {
+void KclResidual::accumulate(bool rhs_rows_covered_by_matrix, std::span<const NodeId> rhs_nodes) {
     const auto n = sum_.size();
     const auto& G = scratch_.G;
     rows_.clear();
@@ -63,7 +63,18 @@ void KclResidual::accumulate(bool rhs_rows_covered_by_matrix) {
     for (const auto row : rows_) finish_row(row);
     if (rhs_rows_covered_by_matrix) return;
 
-    // A current source can write only b. Skip entire blocks of positive
+    if (!rhs_nodes.empty()) {
+        // Matrix rows have already been consumed and cleared. Ground has
+        // no equation; repeated terminal nodes contribute only once.
+        for (const auto node : rhs_nodes) {
+            if (node == NODE_GND) continue;
+            const auto row = node - 1;
+            if (row < n && scratch_.b[row] != 0.0) finish_row(row);
+        }
+        return;
+    }
+
+    // Other devices can write only b. Skip entire blocks of positive
     // zeros; every other bit pattern is checked with the usual numeric test.
     static constexpr std::array<Real, 64> zero{};
     for (std::size_t begin = 0; begin < n; begin += zero.size()) {

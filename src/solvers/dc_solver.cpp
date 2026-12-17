@@ -241,14 +241,14 @@ bool DCSolver::check_convergence(const DenseVector& x_new, const DenseVector& x_
     // stamps it), the held nodes and the extra gmin
     KclResidual residual(x_new, mna_.num_nodes, mna_.num_branches);
     for (const auto& device : circuit_.get_devices()) {
-        residual.add([&](MNASystem& mna) {
+        residual.add_device(*device, [&](MNASystem& mna) {
             if (device->is_linear()) {
                 device->stamp_dc_linear(mna, x_new);
             } else {
                 device->stamp_gmin(mna, x_new);
                 device->stamp_dc_nonlinear(mna, x_new);
             }
-        }, device->rhs_rows_covered_by_matrix());
+        });
     }
     for (const auto& [row, voltage] : held_nodes_) {
         residual.add([&](MNASystem& mna) {

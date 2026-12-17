@@ -3,8 +3,10 @@
 
 // include/kirimaspice/devices/device.hpp
 #pragma once
+
 #include <functional>
 #include <limits>
+#include <span>
 #include <tuple>
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
@@ -166,8 +168,12 @@ public:
 
     /// True if every RHS row written by the DC (including gmin) and transient
     /// stamps also has a matrix entry in that stamp. KCL already visits these
-    /// rows. Models that can write an RHS-only row require the full check.
+    /// rows. Other devices may identify RHS-only terminals below.
     virtual bool rhs_rows_covered_by_matrix() const { return false; }
+
+    /// Possible RHS-only node rows, in circuit node numbering. Empty means
+    /// the device makes no guarantee about rows outside its matrix stamp.
+    virtual std::span<const NodeId> rhs_only_nodes() const { return {}; }
 
     /// Is device linear? (R, C, L, independent sources are true)
     virtual bool is_linear() const = 0;

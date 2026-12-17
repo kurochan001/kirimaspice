@@ -53,6 +53,7 @@ public:
     /// Apply this source's orientation to a phasor on the AC right-hand side.
     void stamp_ac_excitation(ComplexMNASystem& sys, Complex phasor) const;
 
+    bool rhs_rows_covered_by_matrix() const override { return np() != NODE_GND || nn() != NODE_GND; }
     bool is_linear() const override { return true; }
     bool is_dynamic() const override { return false; }
 

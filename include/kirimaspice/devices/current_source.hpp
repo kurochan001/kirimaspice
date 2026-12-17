@@ -50,6 +50,7 @@ public:
     /// Apply this source's orientation to a phasor on the AC right-hand side.
     void stamp_ac_excitation(ComplexMNASystem& sys, Complex phasor) const;
 
+    std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
     bool is_linear() const override { return true; }
     bool is_dynamic() const override { return false; }
 
