@@ -2062,6 +2062,41 @@ class CliAnalyses(unittest.TestCase):
         self.assertIn(".MEASURE TRAN x is not evaluated: the netlist has no transient analysis", result.stderr)
         self.assertNotIn("Measurements for Transient Analysis", result.stdout)
 
+    def test_control_analysis_expands_scalars_in_measure_arguments(self):
+        # ngspice-47 updates a pre-analysis scalar across plots. A scalar
+        # created on one DC plot is unavailable after AC starts another.
+        result, _ = self.run_deck(
+            "Control scalar scope\nVin in 0 1 AC 1\nR1 in out 1k\nR2 out 0 3k\n.control\n"
+            "let Freq=125\ndc Vin 0 1 .25\nlet Freq=2k\nlet sample=.5\n"
+            "meas dc half find v(out) at=$&sample\n"
+            "ac lin 1 $&FREQ $&freq\nprint vr(out)\n"
+            "noise v(out) Vin lin 1 $&sample $&sample\n"
+            "noise v(out) Vin lin 1 $&freq $&freq\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^half = 0\.375$")
+        self.assertEqual(self.table(result.stdout, "AC Analysis Table")[1], [[2000, 0.75]])
+        self.assertIn("$&sample", result.stdout + result.stderr)
+        self.assertEqual(len(re.findall(r"(?m)^2000\t[\d.eE+-]+\t[\d.eE+-]+$", result.stdout)), 1)
+
+    def test_control_noise_uses_distinct_foreach_and_let_values(self):
+        # ngspice-47. A shell loop word and a let scalar can share a name.
+        result, _ = self.run_deck(
+            "Per-request scalar substitution\nVin in 0 0 AC 1\nR1 in out 330\n"
+            "R2 out 0 820\nC1 out 0 150n\n.options temp=27\n.control\n"
+            "let f=2100\nforeach f 375 7.9k\nif 0\nnoise v(out) Vin lin 1 $absent $absent\n"
+            "else\nnoise v(out) Vin lin 1 $f $f\nnoise v(out) Vin lin 1 $&f $&f\nend\nend\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = [list(map(float, row)) for row in
+                re.findall(r"^([\d.eE+-]+)\t([\d.eE+-]+)\t([\d.eE+-]+)\s*$", result.stdout, re.M)]
+        self.assertEqual([row[0] for row in rows], [375, 2100, 7900, 2100])
+        req = 330 * 820 / (330 + 820)
+        density = math.sqrt(4 * 1.380649e-23 * 300.15 * req)
+        for freq, output, referred in rows:
+            out_ref = density / math.hypot(1, 2 * math.pi * freq * req * 150e-9)
+            in_ref = density * (330 + 820) / 820
+            self.assertAlmostEqual(output, out_ref, delta=out_ref * 6e-6)
+            self.assertAlmostEqual(referred, in_ref, delta=in_ref * 6e-6)
+
     def test_control_noise_runs_each_selected_request(self):
         # ngspice-47 RC bridge. Each input source sets its own input-referred
         # gain; the first output is differential. The repeat executes twice.

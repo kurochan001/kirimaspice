@@ -922,6 +922,65 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
 static void parse_pz_directive(const std::vector<std::string>& tokens, ParseState& state);
 static void parse_tf_directive(const std::vector<std::string>& tokens, ParseState& state);
 
+// ngspice-47 keeps foreach words ($name) separate from let scalars ($&name).
+// Scalars first assigned before an analysis belong to the constant plot. A
+// scalar first assigned on an analysis plot lasts until the next analysis.
+struct ControlBindings {
+    std::map<std::string, std::string> words;
+    std::map<std::string, Real> constants;
+    std::map<std::string, Real> plot_scalars;
+    bool on_analysis_plot = false;
+    std::string last_analysis;  // Target of an unqualified print command
+
+    void assign_scalar(const std::string& name, Real value) {
+        const auto key = util::to_upper_copy(name);
+        auto& scalars = !on_analysis_plot || constants.count(key) ? constants : plot_scalars;
+        scalars[key] = value;
+    }
+
+    void begin_plot() {
+        on_analysis_plot = true;
+        plot_scalars.clear();
+    }
+
+    // Expand each selected request at the point where the loop reaches it.
+    // Keep the original foreach spelling, including SPICE scale suffixes.
+    bool expand(std::string& argument) const {
+        size_t pos = 0;
+        while ((pos = argument.find('$', pos)) != std::string::npos) {
+            const bool scalar = argument.compare(pos, 2, "$&") == 0;
+            const size_t start = pos + (scalar ? 2 : 1);
+            size_t end = start;
+            while (end < argument.size()) {
+                const auto c = static_cast<unsigned char>(argument[end]);
+                if (!std::isalnum(c) && c != '_' && c != '.') break;
+                ++end;
+            }
+            if (end == start) {
+                pos = start;
+                continue;
+            }
+            const auto key = util::to_upper_copy(argument.substr(start, end - start));
+            std::optional<std::string> value;
+            if (scalar) {
+                const auto& scalars = constants.count(key) ? constants : plot_scalars;
+                const auto it = scalars.find(key);
+                if (it != scalars.end()) value = fmt::format("{}", it->second);
+            } else {
+                const auto it = words.find(key);
+                if (it != words.end()) value = it->second;
+            }
+            if (!value) {
+                spdlog::error("No such control variable: {}", argument.substr(pos, end - pos));
+                return false;
+            }
+            argument.replace(pos, end - pos, *value);
+            pos += value->size();
+        }
+        return true;
+    }
+};
+
 // Read selected commands at every nesting depth with the same analysis and variable state.
 // The result is the number of enclosing loops still to leave.
 static size_t execute_commands_range(
@@ -930,7 +989,7 @@ static size_t execute_commands_range(
     parser::ExpressionEvaluator& evaluator,
     SimulationConfig& config,
     std::map<std::string, Real>& variables,
-    std::string& last_analysis,
+    ControlBindings& bindings,
     circuit::CircuitGraph& circuit)
 {
     auto execute_loop_body = [&](size_t opener, size_t end) {
@@ -938,7 +997,18 @@ static size_t execute_commands_range(
             evaluator.set_variable(name, value);
         }
         return execute_commands_range(commands, opener + 1, end, depth + 1, evaluator,
-                                      config, variables, last_analysis, circuit);
+                                      config, variables, bindings, circuit);
+    };
+
+    auto request_analysis = [&](const std::string& directive, const ControlCommand& cmd,
+                                const char* print_target = nullptr) {
+        auto args = cmd.args;
+        for (auto& arg : args) {
+            if (!bindings.expand(arg)) return;
+        }
+        run_control_analysis(directive, args, evaluator, config, circuit);
+        if (directive != ".MEAS") bindings.begin_plot();
+        if (print_target) bindings.last_analysis = print_target;
     };
 
     for (size_t i = start; i < limit; ++i) {
@@ -1010,6 +1080,7 @@ static size_t execute_commands_range(
                     try {
                         Real value = evaluator.evaluate(expression);
                         variables[var_name] = value;
+                        bindings.assign_scalar(var_name, value);
                         evaluator.set_variable(var_name, value);
                         spdlog::info("LET: {} = {} (evaluated: {})", var_name, expression, value);
                     } catch (const std::exception& e) {
@@ -1032,7 +1103,7 @@ static size_t execute_commands_range(
                 std::string first_arg = cmd.args[0];
                 std::transform(first_arg.begin(), first_arg.end(), first_arg.begin(), ::tolower);
                 std::size_t signal_start = 0;
-                std::string analysis = last_analysis;
+                std::string analysis = bindings.last_analysis;
                 if (first_arg == "dc" || first_arg == "tran" || first_arg == "ac") {
                     analysis = first_arg;
                     signal_start = 1;
@@ -1051,44 +1122,39 @@ static size_t execute_commands_range(
             // does. The program runs each kind once, in its order (DC sweep,
             // operating point, transient, AC), not in the order of the block.
             case ControlCommandType::DC:
-                run_control_analysis(".DC", cmd.args, evaluator, config, circuit);
-                last_analysis = "dc";
+                request_analysis(".DC", cmd, "dc");
                 break;
             case ControlCommandType::AC:
-                run_control_analysis(".AC", cmd.args, evaluator, config, circuit);
-                last_analysis = "ac";
+                request_analysis(".AC", cmd, "ac");
                 break;
             case ControlCommandType::TRAN:
-                run_control_analysis(".TRAN", cmd.args, evaluator, config, circuit);
-                last_analysis = "tran";
+                request_analysis(".TRAN", cmd, "tran");
                 break;
             case ControlCommandType::OP:
                 config.op_requested = true;
-                last_analysis = "op";
+                bindings.begin_plot();
+                bindings.last_analysis = "op";
                 break;
 
             case ControlCommandType::TF:
-                run_control_analysis(".TF", cmd.args, evaluator, config, circuit);
-                last_analysis = "tf";
+                request_analysis(".TF", cmd, "tf");
                 break;
 
             case ControlCommandType::NOISE:
-                run_control_analysis(".NOISE", cmd.args, evaluator, config, circuit);
-                last_analysis = "noise";
+                request_analysis(".NOISE", cmd, "noise");
                 break;
 
             case ControlCommandType::PZ:
-                run_control_analysis(".PZ", cmd.args, evaluator, config, circuit);
-                last_analysis = "pz";
+                request_analysis(".PZ", cmd, "pz");
                 break;
 
             case ControlCommandType::SENS:
-                run_control_analysis(".SENS", cmd.args, evaluator, config, circuit);
+                request_analysis(".SENS", cmd);
                 break;
 
             case ControlCommandType::MEAS:
                 // meas <analysis> <name> <measure>: read as a .MEASURE line
-                run_control_analysis(".MEAS", cmd.args, evaluator, config, circuit);
+                request_analysis(".MEAS", cmd);
                 break;
 
             case ControlCommandType::ALTER: {
@@ -1172,6 +1238,7 @@ static size_t execute_commands_range(
                         // Try to parse value as number
                         Real value = parse_value_with_unit(value_str);
                         variables[loop_var] = value;
+                        bindings.words[util::to_upper_copy(loop_var)] = value_str;
                         evaluator.set_variable(loop_var, value);
                         spdlog::debug("  {} = {}", loop_var, value);
 
@@ -1331,10 +1398,10 @@ static void execute_control_commands(
     }
 
     spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
-    std::string last_analysis;  // Target of the next unqualified print command
+    ControlBindings bindings;
 
     execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, evaluator,
-                           config, control_block.variables, last_analysis, circuit);
+                           config, control_block.variables, bindings, circuit);
     spdlog::info(".CONTROL block execution complete");
 }
 
