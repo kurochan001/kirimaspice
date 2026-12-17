@@ -179,7 +179,8 @@ private:
     // rejected steps must restore all accepted charges and currents together.
     using Branches = std::array<Real, 5>;
     struct History {
-        std::array<device_utils::MultistepHistory, 5> branch_v;
+        // A bias-dependent overlap stores charge samples. Other branches store voltage.
+        std::array<device_utils::MultistepHistory, 5> branch_samples;
         Branches branch_i{}, branch_q{};
         std::array<device_utils::MultistepHistory, 4> intrinsic_q;
         BSIM4Terminals intrinsic_i{};

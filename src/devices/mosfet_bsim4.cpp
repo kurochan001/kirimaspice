@@ -42,6 +42,20 @@ inline void add_entry_if_valid(MNASystem& mna, int row, int col, Real value) {
     }
 }
 
+struct CapacitiveBranch {
+    Real voltage, capacitance;
+    std::optional<Real> nonlinear_charge{};
+    Real sample() const { return nonlinear_charge.value_or(voltage); }
+    Real scale() const { return nonlinear_charge ? 1.0 : capacitance; }
+    Real charge() const { return nonlinear_charge.value_or(capacitance * voltage); }
+};
+
+std::array<CapacitiveBranch, 5> capacitive_branches(const BSIM4Capacitances& c,
+                                                    Real vg, Real vd, Real vs, Real vb) {
+    return {{{vg - vs, c.cgs, c.qgs}, {vg - vd, c.cgd, c.qgd}, {vg - vb, c.cgb},
+             {vb - vd, c.cbd}, {vb - vs, c.cbs}}};
+}
+
 // theta0vb0, the DIBL factor of Vth at Vbs = 0: the short-channel factor of
 // DSUB Leff / lt0 with lt0 = factor1 sqrt(Xdep0), as the BSIM4 4.8.3 code
 // computes it (b4temp.c). Xdep0, factor1 and Leff are positive.
@@ -233,12 +247,6 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
     // BSIM4 core capacitances at this bias
     const BSIM4OperatingPoint op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
     const BSIM4Capacitances caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
-    Real cgs = caps.cgs;
-    Real cgd = caps.cgd;
-    Real cgb = caps.cgb;
-    Real cbd = caps.cbd;
-    Real cbs = caps.cbs;
-
     const int nd_idx = (drain_ == NODE_GND) ? -1 : static_cast<int>(drain_ - 1);
     const int ng_idx = (gate_ == NODE_GND) ? -1 : static_cast<int>(gate_ - 1);
     const int ns_idx = (source_ == NODE_GND) ? -1 : static_cast<int>(source_ - 1);
@@ -250,12 +258,19 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
     cap_method_ = method;
     cap_bdf_ = bdf_coef ? std::optional<BDFCoefficients>(*bdf_coef) : std::nullopt;
     cap_tr_bdf2_ = tr_bdf2_coef ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2_coef) : std::nullopt;
-    const Branches c{cgs, cgd, cgb, cbd, cbs};
+    const auto branches = capacitive_branches(caps, vg, vd, vs, vb);
     const int positive[] = {ng_idx, ng_idx, ng_idx, nb_idx, nb_idx};
     const int negative[] = {ns_idx, nd_idx, nb_idx, nd_idx, ns_idx};
     const auto& h = history_;
-    for (size_t k = 0; k < c.size(); ++k) {
-        const auto cc = h.branch_v[k].companion(method, c[k], timestep, h.branch_i[k], bdf_coef, tr_bdf2_coef);
+    for (std::size_t k = 0; k < branches.size(); ++k) {
+        const auto& branch = branches[k];
+        auto cc = h.branch_samples[k].companion(method, branch.scale(), timestep, h.branch_i[k],
+                                                 bdf_coef, tr_bdf2_coef);
+        if (branch.nonlinear_charge) {
+            // Linearize the integrated charge at the current Newton voltage.
+            cc.i_eq += cc.g * (*branch.nonlinear_charge - branch.capacitance * branch.voltage);
+            cc.g *= branch.capacitance;
+        }
         device_utils::stamp_capacitor_companion(mna, positive[k], negative[k], cc.g, cc.i_eq, 1.0);
     }
 
@@ -438,10 +453,9 @@ void MOSFET_BSIM4<P>::accept_solution(const DenseVector& node_voltages) {
     Real vs = (source_ != NODE_GND) ? node_voltages[source_] : 0.0;
     Real vb = (bulk_ != NODE_GND) ? node_voltages[bulk_] : 0.0;
 
-    const Branches v{vg - vs, vg - vd, vg - vb, vb - vd, vb - vs};
     const auto op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
     const auto caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
-    const Branches c{caps.cgs, caps.cgd, caps.cgb, caps.cbd, caps.cbs};
+    const auto branches = capacitive_branches(caps, vg, vd, vs, vb);
     auto& h = history_;
     const auto* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
     const auto* bdf = cap_bdf_ ? &*cap_bdf_ : nullptr;
@@ -453,9 +467,10 @@ void MOSFET_BSIM4<P>::accept_solution(const DenseVector& node_voltages) {
             current = 0.0;
         }
     };
-    for (size_t k = 0; k < c.size(); ++k) {
-        accept(h.branch_v[k], h.branch_i[k], v[k], c[k]);
-        h.branch_q[k] = c[k] * v[k];
+    for (std::size_t k = 0; k < branches.size(); ++k) {
+        const auto& branch = branches[k];
+        accept(h.branch_samples[k], h.branch_i[k], branch.sample(), branch.scale());
+        h.branch_q[k] = branch.charge();
     }
 
     if (params_.uses_terminal_charges()) {
@@ -493,39 +508,20 @@ Real MOSFET_BSIM4<P>::get_physical_lte(Real chgtol, const DenseVector& node_volt
     const auto& start = cap_dt_ > 0 && cap_tr_bdf2_ && cap_tr_bdf2_->stage == 2
                             ? saved_history_ : history_;
 
-    Real vgs = vg - vs;
-    Real vgd = vg - vd;
-    Real vgb = vg - vb;
-    Real vbs = vb - vs;
-    Real vbd = vb - vd;
-
     const BSIM4OperatingPoint op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
     const BSIM4Capacitances caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
 
     Real total_lte_sq = 0.0;
 
-    auto compute_lte = [&](Real cap, Real v_now, Real q_prev) -> Real {
-        if (cap <= 0.0) return 0.0;
-        Real q_now = cap * v_now;
-        Real delta_q = std::abs(q_now - q_prev);
-        Real q_scale = std::max(std::abs(q_prev), std::abs(q_now));
-        return delta_q / (chgtol + q_scale);
-    };
-
-    Real lte_gs = compute_lte(caps.cgs, vgs, start.branch_q[0]);
-    total_lte_sq += lte_gs * lte_gs;
-
-    Real lte_gd = compute_lte(caps.cgd, vgd, start.branch_q[1]);
-    total_lte_sq += lte_gd * lte_gd;
-
-    Real lte_gb = compute_lte(caps.cgb, vgb, start.branch_q[2]);
-    total_lte_sq += lte_gb * lte_gb;
-
-    Real lte_bd = compute_lte(caps.cbd, vbd, start.branch_q[3]);
-    total_lte_sq += lte_bd * lte_bd;
-
-    Real lte_bs = compute_lte(caps.cbs, vbs, start.branch_q[4]);
-    total_lte_sq += lte_bs * lte_bs;
+    const auto branches = capacitive_branches(caps, vg, vd, vs, vb);
+    for (std::size_t k = 0; k < branches.size(); ++k) {
+        const auto& branch = branches[k];
+        if (branch.capacitance <= 0.0 && !branch.nonlinear_charge) continue;
+        const Real prev = start.branch_q[k];
+        const Real q = branch.charge();
+        const Real error = (q - prev) / (chgtol + std::max(std::abs(prev), std::abs(q)));
+        total_lte_sq += error * error;
+    }
 
     if (params_.uses_terminal_charges()) {
         const auto q = core_.intrinsic_charges({vg, vd, vs, vb}, temperature_, theta0vb0_);

@@ -358,7 +358,7 @@ struct BSIM4Params {
     Real cgsl = 0.0;        ///< New gate-source overlap capacitance [F/m]
     Real cgdl = 0.0;        ///< New gate-drain overlap capacitance [F/m]
     Real ckappas = 0.6;     ///< S/D to channel coupling coefficient
-    Real ckappad = 0.6;     ///< S/D to channel coupling coefficient
+    Real ckappad = std::numeric_limits<Real>::quiet_NaN(); ///< Defaults to CKAPPAS
     Real cf = std::numeric_limits<Real>::quiet_NaN(); ///< Outer fringe [F/m], derived from TOXE if omitted
     Real xpart = 0.0;       ///< Drain charge partition selector (negative disables intrinsic charge)
     int cvchargemod = 0;    ///< Effective gate overdrive selector for C-V

@@ -291,3 +291,32 @@ TEST(BSIM4Transient, CapmodZeroPhysicalChargesAndZeroBodyBiasSlope) {
         EXPECT_NEAR(dq[0][3] * 1e15, cgb, 4e-6);
     }
 }
+
+// XPART disables only the intrinsic charges. The physical gate overlaps
+// remain reciprocal for both polarities. ngspice-47, XPART=-1, 1 MHz.
+TEST(BSIM4Transient, LddOverlapChargeAndSlopeOnPhysicalTerminals) {
+    for (bool pmos : {false, true}) {
+        const Real sign = pmos ? -1.0 : 1.0;
+        auto p = devices::bsim4_params_from_model({
+            {"xpart", -1.0}, {"capmod", 2.0}, {"cf", 0.0}, {"cgso", 0.0}, {"cgdo", 0.0},
+            {"cgbo", 0.0}, {"cgsl", .9e-9}, {"cgdl", 1.5e-9}, {"ckappas", .35}, {"ckappad", .8},
+            {"toxe", 3e-9}, {"vth0", sign * .5}, {"dwc", 10e-9}}, "m");
+        p.w = 1.2e-6;
+        p.l = .18e-6;
+        p.nf = 3;
+        p.m = 2;
+        p.mult_q = .75;
+        devices::BSIM4Core core(p, pmos);
+        auto at = [&](Real vg) {
+            return core.compute_capacitances(vg, sign * .7, 0, -sign * .15, sign * .5, p.tnom);
+        };
+        const Real vg = sign * .35;
+        constexpr Real step = 1e-5;
+        const auto caps = at(vg), plus = at(vg + step), minus = at(vg - step);
+        ASSERT_TRUE(plus.qgs && plus.qgd && minus.qgs && minus.qgd);
+        EXPECT_NEAR(caps.cgs * 1e15, 1.5079996123, 1e-9);
+        EXPECT_NEAR(caps.cgd * 1e15, 1.6310242039, 1e-9);
+        EXPECT_NEAR((*plus.qgs - *minus.qgs) / (2 * step), caps.cgs, 1e-8 * caps.cgs);
+        EXPECT_NEAR((*plus.qgd - *minus.qgd) / (2 * step), caps.cgd, 1e-8 * caps.cgd);
+    }
+}

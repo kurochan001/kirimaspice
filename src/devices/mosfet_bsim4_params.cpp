@@ -689,6 +689,10 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "cgso") bsim4_params.cgso = value;
         else if (key == "cgdo") bsim4_params.cgdo = value;
         else if (key == "cgbo") bsim4_params.cgbo = value;
+        else if (key == "cgsl") bsim4_params.cgsl = value;
+        else if (key == "cgdl") bsim4_params.cgdl = value;
+        else if (key == "ckappas") bsim4_params.ckappas = value;
+        else if (key == "ckappad") bsim4_params.ckappad = value;
         else if (key == "cf") bsim4_params.cf = value;
         // Geometry Scaling
         else if (key == "lint") bsim4_params.lint = value;

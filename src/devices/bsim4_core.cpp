@@ -147,6 +147,9 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
         return params_.dlc > 0.0 ? std::max(params_.dlc * coxe - ldd, 0.0)
                                  : 0.6 * params_.xj * coxe;
     };
+    if (std::isnan(params_.ckappad)) params_.ckappad = params_.ckappas;
+    params_.ckappas = std::max(0.02, params_.ckappas);
+    params_.ckappad = std::max(0.02, params_.ckappad);
     params_.cgso = overlap(params_.cgso, params_.cgsl);
     params_.cgdo = overlap(params_.cgdo, params_.cgdl);
     if (std::isnan(params_.cgbo)) params_.cgbo = 2.0 * params_.cv_width_reduction() * coxe;
@@ -566,6 +569,26 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     caps.cgb = m * cgb;
     caps.cbd = m * cbd;
     caps.cbs = m * cbs;
+    if (m != 0.0 && (params_.capmod == 1 || params_.capmod == 2)) {
+        // BSIM4 7.87–7.90. Work in polarity-normalized physical Vgs/Vgd.
+        // AC needs dQ/dV and transient needs Q including the linear overlap.
+        auto add_ldd = [&](Real voltage, Real per_width, Real kappa, Real& cap,
+                           std::optional<Real>& charge) {
+            if (per_width == 0.0) return;
+            const Real x = polarity_ * voltage;
+            constexpr Real delta = 0.02;
+            const Real u = x + delta;
+            const Real radius = std::hypot(u, 2.0 * std::sqrt(delta));
+            const Real z = u > 0.0 ? -2.0 * delta / (u + radius) : (u - radius) / 2.0;
+            const Real root = std::sqrt(1.0 - 4.0 * z / kappa);
+            const Real dz = 0.5 * (1.0 - u / radius);
+            const Real scale = m * width_cv * per_width;
+            charge = cap * voltage + polarity_ * scale * ((x - z) + 2.0 * z / (1.0 + root));
+            cap += scale * (1.0 - dz * (1.0 - 1.0 / root));
+        };
+        add_ldd(vg - vs, params_.cgsl, params_.ckappas, caps.cgs, caps.qgs);
+        add_ldd(vg - vd, params_.cgdl, params_.ckappad, caps.cgd, caps.qgd);
+    }
     return caps;
 }
 

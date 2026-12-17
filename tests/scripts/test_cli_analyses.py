@@ -696,6 +696,47 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_ldd_overlap_capacitance_at_bias(self):
+        # ngspice-47, signed capacitance in fF under a unit gate excitation.
+        for sign, vg, vd, vb, cap, extra, reference in (
+                (1, .35, .7, -.15, 2, "CKAPPAS=.35 CKAPPAD=.8",
+                 (2.558004921, -1.144581728, -1.058250345, -.355172848)),
+                (-1, -.7, .6, -.15, 1, "CKAPPAS=.35",
+                 (2.967779833, -.468634255, -.385810311, -2.113335268)),
+                (1, 0, 0, 0, 2, "CKAPPAS=.01 CKAPPAD=.015",
+                 (2.314750201, -1.123421528, -.674052917, -.517275756))):
+            with self.subTest(sign=sign, cap=cap, extra=extra):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 bias-dependent overlaps\nVg g 0 {sign*vg} AC 1\n"
+                    f"Vd d 0 {sign*vd}\nVs s 0 0\nVb b 0 {sign*vb}\nM1 d g s b ch W=1.2u L=.18u\n"
+                    f".model ch {kind} LEVEL=14 TOXE=3n VTH0={sign*.5} U0=.067 CF=0 CAPMOD={cap} "
+                    f"CGSO=0 CGDO=0 CGBO=0 CGSL=.9n CGDL=1.5n {extra}\n"
+                    ".ac lin 1 1meg 1meg\n.print ac ii(Vg) ii(Vd) ii(Vs) ii(Vb)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                for current, expected in zip(rows[0][1:], reference, strict=True):
+                    self.assertAlmostEqual(-current * 1e15 / (2 * math.pi * 1e6), expected, delta=2e-5)
+
+    def test_bsim4_ldd_overlaps_charge_the_gate_through_a_resistor(self):
+        # ngspice-47 at 0.5 ps maximum step, charging both LDD overlaps.
+        for method in ("trap", "bdf2", "tr-bdf2"):
+            with self.subTest(method=method):
+                result, _ = self.run_deck(
+                    "BSIM4 LDD overlap charge\n"
+                    "Vin in 0 PWL(0 -.4 .2n -.4 .8n 1.1 1.6n 1.1 2.2n -.4 2.6n -.4)\n"
+                    "Rg in g 80k\nVd d 0 .7\nVb b 0 -.2\nM1 d g 0 b ch W=2u L=.18u\n"
+                    ".model ch NMOS LEVEL=14 TOXE=3n VTH0=.5 U0=.067 CAPMOD=2 CF=0 CGSO=.15n "
+                    "CGDO=.3n CGBO=.1n CKAPPAS=.35 CKAPPAD=.8 CGSL=3n CGDL=1n\n"
+                    f".options METHOD={method} RELTOL=1e-8 VNTOL=1e-12 ABSTOL=1e-15\n"
+                    ".tran .5p 2.6n 0 .5p\n.meas tran rising find v(g) at=.9n\n"
+                    ".meas tran falling find v(g) at=2.35n\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for label, expected in (("rising", .299642), ("falling", .322416)):
+                    sample = re.search(rf"^{label}\s*=\s*(\S+)", result.stdout, re.MULTILINE)
+                    self.assertIsNotNone(sample, result.stdout)
+                    self.assertAlmostEqual(float(sample[1]), expected, delta=1e-4)
+
     def test_bsim4_gate_overlap_defaults_and_cv_dimensions(self):
         # ngspice-47, a unit gate excitation at 1 MHz. The four terminal
         # capacitances are signed derivatives of terminal charge in fF.

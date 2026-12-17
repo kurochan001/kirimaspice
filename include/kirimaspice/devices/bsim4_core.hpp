@@ -24,6 +24,7 @@
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include <array>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace kirimaspice::devices {
@@ -51,6 +52,8 @@ struct BSIM4Capacitances {
     Real cgb = 0.0;
     Real cbd = 0.0;
     Real cbs = 0.0;
+    // Total gate-side branch charge [C] when the overlap depends on bias.
+    std::optional<Real> qgs, qgd;
 };
 
 struct BSIM4BiasState {
