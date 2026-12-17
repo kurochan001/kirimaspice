@@ -5512,7 +5512,7 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
         spdlog::warn("BJT model {}: FC limited to {}", type_or_model, devices::kBjtMaxFc);
     }
     warn_negative_series_resistances(state, "BJT model " + type_or_model,
-                                     {{"RE", params.re}, {"RC", params.rc}});
+                                     {{"RB", params.rb}, {"RBM", params.rbm}, {"RE", params.re}, {"RC", params.rc}});
     state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params);
     spdlog::debug("Added BJT_{}: {} C={} B={} E={} Is={:.3e}A BF={:.1f} VAF={:.3g} IKF={:.3g}",
                   pnp ? "PNP" : "NPN", dev_name, collector, base, emitter, params.is,

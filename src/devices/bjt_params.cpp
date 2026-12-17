@@ -16,7 +16,10 @@ bool set_bjt_parameter(BJTParams& p, const std::string& key, Real value) {
     else if (key == "ikf" || key == "ik") p.ikf = value;
     else if (key == "ikr") p.ikr = value;
     else if (key == "rb") p.rb = value;
-    else if (key == "rbm") p.rbm = value;
+    else if (key == "rbm") {
+        p.rbm = value;
+        p.rbm_given = true;
+    }
     else if (key == "irb") p.irb = value;
     else if (key == "re") p.re = value;
     else if (key == "rc") p.rc = value;

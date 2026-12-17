@@ -71,6 +71,17 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId bas
 }
 
 template <BJTPolarity Pol>
+BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId intrinsic_base,
+              NodeId emitter, const BJTParams& p, std::optional<NodeId> base_contact)
+    : BJT(id, name, collector, intrinsic_base, emitter, p.is, p.beta_f, p.nf, p.isc, p.beta_r,
+          p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
+          p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
+          p.eg, p.tnom, p.fc) {
+    if (p.rbm_given && p.rbm >= 0.0) rbm_ = p.rbm;
+    if (base_contact && rb_ > 0.0 && *base_contact != intrinsic_base) nodes_.push_back(*base_contact);
+}
+
+template <BJTPolarity Pol>
 void BJT<Pol>::set_temperature(Real temp_kelvin) {
     if (temp_kelvin <= 0.0) {
         throw std::runtime_error("Temperature must be positive: " + name_);
@@ -159,14 +170,21 @@ typename BJT<Pol>::Derivatives BJT<Pol>::derivatives(Real vbe, Real vbc) const {
 
 template <BJTPolarity Pol>
 Real BJT<Pol>::get_base_resistance(Real vbe, Real vbc) const {
+    return base_resistance(currents(vbe, vbc));
+}
+
+template <BJTPolarity Pol>
+Real BJT<Pol>::base_resistance(const Currents& c) const {
     if (rb_ <= 0.0) {
         return 0.0;
     }
-    const Currents c = currents(vbe, vbc);
+    if (rb_ == rbm_) return rb_;
     if (irb_ <= 0.0) {
         return rbm_ + (rb_ - rbm_) / c.qb;
     }
-    const Real ratio = std::abs(c.ib) / irb_;
+    // Crowding follows forward base current. At reverse bias ngspice-47
+    // gives the zero-current resistance even when |Ib| is comparable to IRB.
+    const Real ratio = std::max(c.ib, 0.0) / irb_;
     // Rationalize sqrt(1 + a) - 1: it loses all digits as Ib approaches 0.
     const Real z = 6.0 * std::sqrt(ratio) / (1.0 + std::sqrt(1.0 + 144.0 / (M_PI * M_PI) * ratio));
     if (z < 1e-4) {
@@ -175,6 +193,13 @@ Real BJT<Pol>::get_base_resistance(Real vbe, Real vbc) const {
     }
     const Real tz = std::tan(z);
     return rbm_ + 3.0 * (rb_ - rbm_) * (tz - z) / (z * tz * tz);
+}
+
+template <BJTPolarity Pol>
+Real BJT<Pol>::base_contact_conductance(const Currents& c) const {
+    // ngspice-47 uses the resistance at the intrinsic junction bias for
+    // both the contact's DC drop and the small-signal conductance gx.
+    return 1.0 / base_resistance(c);
 }
 
 template <BJTPolarity Pol>
@@ -241,7 +266,7 @@ void BJT<Pol>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltag
     const Real ib_eq = polarity * (c.ib - d.dib_dvbe * vbe_lim - d.dib_dvbc * vbc_lim);
 
     const int nc = index_of(nodes_[0]), nb = index_of(nodes_[1]), ne = index_of(nodes_[2]);
-    stamp_jacobian(mna.G, d);
+    stamp_jacobian(mna.G, e);
     if (nc >= 0) mna.b[nc] -= ic_eq;
     if (nb >= 0) mna.b[nb] -= ib_eq;
     if (ne >= 0) mna.b[ne] += ic_eq + ib_eq;
@@ -369,6 +394,10 @@ std::vector<NoiseSource> BJT<Pol>::get_noise_sources(const DenseVector& dc_solut
     constexpr Real q = 1.602176634e-19;
     sources.push_back({name_ + "_shot_ic", nodes_[0], nodes_[2], 2.0 * q * std::abs(c.ic), true});
     sources.push_back({name_ + "_shot_ib", nodes_[1], nodes_[2], 2.0 * q * std::abs(c.ib), true});
+    if (nodes_.size() == 4) {
+        const Real thermal = core::thermal_noise_current_sq(base_contact_conductance(c), 1.0, temp_);
+        sources.push_back({name_ + "_rb_thermal", nodes_[3], base(), thermal, true});
+    }
     if (kf_ > 0.0 && frequency > 0.0) {
         sources.push_back({name_ + "_flicker", nodes_[1], nodes_[2],
                            kf_ * std::pow(std::abs(c.ib), af_) / std::pow(frequency, ff_), true});

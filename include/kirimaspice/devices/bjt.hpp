@@ -27,10 +27,10 @@ enum class BJTPolarity { NPN, PNP };
 /// flow into the collector and the base of the NPN-like device.
 ///
 /// RE and RC are resistors outside the device, which CircuitGraph::add_bjt
-/// builds between the terminals and internal nodes. Not modelled
-/// (KNOWN_ISSUES): the series resistance RB (RB, RBM and IRB are read and
-/// give get_base_resistance), the substrate junction, XTF, VTF, ITF, PTF and
-/// XCJC.
+/// builds between the terminals and internal nodes. With positive RB the
+/// graph also supplies an external base contact. The device evaluates its
+/// resistance from the intrinsic bias in DC, transient, AC, noise and PZ.
+/// The substrate junction, XTF, VTF, ITF, PTF and XCJC remain open.
 template <BJTPolarity Pol>
 class BJT : public Device {
 public:
@@ -45,6 +45,9 @@ public:
         Real cjc = 0.0, Real vjc = 0.75, Real mjc = 0.33, Real tf = 0.0, Real tr = 0.0,
         Real kf = 0.0, Real af = 1.0, Real ff = 1.0, Real xti = 3.0, Real xtb = 0.0,
         Real eg = 1.11, Real tnom = 300.15, Real fc = 0.5);
+
+    BJT(DeviceId id, const std::string& name, NodeId collector, NodeId intrinsic_base,
+        NodeId emitter, const BJTParams& params, std::optional<NodeId> base_contact = std::nullopt);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
     NodeId collector() const { return nodes_[0]; }
@@ -65,7 +68,7 @@ public:
     template<class Matrix, class StampCapacitance>
     void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
         const auto [vbe, vbc] = junction_voltages(bias, false);
-        stamp_jacobian(matrix, derivatives(vbe, vbc));
+        stamp_jacobian(matrix, evaluate(vbe, vbc));
         const auto caps = capacitances(vbe, vbc);
         stamp_c(base(), emitter(), caps.cbe);
         stamp_c(base(), collector(), caps.cbc);
@@ -150,7 +153,7 @@ public:
     Real get_feedback_conductance(Real vbe, Real vbc) const { return get_collector_conductance_vbc(vbe, vbc); }
 
     /// SPICE's base resistance: RBM + (RB - RBM) / qb, or with IRB
-    /// RBM + 3 (RB - RBM) (tan z - z) / (z tan^2 z). Not in the stamps.
+    /// RBM + 3 (RB - RBM) (tan z - z) / (z tan^2 z).
     Real get_base_resistance(Real vbe, Real vbc) const;
 
     /// The capacitances of the B-E and B-C junctions: depletion (CJE, VJE,
@@ -163,8 +166,17 @@ public:
     Real get_feedback_capacitance(Real vbe, Real vbc) const { return capacitances(vbe, vbc).cbc; }
 
 private:
+    struct Evaluation {
+        Currents currents;
+        Derivatives derivatives;
+    };
+    Evaluation evaluate(Real vbe, Real vbc) const;
+    Real base_resistance(const Currents& currents) const;
+    Real base_contact_conductance(const Currents& currents) const;
+
     template<class Matrix>
-    void stamp_jacobian(Matrix& matrix, const Derivatives& d) const {
+    void stamp_jacobian(Matrix& matrix, const Evaluation& point) const {
+        const auto& d = point.derivatives;
         const auto nc = collector(), nb = base(), ne = emitter();
         auto add = [&](NodeId row, NodeId col, Real g) {
             if (row != NODE_GND && col != NODE_GND) matrix.add_entry(row - 1, col - 1, g);
@@ -181,13 +193,15 @@ private:
         add(ne, nb, -(d.dic_dvbe + d.dic_dvbc + d.dib_dvbe + d.dib_dvbc));
         add(ne, ne, d.dic_dvbe + d.dib_dvbe);
         add(ne, nc, d.dic_dvbc + d.dib_dvbc);
+        if (nodes_.size() == 4) {
+            const auto contact = nodes_[3];
+            const Real gx = base_contact_conductance(point.currents);
+            add(nb, nb, gx);
+            add(nb, contact, -gx);
+            add(contact, nb, -gx);
+            add(contact, contact, gx);
+        }
     }
-
-    struct Evaluation {
-        Currents currents;
-        Derivatives derivatives;
-    };
-    Evaluation evaluate(Real vbe, Real vbc) const;
 
     /// The charges of the two junctions, whose derivatives are capacitances()
     struct Charges {
@@ -198,7 +212,7 @@ private:
     /// (node k at element k - 1, or at element k when ground_at_zero)
     std::array<Real, 2> junction_voltages(const DenseVector& v, bool ground_at_zero) const;
 
-    std::vector<NodeId> nodes_;  // collector, base, emitter
+    std::vector<NodeId> nodes_;  // collector, intrinsic base, emitter, optional external base
 
     // Parameters (at the present temperature; _tnom at TNOM)
     Real is_, beta_f_, nf_, isc_, beta_r_, nr_, vaf_, var_, ikf_, ikr_;

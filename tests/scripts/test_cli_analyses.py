@@ -612,6 +612,49 @@ class CliAnalyses(unittest.TestCase):
                         self.assertAlmostEqual(float(re.search(r"DC Gain: (\S+)", result.stdout)[1])
                                                / gain, 1, delta=1e-5)
 
+    def test_bipolar_base_contact_in_dc_ac_and_noise(self):
+        # ngspice-47 DC supply current, 1 MHz complex collector voltage and
+        # output noise with fixed, charge-dependent and current-dependent RB.
+        # TF=0 isolates the contact from the cross derivative of diffusion charge.
+        for sign, vb, temp, params, ib, ac, noise in (
+                (1, .72, 27, "", 1.10426424e-5, complex(-6.93661303, .53444113), 1.50399715e-8),
+                (1, .72, 27, "RBM=0", 1.09782028e-5, complex(-6.86277570, .53783802), 1.53275877e-8),
+                (-1, .72, 27, "RBM=30", 1.09859151e-5, complex(-6.87158504, .53743849), 1.52937888e-8),
+                (-1, .76, 65, "RBM=30 IRB=15u", 2.22156103e-4, complex(-37.52111843, 2.79641509), 4.95358172e-8)):
+            with self.subTest(sign=sign, temp=temp, params=params):
+                kind = "NPN" if sign == 1 else "PNP"
+                result, _ = self.run_deck(
+                    f"base spreading resistance\nVcc supply 0 {sign*5}\nRc supply out 180\n"
+                    f"Vb base 0 DC {sign*vb} AC 1\nQ1 out base 0 qm\n.model qm {kind}(IS=1e-15 BF=100 "
+                    f"VAF=35 IKF=.02 CJE=5p CJC=2p TF=0 RB=250 {params})\nCout out 0 45p\n"
+                    f".options temp={temp} reltol=1e-8\n.op\n.ac lin 1 1meg 1meg\n"
+                    ".print ac vr(out) vi(out)\n.noise v(out) Vb lin 2 1meg 2meg\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                current = re.search(r"^I\(Vb\) = (\S+)", result.stdout, re.M)
+                self.assertIsNotNone(current, result.stdout)
+                self.assertAlmostEqual(float(current[1]) / (-sign*ib), 1, delta=1e-4)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                self.assertLess(abs(complex(*rows[0][1:]) / ac - 1), 1e-4)
+                spectrum = result.stdout.split("=== Noise Analysis ===\n")[1].splitlines()[1]
+                self.assertAlmostEqual(float(spectrum.split()[1]) / noise, 1, delta=1e-4)
+
+    def test_grounded_bipolar_base_contact_matches_an_external_transient_resistor(self):
+        # A grounded base contact carries the same current as a 250 ohm
+        # resistor to ground. Step the emitter so the junction charges move.
+        result, _ = self.run_deck(
+            "common-base transient\nVcc supply 0 5\nVe e 0 PWL(0 -.64 5n -.64 7n -.72 100n -.72)\n"
+            ".subckt stage out e\nQ1 out 0 e contact\n.ends\nX1 c1 e stage\n"
+            "Q2 c2 inner e intrinsic\nRb inner 0 250\nR1 supply c1 180\nR2 supply c2 180\n"
+            "C1 c1 0 45p\nC2 c2 0 45p\n.model contact NPN(IS=1e-15 BF=100 RB=250 CJE=5p CJC=2p TF=100p)\n"
+            ".model intrinsic NPN(IS=1e-15 BF=100 CJE=5p CJC=2p TF=100p)\n.options reltol=1e-8\n"
+            ".tran .1n 60n\n.print tran v(c1) v(c2)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        _, rows = self.table(result.stdout, "Transient Analysis Results")
+        self.assertGreater(len(rows), 10)
+        self.assertGreater(abs(rows[0][1] - rows[-1][1]), .1)
+        for _, contact, explicit in rows:
+            self.assertAlmostEqual(contact, explicit, delta=1e-5)
+
     def test_bipolar_pole_zero_tracks_base_bias_for_both_polarities(self):
         # The fixed base voltage clamps the base-emitter capacitance.
         # The base-collector capacitance gives the feedforward zero. These

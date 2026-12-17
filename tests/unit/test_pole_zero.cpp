@@ -742,6 +742,19 @@ TEST(PoleZeroSolver, BjtFiniteBaseDriveIncludesBothJunctionsAndSeriesResistances
         EXPECT_LT(std::abs(frequency_response(r, hz) / expected - 1.0), 2e-5) << hz;
 }
 
+TEST(PoleZeroSolver, BjtBaseContactParticipatesInTheSmallSignalTransfer) {
+    // ngspice-47, 65 °C. The external base is driven by the named source;
+    // both the intrinsic base and collector can move at AC.
+    const auto result = pole_zero("Vcc supply 0 -5\nRc supply out 180\n"
+        "Vb base 0 DC -.76 AC 1\nQ1 out base 0 qm\n.model qm PNP(IS=1e-15 BF=100 VAF=35 "
+        "IKF=.02 CJE=5p CJC=2p TF=0 RB=250 RBM=30 IRB=15u)\nCout out 0 45p\n"
+        ".options temp=65 reltol=1e-8\n.pz out 0 Vb pz");
+    ASSERT_TRUE(result.success) << result.error_message;
+    ASSERT_EQ(result.poles.size(), 2u);
+    const Complex reference(-37.52111843, 2.79641509);
+    EXPECT_LT(std::abs(frequency_response(result, 1e6) / reference - 1.0), 1e-4);
+}
+
 TEST(PoleZeroSolver, FailedBjtBiasPreservesChargeHistoryAndLimiter) {
     NetlistParser parser;
     auto parsed = parser.parse_string(

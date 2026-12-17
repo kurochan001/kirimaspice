@@ -184,6 +184,13 @@ TYPED_TEST(BjtSharedModel, BaseResistanceIsFiniteAtZeroAndTinyCurrent) {
     }
 }
 
+TYPED_TEST(BjtSharedModel, ReverseBaseCurrentLeavesTheContactAtItsZeroBiasResistance) {
+    TypeParam q(1, "Q1", 1, 2, 0, 1e-15, 100.0, 1.0, -1.0, 1.0, 1.0,
+                0.0, 0.0, 0.0, 0.0, 250.0, 30.0, 1e-15);
+    ASSERT_LT(q.currents(-1.0, -6.0).ib, -1e-15);
+    EXPECT_DOUBLE_EQ(q.get_base_resistance(-1.0, -6.0), 250.0);
+}
+
 // Changing IS through the sensitivity API changes both transport junctions
 // when the reverse junction uses its default IS. Compare the resulting
 // currents with a device constructed with the new IS, before and after a

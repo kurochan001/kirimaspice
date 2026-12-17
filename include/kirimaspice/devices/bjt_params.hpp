@@ -41,6 +41,7 @@ struct BJTParams {
     Real kf = 0.0, af = 1.0, ff = 1.0;
     Real xti = 3.0, xtb = 0.0, eg = 1.11;
     Real tnom = 300.15;
+    bool rbm_given = false; // The default RBM is RB. A card may explicitly set RBM to zero.
 };
 
 /// Set one parameter by its SPICE name in lower case (IS, BF, NF, BR, NR,

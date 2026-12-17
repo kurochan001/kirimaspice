@@ -499,28 +499,22 @@ NodeId CircuitGraph::series_resistor_node(const std::string& device, const std::
 void CircuitGraph::add_bjt(const std::string& name, const std::string& collector,
                            const std::string& base, const std::string& emitter, bool pnp,
                            const devices::BJTParams& p) {
-    // The terminals first, in this order, so that a transistor without RC
-    // and RE has the nodes it had; then RC and RE (series_resistor_node),
-    // between the collector and the emitter and the nodes of the junctions
+    // Keep the external terminals in netlist order, then add internal nodes
+    // for the contacts that have a series resistance.
     add_node(collector);
-    const NodeId base_id = add_node(base);
+    const NodeId contact = add_node(base);
     add_node(emitter);
     const NodeId collector_id = series_resistor_node(name, collector, "collector", "rc", p.rc);
     const NodeId emitter_id = series_resistor_node(name, emitter, "emitter", "re", p.re);
+    const NodeId intrinsic_base = p.rb > 0.0 ? add_node(name + "#base") : contact;
     const DeviceId id = next_device_id_++;
     std::shared_ptr<devices::Device> bjt;
     if (pnp) {
         bjt = std::make_shared<devices::BJT_PNP>(
-            id, name, collector_id, base_id, emitter_id, p.is, p.beta_f, p.nf, p.isc, p.beta_r,
-            p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
-            p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
-            p.eg, p.tnom, p.fc);
+            id, name, collector_id, intrinsic_base, emitter_id, p, contact);
     } else {
         bjt = std::make_shared<devices::BJT_NPN>(
-            id, name, collector_id, base_id, emitter_id, p.is, p.beta_f, p.nf, p.isc, p.beta_r,
-            p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
-            p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
-            p.eg, p.tnom, p.fc);
+            id, name, collector_id, intrinsic_base, emitter_id, p, contact);
     }
     register_device(name, bjt);
     auto [edge, success] = boost::add_edge(collector_id, emitter_id, graph_);
