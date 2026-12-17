@@ -155,6 +155,8 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
     spdlog::debug("[evaluate call {}] BEFORE save: phi={:.6e}, sqrtPhi={:.6e}, Xdep0={:.6e}",
                  eval_call_count_, params_.phi, params_.sqrtPhi, params_.Xdep0);
 
+    // Validate the requested temperature before changing the material parameters.
+    if (params_.tempmod == 1) params_.saturation_velocity(temperature);
     BSIM4Params saved_params = params_;  // Save original params
 
     // CRITICAL: Store nominal-temperature values for Vth calculation
@@ -239,12 +241,6 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
     eval_call_count_++;
 
     return op;
-}
-
-Real BSIM4Core::saturation_velocity(Real T) const {
-    // BSIM4 4.8.3 b4temp.c, TEMPMOD 0: vsattemp = VSAT - AT (T/TNOM - 1),
-    // with the ratio of the temperatures, not their difference
-    return std::max(params_.vsat - params_.at * (T / params_.tnom - 1.0), 1e4);
 }
 
 // BSIM4 4.8.3 section 7.4.1. Work in forward-oriented gate, drain and
@@ -480,7 +476,7 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
             // Velocity saturation dependent vdsat (simple)
             Real vdsat = vgs_eff;
             // The saturation velocity at the temperature, as the current takes it
-            const Real vsat_temp = saturation_velocity(temperature);
+            const Real vsat_temp = params_.saturation_velocity(temperature);
             {
                 Real mu_eff = compute_mobility(vgs_eff, vth, vbs, temperature);
                 Real vsat_l = leff * vsat_temp / guard_positive(mu_eff, params_.u0);
@@ -1023,7 +1019,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // This is physically correct: mobility degradation only occurs in strong inversion
     const Real vgsteff_for_mobility = std::max(vgsteff, 0.0);
     th.ueff = compute_mobility(vgsteff_for_mobility, th.vth, bias.vbs_eff, T);
-    const Real vsat = saturation_velocity(T);
+    const Real vsat = params_.saturation_velocity(T);
     th.vsat = vsat;
 
     // Vdsat calculation with Abulk
@@ -2357,12 +2353,7 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
             const Real T0_mob = vgsteff + 2.0 * th.vth;
             const Real T3_mob = T0_mob / toxe;  // E-field term
 
-            // Temperature-adjusted ua, ub, uc
-            // Note: T is the temperature from th.temperature
-            const Real temp_ratio_m1 = (T / params_.tnom) - 1.0;
-            const Real ua_eff = params_.ua + params_.ua1 * temp_ratio_m1;
-            const Real ub_eff = params_.ub + params_.ub1 * temp_ratio_m1;
-            const Real uc_eff = params_.uc + params_.uc1 * temp_ratio_m1;
+            const auto [ua_eff, ub_eff, uc_eff, ud_eff] = params_.mobility_coefficients(T);
 
             // T2 = ua + uc * Vbseff (body bias effect on mobility)
             const Real T2_mob = ua_eff + uc_eff * bias.vbs_eff;
@@ -2679,7 +2670,7 @@ Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
     Real mu_eff = compute_mobility(vgt_eff, vth, vbs, T);
     mu_eff = guard_positive(mu_eff, 1e-4);
 
-    const Real vsat_temp = saturation_velocity(T);
+    const Real vsat_temp = params_.saturation_velocity(T);
     const Real vsat_volt = std::max(leff * vsat_temp / mu_eff, 1e-3);
     const Real vdsat = vgt_eff / (1.0 + vgt_eff / vsat_volt);
     vdsat_out = vdsat;
@@ -2718,16 +2709,10 @@ Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
 }
 
 Real BSIM4Core::compute_mobility(Real vgt_eff, Real vth, Real vbs_eff, Real temperature) const {
-    // The effective mobility (BSIM4 manual, chapter 6), with the parameters
-    // scaled from TNOM to T for TEMPMOD = 0 (chapter 13), as the BSIM4 4.8.3
-    // code computes them (b4temp.c, b4ld.c). vgt_eff is Vgsteff and vth the
-    // threshold of the N-channel equations; U0 is in m^2/Vs.
-    const Real t_ratio = guard_positive(temperature, params_.tnom) / params_.tnom;
-    const Real t0 = t_ratio - 1.0;
-    const Real ua = params_.ua + params_.ua1 * t0;
-    const Real ub = params_.ub + params_.ub1 * t0;
-    const Real uc = params_.uc + params_.uc1 * t0;
-    const Real ud = params_.ud + params_.ud1 * t0;
+    // BSIM4 4.8.3 sections 13.2 and 6. U0 is in m^2/Vs.
+    const Real temp = guard_positive(temperature, params_.tnom);
+    const Real t_ratio = temp / params_.tnom;
+    const auto [ua, ub, uc, ud] = params_.mobility_coefficients(temp);
     const Real length_factor = 1.0 - params_.up * std::exp(-params_.get_leff() / params_.lp);
     const Real u0temp = params_.u0 * length_factor * std::pow(t_ratio, params_.ute);
 
@@ -2761,21 +2746,15 @@ Real BSIM4Core::compute_mobility(Real vgt_eff, Real vth, Real vbs_eff, Real temp
     return u0temp / denomi;
 }
 
-/// rds0 and rdswmin of the internal Rds(V) at the temperature T [Ω]. For
-/// TEMPMOD = 0 the BSIM4 4.8.3 code (b4temp.c) adds PRT (T / TNOM - 1) to
-/// RDSW and to RDSWMIN, both per Weff[µm]^WR, and divides each by
-/// Weff[µm]^WR: PowWeffWr = (Weff 1e6)^WR NF, rds0 = (RDSW + T10) NF / PowWeffWr.
-/// Its parameter check (b4check.c) sets either to zero where it is negative
-/// at T, and rds0 to zero where RDSW is negative.
 std::pair<Real, Real> BSIM4Core::compute_rds0(Real temperature) const {
-    const Real T10 = params_.prt * (temperature / params_.tnom - 1.0);
-
+    const Real rdsw = params_.transport_parameter(params_.rdsw, params_.prt, temperature);
+    const Real minimum = params_.transport_parameter(params_.rdswmin, params_.prt, temperature);
     const Real weff = params_.get_weff();  // Effective width [m]
     const Real nf = params_.nf;            // Number of fingers
     const Real PowWeffWr = std::pow(weff * 1.0e6, params_.wr) * nf;
 
-    const Real rds0 = params_.rdsw < 0.0 ? 0.0 : (params_.rdsw + T10) * nf / PowWeffWr;
-    const Real rdswmin = (params_.rdswmin + T10) * nf / PowWeffWr;
+    const Real rds0 = params_.rdsw < 0.0 ? 0.0 : rdsw * nf / PowWeffWr;
+    const Real rdswmin = minimum * nf / PowWeffWr;
     return {std::max(rds0, 0.0), std::max(rdswmin, 0.0)};
 }
 

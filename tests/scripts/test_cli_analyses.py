@@ -696,6 +696,63 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_tempmod_one_transport_parameters(self):
+        # ngspice-47 with a clamped drain. DC measures the device current,
+        # and a unit gate excitation measures the real transconductance.
+        for kind, sign, temp, vg, vd, vb, at, prt, ua1, uc1, ud1, current, gm in (
+                ("NMOS", 1, 80, 1, 1, -.2, .002, 0, 0, 0, 0, -6.387306245e-5, -3.148564268e-4),
+                ("PMOS", -1, -20, 1, .05, -.2, 0, .008, 0, 0, 0, 1.980925200e-5, -7.431629472e-5),
+                ("NMOS", 1, 80, 1.3, 1.2, 0, .002, .008, .008, .015, .01, -1.616079862e-4, -3.494389765e-4)):
+            with self.subTest(kind=kind, temp=temp, vg=vg):
+                result, _ = self.run_deck(f"BSIM4 transport temperature\nVg g 0 {sign*vg} AC 1\n"
+                    f"Vd d 0 {sign*vd}\nVb b 0 {sign*vb}\nM1 d g 0 b ch W=1u L=.18u\n"
+                    f".model ch {kind} LEVEL=14 TOXE=3n VTH0={sign*.5} U0=.067 TNOM=27 TEMPMOD=1 "
+                    f"UA=1.4n UB=1.7e-18 UC=-3e-10 UD=3e17 UA1={ua1} UB1=0 UC1={uc1} UD1={ud1} "
+                    f"VSAT=8e4 AT={at} RDSW=150 RDSWMIN=40 PRT={prt}\n.options temp={temp}\n"
+                    f".dc Vg {sign*vg} {sign*vg} 1\n.print dc i(Vd)\n.ac lin 1 1meg 1meg\n.print ac ir(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for table, expected in (("DC Sweep Table", current), ("AC Analysis Table", gm)):
+                    _, rows = self.table(result.stdout, table)
+                    self.assertAlmostEqual(rows[0][1] / expected, 1.0, delta=4e-5)
+
+    def test_bsim4_tempmod_one_saturation_velocity_at_selected_temperature(self):
+        # ngspice-47. The first card gives VSAT(T) = 3680 m/s. For the
+        # second, testing at 27 C before applying TEMP would reject the card.
+        for nominal, temp, at, expected in ((27, 80, .018, -1.829487104e-5),
+                                            (0, -20, .05, -1.297158006e-4),
+                                            (27, 80, .02, None)):
+            with self.subTest(nominal=nominal, temp=temp, at=at):
+                result, _ = self.run_deck(
+                    "BSIM4 selected operating temperature\nVg g 0 1\nVd d 0 1\nVb b 0 -.2\n"
+                    "M1 d g 0 b ch W=1u L=.18u\n.model ch NMOS LEVEL=14 TOXE=3n VTH0=.5 "
+                    f"U0=.067 TEMPMOD=1 VSAT=8e4 AT={at} UB1=0 TNOM={nominal}\n"
+                    f".options TEMP={temp}\n.dc Vg 1 1 1\n.print dc i(Vd)\n.end\n")
+                if expected is None:
+                    self.assertGreater(result.returncode, 0)
+                    self.assertIn("VSAT at the operating temperature", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    _, rows = self.table(result.stdout, "DC Sweep Table")
+                    self.assertAlmostEqual(rows[0][1] / expected, 1.0, delta=1e-5)
+
+    def test_bsim4_tempmod_one_transient_loaded_drain(self):
+        # ngspice-47, a 5 kohm load at 80 C. The samples cover a moving
+        # operating point and the plateau. Both gate overlaps are explicit.
+        result, _ = self.run_deck(
+            "BSIM4 pulsed gate at 80 C\nVs rail 0 1.2\nRd rail d 5k\n"
+            "Vg g 0 PWL(0 .45 1n .45 2n 1.2 4n 1.2 5n .45 6n .45)\nVb b 0 -.1\n"
+            "M1 d g 0 b ch W=1u L=.18u\n.model ch NMOS LEVEL=14 VTH0=.5 TOXE=3n U0=.067 "
+            "TEMPMOD=1 UA=1.4n UB=1.7e-18 UC=-3e-10 UD=3e17 UA1=.008 UB1=0 UC1=.015 "
+            "UD1=.01 VSAT=8e4 AT=.002 RDSW=150 RDSWMIN=40 PRT=.008 CGSO=1n CGDO=1n CGBO=0\n"
+            ".options TEMP=80 METHOD=trap RELTOL=1e-8 ABSTOL=1e-15 VNTOL=1e-12\n"
+            ".tran 5p 6n 0 5p\n.meas tran ramp find v(d) at=1.6n\n"
+            ".meas tran plateau find v(d) at=3n\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for label, expected in (("ramp", 1.05614), ("plateau", .669238)):
+            sample = re.search(rf"^{label}\s*=\s*(\S+)", result.stdout, re.MULTILINE)
+            self.assertIsNotNone(sample, result.stdout)
+            self.assertAlmostEqual(float(sample[1]), expected, delta=5e-5)
+
     def test_bsim4_capmod_zero_depletion_and_channel_partition(self):
         # ngspice-47, external gate and drain capacitance in fF for a
         # unit gate excitation. All extrinsic capacitances are disabled.

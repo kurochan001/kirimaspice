@@ -105,6 +105,7 @@ void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
     // operating temperature and scales them from TNOM to it.
     // The parser constructs the device before the solver applies .TEMP.
     // Validate the selected temperature before any parallel stamping.
+    if (params_.tempmod == 1) params_.saturation_velocity(temp_kelvin);
     auto junction = [&](bool source) {
         const auto diode = params_.junction_diode(source, temp_kelvin);
         for (std::size_t i = 0; i < diode.trap_count; ++i) diode.traps[i].check_temperature();
@@ -623,9 +624,17 @@ Real MOSFET_BSIM4<P>::compute_mobility(Real vgs, Real vth, Real /*weff*/, Real /
     Real temp_ratio = temperature_ / params_.tnom;
     Real mu0_temp = params_.u0 * std::pow(temp_ratio, params_.ute);
 
-    Real ua_temp = params_.ua + params_.ua1 * delta_temp;
-    Real ub_temp = params_.ub + params_.ub1 * delta_temp;
-    Real uc_temp = params_.uc + params_.uc1 * delta_temp;
+    Real ua_temp, ub_temp, uc_temp;
+    if (params_.tempmod == 1) {
+        const auto coefficients = params_.mobility_coefficients(temperature_);
+        ua_temp = coefficients[0];
+        ub_temp = coefficients[1];
+        uc_temp = coefficients[2];
+    } else {
+        ua_temp = params_.ua + params_.ua1 * delta_temp;
+        ub_temp = params_.ub + params_.ub1 * delta_temp;
+        uc_temp = params_.uc + params_.uc1 * delta_temp;
+    }
 
     Real e_eff = vgs_eff / params_.toxe;
 
@@ -690,7 +699,8 @@ Real MOSFET_BSIM4<P>::compute_drain_current(Real vgs, Real vds, Real /*vbs*/, Re
     Real beta = mu_eff * cox * weff / leff;
 
     Real delta_temp = temperature_ - params_.tnom;
-    Real vsat_temp = params_.vsat - params_.at * delta_temp;
+    Real vsat_temp = params_.tempmod == 1 ? params_.saturation_velocity(temperature_)
+                                          : params_.vsat - params_.at * delta_temp;
     if (vsat_temp < 0.0) vsat_temp = 0.0;
 
     Real vdsat = vgs_eff;
