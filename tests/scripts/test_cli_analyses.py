@@ -912,6 +912,30 @@ class CliAnalyses(unittest.TestCase):
         self.assertAlmostEqual(float(totals["onoise_total"].split()[0]) / 2.731159e-07, 1.0, places=5)
         self.assertAlmostEqual(float(totals["inoise_total"].split()[0]) / 5.462318e-07, 1.0, places=5)
 
+    def test_jfet_channel_noise_and_flicker_follow_the_drain_bias(self):
+        # The 1-ohm CCVS reads the drain current while the voltage sources
+        # hold every terminal potential fixed. Its output density squared
+        # is the sum of the two drain-current noise densities. The values
+        # below are ngspice-47's individual device spectra at 10 Hz.
+        for kind, sign, vd, vg, vs, area, temp, af, thermal, flicker in (
+                ("NJF", 1, 2, -1, 0, 1, 27, 1, 2.25434499e-24, 1.02000003e-19),
+                ("PJF", -1, 0, -.6, .15, 3, 27, 1.5, 9.96055814e-25, 1.30516076e-21),
+                ("NJF", 1, 2, -3, 0, 1, 27, 1, 0, 5.01e-27),
+                ("PJF", -1, .12, .45, 0, .5, 75, .7, 1.53999869e-25, 6.59920580e-19)):
+            for kf in (0, 1e-14):
+                with self.subTest(kind=kind, vd=vd, vg=vg, kf=kf):
+                    result, _ = self.run_deck(
+                        f"JFET drain noise\nVd dd 0 {sign*vd}\nVprobe dd d 0\n"
+                        f"Vs s 0 {sign*vs}\nVg g 0 DC {sign*vg} AC 1\nH1 out 0 Vprobe 1\n"
+                        f"J1 d g s jm {area}\n.model jm {kind}(VTO=-2 BETA=100u LAMBDA=.01 KF={kf} AF={af})\n"
+                        f".options temp={temp} reltol=1e-8\n.noise v(out) Vg dec 1 10 1000\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    rows = re.findall(r"^(10|100|1000)\t([^\t]+)\t", result.stdout, re.M)
+                    self.assertEqual(len(rows), 3)
+                    for frequency, density in rows:
+                        expected = math.sqrt(thermal + (10*flicker/float(frequency) if kf else 0))
+                        self.assertAlmostEqual(float(density), expected, delta=2e-5*expected)
+
     def test_differential_noise_is_independent_of_terminal_order(self):
         spectra = []
         for output in ("out,0", "0,out", "out,out"):

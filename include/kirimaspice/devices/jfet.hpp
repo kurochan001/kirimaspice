@@ -10,6 +10,7 @@
 #include <cmath>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 namespace kirimaspice::devices {
 
@@ -38,8 +39,8 @@ enum class JFETPolarity { N, P };
 /// (core::junction_potential_at, core::depletion_capacitance_at with
 /// M = 0.5). ngspice-45.2 gives these values (run 2026-11-28;
 /// tests/unit/test_jfet.cpp). RD and RS are resistors that the parser puts
-/// in series with the drain and the source. Not modelled: the doping-tail
-/// parameter B (other than 1) and noise.
+/// in series with the drain and the source. The doping-tail parameter B
+/// still has its square-law value of 1.
 template<JFETPolarity Pol>
 class JFET : public Device {
 public:
@@ -157,9 +158,7 @@ public:
     template<class Matrix, class JunctionAdmittance>
     void stamp_small_signal(Matrix& matrix, const DenseVector& dc_solution,
                             JunctionAdmittance admittance) const {
-        const Real vg = voltage(dc_solution, nodes_[1]);
-        const Real vgs = polarity_sign * (vg - voltage(dc_solution, nodes_[2]));
-        const Real vgd = polarity_sign * (vg - voltage(dc_solution, nodes_[0]));
+        const auto [vgs, vgd] = gate_voltages(dc_solution);
         const Channel ch = channel(vgs, vgs - vgd);
         const int d = index(nodes_[0]), g = index(nodes_[1]), s = index(nodes_[2]);
         auto add = [&](int r, int c, auto v) {
@@ -183,6 +182,31 @@ public:
                                 capacitance(cgs_, vgs)));
         branch(g, d, admittance(nodes_[1], nodes_[0], junction_conductance(vgd) + kGmin,
                                 capacitance(cgd_, vgd)));
+    }
+
+    std::vector<NoiseSource> get_noise_sources(const DenseVector& bias, Real frequency) const override {
+        const auto [vgs, vgd] = gate_voltages(bias);
+        const auto ch = channel(vgs, vgs - vgd);
+        std::vector<NoiseSource> sources;
+        if (ch.gm != 0.0) {
+            const Real thermal = core::thermal_noise_current_sq(std::abs(ch.gm), 2.0 / 3.0, temperature_);
+            sources.push_back({name_ + "_thermal", drain(), source(), thermal, true});
+        }
+        if (kf_ > 0.0 && frequency > 0.0) {
+            // The drain contact carries the channel current less the current
+            // entering from the gate. ngspice-47's KF law at zero bias uses
+            // a current floor of 1e-38 A, including for fractional AF.
+            const Real id = ch.id - gate_branch_current(vgd);
+            const Real flicker = core::flicker_noise_simple_sq(std::max(std::abs(id), 1e-38),
+                                                               kf_, af_, 1.0, frequency);
+            sources.push_back({name_ + "_flicker", drain(), source(), flicker, true});
+        }
+        return sources;
+    }
+
+    void set_flicker_noise(Real kf, Real af) {
+        kf_ = kf;
+        af_ = af;
     }
 
     bool limited_in_last_stamp() const override { return limited_; }
@@ -299,6 +323,11 @@ private:
         return node == NODE_GND ? 0.0 : x[node - 1];
     }
 
+    std::pair<Real, Real> gate_voltages(const DenseVector& x) const {
+        const Real vg = voltage(x, gate());
+        return {polarity_sign * (vg - voltage(x, source())), polarity_sign * (vg - voltage(x, drain()))};
+    }
+
     Real thermal_voltage() const { return core::compute_thermal_voltage(temperature_); }
 
     /// The channel for vds >= 0: f(vgst, vds) and its derivatives
@@ -320,6 +349,8 @@ private:
         return is_ * (std::exp(std::min(v / nvt, core::EXP_OVERFLOW_LIMIT)) - 1.0);
     }
 
+    Real gate_branch_current(Real v) const { return junction_current(v) + kGmin * v; }
+
     Real junction_conductance(Real v) const {
         const Real nvt = n_ * thermal_voltage();
         return is_ / nvt * std::exp(std::min(v / nvt, core::EXP_OVERFLOW_LIMIT));
@@ -335,9 +366,7 @@ private:
     /// (core::limit_junction_step).
     void stamp_currents(MNASystem& mna, const DenseVector& x, bool limit) const {
         const Real t = polarity_sign;
-        const Real vg = voltage(x, nodes_[1]);
-        Real vgs = t * (vg - voltage(x, nodes_[2]));
-        Real vgd = t * (vg - voltage(x, nodes_[0]));
+        auto [vgs, vgd] = gate_voltages(x);
         limited_ = false;
         if (limit) {
             const Real nvt = n_ * thermal_voltage();
@@ -375,7 +404,7 @@ private:
         // Each gate junction from the gate to a terminal, with GMIN
         auto junction = [&](int other, Real v) {
             const Real gj = junction_conductance(v) + kGmin;
-            const Real ij = t * (junction_current(v) + kGmin * v);
+            const Real ij = t * gate_branch_current(v);
             const Real ieq_j = ij - gj * (t * v);
             add(g, g, gj);
             add(other, other, gj);
@@ -396,6 +425,7 @@ private:
     std::optional<Real> betatce_;  // BETATCE [%/K], when the card gives it
     Real tnom_ = 300.15;         // TNOM [K]
     Real eg_ = 1.11;             // EG [eV]
+    Real kf_ = 0.0, af_ = 1.0;  // flicker-noise coefficient and current exponent
     Real temperature_ = 300.15;  // operating temperature [K]
 
     mutable device_utils::CapacitorHistory gs_history_, gd_history_;

@@ -5200,11 +5200,14 @@ static void parse_jfet_device(const std::vector<std::string>& tokens, const std:
     // given as 0 counts as given), as in ngspice-45.2 (run 2026-11-28)
     Real rd = 0.0, rs = 0.0, tcv = 0.0, bex = 0.0;
     std::optional<Real> vtotc, betatce;
+    Real kf = 0.0, af = 1.0;
     std::vector<std::string> unused;
     for (const auto& [key, value] : model->params) {
         if (key == "beta") beta = value;
         else if (key == "vto") vto = value;
         else if (key == "lambda") lambda = value;
+        else if (key == "kf") kf = value;
+        else if (key == "af") af = value;
         else if (key == "is") is = value;
         else if (key == "n") n = value;
         else if (key == "cgs") cgs = value;
@@ -5264,7 +5267,7 @@ static void parse_jfet_device(const std::vector<std::string>& tokens, const std:
         }
         state.circuit->add_jfet(dev_name, drain, tokens[2], source,
                                 model->device_type == DeviceType::JFET_P, beta, vto, lambda, is, n,
-                                cgs, cgd, pb, fc, tnom, eg, vtotc ? *vtotc : -tcv, bex, betatce);
+                                cgs, cgd, pb, fc, tnom, eg, vtotc ? *vtotc : -tcv, bex, betatce, kf, af);
     } catch (const std::runtime_error& e) {
         throw ParseError(fmt::format("{}: {}", dev_name, e.what()), state.line_number);
     }

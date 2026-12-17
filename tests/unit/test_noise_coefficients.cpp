@@ -20,6 +20,7 @@
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/resistor.hpp"
+#include "kirimaspice/devices/jfet.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/noise_solver.hpp"
@@ -343,4 +344,19 @@ TEST(NoiseCoefficients, Level1KpFromU0AndTox) {
                              c.card + ")\n.end\n");
         EXPECT_NEAR(unknown(s, "I(VDD)"), c.i, 3e-6 * std::abs(c.i));
     }
+}
+
+TEST(NoiseCoefficients, JfetFlickerAtZeroDrainCurrentUsesTheReferenceFloor) {
+    devices::JFET_N jfet(1, "J1", 1, 2, NODE_GND);
+    // ngspice-47, zero terminal voltages, KF=1e-14: current-squared
+    // densities at 10 Hz for AF=-1, 0 and 1. Channel gm is zero here.
+    for (const auto& [af, density] : {std::pair{-1.0, 1e23}, {0.0, 1e-15}, {1.0, 1e-53}}) {
+        jfet.set_flicker_noise(1e-14, af);
+        const auto sources = jfet.get_noise_sources({0.0, 0.0}, 10.0);
+        ASSERT_EQ(sources.size(), 1u);
+        EXPECT_EQ(sources.front().node_p, 1u);
+        EXPECT_EQ(sources.front().node_n, NODE_GND);
+        EXPECT_NEAR(sources.front().spectral_density / density, 1.0, 1e-13);
+    }
+    EXPECT_TRUE(jfet.get_noise_sources({0.0, 0.0}, 0.0).empty());
 }
