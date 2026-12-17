@@ -2952,17 +2952,21 @@ Real BSIM4Core::compute_mobility(Real vgt_eff, Real vth, Real vbs_eff, Real temp
     const Real length_factor = 1.0 - params_.up * std::exp(-dimensions_.length / params_.lp);
     const Real u0temp = params_.u0 * length_factor * std::pow(t_ratio, params_.ute);
 
-    // Coulomb scattering, UD (Vth toxe / (Vgsteff + 2 sqrt(Vth^2 + 1e-4)))^2
+    // In model 5 the flat-band field offset replaces the bias-dependent
+    // threshold in the Coulomb scattering term (BSIM4 5.15).
     const Real toxe = guard_positive(params_.toxe, 5e-10);
-    const Real t12 = std::sqrt(vth * vth + 1e-4);
-    const Real t10 = toxe / (vgt_eff + 2.0 * t12);
-    const Real coulomb = ud * t10 * t10 * vth * vth;
+    const Real scattering_voltage = params_.mobmod == 5 ? params_.vtfbphi1 : vth;
+    const Real smoothing = std::sqrt(scattering_voltage * scattering_voltage + 1e-4);
+    const Real oxide_factor = toxe / (vgt_eff + 2.0 * smoothing);
+    const Real coulomb = ud * oxide_factor * oxide_factor * scattering_voltage * scattering_voltage;
 
     // The degradation term T5 of each MOBMOD (MTRLMOD = 0)
     Real t5;
     switch (params_.mobmod) {
-        case 1: {
-            const Real eeff = (vgt_eff + 2.0 * vth) / toxe;
+        case 1:
+        case 5: {
+            const Real offset = params_.mobmod == 5 ? params_.vtfbphi1 : 2.0 * vth;
+            const Real eeff = (vgt_eff + offset) / toxe;
             t5 = eeff * (ua + ub * eeff) * (1.0 + uc * vbs_eff) + coulomb;
             break;
         }

@@ -1907,6 +1907,34 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(value, result.stdout)
                     self.assertAlmostEqual(float(value[1]), ref, delta=6e-5)
 
+    def test_bsim4_mobility_five_field_and_body_factor(self):
+        # ngspice-47. DC source current and the low-frequency derivative
+        # of the drain current with respect to the selected physical port.
+        for sign, vg, vd, vb, nf, copies, temp, profile, drive, current, slope in (
+                (1, .99, .036, -.18, 1, 1, 27, "UA=3n UB=0 UC=-.36 UD=0 VFB=-.82", "g",
+                 -1.974434501e-5, 8.619837442e-5),
+                (-1, .69, -.29, -.41, 3, 1.7, 80, "UA=2.5n UB=1.3e-18 UC=-.58 UD=3.8e17 VFB=-.79", "d",
+                 -8.892247378e-5, 8.434944358e-4),
+                (1, 1.23, .85, -.36, 3, 1.7, 80, "UA=.4n UB=3.7e-18 UC=.29 UD=0 VFB=-.74", "b",
+                 -5.435804496e-4, 1.718397936e-4),
+                (-1, .99, .036, -.18, 1, 1, 27, "UA=1.7n UB=3.8e-18 UC=-.14 UD=5e17 VFB=.95", "g",
+                 3.998990069e-5, 1.656241809e-4)):
+            with self.subTest(polarity=sign, drive=drive, profile=profile):
+                sources = "".join(f"V{p} {p} 0 {sign*v} AC {int(p == drive)}\n"
+                                  for p, v in zip("gdb", (vg, vd, vb)))
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    "Variability mobility model\n" + sources + f"M1 d g 0 b ch W=2.4u L=.28u NF={nf} M={copies}\n"
+                    f".model ch {kind} LEVEL=14 MOBMOD=5 EU=1 CAPMOD=1 NDEP=2e17 NSD=1e20 K1=.42 K2=-.02 "
+                    f"VTH0={sign*.57} PHIN=.02 TOXE=3n TOXP=3n U0=.065 VSAT=90000 AT=0 ADOS=0 UTE=0 "
+                    f"{profile} UA1=0 UB1=0 UC1=0 UD1=0 RDSW=0 RDSWMIN=0\n"
+                    f".options temp={temp} tnom=27 gmin=1e-12 reltol=1e-9\n.dc Vd {sign*vd} {sign*vd} .01\n"
+                    ".print dc i(Vd)\n.ac lin 1 1 1\n.print ac ir(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                dc, ac = [float(v) for v in re.findall(r"^[\d.eE+-]+\t([\d.eE+-]+)\s*$", result.stdout, re.M)]
+                self.assertAlmostEqual(dc, current, delta=3e-5 * abs(current))
+                self.assertAlmostEqual(-ac, slope, delta=3e-5 * abs(slope))
+
     def test_bsim4_intrinsic_input_resistance(self):
         # BSIM4 9.6 and 9.10. ngspice-47 driving-point admittance at 1 and
         # 100 GHz. The gate branch includes the electrode and the channel's
