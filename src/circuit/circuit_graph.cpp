@@ -742,8 +742,9 @@ void CircuitGraph::add_mosfet_level3_n(const std::string& name,
     NodeId gate_id = add_node(gate);
     add_node(source);
     NodeId bulk_id = add_node(bulk);
-    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.rd);
-    NodeId source_id = series_resistor_node(name, source, "source", "rs", params.rs);
+    const auto [rd, rs] = params.contact_resistances();
+    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", rd);
+    NodeId source_id = series_resistor_node(name, source, "source", "rs", rs);
 
     DeviceId id = next_device_id_++;
     auto mosfet = std::make_shared<devices::MOSFET_Level3_N>(id, name, drain_id, gate_id, source_id, bulk_id, params);
@@ -778,8 +779,9 @@ void CircuitGraph::add_mosfet_level3_p(const std::string& name,
     NodeId gate_id = add_node(gate);
     add_node(source);
     NodeId bulk_id = add_node(bulk);
-    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.rd);
-    NodeId source_id = series_resistor_node(name, source, "source", "rs", params.rs);
+    const auto [rd, rs] = params.contact_resistances();
+    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", rd);
+    NodeId source_id = series_resistor_node(name, source, "source", "rs", rs);
 
     DeviceId id = next_device_id_++;
     auto mosfet = std::make_shared<devices::MOSFET_Level3_P>(id, name, drain_id, gate_id, source_id, bulk_id, params);

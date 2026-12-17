@@ -5,6 +5,8 @@
 #pragma once
 
 #include "kirimaspice/core/types.hpp"
+#include <algorithm>
+#include <utility>
 
 namespace kirimaspice::devices {
 
@@ -81,8 +83,18 @@ struct MOSFETLevel3Params {
     Real as = 0.0;         ///< Source area [m^2]
     Real pd = 0.0;         ///< Drain perimeter [m]
     Real ps = 0.0;         ///< Source perimeter [m]
-    Real nrd = 0.0;        ///< Number of squares for drain resistance
-    Real nrs = 0.0;        ///< Number of squares for source resistance
+    Real nrd = 1.0;        ///< Number of squares for drain resistance
+    Real nrs = 1.0;        ///< Number of squares for source resistance
+
+    bool rd_given = false; ///< An explicit zero also overrides RSH.
+    bool rs_given = false;
+
+    std::pair<Real, Real> contact_resistances() const {
+        const Real sheet = std::max(0.0, rsh);
+        const Real drain = rd_given || rd != 0.0 ? rd : sheet * std::max(0.0, nrd);
+        const Real source = rs_given || rs != 0.0 ? rs : sheet * std::max(0.0, nrs);
+        return {drain, source};
+    }
 
     /// Get effective channel length [m]
     Real get_leff() const {

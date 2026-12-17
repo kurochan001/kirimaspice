@@ -724,6 +724,38 @@ class CliAnalyses(unittest.TestCase):
         rows = self.ac_sensitivity_rows(result.stdout, "v(out)")
         self.assertLess(abs(rows[100, "Vin", "DC"] + 0.69428), 2e-4)
 
+    def test_level3_sheet_resistance_matches_explicit_contacts(self):
+        # ngspice-47 gives the same DC, AC, and noise with separate resistors.
+        # The two square counts default independently to one.
+        for kind, sign, card, instance, rd, rs in (
+                ("nmos", 1, "RSH=75", "NRD=3.2 NRS=1.5", 240, 112.5),
+                ("pmos", -1, "RSH=115", "", 115, 115),
+                ("nmos", 1, "RD=85 RSH=140", "NRD=7 NRS=2.2", 85, 308),
+                ("pmos", -1, "RS=85 RSH=140", "NRD=2.2 NRS=7", 308, 85),
+                ("nmos", 1, "RSH=80", "NRD=3 NRS=0", 240, 0)):
+            with self.subTest(card=card, instance=instance):
+                def simulate(external):
+                    d = "di" if external and rd else "d"
+                    s = "si" if external and rs else "s"
+                    resistors = (f"Rd d di {rd}\n" if d == "di" else "") + (f"Rs s si {rs}\n" if s == "si" else "")
+                    result, _ = self.run_deck(
+                        f"Level 3 contacts\nVd d 0 {sign*.16}\nVg g 0 {sign*1.06} AC 1\n"
+                        f"Vs s 0 {sign*.04}\nVb b 0 {-sign*.11}\nHout out 0 Vd 1\n{resistors}"
+                        f"M1 {d} g {s} b ch W=4.3u L=.8u {'' if external else instance}\n"
+                        f".model ch {kind} LEVEL=3 VTO={sign*.55} KP=90u GAMMA=.42 PHI=.68 "
+                        f"KAPPA=0 TOX=1u CGSO=320p CGDO=450p CGBO=120p {'' if external else card}\n"
+                        f".options tnom=27 temp=27 reltol=1e-9\n.dc Vd {sign*.16} {sign*.16} .01\n"
+                        ".print dc i(Vd)\n.ac lin 1 1g 1g\n.print ac ir(Vd) ii(Vd)\n"
+                        ".noise v(out) Vg lin 1 1g 1g\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    rows = [list(map(float, ln.split())) for ln in result.stdout.splitlines()
+                            if re.match(r"^[\d.eE+-]+\t", ln)]
+                    return rows[0][1], rows[1][1], rows[1][2], rows[2][1]
+
+                expected = simulate(True)
+                for actual, reference in zip(simulate(False), expected, strict=True):
+                    self.assertAlmostEqual(actual, reference, delta=8e-6 * abs(reference))
+
     def test_level_three_body_effect_and_mobility_sensitivities(self):
         # Central differences of fresh ngspice-47 model cards with a 1e-5 step.
         # Setting KAPPA=0 isolates the body effect and mobility from length modulation.

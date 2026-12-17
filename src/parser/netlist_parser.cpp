@@ -5784,7 +5784,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     };
 
     if (mosfet_type == "LEVEL3_N" || mosfet_type == "LEVEL3_P") {
-        warn_unread_tokens({"w", "l"});
+        warn_unread_tokens({"w", "l", "nrd", "nrs"});
         // MOSFET Level 3 model: create MOSFETLevel3Params from model parameters
         const ModelDefinition* found_model = state.config->find_model(type_or_model);
         const ModelDefinition& model = *found_model;
@@ -5794,6 +5794,9 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         level3_params.vto_given = model.params.count("vto") > 0 || model.params.count("vth0") > 0;
         level3_params.phi_given = model.params.count("phi") > 0;
         level3_params.gamma_given = model.params.count("gamma") > 0;
+
+        level3_params.rd_given = model.params.count("rd") > 0;
+        level3_params.rs_given = model.params.count("rs") > 0;
 
         // Copy all model parameters to MOSFETLevel3Params
         for (const auto& [key, value] : model.params) {
@@ -5838,6 +5841,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             // Temperature
             else if (key == "tnom") level3_params.tnom = core::celsius_to_kelvin(value);
             // Series resistance
+            else if (key == "rsh") level3_params.rsh = value;
             else if (key == "rs") level3_params.rs = value;
             else if (key == "rd") level3_params.rd = value;
             // Level parameter (already processed)
@@ -5850,11 +5854,14 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             }
         }
 
-        // Override with instance parameters (W, L from tokens)
+        // Dimensions and contact square counts are instance parameters.
         level3_params.w = w;
         level3_params.l = l;
+        level3_params.nrd = mos_parameter(instance_params, "nrd", level3_params.nrd);
+        level3_params.nrs = mos_parameter(instance_params, "nrs", level3_params.nrs);
         warn_negative_series_resistances(state, "MOSFET model " + type_or_model + " (level 3)",
-                                         {{"RD", level3_params.rd}, {"RS", level3_params.rs}});
+                                         {{"RD", level3_params.rd}, {"RS", level3_params.rs}, {"RSH", level3_params.rsh}});
+        warn_negative_series_resistances(state, dev_name, {{"NRD", level3_params.nrd}, {"NRS", level3_params.nrs}});
         // The names the card may give and no analysis uses: LAMBDA, which is
         // no parameter of SPICE's level 3, and those of the bulk junction
         // capacitances, CBD, CBS, CJ, CJSW, MJ, MJSW and PB, which no stamp
