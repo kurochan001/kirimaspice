@@ -402,29 +402,20 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
         return cj0 / std::pow(arg, mj);
     };
 
-    // BSIM4 sections 11.2 and 12.2: every finger has one gate edge on
-    // each side. Only the isolation edge uses PS/PD. In the supported
-    // default layout (GEOMOD=0, zero diffusion lengths), each outer end
-    // contributes one finger width and shared internal diffusions none.
-    const Real nf = std::max(params_.nf, 1.0);
-    const bool even_fingers = std::fmod(nf, 2.0) == 0.0;
-    const int source_ends = even_fingers ? (params_.min == 0 ? 2 : 0) : 1;
-    auto isolation_perimeter = [&](Real perimeter, int ends) {
-        if (std::isnan(perimeter)) return ends * (weff / nf);
-        return std::max(0.0, perimeter - (params_.permod ? weff : 0.0));
-    };
+    const auto drain = params_.junction_geometry(false);
+    const auto source = params_.junction_geometry(true);
     Real cbd = 0.0, cbs = 0.0;
     // Drain side
-    Real cj0_d = params_.cjd * params_.ad;
-    Real cj0_sw_d = params_.cjswd * isolation_perimeter(params_.pd, 2 - source_ends);
-    Real cj0_swg_d = params_.cjswgd * weff;
+    Real cj0_d = params_.cjd * drain.area;
+    Real cj0_sw_d = params_.cjswd * drain.isolation_edge;
+    Real cj0_swg_d = params_.cjswgd * drain.gate_edge;
     cbd += compute_cj(cj0_d, vbd_raw, params_.pbd, params_.mjd);
     cbd += compute_cj(cj0_sw_d, vbd_raw, params_.pbswd, params_.mjswd);
     cbd += compute_cj(cj0_swg_d, vbd_raw, params_.pbswgd, params_.mjswgd);
     // Source side
-    Real cj0_s = params_.cjs * params_.as;
-    Real cj0_sw_s = params_.cjsws * isolation_perimeter(params_.ps, source_ends);
-    Real cj0_swg_s = params_.cjswgs * weff;
+    Real cj0_s = params_.cjs * source.area;
+    Real cj0_sw_s = params_.cjsws * source.isolation_edge;
+    Real cj0_swg_s = params_.cjswgs * source.gate_edge;
     cbs += compute_cj(cj0_s, vbs_raw, params_.pbs, params_.mjs);
     cbs += compute_cj(cj0_sw_s, vbs_raw, params_.pbsws, params_.mjsws);
     cbs += compute_cj(cj0_swg_s, vbs_raw, params_.pbswgs, params_.mjswgs);

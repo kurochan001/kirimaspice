@@ -23,6 +23,7 @@
 
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/core/constants.hpp"
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/util/units.hpp"
 #include <algorithm>
 #include <cmath>
@@ -37,19 +38,55 @@ static constexpr Real eps0 = 8.854187817e-12;  // Vacuum permittivity [F/m]
 
 namespace {
 
-// The band gap of silicon at T [eV] (BSIM4 4.8.3 b4temp.c, MTRLMOD = 0)
-Real silicon_band_gap(Real T) {
-    return 1.16 - 7.02e-4 * T * T / (T + 1108.0);
-}
-
 // Intrinsic silicon density for the default material model, in cm^-3.
 Real intrinsic_density(Real T) {
     const Real vt = bsim4_thermal_voltage(T);
     return 1.45e10 * std::pow(T / 300.15, 1.5) *
-           std::exp(21.5565981 - silicon_band_gap(T) / (2.0 * vt));
+           std::exp(21.5565981 - core::silicon_band_gap(T) / (2.0 * vt));
 }
 
 }  // namespace
+
+BSIM4JunctionGeometry BSIM4Params::junction_geometry(bool source) const {
+    // BSIM4 sections 11.2 and 12.2, GEOMOD=0 with zero diffusion lengths.
+    const Real fingers = std::max(nf, 1.0);
+    const Real width = get_weff() > 0.0 ? fingers * get_weff() : w;
+    const int source_ends = std::fmod(fingers, 2.0) == 0.0 ? (min == 0 ? 2 : 0) : 1;
+    const Real perimeter = source ? ps : pd;
+    const Real isolation = std::isnan(perimeter) ? (source ? source_ends : 2 - source_ends) * width / fingers
+                           : std::max(0.0, perimeter - (permod ? width : 0.0));
+    return {source ? as : ad, isolation, width};
+}
+
+BSIM4JunctionDiode BSIM4Params::junction_diode(bool source, Real temperature) const {
+    const auto geometry = junction_geometry(source);
+    const Real emission = std::max(0.1, source ? njs : njd);
+    const Real vt = bsim4_thermal_voltage(temperature);
+    const Real nvt = emission * vt;
+    const Real nominal = geometry.area * std::max(0.0, source ? jss : jsd)
+                       + geometry.isolation_edge * std::max(0.0, source ? jsws : jswd)
+                       + geometry.gate_edge * std::max(0.0, source ? jswgs : jswgd);
+    if (nominal <= 0.0) return {0.0, nvt, 0.0, 0.0};
+
+    const Real energy = core::silicon_band_gap(tnom) / bsim4_thermal_voltage(tnom)
+                      - core::silicon_band_gap(temperature) / vt;
+    const Real exponent = source ? xtis : xtid;
+    const Real saturation = nominal * std::exp((energy + exponent * std::log(temperature / tnom)) / emission);
+    const Real limit = std::max(0.0, source ? ijthsfwd : ijthdfwd);
+    return {saturation, nvt, limit, nvt * std::log1p(limit / saturation)};
+}
+
+std::pair<Real, Real> BSIM4JunctionDiode::evaluate(Real voltage) const {
+    if (saturation_current == 0.0) return {};
+    // BSIM4 section 11.1, DIOMOD=1. Continue along the tangent at IJTHFWD.
+    if (voltage >= forward_voltage) {
+        const Real slope = (forward_current + saturation_current) / thermal_voltage;
+        return {forward_current + slope * (voltage - forward_voltage), slope};
+    }
+    const Real normalized = voltage / thermal_voltage;
+    return {saturation_current * std::expm1(normalized),
+            saturation_current * std::exp(normalized) / thermal_voltage};
+}
 
 void BSIM4Params::compute_derived_params(Real temp) {
     const Real T = (temp > 0) ? temp : tnom;
@@ -525,6 +562,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "dwc") bsim4_params.dwc = value;
         else if (key == "cvchargemod") bsim4_params.cvchargemod = static_cast<int>(value);
         else if (key == "capmod") bsim4_params.capmod = static_cast<int>(value);
+        else if (key == "diomod" && value == 1.0) bsim4_params.diomod = 1;
+        else if (key == "jsd") bsim4_params.jsd = value;
         else if (key == "permod") bsim4_params.permod = static_cast<int>(value);
         else if (key == "gidlmod") bsim4_params.gidlmod = static_cast<int>(value);
         else if (key == "gidlclamp") bsim4_params.gidlclamp = value;
@@ -575,6 +614,11 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         Real BSIM4Params::*source_default = nullptr;
     };
     static const Junction junctions[] = {
+        {"jsws", &BSIM4Params::jsws, "jswd", &BSIM4Params::jswd},
+        {"jswgs", &BSIM4Params::jswgs, "jswgd", &BSIM4Params::jswgd},
+        {"njs", &BSIM4Params::njs, "njd", &BSIM4Params::njd},
+        {"xtis", &BSIM4Params::xtis, "xtid", &BSIM4Params::xtid},
+        {"ijthsfwd", &BSIM4Params::ijthsfwd, "ijthdfwd", &BSIM4Params::ijthdfwd},
         {"cjs", &BSIM4Params::cjs, "cjd", &BSIM4Params::cjd},
         {"mjs", &BSIM4Params::mjs, "mjd", &BSIM4Params::mjd},
         {"pbs", &BSIM4Params::pbs, "pbd", &BSIM4Params::pbd},

@@ -71,6 +71,7 @@ MOSFET_BSIM4<P>::MOSFET_BSIM4(DeviceId id, const std::string& name,
     // polarity, as in the core.
     params_.type = (P == Polarity::P) ? -1.0 : 1.0;
     params_.compute_derived_params(params_.tnom);
+    update_junctions();
 
     // Calculate instance-specific theta0vb0
     // This MUST be done per-instance because it depends on leff.
@@ -98,10 +99,17 @@ MOSFET_BSIM4<P>::~MOSFET_BSIM4() = default;
 //==============================================================================
 
 template<Polarity P>
+void MOSFET_BSIM4<P>::update_junctions() {
+    drain_diode_ = params_.junction_diode(false, temperature_);
+    source_diode_ = params_.junction_diode(true, temperature_);
+}
+
+template<Polarity P>
 void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
     // The core keeps the card's parameters at TNOM; evaluate() takes the
     // operating temperature and scales them from TNOM to it.
     temperature_ = temp_kelvin;
+    update_junctions();
 
     // Recompute instance-specific theta0vb0 at new temperature
     const Real leff = params_.get_leff();
@@ -116,7 +124,15 @@ void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
 //==============================================================================
 
 template<Polarity P>
+void MOSFET_BSIM4<P>::stamp_gmin(MNASystem& mna, const DenseVector&) const {
+    const Real g = core::GMIN_DEFAULT * params_.m * params_.mult_i;
+    device_utils::stamp_conductance_ds(mna.G, node_index(bulk_), node_index(drain_), g);
+    device_utils::stamp_conductance_ds(mna.G, node_index(bulk_), node_index(source_), g);
+}
+
+template<Polarity P>
 void MOSFET_BSIM4<P>::stamp_dc_linear(MNASystem& mna, const DenseVector& node_voltages) const {
+    stamp_gmin(mna, node_voltages);
     stamp_dc_nonlinear(mna, node_voltages);
 }
 
@@ -158,6 +174,18 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
     const int ns_idx = node_index(source_);
     const int nb_idx = node_index(bulk_);
 
+    const Real scale = params_.m * params_.mult_i;
+    auto stamp_diode = [&](const BSIM4JunctionDiode& diode, int diffusion, Real forward) {
+        if (diode.saturation_current == 0.0 || nb_idx == diffusion) return;
+        const auto [current, slope] = diode.evaluate(forward);
+        device_utils::stamp_conductance_ds(mna.G, nb_idx, diffusion, scale * slope);
+        const Real offset = Traits::current_sign * scale * (current - slope * forward);
+        if (nb_idx >= 0) mna.b[nb_idx] -= offset;
+        if (diffusion >= 0) mna.b[diffusion] += offset;
+    };
+    stamp_diode(drain_diode_, nd_idx, Traits::voltage_sign * (vb - vd));
+    stamp_diode(source_diode_, ns_idx, Traits::voltage_sign * (vb - vs));
+
     add_entry_if_valid(mna, nd_idx, ng_idx, gm);
     add_entry_if_valid(mna, nd_idx, nd_idx, gds);
     add_entry_if_valid(mna, nd_idx, ns_idx, -(gm + gds + gmb));
@@ -187,6 +215,7 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
                                        const BDFCoefficients* bdf_coef,
                                        const TR_BDF2_Coefficients* tr_bdf2_coef) const {
     // Step 1: Stamp DC nonlinear model (drain current)
+    stamp_gmin(mna, node_voltages);
     stamp_dc_nonlinear(mna, node_voltages);
 
     // Step 2: Stamp nonlinear capacitances using companion model
@@ -291,8 +320,11 @@ void MOSFET_BSIM4<P>::stamp_ac(ComplexMNASystem& mna, Real omega,
     Complex ygs(0.0, omega * cgs);
     Complex ygd(0.0, omega * cgd);
     Complex ygb(0.0, omega * cgb);
-    Complex ybd(0.0, omega * cbd);
-    Complex ybs(0.0, omega * cbs);
+    const Real scale = params_.m * params_.mult_i;
+    const Real gbd = drain_diode_.evaluate(Traits::voltage_sign * (vb - vd)).second;
+    const Real gbs = source_diode_.evaluate(Traits::voltage_sign * (vb - vs)).second;
+    Complex ybd(scale * (gbd + core::GMIN_DEFAULT), omega * cbd);
+    Complex ybs(scale * (gbs + core::GMIN_DEFAULT), omega * cbs);
     Complex yds(gds, 0.0);
     Complex gmvgs(gm, 0.0);
     Complex gmbvbs(gmb, 0.0);

@@ -696,6 +696,26 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_body_diodes_with_diffusion_areas(self):
+        # ngspice-47 DC terminal currents and real AC currents with a unit
+        # bulk drive. Clamping both diffusions to zero isolates the diodes.
+        for kind, sign, temp, bias, drain, source, gdrain, gsource in (
+                ("NMOS", 1, 27, -.25, -2.50500e-13, -2.50200e-13, 1.0000012e-12, 1.0000005e-12),
+                ("NMOS", 1, 27, .6, 5.93987181e-6, 2.37594908e-6, 2.29656216e-4, 9.18624871e-5),
+                ("PMOS", -1, 75, .6, -2.26598020e-4, -9.06392082e-5, 7.55316953e-3, 3.02126781e-3)):
+            with self.subTest(kind=kind, temp=temp, bias=bias):
+                result, _ = self.run_deck("body diodes\nVd d 0 0\nVs s 0 0\n"
+                    f"Vg g 0 {-2*sign}\nVb b 0 {sign*bias} AC 1\nM1 d g s b ch W=1u L=.18u AS=2p AD=5p\n"
+                    f".model ch {kind} LEVEL=14 TOXE=3n VTH0={sign*.5} U0=.067 VSAT=8e4\n"
+                    f".options temp={temp}\n.dc Vb {sign*bias} {sign*bias} 1\n.print dc i(Vd) i(Vs) i(Vb)\n"
+                    ".ac lin 1 1k 1k\n.print ac ir(Vd) ir(Vs) ir(Vb)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for table, first, second in (("DC Sweep Table", drain, source),
+                                             ("AC Analysis Table", gdrain, gsource)):
+                    _, rows = self.table(result.stdout, table)
+                    for got, ref in zip(rows[0][1:], (first, second, -first-second), strict=True):
+                        self.assertAlmostEqual(got / ref, 1.0, delta=3e-5)
+
     def test_bipolar_substrate_diode_current_and_small_signal_response(self):
         # ngspice-47 has a DC substrate diode current. A clamped terminal
         # has zero AC conductance when the substrate capacitance is zero.

@@ -96,6 +96,8 @@ public:
     void stamp_dc_nonlinear(MNASystem& mna,
                            const DenseVector& node_voltages) const override;
 
+    void stamp_gmin(MNASystem& mna, const DenseVector& node_voltages) const override;
+
     // Transient analysis: Dynamic device with capacitances
     void stamp_transient(MNASystem& mna,
                         const DenseVector& node_voltages,
@@ -170,6 +172,9 @@ private:
     NodeId bulk_;                ///< Bulk/substrate node
     BSIM4Params params_;         ///< Model parameters
     BSIM4Core core_;             ///< Compact-model core evaluator (DC gm/gds/gmb)
+
+    BSIM4JunctionDiode drain_diode_{}, source_diode_{};
+    void update_junctions();
 
     // Branch order is GS, GD, GB, BD, BS. The two TR-BDF2 stages and
     // rejected steps must restore all accepted charges and currents together.

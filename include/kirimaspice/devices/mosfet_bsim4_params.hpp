@@ -30,6 +30,7 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <utility>
 
 namespace kirimaspice::devices {
 
@@ -38,6 +39,17 @@ namespace kirimaspice::devices {
 constexpr Real bsim4_thermal_voltage(Real kelvin) {
     return 8.617087e-5 * kelvin;
 }
+
+// Diffusion area and the two distinct junction edges of a physical terminal.
+struct BSIM4JunctionGeometry {
+    Real area, isolation_edge, gate_edge;
+};
+
+struct BSIM4JunctionDiode {
+    Real saturation_current, thermal_voltage, forward_current, forward_voltage;
+    // Current [A] and slope [S] at the signed forward bias of one junction.
+    std::pair<Real, Real> evaluate(Real voltage) const;
+};
 
 /// BSIM4.8.3 model parameters
 /// Default values from BSIM4.8.3 User's Manual Table 7.1
@@ -372,6 +384,8 @@ struct BSIM4Params {
     Real jswd = 0.0;        ///< Drain sidewall junction saturation current [A/m]
     Real jswgs = 0.0;       ///< Source gate-edge sidewall saturation current [A/m]
     Real jswgd = 0.0;       ///< Drain gate-edge sidewall saturation current [A/m]
+    Real njs = 1.0;          ///< Source junction emission coefficient
+    Real njd = 1.0;          ///< Drain junction emission coefficient
     Real ijthsrev = 0.1;    ///< Source reverse limiting current [A]
     Real ijthsfwd = 0.1;    ///< Source forward limiting current [A]
     Real ijthdrev = 0.1;    ///< Drain reverse limiting current [A]
@@ -538,6 +552,9 @@ struct BSIM4Params {
     Real get_weff() const {
         return w / std::max(nf, 1.0) + xw - 2.0 * wint;
     }
+
+    BSIM4JunctionGeometry junction_geometry(bool source) const;
+    BSIM4JunctionDiode junction_diode(bool source, Real temperature) const;
 
     /// Initialize derived parameters from basic parameters
     /// Call this after setting basic parameters like ndep, toxe, etc.

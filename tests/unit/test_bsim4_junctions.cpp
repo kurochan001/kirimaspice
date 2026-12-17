@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
 
@@ -92,4 +93,26 @@ TEST(Bsim4Junctions, GateEdgeAndIsolationPerimeters) {
         EXPECT_NEAR(capacitance_at_s("M1 0 0 s 0" + model), e.source_ff * 1e-15, 1e-20);
         EXPECT_NEAR(capacitance_at_s("M1 s 0 0 0" + model), e.drain_ff * 1e-15, 1e-20);
     }
+}
+
+// ngspice-47 with AS=2p, AD=5p and the two junctions at the same bias.
+// The reference currents include the SPICE minimum conductance.
+TEST(Bsim4Junctions, ForwardCurrentLimitAndEmissionCoefficient) {
+    auto model = devices::bsim4_params_from_model(
+        {{"ijthsfwd", .001}, {"ijthdfwd", .002}, {"jsd", .03}}, "ch");
+    model.as = 2e-12;
+    model.ad = 5e-12;
+    model.jss = .08;
+    auto check = [&](bool source, Real celsius, Real forward, Real current, Real slope) {
+        const auto diode = model.junction_diode(source, celsius + 273.15);
+        const auto [i, g] = diode.evaluate(forward);
+        EXPECT_NEAR(i + 1e-12 * forward, current, 1e-8 * current);
+        EXPECT_NEAR(g + 1e-12, slope, 1e-8 * slope);
+    };
+    check(true, 27.0, 0.8, 0.009374953326, 0.03866350079);
+    check(false, 27.0, 0.8, 0.01723453525, 0.07732700157);
+    model.njs = 1.2;
+    model.njd = 1.6;
+    check(true, 75.0, 0.6, 0.0008273546503, 0.02298177740);
+    check(false, 75.0, 0.6, 2.892467889e-6, 6.025918065e-5);
 }
