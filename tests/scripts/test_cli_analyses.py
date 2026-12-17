@@ -39,6 +39,46 @@ class CliAnalyses(unittest.TestCase):
                      if line.startswith("Plotname:")]
         return result, plots
 
+    def test_nested_control_analyses_keep_their_print_and_measure_requests(self):
+        # ngspice-47. The divider's DC output is 2/3 of its input, and
+        # H(f) = 1/(1.5 + j*2*pi*f*R1*C). Each loop form selects the same body.
+        for start, finish in (("repeat 1", "end"), ("foreach k 1", "end"),
+                              ("let k = 0\nwhile k < 1", "let k = k + 1\nend")):
+            with self.subTest(start=start):
+                result, plots = self.run_deck(
+                    "Analyses in a control loop\nV1 in 0 DC 1.5 AC 1\n"
+                    "R1 in out 1k\nR2 out 0 2k\nC1 out 0 2u\n.control\n" + start +
+                    "\nif 0\nac lin 1 555 555\nelse\nop\ndc V1 0 2 1\nprint v(out)\n"
+                    "meas dc peak max v(out)\ntran 1u 5u\nprint v(in,out)\n"
+                    "meas tran level find v(out) at=4u\nac lin 1 150 150\nprint vr(out)\nend\n" +
+                    finish + "\nprint vi(out)\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(plots, ["DC Sweep", "DC Operating Point", "Transient Analysis"])
+                self.assertEqual(self.table(result.stdout, "DC Sweep Table")[0], ["V1", "v(out)"])
+                self.assertIn("Time (s)\tv(in,out)\n", result.stdout)
+                self.assertRegex(result.stdout, r"(?m)^peak = 1\.33333 ")
+                self.assertRegex(result.stdout, r"(?m)^level = 1$")
+                names, rows = self.table(result.stdout, "AC Analysis Table")
+                self.assertEqual(names, ["Frequency (Hz)", "vr(out)", "vi(out)"])
+                self.assertEqual(len(rows), 1)
+                freq, real, imag = rows[0]
+                self.assertEqual(freq, 150)
+                gain = 1 / (1.5 + 2j * math.pi * freq * 1e3 * 2e-6)
+                self.assertAlmostEqual(real, gain.real, places=6)
+                self.assertAlmostEqual(imag, gain.imag, places=6)
+
+    def test_empty_repeat_skips_its_body_and_continues_after_end(self):
+        # ngspice-47 also skips the body for a negative or nonintegral count.
+        for count in ("0", "-2", "2.7"):
+            with self.subTest(count=count):
+                result, _ = self.run_deck(
+                    "Skipped repeat body\nV1 in 0 1\nR1 in out 1k\nR2 out 0 2k\n.control\n"
+                    f"repeat 1\nrepeat {count}\ntf v(in) V1\nend\ntf v(out) V1\nend\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                gains = re.findall(r"^Transfer function [^=]+ = (\S+)", result.stdout, re.M)
+                self.assertEqual(len(gains), 1, result.stdout)
+                self.assertAlmostEqual(float(gains[0]), 2/3, places=6)
+
     def test_continued_tran_runs_the_transient(self):
         result, plots = self.run_deck(CIRCUIT + ".tran\n+ 10u 1m\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

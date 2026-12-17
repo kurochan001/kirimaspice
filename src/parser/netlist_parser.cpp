@@ -870,18 +870,15 @@ std::string preprocess_control_blocks(
 // .CONTROL/.ENDC Command Execution
 //==============================================================================
 
-/// Find the matching ELSE or END for an IF statement
-/// @param commands: command list
-/// @param if_index: index of the IF command
-/// @param find_else: if true, find ELSE; if false, find END
-/// @return: index of matching ELSE/END, or -1 if not found
+// Stop at the end of the current loop body when looking for a matching terminator.
 static int find_matching_block_end(
     const std::vector<ControlCommand>& commands,
-    size_t if_index,
+    size_t opener,
+    size_t limit,
     bool find_else)
 {
     int nesting_level = 0;
-    for (size_t i = if_index + 1; i < commands.size(); ++i) {
+    for (size_t i = opener + 1; i < limit; ++i) {
         const auto& cmd = commands[i];
 
         if (cmd.type == ControlCommandType::IF || cmd.type == ControlCommandType::FOREACH ||
@@ -901,24 +898,6 @@ static int find_matching_block_end(
     return -1;  // Not found
 }
 
-/// Execute a range of commands (for FOREACH loop implementation)
-/// @param commands: command list
-/// @param start_index: start index (inclusive)
-/// @param end_index: end index (exclusive)
-/// @param evaluator: expression evaluator
-/// @param config: simulation configuration
-/// @param variables: variable map (will be modified)
-/// @return: new current index (for control flow)
-static void execute_commands_range(
-    const std::vector<ControlCommand>& commands,
-    size_t start_index,
-    size_t end_index,
-    parser::ExpressionEvaluator& evaluator,
-    SimulationConfig& config,
-    std::map<std::string, Real>& variables,
-    std::string& last_analysis,
-    circuit::CircuitGraph& circuit);  // Forward declaration
-
 // An analysis command of a .control block, read by the parser of its
 // directive (defined with the directive parsers below)
 static void run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
@@ -930,23 +909,18 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
 static void parse_pz_directive(const std::vector<std::string>& tokens, ParseState& state);
 static void parse_tf_directive(const std::vector<std::string>& tokens, ParseState& state);
 
-/// Execute control block commands and update SimulationConfig
-/// Supports echo, let, dc, ac, tran, print, if/else/end, foreach, alter commands
-static void execute_control_commands(
-    ControlBlock& control_block,
+// Read selected commands at every nesting depth with the same analysis and variable state.
+static void execute_commands_range(
+    const std::vector<ControlCommand>& commands,
+    size_t start, size_t limit,
     parser::ExpressionEvaluator& evaluator,
     SimulationConfig& config,
+    std::map<std::string, Real>& variables,
+    std::string& last_analysis,
     circuit::CircuitGraph& circuit)
 {
-    if (!control_block.enabled || control_block.commands.empty()) {
-        return;
-    }
-
-    spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
-    std::string last_analysis;  // Target of the next unqualified print command
-
-    for (size_t i = 0; i < control_block.commands.size(); ++i) {
-        const auto& cmd = control_block.commands[i];
+    for (size_t i = start; i < limit; ++i) {
+        const auto& cmd = commands[i];
 
         switch (cmd.type) {
             case ControlCommandType::IF: {
@@ -971,17 +945,9 @@ static void execute_control_commands(
 
                     if (!condition_true) {
                         // Skip to ELSE (if exists) or END
-                        int else_index = find_matching_block_end(control_block.commands, i, true);
-                        int end_index = find_matching_block_end(control_block.commands, i, false);
-
-                        if (else_index != -1) {
-                            // Skip to ELSE
-                            i = static_cast<size_t>(else_index);
-                            spdlog::debug("  Skipping to ELSE at index {}", i);
-                        } else if (end_index != -1) {
-                            // Skip to END
-                            i = static_cast<size_t>(end_index);
-                            spdlog::debug("  Skipping to END at index {}", i);
+                        const int target = find_matching_block_end(commands, i, limit, true);
+                        if (target != -1) {
+                            i = static_cast<size_t>(target);
                         } else {
                             spdlog::error("IF command without matching END: {}", cmd.raw_command);
                         }
@@ -994,7 +960,7 @@ static void execute_control_commands(
 
             case ControlCommandType::ELSE: {
                 // ELSE command: skip to END (reached when IF condition was true)
-                int end_index = find_matching_block_end(control_block.commands, i, false);
+                int end_index = find_matching_block_end(commands, i, limit, false);
                 if (end_index != -1) {
                     i = static_cast<size_t>(end_index);
                     spdlog::debug("ELSE: Skipping to END at index {}", i);
@@ -1031,7 +997,7 @@ static void execute_control_commands(
 
                     try {
                         Real value = evaluator.evaluate(expression);
-                        control_block.variables[var_name] = value;
+                        variables[var_name] = value;
                         evaluator.set_variable(var_name, value);
                         spdlog::info("LET: {} = {} (evaluated: {})", var_name, expression, value);
                     } catch (const std::exception& e) {
@@ -1180,7 +1146,7 @@ static void execute_control_commands(
                 std::vector<std::string> values(cmd.args.begin() + 1, cmd.args.end());
 
                 // Find matching END
-                int end_index = find_matching_block_end(control_block.commands, i, false);
+                int end_index = find_matching_block_end(commands, i, limit, false);
                 if (end_index == -1) {
                     spdlog::error("FOREACH command without matching END: {}", cmd.raw_command);
                     break;
@@ -1193,23 +1159,23 @@ static void execute_control_commands(
                     try {
                         // Try to parse value as number
                         Real value = parse_value_with_unit(value_str);
-                        control_block.variables[loop_var] = value;
+                        variables[loop_var] = value;
                         evaluator.set_variable(loop_var, value);
                         spdlog::debug("  {} = {}", loop_var, value);
 
                         // Ensure all variables are set in evaluator before executing commands
-                        for (const auto& [var_name, var_value] : control_block.variables) {
+                        for (const auto& [var_name, var_value] : variables) {
                             evaluator.set_variable(var_name, var_value);
                         }
 
                         // Execute commands in range [i+1, end_index)
                         execute_commands_range(
-                            control_block.commands,
+                            commands,
                             i + 1,
                             static_cast<size_t>(end_index),
                             evaluator,
                             config,
-                            control_block.variables,
+                            variables,
                             last_analysis,
                             circuit);
                     } catch (const ParseError&) {
@@ -1238,7 +1204,7 @@ static void execute_control_commands(
                 }
 
                 // Find matching END
-                int end_index = find_matching_block_end(control_block.commands, i, false);
+                int end_index = find_matching_block_end(commands, i, limit, false);
                 if (end_index == -1) {
                     spdlog::error("WHILE command without matching END: {}", cmd.raw_command);
                     break;
@@ -1262,18 +1228,18 @@ static void execute_control_commands(
                         spdlog::debug("  WHILE iteration {}, condition = {}", iteration, result);
 
                         // Ensure all variables are set in evaluator before executing commands
-                        for (const auto& [var_name, var_value] : control_block.variables) {
+                        for (const auto& [var_name, var_value] : variables) {
                             evaluator.set_variable(var_name, var_value);
                         }
 
                         // Execute commands in range [i+1, end_index)
                         execute_commands_range(
-                            control_block.commands,
+                            commands,
                             i + 1,
                             static_cast<size_t>(end_index),
                             evaluator,
                             config,
-                            control_block.variables,
+                            variables,
                             last_analysis,
                             circuit);
 
@@ -1302,25 +1268,14 @@ static void execute_control_commands(
                     break;
                 }
 
-                // Parse repeat count
-                int repeat_count = 0;
-                try {
-                    repeat_count = static_cast<int>(parse_value_with_unit(cmd.args[0]));
-                } catch (const std::exception& e) {
-                    spdlog::error("REPEAT count parse error: {}", e.what());
-                    break;
-                }
-
-                if (repeat_count <= 0) {
-                    spdlog::warn("REPEAT count must be positive: {}", repeat_count);
-                    break;
-                }
-
-                // Find matching END
-                int end_index = find_matching_block_end(control_block.commands, i, false);
+                const int end_index = find_matching_block_end(commands, i, limit, false);
                 if (end_index == -1) {
                     spdlog::error("REPEAT command without matching END: {}", cmd.raw_command);
                     break;
+                }
+                const int repeat_count = safe_stoi(cmd.args[0], "REPEAT").value_or(0);
+                if (repeat_count < 0) {
+                    spdlog::warn("REPEAT count must be nonnegative: {}", cmd.args[0]);
                 }
 
                 spdlog::info("REPEAT: count={}", repeat_count);
@@ -1331,18 +1286,18 @@ static void execute_control_commands(
                         spdlog::debug("  REPEAT iteration {}/{}", iteration + 1, repeat_count);
 
                         // Ensure all variables are set in evaluator before executing commands
-                        for (const auto& [var_name, var_value] : control_block.variables) {
+                        for (const auto& [var_name, var_value] : variables) {
                             evaluator.set_variable(var_name, var_value);
                         }
 
                         // Execute commands in range [i+1, end_index)
                         execute_commands_range(
-                            control_block.commands,
+                            commands,
                             i + 1,
                             static_cast<size_t>(end_index),
                             evaluator,
                             config,
-                            control_block.variables,
+                            variables,
                             last_analysis,
                             circuit);
                     } catch (const ParseError&) {
@@ -1367,359 +1322,24 @@ static void execute_control_commands(
                 break;
         }
     }
-
-    spdlog::info(".CONTROL block execution complete");
 }
 
-/// Execute a range of commands (for FOREACH loop implementation)
-/// This function executes commands in the range [start_index, end_index)
-/// It handles nested IF/ELSE/END and FOREACH blocks
-static void execute_commands_range(
-    const std::vector<ControlCommand>& commands,
-    size_t start_index,
-    size_t end_index,
+static void execute_control_commands(
+    ControlBlock& control_block,
     parser::ExpressionEvaluator& evaluator,
     SimulationConfig& config,
-    std::map<std::string, Real>& variables,
-    std::string& last_analysis,
     circuit::CircuitGraph& circuit)
 {
-    for (size_t i = start_index; i < end_index; ++i) {
-        const auto& cmd = commands[i];
-
-        switch (cmd.type) {
-            case ControlCommandType::IF: {
-                // IF command in nested context
-                if (cmd.args.empty()) {
-                    break;
-                }
-
-                std::string condition = cmd.args[0];
-                for (size_t j = 1; j < cmd.args.size(); ++j) {
-                    condition += " " + cmd.args[j];
-                }
-
-                try {
-                    Real result = evaluator.evaluate(condition);
-                    bool condition_true = (result != 0.0);
-
-                    if (!condition_true) {
-                        int else_index = find_matching_block_end(commands, i, true);
-                        int end_idx = find_matching_block_end(commands, i, false);
-
-                        if (else_index != -1) {
-                            i = static_cast<size_t>(else_index);
-                        } else if (end_idx != -1) {
-                            i = static_cast<size_t>(end_idx);
-                        }
-                    }
-                } catch (const std::exception& e) {
-                    spdlog::error("IF condition evaluation failed: {}", e.what());
-                }
-                break;
-            }
-
-            case ControlCommandType::ELSE: {
-                int end_idx = find_matching_block_end(commands, i, false);
-                if (end_idx != -1) {
-                    i = static_cast<size_t>(end_idx);
-                }
-                break;
-            }
-
-            case ControlCommandType::END:
-                // Do nothing - block terminator
-                break;
-
-            case ControlCommandType::TF:
-                run_control_analysis(".TF", cmd.args, evaluator, config, circuit);
-                last_analysis = "tf";
-                break;
-
-            case ControlCommandType::NOISE:
-                run_control_analysis(".NOISE", cmd.args, evaluator, config, circuit);
-                last_analysis = "noise";
-                break;
-
-            case ControlCommandType::PZ:
-                run_control_analysis(".PZ", cmd.args, evaluator, config, circuit);
-                last_analysis = "pz";
-                break;
-
-            case ControlCommandType::SENS:
-                run_control_analysis(".SENS", cmd.args, evaluator, config, circuit);
-                break;
-
-            case ControlCommandType::ECHO:
-                if (!cmd.args.empty()) {
-                    spdlog::info("ECHO: {}", cmd.args[0]);
-                }
-                break;
-
-            case ControlCommandType::LET: {
-                if (cmd.args.size() >= 3 && cmd.args[1] == "=") {
-                    std::string var_name = cmd.args[0];
-                    std::string expression = cmd.args[2];
-                    for (size_t j = 3; j < cmd.args.size(); ++j) {
-                        expression += " " + cmd.args[j];
-                    }
-
-                    try {
-                        // Ensure all current variables are set in evaluator before evaluating
-                        for (const auto& [name, val] : variables) {
-                            evaluator.set_variable(name, val);
-                        }
-
-                        Real value = evaluator.evaluate(expression);
-                        variables[var_name] = value;
-                        evaluator.set_variable(var_name, value);
-                        spdlog::debug("LET: {} = {}", var_name, value);
-                    } catch (const std::exception& e) {
-                        spdlog::error("LET failed: {}", e.what());
-                    }
-                }
-                break;
-            }
-
-            case ControlCommandType::ALTER: {
-                // ALTER command: alter <device_name> <param>=<value>
-                if (cmd.args.size() < 2) {
-                    spdlog::warn("ALTER command requires at least 2 arguments: {}", cmd.raw_command);
-                    break;
-                }
-
-                std::string device_name = cmd.args[0];
-                std::string param_assignment = cmd.args[1];
-
-                // Parse param=value
-                size_t eq_pos = param_assignment.find('=');
-                if (eq_pos == std::string::npos) {
-                    spdlog::error("ALTER command: invalid syntax, expected <param>=<value>: {}", param_assignment);
-                    break;
-                }
-
-                std::string param_name = param_assignment.substr(0, eq_pos);
-                std::string value_str = param_assignment.substr(eq_pos + 1);
-
-                try {
-                    // Get device from circuit
-                    auto device = circuit.get_device(device_name);
-                    if (!device) {
-                        spdlog::error("ALTER command: device '{}' not found", device_name);
-                        break;
-                    }
-
-                    // Parse value with unit support
-                    Real value = parse_value_with_unit(value_str);
-
-                    // Set parameter
-                    bool success = device->set_parameter(param_name, value);
-                    if (success) {
-                        spdlog::info("ALTER: device '{}', parameter '{}' = {}", device_name, param_name, value);
-                    } else {
-                        spdlog::warn("ALTER: failed to set parameter '{}' on device '{}'", param_name, device_name);
-                    }
-                } catch (const std::exception& e) {
-                    spdlog::error("ALTER command failed: {}", e.what());
-                }
-                break;
-            }
-
-            case ControlCommandType::FOREACH: {
-                // Nested FOREACH command: foreach <var> <value1> <value2> ...
-                if (cmd.args.size() < 2) {
-                    spdlog::warn("FOREACH command requires at least 2 arguments: {}", cmd.raw_command);
-                    break;
-                }
-
-                std::string loop_var = cmd.args[0];
-                std::vector<std::string> values(cmd.args.begin() + 1, cmd.args.end());
-
-                // Find matching END within current range
-                int end_idx = find_matching_block_end(commands, i, false);
-                if (end_idx == -1 || static_cast<size_t>(end_idx) >= end_index) {
-                    spdlog::error("FOREACH command without matching END: {}", cmd.raw_command);
-                    break;
-                }
-
-                spdlog::debug("Nested FOREACH: var={}, values={}", loop_var, values.size());
-
-                // Execute loop body for each value
-                for (const auto& value_str : values) {
-                    try {
-                        // Try to parse value as number
-                        Real value = parse_value_with_unit(value_str);
-                        variables[loop_var] = value;
-                        evaluator.set_variable(loop_var, value);
-
-                        // Ensure all variables are set in evaluator before executing commands
-                        for (const auto& [var_name, var_value] : variables) {
-                            evaluator.set_variable(var_name, var_value);
-                        }
-
-                        // Execute commands in range [i+1, end_idx)
-                        execute_commands_range(
-                            commands,
-                            i + 1,
-                            static_cast<size_t>(end_idx),
-                            evaluator,
-                            config,
-                            variables,
-                            last_analysis,
-                            circuit);
-                    } catch (const ParseError&) {
-                        throw;
-                    } catch (const std::exception& e) {
-                        spdlog::error("Nested FOREACH iteration failed for value '{}': {}", value_str, e.what());
-                    }
-                }
-
-                // Skip to END
-                i = static_cast<size_t>(end_idx);
-                break;
-            }
-
-            case ControlCommandType::WHILE: {
-                // Nested WHILE command: while <condition>
-                if (cmd.args.empty()) {
-                    spdlog::warn("WHILE command requires a condition: {}", cmd.raw_command);
-                    break;
-                }
-
-                // Join all args to form the condition expression
-                std::string condition = cmd.args[0];
-                for (size_t j = 1; j < cmd.args.size(); ++j) {
-                    condition += " " + cmd.args[j];
-                }
-
-                // Find matching END within current range
-                int end_idx = find_matching_block_end(commands, i, false);
-                if (end_idx == -1 || static_cast<size_t>(end_idx) >= end_index) {
-                    spdlog::error("WHILE command without matching END: {}", cmd.raw_command);
-                    break;
-                }
-
-                spdlog::debug("Nested WHILE: condition={}", condition);
-
-                // Execute while loop (with maximum iteration limit for safety)
-                const int MAX_ITERATIONS = 10000;
-                int iteration = 0;
-
-                while (iteration < MAX_ITERATIONS) {
-                    try {
-                        // Evaluate condition
-                        Real result = evaluator.evaluate(condition);
-                        if (result == 0.0) {
-                            // Condition is false, exit loop
-                            break;
-                        }
-
-                        spdlog::trace("  Nested WHILE iteration {}, condition = {}", iteration, result);
-
-                        // Ensure all variables are set in evaluator before executing commands
-                        for (const auto& [var_name, var_value] : variables) {
-                            evaluator.set_variable(var_name, var_value);
-                        }
-
-                        // Execute commands in range [i+1, end_idx)
-                        execute_commands_range(
-                            commands,
-                            i + 1,
-                            static_cast<size_t>(end_idx),
-                            evaluator,
-                            config,
-                            variables,
-                            last_analysis,
-                            circuit);
-
-                        iteration++;
-                    } catch (const ParseError&) {
-                        throw;
-                    } catch (const std::exception& e) {
-                        spdlog::error("Nested WHILE iteration {} failed: {}", iteration, e.what());
-                        break;
-                    }
-                }
-
-                if (iteration >= MAX_ITERATIONS) {
-                    spdlog::warn("Nested WHILE loop exceeded maximum iterations ({})", MAX_ITERATIONS);
-                }
-
-                // Skip to END
-                i = static_cast<size_t>(end_idx);
-                break;
-            }
-
-            case ControlCommandType::REPEAT: {
-                // Nested REPEAT command: repeat <count>
-                if (cmd.args.empty()) {
-                    spdlog::warn("REPEAT command requires a count: {}", cmd.raw_command);
-                    break;
-                }
-
-                // Parse repeat count
-                int repeat_count = 0;
-                try {
-                    repeat_count = static_cast<int>(parse_value_with_unit(cmd.args[0]));
-                } catch (const std::exception& e) {
-                    spdlog::error("REPEAT count parse error: {}", e.what());
-                    break;
-                }
-
-                if (repeat_count <= 0) {
-                    spdlog::warn("REPEAT count must be positive: {}", repeat_count);
-                    break;
-                }
-
-                // Find matching END within current range
-                int end_idx = find_matching_block_end(commands, i, false);
-                if (end_idx == -1 || static_cast<size_t>(end_idx) >= end_index) {
-                    spdlog::error("REPEAT command without matching END: {}", cmd.raw_command);
-                    break;
-                }
-
-                spdlog::debug("Nested REPEAT: count={}", repeat_count);
-
-                // Execute repeat loop
-                for (int iteration = 0; iteration < repeat_count; ++iteration) {
-                    try {
-                        spdlog::trace("  Nested REPEAT iteration {}/{}", iteration + 1, repeat_count);
-
-                        // Ensure all variables are set in evaluator before executing commands
-                        for (const auto& [var_name, var_value] : variables) {
-                            evaluator.set_variable(var_name, var_value);
-                        }
-
-                        // Execute commands in range [i+1, end_idx)
-                        execute_commands_range(
-                            commands,
-                            i + 1,
-                            static_cast<size_t>(end_idx),
-                            evaluator,
-                            config,
-                            variables,
-                            last_analysis,
-                            circuit);
-                    } catch (const ParseError&) {
-                        throw;
-                    } catch (const std::exception& e) {
-                        spdlog::error("Nested REPEAT iteration {} failed: {}", iteration, e.what());
-                        break;
-                    }
-                }
-
-                // Skip to END
-                i = static_cast<size_t>(end_idx);
-                break;
-            }
-
-            // Note: Other commands (DC, AC, TRAN, etc.) are not typically used inside loops
-            // but we could add them if needed
-
-            default:
-                break;
-        }
+    if (!control_block.enabled || control_block.commands.empty()) {
+        return;
     }
+
+    spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
+    std::string last_analysis;  // Target of the next unqualified print command
+
+    execute_commands_range(control_block.commands, 0, control_block.commands.size(), evaluator,
+                           config, control_block.variables, last_analysis, circuit);
+    spdlog::info(".CONTROL block execution complete");
 }
 
 //==============================================================================
