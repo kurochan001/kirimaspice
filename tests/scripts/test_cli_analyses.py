@@ -1782,6 +1782,51 @@ class CliAnalyses(unittest.TestCase):
         self.assertAlmostEqual(float(totals["onoise_total"].split()[0]) / 2.731159e-07, 1.0, places=5)
         self.assertAlmostEqual(float(totals["inoise_total"].split()[0]) / 5.462318e-07, 1.0, places=5)
 
+    def test_bsim4_empirical_flicker_noise_uses_channel_current(self):
+        # BSIM4 equation 10.1, ngspice-47. A noiseless 1 ohm transimpedance
+        # reads the drain current. NTNOI=0 isolates flicker at all three frequencies.
+        for sign, vg, vd, vb, nf, copies, temp, kf, af, ef, mult_fn, expected in (
+                (1, 1.12, .9, -.22, 1, 1, 65, 1e-20, 1, 1, 1,
+                 (2.06623542e-5, 6.53401012e-6, 2.06623542e-6)),
+                (1, .85, -.28, -.4, 3, 2, 65, 2e-20, .73, 1.4, 1,
+                 (7.21273643e-5, 1.43913012e-5, 2.87144209e-6)),
+                (-1, .95, .08, -.12, 3, 2, -20, 3e-19, 1.4, .65, 2.5,
+                 (2.65378057e-5, 1.25563962e-5, 5.94107467e-6)),
+                (-1, .17, .45, -.18, 3, 1, 65, 3e-19, 1.4, .65, 1,
+                 (2.75755679e-11, 1.30474146e-11, 6.17340067e-12))):
+            with self.subTest(sign=sign, vg=vg, temp=temp):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 drain current noise\nVd dd 0 {sign*vd}\nVprobe dd d 0\n"
+                    f"Vg g 0 {sign*vg} AC 1\nVs s 0 0\nVb b 0 {sign*vb}\nH1 out 0 Vprobe 1\n"
+                    f"M1 d g s b ch W=1.8u L=.22u NF={nf} M={copies} MULT_FN={mult_fn}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n LINT=7n XL=30n LL=2e-15 "
+                    f"EPSROX=3.9 U0=.06 FNOIMOD=0 KF={kf} AF={af} EF={ef} NTNOI=0\n"
+                    f".options temp={temp} tnom=27 gmin=1e-12\n.noise v(out) Vg dec 1 10 1000\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = re.findall(r"^(10|100|1000)\t([^\t]+)\t", result.stdout, re.M)
+                self.assertEqual(len(rows), len(expected))
+                for (_, density), ref in zip(rows, expected, strict=True):
+                    self.assertAlmostEqual(float(density), ref, delta=5e-5 * ref)
+
+    def test_bsim4_zero_current_flicker_exponents(self):
+        # ngspice-47. AF=0 gives a current-independent spectrum. For AF<0
+        # the single-copy current used for the power is bounded at 1e-38 A.
+        for exponent, multiplier, amplitude in ((0, 1, 1.339773766e-3),
+                                                (-.5, 1e-4, 4.236736650e4),
+                                                (-.5, 0, 0)):
+            with self.subTest(exponent=exponent, multiplier=multiplier):
+                result, _ = self.run_deck(
+                    "Zero drain bias flicker\nVd dd 0 0\nVp dd d 0\nVg g 0 .9 AC 1\nH1 out 0 Vp 1\n"
+                    f"M1 d g 0 0 ch W=1.8u L=.22u MULT_FN={multiplier}\n"
+                    ".model ch NMOS LEVEL=14 TOXE=3n LINT=7n XL=30n LL=2e-15 "
+                    f"FNOIMOD=0 KF=1e-20 AF={exponent} EF=1 NTNOI=0\n"
+                    ".noise V(out) Vg dec 1 10 1000\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                row = re.search(r"^10\t([^\t]+)\t", result.stdout, re.M)
+                self.assertIsNotNone(row, result.stdout)
+                self.assertAlmostEqual(float(row[1]), amplitude, delta=2e-5 * amplitude)
+
     def test_jfet_channel_noise_and_flicker_follow_the_drain_bias(self):
         # The 1-ohm CCVS reads the drain current while the voltage sources
         # hold every terminal potential fixed. Its output density squared

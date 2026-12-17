@@ -763,80 +763,36 @@ void MOSFET_BSIM4<P>::compute_junction_capacitances(Real vbs, Real vbd,
 template<Polarity P>
 std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& dc_solution,
                                                               Real frequency) const {
-    constexpr Real k_boltzmann = 1.380649e-23;
-
     std::vector<NoiseSource> sources;
 
-    const int nd_idx = (drain_ == NODE_GND) ? -1 : static_cast<int>(drain_ - 1);
-    const int ng_idx = (gate_ == NODE_GND) ? -1 : static_cast<int>(gate_ - 1);
-    const int ns_idx = (source_ == NODE_GND) ? -1 : static_cast<int>(source_ - 1);
-    const int nb_idx = (bulk_ == NODE_GND) ? -1 : static_cast<int>(bulk_ - 1);
+    const Real vg = core::safe_get_node_voltage(dc_solution, gate_);
+    const Real vd = core::safe_get_node_voltage(dc_solution, drain_);
+    const Real vs = core::safe_get_node_voltage(dc_solution, source_);
+    const Real vb = core::safe_get_node_voltage(dc_solution, bulk_);
+    const auto op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
 
-    Real vd = (nd_idx >= 0) ? dc_solution[nd_idx] : 0.0;
-    Real vg = (ng_idx >= 0) ? dc_solution[ng_idx] : 0.0;
-    Real vs = (ns_idx >= 0) ? dc_solution[ns_idx] : 0.0;
-    Real vb = (nb_idx >= 0) ? dc_solution[nb_idx] : 0.0;
-
-    Real vgs = vg - vs;
-    Real vds = vd - vs;
-    Real vbs = vb - vs;
-
-    Real vth = compute_threshold_voltage(vds, vbs);
-    Real ids = compute_drain_current(vgs, vds, vbs, vth);
-
-    // Compute gm via numerical differentiation
-    const Real delta = 1e-6;
-    Real vth_plus = compute_threshold_voltage(vds, vbs);
-    Real ids_plus = compute_drain_current(vgs + delta, vds, vbs, vth_plus);
-    Real gm = (ids_plus - ids) / delta;
-
-    constexpr Real gm_threshold = 1e-15;
-
-    // Channel thermal noise
-    if (gm > gm_threshold) {
+    // Approximate channel thermal noise, using the compact model's gm.
+    if (params_.ntnoi > 0.0 && std::abs(op.gm) > 1e-15) {
         constexpr Real thermal_coeff = 8.0 / 3.0;
-        Real I_n_th_squared = 4.0 * k_boltzmann * temperature_ * thermal_coeff * gm;
-
-        NoiseSource thermal;
-        thermal.name = name_ + "_thermal";
-        thermal.node_p = drain_;
-        thermal.node_n = source_;
-        thermal.spectral_density = I_n_th_squared;
-        thermal.is_current = true;
-
-        sources.push_back(thermal);
-
-        spdlog::trace("{} {} channel thermal noise: I_n² = {:.3e} A²/Hz (g_m = {:.3e} S, T = {:.2f}K)",
-                     polarity_name(), name_, I_n_th_squared, gm, temperature_);
+        const Real density = core::thermal_noise_current_sq(std::abs(op.gm), thermal_coeff, temperature_) *
+                             params_.ntnoi;
+        sources.push_back({name_ + "_thermal", drain_, source_, density, true});
     }
 
-    // Flicker noise
-    constexpr Real ids_threshold = 1e-15;
-
-    if (params_.kf > 0.0 && std::abs(ids) > ids_threshold && frequency > 0.0) {
-        const Real epsilon_ox = 3.9 * 8.854e-12;
-        Real cox = epsilon_ox / params_.toxe;
-
-        Real weff, leff;
-        compute_effective_dimensions(weff, leff);
-
-        Real cox_total = cox * leff * weff;
-
-        Real I_n_f_squared = params_.kf * std::pow(std::abs(ids), params_.af) /
-                            (cox_total * std::pow(frequency, params_.ef));
-
-        NoiseSource flicker;
-        flicker.name = name_ + "_flicker";
-        flicker.node_p = drain_;
-        flicker.node_n = source_;
-        flicker.spectral_density = I_n_f_squared;
-        flicker.is_current = true;
-
-        sources.push_back(flicker);
-
-        spdlog::trace("{} {} flicker noise: I_n² = {:.3e} A²/Hz (I_D = {:.3e} A, f = {:.3e} Hz, "
-                     "K_F = {:.3e}, A_F = {:.2f}, E_F = {:.2f})",
-                     polarity_name(), name_, I_n_f_squared, ids, frequency, params_.kf, params_.af, params_.ef);
+    if (params_.fnoimod == 0 && params_.kf > 0.0 && params_.mult_fn > 0.0 && frequency > 0.0) {
+        // BSIM4 10.1. The channel current includes every finger of one
+        // device. Parallel copies and flicker variability scale the power.
+        const Real copies = std::max(params_.m, 1.0);
+        Real current = std::abs(op.ids) / (copies * std::max(params_.mult_i, 1e-3));
+        // A negative exponent at zero current is singular. ngspice-47
+        // bounds the current used for the power at 1e-38 A.
+        if (params_.af < 0.0) current = std::max(current, 1e-38);
+        constexpr Real eps0 = 8.8541878128e-12;
+        const Real coxe = params_.epsrox * eps0 / params_.toxe;
+        const Real length = core_.dimensions().length;
+        const Real spectrum = core::flicker_noise_simple_sq(current, params_.kf, params_.af, params_.ef, frequency);
+        const Real density = copies * params_.mult_fn * spectrum / (coxe * length * length);
+        if (density > 0.0) sources.push_back({name_ + "_flicker", drain_, source_, density, true});
     }
 
     return sources;
