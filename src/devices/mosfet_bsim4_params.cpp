@@ -474,6 +474,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "voff") bsim4_params.voff = value;
         else if (key == "delta") bsim4_params.delta = value;
         else if (key == "rdsw") bsim4_params.rdsw = value;
+        else if (key == "rdswmin") bsim4_params.rdswmin = value;
         else if (key == "rsw") bsim4_params.rsw = value;
         else if (key == "rdw") bsim4_params.rdw = value;
         else if (key == "prwg") bsim4_params.prwg = value;

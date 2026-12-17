@@ -446,6 +446,42 @@ TEST(BSIM4AgainstNgspice, ResistanceTemperatureCoefficient) {
     }
 }
 
+// ngspice-47 operating points for the gate-overdrive resistance floor.
+// Use the same mobility for both polarities to check the signed drain stamp.
+TEST(BSIM4AgainstNgspice, ResistanceFloorFromModelCard) {
+    struct Point {
+        const char* geometry;
+        const char* options;
+        const char* floor;
+        Reference bias;
+    };
+    const Point points[] = {
+        {"W=1u NF=1", ".options temp=-40\n", "350",
+         {1.8, 1.8, 0.0, 6.29302417e-4, 5.92072513e-4, 5.72333817e-5, 6.09539991e-5}},
+        {"W=3u NF=2", ".options temp=27\n", "350",
+         {1.2, 0.5, -0.5, 4.68610080e-4, 1.17887556e-3, 2.59715538e-4, 9.65363298e-5}},
+        {"W=3u NF=2", ".options temp=100\n", "75",
+         {1.0, 0.05, 0.0, 6.92116270e-5, 1.93653706e-4, 1.23277547e-3, 2.70088271e-5}},
+    };
+    for (const auto& p : points) {
+        for (const int sign : {1, -1}) {
+            const auto& ref = p.bias;
+            const std::string card = std::string(".model ch ") +
+                (sign > 0 ? "nmos vth0=0.5" : "pmos vth0=-0.5") +
+                " level=14 version=4.8.1 toxe=3n u0=.067 vsat=8e4 rdsw=150 prt=100 wr=.9 rdswmin=" +
+                p.floor + "\n";
+            SCOPED_TRACE(card + p.geometry + " " + p.options);
+            const DrainRow row = drain_row_of_m1(std::string("M1 d g s b ch L=.18u ") + p.geometry,
+                                                 card, sign * ref.vds, sign * ref.vgs, 0.0,
+                                                 sign * ref.vbs, p.options);
+            EXPECT_NEAR(sign * row.ids, ref.id, 2e-4 * ref.id);
+            EXPECT_NEAR(row.gm, ref.gm, 1e-3 * ref.gm);
+            EXPECT_NEAR(row.gds, ref.gds, 1e-3 * ref.gds);
+            EXPECT_NEAR(row.gmb, ref.gmbs, 1e-3 * ref.gmbs);
+        }
+    }
+}
+
 // DSUB, the DIBL coefficient of the threshold, takes the value of DROUT when
 // the card does not give it (BSIM4 4.8.3 b4set.c); a card that gives DSUB
 // keeps it. ngspice-47, run 2026-11-21: `id gm gds gmbs` of m1 for
