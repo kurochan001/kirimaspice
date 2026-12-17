@@ -33,6 +33,10 @@ ACSolver::ACSolver(const circuit::CircuitGraph& circuit,
 }
 
 ACResult ACSolver::solve() {
+    return solve_sweep(config_.ac);
+}
+
+ACResult ACSolver::solve_sweep(const SimulationConfig::AC& sweep) {
     spdlog::info("Starting AC analysis");
     total_frequency_points_ = 0;
     total_linear_solves_ = 0;
@@ -62,7 +66,7 @@ ACResult ACSolver::solve() {
 
     // Step 3: Generate frequency points
     spdlog::info("Step 3/4: Generating frequency points");
-    std::vector<Real> frequencies = generate_frequency_points();
+    std::vector<Real> frequencies = ac_frequency_points(sweep, config_.dc.reltol);
 
     // Check for empty frequency vector to avoid UB
     if (frequencies.empty()) {
@@ -189,10 +193,6 @@ void ACSolver::linearize_devices() {
     }
 
     spdlog::debug("Linearized {} devices", devices.size());
-}
-
-std::vector<Real> ACSolver::generate_frequency_points() const {
-    return ac_frequency_points(config_.ac, config_.dc.reltol);
 }
 
 std::vector<Real> ac_frequency_points(const SimulationConfig::AC& ac_config, Real reltol) {

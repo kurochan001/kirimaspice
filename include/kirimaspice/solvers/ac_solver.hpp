@@ -71,6 +71,10 @@ public:
     /// @return AC analysis result with frequency response
     ACResult solve();
 
+    /// Run the given frequency sweep with the circuit and operating conditions
+    /// supplied to the constructor.
+    ACResult solve_sweep(const SimulationConfig::AC& sweep);
+
     /// Bias at which the most recent solve linearized the devices.
     const DenseVector& operating_point() const { return dc_solution_; }
 
@@ -95,10 +99,6 @@ private:
     /// Linearize all devices at DC operating point
     /// Computes small-signal parameters (gm, rπ, Cπ, etc.)
     void linearize_devices();
-
-    /// Generate frequency points based on sweep type (lin/dec/oct)
-    /// @return Vector of frequencies [Hz]
-    std::vector<Real> generate_frequency_points() const;
 
     /// Solve AC system at a single frequency
     /// @param omega Angular frequency [rad/s]

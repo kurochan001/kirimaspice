@@ -281,6 +281,36 @@ static void print_skipped_sensitivities(const std::vector<std::string>& not_comp
     }
 }
 
+template<class T>
+static std::vector<T> plot_commands(const std::vector<T>& all, size_t common,
+                                    size_t first, size_t end) {
+    std::vector<T> selected;
+    selected.reserve(common + end - first);
+    selected.insert(selected.end(), all.begin(), all.begin() + common);
+    selected.insert(selected.end(), all.begin() + first, all.begin() + end);
+    return selected;
+}
+
+template<class Sweep, class Run>
+static bool run_waveform_sweeps(const Sweep& sweep,
+                                const std::vector<ControlWaveformSweep<Sweep>>& requests,
+                                const std::vector<std::string>& signals,
+                                const std::vector<MeasureConfig>& measures, Run run) {
+    if (requests.size() <= 1) return run(sweep, signals, measures, true);
+    const auto& common = requests.front();
+    for (size_t i = 0; i < requests.size(); ++i) {
+        const auto& request = requests[i];
+        const bool last = i + 1 == requests.size();
+        const auto print_end = last ? signals.size() : requests[i + 1].first_print;
+        const auto measure_end = last ? measures.size() : requests[i + 1].first_measure;
+        if (!run(request.sweep,
+                 plot_commands(signals, common.first_print, request.first_print, print_end),
+                 plot_commands(measures, common.first_measure, request.first_measure, measure_end),
+                 last)) return false;
+    }
+    return true;
+}
+
 // Run the analyses of the netlist once, at the temperature of config: the DC
 // sweep, the operating point, the transfer function, the transient (with
 // .FOUR), AC and noise, in this order, or the operating point when the
@@ -651,30 +681,29 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
         }
 
-        // Run AC analysis if specified
         if (config.ac_requested) {
-            spdlog::info("Running AC analysis...");
-            solvers::ACSolver ac_solver(*circuit, config);
-            auto ac_result = ac_solver.solve();
-
-            if (ac_result.status == ConvergenceStatus::SUCCESS) {
-                spdlog::info("AC analysis completed: {} frequency points",
-                            ac_result.frequency_points.size());
-                print_ac_table(config.output.print_ac_signals, *circuit, ac_result);
-                print_measures("AC", measure::ac_measures(config.measures, *circuit, ac_result, measure_names));
-
-                const std::string& ac_output_file = files.ac_csv;
-
-                // Write AC results to CSV
-                spdlog::info("Writing AC results to CSV: {}", ac_output_file);
-                output::ACCSVWriter ac_writer(ac_output_file, *circuit);
-                ac_writer.write(ac_result, circuit->title());
-                spdlog::info("AC CSV file written successfully");
-
-            } else {
-                spdlog::error("AC analysis failed");
-                return kExitAnalysisFailed;
-            }
+            auto run_ac = [&](const SimulationConfig::AC& sweep, const auto& signals,
+                              const auto& measures, bool last) {
+                spdlog::info("Running AC analysis...");
+                solvers::ACSolver ac_solver(*circuit, config);
+                const auto result = ac_solver.solve_sweep(sweep);
+                if (result.status != ConvergenceStatus::SUCCESS) {
+                    spdlog::error("AC analysis failed");
+                    return false;
+                }
+                spdlog::info("AC analysis completed: {} frequency points", result.frequency_points.size());
+                print_ac_table(signals, *circuit, result);
+                print_measures("AC", measure::ac_measures(measures, *circuit, result, measure_names));
+                if (last) {
+                    spdlog::info("Writing AC results to CSV: {}", files.ac_csv);
+                    output::ACCSVWriter writer(files.ac_csv, *circuit);
+                    writer.write(result, circuit->title());
+                    spdlog::info("AC CSV file written successfully");
+                }
+                return true;
+            };
+            if (!run_waveform_sweeps(config.ac, config.control_ac_sweeps, config.output.print_ac_signals,
+                                     config.measures, run_ac)) return kExitAnalysisFailed;
         }
 
         // .NOISE V(<out>[,<ref>]) <source> <sweep>: the output noise and the

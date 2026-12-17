@@ -1200,8 +1200,8 @@ static size_t execute_commands_range(
             // The analysis commands mean what their directives mean: dc, ac
             // and tran are read by the parsers of .DC, .AC and .TRAN
             // (run_control_analysis), op asks for the operating point as .OP
-            // does. The program runs each kind once, in its order (DC sweep,
-            // operating point, transient, AC), not in the order of the block.
+            // does. The CLI groups requests by analysis, retaining the
+            // selected AC sweep and its print and measure commands.
             case ControlCommandType::DC:
                 request_analysis(".DC", cmd, "dc");
                 break;
@@ -2089,6 +2089,8 @@ static void run_control_analysis(const std::string& directive, const std::vector
         parse_dc_directive(tokens, state);
     } else if (directive == ".AC") {
         parse_ac_directive(tokens, state);
+        config.control_ac_sweeps.push_back({config.ac, config.output.print_ac_signals.size(),
+                                            config.measures.size()});
     } else {
         parse_tran_directive(tokens, state);
     }

@@ -724,6 +724,16 @@ struct DCSweepConfig {
     }
 };
 
+/// A waveform sweep selected by a control command. Output commands before
+/// the first sweep apply to every plot. Subsequent commands belong to the
+/// preceding sweep of their analysis.
+template<class Sweep>
+struct ControlWaveformSweep {
+    Sweep sweep;
+    std::size_t first_print;
+    std::size_t first_measure;
+};
+
 /// Simulation configuration
 struct SimulationConfig {
     // Common settings
@@ -894,6 +904,7 @@ struct SimulationConfig {
         Real input_magnitude = 1.0;             ///< AC input magnitude (V or A)
         Real input_phase = 0.0;                 ///< AC input phase [degrees]
     } ac;
+    std::vector<ControlWaveformSweep<AC>> control_ac_sweeps;
 
     // Measure statements
     std::vector<MeasureConfig> measures;  ///< .measure statements to evaluate after simulation

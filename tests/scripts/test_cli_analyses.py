@@ -67,6 +67,29 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(real, gain.real, places=6)
                 self.assertAlmostEqual(imag, gain.imag, places=6)
 
+    def test_control_ac_measures_and_prints_each_selected_sweep(self):
+        # ngspice-47 computes each measurement on the sweep just requested.
+        # A divider loaded with C has H(f) = 1/(1+R1/R2+j*2*pi*f*R1*C).
+        result, _ = self.run_deck(
+            "Two AC plots\nVin in 0 AC 1\nR1 in out 1200\nR2 out 0 2300\nC1 out 0 47n\n"
+            ".print ac vr(in)\n.control\nforeach freq 1200 48k\n"
+            "let lo=$freq * 0.5\nlet hi=$freq * 1.5\nac lin 3 $&lo $&hi\n"
+            "if $freq < 2k\nprint vr(out)\nelse\nprint vi(out)\nend\n"
+            "meas ac level find vm(out) at=$freq\nend\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        tables = result.stdout.split("=== AC Analysis Table ===")[1:]
+        self.assertEqual(len(tables), 2)
+        measures = re.findall(r"(?m)^level = (\S+)", result.stdout)
+        self.assertEqual(len(measures), 2)
+        for i, (freq, component) in enumerate(((1200, "vr(out)"), (48000, "vi(out)"))):
+            with self.subTest(freq=freq):
+                headers, rows = self.table("=== AC Analysis Table ===" + tables[i], "AC Analysis Table")
+                self.assertEqual(headers, ["Frequency (Hz)", "vr(in)", component])
+                self.assertEqual([row[0] for row in rows], [freq / 2, freq, 1.5 * freq])
+                gain = 1 / (1 + 1200 / 2300 + 2j * math.pi * freq * 1200 * 47e-9)
+                self.assertAlmostEqual(float(measures[i]), abs(gain), places=6)
+                self.assertAlmostEqual(rows[1][-1], (gain.real, gain.imag)[i], places=6)
+
     def test_control_let_reads_assignment_with_or_without_spaces(self):
         # ngspice-47 reassigns the initialized scalar for every spacing.
         for equals in ("=", " = ", "= ", " ="):
