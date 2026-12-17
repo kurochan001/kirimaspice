@@ -584,6 +584,11 @@ struct BSIM4Params {
     }
 
     BSIM4Dimensions effective_dimensions() const;
+    // Positive instance multipliers may be smaller than one. Retain the
+    // existing channel-model fallbacks for a nonpositive multiplier.
+    Real parallel_copies() const { return m > 0.0 ? m : 1.0; }
+    Real channel_current_factor() const { return mult_i > 0.0 ? mult_i : 1e-3; }
+
     Real get_leff() const { return effective_dimensions().length; }
     Real get_weff() const { return effective_dimensions().width; }
     Real cv_length() const { return effective_dimensions().cv_length; }

@@ -696,6 +696,35 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_fractional_parallel_and_current_multipliers(self):
+        # ngspice-47. M scales both channel current and terminal charge.
+        # MULT_I changes the current, including the contact conductance.
+        for sign, vg, vd, vb, nf, copies, mult_i, card, squares, expected in (
+                (1, .95, .035, -.13, 1, .5, 1, "TNOIMOD=0 NTNOI=1 KF=0", "",
+                 (-1.631112687e-5, -5.204921126e-5, -2.632454190e-8, 2.960096916e-12)),
+                (-1, .78, -.26, -.39, 3, .125, .73, "TNOIMOD=0 NTNOI=0 KF=1.5e-21 AF=.85 EF=1.3",
+                 "NRD=.8 NRS=1.6", (-1.604160408e-5, 5.316149402e-5, -5.795884177e-9, 5.372916627e-7)),
+                (1, 1.08, .82, -.18, 3, 1, .0002, "TNOIMOD=0 NTNOI=1 KF=0", "",
+                 (-5.411389805e-8, -1.895395493e-7, -4.436043257e-8, 5.775540409e-14)),
+                (-1, 1.08, .82, -.18, 1, .4, .00025, "TNOIMOD=1 RNOIA=.65 RNOIB=.32 KF=0",
+                 "NRD=.8 NRS=1.6", (2.781124958e-8, -9.115219819e-8, -1.721640949e-8, 3.428749730e-14))):
+            with self.subTest(copies=copies, mult_i=mult_i):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 fractional multipliers\nVd d 0 {sign*vd}\nVg g 0 {sign*vg} AC 1\n"
+                    f"Vs s 0 0\nVb b 0 {sign*vb}\nHprobe out 0 Vd 1\n"
+                    f"M1 d g s b ch W=2.4u L=.25u NF={nf} M={copies} MULT_I={mult_i} {squares}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.49} U0=.064 TOXE=3n RDSW=180 RDSWMIN=30 "
+                    f"RSH=25 CGSO=250p CGDO=160p CGBO=15p CAPMOD=1 XPART=.5 FNOIMOD=0 {card}\n"
+                    ".options temp=55 tnom=27 reltol=1e-9 abstol=1e-18 gmin=1e-14\n"
+                    ".op\n.ac lin 1 1meg 1meg\n.print ac ir(Vd) ii(Vg)\n.noise v(out) Vg dec 1 100 10k\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                dc = re.search(r"^I\(Vd\) = (\S+)", result.stdout, re.M)[1]
+                ac = re.search(r"^(?:1e\+06|1000000)\t(\S+)\t(\S+)", result.stdout, re.M).groups()
+                noise = re.search(r"^100\t(\S+)\t", result.stdout, re.M)[1]
+                for value, ref in zip((dc, *ac, noise), expected, strict=True):
+                    self.assertAlmostEqual(float(value), ref, delta=3e-5 * abs(ref))
+
     def test_bsim4_diffusion_sheet_resistance_at_each_terminal(self):
         # BSIM4 12.2.2, ngspice-47. Positive square counts produce physical
         # resistors including their Johnson noise. RGEOMOD=0 leaves an

@@ -200,7 +200,7 @@ Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM
     // conductance of the inversion layer. NF fingers share the voltage.
     const Real channel = th.ueff * qinv / (dimensions_.length * dimensions_.length);
     const Real resistance = compute_rds(vgsteff, bias.sqrt_phis, th.temperature) / fingers;
-    return std::max(params_.m, 1.0) * std::max(params_.mult_i, 1e-3) *
+    return params_.parallel_copies() * params_.channel_current_factor() *
            channel / (1.0 + resistance * channel);
 }
 
@@ -256,9 +256,9 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     spdlog::debug("[evaluate call {}] AFTER compute_derived (T={:.2f}K): phi={:.6e}, sqrtPhi={:.6e}, Xdep0={:.6e}",
                  eval_call_count_, temperature, params_.phi, params_.sqrtPhi, params_.Xdep0);
 
-    const Real mult_current = std::max(params_.m, 1.0) *
+    const Real mult_current = params_.parallel_copies() *
                               std::max(params_.nf, 1.0) *
-                              std::max(params_.mult_i, 1e-3);
+                              params_.channel_current_factor();
 
     // The drain current, from drain to source, at gate, drain and bulk
     // voltages relative to the source. compute_bias swaps drain and
@@ -624,7 +624,7 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     // gate's, the overlaps' and the junctions' alike, as in ngspice-47
     // (MULT_Q = 2 doubles both the gate's and the drain's capacitance there,
     // run 2026-11-21)
-    const Real m = std::max(params_.m, 1.0) * params_.mult_q;
+    const Real m = params_.parallel_copies() * params_.mult_q;
     BSIM4Capacitances caps;
     caps.cgs = m * cgs;
     caps.cgd = m * cgd;
@@ -2804,7 +2804,7 @@ Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
 
     Real beta = mu_eff * cox * (weff / leff);
     if (params_.mult_i != 1.0) {
-        beta *= std::max(params_.mult_i, 1e-3);
+        beta *= params_.channel_current_factor();
     }
     if (params_.mult_fn != 1.0) {
         beta *= std::max(params_.mult_fn, 1e-3);

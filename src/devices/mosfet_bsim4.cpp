@@ -706,9 +706,10 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
 
     if (params_.fnoimod == 0 && params_.kf > 0.0 && params_.mult_fn > 0.0 && frequency > 0.0) {
         // BSIM4 10.1. The channel current includes every finger of one
-        // device. Parallel copies and flicker variability scale the power.
-        const Real copies = std::max(params_.m, 1.0);
-        Real current = std::abs(op.ids) / (copies * std::max(params_.mult_i, 1e-3));
+        // device. ngspice-47 scales the spectrum by both the current and
+        // flicker multipliers after evaluating the unscaled channel current.
+        const Real current_scale = params_.parallel_copies() * params_.channel_current_factor();
+        Real current = std::abs(op.ids) / current_scale;
         // A negative exponent at zero current is singular. ngspice-47
         // bounds the current used for the power at 1e-38 A.
         if (params_.af < 0.0) current = std::max(current, 1e-38);
@@ -716,7 +717,7 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
         const Real coxe = params_.epsrox * eps0 / params_.toxe;
         const Real length = core_.dimensions().length;
         const Real spectrum = core::flicker_noise_simple_sq(current, params_.kf, params_.af, params_.ef, frequency);
-        const Real density = copies * params_.mult_fn * spectrum / (coxe * length * length);
+        const Real density = current_scale * params_.mult_fn * spectrum / (coxe * length * length);
         if (density > 0.0) sources.push_back({name_ + "_flicker", drain_, source_, density, true});
     }
 
