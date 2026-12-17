@@ -377,6 +377,9 @@ Real BSIM4Params::saturation_velocity(Real temperature) const {
 }
 
 void BSIM4Params::compute_derived_params(Real temp) {
+    if (pdits < 0.0 || pditsl < 0.0) {
+        throw std::domain_error("BSIM4 PDITS and PDITSL must be nonnegative");
+    }
     const Real T = (temp > 0) ? temp : tnom;
     const Real Vt = bsim4_thermal_voltage(T);  // Thermal voltage at operating temperature
     const Real Vtm0 = bsim4_thermal_voltage(tnom);  // Thermal voltage at NOMINAL temperature (for phi/vbi)
@@ -831,6 +834,11 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "teta0") bsim4_params.teta0 = value;
         else if (key == "etab") bsim4_params.etab = value;
         // Channel Length Modulation & DIBL
+        // A negative FPROUT retains the existing unused-card diagnostic.
+        else if (key == "fprout" && value >= 0.0) bsim4_params.fprout = value;
+        else if (key == "pdits") bsim4_params.pdits = value;
+        else if (key == "pditsd") bsim4_params.pditsd = value;
+        else if (key == "pditsl") bsim4_params.pditsl = value;
         else if (key == "pclm") bsim4_params.pclm = value;
         else if (key == "pdiblc1") bsim4_params.pdiblc1 = value;
         else if (key == "pdiblc2") bsim4_params.pdiblc2 = value;

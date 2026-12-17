@@ -23,6 +23,7 @@
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include <array>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -107,7 +108,8 @@ struct BSIM4ThresholdState {
     Real vdsat = 0.0;
     Real temperature = 300.15;  ///< Operating temperature [K]
     Real vadibl = 1e6;  ///< DIBL voltage [V]
-    Real vadits = 1e6;  ///< DITS voltage [V]
+    Real vadits = std::numeric_limits<Real>::infinity();  ///< DITS Early voltage [V]
+    Real pocket_factor = 1.0;  ///< Pocket implant correction shared by CLM and DITS
     Real vasat = 0.0;   ///< Saturation voltage [V]
     Real cclm = 1e6;    ///< CLM coefficient [dimensionless]
     Real vascbe = 1e6;  ///< SCBE voltage [V]
@@ -182,7 +184,6 @@ private:
     mutable int pvag_count_ = 0;
     mutable int theta_count_ = 0;
     mutable int vadibl_calc_count_ = 0;
-    mutable bool vadits_calc_logged_ = false;
     mutable int t9_debug_count_ = 0;
     mutable int dt9_debug_count_ = 0;
     mutable int vgsteff_debug_count_ = 0;

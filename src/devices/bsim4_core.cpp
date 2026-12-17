@@ -1483,41 +1483,15 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real Vasat = th.vdsat;
     th.vasat = Vasat;
 
-    // Calculate VADITS (Impact Ionization)
-    // Reference: ngspice b4ld.c lines 1969-1990
-    Real VADITS;
-    const Real MIN_EXP = 1e-10;
-    if (params_.pdits > MIN_EXP) {
-        // Simplified VADITS calculation (without Vds dependence exp term)
-        // Full formula: T0 = pditsd * Vds, T1 = exp(T0), VADITS = (1 + pditsl×Leff×T1) / pdits
-        // Simplified: VADITS = (1 + pditsl×Leff) / pdits (assuming T1≈1 for small Vds)
-        const Real T2 = 1.0 + params_.pditsl * leff;
-        VADITS = T2 / params_.pdits;
-    } else {
-        VADITS = 1e6;  // Effectively infinite (no impact ionization)
+    // BSIM4 5.39 and 5.48. Both output-resistance mechanisms use the
+    // pocket factor at the effective gate overdrive and operating temperature.
+    if (params_.fprout > 0.0) {
+        th.pocket_factor = 1.0 / (1.0 + params_.fprout * std::sqrt(leff) / Vgst2Vtm);
     }
-    th.vadits = VADITS;
-
-    // DEBUG: Log VADITS calculation (first call only)
-    if (!vadits_calc_logged_) {
-        spdlog::debug("=== VADITS Calculation (Debug) ===");
-        spdlog::debug("  pdits      = {:.6e}", params_.pdits);
-        spdlog::debug("  pditsl     = {:.6e}", params_.pditsl);
-        spdlog::debug("  pditsd     = {:.6e}", params_.pditsd);
-        spdlog::debug("  Leff       = {:.6e} m", leff);
-        spdlog::debug("  VADITS     = {:.6e} V", VADITS);
-        spdlog::debug("  VADITS < 1e5? {}", (VADITS < 1e5) ? "YES (will be applied)" : "NO (disabled)");
-        vadits_calc_logged_ = true;
+    if (params_.pdits > 0.0) {
+        const Real drain_factor = std::exp(std::min(34.0, params_.pditsd * bias.vds));
+        th.vadits = th.pocket_factor * (1.0 + (1.0 + params_.pditsl * leff) * drain_factor) / params_.pdits;
     }
-
-    // Calculate Cclm (Channel Length Modulation coefficient)
-    // Reference: ngspice b4ld.c lines 1882-1911
-    // Full formula: Cclm = FP * PvagTerm * T0 * T1 / (pclm * litl)
-    // This is extremely complex, involving FP (Poly depletion), PvagTerm (PVAG model)
-    // For , DISABLE CLM to isolate VADITS effect first
-    // TODO Implement full Cclm calculation
-    Real Cclm = 1e6;  // Effectively infinite (CLM disabled)
-    th.cclm = Cclm;
 
     return th;
 }
@@ -2076,16 +2050,10 @@ BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const 
             const Real dibl_factor = 1.0 + diffVds * inv_vadibl;
             ids_cond = Idl * dibl_factor;
 
-            // ===================================================================
-            // Add VADITS multiplication (ngspice b4ld.c lines 2037-2044)
-            // Reference: Idsa *= (1 + diffVds/VADITS)
-            // ===================================================================
-            if (th.vadits < 1e5) {
-                // Apply VADITS multiplication
-                const Real T9_vadits = diffVds / std::max(th.vadits, 1e-9);
-                const Real vadits_factor = 1.0 + T9_vadits;
-                ids_cond *= vadits_factor;
-            }
+            const Real inverse_vadits = 1.0 / th.vadits;
+            const Real dits_factor = 1.0 + diffVds * inverse_vadits;
+            const Real before_dits = ids_cond;
+            ids_cond *= dits_factor;
 
             // ===================================================================
             // Calculate full Cclm (ngspice b4ld.c lines 1882-1894)
@@ -2095,19 +2063,6 @@ BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const 
             if (params_.pclm > 1e-10 && diffVds > 1e-10) {
                 // litl, the characteristic length (BSIM4Params::compute_derived_params)
                 const Real litl = params_.litl;
-
-                // Calculate thermal voltage Vt = k×T/q
-                // Reference: ngspice b4ld.c line 1611
-                const Real Vtm = Vt;  // Already calculated at line 643
-                const Real Vgst2Vtm = vgsteff + 2.0 * Vtm;
-
-                // Calculate FP (Pocket implant degradation factor)
-                // Reference: ngspice b4ld.c lines 1852-1860
-                Real FP = 1.0;
-                if (params_.fprout > 1e-10 && std::abs(Vgst2Vtm) > 1e-10) {
-                    const Real T9_fp = params_.fprout * std::sqrt(leff) / Vgst2Vtm;
-                    FP = 1.0 / (1.0 + T9_fp);
-                }
 
                 // Calculate esat = 2 × vsat / ueff (saturation electric field)
                 // Reference: ngspice b4ld.c line 1827 comment
@@ -2139,7 +2094,7 @@ BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const 
                 // If errors persist, the root cause is in individual terms (FP, PvagTerm, etc.),
                 // not in an arbitrary scaling factor.
                 // ===================================================================
-                Cclm_calc = FP * PvagTerm * T0_cclm * T1_cclm / (params_.pclm * litl);
+                Cclm_calc = th.pocket_factor * PvagTerm * T0_cclm * T1_cclm / (params_.pclm * litl);
             }
 
             // ===================================================================
@@ -2358,13 +2313,8 @@ BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const 
 
             // Step 3: VADITS cascade
             // dIdsa_dVg = T0 * dIdsa_dVg - Idsa * dVdseff_dVg / VADITS
-            if (th.vadits < 1e5 && th.vadits > 1e-9) {
-                const Real T9_vadits = diffVds / th.vadits;
-                const Real T0_vadits = 1.0 + T9_vadits;
-                // Idsa at this point is after VADIBL, before VADITS
-                const Real Idsa_before_vadits = ids_cond;  // Approximation
-                dIds_dVgsteff = T0_vadits * dIds_dVgsteff - Idsa_before_vadits * dVdseff_dVgs / th.vadits;
-            }
+            dIds_dVgsteff = dits_factor * dIds_dVgsteff - before_dits * inverse_vadits *
+                (dVdseff_dVgs + diffVds * (1.0 - th.pocket_factor) / Vgst2Vtm);
 
             // ===================================================================
             // Step 3.5: Cclm cascade (ngspice b4ld.c lines 2070-2079)
@@ -2482,12 +2432,8 @@ BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const 
 
             // Step 3: VADITS cascade for gmb
             // dIdsa_dVb = T0 * dIdsa_dVb - Idsa * dVdseff_dVb / VADITS
-            if (th.vadits < 1e5 && th.vadits > 1e-9) {
-                const Real T9_vadits_b = diffVds / th.vadits;
-                const Real T0_vadits_b = 1.0 + T9_vadits_b;
-                const Real Idsa_before_vadits_b = ids_cond;  // Approximation
-                dIds_dVb = T0_vadits_b * dIds_dVb - Idsa_before_vadits_b * dVdseff_dVb / th.vadits;
-            }
+            dIds_dVb = dits_factor * dIds_dVb - before_dits * inverse_vadits *
+                (dVdseff_dVb + diffVds * (1.0 - th.pocket_factor) * dVgsteff_dVb / Vgst2Vtm);
 
             // Step 3.5: CLM cascade for gmb (same pattern as gm CLM cascade)
             // dIdsa_dVb = dIdsa_dVb * T9 + Idsa * dT9_dVb
@@ -2644,6 +2590,13 @@ BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const 
             const Real gds_clm = Idl * (1.0 - dVdseff_dVds) * inv_vadibl;
             const Real gds_direct = dibl_factor * dIdl_dVd;
             gds_tmp = gds_direct + gds_clm;
+            if (inverse_vadits > 0.0) {
+                // At fixed Vgsteff only the drain exponential changes VADITS.
+                const Real log_slope = params_.pditsd * bias.vds < 34.0
+                    ? params_.pditsd * (1.0 - th.pocket_factor * inverse_vadits / params_.pdits) : 0.0;
+                gds_tmp = dits_factor * gds_tmp + before_dits * inverse_vadits *
+                    (1.0 - dVdseff_dVds - diffVds * log_slope);
+            }
 
             // ===================================================================
             // Complete CLM cascade derivative with dCclm_dVd

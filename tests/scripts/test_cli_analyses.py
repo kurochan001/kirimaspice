@@ -2408,6 +2408,36 @@ class CliAnalyses(unittest.TestCase):
                 for actual, expected in zip((current, -real, -imag, spectrum), refs, strict=True):
                     self.assertAlmostEqual(actual, expected, delta=3e-5 * abs(expected))
 
+    def test_bsim4_pocket_implant_output_resistance(self):
+        # BSIM4 eqs. 5.38, 5.39 and 5.48. ngspice-47 DC source current
+        # and low-frequency gate, drain or bulk derivative at the same bias.
+        for sign, vg, vd, vb, length, nf, temp, card, port, current, slope in (
+                (1, 1.23, 0.85, -0.36, 0.23, 3, 85,
+                 "FPROUT=440 PDITS=0.67 PDITSD=-2.5 PDITSL=4100000.0", "d", -0.001447500123, 0.001312856208),
+                (-1, 0.69, -0.29, -0.41, 0.55, 1, 27,
+                 "FPROUT=850 PDITS=0 PDITSD=0 PDITSL=0", "g", -0.0001174794708, -0.0006642338058),
+                (-1, 0.76, 0.21, -0.12, 0.23, 3, 85,
+                 "FPROUT=0 PDITS=0.5 PDITSD=-1.8 PDITSL=2700000.0", "b", 9.918298975e-06, 4.028192837e-05),
+                (1, 1.23, 0.85, -0.36, 0.55, 3, 27,
+                 "FPROUT=0 PDITS=0.9 PDITSD=2.3 PDITSL=0", "g", -0.0005599664061, 0.001897214497)):
+            with self.subTest(sign=sign, length=length, port=port):
+                kind = "NMOS" if sign > 0 else "PMOS"
+                copies = 1 if nf == 1 else 1.7
+                sources = "".join(f"V{p} {p} 0 {sign*v} AC {int(p == port)}\n"
+                                  for p, v in zip("gdb", (vg, vd, vb)))
+                result, _ = self.run_deck(
+                    "Pocket implant output resistance\n" + sources +
+                    f"M1 d g 0 b ch W=2.4u L={length}u NF={nf} M={copies}\n"
+                    f".model ch {kind} LEVEL=14 MOBMOD=0 EU=1 CAPMOD=1 NDEP=2e17 NSD=1e20 K1=.42 K2=-.02 "
+                    f"VTH0={sign*.57} VFB=-.81 PHIN=.02 TOXE=3n TOXP=3n U0=.065 VSAT=90000 AT=0 ADOS=0 "
+                    f"UTE=0 UA=0 UB=0 UC=0 UD=0 UA1=0 UB1=0 UC1=0 UD1=0 RDSW=0 RDSWMIN=0 PCLM=1.1 {card}\n"
+                    f".options temp={temp} tnom=27 gmin=1e-12 reltol=1e-9\n"
+                    f".dc Vd {sign*vd} {sign*vd} .01\n.print dc i(Vd)\n.ac lin 1 1 1\n.print ac ir(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                dc, ac = [float(v) for v in re.findall(r"^[\d.eE+-]+\t([\d.eE+-]+)\s*$", result.stdout, re.M)]
+                self.assertAlmostEqual(dc, current, delta=3e-5 * abs(current))
+                self.assertAlmostEqual(-ac, slope, delta=3e-5 * abs(slope))
+
     def test_bsim4_card_minv_controls_moderate_inversion(self):
         # ngspice-47, BSIM4 eq. 3.8. Exercise the transfer curve and three
         # terminal derivatives with both polarities and drain orientations.

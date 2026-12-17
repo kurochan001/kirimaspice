@@ -218,10 +218,10 @@ struct BSIM4Params {
     Real voffl = 0.0;       ///< Channel length dependence of voff [Vm]
     Real minv = 0.0;        ///< Vgsteff fitting parameter for moderate inversion
     Real minvcv = 0.0;      ///< Vgsteff fitting parameter for CV in moderate inversion
-    Real fprout = 0.0;      ///< Effect of pocket implant on rout degradation
-    Real pdits = 0.0;       ///< Impact of drain induced interface traps on rout [Ω·m]
-    Real pditsd = 0.0;      ///< Vds dependence of pdits [Ω·m/V]
-    Real pditsl = 0.0;      ///< Length dependence of pdits [Ω·m²]
+    Real fprout = 0.0;      ///< Pocket implant coefficient of output resistance [V/sqrt(m)]
+    Real pdits = 0.0;       ///< Drain-induced threshold shift coefficient of output resistance [1/V]
+    Real pditsd = 0.0;      ///< Drain bias dependence of the DITS Early voltage [1/V]
+    Real pditsl = 0.0;      ///< Length dependence of the DITS Early voltage [1/m]
     Real delta = 0.01;      ///< Effective Vds parameter [V]
     Real rsh = 0.0;         ///< Source/drain diffusion sheet resistance [ohm/square]
     Real rdsw = 200.0;      ///< Parasitic resistance per width [Ω·µm]
