@@ -45,6 +45,7 @@ struct BSIM4OperatingPoint {
 struct BSIM4NoiseOperatingPoint {
     Real ids = 0.0;                  ///< Total physical drain-to-source channel current [A]
     Real thermal_conductance = 0.0;  ///< Channel noise power divided by 4kT [S]
+    Real unified_flicker_power = 0.0; ///< Unified channel noise at 1 Hz [A²/Hz]
     Real source_noise_resistance = 0.0; ///< Series voltage noise power divided by 4kT [ohm]
 };
 
@@ -96,6 +97,7 @@ struct BSIM4ThresholdState {
     Real dn_dVb = 0.0;  ///< VBS derivative of n factor (CDSCB dependence)
     Real ueff = 0.0;
     Real vsat = 0.0;
+    Real depletion_capacitance = 0.0; ///< Depletion capacitance per unit area [F/m²]
     Real esat_length = 0.0;  ///< Saturation field times effective channel length [V]
     Real vdsat = 0.0;
     Real temperature = 300.15;  ///< Operating temperature [K]
@@ -187,6 +189,8 @@ private:
     BSIM4ThresholdState compute_threshold(const BSIM4BiasState& bias,
                                            Real temperature, Real theta0vb0,
                                            Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const;
+    Real unified_flicker_power(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
+                              const BSIM4OperatingPoint& current, Real noise_length) const;
     Real thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const;
     BSIM4OperatingPoint compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const;
     Real compute_ids(Real vgs, Real vds, Real vbs, Real temperature,

@@ -19,6 +19,7 @@
 // Modified for this project: rewritten in C++ with a different structure.
 
 #include "kirimaspice/devices/bsim4_core.hpp"
+#include "kirimaspice/devices/device_evaluation_error.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 
 #include <algorithm>
@@ -156,6 +157,8 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
       pocket_amplitude_(params.asymmetric_pocket_amplitude()) {
     // Align parameter polarity with device type for vtfbphi2/vfb calculations
     params_.type = polarity_;
+    if (std::isnan(params_.noia)) params_.noia = p_channel ? 6.188e40 : 6.25e41;
+    if (std::isnan(params_.noib)) params_.noib = p_channel ? 1.5e25 : 3.125e26;
     // BSIM4 manual section 7.5.1, eq. 7.86. An explicit CF=0 disables the
     // outer fringe on both sides of the gate.
     if (std::isnan(params_.cf)) {
@@ -180,6 +183,47 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
     if (std::isnan(params_.cgbo)) params_.cgbo = 2.0 * params_.cv_width_reduction() * coxe;
     // Compute derived parameters from basic parameters at nominal temperature
     params_.compute_derived_params(params_.tnom);
+}
+
+Real BSIM4Core::unified_flicker_power(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
+                                      const BSIM4OperatingPoint& current, Real noise_length) const {
+    // BSIM4 10.2-10.8, evaluated at 1 Hz. Currents and widths include
+    // every finger of one device, before the parallel and noise multipliers.
+    const Real length = dimensions_.length;
+    const Real fingers = std::max(params_.nf, 1.0);
+    const Real width = fingers * dimensions_.width;
+    const Real ids = fingers * current.ids_conductance * current.vdseff;
+    if (!(ids > 0.0 && params_.noia > 0.0 && params_.mult_fn > 0.0)) return 0.0;
+
+    constexpr Real boltzmann = 1.380649e-23;
+    const Real kt = boltzmann * th.temperature;
+    const Real vt = bsim4_thermal_voltage(th.temperature);
+    const Real cox = params_.epsrox * eps0 / params_.toxe;
+    const Real nstar = vt * (cox + th.depletion_capacitance + params_.cit) / qElectron;
+    const Real n0 = cox * th.vgsteff / qElectron;
+    const Real change = n0 * th.abulk * current.vdseff / (th.vgsteff + 2.0 * vt);
+    const Real nl = n0 - change;
+    const Real drain_density = nl + nstar;
+    const Real integrated_traps = params_.noia * std::log1p(change / drain_density) +
+                                  change * (params_.noib + 0.5 * params_.noic * (n0 + nl));
+    const Real length_factor = 1e10 * noise_length * noise_length;
+    Real inversion = kt * qElectron * qElectron * th.ueff * ids / (cox * length_factor * th.abulk) *
+                     integrated_traps;
+    if (params_.em > 0.0 && params_.litl > 0.0) {
+        const Real field = (bias.vds - current.vdseff) / params_.litl + params_.em;
+        const Real field_ratio = field / (th.esat_length / length);
+        if (field_ratio > 1.0) {
+            const Real shortening = params_.litl * std::log(field_ratio);
+            const Real drain_traps = params_.noia + nl * (params_.noib + nl * params_.noic);
+            inversion += kt * ids * ids * shortening * drain_traps /
+                         (width * length_factor * drain_density * drain_density);
+        }
+    }
+    const Real weak = kt * params_.noia * ids * ids / (1e10 * width * length * nstar * nstar);
+    if (!(inversion > 0.0 && weak > 0.0)) return 0.0;
+    // The harmonic combination avoids multiplying very small spectra.
+    const Real lower = std::min(inversion, weak);
+    return params_.parallel_copies() * params_.mult_fn * lower / (1.0 + lower / std::max(inversion, weak));
 }
 
 Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const {
@@ -235,6 +279,10 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
 
     // Validate the requested temperature before changing the material parameters.
     if (params_.uses_nondefault_temperature_model()) params_.saturation_velocity(temperature);
+    const Real noise_length = dimensions_.length - 2.0 * params_.lintnoi;
+    if (noise && params_.fnoimod == 1 && !(noise_length > 0.0)) {
+        throw DeviceEvaluationError("BSIM4 effective flicker-noise length must be positive");
+    }
     BSIM4Params saved_params = params_;  // Save original params
 
     // CRITICAL: Store nominal-temperature values for Vth calculation
@@ -279,6 +327,9 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         if (th_out != nullptr) {
             *th_out = th;
             channel_conductance = current.ids_conductance;
+            if (noise && params_.fnoimod == 1) {
+                noise->unified_flicker_power = unified_flicker_power(bias, th, current, noise_length);
+            }
             if (noise && !partition_noise && params_.ntnoi > 0.0) {
                 noise->thermal_conductance = params_.ntnoi * thermal_noise_conductance(bias, th);
             }
@@ -1014,6 +1065,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
                                  (2.0 * std::max(bias.phis, 1e-6)));
     // ngspice b4ld.c: tmp1 = epssub / Xdep (no cit here)
     // cit is added only once in tmp4, not in tmp1
+    th.depletion_capacitance = cdep0;
     const Real tmp1_n = cdep0;  // Bug fix: removed + params_.cit
     const Real nfactor = params_.subthreshold_factor(T);
     const Real tmp2_n = nfactor * tmp1_n;

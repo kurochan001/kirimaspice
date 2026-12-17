@@ -704,6 +704,10 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
         sources.push_back(std::move(partition));
     }
 
+    if (op.unified_flicker_power > 0.0 && frequency > 0.0) {
+        const Real density = op.unified_flicker_power / std::pow(frequency, params_.ef);
+        sources.push_back({name_ + "_flicker", drain_, source_, density, true});
+    }
     if (params_.fnoimod == 0 && params_.kf > 0.0 && params_.mult_fn > 0.0 && frequency > 0.0) {
         // BSIM4 10.1. The channel current includes every finger of one
         // device. ngspice-47 scales the spectrum by both the current and

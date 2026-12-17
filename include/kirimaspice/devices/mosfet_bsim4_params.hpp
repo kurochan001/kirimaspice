@@ -468,9 +468,9 @@ struct BSIM4Params {
     // Noise Parameters
     //==========================================================================
 
-    Real noia = 1.0e20;     ///< Noise parameter A [m⁻¹]
-    Real noib = 5.0e4;      ///< Noise parameter B [m⁻¹]
-    Real noic = -1.4e-12;   ///< Noise parameter C [V·m]
+    Real noia = std::numeric_limits<Real>::quiet_NaN(); ///< Trap density coefficient A, polarity-dependent default
+    Real noib = std::numeric_limits<Real>::quiet_NaN(); ///< Trap density coefficient B, polarity-dependent default
+    Real noic = 8.75;       ///< Trap density coefficient C, BSIM4.8.3 appendix A
     Real em = 4.1e7;        ///< Saturation field for noise [V/m]
     Real ntnoi = 1.0;       ///< Noise parameter for thermal noise
     Real lintnoi = 0.0;     ///< Lint offset for noise [m]

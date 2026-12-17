@@ -836,7 +836,12 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "tpbswg") bsim4_params.tpbswg = value;
         else if (key == "jtweff") bsim4_params.jtweff = value;
         else if (key == "jsd") bsim4_params.jsd = value;
-        else if (key == "fnoimod" && value == 0.0) bsim4_params.fnoimod = 0;
+        else if (key == "fnoimod" && (value == 0.0 || value == 1.0)) bsim4_params.fnoimod = static_cast<int>(value);
+        else if (key == "noia") bsim4_params.noia = value;
+        else if (key == "noib") bsim4_params.noib = value;
+        else if (key == "noic") bsim4_params.noic = value;
+        else if (key == "em") bsim4_params.em = value;
+        else if (key == "lintnoi") bsim4_params.lintnoi = value;
         else if (key == "af") bsim4_params.af = value;
         else if (key == "ef") bsim4_params.ef = value;
         else if (key == "kf") bsim4_params.kf = value;

@@ -1925,6 +1925,52 @@ class CliAnalyses(unittest.TestCase):
                 for _, density in rows:
                     self.assertAlmostEqual(float(density), ref, delta=3e-5 * ref)
 
+    def test_bsim4_unified_flicker_noise_across_inversion(self):
+        # BSIM4 10.2-10.8. ngspice-47 references specify the manual's NOIC
+        # of 8.75 wherever the circuit below leaves that coefficient implicit.
+        for sign, vg, vd, vb, nf, copies, mult_i, mult_fn, temp, model, refs in (
+                (1, 1.14, .88, 0, 1, 1, 1, 1, 27, "",
+                 (2.524950386e-8, 7.984594198e-9, 2.524950386e-9)),
+                (-1, .93, .035, 0, 1, .5, 1, 1, 75, "FNOIMOD=1",
+                 (4.164173646e-10, 1.316827329e-10, 4.164173646e-11)),
+                (1, .78, -.28, -.42, 3, 2, 1.7, 2.25, 75,
+                 "NOIA=4.3e41 NOIB=2.4e26 NOIC=4 EM=9e7 LINTNOI=12n",
+                 (3.478045529e-8, 1.099854568e-8, 3.478045529e-9)),
+                (-1, .24, .55, 0, 3, 1, 1, 1, 27, "NOIA=3.6e41 CIT=1.4m K1=.61 K2=-.035 A0=1.15 KETA=-.025 AGS=.12",
+                 (1.156922518e-16, 3.658510234e-17, 1.156922518e-17)),
+                (1, 1.14, .88, 0, 3, 2, 1, 1, 75, "NOIA=4.3e41 NOIB=2.4e26 NOIC=4 EM=0 EF=1.35",
+                 (1.860236735e-8, 3.931589951e-9, 8.309372271e-10))):
+            with self.subTest(sign=sign, vg=vg, vd=vd):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 physical flicker spectrum\nVd dd 0 {sign*vd}\nVprobe dd d 0\n"
+                    f"Vg g 0 {sign*vg} AC 1\nVs s 0 0\nVb b 0 {sign*vb}\nHprobe out 0 Vprobe 1\n"
+                    f"M1 d g s b ch W=2.1u L=.25u NF={nf} M={copies} MULT_I={mult_i} MULT_FN={mult_fn}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.49} U0=.063 VSAT=92000 AT=0 TOXE=3n EPSROX=3.9 "
+                    "NDEP=1.7e17 XJ=.12u LINT=7n XL=10n WINT=11n XW=6n RDSW=0 RDSWMIN=0 MOBMOD=0 "
+                    "UA=0 UB=0 UC=0 UD=0 UTE=0 UA1=0 UB1=0 UC1=0 UD1=0 A0=0 AGS=0 B0=0 K1=0 K2=0 "
+                    f"KETA=0 CIT=0 CF=0 TNOIMOD=0 NTNOI=0 {model}\n"
+                    f".options temp={temp} tnom=27 reltol=1e-9 abstol=1e-17 gmin=1e-12\n"
+                    ".noise v(out) Vg dec 1 10 1000\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = re.findall(r"^(?:10|100|1000)\t([^\s]+)\t", result.stdout, re.M)
+                self.assertEqual(len(rows), len(refs))
+                for value, ref in zip(rows, refs, strict=True):
+                    self.assertAlmostEqual(float(value), ref, delta=5e-5 * ref)
+
+    def test_bsim4_noise_length_validation(self):
+        for mode, lintnoi, expected_status in ((1, "240n", 0), (1, "250n", 1),
+                                               (1, "260n", 1), (0, "260n", 0)):
+            with self.subTest(mode=mode, lintnoi=lintnoi):
+                result, _ = self.run_deck(
+                    "BSIM4 flicker-noise length\nVd d 0 1\nVg g 0 1 AC 1\n"
+                    "M1 d g 0 0 ch W=2u L=.5u\n"
+                    f".model ch NMOS LEVEL=14 FNOIMOD={mode} LINT=0 LINTNOI={lintnoi}\n"
+                    ".noise v(d) Vg lin 2 10 20\n.end\n")
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                if expected_status:
+                    self.assertIn("effective flicker-noise length must be positive", result.stderr)
+
     def test_bsim4_empirical_flicker_noise_uses_channel_current(self):
         # BSIM4 equation 10.1, ngspice-47. A noiseless 1 ohm transimpedance
         # reads the drain current. NTNOI=0 isolates flicker at all three frequencies.
