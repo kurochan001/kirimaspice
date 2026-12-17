@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/bjt_npn.hpp"
@@ -638,6 +639,30 @@ static Complex frequency_response(const PoleZeroResult& result, Real hz) {
     for (const auto& zero : result.zeros) response *= 1.0 - s / zero.value;
     for (const auto& pole : result.poles) response /= 1.0 - s / pole.value;
     return response;
+}
+
+TEST(PoleZeroSolver, MesfetTerminalCapacitancesReproduceTheAcResponse) {
+    // The finite gate resistance makes both gate capacitances visible.
+    // Nonzero CDS loads the output for either orientation of the channel.
+    for (const auto terminals : {"out g 0", "0 g out"}) {
+        NetlistParser parser;
+        auto parsed = parser.parse_string("MESFET terminal charges\nVdd supply 0 5\n"
+            "Vbias bias 0 DC -.6 AC 1\nRg bias g 10k\nRd supply out 1k\nZ1 "
+            + std::string(terminals) + " qm\n.model qm NMF(beta=1m lambda=.012 b=.3 alpha=2 "
+            "cgs=13p cgd=5p cds=110p)\nCload out 0 1n\n.pz out 0 Vbias pz\n.ac dec 1 10k 100meg\n.end\n");
+        const auto pz = PoleZeroSolver::analyze(*parsed.circuit, parsed.config);
+        ASSERT_TRUE(pz.success) << pz.error_message;
+        ASSERT_EQ(pz.poles.size(), 2u);
+        ASSERT_EQ(pz.zeros.size(), 1u);
+        const auto ac = solvers::ACSolver(*parsed.circuit, parsed.config).solve();
+        ASSERT_EQ(ac.status, ConvergenceStatus::SUCCESS);
+        ASSERT_EQ(ac.frequency_points.size(), 5u);
+        const auto output = parsed.circuit->get_node_id("out") - 1;
+        for (const auto& point : ac.frequency_points) {
+            EXPECT_LT(std::abs(frequency_response(pz, point.frequency) / point.solution[output] - 1.0),
+                      1e-6) << terminals << " " << point.frequency;
+        }
+    }
 }
 
 TEST(PoleZeroSolver, JfetNamedVoltageInputUsesTemperatureAndSeriesResistances) {

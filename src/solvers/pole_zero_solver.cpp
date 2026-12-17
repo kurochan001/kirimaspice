@@ -10,6 +10,7 @@
 #include "kirimaspice/devices/current_source.hpp"
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/devices/jfet.hpp"
+#include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"
 #include "kirimaspice/devices/mosfet_level3.hpp"
 #include "kirimaspice/devices/mutual_inductance.hpp"
@@ -446,6 +447,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         case DeviceType::MOSFET_LEVEL3_N: case DeviceType::MOSFET_LEVEL3_P:
         case DeviceType::BJT_NPN: case DeviceType::BJT_PNP:
         case DeviceType::JFET_N: case DeviceType::JFET_P:
+        case DeviceType::MESFET_N: case DeviceType::MESFET_P:
             junctions.push_back(device.get());
             break;
         case DeviceType::RESISTOR: case DeviceType::VSOURCE: case DeviceType::ISOURCE:
@@ -483,6 +485,10 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             static_cast<const devices::BJT_NPN&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
         } else if (device->type() == DeviceType::BJT_PNP) {
             static_cast<const devices::BJT_PNP&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
+        } else if (device->type() == DeviceType::MESFET_N) {
+            static_cast<const devices::MESFET_N&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
+        } else if (device->type() == DeviceType::MESFET_P) {
+            static_cast<const devices::MESFET_P&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
         } else if (device->type() == DeviceType::JFET_N) {
             static_cast<const devices::JFET_N&>(*device).stamp_small_signal(system.G, bias, junction_admittance);
         } else if (device->type() == DeviceType::JFET_P) {

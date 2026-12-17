@@ -109,15 +109,7 @@ public:
         // own: a grounded terminal drops its row and column, nothing else;
         // the controlling voltages limited from their last evaluation
         const Channel ch = channel_at(node_voltages, true);
-        const int cols[3] = {ch.d, ch.g, ch.s};
-        const Real derivs[3] = {ch.dd, ch.dg, ch.ds};
-        for (int k = 0; k < 3; ++k) {
-            if (cols[k] < 0) {
-                continue;
-            }
-            if (ch.from >= 0) mna.G.add_entry(ch.from, cols[k], derivs[k]);
-            if (ch.to >= 0) mna.G.add_entry(ch.to, cols[k], -derivs[k]);
-        }
+        stamp_channel(mna.G, ch);
         if (ch.from >= 0) mna.b[ch.from] -= ch.i_eq;
         if (ch.to >= 0) mna.b[ch.to] += ch.i_eq;
 
@@ -163,33 +155,26 @@ public:
 
     void stamp_ac(ComplexMNASystem& sys, Real omega,
                   const DenseVector& dc_solution) const override {
-        // The channel linearized at the operating point, as in the DC stamp,
-        // and the capacitances CGS, CGD and CDS, each entry on its own
-        const Channel ch = channel_at(dc_solution);
-        const int cols[3] = {ch.d, ch.g, ch.s};
-        const Real derivs[3] = {ch.dd, ch.dg, ch.ds};
-        for (int k = 0; k < 3; ++k) {
-            if (cols[k] < 0) {
-                continue;
-            }
-            if (ch.from >= 0) sys.Y.add_entry(ch.from, cols[k], Complex(derivs[k], 0.0));
-            if (ch.to >= 0) sys.Y.add_entry(ch.to, cols[k], Complex(-derivs[k], 0.0));
-        }
-        auto admittance = [&](int n1, int n2, Complex y) {
-            if (n1 >= 0) sys.Y.add_entry(n1, n1, y);
-            if (n2 >= 0) sys.Y.add_entry(n2, n2, y);
-            if (n1 >= 0 && n2 >= 0) {
-                sys.Y.add_entry(n1, n2, -y);
-                sys.Y.add_entry(n2, n1, -y);
-            }
-        };
-        admittance(ch.g, ch.s, Complex(0.0, omega * cgs_));
-        admittance(ch.g, ch.d, Complex(0.0, omega * cgd_));
-        admittance(ch.d, ch.s, Complex(0.0, omega * cds_));
+        stamp_small_signal(sys.Y, dc_solution, [&](NodeId a, NodeId b, Real cap) {
+            const int i = a == NODE_GND ? -1 : static_cast<int>(a - 1);
+            const int j = b == NODE_GND ? -1 : static_cast<int>(b - 1);
+            device_utils::stamp_complex_capacitor(sys.Y, i, j, Complex(0, omega * cap), 1.0);
+        });
+    }
+
+    // Linearize the same channel as DC, then place the three model
+    // capacitances on their terminal pairs for AC or pole-zero analysis.
+    template<class Matrix, class StampCapacitance>
+    void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
+        const Channel ch = channel_at(bias);
+        stamp_channel(matrix, ch);
+        stamp_c(nodes_[1], nodes_[2], cgs_);
+        stamp_c(nodes_[1], nodes_[0], cgd_);
+        stamp_c(nodes_[0], nodes_[2], cds_);
         const Real gm = std::abs(ch.dg);
         const Real gds = std::abs(ch.dd);
 
-        spdlog::trace("MESFET_{} {}: AC stamp: gm={:.6f}S, gds={:.6f}S, Cgs={:.3e}F, Cgd={:.3e}F",
+        spdlog::trace("MESFET_{} {}: small-signal stamp: gm={:.6f}S, gds={:.6f}S, Cgs={:.3e}F, Cgd={:.3e}F",
                       polarity_char(), this->name(), gm, gds, cgs_, cgd_);
     }
 
@@ -496,6 +481,19 @@ private:
         Real dd, dg, ds;
         Real i_eq;
     };
+
+    template<class Matrix>
+    static void stamp_channel(Matrix& matrix, const Channel& ch) {
+        const int cols[3] = {ch.d, ch.g, ch.s};
+        const Real derivs[3] = {ch.dd, ch.dg, ch.ds};
+        for (int k = 0; k < 3; ++k) {
+            if (cols[k] < 0) {
+                continue;
+            }
+            if (ch.from >= 0) matrix.add_entry(ch.from, cols[k], derivs[k]);
+            if (ch.to >= 0) matrix.add_entry(ch.to, cols[k], -derivs[k]);
+        }
+    }
 
     // With limit, the steps of v_ctrl (core::limit_fet_gate_step) and v_ds
     // (core::limit_fet_drain_step) from their last evaluation are limited, as

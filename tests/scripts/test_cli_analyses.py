@@ -588,6 +588,30 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(gain, result.stdout)
                     self.assertAlmostEqual(float(gain[1]) / (-1000 * gm), 1, delta=3e-5)
 
+    def test_mesfet_pole_zero_tracks_bias_and_terminal_orientation(self):
+        # ngspice-47 pole, zero and low-frequency AC gain with an external
+        # 10 pF feedback capacitor and 1 nF load. Swapping drain and source
+        # retains the response when the two gate junctions have zero capacitance.
+        for model, sign in (("NMF", 1), ("PMF", -1)):
+            for terminals in ("drain gate 0", "0 gate drain"):
+                for vg, gain, pole, zero in ((-.6, -1.72346971, -1.00649840e6, 1.75201620e8),
+                                            (-1.2, -1.22021804, -9.96231237e5, 1.22777553e8)):
+                    with self.subTest(model=model, terminals=terminals, vg=vg):
+                        result, _ = self.run_deck(
+                            f"MESFET pole and zero\nVdd supply 0 {sign*5}\nVbias bias 0 {sign*vg}\n"
+                            f"Rbias bias gate 1k\nRload supply drain 1k\nZ1 {terminals} qm\n"
+                            f".model qm {model}(beta=1m lambda=.012 b=.3 alpha=2)\n"
+                            "Cload drain 0 1n\nCfeed gate drain 10p\n.pz gate 0 drain 0 vol pz\n.end\n")
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        actual = re.findall(r"^\s*\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+",
+                                            result.stdout, re.M)
+                        self.assertEqual(len(actual), 2, result.stdout)
+                        for (real, imag), ref in zip(actual, (pole, zero)):
+                            self.assertAlmostEqual(float(real) / ref, 1, delta=1e-5)
+                            self.assertEqual(float(imag), 0)
+                        self.assertAlmostEqual(float(re.search(r"DC Gain: (\S+)", result.stdout)[1])
+                                               / gain, 1, delta=1e-5)
+
     def test_bipolar_pole_zero_tracks_base_bias_for_both_polarities(self):
         # The fixed base voltage clamps the base-emitter capacitance.
         # The base-collector capacitance gives the feedforward zero. These
