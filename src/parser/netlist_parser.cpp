@@ -943,6 +943,13 @@ struct ControlBindings {
         scalars[key] = value;
     }
 
+    std::optional<Real> scalar_value(const std::string& key) const {
+        const auto& scalars = constants.count(key) ? constants : plot_scalars;
+        const auto it = scalars.find(key);
+        if (it != scalars.end()) return it->second;
+        return std::nullopt;
+    }
+
     void begin_plot() {
         on_analysis_plot = true;
         plot_scalars.clear();
@@ -970,6 +977,11 @@ struct ControlBindings {
         return next;
     }
 
+    bool expand_arguments(std::vector<std::string>& arguments) const {
+        return std::all_of(arguments.begin(), arguments.end(),
+                           [&](std::string& argument) { return expand(argument); });
+    }
+
     // Expand each selected request at the point where the loop reaches it.
     // Keep the original foreach spelling, including SPICE scale suffixes.
     bool expand(std::string& argument) const {
@@ -990,9 +1002,7 @@ struct ControlBindings {
             const auto key = util::to_upper_copy(argument.substr(start, end - start));
             std::optional<std::string> value;
             if (scalar) {
-                const auto& scalars = constants.count(key) ? constants : plot_scalars;
-                const auto it = scalars.find(key);
-                if (it != scalars.end()) value = fmt::format("{}", it->second);
+                if (const auto scalar = scalar_value(key)) value = fmt::format("{}", *scalar);
             } else {
                 const auto it = words.find(key);
                 if (it != words.end()) value = it->second;
@@ -1007,6 +1017,51 @@ struct ControlBindings {
         return true;
     }
 };
+
+// Preserve the first spelling in the public variable map. ExprTk and
+// the control language treat different cases as the same numeric name.
+static auto find_control_name(auto& values, const std::string& name) {
+    const auto exact = values.find(name);
+    if (exact != values.end()) return exact;
+    return std::find_if(values.begin(), values.end(), [&](const auto& entry) {
+        return util::equals_icase(entry.first, name);
+    });
+}
+
+static void assign_control_value(std::map<std::string, Real>& variables,
+                                 parser::ExpressionEvaluator& evaluator,
+                                 const std::string& name, Real value) {
+    const auto prior = find_control_name(variables, name);
+    if (prior == variables.end()) variables.emplace(name, value);
+    else prior->second = value;
+    evaluator.set_variable(name, value);
+}
+
+// Numeric foreach words are also available to bare expressions in existing
+// decks. When a word becomes text, restore the earlier scalar or parameter.
+static void bind_foreach_word(ControlBindings& bindings, const std::string& name,
+                              const std::string& word, std::map<std::string, Real>& variables,
+                              parser::ExpressionEvaluator& evaluator, const SimulationConfig& config) {
+    const auto key = util::to_upper_copy(name);
+    bindings.words[key] = word;
+    std::optional<Real> numeric;
+    try {
+        numeric = parse_value_with_unit(word);
+    } catch (const std::runtime_error&) {
+        numeric = bindings.scalar_value(key);
+    }
+    if (numeric) {
+        assign_control_value(variables, evaluator, name, *numeric);
+        return;
+    }
+    const auto prior = find_control_name(variables, name);
+    if (prior != variables.end()) {
+        variables.erase(prior);
+        const auto param = find_control_name(config.global_params, name);
+        if (param == config.global_params.end()) evaluator.remove_variable(name);
+        else evaluator.set_variable(name, param->second);
+    }
+}
 
 // Read selected commands at every nesting depth with the same analysis and variable state.
 // The result is the number of enclosing loops still to leave.
@@ -1030,9 +1085,7 @@ static size_t execute_commands_range(
     auto request_analysis = [&](const std::string& directive, const ControlCommand& cmd,
                                 const char* print_target = nullptr) {
         auto args = cmd.args;
-        for (auto& arg : args) {
-            if (!bindings.expand(arg)) return;
-        }
+        if (!bindings.expand_arguments(args)) return;
         run_control_analysis(directive, args, evaluator, config, circuit);
         if (directive != ".MEAS") bindings.begin_plot();
         if (print_target) bindings.last_analysis = print_target;
@@ -1106,9 +1159,8 @@ static size_t execute_commands_range(
                     if (!bindings.expand(expression)) break;
                     try {
                         Real value = evaluator.evaluate(expression);
-                        variables[var_name] = value;
                         bindings.assign_scalar(var_name, value);
-                        evaluator.set_variable(var_name, value);
+                        assign_control_value(variables, evaluator, var_name, value);
                         spdlog::info("LET: {} = {} (evaluated: {})", var_name, expression, value);
                     } catch (const std::exception& e) {
                         spdlog::error("LET command failed for '{}': {}", var_name, e.what());
@@ -1127,7 +1179,9 @@ static size_t execute_commands_range(
                 if (cmd.args.empty()) {
                     break;
                 }
-                std::string first_arg = cmd.args[0];
+                auto args = cmd.args;
+                if (!bindings.expand_arguments(args)) break;
+                std::string first_arg = args[0];
                 std::transform(first_arg.begin(), first_arg.end(), first_arg.begin(), ::tolower);
                 std::size_t signal_start = 0;
                 std::string analysis = bindings.last_analysis;
@@ -1135,7 +1189,7 @@ static size_t execute_commands_range(
                     analysis = first_arg;
                     signal_start = 1;
                 }
-                for (const auto& signal : waveform_arguments(cmd.args, signal_start)) {
+                for (const auto& signal : waveform_arguments(args, signal_start)) {
                     if (analysis.empty() || analysis == "dc") config.output.print_dc_signals.push_back(signal);
                     if (analysis.empty() || analysis == "tran") config.output.print_tran_signals.push_back(signal);
                     if (analysis.empty() || analysis == "ac") config.output.print_ac_signals.push_back(signal);
@@ -1267,13 +1321,7 @@ static size_t execute_commands_range(
                 // Execute loop body for each value
                 for (const auto& value_str : values) {
                     try {
-                        // Try to parse value as number
-                        Real value = parse_value_with_unit(value_str);
-                        variables[loop_var] = value;
-                        bindings.words[util::to_upper_copy(loop_var)] = value_str;
-                        evaluator.set_variable(loop_var, value);
-                        spdlog::debug("  {} = {}", loop_var, value);
-
+                        bind_foreach_word(bindings, loop_var, value_str, variables, evaluator, config);
                         const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
                         if (levels > 1) return levels - 1;
                         if (levels == 1) break;
@@ -7443,21 +7491,21 @@ public:
     }
 
     void set_variable(const std::string& name, Real value) {
-        // Check if variable already exists
-        auto it = variables_.find(name);
-        if (it != variables_.end()) {
-            // Variable exists: update value directly (reference remains valid)
-            it->second = value;
-        } else {
-            // New variable: insert and register with symbol_table
-            // Insert first to get stable reference
-            auto [new_it, inserted] = variables_.insert({name, value});
-            // Register reference with ExprTk (requires persistent storage)
-            // Check ExprTk return value
-            if (!symbol_table_.add_variable(name, new_it->second)) {
-                spdlog::warn("ExpressionEvaluator: Failed to add variable '{}'", name);
-            }
+        // ExprTk identifiers are case insensitive. Keep the backing storage
+        // stable for every spelling of a registered name.
+        const auto key = util::to_upper_copy(name);
+        const auto [it, inserted] = variables_.insert_or_assign(key, value);
+        if (inserted && !symbol_table_.add_variable(key, it->second)) {
+            variables_.erase(it);
+            spdlog::warn("ExpressionEvaluator: Failed to add variable '{}'", name);
         }
+    }
+
+    void remove_variable(const std::string& name) {
+        const auto it = variables_.find(util::to_upper_copy(name));
+        if (it == variables_.end()) return;
+        symbol_table_.remove_variable(it->first);
+        variables_.erase(it);
     }
 
     // The .FUNC functions, in place of those set before
@@ -7599,6 +7647,10 @@ ExpressionEvaluator::~ExpressionEvaluator() = default;
 
 void ExpressionEvaluator::set_variable(const std::string& name, Real value) {
     pimpl_->set_variable(name, value);
+}
+
+void ExpressionEvaluator::remove_variable(const std::string& name) {
+    pimpl_->remove_variable(name);
 }
 
 void ExpressionEvaluator::set_functions(const std::map<std::string, std::string>& global_funcs,

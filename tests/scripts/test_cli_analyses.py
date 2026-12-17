@@ -94,6 +94,39 @@ class CliAnalyses(unittest.TestCase):
                 self.assertEqual([float(gain) for gain in gains], [.25, .75])
                 self.assertIn("condition", result.stderr.lower())
 
+    def test_control_foreach_word_selects_nodes_and_sources(self):
+        # ngspice-47. The two divider taps have gains 3/4 and 1/4. The
+        # name of a node and the name of a source use independent words.
+        result, _ = self.run_deck(
+            "Select circuit ports\nVin in 0 1\nR1 in a 1k\nR2 a b 2k\nR3 b 0 1k\n.control\n"
+            "foreach Name a b\nforeach source Vin\ntf v($NAME) $source\nend\nend\n"
+            "tf v($name) Vin\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        gains = re.findall(r"^Transfer function .*? = (\S+)", result.stdout, re.M)
+        self.assertEqual(list(map(float, gains)), [0.75, 0.25, 0.25])
+
+    def test_control_text_word_preserves_the_scalar_of_the_same_name(self):
+        # ngspice-47 keeps the shell word distinct from the expression scalar.
+        result, _ = self.run_deck(
+            "Word and scalar scope\nVin in 0 1\nR1 in a 1k\nR2 a 0 3k\n.control\n"
+            "let Pin=3\nlet pin=7\nforeach PIN 2 a\nend\nif Pin = 7\ntf v($pin) Vin\nend\n"
+            "foreach next 1 a\nend\nif next = 1\ntf v(in) Vin\nelse\ntf v(a) Vin\nend\n"
+            ".endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        gains = re.findall(r"^Transfer function .*? = (\S+)", result.stdout, re.M)
+        self.assertEqual(list(map(float, gains)), [0.75, 0.75])
+
+    def test_control_print_expands_each_selected_port(self):
+        # ngspice-47 prints both components of each divider voltage.
+        result, _ = self.run_deck(
+            "Print selected ports\nVin in 0 AC 1\nR1 in a 1k\nR2 a 0 3k\n.control\n"
+            "ac lin 1 2k 2k\nforeach pin a in\nprint vr($pin) vi($pin)\nend\n"
+            ".endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        names, rows = self.table(result.stdout, "AC Analysis Table")
+        self.assertEqual(names, ["Frequency (Hz)", "vr(a)", "vi(a)", "vr(in)", "vi(in)"])
+        self.assertEqual(rows, [[2000, 0.75, 0, 1, 0]])
+
     def test_control_flow_uses_current_shell_words_and_scalar_values(self):
         # ngspice-47 expands a foreach list on entry and a while/dowhile
         # condition on each test. The divider gives gains of 0.75 and 1.
