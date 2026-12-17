@@ -142,13 +142,15 @@ public:
         if (!is_dynamic()) {
             return;
         }
-        // Each depletion capacitance at the voltage of the last accepted
-        // point, integrated as a capacitor (device_utils::CapacitorHistory)
-        const int d = index(nodes_[0]), g = index(nodes_[1]), s = index(nodes_[2]);
-        gs_history_.stamp(mna, g, s, capacitance(cgs_, polarity_sign * gs_history_.last_voltage()), method,
-                          timestep, bdf_coef, tr_bdf2_coef);
-        gd_history_.stamp(mna, g, d, capacitance(cgd_, polarity_sign * gd_history_.last_voltage()), method,
-                          timestep, bdf_coef, tr_bdf2_coef);
+        const Real vg = voltage(node_voltages, gate());
+        auto stamp = [&](NodeId other, Real c0, const device_utils::CapacitorHistory& history) {
+            if (c0 <= 0.0 || other == gate()) return;
+            const Real v = vg - voltage(node_voltages, other);
+            history.stamp_charge(mna, index(gate()), index(other), v, junction_charge(c0, v),
+                                 method, timestep, bdf_coef, tr_bdf2_coef);
+        };
+        stamp(source(), cgs_, gs_history_);
+        stamp(drain(), cgd_, gd_history_);
     }
 
     void stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const override {
@@ -243,9 +245,12 @@ public:
     }
 
     void accept_solution(const DenseVector& node_voltages) override {
+        if (!is_dynamic()) return;
         const Real vg = core::accepted_node_voltage(node_voltages, nodes_[1]);
-        gs_history_.accept(vg - core::accepted_node_voltage(node_voltages, nodes_[2]));
-        gd_history_.accept(vg - core::accepted_node_voltage(node_voltages, nodes_[0]));
+        const Real vgs = vg - core::accepted_node_voltage(node_voltages, source());
+        const Real vgd = vg - core::accepted_node_voltage(node_voltages, drain());
+        gs_history_.accept(junction_charge(cgs_, vgs).q);
+        gd_history_.accept(junction_charge(cgd_, vgd).q);
     }
 
     // Accessors
@@ -375,6 +380,12 @@ private:
     /// The depletion capacitance of zero-bias value c0 at v
     /// (core::depletion with the grading coefficient 0.5)
     Real capacitance(Real c0, Real v) const { return core::depletion(v, c0, pb_, 0.5, fc_).c; }
+
+    /// Physical charge on the gate and its derivative with respect to Vg - Vterminal.
+    core::Depletion junction_charge(Real c0, Real voltage) const {
+        const auto sample = core::depletion(polarity_sign * voltage, c0, pb_, 0.5, fc_);
+        return {polarity_sign * sample.q, sample.c};
+    }
 
     /// The DC currents linearized at the present iterate: the channel and
     /// the two gate junctions with their GMIN. With `limit`, each junction

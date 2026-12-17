@@ -932,6 +932,34 @@ class CliAnalyses(unittest.TestCase):
                     _, rows = self.table(result.stdout, "AC Analysis Table")
                     self.assertAlmostEqual(-rows[0][1] / derivative, 1, delta=6e-6)
 
+    def test_jfet_gate_ramp_transfers_each_junction_charge(self):
+        # With both channel ends held at zero, the diffusion currents
+        # integrate to the changes of the two gate junction charges.
+        # For grading 1/2, Q/C0 = 2*v/(1+sqrt(1-v/PB)) below the knee.
+        pb, fc = .8, .32
+        knee = fc * pb
+        base = math.sqrt(1 - fc)
+        start = -.85
+        stop = .58
+        delta = (2*knee/(1 + base) - 2*start/(1 + math.sqrt(1 - start/pb))
+                 + (stop - knee)/base * (1 + (stop - knee)/(4*(pb - knee))))
+        for kind, sign in (("njf", 1), ("pjf", -1)):
+            with self.subTest(kind=kind):
+                result, _ = self.run_deck(
+                    f"JFET gate ramp\nVg g 0 PWL(0 {sign*start} 20n {sign*start} "
+                    f"40n {sign*stop} 80n {sign*stop})\nVd d 0 0\nVs s 0 0\nJ1 d g s ch 2.4\n"
+                    f".model ch {kind} VTO=-2 BETA=.0001 IS=1e-30 CGD=21p CGS=37p PB={pb} FC={fc}\n"
+                    ".options temp=27 tnom=27 reltol=1e-10 method=be\n.tran 4n 70n 0 4n\n"
+                    ".meas tran qd integ i(Vd) from=10n to=60n\n"
+                    ".meas tran qs integ i(Vs) from=10n to=60n\n"
+                    ".meas tran qg integ i(Vg) from=10n to=60n\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for name, cap in (("qd", 21e-12), ("qs", 37e-12), ("qg", -58e-12)):
+                    value = re.search(rf"^{name}\s*=\s*(\S+)", result.stdout, re.M)
+                    self.assertIsNotNone(value, result.stdout)
+                    expected = sign * 2.4 * cap * delta
+                    self.assertAlmostEqual(float(value[1]), expected, delta=5e-6 * abs(expected))
+
     def test_jfet_pole_zero_uses_the_dc_bias_for_both_polarities(self):
         # Saturated common-source stage, lambda=0. With an ideal gate drive,
         # H(s) = (s*Cgd-gm)/(1/Rload+s*(Cload+Cgd)), neglecting the
