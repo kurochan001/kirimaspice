@@ -56,6 +56,29 @@ std::pair<Real, Real> trap_exponential(Real x) {
     return {value, value};
 }
 
+enum class DiffusionEnd { isolated, shared, merged };
+
+struct EndLayout {
+    DiffusionEnd type;
+    int count;
+};
+
+// BSIM4 table 12.1. Each interior diffusion is shared by two fingers.
+EndLayout diffusion_end(const BSIM4Params& p, bool source) {
+    using enum DiffusionEnd;
+    static constexpr DiffusionEnd ends[][2] = {
+        {isolated, isolated}, {isolated, shared}, {shared, isolated}, {shared, shared},
+        {isolated, merged}, {shared, merged}, {merged, isolated}, {merged, shared},
+        {merged, merged}, {isolated, shared}, {shared, isolated}
+    };
+    const int mode = p.geomod >= 0 && p.geomod <= 10 ? p.geomod : 0;
+    const DiffusionEnd end = ends[mode][source ? 0 : 1];
+    if (mode >= 9) return {end, end == isolated ? 1 : 0};
+    const Real fingers = std::max(p.nf, 1.0);
+    const int source_ends = std::fmod(fingers, 2.0) == 0.0 ? (p.min == 0 ? 2 : 0) : 1;
+    return {end, source ? source_ends : 2 - source_ends};
+}
+
 }  // namespace
 
 BSIM4Dimensions BSIM4Params::effective_dimensions() const {
@@ -119,33 +142,54 @@ Real BSIM4Params::gate_electrode_resistance() const {
 }
 
 Real BSIM4Params::diffusion_resistance(bool source) const {
-    // BSIM4 12.2.2. RGEOMOD=0 uses only an explicitly specified square
-    // count. The squares already describe the diffusion of all fingers.
+    // An explicit square count overrides the contact layout on its side only.
     const Real squares = source ? nrs : nrd;
     const Real parallel = m * mult_i;
-    if (!(squares > 0.0 && rsh > 0.0 && parallel > 0.0)) return 0.0;
-    return squares * rsh / parallel;
+    if (!(rsh > 0.0 && parallel > 0.0)) return 0.0;
+    const Real sheet = rsh / parallel;
+    if (!std::isnan(squares)) return std::max(0.0, squares) * sheet;
+    if (rgeomod < 1 || rgeomod > 8) return 0.0;
+
+    const Real width = junction_width();
+    const Real shared_length = dmcg - dmcgt;
+    const Real fingers = std::max(nf, 1.0);
+    if (!(width > 0.0)) return 0.0;
+    // Layouts 9 and 10 have a wide contact for every finger edge.
+    if (geomod == 9 || geomod == 10) return sheet * std::max(0.0, shared_length) / (width * fingers);
+
+    const auto [end, count] = diffusion_end(*this, source);
+    const Real interior = fingers - count;
+    if (interior > 0.0 && shared_length <= 0.0) return 0.0;
+    Real conductance = interior > 0.0 ? interior * width / shared_length : 0.0;
+    if (count > 0) {
+        // BSIM4 12.2.2 and table 12.2. Wide contacts carry current across
+        // the finger width. A point contact collects it along the diffusion.
+        const bool wide = source ? (rgeomod == 1 || rgeomod == 2 || rgeomod == 5)
+                                 : (rgeomod == 1 || rgeomod == 3 || rgeomod == 7);
+        const bool point = source ? (rgeomod == 3 || rgeomod == 4 || rgeomod == 6)
+                                  : (rgeomod == 2 || rgeomod == 4 || rgeomod == 8);
+        if (end == DiffusionEnd::merged || wide) {
+            const Real length = end == DiffusionEnd::merged ? dmdg - dmcgt : shared_length;
+            if (length <= 0.0) return 0.0;
+            conductance += count * width / length;
+        } else if (point) {
+            const Real span = end == DiffusionEnd::shared ? 2.0 * shared_length
+                : shared_length + (std::isnan(dmci) ? dmcg : dmci);
+            conductance += count * 3.0 * std::max(0.0, span) / width;
+        } else {
+            spdlog::warn("BSIM4 RGEOMOD={} specifies a merged contact on a non-merged {} end; omitting the end path",
+                         rgeomod, source ? "source" : "drain");
+        }
+    }
+    return conductance > 0.0 ? sheet / conductance : 0.0;
 }
 
 BSIM4JunctionGeometry BSIM4Params::junction_geometry(bool source) const {
-    // BSIM4 table 12.1 selects the type of end diffusion for each terminal.
-    // Each interior diffusion is shared by the fingers on either side.
-    enum class End { isolated, shared, merged };
-    using enum End;
-    static constexpr End ends[][2] = {
-        {isolated, isolated}, {isolated, shared}, {shared, isolated}, {shared, shared},
-        {isolated, merged}, {shared, merged}, {merged, isolated}, {merged, shared},
-        {merged, merged}, {isolated, shared}, {shared, isolated}
-    };
-    const int mode = geomod >= 0 && geomod <= 10 ? geomod : 0;
-    const End end = ends[mode][source ? 0 : 1];
+    using enum DiffusionEnd;
+    const auto [end, end_count] = diffusion_end(*this, source);
     const Real fingers = std::max(nf, 1.0);
     const Real finger_width = junction_width();
     const Real gate_edge = fingers * finger_width;
-    const int source_ends = std::fmod(fingers, 2.0) == 0.0 ? (min == 0 ? 2 : 0) : 1;
-    // Modes 9 and 10 have one isolated end and shared diffusion elsewhere.
-    const int end_count = mode >= 9 ? static_cast<int>(end == isolated)
-                                    : (source ? source_ends : 2 - source_ends);
     const Real shared_length = dmcg - dmcgt;
     Real length = fingers * shared_length;
     if (end == isolated) length += end_count * (std::isnan(dmci) ? dmcg : dmci);
@@ -642,6 +686,8 @@ bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real v
     else if (key == "min") p.min = value;
     else if (key == "rgatemod" && value >= 0.0 && value <= 3.0 && value == std::trunc(value))
         p.rgatemod = static_cast<int>(value);
+    else if (key == "rgeomod" && value >= 0.0 && value <= 8.0 && value == std::trunc(value))
+        p.rgeomod = static_cast<int>(value);
     else if (key == "ngcon") p.ngcon = value;
     else if (key == "xgw") p.xgw = value;
     else if (key == "geomod" && value >= 0.0 && value <= 10.0 && value == std::trunc(value))
@@ -836,7 +882,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "xl") bsim4_params.xl = value;
         else if (key == "xw") bsim4_params.xw = value;
         // Instance parameters on the card; the element line overrides them
-        else if (set_bsim4_instance_parameter(bsim4_params, key, value)) {}
+        // RGEOMOD is instance-only (BSIM4 appendix A).
+        else if (key != "rgeomod" && set_bsim4_instance_parameter(bsim4_params, key, value)) {}
         // Level parameter (already processed)
         else if (key == "level") {
             // Already handled, skip

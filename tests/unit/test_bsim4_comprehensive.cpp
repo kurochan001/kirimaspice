@@ -1442,3 +1442,30 @@ TEST(BSIM4CardNames, EffectsNotModelledAreNamedAsNotUsed) {
     EXPECT_EQ(std::find(unused.begin(), unused.end(), "toxe"), unused.end());
     EXPECT_EQ(std::find(unused.begin(), unused.end(), "vth0"), unused.end());
 }
+
+// BSIM4 12.2.2. Two interior finger edges feed the same diffusion
+// contact, regardless of which type of end is selected on the other side.
+TEST(BSIM4Layout, SharedDiffusionAndExplicitSquareOverrides) {
+    BSIM4Params p;
+    p.nf = 2;
+    p.w = 2.4e-6;
+    p.dwj = .04e-6;
+    p.dmcg = .15e-6;
+    p.dmcgt = .02e-6;
+    p.rsh = 68;
+    p.m = 1.4;
+    p.mult_i = .8;
+    p.geomod = 5;
+    p.rgeomod = 6;
+    p.min = 0;
+    const Real width = 1.12e-6;
+    const Real sheet = 68 / (1.4 * .8);
+    const Real interior = sheet * .13e-6 / (2 * width);
+    EXPECT_NEAR(p.diffusion_resistance(false), interior, 1e-12);
+    EXPECT_NEAR(p.diffusion_resistance(true), sheet * width / (12 * .13e-6), 1e-12);
+    p.nrs = 0.0;
+    EXPECT_EQ(p.diffusion_resistance(true), 0.0);
+    EXPECT_NEAR(p.diffusion_resistance(false), interior, 1e-12);
+    p.nrd = 2.5;
+    EXPECT_NEAR(p.diffusion_resistance(false), 2.5 * sheet, 1e-12);
+}

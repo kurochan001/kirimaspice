@@ -1907,6 +1907,40 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(value, result.stdout)
                     self.assertAlmostEqual(float(value[1]), ref, delta=6e-5)
 
+    def test_bsim4_layout_contact_resistance(self):
+        # ngspice-47, BSIM4 tables 12.1–12.2. The gate drive measures the
+        # loaded DC/AC current and the independent diffusion resistor noise.
+        for sign, nf, geom, rgeo, w, copies, mult_i, lengths, refs in (
+                (1, 1, 0, 4, 2.4, 1, 1, (.15, .24, .35, .02),
+                 (-.00030950982813, .00086976536190, -.00003006423071, 1.634057867e-12)),
+                (-1, 2, 1, 3, 1.7, 1, 1, (.25, .19, .47, .035),
+                 (.00024125227624, .00074437690216, -.00001818077539, 5.431189912e-13)),
+                (1, 3, 8, 8, 3.8, 1.4, .8, (.15, .24, .35, .02),
+                 (-.00062605437122, .0019090494149, -.00005634514746, 5.014497810e-13)),
+                (-1, 2, 9, 4, 3.8, 1.4, .8, (.15, .24, .35, .02),
+                 (.00064321387221, .0019274008587, -.00005623947152, 4.477953828e-13))):
+            with self.subTest(geom=geom, rgeo=rgeo):
+                dcg, dci, ddg, dgt = lengths
+                kind = "NMOS" if sign > 0 else "PMOS"
+                result, _ = self.run_deck(
+                    f"Layout contacts\nVg g 0 {sign*1.2} AC 1\nVd d 0 {sign*.85}\n"
+                    f"Vs s 0 {sign*.05}\nVb b 0 {sign*-.18}\nHout out 0 Vd 1\n"
+                    f"M1 d g s b ch W={w}u L=.28u NF={nf} MIN=0 GEOMOD={geom} RGEOMOD={rgeo} "
+                    f"M={copies} MULT_I={mult_i}\n.model ch {kind} level=14 CAPMOD=1 VTH0={sign*.48} "
+                    f"TOXE=3n U0=.065 RDSW=0 RDSWMIN=0 NDEP=2e17 K1=.4 K2=-.04 RSH=68 "
+                    f"DMCG={dcg}u DMCI={dci}u DMDG={ddg}u DMCGT={dgt}u DWJ=.04u "
+                    "FNOIMOD=0 KF=0 TNOIMOD=0 NTNOI=0 CGSO=550p CGDO=700p CGBO=140p\n"
+                    f".options temp=27 tnom=27 reltol=1e-9 gmin=1e-12\n.dc Vd {sign*.85} {sign*.85} .01\n"
+                    ".print dc i(Vd)\n.ac lin 1 1g 1g\n.print ac ir(Vd) ii(Vd)\n.noise v(out) Vg lin 1 1g 1g\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                tables, noise = result.stdout.split("=== Noise")
+                rows = [list(map(float, line.split())) for line in tables.splitlines()
+                        if re.match(r"^[\d.eE+-]+\t", line)]
+                _, real, imag = rows[1]
+                spectrum = float(re.search(r"^[\d.eE+-]+\t([^\s]+)\t", noise, re.M)[1])
+                for actual, expected in zip((rows[0][1], -real, -imag, spectrum), refs, strict=True):
+                    self.assertAlmostEqual(actual, expected, delta=4e-5 * abs(expected))
+
     def test_bsim4_ideal_access_contact_at_nominal_temperature(self):
         # With zero nominal contact and sheet resistances, the contact
         # equation is an ideal short even if PRT makes it resistive later.
