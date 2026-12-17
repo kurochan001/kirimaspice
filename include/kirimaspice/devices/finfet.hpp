@@ -120,6 +120,15 @@ public:
     void stamp_ac(ComplexMNASystem& sys, Real omega,
                  const DenseVector& dc_solution) const override;
 
+    /// AC and pole-zero analysis use the same biased channel and gate capacitors.
+    template<class Matrix, class StampCapacitance>
+    void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
+        const auto channel = channel_at_bias(bias);
+        stamp_channel(matrix, channel.gm, channel.gds + gmin_default);
+        if (cgs_ > 0.0) stamp_c(nodes_[1], nodes_[2], cgs_);
+        if (cgd_ > 0.0) stamp_c(nodes_[1], nodes_[0], cgd_);
+    }
+
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                Real frequency) const override;
 
@@ -212,6 +221,19 @@ private:
     /// AC stamps and the noise sources all take it from here.
     DrainCurrent drain_current(Real v_gs_eff, Real v_ds_eff) const;
     DrainCurrent forward_current(Real vgs, Real vds) const;
+    DrainCurrent channel_at_bias(const DenseVector& bias) const;
+
+    static int node_index(NodeId node) {
+        return node == NODE_GND ? -1 : static_cast<int>(node - 1);
+    }
+
+    template<class Matrix>
+    void stamp_channel(Matrix& matrix, Real gm, Real gds) const {
+        const int drain = node_index(nodes_[0]), source = node_index(nodes_[2]);
+        device_utils::stamp_vccs_3terminal(matrix, drain, node_index(nodes_[1]), source, gm, Traits::current_sign);
+        device_utils::stamp_conductance_ds(matrix, drain, source, gds);
+    }
+
 
     /// Terminal voltages from a vector with node k at element k - 1
     void terminal_voltages(const DenseVector& v, Real& vd, Real& vg, Real& vs) const;

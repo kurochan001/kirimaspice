@@ -873,6 +873,33 @@ class CliAnalyses(unittest.TestCase):
                     self.assertLess(abs(match - root), 2e-6 * abs(root))
                     roots.remove(match)
 
+    def test_finfet_poles_and_zeros_follow_the_biased_channel(self):
+        # With the gate driven, H(s)=(s*Cgd-gm)/(1/R+gds+s*(Cl+Cgd)).
+        # Reversing a saturated channel gives -gm at the gate and +gm at the drain.
+        beta = .03 * 3.9 * 8.854187817e-12 / 1e-9 * 40e-9 / .8e-6
+        for sign, model in ((1, "nmos"), (-1, "pmos")):
+            for reverse in (False, True):
+                with self.subTest(model=model, reverse=reverse):
+                    d, s = (0, .8 * sign) if reverse else (.8 * sign, 0)
+                    direction = -1 if reverse else 1
+                    supply = d + 2000 * (sign * direction * .5 * beta * .35**2 + 1e-12 * (d - s))
+                    gm = direction * beta * .35
+                    gds = (beta * .35 if reverse else 0) + 1e-12
+                    result, _ = self.run_deck(
+                        f"FinFET transfer\nVdd supply 0 {supply:.17g}\nRd supply d 2k\nVs s 0 {s}\n"
+                        f"Vb bias 0 {.75 * sign}\nRg bias g 1k\nM1 d g s ch L=.8u\n"
+                        f".model ch {model} level=12 vth={.4 * sign} u0=.03 nfin=1 hfin=40n "
+                        "tox=1n dibl=0 cgs=.4p cgd=.2p\nCl d 0 2p\n.pz g 0 d 0 vol pz\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    roots = re.findall(r"^\s*\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+", result.stdout, re.M)
+                    self.assertEqual(len(roots), 2)
+                    for (real, imag), expected in zip(roots, (-(1 / 2000 + gds) / 2.2e-12, gm / .2e-12)):
+                        self.assertAlmostEqual(float(real) / expected, 1, delta=1e-5)
+                        self.assertEqual(float(imag), 0)
+                    gain = re.search(r"DC Gain: (\S+)", result.stdout)
+                    self.assertIsNotNone(gain)
+                    self.assertAlmostEqual(float(gain[1]) / (-gm / (1 / 2000 + gds)), 1, delta=1e-5)
+
     def test_jfet_doping_tail_sets_dc_current_and_ac_derivatives(self):
         # ngspice-47 drain supply current and the two derivatives of terminal
         # current, measured by driving the gate or the drain with a 1 V AC source.

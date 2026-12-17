@@ -40,6 +40,14 @@ FinFET<P>::FinFET(DeviceId id, const std::string& name,
 }
 
 template<Polarity P>
+typename FinFET<P>::DrainCurrent FinFET<P>::channel_at_bias(const DenseVector& bias) const {
+    Real vd, vg, vs, vgs, vds;
+    terminal_voltages(bias, vd, vg, vs);
+    compute_effective_voltages(vd, vg, vs, vgs, vds);
+    return drain_current(vgs, vds);
+}
+
+template<Polarity P>
 void FinFET<P>::stamp_terminal_gmin(MNASystem& mna) const {
     NodeId nd = nodes_[0];  // Drain
     NodeId ns = nodes_[2];  // Source
@@ -63,27 +71,6 @@ void FinFET<P>::stamp_terminal_gmin(MNASystem& mna) const {
 }
 
 namespace {
-
-int node_index(NodeId node) {
-    return (node == NODE_GND) ? -1 : static_cast<int>(node - 1);
-}
-
-// The channel between drain and source: the current from drain to source
-// has the derivatives gm, gds and -(gm + gds) with respect to the gate,
-// drain and source voltages, for both polarities (see stamp_dc_nonlinear).
-template <typename Matrix, typename T>
-void stamp_channel(Matrix& m, int nd, int ng, int ns, T gm, T gds) {
-    if (nd >= 0) {
-        if (ng >= 0) m.add_entry(nd, ng, gm);
-        m.add_entry(nd, nd, gds);
-        if (ns >= 0) m.add_entry(nd, ns, -(gm + gds));
-    }
-    if (ns >= 0) {
-        if (ng >= 0) m.add_entry(ns, ng, -gm);
-        if (nd >= 0) m.add_entry(ns, nd, -gds);
-        m.add_entry(ns, ns, gm + gds);
-    }
-}
 
 // A two-terminal admittance y between nodes a and b
 template <typename Matrix, typename T>
@@ -181,9 +168,8 @@ void FinFET<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_volta
     const Real i_eq = i_ds - dc.gm * (vg - vs) - dc.gds * (vd - vs);
 
     const int nd = node_index(nodes_[0]);
-    const int ng = node_index(nodes_[1]);
     const int ns = node_index(nodes_[2]);
-    stamp_channel(mna.G, nd, ng, ns, dc.gm, dc.gds);
+    stamp_channel(mna.G, dc.gm, dc.gds);
     if (nd >= 0) mna.b[nd] -= i_eq;
     if (ns >= 0) mna.b[ns] += i_eq;
     stamp_terminal_gmin(mna);
@@ -212,34 +198,16 @@ void FinFET<P>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages
 template<Polarity P>
 void FinFET<P>::stamp_ac(ComplexMNASystem& sys, Real omega,
                           const DenseVector& dc_solution) const {
-    Real vd = 0.0, vg = 0.0, vs = 0.0;
-    terminal_voltages(dc_solution, vd, vg, vs);
-    Real v_gs_eff = 0.0, v_ds_eff = 0.0;
-    compute_effective_voltages(vd, vg, vs, v_gs_eff, v_ds_eff);
-    const DrainCurrent dc = drain_current(v_gs_eff, v_ds_eff);
-
-    // The small-signal current from drain to source, gm vgs + gds vds, as in
-    // the DC stamp, with GMIN in parallel, and the gate capacitances
-    const int nd = node_index(nodes_[0]);
-    const int ng = node_index(nodes_[1]);
-    const int ns = node_index(nodes_[2]);
-    stamp_channel(sys.Y, nd, ng, ns, Complex(dc.gm, 0.0), Complex(dc.gds + gmin_default, 0.0));
-    if (cgs_ > 0.0) stamp_admittance(sys.Y, ng, ns, Complex(0.0, omega * cgs_));
-    if (cgd_ > 0.0) stamp_admittance(sys.Y, ng, nd, Complex(0.0, omega * cgd_));
-
-    spdlog::trace("FinFET {} AC: gm={:.6e}S gds={:.6e}S @{:.3e}Hz",
-                  name_, dc.gm, dc.gds, omega / (2.0 * M_PI));
+    stamp_small_signal(sys.Y, dc_solution, [&](NodeId a, NodeId b, Real cap) {
+        stamp_admittance(sys.Y, node_index(a), node_index(b), Complex(0.0, omega * cap));
+    });
 }
 
 template<Polarity P>
 std::vector<NoiseSource> FinFET<P>::get_noise_sources(const DenseVector& dc_solution,
                                                         Real frequency) const {
     std::vector<NoiseSource> sources;
-    Real vd = 0.0, vg = 0.0, vs = 0.0;
-    terminal_voltages(dc_solution, vd, vg, vs);
-    Real v_gs_eff = 0.0, v_ds_eff = 0.0;
-    compute_effective_voltages(vd, vg, vs, v_gs_eff, v_ds_eff);
-    const DrainCurrent dc = drain_current(v_gs_eff, v_ds_eff);
+    const auto dc = channel_at_bias(dc_solution);
 
     // Channel thermal noise: I_n^2 = 4 k T (2/3) gm [A^2/Hz]
     const Real thermal_psd = 4.0 * k_boltzmann * temperature_ * (2.0 / 3.0) * std::abs(dc.gm);
