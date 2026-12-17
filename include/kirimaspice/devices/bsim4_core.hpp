@@ -122,6 +122,7 @@ BSIM4ShortChannelFactor bsim4_short_channel_factor(Real x);
 class BSIM4Core {
 public:
     BSIM4Core(const BSIM4Params& params, bool p_channel);
+    const BSIM4Dimensions& dimensions() const { return dimensions_; }
 
     /// Evaluate BSIM4 operating point
     /// @param vg Gate voltage [V]
@@ -252,6 +253,8 @@ private:
     Real compute_vascbe(Real vds, Real Vdseff, Real leff) const;
 
     mutable BSIM4Params params_;  // mutable to allow temperature updates in evaluate()
+    const BSIM4Dimensions dimensions_;
+    const BSIM4JunctionGeometry drain_geometry_, source_geometry_;
     Real polarity_;  ///< +1 for N-channel, -1 for P-channel
     const Real pocket_amplitude_;  ///< Size-dependent coefficient of tanh(DVTP4 Vds) [V]
 

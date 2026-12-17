@@ -41,6 +41,19 @@ constexpr Real bsim4_thermal_voltage(Real kelvin) {
     return 8.617087e-5 * kelvin;
 }
 
+/// Effective dimensions of one finger in metres (BSIM4 section 1.3).
+struct BSIM4Dimensions {
+    Real length, width, cv_length, cv_width, junction_width;
+
+    const char* validation_error() const {
+        auto valid = [](Real x) { return std::isfinite(x) && x > 0.0; };
+        if (!valid(length) || !valid(width)) return "BSIM4 requires positive effective I-V length and width";
+        if (!valid(cv_length) || !valid(cv_width)) return "BSIM4 requires positive effective C-V length and width";
+        if (!valid(junction_width)) return "BSIM4 requires positive effective junction width";
+        return nullptr;
+    }
+};
+
 // Diffusion area and the two distinct junction edges of a physical terminal.
 struct BSIM4JunctionGeometry {
     Real area, isolation_edge, gate_edge;
@@ -489,22 +502,22 @@ struct BSIM4Params {
     Real xw = 0.0;          ///< Width offset due to mask and etch [m]
     Real lint = 0.0;        ///< Length offset for I-V model [m]
     Real ll = 0.0;          ///< Length reduction parameter [m·m]
-    Real llc = 0.0;         ///< Length reduction parameter for C-V [m·m]
+    Real llc = std::numeric_limits<Real>::quiet_NaN();         ///< Length reduction parameter for C-V [m·m]
     Real lln = 1.0;         ///< Length reduction exponent
     Real lw = 0.0;          ///< Length reduction parameter [m·m]
-    Real lwc = 0.0;         ///< Length reduction parameter for C-V [m·m]
+    Real lwc = std::numeric_limits<Real>::quiet_NaN();         ///< Length reduction parameter for C-V [m·m]
     Real lwn = 1.0;         ///< Length reduction exponent
     Real lwl = 0.0;         ///< Length reduction parameter [m²·m]
-    Real lwlc = 0.0;        ///< Length reduction parameter for C-V [m²·m]
+    Real lwlc = std::numeric_limits<Real>::quiet_NaN();        ///< Length reduction parameter for C-V [m²·m]
     Real wint = 0.0;        ///< Width offset for I-V model [m]
     Real wl = 0.0;          ///< Width reduction parameter [m·m]
-    Real wlc = 0.0;         ///< Width reduction parameter for C-V [m·m]
+    Real wlc = std::numeric_limits<Real>::quiet_NaN();         ///< Width reduction parameter for C-V [m·m]
     Real wln = 1.0;         ///< Width reduction exponent
     Real ww = 0.0;          ///< Width reduction parameter [m·m]
-    Real wwc = 0.0;         ///< Width reduction parameter for C-V [m·m]
+    Real wwc = std::numeric_limits<Real>::quiet_NaN();         ///< Width reduction parameter for C-V [m·m]
     Real wwn = 1.0;         ///< Width reduction exponent
     Real wwl = 0.0;         ///< Width reduction parameter [m²·m]
-    Real wwlc = 0.0;        ///< Width reduction parameter for C-V [m²·m]
+    Real wwlc = std::numeric_limits<Real>::quiet_NaN();        ///< Width reduction parameter for C-V [m²·m]
 
     //==========================================================================
     // Instance Parameters (set for each device)
@@ -569,30 +582,15 @@ struct BSIM4Params {
         return capmod >= 0 && capmod <= 2 && xpart >= 0.0 && mult_q != 0.0;
     }
 
-    /// Effective channel length [m]: the drawn length with the mask and etch
-    /// offset XL, less 2 LINT (BSIM4 4.8.3 b4temp.c: Lnew = L + XL)
-    Real get_leff() const {
-        return l + xl - 2.0 * lint;
-    }
+    BSIM4Dimensions effective_dimensions() const;
+    Real get_leff() const { return effective_dimensions().length; }
+    Real get_weff() const { return effective_dimensions().width; }
+    Real cv_length() const { return effective_dimensions().cv_length; }
+    Real cv_width() const { return effective_dimensions().cv_width; }
+    Real junction_width() const { return effective_dimensions().junction_width; }
 
-    /// Effective channel width of one finger [m]: W is the width of all NF
-    /// fingers together (BSIM4 manual, geometry), and the current of one
-    /// finger is multiplied by NF (BSIM4Core::evaluate); the mask and etch
-    /// offset XW is that of one finger (b4temp.c: Wnew = W / NF + XW)
-    Real get_weff() const {
-        return w / std::max(nf, 1.0) + xw - 2.0 * wint;
-    }
-
-    /// Active length and width of one finger for charge and overlap (BSIM4 1.3).
-    Real cv_length() const { return l + xl - 2.0 * (std::isnan(dlc) ? lint : dlc); }
-    Real cv_width() const { return w / nf + xw - 2.0 * cv_width_reduction(); }
+    // Model-card reduction for default CGBO, before instance size corrections.
     Real cv_width_reduction() const { return std::isnan(dwc) ? wint : dwc; }
-
-    /// Effective diffusion width of one finger (BSIM4 1.17).
-    Real junction_width() const {
-        const Real reduction = std::isnan(dwj) ? cv_width_reduction() : dwj;
-        return w / std::max(nf, 1.0) + xw - 2.0 * reduction;
-    }
 
     Real asymmetric_pocket_amplitude() const;
 
@@ -601,7 +599,10 @@ struct BSIM4Params {
 
     // BSIM4 13.3, 13.4, 13.6 and 13.7. Length corrections are independent of T.
     Real current_overdrive_offset(Real temperature) const {
-        return voff * (1.0 + tvoff * (temperature - tnom)) + voffl / std::max(get_leff(), 1e-9);
+        return current_overdrive_offset(temperature, get_leff());
+    }
+    Real current_overdrive_offset(Real temperature, Real leff) const {
+        return voff * (1.0 + tvoff * (temperature - tnom)) + voffl / std::max(leff, 1e-9);
     }
     Real cv_overdrive_offset(Real temperature) const {
         return voffcv * (1.0 + tvoffcv * (temperature - tnom));
@@ -636,7 +637,7 @@ struct BSIM4Params {
         if (tnom <= 0.0) return false;
         if (nf < 1.0) return false;
         if (m < 1.0) return false;
-        return true;
+        return effective_dimensions().validation_error() == nullptr;
     }
 };
 

@@ -86,8 +86,8 @@ BSIM4Terminals physical_charges(BSIM4Terminals q, bool reverse, Real polarity) {
 
 // BSIM4 sections 11.2 and 13.6. Each diffusion region has its own
 // zero-bias capacitance, built-in potential and grading exponent.
-core::Depletion junction_depletion(const BSIM4Params& p, bool source, Real voltage, Real temperature) {
-    const auto geometry = p.junction_geometry(source);
+core::Depletion junction_depletion(const BSIM4Params& p, const BSIM4JunctionGeometry& geometry,
+                                  bool source, Real voltage, Real temperature) {
     const Real dt = temperature - p.tnom;
     core::Depletion total;
     auto add = [&](Real size, Real density, Real potential, Real grading, Real tc, Real tp) {
@@ -150,7 +150,9 @@ BSIM4ShortChannelFactor bsim4_short_channel_factor(Real x) {
 }
 
 BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
-    : params_(params), polarity_(p_channel ? -1.0 : 1.0),
+    : params_(params), dimensions_(params.effective_dimensions()),
+      drain_geometry_(params.junction_geometry(false)), source_geometry_(params.junction_geometry(true)),
+      polarity_(p_channel ? -1.0 : 1.0),
       pocket_amplitude_(params.asymmetric_pocket_amplitude()) {
     // Align parameter polarity with device type for vtfbphi2/vfb calculations
     params_.type = polarity_;
@@ -160,12 +162,7 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
         params_.cf = (2.0 * params_.epsrox * eps0 / std::numbers::pi) *
                      std::log1p(4.0e-7 / params_.toxe);
     }
-    if (!(params_.cv_length() > 0.0) || !(params_.cv_width() > 0.0)) {
-        throw std::domain_error("BSIM4 requires positive effective C-V length and width");
-    }
-    if (!(params_.junction_width() > 0.0)) {
-        throw std::domain_error("BSIM4 requires positive effective junction width");
-    }
+    if (const char* error = dimensions_.validation_error()) throw std::domain_error(error);
     // BSIM4 section 7.5 and appendix A, note 6. An explicitly supplied
     // zero disables that overlap. Only an explicitly positive DLC selects
     // the oxide-length formula, even when the C-V length defaults to LINT.
@@ -379,9 +376,9 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     if (!p.uses_terminal_charges()) return {};
 
     const Real vt = bsim4_thermal_voltage(temperature);
-    const Real leff = p.get_leff();
-    const Real length = p.cv_length();
-    const Real width = p.cv_width();
+    const Real leff = dimensions_.length;
+    const Real length = dimensions_.cv_length;
+    const Real width = dimensions_.cv_width;
     const Real area = length * width * p.nf * p.m * p.mult_q;
     if (length <= 0.0 || width <= 0.0 || p.ndep <= 0.0) return {};
 
@@ -395,12 +392,12 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     // and temperature corrections (4.8.3 b4temp). Geometry uses nominal phi.
     const Real lt = p.factor1 * std::sqrt(p.Xdep0);
     const Real rolloff = p.dvt0 * bsim4_short_channel_factor(p.dvt1 * leff / lt).value +
-                         p.dvt0w * bsim4_short_channel_factor(p.dvt1w * p.get_weff() * leff / lt).value;
+                         p.dvt0w * bsim4_short_channel_factor(p.dvt1w * dimensions_.width * leff / lt).value;
     // Modes 2 and 3 apply the flat-band slope of BSIM4 13.2. Modes
     // 0 and 1 take the zero-bias threshold slope in 7.20.
     const Real flatband_slope = p.tempmod == 2 || p.tempmod == 3 ? -p.kt1 : p.kt1 + p.kt1l / leff;
     const Real vfb = polarity_ * p.vth0 - p.phi - p.k1 * p.sqrtPhi -
-                     rolloff * (p.vbi - p.phi) + p.k3 * p.toxe * p.phi / (p.get_weff() + p.w0) +
+                     rolloff * (p.vbi - p.phi) + p.k3 * p.toxe * p.phi / (dimensions_.width + p.w0) +
                      p.k1ox * p.sqrtPhi * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) +
                      flatband_slope * (temperature / p.tnom - 1.0);
     const Real voffcv = p.cv_overdrive_offset(temperature);
@@ -499,10 +496,8 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     std::lock_guard<std::mutex> lock(evaluate_mutex_);
 
     // Effective dimensions, as the current takes them: NF fingers of Weff
-    Real weff = std::max(params_.nf, 1.0) * params_.get_weff();
-    Real leff = params_.get_leff();
-    if (weff <= 0.0) weff = params_.w;
-    if (leff <= 0.0) leff = params_.l;
+    const Real weff = std::max(params_.nf, 1.0) * dimensions_.width;
+    const Real leff = dimensions_.length;
 
     Real cgs = 0.0, cgd = 0.0, cgb = 0.0;
     if ((params_.capmod < 0 || params_.capmod > 2) && params_.xpart >= 0.0) {
@@ -547,10 +542,10 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     }
 
     // Gate overlaps use the active C-V dimensions of every finger (7.92–94).
-    const Real width_cv = params_.nf * params_.cv_width();
+    const Real width_cv = params_.nf * dimensions_.cv_width;
     cgs += (params_.cgso + params_.cf) * width_cv;
     cgd += (params_.cgdo + params_.cf) * width_cv;
-    cgb += params_.cgbo * params_.nf * params_.cv_length();
+    cgb += params_.cgbo * params_.nf * dimensions_.cv_length;
 
     // The junctions belong to the physical source and drain (not swapped),
     // and their voltages are positive in the forward direction: Vbs and Vbd
@@ -558,8 +553,8 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     const Real vbs_raw = polarity_ * (vb - vs);
     const Real vbd_raw = polarity_ * (vb - vd);
 
-    const auto drain = junction_depletion(params_, false, vbd_raw, temperature);
-    const auto source = junction_depletion(params_, true, vbs_raw, temperature);
+    const auto drain = junction_depletion(params_, drain_geometry_, false, vbd_raw, temperature);
+    const auto source = junction_depletion(params_, source_geometry_, true, vbs_raw, temperature);
 
     // M devices in parallel carry M times every capacitance, as they carry
     // M times the current (evaluate's mult_current); the NF fingers are in
@@ -728,8 +723,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     BSIM4ThresholdState th;
     const Real T = guard_positive(temperature, params_.tnom);
     th.temperature = T;
-    const Real leff = params_.get_leff();
-    const Real weff = params_.get_weff();
+    const Real leff = dimensions_.length;
+    const Real weff = dimensions_.width;
 
     const Real Xdep = params_.Xdep0 * bias.sqrt_phis / guard_positive(params_.sqrtPhi, 1e-6);
     const Real dXdep_dVb = (params_.Xdep0 / guard_positive(params_.sqrtPhi, 1e-6)) * bias.dsqrtPhis_dVb;
@@ -1118,7 +1113,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real Vgst2Vtm = vgsteff + 2.0 * Vtm;
 
     // Get effective channel width
-    const Real Weff = params_.get_weff();
+    const Real Weff = dimensions_.width;
 
     // Branch selection: ngspice uses Branch 2 when (Rds != 0.0) || (Lambda != 1.0)
     // Reference: ngspice b4ld.c lines 1620-1679
@@ -1376,7 +1371,7 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
     const Real mstar = 0.5 + std::atan(params_.minv) / pi;
 
     // voffcbn: Offset voltage for smoothing
-    const Real voffcbn = params_.current_overdrive_offset(th.temperature);
+    const Real voffcbn = params_.current_overdrive_offset(th.temperature, dimensions_.length);
 
     // cdep0: Depletion capacitance [F/m²]
     // Formula: cdep0 = sqrt(q * ε_sub * N_dep / (2 * φ))
@@ -1580,8 +1575,8 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
 // Reference: ngspice b4ld.c lines 1810-1827.
 //--------------------------------------------------------------------------------------
 std::pair<Real, Real> BSIM4Core::compute_coxeff_and_beta(Real vgsteff, Real ueff) const {
-    const Real weff = params_.get_weff();
-    const Real leff = params_.get_leff();
+    const Real weff = dimensions_.width;
+    const Real leff = dimensions_.length;
 
     // Step 1: Calculate Tcen (carrier effective depth)
     const Real vtfbphi2 = params_.vtfbphi2;
@@ -1730,7 +1725,7 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
     const Real n = th.n;
 
     // Device geometry
-    const Real leff = params_.get_leff();
+    const Real leff = dimensions_.length;
 
     // Quantum-Corrected Gate Capacitance (Coxeff) and transconductance parameter beta.
     // Reference: ngspice b4ld.c lines 1810-1827. Extracted to compute_coxeff_and_beta().
@@ -2006,7 +2001,7 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
                 // coxe = epsilon_ox / toxe = 3.9 * eps0 / toxe
                 const Real eps0 = 8.854187817e-12;  // Vacuum permittivity [F/m]
                 const Real coxe = params_.epsrox * eps0 / params_.toxe;
-                const Real Weff = params_.get_weff();
+                const Real Weff = dimensions_.width;
                 const Real vsattemp = th.vsat;  // Saturation velocity at temperature
                 const Real Rds_vasat = compute_rds(vgsteff, bias.sqrt_phis, T);
                 const Real WVCoxRds = Weff * vsattemp * coxe * Rds_vasat;
@@ -2526,7 +2521,7 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
                 const Real T0_cclm_base = 1.0 + Rds_gche * Idl;
                 const Real dT0_cclm_base_dVd = Rds_gche * dIdl_dVd;
                 // T1_cclm ≈ Leff (Vdsat/Esat term is small)
-                const Real T1_cclm_base = params_.get_leff();
+                const Real T1_cclm_base = dimensions_.length;
                 const Real dT1_cclm_base_dVd = 0.0;  // Simplified
 
                 // dCclm_dVd / Cclm = dT0/T0 + dT1/T1
@@ -2694,8 +2689,8 @@ Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
     const Real T = guard_positive(temperature, params_.tnom);
     const Real Vt = bsim4_thermal_voltage(T);
 
-    const Real weff = guard_positive(params_.get_weff(), 1e-9);
-    const Real leff = guard_positive(params_.get_leff(), 1e-9);
+    const Real weff = guard_positive(dimensions_.width, 1e-9);
+    const Real leff = guard_positive(dimensions_.length, 1e-9);
     const Real toxe = guard_positive(params_.toxe, 5e-10);
     const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
     const Real cox = epsilon_ox / toxe;
@@ -2757,7 +2752,7 @@ Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
 
     const Real n = std::max(params_.subthreshold_factor(T), 1.0);
     const Real ids0 = n * Vt * Vt * cox * weff / leff;
-    Real ids_sub = ids0 * limit_exp((vgs - vth - params_.current_overdrive_offset(T)) / (n * Vt));
+    Real ids_sub = ids0 * limit_exp((vgs - vth - params_.current_overdrive_offset(T, dimensions_.length)) / (n * Vt));
     ids_sub *= (1.0 - limit_exp(-std::max(vds, 0.0) / (n * Vt)));
 
     Real ids_lin = beta * (vgt_eff * vds - 0.5 * vds * vds);
@@ -2785,7 +2780,7 @@ Real BSIM4Core::compute_mobility(Real vgt_eff, Real vth, Real vbs_eff, Real temp
     const Real temp = guard_positive(temperature, params_.tnom);
     const Real t_ratio = temp / params_.tnom;
     const auto [ua, ub, uc, ud] = params_.mobility_coefficients(temp);
-    const Real length_factor = 1.0 - params_.up * std::exp(-params_.get_leff() / params_.lp);
+    const Real length_factor = 1.0 - params_.up * std::exp(-dimensions_.length / params_.lp);
     const Real u0temp = params_.u0 * length_factor * std::pow(t_ratio, params_.ute);
 
     // Coulomb scattering, UD (Vth toxe / (Vgsteff + 2 sqrt(Vth^2 + 1e-4)))^2
@@ -2822,7 +2817,7 @@ std::pair<Real, Real> BSIM4Core::compute_rds0(Real temperature) const {
     const Real rdsw = params_.transport_parameter(params_.rdsw, params_.prt, temperature);
     const Real minimum = params_.transport_parameter(params_.rdswmin, params_.prt, temperature);
     // BSIM4 5.17 uses the single finger's diffusion width in micrometres.
-    const Real width_factor = std::pow(params_.junction_width() * 1e6, params_.wr);
+    const Real width_factor = std::pow(dimensions_.junction_width * 1e6, params_.wr);
     const Real rds0 = params_.rdsw < 0.0 ? 0.0 : rdsw / width_factor;
     const Real rdswmin = minimum / width_factor;
     return {std::max(rds0, 0.0), std::max(rdswmin, 0.0)};
@@ -2993,8 +2988,8 @@ Real BSIM4Core::compute_gidl(Real vgs, Real vds, Real vbs) const {
     const Real T2 = 1.0 + params_.cgidl * vgd;
     spdlog::trace("GIDL: T1={:.6e}, T2={:.6e} (cgidl={:.6e})", T1, T2, params_.cgidl);
 
-    const Real Igidl = params_.get_weff() * params_.agidl * (-vbd) * T1 * T2;  // Fix sign error
-    spdlog::trace("GIDL: Igidl_raw={:.6e} (weff={:.6e})", Igidl, params_.get_weff());
+    const Real Igidl = dimensions_.width * params_.agidl * (-vbd) * T1 * T2;  // Fix sign error
+    spdlog::trace("GIDL: Igidl_raw={:.6e} (weff={:.6e})", Igidl, dimensions_.width);
 
     const Real Igidl_final = std::max(Igidl, 0.0);
     spdlog::trace("GIDL: Final Igidl={:.6e} (max of raw and 0)", Igidl_final);
@@ -3023,7 +3018,7 @@ Real BSIM4Core::compute_gisl(Real vgs, Real vds, Real vbs) const {
     const Real T2 = 1.0 + params_.cgisl * vgs;
     spdlog::trace("GISL: T1={:.6e}, T2={:.6e} (cgisl={:.6e})", T1, T2, params_.cgisl);
 
-    const Real Igisl = params_.get_weff() * params_.agisl * (-vbs) * T1 * T2;  // Fix sign error
+    const Real Igisl = dimensions_.width * params_.agisl * (-vbs) * T1 * T2;  // Fix sign error
 
     return std::max(Igisl, 0.0);  // Ensure non-negative
 }

@@ -540,19 +540,8 @@ Real MOSFET_BSIM4<P>::get_physical_lte(Real chgtol, const DenseVector& node_volt
 
 template<Polarity P>
 void MOSFET_BSIM4<P>::compute_effective_dimensions(Real& weff, Real& leff) const {
-    weff = params_.w - params_.wint;
-    leff = params_.l - params_.lint;
-
-    if (weff <= 0.0) {
-        spdlog::warn("{}: Effective width Weff={:.3e} <= 0, using W={:.3e}",
-                     name_, weff, params_.w);
-        weff = params_.w;
-    }
-    if (leff <= 0.0) {
-        spdlog::warn("{}: Effective length Leff={:.3e} <= 0, using L={:.3e}",
-                     name_, leff, params_.l);
-        leff = params_.l;
-    }
+    weff = std::max(params_.nf, 1.0) * core_.dimensions().width;
+    leff = core_.dimensions().length;
 }
 
 template<Polarity P>
@@ -664,7 +653,7 @@ Real MOSFET_BSIM4<P>::compute_drain_current(Real vgs, Real vds, Real /*vbs*/, Re
         Real n = params_.subthreshold_factor(temperature_);
         if (n < 1.0) n = 1.0;
 
-        const Real voff = params_.current_overdrive_offset(temperature_);
+        const Real voff = params_.current_overdrive_offset(temperature_, leff);
         Real arg = (vgs_eff - voff) / (n * Vt);
 
         if (arg > 20.0) arg = 20.0;

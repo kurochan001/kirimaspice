@@ -58,6 +58,34 @@ std::pair<Real, Real> trap_exponential(Real x) {
 
 }  // namespace
 
+BSIM4Dimensions BSIM4Params::effective_dimensions() const {
+    const Real length = l + xl;
+    const Real width = w / std::max(nf, 1.0) + xw;
+    // BSIM4 section 1.3. Each C-V coefficient defaults independently to
+    // the corresponding I-V coefficient, including the cross term.
+    auto reductions = [&](Real length_exponent, Real width_exponent, Real by_length,
+                          Real by_width, Real by_both, Real cv_by_length,
+                          Real cv_by_width, Real cv_by_both) {
+        const Real lp = std::pow(length, length_exponent);
+        const Real wp = std::pow(width, width_exponent);
+        auto sum = [&](Real a, Real b, Real c) {
+            return a / lp + b / wp + c / (lp * wp);
+        };
+        return std::pair{sum(by_length, by_width, by_both),
+                         sum(std::isnan(cv_by_length) ? by_length : cv_by_length,
+                             std::isnan(cv_by_width) ? by_width : cv_by_width,
+                             std::isnan(cv_by_both) ? by_both : cv_by_both)};
+    };
+    const auto [dl, dl_cv] = reductions(lln, lwn, ll, lw, lwl, llc, lwc, lwlc);
+    const auto [dw, dw_cv] = reductions(wln, wwn, wl, ww, wwl, wlc, wwc, wwlc);
+    const Real base_dlc = std::isnan(dlc) ? lint : dlc;
+    const Real base_dwc = cv_width_reduction();
+    const Real base_dwj = std::isnan(dwj) ? base_dwc : dwj;
+    return {length - 2.0 * (lint + dl), width - 2.0 * (wint + dw),
+            length - 2.0 * (base_dlc + dl_cv), width - 2.0 * (base_dwc + dw_cv),
+            width - 2.0 * (base_dwj + dw_cv)};
+}
+
 Real BSIM4Params::asymmetric_pocket_amplitude() const {
     if (dvtp4 == 0.0) return 0.0;
     if (dvtp2 == 0.0) return dvtp5;
@@ -717,6 +745,22 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         // Geometry Scaling
         else if (key == "lint") bsim4_params.lint = value;
         else if (key == "wint") bsim4_params.wint = value;
+        else if (key == "ll") bsim4_params.ll = value;
+        else if (key == "lw") bsim4_params.lw = value;
+        else if (key == "lwl") bsim4_params.lwl = value;
+        else if (key == "lln") bsim4_params.lln = value;
+        else if (key == "lwn") bsim4_params.lwn = value;
+        else if (key == "llc") bsim4_params.llc = value;
+        else if (key == "lwc") bsim4_params.lwc = value;
+        else if (key == "lwlc") bsim4_params.lwlc = value;
+        else if (key == "wl") bsim4_params.wl = value;
+        else if (key == "ww") bsim4_params.ww = value;
+        else if (key == "wwl") bsim4_params.wwl = value;
+        else if (key == "wln") bsim4_params.wln = value;
+        else if (key == "wwn") bsim4_params.wwn = value;
+        else if (key == "wlc") bsim4_params.wlc = value;
+        else if (key == "wwc") bsim4_params.wwc = value;
+        else if (key == "wwlc") bsim4_params.wwlc = value;
         else if (key == "xl") bsim4_params.xl = value;
         else if (key == "xw") bsim4_params.xw = value;
         // Instance parameters on the card; the element line overrides them

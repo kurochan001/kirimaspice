@@ -696,6 +696,61 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_size_dependent_iv_cv_and_diffusion_geometry(self):
+        # ngspice-47, BSIM4 section 1.3. Gate and body excitation distinguish
+        # the current, intrinsic charge and diffusion dimensions of each finger.
+        transport = "LL=2.7e-15 LW=2.4e-15 LWL=3.6e-22 WL=2.7e-15 WW=2.4e-15 WWL=3.6e-22"
+        charge = ("DLC=8n DWC=20n DWJ=30n LLC=1.62e-15 LWC=1.44e-15 LWLC=2.16e-22 "
+                  "WLC=3.645e-15 WWC=3.24e-15 WWLC=4.86e-22")
+        zero_charge = "LLC=0 LWC=0 LWLC=0 WLC=0 WWC=0 WWLC=0"
+        for sign, length, width, nf, port, coeffs, expected in (
+                (1, .16, 1.2, 3, "g", transport,
+                 (-5.73971696e-5, -5.31659914e-4, -1.04366913e-8, 4.77203356e-9)),
+                (-1, .16, 1.2, 3, "b", charge,
+                 (5.06389358e-5, -4.82673549e-5, 8.97667453e-10, 4.23053304e-8)),
+                (-1, .16, 1.8, 1, "g", transport + " " + zero_charge,
+                 (1.01886269e-4, -8.18032117e-4, -2.12436865e-8, 9.73237771e-9)),
+                (1, .44, 1.2, 3, "b", transport + " " + charge,
+                 (-3.33839578e-5, -2.95244833e-5, 2.55671638e-9, 4.42809495e-8))):
+            with self.subTest(sign=sign, length=length, port=port, coeffs=coeffs):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 size corrections\nVd d 0 {sign*.65}\nVg g 0 {sign*.86} AC {int(port == 'g')}\n"
+                    f"Vs s 0 0\nVb b 0 {-sign*.2} AC {int(port == 'b')}\n"
+                    f"M1 d g s b ch W={width}u L={length}u NF={nf} AD=1p AS=1p PS=3.1u PD=3.7u\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.48} U0=.067 TOXE=3n CAPMOD=2 XPART=.5 "
+                    "CF=0 CGSO=2e-10 CGDO=3e-10 CGBO=1e-10 RDSW=300 RDSWMIN=50 WR=.8 "
+                    "CJS=0 CJD=0 CJSWS=.8n CJSWD=1.6n CJSWGS=2.5n CJSWGD=4n "
+                    f"XL=30n XW=40n LINT=6n WINT=15n {coeffs}\n"
+                    ".options temp=27 tnom=27 gmin=1e-12 reltol=1e-9 abstol=1e-16\n"
+                    f".dc Vg {sign*.86} {sign*.86} 1\n.print dc i(Vd)\n"
+                    ".ac lin 1 1meg 1meg\n.print ac ir(Vd) ii(Vg) ii(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, dc = self.table(result.stdout, "DC Sweep Table")
+                _, ac = self.table(result.stdout, "AC Analysis Table")
+                for got, ref in zip((*dc[0][1:], *ac[0][1:]), expected, strict=True):
+                    self.assertAlmostEqual(got, ref, delta=2e-5 * abs(ref))
+
+    def test_bsim4_size_coefficients_cannot_collapse_effective_dimensions(self):
+        # ngspice-47 accepts each isolated 20 nm dimension and rejects 0 or -20 nm.
+        for formula, diagnostic in (
+                ("LL={} LLC=0", "positive effective I-V"),
+                ("WW={} WWC=0", "positive effective I-V"),
+                ("LLC={}", "positive effective C-V"),
+                ("WWC={} DWJ=-1u", "positive effective C-V"),
+                ("WWC={} DWC=-1u DWJ=0", "positive effective junction width")):
+            for magnitude, valid in (("4.9e-13", True), ("5e-13", False), ("5.1e-13", False)):
+                with self.subTest(formula=formula, magnitude=magnitude):
+                    result, _ = self.run_deck(
+                        "BSIM4 geometry limit\nVd d 0 .2\nVg g 0 .8\n"
+                        f"M1 d g 0 0 ch L=1u W=1u\n.model ch NMOS LEVEL=14 {formula.format(magnitude)}\n"
+                        ".op\n.end\n")
+                    if valid:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    else:
+                        self.assertGreater(result.returncode, 0)
+                        self.assertIn(diagnostic, result.stderr)
+
     def test_bsim4_diffusion_width_of_junctions_and_series_resistance(self):
         # ngspice-47 bulk excitation. DWJ and its default DWC set the
         # physical gate edge and isolation perimeter of each finger.

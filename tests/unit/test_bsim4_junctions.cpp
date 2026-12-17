@@ -229,3 +229,20 @@ TEST(Bsim4Junctions, DiffusionWidthDefaultAndExplicitOverrides) {
     EXPECT_NEAR(p.get_weff(), .56e-6, 1e-20);
     EXPECT_NEAR(p.cv_width(), .46e-6, 1e-20);
 }
+
+// BSIM4 section 1.3. Lnew = 250 nm and Wnew = 1 um per finger. The
+// three reductions are 20+3+2 nm for length and 20+5+1 nm for width.
+TEST(Bsim4Junctions, FractionalExponentsAndIndependentCvDefaults) {
+    const auto p = devices::bsim4_params_from_model({
+        {"l", 220e-9}, {"xl", 30e-9}, {"w", 2.88e-6}, {"nf", 3}, {"xw", 40e-9},
+        {"lint", 6e-9}, {"wint", 15e-9}, {"dlc", 8e-9}, {"dwc", 17e-9}, {"dwj", 30e-9},
+        {"lln", .5}, {"lwn", 1.5}, {"ll", 1e-11}, {"lw", 3e-18}, {"lwl", 1e-21},
+        {"wln", 1.5}, {"wwn", .5}, {"wl", 2.5e-18}, {"ww", 5e-12}, {"wwl", 1.25e-22},
+        {"llc", 0}, {"wlc", 1.25e-18}, {"wwlc", 0}}, "ch");
+    const auto size = p.effective_dimensions();
+    EXPECT_NEAR(size.length, 188e-9, 1e-20);
+    EXPECT_NEAR(size.width, 918e-9, 1e-20);
+    EXPECT_NEAR(size.cv_length, 224e-9, 1e-20);
+    EXPECT_NEAR(size.cv_width, 936e-9, 1e-20);
+    EXPECT_NEAR(size.junction_width, 910e-9, 1e-20);
+}
