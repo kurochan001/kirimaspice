@@ -492,6 +492,30 @@ TEST(BSIM4AgainstNgspice, SaturationVoltageIsContinuousAtZeroResistance) {
     EXPECT_NEAR(current("1e-8"), ideal, 1e-9 * ideal);
 }
 
+// ngspice-47 intrinsic drain currents at zero and nearly zero DVT1.
+// DVT0 multiplies the threshold shift, while the slope factor can still
+// depend on the short-channel factor when DVT0 is zero.
+TEST(BSIM4AgainstNgspice, ZeroShortChannelLengthFactor) {
+    struct Point { const char* parameters; Real id; };
+    const Point points[] = {
+        {"dvt1=0", 3.68041810e-15},
+        {"dvt1=0 dvt0=0", 4.53228209e-7},
+        {"dvt1=0 dvt0=1e-13", 3.39534242e-6},
+        {"dvt1=1e-12 dvt0=1e-13", 3.39534242e-6},
+        {"dvt1=.05 dvt0=0", 6.86169583e-4},
+    };
+    for (const auto& p : points) {
+        for (const int sign : {1, -1}) {
+            const std::string card = std::string(".model ch ") +
+                (sign > 0 ? "nmos vth0=.5" : "pmos vth0=-.5") +
+                " level=14 version=4.8.1 toxe=3n u0=.067 vsat=8e4 " + p.parameters + "\n";
+            const auto row = drain_row_of_m1("M1 d g s b ch L=.18u W=1u", card,
+                                             sign * 1.8, sign * 1.8, 0.0, 0.0);
+            EXPECT_NEAR(sign * row.ids, p.id, 2e-17 + 2e-4 * p.id) << card;
+        }
+    }
+}
+
 // PRT, the temperature coefficient of the source/drain resistance: for
 // TEMPMOD = 0, BSIM4 adds PRT (T / TNOM - 1) to RDSW and to RDSWMIN, and sets
 // either to zero where it then is negative (BSIM4 4.8.3 b4temp.c and

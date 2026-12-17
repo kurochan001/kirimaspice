@@ -574,7 +574,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
                                                    Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const {
     BSIM4ThresholdState th;
     const Real T = guard_positive(temperature, params_.tnom);
-    [[maybe_unused]] const Real Vt = kBoltz * T / qElectron;  // For future thermal voltage calculations
+    th.temperature = T;
     const Real leff = params_.get_leff();
     const Real weff = params_.get_weff();
 
@@ -607,11 +607,10 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     Real lt1 = factor1 * T3 * T1_dvt2;
     Real dlt1_dVb = factor1 * (0.5 / T3 * T1_dvt2 * dXdep_dVb + T3 * T2_dvt2 * bias.dVbs_eff_dVb);
 
-    // Calculate Theta0 using dvt1 and lt1
-    // CRITICAL FIX: When dvt1=0 (SCE disabled), Theta0 must be 0 (no SCE contribution)
-    // Previously, the MIN_EXP guard caused Theta0 to explode to ~2.9e14 when T2=0
+    // DVT1 sets the argument of the short-channel factor (BSIM4 eq. 2.29).
+    // Its zero-argument limit also enters the subthreshold slope with CDSC.
     Real Theta0;
-    if (lt1 > 0.0 && std::abs(params_.dvt1) > 1e-10) {  // Only compute if dvt1 is non-zero
+    if (lt1 > 0.0) {
         // Theta0 is the short-channel factor of DVT1 Leff / lt1; from here
         // on dlt1_dVb holds dTheta0/dVb, through dT0/dlt1 = -T0 / lt1
         const Real T0 = params_.dvt1 * leff / lt1;
@@ -619,7 +618,6 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         Theta0 = theta.value;
         dlt1_dVb = theta.derivative * (-T0 / lt1) * dlt1_dVb;
     } else {
-        // When dvt1=0 (SCE disabled) or lt1<=0, set Theta0=0 (no SCE contribution)
         Theta0 = 0.0;
         dlt1_dVb = 0.0;
     }
@@ -837,93 +835,56 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real T8_ags = params_.ags * params_.a0 * T7_geom;
     const Real dAbulk_dVg = -T1_body * T8_ags;
 
-    // Use ngspice-compatible Vgsteff for AGS calculation
-    // Reference: ngspice b4ld.c lines 1272-1326 (Vgsteff calculation)
-    // The key difference from the old "" formula:
-    // - ngspice uses mstar parameter (typically ~0.5) to scale the exp argument
-    // - ngspice divides by T9 = mstar + n*(Coxe/cdep0)*exp(...)
-    // The old formula: Vgsteff = n*Vt*log(1+exp(Vgst/(n*Vt)))
-    // Correct formula: Vgsteff = T10/T9 where T10 = n*Vt*log(1+exp(mstar*Vgst/(n*Vt)))
-    //
-    // This difference causes the old formula to return LARGER values than ngspice,
-    // which leads to LOWER Abulk (since dAbulk_dVg < 0), and HIGHER drain current.
-
-    const Real Vtm_ags = kBoltz * T / qElectron;  // Thermal voltage
-    const Real vgst_raw_ags = bias.vgs - th.vth;  // Gate overdrive
-
-    // Calculate local n value for Vgsteff calculation
-    // (n is also calculated later at lines ~835, but we need it here first)
-    // Reference: ngspice b4ld.c lines 1150-1188
-    const Real eps0_ags = 8.854e-12;
-    const Real epsilon_ox_ags = guard_positive(params_.epsrox, 3.9) * eps0_ags;
-    const Real Cox_phys_ags = epsilon_ox_ags / guard_positive(params_.toxe, 5e-10);
-    const Real epssub_ags = params_.epsrsub * eps0_ags;
-    const Real cdep0_n = std::sqrt(qElectron * epssub_ags * params_.ndep * 1.0e6 /
-                                   (2.0 * std::max(bias.phis, 1e-6)));
-    const Real tmp2_n_ags = params_.nfactor * cdep0_n;
-    const Real tmp3_n_ags = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
-    Real tmp4_n_ags = (tmp2_n_ags + tmp3_n_ags * Theta0 + params_.cit) / Cox_phys_ags;
-    Real n_ags;
-    if (tmp4_n_ags >= -0.5) {
-        n_ags = 1.0 + tmp4_n_ags;
+    // Subthreshold slope factor n with CDSC/CDSCB/CDSCD and derivatives (ngspice b4ld.c)
+    const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
+    const Real Cox_phys = epsilon_ox / guard_positive(params_.toxe, 5e-10);
+    const Real epssub = params_.epsrsub * eps0;
+    const Real cdep0 = std::sqrt(qElectron * epssub * params_.ndep * 1.0e6 /
+                                 (2.0 * std::max(bias.phis, 1e-6)));
+    // ngspice b4ld.c: tmp1 = epssub / Xdep (no cit here)
+    // cit is added only once in tmp4, not in tmp1
+    const Real tmp1_n = cdep0;  // Bug fix: removed + params_.cit
+    const Real tmp2_n = params_.nfactor * tmp1_n;
+    const Real tmp3_n = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
+    const Real dTheta0_dVb = dlt1_dVb;  // after Theta0 calculation above
+    Real tmp4_n = (tmp2_n + tmp3_n * Theta0 + params_.cit) / Cox_phys;
+    if (tmp4_n >= -0.5) {
+        th.n = 1.0 + tmp4_n;
+        th.dn_dVb = (-tmp2_n / std::max(Xdep, 1e-20) * dXdep_dVb
+                     + tmp3_n * dTheta0_dVb
+                     + params_.cdscb * Theta0) / Cox_phys;
+        th.dn_dVd = params_.cdscd * Theta0 / Cox_phys;
     } else {
-        const Real T0_n_ags = 1.0 / (3.0 + 8.0 * tmp4_n_ags);
-        n_ags = (1.0 + 3.0 * tmp4_n_ags) * T0_n_ags;
-    }
-    n_ags = std::clamp(n_ags, 1.0, 3.0);
-
-    // mstar: smoothing parameter (ngspice b4ld.c line 1237)
-    // Default minv=0 gives mstar=0.5
-    const Real mstar_ags = 0.5 + std::atan(params_.minv) / std::numbers::pi;
-
-    // T10 calculation (numerator) - ngspice b4ld.c lines 1273-1297
-    const Real T0_ags = n_ags * Vtm_ags;  // n * Vt
-    const Real T1_ags = mstar_ags * vgst_raw_ags;  // mstar * Vgst
-    const Real T2_ags = T1_ags / std::max(T0_ags, 1e-12);
-
-    constexpr Real EXP_THRESHOLD_AGS = 34.0;
-    Real T10_ags;
-    if (T2_ags > EXP_THRESHOLD_AGS) {
-        T10_ags = T1_ags;  // Strong inversion
-    } else if (T2_ags < -EXP_THRESHOLD_AGS) {
-        T10_ags = Vtm_ags * std::log(1.0 + 1.0e-15) * n_ags;  // Deep cutoff
-    } else {
-        T10_ags = n_ags * Vtm_ags * std::log(1.0 + std::exp(T2_ags));
+        const Real T0_n = 1.0 / (3.0 + 8.0 * tmp4_n);
+        th.n = (1.0 + 3.0 * tmp4_n) * T0_n;
+        const Real T0_n_sq = T0_n * T0_n;
+        th.dn_dVb = (-tmp2_n / std::max(Xdep, 1e-20) * dXdep_dVb
+                     + tmp3_n * dTheta0_dVb
+                     + params_.cdscb * Theta0) / Cox_phys * T0_n_sq;
+        th.dn_dVd = params_.cdscd * Theta0 / Cox_phys * T0_n_sq;
     }
 
-    // T9 calculation (denominator) - ngspice b4ld.c lines 1299-1325
-    // cdep0: depletion capacitance [F/m²]
-    const Real epsSi_ags = 11.7 * 8.854e-12;  // Silicon permittivity
-    const Real ndep_m3_ags = params_.ndep * 1.0e6;  // Convert cm⁻³ to m⁻³
-    const Real cdep0_ags = std::sqrt(qElectron * epsSi_ags * ndep_m3_ags / (2.0 * params_.phi));
-
-    // voffcbn: offset voltage with length dependence
-    const Real voffcbn_ags = params_.voff + params_.voffl / std::max(leff, 1e-10);
-
-    // Coxe: oxide capacitance [F/m²]
-    const Real epsOx_ags = 3.9 * 8.854e-12;  // SiO2 permittivity
-    const Real Coxe_ags = epsOx_ags / params_.toxe;
-
-    // exp_term for T9
-    const Real exp_arg_ags = (voffcbn_ags - (1.0 - mstar_ags) * vgst_raw_ags) / T0_ags;
-    Real exp_term_ags;
-    if (exp_arg_ags > EXP_THRESHOLD_AGS) {
-        exp_term_ags = 2.353853e15;  // MAX_EXP
-    } else if (exp_arg_ags < -EXP_THRESHOLD_AGS) {
-        exp_term_ags = 1.0e-15;  // MIN_EXP
-    } else {
-        exp_term_ags = std::exp(exp_arg_ags);
+    // DEBUG: n calculation breakdown
+    if (n_debug_count_ < 5) {
+        spdlog::debug("n calculation [debug {}]:", n_debug_count_);
+        spdlog::debug("  cdep0     = {:.6e}", cdep0);
+        spdlog::debug("  tmp1_n    = cdep0 = {:.6e}", tmp1_n);
+        spdlog::debug("  tmp2_n    = nfactor * tmp1_n = {:.3e} * {:.6e} = {:.6e}",
+                     params_.nfactor, tmp1_n, tmp2_n);
+        spdlog::debug("  tmp3_n    = cdsc + cdscb*Vbs + cdscd*Vds = {:.6e}", tmp3_n);
+        spdlog::debug("  Theta0    = {:.6e}", Theta0);
+        spdlog::debug("  tmp3_n*Theta0 = {:.6e}", tmp3_n * Theta0);
+        spdlog::debug("  Cox_phys  = {:.6e}", Cox_phys);
+        spdlog::debug("  tmp4_n    = (tmp2_n + tmp3_n*Theta0 + cit) / Cox_phys = {:.6e}", tmp4_n);
+        spdlog::debug("  n (raw)   = 1 + tmp4_n = {:.6f}", 1.0 + tmp4_n);
+        spdlog::debug("  n         = {:.6f}", th.n);
+        n_debug_count_++;
     }
 
-    // T9 = mstar + n * (Coxe/cdep0) * exp_term
-    const Real T9_ags = mstar_ags + n_ags * (Coxe_ags / cdep0_ags) * exp_term_ags;
+    const Real Vtm = kBoltz * T / qElectron;
+    compute_gate_overdrive(bias, th);
+    const Real vgsteff = th.vgsteff;
 
-    // Final ngspice-compatible Vgsteff = T10/T9
-    const Real vgsteff_for_ags = T10_ags / std::max(T9_ags, 1e-12);
-
-    // Store Abulk0 and dAbulk_dVg for deferred calculation in compute_cdrain
-    // The final Abulk = Abulk0 + dAbulk_dVg * vgsteff will be computed in compute_cdrain
-    // using the actual vgsteff (which includes Rds effects), not vgsteff_for_ags.
     th.abulk0 = Abulk0;
     th.dAbulk_dVg = dAbulk_dVg;
 
@@ -943,8 +904,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     }
     th.keta_factor = keta_factor;
 
-    // Initial Abulk estimate using vgsteff_for_ags (for compatibility/debugging)
-    Real Abulk = Abulk0 + dAbulk_dVg * vgsteff_for_ags;
+    Real Abulk = Abulk0 + dAbulk_dVg * vgsteff;
 
     // ngspice Abulk clipping: if Abulk < 0.1, use smoothing function
     if (Abulk < 0.1) {
@@ -979,131 +939,16 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // DEBUG: Print Abulk value with ngspice-compatible AGS formula
     if (abulk_call_count_ < 5) {  // Print first 5 calls to see convergence
         spdlog::debug("BSIM4 Abulk [call {}] ngspice AGS formula:", abulk_call_count_);
-        spdlog::debug("  vgs={:.4f}V, vth={:.4f}V, vgsteff_for_ags={:.4f}V",
-                     bias.vgs, th.vth, vgsteff_for_ags);
+        spdlog::debug("  vgs={:.4f}V, vth={:.4f}V, vgsteff={:.4f}V",
+                     bias.vgs, th.vth, vgsteff);
         spdlog::debug("  T1_body={:.4e}, T2_geom={:.4e}, T5_geom={:.4f}",
                      T1_body, T2_geom, T5_geom);
         spdlog::debug("  Abulk0 (1+T1*T2)={:.4f}, dAbulk_dVg={:.4e}",
                      1.0 + T1_body * T2_geom, dAbulk_dVg);
         spdlog::debug("  Abulk = {:.4f} + ({:.4e})*{:.4f} = {:.4f}",
-                     1.0 + T1_body * T2_geom, dAbulk_dVg, vgsteff_for_ags, Abulk);
+                     1.0 + T1_body * T2_geom, dAbulk_dVg, vgsteff, Abulk);
         abulk_call_count_++;
     }
-
-    // Subthreshold slope factor n with CDSC/CDSCB/CDSCD and derivatives (ngspice b4ld.c)
-    const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
-    const Real Cox_phys = epsilon_ox / guard_positive(params_.toxe, 5e-10);
-    const Real epssub = params_.epsrsub * eps0;
-    const Real cdep0 = std::sqrt(qElectron * epssub * params_.ndep * 1.0e6 /
-                                 (2.0 * std::max(bias.phis, 1e-6)));
-    // ngspice b4ld.c: tmp1 = epssub / Xdep (no cit here)
-    // cit is added only once in tmp4, not in tmp1
-    const Real tmp1_n = cdep0;  // Bug fix: removed + params_.cit
-    const Real tmp2_n = params_.nfactor * tmp1_n;
-    const Real tmp3_n = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
-    const Real dTheta0_dVb = dlt1_dVb;  // after Theta0 calculation above
-    Real tmp4_n = (tmp2_n + tmp3_n * Theta0 + params_.cit) / Cox_phys;
-    if (tmp4_n >= -0.5) {
-        th.n = 1.0 + tmp4_n;
-        th.dn_dVb = (-tmp2_n / std::max(Xdep, 1e-20) * dXdep_dVb
-                     + tmp3_n * dTheta0_dVb
-                     + params_.cdscb * Theta0) / Cox_phys;
-        th.dn_dVd = params_.cdscd * Theta0 / Cox_phys;
-    } else {
-        const Real T0_n = 1.0 / (3.0 + 8.0 * tmp4_n);
-        th.n = (1.0 + 3.0 * tmp4_n) * T0_n;
-        const Real T0_n_sq = T0_n * T0_n;
-        th.dn_dVb = (-tmp2_n / std::max(Xdep, 1e-20) * dXdep_dVb
-                     + tmp3_n * dTheta0_dVb
-                     + params_.cdscb * Theta0) / Cox_phys * T0_n_sq;
-        th.dn_dVd = params_.cdscd * Theta0 / Cox_phys * T0_n_sq;
-    }
-    th.n = std::clamp(th.n, 1.0, 3.0);
-
-    // DEBUG: n calculation breakdown
-    if (n_debug_count_ < 5) {
-        spdlog::debug("n calculation [debug {}]:", n_debug_count_);
-        spdlog::debug("  cdep0     = {:.6e}", cdep0);
-        spdlog::debug("  tmp1_n    = cdep0 = {:.6e}", tmp1_n);
-        spdlog::debug("  tmp2_n    = nfactor * tmp1_n = {:.3e} * {:.6e} = {:.6e}",
-                     params_.nfactor, tmp1_n, tmp2_n);
-        spdlog::debug("  tmp3_n    = cdsc + cdscb*Vbs + cdscd*Vds = {:.6e}", tmp3_n);
-        spdlog::debug("  Theta0    = {:.6e}", Theta0);
-        spdlog::debug("  tmp3_n*Theta0 = {:.6e}", tmp3_n * Theta0);
-        spdlog::debug("  Cox_phys  = {:.6e}", Cox_phys);
-        spdlog::debug("  tmp4_n    = (tmp2_n + tmp3_n*Theta0 + cit) / Cox_phys = {:.6e}", tmp4_n);
-        spdlog::debug("  n (raw)   = 1 + tmp4_n = {:.6f}", 1.0 + tmp4_n);
-        spdlog::debug("  n (clamped) = {:.6f}", th.n);
-        n_debug_count_++;
-    }
-
-    // DO NOT clamp vgsteff to 0 for mobility calculation
-    // In subthreshold region (vgs < vth), vgsteff < 0 is physically correct
-    // Clamping to 0 causes incorrect mobility and beta, leading to 92.8% error in subthreshold current
-    // Reference: ngspice b4ld.c does not clamp vgsteff for mobility calculation
-    const Real vgst_raw = bias.vgs_eff - th.vth;  // Allow negative values (raw Vgst)
-
-    // ===================================================================
-    // Apply Vgsteff smoothing for vdsat calculation
-    // Reference: ngspice b4ld.c lines 1236-1292 (smoothing happens BEFORE vdsat)
-    // This converts raw Vgst (can be negative) to smoothed Vgsteff (always positive)
-    // ===================================================================
-    const Real Vtm = kBoltz * T / qElectron;
-    const Real mstar = 0.5 + std::atan(params_.minv) / std::numbers::pi;
-    const Real EXP_THRESHOLD = 34.0;
-
-    Real T10_smooth;
-    const Real T0_smooth = th.n * Vtm;
-    const Real T1_smooth = mstar * vgst_raw;
-    const Real T2_smooth = T1_smooth / std::max(T0_smooth, 1e-12);
-
-    if (T2_smooth > EXP_THRESHOLD) {
-        // Strong inversion: Vgsteff ≈ mstar * Vgst
-        T10_smooth = T1_smooth;
-    } else if (T2_smooth < -EXP_THRESHOLD) {
-        // Deep cutoff: Vgsteff approaches small positive constant
-        constexpr Real MIN_EXP = 1.0e-15;
-        T10_smooth = Vtm * std::log(1.0 + MIN_EXP) * th.n;
-    } else {
-        // Subthreshold/weak inversion: exponential smoothing
-        const Real ExpVgst = std::exp(T2_smooth);
-        const Real T3_smooth = Vtm * std::log(1.0 + ExpVgst);
-        T10_smooth = th.n * T3_smooth;
-    }
-
-    // ===================================================================
-    // Full T9 quantum correction factor implementation
-    // Reference: ngspice b4temp.c lines 1373-1375 (cdep0), 1650-1660 (T9)
-    // ===================================================================
-
-    // Calculate cdep0 (depletion capacitance) [F/m²] for T9 smoothing
-    const Real epsSi = 11.7 * 8.854e-12;  // Silicon permittivity [F/m]
-    const Real ndep_m3 = params_.ndep * 1.0e6;  // Convert cm⁻³ to m⁻³
-    const Real cdep0_T9 = std::sqrt(qElectron * epsSi * ndep_m3 / (2.0 * params_.phi));
-
-    // Calculate voffcbn (offset voltage with length dependence)
-    // Note: leff is already declared earlier in this function (line 345)
-    const Real voffcbn = params_.voff + params_.voffl / std::max(leff, 1e-10);
-
-    // Calculate oxide capacitance Coxe [F/m²]
-    const Real epsOx = 3.9 * 8.854e-12;  // SiO2 permittivity [F/m]
-    const Real Coxe = epsOx / params_.toxe;
-
-    // Calculate exponential term with overflow protection
-    const Real exp_arg = (voffcbn - (1.0 - mstar) * vgst_raw) / T0_smooth;
-
-    Real exp_term;
-    if (exp_arg > EXP_THRESHOLD) {
-        exp_term = 2.353853e15;  // MAX_EXP (exp(34))
-    } else if (exp_arg < -EXP_THRESHOLD) {
-        exp_term = 1.0e-15;  // MIN_EXP (exp(-34))
-    } else {
-        exp_term = std::exp(exp_arg);
-    }
-
-    // Full T9 quantum correction factor
-    const Real T9_smooth = mstar + th.n * (Coxe / cdep0_T9) * exp_term;
-    const Real vgsteff = T10_smooth / std::max(T9_smooth, 1e-12);
 
     // For mobility calculation, use max(vgsteff, 0) to avoid negative gate overdrive
     // This is physically correct: mobility degradation only occurs in strong inversion
@@ -1111,13 +956,6 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     th.ueff = compute_mobility(vgsteff_for_mobility, th.vth, bias.vbs_eff, T);
     const Real vsat = saturation_velocity(T);
     th.vsat = vsat;
-
-    // REMOVED - This AGS correction was DUPLICATE!
-    // The AGS correction (Abulk = Abulk0 + dAbulk_dVg * Vgsteff) is already
-    // applied earlier in compute_threshold() around lines 698-732.
-    // Applying it twice caused Abulk to be too low, resulting in
-    // 12-14% higher drain current in the linear region.
-    // Reference: ngspice b4ld.c lines 1388-1393 applies AGS ONCE only.
 
     // Vdsat calculation with Abulk
     // EsatL = (2.0 * VSAT / mobility) * Leff (ngspice b4ld.c line 1827)
@@ -1128,7 +966,6 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real EsatL = Esat * leff;
 
     // vdsat branch selection logic
-    // Vtm already calculated above for Vgsteff smoothing
 
     // Calculate Lambda (channel-length modulation parameter)
     // NOTE: Using a1/a2-based compute_lambda() as pclm/leff approach failed
@@ -1208,7 +1045,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     }
 
     // Store temperature for use in compute_cdrain
-    th.temperature = T;
+
 
     // ===================================================================
     // Calculate PvagTerm (used by both VADIBL and Cclm)
@@ -1385,27 +1222,14 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
 }
 
 // Vgsteff Smoothing Function
-// Reference: ngspice BSIM4.8.3 b4ld.c lines 1236-1292
-// This function converts raw Vgst (which can be negative in subthreshold) to smoothed Vgsteff
-// (always positive), enabling the unified gche formula to work in ALL operating regions.
-Real BSIM4Core::compute_vgsteff_smoothed(
-    const BSIM4BiasState& bias,
-    const BSIM4ThresholdState& th,
-    Real dn_dVd, Real dn_dVb,
-    Real dVth_dVd, Real dVth_dVb,
-    Real dVgs_eff_dVg,
-    Real& dVgsteff_dVg,
-    Real& dVgsteff_dVd,
-    Real& dVgsteff_dVb,
-    Real temperature
-) const {
+void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4ThresholdState& th) const {
     // Physical constants (local definitions to avoid dependency on external headers)
     const Real kb = 1.380649e-23;      // Boltzmann constant [J/K]
     const Real q = 1.602176634e-19;    // Elementary charge [C]
     const Real pi = 3.14159265358979323846;  // Pi
     const Real eps0 = 8.854187817e-12; // Vacuum permittivity [F/m]
 
-    const Real Vtm = kb * temperature / q;
+    const Real Vtm = kb * th.temperature / q;
     const Real n = th.n;
 
     // Raw Vgst (can be negative in subthreshold region)
@@ -1441,35 +1265,35 @@ Real BSIM4Core::compute_vgsteff_smoothed(
     Real T10, dT10_dVg, dT10_dVd, dT10_dVb;
 
     constexpr Real EXP_THRESHOLD = 34.0;  // exp(34) ≈ 5.8e14 (ngspice default)
-    constexpr Real MIN_EXP = 1e-9;        // Minimum exponential value (ngspice default)
+    constexpr Real MIN_EXP = 1.713908431e-15;  // exp(-34)
 
     if (T2 > EXP_THRESHOLD) {
         // Strong inversion region: Vgsteff ≈ mstar * Vgst
         T10 = T1;
-        dT10_dVg = mstar * dVgs_eff_dVg;
-        dT10_dVd = -dVth_dVd * mstar;
-        dT10_dVb = -dVth_dVb * mstar;
+        dT10_dVg = mstar * bias.dVgs_eff_dVg;
+        dT10_dVd = -th.dVth_dVd * mstar;
+        dT10_dVb = -th.dVth_dVb * mstar;
 
     } else if (T2 < -EXP_THRESHOLD) {
         // Deep cutoff region: Vgsteff approaches small positive constant
-        T10 = Vtm * std::log(1.0 + MIN_EXP);
+        T10 = Vtm * std::log1p(MIN_EXP);
         dT10_dVg = 0.0;
-        dT10_dVd = T10 * dn_dVd;
-        dT10_dVb = T10 * dn_dVb;
+        dT10_dVd = T10 * th.dn_dVd;
+        dT10_dVb = T10 * th.dn_dVb;
         T10 *= n;  // T10 = n * Vtm * log(1 + MIN_EXP)
 
     } else {
         // Subthreshold/weak inversion region: EXPONENTIAL SMOOTHING
         // This is the KEY region that fixes VDS scaling!
         const Real ExpVgst = std::exp(T2);
-        const Real T3 = Vtm * std::log(1.0 + ExpVgst);
+        const Real T3 = Vtm * std::log1p(ExpVgst);
         T10 = n * T3;  // = n * Vtm * log(1 + exp((mstar*Vgst)/(n*Vtm)))
 
         // Derivatives (ngspice b4ld.c lines 1259-1262)
         dT10_dVg = mstar * ExpVgst / (1.0 + ExpVgst);
-        dT10_dVb = T3 * dn_dVb - dT10_dVg * (dVth_dVb + Vgst * dn_dVb / std::max(n, 0.1));
-        dT10_dVd = T3 * dn_dVd - dT10_dVg * (dVth_dVd + Vgst * dn_dVd / std::max(n, 0.1));
-        dT10_dVg *= dVgs_eff_dVg;
+        dT10_dVb = T3 * th.dn_dVb - dT10_dVg * (th.dVth_dVb + Vgst * th.dn_dVb / std::max(n, 0.1));
+        dT10_dVd = T3 * th.dn_dVd - dT10_dVg * (th.dVth_dVd + Vgst * th.dn_dVd / std::max(n, 0.1));
+        dT10_dVg *= bias.dVgs_eff_dVg;
     }
 
     // Calculate T9 (quantum correction factor) and its derivatives
@@ -1484,16 +1308,16 @@ Real BSIM4Core::compute_vgsteff_smoothed(
         const Real T3 = coxe * MIN_EXP / std::max(cdep0, 1e-12);
         T9 = mstar + T3 * n;
         dT9_dVg = 0.0;
-        dT9_dVd = dn_dVd * T3;
-        dT9_dVb = dn_dVb * T3;
+        dT9_dVd = th.dn_dVd * T3;
+        dT9_dVb = th.dn_dVb * T3;
 
     } else if (T2_offset > EXP_THRESHOLD) {
         // Strong inversion
         const Real T3 = coxe * std::exp(EXP_THRESHOLD) / std::max(cdep0, 1e-12);
         T9 = mstar + T3 * n;
         dT9_dVg = 0.0;
-        dT9_dVd = dn_dVd * T3;
-        dT9_dVb = dn_dVb * T3;
+        dT9_dVd = th.dn_dVd * T3;
+        dT9_dVb = th.dn_dVb * T3;
 
     } else {
         // Normal range: quantum correction
@@ -1515,8 +1339,8 @@ Real BSIM4Core::compute_vgsteff_smoothed(
             spdlog::debug("  mstar-1 = {:.6e}", mstar - 1.0);
             spdlog::debug("  Vtm = {:.6e}", Vtm);
             spdlog::debug("  dT9_dVg (before *= dVgs_eff_dVg) = {:.6e}", dT9_dVg);
-            spdlog::debug("  dVgs_eff_dVg = {:.6e}", dVgs_eff_dVg);
-            spdlog::debug("  dT9_dVg (after *= dVgs_eff_dVg) = {:.6e}", dT9_dVg * dVgs_eff_dVg);
+            spdlog::debug("  dVgs_eff_dVg = {:.6e}", bias.dVgs_eff_dVg);
+            spdlog::debug("  dT9_dVg (after *= dVgs_eff_dVg) = {:.6e}", dT9_dVg * bias.dVgs_eff_dVg);
             t9_debug_count_++;
         }
 
@@ -1525,20 +1349,20 @@ Real BSIM4Core::compute_vgsteff_smoothed(
             spdlog::debug("==== dT9_dVb Term Breakdown (call {}) ====", dt9_debug_count_);
             spdlog::debug("  T4             = {:.6e}", T4);
             spdlog::debug("  T5             = {:.6e}", T5);
-            spdlog::debug("  dn_dVb         = {:.6e}", dn_dVb);
+            spdlog::debug("  dn_dVb         = {:.6e}", th.dn_dVb);
             spdlog::debug("  dT9_dVg        = {:.6e} (before *= dVgs_eff_dVg)", dT9_dVg);
-            spdlog::debug("  dVth_dVb       = {:.6e}", dVth_dVb);
-            spdlog::debug("  Term1: T4*dn_dVb            = {:.6e}", T4 * dn_dVb);
-            spdlog::debug("  Term2: -dT9_dVg*dVth_dVb    = {:.6e}", -dT9_dVg * dVth_dVb);
-            spdlog::debug("  Term3: -T5*dn_dVb           = {:.6e}", -T5 * dn_dVb);
-            spdlog::debug("  dT9_dVb (sum of terms)      = {:.6e}", T4 * dn_dVb - dT9_dVg * dVth_dVb - T5 * dn_dVb);
+            spdlog::debug("  dVth_dVb       = {:.6e}", th.dVth_dVb);
+            spdlog::debug("  Term1: T4*dn_dVb            = {:.6e}", T4 * th.dn_dVb);
+            spdlog::debug("  Term2: -dT9_dVg*dVth_dVb    = {:.6e}", -dT9_dVg * th.dVth_dVb);
+            spdlog::debug("  Term3: -T5*dn_dVb           = {:.6e}", -T5 * th.dn_dVb);
+            spdlog::debug("  dT9_dVb (sum of terms)      = {:.6e}", T4 * th.dn_dVb - dT9_dVg * th.dVth_dVb - T5 * th.dn_dVb);
             spdlog::debug("  Expected (for ngspice):     ≈ +1.5 (positive!)");
             dt9_debug_count_++;
         }
 
-        dT9_dVb = T4 * dn_dVb - dT9_dVg * dVth_dVb - T5 * dn_dVb;
-        dT9_dVd = T4 * dn_dVd - dT9_dVg * dVth_dVd - T5 * dn_dVd;
-        dT9_dVg *= dVgs_eff_dVg;
+        dT9_dVb = T4 * th.dn_dVb - dT9_dVg * th.dVth_dVb - T5 * th.dn_dVb;
+        dT9_dVd = T4 * th.dn_dVd - dT9_dVg * th.dVth_dVd - T5 * th.dn_dVd;
+        dT9_dVg *= bias.dVgs_eff_dVg;
     }
 
     // Vgsteff = T10 / T9 (BSIM4 manual, eq. 3.7; BSIM4 4.8.3 b4ld.c)
@@ -1550,9 +1374,9 @@ Real BSIM4Core::compute_vgsteff_smoothed(
     // Derivatives using quotient rule: d(T10/T9) = (T9*dT10 - T10*dT9) / T9²
     // Note: Use T9_corrected for consistency with the Vgsteff calculation
     const Real T11 = T9_corrected * T9_corrected;
-    dVgsteff_dVg = (T9_corrected * dT10_dVg - T10 * dT9_dVg) / std::max(T11, 1e-24);
-    dVgsteff_dVd = (T9_corrected * dT10_dVd - T10 * dT9_dVd) / std::max(T11, 1e-24);
-    dVgsteff_dVb = (T9_corrected * dT10_dVb - T10 * dT9_dVb) / std::max(T11, 1e-24);
+    th.dVgsteff_dVg = (T9_corrected * dT10_dVg - T10 * dT9_dVg) / std::max(T11, 1e-24);
+    th.dVgsteff_dVd = (T9_corrected * dT10_dVd - T10 * dT9_dVd) / std::max(T11, 1e-24);
+    th.dVgsteff_dVb = (T9_corrected * dT10_dVb - T10 * dT9_dVb) / std::max(T11, 1e-24);
 
 
     // Debug logging (+ derivative debugging)
@@ -1562,7 +1386,7 @@ Real BSIM4Core::compute_vgsteff_smoothed(
         spdlog::debug("    Vgst (raw)     = {:.6e} V", Vgst);
         spdlog::debug("    n              = {:.6e}", n);
         spdlog::debug("    Vtm            = {:.6e} V", Vtm);
-        spdlog::debug("    dVgs_eff_dVg   = {:.6e}", dVgs_eff_dVg);
+        spdlog::debug("    dVgs_eff_dVg   = {:.6e}", bias.dVgs_eff_dVg);
         spdlog::debug("  Region: T2 = {:.6e} ({})", T2,
                      (T2 > EXP_THRESHOLD) ? "Strong inversion" :
                      (T2 < -EXP_THRESHOLD) ? "Deep cutoff" : "Subthreshold");
@@ -1579,15 +1403,15 @@ Real BSIM4Core::compute_vgsteff_smoothed(
         spdlog::debug("  dVgsteff_dVb calculation:");
         spdlog::debug("    dT10_dVb       = {:.6e}", dT10_dVb);
         spdlog::debug("    dT9_dVb        = {:.6e}", dT9_dVb);
-        spdlog::debug("    dVth_dVb       = {:.6e} (for ref)", dVth_dVb);
-        spdlog::debug("    dn_dVb         = {:.6e} (for ref)", dn_dVb);
+        spdlog::debug("    dVth_dVb       = {:.6e} (for ref)", th.dVth_dVb);
+        spdlog::debug("    dn_dVb         = {:.6e} (for ref)", th.dn_dVb);
         spdlog::debug("    T9*dT10_dVb    = {:.6e}", T9 * dT10_dVb);
         spdlog::debug("    T10*dT9_dVb    = {:.6e}", T10 * dT9_dVb);
-        spdlog::debug("    dVgsteff_dVb   = {:.6e}", dVgsteff_dVb);
+        spdlog::debug("    dVgsteff_dVb   = {:.6e}", th.dVgsteff_dVb);
         spdlog::debug("    ngspice ref: gmb/gm ≈ 0.165, so dVgsteff_dVb ≈ 0.165");
         spdlog::debug("  Output:");
         spdlog::debug("    Vgsteff        = {:.6e} V", Vgsteff);
-        spdlog::debug("    dVgsteff_dVg   = {:.6e}", dVgsteff_dVg);
+        spdlog::debug("    dVgsteff_dVg   = {:.6e}", th.dVgsteff_dVg);
         vgsteff_debug_count_++;
     }
     spdlog::debug("==== Vgsteff Smoothing Function ====");
@@ -1608,11 +1432,11 @@ Real BSIM4Core::compute_vgsteff_smoothed(
     spdlog::debug("    T9             = {:.6e}", T9);
     spdlog::debug("  Output:");
     spdlog::debug("    Vgsteff        = {:.6e} V (always positive!)", Vgsteff);
-    spdlog::debug("    dVgsteff_dVg   = {:.6e}", dVgsteff_dVg);
-    spdlog::debug("    dVgsteff_dVd   = {:.6e}", dVgsteff_dVd);
-    spdlog::debug("    dVgsteff_dVb   = {:.6e}", dVgsteff_dVb);
+    spdlog::debug("    dVgsteff_dVg   = {:.6e}", th.dVgsteff_dVg);
+    spdlog::debug("    dVgsteff_dVd   = {:.6e}", th.dVgsteff_dVd);
+    spdlog::debug("    dVgsteff_dVb   = {:.6e}", th.dVgsteff_dVb);
 
-    return Vgsteff;
+    th.vgsteff = Vgsteff;
 }
 
 //--------------------------------------------------------------------------------------
@@ -1763,42 +1587,11 @@ Real BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdS
     const Real T = th.temperature;  // Use temperature from ThresholdState
     const Real Vt = k * T / q;  // Thermal voltage [V]
 
-    // Calculate smoothed Vgsteff using ngspice-compatible smoothing function
-    // This enables unified gche formula to work in ALL regions (including subthreshold)
-    // Reference: ngspice b4ld.c lines 1236-1292
-
-    // Collect derivatives for smoothing function
-    const Real dn_dVd = th.dn_dVd;       // VDS derivative of n
-    const Real dn_dVb = th.dn_dVb;       // VBS derivative of n (CDSCB term)
-    const Real dVth_dVd = th.dVth_dVd;   // DIBL effect
-    const Real dVth_dVb = th.dVth_dVb;   // Body effect
-    const Real dVgs_eff_dVg = bias.dVgs_eff_dVg;  // Vgs_eff derivative
-
-    // Call smoothing function to get smoothed Vgsteff
-    Real dVgsteff_dVg, dVgsteff_dVd, dVgsteff_dVb;
-    const Real vgsteff = compute_vgsteff_smoothed(
-        bias, th,
-        dn_dVd, dn_dVb,
-        dVth_dVd, dVth_dVb,
-        dVgs_eff_dVg,
-        dVgsteff_dVg,
-        dVgsteff_dVd,
-        dVgsteff_dVb,
-        T
-    );
-
-    // Recalculate Abulk using actual vgsteff (with Rds effects)
-    // instead of the simplified vgsteff_for_ags from compute_threshold.
-    // This matches ngspice behavior where Vgsteff is computed once and used for both.
-    Real abulk = th.abulk0 + th.dAbulk_dVg * vgsteff;
-
-    // ngspice Abulk clipping: if Abulk < 0.1, use smoothing function
-    if (abulk < 0.1) {
-        const Real T10_clip = 1.0 / (3.0 - 20.0 * abulk);
-        abulk = (0.2 - abulk) * T10_clip;
-    }
-    abulk = std::clamp(abulk, 0.1, 10.0);
-    abulk *= th.keta_factor;  // 1 / (1 + KETA Vbseff), see compute_threshold
+    const Real vgsteff = th.vgsteff;
+    const Real dVgsteff_dVg = th.dVgsteff_dVg;
+    const Real dVgsteff_dVd = th.dVgsteff_dVd;
+    const Real dVgsteff_dVb = th.dVgsteff_dVb;
+    const Real abulk = th.abulk;
 
     // Store other threshold state variables
     const Real vdsat = th.vdsat;

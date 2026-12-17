@@ -93,6 +93,8 @@ struct BSIM4ThresholdState {
     Real cclm = 1e6;    ///< CLM coefficient [dimensionless]
     Real vascbe = 1e6;  ///< SCBE voltage [V]
     Real pvag_term = 1.0;  ///< PVAG model term [dimensionless]
+    Real vgsteff = 0.0;  ///< Effective gate overdrive shared by the channel equations [V].
+    Real dVgsteff_dVg = 0.0, dVgsteff_dVd = 0.0, dVgsteff_dVb = 0.0;
 };
 
 /// BSIM4's short-channel factor of a length ratio x, about 1 / (2 (cosh x - 1)),
@@ -205,33 +207,8 @@ private:
     Real compute_vdsat_complex(Real Vgst2Vtm, Real Abulk, Real EsatL,
                                 Real Rds, Real Lambda, Real Weff, Real vgsteff, Real vsat) const;
 
-    /// Calculate smoothed Vgsteff for unified gche formula
-    /// Reference: ngspice b4ld.c lines 1236-1292
-    /// This smoothing function enables the unified gche formula to work in ALL regions,
-    /// including subthreshold, by converting negative Vgst to small positive Vgsteff.
-    /// @param bias Bias state structure
-    /// @param th Threshold state structure
-    /// @param dn_dVd Derivative of n w.r.t. Vds [V⁻¹]
-    /// @param dn_dVb Derivative of n w.r.t. Vbs [V⁻¹]
-    /// @param dVth_dVd Derivative of Vth w.r.t. Vds [V/V]
-    /// @param dVth_dVb Derivative of Vth w.r.t. Vbs [V/V]
-    /// @param dVgs_eff_dVg Derivative of Vgs_eff w.r.t. Vgs [V/V]
-    /// @param dVgsteff_dVg Output: Derivative of Vgsteff w.r.t. Vgs [V/V]
-    /// @param dVgsteff_dVd Output: Derivative of Vgsteff w.r.t. Vds [V/V]
-    /// @param dVgsteff_dVb Output: Derivative of Vgsteff w.r.t. Vbs [V/V]
-    /// @param temperature Operating temperature [K]
-    /// @return Smoothed Vgsteff (always positive, even in subthreshold) [V]
-    Real compute_vgsteff_smoothed(
-        const BSIM4BiasState& bias,
-        const BSIM4ThresholdState& th,
-        Real dn_dVd, Real dn_dVb,
-        Real dVth_dVd, Real dVth_dVb,
-        Real dVgs_eff_dVg,
-        Real& dVgsteff_dVg,
-        Real& dVgsteff_dVd,
-        Real& dVgsteff_dVb,
-        Real temperature
-    ) const;
+    /// Effective gate overdrive and its bias derivatives (BSIM4 manual, eq. 3.7).
+    void compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4ThresholdState& th) const;
 
     /// Calculate GIDL current (Gate-Induced Drain Leakage) [A]
     /// Reference: BSIM4.8.3 User's Manual Section 6.7, ngspice b4ld.c lines 2100-2130
