@@ -71,7 +71,8 @@ MOSFET_BSIM4<P>::MOSFET_BSIM4(DeviceId id, const std::string& name,
     // polarity, as in the core.
     params_.type = (P == Polarity::P) ? -1.0 : 1.0;
     params_.compute_derived_params(params_.tnom);
-    update_junctions();
+    drain_diode_ = params_.junction_diode(false, temperature_);
+    source_diode_ = params_.junction_diode(true, temperature_);
 
     // Calculate instance-specific theta0vb0
     // This MUST be done per-instance because it depends on leff.
@@ -99,17 +100,20 @@ MOSFET_BSIM4<P>::~MOSFET_BSIM4() = default;
 //==============================================================================
 
 template<Polarity P>
-void MOSFET_BSIM4<P>::update_junctions() {
-    drain_diode_ = params_.junction_diode(false, temperature_);
-    source_diode_ = params_.junction_diode(true, temperature_);
-}
-
-template<Polarity P>
 void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
     // The core keeps the card's parameters at TNOM; evaluate() takes the
     // operating temperature and scales them from TNOM to it.
+    // The parser constructs the device before the solver applies .TEMP.
+    // Validate the selected temperature before any parallel stamping.
+    auto junction = [&](bool source) {
+        const auto diode = params_.junction_diode(source, temp_kelvin);
+        for (std::size_t i = 0; i < diode.trap_count; ++i) diode.traps[i].check_temperature();
+        return diode;
+    };
+    const auto drain = junction(false);
+    source_diode_ = junction(true);
+    drain_diode_ = drain;
     temperature_ = temp_kelvin;
-    update_junctions();
 
     // Recompute instance-specific theta0vb0 at new temperature
     const Real leff = params_.get_leff();
@@ -176,7 +180,7 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
 
     const Real scale = params_.m * params_.mult_i;
     auto stamp_diode = [&](const BSIM4JunctionDiode& diode, int diffusion, Real forward) {
-        if (diode.saturation_current == 0.0 || nb_idx == diffusion) return;
+        if (!diode.active() || nb_idx == diffusion) return;
         const auto [current, slope] = diode.evaluate(forward);
         device_utils::stamp_conductance_ds(mna.G, nb_idx, diffusion, scale * slope);
         const Real offset = Traits::current_sign * scale * (current - slope * forward);

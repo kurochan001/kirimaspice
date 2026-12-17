@@ -24,6 +24,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 
 #include "kirimaspice/core/types.hpp"
 
@@ -45,14 +46,26 @@ struct BSIM4JunctionGeometry {
     Real area, isolation_edge, gate_edge;
 };
 
+struct BSIM4JunctionTrap {
+    Real current_scale{}, emission_voltage{}, voltage_scale{};
+    void check_temperature() const;
+    std::pair<Real, Real> evaluate(Real voltage) const;
+};
+
 struct BSIM4JunctionDiode {
     Real saturation_current{}, thermal_voltage{}, forward_current{};
     Real forward_voltage = std::numeric_limits<Real>::infinity();
     Real breakdown_voltage{}, breakdown_factor{}, zero_bias_breakdown_current{};
     Real reverse_voltage = -std::numeric_limits<Real>::infinity();
     Real reverse_excess_current{};
+    std::array<BSIM4JunctionTrap, 3> traps{};
+    std::size_t trap_count{};
+    bool active() const { return saturation_current != 0.0 || trap_count != 0; }
     // Current [A] and slope [S] at the signed forward bias of one junction.
     std::pair<Real, Real> evaluate(Real voltage) const;
+
+private:
+    std::pair<Real, Real> diffusion_current(Real voltage) const;
 };
 
 /// BSIM4.8.3 model parameters
@@ -417,12 +430,19 @@ struct BSIM4Params {
     Real njtsswd = 20.0;    ///< Non-ideality factor for drain sidewall tunneling
     Real njtsswg = 20.0;    ///< Non-ideality factor for source gate-edge tunneling
     Real njtsswgd = 20.0;   ///< Non-ideality factor for drain gate-edge tunneling
-    Real vtss = 10.0;       ///< Source thermal voltage for tunneling [V]
-    Real vtsd = 10.0;       ///< Drain thermal voltage for tunneling [V]
-    Real vtssws = 10.0;     ///< Source sidewall thermal voltage [V]
-    Real vtsswd = 10.0;     ///< Drain sidewall thermal voltage [V]
-    Real vtsswgs = 10.0;    ///< Source gate-edge thermal voltage [V]
-    Real vtsswgd = 10.0;    ///< Drain gate-edge thermal voltage [V]
+    Real jtweff = 0.0;      ///< Gate-edge tunneling width scale [m]
+    Real xtss = 0.02, xtsd = 0.02;          ///< Bottom density temperature exponents
+    Real xtssws = 0.02, xtsswd = 0.02;      ///< Isolation-edge density temperature exponents
+    Real xtsswgs = 0.02, xtsswgd = 0.02;    ///< Gate-edge density temperature exponents
+    Real tnjts = 0.0, tnjtsd = 0.0;         ///< Bottom emission temperature coefficients
+    Real tnjtssw = 0.0, tnjtsswd = 0.0;     ///< Isolation-edge emission temperature coefficients
+    Real tnjtsswg = 0.0, tnjtsswgd = 0.0;   ///< Gate-edge emission temperature coefficients
+    Real vtss = 10.0;       ///< Source bottom tunneling voltage scale [V]
+    Real vtsd = 10.0;       ///< Drain bottom tunneling voltage scale [V]
+    Real vtssws = 10.0;     ///< Source sidewall tunneling voltage scale [V]
+    Real vtsswd = 10.0;     ///< Drain sidewall tunneling voltage scale [V]
+    Real vtsswgs = 10.0;    ///< Source gate-edge tunneling voltage scale [V]
+    Real vtsswgd = 10.0;    ///< Drain gate-edge tunneling voltage scale [V]
 
     //==========================================================================
     // Noise Parameters

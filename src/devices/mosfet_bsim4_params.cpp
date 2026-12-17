@@ -27,6 +27,7 @@
 #include "kirimaspice/util/units.hpp"
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <spdlog/spdlog.h>
 
 namespace kirimaspice::devices {
@@ -43,6 +44,16 @@ Real intrinsic_density(Real T) {
     const Real vt = bsim4_thermal_voltage(T);
     return 1.45e10 * std::pow(T / 300.15, 1.5) *
            std::exp(21.5565981 - core::silicon_band_gap(T) / (2.0 * vt));
+}
+
+// Exponential continuation used by the BSIM4 trap model in both its
+// temperature scaling and its voltage law. Return the value and derivative.
+std::pair<Real, Real> trap_exponential(Real x) {
+    constexpr Real limit = 34.0;
+    if (x > limit) return {std::exp(limit) * (1.0 + (x - limit)), std::exp(limit)};
+    if (x < -limit) return {std::exp(-limit), 0.0};
+    const Real value = std::exp(x);
+    return {value, value};
 }
 
 }  // namespace
@@ -63,17 +74,44 @@ BSIM4JunctionDiode BSIM4Params::junction_diode(bool source, Real temperature) co
     const Real emission = std::max(0.1, source ? njs : njd);
     const Real vt = bsim4_thermal_voltage(temperature);
     const Real nvt = emission * vt;
+    BSIM4JunctionDiode diode{};
+    // BSIM4 sections 11.1.3 and 13.5. The three densities and emission
+    // coefficients scale separately and use the thermal voltage at TNOM
+    // in the voltage-dependent current.
+    const Real vt_nominal = bsim4_thermal_voltage(tnom);
+    const Real temperature_ratio = (temperature - tnom) / tnom;
+    auto add_trap = [&](Real size, Real density, Real emission_factor, Real voltage_scale,
+                        Real density_exponent, Real emission_coefficient) {
+        if (size == 0.0 || density == 0.0) return;
+        const Real emission_voltage = emission_factor * (1.0 + emission_coefficient * temperature_ratio) * vt_nominal;
+        if (voltage_scale < 0.0 || emission_factor == 0.0) {
+            throw std::domain_error("BSIM4 junction tunneling requires a nonnegative voltage scale and a "
+                                    "nonzero nominal emission coefficient");
+        }
+        const Real exponent = core::silicon_band_gap(tnom) / vt * temperature_ratio * density_exponent;
+        diode.traps[diode.trap_count++] = {size * density * trap_exponential(exponent).first,
+                                           emission_voltage, voltage_scale};
+    };
+    add_trap(geometry.area, source ? jtss : jtsd, source ? njts : njtsd, source ? vtss : vtsd,
+             source ? xtss : xtsd, source ? tnjts : tnjtsd);
+    add_trap(geometry.isolation_edge, source ? jtssws : jtsswd, source ? njtssw : njtsswd,
+             source ? vtssws : vtsswd, source ? xtssws : xtsswd, source ? tnjtssw : tnjtsswd);
+    const Real finger_width = geometry.gate_edge / std::max(nf, 1.0);
+    const Real width_factor = jtweff > 0.0 && finger_width > 0.0 ? 1.0 + std::sqrt(jtweff / finger_width) : 1.0;
+    add_trap(geometry.gate_edge * width_factor, source ? jtsswgs : jtsswgd, source ? njtsswg : njtsswgd,
+             source ? vtsswgs : vtsswgd, source ? xtsswgs : xtsswgd, source ? tnjtsswg : tnjtsswgd);
     const Real nominal = geometry.area * std::max(0.0, source ? jss : jsd)
                        + geometry.isolation_edge * std::max(0.0, source ? jsws : jswd)
                        + geometry.gate_edge * std::max(0.0, source ? jswgs : jswgd);
-    if (nominal <= 0.0) return {};
+    if (nominal <= 0.0) return diode;
 
     const Real energy = core::silicon_band_gap(tnom) / bsim4_thermal_voltage(tnom)
                       - core::silicon_band_gap(temperature) / vt;
     const Real exponent = source ? xtis : xtid;
     const Real saturation = nominal * std::exp((energy + exponent * std::log(temperature / tnom)) / emission);
-    if (saturation == 0.0) return {};
-    BSIM4JunctionDiode diode{saturation, nvt};
+    if (saturation == 0.0) return diode;
+    diode.saturation_current = saturation;
+    diode.thermal_voltage = nvt;
     if (diomod == 0 || diomod == 2) {
         const Real factor = source ? xjbvs : xjbvd;
         // BSIM4 4.8.3 Appendix A, note 8: mode 0 permits zero to disable
@@ -110,7 +148,37 @@ BSIM4JunctionDiode BSIM4Params::junction_diode(bool source, Real temperature) co
     return diode;
 }
 
+void BSIM4JunctionTrap::check_temperature() const {
+    if (emission_voltage == 0.0) {
+        throw std::domain_error("BSIM4 junction tunneling has a zero emission coefficient at the operating temperature");
+    }
+}
+
+std::pair<Real, Real> BSIM4JunctionTrap::evaluate(Real voltage) const {
+    check_temperature();
+    const Real difference = voltage_scale - voltage;
+    // The tangent changes on the forward side of the limit. If both
+    // voltage and its scale are zero, use the finite forward-side value.
+    const bool limited = difference == 0.0 || difference < 0.001 * voltage_scale;
+    const Real ratio = limited ? 1000.0 : voltage_scale / difference;
+    const Real x = -voltage * ratio / emission_voltage;
+    const auto [exponential, slope] = trap_exponential(x);
+    const Real excess = std::abs(x) < 0.5 ? std::expm1(x) : exponential - 1.0;
+    const Real dx = -ratio * (limited ? 1.0 : ratio) / emission_voltage;
+    return {-current_scale * excess, -current_scale * slope * dx};
+}
+
 std::pair<Real, Real> BSIM4JunctionDiode::evaluate(Real voltage) const {
+    auto [current, slope] = diffusion_current(voltage);
+    for (std::size_t i = 0; i < trap_count; ++i) {
+        const auto [trap_current, trap_slope] = traps[i].evaluate(voltage);
+        current += trap_current;
+        slope += trap_slope;
+    }
+    return {current, slope};
+}
+
+std::pair<Real, Real> BSIM4JunctionDiode::diffusion_current(Real voltage) const {
     if (saturation_current == 0.0) return {};
     // BSIM4 section 11.1: the tangent to the combined current at IJTHFWD.
     if (voltage >= forward_voltage) {
@@ -618,6 +686,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "capmod") bsim4_params.capmod = static_cast<int>(value);
         else if (key == "diomod" && (value == 0.0 || value == 1.0 || value == 2.0))
             bsim4_params.diomod = static_cast<int>(value);
+        else if (key == "jtweff") bsim4_params.jtweff = value;
         else if (key == "jsd") bsim4_params.jsd = value;
         else if (key == "permod") bsim4_params.permod = static_cast<int>(value);
         else if (key == "gidlmod") bsim4_params.gidlmod = static_cast<int>(value);
@@ -677,6 +746,21 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         {"xjbvs", &BSIM4Params::xjbvs, "xjbvd", &BSIM4Params::xjbvd},
         {"ijthsrev", &BSIM4Params::ijthsrev, "ijthdrev", &BSIM4Params::ijthdrev},
         {"ijthsfwd", &BSIM4Params::ijthsfwd, "ijthdfwd", &BSIM4Params::ijthdfwd},
+        {"jtss", &BSIM4Params::jtss, "jtsd", &BSIM4Params::jtsd},
+        {"jtssws", &BSIM4Params::jtssws, "jtsswd", &BSIM4Params::jtsswd},
+        {"jtsswgs", &BSIM4Params::jtsswgs, "jtsswgd", &BSIM4Params::jtsswgd},
+        {"njts", &BSIM4Params::njts, "njtsd", &BSIM4Params::njtsd},
+        {"njtssw", &BSIM4Params::njtssw, "njtsswd", &BSIM4Params::njtsswd},
+        {"njtsswg", &BSIM4Params::njtsswg, "njtsswgd", &BSIM4Params::njtsswgd},
+        {"vtss", &BSIM4Params::vtss, "vtsd", &BSIM4Params::vtsd},
+        {"vtssws", &BSIM4Params::vtssws, "vtsswd", &BSIM4Params::vtsswd},
+        {"vtsswgs", &BSIM4Params::vtsswgs, "vtsswgd", &BSIM4Params::vtsswgd},
+        {"xtss", &BSIM4Params::xtss, "xtsd", &BSIM4Params::xtsd},
+        {"xtssws", &BSIM4Params::xtssws, "xtsswd", &BSIM4Params::xtsswd},
+        {"xtsswgs", &BSIM4Params::xtsswgs, "xtsswgd", &BSIM4Params::xtsswgd},
+        {"tnjts", &BSIM4Params::tnjts, "tnjtsd", &BSIM4Params::tnjtsd},
+        {"tnjtssw", &BSIM4Params::tnjtssw, "tnjtsswd", &BSIM4Params::tnjtsswd},
+        {"tnjtsswg", &BSIM4Params::tnjtsswg, "tnjtsswgd", &BSIM4Params::tnjtsswgd},
         {"cjs", &BSIM4Params::cjs, "cjd", &BSIM4Params::cjd},
         {"mjs", &BSIM4Params::mjs, "mjd", &BSIM4Params::mjd},
         {"pbs", &BSIM4Params::pbs, "pbd", &BSIM4Params::pbd},

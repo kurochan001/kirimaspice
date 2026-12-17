@@ -696,6 +696,56 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_junction_trap_currents_and_conductances(self):
+        # ngspice-47 with clamped physical source and drain terminals. The
+        # gate-edge case has no diffusion area or ordinary junction current.
+        for kind, sign, temp, bias, geom, model, drain, source, gd, gs in (
+                ("NMOS", 1, 27, -3, "NF=2", "JTSSWGS=2n JTSSWGD=4n NJTSSWG=7 NJTSSWGD=14 "
+                 "VTSSWGS=1.1 VTSSWGD=2.2 JTWEFF=.45u", -3.251679074e-12, -3.328366723e-12,
+                 1.128264165e-12, 1.132100420e-12),
+                ("PMOS", -1, 75, -1, "AS=2p AD=5p", "JTSS=.1 JTSD=.21 XTSS=.5 XTSD=.13 "
+                 "TNJTS=.8 TNJTSD=-.1 NJTS=6 NJTSD=9 VTSS=.8 VTSD=1.4", 2.821990567e-11,
+                 4.676816601e-11, 4.412122696e-11, 5.684666789e-11),
+                # VT and the applied bias put the denominator exactly at
+                # 0.001 * VT. The derivative still uses the rational branch.
+                ("NMOS", 1, 27, 999 * 2**-20, "AS=2p AD=5p", "JTSS=.1 JTSD=.21 NJTS=6 NJTSD=9 "
+                 "VTSS=.00095367431640625 VTSD=.00095367431640625", 1.033445045e-12,
+                 2.005289181e-13, 7.529362005e-8, 2.780314344e-9),
+                # The drain emission coefficient vanishes at startup (27 C)
+                # but is finite at the circuit's selected temperature.
+                ("NMOS", 1, -50, -1, "AS=2p AD=5p", "JTSS=.1 JTSD=.21 XTSS=.5 XTSD=.13 "
+                 "TNOM=-123.075 TNJTS=.8 TNJTSD=-1 NJTS=6 NJTSD=9 VTSS=.8 VTSD=1.4", -1.392589537e-2,
+                 -5.594784458e-3, 4.567924290e-6, 4.608537680e-5),
+                ("NMOS", 1, 27, -1, "AS=2p AD=5p PS=4u PD=7u", "JTSS=.1 JTSSWS=1n JTSSWGS=2n "
+                 "NJTS=6 NJTSSW=8 NJTSSWG=7 VTSS=.8 VTSSWS=1.4 VTSSWGS=1.1", -9.394615789e-12,
+                 -4.387765411e-12, 1.237739961e-11, 5.600327600e-12)):
+            with self.subTest(kind=kind, model=model):
+                result, _ = self.run_deck("junction trap currents\nVd d 0 0\nVs s 0 0\n"
+                    f"Vg g 0 {-2*sign}\nVb b 0 {sign*bias} AC 1\nM1 d g s b ch W=1u L=.18u {geom}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} {model}\n.options temp={temp}\n"
+                    f".dc Vb {sign*bias} {sign*bias} 1\n.print dc i(Vd) i(Vs)\n"
+                    ".ac lin 1 1k 1k\n.print ac ir(Vd) ir(Vs)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for name, ref in (("DC Sweep Table", (drain, source)), ("AC Analysis Table", (gd, gs))):
+                    _, rows = self.table(result.stdout, name)
+                    for measured, expected in zip(rows[0][1:], ref, strict=True):
+                        self.assertAlmostEqual(measured / expected, 1.0, delta=3e-5)
+
+    def test_bsim4_tunneling_with_resistively_loaded_diffusions(self):
+        # ngspice-47, 75 C. A rising PMOS bulk voltage drives different
+        # physical drain and source currents through their two load resistors.
+        result, _ = self.run_deck("loaded junctions\nRd d 0 20k\nRs s 0 10k\nVg g 0 2\n"
+            "Vb b 0 PWL(0 .4 2u .4 3u 2.5 12u 2.5)\nM1 d g s b ch W=1u L=.18u AS=2p AD=5p PS=4u PD=6u NF=2\n"
+            ".model ch PMOS LEVEL=14 TOXE=3n VTH0=-.5 U0=.067 VSAT=8e4 JTSSWS=1m JTSSWD=2m "
+            "JTSSWGS=.5m JTSSWGD=.8m NJTSSW=7 NJTSSWD=9 NJTSSWG=7 NJTSSWGD=13 JTWEFF=.4u\n"
+            ".options temp=75 reltol=1e-8 abstol=1e-15 vntol=1e-12\n.tran .05u 12u 0 .05u\n"
+            ".meas tran ramp find v(d) at=2.5u\n.meas tran settled find v(s) at=8u\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name, voltage, tolerance in (("ramp", .0458583, 1e-5), ("settled", .479158, 1e-6)):
+            measured = re.search(rf"^{name}\s*=\s*(\S+)", result.stdout, re.M)
+            self.assertIsNotNone(measured, result.stdout)
+            self.assertAlmostEqual(float(measured[1]), voltage, delta=tolerance)
+
     def test_bsim4_junctions_with_reverse_breakdown(self):
         # ngspice-47 with both diffusions clamped and distinct source and
         # drain breakdown voltages. Mode 2 reaches the reverse current limit.

@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -140,4 +141,19 @@ TEST(Bsim4Junctions, BreakdownFactorDefaultsAndContinuousTangents) {
     model.diomod = 0;
     const auto no_breakdown = model.junction_diode(true, 348.15);
     EXPECT_NEAR(no_breakdown.evaluate(-1.8).first, -no_breakdown.saturation_current, 1e-24);
+}
+
+// ngspice-47 at 27 C, AD=5 um², JTSD=0.21 A/m². The exponential changes
+// to its tangent at argument 34. Both reverse-bias points use that branch.
+TEST(Bsim4Junctions, TrapCurrentSlopeBeyondTheExponentialLimit) {
+    auto model = devices::bsim4_params_from_model(
+        {{"jtsd", .21}, {"njtsd", .5}, {"vtsd", 20.0}}, "ch");
+    model.ad = 5e-12;
+    const auto diode = model.junction_diode(false, 300.15);
+    for (auto [bias, current, slope] : {std::array{-1.0, -24900.39769657, 42968.90197542},
+                                        std::array{-15.0, -385839.1742901, 15468.80471115}}) {
+        const auto [i, g] = diode.evaluate(bias);
+        EXPECT_NEAR(i, current, 1e-8 * std::abs(current));
+        EXPECT_NEAR(g, slope, 1e-8 * slope);
+    }
 }

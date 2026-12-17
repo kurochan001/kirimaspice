@@ -174,7 +174,6 @@ private:
     BSIM4Core core_;             ///< Compact-model core evaluator (DC gm/gds/gmb)
 
     BSIM4JunctionDiode drain_diode_{}, source_diode_{};
-    void update_junctions();
 
     // Branch order is GS, GD, GB, BD, BS. The two TR-BDF2 stages and
     // rejected steps must restore all accepted charges and currents together.
