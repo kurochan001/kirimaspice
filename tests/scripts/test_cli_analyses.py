@@ -67,6 +67,27 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(real, gain.real, places=6)
                 self.assertAlmostEqual(imag, gain.imag, places=6)
 
+    def test_control_break_unwinds_only_the_selected_loops(self):
+        # ngspice-47. The six-resistor string identifies each command by its gain.
+        for outer, inner in (("repeat 3", "repeat 2"), ("foreach x 1 2 3", "repeat 2"),
+                             ("let j = 0\nwhile j < 3\nlet j = j + 1", "foreach x 1 2")):
+            for stop, expected in (("break", "abdabdabde"), ("break 2", "abe"),
+                                   ("break 3", "abe"), ("if 0\nbreak\nend", "abcbcdabcbcdabcbcde")):
+                with self.subTest(outer=outer, stop=stop):
+                    result, _ = self.run_deck(
+                        "Selected loop exits\nVin in 0 1\nR1 in a 1k\nR2 a b 1k\nR3 b c 1k\n"
+                        "R4 c d 1k\nR5 d e 1k\nR6 e 0 1k\n.control\n" + outer + "\ntf v(a) Vin\n" +
+                        inner + "\ntf v(b) Vin\nif 1\n" + stop + "\nend\ntf v(c) Vin\nend\n"
+                        "tf v(d) Vin\nend\ntf v(e) Vin\n.endc\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    rows = re.findall(r"^Transfer function v\(([a-e])\)/Vin = (\S+)", result.stdout, re.M)
+                    self.assertEqual("".join(node for node, value in rows), expected)
+                    for node, value in rows:
+                        self.assertAlmostEqual(float(value), (5 - "abcde".index(node)) / 6, places=6)
+                    if stop == "break 3":
+                        self.assertIn("break", result.stderr.lower())
+                        self.assertIn("level", result.stderr.lower())
+
     def test_empty_repeat_skips_its_body_and_continues_after_end(self):
         # ngspice-47 also skips the body for a negative or nonintegral count.
         for count in ("0", "-2", "2.7"):

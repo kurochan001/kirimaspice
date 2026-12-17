@@ -445,7 +445,8 @@ enum class ControlCommandType {
     SENS,       ///< sens <output> [dc|ac ...]
     PZ,         ///< pz <input and output ports> <analysis type>
     NOISE,      ///< noise <output> <source> <frequency sweep>
-    TF          ///< tf <output> <source>
+    TF,         ///< tf <output> <source>
+    BREAK       ///< break [number of enclosing loops]
 };
 
 /// Single control command

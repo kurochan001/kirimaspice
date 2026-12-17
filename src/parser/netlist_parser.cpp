@@ -22,6 +22,7 @@
 #include <sstream>
 #include <cmath>
 #include <cctype>
+#include <charconv>
 #include <optional>  // For safe_stod/safe_stoi
 #include <algorithm>
 #include <limits>
@@ -771,6 +772,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = ControlCommandType::REPEAT;
         // repeat <count>
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "BREAK") {
+        cmd.type = ControlCommandType::BREAK;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "QUIT" || keyword == "EXIT") {
         cmd.type = ControlCommandType::QUIT;
     } else {
@@ -910,15 +914,24 @@ static void parse_pz_directive(const std::vector<std::string>& tokens, ParseStat
 static void parse_tf_directive(const std::vector<std::string>& tokens, ParseState& state);
 
 // Read selected commands at every nesting depth with the same analysis and variable state.
-static void execute_commands_range(
+// The result is the number of enclosing loops still to leave.
+static size_t execute_commands_range(
     const std::vector<ControlCommand>& commands,
-    size_t start, size_t limit,
+    size_t start, size_t limit, size_t depth,
     parser::ExpressionEvaluator& evaluator,
     SimulationConfig& config,
     std::map<std::string, Real>& variables,
     std::string& last_analysis,
     circuit::CircuitGraph& circuit)
 {
+    auto execute_loop_body = [&](size_t opener, size_t end) {
+        for (const auto& [name, value] : variables) {
+            evaluator.set_variable(name, value);
+        }
+        return execute_commands_range(commands, opener + 1, end, depth + 1, evaluator,
+                                      config, variables, last_analysis, circuit);
+    };
+
     for (size_t i = start; i < limit; ++i) {
         const auto& cmd = commands[i];
 
@@ -1163,21 +1176,9 @@ static void execute_commands_range(
                         evaluator.set_variable(loop_var, value);
                         spdlog::debug("  {} = {}", loop_var, value);
 
-                        // Ensure all variables are set in evaluator before executing commands
-                        for (const auto& [var_name, var_value] : variables) {
-                            evaluator.set_variable(var_name, var_value);
-                        }
-
-                        // Execute commands in range [i+1, end_index)
-                        execute_commands_range(
-                            commands,
-                            i + 1,
-                            static_cast<size_t>(end_index),
-                            evaluator,
-                            config,
-                            variables,
-                            last_analysis,
-                            circuit);
+                        const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
+                        if (levels > 1) return levels - 1;
+                        if (levels == 1) break;
                     } catch (const ParseError&) {
                         throw;
                     } catch (const std::exception& e) {
@@ -1227,21 +1228,9 @@ static void execute_commands_range(
 
                         spdlog::debug("  WHILE iteration {}, condition = {}", iteration, result);
 
-                        // Ensure all variables are set in evaluator before executing commands
-                        for (const auto& [var_name, var_value] : variables) {
-                            evaluator.set_variable(var_name, var_value);
-                        }
-
-                        // Execute commands in range [i+1, end_index)
-                        execute_commands_range(
-                            commands,
-                            i + 1,
-                            static_cast<size_t>(end_index),
-                            evaluator,
-                            config,
-                            variables,
-                            last_analysis,
-                            circuit);
+                        const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
+                        if (levels > 1) return levels - 1;
+                        if (levels == 1) break;
 
                         iteration++;
                     } catch (const ParseError&) {
@@ -1285,21 +1274,9 @@ static void execute_commands_range(
                     try {
                         spdlog::debug("  REPEAT iteration {}/{}", iteration + 1, repeat_count);
 
-                        // Ensure all variables are set in evaluator before executing commands
-                        for (const auto& [var_name, var_value] : variables) {
-                            evaluator.set_variable(var_name, var_value);
-                        }
-
-                        // Execute commands in range [i+1, end_index)
-                        execute_commands_range(
-                            commands,
-                            i + 1,
-                            static_cast<size_t>(end_index),
-                            evaluator,
-                            config,
-                            variables,
-                            last_analysis,
-                            circuit);
+                        const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
+                        if (levels > 1) return levels - 1;
+                        if (levels == 1) break;
                     } catch (const ParseError&) {
                         throw;
                     } catch (const std::exception& e) {
@@ -1313,6 +1290,25 @@ static void execute_commands_range(
                 break;
             }
 
+            case ControlCommandType::BREAK: {
+                size_t levels = 1;
+                if (!cmd.args.empty()) {
+                    // ngspice-47 reads the leading decimal digits of the first argument.
+                    const auto& token = cmd.args.front();
+                    const auto parsed = std::from_chars(token.data(), token.data() + token.size(), levels);
+                    if (parsed.ec == std::errc::result_out_of_range) levels = std::numeric_limits<size_t>::max();
+                    if (parsed.ec == std::errc::invalid_argument) levels = 0;
+                    if (cmd.args.size() > 1) spdlog::warn("BREAK ignores arguments after '{}'", token);
+                }
+                if (levels == 0) {
+                    spdlog::warn("BREAK with zero levels has no effect");
+                } else {
+                    if (levels > depth) spdlog::warn("BREAK requests {} levels at loop depth {}", levels, depth);
+                    if (depth > 0) return std::min(levels, depth);
+                }
+                break;
+            }
+
             case ControlCommandType::QUIT:
                 spdlog::info("QUIT command recognized");
                 break;
@@ -1322,6 +1318,7 @@ static void execute_commands_range(
                 break;
         }
     }
+    return 0;
 }
 
 static void execute_control_commands(
@@ -1337,7 +1334,7 @@ static void execute_control_commands(
     spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
     std::string last_analysis;  // Target of the next unqualified print command
 
-    execute_commands_range(control_block.commands, 0, control_block.commands.size(), evaluator,
+    execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, evaluator,
                            config, control_block.variables, last_analysis, circuit);
     spdlog::info(".CONTROL block execution complete");
 }
