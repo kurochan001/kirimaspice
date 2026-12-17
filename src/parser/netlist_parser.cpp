@@ -5311,6 +5311,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
     Real ef = 1.0;           // Flicker noise frequency exponent
     Real tnom = state.default_tnom_kelvin();
     Real area = 1.0, copies = 1.0;
+    Real rd = 0.0, rs = 0.0;
 
     // Determine channel type: NMF (n-channel) or PMF (p-channel)
     std::string mesfet_type;  // Will be set to "NMF" or "PMF"
@@ -5363,6 +5364,8 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                 if (model_def.params.count("cgs")) cgs = model_def.params.at("cgs");
                 if (model_def.params.count("cgd")) cgd = model_def.params.at("cgd");
                 if (model_def.params.count("cds")) cds = model_def.params.at("cds");
+                if (model_def.params.count("rd")) rd = model_def.params.at("rd");
+                if (model_def.params.count("rs")) rs = model_def.params.at("rs");
                 if (model_def.params.count("kf")) kf = model_def.params.at("kf");
                 if (model_def.params.count("af")) af = model_def.params.at("af");
                 if (model_def.params.count("ef")) ef = model_def.params.at("ef");
@@ -5371,7 +5374,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                 for (const auto& [key, value] : model_def.params) {
                     static const std::set<std::string> kMesfet = {
                         "level", "beta", "vto", "lambda", "alpha", "b", "cgs", "cgd",
-                        "cds", "kf", "af", "ef", "tnom"};
+                        "cds", "rd", "rs", "kf", "af", "ef", "tnom"};
                     if (!kMesfet.count(key)) unused.push_back(key);
                 }
                 warn_unused_card_names(state, "MESFET model " + potential_model, unused);
@@ -5451,11 +5454,19 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                                      model),
                          state.line_number);
     }
+    if (rd < 0.0 || rs < 0.0) {
+        throw ParseError(fmt::format("{}: MESFET RD and RS must not be negative", dev_name), state.line_number);
+    }
+    // Parallel copies and channel area both scale the contact conductances.
+    // At zero scale the channel is open and needs no internal contact nodes.
+    const Real scale = area * copies;
+    const auto [channel_drain, channel_source] = state.circuit->add_fet_contacts(
+        dev_name, drain, source, scale > 0.0 ? rd / scale : 0.0, scale > 0.0 ? rs / scale : 0.0);
     constexpr int kStatz = 2;  // CircuitGraph::add_mesfet_n's Statz
     model = kStatz;
     const std::string model_str = "Statz";
     if (is_p_channel) {
-        state.circuit->add_mesfet_p(dev_name, drain, gate, source, model, beta, vto, lambda, alpha, b, vp,
+        state.circuit->add_mesfet_p(dev_name, channel_drain, gate, channel_source, model, beta, vto, lambda, alpha, b, vp,
                                     cgs, cgd, cds, kf, af, ef, tnom);
         auto fet = std::static_pointer_cast<devices::MESFET_P>(state.circuit->get_device(dev_name));
         if (p_model_threshold) fet->set_model_threshold(vto);
@@ -5463,7 +5474,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
         spdlog::debug("Added MESFET_P: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
                      dev_name, drain, gate, source, model_str, beta, vto, lambda);
     } else {
-        state.circuit->add_mesfet_n(dev_name, drain, gate, source, model, beta, vto, lambda, alpha, b, vp,
+        state.circuit->add_mesfet_n(dev_name, channel_drain, gate, channel_source, model, beta, vto, lambda, alpha, b, vp,
                                     cgs, cgd, cds, kf, af, ef, tnom);
         std::static_pointer_cast<devices::MESFET_N>(state.circuit->get_device(dev_name))
             ->set_instance_scale(area, copies);

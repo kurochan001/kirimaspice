@@ -669,6 +669,30 @@ class CliAnalyses(unittest.TestCase):
                 ac = self.ac_sensitivity_rows(result.stdout, "i(Vd)")
                 self.assertLess(abs(ac[1000, "Z1", "VTO"] - sign * .00130566753), 3e-8)
 
+    def test_statz_series_contacts_in_a_subcircuit(self):
+        # ngspice-47 with model RD/RS. Separate resistors of R/(AREA*M)
+        # at the intrinsic terminals reproduce the DC, AC and noise results.
+        for kind, vg, vd, vs, area, copies, temp, rd, rs, kf, expected in (
+                ("PMF", 1.13, .42, -.035, 2.3, .5, 75, 260, 85, 1e-17,
+                 (-.0008772665192, .0005589538320, 5.148339721e-12)),
+                ("NMF", -.88, .91, .035, .4, 2, 27, 0, 190, 0,
+                 (-.0009745103740, -.001217981142, 4.416100621e-12)),
+                ("PMF", .62, -.20, -.03, 1, 1, 75, 270, 0, 0,
+                 (.0003950046663, -.0001913997124, 5.302965072e-12))):
+            with self.subTest(kind=kind, rd=rd, rs=rs):
+                result, _ = self.run_deck(
+                    f"Statz contacts\nVd d 0 {vd}\nVg g 0 {vg} AC 1\nVs s 0 {vs}\nHout out 0 Vd 1\n"
+                    "Xz d g s cell\n.subckt cell d g s\n"
+                    f"Z1 d g s ch AREA={area} M={copies}\n.model ch {kind} BETA=.0025 VTO=-2 "
+                    f"ALPHA=2 B=.3 LAMBDA=.05 IS=1e-25 KF={kf} AF=1.3 RD={rd} RS={rs}\n.ends\n"
+                    f".options temp={temp} reltol=1e-9 gmin=1e-15\n.dc Vd {vd} {vd} 1\n.print dc i(Vd)\n"
+                    ".ac lin 1 75k 75k\n.print ac ir(Vd)\n.noise v(out) Vg lin 1 75k 75k\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                values = [float(line.split()[1]) for line in result.stdout.splitlines()
+                          if re.match(r"^[\d.eE+-]+\t", line)]
+                for actual, reference in zip(values, expected, strict=True):
+                    self.assertAlmostEqual(actual, reference, delta=abs(reference) * 1e-5)
+
     def test_mesfet_pole_zero_tracks_bias_and_terminal_orientation(self):
         # ngspice-47 pole, zero and low-frequency AC gain with an external
         # 10 pF feedback capacitor and 1 nF load. Swapping drain and source
