@@ -7,6 +7,7 @@
 #include "kirimaspice/solvers/factorization_failure.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/fourier_analyzer.hpp"
+#include "kirimaspice/solvers/output_signal.hpp"
 
 // Only the device headers used directly here are included; the
 // temperature-dependent device headers are in temperature_utils.cpp
@@ -181,47 +182,17 @@ void TransientSolver::run_fourier_analysis(const TransientResult& result,
                                            const std::string& signal_name) const {
     spdlog::info("Performing Fourier analysis on signal: {}", signal_name);
 
-    // v(node) or i(source), in any case
-    const bool well_formed =
-        signal_name.size() >= 4 && signal_name[1] == '(' && signal_name.back() == ')';
-    const char kind =
-        well_formed ? static_cast<char>(std::tolower(static_cast<unsigned char>(signal_name[0]))) : 0;
-    if (kind != 'v' && kind != 'i') {
-        spdlog::error("Invalid Fourier signal format: {}", signal_name);
+    const auto output = waveform_signal(circuit_, signal_name);
+    if (!output) {
+        spdlog::error("Unknown Fourier signal: {}", signal_name);
         return;
     }
-    const std::string name = signal_name.substr(2, signal_name.size() - 3);
-
-    std::vector<Real> time;
-    std::vector<Real> signal;
-    if (kind == 'v') {
-        std::uint32_t node_index = 0;
-        try {
-            node_index = circuit_.get_node_id(name) - 1;  // ground is not in the vector
-        } catch (const std::exception& e) {
-            spdlog::error("Node not found for Fourier analysis: {} ({})", name, e.what());
-            return;
-        }
-        for (const auto& tp : result.timepoints) {
-            time.push_back(tp.time);
-            signal.push_back(node_index < tp.node_voltages.size() ? tp.node_voltages[node_index]
-                                                                  : 0.0);
-        }
-    } else {
-        // The branch of the voltage source, as the MNA system numbers it
-        const auto source =
-            std::dynamic_pointer_cast<devices::VoltageSource>(circuit_.get_device(name));
-        if (!source) {
-            spdlog::error("Voltage source not found for Fourier analysis: {}", name);
-            return;
-        }
-        const std::size_t branch_index = source->branch_id();
-        for (const auto& tp : result.timepoints) {
-            time.push_back(tp.time);
-            signal.push_back(branch_index < tp.branch_currents.size()
-                                 ? tp.branch_currents[branch_index]
-                                 : 0.0);
-        }
+    std::vector<Real> time, signal;
+    time.reserve(result.timepoints.size());
+    signal.reserve(result.timepoints.size());
+    for (const auto& tp : result.timepoints) {
+        time.push_back(tp.time);
+        signal.push_back(output->value_of(tp.node_voltages, tp.branch_currents));
     }
 
     if (time.empty()) {

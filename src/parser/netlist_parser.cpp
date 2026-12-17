@@ -654,6 +654,22 @@ std::string preprocess_conditionals(
 // .CONTROL/.ENDC Block Preprocessor
 //==============================================================================
 
+// Keep the two operands of a waveform probe together when the deck has
+// blanks inside its parentheses, for example V(positive, negative).
+static std::vector<std::string> waveform_arguments(const std::vector<std::string>& tokens, std::size_t first) {
+    std::vector<std::string> signals;
+    for (std::size_t i = first; i < tokens.size(); ++i) {
+        const auto& token = tokens[i];
+        if (!signals.empty() && signals.back().find('(') != std::string::npos &&
+            signals.back().back() != ')' && token.find('(') == std::string::npos) {
+            signals.back() += " " + token;
+        } else {
+            signals.push_back(token);
+        }
+    }
+    return signals;
+}
+
 /// Parse a single control command line
 /// Recognizes command type and extracts arguments
 static ControlCommand parse_control_command(const std::string& line) {
@@ -1036,10 +1052,10 @@ static void execute_control_commands(
                     analysis = first_arg;
                     signal_start = 1;
                 }
-                for (std::size_t k = signal_start; k < cmd.args.size(); ++k) {
-                    if (analysis.empty() || analysis == "dc") config.output.print_dc_signals.push_back(cmd.args[k]);
-                    if (analysis.empty() || analysis == "tran") config.output.print_tran_signals.push_back(cmd.args[k]);
-                    if (analysis.empty() || analysis == "ac") config.output.print_ac_signals.push_back(cmd.args[k]);
+                for (const auto& signal : waveform_arguments(cmd.args, signal_start)) {
+                    if (analysis.empty() || analysis == "dc") config.output.print_dc_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "tran") config.output.print_tran_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "ac") config.output.print_ac_signals.push_back(signal);
                 }
                 break;
             }
@@ -2708,9 +2724,8 @@ static void parse_print_directive(const std::vector<std::string>& tokens, ParseS
     util::to_upper_inplace(kind);
     state.config->directives_read.insert(".PRINT " + kind);
 
-    // Parse signal specifications
-    for (size_t i = 2; i < tokens.size(); ++i) {
-        std::string signal = tokens[i];
+    const auto signals = waveform_arguments(tokens, 2);
+    for (const auto& signal : signals) {
 
         // Store signal in config (analysis type is implicit, can be extracted later)
         state.config->output.print_signals.push_back(signal);
@@ -2724,7 +2739,7 @@ static void parse_print_directive(const std::vector<std::string>& tokens, ParseS
         spdlog::debug("Added .PRINT signal: {}", signal);
     }
 
-    spdlog::debug("Parsed .PRINT {} directive with {} signals", analysis_type, tokens.size() - 2);
+    spdlog::debug("Parsed .PRINT {} directive with {} signals", analysis_type, signals.size());
 }
 
 static void parse_save_directive(const std::vector<std::string>& tokens, ParseState& state) {
@@ -3484,8 +3499,8 @@ static void parse_four_directive(const std::vector<std::string>& tokens, ParseSt
                         state.line_number);
     }
 
-    // The signals: each v(node) or i(source), in any case
-    std::vector<std::string> signals(tokens.begin() + 2, tokens.end());
+    // The signals: v(node), v(positive, negative) or i(branch), in any case
+    const auto signals = waveform_arguments(tokens, 2);
     for (const auto& signal : signals) {
         bool valid_signal = false;
         if (signal.size() >= 4) {
@@ -3495,7 +3510,7 @@ static void parse_four_directive(const std::vector<std::string>& tokens, ParseSt
             }
         }
         if (!valid_signal) {
-            throw ParseError(fmt::format("Invalid .FOUR signal format: {} (expected v(node) or i(source))", signal),
+            throw ParseError(fmt::format("Invalid .FOUR signal format: {} (expected v(node), v(node,node) or i(source))", signal),
                             state.line_number);
         }
     }

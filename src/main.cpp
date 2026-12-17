@@ -103,58 +103,37 @@ static std::string sweep_label(Real value, Real offset = 0.0) {
 // a column of the swept value (the source of .DC, time, frequency) and one
 // for each signal at every point, as SPICE prints .PRINT; nothing without a
 // .PRINT of that analysis (the raw, SSF, WAV and AC CSV files hold the whole
-// result). A signal is v(<node>) or i(<source>); in AC also vr, vi, vm, vp
+// result). A signal is v(node), v(positive,negative) or i(branch); in AC also vr, vi, vm, vp
 // (radians) and vdb, and ir, ii, im, ip and idb, as ngspice-45.2 takes them,
 // and v(<node>) and i(<source>) give two columns there, _real and _imag, as
 // the AC CSV file has them. A signal that names no node or source is left
 // out with a warning.
 struct PrintColumn {
     std::string title;
-    bool voltage;
-    std::size_t index;  // node id, or branch index
+    solvers::OutputSignal signal;
     std::string part;   // AC: "", "r", "i", "m", "p" or "db"
 };
 
 static std::vector<PrintColumn> print_columns(const std::string& analysis, const std::vector<std::string>& signals,
-                                              const std::vector<std::string>& node_names,
-                                              const std::vector<std::string>& branch_names) {
+                                              const circuit::CircuitGraph& circuit) {
     std::vector<PrintColumn> columns;
     for (const auto& signal : signals) {
-        std::string kind = signal.substr(0, signal.find('('));
-        util::to_upper_inplace(kind);
         const auto open = signal.find('(');
-        const auto close = signal.rfind(')');
-        std::optional<PrintColumn> column;
-        // In AC the letters after V or I name a part (solvers::ac_part_of)
         std::string part;
-        bool known_part = true;
-        if (kind.size() > 1 && analysis == "AC") {
-            const auto named = solvers::ac_part_of(kind);
-            known_part = named.has_value();
-            part = named.value_or("");
-            kind = kind.substr(0, 1);
-        }
-        if (known_part && open != std::string::npos && close != std::string::npos && close > open + 1) {
-            const std::string name = signal.substr(open + 1, close - open - 1);
-            if (kind == "V") {
-                for (std::size_t id = 0; id < node_names.size(); ++id) {
-                    if (util::equals_icase(node_names[id], name)) {
-                        column = PrintColumn{signal, true, id, part};
-                    }
-                }
-            } else if (kind == "I") {
-                for (std::size_t k = 0; k < branch_names.size(); ++k) {
-                    if (util::equals_icase(branch_names[k], name)) {
-                        column = PrintColumn{signal, false, k, part};
-                    }
-                }
+        std::string base = signal;
+        if (analysis == "AC" && open != std::string::npos && open > 1) {
+            const auto named = solvers::ac_part_of(signal.substr(0, open));
+            if (named) {
+                part = *named;
+                base = signal.substr(0, 1) + signal.substr(open);
             }
         }
-        if (!column) {
+        const auto output = solvers::waveform_signal(circuit, base);
+        if (!output) {
             spdlog::warn(".PRINT {} {}: no such node or voltage source; left out", analysis, signal);
             continue;
         }
-        columns.push_back(*column);
+        columns.push_back({signal, *output, part});
     }
     return columns;
 }
@@ -163,14 +142,13 @@ static std::vector<PrintColumn> print_columns(const std::string& analysis, const
 // and the value of a column (by reference to the node or branch) there
 template <typename Value>
 static void print_table(const std::string& analysis, const std::string& heading, const std::string& x_title,
-                        const std::vector<std::string>& signals, const std::vector<std::string>& node_names,
-                        const std::vector<std::string>& branch_names, std::size_t rows,
+                        const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit, std::size_t rows,
                         const std::function<std::vector<Real>(std::size_t)>& x_of,
                         const std::function<Value(std::size_t, const PrintColumn&)>& value_of) {
     if (signals.empty()) {
         return;
     }
-    const auto columns = print_columns(analysis, signals, node_names, branch_names);
+    const auto columns = print_columns(analysis, signals, circuit);
     if (columns.empty()) {
         return;
     }
@@ -203,57 +181,45 @@ static void print_table(const std::string& analysis, const std::string& heading,
     }
 }
 
-// The value of a column in a real solution: node voltages from node 1 at
-// element 0 (ground is 0), branch currents by branch
-static Real real_value(const PrintColumn& c, const DenseVector& node_voltages, const DenseVector& branch_currents) {
-    if (c.voltage) {
-        return (c.index > 0 && c.index - 1 < node_voltages.size()) ? node_voltages[c.index - 1] : 0.0;
-    }
-    return c.index < branch_currents.size() ? branch_currents[c.index] : 0.0;
-}
-
 static void print_transient_table(const std::vector<std::string>& signals,
-                                  const std::vector<std::string>& node_names,
-                                  const std::vector<std::string>& branch_names,
+                                  const circuit::CircuitGraph& circuit,
                                   const solvers::TransientResult& result) {
     print_table<Real>(
-        "TRAN", "Transient Analysis Results", "Time (s)", signals, node_names, branch_names,
+        "TRAN", "Transient Analysis Results", "Time (s)", signals, circuit,
         result.timepoints.size(), [&](std::size_t row) { return std::vector<Real>{result.timepoints[row].time}; },
         [&](std::size_t row, const PrintColumn& c) {
-            return real_value(c, result.timepoints[row].node_voltages, result.timepoints[row].branch_currents);
+            return c.signal.value_of(result.timepoints[row].node_voltages, result.timepoints[row].branch_currents);
         });
 }
 
-static void print_dc_sweep_table(const std::vector<std::string>& signals, const std::vector<std::string>& node_names,
-                                 const std::vector<std::string>& branch_names, const SimulationConfig& config,
+static void print_dc_sweep_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
+                                 const SimulationConfig& config,
                                  const DCSweepResult& result) {
     std::string x_title = config.dc_sweep.source_name;
     if (config.dc_sweep.nested_sweep) {
         x_title += "\t" + config.dc_sweep.nested_sweep->source_name;
     }
     print_table<Real>(
-        "DC", "DC Sweep Table", x_title, signals, node_names, branch_names, result.points.size(),
+        "DC", "DC Sweep Table", x_title, signals, circuit, result.points.size(),
         [&](std::size_t row) {
             std::vector<Real> x{result.points[row].sweep_value};
             if (result.points[row].nested_sweep_value) x.push_back(*result.points[row].nested_sweep_value);
             return x;
         },
         [&](std::size_t row, const PrintColumn& c) {
-            return real_value(c, result.points[row].node_voltages, result.points[row].branch_currents);
+            return c.signal.value_of(result.points[row].node_voltages, result.points[row].branch_currents);
         });
 }
 
-static void print_ac_table(const std::vector<std::string>& signals, const std::vector<std::string>& node_names,
-                           const std::vector<std::string>& branch_names, std::size_t num_nodes,
+static void print_ac_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
                            const solvers::ACResult& result) {
     print_table<Complex>(
-        "AC", "AC Analysis Table", "Frequency (Hz)", signals, node_names, branch_names,
+        "AC", "AC Analysis Table", "Frequency (Hz)", signals, circuit,
         result.frequency_points.size(),
         [&](std::size_t row) { return std::vector<Real>{result.frequency_points[row].frequency}; },
         [&](std::size_t row, const PrintColumn& c) {
             const auto& x = result.frequency_points[row].solution;
-            const std::size_t k = c.voltage ? c.index - 1 : num_nodes + c.index;
-            return (c.voltage && c.index == 0) || k >= x.size() ? Complex(0.0, 0.0) : x[k];
+            return c.signal.value_in(x, circuit.num_nodes() - 1);
         });
 }
 
@@ -394,7 +360,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                       << ", last sweep value: " << last.sweep_value << "\n";
         }
         std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
-        print_dc_sweep_table(config.output.print_dc_signals, node_names, branch_names, config, sweep_result);
+        print_dc_sweep_table(config.output.print_dc_signals, *circuit, config, sweep_result);
         print_measures(
             "DC",
             measure::dc_sweep_measures(config.measures, *circuit, sweep_result, measure_names),
@@ -636,8 +602,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                  result.timepoints.size());
                     spdlog::info("Total iterations: {}", result.stats.total_iterations);
 
-                    print_transient_table(config.output.print_tran_signals, node_names, branch_names,
-                                          result);
+                    print_transient_table(config.output.print_tran_signals, *circuit, result);
 
                     print_measures("Transient",
                                    measure::transient_measures(config.measures, *circuit, result, measure_names));
@@ -689,8 +654,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             if (ac_result.status == ConvergenceStatus::SUCCESS) {
                 spdlog::info("AC analysis completed: {} frequency points",
                             ac_result.frequency_points.size());
-                print_ac_table(config.output.print_ac_signals, node_names, branch_names,
-                               circuit->num_nodes() - 1, ac_result);
+                print_ac_table(config.output.print_ac_signals, *circuit, ac_result);
                 print_measures("AC", measure::ac_measures(config.measures, *circuit, ac_result, measure_names));
 
                 const std::string& ac_output_file = files.ac_csv;

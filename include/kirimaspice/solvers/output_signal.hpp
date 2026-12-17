@@ -78,4 +78,8 @@ inline Real ac_part(const Complex& value, const std::string& part) {
 /// but a voltage source
 std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
 
+/// A signal for waveform output (.PRINT and .FOUR). All MNA branch
+/// currents and the zero waveform V(0) can be measured.
+std::optional<OutputSignal> waveform_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
+
 }  // namespace kirimaspice::solvers

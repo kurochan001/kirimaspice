@@ -27,7 +27,8 @@ std::optional<std::string> ac_part_of(const std::string& kind) {
     return std::nullopt;
 }
 
-std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, const std::string& signal) {
+static std::optional<OutputSignal> resolve_signal(const circuit::CircuitGraph& circuit,
+                                                  const std::string& signal, bool waveform) {
     const auto open = signal.find('(');
     if (open == std::string::npos || signal.back() != ')') {
         return std::nullopt;
@@ -37,6 +38,18 @@ std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, 
     if (util::equals_icase(kind, "i")) {
         std::string name = inside;
         util::trim_inplace(name);
+        if (waveform) {
+            const auto& branches = circuit.get_voltage_sources();
+            for (std::size_t i = 0; i < branches.size(); ++i) {
+                if (util::equals_icase(branches[i]->name(), name)) {
+                    OutputSignal output;
+                    output.current = true;
+                    output.branch = static_cast<BranchId>(i);
+                    return output;
+                }
+            }
+            return std::nullopt;
+        }
         try {
             if (auto v = std::dynamic_pointer_cast<devices::VoltageSource>(circuit.get_device(name))) {
                 OutputSignal output;
@@ -66,7 +79,7 @@ std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, 
     OutputSignal output;
     output.first = *first;
     if (comma == std::string::npos) {
-        if (*first == NODE_GND) {
+        if (!waveform && *first == NODE_GND) {
             return std::nullopt;
         }
         return output;
@@ -77,6 +90,14 @@ std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, 
     }
     output.second = *second;
     return output;
+}
+
+std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, const std::string& signal) {
+    return resolve_signal(circuit, signal, false);
+}
+
+std::optional<OutputSignal> waveform_signal(const circuit::CircuitGraph& circuit, const std::string& signal) {
+    return resolve_signal(circuit, signal, true);
 }
 
 }  // namespace kirimaspice::solvers

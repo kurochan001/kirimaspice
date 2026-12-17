@@ -1907,6 +1907,62 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(value, result.stdout)
                     self.assertAlmostEqual(float(value[1]), ref, delta=6e-5)
 
+    def test_fourier_of_differential_voltage_and_branch_current(self):
+        # ngspice-47 and a unity-gain differential VCVS. Reversing the
+        # probes changes the sign of the DC term and adds 180 degrees.
+        result, _ = self.run_deck(
+            "Differential Fourier\nVleft left 0 SIN(1.2 .8 1k 0 0 -25)\n"
+            "Vright right 0 SIN(-.35 .43 1k 0 0 73)\nEdiff ref 0 left right 1\n"
+            "Rpair left right 2k\nRref ref 0 1k\n.tran 1u 2.25m 0 1u\n"
+            ".four 1k V(left, right) V(right,left) I(Ediff) V(left,left) V(0) V(ref)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        refs = (("V(left, right)", 1.55, .959502, 38.6543), ("V(right,left)", -1.55, .959502, -141.3457),
+                ("I(Ediff)", -.00155, .000959502, -141.3457), ("V(left,left)", 0, 0, None),
+                ("V(0)", 0, 0, None), ("V(ref)", 1.55, .959502, 38.6543))
+        for signal, offset, magnitude, phase in refs:
+            with self.subTest(signal=signal):
+                table = re.search(rf"^Signal: {re.escape(signal)}\n(.*?)Total Harmonic", result.stdout, re.M | re.S)
+                self.assertIsNotNone(table, result.stdout)
+                dc = float(re.search(r"DC component:\s*(\S+)", table[1])[1])
+                row = re.search(r"^\s*1\s+\S+\s+(\S+)\s+\S+\s+(\S+)", table[1], re.M)
+                self.assertIsNotNone(row, table[1])
+                self.assertAlmostEqual(dc, offset, delta=1e-8)
+                self.assertAlmostEqual(float(row[1]), magnitude, delta=max(1e-12, magnitude * 1e-5))
+                if phase is not None:
+                    self.assertAlmostEqual(float(row[2]), phase, delta=.002)
+
+    def test_print_differential_voltage_in_each_analysis(self):
+        # ngspice-47, two independent complex AC drives. Resolve the pair
+        # before taking its magnitude, phase or dB. I(Eref) follows the
+        # dependent voltage source's branch in each solution.
+        result, _ = self.run_deck(
+            "Differential PRINT\nVa left 0 DC 1.7 AC 1.2 -25 SIN(1.7 1.2 1k 0 0 -25)\n"
+            "Vb right 0 DC -.3 AC .65 42 SIN(-.3 .65 1k 0 0 42)\n"
+            "Eref ref 0 left right 1\nRx ref 0 830\nRpair left right 2k\n"
+            ".dc Va 1.7 1.7 1\n.print dc v(left, right) v(0,left) i(Eref)\n"
+            ".ac lin 1 1k 1k\n.print ac v(left,right) vr(left,right) vi(left,right) "
+            "vm(left, right) vp(left,right) vdb(left,right)\n.tran 5u 1m 0 5u\n"
+            ".print tran v(left,right) v(ref) v(right,left) v(0) i(Eref)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        def table(heading):
+            section = result.stdout.split("=== " + heading + " ===", 1)[1].split("===", 1)[0]
+            return [list(map(float, line.split())) for line in section.splitlines()
+                    if re.match(r"^[\d.eE+-]+\t", line)]
+
+        def compare(actual, expected):
+            self.assertEqual(len(actual), len(expected))
+            for value, ref in zip(actual, expected, strict=True):
+                self.assertAlmostEqual(value, ref, delta=max(3e-9, abs(ref) * 1e-5))
+
+        compare(table("DC Sweep Table")[0], (1.7, 2, -1.7, -2/830))
+        re_y, im_y = .604525207883674, -.942076808222097
+        compare(table("AC Analysis Table")[0], (1000, re_y, im_y, re_y, im_y, 1.119356707916,
+                                                 -1.000282170795, .979370123654))
+        row = next(row for row in table("Transient Analysis Results") if abs(row[0] - .00025) < 1e-12)
+        diff = 2 + 1.2 * math.cos(math.radians(-25)) - .65 * math.cos(math.radians(42))
+        compare(row, (.00025, diff, diff, -diff, 0, -diff/830))
+
     def test_level1_diffusion_contact_resistance(self):
         # ngspice-47. The gate drives the loaded channel in both directions.
         # Hout measures the drain-source current noise with a 1-ohm gain.
