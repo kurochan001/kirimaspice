@@ -720,6 +720,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = ControlCommandType::LET;
         // let <var> = <expression>
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "NOISE") {
+        cmd.type = ControlCommandType::NOISE;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "PZ") {
         cmd.type = ControlCommandType::PZ;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
@@ -1082,6 +1085,11 @@ static void execute_control_commands(
                 last_analysis = "op";
                 break;
 
+            case ControlCommandType::NOISE:
+                run_control_analysis(".NOISE", cmd.args, evaluator, config, circuit);
+                last_analysis = "noise";
+                break;
+
             case ControlCommandType::PZ:
                 run_control_analysis(".PZ", cmd.args, evaluator, config, circuit);
                 last_analysis = "pz";
@@ -1412,6 +1420,11 @@ static void execute_commands_range(
 
             case ControlCommandType::END:
                 // Do nothing - block terminator
+                break;
+
+            case ControlCommandType::NOISE:
+                run_control_analysis(".NOISE", cmd.args, evaluator, config, circuit);
+                last_analysis = "noise";
                 break;
 
             case ControlCommandType::PZ:
@@ -2111,7 +2124,12 @@ static void parse_noise_directive(const std::vector<std::string>& tokens, ParseS
                          "<fstart> <fstop>",
                          state.line_number);
     }
-    const std::string& output = tokens[1];
+    std::size_t input = 2;
+    std::string output = tokens[1];
+    if (util::equals_icase(output, "V") && tokens[input].starts_with('('))
+        output += tokens[input++];
+    while (output.find('(') != std::string::npos && output.back() != ')' && input < tokens.size())
+        output += " " + tokens[input++];
     const auto open = output.find('(');
     if (open == std::string::npos || output.back() != ')' || !util::equals_icase(output.substr(0, open), "V")) {
         throw ParseError(fmt::format("Invalid .NOISE output: {} (expected V(<node>) or V(<node>,<node>))", output),
@@ -2119,13 +2137,23 @@ static void parse_noise_directive(const std::vector<std::string>& tokens, ParseS
     }
     std::string inside = output.substr(open + 1, output.size() - open - 2);
     const auto comma = inside.find(',');
-    state.config->noise.output_node = inside.substr(0, comma);
-    state.config->noise.reference_node = comma == std::string::npos ? "0" : inside.substr(comma + 1);
-    util::trim_inplace(state.config->noise.output_node);
-    util::trim_inplace(state.config->noise.reference_node);
-    state.config->noise.input_source = tokens[2];
-    state.config->noise.sweep = read_ac_sweep(tokens, 3, state.config->noise.sweep, state);
-    state.config->noise.enabled = true;
+    SimulationConfig::Noise noise;
+    noise.output_node = inside.substr(0, comma);
+    noise.reference_node = comma == std::string::npos ? "0" : inside.substr(comma + 1);
+    util::trim_inplace(noise.output_node);
+    util::trim_inplace(noise.reference_node);
+    if (noise.output_node.empty() || noise.reference_node.empty() || noise.reference_node.contains(',')) {
+        throw ParseError(fmt::format("Invalid .NOISE voltage terminals: {}", output), state.line_number);
+    }
+    if (tokens.size() - input < 5) {
+        throw ParseError(".NOISE requires an input source and a frequency sweep", state.line_number);
+    }
+    noise.input_source = tokens[input];
+    noise.sweep = read_ac_sweep(tokens, input + 1, noise.sweep, state);
+    noise.enabled = true;
+    if (state.config->noise.enabled)
+        state.config->earlier_noise.push_back(std::move(state.config->noise));
+    state.config->noise = std::move(noise);
 }
 
 static void parse_dc_directive(const std::vector<std::string>& tokens, ParseState& state) {
@@ -2275,6 +2303,8 @@ static void run_control_analysis(const std::string& directive, const std::vector
         parse_measure_directive(tokens, state);
     } else if (directive == ".SENS") {
         parse_sens_directive(tokens, state);
+    } else if (directive == ".NOISE") {
+        parse_noise_directive(tokens, state);
     } else if (directive == ".PZ") {
         parse_pz_directive(tokens, state);
     } else if (directive == ".DC") {

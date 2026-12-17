@@ -1925,6 +1925,47 @@ class CliAnalyses(unittest.TestCase):
         self.assertIn(".MEASURE TRAN x is not evaluated: the netlist has no transient analysis", result.stderr)
         self.assertNotIn("Measurements for Transient Analysis", result.stdout)
 
+    def test_control_noise_runs_each_selected_request(self):
+        # ngspice-47 RC bridge. Each input source sets its own input-referred
+        # gain; the first output is differential. The repeat executes twice.
+        result, plots = self.run_deck(
+            "RC bridge noise\nVin in 0 0 AC 1\nIexc 0 b 0 AC 1\nR1 in a 253.5\n"
+            "R2 a 0 812.5\nR3 a b 461.5\nR4 b 0 1430\nC1 a 0 22n\nC2 b 0 13.2n\n"
+            ".options temp=27\n.control\nnoise v ( a , b ) Vin lin 3 1k 9k\nrepeat 2\nif 0\n"
+            "noise malformed\nelse\nnoise v(a) Iexc lin 2 1k 8k\nend\nend\n"
+            "noise v(b) Vin lin 2 1k 9k\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, [])
+        blocks = result.stdout.split("=== Noise Analysis ===")[1:]
+        current = ((1000, 1.703572667e-9, 1.286895336e-11), (8000, 1.640564909e-9, 1.329824577e-11))
+        expected = (((1000, 2.439639278e-9, 1.437531276e-8), (5000, 2.418117437e-9, 1.268975398e-8),
+                     (9000, 2.373190278e-9, 1.051542441e-8)), current, current,
+                    ((1000, 2.725807594e-9, 5.219822369e-9), (9000, 2.540759109e-9, 5.314180874e-9)))
+        for block, rows, unit in zip(blocks, expected, ("V", "A", "A", "V"), strict=True):
+            self.assertIn(f"inoise ({unit}/sqrt(Hz))", block)
+            actual = [list(map(float, line.split())) for line in block.splitlines()
+                      if re.match(r"^[\d.eE+-]+\t", line)]
+            for sample, ref in zip(actual, rows, strict=True):
+                for value, reference in zip(sample, ref, strict=True):
+                    self.assertAlmostEqual(value, reference, delta=abs(reference) * 7e-6)
+
+    def test_noise_preserves_earlier_requests_and_errors(self):
+        circuit = "noise requests\nVin in 0 0 AC 1\nR1 in out 1k\nR2 out 0 1k\n"
+        directive = ".noise v(out) Vin lin 1 1k 1k\n"
+        command = ".control\nnoise v(out) Vin lin 1 8k 8k\nprint v(out)\n.endc\n"
+        result, _ = self.run_deck(circuit + directive + directive + ".dc Vin 0 1 1\n" + command + ".end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count("=== Noise Analysis ==="), 3)
+        self.assertNotIn("DC Sweep Table", result.stdout)
+        for requests, code, message in (
+                (".noise v(missing) Vin lin 1 1k 1k\n" + command, 1, "missing"),
+                (".noise v(a, b, c) Vin lin 1 1k 1k\n", 2, ".NOISE"),
+                (".control\nrepeat 2\nnoise v(out) Vin lin\nend\n.endc\n", 2, ".NOISE")):
+            with self.subTest(requests=requests):
+                result, _ = self.run_deck(circuit + requests + ".end\n")
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+
     def test_noise_prints_the_spectra_and_totals(self):
         # ngspice-45.2 gives onoise_spectrum = 2.878894e-09 and
         # inoise_spectrum = 5.757789e-09 V/sqrt(Hz) at 1 and 10 kHz for this

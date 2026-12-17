@@ -443,7 +443,8 @@ enum class ControlCommandType {
     ALTER,      ///< alter <device> <param>=<value>
     UNKNOWN,    ///< Unknown command (for future extension)
     SENS,       ///< sens <output> [dc|ac ...]
-    PZ          ///< pz <input and output ports> <analysis type>
+    PZ,         ///< pz <input and output ports> <analysis type>
+    NOISE       ///< noise <output> <source> <frequency sweep>
 };
 
 /// Single control command
@@ -1000,6 +1001,7 @@ struct SimulationConfig {
         AC sweep;
     };
     std::vector<ACSensitivity> ac_sensitivity;
+    std::vector<Noise> earlier_noise;  ///< Earlier requests in execution order, followed by noise.
 };
 
 /// Solver convergence status

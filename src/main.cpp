@@ -681,35 +681,39 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 if (!circuit->has_node(name)) return std::nullopt;
                 return circuit->get_node_id(name);
             };
-            const auto output = node_of(config.noise.output_node);
-            const auto reference = node_of(config.noise.reference_node);
-            if (!output || !reference) {
-                spdlog::error(".NOISE: V({},{}) names no node of the circuit", config.noise.output_node,
-                              config.noise.reference_node);
-                return kExitAnalysisFailed;
-            }
             SimulationConfig noise_config = config;
-            noise_config.ac = config.noise.sweep;
-            solvers::NoiseSolver noise_solver(*circuit, noise_config);
-            const auto noise = noise_solver.solve(config.noise.input_source, *output, *reference);
-            if (noise.status != ConvergenceStatus::SUCCESS) {
-                spdlog::error("Noise analysis failed");
-                return kExitAnalysisFailed;
+            auto requests = std::move(noise_config.earlier_noise);
+            requests.push_back(config.noise);
+            for (const auto& request : requests) {
+                const auto output = node_of(request.output_node);
+                const auto reference = node_of(request.reference_node);
+                if (!output || !reference) {
+                    spdlog::error(".NOISE: V({},{}) names no node of the circuit", request.output_node,
+                                  request.reference_node);
+                    return kExitAnalysisFailed;
+                }
+                noise_config.ac = request.sweep;
+                solvers::NoiseSolver noise_solver(*circuit, noise_config);
+                const auto noise = noise_solver.solve(request.input_source, *output, *reference);
+                if (noise.status != ConvergenceStatus::SUCCESS) {
+                    spdlog::error("Noise analysis failed");
+                    return kExitAnalysisFailed;
+                }
+                const auto source = circuit->get_device(request.input_source);
+                const std::string input_unit =
+                    std::dynamic_pointer_cast<devices::VoltageSource>(source) ? "V" : "A";
+                std::cout << "\n=== Noise Analysis ===\n";
+                std::cout << "Frequency (Hz)\tonoise (V/sqrt(Hz))\tinoise (" << input_unit << "/sqrt(Hz))\n";
+                for (std::size_t k = 0; k < noise.frequency_points.size(); ++k) {
+                    std::cout << noise.frequency_points[k] << "\t" << noise.output_noise[k] << "\t"
+                              << noise.input_referred_noise[k] << "\n";
+                }
+                std::cout << "onoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.output_noise)
+                          << " V\n";
+                std::cout << "inoise_total = "
+                          << solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise) << " "
+                          << input_unit << "\n";
             }
-            const auto source = circuit->get_device(config.noise.input_source);
-            const std::string input_unit =
-                std::dynamic_pointer_cast<devices::VoltageSource>(source) ? "V" : "A";
-            std::cout << "\n=== Noise Analysis ===\n";
-            std::cout << "Frequency (Hz)\tonoise (V/sqrt(Hz))\tinoise (" << input_unit << "/sqrt(Hz))\n";
-            for (std::size_t k = 0; k < noise.frequency_points.size(); ++k) {
-                std::cout << noise.frequency_points[k] << "\t" << noise.output_noise[k] << "\t"
-                          << noise.input_referred_noise[k] << "\n";
-            }
-            std::cout << "onoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.output_noise)
-                      << " V\n";
-            std::cout << "inoise_total = "
-                      << solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise) << " "
-                      << input_unit << "\n";
         }
 
     return 0;
