@@ -719,8 +719,17 @@ static ControlCommand parse_control_command(const std::string& line) {
         }
     } else if (keyword == "LET") {
         cmd.type = ControlCommandType::LET;
-        // let <var> = <expression>
-        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+        // The assignment delimiter may touch either operand. Split once so
+        // comparison operators on the right remain part of the expression.
+        const auto equal = line.find('=');
+        if (equal != std::string::npos) {
+            const auto left = util::split_netlist_tokens(line.substr(0, equal));
+            if (left.size() == 2) {
+                cmd.args = {left[1], "="};
+                const auto expression = util::split_netlist_tokens(line.substr(equal + 1));
+                cmd.args.insert(cmd.args.end(), expression.begin(), expression.end());
+            }
+        }
     } else if (keyword == "TF") {
         cmd.type = ControlCommandType::TF;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
@@ -937,36 +946,26 @@ static size_t execute_commands_range(
 
         switch (cmd.type) {
             case ControlCommandType::IF: {
-                // IF command: if <condition>
-                // Evaluate condition and skip to ELSE or END if false
+                bool selected = false;
                 if (cmd.args.empty()) {
                     spdlog::warn("IF command missing condition: {}", cmd.raw_command);
-                    break;
-                }
-
-                // Join all args as the condition expression
-                std::string condition = cmd.args[0];
-                for (size_t j = 1; j < cmd.args.size(); ++j) {
-                    condition += " " + cmd.args[j];
-                }
-
-                try {
-                    Real result = evaluator.evaluate(condition);
-                    bool condition_true = (result != 0.0);  // Non-zero is true
-                    spdlog::info("IF: condition='{}' evaluated to {} ({})",
-                               condition, result, condition_true ? "true" : "false");
-
-                    if (!condition_true) {
-                        // Skip to ELSE (if exists) or END
-                        const int target = find_matching_block_end(commands, i, limit, true);
-                        if (target != -1) {
-                            i = static_cast<size_t>(target);
-                        } else {
-                            spdlog::error("IF command without matching END: {}", cmd.raw_command);
-                        }
+                } else {
+                    const auto condition = fmt::format("{}", fmt::join(cmd.args, " "));
+                    try {
+                        selected = evaluator.evaluate(condition) != 0.0;
+                        spdlog::info("IF: condition='{}' evaluated to {}", condition, selected);
+                    } catch (const std::exception& e) {
+                        spdlog::error("IF condition evaluation failed: {}", e.what());
                     }
-                } catch (const std::exception& e) {
-                    spdlog::error("IF condition evaluation failed: {}", e.what());
+                }
+
+                if (!selected) {
+                    const int target = find_matching_block_end(commands, i, limit, true);
+                    if (target != -1) {
+                        i = static_cast<size_t>(target);
+                    } else {
+                        spdlog::error("IF command without matching END: {}", cmd.raw_command);
+                    }
                 }
                 break;
             }

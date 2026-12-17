@@ -67,6 +67,33 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(real, gain.real, places=6)
                 self.assertAlmostEqual(imag, gain.imag, places=6)
 
+    def test_control_let_reads_assignment_with_or_without_spaces(self):
+        # ngspice-47 reassigns the initialized scalar for every spacing.
+        for equals in ("=", " = ", "= ", " ="):
+            with self.subTest(equals=equals):
+                result, _ = self.run_deck(
+                    "Control assignment\nVin in 0 1\nR1 in a 1k\nR2 a 0 1k\n.control\n"
+                    "let value = -1234\nlet count = -8\n"
+                    f"let value{equals}2k + 500\nlet count{equals}0\nrepeat 2\n"
+                    f"let count{equals}count+1\nend\nif value > 2499\nif count > 1.5\n"
+                    "tf v(a) Vin\nend\nend\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("Transfer function v(a)/Vin = 0.5", result.stdout)
+
+    def test_control_if_follows_else_when_the_condition_cannot_be_evaluated(self):
+        # ngspice-47 diagnoses the condition, takes the false branch and
+        # continues with commands after the matching end.
+        for condition in ("missing", "missing + 1", "1 +", ""):
+            with self.subTest(condition=condition):
+                result, _ = self.run_deck(
+                    "Invalid control condition\nVin in 0 1\nR1 in a 1k\nR2 a b 2k\nR3 b 0 1k\n"
+                    f".control\nrepeat 1\nif {condition}\ntf v(in) Vin\nelse\ntf v(b) Vin\nend\nend\n"
+                    "tf v(a) Vin\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                gains = re.findall(r"^Transfer function [^=]+ = (\S+)", result.stdout, re.M)
+                self.assertEqual([float(gain) for gain in gains], [.25, .75])
+                self.assertIn("condition", result.stderr.lower())
+
     def test_control_dowhile_checks_condition_after_the_body(self):
         # ngspice-47: even a false initial condition selects one iteration.
         for limit, expected in ((0, "ababc"), (1, "ababc"), (3, "aac")):
