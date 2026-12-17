@@ -630,6 +630,45 @@ class CliAnalyses(unittest.TestCase):
         for actual, expected in zip(response, reference, strict=True):
             self.assertAlmostEqual(actual, expected, delta=2e-6)
 
+    def test_statz_p_channel_model_threshold(self):
+        # PMF uses the same model-card threshold as its mirrored NMF.
+        # ngspice-47, both drain orientations and both threshold signs.
+        for vg, vd, vs, vto, area, copies, temp, current, gm in (
+                (.42, 1.3, .045, .25, 1, 1, 27, 2.520424255e-5, -.0003988309436),
+                (-.42, .23, .02, -.65, 2.3, .5, 75, 3.100762698e-5, -.0002899326507),
+                (-.88, -.44, .035, -2, .4, 2, 27, -.0017799073, .002031789416),
+                (-.42, .23, .02, 1.2, 1, 1, 27, 1.95e-13, 3e-13)):
+            with self.subTest(vto=vto, vd=vd):
+                result, _ = self.run_deck(
+                    f"PMF threshold\nVg g 0 {-vg} AC 1\nVd d 0 {-vd}\nVs s 0 {-vs}\n"
+                    f"Z1 d g s zmod AREA={area} M={copies}\n.model zmod PMF LEVEL=1 "
+                    f"BETA=.0016 LAMBDA=.025 ALPHA=2.2 B=.18 IS=1e-25 VTO={vto}\n"
+                    f".options temp={temp} gmin=3e-13 reltol=1e-9\n.dc Vd {-vd} {-vd} 1\n"
+                    ".print dc i(Vd)\n.ac lin 1 1k 1k\n.print ac ir(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, dc = self.table(result.stdout, "DC Sweep Table")
+                _, ac = self.table(result.stdout, "AC Analysis Table")
+                self.assertAlmostEqual(dc[0][1], current, delta=max(2e-11, 1e-5 * abs(current)))
+                self.assertAlmostEqual(ac[0][1], gm, delta=max(2e-11, 1e-5 * abs(gm)))
+
+    def test_statz_p_channel_threshold_sensitivity(self):
+        # ngspice-47 central differences at VTO=-.65 +/- 10 uV. An
+        # instance VTO override uses signed Vgs and reverses both slopes.
+        for override, value, sign in (("", -.65, 1), (" VTO=.65", .65, -1)):
+            with self.subTest(override=override):
+                result, _ = self.run_deck(
+                    "PMF sensitivity\nVg g 0 .42 AC 1\nVd d 0 -.23\nVs s 0 -.02\n"
+                    f"Z1 d g s zmod AREA=2.3 M=.5{override}\n.model zmod PMF VTO=-.65 "
+                    "BETA=.0016 LAMBDA=.025 ALPHA=2.2 B=.18 IS=1e-25\n"
+                    ".options gmin=3e-13 reltol=1e-9\n.sens i(Vd)\n"
+                    ".sens i(Vd) ac lin 1 1k 1k\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                dc = next(line.split("\t") for line in result.stdout.splitlines() if line.startswith("Z1\tVTO\t"))
+                self.assertEqual(float(dc[2]), value)
+                self.assertAlmostEqual(float(dc[3]), sign * -.000289932651, delta=3e-9)
+                ac = self.ac_sensitivity_rows(result.stdout, "i(Vd)")
+                self.assertLess(abs(ac[1000, "Z1", "VTO"] - sign * .00130566753), 3e-8)
+
     def test_mesfet_pole_zero_tracks_bias_and_terminal_orientation(self):
         # ngspice-47 pole, zero and low-frequency AC gain with an external
         # 10 pF feedback capacitor and 1 nF load. Swapping drain and source

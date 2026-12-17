@@ -466,7 +466,14 @@ public:
     NodeId source() const { return nodes_[2]; }
     MESFETModel model() const { return model_; }
     Real beta() const { return beta_; }
-    Real vto() const { return vto_; }
+    Real vto() const { return polarity_sign * threshold(); }
+
+    // Keep the card value available for parameter sweeps and sensitivities.
+    // The C++ constructor and instance overrides accept a signed Vgs instead.
+    void set_model_threshold(Real value) {
+        vto_ = value;
+        threshold_in_model_frame_ = true;
+    }
 
     /// AREA scales a single device. M copies share their terminal voltages
     /// and contribute independent noise powers.
@@ -582,10 +589,7 @@ private:
         }
     }
 
-    // The threshold in the terms of v_ctrl: VTO for N, where v_ctrl is Vgs,
-    // and -VTO for P, where v_ctrl is Vsg and the card gives VTO in the P
-    // device's own sign (+2 V by default, the mirror of -2 V)
-    Real threshold() const { return polarity_sign * vto_; }
+    Real threshold() const { return threshold_in_model_frame_ ? vto_ : polarity_sign * vto_; }
 
     // The channel is symmetric, as SPICE's MESFET is: for v_ds < 0 the
     // source acts as the drain, and the same current of the gate against the
@@ -652,6 +656,7 @@ private:
 
     MESFETModel model_;
     Real beta_, vto_, lambda_, alpha_, b_, vp_;
+    bool threshold_in_model_frame_ = false;
     Real cgs_, cgd_, cds_;
     Real kf_, af_, ef_;
     Real area_copies_ = 1.0, copies_ = 1.0;

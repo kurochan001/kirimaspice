@@ -5315,6 +5315,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
     // Determine channel type: NMF (n-channel) or PMF (p-channel)
     std::string mesfet_type;  // Will be set to "NMF" or "PMF"
     bool is_p_channel = false;
+    bool p_model_threshold = false;
 
     // Check if tokens[4] is a model reference or type specifier
     size_t param_start = 4;
@@ -5347,13 +5348,10 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                                    state.line_number);
                 }
 
-                // Determine channel type from model; a card without VTO
-                // takes the default of its polarity, as the keyword does
+                // Both model cards specify VTO in the N-channel frame.
                 is_p_channel = (model_def.device_type == DeviceType::MESFET_P);
                 mesfet_type = is_p_channel ? "PMF" : "NMF";
-                if (is_p_channel) {
-                    vto = devices::MESFET_P::default_vto;
-                }
+                p_model_threshold = is_p_channel;
 
                 // Apply model parameters
                 if (model_def.params.count("level")) model = static_cast<int>(model_def.params.at("level"));
@@ -5414,6 +5412,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                 beta = value;
             } else if (key == "vto") {
                 vto = value;
+                p_model_threshold = false;  // The instance override uses the signed device voltage.
             } else if (key == "lambda") {
                 lambda = value;
             } else if (key == "alpha") {
@@ -5458,8 +5457,9 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
     if (is_p_channel) {
         state.circuit->add_mesfet_p(dev_name, drain, gate, source, model, beta, vto, lambda, alpha, b, vp,
                                     cgs, cgd, cds, kf, af, ef, tnom);
-        std::static_pointer_cast<devices::MESFET_P>(state.circuit->get_device(dev_name))
-            ->set_instance_scale(area, copies);
+        auto fet = std::static_pointer_cast<devices::MESFET_P>(state.circuit->get_device(dev_name));
+        if (p_model_threshold) fet->set_model_threshold(vto);
+        fet->set_instance_scale(area, copies);
         spdlog::debug("Added MESFET_P: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
                      dev_name, drain, gate, source, model_str, beta, vto, lambda);
     } else {
