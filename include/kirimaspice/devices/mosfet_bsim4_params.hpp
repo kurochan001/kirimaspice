@@ -46,7 +46,11 @@ struct BSIM4JunctionGeometry {
 };
 
 struct BSIM4JunctionDiode {
-    Real saturation_current, thermal_voltage, forward_current, forward_voltage;
+    Real saturation_current{}, thermal_voltage{}, forward_current{};
+    Real forward_voltage = std::numeric_limits<Real>::infinity();
+    Real breakdown_voltage{}, breakdown_factor{}, zero_bias_breakdown_current{};
+    Real reverse_voltage = -std::numeric_limits<Real>::infinity();
+    Real reverse_excess_current{};
     // Current [A] and slope [S] at the signed forward bias of one junction.
     std::pair<Real, Real> evaluate(Real voltage) const;
 };
@@ -390,8 +394,8 @@ struct BSIM4Params {
     Real ijthsfwd = 0.1;    ///< Source forward limiting current [A]
     Real ijthdrev = 0.1;    ///< Drain reverse limiting current [A]
     Real ijthdfwd = 0.1;    ///< Drain forward limiting current [A]
-    Real xjbvs = 1.0;       ///< Source bottom junction reverse-bias power law exponent
-    Real xjbvd = 1.0;       ///< Drain bottom junction reverse-bias power law exponent
+    Real xjbvs = 1.0;       ///< Source junction breakdown fitting factor
+    Real xjbvd = 1.0;       ///< Drain junction breakdown fitting factor
     Real bvs = 10.0;        ///< Source breakdown voltage [V]
     Real bvd = 10.0;        ///< Drain breakdown voltage [V]
     Real xtis = 3.0;        ///< Source junction current temperature exponent

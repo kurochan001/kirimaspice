@@ -116,3 +116,28 @@ TEST(Bsim4Junctions, ForwardCurrentLimitAndEmissionCoefficient) {
     check(true, 75.0, 0.6, 0.0008273546503, 0.02298177740);
     check(false, 75.0, 0.6, 2.892467889e-6, 6.025918065e-5);
 }
+
+// BSIM4 4.8.3 sections 11.1.1/11.1.2 and Appendix A note 8. A zero
+// breakdown factor disables breakdown in mode 0 and takes the default in
+// mode 2. The reverse and forward current limits are tangents in mode 2.
+TEST(Bsim4Junctions, BreakdownFactorDefaultsAndContinuousTangents) {
+    auto model = devices::bsim4_params_from_model(
+        {{"diomod", 2}, {"bvs", .04}, {"xjbvs", 1.0}, {"njs", 1.3},
+         {"ijthsfwd", 3e-12}, {"ijthsrev", 3e-12}}, "ch");
+    model.as = 2e-12;
+    const auto diode = model.junction_diode(true, 348.15);
+    model.xjbvs = 0.0;
+    EXPECT_EQ(model.junction_diode(true, 348.15).evaluate(-1.8), diode.evaluate(-1.8));
+    for (const Real boundary : {diode.reverse_voltage, diode.forward_voltage}) {
+        const auto [current, slope] = diode.evaluate(boundary);
+        const Real step = 1e-7;
+        for (const Real offset : {-step, step}) {
+            const auto [nearby_current, nearby_slope] = diode.evaluate(boundary + offset);
+            EXPECT_NEAR((nearby_current - current) / offset, slope, 1e-5 * slope);
+            EXPECT_NEAR(nearby_slope, slope, 1e-5 * slope);
+        }
+    }
+    model.diomod = 0;
+    const auto no_breakdown = model.junction_diode(true, 348.15);
+    EXPECT_NEAR(no_breakdown.evaluate(-1.8).first, -no_breakdown.saturation_current, 1e-24);
+}

@@ -66,26 +66,80 @@ BSIM4JunctionDiode BSIM4Params::junction_diode(bool source, Real temperature) co
     const Real nominal = geometry.area * std::max(0.0, source ? jss : jsd)
                        + geometry.isolation_edge * std::max(0.0, source ? jsws : jswd)
                        + geometry.gate_edge * std::max(0.0, source ? jswgs : jswgd);
-    if (nominal <= 0.0) return {0.0, nvt, 0.0, 0.0};
+    if (nominal <= 0.0) return {};
 
     const Real energy = core::silicon_band_gap(tnom) / bsim4_thermal_voltage(tnom)
                       - core::silicon_band_gap(temperature) / vt;
     const Real exponent = source ? xtis : xtid;
     const Real saturation = nominal * std::exp((energy + exponent * std::log(temperature / tnom)) / emission);
-    const Real limit = std::max(0.0, source ? ijthsfwd : ijthdfwd);
-    return {saturation, nvt, limit, nvt * std::log1p(limit / saturation)};
+    if (saturation == 0.0) return {};
+    BSIM4JunctionDiode diode{saturation, nvt};
+    if (diomod == 0 || diomod == 2) {
+        const Real factor = source ? xjbvs : xjbvd;
+        // BSIM4 4.8.3 Appendix A, note 8: mode 0 permits zero to disable
+        // breakdown, while mode 2 resets a nonpositive factor to one.
+        diode.breakdown_factor = factor < 0.0 || (diomod == 2 && factor == 0.0) ? 1.0 : factor;
+        const Real bv = source ? bvs : bvd;
+        diode.breakdown_voltage = bv > 0.0 ? bv : 10.0;
+        diode.zero_bias_breakdown_current =
+            saturation * diode.breakdown_factor * std::exp(-diode.breakdown_voltage / nvt);
+    }
+    if (diomod == 0) return diode;
+
+    const Real forward_limit = source ? ijthsfwd : ijthdfwd;
+    diode.forward_current = forward_limit > 0.0 ? forward_limit : (diomod == 2 ? 0.1 : 0.0);
+    const Real ratio = diode.forward_current / saturation;
+    const Real delta = diode.zero_bias_breakdown_current / saturation;
+    // u = exp(Vf / nVt) - 1 solves u² + (1 + delta - ratio) u - ratio = 0.
+    // Evaluate the small positive root without subtracting nearly equal terms.
+    Real u = ratio;
+    if (delta > 0.0 && ratio > 0.0 && std::isfinite(ratio)) {
+        const Real half = 0.5 * (1.0 + delta - ratio);
+        const Real root = std::hypot(half, std::sqrt(ratio));
+        u = half >= 0.0 ? ratio / (root + half) : root - half;
+    }
+    diode.forward_voltage = nvt * (std::isfinite(u) ? std::log1p(u) :
+                                   std::log(diode.forward_current) - std::log(saturation));
+    if (diomod == 2) {
+        const Real specified = source ? ijthsrev : ijthdrev;
+        const Real reverse_limit = specified > 0.0 ? specified : 0.1;
+        diode.reverse_excess_current = reverse_limit > saturation ? reverse_limit - saturation : 9.0 * saturation;
+        diode.reverse_voltage = -diode.breakdown_voltage - nvt * (std::log(diode.reverse_excess_current)
+                              - std::log(saturation) - std::log(diode.breakdown_factor));
+    }
+    return diode;
 }
 
 std::pair<Real, Real> BSIM4JunctionDiode::evaluate(Real voltage) const {
     if (saturation_current == 0.0) return {};
-    // BSIM4 section 11.1, DIOMOD=1. Continue along the tangent at IJTHFWD.
+    // BSIM4 section 11.1: the tangent to the combined current at IJTHFWD.
     if (voltage >= forward_voltage) {
-        const Real slope = (forward_current + saturation_current) / thermal_voltage;
+        const Real slope = std::hypot(forward_current + saturation_current - zero_bias_breakdown_current,
+                                      2.0 * std::sqrt(saturation_current) * std::sqrt(zero_bias_breakdown_current))
+                         / thermal_voltage;
         return {forward_current + slope * (voltage - forward_voltage), slope};
     }
-    const Real normalized = voltage / thermal_voltage;
-    return {saturation_current * std::expm1(normalized),
-            saturation_current * std::exp(normalized) / thermal_voltage};
+    const Real x = voltage / thermal_voltage;
+    if (voltage < reverse_voltage) {
+        // In mode 2 linearize the breakdown factor at the reverse limit;
+        // the forward exponential still varies with the junction voltage.
+        const Real gradient = -reverse_excess_current / thermal_voltage;
+        const Real factor = saturation_current + reverse_excess_current + gradient * (voltage - reverse_voltage);
+        return {factor * std::expm1(x), factor * std::exp(x) / thermal_voltage + gradient * std::expm1(x)};
+    }
+    // Combine the scale with a large exponent before exponentiating. A
+    // small junction can still carry a representable current for x > 709.
+    auto scaled_exp = [](Real scale, Real argument) {
+        return argument > 700.0 ? std::exp(std::log(scale) + argument) : scale * std::exp(argument);
+    };
+    const Real forward = scaled_exp(saturation_current, x);
+    Real current = x > 0.5 ? forward - saturation_current : saturation_current * std::expm1(x);
+    Real reverse = 0.0;
+    if (breakdown_factor > 0.0) {
+        reverse = scaled_exp(saturation_current * breakdown_factor, -(breakdown_voltage + voltage) / thermal_voltage);
+        current += x > 0.0 ? -zero_bias_breakdown_current * std::expm1(-x) : reverse * std::expm1(x);
+    }
+    return {current, (forward + reverse) / thermal_voltage};
 }
 
 void BSIM4Params::compute_derived_params(Real temp) {
@@ -562,7 +616,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "dwc") bsim4_params.dwc = value;
         else if (key == "cvchargemod") bsim4_params.cvchargemod = static_cast<int>(value);
         else if (key == "capmod") bsim4_params.capmod = static_cast<int>(value);
-        else if (key == "diomod" && value == 1.0) bsim4_params.diomod = 1;
+        else if (key == "diomod" && (value == 0.0 || value == 1.0 || value == 2.0))
+            bsim4_params.diomod = static_cast<int>(value);
         else if (key == "jsd") bsim4_params.jsd = value;
         else if (key == "permod") bsim4_params.permod = static_cast<int>(value);
         else if (key == "gidlmod") bsim4_params.gidlmod = static_cast<int>(value);
@@ -618,6 +673,9 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         {"jswgs", &BSIM4Params::jswgs, "jswgd", &BSIM4Params::jswgd},
         {"njs", &BSIM4Params::njs, "njd", &BSIM4Params::njd},
         {"xtis", &BSIM4Params::xtis, "xtid", &BSIM4Params::xtid},
+        {"bvs", &BSIM4Params::bvs, "bvd", &BSIM4Params::bvd},
+        {"xjbvs", &BSIM4Params::xjbvs, "xjbvd", &BSIM4Params::xjbvd},
+        {"ijthsrev", &BSIM4Params::ijthsrev, "ijthdrev", &BSIM4Params::ijthdrev},
         {"ijthsfwd", &BSIM4Params::ijthsfwd, "ijthdfwd", &BSIM4Params::ijthdfwd},
         {"cjs", &BSIM4Params::cjs, "cjd", &BSIM4Params::cjd},
         {"mjs", &BSIM4Params::mjs, "mjd", &BSIM4Params::mjd},

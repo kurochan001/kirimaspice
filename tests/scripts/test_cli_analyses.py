@@ -696,6 +696,25 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_junctions_with_reverse_breakdown(self):
+        # ngspice-47 with both diffusions clamped and distinct source and
+        # drain breakdown voltages. Mode 2 reaches the reverse current limit.
+        for kind, sign, mode, bias, extra, current, conductance in (
+                ("NMOS", 1, 0, -1.1, "", -2.603214407e-7, 1.006489476e-5),
+                ("PMOS", -1, 2, -1.8, "NJS=1.3 NJD=1.1 XJBVS=.2 XJBVD=3",
+                 .03269993556, .07029727415)):
+            with self.subTest(kind=kind, mode=mode):
+                result, _ = self.run_deck("body diode breakdown\nVd d 0 0\nVs s 0 0\n"
+                    f"Vg g 0 {-2*sign}\nVb b 0 {sign*bias} AC 1\nM1 d g s b ch W=1u L=.18u AS=2p AD=5p\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} JSD=.01 DIOMOD={mode} "
+                    f"BVS=.45 BVD=.7 IJTHSREV=.001 IJTHDREV=.002 IJTHSFWD=.003 IJTHDFWD=.005 {extra}\n"
+                    f".dc Vb {sign*bias} {sign*bias} 1\n.print dc i(Vd)\n"
+                    ".ac lin 1 1k 1k\n.print ac ir(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for name, expected in (("DC Sweep Table", current), ("AC Analysis Table", conductance)):
+                    _, rows = self.table(result.stdout, name)
+                    self.assertAlmostEqual(rows[0][1] / expected, 1.0, delta=3e-5)
+
     def test_bsim4_body_diodes_with_diffusion_areas(self):
         # ngspice-47 DC terminal currents and real AC currents with a unit
         # bulk drive. Clamping both diffusions to zero isolates the diodes.
