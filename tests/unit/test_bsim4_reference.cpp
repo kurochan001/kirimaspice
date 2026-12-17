@@ -456,6 +456,28 @@ TEST(BSIM4AgainstNgspice, ZeroDiblLength) {
     }
 }
 
+// ngspice-47 AC drain-source conductance at 1 Hz with a clamped drain.
+TEST(BSIM4AgainstNgspice, ConductanceAtTheDrainSourceInterchange) {
+    struct Point { Real vds, gds; };
+    const Point points[] = {
+        {-1.34e-7, 2.68720900e3}, {0.0, 1.03745643e-3},
+        {1e-9, 2.00548419e1}, {1.34e-7, 2.68720986e3},
+    };
+    for (const int sign : {1, -1}) {
+        const std::string card = std::string(".model ch ") +
+            (sign > 0 ? "nmos vth0=.5" : "pmos vth0=-.5") +
+            " level=14 version=4.8.1 toxe=3n u0=.067 vsat=8e4 drout=0 dsub=.56\n";
+        for (const Real vs : {0.0, 0.8}) {
+            for (const auto& p : points) {
+                SCOPED_TRACE(card + " VS=" + std::to_string(vs) + " VDS=" + std::to_string(p.vds));
+                const auto row = drain_row_of_m1("M1 d g s b ch L=.18u W=1u", card, vs + sign * p.vds,
+                                                 vs + sign * 1.2, vs, vs);
+                EXPECT_NEAR(row.gds, p.gds, 2e-4 * p.gds);
+            }
+        }
+    }
+}
+
 // PRT, the temperature coefficient of the source/drain resistance: for
 // TEMPMOD = 0, BSIM4 adds PRT (T / TNOM - 1) to RDSW and to RDSWMIN, and sets
 // either to zero where it then is negative (BSIM4 4.8.3 b4temp.c and

@@ -149,11 +149,11 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
                               std::max(params_.mult_i, 1e-3);
 
     // The drain current, from drain to source, at gate, drain and bulk
-    // voltages g, d and b (the source at vs): compute_bias swaps drain and
+    // voltages relative to the source. compute_bias swaps drain and
     // source when Vds < 0, so the current then changes sign.
     BSIM4ThresholdState th_at_bias;
     auto drain_current = [&](Real g, Real d, Real b, BSIM4ThresholdState* th_out) {
-        const BSIM4BiasState bias = compute_bias(g, d, vs, b, temperature);
+        const BSIM4BiasState bias = compute_bias(g, d, 0.0, b, temperature);
         const BSIM4ThresholdState th =
             compute_threshold(bias, temperature, theta0vb0, sqrtPhi_nom, vbi_nom, phi_nom);
         Real unused_gm = 0.0;
@@ -169,21 +169,31 @@ BSIM4OperatingPoint BSIM4Core::evaluate(Real vg, Real vd, Real vs, Real vb,
         return polarity_ * ids * mult_current;
     };
 
+    const Real vgs = vg - vs, vds = vd - vs, vbs = vb - vs;
     BSIM4OperatingPoint op;
-    op.ids = drain_current(vg, vd, vb, &th_at_bias);
+    op.ids = drain_current(vgs, vds, vbs, &th_at_bias);
 
     // gm, gds and gmb are the derivatives of that same current with respect
-    // to the gate, drain and bulk voltages, the source held, as the stamps
-    // use them (MOSFET_BSIM4::stamp_dc_nonlinear). They are central
-    // differences of drain_current, so they belong to the one current
-    // function in both modes and for both polarities.
+    // to the gate, drain and bulk voltages at fixed source voltage.
     constexpr Real kStep = 1e-6;  // [V]
-    op.gm = (drain_current(vg + kStep, vd, vb, nullptr) -
-             drain_current(vg - kStep, vd, vb, nullptr)) / (2.0 * kStep);
-    op.gds = (drain_current(vg, vd + kStep, vb, nullptr) -
-              drain_current(vg, vd - kStep, vb, nullptr)) / (2.0 * kStep);
-    op.gmb = (drain_current(vg, vd, vb + kStep, nullptr) -
-              drain_current(vg, vd, vb - kStep, nullptr)) / (2.0 * kStep);
+    op.gm = (drain_current(vgs + kStep, vds, vbs, nullptr) -
+             drain_current(vgs - kStep, vds, vbs, nullptr)) / (2.0 * kStep);
+    // Stay on the same drain/source branch when the two terminals approach
+    // one another. At the interchange, I can have a Vds*abs(Vds) term. A
+    // one-sided quadratic derivative cancels that term on its own branch.
+    constexpr Real kSmallStep = 1e-10;  // V
+    if (std::abs(vds) <= kSmallStep) {
+        const Real h = std::copysign(kSmallStep, vds == 0.0 ? polarity_ : vds);
+        const Real first = drain_current(vgs, vds + h, vbs, nullptr) - op.ids;
+        const Real second = drain_current(vgs, vds + 2.0 * h, vbs, nullptr) - op.ids;
+        op.gds = (4.0 * first - second) / (2.0 * h);
+    } else {
+        const Real h = std::min(kStep, 0.5 * std::abs(vds));
+        op.gds = (drain_current(vgs, vds + h, vbs, nullptr) -
+                  drain_current(vgs, vds - h, vbs, nullptr)) / (2.0 * h);
+    }
+    op.gmb = (drain_current(vgs, vds, vbs + kStep, nullptr) -
+              drain_current(vgs, vds, vbs - kStep, nullptr)) / (2.0 * kStep);
     op.vth = polarity_ * th_at_bias.vth;
     op.vdsat = polarity_ * th_at_bias.vdsat;
 
@@ -1659,7 +1669,6 @@ std::pair<Real, Real> BSIM4Core::compute_coxeff_and_beta(Real vgsteff, Real ueff
 // Reference: ngspice b4ld.c lines 1682-1721.
 //--------------------------------------------------------------------------------------
 std::pair<Real, Real> BSIM4Core::compute_vdseff(Real vdsat, Real vds, Real delta) const {
-    Real Vdseff = vds;          // Default to vds, overridden below
     Real dVdseff_dVds = 1.0;    // Derivative of Vdseff wrt Vds
 
     // T1 = Vdsat - Vds - delta
@@ -1667,13 +1676,12 @@ std::pair<Real, Real> BSIM4Core::compute_vdseff(Real vdsat, Real vds, Real delta
 
     // T2 = sqrt(T1² + 4·delta·Vdsat)
     const Real T2 = std::sqrt(T1 * T1 + 4.0 * delta * vdsat);
-    const Real T9 = 2.0 * delta;
+    // Rationalize Vdsat - (T1 + T2)/2. The original difference loses
+    // precision near the drain/source interchange.
+    const Real sum = vdsat + vds + delta + T2;
+    Real Vdseff = sum > 0.0 ? vds * (2.0 * vdsat / sum) : 0.0;
 
     if (T1 >= 0.0) {
-        // Vds < Vdsat (linear/saturation boundary region)
-        // Vdseff = Vdsat - 0.5·(T1 + T2)
-        Vdseff = vdsat - 0.5 * (T1 + T2);
-
         // dVdseff/dVds derivative
         // dT1/dVds = -1, dT2/dVds = T1/T2 × dT1/dVds = -T1/T2
         // dVdseff/dVds = -0.5 × (dT1/dVds + dT2/dVds) = 0.5 × (1 + T1/T2)
@@ -1681,11 +1689,8 @@ std::pair<Real, Real> BSIM4Core::compute_vdseff(Real vdsat, Real vds, Real delta
     } else {
         // Vds > Vdsat (deep saturation region)
         // T4 = 2·delta / (T2 - T1)
-        // Vdseff = Vdsat·(1 - T4)
         const Real T2_minus_T1 = std::max(T2 - T1, 1e-12);
-        const Real T4 = T9 / T2_minus_T1;
-        const Real T5 = 1.0 - T4;
-        Vdseff = vdsat * T5;
+        const Real T4 = 2.0 * delta / T2_minus_T1;
 
         // dVdseff/dVds derivative for deep saturation
         // dT4/dVds = -T4 × (1 - T1/T2) / (T2 - T1)
