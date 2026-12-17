@@ -5310,6 +5310,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
     Real af = 1.0;           // Flicker noise current exponent
     Real ef = 1.0;           // Flicker noise frequency exponent
     Real tnom = state.default_tnom_kelvin();
+    Real area = 1.0, copies = 1.0;
 
     // Determine channel type: NMF (n-channel) or PMF (p-channel)
     std::string mesfet_type;  // Will be set to "NMF" or "PMF"
@@ -5405,6 +5406,10 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
 
             if (key == "level" || key == "model") {
                 model = static_cast<int>(value);
+            } else if (key == "area") {
+                area = value;
+            } else if (key == "m") {
+                copies = value;
             } else if (key == "beta") {
                 beta = value;
             } else if (key == "vto") {
@@ -5453,11 +5458,15 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
     if (is_p_channel) {
         state.circuit->add_mesfet_p(dev_name, drain, gate, source, model, beta, vto, lambda, alpha, b, vp,
                                     cgs, cgd, cds, kf, af, ef, tnom);
+        std::static_pointer_cast<devices::MESFET_P>(state.circuit->get_device(dev_name))
+            ->set_instance_scale(area, copies);
         spdlog::debug("Added MESFET_P: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
                      dev_name, drain, gate, source, model_str, beta, vto, lambda);
     } else {
         state.circuit->add_mesfet_n(dev_name, drain, gate, source, model, beta, vto, lambda, alpha, b, vp,
                                     cgs, cgd, cds, kf, af, ef, tnom);
+        std::static_pointer_cast<devices::MESFET_N>(state.circuit->get_device(dev_name))
+            ->set_instance_scale(area, copies);
         spdlog::debug("Added MESFET_N: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
                      dev_name, drain, gate, source, model_str, beta, vto, lambda);
     }

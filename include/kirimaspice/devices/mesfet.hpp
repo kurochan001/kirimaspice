@@ -10,7 +10,9 @@
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/mesfet_defaults.hpp"
 #include <spdlog/spdlog.h>
+#include <array>
 #include <cmath>
+#include <stdexcept>
 #include <algorithm>
 
 namespace kirimaspice::devices {
@@ -139,14 +141,15 @@ public:
         auto companion = [&](const device_utils::CapacitorHistory& h, Real c, int n1, int n2) {
             h.stamp(mna, n1, n2, c, method, timestep, bdf_coef, tr_bdf2_coef);
         };
+        const auto [cgs, cgd, cds] = terminal_capacitances();
         if constexpr (Pol == MESFETPolarity::N) {
-            companion(cgs_hist_, cgs_, gi, si);
-            companion(cgd_hist_, cgd_, gi, di);
-            companion(cds_hist_, cds_, di, si);
+            companion(cgs_hist_, cgs, gi, si);
+            companion(cgd_hist_, cgd, gi, di);
+            companion(cds_hist_, cds, di, si);
         } else {
-            companion(cgs_hist_, cgs_, si, gi);
-            companion(cgd_hist_, cgd_, di, gi);
-            companion(cds_hist_, cds_, si, di);
+            companion(cgs_hist_, cgs, si, gi);
+            companion(cgd_hist_, cgd, di, gi);
+            companion(cds_hist_, cds, si, di);
         }
     }
 
@@ -171,14 +174,15 @@ public:
     void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
         const Channel ch = channel_at(bias);
         stamp_channel(matrix, ch);
-        stamp_c(nodes_[1], nodes_[2], cgs_);
-        stamp_c(nodes_[1], nodes_[0], cgd_);
-        stamp_c(nodes_[0], nodes_[2], cds_);
+        const auto [cgs, cgd, cds] = terminal_capacitances();
+        stamp_c(nodes_[1], nodes_[2], cgs);
+        stamp_c(nodes_[1], nodes_[0], cgd);
+        stamp_c(nodes_[0], nodes_[2], cds);
         const Real gm = std::abs(ch.dg);
         const Real gds = std::abs(ch.dd);
 
         spdlog::trace("MESFET_{} {}: small-signal stamp: gm={:.6f}S, gds={:.6f}S, Cgs={:.3e}F, Cgd={:.3e}F",
-                      polarity_char(), this->name(), gm, gds, cgs_, cgd_);
+                      polarity_char(), this->name(), gm, gds, cgs, cgd);
     }
 
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
@@ -197,9 +201,10 @@ public:
         compute_effective_voltages(vd, vg, vs, v_ctrl, v_ds);
 
         // The channel's noise in either direction
-        const Real id = std::abs(compute_drain_current(v_ctrl, v_ds));
+        if (copies_ == 0.0) return noise_sources;
+        const Real id_per_copy = std::abs(compute_drain_current(v_ctrl, v_ds)) / copies_;
 
-        if (id < 1e-15) {
+        if (id_per_copy < 1e-15) {
             return noise_sources;
         }
 
@@ -230,7 +235,7 @@ public:
                 flicker_noise.node_p = s;
                 flicker_noise.node_n = d;
             }
-            flicker_noise.spectral_density = kf_ * std::pow(std::abs(id), af_) / std::pow(frequency, ef_);
+            flicker_noise.spectral_density = copies_ * kf_ * std::pow(id_per_copy, af_) / std::pow(frequency, ef_);
             flicker_noise.is_current = true;
             noise_sources.push_back(flicker_noise);
         }
@@ -258,9 +263,10 @@ public:
             v_ds = vs - vd;
         }
 
-        const Real q_gs = cgs_ * v_gs;
-        const Real q_gd = cgd_ * v_gd;
-        const Real q_ds = cds_ * v_ds;
+        const auto [cgs, cgd, cds] = terminal_capacitances();
+        const Real q_gs = cgs * v_gs;
+        const Real q_gd = cgd * v_gd;
+        const Real q_ds = cds * v_ds;
 
         const Real dq_gs = std::abs(q_gs - charge_gs_prev_);
         const Real dq_gd = std::abs(q_gd - charge_gd_prev_);
@@ -370,9 +376,10 @@ public:
         // Stage 2 needs the intermediate voltages in the companions, but
         // the charge change for LTE spans the whole attempted step.
         if (intermediate) return;
-        charge_gs_prev_ = cgs_ * v_gs_prev_;
-        charge_gd_prev_ = cgd_ * v_gd_prev_;
-        charge_ds_prev_ = cds_ * v_ds_prev_;
+        const auto [cgs, cgd, cds] = terminal_capacitances();
+        charge_gs_prev_ = cgs * v_gs_prev_;
+        charge_gd_prev_ = cgd * v_gd_prev_;
+        charge_ds_prev_ = cds * v_ds_prev_;
 
         first_accept_ = false;
     }
@@ -461,6 +468,16 @@ public:
     Real beta() const { return beta_; }
     Real vto() const { return vto_; }
 
+    /// AREA scales a single device. M copies share their terminal voltages
+    /// and contribute independent noise powers.
+    void set_instance_scale(Real area, Real copies) {
+        const Real scale = area * copies;
+        if (!(area >= 0.0 && copies >= 0.0 && std::isfinite(scale)))
+            throw std::invalid_argument("MESFET AREA and M must be nonnegative with a finite product");
+        area_copies_ = scale;
+        copies_ = copies;
+    }
+
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
 
     /// The circuit's temperature [K], which the noise sources take (SPICE's
@@ -471,6 +488,10 @@ public:
 
 private:
     static constexpr char polarity_char() { return (Pol == MESFETPolarity::N) ? 'N' : 'P'; }
+
+    std::array<Real, 3> terminal_capacitances() const {
+        return {area_copies_ * cgs_, area_copies_ * cgd_, area_copies_ * cds_};
+    }
 
     // The channel current I = id(v_ctrl, v_ds), from the row `from` to the
     // row `to` (drain to source for N, source to drain for P; -1 is
@@ -578,9 +599,10 @@ private:
     }
 
     Real compute_forward_drain_current(Real v_ctrl, Real v_ds) const {
-        return (model_ == MESFETModel::CURTICE) ?
+        const Real unit_current = (model_ == MESFETModel::CURTICE) ?
                compute_drain_current_curtice(v_ctrl, v_ds) :
                compute_drain_current_statz(v_ctrl, v_ds);
+        return area_copies_ * unit_current;
     }
 
     Real compute_drain_current_curtice(Real v_ctrl, Real v_ds) const {
@@ -632,6 +654,7 @@ private:
     Real beta_, vto_, lambda_, alpha_, b_, vp_;
     Real cgs_, cgd_, cds_;
     Real kf_, af_, ef_;
+    Real area_copies_ = 1.0, copies_ = 1.0;
     Real tnom_;
     Real temperature_;  // the circuit's, for the noise sources [K]
 

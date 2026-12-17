@@ -588,6 +588,48 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(gain, result.stdout)
                     self.assertAlmostEqual(float(gain[1]) / (-1000 * gm), 1, delta=3e-5)
 
+    def test_statz_parallel_channel_and_flicker_noise(self):
+        # ngspice-47. AREA scales the channel current of one copy, and
+        # independent copies add their flicker powers even when AF differs from one.
+        for sign, vg, vd, vs, area, copies, af, refs in (
+                (1, -.87, 1.31, .04, .4, 2, 1.4, (-.001897496949, -.003052671336, 5.908171918e-12)),
+                (-1, -1.13, -.62, .03, 2.3, .5, .7, (-.003725674266, .004228477771, 1.444766151e-11)),
+                (1, -.87, 1.31, .04, 1, 0, 1, (0, 0, 0))):
+            with self.subTest(sign=sign):
+                kind = "NMF" if sign > 0 else "PMF"
+                result, _ = self.run_deck(
+                    f"Statz parallel noise\nVd d 0 {sign*vd}\nVg g 0 {sign*vg} AC 1\nVs s 0 {sign*vs}\n"
+                    f"Hout out 0 Vd 1\nZ1 d g s ch AREA={area} M={copies}\n.model ch {kind} "
+                    f"BETA=.0025 B=.3 ALPHA=2 LAMBDA=.05 KF=1e-17 AF={af}\n"
+                    f".options gmin=1e-17\n.dc Vd {sign*vd} {sign*vd} 1\n.print dc i(Vd)\n"
+                    ".ac lin 1 1k 1k\n.print ac ir(Vd)\n.noise v(out) Vg lin 1 1k 1k\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                values = [float(line.split()[1]) for line in result.stdout.splitlines()
+                          if re.match(r"^[\d.eE+-]+\t", line)]
+                for actual, expected in zip(values, refs, strict=True):
+                    self.assertAlmostEqual(actual, expected, delta=abs(expected) * 1e-5)
+
+    def test_statz_gate_capacitances_scale_with_area_and_copies(self):
+        # A scaled pair of CGS and CGD on one device has the same gate
+        # response as AREA times M unit pairs. Check AC and both pulse edges.
+        def gate_response(area, copies, cap_scale):
+            result, _ = self.run_deck(
+                "Statz gate geometry\nVdrive in 0 .65 AC 1 PULSE(.65 .19 60p 110p 110p 280p 1n)\n"
+                "Rg in g 1430\nVd d 0 -.55\nX1 d g 0 cell\n.subckt cell d g s\n"
+                f"Z1 d g s ch AREA={area} M={copies}\n.model ch PMF BETA={.001*cap_scale} "
+                f"CGS={.21e-12*cap_scale} CGD={.35e-12*cap_scale}\n.ends cell\n"
+                ".options temp=75 gmin=0 reltol=1e-8\n.ac lin 1 1g 1g\n.print ac vr(g) vi(g)\n"
+                ".tran 2p 960p 0 2p\n.meas tran rise find v(g) at=190p\n"
+                ".meas tran fall find v(g) at=515p\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            ac = next(line for line in result.stdout.splitlines() if re.match(r"^[\d.eE+-]+\t", line))
+            return ([float(x) for x in ac.split()[1:]]
+                    + [float(re.search(rf"^{name}\s*=\s*(\S+)", result.stdout, re.M)[1]) for name in ("rise", "fall")])
+        response = gate_response(2.3, 2, 1)
+        reference = gate_response(1, 1, 4.6)
+        for actual, expected in zip(response, reference, strict=True):
+            self.assertAlmostEqual(actual, expected, delta=2e-6)
+
     def test_mesfet_pole_zero_tracks_bias_and_terminal_orientation(self):
         # ngspice-47 pole, zero and low-frequency AC gain with an external
         # 10 pF feedback capacitor and 1 nF load. Swapping drain and source
