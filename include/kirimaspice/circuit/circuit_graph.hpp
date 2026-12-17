@@ -130,6 +130,11 @@ public:
                       Real capacitance,
                       std::optional<Real> initial_condition = std::nullopt);
 
+    /// Connect the external drain and source to the channel through their
+    /// series resistances. A zero resistance keeps the original terminal.
+    std::pair<std::string, std::string> add_fet_contacts(const std::string& device,
+            const std::string& drain, const std::string& source, Real rd, Real rs);
+
     /// Add inductor
     void add_inductor(const std::string& name,
                      const std::string& np,
@@ -1208,6 +1213,10 @@ private:
     /// @throws std::runtime_error if another device has the name
     void register_device(const std::string& name, const std::shared_ptr<devices::Device>& device);
 
+    template<class Mosfet>
+    void add_mosfet_bsim4(const std::string& name, const std::string& drain, const std::string& gate,
+                          const std::string& source, const std::string& bulk, const devices::BSIM4Params& params);
+
     /// The node of a device behind a resistor in series with one of its
     /// terminals, as SPICE has RC and RE of a bipolar transistor and RD and
     /// RS of a MOSFET: for a positive resistance the internal node
@@ -1215,10 +1224,6 @@ private:
     /// terminal to it; otherwise the terminal itself, and nothing is added.
     /// The caller adds the device's terminals first, so that a device without
     /// such a resistance has the nodes it had.
-    template<class Mosfet>
-    void add_mosfet_bsim4(const std::string& name, const std::string& drain, const std::string& gate,
-                          const std::string& source, const std::string& bulk, const devices::BSIM4Params& params);
-
     NodeId series_resistor_node(const std::string& device, const std::string& terminal,
                                 const char* node, const char* resistor, Real resistance);
 

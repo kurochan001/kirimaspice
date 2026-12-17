@@ -497,6 +497,16 @@ NodeId CircuitGraph::series_resistor_node(const std::string& device, const std::
     return add_node(inner);
 }
 
+std::pair<std::string, std::string> CircuitGraph::add_fet_contacts(
+    const std::string& device, const std::string& drain, const std::string& source, Real rd, Real rs) {
+    auto contact = [&](const std::string& terminal, const char* node, const char* resistor, Real r) {
+        if (!(r > 0.0)) return terminal;
+        const NodeId inner = series_resistor_node(device, terminal, node, resistor, r);
+        return node_names_.at(inner);
+    };
+    return {contact(drain, "drain", "rd", rd), contact(source, "source", "rs", rs)};
+}
+
 void CircuitGraph::add_bjt(const std::string& name, const std::string& collector,
                            const std::string& base, const std::string& emitter, bool pnp,
                            const devices::BJTParams& p, const std::optional<std::string>& substrate) {

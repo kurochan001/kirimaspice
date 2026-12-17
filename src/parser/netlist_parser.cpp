@@ -5256,15 +5256,8 @@ static void parse_jfet_device(const std::vector<std::string>& tokens, const std:
         // RD and RS, as SPICE has them and as the diode's RS is built: the
         // channel and the gate junctions sit between internal nodes, with a
         // resistor from each terminal to its node; an area divides them
-        std::string drain = tokens[1], source = tokens[3];
-        if (rd > 0.0) {
-            drain = dev_name + "#drain";
-            state.circuit->add_resistor(dev_name + "#rd", tokens[1], drain, rd / area);
-        }
-        if (rs > 0.0) {
-            source = dev_name + "#source";
-            state.circuit->add_resistor(dev_name + "#rs", tokens[3], source, rs / area);
-        }
+        const auto [drain, source] = state.circuit->add_fet_contacts(dev_name, tokens[1], tokens[3],
+                                                                   rd / area, rs / area);
         state.circuit->add_jfet(dev_name, drain, tokens[2], source,
                                 model->device_type == DeviceType::JFET_P, beta, vto, lambda, is, n,
                                 cgs, cgd, pb, fc, tnom, eg, vtotc ? *vtotc : -tcv, bex, betatce,
@@ -5563,24 +5556,42 @@ static std::size_t mosfet_model_index(const std::vector<std::string>& tokens,
     return (nmos_or_pmos || config.find_model(candidate) != nullptr) ? 5 : 4;
 }
 
+static Real mos_parameter(const std::map<std::string, Real>& params, const char* key, Real fallback) {
+    const auto found = params.find(key);
+    return found == params.end() ? fallback : found->second;
+}
+
 static devices::MosBulkCapacitances level1_bulk_capacitances(const ModelDefinition* model,
                                                               const std::map<std::string, Real>& instance) {
     devices::MosBulkCapacitances caps;
     if (!model) return caps;
-    auto value = [](const auto& params, const char* key, Real fallback) {
-        const auto found = params.find(key);
-        return found == params.end() ? fallback : found->second;
-    };
     const auto& card = model->params;
-    const Real cj = value(card, "cj", 0.0), cjsw = value(card, "cjsw", 0.0);
-    caps.bottom = {value(card, "cbd", cj * value(instance, "ad", 0.0)),
-                   value(card, "cbs", cj * value(instance, "as", 0.0))};
-    caps.sidewall = {cjsw * value(instance, "pd", 0.0), cjsw * value(instance, "ps", 0.0)};
-    caps.potential = value(card, "pb", caps.potential);
-    caps.bottom_grading = value(card, "mj", caps.bottom_grading);
-    caps.sidewall_grading = value(card, "mjsw", caps.sidewall_grading);
-    caps.forward_fraction = value(card, "fc", caps.forward_fraction);
+    const Real cj = mos_parameter(card, "cj", 0.0), cjsw = mos_parameter(card, "cjsw", 0.0);
+    caps.bottom = {mos_parameter(card, "cbd", cj * mos_parameter(instance, "ad", 0.0)),
+                   mos_parameter(card, "cbs", cj * mos_parameter(instance, "as", 0.0))};
+    caps.sidewall = {cjsw * mos_parameter(instance, "pd", 0.0), cjsw * mos_parameter(instance, "ps", 0.0)};
+    caps.potential = mos_parameter(card, "pb", caps.potential);
+    caps.bottom_grading = mos_parameter(card, "mj", caps.bottom_grading);
+    caps.sidewall_grading = mos_parameter(card, "mjsw", caps.sidewall_grading);
+    caps.forward_fraction = mos_parameter(card, "fc", caps.forward_fraction);
     return caps;
+}
+
+// The explicit resistance takes precedence on each terminal separately.
+static std::pair<Real, Real> level1_contact_resistances(ParseState& state, const ModelDefinition* model,
+        const std::map<std::string, Real>& instance, const std::string& device, Real copies) {
+    if (!model) return {0.0, 0.0};
+    const auto& card = model->params;
+    const Real sheet = mos_parameter(card, "rsh", 0.0);
+    const Real nrd = mos_parameter(instance, "nrd", 1.0), nrs = mos_parameter(instance, "nrs", 1.0);
+    const Real rd = mos_parameter(card, "rd", std::max(sheet, 0.0) * std::max(nrd, 0.0));
+    const Real rs = mos_parameter(card, "rs", std::max(sheet, 0.0) * std::max(nrs, 0.0));
+    warn_negative_series_resistances(state, "MOSFET model " + model->name + " (level 1)",
+                                     {{"RSH", sheet}, {"RD", rd}, {"RS", rs}});
+    warn_negative_series_resistances(state, device, {{"NRD", nrd}, {"NRS", nrs}});
+    // set_parallel_multiplier retains the device default of one for invalid M.
+    const Real scale = copies > 0.0 && std::isfinite(copies) ? copies : 1.0;
+    return {rd / scale, rs / scale};
 }
 
 static void parse_mosfet_device(const std::vector<std::string>& tokens, const std::string& dev_name, const std::string& line, ParseState& state) {
@@ -5738,7 +5749,8 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             static const std::set<std::string> kLevel1 = {"level", "kp", "w", "l", "vth", "vto",
                                                           "kf", "af", "gamma", "phi", "lambda", "tnom",
                                                           "tox", "u0", "uo", "cgso", "cgdo", "cgbo",
-                                                          "cbd", "cbs", "cj", "cjsw", "mj", "mjsw", "pb", "fc"};
+                                                          "cbd", "cbs", "cj", "cjsw", "mj", "mjsw", "pb", "fc",
+                                                          "rd", "rs", "rsh"};
             if (model.params.count("cgso")) cgso = model.params.at("cgso");
             if (model.params.count("cgdo")) cgdo = model.params.at("cgdo");
             if (model.params.count("cgbo")) cgbo = model.params.at("cgbo");
@@ -6217,20 +6229,22 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         set_parameters_by_name(*igbt, instance_params, "IGBT " + dev_name);
         spdlog::debug("Added {}: {} C={} G={} E={}", mosfet_type, dev_name, drain, gate, source);
     } else if (mosfet_type == "NMOS" || mosfet_type == "PMOS") {
-        warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af", "m", "ad", "as", "pd", "ps"});
+        warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af", "m", "ad", "as", "pd", "ps", "nrd", "nrs"});
+        const Real copies = mos_parameter(instance_params, "m", 1.0);
+        const auto [rd, rs] = level1_contact_resistances(state, found_model, instance_params, dev_name, copies);
+        const auto [channel_drain, channel_source] = state.circuit->add_fet_contacts(dev_name, drain, source, rd, rs);
         if (mosfet_type == "NMOS") {
-            state.circuit->add_mosfet_n(dev_name, drain, gate, source, kp, w, l, vth, cgso, cgdo, cgbo,
+            state.circuit->add_mosfet_n(dev_name, channel_drain, gate, channel_source, kp, w, l, vth, cgso, cgdo, cgbo,
                                         kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
         } else {
-            state.circuit->add_mosfet_p(dev_name, drain, gate, source, kp, w, l, vth, cgso, cgdo, cgbo,
+            state.circuit->add_mosfet_p(dev_name, channel_drain, gate, channel_source, kp, w, l, vth, cgso, cgdo, cgbo,
                                         kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
         }
         const auto device = state.circuit->get_device(dev_name);
         const NodeId bulk_id = state.circuit->add_node(bulk);
         auto configure = [&](auto& mosfet) {
             mosfet.set_body(bulk_id, gamma_body, phi, lambda);
-            if (const auto m = instance_params.find("m"); m != instance_params.end())
-                mosfet.set_parallel_multiplier(m->second);
+            mosfet.set_parallel_multiplier(copies);
             if (level1_tox) mosfet.set_oxide_thickness(*level1_tox);
             mosfet.set_bulk_capacitances(level1_bulk_capacitances(found_model, instance_params));
         };
