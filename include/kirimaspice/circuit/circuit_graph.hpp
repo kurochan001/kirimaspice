@@ -949,7 +949,8 @@ public:
                   const std::string& source, bool p_channel, Real beta, Real vto, Real lambda,
                   Real is, Real n, Real cgs, Real cgd, Real pb, Real fc, Real tnom, Real eg,
                   Real vto_per_kelvin = 0.0, Real bex = 0.0,
-                  std::optional<Real> betatce = std::nullopt, Real kf = 0.0, Real af = 1.0);
+                  std::optional<Real> betatce = std::nullopt, Real kf = 0.0, Real af = 1.0,
+                  Real doping_tail = 1.0);
 
     /// Add N-channel MESFET (Metal-Semiconductor FET)
     /// Netlist: Z<name> <drain> <gate> <source> <model_name> [params]

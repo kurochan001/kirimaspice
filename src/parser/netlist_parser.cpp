@@ -5200,7 +5200,7 @@ static void parse_jfet_device(const std::vector<std::string>& tokens, const std:
     // given as 0 counts as given), as in ngspice-45.2 (run 2026-11-28)
     Real rd = 0.0, rs = 0.0, tcv = 0.0, bex = 0.0;
     std::optional<Real> vtotc, betatce;
-    Real kf = 0.0, af = 1.0;
+    Real kf = 0.0, af = 1.0, doping_tail = 1.0;
     std::vector<std::string> unused;
     for (const auto& [key, value] : model->params) {
         if (key == "beta") beta = value;
@@ -5229,7 +5229,7 @@ static void parse_jfet_device(const std::vector<std::string>& tokens, const std:
         else if (key == "betatce")
             betatce = value;
         else if (key == "level" && value == 1.0) {}
-        else if (key == "b" && value == 1.0) {}  // the doping tail of the square law
+        else if (key == "b") doping_tail = value;
         else unused.push_back(key);
     }
     warn_unused_card_names(state, "JFET model " + model_name, unused);
@@ -5267,7 +5267,8 @@ static void parse_jfet_device(const std::vector<std::string>& tokens, const std:
         }
         state.circuit->add_jfet(dev_name, drain, tokens[2], source,
                                 model->device_type == DeviceType::JFET_P, beta, vto, lambda, is, n,
-                                cgs, cgd, pb, fc, tnom, eg, vtotc ? *vtotc : -tcv, bex, betatce, kf, af);
+                                cgs, cgd, pb, fc, tnom, eg, vtotc ? *vtotc : -tcv, bex, betatce,
+                                kf, af, doping_tail);
     } catch (const std::runtime_error& e) {
         throw ParseError(fmt::format("{}: {}", dev_name, e.what()), state.line_number);
     }

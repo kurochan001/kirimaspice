@@ -1434,7 +1434,7 @@ void CircuitGraph::add_jfet(const std::string& name, const std::string& drain,
                             const std::string& gate, const std::string& source, bool p_channel,
                             Real beta, Real vto, Real lambda, Real is, Real n, Real cgs, Real cgd,
                             Real pb, Real fc, Real tnom, Real eg, Real vto_per_kelvin, Real bex,
-                            std::optional<Real> betatce, Real kf, Real af) {
+                            std::optional<Real> betatce, Real kf, Real af, Real doping_tail) {
     const NodeId drain_id = add_node(drain);
     const NodeId gate_id = add_node(gate);
     const NodeId source_id = add_node(source);
@@ -1450,10 +1450,10 @@ void CircuitGraph::add_jfet(const std::string& name, const std::string& drain,
     };
     if (p_channel) {
         make(std::make_shared<devices::JFET_P>(id, name, drain_id, gate_id, source_id, beta, vto, lambda, is,
-                                               n, cgs, cgd, pb, fc));
+                                               n, cgs, cgd, pb, fc, doping_tail));
     } else {
         make(std::make_shared<devices::JFET_N>(id, name, drain_id, gate_id, source_id, beta, vto, lambda, is,
-                                               n, cgs, cgd, pb, fc));
+                                               n, cgs, cgd, pb, fc, doping_tail));
     }
     register_device(name, device);
     auto [edge_dg, success_dg] = boost::add_edge(drain_id, gate_id, graph_);

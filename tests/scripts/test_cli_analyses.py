@@ -538,6 +538,28 @@ class CliAnalyses(unittest.TestCase):
                     self.assertLess(abs(match - root), 2e-6 * abs(root))
                     roots.remove(match)
 
+    def test_jfet_doping_tail_sets_dc_current_and_ac_derivatives(self):
+        # ngspice-47 drain supply current and the two derivatives of terminal
+        # current, measured by driving the gate or the drain with a 1 V AC source.
+        for model, vd, vg, vs, b, temp, current, gm, gds in (
+                ("NJF", .15, -.6, 0, 0, 27, -2.82879048e-5, 4.26531686e-5, 1.67944287e-4),
+                ("PJF", 0, .6, -.15, .55, 70, -2.69155423e-5, -2.93564015e-5, 1.94538121e-4),
+                ("NJF", 2, -1, 0, 1.25, 70, -8.47825933e-5, 1.79041008e-4, 8.31202844e-7),
+                ("PJF", -1, 1, 0, 0, 27, 3.60714306e-5, 1.08214285e-4, 3.57143857e-7)):
+            for drive_gate, derivative in ((True, gm), (False, gds)):
+                with self.subTest(model=model, b=b, temp=temp, drive_gate=drive_gate):
+                    result, _ = self.run_deck(
+                        f"JFET doping tail\nVd d 0 DC {vd} AC {int(not drive_gate)}\n"
+                        f"Vg g 0 DC {vg} AC {int(drive_gate)}\nVs s 0 {vs}\nJ1 d g s jm\n"
+                        f".model jm {model}(VTO=-2 PB=.8 BETA=100u B={b} LAMBDA=.01 VTOTC=.002 BEX=-1.2)\n"
+                        f".options temp={temp} reltol=1e-8\n.op\n.ac lin 1 1 1\n.print ac ir(Vd)\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    match = re.search(r"^I\(Vd\) = (\S+)", result.stdout, re.M)
+                    self.assertIsNotNone(match, result.stdout)
+                    self.assertAlmostEqual(float(match[1]) / current, 1, delta=6e-6)
+                    _, rows = self.table(result.stdout, "AC Analysis Table")
+                    self.assertAlmostEqual(-rows[0][1] / derivative, 1, delta=6e-6)
+
     def test_jfet_pole_zero_uses_the_dc_bias_for_both_polarities(self):
         # Saturated common-source stage, lambda=0. With an ideal gate drive,
         # H(s) = (s*Cgd-gm)/(1/Rload+s*(Cload+Cgd)), neglecting the

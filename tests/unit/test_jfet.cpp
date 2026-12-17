@@ -424,6 +424,20 @@ TEST(JfetElement, MatchesNgspice) {
                 11.80135, 1e-5);
 }
 
+TEST(JfetElement, DopingTailFollowsNominalPinchoffVoltage) {
+    JFET_N device(1, "J1", 1, 2, 0, 1e-4, -2, 0, 1e-14, 1, 0, 0, .8, .5, 0);
+    // With B = 0 the saturated channel carries BETA u³/(PB - VTO).
+    EXPECT_NEAR(device.get_drain_current(-1, 3), 1e-4 / 2.8, 1e-15);
+    device.set_pinchoff_voltage(-3);
+    EXPECT_NEAR(device.get_drain_current(-1, 3), 8e-4 / 3.8, 1e-15);
+    EXPECT_THROW(device.set_pinchoff_voltage(.8), std::runtime_error);
+    EXPECT_NEAR(device.get_drain_current(-1, 3), 8e-4 / 3.8, 1e-15);
+    // B = 1 does not use the denominator, including at positive VTO = PB.
+    JFET_N square_law(2, "J2", 1, 2, 0);
+    square_law.set_pinchoff_voltage(1);
+    EXPECT_NEAR(square_law.get_drain_current(2, 2), 1e-4, 1e-15);
+}
+
 // IS follows the temperature as IS exp((T/TNOM - 1) EG/(N Vt)), with EG =
 // 1.11: at 127 C the gate junctions at 0.5 V carry 1.80349 mA in
 // ngspice-45.2, and I(Vd) = 0.9017438 mA (its constants differ in the

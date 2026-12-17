@@ -22,10 +22,10 @@ enum class JFETPolarity { N, P };
 ///
 /// With the polarity t (+1 for N, -1 for P), the device works on
 /// vgs = t (Vg - Vs), vgd = t (Vg - Vd) and vds = vgs - vgd. For vds >= 0 the
-/// channel current from drain to source is, with vgst = vgs - VTO,
-///   0                                  for vgst <= 0,
-///   BETA vds (2 vgst - vds) (1 + LAMBDA vds)  for 0 < vds < vgst,
-///   BETA vgst^2 (1 + LAMBDA vds)        for vds >= vgst,
+/// channel current vanishes below threshold. Above threshold let u = vgs - VTO,
+/// w = max(u - vds, 0) and F(u) = B u² + D u³. The current is
+/// BETA (1 + LAMBDA vds) [F(u) - F(w)], with D = (1 - B)/(PB - VTO)
+/// from the nominal model parameters. B = 1 recovers the square law,
 /// and for vds < 0 drain and source change places (vgd for vgs, -vds for
 /// vds, the current reversed). The terminal current is t times it. Each of
 /// the gate-source and gate-drain junctions carries IS (exp(v/(N Vt)) - 1)
@@ -39,8 +39,7 @@ enum class JFETPolarity { N, P };
 /// (core::junction_potential_at, core::depletion_capacitance_at with
 /// M = 0.5). ngspice-45.2 gives these values (run 2026-11-28;
 /// tests/unit/test_jfet.cpp). RD and RS are resistors that the parser puts
-/// in series with the drain and the source. The doping-tail parameter B
-/// still has its square-law value of 1.
+/// in series with the drain and the source.
 template<JFETPolarity Pol>
 class JFET : public Device {
 public:
@@ -72,7 +71,8 @@ public:
          Real cgs = 0.0,     // CGS, zero-bias G-S capacitance [F]
          Real cgd = 0.0,     // CGD, zero-bias G-D capacitance [F]
          Real pb = 1.0,      // PB, gate junction potential [V]
-         Real fc = 0.5)      // FC, forward-bias capacitance coefficient
+         Real fc = 0.5,      // FC, forward-bias capacitance coefficient
+         Real doping_tail = 1.0) // B, Parker–Skellern doping-tail parameter
         : Device(id, name, device_type),
           nodes_{drain, gate, source},
           beta_(beta),
@@ -89,7 +89,9 @@ public:
           vto_tnom_(vto),
           pb_tnom_(pb),
           cgs_tnom_(cgs),
-          cgd_tnom_(cgd) {
+          cgd_tnom_(cgd),
+          doping_tail_(doping_tail),
+          cubic_tail_(cubic_tail_for(vto)) {
         if (beta <= 0.0) {
             throw std::runtime_error("JFET transconductance parameter must be positive: " + name);
         }
@@ -254,6 +256,7 @@ public:
 
     /// VTO at TNOM, the card's value; the device takes it at its temperature
     void set_pinchoff_voltage(Real vto) {
+        cubic_tail_ = cubic_tail_for(vto);
         vto_tnom_ = vto;
         set_temperature(temperature_);
     }
@@ -330,18 +333,28 @@ private:
 
     Real thermal_voltage() const { return core::compute_thermal_voltage(temperature_); }
 
+    Real cubic_tail_for(Real nominal_vto) const {
+        if (doping_tail_ == 1.0) return 0.0;
+        if (nominal_vto == pb_tnom_) {
+            throw std::runtime_error("JFET PB and VTO must differ for B other than 1: " + name_);
+        }
+        return (1.0 - doping_tail_) / (pb_tnom_ - nominal_vto);
+    }
+
     /// The channel for vds >= 0: f(vgst, vds) and its derivatives
     Channel forward(Real vgst, Real vds) const {
         if (vgst <= 0.0) {
             return {};
         }
         const Real clm = 1.0 + lambda_ * vds;
-        if (vds >= vgst) {
-            return {beta_ * vgst * vgst * clm, 2.0 * beta_ * vgst * clm, lambda_ * beta_ * vgst * vgst};
-        }
-        const Real core = beta_ * vds * (2.0 * vgst - vds);
-        return {core * clm, 2.0 * beta_ * vds * clm,
-                2.0 * beta_ * (vgst - vds) * clm + core * lambda_};
+        const Real drop = std::min(vds, vgst);
+        const Real end = vgst - drop;
+        // Factor out the channel voltage drop so small Vds retains precision.
+        const Real base = beta_ * drop * (doping_tail_ * (vgst + end)
+                              + cubic_tail_ * (vgst * vgst + end * (vgst + end)));
+        const Real gm = beta_ * clm * drop * (2.0 * doping_tail_ + 3.0 * cubic_tail_ * (vgst + end));
+        const Real gds = lambda_ * base + beta_ * clm * end * (2.0 * doping_tail_ + 3.0 * cubic_tail_ * end);
+        return {base * clm, gm, gds};
     }
 
     Real junction_current(Real v) const {
@@ -420,6 +433,7 @@ private:
     std::vector<NodeId> nodes_;
     Real beta_, vto_, lambda_, is_, n_, cgs_, cgd_, pb_, fc_;              // at the temperature
     Real is_tnom_, beta_tnom_, vto_tnom_, pb_tnom_, cgs_tnom_, cgd_tnom_;  // the card's, at TNOM
+    Real doping_tail_, cubic_tail_;
     Real vto_tc_ = 0.0;                                                    // dVTO/dT [V/K]
     Real bex_ = 0.0;                                                       // BEX
     std::optional<Real> betatce_;  // BETATCE [%/K], when the card gives it
