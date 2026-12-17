@@ -96,15 +96,36 @@ Real BSIM4Params::asymmetric_pocket_amplitude() const {
 }
 
 BSIM4JunctionGeometry BSIM4Params::junction_geometry(bool source) const {
-    // BSIM4 sections 11.2 and 12.2, GEOMOD=0 with zero diffusion lengths.
+    // BSIM4 table 12.1 selects the type of end diffusion for each terminal.
+    // Each interior diffusion is shared by the fingers on either side.
+    enum class End { isolated, shared, merged };
+    using enum End;
+    static constexpr End ends[][2] = {
+        {isolated, isolated}, {isolated, shared}, {shared, isolated}, {shared, shared},
+        {isolated, merged}, {shared, merged}, {merged, isolated}, {merged, shared},
+        {merged, merged}, {isolated, shared}, {shared, isolated}
+    };
+    const int mode = geomod >= 0 && geomod <= 10 ? geomod : 0;
+    const End end = ends[mode][source ? 0 : 1];
     const Real fingers = std::max(nf, 1.0);
     const Real finger_width = junction_width();
-    const Real width = fingers * finger_width;
+    const Real gate_edge = fingers * finger_width;
     const int source_ends = std::fmod(fingers, 2.0) == 0.0 ? (min == 0 ? 2 : 0) : 1;
+    // Modes 9 and 10 have one isolated end and shared diffusion elsewhere.
+    const int end_count = mode >= 9 ? static_cast<int>(end == isolated)
+                                    : (source ? source_ends : 2 - source_ends);
+    const Real shared_length = dmcg - dmcgt;
+    Real length = fingers * shared_length;
+    if (end == isolated) length += end_count * (std::isnan(dmci) ? dmcg : dmci);
+    if (end == merged) length += end_count * (dmdg - dmcg);
+
+    const Real area = source ? as : ad;
     const Real perimeter = source ? ps : pd;
-    const Real isolation = std::isnan(perimeter) ? (source ? source_ends : 2 - source_ends) * finger_width
-                           : std::max(0.0, perimeter - (permod ? width : 0.0));
-    return {source ? as : ad, isolation, width};
+    const Real isolation = std::isnan(perimeter)
+        ? 2.0 * length + (end == isolated ? end_count * finger_width : 0.0)
+        : perimeter - (permod ? gate_edge : 0.0);
+    return {std::max(0.0, std::isnan(area) ? finger_width * length : area),
+            std::max(0.0, isolation), gate_edge};
 }
 
 BSIM4JunctionDiode BSIM4Params::junction_diode(bool source, Real temperature) const {
@@ -587,6 +608,8 @@ bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real v
     else if (key == "l") p.l = value;
     else if (key == "nf") p.nf = value;
     else if (key == "min") p.min = value;
+    else if (key == "geomod" && value >= 0.0 && value <= 10.0 && value == std::trunc(value))
+        p.geomod = static_cast<int>(value);
     else if (key == "m") p.m = value;
     else if (key == "mult_i") p.mult_i = value;
     else if (key == "mult_fn") p.mult_fn = value;
@@ -784,6 +807,10 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "voffcvl") bsim4_params.voffcvl = value;
         else if (key == "dlc") bsim4_params.dlc = value;
         else if (key == "dwc") bsim4_params.dwc = value;
+        else if (key == "dmcg") bsim4_params.dmcg = value;
+        else if (key == "dmci") bsim4_params.dmci = value;
+        else if (key == "dmdg") bsim4_params.dmdg = value;
+        else if (key == "dmcgt") bsim4_params.dmcgt = value;
         else if (key == "dwj") bsim4_params.dwj = value;
         else if (key == "cvchargemod") bsim4_params.cvchargemod = static_cast<int>(value);
         else if (key == "capmod") bsim4_params.capmod = static_cast<int>(value);

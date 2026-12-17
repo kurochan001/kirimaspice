@@ -246,3 +246,77 @@ TEST(Bsim4Junctions, FractionalExponentsAndIndependentCvDefaults) {
     EXPECT_NEAR(size.cv_width, 936e-9, 1e-20);
     EXPECT_NEAR(size.junction_width, 910e-9, 1e-20);
 }
+
+// BSIM4 table 12.1. Two 1 um fingers with DMCG = 120 nm, DMCGT = 20 nm,
+// and DMCI inherited from DMCG: each shared half uses 100 nm, an isolated
+// end uses 220 nm, and a merged end uses 150 nm.
+TEST(Bsim4Junctions, LayoutEndTypesAndExplicitAreaAndPerimeter) {
+    auto p = devices::bsim4_params_from_model({
+        {"nf", 2}, {"w", 2e-6}, {"geomod", 1}, {"dmcg", 120e-9},
+        {"dmcgt", 20e-9}, {"dmdg", 170e-9}}, "ch");
+    auto check = [&](bool source, Real area_um2, Real isolation_um) {
+        const auto geometry = p.junction_geometry(source);
+        EXPECT_NEAR(geometry.area, area_um2 * 1e-12, 1e-26);
+        EXPECT_NEAR(geometry.isolation_edge, isolation_um * 1e-6, 1e-20);
+        EXPECT_NEAR(geometry.gate_edge, 2e-6, 1e-20);
+    };
+    check(true, .44, 2.88);
+    check(false, .2, .4);
+    p.min = 1;
+    p.geomod = 5;
+    check(true, .2, .4);
+    check(false, .3, .6);
+    p.geomod = 9;
+    check(true, .32, 1.64);
+    check(false, .2, .4);
+    p.as = 0;
+    p.pd = 2.1e-6;
+    check(true, 0, 1.64);
+    check(false, .2, .1);
+}
+
+// ngspice-47, grounded S and D, a bulk bias with unit AC excitation.
+// Supplying JSS directly also checks the source bottom-area contribution.
+TEST(Bsim4Junctions, LayoutJunctionCurrentsWithIndependentBottomDensities) {
+    struct Case {
+        int sign, nf, min, mode;
+        Real bias, dmdg, dmcgt, dmci, as, pd;
+        std::array<Real, 4> currents;  // Source and drain DC, then imaginary AC
+    };
+    const Real omitted = std::numeric_limits<Real>::quiet_NaN();
+    const Case cases[] = {
+        {1, 3, 0, 4, .28, 170e-9, 20e-9, 80e-9, omitted, omitted,
+         {8.27582649e-8, 1.11760842e-7, 9.14609281e-8, 9.89256236e-8}},
+        {-1, 4, 1, 9, -.42, 170e-9, 20e-9, 80e-9, omitted, omitted,
+         {2.02052786e-12, 2.60191981e-12, 6.71849739e-8, 7.36257982e-8}},
+        {-1, 3, 1, 6, .28, 180e-9, 25e-9, omitted, .025e-12, 4.15e-6,
+         {-7.31867787e-8, -1.31097369e-7, 4.54864590e-8, 1.17651937e-7}},
+        {1, 3, 1, 8, .28, 180e-9, 0, 0, 0, 0,
+         {7.45448787e-8, 1.01609095e-7, 4.21914813e-8, 9.74605733e-8}}
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.mode);
+        auto p = devices::bsim4_params_from_model({
+            {"w", 2.4e-6}, {"l", .18e-6}, {"xw", 30e-9}, {"dwj", 50e-9},
+            {"dmcg", 120e-9}, {"dmdg", c.dmdg}, {"dmcgt", c.dmcgt}, {"jsd", .16},
+            {"jsws", 2e-7}, {"jswd", 3e-7}, {"jswgs", 6e-7}, {"jswgd", 9e-7},
+            {"cjs", .023}, {"cjd", .017}, {"cjsws", .8e-9}, {"cjswd", 1.6e-9},
+            {"cjswgs", 2.5e-9}, {"cjswgd", 4e-9}, {"xpart", -1}}, "ch");
+        p.nf = c.nf;
+        p.min = c.min;
+        p.geomod = c.mode;
+        p.dmci = c.dmci;
+        p.as = c.as;
+        p.pd = c.pd;
+        p.jss = .12;
+        const devices::BSIM4Core core(p, c.sign < 0);
+        const auto caps = core.compute_capacitances(-c.sign, 0, 0, c.sign * c.bias, c.sign * .5, 300.15);
+        for (unsigned terminal = 0; terminal < 2; ++terminal) {
+            const bool source = terminal == 0;
+            const Real dc = p.junction_diode(source, 300.15).evaluate(c.bias).first + 1e-12 * c.bias;
+            const Real ac = 2 * M_PI * 1e6 * (source ? caps.cbs : caps.cbd);
+            EXPECT_NEAR(c.sign * dc, c.currents[terminal], 2e-5 * std::abs(c.currents[terminal]));
+            EXPECT_NEAR(ac, c.currents[2 + terminal], 2e-5 * std::abs(c.currents[2 + terminal]));
+        }
+    }
+}

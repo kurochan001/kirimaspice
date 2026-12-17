@@ -485,10 +485,10 @@ struct BSIM4Params {
     // Layout-Dependent Parasitics (a BSIM4 extension)
     //==========================================================================
 
-    Real dmcg = 0.0;        ///< Distance from gate contact center to S/D contact [m]
-    Real dmci = 0.0;        ///< Distance from gate contact center to isolation edge [m]
-    Real dmdg = 0.0;        ///< Distance from S/D contact center to gate edge [m]
-    Real dmcgt = 0.0;       ///< Distance from gate contact center to gate edge (top) [m]
+    Real dmcg = 0.0;        ///< Contact center to gate edge [m]
+    Real dmci = std::numeric_limits<Real>::quiet_NaN(); ///< Contact center to isolation edge [m], defaults to DMCG
+    Real dmdg = 0.0;        ///< Contact center to gate edge of a merged end [m]
+    Real dmcgt = 0.0;       ///< Test structure adjustment to DMCG and DMDG [m]
     Real dwj = std::numeric_limits<Real>::quiet_NaN();  ///< Junction width reduction (defaults to DWC) [m]
     Real xgw = 0.0;         ///< Distance from gate contact to channel edge [m]
     Real xgl = 0.0;         ///< Offset of gate length [m]
@@ -531,8 +531,8 @@ struct BSIM4Params {
     Real mult_q = 1.0;      ///< Charge variability multiplier
     Real mult_fn = 1.0;     ///< Flicker-noise variability multiplier
     Real min = 0;           ///< Minimize drain (0) or source (1) diffusion for even NF
-    Real as = 0.0;          ///< Source diffusion area [m²]
-    Real ad = 0.0;          ///< Drain diffusion area [m²]
+    Real as = std::numeric_limits<Real>::quiet_NaN(); ///< Source diffusion area [m²], from layout if omitted
+    Real ad = std::numeric_limits<Real>::quiet_NaN(); ///< Drain diffusion area [m²], from layout if omitted
     Real ps = std::numeric_limits<Real>::quiet_NaN(); ///< Source perimeter [m], from geometry if omitted
     Real pd = std::numeric_limits<Real>::quiet_NaN(); ///< Drain perimeter [m], from geometry if omitted
     int nrd = 1;            ///< Number of drain diffusion squares
@@ -654,7 +654,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
                                     std::vector<std::string>* unused = nullptr,
                                     const std::string& version = {});
 
-/// Set an instance parameter (W, L, NF, M, AS, AD, PS, PD, NRD, NRS and the
+/// Set an instance parameter (W, L, NF, M, MIN, GEOMOD, AS, AD, PS, PD, NRD, NRS and the
 /// MULT_ factors; the name in lower case) and say whether the name is one.
 /// The card reader and the element line both set them here, the element line
 /// last.

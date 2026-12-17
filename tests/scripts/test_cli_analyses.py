@@ -696,6 +696,36 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_junction_layout_cards_and_local_overrides(self):
+        # BSIM4 table 12.1 and ngspice-47. Exercise model and instance
+        # selection and overrides for only one area or one isolation edge.
+        for sign, nf, mini, bias, model_geo, instance, offsets, expected in (
+                (1, 2, 1, .28, 2, "", "DMDG=170n DMCGT=20n DMCI=80n",
+                 (7.22322155e-08, 1.50552604e-07, 7.82089941e-08, 1.44309958e-07)),
+                (-1, 4, 0, -.42, 3, "GEOMOD=10", "DMDG=170n DMCGT=20n DMCI=80n",
+                 (1.85202107e-12, 2.81570379e-12, 5.89536793e-08, 8.36050362e-08)),
+                (-1, 3, 1, .28, 4, "AS=.025p PD=4.15u", "DMDG=180n DMCGT=25n",
+                 (-8.15870043e-08, -1.30744866e-07, 5.01538101e-08, 1.12318493e-07)),
+                (1, 3, 1, .28, 8, "AS=0 PD=0", "DMDG=180n DMCGT=0 DMCI=0",
+                 (7.45448787e-08, 1.01609095e-07, 4.21914813e-08, 9.74605733e-08))):
+            with self.subTest(geometry=model_geo, instance=instance):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 junction layout\nVd d 0 0\nVs s 0 0\nVb b 0 {sign*bias} AC 1\n"
+                    f"Vg g 0 {-sign}\nM1 d g s b ch L=.18u W=2.4u NF={nf} MIN={mini} {instance}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} XW=30n DWJ=50n CF=0 "
+                    f"CGSO=0 CGDO=0 CGBO=0 XPART=-1 PERMOD=1 GEOMOD={model_geo} DMCG=120n "
+                    f"{offsets} JSD=.16 JSWS=2e-7 JSWD=3e-7 "
+                    "JSWGS=6e-7 JSWGD=9e-7 CJS=.023 CJD=.017 CJSWS=.8n CJSWD=1.6n "
+                    "CJSWGS=2.5n CJSWGD=4n\n.options temp=27 tnom=27 gmin=1e-12 "
+                    f"reltol=1e-9 abstol=1e-16\n.dc Vb {sign*bias} {sign*bias} 1\n.print dc i(Vs) i(Vd)\n"
+                    ".ac lin 1 1meg 1meg\n.print ac ii(Vs) ii(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, dc = self.table(result.stdout, "DC Sweep Table")
+                _, ac = self.table(result.stdout, "AC Analysis Table")
+                for got, ref in zip((*dc[0][1:], *ac[0][1:]), expected, strict=True):
+                    self.assertAlmostEqual(got, ref, delta=2e-5 * abs(ref))
+
     def test_bsim4_size_dependent_iv_cv_and_diffusion_geometry(self):
         # ngspice-47, BSIM4 section 1.3. Gate and body excitation distinguish
         # the current, intrinsic charge and diffusion dimensions of each finger.
