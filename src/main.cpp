@@ -352,7 +352,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                config.ac_sensitivity.empty() && !config.noise.enabled && !config.pz.enabled;
     // A netlist without an analysis line runs the operating point as if it had
     // .OP; .OP with .DC runs both, as ngspice-45.2 does (run 2026-11-28)
-    const bool run_dc_point = config.op_requested || asks_for_none;
+    const std::size_t operating_points = config.op_requested || asks_for_none
+        ? std::max(std::size_t{1}, control_sweeps.operating_points) : 0;
     if (asks_for_none) {
         spdlog::info("No analysis specified, running the operating point as for .OP");
     }
@@ -433,8 +434,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                  config.measures, run_dc)) return kExitAnalysisFailed;
     }
 
-    // Run single-point DC analysis (legacy .DC/.OP)
-    if (run_dc_point) {
+    // Each selected op produces a plot. A directive or an implicit DC
+    // operating point requests one solve when there are no control plots.
+    for (std::size_t i = 0; i < operating_points; ++i) {
         spdlog::info("Running DC analysis...");
         solvers::DCSolver dc_solver(*circuit, config);
 

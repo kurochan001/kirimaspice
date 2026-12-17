@@ -905,6 +905,7 @@ struct SimulationConfig {
         Real input_phase = 0.0;                 ///< AC input phase [degrees]
     } ac;
     struct ControlSweeps {
+        std::size_t operating_points = 0;
         std::vector<ControlWaveformSweep<DCSweepConfig>> dc;
         std::vector<ControlWaveformSweep<Transient>> tran;
         std::vector<ControlWaveformSweep<AC>> ac;

@@ -39,6 +39,16 @@ class CliAnalyses(unittest.TestCase):
                      if line.startswith("Plotname:")]
         return result, plots
 
+    def test_each_selected_control_op_produces_an_operating_point(self):
+        # A 1:2 divider has 1 V at the tap. ngspice-47 emits one plot per
+        # selected op, including repeats; an unselected branch emits none.
+        result, plots = self.run_deck(
+            "Operating points inside control flow\nV1 in 0 1.5\nR1 in out 1k\nR2 out 0 2k\n"
+            ".control\nop\nforeach n 0 1\nif $n > 0\nrepeat 3\nop\nend\nend\nend\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, ["DC Operating Point"] * 4)
+        self.assertEqual(re.findall(r"(?m)^V\(out\) = (\S+) V$", result.stdout), ["1"] * 4)
+
     def test_nested_control_analyses_keep_their_print_and_measure_requests(self):
         # ngspice-47. The divider's DC output is 2/3 of its input, and
         # H(f) = 1/(1.5 + j*2*pi*f*R1*C). Each loop form selects the same body.

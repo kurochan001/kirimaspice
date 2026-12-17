@@ -1285,6 +1285,7 @@ static size_t execute_commands_range(
                 break;
             case ControlCommandType::OP:
                 config.op_requested = true;
+                ++config.control_sweeps.operating_points;
                 bindings.begin_plot();
                 bindings.last_analysis = "op";
                 break;
