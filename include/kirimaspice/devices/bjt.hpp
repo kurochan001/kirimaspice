@@ -105,8 +105,7 @@ public:
 
     void accept_solution(const DenseVector& node_voltages) override;
     Checkpoint checkpoint() override {
-        return checkpoint_fields(history_, saved_history_, enable_voltage_limiting_, vbe_last_eval_,
-                                 vbc_last_eval_, limited_in_last_stamp_,
+        return checkpoint_fields(history_, saved_history_, enable_voltage_limiting_, iteration_, saved_iteration_,
                                  cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_, cap_stamped_);
     }
 
@@ -125,7 +124,7 @@ public:
 
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
     bool voltage_limiting_enabled() const { return enable_voltage_limiting_; }
-    bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
+    bool limited_in_last_stamp() const override { return iteration_.limited; }
 
     /// Scale IS (XTI, EG), BF and BR (XTB), and ISE and ISC (XTI, EG, NE or
     /// NC, XTB) to temp_kelvin. Both junctions use their temperature-
@@ -243,6 +242,7 @@ private:
     std::array<Real, 2> junction_voltages(const DenseVector& v, bool ground_at_zero) const;
 
     bool has_external_capacitance() const { return xcjc_ < 1.0 && cjc_ > 0.0; }
+    void stamp_substrate(MNASystem& mna, const DenseVector& voltages) const;
     static Real branch_voltage(const DenseVector& v, bool ground_at_zero, NodeId p, NodeId n);
     Real external_junction_voltage(const DenseVector& v, bool ground_at_zero) const {
         return branch_voltage(v, ground_at_zero, *base_contact_, collector());
@@ -260,6 +260,7 @@ private:
     std::pair<NodeId, NodeId> substrate_nodes_{NODE_GND, NODE_GND};
     Real cjs_ = 0.0, vjs_ = .75, mjs_ = 0.0;
     Real cjs_tnom_ = 0.0, vjs_tnom_ = .75;
+    Real iss_ = 0.0, iss_tnom_ = 0.0, ns_ = 1.0;
 
     // Parameters (at the present temperature; _tnom at TNOM)
     Real is_, beta_f_, nf_, isc_, beta_r_, nr_, vaf_, var_, ikf_, ikr_;
@@ -276,9 +277,12 @@ private:
     bool isc_tracks_is_;
 
     bool enable_voltage_limiting_ = true;
-    mutable bool limited_in_last_stamp_ = false;
-    mutable Real vbe_last_eval_ = 0.0;  // iteration state of the step limiting
-    mutable Real vbc_last_eval_ = 0.0;
+    struct JunctionIteration {
+        Real vbe = 0.0, vbc = 0.0, vsub = 0.0;
+        bool limited = false;
+    };
+    mutable JunctionIteration iteration_;
+    JunctionIteration saved_iteration_;
 
     // Integrate each physical charge using the unit-capacitance companion.
     // Its samples are Q, and its accepted derivative is the junction current.

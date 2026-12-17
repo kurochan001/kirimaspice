@@ -334,6 +334,32 @@ TYPED_TEST(BjtSharedModel, ForwardTransitChargeUsesTheForwardBiasAndItsOwnExpone
     }
 }
 
+TYPED_TEST(BjtSharedModel, RejectedTrialRestoresAllThreeJunctionLimiters) {
+    devices::BJTParams params;
+    params.iss = 2e-14;
+    params.subs = 1;
+    TypeParam q(1, "Q1", 1, 2, 0, params, std::nullopt, 3);
+    const Real sign = TypeParam::polarity;
+    auto stamp = [&](Real collector, Real base, Real substrate) {
+        MNASystem system;
+        system.resize(3, 0);
+        q.stamp_dc_nonlinear(system, {sign * collector, sign * base, sign * substrate});
+        return system;
+    };
+    stamp(0, .62, .45);
+    ASSERT_FALSE(q.limited_in_last_stamp());
+    q.save_state();
+    const auto first = stamp(-.1, 1.4, 1.6);
+    ASSERT_TRUE(q.limited_in_last_stamp());
+    const auto second = stamp(-.1, 1.4, 1.6);
+    ASSERT_NE(second.b[2], first.b[2]);
+    q.restore_state();
+    EXPECT_FALSE(q.limited_in_last_stamp());
+    const auto retried = stamp(-.1, 1.4, 1.6);
+    EXPECT_EQ(retried.b, first.b);
+    EXPECT_EQ(retried.G.values, first.G.values);
+}
+
 TYPED_TEST(BjtSharedModel, ExternalCollectorChargeFollowsTheContactAndSurvivesRollback) {
     devices::BJTParams p;
     p.rb = 250;

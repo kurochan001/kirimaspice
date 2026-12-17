@@ -658,6 +658,39 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(ib / emitter, -1, delta=3e-5)
                 self.assertLess(abs(ic), 1e-15)
 
+    def test_bipolar_substrate_diode_current_and_small_signal_response(self):
+        # ngspice-47 has a DC substrate diode current. A clamped terminal
+        # has zero AC conductance when the substrate capacitance is zero.
+        for model, geometry, temp, ns, voltage, expected in (
+                ("NPN", 1, 27, 1, .4, -1.040830320e-7),
+                ("NPN", -1, 27, 1.4, .1, -1.187361892e-13),
+                ("PNP", 1, 65, 1, .8, -4.354404788e-12),
+                ("PNP", -1, 65, 1.4, .57, -4.157599521e-6)):
+            with self.subTest(model=model, geometry=geometry, temp=temp):
+                result, _ = self.run_deck("substrate diode\nVc c 0 0\nVb b 0 0\nVe e 0 0\n"
+                    f"Vs s 0 DC {voltage} AC 1\nQ1 c b e s qm\n"
+                    f".model qm {model}(ISS=2e-14 NS={ns} SUBS={geometry})\n.options temp={temp}\n"
+                    ".op\n.ac lin 1 1meg 1meg\n.print ac ir(Vs) ii(Vs)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                current = re.search(r"I\(Vs\)\s*=\s*(\S+)", result.stdout, re.I)
+                self.assertIsNotNone(current, result.stdout)
+                self.assertAlmostEqual(float(current[1]) / expected, 1, delta=3e-5)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                self.assertLess(abs(complex(*rows[0][1:])), 1e-15)
+
+    def test_bipolar_substrate_diode_current_tracks_a_transient_ramp(self):
+        # ngspice-47, with CJS=0 to isolate conduction rather than charge.
+        result, _ = self.run_deck("lateral substrate diode\n"
+            "Vs s 0 PWL(0 .2 5n .2 25n .55 60n .55)\nRload out 0 1k\nQ1 0 out 0 s qm\n"
+            ".model qm PNP(IS=1e-16 ISS=2e-14 NS=1.4 SUBS=-1)\n.options temp=65 reltol=1e-8\n"
+            ".tran .02n 40n 0 .02n\n.meas tran ramp find v(out) at=20n\n"
+            ".meas tran steady find v(out) at=40n\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for label, expected in (("ramp", .000295991), ("steady", .00240087)):
+            sample = re.search(r"^" + label + r"\s*=\s*(\S+)", result.stdout, re.M)
+            self.assertIsNotNone(sample, result.stdout)
+            self.assertAlmostEqual(float(sample[1]) / expected, 1, delta=5e-5)
+
     def test_bipolar_substrate_capacitance_reaches_the_intrinsic_terminal(self):
         # ngspice-47, with the substrate driven in AC. A nested subcircuit
         # makes the fourth pin distinct from a new unconnected local node.

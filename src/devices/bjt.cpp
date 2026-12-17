@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include "kirimaspice/devices/device_evaluation_error.hpp"
 
@@ -89,8 +90,12 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId int
     const bool vertical = p.subs == 0 ? Pol == BJTPolarity::NPN : p.subs == 1;
     // Preserve the three-terminal model when no substrate is requested.
     // Its mirrored NPN/PNP currents have no extra terminal-to-ground GMIN.
-    if (substrate || p.cjs > 0.0 || p.subs != 0)
+    if (substrate || p.cjs > 0.0 || p.iss > 0.0 || p.subs != 0)
         substrate_nodes_ = vertical ? std::pair{s, collector} : std::pair{intrinsic_base, s};
+    if (p.iss < 0.0 || !(p.ns > 0.0))
+        throw std::invalid_argument("BJT " + name + ": ISS must be nonnegative and NS positive");
+    iss_ = iss_tnom_ = p.iss;
+    ns_ = p.ns;
     cjs_ = cjs_tnom_ = p.cjs;
     vjs_ = vjs_tnom_ = p.vjs;
     mjs_ = p.mjs;
@@ -123,8 +128,10 @@ void BJT<Pol>::set_temperature(Real temp_kelvin) {
     const Real ratio = temp_kelvin / tnom_;
     const Real factlog = eg_ / vt_ * (ratio - 1.0) + xti_ * std::log(ratio);
     const Real bfactor = std::pow(ratio, xtb_);
-    is_ = is_tnom_ * std::exp(factlog);
-    isc_ = isc_tnom_ * std::exp(factlog);
+    const Real saturation_scale = std::exp(factlog);
+    is_ = is_tnom_ * saturation_scale;
+    isc_ = isc_tnom_ * saturation_scale;
+    iss_ = iss_tnom_ * saturation_scale;
     ise_ = ise_tnom_ * std::exp(factlog / ne_) / bfactor;
     isc_leak_ = isc_leak_tnom_ * std::exp(factlog / nc_) / bfactor;
     beta_f_ = beta_f_tnom_ * bfactor;
@@ -305,12 +312,12 @@ void BJT<Pol>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltag
     // (SPICE's pnjlim); at convergence the limited voltages are the voltages
     Real vbe_lim = vbe, vbc_lim = vbc;
     if (enable_voltage_limiting_) {
-        vbe_lim = core::limit_junction_step(vbe, vbe_last_eval_, nf_ * vt_, core::compute_vcrit(nf_ * vt_, is_));
-        vbc_lim = core::limit_junction_step(vbc, vbc_last_eval_, nr_ * vt_, core::compute_vcrit(nr_ * vt_, isc_));
+        vbe_lim = core::limit_junction_step(vbe, iteration_.vbe, nf_ * vt_, core::compute_vcrit(nf_ * vt_, is_));
+        vbc_lim = core::limit_junction_step(vbc, iteration_.vbc, nr_ * vt_, core::compute_vcrit(nr_ * vt_, isc_));
     }
-    vbe_last_eval_ = vbe_lim;
-    vbc_last_eval_ = vbc_lim;
-    limited_in_last_stamp_ = (vbe_lim != vbe) || (vbc_lim != vbc);
+    iteration_.vbe = vbe_lim;
+    iteration_.vbc = vbc_lim;
+    iteration_.limited = (vbe_lim != vbe) || (vbc_lim != vbc);
 
     const Evaluation e = evaluate(vbe_lim, vbc_lim);
     const auto& c = e.currents;
@@ -327,13 +334,44 @@ void BJT<Pol>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltag
 
     const int nc = index_of(nodes_[0]), nb = index_of(nodes_[1]), ne = index_of(nodes_[2]);
     stamp_jacobian(mna.G, e);
-    // ngspice-47 includes substrate GMIN in its DC and transient currents.
-    // Its clamped AC substrate current contains only the junction capacitance.
-    const auto [sp, sn] = substrate_nodes_;
-    if (sp != sn) stamp_admittance(mna.G, sp, sn, sp, sn, kGmin);
+    stamp_substrate(mna, node_voltages);
     if (nc >= 0) mna.b[nc] -= ic_eq;
     if (nb >= 0) mna.b[nb] -= ib_eq;
     if (ne >= 0) mna.b[ne] += ic_eq + ib_eq;
+}
+
+// ngspice-47 includes substrate conduction in DC and transient. AC and
+// pole-zero analysis use only the substrate capacitance at the resulting bias.
+template <BJTPolarity Pol>
+void BJT<Pol>::stamp_substrate(MNASystem& mna, const DenseVector& voltages) const {
+    const auto [p, n] = substrate_nodes_;
+    if (p == n) return;
+    const Real requested = branch_voltage(voltages, false, p, n);
+    Real v = requested;
+    Junction diode;
+    if (iss_ > 0.0) {
+        const Real nvt = ns_ * vt_;
+        if (enable_voltage_limiting_) {
+            v = core::limit_junction_step(requested, iteration_.vsub, nvt, core::compute_vcrit(nvt, iss_));
+            iteration_.limited |= v != requested;
+        }
+        if (v >= -3.0 * nvt) {
+            const Real x = v / nvt;
+            diode = {iss_ * std::expm1(x), iss_ * std::exp(x) / nvt};
+        } else {
+            // Match the value and slope at -3 nVt and approach -ISS at reverse bias.
+            const Real ratio = (-3.0 / std::numbers::e_v<Real>) * (nvt / v);
+            const Real tail = iss_ * ratio * ratio * ratio;
+            diode = {tail - iss_, -3.0 * tail / v};
+        }
+    }
+    iteration_.vsub = v;
+    const Real offset = polarity * (diode.i - diode.g * v);
+    if (!std::isfinite(offset) || !std::isfinite(diode.g))
+        throw DeviceEvaluationError("BJT " + name_ + ": substrate diode current or derivative is out of range");
+    stamp_admittance(mna.G, p, n, p, n, kGmin + diode.g);
+    if (p != NODE_GND) mna.b[p - 1] -= offset;
+    if (n != NODE_GND) mna.b[n - 1] += offset;
 }
 
 template <BJTPolarity Pol>
@@ -360,7 +398,7 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
     // i = a Q(v) + history. Newton's slope is a dQ/dv and its
     // equivalent current is i minus the slope times the evaluation voltage.
     // The two intrinsic voltages use the same Newton limiting as the DC current.
-    const Real vbe = vbe_last_eval_, vbc = vbc_last_eval_;
+    const Real vbe = iteration_.vbe, vbc = iteration_.vbc;
     const auto charge = junction_storage(vbe, vbc, evaluate(vbe, vbc));
     const auto& h = history_;
     auto stamp = [&](NodeId p, NodeId n, const auto& samples, Real old_current, Real q,
@@ -381,7 +419,7 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
     }
     if (cjs_ > 0.0) {
         const auto [p, n] = substrate_nodes_;
-        const Real vsub = branch_voltage(node_voltages, false, p, n);
+        const Real vsub = iteration_.vsub;
         const auto sub = substrate_depletion(vsub);
         stamp(p, n, h.qsub, h.isub, sub.q, sub.c, vsub);
     }
@@ -430,11 +468,13 @@ void BJT<Pol>::accept_solution(const DenseVector& node_voltages) {
 template <BJTPolarity Pol>
 void BJT<Pol>::save_state() {
     saved_history_ = history_;
+    saved_iteration_ = iteration_;
 }
 
 template <BJTPolarity Pol>
 void BJT<Pol>::restore_state() {
     history_ = saved_history_;
+    iteration_ = saved_iteration_;
     cap_stamped_ = false;
 }
 
@@ -442,8 +482,8 @@ template <BJTPolarity Pol>
 void BJT<Pol>::reset_state() {
     history_ = History{};
     saved_history_ = History{};
-    vbe_last_eval_ = 0.0;
-    vbc_last_eval_ = 0.0;
+    iteration_ = {};
+    saved_iteration_ = {};
     cap_stamped_ = false;
     cap_bdf_.reset();
     cap_tr_bdf2_.reset();
