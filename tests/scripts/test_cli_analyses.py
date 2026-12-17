@@ -696,6 +696,32 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_threshold_and_offset_temperature_coefficients(self):
+        # BSIM4 13.3, 13.4, 13.6 and 13.7. ngspice-47 at two
+        # temperatures under unit gate excitation (DC I, AC gm and AC Igate).
+        for sign, temp, vg, vd, vb, coefficients, expected in (
+                (1, 80, .42, .65, -.2, "TVOFF=.008 TNFACTOR=1.2 TETA0=.16 TVOFFCV=.012",
+                 (-1.43167010e-8, -4.05426938e-7, -1.53479244e-8)),
+                (-1, -20, .42, .65, -.2, "TVOFF=.008 TNFACTOR=1.2 TETA0=.16 TVOFFCV=.012",
+                 (2.78173720e-11, -1.12547512e-9, -1.53629633e-8)),
+                (-1, 80, .65, .9, -.1, "TVOFFCV=.012",
+                 (4.04750322e-6, -9.19572041e-5, -1.53586786e-8))):
+            with self.subTest(sign=sign, temp=temp, coefficients=coefficients):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 threshold temperature\nVg g 0 {sign*vg} AC 1\n"
+                    f"Vd d 0 {sign*vd}\nVb b 0 {sign*vb}\nM1 d g 0 b ch W=1u L=.1u\n"
+                    f".model ch {kind} LEVEL=14 TOXE=3n VTH0={sign*.5} U0=.067 TNOM=27 "
+                    f"VOFF=-.08 VOFFCV=.065 NFACTOR=1.1 ETA0=.09 {coefficients}\n"
+                    f".options TEMP={temp} RELTOL=1e-9 ABSTOL=1e-16\n"
+                    f".dc Vg {sign*vg} {sign*vg} 1\n.print dc i(Vd)\n"
+                    ".ac lin 1 1meg 1meg\n.print ac ir(Vd) ii(Vg)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, dc = self.table(result.stdout, "DC Sweep Table")
+                _, ac = self.table(result.stdout, "AC Analysis Table")
+                for got, ref in zip((dc[0][1], *ac[0][1:]), expected, strict=True):
+                    self.assertAlmostEqual(got, ref, delta=3e-5 * abs(ref))
+
     def test_bsim4_junction_depletion_temperature_and_body_drive(self):
         # BSIM4 11.2, 13.6 and ngspice-47. The two diffusion areas and
         # perimeters differ, with separate bottom, isolation and gate edges.

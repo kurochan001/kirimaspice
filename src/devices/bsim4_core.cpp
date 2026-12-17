@@ -392,10 +392,14 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     const Real lt = p.factor1 * std::sqrt(p.Xdep0);
     const Real rolloff = p.dvt0 * bsim4_short_channel_factor(p.dvt1 * leff / lt).value +
                          p.dvt0w * bsim4_short_channel_factor(p.dvt1w * p.get_weff() * leff / lt).value;
+    // Modes 2 and 3 apply the flat-band slope of BSIM4 13.2. Modes
+    // 0 and 1 take the zero-bias threshold slope in 7.20.
+    const Real flatband_slope = p.tempmod == 2 || p.tempmod == 3 ? -p.kt1 : p.kt1 + p.kt1l / leff;
     const Real vfb = polarity_ * p.vth0 - p.phi - p.k1 * p.sqrtPhi -
                      rolloff * (p.vbi - p.phi) + p.k3 * p.toxe * p.phi / (p.get_weff() + p.w0) +
                      p.k1ox * p.sqrtPhi * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) +
-                     (p.kt1 + p.kt1l / leff) * (temperature / p.tnom - 1.0);
+                     flatband_slope * (temperature / p.tnom - 1.0);
+    const Real voffcv = p.cv_overdrive_offset(temperature);
     const bool use_centroid = p.capmod == 2;
     const Real debye = use_centroid ? std::sqrt(p.epssub * bsim4_thermal_voltage(p.tnom) /
                                  (qElectron * p.ndep * 1e6)) / 3.0 : 0.0;
@@ -415,12 +419,12 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
         Real vgst;
         if (p.cvchargemod == 1) {
             const Real mstar = 0.5 + std::atan(p.minvcv) / std::numbers::pi;
-            const Real offset = p.voffcv + p.voffcvl / leff - (1.0 - mstar) * raw;
+            const Real offset = voffcv + p.voffcvl / leff - (1.0 - mstar) * raw;
             const Real cdep = p.epssub / p.Xdep0;
             vgst = overdrive(mstar * raw, nvt) /
                    (mstar + th.n * coxe / cdep * std::exp(std::clamp(offset / nvt, -34.0, 34.0)));
         } else {
-            vgst = overdrive(raw - p.voffcv, guard_positive(p.noff * nvt, vt));
+            vgst = overdrive(raw - voffcv, guard_positive(p.noff * nvt, vt));
         }
 
         // The single-equation model uses the electrical oxide capacitance
@@ -781,7 +785,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
 
     // BSIM4 threshold DIBL (manual 2.32–2.34). The low-eta continuation
     // measured in ngspice-47 meets the linear branch with unit slope.
-    const Real eta = params_.eta0 + params_.etab * bias.vbs_eff;
+    const Real eta0 = params_.dibl_coefficient(T);
+    const Real eta = eta0 + params_.etab * bias.vbs_eff;
     const Real eta_scale = eta < 1e-4 ? 1.0 / (3.0 - 2e4 * eta) : 1.0;
     const Real eta_eff = eta < 1e-4 ? (2e-4 - eta) * eta_scale : eta;
     const Real dDIBL_Sft_dVd = eta_eff * theta0vb0;
@@ -823,7 +828,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("      T1_lpe  = {:+.6e} V", T1_lpe);
         spdlog::debug("      T1_temp = {:+.6e} V", T1_temp);
         spdlog::debug("    -DIBL_Sft = {:+.6e} V (eta0={:.3e}, theta0vb0={:.3e}, vds={:.6f})",
-                     term_dibl_sft, params_.eta0, theta0vb0, bias.vds);
+                     term_dibl_sft, eta0, theta0vb0, bias.vds);
         vth_debug_count_++;
     }
 
@@ -949,7 +954,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // ngspice b4ld.c: tmp1 = epssub / Xdep (no cit here)
     // cit is added only once in tmp4, not in tmp1
     const Real tmp1_n = cdep0;  // Bug fix: removed + params_.cit
-    const Real tmp2_n = params_.nfactor * tmp1_n;
+    const Real nfactor = params_.subthreshold_factor(T);
+    const Real tmp2_n = nfactor * tmp1_n;
     const Real tmp3_n = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
     Real tmp4_n = (tmp2_n + tmp3_n * Theta0 + params_.cit) / Cox_phys;
     if (tmp4_n >= -0.5) {
@@ -974,7 +980,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  cdep0     = {:.6e}", cdep0);
         spdlog::debug("  tmp1_n    = cdep0 = {:.6e}", tmp1_n);
         spdlog::debug("  tmp2_n    = nfactor * tmp1_n = {:.3e} * {:.6e} = {:.6e}",
-                     params_.nfactor, tmp1_n, tmp2_n);
+                     nfactor, tmp1_n, tmp2_n);
         spdlog::debug("  tmp3_n    = cdsc + cdscb*Vbs + cdscd*Vds = {:.6e}", tmp3_n);
         spdlog::debug("  Theta0    = {:.6e}", Theta0);
         spdlog::debug("  tmp3_n*Theta0 = {:.6e}", tmp3_n * Theta0);
@@ -1342,8 +1348,7 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
     const Real mstar = 0.5 + std::atan(params_.minv) / pi;
 
     // voffcbn: Offset voltage for smoothing
-    const Real leff = params_.get_leff();
-    const Real voffcbn = params_.voff + params_.voffl / std::max(leff, 1e-9);
+    const Real voffcbn = params_.current_overdrive_offset(th.temperature);
 
     // cdep0: Depletion capacitance [F/m²]
     // Formula: cdep0 = sqrt(q * ε_sub * N_dep / (2 * φ))
@@ -2686,7 +2691,7 @@ Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
 
     Real dvth_dibl = 0.0;
     if (vds > 0.0) {
-        const Real eta = params_.eta0 + params_.etab * vbs;
+        const Real eta = params_.dibl_coefficient(T) + params_.etab * vbs;
         dvth_dibl = -eta * vds;
     }
 
@@ -2722,9 +2727,9 @@ Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
         beta *= std::max(params_.mult_fn, 1e-3);
     }
 
-    const Real n = std::max(params_.nfactor, 1.0);
+    const Real n = std::max(params_.subthreshold_factor(T), 1.0);
     const Real ids0 = n * Vt * Vt * cox * weff / leff;
-    Real ids_sub = ids0 * limit_exp((vgs - vth - params_.voff) / (n * Vt));
+    Real ids_sub = ids0 * limit_exp((vgs - vth - params_.current_overdrive_offset(T)) / (n * Vt));
     ids_sub *= (1.0 - limit_exp(-std::max(vds, 0.0) / (n * Vt)));
 
     Real ids_lin = beta * (vgt_eff * vds - 0.5 * vds * vds);

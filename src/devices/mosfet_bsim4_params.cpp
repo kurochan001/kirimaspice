@@ -606,6 +606,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "cdscd") bsim4_params.cdscd = value;
         else if (key == "cit") bsim4_params.cit = value;
         else if (key == "nfactor") bsim4_params.nfactor = value;
+        else if (key == "tnfactor") bsim4_params.tnfactor = value;
         else if (key == "xj") bsim4_params.xj = value;
         else if (key == "vsat") bsim4_params.vsat = value;
         else if (key == "at") bsim4_params.at = value;
@@ -654,6 +655,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "lp") bsim4_params.lp = value;
         else if (key == "eu") bsim4_params.eu = value;
         else if (key == "voff") bsim4_params.voff = value;
+        else if (key == "voffl") bsim4_params.voffl = value;
+        else if (key == "tvoff") bsim4_params.tvoff = value;
         else if (key == "delta") bsim4_params.delta = value;
         else if (key == "rdsw") bsim4_params.rdsw = value;
         else if (key == "rdswmin") bsim4_params.rdswmin = value;
@@ -663,6 +666,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "prwb") bsim4_params.prwb = value;
         else if (key == "prt") bsim4_params.prt = value;
         else if (key == "eta0") bsim4_params.eta0 = value;
+        else if (key == "teta0") bsim4_params.teta0 = value;
         else if (key == "etab") bsim4_params.etab = value;
         // Channel Length Modulation & DIBL
         else if (key == "pclm") bsim4_params.pclm = value;
@@ -715,6 +719,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "vfbcv") bsim4_params.vfbcv = value;
         else if (key == "noff") bsim4_params.noff = value;
         else if (key == "voffcv") bsim4_params.voffcv = value;
+        else if (key == "tvoffcv") bsim4_params.tvoffcv = value;
         else if (key == "minvcv") bsim4_params.minvcv = value;
         else if (key == "voffcvl") bsim4_params.voffcvl = value;
         else if (key == "dlc") bsim4_params.dlc = value;

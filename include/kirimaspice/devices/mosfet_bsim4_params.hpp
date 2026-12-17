@@ -90,6 +90,7 @@ struct BSIM4Params {
     Real cdscd = 0.0;       ///< Drain-bias sensitivity of cdsc [F/(Vm²)]
     Real cit = 0.0;         ///< Interface trap capacitance [F/m²]
     Real nfactor = 1.0;     ///< Subthreshold swing factor
+    Real tnfactor = 0.0;    ///< Swing-factor slope per relative temperature change
     Real xj = 1.5e-7;       ///< Junction depth [m]
     Real vsat = 8.0e4;      ///< Saturation velocity at tnom [m/s]
     Real at = 3.3e4;        ///< Temperature coefficient of vsat [m/s]
@@ -200,7 +201,7 @@ struct BSIM4Params {
     Real eu = 1.67;         ///< Exponent of mobility degradation
     Real ucs = 1.67;        ///< Exponent of velocity degradation for source side
     Real voff = -0.08;      ///< Offset voltage in subthreshold region [V]
-    Real tvoff = 0.0;       ///< Temperature coefficient of voff [V/K]
+    Real tvoff = 0.0;       ///< Relative temperature coefficient of VOFF [1/K]
     Real voffl = 0.0;       ///< Channel length dependence of voff [Vm]
     Real minv = 0.0;        ///< Vgsteff fitting parameter for moderate inversion
     Real minvcv = 0.0;      ///< Vgsteff fitting parameter for CV in moderate inversion
@@ -217,6 +218,7 @@ struct BSIM4Params {
     Real prwb = 0.0;        ///< Body-effect on rdsw [V⁻⁰·⁵]
     Real prt = 0.0;         ///< Temperature coefficient of parasitic resistance [Ω·µm]
     Real eta0 = 0.08;       ///< DIBL effect in subthreshold region
+    Real teta0 = 0.0;       ///< DIBL coefficient slope per relative temperature change
     Real etab = -0.07;      ///< Body-bias coefficient of DIBL effect [V⁻¹]
 
     //==========================================================================
@@ -372,6 +374,7 @@ struct BSIM4Params {
     Real moin = 15.0;       ///< Coefficient for gate-bias-dependent surface potential
     Real noff = 1.0;        ///< C-V turn-on/off parameter
     Real voffcv = 0.0;      ///< C-V lateral shift parameter [V]
+    Real tvoffcv = 0.0;     ///< Relative temperature coefficient of VOFFCV [1/K]
 
     //==========================================================================
     // Junction Diode Parameters
@@ -587,6 +590,20 @@ struct BSIM4Params {
 
     BSIM4JunctionGeometry junction_geometry(bool source) const;
     BSIM4JunctionDiode junction_diode(bool source, Real temperature) const;
+
+    // BSIM4 13.3, 13.4, 13.6 and 13.7. Length corrections are independent of T.
+    Real current_overdrive_offset(Real temperature) const {
+        return voff * (1.0 + tvoff * (temperature - tnom)) + voffl / std::max(get_leff(), 1e-9);
+    }
+    Real cv_overdrive_offset(Real temperature) const {
+        return voffcv * (1.0 + tvoffcv * (temperature - tnom));
+    }
+    Real subthreshold_factor(Real temperature) const {
+        return nfactor + tnfactor * ((temperature - tnom) / tnom);
+    }
+    Real dibl_coefficient(Real temperature) const {
+        return eta0 + teta0 * ((temperature - tnom) / tnom);
+    }
 
     bool uses_nondefault_temperature_model() const { return tempmod >= 1 && tempmod <= 3; }
     /// Linear temperature scaling of the internal resistance and mobility parameters.

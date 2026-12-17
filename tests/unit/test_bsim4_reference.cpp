@@ -866,3 +866,56 @@ TEST(BSIM4AgainstNgspice, NominalTemperatureOtherThan27C) {
         EXPECT_NEAR(row.gmb, p.gmbs, 1e-3 * p.gmbs) << at;
     }
 }
+
+// BSIM4 13.3–4 and 13.6–7. At each operating temperature, a card with
+// explicit corrected coefficients must produce the same current and charge.
+TEST(BSIM4AgainstNgspice, ThresholdTemperatureSweepUsesNominalCoefficients) {
+    auto p = devices::bsim4_params_from_model(
+        {{"tnom", 12}, {"toxe", 3e-9}, {"vth0", .5}, {"voff", -.08}, {"tvoff", .008},
+         {"voffcv", .065}, {"tvoffcv", .012}, {"voffl", -1e-9}, {"voffcvl", 3e-9},
+         {"nfactor", 1.1}, {"tnfactor", 1.2}, {"eta0", .09}, {"teta0", .16},
+         {"capmod", 1}, {"cvchargemod", 1}}, "ch");
+    p.w = 1e-6;
+    p.l = .24e-6;
+    p.compute_derived_params(p.tnom);
+    const Real lt = p.factor1 * std::sqrt(p.Xdep0);
+    const Real theta = devices::bsim4_short_channel_factor(p.dsub * p.get_leff() / lt).value;
+    devices::BSIM4Core swept(p, false);
+    const devices::BSIM4Terminals v{.65, .9, 0.0, -.1};
+    for (Real celsius : {80.0, -20.0, 12.0, 80.0}) {
+        SCOPED_TRACE(celsius);
+        const Real temp = celsius + 273.15;
+        const Real dt = celsius - 12.0;
+        auto fixed = p;
+        fixed.voff = -.08 * (1.0 + .008 * dt);
+        fixed.voffcv = .065 * (1.0 + .012 * dt);
+        fixed.nfactor = 1.1 + 1.2 * dt / 285.15;
+        fixed.eta0 = .09 + .16 * dt / 285.15;
+        fixed.tvoff = fixed.tvoffcv = fixed.tnfactor = fixed.teta0 = 0.0;
+        devices::BSIM4Core reference(fixed, false);
+        const auto op = swept.evaluate(v[0], v[1], v[2], v[3], temp, theta);
+        const auto expected = reference.evaluate(v[0], v[1], v[2], v[3], temp, theta);
+        EXPECT_NEAR(op.vth, expected.vth, 1e-13);
+        EXPECT_NEAR(op.ids, expected.ids, 1e-12 * std::abs(expected.ids));
+        const auto charge = swept.intrinsic_charges(v, temp, theta);
+        const auto q = reference.intrinsic_charges(v, temp, theta);
+        for (size_t i = 0; i < q.size(); ++i) EXPECT_NEAR(charge[i], q[i], 1e-27);
+    }
+}
+
+// ngspice-47 @m1[qg] with no overlaps and the gate in accumulation.
+// KT1L affects the DC threshold in all modes and the C-V flat band in 0/1.
+TEST(BSIM4AgainstNgspice, FlatBandTemperatureInAccumulation) {
+    for (const int mode : {0, 1, 2, 3}) {
+        auto p = devices::bsim4_params_from_model(
+            {{"tnom", 12}, {"capmod", 1}, {"tempmod", mode}, {"toxe", 3e-9}, {"vth0", .4},
+             {"k1", 0}, {"k2", 0}, {"k3", 0}, {"dvt0", 0}, {"lpe0", 0}, {"lpeb", 0},
+             {"kt1", -.2}, {"kt1l", 8e-9}, {"at", 0}}, "ch");
+        p.w = 1e-6;
+        p.l = .2e-6;
+        devices::BSIM4Core device(p, false);
+        auto q = device.intrinsic_charges({-1.2, 0.0, 0.0, 0.0}, 353.15, 0.0);
+        const Real qgate = mode < 2 ? -1.66477552e-15 : -1.85444242e-15;
+        EXPECT_NEAR(q[0], qgate, 1e-20) << mode;
+    }
+}

@@ -584,7 +584,7 @@ Real MOSFET_BSIM4<P>::compute_threshold_voltage(Real vds, Real vbs) const {
 
     Real dvth_dibl = 0.0;
     if (vds > 0.0) {
-        Real eta_eff = params_.eta0 * (1.0 - params_.dsub * leff);
+        Real eta_eff = params_.dibl_coefficient(temperature_) * (1.0 - params_.dsub * leff);
         dvth_dibl = -eta_eff * vds;
     }
 
@@ -661,10 +661,10 @@ Real MOSFET_BSIM4<P>::compute_drain_current(Real vgs, Real vds, Real /*vbs*/, Re
 
     // Subthreshold region
     if (vgs_eff < 0.0) {
-        Real n = params_.nfactor;
+        Real n = params_.subthreshold_factor(temperature_);
         if (n < 1.0) n = 1.0;
 
-        Real voff = params_.voff;
+        const Real voff = params_.current_overdrive_offset(temperature_);
         Real arg = (vgs_eff - voff) / (n * Vt);
 
         if (arg > 20.0) arg = 20.0;
