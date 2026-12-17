@@ -12,6 +12,7 @@
 #include <sstream>
 #include <vector>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include "source_path.hpp"
 
@@ -217,5 +218,29 @@ TEST(BSIM4Transient, AcUsesDistinctGateAndDrainChargeDerivatives) {
                         1e15 / (2.0 * std::acos(-1.0) * 1e6);
         const Real reference = drive_gate ? -4.6560253 : 0.0199291;  // ngspice-47
         EXPECT_NEAR(ff, reference, 0.005 * std::abs(reference));
+    }
+}
+
+// ngspice-47 intrinsic charges in fC at |Vgs|=0.85 V with the physical
+// drain and source interchanged. The 40/60 partition distinguishes them.
+TEST(BSIM4Transient, CapmodOneChargesFollowPhysicalTerminals) {
+    for (const Real sign : {1.0, -1.0}) {
+        auto p = devices::bsim4_params_from_model({
+            {"toxe", 3e-9}, {"vth0", sign * 0.5}, {"u0", .067}, {"vsat", 8e4},
+            {"capmod", 1}, {"xpart", 0}}, "m");
+        p.w = 1e-6;
+        p.l = .18e-6;
+        p.type = sign;
+        p.compute_derived_params(p.tnom);
+        const auto theta = devices::bsim4_short_channel_factor(
+            p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
+        devices::BSIM4Core model(p, sign < 0);
+        const auto charge = model.intrinsic_charges(
+            {sign * .85, sign * -.15, 0, sign * -.25}, p.tnom, theta);
+        const std::array expected{1.27991049, -.26179018, -.19592650, -.82219382};
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            EXPECT_NEAR(sign * charge[i] * 1e15, expected[i], 3e-6) << "terminal " << i;
+        }
+        EXPECT_NEAR(charge[0] + charge[1] + charge[2] + charge[3], 0.0, 1e-29);
     }
 }

@@ -696,6 +696,47 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_capmod_one_terminal_capacitances(self):
+        # ngspice-47 at 1 MHz. With the four terminal voltages clamped and
+        # extrinsic capacitances set to zero, -Im(I)/omega is dQ/dV in F.
+        for kind, sign, temp, vg, vd, vb, partition, cv, drive, expected in (
+                ("NMOS", 1, 27, .9, .9, 0, 0, 0, "g", (1.69934921, -.55307418, -.82854849, -.31772653)),
+                ("NMOS", 1, 27, .9, 0, -.15, 0, 0, "d", (-.87434680, 1.04334633, .52055361, -.68955314)),
+                ("PMOS", -1, 27, .9, -1e-7, -.15, 0, 0, "d", (-1.05363378, .63035112, .10755842, .31572424)),
+                ("PMOS", -1, 75, .85, -.15, -.25, .5, 1, "d", (-2.11349464, 1.07209126, 1.07209126, -.03068787)),
+                ("NMOS", 1, 27, .5, .05, 0, 1, 0, "b", (-.40437456, -.00003234, -.00032842, .40473532))):
+            with self.subTest(kind=kind, drive=drive):
+                sources = "".join(f"V{t} {t} 0 {sign*v} AC {int(t == drive)}\n"
+                                  for t, v in zip("gdsb", (vg, vd, 0, vb), strict=True))
+                result, _ = self.run_deck("BSIM4 intrinsic capacitances\n" + sources +
+                    "M1 d g s b ch W=1u L=.18u\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n U0=.067 VSAT=8e4 "
+                    f"CAPMOD=1 XPART={partition} CVCHARGEMOD={cv} CGSO=0 CGDO=0 CGBO=0 "
+                    "CF=0 CJS=0 CJSWS=0 CJSWGS=0\n"
+                    f".options temp={temp}\n.ac lin 1 1meg 1meg\n.print ac ii(Vg) ii(Vd) ii(Vs) ii(Vb)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                for current, ref_ff in zip(rows[0][1:], expected, strict=True):
+                    ff = -current * 1e15 / (2 * math.pi * 1e6)
+                    self.assertAlmostEqual(ff, ref_ff, delta=max(2e-6, 2e-3 * abs(ref_ff)))
+
+    def test_bsim4_capmod_one_gate_charging_through_a_resistor(self):
+        # ngspice-47, 100 kOhm gate load, a 2 ps maximum step. The two
+        # samples exercise charging and discharging at different biases.
+        result, _ = self.run_deck("BSIM4 gate charging\n"
+            "Vi in 0 PWL(0 .3 .2n .3 .7n -.9 1.35n -.9 1.85n .3 2.5n .3)\n"
+            "Rg in g 100k\nVd d 0 -.1\nVb b 0 .15\nM1 d g 0 b ch W=1u L=.18u\n"
+            ".model ch PMOS LEVEL=14 TOXE=3n VTH0=-.5 U0=.067 VSAT=8e4 CAPMOD=1 XPART=.5 "
+            "CVCHARGEMOD=1 CGSO=0 CGDO=0 CGBO=0 CF=0 CJS=0 CJSWS=0 CJSWGS=0\n"
+            ".options method=trap temp=75 reltol=1e-8 vntol=1e-12 abstol=1e-15\n"
+            ".tran 2p 2.5n 0 2p\n.meas tran falling find v(g) at=.55n\n"
+            ".meas tran rising find v(g) at=1.9n\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name, voltage in (("falling", -.442431), ("rising", .242289)):
+            measured = re.search(rf"^{name}\s*=\s*(\S+)", result.stdout, re.M)
+            self.assertIsNotNone(measured, result.stdout)
+            self.assertAlmostEqual(float(measured[1]), voltage, delta=4e-5)
+
     def test_bsim4_junction_trap_currents_and_conductances(self):
         # ngspice-47 with clamped physical source and drain terminals. The
         # gate-edge case has no diffusion area or ordinary junction current.
