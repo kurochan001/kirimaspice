@@ -126,6 +126,21 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(values[0], -0.75, places=6)
                 self.assertAlmostEqual(values[1], -1.5 * math.sin(math.pi / 3), delta=5e-6)
 
+    def test_control_alter_sets_the_source_phasor_from_a_list(self):
+        # ngspice-47 uses degrees and retains the phase for a one-value list.
+        for name, network in (("Vx", "Vx out 0"), ("Ix", "Ix 0 out")):
+            for command, degrees in (("alter @{}[ac] = [ $&amp, -60 ]", -60),
+                                     ("alter {} ac = [ $&amp ]", 30)):
+                with self.subTest(name=name, command=command):
+                    result, _ = self.run_deck(
+                        f"Source phasor list\n{network} DC 0 AC 1 30\nR1 out 0 1\n.control\n"
+                        "let amp=2\n" + command.format(name) + "\nac lin 3 1 3\n"
+                        "meas ac quadrature find vi(out) at=2\n.endc\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    match = re.search(r"(?m)^quadrature = (\S+)", result.stdout)
+                    self.assertIsNotNone(match, result.stdout)
+                    self.assertAlmostEqual(float(match[1]), 2 * math.sin(math.radians(degrees)), delta=5e-6)
+
     def test_control_source_defaults_use_the_step_and_stop_of_each_transient(self):
         # ngspice-47. PULSE rise time and EXP time constants follow TSTEP,
         # SIN frequency follows 1/TSTOP. TMAX limits the integration step.

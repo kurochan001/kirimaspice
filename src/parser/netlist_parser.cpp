@@ -1063,6 +1063,25 @@ static void bind_foreach_word(ControlBindings& bindings, const std::string& name
     }
 }
 
+// ngspice-47 accepts [ magnitude ] and [ magnitude phase ] on the AC
+// parameter. Check both numbers before changing either phasor component.
+static void alter_ac_input(devices::Device& device, std::string expression) {
+    std::replace(expression.begin(), expression.end(), ',', ' ');
+    const auto fields = util::split_netlist_tokens(expression);
+    if ((fields.size() != 3 && fields.size() != 4) || fields.front() != "[" || fields.back() != "]") {
+        spdlog::warn("ALTER AC expects [ magnitude ] or [ magnitude phase ]: {}", expression);
+        return;
+    }
+    const auto magnitude = safe_stod(fields[1], "AC magnitude");
+    const auto phase = fields.size() == 4 ? safe_stod(fields[2], "AC phase") : std::nullopt;
+    if (!magnitude || (fields.size() == 4 && !phase)) return;
+    if (!device.set_parameter("ac", *magnitude)) {
+        spdlog::warn("ALTER AC requires an independent source: {}", device.name());
+        return;
+    }
+    if (phase) device.set_parameter("acphase", *phase);
+}
+
 // ALTER accepts a primary value, an explicit parameter, or @device[param].
 static void alter_control_device(std::vector<std::string> args, const ControlBindings& bindings,
                                  ExpressionEvaluator& evaluator, circuit::CircuitGraph& circuit) {
@@ -1100,8 +1119,12 @@ static void alter_control_device(std::vector<std::string> args, const ControlBin
         expression = expression.substr(1, expression.size() - 2);
     }
     try {
-        const Real value = evaluator.evaluate(expression);
         const auto device = circuit.get_device(target);
+        if (util::equals_icase(parameter, "ac") && expression.starts_with('[')) {
+            alter_ac_input(*device, expression);
+            return;
+        }
+        const Real value = evaluator.evaluate(expression);
         if (std::isfinite(value) && device->set_parameter(parameter, value)) {
             spdlog::info("ALTER: device '{}', parameter '{}' = {}", target, parameter, value);
         } else {
