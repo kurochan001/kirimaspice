@@ -493,6 +493,7 @@ struct BSIM4Params {
     Real dmdg = 0.0;        ///< Contact center to gate edge of a merged end [m]
     Real dmcgt = 0.0;       ///< Test structure adjustment to DMCG and DMDG [m]
     Real dwj = std::numeric_limits<Real>::quiet_NaN();  ///< Junction width reduction (defaults to DWC) [m]
+    Real rshg = 0.1;        ///< Gate electrode sheet resistance [ohm/square]
     Real xgw = 0.0;         ///< Distance from gate contact to channel edge [m]
     Real xgl = 0.0;         ///< Offset of gate length [m]
     Real ngcon = 1.0;       ///< Number of gate contacts
@@ -602,6 +603,7 @@ struct BSIM4Params {
 
     Real asymmetric_pocket_amplitude() const;
 
+    Real gate_electrode_resistance() const;  ///< Lumped electrode resistance [ohm]
     Real diffusion_resistance(bool source) const;  ///< External diffusion resistance [ohm]
     BSIM4JunctionGeometry junction_geometry(bool source) const;
     BSIM4JunctionDiode junction_diode(bool source, Real temperature) const;

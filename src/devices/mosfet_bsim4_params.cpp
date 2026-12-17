@@ -95,6 +95,26 @@ Real BSIM4Params::asymmetric_pocket_amplitude() const {
     return dvtp5 + std::copysign(std::exp(log_magnitude), dvtp2);
 }
 
+Real BSIM4Params::gate_electrode_resistance() const {
+    // BSIM4 9.10 and 12.1 use the diffusion width of one finger and the
+    // physical gate length, before the I–V or C–V length corrections.
+    if (rgatemod != 1) return 0.0;
+    const Real length = l + xl - xgl;
+    if (!(length > 0.0)) throw std::domain_error("BSIM4 gate electrode requires XGL < L + XL");
+    if (!(ngcon >= 1.0)) throw std::domain_error("BSIM4 gate electrode requires NGCON >= 1");
+    Real contacts = ngcon;
+    if (contacts != 1.0 && contacts != 2.0) {
+        spdlog::warn("BSIM4 NGCON must be 1 or 2; using 1 for the gate electrode");
+        contacts = 1.0;
+    }
+    const Real path = xgw + junction_width() / (3.0 * contacts);
+    if (rshg < 0.0 || path < 0.0) {
+        throw std::domain_error("BSIM4 gate electrode requires nonnegative sheet resistance and contact path");
+    }
+    const Real fingers = std::max(nf, 1.0);
+    return rshg * path / (contacts * length * fingers * parallel_copies() * channel_current_factor());
+}
+
 Real BSIM4Params::diffusion_resistance(bool source) const {
     // BSIM4 12.2.2. RGEOMOD=0 uses only an explicitly specified square
     // count. The squares already describe the diffusion of all fingers.
@@ -617,6 +637,9 @@ bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real v
     else if (key == "l") p.l = value;
     else if (key == "nf") p.nf = value;
     else if (key == "min") p.min = value;
+    else if (key == "rgatemod" && (value == 0.0 || value == 1.0)) p.rgatemod = static_cast<int>(value);
+    else if (key == "ngcon") p.ngcon = value;
+    else if (key == "xgw") p.xgw = value;
     else if (key == "geomod" && value >= 0.0 && value <= 10.0 && value == std::trunc(value))
         p.geomod = static_cast<int>(value);
     else if (key == "m") p.m = value;
@@ -735,6 +758,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "tvoff") bsim4_params.tvoff = value;
         else if (key == "delta") bsim4_params.delta = value;
         else if (key == "rsh") bsim4_params.rsh = value;
+        else if (key == "rshg") bsim4_params.rshg = value;
+        else if (key == "xgl") bsim4_params.xgl = value;
         else if (key == "rdsw") bsim4_params.rdsw = value;
         else if (key == "rdswmin") bsim4_params.rdswmin = value;
         else if (key == "rsw") bsim4_params.rsw = value;

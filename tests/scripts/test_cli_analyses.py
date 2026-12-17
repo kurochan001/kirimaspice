@@ -1841,6 +1841,47 @@ class CliAnalyses(unittest.TestCase):
         self.assertAlmostEqual(float(totals["onoise_total"].split()[0]) / 2.731159e-07, 1.0, places=5)
         self.assertAlmostEqual(float(totals["inoise_total"].split()[0]) / 5.462318e-07, 1.0, places=5)
 
+    def test_bsim4_gate_electrode_resistance_and_noise(self):
+        # BSIM4 9.10 / 12.1. Gate displacement current also carries the
+        # electrode's Johnson noise through a noiseless transimpedance.
+        # Reference amplitudes are from ngspice-47.
+        for sign, vg, vd, vb, nf, copies, mult_i, temp, model, instance, refs in (
+                (1, 1.05, .84, -.12, 1, 1, 1, 27, "RGATEMOD=1 RSHG=75", "",
+                 (1.381149361e-15, 1.380978404e-13, 7.407703595e-12)),
+                (-1, .74, -.28, -.4, 3, 2, .6, 85,
+                 "RGATEMOD=0 RSHG=120 NGCON=1 XGW=100n XGL=30n DWJ=60n",
+                 "RGATEMOD=1 NGCON=2 XGW=220n",
+                 (9.715500957e-16, 9.715449189e-14, 9.235784343e-12)),
+                (1, .74, -.28, -.4, 1, 2, 1, 85,
+                 "RGATEMOD=1 RSHG=75 NGCON=2 XGW=120n XGL=30n XL=55n DWJ=45n", "",
+                 (1.300671755e-15, 1.300654431e-13, 1.155794125e-11)),
+                (1, 1.05, .84, -.12, 3, 1, 1, 27,
+                 "RGATEMOD=1 RSHG=75 NGCON=2 XGW=120n", "RGATEMOD=0", (0, 0, 0))):
+            with self.subTest(sign=sign, nf=nf, instance=instance):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 gate electrode\nVg g 0 {sign*vg} AC 1\nVd d 0 {sign*vd}\n"
+                    f"Vb b 0 {sign*vb}\nHout out 0 Vg 1\n"
+                    f"M1 d g 0 b ch W=2.4u L=.28u NF={nf} M={copies} MULT_I={mult_i} MULT_Q=1.35 {instance}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n U0=.065 VSAT=90000 RDSW=0 "
+                    f"RDSWMIN=0 LINT=7n WINT=12n DWJ=0 XW=10n CGSO=550p CGDO=700p CGBO=140p "
+                    f"FNOIMOD=0 KF=0 NTNOI=0 {model}\n.options temp={temp} tnom=27 gmin=1e-12\n"
+                    ".noise v(out) Vg dec 1 10meg 100g\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = {float(f): float(a) for f, a in re.findall(
+                    r"^([\d.eE+-]+)\t([^\s]+)\t", result.stdout, re.M)}
+                for frequency, ref in zip((1e7, 1e9, 1e11), refs, strict=True):
+                    self.assertAlmostEqual(rows[frequency], ref, delta=2e-5 * ref)
+
+    def test_bsim4_gate_contact_limits(self):
+        for model, message in (("NGCON=.5", "NGCON >= 1"), ("XGL=.28u", "XGL < L + XL")):
+            with self.subTest(model=model):
+                result, _ = self.run_deck(
+                    "BSIM4 gate contact limits\nVg g 0 1\nVd d 0 .8\nM1 d g 0 0 ch L=.28u W=2u\n"
+                    f".model ch NMOS LEVEL=14 RGATEMOD=1 {model}\n.op\n.end\n")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(message, result.stderr)
+
     def test_bsim4_induced_gate_noise_and_drain_correlation(self):
         # A capacitor shifts the measured gate current by 90 degrees. Adding
         # it to the intrinsic drain current makes the sign of the imaginary
