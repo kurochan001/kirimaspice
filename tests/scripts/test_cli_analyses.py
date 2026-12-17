@@ -2408,6 +2408,36 @@ class CliAnalyses(unittest.TestCase):
                 for actual, expected in zip((current, -real, -imag, spectrum), refs, strict=True):
                     self.assertAlmostEqual(actual, expected, delta=3e-5 * abs(expected))
 
+    def test_bsim4_card_minv_controls_moderate_inversion(self):
+        # ngspice-47, BSIM4 eq. 3.8. Exercise the transfer curve and three
+        # terminal derivatives with both polarities and drain orientations.
+        for sign, vg, vd, vb, nf, temp, minv, mode, port, current, slope in (
+                (1, 0.99, 0.036, -0.18, 1, 27, 0.62, 5, "g",
+                 -1.5186007497e-05, 7.1313951492e-05),
+                (-1, 0.69, -0.29, -0.41, 3, 80, -1.15, 0, "d",
+                 -0.00010479083305, 0.0007496699174),
+                (1, 0.74, 0.19, -0.12, 3, 80, 2.1, 2, "b",
+                 -2.9450350094e-06, 1.4266348255e-05),
+                (-1, 1.23, 0.85, -0.36, 1, 27, 2.1, 5, "g",
+                 0.00015536918391, 0.00059481889226)):
+            with self.subTest(sign=sign, minv=minv, port=port):
+                kind = "NMOS" if sign > 0 else "PMOS"
+                copies = 1 if nf == 1 else 1.7
+                sources = "".join(f"V{p} {p} 0 {sign*v} AC {int(p == port)}\n"
+                                  for p, v in zip("gdb", (vg, vd, vb)))
+                result, _ = self.run_deck(
+                    "Moderate inversion\n" + sources + f"M1 d g 0 b ch W=2.4u L=.28u NF={nf} M={copies}\n"
+                    f".model ch {kind} LEVEL=14 MOBMOD={mode} EU=1 CAPMOD=1 NDEP=2e17 NSD=1e20 K1=.42 K2=-.02 "
+                    f"VTH0={sign*.57} VFB=-.79 PHIN=.02 TOXE=3n TOXP=3n U0=.065 VSAT=90000 AT=0 ADOS=0 "
+                    f"UTE=0 UA={'.25n' if mode == 2 else '2.5n'} UB=1.3e-18 UC={'-.58' if mode == 5 else '-.24n'} UD=3.8e17 "
+                    f"UA1=0 UB1=0 UC1=0 UD1=0 RDSW=0 RDSWMIN=0 NFACTOR=0 CDSC=0 CIT=0 MINV={minv} VOFF=-.08\n"
+                    f".options temp={temp} tnom=27 gmin=1e-12 reltol=1e-9\n"
+                    f".dc Vd {sign*vd} {sign*vd} .01\n.print dc i(Vd)\n.ac lin 1 1 1\n.print ac ir(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                dc, ac = [float(v) for v in re.findall(r"^[\d.eE+-]+\t([\d.eE+-]+)\s*$", result.stdout, re.M)]
+                self.assertAlmostEqual(dc, current, delta=3e-5 * abs(current) + 1e-16)
+                self.assertAlmostEqual(-ac, slope, delta=3e-5 * abs(slope) + 1e-16)
+
     def test_bsim4_mobility_five_field_and_body_factor(self):
         # ngspice-47. DC source current and the low-frequency derivative
         # of the drain current with respect to the selected physical port.

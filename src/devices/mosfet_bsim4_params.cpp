@@ -899,6 +899,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "noff") bsim4_params.noff = value;
         else if (key == "voffcv") bsim4_params.voffcv = value;
         else if (key == "tvoffcv") bsim4_params.tvoffcv = value;
+        else if (key == "minv") bsim4_params.minv = value;
         else if (key == "minvcv") bsim4_params.minvcv = value;
         else if (key == "voffcvl") bsim4_params.voffcvl = value;
         else if (key == "dlc") bsim4_params.dlc = value;
