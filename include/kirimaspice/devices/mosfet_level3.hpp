@@ -10,7 +10,7 @@
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
-#include <array>
+#include "kirimaspice/devices/mosfet_overlap.hpp"
 #include <cmath>
 
 namespace kirimaspice::devices {
@@ -263,16 +263,12 @@ private:
     Real sigma_ = 0.0;          ///< static feedback, ETA 8.15e-22 / (Cox Leff^3) [V/V]
     Real narrow_factor_ = 0.0;  ///< DELTA pi epsSi / (2 Cox) [m]
 
-    struct Overlap {
-        NodeId terminal;
-        Real capacitance;
-    };
-    std::array<Overlap, 3> overlaps() const {
+    GateOverlaps overlaps() const {
         return {{{source(), params_.cgso * params_.get_weff()},
                  {drain(), params_.cgdo * params_.get_weff()},
                  {bulk(), params_.cgbo * params_.get_leff()}}};
     }
-    std::array<device_utils::CapacitorHistory, 3> history_, saved_history_;
+    GateOverlapHistory history_, saved_history_;
 
 };
 

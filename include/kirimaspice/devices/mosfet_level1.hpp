@@ -5,6 +5,7 @@
 // Unified MOSFET Level 1 (Shichman-Hodges) template class
 #pragma once
 #include "kirimaspice/devices/mosfet_base.hpp"
+#include "kirimaspice/devices/mosfet_overlap.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 
 #ifdef LINEAR
@@ -104,9 +105,8 @@ public:
         compute_effective_voltages(voltage(drain()), voltage(gate()), voltage(source()), vgs, vds);
         const auto channel = channel_current(vgs, vds, effective_vbs(voltage(bulk()), voltage(source())));
         stamp_channel_jacobian(matrix, channel);
-        stamp_c(gate(), source(), get_gate_source_capacitance(vgs, vds));
-        stamp_c(gate(), drain(), get_gate_drain_capacitance(vgs, vds));
-        stamp_c(gate(), bulk(), cgbo_ * l_);
+        for (const auto& [terminal, cap] : overlaps())
+            stamp_c(gate(), terminal, cap);
     }
 
     // Accessors
@@ -172,7 +172,9 @@ public:
     /// Accept solution for transient analysis (updates voltage history)
     void accept_solution(const DenseVector& node_voltages) override;
 
-    /// The transient history (MOSFET_Base) and the voltages of the last
+    Real get_charge() const override { return overlap_history_.charge(); }
+
+    /// The gate-capacitance history and the voltages of the last
     /// evaluation, from which the step limiting starts: save_state and
     /// restore_state carry both, reset_state sets both to their initial
     /// values, the limiting then starting from 0 V as for a new device
@@ -274,6 +276,11 @@ private:
     Real w_;     // Channel width [m]
     Real l_;     // Channel length [m]
     Real vth_;   // Threshold voltage [V] (negative for P-channel)
+    GateOverlaps overlaps() const {
+        return {{{source(), cgso_ * w_}, {drain(), cgdo_ * w_}, {bulk(), cgbo_ * l_}}};
+    }
+    GateOverlapHistory overlap_history_, saved_overlap_history_;
+
     Real cgso_;  // G-S overlap capacitance per width [F/m]
     Real cgdo_;  // G-D overlap capacitance per width [F/m]
     Real cgbo_;  // G-B overlap capacitance per length [F/m]

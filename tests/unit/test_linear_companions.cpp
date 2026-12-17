@@ -28,6 +28,7 @@
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/inductor.hpp"
+#include "kirimaspice/devices/mosfet_level1.hpp"
 #include "kirimaspice/devices/mosfet_level3.hpp"
 #include "kirimaspice/devices/mutual_inductance.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
@@ -458,12 +459,7 @@ TEST(LinearCompanions, InductorFollowsItsDualCapacitorUnderEveryMethod) {
     }
 }
 
-TEST(LinearCompanions, LevelThreeOverlapRestoresHistoryAfterAStageOrRetry) {
-    devices::MOSFETLevel3Params params;
-    params.w = 10e-6;
-    params.cgso = 100e-9;
-    devices::MOSFET_Level3_N mos(1, "M1", 0, 1, 0, 0, params);
-    devices::Capacitor cap(2, "C1", 1, 0, params.cgso * params.get_weff());
+static void compare_overlap_history(devices::Device& mos, devices::Capacitor& cap) {
     const Real dt = 1e-8, chgtol = 1e-15;
     auto compare = [&](IntegrationMethod method, Real step, const TR_BDF2_Coefficients* stage = nullptr) {
         const Stamp m = stamp_of(mos, step, method, nullptr, stage);
@@ -493,4 +489,32 @@ TEST(LinearCompanions, LevelThreeOverlapRestoresHistoryAfterAStageOrRetry) {
     mos.accept_solution(point(-.5));
     cap.accept_solution(point(-.5));
     compare(IntegrationMethod::BACKWARD_EULER, dt);
+}
+
+TEST(LinearCompanions, LevelThreeOverlapRestoresHistoryAfterAStageOrRetry) {
+    devices::MOSFETLevel3Params params;
+    params.w = 10e-6;
+    params.cgso = 100e-9;
+    devices::MOSFET_Level3_N mos(1, "M1", 0, 1, 0, 0, params);
+    devices::Capacitor cap(2, "C1", 1, 0, params.cgso * params.get_weff());
+    compare_overlap_history(mos, cap);
+}
+
+TEST(LinearCompanions, LevelOneOverlapRestoresCurrentAndCharge) {
+    const Real width = 10e-6, length = 1e-6;
+    devices::MOSFET_N mos(1, "M1", 0, 1, 0, 2e-5, width, length, .7, 1e-7);
+    devices::Capacitor cap(2, "C1", 1, 0, width * 1e-7);
+    compare_overlap_history(mos, cap);
+    // All three far terminals are at ground. The gate sees the sum of
+    // the overlaps while each individual branch keeps its own current.
+    devices::MOSFET_P pmos(3, "M2", 0, 1, 0, 2e-5, width, length, -.7, 1e-7, 2e-7, 4e-7);
+    const Real capacitance = width * (1e-7 + 2e-7) + length * 4e-7;
+    pmos.accept_solution(point(-.75));
+    pmos.save_state();
+    pmos.accept_solution(point(.2));
+    EXPECT_NEAR(pmos.get_charge(), .2 * capacitance, 1e-26);
+    pmos.restore_state();
+    EXPECT_NEAR(pmos.get_charge(), -.75 * capacitance, 1e-26);
+    pmos.reset_state();
+    EXPECT_EQ(pmos.get_charge(), 0);
 }

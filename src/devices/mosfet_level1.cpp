@@ -366,43 +366,18 @@ void MOSFET_Level1<P>::stamp_transient(MNASystem& mna,
                                         IntegrationMethod method,
                                         const BDFCoefficients* bdf_coef,
                                         const TR_BDF2_Coefficients* tr_bdf2_coef) const {
-    // Step 1: Stamp DC nonlinear model
     stamp_dc_nonlinear(mna, node_voltages);
-
-    // Save timestep and method for accept_solution()
-    timestep_ = timestep;
-    last_method_ = method;
-
-    // The overlap capacitances CGSO W, CGDO W and CGBO L by backward Euler,
-    // whatever the method: the current C / dt (V - V_prev) from the first
-    // node to the second, with V_prev accepted at the last time point
-    // (accept_solution); node k at element k - 1, as the stamps read it
-    (void)bdf_coef;
-    (void)tr_bdf2_coef;
-    const int nd_idx = (nodes_[0] == NODE_GND) ? -1 : static_cast<int>(nodes_[0] - 1);
-    const int ng_idx = (nodes_[1] == NODE_GND) ? -1 : static_cast<int>(nodes_[1] - 1);
-    const int ns_idx = (nodes_[2] == NODE_GND) ? -1 : static_cast<int>(nodes_[2] - 1);
-    const int nb_idx = (bulk_ == NODE_GND) ? -1 : static_cast<int>(bulk_ - 1);
-    auto companion = [&](Real cap, int n1, int n2, Real v_prev) {
-        if (cap <= 0.0) {
-            return;
-        }
-        const Real g = cap / timestep;
-        device_utils::stamp_capacitor_companion(mna, n1, n2, g, -g * v_prev, 1.0);
-    };
-    companion(cgso_ * w_, ng_idx, ns_idx, vgs_prev_);
-    companion(cgdo_ * w_, ng_idx, nd_idx, vgd_prev_);
-    companion(cgbo_ * l_, ng_idx, nb_idx, vgb_prev_);
+    overlap_history_.stamp(mna, gate(), overlaps(), timestep, method, bdf_coef, tr_bdf2_coef);
 }
 
 template<Polarity P>
 Real MOSFET_Level1<P>::get_gate_source_capacitance(Real /*v_gs_eff*/, Real /*v_ds_eff*/) const {
-    return cgso_ * w_;
+    return overlaps()[0].capacitance;
 }
 
 template<Polarity P>
 Real MOSFET_Level1<P>::get_gate_drain_capacitance(Real /*v_gs_eff*/, Real /*v_ds_eff*/) const {
-    return cgdo_ * w_;
+    return overlaps()[1].capacitance;
 }
 
 template<Polarity P>
@@ -477,21 +452,22 @@ std::vector<NoiseSource> MOSFET_Level1<P>::get_noise_sources(const DenseVector& 
 
 template<Polarity P>
 void MOSFET_Level1<P>::save_state() {
-    MOSFET_Base::save_state();
+    saved_overlap_history_ = overlap_history_;
     vgs_last_eval_saved_ = vgs_last_eval_;
     vds_last_eval_saved_ = vds_last_eval_;
 }
 
 template<Polarity P>
 void MOSFET_Level1<P>::restore_state() {
-    MOSFET_Base::restore_state();
+    overlap_history_ = saved_overlap_history_;
     vgs_last_eval_ = vgs_last_eval_saved_;
     vds_last_eval_ = vds_last_eval_saved_;
 }
 
 template<Polarity P>
 void MOSFET_Level1<P>::reset_state() {
-    MOSFET_Base::reset_state();
+    overlap_history_ = {};
+    saved_overlap_history_ = {};
     vgs_last_eval_ = vds_last_eval_ = 0.0;
     vgs_last_eval_saved_ = vds_last_eval_saved_ = 0.0;
     limited_in_last_stamp_ = false;
@@ -499,113 +475,12 @@ void MOSFET_Level1<P>::reset_state() {
 
 template<Polarity P>
 void MOSFET_Level1<P>::accept_solution(const DenseVector& node_voltages) {
-    const int nd_idx = (nodes_[0] == NODE_GND) ? -1 : static_cast<int>(nodes_[0]);
-    const int ng_idx = (nodes_[1] == NODE_GND) ? -1 : static_cast<int>(nodes_[1]);
-    const int ns_idx = (nodes_[2] == NODE_GND) ? -1 : static_cast<int>(nodes_[2]);
-
-    // G-S junction
-    Real vgs_new = 0.0;
-    if (ng_idx >= 0) vgs_new += node_voltages[ng_idx];
-    if (ns_idx >= 0) vgs_new -= node_voltages[ns_idx];
-
-    if (cgso_ > 0.0) {
-        Real cgs = cgso_ * w_;
-        charge_gs_prev_ = charge_gs_;
-        charge_gs_ = cgs * vgs_new;
-    }
-
-    vgs_prev3_ = vgs_prev2_;
-    vgs_prev2_ = vgs_prev_;
-    vgs_prev_ = vgs_new;
-
-    // G-D junction
-    Real vgd_new = 0.0;
-    if (ng_idx >= 0) vgd_new += node_voltages[ng_idx];
-    if (nd_idx >= 0) vgd_new -= node_voltages[nd_idx];
-
-    if (cgdo_ > 0.0) {
-        Real cgd = cgdo_ * w_;
-        charge_gd_prev_ = charge_gd_;
-        charge_gd_ = cgd * vgd_new;
-    }
-
-    vgd_prev3_ = vgd_prev2_;
-    vgd_prev2_ = vgd_prev_;
-    vgd_prev_ = vgd_new;
-
-    // G-B overlap, to the bulk
-    Real vgb_new = 0.0;
-    if (ng_idx >= 0) vgb_new += node_voltages[ng_idx];
-    if (bulk_ != NODE_GND) vgb_new -= node_voltages[bulk_];
-
-    if (cgbo_ > 0.0) {
-        Real cgb = cgbo_ * l_;
-        charge_gb_prev_ = charge_gb_;
-        charge_gb_ = cgb * vgb_new;
-    }
-
-    vgb_prev3_ = vgb_prev2_;
-    vgb_prev2_ = vgb_prev_;
-    vgb_prev_ = vgb_new;
-
-    first_accept_ = false;
+    overlap_history_.accept(node_voltages, gate(), overlaps());
 }
 
 template<Polarity P>
 Real MOSFET_Level1<P>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    if (!is_dynamic()) {
-        return 0.0;
-    }
-
-    const int nd_idx = (nodes_[0] == NODE_GND) ? -1 : static_cast<int>(nodes_[0]);
-    const int ng_idx = (nodes_[1] == NODE_GND) ? -1 : static_cast<int>(nodes_[1]);
-    const int ns_idx = (nodes_[2] == NODE_GND) ? -1 : static_cast<int>(nodes_[2]);
-
-    Real total_lte = 0.0;
-
-    // G-S junction LTE
-    if (cgso_ > 0.0) {
-        Real vgs_now = 0.0;
-        if (ng_idx >= 0) vgs_now += node_voltages[ng_idx];
-        if (ns_idx >= 0) vgs_now -= node_voltages[ns_idx];
-
-        Real cgs = cgso_ * w_;
-        Real charge_gs_now = cgs * vgs_now;
-        Real delta_q_gs = std::abs(charge_gs_now - charge_gs_prev_);
-        Real q_scale_gs = std::max(std::abs(charge_gs_prev_), std::abs(charge_gs_now));
-        Real lte_gs = delta_q_gs / (chgtol + q_scale_gs);
-        total_lte += lte_gs * lte_gs;
-    }
-
-    // G-D junction LTE
-    if (cgdo_ > 0.0) {
-        Real vgd_now = 0.0;
-        if (ng_idx >= 0) vgd_now += node_voltages[ng_idx];
-        if (nd_idx >= 0) vgd_now -= node_voltages[nd_idx];
-
-        Real cgd = cgdo_ * w_;
-        Real charge_gd_now = cgd * vgd_now;
-        Real delta_q_gd = std::abs(charge_gd_now - charge_gd_prev_);
-        Real q_scale_gd = std::max(std::abs(charge_gd_prev_), std::abs(charge_gd_now));
-        Real lte_gd = delta_q_gd / (chgtol + q_scale_gd);
-        total_lte += lte_gd * lte_gd;
-    }
-
-    // G-B junction LTE
-    if (cgbo_ > 0.0) {
-        Real vgb_now = 0.0;
-        if (ng_idx >= 0) vgb_now += node_voltages[ng_idx];
-        if (bulk_ != NODE_GND) vgb_now -= node_voltages[bulk_];
-
-        Real cgb = cgbo_ * l_;
-        Real charge_gb_now = cgb * vgb_now;
-        Real delta_q_gb = std::abs(charge_gb_now - charge_gb_prev_);
-        Real q_scale_gb = std::max(std::abs(charge_gb_prev_), std::abs(charge_gb_now));
-        Real lte_gb = delta_q_gb / (chgtol + q_scale_gb);
-        total_lte += lte_gb * lte_gb;
-    }
-
-    return std::sqrt(total_lte);
+    return overlap_history_.lte(chgtol, node_voltages, gate(), overlaps(), saved_overlap_history_);
 }
 
 template<Polarity P>

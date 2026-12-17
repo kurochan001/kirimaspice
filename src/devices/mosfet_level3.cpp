@@ -346,13 +346,7 @@ void MOSFET_Level3<P>::stamp_transient(MNASystem& mna,
                                         const BDFCoefficients* bdf_coef,
                                         const TR_BDF2_Coefficients* tr_bdf2_coef) const {
     stamp_dc_nonlinear(mna, node_voltages);
-    const auto index = [](NodeId n) { return n == NODE_GND ? -1 : static_cast<int>(n - 1); };
-    const auto caps = overlaps();
-    for (std::size_t i = 0; i < caps.size(); ++i) {
-        const auto& [terminal, cap] = caps[i];
-        if (cap > 0.0)
-            history_[i].stamp(mna, index(gate()), index(terminal), cap, method, timestep, bdf_coef, tr_bdf2_coef);
-    }
+    history_.stamp(mna, gate(), overlaps(), timestep, method, bdf_coef, tr_bdf2_coef);
 }
 
 template<Polarity P>
@@ -444,22 +438,12 @@ void MOSFET_Level3<P>::reset_state() {
 
 template<Polarity P>
 void MOSFET_Level3<P>::accept_solution(const DenseVector& node_voltages) {
-    const Real vg = core::accepted_node_voltage(node_voltages, gate());
-    const auto caps = overlaps();
-    for (std::size_t i = 0; i < caps.size(); ++i)
-        history_[i].accept(vg - core::accepted_node_voltage(node_voltages, caps[i].terminal));
+    history_.accept(node_voltages, gate(), overlaps());
 }
 
 template<Polarity P>
 Real MOSFET_Level3<P>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    const Real vg = core::accepted_node_voltage(node_voltages, gate());
-    const auto caps = overlaps();
-    Real worst = 0.0;
-    for (std::size_t i = 0; i < caps.size(); ++i) {
-        const Real v = vg - core::accepted_node_voltage(node_voltages, caps[i].terminal);
-        worst = std::max(worst, history_[i].linear_charge_lte(v, chgtol, saved_history_[i]));
-    }
-    return worst;
+    return history_.lte(chgtol, node_voltages, gate(), overlaps(), saved_history_);
 }
 
 template<Polarity P>

@@ -616,6 +616,12 @@ class CliAnalyses(unittest.TestCase):
                                  [(0, 0)])
 
     def test_level_three_transient_overlaps_follow_their_physical_terminals(self):
+        self.check_transient_overlaps(3)
+
+    def test_level_one_transient_overlaps_follow_their_physical_terminals(self):
+        self.check_transient_overlaps(1)
+
+    def check_transient_overlaps(self, level):
         # A 0.4 V ramp on one terminal feeds the gate through 1 pF.
         # At one RC time after the ramp midpoint the excess gate voltage
         # is 0.4 exp(-1) sinh(x)/x, with x = rise_time / (2 RC) = .005.
@@ -633,8 +639,8 @@ class CliAnalyses(unittest.TestCase):
                 for external in (False, True):
                     card = "" if external else overlap
                     capacitor = f"Cov g {driven} 1p\n" if external else ""
-                    result, _ = self.run_deck(f"level 3 overlap\nVbias bias 0 {sign*1.1}\nRg bias g 100k\n" +
-                        "".join(sources) + f"M1 d g s b qm W=10u L=1u\n.model qm {model}(LEVEL=3 "
+                    result, _ = self.run_deck(f"level {level} overlap\nVbias bias 0 {sign*1.1}\nRg bias g 100k\n" +
+                        "".join(sources) + f"M1 d g s b qm W=10u L=1u\n.model qm {model}(LEVEL={level} "
                         f"VTO={sign*.6} KP=100u {card})\n{capacitor}.options reltol=1e-7 method={method}\n"
                         ".tran .25n 150n 0 .25n\n.measure tran vgtest find v(g) at=110.5n\n.end\n")
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
