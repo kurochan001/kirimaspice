@@ -2,7 +2,7 @@
 
 [日本語](ARCHITECTURE.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Reviewed 2026-12-06** at `60c52d5`. The integration methods reflect `4959c20`.
+**Reviewed 2026-12-06** at `60c52d5`. The model integration paths were checked in the code at `bbf12e0`.
 This document describes how
 kirimaspice is built: the parts of the library, the path a netlist takes
 through them, and the places where the design is not yet as intended. It
@@ -439,16 +439,18 @@ steps in time.
   10¹⁰ S each), which the transient then releases.
 - **Methods** (`IntegrationMethod`): backward Euler, trapezoidal (the
   default), BDF2 (`gear`, `gear2`, `bdf2`), BDF3 (`gear3`, `bdf3`), NDF2, and
-  TR-BDF2, chosen with `.OPTIONS METHOD=`. Each device implements its
-  discretization in `stamp_transient`, subject to [model limits](TRANSIENT_ANALYSIS.md#device-model-limits).
-  The capacitor uses `device_utils::capacitor_companion`. The inductor and mutual inductance take its
-  dual (`device_utils::inductor_companion`, with the current and the
-  voltage exchanged). Diodes, BJTs, BSIM3, BSIM4 and IGBTs use the capacitor
-  helper for capacitances. JFETs, SiC MOSFETs, GaN HEMTs,
-  VDMOS, FinFETs and MESFETs use `device_utils::CapacitorHistory`, which
-  keeps the history it needs. BSIM4 also uses the shared integration rule
-  for its `CAPMOD=2` terminal charges, saving the accepted charges and
-  currents so they can be restored after a rejected step.
+  TR-BDF2, chosen with `.OPTIONS METHOD=`.
+  `TransientSolver::stamp_devices_transient` passes the method and step size
+  for the current solve to each device's `stamp_transient`, along with BDF
+  coefficients or TR-BDF2 stage data as needed. The device combines these
+  with its history to form the matrix and right-hand side contributions.
+  Capacitive terms can use `device_utils::capacitor_companion`. Inductors and
+  mutual inductances use its dual, `device_utils::inductor_companion`.
+  A new model can reuse the [shared history code](../include/kirimaspice/core/device_utils.hpp)
+  without implementing six formulas. For example, `MultistepHistory` keeps
+  the three past endpoints needed by BDF3 and NDF2 separate from the TR-BDF2
+  intermediate point. Restore the pre-trial state on rejection. Check
+  [independently updated states](TRANSIENT_ANALYSIS.md#device-model-limits) individually.
 - **Fixed steps, the program's default.** The step is the shorter of
   TSTEP and TMAX (`main.cpp`; the parser sets TMAX to TSTEP when it is
   absent or 0). `run_timestepping_loop` ends a segment at each source

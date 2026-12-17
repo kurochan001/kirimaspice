@@ -9,7 +9,8 @@ examples, the time-boundary probes, the discharge and ramp studies, the
 diode probe, the ngspice-47 pulse comparison, the adaptive API example
 and the targeted test selection were run again on that build and give
 the numbers below; a number given with another commit was measured at
-that commit. The integration methods, step control and device limits reflect `4959c20`.
+that commit. The integration methods and step control reflect `4959c20`.
+The device table is based on the code at `bbf12e0`.
 This is a description of the
 implementation and its measured behaviour, not a new specification.
 Examples and measurements below use kirimaspice unless stated otherwise.
@@ -305,6 +306,14 @@ With `METHOD` omitted or `METHOD=auto`, fixed steps use trapezoidal integration
 and adaptive steps select BE, BDF2 or BDF3 up to `MAXORD`. To reproduce the
 old automatic selection in a deck that names a method, use `METHOD=auto`.
 
+**Check which quantities in each model use the selected method.**
+For example, after startup, `METHOD=ndf2` applies NDF2 to a capacitor's voltage
+and a BJT's junction charges. The same BJT uses backward Euler for the excess-phase
+states that delay forward current. An ideal resistor needs no integration because its current
+depends only on the present voltage. Use the [device table](#device-model-limits)
+to identify the terms that affect your waveform, then halve the step and compare
+amplitudes or threshold crossing times.
+
 ```mermaid
 flowchart TD
     A{"METHOD?"} -->|auto or omitted| B{"ADAPTIVE_STEP"}
@@ -354,14 +363,11 @@ the numerical LU factors when the entire assembled matrix matches.
 A changed coefficient requires a new factorization. Each stage solves
 with its own right-hand side. The first stage stamps the sources at `t + gamma*h`,
 and the second at `t + h` (`solve_timestep_tr_bdf2`); the ramp experiment
-below shows second-order error reduction. The capacitor, the diode, BJT,
-BSIM3, BSIM4 and IGBT through `device_utils::capacitor_companion`, the
-inductor and the mutual inductance through its dual
-`device_utils::inductor_companion`, and the JFET, SiC MOSFET, GaN HEMT,
-VDMOS, FinFET and MESFET through `device_utils::CapacitorHistory`, take the
-coefficients of each stage.
-Transmission lines keep their own clock at the time points, not at the
-first stage's time.
+below shows second-order error reduction. The intermediate point serves a
+different purpose from a completed step. For example, MOSFET gate overlaps
+use the intermediate voltage in stage 2 and keep only full endpoints for
+subsequent multistep formulas. Transmission lines also advance their clocks
+at full endpoints.
 
 ### Choose a method from the waveform
 
@@ -704,17 +710,21 @@ as an oracle. They do not establish a universal recommended step size.
 
 ## Device model limits
 
-At `4959c20`, ✓ means the indicated capacitance or inductance follows the selected
-method, BE means backward Euler is always used, and — means there is no such
-transient capacitance term. The table covers these storage terms only.
+A ✓ means the term follows the method passed by the solver. BE means the
+term always uses backward Euler. A dash (—) means the transient model omits
+the term. [Startup and restart rules](#integration-methods) still apply.
+The table describes the implementation. It gives no accuracy guarantee for a circuit.
 
-| Device or input path | BE | TRAP | BDF2 | BDF3 | NDF2 | TR-BDF2 |
+| Device and term | BE | TRAP | BDF2 | BDF3 | NDF2 | TR-BDF2 |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `C`, `L` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Diode, BJT, BSIM3, BSIM4, IGBT | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| JFET, SiC MOSFET, GaN HEMT, VDMOS, FinFET, MESFET | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Level-1 MOSFET (API) | BE | BE | BE | BE | BE | BE |
-| Level-1 MOSFET (netlist), Level-3 MOSFET | — | — | — | — | — | — |
+| `C`, `L`, mutual inductance `K` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Diode, BSIM3, BSIM4 and IGBT capacitances or charges | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| JFET, SiC MOSFET, GaN HEMT, VDMOS, FinFET and MESFET capacitances | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| BJT junction charges | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| BJT excess phase (`TF > 0` and `PTF > 0`) | BE | BE | BE | BE | BE | BE |
+| Level-1 and level-3 MOSFET gate overlaps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Level-1 MOSFET bulk junction charges | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Intrinsic gate capacitance from `TOX` in level-1 and level-3 MOSFETs | — | — | — | — | — | — |
 
 The model details below identify the quantities integrated and the limitations.
 
@@ -723,10 +733,9 @@ The model details below identify the quantities integrated and the limitations.
 | Discrete `C`, `L` | BE, trapezoidal, BDF2, BDF3, NDF2 and TR-BDF2 companions from `device_utils::capacitor_companion`, the inductor's from its dual `inductor_companion` |
 | Mutual inductance | Accepted after inductors; inductors that two or more `K` lines couple among themselves take the inverse of their whole inductance matrix (`MutualInductance::CoupledGroup`); a single pair at `k = 1` keeps the magnetizing inductance |
 | Diode | A card sets `CJO`, `VJ`, `M`, `FC` and `TT`, so the capacitance (junction and diffusion) depends on the voltage; the shared capacitor helper integrates it for every method |
-| BJT | Integrates differential capacitances rather than junction charge, through the shared helper for every method; a cross derivative is missing |
+| BJT | Junction charges use the selected method. With TR-BDF2 the excess-phase calculation takes one backward Euler step over each stage interval. |
 | JFET | Gate junction capacitances through `device_utils::CapacitorHistory`, by the chosen method |
-| Level-1 MOSFET | No capacitance from a netlist (the parser names `CGSO`, `CGDO` and `CGBO` as not used); overlap capacitors set through the API use BE regardless of the requested method |
-| Level-3 MOSFET | Transient stamp has no intrinsic capacitance contribution; AC capacitances do not establish transient support |
+| Level-1 and level-3 MOSFETs | Overlaps set by `CGSO`, `CGDO` and `CGBO` use the shared integration rule through `GateOverlapHistory`. Level 1 also integrates the depletion charges between bulk and drain and between bulk and source. |
 | BSIM3 | Shared capacitor helper for every method |
 | BSIM4 | The default `CAPMOD=2` integrates the four terminal charges using the selected method. `CAPMOD=0` and `1` use simplified Meyer capacitances. Overlap, fringe and junction capacitances use the shared capacitor helper. |
 | SiC, GaN, VDMOS, FinFET, MESFET | Capacitances through `device_utils::CapacitorHistory`, by the chosen method |
@@ -735,6 +744,13 @@ The model details below identify the quantities integrated and the limitations.
 | `A` bridges | Only in a mixed-signal session ([MIXED_SIGNAL](MIXED_SIGNAL.md)); the CLI rejects a netlist with one |
 | Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`) |
 | Lossy transmission line | Up to 16 sections of the constant-parameter (Bergeron) line, lossless with the loss lumped at their ends; the step is no longer than a section's delay; the history starts from the operating point |
+
+For each MOSFET level, the [overlap test](../tests/scripts/test_cli_analyses.py)
+(`check_transient_overlaps`) covers the six methods by comparing gate voltage
+with a model overlap and with an equivalent external 1 pF capacitor.
+The [BJT test](../tests/unit/test_bjt_gummel_poon.cpp)
+(`ForwardPhaseUsesBothStageIntervalsAndRollsBack`) checks the stage intervals
+and state restoration on retry for excess phase.
 
 ![A gate–source charge rises linearly from 10 to 13 fC during one TR-BDF2 trial. The intermediate voltage feeds stage 2. The charge estimate spans the full 3 fC change between the start and the trial endpoint.](figures/mesfet-charge-step.svg)
 

@@ -114,13 +114,9 @@ document also lists differences not decided there.
   confirmed.
 - **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`,
   `FC`, `XTI`, `EG`, `TNOM`, `KF` and `AF` only, and names the others in
-  a warning; the bipolar
-  transistor does not read `CJS`, `XTF`, `VTF`, `ITF`, `PTF`
-  and `XCJC`; the level-1 MOSFET has no capacitances and no bulk
-  junctions.** Other parameters on the cards of these devices and of the
-  MOSFET levels are named in a warning
-  ([Reference Manual](docs/REFERENCE_MANUAL.md#models)). A top-level
-  `.OPTIONS TNOM` supplies the default for cards that omit `TNOM`, including
+  a warning.** For BJT junction charges and level-1 and level-3 MOSFET gate
+  overlaps, see the [device integration table](docs/TRANSIENT_ANALYSIS.md#device-model-limits).
+  A top-level `.OPTIONS TNOM` supplies the default for cards that omit `TNOM`, including
   level-1 MOSFETs. Inside a `.SUBCKT`, the simulator warns and ignores the
   option. ngspice-47 applies it globally when that subcircuit is instantiated
   (checked 2026-12-17). The diode's
@@ -137,12 +133,10 @@ document also lists differences not decided there.
   Level 3 names `LAMBDA` and the bulk junction capacitances, `CBD`,
   `CBS`, `CJ`, `CJSW`, `MJ`, `MJSW` and `PB`, in a warning and does not use
   them: `LAMBDA` is no parameter of ngspice-45.2's level 3 either
-  ("unrecognized parameter", run 2026-11-29), and no stamp reads the
-  junction capacitances. Of level 3's capacitances the AC analysis has
-  the overlaps `CGSO`, `CGDO` and `CGBO` only, not the intrinsic gate
-  capacitance of `TOX`, and the transient has none (runs with and without
-  each name, 2026-11-29). Its `RD` and
-  `RS` are in the circuit when positive; a negative one is named in a
+  ("unrecognized parameter", run 2026-11-29). AC and transient analysis
+  include the level-3 gate overlaps `CGSO`, `CGDO` and `CGBO`. Neither
+  includes intrinsic gate capacitance from `TOX` (code at `bbf12e0`).
+  Its `RD` and `RS` are in the circuit when positive; a negative one is named in a
   warning and not used, where ngspice-45.2 puts the negative resistance in
   (−5.5896072e-04 A for `RD=-100` at 0.5 V on the drain and 5 V on the
   gate of VTO=0.7 KP=5e-5, 10 µm by 2 µm, where the card without `RD`
@@ -168,17 +162,15 @@ document also lists differences not decided there.
   there, 6·10<sup>−5</sup> apart, of which 0.8·10<sup>−5</sup> is the
   thermal voltage's; where ngspice-45.2 puts GMIN in the
   base current is not confirmed (to check, change V<sub>BE</sub> and
-  V<sub>BC</sub> one at a time in such a run). RB, RBM and IRB give the base
-  resistance through an accessor, but that resistance is not stamped, so
-  a card with RB, RE and RC has two of its three series resistances. A
-  negative RE or RC is named in a warning and not used, where ngspice-45.2
+  V<sub>BC</sub> one at a time in such a run). Positive RB places resistance
+  between the external and intrinsic base. XCJC partitions the base–collector
+  depletion capacitance between these two nodes.
+  A negative RE or RC is named in a warning and not used, where ngspice-45.2
   puts the negative resistance in the circuit (with RE=−1 it finds no
   operating point for 0.75 V on the base and 5 V through 100 Ω to the
-  collector; run 2026-11-29). The
-  substrate junction, XTF, VTF, ITF, PTF and XCJC are not
-  modelled. The transient integrates the
-  voltage-dependent capacitances rather than the junction charges, and
-  AC and transient omit the derivative of B-E charge by VBC. Temperature
+  collector; run 2026-11-29). Transient analysis applies the selected method
+  to the junction charges. Excess phase (`TF > 0` and `PTF > 0`) uses
+  backward Euler (code at `bbf12e0`). Temperature
   scales IS, ISE, ISC, BF and BR by SPICE's Gummel–Poon laws (since
   `ba291cd`), but not the junction potentials or the depletion
   capacitances (read in the code at `ba291cd`).
@@ -473,8 +465,8 @@ says otherwise.
   correspond to n<sub>i</sub> ≈ 1.466·10<sup>10</sup> cm<sup>−3</sup>; the
   cause is not confirmed). Level 3 has no DC junction diodes (ngspice-47's
   current includes them when a junction is forward biased), no
-  temperature dependence (it reads TNOM), and no capacitances in the
-  transient.
+  temperature dependence (it reads TNOM), and only the gate overlaps contribute
+  capacitance in transient analysis.
   With VMAX and KAPPA together, level 3 differs from ngspice-47 by up to
   12 % at V<sub>DS</sub> = 10 V; the cause is not confirmed.
 - **With a forward-biased body, ngspice-47's level-1 g<sub>mbs</sub> is

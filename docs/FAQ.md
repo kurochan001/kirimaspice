@@ -2,7 +2,7 @@
 
 [日本語](FAQ.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Reviewed 2026-12-06** at `60c52d5`. The integration methods reflect `4959c20`.
+**Reviewed 2026-12-06** at `60c52d5`. The device integration paths were checked in the code at `bbf12e0`.
 These answers describe what
 kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 [Reference Manual](REFERENCE_MANUAL.md) give the details,
@@ -145,9 +145,13 @@ With `ADAPTIVE_STEP=1` a named method still applies after startup. Omitting
 `METHOD` or setting it to `auto` on this path selects among BE, BDF2 and BDF3
 up to `MAXORD`.
 
-Capacitance handling depends on the [device model](TRANSIENT_ANALYSIS.md#device-model-limits).
-Level-1 MOSFET overlap capacitances supplied via the API always use BE.
-Level-3 MOSFETs contribute no internal capacitance in transient analysis.
+### Does every device use the method I select with `METHOD`?
+
+No. `METHOD` selects a formula for the solver. Each model determines which terms use it. For example, `METHOD=gear3`
+uses BDF3 after startup for the gate overlaps of level-1 and level-3 MOSFETs.
+Neither model adds intrinsic gate capacitance from `TOX`. If changing methods
+has little effect on a waveform, first check [which capacitances and charges
+the model includes](TRANSIENT_ANALYSIS.md#device-model-limits).
 
 ### Is the time step adaptive?
 

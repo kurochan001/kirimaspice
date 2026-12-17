@@ -352,6 +352,13 @@ Choosing an approximation to the time derivative of charge or flux changes the m
 coefficients and the history terms on the right-hand side. The connections, and hence the `out`
 equation used in this circuit, stay the same.
 
+Here `METHOD` changes the formulas for `G_eq` and `I_eq` of `C1`. The conductance of
+`R1` stays at $1/R$. In a semiconductor, distinguish conduction current from
+the current due to changing charge. To apply a formula below to the latter,
+the model must keep the required history and use the coefficients for that
+step. The [device table](TRANSIENT_ANALYSIS.md#device-model-limits) lists
+which terms follow the selection.
+
 - **Backward Euler (first order)** uses the endpoint current in `C(v_next − v_n) = h i_next`.
   The **trapezoidal rule (second order)** averages the currents at the two endpoints, giving
   `C(v_next − v_n) = h(i_n + i_next)/2`. Solving for current gives

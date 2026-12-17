@@ -332,8 +332,8 @@ at that line. An instance parameter overrides the model's.
 | Element | Parameters (default) |
 | --- | --- |
 | `D` | `IS` (1e-14 A), `N` (1), `CJO` or `CJ0` (0), `VJ` or `PB` (1 V), `M` or `MJ` (0.5), `RS` (0 Ω), `TT` (0 s), `BV` (none), `IBV` (1 mA), the defaults of ngspice-47; `FC` (0.5, below 1), `XTI` (3), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), the defaults of ngspice-45.2 (run 2026-11-29); `IS` and `N` also on the element line; other names, on the card or the line, are named in a warning and not used |
-| `Q` | `IS` (1e-16 A, as in ngspice-45.2), `BF` (100), `NF` or `N` (1), `BR` (1), `NR` (1), `VAF` or `VA` (∞), `VAR` or `VB` (∞), `IKF` or `IK` (∞), `IKR` (∞), `RB`, `RBM`, `IRB` (0), `RE`, `RC` (0 Ω), `ISE` (0), `NE` (1.5), `ISC` (0), `NC` (2), `CJE` (0), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33), `CJC` (0), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33), `FC` (0.5; one above 0.9999 is taken as 0.9999 with a warning, as in ngspice-45.2), `TF`, `TR` (0), `XTI` (3), `XTB` (0), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), `FF` (1); the card first, then the element line |
-| `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TNOM` (°C), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; the gate capacitance of `TOX` is not built, which a warning says; other names, on the card or the line (`M=` among them), are named in a warning. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
+| `Q` | `IS` (1e-16 A, as in ngspice-45.2), `BF` (100), `NF` or `N` (1), `BR` (1), `NR` (1), `VAF` or `VA` (∞), `VAR` or `VB` (∞), `IKF` or `IK` (∞), `IKR` (∞), `RB`, `RBM`, `IRB` (0), `RE`, `RC` (0 Ω), `ISE` (0), `NE` (1.5), `ISC` (0), `NC` (2), `CJE` (0), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33), `CJC` (0), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33), `FC` (0.5; one above 0.9999 is taken as 0.9999 with a warning, as in ngspice-45.2), `TF`, `TR` (0), `PTF` (excess phase, 0°), `XTI` (3), `XTB` (0), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), `FF` (1); the card first, then the element line |
+| `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TNOM` (°C), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; the gate capacitance of `TOX` is not built, which a warning says; see below for overlap and bulk junction capacitances. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
 | `J` | `NJF` or `PJF`, ngspice's level 1 (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` = 1 only; the others are named in a warning and not used ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | `Z` | `LEVEL`/`MODEL` (1, the default and the only level, as ngspice-47's: Statz, β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>) below V<sub>DS</sub> = 3/α; another `LEVEL` is an error; [known issues](../KNOWN_ISSUES.md#device-models)), `BETA` (0.0025), `VTO` (−2 V; +2 V when the element line says `PMF` or the card is a `PMF` card, with the device's sign, where ngspice-45.2 reads a `PMF` card's `VTO` in the N-channel frame and shows −2 V; [known issues](../KNOWN_ISSUES.md#device-models)), `LAMBDA` (0), `ALPHA` (2), `B` (0.3), `CGS`, `CGD` (0), the defaults of ngspice-45.2, `CDS` (0), `KF`, `AF`, `EF`, `TNOM` (27 °C) |
 | `S` | `VBF` (400 V), `IGT` (20 mA), `IH` (10 mA), `IL` (30 mA), `VGT` (1 V), `RON` (0.1 Ω), `VTM` (1.5 V), `DV_DT` (10), `TNOM` (27 °C) |
@@ -345,8 +345,11 @@ at that line. An instance parameter overrides the model's.
   √PHI)`, and `√PHI − VBS/(2√PHI)` in place of the root for a forward
   biased body, as ngspice-47 gives. Its channel thermal noise is
   4kT (2/3) gm and its flicker noise `KF`·gm²/(Cox·W·L·f<sup>`AF`</sup>),
-  ngspice-45.2's by default, with Cox of `TOX` or of 100 nm. It has no
-  capacitances and no bulk junctions. With
+  ngspice-45.2's by default, with Cox of `TOX` or of 100 nm. Transient analysis
+  includes gate overlaps from `CGSO`, `CGDO` and `CGBO` and the bulk junction
+  depletion charges. The bottom capacitances are `CBD` and `CBS`, defaulting
+  to `CJ` times `AD` and `AS` respectively. The sidewall capacitances are
+  `CJSW` times `PD` and `PS` (checked in the code at `bbf12e0`). With
   temperature, KP, PHI and VTO follow SPICE's level-1 laws through the
   band gap of silicon (KP ∝ (T/TNOM)<sup>−1.5</sup>; PHI(T) and the
   built-in voltage, from which VTO(T) follows). The card can set `TNOM`.
@@ -367,8 +370,8 @@ at that line. An instance parameter overrides the model's.
   current through the junction and its GMIN, in either direction.
 - As in SPICE, the bipolar transistor's `RE` and `RC`, when positive, lie
   between the emitter and the collector and the internal nodes
-  `<name>#emitter` and `<name>#collector`, where the junctions are; `RB`
-  is read and not in the circuit
+  `<name>#emitter` and `<name>#collector`, where the junctions are. Positive `RB`
+  adds base resistance between the external base and `<name>#base`
   ([known issues](../KNOWN_ISSUES.md#netlist-input)).
 - With temperature, the bipolar transistor scales IS, BF, BR, ISE and ISC
   by SPICE's Gummel–Poon laws with `XTI`, `XTB` and `EG`; its junction
@@ -423,7 +426,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 
 | `LEVEL` | Device | Unknown card parameters | Element-line parameters |
 | --- | --- | --- | --- |
-| 1 (default) | level 1 (square law) | warning, once per card | `KP`, `W`, `L`, `VTH`, `KF`, `AF`; others named in a warning |
+| 1 (default) | level 1 (square law) | warning, once per card | `KP`, `W`, `L`, `VTH`, `KF`, `AF`, `M`, `AD`, `AS`, `PD`, `PS`, `NRD`, `NRS`. Other names draw a warning. |
 | 3 | SPICE's level 3 | warning | `W`, `L` (100 µm, SPICE's `DEFW` and `DEFL`); others named in a warning |
 | 8, 49 | BSIM3, simplified ([known issues](../KNOWN_ISSUES.md#device-models)) | warning | `W`, `L` (5 µm); others named in a warning |
 | 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
@@ -448,8 +451,8 @@ follow from NSUB (and TPG, NSS). As in SPICE, RD and RS of a level 3
 card, when positive, lie between the drain and the source and the
 internal nodes `<name>#drain` and `<name>#source`, where the channel is.
 LAMBDA and the bulk junction capacitances CBD, CBS, CJ, CJSW, MJ, MJSW
-and PB on a level 3 card are named in a warning and not used; of its
-capacitances, the AC analysis has the overlaps CGSO, CGDO and CGBO
+and PB on a level 3 card are named in a warning and not used. Level 3
+includes gate overlaps from `CGSO`, `CGDO` and `CGBO` in AC and transient analysis
 ([known issues](../KNOWN_ISSUES.md#netlist-input)). The parameter
 lists are in `parse_mosfet_device` in `src/parser/netlist_parser.cpp`, and
 for BSIM4 in `bsim4_params_from_model` in
@@ -646,7 +649,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `ITL4` | 20 | Newton iteration limit per transient solve, applied separately to each TR-BDF2 stage and each error-estimation solve |
 | `ITL5` | 100000 | Limit on accepted transient steps, including those before `TSTART`. Internal stages and rejected trials do not count. |
 | `ITL6` | 0 (use `ITL1`) | iteration limit per source-stepping step |
-| `METHOD` | `auto` | `trap`/`trapezoidal`, `euler`/`be`/`bdf1`, `gear`/`gear2`/`bdf2`, `gear3`/`bdf3`, `ndf2`, `tr_bdf2`/`trbdf2`/`tr-bdf2`. Omitted or `auto` selects `trap` on fixed steps and automatic order on adaptive steps. |
+| `METHOD` | `auto` | `trap`/`trapezoidal`, `euler`/`be`/`bdf1`, `gear`/`gear2`/`bdf2`, `gear3`/`bdf3`, `ndf2`, `tr_bdf2`/`trbdf2`/`tr-bdf2`. Omitted or `auto` selects `trap` on fixed steps and automatic order on adaptive steps. See the [device table](TRANSIENT_ANALYSIS.md#device-model-limits) for the terms that follow this selection and states that use their own update rules. |
 | `ADAPTIVE_STEP` | 0 | 1 chooses the step size from local truncation error up to `tmax`. A named method is used after [startup](TRANSIENT_ANALYSIS.md#integration-methods). |
 | `MAXORD`, `MAXORDER` | 3 | Automatic order only (`ADAPTIVE_STEP=1`). Accepts 1 to 6 and selects among BE, BDF2 and BDF3 up to that limit. |
 | `TRTOL` | 7 | a step is accepted when its estimate, in units of the tolerances below, is at most `TRTOL`; the next step aims at 1, or at `TRTOL` when that is smaller (only with `ADAPTIVE_STEP=1`) |

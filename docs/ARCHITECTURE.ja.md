@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-06 に全体を確認**。基準は `60c52d5` です。積分法の説明は `4959c20` に合わせて更新しました。
+**2026-12-06 に全体を確認**。基準は `60c52d5` です。積分法とモデルの関係は `bbf12e0` のコードで確認しました。
 この文書は、kirimaspice の作りを説明します。
 ライブラリの部品、ネットリストがそれらを通る道筋、設計がまだ意図どおりになっていない箇所です。コードを
 読んで書きました。実行しても確かめたものは、そう書いています。場所は行番号ではなく、ファイルと関数で
@@ -349,12 +349,15 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   過渡解析ではそれを外します。
 - **方法**（`IntegrationMethod`）。後退オイラー法、台形則（既定）、BDF2（`gear`、`gear2`、`bdf2`）、
   BDF3（`gear3`、`bdf3`）、NDF2、TR-BDF2 で、`.OPTIONS METHOD=` で選びます。
-  各デバイスの `stamp_transient` が離散化を実装します。[モデルごとの制約](TRANSIENT_ANALYSIS.ja.md#デバイスモデルの制約)があります。
-  キャパシタは `device_utils::capacitor_companion` を使い、インダクタと相互インダクタンスは、
-  その双対（電流と電圧を入れ替えた `device_utils::inductor_companion`）を使います。ダイオード、BJT、BSIM3、
-  BSIM4、IGBT は容量を `device_utils::capacitor_companion` を通して積分し、JFET、SiC MOSFET、GaN HEMT、
-  VDMOS、FinFET、MESFET は、必要な履歴を持つ `device_utils::CapacitorHistory` を通して積分します。BSIM4 の `CAPMOD=2` は
-  端子電荷にも共通の積分則を適用し、ステップを棄却したときに戻せるよう、受理した電荷と電流を保存します。
+  `TransientSolver::stamp_devices_transient` は、そのステップの積分法、刻み幅、必要に応じて
+  BDF 系の係数や TR-BDF2 の段の情報を各素子の `stamp_transient` に渡します。
+  素子はこれらと履歴から、行列と右辺に加える値を求めます。
+  容量には `device_utils::capacitor_companion`、インダクタと相互インダクタンスには
+  その双対の `device_utils::inductor_companion` が使えます。
+  新しいモデルでも、[共通の履歴処理](../include/kirimaspice/core/device_utils.hpp)を使えば
+  積分公式を 6 通り書く必要はありません。例えば `MultistepHistory` は BDF3 と NDF2 に必要な
+  直近 3 ステップの終点と TR-BDF2 の中間点を分けて保持します。
+  棄却時には試行前の状態を復元します。独自に更新する内部状態は[項ごとに確認します](TRANSIENT_ANALYSIS.ja.md#デバイスモデルの制約)。
 - **固定刻み。プログラムの既定です。** 刻みは TSTEP と TMAX の短いほうです（`main.cpp`。TMAX が
   ないか 0 ならパーサーが TSTEP にします）。`run_timestepping_loop` は電源の折れ点（`Waveform::breakpoints`。
   `PULSE` の角、`PWL` の点、`SIN` と `EXP` の遅れ）ごとに区間を区切るので、そこに必ず点があります。
