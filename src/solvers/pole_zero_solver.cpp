@@ -389,7 +389,7 @@ DenseVector solve_bias(const circuit::CircuitGraph& circuit, const SimulationCon
         ~Restore() { for (auto& restore : saved) restore(); }
     } state;
     for (auto* junction : junctions) {
-        state.saved.push_back(junction->checkpoint());
+        if (auto restore = junction->checkpoint()) state.saved.push_back(std::move(restore));
         junction->reset_state();
     }
     solvers::DCSolver dc(circuit, config);
@@ -460,6 +460,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             break;
         case DeviceType::MOSFET_N: case DeviceType::MOSFET_P:
         case DeviceType::MOSFET_LEVEL3_N: case DeviceType::MOSFET_LEVEL3_P:
+        case DeviceType::BSIM4_ACCESS_RESISTANCE:
         case DeviceType::MOSFET_BSIM4_N: case DeviceType::MOSFET_BSIM4_P:
         case DeviceType::BJT_NPN: case DeviceType::BJT_PNP:
         case DeviceType::JFET_N: case DeviceType::JFET_P:
@@ -497,6 +498,8 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             static_cast<const devices::MOSFET_Level3_N&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
         } else if (device->type() == DeviceType::MOSFET_LEVEL3_P) {
             static_cast<const devices::MOSFET_Level3_P&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
+        } else if (device->type() == DeviceType::BSIM4_ACCESS_RESISTANCE) {
+            device->stamp_dc_nonlinear(system, bias);
         } else if (device->type() == DeviceType::MOSFET_BSIM4_N) {
             static_cast<const devices::MOSFET_BSIM4_N&>(*device).stamp_small_signal(system.G, bias, add_charge);
         } else if (device->type() == DeviceType::MOSFET_BSIM4_P) {

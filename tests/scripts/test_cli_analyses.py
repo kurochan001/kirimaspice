@@ -1907,6 +1907,93 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(value, result.stdout)
                     self.assertAlmostEqual(float(value[1]), ref, delta=6e-5)
 
+    def test_bsim4_ideal_access_contact_at_nominal_temperature(self):
+        # With zero nominal contact and sheet resistances, the contact
+        # equation is an ideal short even if PRT makes it resistive later.
+        for temp in (27, 75):
+            with self.subTest(temp=temp):
+                result, _ = self.run_deck(
+                    "Zero LDD resistance\nVg g 0 1.3\nVd d 0 .8\nVs s 0 .05\n"
+                    "M1 d g s 0 ch W=2u L=.28u\n.model ch nmos level=14 vth0=.48 toxe=3n "
+                    "rdsmod=1 rsh=0 rsw=0 rdw=0 rswmin=0 rdwmin=0 prwg=0 prwb=0 prt=100\n"
+                    "Edropd dropd 0 d M1#drain 1\nEdrops drops 0 s M1#source 1\n"
+                    f".options temp={temp} tnom=27\n.dc Vd .8 .8 .01\n"
+                    ".print dc v(dropd) v(drops) i(Vd) i(Vs)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                row = next(line for line in result.stdout.splitlines() if re.match(r"^0\.8\t", line))
+                _, drop_d, drop_s, vd_current, vs_current = map(float, row.split())
+                resistance = 100 * (temp - 27) / 300.15 * (1 + .5 * (1 + math.sqrt(1.01))) / 2
+                self.assertGreater(abs(vd_current), 1e-6)
+                for drop, current in ((drop_d, vd_current), (drop_s, vs_current)):
+                    self.assertAlmostEqual(-drop / current, resistance, delta=5e-6 * resistance + 1e-10)
+
+    def test_bsim4_access_flat_band(self):
+        # BSIM4 4.18, 5.18 and 13.5. Recover the source resistance from a
+        # measured DC drop and current, including the thermal flat-band shift.
+        for sign, kind in ((1, "nmos"), (-1, "pmos")):
+            for temp in (27, 75):
+                with self.subTest(kind=kind, temperature=temp):
+                    result, _ = self.run_deck(
+                        f"LDD flat-band shift\nVg g 0 {sign*1.21}\nVd d 0 {sign*.8}\n"
+                        f"Vs s 0 {sign*.06}\nVb b 0 {sign*-.2}\nM1 d g s b ch W=2u L=.28u NRS=2\n"
+                        f".model ch {kind} level=14 vth0={sign*.48} toxe=3n rdsmod=1 rsh=10 "
+                        "rsw=245 rswmin=30 prwg=.8 prwb=.2 prt=0 ngate=1e19 nsd=1e20 "
+                        "vfbsdoff=.19 tvfbsdoff=.001\nEdrop drop 0 s M1#source 1\n"
+                        f".options temp={temp} tnom=27\n.dc Vd {sign*.8} {sign*.8} .01\n"
+                        ".print dc v(drop) i(Vs)\n.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    row = next(line for line in result.stdout.splitlines() if re.match(r"^-?0\.8\t", line))
+                    _, drop, current = map(float, row.split())
+                    inner = .06 - sign * drop
+                    flat_band = 8.617087e-5 * (temp + 273.15) * math.log(.1) + .19 * (1 + .001 * (temp - 27))
+                    gate = 1.21 - inner - flat_band
+                    overdrive = .5 * (gate + math.hypot(gate, .01))
+                    bias = 1 / (1 + .8 * overdrive) - .2 * (-.2 - inner)
+                    expected = 20 + (30 + 245 * .5 * (bias + math.hypot(bias, .1))) / 2
+                    self.assertGreater(abs(current), 1e-6)
+                    self.assertAlmostEqual(-drop / current, expected, delta=1e-5 * expected)
+
+    def test_bsim4_external_ldd_resistance(self):
+        # ngspice-47. RDSMOD=1 places each LDD resistance in series with
+        # its diffusion sheet. Test signed DC current, 1 GHz admittance and
+        # the thermal noise of the contacts with the channel noise disabled.
+        # UB1=0 isolates contact temperature scaling from mobility scaling.
+        for sign, vg, vd, vs, vb, nf, m, mi, temp, drive, contact_model, refs in (
+                (1, 1.19, .85, .05, -.19, 1, 1, 1, 27, "g",
+                 "PRWG=.8 PRWB=.2 RSW=180 RDW=520 RSWMIN=10 RDWMIN=65 RSH=25 WR=1 PRT=0 TEMPMOD=0",
+                 (-0.00029725323266, 0.00088897513672, -3.1502484771e-05, 1.5718872026e-12)),
+                (-1, .77, -.27, .08, -.32, 3, 1.7, .8, 75, "d",
+                 "PRWG=1.2 PRWB=.58 RSW=240 RDW=460 RSWMIN=50 RDWMIN=82 RSH=15 WR=1.35 PRT=120 TEMPMOD=0",
+                 (-0.00024675293561, 0.0011874630283, 5.1412057432e-05, 2.0738675283e-12)),
+                (1, .96, .14, .05, -.15, 3, 1.7, .8, 75, "b",
+                 "PRWG=.64 PRWB=.4 RSW=250 RDW=410 RSWMIN=52 RDWMIN=34 RSH=33 WR=.87 PRT=.004 TEMPMOD=1 UB1=0",
+                 (-6.2787163616e-05, 4.3794458335e-05, -2.0548501202e-05, 1.8359741308e-12)),
+                (-1, 1.19, .85, .05, -.19, 1, 1, 1, 75, "s",
+                 "PRWG=.4 PRWB=-.27 RSW=760 RDW=96 RSWMIN=64 RDWMIN=12 RSH=35 WR=.7 PRT=0 TEMPMOD=0",
+                 (0.00024402530586, -0.00080017874895, 2.1685647853e-05, 2.2247271995e-12))):
+            with self.subTest(polarity=sign, drive=drive):
+                sources = "".join(f"V{p} {p} 0 {sign*v} AC {int(p == drive)}\n"
+                                  for p, v in zip("gdsb", (vg, vd, vs, vb)))
+                model = "NMOS" if sign > 0 else "PMOS"
+                result, _ = self.run_deck(
+                    "External LDD resistances\n" + sources + "Hout out 0 Vd 1\n"
+                    f"M1 d g s b ch W=2.4u L=.28u NF={nf} M={m} MULT_I={mi} NRS=3 NRD=2\n"
+                    f".model ch {model} LEVEL=14 CAPMOD=1 TOXE=3n VTH0={sign*.49} U0=.065 VSAT=90000 "
+                    "AT=0 UTE=0 UA=1e-9 UB=1e-19 UC=-3e-11 NDEP=2e17 K1=.4 K2=-.04 "
+                    f"XW=10n WINT=12n DWJ=45n RDSMOD=1 RDSW=580 RDSWMIN=120 {contact_model} "
+                    "FNOIMOD=0 KF=0 TNOIMOD=0 NTNOI=0 CGSO=550p CGDO=700p CGBO=140p\n"
+                    f".options temp={temp} tnom=27 reltol=1e-9 gmin=1e-12\n.dc Vd {sign*vd} {sign*vd} .01\n"
+                    ".print dc i(Vd)\n.ac lin 1 1g 1g\n.print ac ir(Vd) ii(Vd)\n.noise v(out) Vd lin 1 1g 1g\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                tables, noise = result.stdout.split("=== Noise")
+                rows = [list(map(float, line.split())) for line in tables.splitlines()
+                        if re.match(r"^[\d.eE+-]+\t", line)]
+                current = rows[0][1]
+                _, real, imag = rows[1]
+                spectrum = float(re.search(r"^[\d.eE+-]+\t([^\s]+)\t", noise, re.M)[1])
+                for actual, expected in zip((current, -real, -imag, spectrum), refs, strict=True):
+                    self.assertAlmostEqual(actual, expected, delta=3e-5 * abs(expected))
+
     def test_bsim4_mobility_five_field_and_body_factor(self):
         # ngspice-47. DC source current and the low-frequency derivative
         # of the drain current with respect to the selected physical port.

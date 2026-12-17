@@ -312,6 +312,7 @@ add_library(kirimaspice_lib STATIC
     src/devices/bsim3_core.cpp      # Shared BSIM3 DC core (Ids/Vth/Vdsat)
     src/devices/mosfet_bsim3.cpp    # Unified BSIM3 template (MOSFET_BSIM3_N/P)
     src/devices/mosfet_bsim4.cpp    # Unified BSIM4 template (MOSFET_BSIM4_N/P)
+    src/devices/bsim4_access_resistance.cpp
     src/devices/bsim4_core.cpp      # Shared BSIM4 evaluator
     src/devices/mosfet_bsim4_params.cpp  # BSIM4 parameter initialization
     src/devices/mosfet_sic.cpp      # Unified SiC MOSFET template

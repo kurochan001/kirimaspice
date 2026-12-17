@@ -226,6 +226,8 @@ struct BSIM4Params {
     Real rsh = 0.0;         ///< Source/drain diffusion sheet resistance [ohm/square]
     Real rdsw = 200.0;      ///< Parasitic resistance per width [Ω·µm]
     Real rdswmin = 0.0;     ///< Minimum rdsw at large gate overdrive [Ω·µm]
+    Real rswmin = 0.0, rdwmin = 0.0;  ///< External S/D resistance floors per width
+    Real vfbsdoff = 0.0, tvfbsdoff = 0.0;  ///< Gate-to-diffusion flat-band offset and temperature coefficient
     Real rsw = 100.0;       ///< Source parasitic resistance per width [Ω·µm]
     Real rdw = 100.0;       ///< Drain parasitic resistance per width [Ω·µm]
     Real prwg = 1.0;        ///< Gate-bias effect on rdsw [V⁻¹] (BSIM4.8.3 default = 1.0)

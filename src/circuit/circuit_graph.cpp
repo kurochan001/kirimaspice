@@ -21,6 +21,7 @@
 #include "kirimaspice/devices/mosfet_level1.hpp"  // Unified MOSFET Level 1
 #include "kirimaspice/devices/mosfet_level3.hpp"  // Unified MOSFET Level 3
 #include "kirimaspice/devices/mosfet_bsim3.hpp"  // Unified BSIM3 template
+#include "kirimaspice/devices/bsim4_access_resistance.hpp"
 #include "kirimaspice/devices/mosfet_bsim4.hpp"  // Unified BSIM4 template
 #include "kirimaspice/devices/mosfet_sic.hpp"    // Unified SiC MOSFET
 #include "kirimaspice/devices/gan_hemt.hpp"      // Unified GaN HEMT
@@ -861,12 +862,32 @@ void CircuitGraph::add_mosfet_bsim4(const std::string& name, const std::string& 
                                     const std::string& source, const std::string& bulk,
                                     const devices::BSIM4Params& params) {
     const Real gate_resistance = params.gate_electrode_resistance();
-    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.diffusion_resistance(false));
+    const bool external_ldd = params.rdsmod == 1;
+    const NodeId drain_id = external_ldd ? add_node(name + "#drain")
+        : series_resistor_node(name, drain, "drain", "rd", params.diffusion_resistance(false));
     const NodeId contact = series_resistor_node(name, gate, "gate", "rg", gate_resistance);
     const bool input_resistance = params.has_intrinsic_gate_resistance();
     const NodeId gate_id = input_resistance ? add_node(name + "#gate_intrinsic") : contact;
-    NodeId source_id = series_resistor_node(name, source, "source", "rs", params.diffusion_resistance(true));
-    NodeId bulk_id = add_node(bulk);
+    const NodeId source_id = external_ldd ? add_node(name + "#source")
+        : series_resistor_node(name, source, "source", "rs", params.diffusion_resistance(true));
+    const NodeId bulk_id = add_node(bulk);
+    if (external_ldd) {
+        const auto model = std::make_shared<const devices::BSIM4Params>(params);
+        const Real polarity = Mosfet::device_type == DeviceType::MOSFET_BSIM4_N ? 1.0 : -1.0;
+        auto add_access = [&](const std::string& terminal, NodeId inner, bool is_source) {
+            const NodeId outer = add_node(terminal);
+            const auto branch = static_cast<BranchId>(voltage_sources_.size());
+            const auto access_name = name + (is_source ? "#rs" : "#rd");
+            auto access = std::make_shared<devices::BSIM4AccessResistance>(
+                next_device_id_++, access_name, outer, inner, gate_id, bulk_id, branch, model, is_source, polarity);
+            voltage_sources_.push_back(access);
+            register_device(access_name, access);
+            auto [edge, added] = boost::add_edge(outer, inner, graph_);
+            if (added) graph_[edge].device_id = access->id();
+        };
+        add_access(drain, drain_id, false);
+        add_access(source, source_id, true);
+    }
 
     DeviceId id = next_device_id_++;
     auto mosfet = std::make_shared<Mosfet>(id, name, drain_id, gate_id, source_id, bulk_id, params,

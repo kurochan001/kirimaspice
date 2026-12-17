@@ -1097,3 +1097,20 @@ TEST(PoleZeroSolver, Bsim4DifferentialTransferWithSourceResistance) {
         EXPECT_LT(std::abs(frequency_response(r, 1e10) / at_10ghz - 1.0), 1e-5);
     }
 }
+
+// ngspice-47 AC of a common-source stage with unequal gate- and
+// bulk-dependent access resistances, at the loaded DC operating point.
+TEST(PoleZeroSolver, Bsim4ExternalAccessResistanceFollowsAc) {
+    const auto r = pole_zero(
+        "Vbias bias 0 1.19\nRbias bias in 1\nRg in g 335\nVsup supply 0 .85\nRd supply d 920\n"
+        "Cd d 0 107f\nVs s 0 .05\nVb b 0 -.19\nM1 d g s b ch W=2.4u L=.28u NRS=3 NRD=2\n"
+        ".model ch NMOS LEVEL=14 CAPMOD=1 TOXE=3n VTH0=.49 U0=.065 VSAT=90000 AT=0 UTE=0 "
+        "UA=1e-9 UB=1e-19 UC=-3e-11 NDEP=2e17 K1=.4 K2=-.04 XW=10n WINT=12n DWJ=45n "
+        "RSW=180 RDW=520 RSWMIN=10 RDWMIN=65 WR=1 PRWG=.8 PRWB=.2 TEMPMOD=0 RDSMOD=1 "
+        "RDSW=580 RDSWMIN=120 RSH=25 PRT=0 CGSO=550p CGDO=700p CGBO=140p\n"
+        ".options temp=75 tnom=27 reltol=1e-9 gmin=1e-12\n.pz in 0 d 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    EXPECT_NEAR(r.dc_gain, -.657451376, 2e-6);
+    const Complex measured(.0442998351, .1052300375);
+    EXPECT_LT(std::abs(frequency_response(r, 1e10) / measured - 1.0), 1e-5);
+}

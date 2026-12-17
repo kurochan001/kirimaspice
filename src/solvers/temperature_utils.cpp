@@ -11,6 +11,7 @@
 #include "kirimaspice/devices/jfet.hpp"  // Unified JFET
 #include "kirimaspice/devices/mosfet_level1.hpp"  // Unified MOSFET Level 1
 #include "kirimaspice/devices/mosfet_bsim3.hpp"  // Unified BSIM3 template
+#include "kirimaspice/devices/bsim4_access_resistance.hpp"
 #include "kirimaspice/devices/mosfet_bsim4.hpp"  // Unified BSIM4 template
 #include "kirimaspice/devices/mosfet_sic.hpp"    // Unified SiC MOSFET
 #include "kirimaspice/devices/gan_hemt.hpp"  // Unified GaN HEMT
@@ -56,6 +57,9 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
                 break;
             case DeviceType::MOSFET_BSIM3_P:
                 if (auto* m = dynamic_cast<devices::MOSFET_BSIM3_P*>(device.get())) m->set_temperature(temp_K);
+                break;
+            case DeviceType::BSIM4_ACCESS_RESISTANCE:
+                static_cast<devices::BSIM4AccessResistance&>(*device).set_temperature(temp_K);
                 break;
             case DeviceType::MOSFET_BSIM4_N:
                 if (auto* m = dynamic_cast<devices::MOSFET_BSIM4_N*>(device.get())) m->set_temperature(temp_K);

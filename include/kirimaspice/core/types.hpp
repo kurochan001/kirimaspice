@@ -98,6 +98,7 @@ enum class DeviceType {
     MESFET_P,   ///< P-channel MESFET (Metal-Semiconductor FET)
     TRIAC,      ///< TRIAC (Triode for Alternating Current) - bidirectional thyristor
     DAC_BRIDGE, ADC_BRIDGE, ///< XSPICE digital/voltage boundary models
+    BSIM4_ACCESS_RESISTANCE, ///< External LDD and sheet resistance in RDSMOD=1
 };
 
 /// Numerical integration method
