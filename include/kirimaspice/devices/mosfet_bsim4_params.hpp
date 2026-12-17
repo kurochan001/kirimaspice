@@ -223,6 +223,7 @@ struct BSIM4Params {
     Real pditsd = 0.0;      ///< Vds dependence of pdits [Ω·m/V]
     Real pditsl = 0.0;      ///< Length dependence of pdits [Ω·m²]
     Real delta = 0.01;      ///< Effective Vds parameter [V]
+    Real rsh = 0.0;         ///< Source/drain diffusion sheet resistance [ohm/square]
     Real rdsw = 200.0;      ///< Parasitic resistance per width [Ω·µm]
     Real rdswmin = 0.0;     ///< Minimum rdsw at large gate overdrive [Ω·µm]
     Real rsw = 100.0;       ///< Source parasitic resistance per width [Ω·µm]
@@ -535,8 +536,8 @@ struct BSIM4Params {
     Real ad = std::numeric_limits<Real>::quiet_NaN(); ///< Drain diffusion area [m²], from layout if omitted
     Real ps = std::numeric_limits<Real>::quiet_NaN(); ///< Source perimeter [m], from geometry if omitted
     Real pd = std::numeric_limits<Real>::quiet_NaN(); ///< Drain perimeter [m], from geometry if omitted
-    int nrd = 1;            ///< Number of drain diffusion squares
-    int nrs = 1;            ///< Number of source diffusion squares
+    Real nrd = std::numeric_limits<Real>::quiet_NaN(); ///< Drain squares, omitted for layout selection
+    Real nrs = std::numeric_limits<Real>::quiet_NaN(); ///< Source squares, omitted for layout selection
     Real sa = 0.0;          ///< Distance between OD edge and poly of one side [m]
     Real sb = 0.0;          ///< Distance between OD edge and poly of other side [m]
     Real sd = 0.0;          ///< Distance between neighboring fingers [m]
@@ -594,6 +595,7 @@ struct BSIM4Params {
 
     Real asymmetric_pocket_amplitude() const;
 
+    Real diffusion_resistance(bool source) const;  ///< External diffusion resistance [ohm]
     BSIM4JunctionGeometry junction_geometry(bool source) const;
     BSIM4JunctionDiode junction_diode(bool source, Real temperature) const;
 

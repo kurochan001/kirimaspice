@@ -95,6 +95,15 @@ Real BSIM4Params::asymmetric_pocket_amplitude() const {
     return dvtp5 + std::copysign(std::exp(log_magnitude), dvtp2);
 }
 
+Real BSIM4Params::diffusion_resistance(bool source) const {
+    // BSIM4 12.2.2. RGEOMOD=0 uses only an explicitly specified square
+    // count. The squares already describe the diffusion of all fingers.
+    const Real squares = source ? nrs : nrd;
+    const Real parallel = m * mult_i;
+    if (!(squares > 0.0 && rsh > 0.0 && parallel > 0.0)) return 0.0;
+    return squares * rsh / parallel;
+}
+
 BSIM4JunctionGeometry BSIM4Params::junction_geometry(bool source) const {
     // BSIM4 table 12.1 selects the type of end diffusion for each terminal.
     // Each interior diffusion is shared by the fingers on either side.
@@ -618,8 +627,8 @@ bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real v
     else if (key == "ad") p.ad = value;
     else if (key == "ps") p.ps = value;
     else if (key == "pd") p.pd = value;
-    else if (key == "nrd") p.nrd = static_cast<int>(value);
-    else if (key == "nrs") p.nrs = static_cast<int>(value);
+    else if (key == "nrd") p.nrd = value;
+    else if (key == "nrs") p.nrs = value;
     else return false;
     return true;
 }
@@ -725,6 +734,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "voffl") bsim4_params.voffl = value;
         else if (key == "tvoff") bsim4_params.tvoff = value;
         else if (key == "delta") bsim4_params.delta = value;
+        else if (key == "rsh") bsim4_params.rsh = value;
         else if (key == "rdsw") bsim4_params.rdsw = value;
         else if (key == "rdswmin") bsim4_params.rdswmin = value;
         else if (key == "rsw") bsim4_params.rsw = value;

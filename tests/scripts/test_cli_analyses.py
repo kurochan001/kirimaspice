@@ -696,6 +696,36 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_diffusion_sheet_resistance_at_each_terminal(self):
+        # BSIM4 12.2.2, ngspice-47. Positive square counts produce physical
+        # resistors including their Johnson noise. RGEOMOD=0 leaves an
+        # unspecified terminal shorted even when RSH is positive.
+        for sign, vg, vd, vb, nf, copies, mult, squares, expected in (
+                (1, .99, .036, -.13, 1, 1, 1, "NRD=.75 NRS=2.25",
+                 (-2.419745682e-5, -6.060943516e-5, 3.573383676e-12)),
+                (-1, .71, -.28, -.4, 3, 2, 1.6, "NRS=2.25",
+                 (-3.613004759e-4, 1.596097793e-3, 5.835381478e-12)),
+                (1, 1.14, .82, -.2, 3, 2, 1, "NRD=.75",
+                 (-5.049617632e-4, -1.573530873e-3, 5.511481393e-12)),
+                (-1, .99, .036, -.13, 1, 2, 1.6, "",
+                 (9.430409822e-5, -2.842864491e-4, 7.079623078e-12))):
+            with self.subTest(sign=sign, squares=squares):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 diffusion sheet resistance\nVd d 0 {sign*vd}\nVg g 0 {sign*vg} AC 1\n"
+                    f"Vs s 0 0\nVb b 0 {sign*vb}\nH1 out 0 Vd 1\n"
+                    f"M1 d g s b ch W=1.8u L=.22u NF={nf} M={copies} MULT_I={mult} {squares}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n U0=.065 RDSW=140 "
+                    "RDSWMIN=30 RSH=88 FNOIMOD=0 KF=0 TNOIMOD=0\n"
+                    ".options temp=60 tnom=27 gmin=1e-12\n.op\n.ac lin 1 1k 1k\n.print ac ir(Vd)\n"
+                    ".noise v(out) Vg dec 1 10 1000\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIsNone(re.search(r"(?i)'rsh' is not used", result.stderr))
+                measured = [float(re.search(pattern, result.stdout, re.M)[1])
+                            for pattern in (r"^I\(Vd\) = (\S+)", r"^1000\t(\S+)", r"^10\t(\S+)")]
+                for value, ref in zip(measured, expected, strict=True):
+                    self.assertAlmostEqual(value, ref, delta=3e-5 * abs(ref))
+
     def test_bsim4_junction_layout_cards_and_local_overrides(self):
         # BSIM4 table 12.1 and ngspice-47. Exercise model and instance
         # selection and overrides for only one area or one isolation edge.

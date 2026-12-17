@@ -862,9 +862,9 @@ void CircuitGraph::add_mosfet_bsim4_n(const std::string& name,
                                        const std::string& source,
                                        const std::string& bulk,
                                        const devices::BSIM4Params& params) {
-    NodeId drain_id = add_node(drain);
+    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.diffusion_resistance(false));
     NodeId gate_id = add_node(gate);
-    NodeId source_id = add_node(source);
+    NodeId source_id = series_resistor_node(name, source, "source", "rs", params.diffusion_resistance(true));
     NodeId bulk_id = add_node(bulk);
 
     DeviceId id = next_device_id_++;
@@ -893,9 +893,9 @@ void CircuitGraph::add_mosfet_bsim4_p(const std::string& name,
                                        const std::string& source,
                                        const std::string& bulk,
                                        const devices::BSIM4Params& params) {
-    NodeId drain_id = add_node(drain);
+    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.diffusion_resistance(false));
     NodeId gate_id = add_node(gate);
-    NodeId source_id = add_node(source);
+    NodeId source_id = series_resistor_node(name, source, "source", "rs", params.diffusion_resistance(true));
     NodeId bulk_id = add_node(bulk);
 
     DeviceId id = next_device_id_++;
