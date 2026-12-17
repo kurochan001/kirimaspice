@@ -23,6 +23,7 @@
 // Reference: BSIM4.8.3 User's Manual (UC Berkeley, 2025)
 #pragma once
 
+#include <algorithm>
 #include <optional>
 
 #include "kirimaspice/core/device_utils.hpp"
@@ -111,6 +112,28 @@ public:
     void stamp_ac(ComplexMNASystem& mna,
                  Real frequency,
                  const DenseVector& dc_solution) const override;
+
+    /// Stamp G + sC about the same operating point as AC. Express the
+    /// conserved terminal charges in voltage differences to one common
+    /// terminal, requiring at most one storage row per other terminal.
+    template<class StampCharge>
+    void stamp_small_signal(SparseMatrix& g, const DenseVector& bias, StampCharge stamp_charge) const {
+        const auto y = terminal_admittance(1.0, bias);  // Y at 1 rad/s is G + jC.
+        const auto ports = admittance_nodes();
+        const bool grounded = std::find(nodes_.begin(), nodes_.end(), NODE_GND) != nodes_.end();
+        const NodeId reference = grounded ? NODE_GND : source_;
+        for (std::size_t i = 0; i < nodes_.size(); ++i) {
+            for (std::size_t j = 0; j < nodes_.size(); ++j) {
+                const auto p = ports[i], q = ports[j];
+                if (p != NODE_GND && q != NODE_GND && y[i][j].real() != 0.0) {
+                    g.add_entry(p - 1, q - 1, y[i][j].real());
+                }
+                if (p != reference && q != reference && y[i][j].imag() != 0.0) {
+                    stamp_charge(p, reference, q, reference, y[i][j].imag());
+                }
+            }
+        }
+    }
 
     // Device characteristics
     bool is_linear() const override { return false; }

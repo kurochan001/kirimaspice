@@ -1014,3 +1014,86 @@ Vin in 0 DC 1
     // Should not crash when printing
     EXPECT_NO_THROW(PoleZeroSolver::print_result(pz_result));
 }
+
+static std::string bsim4_transfer_model(int sign, int capmod, int rgatemod) {
+    const std::string kind = sign > 0 ? "NMOS" : "PMOS";
+    return "\n.model ch " + kind + " LEVEL=14 VTH0=" + std::to_string(sign * .49) +
+        " CAPMOD=" + std::to_string(capmod) + " RGATEMOD=" + std::to_string(rgatemod) +
+        " TOXE=3n TOXP=3n U0=.065 VSAT=90000 AT=0 ADOS=1 UTE=0 UA=2e-10 UB=1e-18 UC=-3e-11"
+        " UD=0 UA1=0 UB1=0 UC1=0 UD1=0 A0=0 B0=0 KETA=0 K1=0 K2=0 RDSW=0 RDSWMIN=0"
+        " DWJ=18n WINT=12n LINT=9n XW=10n NGCON=2 XGW=50n RSHG=55 XRCRG1=3.8 XRCRG2=.4"
+        " CGSO=550p CGDO=700p CGBO=140p CF=60p CGSL=1.1n CGDL=2.15n CKAPPAS=.34 CKAPPAD=.81";
+}
+
+// ngspice-47. With finite gate resistance, use PZ on the explicit gate
+// network at the measured operating point. Its roots reconstruct the
+// native AC transfer, including the two feedforward zeros of the split gate.
+TEST(PoleZeroSolver, Bsim4GateAndDrainTransferUsesTheBiasedTerminalCharges) {
+    struct Case {
+        int sign, rgatemod, capmod;
+        bool reverse, gate_load;
+        Real gain;
+        std::vector<Real> poles, zeros;
+        Complex gain_10ghz;
+    };
+    const Case cases[] = {
+        {1, 0, 0, false, false, -0.97657954892, {-10296487544}, {2.3399250423e+11}, {0.016309292733, 0.16270835716}},
+        {-1, 0, 1, true, false, 0.20878856032, {-17206202835}, {-43181172082}, {0.091956400946, -0.031993928773}},
+        {1, 1, 1, false, false, -0.97657954892, {-1.4074761317e+12, -10034784932}, {1.3369694921e+11}, {0.054376059041, 0.16107659239}},
+        {1, 2, 1, false, true, -0.97657954892, {-1.2194021215e+11, -9657323540.1}, {1.3369694921e+11}, {0.10066373928, 0.10536042958}},
+        {-1, 3, 2, true, true, 0.20878856032, {-1.2280903216e+12, -1.8949416301e+11, -17465629583}, {-9.8093524816e+11, -48253108327}, {0.067195904352, -0.055583137711}},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(::testing::Message() << "gate mode=" << c.rgatemod << " capmod=" << c.capmod);
+        const auto result = pole_zero(
+            "Vsup supply 0 " + std::to_string(c.sign * (c.reverse ? -.22 : .94)) +
+            "\nVbias bias 0 " + std::to_string(c.sign * (c.reverse ? .72 : 1.05)) +
+            "\nRbias bias input 1\nRd supply d 820\nCd d 0 135f\n" +
+            (c.gate_load ? "Rgate input g 240\nM1 d g" : "M1 d input") +
+            " 0 0 ch W=2.4u L=.28u M=1.2 NF=" + (c.reverse ? "2" : "1") +
+            bsim4_transfer_model(c.sign, c.capmod, c.rgatemod) +
+            "\n.options temp=27 tnom=27 reltol=1e-9 gmin=1e-12\n.pz input 0 d 0 vol pz");
+        ASSERT_TRUE(result.success) << result.error_message;
+        EXPECT_NEAR(result.dc_gain / c.gain, 1.0, 1e-5);
+        auto check_roots = [](const auto& roots, const std::vector<Real>& reference) {
+            ASSERT_EQ(roots.size(), reference.size());
+            std::vector<Real> real;
+            for (const auto& root : roots) {
+                EXPECT_EQ(root.value.imag(), 0.0);
+                real.push_back(root.value.real());
+            }
+            std::sort(real.begin(), real.end());
+            for (std::size_t i = 0; i < real.size(); ++i) EXPECT_NEAR(real[i] / reference[i], 1.0, 1e-5);
+        };
+        check_roots(result.poles, c.poles);
+        check_roots(result.zeros, c.zeros);
+        EXPECT_LT(std::abs(frequency_response(result, 1e10) / c.gain_10ghz - 1.0), 1e-5);
+    }
+}
+
+// When every terminal floats, choose a device terminal as the common
+// charge reference. When only bulk is grounded use ground instead. The
+// four independent charge rows fit the existing quartic solver either way.
+TEST(PoleZeroSolver, Bsim4DifferentialTransferWithSourceResistance) {
+    for (const bool grounded_bulk : {false, true}) {
+        const int sign = grounded_bulk ? -1 : 1;
+        const std::string bulk = grounded_bulk ? "0" : "b";
+        const auto r = pole_zero(
+            "Vsup supply 0 " + std::to_string(sign * .94) + "\nVbias bias 0 " + std::to_string(sign * 1.05) +
+            "\nRbias bias input " + (grounded_bulk ? "1" : "380") +
+            "\nRgate input g 240\nRd supply d 820\nCd d " + (grounded_bulk ? "0" : "s") +
+            " 135f\nVsb sb 0 " + std::to_string(sign * .1) + "\nRs sb s 82\n" +
+            (grounded_bulk ? "" : "Vbb bb 0 -.12\nRb bb b 1300\n") +
+            "M1 d g s " + bulk + " ch W=2.4u L=.28u NF=1 M=1.2" + bsim4_transfer_model(sign, 1, 3) +
+            "\n.options temp=27 tnom=27 reltol=1e-9 gmin=1e-12\n.pz input 0 d s " +
+            (grounded_bulk ? "vol" : "cur") + " pz");
+        ASSERT_TRUE(r.success) << r.error_message;
+        EXPECT_EQ(r.poles.size(), 4u);
+        // ngspice-47 native AC, differential voltage for a voltage or current drive.
+        const Real gain = grounded_bulk ? -.9865037168 : -374.4735515;
+        const Complex at_10ghz = grounded_bulk ? Complex(-.000506197908, .107737363)
+                                               : Complex(37.6951257, 23.5035205);
+        EXPECT_NEAR(r.dc_gain / gain, 1.0, 1e-5);
+        EXPECT_LT(std::abs(frequency_response(r, 1e10) / at_10ghz - 1.0), 1e-5);
+    }
+}
