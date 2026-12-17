@@ -869,21 +869,27 @@ public:
         if (c <= 0.0) {
             return;
         }
-        const CapacitorCompanion cc = capacitor_companion(method, c, dt, v1_, v2_, v3_, i1_, bdf, tr_bdf2);
+        const CapacitorCompanion cc = companion();
         stamp_capacitor_companion(mna, n1, n2, cc.g, cc.i_eq, 1.0);
     }
 
     /// The accepted voltage v (from n1 to n2) at a time point
     void accept(Real v) {
+        if (is_tr_bdf2_first_stage()) {
+            // Only the second stage needs this intermediate voltage.
+            // BDF2 and BDF3 history consists of completed step endpoints.
+            gamma_voltage_ = v;
+            stamped_ = false;
+            return;
+        }
         if (stamped_ && c_ > 0.0) {
-            const CapacitorCompanion cc = capacitor_companion(method_, c_, dt_, v1_, v2_, v3_, i1_,
-                                                              bdf_ ? &*bdf_ : nullptr,
-                                                              tr_bdf2_ ? &*tr_bdf2_ : nullptr);
+            const CapacitorCompanion cc = companion();
             i1_ = cc.g * v + cc.i_eq;
         } else {
             i1_ = 0.0;
         }
         stamped_ = false;
+        gamma_voltage_.reset();
         v3_ = v2_;
         v2_ = v1_;
         v1_ = v;
@@ -891,8 +897,9 @@ public:
 
     void reset() { *this = CapacitorHistory(); }
 
-    /// The voltage accepted at the last time point
-    Real last_voltage() const { return v1_; }
+    /// The latest accepted voltage, including the point at which a junction
+    /// capacitance is evaluated for the second stage of TR-BDF2.
+    Real last_voltage() const { return gamma_voltage_.value_or(v1_); }
 
     /// Error of a constant capacitance, using the accepted charge and
     /// current at the beginning of the full step for both TR-BDF2 stages.
@@ -903,10 +910,19 @@ public:
     }
 
     bool is_tr_bdf2_first_stage() const {
-        return stamped_ && tr_bdf2_ && tr_bdf2_->stage == 1;
+        return stamped_ && method_ == IntegrationMethod::TR_BDF2 && tr_bdf2_ && tr_bdf2_->stage == 1;
     }
 
 private:
+    CapacitorCompanion companion() const {
+        const bool second = method_ == IntegrationMethod::TR_BDF2 && tr_bdf2_ &&
+                            tr_bdf2_->stage == 2 && gamma_voltage_.has_value();
+        return capacitor_companion(method_, c_, dt_, second ? *gamma_voltage_ : v1_,
+                                   second ? v1_ : v2_, v3_, i1_, bdf_ ? &*bdf_ : nullptr,
+                                   tr_bdf2_ ? &*tr_bdf2_ : nullptr);
+    }
+
+    std::optional<Real> gamma_voltage_;
     Real v1_ = 0.0, v2_ = 0.0, v3_ = 0.0, i1_ = 0.0;
     mutable Real c_ = 0.0, dt_ = 0.0;
     mutable IntegrationMethod method_ = IntegrationMethod::BACKWARD_EULER;

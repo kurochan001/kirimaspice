@@ -518,3 +518,26 @@ TEST(LinearCompanions, LevelOneOverlapRestoresCurrentAndCharge) {
     pmos.reset_state();
     EXPECT_EQ(pmos.get_charge(), 0);
 }
+
+// A TR-BDF2 stage lies inside its full step. A following BDF3 step
+// differentiates its three previous endpoints and must skip that stage.
+TEST(LinearCompanions, GateOverlapFollowingTRBDF2UsesThreeFullEndpoints) {
+    const Real dt = 1e-8, c = 2e-12;
+    devices::MOSFET_N mos(1, "M1", 0, 1, 0, 2e-5, 1e-5, 1e-6, .7, c / 1e-5);
+    devices::Capacitor cap(2, "C1", 1, 0, c);
+    for (devices::Device* d : std::array<devices::Device*, 2>{&mos, &cap}) {
+        d->accept_solution(point(.4));
+        stamp_of(*d, dt, IntegrationMethod::BACKWARD_EULER);
+        d->accept_solution(point(.7));
+        d->save_state();
+        const auto first = first_stage(dt);
+        stamp_of(*d, first.stage_dt, IntegrationMethod::TR_BDF2, nullptr, &first);
+        d->accept_solution(point(.8));
+        const auto second = second_stage(dt);
+        stamp_of(*d, dt, IntegrationMethod::TR_BDF2, nullptr, &second);
+        d->accept_solution(point(1.1));
+        const auto stamp = stamp_of(*d, dt, IntegrationMethod::GEAR3);
+        const Real expected = c * (-18 * 1.1 + 9 * .7 - 2 * .4) / (6 * dt);
+        EXPECT_NEAR(stamp.i_eq, expected, 1e-18) << d->name();
+    }
+}
