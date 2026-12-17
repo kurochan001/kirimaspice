@@ -26,6 +26,7 @@
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
+#include "kirimaspice/devices/bsim4_core.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
 
@@ -512,6 +513,37 @@ TEST(BSIM4AgainstNgspice, ZeroShortChannelLengthFactor) {
             const auto row = drain_row_of_m1("M1 d g s b ch L=.18u W=1u", card,
                                              sign * 1.8, sign * 1.8, 0.0, 0.0);
             EXPECT_NEAR(sign * row.ids, p.id, 2e-17 + 2e-4 * p.id) << card;
+        }
+    }
+}
+
+// ngspice-47 with fixed terminal voltages and W=0.5 um, L=0.18 um.
+// The C++ model parameters also apply to the DC bias used in AC and transient.
+TEST(BSIM4AgainstNgspice, NarrowWidthThresholdFromDeviceParameters) {
+    struct Point { Real dvt2w, vth, id, gmb; };
+    const Point points[] = {
+        {0.5, 0.734200276, 8.78216380e-5, 2.34828855e-5},
+        {-0.4, 0.718114684, 9.22440700e-5, 1.33660337e-5},
+    };
+    for (const auto& p : points) {
+        for (const int sign : {1, -1}) {
+            auto model = devices::bsim4_params_from_model(
+                {{"toxe", 3e-9}, {"vth0", sign * .5}, {"u0", .067}, {"vsat", 8e4}}, "ch");
+            model.w = .5e-6;
+            model.l = .18e-6;
+            model.dvt0w = .08;
+            model.dvt1w = 3e5;
+            model.dvt2w = p.dvt2w;
+            model.type = sign;
+            model.compute_derived_params(model.tnom);
+            devices::BSIM4Core core(model, sign < 0);
+            const Real lt0 = model.factor1 * std::sqrt(model.Xdep0);
+            const Real theta0 = devices::bsim4_short_channel_factor(model.dsub * model.get_leff() / lt0).value;
+            const auto op = core.evaluate(sign * 1.2, sign * .5, 0.0, sign * -.5, model.tnom, theta0);
+            SCOPED_TRACE(p.dvt2w);
+            EXPECT_NEAR(sign * op.vth, p.vth, 1e-5);
+            EXPECT_NEAR(sign * op.ids, p.id, 2e-4 * p.id);
+            EXPECT_NEAR(op.gmb, p.gmb, 1e-3 * p.gmb);
         }
     }
 }

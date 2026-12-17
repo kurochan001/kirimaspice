@@ -581,75 +581,35 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real Xdep = params_.Xdep0 * bias.sqrt_phis / guard_positive(params_.sqrtPhi, 1e-6);
     const Real dXdep_dVb = (params_.Xdep0 / guard_positive(params_.sqrtPhi, 1e-6)) * bias.dsqrtPhis_dVb;
 
-    const Real T3 = std::sqrt(std::max(Xdep, 1e-12));
-    const Real factor1 = params_.factor1;
-
-    // ===================================================================
-    // Complete Short-Channel Effect with DVT0/DVT1/DVT2
-    // Reference: BSIM4.8.3 b4ld.c lines 1037-1069
-    // ===================================================================
-
-    // Calculate body-bias modulation factor T1 for lt1 using dvt2
-    const Real T0_dvt2 = params_.dvt2 * bias.vbs_eff;
-    Real T1_dvt2, T2_dvt2;
-    if (T0_dvt2 >= -0.5) {
-        // Normal case: linear approximation
-        T1_dvt2 = 1.0 + T0_dvt2;
-        T2_dvt2 = params_.dvt2;
-    } else {
-        // Extreme body bias: smooth limiting
-        const Real T4 = 1.0 / (3.0 + 8.0 * T0_dvt2);
-        T1_dvt2 = (1.0 + 3.0 * T0_dvt2) * T4;
-        T2_dvt2 = params_.dvt2 * T4 * T4;
+    // Length and narrow-width threshold rolloff have the same body-bias
+    // dependence, with separate coefficients (BSIM4 sections 2.4 and 2.5).
+    const Real sqrt_xdep = std::sqrt(std::max(Xdep, 1e-12));
+    auto rolloff = [&](Real numerator, Real body_coefficient) -> std::pair<Real, Real> {
+        const Real x = body_coefficient * bias.vbs_eff;
+        const Real scale = x >= -0.5 ? 1.0 : 1.0 / (3.0 + 8.0 * x);
+        const Real factor = x >= -0.5 ? 1.0 + x : (1.0 + 3.0 * x) * scale;
+        const Real length = params_.factor1 * sqrt_xdep * factor;
+        if (length <= 0.0) return {};
+        const Real arg = numerator / length;
+        const auto theta = bsim4_short_channel_factor(arg);
+        const Real dlength_dvb = params_.factor1 * (0.5 * factor * dXdep_dVb / sqrt_xdep +
+                                                    sqrt_xdep * body_coefficient * scale * scale);
+        return {theta.value, -theta.derivative * (arg / length) * dlength_dvb};
+    };
+    const auto [Theta0, dTheta0_dVb] = rolloff(params_.dvt1 * leff, params_.dvt2);
+    Real shift_factor = params_.dvt0 * Theta0;
+    Real dshift_dvb = params_.dvt0 * dTheta0_dVb;
+    if (params_.dvt0w != 0.0) {
+        const auto [width_theta, dwidth_dvb] = rolloff(params_.dvt1w * weff * leff, params_.dvt2w);
+        shift_factor += params_.dvt0w * width_theta;
+        dshift_dvb += params_.dvt0w * dwidth_dvb;
     }
-
-    // Calculate lt1 with dvt2 body-bias dependence
-    Real lt1 = factor1 * T3 * T1_dvt2;
-    Real dlt1_dVb = factor1 * (0.5 / T3 * T1_dvt2 * dXdep_dVb + T3 * T2_dvt2 * bias.dVbs_eff_dVb);
-
-    // DVT1 sets the argument of the short-channel factor (BSIM4 eq. 2.29).
-    // Its zero-argument limit also enters the subthreshold slope with CDSC.
-    Real Theta0;
-    if (lt1 > 0.0) {
-        // Theta0 is the short-channel factor of DVT1 Leff / lt1; from here
-        // on dlt1_dVb holds dTheta0/dVb, through dT0/dlt1 = -T0 / lt1
-        const Real T0 = params_.dvt1 * leff / lt1;
-        const BSIM4ShortChannelFactor theta = bsim4_short_channel_factor(T0);
-        Theta0 = theta.value;
-        dlt1_dVb = theta.derivative * (-T0 / lt1) * dlt1_dVb;
-    } else {
-        Theta0 = 0.0;
-        dlt1_dVb = 0.0;
-    }
-
-    // V0 is built-in voltage minus phi (NOT vth0!)
-    // Reference: ngspice b4ld.c line 1075
-    // CRITICAL FIX: Use NOMINAL temperature values (vbi_nom - phi_nom) NOT operating temperature values
-    // The short-channel effect should reference a fixed energy barrier at nominal temperature
-    const Real V0_nom = vbi_nom - phi_nom;  // Nominal-temperature reference
-    const Real V0_operating = params_.vbi - params_.phi;  // For debug comparison
-    const Real Delt_vth = params_.dvt0 * Theta0 * V0_nom;  // Use nominal V0
-    const Real dDelt_vth_dVb = params_.dvt0 * dlt1_dVb * V0_nom;
-
-    // DEBUG: Print intermediate values for Delt_vth calculation
+    const Real V0_nom = vbi_nom - phi_nom;
+    const Real Delt_vth = shift_factor * V0_nom;
+    const Real dDelt_vth_dVb = dshift_dvb * V0_nom;
     if (debug_delt_count_ < 3) {
-        spdlog::debug("BSIM4 Delt_vth intermediate values (call #{}):", debug_delt_count_);
-        spdlog::debug("  vbs_eff  = {:+.6e} V", bias.vbs_eff);
-        spdlog::debug("  Xdep     = {:+.6e} m", Xdep);
-        spdlog::debug("  T3       = {:+.6e} m", T3);
-        spdlog::debug("  factor1  = {:+.6e}", factor1);
-        spdlog::debug("  T1_dvt2  = {:+.6e}", T1_dvt2);
-        spdlog::debug("  lt1      = {:+.6e} m", lt1);
-        spdlog::debug("  dvt1     = {:+.6e}", params_.dvt1);
-        spdlog::debug("  T0       = {:+.6e} (dvt1*leff/lt1)", params_.dvt1 * leff / lt1);
-        spdlog::debug("  Theta0   = {:+.6e}", Theta0);
-        spdlog::debug("  dvt0     = {:+.6e}", params_.dvt0);
-        spdlog::debug("  V0_nom (USED)  = vbi_nom - phi_nom = {:.6e} - {:.6e} = {:+.6e} V",
-                     vbi_nom, phi_nom, V0_nom);
-        spdlog::debug("  [For comparison: V0_operating = {:.6e} - {:.6e} = {:+.6e} V]",
-                     params_.vbi, params_.phi, V0_operating);
-        spdlog::debug("  Delt_vth = dvt0*Theta0*V0_nom = {:.6e} * {:.6e} * {:.6e} = {:+.6e} V",
-                     params_.dvt0, Theta0, V0_nom, Delt_vth);
+        spdlog::debug("BSIM4 threshold rolloff: Vbseff={:.6e}, Xdep={:.6e}, Theta0={:.6e}, shift={:.6e} V",
+                      bias.vbs_eff, Xdep, Theta0, Delt_vth);
         debug_delt_count_++;
     }
 
@@ -728,7 +688,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     //         - k2ox * Vbseff - Delt_vth - T2
     //         + (k3 + k3b * Vbseff) * Vth_NarrowW
     //         + T1 - DIBL_Sft;
-    // Note: We ignore T2 (narrow-width dvt0w term) for now as dvt0w=0 in test case
+    // Delt_vth above includes both length and narrow-width rolloff.
     th.vth = term_vth0 + term_k1 + term_k2 + term_delt + term_k3 + term_T1 + term_dibl_sft;
 
     // DEBUG: Print final Vth (continue from vth_debug_count_)
@@ -846,7 +806,6 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real tmp1_n = cdep0;  // Bug fix: removed + params_.cit
     const Real tmp2_n = params_.nfactor * tmp1_n;
     const Real tmp3_n = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
-    const Real dTheta0_dVb = dlt1_dVb;  // after Theta0 calculation above
     Real tmp4_n = (tmp2_n + tmp3_n * Theta0 + params_.cit) / Cox_phys;
     if (tmp4_n >= -0.5) {
         th.n = 1.0 + tmp4_n;
