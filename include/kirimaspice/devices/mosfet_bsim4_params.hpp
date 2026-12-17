@@ -352,9 +352,9 @@ struct BSIM4Params {
     // Gate Overlap Capacitance Parameters
     //==========================================================================
 
-    Real cgso = 0.0;        ///< Gate-source overlap capacitance per width [F/m]
-    Real cgdo = 0.0;        ///< Gate-drain overlap capacitance per width [F/m]
-    Real cgbo = 0.0;        ///< Gate-bulk overlap capacitance per length [F/m]
+    Real cgso = std::numeric_limits<Real>::quiet_NaN(); ///< Gate-source overlap capacitance per width [F/m]
+    Real cgdo = std::numeric_limits<Real>::quiet_NaN(); ///< Gate-drain overlap capacitance per width [F/m]
+    Real cgbo = std::numeric_limits<Real>::quiet_NaN(); ///< Gate-bulk overlap capacitance per length [F/m]
     Real cgsl = 0.0;        ///< New gate-source overlap capacitance [F/m]
     Real cgdl = 0.0;        ///< New gate-drain overlap capacitance [F/m]
     Real ckappas = 0.6;     ///< S/D to channel coupling coefficient
@@ -576,6 +576,11 @@ struct BSIM4Params {
     Real get_weff() const {
         return w / std::max(nf, 1.0) + xw - 2.0 * wint;
     }
+
+    /// Active length and width of one finger for charge and overlap (BSIM4 1.3).
+    Real cv_length() const { return l + xl - 2.0 * (std::isnan(dlc) ? lint : dlc); }
+    Real cv_width() const { return w / nf + xw - 2.0 * cv_width_reduction(); }
+    Real cv_width_reduction() const { return std::isnan(dwc) ? wint : dwc; }
 
     BSIM4JunctionGeometry junction_geometry(bool source) const;
     BSIM4JunctionDiode junction_diode(bool source, Real temperature) const;

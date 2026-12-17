@@ -26,6 +26,7 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <spdlog/spdlog.h>
@@ -134,6 +135,21 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
         params_.cf = (2.0 * params_.epsrox * eps0 / std::numbers::pi) *
                      std::log1p(4.0e-7 / params_.toxe);
     }
+    if (!(params_.cv_length() > 0.0) || !(params_.cv_width() > 0.0)) {
+        throw std::domain_error("BSIM4 requires positive effective C-V length and width");
+    }
+    // BSIM4 section 7.5 and appendix A, note 6. An explicitly supplied
+    // zero disables that overlap. Only an explicitly positive DLC selects
+    // the oxide-length formula, even when the C-V length defaults to LINT.
+    const Real coxe = params_.epsrox * eps0 / params_.toxe;
+    auto overlap = [&](Real supplied, Real ldd) {
+        if (!std::isnan(supplied)) return supplied;
+        return params_.dlc > 0.0 ? std::max(params_.dlc * coxe - ldd, 0.0)
+                                 : 0.6 * params_.xj * coxe;
+    };
+    params_.cgso = overlap(params_.cgso, params_.cgsl);
+    params_.cgdo = overlap(params_.cgdo, params_.cgdl);
+    if (std::isnan(params_.cgbo)) params_.cgbo = 2.0 * params_.cv_width_reduction() * coxe;
     // Compute derived parameters from basic parameters at nominal temperature
     params_.compute_derived_params(params_.tnom);
 }
@@ -333,8 +349,8 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
 
     const Real vt = bsim4_thermal_voltage(temperature);
     const Real leff = p.get_leff();
-    const Real length = p.l + p.xl - 2.0 * (std::isnan(p.dlc) ? p.lint : p.dlc);
-    const Real width = p.w / p.nf + p.xw - 2.0 * (std::isnan(p.dwc) ? p.wint : p.dwc);
+    const Real length = p.cv_length();
+    const Real width = p.cv_width();
     const Real area = length * width * p.nf * p.m * p.mult_q;
     if (length <= 0.0 || width <= 0.0 || p.ndep <= 0.0) return {};
 
@@ -495,10 +511,11 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
         }
     }
 
-    // Overlap capacitances
-    cgs += (params_.cgso + params_.cf) * weff;
-    cgd += (params_.cgdo + params_.cf) * weff;
-    cgb += params_.cgbo * leff;
+    // Gate overlaps use the active C-V dimensions of every finger (7.92–94).
+    const Real width_cv = params_.nf * params_.cv_width();
+    cgs += (params_.cgso + params_.cf) * width_cv;
+    cgd += (params_.cgdo + params_.cf) * width_cv;
+    cgb += params_.cgbo * params_.nf * params_.cv_length();
 
     // The junctions belong to the physical source and drain (not swapped),
     // and their voltages are positive in the forward direction: Vbs and Vbd

@@ -696,6 +696,42 @@ class CliAnalyses(unittest.TestCase):
                     self.assertIsNotNone(sample, result.stdout)
                     self.assertAlmostEqual(float(sample[1]), expected, delta=6e-7)
 
+    def test_bsim4_gate_overlap_defaults_and_cv_dimensions(self):
+        # ngspice-47, a unit gate excitation at 1 MHz. The four terminal
+        # capacitances are signed derivatives of terminal charge in fF.
+        points = (
+            ("NMOS", 1, -.6, .6, 1, 0, "",
+             (3.105632557, -1.243126872, -1.243126872, -.619378813)),
+            ("PMOS", -1, -.6, .6, 3, 2, "DLC=11n DWC=23n",
+             (1.525137521, -.134464890, -.134464890, -1.256207742)),
+            ("NMOS", 1, .5, .2, 1, 2, "DLC=4n DWC=9n CGSO=0 CGDO=1n",
+             (1.529520428, -1.182571856, -.000847555, -.346101017)),
+        )
+        for kind, sign, vg, vd, nf, capmod, extra, expected in points:
+            with self.subTest(kind=kind, extra=extra):
+                result, _ = self.run_deck(
+                    f"BSIM4 gate overlap\nVg g 0 {sign*vg} AC 1\nVd d 0 {sign*vd}\n"
+                    f"Vs s 0 0\nVb b 0 {-sign*.15}\nM1 d g s b ch W=1.2u L=.18u NF={nf}\n"
+                    f".model ch {kind} LEVEL=14 VTH0={sign*.5} U0=.067 TOXE=3n CF=0 "
+                    f"CAPMOD={capmod} {extra}\n.ac lin 1 1meg 1meg\n"
+                    ".print ac ii(Vg) ii(Vd) ii(Vs) ii(Vb)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                for current, capacitance in zip(rows[0][1:], expected, strict=True):
+                    self.assertAlmostEqual(-current * 1e15 / (2 * math.pi * 1e6),
+                                           capacitance, delta=2e-5)
+
+    def test_bsim4_rejects_nonpositive_active_cv_geometry(self):
+        # ngspice-47 rejects each card during device setup.
+        for reduction in ("DLC=100n", "DWC=700n"):
+            with self.subTest(reduction=reduction):
+                result, _ = self.run_deck(
+                    "BSIM4 active C-V geometry\nVg g 0 .5 AC 1\nVd d 0 .2\n"
+                    "M1 d g 0 0 ch W=1.2u L=.18u\n"
+                    f".model ch NMOS LEVEL=14 {reduction}\n.ac lin 1 1meg 1meg\n.end\n")
+                self.assertGreater(result.returncode, 0)
+                self.assertIn("positive effective C-V length and width", result.stderr)
+
     def test_bsim4_tempmod_two_and_three_transport(self):
         # ngspice-47 with explicit gate overlaps; unit AC gate excitation.
         for mode, kind, sign, temp, vg, vd, vb, current, gm in (
