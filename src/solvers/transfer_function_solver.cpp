@@ -84,10 +84,8 @@ TransferFunctionSolver::TransferFunctionSolver(const circuit::CircuitGraph& circ
 // output (out of its second node), the input set to 0, the output's voltage
 // is the output resistance. For a current output, i(<source>) of a voltage
 // source, the gain is that source's branch current (into its + terminal)
-// and the output resistance 1e20, as ngspice-45.2 prints it for every
-// current output tried (five circuits; why is not confirmed). ngspice-45.2
-// gives these values for the circuits of tests/unit/test_transfer_function.cpp
-// (run 2026-11-28).
+// and its resistance is the driving-point resistance when observing the input
+// voltage source itself. For another current output ngspice reports 1e20.
 TransferFunctionResult TransferFunctionSolver::analyze() {
     TransferFunctionResult result;
     result.output_signal = config_.tf.output_signal;
@@ -141,7 +139,8 @@ TransferFunctionResult TransferFunctionSolver::analyze() {
     }
 
     if (output->current) {
-        result.output_resistance = kInfiniteResistance;
+        result.output_resistance = (input->voltage && output->branch == input->branch)
+            ? result.input_resistance : kInfiniteResistance;
         finish(result);
         return result;
     }

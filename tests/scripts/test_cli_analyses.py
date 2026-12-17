@@ -262,6 +262,40 @@ class CliAnalyses(unittest.TestCase):
         self.assertNotIn("No analysis specified", result.stdout)
         self.assertEqual(plots, [])
 
+    def test_each_control_tf_selects_its_input_and_output_port(self):
+        # ngspice-47. Suppressing Vin leaves a two-node admittance matrix;
+        # its inverse gives the branch transfer and the port resistances.
+        result, plots = self.run_deck(
+            "transfer requests\nVdrive in 0 1.2\nIexc 0 b .11m\nR1 in a 390\n"
+            "R2 a 0 1250\nR3 a b 710\nR4 b 0 2200\n.tf i(Vdrive) Vdrive\n"
+            ".control\ntf v(a, b) Vdrive\nrepeat 2\nif 0\ntf broken\nelse\ntf v(b) Iexc\n"
+            "end\nend\ntf i(Vdrive) Iexc\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, [])
+        blocks = result.stdout.split("=== Transfer Function ===")[1:]
+        current = (690.9218806, 690.9218806, 690.9218806)
+        expected = ((-.000790889561, 1264.399038, 1264.399038),
+                    (.1687294435, 1264.399038, 552.8251488), current, current,
+                    (.5228236278, 690.9218806, 1e20))
+        for block, values in zip(blocks, expected, strict=True):
+            actual = re.findall(r"^(?:Transfer function|Input resistance|Output resistance).*? = (\S+)", block, re.M)
+            for value, ref in zip(actual, values, strict=True):
+                self.assertAlmostEqual(float(value), ref, delta=abs(ref) * 5e-6)
+
+    def test_tf_reports_the_resistance_when_measuring_its_input_current(self):
+        # At the input port, gain is minus its admittance. Cancel and then
+        # exceed the passive conductance with a parallel voltage-controlled current.
+        for gm, gain, resistance in ((0, -.001, 1000), (-.001, 0, 1e20), (-.0025, .0015, -1/.0015)):
+            with self.subTest(gm=gm):
+                result, _ = self.run_deck(
+                    f"self port\nVdr a 0 .03\nRload a 0 1k\nGfb a 0 a 0 {gm}\n.tf i(vdr) VDR\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for label, ref in (("Transfer function", gain), ("Input resistance", resistance),
+                                   ("Output resistance", resistance)):
+                    value = re.search(rf"^{label} .*? = (\S+)", result.stdout, re.M)
+                    self.assertIsNotNone(value, result.stdout)
+                    self.assertAlmostEqual(float(value[1]), ref, delta=max(1e-15, abs(ref) * 5e-6))
+
     def test_tf_fails_when_its_gain_is_not_finite(self):
         # Two VCVS of gain 1e200 in a row: the gain to v(b) is beyond the
         # range of a double. The analysis fails with exit code 1 and prints

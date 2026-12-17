@@ -444,7 +444,8 @@ enum class ControlCommandType {
     UNKNOWN,    ///< Unknown command (for future extension)
     SENS,       ///< sens <output> [dc|ac ...]
     PZ,         ///< pz <input and output ports> <analysis type>
-    NOISE       ///< noise <output> <source> <frequency sweep>
+    NOISE,      ///< noise <output> <source> <frequency sweep>
+    TF          ///< tf <output> <source>
 };
 
 /// Single control command
@@ -1001,6 +1002,7 @@ struct SimulationConfig {
         AC sweep;
     };
     std::vector<ACSensitivity> ac_sensitivity;
+    std::vector<TF> earlier_tf;        ///< Earlier requests in execution order, followed by tf.
     std::vector<Noise> earlier_noise;  ///< Earlier requests in execution order, followed by noise.
 };
 

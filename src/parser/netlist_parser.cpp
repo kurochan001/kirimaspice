@@ -720,6 +720,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = ControlCommandType::LET;
         // let <var> = <expression>
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "TF") {
+        cmd.type = ControlCommandType::TF;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "NOISE") {
         cmd.type = ControlCommandType::NOISE;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
@@ -925,6 +928,7 @@ struct ParseState;
 static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state);
 static void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& state);
 static void parse_pz_directive(const std::vector<std::string>& tokens, ParseState& state);
+static void parse_tf_directive(const std::vector<std::string>& tokens, ParseState& state);
 
 /// Execute control block commands and update SimulationConfig
 /// Supports echo, let, dc, ac, tran, print, if/else/end, foreach, alter commands
@@ -1083,6 +1087,11 @@ static void execute_control_commands(
             case ControlCommandType::OP:
                 config.op_requested = true;
                 last_analysis = "op";
+                break;
+
+            case ControlCommandType::TF:
+                run_control_analysis(".TF", cmd.args, evaluator, config, circuit);
+                last_analysis = "tf";
                 break;
 
             case ControlCommandType::NOISE:
@@ -1420,6 +1429,11 @@ static void execute_commands_range(
 
             case ControlCommandType::END:
                 // Do nothing - block terminator
+                break;
+
+            case ControlCommandType::TF:
+                run_control_analysis(".TF", cmd.args, evaluator, config, circuit);
+                last_analysis = "tf";
                 break;
 
             case ControlCommandType::NOISE:
@@ -2303,6 +2317,8 @@ static void run_control_analysis(const std::string& directive, const std::vector
         parse_measure_directive(tokens, state);
     } else if (directive == ".SENS") {
         parse_sens_directive(tokens, state);
+    } else if (directive == ".TF") {
+        parse_tf_directive(tokens, state);
     } else if (directive == ".NOISE") {
         parse_noise_directive(tokens, state);
     } else if (directive == ".PZ") {
@@ -3467,13 +3483,14 @@ static void parse_tf_directive(const std::vector<std::string>& tokens, ParseStat
     // Syntax: .TF output_signal input_source
     // Example: .TF v(out) Vin
     // Example: .TF i(Vload) Vin
-    if (tokens.size() != 3) {
+    const auto args = waveform_arguments(tokens, 1);
+    if (args.size() != 2) {
         throw ParseError("Invalid .TF syntax: .TF output_signal input_source",
                         state.line_number);
     }
 
-    std::string output_signal = tokens[1];
-    std::string input_source = tokens[2];
+    const auto& output_signal = args[0];
+    const auto& input_source = args[1];
 
     // Validate output signal format (should be v(node) or i(source)), the
     // letter in either case, as TransferFunctionSolver reads it and as
@@ -3483,7 +3500,7 @@ static void parse_tf_directive(const std::vector<std::string>& tokens, ParseStat
         const char kind =
             static_cast<char>(std::tolower(static_cast<unsigned char>(output_signal[0])));
         if ((kind == 'v' || kind == 'i') && output_signal[1] == '(' &&
-            output_signal.find(')') != std::string::npos) {
+            output_signal.back() == ')') {
             valid_output = true;
         }
     }
@@ -3493,7 +3510,8 @@ static void parse_tf_directive(const std::vector<std::string>& tokens, ParseStat
                         state.line_number);
     }
 
-    // Store configuration
+    if (state.config->tf.enabled)
+        state.config->earlier_tf.push_back(std::move(state.config->tf));
     state.config->tf.output_signal = output_signal;
     state.config->tf.input_source = input_source;
     state.config->tf.enabled = true;

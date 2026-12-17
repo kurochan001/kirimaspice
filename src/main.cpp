@@ -510,19 +510,25 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // point (TransferFunctionSolver), as ngspice-45.2 prints them
     if (config.tf.enabled) {
         spdlog::info("Running transfer function analysis...");
-        TransferFunctionSolver tf_solver(*circuit, config);
-        const TransferFunctionResult tf = tf_solver.analyze();
-        if (!tf.success) {
-            spdlog::error("Transfer function analysis failed");
-            return kExitAnalysisFailed;
+        SimulationConfig tf_config = config;
+        auto requests = std::move(tf_config.earlier_tf);
+        requests.push_back(config.tf);
+        for (const auto& request : requests) {
+            tf_config.tf = request;
+            TransferFunctionSolver tf_solver(*circuit, tf_config);
+            const TransferFunctionResult tf = tf_solver.analyze();
+            if (!tf.success) {
+                spdlog::error("Transfer function analysis failed");
+                return kExitAnalysisFailed;
+            }
+            std::cout << "\n=== Transfer Function ===\n";
+            std::cout << "Transfer function " << request.output_signal << "/" << request.input_source << " = "
+                      << tf.transfer_gain << "\n";
+            std::cout << "Input resistance at " << request.input_source << " = " << tf.input_resistance
+                      << " Ohm\n";
+            std::cout << "Output resistance at " << request.output_signal << " = " << tf.output_resistance
+                      << " Ohm\n";
         }
-        std::cout << "\n=== Transfer Function ===\n";
-        std::cout << "Transfer function " << config.tf.output_signal << "/" << config.tf.input_source << " = "
-                  << tf.transfer_gain << "\n";
-        std::cout << "Input resistance at " << config.tf.input_source << " = " << tf.input_resistance
-                  << " Ohm\n";
-        std::cout << "Output resistance at " << config.tf.output_signal << " = " << tf.output_resistance
-                  << " Ohm\n";
     }
 
     // .SENS <output> ...: the derivative of each output by each parameter the
