@@ -13,12 +13,11 @@ VoltageSource::VoltageSource(DeviceId id, const std::string& name,
     : Device(id, name, DeviceType::VSOURCE)
     , nodes_{np, nn}
     , dc_value_(dc_value)
-    , ac_magnitude_(ac_magnitude)
-    , ac_phase_(ac_phase)
+    , ac_{ac_magnitude, ac_phase}
     , branch_id_(INVALID_BRANCH) {
 
     spdlog::debug("Created voltage source {} (np={}, nn={}, DC={}V, AC={}V∠{}°)",
-                  name, np, nn, dc_value_, ac_magnitude_, ac_phase_);
+                  name, np, nn, dc_value_, ac_.magnitude, ac_.phase);
 }
 
 void VoltageSource::stamp_dc_linear(MNASystem& mna,
@@ -118,14 +117,14 @@ void VoltageSource::stamp_ac(ComplexMNASystem& sys,
 
     // Compute complex voltage: V_ac * e^(jφ)
     // φ is in degrees, convert to radians
-    Real phase_rad = ac_phase_ * M_PI / 180.0;
-    Complex V_complex = ac_magnitude_ * std::exp(Complex(0.0, phase_rad));
+    Real phase_rad = ac_.phase * M_PI / 180.0;
+    Complex V_complex = ac_.magnitude * std::exp(Complex(0.0, phase_rad));
 
     // Stamp RHS vector (complex voltage source value)
     stamp_ac_excitation(sys, V_complex);
 
     spdlog::trace("AC stamp: Vsrc {} at branch {}, V_ac={}V∠{}° = {} + j{}",
-                  name(), branch_id_, ac_magnitude_, ac_phase_,
+                  name(), branch_id_, ac_.magnitude, ac_.phase,
                   std::real(V_complex), std::imag(V_complex));
 }
 

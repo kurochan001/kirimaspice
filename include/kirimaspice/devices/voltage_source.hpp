@@ -3,6 +3,7 @@
 
 // include/kirimaspice/devices/voltage_source.hpp
 #pragma once
+#include "kirimaspice/util/source_syntax.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/waveform.hpp"
 
@@ -81,8 +82,19 @@ public:
 
     // Accessors
     Real dc_value() const { return dc_value_; }
-    Real ac_magnitude() const { return ac_magnitude_; }
-    Real ac_phase() const { return ac_phase_; }
+    bool set_parameter(const std::string& name, Real value) override {
+        if (name.empty() || util::equals_icase(name, "dc")) {
+            set_dc_value(value);
+            return true;
+        }
+        if (auto* target = ac_.parameter(name)) {
+            *target = value;
+            return true;
+        }
+        return false;
+    }
+    Real ac_magnitude() const { return ac_.magnitude; }
+    Real ac_phase() const { return ac_.phase; }
     NodeId np() const { return nodes_[0]; }
     NodeId nn() const { return nodes_[1]; }
     BranchId branch_id() const { return branch_id_; }
@@ -114,8 +126,7 @@ public:
 private:
     std::vector<NodeId> nodes_;  // [np, nn]
     Real dc_value_;       // DC voltage value (V)
-    Real ac_magnitude_;   // AC magnitude (V)
-    Real ac_phase_;       // AC phase (degrees)
+    util::AcInput ac_;
     BranchId branch_id_;  // Branch current variable index in MNA
     Real scale_factor_ = 1.0;  // Source stepping scale factor
     SourceWaveform waveform_;  // none for a DC source

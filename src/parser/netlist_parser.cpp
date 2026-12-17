@@ -1063,6 +1063,55 @@ static void bind_foreach_word(ControlBindings& bindings, const std::string& name
     }
 }
 
+// ALTER accepts a primary value, an explicit parameter, or @device[param].
+static void alter_control_device(std::vector<std::string> args, const ControlBindings& bindings,
+                                 ExpressionEvaluator& evaluator, circuit::CircuitGraph& circuit) {
+    if (!bindings.expand_arguments(args) || args.empty()) return;
+    const auto assignment = fmt::format("{}", fmt::join(args, " "));
+    const auto equal = assignment.find('=');
+    auto target = args.front();
+    std::string parameter;
+    std::string expression;
+    if (equal == std::string::npos) {
+        expression = fmt::format("{}", fmt::join(args.begin() + 1, args.end(), " "));
+    } else {
+        const auto lhs = util::split_netlist_tokens(assignment.substr(0, equal));
+        if (lhs.empty() || lhs.size() > 2) {
+            spdlog::error("Invalid ALTER assignment: {}", assignment);
+            return;
+        }
+        target = lhs.front();
+        if (lhs.size() == 2) parameter = lhs.back();
+        expression = util::trim_copy(assignment.substr(equal + 1));
+    }
+    if (!target.empty() && target.front() == '@') {
+        target.erase(0, 1);
+        const auto bracket = target.find('[');
+        if (bracket != std::string::npos) {
+            if (!parameter.empty() || target.back() != ']' || bracket + 2 >= target.size()) {
+                spdlog::error("Invalid ALTER target: {}", assignment);
+                return;
+            }
+            parameter = target.substr(bracket + 1, target.size() - bracket - 2);
+            target.resize(bracket);
+        }
+    }
+    if (expression.size() >= 2 && expression.front() == '{' && expression.back() == '}') {
+        expression = expression.substr(1, expression.size() - 2);
+    }
+    try {
+        const Real value = evaluator.evaluate(expression);
+        const auto device = circuit.get_device(target);
+        if (std::isfinite(value) && device->set_parameter(parameter, value)) {
+            spdlog::info("ALTER: device '{}', parameter '{}' = {}", target, parameter, value);
+        } else {
+            spdlog::warn("ALTER: failed to set parameter '{}' on device '{}'", parameter, target);
+        }
+    } catch (const std::exception& e) {
+        spdlog::error("ALTER command failed: {}", e.what());
+    }
+}
+
 // Read selected commands at every nesting depth with the same analysis and variable state.
 // The result is the number of enclosing loops still to leave.
 static size_t execute_commands_range(
@@ -1238,49 +1287,9 @@ static size_t execute_commands_range(
                 request_analysis(".MEAS", cmd);
                 break;
 
-            case ControlCommandType::ALTER: {
-                // ALTER command: alter <device_name> <param>=<value>
-                if (cmd.args.size() < 2) {
-                    spdlog::warn("ALTER command requires at least 2 arguments: {}", cmd.raw_command);
-                    break;
-                }
-
-                std::string device_name = cmd.args[0];
-                std::string param_assignment = cmd.args[1];
-
-                // Parse param=value
-                size_t eq_pos = param_assignment.find('=');
-                if (eq_pos == std::string::npos) {
-                    spdlog::error("ALTER command: invalid syntax, expected <param>=<value>: {}", param_assignment);
-                    break;
-                }
-
-                std::string param_name = param_assignment.substr(0, eq_pos);
-                std::string value_str = param_assignment.substr(eq_pos + 1);
-
-                try {
-                    // Get device from circuit
-                    auto device = circuit.get_device(device_name);
-                    if (!device) {
-                        spdlog::error("ALTER command: device '{}' not found", device_name);
-                        break;
-                    }
-
-                    // Parse value with unit support
-                    Real value = parse_value_with_unit(value_str);
-
-                    // Set parameter
-                    bool success = device->set_parameter(param_name, value);
-                    if (success) {
-                        spdlog::info("ALTER: device '{}', parameter '{}' = {}", device_name, param_name, value);
-                    } else {
-                        spdlog::warn("ALTER: failed to set parameter '{}' on device '{}'", param_name, device_name);
-                    }
-                } catch (const std::exception& e) {
-                    spdlog::error("ALTER command failed: {}", e.what());
-                }
+            case ControlCommandType::ALTER:
+                alter_control_device(cmd.args, bindings, evaluator, circuit);
                 break;
-            }
 
             case ControlCommandType::RUN:
                 spdlog::info("RUN command recognized (not executed in this phase)");

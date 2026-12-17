@@ -14,11 +14,10 @@ CurrentSource::CurrentSource(DeviceId id, const std::string& name,
     : Device(id, name, DeviceType::ISOURCE)
     , nodes_{np, nn}
     , dc_value_(dc_value)
-    , ac_magnitude_(ac_magnitude)
-    , ac_phase_deg_(ac_phase) {
+    , ac_{ac_magnitude, ac_phase} {
 
     spdlog::debug("Created current source {} (np={}, nn={}, IDC={}A, AC={}A∠{}°)",
-                  name, np, nn, dc_value_, ac_magnitude_, ac_phase_deg_);
+                  name, np, nn, dc_value_, ac_.magnitude, ac_.phase);
 }
 
 void CurrentSource::stamp_dc_linear(MNASystem& mna,
@@ -69,18 +68,18 @@ void CurrentSource::stamp_ac(ComplexMNASystem& sys,
     (void)omega;
     (void)dc_solution;
 
-    if (ac_magnitude_ == 0.0) {
+    if (ac_.magnitude == 0.0) {
         return;
     }
 
     static constexpr Real DEG_TO_RAD = M_PI / 180.0;
     Complex j(0.0, 1.0);
-    Real phase_rad = ac_phase_deg_ * DEG_TO_RAD;
-    Complex I_complex = ac_magnitude_ * std::exp(j * phase_rad);
+    Real phase_rad = ac_.phase * DEG_TO_RAD;
+    Complex I_complex = ac_.magnitude * std::exp(j * phase_rad);
 
     stamp_ac_excitation(sys, I_complex);
 
-    spdlog::trace("AC current source {} stamped: {}A∠{}°", name(), ac_magnitude_, ac_phase_deg_);
+    spdlog::trace("AC current source {} stamped: {}A∠{}°", name(), ac_.magnitude, ac_.phase);
 }
 
 void CurrentSource::stamp_ac_excitation(ComplexMNASystem& sys, Complex phasor) const {

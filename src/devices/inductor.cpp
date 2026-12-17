@@ -288,14 +288,14 @@ void Inductor::stamp_ac(ComplexMNASystem& sys,
 // ========== Sensitivity Analysis: Parameter Access ==========
 
 std::optional<Real> Inductor::get_parameter(const std::string& param_name) const {
-    if (param_name == "inductance" || param_name == "L") {
+    if (primary_parameter(param_name, "inductance", "L")) {
         return inductance_;
     }
     return std::nullopt;  // Parameter not found
 }
 
 bool Inductor::set_parameter(const std::string& param_name, Real value) {
-    if (param_name == "inductance" || param_name == "L") {
+    if (primary_parameter(param_name, "inductance", "L")) {
         if (value <= 0.0) {
             spdlog::warn("Inductor {}: inductance must be positive (got {}), not updated",
                         name_, value);

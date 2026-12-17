@@ -181,7 +181,7 @@ void Resistor::apply_temperature() {
 }
 
 std::optional<Real> Resistor::get_parameter(const std::string& param_name) const {
-    if (param_name == "resistance" || param_name == "R") {
+    if (primary_parameter(param_name, "resistance", "R")) {
         return nominal_resistance_;
     }
     if (param_name == "tc1") return tc1_;
@@ -190,7 +190,7 @@ std::optional<Real> Resistor::get_parameter(const std::string& param_name) const
 }
 
 bool Resistor::set_parameter(const std::string& param_name, Real value) {
-    if (param_name == "resistance" || param_name == "R") {
+    if (primary_parameter(param_name, "resistance", "R")) {
         if (value <= 0.0) {
             spdlog::warn("Resistor {}: resistance must be positive (got {}), not updated",
                         name_, value);

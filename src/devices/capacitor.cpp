@@ -224,14 +224,14 @@ void Capacitor::stamp_ac(ComplexMNASystem& sys,
 // ========== Sensitivity Analysis: Parameter Access ==========
 
 std::optional<Real> Capacitor::get_parameter(const std::string& param_name) const {
-    if (param_name == "capacitance" || param_name == "C") {
+    if (primary_parameter(param_name, "capacitance", "C")) {
         return capacitance_;
     }
     return std::nullopt;  // Parameter not found
 }
 
 bool Capacitor::set_parameter(const std::string& param_name, Real value) {
-    if (param_name == "capacitance" || param_name == "C") {
+    if (primary_parameter(param_name, "capacitance", "C")) {
         if (value <= 0.0) {
             spdlog::warn("Capacitor {}: capacitance must be positive (got {}), not updated",
                         name_, value);

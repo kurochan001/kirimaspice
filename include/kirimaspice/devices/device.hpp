@@ -212,6 +212,11 @@ public:
     std::uint32_t extra_node_base() const { return extra_node_base_; }
 
 protected:
+    // An unnamed ALTER value selects the primary instance parameter.
+    static bool primary_parameter(std::string_view name, std::string_view full, std::string_view short_name) {
+        return name.empty() || util::equals_icase(name, full) || util::equals_icase(name, short_name);
+    }
+
     template<class... Fields>
     static Checkpoint checkpoint_fields(Fields&... fields) {
         return [target = std::tie(fields...), saved = std::make_tuple(fields...)]() mutable {

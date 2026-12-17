@@ -27,6 +27,13 @@ inline bool is_value_token(const std::string& token) {
 struct AcInput {
     Real magnitude = 0.0;
     Real phase = 0.0;
+
+    // A scalar AC assignment changes only the magnitude or only the phase.
+    Real* parameter(std::string_view name) {
+        if (equals_icase(name, "ac") || equals_icase(name, "acmag")) return &magnitude;
+        if (equals_icase(name, "acphase")) return &phase;
+        return nullptr;
+    }
 };
 
 /// Read "AC [<magnitude> [<phase>]]" at tokens[idx]. If tokens[idx] is not AC,

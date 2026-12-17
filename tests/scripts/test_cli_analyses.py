@@ -87,6 +87,45 @@ class CliAnalyses(unittest.TestCase):
         measures = re.findall(r"(?m)^level = (\S+)", result.stdout)
         self.assertEqual(list(map(float, measures)), [0.36, 0.52])
 
+    def test_control_alter_assigns_the_selected_instance_and_scalar_expression(self):
+        # ngspice-47 accepts both a primary instance value and @device[param].
+        # The DC divider H=R2/(R1+R2) checks which resistor changed.
+        for assignment in ("alter R1=3k", "alter R1 3k", "alter R1 = rz * 2",
+                           "alter @r1[resistance] = $&rz * 2",
+                           "foreach part R1\nalter @$part[r]=3k\nend"):
+            with self.subTest(assignment=assignment):
+                result, _ = self.run_deck(
+                    "Control instance value\nVin in 0 1\nR1 in out 1k\nR2 out 0 2k\n.control\n"
+                    "let rz=1.5k\n" + assignment + "\ntf v(out) Vin\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertRegex(result.stdout, r"(?m)^Transfer function v\(out\)/Vin = 0\.4$")
+
+    def test_control_alter_changes_the_dc_value_of_both_source_types(self):
+        # The two equal resistors give Vout=(Vdrive+Idrive*1k)/2.
+        result, _ = self.run_deck(
+            "Change two sources\nVdrive in 0 1\nIdrive 0 out .1m\nRa in out 1k\nRb out 0 1k\n"
+            "Vsweep x 0 0\nRx x 0 2k\n.control\nlet volts=3\nalter Vdrive=$&volts\n"
+            "alter @idrive[dc] = 2m\ndc Vsweep 0 1 .5\nmeas dc observed max v(out)\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^observed = 2\.5\b")
+
+    def test_control_alter_selects_source_ac_magnitude_and_phase(self):
+        # ngspice-47 preserves the other phasor component on a scalar change.
+        for source, load in (("Vdrive in 0", "R1 in out 1k\nR2 out 0 3k"),
+                             ("Idrive 0 out", "R1 out 0 .75")):
+            with self.subTest(source=source):
+                name = source.split()[0]
+                result, _ = self.run_deck(
+                    f"Change source phasor\n{source} DC 0 AC 1.3 31\n{load}\n.control\n"
+                    f"alter @{name}[ac] = -2\nalter {name} acphase=60\n"
+                    "ac lin 3 1k 3k\nmeas ac re_out find vr(out) at=2k\n"
+                    "meas ac im_out find vi(out) at=2k\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                values = [float(v) for v in re.findall(r"(?m)^(?:re_out|im_out) = (\S+)", result.stdout)]
+                self.assertEqual(len(values), 2)
+                self.assertAlmostEqual(values[0], -0.75, places=6)
+                self.assertAlmostEqual(values[1], -1.5 * math.sin(math.pi / 3), delta=5e-6)
+
     def test_control_source_defaults_use_the_step_and_stop_of_each_transient(self):
         # ngspice-47. PULSE rise time and EXP time constants follow TSTEP,
         # SIN frequency follows 1/TSTOP. TMAX limits the integration step.

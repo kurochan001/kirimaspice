@@ -3,6 +3,7 @@
 
 // include/kirimaspice/devices/current_source.hpp
 #pragma once
+#include "kirimaspice/util/source_syntax.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/waveform.hpp"
 
@@ -81,8 +82,19 @@ public:
     void set_scale_factor(Real scale) { scale_factor_ = scale; }
     Real get_scale_factor() const { return scale_factor_; }
 
-    Real ac_magnitude() const { return ac_magnitude_; }
-    Real ac_phase() const { return ac_phase_deg_; }
+    bool set_parameter(const std::string& name, Real value) override {
+        if (name.empty() || util::equals_icase(name, "dc")) {
+            set_dc_value(value);
+            return true;
+        }
+        if (auto* target = ac_.parameter(name)) {
+            *target = value;
+            return true;
+        }
+        return false;
+    }
+    Real ac_magnitude() const { return ac_.magnitude; }
+    Real ac_phase() const { return ac_.phase; }
 
     // DC Sweep support
     void set_dc_value(Real value) {
@@ -106,8 +118,7 @@ private:
     std::vector<NodeId> nodes_;  // [np, nn]
     Real dc_value_;   // DC current value (A)
     Real scale_factor_ = 1.0;  // Source stepping scale factor
-    Real ac_magnitude_ = 0.0;   // AC magnitude (A)
-    Real ac_phase_deg_ = 0.0;   // AC phase [deg]
+    util::AcInput ac_;
     SourceWaveform waveform_;  // none for a DC source
     bool dc_given_ = true;
     std::optional<Real> time_;  // the transient's time, none outside one
