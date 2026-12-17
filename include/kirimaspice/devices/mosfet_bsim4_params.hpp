@@ -493,6 +493,8 @@ struct BSIM4Params {
     Real dmdg = 0.0;        ///< Contact center to gate edge of a merged end [m]
     Real dmcgt = 0.0;       ///< Test structure adjustment to DMCG and DMDG [m]
     Real dwj = std::numeric_limits<Real>::quiet_NaN();  ///< Junction width reduction (defaults to DWC) [m]
+    Real xrcrg1 = 12.0;     ///< Scale of the channel input conductance
+    Real xrcrg2 = 1.0;      ///< Weight of carrier diffusion in the input conductance
     Real rshg = 0.1;        ///< Gate electrode sheet resistance [ohm/square]
     Real xgw = 0.0;         ///< Distance from gate contact to channel edge [m]
     Real xgl = 0.0;         ///< Offset of gate length [m]

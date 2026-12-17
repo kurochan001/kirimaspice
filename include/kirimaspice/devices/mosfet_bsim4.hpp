@@ -79,10 +79,11 @@ public:
      * @param source Source node ID
      * @param bulk Bulk/substrate node ID
      * @param params BSIM4 model parameters
+     * @param gate_electrode Optional terminal on the contact side of the intrinsic input resistance
      */
     MOSFET_BSIM4(DeviceId id, const std::string& name,
                  NodeId drain, NodeId gate, NodeId source, NodeId bulk,
-                 const BSIM4Params& params);
+                 const BSIM4Params& params, std::optional<NodeId> gate_electrode = std::nullopt);
 
     ~MOSFET_BSIM4() override;
 
@@ -162,9 +163,12 @@ public:
     NodeId bulk() const { return bulk_; }
 
 private:
-    using TerminalAdmittance = std::array<std::array<Complex, 4>, 4>;
+    // The fifth port, when present, is the gate electrode outside the
+    // channel input resistance. The intrinsic charges retain four ports.
+    using TerminalAdmittance = std::array<std::array<Complex, 5>, 5>;
+    std::array<NodeId, 5> admittance_nodes() const;
     BSIM4Terminals terminal_voltages(const DenseVector& solution) const;
-    TerminalAdmittance terminal_admittance(Real omega, const BSIM4Terminals& voltage) const;
+    TerminalAdmittance terminal_admittance(Real omega, const DenseVector& solution) const;
 
     // Diagnostic limits belong to this device instance.
     mutable int log_count_ = 0;
@@ -174,6 +178,7 @@ private:
     NodeId gate_;                ///< Gate node
     NodeId source_;              ///< Source node
     NodeId bulk_;                ///< Bulk/substrate node
+    std::optional<NodeId> gate_electrode_;
     BSIM4Params params_;         ///< Model parameters
     BSIM4Core core_;             ///< Compact-model core evaluator (DC gm/gds/gmb)
 

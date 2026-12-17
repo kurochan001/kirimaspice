@@ -1841,6 +1841,38 @@ class CliAnalyses(unittest.TestCase):
         self.assertAlmostEqual(float(totals["onoise_total"].split()[0]) / 2.731159e-07, 1.0, places=5)
         self.assertAlmostEqual(float(totals["inoise_total"].split()[0]) / 5.462318e-07, 1.0, places=5)
 
+    def test_bsim4_intrinsic_input_resistance(self):
+        # BSIM4 9.6 and 9.10. ngspice-47 driving-point admittance at 1 and
+        # 100 GHz. The gate branch includes the electrode and the channel's
+        # bias-dependent input resistance, including its zero-VDS limit.
+        for sign, vg, vd, vb, nf, copies, mult_i, temp, sheet, params, refs in (
+                (1, .99, .036, -.18, 1, 1, 1, 27, 38, "",
+                 (4.735169801e-7, 3.725470395e-3, 9.094994974e-5, 7.155632415e-3)),
+                (-1, .69, -.29, -.41, 3, 2, 1, 75, 85,
+                 "DWJ=70n DWC=20n XL=30n XGL=20n XRCRG1=3.2 XRCRG2=1.2",
+                 (2.648724730e-6, 7.872083975e-3, 1.722166687e-4, 5.118327557e-3)),
+                (1, .87, 0, -.1, 2, .5, 1.6, 27, 38, "RDSW=480 RDSWMIN=55 XRCRG1=1.5 XRCRG2=.7",
+                 (1.026684113e-6, 1.684583651e-3, 4.547262024e-5, 7.461149118e-4)),
+                (-1, .23, .57, -.16, 1, 1, 1, 75, 11,
+                 "ADOS=1 MOBMOD=0 UA=2e-10 UB=1e-18 UC=-3e-11 XRCRG1=3.8 XRCRG2=.4",
+                 (4.268013801e-6, 2.152003821e-4, 3.008030145e-5, 1.516699024e-5))):
+            with self.subTest(vd=vd, sign=sign):
+                kind = "NMOS" if sign == 1 else "PMOS"
+                result, _ = self.run_deck(
+                    f"BSIM4 gate input resistance\nVg g 0 {sign*vg} AC 1\nVd d 0 {sign*vd}\n"
+                    f"Vb b 0 {sign*vb}\nM1 d g 0 b ch W=2.4u L=.28u NF={nf} M={copies} MULT_I={mult_i} MULT_Q=1.35\n"
+                    f".model ch {kind} LEVEL=14 CAPMOD=1 VTH0={sign*.49} TOXE=3n TOXP=3n U0=.065 "
+                    "VSAT=90000 AT=0 ADOS=0 UTE=0 UA=0 UB=0 UC=0 UD=0 UA1=0 UB1=0 UC1=0 UD1=0 "
+                    "A0=0 B0=0 KETA=0 K1=0 K2=0 RDSW=0 RDSWMIN=0 DWJ=18n WINT=12n LINT=9n XW=10n "
+                    f"CGSO=550p CGDO=700p CGBO=140p RGATEMOD=2 NGCON=2 XGW=50n RSHG={sheet} {params}\n"
+                    f".options temp={temp} tnom=27 gmin=1e-12\n.ac dec 1 1g 100g\n.print ac ir(Vg) ii(Vg)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = {float(f): (-float(r), -float(i)) for f, r, i in re.findall(
+                    r"^([\d.eE+-]+)\t([^\s]+)\t([^\s]+)", result.stdout, re.M)}
+                for j, frequency in enumerate((1e9, 1e11)):
+                    for actual, ref in zip(rows[frequency], (refs[j], refs[2+j]), strict=True):
+                        self.assertAlmostEqual(actual, ref, delta=3e-5 * ref)
+
     def test_bsim4_gate_electrode_resistance_and_noise(self):
         # BSIM4 9.10 / 12.1. Gate displacement current also carries the
         # electrode's Johnson noise through a noiseless transimpedance.

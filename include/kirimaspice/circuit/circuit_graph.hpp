@@ -1215,6 +1215,10 @@ private:
     /// terminal to it; otherwise the terminal itself, and nothing is added.
     /// The caller adds the device's terminals first, so that a device without
     /// such a resistance has the nodes it had.
+    template<class Mosfet>
+    void add_mosfet_bsim4(const std::string& name, const std::string& drain, const std::string& gate,
+                          const std::string& source, const std::string& bulk, const devices::BSIM4Params& params);
+
     NodeId series_resistor_node(const std::string& device, const std::string& terminal,
                                 const char* node, const char* resistor, Real resistance);
 

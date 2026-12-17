@@ -304,6 +304,77 @@ TEST(BSIM4Conductances, AreTheDerivativesOfTheStampedCurrent) {
     }
 }
 
+// A transient Newton iterate may have a voltage across the intrinsic gate
+// resistor even when the final DC operating point has none. Both sides of
+// that branch must carry the same current and opposite voltage derivatives.
+TEST(BSIM4Conductances, IntrinsicGateResistanceAtNonzeroVoltageDrop) {
+    for (int sign : {1, -1}) {
+        parser::NetlistParser parser;
+        const std::string model = sign == 1 ? "nmos vth0=0.49" : "pmos vth0=-0.49";
+        auto parsed = parser.parse_string("gate current\nM1 d g s b ch L=.28u W=2.4u NF=3 M=2\n"
+                                          ".model ch " + model + " level=14 rgatemod=2 rshg=38\n.end\n");
+        ASSERT_NE(parsed.circuit, nullptr);
+        const auto device = parsed.circuit->get_device("M1");
+        ASSERT_NE(device, nullptr);
+        const auto& nodes = device->nodes();
+        ASSERT_EQ(nodes.size(), 5u);
+        const auto gate = nodes[1] - 1;
+        const auto electrode = nodes[4] - 1;
+        const auto size = parsed.circuit->num_nodes();
+        auto stamp = [&](const DenseVector& v) {
+            MNASystem dc;
+            dc.resize(size, 0);
+            dc.zero();
+            device->stamp_dc_nonlinear(dc, v);
+            return dc;
+        };
+        auto current = [&](const DenseVector& v) {
+            const auto dc = stamp(v);
+            Real result = -dc.b[electrode];
+            for (std::size_t k = 0; k < dc.G.nnz(); ++k) {
+                if (dc.G.rows[k] == electrode) result += dc.G.values[k] * v[dc.G.cols[k]];
+            }
+            return result;
+        };
+        auto entry = [](const auto& matrix, NodeId row, NodeId col) {
+            Real result = 0.0;
+            for (std::size_t k = 0; k < matrix.nnz(); ++k) {
+                if (matrix.rows[k] == row && matrix.cols[k] == col) result += std::real(matrix.values[k]);
+            }
+            return result;
+        };
+        for (Real drain : {0.76, -0.25}) {
+            SCOPED_TRACE(::testing::Message() << "polarity=" << sign << " drain=" << drain);
+            DenseVector v(size, 0.0);
+            v[nodes[0] - 1] = sign * drain;
+            v[gate] = sign * 1.02;
+            v[nodes[2] - 1] = sign * 0.13;
+            v[nodes[3] - 1] = sign * -0.19;
+            v[electrode] = sign * 1.21;
+            const auto dc = stamp(v);
+            ComplexMNASystem ac;
+            ac.resize(size, 0);
+            ac.zero();
+            device->stamp_ac(ac, 0.0, v);
+            EXPECT_GT(sign * current(v), 0.0);
+            EXPECT_DOUBLE_EQ(dc.b[gate], -dc.b[electrode]);
+            for (const NodeId node : nodes) {
+                const NodeId col = node - 1;
+                constexpr Real h = 1e-5;
+                auto plus = v, minus = v;
+                plus[col] += h;
+                minus[col] -= h;
+                const Real slope = (current(plus) - current(minus)) / (2 * h);
+                const Real tol = 2e-6 * std::abs(slope) + 1e-12;
+                EXPECT_NEAR(entry(dc.G, electrode, col), slope, tol);
+                EXPECT_NEAR(entry(dc.G, gate, col), -slope, tol);
+                EXPECT_NEAR(entry(ac.Y, electrode, col), slope, tol);
+                EXPECT_NEAR(entry(ac.Y, gate, col), -slope, tol);
+            }
+        }
+    }
+}
+
 // Long channels: Theta0, the short-channel factor of Vth, takes BSIM4's
 // constant 1 / (MAX_EXP - 2), about zero, once DVT1 Leff / lt1 reaches 34
 // (BSIM4 4.8.3 b4ld.c), so that Vth tends to its long-channel value. DSUB and

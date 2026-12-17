@@ -57,6 +57,14 @@ std::array<CapacitiveBranch, 5> capacitive_branches(const BSIM4Capacitances& c,
              {vb - vd, c.cbd, c.qbd}, {vb - vs, c.cbs, c.qbs}}};
 }
 
+// Jacobian of I = G(Vgs,Vds,Vbs) * (Ve - Vg), entering the electrode.
+// The negative row goes to the intrinsic gate.
+std::array<Real, 5> input_current_slopes(const BSIM4OperatingPoint& op, Real drop) {
+    const auto [dg, dd, db] = op.d_input_conductance;
+    return {drop * dg - op.input_conductance, drop * dd, -drop * (dg + dd + db),
+            drop * db, op.input_conductance};
+}
+
 // theta0vb0, the DIBL factor of Vth at Vbs = 0: the short-channel factor of
 // DSUB Leff / lt0 with lt0 = factor1 sqrt(Xdep0), as the BSIM4 4.8.3 code
 // computes it (b4temp.c). Xdep0, factor1 and Leff are positive.
@@ -74,12 +82,13 @@ Real theta0vb0_of(const BSIM4Params& p) {
 template<Polarity P>
 MOSFET_BSIM4<P>::MOSFET_BSIM4(DeviceId id, const std::string& name,
                                NodeId drain, NodeId gate, NodeId source, NodeId bulk,
-                               const BSIM4Params& params)
+                               const BSIM4Params& params, std::optional<NodeId> gate_electrode)
     : Device(id, name, device_type),
       nodes_({drain, gate, source, bulk}),
-      drain_(drain), gate_(gate), source_(source), bulk_(bulk),
+      drain_(drain), gate_(gate), source_(source), bulk_(bulk), gate_electrode_(gate_electrode),
       params_(params),
       core_(params_, P == Polarity::P) {
+    if (gate_electrode_) nodes_.push_back(*gate_electrode_);
     // The derived parameters (Xdep0, factor1, ...) are computed here, as the
     // core computes its own, so that the device does not depend on whether
     // its caller computed them (subcircuit expansion did not). TYPE is the
@@ -193,6 +202,21 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
     const int ng_idx = node_index(gate_);
     const int ns_idx = node_index(source_);
     const int nb_idx = node_index(bulk_);
+
+    if (gate_electrode_) {
+        const Real ve = core::safe_get_node_voltage(node_voltages, *gate_electrode_);
+        const int electrode = node_index(*gate_electrode_);
+        const auto slopes = input_current_slopes(op, ve - vg);
+        const std::array indices{ng_idx, nd_idx, ns_idx, nb_idx, electrode};
+        for (size_t i = 0; i < indices.size(); ++i) {
+            add_entry_if_valid(mna, electrode, indices[i], slopes[i]);
+            add_entry_if_valid(mna, ng_idx, indices[i], -slopes[i]);
+        }
+        const auto [dg, dd, db] = op.d_input_conductance;
+        const Real correction = (ve - vg) * (dg * vgs + dd * vds + db * vbs);
+        if (electrode >= 0) mna.b[electrode] += correction;
+        if (ng_idx >= 0) mna.b[ng_idx] -= correction;
+    }
 
     const Real scale = params_.m * params_.mult_i;
     auto stamp_diode = [&](const BSIM4JunctionDiode& diode, int diffusion, Real forward) {
@@ -309,7 +333,13 @@ BSIM4Terminals MOSFET_BSIM4<P>::terminal_voltages(const DenseVector& solution) c
 }
 
 template<Polarity P>
-auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const BSIM4Terminals& voltage) const -> TerminalAdmittance {
+std::array<NodeId, 5> MOSFET_BSIM4<P>::admittance_nodes() const {
+    return {gate_, drain_, source_, bulk_, gate_electrode_.value_or(NODE_GND)};
+}
+
+template<Polarity P>
+auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solution) const -> TerminalAdmittance {
+    const auto voltage = terminal_voltages(solution);
     const auto [vg, vd, vs, vb] = voltage;
     const auto op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
     const auto caps = core_.compute_capacitances(vg, vd, vs, vb, op.vth, temperature_);
@@ -317,12 +347,12 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const BSIM4Terminals& volt
     if (params_.uses_terminal_charges()) {
         BSIM4ChargeJacobian dq;
         core_.intrinsic_charges(voltage, temperature_, theta0vb0_, &dq);
-        for (size_t i = 0; i < y.size(); ++i) {
-            for (size_t j = 0; j < y.size(); ++j) y[i][j] = {0.0, omega * dq[i][j]};
+        for (size_t i = 0; i < dq.size(); ++i) {
+            for (size_t j = 0; j < dq[i].size(); ++j) y[i][j] = {0.0, omega * dq[i][j]};
         }
     }
 
-    enum { gate, drain, source, bulk };
+    enum { gate, drain, source, bulk, electrode };
     auto branch = [&](int p, int n, Complex admittance) {
         y[p][p] += admittance;
         y[n][n] += admittance;
@@ -339,17 +369,25 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const BSIM4Terminals& volt
     branch(bulk, source, {scale * (gbs + core::GMIN_DEFAULT), omega * caps.cbs});
 
     const BSIM4Terminals d_ids = {op.gm, op.gds, -(op.gm + op.gds + op.gmb), op.gmb};
-    for (size_t j = 0; j < y.size(); ++j) {
+    for (size_t j = 0; j < d_ids.size(); ++j) {
         y[drain][j] += d_ids[j];
         y[source][j] -= d_ids[j];
+    }
+    if (gate_electrode_) {
+        const Real ve = core::safe_get_node_voltage(solution, *gate_electrode_);
+        const auto slopes = input_current_slopes(op, ve - vg);
+        for (size_t j = 0; j < slopes.size(); ++j) {
+            y[electrode][j] += slopes[j];
+            y[gate][j] -= slopes[j];
+        }
     }
     return y;
 }
 
 template<Polarity P>
 void MOSFET_BSIM4<P>::stamp_ac(ComplexMNASystem& mna, Real omega, const DenseVector& dc_solution) const {
-    const auto y = terminal_admittance(omega, terminal_voltages(dc_solution));
-    const std::array nodes = {gate_, drain_, source_, bulk_};
+    const auto y = terminal_admittance(omega, dc_solution);
+    const auto nodes = admittance_nodes();
     for (size_t i = 0; i < nodes.size(); ++i) {
         if (nodes[i] == NODE_GND) continue;
         for (size_t j = 0; j < nodes.size(); ++j) {
@@ -706,8 +744,8 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
     if (op.source_noise_resistance > 0.0) {
         // A voltage in series with an intrinsic terminal drives all four
         // terminal currents through its column of the device admittance.
-        const auto y = terminal_admittance(2.0 * std::numbers::pi * frequency, voltage);
-        const std::array nodes = {gate_, drain_, source_, bulk_};
+        const auto y = terminal_admittance(2.0 * std::numbers::pi * frequency, dc_solution);
+        const auto nodes = admittance_nodes();
         const size_t channel_source = Traits::voltage_sign * (vd - vs) < 0.0 ? 1 : 2;
         constexpr Real boltzmann = 1.380649e-23;  // J/K
         const Real density = 4.0 * boltzmann * temperature_ * op.source_noise_resistance;

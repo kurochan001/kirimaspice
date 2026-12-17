@@ -358,7 +358,8 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     BSIM4ThresholdState th_at_bias;
     Real channel_conductance = 0.0;
     const bool partition_noise = noise && params_.tnoimod == 1;
-    auto drain_current = [&](Real g, Real d, Real b, BSIM4ThresholdState* th_out) {
+    struct Response { Real ids, input_conductance; };
+    auto response = [&](Real g, Real d, Real b, BSIM4ThresholdState* th_out) {
         const BSIM4BiasState bias = compute_bias(g, d, 0.0, b, temperature);
         const BSIM4ThresholdState th =
             compute_threshold(bias, temperature, theta0vb0, sqrtPhi_nom, vbi_nom, phi_nom);
@@ -380,35 +381,41 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
                 noise->thermal_conductance = params_.ntnoi * thermal_noise_conductance(bias, th);
             }
         }
-        return polarity_ * ids * mult_current;
+        return Response{polarity_ * ids * mult_current, current.input_conductance * mult_current};
     };
 
     const Real vgs = vg - vs, vds = vd - vs, vbs = vb - vs;
     BSIM4OperatingPoint op;
-    op.ids = drain_current(vgs, vds, vbs, &th_at_bias);
+    const auto center = response(vgs, vds, vbs, &th_at_bias);
+    op.ids = center.ids;
+    op.input_conductance = center.input_conductance;
 
     if (!noise || partition_noise) {
-        // gm, gds and gmb are the derivatives of that same current with respect
-        // to the gate, drain and bulk voltages at fixed source voltage.
-        constexpr Real kStep = 1e-6;  // [V]
-        op.gm = (drain_current(vgs + kStep, vds, vbs, nullptr) -
-                 drain_current(vgs - kStep, vds, vbs, nullptr)) / (2.0 * kStep);
-        // Stay on the same drain/source branch when the two terminals approach
-        // one another. At the interchange, I can have a Vds*abs(Vds) term. A
-        // one-sided quadratic derivative cancels that term on its own branch.
-        constexpr Real kSmallStep = 1e-10;  // V
-        if (std::abs(vds) <= kSmallStep) {
-            const Real h = std::copysign(kSmallStep, vds == 0.0 ? polarity_ : vds);
-            const Real first = drain_current(vgs, vds + h, vbs, nullptr) - op.ids;
-            const Real second = drain_current(vgs, vds + 2.0 * h, vbs, nullptr) - op.ids;
-            op.gds = (4.0 * first - second) / (2.0 * h);
-        } else {
-            const Real h = std::min(kStep, 0.5 * std::abs(vds));
-            op.gds = (drain_current(vgs, vds + h, vbs, nullptr) -
-                      drain_current(vgs, vds - h, vbs, nullptr)) / (2.0 * h);
-        }
-        op.gmb = (drain_current(vgs, vds, vbs + kStep, nullptr) -
-                  drain_current(vgs, vds, vbs - kStep, nullptr)) / (2.0 * kStep);
+        // Differentiate both responses at the same operating points. At the
+        // drain/source interchange keep both samples on the physical branch.
+        constexpr Real step = 1e-6;  // V
+        constexpr Real small_step = 1e-10;
+        const auto gate_hi = response(vgs + step, vds, vbs, nullptr);
+        const auto gate_lo = response(vgs - step, vds, vbs, nullptr);
+        const bool one_sided = std::abs(vds) <= small_step;
+        const Real h = one_sided ? std::copysign(small_step, vds == 0.0 ? polarity_ : vds)
+                                 : std::min(step, 0.5 * std::abs(vds));
+        const auto drain_first = response(vgs, vds + h, vbs, nullptr);
+        const auto drain_second = response(vgs, vds + (one_sided ? 2.0 * h : -h), vbs, nullptr);
+        const auto bulk_hi = response(vgs, vds, vbs + step, nullptr);
+        const auto bulk_lo = response(vgs, vds, vbs - step, nullptr);
+        auto gradient = [&](Real Response::*field) {
+            const Real drain = one_sided
+                ? 4.0 * (drain_first.*field - center.*field) - (drain_second.*field - center.*field)
+                : drain_first.*field - drain_second.*field;
+            return std::array{(gate_hi.*field - gate_lo.*field) / (2.0 * step), drain / (2.0 * h),
+                              (bulk_hi.*field - bulk_lo.*field) / (2.0 * step)};
+        };
+        const auto [gm, gds, gmb] = gradient(&Response::ids);
+        op.gm = gm;
+        op.gds = gds;
+        op.gmb = gmb;
+        if (params_.rgatemod == 2) op.d_input_conductance = gradient(&Response::input_conductance);
     }
     op.vth = polarity_ * th_at_bias.vth;
     op.vdsat = polarity_ * th_at_bias.vdsat;
@@ -2839,8 +2846,12 @@ BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const 
     // Total drain current includes channel current + leakage currents
     const Real ids_total = ids + Igidl + Igisl;
 
+    // BSIM4 9.6. The single-finger channel conductance is available
+    // before multiplication by Vdseff, including at zero drain bias.
+    const Real input_conductance = params_.rgatemod == 2 ?
+        params_.xrcrg1 * (ids_cond + params_.xrcrg2 * beta * Vt) : 0.0;
     return {.ids = std::max(ids_total, 0.0), .gm = gm, .gds = gds, .gmb = gmb,
-            .ids_conductance = ids_cond, .vdseff = vdseff};
+            .ids_conductance = ids_cond, .vdseff = vdseff, .input_conductance = input_conductance};
 }
 Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
                             Real& vth_out, Real& vdsat_out) const {

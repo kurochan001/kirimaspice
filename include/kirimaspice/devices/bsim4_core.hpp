@@ -40,6 +40,8 @@ struct BSIM4OperatingPoint {
     // Conductance-First architecture (Option 3)
     Real ids_conductance = 0.0;  ///< Ids before Vdseff multiplication [A/V] (ngspice line 2118)
     Real vdseff = 0.0;           ///< Effective Vds used in final multiplication [V]
+    Real input_conductance = 0.0; ///< Intrinsic gate-to-channel charging conductance [S]
+    std::array<Real, 3> d_input_conductance{}; ///< Derivatives in physical Vgs, Vds, Vbs [S/V]
 };
 
 struct BSIM4NoiseOperatingPoint {

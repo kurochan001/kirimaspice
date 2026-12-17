@@ -856,20 +856,21 @@ void CircuitGraph::add_mosfet_bsim3_p(const std::string& name,
                   name, drain, gate, source, bulk, params.w, params.l, params.vth0);
 }
 
-void CircuitGraph::add_mosfet_bsim4_n(const std::string& name,
-                                       const std::string& drain,
-                                       const std::string& gate,
-                                       const std::string& source,
-                                       const std::string& bulk,
-                                       const devices::BSIM4Params& params) {
+template<class Mosfet>
+void CircuitGraph::add_mosfet_bsim4(const std::string& name, const std::string& drain, const std::string& gate,
+                                    const std::string& source, const std::string& bulk,
+                                    const devices::BSIM4Params& params) {
     const Real gate_resistance = params.gate_electrode_resistance();
     NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.diffusion_resistance(false));
-    NodeId gate_id = series_resistor_node(name, gate, "gate", "rg", gate_resistance);
+    const NodeId contact = series_resistor_node(name, gate, "gate", "rg", gate_resistance);
+    const bool input_resistance = params.rgatemod == 2;
+    const NodeId gate_id = input_resistance ? add_node(name + "#gate_intrinsic") : contact;
     NodeId source_id = series_resistor_node(name, source, "source", "rs", params.diffusion_resistance(true));
     NodeId bulk_id = add_node(bulk);
 
     DeviceId id = next_device_id_++;
-    auto mosfet = std::make_shared<devices::MOSFET_BSIM4_N>(id, name, drain_id, gate_id, source_id, bulk_id, params);
+    auto mosfet = std::make_shared<Mosfet>(id, name, drain_id, gate_id, source_id, bulk_id, params,
+                                           input_resistance ? std::optional<NodeId>(contact) : std::nullopt);
 
     register_device(name, mosfet);
 
@@ -884,8 +885,21 @@ void CircuitGraph::add_mosfet_bsim4_n(const std::string& name,
         graph_[edge_gs].device_id = id;
     }
 
-    spdlog::debug("Added MOSFET_BSIM4_N: {} D={} G={} S={} B={} W={:.3e}m L={:.3e}m VTH0={:.3f}V",
+    if (input_resistance) {
+        auto [edge, added] = boost::add_edge(contact, gate_id, graph_);
+        if (added) graph_[edge].device_id = id;
+    }
+    spdlog::debug("Added BSIM4: {} D={} G={} S={} B={} W={:.3e}m L={:.3e}m VTH0={:.3f}V",
                   name, drain, gate, source, bulk, params.w, params.l, params.vth0);
+}
+
+void CircuitGraph::add_mosfet_bsim4_n(const std::string& name,
+                                       const std::string& drain,
+                                       const std::string& gate,
+                                       const std::string& source,
+                                       const std::string& bulk,
+                                       const devices::BSIM4Params& params) {
+    add_mosfet_bsim4<devices::MOSFET_BSIM4_N>(name, drain, gate, source, bulk, params);
 }
 
 void CircuitGraph::add_mosfet_bsim4_p(const std::string& name,
@@ -894,30 +908,7 @@ void CircuitGraph::add_mosfet_bsim4_p(const std::string& name,
                                        const std::string& source,
                                        const std::string& bulk,
                                        const devices::BSIM4Params& params) {
-    const Real gate_resistance = params.gate_electrode_resistance();
-    NodeId drain_id = series_resistor_node(name, drain, "drain", "rd", params.diffusion_resistance(false));
-    NodeId gate_id = series_resistor_node(name, gate, "gate", "rg", gate_resistance);
-    NodeId source_id = series_resistor_node(name, source, "source", "rs", params.diffusion_resistance(true));
-    NodeId bulk_id = add_node(bulk);
-
-    DeviceId id = next_device_id_++;
-    auto mosfet = std::make_shared<devices::MOSFET_BSIM4_P>(id, name, drain_id, gate_id, source_id, bulk_id, params);
-
-    register_device(name, mosfet);
-
-    // Add edges: D-G and G-S
-    auto [edge_dg, success_dg] = boost::add_edge(drain_id, gate_id, graph_);
-    if (success_dg) {
-        graph_[edge_dg].device_id = id;
-    }
-
-    auto [edge_gs, success_gs] = boost::add_edge(gate_id, source_id, graph_);
-    if (success_gs) {
-        graph_[edge_gs].device_id = id;
-    }
-
-    spdlog::debug("Added MOSFET_BSIM4_P: {} D={} G={} S={} B={} W={:.3e}m L={:.3e}m VTH0={:.3f}V",
-                  name, drain, gate, source, bulk, params.w, params.l, params.vth0);
+    add_mosfet_bsim4<devices::MOSFET_BSIM4_P>(name, drain, gate, source, bulk, params);
 }
 
 //==============================================================================
