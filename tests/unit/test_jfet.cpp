@@ -644,3 +644,57 @@ TEST(JfetElement, ModelIsNeeded) {
     EXPECT_THROW(parser.parse_string("t\nVd d 0 5\nJ1 d 0 0 jx\n.end\n"), parser::ParseError);
     EXPECT_THROW(parser.parse_string("t\nVd d 0 5\nJ1 d 0 0 dm\n.model dm D\n.end\n"), parser::ParseError);
 }
+
+TEST(JfetElement, AdaptiveErrorUsesThePredictedChargeOfEachGateJunction) {
+    constexpr Real pb = 0.8, cgs = 2e-12, cgd = 5e-12, dt = 2e-9, chgtol = 1e-14;
+    auto check = [&](auto& j, Real sign) {
+        // Invert the M=1/2 primitive below the knee. u = Q/(C0*PB)
+        // in the device's polarity, so a linear u ramp is constant current.
+        auto nodes = [&](Real us, Real ud) -> DenseVector {
+            auto terminal = [&](Real u) { return -sign * pb * u * (1.0 - u / 4.0); };
+            return {0.0, terminal(us), terminal(ud)};
+        };
+        MNASystem mna;
+        mna.resize(2, 0);
+        auto stamp = [&](const DenseVector& v, const TR_BDF2_Coefficients* stage = nullptr) {
+            mna.zero();
+            j.stamp_transient(mna, {v[1], v[2]}, dt, stage ? IntegrationMethod::TR_BDF2
+                                                            : IntegrationMethod::BACKWARD_EULER,
+                              nullptr, stage);
+        };
+        j.accept_solution(nodes(0, 0));
+        stamp(nodes(.1, -.2));
+        j.accept_solution(nodes(.1, -.2));
+        j.save_state();
+        auto check_endpoint = [&]() {
+            EXPECT_NEAR(j.get_physical_lte(chgtol, nodes(.2, -.4)), 0.0, 1e-13);
+            EXPECT_NEAR(j.get_physical_lte(chgtol, nodes(.24, -.4)),
+                        .04 * cgs * pb / (.24 * cgs * pb + chgtol), 1e-13);
+            EXPECT_NEAR(j.get_physical_lte(chgtol, nodes(.2, -.32)),
+                        .08 * cgd * pb / (.4 * cgd * pb + chgtol), 1e-13);
+        };
+        stamp(nodes(.2, -.4));
+        check_endpoint();
+        j.restore_state();
+
+        TR_BDF2_Coefficients stage{};
+        stage.stage = 1;
+        stage.gamma = 2.0 - std::sqrt(2.0);
+        stage.stage_dt = stage.gamma * dt;
+        stage.full_dt = dt;
+        const auto middle = nodes(.15, -.27);
+        stamp(middle, &stage);
+        j.accept_solution(middle);
+        stage.stage = 2;
+        stage.beta0 = (1.0 - stage.gamma) / (2.0 - stage.gamma);
+        stage.alpha0 = 1.0;
+        stage.alpha1 = -1.0 / (stage.gamma * (2.0 - stage.gamma));
+        stage.alpha2 = -stage.alpha0 - stage.alpha1;
+        stamp(nodes(.2, -.4), &stage);
+        check_endpoint();
+    };
+    JFET_N n(1, "JN", 2, 0, 1, 1e-4, -2, 0, 1e-14, 1, cgs, cgd, pb);
+    JFET_P p(2, "JP", 2, 0, 1, 1e-4, -2, 0, 1e-14, 1, cgs, cgd, pb);
+    check(n, 1.0);
+    check(p, -1.0);
+}

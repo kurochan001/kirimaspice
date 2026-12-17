@@ -246,11 +246,16 @@ public:
 
     void accept_solution(const DenseVector& node_voltages) override {
         if (!is_dynamic()) return;
-        const Real vg = core::accepted_node_voltage(node_voltages, nodes_[1]);
-        const Real vgs = vg - core::accepted_node_voltage(node_voltages, source());
-        const Real vgd = vg - core::accepted_node_voltage(node_voltages, drain());
-        gs_history_.accept(junction_charge(cgs_, vgs).q);
-        gd_history_.accept(junction_charge(cgd_, vgd).q);
+        const auto [qgs, qgd] = gate_charges_at_point(node_voltages);
+        gs_history_.accept(qgs);
+        gd_history_.accept(qgd);
+    }
+
+    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override {
+        if (!is_dynamic()) return 0.0;
+        const auto [qgs, qgd] = gate_charges_at_point(node_voltages);
+        return std::max(gs_history_.linear_charge_lte(qgs, chgtol, saved_gs_),
+                        gd_history_.linear_charge_lte(qgd, chgtol, saved_gd_));
     }
 
     // Accessors
@@ -385,6 +390,12 @@ private:
     core::Depletion junction_charge(Real c0, Real voltage) const {
         const auto sample = core::depletion(polarity_sign * voltage, c0, pb_, 0.5, fc_);
         return {polarity_sign * sample.q, sample.c};
+    }
+
+    std::pair<Real, Real> gate_charges_at_point(const DenseVector& node_voltages) const {
+        const Real vg = core::accepted_node_voltage(node_voltages, gate());
+        return {junction_charge(cgs_, vg - core::accepted_node_voltage(node_voltages, source())).q,
+                junction_charge(cgd_, vg - core::accepted_node_voltage(node_voltages, drain())).q};
     }
 
     /// The DC currents linearized at the present iterate: the channel and
