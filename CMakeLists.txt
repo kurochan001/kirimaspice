@@ -290,6 +290,7 @@ add_library(kirimaspice_lib STATIC
 
     # Parser
     src/parser/netlist_parser.cpp
+    src/parser/control_alterations.cpp
 
     # Circuit
     src/circuit/circuit_graph.cpp

@@ -3,6 +3,7 @@
 
 // src/main.cpp
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/parser/control_alterations.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
@@ -295,14 +296,20 @@ template<class Sweep, class Run>
 static bool run_waveform_sweeps(const Sweep& sweep,
                                 const std::vector<ControlWaveformSweep<Sweep>>& requests,
                                 const std::vector<std::string>& signals,
-                                const std::vector<MeasureConfig>& measures, Run run) {
-    if (requests.size() <= 1) return run(sweep, signals, measures, true);
+                                const std::vector<MeasureConfig>& measures,
+                                parser::ControlAlterations& edits,
+                                const parser::ControlAlterations::Positions& positions, Run run) {
+    if (requests.size() <= 1) {
+        edits.select(positions, 0);
+        return run(sweep, signals, measures, true);
+    }
     const auto& common = requests.front();
     for (size_t i = 0; i < requests.size(); ++i) {
         const auto& request = requests[i];
         const bool last = i + 1 == requests.size();
         const auto print_end = last ? signals.size() : requests[i + 1].first_print;
         const auto measure_end = last ? measures.size() : requests[i + 1].first_measure;
+        edits.select(positions, i);
         if (!run(request.sweep,
                  plot_commands(signals, common.first_print, request.first_print, print_end),
                  plot_commands(measures, common.first_measure, request.first_measure, measure_end),
@@ -324,6 +331,8 @@ static bool run_waveform_sweeps(const Sweep& sweep,
 static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationConfig& config,
                         const SimulationConfig::ControlSweeps& control_sweeps, const OutputFiles& files, bool& raw_append_mode,
                         bool& raw_binary_append_mode) {
+    parser::ControlAlterations unchanged;
+    auto& edits = control_sweeps.alterations ? *control_sweeps.alterations : unchanged;
     auto* circuit = &circuit_graph;
     const auto& output_file = files.ssf;
     const auto& raw_output_file = files.raw;
@@ -431,12 +440,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             return true;
         };
         if (!run_waveform_sweeps(config.dc_sweep, control_sweeps.dc, config.output.print_dc_signals,
-                                 config.measures, run_dc)) return kExitAnalysisFailed;
+                                 config.measures, edits, edits.dc, run_dc)) return kExitAnalysisFailed;
     }
 
     // Each selected op produces a plot. A directive or an implicit DC
     // operating point requests one solve when there are no control plots.
     for (std::size_t i = 0; i < operating_points; ++i) {
+        edits.select(edits.op, i);
         spdlog::info("Running DC analysis...");
         solvers::DCSolver dc_solver(*circuit, config);
 
@@ -532,6 +542,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     if (config.pz.enabled) {
         for (std::size_t i = 0; i <= config.earlier_pz.size(); ++i) {
+            edits.select(edits.pz, i);
             const auto& request = i < config.earlier_pz.size() ? config.earlier_pz[i] : config.pz;
             const auto result = PoleZeroSolver::analyze(*circuit, request, config);
             if (!result.success) {
@@ -550,7 +561,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         SimulationConfig tf_config = config;
         auto requests = std::move(tf_config.earlier_tf);
         requests.push_back(config.tf);
-        for (const auto& request : requests) {
+        for (std::size_t i = 0; i < requests.size(); ++i) {
+            edits.select(edits.tf, i);
+            const auto& request = requests[i];
             tf_config.tf = request;
             TransferFunctionSolver tf_solver(*circuit, tf_config);
             const TransferFunctionResult tf = tf_solver.analyze();
@@ -573,15 +586,25 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // point (SensitivityAnalyzer), one table per output with the largest
     // normalized sensitivity first. ngspice-45.2 prints nothing for .SENS in
     // batch mode and writes these derivatives to its raw file.
-    if (!config.sensitivity.outputs.empty()) {
+    // A DC sensitivity solve can share the operating point only among
+    // outputs requested at the same device settings.
+    const auto& outputs = config.sensitivity.outputs;
+    for (std::size_t first = 0; first < outputs.size();) {
+        const auto position = edits.position(edits.dc_sens, first);
+        auto end = first + 1;
+        while (end < outputs.size() && edits.position(edits.dc_sens, end) == position) ++end;
+        edits.select(edits.dc_sens, first);
+        SimulationConfig group = config;
+        group.sensitivity.outputs.assign(outputs.begin() + first, outputs.begin() + end);
+        first = end;
         spdlog::info("Running sensitivity analysis...");
-        solvers::SensitivityAnalyzer analyzer(*circuit, config);
+        solvers::SensitivityAnalyzer analyzer(*circuit, group);
         const SensitivityAnalysisResult sens = analyzer.analyze();
         if (!sens.success) {
             spdlog::error("Sensitivity analysis failed: {}", sens.error_message);
             return kExitAnalysisFailed;
         }
-        for (const auto& output : config.sensitivity.outputs) {
+        for (const auto& output : group.sensitivity.outputs) {
             std::cout << "\n=== Sensitivity of " << output << " ===\n";
             bool first = true;
             for (const auto& row : sens.sensitivities) {
@@ -601,7 +624,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
     }
 
-    for (const auto& request : config.ac_sensitivity) {
+    for (std::size_t i = 0; i < config.ac_sensitivity.size(); ++i) {
+        edits.select(edits.ac_sens, i);
+        const auto& request = config.ac_sensitivity[i];
         solvers::SensitivityAnalyzer analyzer(*circuit, config);
         const auto sens = analyzer.analyze_ac(request.sweep, request.outputs);
         if (!sens.success) {
@@ -682,7 +707,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 return true;
             };
             if (!run_waveform_sweeps(config.transient, control_sweeps.tran, config.output.print_tran_signals,
-                                     config.measures, run_tran)) return kExitAnalysisFailed;
+                                     config.measures, edits, edits.tran, run_tran)) return kExitAnalysisFailed;
         }
 
         if (config.ac_requested) {
@@ -707,7 +732,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 return true;
             };
             if (!run_waveform_sweeps(config.ac, control_sweeps.ac, config.output.print_ac_signals,
-                                     config.measures, run_ac)) return kExitAnalysisFailed;
+                                     config.measures, edits, edits.ac, run_ac)) return kExitAnalysisFailed;
         }
 
         // .NOISE V(<out>[,<ref>]) <source> <sweep>: the output noise and the
@@ -723,7 +748,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             SimulationConfig noise_config = config;
             auto requests = std::move(noise_config.earlier_noise);
             requests.push_back(config.noise);
-            for (const auto& request : requests) {
+            for (std::size_t i = 0; i < requests.size(); ++i) {
+                edits.select(edits.noise, i);
+                const auto& request = requests[i];
                 const auto output = node_of(request.output_node);
                 const auto reference = node_of(request.reference_node);
                 if (!output || !reference) {
@@ -755,6 +782,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
         }
 
+    edits.restore_final();
     return 0;
 }
 

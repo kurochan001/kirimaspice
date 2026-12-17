@@ -83,6 +83,11 @@ public:
 
     // Accessors
     Real dc_value() const { return dc_value_; }
+    Checkpoint parameter_checkpoint(const std::string&) override {
+        // With implicit DC the operating point uses the waveform at t=0.
+        return checkpoint_fields(dc_value_, dc_given_, ac_);
+    }
+
     bool set_parameter(const std::string& name, Real value) override {
         if (name.empty() || util::equals_icase(name, "dc")) {
             set_dc_value(value);

@@ -22,6 +22,8 @@
 
 namespace kirimaspice {
 
+namespace parser { class ControlAlterations; }
+
 // Basic type definitions
 using Real = double;                 ///< Real number type (default: double)
 using Complex = std::complex<Real>;  ///< Complex number type
@@ -909,6 +911,8 @@ struct SimulationConfig {
         std::vector<ControlWaveformSweep<DCSweepConfig>> dc;
         std::vector<ControlWaveformSweep<Transient>> tran;
         std::vector<ControlWaveformSweep<AC>> ac;
+        // A single history belongs to the circuit, even when a solver copies the config.
+        std::shared_ptr<parser::ControlAlterations> alterations;
     } control_sweeps;
 
     // Measure statements

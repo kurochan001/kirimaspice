@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #include "kirimaspice/solvers/transient_session.hpp"
+#include "kirimaspice/parser/control_alterations.hpp"
 
 #include "kirimaspice/util/string_utils.hpp"
 
@@ -300,6 +301,10 @@ TransientSession::TransientSession(parser::NetlistParseResult input, std::span<c
     if (!std::isfinite(tran.initial_step) || !std::isfinite(tran.max_step)) {
         throw std::invalid_argument("invalid transient step");
     }
+    // The host runs config.transient, the last selected tran. A later
+    // ALTER must not change the circuit for that request.
+    if (auto& edits = config.control_sweeps.alterations; edits && !edits->tran.empty())
+        edits->select(edits->tran, edits->tran.size() - 1);
     circuit->set_simulation_config(&config);
     circuit->expand_all_subcircuits();
     impl_->begin(*circuit, config, tran.start_time, tran.end_time,

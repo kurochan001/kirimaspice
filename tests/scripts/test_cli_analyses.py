@@ -97,6 +97,116 @@ class CliAnalyses(unittest.TestCase):
         measures = re.findall(r"(?m)^level = (\S+)", result.stdout)
         self.assertEqual(list(map(float, measures)), [0.36, 0.52])
 
+    def test_alter_keeps_the_settings_of_each_control_plot(self):
+        # The tap is Vin*R2/(R1+R2). A sweep ending at 4 V must not
+        # change the DC bias of 2 V used by op and tran. The CLI groups
+        # plots by analysis, so it must revisit earlier settings.
+        result, plots = self.run_deck(
+            "Divider in a loop\nVin in 0 DC 2 AC 4\nR1 in out 1k\nR2 out 0 1k\n.control\n"
+            "foreach r 1k 3k 7k\nalter @R1[r]=$r\nop\n"
+            "dc Vin 0 4 2\nmeas dc peak max v(out)\n"
+            "tran 1u 3u\nmeas tran bias find v(out) at=2u\n"
+            "ac lin 3 1 3\nmeas ac gain find vr(out) at=2\n"
+            "tf v(out) Vin\nend\nalter R1=9k\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, ["DC Sweep"] * 3 + ["DC Operating Point"] * 3 + ["Transient Analysis"] * 3)
+        for label, expected in ((r"V\(out\)", [1, .5, .25]), ("peak", [2, 1, .5]),
+                                ("bias", [1, .5, .25]), ("gain", [2, 1, .5]),
+                                (r"Transfer function v\(out\)/Vin", [.5, .25, .125])):
+            with self.subTest(label=label):
+                values = re.findall(rf"^{label} = (\S+)", result.stdout, re.M)
+                self.assertEqual(list(map(float, values)), expected)
+
+    def test_alter_restores_implicit_dc_and_replays_each_temperature(self):
+        # With no explicit DC value, op uses the waveform at t=0. The
+        # 1 kOhm load converts each mA from I1 to one additional volt.
+        result, plots = self.run_deck(
+            "Source settings\nV1 in 0 PULSE(2 5 1u 1n 1n 2u 4u)\n"
+            "R1 in out 1k\nI1 0 out 1m\n.temp 20 40\n.control\nop\n"
+            "alter V1=3\nop\nalter @I1[dc]=2m\nop\nalter V1=7\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, ["DC Operating Point"] * 6)
+        values = re.findall(r"^V\(out\) = (\S+) V$", result.stdout, re.M)
+        self.assertEqual(list(map(float, values)), [3, 4, 5] * 2)
+
+    def test_alter_preserves_both_components_of_each_ac_source(self):
+        # A 1 Ohm resistor converts a current phasor to the same voltage.
+        for source in ("V1 out 0", "I1 0 out"):
+            name = source.split()[0]
+            sweep = "ac lin 3 1 3\nmeas ac level find vr(out) at=2\n"
+            with self.subTest(source=source):
+                result, _ = self.run_deck(
+                    f"Phasors\n{source} DC 0 AC 2 0\nR1 out 0 1\n.control\n" + sweep +
+                    f"alter @{name}[ac] = [ 4 180 ]\n" + sweep +
+                    f"alter {name} acmag=6\n" + sweep + f"alter {name} acphase=0\n.endc\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                levels = re.findall(r"^level = (\S+)", result.stdout, re.M)
+                self.assertEqual(list(map(float, levels)), [2, -4, -6])
+
+    def test_alter_keeps_single_requests_and_skips_rejected_changes(self):
+        # Each kind occurs only once, and the rejected negative resistance
+        # cannot change the 1:3 division. The final assignment has no plot.
+        result, _ = self.run_deck(
+            "Single requests\nVin in 0 4 AC 4\nR1 in out 1k\nR2 out 0 1k\n.control\n"
+            "op\nalter R1=3k\nalter R1=-2\nac lin 3 1 3\nmeas ac tap find vr(out) at=2\n"
+            "if 0\nalter R1=1k\nend\ntran 1u 3u\nmeas tran bias find v(out) at=2u\n"
+            "alter R1=7k\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^V\(out\) = 2 V$")
+        self.assertRegex(result.stdout, r"(?m)^tap = 1\b")
+        self.assertRegex(result.stdout, r"(?m)^bias = 1\b")
+
+    def test_alter_selects_the_circuit_for_poles_and_sensitivity(self):
+        # The capacitor sees R1 || R2. Its pole is -1/(Req*C), and the
+        # derivative of AC output w.r.t. unit input magnitude is the gain.
+        result, _ = self.run_deck(
+            "RC divider\nVin in 0 4 AC 1\nR1 in out 1k\nR2 out 0 1k\nC1 out 0 1u\n"
+            ".control\nforeach r 1k 3k\nalter R1=$r\npz out 0 Vin pol\n"
+            "sens v(out) dc\nsens v(out) ac lin 1 100 100\nend\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        poles = re.findall(r"Poles \(s-plane\):.*?^\s*1\s+(\S+)", result.stdout, re.M | re.S)
+        self.assertEqual(len(poles), 2)
+        for pole, req in zip(poles, (500, 750)):
+            self.assertAlmostEqual(float(pole), -1e6 / req, delta=.001)
+        outputs = re.findall(r"^v\(out\) = (\S+)", result.stdout, re.M)
+        self.assertEqual(list(map(float, outputs)), [2, 1])
+        gains = re.findall(r"^100\tVin\tACMAG\t\S+\t(\S+)\t(\S+)", result.stdout, re.M)
+        self.assertEqual(len(gains), 2)
+        for (re_part, im_part), r in zip(gains, (1000, 3000)):
+            gain = 1 / (1 + r / 1000 + 2j * math.pi * 100 * r * 1e-6)
+            self.assertLess(abs(complex(float(re_part), float(im_part)) - gain), 1e-6)
+
+    def test_alter_recomputes_noise_for_each_load(self):
+        # The output noise of a divider is sqrt(4*k*T*(R1 || R2)).
+        # The input-referred noise divides this by the voltage gain.
+        result, _ = self.run_deck(
+            "Resistor noise\nVin in 0 1 AC 1\nR1 in out 1k\nR2 out 0 1k\n.control\n"
+            "noise v(out) Vin lin 1 100 100\nalter R1=3k\nnoise v(out) Vin lin 1 100 100\n"
+            ".endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = re.findall(r"^100\t(\S+)\t(\S+)", result.stdout, re.M)
+        self.assertEqual(len(rows), 2)
+        for (onoise, inoise), req, gain in zip(rows, (500, 750), (.5, .25)):
+            expected = math.sqrt(4 * 1.380649e-23 * 300.15 * req)
+            self.assertAlmostEqual(float(onoise) / expected, 1, delta=1e-5)
+            self.assertAlmostEqual(float(inoise) * gain / expected, 1, delta=1e-5)
+
+    def test_alter_preserves_derived_level_three_defaults(self):
+        # With NSUB, a missing GAMMA and VTO are derived from the card.
+        # Each op must equal a fresh run stopped at the same command.
+        circuit = ("Derived parameters\nVdd dd 0 4\nRd dd d 1k\nVg g 0 1.6\nVb b 0 -0.3\n"
+                   "M1 d g 0 b qm L=1u W=10u\n"
+                   ".model qm NMOS(LEVEL=3 KAPPA=0 KP=100u TOX=30n NSUB=1e16 PHI=.7 THETA=.1)\n")
+        def voltages(commands):
+            result, _ = self.run_deck(circuit + ".control\n" + commands + ".endc\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return re.findall(r"^V\(d\) = (\S+) V$", result.stdout, re.M)
+
+        gamma, vto = "alter @m1[gamma]=.5\n", "alter @m1[vto]=.6\n"
+        expected = [voltages(prefix + "op\n")[0] for prefix in ("", gamma, gamma + vto)]
+        self.assertEqual(len(set(expected)), 3)
+        self.assertEqual(voltages("op\n" + gamma + "op\n" + vto + "op\n"), expected)
+
     def test_control_alter_assigns_the_selected_instance_and_scalar_expression(self):
         # ngspice-47 accepts both a primary instance value and @device[param].
         # The DC divider H=R2/(R1+R2) checks which resistor changed.

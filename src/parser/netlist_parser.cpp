@@ -3,6 +3,7 @@
 
 // src/parser/netlist_parser.cpp
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/parser/control_alterations.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/circuit/subcircuit.hpp"
 #include "kirimaspice/core/constants.hpp"
@@ -919,7 +920,7 @@ static int find_matching_block_end(
 // directive (defined with the directive parsers below)
 static bool run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
                                  parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
-                                 circuit::CircuitGraph& circuit);
+                                 circuit::CircuitGraph& circuit, ControlAlterations& edits);
 struct ParseState;
 static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state);
 static void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& state);
@@ -930,6 +931,8 @@ static void parse_tf_directive(const std::vector<std::string>& tokens, ParseStat
 // Scalars first assigned before an analysis belong to the constant plot. A
 // scalar first assigned on an analysis plot lasts until the next analysis.
 struct ControlBindings {
+    explicit ControlBindings(ControlAlterations& edits) : alterations(edits) {}
+    ControlAlterations& alterations;
     std::map<std::string, std::string> words;
     std::map<std::string, Real> constants;
     std::map<std::string, Real> plot_scalars;
@@ -1065,7 +1068,8 @@ static void bind_foreach_word(ControlBindings& bindings, const std::string& name
 
 // ngspice-47 accepts [ magnitude ] and [ magnitude phase ] on the AC
 // parameter. Check both numbers before changing either phasor component.
-static void alter_ac_input(devices::Device& device, std::string expression) {
+static void alter_ac_input(ControlAlterations& edits, const std::shared_ptr<devices::Device>& device,
+                           std::string expression) {
     std::replace(expression.begin(), expression.end(), ',', ' ');
     const auto fields = util::split_netlist_tokens(expression);
     if ((fields.size() != 3 && fields.size() != 4) || fields.front() != "[" || fields.back() != "]") {
@@ -1075,11 +1079,11 @@ static void alter_ac_input(devices::Device& device, std::string expression) {
     const auto magnitude = safe_stod(fields[1], "AC magnitude");
     const auto phase = fields.size() == 4 ? safe_stod(fields[2], "AC phase") : std::nullopt;
     if (!magnitude || (fields.size() == 4 && !phase)) return;
-    if (!device.set_parameter("ac", *magnitude)) {
-        spdlog::warn("ALTER AC requires an independent source: {}", device.name());
+    if (!edits.assign(device, "ac", *magnitude)) {
+        spdlog::warn("ALTER AC requires an independent source: {}", device->name());
         return;
     }
-    if (phase) device.set_parameter("acphase", *phase);
+    if (phase) edits.assign(device, "acphase", *phase);
 }
 
 // ALTER accepts a primary value, an explicit parameter, or @device[param].
@@ -1121,11 +1125,11 @@ static void alter_control_device(std::vector<std::string> args, const ControlBin
     try {
         const auto device = circuit.get_device(target);
         if (util::equals_icase(parameter, "ac") && expression.starts_with('[')) {
-            alter_ac_input(*device, expression);
+            alter_ac_input(bindings.alterations, device, expression);
             return;
         }
         const Real value = evaluator.evaluate(expression);
-        if (std::isfinite(value) && device->set_parameter(parameter, value)) {
+        if (std::isfinite(value) && bindings.alterations.assign(device, parameter, value)) {
             spdlog::info("ALTER: device '{}', parameter '{}' = {}", target, parameter, value);
         } else {
             spdlog::warn("ALTER: failed to set parameter '{}' on device '{}'", parameter, target);
@@ -1158,7 +1162,7 @@ static size_t execute_commands_range(
                                 const char* print_target = nullptr) {
         auto args = cmd.args;
         if (!bindings.expand_arguments(args)) return;
-        if (!run_control_analysis(directive, args, evaluator, config, circuit)) return;
+        if (!run_control_analysis(directive, args, evaluator, config, circuit, bindings.alterations)) return;
         if (directive != ".MEAS") bindings.begin_plot();
         if (print_target) bindings.last_analysis = print_target;
     };
@@ -1285,7 +1289,7 @@ static size_t execute_commands_range(
                 break;
             case ControlCommandType::OP:
                 config.op_requested = true;
-                ++config.control_sweeps.operating_points;
+                bindings.alterations.record(bindings.alterations.op, config.control_sweeps.operating_points++);
                 bindings.begin_plot();
                 bindings.last_analysis = "op";
                 break;
@@ -1503,14 +1507,15 @@ static void execute_control_commands(
     ControlBlock& control_block,
     parser::ExpressionEvaluator& evaluator,
     SimulationConfig& config,
-    circuit::CircuitGraph& circuit)
+    circuit::CircuitGraph& circuit,
+    ControlAlterations& alterations)
 {
     if (!control_block.enabled || control_block.commands.empty()) {
         return;
     }
 
     spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
-    ControlBindings bindings;
+    ControlBindings bindings(alterations);
 
     execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, evaluator,
                            config, control_block.variables, bindings, circuit);
@@ -2103,7 +2108,7 @@ static bool parse_tran_directive(const std::vector<std::string>& tokens, ParseSt
 
 static bool run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
                                  parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
-                                 circuit::CircuitGraph& circuit) {
+                                 circuit::CircuitGraph& circuit, ControlAlterations& edits) {
     std::vector<std::string> tokens{directive};
     tokens.insert(tokens.end(), args.begin(), args.end());
     ParseState state;
@@ -2114,23 +2119,36 @@ static bool run_control_analysis(const std::string& directive, const std::vector
     if (directive == ".MEAS") {
         parse_measure_directive(tokens, state);
     } else if (directive == ".SENS") {
+        const auto first = config.sensitivity.outputs.size();
         parse_sens_directive(tokens, state);
+        if (config.sensitivity.outputs.size() == first) {
+            edits.record(edits.ac_sens, config.ac_sensitivity.size() - 1);
+        } else {
+            for (auto i = first; i < config.sensitivity.outputs.size(); ++i)
+                edits.record(edits.dc_sens, i);
+        }
     } else if (directive == ".TF") {
         parse_tf_directive(tokens, state);
+        edits.record(edits.tf, config.earlier_tf.size());
     } else if (directive == ".NOISE") {
         parse_noise_directive(tokens, state);
+        edits.record(edits.noise, config.earlier_noise.size());
     } else if (directive == ".PZ") {
         parse_pz_directive(tokens, state);
+        edits.record(edits.pz, config.earlier_pz.size());
     } else if (directive == ".DC") {
         if (!parse_dc_directive(tokens, state)) return false;
+        edits.record(edits.dc, config.control_sweeps.dc.size());
         config.control_sweeps.dc.push_back({config.dc_sweep, config.output.print_dc_signals.size(),
                                             config.measures.size()});
     } else if (directive == ".AC") {
         parse_ac_directive(tokens, state);
+        edits.record(edits.ac, config.control_sweeps.ac.size());
         config.control_sweeps.ac.push_back({config.ac, config.output.print_ac_signals.size(),
                                             config.measures.size()});
     } else {
         if (!parse_tran_directive(tokens, state)) return false;
+        edits.record(edits.tran, config.control_sweeps.tran.size());
         config.control_sweeps.tran.push_back({config.transient, config.output.print_tran_signals.size(),
                                               config.measures.size()});
     }
@@ -7563,14 +7581,18 @@ private:
         circuit->resolve_mutual_inductance_references();
 
         // Execute control block commands (if present)
+        ControlAlterations alterations;
         if (config.control_block.has_value()) {
-            execute_control_commands(config.control_block.value(), eval, config, *circuit);
+            execute_control_commands(config.control_block.value(), eval, config, *circuit, alterations);
             for (const auto& shape : pending_source_times) shape->resolve_reference(config);
         }
 
         // Subcircuit bodies are read as the top level is, at expansion
         circuit->set_subcircuit_line_reader(std::make_shared<BodyLineReader>(config));
 
+        if (!alterations.empty()) {
+            config.control_sweeps.alterations = std::make_shared<ControlAlterations>(std::move(alterations));
+        }
         return NetlistParseResult(std::move(circuit), std::move(config));
     }
 };

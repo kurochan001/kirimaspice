@@ -181,7 +181,7 @@ public:
     [[nodiscard]] std::optional<Real> get_parameter(const std::string& param_name) const override {
         if (param_name == "vto" || param_name == "VTO") return vto_;
         if (param_name == "kp" || param_name == "KP") return kp_;
-        if (param_name == "rds" || param_name == "RDS") return rds_;
+        if (param_name == "rds" || param_name == "RDS" || param_name == "rdson" || param_name == "RDSON") return rds_;
         if (param_name == "vbd" || param_name == "VBD") return vbd_;
         if (param_name == "lambda" || param_name == "LAMBDA") return lambda_;
         if (param_name == "cgs" || param_name == "CGS") return cgs_;

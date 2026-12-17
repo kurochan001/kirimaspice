@@ -74,6 +74,17 @@ void check_deck(const std::string& deck) {
     exercise_pieces(session, reference);
 }
 
+TEST(TransientSession, UsesTheSettingsOfTheLastSelectedTransient) {
+    // A host requests one transient. Its RC step response must be the
+    // same as for a netlist containing just the selected 3 kOhm circuit.
+    parser::NetlistParser parser;
+    const auto reference = solve_once(parser.parse_string(
+        "reference\nV1 in 0 1\nR1 in out 3k\nC1 out 0 1u\n.tran 100u 1m uic\n.end\n"));
+    TransientSession session(parser.parse_string(
+        rc + ".control\ntran 10u 50u uic\nalter R1=3k\ntran 100u 1m uic\nalter R1=9k\n.endc\n.end\n"));
+    exercise_pieces(session, reference);
+}
+
 TEST(TransientSession, NearbyWaveformCornersUseTheSameGridAsOneShot) {
     // The two corners straddle the same time within the accumulated grid rounding.
     check_deck("corners\nV1 in 0 PWL(0 0 1.25u 1 1.250001u 1.2 3u 0)\n"

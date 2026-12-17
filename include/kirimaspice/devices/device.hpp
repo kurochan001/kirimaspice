@@ -7,6 +7,7 @@
 #include <functional>
 #include <limits>
 #include <span>
+#include <stdexcept>
 #include <tuple>
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
@@ -198,6 +199,17 @@ public:
     virtual bool set_parameter(const std::string& param_name, Real value) {
         (void)param_name; (void)value;  // Suppress unused parameter warnings
         return false;  // Default: no parameters can be modified
+    }
+
+    /// Save the fields changed by a single ALTER. A device with implicit
+    /// defaults must restore whether a value was specified as well.
+    virtual Checkpoint parameter_checkpoint(const std::string& parameter) {
+        const auto previous = get_parameter(parameter);
+        if (!previous) return {};
+        return [this, parameter, value = *previous] {
+            if (!set_parameter(parameter, value))
+                throw std::runtime_error("cannot restore ALTER parameter on " + name());
+        };
     }
 
     /// Sensitivity analysis: Get list of perturbable parameters

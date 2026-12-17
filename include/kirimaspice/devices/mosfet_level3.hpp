@@ -129,6 +129,19 @@ public:
 
     // Parameter access
     std::optional<Real> get_parameter(const std::string& param_name) const override;
+    Checkpoint parameter_checkpoint(const std::string& parameter) override {
+        if (!util::equals_icase(parameter, "vto") && !util::equals_icase(parameter, "vth") &&
+            !util::equals_icase(parameter, "gamma"))
+            return Device::parameter_checkpoint(parameter);
+        // A card may derive both quantities from substrate doping. Applying
+        // set_parameter to a default would turn it into an explicit value.
+        auto restore = checkpoint_fields(params_.vto, params_.vto_given, params_.gamma,
+                                         params_.gamma_given, gamma_);
+        return [this, restore] {
+            restore();
+            set_temperature(temperature_);
+        };
+    }
     bool set_parameter(const std::string& param_name, Real value) override;
     std::vector<std::string> get_perturbable_parameters() const override;
 

@@ -257,7 +257,7 @@ std::optional<Real> FinFET<P>::get_parameter(const std::string& param_name) cons
     if (param_lower == "tfin") return tfin_;
     if (param_lower == "l") return l_;
     if (param_lower == "weff") return weff_;
-    if (param_lower == "vth" || param_lower == "vth0") return vth_;
+    if (param_lower == "vth" || param_lower == "vth0" || param_lower == "vto") return vth_;
     if (param_lower == "u0") return u0_;
     if (param_lower == "vsat") return vsat_;
     if (param_lower == "ss") return ss_;
