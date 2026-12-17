@@ -26,7 +26,9 @@
 #include <vector>
 
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/devices/bjt.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
+#include "kirimaspice/devices/diode.hpp"
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"
 #include "kirimaspice/devices/mosfet_level3.hpp"
@@ -540,4 +542,41 @@ TEST(LinearCompanions, GateOverlapFollowingTRBDF2UsesThreeFullEndpoints) {
         const Real expected = c * (-18 * 1.1 + 9 * .7 - 2 * .4) / (6 * dt);
         EXPECT_NEAR(stamp.i_eq, expected, 1e-18) << d->name();
     }
+}
+
+namespace {
+void expect_junction_bdf_history(devices::Device& device, Real stage_cap, Real endpoint_cap) {
+    constexpr Real dt = 1e-8;
+    SCOPED_TRACE(device.name());
+    device.accept_operating_point(point(.1));
+    stamp_of(device, dt, IntegrationMethod::BACKWARD_EULER);
+    device.accept_solution(point(.2));
+    device.save_state();
+    const auto first = first_stage(dt);
+    stamp_of(device, first.stage_dt, IntegrationMethod::TR_BDF2, nullptr, &first);
+    device.accept_solution(point(.3));
+    const auto second = second_stage(dt);
+    const auto stage = stamp_of(device, dt, IntegrationMethod::TR_BDF2, nullptr, &second);
+    const Real i_eq = stage_cap * (second.alpha1 * .3 + second.alpha2 * .2) / (second.beta0 * dt);
+    EXPECT_NEAR(stage.i_eq, i_eq, 1e-12);
+    device.accept_solution(point(.4));
+    const auto next = stamp_of(device, dt, IntegrationMethod::GEAR3);
+    EXPECT_NEAR(next.i_eq, endpoint_cap * (-18 * .4 + 9 * .2 - 2 * .1) / (6 * dt), 1e-12);
+}
+} // namespace
+
+// Both bipolar junctions have constant capacitance with zero grading and
+// transit time. The diode uses the depletion capacitance at its last bias.
+TEST(LinearCompanions, JunctionsKeepFullEndpointsAcrossTRBDF2) {
+    devices::BJTParams p;
+    p.cje = 2e-12;
+    p.cjc = 3e-12;
+    p.mje = p.mjc = 0.0;
+    const Real c = p.cje + p.cjc;
+    devices::BJT<devices::BJTPolarity::NPN> npn(1, "QN", 0, 1, 0, p);
+    devices::BJT<devices::BJTPolarity::PNP> pnp(2, "QP", 0, 1, 0, p);
+    expect_junction_bdf_history(npn, c, c);
+    expect_junction_bdf_history(pnp, c, c);
+    devices::Diode diode(3, "D1", 1, 0, 1e-14, 1.0, c, 2.0, .5);
+    expect_junction_bdf_history(diode, c / std::sqrt(1 - .3 / 2), c / std::sqrt(1 - .4 / 2));
 }

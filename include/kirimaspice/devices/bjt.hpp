@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/bjt_params.hpp"
 #include "kirimaspice/devices/device.hpp"
 
@@ -235,7 +236,7 @@ private:
     // of the last three and the capacitor currents of the last one; the
     // companion of the step the stamp built, for accept_solution
     struct History {
-        std::array<Real, 3> vbe{}, vbc{};
+        device_utils::CapacitorVoltages vbe, vbc;
         Real ibe = 0.0, ibc = 0.0;
         Real qbe = 0.0, qbc = 0.0;
         bool valid = false;

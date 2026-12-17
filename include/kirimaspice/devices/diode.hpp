@@ -5,6 +5,7 @@
 #pragma once
 
 #include <optional>
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 
 namespace kirimaspice::devices {
@@ -163,30 +164,9 @@ private:
     Real vj_tnom_;   // VJ at TNOM
     Real temp_;    // The present temperature [K]: TNOM until set_temperature
 
-    // State variables for transient analysis
-    mutable Real voltage_prev_;  // V(t) - voltage at previous timestep
-    mutable Real voltage_prev2_; // V(t-Δt) - voltage at t-Δt (for BDF2)
-    mutable Real voltage_prev3_; // V(t-2Δt) - voltage at t-2Δt (for BDF3)
-    mutable Real voltage_saved_; // Saved voltage for restore
-    mutable Real voltage_saved2_; // Saved V(t-Δt) for restore
-    mutable Real voltage_saved3_; // Saved V(t-2Δt) for restore
-    Real charge_;        // Cj(V) V at the most recently accepted point
-    Real charge_saved_;  // Charge before a trial step
-    mutable Real timestep_;      // Current timestep (for accept_solution)
-    mutable IntegrationMethod last_method_;  // Integration method used in last stamp
-    mutable Real timestep_saved_;  // Saved timestep for restore
-    mutable IntegrationMethod method_saved_;  // Saved method for restore
-
-    // The companion of the junction capacitance (device_utils::
-    // capacitor_companion): the capacitor's current at the last accepted
-    // point, which the trapezoidal rule needs, the BDF and TR-BDF2
-    // coefficients of the last stamp, and whether a transient step was stamped since the last
-    // accepted point
-    mutable Real current_prev_ = 0.0;
-    mutable Real current_saved_ = 0.0;
-    mutable std::optional<BDFCoefficients> cap_bdf_;
-    mutable std::optional<TR_BDF2_Coefficients> cap_tr_bdf2_;
-    mutable bool cap_stamped_ = false;
+    device_utils::CapacitorHistory capacitance_history_, saved_capacitance_history_;
+    Real charge_ = 0.0;        // Cj(V) V at the most recently accepted point
+    Real charge_saved_ = 0.0;  // Charge before a trial step
 
     // Physical constants
     static constexpr Real k_boltzmann = 1.380649e-23; // Boltzmann constant [J/K]

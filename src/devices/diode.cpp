@@ -30,19 +30,7 @@ Diode::Diode(DeviceId id, const std::string& name,
     , is_tnom_(is)  // Store nominal IS
     , cj0_tnom_(cj0)
     , vj_tnom_(vj)
-    , temp_(tnom)
-    , voltage_prev_(0.0)
-    , voltage_prev2_(0.0)
-    , voltage_prev3_(0.0)
-    , voltage_saved_(0.0)
-    , voltage_saved2_(0.0)
-    , voltage_saved3_(0.0)
-    , charge_(0.0)
-    , charge_saved_(0.0)
-    , timestep_(0.0)
-    , last_method_(IntegrationMethod::BACKWARD_EULER)
-    , timestep_saved_(0.0)
-    , method_saved_(IntegrationMethod::BACKWARD_EULER) {
+    , temp_(tnom) {
 
     if (is <= 0.0) {
         throw std::runtime_error("Diode saturation current must be positive: " + name);
@@ -265,27 +253,11 @@ void Diode::stamp_transient(MNASystem& mna,
         return;
     }
 
-    // Save current timestep and method for accept_solution()
-    timestep_ = timestep;
-    last_method_ = method;
-
-    const NodeId anode_node = nodes_[0];
-    const NodeId cathode_node = nodes_[1];
-
-    // The junction capacitance at the voltage of the last accepted point,
-    // integrated as a capacitor is (device_utils::capacitor_companion) from
-    // the accepted voltages and, for the trapezoidal rule, the capacitor's
-    // current at the last accepted point
-    Real cj = get_capacitance(voltage_prev_);
-    cap_bdf_ = bdf_coef ? std::optional<BDFCoefficients>(*bdf_coef) : std::nullopt;
-    cap_tr_bdf2_ = tr_bdf2_coef ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2_coef) : std::nullopt;
-    cap_stamped_ = true;
-    const auto cc = device_utils::capacitor_companion(method, cj, timestep, voltage_prev_,
-                                                      voltage_prev2_, voltage_prev3_,
-                                                      current_prev_, bdf_coef, tr_bdf2_coef);
-    const int anode_idx = (anode_node == NODE_GND) ? -1 : static_cast<int>(anode_node - 1);
-    const int cathode_idx = (cathode_node == NODE_GND) ? -1 : static_cast<int>(cathode_node - 1);
-    device_utils::stamp_capacitor_companion(mna, anode_idx, cathode_idx, cc.g, cc.i_eq, 1.0);
+    const int anode_idx = (anode() == NODE_GND) ? -1 : static_cast<int>(anode() - 1);
+    const int cathode_idx = (cathode() == NODE_GND) ? -1 : static_cast<int>(cathode() - 1);
+    // TR-BDF2 evaluates its second stage at the intermediate junction bias.
+    const Real cj = get_capacitance(capacitance_history_.last_voltage());
+    capacitance_history_.stamp(mna, anode_idx, cathode_idx, cj, method, timestep, bdf_coef, tr_bdf2_coef);
 }
 
 void Diode::stamp_ac(ComplexMNASystem& sys, Real omega,
@@ -361,79 +333,31 @@ std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution
 }
 
 void Diode::save_state() {
-    voltage_saved_ = voltage_prev_;
-    voltage_saved2_ = voltage_prev2_;
-    voltage_saved3_ = voltage_prev3_;
-    timestep_saved_ = timestep_;
-    method_saved_ = last_method_;
-    current_saved_ = current_prev_;
+    saved_capacitance_history_ = capacitance_history_;
     charge_saved_ = charge_;
 }
 
 void Diode::restore_state() {
-    voltage_prev_ = voltage_saved_;
-    voltage_prev2_ = voltage_saved2_;
-    voltage_prev3_ = voltage_saved3_;
-    timestep_ = timestep_saved_;
-    last_method_ = method_saved_;
-    current_prev_ = current_saved_;
+    capacitance_history_ = saved_capacitance_history_;
+    capacitance_history_.discard_trial();
     charge_ = charge_saved_;
-    cap_stamped_ = false;
 }
 
 void Diode::reset_state() {
-    voltage_prev_ = voltage_prev2_ = voltage_prev3_ = 0.0;
-    voltage_saved_ = voltage_saved2_ = voltage_saved3_ = 0.0;
+    capacitance_history_.reset();
+    saved_capacitance_history_.reset();
     charge_ = charge_saved_ = 0.0;
-    timestep_ = timestep_saved_ = 0.0;
-    last_method_ = method_saved_ = IntegrationMethod::BACKWARD_EULER;
-    current_prev_ = current_saved_ = 0.0;
-    cap_bdf_.reset();
-    cap_tr_bdf2_.reset();
-    cap_stamped_ = false;
     v_last_eval_ = 0.0;
     limited_in_last_stamp_ = false;
 }
 
 void Diode::accept_solution(const DenseVector& node_voltages) {
-    // Update voltage history for next timestep
-    NodeId anode_node = nodes_[0];
-    NodeId cathode_node = nodes_[1];
-
-    Real v_anode = core::accepted_node_voltage(node_voltages, anode_node);
-    Real v_cathode = core::accepted_node_voltage(node_voltages, cathode_node);
-
-    Real voltage_new = v_anode - v_cathode;
-
-    spdlog::trace("{} accept (before): V_prev={:.6e}, V_new={:.6e}",
-                 name_, voltage_prev_, voltage_new);
-
-    // The capacitor's current at the accepted point, from the companion of
-    // the step that ended there; 0 at a point no transient step reached (the
-    // operating point, or the start under UIC)
-    if (cap_stamped_ && has_capacitance()) {
-        const Real cj = get_capacitance(voltage_prev_);
-        const BDFCoefficients* bdf = cap_bdf_ ? &*cap_bdf_ : nullptr;
-        const TR_BDF2_Coefficients* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
-        const auto cc = device_utils::capacitor_companion(last_method_, cj, timestep_, voltage_prev_,
-                                                          voltage_prev2_, voltage_prev3_,
-                                                          current_prev_, bdf, tr);
-        current_prev_ = cc.g * voltage_new + cc.i_eq;
-    } else {
-        current_prev_ = 0.0;
-    }
-    cap_stamped_ = false;
-
-    // Shift history for BDF methods (must be done AFTER using current values)
-    voltage_prev3_ = voltage_prev2_;
-    voltage_prev2_ = voltage_prev_;
-    voltage_prev_ = voltage_new;
-
-    // A trial stamp must not overwrite the charge at the accepted point.
-    charge_ = get_junction_capacitance(voltage_prev_) * voltage_prev_;
-
-    spdlog::trace("{} accept (after): V_prev={:.6e}, V_prev2={:.6e}, V_prev3={:.6e}",
-                 name_, voltage_prev_, voltage_prev2_, voltage_prev3_);
+    const Real v = core::accepted_node_voltage(node_voltages, anode()) -
+                   core::accepted_node_voltage(node_voltages, cathode());
+    spdlog::trace("{} accepts junction voltage {:.6e} V after {:.6e} V",
+                  name_, v, capacitance_history_.last_voltage());
+    capacitance_history_.accept(v);
+    charge_ = get_junction_capacitance(v) * v;
 }
 
 Real Diode::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
@@ -445,8 +369,7 @@ Real Diode::get_physical_lte(Real chgtol, const DenseVector& node_voltages) cons
     const Real v = core::accepted_node_voltage(node_voltages, nodes_[0]) -
                    core::accepted_node_voltage(node_voltages, nodes_[1]);
     const Real candidate = get_junction_capacitance(v) * v;
-    const Real start = cap_stamped_ && cap_tr_bdf2_ && cap_tr_bdf2_->stage == 2
-                           ? charge_saved_ : charge_;
+    const Real start = capacitance_history_.is_tr_bdf2_second_stage() ? charge_saved_ : charge_;
     const Real scale = std::max(std::abs(candidate), std::abs(start)) + chgtol;
     return scale > 0.0 ? std::abs(candidate - start) / scale : 0.0;
 }

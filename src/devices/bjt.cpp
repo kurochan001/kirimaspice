@@ -303,10 +303,8 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
     const int nc = index_of(nodes_[0]), nb = index_of(nodes_[1]), ne = index_of(nodes_[2]);
     const bool npn = Pol == BJTPolarity::NPN;
     const auto& h = history_;
-    const auto be = device_utils::capacitor_companion(method, c.cbe, timestep, h.vbe[0], h.vbe[1],
-                                                      h.vbe[2], h.ibe, bdf_coef, tr_bdf2_coef);
-    const auto bc = device_utils::capacitor_companion(method, c.cbc, timestep, h.vbc[0], h.vbc[1],
-                                                      h.vbc[2], h.ibc, bdf_coef, tr_bdf2_coef);
+    const auto be = h.vbe.companion(method, c.cbe, timestep, h.ibe, bdf_coef, tr_bdf2_coef);
+    const auto bc = h.vbc.companion(method, c.cbc, timestep, h.ibc, bdf_coef, tr_bdf2_coef);
     device_utils::stamp_capacitor_companion(mna, npn ? nb : ne, npn ? ne : nb, be.g, be.i_eq, 1.0);
     device_utils::stamp_capacitor_companion(mna, npn ? nb : nc, npn ? nc : nb, bc.g, bc.i_eq, 1.0);
 }
@@ -327,23 +325,24 @@ void BJT<Pol>::accept_solution(const DenseVector& node_voltages) {
     if (cap_stamped_ && h.valid) {
         // The capacitor currents at the accepted point, from the companion of
         // the step that ended there
-        const Capacitances c = capacitances(vbe, vbc);
-        const BDFCoefficients* bdf = cap_bdf_ ? &*cap_bdf_ : nullptr;
         const TR_BDF2_Coefficients* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
-        const auto be = device_utils::capacitor_companion(cap_method_, c.cbe, cap_dt_, h.vbe[0],
-                                                          h.vbe[1], h.vbe[2], h.ibe, bdf, tr);
-        const auto bc = device_utils::capacitor_companion(cap_method_, c.cbc, cap_dt_, h.vbc[0],
-                                                          h.vbc[1], h.vbc[2], h.ibc, bdf, tr);
-        h.ibe = be.g * vbe + be.i_eq;
-        h.ibc = bc.g * vbc + bc.i_eq;
+        const bool intermediate = cap_method_ == IntegrationMethod::TR_BDF2 && tr && tr->stage == 1;
+        if (!intermediate) {
+            const Capacitances c = capacitances(vbe, vbc);
+            const BDFCoefficients* bdf = cap_bdf_ ? &*cap_bdf_ : nullptr;
+            const auto be = h.vbe.companion(cap_method_, c.cbe, cap_dt_, h.ibe, bdf, tr);
+            const auto bc = h.vbc.companion(cap_method_, c.cbc, cap_dt_, h.ibc, bdf, tr);
+            h.ibe = be.g * vbe + be.i_eq;
+            h.ibc = bc.g * vbc + bc.i_eq;
+        }
+        h.vbe.accept(vbe, intermediate);
+        h.vbc.accept(vbc, intermediate);
     } else {
         h.ibe = 0.0;
         h.ibc = 0.0;
-        h.vbe.fill(vbe);
-        h.vbc.fill(vbc);
+        h.vbe.initialize(vbe);
+        h.vbc.initialize(vbc);
     }
-    h.vbe = {vbe, h.vbe[0], h.vbe[1]};
-    h.vbc = {vbc, h.vbc[0], h.vbc[1]};
     const Charges q = junction_charges(vbe, vbc);
     h.qbe = q.qbe;
     h.qbc = q.qbc;
