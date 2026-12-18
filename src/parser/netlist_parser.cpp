@@ -5140,7 +5140,11 @@ static void parse_scr_device(const std::vector<std::string>& tokens, const std::
                 dv_dt = value;
             } else if (key == "tnom") {
                 tnom = core::celsius_to_kelvin(value);
+            } else {
+                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
             }
+        } else {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
         }
     }
 
@@ -5241,7 +5245,11 @@ static void parse_triac_device(const std::vector<std::string>& tokens, const std
                 dv_dt = value;
             } else if (key == "tnom") {
                 tnom = core::celsius_to_kelvin(value);
+            } else {
+                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
             }
+        } else {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
         }
     }
 

@@ -326,9 +326,9 @@ method and AC take the derivatives of the expression by central differences.
 ### Parameters of the simpler devices
 
 These are the parameters the parser reads; any other parameter in the
-element line or the `.MODEL` card of `D`, `Q`, `Z`, `J` and level-1 `M` is not
-used and is named in a warning: a card's once per card, an element line's
-at that line. An instance parameter overrides the model's.
+element line or the `.MODEL` card of `D`, `Q`, `Z`, `J` and level-1 `M`, or in
+the line of an `S` or `Y`, is not used and is named in a warning: a card's
+once per card, an element line's at that line. An instance parameter overrides the model's.
 
 | Element | Parameters (default) |
 | --- | --- |

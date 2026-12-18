@@ -100,6 +100,15 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("standard output", result.stderr)
 
+    def test_unused_words_on_scr_and_triac_lines_are_named(self):
+        # As on the lines of the other devices; before, VFB for VBF was
+        # ignored without a message
+        result, _ = self.run_deck("t\nV1 a 0 5\nR1 a b 100\nR2 a c 100\nS1 b 0 0 VFB=3 foo=1\n"
+                                  "Y1 c 0 0 VBF=3 VBO=400\n.op\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(re.findall(r"(\w+): '(\S+)' is not used", result.stderr),
+                         [("S1", "VFB=3"), ("S1", "foo=1"), ("Y1", "VBF=3")])
+
     def test_each_selected_control_op_produces_an_operating_point(self):
         # A 1:2 divider has 1 V at the tap. ngspice-47 emits one plot per
         # selected op, including repeats; an unselected branch emits none.
