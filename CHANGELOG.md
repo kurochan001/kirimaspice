@@ -45,6 +45,9 @@ with results you can check by hand.
   integrates both JFET gate junction charges.
 - BSIM4 adds source and drain junction currents, terminal charge models,
   thermal and flicker noise, and `MOBMOD=5`.
+- Each point of a `.DC` sweep starts from the solution of the point before
+  it, so that a sweep up and a sweep down show the hysteresis of a circuit.
+  Operating points that fail with the other aids get Gmin stepping by decades.
 
 ### Limits and verification
 

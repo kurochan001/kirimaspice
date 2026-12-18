@@ -4,7 +4,12 @@
 // tests/unit/test_dc_sweep.cpp
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <string>
+#include <vector>
+
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/devices/finfet.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
@@ -729,4 +734,90 @@ TEST(FinFETSubthreshold, CurrentGrowsOneDecadePerSwing) {
     };
     const Real decades = std::log10(drain_current(0.35) / drain_current(0.25));
     EXPECT_NEAR(decades, 0.1 / 70e-3, 1e-6);
+}
+
+// SPICE solves each point of a DC sweep from the solution of the point before
+// it (DCSolver::solve_sweep_point), so a sweep follows the branch that the
+// circuit is on. Before, every point started from 0 V: the Schmitt trigger
+// below had no hysteresis, and the sweep failed at 1.5 V.
+namespace {
+
+const char* const kSchmittTrigger =
+    "Schmitt trigger\nVCC vcc 0 5\nVin in 0 0\nRB in b1 1k\nRC1 vcc c1 10k\nRC2 vcc c2 1k\n"
+    "R1 c1 b2 10k\nR2 b2 0 22k\nRE e 0 220\nQ1 c1 b1 e QN\nQ2 c2 b2 e QN\n"
+    ".model QN NPN IS=1e-14 BF=100\n";
+
+// V(c2) at each point of the .DC line `sweep`
+std::vector<Real> schmitt_output(const std::string& sweep, const std::string& more = "") {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(kSchmittTrigger + more + sweep + "\n.end\n");
+    DCSolver solver(*parsed.circuit, parsed.config);
+    DCSweepResult result;
+    EXPECT_EQ(solver.solve_sweep(parsed.config.dc_sweep, result), ConvergenceStatus::SUCCESS);
+    const auto c2 = parsed.circuit->get_node_id("c2") - 1;
+    std::vector<Real> output;
+    for (const auto& point : result.points) {
+        output.push_back(point.node_voltages.empty() ? -1.0 : point.node_voltages[c2]);
+    }
+    return output;
+}
+
+}  // namespace
+
+// ngspice-42 (run 2026-12-18) switches from 1.0106 V to 5 V at 1.5 V on the
+// way up, and from 5 V to 1.0093 V at 0.7 V on the way down
+TEST(DCSweepContinuation, SchmittTriggerShowsItsHysteresis) {
+    const auto up = schmitt_output(".dc Vin 0 3 0.1");
+    const auto down = schmitt_output(".dc Vin 3 0 -0.1");
+    ASSERT_EQ(up.size(), 31u);
+    ASSERT_EQ(down.size(), 31u);
+    for (std::size_t tenths = 0; tenths <= 30; ++tenths) {
+        SCOPED_TRACE(tenths);
+        EXPECT_NEAR(up[tenths], tenths < 15 ? 1.010 : 5.0, 2e-3);
+        EXPECT_NEAR(down[30 - tenths], tenths < 8 ? 1.010 : 5.0, 2e-3);
+    }
+}
+
+// Each inner sweep of a nested one starts anew, as in ngspice-42 (run
+// 2026-12-18): at Vin = 1 V the trigger has several states, and the second
+// sweep does not enter it in the one that the first ended in at 3 V
+TEST(DCSweepContinuation, NestedSweepsDoNotDependOnEachOther) {
+    const auto nested = schmitt_output(".dc Vin 1 3 0.5 VCC 5 5.1 0.1");
+    const auto alone = schmitt_output(".dc Vin 1 3 0.5 VCC 5.1 5.1 0.1");
+    ASSERT_EQ(nested.size(), 10u);
+    ASSERT_EQ(alone.size(), 5u);
+    for (std::size_t i = 0; i < alone.size(); ++i) {
+        EXPECT_NEAR(nested[5 + i], alone[i], 1e-9) << i;
+    }
+}
+
+// .NODESET chooses the state of the first point. The sweep then leaves it
+// where the circuit does, at 1.5 V, and not where the nodeset would hold it.
+TEST(DCSweepContinuation, NodesetActsOnTheFirstPointOnly) {
+    const auto low = schmitt_output(".dc Vin 1 2 0.1", ".nodeset v(c2)=1.01 v(c1)=2.7 v(b1)=1\n");
+    const auto high = schmitt_output(".dc Vin 1 2 0.1", ".nodeset v(c2)=5 v(c1)=0.3 v(b1)=0.8\n");
+    ASSERT_EQ(low.size(), 11u);
+    ASSERT_EQ(high.size(), 11u);
+    EXPECT_NEAR(low.front(), 1.010, 2e-3);
+    EXPECT_NEAR(high.front(), 5.0, 2e-3);
+    EXPECT_NEAR(low.back(), 5.0, 2e-3);
+    EXPECT_NEAR(high.back(), 5.0, 2e-3);
+}
+
+// A small step of the sweep must not be accepted after one iteration: the
+// diode's current is its equation's at each point, not the tangent of the
+// point before (I = IS (exp(V/Vt) - 1) at 300.15 K)
+TEST(DCSweepContinuation, SmallStepsKeepTheAccuracyOfThePoints) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(
+        "t\nV1 a 0 0\nD1 a 0 DM\n.model DM D IS=1e-14\n.dc V1 0.6 0.7 0.5m\n.end\n");
+    DCSolver solver(*parsed.circuit, parsed.config);
+    DCSweepResult result;
+    ASSERT_EQ(solver.solve_sweep(parsed.config.dc_sweep, result), ConvergenceStatus::SUCCESS);
+    const Real vt = core::compute_thermal_voltage(300.15);
+    ASSERT_EQ(result.points.size(), 201u);
+    for (const auto& point : result.points) {
+        const Real expected = -1e-14 * std::expm1(point.sweep_value / vt);
+        EXPECT_NEAR(point.branch_currents[0], expected, 1e-6 * std::abs(expected)) << point.sweep_value;
+    }
 }

@@ -270,7 +270,8 @@ bool DCSolver::check_convergence(const DenseVector& x_new, const DenseVector& x_
 }
 
 ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& stats,
-                                           const DenseVector* initial_guess) {
+                                           const DenseVector* initial_guess,
+                                           std::uint32_t min_iterations) {
     auto start_time = std::chrono::high_resolution_clock::now();
 
     // Initialize statistics
@@ -431,7 +432,7 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
         }
 
         // Check convergence
-        if (check_convergence(x_new, x_old, applied_gmin)) {
+        if (iter + 1 >= min_iterations && check_convergence(x_new, x_old, applied_gmin)) {
             if (applied_gmin > 0.0) {
                 // Converged with the dynamic shunt: go on without it
                 dynamic_gmin_enabled = false;
@@ -1186,6 +1187,35 @@ void DCSolver::clear_initial_guess_override() {
     initial_guess_override_.clear();
 }
 
+// A point of a sweep, as SPICE solves its DC transfer curve: Newton's method
+// from the solution of the point before, and from the initial guess with the
+// convergence aids (solve) only where that fails. So a circuit with several
+// solutions follows the branch it is on, and a sweep up and one down show its
+// hysteresis; .NODESET chooses the branch of the first point only.
+ConvergenceStatus DCSolver::solve_sweep_point(const DenseVector& previous, DenseVector& solution,
+                                              SolverStats& stats) {
+    const bool aid_requested = config_.dc.enable_source_stepping || config_.dc.enable_gmin_stepping ||
+                               config_.dc.enable_continuation_method;
+    if (previous.empty() || aid_requested) {
+        return solve(solution, stats);
+    }
+    // Two iterations at least, as in ngspice. A step of the sweep smaller
+    // than RELTOL of the voltages would pass the test on the first, whose
+    // error is of the order of RELTOL and not of its square.
+    auto status = solve_standard(solution, stats, &previous, 2);
+    if (status == ConvergenceStatus::SUCCESS) {
+        return status;
+    }
+    spdlog::debug("DC Sweep: no solution from the previous point; solving from the initial guess");
+    const SolverStats first = stats;
+    status = solve(solution, stats);
+    stats.total_iterations += first.total_iterations;
+    stats.jacobian_evals += first.jacobian_evals;
+    stats.linear_solves += first.linear_solves;
+    stats.function_evals += first.function_evals;
+    return status;
+}
+
 ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResult& result) {
     using namespace std::chrono;
     auto start_time = high_resolution_clock::now();
@@ -1235,9 +1265,7 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
 
         // NETLIST_CONVENTIONS rule 4, as in ngspice: the first source is swept
         // over its range for each value of the second, so the second source is
-        // the outer loop. Points are stored in that order. (Sequential: each
-        // point starts from the previous solution.)
-        DenseVector x_prev;  // Previous solution for initial guess
+        // the outer loop. Points are stored in that order.
 
         // Outer loop: second (nested) source
         for (std::size_t j = 0; j < num_nested; ++j) {
@@ -1251,6 +1279,12 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
             }
 
             set_source_value(config.nested_sweep->source_name, nested_value);
+
+            // Each inner sweep starts anew, as in ngspice, so that a circuit
+            // with hysteresis does not enter it in the state the sweep before
+            // ended in; its other points go on from the one before them
+            // (solve_sweep_point)
+            DenseVector x_prev;
 
             // Inner loop: first (primary) source
             for (std::size_t i = 0; i < num_primary; ++i) {
@@ -1269,19 +1303,13 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
                 DenseVector solution;
                 SolverStats stats;
 
-                // Use previous solution as initial guess
-                if (!x_prev.empty()) {
-                    initialize_solution(solution);
-                    solution = x_prev;
-                }
-
                 // ITL2: Use dc_sweep_max_iterations if set
                 std::uint32_t original_max_iter = config_.dc.max_iterations;
                 if (config_.dc.dc_sweep_max_iterations > 0) {
                     config_.dc.max_iterations = config_.dc.dc_sweep_max_iterations;
                 }
 
-                ConvergenceStatus status = solve(solution, stats);
+                ConvergenceStatus status = solve_sweep_point(x_prev, solution, stats);
 
                 // Restore original max_iterations
                 config_.dc.max_iterations = original_max_iter;
@@ -1309,7 +1337,11 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
                     result.status = status;
                 }
 
-                x_prev = solution;
+                if (status == ConvergenceStatus::SUCCESS) {
+                    x_prev = std::move(solution);
+                } else {
+                    x_prev.clear();
+                }
 
                 spdlog::debug("DC Sweep 2D: Point ({},{}) / ({},{}) value=({}, {}) converged in {} iterations",
                             i + 1, j + 1, num_primary, num_nested,
@@ -1357,102 +1389,9 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
     // Pre-allocate result array
     result.points.resize(num_points);
 
-    // DC Sweep parallelization is DISABLED due to strong sequential dependencies
-    // Each sweep point uses the previous solution as initial guess for faster convergence.
-    // Parallelizing would break this dependency chain and cause poor convergence.
-    // Decision: Keep DC Sweep sequential (unlike Parameter Sweep and Monte Carlo which are embarrassingly parallel)
-
-#if 0  // DISABLED: DC Sweep parallelization
-    // Determine chunk size based on number of threads and points
-    int num_threads = omp_get_max_threads();
-    std::size_t chunk_size = std::max<std::size_t>(1, (num_points + num_threads - 1) / num_threads);
-    std::size_t num_chunks = (num_points + chunk_size - 1) / chunk_size;
-
-    spdlog::debug("DC Sweep: Using {} threads, {} chunks of size {}", num_threads, num_chunks, chunk_size);
-
-    // Parallel execution of chunks
-    #pragma omp parallel
-    {
-        // Each thread processes its assigned chunks
-        #pragma omp for schedule(dynamic)
-        for (std::size_t chunk_idx = 0; chunk_idx < num_chunks; ++chunk_idx) {
-            std::size_t chunk_start = chunk_idx * chunk_size;
-            std::size_t chunk_end = std::min(chunk_start + chunk_size, num_points);
-
-            // Thread-local solver instance (avoid race conditions)
-            DCSolver thread_solver(circuit_, config_);
-            DenseVector x_prev;  // Previous solution for initial guess (within chunk)
-
-            // Sequential execution within chunk
-            for (std::size_t i = chunk_start; i < chunk_end; ++i) {
-                Real sweep_value = config.start_value + direction * std::abs(config.step_value) * i;
-
-                // Clamp to stop value
-                if (direction > 0 && sweep_value > config.stop_value) {
-                    sweep_value = config.stop_value;
-                } else if (direction < 0 && sweep_value < config.stop_value) {
-                    sweep_value = config.stop_value;
-                }
-
-                // Set source to current sweep value (thread-local copy)
-                thread_solver.set_source_value(config.source_name, sweep_value);
-
-                // Solve DC operating point
-                DenseVector solution;
-                SolverStats stats;
-
-                // Use previous solution as initial guess (within chunk only)
-                if (!x_prev.empty()) {
-                    thread_solver.initialize_solution(solution);
-                    solution = x_prev;
-                }
-
-                // ITL2: Use dc_sweep_max_iterations if set
-                std::uint32_t original_max_iter = thread_solver.config_.dc.max_iterations;
-                if (thread_solver.config_.dc.dc_sweep_max_iterations > 0) {
-                    thread_solver.config_.dc.max_iterations = thread_solver.config_.dc.dc_sweep_max_iterations;
-                }
-
-                ConvergenceStatus status = thread_solver.solve(solution, stats);
-
-                // Restore original max_iterations
-                thread_solver.config_.dc.max_iterations = original_max_iter;
-
-                // Store result point (thread-safe direct indexing)
-                DCSweepPoint point;
-                point.sweep_value = sweep_value;
-                point.nested_sweep_value = std::nullopt;
-                std::size_t node_count = std::min<std::size_t>(thread_solver.mna_.num_nodes, solution.size());
-                point.node_voltages.assign(solution.begin(), solution.begin() + node_count);
-                point.branch_currents = thread_solver.extract_all_branch_currents(solution);
-                point.status = status;
-                point.iterations = stats.total_iterations;
-
-                result.points[i] = std::move(point);
-
-                // Update total iterations (requires atomic operation)
-                #pragma omp atomic
-                result.total_iterations += stats.total_iterations;
-
-                if (status != ConvergenceStatus::SUCCESS) {
-                    spdlog::warn("DC Sweep: Failed to converge at sweep value {}", sweep_value);
-                    #pragma omp critical
-                    {
-                        result.status = status;
-                    }
-                }
-
-                // Save solution for next point's initial guess (within chunk)
-                x_prev = solution;
-
-                spdlog::trace("DC Sweep: Point {}/{} value={} converged in {} iterations (chunk {})",
-                             i + 1, num_points, sweep_value, stats.total_iterations, chunk_idx);
-            }
-        }
-    }
-#else
-    // Sequential fallback (no OpenMP)
-    DenseVector x_prev;  // Previous solution for initial guess
+    // Sequential: each point starts from the solution of the one before it
+    // (solve_sweep_point)
+    DenseVector x_prev;  // the last point's solution; empty without one
 
     for (std::size_t i = 0; i < num_points; ++i) {
         Real sweep_value = config.start_value + direction * std::abs(config.step_value) * i;
@@ -1470,19 +1409,13 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
         DenseVector solution;
         SolverStats stats;
 
-        // Use previous solution as initial guess
-        if (!x_prev.empty()) {
-            initialize_solution(solution);
-            solution = x_prev;
-        }
-
         // ITL2: Use dc_sweep_max_iterations if set
         std::uint32_t original_max_iter = config_.dc.max_iterations;
         if (config_.dc.dc_sweep_max_iterations > 0) {
             config_.dc.max_iterations = config_.dc.dc_sweep_max_iterations;
         }
 
-        ConvergenceStatus status = solve(solution, stats);
+        ConvergenceStatus status = solve_sweep_point(x_prev, solution, stats);
 
         // Restore original max_iterations
         config_.dc.max_iterations = original_max_iter;
@@ -1507,12 +1440,15 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
             result.status = status;
         }
 
-        x_prev = solution;
+        if (status == ConvergenceStatus::SUCCESS) {
+            x_prev = std::move(solution);
+        } else {
+            x_prev.clear();
+        }
 
         spdlog::debug("DC Sweep: Point {}/{} value={} converged in {} iterations",
                      i + 1, num_points, sweep_value, stats.total_iterations);
     }
-#endif
 
     // Restore original source value
     restore_source_setting(original_value);
@@ -1541,7 +1477,7 @@ ConvergenceStatus DCSolver::solve_temp_sweep(TemperatureSweepResult& result) {
     result.status = ConvergenceStatus::SUCCESS;
     result.total_iterations = 0;
 
-    DenseVector x_prev;  // Previous solution for initial guess
+    DenseVector x_prev;  // the last temperature's solution; empty without one
 
     // Temperature sweep loop
     for (std::size_t i = 0; i < config_.temp_sweep.temperatures.size(); ++i) {
@@ -1561,13 +1497,7 @@ ConvergenceStatus DCSolver::solve_temp_sweep(TemperatureSweepResult& result) {
         DenseVector solution;
         SolverStats stats;
 
-        // Use previous solution as initial guess (if available)
-        if (!x_prev.empty()) {
-            initialize_solution(solution);
-            solution = x_prev;
-        }
-
-        ConvergenceStatus status = solve(solution, stats);
+        ConvergenceStatus status = solve_sweep_point(x_prev, solution, stats);
 
         // Store results
         TemperatureSweepPoint point;
@@ -1591,8 +1521,11 @@ ConvergenceStatus DCSolver::solve_temp_sweep(TemperatureSweepResult& result) {
             // Continue to next temperature (don't fail entire sweep)
         }
 
-        // Save solution for next temperature's initial guess
-        x_prev = solution;
+        if (status == ConvergenceStatus::SUCCESS) {
+            x_prev = std::move(solution);
+        } else {
+            x_prev.clear();
+        }
 
         spdlog::debug("Temperature Sweep: Point {}/{} T={:.2f}K converged in {} iterations",
                      i + 1, config_.temp_sweep.temperatures.size(), temp, stats.total_iterations);

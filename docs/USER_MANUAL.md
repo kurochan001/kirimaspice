@@ -610,8 +610,10 @@ The [runnable example](../examples/params_subckt.sp) includes `X1`.
 ## Help the operating point converge
 
 When Newton's method alone does not reach the operating point, the
-program tries Gmin stepping and then source stepping by itself, and says
-so in a warning; `.OPTIONS OP_FALLBACK=0` turns that off. The following
+program tries Gmin stepping, then source stepping and then Gmin stepping by
+decades from 10 mS by itself, and says so in a warning;
+`.OPTIONS OP_FALLBACK=0` turns that off. The points of a `.DC` sweep after
+the first start from the point before them. The following
 `.OPTIONS` choose a method instead. Each takes
 `<name>=<value>`; a value is a number, with a scale factor if you like.
 

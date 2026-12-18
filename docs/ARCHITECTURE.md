@@ -427,9 +427,15 @@ ground fails with them as without them.
   of the state that `reset_state`, `save_state` and `restore_state`
   handle.
 - **DC sweep.** A nested `.DC` has the first source as the inner loop
-  ([NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md), rule 4). The points
-  are solved one after another; each starts from the initial guess, not
-  from the previous point.
+  ([NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md), rule 4). As in
+  SPICE, each point starts from the solution of the point before it
+  (`DCSolver::solve_sweep_point`) and takes at least two iterations. Where
+  that does not converge, it is solved as an operating point is, from the
+  initial guess. The first point of each inner sweep starts from the initial
+  guess too. So a sweep up and a sweep down show the hysteresis of a Schmitt
+  trigger, and `.NODESET` chooses the state of the first point only.
+  An option that asks for source stepping, gmin stepping or continuation
+  applies to every point, from its own start.
 
 ## Transient analysis
 
@@ -576,8 +582,7 @@ lists the directives the program parses but does not run.
   through `set_cli_backend_override` and its siblings in statics.
 - **Unused parts.** The Boost.Graph of `CircuitGraph`, the extra internal
   nodes that BSIM4 declares through `extra_node_count` (the solvers take
-  none), the parallel DC sweep, which is
-  disabled, the analytic derivatives of
+  none), the analytic derivatives of
   `BSIM4Core::compute_cdrain`, and `CircuitGraph::add_sin_voltage_source`,
   `add_pulse_voltage_source` and `add_pwl_voltage_source`, which only
   tests call (the parser uses `add_voltage_source_with_waveform`).

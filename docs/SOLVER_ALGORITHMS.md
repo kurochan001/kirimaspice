@@ -944,7 +944,7 @@ element writes, and how many systems are solved.
 | Analysis | A capacitor writes | An inductor writes | System | Solves |
 | --- | --- | --- | --- | --- |
 | Operating point (`.OP`) | Nothing: an open circuit | A conductance of 10⁶ S | Nonlinear, real | One Newton loop |
-| DC sweep (`.DC`) | Nothing | A conductance of 10⁶ S | Nonlinear, real | One Newton loop per source value, each from the initial guess |
+| DC sweep (`.DC`) | Nothing | A conductance of 10⁶ S | Nonlinear, real | One Newton loop per source value, each from the solution of the value before it |
 | Transient (`.TRAN`) | Its companion model | Its companion model | Nonlinear, real | One Newton loop per stage. A regular fixed step takes one stage, TR-BDF2 takes two. Count error estimation and retries separately. |
 | AC (`.AC`) | `jωC` | `1/(jωL)` | Linear, complex | One per frequency |
 | Transfer function (`.TF`) | Zero, as `ω = 0` | A conductance of 10⁶ S | Linear | Two: a unit source at the input, then 1 A into the output |

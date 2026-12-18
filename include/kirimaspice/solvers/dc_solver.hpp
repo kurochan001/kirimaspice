@@ -163,8 +163,12 @@ private:
     void apply_pseudo_capacitance_terms(Real capacitance, Real timestep, const DenseVector& prev_state);
     void set_initial_guess_override(const DenseVector& guess);
     void clear_initial_guess_override();
+    /// Newton's method from `initial_guess` (without one, from
+    /// initialize_solution). No iterate before the min_iterations-th is
+    /// accepted.
     ConvergenceStatus solve_standard(DenseVector& solution, SolverStats& stats,
-                                     const DenseVector* initial_guess = nullptr);
+                                     const DenseVector* initial_guess = nullptr,
+                                     std::uint32_t min_iterations = 1);
 
 private:
     /// The operating point by Newton's method: continuation when it is
@@ -182,6 +186,11 @@ private:
     /// Gmin stepping from 10 mS (or GMIN_START when it is larger) to
     /// GMIN_END with at least one step per decade
     ConvergenceStatus solve_with_gmin_decades(DenseVector& solution, SolverStats& stats);
+
+    /// One point of a sweep: from the solution of the point before it, and
+    /// as solve() where that does not converge or there is none (empty)
+    ConvergenceStatus solve_sweep_point(const DenseVector& previous, DenseVector& solution,
+                                        SolverStats& stats);
 
     /// Set voltage/current source value by name
     /// @param source_name Name of source (e.g., "V1", "I1")

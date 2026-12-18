@@ -338,8 +338,12 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   見なしません（`any_device_limited`）。制限の基にする電圧は、`reset_state`、`save_state`、
   `restore_state` が扱う状態に含まれます。
 - **DC スイープ。** 入れ子の `.DC` では、最初の電源が内側のループです
-  （[NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md) の規則 4）。点は 1 つずつ順に解き、それぞれ
-  前の点からではなく、初期の推定値から始めます。
+  （[NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md) の規則 4）。SPICE と同じく、
+  どの点も直前の点の解から始め（`DCSolver::solve_sweep_point`）、少なくとも 2 回反復します。それで収束しなければ、
+  動作点と同じく初期推定値から解きます。内側のスイープの最初の点も、毎回、初期推定値から始めます。
+  そのため、上げるスイープと下げるスイープでシュミットトリガーのヒステリシスが現れ、`.NODESET` が状態を選ぶのは
+  最初の点だけです。電源ステッピング、gmin ステッピング、継続法をオプションで指定したときは、どの点もその方法で
+  はじめから解きます。
 
 ## 過渡解析
 
@@ -459,7 +463,7 @@ flowchart TD
   状態のリセットです。続けて実行する解析は、その状態を共有します。
 - **静的な状態があります。** ソルバーの工場は `set_cli_backend_override` などで設定した上書きを静的変数に持ちます。
 - **使われていない部分。** `CircuitGraph` の Boost.Graph、BSIM4 が `extra_node_count` で宣言する内部ノード
-  （ソルバーは 0 個として扱います）、止めてある DC スイープの並列化、
+  （ソルバーは 0 個として扱います）、
   `BSIM4Core::compute_cdrain` の解析的な微分、テストだけが呼ぶ `CircuitGraph::add_sin_voltage_source`、
   `add_pulse_voltage_source`、`add_pwl_voltage_source` です（パーサーは `add_voltage_source_with_waveform`
   を使います）。
