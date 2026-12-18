@@ -253,6 +253,57 @@ std::string preprocess_continuations(const std::string& content) {
     return output.str();
 }
 
+// The netlist with each expression in single quotes, R1 a b '2*rv', written in
+// braces, as ngspice reads it. The quotes that do not hold an expression of
+// the netlist stay: those of .MEASURE, which reads its own (par('v(a)/2')),
+// of the lists of signals and the .CONTROL block, of a comment, and the text
+// of VERSION='4.8.3' on a .MODEL card.
+static std::string braces_for_quotes(const std::string& content) {
+    static const std::set<std::string> kOwnQuotes = {".MEAS", ".MEASURE", ".PRINT", ".PLOT",
+                                                     ".SAVE", ".TITLE", ".INCLUDE", ".INC", ".LIB"};
+    if (content.find('\'') == std::string::npos) {
+        return content;
+    }
+    std::istringstream input(content);
+    std::string out;
+    out.reserve(content.size());
+    std::string line;
+    bool title = true;
+    bool inside_control = false;
+    while (std::getline(input, line)) {
+        const std::size_t first = line.find_first_not_of(" \t");
+        const std::size_t comment = std::min(line.find(';'), line.size());
+        std::string directive;
+        if (!title && first != std::string::npos && line[first] == '.') {
+            directive = util::to_upper_copy(
+                util::trim_copy(line.substr(first, line.find_first_of(" \t;", first) - first)));
+        }
+        if (directive == ".CONTROL") inside_control = true;
+        if (!title && !inside_control && first != std::string::npos && line[first] != '*' &&
+            !kOwnQuotes.contains(directive)) {
+            for (std::size_t open = line.find('\'', first + 1); open < comment; open = line.find('\'', open + 1)) {
+                const std::size_t close = line.find('\'', open + 1);
+                if (close >= comment) {
+                    break;  // no pair: the line's parser names it
+                }
+                const std::size_t equals = line.find_last_not_of(" \t", open - 1);
+                const bool is_text = directive == ".MODEL" && line[equals] == '=' &&
+                    util::to_upper_copy(util::trim_copy(line.substr(0, equals))).ends_with("VERSION");
+                if (!is_text && line.find('{', open) >= close) {
+                    line[open] = '{';
+                    line[close] = '}';
+                }
+                open = close;
+            }
+        }
+        if (directive == ".ENDC") inside_control = false;
+        title = false;
+        out += line;
+        out += '\n';
+    }
+    return out;
+}
+
 // Preprocess .INCLUDE directives recursively
 // @param content: netlist content (may contain .INCLUDE directives)
 // @param base_path: base directory for resolving relative paths
@@ -7523,9 +7574,10 @@ struct action<grammar::content_line> {
 class NetlistParser::Impl {
 public:
     NetlistParseResult parse(
-        const std::string& content,
+        const std::string& netlist,
         const std::unordered_map<std::string, Real>& initial_params = {}
     ) {
+        const std::string content = braces_for_quotes(netlist);
         if (!initial_params.empty()) {
             return parse_circuit(content, initial_params);
         }

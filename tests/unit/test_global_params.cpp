@@ -186,3 +186,34 @@ TEST(GlobalParams, FunctionThatCallsItselfIsAnError) {
         EXPECT_NE(std::string(e.what()).find(".FUNC f nests more than"), std::string::npos) << e.what();
     }
 }
+
+// An expression in single quotes is one in braces, as in ngspice-42 (these
+// currents, run 2026-12-18): on an element line, with blanks, on a .PARAM, a
+// .SUBCKT, an X and a .MODEL line. Before, the first was "Invalid number
+// format", and ExprTk took that of a .PARAM line for a string: the parameter
+// had no value and the operating point did not converge. A comment keeps its
+// apostrophes.
+TEST(GlobalParams, ExpressionsInSingleQuotes) {
+    const std::map<std::string, std::string> netlists = {
+        {"element", "t\n.param rv=1k\nV1 a 0 1\nR1 a 0 '2*rv'\n.end\n"},
+        {"blanks and a comment", "t\n.param rv=1k\nV1 a 0 1\nR1 a 0 '2 * rv' ; it's twice rv's value\n.end\n"},
+        {".param", "t\n.param rv='2*1k'\nV1 a 0 1\nR1 a 0 {rv}\n.end\n"},
+        {".subckt and x", "t\n.subckt s n r='500*2'\nR1 n 0 'r/2'\n.ends\nV1 a 0 1\nX1 a s r='2*2k'\n.end\n"},
+        {"b source", "t\nV1 a 0 1\nB1 a 0 I='V(a)/2k'\n.end\n"},
+        {".if", "t\n.param p=4\nV1 a 0 1\n.if ('p/2' == 2)\nR1 a 0 2k\n.else\nR1 a 0 1k\n.endif\n.end\n"},
+    };
+    for (const auto& [where, netlist] : netlists) {
+        try {
+            EXPECT_NEAR(current(netlist), 0.5e-3, 1e-12) << where;
+        } catch (const std::exception& e) {
+            ADD_FAILURE() << where << ": " << e.what();
+        }
+    }
+    parser::NetlistParser parser;
+    const auto parsed = parser.parse_string(
+        "t\n.param v=2e-14\nV1 a 0 0.6\nD1 a 0 dm\n.model dm d(is='v/2' n = '1+0')\n.end\n");
+    EXPECT_DOUBLE_EQ(parsed.circuit->get_device("D1")->get_parameter("is").value(), 1e-14);
+    // The text of VERSION on a BSIM4 card is no expression
+    EXPECT_NO_THROW(parser.parse_string(
+        "t\nV1 d 0 1\nM1 d d 0 0 mn w=1u l=0.1u\n.model mn nmos level=14 version = '4.8.3'\n.end\n"));
+}

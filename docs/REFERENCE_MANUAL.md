@@ -173,7 +173,8 @@ as 1k and `1.5.3k` as 1.5.
 
 ### Expressions
 
-A value written in braces, `{...}`, is evaluated with ExprTk. It can use
+A value written in braces, `{...}`, or in single quotes, `'...'`, as in
+ngspice, is evaluated with ExprTk. It can use
 the global parameters, wherever their `.PARAM` lines are, the constants `pi` and `e`, ExprTk's
 built-in functions, and the functions defined by `.FUNC`, wherever their lines are.
 Numbers inside take scale suffixes and units, as in ngspice-47
