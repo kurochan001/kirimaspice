@@ -38,7 +38,7 @@
 
 | 項目 | 再開点・必要な判断 | 資料 |
 | --- | --- | --- |
-| 制御ブロックの `alter` | 抵抗や電源を解析の間で変更した40回路で、120値中80値に最後の設定が使われた。解析要求時の設定を保持することと、異種解析のRAW出力順をどう定めるかが残る。既存の再現回路で個別に確認できる。 | `control-plot-state/proposal.md` |
+| 制御ブロックの出力順 | 解析要求時の `alter` の設定は `13e1dbe` で保持するようになった。異種解析のRAW出力順をどう定めるかが残る。 | `control-plot-state/proposal.md` |
 | レベル3 MOSのバルク容量 | 150回路と外付け容量の150対照を測定済み。対応するモデル項目の警告と順方向容量の既存2検査を見直す提案があり、実装と新規回帰はこれから。 | `mos3-bulk-review/proposal.md` |
 | BSIM4の移動度・トンネル電流 | `MOBMOD=3/4/6` の統合試作は2,280回路で照合済み。既存の代替動作の警告を更新する判断が残る。ゲート端トンネル電流は、モデル文書とngspice 47で係数が異なり、単位と互換方針の確認が必要。 | `bsim4-mobility346/proposal.md`、`bsim4-gate-tunnel/proposal.md` |
 | 可変刻み・BSIM4の残差検査 | 精度と計算時間の両方を評価して既定の最大刻みを決める。BSIM4の追加高速化候補は測定差が小さく、採否は保留。 | `transient-settings/maximum-step-proposal.md`、`kcl-bsim4/proposal.md` |
