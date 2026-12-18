@@ -1,0 +1,60 @@
+# kirimaspice release notes
+
+[日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
+
+## v0.0.0 — First Technical Preview
+
+This source preview is for trying small circuits, checking numerical results and
+evaluating mixed-signal integration. APIs, accepted netlist syntax and output
+formats may change. Check critical results against an analytic solution or an
+independent simulator. Keep the netlist, build commit, options and model cards
+with the results. Earlier development builds also report version `0.0.0`.
+
+### Try the voltage divider
+
+Follow the [build instructions](README.md#building) on Linux or macOS.
+The first configuration downloads pinned dependencies. No prebuilt binaries
+are included. From the source directory, run
+
+```sh
+build/kirimaspice --version
+build/kirimaspice examples/test_simple_divider.sp
+```
+
+Two equal 1 kΩ resistors divide the 3.3 V supply in half. Look for
+`V(n2) = 1.65 V`. The [examples](examples/README.md) include other circuits
+with results you can check by hand.
+
+### What you can evaluate
+
+- Use the batch CLI for operating points, nested DC sweeps, transient and AC
+  analysis, noise, transfer functions, sensitivity and low-order poles and zeros.
+- Repeat analyses with `.TEMP` and `.STEP PARAM`. Use `.MEASURE` for scalar results.
+  Depending on the analysis, the program writes SPICE3 raw, CSV, SSF or WAV.
+- Drive a fixed-step transient session from C or C++ and commit or restore
+  points. The [mixed-signal guide](docs/MIXED_SIGNAL.md) shows how to connect
+  kirimasim and the ADC/DAC bridges. These bridges require a host.
+
+### Changes since the development builds
+
+- In `.control`, an `alter` between analyses changes subsequent requests.
+  Earlier plots retain their original settings, including a source's DC
+  default and AC phase. Results remain grouped by analysis type.
+- Pole-zero analysis supports up to four storage terms. Level 3 MOSFETs use
+  sheet resistance for unspecified diffusion resistances. Transient analysis
+  integrates both JFET gate junction charges.
+- BSIM4 adds source and drain junction currents, terminal charge models,
+  thermal and flicker noise, and `MOBMOD=5`.
+
+### Limits and verification
+
+Only the first `.STEP` directive runs. The CLI skips `.MC`, `.DISTO`, `.PORT`,
+`.WCASE` and `.OPTIMIZE` with warnings. Level 1 MOS bulk diode conduction and
+Statz MESFET gate junction conduction remain open. BSIM4 `MOBMOD=3/4/6` falls
+back to mode 0 with a warning. Confirm the parameters used by each model in
+[Known issues](KNOWN_ISSUES.md).
+
+The [test table](README.md#status) identifies the commit and tool versions
+for each run. Run `ctest --test-dir build --output-on-failure` with ngspice
+on `PATH` to include the live comparison. The checks cover specific circuits
+and operating conditions. Windows remains untested.

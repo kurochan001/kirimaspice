@@ -10,6 +10,10 @@ history; an entry whose result did not change keeps the date and commit of
 its measurement. The runs at `60c52d5` used a Release build on macOS 27.2.1
 (arm64) with GCC 16.2.0, CMake 4.4.4 and SuiteSparse 7.7.0.
 
+The v0.0.0 notes below update the control commands, pole-zero limits and
+device models changed since that review. Historical measurements apply
+to their stated revisions. See the [preview notes](CHANGELOG.md).
+
 ## Tests
 
 The [README status](README.md#status) gives the macOS test totals. The five
@@ -140,11 +144,9 @@ document also lists differences not decided there.
   warning and not used, where ngspice-45.2 puts the negative resistance in
   (−5.5896072e-04 A for `RD=-100` at 0.5 V on the drain and 5 V on the
   gate of VTO=0.7 KP=5e-5, 10 µm by 2 µm, where the card without `RD`
-  gives −5.0625e-04 A; run 2026-11-29). `RSH`, which level 3 names in a
-  warning, is the `RD` and `RS` of a ngspice-45.2 card that gives neither
-  (4.34624679 V at the drain with `RSH=10` where the card without it gives
-  4.34252507 V, for 5 V through 1 kΩ, 3 V on the gate and 10 Ω under the
-  source).
+  gives −5.0625e-04 A; run 2026-11-29). For level 3, omitted `RD` and `RS` use
+  `RSH` times `NRD` and `NRS` respectively (`8c52777`). An explicit zero
+  suppresses the corresponding sheet resistance.
 - **The bipolar transistor implements the Gummel–Poon currents in one
   device for NPN and PNP, with limits on its parasitics.** The currents
   and their analytic derivatives share `BJT::evaluate`. Forward-active,
@@ -180,7 +182,7 @@ document also lists differences not decided there.
   and to the sources' values, not to every parameter ngspice lists.**
   ngspice-45.2 has a vector for each instance and model parameter (`r1_m`,
   `d1_area`, `d1:tnom`); here a resistor has its resistance, a diode `IS`
-  and `N`, a bipolar transistor `IS`, `BF`, `NF`, `BR`, `NR` and `VAF`, a
+  and `N`, a bipolar transistor includes `IS`, `BF`, `NF`, `BR`, `NR`, `VAF`, `VAR`, `IKF` and `IKR`, a
   level-1 MOSFET `VTO`, `KP`, `W` and `L`, and a JFET or a BSIM4 device
   has no rows. A diode's `RS` is the row of its internal resistor,
   `<name>#rs`, a bipolar transistor's `RE` and `RC` those of
@@ -203,7 +205,10 @@ document also lists differences not decided there.
   second is named in a warning).** `.TITLE` and unknown
   directives are ignored with a warning. The ngspice form
   `.disto dec 10 1k 10k` is a parse error here.
-- **Pole-zero analysis has a device and order limit.** Resistors, independent sources, linear controlled sources and up to two capacitors or inductors are supported.
+- **Pole-zero analysis has a device and order limit.** The solver allows up to four distinct capacitive node pairs and inductors combined, including device contributions.
+  Capacitors in parallel on the same pair count once. The solver linearizes
+  supported devices such as level 1 and 3 MOSFETs, BSIM4, JFETs and FinFETs
+  at the operating point. A standalone diode is unsupported.
   The CLI accepts two-port and named-source requests and identifies unsupported
   circuits. With two 1 kΩ resistors between the input, output and a fixed
   bias, the gain is 0.5 and the pole is −4000 s⁻¹ for 0.5 µF at the output.
@@ -269,11 +274,13 @@ document also lists differences not decided there.
   takes no notice of it there: for v(out) = V1/2 over 0 to 2 V,
   `when v(out)=0.4 td=1.5` gives 0.8 V in ngspice-45.2 and fails here
   (run on 2026-11-29).
-- **A `.control` block runs `op`, `dc`, `tran` and `ac` in the program's
-  order, each kind once,** not in the order of the block as ngspice does.
-  `noise`, `pz` and the other commands the block does not know are
-  named in a warning and not run; `plot`, `set` and `run` are not run either and
-  are named only in an info message (run on 2026-12-06 at `60c52d5`).
+- **The CLI groups `.control` results by analysis type.** It executes
+  repeated requests and preserves the device settings in effect at each
+  command. For example, `op`, `alter R1=3k`, `op` gives two operating points.
+  A later `alter` cannot change the first one. A DC sweep is still written
+  before an operating point even when `op` comes first in the block.
+  The CLI also handles `tran`, `ac`, `tf`, `sens`, `pz` and `noise`.
+  It logs `plot`, `set` and `run` without executing them.
 
 ## Analyses
 
@@ -313,16 +320,12 @@ says otherwise.
   (add `--all-nodes` to the generator for all signals), then time
   `build/kirimaspice ladder.cir --log-level error --raw-binary-out k.raw`
   and `ngspice -n -b -r ng.raw ladder.cir`.
-- **Of the devices, only the diode (since `36d8f96`), the bipolar
-  transistor and the JFET carry a GMIN across their junctions.** The GaN
-  HEMT, the FinFET, the VDMOS and the IGBT have 10<sup>−12</sup> S between
-  drain and source (collector and emitter) instead: turned off with 10 V
-  across, each draws 10<sup>−11</sup> A. The level-1 and level-3 MOSFETs,
-  BSIM3 and the SiC MOSFET stamp theirs in `stamp_dc_linear`, which no
-  solver calls for a nonlinear device, so they have none and draw 0 A in
-  that circuit (run on 2026-11-28 at `2b15f94`). SPICE puts it across the
-  bulk junctions, which these models mostly do not have (read in the code
-  at `63ce9a6`).
+- **GMIN placement depends on the model.** Diodes, bipolar transistors,
+  JFETs and BSIM4 include junction conductance. A level 1 MOSFET models
+  bulk junction depletion charge, but its DC channel calculation omits
+  bulk diode conduction. Check the bias of both junctions before relying
+  on forward-biased results.
+
 - **`.AC LIN 2` gives both ends; ngspice-47 gives the start only.**
   `.ac lin 2 1 10` gives 1 and 10 Hz here and 1 Hz in ngspice-47, whose
   linear step is 0 for fewer than three points (run on 2026-11-21). The
@@ -349,36 +352,17 @@ says otherwise.
 
 ## Device models
 
-- **BSIM4 noise and the BSIM4 parameter extractor use a separate,
-  simplified current model.** The operating point, DC, transient and AC
-  analyses evaluate BSIM4 through `BSIM4Core` (`src/devices/bsim4_core.cpp`).
-  The noise sources (`MOSFET_BSIM4::get_noise_sources`) and
-  `BSIM4ParameterExtractor` instead use `compute_drain_current` and
-  `compute_threshold_voltage` in `src/devices/mosfet_bsim4.cpp`.
-  The noise is far from ngspice-45.2's (run 2026-11-29: the card of
-  `validation/bsim4_vdsat_branch.cir`, W = 5 µm, L = 45 nm, the drain
-  through 1 Ω, at 1 kHz). ngspice-45.2's channel noise `onoise.m1.id` is
-  4kT × 5.48·10<sup>−3</sup> S at V<sub>GS</sub> = 1.0 V, V<sub>DS</sub> =
-  1.50 V (g<sub>m</sub> 1.24·10<sup>−2</sup> S, g<sub>ds</sub>
-  5.7·10<sup>−3</sup> S) and 4kT × 1.47·10<sup>−2</sup> S at
-  V<sub>GS</sub> = 1.5 V, V<sub>DS</sub> = 0.049 V (g<sub>m</sub>
-  5.5·10<sup>−4</sup> S, g<sub>ds</sub> 1.30·10<sup>−2</sup> S), so no
-  multiple of g<sub>m</sub> gives both. kirimaspice's
-  4kT·(8/3)·g<sub>m</sub> is 4kT × 2.86·10<sup>4</sup> S and
-  4kT × 1.58·10<sup>−3</sup> S there, the first about 5·10<sup>6</sup>
-  times ngspice-45.2's power. Its g<sub>m</sub> is the quotient of two
-  currents of the separate model 1 µV apart, 1.07·10<sup>4</sup> S at the
-  first bias for a current of 3.55 mA; why is not confirmed (to check,
-  print the two currents of the quotient in
-  `MOSFET_BSIM4::get_noise_sources` at that bias).
-  ngspice-45.2 also has flicker noise on a card without `KF`
-  (`onoise.m1.1overf`, 1.87·10<sup>−8</sup> V/√Hz at the first bias);
-  kirimaspice has it only with `KF`.
-- **BSIM4 has no DC model of its source and drain junctions.** ngspice-47's
-  `i(vd)` holds their GMIN currents as well (10<sup>−12</sup> S times the
-  junction voltage), which shows below the threshold: for the card of
-  `tests/unit/test_bsim4_reference.cpp` at V<sub>GS</sub> = 0.2 V the
-  channel currents agree and `i(vd)` is larger by GMIN·V<sub>DB</sub>.
+- **BSIM4 noise depends on the selected model.** The simulator uses
+  `BSIM4Core::evaluate_noise` for the channel. The tests cover thermal
+  noise, induced gate noise and correlation, and empirical and unified
+  flicker noise at selected biases. The parameter extractor still uses
+  the simplified `compute_drain_current` path. Check extracted parameters
+  in the target circuit before using them.
+- **BSIM4 junctions contribute to the terminal currents.** The source
+  and drain diodes include reverse breakdown and trap-assisted tunnelling.
+  DC, transient and AC include the junctions. Compare terminal currents
+  with terminal currents, especially below threshold.
+
 - **An SCR or TRIAC that has fired in a circuit that cannot supply its
   holding current has no operating point.** The model conducts only while
   its current is at least `IH`, and blocks only below `VBF` (`VBO` of the
@@ -415,35 +399,14 @@ says otherwise.
   bias raise it, and the current falls by six decades as VG rises past
   it: 1.90e-4 A at VG = 0.4999 V, 4.1e-11 A at 0.5001 V (run on
   2026-11-21 at `21bb991`; the body-bias terms read in the code).
-- **BSIM4 uses simplified Meyer capacitances for `CAPMOD=0` and `1`.**
-  The default `CAPMOD=2` uses `BSIM4Core::intrinsic_charges` for AC and
-  transient analysis. Overlap, outer fringe (`CF`) and junction
-  capacitances are calculated separately. When `PS` or `PD` is omitted,
-  the isolation perimeter follows the finger layout for the supported
-  default geometry (`GEOMOD=0`, zero diffusion lengths). Each finger
-  also contributes a gate-edge junction capacitance on both sides.
-- **BSIM4's MOBMOD 3 (the high-k mobility model) to 6 are computed as
-  MOBMOD 0,** and the card is named in a warning. MOBMOD 0, 1 and 2 follow
-  the BSIM4 4.8.3 code.
-- **BSIM4's threshold differs from ngspice-47's by up to 10 µV with body
-  bias** (1 µV at V<sub>BS</sub> = 0, 6 to 10 µV from −0.5 V to −3 V, for
-  the card of the reference test). The cause is not confirmed; the BSIM4
-  code's k/q (8.617087·10<sup>−5</sup> V/K) differs from the one
-  kirimaspice uses (CODATA, 8.617333·10<sup>−5</sup> V/K) by 2.8·10<sup>−5</sup>,
-  which moves φ by about 12 µV (an estimate, not checked). VBSC, the lower
-  limit of V<sub>bseff</sub>, which was 0 before `74ba4d2`, was one
-  cause: with it the current at V<sub>BS</sub> = −1 V went from −5.0e-5 to
-  +1.1e-5 relative to ngspice-47's. How much of the threshold difference
-  above remains is not confirmed (measure V<sub>th</sub> again with the
-  reference test's card).
-- **Some BSIM4 parameters and limits are not BSIM4's.** `RDSWMIN`,
-  `RDSMOD` and `TEMPMOD` are not read from a card. A card with
-  `DROUT = 0` gives −8.7e5 A and one with `DSUB = 0` 1.2e-3 A, where
-  ngspice-47 turns the device off. Other exponential limits (AGS, the
-  smoothing of V<sub>gsteff</sub>) take `MAX_EXP` = 2.353853e15, not
-  BSIM4's 5.83e14 (not compared with ngspice-47). The guard for
-  `DVT1 = 0` and a clamp of the DIBL shift to ±0.5 V are not BSIM4's (run
-  and read on 2026-11-21 at `63ce9a6`).
+- **BSIM4 model switches have limited coverage.** `CAPMOD=0/1/2` use
+  terminal charges. `MOBMOD=0/1/2/5` are implemented. Other mobility
+  selectors, including 3, 4 and 6, give a warning and use mode 0.
+  The card reader accepts `RDSWMIN`, `RDSMOD=0/1` and `TEMPMOD=0/1/2/3`.
+  Recheck older threshold and drain-current comparisons after changes to
+  the thermal voltage, short-channel effects and DIBL. The earlier
+  [measurements documented at `60c52d5`](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.md)
+  do not establish error bounds for this preview.
 - **BSIM4's gm, gds and gmb are central differences of its drain current**
   (`BSIM4Core::evaluate`), so a stamp evaluates the current seven times.
   `BSIM4Core::compute_cdrain` still computes analytic derivatives, which are
@@ -464,9 +427,9 @@ says otherwise.
   cm<sup>−3</sup>, which is 0.08 % above ngspice-47's (whose results
   correspond to n<sub>i</sub> ≈ 1.466·10<sup>10</sup> cm<sup>−3</sup>; the
   cause is not confirmed). Level 3 has no DC junction diodes (ngspice-47's
-  current includes them when a junction is forward biased), no
-  temperature dependence (it reads TNOM), and only the gate overlaps contribute
-  capacitance in transient analysis.
+  current includes them when a junction is forward biased). Level 3 adjusts
+  channel mobility and threshold for temperature. Only the gate overlaps
+  contribute capacitance in transient analysis.
   With VMAX and KAPPA together, level 3 differs from ngspice-47 by up to
   12 % at V<sub>DS</sub> = 10 V; the cause is not confirmed.
 - **With a forward-biased body, ngspice-47's level-1 g<sub>mbs</sub> is
@@ -504,7 +467,7 @@ says otherwise.
   at a gate fed through 1 kΩ, against 1 without `TOX`) is not built, and a
   card with `TOX` says so in a warning. The
   level-1 channel noise is ngspice-45.2's (4kT × 3.33333·10<sup>−4</sup> S
-  for g<sub>m</sub> = 5·10<sup>−4</sup> S). Level 3, the MESFET, the SCR and the TRIAC
+  for g<sub>m</sub> = 5·10<sup>−4</sup> S). The MESFET, the SCR and the TRIAC
   have no temperature model: their noise sources take the circuit's
   temperature, as those of every device do and as ngspice-45.2's MESFET
   does (run 2026-11-29), and their currents do not change with it. `TNOM`
@@ -517,26 +480,21 @@ says otherwise.
   MESFET are not modelled; `CGS`, `CGD` and `CDS` are constant. Curtice's
   model is the library's only (`MESFETModel::CURTICE`). The defaults are
   ngspice-45.2's since 2026-11-29, and `CDS`, which ngspice-45.2's MESFET
-  does not have, is 0 by default. A `VTO` written on a `PMF` card is read
-  with the device's sign here and in the N-channel frame in ngspice-45.2:
-  at V<sub>GS</sub> = +1 V and V<sub>DS</sub> = −3 V, `VTO=2` gives
-  1.92308·10<sup>−3</sup> A here and 4.01·10<sup>−12</sup> A there, and
-  `VTO=-2` 0 A here and 1.92308·10<sup>−3</sup> A there; a card without
-  `VTO` gives 1.92308·10<sup>−3</sup> A in both (run 2026-11-29).
-- **The JFET is ngspice's level 1 without its doping tail and its
-  noise.** `B` other than 1 is not used. The capacitances are integrated
-  at the voltage of the last accepted point, as the diode's are, not as
-  charges; a gate step through 10 kOhm into 1 pF differs from
-  ngspice-45.2 by 1.5 mV at most (run 2026-11-28). The device has no
-  noise sources of its own; `RD` and `RS`, which are resistors of the
-  circuit, have their thermal noise.
+  does not have, is 0 by default. A `PMF` card uses the Statz
+  channel convention for `VTO` (`bcb2144`). The netlist supports `AREA`,
+  `M` and drain and source series resistances. Gate junction conduction
+  is still missing.
+- **The level 1 JFET includes the Parker–Skellern doping tail (`B`),
+  channel thermal noise and flicker noise.** Both gate junction charges
+  enter transient integration and the adaptive error estimate (`47e0cb5`,
+  `63b232e`). The older constant-capacitance comparison predates this change.
 - **The FinFET is a simplified square-law model** (`src/devices/finfet.cpp`).
   Below the threshold its current is β·V<sub>t</sub><sup>2</sup>·exp(…)·(1 −
   exp(−V<sub>DS</sub>/V<sub>t</sub>)), which at the threshold is about
   β·V<sub>t</sub><sup>2</sup> where the square law above it starts at 0, so
   the current jumps there (read in the code). W<sub>eff</sub> is
-  NFIN·HFIN, without the fin's other side and top. Drain and source are not
-  swapped when V<sub>DS</sub> < 0, and `TFIN` and `VSAT` are read but not
+  NFIN·HFIN, without the fin's other side and top. Reverse channel operation uses the
+  conducting source (`d7b705c`). `TFIN` and `VSAT` are read but not
   used ([reference manual](docs/REFERENCE_MANUAL.md#finfet-level12)).
 - **The lossy line `O`'s transient is an approximation.** DC and AC take
   its exact two-port; the transient takes up to 16 sections of the

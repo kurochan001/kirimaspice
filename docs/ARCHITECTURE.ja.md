@@ -135,7 +135,9 @@ SSF、WAV、AC の CSV の名前には、その温度が付きます（`out_27C.
    文法が読めないテキストは、捨てずに `ParseError` にします。
 5. あとで定義されるモデルかサブ回路を指していたために後回しにした行（下の「後回しにする素子」）を、もう一度解析します。
 6. 素子どうしの参照の解決。`F` と `H` の制御電源、`K` のインダクタです。
-7. `.CONTROL` のブロックのコマンド。
+7. `.CONTROL` のコマンドを処理します。`ControlAlterations` は成功した `alter` の変更履歴と、
+   各解析を指定したときの履歴位置を記録します。`seek` が必要な変更だけを戻すか再適用するため、
+   解析の種類別に出力しても素子値を保持できます。
 
 ```mermaid
 flowchart TD
@@ -427,7 +429,7 @@ flowchart TD
 | ノイズ | `NoiseSolver`。`get_noise_sources` についての随伴法を、AC 解析の掃引の周波数（`solvers::ac_frequency_points`）で解く | 使える。`.NOISE`：入力換算の雑音は入力の電源からの利得で割る（電源の名前を取る `NoiseSolver::solve`）。全体は `solvers::integrated_noise` |
 | 感度 | `SensitivityAnalyzer`。デバイスが公開するパラメーター（`set_parameter`）と独立電源の値のそれぞれについて、ω = 0 の小信号の回路（`ACSolver::solve_excited`）を、そのデバイスが方程式に加える分（`DCSolver::device_residual`）の差分による微分で励振する | 使える。`.SENS`。`SensitivityAnalyzer::analyze()` が、自分で求めた動作点で計算する |
 | 伝達関数 | `TransferFunctionSolver`。ω = 0 の小信号の回路（`ACSolver::solve_excited`）に、入力に 1、次に出力に 1 A を与える | 使える |
-| 極と零点 | `PoleZeroSolver`。合計 2 個までのコンデンサ・インダクタを含む線形回路の伝達関数から極と零点を求める | `.PZ` |
+| 極と零点 | `PoleZeroSolver`。動作点で線形化し、容量を持つノード対とインダクタを合計 4 個まで扱う | `.PZ` |
 | ひずみ | `DistortionSolver`。小信号の大きさの比 | 使えない。`.DISTO` は解析する |
 | S パラメータ | `SParameterSolver`。`TouchstoneWriter` と一緒に | 使えない。`.PORT` は解析する |
 | パラメータスイープ（`.STEP`） | `ParameterSweepExecutor`。点ごとにネットリストを解析し直す | 使える。最初の `.STEP` の行を、`main.cpp` がネットリストを解析し直して実行する |

@@ -47,7 +47,7 @@ ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 | --- | --- |
 | `ngspice -b circuit.cir` | `build/kirimaspice circuit.cir` |
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`, or `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
-| analyses in a `.control` block in their order, and `noise`, `pz` or `sens` there | `op`, `dc`, `tran` and `ac` run in the program's order, each kind once; for `noise` and `sens`, write a `.NOISE` or `.SENS` line; for `pz`, the [library](ARCHITECTURE.md#other-analyses-in-the-library) |
+| analyses in `.control` command order | Results are grouped by analysis type. Each request retains the `alter` settings at that command. [Divider example](USER_MANUAL.md#choose-the-analyses) |
 | `plot`, `wrdata` (`print` prints its signals in the `.PRINT` table of the analysis before it, and `meas` is read as `.MEASURE`) | the raw file, read with the [Python tools](USER_MANUAL.md#use-the-python-tools); the AC result is always in `<base>_ac.csv` |
 
 The program runs in batch only. It prints the operating point, a summary
@@ -64,7 +64,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
 - [ ] **Analyses as dot directives.** The program runs `.OP`, `.DC`,
   `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC` and `.NOISE`, and `.FOUR` after a
-  transient, and the `op`, `dc`, `tran` and `ac` commands of a `.control`
+  transient, and the `op`, `dc`, `tran`, `ac`, `tf`, `pz`, `sens` and `noise` commands of a `.control`
   block, in its own order.
 - [ ] **`.MEASURE TRAN`, `DC` and `AC`, in the forms the program reads.**
   `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`, `MAX`, `MIN`,

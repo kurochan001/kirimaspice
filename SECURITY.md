@@ -14,5 +14,6 @@ disclosure with you.
 
 ## Supported versions
 
-kirimaspice has not made a release yet. Until it does, only the latest
-commit on `main` is supported.
+Security fixes target the latest commit on `main`. Please also report
+vulnerabilities found in technical previews such as v0.0.0 privately,
+including the version and commit you used.

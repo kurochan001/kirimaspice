@@ -41,7 +41,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | --- | --- |
 | `ngspice -b circuit.cir` | `build/kirimaspice circuit.cir` |
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`、または `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
-| `.control` のブロックの中の解析をその順で、そこの `noise`、`pz`、`sens` | `op`、`dc`、`tran`、`ac` はプログラムの順で、種類ごとに 1 回実行する。`noise` と `sens` は `.NOISE`、`.SENS` の行で書く。`pz` は[ライブラリ](ARCHITECTURE.ja.md#ライブラリにあるほかの解析)で |
+| `.control` の記述順に解析 | 解析の種類別に結果を出力します。各コマンドの時点の `alter` を反映します。[分圧回路の例](USER_MANUAL.ja.md#解析を選ぶ) |
 | `plot`、`wrdata`（`print` は、その前の解析の `.PRINT` の表に信号を出す。`meas` は `.MEASURE` として読む） | raw ファイルを [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読む。AC の結果は必ず `<base>_ac.csv` にある |
 
 プログラムはバッチでだけ動きます。表示するのは、動作点、DC スイープの要約、それぞれの解析の後の `.PRINT DC`、
@@ -54,7 +54,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 ### 解析とディレクティブ
 
 - [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、
-  `.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` のブロックの `op`、`dc`、`tran`、`ac` のコマンドで、
+  `.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` の `op`、`dc`、`tran`、`ac`、`tf`、`pz`、`sens`、`noise` で、
   順はプログラムのものです。
 - [ ] **`.MEASURE` は `TRAN`、`DC`、`AC` で、プログラムが読む形式だけです。** `TRIG`/`TARG`、`FIND ... AT`、
   `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG`、`PARAM` を、ngspice-45.2 と同じ形で表示します。

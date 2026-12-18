@@ -242,12 +242,29 @@ it prints the voltages and currents and writes the output files.
 The program runs the analyses the parser read. An analysis line counts
 after its `+` continuation lines are joined, in the text of `.INCLUDE` and
 `.LIB` files, and in the branch of `.IF` that is taken, never in a
-comment; `.OPTIONS` is no analysis line. The analysis commands `op`,
-`dc`, `tran` and `ac` of a `.control` block ask for their analyses as the
-directives do; the program runs them in its own order, each kind once.
-The block's `print` command adds its signals to the `.PRINT` table of an
-analysis. The [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
-draws these rules as a chart.
+comment; `.OPTIONS` is no analysis line.
+
+A `.control` block can request `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz` and
+`noise` repeatedly. Each request uses the settings in effect at that command.
+The divider below first uses two 1 kΩ resistors, then 3 kΩ and 1 kΩ.
+For a 2 V supply, `V(out)` is 1 V and then 0.5 V.
+
+```spice
+Divider with two operating points
+V1 in 0 2
+R1 in out 1k
+R2 out 0 1k
+.control
+op
+alter R1=3k
+op
+.endc
+.end
+```
+
+The CLI groups results by analysis type. Use `print` to add signals to
+an analysis table. The [reference manual](REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
+shows the order of execution.
 
 `.TEMP` with one value means `.OPTIONS TEMP` with that value. With several
 values, every analysis runs at each of them, each run after a line
@@ -279,7 +296,7 @@ For a voltage transfer, `.PZ in 0 out 0 VOL PZ` prints its DC gain,
 poles and zeros. `CUR` drives a unit current into the positive input
 terminal. Use `POL` or `ZER` to request just the poles or just the zeros.
 A series 1 kΩ resistor driving a 1 µF capacitor to ground has one pole
-at −1000 s⁻¹ and DC gain 1 at the capacitor. Resistors, independent sources, linear controlled sources and up to two capacitors or inductors are supported.
+at −1000 s⁻¹ and DC gain 1 at the capacitor. The solver allows up to four distinct capacitive node pairs and inductors combined, including device contributions.
 
 An AC sensitivity sweep uses the sources’ AC excitations. For example,
 `.sens v(out) ac lin 3 100 300` prints derivatives at 100, 200 and 300 Hz.
@@ -519,8 +536,7 @@ python3 tools/ngspice_shim.py -b -r out.raw circuit.cir
   ignored with a message.
 - `KIRIMASPICE_BIN` names the program, as `--binary` does.
 - The netlists are read by kirimaspice, with its limits: for example,
-  the analyses inside `.control` run in the program's order, each kind
-  once, and commands such as `plot` and `set` are not run.
+  the CLI groups `.control` results by analysis type and skips `plot` and `set`.
 - The script's help says it is meant for KiCad and Qucs-S. Use with them
   is not confirmed.
 

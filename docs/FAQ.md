@@ -19,8 +19,8 @@ kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 
 ### Can I use kirimaspice on my circuits now?
 
-It is in early development and has no release yet (version 0.0.0). The
-program runs the [operating point](GLOSSARY.md#operating-point),
+[v0.0.0](../CHANGELOG.md) is the first technical preview. Start with a small
+circuit whose result you can check analytically. The program runs the [operating point](GLOSSARY.md#operating-point),
 [DC sweep](GLOSSARY.md#dc-sweep), [transient](GLOSSARY.md#transient),
 [AC](GLOSSARY.md#ac-analysis), [transfer function](GLOSSARY.md#transfer-function),
 [sensitivity](GLOSSARY.md#sensitivity) and [noise](GLOSSARY.md#noise-analysis)
@@ -207,8 +207,8 @@ looked for reference data in a directory where it was not; they now run.
 So do the BSIM4 temperature and VDSAT branch tests, against a committed
 ngspice-45.2 reference and values verified with ngspice-45.2, and the
 BSIM4 inverter-chain transient, against a stored ngspice-47 waveform
-([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)). At commit `60c52d5`, CI
-reported one skipped test of 1669.
+([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)). At `9cd3e40`, each compiler job
+skipped one of 1,808 tests. The [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/50168108329) with ngspice 42 passed all of them.
 
 ## Platforms and performance
 

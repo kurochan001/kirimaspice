@@ -17,7 +17,8 @@
 
 ### 自分の回路で kirimaspice を使えますか？
 
-開発の初期で、リリースはまだありません（版は 0.0.0）。プログラムは、ネットリストの
+[v0.0.0](../CHANGELOG.ja.md) は初回技術評価版です。まず解析解が分かる小さな回路で結果を照合してください。
+プログラムは、ネットリストの
 [動作点](GLOSSARY.ja.md#operating-point)、[DC スイープ](GLOSSARY.ja.md#dc-sweep)、
 [過渡解析](GLOSSARY.ja.md#transient)、[AC 解析](GLOSSARY.ja.md#ac-analysis)、
 [伝達関数](GLOSSARY.ja.md#transfer-function)、[感度](GLOSSARY.ja.md#sensitivity)、
@@ -170,7 +171,8 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 実行されます。BSIM4 の温度のテストはリポジトリに入れた ngspice-45.2 の参照データに対して、
 VDSAT 分岐のテストは ngspice-45.2 で確認した参照値に対して、BSIM4 のインバーターチェーンの過渡解析は
 保存した ngspice-47 の波形に対して実行されます（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#テスト)）。
-コミット `60c52d5` では、CI は 1669 件のうち 1 件をスキップしました。
+`9cd3e40` では、通常の CI の各ジョブで 1,808 件のうち 1 件をスキップし、ngspice 42 を入れた
+[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/50168108329) では全件に合格しました。
 
 ## プラットフォームと性能
 
