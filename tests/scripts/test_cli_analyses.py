@@ -109,6 +109,16 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(re.findall(r"(\w+): '(\S+)' is not used", result.stderr),
                          [("S1", "VFB=3"), ("S1", "foo=1"), ("Y1", "VBF=3")])
 
+    def test_four_after_a_transient_of_one_period(self):
+        # 60m - 1/50 rounds below 40m. Before, .FOUR then had "insufficient
+        # data" for its one period; the fundamental of 1 V is 1 V.
+        result, _ = self.run_deck("t\nV1 in 0 SIN(0 1 50)\nR1 in 0 1k\n.tran 20u 60m 40m\n"
+                                  ".four 50 v(in)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        fundamental = re.search(r"(?m)^\s+1\s+\S+\s+(\S+)", result.stdout)
+        self.assertIsNotNone(fundamental, result.stdout)
+        self.assertAlmostEqual(float(fundamental.group(1)), 1.0, places=4)
+
     def test_each_selected_control_op_produces_an_operating_point(self):
         # A 1:2 divider has 1 V at the tap. ngspice-47 emits one plot per
         # selected op, including repeats; an unselected branch emits none.

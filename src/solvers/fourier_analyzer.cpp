@@ -43,7 +43,12 @@ FourierResult FourierAnalyzer::analyze(const std::vector<Real>& time,
     }
 
     // Find the last complete period in the time data
+    // (a transient that keeps one period, such as .TRAN 10u 60m 40m with
+    // .FOUR 50, may span it less a rounding error)
     Real t_start = time.back() - period;
+    if (t_start < time.front() && time.front() - t_start <= 1e-9 * period) {
+        t_start = time.front();
+    }
     if (t_start < time.front()) {
         spdlog::error("Fourier analysis: insufficient data (need at least one period)");
         spdlog::error("  Time span: {} s, Period: {} s", time.back() - time.front(), period);

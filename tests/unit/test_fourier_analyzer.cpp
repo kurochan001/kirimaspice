@@ -480,3 +480,23 @@ TEST(FourierAnalyzer, PhaseIsMeasuredFromASine) {
     EXPECT_NEAR(rectangle.harmonics[1].phase_degrees, 0.0, 0.1);
     EXPECT_NEAR(rectangle.harmonics[2].phase_degrees, -45.0, 0.1);
 }
+
+// A transient that keeps exactly one period, .TRAN 0.1u 0.6m 0.5m with
+// .FOUR 10k, spans 1e-4 s less a rounding error. Before, that was
+// "insufficient data"; 1 V of sine has a fundamental of 1 V.
+TEST(FourierAnalyzer, OnePeriodLessARoundingErrorIsOnePeriod) {
+    std::vector<Real> time, signal;
+    const Real start = 0.0005, stop = 0.0006;
+    ASSERT_LT(stop - 1.0 / 10e3, start);  // the rounding that this is about
+    for (int i = 0; i <= 1000; ++i) {
+        time.push_back(i == 1000 ? stop : start + (stop - start) * i / 1000.0);
+        signal.push_back(std::sin(2.0 * M_PI * 10e3 * time.back()));
+    }
+    const auto result = FourierAnalyzer::analyze(time, signal, 10e3, "v(a)");
+    ASSERT_TRUE(result.success);
+    EXPECT_NEAR(result.harmonics[0].magnitude, 1.0, 1e-5);
+
+    // A span that is really shorter stays an error
+    time.back() = stop - 1e-9;
+    EXPECT_FALSE(FourierAnalyzer::analyze(time, signal, 10e3, "v(a)").success);
+}
