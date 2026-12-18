@@ -240,3 +240,24 @@ R1 1 0 {R_mult}
     EXPECT_DOUBLE_EQ(sweep_points[1], 2000.0);
     EXPECT_DOUBLE_EQ(sweep_points[2], 3000.0);
 }
+
+// The last value of a linear .STEP is the stop value, also when the sum of the
+// steps rounds past it: 6 * 4089.3 is 24535.800000000003. Before, a value
+// more than 1e-12 past the stop value was dropped, whatever its size.
+TEST(ParameterSweep, LinearStepKeepsItsLastValue) {
+    StepConfig step;
+    step.param_name = "r";
+    step.sweep_type = StepType::LIN;
+    step.start_value = 0.0;
+    step.stop_value = 24535.8;
+    step.step_value = 4089.3;
+    const auto up = step.generate_points();
+    ASSERT_EQ(up.size(), 7u);
+    EXPECT_EQ(up.back(), 24535.8);
+
+    step.stop_value = -24535.8;
+    step.step_value = -4089.3;
+    const auto down = step.generate_points();
+    ASSERT_EQ(down.size(), 7u);
+    EXPECT_EQ(down.back(), -24535.8);
+}

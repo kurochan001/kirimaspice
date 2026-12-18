@@ -322,13 +322,11 @@ struct StepConfig {
             // This avoids floating-point accumulation errors
             const auto num = linear_sweep_point_count(start_value, stop_value, step_value);
             for (std::size_t i = 0; i < num; ++i) {
-                Real value = start_value + step_value * static_cast<Real>(i);
-                // Stop if we've gone past the stop value (due to rounding)
-                if ((step_value > 0 && value > stop_value + 1e-12) ||
-                    (step_value < 0 && value < stop_value - 1e-12)) {
-                    break;
-                }
-                points.push_back(value);
+                // The count is right already, so a value past the stop value is
+                // past it by rounding only: the stop value, as in a DC sweep
+                const Real value = start_value + step_value * static_cast<Real>(i);
+                const bool past_stop = step_value > 0 ? value > stop_value : value < stop_value;
+                points.push_back(past_stop ? stop_value : value);
             }
             return points;
         }
