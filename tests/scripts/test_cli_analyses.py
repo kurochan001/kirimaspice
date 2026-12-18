@@ -39,6 +39,25 @@ class CliAnalyses(unittest.TestCase):
                      if line.startswith("Plotname:")]
         return result, plots
 
+    def test_quit_ends_the_control_block(self):
+        # ngspice-42 leaves at quit (one operating point, run 2026-12-18).
+        # Before, the commands after it ran. The requests before it and the
+        # directives of the netlist run; an unselected quit does nothing, and
+        # one in nested loops leaves them all.
+        divider = "t\nV1 in 0 2\nR1 in out 1k\nR2 out 0 1k\n"
+        for leave in ("quit", "exit", "QUIT"):
+            result, plots = self.run_deck(
+                f"{divider}.control\nop\n{leave}\nalter r2=3k\nop\n.endc\n.dc V1 0 1 1\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(plots, ["DC Sweep", "DC Operating Point"])
+            self.assertEqual(re.findall(r"(?m)^V\(out\) = (\S+) V$", result.stdout), ["1"])
+        result, plots = self.run_deck(
+            divider + ".control\nforeach r 1k 2k\nrepeat 2\nalter r2=$r\nop\n"
+            "if $r > 1000\nquit\nend\nend\nend\nop\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(re.findall(r"(?m)^V\(out\) = (\S+) V$", result.stdout),
+                         ["1", "1", "1.33333"])
+
     def test_each_selected_control_op_produces_an_operating_point(self):
         # A 1:2 divider has 1 V at the tap. ngspice-47 emits one plot per
         # selected op, including repeats; an unselected branch emits none.

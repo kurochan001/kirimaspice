@@ -1190,6 +1190,10 @@ static void alter_control_device(std::vector<std::string> args, const ControlBin
     }
 }
 
+// More loops than any block nests: each loop leaves and passes the rest on
+// (BREAK asks for at most its own depth)
+constexpr size_t kLeaveControlBlock = std::numeric_limits<size_t>::max();
+
 // Read selected commands at every nesting depth with the same analysis and variable state.
 // The result is the number of enclosing loops still to leave.
 static size_t execute_commands_range(
@@ -1543,8 +1547,11 @@ static size_t execute_commands_range(
             }
 
             case ControlCommandType::QUIT:
-                spdlog::info("QUIT command recognized");
-                break;
+                // quit and exit end the block: ngspice leaves here, so what
+                // follows is not read. The requests before it run, and the
+                // directives of the netlist, whatever the block holds.
+                spdlog::info("QUIT: the rest of the .CONTROL block is skipped");
+                return kLeaveControlBlock;
 
             default:
                 spdlog::warn("Unknown command type: {}", cmd.raw_command);

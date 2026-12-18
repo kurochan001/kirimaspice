@@ -280,7 +280,8 @@ document also lists differences not decided there.
   A later `alter` cannot change the first one. A DC sweep is still written
   before an operating point even when `op` comes first in the block.
   The CLI also handles `tran`, `ac`, `tf`, `sens`, `pz` and `noise`.
-  It logs `plot`, `set` and `run` without executing them.
+  It logs `plot`, `set` and `run` without executing them, and `quit` and
+  `exit` end the block.
 
 ## Analyses
 
