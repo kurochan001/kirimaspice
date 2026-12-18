@@ -75,7 +75,7 @@ The linear solver is KLU, the only one the program and the library have.
 | --- | --- |
 | 0 | the requested analyses finished, or `--help` or `--version` |
 | 1 | an analysis failed (also the operating point of a netlist without analysis lines) |
-| 2 | an error of the command line or the input: no netlist, a second netlist, an unknown option or one without its value, a rejected option value such as a non-numeric `--wav-sample-rate` or an unknown `--log-level`, a file that cannot be read, a parse error, an error in building the circuit (also an `A` element, which needs a mixed-signal session), an output file that cannot be written |
+| 2 | an error of the command line or the input: no netlist, a second netlist, an unknown option or one without its value, a rejected option value such as a non-numeric `--wav-sample-rate` or an unknown `--log-level`, a file that cannot be read, a parse error, an error in building the circuit (also an `A` element, which needs a mixed-signal session), an output file or a redirected standard output that cannot be written, also in part (a full disk) |
 | 3 | an internal error: an exception while an analysis runs, or one not derived from `std::exception` |
 | other | the program was stopped by a signal |
 

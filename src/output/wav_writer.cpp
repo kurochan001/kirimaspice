@@ -144,7 +144,7 @@ void WavWriter::write_transient(const std::vector<std::string>& node_names,
         }
     }
 
-    out.close();
+    close_output(out, filepath_);
 
     spdlog::info("Wrote WAV file: {} ({} samples/channel, {} channels)",
                  filepath_, num_audio_samples, num_channels);

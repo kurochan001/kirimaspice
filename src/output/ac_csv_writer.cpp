@@ -48,7 +48,7 @@ void ACCSVWriter::write(const solvers::ACResult& result,
     // Write data rows
     write_data_rows(result);
 
-    out_.close();
+    close_output(out_, filepath_);
 
     spdlog::info("AC analysis result written to: {} ({} frequency points, {} nodes)",
                  filepath_, result.frequency_points.size(), node_names.size());

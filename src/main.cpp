@@ -1084,6 +1084,11 @@ int main(int argc, char* argv[]) {
                 }
             }
         }
+        // The results on standard output are a file too when it is
+        // redirected: a write that failed (a full disk) is no success
+        if (!std::cout.flush()) {
+            throw output::OutputFileError("Failed to write the results to standard output");
+        }
         return 0;
 
     } catch (const parser::ParseError& e) {

@@ -78,6 +78,28 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(result.stderr.count("ECHO: name"), 1)
         self.assertEqual(result.stderr.count("ECHO: pass"), 2)
 
+    @unittest.skipUnless(Path("/dev/full").exists(), "no /dev/full on this system")
+    def test_a_file_that_cannot_be_written_in_full_is_an_error(self):
+        # Writes to /dev/full fail as on a full disk: exit code 2, as for a
+        # file that cannot be opened (REFERENCE_MANUAL, Exit codes). Before,
+        # only the SSF writer noticed.
+        deck = self.directory / "circuit.cir"
+        deck.write_text("t\nV1 in 0 SIN(0 1 1k) AC 1\nR1 in out 1k\nC1 out 0 1u\n.op\n"
+                        ".dc V1 0 1 0.5\n.tran 10u 1m\n.ac dec 5 10 1k\n.end\n")
+        (self.directory / "full_ac.csv").symlink_to("/dev/full")
+        for option in (["--raw-out", "/dev/full"], ["--raw-binary-out", "/dev/full"],
+                       ["--wav-out", "/dev/full"], ["-o", "/dev/full"], ["-o", "full.ssf"]):
+            with self.subTest(option=option):
+                result = subprocess.run([str(BINARY), str(deck), *option], cwd=self.directory,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertRegex(result.stderr, r"(?m)^kirimaspice: error: .*[Ff]ailed to")
+        with open("/dev/full", "w", encoding="utf-8") as full:
+            result = subprocess.run([str(BINARY), str(deck)], cwd=self.directory, stdout=full,
+                                    stderr=subprocess.PIPE, text=True, timeout=60)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("standard output", result.stderr)
+
     def test_each_selected_control_op_produces_an_operating_point(self):
         # A 1:2 divider has 1 V at the tap. ngspice-47 emits one plot per
         # selected op, including repeats; an unselected branch emits none.

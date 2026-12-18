@@ -51,6 +51,7 @@ with results you can check by hand.
 - Subcircuit defaults, `.PARAM` lines and `.MODEL` cards of a body are
   evaluated with the parameters of each instance. A default such as
   `q={2*r}` previously took the global `r`.
+- An output file that cannot be written in full ends the run with exit code 2.
 
 ### Limits and verification
 

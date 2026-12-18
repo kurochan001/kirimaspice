@@ -163,6 +163,7 @@ void RawBinaryWriter::write_dc(const std::vector<std::string>& node_names,
 
     auto values = build_dc_values(node_voltages, branch_currents);
     write_binary_values(out, values);
+    close_output(out, filepath_);
 
     spdlog::info("Wrote DC operating point to RAW Binary file: {} ({} variables)",
                  filepath_, vars.size());
@@ -238,6 +239,8 @@ void RawBinaryWriter::write_dc_sweep(const std::string& sweep_name,
         write_binary_values(out, point_values);
     }
 
+    close_output(out, filepath_);
+
     spdlog::info("Wrote DC sweep to RAW Binary file: {} ({} points, {} variables)",
                  filepath_, num_points, vars.size());
 }
@@ -304,6 +307,8 @@ void RawBinaryWriter::write_transient(const std::vector<std::string>& node_names
 
         write_binary_values(out, point_values);
     }
+
+    close_output(out, filepath_);
 
     spdlog::info("Wrote transient analysis to RAW Binary file: {} ({} points, {} variables)",
                  filepath_, num_points, vars.size());

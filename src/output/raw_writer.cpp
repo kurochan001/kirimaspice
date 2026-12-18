@@ -150,6 +150,7 @@ void RawWriter::write_dc(const std::vector<std::string>& node_names,
         write_values_block(out, 0, values.front(), rest);
     }
     out << "\n";
+    close_output(out, filepath_);
 }
 
 void RawWriter::write_dc_sweep(const std::string& sweep_name,
@@ -219,6 +220,7 @@ void RawWriter::write_dc_sweep(const std::string& sweep_name,
         write_values_block(out, idx, point.sweep_value, value_buffer);
     }
     out << "\n";
+    close_output(out, filepath_);
 }
 
 void RawWriter::write_transient(const std::vector<std::string>& node_names,
@@ -278,6 +280,7 @@ void RawWriter::write_transient(const std::vector<std::string>& node_names,
         write_values_block(out, idx, tp.time, value_buffer);
     }
     out << "\n";
+    close_output(out, filepath_);
 }
 
 } // namespace kirimaspice::output

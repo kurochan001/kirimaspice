@@ -66,6 +66,10 @@ bool TouchstoneWriter::write(const std::string& filename,
     }
 
     ofs.close();
+    if (ofs.fail()) {
+        spdlog::error("Failed to write Touchstone file: {}", filename);
+        return false;
+    }
 
     spdlog::info("Touchstone file written: {} ({} ports, {} frequencies, {} format)",
                  filename, num_ports, result.frequency_points.size(),
