@@ -84,8 +84,9 @@ Small items with a direct effect on netlists written for ngspice.
   `FIND ... WHEN` now accept `par('...')` in DC, transient and AC analyses. `DERIV` stays a warning, as ngspice-47 rejects it too
   (decided on 2026-12-06) ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **A `.control` block in its own order** (M): each command where it
-  stands, and an analysis as often as the block names it, as ngspice does;
-  today the program's order, each kind once ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+  stands, as ngspice does. An analysis runs as often as the block names it,
+  with the settings at that command, but the results are still grouped by
+  analysis type ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 
 ## 2. Analyses
 
@@ -160,8 +161,11 @@ commit.
   `EG` and `XTI` are read from the card, with the values of ngspice-45.2.
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
   Implemented in `cf89994` and covered by the inverter-chain regression enabled in `2e68dfe`.
-- [ ] **BSIM4 intrinsic capacitance for `CAPMOD=0` and `1`, and source
-  and drain junction currents in DC** ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **BSIM4 intrinsic capacitance for `CAPMOD=0` and `1`, and source
+  and drain junction currents in DC**. For one transistor, the gate and
+  drain susceptances at 1 MHz of `CAPMOD=0`, `1` and `2` and the current of a
+  forward-biased body agree with ngspice-42 to six digits (run on 2026-12-18)
+  ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **BSIM4's noise and parameter extractor through the device's
   equations** (M), not a separate model, and BSIM4's own noise model in
   place of 4kT·(8/3)·g<sub>m</sub>, which no coefficient mends
@@ -196,8 +200,10 @@ commit.
 - [ ] **The lossy line `O` without its approximation** (L): the LTRA
   convolution of Roychowdhury and Pederson
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **The JFET's noise and `B`** (M): the device's own noise sources and
-  the doping tail of `B` other than 1, as ngspice-45.2 has them ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **The JFET's noise and `B`** (M): the channel's thermal noise, the
+  flicker noise and the doping tail. With `B=0.6`, `KF=1e-15` and `AF=1.2`
+  the output noise and the operating point agree with ngspice-42 to five
+  digits (run on 2026-12-18) ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **BSIM4's gm, gds and gmb from analytic derivatives** (M): today
   central differences of the drain current, seven evaluations a stamp,
   while `BSIM4Core::compute_cdrain` computes derivatives that are not

@@ -611,13 +611,14 @@ flowchart TD
   Q -- yes --> NO["noise"]
 ```
 
-They run in this order: DC sweep, operating point, transfer function,
-sensitivity, transient, AC, noise. What each run prints and writes:
+They run in this order: DC sweep, operating point, poles and zeros, transfer
+function, sensitivity, transient, AC, noise. What each run prints and writes:
 
 | Run | Standard output | `-o` (SSF) | `--raw-out`, `--raw-binary-out` | `--wav-out` | AC CSV |
 | --- | --- | --- | --- | --- | --- |
 | DC sweep | a summary, then the table of `.PRINT DC`, then the measures of `.MEASURE DC` | — | yes | — | — |
 | operating point | voltages and currents | yes, replaced by a later transient | yes | — | — |
+| poles and zeros | the DC transfer gain and the requested roots | — | — | — | — |
 | transfer function | the gain, and the input and output resistances | — | — | — | — |
 | sensitivity | DC output and parameter derivatives, or complex AC derivatives per parameter and frequency | — | — | — | — |
 | transient | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures of `.MEASURE TRAN` | yes | yes | yes | — |
