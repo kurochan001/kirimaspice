@@ -134,3 +134,10 @@ Vin in 0 DC 5
     EXPECT_GT(wcase_result.best_value, 2.6);
     EXPECT_LT(wcase_result.best_value, 2.7);
 }
+
+// A variation without its deviation is an error of the line
+TEST(WCase, MissingDeviationIsAnError) {
+    parser::NetlistParser parser;
+    EXPECT_THROW(parser.parse_string("t\nV1 in 0 1\nR1 in 0 1k\n.WCASE DC v(in) MAX VAR=R1.resistance:\n.end\n"),
+                 parser::ParseError);
+}

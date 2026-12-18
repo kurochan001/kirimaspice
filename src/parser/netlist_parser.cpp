@@ -3729,7 +3729,7 @@ static void parse_wcase_directive(const std::vector<std::string>& tokens, ParseS
 
                 // Parse deviation percentage
                 Real deviation_percent;
-                if (dev_str.back() == '%') {
+                if (dev_str.ends_with('%')) {
                     dev_str.pop_back();
                     deviation_percent = parse_value_with_unit(dev_str);
                 } else {
