@@ -58,6 +58,26 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^V\(out\) = (\S+) V$", result.stdout),
                          ["1", "1", "1.33333"])
 
+    def test_comparison_words_of_the_control_language(self):
+        # ngspice-42 selects these branches (run 2026-12-18). Before, a word
+        # was a parse error, and the branch was not taken. A parameter may
+        # have the name of a word.
+        conditions = {"x gt y": True, "x lt y": False, "x ge 3": True, "x le 3": True,
+                      "x eq 3": True, "x ne 3": False, "(x gt 1) and (y gt 1)": True,
+                      "(x gt 9) or (y gt 1)": True, "not (x gt 9)": True, "x GT -1": True}
+        blocks = "".join(f"if {condition}\necho taken {i}\nend\n"
+                         for i, condition in enumerate(conditions))
+        result, _ = self.run_deck(
+            "t\n.param ne=5\nV1 in 0 1\nR1 in 0 1k\n.control\nlet x = 3\nlet y = 2\n" + blocks +
+            "let z = 2*ne\nif z eq 10\necho name\nend\nlet n = 0\nwhile n lt 2\nlet n = n + 1\n"
+            "echo pass\nend\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("error", result.stderr)
+        self.assertEqual([int(i) for i in re.findall(r"ECHO: taken (\d+)", result.stderr)],
+                         [i for i, taken in enumerate(conditions.values()) if taken])
+        self.assertEqual(result.stderr.count("ECHO: name"), 1)
+        self.assertEqual(result.stderr.count("ECHO: pass"), 2)
+
     def test_each_selected_control_op_produces_an_operating_point(self):
         # A 1:2 divider has 1 V at the tap. ngspice-47 emits one plot per
         # selected op, including repeats; an unselected branch emits none.

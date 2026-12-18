@@ -1072,6 +1072,43 @@ struct ControlBindings {
     }
 };
 
+// The expression of let, if, while or dowhile with the comparison words of
+// ngspice's control language (gt, lt, ge, le, eq, ne) written as ExprTk's
+// operators. The words and, or and not are ExprTk's own. A word is an
+// operator only between two operands, so a parameter named ne stays a name.
+static std::string control_comparisons(const std::string& expression) {
+    static const std::map<std::string, std::string_view> kComparisons = {
+        {"GT", ">"}, {"LT", "<"}, {"GE", ">="}, {"LE", "<="}, {"EQ", "=="}, {"NE", "!="}};
+    const auto in_word = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.';
+    };
+    std::string out;
+    char before = '\0';  // the last character that is not a blank
+    for (std::size_t i = 0; i < expression.size();) {
+        if (!in_word(expression[i])) {
+            if (!std::isspace(static_cast<unsigned char>(expression[i]))) before = expression[i];
+            out += expression[i++];
+            continue;
+        }
+        std::size_t end = i;
+        while (end < expression.size() && in_word(expression[end])) ++end;
+        const std::string word = expression.substr(i, end - i);
+        const auto next = expression.find_first_not_of(" \t", end);
+        const bool operand_after = next != std::string::npos &&
+            (in_word(expression[next]) || std::string_view("(+-").find(expression[next]) != std::string_view::npos);
+        const auto comparison = kComparisons.find(util::to_upper_copy(word));
+        if (comparison != kComparisons.end() && (in_word(before) || before == ')') && operand_after) {
+            out += comparison->second;
+            before = comparison->second.back();
+        } else {
+            out += word;
+            before = word.back();
+        }
+        i = end;
+    }
+    return out;
+}
+
 // Preserve the first spelling in the public variable map. ExprTk and
 // the control language treat different cases as the same numeric name.
 static auto find_control_name(auto& values, const std::string& name) {
@@ -1237,7 +1274,8 @@ static size_t execute_commands_range(
                 } else {
                     auto condition = fmt::format("{}", fmt::join(cmd.args, " "));
                     try {
-                        selected = bindings.expand(condition) && evaluator.evaluate(condition) != 0.0;
+                        selected = bindings.expand(condition) &&
+                                   evaluator.evaluate(control_comparisons(condition)) != 0.0;
                         spdlog::info("IF: condition='{}' evaluated to {}", condition, selected);
                     } catch (const std::exception& e) {
                         spdlog::error("IF condition evaluation failed: {}", e.what());
@@ -1289,7 +1327,7 @@ static size_t execute_commands_range(
                     auto expression = fmt::format("{}", fmt::join(cmd.args.begin() + 2, cmd.args.end(), " "));
                     if (!bindings.expand(expression)) break;
                     try {
-                        Real value = evaluator.evaluate(expression);
+                        Real value = evaluator.evaluate(control_comparisons(expression));
                         bindings.assign_scalar(var_name, value);
                         assign_control_value(variables, evaluator, var_name, value);
                         spdlog::info("LET: {} = {} (evaluated: {})", var_name, expression, value);
@@ -1458,7 +1496,8 @@ static size_t execute_commands_range(
                         // DOWHILE enters the body once before evaluating its condition.
                         if (!post_test || iteration > 0) {
                             auto current = condition;
-                            if (!bindings.expand(current) || evaluator.evaluate(current) == 0.0) break;
+                            if (!bindings.expand(current) ||
+                                evaluator.evaluate(control_comparisons(current)) == 0.0) break;
                         }
 
                         spdlog::debug("  {} iteration {}", name, iteration);
