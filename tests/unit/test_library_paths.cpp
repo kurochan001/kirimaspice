@@ -41,3 +41,25 @@ TEST(LibraryPaths, LibraryOfAnIncludedFileIsFoundNextToIt) {
     ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
     EXPECT_NEAR(x[parsed.circuit->get_node_id("a") - 1], 3.0, 1e-9);  // 4 V * 3k / (1k + 3k)
 }
+
+// The section may stand after a tab, as in ngspice-42 (run 2026-12-18), the
+// file may be in quotes and then hold blanks, and a ';' comment ends any of
+// the lines (REFERENCE_MANUAL, Lines). Before, only a space ended the file
+// name, quotes or not, and a comment belonged to the name of the section.
+TEST(LibraryPaths, SectionAfterATabQuotesAndComments) {
+    const auto dir = kirimaspice::test::test_output_path("netlist").parent_path();
+    write(dir / "my models" / "fast models.lib", ".lib tt ; typical\nR2 a 0 3k\n.endl tt ; end\n");
+    write(dir / "my models" / "inc.cir", ".lib 'fast models.lib'\ttt\n");
+    for (const std::string line : {".lib \"my models/fast models.lib\" tt", ".lib 'my models/fast models.lib'\tTT ; here",
+                                   ".include my models/inc.cir"}) {
+        SCOPED_TRACE(line);
+        write(dir / "main.cir", "t\nV1 in 0 4\nR1 in a 1k\n" + line + "\n.end\n");
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_file((dir / "main.cir").string());
+        solvers::DCSolver solver(*parsed.circuit, parsed.config);
+        DenseVector x;
+        SolverStats stats;
+        ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+        EXPECT_NEAR(x[parsed.circuit->get_node_id("a") - 1], 3.0, 1e-9);  // 4 V * 3k / (1k + 3k)
+    }
+}

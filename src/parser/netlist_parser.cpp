@@ -304,6 +304,36 @@ static std::string braces_for_quotes(const std::string& content) {
     return out;
 }
 
+// What a .LIB line gives after its keyword: the file, in quotes or not, and
+// the section after it, separated by blanks or tabs ("" without one). `file`
+// and `size` are the position and length of the file as written, quotes
+// included. A file name in quotes may hold blanks.
+struct LibraryReference {
+    std::string path;
+    std::string section;
+    std::size_t file = 0;
+    std::size_t size = 0;
+};
+static LibraryReference read_library_reference(const std::string& text) {
+    LibraryReference reference;
+    reference.file = std::min(text.find_first_not_of(" \t"), text.size());
+    std::size_t end = reference.file;
+    if (end < text.size() && (text[end] == '"' || text[end] == '\'')) {
+        const std::size_t close = text.find(text[end], end + 1);
+        if (close != std::string::npos) {
+            reference.path = text.substr(end + 1, close - end - 1);
+            end = close + 1;
+        }
+    }
+    if (end == reference.file) {
+        end = std::min(text.find_first_of(" \t", end), text.size());
+        reference.path = text.substr(reference.file, end - reference.file);
+    }
+    reference.size = end - reference.file;
+    reference.section = util::trim_copy(text.substr(end));
+    return reference;
+}
+
 // Preprocess .INCLUDE directives recursively
 // @param content: netlist content (may contain .INCLUDE directives)
 // @param base_path: base directory for resolving relative paths
@@ -327,24 +357,14 @@ static std::string anchor_library_paths(const std::string& content,
             std::transform(keyword.begin(), keyword.end(), keyword.begin(), ::toupper);
             const char after = line[start + 4];
             if (keyword == ".LIB" && (after == ' ' || after == '\t')) {
-                const std::size_t path_start = line.find_first_not_of(" \t", start + 4);
-                if (path_start != std::string::npos) {
-                    std::size_t path_end = line.find_first_of(" \t;", path_start);
-                    if (path_end == std::string::npos) {
-                        path_end = line.size();
-                    }
-                    std::string name = line.substr(path_start, path_end - path_start);
-                    const bool quoted = name.size() >= 2 && (name.front() == '"' || name.front() == '\'') &&
-                                        name.back() == name.front();
-                    if (quoted) {
-                        name = name.substr(1, name.size() - 2);
-                    }
-                    const std::filesystem::path path(name);
-                    std::error_code ec;
-                    if (!name.empty() && !path.is_absolute() &&
-                        std::filesystem::is_regular_file(dir / path, ec)) {
-                        line = line.substr(0, path_start) + (dir / path).string() + line.substr(path_end);
-                    }
+                const std::size_t comment = std::min(line.find(';', start + 4), line.size());
+                const auto library = read_library_reference(line.substr(start + 4, comment - start - 4));
+                const std::filesystem::path path(library.path);
+                std::error_code ec;
+                if (!library.path.empty() && !path.is_absolute() &&
+                    std::filesystem::is_regular_file(dir / path, ec)) {
+                    line.replace(start + 4 + library.file, library.size,
+                                 "\"" + (dir / path).string() + "\"");
                 }
             }
         }
@@ -1636,14 +1656,8 @@ static std::string extract_lib_section(
     bool found_section = false;
 
     while (std::getline(input, line)) {
-        // Trim whitespace
-        std::string trimmed = line;
-        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
-            return !std::isspace(ch);
-        }));
-        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](unsigned char ch) {
-            return !std::isspace(ch);
-        }).base(), trimmed.end());
+        // The line without its comment and the blanks around it
+        const std::string trimmed = util::trim_copy(line.substr(0, line.find(';')));
 
         // Check for .LIB directive
         if (trimmed.size() >= 4) {
@@ -1758,33 +1772,9 @@ static std::string preprocess_lib_sections(
                     throw ParseError("Invalid .LIB syntax: missing filepath", line_number);
                 }
 
-                // Split filepath and section name
-                std::string filepath_str;
-                std::string section_name;
-
-                size_t space_pos = args.find(' ');
-                if (space_pos != std::string::npos) {
-                    // Has section name
-                    filepath_str = args.substr(0, space_pos);
-                    section_name = args.substr(space_pos + 1);
-                    // Trim section name
-                    section_name.erase(section_name.begin(), std::find_if(section_name.begin(), section_name.end(), [](unsigned char ch) {
-                        return !std::isspace(ch);
-                    }));
-                    section_name.erase(std::find_if(section_name.rbegin(), section_name.rend(), [](unsigned char ch) {
-                        return !std::isspace(ch);
-                    }).base(), section_name.end());
-                } else {
-                    // No section name - include entire file
-                    filepath_str = args;
-                }
-
-                // Remove quotes from filepath if present
-                if (filepath_str.size() >= 2 &&
-                    ((filepath_str.front() == '"' && filepath_str.back() == '"') ||
-                     (filepath_str.front() == '\'' && filepath_str.back() == '\''))) {
-                    filepath_str = filepath_str.substr(1, filepath_str.size() - 2);
-                }
+                const auto library = read_library_reference(args);
+                const std::string& filepath_str = library.path;
+                const std::string& section_name = library.section;
 
                 if (filepath_str.empty()) {
                     throw ParseError("Invalid .LIB syntax: empty filepath", line_number);
