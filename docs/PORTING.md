@@ -146,8 +146,11 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
 - [ ] **Parameters of a subcircuit.** Write defaults as `NAME=value` after
   the pins, after the keyword `PARAMS:` or without it. As in ngspice, a subcircuit body
-  sees the global `.PARAM` values, and a `.PARAM` inside a `.SUBCKT` is
-  local to it.
+  sees the global `.PARAM` values, a `.PARAM` inside a `.SUBCKT` is
+  local to it, and defaults, `.PARAM` lines and `.MODEL` cards of the body
+  may use the parameters of the instance. A parameter on the `X` line that
+  the subcircuit does not declare is seen in its body, where ngspice-42
+  keeps the global value of that name (run 2026-12-18).
 - [ ] **`.FUNC` with one to three arguments.** A function is called in
   every expression in braces and in `B` expressions, as in ngspice-45.2.
   One with no argument or with four or more, which ngspice-47 accepts, is

@@ -12,6 +12,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"
@@ -306,4 +308,116 @@ TEST(SubcircuitInstances, UnreadableBodyParamIsAnError) {
     EXPECT_EQ(parse_error("t\nV1 a 0 1\nX1 a 0 s\n.subckt s p q\n.param x=1k y={2*x}\nR1 p q {y}\n"
                           ".ends\n.end\n"),
               "");
+}
+
+namespace {
+
+// The resistances between node n of each instance, X1 on n1 and so on, and
+// ground, from the currents of 1 V sources
+std::vector<Real> resistances(const std::string& definitions, const std::vector<std::string>& instances) {
+    std::string netlist = "t\n" + definitions;
+    for (std::size_t i = 1; i <= instances.size(); ++i) {
+        const std::string n = std::to_string(i);
+        netlist += "V" + n + " n" + n + " 0 1\nX" + n + " n" + n + " " + instances[i - 1] + "\n";
+    }
+    auto parsed = parse(netlist + ".end\n");
+    parsed.circuit->set_simulation_config(&parsed.config);
+    solvers::DCSolver solver(*parsed.circuit, parsed.config);
+    DenseVector solution;
+    SolverStats stats;
+    EXPECT_EQ(solver.solve(solution, stats), ConvergenceStatus::SUCCESS);
+    std::vector<Real> result;
+    for (std::size_t i = 1; i <= instances.size(); ++i) {
+        result.push_back(-1.0 / solver.get_branch_current("V" + std::to_string(i)).value());
+    }
+    return result;
+}
+
+void expect_resistances(const std::string& definitions, const std::vector<std::string>& instances,
+                        const std::vector<Real>& expected) {
+    SCOPED_TRACE(definitions);
+    const auto actual = resistances(definitions, instances);
+    ASSERT_EQ(actual.size(), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_NEAR(actual[i], expected[i], 1e-6 * expected[i]) << instances[i];
+    }
+}
+
+}  // namespace
+
+// A default on the .SUBCKT line may be an expression of the other
+// parameters, before or after it, and takes the instance's values of them
+// (SubcircuitDefinition::substitute_parameters). Before, {2*r} was evaluated
+// once with the global parameters: an error, or 2 kOhm from the global r for
+// every instance. ngspice-42 gives these currents (run 2026-12-18).
+TEST(SubcircuitInstances, DefaultsAreEvaluatedWithTheInstancesParameters) {
+    for (const std::string global : {"", ".param r=1k\n"}) {
+        for (const std::string line : {"r=1k q={2*r}", "q={2*r} r=1k", "params: r=1k q={2*r}"}) {
+            expect_resistances(global + ".subckt s a " + line + "\nR1 a 0 {q}\n.ends\n",
+                               {"s", "s r=5k", "s r=5k q=3k"}, {2e3, 10e3, 3e3});
+        }
+    }
+}
+
+// The .PARAM lines of a body are, as the global ones, in no order: a line
+// before them sees them, each sees the final values of the others, and the
+// last definition of a name counts, whatever global values there are.
+// ngspice-42 gives these currents (run 2026-12-18).
+TEST(SubcircuitInstances, BodyParametersHaveNoOrder) {
+    const std::string global = ".param q=100 h=200 z=1k\n";
+    expect_resistances(global + ".subckt s a\nR1 a 0 {q}\n.param q=2k\n.param q=3k\n.ends\n", {"s"}, {3e3});
+    expect_resistances(global + ".subckt s a\nR1 a 0 {p}\n.param p={2*h}\n.param h=4k\n.ends\n", {"s"}, {8e3});
+    expect_resistances(global + ".subckt s a q={2*z}\nR1 a 0 {q}\nR2 a 0 {z}\n.param z=4k\n.ends\n", {"s"},
+                       {1.0 / (1.0 / 8e3 + 1.0 / 4e3)});
+}
+
+// The X line's value of a parameter comes before a .PARAM line of the body,
+// as in ngspice-42 (7 kOhm, run 2026-12-18)
+TEST(SubcircuitInstances, InstanceValueComesBeforeABodyParam) {
+    expect_resistances(".subckt s a q=1k\n.param q=2k\nR1 a 0 {q}\n.ends\n", {"s", "s q=7k"}, {2e3, 7e3});
+}
+
+// A definition in terms of its own name takes the value from outside itself:
+// the global one (ngspice-42 gives 2 kOhm, run 2026-12-18), the default or
+// the X line's (where ngspice-42 stops with an error)
+TEST(SubcircuitInstances, BodyParamInTermsOfItself) {
+    expect_resistances(".param w=1k\n.subckt s a\n.param w={2*w}\nR1 a 0 {w}\n.ends\n", {"s"}, {2e3});
+    expect_resistances(".subckt s a w=1k\n.param w={2*w}\nR1 a 0 {w}\n.ends\n", {"s", "s w=5k"}, {2e3, 10e3});
+}
+
+// Definitions that wait for each other have no value: an error that names
+// one, not an endless evaluation
+TEST(SubcircuitInstances, CircularBodyParamsAreAnError) {
+    const std::string message =
+        parse_error("t\nV1 a 0 1\nX1 a s\n.subckt s a\n.param p={q} q={p}\nR1 a 0 {p}\n.ends\n.end\n");
+    EXPECT_NE(message.find("Error evaluating .PARAM P in subcircuit 's'"), std::string::npos) << message;
+}
+
+// A .MODEL card in a body may use the parameters of the instance, and each
+// instance has its own card: ngspice-42 gives -1.18720e-04 A and
+// -1.18720e-03 A at 0.6 V for IS = 1e-14 and 1e-13 A (run 2026-12-18).
+// Before, the braces saw the global parameters only.
+TEST(SubcircuitInstances, ModelCardOfABodySeesTheInstancesParameters) {
+    for (const std::string global : {"", ".param js=1e-12\n"}) {
+        const auto op = solve("t\n" + global +
+                              ".subckt s a js=1e-14\nD1 a 0 dm\n.model dm d is={js}\n.ends\n"
+                              ".model dm d is=1e-9\nV1 n1 0 0.6\nV2 n2 0 0.6\nX1 n1 s\nX2 n2 s js=1e-13\n"
+                              "X3 n1 s js=0.5e-14\n.end\n");
+        ASSERT_EQ(op.status, ConvergenceStatus::SUCCESS);
+        for (const auto& [name, is] : {std::pair{"X1.D1", 1e-14}, {"X2.D1", 1e-13}, {"X3.D1", 0.5e-14}}) {
+            EXPECT_DOUBLE_EQ(op.parsed.circuit->get_device(name)->get_parameter("is").value(), is) << name;
+        }
+    }
+}
+
+// Of two cards of a name in one body the first is used, with braces or not,
+// as in ngspice-42 (run 2026-12-18)
+TEST(SubcircuitInstances, FirstModelCardOfABodyIsUsed) {
+    const std::string braces = ".model dm d is={js}\n", plain = ".model dm d is=3e-14\n";
+    for (const auto& [cards, is] : {std::pair{braces + plain, 2e-14}, {plain + braces, 3e-14}}) {
+        const auto op = solve("t\n.subckt s a js=2e-14\n" + cards +
+                              "D1 a 0 dm\n.ends\nV1 n1 0 0.6\nX1 n1 s\n.end\n");
+        ASSERT_EQ(op.status, ConvergenceStatus::SUCCESS);
+        EXPECT_DOUBLE_EQ(op.parsed.circuit->get_device("X1.D1")->get_parameter("is").value(), is);
+    }
 }

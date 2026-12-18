@@ -406,7 +406,8 @@ at that line. An instance parameter overrides the model's.
   temperature model, and their noise sources take the circuit's
   temperature.
 - Model names are compared without regard to case. A `.MODEL` inside a
-  `.SUBCKT` is local to that subcircuit's body, where it hides a model of
+  `.SUBCKT` is local to that subcircuit's body, and its braces see the
+  parameters of each instance. There it hides a model of
   its name from the top level, and is not found outside it; one at the
   top level is seen everywhere. Of two `.MODEL` lines of a name in one
   scope, in any case, the first is used and the second is named in a
@@ -543,7 +544,7 @@ parser stores it, but the program does not use it (the library can).
 | `.PARAM` | `.PARAM <name>=<value> ...` | used; the global lines are read before every other line, as in ngspice-47: an element may use a parameter defined after it, of two definitions of a name the last is used, and an expression takes the other parameters' final values; a definition that cannot be solved is an error |
 | `.FUNC` | `.FUNC <name>(<a>[,<b>[,<c>]]) {<expr>}` | used in every expression in braces and in `B` expressions, wherever the line is; one to three arguments (a function with none or more than three is named in a warning and not defined); the body sees its arguments, ExprTk's constants and `e`, the parameters where it is called (in a subcircuit the instance's) and the other functions, as in ngspice-45.2; an argument hides a parameter of its name; a function that calls itself is an error (more than 100 nested calls) |
 | `.MODEL` | see [Models](#models) | used |
-| `.SUBCKT` / `.ENDS` | `.SUBCKT <name> <pins...> [PARAMS:] [NAME=<default> ...]` | used; no nesting of definitions; `PARAMS:` is optional, on `X` lines too; a `.SUBCKT` without `.ENDS` is an error |
+| `.SUBCKT` / `.ENDS` | `.SUBCKT <name> <pins...> [PARAMS:] [NAME=<default> ...]` | used; no nesting of definitions; `PARAMS:` is optional, on `X` lines too; a `.SUBCKT` without `.ENDS` is an error. A default may be an expression of the other parameters (`q={2*r}`), which each instance evaluates with its own values. The `.PARAM` lines of the body are in no order: the last definition of a name counts, and every line and default sees the final values. A value on the `X` line comes before both, as in ngspice-42 (run 2026-12-18) |
 | `.GLOBAL` | `.GLOBAL <node> ...` | used in subcircuit expansion |
 | `.INCLUDE`, `.INC` | `.INCLUDE <file>` | used; relative to the directory of the file that includes it |
 | `.LIB` / `.ENDL` | `.LIB <file> [<section>]` | used; without a section, the whole file |

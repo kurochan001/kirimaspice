@@ -1840,6 +1840,10 @@ struct ParseState {
     // The .MODEL cards whose name is a type keyword of an element line (NPN,
     // NMOS, NMF, ...), in upper case (read_model_context)
     std::set<std::string> keyword_named_cards;
+    // The .MODEL cards of the current body that each instance reads with its
+    // own parameters (keep_card_for_instances): the names as written, by name
+    // in upper case
+    std::map<std::string, std::string> instance_cards;
     std::set<std::string> warned_directives;  // each named in one warning
     std::set<std::string> warned_card_names;  // "<what>: <name>", each in one warning
     // The parameters that the .FUNC bodies of a B expression see: the
@@ -3882,6 +3886,54 @@ static void parse_func_directive(const std::vector<std::string>& tokens, const s
     spdlog::debug("Parsed .FUNC {}({})", func_name, args);
 }
 
+// The models of the scope that a .MODEL line stands in
+static std::map<std::string, ModelDefinition>& model_scope(ParseState& state) {
+    return state.inside_subcircuit ? state.config->subcircuit_models[state.current_subcircuit->name]
+                                   : state.config->models;
+}
+
+// Whether the scope of a .MODEL line has a card of that name already, which
+// is then used; the line is named in a warning
+static bool warn_if_model_defined(const std::string& model_name, ParseState& state) {
+    const auto warn = [&](const std::string& earlier) {
+        spdlog::warn("Line {}: model {} is defined again{}; the first definition is used",
+                     state.line_number, earlier,
+                     state.inside_subcircuit
+                         ? fmt::format(" in .SUBCKT {}", state.current_subcircuit->name)
+                         : std::string());
+        return true;
+    };
+    for (const auto& [name, earlier] : model_scope(state)) {
+        if (util::equals_icase(name, model_name)) {
+            return warn(earlier.name);
+        }
+    }
+    if (state.inside_subcircuit) {
+        const auto earlier = state.instance_cards.find(util::to_upper_copy(model_name));
+        if (earlier != state.instance_cards.end()) {
+            return warn(earlier->second);
+        }
+    }
+    return false;
+}
+
+// Keeps a .MODEL line of a .SUBCKT body with the body when it holds an
+// expression in braces, which may use the parameters of the instance:
+// SubcircuitDefinition::substitute_parameters evaluates it for each instance,
+// and BodyLineReader reads the card then. False for a card that is the same
+// in every instance.
+static bool keep_card_for_instances(const std::vector<std::string>& tokens, const std::string& line,
+                                    ParseState& state) {
+    if (!state.inside_subcircuit || tokens.size() < 3 || line.find('{') == std::string::npos) {
+        return false;
+    }
+    if (!warn_if_model_defined(tokens[1], state)) {
+        state.instance_cards.emplace(util::to_upper_copy(tokens[1]), tokens[1]);
+        state.current_subcircuit->internal_netlist_lines.push_back(line);
+    }
+    return true;
+}
+
 static void parse_model_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .MODEL directive (Device model definitions)
     // Syntax: .MODEL <model_name> <type>(<param1>=<value1> <param2>=<value2> ...)
@@ -4140,20 +4192,10 @@ static void parse_model_directive(const std::vector<std::string>& tokens, ParseS
     // Model names are compared without regard to case (find_model), and of
     // two definitions of a name in one scope the first is used, as in
     // ngspice-47 (run 2026-11-21); the second is named in a warning.
-    std::map<std::string, ModelDefinition>& scope =
-        state.inside_subcircuit ? state.config->subcircuit_models[state.current_subcircuit->name]
-                                : state.config->models;
-    for (const auto& [name, earlier] : scope) {
-        if (util::equals_icase(name, model_name)) {
-            spdlog::warn("Line {}: model {} is defined again{}; the first definition is used",
-                         state.line_number, earlier.name,
-                         state.inside_subcircuit
-                             ? fmt::format(" in .SUBCKT {}", state.current_subcircuit->name)
-                             : std::string());
-            return;
-        }
+    if (warn_if_model_defined(model_name, state)) {
+        return;
     }
-    scope[model_name] = model;
+    model_scope(state)[model_name] = model;
 
     spdlog::debug("Parsed .MODEL {} {} ({} parameters)",
                  model_name, device_type_str, params.size());
@@ -4175,6 +4217,7 @@ static void parse_subckt_directive(const std::vector<std::string>& tokens, Parse
     std::string subckt_name = tokens[1];
     std::vector<std::string> pins;
     std::map<std::string, Real> params;
+    std::map<std::string, std::string> expressions;
 
     // Parse pins and parameters; the keyword PARAMS: before the parameters
     // is optional, as in ngspice
@@ -4191,11 +4234,23 @@ static void parse_subckt_directive(const std::vector<std::string>& tokens, Parse
             std::string param_name = token.substr(0, eq_pos);
             std::string param_value_str = token.substr(eq_pos + 1);
 
-            const Real param_value = read_element_value(param_value_str, state);
-
             // Convert param name to upper case (SPICE convention)
             std::transform(param_name.begin(), param_name.end(), param_name.begin(), ::toupper);
-            params[param_name] = param_value;
+
+            // An expression may use the other parameters, so that its value
+            // belongs to an instance (SubcircuitDefinition::substitute_parameters).
+            // It has one here only when the global parameters are enough.
+            params.erase(param_name);
+            expressions.erase(param_name);
+            if (param_value_str.starts_with('{') && param_value_str.ends_with('}')) {
+                expressions[param_name] = param_value_str;
+                try {
+                    params[param_name] = read_element_value(param_value_str, state);
+                } catch (const std::runtime_error&) {
+                }
+            } else {
+                params[param_name] = read_element_value(param_value_str, state);
+            }
         } else {
             // Pin name
             pins.push_back(token);
@@ -4205,9 +4260,11 @@ static void parse_subckt_directive(const std::vector<std::string>& tokens, Parse
     // Create subcircuit definition
     circuit::SubcircuitDefinition def(subckt_name, pins, state.line_number);
     def.default_params = params;
+    def.default_expressions = expressions;
 
     state.current_subcircuit = def;
     state.inside_subcircuit = true;
+    state.instance_cards.clear();
 
     spdlog::debug("Started .SUBCKT: name={}, pins={}, params={}",
                  subckt_name, pins.size(), params.size());
@@ -7106,7 +7163,10 @@ void process_line(const std::string& raw_line, ParseState& state) {
         if (directive == ".WCASE") { parse_wcase_directive(tokens, state); return; }
         if (directive == ".OPTIMIZE") { parse_optimize_directive(tokens, state); return; }
         if (directive == ".FUNC") { return; }  // read before every line (read_global_definitions)
-        if (directive == ".MODEL") { parse_model_directive(tokens, state); return; }
+        if (directive == ".MODEL") {
+            if (!keep_card_for_instances(tokens, line, state)) parse_model_directive(tokens, state);
+            return;
+        }
         if (directive == ".SUBCKT") { parse_subckt_directive(tokens, state); return; }
         if (directive == ".ENDS") { parse_ends_directive(tokens, state); return; }
 
@@ -7349,8 +7409,21 @@ public:
             return;
         }
         if (tokens[0][0] == '.') {
+            // A .MODEL line here is a card of this instance, in place of the
+            // one that the instance before it had (keep_card_for_instances).
             // .PARAM lines are the parameters' (substitute_parameters); the
             // other directives of a body are read with the netlist
+            if (util::equals_icase(tokens[0], ".MODEL")) {
+                SimulationConfig& config = own_config(subcircuit_name);
+                std::erase_if(config.models, [&](const auto& entry) {
+                    return util::equals_icase(entry.first, tokens[1]);
+                });
+                ParseState state;
+                state.config = &config;
+                state.evaluator = &evaluator_;
+                state.line_number = line_number;
+                parse_model_directive(tokens, state);
+            }
             return;
         }
         SimulationConfig& config = config_for(subcircuit_name);
@@ -7390,11 +7463,18 @@ private:
     /// global models of their names (SimulationConfig::subcircuit_models)
     SimulationConfig& config_for(const std::string& subcircuit_name) {
         const auto local = config_.subcircuit_models.find(subcircuit_name);
-        if (local == config_.subcircuit_models.end() || local->second.empty()) {
+        if (!scoped_configs_.contains(subcircuit_name) &&
+            (local == config_.subcircuit_models.end() || local->second.empty())) {
             return config_;
         }
+        return own_config(subcircuit_name);
+    }
+
+    /// The configuration of one subcircuit's bodies, apart from the netlist's
+    SimulationConfig& own_config(const std::string& subcircuit_name) {
         auto [it, inserted] = scoped_configs_.try_emplace(subcircuit_name, config_);
-        if (inserted) {
+        const auto local = config_.subcircuit_models.find(subcircuit_name);
+        if (inserted && local != config_.subcircuit_models.end()) {
             for (const auto& [name, model] : local->second) {
                 std::erase_if(it->second.models,
                               [&](const auto& entry) { return util::equals_icase(entry.first, name); });

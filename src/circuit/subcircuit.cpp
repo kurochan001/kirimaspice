@@ -273,26 +273,16 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     const std::map<std::string, Real>& global_params,
     const std::map<std::string, std::string>& functions) const {
 
-    // Scope, from the lowest priority: the global .PARAM values, the defaults
-    // on the .SUBCKT line, the values on the X line. A .PARAM line inside the
-    // body adds or replaces values for the lines after it, in this instance
-    // only. Names are not case-sensitive, as in ExprTk, so each is kept in
-    // upper case: RV and rv are one parameter.
-    std::map<std::string, Real> scope;
-    auto set = [&scope](std::string param_name, Real value) {
+    // Names are not case-sensitive, as in ExprTk, so each is kept in upper
+    // case: RV and rv are one parameter.
+    const auto upper = [](std::string param_name) {
         std::transform(param_name.begin(), param_name.end(), param_name.begin(),
                        [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        scope[param_name] = value;
+        return param_name;
     };
-    for (const auto& [key, value] : global_params) {
-        set(key, value);
-    }
-    for (const auto& [key, value] : default_params) {
-        set(key, value);
-    }
-    for (const auto& [key, value] : instance_params) {
-        set(key, value);
-    }
+    // The parameters as far as they are known: in the end, those that the
+    // lines of the body see
+    std::map<std::string, Real> scope;
 
     // The same constants and .FUNC functions as at the top level, added
     // first as there; the functions' bodies see this instance's parameters
@@ -321,17 +311,122 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
 
     // NAME=value or NAME={expression}, as on a global .PARAM line
     static const std::regex assignment(R"(([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\{[^}]*\}|[^\s{}=]+))");
-    auto is_param_line = [](const std::string& line) {
+    const auto is_directive = [](const std::string& line, std::string_view directive) {
         const auto first = line.find_first_not_of(" \t");
-        if (first == std::string::npos || line.size() - first < 6) {
-            return false;
-        }
-        std::string head = line.substr(first, 6);
-        std::transform(head.begin(), head.end(), head.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        return head == ".PARAM" &&
-               (line.size() == first + 6 || std::isspace(static_cast<unsigned char>(line[first + 6])));
+        return first != std::string::npos && line.size() - first >= directive.size() &&
+               util::equals_icase(line.substr(first, directive.size()), directive) &&
+               (line.size() == first + directive.size() ||
+                std::isspace(static_cast<unsigned char>(line[first + directive.size()])));
     };
+    const auto is_param_line = [&](const std::string& line) { return is_directive(line, ".PARAM"); };
+
+    // The definitions of each name, in order: the default of the .SUBCKT
+    // line, then the .PARAM lines of the body
+    std::map<std::string, std::vector<std::string>> definitions;
+    for (const auto& [key, text] : default_expressions) {
+        definitions[upper(key)].push_back(text);
+    }
+    for (const auto& line : internal_netlist_lines) {
+        if (!is_param_line(line)) {
+            continue;
+        }
+        // Every character after .PARAM belongs to an assignment: what none
+        // takes, such as x={1k without its closing brace, is an error, as on
+        // a global .PARAM line, not dropped
+        std::string rest = line.substr(line.find_first_not_of(" \t") + 6);
+        rest = std::regex_replace(rest, assignment, " ");
+        const auto bad = rest.find_first_not_of(" \t,");
+        if (bad != std::string::npos) {
+            throw std::runtime_error(fmt::format(
+                "Cannot read '{}' of a .PARAM line in subcircuit '{}'", rest.substr(bad), name));
+        }
+        for (auto it = std::sregex_iterator(line.begin(), line.end(), assignment);
+             it != std::sregex_iterator(); ++it) {
+            definitions[upper((*it)[1].str())].push_back((*it)[2].str());
+        }
+    }
+
+    for (const auto& [key, value] : global_params) {
+        scope[upper(key)] = value;
+    }
+    for (const auto& [key, value] : default_params) {
+        if (!default_expressions.contains(key)) {
+            scope[upper(key)] = value;
+        }
+    }
+    for (const auto& [key, value] : instance_params) {
+        scope[upper(key)] = value;
+    }
+
+    // What is left to evaluate of each name: its last definition, after those
+    // it is written in terms of. The X line's value stands for every
+    // definition that does not name itself (ngspice-42 gives a body with
+    // .param q=2k the 7k of q=7k on the X line; run 2026-12-18).
+    struct Pending {
+        std::string name;
+        std::vector<std::string> steps;
+        std::optional<Real> before;  // the name's value that the first step sees
+    };
+    std::vector<Pending> pending;
+    for (const auto& [key, texts] : definitions) {
+        const auto names_itself = [&key = key](const std::string& text) {
+            bool found = false;
+            (void)util::substitute_parameter_names(text, [&](const std::string& word) {
+                found = found || util::equals_icase(word, key);
+                return std::optional<Real>();
+            });
+            return found;
+        };
+        auto first = texts.end();
+        while (first != texts.begin() && names_itself(*std::prev(first))) {
+            --first;
+        }
+        Pending entry{key, {}, std::nullopt};
+        const bool on_instance = std::any_of(instance_params.begin(), instance_params.end(),
+            [&key = key](const auto& given) { return util::equals_icase(given.first, key); });
+        if (first != texts.begin() && !on_instance) {
+            --first;  // a definition of its own starts the name anew
+        } else if (const auto outer = scope.find(key); outer != scope.end()) {
+            entry.before = outer->second;
+        }
+        entry.steps.assign(first, texts.end());
+        if (!entry.steps.empty()) {
+            pending.push_back(std::move(entry));
+        }
+    }
+    // A name that has no value yet is in no scope, so that a definition that
+    // uses it waits for it and does not take a global value of that name
+    for (const auto& entry : pending) {
+        scope.erase(entry.name);
+    }
+    while (!pending.empty()) {
+        std::vector<Pending> waiting;
+        std::string error;
+        for (auto& entry : pending) {
+            auto value = entry.before;
+            try {
+                for (const auto& step : entry.steps) {
+                    const std::string text = util::substitute_parameter_names(step, [&](const std::string& word) {
+                        return util::equals_icase(word, entry.name) ? value : std::nullopt;
+                    });
+                    // A number or an expression, in braces or not, as on a
+                    // global .PARAM line (util::read_parameter_value)
+                    value = util::read_parameter_value(text, evaluate);
+                }
+                scope[entry.name] = *value;
+            } catch (const std::exception& e) {
+                if (error.empty()) {
+                    error = fmt::format("Error evaluating .PARAM {} in subcircuit '{}': {}",
+                                        entry.name, name, e.what());
+                }
+                waiting.push_back(std::move(entry));
+            }
+        }
+        if (waiting.size() == pending.size()) {
+            throw std::runtime_error(error);
+        }
+        pending = std::move(waiting);
+    }
 
     std::vector<SubstitutedLine> substituted_lines;
     substituted_lines.reserve(internal_netlist_lines.size());
@@ -341,32 +436,6 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
 
     for (const auto& line : internal_netlist_lines) {
         if (is_param_line(line)) {
-            // Every character after .PARAM belongs to an assignment: what
-            // none takes, such as x={1k without its closing brace, is an error,
-            // as on a global .PARAM line, not dropped
-            {
-                std::string rest = line.substr(line.find_first_not_of(" \t") + 6);
-                rest = std::regex_replace(rest, assignment, " ");
-                const auto bad = rest.find_first_not_of(" \t,");
-                if (bad != std::string::npos) {
-                    throw std::runtime_error(fmt::format(
-                        "Cannot read '{}' of a .PARAM line in subcircuit '{}'", rest.substr(bad), name));
-                }
-            }
-            for (auto it = std::sregex_iterator(line.begin(), line.end(), assignment);
-                 it != std::sregex_iterator(); ++it) {
-                const std::string param_name = (*it)[1].str();
-                const std::string value_str = (*it)[2].str();
-                try {
-                    // A number or an expression, in braces or not, as on a
-                    // global .PARAM line (util::read_parameter_value)
-                    set(param_name, util::read_parameter_value(value_str, evaluate));
-                } catch (const std::exception& e) {
-                    throw std::runtime_error(fmt::format(
-                        "Error evaluating .PARAM {} in subcircuit '{}': {}",
-                        param_name, name, e.what()));
-                }
-            }
             continue;  // a .PARAM line is not an element
         }
 
@@ -422,6 +491,9 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         substituted_lines.push_back({replaced_line, {}});
     }
 
+    // An element may stand before the card it uses
+    std::stable_partition(substituted_lines.begin(), substituted_lines.end(),
+                          [&](const SubstitutedLine& line) { return is_directive(line.text, ".MODEL"); });
     return substituted_lines;
 }
 

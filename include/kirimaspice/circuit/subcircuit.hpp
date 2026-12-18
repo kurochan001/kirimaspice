@@ -43,6 +43,12 @@ struct SubcircuitDefinition {
     /// default_params = {{"GAIN", 10.0}, {"OFFSET", 0.0}}
     std::map<std::string, Real> default_params;
 
+    /// Defaults written as expressions, as in r=1k q={2*r}: the text with its
+    /// braces, by name in upper case. Each instance evaluates them with its
+    /// own parameters (substitute_parameters); default_params has the value of
+    /// one that the global parameters alone can give.
+    std::map<std::string, std::string> default_expressions;
+
     /// Internal circuit definition (as raw netlist lines)
     /// Stored as lines to allow deferred parsing with parameter substitution
     std::vector<std::string> internal_netlist_lines;
@@ -62,7 +68,7 @@ struct SubcircuitDefinition {
 
     /// Check if subcircuit has a given parameter
     bool has_parameter(const std::string& param_name) const {
-        return default_params.find(param_name) != default_params.end();
+        return default_params.contains(param_name) || default_expressions.contains(param_name);
     }
 
     /// Get parameter value (with default if not found)
@@ -73,9 +79,14 @@ struct SubcircuitDefinition {
 
     /// Substitute parameters in internal netlist lines
     /// Braces see, from the lowest priority, the global .PARAM values, the
-    /// defaults of the .SUBCKT line and the instance values; a .PARAM line
-    /// in the body adds values for the lines after it, in this instance only,
-    /// and is not returned.
+    /// defaults of the .SUBCKT line, the .PARAM lines of the body and the
+    /// instance values. As on the global .PARAM lines, the order of the
+    /// definitions does not matter: each sees the final values of the
+    /// others, the last definition of a name counts, and every line of the
+    /// body sees them all. A definition in terms of its own name, w={2*w},
+    /// takes that name from outside itself: the instance, the definition
+    /// before it or the global value. .PARAM lines are not returned; .MODEL
+    /// lines (those with braces are kept in the body) come first.
     /// Braces may call the .FUNC functions of the netlist.
     /// @param instance_params Parameters from instance (e.g., X1 ... GAIN=20)
     /// @param global_params The global .PARAM values
