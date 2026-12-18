@@ -87,3 +87,29 @@ TEST(DCOperatingPointFallback, ConvergingCircuitIsNotAffected) {
     const Real expected = analytic_gate(5.0, 10.0);
     EXPECT_NEAR(with.v_gate, expected, 1e-3 * std::abs(expected) + 1e-6);
 }
+
+// A Schmitt trigger just past its upper threshold: Newton's method from 0 V
+// wanders, and the default Gmin range (from 1 uS) and source stepping do not
+// help. Gmin stepping by decades from 10 mS, the last aid, finds the state
+// that ngspice-42 finds with its own gmin stepping (run 2026-12-18):
+// V(c2) = 5 V.
+TEST(DCOperatingPointFallback, GminByDecadesIsTheLastAid) {
+    const std::string trigger =
+        "Schmitt trigger\nVCC vcc 0 5\nVin in 0 1.5\nRB in b1 1k\nRC1 vcc c1 10k\nRC2 vcc c2 1k\n"
+        "R1 c1 b2 10k\nR2 b2 0 22k\nRE e 0 220\nQ1 c1 b1 e QN\nQ2 c2 b2 e QN\n"
+        ".model QN NPN IS=1e-14 BF=100\n";
+    auto solve = [](const std::string& netlist, Real& c2) {
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_string(netlist);
+        solvers::DCSolver solver(*parsed.circuit, parsed.config);
+        DenseVector x;
+        SolverStats stats;
+        const auto status = solver.solve(x, stats);
+        if (status == ConvergenceStatus::SUCCESS) c2 = x[parsed.circuit->get_node_id("c2") - 1];
+        return status;
+    };
+    Real c2 = 0.0;
+    EXPECT_NE(solve(trigger + ".options op_fallback=0\n.end\n", c2), ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(solve(trigger + ".end\n", c2), ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(c2, 5.0, 2e-3);
+}

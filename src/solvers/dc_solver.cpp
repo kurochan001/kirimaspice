@@ -558,7 +558,10 @@ ConvergenceStatus DCSolver::solve_by_newton(DenseVector& solution, SolverStats& 
 // When Newton's method alone does not reach the operating point, Gmin
 // stepping and then source stepping are tried without being asked, as a
 // person decided on 2026-12-06 (TODO, Analyses); a circuit that Newton's
-// method solves is not affected. .OPTIONS OP_FALLBACK=0 leaves the failure.
+// method solves is not affected. An iteration that still does not settle
+// gets Gmin stepping by decades from 10 mS: the default GMIN_START of 1 uS
+// hardly loads a circuit of kilohms. .OPTIONS OP_FALLBACK=0 leaves the
+// failure.
 ConvergenceStatus DCSolver::solve_with_fallback(DenseVector& solution, SolverStats& stats,
                                                 ConvergenceStatus failed) {
     const DenseVector failed_solution = solution;
@@ -567,9 +570,14 @@ ConvergenceStatus DCSolver::solve_with_fallback(DenseVector& solution, SolverSta
         const char* name;
         ConvergenceStatus (DCSolver::*solve)(DenseVector&, SolverStats&);
     };
+    std::vector<Aid> aids = {{"Gmin stepping", &DCSolver::solve_with_gmin_stepping},
+                             {"source stepping", &DCSolver::solve_with_source_stepping}};
+    if (failed == ConvergenceStatus::MAX_ITERATIONS) {
+        // No conductance mends a singular matrix once it is removed
+        aids.push_back({"Gmin stepping by decades", &DCSolver::solve_with_gmin_decades});
+    }
     const char* tried = "Newton's method alone";
-    for (const Aid aid : {Aid{"Gmin stepping", &DCSolver::solve_with_gmin_stepping},
-                          Aid{"source stepping", &DCSolver::solve_with_source_stepping}}) {
+    for (const Aid& aid : aids) {
         spdlog::warn("DC: the operating point did not converge by {}; trying {}", tried, aid.name);
         tried = aid.name;
         DenseVector x;
@@ -587,6 +595,21 @@ ConvergenceStatus DCSolver::solve_with_fallback(DenseVector& solution, SolverSta
     solution = failed_solution;
     stats = failed_stats;
     return failed;
+}
+
+ConvergenceStatus DCSolver::solve_with_gmin_decades(DenseVector& solution, SolverStats& stats) {
+    const Real start = config_.dc.gmin_start;
+    const auto steps = config_.dc.gmin_stepping_steps;
+    config_.dc.gmin_start = std::max(start, 1e-2);
+    const Real decades = std::log10(config_.dc.gmin_start / config_.dc.gmin_end);
+    if (std::isfinite(decades) && decades > 0.0) {
+        const auto by_decades = static_cast<std::uint32_t>(std::ceil(decades - 1e-9)) + 1;
+        config_.dc.gmin_stepping_steps = std::max(steps, by_decades);
+    }
+    const auto status = solve_with_gmin_stepping(solution, stats);
+    config_.dc.gmin_start = start;
+    config_.dc.gmin_stepping_steps = steps;
+    return status;
 }
 
 void DCSolver::dump_mna_system_to_files(const DenseVector& x_new) const {

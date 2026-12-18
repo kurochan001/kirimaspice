@@ -967,8 +967,9 @@ The iteration starts from zero at every node, or from the values of `.NODESET`. 
 circuit needs one solve and one more pass to confirm it. With the diode, the junction limit
 holds the first iterations near the knee of the exponential, and the solution is the value that
 the transient run above reaches at 2 ms. When Newton's method alone does not converge, Gmin
-stepping and then source stepping are tried (`.OPTIONS OP_FALLBACK=0` turns that off); the
-other convergence aids run only when `.OPTIONS` asks for them.
+stepping and then source stepping are tried, and last Gmin stepping by decades from 10 mS
+(`.OPTIONS OP_FALLBACK=0` turns that off); the other convergence aids run only when
+`.OPTIONS` asks for them.
 [DC solver](../src/solvers/dc_solver.cpp) · [DC analysis in the architecture](ARCHITECTURE.md#dc-analysis)
 
 ### AC, transfer function and noise

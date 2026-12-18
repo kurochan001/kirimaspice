@@ -550,7 +550,7 @@ flowchart TD
 | `CONTINUATION_STEPS`、`CONTINUATION_START` | 8、0.05 | その段数と最初の値 |
 | `PSEUDO_TRANSIENT` | 0 | 1 で疑似過渡を有効にする |
 | `PSEUDO_DT`、`PSEUDO_STEPS`、`PSEUDO_CAP` | 1e-9、30、1e-12 | その刻み、回数、キャパシタンス |
-| `OP_FALLBACK` | 1 | Newton 法だけで動作点（DC スイープの各点や、過渡解析の前のものも）が求まらないとき、上の設定で Gmin ステッピング、次にソースステッピングを試す。0 で失敗のままにする。`GMIN_STEPPING=1` や `SOURCE_STEPPING=1` は、代わりにその方法だけを使う |
+| `OP_FALLBACK` | 1 | Newton 法だけで動作点（DC スイープの各点や、過渡解析の前のものも）が求まらないとき、上の設定で Gmin ステッピング、次にソースステッピングを試し、それでも反復が落ち着かなければ、最後に 10 mS から 1 桁に 1 段以上で下げる Gmin ステッピングを試す。0 で失敗のままにする。`GMIN_STEPPING=1` や `SOURCE_STEPPING=1` は、代わりにその方法だけを使う |
 | `VOLTAGE_LIMITING` | 1 | 接合電圧の制限。0 で無効 |
 
 「`ADAPTIVE_STEP=1` のときだけ」と書いたオプションは、可変の時間刻みにだけ効きます。指定がなければ、過渡解析は

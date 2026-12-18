@@ -173,10 +173,15 @@ private:
     ConvergenceStatus solve_by_newton(DenseVector& solution, SolverStats& stats);
 
     /// After solve_by_newton failed with `failed`: Gmin stepping, then
-    /// source stepping (SimulationConfig::DC::op_fallback). The solution and
-    /// statistics of the failed solve are kept when both fail.
+    /// source stepping, then Gmin stepping by decades
+    /// (SimulationConfig::DC::op_fallback). The solution and statistics of
+    /// the failed solve are kept when all fail.
     ConvergenceStatus solve_with_fallback(DenseVector& solution, SolverStats& stats,
                                           ConvergenceStatus failed);
+
+    /// Gmin stepping from 10 mS (or GMIN_START when it is larger) to
+    /// GMIN_END with at least one step per decade
+    ConvergenceStatus solve_with_gmin_decades(DenseVector& solution, SolverStats& stats);
 
     /// Set voltage/current source value by name
     /// @param source_name Name of source (e.g., "V1", "I1")
