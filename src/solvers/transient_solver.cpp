@@ -145,7 +145,9 @@ TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep)
             signals.push_back(config_.fourier.signal);
         }
         for (const auto& signal_name : signals) {
-            run_fourier_analysis(result, signal_name);
+            if (!run_fourier_analysis(result, signal_name)) {
+                result.fourier_failed = true;
+            }
         }
     }
 
@@ -182,14 +184,14 @@ TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
     return initialize_simulation(0.0, timestep);
 }
 
-void TransientSolver::run_fourier_analysis(const TransientResult& result,
+bool TransientSolver::run_fourier_analysis(const TransientResult& result,
                                            const std::string& signal_name) const {
     spdlog::info("Performing Fourier analysis on signal: {}", signal_name);
 
     const auto output = waveform_signal(circuit_, signal_name);
     if (!output) {
         spdlog::error("Unknown Fourier signal: {}", signal_name);
-        return;
+        return false;
     }
     std::vector<Real> time, signal;
     time.reserve(result.timepoints.size());
@@ -200,13 +202,14 @@ void TransientSolver::run_fourier_analysis(const TransientResult& result,
     }
 
     if (time.empty()) {
-        spdlog::error("Failed to extract signal data for Fourier analysis");
-        return;
+        spdlog::error("No transient data for Fourier signal: {}", signal_name);
+        return false;
     }
     const FourierResult fourier_result = FourierAnalyzer::analyze(
         time, signal, config_.fourier.fundamental_freq, signal_name,
         config_.fourier.num_harmonics);
     FourierAnalyzer::print_result(fourier_result);
+    return fourier_result.success;
 }
 
 bool TransientSolver::initialize_dc_operating_point(DenseVector& solution) {

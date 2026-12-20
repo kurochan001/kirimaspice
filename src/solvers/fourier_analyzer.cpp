@@ -23,12 +23,12 @@ FourierResult FourierAnalyzer::analyze(const std::vector<Real>& time,
     result.fundamental_freq = fundamental_freq;
 
     if (time.empty() || signal.empty() || time.size() != signal.size()) {
-        spdlog::error("Fourier analysis: invalid input data (empty or size mismatch)");
+        spdlog::error("Fourier analysis of {}: invalid input data (empty or size mismatch)", signal_name);
         return result;
     }
 
     if (!std::isfinite(fundamental_freq) || fundamental_freq <= 0.0) {
-        spdlog::error("Fourier analysis: invalid fundamental frequency: {} Hz", fundamental_freq);
+        spdlog::error("Fourier analysis of {}: invalid fundamental frequency: {} Hz", signal_name, fundamental_freq);
         return result;
     }
 
@@ -37,7 +37,7 @@ FourierResult FourierAnalyzer::analyze(const std::vector<Real>& time,
     for (size_t i = 0; i < time.size(); ++i) {
         if (!std::isfinite(time[i]) || !std::isfinite(signal[i]) ||
             (i > 0 && time[i] <= time[i - 1])) {
-            spdlog::error("Fourier analysis requires finite samples and increasing time");
+            spdlog::error("Fourier analysis of {} requires finite samples and increasing time", signal_name);
             return result;
         }
     }
@@ -50,7 +50,7 @@ FourierResult FourierAnalyzer::analyze(const std::vector<Real>& time,
         t_start = time.front();
     }
     if (t_start < time.front()) {
-        spdlog::error("Fourier analysis: insufficient data (need at least one period)");
+        spdlog::error("Fourier analysis of {}: insufficient data (need at least one period)", signal_name);
         spdlog::error("  Time span: {} s, Period: {} s", time.back() - time.front(), period);
         return result;
     }
@@ -125,7 +125,7 @@ FourierResult FourierAnalyzer::analyze(const std::vector<Real>& time,
 
 void FourierAnalyzer::print_result(const FourierResult& result) {
     if (!result.success) {
-        fmt::print("\nFourier analysis FAILED\n");
+        fmt::print("\nFourier analysis FAILED for {}\n", result.signal);
         return;
     }
 

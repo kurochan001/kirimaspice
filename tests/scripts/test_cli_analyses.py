@@ -121,6 +121,45 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(re.findall(r"(\w+): '(\S+)' is not used", result.stderr),
                          [("S1", "VFB=3"), ("S1", "foo=1"), ("Y1", "VBF=3")])
 
+    def test_four_failure_keeps_the_transient_and_stops_later_analyses(self):
+        # A 1 kHz sine needs 1 ms. The divider still gives 0.5 V at 250 us.
+        result, plots = self.run_deck(
+            "Half period\nV1 in 0 SIN(0 1 1k) AC 1\nR1 in out 1k\nR2 out 0 1k\n"
+            ".temp 27 100\n.tran 1u 0.5m\n.print tran v(out)\n"
+            ".meas tran peak find v(out) at=250u\n.four 1k v(out)\n"
+            ".ac lin 2 1 2\n.print ac vr(out)\n.end\n")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertRegex(result.stderr, r"error: .*v\(out\).*insufficient data")
+        self.assertIn("=== Transient Analysis Results ===", result.stdout)
+        self.assertRegex(result.stdout, r"(?m)^peak = 0\.5$")
+        self.assertEqual(plots, ["Transient Analysis"])
+        self.assertNotIn("Running AC analysis", result.stderr)
+        self.assertNotIn("AC Analysis Results", result.stdout)
+        self.assertNotIn("=== Temperature 100", result.stdout)
+
+    def test_four_checks_all_signals_and_reports_any_failure(self):
+        for signals in ("v(nosuch)", "v(nosuch) v(out)", "v(out) v(nosuch)", "v(out)"):
+            for duration in ("1m", "2m"):
+                with self.subTest(signals=signals, duration=duration):
+                    result, _ = self.run_deck(
+                        "Full periods\nV1 out 0 SIN(0 1 1k)\nR1 out 0 1k\n"
+                        f".tran 1u {duration}\n.four 1k {signals}\n.end\n")
+                    missing = "v(nosuch)" in signals
+                    self.assertEqual(result.returncode, 1 if missing else 0, result.stderr)
+                    if missing:
+                        self.assertIn("Unknown Fourier signal: v(nosuch)", result.stderr)
+                    if "v(out)" in signals:
+                        self.assertIn("Signal: v(out)", result.stdout)
+                        self.assertIn("Total Harmonic", result.stdout)
+
+    def test_failed_measure_alone_is_not_an_analysis_failure(self):
+        result, plots = self.run_deck(
+            "No crossing\nV1 out 0 1\nR1 out 0 1k\n.tran 1u 10u\n"
+            ".meas tran never when v(out)=2\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("never failed", result.stdout)
+        self.assertEqual(plots, ["Transient Analysis"])
+
     def test_four_after_a_transient_of_one_period(self):
         # 60m - 1/50 rounds below 40m. Before, .FOUR then had "insufficient
         # data" for its one period; the fundamental of 1 V is 1 V.

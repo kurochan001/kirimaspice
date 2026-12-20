@@ -674,15 +674,17 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 print_measures("Transient",
                                measure::transient_measures(measures, *circuit, result, measure_names));
 
+                // A failed .FOUR ends the sweep after this transient's outputs.
+                const bool final_plot = last || result.fourier_failed;
                 // WAV uses the complete result. The other formats share one selection.
                 std::optional<solvers::TransientResult> filtered;
-                if (((last && output_file) || raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
-                    filtered.emplace(last && wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
+                if (((final_plot && output_file) || raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+                    filtered.emplace(final_plot && wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
                 }
                 const auto& file_result = filtered ? *filtered : result;
 
                 // Write SSF output if requested
-                if (last && output_file) {
+                if (final_plot && output_file) {
                     spdlog::info("Writing transient results to SSF: {}", *output_file);
                     output::SSFWriter writer(*output_file);
                     writer.write_transient_analysis(file_result, saved.node_names(), saved.branch_names());
@@ -701,11 +703,11 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                     raw_binary_append_mode = true;
                 }
 
-                if (last && wav_output_file) {
+                if (final_plot && wav_output_file) {
                     output::WavWriter wav_writer(*wav_output_file, wav_sample_rate, wav_bits_per_sample);
                     wav_writer.write_transient(node_names, result);
                 }
-                return true;
+                return !file_result.fourier_failed;
             };
             if (!run_waveform_sweeps(config.transient, control_sweeps.tran, config.output.print_tran_signals,
                                      config.measures, edits, edits.tran, run_tran)) return kExitAnalysisFailed;
