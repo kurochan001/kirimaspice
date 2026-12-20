@@ -23,16 +23,33 @@ AI tools generated most of the code. People are
 responsible for the specifications, the tests and the review, under the
 [AI policy](docs/spec/AI_POLICY.md).
 
+![A netlist goes into the program kirimaspice, which parses it, stamps the devices into a matrix and solves with Newton's method and KLU; results go to standard output, raw, AC CSV, SSF and WAV files. Below, a host program drives kirimaspice_c through the C interface, one point at a time.](docs/figures/overview.svg)
+
+There are two ways in. The program `kirimaspice` takes a netlist and writes
+results and files. The shared library `kirimaspice_c` lets another program,
+such as the SystemVerilog simulator kirimasim, advance a transient one
+point at a time.
+
+| You want to | Go to |
+| --- | --- |
+| build it and run a first circuit | [Building](#building), [Running](#running) |
+| check that your elements and analyses are there | [What it handles](#what-it-handles) |
+| choose between it and another simulator | [Compared with other SPICE simulators](#compared-with-other-spice-simulators) |
+| bring a netlist from ngspice | [Moving from ngspice](docs/PORTING.md) |
+| solve a problem with a run | [FAQ](docs/FAQ.md), [Troubleshoot](docs/USER_MANUAL.md#troubleshoot) |
+| know what is wrong or missing | [KNOWN_ISSUES](KNOWN_ISSUES.md) |
+
 ## Status
 
 ![Development checklist by area and the five verified mixed-signal milestones.](docs/figures/development-progress.svg)
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-20 the macOS build with the level-1 MOS bulk diode changes passed all 1,826 CTest tests. The Ubuntu runs below tested the published commit `012036c`, before those changes. The [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/50540500970) ran the live ngspice comparison. The [regular CI](https://github.com/kurochan001/kirimaspice/actions/runs/50290114214) passed the history check and skipped that comparison in each compiler job.
+On 2026-12-20 the macOS build with the level-1 MOS bulk diode changes passed all 1,826 CTest tests. The CI of v0.0.1 includes them; the other Ubuntu runs below tested the published commit `012036c`, before those changes. The [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/50540500970) ran the live ngspice comparison. The [regular CI](https://github.com/kurochan001/kirimaspice/actions/runs/50290114214) passed the history check and skipped that comparison in each compiler job.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| Ubuntu 24.04, GCC or Clang, per job ([v0.0.1](https://github.com/kurochan001/kirimaspice/actions/runs/50571909847)) | 1,826 | 1,825 | 0 | 1 | 0 |
 | macOS 27.2.1 arm64, GCC 16.2.0, ngspice 47 (`012036c` plus MOS1 changes) | 1,826 | 1,826 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC, ngspice 42 (`012036c`) | 1,826 | 1,826 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job (`012036c`) | 1,826 | 1,825 | 0 | 1 | 0 |
@@ -92,10 +109,24 @@ Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP
 
 ## Compared with other SPICE simulators
 
-The table sets kirimaspice beside SPICE simulators that are free to use;
-paid commercial products are left out. The entries for the other programs
-were checked on 2026-12-06 against the sources listed under the table.
-"Not confirmed" marks what was not checked; their documents can settle it.
+The tables set kirimaspice beside SPICE simulators that are free to use;
+paid commercial products are left out. The first table was checked on
+2026-12-06 and the others on 2026-12-20, against the sources listed at the
+end of this section. "Not confirmed" marks what those sources did not
+settle; it does not mean that the program lacks the feature. "Library only"
+marks what kirimaspice has in its C++ library and its tests but the program
+does not run.
+
+| If you need | Look first at | Why |
+| --- | --- | --- |
+| A schematic editor and a waveform window | LTspice, QSPICE | Both are built in; kirimaspice and ngspice read a text netlist |
+| A mature open-source simulator with many device models | ngspice | BSIM3, BSIM4, SOI and HiSIM models, and Verilog-A through OSDI |
+| Very large circuits on a cluster | Xyce | Built for parallel computers with MPI |
+| A SystemVerilog simulator and SPICE on one time axis | kirimaspice with [kirimasim](https://github.com/kurochan001/kirimasim) | The C interface and the bridge were made for it; ngspice and Xyce have their own ways (below) |
+| To follow how a SPICE simulator solves a circuit | kirimaspice | [How the circuit solver works](docs/SOLVER_ALGORITHMS.md) goes from a netlist to one point on a waveform |
+| A result for a design decision today | A simulator you have already verified | kirimaspice is at an early stage: read [KNOWN_ISSUES](KNOWN_ISSUES.md) |
+
+### Project and use
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -112,33 +143,107 @@ were checked on 2026-12-06 against the sources listed under the table.
 | Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
 | Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
 
-<details>
-<summary>Sources (checked 2026-12-06)</summary>
+### Analyses
 
-- kirimaspice: [Status](#status), [platforms in KNOWN_ISSUES](KNOWN_ISSUES.md#platforms), [Mixed-signal simulation](docs/MIXED_SIGNAL.md)
-- ngspice: [Wikipedia: Ngspice](https://en.wikipedia.org/wiki/Ngspice) (release 47, language, systems, `d_cosim`, shared library);
+| | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Operating point | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| DC sweep | Yes, up to 2 nested sources | Yes, also over temperature | Yes | Yes, up to 3 sources | Yes | Yes, up to 2 nested sources | Yes |
+| Transient | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Small-signal AC | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Noise over frequency | Yes | Yes | Yes | Yes | Not confirmed | Yes | Yes |
+| Noise over time | No | `TRNOISE` sources | Not confirmed | Not confirmed | Yes, for linear circuits | Not confirmed | Not confirmed |
+| Transfer function (`.TF`) | Yes | Yes | Not confirmed | Yes | Not confirmed | Yes | Yes |
+| Sensitivity (`.SENS`) | DC and AC | DC and AC | Yes | Not confirmed | Not confirmed | DC and AC | DC |
+| Poles and zeros (`.PZ`) | Yes, up to 4 storage terms | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Not confirmed |
+| Small-signal distortion | Library only | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Yes |
+| Harmonics of a transient | `.FOUR` | `.FOUR` | `.FOUR`, `.FFT` | `.FOUR` | FFT of a waveform | `.FOUR` | `.FOUR` |
+| S-parameters | Library only | `.SP` | `.LIN` | `.NET` (network parameters) | Not confirmed | Not confirmed | Not confirmed |
+| Periodic steady state | No | `.PSS`, experimental | Harmonic balance | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+| Parameter sweep | `.STEP PARAM`, one line | Loop in a `.control` script | `.STEP` | `.STEP` | Yes | Not confirmed | Not confirmed |
+| Temperature sweep | `.TEMP` with a list | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | Yes | Not confirmed | `.TEMP` |
+| Monte Carlo | Library only; from the program, [a loop in Python](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis) | Loop in a `.control` script | `.SAMPLING` | Not confirmed | Yes | Not confirmed | Not confirmed |
+| Measurements | `.MEASURE` | `.MEAS` | `.MEASURE` | `.MEAS` | `.MEAS` | Not confirmed | Not confirmed |
+
+### Device models
+
+| | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| MOSFET | Levels 1 and 3, BSIM3 (simplified), BSIM4 4.8.3 | Levels 1–6 and 9, BSIM3, BSIM4, BSIMSOI, HiSIM2, HiSIM_HV | Most of Spice3's models, the BSIM family, PSP | Not confirmed | Not confirmed | Levels 1–6, with BSIM1 and BSIM2 | Levels 1–3 |
+| FinFET | Simplified square-law model (`LEVEL=12`) | BSIM-CMG through OSDI | BSIM-CMG | Not confirmed | Not confirmed | No | No |
+| Verilog-A models | No | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
+| Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS | VDMOS | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |
+| Bipolar transistor | Gummel–Poon | Gummel–Poon, VBIC, HICUM | Spice3's model, VBIC, HICUM, FBH | Not confirmed | Not confirmed | Gummel–Poon | Yes |
+| JFET and MESFET | Both (`J` level 1, `Z` Statz) | Both | Most of Spice3's models | MESFET; JFET not confirmed | JFET; MESFET not confirmed | Both | JFET |
+| Transmission lines | Lossless `T`, lossy `O` (approximate in a transient) | `T`, `O`, `Y`, coupled `P`, RC line `U` | `T`, `O` | `T`, `O`, RC line `U` | Not confirmed | `T`, `O`, RC line `U` | Yes |
+| Switches | No: [a `B` source](docs/FAQ.md#how-do-i-write-a-switch) | `S`, `W` | Not confirmed | `S`, `W` | Not confirmed | `SW`, `CSW` models | Not confirmed |
+| Behavioral source | `B`, `POLY` of `E`, `F`, `G`, `H` | `B`, `POLY` | Expressions with user functions | Not confirmed | C++ and Verilog blocks | Not confirmed | Not confirmed |
+
+Spice3 and SPICE2 have "No" where the feature is younger than their last
+releases (1993 and 1983).
+
+### Numerical methods
+
+| | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Integration | Backward Euler, trapezoidal, BDF2, BDF3, NDF2, TR-BDF2 | Trapezoidal, Gear up to order 6 | Order limit from 1 to 5; formulas not confirmed | Modified trapezoidal (default), trapezoidal, Gear | Trapezoidal, Gear | Trapezoidal, Gear | Not confirmed |
+| Time step | Fixed by default; from the truncation error with `ADAPTIVE_STEP=1` | Chosen by the program | Not confirmed | Not confirmed | Chosen from the error | Not confirmed | Not confirmed |
+| Linear solver | KLU | Sparse 1.3 (default), KLU | KLU, KSparse, SuperLU, AztecOO, Belos, ShyLU | Its own sparse solver, Normal or Alternate | Not confirmed | Sparse 1.3 | Not confirmed |
+| When Newton's method does not reach the operating point | Gmin stepping, then source stepping, by itself | Gmin stepping, then source stepping, by itself | Gmin and source stepping, MOSFET continuation, pseudo-transient | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+| Parallel work | OpenMP: frequency points of AC, some vector operations | OpenMP in BSIM3, BSIM4 and SOI models; CUSPICE for GPUs | MPI | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+
+No table here compares speed: see [How fast is it?](docs/FAQ.md#how-fast-is-it)
+
+### Input and output
+
+| | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Netlists of other programs | Follows ngspice where dialects differ; others not confirmed | Modes for PSPICE, LTspice and HSPICE | XDM translates HSPICE and PSPICE netlists | Not confirmed | SPICE netlists and other makers' models | SPICE2 | — |
+| Waveform files | SPICE3 raw (ASCII, binary), SSF, WAV; AC as CSV | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
+| Viewing a waveform | No window; the [Python tools](docs/USER_MANUAL.md#use-the-python-tools) plot with matplotlib | Built-in plots | Other programs | Built-in viewer | Built-in viewer | nutmeg | Line-printer plots |
+| Drawing a schematic | No | With KiCad, Qucs-S or XSCHEM | With gEDA or Qucs-S | Built-in editor | Built-in editor | Not confirmed | No |
+| Automation | Python tools; part of `.control` | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |
+
+<details>
+<summary>Sources (first table 2026-12-06, the others 2026-12-20)</summary>
+
+- kirimaspice: [Status](#status), [platforms in KNOWN_ISSUES](KNOWN_ISSUES.md#platforms), [Mixed-signal simulation](docs/MIXED_SIGNAL.md), the [Reference Manual](docs/REFERENCE_MANUAL.md) and [Other analyses in the library](docs/ARCHITECTURE.md#other-analyses-in-the-library)
+- ngspice: [Wikipedia: Ngspice](https://en.wikipedia.org/wiki/Ngspice) (release 47, language, systems, `d_cosim`, shared library, XSCHEM);
   [release files](https://sourceforge.net/projects/ngspice/files/ng-spice-rework/);
   [FAQ](https://ngspice.sourceforge.io/faq.html) (license);
   [Quality](https://ngspice.sourceforge.io/quality.html) (`make check`);
   [ChangeLog in Debian's source package](https://sources.debian.org/src/ngspice/26-1/doc/ChangeLog) (entries from 1999);
-  [Wikipedia: List of free electronics circuit simulators](https://en.wikipedia.org/wiki/List_of_free_electronics_circuit_simulators) (KiCad, Qucs-S)
-- Xyce: [About Xyce](https://xyce.sandia.gov/about-xyce/) (C++, since 1999, MPI, license);
+  [Wikipedia: List of free electronics circuit simulators](https://en.wikipedia.org/wiki/List_of_free_electronics_circuit_simulators) (KiCad, Qucs-S);
+  the [manual](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml), read as version 42 from Ubuntu's `ngspice-doc` package (analyses 1.2 and 15.3, MOSFET levels 11.2, options 15.1, operating point 15.3.5, OpenMP 16.10, compatibility modes 16.14, Verilog-A 13.2), with the contents of the 47+ manual of March 2026
+- Xyce: [About Xyce](https://xyce.sandia.gov/about-xyce/) (C++, since 1999, MPI, license, device models, ADMS, expressions);
   [Downloads](https://xyce.sandia.gov/downloads/) (systems);
-  [News](https://xyce.sandia.gov/news/) (7.10);
+  [News](https://xyce.sandia.gov/news/) (7.10, XDM, HICUM, sampling);
   [Release Notes 7.10](https://www.osti.gov/servlets/purl/2585573) (CMake, Autotools);
+  [Users' Guide 7.9](https://www.osti.gov/servlets/purl/2480112) (analyses 7, continuation 8, linear solvers 11.4, output 9, no graphical interface 2.2);
+  [slides of the 2014 MOS-AK workshop](https://www.osti.gov/servlets/purl/1319760) (BSIM-CMG);
   [GOMACTech 2019 slides](https://www.osti.gov/servlets/purl/1639584) (first open-source release, 6.0 in 2013);
   [Mixed-signal application note](https://xyce.sandia.gov/files/xyce/AppNote-MixedSignal.pdf);
   [release 7.5 files](https://xyce.sandia.gov/?p=1391) (regression suite);
   [GitHub](https://github.com/Xyce/Xyce) (version 3 or later)
 - LTspice: [analog.com/ltspice](https://www.analog.com/ltspice) (versions, systems, schematic and waveform viewer, models);
+  [LTspice commands and shortcuts](https://www.analog.com/en/resources/technical-articles/ltspice-keyboard-shortcuts.html) (analyses, `.STEP`, `.MEAS`, `.NET`, WAV, batch mode, solvers);
+  [SPICE Differentiation](https://www.analog.com/cn/resources/technical-articles/spice-differentiation.html) (integration, sparse solver);
+  [LTspice IV user guide](https://www.ee.columbia.edu/~dvallancourt/LTspiceIV/LTspice_User_Guide.pdf) (VDMOS, MESFET, transmission lines, switches; an older version);
   [Wikipedia: LTspice](https://en.wikipedia.org/wiki/LTspice) (1999, Linear Technology, freeware);
   [An Introduction to Using Logic Gates in LTspice](https://www.allaboutcircuits.com/technical-articles/an-introduction-to-using-logic-gates-in-ltspice/)
 - QSPICE: [Qorvo: QSPICE](https://qorvo.com/design-hub/design-tools/interactive/qspice) (free for commercial use, systems);
   [Qorvo press release, 2023-07-25](https://www.qorvo.com/about/news-events/news-releases/2023/qorvo-qspice-revolutionizes-circuit-simulation-for-power-and-analog-designers);
   [Qorvo news, 2025](https://www.qorvo.com/newsroom/news/2025/qorvo-adds-modeling-capabilities-to-award-winning-qspice-circuit-simulation-software);
+  [QSPICE: A Mission to Get SPICE Right](https://www.powersystemsdesign.com/articles/qspice-a-mission-to-get-spice-right/22/22315) (integration, Monte Carlo, FFT, noise over time, SiC and GaN, command line);
+  [Electronics For You, 2026-07-21](https://www.electronicsforu.com/technology-trends/qorvo-qspice-a-guide-to-circuit-simulation) (analyses, JFET, Python);
+  [Qorvo on the time step](https://www.qorvo.com/design-hub/technical-articles/spicier-spice-free-fast-circuit-simulation-for-mixed-analog-and-digital);
+  [Qorvo's forum](https://forum.qorvo.com/c/qspice/9) (`.MEAS`);
   [Hackster.io](https://www.hackster.io/news/qorvo-s-qspice-is-a-free-next-generation-mixed-mode-spice-simulation-tool-bd3222ea0e77) (schematic editor, plots);
   [Hackaday](https://hackaday.com/2023/08/25/qspice-picks-up-where-ltspice-left-us) (Verilog and C++)
-- Spice3 and SPICE2: [Wikipedia: SPICE](https://en.wikipedia.org/wiki/SPICE)
+- Spice3 and SPICE2: [Wikipedia: SPICE](https://en.wikipedia.org/wiki/SPICE);
+  [Spice3f user's manual](https://www.ee.iitm.ac.in/~ravia/ee540/spice3.manual.pdf) (read up to section 4.4.3);
+  [SPICE3 implementation guide, UCB/ERL M89/44](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1989/ERL-89-46.pdf) (SPICE2 input);
+  [SPICE version 2G user's guide](https://www.eecg.utoronto.ca/~ali/spice/part1.html) (analyses and devices). The Sparse 1.3 solver of Spice3 is named in ngspice's manual, 1.1.2
 
 </details>
 
@@ -206,7 +311,7 @@ you want to do.
 - [Mixed-signal simulation](docs/MIXED_SIGNAL.md): connecting SystemVerilog signals in kirimasim to SPICE nodes, with the M1–M5 results
 - [Moving from ngspice](docs/PORTING.md): what is the same, and a checklist for a netlist
 - [Glossary](docs/GLOSSARY.md): the terms the documents use
-- [FAQ](docs/FAQ.md): common questions, from running a netlist to contributing
+- [FAQ](docs/FAQ.md): common questions, from building and running a netlist to co-simulation and contributing, with a table of short answers
 - [KNOWN_ISSUES.md](KNOWN_ISSUES.md): known problems
 - [Architecture](docs/ARCHITECTURE.md): the parts of the library and the path of a netlist through them
 - [Development](docs/DEVELOPMENT.md): building for development, the tests, the checks before a push, CI
