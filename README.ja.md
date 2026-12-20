@@ -14,7 +14,7 @@
 kirimaspice は、開発初期のオープンソースの SPICE 回路シミュレータで、SystemVerilog シミュレータ
 [kirimasim](https://github.com/kurochan001/kirimasim) の姉妹プロジェクトです。SPICE のネットリストを読み、
 動作点、DC スイープ、過渡、AC、ノイズ、伝達関数、感度の解析を行い、結果を SPICE3 の raw ファイル、CSV、SSF、WAV で書き出します。
-[v0.0.0](CHANGELOG.ja.md) はソースからビルドして試すための初回技術評価版です。
+[v0.0.1](CHANGELOG.ja.md) は初の正式リリースです。Linux または macOS でソースからビルドできます。
 設計判断に結果を使う前に、[既知の問題](KNOWN_ISSUES.ja.md)を確認してください。
 
 コードの大部分は AI のツールが生成しています。仕様、テスト、レビューには、
@@ -90,7 +90,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 開発元 | The kirimaspice Authors | ngspice の開発者 | Sandia National Laboratories | Analog Devices（当初は Linear Technology） | Qorvo | UC Berkeley | UC Berkeley |
 | 開始 | 2026 年 | 1999 年 | 1999 年。オープンソースは 6.0（2013 年）から | 1999 年 | 2023 年 | 1989 年 | 1975 年 |
-| 最新のリリース | [v0.0.0 技術評価版](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.0) | 47（2026 年 8 月） | 7.10（2025 年） | 26.1.1（Windows x64）、26.0.2（macOS） | 未確認 | 3f5（1993 年） | 2G6（1983 年） |
+| 最新のリリース | [v0.0.1](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.1) | 47（2026 年 8 月） | 7.10（2025 年） | 26.1.1（Windows x64）、26.0.2（macOS） | 未確認 | 3f5（1993 年） | 2G6（1983 年） |
 | 開発 | 継続中（初期段階） | 継続中 | 継続中 | 継続中 | 継続中 | 3f5 の後のリリースはない | 終了。2G6 が FORTRAN 版の最後 |
 | 言語 | C++23 | C | C++ | 未確認 | 未確認 | C | FORTRAN |
 | ライセンス | Apache-2.0 WITH LLVM-exception | 修正 BSD（一部のファイルは異なる） | GPL-3.0-or-later | フリーウェア（ソース非公開） | フリーウェア（ソース非公開）。商用利用も無料 | BSD（現在） | パブリックドメイン |

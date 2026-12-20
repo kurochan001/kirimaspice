@@ -2,7 +2,11 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
-## Unreleased
+## v0.0.1 — 2026-12-20
+
+This is the first regular release. Follow the [build instructions](README.md#building) for Linux or macOS. APIs, netlist syntax and output formats may still change during 0.x development.
+
+Changes since the v0.0.0 technical preview include the following.
 
 - Level-1 NMOS and PMOS now include bulk–drain and bulk–source diode currents in DC and transient analysis and their conductances in AC and pole-zero analysis. This was verified locally on 2026-12-20.
 - DC sweeps start each point from the previous solution, preserving hysteresis. Difficult operating points get a further Gmin stepping attempt by decades.

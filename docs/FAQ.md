@@ -19,7 +19,7 @@ kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 
 ### Can I use kirimaspice on my circuits now?
 
-[v0.0.0](../CHANGELOG.md) is the first technical preview. Start with a small
+[v0.0.1](../CHANGELOG.md) is the first regular release. Start with a small
 circuit whose result you can check analytically. The program runs the [operating point](GLOSSARY.md#operating-point),
 [DC sweep](GLOSSARY.md#dc-sweep), [transient](GLOSSARY.md#transient),
 [AC](GLOSSARY.md#ac-analysis), [transfer function](GLOSSARY.md#transfer-function),
@@ -34,7 +34,7 @@ parameters the parser reads; read
 ### What should I record when a result needs reproducing?
 
 The version (`kirimaspice --version`, or the first line the program logs,
-`kirimaspice: info: kirimaspice v0.0.0 - SPICE circuit simulator`), the
+`kirimaspice: info: kirimaspice v0.0.1 - SPICE circuit simulator`), the
 commit you built, the netlist, the command line, your operating system,
 compiler and SuiteSparse version.
 

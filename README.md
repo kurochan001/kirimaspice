@@ -15,8 +15,8 @@ kirimaspice is an open-source SPICE circuit simulator in early development,
 and a sister project of [kirimasim](https://github.com/kurochan001/kirimasim),
 the SystemVerilog simulator. It reads a SPICE netlist, runs operating-point,
 DC-sweep, transient, AC, noise, transfer-function and sensitivity analyses,
-and writes the results as SPICE3 raw files, CSV, SSF or WAV. [v0.0.0](CHANGELOG.md)
-is the first technical preview, intended for evaluation from source.
+and writes the results as SPICE3 raw files, CSV, SSF or WAV. [v0.0.1](CHANGELOG.md)
+is the first regular release. Build it from source on Linux or macOS.
 Check the [known limitations](KNOWN_ISSUES.md) before using a result for a design decision.
 
 AI tools generated most of the code. People are
@@ -101,7 +101,7 @@ were checked on 2026-12-06 against the sources listed under the table.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Developer | The kirimaspice Authors | ngspice contributors | Sandia National Laboratories | Analog Devices (first Linear Technology) | Qorvo | UC Berkeley | UC Berkeley |
 | Since | 2026 | 1999 | 1999; open source since 6.0 (2013) | 1999 | 2023 | 1989 | 1975 |
-| Latest release | [v0.0.0 technical preview](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.0) | 47 (August 2026) | 7.10 (2025) | 26.1.1 (Windows x64), 26.0.2 (macOS) | Not confirmed | 3f5 (1993) | 2G6 (1983) |
+| Latest release | [v0.0.1](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.1) | 47 (August 2026) | 7.10 (2025) | 26.1.1 (Windows x64), 26.0.2 (macOS) | Not confirmed | 3f5 (1993) | 2G6 (1983) |
 | Development | Active, early stage | Active | Active | Active | Active | No release after 3f5 | Ended; 2G6 was the last FORTRAN version |
 | Language | C++23 | C | C++ | Not confirmed | Not confirmed | C | FORTRAN |
 | License | Apache-2.0 WITH LLVM-exception | Modified BSD; some files differ | GPL-3.0-or-later | Freeware, closed source | Freeware, closed source; free for commercial use | BSD (today) | Public domain |

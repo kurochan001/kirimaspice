@@ -17,7 +17,7 @@
 
 ### 自分の回路で kirimaspice を使えますか？
 
-[v0.0.0](../CHANGELOG.ja.md) は初回技術評価版です。まず解析解が分かる小さな回路で結果を照合してください。
+[v0.0.1](../CHANGELOG.ja.md) は初の正式リリースです。まず解析解が分かる小さな回路で結果を照合してください。
 プログラムは、ネットリストの
 [動作点](GLOSSARY.ja.md#operating-point)、[DC スイープ](GLOSSARY.ja.md#dc-sweep)、
 [過渡解析](GLOSSARY.ja.md#transient)、[AC 解析](GLOSSARY.ja.md#ac-analysis)、
@@ -31,7 +31,7 @@
 ### 結果を再現できるように、何を残せばよいですか？
 
 版（`kirimaspice --version`、またはプログラムが最初にログに出す行
-`kirimaspice: info: kirimaspice v0.0.0 - SPICE circuit simulator`）、ビルドしたコミット、ネットリスト、
+`kirimaspice: info: kirimaspice v0.0.1 - SPICE circuit simulator`）、ビルドしたコミット、ネットリスト、
 コマンドライン、OS、コンパイラと SuiteSparse の版です。
 
 ### ログの行はどこに出ますか？
