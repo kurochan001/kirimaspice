@@ -12,6 +12,7 @@
 #include <spdlog/spdlog.h>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <algorithm>
 
@@ -114,6 +115,7 @@ public:
         stamp_channel(mna.G, ch);
         if (ch.from >= 0) mna.b[ch.from] -= ch.i_eq;
         if (ch.to >= 0) mna.b[ch.to] += ch.i_eq;
+        stamp_gate_junctions(mna.G, node_voltages, &mna.b);
 
         spdlog::trace("MESFET_{} {}: DC stamp: Id={:.3f}mA, dI/dVd={:.6f}S, dI/dVg={:.6f}S, dI/dVs={:.6f}S",
                       polarity_char(), this->name(), ch.id * 1000, ch.dd, ch.dg, ch.ds);
@@ -174,6 +176,7 @@ public:
     void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
         const Channel ch = channel_at(bias);
         stamp_channel(matrix, ch);
+        stamp_gate_junctions(matrix, bias, nullptr);
         const auto [cgs, cgd, cds] = terminal_capacitances();
         stamp_c(nodes_[1], nodes_[2], cgs);
         stamp_c(nodes_[1], nodes_[0], cgd);
@@ -300,6 +303,7 @@ public:
         // The step limiting starts from 0 V again, as for a new device
         ctrl_last_eval_ = ds_last_eval_ = 0.0;
         ctrl_last_eval_saved_ = ds_last_eval_saved_ = 0.0;
+        junction_bias_ = saved_junction_bias_ = {};
         limited_in_last_stamp_ = false;
         spdlog::trace("MESFET_{} {}: State reset", polarity_char(), this->name());
     }
@@ -310,6 +314,7 @@ public:
     Checkpoint checkpoint() override { return checkpoint_fields(*this); }
 
     void save_state() override {
+        saved_junction_bias_ = junction_bias_;
         ctrl_last_eval_saved_ = ctrl_last_eval_;
         ds_last_eval_saved_ = ds_last_eval_;
         saved_.v_gs = v_gs_prev_;
@@ -328,6 +333,7 @@ public:
     }
 
     void restore_state() override {
+        junction_bias_ = saved_junction_bias_;
         ctrl_last_eval_ = ctrl_last_eval_saved_;
         ds_last_eval_ = ds_last_eval_saved_;
         v_gs_prev_ = saved_.v_gs;
@@ -481,9 +487,19 @@ public:
         const Real scale = area * copies;
         if (!(area >= 0.0 && copies >= 0.0 && std::isfinite(scale)))
             throw std::invalid_argument("MESFET AREA and M must be nonnegative with a finite product");
+        if (!std::isfinite(saturation_current_ * scale))
+            throw std::invalid_argument("MESFET scaled IS must be finite");
         area_copies_ = scale;
         copies_ = copies;
     }
+
+    void set_gate_saturation_current(Real saturation_current) {
+        if (!(saturation_current >= 0.0) || !std::isfinite(saturation_current * area_copies_))
+            throw std::invalid_argument("Statz MESFET IS must be finite and nonnegative");
+        saturation_current_ = saturation_current;
+    }
+
+    void set_junction_gmin(Real conductance) { junction_gmin_ = conductance; }
 
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
 
@@ -498,6 +514,56 @@ private:
 
     std::array<Real, 3> terminal_capacitances() const {
         return {area_copies_ * cgs_, area_copies_ * cgd_, area_copies_ * cds_};
+    }
+
+    // Statz uses the thermal voltage at 27 C for both Schottky junctions.
+    // Below -3 VT the inverse-cubic tail joins the exponential with the
+    // same current and slope. GMIN is one shunt per parallel copy.
+    template<class Matrix>
+    void stamp_gate_junctions(Matrix& matrix, const DenseVector& bias, DenseVector* rhs) const {
+        if (model_ != MESFETModel::STATZ) return;
+        const Real vt = core::compute_thermal_voltage(core::kSpiceReferenceTemperature);
+        const Real sat = saturation_current_ * area_copies_;
+        const Real shunt = junction_gmin_ * copies_;
+        const Real vg = core::safe_get_node_voltage(bias, gate());
+        const int gate_row = static_cast<int>(gate()) - 1;
+        const std::array<NodeId, 2> contacts{drain(), source()};
+        for (std::size_t i = 0; i < contacts.size(); ++i) {
+            if (contacts[i] == gate()) continue;
+            const int row = static_cast<int>(contacts[i]) - 1;
+            Real v = polarity_sign * (vg - core::safe_get_node_voltage(bias, contacts[i]));
+            // The high-forward continuation is linear. Once there, the
+            // full step within that segment has the same Norton stamp.
+            const Real linear_limit = vt * core::EXP_OVERFLOW_LIMIT;
+            if (rhs) {
+                if (enable_voltage_limiting_ && sat > 0.0 &&
+                    (v < linear_limit || junction_bias_[i] < linear_limit)) {
+                    const Real vcrit = core::compute_vcrit(vt, sat / copies_);
+                    const Real limited = core::limit_junction_step(v, junction_bias_[i], vt, vcrit);
+                    limited_in_last_stamp_ |= limited != v;
+                    v = limited;
+                }
+                junction_bias_[i] = v;
+            }
+
+            const Real x = v / vt;
+            Real current, slope;
+            if (x < -3.0) {
+                const Real ratio = -3.0 / (std::numbers::e * x);
+                const Real tail = ratio * ratio * ratio;
+                current = sat * (tail - 1.0);
+                slope = -3.0 * sat * tail / v;
+            } else {
+                current = core::safe_exp_junction(v, vt, sat);
+                slope = core::safe_exp_conductance(v, vt, sat / vt, 0.0);
+            }
+            device_utils::stamp_conductance_ds(matrix, gate_row, row, slope + shunt);
+            if (rhs) {
+                const Real offset = polarity_sign * (current - slope * v);
+                if (gate_row >= 0) (*rhs)[gate_row] -= offset;
+                if (row >= 0) (*rhs)[row] += offset;
+            }
+        }
     }
 
     // The channel current I = id(v_ctrl, v_ds), from the row `from` to the
@@ -660,6 +726,9 @@ private:
     Real cgs_, cgd_, cds_;
     Real kf_, af_, ef_;
     Real area_copies_ = 1.0, copies_ = 1.0;
+    Real saturation_current_ = kDefaultMesfetIs, junction_gmin_ = core::GMIN_DEFAULT;
+    mutable std::array<Real, 2> junction_bias_{};
+    std::array<Real, 2> saved_junction_bias_{};
     Real tnom_;
     Real temperature_;  // the circuit's, for the noise sources [K]
 

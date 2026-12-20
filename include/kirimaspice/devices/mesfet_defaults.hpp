@@ -15,6 +15,7 @@ namespace kirimaspice::devices {
 /// parameter"), so its default here is 0 too. The parser,
 /// CircuitGraph::add_mesfet_n and _p and the constructor of MESFET take them
 /// from here.
+inline constexpr Real kDefaultMesfetIs = 1e-14;
 inline constexpr Real kDefaultMesfetBeta = 0.0025;
 inline constexpr Real kDefaultMesfetLambda = 0.0;
 inline constexpr Real kDefaultMesfetCgs = 0.0;

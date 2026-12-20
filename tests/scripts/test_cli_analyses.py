@@ -1366,6 +1366,45 @@ class CliAnalyses(unittest.TestCase):
                 for actual, reference in zip(values, expected, strict=True):
                     self.assertAlmostEqual(actual, reference, delta=abs(reference) * 1e-5)
 
+    def test_statz_mesfet_gate_junctions(self):
+        # ngspice-47, gate excited at 1 Hz. Suppress channel transport to
+        # measure the two Schottky branches independently in DC and AC.
+        for sign, vgs, vgd, area, mult, temp, tnom, card, gmin, refs in (
+                (1, .33, .49, 2.3, 2, 75, 27, "IS=2.1e-12", 3e-10,
+                 (-.00163454498083, .00163118769063, 3.357290197e-6, .06306563525, .0001297942450)),
+                (-1, -.43, -1.1, .4, .5, -20, 42, "", 3e-10,
+                 (-2.295039994e-10, 1.650020000e-10, 6.450199941e-11, 1.500000001e-10, 1.500000041e-10)),
+                (1, -.08, -.055, 2.3, .5, 27, 27, "IS=2.1e-12", 1e-15,
+                 (4.432336087e-12, -2.127009761e-12, -2.305326326e-12, 1.113595962e-11, 4.114762791e-12)),
+                (-1, .013, -.025, .4, 2, 75, 27, "IS=2.1e-12", 1e-15,
+                 (5.612407705e-14, 1.040996071e-12, -1.097120148e-12, 2.470936439e-11, 1.073711498e-10))):
+            with self.subTest(sign=sign, temperature=temp, area=area):
+                kind = "NMF" if sign > 0 else "PMF"
+                result, _ = self.run_deck(
+                    f"Statz gate current\nVg g 0 0 AC 1\nVd d 0 {-sign*vgd}\nVs s 0 {-sign*vgs}\n"
+                    f"Z1 d g s ch AREA={area} M={mult}\n.model ch {kind} LEVEL=1 BETA=1e-25 {card}\n"
+                    f".options temp={temp} tnom={tnom} gmin={gmin} reltol=1e-9 abstol=1e-18\n"
+                    ".dc Vg 0 0 1\n.print dc i(Vg) i(Vd) i(Vs)\n.ac lin 1 1 1\n.print ac ir(Vd) ir(Vs)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = [list(map(float, line.split())) for line in result.stdout.splitlines()
+                        if re.match(r"^[\d.eE+-]+\t", line)]
+                for actual, expected in zip(rows[0][1:] + rows[1][1:], refs, strict=True):
+                    self.assertAlmostEqual(actual, expected, delta=abs(expected) * 3e-5)
+
+    def test_statz_gate_in_loaded_transient(self):
+        # ngspice-47 and an independent pair of Schottky branches, 1 ps maximum step.
+        result, _ = self.run_deck(
+            "Loaded Statz gate\nVin vin 0 PULSE(-.19 .72 50p 110p 110p 240p 1n)\nRgate vin g 1300\n"
+            "Cg g 0 72f\nVd bias 0 .26\nRd bias d 980\nCd d 0 62f\nVs s 0 .035\n"
+            "Z1 d g s ch AREA=2.3 M=2\n.model ch NMF BETA=1e-25 IS=2.1e-12\n"
+            ".options method=trap temp=75 gmin=3e-10 reltol=1e-8 abstol=1e-15\n.tran 1p 930p 0 1p\n"
+            ".meas tran peak find v(g) at=376p\n.meas tran fall find v(g) at=490p\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for label, expected in (("peak", .469726), ("fall", .317318)):
+            match = re.search(rf"^{label}\s*=\s*(\S+)", result.stdout, re.M)
+            self.assertIsNotNone(match)
+            self.assertAlmostEqual(float(match[1]), expected, delta=1e-4)
+
     def test_mesfet_pole_zero_tracks_bias_and_terminal_orientation(self):
         # ngspice-47 pole, zero and low-frequency AC gain with an external
         # 10 pF feedback capacitor and 1 nF load. Swapping drain and source

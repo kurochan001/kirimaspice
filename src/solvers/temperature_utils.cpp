@@ -118,10 +118,16 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
                 if (auto* m = dynamic_cast<devices::MOSFET_Level3_P*>(device.get())) m->set_temperature(temp_K);
                 break;
             case DeviceType::MESFET_N:
-                if (auto* m = dynamic_cast<devices::MESFET_N*>(device.get())) m->set_temperature(temp_K);
+                if (auto* m = dynamic_cast<devices::MESFET_N*>(device.get())) {
+                    m->set_temperature(temp_K);
+                    if (junction_gmin) m->set_junction_gmin(std::max(*junction_gmin, 0.0));
+                }
                 break;
             case DeviceType::MESFET_P:
-                if (auto* m = dynamic_cast<devices::MESFET_P*>(device.get())) m->set_temperature(temp_K);
+                if (auto* m = dynamic_cast<devices::MESFET_P*>(device.get())) {
+                    m->set_temperature(temp_K);
+                    if (junction_gmin) m->set_junction_gmin(std::max(*junction_gmin, 0.0));
+                }
                 break;
             case DeviceType::SCR_N:
                 if (auto* s = dynamic_cast<devices::SCR_N*>(device.get())) s->set_temperature(temp_K);

@@ -5383,6 +5383,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
     Real alpha = 2.0;        // Saturation voltage parameter [1/V] (Curtice)
     Real b = 0.3;            // Doping tail parameter (Statz)
     Real vp = 3.0;           // Pinch-off voltage [V] (Statz)
+    Real is = devices::kDefaultMesfetIs;
     Real cgs = devices::kDefaultMesfetCgs;
     Real cgd = devices::kDefaultMesfetCgd;
     Real cds = devices::kDefaultMesfetCds;
@@ -5441,6 +5442,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                 if (model_def.params.count("lambda")) lambda = model_def.params.at("lambda");
                 if (model_def.params.count("alpha")) alpha = model_def.params.at("alpha");
                 if (model_def.params.count("b")) b = model_def.params.at("b");
+                if (model_def.params.count("is")) is = model_def.params.at("is");
                 if (model_def.params.count("cgs")) cgs = model_def.params.at("cgs");
                 if (model_def.params.count("cgd")) cgd = model_def.params.at("cgd");
                 if (model_def.params.count("cds")) cds = model_def.params.at("cds");
@@ -5453,7 +5455,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                 std::vector<std::string> unused;
                 for (const auto& [key, value] : model_def.params) {
                     static const std::set<std::string> kMesfet = {
-                        "level", "beta", "vto", "lambda", "alpha", "b", "cgs", "cgd",
+                        "level", "beta", "vto", "lambda", "alpha", "b", "is", "cgs", "cgd",
                         "cds", "rd", "rs", "kf", "af", "ef", "tnom"};
                     if (!kMesfet.count(key)) unused.push_back(key);
                 }
@@ -5551,13 +5553,15 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
         auto fet = std::static_pointer_cast<devices::MESFET_P>(state.circuit->get_device(dev_name));
         if (p_model_threshold) fet->set_model_threshold(vto);
         fet->set_instance_scale(area, copies);
+        fet->set_gate_saturation_current(is);
         spdlog::debug("Added MESFET_P: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
                      dev_name, drain, gate, source, model_str, beta, vto, lambda);
     } else {
         state.circuit->add_mesfet_n(dev_name, channel_drain, gate, channel_source, model, beta, vto, lambda, alpha, b, vp,
                                     cgs, cgd, cds, kf, af, ef, tnom);
-        std::static_pointer_cast<devices::MESFET_N>(state.circuit->get_device(dev_name))
-            ->set_instance_scale(area, copies);
+        auto fet = std::static_pointer_cast<devices::MESFET_N>(state.circuit->get_device(dev_name));
+        fet->set_instance_scale(area, copies);
+        fet->set_gate_saturation_current(is);
         spdlog::debug("Added MESFET_N: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
                      dev_name, drain, gate, source, model_str, beta, vto, lambda);
     }
