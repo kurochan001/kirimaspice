@@ -2,6 +2,13 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
+## Unreleased
+
+- Level-1 NMOS and PMOS now include bulk–drain and bulk–source diode currents in DC and transient analysis and their conductances in AC and pole-zero analysis. This was verified locally on 2026-12-20.
+- DC sweeps start each point from the previous solution, preserving hysteresis. Difficult operating points get a further Gmin stepping attempt by decades.
+- Each subcircuit instance evaluates its own parameter defaults, `.PARAM` lines and `.MODEL` cards. An incomplete output file write produces exit code 2.
+- A linear `.STEP` includes its endpoint, and `.FOUR` accepts a transient spanning exactly one period.
+
 ## v0.0.0 — First Technical Preview
 
 This source preview is for trying small circuits, checking numerical results and
@@ -45,17 +52,10 @@ with results you can check by hand.
   integrates both JFET gate junction charges.
 - BSIM4 adds source and drain junction currents, terminal charge models,
   thermal and flicker noise, and `MOBMOD=5`.
-- Each point of a `.DC` sweep starts from the solution of the point before
-  it, so that a sweep up and a sweep down show the hysteresis of a circuit.
-  Operating points that fail with the other aids get Gmin stepping by decades.
-- Subcircuit defaults, `.PARAM` lines and `.MODEL` cards of a body are
-  evaluated with the parameters of each instance. A default such as
-  `q={2*r}` previously took the global `r`.
-- An output file that cannot be written in full ends the run with exit code 2.
 
 ### Limits and verification
 
-Only the first `.STEP` directive runs. The CLI skips `.MC`, `.DISTO`, `.PORT`,
+In the tagged release (`c2d4c3c`, 2026-12-18), only the first `.STEP` directive runs. The CLI skips `.MC`, `.DISTO`, `.PORT`,
 `.WCASE` and `.OPTIMIZE` with warnings. Level 1 MOS bulk diode conduction and
 Statz MESFET gate junction conduction remain open. BSIM4 `MOBMOD=3/4/6` falls
 back to mode 0 with a warning. Confirm the parameters used by each model in

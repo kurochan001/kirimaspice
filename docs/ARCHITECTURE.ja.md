@@ -330,7 +330,7 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   同じ判定をします（`TransientSolver::check_convergence`）。そのため、書き込みはデバイスの履歴を変えては
   いけません。履歴を進めるのは `accept_solution` です。
 - **制限。** Newton 法の一歩全体は制限しません。SPICE と同じく、デバイスが自分の電圧を制限します。
-  ダイオード、バイポーラトランジスタ（NPN と PNP）、JFET のゲートの接合は、反復の間に接合電圧が動く幅を
+  ダイオード、バイポーラトランジスタ（NPN と PNP）、JFET のゲート接合、レベル 1 MOS のバルク接合は、反復の間に接合電圧が動く幅を
   制限し（`core::limit_junction_step`。SPICE と同じです）、IGBT は V<sub>CE</sub> を SPICE3 の FET の
   V<sub>DS</sub> の規則で制限します（`core::limit_fet_drain_step`）。レベル 1 の MOSFET と MESFET は、V<sub>GS</sub> を
   SPICE3 の FET のゲートの規則で（`core::limit_fet_gate_step`。逆モードでは V<sub>GD</sub>）、V<sub>DS</sub> をドレインの

@@ -174,8 +174,7 @@ document also lists differences not decided there.
   to the junction charges. Excess phase (`TF > 0` and `PTF > 0`) uses
   backward Euler (code at `bbf12e0`). Temperature
   scales IS, ISE, ISC, BF and BR by SPICE's Gummel–Poon laws (since
-  `ba291cd`), but not the junction potentials or the depletion
-  capacitances (read in the code at `ba291cd`).
+  `ba291cd`). The base–emitter and base–collector depletion capacitances and junction potentials also follow temperature (`729e267`), as do those of the substrate junction when its capacitance is positive.
 - **`.MODEL` has no SCR or TRIAC type:** `S` and `Y` take `NAME=value`
   parameters on their lines only, and a model name there is an error.
 - **`.SENS` gives the sensitivities to the parameters the devices expose
@@ -321,11 +320,8 @@ says otherwise.
   (add `--all-nodes` to the generator for all signals), then time
   `build/kirimaspice ladder.cir --log-level error --raw-binary-out k.raw`
   and `ngspice -n -b -r ng.raw ladder.cir`.
-- **GMIN placement depends on the model.** Diodes, bipolar transistors,
-  JFETs and BSIM4 include junction conductance. A level 1 MOSFET models
-  bulk junction depletion charge, but its DC channel calculation omits
-  bulk diode conduction. Check the bias of both junctions before relying
-  on forward-biased results.
+- **Level-1 MOSFET drain current includes the bulk diode.** The drain supply measures channel current plus bulk–drain junction current, including the `GMIN` shunt. At a 3 V reverse bias the default 1 pS shunt alone contributes 3 pA. The channel-only DC and AC fixtures set `GMIN=0`; the junction regressions exercise the default and explicit settings.
+  On 2026-12-20 the development build was compared with ngspice 47 on 576 NMOS/PMOS circuits. The maximum relative differences were 12 ppm for DC currents above 1 pA in magnitude and 10.4 ppm for AC conductances above 1 pS. The maximum voltage difference was 0.04424 mV across 288 samples in 48 loaded transient circuits. [CLI regression tests](tests/scripts/test_cli_analyses.py)
 
 - **`.AC LIN 2` gives both ends; ngspice-47 gives the start only.**
   `.ac lin 2 1 10` gives 1 and 10 Hz here and 1 Hz in ngspice-47, whose

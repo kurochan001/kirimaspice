@@ -118,8 +118,7 @@ Small items with a direct effect on netlists written for ngspice.
   `.OPTIONS OP_FALLBACK=0` to turn it off); a circuit that converges
   without them keeps its result. What ngspice-47 does by default is not
   confirmed.
-- [ ] **GMIN in the other devices' junctions** (M): only the diode, the
-  bipolar transistor and the JFET have it ([analyses](KNOWN_ISSUES.md#analyses)).
+- [ ] **Junction GMIN in the remaining device models** (M). Level-1 MOS bulk diodes use the configured shunt at both junctions. The Statz MESFET gate junctions still need conduction. [Analyses](KNOWN_ISSUES.md#analyses)
 - [x] **Input-referred noise** (S): divided by the gain from the input
   source in the call by a source's name, which `.NOISE` uses.
 - [x] **A gradient for `LD_SLSQP`** (S): central differences of the
@@ -147,16 +146,10 @@ commit.
 
 ## 4. Device models
 
-- [ ] **The bipolar transistor's parasitics** (M): RB, the
-  substrate junction, XTF, VTF, ITF, PTF, XCJC, the charges' cross
-  derivative and the temperature of the junction potentials
-  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **Bipolar parasitics** (M). The model includes base resistance, the substrate junction, bias-dependent transit charge (`XTF`, `VTF`, `ITF`), `PTF`, `XCJC`, charge cross-derivatives and temperature-dependent junction potentials. [Netlist input](KNOWN_ISSUES.md#netlist-input)
 - [x] **The bipolar transistor's default `IS`** (S): 10<sup>−16</sup> A, as
   in ngspice-45.2, for the cards and for the library's calls alike.
-- [ ] **The level-1 MOSFET's capacitances and bulk junctions** (M),
-  among them the gate capacitance of `TOX`, which `KP` and the flicker
-  noise already take ([netlist input](KNOWN_ISSUES.md#netlist-input),
-  [device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **Level-1 MOS intrinsic gate capacitance from `TOX`** (M). Gate overlaps, bulk depletion charges and bulk diode conduction are implemented. [Reference manual](docs/REFERENCE_MANUAL.md)
 - [x] **The diode's remaining parameters** (S): `FC`, `KF`, `AF`, `TNOM`,
   `EG` and `XTI` are read from the card, with the values of ngspice-45.2.
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
@@ -166,13 +159,8 @@ commit.
   drain susceptances at 1 MHz of `CAPMOD=0`, `1` and `2` and the current of a
   forward-biased body agree with ngspice-42 to six digits (run on 2026-12-18)
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **BSIM4's noise and parameter extractor through the device's
-  equations** (M), not a separate model, and BSIM4's own noise model in
-  place of 4kT·(8/3)·g<sub>m</sub>, which no coefficient mends
-  ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **BSIM4's remaining parameters and limits** (M): MOBMOD 3 to 6,
-  `RDSMOD`, `TEMPMOD`, `RDSWMIN`, `DROUT = 0`, `DSUB = 0`, `MAX_EXP`
-  ([device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **Use the device equations for BSIM4 parameter extraction** (M). The extractor still uses a simplified drain current. Channel thermal noise and flicker noise use the selected BSIM4 noise model. [Device models](KNOWN_ISSUES.md#device-models)
+- [ ] **BSIM4 mobility selectors and remaining limits** (M). `MOBMOD=3/4/6` fall back to mode 0. Modes 0, 1, 2 and 5 are implemented, as are `RDSMOD=0/1`, `TEMPMOD=0/1/2/3` and `RDSWMIN`. Recheck the `DROUT=0`, `DSUB=0` and exponential-limit cases. [Device models](KNOWN_ISSUES.md#device-models)
 - [ ] **BSIM4's threshold with body bias** (S): find the cause of the
   10 µV ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **BSIM3v3** (L), in place of the simplified BSIM3
@@ -180,23 +168,17 @@ commit.
 - [x] **BSIM1** (L): the library's class is removed. It was a simplified
   model that no netlist could select; ngspice's BSIM1 (its `LEVEL` 4) is
   not ported.
-- [ ] **The FinFET** (M): the jump at the threshold, W<sub>eff</sub>, the
-  reverse mode, `TFIN` and `VSAT`
+- [ ] **The FinFET** (M): the jump at the threshold, W<sub>eff</sub>, `TFIN` and `VSAT`. The reverse channel is implemented (`d7b705c`)
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **An operating point for an SCR or TRIAC below its holding current**
   (M). Between conducting and blocking the model has no state, and the
   iterates of a Newton iteration set and clear the latch
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **The MESFET's gate junctions and charges** (M), and how a `VTO`
-  on a `PMF` card is read, which differs from ngspice-45.2's
-  ([device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **Statz MESFET gate junction conduction and voltage-dependent charge** (M). The `PMF` card already uses the Statz threshold convention. [Device models](KNOWN_ISSUES.md#device-models)
 - [x] **Noise** (S): the simplified BSIM3 and the GaN HEMT take
   4kT·(2/3)·g<sub>m</sub>, and the noise of level 3, the MESFET, the SCR
-  and the TRIAC the circuit's temperature. The 8/3 of BSIM4 and the
-  level-1 flicker noise are in the items of those devices above.
-- [ ] **The level-1 overlap capacitances by the transient's method** (S),
-  through `device_utils::CapacitorHistory`
-  ([TRANSIENT_ANALYSIS](docs/TRANSIENT_ANALYSIS.md)).
+  and the TRIAC the circuit's temperature.
+- [x] **Level-1 MOS gate overlap capacitances follow the transient integration method** (S). `GateOverlapHistory` applies the selected method to `CGSO`, `CGDO` and `CGBO`. [Device integration table](docs/TRANSIENT_ANALYSIS.md#device-model-limits)
 - [ ] **The lossy line `O` without its approximation** (L): the LTRA
   convolution of Roychowdhury and Pederson
   ([device models](KNOWN_ISSUES.md#device-models)).

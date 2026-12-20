@@ -416,7 +416,7 @@ ground fails with them as without them.
   device's history; `accept_solution` advances it.
 - **Limiting.** The Newton step as a whole is not limited; as in SPICE,
   the devices limit their own voltages. The diode, the bipolar
-  transistor (NPN and PNP) and the JFET's gate junctions limit
+  transistor (NPN and PNP), the JFET gate junctions and the level-1 MOS bulk junctions limit
   how far a junction voltage moves from one iteration to the next
   (`core::limit_junction_step`, as SPICE does), the IGBT limits its V<sub>CE</sub>
   by SPICE3's rule for a FET's V<sub>DS</sub> (`core::limit_fet_drain_step`),

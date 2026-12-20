@@ -29,18 +29,14 @@ responsible for the specifications, the tests and the review, under the
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-After adding a transient session regression, the local run at `13e1dbe`
-passed all 1,809 CTest tests. The earlier [Ubuntu 24.04 nightly run](https://github.com/kurochan001/kirimaspice/actions/runs/50168108329) at `9cd3e40`
-passed all 1,808 CTest tests with ngspice 42 installed. The regular
-[CI run](https://github.com/kurochan001/kirimaspice/actions/runs/50075382033) passed the history check. Each compiler job skipped
-the one comparison that requires a local ngspice executable.
+On 2026-12-20 the macOS build with the level-1 MOS bulk diode changes passed all 1,826 CTest tests. The Ubuntu runs below tested the published commit `012036c`, before those changes. The [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/50540500970) ran the live ngspice comparison. The [regular CI](https://github.com/kurochan001/kirimaspice/actions/runs/50290114214) passed the history check and skipped that comparison in each compiler job.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Debian 13, GCC 14.2 with ngspice 44.2 (`13e1dbe`, local) | 1,809 | 1,809 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC with ngspice 42 (`9cd3e40`) | 1,808 | 1,808 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC or Clang, per job (`9cd3e40`) | 1,808 | 1,807 | 0 | 1 | 0 |
-| macOS 27.2.1 arm64, GCC 16.2.0 with ngspice 47 (`9905bad`) | 1,709 | 1,709 | 0 | 0 | 0 |
+| macOS 27.2.1 arm64, GCC 16.2.0, ngspice 47 (`012036c` plus MOS1 changes) | 1,826 | 1,826 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC, ngspice 42 (`012036c`) | 1,826 | 1,826 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job (`012036c`) | 1,826 | 1,825 | 0 | 1 | 0 |
+| Debian 13, GCC 14.2, ngspice 44.2 (`13e1dbe`, local) | 1,809 | 1,809 | 0 | 0 | 0 |
 
 The six diode and BJT tests run with the project's own model cards. The
 three-stage BSIM4 inverter test checks all three outputs against the stored
@@ -105,14 +101,14 @@ were checked on 2026-12-06 against the sources listed under the table.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Developer | The kirimaspice Authors | ngspice contributors | Sandia National Laboratories | Analog Devices (first Linear Technology) | Qorvo | UC Berkeley | UC Berkeley |
 | Since | 2026 | 1999 | 1999; open source since 6.0 (2013) | 1999 | 2023 | 1989 | 1975 |
-| Latest release | [v0.0.0 preview in preparation](CHANGELOG.md) | 47 (August 2026) | 7.10 (2025) | 26.1.1 (Windows x64), 26.0.2 (macOS) | Not confirmed | 3f5 (1993) | 2G6 (1983) |
+| Latest release | [v0.0.0 technical preview](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.0) | 47 (August 2026) | 7.10 (2025) | 26.1.1 (Windows x64), 26.0.2 (macOS) | Not confirmed | 3f5 (1993) | 2G6 (1983) |
 | Development | Active, early stage | Active | Active | Active | Active | No release after 3f5 | Ended; 2G6 was the last FORTRAN version |
 | Language | C++23 | C | C++ | Not confirmed | Not confirmed | C | FORTRAN |
 | License | Apache-2.0 WITH LLVM-exception | Modified BSD; some files differ | GPL-3.0-or-later | Freeware, closed source | Freeware, closed source; free for commercial use | BSD (today) | Public domain |
 | Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX workstations | Not confirmed |
 | Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
 | Mixed-signal | With kirimasim, through the C API and a VPI plugin | XSPICE digital models; Verilog or VHDL through `d_cosim` | Coupling through Python or VPI | Ideal logic gates (`A` devices) | Verilog and C++ blocks | Not confirmed | Not confirmed |
-| Tests | 1,809 CTest tests passed with ngspice at `13e1dbe` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
+| Tests | 1,826 CTest tests passed with ngspice on Ubuntu at `012036c` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
 | Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
 | Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
 

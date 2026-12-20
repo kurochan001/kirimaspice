@@ -735,9 +735,9 @@ The model details below identify the quantities integrated and the limitations.
 | Diode | A card sets `CJO`, `VJ`, `M`, `FC` and `TT`, so the capacitance (junction and diffusion) depends on the voltage; the shared capacitor helper integrates it for every method |
 | BJT | Junction charges use the selected method. With TR-BDF2 the excess-phase calculation takes one backward Euler step over each stage interval. |
 | JFET | Gate junction capacitances through `device_utils::CapacitorHistory`, by the chosen method |
-| Level-1 and level-3 MOSFETs | Overlaps set by `CGSO`, `CGDO` and `CGBO` use the shared integration rule through `GateOverlapHistory`. Level 1 also integrates the depletion charges between bulk and drain and between bulk and source. |
+| Level-1 and level-3 MOSFETs | Overlaps set by `CGSO`, `CGDO` and `CGBO` use the shared integration rule through `GateOverlapHistory`. At each Newton iteration level 1 stamps the bulk–drain and bulk–source diode currents. The selected method integrates the depletion charge of each junction. |
 | BSIM3 | Shared capacitor helper for every method |
-| BSIM4 | The default `CAPMOD=2` integrates the four terminal charges using the selected method. `CAPMOD=0` and `1` use simplified Meyer capacitances. Overlap, fringe and junction capacitances use the shared capacitor helper. |
+| BSIM4 | `CAPMOD=0/1/2` compute intrinsic terminal charges for their respective models. The selected method integrates these charges. Overlap, fringe and junction capacitances use the shared capacitor helper. |
 | SiC, GaN, VDMOS, FinFET, MESFET | Capacitances through `device_utils::CapacitorHistory`, by the chosen method |
 | IGBT | `CGE` and `CCE` through the shared capacitor helper for every method; the tail is the stored-carrier current, a lag of `TAU` behind the channel current, integrated exactly between accepted points |
 | SCR, TRIAC | No capacitance; their history is the latch, which their stamps set and clear, and a step given up restores it with the rest of their state |
