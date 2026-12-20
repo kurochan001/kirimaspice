@@ -63,3 +63,28 @@ TEST(LibraryPaths, SectionAfterATabQuotesAndComments) {
         EXPECT_NEAR(x[parsed.circuit->get_node_id("a") - 1], 3.0, 1e-9);  // 4 V * 3k / (1k + 3k)
     }
 }
+
+TEST(LibraryPaths, CommentsOnIncludesAndLibrarySections) {
+    const auto dir = kirimaspice::test::test_output_path("netlist").parent_path();
+    for (const std::string note : {" ; note\n", " $ note\n", " //note\n"}) {
+        SCOPED_TRACE(note);
+        write(dir / "inc" / "r.inc", note.substr(1) + "R1 in a 1k" + note + ".lib 'l.lib' TT" + note);
+        write(dir / "inc" / "l.lib", ".lib TT" + note + "R2 a 0 3k" + note + ".endl TT" + note);
+        write(dir / "main.cir", "t\nV1 in 0 4\n.include inc//r.inc" + note + ".end\n");
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_file((dir / "main.cir").string());
+        solvers::DCSolver solver(*parsed.circuit, parsed.config);
+        DenseVector x;
+        SolverStats stats;
+        ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+        EXPECT_NEAR(x.at(parsed.circuit->get_node_id("a") - 1), 3.0, 1e-9);
+    }
+}
+
+TEST(LibraryPaths, QuotedNamesPreserveCommentMarkers) {
+    const auto dir = kirimaspice::test::test_output_path("netlist").parent_path();
+    write(dir / "r $ load.inc", "R1 in 0 1k // first line\n");
+    write(dir / "main.cir", "t\n.include \"r $ load.inc\" // load\n.end\n");
+    parser::NetlistParser parser;
+    EXPECT_NE(parser.parse_file_legacy((dir / "main.cir").string())->get_device("R1"), nullptr);
+}

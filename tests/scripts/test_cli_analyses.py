@@ -39,6 +39,18 @@ class CliAnalyses(unittest.TestCase):
                      if line.startswith("Plotname:")]
         return result, plots
 
+    def test_control_end_comments_keep_variables(self):
+        result, plots = self.run_deck(
+            "Divider\nV1 in 0 6\nR1 in out 1k\nR2 out 0 1k\n.control $ begin\n"
+            "op $ note\nalter r1=2k $ R1=3k\nop // note\n"
+            "foreach r 3k 5k\nalter r1=$r $ next\nop\nend\n"
+            "let load=1k\nalter r1 = $&load // restore\nop\n.endc $ end\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("ALTER command failed", result.stderr)
+        self.assertEqual(plots, ["DC Operating Point"] * 5)
+        self.assertEqual(re.findall(r"(?m)^V\(out\) = (\S+) V$", result.stdout),
+                         ["3", "2", "1.5", "1", "3"])
+
     def test_quit_ends_the_control_block(self):
         # ngspice-42 leaves at quit (one operating point, run 2026-12-18).
         # Before, the commands after it ran. The requests before it and the

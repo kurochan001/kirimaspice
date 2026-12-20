@@ -156,7 +156,33 @@ static std::string without_carriage_returns(std::string text) {
 }
 
 static std::string_view statement_of(std::string_view line) {
-    return line.substr(0, line.find(';'));
+    // A semicolon ends even a quoted expression. The other markers must
+    // start a word outside quotes and braces, and '$' must stand alone
+    // so that the control language can still expand $name and $&name.
+    const auto space = [](unsigned char c) { return std::isspace(c); };
+    char quote = 0;
+    std::size_t braces = 0;
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (c == ';') return line.substr(0, i);
+        if (quote) {
+            if (c == quote) quote = 0;
+        } else if (c == '\'' || c == '"') {
+            quote = c;
+        } else if (c == '{') {
+            ++braces;
+        } else if (c == '}' && braces) {
+            --braces;
+        } else if (!braces && (i == 0 || space(line[i - 1]))) {
+            if (c == '$' && (i + 1 == line.size() || space(line[i + 1]))) {
+                return line.substr(0, i);
+            }
+            if (c == '/' && line.substr(i).starts_with("//")) {
+                return line.substr(0, i);
+            }
+        }
+    }
+    return line;
 }
 
 // Strip comments on physical lines, before expanding files or joining '+' lines.

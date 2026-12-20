@@ -17,6 +17,8 @@
 #include <vector>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/devices/capacitor.hpp"
+#include "kirimaspice/devices/diode.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"
 #include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/devices/tline_lossy.hpp"
@@ -646,4 +648,90 @@ TEST(NetlistLines, EmptyFirstLineIsTheTitle) {
         EXPECT_NEAR(x[parsed.circuit->get_node_id("a") - 1], 1.0, 1e-12);
     }
     EXPECT_EQ(parser.parse_string("\n+ more title\nV1 a 0 1\nR1 a 0 1k\n.end\n").circuit->title(), "more title");
+}
+
+// The text after a comment marker can otherwise override an earlier value.
+// Each spelling must give the same element values as the ';' case.
+TEST(NetlistLines, EndCommentsDoNotOverrideValues) {
+    for (const std::string mark : {" ; ", " $ ", " //", "\t$\t", "\t// "}) {
+        SCOPED_TRACE(mark);
+        parser::NetlistParser parser;
+        const auto parsed = parser.parse_string(
+            "values\n.model MM NMOS\nM1 in in 0 0 MM W=10u" + mark + "W=20u\n"
+            ".model DM D IS=1e-14" + mark + "IS=1e-12\n"
+            "D1 in 0 DM" + mark + "IS=1e-10\n"
+            "R1 in 0 1k" + mark + "TC1=0.01\n"
+            "C1 a 0 1u" + mark + "IC=5\n"
+            ".ic v(o)=1" + mark + "v(o)=2\n.tran 1u 10u uic\n.end\n");
+        auto mos = device_as<devices::MOSFET_N_Level1>(parsed, "M1");
+        auto diode = device_as<devices::Diode>(parsed, "D1");
+        auto resistor = device_as<devices::Resistor>(parsed, "R1");
+        auto capacitor = device_as<devices::Capacitor>(parsed, "C1");
+        ASSERT_TRUE(mos && diode && resistor && capacitor);
+        EXPECT_DOUBLE_EQ(mos->channel_width(), 10e-6);
+        EXPECT_DOUBLE_EQ(diode->saturation_current(), 1e-14);
+        resistor->set_temperature(400.15);  // 127 degrees C
+        EXPECT_DOUBLE_EQ(resistor->resistance(), 1e3);
+        EXPECT_FALSE(capacitor->initial_condition().has_value());
+        EXPECT_DOUBLE_EQ(parsed.config.ic.at("o"), 1.0);
+    }
+}
+
+TEST(NetlistLines, EndCommentsOnSourcesDirectivesAndSubcircuits) {
+    for (const std::string mark : {" ; ", " $ ", " // "}) {
+        SCOPED_TRACE(mark);
+        const std::string note = mark + "note\n";
+        parser::NetlistParser parser;
+        const auto parsed = parser.parse_string(
+            "divider\n.param load=1k" + note + ".if (1)" + note +
+            "V1 in 0 2" + note + ".endif" + note +
+            ".subckt tap x y" + note + "R1 x y {load}" + note +
+            "R2 y 0 1k" + note + ".ends" + note + "X1 in mid tap\n"
+            "B1 out 0 V=2*v(mid)" + mark + "+i(missing)\n.tran 1u 10u" + note + ".end\n");
+        ASSERT_TRUE(parsed.config.tran_requested);
+        EXPECT_DOUBLE_EQ(parsed.config.transient.end_time, 10e-6);
+        parsed.circuit->expand_all_subcircuits();
+        solvers::DCSolver solver(*parsed.circuit, parsed.config);
+        DenseVector x;
+        SolverStats stats;
+        ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+        EXPECT_NEAR(x.at(parsed.circuit->get_node_id("out") - 1), 2.0, 1e-9);
+    }
+}
+
+TEST(NetlistLines, CommentsEndAtPhysicalLineBoundaries) {
+    const std::string title = "title ; $ load // rest";
+    const std::string deck = title + "\r\n$ first\r\n//second\r\nV1 in 0 2 $\r\n"
+        "R1 in 0 $ note\r\n$ between\r\n//between\r\n+ 1k // value\r\n.end";
+    parser::NetlistParser parser;
+    const auto parsed = parser.parse_string(deck);
+    EXPECT_EQ(parsed.circuit->title(), title);
+    const auto r = device_as<devices::Resistor>(parsed, "R1");
+    ASSERT_TRUE(r);
+    EXPECT_DOUBLE_EQ(r->resistance(), 1e3);
+    EXPECT_EQ(parser.parse_string_legacy(deck)->title(), title);
+    try {
+        parser.parse_string("line numbers\n$ note\n//note\nV1 in 0 2\nR1 in 0 {\n.end\n");
+        FAIL() << "The resistor expression is incomplete";
+    } catch (const parser::ParseError& error) {
+        EXPECT_EQ(error.line(), 5u);
+    }
+}
+
+TEST(NetlistLines, NamesAndQuotedExpressionsKeepCommentCharacters) {
+    parser::NetlistParser parser;
+    for (const std::string name : {"a$b", "$load"}) {
+        for (const std::string value : {"{1k // x}", "'1k // x'"}) {
+            SCOPED_TRACE(name + " " + value);
+            const auto parsed = parser.parse_string(
+                "load\nV1 " + name + " 0 2\nR1 " + name + " 0 " + value + "\n.end\n");
+            const auto r = device_as<devices::Resistor>(parsed, "R1");
+            ASSERT_TRUE(r);
+            EXPECT_DOUBLE_EQ(r->resistance(), 1e3);
+        }
+    }
+    for (const std::string value : {"1k$load", "1k//load", "{1k ; x}", "'1k ; x'"}) {
+        EXPECT_THROW(parser.parse_string("t\nR1 in 0 " + value + "\n.end\n"), parser::ParseError)
+            << value;
+    }
 }
