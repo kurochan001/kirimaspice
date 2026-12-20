@@ -2,16 +2,20 @@
 
 [日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-06** for commit `60c52d5`. Choose a document by what you
+**Updated 2026-12-20** for v0.0.1. Choose a document by what you
 want to do. The guides and manuals say near their top the commit they were
 checked against, and KNOWN_ISSUES and the examples say the commit of their
 measurements; when a document and the program disagree, the program is
 what runs, and the disagreement is a bug in one of them. Save the version line the program
-logs first (`kirimaspice v0.0.0`) and the commit you built when you report
+logs first (`kirimaspice v0.0.1`) and the commit you built when you report
 a result.
+
+![Four paths from the README. To use it: Examples, User Manual, Reference Manual. From ngspice: Moving from ngspice, Netlist conventions, Known issues. To understand it: How the solver works, Transient analysis, Architecture. To connect or change it: Mixed-signal, Development, CLAUDE.md.](figures/documents-map.svg)
 
 | Question | Start here | Then |
 | --- | --- | --- |
+| Something went wrong, or a result looks odd. What now? | [FAQ: short answers](FAQ.md#short-answers) | [Troubleshoot](USER_MANUAL.md#troubleshoot) |
+| How does it compare with ngspice, Xyce, LTspice and others? | [README](../README.md#compared-with-other-spice-simulators) | [FAQ](FAQ.md#why-does-a-result-differ-from-ngspice) |
 | How do I build it and run a first netlist? | [User Manual](USER_MANUAL.md) | [Examples](../examples/README.md) |
 | What does an option, element, directive or output file mean? | [Reference Manual](REFERENCE_MANUAL.md) | [Glossary](GLOSSARY.md) |
 | I have a netlist for ngspice. What do I change? | [Moving from ngspice](PORTING.md) | [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md) |
@@ -19,6 +23,7 @@ a result.
 | How does the solver assemble a circuit matrix and find the next voltage? | [How the circuit solver works](SOLVER_ALGORITHMS.md) | [Architecture](ARCHITECTURE.md) |
 | How do I choose transient settings and check waveform accuracy? | [Transient analysis](TRANSIENT_ANALYSIS.md) (draft) | |
 | How do I connect SystemVerilog signals to SPICE nodes? | [Mixed-signal simulation](MIXED_SIGNAL.md) | [Session API](USER_MANUAL.md#embed-a-transient-session) |
+| Does a device model include noise, charge and temperature? | [What each device model includes](REFERENCE_MANUAL.md#what-each-device-model-includes) | [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) |
 | How do I drive it from Python? | [User Manual: Python tools](USER_MANUAL.md#use-the-python-tools) | |
 | How is the code organised? | [Architecture](ARCHITECTURE.md) | |
 | How do I change the code, test it and push? | [Development](DEVELOPMENT.md) | [CONTRIBUTING](../CONTRIBUTING.md), [CLAUDE.md](../CLAUDE.md) |

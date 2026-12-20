@@ -11,6 +11,7 @@ kirimaspice で動かすためのものです。同じ点、コマンドの対�
 ## 目次
 
 - [同じ点](#同じ点)
+- [対応の一覧](#対応の一覧)
 - [実行する](#実行する)
 - [ネットリストを確かめる](#ネットリストを確かめる)
 - [結果を比べる](#結果を比べる)
@@ -34,6 +35,48 @@ SPICE の方言が分かれるところでは、kirimaspice は 6 つの規則�
 トランジスタ、MOSFET、MESFET、JFET の後に書いてもかまいません。
 ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイルを読み込めます
 （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#出力形式)）。
+
+## 対応の一覧
+
+そのまま使えるものと使えないものを、三つの表にまとめます。ngspice の列はマニュアル（版 42 の表 2.1、2.2 節、
+11.2 節）により、kirimaspice の列は 2026-12-20 に v0.0.1 を動かして確かめました。
+
+**最初の文字。** 太字の行に注意してください。どちらのプログラムにもある文字ですが、別のデバイスを指します。
+
+| 文字 | ngspice | kirimaspice |
+| --- | --- | --- |
+| `R C L K V I E F G H B D Q J T X` | SPICE のとおり | 同じ |
+| `M` | MOSFET | 同じ。ただし `LEVEL` を比べる（下の表） |
+| `Z` | MESFET | 同じ。`LEVEL=1` だけ |
+| `O` | 有損失線路。パラメータは `LTRA` のカード | 有損失線路。パラメータは素子の行 |
+| `A` | XSPICE のコードモデル全般 | `adc_bridge` と `dac_bridge` だけ。混在シミュレーションのセッションで使う |
+| **`S`** | **電圧制御スイッチ** | **SCR** |
+| **`Y`** | **単一の有損失線路（TXL）** | **TRIAC** |
+| `W`、`N`、`P`、`U` | 電流制御スイッチ、Verilog-A か数値デバイス、結合線路、RC 線路かデジタル素子 | 解釈のエラー |
+
+**MOSFET のレベル。** `LEVEL=10` は両方が受け付けますが、同じデバイスではありません。
+
+| `LEVEL` | ngspice | kirimaspice |
+| --- | --- | --- |
+| 1、3 | MOS1、MOS3 | 同じモデル。制限は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル) にある |
+| 2、4、5、6、9 | MOS2、BSIM1、BSIM2、MOS6、MOS9 | エラー |
+| 8、49 | BSIM3 | 簡略版の BSIM3 |
+| 14、54 | BSIM4 | BSIM4 4.8.3 |
+| **10** | **BSIMSOI 4** | **SiC MOSFET** |
+| 55〜58、60、68、73 | SOI のモデル、HiSIM2、HiSIM_HV | エラー |
+| 11、12、20、21 | マニュアルの表にない | GaN HEMT、FinFET、VDMOS、IGBT |
+| `VDMOS` 型のカード | パワー MOSFET | エラー。ここでは `NMOS` か `PMOS` の `LEVEL=20` |
+
+**ドットのコマンド。**
+
+| ディレクティブ | kirimaspice での扱い |
+| --- | --- |
+| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .FOUR .MEAS .PRINT .SAVE` | 実行する。制限は下の確認項目 |
+| `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | ngspice と同じように読む。制限は同じ確認項目 |
+| `.CONTROL` | 解析、`alter`、`print`、`meas`、条件、繰り返し。結果はプログラムの順に出る |
+| `.DISTO` | 実行しない。ngspice の形はエラー |
+| `.SP .PSS .PLOT .PROBE .CSPARAM .WIDTH` | 警告を出して無視する |
+| `.STEP`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
 ## 実行する
 
@@ -92,6 +135,11 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 ### 名前と数値
 
 - [ ] **数の後ろには文字だけ。** ngspice-47 は `1k5` を 1k、`1.5.3k` を 1.5 と読みますが、ここではエラーです。
+- [ ] **行末のコメントは `;` で始める。** ngspice は `$` と `//` も受け付けます。ここでは、行によってエラーになるか、
+  警告だけで進みます。後ろに `NAME=value` があると、それが使われます。`W=10u $ W=20u` は 20 µm になります。
+  先に置き換えてください（[例](FAQ.ja.md#行の終わりにコメントを書くにはどうしますか)）。
+- [ ] **値のないオプション。** `.OPTIONS KLU` や `NOACCT` は、警告で名指しして読み飛ばします。ここのオプションは、どれも
+  `<名前>=<値>` の形です。
 
 ### 電源
 
@@ -127,7 +175,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 - [ ] **MOSFET のカードそれぞれの `LEVEL`。** ここでのレベルは 1、3、8/49（BSIM3）、10（SiC）、
   11（GaN HEMT）、12（FinFET）、14/54（BSIM4）、20（VDMOS）、21（IGBT）です
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)）。ネットリストのそれぞれのカードが、その番号で
-  同じデバイスを指しているかを確かめてください（ここでは ngspice のレベルの一覧と比べていません）。ほかの
+  同じデバイスを指しているかを確かめてください。`LEVEL=10` は別のデバイスです（[対応の一覧](#対応の一覧)）。ほかの
   `LEVEL` は、ngspice と同じくエラーで、ngspice の MOS9 である `LEVEL=9` もエラーです
   （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **素子の文字とモデルの型。** 素子は `A B C D E F G H I J K L M O Q R S T V X Y Z` です。ngspice の
@@ -138,8 +186,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   書き直す必要があります。`A` 素子は[混在シミュレーション](MIXED_SIGNAL.ja.md)のセッション用の
   `adc_bridge` か `dac_bridge` で、プログラムだけで実行すると、その素子を名指しする入力エラーで止まります
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#素子)）。
-- [ ] **`J` 素子で 1 以外の `B` は使えない。** JFET のカードのドーピングの裾のパラメーターは、名前を挙げて警告し、
-  使いません。`RD`、`RS`、温度係数は ngspice と同じく読みます。
+- [ ] **`J` 素子。** JFET のカードの `RD`、`RS`、ドーピングの裾の `B`、雑音、温度係数は、ngspice のレベル 1 と同じく
+  読みます。ngspice のもう 1 つの JFET モデルはありません。行の `OFF` と `IC=` は、警告で名指しして使いません。
 
 ### 過渡解析
 

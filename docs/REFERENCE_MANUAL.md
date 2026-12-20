@@ -273,6 +273,11 @@ the instance, `X1.R1` and `x1.n1`.
 
   ![Pulse from 0 to 5 V with a 1 µs delay, 1 µs rise, 3 µs flat top, 2 µs fall and 8 µs period.](figures/pulse-timing.svg)
 
+  The other four waveforms, drawn from runs of the program with the
+  arguments above each panel:
+
+  ![SIN is zero until its delay and then a decaying sine. EXP rises from its first delay and falls from its second. PWL joins its points with straight lines and keeps the last value. SFFM is a sine whose frequency swings.](figures/source-waveforms.svg)
+
 - Only a source whose line has `AC` is an input of AC analysis; `AC`
   without a magnitude means 1, and the phase, in degrees, defaults to 0. A
   source without `AC` has magnitude 0. Inside subcircuits the same holds.
@@ -354,7 +359,7 @@ once per card, an element line's at that line. An instance parameter overrides t
   temperature, KP, PHI and VTO follow SPICE's level-1 laws through the
   band gap of silicon (KP ∝ (T/TNOM)<sup>−1.5</sup>; PHI(T) and the
   built-in voltage, from which VTO(T) follows). The card can set `TNOM`.
-- In the development version, each level-1 bulk junction uses the card's saturation current `IS` (default 1e-14 A). If the density `JS` (A/m²) and both instance areas `AD` and `AS` (m²) are positive, the drain and source junctions use `JS × AD` and `JS × AS` respectively. If either area is zero or omitted, both use `IS`. The model scales the saturation currents from `TNOM` to the operating temperature and multiplies the physical current by the instance multiplier `M`. Each junction has one parallel `GMIN` shunt independent of `M`. DC and transient analysis evaluate the junction current. AC and `.PZ` use its slope at the operating point.
+- Since v0.0.1, each level-1 bulk junction uses the card's saturation current `IS` (default 1e-14 A). If the density `JS` (A/m²) and both instance areas `AD` and `AS` (m²) are positive, the drain and source junctions use `JS × AD` and `JS × AS` respectively. If either area is zero or omitted, both use `IS`. The model scales the saturation currents from `TNOM` to the operating temperature and multiplies the physical current by the instance multiplier `M`. Each junction has one parallel `GMIN` shunt independent of `M`. DC and transient analysis evaluate the junction current. AC and `.PZ` use its slope at the operating point.
 - The diode carries 10<sup>−12</sup> S in parallel with its junction, as
   SPICE's GMIN, in DC, transient and AC; the `GMIN` option does not change
   it. With temperature, IS, VJ and CJO follow SPICE's diode laws from
@@ -377,7 +382,7 @@ once per card, an element line's at that line. An instance parameter overrides t
   ([known issues](../KNOWN_ISSUES.md#netlist-input)).
 - With temperature, the bipolar transistor scales IS, BF, BR, ISE and ISC
   by SPICE's Gummel–Poon laws with `XTI`, `XTB` and `EG`; its junction
-  potentials and capacitances do not change
+  potentials and depletion capacitances follow temperature too
   ([known issues](../KNOWN_ISSUES.md#netlist-input)).
 - `S` and `Y` take parameters only on the element line: `.MODEL` has no
   SCR or TRIAC type, so a model name on their line is an error
@@ -462,6 +467,44 @@ for BSIM4 in `bsim4_params_from_model` in
 `src/devices/mosfet_bsim4_params.cpp`. Levels 10, 11, 12, 20 and 21 start
 from the device's own defaults, those of its polarity, and take the
 parameters of the card and then of the element line by name.
+
+### What each device model includes
+
+Every device takes part in the operating point, the DC sweep, the transient
+and AC. The table shows what it contributes beyond its DC current. "—"
+means nothing. It was made on 2026-12-20 with v0.0.1, by running each
+device in a small circuit and reading its class.
+
+| Device | Charge or capacitance | Noise | Follows temperature | Parameters in `.SENS` | `.PZ` |
+| --- | --- | --- | --- | --- | --- |
+| `R` | — | thermal | yes, by `TC1` and `TC2` | resistance | yes |
+| `C`, `L` | the element itself | — | — | capacitance, inductance (AC) | yes |
+| `K` | coupled flux | — | — | — | yes |
+| `V`, `I` | — | — | — | `DC`, and in AC `ACMAG`, `ACPHASE` | yes |
+| `E`, `F`, `G`, `H` | — | — | — | — | yes |
+| `B` | — | — | — | — | no |
+| `D` | junction (`CJO`), diffusion (`TT`) | shot, flicker, thermal of `RS` | yes | `IS`, `N`, `CJ0` | no |
+| `Q` | junctions, transit charge, excess phase | shot, flicker, thermal of the resistances | yes | `IS`, `BF`, `NF`, `BR`, `NR`, `VAF`, `VAR`, `IKF`, `IKR` | yes |
+| `J` | both gate junctions | channel thermal, flicker | junctions always, `VTO` and `BETA` by their coefficients | — | yes |
+| `Z` | constant `CGS`, `CGD`, `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `CGS`, `CGD`, `CDS` | yes |
+| `M` level 1 | gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L` | yes |
+| `M` level 3 | gate overlaps | channel thermal, flicker | mobility and threshold | `VTO`, `UO`, `W`, `L`, `GAMMA`, `THETA` | yes |
+| `M` BSIM3 (simplified) | gate capacitances, bulk junctions | channel thermal, flicker | yes | `VTH0`, `W`, `L` | no |
+| `M` BSIM4 | terminal charges, overlaps, fringes, junctions | channel thermal, flicker, induced gate | yes | — | yes |
+| `M` SiC MOSFET | gate overlaps `CGSO`, `CGDO` | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L`, `THETA`, `RDRIFT` | no |
+| `M` GaN HEMT | constant `CGS`, `CGD`, `CDS` | channel thermal, flicker | yes | `vth`, `beta`, `lambda` | no |
+| `M` FinFET | constant `CGS`, `CGD` | channel thermal, flicker | threshold and mobility | `VTH`, `HFIN`, `U0` | yes |
+| `M` VDMOS | `CGS`, `CDS`, and a `CGD` between `CGDMAX` and `CGDMIN` | channel thermal, flicker | yes | `VTO`, `KP`, `RDS`, `VBD`, `LAMBDA` | no |
+| `M` IGBT | `CGE`, `CCE`, stored-carrier current | channel thermal, flicker | yes | `VGE_TH`, `KP`, `AREA`, `VCE_SAT`, `TAU` | no |
+| `S`, `Y` | — (the latch is their history) | thermal of `RON` when on | no | `RON`, `IGT`, `IH`, `VBF` or `VBO` | no |
+| `T`, `O` | delay of the line | — | — | — | no |
+
+A series resistance that a card sets, such as `RS` of a diode, is a
+resistor of its own, `<name>#rs`, with its own noise and `.SENS` row.
+`.SENS` leaves out a parameter whose value is 0. Which integration formula
+each charge follows is in the [device table](TRANSIENT_ANALYSIS.md#device-model-limits),
+and how far each model can be trusted in
+[KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
 
 ### BSIM4 capacitances (`LEVEL=14` or `54`)
 

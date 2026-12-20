@@ -159,7 +159,14 @@ gives, are in [examples/](../examples/README.md).
 
 ## Write a netlist
 
-A netlist is a text file. The rules below are the ones that most often
+A netlist is a text file. Each line has one job:
+
+![An RC netlist with notes. The first line is the title, a line with an asterisk is a comment, V1, R1 and C1 give a name, their nodes and a value, and lines with a dot ask for a transient analysis and a measurement.](figures/netlist-anatomy.svg)
+
+Run as it stands, this netlist prints `t50 = 0.000693202`: the output
+reaches half of its final value after 0.693 ms, which is RC·ln 2.
+
+The rules below are the ones that most often
 surprise someone who has used another SPICE simulator; the
 [Reference Manual](REFERENCE_MANUAL.md#netlist-syntax) has the full list.
 
@@ -384,6 +391,11 @@ releases them, as in ngspice.
 
 For the RC example above, `V(out)` is 0.632105 V at 1 ms. An ideal instantaneous step gives
 1 − e⁻¹ ≈ 0.632121 V.
+
+![The voltage across the capacitor rises from 0 V toward 1 V. The points of the program lie on the curve 1 − exp(−t/RC) and pass 0.632105 V at 1 ms.](figures/rc-step-response.svg)
+
+[How small must `tstep` be?](FAQ.md#how-small-must-tstep-be) shows how the
+error at 1 ms falls with the step.
 
 ### AC
 
@@ -622,6 +634,8 @@ the first start from the point before them. The following
 `.OPTIONS` choose a method instead. Each takes
 `<name>=<value>`; a value is a number, with a scale factor if you like.
 
+![Newton's method comes first. If it fails, Gmin stepping, source stepping and Gmin stepping by decades follow; the first that converges gives the operating point, and if none does the program exits with code 1.](figures/op-fallback.svg)
+
 | Option | Effect |
 | --- | --- |
 | `GMIN_STEPPING=1` | start with a large conductance to ground and reduce it |
@@ -656,6 +670,28 @@ parameter that the device does not use) produce only a warning and the
 run continues without that setting or element.
 
 ## Troubleshoot
+
+Look for the message first. The sections after the table explain the ones
+that need more than a line, and the
+[FAQ](FAQ.md#short-answers) answers questions that have no message.
+
+| Message | Meaning | What to do |
+| --- | --- | --- |
+| `Cannot open file: ...` | The path of the netlist, or of an included file, is wrong | Check it from the directory you run in; `.INCLUDE` starts from the file that holds it |
+| `unknown option --...` | The command line has an option the program does not know | `build/kirimaspice --help` lists them |
+| `Invalid number format: '1k5'` | Something other than letters follows the number | Write `1.5k` |
+| `Unexpected '$' in the source` | `$` does not start a comment here | Use `;` |
+| `Unknown element letter 'W'` | There is no such element | [Element letters side by side](PORTING.md#side-by-side) |
+| `Unknown .MODEL device type: ...` | The card's type is not one of those listed in the message | [Models](REFERENCE_MANUAL.md#models) |
+| `LEVEL=... is not implemented` | No MOSFET model has that level | The message lists the levels |
+| `Undefined ... model` | No `.MODEL` has that name | [Below](#undefined-diode-model-undefined-bjt-model-or-undefined-mosfet-model) |
+| `... is not used` (warning) | A card or line gives a parameter the model does not read | Decide whether it matters for your result |
+| `unknown directive ... is ignored` (warning) | The program has no such directive | [Directives](REFERENCE_MANUAL.md#directives) |
+| `Unknown .OPTION parameter` (warning) | A misspelled or unsupported option; the run goes on without it | [Options](REFERENCE_MANUAL.md#options) |
+| `singular matrix: check ...` | A node without a DC path, or a loop of voltage sources | [Below](#singular-matrix-check-vnode-or-check-isource) |
+| `trying Gmin stepping` (warning) | Newton's method alone failed; the program goes on by itself | Nothing, when the run ends with exit code 0 |
+| `unsupported device in pole-zero analysis` | `.PZ` cannot linearize that device | [What each device model includes](REFERENCE_MANUAL.md#what-each-device-model-includes) |
+| `requires a mixed-signal session` | The netlist has an `A` element | [Mixed-signal simulation](MIXED_SIGNAL.md) |
 
 ### `Undefined diode model`, `Undefined BJT model` or `Undefined MOSFET model`
 

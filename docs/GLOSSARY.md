@@ -4,12 +4,12 @@
 
 Terms used in the [README](../README.md), the [User Manual](USER_MANUAL.md),
 the [Reference Manual](REFERENCE_MANUAL.md) and the other documents, with
-what they mean in kirimaspice. **Updated 2026-12-06** for commit `60c52d5`.
+what they mean in kirimaspice. **Updated 2026-12-20** for v0.0.1.
 For practical questions see the [FAQ](FAQ.md).
 
 - [Netlists](#netlists) · [Sources and devices](#sources-and-devices) ·
   [Analyses](#analyses) · [Numerical methods](#numerical-methods) ·
-  [Output](#output) · [Project and the way of working](#project-and-the-way-of-working)
+  [Output](#output) · [Mixed-signal simulation](#mixed-signal-simulation) · [Project and the way of working](#project-and-the-way-of-working)
 
 ## Netlists
 
@@ -27,7 +27,7 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="subcircuit"></a>subcircuit | A circuit defined between `.SUBCKT` and `.ENDS` and placed with an `X` element. Its name is not case-sensitive. Its internal nodes and elements get names such as `x1.n1` and `X1.R1` ([Reference Manual](REFERENCE_MANUAL.md#elements)) |
 | <a id="parameter"></a>parameter | A name defined with `.PARAM`, used in `{...}` expressions. The global `.PARAM` lines are read before the others, and of two definitions of a name the last is used. `.FUNC` defines a function for `{...}` expressions and `B` sources |
 | expression | A value in braces, `{...}`, evaluated with the ExprTk library; its numbers take scale factors, as in ngspice |
-| <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran` and `ac` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, and runs the analyses in its own order ([User Manual](USER_MANUAL.md#choose-the-analyses)) |
+| <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz` and `noise` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, and runs the analyses in its own order ([User Manual](USER_MANUAL.md#choose-the-analyses)) |
 | <a id="scale-factor"></a>scale factor | A suffix that scales a number, in any case: `T`, `G`, `MEG`, `K`, `MIL`, `M` (milli), `U`, `N`, `P`, `F`, `A` (atto). Mega is `MEG` |
 
 ## Sources and devices
@@ -63,7 +63,9 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="parameter-step"></a>parameter step | Every analysis once for each value of a parameter (`.STEP PARAM`), the netlist read again with that value |
 | <a id="fourier"></a>Fourier analysis | The harmonics and the THD of a signal over the last period of a transient (`.FOUR`), printed after the transient |
 | <a id="uic"></a>`UIC` | "Use initial conditions": on a `.TRAN` line, start the transient from the `.IC` values instead of from an operating point. Without `UIC`, the operating point holds the `.IC` nodes at their values |
-| library-only analysis | Pole-zero, distortion, S-parameters, Monte Carlo, worst case and optimization: implemented in the library and its tests, not run by the program ([Architecture](ARCHITECTURE.md#other-analyses-in-the-library)) |
+| <a id="pole-zero"></a>poles and zeros | The complex frequencies at which a linearized transfer function grows without limit (poles) or vanishes (zeros), in s⁻¹ (`.PZ`). An RC low-pass has one pole at −1/(RC) |
+| THD | Total harmonic distortion: the size of the harmonics of a signal relative to its fundamental, printed by `.FOUR` |
+| library-only analysis | Distortion, S-parameters, Monte Carlo, worst case and optimization: implemented in the library and its tests, not run by the program ([Architecture](ARCHITECTURE.md#other-analyses-in-the-library)) |
 
 ## Numerical methods
 
@@ -74,10 +76,15 @@ For practical questions see the [FAQ](FAQ.md).
 | Newton-Raphson iteration | Solving a nonlinear circuit by repeatedly linearizing it at the latest guess; `RELTOL`, `ABSTOL` and `VNTOL` decide when it has converged, and `ITL1` and `ITL4` limit it |
 | `GMIN` | Small parallel conductance across a semiconductor junction, typically 10⁻¹² S. In level-1 MOSFETs the option sets the shunt across each bulk junction. It also sets a lower bound for dynamic Gmin during operating-point convergence. [Reference manual](REFERENCE_MANUAL.md) |
 | convergence aids | Gmin stepping, source stepping, dynamic gmin, continuation and pseudo-transient: ways to find an operating point when plain iteration fails. Gmin stepping, source stepping and then Gmin stepping by decades are tried when it fails, unless `.OPTIONS OP_FALLBACK=0`; each can also be chosen with `.OPTIONS` |
+| <a id="gmin-stepping"></a>Gmin stepping | Solving the circuit with a conductance from every node to ground, and again with less of it each time, until it can be left out |
+| <a id="source-stepping"></a>source stepping | Solving the circuit with all sources at a small part of their value, and raising them to the full value in steps |
+| singular matrix | A system without a unique solution: a node whose voltage nothing fixes, or a loop of voltage sources. The message names one unknown involved |
+| KCL check | Kirchhoff's current law at each node, tested at the new solution before an iteration counts as converged |
 | <a id="klu"></a>KLU | The sparse LU solver of SuiteSparse that solves the linear system at each iteration; taken from the system and linked dynamically |
 | <a id="integration-method"></a>integration method | How a transient step turns the derivatives of capacitors and inductors into equations. The choices are backward Euler, trapezoidal (`trap`), BDF2 (`gear`), BDF3 (`gear3`), NDF2 and TR-BDF2. See [startup and method selection](TRANSIENT_ANALYSIS.md#integration-methods). |
 | companion model | A capacitor or inductor replaced, for one time step, by a conductance and a current source that follow from the integration method |
 | <a id="lte"></a>LTE | Local truncation error: the error one step adds, estimated from the charge of capacitors and the flux of inductors (for coupled inductors, their coupled fluxes) |
+| breakpoint | A time at which a source changes its course, such as a corner of `PULSE` or `PWL`. The transient puts a point on each and restarts its integration there |
 | <a id="time-step"></a>fixed and adaptive time step | By default the program steps by `tstep`, or `tmax` when it is shorter, and onto the corners of the sources. With `.OPTIONS ADAPTIVE_STEP=1` it chooses each step from the LTE, up to `tmax` |
 
 ## Output
@@ -90,6 +97,18 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="ssf"></a>SSF | kirimaspice's own binary waveform format (`-o`), with zstd-compressed data blocks. Its specification is not published yet |
 | AC CSV | The text file of an AC analysis, `<base>_ac.csv`: real part, imaginary part, magnitude in dB and phase of each node voltage per frequency |
 | WAV output | A transient result written as audio (`--wav-out`), one channel per node, ±1 V full scale |
+
+## Mixed-signal simulation
+
+| Term | Meaning |
+| --- | --- |
+| co-simulation | Two simulators that solve one system together and exchange values at agreed times. Here one solves the circuit and the other runs the SystemVerilog |
+| host | The program that drives a kirimaspice session: a SystemVerilog simulator with the plugin, or your own code |
+| <a id="session"></a>session | One transient that a host advances point by point through the C or C++ interface ([User Manual](USER_MANUAL.md#embed-a-transient-session)) |
+| commit, rollback | Making the current point final, or going back to the last final point with the history of every device |
+| <a id="bridge"></a>bridge | An `A` element that joins a logic signal and a node: `dac_bridge` turns 0, 1, X and Z into a voltage, `adc_bridge` a voltage into 0, 1 and X |
+| VPI | The C interface of IEEE 1800 through which a plugin reads and drives the signals of a SystemVerilog simulator |
+| FST | The waveform file that the host writes; analog and digital signals share it |
 
 ## Project and the way of working
 

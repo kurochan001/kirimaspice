@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="388" viewBox="0 0 880 388" role="img" aria-labelledby="title desc">
+  <title id="title">Which document to read next</title>
+  <desc id="desc">Three paths start at the README. To use the program: Examples, User Manual, Reference Manual and FAQ. To come from ngspice: Moving from ngspice and the netlist conventions. To understand how it works: How the circuit solver works, Transient analysis and Architecture. To connect it: Mixed-signal simulation. To change it: Development and CLAUDE.md. The Glossary and Known issues serve every path.</desc>
+  <rect width="880" height="388" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#233848"/></marker></defs>
+    <rect x="20" y="34" width="96" height="292" rx="8" fill="#fff" stroke="#233848" stroke-width="1.5"/>
+    <text x="68" y="176" font-size="15" text-anchor="middle" font-weight="bold">README</text>
+    <text x="68" y="196" font-size="12" text-anchor="middle" fill="#52616c">status</text>
+    <path d="M118 66 L150 66" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <text x="158" y="71" font-size="13.5" font-weight="bold">Use it</text>
+    <rect x="318" y="34" width="168" height="64" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="402" y="62" text-anchor="middle" font-weight="bold">Examples</text>
+    <text x="402" y="82" font-size="12" text-anchor="middle" fill="#52616c">run six netlists</text>
+    <rect x="504" y="34" width="168" height="64" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="588" y="62" text-anchor="middle" font-weight="bold">User Manual</text>
+    <text x="588" y="82" font-size="12" text-anchor="middle" fill="#52616c">write and run</text>
+    <path d="M487 66 L502 66" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="690" y="34" width="168" height="64" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="774" y="62" text-anchor="middle" font-weight="bold">Reference Manual</text>
+    <text x="774" y="82" font-size="12" text-anchor="middle" fill="#52616c">look up syntax</text>
+    <path d="M673 66 L688 66" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <path d="M118 142 L150 142" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <text x="158" y="147" font-size="13.5" font-weight="bold">Come from ngspice</text>
+    <rect x="318" y="110" width="168" height="64" rx="8" fill="#fbf8ef" stroke="#d6cba5" stroke-width="1.5"/>
+    <text x="402" y="138" text-anchor="middle" font-weight="bold">Moving from ngspice</text>
+    <text x="402" y="158" font-size="12" text-anchor="middle" fill="#52616c">checklist</text>
+    <rect x="504" y="110" width="168" height="64" rx="8" fill="#fbf8ef" stroke="#d6cba5" stroke-width="1.5"/>
+    <text x="588" y="138" text-anchor="middle" font-weight="bold">Netlist conventions</text>
+    <text x="588" y="158" font-size="12" text-anchor="middle" fill="#52616c">six rules</text>
+    <path d="M487 142 L502 142" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="690" y="110" width="168" height="64" rx="8" fill="#fbf8ef" stroke="#d6cba5" stroke-width="1.5"/>
+    <text x="774" y="138" text-anchor="middle" font-weight="bold">Known issues</text>
+    <text x="774" y="158" font-size="12" text-anchor="middle" fill="#52616c">differences measured</text>
+    <path d="M673 142 L688 142" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <path d="M118 218 L150 218" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <text x="158" y="223" font-size="13.5" font-weight="bold">Understand it</text>
+    <rect x="318" y="186" width="168" height="64" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="402" y="214" text-anchor="middle" font-weight="bold">How the solver works</text>
+    <text x="402" y="234" font-size="12" text-anchor="middle" fill="#52616c">one RC circuit</text>
+    <rect x="504" y="186" width="168" height="64" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="588" y="214" text-anchor="middle" font-weight="bold">Transient analysis</text>
+    <text x="588" y="234" font-size="12" text-anchor="middle" fill="#52616c">steps and accuracy</text>
+    <path d="M487 218 L502 218" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="690" y="186" width="168" height="64" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="774" y="214" text-anchor="middle" font-weight="bold">Architecture</text>
+    <text x="774" y="234" font-size="12" text-anchor="middle" fill="#52616c">the code</text>
+    <path d="M673 218 L688 218" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <path d="M118 294 L150 294" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <text x="158" y="299" font-size="13.5" font-weight="bold">Connect or change it</text>
+    <rect x="318" y="262" width="168" height="64" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
+    <text x="402" y="290" text-anchor="middle" font-weight="bold">Mixed-signal</text>
+    <text x="402" y="310" font-size="12" text-anchor="middle" fill="#52616c">with kirimasim</text>
+    <rect x="504" y="262" width="168" height="64" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
+    <text x="588" y="290" text-anchor="middle" font-weight="bold">Development</text>
+    <text x="588" y="310" font-size="12" text-anchor="middle" fill="#52616c">build, test, push</text>
+    <path d="M487 294 L502 294" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="690" y="262" width="168" height="64" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
+    <text x="774" y="290" text-anchor="middle" font-weight="bold">CLAUDE.md</text>
+    <text x="774" y="310" font-size="12" text-anchor="middle" fill="#52616c">the rules</text>
+    <path d="M673 294 L688 294" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <text x="20" y="362" font-size="12.5" fill="#52616c">On every path: the Glossary for terms, the FAQ for common questions, Known issues before you rely on a result.</text>
+  </g>
+</svg>

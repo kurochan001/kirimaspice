@@ -20,6 +20,7 @@ rules that bind people and agents alike, and
 - [Fix a bug](#fix-a-bug)
 - [Expected values and reference data](#expected-values-and-reference-data)
 - [Benchmarks](#benchmarks)
+- [Figures of the documents](#figures-of-the-documents)
 - [Debugging aids](#debugging-aids)
 
 ## Build for development
@@ -110,6 +111,8 @@ python3 tools/local_ci.py
 python3 tools/local_ci.py --history   # also scan every commit
 ```
 
+![tools/local_ci.py builds, runs CTest, compares the failures with the known ones, and runs check_banned.py and check_spdx.py. The same script runs on your machine before a push, in CI with GCC and Clang, and every night with AddressSanitizer and with ngspice.](figures/local-ci.svg)
+
 `tools/local_ci.py` configures, builds and tests in `build/` (Release,
 Ninja), compares the failures with `tests/known_failures.txt`, and runs
 `tools/check_banned.py` and `tools/check_spdx.py`. It prints a summary and
@@ -145,7 +148,7 @@ it. The private patterns of the history scan come from the
 A device's equations are written once. Every analysis (operating point, DC
 sweep, AC, transient, noise) evaluates a device through the same model
 code, so do not add a second copy of a formula for one analysis. Where
-this is not yet so (BSIM4's noise sources),
+this is not yet so (the BSIM4 parameter extractor),
 [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) says so; new code must not
 add more such cases. `tests/unit/test_small_signal_consistency.cpp` checks
 that a device's AC gain equals the slope of its DC transfer curve; add a
@@ -263,6 +266,21 @@ them, CI does not build them, and their results are not published.
 that both the program and ngspice run;
 [KNOWN_ISSUES](../KNOWN_ISSUES.md#analyses) records how long each takes
 and how to repeat the comparison.
+
+## Figures of the documents
+
+The figures are SVG files in `docs/figures/`. A figure with text has a
+Japanese version, `<name>.ja.svg`, where the Japanese document needs one.
+
+| Script | Draws | Needs |
+| --- | --- | --- |
+| `tools/guide_figures.py` | the figures of the README, the manuals and the examples, in both languages | `build/kirimaspice` for the waveforms |
+| `tools/solver_figures.py` | the figures of [SOLVER_ALGORITHMS](SOLVER_ALGORITHMS.md), except the circuit | `build/kirimaspice` and `build/tests/solver_guide_runs` |
+| `tools/progress_figure.py <date>` | the checklist of the README, from `TODO.md` and `TODO.ja.md` | — |
+
+After changing a script, draw the figures again and look at both languages:
+text may run out of its box in one of them. `rsvg-convert` or a browser
+shows an SVG file. The scripts print the numbers that the documents quote.
 
 ## Debugging aids
 

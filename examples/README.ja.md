@@ -31,6 +31,8 @@ build/kirimaspice examples/test_simple_divider.sp
 
 ## パラメータ、関数、サブ回路
 
+![V1 は 2 V。1 kΩ の R1 と 2 kΩ の R2 で分圧し、out は 1.33333 V。サブ回路 DIV のインスタンス X1 は、同じ 2 V を 3 kΩ と 1 kΩ で分圧し、xout は 0.5 V。](../docs/figures/params-subckt.ja.svg)
+
 ```sh
 build/kirimaspice examples/params_subckt.sp
 ```
@@ -45,6 +47,8 @@ build/kirimaspice examples/params_subckt.sp
 ```sh
 build/kirimaspice examples/diode_iv.sp --raw-out diode_iv.raw
 ```
+
+![0.05 V から 0.8 V までのダイオードの電流を対数目盛りで描いた図。プログラムの点は解析解の曲線に乗り、59.6 mV ごとに 1 桁増える。0.1 V より下では、GMIN が接合と同じくらいの電流を流す。](../docs/figures/diode-iv.ja.svg)
 
 プログラムはスイープの要約しか表示しないので、値は raw ファイルにあります。27 °C で `IS=1e-14`、`N=1` の
 とき、電流は I = IS·(exp(V/V<sub>T</sub>) − 1) + GMIN·V（V<sub>T</sub> = kT/q = 25.865 mV。GMIN は SPICE が接合に
@@ -61,6 +65,8 @@ SPICE と同じく、Newton 法の 1 回ごとに接合電圧が動く幅を制�
 ```sh
 build/kirimaspice examples/rc_step.sp --raw-out rc_step.raw
 ```
+
+![キャパシタの電圧が 0 V から 1 V へ近づく。プログラムの点は 1 − exp(−t/RC) の曲線に乗り、1 ms で 0.632105 V を通る。](../docs/figures/rc-step-response.ja.svg)
 
 1 kΩ と 1 µF（RC = 1 ms）を 0 V から 1 V へのステップで駆動します。理想ステップなら 1 ms で
 1 − e⁻¹ ≈ 0.632121 V です。例題の入力は 1 ns で立ち上がります。既定の台形則、`tstep` = 10 µs での計算値は 0.632105 V です。
@@ -108,3 +114,16 @@ build/kirimaspice examples/rc_lowpass_ac.sp -o rc_lowpass
 | --- | ---: | ---: | --- |
 | 遮断周波数 ≈ 159.15 Hz | −3.010 dB | −45° | 縦の破線です。$1/(2\pi RC)$ で求めた周波数は、掃引点の間にあります。 |
 | 1 kHz | −16.072 dB | −80.96° | `frequency` が 1000 Hz の行です。CTest が利得と位相を確認します。 |
+
+## 次に変えてみる
+
+どの行も、例題を 1 か所だけ変えるもので、結果を先に計算できます。値は 2026-12-20 に v0.0.1 で実行したものです。
+
+| もとの例題 | 変えるところ | 予想される結果 |
+| --- | --- | --- |
+| `test_simple_divider.sp` | `R2 n2 0 2k` | V(n2) = 3.3 × 2/3 = 2.2 V |
+| `params_subckt.sp` | `X1 in xout DIV` とし、`RTOP=3k` を消す | 既定の 1 kΩ になり、V(xout) = 1 V |
+| `diode_iv.sp` | `.TEMP 27 100` を足す | スイープが 2 回になる。`IS` は 27 °C での値なので、同じ電圧なら熱いほうが多く流れる |
+| `rc_step.sp` | `.MEASURE TRAN t50 WHEN v(out)=0.5` を足す | RC·ln 2 = 0.693147 ms。プログラムの値は 0.693202 ms |
+| `rc_step.sp` | `.tran 100u 5m` | 1 ms での誤差が約 100 倍になる（[表](../docs/FAQ.ja.md#tstep-はどのくらい小さくすればよいですか)） |
+| `rc_lowpass_ac.sp` | `.MEASURE AC f3db WHEN vdb(out)=-3.0103` を足す | 1/(2πRC) = 159.15 Hz。スイープの 2 点の間から読む |

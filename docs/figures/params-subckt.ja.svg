@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="356" viewBox="0 0 760 356" role="img" aria-labelledby="title desc">
+  <title id="title">examples/params_subckt.sp の回路</title>
+  <desc id="desc">V1 はノード in に 2 V を与える（VH = HALF(VIN)）。1 kΩ の R1 と 2 kΩ の R2 で分圧し、out は 1.33333 V。DIV のインスタンス X1 は同じノードを 3 kΩ と 1 kΩ で分圧し、xout は 0.5 V。3 kΩ は既定の 1 kΩ の代わりに X1 の行の RTOP=3k で決まる。</desc>
+  <rect width="760" height="356" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <line x1="116" y1="70" x2="560" y2="70" stroke="#233848" stroke-width="2"/>
+    <line x1="116" y1="290" x2="560" y2="290" stroke="#233848" stroke-width="2"/>
+    <line x1="116" y1="70" x2="116" y2="158" stroke="#233848" stroke-width="2"/>
+    <circle cx="116" cy="180" r="22" fill="#fff" stroke="#233848" stroke-width="2"/>
+    <text x="116" y="176" font-size="15" text-anchor="middle">+</text>
+    <text x="116" y="195" font-size="15" text-anchor="middle">−</text>
+    <line x1="116" y1="202" x2="116" y2="290" stroke="#233848" stroke-width="2"/>
+    <text x="86" y="174" text-anchor="end" font-weight="bold">V1</text>
+    <text x="86" y="191" font-size="12" text-anchor="end">{VH} = 2 V</text>
+    <line x1="270" y1="70" x2="270" y2="103" stroke="#233848" stroke-width="2"/>
+    <rect x="262" y="103" width="16" height="44" rx="2" fill="#fff" stroke="#233848" stroke-width="2"/>
+    <line x1="270" y1="147" x2="270" y2="180" stroke="#233848" stroke-width="2"/>
+    <text x="286" y="123" font-weight="bold">R1</text>
+    <text x="286" y="140">1k</text>
+    <line x1="270" y1="180" x2="270" y2="213" stroke="#233848" stroke-width="2"/>
+    <rect x="262" y="213" width="16" height="44" rx="2" fill="#fff" stroke="#233848" stroke-width="2"/>
+    <line x1="270" y1="257" x2="270" y2="290" stroke="#233848" stroke-width="2"/>
+    <text x="286" y="233" font-weight="bold">R2</text>
+    <text x="286" y="250">{RLOAD} = 2k</text>
+    <circle cx="270" cy="180" r="5" fill="#1b64be" stroke="#fff" stroke-width="2"/>
+    <line x1="270" y1="180" x2="226" y2="180" stroke="#233848" stroke-width="2"/>
+    <text x="220" y="176" text-anchor="end" fill="#1b64be" font-weight="bold">out</text>
+    <text x="220" y="193" text-anchor="end">1.33333 V</text>
+    <rect x="440" y="44" width="246" height="272" rx="10" fill="#eef6f3" stroke="#126757" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <line x1="440" y1="70" x2="560" y2="70" stroke="#233848" stroke-width="2"/>
+    <line x1="440" y1="290" x2="560" y2="290" stroke="#233848" stroke-width="2"/>
+    <text x="676" y="64" text-anchor="end" fill="#126757" font-weight="bold">X1 : DIV</text>
+    <line x1="560" y1="70" x2="560" y2="103" stroke="#233848" stroke-width="2"/>
+    <rect x="552" y="103" width="16" height="44" rx="2" fill="#fff" stroke="#233848" stroke-width="2"/>
+    <line x1="560" y1="147" x2="560" y2="180" stroke="#233848" stroke-width="2"/>
+    <text x="576" y="123" font-weight="bold">X1.R1</text>
+    <text x="576" y="140">{RTOP} = 3k</text>
+    <line x1="560" y1="180" x2="560" y2="213" stroke="#233848" stroke-width="2"/>
+    <rect x="552" y="213" width="16" height="44" rx="2" fill="#fff" stroke="#233848" stroke-width="2"/>
+    <line x1="560" y1="257" x2="560" y2="290" stroke="#233848" stroke-width="2"/>
+    <text x="576" y="233" font-weight="bold">X1.R2</text>
+    <text x="576" y="250">1k</text>
+    <circle cx="560" cy="180" r="5" fill="#1b64be" stroke="#fff" stroke-width="2"/>
+    <line x1="560" y1="180" x2="516" y2="180" stroke="#233848" stroke-width="2"/>
+    <text x="510" y="176" text-anchor="end" fill="#1b64be" font-weight="bold">xout</text>
+    <text x="510" y="193" text-anchor="end">0.5 V</text>
+    <text x="180" y="60" text-anchor="middle" fill="#1b64be" font-weight="bold">in  2 V</text>
+    <circle cx="270" cy="70" r="4" fill="#233848" stroke="#fff" stroke-width="2"/>
+    <circle cx="270" cy="290" r="4" fill="#233848" stroke="#fff" stroke-width="2"/>
+    <line x1="180" y1="290" x2="180" y2="302" stroke="#233848" stroke-width="2"/>
+    <line x1="168" y1="302" x2="192" y2="302" stroke="#233848" stroke-width="2"/>
+    <line x1="172" y1="307" x2="188" y2="307" stroke="#233848" stroke-width="2"/>
+    <line x1="176" y1="312" x2="184" y2="312" stroke="#233848" stroke-width="2"/>
+    <text x="20" y="344" font-size="12.5" fill="#52616c">{…} は式。X1 の行の RTOP=3k が、.SUBCKT の行の既定値 RTOP=1k を置き換える。</text>
+  </g>
+</svg>

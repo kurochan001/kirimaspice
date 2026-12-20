@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="336" viewBox="0 0 880 336" role="img" aria-labelledby="title desc">
+  <title id="title">How the program looks for an operating point</title>
+  <desc id="desc">Newton's method is tried first. If it fails, Gmin stepping, then source stepping, and then Gmin stepping by decades from 10 mS are tried; the last one is left out when the matrix is singular. The first that converges gives the operating point. If none does, the analysis fails with exit code 1. OP_FALLBACK=0 stops after Newton's method.</desc>
+  <rect width="880" height="336" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <defs><marker id="ok" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#126757"/></marker></defs>
+    <defs><marker id="ng" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#915328"/></marker></defs>
+    <rect x="20" y="60" width="180" height="88" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="110" y="83" font-size="14" text-anchor="middle" font-weight="bold">1 Newton's method</text>
+    <text x="110" y="103" font-size="12" text-anchor="middle">from 0 V or .NODESET</text>
+    <text x="110" y="121" font-size="12" text-anchor="middle">ITL1 = 100 iterations</text>
+    <rect x="240" y="60" width="180" height="88" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="330" y="83" font-size="14" text-anchor="middle" font-weight="bold">2 Gmin stepping</text>
+    <text x="330" y="103" font-size="12" text-anchor="middle">a conductance to ground,</text>
+    <text x="330" y="121" font-size="12" text-anchor="middle">1 µS down to 1 pS, then none</text>
+    <rect x="460" y="60" width="180" height="88" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="550" y="83" font-size="14" text-anchor="middle" font-weight="bold">3 Source stepping</text>
+    <text x="550" y="103" font-size="12" text-anchor="middle">all sources from 1 %</text>
+    <text x="550" y="121" font-size="12" text-anchor="middle">up to their full value</text>
+    <rect x="680" y="60" width="180" height="88" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="770" y="83" font-size="14" text-anchor="middle" font-weight="bold">4 Gmin by decades</text>
+    <text x="770" y="103" font-size="12" text-anchor="middle">starts at 10 mS</text>
+    <text x="770" y="121" font-size="12" text-anchor="middle">not for a singular matrix</text>
+    <path d="M202 104 L237 104" fill="none" stroke="#915328" stroke-width="2" stroke-linejoin="round" marker-end="url(#ng)"/>
+    <text x="219" y="94" font-size="11.5" text-anchor="middle" fill="#915328">fails</text>
+    <path d="M422 104 L457 104" fill="none" stroke="#915328" stroke-width="2" stroke-linejoin="round" marker-end="url(#ng)"/>
+    <text x="439" y="94" font-size="11.5" text-anchor="middle" fill="#915328">fails</text>
+    <path d="M642 104 L677 104" fill="none" stroke="#915328" stroke-width="2" stroke-linejoin="round" marker-end="url(#ng)"/>
+    <text x="659" y="94" font-size="11.5" text-anchor="middle" fill="#915328">fails</text>
+    <rect x="20" y="226" width="620" height="46" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="330" y="254" font-size="14" text-anchor="middle" font-weight="bold">operating point found: the analysis goes on</text>
+    <rect x="680" y="226" width="180" height="46" rx="8" fill="#f8f0ea" stroke="#d2b39c" stroke-width="1.5"/>
+    <text x="770" y="254" font-size="13.5" text-anchor="middle" font-weight="bold">error, exit code 1</text>
+    <path d="M110 150 L110 222" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#ok)"/>
+    <path d="M330 150 L330 222" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#ok)"/>
+    <path d="M550 150 L550 222" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#ok)"/>
+    <text x="118" y="190" font-size="12" fill="#126757">converged</text>
+    <path d="M720 150 L720 188 L610 188 L610 222" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#ok)"/>
+    <path d="M810 150 L810 222" fill="none" stroke="#915328" stroke-width="2" stroke-linejoin="round" marker-end="url(#ng)"/>
+    <text x="818" y="190" font-size="12" fill="#915328">fails</text>
+    <text x="20" y="34" font-size="12.5" fill="#52616c">Steps 2 to 4 run only after a failure, each named in a warning. OP_FALLBACK=0 leaves them out.</text>
+    <text x="20" y="308" font-size="12.5" fill="#52616c">A node without a DC path to ground makes the matrix singular, and no step here mends that: add the path.</text>
+  </g>
+</svg>

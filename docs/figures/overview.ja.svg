@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="452" viewBox="0 0 880 452" role="img" aria-labelledby="title desc">
+  <title id="title">kirimaspice への入力と、得られる出力</title>
+  <desc id="desc">ネットリストには回路、モデル、解析の行がある。プログラム kirimaspice はそれを読み、回路を組み立て、ニュートン法と KLU で方程式を解く。結果は標準出力、SPICE3 の raw ファイル、AC の CSV、SSF、WAV に出る。これとは別に、SystemVerilog シミュレータなどのホストは、共有ライブラリ kirimaspice_c の C のインターフェースで固定ステップの過渡解析のセッションを動かし、波形ファイルはホストが書く。</desc>
+  <rect width="880" height="452" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#233848"/></marker></defs>
+    <defs><marker id="green" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#126757"/></marker></defs>
+    <text x="20" y="28" font-size="15" font-weight="bold">コマンドライン</text>
+    <rect x="20" y="44" width="214" height="196" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
+    <text x="127" y="67" font-size="14" text-anchor="middle" font-weight="bold">ネットリスト</text>
+    <text x="127" y="87" font-size="12.5" text-anchor="middle">素子：R C L V I D Q M …</text>
+    <text x="127" y="105" font-size="12.5" text-anchor="middle">.MODEL  .PARAM  .SUBCKT</text>
+    <text x="127" y="123" font-size="12.5" text-anchor="middle">.INCLUDE  .LIB</text>
+    <text x="127" y="141" font-size="12.5" text-anchor="middle"></text>
+    <text x="127" y="159" font-size="12.5" text-anchor="middle">解析：</text>
+    <text x="127" y="177" font-size="12.5" text-anchor="middle">.OP  .DC  .TRAN  .AC  .TF</text>
+    <text x="127" y="195" font-size="12.5" text-anchor="middle">.SENS  .NOISE  .PZ  .FOUR</text>
+    <rect x="294" y="44" width="262" height="196" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="425" y="68" font-size="15" text-anchor="middle" font-weight="bold">kirimaspice</text>
+    <rect x="308" y="82" width="234" height="31" rx="6" fill="#fff" stroke="#a7bdc9" stroke-width="1"/>
+    <text x="318" y="102" font-size="12.5" font-weight="bold">パーサー</text>
+    <text x="388" y="102" font-size="12.5">ネットリストを読む</text>
+    <rect x="308" y="120" width="234" height="31" rx="6" fill="#fff" stroke="#a7bdc9" stroke-width="1"/>
+    <text x="318" y="140" font-size="12.5" font-weight="bold">素子</text>
+    <text x="388" y="140" font-size="12.5">行列に書き込む</text>
+    <rect x="308" y="158" width="234" height="31" rx="6" fill="#fff" stroke="#a7bdc9" stroke-width="1"/>
+    <text x="318" y="178" font-size="12.5" font-weight="bold">ソルバー</text>
+    <text x="388" y="178" font-size="12.5">ニュートン法、KLU</text>
+    <rect x="308" y="196" width="234" height="31" rx="6" fill="#fff" stroke="#a7bdc9" stroke-width="1"/>
+    <text x="318" y="216" font-size="12.5" font-weight="bold">繰り返し</text>
+    <text x="388" y="216" font-size="12.5">.TEMP  .STEP PARAM</text>
+    <path d="M236 142 L290 142" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <path d="M558 142 L612 142" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="616" y="44" width="244" height="196" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="738" y="68" font-size="14" text-anchor="middle" font-weight="bold">結果</text>
+    <text x="630" y="98" font-size="12.5" font-weight="bold">標準出力</text>
+    <text x="740" y="98" font-size="12">値、表、.MEASURE</text>
+    <text x="630" y="128" font-size="12.5" font-weight="bold">--raw-out</text>
+    <text x="740" y="128" font-size="12">SPICE3 raw の波形</text>
+    <text x="630" y="158" font-size="12.5" font-weight="bold">&lt;name&gt;_ac.csv</text>
+    <text x="740" y="158" font-size="12">AC 解析で必ず</text>
+    <text x="630" y="188" font-size="12.5" font-weight="bold">-o</text>
+    <text x="740" y="188" font-size="12">SSF の波形</text>
+    <text x="630" y="218" font-size="12.5" font-weight="bold">--wav-out</text>
+    <text x="740" y="218" font-size="12">過渡解析を音声で</text>
+    <line x1="20" y1="262" x2="860" y2="262" stroke="#dde4e8" stroke-width="1"/>
+    <text x="20" y="290" font-size="15" font-weight="bold">ほかのプログラムの中で</text>
+    <rect x="20" y="306" width="214" height="88" rx="8" fill="#fbf8ef" stroke="#d6cba5" stroke-width="1.5"/>
+    <text x="127" y="329" font-size="14" text-anchor="middle" font-weight="bold">ホストのプログラム</text>
+    <text x="127" y="349" font-size="12.5" text-anchor="middle">kirimasim ＋ kirimasim-ams</text>
+    <text x="127" y="367" font-size="12.5" text-anchor="middle">または自分の C / C++</text>
+    <rect x="294" y="306" width="262" height="88" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="425" y="329" font-size="14" text-anchor="middle" font-weight="bold">kirimaspice_c</text>
+    <text x="425" y="349" font-size="12.5" text-anchor="middle">C のインターフェース：transient.h</text>
+    <text x="425" y="367" font-size="12.5" text-anchor="middle">固定ステップの過渡解析</text>
+    <path d="M236 338 L290 338" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#green)"/>
+    <path d="M292 364 L238 364" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#green)"/>
+    <rect x="616" y="306" width="244" height="88" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="738" y="329" font-size="14" text-anchor="middle" font-weight="bold">1 点ずつ進める</text>
+    <text x="738" y="349" font-size="12.5" text-anchor="middle">advance → commit / rollback</text>
+    <text x="738" y="367" font-size="12.5" text-anchor="middle">波形はホストが記録する</text>
+    <path d="M558 350 L612 350" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#green)"/>
+    <text x="20" y="424" font-size="12.5" fill="#52616c">回路図エディタや波形の画面はない。raw ファイルは ngspice で開け、Python のツールで描ける。</text>
+  </g>
+</svg>

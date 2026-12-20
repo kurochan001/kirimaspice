@@ -34,6 +34,8 @@ terminal, so a source that delivers current shows a negative value
 
 ## Parameters, a function and a subcircuit
 
+![V1 gives 2 V. R1 of 1 kΩ and R2 of 2 kΩ divide it, so out is 1.33333 V. The instance X1 of the subcircuit DIV divides the same 2 V with 3 kΩ and 1 kΩ, so xout is 0.5 V.](../docs/figures/params-subckt.svg)
+
 ```sh
 build/kirimaspice examples/params_subckt.sp
 ```
@@ -49,6 +51,8 @@ the `.SUBCKT` line.
 ```sh
 build/kirimaspice examples/diode_iv.sp --raw-out diode_iv.raw
 ```
+
+![Current of the diode from 0.05 to 0.8 V on a logarithmic scale. The points of the program lie on the analytic curve, which rises by a decade every 59.6 mV. Below 0.1 V the GMIN shunt carries about as much as the junction.](../docs/figures/diode-iv.svg)
 
 The program prints only a summary of a sweep; the values are in the raw
 file. With `IS=1e-14` and `N=1` at 27 °C the current follows
@@ -69,6 +73,8 @@ as SPICE does; the converged result is still that of the equation.
 ```sh
 build/kirimaspice examples/rc_step.sp --raw-out rc_step.raw
 ```
+
+![The voltage across the capacitor rises from 0 V toward 1 V. The points of the program lie on the curve 1 − exp(−t/RC) and pass 0.632105 V at 1 ms.](../docs/figures/rc-step-response.svg)
 
 1 kΩ and 1 µF (RC = 1 ms) driven by a 0-to-1 V step. For an ideal instantaneous step,
 the value at 1 ms is 1 − e⁻¹ ≈ 0.632121 V. The example has a 1 ns rise
@@ -122,3 +128,17 @@ show every fifth point in the AC CSV, starting at 10 Hz.
 | --- | ---: | ---: | --- |
 | Cutoff ≈ 159.15 Hz | −3.010 dB | −45° | The vertical dashed line. This frequency, $1/(2\pi RC)$, lies between sweep points. |
 | 1 kHz | −16.072 dB | −80.96° | The CSV row with `frequency` equal to 1000 Hz. CTest checks both gain and phase. |
+
+## What to change next
+
+Each line changes one thing in an example and has a result you can work out
+first. The values were run with v0.0.1 on 2026-12-20.
+
+| Start from | Change | Expect |
+| --- | --- | --- |
+| `test_simple_divider.sp` | `R2 n2 0 2k` | V(n2) = 3.3 × 2/3 = 2.2 V |
+| `params_subckt.sp` | `X1 in xout DIV` without `RTOP=3k` | The default of 1 kΩ: V(xout) = 1 V |
+| `diode_iv.sp` | Add `.TEMP 27 100` | Two sweeps; with a fixed `IS` at 27 °C, the hot diode carries more at the same voltage |
+| `rc_step.sp` | Add `.MEASURE TRAN t50 WHEN v(out)=0.5` | RC·ln 2 = 0.693147 ms; the program gives 0.693202 ms |
+| `rc_step.sp` | `.tran 100u 5m` | The error at 1 ms grows about a hundredfold ([table](../docs/FAQ.md#how-small-must-tstep-be)) |
+| `rc_lowpass_ac.sp` | Add `.MEASURE AC f3db WHEN vdb(out)=-3.0103` | 1/(2πRC) = 159.15 Hz, read between two points of the sweep |

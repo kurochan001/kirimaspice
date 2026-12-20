@@ -143,7 +143,14 @@ I(VDD) = -0.00165 A
 
 ## ネットリストを書く
 
-ネットリストはテキストファイルです。下の決まりは、ほかの SPICE シミュレータを使ってきた人が
+ネットリストはテキストファイルです。1 行ごとに役割があります。
+
+![注釈を付けた RC 回路のネットリスト。1 行目はタイトル、アスタリスクで始まる行はコメント、V1、R1、C1 の行は名前とノードと値、ドットで始まる行は過渡解析と測定の指定。](figures/netlist-anatomy.ja.svg)
+
+このまま実行すると `t50 = 0.000693202` と表示されます。出力が最終値の半分になるまでの時間は 0.693 ms で、
+RC·ln 2 に当たります。
+
+下の決まりは、ほかの SPICE シミュレータを使ってきた人が
 よく驚くものです。すべての決まりは[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#ネットリストの書式)にあります。
 
 - **1 行目がタイトルです。** ngspice と同じく、中身は問わず、空でもタイトルです。空の行で始まるネットリストは
@@ -323,6 +330,11 @@ WAV はノード電圧を音声のサンプルレートで取り直して保存�
 ngspice と同じです。
 
 上の RC の例では、1 ms の `V(out)` は 0.632105 V です。立ち上がり時間を 0 とした理想ステップの解析解は 1 − e⁻¹ ≈ 0.632121 V です。
+
+![キャパシタの電圧が 0 V から 1 V へ近づく。プログラムの点は 1 − exp(−t/RC) の曲線に乗り、1 ms で 0.632105 V を通る。](figures/rc-step-response.ja.svg)
+
+[`tstep` はどのくらい小さくすればよいですか？](FAQ.ja.md#tstep-はどのくらい小さくすればよいですか)に、刻みによる
+1 ms での誤差の減り方があります。
 
 ### AC
 
@@ -530,6 +542,8 @@ Newton 法だけで動作点が求まらないときは、プログラムが自�
 代わりに使う方法を選べます。
 どれも `<名前>=<値>` の形で、値は数です。倍率を付けても構いません。
 
+![まずニュートン法で解く。失敗すると Gmin ステッピング、ソースステッピング、1 桁ずつの Gmin ステッピングを順に試し、最初に収束したものを動作点とする。すべて失敗すると終了コード 1 で終わる。](figures/op-fallback.ja.svg)
+
 | オプション | 効果 |
 | --- | --- |
 | `GMIN_STEPPING=1` | グラウンドへの大きなコンダクタンスから始めて小さくする |
@@ -561,6 +575,27 @@ Newton 法だけで動作点が求まらないときは、プログラムが自�
 その設定や素子なしで実行を続けます。
 
 ## 困ったとき
+
+まずメッセージを表で探してください。1 行では足りないものは、表の後の節で説明します。メッセージの出ない疑問は
+[FAQ](FAQ.ja.md#短い答え) にあります。
+
+| メッセージ | 意味 | すること |
+| --- | --- | --- |
+| `Cannot open file: ...` | ネットリスト、または読み込むファイルのパスが違う | 実行しているディレクトリから確かめる。`.INCLUDE` は、それを書いたファイルの場所から数える |
+| `unknown option --...` | プログラムの知らないオプションがある | `build/kirimaspice --help` に一覧がある |
+| `Invalid number format: '1k5'` | 数の後ろに、文字以外のものがある | `1.5k` と書く |
+| `Unexpected '$' in the source` | `$` はコメントの始まりにならない | `;` を使う |
+| `Unknown element letter 'W'` | その素子はない | [素子の文字の対応](PORTING.ja.md#対応の一覧) |
+| `Unknown .MODEL device type: ...` | カードの型が、メッセージに並ぶもののどれでもない | [モデル](REFERENCE_MANUAL.ja.md#モデル) |
+| `LEVEL=... is not implemented` | そのレベルの MOSFET モデルはない | 使えるレベルはメッセージに出る |
+| `Undefined ... model` | その名前の `.MODEL` がない | [下の節](#undefined-diode-modelundefined-bjt-modelundefined-mosfet-model-が出る) |
+| `... is not used`（警告） | カードや素子の行に、モデルが読まないパラメーターがある | 結果に影響するかを判断する |
+| `unknown directive ... is ignored`（警告） | そのディレクティブはない | [ディレクティブ](REFERENCE_MANUAL.ja.md#ディレクティブ) |
+| `Unknown .OPTION parameter`（警告） | オプションの綴りの誤りか、ないオプション。その設定なしで続ける | [オプション](REFERENCE_MANUAL.ja.md#オプション) |
+| `singular matrix: check ...` | 直流の経路がないノードか、電圧源のループ | [下の節](#singular-matrix-check-vノード-や-check-i電源-が出る) |
+| `trying Gmin stepping`（警告） | ニュートン法だけでは収束せず、プログラムが別の方法を試している | 終了コードが 0 なら何もしなくてよい |
+| `unsupported device in pole-zero analysis` | `.PZ` がその素子を線形化できない | [素子のモデルに含まれるもの](REFERENCE_MANUAL.ja.md#素子のモデルに含まれるもの) |
+| `requires a mixed-signal session` | ネットリストに `A` 素子がある | [デジタル・アナログ混在シミュレーション](MIXED_SIGNAL.ja.md) |
 
 ### `Undefined diode model`、`Undefined BJT model`、`Undefined MOSFET model` が出る
 

@@ -18,6 +18,7 @@
 - [不具合を直す](#不具合を直す)
 - [期待値と参照データ](#期待値と参照データ)
 - [ベンチマーク](#ベンチマーク)
+- [文書の図](#文書の図)
 - [デバッグの助け](#デバッグの助け)
 
 ## 開発用にビルドする
@@ -96,6 +97,8 @@ build/tests/test_parser --gtest_filter='*Ground*' # GoogleTest のプログラ�
 python3 tools/local_ci.py
 python3 tools/local_ci.py --history   # すべてのコミットも調べる
 ```
+
+![tools/local_ci.py はビルド、CTest、既知の失敗との照合、check_banned.py、check_spdx.py を順に行う。同じスクリプトが、push の前に手元で、CI の GCC と Clang で、毎晩の AddressSanitizer と ngspice を入れたジョブで動く。](figures/local-ci.ja.svg)
 
 `tools/local_ci.py` は、`build/` で構成、ビルド、テストを行い（Release、Ninja）、失敗を
 `tests/known_failures.txt` と比べ、`tools/check_banned.py` と `tools/check_spdx.py` を実行します。
@@ -222,6 +225,19 @@ cmake --build build-bench --target bench_device_stamping
 ビルドせず、その結果は公開していません。`tests/benchmarks/rc_ladder.py` は、このプログラムと ngspice の
 両方が実行する 200 段の RC ラダーのネットリストを書き出します。それぞれにかかる時間と、比較のやり直し方は
 [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#解析) にあります。
+
+## 文書の図
+
+図は `docs/figures/` の SVG ファイルです。文字のある図には、日本語の文書で必要なら、日本語版の `<名前>.ja.svg` があります。
+
+| スクリプト | 描くもの | 必要なもの |
+| --- | --- | --- |
+| `tools/guide_figures.py` | README、マニュアル、例題の図（日本語と英語） | 波形の図には `build/kirimaspice` |
+| `tools/solver_figures.py` | [回路方程式の解き方](SOLVER_ALGORITHMS.ja.md)の、回路図以外の図 | `build/kirimaspice` と `build/tests/solver_guide_runs` |
+| `tools/progress_figure.py <日付>` | README の開発項目の図。`TODO.md` と `TODO.ja.md` から描く | — |
+
+スクリプトを変えたら図を描き直し、両方の言語で見てください。片方だけ文字が枠からはみ出すことがあります。SVG は
+`rsvg-convert` かブラウザで見られます。文書に引用している数値は、スクリプトが表示します。
 
 ## デバッグの助け
 

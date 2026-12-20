@@ -14,6 +14,7 @@ measurements are in
 ## Contents
 
 - [What is the same](#what-is-the-same)
+- [Side by side](#side-by-side)
 - [Run it](#run-it)
 - [Check the netlist](#check-the-netlist)
 - [Compare the results](#compare-the-results)
@@ -40,6 +41,50 @@ after the diodes, bipolar transistors, MOSFETs, MESFETs and JFETs that use
 it.
 ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 ([Reference Manual](REFERENCE_MANUAL.md#output-formats)).
+
+## Side by side
+
+Three tables show at a glance what carries over. The ngspice columns are
+from its manual (version 42, Table 2.1, sections 2.2 and 11.2); the
+kirimaspice columns were checked by running v0.0.1 on 2026-12-20.
+
+**First letters.** Look for the rows in bold: the letter exists in both
+programs and means another device.
+
+| Letter | In ngspice | In kirimaspice |
+| --- | --- | --- |
+| `R C L K V I E F G H B D Q J T X` | As in SPICE | The same |
+| `M` | MOSFET | The same, but compare the `LEVEL` (below) |
+| `Z` | MESFET | The same, `LEVEL=1` only |
+| `O` | Lossy line, parameters on an `LTRA` card | Lossy line, parameters on its own line |
+| `A` | Any XSPICE code model | `adc_bridge` and `dac_bridge` only, in a mixed-signal session |
+| **`S`** | **Voltage-controlled switch** | **SCR** |
+| **`Y`** | **Single lossy line (TXL)** | **TRIAC** |
+| `W`, `N`, `P`, `U` | Current-controlled switch, Verilog-A or numerical device, coupled lines, RC line or digital block | Parse error |
+
+**MOSFET levels.** `LEVEL=10` is accepted by both and is not the same device.
+
+| `LEVEL` | In ngspice | In kirimaspice |
+| --- | --- | --- |
+| 1, 3 | MOS1, MOS3 | The same models, with the limits of [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) |
+| 2, 4, 5, 6, 9 | MOS2, BSIM1, BSIM2, MOS6, MOS9 | Error |
+| 8, 49 | BSIM3 | A simplified BSIM3 |
+| 14, 54 | BSIM4 | BSIM4 4.8.3 |
+| **10** | **BSIMSOI 4** | **SiC MOSFET** |
+| 55 to 58, 60, 68, 73 | SOI models, HiSIM2, HiSIM_HV | Error |
+| 11, 12, 20, 21 | Not in the manual's table | GaN HEMT, FinFET, VDMOS, IGBT |
+| A card of type `VDMOS` | Power MOSFET | Error; here it is `NMOS` or `PMOS` with `LEVEL=20` |
+
+**Dot commands.**
+
+| Directive | In kirimaspice |
+| --- | --- |
+| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .FOUR .MEAS .PRINT .SAVE` | Run, within the limits of the checklist below |
+| `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | Read as in ngspice, with the same checklist |
+| `.CONTROL` | Analyses, `alter`, `print`, `meas`, conditions and loops; results in the program's order |
+| `.DISTO` | Not run; ngspice's form is an error |
+| `.SP .PSS .PLOT .PROBE .CSPARAM .WIDTH` | Ignored with a warning |
+| `.STEP`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
 ## Run it
 
@@ -123,6 +168,12 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
 - [ ] **Nothing but letters after a number.** ngspice-47 reads `1k5` as 1k
   and `1.5.3k` as 1.5; here they are errors.
+- [ ] **Comments at the end of a line start with `;`.** ngspice also takes
+  `$` and `//`. Here they are an error on some lines and only a warning on
+  others, and a `NAME=value` after them is used: `W=10u $ W=20u` gives
+  20 µm. Replace them first ([examples](FAQ.md#how-do-i-write-a-comment-at-the-end-of-a-line)).
+- [ ] **Options without a value.** `.OPTIONS KLU` or `NOACCT` is named in a
+  warning and skipped: every option here is `<name>=<value>`.
 
 ### Sources
 
@@ -170,8 +221,8 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   8/49 (BSIM3), 10 (SiC), 11 (GaN HEMT), 12 (FinFET), 14/54
   (BSIM4), 20 (VDMOS) and 21 (IGBT)
   ([Reference Manual](REFERENCE_MANUAL.md#models)). Check that each card
-  of the netlist means the same device by its number (not compared with
-  ngspice's list of levels here). Any other `LEVEL` is an error, as in
+  of the netlist means the same device by its number: `LEVEL=10` does not
+  ([side by side](#side-by-side)). Any other `LEVEL` is an error, as in
   ngspice, and so is `LEVEL=9`, ngspice's MOS9
   ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)).
 - [ ] **Element letters and model types.** The elements are
@@ -186,9 +237,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   `dac_bridge` for a [mixed-signal session](MIXED_SIGNAL.md); run alone,
   the program stops with an input error that names it
   ([Reference Manual](REFERENCE_MANUAL.md#elements)).
-- [ ] **`J` elements with `B` other than 1.** A JFET card's doping-tail
-  parameter is named in a warning and not used; `RD`, `RS` and the
-  temperature coefficients are read as in ngspice.
+- [ ] **`J` elements.** A JFET card's `RD`, `RS`, doping tail `B`, noise and
+  temperature coefficients are read as in ngspice's level 1; its other JFET
+  model is not here. `OFF` and `IC=` on the line are named in a warning and
+  not used.
 
 ### Transient
 

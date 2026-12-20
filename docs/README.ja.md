@@ -2,14 +2,18 @@
 
 [English](README.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-06 更新**、コミット `60c52d5` に合わせています。したいことから文書を選んでください。ガイドと
+**2026-12-20 更新**、v0.0.1 に合わせています。したいことから文書を選んでください。ガイドと
 マニュアルには、確かめたコミットが冒頭近くに書いてあり、KNOWN_ISSUES と例題には、測ったときのコミットが
 書いてあります。文書とプログラムが食い違うときは、動くのはプログラムで、その食い違いはどちらかの
-不具合です。結果を報告するときは、プログラムが最初に出す版の行（`kirimaspice v0.0.0`）と、ビルドした
+不具合です。結果を報告するときは、プログラムが最初に出す版の行（`kirimaspice v0.0.1`）と、ビルドした
 コミットを残してください。
+
+![README から四つの道が分かれる。使う：例題、ユーザーマニュアル、リファレンス。ngspice から：ngspice からの移行、ネットリストの決まり、既知の問題。仕組みを知る：回路方程式の解き方、過渡解析、設計。つなぐ・変える：混在シミュレーション、開発、CLAUDE.md。](figures/documents-map.ja.svg)
 
 | 知りたいこと | まず読む | 次に |
 | --- | --- | --- |
+| うまく動かない、結果がおかしい。どうする？ | [FAQ の短い答え](FAQ.ja.md#短い答え) | [困ったとき](USER_MANUAL.ja.md#困ったとき) |
+| ngspice、Xyce、LTspice などとどう違う？ | [README](../README.ja.md#ほかの-spice-シミュレータとの比較) | [FAQ](FAQ.ja.md#ngspice-と結果が違うのはなぜですか) |
 | ビルドして、最初のネットリストを動かすには？ | [ユーザーマニュアル](USER_MANUAL.ja.md) | [例題](../examples/README.ja.md) |
 | オプション、素子、ディレクティブ、出力ファイルの意味は？ | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md) | [用語集](GLOSSARY.ja.md) |
 | ngspice 用のネットリストがある。何を変える？ | [ngspice からの移行](PORTING.ja.md) | [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md) |
@@ -17,6 +21,7 @@
 | ネットリストから行列を作り、次の時刻の電圧をどう求める？ | [回路方程式の解き方](SOLVER_ALGORITHMS.ja.md) | [設計](ARCHITECTURE.ja.md) |
 | 過渡解析の設定を選び、波形の精度を確かめるには？ | [過渡解析](TRANSIENT_ANALYSIS.ja.md)（草案） | |
 | SystemVerilog の信号と SPICE の節点をどうつなぐ？ | [デジタル・アナログ混在シミュレーション](MIXED_SIGNAL.ja.md) | [セッション API](USER_MANUAL.ja.md#過渡解析を別のプログラムから使う) |
+| デバイスモデルに雑音、電荷、温度は入っている？ | [素子のモデルに含まれるもの](REFERENCE_MANUAL.ja.md#素子のモデルに含まれるもの) | [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル) |
 | Python から動かすには？ | [ユーザーマニュアル：Python のツール](USER_MANUAL.ja.md#python-のツールを使う) | |
 | コードはどう組み立てられている？ | [設計](ARCHITECTURE.ja.md) | |
 | コードを変え、テストし、push するには？ | [開発](DEVELOPMENT.ja.md) | [CONTRIBUTING](../CONTRIBUTING.ja.md)、[CLAUDE.md](../CLAUDE.ja.md) |

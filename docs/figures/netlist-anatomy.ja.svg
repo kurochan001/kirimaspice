@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="372" viewBox="0 0 860 372" role="img" aria-labelledby="title desc">
+  <title id="title">ネットリストの各部</title>
+  <desc id="desc">RC 回路のネットリストに注釈を付けた図。1 行目はタイトル。アスタリスクで始まる行はコメント。素子の行は名前、ノード、値を書く。ドットで始まる行はディレクティブで、過渡解析と測定を指定する。</desc>
+  <rect width="860" height="372" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <rect x="20" y="20" width="374" height="292" rx="8" fill="#f7f9fa" stroke="#c0c8cd" stroke-width="1"/>
+    <text x="34" y="48" font-size="14" font-family="ui-monospace, Menlo, Consolas, monospace" xml:space="preserve"><tspan fill="#52616c">RC step response</tspan></text>
+    <line x1="398" y1="43" x2="424" y2="43" stroke="#8c969d" stroke-width="1"/>
+    <text x="432" y="48" font-size="13.5">タイトル：必ず 1 行目。素子としては読まれない</text>
+    <text x="34" y="83" font-size="14" font-family="ui-monospace, Menlo, Consolas, monospace" xml:space="preserve"><tspan fill="#52616c">* R1 and C1 give tau = 1 ms</tspan></text>
+    <line x1="398" y1="78" x2="424" y2="78" stroke="#8c969d" stroke-width="1"/>
+    <text x="432" y="83" font-size="13.5">コメント：* で始まる行</text>
+    <text x="34" y="118" font-size="14" font-family="ui-monospace, Menlo, Consolas, monospace" xml:space="preserve"><tspan fill="#1b64be" font-weight="bold">V1 </tspan><tspan fill="#126757">in 0 </tspan><tspan fill="#233848">PULSE(0 1 0 1n 1n 1 2)</tspan></text>
+    <line x1="398" y1="113" x2="424" y2="113" stroke="#8c969d" stroke-width="1"/>
+    <text x="432" y="118" font-size="13.5">ノード in とグラウンド 0 の間の電源。0 V → 1 V</text>
+    <text x="34" y="153" font-size="14" font-family="ui-monospace, Menlo, Consolas, monospace" xml:space="preserve"><tspan fill="#1b64be" font-weight="bold">R1 </tspan><tspan fill="#126757">in out </tspan><tspan fill="#233848">1k</tspan><tspan fill="#52616c">   ; 1000 ohms</tspan></text>
+    <line x1="398" y1="148" x2="424" y2="148" stroke="#8c969d" stroke-width="1"/>
+    <text x="432" y="153" font-size="13.5">1k = 10³。; から後ろはコメント</text>
+    <text x="34" y="188" font-size="14" font-family="ui-monospace, Menlo, Consolas, monospace" xml:space="preserve"><tspan fill="#1b64be" font-weight="bold">C1 </tspan><tspan fill="#126757">out 0 </tspan><tspan fill="#233848">1u</tspan></text>
+    <line x1="398" y1="183" x2="424" y2="183" stroke="#8c969d" stroke-width="1"/>
+    <text x="432" y="188" font-size="13.5">1u = 10⁻⁶。M はミリ、メガは MEG</text>
+    <text x="34" y="223" font-size="14" font-family="ui-monospace, Menlo, Consolas, monospace" xml:space="preserve"><tspan fill="#a44919" font-weight="bold">.tran </tspan><tspan fill="#233848">10u 5m</tspan></text>
+    <line x1="398" y1="218" x2="424" y2="218" stroke="#8c969d" stroke-width="1"/>
+    <text x="432" y="223" font-size="13.5">10 µs 刻みで 5 ms まで</text>
+    <text x="34" y="258" font-size="14" font-family="ui-monospace, Menlo, Consolas, monospace" xml:space="preserve"><tspan fill="#a44919" font-weight="bold">.measure </tspan><tspan fill="#233848">tran t50 when v(out)=0.5</tspan></text>
+    <line x1="398" y1="253" x2="424" y2="253" stroke="#8c969d" stroke-width="1"/>
+    <text x="432" y="258" font-size="13.5">v(out) が 0.5 V になる時刻</text>
+    <text x="34" y="293" font-size="14" font-family="ui-monospace, Menlo, Consolas, monospace" xml:space="preserve"><tspan fill="#a44919" font-weight="bold">.end</tspan></text>
+    <line x1="398" y1="288" x2="424" y2="288" stroke="#8c969d" stroke-width="1"/>
+    <text x="432" y="293" font-size="13.5">ネットリストの終わり</text>
+    <rect x="34" y="336" width="12" height="12" rx="3" fill="#1b64be"/>
+    <text x="52" y="347" font-size="12.5">素子の名前</text>
+    <rect x="184" y="336" width="12" height="12" rx="3" fill="#126757"/>
+    <text x="202" y="347" font-size="12.5">ノード</text>
+    <rect x="334" y="336" width="12" height="12" rx="3" fill="#a44919"/>
+    <text x="352" y="347" font-size="12.5">ディレクティブ</text>
+    <rect x="484" y="336" width="12" height="12" rx="3" fill="#52616c"/>
+    <text x="502" y="347" font-size="12.5">タイトルとコメント</text>
+  </g>
+</svg>
