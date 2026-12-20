@@ -2,6 +2,15 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
+## Unreleased
+
+- Read `$ load` and `//load` as end comments. The width in `W=10u $ W=20u`
+  is 10 µm. [Comment syntax](docs/FAQ.md#how-do-i-write-a-comment-at-the-end-of-a-line)
+- If any `.FOUR` signal fails, the exit code changes **from 0 to 1**.
+  The program finishes the other signals and writes the transient table,
+  measurements and requested waveform files before stopping. A failed
+  `.MEASURE` alone still leaves the exit code at 0.
+
 ## v0.0.1 — 2026-12-20
 
 This is the first regular release. Follow the [build instructions](README.md#building) for Linux or macOS. APIs, netlist syntax and output formats may still change during 0.x development.

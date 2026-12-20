@@ -5,8 +5,8 @@
 Status: **approved (2026-11-14)**; rule 6 approved on 2026-12-06.
 
 kirimaspice reads netlists written for SPICE simulators, which differ in a
-few conventions. For the points below kirimaspice follows ngspice, so that
-a netlist written for ngspice means the same in kirimaspice. Each point
+few conventions. These rules describe shared conventions and deliberate
+differences. Each of rules 1–5
 gives the rule, the section of the ngspice User's Manual where ngspice
 describes it (the HTML manual of version 47+, development version, read on
 2026-11-14), and the result of running ngspice-47 (Homebrew, macOS arm64)
@@ -114,6 +114,36 @@ bridge. An embedding program supplies the digital inputs to the session.
   See the [reference circuit and measured ramp](../../tests/validation/ngspice/bridge_levels_and_edges.cir)
   and the [defaults and hysteresis reference](../../tests/validation/ngspice/bridge_defaults_and_hysteresis.cir).
   See [ngspice 47 manual, sections 8.3.1 and 8.3.2](https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf#page=240).
+
+## 7. End-of-line comments
+
+- Preserve the first line of the main deck as the title, including comment
+  characters. Apply the rules below from the first line of an included file
+  or library.
+- `;` starts a comment even inside braces or quotes. Recognize `$` and `//`
+  outside braces and single or double quotes at the start of a line or
+  immediately after whitespace, including a tab. A `$` must also be followed
+  by whitespace or the end of the line. Any text may follow `//`.
+  This also applies in `.control`, where `$name` and `$&name` remain variables.
+- A comment ends at the physical line break. Keep that break before joining
+  continuations. Thus `R1 in 0 $ note` followed by `+ 1k` gives 1 kΩ, even
+  with a comment line between them.
+
+The comparison uses the [ngspice 47 manual, sections 2.4.4 and 2.4.5](https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf#page=54)
+and `ngspice -b` version 47 on macOS arm64 on 2026-12-20 with no compatibility mode selected.
+
+| Input | kirimaspice | ngspice 47 |
+| --- | --- | --- |
+| `1k $ load`, `1k // load`, `1k //load` | 1 kΩ, ignores later assignments | Same |
+| `1k $load`, `1k//load` | Neither starts a comment | Both discard a following `M=2` |
+| `1k$load M=2` | Invalid resistance | Applies `M=2`, giving −4 mA through the 2 V source |
+| `$ load` and `// load` at the start of a line | Comments | Skips both, warns about `$ load` even on the first line of an included file |
+| Nodes `a$b` and `$a` | Both valid | Accepts `a$b`, reports missing arguments for `V1 $a 0 2` |
+| `{1k // x}` and `'1k // x'` | Both expressions give 1 kΩ | Both fail, with a missing closing brace in the first case |
+| `{1k $ x}` and `'1k $ x'` | Expression errors | Both fail |
+| `.include inc//r.inc` connecting 1 kΩ | −2 mA at 2 V with or without quotes | 0 A without quotes, −2 mA with quotes |
+| `W=10u $ W=20u` and `IS=1e-14 $ IS=1e-12` | 10 µm and 10⁻¹⁴ A | Same |
+| `alter r1 = 2k $ note` followed by `op // note` in `.control` | −1 mA at 2 V | Same. `echo $undefined` reports an undefined variable |
 
 ## Not decided here
 

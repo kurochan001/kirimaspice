@@ -30,7 +30,7 @@ whole answer.
 | --- | --- | --- |
 | The first element is missing from the circuit | The first line is always the title | [Answer](#why-is-my-first-element-missing) |
 | `1M` gives a very small value | `M` is milli, `MEG` is mega | [Answer](#why-is-1m-one-milliohm) |
-| `Unexpected '$' in the source` | Start a comment at the end of a line with `;` | [Answer](#how-do-i-write-a-comment-at-the-end-of-a-line) |
+| How do I add an end comment? | Write `; load`, `$ load` or `//load` after a space | [Answer](#how-do-i-write-a-comment-at-the-end-of-a-line) |
 | `singular matrix: check V(x)` | Node `x` has no DC path to ground | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
 | `Unknown .MODEL device type: SW` | There is no switch element; use a `B` source | [Answer](#how-do-i-write-a-switch) |
 | `Undefined MOSFET model: 0` | The `.MODEL` card is missing | [Answer](#why-does-undefined-bjt-model-or-mosfet-diode-jfet-mesfet-appear) |
@@ -222,18 +222,18 @@ starts with one.
 
 ### How do I write a comment at the end of a line?
 
-With `;`. A whole line is a comment when it starts with `*`.
+A `;` starts a comment anywhere after the title. Outside braces and single
+or double quotes, `$` or `//` can start a line or follow whitespace.
+A `$` also needs whitespace or the end of the line after it. Use `*` at the
+start of a whole comment line. The first line of the main deck is the title.
 
-`$` and `//`, which ngspice's manual (version 42, 2.3.4) also takes as the
-start of a comment, do not work here, and **what follows them can still
-act**. Replace them with `;` before you run a netlist written for ngspice:
-
-| Line | What happens |
+| Line | Interpretation |
 | --- | --- |
-| `V1 in 0 2 $ supply` | Error: `Unexpected '$' in the source` |
-| `.tran 1u 10u $ long` | Error |
-| `R1 in 0 1k $ load` | Runs with 1 kΩ; `$` and `load` are named in warnings |
-| `M1 d g 0 0 NM W=10u $ W=20u` | Runs with **20 µm**; only `$` is named in a warning |
+| `V1 in 0 2 $ supply` | A 2 V source |
+| `.tran 1u 10u //stop` | A transient ending at 10 µs |
+| `M1 in in 0 0 MM W=10u $ W=20u` | Width is 10 µm |
+| `R1 in 0 1k $load TC1=0.01` | `$load` leaves the temperature coefficient active |
+| `alter r1=$r $ next` | Expands `$r` to set the resistance |
 
 ### How do I write a switch?
 

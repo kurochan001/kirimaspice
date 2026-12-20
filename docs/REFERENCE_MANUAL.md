@@ -74,7 +74,7 @@ The linear solver is KLU, the only one the program and the library have.
 | Code | Meaning |
 | --- | --- |
 | 0 | the requested analyses finished, or `--help` or `--version` |
-| 1 | an analysis failed (also the operating point of a netlist without analysis lines) |
+| 1 | an analysis failed, including the default operating point or a `.FOUR` signal after a transient |
 | 2 | an error of the command line or the input: no netlist, a second netlist, an unknown option or one without its value, a rejected option value such as a non-numeric `--wav-sample-rate` or an unknown `--log-level`, a file that cannot be read, a parse error, an error in building the circuit (also an `A` element, which needs a mixed-signal session), an output file or a redirected standard output that cannot be written, also in part (a full disk) |
 | 3 | an internal error: an exception while an analysis runs, or one not derived from `std::exception` |
 | other | the program was stopped by a signal |
@@ -117,12 +117,16 @@ alike.
   `unknown directive <directive> is ignored` names it as written
   (`.include`).
 - The first line is the title, also when it is empty, as in ngspice-47.
-- A line whose first non-blank character is `*` is a comment. `;` starts a
-  comment that runs to the end of the line. There is no other comment
-  character.
-- A line that starts with `+` continues the line before it. Comment lines
-  and empty lines between the two do not end that line, and a `;` comment
-  on it ends at the end of its own line.
+- Keep the main title intact. In included files and libraries, comments
+  apply from the first line. A line whose first non-blank character is `*`
+  is a comment.
+- `;` starts a comment even inside braces or quotes. Outside braces and
+  single or double quotes, `$` and `//` can start a line or follow whitespace
+  (including a tab). A `$` must precede whitespace or the end of the line.
+  Any character may follow `//`. This preserves `.control` variables `$name`
+  and `$&name` and paths such as `inc//r.inc`.
+- Comments end at the physical line break. A line starting with `+`
+  continues the preceding statement across blank lines and comment lines.
 - A line that starts with `.` is a directive; any other line is an element,
   identified by its first letter in either case.
 - Lines after `.END` are read like any other, as ngspice-47 reads them,
@@ -596,7 +600,7 @@ parser stores it, but the program does not use it (the library can).
 | `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<expr>)` or `.IF(<expr>)`; `.ELSEIF` for `.ELIF` | conditions use the final global `.PARAM` values. A condition that cannot be evaluated is a parse error. Use `.ELSEIF` for ngspice-47 compatibility |
 | `.END` | `.END` | ignored; lines after it are read, as in ngspice-47 |
 | `.PRINT`, `.SAVE` | `.PRINT DC\|TRAN\|AC <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` used: their signals are the table of their analysis on standard output (below); a `.PRINT` of another analysis (`OP`, `NOISE`) is named in a warning and ignored; `.SAVE` used: the raw files (ASCII and binary) and the SSF file hold only its signals (`v(<node>)`, `i(<source>)` or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed |
-| `.FOUR`, `.FOURIER` | `.FOUR <frequency> <signal> ...`, each `v(<node>)` or `i(<source>)` | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it |
+| `.FOUR`, `.FOURIER` | `.FOUR <frequency> <signal> ...`, each `v(<node>)` or `i(<source>)` | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it. If any signal fails, the program processes the other signals, writes the requested transient table, measurements and waveform files, then exits with code 1 before later analyses or temperatures |
 | `.STEP` | `.STEP [DEC\|OCT] PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | used: every analysis runs once per value, the netlist read again with the parameter given that value; the parameter needs no `.PARAM` line, since an element, a `.PARAM` or an `.IF` may take it from the `.STEP` line alone; the first `.STEP` line only, a second named in a warning (below) |
 | `.TF` | `.TF v(<node>[,<node>])\|i(<voltage source>) <source>`, `v` and `i` in either case | used: at the operating point, the small-signal DC gain from the source (an independent voltage or current source) to the output, the input resistance seen by the source and the output resistance at the output, as ngspice-45.2 gives them; printed under `=== Transfer Function ===` after the operating point; for a current output, the gain is the source's branch current (into its + terminal) and the output resistance 1e20, as ngspice-45.2 prints it; a gain or a resistance that is not finite (`inf` or `nan`, for a gain beyond the range of a number) fails the analysis with exit code 1, where ngspice-45.2 prints `inf` or `nan` |
 | `.SENS`, `.SENSITIVITY` | `.SENS <output> [<output> ...] [DC]`, each `v(<node>[,<node>])` or `i(<voltage source>)` | used: at the operating point, the derivative of each output by each parameter a device exposes and by the value of each independent source (`DC`), from the circuit linearized there; printed under `=== Sensitivity of <output> ===` as the output's value and one row per parameter (element, parameter, value, sensitivity, and the normalized sensitivity (d output / output) / (d P / P)), the largest normalized sensitivity first. A parameter whose value is 0, or of which the device takes no stepped value (a count such as `NFIN`), has no row and is named in a line `Not computed (...)`. ngspice-45.2 takes one output, gives the same derivatives (`r1`, `v1`, `d1:is`) and prints nothing in batch mode (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |

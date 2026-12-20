@@ -174,11 +174,12 @@ surprise someone who has used another SPICE simulator; the
   empty, as in ngspice: a netlist that starts with an empty line has an
   empty title, and its second line is read as a line of the circuit.
   `.title` is ignored with a warning.
-- **Comments:** a line whose first non-blank character is `*`, and anything
-  after `;` on a line.
-- **Continuation:** a line that starts with `+` continues the line before
-  it. Comment lines and empty lines between the two do not end that line,
-  and a `;` comment on it ends at the end of its own line.
+- **Comments** run from a leading `*` or any `;` to the end of the line.
+  A `;` works even inside an expression or quotes. Outside braces and
+  single or double quotes, write `$ load` or `//load` at the start of a
+  line or after whitespace. Follow `$` with whitespace or the end of the line.
+- **Continuations** start with `+` and may follow blank lines or comment
+  lines. A comment on the previous line ends before the continuation.
 - **Ground is `0`,** and a node named `gnd` in any case is ground too.
 - **Names are not case-sensitive:** `OUT` and `out` are one node, and node
   names are written in lower case. Element names, model names, keywords
@@ -654,7 +655,7 @@ integration method and the other options are listed in the
 | Exit code | Meaning |
 | --- | --- |
 | 0 | the requested analyses finished, or `--help` or `--version` |
-| 1 | an analysis failed (also the operating point of a netlist without analysis lines) |
+| 1 | an analysis failed, including the default operating point or a `.FOUR` signal after a transient |
 | 2 | the command line or the netlist is wrong: no netlist was given, a second netlist, an unknown option or an option without its value, a rejected option value (for example a non-numeric `--wav-sample-rate`), a file that could not be read, a netlist that could not be parsed, a netlist with `A` bridge elements (they need a host), or an output file that could not be written |
 | 3 | an internal error of the program |
 | other | the program was stopped by a signal |
@@ -680,7 +681,7 @@ that need more than a line, and the
 | `Cannot open file: ...` | The path of the netlist, or of an included file, is wrong | Check it from the directory you run in; `.INCLUDE` starts from the file that holds it |
 | `unknown option --...` | The command line has an option the program does not know | `build/kirimaspice --help` lists them |
 | `Invalid number format: '1k5'` | Something other than letters follows the number | Write `1.5k` |
-| `Unexpected '$' in the source` | `$` does not start a comment here | Use `;` |
+| `insufficient data` from `.FOUR` | Less than one period of saved samples | Save at least one period with `.TRAN`. The transient outputs are available even when `.FOUR` returns exit code 1 |
 | `Unknown element letter 'W'` | There is no such element | [Element letters side by side](PORTING.md#side-by-side) |
 | `Unknown .MODEL device type: ...` | The card's type is not one of those listed in the message | [Models](REFERENCE_MANUAL.md#models) |
 | `LEVEL=... is not implemented` | No MOSFET model has that level | The message lists the levels |

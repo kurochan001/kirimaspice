@@ -168,10 +168,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
 - [ ] **Nothing but letters after a number.** ngspice-47 reads `1k5` as 1k
   and `1.5.3k` as 1.5; here they are errors.
-- [ ] **Comments at the end of a line start with `;`.** ngspice also takes
-  `$` and `//`. Here they are an error on some lines and only a warning on
-  others, and a `NAME=value` after them is used: `W=10u $ W=20u` gives
-  20 µm. Replace them first ([examples](FAQ.md#how-do-i-write-a-comment-at-the-end-of-a-line)).
+- [ ] **Check the spacing of end comments.** For comments, change `$load`
+  to `$ load` and `1k//load` to `1k //load`. Keep variables in `.control`
+  and paths such as `inc//r.inc` intact. [Examples](FAQ.md#how-do-i-write-a-comment-at-the-end-of-a-line)
 - [ ] **Options without a value.** `.OPTIONS KLU` or `NOACCT` is named in a
   warning and skipped: every option here is `<name>=<value>`.
 
