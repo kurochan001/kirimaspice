@@ -12,6 +12,7 @@
 #pragma once
 
 #include "kirimaspice/core/types.hpp"
+#include <optional>
 
 namespace kirimaspice::circuit {
 class CircuitGraph;  // Forward declaration
@@ -25,5 +26,8 @@ namespace kirimaspice::solvers {
  * @param temp_K Temperature in Kelvin
  */
 void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real temp_K);
+/// At analysis startup also set the level-1 MOS junction shunts from .OPTIONS GMIN.
+void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real temp_K,
+                                  std::optional<Real> junction_gmin);
 
 }  // namespace kirimaspice::solvers

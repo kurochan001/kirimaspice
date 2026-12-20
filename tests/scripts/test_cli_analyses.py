@@ -2796,6 +2796,53 @@ class CliAnalyses(unittest.TestCase):
                 for actual, expected in zip((rows[0][1], -rows[1][1], -rows[1][2], spectrum), refs, strict=True):
                     self.assertAlmostEqual(actual, expected, delta=3e-5 * abs(expected))
 
+    def test_classic_mos_bulk_junction_current(self):
+        # ngspice-47. Gate below threshold, with the source and drain each
+        # independently clamped. Measure both junction currents and dI/dV.
+        for sign, vbd, vbs, copies, temp, tnom, source_area, drain_area, card, refs in (
+                (1, .29, .39, 1, 27, 27, 2, 6, "IS=3p JS=.17",
+                 (7.5499984533e-8, 1.2020386699e-6, 2.9190507067e-6, 4.6473723817e-5)),
+                (-1, -.065, -.08, 2.3, 75, 27, 2, 6, "IS=3p",
+                 (3.6572119157e-9, 3.8434034581e-9, 1.5773340914e-8, 9.5672122697e-9)),
+                (1, -.012, .042, 2.3, 80, 42, 0, 6, "IS=3p JS=.17",
+                 (-2.6277982904e-10, 2.3993932646e-9, 1.7863854151e-8, 1.0534295869e-7)),
+                (-1, .52, .45, 1, -20, 27, 2, 0, "IS=3p JS=.17",
+                 (-1.3095177119e-5, -5.2909310835e-7, .00060028944011, 2.4253891565e-5))):
+            with self.subTest(sign=sign, vbd=vbd, temperature=temp):
+                kind = "nmos" if sign > 0 else "pmos"
+                result, _ = self.run_deck(
+                    f"MOS1 body current\nVb b 0 0 AC 1\nVg g 0 {-sign*2}\nVd d 0 {-sign*vbd}\nVs s 0 {-sign*vbs}\n"
+                    f"M1 d g s b ch L=.8u W=3u AS={source_area}p AD={drain_area}p M={copies}\n"
+                    f".model ch {kind} level=1 KP=.0002 VTO={sign*.55} {card}\n"
+                    f".options temp={temp} tnom={tnom} gmin=1e-15 reltol=1e-10 abstol=1e-19\n"
+                    ".dc Vb 0 0 .01\n.print dc i(Vd) i(Vs)\n.ac lin 1 1 1\n.print ac ir(Vd) ir(Vs)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = [list(map(float, ln.split())) for ln in result.stdout.splitlines()
+                        if re.match(r"^[\d.eE+-]+\t", ln)]
+                for actual, expected in zip((*rows[0][1:], *rows[1][1:]), refs, strict=True):
+                    self.assertAlmostEqual(actual, expected, delta=2e-5 * abs(expected))
+
+    def test_level1_bulk_junction_gmin_and_parallel_multiplier(self):
+        # With the channel off and negligible IS, the bulk-to-drain branch
+        # is GMIN in parallel with M * CBD. Its transmission zero is -GMIN/C.
+        for model, sign, options, gmin in (("NMOS", 1, "", 1e-12),
+                                           ("PMOS", -1, ".options gmin=1e-9\n", 1e-9)):
+            with self.subTest(model=model):
+                result, _ = self.run_deck(
+                    f"bulk junction zero\nVg g 0 {-2*sign}\nRb b 0 1\nRout out 0 13k\nCload out 0 18p\n"
+                    "M1 out g 0 b ch W=2u L=.5u M=2.3\n"
+                    f".model ch {model} LEVEL=1 VTO={sign*.55} KP=.0001 IS=1e-30 CBD=12p\n"
+                    f"{options}.pz b 0 out 0 vol pz\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                cap = 2.3 * 12e-12
+                poles, zeros = result.stdout.split("Zeros (s-plane):")
+                for table, expected in ((poles, -(1 / 13000 + gmin) / (cap + 18e-12)),
+                                        (zeros, -gmin / cap)):
+                    root = re.search(r"^\s*1\s+(\S+)\s+(\S+)", table, re.M)
+                    self.assertIsNotNone(root, result.stdout)
+                    self.assertAlmostEqual(float(root[1]), expected, delta=1e-6 * abs(expected))
+                    self.assertEqual(float(root[2]), 0.0)
+
     def test_level1_bulk_depletion_capacitance(self):
         # ngspice-47. At 1 GHz excite the bulk and measure both diffusion
         # currents. CBD/CBS override only their bottom-plate contributions.

@@ -173,7 +173,7 @@ TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
 
     // Every device at the circuit temperature, 27 C unless .TEMP or
     // .OPTIONS TEMP gives another (as DCSolver::solve)
-    apply_temperature_to_devices(circuit_, config_.temperature);
+    apply_temperature_to_devices(circuit_, config_.temperature, config_.gmin);
     apply_voltage_limiting_option(circuit_, config_);
 
     // Step 1: Initialize simulation (DC operating point / UIC mode / Pure DC),

@@ -476,7 +476,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             throw std::runtime_error("unsupported device in pole-zero analysis: " + device->name());
         }
     }
-    solvers::apply_temperature_to_devices(circuit, config.temperature);
+    solvers::apply_temperature_to_devices(circuit, config.temperature, config.gmin);
     // The small-signal test source does not change the netlist's DC bias.
     DenseVector bias;
     if (!junctions.empty()) bias = solve_bias(circuit, config, junctions);

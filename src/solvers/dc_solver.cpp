@@ -473,7 +473,7 @@ ConvergenceStatus DCSolver::solve(DenseVector& solution, SolverStats& stats) {
     last_solution_.clear();
     // Every device at the circuit temperature, 27 C unless .TEMP or
     // .OPTIONS TEMP gives another, as SPICE evaluates them
-    apply_temperature_to_devices(circuit_, config_.temperature);
+    apply_temperature_to_devices(circuit_, config_.temperature, config_.gmin);
     apply_voltage_limiting_option(circuit_, config_);
 
     // Check if source stepping is enabled
@@ -1221,7 +1221,7 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
     auto start_time = high_resolution_clock::now();
 
     // Every device at the circuit temperature (see solve)
-    apply_temperature_to_devices(circuit_, config_.temperature);
+    apply_temperature_to_devices(circuit_, config_.temperature, config_.gmin);
     apply_voltage_limiting_option(circuit_, config_);
 
     // Check if this is a nested (2D) sweep

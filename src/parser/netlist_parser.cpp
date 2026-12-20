@@ -5857,7 +5857,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
                                                           "kf", "af", "gamma", "phi", "lambda", "tnom",
                                                           "tox", "u0", "uo", "cgso", "cgdo", "cgbo",
                                                           "cbd", "cbs", "cj", "cjsw", "mj", "mjsw", "pb", "fc",
-                                                          "rd", "rs", "rsh"};
+                                                          "rd", "rs", "rsh", "is", "js"};
             if (model.params.count("cgso")) cgso = model.params.at("cgso");
             if (model.params.count("cgdo")) cgdo = model.params.at("cgdo");
             if (model.params.count("cgbo")) cgbo = model.params.at("cgbo");
@@ -6360,6 +6360,16 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             mosfet.set_body(bulk_id, gamma_body, phi, lambda);
             mosfet.set_parallel_multiplier(copies);
             if (level1_tox) mosfet.set_oxide_thickness(*level1_tox);
+            if (found_model) {
+                const auto& card = found_model->params;
+                const Real is = mos_parameter(card, "is", 1e-14);
+                const Real js = mos_parameter(card, "js", 0.0);
+                const Real ad = mos_parameter(instance_params, "ad", 0.0);
+                const Real as = mos_parameter(instance_params, "as", 0.0);
+                // Level 1 uses IS for both junctions if either area is absent.
+                const bool use_area = js > 0.0 && ad > 0.0 && as > 0.0;
+                mosfet.set_bulk_diode_currents(use_area ? ad * js : is, use_area ? as * js : is);
+            }
             mosfet.set_bulk_capacitances(level1_bulk_capacitances(found_model, instance_params));
         };
         if (auto* n = dynamic_cast<devices::MOSFET_N*>(device.get())) configure(*n);

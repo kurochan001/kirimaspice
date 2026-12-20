@@ -56,7 +56,7 @@ ACSensitivityResult SensitivityAnalyzer::analyze_ac(const SimulationConfig::AC& 
     }
     const auto& devices = circuit_.get_devices();
     Restore restore_bias{[&] {
-        apply_temperature_to_devices(circuit_, config.temperature);
+        apply_temperature_to_devices(circuit_, config.temperature, config.gmin);
         for (const auto& device : devices) {
             device->linearize_at(nominal_solver.operating_point());
         }

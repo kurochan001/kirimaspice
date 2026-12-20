@@ -51,7 +51,8 @@ struct MosBulkCapacitances {
 ///
 /// The bulk is the source, and GAMMA and LAMBDA are 0, until set_body
 /// gives them (the parser does, for every level-1 element). The bulk
-/// junctions contribute their depletion charges when capacitances are supplied.
+/// junctions conduct between bulk and each diffusion and store depletion
+/// charge when capacitances are supplied.
 template<Polarity P>
 class MOSFET_Level1 : public MOSFET_Base {
 public:
@@ -116,6 +117,15 @@ public:
         compute_effective_voltages(voltage(drain()), voltage(gate()), voltage(source()), vgs, vds);
         const auto channel = channel_current(vgs, vds, effective_vbs(voltage(bulk()), voltage(source())));
         stamp_channel_jacobian(matrix, channel);
+        for (std::size_t i = 0; i < saturation_.size(); ++i) {
+            const NodeId terminal = i == 0 ? drain() : source();
+            if (terminal != bulk()) {
+                const Real v = Traits::voltage_sign * (voltage(bulk()) - voltage(terminal));
+                const auto junction = bulk_current(i, v);
+                device_utils::stamp_conductance_ds(matrix, matrix_index(bulk()), matrix_index(terminal),
+                                                   junction.conductance);
+            }
+        }
         for (const auto& [terminal, cap] : overlaps())
             stamp_c(gate(), terminal, cap);
         if (bulk_caps_.active()) {
@@ -140,6 +150,8 @@ public:
     void set_body(NodeId bulk, Real gamma, Real phi, Real lambda);
     void set_parallel_multiplier(Real copies);
     void set_bulk_capacitances(const MosBulkCapacitances& caps);
+    void set_bulk_diode_currents(Real drain_is, Real source_is);
+    void set_junction_gmin(Real gmin) { junction_gmin_ = gmin; }
 
     /// TOX [m] of the card: Cox = 3.9 eps0 / TOX of the flicker noise
     /// (get_noise_sources); 100 nm until it is set, as in ngspice-45.2.
@@ -309,6 +321,13 @@ private:
         core::Depletion charge;
     };
     std::array<BulkBranch, 2> bulk_branches(Real vb, Real vd, Real vs) const;
+    struct JunctionIV { Real current, conductance; };
+    JunctionIV bulk_current(std::size_t side, Real forward_voltage) const;
+    std::array<Real, 2> saturation_nominal_{1e-14, 1e-14}, saturation_{}, junction_vcrit_{};
+    Real thermal_voltage_{};
+    Real junction_gmin_ = gmin_default;
+    mutable std::array<Real, 2> junction_last_{};
+    std::array<Real, 2> saved_junction_last_{};
     MosBulkCapacitances nominal_bulk_caps_, bulk_caps_;
     std::vector<device_utils::CapacitorHistory> bulk_history_, saved_bulk_history_;
 

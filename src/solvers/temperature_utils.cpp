@@ -22,10 +22,16 @@
 #include "kirimaspice/devices/mosfet_level3.hpp"
 #include "kirimaspice/devices/scr.hpp"
 #include "kirimaspice/devices/triac.hpp"
+#include <algorithm>
 
 namespace kirimaspice::solvers {
 
 void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real temp_K) {
+    apply_temperature_to_devices(circuit, temp_K, std::nullopt);
+}
+
+void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real temp_K,
+                                  std::optional<Real> junction_gmin) {
     for (const auto& device : circuit.get_devices()) {
         switch (device->type()) {
             case DeviceType::RESISTOR:
@@ -47,10 +53,16 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
                 if (auto* j = dynamic_cast<devices::JFET_P*>(device.get())) j->set_temperature(temp_K);
                 break;
             case DeviceType::MOSFET_N:
-                if (auto* m = dynamic_cast<devices::MOSFET_N*>(device.get())) m->set_temperature(temp_K);
+                if (auto* m = dynamic_cast<devices::MOSFET_N*>(device.get())) {
+                    m->set_temperature(temp_K);
+                    if (junction_gmin) m->set_junction_gmin(std::max(*junction_gmin, 0.0));
+                }
                 break;
             case DeviceType::MOSFET_P:
-                if (auto* m = dynamic_cast<devices::MOSFET_P*>(device.get())) m->set_temperature(temp_K);
+                if (auto* m = dynamic_cast<devices::MOSFET_P*>(device.get())) {
+                    m->set_temperature(temp_K);
+                    if (junction_gmin) m->set_junction_gmin(std::max(*junction_gmin, 0.0));
+                }
                 break;
             case DeviceType::MOSFET_BSIM3_N:
                 if (auto* m = dynamic_cast<devices::MOSFET_BSIM3_N*>(device.get())) m->set_temperature(temp_K);

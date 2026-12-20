@@ -28,6 +28,23 @@ MosBulkCapacitances MosBulkCapacitances::at_temperature(Real kelvin, Real tnom) 
 }
 
 template<Polarity P>
+void MOSFET_Level1<P>::set_bulk_diode_currents(Real drain_is, Real source_is) {
+    if (drain_is < 0 || source_is < 0)
+        throw std::domain_error("MOSFET junction saturation current must be nonnegative");
+    saturation_nominal_ = {drain_is, source_is};
+    set_temperature(temperature_);
+}
+
+template<Polarity P>
+typename MOSFET_Level1<P>::JunctionIV MOSFET_Level1<P>::bulk_current(std::size_t side, Real v) const {
+    // The physical junction current scales with M. GMIN is one shunt per junction.
+    const Real sat = copies_ * saturation_[side];
+    const Real current = core::safe_exp_junction(v, thermal_voltage_, sat, -3.0);
+    const Real slope = core::safe_exp_conductance(v, thermal_voltage_, sat / thermal_voltage_, 0.0, -3.0);
+    return {current + junction_gmin_ * v, slope + junction_gmin_};
+}
+
+template<Polarity P>
 void MOSFET_Level1<P>::set_bulk_capacitances(const MosBulkCapacitances& caps) {
     for (std::size_t i = 0; i < caps.bottom.size(); ++i) {
         if (caps.bottom[i] < 0.0 || caps.sidewall[i] < 0.0)
@@ -118,6 +135,13 @@ void MOSFET_Level1<P>::set_temperature(Real temp_kelvin) {
     }
     bulk_caps_ = nominal_bulk_caps_.at_temperature(temp_kelvin, tnom_);
     temperature_ = temp_kelvin;
+    thermal_voltage_ = core::compute_thermal_voltage(temp_kelvin);
+    const Real ratio_is = std::exp(core::silicon_band_gap(tnom_) / core::compute_thermal_voltage(tnom_) -
+                                   core::silicon_band_gap(temp_kelvin) / thermal_voltage_);
+    for (std::size_t i = 0; i < saturation_.size(); ++i) {
+        saturation_[i] = saturation_nominal_[i] * ratio_is;
+        if (saturation_[i] > 0.0) junction_vcrit_[i] = core::compute_vcrit(thermal_voltage_, saturation_[i]);
+    }
 
     // SPICE's level 1, with r = T/TNOM, the band gap
     // Eg(T) = 1.16 - 7.02e-4 T^2 / (T + 1108) and, with the reference
@@ -411,6 +435,23 @@ void MOSFET_Level1<P>::stamp_dc_nonlinear(MNASystem& mna,
     if (ns_idx >= 0) {
         mna.b[ns_idx] += id_eq;
     }
+    for (std::size_t i = 0; i < saturation_.size(); ++i) {
+        const NodeId terminal = i == 0 ? nd : ns;
+        if (terminal == nb) continue;
+        const Real v = Traits::voltage_sign * (vb - (i == 0 ? vd : vs));
+        Real evaluated = v;
+        if (enable_voltage_limiting_ && saturation_[i] > 0.0) {
+            evaluated = core::limit_junction_step(v, junction_last_[i], thermal_voltage_, junction_vcrit_[i]);
+        }
+        limited_in_last_stamp_ |= evaluated != v;
+        junction_last_[i] = evaluated;
+        const auto [current, slope] = bulk_current(i, evaluated);
+        const int body_row = matrix_index(nb), contact_row = matrix_index(terminal);
+        const Real offset = Traits::voltage_sign * (current - slope * evaluated);
+        device_utils::stamp_conductance_ds(mna.G, body_row, contact_row, slope);
+        if (body_row >= 0) mna.b[body_row] -= offset;
+        if (contact_row >= 0) mna.b[contact_row] += offset;
+    }
 }
 
 template<Polarity P>
@@ -518,6 +559,7 @@ template<Polarity P>
 void MOSFET_Level1<P>::save_state() {
     saved_overlap_history_ = overlap_history_;
     saved_bulk_history_ = bulk_history_;
+    saved_junction_last_ = junction_last_;
     vgs_last_eval_saved_ = vgs_last_eval_;
     vds_last_eval_saved_ = vds_last_eval_;
 }
@@ -526,6 +568,7 @@ template<Polarity P>
 void MOSFET_Level1<P>::restore_state() {
     overlap_history_ = saved_overlap_history_;
     bulk_history_ = saved_bulk_history_;
+    junction_last_ = saved_junction_last_;
     vgs_last_eval_ = vgs_last_eval_saved_;
     vds_last_eval_ = vds_last_eval_saved_;
 }
@@ -536,6 +579,8 @@ void MOSFET_Level1<P>::reset_state() {
     saved_overlap_history_ = {};
     for (auto& h : bulk_history_) h.reset();
     saved_bulk_history_ = bulk_history_;
+    junction_last_ = {};
+    saved_junction_last_ = {};
     vgs_last_eval_ = vds_last_eval_ = 0.0;
     vgs_last_eval_saved_ = vds_last_eval_saved_ = 0.0;
     limited_in_last_stamp_ = false;
