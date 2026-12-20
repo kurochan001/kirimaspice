@@ -1405,6 +1405,23 @@ class CliAnalyses(unittest.TestCase):
             self.assertIsNotNone(match)
             self.assertAlmostEqual(float(match[1]), expected, delta=1e-4)
 
+    def test_statz_gate_pole_scales_both_junctions_in_parallel(self):
+        # At zero bias each copy has two shunts of IS/VT + GMIN.
+        # ngspice-47 AC gives the same pole for both representations.
+        junction = 1e-6 / .025864917 + 1e-5
+        pole = -(1 / 1000 + 4 * junction) / 1e-12
+        for devices in ("Z1 0 g 0 ch M=2", "Z1 0 g 0 ch\nZ2 0 g 0 ch"):
+            with self.subTest(devices=devices):
+                result, _ = self.run_deck(
+                    "Two Statz gates at zero bias\nVin b 0 0 AC 1\nRb b in 170\n"
+                    f"Rg in g 1k\nCg g 0 1p\n{devices}\n.model ch NMF IS=1u\n"
+                    ".options gmin=1e-5\n.pz in 0 g 0 vol pol\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                poles = re.findall(r"^\s*\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+",
+                                   result.stdout, re.M)
+                self.assertEqual(len(poles), 1, result.stdout)
+                self.assertLess(abs(complex(*map(float, poles[0])) / pole - 1), 3e-6)
+
     def test_mesfet_pole_zero_tracks_bias_and_terminal_orientation(self):
         # ngspice-47 pole, zero and low-frequency AC gain with an external
         # 10 pF feedback capacitor and 1 nF load. Swapping drain and source
