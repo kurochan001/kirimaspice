@@ -108,7 +108,7 @@ shared library `kirimaspice_c`.
 4. Takes the analyses from what the parser recorded in `SimulationConfig`:
    `op_requested` (`.OP`), `dc_sweep_enabled` (a complete `.DC`),
    `tran_requested` (a complete `.TRAN`), `ac_requested` (`.AC`),
-   `tf.enabled` (`.TF`), `sensitivity.outputs` (`.SENS`) and
+   `pz.enabled` (`.PZ`), `tf.enabled` (`.TF`), `sensitivity.outputs` (`.SENS`) and
    `noise.enabled` (`.NOISE`); the `op`, `dc`, `tran` and `ac` commands of
    a `.control` block set the first four as their directives do. So an
    analysis line counts as every other directive, after continuation
@@ -122,6 +122,7 @@ shared library `kirimaspice_c`.
 | --- | --- | --- | --- |
 | a complete `.DC` | DC sweep, then the measures of `.MEASURE DC` | a summary, then the table of `.PRINT DC`, then the measures | raw (ASCII, binary) |
 | `.OP`, or no analysis line | operating point | `V(...)` and `I(...)` | SSF, raw (ASCII, binary) |
+| `.PZ` | poles and zeros | the DC transfer gain and the requested roots | none |
 | `.TF` | transfer function | the gain, and the input and output resistances | none |
 | `.SENS` | sensitivity | for each output a table: each parameter's value, the sensitivity and the normalized sensitivity | none |
 | a complete `.TRAN` | transient, then `.FOUR` for each of its signals and the measures of `.MEASURE TRAN` | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures | SSF, raw (ASCII, binary), WAV |
@@ -299,9 +300,10 @@ their own `set_temperature`, and `apply_temperature_to_devices`
 call it at their start with `SimulationConfig::temperature`, 27 °C unless
 `.TEMP` or `.OPTIONS TEMP` gives another, so every analysis evaluates the
 devices at the circuit temperature, also without `.TEMP`; the other
-analyses take their operating point from `DCSolver::solve`. Level 3, the
-MESFET, the SCR and the TRIAC have no temperature model: the function
-gives them the temperature for their noise sources only. The passive
+analyses take their operating point from `DCSolver::solve`. The MESFET,
+the SCR and the TRIAC have no temperature model: the function gives them
+the temperature for their noise sources only. Level 3 scales its mobility
+and threshold. The passive
 devices other than the resistor, the sources and the `A` bridges are not
 among them, and the function skips them. The diode, the
 BJT, the level-1 MOSFET and the resistor keep a parameter set through
@@ -560,13 +562,14 @@ lists the directives the program parses but does not run.
 
 ## Where the design is not yet as intended
 
-- **BSIM4 computes its current a second time for noise**, against the
+- **The BSIM4 parameter extractor has its own drain current**, against the
   rule that a device's equations are written once
-  ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)): the other analyses
-  evaluate it through `BSIM4Core`; `MOSFET_BSIM4::get_noise_sources` uses
-  simplified functions instead, and so does `BSIM4ParameterExtractor`.
-  The SiC MOSFET, the GaN HEMT and the VDMOS evaluate their current in one
-  `drain_current` for DC, AC and noise, and the IGBT in `collector_current`.
+  ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)): the analyses, noise
+  included (`BSIM4Core::evaluate_noise`), go through `BSIM4Core`, and
+  `BSIM4ParameterExtractor` uses the simplified
+  `MOSFET_BSIM4::compute_drain_current`. The SiC MOSFET, the GaN HEMT and
+  the VDMOS evaluate their current in one `drain_current` for DC, AC and
+  noise, and the IGBT in `collector_current`.
 - **Temperature is applied type by type** in
   `apply_temperature_to_devices`, which skips the types it does not list
   (see [Devices](#devices)).

@@ -224,9 +224,9 @@ commit.
 - [x] **The Monte Carlo "GPU" path** (S): removed. `MonteCarloBatchExecutor`
   had no GPU code and no caller; `MonteCarloExecutor::execute_dc_monte_carlo_fast`
   is the path it ran.
-- [ ] **One reader of signals** (M): `.TF`, `.SENS`, `.MEASURE`, `.PRINT`
-  and `.FOUR` through `solvers::output_signal`, so that `v(a,b)` reads the
-  same in each ([source code](KNOWN_ISSUES.md#source-code)).
+- [x] **One reader of signals** (M): `.TF`, `.SENS`, `.MEASURE`, `.PRINT`
+  and `.FOUR` read signals through `solvers/output_signal.hpp`, and
+  `v(a,b)` reads the same in each (run on 2026-12-20 at `d7389e3`).
 - [x] **The SuperLU_DIST placeholder** (S): removed, as a person decided
   on 2026-12-06. Its solver class returned `false` from every method and
   no option chose it; KLU is the only linear solver.

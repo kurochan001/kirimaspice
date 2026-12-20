@@ -169,8 +169,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [ ] **大きなファイルを分ける**（M）。まず `netlist_parser.cpp` です（[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
 - [x] **モンテカルロの「GPU」の経路**（S）。削除しました。`MonteCarloBatchExecutor` には GPU のコードも
   呼び出し元もなく、実行していたのは `MonteCarloExecutor::execute_dc_monte_carlo_fast` です。
-- [ ] **信号を読むところを 1 つにする**（M）。`.TF`、`.SENS`、`.MEASURE`、`.PRINT`、`.FOUR` が
-  `solvers::output_signal` を通るようにし、`v(a,b)` をどこでも同じに読みます
-  （[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
+- [x] **信号を読むところを 1 つにする**（M）。`.TF`、`.SENS`、`.MEASURE`、`.PRINT`、`.FOUR` は
+  `solvers/output_signal.hpp` を通して信号を読み、`v(a,b)` はどこでも同じに読みます
+  （2026-12-20 に `d7389e3` で実行）。
 - [x] **SuperLU_DIST の仮置き**（S）。2026-12-06 に人が決めたとおり、削除しました。そのソルバーのクラスは
   どのメソッドも `false` を返し、選ぶオプションもありませんでした。線形ソルバーは KLU だけです。

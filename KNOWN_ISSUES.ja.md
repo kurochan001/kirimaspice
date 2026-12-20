@@ -79,6 +79,10 @@ ngspice について書いていることは、それぞれのマニュアルに
 [NETLIST_CONVENTIONS.md](docs/spec/NETLIST_CONVENTIONS.ja.md) のとおり ngspice に合わせてなくしました。
 その文書には、そこで決めていない違いも挙げてあります。
 
+- **`$` と `//` はコメントにならず、後ろに書いたものが効くことがあります。** ngspice のマニュアル（版 42、2.3.4 節）は、
+  `;` のほかにこの二つも、行末のコメントの始まりとしています。ここでは `;` だけです。電源の行や `.TRAN` では `$` は
+  エラーです。`R`、`C`、`D`、`M` の行では警告で名指しし、後ろの語を読みます。`M` の行の `W=10u $ W=20u` は、幅が
+  20 µm になります（2026-12-20 に `d7389e3` で実行）。
 - **`B` の式の `I(<名前>)` が指せるのは、その `B` 電源と同じ範囲（最上位、または同じサブサーキット）の素子だけです。**
   サブサーキットのインスタンスの中の素子を、その外から指すことはできません（`I(X1.R1)` はエラーです）。ngspice-47 も
   そこで止まります（`unknown controlling source v_x1.r1`。2026-12-06 に実行）。ngspice-45.2 は未確認です。プローブのノードは
@@ -376,11 +380,6 @@ ngspice について書いていることは、それぞれのマニュアルに
 
 ほかの日付を書いていないものは、2026-12-06 に、コミット `60c52d5` で数えました。
 
-- **`v(out)` や `i(V1)` のような信号を読む場所が 3 つあります。** `.TF`、`.SENS`、`.MEASURE` は
-  `solvers::output_signal` で、`.PRINT` は `src/main.cpp` の `print_columns` で、`.FOUR` は
-  `TransientSolver::run_fourier_analysis` で読みます。読み方が違い、`.MEASURE` は `v(a,b)` を受け付けますが、
-  `.PRINT TRAN v(a,b)` は `no such node or voltage source` の警告を出して外し（2026-11-28 に実行）、`.FOUR` は
-  `Node not found for Fourier analysis` のエラーを出します。
 - **コンパイラの警告。** Linux x86-64 の GCC 15.2.0 と clang 20.1.8（2026-11-29 に数えました）でも、macOS arm64 の
   GCC 16.2.0 でも、ライブラリとプログラムをビルドして、kirimaspice 自身のソースに警告は出ません。それまでは、
   Linux の GCC で 125 か所、clang で 138 か所、macOS の GCC 16.2.0 で 150 か所でした（2026-11-21）。macOS の

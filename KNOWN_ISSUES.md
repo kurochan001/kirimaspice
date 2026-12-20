@@ -105,6 +105,12 @@ running ngspice-47 and removed by following ngspice, as
 [NETLIST_CONVENTIONS.md](docs/spec/NETLIST_CONVENTIONS.md) sets out; that
 document also lists differences not decided there.
 
+- **`$` and `//` do not start a comment, and what follows them can act.**
+  ngspice's manual (version 42, 2.3.4) takes both, beside `;`, as the start
+  of a comment at the end of a line. Here only `;` does. On a source line
+  or a `.TRAN`, `$` is an error; on an `R`, `C`, `D` or `M` line it is named
+  in a warning and the words after it are read: `W=10u $ W=20u` on an `M`
+  line gives a width of 20 µm (run on 2026-12-20 at `d7389e3`).
 - **`I(<name>)` in a `B` expression names an element of the `B` source's
   own scope only:** the top level, or the same subcircuit. An element
   inside a subcircuit instance cannot be named from outside it (`I(X1.R1)`
@@ -540,13 +546,6 @@ says otherwise.
 
 Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
 
-- **Three places read a signal such as `v(out)` or `i(V1)`.**
-  `solvers::output_signal` reads it for `.TF`, `.SENS` and `.MEASURE`,
-  `print_columns` in `src/main.cpp` for `.PRINT`, and
-  `TransientSolver::run_fourier_analysis` for `.FOUR`. They differ:
-  `.MEASURE` takes `v(a,b)`; `.PRINT TRAN v(a,b)` is left out with the
-  warning `no such node or voltage source` (run on 2026-11-28), and
-  `.FOUR` gives the error `Node not found for Fourier analysis` for it.
 - **Compiler warnings.** With GCC 15.2.0 and with clang 20.1.8 on Linux
   x86-64 (counted on 2026-11-29), and with GCC 16.2.0 on macOS arm64, the
   library and the program build without a warning in kirimaspice's own

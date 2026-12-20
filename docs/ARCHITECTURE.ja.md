@@ -93,7 +93,7 @@ flowchart LR
    ミックスドシグナルのセッションが必要だからです。
 4. 解析を、パーサーが `SimulationConfig` に記録したものから取ります。`op_requested`（`.OP`）、
    `dc_sweep_enabled`（完全な `.DC`）、`tran_requested`（完全な `.TRAN`）、`ac_requested`（`.AC`）、
-   `tf.enabled`（`.TF`）、`sensitivity.outputs`（`.SENS`）、`noise.enabled`（`.NOISE`）です。`.control` の
+   `pz.enabled`（`.PZ`）、`tf.enabled`（`.TF`）、`sensitivity.outputs`（`.SENS`）、`noise.enabled`（`.NOISE`）です。`.control` の
    ブロックの `op`、`dc`、`tran`、`ac` のコマンドは、はじめの 4 つを、それぞれのディレクティブと同じに設定します。
    そのため解析の行は、継続行、`.INCLUDE`、`.LIB`、`.IF` の後で、
    ほかのディレクティブと同じに数えます。どれもないネットリストは、`.OP` と同じく動作点を実行します。
@@ -105,6 +105,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 完全な `.DC` | DC スイープ。続いて `.MEASURE DC` の測定 | 要約、続いて `.PRINT DC` の表、続いて測定 | raw（ASCII、バイナリ） |
 | `.OP`、または解析の行がない | 動作点 | `V(...)` と `I(...)` | SSF、raw（ASCII、バイナリ） |
+| `.PZ` | 極と零点 | 直流の伝達利得と、指定した根 | なし |
 | `.TF` | 伝達関数 | 利得と、入力と出力の抵抗 | なし |
 | `.SENS` | 感度 | 出力ごとの表。パラメーターごとに、値、感度、正規化した感度 | なし |
 | 完全な `.TRAN` | 過渡解析。その後に `.FOUR` を、その行の信号ごとに。続いて `.MEASURE TRAN` の測定 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて測定 | SSF、raw（ASCII、バイナリ）、WAV |
@@ -240,8 +241,8 @@ TSTOP を取ります。
 `DCSolver::solve`、`DCSolver::solve_sweep`、`TransientSolver::solve` は、始めに
 `SimulationConfig::temperature`（`.TEMP` か `.OPTIONS TEMP` がなければ 27 °C）でこれを呼ぶので、`.TEMP` が
 なくても、すべての解析が回路の温度でデバイスを評価します。ほかの解析は動作点を `DCSolver::solve` から
-取ります。レベル 3、MESFET、SCR、TRIAC には温度のモデルがなく、この関数はノイズ源のためだけに温度を
-渡します。抵抗以外の受動素子、電源、`A` のブリッジはそこに入っておらず、この関数は飛ばします。
+取ります。MESFET、SCR、TRIAC には温度のモデルがなく、この関数はノイズ源のためだけに温度を
+渡します。レベル 3 は移動度としきい値を温度に合わせて変えます。抵抗以外の受動素子、電源、`A` のブリッジはそこに入っておらず、この関数は飛ばします。
 ダイオード、BJT、レベル 1 の MOSFET、抵抗は、`set_parameter` で設定したパラメーターを TNOM での値として
 持ち、今の温度に合わせて変えます。
 
@@ -448,10 +449,10 @@ flowchart TD
 
 ## 設計がまだ意図どおりでない箇所
 
-- **BSIM4 は、ノイズのために電流をもう一度計算します。** デバイスの式は 1 か所にだけ書くという決まりに
-  反しています（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル)）。ほかの解析は `BSIM4Core` を通して
-  BSIM4 を評価しますが、`MOSFET_BSIM4::get_noise_sources` は代わりに簡略化した関数を使い、
-  `BSIM4ParameterExtractor` も同じです。SiC MOSFET、GaN HEMT、VDMOS は、DC、AC、ノイズのどれでも、
+- **BSIM4 のパラメータ抽出が、自分のドレイン電流の式を持っています。** デバイスの式は 1 か所にだけ書くという
+  決まりに反しています（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル)）。ノイズ（`BSIM4Core::evaluate_noise`）を
+  含むどの解析も `BSIM4Core` を通りますが、`BSIM4ParameterExtractor` は簡略化した
+  `MOSFET_BSIM4::compute_drain_current` を使います。SiC MOSFET、GaN HEMT、VDMOS は、DC、AC、ノイズのどれでも、
   電流を 1 つの `drain_current` で評価し、IGBT は `collector_current` で評価します。
 - **温度を種類ごとに設定します。** `apply_temperature_to_devices` は、一覧にない種類を飛ばします
   （[デバイス](#デバイス)を参照）。
