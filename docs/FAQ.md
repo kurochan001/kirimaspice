@@ -2,18 +2,90 @@
 
 [日本語](FAQ.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Reviewed 2026-12-06** at `60c52d5`. The device integration paths were checked in the code at `bbf12e0`.
+**Reviewed 2026-12-06** at `60c52d5`, and extended on 2026-12-20: the
+netlists, scripts and messages of the answers added then were run with
+v0.0.1 (`d7389e3`) on Ubuntu 24.04 (x86-64, GCC 13.3.0). The device
+integration paths were checked in the code at `bbf12e0`.
 These answers describe what
 kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 [Reference Manual](REFERENCE_MANUAL.md) give the details,
 [KNOWN_ISSUES](../KNOWN_ISSUES.md) the known problems, and the
 [Glossary](GLOSSARY.md) the terms.
 
+- [Short answers](#short-answers)
+- [Build and install](#build-and-install)
 - [Start and inspect a run](#start-and-inspect-a-run)
 - [Netlists and compatibility](#netlists-and-compatibility)
 - [Results and accuracy](#results-and-accuracy)
+- [Co-simulation with a digital simulator](#co-simulation-with-a-digital-simulator)
 - [Platforms and performance](#platforms-and-performance)
 - [Development and contributions](#development-and-contributions)
+
+## Short answers
+
+Find the line that describes what you see; the last column gives the
+whole answer.
+
+| What you see or want | In short | More |
+| --- | --- | --- |
+| The first element is missing from the circuit | The first line is always the title | [Answer](#why-is-my-first-element-missing) |
+| `1M` gives a very small value | `M` is milli, `MEG` is mega | [Answer](#why-is-1m-one-milliohm) |
+| `Unexpected '$' in the source` | Start a comment at the end of a line with `;` | [Answer](#how-do-i-write-a-comment-at-the-end-of-a-line) |
+| `singular matrix: check V(x)` | Node `x` has no DC path to ground | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
+| `Unknown .MODEL device type: SW` | There is no switch element; use a `B` source | [Answer](#how-do-i-write-a-switch) |
+| `Undefined MOSFET model: 0` | The `.MODEL` card is missing | [Answer](#why-does-undefined-bjt-model-or-mosfet-diode-jfet-mesfet-appear) |
+| `requires a mixed-signal session` | The netlist has `A` elements, which need a host | [Answer](#why-does-the-program-stop-with-requires-a-mixed-signal-session) |
+| −inf dB everywhere in an AC result | No source has `AC` | [Answer](#why-does-my-supply-not-appear-in-the-ac-result) |
+| A supply current is negative | It delivers current; SPICE counts into the `+` terminal | [Answer](#why-is-the-current-of-my-supply-negative) |
+| A sweep or a transient prints nothing | Add `.PRINT`, or write a raw file | [Answer](#why-is-my-dc-sweep-not-printed) |
+| A waveform to look at | Python tools, ngspice or a CSV file | [Answer](#how-do-i-look-at-a-waveform) |
+| Several values of a resistor | `.STEP PARAM` | [Answer](#how-do-i-sweep-a-component-value-or-the-temperature) |
+| Random variation of the parts | A loop in Python | [Answer](#how-do-i-run-a-monte-carlo-analysis) |
+| A result that differs from ngspice | Check the step, the models and the constants | [Answer](#why-does-a-result-differ-from-ngspice) |
+
+## Build and install
+
+### Is there a program to download?
+
+No. The releases hold source only, so you build it, on Linux or macOS
+([README](../README.md#building)). `cmake --install build --prefix <dir>`
+copies the program to `<dir>/bin/`, and `--component transient-api` the
+shared library `kirimaspice_c` with its header.
+
+### Can I build the program without the tests?
+
+Yes:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF
+cmake --build build --target kirimaspice
+```
+
+| What is built | Build steps | Time | Size of `build/` |
+| --- | ---: | ---: | ---: |
+| The program | 224 | about 5 min | 1.4 GB |
+| The program, the libraries and all tests | 707 | about 14 min | 4.0 GB |
+
+Measured with v0.0.1 on a virtual machine with two CPU cores (2.3 GHz,
+Ubuntu 24.04, GCC 13.3.0, 2026-12-20), after a configure step of about a
+minute. The 1,826 tests then ran in 22 s. Without the
+tests nothing checks your build: run at least the
+[examples](../examples/README.md).
+
+### CMake says `SuiteSparse (KLU) was not found`. What is missing?
+
+The development files of SuiteSparse. On Ubuntu and Debian, install
+`libsuitesparse-dev`. For another installation, give its prefix with
+`-DCMAKE_PREFIX_PATH=<prefix>`. KLU 2.3.2 is the oldest version accepted;
+an older one is named in an error of its own.
+
+### Can I build without a network connection?
+
+After the first configure, yes. That one downloads the dependencies to
+`build/_deps/`. To configure another directory from the same files, keep a
+copy of `_deps` and pass
+`-DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_BASE_DIR=<copy of _deps>`
+(checked with the configure step; SuiteSparse comes from the system).
 
 ## Start and inspect a run
 
@@ -58,7 +130,55 @@ without its extension. With several temperatures on `.TEMP`, or under
 
 Without `.PRINT DC`, the program prints only a summary of a sweep.
 `.PRINT DC v(out) i(V1)` prints a table of those signals, and
-`--raw-out <file>` writes every value to a raw file.
+`--raw-out <file>` writes every value to a raw file. A transient without
+`.PRINT TRAN` and an AC analysis without `.PRINT AC` print no table either.
+
+### How do I look at a waveform?
+
+The program has no window of its own. Write a raw file with `--raw-out`
+and choose one of these:
+
+| Way | Needs | How |
+| --- | --- | --- |
+| Interactive shell of the project | Python 3, matplotlib | `python3 tools/kirimaspice_repl.py circuit.cir`, then `run` and `plot v(out)` |
+| Your own script | Python 3 | `KirimaspiceSession().run_file(...)` and `result.series("v(out)")` ([User Manual](USER_MANUAL.md#run-a-netlist-from-python)) |
+| ngspice | ngspice | `load out.raw`, then `plot v(out)` |
+| A spreadsheet | — | the CSV file of the next answer; the AC result is a CSV file already |
+
+Without matplotlib, `plot` prints the first ten points. ngspice-47 was
+checked to load a transient plot, ASCII and binary; other plots and other
+viewers are not confirmed.
+
+### How do I get a CSV file of a transient?
+
+With pandas installed,
+`python3 tools/kirimaspice_pyapi.py circuit.cir --csv out.csv`. Without it,
+a few lines do the same. Run them at the top of the source tree:
+
+```python
+import csv
+from tools.kirimaspice_pyapi import KirimaspiceSession
+
+result = KirimaspiceSession().run_file("examples/rc_step.sp")
+names = ["time", "v(in)", "v(out)"]
+with open("rc_step.csv", "w", newline="") as out:
+    writer = csv.writer(out)
+    writer.writerow(names)
+    writer.writerows(zip(*(result.series(name) for name in names)))
+```
+
+### Why does Python see the operating point and not the transient?
+
+A raw file holds one plot per analysis, in the order they run, and the
+Python tools read the first. With `.op` and `.tran` in one netlist, that is
+the operating point. Remove `.op`: the transient computes its own starting
+point.
+
+### Can I run several netlists at the same time?
+
+Yes, as separate processes. Give each run its own output names. An AC
+analysis writes `<base>_ac.csv` without being asked, so two runs of one
+netlist need different `-o` paths.
 
 ## Netlists and compatibility
 
@@ -83,6 +203,158 @@ Not confirmed. Where SPICE dialects differ, kirimaspice follows ngspice
 simulator has been used to check compatibility, and none will be (see
 [the answer on commercial simulators](#do-you-check-against-commercial-simulators)).
 
+### Why is my first element missing?
+
+SPICE takes the first line as the title, whatever it holds. In this
+netlist the source is the title, so nothing drives the divider, and the
+program prints 0 V for both nodes without an error:
+
+```spice
+V1 in 0 2
+R1 in out 1k
+R2 out 0 1k
+.op
+.end
+```
+
+Put a title, or a comment, above `V1`. Every example of this project
+starts with one.
+
+### How do I write a comment at the end of a line?
+
+With `;`. A whole line is a comment when it starts with `*`.
+
+`$` and `//`, which ngspice's manual (version 42, 2.3.4) also takes as the
+start of a comment, do not work here, and **what follows them can still
+act**. Replace them with `;` before you run a netlist written for ngspice:
+
+| Line | What happens |
+| --- | --- |
+| `V1 in 0 2 $ supply` | Error: `Unexpected '$' in the source` |
+| `.tran 1u 10u $ long` | Error |
+| `R1 in 0 1k $ load` | Runs with 1 kΩ; `$` and `load` are named in warnings |
+| `M1 d g 0 0 NM W=10u $ W=20u` | Runs with **20 µm**; only `$` is named in a warning |
+
+### How do I write a switch?
+
+kirimaspice has no switch: `S` is an SCR, `W` is no element, and a
+`.MODEL` of type `SW` or `CSW` is an error. A `B` source whose conductance
+depends on the control voltage does the same:
+
+```spice
+Switch from a B source
+V1 in 0 DC 5
+Vc c 0 DC 0 PULSE(0 1 1u 10n 10n 2u 10u)
+* 1 ohm when V(c) is above 0.5 V, otherwise 1 gigaohm
+Bsw in out I={V(in,out)*(V(c)>0.5 ? 1 : 1e-9)}
+R1 out 0 1k
+.tran 100n 5u
+.measure tran voff find v(out) at=0.5u
+.measure tran von  find v(out) at=2u
+.end
+```
+
+It gives 5 µV when open and 4.995 V when closed, as the divider with 1 kΩ
+says. The jump is abrupt; if a step fails to converge, make the
+conductance change smoothly over a range of `V(c)`.
+
+### How do I sweep a component value or the temperature?
+
+| To vary | Write | Result |
+| --- | --- | --- |
+| A source, in steps | `.DC V1 0 5 0.1` | One sweep; a second source can be nested |
+| A component or model value | `.PARAM rv=1k`, `R1 in out {rv}`, `.STEP PARAM rv LIST 1k 2k` | Every analysis once per value |
+| The temperature | `.TEMP -40 27 125` | Every analysis once per temperature |
+| Two parameters | A loop in Python | The program runs the first `.STEP` line only |
+
+For an RC low-pass of 1 µF, the `.STEP` line above with
+`.MEASURE TRAN td WHEN v(out)=0.5` gives 0.693202 ms and 1.38632 ms: the
+delay doubles with the resistance. For two parameters, write the netlist
+as a text with places to fill in:
+
+```python
+from tools.kirimaspice_pyapi import KirimaspiceSession
+
+NETLIST = """Divider with two parameters
+V1 in 0 2
+R1 in out {r1}
+R2 out 0 {r2}
+.op
+.end
+"""
+session = KirimaspiceSession()
+for r1 in (1e3, 2e3):
+    for r2 in (1e3, 3e3):
+        result = session.run_netlist(NETLIST.format(r1=r1, r2=r2))
+        print(f"R1 = {r1:g}, R2 = {r2:g}: {result.series('v(out)')[0]:.4f} V")
+```
+
+It prints 1.0000, 1.5000, 0.6667 and 1.2000 V.
+
+### How do I run a Monte Carlo analysis?
+
+The program reads `.MC` and names it in a warning, but does not run it:
+the analysis is in the C++ library only. Draw the values in Python and run
+the netlist once for each:
+
+```python
+import random, statistics
+from tools.kirimaspice_pyapi import KirimaspiceSession
+
+NETLIST = """Divider with 1 % resistors
+V1 in 0 2
+R1 in out {r1}
+R2 out 0 {r2}
+.op
+.end
+"""
+session = KirimaspiceSession()
+rng = random.Random(1)
+values = []
+for _ in range(200):
+    r1, r2 = rng.gauss(1e3, 10), rng.gauss(1e3, 10)
+    result = session.run_netlist(NETLIST.format(r1=r1, r2=r2))
+    values.append(result.series("v(out)")[0])
+print(f"mean {statistics.mean(values):.4f} V, "
+      f"standard deviation {statistics.stdev(values) * 1e3:.2f} mV")
+```
+
+200 runs gave a mean of 0.9997 V and a standard deviation of 6.98 mV; the
+linear estimate is 7.07 mV (2 V/4 × √2 × 1 %). They took 2.4 s on the
+machine of [this answer](#can-i-build-the-program-without-the-tests).
+
+### Why does `.PZ` fail with `singular small-signal matrix`?
+
+A voltage source lies across the input pair, so the analysis cannot drive
+it. Name the source instead of the pair: for an RC low-pass driven by `V1`,
+`.PZ out 0 V1 PZ` gives the pole at −1000 s⁻¹, where `.PZ in 0 out 0 VOL PZ`
+fails. Some devices, such as a diode, are not supported at all; the
+message names them ([which ones](REFERENCE_MANUAL.md#what-each-device-model-includes)).
+
+### Can I use a model file from a component maker or a foundry?
+
+It depends on the syntax and the models of the file. Run it once and read
+the warnings: they name each card parameter that is not used, and an
+unknown device type or `LEVEL` is an error.
+
+| In the file | Here |
+| --- | --- |
+| `.SUBCKT`, `.MODEL`, `.PARAM`, `.LIB` sections, `B` sources | Read as ngspice reads them |
+| BSIM4 cards (`LEVEL` 14 or 54) | Read; `MOBMOD` 3, 4 and 6 fall back to 0 with a warning |
+| BSIM3 cards (`LEVEL` 8 or 49) | Read by a simplified model: do not trust the currents ([known issues](../KNOWN_ISSUES.md#device-models)) |
+| BSIM-CMG and other Verilog-A models, switches | Not available |
+| Syntax of PSPICE, HSPICE or Spectre that ngspice does not share | Not confirmed |
+| Encrypted parts | Not readable |
+
+No foundry file is used to test kirimaspice. Keep such files, and what is
+in them, [out of issues](#may-i-include-commercial-simulator-output-in-an-issue).
+
+### May names and comments be in Japanese?
+
+Yes. A UTF-8 netlist with a Japanese file name, title and comment and a
+node named `入力` ran and printed `V(入力) = 2 V`. Results are written in
+UTF-8 as well. Other encodings are not confirmed.
+
 ### Why is `1M` one milliohm?
 
 As in SPICE, `M` is milli whatever its case; mega is `MEG`. In the same
@@ -98,7 +370,9 @@ therefore shows a negative current ([branch current](GLOSSARY.md#branch-current)
 ### Why does my supply not appear in the AC result?
 
 Only sources written with `AC` are inputs of an AC analysis. Write
-`AC 1` (or `AC` alone) on the source that drives the circuit.
+`AC 1` (or `AC` alone) on the source that drives the circuit. When no
+source has `AC`, the analysis runs without an error, every voltage is 0,
+and the magnitudes are −inf dB.
 
 ### Why does `Undefined BJT model` (or MOSFET, diode, JFET, MESFET) appear?
 
@@ -120,6 +394,29 @@ runs, never from the implementation itself. The [examples](../examples/README.md
 are netlists with analytic solutions, and CTest checks each of them: for
 example an RC low-pass filter at 1 kHz (−16.072 dB, −80.96°) and an RC
 charge at 1 ms (0.632105 V against 0.632121 V for an ideal step).
+
+### How small must `tstep` be?
+
+Small enough that halving it no longer changes the figure you need. The
+charging RC circuit of the [examples](../examples/rc_step.sp) shows how the
+error falls. Its time constant is 1 ms, and the exact value at 1 ms is
+0.632121 V:
+
+| `tstep` | Steps per time constant | Points | V(out) at 1 ms [V] | Error [V] |
+| ---: | ---: | ---: | ---: | ---: |
+| 200 µs | 5 | 26 | 0.6265624 | −5.6e-3 |
+| 100 µs | 10 | 51 | 0.6306687 | −1.5e-3 |
+| 50 µs | 20 | 102 | 0.6317482 | −3.7e-4 |
+| 20 µs | 50 | 252 | 0.6320600 | −6.1e-5 |
+| 10 µs | 100 | 502 | 0.6321053 | −1.5e-5 |
+| 5 µs | 200 | 1,002 | 0.6321167 | −3.8e-6 |
+| 1 µs | 1,000 | 5,002 | 0.6321204 | −1.5e-7 |
+
+Halving the step divides the error by four, as a second-order method
+should. At 1 µs the rise time of 1 ns, which the exact value leaves out,
+is most of what remains. For an error of 10<sup>−4</sup> in a circuit with
+one time constant, about 50 steps per time constant are enough; a circuit
+with several needs the step of the fastest one you want to see.
 
 ### Which integration method should I use?
 
@@ -162,6 +459,60 @@ shorter, and onto the corners of the sources
 [LTE](GLOSSARY.md#lte), up to `tmax`; give a `tmax` longer than `tstep`
 to let the step grow. Which of the two is the default waits for a
 comparison with ngspice-47.
+
+The points of an adaptive run do not fall on round times. Read a value
+with `.MEASURE TRAN v1 FIND v(out) AT=1m`, which interpolates between the
+points on either side.
+
+| RC charge, `.tran 10u 5m 0 100u` | Points | V(out) at 1 ms [V] | Error [V] |
+| --- | ---: | ---: | ---: |
+| Fixed step (10 µs) | 502 | 0.632105 | −1.5e-5 |
+| `.OPTIONS ADAPTIVE_STEP=1` | 117 | 0.631898 | −2.2e-4 |
+
+### What can I do when the operating point does not converge?
+
+The program has already tried Gmin stepping and source stepping by itself
+when it reports the failure:
+
+![Newton's method comes first. If it fails, Gmin stepping, source stepping and Gmin stepping by decades follow; the first that converges gives the operating point, and if none does the program exits with code 1.](figures/op-fallback.svg)
+
+Read the last error line first. It tells the two cases apart:
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `singular matrix: check V(x)` | `x`, or a group of nodes with it, has no DC path to ground, such as a node between two capacitors | Add a large resistor to ground, for example 1 GΩ |
+| `singular matrix: check I(V2)` | `V2` is in a loop of voltage sources | Put a small resistor in the loop |
+| Only `DC analysis failed to converge` | Newton's method does not settle | The list below |
+
+When it does not settle, in this order:
+
+1. Check units and polarity. `1M` for a megohm and a `PMOS` drawn upside
+   down are common causes.
+2. Give a starting point near the answer with
+   `.NODESET V(out)=2.5`.
+3. Raise the iteration limit with `.OPTIONS ITL1=500`.
+4. Choose another method: `DYN_GMIN=1`, `CONTINUATION=1` or
+   `PSEUDO_TRANSIENT=1` ([User Manual](USER_MANUAL.md#help-the-operating-point-converge)).
+5. Cut the circuit down until it converges. If the part that fails is an
+   SCR or a TRIAC near its holding current, or the simplified BSIM3, see
+   [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
+
+### Why does a result differ from ngspice?
+
+The size of the difference points to the cause:
+
+| Difference | Likely cause | Check |
+| --- | --- | --- |
+| About 10<sup>−5</sup> relative in a diode or bipolar current | Different values of k and q in the thermal voltage | Nothing to do |
+| About 10<sup>−12</sup> A | Where each program adds GMIN | `.OPTIONS GMIN` |
+| Differs on the edges of a waveform | ngspice chooses its steps; kirimaspice takes `tstep` | Halve `tstep` |
+| A step from `PULSE` with `TR=0` | An ideal step here, a ramp of `TSTEP` in ngspice | Give the rise time |
+| A few percent in a level-3 MOSFET | ngspice-47 departs from the published equations with `KAPPA` | [Known issues](../KNOWN_ISSUES.md#device-models) |
+| A factor of about two with `LEVEL=8` or `49` | The BSIM3 here is simplified | Use BSIM4 or ngspice |
+| A quite different circuit | Elements with another meaning (`S`, `Y`), parameters not read | The warnings, [Moving from ngspice](PORTING.md) |
+
+[KNOWN_ISSUES](../KNOWN_ISSUES.md) gives the measurement behind each line.
+If none fits, [report it](#how-can-i-help).
 
 ### Do you check against commercial simulators?
 
@@ -209,6 +560,47 @@ ngspice-45.2 reference and values verified with ngspice-45.2, and the
 BSIM4 inverter-chain transient, against a stored ngspice-47 waveform
 ([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)). At `9cd3e40`, each compiler job
 skipped one of 1,808 tests. The [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/50168108329) with ngspice 42 passed all of them.
+With v0.0.1 on Ubuntu 24.04 without ngspice, 1,825 of the 1,826 tests
+passed and this one was skipped (2026-12-20).
+
+## Co-simulation with a digital simulator
+
+### What do I need for a mixed-signal simulation?
+
+| Part | What it does | Where it is |
+| --- | --- | --- |
+| `kirimaspice_c` | Solves the analog circuit, one step at a time | The shared library of this repository |
+| VPI plugin | Connects signals to nodes and keeps the two times together | [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams) |
+| A Verilog simulator with VPI | Runs the digital side and writes the waveform file | kirimasim, or Icarus Verilog |
+| A netlist with `adc_bridge` and `dac_bridge` elements | Says which nodes meet which signals | Yours; the [comparator example](MIXED_SIGNAL.md#observe-a-sine-crossing) is a start |
+
+A connection of `real` values needs no bridge element
+([choose a signal connection](MIXED_SIGNAL.md#choose-a-signal-connection)).
+
+### Which digital simulators work?
+
+| Simulator | State |
+| --- | --- |
+| [kirimasim](https://github.com/kurochan001/kirimasim) | Verified on macOS arm64 and Ubuntu aarch64 (2026-12-03), with analog and digital signals in one FST file |
+| Icarus Verilog 13.0 | Verified in the same runs; digital events and real voltages agreed with kirimasim's |
+| Verilator and others with VPI | Not confirmed. To check, run the [comparator example](MIXED_SIGNAL.md#observe-a-sine-crossing) and compare the two crossing times |
+| Commercial simulators | Not confirmed, and [this project does not run them](#do-you-check-against-commercial-simulators) |
+
+### Why does the program stop with `requires a mixed-signal session`?
+
+The netlist has an `A` element. Its digital side needs a host that drives
+and reads it, so the command line refuses it with exit code 2. Run it
+through the plugin or the [C interface](REFERENCE_MANUAL.md#c-interface), or
+replace the bridge with a source for a run of the analog part alone.
+
+### Can a session use adaptive time steps, or several circuits at once?
+
+A session takes fixed steps only and refuses `ADAPTIVE_STEP=1`: the host
+must be able to go back to a committed point. Several sessions can exist
+side by side in one program. Two RC circuits advanced in turn through the C
+interface gave 0.632105 V and 0.393462 V at 1 ms, as each gives alone
+(1 − e⁻¹ and 1 − e<sup>−1/2</sup>). The caller uses each session from one
+place at a time; sessions on several threads were not tested.
 
 ## Platforms and performance
 
@@ -219,7 +611,8 @@ GCC 16.2.0, and in CI on Ubuntu 24.04 (x86-64) with GCC 13.3.0 and clang
 18.1.3. Homebrew's clang 23.1.4 and Apple clang 21.0.0 gave the same test
 results on 2026-11-14; with this commit they are not confirmed (build
 with `CMAKE_CXX_COMPILER` set to each and run CTest to check). Windows is
-not tested.
+not tested. Ubuntu 24.04 under WSL 2 is the system CI uses, so it is the
+first thing to try there; it is not confirmed either.
 
 ### Does it use more than one thread?
 
@@ -235,6 +628,23 @@ records one measured case, the transient of a 200-section RC ladder, which
 kirimaspice runs more slowly than ngspice-47, with the commands to
 reproduce it.
 
+For a feeling of the size that is practical, these are RC ladders of
+100 Ω and 10 pF sections with v0.0.1:
+
+| Sections | Unknowns | Operating point | Transient of 1,000 steps |
+| ---: | ---: | ---: | ---: |
+| 50 | 52 | 0.003 s | 0.015 s |
+| 200 | 202 | 0.003 s | 0.052 s |
+| 800 | 802 | 0.006 s | 0.194 s |
+| 3,200 | 3,202 | 0.017 s | 1.18 s |
+
+Each is the median of five runs of the whole program after a warm-up, with
+`.TRAN 1n 1u` and one saved node, on a virtual machine with two CPU cores
+(2.3 GHz, Ubuntu 24.04, GCC 13.3.0, SuiteSparse 7.6.1, 2026-12-20). The
+largest used 40 MiB. A ladder is an easy case: its matrix stays sparse and
+linear. Transistors cost more per device, above all BSIM4, whose stamp
+evaluates the current seven times.
+
 ## Development and contributions
 
 ### Is the code written by AI?
@@ -243,6 +653,30 @@ Most of it is generated by AI tools. People decide the specifications, the
 expected values and what is published, and approve them; the rules are in
 [AI_POLICY](spec/AI_POLICY.md). Commits made with AI carry an
 `Assisted-by` trailer.
+
+### May the netlist syntax and the interfaces change?
+
+Yes. During 0.x development the interfaces, the netlist syntax and the
+output formats may change; the [release notes](../CHANGELOG.md) name the
+changes. Keep the version, the commit and the netlist with a result you
+want to repeat.
+
+### Which language of a document holds?
+
+The English one. The Japanese documents follow it, and where the two
+differ, the English text holds. Reports of such a difference are welcome.
+
+### How are the figures made?
+
+They are SVG files. Scripts that need only the Python standard library
+draw most of them, so that they can be redrawn when a result changes; the
+rest are written by hand.
+
+| Script | Draws |
+| --- | --- |
+| `tools/guide_figures.py` | The figures of the README, the manuals and the examples, in both languages; those with waveforms run the program |
+| `tools/solver_figures.py` | The figures of [How the circuit solver works](SOLVER_ALGORITHMS.md) |
+| `tools/progress_figure.py` | The checklist in the README, from [TODO](../TODO.md) |
 
 ### Can I send a pull request?
 
@@ -292,9 +726,10 @@ a SystemVerilog simulator. A VPI bridge lets it drive and sample a fixed-step
 kirimaspice session. The host can record both signal types in one FST file.
 [Mixed-signal example and verification](MIXED_SIGNAL.md)
 
-### What is the license?
+### What is the license, and may I use it at work?
 
-Apache License 2.0 with LLVM Exceptions. The files based on the BSIM4 model
+Apache License 2.0 with LLVM Exceptions, which permits commercial use under
+its conditions; the [LICENSE](../LICENSE) file is what counts. The files based on the BSIM4 model
 code also carry ECL-2.0, and KLU and BTF, linked dynamically from the
 system, are LGPL-2.1-or-later ([README](../README.md#license),
 [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)).
