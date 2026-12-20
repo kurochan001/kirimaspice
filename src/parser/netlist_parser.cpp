@@ -21,6 +21,7 @@
 #include <fmt/ranges.h>  // fmt::join
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <cmath>
 #include <cctype>
 #include <charconv>
@@ -154,12 +155,33 @@ static std::string without_carriage_returns(std::string text) {
     return text;
 }
 
-// The whole text of a netlist file, or of a file it includes
-// (without_carriage_returns)
-static std::string read_netlist_file(std::ifstream& file) {
+static std::string_view statement_of(std::string_view line) {
+    return line.substr(0, line.find(';'));
+}
+
+// Strip comments on physical lines, before expanding files or joining '+' lines.
+// Only the main deck has a title. Keep every line feed for diagnostics.
+static std::string without_comments(std::string_view text, bool has_title) {
+    std::string result;
+    result.reserve(text.size());
+    while (!text.empty()) {
+        const auto end = text.find('\n');
+        const auto line = text.substr(0, end);
+        result += has_title ? line : statement_of(line);
+        if (end == std::string_view::npos) {
+            break;
+        }
+        result += '\n';
+        text.remove_prefix(end + 1);
+        has_title = false;
+    }
+    return result;
+}
+
+static std::string read_netlist_file(std::ifstream& file, bool has_title) {
     std::stringstream buffer;
     buffer << file.rdbuf();
-    return without_carriage_returns(buffer.str());
+    return without_comments(without_carriage_returns(buffer.str()), has_title);
 }
 
 // Preprocess continuation lines
@@ -202,14 +224,7 @@ std::string preprocess_continuations(const std::string& content) {
             continue;
         }
 
-        // Remove inline comments (after ';')
-        size_t comment_pos = line.find(';');
-        std::string line_no_comment = (comment_pos != std::string::npos)
-            ? line.substr(0, comment_pos)
-            : line;
-
-        // Trim whitespace
-        std::string trimmed = line_no_comment;
+        std::string trimmed = line;
         trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
             return !std::isspace(ch);
         }));
@@ -234,17 +249,15 @@ std::string preprocess_continuations(const std::string& content) {
             }
         } else if (!accumulated_line.empty() && (trimmed.empty() || trimmed[0] == '*')) {
             // A comment line or a line of blanks inside a continued line
-            if (!line.empty()) {
-                held_lines.push_back(line);
-            }
+            held_lines.push_back(line);
         } else {
             // Not a continuation line: write the accumulated one first
             flush();
 
-            // Start accumulating this line, without its ';' comment, so that
-            // a continuation does not end up inside the comment
-            if (!line.empty()) {
-                accumulated_line = (trimmed.empty() || trimmed[0] == '*') ? line : line_no_comment;
+            if (line.empty()) {
+                output << '\n';
+            } else {
+                accumulated_line = line;
             }
         }
     }
@@ -272,18 +285,17 @@ static std::string braces_for_quotes(const std::string& content) {
     bool inside_control = false;
     while (std::getline(input, line)) {
         const std::size_t first = line.find_first_not_of(" \t");
-        const std::size_t comment = std::min(line.find(';'), line.size());
         std::string directive;
         if (!title && first != std::string::npos && line[first] == '.') {
             directive = util::to_upper_copy(
-                util::trim_copy(line.substr(first, line.find_first_of(" \t;", first) - first)));
+                util::trim_copy(line.substr(first, line.find_first_of(" \t", first) - first)));
         }
         if (directive == ".CONTROL") inside_control = true;
         if (!title && !inside_control && first != std::string::npos && line[first] != '*' &&
             !kOwnQuotes.contains(directive)) {
-            for (std::size_t open = line.find('\'', first + 1); open < comment; open = line.find('\'', open + 1)) {
+            for (std::size_t open = line.find('\'', first + 1); open != std::string::npos; open = line.find('\'', open + 1)) {
                 const std::size_t close = line.find('\'', open + 1);
-                if (close >= comment) {
+                if (close == std::string::npos) {
                     break;  // no pair: the line's parser names it
                 }
                 const std::size_t equals = line.find_last_not_of(" \t", open - 1);
@@ -357,8 +369,7 @@ static std::string anchor_library_paths(const std::string& content,
             std::transform(keyword.begin(), keyword.end(), keyword.begin(), ::toupper);
             const char after = line[start + 4];
             if (keyword == ".LIB" && (after == ' ' || after == '\t')) {
-                const std::size_t comment = std::min(line.find(';', start + 4), line.size());
-                const auto library = read_library_reference(line.substr(start + 4, comment - start - 4));
+                const auto library = read_library_reference(line.substr(start + 4));
                 const std::filesystem::path path(library.path);
                 std::error_code ec;
                 if (!library.path.empty() && !path.is_absolute() &&
@@ -394,14 +405,7 @@ std::string preprocess_includes(
     while (std::getline(input, line)) {
         ++line_number;
 
-        // Remove inline comments
-        size_t comment_pos = line.find(';');
-        std::string line_no_comment = (comment_pos != std::string::npos)
-            ? line.substr(0, comment_pos)
-            : line;
-
-        // Trim whitespace
-        std::string trimmed = line_no_comment;
+        std::string trimmed = line;
         trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
             return !std::isspace(ch);
         }));
@@ -484,7 +488,7 @@ std::string preprocess_includes(
                 }
 
                 const std::string include_content =
-                    anchor_library_paths(read_netlist_file(include_file), canonical_path.parent_path());
+                    anchor_library_paths(read_netlist_file(include_file, false), canonical_path.parent_path());
 
                 spdlog::debug("Including file: {} (depth {})", canonical_path.string(), depth);
 
@@ -586,14 +590,7 @@ std::string preprocess_conditionals(
             continue;
         }
 
-        // Remove inline comments
-        size_t comment_pos = line.find(';');
-        std::string line_no_comment = (comment_pos != std::string::npos)
-            ? line.substr(0, comment_pos)
-            : line;
-
-        // Trim whitespace
-        std::string trimmed = line_no_comment;
+        std::string trimmed = line;
         trimmed.erase(0, trimmed.find_first_not_of(" \t"));
         trimmed.erase(trimmed.find_last_not_of(" \t") + 1);
 
@@ -887,14 +884,7 @@ std::string preprocess_control_blocks(
     while (std::getline(input, line)) {
         ++line_number;
 
-        // Remove inline comments
-        size_t comment_pos = line.find(';');
-        std::string line_no_comment = (comment_pos != std::string::npos)
-            ? line.substr(0, comment_pos)
-            : line;
-
-        // Trim whitespace
-        std::string trimmed = line_no_comment;
+        std::string trimmed = line;
         trimmed.erase(0, trimmed.find_first_not_of(" \t"));
         trimmed.erase(trimmed.find_last_not_of(" \t") + 1);
 
@@ -1656,8 +1646,7 @@ static std::string extract_lib_section(
     bool found_section = false;
 
     while (std::getline(input, line)) {
-        // The line without its comment and the blanks around it
-        const std::string trimmed = util::trim_copy(line.substr(0, line.find(';')));
+        const std::string trimmed = util::trim_copy(line);
 
         // Check for .LIB directive
         if (trimmed.size() >= 4) {
@@ -1737,14 +1726,7 @@ static std::string preprocess_lib_sections(
     while (std::getline(input, line)) {
         ++line_number;
 
-        // Remove inline comments
-        size_t comment_pos = line.find(';');
-        std::string line_no_comment = (comment_pos != std::string::npos)
-            ? line.substr(0, comment_pos)
-            : line;
-
-        // Trim whitespace
-        std::string trimmed = line_no_comment;
+        std::string trimmed = line;
         trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
             return !std::isspace(ch);
         }));
@@ -1834,7 +1816,7 @@ static std::string preprocess_lib_sections(
                         line_number);
                 }
 
-                std::string file_content = read_netlist_file(lib_file);
+                std::string file_content = read_netlist_file(lib_file, false);
 
                 // Extract section if specified
                 if (!section_name.empty()) {
@@ -6921,16 +6903,15 @@ static void read_global_definitions(const std::string& content, ParseState& stat
     };
     std::vector<Definition> definitions;
     std::istringstream input(content);
-    std::string raw;
+    std::string line;
     std::size_t line_number = 0;
     int depth = 0;
     bool inside_control = false;
-    while (std::getline(input, raw)) {
+    while (std::getline(input, line)) {
         ++line_number;
         if (line_number == 1) {
             continue;  // the title
         }
-        std::string line = raw.substr(0, raw.find(';'));
         util::trim_inplace(line);
         if (line.empty() || line[0] != '.') {
             continue;
@@ -7050,7 +7031,7 @@ static void read_model_context(const std::string& content, ParseState& state) {
     std::size_t line_number = 1;
     while (std::getline(input, line)) {
         ++line_number;
-        const auto statement = util::ltrim_view(std::string_view(line).substr(0, line.find(';')));
+        const auto statement = util::ltrim_view(line);
         if (statement.empty() || statement.front() != '.') {
             continue;
         }
@@ -7110,14 +7091,13 @@ static void read_current_probes(const std::string& content, SimulationConfig& co
     std::map<std::string, Scope> scopes;
     std::string scope;  // "" at the top level
     std::istringstream input(content);
-    std::string raw;
+    std::string line;
     std::size_t line_number = 0;
     const auto same = [](const std::string& name) { return name; };
-    while (std::getline(input, raw)) {
+    while (std::getline(input, line)) {
         if (++line_number == 1) {
             continue;  // the title
         }
-        std::string line = raw.substr(0, raw.find(';'));
         util::trim_inplace(line);
         if (line.empty() || line[0] == '*') {
             continue;
@@ -7206,13 +7186,6 @@ static std::optional<std::vector<std::string>> apply_current_probe(
 void process_line(const std::string& raw_line, ParseState& state) {
     std::string line = raw_line;
 
-    // Remove inline comments
-    size_t comment_pos = line.find(';');
-    if (comment_pos != std::string::npos) {
-        line = line.substr(0, comment_pos);
-    }
-
-    // Use trim_inplace utility
     util::trim_inplace(line);
 
     // Skip empty lines or comment lines
@@ -7648,7 +7621,6 @@ public:
             std::size_t line_number = 1;
             while (std::getline(lines, line)) {
                 ++line_number;
-                line = line.substr(0, line.find(';'));
                 util::trim_inplace(line);
                 if (line.empty() || line.front() != '.') continue;
                 const auto tokens = util::split_netlist_line(line);
@@ -7865,7 +7837,7 @@ NetlistParser::parse_file(
         throw std::runtime_error("Cannot open file: " + filepath);
     }
 
-    const std::string text = read_netlist_file(file);
+    const std::string text = read_netlist_file(file, true);
 
     // Preprocess .INCLUDE directives
     std::filesystem::path file_path(filepath);
@@ -7896,8 +7868,8 @@ NetlistParser::parse_string(
     // Preprocess .LIB directives
     std::filesystem::path base_path = std::filesystem::current_path();
     LibraryChain library_chain;
-    std::string after_lib =
-        preprocess_lib_sections(without_carriage_returns(netlist), base_path, library_chain);
+    const auto text = without_comments(without_carriage_returns(netlist), true);
+    std::string after_lib = preprocess_lib_sections(text, base_path, library_chain);
 
     // Preprocess continuation lines
     std::string preprocessed = preprocess_continuations(after_lib);
@@ -7912,7 +7884,7 @@ NetlistParser::parse_file_legacy(const std::string& filepath) {
         throw std::runtime_error("Cannot open file: " + filepath);
     }
 
-    const std::string text = read_netlist_file(file);
+    const std::string text = read_netlist_file(file, true);
 
     // Preprocess .INCLUDE directives
     std::filesystem::path file_path(filepath);
@@ -7940,8 +7912,8 @@ NetlistParser::parse_string_legacy(const std::string& netlist) {
     // Preprocess .LIB directives
     std::filesystem::path base_path = std::filesystem::current_path();
     LibraryChain library_chain;
-    std::string after_lib =
-        preprocess_lib_sections(without_carriage_returns(netlist), base_path, library_chain);
+    const auto text = without_comments(without_carriage_returns(netlist), true);
+    std::string after_lib = preprocess_lib_sections(text, base_path, library_chain);
 
     // Preprocess continuation lines
     std::string preprocessed = preprocess_continuations(after_lib);
