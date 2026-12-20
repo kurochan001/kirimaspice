@@ -34,13 +34,14 @@ const std::string kCard =
     ".model NM NMOS LEVEL=1 VTO=0.7 KP=1e-4 LAMBDA=0.02 GAMMA=0.5 PHI=0.6\n"
     ".model PM PMOS LEVEL=1 VTO=-0.7 KP=1e-4 LAMBDA=0.02 GAMMA=0.5 PHI=0.6\n";
 
-// The drain current, into the drain, of M1 at the terminal voltages given
+// Isolate the channel equations from the numerical bulk shunt. The reverse
+// leakage of the default physical junction is below the DC tolerance.
 double drain_current(const std::string& model, double vd, double vg, double vb,
                      const std::string& card = kCard) {
     parser::NetlistParser parser;
     auto parsed = parser.parse_string("t\nVD d 0 " + std::to_string(vd) + "\nVG g 0 " +
                                       std::to_string(vg) + "\nVB b 0 " + std::to_string(vb) +
-                                      "\nM1 d g 0 b " + model + " W=10u L=1u\n" + card + ".end\n");
+                                      "\nM1 d g 0 b " + model + " W=10u L=1u\n" + card + ".options gmin=0\n.end\n");
     solvers::DCSolver solver(*parsed.circuit, parsed.config);
     DenseVector solution;
     SolverStats stats;
@@ -99,7 +100,7 @@ TEST(MosfetLevel1Spice, BodyTransconductanceInAc) {
     // gmb vb, with gmb = gm GAMMA / (2 sqrt(PHI - VBS)) and gm = KP W/L (VGS - Vth)(1 + LAMBDA VDS)
     parser::NetlistParser parser;
     auto parsed = parser.parse_string("t\nVD d 0 2\nVG g 0 1.5\nVB b 0 DC -1 AC 1\nR1 d2 d 1\n"
-                                      "M1 d2 g 0 b NM W=10u L=1u\n" + kCard + ".end\n");
+                                      "M1 d2 g 0 b NM W=10u L=1u\n" + kCard + ".options gmin=0\n.end\n");
     SimulationConfig config = parsed.config;
     config.ac.sweep_type = SimulationConfig::AC::SweepType::LIN;
     config.ac.start_freq = config.ac.stop_freq = 1e3;
