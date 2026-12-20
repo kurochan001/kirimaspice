@@ -87,7 +87,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **既定の収束の補助**（M）。2026-12-06 に人が決めたとおり、ニュートン法だけで解けないときは、Gmin
   ステッピング、次にソースステッピングを試します（`DCSolver::solve_with_fallback`、止めるには
   `.OPTIONS OP_FALLBACK=0`）。補助なしで収束する回路の結果は変わりません。ngspice-47 の既定の動きは未確認です。
-- [ ] **残りの素子の接合 GMIN**（M）。レベル 1 MOS の両バルク接合には指定の分路が入ります。Statz MESFET のゲート接合導通が残っています。[解析](KNOWN_ISSUES.ja.md#解析)
+- [ ] **残りの素子の接合 GMIN**（M）。レベル 1 MOS のバルク接合と Statz MESFET のゲート接合には指定の分路が入ります。ダイオードの分路は 1 pS に固定されています。[解析](KNOWN_ISSUES.ja.md#解析)
 - [x] **入力換算ノイズ**（S）。`.NOISE` が使う、電源の名前を取る呼び出しで、入力の電源からの利得で割ります。
 - [x] **`LD_SLSQP` に勾配を渡す**（S）。目的関数の中心差分で求め、探索は上下限で正規化した
   パラメータで行います。
@@ -132,7 +132,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   （[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません。
   ラッチは Newton 法の反復の途中の値で入ったり切れたりします（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
-- [ ] **Statz MESFET のゲート接合導通と電圧依存の電荷**（M）。`PMF` カードは Statz のしきい値の符号規約に対応済みです。[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)
+- [ ] **Statz MESFET の電圧依存の端子電荷**（M）。ゲートの両接合の導通に対応しました（`d9ffba1`）。3 つの端子間容量はまだ一定です。[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)
 - [x] **ノイズ**（S）。簡略版の BSIM3 と GaN HEMT は 4kT·(2/3)·g<sub>m</sub> を、レベル 3、MESFET、SCR、TRIAC の
   ノイズは回路の温度を使います。
 - [x] **レベル 1 MOS のゲート重なり容量を指定の過渡積分法で積分する**（S）。`GateOverlapHistory` が `CGSO`、`CGDO`、`CGBO` に指定法を適用します。[デバイス別の積分法](docs/TRANSIENT_ANALYSIS.ja.md)

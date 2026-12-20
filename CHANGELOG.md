@@ -10,6 +10,9 @@
   The program finishes the other signals and writes the transient table,
   measurements and requested waveform files before stopping. A failed
   `.MEASURE` alone still leaves the exit code at 0.
+- Statz MESFETs now conduct through both gate junctions. The model card
+  accepts `IS` (default 1e-14 A). Set `IS=0` to disable Schottky current
+  while keeping the `GMIN` shunts.
 
 ## v0.0.1 — 2026-12-20
 

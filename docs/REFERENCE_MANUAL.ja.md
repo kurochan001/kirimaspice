@@ -281,10 +281,14 @@ ngspice-47 が入力の段階で止まるのと同じく、`B` の行の入力�
 | `Q` | `IS`（1e-16 A。ngspice-45.2 と同じ）、`BF`（100）、`NF` または `N`（1）、`BR`（1）、`NR`（1）、`VAF` または `VA`（∞）、`VAR` または `VB`（∞）、`IKF` または `IK`（∞）、`IKR`（∞）、`RB`、`RBM`、`IRB`（0）、`RE`、`RC`（0 Ω）、`ISE`（0）、`NE`（1.5）、`ISC`（0）、`NC`（2）、`CJE`（0）、`VJE` または `PE`（0.75 V）、`MJE` または `ME`（0.33）、`CJC`（0）、`VJC` または `PC`（0.75 V）、`MJC` または `MC`（0.33）、`FC`（0.5。0.9999 を超える値は、ngspice-45.2 と同じく警告して 0.9999 とする）、`TF`、`TR`（0）、`PTF`（過剰位相、0°）、`XTI`（3）、`XTB`（0）、`EG`（1.11 eV）、`TNOM`（27 °C）、ノイズの `KF`（0）、`AF`（1）、`FF`（1）。カードが先で、素子の行が後 |
 | `M`、レベル 1 | カードがあれば ngspice-47 の既定値：`KP`（2e-5 A/V²）、`W`、`L`（100 µm）、カードの `VTO` または `VTH` と素子の行の `VTH`。デバイスの符号付き（0。正の値の PMOS はディプレッション型）、`GAMMA`（0、基板効果）、`PHI`（0.6 V）、`LAMBDA`（0）、`TNOM`（°C）、`TOX`（なし。Cox = 3.9 ε₀/`TOX`）、`U0` または `UO`（600 cm²/Vs。`KP` のないカードは、`TOX` があれば `KP` = `U0`·Cox）、ノイズの `KF`（0）、`AF`（1。周波数の指数）。ここは ngspice-45.2 と同じ。`TOX` のゲート容量は作らず、そのことを警告で言う。重なり容量、バルク接合電流と空乏容量は下記参照。カードなしの行の `NMOS` や `PMOS` は `W` 10 µm、`L` 1 µm、`VTH` ±0.7 V |
 | `J` | `NJF` か `PJF`。ngspice-45.2 と同じく ngspice のレベル 1（Shichman と Hodges。チャネルの両方向）：`VTO`（−2 V。どちらの極性でも）、`BETA`（1e-4 A/V²）、`LAMBDA`（0）、ゲートの接合それぞれの `IS`（1e-14 A）と `N`（1）、それと並列の GMIN、`CGS` と `CGD`（0）、空乏容量 C0/√(1 − V/`PB`)（`FC`·`PB` より上は直線で延長）、`PB`（1 V）、`FC`（0.5）、`RD` と `RS`（0 Ω。ドレインとソースに直列に入る抵抗で、面積で割る）、`TNOM`（27 °C）、`EG`（1.11 eV。IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))）。温度 T では、`VTO` は `VTOTC`·(T − TNOM) だけ動き、カードに `VTOTC` がなければ −`TCV`·(T − TNOM) だけ動く。`BETA` は `BETA`·1.01^(`BETATCE`·(T − TNOM)) で、カードに `BETATCE` がなければ `BETA`·(T/TNOM)^`BEX`（4 つとも既定は 0。0 と書いたものも、書いたものとして扱う）。`PB`、`CGS`、`CGD` は、ダイオードの VJ と CJO の温度則に M = 0.5 で従う。`B` はドーピングの裾（既定 1）。フリッカー雑音には `KF` と `AF` を使う。ほかは、名前を挙げて警告し、使わない（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
-| `Z` | `LEVEL`/`MODEL`（ngspice-47 と同じく 1 が既定でただ一つのレベルで Statz、V<sub>DS</sub> = 3/α より下で β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>)。ほかの `LEVEL` はエラー。[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)）、`BETA`（0.0025）、`VTO`（モデルカードでは `NMF`、`PMF` とも N チャネル基準。素子行の上書きは素子の符号を使う）、`AREA`、`M`、`RD`、`RS`、`LAMBDA`（0）、`ALPHA`（2）、`B`（0.3）、`CGS`、`CGD`（0）。ここまでの既定値は ngspice-45.2 と同じ。`CDS`（0）、`KF`、`AF`、`EF`、`TNOM`（27 °C） |
+| `Z` | `LEVEL`/`MODEL`（ngspice-47 と同じく 1 が既定でただ一つのレベルで Statz、V<sub>DS</sub> = 3/α より下で β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>)。ほかの `LEVEL` はエラー。[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)）、`BETA`（0.0025）、`VTO`（モデルカードでは `NMF`、`PMF` とも N チャネル基準。素子行の上書きは素子の符号を使う）、`AREA`、`M`、`RD`、`RS`、`LAMBDA`（0）、`ALPHA`（2）、`B`（0.3）、`CGS`、`CGD`（0）。ここまでの既定値は ngspice-45.2 と同じ。`IS`（モデルカード、1e-14 A）、`CDS`（0）、`KF`、`AF`、`EF`、`TNOM`（27 °C） |
 | `S` | `VBF`（400 V）、`IGT`（20 mA）、`IH`（10 mA）、`IL`（30 mA）、`VGT`（1 V）、`RON`（0.1 Ω）、`VTM`（1.5 V）、`DV_DT`（10）、`TNOM`（27 °C） |
 | `Y` | `VBO`（400 V）、`IGT`（20 mA）、`IH`（10 mA）、`VGT`（1 V）、`RON`（0.1 Ω）、`VTM`（1.5 V）、`DV_DT` または `DVDT`（10）、`TNOM`（27 °C） |
 
+- Statz MESFET のゲート・ソース間とゲート・ドレイン間のショットキー接合では、それぞれ
+  飽和電流に `IS × AREA × M` を、並列コンダクタンスに `GMIN × M` を使います。
+  熱電圧は 27 °C の値に固定しています。DC・過渡解析では接合電流を、AC・`.PZ` では
+  動作点での微分コンダクタンスを使います。`IS=0` にしても並列コンダクタンスは残ります。
 - レベル 1 の MOSFET は SPICE のものです。飽和領域で `Id = KP/2 W/L (VGS − Vth)² (1 + LAMBDA VDS)`、線形領域で
   `KP W/L ((VGS − Vth) VDS − VDS²/2) (1 + LAMBDA VDS)`、`Vth = VTO + GAMMA (√(PHI − VBS) − √PHI)` で、基板が順方向に
   バイアスされたときは、ngspice-47 と同じく、根の代わりに `√PHI − VBS/(2√PHI)` を使います。チャネルの熱雑音は
@@ -564,7 +568,7 @@ flowchart TD
 | --- | --- | --- |
 | `TEMP` | 27 | 温度（°C）。`.TEMP` がなくても、すべての解析がこの温度でデバイスを評価する |
 | `TNOM` | 27 | モデルの基準温度（°C）。トップレベルで指定し、モデルカードで上書きできる |
-| `GMIN` | 1e-12 | レベル 1 MOS の各バルク接合に並列に入るコンダクタンス（S）。動作点の収束を補助する動的 Gmin の下限値としても使う |
+| `GMIN` | 1e-12 | レベル 1 MOS の各バルク接合と Statz MESFET の各ゲート接合に並列に入るコンダクタンス（S）。Statz では並列素子 1 個あたりの値。動作点の収束を補助する動的 Gmin の下限値としても使う |
 | `ABSTOL` | 1e-12 | 電流の絶対許容誤差（DC と過渡） |
 | `RELTOL` | 1e-3 | 相対許容誤差（DC と過渡） |
 | `VNTOL` | 1e-6 | 電圧の許容誤差（DC と過渡） |

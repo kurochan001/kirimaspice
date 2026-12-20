@@ -477,14 +477,18 @@ says otherwise.
 - **The MESFET has ngspice's `LEVEL=1` only,** Statz's model (0.240741 A
   for BETA 0.1, VTO −2 V, B 0.3, ALPHA 2, VGS = 0 and VDS = 1 V, as
   ngspice-47 gives, run on 2026-11-21); its other levels, other models,
-  are an error. The gate junctions and the charge model of ngspice's
-  MESFET are not modelled; `CGS`, `CGD` and `CDS` are constant. Curtice's
+  are an error. Both Schottky gate junctions conduct (`d9ffba1`).
+  Voltage-dependent terminal charge is still missing. The capacitances
+  `CGS`, `CGD` and `CDS` are constant. Curtice's
   model is the library's only (`MESFETModel::CURTICE`). The defaults are
   ngspice-45.2's since 2026-11-29, and `CDS`, which ngspice-45.2's MESFET
   does not have, is 0 by default. A `PMF` card uses the Statz
   channel convention for `VTO` (`bcb2144`). The netlist supports `AREA`,
-  `M` and drain and source series resistances. Gate junction conduction
-  is still missing.
+  `M` and drain and source series resistances.
+  For two parallel devices, kirimaspice gives the same gate pole with
+  `M=2` as with two `M=1` instances. In the [zero-bias test](tests/scripts/test_cli_analyses.py),
+  ngspice 47 AC agrees with both (−1.19465 × 10⁹ s⁻¹), but its direct
+  `.PZ` gives −1.14599 × 10⁹ s⁻¹ for `M=2` (measured 2026-12-20).
 - **The level 1 JFET includes the Parker–Skellern doping tail (`B`),
   channel thermal noise and flicker noise.** Both gate junction charges
   enter transient integration and the adaptive error estimate (`47e0cb5`,

@@ -118,7 +118,7 @@ Small items with a direct effect on netlists written for ngspice.
   `.OPTIONS OP_FALLBACK=0` to turn it off); a circuit that converges
   without them keeps its result. What ngspice-47 does by default is not
   confirmed.
-- [ ] **Junction GMIN in the remaining device models** (M). Level-1 MOS bulk diodes use the configured shunt at both junctions. The Statz MESFET gate junctions still need conduction. [Analyses](KNOWN_ISSUES.md#analyses)
+- [ ] **Junction GMIN in the remaining device models** (M). Level-1 MOS bulk junctions and Statz MESFET gate junctions use the configured shunt. The diode still uses a fixed 1 pS shunt. [Analyses](KNOWN_ISSUES.md#analyses)
 - [x] **Input-referred noise** (S): divided by the gain from the input
   source in the call by a source's name, which `.NOISE` uses.
 - [x] **A gradient for `LD_SLSQP`** (S): central differences of the
@@ -174,7 +174,7 @@ commit.
   (M). Between conducting and blocking the model has no state, and the
   iterates of a Newton iteration set and clear the latch
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **Statz MESFET gate junction conduction and voltage-dependent charge** (M). The `PMF` card already uses the Statz threshold convention. [Device models](KNOWN_ISSUES.md#device-models)
+- [ ] **Voltage-dependent terminal charge in Statz MESFETs** (M). Both gate junctions conduct (`d9ffba1`). The three terminal capacitances are still constant. [Device models](KNOWN_ISSUES.md#device-models)
 - [x] **Noise** (S): the simplified BSIM3 and the GaN HEMT take
   4kT·(2/3)·g<sub>m</sub>, and the noise of level 3, the MESFET, the SCR
   and the TRIAC the circuit's temperature.
