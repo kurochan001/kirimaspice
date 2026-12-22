@@ -674,6 +674,17 @@ TEST(BSIM4AgainstNgspice, GateDielectricOtherThanSiliconDioxide) {
     }
 }
 
+// DVT0W, DVT1W and DVT2W of a card, the short-channel shift of a narrow
+// device; DVT1W and DVT2W default to 5.3e6 1/m and -0.032 1/V. ngspice-47,
+// run 2026-12-22, as in ThresholdWithBodyBiasToANanovolt.
+TEST(BSIM4AgainstNgspice, NarrowWidthThresholdFromTheCard) {
+    expect_thresholds({
+        {{{"dvt0w", 1.5}, {"dvt1w", 5e6}}, 0.09e-6, 0.2e-6, -1.0, 27.0, 0.726707814755},
+        {{{"dvt0w", 1.5}, {"dvt1w", 5e6}, {"dvt2w", 0.1}}, 0.09e-6, 0.2e-6, -3.0, 27.0, 0.707051698744},
+        {{{"dvt0w", 1.5}}, 0.09e-6, 0.2e-6, 0.0, 125.0, 0.675744888081},
+    });
+}
+
 // BSIM4 4.8.3, equations 13.20–25 and 13.32. Doubling the absolute
 // temperature isolates the four mobility exponents, including a negative
 // exponent on a negative coefficient. PRT and AT still use the kelvin change.

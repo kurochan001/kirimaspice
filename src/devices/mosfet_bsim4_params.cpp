@@ -784,6 +784,9 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "dvt0") bsim4_params.dvt0 = value;
         else if (key == "dvt1") bsim4_params.dvt1 = value;
         else if (key == "dvt2") bsim4_params.dvt2 = value;
+        else if (key == "dvt0w") bsim4_params.dvt0w = value;
+        else if (key == "dvt1w") bsim4_params.dvt1w = value;
+        else if (key == "dvt2w") bsim4_params.dvt2w = value;
         else if (key == "dvtp0") bsim4_params.dvtp0 = value;
         else if (key == "dvtp1") bsim4_params.dvtp1 = value;
         else if (key == "dvtp2") bsim4_params.dvtp2 = value;

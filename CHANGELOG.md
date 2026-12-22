@@ -28,6 +28,8 @@
   now follows it to a nanovolt.
 - `EPSROX` of a BSIM4 card now acts on velocity saturation too. With
   `EPSROX=20` the drain current was up to 9 % too low.
+- `DVT0W`, `DVT1W` and `DVT2W` of a BSIM4 card, the short-channel shift of
+  narrow devices, are read. They were named in a warning and not used.
 
 ## v0.0.1 — 2026-12-20
 
