@@ -243,12 +243,19 @@ typename MOSFET_Level3<P>::Region MOSFET_Level3<P>::get_region(Real v_gs_eff, Re
 }
 
 template<Polarity P>
+typename MOSFET_Level3<P>::Point MOSFET_Level3<P>::evaluate_channel(Real v_gs_eff, Real v_ds_eff,
+                                                                    Real v_bs_eff) const {
+    // For VDS < 0 drain and source swap roles: the device sees VGD, VSD and VBD
+    Point point = (v_ds_eff >= 0.0)
+        ? evaluate_forward(v_gs_eff, v_ds_eff, v_bs_eff)
+        : evaluate_forward(v_gs_eff - v_ds_eff, -v_ds_eff, v_bs_eff - v_ds_eff);
+    point.ids *= (v_ds_eff >= 0.0) ? params_.copies : -params_.copies;
+    return point;
+}
+
+template<Polarity P>
 Real MOSFET_Level3<P>::get_drain_current(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
-    if (v_ds_eff >= 0.0) {
-        return params_.copies * evaluate_forward(v_gs_eff, v_ds_eff, v_bs_eff).ids;
-    }
-    // Drain and source swap roles: the device sees VGD, VSD and VBD
-    return -params_.copies * evaluate_forward(v_gs_eff - v_ds_eff, -v_ds_eff, v_bs_eff - v_ds_eff).ids;
+    return evaluate_channel(v_gs_eff, v_ds_eff, v_bs_eff).ids;
 }
 
 // gm, gds and gmb are central differences of get_drain_current
@@ -305,23 +312,40 @@ void MOSFET_Level3<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& nod
     Real v_gs_eff, v_ds_eff, v_bs_eff;
     compute_effective_voltages(vd, vg, vs, vb, v_gs_eff, v_ds_eff, v_bs_eff);
 
-    const Real ids = get_drain_current(v_gs_eff, v_ds_eff, v_bs_eff);
+    // The channel is evaluated and linearized at voltages whose steps from
+    // the last evaluation are limited; they equal the iterate at convergence
+    const core::FetVoltages iterate{v_gs_eff, v_ds_eff};
+    core::FetVoltages at = iterate;
+    if (enable_voltage_limiting_ && last_evaluation_) {
+        at = core::limit_fet_steps(iterate, last_evaluation_->voltages, last_evaluation_->vth);
+    }
+    limited_in_last_stamp_ = at != iterate;
+    limited_in_last_stamp_ |= junctions_.stamp_dc(mna, junction_nodes(), node_voltages, enable_voltage_limiting_);
+    if (limited_in_last_stamp_) {
+        v_gs_eff = at.vgs;
+        v_ds_eff = at.vds;
+        // The channel takes VBS, or VBD in reverse mode, from its junction
+        v_bs_eff = (at.vds >= 0.0) ? junctions_.evaluated_voltage(1)
+                                   : junctions_.evaluated_voltage(0) + at.vds;
+    }
+
+    const Point point = evaluate_channel(v_gs_eff, v_ds_eff, v_bs_eff);
+    last_evaluation_ = std::isfinite(point.von)
+        ? std::optional(core::FetEvaluation{at, point.von}) : std::nullopt;
+    const Real ids = point.ids;
     const Real gm = get_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
     const Real gds = get_output_conductance(v_gs_eff, v_ds_eff, v_bs_eff);
     const Real gmb = get_bulk_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
 
     // Ids flows from drain to source for N and from source to drain for P
     constexpr Real sign = (P == Polarity::N) ? 1.0 : -1.0;
-    const Real i_ds = sign * ids;
-    const Real i_eq = i_ds - gm * (vg - vs) - gds * (vd - vs) - gmb * (vb - vs);
+    const Real i_eq = sign * (ids - gm * v_gs_eff - gds * v_ds_eff - gmb * v_bs_eff);
 
     const std::uint32_t d = row_of(nodes_[0]);
     const std::uint32_t s = row_of(nodes_[2]);
     stamp_channel(mna.G, gm, gds, gmb);
     if (d != NODE_INVALID) mna.b[d] -= i_eq;
     if (s != NODE_INVALID) mna.b[s] += i_eq;
-
-    limited_in_last_stamp_ = junctions_.stamp_dc(mna, junction_nodes(), node_voltages, enable_voltage_limiting_);
 }
 
 template<Polarity P>
@@ -403,6 +427,7 @@ void MOSFET_Level3<P>::save_state() {
     saved_history_ = history_;
     saved_gate_history_ = gate_history_;
     junctions_.save_state();
+    saved_last_evaluation_ = last_evaluation_;
 }
 
 template<Polarity P>
@@ -410,6 +435,7 @@ void MOSFET_Level3<P>::restore_state() {
     history_ = saved_history_;
     gate_history_ = saved_gate_history_;
     junctions_.restore_state();
+    last_evaluation_ = saved_last_evaluation_;
 }
 
 template<Polarity P>
@@ -419,6 +445,8 @@ void MOSFET_Level3<P>::reset_state() {
     gate_history_ = {};
     saved_gate_history_ = {};
     junctions_.reset_state();
+    last_evaluation_.reset();
+    saved_last_evaluation_.reset();
     limited_in_last_stamp_ = false;
 }
 

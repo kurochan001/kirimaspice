@@ -3,7 +3,7 @@
 
 // SPICE3 limits the gate voltage of a FET between Newton iterations
 // (DEVfetlim, core::limit_fet_gate_step) and its drain voltage (DEVlimvds,
-// core::limit_fet_drain_step). The level-1 MOSFET, BSIM4 and the MESFET evaluate
+// core::limit_fet_drain_step). The MOSFETs of levels 1 and 3, BSIM4 and the MESFET evaluate
 // at the limited voltages and say so (limited_in_last_stamp), so that the
 // solver does not accept such an iteration; at a converged iterate nothing
 // is limited.
@@ -105,18 +105,21 @@ TEST(FetLimiting, GateAndDrainStepsTogether) {
     EXPECT_EQ(limit_fet_steps({0.3, -0.7}, {0.1, -0.2}, 1.0), (FetVoltages{0.3, -0.7}));
 }
 
-// BSIM4 steps from its last evaluation, and a new device, which has none,
-// is evaluated at the iterate. From VGS = VDS = 1 V a proposal of
+namespace {
+
+// BSIM4 and level 3 step from their last evaluation, and a new device, which
+// has none, is evaluated at the iterate. From VGS = VDS = 1 V a proposal of
 // VDS = 10 V is evaluated at 4 V, whatever the threshold; from off, one of
 // VGS = VDS = 10 V is evaluated at 0.5 V above the threshold, where an N and
-// a P channel of the same card conduct alike.
-TEST(FetLimiting, Bsim4LimitsALargeStep) {
+// a P channel of the same card conduct alike. The card's threshold is
+// `threshold` 0.5 V, with a sign for a P channel.
+void check_limited_steps(const std::string& card, const std::string& threshold) {
     std::map<std::pair<int, int>, Real> n_channel;
     for (const Real sign : {1.0, -1.0}) {
         SCOPED_TRACE(sign > 0 ? "NMOS" : "PMOS");
         const std::string netlist = "t\nM1 1 2 0 0 M W=1u L=0.18u\n.model M " +
                                     std::string(sign > 0 ? "NMOS" : "PMOS") +
-                                    " LEVEL=14 VERSION=4.8.1 TOXE=3n U0=0.04 VTH0=" + (sign > 0 ? "0.5" : "-0.5") +
+                                    " " + card + " " + threshold + (sign > 0 ? "=0.5" : "=-0.5") +
                                     "\n.end\n";
         using Stamp = std::map<std::pair<int, int>, Real>;  // column -1 is the right-hand side
         const auto stamp = [&](const devices::Device& device, Real vds, Real vgs) {
@@ -152,7 +155,9 @@ TEST(FetLimiting, Bsim4LimitsALargeStep) {
         stamp(*from_off, 0.0, 0.0);
         const Stamp on = stamp(*from_off, 10.0, 10.0);
         EXPECT_TRUE(from_off->limited_in_last_stamp());
-        EXPECT_GT(on.at({0, 1}), 1e-5);  // gm
+        const Real gm_at_one = stamp(*make(), 1.0, 1.0).at({0, 1});
+        EXPECT_GT(gm_at_one, 1e-5);
+        EXPECT_NEAR(on.at({0, 1}), gm_at_one, 0.3 * gm_at_one);  // the threshold is about 0.5 V
         if (sign > 0) n_channel = on;
         for (int column : {0, 1}) {
             EXPECT_NEAR(on.at({0, column}), n_channel.at({0, column}), 1e-9 * on.at({0, 1}));
@@ -165,6 +170,34 @@ TEST(FetLimiting, Bsim4LimitsALargeStep) {
         EXPECT_EQ(stamp(*free, 10.0, 1.0), at_ten);
         EXPECT_FALSE(free->limited_in_last_stamp());
     }
+}
+
+// Solves the operating point of a netlist by Newton's iteration alone,
+// without the convergence aids, and returns the voltage of each node
+std::map<std::string, Real> newton_alone(const std::string& netlist) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(netlist);
+    parsed.config.dc.op_fallback = false;
+    solvers::DCSolver solver(*parsed.circuit, parsed.config);
+    DenseVector x;
+    SolverStats stats;
+    EXPECT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+    std::map<std::string, Real> voltages;
+    for (const auto& name : parsed.circuit->get_node_names()) {
+        const NodeId id = parsed.circuit->get_node_id(name);
+        if (id != NODE_GND && id <= x.size()) voltages[name] = x[id - 1];
+    }
+    return voltages;
+}
+
+}  // namespace
+
+TEST(FetLimiting, Bsim4LimitsALargeStep) {
+    check_limited_steps("LEVEL=14 VERSION=4.8.1 TOXE=3n U0=0.04", "VTH0");
+}
+
+TEST(FetLimiting, Level3LimitsALargeStep) {
+    check_limited_steps("LEVEL=3 TOX=5n UO=400 NSUB=1e17 GAMMA=0.4 PHI=0.8", "VTO");
 }
 
 // A static CMOS inverter puts its output at a supply rail, up to the leakage.
@@ -185,6 +218,7 @@ TEST(FetLimiting, OperatingPointOfALongBsim4Chain) {
         parser::NetlistParser parser;
         auto parsed = parser.parse_string(netlist);
         parsed.config.dc.max_iterations = 20;
+        parsed.config.dc.op_fallback = false;
         solvers::DCSolver solver(*parsed.circuit, parsed.config);
         DenseVector x;
         SolverStats stats;
@@ -195,4 +229,44 @@ TEST(FetLimiting, OperatingPointOfALongBsim4Chain) {
             EXPECT_NEAR(x[parsed.circuit->get_node_id("s" + std::to_string(i)) - 1], rail, 1e-6) << "stage " << i;
         }
     }
+}
+
+// The same with level 3, whose outputs reach the rails exactly but for the
+// junctions and GMIN; a chain whose first stages settle last takes more
+// iterations here
+TEST(FetLimiting, OperatingPointOfALongLevel3Chain) {
+    constexpr int kStages = 30;
+    for (const std::string supply : {"1.0", "1.8", "3.3"}) {
+        SCOPED_TRACE(supply);
+        std::string netlist = "chain\nVdd vdd 0 " + supply + "\nVin s0 0 0\n";
+        for (int i = 0; i < kStages; ++i) {
+            const std::string in = "s" + std::to_string(i), out = "s" + std::to_string(i + 1), n = std::to_string(i);
+            netlist += "Mp" + n + " " + out + " " + in + " vdd vdd P W=2u L=0.2u\n";
+            netlist += "Mn" + n + " " + out + " " + in + " 0 0 N W=1u L=0.2u\n";
+        }
+        const std::string card = " LEVEL=3 UO=400 TOX=5n GAMMA=0.4 PHI=0.8 THETA=0.1 NSUB=1e17 VTO=";
+        const auto v = newton_alone(netlist + ".model N NMOS" + card + "0.45\n.model P PMOS" + card + "-0.45\n.op\n.end\n");
+        for (int i = 1; i <= kStages; ++i) {
+            EXPECT_NEAR(v.at("s" + std::to_string(i)), (i % 2 == 1) ? std::stod(supply) : 0.0, 1e-6) << "stage " << i;
+        }
+    }
+}
+
+// The channel of level 3 takes the bulk voltage that its junction limits. In
+// this cascode an iterate puts the inner node far below the bulk; with the
+// default KAPPA a channel evaluated at that forward VBS conducts at any VGS,
+// and the iteration goes back and forth for ever. The voltages are those of
+// ngspice-47 (run 2026-12-23) with KAPPA=0, where its equations are the same.
+TEST(FetLimiting, Level3ChannelTakesTheLimitedBulkVoltage) {
+    const auto solve = [](const std::string& kappa) {
+        return newton_alone(
+            "cascode\nVdd vdd 0 12\nVb b 0 8.4\nVg g 0 0.9\nR1 vdd o 5k\n"
+            "M2 o b x 0 N W=10u L=0.5u\nM1 x g 0 0 N W=10u L=0.5u\n"
+            ".model N NMOS LEVEL=3 VTO=0.45 UO=400 TOX=5n GAMMA=0.4 PHI=0.8 THETA=0.1 NSUB=1e17 NFS=1e11" +
+            kappa + "\n.options reltol=1e-6 vntol=1e-9\n.op\n.end\n");
+    };
+    solve("");
+    const auto v = solve(" KAPPA=0");
+    EXPECT_NEAR(v.at("o"), 9.592560310807, 1e-6);
+    EXPECT_NEAR(v.at("x"), 6.772886227098, 1e-6);
 }

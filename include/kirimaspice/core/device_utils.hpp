@@ -232,6 +232,13 @@ struct FetVoltages {
     bool operator==(const FetVoltages&) const = default;
 };
 
+/// An evaluation of a MOSFET's channel in a Newton iteration, from which the
+/// step of the next one is limited (limit_fet_steps)
+struct FetEvaluation {
+    FetVoltages voltages;
+    Real vth = 0.0;  ///< threshold voltage there, with the sign of an N channel [V]
+};
+
 /// Limit the steps of VGS and VDS of a MOSFET between two Newton iterations
 /// as SPICE3's MOSFETs do. From a forward VDS the gate rule
 /// (limit_fet_gate_step) takes VGS and VGD follows the iterate; from a

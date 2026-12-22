@@ -196,8 +196,12 @@ commit.
   and V<sub>DS</sub> between iterations by the function that level 1 uses
   (`core::limit_fet_steps`). Newton's iteration alone now finds the operating
   point of 480 chains of 18 to 30 inverters, of which 142 had none.
-- [ ] **The same limits for level 3** (S), whose inverter chains need Gmin or
-  source stepping ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **The same limits for level 3** (S), whose channel also takes
+  V<sub>BS</sub> as its junction limits it. Newton's iteration alone finds the
+  operating point of 160 chains of up to 60 level 3 inverters, of which 92
+  needed an aid and 9 had none.
+- [ ] **DC sweeps of level 3 inverter chains at 5 V and above** (M), some of
+  which stop in the transition ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
   today differences of the terminal charges over 1e-6 V
   (`BSIM4Core::intrinsic_charges`).

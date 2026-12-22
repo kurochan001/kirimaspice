@@ -72,6 +72,10 @@ public:
     /// Stamps both diodes. Returns whether a junction voltage was limited.
     bool stamp_dc(MNASystem& mna, const Nodes& nodes, const DenseVector& voltages, bool limit) const;
 
+    /// The forward voltage at which the last stamp_dc evaluated the drain (0)
+    /// or source (1) junction: 0 V when its terminal is the bulk
+    Real evaluated_voltage(std::size_t side) const { return last_[side]; }
+
     void stamp_transient(MNASystem& mna, const Nodes& nodes, const DenseVector& voltages, Real timestep,
                          IntegrationMethod method, const BDFCoefficients* bdf,
                          const TR_BDF2_Coefficients* tr_bdf2) const;

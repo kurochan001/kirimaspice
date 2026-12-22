@@ -337,13 +337,13 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   同じ判定をします（`TransientSolver::check_convergence`）。そのため、書き込みはデバイスの履歴を変えては
   いけません。履歴を進めるのは `accept_solution` です。
 - **制限。** Newton 法の一歩全体は制限しません。SPICE と同じく、デバイスが自分の電圧を制限します。
-  ダイオード、バイポーラトランジスタ（NPN と PNP）、JFET のゲート接合、レベル 1 MOS のバルク接合は、反復の間に接合電圧が動く幅を
+  ダイオード、バイポーラトランジスタ（NPN と PNP）、JFET のゲート接合、レベル 1 と 3 の MOS のバルク接合は、反復の間に接合電圧が動く幅を
   制限し（`core::limit_junction_step`。SPICE と同じです）、IGBT は V<sub>CE</sub> を SPICE3 の FET の
-  V<sub>DS</sub> の規則で制限します（`core::limit_fet_drain_step`）。レベル 1 の MOSFET、BSIM4、MESFET は、V<sub>GS</sub> を
+  V<sub>DS</sub> の規則で制限します（`core::limit_fet_drain_step`）。レベル 1 と 3 の MOSFET、BSIM4、MESFET は、V<sub>GS</sub> を
   SPICE3 の FET のゲートの規則で（`core::limit_fet_gate_step`）、V<sub>DS</sub> をドレインの
-  規則で制限します。2 つの MOSFET は `core::limit_fet_steps` を共有し、逆モードでは V<sub>GS</sub> の代わりに
-  V<sub>GD</sub> を制限します。BSIM4 が制限するのはチャネルだけで、接合は制限しません。新しいデバイスの最初の
-  評価も制限しません。制限した書き込みから得た解は収束と
+  規則で制限します。3 つの MOSFET は `core::limit_fet_steps` を共有し、逆モードでは V<sub>GS</sub> の代わりに
+  V<sub>GD</sub> を制限します。レベル 3 のチャネルは、接合で制限した V<sub>BS</sub> を使います。BSIM4 が制限するのは
+  チャネルだけで、接合は制限しません。BSIM4 とレベル 3 は、新しいデバイスの最初の評価ではチャネルを制限しません。制限した書き込みから得た解は収束と
   見なしません（`any_device_limited`）。制限の基にする電圧は、`reset_state`、`save_state`、
   `restore_state` が扱う状態に含まれます。
 - **DC スイープ。** 入れ子の `.DC` では、最初の電源が内側のループです

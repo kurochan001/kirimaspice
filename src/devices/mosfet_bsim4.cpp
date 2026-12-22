@@ -192,7 +192,7 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
         ? core_.evaluate(vs + vgs, vs + vds, vs, vb, temperature_, theta0vb0_)
         : core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
     last_evaluation_ = std::isfinite(op.vth)
-        ? std::optional(Evaluation{at, Traits::voltage_sign * op.vth}) : std::nullopt;
+        ? std::optional(core::FetEvaluation{at, Traits::voltage_sign * op.vth}) : std::nullopt;
 
     const Real gm = std::isfinite(op.gm) ? op.gm : 0.0;
     const Real gds = std::isfinite(op.gds) ? op.gds : 0.0;

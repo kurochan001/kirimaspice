@@ -389,13 +389,12 @@ says otherwise.
   bias raise it, and the current falls by six decades as VG rises past
   it: 1.90e-4 A at VG = 0.4999 V, 4.1e-11 A at 0.5001 V (run on
   2026-11-21 at `21bb991`; the body-bias terms read in the code).
-- **Level 3 MOSFETs need a convergence aid where level 1 and BSIM4 do not.**
-  Level 3 does not limit how far V<sub>GS</sub> and V<sub>DS</sub> move in one
-  iteration. Of 10 chains with supplies from 1 to 1.9 V, all of 10 and of 30
-  level 3 inverters needed Gmin or source stepping for their operating point,
-  and all were solved (run on 2026-12-23). That the missing limit is the
-  cause, as it was for BSIM4, is not confirmed. To check, use
-  `core::limit_fet_steps` in level 3 and run the chains again.
+- **A DC sweep through the transition of a level 3 inverter chain can fail at
+  5 V and above.** Of 20 sweeps of six inverters with supplies from 1.2 to
+  12 V, five, at 5 and 12 V and without `VMAX`, stopped at a point that no
+  convergence aid solved; ngspice-47 finished these (run on 2026-12-23). The
+  cause is not confirmed. To check, follow Newton's iteration at the point
+  that fails.
 - **BSIM4 model switches have limited coverage.** `CAPMOD=0/1/2` use
   terminal charges. `MOBMOD=0/1/2/5` are implemented. Other mobility
   selectors, including 3, 4 and 6, give a warning and use mode 0.
@@ -444,6 +443,14 @@ says otherwise.
   behind 2 kΩ and a bulk behind 10 kΩ, both were 17 to 21 mV off the
   solution that the resistors alone give, against 0.01 mV here and in
   ngspice-47 with `method=gear` (run 2026-12-23).
+- **A transient can fail at a node without any capacitance between level 1
+  or level 3 MOSFETs.** In saturation Meyer's gate-drain capacitance is 0, so
+  the output of an inverter without a load, overlap capacitances or junction
+  capacitances has none, and a smaller time step does not hold its voltage.
+  Of 30 runs of a chain of six inverters with steps from 1 to 20 ps, 14 ended
+  at the iteration limit, where ngspice-47 finished the one it was given.
+  With 1 fF at the last output, with `CGSO` and `CGDO`, or with `CJ`, `AD`
+  and `AS`, all 90 finished (run 2026-12-23).
 - **With a forward-biased body, ngspice-47's level-1 g<sub>mbs</sub> is
   not the derivative of its current; here g<sub>mb</sub> is.** For
   `vto=0.7 kp=1e-4 gamma=0.5 phi=0.6`, W/L = 10 µm / 1 µm, VGS = 1.5 V,

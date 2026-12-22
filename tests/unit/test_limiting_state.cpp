@@ -12,8 +12,8 @@
 // after save_state, the iteration and restore_state, the device must stamp
 // that point as a new one does.
 //
-// BSIM4 keeps its last evaluation in the same way, but a new device has
-// none, and its first evaluation is not limited.
+// BSIM4 and level 3 keep their last evaluation in the same way, but a new
+// device has none, and its first evaluation is not limited.
 
 #include <gtest/gtest.h>
 
@@ -25,6 +25,7 @@
 #include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/devices/mosfet_bsim4.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"
+#include "kirimaspice/devices/mosfet_level3.hpp"
 
 using namespace kirimaspice;
 
@@ -94,11 +95,10 @@ TEST(LimitingState, MesfetResetsAndRestoresTheLastEvaluation) {
     });
 }
 
-TEST(LimitingState, Bsim4ResetsAndRestoresTheLastEvaluation) {
-    const auto make = [] {
-        devices::BSIM4Params params;
-        return std::make_unique<devices::MOSFET_BSIM4_N>(0, "M1", 1, 2, NODE_GND, NODE_GND, params);
-    };
+namespace {
+
+template <typename Make>
+void check_last_evaluation(Make make) {
     const Stamp first = stamp(*make(), 10.0);
     const auto stepped = make();
     stamp(*stepped, 0.0);
@@ -120,4 +120,20 @@ TEST(LimitingState, Bsim4ResetsAndRestoresTheLastEvaluation) {
     iterate_at(*restored, 10.0);
     checkpoint();
     EXPECT_TRUE(stamp(*restored, 10.0) == from_zero) << "checkpoint";
+}
+
+}  // namespace
+
+TEST(LimitingState, Bsim4ResetsAndRestoresTheLastEvaluation) {
+    check_last_evaluation([] {
+        devices::BSIM4Params params;
+        return std::make_unique<devices::MOSFET_BSIM4_N>(0, "M1", 1, 2, NODE_GND, NODE_GND, params);
+    });
+}
+
+TEST(LimitingState, Level3ResetsAndRestoresTheLastEvaluation) {
+    check_last_evaluation([] {
+        devices::MOSFETLevel3Params params;
+        return std::make_unique<devices::MOSFET_Level3_N>(0, "M1", 1, 2, NODE_GND, NODE_GND, params);
+    });
 }

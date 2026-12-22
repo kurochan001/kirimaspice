@@ -238,14 +238,9 @@ private:
 
     // The last evaluation of the channel in a Newton iteration, from which
     // the next one's step is limited: none in a new device, whose first
-    // evaluation is at the iterate itself. The voltages have the signs of an
-    // N channel.
-    struct Evaluation {
-        core::FetVoltages voltages;
-        Real vth = 0.0;
-    };
-    mutable std::optional<Evaluation> last_evaluation_;
-    std::optional<Evaluation> saved_last_evaluation_;
+    // evaluation is at the iterate itself
+    mutable std::optional<core::FetEvaluation> last_evaluation_;
+    std::optional<core::FetEvaluation> saved_last_evaluation_;
     mutable bool limited_in_last_stamp_ = false;
     bool enable_voltage_limiting_ = true;
 

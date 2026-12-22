@@ -59,6 +59,9 @@
   chain of 30 inverters, which could end without an operating point, is now
   solved in 6 to 10 iterations. `.OPTIONS VOLTAGE_LIMITING=0` turns this off
   too.
+- Level 3 MOSFETs limit their gate, drain and bulk voltages between
+  iterations in the same way, so that long chains of them have an operating
+  point too.
 
 ## v0.0.1 — 2026-12-20
 

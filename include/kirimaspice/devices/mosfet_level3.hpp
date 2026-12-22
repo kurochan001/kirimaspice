@@ -14,6 +14,7 @@
 #include "kirimaspice/devices/mosfet_meyer.hpp"
 #include "kirimaspice/devices/mosfet_overlap.hpp"
 #include <cmath>
+#include <optional>
 
 namespace kirimaspice::devices {
 
@@ -84,8 +85,9 @@ public:
 
     void set_junction_gmin(Real gmin) override { junctions_.set_gmin(gmin); }
 
-    /// Limits the steps of the bulk junction voltages between Newton
-    /// iterations; on by default
+    /// Limiting of VGS and VDS (core::limit_fet_steps) and of the bulk
+    /// junction voltages between Newton iterations, as SPICE's level 3 does;
+    /// on by default
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
 
@@ -269,6 +271,10 @@ private:
     };
     Point evaluate_forward(Real vgs, Real vds, Real vbs) const;
 
+    /// All copies of the device at either sign of VDS. In reverse mode drain
+    /// and source swap roles, and vth, von and vdsat are those of that bias.
+    Point evaluate_channel(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const;
+
     /// sqrt(PHI - VBS) and PHI - VBS, continued smoothly for VBS > 0
     void body_potential(Real vbs, Real& sqphbs, Real& phibs) const;
 
@@ -318,6 +324,11 @@ private:
 
     MosBulkJunctions::Nodes junction_nodes() const { return {bulk(), drain(), source()}; }
     MosBulkJunctions junctions_{Traits::voltage_sign};
+    // The last evaluation of the channel in a Newton iteration, from which
+    // the next one's step is limited: none in a new device, whose first
+    // evaluation is at the iterate itself
+    mutable std::optional<core::FetEvaluation> last_evaluation_;
+    std::optional<core::FetEvaluation> saved_last_evaluation_;
     bool enable_voltage_limiting_ = true;
     mutable bool limited_in_last_stamp_ = false;
 };

@@ -275,8 +275,8 @@ proposal of 2 V is evaluated at 0.753 V. From 0 V, a proposal of 1 V is evaluate
 near the knee of the exponential, and the iteration climbs from there. The limit depends on the
 previous iterate, so at a converged solution, where the proposal equals the previous voltage, it
 changes nothing. An iteration in which a device limited a voltage is not accepted as converged.
-This rule limits the diode and bipolar transistor junctions, the JFET gate junctions and the level-1 MOS bulk junctions. The level-1
-MOSFET, BSIM4 and the MESFET limit their gate and drain voltages by rules of their own, and the IGBT its
+This rule limits the diode and bipolar transistor junctions, the JFET gate junctions and the MOS bulk junctions of levels 1 and 3. The
+MOSFETs of levels 1 and 3, BSIM4 and the MESFET limit their gate and drain voltages by rules of their own, and the IGBT its
 collector-emitter voltage by the drain rule; the other MOSFET models limit nothing
 ([Architecture](ARCHITECTURE.md#dc-analysis)). `.OPTIONS VOLTAGE_LIMITING=0` turns the limits
 off in every device. [Limiting rules](../include/kirimaspice/core/device_utils.hpp)
