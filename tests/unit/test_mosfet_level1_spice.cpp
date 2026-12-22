@@ -135,13 +135,11 @@ TEST(MosfetLevel1Spice, UnusedCardNamesAreWarned) {
         << captured.str();
 }
 
-// TOX sets KP (without one on the card) and the flicker noise; the gate
-// capacitance it gives in ngspice-45.2 (at 1 GHz through 1 kohm, v(gi) =
-// 0.994796676 - 0.071946157j with TOX=20n and 1 without, run 2026-11-29) is
-// not built here, which a warning says, once for a card. EF, which
-// ngspice-45.2's level 1 does not have, is named on the card and on the
-// element line as not used.
-TEST(MosfetLevel1Spice, ToxAndEfAreNamed) {
+// TOX sets KP (without one on the card), the flicker noise and the gate
+// capacitance (test_mosfet_level1_gate_capacitance.cpp), so no warning names
+// it. EF, which ngspice-45.2's level 1 does not have, is named on the card
+// and on the element line as not used.
+TEST(MosfetLevel1Spice, EfIsNamedAndToxIsNot) {
     std::ostringstream captured;
     auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(captured);
     sink->set_pattern("%v");
@@ -155,10 +153,7 @@ TEST(MosfetLevel1Spice, ToxAndEfAreNamed) {
         ".model NX NMOS LEVEL=1 TOX=20n U0=500 KF=1e-26 AF=1 EF=1\n.end\n");
     spdlog::set_default_logger(previous);
     const std::string warnings = captured.str();
-    const std::string tox = "MOSFET model NX (level 1): the gate capacitance of tox is not used";
-    const auto first = warnings.find(tox);
-    ASSERT_NE(first, std::string::npos) << warnings;
-    EXPECT_EQ(warnings.find(tox, first + 1), std::string::npos) << warnings;
+    EXPECT_EQ(warnings.find("tox"), std::string::npos) << warnings;
     EXPECT_NE(warnings.find("MOSFET model NX (level 1): ef is not used"), std::string::npos)
         << warnings;
     EXPECT_NE(warnings.find("M2: 'EF=1' is not used"), std::string::npos) << warnings;
