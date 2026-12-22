@@ -67,8 +67,8 @@ TEST(MOSFET_Level3_N_Capacitance, Cutoff_CgbMaximum) {
     auto params = create_capacitance_params();
     MOSFET_Level3_N mosfet(1, "M1", 1, 2, 0, 0, params);
 
-    // Cutoff region: Vgs < Vth
-    Real vgs = 0.5;  // < 0.7V
+    // Cutoff, below Vth - PHI = 0 V, where the channel is not depleted
+    Real vgs = -0.5;
     Real vds = 1.0;
     Real vbs = 0.0;
 
@@ -99,28 +99,28 @@ TEST(MOSFET_Level3_N_Capacitance, Linear_SymmetricDistribution) {
     auto params = create_capacitance_params();
     MOSFET_Level3_N mosfet(1, "M1", 1, 2, 0, 0, params);
 
-    // Linear region: Vgs > Vth, Vds < Vgs - Vth
+    // Linear region at Vds = 0, where source and drain are alike
     Real vgs = 2.0;
-    Real vds = 0.5;  // < Vgs - Vth = 2.0 - 0.7 = 1.3
+    Real vds = 0.0;
     Real vbs = 0.0;
 
     Real cgs = mosfet.get_gate_source_capacitance(vgs, vds, vbs);
     Real cgd = mosfet.get_gate_drain_capacitance(vgs, vds, vbs);
     Real cgb = mosfet.get_gate_bulk_capacitance(vgs, vds, vbs);
 
-    // In linear: Cgs = Cgd = (2/3)*Cox*W*L + Cgso/Cgdo*W
+    // Cgs = Cgd = (1/2)*Cox*W*L + Cgso/Cgdo*W: the two share the oxide
     Real eps_ox = 3.45e-11;
     Real cox = eps_ox / params.tox;
     Real cox_wl = cox * params.get_weff() * params.get_leff();
-    Real expected_cgs = (2.0 / 3.0) * cox_wl + params.cgso * params.get_weff();
-    Real expected_cgd = (2.0 / 3.0) * cox_wl + params.cgdo * params.get_weff();
+    Real expected_cgs = 0.5 * cox_wl + params.cgso * params.get_weff();
+    Real expected_cgd = 0.5 * cox_wl + params.cgdo * params.get_weff();
     Real expected_cgb = params.cgbo * params.get_leff();  // Side overlap only
 
     EXPECT_NEAR(cgs, expected_cgs, 1e-16);
     EXPECT_NEAR(cgd, expected_cgd, 1e-16);
     EXPECT_NEAR(cgb, expected_cgb, 1e-16);
 
-    // Cgs and Cgd should be approximately equal in linear region
+    // Cgs and Cgd are equal at Vds = 0
     EXPECT_NEAR(cgs, cgd, 1e-15);
 }
 
@@ -159,22 +159,26 @@ TEST(MOSFET_Level3_N_Capacitance, RegionTransition_ContinuousChange) {
 
     Real vgs = 2.0;
     Real vbs = 0.0;
+    const Real cox_wl = 3.45e-11 / params.tox * params.get_weff() * params.get_leff();
+    const Real overlap = params.cgso * params.get_weff();
 
-    // Sweep Vds from 0 to 3V, crossing linear-to-saturation boundary
-    Real vds_lin = 0.5;    // Linear region
-    Real vds_sat = 2.0;    // Saturation region
-
-    Real cgs_lin = mosfet.get_gate_source_capacitance(vgs, vds_lin, vbs);
-    Real cgd_lin = mosfet.get_gate_drain_capacitance(vgs, vds_lin, vbs);
-
-    Real cgs_sat = mosfet.get_gate_source_capacitance(vgs, vds_sat, vbs);
-    Real cgd_sat = mosfet.get_gate_drain_capacitance(vgs, vds_sat, vbs);
-
-    // Cgs should remain approximately constant across transition
-    EXPECT_NEAR(cgs_lin, cgs_sat, cgs_lin * 0.01);
-
-    // Cgd should decrease significantly in saturation
-    EXPECT_GT(cgd_lin, cgd_sat * 3.0);
+    // From Vds = 0 to 3 V, across Vdsat, Cgs rises from 1/2 to 2/3 of
+    // Cox*W*L and Cgd falls from 1/2 to 0, without a jump
+    Real cgs = mosfet.get_gate_source_capacitance(vgs, 0.0, vbs);
+    Real cgd = mosfet.get_gate_drain_capacitance(vgs, 0.0, vbs);
+    EXPECT_NEAR(cgs, 0.5 * cox_wl + overlap, 1e-16);
+    for (int mv = 1; mv <= 3000; ++mv) {
+        const Real next_cgs = mosfet.get_gate_source_capacitance(vgs, mv * 1e-3, vbs);
+        const Real next_cgd = mosfet.get_gate_drain_capacitance(vgs, mv * 1e-3, vbs);
+        ASSERT_GE(next_cgs, cgs) << mv;
+        ASSERT_LE(next_cgd, cgd) << mv;
+        ASSERT_LT(next_cgs - cgs, 2e-3 * cox_wl) << mv;
+        ASSERT_LT(cgd - next_cgd, 2e-3 * cox_wl) << mv;
+        cgs = next_cgs;
+        cgd = next_cgd;
+    }
+    EXPECT_NEAR(cgs, 2.0 / 3.0 * cox_wl + overlap, 1e-16);
+    EXPECT_NEAR(cgd, overlap, 1e-16);
 }
 
 //==============================================================================
@@ -214,17 +218,17 @@ TEST(MOSFET_Level3_N_Capacitance, JunctionCap_ForwardBias) {
     auto params = create_capacitance_params();
     MOSFET_Level3_N mosfet(1, "M1", 1, 2, 0, 0, params);
 
-    // Forward bias: Vbs > 0 (linear approximation)
+    // Forward bias: 0 < Vbs < FC*PB = 0.4 V
     Real vbs = 0.2;
 
     Real cbs = mosfet.get_bulk_source_capacitance(vbs);
 
-    // Linear approximation: C(V) = Cj0 * (1 + M*V/Vj)
+    // The formula of the reverse bias holds up to FC*PB
     Real cj0 = params.cbs;
     Real vj = params.pb;
     Real m = params.mj;
 
-    Real expected_cbs = cj0 * (1.0 + m * vbs / vj);
+    Real expected_cbs = cj0 / std::pow(1.0 - vbs / vj, m);
 
     EXPECT_NEAR(cbs, expected_cbs, 1e-18);
 }
@@ -239,8 +243,8 @@ TEST(MOSFET_Level3_P_Capacitance, Cutoff_CgbMaximum) {
 
     MOSFET_Level3_P mosfet(1, "M1", 0, 2, 3, 3, params);
 
-    // Cutoff region: Vsg < |Vth|
-    Real vsg = 0.5;  // < 0.7V
+    // Cutoff, below |Vth| - PHI = 0 V, where the channel is not depleted
+    Real vsg = -0.5;
     Real vsd = 1.0;
     Real vsb = 0.0;
 

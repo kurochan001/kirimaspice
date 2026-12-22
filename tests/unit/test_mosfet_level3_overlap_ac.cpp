@@ -5,8 +5,10 @@
 // stamp_ac): CGSO W, CGDO W and CGBO L between the gate and the source,
 // drain and bulk, also when that terminal is ground. A gate fed through
 // R = 1 Mohm by an AC source of 1 V, with one overlap capacitance of 1 pF to
-// a grounded terminal and the device cut off (VGS = 0 < VTO), is the RC low
-// pass: at omega = 1/(R C) = 1e6 rad/s, v(g) = 1 / (1 + j) = 0.5 - 0.5j.
+// a grounded terminal and the device cut off (VGS = 0 < VTO - PHI), where the
+// whole oxide, Cox W L, lies between the gate and the grounded bulk, is the
+// RC low pass: at omega = 1e6 rad/s, v(g) = 1 / (1 + j omega R C) with
+// C = 1 pF + Cox W L.
 
 #include <gtest/gtest.h>
 
@@ -37,8 +39,10 @@ Complex gate_voltage(const std::string& element, const std::string& overlap) {
 }
 
 void expect_rc(const Complex& v) {
-    EXPECT_NEAR(v.real(), 0.5, 1e-6);
-    EXPECT_NEAR(v.imag(), -0.5, 1e-6);
+    const Real oxide = 3.9 * 8.8541878128e-12 / 2e-8 * 1e-3 * 2e-6;  // 3.453 pF
+    const Complex expected = 1.0 / Complex(1.0, 1e6 * 1e6 * (1e-12 + oxide));
+    EXPECT_NEAR(v.real(), expected.real(), 1e-6);
+    EXPECT_NEAR(v.imag(), expected.imag(), 1e-6);
 }
 
 }  // namespace

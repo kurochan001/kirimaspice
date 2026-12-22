@@ -69,7 +69,7 @@ TEST(MOSFET_Level3_N, Construction) {
     EXPECT_EQ(mosfet.source(), 0);
     EXPECT_EQ(mosfet.bulk(), 0);
     EXPECT_FALSE(mosfet.is_linear());
-    EXPECT_FALSE(mosfet.is_dynamic());  // No capacitances
+    EXPECT_TRUE(mosfet.is_dynamic());  // TOX gives the gate its capacitance
 }
 
 TEST(MOSFET_Level3_N, ConstructionWithInvalidParameters) {

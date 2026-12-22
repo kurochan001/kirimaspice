@@ -137,7 +137,7 @@ commit.
 - [ ] **Tests that cannot fail or check little** (M): the VDMOS region
   tests, the transmission-line "validation" against DC values,
   `bsim4_dc_smoke`, `BSIM4NgspiceCompareTest.IdsVsNgspice_T27C` (errors up
-  to 100 %), the BJT validation programs, the level-3 Meyer tests
+  to 100 %), the BJT validation programs
   ([tests](KNOWN_ISSUES.md#tests)).
 - [x] **Restore the six diode and BJT tests** (M). `1a8a334` supplies
   the project-owned model cards. `ae9a6a4` removes the passing cases from the known-failure list.

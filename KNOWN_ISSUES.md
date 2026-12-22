@@ -90,9 +90,7 @@ The known-failure list is empty.
   `BSIM4NgspiceCompareTest.IdsVsNgspice_T27C` passes with errors up to
   100 % (its comment says 30 %) and sets DVT0, DVT1, ETA0 and K3 to 0,
   which are not BSIM4's defaults; several BJT validation programs check
-  another region than they name, or allow 5 to 21 %; the level-3 "Meyer"
-  capacitance tests expect Cgs = Cgd = 2/3 Cox W L in the linear region
-  from helpers that no stamp uses.
+  another region than they name, or allow 5 to 21 %.
 
 ## Netlist input
 

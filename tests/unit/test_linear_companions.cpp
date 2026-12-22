@@ -497,7 +497,13 @@ TEST(LinearCompanions, LevelThreeOverlapRestoresHistoryAfterAStageOrRetry) {
     devices::MOSFETLevel3Params params;
     params.w = 10e-6;
     params.cgso = 100e-9;
-    devices::MOSFET_Level3_N mos(1, "M1", 0, 1, 0, 0, params);
+    // In cutoff the oxide's capacitance lies between the gate and the bulk.
+    // With both at one node, and junctions that carry nothing, the overlap
+    // is alone.
+    params.vto = 10.0;
+    params.is = 0.0;
+    devices::MOSFET_Level3_N mos(1, "M1", 0, 1, 0, 1, params);
+    mos.set_junction_gmin(0.0);
     devices::Capacitor cap(2, "C1", 1, 0, params.cgso * params.get_weff());
     compare_overlap_history(mos, cap);
 }

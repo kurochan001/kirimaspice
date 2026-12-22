@@ -102,7 +102,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   何も確かめていません（[テスト](KNOWN_ISSUES.ja.md#テスト)）。
 - [ ] **失敗しえない、または確かめることの少ないテスト**（M）。VDMOS の領域のテスト、DC の値と比べる伝送線路の
   「validation」、`bsim4_dc_smoke`、`BSIM4NgspiceCompareTest.IdsVsNgspice_T27C`（誤差 100 % まで合格）、
-  BJT の検証のプログラム、レベル 3 の Meyer のテストです（[テスト](KNOWN_ISSUES.ja.md#テスト)）。
+  BJT の検証のプログラムです（[テスト](KNOWN_ISSUES.ja.md#テスト)）。
 - [x] **ダイオードと BJT のテスト 6 件を復旧する**（M）。`1a8a334` でプロジェクトのモデルカードを
   同梱し、合格した 6 件を `ae9a6a4` で既知の失敗の一覧から外しました。
 - [ ] **参照データの ngspice のバージョン**（M）。`validation/` と `tests/validation/` のデータの多くは、

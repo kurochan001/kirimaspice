@@ -220,13 +220,15 @@ TEST(ParserUnknownInput, UnusedElementLineNamesOfBsim4AreNamed) {
 }
 
 TEST(ParserUnknownInput, UnusedElementLineNamesOfEveryMosfetLevelAreNamed) {
-    // Levels 3 and 8/49 take W and L from the element line, level 12
-    // (FinFET) L only: the other tokens, M= and AD= among them, are not used
-    // and are named, as for level 1 and BSIM4
+    // Level 8/49 takes W and L from the element line, level 3 those, the
+    // areas, the perimeters and the squares, level 12 (FinFET) L only: the
+    // other tokens, M= among them, are not used and are named, as for level 1
+    // and BSIM4
     for (const char* level : {"3", "8"}) {
         const std::string warnings = parse_warnings(std::string("t\nVD d 0 1\nM1 d d 0 0 NX W=2u L=1u AD=1p M=2\n") +
                                                     ".model NX NMOS LEVEL=" + level + "\n.end\n");
-        EXPECT_EQ(count(warnings, "M1: 'AD=1p' is not used"), 1u) << level << "\n" << warnings;
+        EXPECT_EQ(count(warnings, "M1: 'AD=1p' is not used"), std::string(level) == "8" ? 1u : 0u)
+            << level << "\n" << warnings;
         EXPECT_EQ(count(warnings, "M1: 'M=2' is not used"), 1u) << level << "\n" << warnings;
         EXPECT_EQ(count(warnings, "W=2u"), 0u) << level << "\n" << warnings;
     }
@@ -284,19 +286,14 @@ TEST(ParserUnknownInput, MosfetLevel9IsAnError) {
 
 TEST(ParserUnknownInput, Level3CardNamesItDoesNotUse) {
     // LAMBDA is no parameter of SPICE's level 3 (ngspice-45.2: "unrecognized
-    // parameter (lambda) - ignored", run 2026-11-29); the bulk junction
-    // capacitances CBD, CBS, CJ, CJSW with MJ, MJSW and PB reach no stamp
-    // here. Each is named once for a card of two devices, and the names
-    // level 3 does use are not named.
+    // parameter (lambda) - ignored", run 2026-11-29). It is named once for a
+    // card of two devices, and the names level 3 does use, those of the bulk
+    // junctions among them, are not named.
     const std::string level3 = parse_warnings(
         "t\nV1 d 0 1\nM1 d d 0 0 NX W=10u L=2u\nM2 d d 0 0 NX W=10u L=2u\n"
         ".model NX NMOS LEVEL=3 VTO=0.7 KP=5e-5 LAMBDA=0.05 CJ=1e-4 CJSW=1e-10 MJSW=0.3 "
-        "MJ=0.4 PB=0.7 CBD=1f CBS=1f RD=10 RS=5 CGSO=1e-10 TOX=20n\n.end\n");
-    for (const char* name : {"lambda", "cbd", "cbs", "cj", "cjsw", "mj", "mjsw", "pb"}) {
-        EXPECT_EQ(count(level3, std::string("MOSFET model NX (level 3): ") + name + " is not used"),
-                  1u)
-            << level3;
-    }
-    EXPECT_EQ(count(level3, "is not used"), 8u) << level3;
+        "MJ=0.4 PB=0.7 FC=0.4 IS=1e-15 JS=1e-4 CBD=1f CBS=1f RD=10 RS=5 CGSO=1e-10 TOX=20n\n.end\n");
+    EXPECT_EQ(count(level3, "MOSFET model NX (level 3): lambda is not used"), 1u) << level3;
+    EXPECT_EQ(count(level3, "is not used"), 1u) << level3;
     EXPECT_EQ(count(level3, "Unrecognized"), 0u) << level3;
 }
