@@ -73,14 +73,15 @@ TEST(BjtTemperature, ParametersFollowTheGummelPoonLaws) {
     r.set_temperature(348.15);
     EXPECT_NEAR(r.reverse_beta(), 2.498458116231319, 1e-12 * 2.5);
 
-    // The Gummel-Poon currents with those values (and GMIN 1e-12 across
-    // each junction), by hand: ISE(T) in q's base current, ISC(T) in r's
+    // The Gummel-Poon currents with those values, and GMIN 1e-12 in
+    // parallel with each junction, which adds GMIN (vbe + vbc) to Ib and
+    // -GMIN vbc to Ic, by hand: ISE(T) in q's base current, ISC(T) in r's
     const auto cq = q.currents(0.5, -1.5);
-    EXPECT_NEAR(cq.ic, 3.608362967649816e-06, 1e-9 * 3.6e-06);
-    EXPECT_NEAR(cq.ib, 4.1851027345653024e-08, 1e-9 * 4.2e-08);
+    EXPECT_NEAR(cq.ic, 3.608361385534331e-06, 1e-9 * 3.6e-06);
+    EXPECT_NEAR(cq.ib, 4.185110585408603e-08, 1e-9 * 4.2e-08);
     const auto cr = r.currents(-1.4, 0.6);
-    EXPECT_NEAR(cr.ic, -4.672076958296296e-06, 1e-9 * 4.7e-06);
-    EXPECT_NEAR(cr.ib, 1.477027117656849e-06, 1e-9 * 1.5e-06);
+    EXPECT_NEAR(cr.ic, -4.672075318148183e-06, 1e-9 * 4.7e-06);
+    EXPECT_NEAR(cr.ib, 1.477026088715649e-06, 1e-9 * 1.5e-06);
 }
 
 TEST(BjtTemperature, SaturationCurrentHasNoEmissionCoefficient) {

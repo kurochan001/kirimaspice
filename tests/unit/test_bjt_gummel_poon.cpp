@@ -345,7 +345,7 @@ TYPED_TEST(BjtSharedModel, ForwardPhaseUsesBothStageIntervalsAndRollsBack) {
     TypeParam q(1, "Q1", 1, 2, 0, p);
     q.set_voltage_limiting(false);
     auto forward = [&](Real v) {
-        return p.is * std::expm1(v / core::compute_thermal_voltage(p.tnom)) + 1e-12 * v;
+        return p.is * std::expm1(v / core::compute_thermal_voltage(p.tnom));
     };
     auto step = [&](Real v, Real dt, const TR_BDF2_Coefficients* tr) {
         const DenseVector x{sign * v, sign * v};  // Vbc=0, so Ic is only the delayed forward current
