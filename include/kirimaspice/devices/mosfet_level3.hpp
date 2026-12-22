@@ -9,7 +9,9 @@
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/polarity.hpp"
+#include "kirimaspice/devices/mosfet_junctions.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
+#include "kirimaspice/devices/mosfet_meyer.hpp"
 #include "kirimaspice/devices/mosfet_overlap.hpp"
 #include <cmath>
 
@@ -18,18 +20,9 @@ namespace kirimaspice::devices {
 /**
  * @brief MOSFET Level 3 (Semi-empirical model) device template class
  *
- * Level 3 model with short-channel effects, narrow-width effects, and mobility
- * degradation. Based on SPICE3 User's Manual, UC Berkeley.
- *
- * **Operating regions**:
- * 1. Cutoff (Vgs_eff < Vth_eff):
- *    Id = 0
- *
- * 2. Linear (Vgs_eff > Vth_eff, Vds_eff < Vdsat):
- *    Id = β × [(Vgs_eff - Vth_eff) × Vds_eff - 0.5 × Vds_eff²]
- *
- * 3. Saturation (Vgs_eff > Vth_eff, Vds_eff >= Vdsat):
- *    Id = 0.5 × β × Vdsat² × (1 + λ × (Vds_eff - Vdsat))
+ * SPICE's level 3: the channel of A. Vladimirescu and S. Liu (UCB/ERL
+ * M80/7, 1980) in evaluate_forward, the bulk junctions of MosBulkJunctions,
+ * Meyer's gate capacitances (meyer_fractions) and the gate overlaps.
  *
  * **Key parameters**:
  * - η (eta)    = static feedback (DIBL effect) [dimensionless]
@@ -81,11 +74,21 @@ public:
     bool is_linear() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }
 
-    /// Set the operating temperature [K] of the channel, its derivatives and noise.
+    /// Set the operating temperature [K] of the channel, its derivatives and
+    /// noise, the bulk junctions and the gate capacitances.
     void set_temperature(Real temp_kelvin);
-    bool is_dynamic() const override {
-        return (params_.cgso > 0.0 || params_.cgdo > 0.0 || params_.cgbo > 0.0 ||
-                params_.cbd > 0.0 || params_.cbs > 0.0);
+    /// Always: TOX, which has a default, gives the gate its capacitance.
+    bool is_dynamic() const override { return true; }
+
+    void set_junction_gmin(Real gmin) override { junctions_.set_gmin(gmin); }
+
+    /// Limits the steps of the bulk junction voltages between Newton
+    /// iterations; on by default
+    void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
+    bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
+
+    Real get_charge() const override {
+        return history_.charge() + gate_history_.charge() + junctions_.charge();
     }
 
     void stamp_dc_linear(MNASystem& mna,
@@ -102,8 +105,9 @@ public:
     void stamp_ac(ComplexMNASystem& sys, Real omega,
                  const DenseVector& dc_solution) const override;
 
-    /// The level-3 AC model includes the biased channel and gate overlaps.
-    /// AC uses jωC for each overlap, pole-zero analysis retains the pair and C.
+    /// The level-3 AC model: the biased channel and bulk junctions, and the
+    /// gate's intrinsic and overlap and the junctions' capacitances. AC uses
+    /// jωC for each capacitance, pole-zero analysis retains the pair and C.
     template<class Matrix, class StampCapacitance>
     void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
         Real vd, vg, vs, vb, vgs, vds, vbs;
@@ -114,6 +118,11 @@ public:
         for (const auto& [terminal, cap] : overlaps()) {
             if (cap > 0.0) stamp_c(gate(), terminal, cap);
         }
+        for (const auto& [terminal, cap] : gate_branches(vgs, vds, vbs)) {
+            if (cap > 0.0 && terminal != gate()) stamp_c(gate(), terminal, cap);
+        }
+        junctions_.stamp_conductances(matrix, junction_nodes(), bias);
+        junctions_.stamp_capacitances(junction_nodes(), bias, stamp_c);
     }
 
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
@@ -175,12 +184,16 @@ public:
     /// Get bulk transconductance gmb = dIds/dVbs
     Real get_bulk_transconductance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const;
 
-    // Capacitance methods (Meyer model)
+    /// The intrinsic gate capacitances [F] at the effective voltages
+    MeyerCapacitances get_intrinsic_gate_capacitances(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const;
+
+    // Gate capacitances with the overlaps, and those of the bulk junctions at
+    // a forward voltage [F]
     Real get_gate_source_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const;
     Real get_gate_drain_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const;
     Real get_gate_bulk_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const;
-    Real get_bulk_source_capacitance(Real v_bs_eff) const;
-    Real get_bulk_drain_capacitance(Real v_bd_eff) const;
+    Real get_bulk_source_capacitance(Real v_bs_eff) const { return junctions_.capacitance(1, v_bs_eff); }
+    Real get_bulk_drain_capacitance(Real v_bd_eff) const { return junctions_.capacitance(0, v_bd_eff); }
 
     // Physical constants
     static constexpr Real gmin_default = 1e-12;
@@ -284,6 +297,27 @@ private:
     }
     GateOverlapHistory history_, saved_history_;
 
+    MeyerGateHistory::Branches gate_branches(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
+        const auto c = get_intrinsic_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff);
+        return {{{source(), c.gs}, {drain(), c.gd}, {bulk(), c.gb}}};
+    }
+    /// voltage: the voltage of a node. The stamps' vectors and those of
+    /// accept_solution and get_physical_lte place the nodes differently.
+    template<class Voltage>
+    MeyerGateHistory::Branches gate_branches(Voltage voltage) const {
+        Real vgs, vds, vbs;
+        compute_effective_voltages(voltage(drain()), voltage(gate()), voltage(source()), voltage(bulk()), vgs, vds, vbs);
+        return gate_branches(vgs, vds, vbs);
+    }
+    MeyerGateHistory::Branches accepted_gate_branches(const DenseVector& voltages) const {
+        return gate_branches([&](NodeId n) { return core::accepted_node_voltage(voltages, n); });
+    }
+    MeyerGateHistory gate_history_, saved_gate_history_;
+
+    MosBulkJunctions::Nodes junction_nodes() const { return {bulk(), drain(), source()}; }
+    MosBulkJunctions junctions_{Traits::voltage_sign};
+    bool enable_voltage_limiting_ = true;
+    mutable bool limited_in_last_stamp_ = false;
 };
 
 // Explicit template instantiation declarations

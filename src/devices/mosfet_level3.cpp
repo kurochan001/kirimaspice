@@ -59,6 +59,8 @@ MOSFET_Level3<P>::MOSFET_Level3(DeviceId id, const std::string& name,
         gamma_ = std::sqrt(2.0 * eps_si * q_electron * nsub_si) / cox_;
     }
     xd_ = (nsub_si > 0.0) ? std::sqrt(2.0 * eps_si / (q_electron * nsub_si)) : 0.0;
+    junctions_.set_saturation_currents(params_.saturation_currents());
+    junctions_.set_capacitances(params_.capacitances());
     set_temperature(params_.tnom);
     sigma_ = params_.eta * 8.15e-22 / (cox_ * leff * leff * leff);
     narrow_factor_ = params_.delta * 0.5 * 3.14159265358979323846 * eps_si / cox_;
@@ -104,6 +106,7 @@ void MOSFET_Level3<P>::set_temperature(Real temp_kelvin) {
                                                   temp_kelvin, params_.tnom);
     phi_ = threshold.phi;
     vbi_ = threshold.vbi;
+    junctions_.set_temperature(temp_kelvin, params_.tnom);
 }
 
 // The SPICE level 3 MOSFET, written from its published equations (A.
@@ -315,6 +318,8 @@ void MOSFET_Level3<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& nod
     stamp_channel(mna.G, gm, gds, gmb);
     if (d != NODE_INVALID) mna.b[d] -= i_eq;
     if (s != NODE_INVALID) mna.b[s] += i_eq;
+
+    limited_in_last_stamp_ = junctions_.stamp_dc(mna, junction_nodes(), node_voltages, enable_voltage_limiting_);
 }
 
 template<Polarity P>
@@ -325,7 +330,7 @@ void MOSFET_Level3<P>::stamp_terminal_gmin(MNASystem& mna) const {
     std::uint32_t b = (nodes_[3] == NODE_GND) ? NODE_INVALID : (nodes_[3] - 1);
 
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pairs = {
-        {d, s}, {d, g}, {d, b}, {s, g}, {s, b}, {g, b}
+        {d, s}, {d, g}, {s, g}, {g, b}  // the bulk junctions have GMIN of their own
     };
 
     for (const auto& [n1, n2] : pairs) {
@@ -347,6 +352,9 @@ void MOSFET_Level3<P>::stamp_transient(MNASystem& mna,
                                         const TR_BDF2_Coefficients* tr_bdf2_coef) const {
     stamp_dc_nonlinear(mna, node_voltages);
     history_.stamp(mna, gate(), overlaps(), timestep, method, bdf_coef, tr_bdf2_coef);
+    const auto gate_caps = gate_branches([&](NodeId n) { return core::safe_get_node_voltage(node_voltages, n); });
+    gate_history_.stamp(mna, gate(), gate_caps, node_voltages, timestep, method, bdf_coef, tr_bdf2_coef);
+    junctions_.stamp_transient(mna, junction_nodes(), node_voltages, timestep, method, bdf_coef, tr_bdf2_coef);
 }
 
 template<Polarity P>
@@ -423,27 +431,40 @@ std::vector<NoiseSource> MOSFET_Level3<P>::get_noise_sources(const DenseVector& 
 template<Polarity P>
 void MOSFET_Level3<P>::save_state() {
     saved_history_ = history_;
+    saved_gate_history_ = gate_history_;
+    junctions_.save_state();
 }
 
 template<Polarity P>
 void MOSFET_Level3<P>::restore_state() {
     history_ = saved_history_;
+    gate_history_ = saved_gate_history_;
+    junctions_.restore_state();
 }
 
 template<Polarity P>
 void MOSFET_Level3<P>::reset_state() {
     history_ = {};
     saved_history_ = {};
+    gate_history_ = {};
+    saved_gate_history_ = {};
+    junctions_.reset_state();
+    limited_in_last_stamp_ = false;
 }
 
 template<Polarity P>
 void MOSFET_Level3<P>::accept_solution(const DenseVector& node_voltages) {
     history_.accept(node_voltages, gate(), overlaps());
+    gate_history_.accept(gate(), accepted_gate_branches(node_voltages), node_voltages);
+    junctions_.accept(junction_nodes(), node_voltages);
 }
 
 template<Polarity P>
 Real MOSFET_Level3<P>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    return history_.lte(chgtol, node_voltages, gate(), overlaps(), saved_history_);
+    return std::max({history_.lte(chgtol, node_voltages, gate(), overlaps(), saved_history_),
+                     gate_history_.lte(chgtol, gate(), accepted_gate_branches(node_voltages), node_voltages,
+                                       saved_gate_history_),
+                     junctions_.lte(chgtol, junction_nodes(), node_voltages)});
 }
 
 template<Polarity P>
@@ -508,127 +529,34 @@ std::vector<std::string> MOSFET_Level3<P>::get_perturbable_parameters() const {
     return {"VTO", "UO", "W", "L", "GAMMA", "THETA"};
 }
 
-// Capacitance helper methods (Meyer model)
+template<Polarity P>
+MeyerCapacitances MOSFET_Level3<P>::get_intrinsic_gate_capacitances(Real v_gs_eff, Real v_ds_eff,
+                                                                    Real v_bs_eff) const {
+    if (v_ds_eff < 0.0) {
+        // Drain and source swap roles
+        auto c = get_intrinsic_gate_capacitances(v_gs_eff - v_ds_eff, -v_ds_eff, v_bs_eff - v_ds_eff);
+        std::swap(c.gs, c.gd);
+        return c;
+    }
+    const Point point = evaluate_forward(v_gs_eff, v_ds_eff, v_bs_eff);
+    const auto fraction = meyer_fractions(v_gs_eff - point.von, v_ds_eff, point.vdsat, phi_);
+    const Real oxide = cox_ * params_.get_weff() * params_.get_leff();
+    return {oxide * fraction.gs, oxide * fraction.gd, oxide * fraction.gb};
+}
 
 template<Polarity P>
 Real MOSFET_Level3<P>::get_gate_source_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
-    Real w_eff = params_.get_weff();
-    Real l_eff = params_.get_leff();
-    Real cox_wl = cox_ * w_eff * l_eff;
-    Real cgso = params_.cgso * w_eff;
-
-    Region region = get_region(v_gs_eff, v_ds_eff, v_bs_eff);
-
-    switch (region) {
-        case Region::CUTOFF:
-            return cgso;
-        case Region::LINEAR:
-        case Region::SATURATION:
-            return (2.0 / 3.0) * cox_wl + cgso;
-        default:
-            return cgso;
-    }
+    return get_intrinsic_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff).gs + overlaps()[0].capacitance;
 }
 
 template<Polarity P>
 Real MOSFET_Level3<P>::get_gate_drain_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
-    Real w_eff = params_.get_weff();
-    Real l_eff = params_.get_leff();
-    Real cox_wl = cox_ * w_eff * l_eff;
-    Real cgdo = params_.cgdo * w_eff;
-
-    Region region = get_region(v_gs_eff, v_ds_eff, v_bs_eff);
-
-    switch (region) {
-        case Region::CUTOFF:
-            return cgdo;
-        case Region::LINEAR:
-            return (2.0 / 3.0) * cox_wl + cgdo;
-        case Region::SATURATION:
-            return cgdo;  // No channel capacitance in saturation
-        default:
-            return cgdo;
-    }
+    return get_intrinsic_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff).gd + overlaps()[1].capacitance;
 }
 
 template<Polarity P>
 Real MOSFET_Level3<P>::get_gate_bulk_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
-    Real w_eff = params_.get_weff();
-    Real l_eff = params_.get_leff();
-    Real cox_wl = cox_ * w_eff * l_eff;
-    Real cgbo = params_.cgbo * l_eff;
-
-    Region region = get_region(v_gs_eff, v_ds_eff, v_bs_eff);
-
-    switch (region) {
-        case Region::CUTOFF:
-            return cox_wl + cgbo;  // Full gate-bulk coupling
-        case Region::LINEAR:
-        case Region::SATURATION:
-            return cgbo;  // Inversion layer shields gate from bulk
-        default:
-            return cgbo;
-    }
-}
-
-template<Polarity P>
-Real MOSFET_Level3<P>::get_bulk_source_capacitance(Real v_bs_eff) const {
-    if (params_.cbs == 0.0) {
-        return 0.0;
-    }
-
-    Real cj0 = params_.cbs;
-    Real vj = params_.pb;
-    Real m = params_.mj;
-
-    // For N-channel: vbs_eff = vbs (negative in normal operation)
-    // For P-channel: vbs_eff = vsb (positive in normal operation)
-    // In both cases, junction is reverse-biased when v_bs_eff < 0 (N) or > 0 (P)
-
-    Real v_junction;
-    if constexpr (P == Polarity::N) {
-        v_junction = v_bs_eff;  // vbs
-    } else {
-        v_junction = -v_bs_eff;  // -vsb = vbs
-    }
-
-    if (v_junction < 0.0) {
-        Real factor = 1.0 - v_junction / vj;
-        if (factor <= 0.0) {
-            return cj0 * 100.0;
-        }
-        return cj0 / std::pow(factor, m);
-    } else {
-        return cj0 * (1.0 + m * v_junction / vj);
-    }
-}
-
-template<Polarity P>
-Real MOSFET_Level3<P>::get_bulk_drain_capacitance(Real v_bd_eff) const {
-    if (params_.cbd == 0.0) {
-        return 0.0;
-    }
-
-    Real cj0 = params_.cbd;
-    Real vj = params_.pb;
-    Real m = params_.mj;
-
-    Real v_junction;
-    if constexpr (P == Polarity::N) {
-        v_junction = v_bd_eff;  // vbd
-    } else {
-        v_junction = -v_bd_eff;  // -vdb = vbd
-    }
-
-    if (v_junction < 0.0) {
-        Real factor = 1.0 - v_junction / vj;
-        if (factor <= 0.0) {
-            return cj0 * 100.0;
-        }
-        return cj0 / std::pow(factor, m);
-    } else {
-        return cj0 * (1.0 + m * v_junction / vj);
-    }
+    return get_intrinsic_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff).gb + overlaps()[2].capacitance;
 }
 
 // Explicit template instantiations

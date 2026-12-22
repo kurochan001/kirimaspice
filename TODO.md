@@ -118,7 +118,7 @@ Small items with a direct effect on netlists written for ngspice.
   `.OPTIONS OP_FALLBACK=0` to turn it off); a circuit that converges
   without them keeps its result. What ngspice-47 does by default is not
   confirmed.
-- [x] **Junction GMIN in the remaining device models** (M). The diode, the JFET, the bipolar transistor and BSIM4 now take `.OPTIONS GMIN` too, through one function (`Device::set_junction_gmin`). Level 3 and the simplified BSIM3 have no bulk junctions yet; their own items below add them.
+- [x] **Junction GMIN in the remaining device models** (M). The diode, the JFET, the bipolar transistor and BSIM4 now take `.OPTIONS GMIN` too, through one function (`Device::set_junction_gmin`). Level 3 takes it since its bulk junctions were added (below). The simplified BSIM3 has no bulk junctions yet; its own item below adds them.
 - [x] **GMIN across the junctions of the bipolar transistor** (S), where ngspice-47 puts it: in parallel with each junction, outside the gains and the base charge.
 - [x] **The substrate junction of a bipolar transistor with three terminals** (S), as a person decided on 2026-12-22: its substrate is ground, and its junction carries GMIN there, as in ngspice-47.
 - [x] **Input-referred noise** (S): divided by the gain from the input
@@ -191,11 +191,14 @@ commit.
   central differences of the drain current, seven evaluations a stamp,
   while `BSIM4Core::compute_cdrain` computes derivatives that are not
   used ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **Level 3's junctions, temperature and capacitances** (M): DC
-  junction diodes, temperature dependence and capacitances in the
-  transient, and the cause of the 12 % with `VMAX` and `KAPPA`. Where
-  ngspice-47 departs from the published equations, level 3 keeps to the
-  published ones ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **Level 3's junctions, temperature and capacitances** (M): the
+  bulk diodes, their depletion charge and Meyer's gate capacitances follow
+  ngspice-47 from −40 to 125 °C in DC, AC and the transient. The difference
+  with `VMAX` and `KAPPA` comes from a change ngspice-47 makes to the
+  published equations; level 3 keeps to the published ones
+  ([device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **`M`, `KF` and `AF` of level 3** (S): named in a warning and not
+  used ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 
 ## 5. Output and tools
 

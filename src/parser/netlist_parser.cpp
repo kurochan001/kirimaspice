@@ -5688,14 +5688,12 @@ static devices::MosBulkCard mos_bulk_card(const ModelDefinition* model, const st
     bulk.mjsw = mjsw;
     if (!model) return bulk;
     const auto& card = model->params;
-    auto given = [&](const char* name) {
-        const auto found = card.find(name);
-        return found == card.end() ? std::nullopt : std::optional<Real>(found->second);
-    };
     bulk.is = mos_parameter(card, "is", bulk.is);
     bulk.js = mos_parameter(card, "js", bulk.js);
-    bulk.cbd = given("cbd");
-    bulk.cbs = given("cbs");
+    bulk.cbd = mos_parameter(card, "cbd", bulk.cbd);
+    bulk.cbs = mos_parameter(card, "cbs", bulk.cbs);
+    bulk.cbd_given = card.count("cbd") > 0;
+    bulk.cbs_given = card.count("cbs") > 0;
     bulk.cj = mos_parameter(card, "cj", bulk.cj);
     bulk.cjsw = mos_parameter(card, "cjsw", bulk.cjsw);
     bulk.pb = mos_parameter(card, "pb", bulk.pb);
@@ -5979,12 +5977,14 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     };
 
     if (mosfet_type == "LEVEL3_N" || mosfet_type == "LEVEL3_P") {
-        warn_unread_tokens({"w", "l", "nrd", "nrs"});
+        warn_unread_tokens({"w", "l", "nrd", "nrs", "ad", "as", "pd", "ps"});
         // MOSFET Level 3 model: create MOSFETLevel3Params from model parameters
         const ModelDefinition* found_model = state.config->find_model(type_or_model);
         const ModelDefinition& model = *found_model;
 
         devices::MOSFETLevel3Params level3_params;
+        static_cast<devices::MosBulkCard&>(level3_params) =
+            mos_bulk_card(&model, instance_params, level3_params.mjsw);
         // VTO, PHI and GAMMA that the card does not give follow from NSUB
         level3_params.vto_given = model.params.count("vto") > 0 || model.params.count("vth0") > 0;
         level3_params.phi_given = model.params.count("phi") > 0;
@@ -6026,22 +6026,16 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             else if (key == "cgso") level3_params.cgso = value;
             else if (key == "cgdo") level3_params.cgdo = value;
             else if (key == "cgbo") level3_params.cgbo = value;
-            else if (key == "cbd") level3_params.cbd = value;
-            else if (key == "cbs") level3_params.cbs = value;
-            else if (key == "cj") level3_params.cj = value;
-            else if (key == "mj") level3_params.mj = value;
-            else if (key == "pb") level3_params.pb = value;
-            else if (key == "cjsw") level3_params.cjsw = value;
-            else if (key == "mjsw") level3_params.mjsw = value;
             // Temperature
             else if (key == "tnom") level3_params.tnom = core::celsius_to_kelvin(value);
             // Series resistance
             else if (key == "rsh") level3_params.rsh = value;
             else if (key == "rs") level3_params.rs = value;
             else if (key == "rd") level3_params.rd = value;
-            // Level parameter (already processed)
-            else if (key == "level") {
-                // Already handled, skip
+            // LEVEL, and the bulk junctions that mos_bulk_card has read
+            else if (key == "level" || key == "is" || key == "js" || key == "cbd" || key == "cbs" ||
+                     key == "cj" || key == "cjsw" || key == "pb" || key == "mj" || key == "mjsw" ||
+                     key == "fc") {
             }
             // Warn about unrecognized parameters
             else {
@@ -6057,17 +6051,9 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         warn_negative_series_resistances(state, "MOSFET model " + type_or_model + " (level 3)",
                                          {{"RD", level3_params.rd}, {"RS", level3_params.rs}, {"RSH", level3_params.rsh}});
         warn_negative_series_resistances(state, dev_name, {{"NRD", level3_params.nrd}, {"NRS", level3_params.nrs}});
-        // The names the card may give and no analysis uses: LAMBDA, which is
-        // no parameter of SPICE's level 3, and those of the bulk junction
-        // capacitances, CBD, CBS, CJ, CJSW, MJ, MJSW and PB, which no stamp
-        // reads (the AC stamp has the overlap capacitances CGSO, CGDO and
-        // CGBO, the transient's none)
+        // LAMBDA is no parameter of SPICE's level 3, and no analysis uses it
         std::vector<std::string> unused;
-        for (const char* name : {"lambda", "cbd", "cbs", "cj", "cjsw", "mj", "mjsw", "pb"}) {
-            if (model.params.count(name)) {
-                unused.push_back(name);
-            }
-        }
+        if (model.params.count("lambda")) unused.push_back("lambda");
         warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 3)", unused);
 
         // Level 3: use bulk node determined earlier (4-terminal or 3-terminal)

@@ -444,7 +444,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 | `LEVEL` | Device | Unknown card parameters | Element-line parameters |
 | --- | --- | --- | --- |
 | 1 (default) | level 1 (square law) | warning, once per card | `KP`, `W`, `L`, `VTH`, `KF`, `AF`, `M`, `AD`, `AS`, `PD`, `PS`, `NRD`, `NRS`. Other names draw a warning. |
-| 3 | SPICE level 3 | warning | `W`, `L` (default 100 µm), `NRD`, `NRS` (default 1). Omitted `RD` and `RS` use `RSH` times the corresponding diffusion square count. |
+| 3 | SPICE level 3 | warning | `W`, `L` (default 100 µm), `AD`, `AS`, `PD`, `PS` (default 0), `NRD`, `NRS` (default 1). Others named in a warning, `M` among them. Omitted `RD` and `RS` use `RSH` times the corresponding diffusion square count. |
 | 8, 49 | BSIM3, simplified ([known issues](../KNOWN_ISSUES.md#device-models)) | warning | `W`, `L` (5 µm); others named in a warning |
 | 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
 | 10 | SiC MOSFET | warning | all, by name |
@@ -456,7 +456,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 Any other `LEVEL` is an error at the `.MODEL` line, as in ngspice-47,
 and so are `LEVEL=9`, ngspice's MOS9, and `LEVEL=4`, its BSIM1, which
 this program does not have.
-At levels 3, 8/49 and 12, other names on the element line, `AD`, `AS`,
+At levels 8/49 and 12, other names on the element line, `AD`, `AS`,
 `PD`, `PS`, `NRD`, `NRS` and `M` among them, are named in a warning and
 not used.
 
@@ -467,10 +467,20 @@ ETA, KAPPA, DELTA and NFS; PHI, GAMMA and VTO that the card does not give
 follow from NSUB (and TPG, NSS). As in SPICE, RD and RS of a level 3
 card, when positive, lie between the drain and the source and the
 internal nodes `<name>#drain` and `<name>#source`, where the channel is.
-LAMBDA and the bulk junction capacitances CBD, CBS, CJ, CJSW, MJ, MJSW
-and PB on a level 3 card are named in a warning and not used. Level 3
-includes gate overlaps from `CGSO`, `CGDO` and `CGBO` in AC and transient analysis
-([known issues](../KNOWN_ISSUES.md#netlist-input)). The parameter
+LAMBDA, KF and AF on a level 3 card are named in a warning and not used
+([known issues](../KNOWN_ISSUES.md#netlist-input)).
+
+Each bulk junction of a level 3 MOSFET has a diode and depletion charge.
+The saturation current is `JS × AD` or `JS × AS` when `JS`, `AD` and `AS`
+are all positive, and `IS` (default 1e-14 A) for both otherwise. The bottom
+capacitance is `CBD` or `CBS`, or without them `CJ × AD` or `CJ × AS`. The
+sidewall adds `CJSW × PD` or `CJSW × PS` to either. `PB` (0.8 V), `MJ`
+(0.5), `MJSW` (0.33; 0.5 at level 1) and `FC` (0.5) shape them. The
+currents and capacitances follow the temperature from `TNOM`. The gate has
+Meyer's capacitances from `TOX` (default 100 nm), W and L, and the overlaps
+`CGSO`, `CGDO` and `CGBO`.
+
+The parameter
 lists are in `parse_mosfet_device` in `src/parser/netlist_parser.cpp`, and
 for BSIM4 in `bsim4_params_from_model` in
 `src/devices/mosfet_bsim4_params.cpp`. Levels 10, 11, 12, 20 and 21 start
@@ -497,7 +507,7 @@ device in a small circuit and reading its class.
 | `J` | both gate junctions | channel thermal, flicker | junctions always, `VTO` and `BETA` by their coefficients | — | yes |
 | `Z` | constant `CGS`, `CGD`, `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `CGS`, `CGD`, `CDS` | yes |
 | `M` level 1 | gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L` | yes |
-| `M` level 3 | gate overlaps | channel thermal, flicker | mobility and threshold | `VTO`, `UO`, `W`, `L`, `GAMMA`, `THETA` | yes |
+| `M` level 3 | gate (Meyer), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `UO`, `W`, `L`, `GAMMA`, `THETA` | yes |
 | `M` BSIM3 (simplified) | gate capacitances, bulk junctions | channel thermal, flicker | yes | `VTH0`, `W`, `L` | no |
 | `M` BSIM4 | terminal charges, overlaps, fringes, junctions | channel thermal, flicker, induced gate | yes | — | yes |
 | `M` SiC MOSFET | gate overlaps `CGSO`, `CGDO` | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L`, `THETA`, `RDRIFT` | no |
@@ -691,7 +701,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | --- | --- | --- |
 | `TEMP` | 27 | temperature in °C at which every analysis evaluates the devices, also without `.TEMP` |
 | `TNOM` | 27 | model reference temperature in °C, set at the top level. A model card can override it. |
-| `GMIN` | 1e-12 | parallel conductance (S) of each semiconductor junction: the diode, the gate junctions of the JFET and the Statz MESFET, the junctions of the bipolar transistor, and the bulk junctions of level 1 and BSIM4; the MESFET and BSIM4 have one per parallel copy. Also the lower bound of the dynamic Gmin convergence aid. Other devices keep a fixed 1e-12 S between terminals where they have one |
+| `GMIN` | 1e-12 | parallel conductance (S) of each semiconductor junction: the diode, the gate junctions of the JFET and the Statz MESFET, the junctions of the bipolar transistor, and the bulk junctions of levels 1 and 3 and BSIM4; the MESFET and BSIM4 have one per parallel copy. Also the lower bound of the dynamic Gmin convergence aid. Other devices keep a fixed 1e-12 S between terminals where they have one |
 | `ABSTOL` | 1e-12 | absolute current tolerance (DC and transient) |
 | `RELTOL` | 1e-3 | relative tolerance (DC and transient) |
 | `VNTOL` | 1e-6 | voltage tolerance (DC and transient) |

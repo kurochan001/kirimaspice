@@ -242,7 +242,7 @@ TSTOP を取ります。
 `SimulationConfig::temperature`（`.TEMP` か `.OPTIONS TEMP` がなければ 27 °C）でこれを呼ぶので、`.TEMP` が
 なくても、すべての解析が回路の温度でデバイスを評価します。ほかの解析は動作点を `DCSolver::solve` から
 取ります。MESFET、SCR、TRIAC には温度のモデルがなく、この関数はノイズ源のためだけに温度を
-渡します。レベル 3 は移動度としきい値を温度に合わせて変えます。抵抗以外の受動素子、電源、`A` のブリッジはそこに入っておらず、この関数は飛ばします。
+渡します。抵抗以外の受動素子、電源、`A` のブリッジはそこに入っておらず、この関数は飛ばします。
 ダイオード、BJT、レベル 1 の MOSFET、抵抗は、`set_parameter` で設定したパラメーターを TNOM での値として
 持ち、今の温度に合わせて変えます。
 
@@ -258,7 +258,9 @@ TSTOP を取ります。
 MOSFET のモデルは、`Polarity`（`polarity.hpp`）についてのクラステンプレートです。GaN HEMT、IGBT、JFET、
 MESFET、SCR、VDMOS は、それぞれ自分の極性の列挙型（`GaNPolarity` など）についてのテンプレートで、ヘッダーに
 だけあります。レベル 1、レベル 3、BSIM3、BSIM4、SiC、FinFET は、それぞれの `.cpp` で明示的に
-実体化します。バイポーラトランジスタは `BJT<BJTPolarity>` で、`bjt.cpp` で NPN と PNP を実体化します。
+実体化します。レベル 1 と 3 は、バルク接合の `MosBulkJunctions`（`mosfet_junctions.hpp`）と、ゲートの重なり容量の
+`GateOverlapHistory`（`mosfet_overlap.hpp`）を共有します。レベル 3 の真性ゲート容量は `mosfet_meyer.hpp` に
+あります。バイポーラトランジスタは `BJT<BJTPolarity>` で、`bjt.cpp` で NPN と PNP を実体化します。
 `BJT_NPN` と `BJT_PNP` はその別名です。DC、AC、過渡、ノイズ解析の電流と解析的な微分は
 `BJT::evaluate` から取り、容量は接合の電荷から求めます。JFET（`J`、`NJF` と `PJF` のカード）は、ゲートの
 接合の容量を、キャパシタと同じく `device_utils::CapacitorHistory` で積分します。

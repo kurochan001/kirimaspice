@@ -104,6 +104,39 @@ TEST(Level3AgainstNgspice, DrainCurrent) {
     }
 }
 
+// Channel-length modulation with and without VMAX. ngspice-47 computes the
+// published equations with `.options badmos3` (run 2026-12-23); without it,
+// it multiplies the field at VDSAT by KAPPA and smooths the start of the
+// modulation (KNOWN_ISSUES).
+TEST(Level3AgainstNgspice, ChannelLengthModulationWithAndWithoutVmax) {
+    struct {
+        Real kappa, vmax, vd, id;
+    } const references[] = {
+        {0.2, 0, 2.5, 5.0089983e-04},   {0.2, 0, 10, 6.1099962e-04},
+        {0.2, 1e5, 2.5, 3.1056159e-04}, {0.2, 1e5, 10, 3.4515951e-04},
+        {0.5, 0, 5, 6.0568029e-04},     {0.5, 1e5, 2.5, 3.1854933e-04},
+        {0.5, 1e5, 5, 3.4663201e-04},   {0.5, 1e5, 10, 3.9798134e-04},
+        {2, 0, 10, 1.3591524e-03},      {2, 1e5, 2.5, 3.5391382e-04},
+        {2, 1e5, 10, 7.1514142e-04},
+    };
+    for (const auto& r : references) {
+        MOSFETLevel3Params p;
+        p.w = 10e-6;
+        p.l = 2e-6;
+        p.vto = 0.7;
+        p.tox = 5e-8;
+        p.gamma = 0.5;
+        p.phi = 0.6;
+        p.nsub = 1e16;
+        p.uo = 600;
+        p.kappa = r.kappa;
+        p.vmax = r.vmax;
+        const MOSFET_Level3_N device(1, "M1", 1, 2, 0, 0, p);
+        EXPECT_NEAR(device.get_drain_current(3, r.vd, 0) / r.id, 1.0, 1e-5)
+            << "KAPPA=" << r.kappa << " VMAX=" << r.vmax << " VDS=" << r.vd;
+    }
+}
+
 // Above VDSAT the channel shortens by dL = Xd sqrt(KAPPA (VDS - VDSAT)),
 // Xd = sqrt(2 epsSi / (q NSUB)), and the current is the one at VDSAT divided
 // by 1 - dL / Leff; at and below VDSAT there is no such term.
@@ -262,8 +295,7 @@ TEST(Level3SeriesResistance, InternalNodes) {
 // puts at the internal nodes. Both circuits use those same nodes for the
 // transient overlap capacitors. ngspice-45.2 has
 // the same identity at 100 MHz (v(d) = -0.634546197 + 0.006792219616j for
-// both, run 2026-11-29); its imaginary part is not this program's
-// (0.00634057), which stamps no intrinsic gate capacitance.
+// both NMOS circuits, run 2026-11-29), and the same value.
 TEST(Level3SeriesResistance, SameAsTwoResistorsOutside) {
     const struct {
         const char* what;
@@ -308,6 +340,9 @@ TEST(Level3SeriesResistance, SameAsTwoResistorsOutside) {
             ASSERT_EQ(ac_result.status, ConvergenceStatus::SUCCESS);
             const NodeId d = parsed.circuit->get_node_id("d");
             ac[k] = ac_result.frequency_points.at(0).solution.at(d - 1);
+            if (c.sign > 0) {
+                EXPECT_LT(std::abs(ac[k] - Complex(-0.634546197, 0.006792219616)), 1e-6);
+            }
 
             auto again = parser::NetlistParser().parse_string(netlist);
             solvers::TransientSolver tran_solver(*again.circuit, again.config);

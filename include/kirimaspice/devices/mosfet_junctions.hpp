@@ -6,7 +6,6 @@
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
 #include <array>
-#include <optional>
 
 namespace kirimaspice::devices {
 
@@ -26,7 +25,9 @@ struct MosBulkCapacitances {
 struct MosBulkCard {
     Real is = 1e-14;               ///< IS, saturation current of each junction [A]
     Real js = 0.0;                 ///< JS, saturation current density [A/m^2]
-    std::optional<Real> cbd, cbs;  ///< CBD and CBS, bottom capacitances [F]
+    Real cbd = 0.0, cbs = 0.0;     ///< CBD and CBS, bottom capacitances [F]
+    bool cbd_given = false;        ///< An explicit zero also takes the place of CJ.
+    bool cbs_given = false;
     Real cj = 0.0;                 ///< CJ, bottom capacitance per area [F/m^2]
     Real cjsw = 0.0;               ///< CJSW, sidewall capacitance per length [F/m]
     Real pb = 0.8, mj = 0.5, mjsw = 0.5, fc = 0.5;

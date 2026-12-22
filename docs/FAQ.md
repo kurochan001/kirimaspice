@@ -446,7 +446,7 @@ up to `MAXORD`.
 
 No. `METHOD` selects a formula for the solver. Each model determines which terms use it. For example, `METHOD=gear3`
 uses BDF3 after startup for the gate overlaps of level-1 and level-3 MOSFETs.
-Neither model adds intrinsic gate capacitance from `TOX`. If changing methods
+Level 1 adds no intrinsic gate capacitance from `TOX`; level 3 does. If changing methods
 has little effect on a waveform, first check [which capacitances and charges
 the model includes](TRANSIENT_ANALYSIS.md#device-model-limits).
 
@@ -507,7 +507,7 @@ The size of the difference points to the cause:
 | About 10<sup>−12</sup> A | Where each program adds GMIN | `.OPTIONS GMIN` |
 | Differs on the edges of a waveform | ngspice chooses its steps; kirimaspice takes `tstep` | Halve `tstep` |
 | A step from `PULSE` with `TR=0` | An ideal step here, a ramp of `TSTEP` in ngspice | Give the rise time |
-| A few percent in a level-3 MOSFET | ngspice-47 departs from the published equations with `KAPPA` | [Known issues](../KNOWN_ISSUES.md#device-models) |
+| A few percent, or more with `VMAX`, in a level-3 MOSFET | ngspice-47 departs from the published equations with `KAPPA`; its `.options badmos3` turns this off | [Known issues](../KNOWN_ISSUES.md#device-models) |
 | A factor of about two with `LEVEL=8` or `49` | The BSIM3 here is simplified | Use BSIM4 or ngspice |
 | A quite different circuit | Elements with another meaning (`S`, `Y`), parameters not read | The warnings, [Moving from ngspice](PORTING.md) |
 

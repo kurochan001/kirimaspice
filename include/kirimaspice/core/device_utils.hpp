@@ -956,7 +956,7 @@ public:
     }
 
     /// Retain accepted state when abandoning a trial stamp.
-    void discard_trial() { stamped_ = false; }
+    void discard_trial() const { stamped_ = false; }
 
     bool is_tr_bdf2_second_stage() const {
         return stamped_ && method_ == IntegrationMethod::TR_BDF2 && tr_bdf2_ && tr_bdf2_->stage == 2;

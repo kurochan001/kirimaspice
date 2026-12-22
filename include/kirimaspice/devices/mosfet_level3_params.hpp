@@ -5,6 +5,7 @@
 #pragma once
 
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/devices/mosfet_junctions.hpp"
 #include <algorithm>
 #include <utility>
 
@@ -13,7 +14,11 @@ namespace kirimaspice::devices {
 /// MOSFET Level 3 model parameters
 /// Semi-empirical model with short-channel effects
 /// Reference: SPICE3 User's Manual, UC Berkeley
-struct MOSFETLevel3Params {
+/// The bulk junctions' IS, JS, CBD, CBS, CJ, CJSW, PB, MJ, MJSW and FC and the
+/// element's AD, AS, PD and PS are those of MosBulkCard.
+struct MOSFETLevel3Params : MosBulkCard {
+    MOSFETLevel3Params() { mjsw = 0.33; }
+
     // Process parameters
     Real tox = 1e-7;       ///< Oxide thickness [m] (100nm default)
     Real nsub = 0.0;       ///< Substrate doping [cm^-3]
@@ -52,16 +57,6 @@ struct MOSFETLevel3Params {
     Real rs = 0.0;         ///< Source ohmic resistance [Ω]
     Real rsh = 0.0;        ///< Sheet resistance [Ω/square]
 
-    // Junction parameters
-    Real cbd = 0.0;        ///< Zero-bias B-D junction capacitance [F]
-    Real cbs = 0.0;        ///< Zero-bias B-S junction capacitance [F]
-    Real is = 1e-14;       ///< Bulk junction saturation current [A]
-    Real pb = 0.8;         ///< Bulk junction potential [V]
-    Real cj = 0.0;         ///< Bottom junction capacitance [F/m^2]
-    Real mj = 0.5;         ///< Bulk junction grading coefficient
-    Real cjsw = 0.0;       ///< Sidewall junction capacitance [F/m]
-    Real mjsw = 0.33;      ///< Sidewall junction grading coefficient
-
     // Gate capacitances
     Real cgso = 0.0;       ///< Gate-source overlap capacitance [F/m]
     Real cgdo = 0.0;       ///< Gate-drain overlap capacitance [F/m]
@@ -79,10 +74,6 @@ struct MOSFETLevel3Params {
     Real l = 1e-5;         ///< Channel length [m] (10μm default)
     Real ld = 0.0;         ///< Lateral diffusion length [m]
     Real wd = 0.0;         ///< Width reduction [m]
-    Real ad = 0.0;         ///< Drain area [m^2]
-    Real as = 0.0;         ///< Source area [m^2]
-    Real pd = 0.0;         ///< Drain perimeter [m]
-    Real ps = 0.0;         ///< Source perimeter [m]
     Real nrd = 1.0;        ///< Number of squares for drain resistance
     Real nrs = 1.0;        ///< Number of squares for source resistance
 

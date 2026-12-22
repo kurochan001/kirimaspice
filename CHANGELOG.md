@@ -30,6 +30,13 @@
   `EPSROX=20` the drain current was up to 9 % too low.
 - `DVT0W`, `DVT1W` and `DVT2W` of a BSIM4 card, the short-channel shift of
   narrow devices, are read. They were named in a warning and not used.
+- Level 3 MOSFETs have bulk junctions and gate capacitances, as in SPICE.
+  Results of existing netlists change. The junctions conduct with `IS`
+  (default 1e-14 A) or `JS` with `AD` and `AS`, carry `.OPTIONS GMIN`, and
+  hold the charge of `CBD`, `CBS`, `CJ` and `CJSW`. The gate has the
+  capacitance of `TOX` in AC, transient and pole-zero analysis, also when
+  the card does not give `TOX` (default 100 nm), so switching is slower than
+  before.
 
 ## v0.0.1 — 2026-12-20
 

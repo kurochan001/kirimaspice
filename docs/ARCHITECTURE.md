@@ -302,8 +302,7 @@ call it at their start with `SimulationConfig::temperature`, 27 °C unless
 devices at the circuit temperature, also without `.TEMP`; the other
 analyses take their operating point from `DCSolver::solve`. The MESFET,
 the SCR and the TRIAC have no temperature model: the function gives them
-the temperature for their noise sources only. Level 3 scales its mobility
-and threshold. The passive
+the temperature for their noise sources only. The passive
 devices other than the resistor, the sources and the `A` bridges are not
 among them, and the function skips them. The diode, the
 BJT, the level-1 MOSFET and the resistor keep a parameter set through
@@ -322,7 +321,10 @@ The MOSFET models are class templates over `Polarity` (`polarity.hpp`).
 The GaN HEMT, IGBT, JFET, MESFET, SCR and VDMOS are templates over their
 own polarity enums (`GaNPolarity` and so on), in their headers only; level
 1, level 3, BSIM3, BSIM4, SiC and FinFET are instantiated
-explicitly in their `.cpp` files. The bipolar transistor is
+explicitly in their `.cpp` files. Levels 1 and 3 share their bulk
+junctions, `MosBulkJunctions` (`mosfet_junctions.hpp`), and gate overlaps,
+`GateOverlapHistory` (`mosfet_overlap.hpp`); the intrinsic gate capacitances
+of level 3 are in `mosfet_meyer.hpp`. The bipolar transistor is
 `BJT<BJTPolarity>`, instantiated for NPN and PNP in `bjt.cpp`;
 `BJT_NPN` and `BJT_PNP` are aliases. Its currents and analytic derivatives
 come from `BJT::evaluate` in DC, AC, transient and noise analysis. Its

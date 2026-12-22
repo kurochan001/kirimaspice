@@ -109,6 +109,10 @@ INSTANTIATE_TEST_SUITE_P(
                              ".model QM NPN(BF=100 BR=2 VAF=10 IKF=1n ISE=1f)\n", 4.0, -5.0, -2.0},
         Case{"PNPWithGains", "V1 b 0 1 AC 1\nV2 c 0 -2\nQ1 c b 0 QM\n"
                              ".model QM PNP(BF=100 BR=2 VAF=10 IKF=1n ISE=1f)\n", -5.0, 3.0, -2.0},
+        Case{"Level3N", "V1 d 0 1 AC 1\nV2 b 0 -1\nM1 d 0 0 b MM W=10u L=2u\n"
+                        ".model MM NMOS(LEVEL=3 VTO=0.7)\n", -2.0, 3.0, -1.0},
+        Case{"Level3P", "V1 d 0 -1 AC 1\nV2 b 0 1\nM1 d 0 0 b MM W=10u L=2u\n"
+                        ".model MM PMOS(LEVEL=3 VTO=-0.7)\n", 2.0, -3.0, -1.0},
         Case{"BSIM4N", "V1 d 0 1 AC 1\nV2 b 0 -1\nM1 d 0 0 b MM W=1u L=0.1u M=3\n"
                        ".model MM NMOS(LEVEL=14)\n", -6.0, 9.0, -3.0},
         Case{"BSIM4P", "V1 d 0 -1 AC 1\nV2 b 0 1\nM1 d 0 0 b MM W=1u L=0.1u M=3\n"

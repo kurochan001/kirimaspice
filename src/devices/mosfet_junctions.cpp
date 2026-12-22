@@ -29,7 +29,7 @@ std::array<Real, 2> MosBulkCard::saturation_currents() const {
 
 MosBulkCapacitances MosBulkCard::capacitances() const {
     MosBulkCapacitances caps;
-    caps.bottom = {cbd.value_or(cj * ad), cbs.value_or(cj * as)};
+    caps.bottom = {cbd_given || cbd != 0.0 ? cbd : cj * ad, cbs_given || cbs != 0.0 ? cbs : cj * as};
     caps.sidewall = {cjsw * pd, cjsw * ps};
     caps.potential = pb;
     caps.bottom_grading = mj;

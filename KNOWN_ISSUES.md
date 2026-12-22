@@ -138,12 +138,9 @@ document also lists differences not decided there.
   A negative `KF` of the diode is named in a warning and not used;
   ngspice-45.2 takes it and gives NaN for the flicker noise and for the
   spectrum (run 2026-11-29).
-  Level 3 names `LAMBDA` and the bulk junction capacitances, `CBD`,
-  `CBS`, `CJ`, `CJSW`, `MJ`, `MJSW` and `PB`, in a warning and does not use
-  them: `LAMBDA` is no parameter of ngspice-45.2's level 3 either
-  ("unrecognized parameter", run 2026-11-29). AC and transient analysis
-  include the level-3 gate overlaps `CGSO`, `CGDO` and `CGBO`. Neither
-  includes intrinsic gate capacitance from `TOX` (code at `bbf12e0`).
+  Level 3 names `LAMBDA`, `KF` and `AF` on the card and `M` on the element
+  line in a warning and does not use them. `LAMBDA` is no parameter of
+  ngspice-45.2's level 3 either ("unrecognized parameter", run 2026-11-29).
   Its `RD` and `RS` are in the circuit when positive; a negative one is named in a
   warning and not used, where ngspice-45.2 puts the negative resistance in
   (−5.5896072e-04 A for `RD=-100` at 0.5 V on the drain and 5 V on the
@@ -201,7 +198,9 @@ document also lists differences not decided there.
   directives are ignored with a warning. The ngspice form
   `.disto dec 10 1k 10k` is a parse error here.
 - **Pole-zero analysis has a device and order limit.** The solver allows up to four distinct capacitive node pairs and inductors combined, including device contributions.
-  Capacitors in parallel on the same pair count once. The solver linearizes
+  Capacitors in parallel on the same pair count once. A level 1 or 3 MOSFET
+  with its four terminals at four nodes can alone have five pairs: three at
+  the gate and two at the bulk. The solver linearizes
   supported devices such as level 1 and 3 MOSFETs, BSIM4, JFETs and FinFETs
   at the operating point. A standalone diode is unsupported.
   The CLI accepts two-port and named-source requests and identifies unsupported
@@ -408,23 +407,37 @@ says otherwise.
   from the published equations.** Level 3 follows SPICE's level 3 as
   published (Vladimirescu and Liu, UCB/ERL M80/7, 1980), and agrees with
   ngspice-47 to 2·10<sup>−5</sup> wherever channel-length modulation does
-  not act. With KAPPA and NSUB, ngspice-47 modulates the channel length
-  below VDSAT as well and shifts it above: its dL<sup>2</sup>/(KAPPA
-  X<sub>d</sub><sup>2</sup>) is V<sub>DS</sub> − 7/8 V<sub>DSAT</sub> above
-  VDSAT and V<sub>DSAT</sub>/8 (V<sub>DS</sub>/V<sub>DSAT</sub>)<sup>8</sup>
-  below (inferred from its results; not found in its documentation), where
-  the published equations have V<sub>DS</sub> − V<sub>DSAT</sub> above
-  VDSAT and nothing below. The difference is up to 4.2 % next to VDSAT and
-  below 1 % far above it. A card without PHI gets PHI = 2 V<sub>t</sub>
-  ln(NSUB/n<sub>i</sub>) with n<sub>i</sub> = 1.45·10<sup>10</sup>
-  cm<sup>−3</sup>, which is 0.08 % above ngspice-47's (whose results
-  correspond to n<sub>i</sub> ≈ 1.466·10<sup>10</sup> cm<sup>−3</sup>; the
-  cause is not confirmed). Level 3 has no DC junction diodes (ngspice-47's
-  current includes them when a junction is forward biased). Level 3 adjusts
-  channel mobility and threshold for temperature. Only the gate overlaps
-  contribute capacitance in transient analysis.
-  With VMAX and KAPPA together, level 3 differs from ngspice-47 by up to
-  12 % at V<sub>DS</sub> = 10 V; the cause is not confirmed.
+  not act. Where it does (KAPPA with NSUB), the two agree to 10<sup>−5</sup>
+  when ngspice-47 runs with `.options badmos3`, with VMAX and without it
+  (run 2026-12-23). Without this option ngspice-47 departs in two ways,
+  both inferred from its results:
+  - It modulates the channel length below VDSAT as well and shifts it above:
+    its dL<sup>2</sup>/(KAPPA X<sub>d</sub><sup>2</sup>) is V<sub>DS</sub> −
+    7/8 V<sub>DSAT</sub> above VDSAT and V<sub>DSAT</sub>/8
+    (V<sub>DS</sub>/V<sub>DSAT</sub>)<sup>8</sup> below, where the published
+    equations have V<sub>DS</sub> − V<sub>DSAT</sub> above VDSAT and nothing
+    below. The current here is lower, most of all just above VDSAT: for
+    UO=600, NSUB=1e16, TOX=50n and L = 2 µm by up to 5.5 % at KAPPA = 0.2,
+    the default, and 8.6 % at KAPPA = 0.5. At V<sub>DS</sub> = 10 V these are
+    below 1 % and 1.7 %.
+  - With VMAX it multiplies the field at VDSAT,
+    I<sub>D</sub>/(G<sub>DSAT</sub> L<sub>eff</sub>), by KAPPA. With
+    KAPPA = 1 there is no difference. For the same card with VMAX=1e5, at
+    V<sub>DS</sub> = 10 V and V<sub>GS</sub> = 3 V, the current here is 10 %
+    lower at KAPPA = 0.2 and 25 % higher at KAPPA = 2.
+
+  A card without PHI gets PHI = 2 V<sub>t</sub> ln(NSUB/n<sub>i</sub>) at
+  TNOM, with the constant n<sub>i</sub> = 1.45·10<sup>10</sup>
+  cm<sup>−3</sup>. ngspice-47 scales n<sub>i</sub> from 300 K to TNOM. At
+  TNOM = 27 °C PHI is 0.08 % higher here. Far from it the difference is
+  large: at TNOM = 85 °C and NSUB=1e16, PHI is 0.830 V here and 0.600 V in
+  ngspice-47, and the drain current 5 % higher here. A card with PHI does
+  not have this difference.
+- **The gate capacitances of level 3 do not conserve charge.** They are
+  Meyer's, as in SPICE: three capacitances that depend on all terminal
+  voltages. After a cycle that returns to the same voltages, the integral of the
+  gate current need not be zero, here and in ngspice-47 (run 2026-12-23). BSIM4's charge models
+  (`CAPMOD`) conserve charge.
 - **With a forward-biased body, ngspice-47's level-1 g<sub>mbs</sub> is
   not the derivative of its current; here g<sub>mb</sub> is.** For
   `vto=0.7 kp=1e-4 gamma=0.5 phi=0.6`, W/L = 10 µm / 1 µm, VGS = 1.5 V,
