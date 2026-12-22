@@ -5,6 +5,7 @@
 // Unified MOSFET Level 1 (Shichman-Hodges) template class
 #pragma once
 #include "kirimaspice/devices/mosfet_base.hpp"
+#include "kirimaspice/devices/mosfet_junctions.hpp"
 #include "kirimaspice/devices/mosfet_overlap.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 
@@ -13,16 +14,6 @@
 #endif
 
 namespace kirimaspice::devices {
-
-/// Zero-bias bulk capacitances [F] of one level-1 MOSFET, in drain/source order.
-struct MosBulkCapacitances {
-    std::array<Real, 2> bottom{}, sidewall{};
-    Real potential = .8, bottom_grading = .5, sidewall_grading = .5, forward_fraction = .5;
-    bool active() const {
-        return bottom[0] > 0 || bottom[1] > 0 || sidewall[0] > 0 || sidewall[1] > 0;
-    }
-    MosBulkCapacitances at_temperature(Real kelvin, Real tnom) const;
-};
 
 /// MOSFET Level 1 (Shichman-Hodges) template class
 /// Unified implementation for both N-channel and P-channel
@@ -102,7 +93,7 @@ public:
 
     bool is_linear() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }
-    bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0 || bulk_caps_.active()); }
+    bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0 || junctions_.has_capacitance()); }
 
     // AC analysis: Small-signal linearization
     void stamp_ac(ComplexMNASystem& sys, Real omega,
@@ -117,21 +108,10 @@ public:
         compute_effective_voltages(voltage(drain()), voltage(gate()), voltage(source()), vgs, vds);
         const auto channel = channel_current(vgs, vds, effective_vbs(voltage(bulk()), voltage(source())));
         stamp_channel_jacobian(matrix, channel);
-        for (std::size_t i = 0; i < saturation_.size(); ++i) {
-            const NodeId terminal = i == 0 ? drain() : source();
-            if (terminal != bulk()) {
-                const Real v = Traits::voltage_sign * (voltage(bulk()) - voltage(terminal));
-                const auto junction = bulk_current(i, v);
-                device_utils::stamp_conductance_ds(matrix, matrix_index(bulk()), matrix_index(terminal),
-                                                   junction.conductance);
-            }
-        }
+        junctions_.stamp_conductances(matrix, junction_nodes(), bias);
         for (const auto& [terminal, cap] : overlaps())
             stamp_c(gate(), terminal, cap);
-        if (bulk_caps_.active()) {
-            for (const auto& branch : bulk_branches(voltage(bulk()), voltage(drain()), voltage(source())))
-                if (branch.charge.c > 0.0) stamp_c(bulk(), branch.terminal, branch.charge.c);
-        }
+        junctions_.stamp_capacitances(junction_nodes(), bias, stamp_c);
     }
 
     // Accessors
@@ -149,9 +129,11 @@ public:
     /// level 1
     void set_body(NodeId bulk, Real gamma, Real phi, Real lambda);
     void set_parallel_multiplier(Real copies);
-    void set_bulk_capacitances(const MosBulkCapacitances& caps);
-    void set_bulk_diode_currents(Real drain_is, Real source_is);
-    void set_junction_gmin(Real gmin) override { junction_gmin_ = gmin; }
+    void set_bulk_capacitances(const MosBulkCapacitances& caps) { junctions_.set_capacitances(caps); }
+    void set_bulk_diode_currents(Real drain_is, Real source_is) {
+        junctions_.set_saturation_currents({drain_is, source_is});
+    }
+    void set_junction_gmin(Real gmin) override { junctions_.set_gmin(gmin); }
 
     /// TOX [m] of the card: Cox = 3.9 eps0 / TOX of the flicker noise
     /// (get_noise_sources); 100 nm until it is set, as in ngspice-45.2.
@@ -201,11 +183,7 @@ public:
     /// Accept solution for transient analysis (updates voltage history)
     void accept_solution(const DenseVector& node_voltages) override;
 
-    Real get_charge() const override {
-        Real charge = overlap_history_.charge();
-        for (const auto& history : bulk_history_) charge += history.last_voltage();
-        return charge;
-    }
+    Real get_charge() const override { return overlap_history_.charge() + junctions_.charge(); }
 
     /// The gate-capacitance history and the voltages of the last
     /// evaluation, from which the step limiting starts: save_state and
@@ -315,21 +293,8 @@ private:
     }
     GateOverlapHistory overlap_history_, saved_overlap_history_;
 
-    struct BulkBranch {
-        NodeId terminal;
-        Real voltage;
-        core::Depletion charge;
-    };
-    std::array<BulkBranch, 2> bulk_branches(Real vb, Real vd, Real vs) const;
-    struct JunctionIV { Real current, conductance; };
-    JunctionIV bulk_current(std::size_t side, Real forward_voltage) const;
-    std::array<Real, 2> saturation_nominal_{1e-14, 1e-14}, saturation_{}, junction_vcrit_{};
-    Real thermal_voltage_{};
-    Real junction_gmin_ = gmin_default;
-    mutable std::array<Real, 2> junction_last_{};
-    std::array<Real, 2> saved_junction_last_{};
-    MosBulkCapacitances nominal_bulk_caps_, bulk_caps_;
-    std::vector<device_utils::CapacitorHistory> bulk_history_, saved_bulk_history_;
+    MosBulkJunctions::Nodes junction_nodes() const { return {bulk(), drain(), source()}; }
+    MosBulkJunctions junctions_{Traits::voltage_sign};
 
     Real copies_ = 1.0;  // Instance multiplier M
     Real cgso_;  // G-S overlap capacitance per width [F/m]

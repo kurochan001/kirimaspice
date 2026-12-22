@@ -5680,20 +5680,33 @@ static Real mos_parameter(const std::map<std::string, Real>& params, const char*
     return found == params.end() ? fallback : found->second;
 }
 
-static devices::MosBulkCapacitances level1_bulk_capacitances(const ModelDefinition* model,
-                                                              const std::map<std::string, Real>& instance) {
-    devices::MosBulkCapacitances caps;
-    if (!model) return caps;
+// The bulk junctions of a level-1 or level-3 MOSFET, from its card (none
+// without a .MODEL card) and its element line. mjsw: the level's default.
+static devices::MosBulkCard mos_bulk_card(const ModelDefinition* model, const std::map<std::string, Real>& instance,
+                                          Real mjsw) {
+    devices::MosBulkCard bulk;
+    bulk.mjsw = mjsw;
+    if (!model) return bulk;
     const auto& card = model->params;
-    const Real cj = mos_parameter(card, "cj", 0.0), cjsw = mos_parameter(card, "cjsw", 0.0);
-    caps.bottom = {mos_parameter(card, "cbd", cj * mos_parameter(instance, "ad", 0.0)),
-                   mos_parameter(card, "cbs", cj * mos_parameter(instance, "as", 0.0))};
-    caps.sidewall = {cjsw * mos_parameter(instance, "pd", 0.0), cjsw * mos_parameter(instance, "ps", 0.0)};
-    caps.potential = mos_parameter(card, "pb", caps.potential);
-    caps.bottom_grading = mos_parameter(card, "mj", caps.bottom_grading);
-    caps.sidewall_grading = mos_parameter(card, "mjsw", caps.sidewall_grading);
-    caps.forward_fraction = mos_parameter(card, "fc", caps.forward_fraction);
-    return caps;
+    auto given = [&](const char* name) {
+        const auto found = card.find(name);
+        return found == card.end() ? std::nullopt : std::optional<Real>(found->second);
+    };
+    bulk.is = mos_parameter(card, "is", bulk.is);
+    bulk.js = mos_parameter(card, "js", bulk.js);
+    bulk.cbd = given("cbd");
+    bulk.cbs = given("cbs");
+    bulk.cj = mos_parameter(card, "cj", bulk.cj);
+    bulk.cjsw = mos_parameter(card, "cjsw", bulk.cjsw);
+    bulk.pb = mos_parameter(card, "pb", bulk.pb);
+    bulk.mj = mos_parameter(card, "mj", bulk.mj);
+    bulk.mjsw = mos_parameter(card, "mjsw", bulk.mjsw);
+    bulk.fc = mos_parameter(card, "fc", bulk.fc);
+    bulk.ad = mos_parameter(instance, "ad", bulk.ad);
+    bulk.as = mos_parameter(instance, "as", bulk.as);
+    bulk.pd = mos_parameter(instance, "pd", bulk.pd);
+    bulk.ps = mos_parameter(instance, "ps", bulk.ps);
+    return bulk;
 }
 
 // The explicit resistance takes precedence on each terminal separately.
@@ -6372,17 +6385,10 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             mosfet.set_body(bulk_id, gamma_body, phi, lambda);
             mosfet.set_parallel_multiplier(copies);
             if (level1_tox) mosfet.set_oxide_thickness(*level1_tox);
-            if (found_model) {
-                const auto& card = found_model->params;
-                const Real is = mos_parameter(card, "is", 1e-14);
-                const Real js = mos_parameter(card, "js", 0.0);
-                const Real ad = mos_parameter(instance_params, "ad", 0.0);
-                const Real as = mos_parameter(instance_params, "as", 0.0);
-                // Level 1 uses IS for both junctions if either area is absent.
-                const bool use_area = js > 0.0 && ad > 0.0 && as > 0.0;
-                mosfet.set_bulk_diode_currents(use_area ? ad * js : is, use_area ? as * js : is);
-            }
-            mosfet.set_bulk_capacitances(level1_bulk_capacitances(found_model, instance_params));
+            const auto junctions = mos_bulk_card(found_model, instance_params, 0.5);
+            const auto [drain_is, source_is] = junctions.saturation_currents();
+            mosfet.set_bulk_diode_currents(drain_is, source_is);
+            mosfet.set_bulk_capacitances(junctions.capacitances());
         };
         if (auto* n = dynamic_cast<devices::MOSFET_N*>(device.get())) configure(*n);
         else if (auto* p = dynamic_cast<devices::MOSFET_P*>(device.get())) configure(*p);
