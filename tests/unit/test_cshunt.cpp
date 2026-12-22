@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // .OPTIONS CSHUNT connects a capacitor from every node of the netlist to
-// ground (CircuitGraph::set_node_shunt_capacitance), as in ngspice.
+// ground (CircuitGraph::set_node_shunt_capacitance), as in ngspice, and a
+// transient that fails names the nodes that no capacitance holds.
 
 #include <gtest/gtest.h>
 
@@ -106,6 +107,29 @@ TEST(Cshunt, ActsInAcAnalysis) {
     const auto got = result.frequency_points[0].solution[0];
     EXPECT_NEAR(got.real(), expected.real(), 1e-9 * std::abs(expected));
     EXPECT_NEAR(got.imag(), expected.imag(), 1e-9 * std::abs(expected));
+}
+
+// Two nodes that jump whatever the time step: a current switched at 1 ns into
+// a resistor (a), and into 1e-18 F (h). With one iteration per step neither
+// settles, and only a is without capacitance.
+TEST(Cshunt, AFailedTransientNamesTheNodesWithoutCapacitance) {
+    const auto run = [](const std::string& options) {
+        return logged([&] {
+            auto parsed = parser::NetlistParser().parse_string(
+                "t\nB1 0 a I=time>1n?1m:0\nR1 a 0 100k\nB2 0 h I=time>1n?1m:0\nR2 h 0 1g\nC2 h 0 1e-18\n"
+                ".options itl4=1 " + options + "\n.tran 0.3n 3n\n.end\n");
+            const auto result = run_transient(parsed);
+            EXPECT_EQ(result.status, ConvergenceStatus::MAX_ITERATIONS);
+        });
+    };
+    for (const std::string step : {"", "adaptive_step=1"}) {
+        const std::string log = run(step);
+        EXPECT_NE(log.find("V(a) changed most in the last iteration; no capacitance holds V(a) (.OPTIONS CSHUNT"),
+                  std::string::npos) << step << log;
+    }
+    const std::string shunted = run("cshunt=1e-19");
+    EXPECT_NE(shunted.find("changed most in the last iteration"), std::string::npos) << shunted;
+    EXPECT_EQ(shunted.find("no capacitance holds"), std::string::npos) << shunted;
 }
 
 // The last output of a chain of inverters without a load has no capacitance

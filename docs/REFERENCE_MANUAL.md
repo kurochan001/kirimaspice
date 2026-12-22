@@ -707,7 +707,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `TEMP` | 27 | temperature in °C at which every analysis evaluates the devices, also without `.TEMP` |
 | `TNOM` | 27 | model reference temperature in °C, set at the top level. A model card can override it. |
 | `GMIN` | 1e-12 | parallel conductance (S) of each semiconductor junction: the diode, the gate junctions of the JFET and the Statz MESFET, the junctions of the bipolar transistor, and the bulk junctions of levels 1 and 3 and BSIM4; the MESFET and BSIM4 have one per parallel copy. Also the lower bound of the dynamic Gmin convergence aid. Other devices keep a fixed 1e-12 S between terminals where they have one |
-| `CSHUNT` | 0 | capacitance (F) from every node of the netlist to ground, those inside subcircuits included, as in ngspice; 0 adds none. The internal nodes of a device get none. It acts in every analysis as capacitors named `cshunt#<node>` do, and counts towards the limit of `.PZ`. For transients that stop at a node without capacitance |
+| `CSHUNT` | 0 | capacitance (F) from every node of the netlist to ground, those inside subcircuits included, as in ngspice; 0 adds none. The internal nodes of a device get none. It acts in every analysis as capacitors named `cshunt#<node>` do, and counts towards the limit of `.PZ`. For transients that stop at a node without capacitance ([FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit)) |
 | `ABSTOL` | 1e-12 | absolute current tolerance (DC and transient) |
 | `RELTOL` | 1e-3 | relative tolerance (DC and transient) |
 | `VNTOL` | 1e-6 | voltage tolerance (DC and transient) |

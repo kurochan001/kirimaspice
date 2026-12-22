@@ -690,6 +690,7 @@ that need more than a line, and the
 | `unknown directive ... is ignored` (warning) | The program has no such directive | [Directives](REFERENCE_MANUAL.md#directives) |
 | `Unknown .OPTION parameter` (warning) | A misspelled or unsupported option; the run goes on without it | [Options](REFERENCE_MANUAL.md#options) |
 | `singular matrix: check ...` | A node without a DC path, or a loop of voltage sources | [Below](#singular-matrix-check-vnode-or-check-isource) |
+| `Newton iteration limit (ITL4=...) reached` | A step of the transient did not converge | [FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |
 | `trying Gmin stepping` (warning) | Newton's method alone failed; the program goes on by itself | Nothing, when the run ends with exit code 0 |
 | `unsupported device in pole-zero analysis` | `.PZ` cannot linearize that device | [What each device model includes](REFERENCE_MANUAL.md#what-each-device-model-includes) |
 | `requires a mixed-signal session` | The netlist has an `A` element | [Mixed-signal simulation](MIXED_SIGNAL.md) |

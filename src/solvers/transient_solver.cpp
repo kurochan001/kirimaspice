@@ -19,10 +19,15 @@
 #include "kirimaspice/core/constants.hpp"
 #include <spdlog/spdlog.h>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <functional>
 #include <limits>
+#include <map>
+#include <set>
+#include <utility>
 
 #ifdef TRAPEZOIDAL
 #undef TRAPEZOIDAL
@@ -519,6 +524,7 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
     }
 
     iterations = 0;
+    unsettled_nodes_.clear();
     DenseVector x_old = solution;
 
     // Newton-Raphson iteration
@@ -557,10 +563,57 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
             return ConvergenceStatus::SUCCESS;
         }
 
+        if (iter + 1 == config_.transient.max_iterations) {
+            const auto change = [&](NodeId node) { return std::abs(x_new[node - 1] - x_old[node - 1]); };
+            for (NodeId node = 1; node <= mna_.num_nodes; ++node) {
+                const Real level = std::max(std::abs(x_new[node - 1]), std::abs(x_old[node - 1]));
+                if (change(node) > config_.transient.reltol * level + config_.transient.vntol) {
+                    unsettled_nodes_.push_back(node);
+                }
+            }
+            std::ranges::stable_sort(unsettled_nodes_, std::greater{}, change);
+        }
+
         x_old = x_new;
     }
 
     return ConvergenceStatus::MAX_ITERATIONS;
+}
+
+std::string TransientSolver::describe_unsettled_nodes(const DenseVector& solution, Real timestep) {
+    if (unsettled_nodes_.empty()) return {};
+    const auto name = [&](NodeId node) { return circuit_.unknown_name(node - 1); };
+
+    // A capacitance is what makes the row of a node depend on the time step
+    const auto rows = [&](Real step) {
+        build_mna_transient(solution, step, IntegrationMethod::BACKWARD_EULER);
+        std::map<std::pair<std::uint32_t, std::uint32_t>, Real> entries;
+        for (std::size_t k = 0; k < mna_.G.nnz(); ++k) {
+            entries[{mna_.G.rows[k], mna_.G.cols[k]}] += mna_.G.values[k];
+        }
+        return entries;
+    };
+    auto difference = rows(timestep);
+    for (const auto& [entry, value] : rows(2.0 * timestep)) {
+        Real& change = difference[entry];
+        change = (std::abs(change - value) > 1e-12 * std::abs(value)) ? change - value : 0.0;
+    }
+    std::set<std::uint32_t> held;
+    for (const auto& [entry, change] : difference) {
+        if (change != 0.0) held.insert(entry.first);
+    }
+    restore_device_states();
+
+    std::vector<std::string> bare;
+    for (const NodeId node : unsettled_nodes_) {
+        if (!held.contains(node - 1) && bare.size() < 3) bare.push_back(name(node));
+    }
+    std::string text = fmt::format("; {} changed most in the last iteration", name(unsettled_nodes_.front()));
+    if (!bare.empty()) {
+        text += fmt::format("; no capacitance holds {} (.OPTIONS CSHUNT adds one to every node)",
+                            fmt::join(bare, ", "));
+    }
+    return text;
 }
 
 ConvergenceStatus TransientSolver::solve_timestep_tr_bdf2(DenseVector& solution,
@@ -1362,8 +1415,9 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
                 // NR failed: try a smaller timestep before bailing out
                 if (status == ConvergenceStatus::TIMESTEP_TOO_SMALL ||
                     accepted_dt <= config_.transient.min_step || attempt >= 10) {
-                    spdlog::error("Timestep {} failed (t={}, dt={:.3e}) after {} attempts: status={}",
-                                 step_count + 1, t, dt_attempt, attempt + 1, static_cast<int>(status));
+                    spdlog::error("Timestep {} failed (t={}, dt={:.3e}) after {} attempts: status={}{}",
+                                 step_count + 1, t, dt_attempt, attempt + 1, static_cast<int>(status),
+                                 describe_unsettled_nodes(solution, accepted_dt));
                     result.status = status;
                     return;
                 }
@@ -1519,7 +1573,8 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
             } else if (status == ConvergenceStatus::NUMERICAL_ERROR) {
                 cause = "numerical error in linear solve: " + lin_solver_->last_error();
             } else {
-                cause = fmt::format("Newton iteration limit (ITL4={}) reached", config_.transient.max_iterations);
+                cause = fmt::format("Newton iteration limit (ITL4={}) reached{}", config_.transient.max_iterations,
+                                    describe_unsettled_nodes(solution, dt_attempt));
             }
             fail(status, fmt::format("transient step {} from t={} s with dt={} s: {}",
                                      step_number, t, dt_attempt, cause));

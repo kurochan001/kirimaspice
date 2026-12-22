@@ -67,7 +67,9 @@
   current itself, not from differences.
 - `.OPTIONS CSHUNT` adds a capacitance from every node to ground, as in
   ngspice. It is for transients that stop at a node without any capacitance,
-  such as the output of a CMOS inverter without a load.
+  such as the output of a CMOS inverter without a load. When a transient
+  stops at the iteration limit, the message now names the node that did not
+  settle and those without capacitance.
 
 ## v0.0.1 — 2026-12-20
 

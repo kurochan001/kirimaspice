@@ -133,6 +133,11 @@ private:
     };
     StampContext stamp_context_;
 
+    /// The nodes whose voltage still moved by more than the tolerance in the
+    /// last iteration of a solve that reached ITL4, the largest change first;
+    /// empty after any other solve
+    std::vector<NodeId> unsettled_nodes_;
+
     /// Initialize operating point using DC solver
     bool initialize_dc_operating_point(DenseVector& solution);
 
@@ -183,6 +188,12 @@ private:
     std::tuple<ConvergenceStatus, Real, Real, bool>
     solve_timestep_adaptive(DenseVector& solution, Real current_dt,
                            std::uint32_t& iterations, std::uint32_t& rejects);
+
+    /// Which nodes kept the last solve from converging, for its error
+    /// message, and which of them no capacitance holds at the accepted
+    /// solution; empty when that solve did not reach ITL4. Call it after
+    /// restore_device_states.
+    std::string describe_unsettled_nodes(const DenseVector& solution, Real timestep);
 
     /// Check convergence for Newton-Raphson iteration
     bool check_convergence(const DenseVector& x_new,

@@ -211,7 +211,8 @@ commit.
   sweeps still stopped; all finish.
 - [x] **`.OPTIONS CSHUNT`** (S), a capacitance from every node to ground as in
   ngspice, for transients that stop at a node without any
-  ([device models](KNOWN_ISSUES.md#device-models)).
+  ([device models](KNOWN_ISSUES.md#device-models)). Their error message names
+  the node.
 - [ ] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
   today differences of the terminal charges over 1e-6 V
   (`BSIM4Core::intrinsic_charges`).

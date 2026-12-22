@@ -28,6 +28,7 @@
 | `1M` がとても小さな値になる | `M` はミリ、メガは `MEG` | [答え](#1m-が-1-ミリオームになるのはなぜですか) |
 | 行末にコメントを書くには？ | `; load`、`$ load`、`//load` を空白の後に書く | [答え](#行の終わりにコメントを書くにはどうしますか) |
 | `singular matrix: check V(x)` | ノード `x` からグラウンドへの直流の経路がない | [答え](#動作点が収束しないときはどうすればよいですか) |
+| `no capacitance holds V(x)` | 容量のないノードで過渡解析が止まった。負荷か `.OPTIONS CSHUNT` を足す | [答え](#過渡解析が-newton-iteration-limit-で止まるときはどうすればよいですか) |
 | `Unknown .MODEL device type: SW` | スイッチの素子はない。`B` 電源で書く | [答え](#スイッチはどう書けばよいですか) |
 | `Undefined MOSFET model: 0` | `.MODEL` がない | [答え](#undefined-bjt-modelまたは-mosfetdiodejfetmesfetが出るのはなぜですか) |
 | `requires a mixed-signal session` | ネットリストに、ホストの要る `A` 素子がある | [答え](#requires-a-mixed-signal-session-で止まるのはなぜですか) |
@@ -434,6 +435,30 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 4. 別の方法を選ぶ。`DYN_GMIN=1`、`CONTINUATION=1`、`PSEUDO_TRANSIENT=1`（[ユーザーマニュアル](USER_MANUAL.ja.md#動作点を収束させる)）。
 5. 収束するまで回路を小さくする。原因が、保持電流の近くの SCR や TRIAC、簡略版の BSIM3 なら、
    [既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)を参照してください。
+
+### 過渡解析が `Newton iteration limit` で止まるときはどうすればよいですか？
+
+メッセージには、最後の反復で電圧がいちばん大きく動いたノードと、値の定まらなかったノードのうち容量のないものの
+名前が出ます。
+
+```text
+transient step 21 from t=1.875e-10 s with dt=1e-15 s: Newton iteration limit (ITL4=20) reached; V(s6) changed most in the last iteration; no capacitance holds V(s6) (.OPTIONS CSHUNT adds one to every node)
+```
+
+負荷のないインバータの出力のように、容量のないノードの電圧は、時間をかけずに変わることができます。刻みを小さくしても
+解けるようにはなりません。負荷を描くか、トランジスタに `CGSO`、`CGDO` か接合容量を与えます。または、すべてのノードに
+小さな容量を足します。
+
+```spice
+.OPTIONS CSHUNT=1e-18
+```
+
+`ADAPTIVE_STEP=1` では、1e-15 などの大きめの値にします。負荷のないインバータ 6 段の例では、1e-18 F と 1e-17 F とで、
+切り替わりの時刻の差は 0.1 ps 未満でした。最後の出力だけは 1 ps でした。詳しくは[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)に
+あります。
+
+容量のないノードの名前が出ないときは、メッセージにあるノードのまわりで、モデルと単位を確かめます。`METHOD=gear` や、別の
+`tstep` も試してください。
 
 ### ngspice と結果が違うのはなぜですか？
 

@@ -32,6 +32,7 @@ whole answer.
 | `1M` gives a very small value | `M` is milli, `MEG` is mega | [Answer](#why-is-1m-one-milliohm) |
 | How do I add an end comment? | Write `; load`, `$ load` or `//load` after a space | [Answer](#how-do-i-write-a-comment-at-the-end-of-a-line) |
 | `singular matrix: check V(x)` | Node `x` has no DC path to ground | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
+| `no capacitance holds V(x)` | A transient stopped at a node without capacitance; add a load or `.OPTIONS CSHUNT` | [Answer](#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |
 | `Unknown .MODEL device type: SW` | There is no switch element; use a `B` source | [Answer](#how-do-i-write-a-switch) |
 | `Undefined MOSFET model: 0` | The `.MODEL` card is missing | [Answer](#why-does-undefined-bjt-model-or-mosfet-diode-jfet-mesfet-appear) |
 | `requires a mixed-signal session` | The netlist has `A` elements, which need a host | [Answer](#why-does-the-program-stop-with-requires-a-mixed-signal-session) |
@@ -497,6 +498,34 @@ When it does not settle, in this order:
 5. Cut the circuit down until it converges. If the part that fails is an
    SCR or a TRIAC near its holding current, or the simplified BSIM3, see
    [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
+
+### What can I do when a transient stops with `Newton iteration limit`?
+
+The message names the node whose voltage still moved most in the last
+iteration, and the nodes among those that did not settle that no
+capacitance holds:
+
+```text
+transient step 21 from t=1.875e-10 s with dt=1e-15 s: Newton iteration limit (ITL4=20) reached; V(s6) changed most in the last iteration; no capacitance holds V(s6) (.OPTIONS CSHUNT adds one to every node)
+```
+
+A node without capacitance, such as the output of an inverter without a
+load, can change its voltage in no time, and a smaller time step does not
+help. Draw the load, give the transistors `CGSO`, `CGDO` or their junction
+capacitances, or let the program add a small capacitance to every node:
+
+```spice
+.OPTIONS CSHUNT=1e-18
+```
+
+With `ADAPTIVE_STEP=1` take a larger one, such as 1e-15. In an example of
+six inverters without a load, the edges with 1e-18 F and
+with 1e-17 F differ by less than 0.1 ps, except at the last output, by 1 ps.
+[Known issues](../KNOWN_ISSUES.md#device-models) describes the case.
+
+When the message names no node without capacitance, look at the node it does
+name: check the models and units there, and try `METHOD=gear` or a
+different `tstep`.
 
 ### Why does a result differ from ngspice?
 

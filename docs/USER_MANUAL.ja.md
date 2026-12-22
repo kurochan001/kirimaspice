@@ -594,6 +594,7 @@ Newton 法だけで動作点が求まらないときは、プログラムが自�
 | `unknown directive ... is ignored`（警告） | そのディレクティブはない | [ディレクティブ](REFERENCE_MANUAL.ja.md#ディレクティブ) |
 | `Unknown .OPTION parameter`（警告） | オプションの綴りの誤りか、ないオプション。その設定なしで続ける | [オプション](REFERENCE_MANUAL.ja.md#オプション) |
 | `singular matrix: check ...` | 直流の経路がないノードか、電圧源のループ | [下の節](#singular-matrix-check-vノード-や-check-i電源-が出る) |
+| `Newton iteration limit (ITL4=...) reached` | 過渡解析の 1 つの刻みが収束しなかった | [FAQ](FAQ.ja.md#過渡解析が-newton-iteration-limit-で止まるときはどうすればよいですか) |
 | `trying Gmin stepping`（警告） | ニュートン法だけでは収束せず、プログラムが別の方法を試している | 終了コードが 0 なら何もしなくてよい |
 | `unsupported device in pole-zero analysis` | `.PZ` がその素子を線形化できない | [素子のモデルに含まれるもの](REFERENCE_MANUAL.ja.md#素子のモデルに含まれるもの) |
 | `requires a mixed-signal session` | ネットリストに `A` 素子がある | [デジタル・アナログ混在シミュレーション](MIXED_SIGNAL.ja.md) |
