@@ -173,7 +173,26 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
     const Real vs = (source_ != NODE_GND) ? node_voltages[source_ - 1] : 0.0;
     const Real vb = (bulk_ != NODE_GND) ? node_voltages[bulk_ - 1] : 0.0;
 
-    const BSIM4OperatingPoint op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
+    // The channel is evaluated and linearized at voltages whose steps from
+    // the last evaluation are limited; they equal the iterate at convergence
+    Real vgs = vg - vs;
+    Real vds = vd - vs;
+    const Real vbs = vb - vs;
+    const core::FetVoltages iterate{Traits::voltage_sign * vgs, Traits::voltage_sign * vds};
+    core::FetVoltages at = iterate;
+    if (enable_voltage_limiting_ && last_evaluation_) {
+        at = core::limit_fet_steps(iterate, last_evaluation_->voltages, last_evaluation_->vth);
+    }
+    limited_in_last_stamp_ = at != iterate;
+    if (limited_in_last_stamp_) {
+        vgs = Traits::voltage_sign * at.vgs;
+        vds = Traits::voltage_sign * at.vds;
+    }
+    const BSIM4OperatingPoint op = limited_in_last_stamp_
+        ? core_.evaluate(vs + vgs, vs + vds, vs, vb, temperature_, theta0vb0_)
+        : core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
+    last_evaluation_ = std::isfinite(op.vth)
+        ? std::optional(Evaluation{at, Traits::voltage_sign * op.vth}) : std::nullopt;
 
     const Real gm = std::isfinite(op.gm) ? op.gm : 0.0;
     const Real gds = std::isfinite(op.gds) ? op.gds : 0.0;
@@ -182,15 +201,12 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
 
     // The Norton current of Newton's linearization, at the voltages that the
     // model was evaluated at
-    const Real vgs = vg - vs;
-    const Real vds = vd - vs;
-    const Real vbs = vb - vs;
     const Real id_eq = ids - gm * vgs - gds * vds - gmb * vbs;
 
     // DEBUG: Log BSIM4 operating point values
     if (log_count_ < 20) {
         spdlog::debug("{} eval [call {}]:", polarity_name(), log_count_);
-        spdlog::debug("  Terminal voltages: vgs={:.6f}, vds={:.6f}, vbs={:.6f}", vgs, vds, vbs);
+        spdlog::debug("  Evaluated at: vgs={:.6f}, vds={:.6f}, vbs={:.6f}", vgs, vds, vbs);
         spdlog::debug("  Node voltages: vd={:.6f}, vg={:.6f}, vs={:.6f}, vb={:.6f}", vd, vg, vs, vb);
         spdlog::debug("  DC current: ids={:.6e} A", ids);
         spdlog::debug("  Transconductances: gm={:.6e} S, gds={:.6e} S, gmb={:.6e} S", gm, gds, gmb);
@@ -455,6 +471,9 @@ template<Polarity P>
 void MOSFET_BSIM4<P>::reset_state() {
     history_ = {};
     saved_history_ = {};
+    last_evaluation_.reset();
+    saved_last_evaluation_.reset();
+    limited_in_last_stamp_ = false;
     cap_dt_ = 0.0;
     cap_method_ = IntegrationMethod::BACKWARD_EULER;
     cap_bdf_.reset();

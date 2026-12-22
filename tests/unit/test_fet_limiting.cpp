@@ -3,12 +3,16 @@
 
 // SPICE3 limits the gate voltage of a FET between Newton iterations
 // (DEVfetlim, core::limit_fet_gate_step) and its drain voltage (DEVlimvds,
-// core::limit_fet_drain_step). The level-1 MOSFET and the MESFET evaluate
+// core::limit_fet_drain_step). The level-1 MOSFET, BSIM4 and the MESFET evaluate
 // at the limited voltages and say so (limited_in_last_stamp), so that the
 // solver does not accept such an iteration; at a converged iterate nothing
 // is limited.
 
 #include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+#include <utility>
 
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
@@ -99,4 +103,96 @@ TEST(FetLimiting, GateAndDrainStepsTogether) {
     // Within the limits the iterate comes back exactly
     EXPECT_EQ(limit_fet_steps({0.3, 0.7}, {0.1, 0.2}, 1.0), (FetVoltages{0.3, 0.7}));
     EXPECT_EQ(limit_fet_steps({0.3, -0.7}, {0.1, -0.2}, 1.0), (FetVoltages{0.3, -0.7}));
+}
+
+// BSIM4 steps from its last evaluation, and a new device, which has none,
+// is evaluated at the iterate. From VGS = VDS = 1 V a proposal of
+// VDS = 10 V is evaluated at 4 V, whatever the threshold; from off, one of
+// VGS = VDS = 10 V is evaluated at 0.5 V above the threshold, where an N and
+// a P channel of the same card conduct alike.
+TEST(FetLimiting, Bsim4LimitsALargeStep) {
+    std::map<std::pair<int, int>, Real> n_channel;
+    for (const Real sign : {1.0, -1.0}) {
+        SCOPED_TRACE(sign > 0 ? "NMOS" : "PMOS");
+        const std::string netlist = "t\nM1 1 2 0 0 M W=1u L=0.18u\n.model M " +
+                                    std::string(sign > 0 ? "NMOS" : "PMOS") +
+                                    " LEVEL=14 VERSION=4.8.1 TOXE=3n U0=0.04 VTH0=" + (sign > 0 ? "0.5" : "-0.5") +
+                                    "\n.end\n";
+        using Stamp = std::map<std::pair<int, int>, Real>;  // column -1 is the right-hand side
+        const auto stamp = [&](const devices::Device& device, Real vds, Real vgs) {
+            MNASystem mna;
+            mna.resize(2, 0);
+            mna.zero();
+            device.stamp_dc_nonlinear(mna, DenseVector{sign * vds, sign * vgs});
+            Stamp s;
+            for (std::size_t k = 0; k < mna.G.nnz(); ++k) {
+                s[{static_cast<int>(mna.G.rows[k]), static_cast<int>(mna.G.cols[k])}] += mna.G.values[k];
+            }
+            for (int i = 0; i < 2; ++i) s[{i, -1}] = mna.b[i];
+            return s;
+        };
+        const auto make = [&] { return parser::NetlistParser().parse_string(netlist).circuit->get_device("M1"); };
+
+        const auto device = make();
+        const Stamp at_ten = stamp(*device, 10.0, 1.0);
+        EXPECT_FALSE(device->limited_in_last_stamp());
+        const Stamp at_four = stamp(*make(), 4.0, 1.0);
+
+        const auto stepped = make();
+        stamp(*stepped, 1.0, 1.0);
+        const Stamp limited = stamp(*stepped, 10.0, 1.0);
+        EXPECT_TRUE(stepped->limited_in_last_stamp());
+        for (const auto& [entry, value] : at_four) {
+            EXPECT_NEAR(limited.at(entry), value, 1e-9 * std::abs(value) + 1e-12);
+        }
+        EXPECT_EQ(stamp(*stepped, 10.0, 1.0), at_ten);
+        EXPECT_FALSE(stepped->limited_in_last_stamp());
+
+        const auto from_off = make();
+        stamp(*from_off, 0.0, 0.0);
+        const Stamp on = stamp(*from_off, 10.0, 10.0);
+        EXPECT_TRUE(from_off->limited_in_last_stamp());
+        EXPECT_GT(on.at({0, 1}), 1e-5);  // gm
+        if (sign > 0) n_channel = on;
+        for (int column : {0, 1}) {
+            EXPECT_NEAR(on.at({0, column}), n_channel.at({0, column}), 1e-9 * on.at({0, 1}));
+        }
+
+        // .OPTIONS VOLTAGE_LIMITING=0
+        const auto free = make();
+        free->set_voltage_limiting(false);
+        stamp(*free, 1.0, 1.0);
+        EXPECT_EQ(stamp(*free, 10.0, 1.0), at_ten);
+        EXPECT_FALSE(free->limited_in_last_stamp());
+    }
+}
+
+// A static CMOS inverter puts its output at a supply rail, up to the leakage.
+// The operating point of a chain is found from zero by Newton's iteration
+// alone, and the number of iterations does not grow with the chain.
+TEST(FetLimiting, OperatingPointOfALongBsim4Chain) {
+    constexpr int kStages = 30;
+    for (const char* supply : {"0.9", "1.0", "1.2", "1.8"}) {
+        SCOPED_TRACE(supply);
+        std::string netlist = "chain\nVdd vdd 0 " + std::string(supply) + "\nVin s0 0 0\n";
+        for (int i = 0; i < kStages; ++i) {
+            const std::string in = "s" + std::to_string(i), out = "s" + std::to_string(i + 1), n = std::to_string(i);
+            netlist += "Mp" + n + " " + out + " " + in + " vdd vdd P W=2u L=0.09u\n";
+            netlist += "Mn" + n + " " + out + " " + in + " 0 0 N W=1u L=0.09u\n";
+        }
+        const std::string card = " LEVEL=14 VERSION=4.8.1 TOXE=3n U0=0.067 VSAT=8e4 RDSW=150 VTH0=";
+        netlist += ".model N NMOS" + card + "0.45\n.model P PMOS" + card + "-0.45\n.op\n.end\n";
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_string(netlist);
+        parsed.config.dc.max_iterations = 20;
+        solvers::DCSolver solver(*parsed.circuit, parsed.config);
+        DenseVector x;
+        SolverStats stats;
+        ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+        EXPECT_LE(stats.total_iterations, 20u);
+        for (int i = 0; i <= kStages; ++i) {
+            const Real rail = (i % 2 == 1) ? std::stod(supply) : 0.0;
+            EXPECT_NEAR(x[parsed.circuit->get_node_id("s" + std::to_string(i)) - 1], rail, 1e-6) << "stage " << i;
+        }
+    }
 }

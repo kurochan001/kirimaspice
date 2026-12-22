@@ -192,10 +192,12 @@ commit.
   its derivatives, where central differences took seven. The equations are
   written once, and the separate derivative formulas, which were not used,
   are gone.
-- [ ] **Convergence of long BSIM4 chains** (M): limit V<sub>GS</sub> and
-  V<sub>DS</sub> of BSIM4 between iterations, as level 1 does, and see
-  whether chains of 30 inverters then have an operating point
-  ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **Convergence of long BSIM4 chains** (M): BSIM4 limits V<sub>GS</sub>
+  and V<sub>DS</sub> between iterations by the function that level 1 uses
+  (`core::limit_fet_steps`). Newton's iteration alone now finds the operating
+  point of 480 chains of 18 to 30 inverters, of which 142 had none.
+- [ ] **The same limits for level 3** (S), whose inverter chains need Gmin or
+  source stepping ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
   today differences of the terminal charges over 1e-6 V
   (`BSIM4Core::intrinsic_charges`).

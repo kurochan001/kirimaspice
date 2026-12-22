@@ -54,6 +54,11 @@
   moved the current by up to 1e-5 of its value and made it jump there. At
   the bias points compared, the current now agrees with ngspice-47 to about
   ten digits.
+- Operating points of BSIM4 circuits are found more reliably. Between
+  iterations BSIM4 now limits its gate and drain voltages, as SPICE does. A
+  chain of 30 inverters, which could end without an operating point, is now
+  solved in 6 to 10 iterations. `.OPTIONS VOLTAGE_LIMITING=0` turns this off
+  too.
 
 ## v0.0.1 — 2026-12-20
 

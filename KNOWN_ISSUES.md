@@ -389,16 +389,13 @@ says otherwise.
   bias raise it, and the current falls by six decades as VG rises past
   it: 1.90e-4 A at VG = 0.4999 V, 4.1e-11 A at 0.5001 V (run on
   2026-11-21 at `21bb991`; the body-bias terms read in the code).
-- **The operating point of a long chain of BSIM4 inverters may fail.** From
-  zero, Newton's iteration alone does not solve such a chain, and the aids
-  that follow it do not always either. Of 40 chains with supplies from 0.9
-  to 1.68 V, all of 10 and of 20 inverters needed an aid and were solved,
-  and 6 of 30 inverters had no operating point; ngspice-47 solved all of
-  them without an aid, and with level 1 MOSFETs this program does too (run
-  on 2026-12-23). BSIM4's stamps do not limit how far V<sub>GS</sub> and
-  V<sub>DS</sub> move in one iteration, as those of level 1 do (read in the
-  code); that this is the cause is not confirmed. To check, limit them and
-  run the chains again.
+- **Level 3 MOSFETs need a convergence aid where level 1 and BSIM4 do not.**
+  Level 3 does not limit how far V<sub>GS</sub> and V<sub>DS</sub> move in one
+  iteration. Of 10 chains with supplies from 1 to 1.9 V, all of 10 and of 30
+  level 3 inverters needed Gmin or source stepping for their operating point,
+  and all were solved (run on 2026-12-23). That the missing limit is the
+  cause, as it was for BSIM4, is not confirmed. To check, use
+  `core::limit_fet_steps` in level 3 and run the chains again.
 - **BSIM4 model switches have limited coverage.** `CAPMOD=0/1/2` use
   terminal charges. `MOBMOD=0/1/2/5` are implemented. Other mobility
   selectors, including 3, 4 and 6, give a warning and use mode 0.

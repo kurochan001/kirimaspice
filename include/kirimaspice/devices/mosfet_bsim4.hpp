@@ -146,10 +146,23 @@ public:
     /// Back to the state before any transient: no voltage or current history
     void reset_state() override;
     Checkpoint checkpoint() override {
-        return checkpoint_fields(history_, saved_history_, cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_);
+        return checkpoint_fields(history_, saved_history_, cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_,
+                                 last_evaluation_, saved_last_evaluation_, limited_in_last_stamp_);
     }
-    void save_state() override { saved_history_ = history_; }
-    void restore_state() override { history_ = saved_history_; cap_dt_ = 0.0; }
+    void save_state() override {
+        saved_history_ = history_;
+        saved_last_evaluation_ = last_evaluation_;
+    }
+    void restore_state() override {
+        history_ = saved_history_;
+        last_evaluation_ = saved_last_evaluation_;
+        cap_dt_ = 0.0;
+    }
+
+    /// Limiting of VGS and VDS between Newton iterations
+    /// (core::limit_fet_steps), as SPICE's BSIM4 does; on by default
+    void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
+    bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
 
     // Physical LTE estimation
     Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
@@ -222,6 +235,19 @@ private:
         BSIM4Terminals intrinsic_i{};
     };
     History history_, saved_history_;
+
+    // The last evaluation of the channel in a Newton iteration, from which
+    // the next one's step is limited: none in a new device, whose first
+    // evaluation is at the iterate itself. The voltages have the signs of an
+    // N channel.
+    struct Evaluation {
+        core::FetVoltages voltages;
+        Real vth = 0.0;
+    };
+    mutable std::optional<Evaluation> last_evaluation_;
+    std::optional<Evaluation> saved_last_evaluation_;
+    mutable bool limited_in_last_stamp_ = false;
+    bool enable_voltage_limiting_ = true;
 
     mutable Real cap_dt_ = 0.0;
     mutable IntegrationMethod cap_method_ = IntegrationMethod::BACKWARD_EULER;

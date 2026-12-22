@@ -431,9 +431,12 @@ ground fails with them as without them.
   how far a junction voltage moves from one iteration to the next
   (`core::limit_junction_step`, as SPICE does), the IGBT limits its V<sub>CE</sub>
   by SPICE3's rule for a FET's V<sub>DS</sub> (`core::limit_fet_drain_step`),
-  and the level-1 MOSFET and the MESFET limit V<sub>GS</sub> by SPICE3's rule
-  for a FET's gate (`core::limit_fet_gate_step`, V<sub>GD</sub> in reverse
-  mode) and V<sub>DS</sub> by the drain rule; an iterate that a limited stamp produced is not accepted as
+  and the level-1 MOSFET, BSIM4 and the MESFET limit V<sub>GS</sub> by SPICE3's
+  rule for a FET's gate (`core::limit_fet_gate_step`) and V<sub>DS</sub> by the
+  drain rule. The two MOSFETs share `core::limit_fet_steps`, which limits
+  V<sub>GD</sub> in place of V<sub>GS</sub> in reverse mode. BSIM4 limits only
+  its channel, not its junctions, and does not limit the first evaluation of a
+  new device. An iterate that a limited stamp produced is not accepted as
   converged (`any_device_limited`). The voltages they limit from are part
   of the state that `reset_state`, `save_state` and `restore_state`
   handle.

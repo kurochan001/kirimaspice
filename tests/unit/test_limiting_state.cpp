@@ -11,6 +11,9 @@
 // limiting; a new one limits the step from 0 V to it. After reset_state, and
 // after save_state, the iteration and restore_state, the device must stamp
 // that point as a new one does.
+//
+// BSIM4 keeps its last evaluation in the same way, but a new device has
+// none, and its first evaluation is not limited.
 
 #include <gtest/gtest.h>
 
@@ -20,6 +23,7 @@
 #include <vector>
 
 #include "kirimaspice/devices/mesfet.hpp"
+#include "kirimaspice/devices/mosfet_bsim4.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"
 
 using namespace kirimaspice;
@@ -88,4 +92,32 @@ TEST(LimitingState, MesfetResetsAndRestoresTheLastEvaluation) {
             1, "Z1", 1, 2, 0, devices::MESFETModel::CURTICE, 0.1, devices::MESFET_N::default_vto,
             0.05, 2.0, 0.3, 3.0, 1e-12, 0.5e-12, 0.1e-12);
     });
+}
+
+TEST(LimitingState, Bsim4ResetsAndRestoresTheLastEvaluation) {
+    const auto make = [] {
+        devices::BSIM4Params params;
+        return std::make_unique<devices::MOSFET_BSIM4_N>(0, "M1", 1, 2, NODE_GND, NODE_GND, params);
+    };
+    const Stamp first = stamp(*make(), 10.0);
+    const auto stepped = make();
+    stamp(*stepped, 0.0);
+    const Stamp from_zero = stamp(*stepped, 10.0);
+    ASSERT_FALSE(from_zero == first) << "the case must limit the step";
+
+    const auto reset = make();
+    stamp(*reset, 0.0);
+    reset->reset_state();
+    EXPECT_TRUE(stamp(*reset, 10.0) == first) << "reset_state";
+
+    const auto restored = make();
+    stamp(*restored, 0.0);
+    restored->save_state();
+    const auto checkpoint = restored->checkpoint();
+    iterate_at(*restored, 10.0);
+    restored->restore_state();
+    EXPECT_TRUE(stamp(*restored, 10.0) == from_zero) << "save_state, restore_state";
+    iterate_at(*restored, 10.0);
+    checkpoint();
+    EXPECT_TRUE(stamp(*restored, 10.0) == from_zero) << "checkpoint";
 }

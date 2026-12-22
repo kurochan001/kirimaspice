@@ -255,7 +255,7 @@ F(v)=g(v-V_s)+G_C(v-v_n)+i_D(v).
 制限は前回の反復値に依存するので、提案と前回の値が等しい収束解では何も変えません。
 素子が電圧を制限した反復は、収束したとは見なしません。
 ダイオードとバイポーラトランジスタの接合、JFET のゲート接合、レベル 1 MOS のバルク接合にこの規則を使います。
-レベル1のMOSFETとMESFETはゲートとドレインの電圧を別の規則で制限し、IGBTはコレクタ・エミッタ間の電圧をドレインの規則で制限します。そのほかのMOSFETのモデルは何も制限しません（[設計](ARCHITECTURE.ja.md#dc-解析)）。
+レベル1のMOSFET、BSIM4、MESFETはゲートとドレインの電圧を別の規則で制限し、IGBTはコレクタ・エミッタ間の電圧をドレインの規則で制限します。そのほかのMOSFETのモデルは何も制限しません（[設計](ARCHITECTURE.ja.md#dc-解析)）。
 `.OPTIONS VOLTAGE_LIMITING=0` で、すべての素子の制限を止められます。
 [制限の規則](../include/kirimaspice/core/device_utils.hpp)
 
