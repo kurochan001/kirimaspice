@@ -117,10 +117,12 @@ void MOSFET_Level3<P>::set_temperature(Real temp_kelvin) {
 // takes VSG, VSD and VSB and TYPE VTO.
 
 template<Polarity P>
-void MOSFET_Level3<P>::body_potential(Real vbs, Real& sqphbs, Real& phibs) const {
+template<typename T>
+void MOSFET_Level3<P>::body_potential(const T& vbs, T& sqphbs, T& phibs) const {
+    using std::sqrt;
     if (vbs <= 0.0) {
         phibs = phi_ - vbs;
-        sqphbs = std::sqrt(phibs);
+        sqphbs = sqrt(phibs);
     } else {
         // forward bias: sqrt(PHI) / (1 + VBS / (2 PHI)), which keeps PHI - VBS positive
         sqphbs = std::sqrt(phi_) / (1.0 + vbs / (phi_ + phi_));
@@ -129,72 +131,79 @@ void MOSFET_Level3<P>::body_potential(Real vbs, Real& sqphbs, Real& phibs) const
 }
 
 template<Polarity P>
-Real MOSFET_Level3<P>::short_channel_factor(Real sqphbs) const {
+template<typename T>
+T MOSFET_Level3<P>::short_channel_factor(const T& sqphbs) const {
+    using std::sqrt;
     // Fs = 1 - XJ / Leff ((LD + Wc) / XJ sqrt(1 - (Wp / (XJ + Wp))^2) - LD / XJ),
     // with Wp = Xd sqrt(PHI - VBS) and Wc / XJ a quadratic in Wp / XJ
     if (params_.xj <= 0.0 || xd_ <= 0.0) {
         return 1.0;
     }
-    const Real wponxj = xd_ * sqphbs / params_.xj;
+    const T wponxj = xd_ * sqphbs / params_.xj;
     const Real djonxj = params_.ld / params_.xj;
-    const Real wconxj = 0.0631353 + 0.8013292 * wponxj - 0.01110777 * wponxj * wponxj;
-    const Real argc = wponxj / (1.0 + wponxj);
+    const T wconxj = 0.0631353 + 0.8013292 * wponxj - 0.01110777 * wponxj * wponxj;
+    const T argc = wponxj / (1.0 + wponxj);
     return 1.0 - params_.xj / params_.get_leff() *
-                     ((wconxj + djonxj) * std::sqrt(1.0 - argc * argc) - djonxj);
+                     ((wconxj + djonxj) * sqrt(1.0 - argc * argc) - djonxj);
 }
 
 template<Polarity P>
-typename MOSFET_Level3<P>::Point MOSFET_Level3<P>::evaluate_forward(Real vgs, Real vds,
-                                                                     Real vbs) const {
-    Point out;
+template<typename T>
+typename MOSFET_Level3<P>::template PointOf<T> MOSFET_Level3<P>::evaluate_forward(const T& vgs, const T& vds,
+                                                                                  const T& vbs) const {
+    using std::exp;
+    using std::max;
+    using std::min;
+    using std::sqrt;
+    PointOf<T> out;
     const Real leff = params_.get_leff();
     const Real weff = params_.get_weff();
     const Real vt = k_boltzmann * temperature_ / q_electron;
 
     // Threshold: Vbi - SIGMA VDS + GAMMA Fs sqrt(PHI - VBS) + Fn (PHI - VBS)
-    Real sqphbs = 0.0, phibs = 0.0;
+    T sqphbs = 0.0, phibs = 0.0;
     body_potential(vbs, sqphbs, phibs);
-    const Real gammas = gamma_ * short_channel_factor(sqphbs);
+    const T gammas = gamma_ * short_channel_factor(sqphbs);
     const Real fnarrow = narrow_factor_ / weff;
-    const Real fbody = 0.25 * gammas / sqphbs + fnarrow;  // Fb
+    const T fbody = 0.25 * gammas / sqphbs + fnarrow;  // Fb
     out.vth = vbi_ - sigma_ * vds + gammas * sqphbs + fnarrow * phibs;
 
     // Weak inversion (NFS > 0): below von = Vth + n Vt the current falls as
     // exp((VGS - von) / (n Vt)), n = 1 + q NFS / Cox + Cd / Cox
-    Real vgsx = vgs;
-    Real xn = 1.0;
+    T vgsx = vgs;
+    T xn = 1.0;
     out.von = out.vth;
     if (params_.nfs > 0.0) {
         xn = 1.0 + q_electron * params_.nfs * 1e4 / cox_ +
              (gammas * sqphbs + fnarrow * phibs) / (phibs + phibs);
         out.von = out.vth + vt * xn;
-        vgsx = std::max(vgs, out.von);
+        vgsx = max(vgs, out.von);
     } else if (vgs <= out.vth) {
         return out;
     }
 
     // Mobility THETA degrades, and the saturation voltage, with VMAX
-    const Real vov = vgsx - out.vth;
-    const Real fgate = 1.0 / (1.0 + params_.theta * vov);
-    const Real us = mobility_ * fgate;
-    const Real vsat = vov / (1.0 + fbody);
-    Real vdsc = 0.0;
+    const T vov = vgsx - out.vth;
+    const T fgate = 1.0 / (1.0 + params_.theta * vov);
+    const T us = mobility_ * fgate;
+    const T vsat = vov / (1.0 + fbody);
+    T vdsc = 0.0;
     if (params_.vmax > 0.0) {
         vdsc = leff * params_.vmax / us;
-        out.vdsat = vsat + vdsc - std::sqrt(vsat * vsat + vdsc * vdsc);
+        out.vdsat = vsat + vdsc - sqrt(vsat * vsat + vdsc * vdsc);
     } else {
         out.vdsat = vsat;
     }
 
     const bool modulates_length = params_.kappa > 0.0 && xd_ > 0.0;
-    out.beyond_vdsat = modulates_length ? vds - out.vdsat : 0.0;
+    out.beyond_vdsat = modulates_length ? vds - out.vdsat : T(0.0);
 
     // Current at min(VDS, Vdsat): beta (Vov - (1 + Fb) VDS / 2) VDS, divided
     // by 1 + VDS / Vdsc with VMAX
-    const Real vdsx = std::min(vds, out.vdsat);
-    const Real fdrain = (params_.vmax > 0.0) ? 1.0 / (1.0 + vdsx / vdsc) : 1.0;
-    const Real beta = beta_ * fgate;
-    Real ids = beta * fdrain * (vov - 0.5 * (1.0 + fbody) * vdsx) * vdsx;
+    const T vdsx = min(vds, out.vdsat);
+    const T fdrain = (params_.vmax > 0.0) ? 1.0 / (1.0 + vdsx / vdsc) : T(1.0);
+    const T beta = beta_ * fgate;
+    T ids = beta * fdrain * (vov - 0.5 * (1.0 + fbody) * vdsx) * vdsx;
 
     // Channel-length modulation above Vdsat: Ids / (1 - dL / Leff), with
     // dL = Xd sqrt(KAPPA (VDS - Vdsat)), or with VMAX
@@ -203,23 +212,23 @@ typename MOSFET_Level3<P>::Point MOSFET_Level3<P>::evaluate_forward(Real vgs, Re
     // Leff - Leff^2 / (4 dL)
     if (modulates_length && vds > out.vdsat) {
         const Real alpha = xd_ * xd_;
-        Real delxl = 0.0;
+        T delxl = 0.0;
         if (params_.vmax > 0.0) {
-            const Real gdsat = std::max(ids * (1.0 - fdrain) / vdsc, 1e-12);
-            const Real emax = ids / (leff * gdsat);
-            const Real a = 0.5 * emax * alpha;
-            delxl = std::sqrt(a * a + params_.kappa * alpha * (vds - out.vdsat)) - a;
+            const T gdsat = max(ids * (1.0 - fdrain) / vdsc, T(1e-12));
+            const T emax = ids / (leff * gdsat);
+            const T a = 0.5 * emax * alpha;
+            delxl = sqrt(a * a + params_.kappa * alpha * (vds - out.vdsat)) - a;
         } else {
-            delxl = std::sqrt(params_.kappa * (vds - out.vdsat) * alpha);
+            delxl = sqrt(params_.kappa * (vds - out.vdsat) * alpha);
         }
         if (delxl > 0.5 * leff) {
             delxl = leff - leff * leff / (4.0 * delxl);
         }
-        ids /= (1.0 - delxl / leff);
+        ids = ids / (1.0 - delxl / leff);
     }
 
     if (params_.nfs > 0.0 && vgs < out.von) {
-        ids *= std::exp((vgs - out.von) / (vt * xn));
+        ids *= exp((vgs - out.von) / (vt * xn));
     }
     out.ids = ids;
     return out;
@@ -246,10 +255,11 @@ typename MOSFET_Level3<P>::Region MOSFET_Level3<P>::get_region(Real v_gs_eff, Re
 }
 
 template<Polarity P>
-typename MOSFET_Level3<P>::Point MOSFET_Level3<P>::evaluate_channel(Real v_gs_eff, Real v_ds_eff,
-                                                                    Real v_bs_eff) const {
+template<typename T>
+typename MOSFET_Level3<P>::template PointOf<T> MOSFET_Level3<P>::evaluate_channel(const T& v_gs_eff, const T& v_ds_eff,
+                                                                                  const T& v_bs_eff) const {
     // For VDS < 0 drain and source swap roles: the device sees VGD, VSD and VBD
-    Point point = (v_ds_eff >= 0.0)
+    PointOf<T> point = (v_ds_eff >= 0.0)
         ? evaluate_forward(v_gs_eff, v_ds_eff, v_bs_eff)
         : evaluate_forward(v_gs_eff - v_ds_eff, -v_ds_eff, v_bs_eff - v_ds_eff);
     point.ids *= (v_ds_eff >= 0.0) ? params_.copies : -params_.copies;
@@ -261,27 +271,26 @@ Real MOSFET_Level3<P>::get_drain_current(Real v_gs_eff, Real v_ds_eff, Real v_bs
     return evaluate_channel(v_gs_eff, v_ds_eff, v_bs_eff).ids;
 }
 
-// gm, gds and gmb are central differences of get_drain_current
+template<Polarity P>
+typename MOSFET_Level3<P>::Linearization MOSFET_Level3<P>::linearize(Real v_gs_eff, Real v_ds_eff,
+                                                                     Real v_bs_eff) const {
+    using Dual = core::Dual<3>;
+    return evaluate_channel(Dual::variable(v_gs_eff, 0), Dual::variable(v_ds_eff, 1), Dual::variable(v_bs_eff, 2));
+}
 
 template<Polarity P>
 Real MOSFET_Level3<P>::get_transconductance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
-    constexpr Real h = 1e-6;
-    return (get_drain_current(v_gs_eff + h, v_ds_eff, v_bs_eff) -
-            get_drain_current(v_gs_eff - h, v_ds_eff, v_bs_eff)) / (2.0 * h);
+    return linearize(v_gs_eff, v_ds_eff, v_bs_eff).ids.slope[0];
 }
 
 template<Polarity P>
 Real MOSFET_Level3<P>::get_output_conductance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
-    constexpr Real h = 1e-6;
-    return (get_drain_current(v_gs_eff, v_ds_eff + h, v_bs_eff) -
-            get_drain_current(v_gs_eff, v_ds_eff - h, v_bs_eff)) / (2.0 * h);
+    return linearize(v_gs_eff, v_ds_eff, v_bs_eff).ids.slope[1];
 }
 
 template<Polarity P>
 Real MOSFET_Level3<P>::get_bulk_transconductance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
-    constexpr Real h = 1e-6;
-    return (get_drain_current(v_gs_eff, v_ds_eff, v_bs_eff + h) -
-            get_drain_current(v_gs_eff, v_ds_eff, v_bs_eff - h)) / (2.0 * h);
+    return linearize(v_gs_eff, v_ds_eff, v_bs_eff).ids.slope[2];
 }
 
 template<Polarity P>
@@ -332,31 +341,30 @@ void MOSFET_Level3<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& nod
                                    : junctions_.evaluated_voltage(0) + at.vds;
     }
 
-    Point point = evaluate_channel(v_gs_eff, v_ds_eff, v_bs_eff);
+    Linearization point = linearize(v_gs_eff, v_ds_eff, v_bs_eff);
     const bool reverse = v_ds_eff < 0.0;
     if (enable_voltage_limiting_ && last_evaluation_ && reverse == (last_evaluation_->voltages.vds < 0.0)) {
-        const Real limited = limit_saturation_step(point.beyond_vdsat, last_evaluation_->beyond_vdsat);
-        if (limited != point.beyond_vdsat) {
+        const Real beyond = point.beyond_vdsat.value;
+        const Real limited = limit_saturation_step(beyond, last_evaluation_->beyond_vdsat);
+        if (limited != beyond) {
             // VDS moves; in reverse mode the gate and the bulk keep their
             // voltages to the drain
-            const Real shift = reverse ? point.beyond_vdsat - limited : limited - point.beyond_vdsat;
+            const Real shift = reverse ? beyond - limited : limited - beyond;
             v_ds_eff += shift;
             if (reverse) {
                 v_gs_eff += shift;
                 v_bs_eff += shift;
             }
-            point = evaluate_channel(v_gs_eff, v_ds_eff, v_bs_eff);
+            point = linearize(v_gs_eff, v_ds_eff, v_bs_eff);
             limited_in_last_stamp_ = true;
         }
     }
     last_evaluation_.reset();
-    if (std::isfinite(point.von)) {
-        last_evaluation_ = Evaluation{{{v_gs_eff, v_ds_eff}, point.von}, point.beyond_vdsat};
+    if (std::isfinite(point.von.value)) {
+        last_evaluation_ = Evaluation{{{v_gs_eff, v_ds_eff}, point.von.value}, point.beyond_vdsat.value};
     }
-    const Real ids = point.ids;
-    const Real gm = get_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
-    const Real gds = get_output_conductance(v_gs_eff, v_ds_eff, v_bs_eff);
-    const Real gmb = get_bulk_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
+    const Real ids = point.ids.value;
+    const auto [gm, gds, gmb] = point.ids.slope;
 
     // Ids flows from drain to source for N and from source to drain for P
     constexpr Real sign = (P == Polarity::N) ? 1.0 : -1.0;

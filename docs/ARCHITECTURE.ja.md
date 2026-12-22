@@ -265,7 +265,8 @@ MESFET、SCR、VDMOS は、それぞれ自分の極性の列挙型（`GaNPolarit
 `BJT::evaluate` から取り、容量は接合の電荷から求めます。JFET（`J`、`NJF` と `PJF` のカード）は、ゲートの
 接合の容量を、キャパシタと同じく `device_utils::CapacitorHistory` で積分します。
 
-BSIM4 のチャネルの式（`BSIM4Core`）は、数値の型についてのテンプレートです。`Real` ではノイズの計算に使う電流を求めます。
+BSIM4 のチャネルの式（`BSIM4Core`）とレベル 3 のチャネルの式（`MOSFET_Level3::evaluate_forward`）は、
+数値の型についてのテンプレートです。`Real` では、BSIM4 のノイズの計算に使う電流などの値を求めます。
 導関数を一緒に持つ値 `core::Dual`（`core/dual.hpp`）では、1 回の評価でドレイン電流と g<sub>m</sub>、g<sub>ds</sub>、
 g<sub>mb</sub> を求めます。式を変えると、導関数も一緒に変わります。
 

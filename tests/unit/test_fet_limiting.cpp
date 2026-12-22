@@ -281,26 +281,30 @@ TEST(FetLimiting, Level3ChannelTakesTheLimitedBulkVoltage) {
 // dL = Xd sqrt(KAPPA (VDS - Vdsat)), whose slope is infinite at Vdsat. A
 // current source of Idsat / (1 - r) holds the drain at
 //     VDS = Vdsat + (r Leff / Xd)^2 / KAPPA,
-// here 15 uV above Vdsat for r = 0.001, where the tangent from a higher VDS
-// leads below Vdsat and back.
+// where the tangent from a higher VDS leads below Vdsat and back: 15 uV above
+// Vdsat for r = 0.001, and 0.1 uV for r = 8e-5, which needs the slope of the
+// current itself and not a difference across Vdsat.
 TEST(FetLimiting, Level3DrainSettlesJustAboveSaturation) {
-    constexpr Real kVov = 1.5, kGamma = 0.5, kPhi = 0.7, kKappa = 0.5, kLength = 1e-6, kRatio = 0.001;
+    constexpr Real kVov = 1.5, kGamma = 0.5, kPhi = 0.7, kKappa = 0.5, kLength = 1e-6;
     constexpr Real kBeta = 1e-4 * 10.0;  // KP W / L
     const Real body = 1.0 + 0.25 * kGamma / std::sqrt(kPhi);  // 1 + Fb
     const Real vdsat = kVov / body;
     const Real idsat = 0.5 * kBeta * kVov * kVov / body;
     const Real xd = std::sqrt(2.0 * 1.03594e-10 / (1.602176634e-19 * 1e22));  // NSUB = 1e16 cm^-3
-    const Real expected = vdsat + std::pow(kRatio * kLength / xd, 2) / kKappa;
-    const std::string current = std::to_string(1e6 * idsat / (1.0 - kRatio)) + "u";
 
     const std::string card = " LEVEL=3 KP=1e-4 TOX=20n GAMMA=0.5 PHI=0.7 KAPPA=0.5 NSUB=1e16 VTO=";
     const std::string end = "\n.options reltol=1e-9 vntol=1e-9 abstol=1e-15\n.op\n.end\n";
     const std::string nmos = "\nVg g 0 2.5\n.model N NMOS" + card + "1" + end;
     const std::string pmos = "\nVg g 0 -2.5\n.model P PMOS" + card + "-1" + end;
-    EXPECT_NEAR(newton_alone("n\nI1 0 d " + current + "\nM1 d g 0 0 N W=10u L=1u" + nmos).at("d"), expected, 1e-7);
-    EXPECT_NEAR(newton_alone("p\nI1 d 0 " + current + "\nM1 d g 0 0 P W=10u L=1u" + pmos).at("d"), -expected, 1e-7);
-    // drain and source exchanged: reverse mode
-    EXPECT_NEAR(newton_alone("r\nI1 0 d " + current + "\nM1 0 g d 0 N W=10u L=1u" + nmos).at("d"), expected, 1e-7);
+    for (const Real ratio : {0.001, 8e-5}) {
+        SCOPED_TRACE(ratio);
+        const Real expected = vdsat + std::pow(ratio * kLength / xd, 2) / kKappa;
+        const std::string current = std::to_string(1e6 * idsat / (1.0 - ratio)) + "u";
+        EXPECT_NEAR(newton_alone("n\nI1 0 d " + current + "\nM1 d g 0 0 N W=10u L=1u" + nmos).at("d"), expected, 2e-9);
+        EXPECT_NEAR(newton_alone("p\nI1 d 0 " + current + "\nM1 d g 0 0 P W=10u L=1u" + pmos).at("d"), -expected, 2e-9);
+        // drain and source exchanged: reverse mode
+        EXPECT_NEAR(newton_alone("r\nI1 0 d " + current + "\nM1 0 g d 0 N W=10u L=1u" + nmos).at("d"), expected, 2e-9);
+    }
 }
 
 // A step from 0.2 V above Vdsat to 0.1 V below it is evaluated in the middle,

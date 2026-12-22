@@ -63,7 +63,8 @@
   iterations in the same way, so that long chains of them have an operating
   point too. They also limit a step out of saturation, so that a drain can
   settle just above V<sub>DSAT</sub>; some DC sweeps of inverters at 5 V and
-  above failed there.
+  above failed there. Their conductances come from the equations of the
+  current itself, not from differences.
 
 ## v0.0.1 — 2026-12-20
 

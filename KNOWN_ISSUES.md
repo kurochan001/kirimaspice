@@ -441,7 +441,7 @@ says otherwise.
   or level 3 MOSFETs.** In saturation Meyer's gate-drain capacitance is 0, so
   the output of an inverter without a load, overlap capacitances or junction
   capacitances has none, and a smaller time step does not hold its voltage.
-  Of 30 runs of a chain of six inverters with steps from 1 to 20 ps, 14 ended
+  Of 30 runs of a chain of six inverters with steps from 1 to 20 ps, 15 ended
   at the iteration limit, where ngspice-47 finished the one it was given.
   With 1 fF at the last output, with `CGSO` and `CGDO`, or with `CJ`, `AD`
   and `AS`, all 90 finished (run 2026-12-23).

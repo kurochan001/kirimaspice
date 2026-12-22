@@ -7,6 +7,7 @@
 
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/core/dual.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 #include "kirimaspice/devices/mosfet_junctions.hpp"
@@ -117,8 +118,8 @@ public:
         Real vd, vg, vs, vb, vgs, vds, vbs;
         terminal_voltages(bias, vd, vg, vs, vb);
         compute_effective_voltages(vd, vg, vs, vb, vgs, vds, vbs);
-        stamp_channel(matrix, get_transconductance(vgs, vds, vbs),
-                      get_output_conductance(vgs, vds, vbs), get_bulk_transconductance(vgs, vds, vbs));
+        const auto [gm, gds, gmb] = linearize(vgs, vds, vbs).ids.slope;
+        stamp_channel(matrix, gm, gds, gmb);
         for (const auto& [terminal, cap] : overlaps()) {
             if (cap > 0.0) stamp_c(gate(), terminal, cap);
         }
@@ -262,25 +263,38 @@ private:
     /// KP, or UO Cox when the card gives no KP [A/V^2]
     Real process_transconductance() const;
 
-    /// The SPICE level 3 equations at VDS >= 0
-    struct Point {
-        Real ids = 0.0;    ///< drain current [A]
-        Real vth = 0.0;    ///< threshold [V]
-        Real von = 0.0;    ///< onset of strong inversion (Vth without NFS) [V]
-        Real vdsat = 0.0;  ///< saturation voltage [V]
-        Real beyond_vdsat = 0.0;  ///< VDS - Vdsat where KAPPA modulates the length, else 0 [V]
+    /// The channel at one bias. The equations are written once for a scalar
+    /// type T: Real gives the values, core::Dual the derivatives as well.
+    template<typename T>
+    struct PointOf {
+        T ids = 0.0;    ///< drain current [A]
+        T vth = 0.0;    ///< threshold [V]
+        T von = 0.0;    ///< onset of strong inversion (Vth without NFS) [V]
+        T vdsat = 0.0;  ///< saturation voltage [V]
+        T beyond_vdsat = 0.0;  ///< VDS - Vdsat where KAPPA modulates the length, else 0 [V]
     };
-    Point evaluate_forward(Real vgs, Real vds, Real vbs) const;
+    using Point = PointOf<Real>;
+    using Linearization = PointOf<core::Dual<3>>;  ///< derivatives in VGS, VDS and VBS
+
+    /// The SPICE level 3 equations at VDS >= 0
+    template<typename T>
+    PointOf<T> evaluate_forward(const T& vgs, const T& vds, const T& vbs) const;
 
     /// All copies of the device at either sign of VDS. In reverse mode drain
     /// and source swap roles, and vth, von and vdsat are those of that bias.
-    Point evaluate_channel(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const;
+    template<typename T>
+    PointOf<T> evaluate_channel(const T& v_gs_eff, const T& v_ds_eff, const T& v_bs_eff) const;
+
+    /// evaluate_channel with gm, gds and gmb as the slopes of the current
+    Linearization linearize(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const;
 
     /// sqrt(PHI - VBS) and PHI - VBS, continued smoothly for VBS > 0
-    void body_potential(Real vbs, Real& sqphbs, Real& phibs) const;
+    template<typename T>
+    void body_potential(const T& vbs, T& sqphbs, T& phibs) const;
 
     /// The short-channel factor Fs of the depletion charge (1 without XJ)
-    Real short_channel_factor(Real sqphbs) const;
+    template<typename T>
+    T short_channel_factor(const T& sqphbs) const;
 
     std::vector<NodeId> nodes_;  ///< [Drain, Gate, Source, Bulk]
     MOSFETLevel3Params params_;  ///< Model parameters

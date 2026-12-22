@@ -5,7 +5,13 @@
 #include <gtest/gtest.h>
 #include "kirimaspice/devices/mosfet_level3.hpp"  // Unified template
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace kirimaspice;
 using namespace kirimaspice::devices;
@@ -407,4 +413,85 @@ TEST(MOSFET_Level3_Symmetry, NChannelVsPChannel_SameMagnitude) {
 
     // Currents should be approximately equal in magnitude
     EXPECT_NEAR(ids_n, ids_p, ids_n * 0.05);  // Within 5%
+}
+
+//==============================================================================
+// Conductances: the derivatives of the drain current
+//==============================================================================
+
+// The expected values are differences of the current itself at two steps,
+// extrapolated to a step of zero, for each mechanism of the current, from
+// weak to strong inversion, in the linear and the saturation region, in
+// forward and reverse mode.
+TEST(MOSFET_Level3, ConductancesAreThoseOfTheCurrent) {
+    using Change = std::function<void(MOSFETLevel3Params&)>;
+    const std::vector<std::pair<std::string, Change>> cards = {
+        {"plain", [](auto& p) { p.vmax = 0.0; }},
+        {"KAPPA", [](auto& p) { p.vmax = 0.0; p.kappa = 0.5; }},
+        {"KAPPA beyond half the channel", [](auto& p) { p.vmax = 0.0; p.kappa = 8.0; p.nsub = 1e16; }},
+        {"VMAX", [](auto&) {}},
+        {"VMAX and KAPPA", [](auto& p) { p.kappa = 0.5; }},
+        {"NFS", [](auto& p) { p.nfs = 3e11; p.kappa = 0.2; }},
+        {"XJ, ETA and DELTA", [](auto& p) { p.xj = 0.3e-6; p.eta = 0.5; p.delta = 1.0; p.kappa = 0.2; }},
+    };
+    const auto check = [](const auto& device) {
+        for (const Real vgs : {0.62, 1.1, 2.3}) {
+            for (const Real vds : {0.05, 0.4, 2.5, -0.05, -1.7}) {
+                for (const Real vbs : {0.1, -0.2, -1.4}) {
+                    const std::array<Real, 3> v = {vgs, vds, vbs};
+                    SCOPED_TRACE("vgs=" + std::to_string(vgs) + " vds=" + std::to_string(vds) + " vbs=" + std::to_string(vbs));
+                    const std::array<Real, 3> got = {device.get_transconductance(v[0], v[1], v[2]),
+                                                     device.get_output_conductance(v[0], v[1], v[2]),
+                                                     device.get_bulk_transconductance(v[0], v[1], v[2])};
+                    std::array<Real, 3> expected{};
+                    for (std::size_t i = 0; i < 3; ++i) {
+                        const auto central = [&](Real h) {
+                            auto up = v, down = v;
+                            up[i] += h;
+                            down[i] -= h;
+                            return (device.get_drain_current(up[0], up[1], up[2]) -
+                                    device.get_drain_current(down[0], down[1], down[2])) / (up[i] - down[i]);
+                        };
+                        expected[i] = (4.0 * central(1e-4) - central(2e-4)) / 3.0;
+                    }
+                    const Real largest = std::max({std::abs(expected[0]), std::abs(expected[1]), std::abs(expected[2])});
+                    if (vgs > 2.0) EXPECT_GT(largest, 1e-5) << "the device must conduct";
+                    for (std::size_t i = 0; i < 3; ++i) {
+                        EXPECT_NEAR(got[i], expected[i], 1e-7 * largest) << "in V" << "gdb"[i] << "s";
+                    }
+                }
+            }
+        }
+    };
+    for (const auto& [name, change] : cards) {
+        SCOPED_TRACE(name);
+        auto params = create_standard_params();
+        change(params);
+        check(MOSFET_Level3_N(1, "M1", 1, 2, 3, 4, params));
+        params.vto = -params.vto;
+        check(MOSFET_Level3_P(1, "M1", 1, 2, 3, 4, params));
+    }
+}
+
+// With KAPPA the slope of the current jumps at Vdsat, from 0 below it to
+// infinity above. 0.1 uV away on either side, gds is that of the side:
+//     below: beta (1 + Fb) (Vdsat - VDS)
+//     above: Idsat / (1 - r)^2 Xd sqrt(KAPPA / x) / (2 Leff), r = Xd sqrt(KAPPA x) / Leff
+TEST(MOSFET_Level3, OutputConductanceOnEitherSideOfSaturation) {
+    auto params = create_standard_params();
+    params.vmax = 0.0;
+    params.theta = 0.0;
+    params.kappa = 0.5;
+    const MOSFET_Level3_N mosfet(1, "M1", 1, 2, 0, 0, params);
+    constexpr Real kVov = 1.5, kX = 1e-7;
+    const Real body = 1.0 + 0.25 * params.gamma / std::sqrt(params.phi);
+    const Real vdsat = kVov / body;
+    const Real beta = mosfet.transconductance_parameter();
+    const Real xd = std::sqrt(2.0 * 1.03594e-10 / (1.602176634e-19 * params.nsub * 1e6));
+    const Real r = xd * std::sqrt(params.kappa * kX) / params.get_leff();
+    const Real above = 0.5 * beta * kVov * kVov / body / ((1.0 - r) * (1.0 - r)) *
+                       xd * std::sqrt(params.kappa / kX) / (2.0 * params.get_leff());
+    const Real below = beta * body * kX;
+    EXPECT_NEAR(mosfet.get_output_conductance(params.vto + kVov, vdsat + kX, 0.0), above, 1e-6 * above);
+    EXPECT_NEAR(mosfet.get_output_conductance(params.vto + kVov, vdsat - kX, 0.0), below, 1e-6 * below);
 }

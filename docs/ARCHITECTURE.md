@@ -333,8 +333,10 @@ junction charges give the capacitances. The JFET (`J`, `NJF` and `PJF`
 cards) integrates its gate junctions' capacitances as capacitors are
 integrated, through `device_utils::CapacitorHistory`.
 
-The channel equations of BSIM4 (`BSIM4Core`) are templates of the scalar
-type. With `Real` they give the currents that the noise takes; with
+The channel equations of BSIM4 (`BSIM4Core`) and of level 3
+(`MOSFET_Level3::evaluate_forward`) are templates of the scalar
+type. With `Real` they give the values, such as the currents that BSIM4's
+noise takes; with
 `core::Dual` (`core/dual.hpp`), a value that carries its derivatives, one
 evaluation gives the drain current with g<sub>m</sub>, g<sub>ds</sub> and
 g<sub>mb</sub>. A change of an equation changes its derivatives with it.

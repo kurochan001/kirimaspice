@@ -205,6 +205,10 @@ commit.
   tangent sent the iteration back and forth across V<sub>DSAT</sub>. A step
   that leaves saturation is now evaluated at its middle where that is still
   in saturation. The five sweeps that failed, of 20, finish.
+- [x] **Analytic g<sub>m</sub>, g<sub>ds</sub> and g<sub>mb</sub> of level
+  3** (S), from one evaluation with `core::Dual`. Differences over 1e-6 V
+  are no slope closer than that to V<sub>DSAT</sub>, where 3 of 108 finer
+  sweeps still stopped; all finish.
 - [ ] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
   today differences of the terminal charges over 1e-6 V
   (`BSIM4Core::intrinsic_charges`).
