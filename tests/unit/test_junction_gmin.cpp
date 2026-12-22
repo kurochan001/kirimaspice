@@ -92,7 +92,10 @@ TEST_P(JunctionGmin, AcCarriesItAcrossEachJunction) {
 
 // Every junction is reverse biased. The GMIN of a bipolar transistor's
 // junctions adds GMIN (vbe + vbc) to the base current and -GMIN vbc to the
-// collector's, whatever its gains, Early voltage and knee current are.
+// collector's, whatever its gains, Early voltage and knee current are; that
+// of its substrate junction adds GMIN vc to the collector current of an NPN,
+// GMIN vb to the base current of a PNP, in DC and transient (ngspice-47,
+// run 2026-12-22, gives the same shares).
 INSTANTIATE_TEST_SUITE_P(
     Devices, JunctionGmin,
     testing::Values(
@@ -101,11 +104,11 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"NJF", "V1 g 0 -3 AC 1\nV2 d 0 2\nJ1 d g 0 JM\n.model JM NJF(VTO=-2)\n", 8.0, -5.0, -2.0},
         Case{"PJF", "V1 g 0 3 AC 1\nV2 d 0 -2\nJ1 d g 0 JM\n.model JM PJF(VTO=-2)\n", -8.0, 5.0, -2.0},
         Case{"NPN", "V1 b 0 -1 AC 1\nV2 c 0 0\nQ1 c b 0 QM\n.model QM NPN(BF=1 BR=1)\n", 2.0, -1.0, -2.0},
-        Case{"PNP", "V1 b 0 1 AC 1\nV2 c 0 0\nQ1 c b 0 QM\n.model QM PNP(BF=1 BR=1)\n", -2.0, 1.0, -2.0},
+        Case{"PNP", "V1 b 0 1 AC 1\nV2 c 0 0\nQ1 c b 0 QM\n.model QM PNP(BF=1 BR=1)\n", -3.0, 1.0, -2.0},
         Case{"NPNWithGains", "V1 b 0 -1 AC 1\nV2 c 0 2\nQ1 c b 0 QM\n"
-                             ".model QM NPN(BF=100 BR=2 VAF=10 IKF=1n ISE=1f)\n", 4.0, -3.0, -2.0},
+                             ".model QM NPN(BF=100 BR=2 VAF=10 IKF=1n ISE=1f)\n", 4.0, -5.0, -2.0},
         Case{"PNPWithGains", "V1 b 0 1 AC 1\nV2 c 0 -2\nQ1 c b 0 QM\n"
-                             ".model QM PNP(BF=100 BR=2 VAF=10 IKF=1n ISE=1f)\n", -4.0, 3.0, -2.0},
+                             ".model QM PNP(BF=100 BR=2 VAF=10 IKF=1n ISE=1f)\n", -5.0, 3.0, -2.0},
         Case{"BSIM4N", "V1 d 0 1 AC 1\nV2 b 0 -1\nM1 d 0 0 b MM W=1u L=0.1u M=3\n"
                        ".model MM NMOS(LEVEL=14)\n", -6.0, 9.0, -3.0},
         Case{"BSIM4P", "V1 d 0 -1 AC 1\nV2 b 0 1\nM1 d 0 0 b MM W=1u L=0.1u M=3\n"

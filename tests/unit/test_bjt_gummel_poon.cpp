@@ -37,11 +37,12 @@ struct Point {
 };
 
 // i(vc) and i(vb): the currents of VC and VB, the first two branches
-std::pair<Real, Real> source_currents(const std::string& type, Real vc, Real vb) {
+std::pair<Real, Real> source_currents(const std::string& type, Real vc, Real vb,
+                                      const std::string& more = "") {
     parser::NetlistParser parser;
     auto parsed = parser.parse_string("t\nVC c 0 " + std::to_string(vc) + "\nVB b 0 " +
                                       std::to_string(vb) + "\nQ1 c b 0 qm\n.model qm " + type +
-                                      " " + kCard + "\n.op\n.end\n");
+                                      " " + kCard + more + "\n.op\n.end\n");
     solvers::DCSolver solver(*parsed.circuit, parsed.config);
     DenseVector x;
     SolverStats stats;
@@ -64,8 +65,10 @@ TEST(BjtGummelPoon, CurrentsInEachRegionAsNgspice) {
         const auto [ic_n, ib_n] = source_currents("npn", p.vc, p.vb);
         EXPECT_NEAR(ic_n, p.ic, 2e-5 * std::abs(p.ic));
         EXPECT_NEAR(ib_n, p.ib, 2e-5 * std::abs(p.ib));
-        // The PNP device is the mirror: -VC, -VB give -i(vc), -i(vb)
-        const auto [ic_p, ib_p] = source_currents("pnp", -p.vc, -p.vb);
+        // The PNP device is the mirror: -VC, -VB give -i(vc), -i(vb). SUBS=1
+        // puts its substrate junction, whose GMIN goes to ground, at the
+        // collector, where the NPN device has it
+        const auto [ic_p, ib_p] = source_currents("pnp", -p.vc, -p.vb, " SUBS=1");
         EXPECT_NEAR(ic_p, -ic_n, 1e-12 * std::abs(ic_n));
         EXPECT_NEAR(ib_p, -ib_n, 1e-12 * std::abs(ib_n));
     }
@@ -78,11 +81,11 @@ const std::string kCapCard =
 
 // The capacitance at the base, fed through 1 kOhm from a source of DC value
 // vb and AC 1, the collector at vc: Im(1 / V(b)) / (omega R)
-Real base_capacitance(const std::string& type, Real vb, Real vc) {
+Real base_capacitance(const std::string& type, Real vb, Real vc, const std::string& more = "") {
     parser::NetlistParser parser;
     auto parsed = parser.parse_string(
         "t\nVIN in 0 DC " + std::to_string(vb) + " AC 1\nR1 in b 1k\nVC c 0 " + std::to_string(vc) +
-        "\nQ1 c b 0 qm\n.model qm " + type + " " + kCapCard + "\n.ac lin 1 1Meg 1Meg\n.end\n");
+        "\nQ1 c b 0 qm\n.model qm " + type + " " + kCapCard + more + "\n.ac lin 1 1Meg 1Meg\n.end\n");
     solvers::ACSolver solver(*parsed.circuit, parsed.config);
     const auto ac = solver.solve();
     EXPECT_EQ(ac.status, ConvergenceStatus::SUCCESS);
@@ -100,7 +103,9 @@ TEST(BjtGummelPoon, CapacitancesAsNgspice) {
     EXPECT_NEAR(base_capacitance("npn", -1.0, 2.0), 1.011614052098e-12, 1e-9 * 1.0116e-12);
     EXPECT_NEAR(base_capacitance("pnp", 1.0, -2.0), 1.011614052098e-12, 1e-9 * 1.0116e-12);
     EXPECT_NEAR(base_capacitance("npn", 0.65, 2.0), 5.075087811496e-12, 2e-5 * 5.075e-12);
-    EXPECT_NEAR(base_capacitance("pnp", -0.65, -2.0), base_capacitance("npn", 0.65, 2.0), 1e-20);
+    // SUBS=1 gives the PNP device the NPN device's substrate junction, whose
+    // GMIN would otherwise move the base's bias through the 1 kOhm
+    EXPECT_NEAR(base_capacitance("pnp", -0.65, -2.0, " SUBS=1"), base_capacitance("npn", 0.65, 2.0), 1e-20);
 }
 
 // A transient through the capacitances (trapezoidal rule): an inverter with a
@@ -147,7 +152,7 @@ TEST(BjtGummelPoon, MirroredTransientAcrossIntegrationMethods) {
             auto parsed = parser.parse_string(
                 "inverter\nVCC vcc 0 " + supply + "\nVIN in 0 PULSE(0 " + pulse +
                 " 10n 1n 1n 40n 100n)\nRB in b 10k\nRC vcc c 1k\nQ1 c b 0 qm\n.model qm " +
-                (pnp ? "pnp " : "npn ") + kCapCard + "\n.options method=" + method + "\n.end\n");
+                (pnp ? "pnp SUBS=1 " : "npn ") + kCapCard + "\n.options method=" + method + "\n.end\n");
             solvers::TransientSolver solver(*parsed.circuit, parsed.config);
             return solver.solve(0.0, 100e-9, 0.1e-9);
         };
@@ -344,6 +349,7 @@ TYPED_TEST(BjtSharedModel, ForwardPhaseUsesBothStageIntervalsAndRollsBack) {
     const Real sign = TypeParam::polarity;
     TypeParam q(1, "Q1", 1, 2, 0, p);
     q.set_voltage_limiting(false);
+    q.set_junction_gmin(0.0);  // else the substrate junction's GMIN adds to Ic
     auto forward = [&](Real v) {
         return p.is * std::expm1(v / core::compute_thermal_voltage(p.tnom));
     };
