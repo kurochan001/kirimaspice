@@ -221,15 +221,15 @@ TEST(ParserUnknownInput, UnusedElementLineNamesOfBsim4AreNamed) {
 
 TEST(ParserUnknownInput, UnusedElementLineNamesOfEveryMosfetLevelAreNamed) {
     // Level 8/49 takes W and L from the element line, level 3 those, the
-    // areas, the perimeters and the squares, level 12 (FinFET) L only: the
-    // other tokens, M= among them, are not used and are named, as for level 1
-    // and BSIM4
+    // areas, the perimeters, the squares and M, level 12 (FinFET) L only: the
+    // other tokens are not used and are named, as for level 1 and BSIM4
     for (const char* level : {"3", "8"}) {
         const std::string warnings = parse_warnings(std::string("t\nVD d 0 1\nM1 d d 0 0 NX W=2u L=1u AD=1p M=2\n") +
                                                     ".model NX NMOS LEVEL=" + level + "\n.end\n");
         EXPECT_EQ(count(warnings, "M1: 'AD=1p' is not used"), std::string(level) == "8" ? 1u : 0u)
             << level << "\n" << warnings;
-        EXPECT_EQ(count(warnings, "M1: 'M=2' is not used"), 1u) << level << "\n" << warnings;
+        EXPECT_EQ(count(warnings, "M1: 'M=2' is not used"), std::string(level) == "8" ? 1u : 0u)
+            << level << "\n" << warnings;
         EXPECT_EQ(count(warnings, "W=2u"), 0u) << level << "\n" << warnings;
     }
     const std::string finfet =
