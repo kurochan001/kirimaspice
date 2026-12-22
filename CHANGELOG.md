@@ -45,6 +45,10 @@
   and `AF` on the card (flicker noise, the formula of level 1). They were
   named in a warning and not used, so netlists that give them change their
   results.
+- BSIM4 circuits run faster: the transient analysis of a ring oscillator
+  with 31 inverters takes about half the time. The conductances now come
+  from the current's own equations and no longer from differences of seven
+  currents. The currents are the same.
 
 ## v0.0.1 — 2026-12-20
 

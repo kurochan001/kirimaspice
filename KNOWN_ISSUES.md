@@ -397,10 +397,6 @@ says otherwise.
   the thermal voltage, short-channel effects and DIBL. The earlier
   [measurements documented at `60c52d5`](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.md)
   do not establish error bounds for this preview.
-- **BSIM4's gm, gds and gmb are central differences of its drain current**
-  (`BSIM4Core::evaluate`), so a stamp evaluates the current seven times.
-  `BSIM4Core::compute_cdrain` still computes analytic derivatives, which are
-  not used.
 - **The level 3 MOSFET differs from ngspice-47 where ngspice-47 departs
   from the published equations.** Level 3 follows SPICE's level 3 as
   published (Vladimirescu and Liu, UCB/ERL M80/7, 1980), and agrees with

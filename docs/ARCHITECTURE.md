@@ -74,7 +74,7 @@ the second half of `core/device_utils.hpp` is in
 | `analysis` | Monte Carlo, worst case, optimization with NLopt, BSIM4 parameter extraction |
 | `measure` | `MeasureEngine` for `.MEASURE`-style measurements |
 | `output` | SPICE3 raw (ASCII and binary), SSF, AC CSV, Touchstone, WAV |
-| `core` | types (`SimulationConfig`, `IntegrationMethod`), matrices (`SparseMatrix`, `MNASystem`), constants, device helpers |
+| `core` | types (`SimulationConfig`, `IntegrationMethod`), matrices (`SparseMatrix`, `MNASystem`), constants, device helpers, derivatives (`Dual`) |
 | `util`, `utils` | headers only: string helpers, the constants, `.FUNC` functions and names of expressions, scale factors (`units.hpp`) and source syntax in `util`; `MemoryPool` in `utils` |
 
 `include/kirimaspice/transient.h` is the C interface of a mixed-signal
@@ -333,6 +333,12 @@ junction charges give the capacitances. The JFET (`J`, `NJF` and `PJF`
 cards) integrates its gate junctions' capacitances as capacitors are
 integrated, through `device_utils::CapacitorHistory`.
 
+The channel equations of BSIM4 (`BSIM4Core`) are templates of the scalar
+type. With `Real` they give the currents that the noise takes; with
+`core::Dual` (`core/dual.hpp`), a value that carries its derivatives, one
+evaluation gives the drain current with g<sub>m</sub>, g<sub>ds</sub> and
+g<sub>mb</sub>. A change of an equation changes its derivatives with it.
+
 ## Equations and linear solvers
 
 - `SparseMatrix` (`include/kirimaspice/core/matrix_types.hpp`) is a list of
@@ -588,7 +594,6 @@ lists the directives the program parses but does not run.
   through `set_cli_backend_override` and its siblings in statics.
 - **Unused parts.** The Boost.Graph of `CircuitGraph`, the extra internal
   nodes that BSIM4 declares through `extra_node_count` (the solvers take
-  none), the analytic derivatives of
-  `BSIM4Core::compute_cdrain`, and `CircuitGraph::add_sin_voltage_source`,
+  none), and `CircuitGraph::add_sin_voltage_source`,
   `add_pulse_voltage_source` and `add_pwl_voltage_source`, which only
   tests call (the parser uses `add_voltage_source_with_waveform`).

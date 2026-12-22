@@ -37,10 +37,6 @@ struct BSIM4OperatingPoint {
     Real gmb = 0.0;    ///< dIds/dVbs (S)
     Real vth = 0.0;    ///< Effective threshold voltage (V)
     Real vdsat = 0.0;  ///< Velocity-saturation drain voltage (V)
-
-    // Conductance-First architecture (Option 3)
-    Real ids_conductance = 0.0;  ///< Ids before Vdseff multiplication [A/V] (ngspice line 2118)
-    Real vdseff = 0.0;           ///< Effective Vds used in final multiplication [V]
     Real input_conductance = 0.0; ///< Intrinsic gate-to-channel charging conductance [S]
     std::array<Real, 3> d_input_conductance{}; ///< Derivatives in physical Vgs, Vds, Vbs [S/V]
 };
@@ -71,51 +67,51 @@ struct BSIM4Capacitances {
     Real qbd = 0.0, qbs = 0.0;
 };
 
+// The states of the channel equations. T is Real, or core::Dual where the
+// derivatives in the terminal voltages are wanted: the equations are written
+// once, and their derivatives follow from them.
+
+template <typename T>
 struct BSIM4BiasState {
-    Real vgs = 0.0;
-    Real vgd = 0.0;
-    Real vds = 0.0;
-    Real vbs = 0.0;
-    Real vdb = 0.0;
-    Real vgs_eff = 0.0;
-    Real dVgs_eff_dVg = 1.0;
-    Real vbs_eff = 0.0;
-    Real dVbs_eff_dVb = 1.0;
-    Real phis = 0.0;
-    Real sqrt_phis = 0.0;
-    Real dPhis_dVb = 0.0;
-    Real dsqrtPhis_dVb = 0.0;
+    T vgs = 0.0;
+    T vgd = 0.0;
+    T vds = 0.0;
+    T vbs = 0.0;
+    T vdb = 0.0;
+    T vgs_eff = 0.0;
+    T vbs_eff = 0.0;
+    T phis = 0.0;
+    T sqrt_phis = 0.0;
     bool reverse_mode = false;  ///< True if Vds < 0 (drain-source swap applied)
 };
 
+template <typename T>
 struct BSIM4ThresholdState {
-    Real vth = 0.0;
-    Real dVth_dVb = 0.0;
-    Real dVth_dVd = 0.0;
-    Real abulk = 1.0;
-    Real dAbulk_dVb = 0.0;  ///< Body derivative of Abulk for gmb calculation
-    // Store Abulk0 and dAbulk_dVg for deferred Abulk calculation
-    Real abulk0 = 1.0;       ///< Base Abulk (at Vgsteff=0)
-    Real dAbulk_dVg = 0.0;   ///< AGS sensitivity: dAbulk/dVgsteff
-    Real keta_factor = 1.0;  ///< 1 / (1 + KETA Vbseff), the body-bias factor of Abulk
-    Real n = 1.0;
-    Real dn_dVd = 0.0;  ///< VDS derivative of n factor (CDSCD*Vds dependence)
-    Real dn_dVb = 0.0;  ///< VBS derivative of n factor (CDSCB dependence)
-    Real ueff = 0.0;
+    T vth = 0.0;
+    T abulk = 1.0;
+    T abulk0 = 1.0;       ///< Base Abulk (at Vgsteff=0)
+    T keta_factor = 1.0;  ///< 1 / (1 + KETA Vbseff), the body-bias factor of Abulk
+    T n = 1.0;
+    T ueff = 0.0;
     Real vsat = 0.0;
-    Real depletion_capacitance = 0.0; ///< Depletion capacitance per unit area [F/m²]
-    Real esat_length = 0.0;  ///< Saturation field times effective channel length [V]
-    Real vdsat = 0.0;
+    T depletion_capacitance = 0.0; ///< Depletion capacitance per unit area [F/m²]
+    T esat_length = 0.0;  ///< Saturation field times effective channel length [V]
+    T vdsat = 0.0;
     Real temperature = 300.15;  ///< Operating temperature [K]
-    Real vadibl = 1e6;  ///< DIBL voltage [V]
-    Real vadits = std::numeric_limits<Real>::infinity();  ///< DITS Early voltage [V]
-    Real pocket_factor = 1.0;  ///< Pocket implant correction shared by CLM and DITS
-    Real vasat = 0.0;   ///< Saturation voltage [V]
-    Real cclm = 1e6;    ///< CLM coefficient [dimensionless]
-    Real vascbe = 1e6;  ///< SCBE voltage [V]
-    Real pvag_term = 1.0;  ///< PVAG model term [dimensionless]
-    Real vgsteff = 0.0;  ///< Effective gate overdrive shared by the channel equations [V].
-    Real dVgsteff_dVg = 0.0, dVgsteff_dVd = 0.0, dVgsteff_dVb = 0.0;
+    T vadibl = 1e6;  ///< DIBL voltage [V]
+    T vadits = std::numeric_limits<Real>::infinity();  ///< DITS Early voltage [V]
+    T pocket_factor = 1.0;  ///< Pocket implant correction shared by CLM and DITS
+    T pvag_term = 1.0;  ///< PVAG model term [dimensionless]
+    T vgsteff = 0.0;  ///< Effective gate overdrive shared by the channel equations [V].
+};
+
+/// Currents of one finger, from drain to source in the orientation of the bias.
+template <typename T>
+struct BSIM4ChannelCurrent {
+    T ids = 0.0;                ///< Channel and gate-induced leakage current [A]
+    T ids_conductance = 0.0;    ///< Channel current before the multiplication by Vdseff [A/V]
+    T vdseff = 0.0;             ///< Effective Vds of that multiplication [V]
+    T input_conductance = 0.0;  ///< Intrinsic gate-to-channel charging conductance [S]
 };
 
 /// BSIM4's short-channel factor of a length ratio x, about 1 / (2 (cosh x - 1)),
@@ -166,6 +162,13 @@ public:
                                            Real vth, Real temperature) const;
 
 private:
+    template <typename T>
+    struct Channel {
+        BSIM4BiasState<T> bias;
+        BSIM4ThresholdState<T> th;
+        BSIM4ChannelCurrent<T> current;
+    };
+
     BSIM4OperatingPoint evaluate_bias(Real vg, Real vd, Real vs, Real vb, Real temperature,
                                       Real theta0vb0, BSIM4NoiseOperatingPoint* noise) const;
 
@@ -175,8 +178,6 @@ private:
     mutable int debug_delt_count_ = 0;
     mutable int vth_debug_count_ = 0;
     mutable int vth_final_count_ = 0;
-    mutable int dvth_debug_count_ = 0;
-    mutable int vth_call_count_ = 0;
     mutable int abulk_call_count_ = 0;
     mutable int n_debug_count_ = 0;
     mutable int vdsat_log_count_ = 0;
@@ -185,25 +186,27 @@ private:
     mutable int theta_count_ = 0;
     mutable int vadibl_calc_count_ = 0;
     mutable int t9_debug_count_ = 0;
-    mutable int dt9_debug_count_ = 0;
-    mutable int vgsteff_debug_count_ = 0;
 
     BSIM4Terminals piecewise_charges(const BSIM4Terminals& v, Real temperature, Real theta0vb0,
                                     Real oxide_cap, Real abulk_factor, BSIM4ChargeJacobian* jacobian) const;
 
-    BSIM4BiasState compute_bias(Real vg, Real vd, Real vs, Real vb, Real temperature) const;
-    BSIM4ThresholdState compute_threshold(const BSIM4BiasState& bias,
-                                           Real temperature, Real theta0vb0,
-                                           Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const;
-    Real unified_flicker_power(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
-                              const BSIM4OperatingPoint& current, Real noise_length) const;
-    void induced_gate_noise(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
+    template <typename T>
+    BSIM4BiasState<T> compute_bias(const T& vg, const T& vd, const T& vs, const T& vb, Real temperature) const;
+    template <typename T>
+    BSIM4ThresholdState<T> compute_threshold(const BSIM4BiasState<T>& bias,
+                                             Real temperature, Real theta0vb0,
+                                             Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const;
+    Real unified_flicker_power(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
+                              const BSIM4ChannelCurrent<Real>& current, Real noise_length) const;
+    void induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
                             Real vdseff, BSIM4NoiseOperatingPoint& noise) const;
-    Real thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const;
-    BSIM4OperatingPoint compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const;
+    Real thermal_noise_conductance(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th) const;
+    template <typename T>
+    BSIM4ChannelCurrent<T> compute_cdrain(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th) const;
     Real compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
                      Real& vth_out, Real& vdsat_out) const;
-    Real compute_mobility(Real vgt_eff, Real vth, Real vbs_eff, Real temperature) const;
+    template <typename T>
+    T compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, Real temperature) const;
     /// Internal series resistance parameters at operating temperature [Ω].
     std::pair<Real, Real> compute_rds0(Real temperature) const;
 
@@ -212,13 +215,15 @@ private:
     /// @param vgsteff Effective gate overdrive voltage [V]
     /// @param sqrtPhis Square root of surface potential [V^0.5]
     /// @param temperature Operating temperature [K]
-    Real compute_rds(Real vgsteff, Real sqrtPhis, Real temperature) const;
+    template <typename T>
+    T compute_rds(const T& vgsteff, const T& sqrtPhis, Real temperature) const;
 
     /// Calculate Lambda (channel-length modulation parameter)
     /// Reference: ngspice b4ld.c lines 1593-1609
     /// @param vgsteff Effective gate overdrive voltage [V]
     /// @return Lambda coefficient (dimensionless)
-    Real compute_lambda(Real vgsteff) const;
+    template <typename T>
+    T compute_lambda(const T& vgsteff) const;
 
     /// Calculate vdsat using complex formula (Branch 2)
     /// Reference: ngspice b4ld.c lines 1636-1679
@@ -231,11 +236,13 @@ private:
     /// @param vgsteff Effective gate overdrive voltage [V]
     /// @param vsat Saturation velocity [m/s] (vsattemp in ngspice)
     /// @return Vdsat (velocity saturation drain voltage) [V]
-    Real compute_vdsat_complex(Real Vgst2Vtm, Real Abulk, Real EsatL,
-                                Real Rds, Real Lambda, Real Weff, Real vgsteff, Real vsat) const;
+    template <typename T>
+    T compute_vdsat_complex(const T& Vgst2Vtm, const T& Abulk, const T& EsatL, const T& Rds,
+                            const T& Lambda, Real Weff, const T& vgsteff, Real vsat) const;
 
-    /// Effective gate overdrive and its bias derivatives (BSIM4 manual, eq. 3.7).
-    void compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4ThresholdState& th) const;
+    /// Effective gate overdrive (BSIM4 manual, eq. 3.7).
+    template <typename T>
+    void compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const;
 
     /// Calculate GIDL current (Gate-Induced Drain Leakage) [A]
     /// Reference: BSIM4.8.3 User's Manual Section 6.7, ngspice b4ld.c lines 2100-2130
@@ -243,7 +250,8 @@ private:
     /// @param vds Drain-source voltage [V]
     /// @param vbs Bulk-source voltage [V]
     /// @return GIDL current [A] (always non-negative)
-    Real compute_gidl(Real vgs, Real vds, Real vbs) const;
+    template <typename T>
+    T compute_gidl(const T& vgs, const T& vds, const T& vbs) const;
 
     /// Calculate GISL current (Gate-Induced Source Leakage) [A]
     /// Reference: BSIM4.8.3 User's Manual Section 6.7, ngspice b4ld.c lines 2140-2170
@@ -251,22 +259,25 @@ private:
     /// @param vds Drain-source voltage [V]
     /// @param vbs Bulk-source voltage [V]
     /// @return GISL current [A] (always non-negative)
-    Real compute_gisl(Real vgs, Real vds, Real vbs) const;
+    template <typename T>
+    T compute_gisl(const T& vgs, const T& vds, const T& vbs) const;
 
     /// Compute quantum-corrected Coxeff and transconductance parameter beta.
     /// Reference: ngspice b4ld.c lines 1810-1827.
     /// @param vgsteff Effective gate overdrive [V]
     /// @param ueff    Effective mobility [m²/V·s]
     /// @return pair {Coxeff [F/m²], beta [A/V²]}
-    std::pair<Real, Real> compute_coxeff_and_beta(Real vgsteff, Real ueff) const;
+    template <typename T>
+    std::pair<T, T> compute_coxeff_and_beta(const T& vgsteff, const T& ueff) const;
 
-    /// Smoothed effective drain voltage Vdseff and its Vds-derivative.
+    /// Smoothed effective drain voltage Vdseff.
     /// Reference: ngspice b4ld.c lines 1682-1721.
     /// @param vdsat Saturation drain voltage [V]
     /// @param vds   Actual drain-source voltage [V]
     /// @param delta Smoothing parameter
-    /// @return pair {Vdseff [V], dVdseff/dVds}
-    std::pair<Real, Real> compute_vdseff(Real vdsat, Real vds, Real delta) const;
+    /// @return Vdseff [V]
+    template <typename T>
+    T compute_vdseff(const T& vdsat, const T& vds, Real delta) const;
 
     /// Substrate current body-effect voltage VASCBE.
     /// Reference: ngspice b4ld.c lines 1992-2011. Must be called after Vdseff is known.
@@ -274,7 +285,8 @@ private:
     /// @param Vdseff Effective drain voltage [V]
     /// @param leff   Effective channel length [m]
     /// @return VASCBE [V]
-    Real compute_vascbe(Real vds, Real Vdseff, Real leff) const;
+    template <typename T>
+    T compute_vascbe(const T& vds, const T& Vdseff, Real leff) const;
 
     mutable BSIM4Params params_;  // mutable to allow temperature updates in evaluate()
     const BSIM4Dimensions dimensions_;

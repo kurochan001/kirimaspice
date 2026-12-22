@@ -277,9 +277,6 @@ ngspice について書いていることは、それぞれのマニュアルに
   モデルカードから `RDSWMIN`、`RDSMOD=0/1`、`TEMPMOD=0/1/2/3` を読み取ります。
   熱電圧、短チャネル効果、DIBL の計算が変わったため、しきい値とドレイン電流の差は再測定が必要です。
   [`60c52d5` の文書にある測定結果](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.ja.md)は、今回の版の誤差上限を示すものではありません。
-- **BSIM4 の gm、gds、gmb は、ドレイン電流の中心差分です**（`BSIM4Core::evaluate`）。そのため
-  1 回のスタンプで電流を 7 回計算します。`BSIM4Core::compute_cdrain` は解析的な微分もまだ計算して
-  いますが、使っていません。
 - **レベル 3 の MOSFET は、ngspice-47 が公開されている式から離れる所で ngspice-47 と違います。**
   レベル 3 は、公開されている SPICE のレベル 3（Vladimirescu と Liu、UCB/ERL M80/7、1980）に従い、
   チャネル長変調が効かない所では ngspice-47 と 2·10<sup>−5</sup> まで一致します。チャネル長変調が効く

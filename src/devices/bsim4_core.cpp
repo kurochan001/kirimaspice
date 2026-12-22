@@ -21,6 +21,7 @@
 #include "kirimaspice/devices/bsim4_core.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/core/dual.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -29,12 +30,33 @@
 #include <limits>
 #include <numbers>
 #include <stdexcept>
-#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <spdlog/spdlog.h>
 
+/// The log prints the value of a number that carries derivatives.
+template <std::size_t N>
+struct fmt::formatter<kirimaspice::core::Dual<N>> : fmt::formatter<kirimaspice::Real> {
+    auto format(const kirimaspice::core::Dual<N>& x, format_context& context) const {
+        return formatter<kirimaspice::Real>::format(x.value, context);
+    }
+};
+
 namespace kirimaspice::devices {
 namespace {
+
+using core::value_of;
+
+// The equations of the channel are templates of the scalar type T: Real, or
+// core::Dual, whose own overloads argument-dependent lookup finds.
+using std::abs;
+using std::clamp;
+using std::exp;
+using std::log;
+using std::log1p;
+using std::max;
+using std::sqrt;
+using std::tanh;
 
 constexpr Real qElectron = 1.602176634e-19;  // C, of the noise spectra
 constexpr Real eps0 = kBsim4Eps0;
@@ -60,22 +82,26 @@ inline Real logistic(Real x, Real scale) {
     return 0.5 * (1.0 + std::tanh(scaled * 0.5));
 }
 
-inline Real clamp_conductance(Real g) {
-    if (!std::isfinite(g)) {
-        return 0.0;
-    }
-    constexpr Real limit = 1e3;  // 1 kS upper bound to avoid matrix blow-up
-    if (g > limit) return limit;
-    if (g < -limit) return -limit;
-    return g;
-}
-
 template <typename T>
-inline T guard_positive(T value, T fallback) {
-    if (!std::isfinite(value) || value <= static_cast<T>(0)) {
+inline T guard_positive(const T& value, const std::type_identity_t<T>& fallback) {
+    if (!std::isfinite(value_of(value)) || value_of(value) <= 0.0) {
         return fallback;
     }
     return value;
+}
+
+template <typename T>
+T short_channel_factor(const T& x) {
+    // EXP_THRESHOLD, MAX_EXP and MIN_EXP of the BSIM4 4.8.3 code
+    constexpr Real kExpThreshold = 34.0;
+    constexpr Real kMaxExp = 5.834617425e14;
+    constexpr Real kMinExp = 1.713908431e-15;
+    if (x >= kExpThreshold) {
+        return 1.0 / (kMaxExp - 2.0);
+    }
+    const T t1 = exp(x);
+    const T t2 = t1 - 1.0;
+    return t1 / (t2 * t2 + 2.0 * t1 * kMinExp);
 }
 
 BSIM4Terminals physical_charges(BSIM4Terminals q, bool reverse, Real polarity) {
@@ -136,17 +162,8 @@ std::array<T, 4> inversion_charges(T drive, T vd, T abulk, Real c, T field_charg
 }  // namespace
 
 BSIM4ShortChannelFactor bsim4_short_channel_factor(Real x) {
-    // EXP_THRESHOLD, MAX_EXP and MIN_EXP of the BSIM4 4.8.3 code
-    constexpr Real kExpThreshold = 34.0;
-    constexpr Real kMaxExp = 5.834617425e14;
-    constexpr Real kMinExp = 1.713908431e-15;
-    if (x >= kExpThreshold) {
-        return {1.0 / (kMaxExp - 2.0), 0.0};
-    }
-    const Real t1 = std::exp(x);
-    const Real t2 = t1 - 1.0;
-    const Real t4 = t2 * t2 + 2.0 * t1 * kMinExp;
-    return {t1 / t4, t1 * (t4 - 2.0 * t1 * (t2 + kMinExp)) / (t4 * t4)};
+    const auto factor = short_channel_factor(core::Dual<1>::variable(x, 0));
+    return {factor.value, factor.slope[0]};
 }
 
 BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
@@ -184,8 +201,8 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
     params_.compute_derived_params(params_.tnom);
 }
 
-Real BSIM4Core::unified_flicker_power(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
-                                      const BSIM4OperatingPoint& current, Real noise_length) const {
+Real BSIM4Core::unified_flicker_power(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
+                                      const BSIM4ChannelCurrent<Real>& current, Real noise_length) const {
     // BSIM4 10.2-10.8, evaluated at 1 Hz. Currents and widths include
     // every finger of one device, before the parallel and noise multipliers.
     const Real length = dimensions_.length;
@@ -225,7 +242,7 @@ Real BSIM4Core::unified_flicker_power(const BSIM4BiasState& bias, const BSIM4Thr
     return params_.parallel_copies() * params_.mult_fn * lower / (1.0 + lower / std::max(inversion, weak));
 }
 
-void BSIM4Core::induced_gate_noise(const BSIM4BiasState& bias, const BSIM4ThresholdState& th,
+void BSIM4Core::induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
                                   Real vdseff, BSIM4NoiseOperatingPoint& noise) const {
     // BSIM4 10.15-10.21. Express the reciprocal denominator with Vgsteff
     // in the numerator to retain the weak-inversion limit.
@@ -269,14 +286,14 @@ void BSIM4Core::induced_gate_noise(const BSIM4BiasState& bias, const BSIM4Thresh
     noise.thermal_conductance = noise.induced_noise_conductance * (1.0 - c) * (1.0 + c);
 }
 
-Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const {
+Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th) const {
     // BSIM4 10.10: use the I-V overdrive, the C-V lengths and bulk factor,
     // and the effective oxide capacitance at this bias.
     const Real fingers = std::max(params_.nf, 1.0);
     const Real length_cv = dimensions_.cv_length;
     const Real abulk = th.abulk0 * th.keta_factor * (1.0 + std::pow(params_.clc / length_cv, params_.cle));
     const Real vgsteff = th.vgsteff;
-    const Real vd = compute_vdseff(vgsteff / abulk, bias.vds, 0.02).first;
+    const Real vd = compute_vdseff(vgsteff / abulk, bias.vds, 0.02);
     const Real drop = abulk * vd;
     const Real mean = vgsteff - 0.5 * drop;
     const Real coxeff = compute_coxeff_and_beta(vgsteff, th.ueff).first;
@@ -351,92 +368,72 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
                               std::max(params_.nf, 1.0) *
                               params_.channel_current_factor();
 
-    // The drain current, from drain to source, at gate, drain and bulk
-    // voltages relative to the source. compute_bias swaps drain and
-    // source when Vds < 0, so the current then changes sign.
-    BSIM4ThresholdState th_at_bias;
-    Real channel_conductance = 0.0;
-    const bool partition_noise = noise && params_.tnoimod == 1;
-    struct Response { Real ids, input_conductance; };
-    auto response = [&](Real g, Real d, Real b, BSIM4ThresholdState* th_out) {
-        const BSIM4BiasState bias = compute_bias(g, d, 0.0, b, temperature);
-        const BSIM4ThresholdState th =
-            compute_threshold(bias, temperature, theta0vb0, sqrtPhi_nom, vbi_nom, phi_nom);
-        const auto current = compute_cdrain(bias, th);
-        // Channel noise excludes the junction leakage currents at the drain.
-        Real ids = noise ? current.ids_conductance * current.vdseff : current.ids;
-        if (bias.reverse_mode) {
-            ids = -ids;
-        }
-        if (th_out != nullptr) {
-            *th_out = th;
-            channel_conductance = current.ids_conductance;
-            if (noise && params_.fnoimod == 1) {
-                noise->unified_flicker_power = unified_flicker_power(bias, th, current, noise_length);
-            }
-            if (noise && params_.tnoimod == 2) {
-                induced_gate_noise(bias, th, current.vdseff, *noise);
-            } else if (noise && params_.tnoimod == 0 && params_.ntnoi > 0.0) {
-                noise->thermal_conductance = params_.ntnoi * thermal_noise_conductance(bias, th);
-            }
-        }
-        return Response{polarity_ * ids * mult_current, current.input_conductance * mult_current};
+    // The channel at gate, drain and bulk voltages relative to the source.
+    // compute_bias swaps drain and source when Vds < 0, so the current
+    // then changes sign.
+    auto channel_at = [&]<typename T>(const T& g, const T& d, const T& b) {
+        const auto bias = compute_bias<T>(g, d, 0.0, b, temperature);
+        const auto th = compute_threshold(bias, temperature, theta0vb0, sqrtPhi_nom, vbi_nom, phi_nom);
+        return Channel<T>{bias, th, compute_cdrain(bias, th)};
+    };
+    // The physical current from drain to source of an oriented current
+    auto drain_to_source = [&](const auto& ids, bool reverse) {
+        return (reverse ? -polarity_ : polarity_) * ids * mult_current;
     };
 
     const Real vgs = vg - vs, vds = vd - vs, vbs = vb - vs;
+    const bool partition_noise = noise && params_.tnoimod == 1;
     BSIM4OperatingPoint op;
-    const auto center = response(vgs, vds, vbs, &th_at_bias);
-    op.ids = center.ids;
-    op.input_conductance = center.input_conductance;
-
     if (!noise || partition_noise) {
-        // Differentiate both responses at the same operating points. At the
-        // drain/source interchange keep both samples on the physical branch.
-        constexpr Real step = 1e-6;  // V
-        constexpr Real small_step = 1e-10;
-        const auto gate_hi = response(vgs + step, vds, vbs, nullptr);
-        const auto gate_lo = response(vgs - step, vds, vbs, nullptr);
-        const bool one_sided = std::abs(vds) <= small_step;
-        const Real h = one_sided ? std::copysign(small_step, vds == 0.0 ? polarity_ : vds)
-                                 : std::min(step, 0.5 * std::abs(vds));
-        const auto drain_first = response(vgs, vds + h, vbs, nullptr);
-        const auto drain_second = response(vgs, vds + (one_sided ? 2.0 * h : -h), vbs, nullptr);
-        const auto bulk_hi = response(vgs, vds, vbs + step, nullptr);
-        const auto bulk_lo = response(vgs, vds, vbs - step, nullptr);
-        auto gradient = [&](Real Response::*field) {
-            const Real drain = one_sided
-                ? 4.0 * (drain_first.*field - center.*field) - (drain_second.*field - center.*field)
-                : drain_first.*field - drain_second.*field;
-            return std::array{(gate_hi.*field - gate_lo.*field) / (2.0 * step), drain / (2.0 * h),
-                              (bulk_hi.*field - bulk_lo.*field) / (2.0 * step)};
-        };
-        const auto [gm, gds, gmb] = gradient(&Response::ids);
-        op.gm = gm;
-        op.gds = gds;
-        op.gmb = gmb;
-        if (params_.has_intrinsic_gate_resistance()) op.d_input_conductance = gradient(&Response::input_conductance);
+        // One evaluation gives the currents and their derivatives in the
+        // physical Vgs, Vds and Vbs. At Vds = 0 they are those of the
+        // orientation that compute_bias chooses there.
+        using Voltage = core::Dual<3>;
+        const auto channel = channel_at(Voltage::variable(vgs, 0), Voltage::variable(vds, 1),
+                                        Voltage::variable(vbs, 2));
+        const auto& current = channel.current;
+        // Channel noise excludes the junction leakage currents at the drain.
+        const Voltage ids = drain_to_source(noise ? current.ids_conductance * current.vdseff : current.ids,
+                                            channel.bias.reverse_mode);
+        op.ids = ids.value;
+        op.gm = ids.slope[0];
+        op.gds = ids.slope[1];
+        op.gmb = ids.slope[2];
+        const Voltage input = current.input_conductance * mult_current;
+        op.input_conductance = input.value;
+        op.d_input_conductance = input.slope;
+        op.vth = polarity_ * channel.th.vth.value;
+        op.vdsat = polarity_ * channel.th.vdsat.value;
     }
-    op.vth = polarity_ * th_at_bias.vth;
-    op.vdsat = polarity_ * th_at_bias.vdsat;
 
-    if (partition_noise) {
-        // BSIM4 10.11-10.14. Express the transconductances in the
-        // intrinsic forward orientation before partitioning the noise.
-        const bool reverse = polarity_ * vds < 0.0;
-        const Real gm_bulk = reverse ? -(op.gm + op.gmb) : op.gm + op.gmb;
-        const Real gd = reverse ? op.gds + op.gm + op.gmb : op.gds;
-        const Real length = dimensions_.length;
-        const Real drive = th_at_bias.vgsteff / std::max(th_at_bias.esat_length, 1e-9);
-        const Real factor = length * drive * drive;
-        const Real beta = params_.rnoia * (1.0 + params_.tnoia * factor);
-        const Real theta = std::min({0.9, 0.9 * beta, params_.rnoib * (1.0 + params_.tnoib * factor)});
-        const Real conductance = mult_current * std::max(channel_conductance, params_.idovvdsc);
-        if (conductance > 0.0) {
-            noise->source_noise_resistance = theta * theta / conductance;
-            const Real total = gd + beta * gm_bulk;
-            const Real source = gd + gm_bulk;
-            noise->thermal_conductance = std::max(0.0, total * total / conductance -
-                                                       source * source * noise->source_noise_resistance);
+    if (noise) {
+        const auto [bias, th, current] = channel_at(vgs, vds, vbs);
+        op.ids = drain_to_source(current.ids_conductance * current.vdseff, bias.reverse_mode);
+        if (params_.fnoimod == 1) {
+            noise->unified_flicker_power = unified_flicker_power(bias, th, current, noise_length);
+        }
+        if (params_.tnoimod == 2) {
+            induced_gate_noise(bias, th, current.vdseff, *noise);
+        } else if (params_.tnoimod == 0 && params_.ntnoi > 0.0) {
+            noise->thermal_conductance = params_.ntnoi * thermal_noise_conductance(bias, th);
+        } else if (partition_noise) {
+            // BSIM4 10.11-10.14. Express the transconductances in the
+            // intrinsic forward orientation before partitioning the noise.
+            const Real gm_bulk = bias.reverse_mode ? -(op.gm + op.gmb) : op.gm + op.gmb;
+            const Real gd = bias.reverse_mode ? op.gds + op.gm + op.gmb : op.gds;
+            const Real length = dimensions_.length;
+            const Real drive = th.vgsteff / std::max(th.esat_length, 1e-9);
+            const Real factor = length * drive * drive;
+            const Real beta = params_.rnoia * (1.0 + params_.tnoia * factor);
+            const Real theta = std::min({0.9, 0.9 * beta, params_.rnoib * (1.0 + params_.tnoib * factor)});
+            const Real conductance = mult_current * std::max(current.ids_conductance, params_.idovvdsc);
+            if (conductance > 0.0) {
+                noise->source_noise_resistance = theta * theta / conductance;
+                const Real total = gd + beta * gm_bulk;
+                const Real source = gd + gm_bulk;
+                noise->thermal_conductance = std::max(0.0, total * total / conductance -
+                                                           source * source * noise->source_noise_resistance);
+            }
         }
     }
 
@@ -462,10 +459,12 @@ BSIM4Terminals BSIM4Core::piecewise_charges(const BSIM4Terminals& v, Real temper
     // Vbs,CV follows the terminal voltage in reverse bias. At zero its
     // value is exactly zero and its derivative is the forward-side slope.
     const Real vbs = bias.vbs <= 0.0 ? bias.vbs : p.phi - bias.phis;
-    const Real dvbs = bias.vbs < 0.0 ? 1.0 : bias.dVbs_eff_dVb;
     const Real arg = bias.vgs_eff - vbs - p.vfbcv;
     const Real body = p.k1ox * bias.sqrt_phis;
     const Real drive = bias.vgs_eff - (p.vfbcv + p.phi + body);
+    // The bias with its slopes in the bulk voltage, for the jacobian
+    using Bulk = core::Dual<1>;
+    auto bias_in_bulk = [&] { return compute_bias<Bulk>(v[0], v[1], v[2], Bulk::variable(v[3], 0), temperature); };
     BSIM4Terminals q{};
     if (arg <= 0.0 || drive <= 0.0) {
         Real gate = oxide_cap * arg;
@@ -478,13 +477,14 @@ BSIM4Terminals BSIM4Core::piecewise_charges(const BSIM4Terminals& v, Real temper
         }
         q = {gate, 0.0, 0.0, -gate};
         if (jacobian) {
-            (*jacobian)[0][0] = slope * bias.dVgs_eff_dVg;
+            const Real dvbs = bias.vbs < 0.0 ? 1.0 : -polarity_ * bias_in_bulk().phis.slope[0];
+            (*jacobian)[0][0] = slope;
             (*jacobian)[0][3] = -slope * dvbs;
             (*jacobian)[3][0] = -(*jacobian)[0][0];
             (*jacobian)[3][3] = -(*jacobian)[0][3];
         }
     } else {
-        auto bulk_factor = [&](const BSIM4BiasState& b) {
+        auto bulk_factor = [&](const auto& b) {
             const auto th = compute_threshold(b, temperature, theta0vb0, p.sqrtPhi, p.vbi, p.phi);
             return th.abulk0 * th.keta_factor * abulk_factor;
         };
@@ -506,16 +506,13 @@ BSIM4Terminals BSIM4Core::piecewise_charges(const BSIM4Terminals& v, Real temper
             // Differentiate the active charge formula with an imaginary step:
             // Im(Q(x+i*h))/h evaluates its slope without crossing a region
             // boundary or subtracting nearly equal terminal charges.
-            constexpr Real h = 1e-6;
-            auto at_bulk = [&](Real vb) {
-                return bulk_factor(compute_bias(v[0], v[1], v[2], vb, temperature));
-            };
-            const Real da = (at_bulk(v[3] + polarity_ * h) - at_bulk(v[3] - polarity_ * h)) / (2.0 * h);
-            const Real db = p.k1ox * bias.dsqrtPhis_dVb * bias.dVbs_eff_dVb;
+            const auto shifted = bias_in_bulk();
+            const Real da = polarity_ * bulk_factor(shifted).slope[0];
+            const Real db = polarity_ * p.k1ox * shifted.sqrt_phis.slope[0];
             constexpr Real step = 1e-30;
             for (int j : {0, 1, 3}) {
                 const Real dbody = j == 3 ? db : 0.0;
-                const Real ddrive = (j == 0 ? bias.dVgs_eff_dVg : 0.0) - dbody;
+                const Real ddrive = (j == 0 ? 1.0 : 0.0) - dbody;
                 const auto dq = inversion(Complex{drive, step * ddrive},
                     Complex{bias.vds, j == 1 ? step : 0.0}, Complex{abulk, j == 3 ? step * da : 0.0},
                     Complex{body, step * dbody});
@@ -626,7 +623,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
                                k * (std::sqrt(0.25 * k * k + dep) - 0.5 * k);
         const Real field_charge = cacc * (vfbeff - vfb + depletion);
 
-        const Real vd = compute_vdseff(drive / abulk, bias.vds, 0.02).first;
+        const Real vd = compute_vdseff(drive / abulk, bias.vds, 0.02);
         return physical_charges(inversion_charges(drive, vd, abulk, c, field_charge, p.xpart),
                                 bias.reverse_mode, polarity_);
     };
@@ -759,16 +756,18 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     return caps;
 }
 
-BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real temperature) const {
+template <typename T>
+BSIM4BiasState<T> BSIM4Core::compute_bias(const T& vg, const T& vd, const T& vs, const T& vb,
+                                          Real temperature) const {
     (void)temperature; // unused for now; bias uses temperature-independent params
-    BSIM4BiasState bias;
+    BSIM4BiasState<T> bias;
     const Real type = polarity_;
 
     // Drain-Source Swapping for Vds < 0 (ngspice b4ld.c compatible)
     // BSIM4 model assumes Vds >= 0; if Vds < 0, swap drain and source terminals
-    Real vd_eff = vd;
-    Real vs_eff = vs;
-    const Real vds_original = type * (vd - vs);
+    T vd_eff = vd;
+    T vs_eff = vs;
+    const T vds_original = type * (vd - vs);
 
     if (vds_original < 0.0) {
         // Reverse mode: swap drain and source node voltages
@@ -788,7 +787,6 @@ BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real 
 
     // Effective gate voltage (ngspice: no additional phin shift; phin is already in phi)
     bias.vgs_eff = bias.vgs;
-    bias.dVgs_eff_dVg = 1.0;
 
     // ===================================================================
     // DEBUG: Trace vbs → vbs_eff transformation for large body bias (M3)
@@ -807,11 +805,10 @@ BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real 
     const Real vbsc = params_.vbsc;
     if (std::abs(vbsc) > 1e-10) {
         // vbsc smoothing is active
-        const Real T0 = bias.vbs - vbsc - 0.001;
-        const Real T1 = std::sqrt(T0 * T0 - 0.004 * vbsc);
+        const T T0 = bias.vbs - vbsc - 0.001;
+        const T T1 = sqrt(T0 * T0 - 0.004 * vbsc);
         if (T0 >= 0.0) {
             bias.vbs_eff = vbsc + 0.5 * (T0 + T1);
-            bias.dVbs_eff_dVb = 0.5 * (1.0 + T0 / T1);
             if (debug_vbs) {
                 spdlog::debug("  [Stage 1: vbsc smoothing ACTIVE, T0 >= 0 branch]");
                 spdlog::debug("    T0 = vbs - vbsc - 0.001  = {:+.6e}", T0);
@@ -819,9 +816,8 @@ BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real 
                 spdlog::debug("    vbs_eff = vbsc + 0.5*(T0+T1) = {:+.6e} V", bias.vbs_eff);
             }
         } else {
-            const Real T2 = -0.002 / (T1 - T0);
+            const T T2 = -0.002 / (T1 - T0);
             bias.vbs_eff = vbsc * (1.0 + T2);
-            bias.dVbs_eff_dVb = T2 * vbsc / T1;
             if (debug_vbs) {
                 spdlog::debug("  [Stage 1: vbsc smoothing ACTIVE, T0 < 0 branch]");
                 spdlog::debug("    T0 = vbs - vbsc - 0.001  = {:+.6e}", T0);
@@ -833,7 +829,6 @@ BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real 
     } else {
         // vbsc = 0: skip smoothing, use vbs directly
         bias.vbs_eff = bias.vbs;
-        bias.dVbs_eff_dVb = 1.0;
         if (debug_vbs) {
             spdlog::debug("  [Stage 1: vbsc smoothing SKIPPED (vbsc ≈ 0)]");
             spdlog::debug("    vbs_eff = vbs = {:+.6e} V (no smoothing)", bias.vbs_eff);
@@ -848,11 +843,10 @@ BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real 
     // DO NOT recalculate phi at operating temperature (causes excessive temperature dependence)
     // Reference: ngspice b4ld.c:1054 "Phis = pParam->BSIM4phi - Vbseff"
     const Real T9 = 0.95 * params_.phi;
-    const Real T0_corr = T9 - bias.vbs_eff - 0.001;
-    const Real T1_corr = std::sqrt(T0_corr * T0_corr + 0.004 * T9);
-    const Real vbs_eff_stage1 = bias.vbs_eff;  // Save for debug
+    const T T0_corr = T9 - bias.vbs_eff - 0.001;
+    const T T1_corr = sqrt(T0_corr * T0_corr + 0.004 * T9);
+    const T vbs_eff_stage1 = bias.vbs_eff;  // Save for debug
     bias.vbs_eff = T9 - 0.5 * (T0_corr + T1_corr);
-    bias.dVbs_eff_dVb *= 0.5 * (1.0 + T0_corr / T1_corr);
 
     if (debug_vbs) {
         spdlog::debug("  [Stage 2: phi smoothing]");
@@ -865,7 +859,7 @@ BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real 
     }
 
     bias.phis = params_.phi - bias.vbs_eff;
-    bias.sqrt_phis = std::sqrt(std::max(bias.phis, 1e-6));
+    bias.sqrt_phis = sqrt(max(bias.phis, 1e-6));
 
     if (debug_vbs) {
         spdlog::debug("  [Final results]");
@@ -874,52 +868,38 @@ BSIM4BiasState BSIM4Core::compute_bias(Real vg, Real vd, Real vs, Real vb, Real 
         spdlog::debug("=== End compute_bias() call {} ===\n", vbs_debug_count_);
         vbs_debug_count_++;
     }
-    bias.dPhis_dVb = -1.0;
-    // fix: Pure partial derivative d(sqrt(phis))/d(Vbseff)
-    // ngspice applies dVbs_eff_dVb only once at final gmb calculation
-    // Reference: ngspice b4ld.c - dsqrtPhis_dVb is stored WITHOUT chain rule factor
-    bias.dsqrtPhis_dVb = -0.5 / bias.sqrt_phis;
     return bias;
 }
 
-BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
-                                                   Real temperature, Real theta0vb0,
-                                                   Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const {
-    BSIM4ThresholdState th;
-    const Real T = guard_positive(temperature, params_.tnom);
-    th.temperature = T;
+template <typename T>
+BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bias,
+                                                    Real temperature, Real theta0vb0,
+                                                    Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const {
+    BSIM4ThresholdState<T> th;
+    const Real temp = guard_positive(temperature, params_.tnom);
+    th.temperature = temp;
     const Real leff = dimensions_.length;
     const Real weff = dimensions_.width;
 
-    const Real Xdep = params_.Xdep0 * bias.sqrt_phis / guard_positive(params_.sqrtPhi, 1e-6);
-    const Real dXdep_dVb = (params_.Xdep0 / guard_positive(params_.sqrtPhi, 1e-6)) * bias.dsqrtPhis_dVb;
+    const T Xdep = params_.Xdep0 * bias.sqrt_phis / guard_positive(params_.sqrtPhi, 1e-6);
 
     // Length and narrow-width threshold rolloff have the same body-bias
     // dependence, with separate coefficients (BSIM4 sections 2.4 and 2.5).
-    const Real sqrt_xdep = std::sqrt(std::max(Xdep, 1e-12));
-    auto rolloff = [&](Real numerator, Real body_coefficient) -> std::pair<Real, Real> {
-        const Real x = body_coefficient * bias.vbs_eff;
-        const Real scale = x >= -0.5 ? 1.0 : 1.0 / (3.0 + 8.0 * x);
-        const Real factor = x >= -0.5 ? 1.0 + x : (1.0 + 3.0 * x) * scale;
-        const Real length = params_.factor1 * sqrt_xdep * factor;
-        if (length <= 0.0) return {};
-        const Real arg = numerator / length;
-        const auto theta = bsim4_short_channel_factor(arg);
-        const Real dlength_dvb = params_.factor1 * (0.5 * factor * dXdep_dVb / sqrt_xdep +
-                                                    sqrt_xdep * body_coefficient * scale * scale);
-        return {theta.value, -theta.derivative * (arg / length) * dlength_dvb};
+    const T sqrt_xdep = sqrt(max(Xdep, 1e-12));
+    auto rolloff = [&](Real numerator, Real body_coefficient) -> T {
+        const T x = body_coefficient * bias.vbs_eff;
+        const T factor = x >= -0.5 ? 1.0 + x : (1.0 + 3.0 * x) / (3.0 + 8.0 * x);
+        const T length = params_.factor1 * sqrt_xdep * factor;
+        if (length <= 0.0) return 0.0;
+        return short_channel_factor<T>(numerator / length);
     };
-    const auto [Theta0, dTheta0_dVb] = rolloff(params_.dvt1 * leff, params_.dvt2);
-    Real shift_factor = params_.dvt0 * Theta0;
-    Real dshift_dvb = params_.dvt0 * dTheta0_dVb;
+    const T Theta0 = rolloff(params_.dvt1 * leff, params_.dvt2);
+    T shift_factor = params_.dvt0 * Theta0;
     if (params_.dvt0w != 0.0) {
-        const auto [width_theta, dwidth_dvb] = rolloff(params_.dvt1w * weff * leff, params_.dvt2w);
-        shift_factor += params_.dvt0w * width_theta;
-        dshift_dvb += params_.dvt0w * dwidth_dvb;
+        shift_factor += params_.dvt0w * rolloff(params_.dvt1w * weff * leff, params_.dvt2w);
     }
     const Real V0_nom = vbi_nom - phi_nom;
-    const Real Delt_vth = shift_factor * V0_nom;
-    const Real dDelt_vth_dVb = dshift_dvb * V0_nom;
+    const T Delt_vth = shift_factor * V0_nom;
     if (debug_delt_count_ < 3) {
         spdlog::debug("BSIM4 threshold rolloff: Vbseff={:.6e}, Xdep={:.6e}, Theta0={:.6e}, shift={:.6e} V",
                       bias.vbs_eff, Xdep, Theta0, Delt_vth);
@@ -942,19 +922,17 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     //   T1 = pParam->BSIM4k1ox * (T0 - 1.0) * pParam->BSIM4sqrtPhi
     //      + (pParam->BSIM4kt1 + pParam->BSIM4kt1l / Leff + pParam->BSIM4kt2 * Vbseff) * TempRatio;
     const Real T0_lpe = std::sqrt(1.0 + params_.lpe0 / leff);
-    const Real TempRatio = (T - params_.tnom) / params_.tnom;
+    const Real TempRatio = (temp - params_.tnom) / params_.tnom;
     const Real T1_lpe = params_.k1ox * (T0_lpe - 1.0) * params_.sqrtPhi;
-    const Real T1_temp = (params_.kt1 + params_.kt1l / leff + params_.kt2 * bias.vbs_eff) * TempRatio;
-    const Real T1 = T1_lpe + T1_temp;
+    const T T1_temp = (params_.kt1 + params_.kt1l / leff + params_.kt2 * bias.vbs_eff) * TempRatio;
+    const T T1 = T1_lpe + T1_temp;
 
     // BSIM4 threshold DIBL (manual 2.32–2.34). The low-eta continuation
     // measured in ngspice-47 meets the linear branch with unit slope.
-    const Real eta0 = params_.dibl_coefficient(T);
-    const Real eta = eta0 + params_.etab * bias.vbs_eff;
-    const Real eta_scale = eta < 1e-4 ? 1.0 / (3.0 - 2e4 * eta) : 1.0;
-    const Real eta_eff = eta < 1e-4 ? (2e-4 - eta) * eta_scale : eta;
-    const Real dDIBL_Sft_dVd = eta_eff * theta0vb0;
-    const Real DIBL_Sft = dDIBL_Sft_dVd * bias.vds;
+    const Real eta0 = params_.dibl_coefficient(temp);
+    const T eta = eta0 + params_.etab * bias.vbs_eff;
+    const T eta_eff = eta < 1e-4 ? (2e-4 - eta) / (3.0 - 2e4 * eta) : eta;
+    const T DIBL_Sft = eta_eff * theta0vb0 * bias.vds;
 
     // VTH0 is signed as on the card (negative for a PMOS); the threshold of
     // the N-channel equations takes TYPE * VTH0 (BSIM4 4.8.3 b4ld.c)
@@ -963,19 +941,19 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // ngspice formula: (k1ox * sqrtPhis - k1 * sqrtPhi) * Lpe_Vb
     // CRITICAL FIX: Use sqrtPhi_nom (nominal temperature value) NOT params_.sqrtPhi (operating temperature value)
     // The k1ox term requires the DIFFERENCE between bias-dependent sqrtPhis and nominal-temperature sqrtPhi_nom
-    const Real sqrtPhis = bias.sqrt_phis;  // Bias-dependent surface potential (operating temperature)
-    Real term_k1 = (params_.k1ox * sqrtPhis - params_.k1 * sqrtPhi_nom) * Lpe_Vb;
-    Real term_k2 = -params_.k2ox * bias.vbs_eff;  // Changed from k2 to k2ox with minus sign
-    Real term_delt = -Delt_vth;
-    Real term_k3 = (params_.k3 + params_.k3b * bias.vbs_eff) * Vth_NarrowW;
-    Real term_T1 = T1;
-    Real term_dibl_sft = -DIBL_Sft;
+    const T sqrtPhis = bias.sqrt_phis;  // Bias-dependent surface potential (operating temperature)
+    T term_k1 = (params_.k1ox * sqrtPhis - params_.k1 * sqrtPhi_nom) * Lpe_Vb;
+    T term_k2 = -params_.k2ox * bias.vbs_eff;  // Changed from k2 to k2ox with minus sign
+    T term_delt = -Delt_vth;
+    T term_k3 = (params_.k3 + params_.k3b * bias.vbs_eff) * Vth_NarrowW;
+    T term_T1 = T1;
+    T term_dibl_sft = -DIBL_Sft;
 
     if (vth_debug_count_ < 60) {  // Log first 60 calls to capture convergence
         spdlog::debug("==== BSIM4 compute_threshold DEBUG [call {}] ====", vth_debug_count_);
         spdlog::debug("  Input:  vgs_eff={:.6f} V, vds={:.6f} V, vbs_eff={:.6f} V", bias.vgs_eff, bias.vds, bias.vbs_eff);
         spdlog::debug("  Temperature: {:.6f} K ({:.2f}°C), Tnom: {:.6f} K, TempRatio: {:.6f}",
-                     T, T - 273.15, params_.tnom, TempRatio);
+                     temp, temp - 273.15, params_.tnom, TempRatio);
         spdlog::debug("  Vth components:");
         spdlog::debug("    vth0      = {:+.6e} V", term_vth0);
         spdlog::debug("    k1ox term = {:+.6e} V (k1ox={:.3f}, Lpe_Vb={:.3f})", term_k1, params_.k1ox, Lpe_Vb);
@@ -1012,52 +990,6 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         vth_final_count_++;
     }
 
-    // Calculate derivatives for gmb (dVth/dVb)
-    // Updated formula with k1ox and Lpe_Vb
-    // fix: Pure partial derivative - ngspice applies chain rule only at final gmb step
-    const Real dSqrtPhis_dVb = -0.5 / sqrtPhis;
-    const Real dk1_term_dVb = params_.k1ox * dSqrtPhis_dVb * Lpe_Vb;
-    const Real term1 = dk1_term_dVb;
-    const Real term2 = -params_.k2ox;  // Changed from k2 to -k2ox (derivative of -k2ox*Vbseff)
-    const Real term3 = -dDelt_vth_dVb;
-    const Real term4 = params_.k3b * Vth_NarrowW;
-    // T1 temperature term has Vbseff dependence through kt2
-    const Real dT1_dVb = params_.kt2 * TempRatio;
-    // DIBL_Sft has etab dependence
-    const Real term5 = -params_.etab * eta_scale * eta_scale * bias.vds * theta0vb0;
-    th.dVth_dVb = term1 + term2 + term3 + term4 + dT1_dVb + term5;
-    th.dVth_dVd = -dDIBL_Sft_dVd;
-
-    // Debug dVth_dVb breakdown
-    if (dvth_debug_count_ < 2) {
-        spdlog::debug("==== dVth_dVb Term Breakdown (call {}) ====", dvth_debug_count_);
-        spdlog::debug("  sqrtPhis         = {:.6e}", sqrtPhis);
-        spdlog::debug("  dVbs_eff_dVb     = {:.6e}", bias.dVbs_eff_dVb);
-        spdlog::debug("  dSqrtPhis_dVb    = {:.6e} (-0.5/sqrtPhis * dVbs_eff_dVb)", dSqrtPhis_dVb);
-        spdlog::debug("  Lpe_Vb           = {:.6e}", Lpe_Vb);
-        spdlog::debug("  k1ox             = {:.6e}", params_.k1ox);
-        spdlog::debug("  term1 (k1 body)  = {:.6e} (k1ox * dSqrtPhis_dVb * Lpe_Vb)", term1);
-        spdlog::debug("  term2 (-k2ox)    = {:.6e}", term2);
-        spdlog::debug("  term3 (-dDelt)   = {:.6e}", term3);
-        spdlog::debug("  term4 (k3b)      = {:.6e}", term4);
-        spdlog::debug("  dT1_dVb (kt2)    = {:.6e}", dT1_dVb);
-        spdlog::debug("  term5 (-etab)    = {:.6e}", term5);
-        spdlog::debug("  dVth_dVb (total) = {:.6e}", th.dVth_dVb);
-        spdlog::debug("  Expected (physics): ≈ -0.23 for k1=0.53, sqrtPhis≈1.15");
-        dvth_debug_count_++;
-    }
-
-    // DEBUG: Log dVth_dVb value and components
-    if (vth_call_count_ < 20) {  // Log first 20 calls
-        spdlog::debug("compute_threshold [call {}]: vbs_eff={:.6e}, dVbs_eff_dVb={:.6e}, vds={:.6f}",
-                     vth_call_count_, bias.vbs_eff, bias.dVbs_eff_dVb, bias.vds);
-        spdlog::debug("  dVth_dVb terms: k1ox*...={:.6e}, k2={:.6e}, -dDelt={:.6e}, k3b*...={:.6e}, dT1={:.6e}, -etab*vds*theta0vb0={:.6e}",
-                     term1, term2, term3, term4, dT1_dVb, term5);
-        spdlog::debug("  etab={:.6f}, theta0vb0={:.6e} (instance-specific)", params_.etab, theta0vb0);
-        spdlog::debug("  dVth_dVb total={:.6e} (gmb will be: -{:.6e} × gm)", th.dVth_dVb, th.dVth_dVb);
-        vth_call_count_++;
-    }
-
     // ===================================================================
     // Compute Abulk (bulk charge effect factor) - ngspice b4ld.c compatible
     // Reference: ngspice b4ld.c lines 1200-1240
@@ -1078,66 +1010,51 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     const Real Lpe_Vb_abulk = std::sqrt(1.0 + params_.lpeb / leff);
 
     // T1: Body effect contribution (k1ox/sqrtPhis + k2ox - k3b*Vth_NarrowW)
-    const Real sqrtPhis_safe = std::max(sqrtPhis, 0.01);
-    const Real T9_k1 = 0.5 * params_.k1ox * Lpe_Vb_abulk / sqrtPhis_safe;
+    const T sqrtPhis_safe = max(sqrtPhis, 0.01);
+    const T T9_k1 = 0.5 * params_.k1ox * Lpe_Vb_abulk / sqrtPhis_safe;
     // Note: Vth_NarrowW (narrow width term) is typically 0; k3b defaults to 0 in params
-    const Real T1_body = T9_k1 + params_.k2ox;  // k3b*Vth_NarrowW term omitted (k3b=0 default)
+    const T T1_body = T9_k1 + params_.k2ox;  // k3b*Vth_NarrowW term omitted (k3b=0 default)
 
     // T2: Geometry factor (a0*T5 + b0/(weff+b1))
-    const Real T9_geom = std::sqrt(params_.xj * Xdep);
-    const Real tmp1_geom = leff + 2.0 * T9_geom;
-    const Real T5_geom = leff / std::max(tmp1_geom, 1e-20);
-    const Real tmp2_a0 = params_.a0 * T5_geom;
+    const T T9_geom = sqrt(params_.xj * Xdep);
+    const T tmp1_geom = leff + 2.0 * T9_geom;
+    const T T5_geom = leff / max(tmp1_geom, 1e-20);
+    const T tmp2_a0 = params_.a0 * T5_geom;
     const Real tmp3_w = weff + params_.b1;
     const Real tmp4_b0 = params_.b0 / std::max(tmp3_w, 1e-20);
-    const Real T2_geom = tmp2_a0 + tmp4_b0;
+    const T T2_geom = tmp2_a0 + tmp4_b0;
 
     // Abulk0 = 1 + T1 * T2
-    Real Abulk0 = 1.0 + T1_body * T2_geom;
+    T Abulk0 = 1.0 + T1_body * T2_geom;
 
     // ngspice Abulk0 clipping: if Abulk0 < 0.1, use smoothing function
     if (Abulk0 < 0.1) {
-        const Real T9_clip = 1.0 / (3.0 - 20.0 * Abulk0);
+        const T T9_clip = 1.0 / (3.0 - 20.0 * Abulk0);
         Abulk0 = (0.2 - Abulk0) * T9_clip;
     }
 
     // AGS gate-bias modulation - ngspice b4ld.c formula:
     // T7 = T5^3, T8 = ags * a0 * T7, dAbulk_dVg = -T1 * T8
     // Abulk = Abulk0 + dAbulk_dVg * Vgsteff
-    const Real T6_geom = T5_geom * T5_geom;
-    const Real T7_geom = T5_geom * T6_geom;  // T5^3
-    const Real T8_ags = params_.ags * params_.a0 * T7_geom;
-    const Real dAbulk_dVg = -T1_body * T8_ags;
+    const T T6_geom = T5_geom * T5_geom;
+    const T T7_geom = T5_geom * T6_geom;  // T5^3
+    const T T8_ags = params_.ags * params_.a0 * T7_geom;
+    const T dAbulk_dVg = -T1_body * T8_ags;
 
-    // Subthreshold slope factor n with CDSC/CDSCB/CDSCD and derivatives (ngspice b4ld.c)
+    // Subthreshold slope factor n with CDSC/CDSCB/CDSCD (ngspice b4ld.c)
     const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
     const Real Cox_phys = epsilon_ox / guard_positive(params_.toxe, 5e-10);
     const Real epssub = kBsim4EpsSi;
-    const Real cdep0 = std::sqrt(kBsim4Charge * epssub * params_.ndep * 1.0e6 /
-                                 (2.0 * std::max(bias.phis, 1e-6)));
+    const T cdep0 = sqrt(kBsim4Charge * epssub * params_.ndep * 1.0e6 / (2.0 * max(bias.phis, 1e-6)));
     // ngspice b4ld.c: tmp1 = epssub / Xdep (no cit here)
     // cit is added only once in tmp4, not in tmp1
     th.depletion_capacitance = cdep0;
-    const Real tmp1_n = cdep0;  // Bug fix: removed + params_.cit
-    const Real nfactor = params_.subthreshold_factor(T);
-    const Real tmp2_n = nfactor * tmp1_n;
-    const Real tmp3_n = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
-    Real tmp4_n = (tmp2_n + tmp3_n * Theta0 + params_.cit) / Cox_phys;
-    if (tmp4_n >= -0.5) {
-        th.n = 1.0 + tmp4_n;
-        th.dn_dVb = (-tmp2_n / std::max(Xdep, 1e-20) * dXdep_dVb
-                     + tmp3_n * dTheta0_dVb
-                     + params_.cdscb * Theta0) / Cox_phys;
-        th.dn_dVd = params_.cdscd * Theta0 / Cox_phys;
-    } else {
-        const Real T0_n = 1.0 / (3.0 + 8.0 * tmp4_n);
-        th.n = (1.0 + 3.0 * tmp4_n) * T0_n;
-        const Real T0_n_sq = T0_n * T0_n;
-        th.dn_dVb = (-tmp2_n / std::max(Xdep, 1e-20) * dXdep_dVb
-                     + tmp3_n * dTheta0_dVb
-                     + params_.cdscb * Theta0) / Cox_phys * T0_n_sq;
-        th.dn_dVd = params_.cdscd * Theta0 / Cox_phys * T0_n_sq;
-    }
+    const T tmp1_n = cdep0;  // Bug fix: removed + params_.cit
+    const Real nfactor = params_.subthreshold_factor(temp);
+    const T tmp2_n = nfactor * tmp1_n;
+    const T tmp3_n = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
+    const T tmp4_n = (tmp2_n + tmp3_n * Theta0 + params_.cit) / Cox_phys;
+    th.n = tmp4_n >= -0.5 ? 1.0 + tmp4_n : (1.0 + 3.0 * tmp4_n) / (3.0 + 8.0 * tmp4_n);
 
     // DEBUG: n calculation breakdown
     if (n_debug_count_ < 5) {
@@ -1156,82 +1073,46 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         n_debug_count_++;
     }
 
-    const Real Vtm = bsim4_thermal_voltage(T);
+    const Real Vtm = bsim4_thermal_voltage(temp);
     // Pocket-implant DITS, BSIM4 2.20–2.22. The logarithmic shift depends
-    // on the subthreshold swing, so its derivatives include dn/dV.
+    // on the subthreshold swing.
     if (params_.dvtp0 > 0.0) {
         const Real ratio = params_.dvtp0 / leff;
         const Real base = std::log1p(ratio);
-        const Real exponent = -params_.dvtp1 * bias.vds;
+        const T exponent = -params_.dvtp1 * bias.vds;
         // log(1 + ratio + ratio*exp(x)) = base + log(1 + exp(z)).
         // Only exponentiate a nonpositive argument, including for negative DVTP1.
-        const Real z = std::log(ratio) - base + exponent;
-        const Real e = std::exp(-std::abs(z));
+        const T z = std::log(ratio) - base + exponent;
         const Real vt_pocket = params_.tempmod == 2 || params_.tempmod == 3
                                ? bsim4_thermal_voltage(params_.tnom) : Vtm;
-        const Real per_n = vt_pocket * (base + std::max(0.0, z) + std::log1p(e));
-        const Real weight = (z >= 0.0 ? 1.0 : e) / (1.0 + e);
-        th.vth += th.n * per_n;
-        th.dVth_dVb += th.dn_dVb * per_n;
-        th.dVth_dVd += th.dn_dVd * per_n;
-        th.dVth_dVd -= th.n * vt_pocket * params_.dvtp1 * weight;
+        th.vth += th.n * (vt_pocket * (base + max(z, 0.0) + log1p(exp(-abs(z)))));
     }
     if (pocket_amplitude_ != 0.0) {
-        const Real shift = std::tanh(params_.dvtp4 * bias.vds);
-        th.vth -= pocket_amplitude_ * shift;
-        th.dVth_dVd -= pocket_amplitude_ * ((1.0 - shift * shift) * params_.dvtp4);
+        th.vth -= pocket_amplitude_ * tanh(params_.dvtp4 * bias.vds);
     }
     compute_gate_overdrive(bias, th);
-    const Real vgsteff = th.vgsteff;
+    const T vgsteff = th.vgsteff;
 
     th.abulk0 = Abulk0;
-    th.dAbulk_dVg = dAbulk_dVg;
 
     // Body-bias factor 1 / (1 + KETA Vbseff) of Abulk (BSIM4 manual,
     // eq. 5.1; the BSIM4 4.8.3 code, with its smooth form below
     // KETA Vbseff = -0.9)
-    const Real T2_keta = params_.keta * bias.vbs_eff;
-    Real keta_factor;
-    Real dketa_dVbseff;
-    if (T2_keta >= -0.9) {
-        keta_factor = 1.0 / (1.0 + T2_keta);
-        dketa_dVbseff = -params_.keta * keta_factor * keta_factor;
-    } else {
-        const Real T1_keta = 1.0 / (0.8 + T2_keta);
-        keta_factor = (17.0 + 20.0 * T2_keta) * T1_keta;
-        dketa_dVbseff = -params_.keta * T1_keta * T1_keta;
-    }
+    const T T2_keta = params_.keta * bias.vbs_eff;
+    const T keta_factor = T2_keta >= -0.9 ? 1.0 / (1.0 + T2_keta) : (17.0 + 20.0 * T2_keta) / (0.8 + T2_keta);
     th.keta_factor = keta_factor;
 
-    Real Abulk = Abulk0 + dAbulk_dVg * vgsteff;
+    T Abulk = Abulk0 + dAbulk_dVg * vgsteff;
 
     // ngspice Abulk clipping: if Abulk < 0.1, use smoothing function
     if (Abulk < 0.1) {
-        const Real T10_clip = 1.0 / (3.0 - 20.0 * Abulk);
+        const T T10_clip = 1.0 / (3.0 - 20.0 * Abulk);
         Abulk = (0.2 - Abulk) * T10_clip;
     }
 
-    Abulk = std::clamp(Abulk, 0.1, 10.0);
+    Abulk = clamp(Abulk, 0.1, 10.0);
     th.abulk = Abulk * keta_factor;
 
-    // Calculate dAbulk_dVb for gmb calculation
-    // With AGS: Abulk = Abulk0 + dAbulk_dVg * Vgsteff
-    // dAbulk_dVb = dAbulk0_dVb + dAbulk_dVg * dVgsteff_dVb
-    // where dVgsteff_dVb ≈ -dVth_dVb (since Vgsteff ≈ vgs - vth)
-
-    // dAbulk0_dVb = T2 * dT1_body_dVb + T1 * dT2_geom_dVb
-    const Real dT1_body_dVb = -0.25 * params_.k1ox * Lpe_Vb_abulk / (sqrtPhis_safe * sqrtPhis_safe) * bias.dsqrtPhis_dVb;
-    // Also include Xdep dependence in T2 via T9_geom
-    const Real dT9_geom_dVb = 0.5 * params_.xj / std::max(T9_geom, 1e-20) * dXdep_dVb;
-    const Real dT5_geom_dVb = -2.0 * T9_geom * dT9_geom_dVb / (tmp1_geom * tmp1_geom);
-    const Real dT2_geom_dVb = params_.a0 * dT5_geom_dVb;
-    const Real dAbulk0_dVb = T2_geom * dT1_body_dVb + T1_body * dT2_geom_dVb;
-
-    // AGS contribution to dAbulk_dVb: dAbulk_dVg * dVgsteff_dVb
-    // dVgsteff_dVb ≈ -dVth_dVb
-    const Real dVgsteff_dVb = -th.dVth_dVb;
-    th.dAbulk_dVb = (dAbulk0_dVb + dAbulk_dVg * dVgsteff_dVb) * keta_factor
-                    + Abulk * dketa_dVbseff * bias.dVbs_eff_dVb;
     // Vdsat below takes Abulk with the KETA factor, as in b4ld.c
     Abulk *= keta_factor;
 
@@ -1251,18 +1132,18 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
 
     // For mobility calculation, use max(vgsteff, 0) to avoid negative gate overdrive
     // This is physically correct: mobility degradation only occurs in strong inversion
-    const Real vgsteff_for_mobility = std::max(vgsteff, 0.0);
-    th.ueff = compute_mobility(vgsteff_for_mobility, th.vth, bias.vbs_eff, T);
-    const Real vsat = params_.saturation_velocity(T);
+    const T vgsteff_for_mobility = max(vgsteff, 0.0);
+    th.ueff = compute_mobility(vgsteff_for_mobility, th.vth, bias.vbs_eff, temp);
+    const Real vsat = params_.saturation_velocity(temp);
     th.vsat = vsat;
 
     // Vdsat calculation with Abulk
     // EsatL = (2.0 * VSAT / mobility) * Leff (ngspice b4ld.c line 1827)
     // CRITICAL: Factor 2.0 is essential for correct vdsat calculation
     // Mobility normalization critical for accurate vdsat in short-channel devices
-    const Real mobility_safe = std::max(th.ueff, 1e-6);  // Guard: minimum 1e-6 m²/V-s
-    const Real Esat = 2.0 * vsat / mobility_safe;
-    const Real EsatL = Esat * leff;
+    const T mobility_safe = max(th.ueff, 1e-6);  // Guard: minimum 1e-6 m²/V-s
+    const T Esat = 2.0 * vsat / mobility_safe;
+    const T EsatL = Esat * leff;
     th.esat_length = EsatL;
 
     // vdsat branch selection logic
@@ -1271,13 +1152,13 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // NOTE: Using a1/a2-based compute_lambda() as pclm/leff approach failed
     // Lambda = pclm/leff = 2.89e7 caused T0 < 0, breaking vdsat calculation
     // Root cause: Circular dependency (vdsat needs Lambda, VADIBL needs vdsat, Lambda needs VADIBL)
-    const Real Lambda = compute_lambda(vgsteff);
+    const T Lambda = compute_lambda(vgsteff);
 
     // Calculate Rds (drain-source resistance)
-    const Real Rds = compute_rds(vgsteff, bias.sqrt_phis, T);
+    const T Rds = compute_rds(vgsteff, bias.sqrt_phis, temp);
 
     // Calculate Vgst2Vtm with +2.0*Vtm term (Bug fix)
-    const Real Vgst2Vtm = vgsteff + 2.0 * Vtm;
+    const T Vgst2Vtm = vgsteff + 2.0 * Vtm;
 
     // Get effective channel width
     const Real Weff = dimensions_.width;
@@ -1291,15 +1172,15 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     spdlog::debug("  prwg   = {:.6e}", params_.prwg);
     spdlog::debug("  Rds    = {:.6e} Ω", Rds);
     spdlog::debug("  Lambda = {:.6e}", Lambda);
-    const bool use_simple_formula = (std::abs(Rds) < 1e-9) && (std::abs(Lambda - 1.0) < 1e-9);
+    const bool use_simple_formula = (abs(Rds) < 1e-9) && (abs(Lambda - 1.0) < 1e-9);
     spdlog::debug("  Condition: (Rds < 1e-9) && (|Lambda - 1.0| < 1e-9) = {}", use_simple_formula);
 
     if (use_simple_formula) {
         // Branch 1: Simple formula (ngspice b4ld.c lines 1620-1635)
         // Used when BOTH Rds=0.0 AND Lambda=1.0 (ngspice exact condition)
         spdlog::debug("  → Using Branch 1 (Simple formula)");
-        const Real T0 = 1.0 / (Abulk * EsatL + Vgst2Vtm);
-        const Real T3 = EsatL * Vgst2Vtm;
+        const T T0 = 1.0 / (Abulk * EsatL + Vgst2Vtm);
+        const T T3 = EsatL * Vgst2Vtm;
         th.vdsat = T3 * T0;
         spdlog::debug("  → vdsat = {:.6e} V (Branch 1)", th.vdsat);
     } else {
@@ -1310,7 +1191,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  → vdsat = {:.6e} V (Branch 2)", th.vdsat);
     }
 
-    th.vdsat = std::max(th.vdsat, 0.0);
+    th.vdsat = max(th.vdsat, 0.0);
 
     // Removed vdsat floor approach - causes regressions
     // The subthreshold correction will be applied at the current stage instead
@@ -1325,7 +1206,7 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  leff     = {:.6e} m", leff);
         spdlog::debug("  EsatL    = Esat*leff = {:.6e} V", EsatL);
         spdlog::debug("  Abulk    = {:.6e}", Abulk);
-        spdlog::debug("  vgsteff/EsatL = {:.6e}", vgsteff/std::max(EsatL, 1e-12));
+        spdlog::debug("  vgsteff/EsatL = {:.6e}", vgsteff/max(EsatL, 1e-12));
         spdlog::debug("  Denominator = Abulk + vgsteff/EsatL = {:.6e}", Abulk + vgsteff/EsatL);
         spdlog::debug("  vdsat    = {:.6e} V", th.vdsat);
         vdsat_log_count_++;
@@ -1351,14 +1232,14 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // Calculate PvagTerm (used by both VADIBL and Cclm)
     // Reference: BSIM4.8.3 b4ld.c lines 1860-1875
     // ===================================================================
-    Real PvagTerm = 1.0;
+    T PvagTerm = 1.0;
     if (EsatL > 1e-10) {
-        const Real T8_pvag = params_.pvag / EsatL;
-        const Real T9_pvag = T8_pvag * vgsteff;
+        const T T8_pvag = params_.pvag / EsatL;
+        const T T9_pvag = T8_pvag * vgsteff;
         if (T9_pvag > -0.9) {
             PvagTerm = 1.0 + T9_pvag;
         } else {
-            const Real T4_pvag = 1.0 / (17.0 + 20.0 * T9_pvag);
+            const T T4_pvag = 1.0 / (17.0 + 20.0 * T9_pvag);
             PvagTerm = (0.8 + T9_pvag) * T4_pvag;
         }
     }
@@ -1372,8 +1253,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  EsatL    = {:.6e} V", EsatL);
         spdlog::debug("  vgsteff  = {:.6e} V", vgsteff);
         if (EsatL > 1e-10) {
-            const Real T8_pvag_dbg = params_.pvag / EsatL;
-            const Real T9_pvag_dbg = T8_pvag_dbg * vgsteff;
+            const T T8_pvag_dbg = params_.pvag / EsatL;
+            const T T9_pvag_dbg = T8_pvag_dbg * vgsteff;
             spdlog::debug("  T8_pvag  = {:.6e} (pvag/EsatL)", T8_pvag_dbg);
             spdlog::debug("  T9_pvag  = {:.6e} (T8×vgsteff)", T9_pvag_dbg);
         }
@@ -1422,21 +1303,20 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     }
 
     // Apply body-effect correction with pdiblcb
-    const Real T7 = params_.pdiblcb * bias.vbs_eff;
-    Real vadibl_factor = 1.0;
+    const T T7 = params_.pdiblcb * bias.vbs_eff;
+    T vadibl_factor = 1.0;
     if (T7 >= -0.9) {
         vadibl_factor = 1.0 / (1.0 + T7);
     } else {
-        const Real T4_vb = 1.0 / (0.8 + T7);
+        const T T4_vb = 1.0 / (0.8 + T7);
         vadibl_factor = (17.0 + 20.0 * T7) * T4_vb;
     }
 
     // Calculate VADIBL (DIBL voltage)
-    Real VADIBL;
+    T VADIBL;
     if (thetaRout > 1e-10 && vgsteff > 0.0) {
-        const Real Vgst2Vtm = vgsteff + 2.0 * Vtm;  // Fixed missing +2*Vtm term
-        const Real T0_va = Vgst2Vtm * Abulk * th.vdsat;
-        const Real T1_va = Vgst2Vtm + Abulk * th.vdsat;
+        const T T0_va = Vgst2Vtm * Abulk * th.vdsat;
+        const T T1_va = Vgst2Vtm + Abulk * th.vdsat;
         if (T1_va > 1e-9) {
             VADIBL = (Vgst2Vtm - T0_va / T1_va) / thetaRout * vadibl_factor;
         } else {
@@ -1471,15 +1351,9 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     th.vadibl = VADIBL;
 
     // ===================================================================
-    // Calculate and store VADITS, Vasat, Cclm
+    // Calculate and store VADITS and the pocket factor
     // Reference: BSIM4.8.3 b4ld.c lines 1765-1990
     // ===================================================================
-
-    // Calculate Vasat (simplified: use vdsat as approximation)
-    // Full ngspice formula at b4ld.c lines 1765-1779 is complex
-    // For initial implementation, vdsat is a good approximation
-    const Real Vasat = th.vdsat;
-    th.vasat = Vasat;
 
     // BSIM4 5.39 and 5.48. Both output-resistance mechanisms use the
     // pocket factor at the effective gate overdrive and operating temperature.
@@ -1487,7 +1361,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         th.pocket_factor = 1.0 / (1.0 + params_.fprout * std::sqrt(leff) / Vgst2Vtm);
     }
     if (params_.pdits > 0.0) {
-        const Real drain_factor = std::exp(std::min(34.0, params_.pditsd * bias.vds));
+        const T drain_exponent = params_.pditsd * bias.vds;
+        const T drain_factor = exp(drain_exponent < 34.0 ? drain_exponent : 34.0);
         th.vadits = th.pocket_factor * (1.0 + (1.0 + params_.pditsl * leff) * drain_factor) / params_.pdits;
     }
 
@@ -1495,15 +1370,16 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
 }
 
 // Vgsteff Smoothing Function
-void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4ThresholdState& th) const {
+template <typename T>
+void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const {
     // Physical constants (local definitions to avoid dependency on external headers)
     const Real pi = 3.14159265358979323846;  // Pi
 
     const Real Vtm = bsim4_thermal_voltage(th.temperature);
-    const Real n = th.n;
+    const T n = th.n;
 
     // Raw Vgst (can be negative in subthreshold region)
-    const Real Vgst = bias.vgs_eff - th.vth;
+    const T Vgst = bias.vgs_eff - th.vth;
 
     // Derived parameters
     // mstar: Vgsteff smoothing factor (default: 0.5 when minv=0.0)
@@ -1522,16 +1398,16 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
     const Real coxe = epsilon_ox / guard_positive(params_.toxe, 5e-10);
 
     // T0 = n * Vtm
-    const Real T0 = n * Vtm;
+    const T T0 = n * Vtm;
 
     // T1 = mstar * Vgst
-    const Real T1 = mstar * Vgst;
+    const T T1 = mstar * Vgst;
 
     // T2 = T1 / T0 = (mstar * Vgst) / (n * Vtm)
-    const Real T2 = T1 / std::max(T0, 1e-12);
+    const T T2 = T1 / max(T0, 1e-12);
 
-    // Calculate T10 and its derivatives based on region
-    Real T10, dT10_dVg, dT10_dVd, dT10_dVb;
+    // T10 by region
+    T T10;
 
     constexpr Real EXP_THRESHOLD = 34.0;  // exp(34) ≈ 5.8e14 (ngspice default)
     constexpr Real MIN_EXP = 1.713908431e-15;  // exp(-34)
@@ -1539,64 +1415,41 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
     if (T2 > EXP_THRESHOLD) {
         // Strong inversion region: Vgsteff ≈ mstar * Vgst
         T10 = T1;
-        dT10_dVg = mstar * bias.dVgs_eff_dVg;
-        dT10_dVd = -th.dVth_dVd * mstar;
-        dT10_dVb = -th.dVth_dVb * mstar;
 
     } else if (T2 < -EXP_THRESHOLD) {
         // Deep cutoff region: Vgsteff approaches small positive constant
-        T10 = Vtm * std::log1p(MIN_EXP);
-        dT10_dVg = 0.0;
-        dT10_dVd = T10 * th.dn_dVd;
-        dT10_dVb = T10 * th.dn_dVb;
-        T10 *= n;  // T10 = n * Vtm * log(1 + MIN_EXP)
+        T10 = n * (Vtm * std::log1p(MIN_EXP));
 
     } else {
         // Subthreshold/weak inversion region: EXPONENTIAL SMOOTHING
         // This is the KEY region that fixes VDS scaling!
-        const Real ExpVgst = std::exp(T2);
-        const Real T3 = Vtm * std::log1p(ExpVgst);
-        T10 = n * T3;  // = n * Vtm * log(1 + exp((mstar*Vgst)/(n*Vtm)))
-
-        // Derivatives (ngspice b4ld.c lines 1259-1262)
-        dT10_dVg = mstar * ExpVgst / (1.0 + ExpVgst);
-        dT10_dVb = T3 * th.dn_dVb - dT10_dVg * (th.dVth_dVb + Vgst * th.dn_dVb / std::max(n, 0.1));
-        dT10_dVd = T3 * th.dn_dVd - dT10_dVg * (th.dVth_dVd + Vgst * th.dn_dVd / std::max(n, 0.1));
-        dT10_dVg *= bias.dVgs_eff_dVg;
+        T10 = n * (Vtm * log1p(exp(T2)));  // = n * Vtm * log(1 + exp((mstar*Vgst)/(n*Vtm)))
     }
 
-    // Calculate T9 (quantum correction factor) and its derivatives
+    // Calculate T9 (quantum correction factor)
     // Reference: ngspice b4ld.c lines 1265-1291
-    const Real T1_offset = voffcbn - (1.0 - mstar) * Vgst;
-    const Real T2_offset = T1_offset / std::max(T0, 1e-12);
+    const T T1_offset = voffcbn - (1.0 - mstar) * Vgst;
+    const T T2_offset = T1_offset / max(T0, 1e-12);
 
-    Real T9, dT9_dVg, dT9_dVd, dT9_dVb;
+    T T9;
 
     if (T2_offset < -EXP_THRESHOLD) {
         // Deep cutoff
         const Real T3 = coxe * MIN_EXP / std::max(cdep0, 1e-12);
         T9 = mstar + T3 * n;
-        dT9_dVg = 0.0;
-        dT9_dVd = th.dn_dVd * T3;
-        dT9_dVb = th.dn_dVb * T3;
 
     } else if (T2_offset > EXP_THRESHOLD) {
         // Strong inversion
         const Real T3 = coxe * std::exp(EXP_THRESHOLD) / std::max(cdep0, 1e-12);
         T9 = mstar + T3 * n;
-        dT9_dVg = 0.0;
-        dT9_dVd = th.dn_dVd * T3;
-        dT9_dVb = th.dn_dVb * T3;
 
     } else {
         // Normal range: quantum correction
-        const Real ExpVgst_offset = std::exp(T2_offset);
+        const T ExpVgst_offset = exp(T2_offset);
         const Real T3 = coxe / std::max(cdep0, 1e-12);
-        const Real T4 = T3 * ExpVgst_offset;
-        const Real T5 = T1_offset * T4 / std::max(T0, 1e-12);
+        const T T4 = T3 * ExpVgst_offset;
 
         T9 = mstar + n * T4;
-        dT9_dVg = T3 * (mstar - 1.0) * ExpVgst_offset / std::max(Vtm, 1e-6);
 
         // DEBUG: T9 calculation
         if (t9_debug_count_ < 2) {
@@ -1607,82 +1460,13 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
             spdlog::debug("  T3 = {:.6e} (coxe/cdep0, coxe={:.6e}, cdep0={:.6e})", T3, coxe, cdep0);
             spdlog::debug("  mstar-1 = {:.6e}", mstar - 1.0);
             spdlog::debug("  Vtm = {:.6e}", Vtm);
-            spdlog::debug("  dT9_dVg (before *= dVgs_eff_dVg) = {:.6e}", dT9_dVg);
-            spdlog::debug("  dVgs_eff_dVg = {:.6e}", bias.dVgs_eff_dVg);
-            spdlog::debug("  dT9_dVg (after *= dVgs_eff_dVg) = {:.6e}", dT9_dVg * bias.dVgs_eff_dVg);
             t9_debug_count_++;
         }
-
-        // Debug dT9_dVb individual terms
-        if (dt9_debug_count_ < 2) {
-            spdlog::debug("==== dT9_dVb Term Breakdown (call {}) ====", dt9_debug_count_);
-            spdlog::debug("  T4             = {:.6e}", T4);
-            spdlog::debug("  T5             = {:.6e}", T5);
-            spdlog::debug("  dn_dVb         = {:.6e}", th.dn_dVb);
-            spdlog::debug("  dT9_dVg        = {:.6e} (before *= dVgs_eff_dVg)", dT9_dVg);
-            spdlog::debug("  dVth_dVb       = {:.6e}", th.dVth_dVb);
-            spdlog::debug("  Term1: T4*dn_dVb            = {:.6e}", T4 * th.dn_dVb);
-            spdlog::debug("  Term2: -dT9_dVg*dVth_dVb    = {:.6e}", -dT9_dVg * th.dVth_dVb);
-            spdlog::debug("  Term3: -T5*dn_dVb           = {:.6e}", -T5 * th.dn_dVb);
-            spdlog::debug("  dT9_dVb (sum of terms)      = {:.6e}", T4 * th.dn_dVb - dT9_dVg * th.dVth_dVb - T5 * th.dn_dVb);
-            spdlog::debug("  Expected (for ngspice):     ≈ +1.5 (positive!)");
-            dt9_debug_count_++;
-        }
-
-        dT9_dVb = T4 * th.dn_dVb - dT9_dVg * th.dVth_dVb - T5 * th.dn_dVb;
-        dT9_dVd = T4 * th.dn_dVd - dT9_dVg * th.dVth_dVd - T5 * th.dn_dVd;
-        dT9_dVg *= bias.dVgs_eff_dVg;
     }
 
     // Vgsteff = T10 / T9 (BSIM4 manual, eq. 3.7; BSIM4 4.8.3 b4ld.c)
-    const Real T9_corrected = T9;
+    const T Vgsteff = T10 / max(T9, 1e-12);
 
-    // Final Vgsteff = T10 / T9_corrected
-    const Real Vgsteff = T10 / std::max(T9_corrected, 1e-12);
-
-    // Derivatives using quotient rule: d(T10/T9) = (T9*dT10 - T10*dT9) / T9²
-    // Note: Use T9_corrected for consistency with the Vgsteff calculation
-    const Real T11 = T9_corrected * T9_corrected;
-    th.dVgsteff_dVg = (T9_corrected * dT10_dVg - T10 * dT9_dVg) / std::max(T11, 1e-24);
-    th.dVgsteff_dVd = (T9_corrected * dT10_dVd - T10 * dT9_dVd) / std::max(T11, 1e-24);
-    th.dVgsteff_dVb = (T9_corrected * dT10_dVb - T10 * dT9_dVb) / std::max(T11, 1e-24);
-
-
-    // Debug logging (+ derivative debugging)
-    if (vgsteff_debug_count_ < 2) {
-        spdlog::debug("==== Vgsteff Derivative Debug (call {}) ====", vgsteff_debug_count_);
-        spdlog::debug("  Inputs:");
-        spdlog::debug("    Vgst (raw)     = {:.6e} V", Vgst);
-        spdlog::debug("    n              = {:.6e}", n);
-        spdlog::debug("    Vtm            = {:.6e} V", Vtm);
-        spdlog::debug("    dVgs_eff_dVg   = {:.6e}", bias.dVgs_eff_dVg);
-        spdlog::debug("  Region: T2 = {:.6e} ({})", T2,
-                     (T2 > EXP_THRESHOLD) ? "Strong inversion" :
-                     (T2 < -EXP_THRESHOLD) ? "Deep cutoff" : "Subthreshold");
-        spdlog::debug("  Numerator/Denominator:");
-        spdlog::debug("    T10            = {:.6e}", T10);
-        spdlog::debug("    T9             = {:.6e}", T9);
-        spdlog::debug("    dT10_dVg       = {:.6e}", dT10_dVg);
-        spdlog::debug("    dT9_dVg        = {:.6e}", dT9_dVg);
-        spdlog::debug("  Quotient rule: (T9*dT10 - T10*dT9) / T9^2:");
-        spdlog::debug("    T9*dT10_dVg    = {:.6e}", T9 * dT10_dVg);
-        spdlog::debug("    T10*dT9_dVg    = {:.6e}", T10 * dT9_dVg);
-        spdlog::debug("    Numerator      = {:.6e}", T9 * dT10_dVg - T10 * dT9_dVg);
-        spdlog::debug("    T9^2           = {:.6e}", T11);
-        spdlog::debug("  dVgsteff_dVb calculation:");
-        spdlog::debug("    dT10_dVb       = {:.6e}", dT10_dVb);
-        spdlog::debug("    dT9_dVb        = {:.6e}", dT9_dVb);
-        spdlog::debug("    dVth_dVb       = {:.6e} (for ref)", th.dVth_dVb);
-        spdlog::debug("    dn_dVb         = {:.6e} (for ref)", th.dn_dVb);
-        spdlog::debug("    T9*dT10_dVb    = {:.6e}", T9 * dT10_dVb);
-        spdlog::debug("    T10*dT9_dVb    = {:.6e}", T10 * dT9_dVb);
-        spdlog::debug("    dVgsteff_dVb   = {:.6e}", th.dVgsteff_dVb);
-        spdlog::debug("    ngspice ref: gmb/gm ≈ 0.165, so dVgsteff_dVb ≈ 0.165");
-        spdlog::debug("  Output:");
-        spdlog::debug("    Vgsteff        = {:.6e} V", Vgsteff);
-        spdlog::debug("    dVgsteff_dVg   = {:.6e}", th.dVgsteff_dVg);
-        vgsteff_debug_count_++;
-    }
     spdlog::debug("==== Vgsteff Smoothing Function ====");
     spdlog::debug("  Inputs:");
     spdlog::debug("    Vgst (raw)     = {:.6e} V (can be negative)", Vgst);
@@ -1701,9 +1485,6 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
     spdlog::debug("    T9             = {:.6e}", T9);
     spdlog::debug("  Output:");
     spdlog::debug("    Vgsteff        = {:.6e} V (always positive!)", Vgsteff);
-    spdlog::debug("    dVgsteff_dVg   = {:.6e}", th.dVgsteff_dVg);
-    spdlog::debug("    dVgsteff_dVd   = {:.6e}", th.dVgsteff_dVd);
-    spdlog::debug("    dVgsteff_dVb   = {:.6e}", th.dVgsteff_dVb);
 
     th.vgsteff = Vgsteff;
 }
@@ -1713,20 +1494,21 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
 // Extracted from compute_cdrain (Quantum-Corrected Gate Capacitance block).
 // Reference: ngspice b4ld.c lines 1810-1827.
 //--------------------------------------------------------------------------------------
-std::pair<Real, Real> BSIM4Core::compute_coxeff_and_beta(Real vgsteff, Real ueff) const {
+template <typename T>
+std::pair<T, T> BSIM4Core::compute_coxeff_and_beta(const T& vgsteff, const T& ueff) const {
     const Real weff = dimensions_.width;
     const Real leff = dimensions_.length;
 
     // Step 1: Calculate Tcen (carrier effective depth)
     const Real vtfbphi2 = params_.vtfbphi2;
     const Real tmp2 = 2.0e8 * guard_positive(params_.toxp, 5e-10);
-    const Real T0 = std::max((vgsteff + vtfbphi2) / tmp2, 1e-20);
+    const T T0 = max((vgsteff + vtfbphi2) / tmp2, 1e-20);
 
     // Power law for density of states (DOS)
     // tmp3 = T0^(bdos * 0.7)
-    const Real tmp3 = std::exp(params_.bdos * 0.7 * std::log(T0));
-    const Real T1 = 1.0 + tmp3;
-    const Real Tcen = params_.ados * 1.9e-9 / T1;
+    const T tmp3 = exp(params_.bdos * 0.7 * log(T0));
+    const T T1 = 1.0 + tmp3;
+    const T Tcen = params_.ados * 1.9e-9 / T1;
 
     // Step 2: Calculate Coxeff (series capacitance model)
     // Coxeff = (epssub * coxp) / (epssub + coxp * Tcen)
@@ -1741,10 +1523,10 @@ std::pair<Real, Real> BSIM4Core::compute_coxeff_and_beta(Real vgsteff, Real ueff
         const Real tox = (params_.toxp > 0.0) ? params_.toxp : params_.toxe;
         coxp = params_.epsrox * eps0 / guard_positive(tox, 1e-9);
     }
-    const Real Coxeff = epssub * coxp / std::max(epssub + coxp * Tcen, 1e-20);
+    const T Coxeff = epssub * coxp / max(epssub + coxp * Tcen, 1e-20);
 
     // Transconductance parameter beta (with Coxeff, not Cox)
-    const Real beta = ueff * Coxeff * weff / guard_positive(leff, 1e-9);
+    const T beta = ueff * Coxeff * weff / guard_positive(leff, 1e-9);
 
     return {Coxeff, beta};
 }
@@ -1754,56 +1536,20 @@ std::pair<Real, Real> BSIM4Core::compute_coxeff_and_beta(Real vgsteff, Real ueff
 // Extracted from compute_cdrain (Accurate Vdseff smoothing block).
 // Reference: ngspice b4ld.c lines 1682-1721.
 //--------------------------------------------------------------------------------------
-std::pair<Real, Real> BSIM4Core::compute_vdseff(Real vdsat, Real vds, Real delta) const {
-    Real dVdseff_dVds = 1.0;    // Derivative of Vdseff wrt Vds
-
+template <typename T>
+T BSIM4Core::compute_vdseff(const T& vdsat, const T& vds, Real delta) const {
     // T1 = Vdsat - Vds - delta
-    const Real T1 = vdsat - vds - delta;
+    const T T1 = vdsat - vds - delta;
 
     // T2 = sqrt(T1² + 4·delta·Vdsat)
-    const Real T2 = std::sqrt(T1 * T1 + 4.0 * delta * vdsat);
+    const T T2 = sqrt(T1 * T1 + 4.0 * delta * vdsat);
     // Rationalize Vdsat - (T1 + T2)/2. The original difference loses
     // precision near the drain/source interchange.
-    const Real sum = vdsat + vds + delta + T2;
-    Real Vdseff = sum > 0.0 ? vds * (2.0 * vdsat / sum) : 0.0;
-
-    if (T1 >= 0.0) {
-        // dVdseff/dVds derivative
-        // dT1/dVds = -1, dT2/dVds = T1/T2 × dT1/dVds = -T1/T2
-        // dVdseff/dVds = -0.5 × (dT1/dVds + dT2/dVds) = 0.5 × (1 + T1/T2)
-        dVdseff_dVds = 0.5 * (1.0 + T1 / std::max(T2, 1e-12));
-    } else {
-        // Vds > Vdsat (deep saturation region)
-        // T4 = 2·delta / (T2 - T1)
-        const Real T2_minus_T1 = std::max(T2 - T1, 1e-12);
-        const Real T4 = 2.0 * delta / T2_minus_T1;
-
-        // dVdseff/dVds derivative for deep saturation
-        // dT4/dVds = -T4 × (1 - T1/T2) / (T2 - T1)
-        // dVdseff/dVds = -Vdsat × dT4/dVds = Vdsat × T4 × (1 - T1/T2) / (T2 - T1)
-        const Real T1_over_T2 = T1 / std::max(T2, 1e-12);
-        dVdseff_dVds = vdsat * T4 * (1.0 - T1_over_T2) / T2_minus_T1;
-    }
-
-    // Special cases
-    if (vds == 0.0) {
-        Vdseff = 0.0;
-        dVdseff_dVds = 1.0;  // Linear region: dVdseff/dVds → 1
-    }
+    const T sum = vdsat + vds + delta + T2;
+    const T Vdseff = sum > 0.0 ? vds * (2.0 * vdsat / sum) : 0.0;
 
     // Clamp to physical limits
-    if (Vdseff > vds) {
-        Vdseff = vds;
-        dVdseff_dVds = 1.0;  // Clamped: dVdseff/dVds = 1
-    }
-
-    // Guard against negative values
-    Vdseff = std::max(Vdseff, 0.0);
-
-    // Clamp dVdseff_dVds to physical range [0, 1]
-    dVdseff_dVds = std::clamp(dVdseff_dVds, 0.0, 1.0);
-
-    return {Vdseff, dVdseff_dVds};
+    return max(Vdseff > vds ? vds : Vdseff, 0.0);
 }
 
 //--------------------------------------------------------------------------------------
@@ -1811,20 +1557,21 @@ std::pair<Real, Real> BSIM4Core::compute_vdseff(Real vdsat, Real vds, Real delta
 // Extracted from compute_cdrain (Substrate Current Body Effect).
 // Reference: ngspice b4ld.c lines 1992-2011.
 //--------------------------------------------------------------------------------------
-Real BSIM4Core::compute_vascbe(Real vds, Real Vdseff, Real leff) const {
+template <typename T>
+T BSIM4Core::compute_vascbe(const T& vds, const T& Vdseff, Real leff) const {
     // Calculate litl = characteristic length (used in VASCBE calculation)
     // Formula: litl = sqrt(3 * eps_ox / eps_rox * xj * toxe)
     const Real litl_vascbe = params_.litl;  // BSIM4Params::compute_derived_params
 
-    Real VASCBE;
-    const Real diffVds_vascbe = vds - Vdseff;  // For VASCBE calculation only
+    T VASCBE;
+    const T diffVds_vascbe = vds - Vdseff;  // For VASCBE calculation only
     if ((params_.pscbe2 > 0.0) && (params_.pscbe1 >= 0.0)) {
 
         const Real EXP_THRESHOLD = 100.0;  // Same as ngspice MAX_EXP threshold
 
         if (diffVds_vascbe > params_.pscbe1 * litl_vascbe / EXP_THRESHOLD) {
-            const Real T0 = params_.pscbe1 * litl_vascbe / std::max(diffVds_vascbe, 1e-9);
-            VASCBE = leff * std::exp(T0) / params_.pscbe2;
+            const T T0 = params_.pscbe1 * litl_vascbe / max(diffVds_vascbe, 1e-9);
+            VASCBE = leff * exp(T0) / params_.pscbe2;
         } else {
             // When diffVds is very small, VASCBE becomes very large
             constexpr Real MAX_EXP = 2.688117142e+43;  // exp(100)
@@ -1838,963 +1585,86 @@ Real BSIM4Core::compute_vascbe(Real vds, Real Vdseff, Real leff) const {
     return VASCBE;
 }
 
-BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const BSIM4ThresholdState& th) const {
-    // BSIM4 analytical drain current calculation
-    // Reference: BSIM4.8.3 User's Manual, ngspice b4ld.c
-
-    const Real T = th.temperature;  // Use temperature from ThresholdState
-    const Real Vt = bsim4_thermal_voltage(T);  // Thermal voltage [V]
-
-    const Real vgsteff = th.vgsteff;
-    const Real dVgsteff_dVg = th.dVgsteff_dVg;
-    const Real dVgsteff_dVd = th.dVgsteff_dVd;
-    const Real dVgsteff_dVb = th.dVgsteff_dVb;
-    const Real abulk = th.abulk;
-
-    // Store other threshold state variables
-    const Real vdsat = th.vdsat;
-    const Real n = th.n;
-
-    // Device geometry
+// The channel current and the leakage currents at the drain, for T = Real or
+// with their derivatives for T = core::Dual (BSIM4.8.3 User's Manual, chapters
+// 5 and 6; b4ld.c). The output-resistance mechanisms multiply the channel
+// conductance; the last step multiplies it by Vdseff.
+template <typename T>
+BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
+                                                 const BSIM4ThresholdState<T>& th) const {
+    const Real temp = th.temperature;
+    const Real Vt = bsim4_thermal_voltage(temp);
     const Real leff = dimensions_.length;
-
-    // Quantum-Corrected Gate Capacitance (Coxeff) and transconductance parameter beta.
-    // Reference: ngspice b4ld.c lines 1810-1827. Extracted to compute_coxeff_and_beta().
-    const auto [Coxeff, beta] = compute_coxeff_and_beta(vgsteff, th.ueff);
-    (void)Coxeff;  // Coxeff not otherwise used in compute_cdrain; beta is consumed below.
-
-    // ===================================================================
-    // Lambda function for Ids calculation (RDSW self-consistent iteration)
-    // This allows recalculating Ids with different Vds_eff values
-    // ===================================================================
-    // Use raw Vgst (before smoothing) for region decision; smoothing forces
-    // positivity and would bypass the dedicated subthreshold branch.
-    const Real raw_vgst = bias.vgs_eff - th.vth;
-
-    // Return dVdseff_dVds, dVdseff_dVgs, and gm_before_chain for complete chain rule in gds
-    // Add dVdseff_dVb for complete chain rule in gmb (ngspice b4ld.c lines 5471-5479)
-    // ngspice formula: Gds = Ids * (dVdseff_dVd + dVdseff_dVg * dVgsteff_dVd) + vdseff * tmp1
-    // ngspice formula: Gmb = (Ids * (dVdseff_dVb + dVdseff_dVg * dVgsteff_dVb) + vdseff * tmp2) * dVbseff_dVb
-    // where tmp1 = Gds + Gm_before_chain * dVgsteff_dVd, tmp2 = Gmb_before_chain + Gm * dVgsteff_dVb
-    // refactor: lambda inlined directly into compute_cdrain (was called exactly once)
-    Real ids_cond = 0.0, gm_tmp = 0.0, gds_tmp = 0.0, gmb_tmp = 0.0;
-    Real vdseff = bias.vds;       // Default to bias.vds, overridden in SATURATION region
-    Real dVdseff_dVds = 1.0;      // Derivative of vdseff wrt Vds for gds calculation
-    Real dVdseff_dVgs = 0.0;      // Derivative of vdseff wrt Vgs for chain rule
-    Real dVdseff_dVb = 0.0;       // Derivative of vdseff wrt Vbs for gmb chain rule
-    Real gm_before_chain = 0.0;   // ∂Ids/∂Vgsteff BEFORE dVgsteff_dVg chain rule
-    bool deep_cutoff_taken = false;
-    {
-        // Phase Root-Cause: Removed diag_linear_medvds and all targeted diagnostics.
-        // Pure BSIM4.8.3 formulas only - no bias-specific empirical corrections.
-
-        // Region detection and calculation
-        // Relaxed cutoff threshold from -10 to -30 (ngspice-compatible)
-        // At -30*n*Vt, exp(-30) ≈ 9e-14, which is sufficiently small for numerical stability
-        // but allows proper subthreshold current calculation (Ids ~ 1e-14 A range)
-        // cutoff_threshold unused (kept for future implementations)
-
-        // ===================================================================
-        // Removed separate subthreshold branch (was raw_vgst < 0)
-        // The unified gche formula with Vgsteff smoothing handles ALL regions:
-        //   - Cutoff (Vgsteff → small positive via smoothing)
-        //   - Subthreshold (Vgsteff smoothly transitions)
-        //   - Linear/Triode (Vds < Vdsat)
-        //   - Saturation (Vds > Vdsat)
-        // The separate subthreshold branch caused discontinuity at raw_vgst=0
-        // resulting in non-monotonic Ids (current DROP when Vgs increases)
-        // ===================================================================
-        {
-            // ===================================================================
-            // Unified gche formula for ALL regions
-            // After Vgsteff smoothing, the gche formula handles:
-            //   - Subthreshold (Vgsteff small positive)
-            //   - Weak inversion (Vgsteff moderate)
-            //   - Linear/Triode (Vds < Vdsat)
-            //   - Saturation (Vds > Vdsat)
-            // Reference: ngspice b4ld.c lines 1817-1847, 2138
-            // Note: Separate SUBTHRESHOLD and LINEAR branches removed
-            // ===================================================================
-
-            // ===================================================================
-            // Deep cutoff check (DISABLED)
-            // When Vgsteff is extremely small, the device is in deep cutoff.
-            // ngspice shows Ids ≈ 1pA in this region. Without this check,
-            // the gche formula generates µA-level leakage from small vgsteff.
-            // This threshold corresponds to about 3-4 decades below Vth.
-            //
-            // DISABLED - The Deep Cutoff branch causes 10x error
-            // in subthreshold region compared to ngspice. The unified gche
-            // formula should handle all regions including subthreshold.
-            // ===================================================================
-            const Real VGSTEFF_CUTOFF = 0.0;  // Disabled (was 1e-4)
-            if (vgsteff < VGSTEFF_CUTOFF) {
-                // Deep cutoff: Use exponential subthreshold model
-                // Ids ∝ exp(Vgst/(n*Vt)) in subthreshold
-                const Real inv_nVt = 1.0 / std::max(n * Vt, 1e-9);
-                const Real ids_subth = beta * n * Vt * Vt * limit_exp(raw_vgst * inv_nVt);
-                const Real Vds_eff_sub = std::max(bias.vds, 1e-6);
-                const Real one_minus_exp_vds = 1.0 - std::exp(-Vds_eff_sub / std::max(Vt, 1e-9));
-                ids_cond = ids_subth * one_minus_exp_vds;
-                // Floor at 1pA for numerical stability (ngspice compatible)
-                ids_cond = std::max(ids_cond, 1e-12);
-                gm_tmp = ids_cond * inv_nVt;
-                gds_tmp = ids_cond / std::max(Vds_eff_sub, 1e-6);
-                gmb_tmp = 0.0;
-
-                // Return early for deep cutoff
-                // Note: Return CONDUCTANCE (ids_cond / Vds) since final current = conductance × vdseff
-                // Include dVdseff_dVds=1.0, dVdseff_dVgs=0.0, gm_before_chain=gm_tmp for cutoff
-                // Include dVdseff_dVb=0.0 for gmb chain rule (no body effect in deep cutoff)
-                ids_cond = ids_cond / std::max(Vds_eff_sub, 1e-6);
-                vdseff = Vds_eff_sub;
-                dVdseff_dVds = 1.0;
-                dVdseff_dVgs = 0.0;
-                dVdseff_dVb = 0.0;
-                gm_before_chain = gm_tmp;
-                deep_cutoff_taken = true;
-            }
-            if (!deep_cutoff_taken) {
-
-            // ===================================================================
-            // gche (Channel Conductance) Model - Unified for ALL regions
-            // Reference: ngspice BSIM4.8.3 b4ld.c lines 1817-1847
-            // After Vgsteff smoothing, this formula handles subthreshold,
-            // linear, and saturation regions without separate branches
-            // ===================================================================
-
-            // Use accurate Vgst2Vtm (was approximation)
-            // Fixed to match ngspice b4ld.c line 1617
-            // Note: Use Vt (thermal voltage in compute_cdrain scope) = Vtm
-            const Real Vgst2Vtm = vgsteff + 2.0 * Vt;  // Fixed missing +2*Vt term
-
-            // ===================================================================
-            // Accurate vdseff (Effective Vds) Calculation
-            // Reference: ngspice BSIM4.8.3 b4ld.c lines 1682-1721.
-            // Extracted to compute_vdseff().
-            // ===================================================================
-            std::tie(vdseff, dVdseff_dVds) = compute_vdseff(vdsat, bias.vds, params_.delta);
-
-            // ===================================================================
-            // VASCBE (Substrate Current Body Effect)
-            // Reference: ngspice b4ld.c lines 1992-2011. Extracted to compute_vascbe().
-            // Note: This must be calculated AFTER vdseff is known.
-            // ===================================================================
-            const Real VASCBE = compute_vascbe(bias.vds, vdseff, leff);
-
-            // fgche2: Velocity saturation denominator
-            // T9 = vdseff / EsatL, where EsatL = Esat * Leff
-            const Real EsatL_local = th.esat_length;
-            const Real T9_gche = vdseff / std::max(EsatL_local, 1e-9);
-            const Real fgche2 = 1.0 + T9_gche;
-
-            // T0 factor: Saturation factor for gche
-            // ngspice b4ld.c: T0 = 1.0 - 0.5 * Abulk * vdseff / Vgst2Vtm
-            // where Vgst2Vtm = Vgsteff + 2*Vt (effective gate overdrive + thermal correction)
-            // This keeps T0 positive even in deep saturation!
-            // Vgst2Vtm is already computed above (line ~1415), reuse it via th.vgst2vtm or recompute
-            const Real Vgst2Vtm_gche = vgsteff + 2.0 * Vt;
-            const Real T0_gche = 1.0 - 0.5 * abulk * vdseff / std::max(Vgst2Vtm_gche, 1e-9);
-
-            // fgche1: Linear in Vgsteff (NOT quadratic!)
-            // This is the KEY difference from the old square-law model
-            const Real fgche1 = vgsteff * T0_gche;
-
-            // gche: Channel conductance (LINEAR in Vgsteff, not quadratic)
-            // gche = beta * fgche1 / fgche2
-            const Real gche = beta * fgche1 / std::max(fgche2, 1e-9);
-
-            // Log vgsteff/vdseff/gche for ngspice comparison
-            // Changed to trace level for normal operation
-            spdlog::trace("BSIM4 gche calculation:");
-            spdlog::trace("  vgsteff  = {:.6e} V", vgsteff);
-            spdlog::trace("  vdsat    = {:.6e} V", vdsat);
-            spdlog::trace("  vdseff   = {:.6e} V", vdseff);
-            spdlog::trace("  fgche1   = {:.6e} (vgsteff * T0_gche)", fgche1);
-            spdlog::trace("  fgche2   = {:.6e} (1 + vdseff/EsatL)", fgche2);
-            spdlog::trace("  gche     = {:.6e} A/V (beta * fgche1 / fgche2)", gche);
-            spdlog::trace("  T0_gche  = {:.6e}", T0_gche);
-            spdlog::trace("  EsatL    = {:.6e} V", EsatL_local);
-
-            // ===================================================================
-            // Enable RDSW series resistance in gche calculation
-            // Calculate Rds with prwg/prwb gate/body effects
-            // Reference: ngspice b4ld.c lines 1313-1336
-            // ===================================================================
-            const Real Rds_gche = compute_rds(vgsteff, bias.sqrt_phis, T);
-
-            // (Option 3): Conductance-First Architecture
-            // Idl: Drain CONDUCTANCE [A/V] (NOT current yet)
-            // ngspice b4ld.c line 1844: Idl = gche / T0; (conductance)
-            // Final conversion to current occurs at the end: cdrain = Ids * vdseff (ngspice line 2138)
-            const Real T0_idl = 1.0 + gche * Rds_gche;  // T0_idl = 1.0 (Rds_gche=0)
-            Real Idl = gche / std::max(T0_idl, 1e-9);  // Conductance [A/V]
-
-            // ===================================================================
-            // Add VADIBL multiplication (ngspice b4ld.c lines 2014-2020)
-            // Reference: Idsa = Idl * (1 + diffVds/VADIBL)
-            // ===================================================================
-            const Real diffVds = bias.vds - vdseff;  // Actual Vds - Effective Vds
-            // DROUT near zero can give a small, positive Early voltage.
-            const Real inv_vadibl = th.vadibl > 0.0 && th.vadibl < 1e5 ? 1.0 / th.vadibl : 0.0;
-            const Real dibl_factor = 1.0 + diffVds * inv_vadibl;
-            ids_cond = Idl * dibl_factor;
-
-            const Real inverse_vadits = 1.0 / th.vadits;
-            const Real dits_factor = 1.0 + diffVds * inverse_vadits;
-            const Real before_dits = ids_cond;
-            ids_cond *= dits_factor;
-
-            // ===================================================================
-            // Calculate full Cclm (ngspice b4ld.c lines 1882-1894)
-            // Must be calculated HERE (after Idl is known) rather than in compute_threshold()
-            // ===================================================================
-            Real Cclm_calc = 1e6;  // Default: effectively infinite (CLM disabled)
-            if (params_.pclm > 1e-10 && diffVds > 1e-10) {
-                // litl, the characteristic length (BSIM4Params::compute_derived_params)
-                const Real litl = params_.litl;
-
-                // Calculate esat = 2 × vsat / ueff (saturation electric field)
-                // Reference: ngspice b4ld.c line 1827 comment
-                const Real esat = 2.0 * th.vsat / std::max(th.ueff, 1e-9);
-
-                // Use PvagTerm from ThresholdState (calculated in compute_threshold)
-                // This ensures consistency between VADIBL and Cclm calculations
-                const Real PvagTerm = th.pvag_term;
-
-                // Calculate Rds (drain-source resistance) using PowWeffWr-corrected formula
-                // Reference: ngspice b4ld.c line 1883
-                // Must call compute_rds() here since we're in compute_cdrain(), not compute_threshold()
-                // Phase Root-Cause: Removed Rds *= 0.70 empirical correction.
-                const Real Rds = compute_rds(vgsteff, bias.sqrt_phis, T);
-
-                // Calculate T0 = 1 + Rds × Idl
-                const Real T0_cclm = 1.0 + Rds * Idl;
-
-                // Calculate T1 = Leff + Vdsat/Esat
-                // Reference: ngspice b4ld.c lines 1888-1890
-                const Real T2_cclm = th.vdsat / std::max(esat, 1e-9);
-                const Real T1_cclm = leff + T2_cclm;
-
-                // Calculate Cclm = FP × PvagTerm × T0 × T1 / (pclm × litl)
-                // Reference: ngspice b4ld.c line 1928
-                // ===================================================================
-                // Phase Root-Cause: Removed cclm_scale = 2.15 empirical factor.
-                // Using pure BSIM4.8.3 formula exactly as in ngspice.
-                // If errors persist, the root cause is in individual terms (FP, PvagTerm, etc.),
-                // not in an arbitrary scaling factor.
-                // ===================================================================
-                Cclm_calc = th.pocket_factor * PvagTerm * T0_cclm * T1_cclm / (params_.pclm * litl);
-            }
-
-            // ===================================================================
-            // Apply CLM multiplication with calculated Cclm_calc
-            // Reference: ngspice b4ld.c lines 2046-2060
-            // Formula: Idsa *= (1 + log(Va/Vasat)/Cclm)
-            // Va = Vasat + VACLM, where VACLM = Cclm × diffVds
-            //
-            // Implement ngspice-compatible Vasat formula
-            // Reference: ngspice b4ld.c lines 1635-1710
-            // Previous code used simplified Vasat = Vdsat, which caused:
-            //   - CLM factor of 1.40 at Vds=0.25V (40% boost)
-            //   - 13.5% current overestimation in linear region
-            // ngspice uses: Vasat = T0 / T1 where:
-            //   T0 = EsatL + Vdsat + 2 * WVCoxRds * Vgsteff * tmp4
-            //   T1 = 2/Lambda - 1 + WVCoxRds * Abulk
-            // ===================================================================
-            if (Cclm_calc < 1e5) {
-                // Calculate ngspice-compatible Vasat
-                // Reference: ngspice b4ld.c lines 1635-1710
-
-                // WVCoxRds = Weff × vsattemp × coxe × Rds
-                // coxe = epsilon_ox / toxe = 3.9 * eps0 / toxe
-                const Real coxe = params_.epsrox * eps0 / params_.toxe;
-                const Real Weff = dimensions_.width;
-                const Real vsattemp = th.vsat;  // Saturation velocity at temperature
-                const Real Rds_vasat = compute_rds(vgsteff, bias.sqrt_phis, T);
-                const Real WVCoxRds = Weff * vsattemp * coxe * Rds_vasat;
-
-                // Lambda calculation (ngspice b4ld.c lines 1550-1600)
-                // When A1=0 (default), Lambda = A2
-                Real Lambda;
-                if (params_.a1 == 0.0) {
-                    Lambda = params_.a2;
-                } else if (params_.a1 > 0.0) {
-                    const Real T0_lambda = 1.0 - params_.a2;
-                    const Real T1_lambda = T0_lambda - params_.a1 * vgsteff - 0.0001;
-                    const Real T2_lambda = std::sqrt(T1_lambda * T1_lambda + 0.0004 * T0_lambda);
-                    Lambda = params_.a2 + T0_lambda - 0.5 * (T1_lambda + T2_lambda);
-                } else {
-                    const Real T1_lambda = params_.a2 + params_.a1 * vgsteff - 0.0001;
-                    const Real T2_lambda = std::sqrt(T1_lambda * T1_lambda + 0.0004 * params_.a2);
-                    Lambda = 0.5 * (T1_lambda + T2_lambda);
-                }
-                Lambda = std::max(Lambda, 0.001);  // Prevent division by zero
-
-                // EsatL = esat × Leff
-                const Real EsatL = 2.0 * vsattemp / std::max(th.ueff, 1e-9) * leff;
-
-                // tmp4 = 1 - 0.5 * Abulk * Vdsat / Vgst2Vtm
-                const Real tmp4 = 1.0 - 0.5 * th.abulk * th.vdsat / std::max(Vgst2Vtm, 1e-12);
-
-                // T0 = EsatL + Vdsat + 2 * WVCoxRds * Vgsteff * tmp4
-                const Real T9_vasat_num = WVCoxRds * vgsteff;
-                const Real T0_vasat = EsatL + th.vdsat + 2.0 * T9_vasat_num * tmp4;
-
-                // T1 = 2/Lambda - 1 + WVCoxRds * Abulk
-                const Real T9_vasat_den = WVCoxRds * th.abulk;
-                const Real T1_vasat = 2.0 / Lambda - 1.0 + T9_vasat_den;
-
-                // Vasat = T0 / T1 (ngspice-compatible)
-                const Real Vasat_ngspice = T0_vasat / std::max(std::abs(T1_vasat), 1e-12);
-
-                // The CLM factor 1 + ln(Va/Vasat)/Cclm with Va = Vasat + VACLM
-                // (BSIM4 manual, eqs. 5.49 and 5.50; BSIM4 4.8.3 b4ld.c)
-                const Real Vasat_adjusted = Vasat_ngspice;
-                const Real VACLM = Cclm_calc * diffVds;
-                const Real Va = Vasat_adjusted + VACLM;
-                const Real T0_clm = std::log(std::max(Va / Vasat_adjusted, 1.0 + 1e-9));
-
-            // ===================================================================
-            // Pure BSIM4 CLM formula without empirical corrections
-            // Reference: ngspice b4ld.c lines 2046-2060
-            // ===================================================================
-            const Real T1_clm = T0_clm / std::max(Cclm_calc, 1e-9);
-
-            const Real clm_factor = 1.0 + T1_clm;
-            ids_cond *= clm_factor;
-            }
-
-            // ===================================================================
-            // VASCBE Multiplication (4th cascade stage)
-            // Reference: ngspice b4ld.c lines 2103-2106
-            // Formula: Ids *= (1 + diffVds / VASCBE)
-            //
-            // Removed ALL artificial clamps and weights.
-            // Previous code had:
-            //   - T9 clamped to 0.70 (limited boost to 1.70x max)
-            //   - body_weight exponential decay
-            //   - vg_weight inverse decay for strong inversion
-            // These caused massive current underestimation at high Vds:
-            //   - VeryHighVds (2.5V/5V): 0.070A vs 5.53A ref (78x too low!)
-            //   - Saturation-HighVgs (2V/3V): 0.045A vs 0.334A (7x too low!)
-            // Now using pure BSIM4.8.3 formula without modifications.
-            // ===================================================================
-            if (VASCBE < 1e5) {
-                const Real T9_vascbe = diffVds / std::max(VASCBE, 1e-9);
-                const Real vascbe_factor = 1.0 + T9_vascbe;
-                ids_cond *= vascbe_factor;
-                gds_tmp *= vascbe_factor;
-                gmb_tmp *= vascbe_factor;
-            }
-
-            // ===================================================================
-            // All empirical corrections removed.
-            // Using pure BSIM4.8.3 formulas only.
-            // See ngspice b4ld.c for reference implementation.
-            // ===================================================================
-
-            // Correct dVdsat_dVgsteff derivative
-            // vdsat = vgsteff × T0_gche / abulk, where T0_gche = 1/(1 + vgsteff/EsatL)
-            //
-            // Derivation using product rule:
-            // dT0_gche/dvgsteff = -T0_gche² / EsatL
-            // dvdsat/dvgsteff = [T0_gche + vgsteff × dT0_gche/dvgsteff] / abulk
-            //                 = T0_gche × [1 - vgsteff × T0_gche / EsatL] / abulk
-            //                 = T0_gche × [EsatL / (EsatL + vgsteff)] / abulk
-            //                 = T0_gche × T0_gche / abulk
-            //                 = T0_gche² / abulk
-            //
-            // This is MUCH smaller than the old formula (1.0 vs ~0.29 for typical bias)
-            const Real dVdsat_dVgs = T0_gche * T0_gche / std::max(abulk, 1e-6);
-
-            // dVdsat_dVb for gmb chain rule (ngspice b4ld.c lines 1681-1687)
-            // vdsat = vgsteff × T0_gche / abulk
-            //
-            // Using quotient rule: d(vgsteff × T0_gche / abulk)/dVbs =
-            //   (T0_gche × dVgsteff_dVb - vdsat × dAbulk_dVb) / abulk
-            //
-            // Note: dT0_gche_dVb ≈ 0 (T0_gche = 1/(1 + vgsteff/EsatL) where EsatL depends
-            // weakly on Vbs through vsat and mobility, which we approximate as constant)
-            const Real abulk_safe = std::max(abulk, 1e-6);
-            const Real dVdsat_dVb = (T0_gche * dVgsteff_dVb - vdsat * th.dAbulk_dVb) / abulk_safe;
-
-            // Correct dgche/dVgsteff matching ngspice b4ld.c lines 1869-1875
-            //
-            // ngspice formula:
-            //   gche = beta * fgche1 / fgche2
-            //   where fgche1 = Vgsteff * T0
-            //         T0 = 1 - 0.5 * vdseff * Abulk / Vgst2Vtm
-            //         fgche2 = 1 + vdseff / EsatL
-            //
-            // ngspice derivative (line 1870-1871):
-            //   dgche_dVg = (beta * dfgche1_dVg + fgche1 * dbeta_dVg - gche * dfgche2_dVg) / fgche2
-            //
-            // where:
-            //   dfgche1_dVg = Vgsteff * dT0_dVg + T0  (product rule on Vgsteff * T0)
-            //   dT0_dVg = 0.5 * vdseff * Abulk / Vgst2Vtm^2 (from T0 = 1 - 0.5*vdseff*Abulk/Vgst2Vtm)
-            //         = (1 - T0) / Vgst2Vtm
-            //
-            // Simplified formula (ignoring dbeta_dVg which is smaller in subthreshold):
-            //   dgche_dVg ≈ (beta * dfgche1_dVg - gche * dfgche2_dVg) / fgche2
-            //
-            const Real Vgst2Vtm_safe = std::max(Vgst2Vtm_gche, 1e-9);
-            const Real dT0_dVg = (1.0 - T0_gche) / Vgst2Vtm_safe;
-            const Real dfgche1_dVg = vgsteff * dT0_dVg + T0_gche;  // Product rule: d(Vgsteff*T0)/dVgsteff
-
-            // dfgche2_dVg = dVdseff_dVg / EsatL (ignoring dEsatL_dVg which is smaller)
-            dVdseff_dVgs = (1.0 - dVdseff_dVds) * dVdsat_dVgs;  // write outer-scope var for chain rule in gds
-
-            // dVdseff_dVb for gmb chain rule (ngspice b4ld.c lines 1714-1721)
-            // vdseff smoothing: same pattern as dVdseff_dVgs
-            // dVdseff_dVb = (1 - dVdseff_dVds) × dVdsat_dVb
-            dVdseff_dVb = (1.0 - dVdseff_dVds) * dVdsat_dVb;  // write outer-scope var for chain rule in gmb
-
-            const Real dfgche2_dVg = dVdseff_dVgs / std::max(EsatL_local, 1e-9);
-
-            // Full dgche_dVg formula (ngspice line 1870-1871)
-            const Real dgche_dVgs = (beta * dfgche1_dVg - gche * dfgche2_dVg) / std::max(fgche2, 1e-9);
-
-            // ===================================================================
-            // dgche_dVb for gmb cascade (analogous to dgche_dVgs)
-            // Reference: ngspice b4ld.c (same pattern as dgche_dVg but w.r.t. Vbs)
-            //
-            // T0_gche = 1 - 0.5 * Abulk * vdseff / Vgst2Vtm
-            // dT0_dVb = -0.5 * (dAbulk_dVb * vdseff + Abulk * dVdseff_dVb) / Vgst2Vtm
-            //         + T0_offset * dVgst2Vtm_dVb / Vgst2Vtm  (smaller, ignoring)
-            //
-            // dfgche1_dVb = T0_gche * dVgsteff_dVb + vgsteff * dT0_dVb (product rule)
-            // dfgche2_dVb = dVdseff_dVb / EsatL
-            // dgche_dVb = (beta * dfgche1_dVb - gche * dfgche2_dVb) / fgche2
-            // ===================================================================
-            const Real dT0_dVb = -0.5 * (th.dAbulk_dVb * vdseff + abulk * dVdseff_dVb) / Vgst2Vtm_safe;
-            const Real dfgche1_dVb = T0_gche * dVgsteff_dVb + vgsteff * dT0_dVb;
-            const Real dfgche2_dVb = dVdseff_dVb / std::max(EsatL_local, 1e-9);
-            const Real dgche_dVb = (beta * dfgche1_dVb - gche * dfgche2_dVb) / std::max(fgche2, 1e-9);
-
-            // ===================================================================
-            // Correct gm cascade matching ngspice b4ld.c lines 2051-2139
-            //
-            // ngspice formula at line 2139:
-            //   Gm = (Ids * dVdseff_dVg + vdseff * tmp3) * dVgsteff_dVg;
-            //
-            // Where tmp3 is the CASCADE-CORRECTED dIds/dVgsteff (from line 2137).
-            //
-            // The cascade is computed through VADIBL, VADITS, VASCBE:
-            //   dIdsa_dVg = T0 * dIdl_dVg - Idl * dVdseff_dVg / VADIBL   (line 2051)
-            //   dIdsa_dVg = T0 * dIdsa_dVg - Idsa * dVdseff_dVg / VADITS (line 2059)
-            //   Gm = T0 * dIdsa_dVg - Idsa * dVdseff_dVg / VASCBE        (line 2127)
-            //
-            // KEY FIX: Each cascade stage:
-            //   1. Multiplies previous derivative by factor T0 = 1 + diffVds/VA
-            //   2. Subtracts current × dVdseff_dVg / VA
-            // ===================================================================
-            const Real T0_idl_sq = T0_idl * T0_idl;
-            // Note: diffVds = bias.vds - vdseff already computed above at line 1706
-
-            // Step 1: Base derivative dIdl_dVgsteff
-            // dIdl_dVg = dgche_dVg / T0_idl² (ignoring dRds_dVg for simplicity)
-            Real dIds_dVgsteff = dgche_dVgs / std::max(T0_idl_sq, 1e-18);
-
-            // Step 2: VADIBL cascade
-            // dIdsa_dVg = T0 * dIdl_dVg - Idl * dVdseff_dVg / VADIBL
-            dIds_dVgsteff = dibl_factor * dIds_dVgsteff - Idl * dVdseff_dVgs * inv_vadibl;
-
-            // Step 3: VADITS cascade
-            // dIdsa_dVg = T0 * dIdsa_dVg - Idsa * dVdseff_dVg / VADITS
-            dIds_dVgsteff = dits_factor * dIds_dVgsteff - before_dits * inverse_vadits *
-                (dVdseff_dVgs + diffVds * (1.0 - th.pocket_factor) / Vgst2Vtm);
-
-            // ===================================================================
-            // Step 3.5: Cclm cascade (ngspice b4ld.c lines 2070-2079)
-            // DIFFERENT formula from VADIBL/VADITS/VASCBE!
-            //   T0 = log(Va / Vasat)
-            //   T1 = T0 / Cclm
-            //   T9 = 1.0 + T1
-            //   dIdsa_dVg = dIdsa_dVg * T9 + Idsa * dT9_dVg  ← MULTIPLICATIVE!
-            //
-            // Implement full dT9_dVgsteff term for gm accuracy
-            // dT9_dVgsteff = dT0_dVgsteff / Cclm (ignoring dCclm_dVg)
-            // dT0_dVgsteff = dVa_dVgsteff / Va - dVasat_dVgsteff / Vasat
-            // where Vasat = Vdsat, so dVasat_dVgsteff = dVdsat_dVgs
-            // and Va = Vasat + Cclm*diffVds, so dVa_dVgsteff = dVasat_dVgsteff - Cclm*dVdseff_dVgs
-            // ===================================================================
-            if (Cclm_calc < 1e5 && th.vasat > 1e-9) {
-                const Real VACLM_gm = Cclm_calc * diffVds;
-                const Real Va_gm = th.vasat + VACLM_gm;
-                const Real T0_cclm_gm = std::log(std::max(Va_gm / th.vasat, 1.0 + 1e-9));
-                const Real T1_cclm_gm = T0_cclm_gm / std::max(Cclm_calc, 1e-9);
-                const Real T9_cclm = 1.0 + T1_cclm_gm;
-
-                // Compute dT9_dVgsteff for the missing cascade term
-                // Vasat = Vdsat, so dVasat_dVgsteff = dVdsat_dVgs
-                const Real dVasat_dVgsteff = dVdsat_dVgs;
-                // Va = Vasat + Cclm*diffVds = Vasat + Cclm*(Vds - vdseff)
-                // dVa_dVgsteff = dVasat_dVgsteff - Cclm * dVdseff_dVgs
-                const Real dVa_dVgsteff = dVasat_dVgsteff - Cclm_calc * dVdseff_dVgs;
-                // dT0_dVgsteff = dVa/Va - dVasat/Vasat
-                const Real dT0_dVgsteff = dVa_dVgsteff / std::max(Va_gm, 1e-12)
-                                        - dVasat_dVgsteff / std::max(th.vasat, 1e-12);
-                // dT9_dVgsteff = dT0/Cclm (ignoring dCclm_dVgsteff which is small)
-                const Real dT9_dVgsteff = dT0_dVgsteff / std::max(Cclm_calc, 1e-9);
-
-                // Idsa at this point (before CLM but after VADIBL/VADITS)
-                const Real Idsa_before_clm = ids_cond;
-
-                // Apply full CLM cascade: dIdsa_dVg = dIdsa_dVg * T9 + Idsa * dT9_dVg
-                const Real clm_term1 = dIds_dVgsteff * T9_cclm;
-                const Real clm_term2 = Idsa_before_clm * dT9_dVgsteff;
-                dIds_dVgsteff = clm_term1 + clm_term2;
-            }
-
-            // Step 4: VASCBE cascade
-            // Gm = T0 * dIdsa_dVg - Idsa * dVdseff_dVg / VASCBE
-            if (VASCBE < 1e5 && VASCBE > 1e-9) {
-                const Real T9_vascbe = diffVds / VASCBE;
-                const Real T0_vascbe = 1.0 + T9_vascbe;
-                const Real Idsa_before_vascbe = ids_cond;  // Approximation
-                dIds_dVgsteff = T0_vascbe * dIds_dVgsteff - Idsa_before_vascbe * dVdseff_dVgs / VASCBE;
-            }
-
-            // ===================================================================
-            // Physics guard for dIds_dVgsteff
-            // dIds/dVgsteff MUST be non-negative (more gate voltage = more current)
-            // If cascade produces negative value, use simpler strong inversion formula
-            // ===================================================================
-            if (dIds_dVgsteff < 0) {
-                // Fallback: In strong inversion, gm ≈ 2*Ids/(Vgs-Vth) = 2*Ids/vgsteff
-                // So dIds/dVgsteff ≈ gm ≈ 2*Ids/vgsteff
-                // But we need dIds/dVgsteff before chain rule, so use:
-                // dIds_dVgsteff ≈ 2 * ids_cond / max(vgsteff, Vt)
-                dIds_dVgsteff = 2.0 * ids_cond / std::max(vgsteff, Vt);
-            }
-
-            // Final gm formula (ngspice line 2139):
-            // Gm = (Ids * dVdseff_dVg + vdseff * tmp3) * dVgsteff_dVg
-            // Where tmp3 = dIds_dVgsteff (cascade-corrected derivative)
-            //
-            // CRITICAL FIX - ids_cond is CONDUCTANCE (A/V), not current (A)!
-            // The actual drain current is: Ids = ids_cond × vdseff
-            // ngspice uses actual current in this formula, so we must too.
-            const Real Ids_actual = ids_cond * vdseff;       // Actual current (A) = conductance × vdseff
-            const Real gm_term1 = Ids_actual * dVdseff_dVgs;  // Term 1: Ids × dVdseff/dVgsteff
-            const Real gm_term2 = vdseff * dIds_dVgsteff;     // Term 2: vdseff × dIds/dVgsteff (CASCADE-CORRECTED!)
-            gm_tmp = gm_term1 + gm_term2;
-
-            // ===================================================================
-            // Apply dVgsteff_dVg chain rule for gm
-            // Reference: ngspice b4ld.c line 2139:
-            //   Gm = (Ids * dVdseff_dVg + vdseff * tmp3) * dVgsteff_dVg;
-            //
-            // All derivatives computed above are ∂/∂Vgsteff (internal derivative).
-            // To get the true ∂Ids/∂Vgs, we must apply the chain rule:
-            //   ∂Ids/∂Vgs = (∂Ids/∂Vgsteff) × (∂Vgsteff/∂Vgs)
-            //             = gm_tmp × dVgsteff_dVg
-            //
-            // This is CRITICAL for subthreshold region where dVgsteff_dVg is very
-            // small (≈ vgsteff / (n × Vt) ≈ 1e-7 for deep subthreshold), which
-            // correctly reduces gm from ~1e-3 S to ~1e-9 S.
-            // ===================================================================
-
-            // Store gm_before_chain for use in gds chain rule
-            // This is ∂Ids/∂Vgsteff (before the ∂Vgsteff/∂Vgs chain rule)
-            gm_before_chain = gm_tmp;
-
-            gm_tmp *= dVgsteff_dVg;
-
-            // ===================================================================
-            // gmb cascade matching gm cascade (VADIBL → VADITS → VASCBE → CLM)
-            // Reference: ngspice b4ld.c lines 2051-2141 (gmb follows same pattern as gm)
-            //
-            // The key insight is that gmb needs its own cascade through output resistance
-            // models, just like gm. The cascade is:
-            //   dIdl_dVb → VADIBL → VADITS → VASCBE → CLM → dIds_dVb
-            // ===================================================================
-
-            // Step 1: Base derivative dIdl_dVb (same pattern as dIdl_dVgsteff)
-            // dIdl_dVb = dgche_dVb / T0_idl² (ignoring dRds_dVb)
-            Real dIds_dVb = dgche_dVb / std::max(T0_idl_sq, 1e-18);
-
-            // Step 2: VADIBL cascade for gmb
-            // dIdsa_dVb = T0 * dIdl_dVb - Idl * dVdseff_dVb / VADIBL
-            dIds_dVb = dibl_factor * dIds_dVb - Idl * dVdseff_dVb * inv_vadibl;
-
-            // Step 3: VADITS cascade for gmb
-            // dIdsa_dVb = T0 * dIdsa_dVb - Idsa * dVdseff_dVb / VADITS
-            dIds_dVb = dits_factor * dIds_dVb - before_dits * inverse_vadits *
-                (dVdseff_dVb + diffVds * (1.0 - th.pocket_factor) * dVgsteff_dVb / Vgst2Vtm);
-
-            // Step 3.5: CLM cascade for gmb (same pattern as gm CLM cascade)
-            // dIdsa_dVb = dIdsa_dVb * T9 + Idsa * dT9_dVb
-            if (Cclm_calc < 1e5 && th.vasat > 1e-9) {
-                const Real VACLM_gmb = Cclm_calc * diffVds;
-                const Real Va_gmb = th.vasat + VACLM_gmb;
-                const Real T0_cclm_gmb = std::log(std::max(Va_gmb / th.vasat, 1.0 + 1e-9));
-                const Real T1_cclm_gmb = T0_cclm_gmb / std::max(Cclm_calc, 1e-9);
-                const Real T9_cclm_b = 1.0 + T1_cclm_gmb;
-
-                // dT9_dVb calculation (similar to dT9_dVgsteff)
-                // Vasat = Vdsat, so dVasat_dVb = dVdsat_dVb
-                const Real dVasat_dVb = dVdsat_dVb;
-                // Va = Vasat + Cclm*diffVds = Vasat + Cclm*(Vds - vdseff)
-                // dVa_dVb = dVasat_dVb - Cclm * dVdseff_dVb
-                const Real dVa_dVb = dVasat_dVb - Cclm_calc * dVdseff_dVb;
-                // dT0_dVb = dVa/Va - dVasat/Vasat
-                const Real dT0_cclm_dVb = dVa_dVb / std::max(Va_gmb, 1e-12)
-                                        - dVasat_dVb / std::max(th.vasat, 1e-12);
-                // dT9_dVb = dT0/Cclm (ignoring dCclm_dVb which is small)
-                const Real dT9_dVb = dT0_cclm_dVb / std::max(Cclm_calc, 1e-9);
-
-                const Real Idsa_before_clm_b = ids_cond;
-                const Real clm_term1_b = dIds_dVb * T9_cclm_b;
-                const Real clm_term2_b = Idsa_before_clm_b * dT9_dVb;
-                dIds_dVb = clm_term1_b + clm_term2_b;
-            }
-
-            // Step 4: VASCBE cascade for gmb
-            // Gm = T0 * dIdsa_dVb - Idsa * dVdseff_dVb / VASCBE
-            if (VASCBE < 1e5 && VASCBE > 1e-9) {
-                const Real T9_vascbe_b = diffVds / VASCBE;
-                const Real T0_vascbe_b = 1.0 + T9_vascbe_b;
-                const Real Idsa_before_vascbe_b = ids_cond;  // Approximation
-                dIds_dVb = T0_vascbe_b * dIds_dVb - Idsa_before_vascbe_b * dVdseff_dVb / VASCBE;
-            }
-
-            // Physics guard for dIds_dVb (same as gm)
-            // For reasonable bias, dIds/dVb should be negative or small positive
-            // (body effect typically reduces current)
-            // No strict positivity constraint like gm
-
-            // Store dIds_dVb for use in gmb formula
-            // This replaces the old "Gmb_before ≈ 0" assumption
-
-            // ===================================================================
-            // Complete gds calculation based on ngspice b4ld.c
-            // Reference: ngspice lines 1854, 1860, 1866, 1872-1873, 1877-1883
-            //
-            // Full formula (was missing dfgche1_dVd term):
-            // 1. dT0_dVd = -0.5 * Abulk * dVdseff_dVd / Vgst2Vtm (line 1854)
-            // 2. dfgche1_dVd = Vgsteff * dT0_dVd (line 1860)
-            // 3. dfgche2_dVd = dVdseff_dVd / EsatL (line 1866, simplified)
-            // 4. dgche_dVd = (beta * dfgche1_dVd - gche * dfgche2_dVd) / fgche2 (lines 1872-1873)
-            // 5. T1 = (1 - Idl * Rds) / T0 (= 1 for Rds = 0)
-            // 6. dIdl_dVd = T1 * dgche_dVd
-            // ===================================================================
-
-            // Step 1: dT0_dVd (derivative of T0 = 1 - 0.5*vdseff*Abulk/Vgst2Vtm wrt Vds)
-            // ngspice line 1854: dT0_dVd = -0.5 * Abulk * dVdseff_dVd / Vgst2Vtm
-            const Real dT0_fgche1_dVd = -0.5 * abulk * dVdseff_dVds / std::max(Vgst2Vtm_gche, 1e-9);
-
-            // Step 2: dfgche1_dVd (derivative of fgche1 = Vgsteff * T0 wrt Vds)
-            // ngspice line 1860: dfgche1_dVd = Vgsteff * dT0_dVd
-            // Note: Vgsteff doesn't depend on Vds directly
-            const Real dfgche1_dVd = vgsteff * dT0_fgche1_dVd;
-
-            // ===================================================================
-            // Accurate dEsatL_dVd and dbeta_dVd calculation
-            // Reference: ngspice b4ld.c lines 1455-1510, 1608-1622, 1847
-            //
-            // The mobility (ueff) depends on Vth via the degradation denominator:
-            //   ueff = u0temp / Denomi
-            //   dueff_dVd = -ueff / Denomi * dDenomi_dVd
-            //   dDenomi_dVd = T13 * dVth_dVd  (ngspice lines 1470/1489/1509)
-            //
-            // For mobMod=0 (ngspice lines 1455-1473):
-            //   T0 = Vgsteff + 2*Vth - T14 (approximately Vgsteff + 2*Vth)
-            //   T3 = T0 / toxe
-            //   T2 = ua + uc * Vbseff
-            //   Denomi = 1 + T5 = 1 + T3 * (T2 + ub * T3) + T6
-            //   dDenomi_dVg = (T2 + 2.0 * ub * T3) / toxe
-            //   T13 = 2.0 * (dDenomi_dVg + T11 + T8)  (T11, T8 are ud-related)
-            //
-            // This affects EsatL and beta:
-            //   dEsatL_dVd = (EsatL / Denomi) * dDenomi_dVd  (ngspice line 1622)
-            //   dbeta_dVd = CoxeffWovL * dueff_dVd  (ngspice line 1847)
-            // ===================================================================
-
-            const Real dVth_dVd = th.dVth_dVd;  // DIBL effect (negative)
-            const Real toxe = guard_positive(params_.toxe, 5e-10);
-
-            // Compute T0 = Vgsteff + 2*Vth (effective field term)
-            const Real T0_mob = vgsteff + 2.0 * th.vth;
-            const Real T3_mob = T0_mob / toxe;  // E-field term
-
-            const auto [ua_eff, ub_eff, uc_eff, ud_eff] = params_.mobility_coefficients(T);
-
-            // T2 = ua + uc * Vbseff (body bias effect on mobility)
-            const Real T2_mob = ua_eff + uc_eff * bias.vbs_eff;
-
-            // Compute actual Denomi = 1 + T3*(T2 + ub*T3)
-            const Real e_eff = T3_mob;  // Effective field / toxe
-            const Real Denomi = 1.0 + T2_mob * e_eff + ub_eff * e_eff * e_eff;
-            const Real Denomi_safe = std::max(Denomi, 0.1);
-
-            // dDenomi_dVg = (T2 + 2.0 * ub * T3) / toxe  (ngspice line 1468)
-            const Real dDenomi_dVg = (T2_mob + 2.0 * ub_eff * T3_mob) / toxe;
-
-            // T13 = 2.0 * (dDenomi_dVg + T11 + T8)
-            // For ud=0 (typical), T11 = T8 = 0, so T13 = 2 * dDenomi_dVg
-            // TODO: Add ud contribution for mobMod with ud != 0
-            const Real T13_mob = 2.0 * dDenomi_dVg;
-
-            // dDenomi_dVd = T13 * dVth_dVd  (ngspice line 1470)
-            const Real dDenomi_dVd = T13_mob * dVth_dVd;
-
-            // dueff_dVd = -ueff / Denomi * dDenomi_dVd  (ngspice lines 1609-1611)
-            // ueff = u0temp / Denomi, so dueff_dVd = -ueff / Denomi * dDenomi_dVd
-            const Real dueff_dVd = -th.ueff / Denomi_safe * dDenomi_dVd;
-
-            // dEsatL_dVd = T0_esat * dueff_dVd where T0_esat = -EsatL / ueff
-            // dEsatL_dVd = (-EsatL / ueff) * (-ueff / Denomi * dDenomi_dVd)
-            // dEsatL_dVd = (EsatL / Denomi) * dDenomi_dVd  (ngspice line 1622)
-            const Real dEsatL_dVd = (EsatL_local / Denomi_safe) * dDenomi_dVd;
-
-            // dbeta_dVd = CoxeffWovL * dueff_dVd  (ngspice line 1847)
-            // For simplified model: dbeta_dVd = beta / ueff * dueff_dVd
-            const Real dbeta_dVd = beta / guard_positive(th.ueff, 1e-6) * dueff_dVd;
-
-            // Step 3: dfgche2_dVd (derivative of fgche2 = 1 + vdseff/EsatL wrt Vds)
-            // ngspice line 1866: dfgche2_dVd = (dVdseff_dVd - T9 * dEsatL_dVd) / EsatL
-            // T9 = vdseff / EsatL
-            const Real dfgche2_dVd = (dVdseff_dVds - T9_gche * dEsatL_dVd) / std::max(EsatL_local, 1e-9);
-
-            // Step 4: dgche_dVd (full formula including dfgche1_dVd and dbeta_dVd terms)
-            // ngspice lines 1872-1873:
-            //   dgche_dVd = (beta * dfgche1_dVd + fgche1 * dbeta_dVd - gche * dfgche2_dVd) / fgche2
-            // fgche1 = Vgsteff * T0_gche (already computed)
-            const Real fgche1_val = vgsteff * T0_gche;
-
-            // debug: trace individual terms of dgche_dVd
-            const Real dgche_term1 = beta * dfgche1_dVd;
-            const Real dgche_term2 = fgche1_val * dbeta_dVd;
-            const Real dgche_term3 = gche * dfgche2_dVd;
-            const Real dgche_numerator = dgche_term1 + dgche_term2 - dgche_term3;
-            const Real dgche_dVd = dgche_numerator / std::max(fgche2, 1e-9);
-
-            // Step 3-4: Derivative of Idl wrt Vds (T1 = 1 for Rds = 0)
-            const Real T1_idl = (1.0 - Idl * Rds_gche) / std::max(T0_idl, 1e-9);
-            const Real dIdl_dVd = T1_idl * dgche_dVd;
-
-            // Step 5-6: VADIBL effect (CLM-like term)
-            const Real gds_clm = Idl * (1.0 - dVdseff_dVds) * inv_vadibl;
-            const Real gds_direct = dibl_factor * dIdl_dVd;
-            gds_tmp = gds_direct + gds_clm;
-            if (inverse_vadits > 0.0) {
-                // At fixed Vgsteff only the drain exponential changes VADITS.
-                const Real log_slope = params_.pditsd * bias.vds < 34.0
-                    ? params_.pditsd * (1.0 - th.pocket_factor * inverse_vadits / params_.pdits) : 0.0;
-                gds_tmp = dits_factor * gds_tmp + before_dits * inverse_vadits *
-                    (1.0 - dVdseff_dVds - diffVds * log_slope);
-            }
-
-            // ===================================================================
-            // Complete CLM cascade derivative with dCclm_dVd
-            // Reference: ngspice b4ld.c lines 1916-1934, 2065-2078
-            //
-            // CLM cascade on ids: Idsa *= T9, where T9 = 1 + log(Va/Vasat)/Cclm
-            // CLM cascade on gds: dIdsa_dVd = dIdsa_dVd * T9 + Idsa * dT9_dVd
-            //
-            // Complete dT9_dVd formula (ngspice line 2074):
-            //   dT9_dVd = (dT0_dVd - T1 * dCclm_dVd) / Cclm
-            //   where T1 = log(Va/Vasat) / Cclm
-            //
-            // dCclm_dVd formula (ngspice lines 1933-1934):
-            //   dCclm_dVd = Cclm * (dPvagTerm_dVd/PvagTerm + dT0_cclm_dVd/T0_cclm + dT1_cclm_dVd/T1_cclm)
-            //   Simplified: dPvagTerm_dVd ≈ 0 (no dEsatL_dVd)
-            // ===================================================================
-            if (Cclm_calc < 1e5 && th.vasat > 1e-9) {
-                const Real VACLM_gds = Cclm_calc * diffVds;
-                const Real Va_gds = th.vasat + VACLM_gds;
-                const Real T0_cclm_gds = std::log(std::max(Va_gds / th.vasat, 1.0 + 1e-9));
-                const Real T1_cclm_gds = T0_cclm_gds / std::max(Cclm_calc, 1e-9);
-                const Real T9_cclm_gds = 1.0 + T1_cclm_gds;
-
-                // dVa_dVd = dVACLM_dVd (Vasat is constant in ngspice's CLM gds formula)
-                // dVACLM_dVd = dCclm_dVd * diffVds + Cclm * (1 - dVdseff_dVd)
-                //
-                // Note: initially added dVasat_dVd term incorrectly.
-                // ngspice b4ld.c line 2068 uses: T9 = dVa_dVd / Va (no Vasat derivative)
-
-                const Real dVACLM_base_dVd = Cclm_calc * (1.0 - dVdseff_dVds);
-
-                // Calculate dCclm_dVd (ngspice lines 1916-1934)
-                // Cclm = FP * PvagTerm * T0 * T1 / (pclm * litl)
-                // where T0 = 1 + Rds * Idl, T1 = Leff + Vdsat/Esat
-                // dCclm_dVd = Cclm * (dT0/T0 + dT1/T1) (ignoring dPvagTerm_dVd ≈ 0)
-                //
-                // dT0_dVd = Rds * dIdl_dVd (ngspice line 1919)
-                // dT1_dVd = dVdsat_dVd / Esat (ngspice line 1925, simplified)
-                const Real T0_cclm_base = 1.0 + Rds_gche * Idl;
-                const Real dT0_cclm_base_dVd = Rds_gche * dIdl_dVd;
-                // T1_cclm ≈ Leff (Vdsat/Esat term is small)
-                const Real T1_cclm_base = dimensions_.length;
-                const Real dT1_cclm_base_dVd = 0.0;  // Simplified
-
-                // dCclm_dVd / Cclm = dT0/T0 + dT1/T1
-                const Real dCclm_over_Cclm_dVd = dT0_cclm_base_dVd / std::max(T0_cclm_base, 1e-9)
-                                                + dT1_cclm_base_dVd / std::max(T1_cclm_base, 1e-9);
-                const Real dCclm_dVd = Cclm_calc * dCclm_over_Cclm_dVd;
-
-                // Complete dVa_dVd including dCclm_dVd effect on VACLM
-                // dVa_dVd = dVACLM_base_dVd + dCclm_dVd * diffVds
-                const Real dVa_dVd = dVACLM_base_dVd + dCclm_dVd * diffVds;
-
-                // Corrected ngspice formula (line 2068):
-                //   T9 = dVa_dVd / Va  (no dVasat_dVd subtraction!)
-                // The dVasat_dVd term was incorrectly added in initial .
-                // ngspice uses T9 = dVa_dVd / Va directly, then applies:
-                //   dT9_dVd = (T9 - T1 * dCclm_dVd) / Cclm
-                const Real dT0_clm_dVd = dVa_dVd / std::max(Va_gds, 1e-12);
-
-                // Complete dT9_dVd formula (ngspice line 2074):
-                // dT9_dVd = (dT0_dVd - T1 * dCclm_dVd) / Cclm
-                const Real dT9_dVd = (dT0_clm_dVd - T1_cclm_gds * dCclm_dVd) / std::max(Cclm_calc, 1e-9);
-
-                // Apply CLM cascade: dIdsa_dVd = dIdsa_dVd * T9 + Idsa * dT9_dVd
-                const Real gds_before_clm = gds_tmp;
-                const Real clm_gds_term1 = gds_before_clm * T9_cclm_gds;
-                const Real clm_gds_term2 = ids_cond * dT9_dVd;
-                gds_tmp = clm_gds_term1 + clm_gds_term2;
-            }
-
-            // Full ngspice gmb chain rule (b4ld.c lines 2140-2141)
-            // ngspice formula:
-            //   tmp2 = Gmb_before + Gm × dVgsteff_dVb
-            //   Gmb = (Ids × (dVdseff_dVb + dVdseff_dVg × dVgsteff_dVb) + vdseff × tmp2) × dVbseff_dVb
-            //
-            // This includes TWO contributions to gmb:
-            // 1. Direct effect: Ids changes because vdseff changes with Vbs
-            // 2. Indirect effect: Ids changes through gm × dVgsteff/dVbs
-            //
-            // Previous formula was missing the direct vdseff contribution.
-            // Note: Ids_actual is already defined above (line 2185) as ids_cond × vdseff
-
-            // =====================================================================
-            // Simplified gmb formula
-            // =====================================================================
-            // Key insight: gmb = ∂Ids/∂Vbs represents how drain current changes with body bias.
-            //
-            // Since gm_before_chain = ∂Ids/∂Vgsteff (NOT ∂ids_cond/∂Vgsteff), the product
-            // rule for Ids = ids_cond × vdseff is already accounted for in gm_before_chain.
-            //
-            // Therefore, the correct formula is simply:
-            //   gmb = gm_before_chain × dVgsteff_dVb × dVbs_eff_dVb
-            //
-            // Numerical verification shows this matches the numerical differentiation result:
-            //   - tmp2_gmb (analytical) = 1.794 mS
-            //   - gmb (numerical) = 1.784 mS
-            //   - Error: < 1%
-            //
-            // Previous bug: gmb_term2 = vdseff × tmp2_gmb had an erroneous vdseff factor
-            // that reduced gmb by ~10-13x (vdseff ≈ 0.076V << 1).
-            // =====================================================================
-            const Real tmp2_gmb = gm_before_chain * dVgsteff_dVb;
-
-            // Simplified correct formula:
-            gmb_tmp = tmp2_gmb * bias.dVbs_eff_dVb;
-            } // end if (!deep_cutoff_taken)
+    const T& vgsteff = th.vgsteff;
+    const T Vgst2Vtm = vgsteff + 2.0 * Vt;
+
+    const T beta = compute_coxeff_and_beta(vgsteff, th.ueff).second;
+    const T vdseff = compute_vdseff(th.vdsat, bias.vds, params_.delta);
+
+    // gche, the channel conductance [A/V]. The smoothed Vgsteff covers the
+    // subthreshold, linear and saturation regions with one formula.
+    const T fgche2 = 1.0 + vdseff / max(th.esat_length, 1e-9);
+    const T fgche1 = vgsteff * (1.0 - 0.5 * th.abulk * vdseff / max(Vgst2Vtm, 1e-9));
+    const T gche = beta * fgche1 / max(fgche2, 1e-9);
+
+    spdlog::trace("BSIM4 gche calculation:");
+    spdlog::trace("  vgsteff  = {:.6e} V", vgsteff);
+    spdlog::trace("  vdsat    = {:.6e} V", th.vdsat);
+    spdlog::trace("  vdseff   = {:.6e} V", vdseff);
+    spdlog::trace("  fgche1   = {:.6e}", fgche1);
+    spdlog::trace("  fgche2   = {:.6e} (1 + vdseff/EsatL)", fgche2);
+    spdlog::trace("  gche     = {:.6e} A/V (beta * fgche1 / fgche2)", gche);
+    spdlog::trace("  EsatL    = {:.6e} V", th.esat_length);
+
+    // The internal series resistance (RDSMOD = 0)
+    const T Rds = compute_rds(vgsteff, bias.sqrt_phis, temp);
+    const T Idl = gche / max(1.0 + gche * Rds, 1e-9);
+
+    // DIBL. DROUT near zero can give a small, positive Early voltage.
+    const T diffVds = bias.vds - vdseff;
+    const T inv_vadibl = th.vadibl > 0.0 && th.vadibl < 1e5 ? 1.0 / th.vadibl : 0.0;
+    T conductance = Idl * (1.0 + diffVds * inv_vadibl);
+
+    // Drain-induced threshold shift
+    conductance *= 1.0 + diffVds * (1.0 / th.vadits);
+
+    // Channel-length modulation: the factor 1 + ln(Va/Vasat)/Cclm with
+    // Va = Vasat + Cclm diffVds (BSIM4 manual, eqs. 5.49 and 5.50)
+    if (params_.pclm > 1e-10 && diffVds > 1e-10) {
+        const T esat = 2.0 * th.vsat / max(th.ueff, 1e-9);
+        const T Cclm = th.pocket_factor * th.pvag_term * (1.0 + Rds * Idl) *
+                       (leff + th.vdsat / max(esat, 1e-9)) / (params_.pclm * params_.litl);
+        if (Cclm < 1e5) {
+            const Real coxe = params_.epsrox * eps0 / params_.toxe;
+            const T WVCoxRds = dimensions_.width * th.vsat * coxe * Rds;
+            const T Lambda = max(compute_lambda(vgsteff), 0.001);  // Prevent division by zero
+            const T tmp4 = 1.0 - 0.5 * th.abulk * th.vdsat / max(Vgst2Vtm, 1e-12);
+            const T T0_vasat = esat * leff + th.vdsat + 2.0 * (WVCoxRds * vgsteff) * tmp4;
+            const T T1_vasat = 2.0 / Lambda - 1.0 + WVCoxRds * th.abulk;
+            const T Vasat = T0_vasat / max(abs(T1_vasat), 1e-12);
+            const T Va = Vasat + Cclm * diffVds;
+            conductance *= 1.0 + log(max(Va / Vasat, 1.0 + 1e-9)) / max(Cclm, 1e-9);
         }
     }
 
-    // (Option 3): Final current calculation (ngspice line 2138)
-    // cdrain = Ids × vdseff [A] (conductance × voltage = current)
-    // ids_cond is conductance [A/V], NOT current yet.
-    Real ids = ids_cond * vdseff;
-
-
-    // ===================================================================
-    // Complete chain rule for gds (output conductance)
-    // Reference: ngspice b4ld.c lines 2135-2141
-    //
-    // ngspice formula:
-    //   tmp1 = Gds + Gm * dVgsteff_dVd;
-    //   Gds = Ids * (dVdseff_dVd + dVdseff_dVg * dVgsteff_dVd) + vdseff * tmp1;
-    //
-    // This accounts for:
-    // 1. How vdseff changes with Vds directly: Ids * dVdseff_dVd
-    // 2. How vdseff changes with Vds through Vgsteff: Ids * dVdseff_dVg * dVgsteff_dVd
-    // 3. How ids_cond changes with Vds directly: vdseff * Gds
-    // 4. How ids_cond changes with Vds through Vgsteff: vdseff * Gm * dVgsteff_dVd
-    // ===================================================================
-
-    // Step 1: Compute intermediate tmp1 (ngspice line 2135)
-    // gds_tmp is ∂ids_cond/∂Vds
-    // gm_before_chain is ∂ids_cond/∂Vgsteff (BEFORE the dVgsteff_dVg chain rule)
-    // gm_tmp is ∂ids_cond/∂Vgs (AFTER the dVgsteff_dVg chain rule)
-    //
-    // In ngspice, tmp1 uses Gm which is the gm BEFORE the final ∂Vgsteff/∂Vgs chain rule.
-    // This is critical because:
-    //   tmp1 = Gds + Gm * dVgsteff_dVd
-    //   where Gm = ∂Ids/∂Vgsteff (not ∂Ids/∂Vgs)
-    //
-    // The ∂Vgsteff/∂Vgs chain rule is applied LAST (at ngspice line 2138), so we use gm_before_chain here.
-    const Real tmp1_chain = gds_tmp + gm_before_chain * dVgsteff_dVd;
-
-    // Step 2: Complete vdseff chain rule (ngspice line 2139-2140)
-    // dVdseff_total = dVdseff_dVds + dVdseff_dVgs * dVgsteff_dVd
-    const Real dVdseff_dVd_total = dVdseff_dVds + dVdseff_dVgs * dVgsteff_dVd;
-
-    // Step 3: Full gds formula using product rule
-    // Product rule: ∂(ids_cond × vdseff)/∂Vd = ids_cond × ∂vdseff/∂Vd + vdseff × ∂ids_cond/∂Vd
-    // Here: ids_cond is conductance [A/V], vdseff is effective drain voltage [V]
-    // tmp1_chain = ∂ids_cond/∂Vd (with chain rule through Vgsteff)
-    //
-    // analysis: Using Ids instead of ids_cond makes gds worse (2.28 vs 2.55 mS)
-    // because Term1 = Ids × dVdseff is much smaller than ids_cond × dVdseff.
-    // The root cause of gds error is in the internal gds_tmp calculation, not in the product rule.
-    const Real gds_product_rule = ids_cond * dVdseff_dVd_total + vdseff * tmp1_chain;
-
-    // Use complete chain rule result
-    gds_tmp = gds_product_rule;
-
-    // ===================================================================
-    // .2fix: RDSW effect is now applied BEFORE VADIBL/CLM (in compute_ids_and_derivatives)
-    // The old code (lines 1033-1076) applied RDSW AFTER CLM, which was INCORRECT
-    // Removed the incorrect post-CLM RDSW application
-    // ===================================================================
-
-    // Clamp conductances to physically reasonable values
-    const Real gm = clamp_conductance(gm_tmp);
-    Real gds = clamp_conductance(gds_tmp);
-    const Real gmb = clamp_conductance(gmb_tmp);
-
-    // ===================================================================
-    // RDSW effect on output conductance
-    // Reference: ngspice b4ld.c (Rds correction on gds)
-    // Formula: gds_corrected = gds / (1 + gds × Rds)
-    //
-    // DISABLED: This correction was making gds WORSE.
-    // Before RDSW: gds = 2.66 mS, After: gds = 2.55 mS
-    // But numerical gds = 2.76 mS (higher than before correction)
-    // The RDSW effect should already be in the product rule derivatives.
-    // ===================================================================
-#if 0  // Disabled - RDSW effect should be in derivatives
-    const Real vgsteff_for_rds = std::max(bias.vgs - th.vth, 0.0);
-    const Real Rds_for_gds = compute_rds(vgsteff_for_rds, bias.sqrt_phis, T);
-    if (std::abs(Rds_for_gds) > 1e-9) {
-        gds = gds / (1.0 + gds * Rds_for_gds);
+    // Substrate-current body effect
+    const T VASCBE = compute_vascbe(bias.vds, vdseff, leff);
+    if (VASCBE < 1e5) {
+        conductance *= 1.0 + diffVds / max(VASCBE, 1e-9);
     }
-#endif
 
-    // ===================================================================
-    // Add GIDL/GISL Leakage Currents
-    // Reference: BSIM4.8.3 User's Manual Section 6.7
-    // These tunneling currents become significant in subthreshold region
-    // when gate voltage pulls down drain/source potential
-    // ===================================================================
-    const Real Igidl = compute_gidl(bias.vgs, bias.vds, bias.vbs);
-    const Real Igisl = compute_gisl(bias.vgs, bias.vds, bias.vbs);
-
-    // Total drain current includes channel current + leakage currents
-    const Real ids_total = ids + Igidl + Igisl;
+    // GIDL and GISL (BSIM4.8.3 User's Manual, section 6.7) add to the
+    // channel current at the drain.
+    const T ids = conductance * vdseff + compute_gidl(bias.vgs, bias.vds, bias.vbs) +
+                  compute_gisl(bias.vgs, bias.vds, bias.vbs);
 
     // BSIM4 9.6. The single-finger channel conductance is available
     // before multiplication by Vdseff, including at zero drain bias.
-    const Real input_conductance = params_.has_intrinsic_gate_resistance() ?
-        params_.xrcrg1 * (ids_cond + params_.xrcrg2 * beta * Vt) : 0.0;
-    return {.ids = std::max(ids_total, 0.0), .gm = gm, .gds = gds, .gmb = gmb,
-            .ids_conductance = ids_cond, .vdseff = vdseff, .input_conductance = input_conductance};
+    const T input_conductance = params_.has_intrinsic_gate_resistance() ?
+        params_.xrcrg1 * (conductance + params_.xrcrg2 * beta * Vt) : T(0.0);
+    return {max(ids, 0.0), conductance, vdseff, input_conductance};
 }
+
 Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
                             Real& vth_out, Real& vdsat_out) const {
     const Real T = guard_positive(temperature, params_.tnom);
@@ -2886,7 +1756,8 @@ Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
     return ids_total;
 }
 
-Real BSIM4Core::compute_mobility(Real vgt_eff, Real vth, Real vbs_eff, Real temperature) const {
+template <typename T>
+T BSIM4Core::compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, Real temperature) const {
     // BSIM4 4.8.3 sections 13.2 and 6. U0 is in m^2/Vs.
     const Real temp = guard_positive(temperature, params_.tnom);
     const Real t_ratio = temp / params_.tnom;
@@ -2897,34 +1768,34 @@ Real BSIM4Core::compute_mobility(Real vgt_eff, Real vth, Real vbs_eff, Real temp
     // In model 5 the flat-band field offset replaces the bias-dependent
     // threshold in the Coulomb scattering term (BSIM4 5.15).
     const Real toxe = guard_positive(params_.toxe, 5e-10);
-    const Real scattering_voltage = params_.mobmod == 5 ? params_.vtfbphi1 : vth;
-    const Real smoothing = std::sqrt(scattering_voltage * scattering_voltage + 1e-4);
-    const Real oxide_factor = toxe / (vgt_eff + 2.0 * smoothing);
-    const Real coulomb = ud * oxide_factor * oxide_factor * scattering_voltage * scattering_voltage;
+    const T scattering_voltage = params_.mobmod == 5 ? T(params_.vtfbphi1) : vth;
+    const T smoothing = sqrt(scattering_voltage * scattering_voltage + 1e-4);
+    const T oxide_factor = toxe / (vgt_eff + 2.0 * smoothing);
+    const T coulomb = ud * oxide_factor * oxide_factor * scattering_voltage * scattering_voltage;
 
     // The degradation term T5 of each MOBMOD (MTRLMOD = 0)
-    Real t5;
+    T t5;
     switch (params_.mobmod) {
         case 1:
         case 5: {
-            const Real offset = params_.mobmod == 5 ? params_.vtfbphi1 : 2.0 * vth;
-            const Real eeff = (vgt_eff + offset) / toxe;
+            const T offset = params_.mobmod == 5 ? T(params_.vtfbphi1) : 2.0 * vth;
+            const T eeff = (vgt_eff + offset) / toxe;
             t5 = eeff * (ua + ub * eeff) * (1.0 + uc * vbs_eff) + coulomb;
             break;
         }
         case 2: {
-            const Real eeff = (vgt_eff + params_.vtfbphi1) / toxe;
-            t5 = std::exp(params_.eu * std::log(eeff)) * (ua + uc * vbs_eff) + coulomb;
+            const T eeff = (vgt_eff + params_.vtfbphi1) / toxe;
+            t5 = exp(params_.eu * log(eeff)) * (ua + uc * vbs_eff) + coulomb;
             break;
         }
         default: {
-            const Real eeff = (vgt_eff + 2.0 * vth) / toxe;
+            const T eeff = (vgt_eff + 2.0 * vth) / toxe;
             t5 = eeff * (ua + uc * vbs_eff + ub * eeff) + coulomb;
             break;
         }
     }
     // 1 + T5, kept positive by the smooth form below T5 = -0.8
-    const Real denomi = (t5 >= -0.8) ? 1.0 + t5 : (0.6 + t5) / (7.0 + 10.0 * t5);
+    const T denomi = (t5 >= -0.8) ? 1.0 + t5 : (0.6 + t5) / (7.0 + 10.0 * t5);
     return u0temp / denomi;
 }
 
@@ -2940,7 +1811,8 @@ std::pair<Real, Real> BSIM4Core::compute_rds0(Real temperature) const {
 
 /// Calculate Rds (bias-dependent drain-source resistance) [Ω]
 /// Reference: ngspice b4ld.c lines 1313-1336
-Real BSIM4Core::compute_rds(Real vgsteff, Real sqrtPhis, Real temperature) const {
+template <typename T>
+T BSIM4Core::compute_rds(const T& vgsteff, const T& sqrtPhis, Real temperature) const {
     // If rdsmod == 1, disable Rds calculation
     if (params_.rdsmod == 1) {
         return 0.0;
@@ -2949,27 +1821,28 @@ Real BSIM4Core::compute_rds(Real vgsteff, Real sqrtPhis, Real temperature) const
     const auto [rds0, rdswmin] = compute_rds0(temperature);
 
     // Gate-bias effect on rds
-    const Real T0 = 1.0 + params_.prwg * vgsteff;
+    const T T0 = 1.0 + params_.prwg * vgsteff;
 
     // Body effect on Rds: PRWB times the rise of sqrt(Phis) over its value at
     // Vbs = 0, sqrt(Phi) (BSIM4 4.8.3 b4ld.c), so that it vanishes at Vbs = 0
-    const Real T1 = params_.prwb * (sqrtPhis - params_.sqrtPhi);
+    const T T1 = params_.prwb * (sqrtPhis - params_.sqrtPhi);
 
     // Combined effect with smoothing
-    const Real T2 = 1.0 / T0 + T1;
-    const Real T3 = T2 + std::sqrt(T2 * T2 + 0.01);
+    const T T2 = 1.0 / T0 + T1;
+    const T T3 = T2 + sqrt(T2 * T2 + 0.01);
     const Real T4 = rds0 * 0.5;
 
     // Final Rds with minimum value
-    const Real Rds = rdswmin + T3 * T4;
+    const T Rds = rdswmin + T3 * T4;
 
     // Ensure non-negative
-    return std::max(Rds, 0.0);
+    return max(Rds, 0.0);
 }
 
 /// Calculate Lambda (channel-length modulation parameter)
 /// Reference: ngspice b4ld.c lines 1593-1609
-Real BSIM4Core::compute_lambda(Real vgsteff) const {
+template <typename T>
+T BSIM4Core::compute_lambda(const T& vgsteff) const {
     const Real a1 = params_.a1;
     const Real a2 = params_.a2;
 
@@ -2979,21 +1852,22 @@ Real BSIM4Core::compute_lambda(Real vgsteff) const {
     } else if (a1 > 0.0) {
         // Positive a1 case
         const Real T0 = 1.0 - a2;
-        const Real T1 = T0 - a1 * vgsteff - 0.0001;
-        const Real T2 = std::sqrt(T1 * T1 + 0.0004 * T0);
+        const T T1 = T0 - a1 * vgsteff - 0.0001;
+        const T T2 = sqrt(T1 * T1 + 0.0004 * T0);
         return a2 + T0 - 0.5 * (T1 + T2);
     } else {
         // Negative a1 case (a1 < 0.0)
-        const Real T1 = a2 + a1 * vgsteff - 0.0001;
-        const Real T2 = std::sqrt(T1 * T1 + 0.0004 * a2);
+        const T T1 = a2 + a1 * vgsteff - 0.0001;
+        const T T2 = sqrt(T1 * T1 + 0.0004 * a2);
         return 0.5 * (T1 + T2);
     }
 }
 
 /// Calculate vdsat using complex formula (Branch 2)
 /// Reference: ngspice b4ld.c lines 1636-1679
-Real BSIM4Core::compute_vdsat_complex(Real Vgst2Vtm, Real Abulk, Real EsatL,
-                                       Real Rds, Real Lambda, Real Weff, Real vgsteff, Real vsat) const {
+template <typename T>
+T BSIM4Core::compute_vdsat_complex(const T& Vgst2Vtm, const T& Abulk, const T& EsatL, const T& Rds,
+                                   const T& Lambda, Real Weff, const T& vgsteff, Real vsat) const {
     // These detailed logs were useful.4 debugging but swamp test output.
     // Keep them at debug level and guard with should_log to avoid formatting cost when disabled.
     if (spdlog::should_log(spdlog::level::debug)) {
@@ -3017,7 +1891,7 @@ Real BSIM4Core::compute_vdsat_complex(Real Vgst2Vtm, Real Abulk, Real EsatL,
     // Reference: ngspice b4ld.c line 1582: WVCoxRds = WVCox * Rds;
     // CRITICAL FIX: ngspice uses WVCoxRds in T9/T6 calculation!
     // Previous bug: used WVCox instead of WVCoxRds, causing 26% vdsat error
-    const Real WVCoxRds = WVCox * Rds;
+    const T WVCoxRds = WVCox * Rds;
 
     if (spdlog::should_log(spdlog::level::debug)) {
         spdlog::debug("  Cox      = {:.6e} F/m²", Cox);
@@ -3026,32 +1900,33 @@ Real BSIM4Core::compute_vdsat_complex(Real Vgst2Vtm, Real Abulk, Real EsatL,
     }
 
     // Intermediate terms (using WVCoxRds per ngspice b4ld.c lines 1584-1587)
-    const Real T9 = Abulk * WVCoxRds;  // ngspice: T9 uses WVCoxRds, not WVCox!
+    const T T9 = Abulk * WVCoxRds;  // ngspice: T9 uses WVCoxRds, not WVCox!
     // const Real T8 = Abulk * T9;  // Unused in current implementation
-    const Real T7 = Vgst2Vtm * T9;
-    const Real T6 = Vgst2Vtm * WVCoxRds;  // ngspice: T6 uses WVCoxRds, not WVCox!
+    const T T7 = Vgst2Vtm * T9;
+    const T T6 = Vgst2Vtm * WVCoxRds;  // ngspice: T6 uses WVCoxRds, not WVCox!
 
     // T0 calculation
     // Guard against Lambda=0 division
-    const Real Lambda_safe = guard_positive(Lambda, 1e-12);
-    const Real T0 = 2.0 * Abulk * (T9 - 1.0 + 1.0 / Lambda_safe);
+    const T Lambda_safe = guard_positive(Lambda, 1e-12);
+    const T T0 = 2.0 * Abulk * (T9 - 1.0 + 1.0 / Lambda_safe);
 
     // T1 calculation
-    const Real T1 = Vgst2Vtm * (2.0 / Lambda_safe - 1.0)
+    const T T1 = Vgst2Vtm * (2.0 / Lambda_safe - 1.0)
                   + Abulk * EsatL + 3.0 * T7;
 
     // T2 calculation
-    const Real T2 = Vgst2Vtm * (EsatL + 2.0 * T6);
+    const T T2 = Vgst2Vtm * (EsatL + 2.0 * T6);
 
     // T3 calculation (square root term)
-    const Real T3 = std::sqrt(T1 * T1 - 2.0 * T0 * T2);
+    const T T3 = sqrt(T1 * T1 - 2.0 * T0 * T2);
 
     // The smaller root of T0*V^2/2 - T1*V + T2 = 0. Rationalizing
     // the difference avoids cancellation as Rds tends to zero and gives
     // the linear limit T2/T1 when the quadratic coefficient vanishes.
-    const Real half_sum = 0.5 * T1 + 0.5 * T3;
-    const Real Vdsat = T1 >= 0.0 && half_sum > 0.0 ? T2 / half_sum
-                       : (T1 - T3) / std::copysign(guard_positive(std::abs(T0), 1e-12), T0);
+    const T half_sum = 0.5 * T1 + 0.5 * T3;
+    const T magnitude = guard_positive(abs(T0), 1e-12);
+    const T Vdsat = T1 >= 0.0 && half_sum > 0.0 ? T2 / half_sum
+                    : (T1 - T3) / (std::signbit(value_of(T0)) ? -magnitude : magnitude);
 
     if (spdlog::should_log(spdlog::level::debug)) {
         spdlog::debug("  Intermediate terms:");
@@ -3074,14 +1949,15 @@ Real BSIM4Core::compute_vdsat_complex(Real Vgst2Vtm, Real Abulk, Real EsatL,
 //            ngspice b4ld.c lines 2100-2170
 // ===================================================================
 
-Real BSIM4Core::compute_gidl(Real vgs, Real vds, Real vbs) const {
+template <typename T>
+T BSIM4Core::compute_gidl(const T& vgs, const T& vds, const T& vbs) const {
     spdlog::trace("GIDL: Entry - vgs={:.6e}, vds={:.6e}, vbs={:.6e}, agidl={:.6e}", vgs, vds, vbs, params_.agidl);
     if (params_.agidl <= 0.0) {
         spdlog::trace("GIDL: Disabled (agidl <= 0)");
         return 0.0;  // GIDL disabled
     }
-    const Real vgd = vgs - vds;
-    const Real vbd = vbs - vds;
+    const T vgd = vgs - vds;
+    const T vbd = vbs - vds;
 
     // GIDL occurs when Vgd < 0 (gate pulls down drain potential)
     if (vgd >= 0.0) {
@@ -3097,21 +1973,22 @@ Real BSIM4Core::compute_gidl(Real vgs, Real vds, Real vbs) const {
 
     // Exponential tunneling model
     // Igidl = Weff × Agidl × Vbd × exp(-Bgidl / Vbd) × (1 + Cgidl × Vgd)
-    const Real T0 = -params_.bgidl / vbd;
+    const T T0 = -params_.bgidl / vbd;
     spdlog::trace("GIDL: T0={:.6e} (bgidl={:.6e})", T0, params_.bgidl);
-    const Real T1 = std::exp(std::clamp(T0, -20.0, 20.0));  // Prevent overflow
-    const Real T2 = 1.0 + params_.cgidl * vgd;
+    const T T1 = exp(clamp(T0, -20.0, 20.0));  // Prevent overflow
+    const T T2 = 1.0 + params_.cgidl * vgd;
     spdlog::trace("GIDL: T1={:.6e}, T2={:.6e} (cgidl={:.6e})", T1, T2, params_.cgidl);
 
-    const Real Igidl = dimensions_.width * params_.agidl * (-vbd) * T1 * T2;  // Fix sign error
+    const T Igidl = dimensions_.width * params_.agidl * (-vbd) * T1 * T2;  // Fix sign error
     spdlog::trace("GIDL: Igidl_raw={:.6e} (weff={:.6e})", Igidl, dimensions_.width);
 
-    const Real Igidl_final = std::max(Igidl, 0.0);
+    const T Igidl_final = max(Igidl, 0.0);
     spdlog::trace("GIDL: Final Igidl={:.6e} (max of raw and 0)", Igidl_final);
     return Igidl_final;
 }
 
-Real BSIM4Core::compute_gisl(Real vgs, Real vds, Real vbs) const {
+template <typename T>
+T BSIM4Core::compute_gisl(const T& vgs, const T& vds, const T& vbs) const {
     spdlog::trace("GISL: Entry - vgs={:.6e}, vds={:.6e}, vbs={:.6e}, agisl={:.6e}", vgs, vds, vbs, params_.agisl);
     if (params_.agisl <= 0.0) {
         return 0.0;  // GISL disabled
@@ -3128,14 +2005,14 @@ Real BSIM4Core::compute_gisl(Real vgs, Real vds, Real vbs) const {
     }
 
     // Igisl = Weff × Agisl × Vbs × exp(-Bgisl / Vbs) × (1 + Cgisl × Vgs)
-    const Real T0 = -params_.bgisl / vbs;
-    const Real T1 = std::exp(std::clamp(T0, -20.0, 20.0));  // Prevent overflow
-    const Real T2 = 1.0 + params_.cgisl * vgs;
+    const T T0 = -params_.bgisl / vbs;
+    const T T1 = exp(clamp(T0, -20.0, 20.0));  // Prevent overflow
+    const T T2 = 1.0 + params_.cgisl * vgs;
     spdlog::trace("GISL: T1={:.6e}, T2={:.6e} (cgisl={:.6e})", T1, T2, params_.cgisl);
 
-    const Real Igisl = dimensions_.width * params_.agisl * (-vbs) * T1 * T2;  // Fix sign error
+    const T Igisl = dimensions_.width * params_.agisl * (-vbs) * T1 * T2;  // Fix sign error
 
-    return std::max(Igisl, 0.0);  // Ensure non-negative
+    return max(Igisl, 0.0);  // Ensure non-negative
 }
 
 }  // namespace kirimaspice::devices

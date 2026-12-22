@@ -187,10 +187,11 @@ commit.
   flicker noise and the doping tail. With `B=0.6`, `KF=1e-15` and `AF=1.2`
   the output noise and the operating point agree with ngspice-42 to five
   digits (run on 2026-12-18) ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **BSIM4's gm, gds and gmb from analytic derivatives** (M): today
-  central differences of the drain current, seven evaluations a stamp,
-  while `BSIM4Core::compute_cdrain` computes derivatives that are not
-  used ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **BSIM4's gm, gds and gmb from analytic derivatives** (M): one
+  evaluation of the drain current with `core::Dual` gives the current and
+  its derivatives, where central differences took seven. The equations are
+  written once, and the separate derivative formulas, which were not used,
+  are gone.
 - [x] **Level 3's junctions, temperature and capacitances** (M): the
   bulk diodes, their depletion charge and Meyer's gate capacitances follow
   ngspice-47 from −40 to 125 °C in DC, AC and the transient. The difference

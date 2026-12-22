@@ -67,7 +67,7 @@ flowchart LR
 | `analysis` | モンテカルロ、ワーストケース、NLopt による最適化、BSIM4 のパラメータ抽出 |
 | `measure` | `.MEASURE` 風の測定をする `MeasureEngine` |
 | `output` | SPICE3 raw（ASCII とバイナリ）、SSF、AC の CSV、Touchstone、WAV |
-| `core` | 型（`SimulationConfig`、`IntegrationMethod`）、行列（`SparseMatrix`、`MNASystem`）、定数、デバイスの補助 |
+| `core` | 型（`SimulationConfig`、`IntegrationMethod`）、行列（`SparseMatrix`、`MNASystem`）、定数、デバイスの補助、導関数（`Dual`） |
 | `util`、`utils` | ヘッダーだけ。`util` に文字列の補助、式の定数と `.FUNC` の関数と名前、倍率（`units.hpp`）、電源の書式。`utils` に `MemoryPool` |
 
 `include/kirimaspice/transient.h` は、ミックスドシグナルの過渡解析のセッションの C インターフェースです
@@ -264,6 +264,10 @@ MESFET、SCR、VDMOS は、それぞれ自分の極性の列挙型（`GaNPolarit
 `BJT_NPN` と `BJT_PNP` はその別名です。DC、AC、過渡、ノイズ解析の電流と解析的な微分は
 `BJT::evaluate` から取り、容量は接合の電荷から求めます。JFET（`J`、`NJF` と `PJF` のカード）は、ゲートの
 接合の容量を、キャパシタと同じく `device_utils::CapacitorHistory` で積分します。
+
+BSIM4 のチャネルの式（`BSIM4Core`）は、数値の型についてのテンプレートです。`Real` ではノイズの計算に使う電流を求めます。
+導関数を一緒に持つ値 `core::Dual`（`core/dual.hpp`）では、1 回の評価でドレイン電流と g<sub>m</sub>、g<sub>ds</sub>、
+g<sub>mb</sub> を求めます。式を変えると、導関数も一緒に変わります。
 
 ## 方程式と線形ソルバー
 
@@ -466,7 +470,6 @@ flowchart TD
   状態のリセットです。続けて実行する解析は、その状態を共有します。
 - **静的な状態があります。** ソルバーの工場は `set_cli_backend_override` などで設定した上書きを静的変数に持ちます。
 - **使われていない部分。** `CircuitGraph` の Boost.Graph、BSIM4 が `extra_node_count` で宣言する内部ノード
-  （ソルバーは 0 個として扱います）、
-  `BSIM4Core::compute_cdrain` の解析的な微分、テストだけが呼ぶ `CircuitGraph::add_sin_voltage_source`、
+  （ソルバーは 0 個として扱います）、テストだけが呼ぶ `CircuitGraph::add_sin_voltage_source`、
   `add_pulse_voltage_source`、`add_pwl_voltage_source` です（パーサーは `add_voltage_source_with_waveform`
   を使います）。

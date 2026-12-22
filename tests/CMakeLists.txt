@@ -1367,6 +1367,14 @@ add_executable(test_bsim4_cap_temperature unit/test_bsim4_cap_temperature.cpp)
 target_link_libraries(test_bsim4_cap_temperature PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bsim4_cap_temperature PROPERTIES TIMEOUT 1200)
 
+add_executable(test_dual unit/test_dual.cpp)
+target_link_libraries(test_dual PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_dual PROPERTIES TIMEOUT 1200)
+
+add_executable(test_bsim4_derivatives unit/test_bsim4_derivatives.cpp)
+target_link_libraries(test_bsim4_derivatives PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_bsim4_derivatives PROPERTIES TIMEOUT 1200)
+
 add_executable(test_bsim4_vth0_default unit/test_bsim4_vth0_default.cpp)
 target_link_libraries(test_bsim4_vth0_default PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bsim4_vth0_default PROPERTIES TIMEOUT 1200)
