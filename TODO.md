@@ -197,8 +197,9 @@ commit.
   with `VMAX` and `KAPPA` comes from a change ngspice-47 makes to the
   published equations; level 3 keeps to the published ones
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **`M`, `KF` and `AF` of level 3** (S): named in a warning and not
-  used ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **`M`, `KF` and `AF` of level 3** (S): `M` parallel devices, and the
+  flicker noise of level 1, in one function for both levels
+  ([device models](KNOWN_ISSUES.md#device-models)).
 
 ## 5. Output and tools
 

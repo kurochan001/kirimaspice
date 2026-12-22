@@ -323,9 +323,9 @@ own polarity enums (`GaNPolarity` and so on), in their headers only; level
 1, level 3, BSIM3, BSIM4, SiC and FinFET are instantiated
 explicitly in their `.cpp` files. Levels 1 and 3 share their bulk
 junctions, `MosBulkJunctions` (`mosfet_junctions.hpp`), gate overlaps,
-`GateOverlapHistory` (`mosfet_overlap.hpp`), and intrinsic gate
-capacitances, `meyer_fractions` and `MeyerGateHistory`
-(`mosfet_meyer.hpp`). The bipolar transistor is
+`GateOverlapHistory` (`mosfet_overlap.hpp`), intrinsic gate capacitances,
+`meyer_fractions` and `MeyerGateHistory` (`mosfet_meyer.hpp`), and channel
+noise, `mos_channel_noise` (`mosfet_noise.hpp`). The bipolar transistor is
 `BJT<BJTPolarity>`, instantiated for NPN and PNP in `bjt.cpp`;
 `BJT_NPN` and `BJT_PNP` are aliases. Its currents and analytic derivatives
 come from `BJT::evaluate` in DC, AC, transient and noise analysis. Its

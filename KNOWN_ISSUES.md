@@ -136,9 +136,9 @@ document also lists differences not decided there.
   A negative `KF` of the diode is named in a warning and not used;
   ngspice-45.2 takes it and gives NaN for the flicker noise and for the
   spectrum (run 2026-11-29).
-  Level 3 names `LAMBDA`, `KF` and `AF` on the card and `M` on the element
-  line in a warning and does not use them. `LAMBDA` is no parameter of
-  ngspice-45.2's level 3 either ("unrecognized parameter", run 2026-11-29).
+  Level 3 names `LAMBDA` and a negative `KF` on the card in a warning and
+  does not use them. `LAMBDA` is no parameter of ngspice-45.2's level 3
+  either ("unrecognized parameter", run 2026-11-29).
   Its `RD` and `RS` are in the circuit when positive; a negative one is named in a
   warning and not used, where ngspice-45.2 puts the negative resistance in
   (−5.5896072e-04 A for `RD=-100` at 0.5 V on the drain and 5 V on the
@@ -436,6 +436,11 @@ says otherwise.
   voltages. After a cycle that returns to the same voltages, the integral of
   the gate current need not be zero, here and in ngspice-47 (level 3, run
   2026-12-23). BSIM4's charge models (`CAPMOD`) conserve charge.
+  Where one of the three is zero, its branch carries no current here. With
+  the trapezoidal rule ngspice-47 can carry the last current on: with a gate
+  behind 2 kΩ and a bulk behind 10 kΩ, both were 17 to 21 mV off the
+  solution that the resistors alone give, against 0.01 mV here and in
+  ngspice-47 with `method=gear` (run 2026-12-23).
 - **With a forward-biased body, ngspice-47's level-1 g<sub>mbs</sub> is
   not the derivative of its current; here g<sub>mb</sub> is.** For
   `vto=0.7 kp=1e-4 gamma=0.5 phi=0.6`, W/L = 10 µm / 1 µm, VGS = 1.5 V,
@@ -468,7 +473,9 @@ says otherwise.
   it. A card without `KP` takes `KP` = `U0`·C<sub>ox</sub> from `TOX`, with
   `U0` (or `UO`) 600 cm²/Vs by default, as in ngspice-45.2. The
   level-1 channel noise is ngspice-45.2's (4kT × 3.33333·10<sup>−4</sup> S
-  for g<sub>m</sub> = 5·10<sup>−4</sup> S). The MESFET, the SCR and the TRIAC
+  for g<sub>m</sub> = 5·10<sup>−4</sup> S). Level 3 has the same flicker
+  noise, with its effective W and L; its spectra agree with ngspice-47 to
+  4·10<sup>−6</sup> in 48 cases (run 2026-12-23). The MESFET, the SCR and the TRIAC
   have no temperature model: their noise sources take the circuit's
   temperature, as those of every device do and as ngspice-45.2's MESFET
   does (run 2026-11-29), and their currents do not change with it. `TNOM`

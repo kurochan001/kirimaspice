@@ -5,6 +5,7 @@
 // Unified MOSFET Level 3 template implementation
 #include "kirimaspice/devices/mosfet_level3.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/devices/mosfet_noise.hpp"
 #include <spdlog/spdlog.h>
 #include <cmath>
 #include <algorithm>
@@ -59,6 +60,7 @@ MOSFET_Level3<P>::MOSFET_Level3(DeviceId id, const std::string& name,
         gamma_ = std::sqrt(2.0 * eps_si * q_electron * nsub_si) / cox_;
     }
     xd_ = (nsub_si > 0.0) ? std::sqrt(2.0 * eps_si / (q_electron * nsub_si)) : 0.0;
+    junctions_.set_copies(params_.copies);
     junctions_.set_saturation_currents(params_.saturation_currents());
     junctions_.set_capacitances(params_.capacitances());
     set_temperature(params_.tnom);
@@ -243,10 +245,10 @@ typename MOSFET_Level3<P>::Region MOSFET_Level3<P>::get_region(Real v_gs_eff, Re
 template<Polarity P>
 Real MOSFET_Level3<P>::get_drain_current(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
     if (v_ds_eff >= 0.0) {
-        return evaluate_forward(v_gs_eff, v_ds_eff, v_bs_eff).ids;
+        return params_.copies * evaluate_forward(v_gs_eff, v_ds_eff, v_bs_eff).ids;
     }
     // Drain and source swap roles: the device sees VGD, VSD and VBD
-    return -evaluate_forward(v_gs_eff - v_ds_eff, -v_ds_eff, v_bs_eff - v_ds_eff).ids;
+    return -params_.copies * evaluate_forward(v_gs_eff - v_ds_eff, -v_ds_eff, v_bs_eff - v_ds_eff).ids;
 }
 
 // gm, gds and gmb are central differences of get_drain_current
@@ -370,8 +372,6 @@ void MOSFET_Level3<P>::stamp_ac(ComplexMNASystem& sys, Real omega,
 template<Polarity P>
 std::vector<NoiseSource> MOSFET_Level3<P>::get_noise_sources(const DenseVector& dc_solution,
                                                                Real frequency) const {
-    std::vector<NoiseSource> sources;
-
     NodeId drain_node = nodes_[0];
     NodeId gate_node = nodes_[1];
     NodeId source_node = nodes_[2];
@@ -385,47 +385,17 @@ std::vector<NoiseSource> MOSFET_Level3<P>::get_noise_sources(const DenseVector& 
     Real v_gs_eff, v_ds_eff, v_bs_eff;
     compute_effective_voltages(vd, vg, vs, vb, v_gs_eff, v_ds_eff, v_bs_eff);
 
-    Real gm = get_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
-    Real ids = get_drain_current(v_gs_eff, v_ds_eff, v_bs_eff);
-
-    constexpr Real gm_threshold = 1e-15;
-    constexpr Real I_threshold = 1e-15;
-
-    // Channel thermal noise: I²n = 4kT × (2/3) × gm, SPICE's for level 3
-    // (and level 1), with gm and T taken at the operating temperature.
     // In reverse mode gm, dIds/dVgs at fixed Vds, is the negative of the
-    // reversed device's, so its magnitude is taken.
-    gm = std::abs(gm);
-    if (gm > gm_threshold) {
-        Real thermal_psd = 4.0 * k_boltzmann * temperature_ * (2.0 / 3.0) * gm;
-
-        NoiseSource thermal;
-        thermal.name = name_ + "_thermal";
-        thermal.node_p = drain_node;
-        thermal.node_n = source_node;
-        thermal.spectral_density = thermal_psd;
-        thermal.is_current = true;
-        sources.push_back(thermal);
-    }
-
-    // Flicker noise: I²n = KF × |Ids|^AF / (Cox × Leff × Weff × f)
-    // Note: Standard 1/f noise uses frequency exponent = 1.0
-    if (params_.kf > 0.0 && std::abs(ids) > I_threshold && frequency > 0.0) {
-        Real leff = params_.get_leff();
-        Real weff = params_.get_weff();
-        Real flicker_psd = params_.kf * std::pow(std::abs(ids), params_.af) /
-                          (cox_ * leff * weff * frequency);  // 1/f noise
-
-        NoiseSource flicker;
-        flicker.name = name_ + "_flicker";
-        flicker.node_p = drain_node;
-        flicker.node_n = source_node;
-        flicker.spectral_density = flicker_psd;
-        flicker.is_current = true;
-        sources.push_back(flicker);
-    }
-
-    return sources;
+    // reversed device's; the noise takes its magnitude
+    MosChannelNoise noise;
+    noise.gm = get_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
+    noise.id = get_drain_current(v_gs_eff, v_ds_eff, v_bs_eff);
+    noise.copies = params_.copies;
+    noise.temperature = temperature_;
+    noise.kf = params_.kf;
+    noise.af = params_.af;
+    noise.oxide = cox_ * params_.get_weff() * params_.get_leff();
+    return mos_channel_noise(name_, drain_node, source_node, noise, frequency);
 }
 
 template<Polarity P>
@@ -540,7 +510,7 @@ MeyerCapacitances MOSFET_Level3<P>::get_intrinsic_gate_capacitances(Real v_gs_ef
     }
     const Point point = evaluate_forward(v_gs_eff, v_ds_eff, v_bs_eff);
     const auto fraction = meyer_fractions(v_gs_eff - point.von, v_ds_eff, point.vdsat, phi_);
-    const Real oxide = cox_ * params_.get_weff() * params_.get_leff();
+    const Real oxide = params_.copies * cox_ * params_.get_weff() * params_.get_leff();
     return {oxide * fraction.gs, oxide * fraction.gd, oxide * fraction.gb};
 }
 

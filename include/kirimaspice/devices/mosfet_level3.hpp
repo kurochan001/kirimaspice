@@ -22,7 +22,9 @@ namespace kirimaspice::devices {
  *
  * SPICE's level 3: the channel of A. Vladimirescu and S. Liu (UCB/ERL
  * M80/7, 1980) in evaluate_forward, the bulk junctions of MosBulkJunctions,
- * Meyer's gate capacitances (meyer_fractions) and the gate overlaps.
+ * Meyer's gate capacitances (meyer_fractions), the gate overlaps and the
+ * channel noise of mos_channel_noise. The currents, capacitances and noise
+ * powers are those of the element's M copies; GMIN is not multiplied.
  *
  * **Key parameters**:
  * - η (eta)    = static feedback (DIBL effect) [dimensionless]
@@ -291,9 +293,9 @@ private:
     Real narrow_factor_ = 0.0;  ///< DELTA pi epsSi / (2 Cox) [m]
 
     GateOverlaps overlaps() const {
-        return {{{source(), params_.cgso * params_.get_weff()},
-                 {drain(), params_.cgdo * params_.get_weff()},
-                 {bulk(), params_.cgbo * params_.get_leff()}}};
+        return {{{source(), params_.copies * params_.cgso * params_.get_weff()},
+                 {drain(), params_.copies * params_.cgdo * params_.get_weff()},
+                 {bulk(), params_.copies * params_.cgbo * params_.get_leff()}}};
     }
     GateOverlapHistory history_, saved_history_;
 

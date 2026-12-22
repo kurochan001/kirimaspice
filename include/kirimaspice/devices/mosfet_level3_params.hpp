@@ -7,6 +7,7 @@
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/devices/mosfet_junctions.hpp"
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace kirimaspice::devices {
@@ -67,7 +68,7 @@ struct MOSFETLevel3Params : MosBulkCard {
 
     // Noise parameters
     Real kf = 0.0;         ///< Flicker noise coefficient
-    Real af = 1.0;         ///< Flicker noise exponent
+    Real af = 1.0;         ///< Flicker noise exponent, of the frequency
 
     // Geometry parameters (instance-specific)
     Real w = 1e-4;         ///< Channel width [m] (100μm default)
@@ -76,15 +77,17 @@ struct MOSFETLevel3Params : MosBulkCard {
     Real wd = 0.0;         ///< Width reduction [m]
     Real nrd = 1.0;        ///< Number of squares for drain resistance
     Real nrs = 1.0;        ///< Number of squares for source resistance
+    Real copies = 1.0;     ///< Parallel devices (M)
 
     bool rd_given = false; ///< An explicit zero also overrides RSH.
     bool rs_given = false;
 
+    /// RD and RS of the parallel devices together
     std::pair<Real, Real> contact_resistances() const {
         const Real sheet = std::max(0.0, rsh);
         const Real drain = rd_given || rd != 0.0 ? rd : sheet * std::max(0.0, nrd);
         const Real source = rs_given || rs != 0.0 ? rs : sheet * std::max(0.0, nrs);
-        return {drain, source};
+        return {drain / copies, source / copies};
     }
 
     /// Get effective channel length [m]
@@ -104,6 +107,7 @@ struct MOSFETLevel3Params : MosBulkCard {
         if (get_weff() <= 0.0) return false;
         if (tox <= 0.0) return false;
         if (uo <= 0.0) return false;
+        if (!(copies > 0.0) || !std::isfinite(copies)) return false;
         return true;
     }
 };

@@ -6,6 +6,7 @@
 #include "kirimaspice/devices/mosfet_level1.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/devices/mosfet_noise.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <cmath>
@@ -432,8 +433,6 @@ void MOSFET_Level1<P>::stamp_ac(ComplexMNASystem& sys, Real omega,
 template<Polarity P>
 std::vector<NoiseSource> MOSFET_Level1<P>::get_noise_sources(const DenseVector& dc_solution,
                                                                Real frequency) const {
-    std::vector<NoiseSource> sources;
-
     NodeId drain_node = nodes_[0];
     NodeId gate_node = nodes_[1];
     NodeId source_node = nodes_[2];
@@ -448,47 +447,16 @@ std::vector<NoiseSource> MOSFET_Level1<P>::get_noise_sources(const DenseVector& 
     compute_effective_voltages(V_d, V_g, V_s, v_gs_eff, v_ds_eff);
 
     const ChannelCurrent cc = channel_current(v_gs_eff, v_ds_eff, effective_vbs(V_b, V_s));
-    // Independent copies add in noise power. Evaluate the unit model first.
-    const Real I_d = std::abs(cc.id) / copies_;
-    const Real g_m = std::abs(cc.gm) / copies_;
-
-    constexpr Real gm_threshold = 1e-15;
-
-    // Channel thermal noise, 4kT gamma gm at the device's temperature
-    // (set_temperature), as SPICE takes the circuit's
-    if (g_m > gm_threshold) {
-        Real I_n_th_squared = 4.0 * k_boltzmann * temperature_ * gamma_ * g_m;
-
-        NoiseSource thermal;
-        thermal.name = name_ + "_thermal";
-        thermal.node_p = drain_node;
-        thermal.node_n = source_node;
-        thermal.spectral_density = copies_ * I_n_th_squared;
-        thermal.is_current = true;
-
-        sources.push_back(thermal);
-    }
-
-    // Flicker noise, SPICE's level 1 as ngspice-45.2 has it by default (its
-    // NLEV 2 and 3): KF gm^2 / (Cox W L f^AF), Cox = 3.9 eps0 / TOX
-    // (set_oxide_thickness), none where no current flows
-    constexpr Real I_threshold = 1e-15;
-
-    if (kf_ > 0.0 && std::abs(I_d) > I_threshold && frequency > 0.0) {
-        const Real cox = core::OXIDE_PERMITTIVITY / tox_;
-        Real I_n_f_squared = kf_ * g_m * g_m / (cox * w_ * l_ * std::pow(frequency, af_));
-
-        NoiseSource flicker;
-        flicker.name = name_ + "_flicker";
-        flicker.node_p = drain_node;
-        flicker.node_n = source_node;
-        flicker.spectral_density = copies_ * I_n_f_squared;
-        flicker.is_current = true;
-
-        sources.push_back(flicker);
-    }
-
-    return sources;
+    MosChannelNoise noise;
+    noise.gm = cc.gm;
+    noise.id = cc.id;
+    noise.copies = copies_;
+    noise.temperature = temperature_;
+    noise.gamma = gamma_;
+    noise.kf = kf_;
+    noise.af = af_;
+    noise.oxide = core::OXIDE_PERMITTIVITY / tox_ * w_ * l_;
+    return mos_channel_noise(name_, drain_node, source_node, noise, frequency);
 }
 
 template<Polarity P>

@@ -342,6 +342,10 @@ add_executable(test_mosfet_level3_junctions unit/test_mosfet_level3_junctions.cp
 target_link_libraries(test_mosfet_level3_junctions PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_mosfet_level3_junctions PROPERTIES TIMEOUT 1200)
 
+add_executable(test_mosfet_level3_multiplier_noise unit/test_mosfet_level3_multiplier_noise.cpp)
+target_link_libraries(test_mosfet_level3_multiplier_noise PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_mosfet_level3_multiplier_noise PROPERTIES TIMEOUT 1200)
+
 add_executable(test_cmos_circuits unit/test_cmos_circuits.cpp)
 target_link_libraries(test_cmos_circuits PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_cmos_circuits PROPERTIES TIMEOUT 1200)

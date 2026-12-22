@@ -41,6 +41,10 @@
   transient and pole-zero analysis. Netlists with such a card switch more
   slowly than before, and the warning that the capacitance is not used is
   gone. A level-1 card without `TOX` gives the same results as before.
+- Level 3 MOSFETs take `M` on the element line (parallel devices) and `KF`
+  and `AF` on the card (flicker noise, the formula of level 1). They were
+  named in a warning and not used, so netlists that give them change their
+  results.
 
 ## v0.0.1 — 2026-12-20
 

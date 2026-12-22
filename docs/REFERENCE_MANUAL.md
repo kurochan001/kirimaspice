@@ -445,7 +445,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 | `LEVEL` | Device | Unknown card parameters | Element-line parameters |
 | --- | --- | --- | --- |
 | 1 (default) | level 1 (square law) | warning, once per card | `KP`, `W`, `L`, `VTH`, `KF`, `AF`, `M`, `AD`, `AS`, `PD`, `PS`, `NRD`, `NRS`. Other names draw a warning. |
-| 3 | SPICE level 3 | warning | `W`, `L` (default 100 µm), `AD`, `AS`, `PD`, `PS` (default 0), `NRD`, `NRS` (default 1). Others named in a warning, `M` among them. Omitted `RD` and `RS` use `RSH` times the corresponding diffusion square count. |
+| 3 | SPICE level 3 | warning | `W`, `L` (default 100 µm), `M` (default 1), `AD`, `AS`, `PD`, `PS` (default 0), `NRD`, `NRS` (default 1). Others named in a warning. Omitted `RD` and `RS` use `RSH` times the corresponding diffusion square count. |
 | 8, 49 | BSIM3, simplified ([known issues](../KNOWN_ISSUES.md#device-models)) | warning | `W`, `L` (5 µm); others named in a warning |
 | 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
 | 10 | SiC MOSFET | warning | all, by name |
@@ -468,8 +468,12 @@ ETA, KAPPA, DELTA and NFS; PHI, GAMMA and VTO that the card does not give
 follow from NSUB (and TPG, NSS). As in SPICE, RD and RS of a level 3
 card, when positive, lie between the drain and the source and the
 internal nodes `<name>#drain` and `<name>#source`, where the channel is.
-LAMBDA, KF and AF on a level 3 card are named in a warning and not used
-([known issues](../KNOWN_ISSUES.md#netlist-input)).
+Its channel noise has the formulas of level 1, with KF (0) and AF (1) of
+the card and the effective W and L. M on the element line stands for M
+devices in parallel: the currents, the capacitances, the noise powers and
+the conductances of RD and RS are M times those of one, and the `GMIN` of
+the junctions stays. LAMBDA on a level 3 card is named in a warning and
+not used ([known issues](../KNOWN_ISSUES.md#netlist-input)).
 
 Each bulk junction of a level 3 MOSFET has a diode and depletion charge.
 The saturation current is `JS × AD` or `JS × AS` when `JS`, `AD` and `AS`

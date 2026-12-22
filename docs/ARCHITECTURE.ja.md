@@ -260,7 +260,7 @@ MESFET、SCR、VDMOS は、それぞれ自分の極性の列挙型（`GaNPolarit
 だけあります。レベル 1、レベル 3、BSIM3、BSIM4、SiC、FinFET は、それぞれの `.cpp` で明示的に
 実体化します。レベル 1 と 3 は、バルク接合の `MosBulkJunctions`（`mosfet_junctions.hpp`）、ゲートの重なり容量の
 `GateOverlapHistory`（`mosfet_overlap.hpp`）、真性ゲート容量の `meyer_fractions` と `MeyerGateHistory`
-（`mosfet_meyer.hpp`）を共有します。バイポーラトランジスタは `BJT<BJTPolarity>` で、`bjt.cpp` で NPN と PNP を実体化します。
+（`mosfet_meyer.hpp`）、チャネルのノイズの `mos_channel_noise`（`mosfet_noise.hpp`）を共有します。バイポーラトランジスタは `BJT<BJTPolarity>` で、`bjt.cpp` で NPN と PNP を実体化します。
 `BJT_NPN` と `BJT_PNP` はその別名です。DC、AC、過渡、ノイズ解析の電流と解析的な微分は
 `BJT::evaluate` から取り、容量は接合の電荷から求めます。JFET（`J`、`NJF` と `PJF` のカード）は、ゲートの
 接合の容量を、キャパシタと同じく `device_utils::CapacitorHistory` で積分します。

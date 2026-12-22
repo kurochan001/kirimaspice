@@ -5971,7 +5971,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
     };
 
     if (mosfet_type == "LEVEL3_N" || mosfet_type == "LEVEL3_P") {
-        warn_unread_tokens({"w", "l", "nrd", "nrs", "ad", "as", "pd", "ps"});
+        warn_unread_tokens({"w", "l", "m", "nrd", "nrs", "ad", "as", "pd", "ps"});
         // MOSFET Level 3 model: create MOSFETLevel3Params from model parameters
         const ModelDefinition* found_model = state.config->find_model(type_or_model);
         const ModelDefinition& model = *found_model;
@@ -6026,6 +6026,9 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             else if (key == "rsh") level3_params.rsh = value;
             else if (key == "rs") level3_params.rs = value;
             else if (key == "rd") level3_params.rd = value;
+            // Noise
+            else if (key == "kf") level3_params.kf = value;
+            else if (key == "af") level3_params.af = value;
             // LEVEL, and the bulk junctions that mos_bulk_card has read
             else if (key == "level" || key == "is" || key == "js" || key == "cbd" || key == "cbs" ||
                      key == "cj" || key == "cjsw" || key == "pb" || key == "mj" || key == "mjsw" ||
@@ -6037,17 +6040,23 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             }
         }
 
-        // Dimensions and contact square counts are instance parameters.
+        // Dimensions, contact square counts and M are instance parameters.
         level3_params.w = w;
         level3_params.l = l;
         level3_params.nrd = mos_parameter(instance_params, "nrd", level3_params.nrd);
         level3_params.nrs = mos_parameter(instance_params, "nrs", level3_params.nrs);
+        if (const Real copies = mos_parameter(instance_params, "m", 1.0); copies > 0.0 && std::isfinite(copies)) {
+            level3_params.copies = copies;
+        } else {
+            spdlog::warn("{}: MOSFET parallel multiplier M must be positive and finite; keeping 1", dev_name);
+        }
         warn_negative_series_resistances(state, "MOSFET model " + type_or_model + " (level 3)",
                                          {{"RD", level3_params.rd}, {"RS", level3_params.rs}, {"RSH", level3_params.rsh}});
         warn_negative_series_resistances(state, dev_name, {{"NRD", level3_params.nrd}, {"NRS", level3_params.nrs}});
         // LAMBDA is no parameter of SPICE's level 3, and no analysis uses it
         std::vector<std::string> unused;
         if (model.params.count("lambda")) unused.push_back("lambda");
+        if (level3_params.kf < 0.0) unused.push_back("a negative kf");
         warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 3)", unused);
 
         // Level 3: use bulk node determined earlier (4-terminal or 3-terminal)
