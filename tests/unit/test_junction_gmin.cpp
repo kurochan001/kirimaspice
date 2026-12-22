@@ -146,3 +146,42 @@ TEST(JunctionGminBipolar, BaseCurrentAtTheDefaultGminAsNgspice) {
     ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
     EXPECT_NEAR(*solver.get_branch_current("Vb"), -1.23281176961e-10, 2e-5 * 1.23281176961e-10);
 }
+
+// A bipolar transistor of three terminals has its substrate at ground:
+// under the collector of a vertical one (SUBS=1, the default of an NPN),
+// under the base of a lateral one (SUBS=-1, the default of a PNP). The
+// shares of GMIN in the currents into base, collector and emitter are
+// ngspice-47's (run 2026-12-22), and sums of the junction voltages: no
+// terminal is at ground, so that no two of them look alike.
+TEST(JunctionGminSubstrate, IsGroundForThreeTerminals) {
+    struct Point {
+        const char* card;
+        int sign;
+        Real b, c, e;
+    };
+    for (const Point& p : {Point{"NPN(BF=100 BR=2)", 1, -3.0, 5.0, 1.0},
+                           Point{"NPN(BF=100 BR=2 SUBS=1)", 1, -3.0, 5.0, 1.0},
+                           Point{"NPN(BF=100 BR=2 SUBS=-1)", 1, -2.0, 2.0, 1.0},
+                           Point{"PNP(BF=100 BR=2)", -1, 2.0, -2.0, -1.0},
+                           Point{"PNP(BF=100 BR=2 SUBS=1)", -1, 3.0, -5.0, -1.0},
+                           Point{"PNP(BF=100 BR=2 SUBS=-1)", -1, 2.0, -2.0, -1.0}}) {
+        SCOPED_TRACE(p.card);
+        auto into = [&](const std::string& gmin) {
+            const Case c{"", "Vb b 0 " + std::to_string(p.sign * 1) + "\nVc c 0 " +
+                                 std::to_string(p.sign * 3) + "\nVe e 0 " + std::to_string(p.sign * 2) +
+                                 "\nQ1 c b e QM\n.model QM " + p.card + "\n", 0.0, 0.0, 0.0};
+            const auto deck = parse(c, gmin);
+            solvers::DCSolver solver(*deck.circuit, deck.config);
+            DenseVector x;
+            SolverStats stats;
+            EXPECT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+            return std::vector<Real>{-*solver.get_branch_current("Vb"), -*solver.get_branch_current("Vc"),
+                                     -*solver.get_branch_current("Ve")};
+        };
+        const auto low = into("1e-12"), high = into("1e-9");
+        const Real expected[] = {p.b, p.c, p.e};
+        for (int k = 0; k < 3; ++k) {
+            EXPECT_NEAR((high[k] - low[k]) / (kHigh - kLow), expected[k], 1e-5) << k;
+        }
+    }
+}

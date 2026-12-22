@@ -20,6 +20,9 @@
 - The `GMIN` of a bipolar transistor lies in parallel with its junctions,
   as in ngspice-47. At the default `GMIN` its currents move by about
   1 pA per volt, which shows only at base currents of nanoamperes or less.
+  The substrate of a transistor with three terminals is ground, and its
+  junction carries `GMIN` too: at the collector of an NPN, at the base of a
+  PNP, unless `SUBS` says otherwise.
 
 ## v0.0.1 — 2026-12-20
 

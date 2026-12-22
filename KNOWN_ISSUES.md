@@ -159,13 +159,9 @@ document also lists differences not decided there.
   `tests/unit/test_bjt_gummel_poon.cpp`). One GMIN lies in
   parallel with each junction, as in ngspice-47, so that the base
   current holds GMIN (V<sub>BE</sub> + V<sub>BC</sub>) and the collector
-  current −GMIN V<sub>BC</sub>. A device of three terminals has no
-  substrate junction here, unless its card has substrate parameters;
-  ngspice-47 builds one with its substrate at ground, whose GMIN adds
-  GMIN × V<sub>C</sub> (1 pA at 1 V) to the collector current of an NPN
-  (run on 2026-12-22, `.OPTIONS GMIN` from 1e-12 to 1e-9, the junction
-  voltages and the substrate changed one at a time). Positive RB places resistance
-  between the external and intrinsic base. XCJC partitions the base–collector
+  current −GMIN V<sub>BC</sub>. The substrate junction has one too; a
+  device of three terminals has its substrate at ground. Positive RB places
+  resistance between the external and intrinsic base. XCJC partitions the base–collector
   depletion capacitance between these two nodes.
   A negative RE or RC is named in a warning and not used, where ngspice-45.2
   puts the negative resistance in the circuit (with RE=−1 it finds no

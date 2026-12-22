@@ -75,6 +75,18 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId bas
     beta_r_tnom_ = beta_r_;
     temp_ = tnom_;
     vt_ = core::compute_thermal_voltage(tnom_);
+    connect_substrate(NODE_GND, 0);
+}
+
+// The substrate junction of a vertical transistor lies between the
+// substrate and the collector, that of a lateral one between the base and
+// the substrate. SUBS chooses (1 vertical, -1 lateral); without it an NPN is
+// vertical and a PNP lateral. A substrate that is not given is ground, and
+// its junction carries GMIN there as well (ngspice-47, run 2026-12-22).
+template <BJTPolarity Pol>
+void BJT<Pol>::connect_substrate(NodeId substrate, int subs) {
+    const bool vertical = subs == 0 ? Pol == BJTPolarity::NPN : subs == 1;
+    substrate_nodes_ = vertical ? std::pair{substrate, nodes_[0]} : std::pair{nodes_[1], substrate};
 }
 
 template <BJTPolarity Pol>
@@ -85,12 +97,7 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId int
           p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
           p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
           p.eg, p.tnom, p.fc) {
-    const auto s = substrate.value_or(NODE_GND);
-    const bool vertical = p.subs == 0 ? Pol == BJTPolarity::NPN : p.subs == 1;
-    // Preserve the three-terminal model when no substrate is requested.
-    // Its mirrored NPN/PNP currents have no extra terminal-to-ground GMIN.
-    if (substrate || p.cjs > 0.0 || p.iss > 0.0 || p.subs != 0)
-        substrate_nodes_ = vertical ? std::pair{s, collector} : std::pair{intrinsic_base, s};
+    connect_substrate(substrate.value_or(NODE_GND), p.subs);
     if (p.iss < 0.0 || !(p.ns > 0.0))
         throw std::invalid_argument("BJT " + name + ": ISS must be nonnegative and NS positive");
     iss_ = iss_tnom_ = p.iss;

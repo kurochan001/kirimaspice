@@ -35,6 +35,7 @@ enum class BJTPolarity { NPN, PNP };
 /// XCJC splits collector depletion capacitance between these base nodes.
 /// XTF, VTF and ITF modulate forward diffusion charge. The substrate
 /// stores depletion charge at the internal collector (vertical) or base (lateral).
+/// Without a substrate terminal the substrate is ground.
 template <BJTPolarity Pol>
 class BJT : public Device {
 public:
@@ -246,6 +247,7 @@ private:
 
     bool has_external_capacitance() const { return xcjc_ < 1.0 && cjc_ > 0.0; }
     void stamp_nonlinear(MNASystem& mna, const DenseVector& voltages, bool transient) const;
+    void connect_substrate(NodeId substrate, int subs);
     void stamp_substrate(MNASystem& mna, const DenseVector& voltages) const;
     static Real branch_voltage(const DenseVector& v, bool ground_at_zero, NodeId p, NodeId n);
     Real external_junction_voltage(const DenseVector& v, bool ground_at_zero) const {
