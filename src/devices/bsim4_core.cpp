@@ -90,12 +90,13 @@ inline T guard_positive(const T& value, const std::type_identity_t<T>& fallback)
     return value;
 }
 
+// EXP_THRESHOLD, MAX_EXP and MIN_EXP of the BSIM4 4.8.3 code
+constexpr Real kExpThreshold = 34.0;
+constexpr Real kMaxExp = 5.834617425e14;
+constexpr Real kMinExp = 1.713908431e-15;
+
 template <typename T>
 T short_channel_factor(const T& x) {
-    // EXP_THRESHOLD, MAX_EXP and MIN_EXP of the BSIM4 4.8.3 code
-    constexpr Real kExpThreshold = 34.0;
-    constexpr Real kMaxExp = 5.834617425e14;
-    constexpr Real kMinExp = 1.713908431e-15;
     if (x >= kExpThreshold) {
         return 1.0 / (kMaxExp - 2.0);
     }
@@ -1312,16 +1313,12 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
         vadibl_factor = (17.0 + 20.0 * T7) * T4_vb;
     }
 
-    // Calculate VADIBL (DIBL voltage)
-    T VADIBL;
-    if (thetaRout > 1e-10 && vgsteff > 0.0) {
+    // Calculate VADIBL (DIBL voltage), as large as MAX_EXP without DIBL
+    T VADIBL = kMaxExp;
+    if (thetaRout > kMinExp) {
         const T T0_va = Vgst2Vtm * Abulk * th.vdsat;
         const T T1_va = Vgst2Vtm + Abulk * th.vdsat;
-        if (T1_va > 1e-9) {
-            VADIBL = (Vgst2Vtm - T0_va / T1_va) / thetaRout * vadibl_factor;
-        } else {
-            VADIBL = 1e6;
-        }
+        VADIBL = (Vgst2Vtm - T0_va / T1_va) / thetaRout * vadibl_factor;
 
         // DEBUG: VADIBL calculation details (first 2 calls)
         if (vadibl_calc_count_ < 2) {
@@ -1339,8 +1336,6 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
             spdlog::debug("  VADIBL(raw)= {:.6e} V", VADIBL);
             vadibl_calc_count_++;
         }
-    } else {
-        VADIBL = 1e6;
     }
 
     // Apply PvagTerm multiplication (ngspice b4ld.c line 1955)
@@ -1620,12 +1615,9 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     const T Rds = compute_rds(vgsteff, bias.sqrt_phis, temp);
     const T Idl = gche / max(1.0 + gche * Rds, 1e-9);
 
-    // DIBL. DROUT near zero can give a small, positive Early voltage.
+    // DIBL and drain-induced threshold shift
     const T diffVds = bias.vds - vdseff;
-    const T inv_vadibl = th.vadibl > 0.0 && th.vadibl < 1e5 ? 1.0 / th.vadibl : 0.0;
-    T conductance = Idl * (1.0 + diffVds * inv_vadibl);
-
-    // Drain-induced threshold shift
+    T conductance = Idl * (1.0 + diffVds * (1.0 / th.vadibl));
     conductance *= 1.0 + diffVds * (1.0 / th.vadits);
 
     // Channel-length modulation: the factor 1 + ln(Va/Vasat)/Cclm with
@@ -1634,24 +1626,19 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
         const T esat = 2.0 * th.vsat / max(th.ueff, 1e-9);
         const T Cclm = th.pocket_factor * th.pvag_term * (1.0 + Rds * Idl) *
                        (leff + th.vdsat / max(esat, 1e-9)) / (params_.pclm * params_.litl);
-        if (Cclm < 1e5) {
-            const Real coxe = params_.epsrox * eps0 / params_.toxe;
-            const T WVCoxRds = dimensions_.width * th.vsat * coxe * Rds;
-            const T Lambda = max(compute_lambda(vgsteff), 0.001);  // Prevent division by zero
-            const T tmp4 = 1.0 - 0.5 * th.abulk * th.vdsat / max(Vgst2Vtm, 1e-12);
-            const T T0_vasat = esat * leff + th.vdsat + 2.0 * (WVCoxRds * vgsteff) * tmp4;
-            const T T1_vasat = 2.0 / Lambda - 1.0 + WVCoxRds * th.abulk;
-            const T Vasat = T0_vasat / max(abs(T1_vasat), 1e-12);
-            const T Va = Vasat + Cclm * diffVds;
-            conductance *= 1.0 + log(max(Va / Vasat, 1.0 + 1e-9)) / max(Cclm, 1e-9);
-        }
+        const Real coxe = params_.epsrox * eps0 / params_.toxe;
+        const T WVCoxRds = dimensions_.width * th.vsat * coxe * Rds;
+        const T Lambda = max(compute_lambda(vgsteff), 0.001);  // Prevent division by zero
+        const T tmp4 = 1.0 - 0.5 * th.abulk * th.vdsat / max(Vgst2Vtm, 1e-12);
+        const T T0_vasat = esat * leff + th.vdsat + 2.0 * (WVCoxRds * vgsteff) * tmp4;
+        const T T1_vasat = 2.0 / Lambda - 1.0 + WVCoxRds * th.abulk;
+        const T Vasat = T0_vasat / max(abs(T1_vasat), 1e-12);
+        const T Va = Vasat + Cclm * diffVds;
+        conductance *= 1.0 + log(max(Va / Vasat, 1.0 + 1e-9)) / max(Cclm, 1e-9);
     }
 
     // Substrate-current body effect
-    const T VASCBE = compute_vascbe(bias.vds, vdseff, leff);
-    if (VASCBE < 1e5) {
-        conductance *= 1.0 + diffVds / max(VASCBE, 1e-9);
-    }
+    conductance *= 1.0 + diffVds / max(compute_vascbe(bias.vds, vdseff, leff), 1e-9);
 
     // GIDL and GISL (BSIM4.8.3 User's Manual, section 6.7) add to the
     // channel current at the drain.

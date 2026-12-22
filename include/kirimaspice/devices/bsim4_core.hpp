@@ -98,7 +98,7 @@ struct BSIM4ThresholdState {
     T esat_length = 0.0;  ///< Saturation field times effective channel length [V]
     T vdsat = 0.0;
     Real temperature = 300.15;  ///< Operating temperature [K]
-    T vadibl = 1e6;  ///< DIBL voltage [V]
+    T vadibl = std::numeric_limits<Real>::infinity();  ///< DIBL Early voltage [V]
     T vadits = std::numeric_limits<Real>::infinity();  ///< DITS Early voltage [V]
     T pocket_factor = 1.0;  ///< Pocket implant correction shared by CLM and DITS
     T pvag_term = 1.0;  ///< PVAG model term [dimensionless]

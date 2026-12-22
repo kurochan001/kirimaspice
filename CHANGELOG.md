@@ -49,6 +49,11 @@
   with 31 inverters takes about half the time. The conductances now come
   from the current's own equations and no longer from differences of seven
   currents. The currents are the same.
+- The BSIM4 drain current keeps the terms of the output resistance that are
+  small. They were dropped where their Early voltage exceeded 1e5 V, which
+  moved the current by up to 1e-5 of its value and made it jump there. At
+  the bias points compared, the current now agrees with ngspice-47 to about
+  ten digits.
 
 ## v0.0.1 — 2026-12-20
 

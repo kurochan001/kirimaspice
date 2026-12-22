@@ -674,6 +674,39 @@ TEST(BSIM4AgainstNgspice, GateDielectricOtherThanSiliconDioxide) {
     }
 }
 
+// The output-resistance terms of DIBL, of the substrate current and of
+// channel-length modulation count however large their Early voltages are:
+// here above 1e5 V each, or with PCLM near zero. ngspice-47, run 2026-12-23:
+// `id gm gds gmbs` of m1 for the reference card with <extra>, W = 1 um,
+// L = 0.18 um, VGS = 1.2 V, VDS = 1.3 V.
+TEST(BSIM4AgainstNgspice, LargeEarlyVoltages) {
+    struct Point {
+        const char* extra;
+        Real vbs, id, gm, gds, gmb;
+    };
+    for (const auto& p : {
+             Point{"pdits=0.1 pditsd=1.2 pditsl=1e6 fprout=100 pvag=1.5", 0.0,
+                   2.281109460248e-04, 5.627908507593e-04, 2.26135511604e-05, 6.608776695933e-05},
+             Point{"pscbe1=4.2e8 pscbe2=1e-5 pclm=0.8 pdiblc1=0.4 pdiblc2=0.01", -0.7,
+                   1.983752087571e-04, 5.810845214196e-04, 2.980316548015e-05, 4.015240368646e-05},
+             Point{"pclm=2e-5", 0.0,
+                   1.887950860491e-04, 5.034458501097e-04, 1.071914227626e-05, 5.904110466697e-05},
+             Point{"pdiblc1=0 pdiblc2=1e-6", 0.0,
+                   2.384771801842e-04, 6.224341272202e-04, 2.867794908637e-05, 7.557601664607e-05},
+             Point{"pdiblc1=0 pdiblc2=0", 0.0,
+                   2.384765238218e-04, 6.224339579462e-04, 2.867720570463e-05, 7.557597944666e-05}}) {
+        const DrainRow row = drain_row_of_m1(
+            "M1 d g s b nch W=1u L=0.18u",
+            std::string(".model nch nmos level=14 version=4.8.1 toxe=3e-9 vth0=0.5 u0=0.067 vsat=8e4 ") +
+                p.extra + "\n",
+            1.3, 1.2, 0.0, p.vbs);
+        EXPECT_NEAR(row.ids, p.id, 1e-9 * p.id) << p.extra;
+        EXPECT_NEAR(row.gm, p.gm, 1e-9 * p.gm) << p.extra;
+        EXPECT_NEAR(row.gds, p.gds, 1e-8 * p.gds) << p.extra;
+        EXPECT_NEAR(row.gmb, p.gmb, 1e-9 * p.gmb) << p.extra;
+    }
+}
+
 // DVT0W, DVT1W and DVT2W of a card, the short-channel shift of a narrow
 // device; DVT1W and DVT2W default to 5.3e6 1/m and -0.032 1/V. ngspice-47,
 // run 2026-12-22, as in ThresholdWithBodyBiasToANanovolt.
