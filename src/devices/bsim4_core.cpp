@@ -38,7 +38,6 @@ namespace {
 
 constexpr Real qElectron = 1.602176634e-19;  // C, of the noise spectra
 constexpr Real eps0 = kBsim4Eps0;
-constexpr Real EPSILON_OX = 3.9 * eps0;  // SiO2 permittivity [F/m]
 constexpr Real ni_cm = 1.45e10;            // Intrinsic concentration [cm^-3]
 
 inline Real limit_exp(Real x) {
@@ -669,7 +668,7 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     if ((params_.capmod < 0 || params_.capmod > 2) && params_.xpart >= 0.0) {
         const auto bias = compute_bias(vg, vd, vs, vb, temperature);
         // Gate oxide capacitance
-        const Real epsilon_ox = EPSILON_OX;     // SiO2 permittivity [F/m]
+        const Real epsilon_ox = params_.epsrox * eps0;
         Real cox = epsilon_ox / params_.toxe;   // [F/m²]
         Real cgate = cox * weff * leff;         // total gate cap
 
@@ -1740,7 +1739,7 @@ std::pair<Real, Real> BSIM4Core::compute_coxeff_and_beta(Real vgsteff, Real ueff
     Real coxp = params_.coxp;
     if (coxp <= 0.0) {
         const Real tox = (params_.toxp > 0.0) ? params_.toxp : params_.toxe;
-        coxp = EPSILON_OX / guard_positive(tox, 1e-9);
+        coxp = params_.epsrox * eps0 / guard_positive(tox, 1e-9);
     }
     const Real Coxeff = epssub * coxp / std::max(epssub + coxp * Tcen, 1e-20);
 
@@ -3011,7 +3010,7 @@ Real BSIM4Core::compute_vdsat_complex(Real Vgst2Vtm, Real Abulk, Real EsatL,
 
     // WVCox calculation (WITHOUT Rds!)
     // Reference: ngspice b4ld.c line 1581: WVCox = Weff * here->BSIM4vsattemp * model->BSIM4coxe;
-    const Real Cox = EPSILON_OX / params_.toxe;
+    const Real Cox = params_.epsrox * eps0 / params_.toxe;
     const Real WVCox = Weff * vsat * Cox;
 
     // WVCoxRds calculation

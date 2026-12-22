@@ -652,6 +652,28 @@ TEST(BSIM4AgainstNgspice, ThresholdWithBodyBiasToANanovolt) {
     });
 }
 
+// EPSROX, the relative permittivity of the gate dielectric, is part of Coxe
+// everywhere, also in Weff VSAT Coxe of the saturation voltage and of the
+// output resistance. ngspice-47, run 2026-12-22: `@m1[id]` for the reference
+// card with <extra>, W = 1 um.
+TEST(BSIM4AgainstNgspice, GateDielectricOtherThanSiliconDioxide) {
+    struct Point {
+        const char* extra;
+        const char* length;
+        Real vgs, vds, vbs, id;
+    };
+    for (const auto& p : {Point{"epsrox=7", "0.18u", 1.0, 1.0, 0.0, 2.3726853793e-04},
+                          Point{"epsrox=20", "0.09u", 1.2, 1.2, -0.8, 1.2332010767e-03},
+                          Point{"epsrox=7 rdsw=500", "0.09u", 1.2, 1.2, -0.8, 5.3757098793e-04}}) {
+        const DrainRow row = drain_row_of_m1(
+            std::string("M1 d g s b nch W=1u L=") + p.length,
+            std::string(".model nch nmos level=14 version=4.8.1 toxe=3e-9 vth0=0.5 u0=0.067 vsat=8e4 ") +
+                p.extra + "\n",
+            p.vds, p.vgs, 0.0, p.vbs);
+        EXPECT_NEAR(row.ids, p.id, 2e-5 * p.id) << p.extra;
+    }
+}
+
 // BSIM4 4.8.3, equations 13.20–25 and 13.32. Doubling the absolute
 // temperature isolates the four mobility exponents, including a negative
 // exponent on a negative coefficient. PRT and AT still use the kelvin change.

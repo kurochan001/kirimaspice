@@ -26,6 +26,8 @@
 - BSIM4 uses the permittivities and the electron charge of the BSIM4 code
   everywhere. Its threshold voltage, which was up to 3 µV from ngspice-47's,
   now follows it to a nanovolt.
+- `EPSROX` of a BSIM4 card now acts on velocity saturation too. With
+  `EPSROX=20` the drain current was up to 9 % too low.
 
 ## v0.0.1 — 2026-12-20
 
