@@ -225,6 +225,35 @@ inline Real limit_fet_drain_step(Real vnew, Real vold) {
     return (vold >= 0.0) ? forward(vnew, vold) : -forward(-vnew, -vold);
 }
 
+/// VGS and VDS of a MOSFET, with the signs of an N channel [V]
+struct FetVoltages {
+    Real vgs = 0.0;
+    Real vds = 0.0;
+    bool operator==(const FetVoltages&) const = default;
+};
+
+/// Limit the steps of VGS and VDS of a MOSFET between two Newton iterations
+/// as SPICE3's MOSFETs do. From a forward VDS the gate rule
+/// (limit_fet_gate_step) takes VGS and VGD follows the iterate; from a
+/// reverse one it takes VGD and VGS follows the iterate. The drain rule
+/// (limit_fet_drain_step) then takes VDS. A voltage is derived again only
+/// where a limit moved it, so that an unlimited iterate is returned exactly.
+/// @param iterate the voltages of the present iterate
+/// @param last    the voltages at which the device was last evaluated
+/// @param vth     the threshold voltage [V], with the sign of an N channel
+/// @return the voltages at which to evaluate the device this iteration
+inline FetVoltages limit_fet_steps(const FetVoltages& iterate, const FetVoltages& last, Real vth) {
+    if (last.vds >= 0.0) {
+        const Real vgs = limit_fet_gate_step(iterate.vgs, last.vgs, vth);
+        const Real vds = (vgs != iterate.vgs) ? vgs - (iterate.vgs - iterate.vds) : iterate.vds;
+        return {vgs, limit_fet_drain_step(vds, last.vds)};
+    }
+    const Real vgd_iterate = iterate.vgs - iterate.vds;
+    const Real vgd = limit_fet_gate_step(vgd_iterate, last.vgs - last.vds, vth);
+    const Real vds = limit_fet_drain_step((vgd != vgd_iterate) ? iterate.vgs - vgd : iterate.vds, last.vds);
+    return {(vgd != vgd_iterate || vds != iterate.vds) ? vgd + vds : iterate.vgs, vds};
+}
+
 // ============================================================================
 // Temperature Scaling Utilities
 // ============================================================================

@@ -78,3 +78,25 @@ TEST(FetLimiting, MesfetLimitsALargeStep) {
     EXPECT_TRUE(far);
     EXPECT_FALSE(same);
 }
+
+// The two rules together: the voltage that the gate rule does not take
+// follows the iterate, before the drain rule takes VDS
+TEST(FetLimiting, GateAndDrainStepsTogether) {
+    using core::FetVoltages;
+    using core::limit_fet_steps;
+    const auto expect = [](const FetVoltages& got, Real vgs, Real vds) {
+        EXPECT_DOUBLE_EQ(got.vgs, vgs);
+        EXPECT_DOUBLE_EQ(got.vds, vds);
+    };
+    // From off: VGS stops at vth + 0.5 and VGD stays 0 V
+    expect(limit_fet_steps({10.0, 10.0}, {0.0, 0.0}, 1.0), 1.5, 1.5);
+    // VGS does not move, VDS stops at 4 V
+    expect(limit_fet_steps({2.0, 10.0}, {2.0, 1.0}, 1.0), 2.0, 4.0);
+    // Reverse: VGD rises from 1 V to vth + 4 of the proposed 13 V, VGS stays 3 V
+    expect(limit_fet_steps({3.0, -10.0}, {0.0, -1.0}, 1.0), 3.0, -2.0);
+    // Reverse: VGD does not move, VDS stops at -4 V and VGS follows it
+    expect(limit_fet_steps({-8.0, -10.0}, {1.0, -1.0}, 1.0), -2.0, -4.0);
+    // Within the limits the iterate comes back exactly
+    EXPECT_EQ(limit_fet_steps({0.3, 0.7}, {0.1, 0.2}, 1.0), (FetVoltages{0.3, 0.7}));
+    EXPECT_EQ(limit_fet_steps({0.3, -0.7}, {0.1, -0.2}, 1.0), (FetVoltages{0.3, -0.7}));
+}

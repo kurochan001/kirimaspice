@@ -208,9 +208,8 @@ public:
     void restore_state() override;
     void reset_state() override;
 
-    /// Limiting of VGS (core::limit_fet_gate_step) and VDS
-    /// (core::limit_fet_drain_step) between Newton iterations, as SPICE's
-    /// level 1 does; on by default
+    /// Limiting of VGS and VDS between Newton iterations
+    /// (core::limit_fet_steps), as SPICE's level 1 does; on by default
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
 
