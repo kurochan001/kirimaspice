@@ -5875,7 +5875,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             // not use are named. TOX gives Cox = 3.9 eps0 / TOX, and a card
             // without KP takes KP = U0 Cox, U0 (or UO) 600 cm^2/Vs, as in
             // ngspice-45.2 (run 2026-11-29); Cox is also that of the flicker
-            // noise (MOSFET_Level1::set_oxide_thickness)
+            // noise and of the gate capacitances (MOSFET_Level1::set_oxide_thickness)
             static const std::set<std::string> kLevel1 = {"level", "kp", "w", "l", "vth", "vto",
                                                           "kf", "af", "gamma", "phi", "lambda", "tnom",
                                                           "tox", "u0", "uo", "cgso", "cgdo", "cgbo",
@@ -5911,12 +5911,6 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
                 }
             }
             warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 1)", unused);
-            // ngspice-45.2 builds the gate capacitance from TOX; here it
-            // sets KP and the flicker noise only
-            if (level1_tox) {
-                warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 1)",
-                                       {"the gate capacitance of tox"});
-            }
         }
     } else if (type_or_model == "NMOS" || type_or_model == "PMOS") {
         // Direct type specification (no model defined)

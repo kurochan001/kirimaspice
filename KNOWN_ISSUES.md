@@ -431,11 +431,11 @@ says otherwise.
   large: at TNOM = 85 °C and NSUB=1e16, PHI is 0.830 V here and 0.600 V in
   ngspice-47, and the drain current 5 % higher here. A card with PHI does
   not have this difference.
-- **The gate capacitances of level 3 do not conserve charge.** They are
-  Meyer's, as in SPICE: three capacitances that depend on all terminal
-  voltages. After a cycle that returns to the same voltages, the integral of the
-  gate current need not be zero, here and in ngspice-47 (run 2026-12-23). BSIM4's charge models
-  (`CAPMOD`) conserve charge.
+- **The gate capacitances of levels 1 and 3 do not conserve charge.** They
+  are Meyer's, as in SPICE: three capacitances that depend on all terminal
+  voltages. After a cycle that returns to the same voltages, the integral of
+  the gate current need not be zero, here and in ngspice-47 (level 3, run
+  2026-12-23). BSIM4's charge models (`CAPMOD`) conserve charge.
 - **With a forward-biased body, ngspice-47's level-1 g<sub>mbs</sub> is
   not the derivative of its current; here g<sub>mb</sub> is.** For
   `vto=0.7 kp=1e-4 gamma=0.5 phi=0.6`, W/L = 10 µm / 1 µm, VGS = 1.5 V,
@@ -466,10 +466,7 @@ says otherwise.
   warning. `EF`, which ngspice-45.2's level 1 does not
   have, is named in a warning too, and the library's calls no longer take
   it. A card without `KP` takes `KP` = `U0`·C<sub>ox</sub> from `TOX`, with
-  `U0` (or `UO`) 600 cm²/Vs by default, as in ngspice-45.2; the gate
-  capacitance that `TOX` gives there (at 1 GHz, 0.994796676 − 0.071946157j
-  at a gate fed through 1 kΩ, against 1 without `TOX`) is not built, and a
-  card with `TOX` says so in a warning. The
+  `U0` (or `UO`) 600 cm²/Vs by default, as in ngspice-45.2. The
   level-1 channel noise is ngspice-45.2's (4kT × 3.33333·10<sup>−4</sup> S
   for g<sub>m</sub> = 5·10<sup>−4</sup> S). The MESFET, the SCR and the TRIAC
   have no temperature model: their noise sources take the circuit's

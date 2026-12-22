@@ -724,8 +724,7 @@ The table describes the implementation. It gives no accuracy guarantee for a cir
 | BJT excess phase (`TF > 0` and `PTF > 0`) | BE | BE | BE | BE | BE | BE |
 | Level-1 and level-3 MOSFET gate overlaps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Level-1 and level-3 MOSFET bulk junction charges | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Level-3 MOSFET intrinsic gate capacitance from `TOX` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Intrinsic gate capacitance from `TOX` in level-1 MOSFETs | — | — | — | — | — | — |
+| Level-1 and level-3 MOSFET intrinsic gate capacitance from `TOX` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 The model details below identify the quantities integrated and the limitations.
 
@@ -736,7 +735,7 @@ The model details below identify the quantities integrated and the limitations.
 | Diode | A card sets `CJO`, `VJ`, `M`, `FC` and `TT`, so the capacitance (junction and diffusion) depends on the voltage; the shared capacitor helper integrates it for every method |
 | BJT | Junction charges use the selected method. With TR-BDF2 the excess-phase calculation takes one backward Euler step over each stage interval. |
 | JFET | Gate junction capacitances through `device_utils::CapacitorHistory`, by the chosen method |
-| Level-1 and level-3 MOSFETs | Overlaps set by `CGSO`, `CGDO` and `CGBO` use the shared integration rule through `GateOverlapHistory`. At each Newton iteration both stamp the bulk–drain and bulk–source diode currents. The selected method integrates the depletion charge of each junction. Level 3 adds Meyer's gate capacitances from `TOX` through `MeyerGateHistory`: over a step, the charge of each branch grows by the mean of the capacitances at both ends times the change of its voltage, and the selected method integrates that charge. |
+| Level-1 and level-3 MOSFETs | Overlaps set by `CGSO`, `CGDO` and `CGBO` use the shared integration rule through `GateOverlapHistory`. At each Newton iteration both stamp the bulk–drain and bulk–source diode currents. The selected method integrates the depletion charge of each junction. Meyer's gate capacitances from `TOX` (level 1 without `TOX` has none) go through `MeyerGateHistory`: over a step, the charge of each branch grows by the mean of the capacitances at both ends times the change of its voltage, and the selected method integrates that charge. |
 | BSIM3 | Shared capacitor helper for every method |
 | BSIM4 | `CAPMOD=0/1/2` compute intrinsic terminal charges for their respective models. The selected method integrates these charges. Overlap, fringe and junction capacitances use the shared capacitor helper. |
 | SiC, GaN, VDMOS, FinFET, MESFET | Capacitances through `device_utils::CapacitorHistory`, by the chosen method |

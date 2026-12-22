@@ -446,7 +446,8 @@ up to `MAXORD`.
 
 No. `METHOD` selects a formula for the solver. Each model determines which terms use it. For example, `METHOD=gear3`
 uses BDF3 after startup for the gate overlaps of level-1 and level-3 MOSFETs.
-Level 1 adds no intrinsic gate capacitance from `TOX`; level 3 does. If changing methods
+The intrinsic gate capacitance needs `TOX` on a level-1 card; level 3 takes
+100 nm without one. If changing methods
 has little effect on a waveform, first check [which capacitances and charges
 the model includes](TRANSIENT_ANALYSIS.md#device-model-limits).
 

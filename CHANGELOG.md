@@ -37,6 +37,10 @@
   capacitance of `TOX` in AC, transient and pole-zero analysis, also when
   the card does not give `TOX` (default 100 nm), so switching is slower than
   before.
+- `TOX` on a level-1 card gives the gate its capacitance, as in SPICE, in AC,
+  transient and pole-zero analysis. Netlists with such a card switch more
+  slowly than before, and the warning that the capacitance is not used is
+  gone. A level-1 card without `TOX` gives the same results as before.
 
 ## v0.0.1 — 2026-12-20
 

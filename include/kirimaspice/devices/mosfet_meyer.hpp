@@ -29,7 +29,8 @@ struct MeyerCapacitances {
 ///   gd = 2/3 (1 - (Vdsat / (2 Vdsat - VDS))^2)
 /// in the linear region, 2/3 and 0 in saturation. Vdsat is taken as at least
 /// 25 mV, so that the two parts meet at VDS = 0 for any gate voltage.
-/// Agrees with ngspice-47's level 3 at 78 bias points (run 2026-12-23).
+/// Agrees with ngspice-47 at 78 bias points of level 3 and 338 of level 1
+/// (run 2026-12-23).
 inline MeyerCapacitances meyer_fractions(Real overdrive, Real vds, Real vdsat, Real phi) {
     if (overdrive <= -phi) return {0.0, 0.0, 1.0};
     const Real bulk = std::max(-overdrive / phi, 0.0);

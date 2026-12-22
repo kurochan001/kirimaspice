@@ -136,6 +136,7 @@ void MOSFET_Level1<P>::set_oxide_thickness(Real tox) {
         throw std::runtime_error("MOSFET " + name_ + ": TOX must be above 0");
     }
     tox_ = tox;
+    gate_oxide_ = true;
 }
 
 template<Polarity P>
@@ -381,17 +382,42 @@ void MOSFET_Level1<P>::stamp_transient(MNASystem& mna,
                                         const TR_BDF2_Coefficients* tr_bdf2_coef) const {
     stamp_dc_nonlinear(mna, node_voltages);
     overlap_history_.stamp(mna, gate(), overlaps(), timestep, method, bdf_coef, tr_bdf2_coef);
+    if (gate_oxide_) {
+        const auto gate_caps = gate_branches([&](NodeId n) { return core::safe_get_node_voltage(node_voltages, n); });
+        gate_history_.stamp(mna, gate(), gate_caps, node_voltages, timestep, method, bdf_coef, tr_bdf2_coef);
+    }
     junctions_.stamp_transient(mna, junction_nodes(), node_voltages, timestep, method, bdf_coef, tr_bdf2_coef);
 }
 
 template<Polarity P>
-Real MOSFET_Level1<P>::get_gate_source_capacitance(Real /*v_gs_eff*/, Real /*v_ds_eff*/) const {
-    return overlaps()[0].capacitance;
+MeyerCapacitances MOSFET_Level1<P>::get_intrinsic_gate_capacitances(Real v_gs_eff, Real v_ds_eff,
+                                                                    Real v_bs_eff) const {
+    if (!gate_oxide_) return {};
+    if (v_ds_eff < 0.0) {
+        // Drain and source swap roles
+        auto c = get_intrinsic_gate_capacitances(v_gs_eff - v_ds_eff, -v_ds_eff, v_bs_eff - v_ds_eff);
+        std::swap(c.gs, c.gd);
+        return c;
+    }
+    const Real overdrive = v_gs_eff - threshold(v_bs_eff).vth;  // also Vdsat, above 0
+    const auto fraction = meyer_fractions(overdrive, v_ds_eff, overdrive, phi_);
+    const Real oxide = copies_ * core::OXIDE_PERMITTIVITY / tox_ * w_ * l_;
+    return {oxide * fraction.gs, oxide * fraction.gd, oxide * fraction.gb};
 }
 
 template<Polarity P>
-Real MOSFET_Level1<P>::get_gate_drain_capacitance(Real /*v_gs_eff*/, Real /*v_ds_eff*/) const {
-    return overlaps()[1].capacitance;
+Real MOSFET_Level1<P>::get_gate_source_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
+    return get_intrinsic_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff).gs + overlaps()[0].capacitance;
+}
+
+template<Polarity P>
+Real MOSFET_Level1<P>::get_gate_drain_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
+    return get_intrinsic_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff).gd + overlaps()[1].capacitance;
+}
+
+template<Polarity P>
+Real MOSFET_Level1<P>::get_gate_bulk_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
+    return get_intrinsic_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff).gb + overlaps()[2].capacitance;
 }
 
 template<Polarity P>
@@ -468,6 +494,7 @@ std::vector<NoiseSource> MOSFET_Level1<P>::get_noise_sources(const DenseVector& 
 template<Polarity P>
 void MOSFET_Level1<P>::save_state() {
     saved_overlap_history_ = overlap_history_;
+    saved_gate_history_ = gate_history_;
     junctions_.save_state();
     vgs_last_eval_saved_ = vgs_last_eval_;
     vds_last_eval_saved_ = vds_last_eval_;
@@ -476,6 +503,7 @@ void MOSFET_Level1<P>::save_state() {
 template<Polarity P>
 void MOSFET_Level1<P>::restore_state() {
     overlap_history_ = saved_overlap_history_;
+    gate_history_ = saved_gate_history_;
     junctions_.restore_state();
     vgs_last_eval_ = vgs_last_eval_saved_;
     vds_last_eval_ = vds_last_eval_saved_;
@@ -485,6 +513,8 @@ template<Polarity P>
 void MOSFET_Level1<P>::reset_state() {
     overlap_history_ = {};
     saved_overlap_history_ = {};
+    gate_history_ = {};
+    saved_gate_history_ = {};
     junctions_.reset_state();
     vgs_last_eval_ = vds_last_eval_ = 0.0;
     vgs_last_eval_saved_ = vds_last_eval_saved_ = 0.0;
@@ -494,13 +524,17 @@ void MOSFET_Level1<P>::reset_state() {
 template<Polarity P>
 void MOSFET_Level1<P>::accept_solution(const DenseVector& node_voltages) {
     overlap_history_.accept(node_voltages, gate(), overlaps());
+    if (gate_oxide_) gate_history_.accept(gate(), accepted_gate_branches(node_voltages), node_voltages);
     junctions_.accept(junction_nodes(), node_voltages);
 }
 
 template<Polarity P>
 Real MOSFET_Level1<P>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    return std::max(overlap_history_.lte(chgtol, node_voltages, gate(), overlaps(), saved_overlap_history_),
-                    junctions_.lte(chgtol, junction_nodes(), node_voltages));
+    const Real oxide = gate_oxide_ ? gate_history_.lte(chgtol, gate(), accepted_gate_branches(node_voltages),
+                                                       node_voltages, saved_gate_history_)
+                                   : 0.0;
+    return std::max({overlap_history_.lte(chgtol, node_voltages, gate(), overlaps(), saved_overlap_history_), oxide,
+                     junctions_.lte(chgtol, junction_nodes(), node_voltages)});
 }
 
 template<Polarity P>

@@ -6,6 +6,7 @@
 #pragma once
 #include "kirimaspice/devices/mosfet_base.hpp"
 #include "kirimaspice/devices/mosfet_junctions.hpp"
+#include "kirimaspice/devices/mosfet_meyer.hpp"
 #include "kirimaspice/devices/mosfet_overlap.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 
@@ -43,7 +44,9 @@ namespace kirimaspice::devices {
 /// The bulk is the source, and GAMMA and LAMBDA are 0, until set_body
 /// gives them (the parser does, for every level-1 element). The bulk
 /// junctions conduct between bulk and each diffusion and store depletion
-/// charge when capacitances are supplied.
+/// charge when capacitances are supplied. With an oxide thickness
+/// (set_oxide_thickness) the gate has Meyer's capacitances
+/// (meyer_fractions) beside its overlaps.
 template<Polarity P>
 class MOSFET_Level1 : public MOSFET_Base {
 public:
@@ -93,24 +96,28 @@ public:
 
     bool is_linear() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }
-    bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0 || junctions_.has_capacitance()); }
+    bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0 || gate_oxide_ ||
+                                                   junctions_.has_capacitance()); }
 
     // AC analysis: Small-signal linearization
     void stamp_ac(ComplexMNASystem& sys, Real omega,
                   const DenseVector& dc_solution) const override;
 
     /// AC and pole-zero analysis use the same channel derivatives and
-    /// overlap capacitances at the netlist operating point.
+    /// the same capacitances at the netlist operating point.
     template<class Matrix, class StampCapacitance>
     void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
         auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : bias[node - 1]; };
         Real vgs, vds;
         compute_effective_voltages(voltage(drain()), voltage(gate()), voltage(source()), vgs, vds);
-        const auto channel = channel_current(vgs, vds, effective_vbs(voltage(bulk()), voltage(source())));
+        const Real vbs = effective_vbs(voltage(bulk()), voltage(source()));
+        const auto channel = channel_current(vgs, vds, vbs);
         stamp_channel_jacobian(matrix, channel);
         junctions_.stamp_conductances(matrix, junction_nodes(), bias);
         for (const auto& [terminal, cap] : overlaps())
             stamp_c(gate(), terminal, cap);
+        for (const auto& [terminal, cap] : gate_branches(vgs, vds, vbs))
+            if (cap > 0.0 && terminal != gate()) stamp_c(gate(), terminal, cap);
         junctions_.stamp_capacitances(junction_nodes(), bias, stamp_c);
     }
 
@@ -136,8 +143,9 @@ public:
     void set_junction_gmin(Real gmin) override { junctions_.set_gmin(gmin); }
 
     /// TOX [m] of the card: Cox = 3.9 eps0 / TOX of the flicker noise
-    /// (get_noise_sources); 100 nm until it is set, as in ngspice-45.2.
-    /// It gives no gate capacitance here.
+    /// (get_noise_sources) and of the gate capacitances
+    /// (get_intrinsic_gate_capacitances). Until it is set the noise takes
+    /// 100 nm and the gate has its overlaps only, as in ngspice-47.
     void set_oxide_thickness(Real tox);
 
     /// Set the threshold voltage VTO at TNOM (for parameter sweeps); the
@@ -172,9 +180,14 @@ public:
     /// Get operating region (for debugging)
     Region get_region(Real v_gs_eff, Real v_ds_eff) const;
 
-    /// AC small-signal capacitances
-    Real get_gate_source_capacitance(Real v_gs_eff, Real v_ds_eff) const;
-    Real get_gate_drain_capacitance(Real v_gs_eff, Real v_ds_eff) const;
+    /// Meyer's gate capacitances of the M copies without the overlaps, in
+    /// both modes; 0 without an oxide thickness
+    MeyerCapacitances get_intrinsic_gate_capacitances(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff = 0.0) const;
+
+    /// AC small-signal capacitances, with the overlaps
+    Real get_gate_source_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff = 0.0) const;
+    Real get_gate_drain_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff = 0.0) const;
+    Real get_gate_bulk_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff = 0.0) const;
 
     /// Noise analysis: channel thermal noise + flicker noise
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
@@ -183,7 +196,7 @@ public:
     /// Accept solution for transient analysis (updates voltage history)
     void accept_solution(const DenseVector& node_voltages) override;
 
-    Real get_charge() const override { return overlap_history_.charge() + junctions_.charge(); }
+    Real get_charge() const override { return overlap_history_.charge() + gate_history_.charge() + junctions_.charge(); }
 
     /// The gate-capacitance history and the voltages of the last
     /// evaluation, from which the step limiting starts: save_state and
@@ -293,6 +306,23 @@ private:
     }
     GateOverlapHistory overlap_history_, saved_overlap_history_;
 
+    MeyerGateHistory::Branches gate_branches(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff) const {
+        const auto c = get_intrinsic_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff);
+        return {{{source(), c.gs}, {drain(), c.gd}, {bulk(), c.gb}}};
+    }
+    /// voltage: the voltage of a node. The stamps' vectors and those of
+    /// accept_solution and get_physical_lte place the nodes differently.
+    template<class Voltage>
+    MeyerGateHistory::Branches gate_branches(Voltage voltage) const {
+        Real vgs, vds;
+        compute_effective_voltages(voltage(drain()), voltage(gate()), voltage(source()), vgs, vds);
+        return gate_branches(vgs, vds, effective_vbs(voltage(bulk()), voltage(source())));
+    }
+    MeyerGateHistory::Branches accepted_gate_branches(const DenseVector& voltages) const {
+        return gate_branches([&](NodeId n) { return core::accepted_node_voltage(voltages, n); });
+    }
+    MeyerGateHistory gate_history_, saved_gate_history_;
+
     MosBulkJunctions::Nodes junction_nodes() const { return {bulk(), drain(), source()}; }
     MosBulkJunctions junctions_{Traits::voltage_sign};
 
@@ -302,7 +332,8 @@ private:
     Real cgbo_;  // G-B overlap capacitance per length [F/m]
     Real kf_;    // Flicker noise coefficient (KF)
     Real af_;    // Flicker noise frequency exponent (AF)
-    Real tox_ = 1e-7;  // TOX [m], for Cox of the flicker noise; SPICE's 100 nm without one
+    Real tox_ = 1e-7;  // TOX [m]; SPICE's 100 nm for the flicker noise without one
+    bool gate_oxide_ = false;  // TOX was given: the gate has Meyer's capacitances
     Real gamma_; // Channel thermal noise coefficient
 
     // Temperature reference values

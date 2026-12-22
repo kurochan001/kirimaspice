@@ -322,9 +322,10 @@ The GaN HEMT, IGBT, JFET, MESFET, SCR and VDMOS are templates over their
 own polarity enums (`GaNPolarity` and so on), in their headers only; level
 1, level 3, BSIM3, BSIM4, SiC and FinFET are instantiated
 explicitly in their `.cpp` files. Levels 1 and 3 share their bulk
-junctions, `MosBulkJunctions` (`mosfet_junctions.hpp`), and gate overlaps,
-`GateOverlapHistory` (`mosfet_overlap.hpp`); the intrinsic gate capacitances
-of level 3 are in `mosfet_meyer.hpp`. The bipolar transistor is
+junctions, `MosBulkJunctions` (`mosfet_junctions.hpp`), gate overlaps,
+`GateOverlapHistory` (`mosfet_overlap.hpp`), and intrinsic gate
+capacitances, `meyer_fractions` and `MeyerGateHistory`
+(`mosfet_meyer.hpp`). The bipolar transistor is
 `BJT<BJTPolarity>`, instantiated for NPN and PNP in `bjt.cpp`;
 `BJT_NPN` and `BJT_PNP` are aliases. Its currents and analytic derivatives
 come from `BJT::evaluate` in DC, AC, transient and noise analysis. Its

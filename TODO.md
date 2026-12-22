@@ -151,7 +151,7 @@ commit.
 - [x] **Bipolar parasitics** (M). The model includes base resistance, the substrate junction, bias-dependent transit charge (`XTF`, `VTF`, `ITF`), `PTF`, `XCJC`, charge cross-derivatives and temperature-dependent junction potentials. [Netlist input](KNOWN_ISSUES.md#netlist-input)
 - [x] **The bipolar transistor's default `IS`** (S): 10<sup>−16</sup> A, as
   in ngspice-45.2, for the cards and for the library's calls alike.
-- [ ] **Level-1 MOS intrinsic gate capacitance from `TOX`** (M). Gate overlaps, bulk depletion charges and bulk diode conduction are implemented. [Reference manual](docs/REFERENCE_MANUAL.md)
+- [x] **Level-1 MOS intrinsic gate capacitance from `TOX`** (M). Meyer's capacitances, in the same code as level 3's, on cards that give `TOX`. [Reference manual](docs/REFERENCE_MANUAL.md)
 - [x] **The diode's remaining parameters** (S): `FC`, `KF`, `AF`, `TNOM`,
   `EG` and `XTI` are read from the card, with the values of ngspice-45.2.
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
