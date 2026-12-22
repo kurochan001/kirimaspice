@@ -438,13 +438,18 @@ says otherwise.
   solution that the resistors alone give, against 0.01 mV here and in
   ngspice-47 with `method=gear` (run 2026-12-23).
 - **A transient can fail at a node without any capacitance between level 1
-  or level 3 MOSFETs.** In saturation Meyer's gate-drain capacitance is 0, so
-  the output of an inverter without a load, overlap capacitances or junction
-  capacitances has none, and a smaller time step does not hold its voltage.
-  Of 30 runs of a chain of six inverters with steps from 1 to 20 ps, 15 ended
-  at the iteration limit, where ngspice-47 finished the one it was given.
-  With 1 fF at the last output, with `CGSO` and `CGDO`, or with `CJ`, `AD`
-  and `AS`, all 90 finished (run 2026-12-23).
+  or level 3 MOSFETs, here and in ngspice-47.** In saturation Meyer's
+  gate-drain capacitance is 0, so the output of an inverter without a load,
+  overlap capacitances or junction capacitances has none. Its voltage can
+  then jump in no time to where a capacitance appears again, and the current
+  of the jump through that capacitance grows as the time step shrinks: a
+  smaller step makes the point harder to solve. Of 30 runs of a chain of six
+  inverters with steps from 1 to 20 ps, 15 stopped here and 14 in ngspice-47
+  (17 with `.options badmos3`), not all the same ones. A capacitor of
+  10<sup>−18</sup> F from the last output to ground is enough: with it all
+  30 finish. So do they with `CGSO` and `CGDO`, or with `CJ`, `AD` and `AS`,
+  and in ngspice-47 with `.options cshunt=1e-18`, which is not available
+  here (run 2026-12-23).
 - **With a forward-biased body, ngspice-47's level-1 g<sub>mbs</sub> is
   not the derivative of its current; here g<sub>mb</sub> is.** For
   `vto=0.7 kp=1e-4 gamma=0.5 phi=0.6`, W/L = 10 µm / 1 µm, VGS = 1.5 V,
