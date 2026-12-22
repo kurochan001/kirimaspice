@@ -342,7 +342,9 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   V<sub>DS</sub> の規則で制限します（`core::limit_fet_drain_step`）。レベル 1 と 3 の MOSFET、BSIM4、MESFET は、V<sub>GS</sub> を
   SPICE3 の FET のゲートの規則で（`core::limit_fet_gate_step`）、V<sub>DS</sub> をドレインの
   規則で制限します。3 つの MOSFET は `core::limit_fet_steps` を共有し、逆モードでは V<sub>GS</sub> の代わりに
-  V<sub>GD</sub> を制限します。レベル 3 のチャネルは、接合で制限した V<sub>BS</sub> を使います。BSIM4 が制限するのは
+  V<sub>GD</sub> を制限します。レベル 3 のチャネルは、接合で制限した V<sub>BS</sub> を使います。また、V<sub>DSAT</sub> の上から下への変化は、
+  中点がまだ上にあれば中点で評価します。`KAPPA` があると、電流がそこで平方根で増えるためです
+  （`limit_saturation_step`）。BSIM4 が制限するのは
   チャネルだけで、接合は制限しません。BSIM4 とレベル 3 は、新しいデバイスの最初の評価ではチャネルを制限しません。制限した書き込みから得た解は収束と
   見なしません（`any_device_limited`）。制限の基にする電圧は、`reset_state`、`save_state`、
   `restore_state` が扱う状態に含まれます。

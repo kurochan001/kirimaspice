@@ -435,7 +435,10 @@ ground fails with them as without them.
   rule for a FET's gate (`core::limit_fet_gate_step`) and V<sub>DS</sub> by the
   drain rule. The three MOSFETs share `core::limit_fet_steps`, which limits
   V<sub>GD</sub> in place of V<sub>GS</sub> in reverse mode. Level 3 takes
-  V<sub>BS</sub> of its channel from the junction as limited. BSIM4 limits only
+  V<sub>BS</sub> of its channel from the junction as limited, and evaluates a
+  step from above V<sub>DSAT</sub> to below it at its middle, where that is
+  still above: with `KAPPA` its current rises there as a square root
+  (`limit_saturation_step`). BSIM4 limits only
   its channel, not its junctions. BSIM4 and level 3 do not limit the channel at
   the first evaluation of a new device. An iterate that a limited stamp produced is not accepted as
   converged (`any_device_limited`). The voltages they limit from are part

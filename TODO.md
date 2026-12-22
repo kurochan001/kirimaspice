@@ -200,8 +200,11 @@ commit.
   V<sub>BS</sub> as its junction limits it. Newton's iteration alone finds the
   operating point of 160 chains of up to 60 level 3 inverters, of which 92
   needed an aid and 9 had none.
-- [ ] **DC sweeps of level 3 inverter chains at 5 V and above** (M), some of
-  which stop in the transition ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **DC sweeps of level 3 inverter chains at 5 V and above** (M). Just
+  above V<sub>DSAT</sub> the current rises as a square root (`KAPPA`), whose
+  tangent sent the iteration back and forth across V<sub>DSAT</sub>. A step
+  that leaves saturation is now evaluated at its middle where that is still
+  in saturation. The five sweeps that failed, of 20, finish.
 - [ ] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
   today differences of the terminal charges over 1e-6 V
   (`BSIM4Core::intrinsic_charges`).

@@ -186,6 +186,9 @@ typename MOSFET_Level3<P>::Point MOSFET_Level3<P>::evaluate_forward(Real vgs, Re
         out.vdsat = vsat;
     }
 
+    const bool modulates_length = params_.kappa > 0.0 && xd_ > 0.0;
+    out.beyond_vdsat = modulates_length ? vds - out.vdsat : 0.0;
+
     // Current at min(VDS, Vdsat): beta (Vov - (1 + Fb) VDS / 2) VDS, divided
     // by 1 + VDS / Vdsc with VMAX
     const Real vdsx = std::min(vds, out.vdsat);
@@ -198,7 +201,7 @@ typename MOSFET_Level3<P>::Point MOSFET_Level3<P>::evaluate_forward(Real vgs, Re
     // dL = sqrt((Ep Xd^2 / 2)^2 + KAPPA Xd^2 (VDS - Vdsat)) - Ep Xd^2 / 2,
     // Ep = Idsat / (Gdsat Leff); dL above Leff / 2 is limited to
     // Leff - Leff^2 / (4 dL)
-    if (vds > out.vdsat && params_.kappa > 0.0 && xd_ > 0.0) {
+    if (modulates_length && vds > out.vdsat) {
         const Real alpha = xd_ * xd_;
         Real delxl = 0.0;
         if (params_.vmax > 0.0) {
@@ -329,9 +332,27 @@ void MOSFET_Level3<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& nod
                                    : junctions_.evaluated_voltage(0) + at.vds;
     }
 
-    const Point point = evaluate_channel(v_gs_eff, v_ds_eff, v_bs_eff);
-    last_evaluation_ = std::isfinite(point.von)
-        ? std::optional(core::FetEvaluation{at, point.von}) : std::nullopt;
+    Point point = evaluate_channel(v_gs_eff, v_ds_eff, v_bs_eff);
+    const bool reverse = v_ds_eff < 0.0;
+    if (enable_voltage_limiting_ && last_evaluation_ && reverse == (last_evaluation_->voltages.vds < 0.0)) {
+        const Real limited = limit_saturation_step(point.beyond_vdsat, last_evaluation_->beyond_vdsat);
+        if (limited != point.beyond_vdsat) {
+            // VDS moves; in reverse mode the gate and the bulk keep their
+            // voltages to the drain
+            const Real shift = reverse ? point.beyond_vdsat - limited : limited - point.beyond_vdsat;
+            v_ds_eff += shift;
+            if (reverse) {
+                v_gs_eff += shift;
+                v_bs_eff += shift;
+            }
+            point = evaluate_channel(v_gs_eff, v_ds_eff, v_bs_eff);
+            limited_in_last_stamp_ = true;
+        }
+    }
+    last_evaluation_.reset();
+    if (std::isfinite(point.von)) {
+        last_evaluation_ = Evaluation{{{v_gs_eff, v_ds_eff}, point.von}, point.beyond_vdsat};
+    }
     const Real ids = point.ids;
     const Real gm = get_transconductance(v_gs_eff, v_ds_eff, v_bs_eff);
     const Real gds = get_output_conductance(v_gs_eff, v_ds_eff, v_bs_eff);

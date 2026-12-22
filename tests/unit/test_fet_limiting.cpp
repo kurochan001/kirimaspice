@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <map>
 #include <string>
 #include <utility>
@@ -107,6 +108,21 @@ TEST(FetLimiting, GateAndDrainStepsTogether) {
 
 namespace {
 
+using Stamp = std::map<std::pair<int, int>, Real>;  // column -1 is the right-hand side
+
+Stamp stamp_at(const devices::Device& device, Real v1, Real v2) {
+    MNASystem mna;
+    mna.resize(2, 0);
+    mna.zero();
+    device.stamp_dc_nonlinear(mna, DenseVector{v1, v2});
+    Stamp s;
+    for (std::size_t k = 0; k < mna.G.nnz(); ++k) {
+        s[{static_cast<int>(mna.G.rows[k]), static_cast<int>(mna.G.cols[k])}] += mna.G.values[k];
+    }
+    for (int i = 0; i < 2; ++i) s[{i, -1}] = mna.b[i];
+    return s;
+}
+
 // BSIM4 and level 3 step from their last evaluation, and a new device, which
 // has none, is evaluated at the iterate. From VGS = VDS = 1 V a proposal of
 // VDS = 10 V is evaluated at 4 V, whatever the threshold; from off, one of
@@ -121,18 +137,8 @@ void check_limited_steps(const std::string& card, const std::string& threshold) 
                                     std::string(sign > 0 ? "NMOS" : "PMOS") +
                                     " " + card + " " + threshold + (sign > 0 ? "=0.5" : "=-0.5") +
                                     "\n.end\n";
-        using Stamp = std::map<std::pair<int, int>, Real>;  // column -1 is the right-hand side
         const auto stamp = [&](const devices::Device& device, Real vds, Real vgs) {
-            MNASystem mna;
-            mna.resize(2, 0);
-            mna.zero();
-            device.stamp_dc_nonlinear(mna, DenseVector{sign * vds, sign * vgs});
-            Stamp s;
-            for (std::size_t k = 0; k < mna.G.nnz(); ++k) {
-                s[{static_cast<int>(mna.G.rows[k]), static_cast<int>(mna.G.cols[k])}] += mna.G.values[k];
-            }
-            for (int i = 0; i < 2; ++i) s[{i, -1}] = mna.b[i];
-            return s;
+            return stamp_at(device, sign * vds, sign * vgs);
         };
         const auto make = [&] { return parser::NetlistParser().parse_string(netlist).circuit->get_device("M1"); };
 
@@ -269,4 +275,68 @@ TEST(FetLimiting, Level3ChannelTakesTheLimitedBulkVoltage) {
     const auto v = solve(" KAPPA=0");
     EXPECT_NEAR(v.at("o"), 9.592560310807, 1e-6);
     EXPECT_NEAR(v.at("x"), 6.772886227098, 1e-6);
+}
+
+// Above Vdsat level 3's current is Idsat / (1 - dL / Leff) with
+// dL = Xd sqrt(KAPPA (VDS - Vdsat)), whose slope is infinite at Vdsat. A
+// current source of Idsat / (1 - r) holds the drain at
+//     VDS = Vdsat + (r Leff / Xd)^2 / KAPPA,
+// here 15 uV above Vdsat for r = 0.001, where the tangent from a higher VDS
+// leads below Vdsat and back.
+TEST(FetLimiting, Level3DrainSettlesJustAboveSaturation) {
+    constexpr Real kVov = 1.5, kGamma = 0.5, kPhi = 0.7, kKappa = 0.5, kLength = 1e-6, kRatio = 0.001;
+    constexpr Real kBeta = 1e-4 * 10.0;  // KP W / L
+    const Real body = 1.0 + 0.25 * kGamma / std::sqrt(kPhi);  // 1 + Fb
+    const Real vdsat = kVov / body;
+    const Real idsat = 0.5 * kBeta * kVov * kVov / body;
+    const Real xd = std::sqrt(2.0 * 1.03594e-10 / (1.602176634e-19 * 1e22));  // NSUB = 1e16 cm^-3
+    const Real expected = vdsat + std::pow(kRatio * kLength / xd, 2) / kKappa;
+    const std::string current = std::to_string(1e6 * idsat / (1.0 - kRatio)) + "u";
+
+    const std::string card = " LEVEL=3 KP=1e-4 TOX=20n GAMMA=0.5 PHI=0.7 KAPPA=0.5 NSUB=1e16 VTO=";
+    const std::string end = "\n.options reltol=1e-9 vntol=1e-9 abstol=1e-15\n.op\n.end\n";
+    const std::string nmos = "\nVg g 0 2.5\n.model N NMOS" + card + "1" + end;
+    const std::string pmos = "\nVg g 0 -2.5\n.model P PMOS" + card + "-1" + end;
+    EXPECT_NEAR(newton_alone("n\nI1 0 d " + current + "\nM1 d g 0 0 N W=10u L=1u" + nmos).at("d"), expected, 1e-7);
+    EXPECT_NEAR(newton_alone("p\nI1 d 0 " + current + "\nM1 d g 0 0 P W=10u L=1u" + pmos).at("d"), -expected, 1e-7);
+    // drain and source exchanged: reverse mode
+    EXPECT_NEAR(newton_alone("r\nI1 0 d " + current + "\nM1 0 g d 0 N W=10u L=1u" + nmos).at("d"), expected, 1e-7);
+}
+
+// A step from 0.2 V above Vdsat to 0.1 V below it is evaluated in the middle,
+// 0.05 V above it; one to 0.3 V below it, whose middle is not in saturation,
+// is taken as it is. Without KAPPA there is no root and no limit.
+TEST(FetLimiting, Level3StepOutOfSaturation) {
+    const Real vdsat = 1.5 / (1.0 + 0.25 * 0.5 / std::sqrt(0.7));  // at VGS = 2.5 V
+    for (const bool reverse : {false, true}) {
+        SCOPED_TRACE(reverse ? "reverse" : "forward");
+        const auto make = [&](const std::string& kappa) {
+            const std::string netlist = std::string(reverse ? "t\nM1 0 2 1 0" : "t\nM1 1 2 0 0") +
+                " M W=10u L=1u\n.model M NMOS LEVEL=3 KP=1e-4 TOX=20n GAMMA=0.5 PHI=0.7 NSUB=1e16 VTO=1 KAPPA=" +
+                kappa + "\n.end\n";
+            return parser::NetlistParser().parse_string(netlist).circuit->get_device("M1");
+        };
+        // Nodes are numbered as they appear in the netlist
+        const auto stamp = [&](const devices::Device& device, Real beyond) {
+            return reverse ? stamp_at(device, 2.5, vdsat + beyond) : stamp_at(device, vdsat + beyond, 2.5);
+        };
+        const auto at = [&](Real beyond, const std::string& kappa = "0.5") { return stamp(*make(kappa), beyond); };
+        // The stamp of a device that goes from 0.2 V above Vdsat to `beyond`
+        const auto step = [&](Real beyond, bool limited, const std::string& kappa = "0.5", bool limiting = true) {
+            const auto device = make(kappa);
+            device->set_voltage_limiting(limiting);
+            stamp(*device, 0.2);
+            const Stamp s = stamp(*device, beyond);
+            EXPECT_EQ(device->limited_in_last_stamp(), limited) << beyond;
+            return s;
+        };
+        const Stamp middle = at(0.05);
+        for (const auto& [entry, value] : step(-0.1, true)) {
+            EXPECT_NEAR(value, middle.at(entry), 1e-8 * std::abs(value) + 1e-12) << entry.first << ", " << entry.second;
+        }
+        EXPECT_EQ(step(-0.3, false), at(-0.3));
+        EXPECT_EQ(step(0.1, false), at(0.1));
+        EXPECT_EQ(step(-0.1, false, "0.5", false), at(-0.1));
+        EXPECT_EQ(step(-0.1, false, "0"), at(-0.1, "0"));
+    }
 }

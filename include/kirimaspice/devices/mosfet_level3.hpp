@@ -268,6 +268,7 @@ private:
         Real vth = 0.0;    ///< threshold [V]
         Real von = 0.0;    ///< onset of strong inversion (Vth without NFS) [V]
         Real vdsat = 0.0;  ///< saturation voltage [V]
+        Real beyond_vdsat = 0.0;  ///< VDS - Vdsat where KAPPA modulates the length, else 0 [V]
     };
     Point evaluate_forward(Real vgs, Real vds, Real vbs) const;
 
@@ -327,8 +328,24 @@ private:
     // The last evaluation of the channel in a Newton iteration, from which
     // the next one's step is limited: none in a new device, whose first
     // evaluation is at the iterate itself
-    mutable std::optional<core::FetEvaluation> last_evaluation_;
-    std::optional<core::FetEvaluation> saved_last_evaluation_;
+    struct Evaluation : core::FetEvaluation {
+        Real beyond_vdsat = 0.0;  ///< Point::beyond_vdsat
+    };
+    mutable std::optional<Evaluation> last_evaluation_;
+    std::optional<Evaluation> saved_last_evaluation_;
+
+    /// Limit a step of |VDS| - Vdsat that leaves saturation. Above Vdsat the
+    /// current rises as the square root of this voltage x (KAPPA), with an
+    /// infinite slope at 0, so that the tangent at x reaches the wrong side of
+    /// 0 when the solution is less than x / 4 away from it, and the iteration
+    /// goes back and forth. The chord from 0 to x is twice as steep and
+    /// proposes the middle of the step. On which side of 0 the middle lies
+    /// says on which side the solution is: the step stops there if it is
+    /// still in saturation, and is taken in full if not.
+    static Real limit_saturation_step(Real proposed, Real last) {
+        const Real middle = 0.5 * (proposed + last);
+        return (last > 0.0 && proposed < 0.0 && middle > 0.0) ? middle : proposed;
+    }
     bool enable_voltage_limiting_ = true;
     mutable bool limited_in_last_stamp_ = false;
 };

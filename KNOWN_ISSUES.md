@@ -389,12 +389,6 @@ says otherwise.
   bias raise it, and the current falls by six decades as VG rises past
   it: 1.90e-4 A at VG = 0.4999 V, 4.1e-11 A at 0.5001 V (run on
   2026-11-21 at `21bb991`; the body-bias terms read in the code).
-- **A DC sweep through the transition of a level 3 inverter chain can fail at
-  5 V and above.** Of 20 sweeps of six inverters with supplies from 1.2 to
-  12 V, five, at 5 and 12 V and without `VMAX`, stopped at a point that no
-  convergence aid solved; ngspice-47 finished these (run on 2026-12-23). The
-  cause is not confirmed. To check, follow Newton's iteration at the point
-  that fails.
 - **BSIM4 model switches have limited coverage.** `CAPMOD=0/1/2` use
   terminal charges. `MOBMOD=0/1/2/5` are implemented. Other mobility
   selectors, including 3, 4 and 6, give a warning and use mode 0.

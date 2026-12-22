@@ -61,7 +61,9 @@
   too.
 - Level 3 MOSFETs limit their gate, drain and bulk voltages between
   iterations in the same way, so that long chains of them have an operating
-  point too.
+  point too. They also limit a step out of saturation, so that a drain can
+  settle just above V<sub>DSAT</sub>; some DC sweeps of inverters at 5 V and
+  above failed there.
 
 ## v0.0.1 — 2026-12-20
 
