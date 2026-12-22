@@ -499,7 +499,7 @@ public:
         saturation_current_ = saturation_current;
     }
 
-    void set_junction_gmin(Real conductance) { junction_gmin_ = conductance; }
+    void set_junction_gmin(Real conductance) override { junction_gmin_ = conductance; }
 
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
 

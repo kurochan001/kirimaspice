@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/bjt_params.hpp"
 #include "kirimaspice/devices/device.hpp"
@@ -98,6 +99,7 @@ public:
     }
 
     void stamp_gmin(MNASystem& mna, const DenseVector& node_voltages) const override;
+    void set_junction_gmin(Real gmin) override { junction_gmin_ = gmin; }
 
     bool is_linear() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }
@@ -262,6 +264,7 @@ private:
     std::pair<NodeId, NodeId> substrate_nodes_{NODE_GND, NODE_GND};
     Real cjs_ = 0.0, vjs_ = .75, mjs_ = 0.0;
     Real cjs_tnom_ = 0.0, vjs_tnom_ = .75;
+    Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across each junction [S]
     Real iss_ = 0.0, iss_tnom_ = 0.0, ns_ = 1.0;
 
     // Parameters (at the present temperature; _tnom at TNOM)

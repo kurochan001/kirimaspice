@@ -156,19 +156,24 @@ document also lists differences not decided there.
   and their analytic derivatives share `BJT::evaluate`. Forward-active,
   saturation, reverse-active and high-injection currents agree with
   ngspice-47 within 2e-5 relative error (run on 2026-11-15;
-  `tests/unit/test_bjt_gummel_poon.cpp`). The share of GMIN in the base
-  current is not ngspice-45.2's: for a card without parameters at
-  V<sub>BE</sub> = 0.6 V, V<sub>CE</sub> = 1 V, ngspice-45.2's base
-  current rises by GMIN × 0.2 V and its collector current by GMIN × 1.4 V
-  (run 2026-11-29, `.OPTIONS GMIN` from 1e-12 to 1e-10). kirimaspice's
-  hold GMIN × (0.6 V/BF − 0.4 V/BR) and GMIN × 1.4 V, by its equations
-  and a hand calculation at the default GMIN, not by a run that changes
-  GMIN. At the default GMIN
-  the base currents are 1.187147532e-08 A here and 1.187216280e-08 A
-  there, 6·10<sup>−5</sup> apart, of which 0.8·10<sup>−5</sup> is the
-  thermal voltage's; where ngspice-45.2 puts GMIN in the
-  base current is not confirmed (to check, change V<sub>BE</sub> and
-  V<sub>BC</sub> one at a time in such a run). Positive RB places resistance
+  `tests/unit/test_bjt_gummel_poon.cpp`). GMIN lies elsewhere
+  than in ngspice-47, which puts one in parallel with each junction:
+  raising it by ΔG raises the base current by ΔG (V<sub>BE</sub> +
+  V<sub>BC</sub>) and the collector current by −ΔG V<sub>BC</sub>,
+  whatever `BF`, `BR`, `VAF`, `IKF` and the leakage currents are, and adds
+  a third at the substrate junction, which it also builds for a device of
+  three terminals, whose substrate is ground (run on 2026-12-22,
+  `.OPTIONS GMIN` from 1e-12 to 1e-9, the junction voltages and the
+  substrate changed one at a time). kirimaspice adds GMIN × V to the
+  transport currents instead, so that the base takes ΔG
+  (V<sub>BE</sub>/`BF` + V<sub>BC</sub>/`BR`) and the collector ΔG
+  (V<sub>BE</sub> − V<sub>BC</sub> − V<sub>BC</sub>/`BR`), and gives the
+  substrate its shunt only when the device has a substrate terminal or
+  substrate parameters. For a card without parameters at V<sub>BE</sub> =
+  0.6 V, V<sub>CE</sub> = 1 V and the default GMIN, the base currents are
+  1.187147532e-08 A here and 1.187216280e-08 A in ngspice-45.2 (run
+  2026-11-29), 6·10<sup>−5</sup> apart, of which 0.8·10<sup>−5</sup> is
+  the thermal voltage's. Positive RB places resistance
   between the external and intrinsic base. XCJC partitions the base–collector
   depletion capacitance between these two nodes.
   A negative RE or RC is named in a warning and not used, where ngspice-45.2

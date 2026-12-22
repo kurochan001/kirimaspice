@@ -201,7 +201,7 @@ At iteration `k` take the tangent to the diode curve at the trial voltage `u`. I
 `I_eq = i_D(u) − g_D u`. The same stamp rules apply. Add `g_D` to the `out` diagonal and
 subtract `I_eq` from its right-hand side. The implementation limits changes in junction voltage
 ([below](#limit-the-junction-voltage)) and includes the current and slope of a conductance
-`GMIN` of 10⁻¹² S in parallel with the junction.
+`GMIN` (10⁻¹² S by default) in parallel with the junction.
 [Diode linearization](../src/devices/diode.cpp)
 
 For this one row, the Newton update is `v_next = u − F(u)/(g + G_C + g_D)`. With several

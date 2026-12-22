@@ -13,6 +13,9 @@
 - Statz MESFETs now conduct through both gate junctions. The model card
   accepts `IS` (default 1e-14 A). Set `IS=0` to disable Schottky current
   while keeping the `GMIN` shunts.
+- `.OPTIONS GMIN` now also sets the shunts across the junctions of diodes,
+  JFETs, bipolar transistors and BSIM4, which were fixed at 1e-12 S. A
+  netlist that does not set `GMIN` gives the same results as before.
 
 ## v0.0.1 — 2026-12-20
 

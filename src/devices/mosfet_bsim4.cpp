@@ -154,7 +154,7 @@ void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
 
 template<Polarity P>
 void MOSFET_BSIM4<P>::stamp_gmin(MNASystem& mna, const DenseVector&) const {
-    const Real g = core::GMIN_DEFAULT * params_.m * params_.mult_i;
+    const Real g = junction_gmin_ * params_.m * params_.mult_i;
     device_utils::stamp_conductance_ds(mna.G, node_index(bulk_), node_index(drain_), g);
     device_utils::stamp_conductance_ds(mna.G, node_index(bulk_), node_index(source_), g);
 }
@@ -380,8 +380,8 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
     branch(overlap, source, {0.0, omega * caps.cgs});
     branch(overlap, drain, {0.0, omega * caps.cgd});
     branch(overlap, bulk, {0.0, omega * caps.cgb});
-    branch(bulk, drain, {scale * (gbd + core::GMIN_DEFAULT), omega * caps.cbd});
-    branch(bulk, source, {scale * (gbs + core::GMIN_DEFAULT), omega * caps.cbs});
+    branch(bulk, drain, {scale * (gbd + junction_gmin_), omega * caps.cbd});
+    branch(bulk, source, {scale * (gbs + junction_gmin_), omega * caps.cbs});
 
     const BSIM4Terminals d_ids = {op.gm, op.gds, -(op.gm + op.gds + op.gmb), op.gmb};
     for (size_t j = 0; j < d_ids.size(); ++j) {

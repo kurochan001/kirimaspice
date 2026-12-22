@@ -151,7 +151,7 @@ public:
     void set_parallel_multiplier(Real copies);
     void set_bulk_capacitances(const MosBulkCapacitances& caps);
     void set_bulk_diode_currents(Real drain_is, Real source_is);
-    void set_junction_gmin(Real gmin) { junction_gmin_ = gmin; }
+    void set_junction_gmin(Real gmin) override { junction_gmin_ = gmin; }
 
     /// TOX [m] of the card: Cox = 3.9 eps0 / TOX of the flicker noise
     /// (get_noise_sources); 100 nm until it is set, as in ngspice-45.2.

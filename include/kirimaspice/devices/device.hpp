@@ -100,6 +100,12 @@ public:
     /// apply_voltage_limiting_option).
     virtual void set_voltage_limiting(bool enable) { (void)enable; }
 
+    /// Set the conductance in parallel with each semiconductor junction of a
+    /// device, .OPTIONS GMIN; devices without such junctions ignore it. An
+    /// analysis sets it where it sets the temperature
+    /// (apply_temperature_to_devices).
+    virtual void set_junction_gmin(Real gmin) { (void)gmin; }
+
     /// The time of the transient at which the next stamps are evaluated:
     /// the end of the step being solved, 0 for the operating point that
     /// starts a transient, and none outside a transient

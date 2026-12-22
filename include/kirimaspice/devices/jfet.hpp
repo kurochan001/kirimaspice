@@ -185,9 +185,9 @@ public:
             add(a, b, -y);
             add(b, a, -y);
         };
-        branch(g, s, admittance(nodes_[1], nodes_[2], junction_conductance(vgs) + kGmin,
+        branch(g, s, admittance(nodes_[1], nodes_[2], junction_conductance(vgs) + junction_gmin_,
                                 capacitance(cgs_, vgs)));
-        branch(g, d, admittance(nodes_[1], nodes_[0], junction_conductance(vgd) + kGmin,
+        branch(g, d, admittance(nodes_[1], nodes_[0], junction_conductance(vgd) + junction_gmin_,
                                 capacitance(cgd_, vgd)));
     }
 
@@ -220,6 +220,7 @@ public:
     /// .OPTIONS VOLTAGE_LIMITING=0 turns the gate junctions' limiting off
     /// (solvers::apply_voltage_limiting_option)
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
+    void set_junction_gmin(Real gmin) override { junction_gmin_ = gmin; }
     bool voltage_limiting_enabled() const { return enable_voltage_limiting_; }
 
     Checkpoint checkpoint() override { return checkpoint_fields(*this); }
@@ -332,8 +333,6 @@ public:
     }
 
 private:
-    static constexpr Real kGmin = 1e-12;
-
     static int index(NodeId node) { return node == NODE_GND ? -1 : static_cast<int>(node - 1); }
     static Real voltage(const DenseVector& x, NodeId node) {
         return node == NODE_GND ? 0.0 : x[node - 1];
@@ -375,7 +374,7 @@ private:
         return is_ * (std::exp(std::min(v / nvt, core::EXP_OVERFLOW_LIMIT)) - 1.0);
     }
 
-    Real gate_branch_current(Real v) const { return junction_current(v) + kGmin * v; }
+    Real gate_branch_current(Real v) const { return junction_current(v) + junction_gmin_ * v; }
 
     Real junction_conductance(Real v) const {
         const Real nvt = n_ * thermal_voltage();
@@ -441,7 +440,7 @@ private:
         inject(s, ieq);
         // Each gate junction from the gate to a terminal, with GMIN
         auto junction = [&](int other, Real v) {
-            const Real gj = junction_conductance(v) + kGmin;
+            const Real gj = junction_conductance(v) + junction_gmin_;
             const Real ij = t * gate_branch_current(v);
             const Real ieq_j = ij - gj * (t * v);
             add(g, g, gj);
@@ -456,6 +455,7 @@ private:
     }
 
     std::vector<NodeId> nodes_;
+    Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across each gate junction [S]
     Real beta_, vto_, lambda_, is_, n_, cgs_, cgd_, pb_, fc_;              // at the temperature
     Real is_tnom_, beta_tnom_, vto_tnom_, pb_tnom_, cgs_tnom_, cgd_tnom_;  // the card's, at TNOM
     Real doping_tail_, cubic_tail_;

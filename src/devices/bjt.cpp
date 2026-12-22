@@ -17,7 +17,6 @@ namespace kirimaspice::devices {
 
 namespace {
 
-constexpr Real kGmin = 1e-12;    // [S] across each junction, as SPICE adds GMIN
 constexpr Real kMaxExpArg = 80;  // exp() beyond this is continued linearly
 
 // isat (exp(v / n_vt) - 1), continued with its slope beyond kMaxExpArg
@@ -162,8 +161,8 @@ typename BJT<Pol>::Evaluation BJT<Pol>::evaluate(Real vbe, Real vbc) const {
     const Junction reverse = junction(vbc, nr_ * vt_, isc_);
     const Junction leak_be = junction(vbe, ne_ * vt_, ise_);
     const Junction leak_bc = junction(vbc, nc_ * vt_, isc_leak_);
-    const Real i_f = forward.i + kGmin * vbe, g_f = forward.g + kGmin;
-    const Real i_r = reverse.i + kGmin * vbc, g_r = reverse.g + kGmin;
+    const Real i_f = forward.i + junction_gmin_ * vbe, g_f = forward.g + junction_gmin_;
+    const Real i_r = reverse.i + junction_gmin_ * vbc, g_r = reverse.g + junction_gmin_;
 
     Real inv_q1 = 1.0;
     if (vaf_ > 0.0) inv_q1 -= vbc / vaf_;
@@ -388,7 +387,7 @@ void BJT<Pol>::stamp_substrate(MNASystem& mna, const DenseVector& voltages) cons
     const Real offset = polarity * (diode.i - diode.g * v);
     if (!std::isfinite(offset) || !std::isfinite(diode.g))
         throw DeviceEvaluationError("BJT " + name_ + ": substrate diode current or derivative is out of range");
-    stamp_admittance(mna.G, p, n, p, n, kGmin + diode.g);
+    stamp_admittance(mna.G, p, n, p, n, junction_gmin_ + diode.g);
     if (p != NODE_GND) mna.b[p - 1] -= offset;
     if (n != NODE_GND) mna.b[n - 1] += offset;
 }

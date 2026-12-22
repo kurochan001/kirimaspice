@@ -107,7 +107,7 @@ Real Diode::get_conductance(Real voltage) const {
     // The junction's conductance with the GMIN that SPICE puts in parallel
     // with it: the derivative of the current the stamps take,
     // Is (exp(V/(N Vt)) - 1) + GMIN V
-    return get_small_signal_conductance(voltage) + gmin_default;
+    return get_small_signal_conductance(voltage) + junction_gmin_;
 }
 
 void Diode::stamp_dc_nonlinear(MNASystem& mna,
@@ -157,7 +157,7 @@ void Diode::stamp_dc_nonlinear(MNASystem& mna,
 
     // Linearize the junction, with its GMIN in parallel (get_conductance),
     // at the voltage where it is evaluated
-    Real current = get_current(voltage_limited) + gmin_default * voltage_limited;
+    Real current = get_current(voltage_limited) + junction_gmin_ * voltage_limited;
     Real g_eq = get_conductance(voltage_limited);
     Real i_eq = current - g_eq * voltage_limited;
 
@@ -320,7 +320,7 @@ std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution
     const Real v_anode = (anode_node == NODE_GND) ? 0.0 : dc_solution[anode_node - 1];
     const Real v_cathode = (cathode_node == NODE_GND) ? 0.0 : dc_solution[cathode_node - 1];
     const Real voltage = v_anode - v_cathode;
-    const Real current = std::abs(get_current(voltage) + gmin_default * voltage);
+    const Real current = std::abs(get_current(voltage) + junction_gmin_ * voltage);
 
     std::vector<NoiseSource> sources;
     sources.push_back(

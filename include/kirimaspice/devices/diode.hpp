@@ -5,6 +5,7 @@
 #pragma once
 
 #include <optional>
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 
@@ -89,6 +90,8 @@ public:
     bool voltage_limiting_enabled() const { return enable_voltage_limiting_; }
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
 
+    void set_junction_gmin(Real gmin) override { junction_gmin_ = gmin; }
+
     /// The junction's current Is (exp(V/(N Vt)) - 1), and the conductance
     /// of the junction with its GMIN in parallel, which the DC, transient
     /// and AC stamps take (SPICE's diode)
@@ -164,6 +167,8 @@ private:
     Real vj_tnom_;   // VJ at TNOM
     Real temp_;    // The present temperature [K]: TNOM until set_temperature
 
+    Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across the junction [S]
+
     device_utils::CapacitorHistory capacitance_history_, saved_capacitance_history_;
     Real charge_ = 0.0;        // Cj(V) V at the most recently accepted point
     Real charge_saved_ = 0.0;  // Charge before a trial step
@@ -171,7 +176,6 @@ private:
     // Physical constants
     static constexpr Real k_boltzmann = 1.380649e-23; // Boltzmann constant [J/K]
     static constexpr Real q_electron = 1.602176634e-19; // Elementary charge [C]
-    static constexpr Real gmin_default = 1e-12; // Minimum conductance [S]
 
     // Voltage limiting
     mutable bool enable_voltage_limiting_ = true;  ///< Enable PN junction voltage limiting

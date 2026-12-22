@@ -242,6 +242,10 @@ add_executable(test_dc_op_fallback unit/test_dc_op_fallback.cpp)
 target_link_libraries(test_dc_op_fallback PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_dc_op_fallback PROPERTIES TIMEOUT 1200)
 
+add_executable(test_junction_gmin unit/test_junction_gmin.cpp)
+target_link_libraries(test_junction_gmin PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_junction_gmin PROPERTIES TIMEOUT 1200)
+
 add_executable(test_transient_adaptive_option unit/test_transient_adaptive_option.cpp)
 target_link_libraries(test_transient_adaptive_option PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_transient_adaptive_option PROPERTIES TIMEOUT 1200)

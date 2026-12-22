@@ -33,6 +33,7 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
 void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real temp_K,
                                   std::optional<Real> junction_gmin) {
     for (const auto& device : circuit.get_devices()) {
+        if (junction_gmin) device->set_junction_gmin(std::max(*junction_gmin, 0.0));
         switch (device->type()) {
             case DeviceType::RESISTOR:
                 if (auto* r = dynamic_cast<devices::Resistor*>(device.get())) r->set_temperature(temp_K);
@@ -53,16 +54,10 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
                 if (auto* j = dynamic_cast<devices::JFET_P*>(device.get())) j->set_temperature(temp_K);
                 break;
             case DeviceType::MOSFET_N:
-                if (auto* m = dynamic_cast<devices::MOSFET_N*>(device.get())) {
-                    m->set_temperature(temp_K);
-                    if (junction_gmin) m->set_junction_gmin(std::max(*junction_gmin, 0.0));
-                }
+                if (auto* m = dynamic_cast<devices::MOSFET_N*>(device.get())) m->set_temperature(temp_K);
                 break;
             case DeviceType::MOSFET_P:
-                if (auto* m = dynamic_cast<devices::MOSFET_P*>(device.get())) {
-                    m->set_temperature(temp_K);
-                    if (junction_gmin) m->set_junction_gmin(std::max(*junction_gmin, 0.0));
-                }
+                if (auto* m = dynamic_cast<devices::MOSFET_P*>(device.get())) m->set_temperature(temp_K);
                 break;
             case DeviceType::MOSFET_BSIM3_N:
                 if (auto* m = dynamic_cast<devices::MOSFET_BSIM3_N*>(device.get())) m->set_temperature(temp_K);
@@ -118,16 +113,10 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
                 if (auto* m = dynamic_cast<devices::MOSFET_Level3_P*>(device.get())) m->set_temperature(temp_K);
                 break;
             case DeviceType::MESFET_N:
-                if (auto* m = dynamic_cast<devices::MESFET_N*>(device.get())) {
-                    m->set_temperature(temp_K);
-                    if (junction_gmin) m->set_junction_gmin(std::max(*junction_gmin, 0.0));
-                }
+                if (auto* m = dynamic_cast<devices::MESFET_N*>(device.get())) m->set_temperature(temp_K);
                 break;
             case DeviceType::MESFET_P:
-                if (auto* m = dynamic_cast<devices::MESFET_P*>(device.get())) {
-                    m->set_temperature(temp_K);
-                    if (junction_gmin) m->set_junction_gmin(std::max(*junction_gmin, 0.0));
-                }
+                if (auto* m = dynamic_cast<devices::MESFET_P*>(device.get())) m->set_temperature(temp_K);
                 break;
             case DeviceType::SCR_N:
                 if (auto* s = dynamic_cast<devices::SCR_N*>(device.get())) s->set_temperature(temp_K);

@@ -26,7 +26,8 @@ namespace kirimaspice::solvers {
  * @param temp_K Temperature in Kelvin
  */
 void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real temp_K);
-/// At analysis startup also set the level-1 MOS junction shunts from .OPTIONS GMIN.
+/// At analysis startup also set the shunt across each semiconductor junction
+/// from .OPTIONS GMIN (Device::set_junction_gmin).
 void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real temp_K,
                                   std::optional<Real> junction_gmin);
 

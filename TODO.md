@@ -118,7 +118,8 @@ Small items with a direct effect on netlists written for ngspice.
   `.OPTIONS OP_FALLBACK=0` to turn it off); a circuit that converges
   without them keeps its result. What ngspice-47 does by default is not
   confirmed.
-- [ ] **Junction GMIN in the remaining device models** (M). Level-1 MOS bulk junctions and Statz MESFET gate junctions use the configured shunt. The diode still uses a fixed 1 pS shunt. [Analyses](KNOWN_ISSUES.md#analyses)
+- [x] **Junction GMIN in the remaining device models** (M). The diode, the JFET, the bipolar transistor and BSIM4 now take `.OPTIONS GMIN` too, through one function (`Device::set_junction_gmin`). Level 3 and the simplified BSIM3 have no bulk junctions yet; their own items below add them.
+- [ ] **GMIN across the junctions of the bipolar transistor** (S), where ngspice-47 puts it, and the substrate's for a device of three terminals ([device models](KNOWN_ISSUES.md#device-models)).
 - [x] **Input-referred noise** (S): divided by the gain from the input
   source in the call by a source's name, which `.NOISE` uses.
 - [x] **A gradient for `LD_SLSQP`** (S): central differences of the

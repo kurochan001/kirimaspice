@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <optional>
 
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/polarity.hpp"
@@ -99,6 +100,7 @@ public:
                            const DenseVector& node_voltages) const override;
 
     void stamp_gmin(MNASystem& mna, const DenseVector& node_voltages) const override;
+    void set_junction_gmin(Real gmin) override { junction_gmin_ = gmin; }
 
     // Transient analysis: Dynamic device with capacitances
     void stamp_transient(MNASystem& mna,
@@ -207,6 +209,7 @@ private:
     BSIM4Core core_;             ///< Compact-model core evaluator (DC gm/gds/gmb)
 
     BSIM4JunctionDiode drain_diode_{}, source_diode_{};
+    Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across each bulk junction [S]
 
     // Branch order is GS, GD, GB, BD, BS. The two TR-BDF2 stages and
     // rejected steps must restore all accepted charges and currents together.
