@@ -1206,7 +1206,18 @@ public:
     /// @throws std::runtime_error if circular reference detected or expansion fails
     void expand_all_subcircuits();
 
+    /// Connect a capacitor of this capacitance [F] from every node of the
+    /// netlist to ground (.OPTIONS CSHUNT, as in ngspice), named
+    /// cshunt#<node>; none for 0. The nodes that subcircuits add get theirs
+    /// from expand_all_subcircuits. The internal nodes of a device
+    /// (series_resistor_node) get none.
+    void set_node_shunt_capacitance(Real capacitance);
+
 private:
+    /// The capacitors of set_node_shunt_capacitance for the nodes added since
+    /// the last call
+    void add_node_shunts();
+
     std::vector<std::string> bridge_names_;
     /// Every device enters the circuit here. Its name must not be in use, as
     /// in ngspice ("device already exists").
@@ -1230,6 +1241,8 @@ private:
     Graph graph_;                                           ///< Boost.Graph instance
     std::unordered_map<std::string, NodeId> node_map_;     ///< Node name → ID mapping
     std::vector<std::string> node_names_;                  ///< NodeId → name mapping
+    Real node_shunt_capacitance_ = 0.0;                    ///< .OPTIONS CSHUNT [F]
+    std::size_t num_shunted_nodes_ = 1;                    ///< Nodes that add_node_shunts has seen; ground is the first
     std::vector<std::shared_ptr<devices::Device>> devices_; ///< Device list
     std::unordered_map<std::string, std::shared_ptr<devices::Device>> device_map_; ///< Device name → pointer
     std::vector<std::shared_ptr<devices::Device>> voltage_sources_; ///< Voltage sources, for branch current management

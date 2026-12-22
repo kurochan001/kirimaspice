@@ -2262,7 +2262,7 @@ static void parse_options_directive(const std::vector<std::string>& tokens, Pars
     //   Error estimation: error_est=physical|predictor_corrector|combined
     //   Tolerances: trtol, chgtol, abstol, reltol, vntol, lte_abstol, lte_reltol
     //   Iteration limits: itl1, itl2, itl4
-    //   Numerical stability and temperatures: gmin, temp, tnom
+    //   Numerical stability and temperatures: gmin, cshunt, temp, tnom
     //   Integration parameters: maxord (1-6)
     //   Source Stepping: source_stepping, source_steps, source_start
     //   Gmin Stepping: gmin_stepping, gmin_steps, gmin_start, gmin_end
@@ -2406,6 +2406,15 @@ static void parse_options_directive(const std::vector<std::string>& tokens, Pars
             if (auto v = safe_stod(opt_value, "gmin")) {
                 state.config->gmin = *v;
                 spdlog::debug("Set GMIN (minimum conductance)={}", *v);
+            }
+        } else if (opt_name == "cshunt") {
+            if (auto v = safe_stod(opt_value, "cshunt")) {
+                if (*v < 0.0) {
+                    spdlog::warn("Line {}: .OPTIONS CSHUNT={} is negative and ignored", state.line_number, opt_value);
+                } else {
+                    state.config->cshunt = *v;
+                    spdlog::debug("Set CSHUNT (capacitance from each node to ground)={}", *v);
+                }
             }
         } else if (opt_name == "tnom") {
             // read_model_context reads the top-level option before creating any device.
@@ -7769,6 +7778,8 @@ private:
             execute_control_commands(config.control_block.value(), eval, config, *circuit, alterations);
             for (const auto& shape : pending_source_times) shape->resolve_reference(config);
         }
+
+        circuit->set_node_shunt_capacitance(config.cshunt);
 
         // Subcircuit bodies are read as the top level is, at expansion
         circuit->set_subcircuit_line_reader(std::make_shared<BodyLineReader>(config));

@@ -740,6 +740,7 @@ struct SimulationConfig {
     Real temperature = 300.15; ///< Temperature [K] (27°C)
     bool temperature_explicitly_set = false; ///< True if temperature was set via .TEMP or .OPTIONS TEMP
     Real gmin = 1e-12;         ///< Minimum conductance [S]
+    Real cshunt = 0.0;         ///< Capacitance from each node of the netlist to ground [F] (.OPTIONS CSHUNT), 0 for none
 
     // Initial conditions
     std::map<std::string, Real> nodeset;  ///< .NODESET V(node)=value (DC initial guess)

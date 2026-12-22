@@ -445,11 +445,12 @@ says otherwise.
   of the jump through that capacitance grows as the time step shrinks: a
   smaller step makes the point harder to solve. Of 30 runs of a chain of six
   inverters with steps from 1 to 20 ps, 15 stopped here and 14 in ngspice-47
-  (17 with `.options badmos3`), not all the same ones. A capacitor of
-  10<sup>−18</sup> F from the last output to ground is enough: with it all
-  30 finish. So do they with `CGSO` and `CGDO`, or with `CJ`, `AD` and `AS`,
-  and in ngspice-47 with `.options cshunt=1e-18`, which is not available
-  here (run 2026-12-23).
+  (17 with `.options badmos3`), not all the same ones. With
+  `.OPTIONS CSHUNT=1e-18` all 30 finish, here and in ngspice-47. So do they
+  with `CGSO` and `CGDO`, or with `CJ`, `AD` and `AS`. With
+  `ADAPTIVE_STEP=1`, which follows the jump in smaller steps, all 30 stop
+  without a capacitance and 8 with 10<sup>−16</sup> F, and none with
+  3·10<sup>−16</sup> F (run 2026-12-23).
 - **With a forward-biased body, ngspice-47's level-1 g<sub>mbs</sub> is
   not the derivative of its current; here g<sub>mb</sub> is.** For
   `vto=0.7 kp=1e-4 gamma=0.5 phi=0.6`, W/L = 10 µm / 1 µm, VGS = 1.5 V,

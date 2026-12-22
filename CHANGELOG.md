@@ -65,6 +65,9 @@
   settle just above V<sub>DSAT</sub>; some DC sweeps of inverters at 5 V and
   above failed there. Their conductances come from the equations of the
   current itself, not from differences.
+- `.OPTIONS CSHUNT` adds a capacitance from every node to ground, as in
+  ngspice. It is for transients that stop at a node without any capacitance,
+  such as the output of a CMOS inverter without a load.
 
 ## v0.0.1 — 2026-12-20
 

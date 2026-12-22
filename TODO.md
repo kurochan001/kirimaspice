@@ -209,6 +209,9 @@ commit.
   3** (S), from one evaluation with `core::Dual`. Differences over 1e-6 V
   are no slope closer than that to V<sub>DSAT</sub>, where 3 of 108 finer
   sweeps still stopped; all finish.
+- [x] **`.OPTIONS CSHUNT`** (S), a capacitance from every node to ground as in
+  ngspice, for transients that stop at a node without any
+  ([device models](KNOWN_ISSUES.md#device-models)).
 - [ ] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
   today differences of the terminal charges over 1e-6 V
   (`BSIM4Core::intrinsic_charges`).

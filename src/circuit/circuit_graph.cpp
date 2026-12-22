@@ -2179,6 +2179,7 @@ void CircuitGraph::expand_all_subcircuits() {
 
     if (initial_instances.empty()) {
         spdlog::debug("No subcircuit instances to expand");
+        add_node_shunts();
         return;
     }
 
@@ -2234,6 +2235,24 @@ void CircuitGraph::expand_all_subcircuits() {
     // expansion added, as the parser resolves those of the top level
     resolve_controlled_source_references();
     resolve_mutual_inductance_references();
+    add_node_shunts();
+}
+
+void CircuitGraph::set_node_shunt_capacitance(Real capacitance) {
+    node_shunt_capacitance_ = capacitance;
+    add_node_shunts();
+}
+
+void CircuitGraph::add_node_shunts() {
+    if (!(node_shunt_capacitance_ > 0.0)) return;
+    const auto is_internal = [&](const std::string& node) {
+        const auto separator = node.rfind('#');
+        return separator != std::string::npos && device_map_.contains(device_key(node.substr(0, separator)));
+    };
+    for (; num_shunted_nodes_ < node_names_.size(); ++num_shunted_nodes_) {
+        const std::string node = node_names_[num_shunted_nodes_];
+        if (!is_internal(node)) add_capacitor("cshunt#" + node, node, "0", node_shunt_capacitance_);
+    }
 }
 
 } // namespace kirimaspice::circuit

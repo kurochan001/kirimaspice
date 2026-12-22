@@ -1467,6 +1467,10 @@ add_executable(test_fet_limiting unit/test_fet_limiting.cpp)
 target_link_libraries(test_fet_limiting PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_fet_limiting PROPERTIES TIMEOUT 1200)
 
+add_executable(test_cshunt unit/test_cshunt.cpp)
+target_link_libraries(test_cshunt PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_cshunt PROPERTIES TIMEOUT 1200)
+
 add_executable(test_source_waveforms unit/test_source_waveforms.cpp)
 target_link_libraries(test_source_waveforms PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_source_waveforms PROPERTIES TIMEOUT 1200)
