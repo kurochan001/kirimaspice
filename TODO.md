@@ -192,6 +192,13 @@ commit.
   its derivatives, where central differences took seven. The equations are
   written once, and the separate derivative formulas, which were not used,
   are gone.
+- [ ] **Convergence of long BSIM4 chains** (M): limit V<sub>GS</sub> and
+  V<sub>DS</sub> of BSIM4 between iterations, as level 1 does, and see
+  whether chains of 30 inverters then have an operating point
+  ([device models](KNOWN_ISSUES.md#device-models)).
+- [ ] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
+  today differences of the terminal charges over 1e-6 V
+  (`BSIM4Core::intrinsic_charges`).
 - [x] **Level 3's junctions, temperature and capacitances** (M): the
   bulk diodes, their depletion charge and Meyer's gate capacitances follow
   ngspice-47 from −40 to 125 °C in DC, AC and the transient. The difference
