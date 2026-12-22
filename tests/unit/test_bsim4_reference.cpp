@@ -867,8 +867,7 @@ TEST(BSIM4AgainstNgspice, MaskAndEtchOffsets) {
 // PRWB, the body-bias coefficient of Rds, multiplies the rise of sqrt(Phis)
 // over sqrt(Phi), so it has no effect at VBS = 0 (BSIM4 4.8.3 b4ld.c). With
 // body bias gmbs is here the small difference of the body effects of Vth and
-// of Rds, and is compared within 1e-5 gm as well, since the threshold with
-// body bias differs from ngspice-47's by some microvolts (KNOWN_ISSUES.md).
+// of Rds.
 // ngspice-47, run 2026-11-21: `id gm gds gmbs` of m1 for
 //
 //   .model nch nmos level=14 version=4.8.1 toxe=2e-9 vth0=0.4 u0=0.03 vsat=1e5 <extra>
@@ -899,7 +898,7 @@ TEST(BSIM4AgainstNgspice, ResistanceBodyBiasCoefficient) {
         EXPECT_NEAR(row.ids, p.id, 2e-4 * p.id) << at;
         EXPECT_NEAR(row.gm, p.gm, 1e-3 * p.gm) << at;
         EXPECT_NEAR(row.gds, p.gds, 1e-3 * p.gds) << at;
-        EXPECT_NEAR(row.gmb, p.gmbs, std::max(1e-3 * p.gmbs, 1e-5 * p.gm)) << at;
+        EXPECT_NEAR(row.gmb, p.gmbs, 1e-3 * p.gmbs) << at;
     }
 }
 

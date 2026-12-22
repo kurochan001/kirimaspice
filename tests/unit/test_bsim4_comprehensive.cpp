@@ -1300,9 +1300,10 @@ TEST(BSIM4BodyEffectCoefficients, ComputedFromDopingWhenNotGiven) {
     // 5.753e-12 and 7.7348e-4 of the BSIM4 code round the constants: 0.3 %
     EXPECT_NEAR(p.k1, k1, 3e-3 * std::abs(k1));
     EXPECT_NEAR(p.k2, k2, 3e-3 * std::abs(k2));
-    // The values ngspice-47 uses for this card
-    EXPECT_NEAR(p.k1, 0.3815354, 1e-6);
-    EXPECT_NEAR(p.k2, -0.06627691, 1e-7);
+    // The values ngspice-47 uses for this card (run 2026-12-22): the K1 and
+    // K2 that, written on the card, give the same thresholds as without them
+    EXPECT_NEAR(p.k1, 0.381535575, 1e-8);
+    EXPECT_NEAR(p.k2, -0.066277026, 1e-8);
 }
 
 // A .MODEL card that gives neither K1 nor K2 gets them computed, and one
@@ -1310,8 +1311,8 @@ TEST(BSIM4BodyEffectCoefficients, ComputedFromDopingWhenNotGiven) {
 TEST(BSIM4BodyEffectCoefficients, CardWithoutThemGetsThemComputed) {
     BSIM4Params without = bsim4_params_from_model({{"toxe", 3e-9}, {"vth0", 0.5}}, "nch");
     without.compute_derived_params(without.tnom);
-    EXPECT_NEAR(without.k1, 0.3815354, 1e-6);
-    EXPECT_NEAR(without.k2, -0.06627691, 1e-7);
+    EXPECT_NEAR(without.k1, 0.381535575, 1e-8);
+    EXPECT_NEAR(without.k2, -0.066277026, 1e-8);
 
     BSIM4Params with = bsim4_params_from_model({{"toxe", 3e-9}, {"k1", 0.5}, {"k2", 0.0}}, "nch");
     with.compute_derived_params(with.tnom);
@@ -1421,15 +1422,14 @@ TEST(BSIM4BodyEffectCoefficients, DefaultWhenOnlyOneIsGiven) {
 
 // The names of effects that the model does not compute are named in the
 // "is not used" warning of the card: the poly-gate depletion (NGATE), the
-// narrow-width short-channel term (DVT0W, DVT1W, DVT2W), the bias dependence
-// of Weff (DWG, DWB) and the impact-ionization current (ALPHA0, ALPHA1,
-// BETA0). ngspice-47 (run 2026-11-21) computes
+// bias dependence of Weff (DWG, DWB) and the impact-ionization current
+// (ALPHA0, ALPHA1, BETA0). ngspice-47 (run 2026-11-21) computes
 // them: with the card of test_bsim4_reference.cpp, L = 0.18 um, W = 1 um and
 // VGS = VDS = 1 V, NGATE = 1e19 gives 4.06e-5 A instead of 1.229e-4 A, and
 // DWG = -1e-8 gives 1.237e-4 A.
 TEST(BSIM4CardNames, EffectsNotModelledAreNamedAsNotUsed) {
     const std::vector<std::string> not_modelled = {
-        "ngate", "dvt0w", "dvt1w", "dvt2w", "dwg", "dwb", "alpha0", "alpha1", "beta0"};
+        "ngate", "dwg", "dwb", "alpha0", "alpha1", "beta0"};
     std::map<std::string, Real> card = {{"toxe", 3e-9}, {"vth0", 0.5}};
     for (const auto& name : not_modelled) {
         card[name] = 1.0;
