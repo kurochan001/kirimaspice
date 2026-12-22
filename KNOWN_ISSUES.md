@@ -156,24 +156,15 @@ document also lists differences not decided there.
   and their analytic derivatives share `BJT::evaluate`. Forward-active,
   saturation, reverse-active and high-injection currents agree with
   ngspice-47 within 2e-5 relative error (run on 2026-11-15;
-  `tests/unit/test_bjt_gummel_poon.cpp`). GMIN lies elsewhere
-  than in ngspice-47, which puts one in parallel with each junction:
-  raising it by ΔG raises the base current by ΔG (V<sub>BE</sub> +
-  V<sub>BC</sub>) and the collector current by −ΔG V<sub>BC</sub>,
-  whatever `BF`, `BR`, `VAF`, `IKF` and the leakage currents are, and adds
-  a third at the substrate junction, which it also builds for a device of
-  three terminals, whose substrate is ground (run on 2026-12-22,
-  `.OPTIONS GMIN` from 1e-12 to 1e-9, the junction voltages and the
-  substrate changed one at a time). kirimaspice adds GMIN × V to the
-  transport currents instead, so that the base takes ΔG
-  (V<sub>BE</sub>/`BF` + V<sub>BC</sub>/`BR`) and the collector ΔG
-  (V<sub>BE</sub> − V<sub>BC</sub> − V<sub>BC</sub>/`BR`), and gives the
-  substrate its shunt only when the device has a substrate terminal or
-  substrate parameters. For a card without parameters at V<sub>BE</sub> =
-  0.6 V, V<sub>CE</sub> = 1 V and the default GMIN, the base currents are
-  1.187147532e-08 A here and 1.187216280e-08 A in ngspice-45.2 (run
-  2026-11-29), 6·10<sup>−5</sup> apart, of which 0.8·10<sup>−5</sup> is
-  the thermal voltage's. Positive RB places resistance
+  `tests/unit/test_bjt_gummel_poon.cpp`). One GMIN lies in
+  parallel with each junction, as in ngspice-47, so that the base
+  current holds GMIN (V<sub>BE</sub> + V<sub>BC</sub>) and the collector
+  current −GMIN V<sub>BC</sub>. A device of three terminals has no
+  substrate junction here, unless its card has substrate parameters;
+  ngspice-47 builds one with its substrate at ground, whose GMIN adds
+  GMIN × V<sub>C</sub> (1 pA at 1 V) to the collector current of an NPN
+  (run on 2026-12-22, `.OPTIONS GMIN` from 1e-12 to 1e-9, the junction
+  voltages and the substrate changed one at a time). Positive RB places resistance
   between the external and intrinsic base. XCJC partitions the base–collector
   depletion capacitance between these two nodes.
   A negative RE or RC is named in a warning and not used, where ngspice-45.2

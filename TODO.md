@@ -119,7 +119,8 @@ Small items with a direct effect on netlists written for ngspice.
   without them keeps its result. What ngspice-47 does by default is not
   confirmed.
 - [x] **Junction GMIN in the remaining device models** (M). The diode, the JFET, the bipolar transistor and BSIM4 now take `.OPTIONS GMIN` too, through one function (`Device::set_junction_gmin`). Level 3 and the simplified BSIM3 have no bulk junctions yet; their own items below add them.
-- [ ] **GMIN across the junctions of the bipolar transistor** (S), where ngspice-47 puts it, and the substrate's for a device of three terminals ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **GMIN across the junctions of the bipolar transistor** (S), where ngspice-47 puts it: in parallel with each junction, outside the gains and the base charge.
+- [ ] **The substrate junction of a bipolar transistor with three terminals** (S): decide whether it gets ngspice-47's GMIN to ground ([device models](KNOWN_ISSUES.md#device-models)).
 - [x] **Input-referred noise** (S): divided by the gain from the input
   source in the call by a source's name, which `.NOISE` uses.
 - [x] **A gradient for `LD_SLSQP`** (S): central differences of the

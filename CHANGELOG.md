@@ -15,7 +15,11 @@
   while keeping the `GMIN` shunts.
 - `.OPTIONS GMIN` now also sets the shunts across the junctions of diodes,
   JFETs, bipolar transistors and BSIM4, which were fixed at 1e-12 S. A
-  netlist that does not set `GMIN` gives the same results as before.
+  netlist that does not set `GMIN` gives the same results as before, but
+  for bipolar transistors.
+- The `GMIN` of a bipolar transistor lies in parallel with its junctions,
+  as in ngspice-47. At the default `GMIN` its currents move by about
+  1 pA per volt, which shows only at base currents of nanoamperes or less.
 
 ## v0.0.1 — 2026-12-20
 

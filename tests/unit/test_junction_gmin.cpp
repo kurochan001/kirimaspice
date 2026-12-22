@@ -90,8 +90,9 @@ TEST_P(JunctionGmin, AcCarriesItAcrossEachJunction) {
     EXPECT_NEAR((current("1e-9") - current("1e-12")) / (kHigh - kLow), c.ac, 1e-5);
 }
 
-// Every junction is reverse biased. The bipolar decks hold both junctions
-// at -1 V with BF = BR = 1.
+// Every junction is reverse biased. The GMIN of a bipolar transistor's
+// junctions adds GMIN (vbe + vbc) to the base current and -GMIN vbc to the
+// collector's, whatever its gains, Early voltage and knee current are.
 INSTANTIATE_TEST_SUITE_P(
     Devices, JunctionGmin,
     testing::Values(
@@ -101,6 +102,10 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"PJF", "V1 g 0 3 AC 1\nV2 d 0 -2\nJ1 d g 0 JM\n.model JM PJF(VTO=-2)\n", -8.0, 5.0, -2.0},
         Case{"NPN", "V1 b 0 -1 AC 1\nV2 c 0 0\nQ1 c b 0 QM\n.model QM NPN(BF=1 BR=1)\n", 2.0, -1.0, -2.0},
         Case{"PNP", "V1 b 0 1 AC 1\nV2 c 0 0\nQ1 c b 0 QM\n.model QM PNP(BF=1 BR=1)\n", -2.0, 1.0, -2.0},
+        Case{"NPNWithGains", "V1 b 0 -1 AC 1\nV2 c 0 2\nQ1 c b 0 QM\n"
+                             ".model QM NPN(BF=100 BR=2 VAF=10 IKF=1n ISE=1f)\n", 4.0, -3.0, -2.0},
+        Case{"PNPWithGains", "V1 b 0 1 AC 1\nV2 c 0 -2\nQ1 c b 0 QM\n"
+                             ".model QM PNP(BF=100 BR=2 VAF=10 IKF=1n ISE=1f)\n", -4.0, 3.0, -2.0},
         Case{"BSIM4N", "V1 d 0 1 AC 1\nV2 b 0 -1\nM1 d 0 0 b MM W=1u L=0.1u M=3\n"
                        ".model MM NMOS(LEVEL=14)\n", -6.0, 9.0, -3.0},
         Case{"BSIM4P", "V1 d 0 -1 AC 1\nV2 b 0 1\nM1 d 0 0 b MM W=1u L=0.1u M=3\n"
@@ -123,4 +128,21 @@ TEST(JunctionGminSubstrate, ShuntsTheSubstrateJunction) {
     const auto low = currents("1e-12"), high = currents("1e-9");
     EXPECT_NEAR((high.first - low.first) / (kHigh - kLow), c.v1, 1e-5);
     EXPECT_NEAR((high.second - low.second) / (kHigh - kLow), c.v2, 1e-5);
+}
+
+// At a small current the place of the default GMIN shows: ngspice-47 gives
+// i(vb) = -1.23281176961e-10 A here (run 2026-12-22). GMIN inside the
+// transport current, divided by BF and BR, would be 0.5 % off; 1e-5 of
+// the tolerance is the thermal voltage's constants
+// (test_bjt_gummel_poon.cpp).
+TEST(JunctionGminBipolar, BaseCurrentAtTheDefaultGminAsNgspice) {
+    parser::NetlistParser parser;
+    auto deck = parser.parse_string("t\nVb b 0 0.5\nVc c 0 2\nQ1 c b 0 QM\n"
+                                    ".model QM NPN(IS=1e-16 BF=200 BR=4)\n.op\n.end\n");
+    ASSERT_TRUE(deck.circuit);
+    solvers::DCSolver solver(*deck.circuit, deck.config);
+    DenseVector x;
+    SolverStats stats;
+    ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(*solver.get_branch_current("Vb"), -1.23281176961e-10, 2e-5 * 1.23281176961e-10);
 }

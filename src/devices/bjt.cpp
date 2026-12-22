@@ -150,19 +150,23 @@ void BJT<Pol>::set_temperature(Real temp_kelvin) {
 }
 
 // SPICE's Gummel-Poon model:
-//   If = IS (exp(vbe/(NF vt)) - 1) + GMIN vbe,  Ir = IS (exp(vbc/(NR vt)) - 1) + GMIN vbc
+//   If = IS (exp(vbe/(NF vt)) - 1),             Ir = IS (exp(vbc/(NR vt)) - 1)
 //   ILE = ISE (exp(vbe/(NE vt)) - 1),           ILC = ISC (exp(vbc/(NC vt)) - 1)
 //   q1 = 1 / (1 - vbc/VAF - vbe/VAR),  q2 = If/IKF + Ir/IKR
 //   qb = q1 (1 + sqrt(1 + 4 q2)) / 2
-//   Ic = (If - Ir) / qb - Ir/BR - ILC,  Ib = If/BF + ILE + Ir/BR + ILC
+//   Ic = (If - Ir) / qb - Ir/BR - ILC - GMIN vbc
+//   Ib = If/BF + ILE + Ir/BR + ILC + GMIN (vbe + vbc)
+// with one GMIN in parallel with each junction, outside the transport
+// current, the base charge qb and the division by BF and BR, as ngspice-47
+// has it (run 2026-12-22, changing vbe and vbc one at a time)
 template <BJTPolarity Pol>
 typename BJT<Pol>::Evaluation BJT<Pol>::evaluate(Real vbe, Real vbc) const {
     const Junction forward = junction(vbe, nf_ * vt_, is_);
     const Junction reverse = junction(vbc, nr_ * vt_, isc_);
     const Junction leak_be = junction(vbe, ne_ * vt_, ise_);
     const Junction leak_bc = junction(vbc, nc_ * vt_, isc_leak_);
-    const Real i_f = forward.i + junction_gmin_ * vbe, g_f = forward.g + junction_gmin_;
-    const Real i_r = reverse.i + junction_gmin_ * vbc, g_r = reverse.g + junction_gmin_;
+    const Real i_f = forward.i, g_f = forward.g;
+    const Real i_r = reverse.i, g_r = reverse.g;
 
     Real inv_q1 = 1.0;
     if (vaf_ > 0.0) inv_q1 -= vbc / vaf_;
@@ -193,13 +197,13 @@ typename BJT<Pol>::Evaluation BJT<Pol>::evaluate(Real vbe, Real vbc) const {
         e.dforward_dvbe = (g_f - e.forward_transport * dqb_be) / qb;
         e.dforward_dvbc = -e.forward_transport * dqb_bc / qb;
     }
-    c.ic = transport - i_r / beta_r_ - leak_bc.i;
-    c.ib = i_f / beta_f_ + leak_be.i + i_r / beta_r_ + leak_bc.i;
+    c.ic = transport - i_r / beta_r_ - leak_bc.i - junction_gmin_ * vbc;
+    c.ib = i_f / beta_f_ + leak_be.i + i_r / beta_r_ + leak_bc.i + junction_gmin_ * (vbe + vbc);
     auto& d = e.derivatives;
     d.dic_dvbe = (g_f - transport * dqb_be) / qb;
-    d.dic_dvbc = (-g_r - transport * dqb_bc) / qb - g_r / beta_r_ - leak_bc.g;
-    d.dib_dvbe = g_f / beta_f_ + leak_be.g;
-    d.dib_dvbc = g_r / beta_r_ + leak_bc.g;
+    d.dic_dvbc = (-g_r - transport * dqb_bc) / qb - g_r / beta_r_ - leak_bc.g - junction_gmin_;
+    d.dib_dvbe = g_f / beta_f_ + leak_be.g + junction_gmin_;
+    d.dib_dvbc = g_r / beta_r_ + leak_bc.g + junction_gmin_;
     return e;
 }
 
