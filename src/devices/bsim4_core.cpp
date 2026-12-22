@@ -36,9 +36,9 @@
 namespace kirimaspice::devices {
 namespace {
 
-constexpr Real qElectron = 1.602176634e-19;  // C
-constexpr Real eps0 = 8.8541878128e-12;    // F/m
-constexpr Real EPSILON_OX = 3.9 * 8.8541878128e-12;  // SiO2 permittivity [F/m]
+constexpr Real qElectron = 1.602176634e-19;  // C, of the noise spectra
+constexpr Real eps0 = kBsim4Eps0;
+constexpr Real EPSILON_OX = 3.9 * eps0;  // SiO2 permittivity [F/m]
 constexpr Real ni_cm = 1.45e10;            // Intrinsic concentration [cm^-3]
 
 inline Real limit_exp(Real x) {
@@ -569,7 +569,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     const Real voffcv = p.cv_overdrive_offset(temperature);
     const bool use_centroid = p.capmod == 2;
     const Real debye = use_centroid ? std::sqrt(p.epssub * bsim4_thermal_voltage(p.tnom) /
-                                 (qElectron * p.ndep * 1e6)) / 3.0 : 0.0;
+                                 (kBsim4Charge * p.ndep * 1e6)) / 3.0 : 0.0;
     const Real acde = use_centroid ? p.acde * std::pow(p.ndep / 2e16, -0.25) : 0.0;
     auto charge = [&](const BSIM4Terminals& v) -> BSIM4Terminals {
         const auto bias = compute_bias(v[0], v[1], v[2], v[3], temperature);
@@ -1113,8 +1113,8 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // Subthreshold slope factor n with CDSC/CDSCB/CDSCD and derivatives (ngspice b4ld.c)
     const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
     const Real Cox_phys = epsilon_ox / guard_positive(params_.toxe, 5e-10);
-    const Real epssub = params_.epsrsub * eps0;
-    const Real cdep0 = std::sqrt(qElectron * epssub * params_.ndep * 1.0e6 /
+    const Real epssub = kBsim4EpsSi;
+    const Real cdep0 = std::sqrt(kBsim4Charge * epssub * params_.ndep * 1.0e6 /
                                  (2.0 * std::max(bias.phis, 1e-6)));
     // ngspice b4ld.c: tmp1 = epssub / Xdep (no cit here)
     // cit is added only once in tmp4, not in tmp1
@@ -1388,10 +1388,10 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
     // ===================================================================
 
     // Calculate Xdep0 (maximum depletion depth at Vbs=0)
-    const Real epssub_pdibl = params_.epsrsub * eps0;  // Substrate permittivity [F/m]
+    const Real epssub_pdibl = kBsim4EpsSi;
     const Real ndep = std::max(params_.ndep, 1e15);  // Doping [cm^-3]
     const Real phi_xdep = std::max(params_.phi, 0.1);  // Surface potential [V]
-    const Real Xdep0 = std::sqrt(2.0 * epssub_pdibl / (qElectron * ndep * 1e6)) * std::sqrt(phi_xdep);
+    const Real Xdep0 = std::sqrt(2.0 * epssub_pdibl / (kBsim4Charge * ndep * 1e6)) * std::sqrt(phi_xdep);
 
     // Calculate T5 for thetaRout (PDIBLC model)
     // Reference: ngspice b4temp.c lines ~2300-2320
@@ -1411,7 +1411,6 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
         spdlog::debug("  drout     = {:.6e}", params_.drout);
         spdlog::debug("  leff      = {:.6e} m", leff);
         spdlog::debug("  toxe      = {:.6e} m", params_.toxe);
-        spdlog::debug("  epsrsub   = {:.6e}", params_.epsrsub);
         spdlog::debug("  epsrox    = {:.6e}", params_.epsrox);
         spdlog::debug("  Xdep0     = {:.6e} m", Xdep0);
         spdlog::debug("  tmp_dibl  = {:.6e} m", tmp_dibl);
@@ -1500,7 +1499,6 @@ BSIM4ThresholdState BSIM4Core::compute_threshold(const BSIM4BiasState& bias,
 void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4ThresholdState& th) const {
     // Physical constants (local definitions to avoid dependency on external headers)
     const Real pi = 3.14159265358979323846;  // Pi
-    const Real eps0 = 8.854187817e-12; // Vacuum permittivity [F/m]
 
     const Real Vtm = bsim4_thermal_voltage(th.temperature);
     const Real n = th.n;
@@ -1517,8 +1515,8 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState& bias, BSIM4Threshol
 
     // cdep0: Depletion capacitance [F/m²]
     // Formula: cdep0 = sqrt(q * ε_sub * N_dep / (2 * φ))
-    const Real epssub = params_.epsrsub * eps0;
-    const Real cdep0 = std::sqrt(qElectron * epssub * params_.ndep * 1.0e6 / (2.0 * params_.phi));
+    const Real epssub = kBsim4EpsSi;
+    const Real cdep0 = std::sqrt(kBsim4Charge * epssub * params_.ndep * 1.0e6 / (2.0 * params_.phi));
 
     // coxe: Oxide capacitance [F/m²]
     const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
@@ -1734,22 +1732,15 @@ std::pair<Real, Real> BSIM4Core::compute_coxeff_and_beta(Real vgsteff, Real ueff
     // Step 2: Calculate Coxeff (series capacitance model)
     // Coxeff = (epssub * coxp) / (epssub + coxp * Tcen)
 
-    // FIX: Compute epssub (silicon permittivity) if not explicitly set
-    // Reference: ngspice b4temp.c EPSSI = 1.03594e-10 F/m
-    // ε_Si = 11.7 × ε₀ = 11.7 × 8.854e-12 = 1.036e-10 F/m
-    constexpr Real eps0 = 8.854e-12;   // Vacuum permittivity [F/m]
-    constexpr Real epssi = 11.7 * eps0; // Silicon permittivity [F/m]
-    const Real epssub = (params_.epssub > 0.0) ? params_.epssub : epssi;
+    const Real epssub = kBsim4EpsSi;
 
     // FIX: Compute coxp from toxp/toxe if not explicitly set
     // Reference: ngspice b4temp.c lines 924-927
     // coxp = ε_ox / toxp (or toxe if toxp not set)
-    // ε_ox = 3.9 × ε₀ = 3.9 × 8.854e-12 = 3.453e-11 F/m
-    constexpr Real epsox = 3.9 * eps0; // SiO2 permittivity [F/m]
     Real coxp = params_.coxp;
     if (coxp <= 0.0) {
         const Real tox = (params_.toxp > 0.0) ? params_.toxp : params_.toxe;
-        coxp = epsox / guard_positive(tox, 1e-9);
+        coxp = EPSILON_OX / guard_positive(tox, 1e-9);
     }
     const Real Coxeff = epssub * coxp / std::max(epssub + coxp * Tcen, 1e-20);
 
@@ -2118,7 +2109,6 @@ BSIM4OperatingPoint BSIM4Core::compute_cdrain(const BSIM4BiasState& bias, const 
 
                 // WVCoxRds = Weff × vsattemp × coxe × Rds
                 // coxe = epsilon_ox / toxe = 3.9 * eps0 / toxe
-                const Real eps0 = 8.854187817e-12;  // Vacuum permittivity [F/m]
                 const Real coxe = params_.epsrox * eps0 / params_.toxe;
                 const Real Weff = dimensions_.width;
                 const Real vsattemp = th.vsat;  // Saturation velocity at temperature
@@ -2828,7 +2818,7 @@ Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
 
     Real dvth_sce = 0.0;
     if (params_.dvt0 > 0.0 && params_.dvt1 > 0.0) {
-        const Real epsilon_si = 11.7 * eps0;
+        const Real epsilon_si = kBsim4EpsSi;
         const Real lt = std::sqrt(std::max(epsilon_si * toxe / epsilon_ox, 1e-18));
         const Real theta_sce = params_.dvt0 / (1.0 + params_.dvt2 * vbs);
         dvth_sce = -theta_sce * phi * std::exp(-params_.dvt1 * leff / lt);

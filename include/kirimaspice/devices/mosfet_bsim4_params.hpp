@@ -41,6 +41,15 @@ constexpr Real bsim4_thermal_voltage(Real kelvin) {
     return 8.617087e-5 * kelvin;
 }
 
+// BSIM4's vacuum and silicon permittivities [F/m] and electron charge [C].
+// They differ from CODATA's in the sixth or seventh digit, which moves a
+// threshold voltage by microvolts. ngspice-47's (run 2026-12-22) follow from
+// the short-channel shift of its threshold and from the K1 that it computes
+// from GAMMA1 = 5.753e-12 sqrt(NDEP) / Coxe.
+inline constexpr Real kBsim4Eps0 = 8.85418e-12;
+inline constexpr Real kBsim4EpsSi = 1.03594e-10;
+inline constexpr Real kBsim4Charge = 1.60219e-19;
+
 /// Effective dimensions of one finger in metres (BSIM4 section 1.3).
 struct BSIM4Dimensions {
     Real length, width, cv_length, cv_width, junction_width;
@@ -97,7 +106,6 @@ struct BSIM4Params {
     Real toxm = 0.0;        ///< Gate oxide thickness for C-V model [m] (0=use toxe, ngspice default)
     Real dtox = 0.0;        ///< Oxide thickness of S/D gate-edge extension [m]
     Real epsrox = 3.9;      ///< Dielectric constant of gate oxide relative to vacuum
-    Real epsrsub = 11.7;    ///< Substrate relative permittivity (11.7 for Si)
     Real cdsc = 2.4e-4;     ///< Drain/Source to channel coupling capacitance [F/m²]
     Real cdscb = 0.0;       ///< Body-bias sensitivity of cdsc [F/(Vm²)]
     Real cdscd = 0.0;       ///< Drain-bias sensitivity of cdsc [F/(Vm²)]

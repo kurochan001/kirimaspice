@@ -619,6 +619,39 @@ TEST(BSIM4AgainstNgspice, NarrowWidthThresholdFromDeviceParameters) {
     }
 }
 
+// The threshold voltage follows ngspice-47's to a nanovolt with body bias and
+// temperature: k/q, q and the permittivities are BSIM4's own (CODATA's move
+// these points by up to 3 uV). ngspice-47, run 2026-12-22: `@m1[vth]` for the
+// reference card with <extra>, VGS = 0.9 V, VDS = 0.05 V.
+struct ThresholdPoint {
+    std::map<std::string, Real> extra;
+    Real length, width, vbs, celsius, vth;
+};
+
+void expect_thresholds(const std::vector<ThresholdPoint>& points) {
+    for (const auto& p : points) {
+        std::map<std::string, Real> card = {{"toxe", 3e-9}, {"vth0", 0.5}, {"u0", 0.067}, {"vsat", 8e4}};
+        card.insert(p.extra.begin(), p.extra.end());
+        auto model = devices::bsim4_params_from_model(card, "nch");
+        model.w = p.width;
+        model.l = p.length;
+        model.compute_derived_params(model.tnom);
+        const Real lt0 = model.factor1 * std::sqrt(model.Xdep0);
+        const Real theta0 = devices::bsim4_short_channel_factor(model.dsub * model.get_leff() / lt0).value;
+        devices::BSIM4Core core(model, false);
+        const auto op = core.evaluate(0.9, 0.05, 0.0, p.vbs, p.celsius + 273.15, theta0);
+        EXPECT_NEAR(op.vth, p.vth, 1e-9) << "L=" << p.length << " VBS=" << p.vbs << " T=" << p.celsius;
+    }
+}
+
+TEST(BSIM4AgainstNgspice, ThresholdWithBodyBiasToANanovolt) {
+    expect_thresholds({
+        {{}, 0.18e-6, 1e-6, -1.0, 27.0, 0.771108579541},
+        {{}, 0.09e-6, 0.2e-6, -3.0, 125.0, 0.660906774884},
+        {{{"k1", 0.53}, {"k2", -0.0186}}, 0.09e-6, 1e-6, -2.0, -40.0, 1.066617021852},
+    });
+}
+
 // BSIM4 4.8.3, equations 13.20–25 and 13.32. Doubling the absolute
 // temperature isolates the four mobility exponents, including a negative
 // exponent on a negative coefficient. PRT and AT still use the kelvin change.

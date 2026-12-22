@@ -534,8 +534,8 @@ Real MOSFET_BSIM4<P>::compute_threshold_voltage(Real vds, Real vbs) const {
 
     Real dvth_sce = 0.0;
     if (params_.dvt0 > 0.0 && params_.dvt1 > 0.0) {
-        const Real epsilon_si = 11.7 * 8.854e-12;
-        const Real epsilon_ox = 3.9 * 8.854e-12;
+        const Real epsilon_si = kBsim4EpsSi;
+        const Real epsilon_ox = 3.9 * kBsim4Eps0;
         Real lt = std::sqrt(epsilon_si * params_.toxe / epsilon_ox);
 
         Real theta_sce = params_.dvt0 / (1.0 + params_.dvt2 * vbs);
@@ -630,7 +630,7 @@ Real MOSFET_BSIM4<P>::compute_drain_current(Real vgs, Real vds, Real /*vbs*/, Re
         if (arg > 20.0) arg = 20.0;
         if (arg < -20.0) arg = -20.0;
 
-        const Real epsilon_ox = 3.9 * 8.854e-12;
+        const Real epsilon_ox = 3.9 * kBsim4Eps0;
         Real cox = epsilon_ox / params_.toxe;
         Real i0 = 2.0 * n * Vt * Vt * cox * weff / leff;
 
@@ -650,7 +650,7 @@ Real MOSFET_BSIM4<P>::compute_drain_current(Real vgs, Real vds, Real /*vbs*/, Re
     // Strong inversion
     Real mu_eff = compute_mobility(vgs, vth, weff, leff);
 
-    const Real epsilon_ox = 3.9 * 8.854e-12;
+    const Real epsilon_ox = 3.9 * kBsim4Eps0;
     Real cox = epsilon_ox / params_.toxe;
     Real beta = mu_eff * cox * weff / leff;
 
@@ -786,8 +786,7 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
         // A negative exponent at zero current is singular. ngspice-47
         // bounds the current used for the power at 1e-38 A.
         if (params_.af < 0.0) current = std::max(current, 1e-38);
-        constexpr Real eps0 = 8.8541878128e-12;
-        const Real coxe = params_.epsrox * eps0 / params_.toxe;
+        const Real coxe = params_.epsrox * kBsim4Eps0 / params_.toxe;
         const Real length = core_.dimensions().length;
         const Real spectrum = core::flicker_noise_simple_sq(current, params_.kf, params_.af, params_.ef, frequency);
         const Real density = current_scale * params_.mult_fn * spectrum / (coxe * length * length);

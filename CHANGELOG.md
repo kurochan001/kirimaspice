@@ -23,6 +23,9 @@
   The substrate of a transistor with three terminals is ground, and its
   junction carries `GMIN` too: at the collector of an NPN, at the base of a
   PNP, unless `SUBS` says otherwise.
+- BSIM4 uses the permittivities and the electron charge of the BSIM4 code
+  everywhere. Its threshold voltage, which was up to 3 µV from ngspice-47's,
+  now follows it to a nanovolt.
 
 ## v0.0.1 — 2026-12-20
 

@@ -32,10 +32,9 @@
 
 namespace kirimaspice::devices {
 
-// Physical constants
-static constexpr Real qElectron = 1.602176634e-19;  // Electron charge [C]
-static constexpr Real epsSi = 11.7 * 8.854187817e-12;  // Silicon permittivity [F/m]
-static constexpr Real eps0 = 8.854187817e-12;  // Vacuum permittivity [F/m]
+static constexpr Real qElectron = kBsim4Charge;
+static constexpr Real epsSi = kBsim4EpsSi;
+static constexpr Real eps0 = kBsim4Eps0;
 
 namespace {
 
@@ -656,9 +655,8 @@ void BSIM4Params::compute_derived_params(Real temp) {
     spdlog::trace("  vtfbphi2 = 4.0 * ({:.1f} * {:.6e} - {:.6e} - {:.6e}) = {:.6e} V",
                   type, vth0, vfb, phi, vtfbphi2);
 
-    // Step 3: Calculate substrate permittivity (epssub)
-    // epssub = eps0 * epsrsub (epsrsub = 11.7 for Si by default)
-    epssub = eps0 * epsrsub;
+    // Step 3: the substrate is silicon (MTRLMOD=0)
+    epssub = epsSi;
 
     // Step 4: Calculate physical oxide capacitance (coxp) based on toxp
     // coxp = epsrox * eps0 / toxp
