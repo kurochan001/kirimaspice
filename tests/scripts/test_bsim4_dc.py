@@ -2,7 +2,7 @@
 # Copyright (c) 2026 The kirimaspice Authors
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-"""Smoke test for BSIM4 DC behavior (with optional ngspice cross-check)."""
+"""BSIM4 drain current of the program against ngspice-47 (stored, and live when installed)."""
 from __future__ import annotations
 
 import argparse
@@ -15,6 +15,13 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 from tools.kirimaspice_pyapi import KirimaspiceSession, parse_ascii_raw
+
+
+# i(VDS) of tests/netlists/bsim4_qa_dc.template.sp at VDS = 1 V, by VGS:
+# ngspice-47, run 2026-12-24 with RELTOL = 1e-9
+NGSPICE_47 = {0.45: -8.24565258e-10, 0.60: -2.0190834e-07, 0.85: -6.44264801e-04, 1.00: -3.59662627e-03}
+REL_TOL = 1e-5
+ABS_TOL = 1e-13  # of the current of the gmin shunts and the printed digits
 
 
 def extract_ids(samples: List[Dict[str, float]]) -> float:
@@ -42,10 +49,9 @@ def run_ngspice(deck_text: str, ngspice_bin: Path) -> float:
         if completed.returncode != 0:
             raise RuntimeError(f"ngspice exited with code {completed.returncode}")
         samples = parse_ascii_raw(raw_path)
-        # Negate ngspice current: i(vds) measures current INTO the positive terminal,
-        # so for NMOS conducting, it's negative. We negate to match KirimaSpice's
-        # convention which returns positive Ids for forward-active NMOS.
-        return -extract_ids(samples)
+        # i(VDS) flows into the positive terminal in both programs: it is
+        # negative for a conducting NMOS
+        return extract_ids(samples)
 
 
 def render_template(template_path: Path, vgs: float) -> str:
@@ -79,7 +85,7 @@ def main() -> None:
 
     ids_results: List[Tuple[float, float]] = []
     summary: List[Dict[str, float]] = []
-    for vgs in (0.45, 0.60, 0.85, 1.00):
+    for vgs in NGSPICE_47:
         deck_text = render_template(template_path, vgs)
         raw = session.run_netlist(deck_text)
         ids = extract_ids(raw.samples)
@@ -87,17 +93,11 @@ def main() -> None:
 
         if ngspice_bin:
             ids_ng = run_ngspice(deck_text, ngspice_bin)
-            rel_err = abs(ids - ids_ng) / max(abs(ids_ng), 1e-6)
-            sign_mismatch = ids * ids_ng < 0
+            rel_err = abs(ids - ids_ng) / abs(ids_ng)
             print(
-                f"[info] VGS={vgs:.2f} -> Id_kirimaspice={ids:.4e} A, "
-                f"Id_ngspice={ids_ng:.4e} A, rel_err={rel_err:.2f}"
+                f"[info] VGS={vgs:.2f} -> Id_kirimaspice={ids:.6e} A, "
+                f"Id_ngspice={ids_ng:.6e} A, rel_err={rel_err:.2e}"
             )
-            if rel_err > 5.0 or sign_mismatch:
-                print(
-                    f"[warn] BSIM4 drain current drift exceeds loose tolerance "
-                    f"(rel_err={rel_err:.2f}, sign_mismatch={sign_mismatch})"
-                )
             summary.append(
                 {
                     "vgs": vgs,
@@ -110,10 +110,9 @@ def main() -> None:
             summary.append({"vgs": vgs, "ids_kirimaspice": ids})
 
     for vgs, ids in ids_results:
-        if not (float("-inf") < ids < float("inf")):
-            raise AssertionError(f"Ids is not finite at VGS={vgs}: {ids}")
-        if abs(ids) > 1e15:
-            raise AssertionError(f"Ids magnitude implausibly large at VGS={vgs}: {ids:.3e}")
+        expected = NGSPICE_47[vgs]
+        if not abs(ids - expected) <= REL_TOL * abs(expected) + ABS_TOL:
+            raise AssertionError(f"i(VDS) at VGS={vgs}: {ids:.8e} A, ngspice-47 has {expected:.8e} A")
 
     if args.json_out:
         out_path = Path(args.json_out)
