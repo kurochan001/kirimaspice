@@ -75,6 +75,10 @@
   and not the 8.75 of the manual. In cards that leave it out, the flicker
   noise was too low: the noise voltage at the drain at 1 kHz by up to 74 % in
   the cards tried.
+- The unified flicker noise of BSIM4 takes the bulk charge factor without the
+  body-bias factor of `KETA`, as the BSIM4 code and ngspice-47 do. With a bulk
+  bias the noise voltage was too high: by 1 % at −0.8 V with the default
+  `KETA`, and by 3 % at −1 V with `KETA=-0.2`.
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,

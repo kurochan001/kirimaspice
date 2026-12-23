@@ -3558,6 +3558,26 @@ class CliAnalyses(unittest.TestCase):
                 self.assertIsNotNone(row, result.stdout)
                 self.assertAlmostEqual(float(row[1]) / expected, 1.0, delta=3e-5)
 
+    def test_bsim4_flicker_noise_with_a_bulk_bias(self):
+        # The bulk charge factor of the flicker noise has no body-bias factor
+        # of KETA (b4ld.c and b4noi.c of BSIM4 4.8.3). ngspice-47 (run
+        # 2026-12-24): the noise density at 1 kHz.
+        for kind, sign, vg, vd, vb, temp, card, expected in (
+                ("NMOS", 1, 1.2, 1.2, -.8, 27, "", 3.246838996080e-9),
+                ("PMOS", -1, 1.2, .3, -.6, 110, "KETA=-.12", 9.152813568222e-10),
+                ("NMOS", 1, 1, -.5, -1, 27, "KETA=-.2 A0=1.3 AGS=.2", 4.729866182704e-9)):
+            with self.subTest(kind=kind, vd=vd, vb=vb, card=card):
+                result, _ = self.run_deck(
+                    f"BSIM4 flicker noise with a bulk bias\nVd dd 0 {sign*vd}\nVprobe dd d 0\nVg g 0 {sign*vg} AC 1\n"
+                    f"Vb b 0 {sign*vb}\nHprobe out 0 Vprobe 1\nM1 d g 0 b ch W=10u L=.25u\n"
+                    f".model ch {kind} LEVEL=14 TOXE=3n VTH0={sign*.5} U0=.05 VSAT=8e4 {card}\n"
+                    f".options temp={temp} tnom=27 reltol=1e-9 abstol=1e-17 gmin=1e-12\n"
+                    ".noise v(out) Vg lin 1 1k 1k\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                row = re.search(r"^1000\t(\S+)\t", result.stdout, re.M)
+                self.assertIsNotNone(row, result.stdout)
+                self.assertAlmostEqual(float(row[1]) / expected, 1.0, delta=2e-5)
+
     # A BSIM4 card whose gate oxide of 1.5 nm lets a tunnelling current through
     TUNNELLING = {"nmos": "vth0=.4 k1=.35 k2=0 lpe0=0 u0=.03 toxe=1.5n ndep=1e18 vsat=1e5",
                   "pmos": "vth0=-.4 k1=.35 k2=0 lpe0=0 u0=.01 toxe=1.5n ndep=1e18 vsat=1e5"}

@@ -235,6 +235,12 @@ struct OxideBarrier {
     }
 };
 
+/// The bulk charge factor in the noise equations: b4ld.c keeps Abulk for
+/// b4noi.c before the body-bias factor of KETA.
+Real noise_bulk_charge(const BSIM4ThresholdState<Real>& th) {
+    return th.abulk / th.keta_factor;
+}
+
 /// The parameters of GIDL, or those of GISL.
 struct LeakageCard {
     Real a, b, c, e, r, k, f;
@@ -351,8 +357,8 @@ Real BSIM4Core::unified_flicker_power(const BSIM4BiasState<Real>& bias, const BS
     const Real integrated_traps = params_.noia * std::log1p(change / drain_density) +
                                   change * (params_.noib + 0.5 * params_.noic * (n0 + nl));
     const Real length_factor = 1e10 * noise_length * noise_length;
-    Real inversion = kt * qElectron * qElectron * th.ueff * ids / (cox * length_factor * th.abulk) *
-                     integrated_traps;
+    Real inversion = kt * qElectron * qElectron * th.ueff * ids /
+                     (cox * length_factor * noise_bulk_charge(th)) * integrated_traps;
     if (params_.em > 0.0 && params_.litl > 0.0) {
         const Real field = (bias.vds - current.vdseff) / params_.litl + params_.em;
         const Real field_ratio = field / (th.esat_length / length);
