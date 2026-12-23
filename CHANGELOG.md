@@ -79,6 +79,11 @@
   body-bias factor of `KETA`, as the BSIM4 code and ngspice-47 do. With a bulk
   bias the noise voltage was too high: by 1 % at −0.8 V with the default
   `KETA`, and by 3 % at −1 V with `KETA=-0.2`.
+- With `TNOIMOD=2`, the correlation between the drain noise and the induced
+  gate noise of BSIM4 follows the BSIM4 code and ngspice-47. One term had the
+  wrong sign, so the correlation was up to twice too strong. The total noise
+  at the drain at 1 GHz was off by up to 10 % in the cards tried, with the
+  gate behind an impedance.
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,

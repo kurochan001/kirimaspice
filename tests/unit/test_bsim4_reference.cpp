@@ -908,6 +908,19 @@ TEST(BSIM4Temperature, ModeThreeUsesPowerLawsOnlyForMobility) {
     EXPECT_DOUBLE_EQ(p.saturation_velocity(400.0), 64000.0);
 }
 
+// A long channel in saturation, far above the threshold: the noise factors of
+// the drain and the gate are 2/3 and 16/135, their cross term is 1/9, and the
+// correlation is (1/9) / sqrt(2/3 * 16/135) = 0.395 (van der Ziel).
+TEST(BSIM4Noise, GateNoiseCorrelationOfALongChannel) {
+    auto p = devices::bsim4_params_from_model(
+        {{"vth0", .5}, {"toxe", 3e-9}, {"tnoimod", 2}, {"tnoic", 0}, {"k1", 0}, {"k2", 0}, {"a0", 0}}, "ch");
+    p.w = 10e-6;
+    p.l = 100e-6;
+    devices::BSIM4Core device(p, false);
+    const auto noise = device.evaluate_noise(6.0, 8.0, 0.0, 0.0, 300.15, 0.0);
+    EXPECT_NEAR(noise.gate_noise_correlation, 0.395, 0.004);
+}
+
 // PRT, the temperature coefficient of the source/drain resistance: for
 // TEMPMOD = 0, BSIM4 adds PRT (T / TNOM - 1) to RDSW and to RDSWMIN, and sets
 // either to zero where it then is negative (BSIM4 4.8.3 b4temp.c and

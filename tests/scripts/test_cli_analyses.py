@@ -3420,6 +3420,34 @@ class CliAnalyses(unittest.TestCase):
                 for value, ref in zip(rows, refs, strict=True):
                     self.assertAlmostEqual(float(value), ref, delta=3e-5 * ref)
 
+    def test_bsim4_induced_gate_noise_partly_correlated(self):
+        # The correlation between the limits 0 and 1, and a bulk bias with
+        # KETA. The circuit is that of the test above. ngspice-47 (run
+        # 2026-12-24).
+        for kind, sign, vg, vd, vb, card, refs in (
+                ("NMOS", 1, 1.04, .84, 0, "", (3.528540177908e-12, 3.751678395268e-12, 1.688065647549e-10)),
+                ("NMOS", 1, .7, .9, -.8, "KETA=-.15",
+                 (4.812135334004e-13, 1.659241516154e-12, 3.039985526198e-11)),
+                ("PMOS", -1, .8, -.3, -.6, "RNOIC=.3 TNOIC=1e6",
+                 (3.753686287334e-12, 4.819087114141e-12, 1.706793091708e-10)),
+                ("PMOS", -1, 1.1, .6, -.5, "KETA=-.1 A0=1.2 AGS=.2",
+                 (3.496759107172e-12, 3.770659739954e-12, 1.690884025282e-10))):
+            with self.subTest(kind=kind, vd=vd, card=card):
+                probe, gain = ("Vs -1", -100) if vd < 0 else ("Vprobe 1", 100)
+                result, _ = self.run_deck(
+                    f"BSIM4 partly correlated gate noise\nVd dd 0 {sign*vd}\nVprobe dd d 0\n"
+                    f"Vg g 0 {sign*vg} AC 1\nVs s 0 0\nVb b 0 {sign*vb}\nHd channel 0 {probe}\n"
+                    f"Hg image 0 Vg -1\nCphase image iq 1p\nVq iq 0 0\nHsum out channel Vq {gain}\n"
+                    f"M1 d g s b ch W=1.8u L=.22u\n.model ch {kind} LEVEL=14 VTH0={sign*.5} TOXE=3n U0=.065 "
+                    f"VSAT=90000 FNOIMOD=0 KF=0 TNOIMOD=2 RDSW=0 RDSWMIN=0 {card}\n"
+                    ".options temp=27 tnom=27 reltol=1e-9 abstol=1e-17 gmin=1e-12\n"
+                    ".noise v(out) Vg dec 1 1g 100g\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                rows = re.findall(r"^[\d.eE+-]+\t([^\s]+)\t", result.stdout, re.M)
+                self.assertEqual(len(rows), len(refs))
+                for value, ref in zip(rows, refs, strict=True):
+                    self.assertAlmostEqual(float(value) / ref, 1.0, delta=2e-5)
+
     def test_bsim4_partitioned_thermal_noise_at_gate_and_diffusions(self):
         # BSIM4 10.11-10.14 and ngspice-47. A noiseless 1 ohm
         # transimpedance measures the named terminal's short-circuit current.

@@ -385,14 +385,14 @@ void BSIM4Core::induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4
     const Real length = dimensions_.length;
     const Real drop = th.abulk * vdseff / (vg + vt2);  // 1 - eta
     const Real sum = 2.0 - drop;                       // 1 + eta
-    const Real inv = vg / (sum * vg + th.abulk * vt2);
+    const Real inv = vg / (sum * vg + noise_bulk_charge(th) * vt2);
     const Real ratio = drop * inv;
     const Real lv = 1.0 + vdseff / th.esat_length;   // Lvsat / Leff
     const Real gamma = (0.5 * sum + drop * ratio / 6.0) / lv;
     const Real delta = lv * lv * lv * inv * inv / 6.0 *
                        (sum - (5.0 * sum * inv + 1.0) * drop * ratio / 15.0 +
                         drop * ratio * ratio * ratio / 9.0);
-    const Real epsilon = lv * ratio * (1.0 + ratio * ratio / 3.0) / 6.0;
+    const Real epsilon = lv * ratio * (1.0 - ratio * ratio / 3.0) / 6.0;
 
     const Real drive = vg / th.esat_length;
     const Real length_factor = length * drive * drive;
