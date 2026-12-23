@@ -5,8 +5,9 @@
 Small netlists that show one feature each. Every one has an analytic
 solution, and CTest runs each one and compares the result with it, within
 the tolerance given for that example in the table
-(`tests/scripts/test_examples.py`, tests `example_*`). Unless labelled otherwise, the measurements are from
-`60c52d5` on 2026-12-06; CTest checks them against the analytic values, not these
+(`tests/scripts/test_examples.py`, tests `example_*`). Unless labelled otherwise, the measurements of the first
+six examples are from `60c52d5` on 2026-12-06 and those of the other seven from
+`c8575ad` on 2026-12-23; CTest checks them against the analytic values, not these
 digits. Run the examples from the top of the source tree after
 [building](../docs/USER_MANUAL.md#build).
 
@@ -18,6 +19,13 @@ digits. Run the examples from the top of the source tree after
 | [rc_step.sp](rc_step.sp) | a `PULSE` source and the raw output | transient | V(out) at 1 ms | 0.632121 | 0.632105 | 5e-5 |
 | [rc_discharge.sp](rc_discharge.sp) | `.IC` with `UIC`, and the integration methods | transient | V(out) at 1 ms | 0.367879 | 0.367895 (trap) | 5e-5 (trap), 1e-4 (gear), 3e-3 (euler) |
 | [rc_lowpass_ac.sp](rc_lowpass_ac.sp) | an AC input and the AC CSV | AC | \|V(out)\| at 1 kHz | −16.0722 dB | −16.0722 dB | 1e-6 dB |
+| [rlc_step.sp](rlc_step.sp) | an overshoot, `.MEASURE` and `.PZ` | transient, poles | peak of V(out) | 1.526621 V | 1.526567 V | 3e-4 V |
+| [rc_step_param.sp](rc_step_param.sp) | `.STEP` over three capacitors | transient | t50 at 1 µF | 0.693147 ms | 0.693161 ms | 5e-8 s |
+| [square_fourier.sp](square_fourier.sp) | `.FOUR`, harmonics and THD | transient | V(out), third harmonic | 0.067106 V | 0.067108 V | 3e-5 V |
+| [rc_noise.sp](rc_noise.sp) | `.NOISE`, density and total | noise | V(out), 1 kHz to 100 GHz | 64.341 µV | 64.3235 µV | 1e-3 relative |
+| [tline_reflection.sp](tline_reflection.sp) | a lossless line `T` without matching | transient | V(far) at 15 ns | 1 V | 1 V | 1e-9 V |
+| [mos_amplifier.sp](mos_amplifier.sp) | one circuit in five analyses | `.OP`, `.TF`, `.DC`, `.TRAN`, `.AC` | gain | −3.12767 | −3.12767 | 1e-5 relative |
+| [cmos_inverter.sp](cmos_inverter.sp) | NMOS and PMOS, delay with `.MEASURE` | `.DC`, transient | switching point | 0.9 V | 0.9 V | 1e-6 V |
 
 ## Voltage divider
 
@@ -129,10 +137,155 @@ show every fifth point in the AC CSV, starting at 10 Hz.
 | Cutoff ≈ 159.15 Hz | −3.010 dB | −45° | The vertical dashed line. This frequency, $1/(2\pi RC)$, lies between sweep points. |
 | 1 kHz | −16.072 dB | −80.96° | The CSV row with `frequency` equal to 1000 Hz. CTest checks both gain and phase. |
 
+## RLC step response
+
+```sh
+build/kirimaspice examples/rlc_step.sp --raw-out rlc_step.raw
+```
+
+![Left: v(out) overshoots to 1.5266 V at 101.5 µs and rings down to 1 V between two exponential envelopes. Right: the two poles at −6325 ± j30984 per second.](../docs/figures/rlc-step.svg)
+
+A resistor, an inductor and a capacitor in series ring when the resistor is
+small. Two numbers describe it: ω<sub>0</sub> = 1/√(LC) = 31623 /s, the speed, and
+ζ = (R/2)√(C/L) = 0.2, the damping.
+
+| Quantity | Formula | Analytic | Program |
+| --- | --- | ---: | ---: |
+| Peak | 1 + exp(−πζ/√(1 − ζ²)) | 1.526621 V | 1.526567 V |
+| Time of the peak | π/(ω<sub>0</sub>√(1 − ζ²)) | 101.39 µs | 101.5 µs, a point of the 0.5 µs grid |
+| Poles | −ζω<sub>0</sub> ± jω<sub>0</sub>√(1 − ζ²) | −6324.56 ± j30983.87 /s | −6324.555 ± j30983.87 /s |
+
+The two halves of the figure say the same. The real part of the poles is how
+fast the envelope decays, and the imaginary part is the angular frequency of
+the ringing.
+
+## Three capacitors in one run
+
+```sh
+build/kirimaspice examples/rc_step_param.sp --raw-out rc_step_param.raw
+```
+
+![v(out) for 0.5, 1 and 2 µF. The curves pass 0.5 V at 0.3466, 0.6932 and 1.3863 ms.](../docs/figures/rc-step-param.svg)
+
+`.STEP param CVAL list 0.5u 1u 2u` runs the netlist once for each value, and
+`.MEASURE` gives one result per run. V(out) reaches half of the step at RC·ln 2:
+
+| C | RC·ln 2 | `t50` |
+| ---: | ---: | ---: |
+| 0.5 µF | 0.346574 ms | 0.346601 ms |
+| 1 µF | 0.693147 ms | 0.693161 ms |
+| 2 µF | 1.386294 ms | 1.386300 ms |
+
+The raw file holds one plot per value.
+
+## Harmonics of a square wave
+
+```sh
+build/kirimaspice examples/square_fourier.sp
+```
+
+![Left: the square wave v(in) and the rounded v(out). Right: the amplitudes of harmonics 1, 3, 5, 7 and 9; the filter reduces the higher ones more.](../docs/figures/square-fourier.svg)
+
+A square wave between 0 and 1 V is the sum of its mean and of odd harmonics of
+amplitude 2/(πn). The RC filter has its cutoff at the fundamental, 1 kHz, and
+multiplies harmonic n by 1/√(1 + n²). `.FOUR 1k v(in) v(out)` reads both from
+the last period of the transient:
+
+| Harmonic | V(in), 2/(πn) | V(in), program | V(out), analytic | V(out), program |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.636620 | 0.636618 | 0.450158 | 0.450160 |
+| 3 | 0.212207 | 0.212200 | 0.067106 | 0.067108 |
+| 5 | 0.127324 | 0.127313 | 0.024970 | 0.024972 |
+| 7 | 0.090946 | 0.090931 | 0.012862 | 0.012864 |
+| 9 | 0.070736 | 0.070717 | 0.007811 | 0.007814 |
+
+The total harmonic distortion falls from 42.88 % to 16.25 %. The program counts
+harmonics 2 to 9; the whole square wave has 48.34 %.
+
+## Thermal noise of a filter
+
+```sh
+build/kirimaspice examples/rc_noise.sp
+```
+
+![Noise density at the output for 1, 10 and 100 kΩ with 1 pF. A larger resistor starts higher and falls earlier; the totals are all about 64.3 µV.](../docs/figures/rc-noise.svg)
+
+A resistor of 1 kΩ makes √(4kTR) = 4.0714 nV/√Hz at 27 °C, and the program
+gives 4.07137. Added up over all frequencies, the noise on the capacitor is
+√(kT/C) = 64.374 µV, and **R does not appear in it**: a larger R makes more
+noise in a narrower band. The figure shows this for three resistors. The
+program adds up the range of the sweep only, 1 kHz to 100 GHz.
+
+## Reflections on a line
+
+```sh
+build/kirimaspice examples/tline_reflection.sp --raw-out tline.raw
+```
+
+![The circuit, a 25 Ω source, a 50 Ω line of 10 ns and a 150 Ω load; the wave that travels between the ends with its amplitude at each pass; and the voltages at both ends, which step toward 0.857 V.](../docs/figures/tline-reflection.svg)
+
+The source sends 50/(25 + 50) = 2/3 V into the line. At each end a part of the
+wave comes back: (R − Z0)/(R + Z0), which is 1/2 at the load and −1/3 at the
+source. The voltage at an end changes when a wave arrives and stays until the
+next one, 20 ns later:
+
+| Wave arrivals at the end | V(near) | V(far) |
+| --- | ---: | ---: |
+| Before the first | 0 V | 0 V until 10 ns |
+| First | 0.666667 V from 0 ns | 1 V from 10 ns |
+| Second | 0.888889 V from 20 ns | 0.833333 V from 30 ns |
+| Third | 0.851852 V from 40 ns | 0.861111 V from 50 ns |
+| Fourth | 0.858025 V from 60 ns | 0.856481 V from 70 ns |
+| In the end | 0.857143 V | 0.857143 V, that is 150/175 |
+
+A load of 50 Ω ends the reflections. Digital lines are matched for this reason.
+
+## One amplifier, five analyses
+
+```sh
+build/kirimaspice examples/mos_amplifier.sp -o mos_amplifier --raw-out mos_amplifier.raw
+```
+
+![Four panels: the circuit with its bias point, the transfer curve with a slope of −3.13 at 1 V, the sine at gate and drain, and the gain over frequency, which falls from 3.128 at 16.3 MHz.](../docs/figures/four-analyses.svg)
+
+Each analysis asks the same circuit another question:
+
+| Analysis | Question | Answer | By hand |
+| --- | --- | --- | --- |
+| `.OP` | Where does it rest? | V(d) = 1.32029 V, 47.97 µA | V(d) = 1.8 − R<sub>D</sub>·I<sub>D</sub> with the square law |
+| `.TF` | How much does it amplify? | −3.12767, output resistance 9.78 kΩ | −g<sub>m</sub>(R<sub>D</sub> ∥ r<sub>o</sub>) |
+| `.DC` | Over which range? | The slope at 1 V is that gain; below 0.7 V the transistor is off | the threshold `VTO` |
+| `.TRAN` | What does a signal look like? | 10 mV at the gate give −31.7 to +30.7 mV at the drain | ±31.2 mV, if the curve were straight |
+| `.AC` | Up to which frequency? | −3 dB at 16.27 MHz | 1/(2π·9.78 kΩ·1 pF) |
+
+The two half waves of the sine differ because the square law is curved. AC
+analysis does not show this: it takes the slope at the bias point.
+
+## CMOS inverter
+
+```sh
+build/kirimaspice examples/cmos_inverter.sp --raw-out cmos_inverter.raw
+```
+
+![Left: the transfer curve of the inverter crosses v(out) = v(in) at 0.9 V. Right: the input pulse and the inverted output, which switches with a delay of 127 ps.](../docs/figures/cmos-inverter.svg)
+
+The PMOS has 2.5 times the width because its `KP` is 2.5 times smaller. Both
+transistors are then equally strong, and three results follow from this symmetry:
+
+| Measurement | Result | Why |
+| --- | ---: | --- |
+| `vm`, where V(out) = V(in) | 0.9 V | Half of the supply |
+| `tphl` and `tplh`, the delays of the two edges | 127.19 ps each | The same current charges and discharges `CL` |
+| Largest supply current of the sweep | 16.72 µA at 0.9 V | Both conduct; outside the two thresholds one is off |
+
+`.MEASURE ... TRIG ... TARG` takes the time between two crossings
+([User Manual](../docs/USER_MANUAL.md#choose-the-analyses)).
+
 ## What to change next
 
 Each line changes one thing in an example and has a result you can work out
-first. The values were run with v0.0.1 on 2026-12-20.
+first. The values of the first six lines were run with v0.0.1 on 2026-12-20, the
+others with `c8575ad` on 2026-12-23.
 
 | Start from | Change | Expect |
 | --- | --- | --- |
@@ -142,3 +295,9 @@ first. The values were run with v0.0.1 on 2026-12-20.
 | `rc_step.sp` | Add `.MEASURE TRAN t50 WHEN v(out)=0.5` | RC·ln 2 = 0.693147 ms; the program gives 0.693202 ms |
 | `rc_step.sp` | `.tran 100u 5m` | The error at 1 ms grows about a hundredfold ([table](../docs/FAQ.md#how-small-must-tstep-be)) |
 | `rc_lowpass_ac.sp` | Add `.MEASURE AC f3db WHEN vdb(out)=-3.0103` | 1/(2πRC) = 159.15 Hz, read between two points of the sweep |
+| `rlc_step.sp` | `R1 in a 63.2455532` | ζ = 1: no overshoot, `vpeak` = 1 V |
+| `square_fourier.sp` | `0.249999m` for the pulse width | A quarter of the period: the even harmonics appear, except 4 and 8; the second is 1/π = 0.31831 V |
+| `rc_noise.sp` | `C1 out 0 2p` | √(kT/C) = 45.52 µV; up to 100 GHz the program gives 45.50 µV |
+| `tline_reflection.sp` | `RL far 0 50` | No reflection: both ends go to 2/3 V and stay |
+| `mos_amplifier.sp` | `RD vdd d 5k` | V(d) = 1.55748 V and a gain of −1.59882 |
+| `cmos_inverter.sp` | `W=2u` for `MP` | A weaker PMOS: `vm` = 0.811 V, and the rising edge takes 279 ps instead of 127 ps |

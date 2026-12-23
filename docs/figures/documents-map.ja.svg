@@ -1,17 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="388" viewBox="0 0 880 388" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="464" viewBox="0 0 880 464" role="img" aria-labelledby="title desc">
   <title id="title">次に読む文書</title>
-  <desc id="desc">README から道が分かれる。使う：例題、ユーザーマニュアル、リファレンスマニュアル、FAQ。ngspice から移る：移行の手引きとネットリストの決まり。仕組みを知る：回路方程式の解き方、過渡解析、設計。つなぐ：デジタル・アナログ混在。変える：開発と CLAUDE.md。用語集と既知の問題はどの道でも使う。</desc>
-  <rect width="880" height="388" rx="8" fill="#fff"/>
+  <desc id="desc">README から五つの道が分かれる。使う：例題、ユーザーマニュアル、リファレンスマニュアル。ngspice から移る：移行の手引き、ネットリストの決まり、既知の問題。素子モデルを選ぶ：素子モデル、モデルごとの対応表、既知の問題。仕組みを知る：回路方程式の解き方、過渡解析、設計。つなぐ・変える：デジタル・アナログ混在、開発、CLAUDE.md。用語集、FAQ、既知の問題はどの道でも使う。</desc>
+  <rect width="880" height="464" rx="8" fill="#fff"/>
   <g font-family="sans-serif" font-size="13" fill="#192d3b">
     <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#233848"/></marker></defs>
-    <rect x="20" y="34" width="96" height="292" rx="8" fill="#fff" stroke="#233848" stroke-width="1.5"/>
-    <text x="68" y="176" font-size="15" text-anchor="middle" font-weight="bold">README</text>
-    <text x="68" y="196" font-size="12" text-anchor="middle" fill="#52616c">現状</text>
+    <rect x="20" y="34" width="96" height="368" rx="8" fill="#fff" stroke="#233848" stroke-width="1.5"/>
+    <text x="68" y="214" font-size="15" text-anchor="middle" font-weight="bold">README</text>
+    <text x="68" y="234" font-size="12" text-anchor="middle" fill="#52616c">現状</text>
     <path d="M118 66 L150 66" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
     <text x="158" y="71" font-size="13.5" font-weight="bold">使う</text>
     <rect x="318" y="34" width="168" height="64" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
     <text x="402" y="62" text-anchor="middle" font-weight="bold">例題</text>
-    <text x="402" y="82" font-size="12" text-anchor="middle" fill="#52616c">六つの回路を動かす</text>
+    <text x="402" y="82" font-size="12" text-anchor="middle" fill="#52616c">13 の回路を動かす</text>
     <rect x="504" y="34" width="168" height="64" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
     <text x="588" y="62" text-anchor="middle" font-weight="bold">ユーザーマニュアル</text>
     <text x="588" y="82" font-size="12" text-anchor="middle" fill="#52616c">書いて実行する</text>
@@ -27,38 +27,51 @@
     <text x="402" y="158" font-size="12" text-anchor="middle" fill="#52616c">確認項目</text>
     <rect x="504" y="110" width="168" height="64" rx="8" fill="#fbf8ef" stroke="#d6cba5" stroke-width="1.5"/>
     <text x="588" y="138" text-anchor="middle" font-weight="bold">ネットリストの決まり</text>
-    <text x="588" y="158" font-size="12" text-anchor="middle" fill="#52616c">六つの決まり</text>
+    <text x="588" y="158" font-size="12" text-anchor="middle" fill="#52616c">七つの決まり</text>
     <path d="M487 142 L502 142" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
     <rect x="690" y="110" width="168" height="64" rx="8" fill="#fbf8ef" stroke="#d6cba5" stroke-width="1.5"/>
     <text x="774" y="138" text-anchor="middle" font-weight="bold">既知の問題</text>
     <text x="774" y="158" font-size="12" text-anchor="middle" fill="#52616c">測った違い</text>
     <path d="M673 142 L688 142" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
     <path d="M118 218 L150 218" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
-    <text x="158" y="223" font-size="13.5" font-weight="bold">仕組みを知る</text>
-    <rect x="318" y="186" width="168" height="64" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
-    <text x="402" y="214" text-anchor="middle" font-weight="bold">回路方程式の解き方</text>
-    <text x="402" y="234" font-size="12" text-anchor="middle" fill="#52616c">RC 回路を追う</text>
-    <rect x="504" y="186" width="168" height="64" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
-    <text x="588" y="214" text-anchor="middle" font-weight="bold">過渡解析</text>
-    <text x="588" y="234" font-size="12" text-anchor="middle" fill="#52616c">刻みと精度</text>
+    <text x="158" y="223" font-size="13.5" font-weight="bold">モデルを選ぶ</text>
+    <rect x="318" y="186" width="168" height="64" rx="8" fill="#f8f0ea" stroke="#d2b39c" stroke-width="1.5"/>
+    <text x="402" y="214" text-anchor="middle" font-weight="bold">素子モデル</text>
+    <text x="402" y="234" font-size="12" text-anchor="middle" fill="#52616c">曲線とカード</text>
+    <rect x="504" y="186" width="168" height="64" rx="8" fill="#f8f0ea" stroke="#d2b39c" stroke-width="1.5"/>
+    <text x="588" y="214" text-anchor="middle" font-weight="bold">モデルごとの対応</text>
+    <text x="588" y="234" font-size="12" text-anchor="middle" fill="#52616c">一覧表</text>
     <path d="M487 218 L502 218" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
-    <rect x="690" y="186" width="168" height="64" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
-    <text x="774" y="214" text-anchor="middle" font-weight="bold">設計</text>
-    <text x="774" y="234" font-size="12" text-anchor="middle" fill="#52616c">コードの構成</text>
+    <rect x="690" y="186" width="168" height="64" rx="8" fill="#f8f0ea" stroke="#d2b39c" stroke-width="1.5"/>
+    <text x="774" y="214" text-anchor="middle" font-weight="bold">既知の問題</text>
+    <text x="774" y="234" font-size="12" text-anchor="middle" fill="#52616c">どこまで頼れるか</text>
     <path d="M673 218 L688 218" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
     <path d="M118 294 L150 294" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
-    <text x="158" y="299" font-size="13.5" font-weight="bold">つなぐ・変える</text>
-    <rect x="318" y="262" width="168" height="64" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
-    <text x="402" y="290" text-anchor="middle" font-weight="bold">混在シミュレーション</text>
-    <text x="402" y="310" font-size="12" text-anchor="middle" fill="#52616c">kirimasim とつなぐ</text>
-    <rect x="504" y="262" width="168" height="64" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
-    <text x="588" y="290" text-anchor="middle" font-weight="bold">開発</text>
-    <text x="588" y="310" font-size="12" text-anchor="middle" fill="#52616c">ビルドとテスト</text>
+    <text x="158" y="299" font-size="13.5" font-weight="bold">仕組みを知る</text>
+    <rect x="318" y="262" width="168" height="64" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="402" y="290" text-anchor="middle" font-weight="bold">回路方程式の解き方</text>
+    <text x="402" y="310" font-size="12" text-anchor="middle" fill="#52616c">RC 回路を追う</text>
+    <rect x="504" y="262" width="168" height="64" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="588" y="290" text-anchor="middle" font-weight="bold">過渡解析</text>
+    <text x="588" y="310" font-size="12" text-anchor="middle" fill="#52616c">刻みと精度</text>
     <path d="M487 294 L502 294" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
-    <rect x="690" y="262" width="168" height="64" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
-    <text x="774" y="290" text-anchor="middle" font-weight="bold">CLAUDE.md</text>
-    <text x="774" y="310" font-size="12" text-anchor="middle" fill="#52616c">決まり</text>
+    <rect x="690" y="262" width="168" height="64" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="774" y="290" text-anchor="middle" font-weight="bold">設計</text>
+    <text x="774" y="310" font-size="12" text-anchor="middle" fill="#52616c">コードの構成</text>
     <path d="M673 294 L688 294" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
-    <text x="20" y="362" font-size="12.5" fill="#52616c">どの道でも：用語は用語集、よくある質問は FAQ、結果に頼る前に既知の問題を確かめる。</text>
+    <path d="M118 370 L150 370" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <text x="158" y="375" font-size="13.5" font-weight="bold">つなぐ・変える</text>
+    <rect x="318" y="338" width="168" height="64" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
+    <text x="402" y="366" text-anchor="middle" font-weight="bold">混在シミュレーション</text>
+    <text x="402" y="386" font-size="12" text-anchor="middle" fill="#52616c">kirimasim とつなぐ</text>
+    <rect x="504" y="338" width="168" height="64" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
+    <text x="588" y="366" text-anchor="middle" font-weight="bold">開発</text>
+    <text x="588" y="386" font-size="12" text-anchor="middle" fill="#52616c">ビルドとテスト</text>
+    <path d="M487 370 L502 370" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="690" y="338" width="168" height="64" rx="8" fill="#f3f6f8" stroke="#c0c8cd" stroke-width="1.5"/>
+    <text x="774" y="366" text-anchor="middle" font-weight="bold">CLAUDE.md</text>
+    <text x="774" y="386" font-size="12" text-anchor="middle" fill="#52616c">決まり</text>
+    <path d="M673 370 L688 370" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <text x="20" y="438" font-size="12.5" fill="#52616c">どの道でも：用語は用語集、よくある質問は FAQ、結果に頼る前に既知の問題を確かめる。</text>
   </g>
 </svg>

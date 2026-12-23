@@ -12,7 +12,9 @@ Each figure is written twice, with English and with Japanese text:
 
   diagrams         overview, netlist-anatomy, params-subckt, op-fallback,
                    documents-map, local-ci
-  from runs        rc-step-response, diode-iv and source-waveforms run the
+  from runs        rc-step-response, diode-iv, source-waveforms, four-analyses,
+                   cmos-inverter, rlc-step, rc-step-param, square-fourier,
+                   rc-noise, tline-reflection and measure-anatomy run the
                    program (--kirimaspice, build/kirimaspice by default)
 
 The numbers that the documents quote from the same runs are printed on
@@ -27,7 +29,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from solver_figures import (ACCENT, AXIS, C_BE, C_REF, C_TRAP, GRID, MUTED, ROOT, RULE, Plot, Svg,  # noqa: E402
+from device_figures import Program, at  # noqa: E402
+from solver_figures import (ACCENT, AXIS, C_BE, C_REF, C_TRAP, C_TRB, GRID, MUTED, ROOT, RULE, Plot, Svg,  # noqa: E402
                             arrow, esc, linspace, marker, minus)
 
 BLUE_FILL, GREEN_FILL, GREY_FILL, SAND_FILL = "#eff6fa", "#eef6f3", "#f3f6f8", "#fbf8ef"
@@ -270,24 +273,30 @@ def op_fallback(out, ja):
 
 def documents_map(out, ja):
     t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
-    s = Svg(880, 388, t("Which document to read next", "次に読む文書"),
-            t("Three paths start at the README. To use the program: Examples, User Manual, Reference Manual and FAQ. To "
-              "come from ngspice: Moving from ngspice and the netlist conventions. To understand how it works: How the "
-              "circuit solver works, Transient analysis and Architecture. To connect it: Mixed-signal simulation. To "
-              "change it: Development and CLAUDE.md. The Glossary and Known issues serve every path.",
-              "README から道が分かれる。使う：例題、ユーザーマニュアル、リファレンスマニュアル、FAQ。ngspice から移る：移行の"
-              "手引きとネットリストの決まり。仕組みを知る：回路方程式の解き方、過渡解析、設計。つなぐ：デジタル・アナログ混在。"
-              "変える：開発と CLAUDE.md。用語集と既知の問題はどの道でも使う。"))
+    s = Svg(880, 464, t("Which document to read next", "次に読む文書"),
+            t("Five paths start at the README. To use the program: Examples, User Manual and Reference Manual. To come from "
+              "ngspice: Moving from ngspice, the netlist conventions and Known issues. To choose a device model: Device "
+              "models, the table of what each model includes, and Known issues. To understand how it works: How the circuit "
+              "solver works, Transient analysis and Architecture. To connect or change it: Mixed-signal simulation, "
+              "Development and CLAUDE.md. The Glossary, the FAQ and Known issues serve every path.",
+              "README から五つの道が分かれる。使う：例題、ユーザーマニュアル、リファレンスマニュアル。ngspice から移る：移行の"
+              "手引き、ネットリストの決まり、既知の問題。素子モデルを選ぶ：素子モデル、モデルごとの対応表、既知の問題。仕組みを"
+              "知る：回路方程式の解き方、過渡解析、設計。つなぐ・変える：デジタル・アナログ混在、開発、CLAUDE.md。用語集、FAQ、"
+              "既知の問題はどの道でも使う。"))
     marker(s, "arrow", AXIS)
     lanes = [
         (t("Use it", "使う"), BLUE_FILL, BLUE_LINE,
-         [(t("Examples", "例題"), t("run six netlists", "六つの回路を動かす")),
+         [(t("Examples", "例題"), t("run 13 netlists", "13 の回路を動かす")),
           (t("User Manual", "ユーザーマニュアル"), t("write and run", "書いて実行する")),
           (t("Reference Manual", "リファレンス"), t("look up syntax", "文法を引く"))]),
         (t("Come from ngspice", "ngspice から"), SAND_FILL, SAND_LINE,
          [(t("Moving from ngspice", "ngspice からの移行"), t("checklist", "確認項目")),
-          (t("Netlist conventions", "ネットリストの決まり"), t("six rules", "六つの決まり")),
+          (t("Netlist conventions", "ネットリストの決まり"), t("seven rules", "七つの決まり")),
           (t("Known issues", "既知の問題"), t("differences measured", "測った違い"))]),
+        (t("Choose a model", "モデルを選ぶ"), WARN_FILL, WARN_LINE,
+         [(t("Device models", "素子モデル"), t("curves and cards", "曲線とカード")),
+          (t("What each includes", "モデルごとの対応"), t("a table", "一覧表")),
+          (t("Known issues", "既知の問題"), t("how far to trust it", "どこまで頼れるか"))]),
         (t("Understand it", "仕組みを知る"), GREEN_FILL, GREEN_LINE,
          [(t("How the solver works", "回路方程式の解き方"), t("one RC circuit", "RC 回路を追う")),
           (t("Transient analysis", "過渡解析"), t("steps and accuracy", "刻みと精度")),
@@ -297,9 +306,9 @@ def documents_map(out, ja):
           (t("Development", "開発"), t("build, test, push", "ビルドとテスト")),
           ("CLAUDE.md", t("the rules", "決まり"))]),
     ]
-    s.rect(20, 34, 96, 292, fill="#fff", stroke=AXIS, width=1.5, rx=8)
-    s.text(68, 176, "README", size=15, anchor="middle", weight="bold")
-    s.text(68, 196, t("status", "現状"), size=12, anchor="middle", fill=MUTED)
+    s.rect(20, 34, 96, 368, fill="#fff", stroke=AXIS, width=1.5, rx=8)
+    s.text(68, 214, "README", size=15, anchor="middle", weight="bold")
+    s.text(68, 234, t("status", "現状"), size=12, anchor="middle", fill=MUTED)
     for i, (name, fill, line, docs) in enumerate(lanes):
         y = 34 + 76 * i
         arrow(s, [(118, y + 32), (150, y + 32)])
@@ -311,7 +320,7 @@ def documents_map(out, ja):
             s.text(x + 84, y + 48, what, size=12, anchor="middle", fill=MUTED)
             if j:
                 arrow(s, [(x - 17, y + 32), (x - 2, y + 32)])
-    s.text(20, 362, t("On every path: the Glossary for terms, the FAQ for common questions, Known issues before you rely on a result.",
+    s.text(20, 438, t("On every path: the Glossary for terms, the FAQ for common questions, Known issues before you rely on a result.",
                       "どの道でも：用語は用語集、よくある質問は FAQ、結果に頼る前に既知の問題を確かめる。"), size=12.5, fill=MUTED)
     save(s, out, "documents-map", ja)
 
@@ -465,6 +474,412 @@ def source_waveforms(out, ja, session, facts):
     save(s, out, "source-waveforms", ja)
 
 
+def deck(program, name, change=None):
+    """The plots of examples/<name>, by plot name, and what it prints."""
+    text = (ROOT / "examples" / f"{name}.sp").read_text(encoding="utf-8")
+    return program.plots(change(text) if change else text)
+
+
+def columns(rows, x, y, kx=1.0, ky=1.0):
+    return [(row[x] * kx, row[y] * ky) for row in rows]
+
+
+def four_analyses(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    plots, text = deck(program, "mos_amplifier", lambda d: d.replace(".end", ".print ac vm(d) vp(d)\n.end"))
+    op = plots["DC Operating Point"][0]
+    gain = float(text.split("Transfer function v(d)/VIN = ")[1].split()[0])
+    s = Svg(880, 640, t("One amplifier, four analyses", "一つの増幅器を四つの解析で見る"),
+            t(f"The common-source amplifier of examples/mos_amplifier.sp. The operating point gives v(d) = {op['v(d)']:.4f} V "
+              f"with 1 V on the gate. The DC sweep gives the transfer curve, whose slope at that point is the gain. The "
+              f"transient shows a 10 mV sine at the gate and the inverted sine, about three times larger, at the drain. AC "
+              f"shows the gain over frequency, which falls above 16 MHz.",
+              f"examples/mos_amplifier.sp のソース接地増幅器。動作点では、ゲート 1 V のとき v(d) = {op['v(d)']:.4f} V。"
+              "DC スイープは伝達特性を与え、その点での傾きが利得になる。過渡解析では、ゲートの 10 mV の正弦波と、ドレインの"
+              "反転した約 3 倍の正弦波が見える。AC は周波数ごとの利得で、16 MHz より上で下がる。"))
+    # the circuit, with the operating point
+    s.text(20, 28, t("1 .OP: the bias point", "1 .OP：動作点"), size=14, weight="bold")
+    x = 200
+    s.line(x - 40, 66, x + 40, 66, width=2)
+    s.text(x + 48, 70, "VDD  1.8 V", size=12.5)
+    resistor(s, x, 66, 76, "RD", "10k")
+    s.dot(x, 142, C_BE, r=5)
+    s.line(x, 142, x + 78, 142, width=2)
+    s.text(x + 84, 138, "d", weight="bold", fill=C_BE)
+    s.text(x + 84, 155, f"{op['v(d)']:.4f} V")
+    s.line(x + 56, 142, x + 56, 170, width=2)
+    for dy in (170, 178):
+        s.line(x + 44, dy, x + 68, dy, width=3)
+    s.line(x + 56, 178, x + 56, 206, width=2)
+    ground(s, x + 56, 206)
+    s.text(x + 74, 186, "CL  1p", size=12.5)
+    s.line(x, 142, x, 164, width=2)
+    s.line(x, 164, x - 20, 164, width=2)
+    s.line(x - 20, 158, x - 20, 200, width=3)
+    s.line(x - 28, 158, x - 28, 200, width=2)
+    s.line(x - 20, 194, x, 194, width=2)
+    s.line(x, 194, x, 222, width=2)
+    ground(s, x, 222)
+    s.text(x + 8, 184, "M1", weight="bold")
+    s.line(x - 28, 179, x - 96, 179, width=2)
+    s.text(x - 102, 176, "g", anchor="end", weight="bold", fill=C_BE)
+    s.text(x - 102, 193, "1 V", anchor="end")
+    s.text(20, 268, t(f"drain current {-op['i(vdd)'] * 1e6:.3f} µA,  .TF: gain {minus(f'{gain:.4f}')}",
+                      f"ドレイン電流 {-op['i(vdd)'] * 1e6:.3f} µA、.TF の利得 {minus(f'{gain:.4f}')}"), size=12.5)
+    # DC sweep
+    s.text(480, 28, t("2 .DC: the transfer curve", "2 .DC：伝達特性"), size=14, weight="bold")
+    p = Plot(s, 520, 44, 330, 200, (0, 1.8), (0, 2), ytitle_dx=40)
+    p.frame([(k * 0.3, f"{k * 0.3:.1f}") for k in range(7)], [(k / 2, f"{k / 2:.1f}") for k in range(5)], "V(g) [V]", "V(d) [V]")
+    p.curve(columns(plots["DC Sweep"], "vin", "v(d)"), C_BE)
+    p.curve([(v, op["v(d)"] + gain * (v - 1)) for v in (0.86, 1.3)], C_TRAP, dash="6 4")
+    s.dot(p.X(1), p.Y(op["v(d)"]), C_BE)
+    s.text(p.X(1) + 12, p.Y(op["v(d)"]) - 4, t(f"slope {minus(f'{gain:.2f}')}", f"傾き {minus(f'{gain:.2f}')}"), size=12.5)
+    # transient
+    s.text(20, 338, t("3 .TRAN: a 10 mV sine at 1 MHz", "3 .TRAN：10 mV、1 MHz の正弦波"), size=14, weight="bold")
+    tran = plots["Transient Analysis"]
+    q = Plot(s, 74, 378, 330, 200, (0, 3), (-40, 40), ytitle_dx=44)
+    q.frame([(k / 2, f"{k / 2:g}") for k in range(7)], [(k, minus(str(k))) for k in range(-40, 41, 20)],
+            t("time [µs]", "時刻 [µs]"), t("change [mV]", "変化 [mV]"), zero=0)
+    vg = [(r["time"] * 1e6, (r["v(g)"] - 1) * 1e3) for r in tran]
+    vd = [(r["time"] * 1e6, (r["v(d)"] - op["v(d)"]) * 1e3) for r in tran]
+    q.curve(vg, C_TRAP)
+    q.curve(vd, C_BE)
+    s.legend(74, 362, [("v(g) − 1 V", C_TRAP, None), (f"v(d) − {op['v(d)']:.2f} V", C_BE, None)])
+    # AC
+    s.text(480, 338, t("4 .AC: the gain over frequency", "4 .AC：周波数ごとの利得"), size=14, weight="bold")
+    ac = [row for row in program.numbers(text, "AC Analysis Table")]
+    r = Plot(s, 520, 378, 330, 200, (1e4, 1e9), (0.05, 5), xlog=True, ylog=True, ytitle_dx=40)
+    r.frame([(10.0 ** k, label) for k, label in zip(range(4, 10), ("10k", "100k", "1M", "10M", "100M", "1G"))],
+            [(0.1, "0.1"), (1, "1")], t("frequency [Hz]", "周波数 [Hz]"), "|v(d) / v(g)|")
+    r.curve([(row[0], row[1]) for row in ac], C_BE)
+    pole = 1 / (2 * math.pi * 9779.95 * 1e-12)
+    s.line(r.X(pole), r.Y(abs(gain) / math.sqrt(2)), r.X(pole), r.y + r.h, stroke=RULE, dash="4 3")
+    s.dot(r.X(pole), r.Y(abs(gain) / math.sqrt(2)), C_BE)
+    s.text(r.X(pole) - 8, r.y + r.h - 12, f"{pole / 1e6:.1f} MHz", size=12.5, anchor="end")
+    s.text(r.X(2e4), r.Y(abs(gain)) + 22, f"{ac[0][1]:.3f}", size=12.5)
+    save(s, out, "four-analyses", ja)
+    if not ja:
+        facts.append(f"mos_amplifier: v(d) = {op['v(d)']:.6f} V, i = {-op['i(vdd)'] * 1e6:.4f} uA, gain {gain}, "
+                     f"|gain| at 10 kHz {ac[0][1]:.5f}, transient {min(v for _, v in vd):.3f} to {max(v for _, v in vd):.3f} mV, "
+                     f"pole {pole / 1e6:.3f} MHz")
+
+
+def cmos_inverter(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    plots, text = deck(program, "cmos_inverter")
+    s = Svg(860, 372, t("A CMOS inverter: transfer curve and switching", "CMOS インバータ：伝達特性とスイッチング"),
+            t("Left: the output falls from 1.8 V to 0 V as the input rises; both are 0.9 V at the switching point. The supply "
+              "current flows only between the two thresholds and has its peak there. Right: the output follows a pulse at "
+              "the input, inverted, with a delay of 127 ps at the middle of each edge.",
+              "左：入力が上がると出力は 1.8 V から 0 V へ下がり、切り替わる点では両方とも 0.9 V になる。電源電流は二つのしきい値の"
+              "間だけ流れ、この点で最大になる。右：出力は入力のパルスを反転して追い、各エッジの中央で 127 ps 遅れる。"))
+    dc = plots["DC Sweep"]
+    p = Plot(s, 74, 58, 334, 220, (0, 1.8), (0, 1.8), ytitle_dx=44)
+    p.frame([(k * 0.3, f"{k * 0.3:.1f}") for k in range(7)], [(k * 0.6, f"{k * 0.6:.1f}") for k in range(4)], "V(in) [V]", "V(out) [V]")
+    p.curve([(0, 0), (1.8, 1.8)], C_REF, dash="4 4", width=1.5)
+    p.curve(columns(dc, "vin", "v(out)"), C_BE)
+    s.dot(p.X(0.9), p.Y(0.9), C_BE)
+    s.text(p.X(0.9) + 12, p.Y(0.9) + 5, "0.9 V", size=12.5, weight="bold")
+    s.text(p.X(1.5) + 6, p.Y(1.5) + 16, "V(out) = V(in)", size=12, fill=MUTED)
+    s.text(74, 24, t("Transfer curve (.DC)", "伝達特性（.DC）"), size=14, weight="bold")
+    s.text(74, 44, t(".measure dc vm WHEN v(out)=v(in)  gives 0.9 V", ".measure dc vm WHEN v(out)=v(in) は 0.9 V"), size=12.5, fill=MUTED)
+    q = Plot(s, 500, 58, 334, 220, (0, 10), (-0.1, 1.9), ytitle_dx=44)
+    q.frame([(k, str(k)) for k in range(0, 11, 2)], [(k * 0.6, f"{k * 0.6:.1f}") for k in range(4)], t("time [ns]", "時刻 [ns]"), "[V]")
+    tran = plots["Transient Analysis"]
+    q.curve(columns(tran, "time", "v(in)", 1e9), C_TRAP)
+    q.curve(columns(tran, "time", "v(out)", 1e9), C_BE)
+    s.text(500, 24, t("Switching (.TRAN)", "スイッチング（.TRAN）"), size=14, weight="bold")
+    s.legend(500, 44, [("v(in)", C_TRAP, None), ("v(out)", C_BE, None)])
+    delay = float(text.split("tphl = ")[1].split()[0]) * 1e12
+    peak = max(dc, key=lambda row: -row["i(vdd)"])
+    s.text(74, 340, t(f"Supply current: at most {-peak['i(vdd)'] * 1e6:.2f} µA, at V(in) = {peak['vin']:.1f} V, and none outside the two thresholds.",
+                      f"電源電流：V(in) = {peak['vin']:.1f} V で最大の {-peak['i(vdd)'] * 1e6:.2f} µA。二つのしきい値の外では流れない。"),
+           size=12.5, fill=MUTED)
+    s.text(74, 360, t(f"Delay between the 0.9 V crossings: {delay:.0f} ps for both edges, with a load of 20 fF.",
+                      f"0.9 V を横切る時刻の差：どちらのエッジも {delay:.0f} ps（負荷 20 fF）。"), size=12.5, fill=MUTED)
+    save(s, out, "cmos-inverter", ja)
+    if not ja:
+        facts.append(f"cmos_inverter: vm {text.split('vm = ')[1].split()[0]}, tphl {delay:.3f} ps, "
+                     f"tplh {float(text.split('tplh = ')[1].split()[0]) * 1e12:.3f} ps, peak supply current "
+                     f"{-peak['i(vdd)'] * 1e6:.4f} uA at {peak['vin']} V")
+
+
+def rlc_step(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    plots, _ = deck(program, "rlc_step")
+    r, l, c = 12.6491106, 1e-3, 1e-6
+    w0 = 1 / math.sqrt(l * c)
+    zeta = r / 2 * math.sqrt(c / l)
+    a, wd = zeta * w0, w0 * math.sqrt(1 - zeta * zeta)
+    exact = lambda u: 1 - math.exp(-a * u) * (math.cos(wd * u) + a / wd * math.sin(wd * u))
+    s = Svg(860, 384, t("Step response and poles of a series RLC circuit", "直列 RLC 回路のステップ応答と極"),
+            t("Left: the capacitor voltage overshoots to 1.527 V at 101 microseconds and rings down to 1 V inside the envelope "
+              "of exp(-zeta w0 t). Right: the two poles of .PZ in the complex plane, at minus 6325 plus and minus j 30984 per "
+              "second; their distance from the origin is w0 and their real part sets the decay.",
+              "左：容量の電圧は 101 µs で 1.527 V まで行き過ぎ、exp(−ζω0 t) の包絡線の中で振動しながら 1 V に落ち着く。右：.PZ が"
+              "求めた二つの極。複素平面の −6325 ± j30984 /s にあり、原点からの距離が ω0、実部が減衰の速さを決める。"))
+    rows = plots["Transient Analysis"]
+    p = Plot(s, 74, 58, 420, 256, (0, 1), (0, 1.8), ytitle_dx=44)
+    p.frame([(k / 5, f"{k / 5:.1f}") for k in range(6)], [(k * 0.5, f"{k * 0.5:.1f}") for k in range(4)], t("time [ms]", "時刻 [ms]"), "v(out) [V]")
+    s.line(p.X(0), p.Y(1), p.X(1), p.Y(1), stroke=RULE, dash="4 3")
+    for sign in (1, -1):
+        p.curve([(u * 1e3, 1 + sign * math.exp(-a * u) / math.sqrt(1 - zeta ** 2)) for u in linspace(0.00004 if sign > 0 else 0, 1e-3, 150)
+                 if 0 <= 1 + sign * math.exp(-a * u) / math.sqrt(1 - zeta ** 2) <= 1.8], C_TRAP, dash="6 4", width=1.5)
+    p.curve(columns(rows, "time", "v(out)", 1e3), C_BE)
+    top = max(rows, key=lambda row: row["v(out)"])
+    s.dot(p.X(top["time"] * 1e3), p.Y(top["v(out)"]), C_BE)
+    s.text(p.X(top["time"] * 1e3) + 12, p.Y(top["v(out)"]) - 2, f"{top['v(out)']:.4f} V, {top['time'] * 1e6:.1f} µs", size=12.5, weight="bold")
+    s.text(74, 24, t("Step response (.TRAN)", "ステップ応答（.TRAN）"), size=14, weight="bold")
+    s.legend(74, 44, [("v(out)", C_BE, None), (t("envelope, exp(−ζω₀t)", "包絡線 exp(−ζω₀t)"), C_TRAP, "6 4")])
+    q = Plot(s, 590, 58, 240, 256, (-40, 10), (-40, 40), ytitle_dx=40)
+    q.frame([(k, minus(str(k))) for k in range(-40, 11, 10)], [(k, minus(str(k))) for k in range(-40, 41, 20)], t("real part [10³/s]", "実部 [10³/s]"),
+            t("imaginary part [10³/s]", "虚部 [10³/s]"), zero=0)
+    s.line(q.X(0), q.y, q.X(0), q.y + q.h, stroke=RULE)
+    for sign in (1, -1):
+        px, py = q.X(-a / 1e3), q.Y(sign * wd / 1e3)
+        s.line(q.X(0), q.Y(0), px, py, stroke=RULE, dash="3 3")
+        for d in (1, -1):
+            s.line(px - 6, py - 6 * d, px + 6, py + 6 * d, stroke=C_BE, width=2.5)
+    s.text(q.X(-a / 1e3) - 12, q.Y(wd / 1e3) + 4, minus("-6.325 + j30.98"), size=12, anchor="end")
+    s.text(q.X(-a / 1e3) - 12, q.Y(-wd / 1e3) + 4, minus("-6.325 - j30.98"), size=12, anchor="end")
+    s.text(590, 24, t("Poles (.PZ)", "極（.PZ）"), size=14, weight="bold")
+    s.text(590, 44, t("× marks a pole", "× が極"), size=12.5, fill=MUTED)
+    s.text(74, 372, t("R = 12.649 Ω, L = 1 mH, C = 1 µF: ω₀ = 31623 /s (5033 Hz) and ζ = 0.2.",
+                      "R = 12.649 Ω、L = 1 mH、C = 1 µF：ω₀ = 31623 /s（5033 Hz）、ζ = 0.2。"), size=12.5, fill=MUTED)
+    save(s, out, "rlc-step", ja)
+    if not ja:
+        worst = max(abs(row["v(out)"] - exact(row["time"])) for row in rows)
+        facts.append(f"rlc_step: peak {top['v(out)']:.6f} V at {top['time'] * 1e6:.2f} us (exact {exact(math.pi / wd):.6f} V at "
+                     f"{math.pi / wd * 1e6:.2f} us), largest difference from the exact solution {worst:.2e} V")
+
+
+def rc_step_param(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    text = (ROOT / "examples" / "rc_step_param.sp").read_text(encoding="utf-8")
+    s = Svg(680, 372, t("One netlist, three capacitors", "一つのネットリストで三つの容量"),
+            t("The RC step response for 0.5, 1 and 2 microfarads from one netlist with .STEP. The larger the capacitor, the "
+              "later the output crosses 0.5 V: at 0.3466, 0.6932 and 1.3863 ms.",
+              "一つのネットリストと .STEP で求めた、0.5、1、2 µF の RC のステップ応答。容量が大きいほど、出力が 0.5 V を横切る時刻は"
+              "遅い：0.3466、0.6932、1.3863 ms。"))
+    p = Plot(s, 72, 52, 580, 256, (0, 5), (0, 1.05))
+    p.frame([(k, str(k)) for k in range(6)], [(k / 5, f"{k / 5:.1f}") for k in range(6)], t("time [ms]", "時刻 [ms]"), "v(out) [V]")
+    s.line(p.X(0), p.Y(0.5), p.X(5), p.Y(0.5), stroke=RULE, dash="4 3")
+    times = []
+    for value, color in (("0.5u", C_BE), ("1u", C_TRAP), ("2u", C_TRB)):
+        plots, printed = program.plots(text.replace("list 0.5u 1u 2u", f"list {value}"))
+        p.curve(columns(plots["Transient Analysis"], "time", "v(out)", 1e3), color)
+        t50 = float(printed.split("t50 = ")[1].split()[0]) * 1e3
+        times.append(t50)
+        s.dot(p.X(t50), p.Y(0.5), color)
+        s.line(p.X(t50), p.Y(0.5), p.X(t50), p.Y(0), stroke=RULE, dash="3 3")
+    s.legend(72, 32, [(f"{name}: {value:.4f} ms", color, None)
+                      for name, value, color in zip(("0.5 µF", "1 µF", "2 µF"), times, (C_BE, C_TRAP, C_TRB))], gap=26)
+    s.text(p.X(5), p.Y(0.5) - 8, "t50: v(out) = 0.5 V", size=12, anchor="end")
+    save(s, out, "rc-step-param", ja)
+    if not ja:
+        facts.append("rc_step_param: t50 = " + ", ".join(f"{v:.6f}" for v in times) + " ms; RC ln 2 = " +
+                     ", ".join(f"{c * math.log(2):.6f}" for c in (0.5, 1, 2)))
+
+
+def harmonics(text, signal):
+    rows = []
+    for line in text.split(f"Signal: {signal}", 1)[1].splitlines():
+        fields = line.split()
+        if len(fields) == 6 and fields[0].isdigit():
+            rows.append((int(fields[0]), float(fields[2])))
+        if "THD" in line:
+            return rows, float(line.split(":")[1].strip().rstrip("%"))
+    raise RuntimeError(f"no harmonics of {signal}")
+
+
+def square_fourier(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    plots, text = deck(program, "square_fourier")
+    rows = plots["Transient Analysis"]
+    series = [(name, color, *harmonics(text, name)) for name, color in (("v(in)", C_TRAP), ("v(out)", C_BE))]
+    s = Svg(860, 384, t("A square wave through an RC filter, in time and in harmonics", "RC フィルタを通した方形波の、波形と高調波"),
+            t("Left: the last two periods of a 1 kHz square wave of 0 to 1 V and of the rounded output of the filter. Right: "
+              "the amplitudes of harmonics 1, 3, 5, 7 and 9 of both. Those of the input fall as 1/n, those of the output "
+              "faster. The distortion falls from 42.88 to 16.25 percent.",
+              "左：0〜1 V、1 kHz の方形波と、角の取れたフィルタの出力の、最後の 2 周期。右：両方の第 1、3、5、7、9 高調波の振幅。"
+              "入力は 1/n で減り、出力はそれより速く減る。ひずみ率は 42.88 % から 16.25 % に下がる。"))
+    p = Plot(s, 74, 58, 334, 256, (8, 10), (-0.05, 1.1), ytitle_dx=44)
+    p.frame([(8 + k / 2, f"{8 + k / 2:g}") for k in range(5)], [(k / 4, f"{k / 4:g}") for k in range(5)], t("time [ms]", "時刻 [ms]"), "[V]")
+    for name, color, _, _ in series:
+        p.curve([(x, y) for x, y in columns(rows, "time", name, 1e3) if x >= 8], color)
+    s.text(74, 24, t("Waveforms (.TRAN)", "波形（.TRAN）"), size=14, weight="bold")
+    s.legend(74, 44, [(name, color, None) for name, color, _, _ in series])
+    q = Plot(s, 500, 58, 334, 256, (-0.4, 10), (0, 0.7), ytitle_dx=44)
+    q.frame([(n, str(n)) for n in (1, 3, 5, 7, 9)], [(k / 5, f"{k / 5:.1f}") for k in range(4)], t("harmonic", "高調波の次数"),
+            t("amplitude [V]", "振幅 [V]"))
+    for k, (name, color, values, _) in enumerate(series):
+        for n, value in values:
+            if n % 2:
+                x, y = q.X(n) + (-13 if k == 0 else 1), q.Y(value)
+                h = q.y + q.h - y
+                rx = min(4, h)
+                s.add(f'<path d="M{x:.2f} {y + h:.2f} v{-(h - rx):.2f} q0 {-rx:.2f} {rx:.2f} {-rx:.2f} h{12 - 2 * rx:.2f} '
+                      f'q{rx:.2f} 0 {rx:.2f} {rx:.2f} v{h - rx:.2f} Z" fill="{color}"/>')
+                if n <= 3:
+                    s.text(x + (12 if k == 0 else 0), y - 6, f"{value:.3f}", size=11.5, anchor="end" if k == 0 else "start")
+    s.text(500, 24, t("Harmonics (.FOUR)", "高調波（.FOUR）"), size=14, weight="bold")
+    s.text(500, 44, "THD: " + ", ".join(f"{name} {thd:.2f} %" for name, _, _, thd in series), size=12.5, fill=MUTED)
+    s.text(74, 372, t("The even harmonics are below 1e-8 V. The THD of .FOUR counts harmonics 2 to 9.",
+                      "偶数次の高調波は 1e-8 V 未満。.FOUR の THD は第 2 から第 9 高調波まで数える。"), size=12.5, fill=MUTED)
+    save(s, out, "square-fourier", ja)
+    if not ja:
+        for name, _, values, thd in series:
+            facts.append(f"square_fourier: {name}: " + ", ".join(f"{n}: {v:.6f}" for n, v in values if n % 2) + f"; THD {thd} %")
+
+
+def rc_noise(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    text = (ROOT / "examples" / "rc_noise.sp").read_text(encoding="utf-8")
+    s = Svg(720, 404, t("Noise of an RC filter for three resistors", "三つの抵抗での RC フィルタの雑音"),
+            t("Output noise density over frequency for 1, 10 and 100 kilohms with 1 pF. A larger resistor has more noise at low "
+              "frequency and a lower cutoff, so that the total over all frequencies is the same, about 64 microvolts.",
+              "1 pF に 1、10、100 kΩ をつないだときの、周波数に対する出力の雑音の密度。抵抗が大きいほど低い周波数の雑音は増えるが、"
+              "遮断周波数は下がるので、全周波数の合計は同じ約 64 µV になる。"))
+    p = Plot(s, 82, 58, 600, 262, (1e4, 1e11), (0.01, 100), xlog=True, ylog=True, ytitle_dx=54)
+    p.frame([(10.0 ** k, name) for k, name in zip(range(4, 12), ("10k", "100k", "1M", "10M", "100M", "1G", "10G", "100G"))],
+            [(10.0 ** k, f"{10.0 ** k:g}") for k in range(-2, 3)], t("frequency [Hz]", "周波数 [Hz]"), "[nV/√Hz]")
+    names = []
+    for value, color in (("1k", C_BE), ("10k", C_TRAP), ("100k", C_TRB)):
+        _, printed = program.plots(text.replace("R1 in out 1k", f"R1 in out {value}"))
+        rows = program.numbers(printed, "Noise Analysis")
+        p.curve([(row[0], row[1] * 1e9) for row in rows if row[1] > 1e-11 and row[0] >= 1e4], color)
+        total = float(printed.split("onoise_total = ")[1].split()[0]) * 1e6
+        names.append((f"{value[:-1]} kΩ: {total:.2f} µV", color, None))
+        if not ja:
+            facts.append(f"rc_noise: R = {value}: {rows[0][1] * 1e9:.5f} nV/sqrt(Hz) at {rows[0][0]:g} Hz, total {total:.4f} uV")
+    s.text(82, 24, t("Output noise of R and 1 pF, with the total over the sweep", "R と 1 pF の出力の雑音と、掃引範囲の合計"), size=14, weight="bold")
+    s.legend(82, 44, names, gap=24)
+    s.text(82, 376, t("The total for an unlimited band is √(kT/C) = 64.37 µV for every R.", "帯域を限らない合計は、R によらず √(kT/C) = 64.37 µV。"),
+           size=12.5, fill=MUTED)
+    s.text(82, 396, t("The sweep of the example ends at 100 GHz.", "例題の掃引は 100 GHz まで。"), size=12.5, fill=MUTED)
+    save(s, out, "rc-noise", ja)
+
+
+def tline_reflection(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    plots, _ = deck(program, "tline_reflection")
+    rows = plots["Transient Analysis"]
+    s = Svg(860, 492, t("Reflections on a mismatched line", "整合していない線路の反射"),
+            t("Top: a source with 25 ohms drives a line of 50 ohms and 10 ns that ends in 150 ohms. Bottom left: the wave "
+              "bounces between the ends; each arrow gives its height, 2/3 V, then 1/3 V, minus 1/9 V and minus 1/18 V. Bottom "
+              "right: the voltages at both ends step every 20 ns and settle at 0.857 V.",
+              "上：25 Ω の電源が、50 Ω、10 ns の線路を通して 150 Ω の負荷を駆動する。左下：波は両端の間を往復する。矢印の値は波の"
+              "高さで、2/3 V、1/3 V、−1/9 V、−1/18 V と続く。右下：両端の電圧は 20 ns ごとに段になって変わり、0.857 V に落ち着く。"))
+    marker(s, "wave", C_BE)
+    marker(s, "back", C_TRAP)
+    y = 52
+    s.line(60, y, 120, y, width=2)
+    s.rect(120, y - 8, 44, 16, fill="#fff", stroke=AXIS, width=2, rx=2)
+    s.text(142, y - 16, "RS  25 Ω", anchor="middle", size=12.5)
+    s.line(164, y, 260, y, width=2)
+    s.rect(260, y - 14, 300, 28, fill=GREY_FILL, stroke=AXIS, width=2, rx=14)
+    s.text(410, y + 5, "T1:  Z0 = 50 Ω,  TD = 10 ns", anchor="middle", size=12.5)
+    s.line(560, y, 680, y, width=2)
+    s.line(680, y, 680, y + 12, width=2)
+    s.rect(672, y + 12, 16, 40, fill="#fff", stroke=AXIS, width=2, rx=2)
+    s.line(680, y + 52, 680, y + 62, width=2)
+    ground(s, 680, y + 62)
+    s.text(698, y + 36, "RL  150 Ω", size=12.5)
+    s.add(f'<circle cx="60" cy="{y + 32}" r="18" fill="#fff" stroke="{AXIS}" stroke-width="2"/>')
+    s.text(60, y + 29, "+", anchor="middle")
+    s.text(60, y + 44, "−", anchor="middle")
+    s.line(60, y, 60, y + 14, width=2)
+    s.line(60, y + 50, 60, y + 62, width=2)
+    ground(s, 60, y + 62)
+    s.text(86, y + 37, t("V1: 0 to 1 V", "V1：0 → 1 V"), size=12.5)
+    for x, name in ((212, "near"), (620, "far")):
+        s.dot(x, y, C_BE, r=5)
+        s.text(x, y - 12, name, anchor="middle", weight="bold", fill=C_BE)
+    # lattice
+    s.text(20, 160, t("The wave between the ends", "両端の間を往復する波"), size=14, weight="bold")
+    left, right, top, per = 74, 300, 200, 2.1
+    for x, name in ((left, "near"), (right, "far")):
+        s.line(x, top, x, top + 100 * per, width=2)
+        s.text(x, top - 8, name, anchor="middle", size=12)
+    for k in range(0, 101, 20):
+        s.line(left - 4, top + k * per, left, top + k * per)
+        s.text(left - 8, top + k * per + 4, str(k), size=12, anchor="end", fill=MUTED)
+    s.text(24, top + 50 * per, t("time [ns]", "時刻 [ns]"), anchor="middle", rot=-90)
+    height = 2 / 3
+    for k, name in enumerate(("2/3 V", "1/3 V", "−1/9 V", "−1/18 V", "1/54 V", "1/108 V")):
+        y0, y1 = top + 10 * k * per, top + 10 * (k + 1) * per
+        forward = k % 2 == 0
+        arrow(s, [(left + 3, y0), (right - 4, y1 - 1)] if forward else [(right - 3, y0), (left + 4, y1 - 1)],
+              color=C_BE if forward else C_TRAP, name="wave" if forward else "back", width=2)
+        s.text((left + right) / 2 + (26 if forward else -26), (y0 + y1) / 2 - 5, name, size=12, anchor="start" if forward else "end")
+        height *= 0.5 if forward else -1 / 3
+    # waveforms
+    p = Plot(s, 470, 200, 360, 210, (0, 100), (0, 1.1), ytitle_dx=44)
+    p.frame([(k, str(k)) for k in range(0, 101, 20)], [(k / 4, f"{k / 4:g}") for k in range(5)], t("time [ns]", "時刻 [ns]"), "[V]")
+    s.line(p.X(0), p.Y(150 / 175), p.X(100), p.Y(150 / 175), stroke=RULE, dash="4 3")
+    p.curve(columns(rows, "time", "v(near)", 1e9), C_TRAP)
+    p.curve(columns(rows, "time", "v(far)", 1e9), C_BE)
+    s.text(420, 160, t("The voltages at the ends (.TRAN)", "両端の電圧（.TRAN）"), size=14, weight="bold")
+    s.legend(470, 184, [("v(near)", C_TRAP, None), ("v(far)", C_BE, None), (t("final 0.857 V", "最終値 0.857 V"), RULE, "4 3")])
+    s.text(20, 480, t("Reflection: (150 − 50)/(150 + 50) = 1/2 at the far end, (25 − 50)/(25 + 50) = −1/3 at the near end.",
+                      "反射係数：far 側は (150 − 50)/(150 + 50) = 1/2、near 側は (25 − 50)/(25 + 50) = −1/3。"), size=12.5, fill=MUTED)
+    save(s, out, "tline-reflection", ja)
+    if not ja:
+        for name, moments in (("v(near)", (5, 25, 45, 65)), ("v(far)", (15, 35, 55, 75))):
+            curve = columns(rows, "time", name, 1e9)
+            facts.append(f"tline_reflection: {name}: " + ", ".join(f"{at(curve, m):.6f} V at {m} ns" for m in moments))
+
+
+def measure_anatomy(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    text = ("delay\nV1 in 0 PULSE(0 1 1m 1n 1n 4m 10m)\nR1 in out 1k\nC1 out 0 1u\n.tran 5u 10m\n"
+            ".measure tran tdelay TRIG v(in) VAL=0.5 RISE=1 TARG v(out) VAL=0.5 RISE=1\n"
+            ".measure tran t90 WHEN v(out)=0.9\n.measure tran vat FIND v(out) AT=6m\n.measure tran vmax MAX v(out)\n"
+            ".measure tran vavg AVG v(out) FROM=0 TO=10m\n.end\n")
+    plots, printed = program.plots(text)
+    value = {name: float(printed.split(f"{name} = ")[1].split()[0]) for name in ("tdelay", "t90", "vat", "vmax", "vavg")}
+    s = Svg(860, 440, t("What .MEASURE reads from a waveform", ".MEASURE が波形から読み取るもの"),
+            t("A pulse and the output of an RC circuit. TRIG and TARG give the time between two crossings, WHEN the time of one "
+              "crossing, FIND with AT the value at a time, MAX the largest value and AVG the mean over the interval.",
+              "パルスと、RC 回路の出力。TRIG と TARG は二つの交差の間の時間、WHEN は一つの交差の時刻、FIND と AT はある時刻の値、"
+              "MAX は最大値、AVG は区間の平均を与える。"))
+    rows = plots["Transient Analysis"]
+    p = Plot(s, 74, 46, 756, 250, (0, 10), (0, 1.12), ytitle_dx=44)
+    p.frame([(k, str(k)) for k in range(11)], [(k / 4, f"{k / 4:g}") for k in range(5)], t("time [ms]", "時刻 [ms]"), "[V]")
+    marker(s, "ink", AXIS)
+    p.curve(columns(rows, "time", "v(in)", 1e3), C_TRAP)
+    p.curve(columns(rows, "time", "v(out)", 1e3), C_BE)
+    s.line(p.X(0), p.Y(value["vavg"]), p.X(10), p.Y(value["vavg"]), stroke=C_TRB, width=2, dash="6 4")
+    trig, targ = 1.0, 1.0 + value["tdelay"] * 1e3
+    for x in (trig, targ):
+        s.dot(p.X(x), p.Y(0.5), AXIS)
+    s.line(p.X(targ), p.Y(0.5), p.X(targ), p.Y(0.2), stroke=RULE, dash="3 3")
+    s.line(p.X(trig), p.Y(0.26), p.X(targ) - 1, p.Y(0.26), width=1.5, extra=' marker-end="url(#ink)"')
+    points = [(targ, 0.5, "1", 12, 5), (value["t90"] * 1e3, 0.9, "2", 10, 16), (6.0, value["vat"], "3", 12, 5),
+              (5.0, value["vmax"], "4", -4, -12)]
+    s.text(p.X(targ) + 8, p.Y(0.26) + 4, "1", size=13, weight="bold")
+    for x, y, number, dx, dy in points[1:]:
+        s.dot(p.X(x), p.Y(y), AXIS)
+        s.text(p.X(x) + dx, p.Y(y) + dy, number, size=13, weight="bold")
+    s.text(p.X(9.7), p.Y(value["vavg"]) - 8, "5", size=13, weight="bold")
+    s.legend(74, 30, [("v(in)", C_TRAP, None), ("v(out)", C_BE, None), (t("average", "平均"), C_TRB, "6 4")])
+    lines = [("1", "tdelay TRIG v(in) VAL=0.5 RISE=1 TARG v(out) VAL=0.5 RISE=1", f"{value['tdelay'] * 1e3:.4f} ms"),
+             ("2", "t90 WHEN v(out)=0.9", f"{value['t90'] * 1e3:.4f} ms"),
+             ("3", "vat FIND v(out) AT=6m", f"{value['vat']:.4f} V"),
+             ("4", "vmax MAX v(out)", f"{value['vmax']:.4f} V"),
+             ("5", "vavg AVG v(out) FROM=0 TO=10m", f"{value['vavg']:.4f} V")]
+    for k, (number, line, result) in enumerate(lines):
+        y = 354 + 19 * k
+        s.text(74, y, number, weight="bold")
+        s.add(f'<text x="96" y="{y}" font-size="12.5" font-family="ui-monospace, Menlo, Consolas, monospace">.measure tran {esc(line)}</text>')
+        s.text(830, y, result, anchor="end", weight="bold")
+    save(s, out, "measure-anatomy", ja)
+    if not ja:
+        facts.append("measure: " + ", ".join(f"{name} = {v:.6g}" for name, v in value.items()) +
+                     f"; exact tdelay {math.log(2):.6f} ms, t90 {1 + math.log(10):.6f} ms, vmax {1 - math.exp(-4):.6f}, "
+                     f"vat {(1 - math.exp(-4)) * math.exp(-1):.6f}, vavg {(4 - (1 - math.exp(-4)) + (1 - math.exp(-4)) * (1 - math.exp(-5))) / 10:.6f}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "figures", help="directory to write to")
@@ -476,13 +891,18 @@ def main() -> int:
     facts = []
     diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, local_ci]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
+    examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
+                                          tline_reflection, measure_anatomy]
     if plots and not args.kirimaspice.exists():
         print(f"guide_figures: {args.kirimaspice} not found; build it, give --kirimaspice, or pass --skip-runs",
               file=sys.stderr)
         return 1
+    program = Program(args.kirimaspice)
     for ja in (False, True):
         for draw in diagrams:
             draw(args.out, ja)
+        for draw in examples:
+            draw(args.out, ja, program, facts)
         if plots:
             from kirimaspice_pyapi import KirimaspiceSession
 
@@ -490,7 +910,7 @@ def main() -> int:
             for draw in plots:
                 draw(args.out, ja, session, facts)
     print("\n".join(facts))
-    print(f"guide_figures: wrote {2 * (len(diagrams) + len(plots))} figures to {args.out}")
+    print(f"guide_figures: wrote {2 * (len(diagrams) + len(plots) + len(examples))} figures to {args.out}")
     return 0
 
 

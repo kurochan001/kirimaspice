@@ -167,6 +167,177 @@ def case_diode_iv(binary: Path, examples: Path, tmp: Path) -> bool:
     return all(results)
 
 
+def table(stdout: str, heading: str) -> list[list[float]]:
+    """The rows of numbers of the table printed under a heading."""
+    rows: list[list[float]] = []
+    for line in stdout.split(f"=== {heading} ===", 1)[1].splitlines():
+        try:
+            row = [float(field) for field in line.split()]
+        except ValueError:
+            row = []
+        if row:
+            rows.append(row)
+        elif rows:
+            break
+    return rows
+
+
+def value_of(stdout: str, name: str) -> float:
+    match = re.search(rf"^{re.escape(name)} = (\S+)", stdout, re.M)
+    if not match:
+        sys.exit(f"'{name}' not printed:\n{stdout}")
+    return float(match.group(1))
+
+
+def case_rlc_step(binary: Path, examples: Path, tmp: Path) -> bool:
+    raw = tmp / "rlc_step.raw"
+    out = run(binary, examples / "rlc_step.sp", "--raw-out", str(raw))
+    r, l, c = 12.6491106, 1e-3, 1e-6
+    a = r / (2 * l)
+    wd = math.sqrt(1 / (l * c) - a * a)
+    results = []
+    # h = 0.5 us, w0 h = 0.0158. The trapezoidal rule shifts the frequency by
+    # (w0 h)^2 / 12 of itself, 2e-5, and its first step is backward Euler, an
+    # error of the order of (w0 h)^2 / 2 = 1.2e-4. Allow 3e-4 at every point.
+    worst = 0.0
+    for row in read_raw(raw, "Transient Analysis"):
+        t = row["time"]
+        exact = 1 - math.exp(-a * t) * (math.cos(wd * t) + a / wd * math.sin(wd * t))
+        worst = max(worst, abs(row["v(out)"] - exact))
+    results.append(check("largest difference from the exact step response", worst, 0.0, 3e-4))
+    results.append(check("vpeak", value_of(out, "vpeak"), 1 + math.exp(-a * math.pi / wd), 3e-4))
+    poles = [(float(m[1]), float(m[2])) for m in
+             re.finditer(r"^\s+\d+\s+(\S+)\s+(\S+)\s+\S+\s+\S+\s*$", out, re.M)]
+    if len(poles) != 2:
+        sys.exit(f"expected two poles:\n{out}")
+    for (real, imag), sign in zip(sorted(poles, key=lambda pole: -pole[1]), (1, -1)):
+        results.append(check("real part of the pole [1/s]", real, -a, 1e-5 * a))
+        results.append(check("imaginary part of the pole [1/s]", imag, sign * wd, 1e-5 * wd))
+    return all(results)
+
+
+def case_rc_step_param(binary: Path, examples: Path, tmp: Path) -> bool:
+    out = run(binary, examples / "rc_step_param.sp")
+    runs = re.split(r"^=== Step CVAL = (\S+) ===$", out, flags=re.M)[1:]
+    steps = [(float(c), value_of(text, "t50")) for c, text in zip(runs[::2], runs[1::2])]
+    results = [check("number of steps", len(steps), 3, 0)]
+    for (c, t50), expected in zip(steps, (0.5e-6, 1e-6, 2e-6)):
+        # A straight line between points 5 us apart: h^2 / (8 RC) = 6e-9 s at most;
+        # the first step, backward Euler, delays the curve by about h^2 / (2 RC) = 2.5e-8 s.
+        results.append(check("C of the step", c, expected, 1e-15))
+        results.append(check(f"t50 for {c:g} F", t50, 1e3 * expected * math.log(2), 5e-8))
+    return all(results)
+
+
+def case_square_fourier(binary: Path, examples: Path, tmp: Path) -> bool:
+    out = run(binary, examples / "square_fourier.sp")
+    results = []
+    for signal, filtered in (("v(in)", False), ("v(out)", True)):
+        text = out.split(f"Signal: {signal}", 1)[1]
+        text = text[:text.index("THD") + 60]
+        rows = {int(m[1]): float(m[2]) for m in re.finditer(r"^\s+(\d+) \S+ (\S+) \S+ \S+ \S+$", text, re.M)}
+        amplitudes = {}
+        for n in range(1, 10):
+            exact = 2 / (math.pi * n) if n % 2 else 0.0
+            if filtered:
+                exact /= math.sqrt(1 + n * n)
+            amplitudes[n] = exact
+            # 1000 points per period: the ninth harmonic has 111, and the step at each edge counts to half a point.
+            results.append(check(f"{signal} harmonic {n}", rows[n], exact, 3e-5))
+        thd = 100 * math.sqrt(sum(amplitudes[n] ** 2 for n in range(2, 10))) / amplitudes[1]
+        got = float(re.search(r"THD\): (\S+)%", text)[1])
+        results.append(check(f"{signal} THD [%]", got, thd, 0.01))
+    return all(results)
+
+
+def case_rc_noise(binary: Path, examples: Path, tmp: Path) -> bool:
+    out = run(binary, examples / "rc_noise.sp")
+    r, c = 1e3, 1e-12
+    density = math.sqrt(4 * BOLTZMANN * KELVIN_27C * r)
+    results = []
+    for frequency, onoise, inoise in table(out, "Noise Analysis"):
+        gain = 1 / math.sqrt(1 + (2 * math.pi * frequency * r * c) ** 2)
+        if frequency in (1e3, 1e6, 1e9):
+            results.append(check(f"onoise at {frequency:g} Hz", onoise, density * gain, 1e-5 * density))
+            results.append(check(f"inoise at {frequency:g} Hz", inoise, density, 1e-5 * density))
+    results.append(check("frequencies checked", len(results), 6, 0))
+    corner = 1 / (2 * math.pi * r * c)
+    total = density * math.sqrt(corner * (math.atan(1e11 / corner) - math.atan(1e3 / corner)))
+    # The sum over 20 points per decade is good to a part in a thousand.
+    results.append(check("onoise_total", value_of(out, "onoise_total"), total, 1e-3 * total))
+    return all(results)
+
+
+def case_tline_reflection(binary: Path, examples: Path, tmp: Path) -> bool:
+    raw = tmp / "tline.raw"
+    run(binary, examples / "tline_reflection.sp", "--raw-out", str(raw))
+    rows = read_raw(raw, "Transient Analysis")
+    source, load = (25 - 50) / (25 + 50), (150 - 50) / (150 + 50)
+    results = []
+    for k in range(5):
+        # The wave that leaves the source for the k-th time, and the sums at the two ends.
+        wave = [2 / 3 * (source * load) ** n for n in range(k + 1)]
+        far = sum(w * (1 + load) for w in wave)
+        near = 2 / 3 + sum(w * load * (1 + source) for w in wave[:-1])
+        for name, value, t in (("v(near)", near, 20e-9 * k + 5e-9), ("v(far)", far, 20e-9 * k + 15e-9)):
+            row = min(rows, key=lambda r: abs(r["time"] - t))
+            results.append(check(f"{name} at {t * 1e9:.0f} ns", row[name], value, 1e-9))
+    return all(results)
+
+
+def case_mos_amplifier(binary: Path, examples: Path, tmp: Path) -> bool:
+    raw = tmp / "amp.raw"
+    out = run(binary, examples / "mos_amplifier.sp", "--raw-out", str(raw), "-o", str(tmp / "amp"))
+    vdd, rd, beta, vov, lam = 1.8, 1e4, 1e-3, 0.3, 0.05
+    i0 = beta / 2 * vov * vov
+    vd = (vdd - rd * i0) / (1 + rd * i0 * lam)
+    gm, gds = beta * vov * (1 + lam * vd), lam * i0
+    rout = 1 / (1 / rd + gds)
+    results = [
+        check("V(d)", printed(out, "V(d)"), vd, 1e-5),
+        check("I(VDD)", printed(out, "I(VDD)"), -i0 * (1 + lam * vd), 1e-10),
+        check("gain of .TF", value_of(out, "Transfer function v(d)/VIN"), -gm * rout, 1e-5 * gm * rout),
+        check("output resistance of .TF", value_of(out, "Output resistance at v(d)"), rout, 1e-5 * rout),
+    ]
+    sweep = read_raw(raw, "DC Sweep")
+    row = min(sweep, key=lambda r: abs(r["vin"] - 1.0) if "vin" in r else abs(r["VIN"] - 1.0))
+    results.append(check("V(d) of the sweep at 1 V", row["v(d)"], vd, 1e-5))
+    with open(tmp / "amp_ac.csv", newline="") as handle:
+        rows = list(csv.DictReader(line for line in handle if not line.startswith("#")))
+    for r in rows[::10]:
+        h = -gm * rout / (1 + 2j * math.pi * float(r["frequency"]) * rout * 1e-12)
+        results.append(check(f"|V(d)| at {float(r['frequency']):g} Hz [dB]", float(r["v(d)_mag_dB"]),
+                             20 * math.log10(abs(h)), 1e-4))
+    return all(results)
+
+
+def case_cmos_inverter(binary: Path, examples: Path, tmp: Path) -> bool:
+    raw = tmp / "inverter.raw"
+    out = run(binary, examples / "cmos_inverter.sp", "--raw-out", str(raw))
+    beta, vt, lam, vdd = 2e-4, 0.5, 0.05, 1.8
+
+    def current(vgs: float, vds: float) -> float:
+        vov = vgs - vt
+        if vov <= 0:
+            return 0.0
+        body = vov * vds - vds * vds / 2 if vds < vov else vov * vov / 2
+        return beta * body * (1 + lam * vds)
+
+    results = [check("vm", value_of(out, "vm"), vdd / 2, 1e-6)]
+    # The two transistors mirror each other, so the two delays are the same.
+    results.append(check("tplh - tphl [s]", value_of(out, "tplh"), value_of(out, "tphl"), 1e-14))
+    for row in read_raw(raw, "DC Sweep")[::15]:
+        vin = row.get("vin", row.get("VIN"))
+        low, high = 0.0, vdd
+        for _ in range(100):  # the pull-down current rises with the output, the pull-up current falls
+            mid = (low + high) / 2
+            low, high = (mid, high) if current(vin, mid) < current(vdd - vin, vdd - mid) else (low, mid)
+        # Between the thresholds; outside them only GMIN and the off transistor set the last nanovolts.
+        results.append(check(f"V(out) at {vin:.2f} V", row["v(out)"], (low + high) / 2 if vt < vin < vdd - vt else
+                             (vdd if vin <= vt else 0.0), 1e-5))
+    return all(results)
+
+
 CASES = {
     "divider": case_divider,
     "params_subckt": case_params_subckt,
@@ -174,6 +345,13 @@ CASES = {
     "rc_discharge": case_rc_discharge,
     "rc_lowpass_ac": case_rc_lowpass_ac,
     "diode_iv": case_diode_iv,
+    "rlc_step": case_rlc_step,
+    "rc_step_param": case_rc_step_param,
+    "square_fourier": case_square_fourier,
+    "rc_noise": case_rc_noise,
+    "tline_reflection": case_tline_reflection,
+    "mos_amplifier": case_mos_amplifier,
+    "cmos_inverter": case_cmos_inverter,
 }
 
 
