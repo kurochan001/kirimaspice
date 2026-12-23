@@ -150,7 +150,7 @@ TEST(MOSFET_N_Transient, DCOperatingPointStability) {
 
     // Verify drain voltage is in reasonable range
     NodeId drain_node = circuit.get_node_id("n_drain");
-    size_t drain_idx = static_cast<size_t>(drain_node);
+    size_t drain_idx = static_cast<size_t>(drain_node) - 1;
     Real v_drain = result.timepoints.back().node_voltages[drain_idx];
 
     EXPECT_GT(v_drain, 1.0);  // Should be between GND and VDD
@@ -395,7 +395,7 @@ TEST(MOSFET_P_Transient, DCOperatingPointStability) {
     ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
 
     NodeId drain_node = circuit.get_node_id("n_drain");
-    size_t drain_idx = static_cast<size_t>(drain_node);
+    size_t drain_idx = static_cast<size_t>(drain_node) - 1;
     Real v_drain = result.timepoints.back().node_voltages[drain_idx];
 
     EXPECT_GT(v_drain, 1.0);
