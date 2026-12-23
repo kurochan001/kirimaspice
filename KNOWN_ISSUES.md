@@ -70,13 +70,9 @@ The known-failure list is empty.
   skipped (the twenty comparison tests, which looked for their data in the
   wrong directory then, `TemperatureSweepValidation` and
   `VdsatBranchSelection`), 7 failed and 1 was disabled.
-- **About 34 tests of the time step and the LTE check circuits that do
-  not move.** Those of `test_predictor_corrector_lte`,
-  `test_trapezoidal_variable_step`, `test_multistage_rc`,
-  `test_lte_tolerance` and `test_initial_timestep_control` start from the
-  operating point of a DC source without `UIC`, so their circuits stay at
-  rest and the checks hold whatever the LTE code does (read in the tests
-  at `63ce9a6`).
+- **`LTEToleranceTest.CHGTOL_TighterRequiresMoreSteps` compares two circuits
+  at rest,** so it does not test `CHGTOL`, which has almost no effect today
+  ([analyses](#analyses)). It waits for a decision on what `CHGTOL` should do.
 - **Some tests check little.** `MinimalBJTPhase` checks the sign of an
   amplifier's gain and that it is above 0.1; `BJTWithRbPhase` allows 0.1 V
   for an output of 0.47 V. The tests of the simplified BSIM3 mostly compare
@@ -276,6 +272,18 @@ document also lists differences not decided there.
 Measured with the program built from commit `91af284`, unless an entry
 says otherwise.
 
+- **`CHGTOL` has almost no effect on adaptive steps.** The charge estimate of
+  a device is a difference of charges over the charge itself plus `CHGTOL`,
+  without `LTE_RELTOL`. It cannot exceed 2, and passes with the default
+  `TRTOL=7`. An RC charge takes the same 90 points for every `CHGTOL` from
+  1e-20 to 1e-9 C (measured 2026-12-24).
+- **The automatic order can stay at backward Euler on an oscillation.** On
+  adaptive steps without a `METHOD`, the order rises when the estimate is
+  below 0.2, while the steps of order 1 settle near 0.8. An LC circuit (1 mH,
+  1 µF, a step of 10 V, `.TRAN 1u 2m 0 2m UIC`) is up to 0.44 V off with
+  `ADAPTIVE_STEP=1`, and 0.19 V with `METHOD=TRAP`; the library, starting
+  from its default first step of 1 ns, is up to 1.1 V off. Name
+  `METHOD=TRAP` for oscillators (measured 2026-12-24).
 - **A transient takes longer than in ngspice-47.** A ladder of 200
   sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001
   points, took 2.1 s; ngspice-47 with `tmax` 1 ns, 10 024 points, took

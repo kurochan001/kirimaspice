@@ -104,8 +104,15 @@ Small items with a direct effect on netlists written for ngspice.
 - [x] **Adaptive steps in the CLI, as an option** (L), as a person
   decided on 2026-12-06: `.OPTIONS ADAPTIVE_STEP=1` selects the library's
   adaptive path (`TransientSolver::run_adaptive_timestepping`), on which
-  `TRTOL`, `CHGTOL`, the `LTE_*` options, `ERROR_EST` and `MAXORD` act;
-  the transient session refuses it. Fixed steps stay the default.
+  `TRTOL`, the `LTE_*` options, `ERROR_EST` and `MAXORD` act; the
+  transient session refuses it. Fixed steps stay the default.
+- [ ] **The automatic order on an oscillation** (M). Once the order falls to
+  backward Euler it rarely rises again, which damps an LC oscillation.
+  Decide the rule, for example the order that allows the longest step
+  ([analyses](KNOWN_ISSUES.md#analyses)).
+- [ ] **What `CHGTOL` does** (S). The charge estimate leaves out
+  `LTE_RELTOL`, so `CHGTOL` has almost no effect. Decide the rule against the
+  ngspice manual ([analyses](KNOWN_ISSUES.md#analyses)).
 - [ ] **The default time step, against ngspice-47** (M). Compare the
   fixed and the adaptive steps with ngspice-47 on the examples (points,
   run time, waveform), then decide which is the default.
@@ -131,9 +138,11 @@ Small items with a direct effect on netlists written for ngspice.
 Changes to existing tests need a person's approval, each in its own
 commit.
 
-- [ ] **The time-step and LTE tests whose circuits do not move** (M):
-  about 34 tests start at rest, so they check nothing of the LTE code
-  ([tests](KNOWN_ISSUES.md#tests)).
+- [x] **The time-step and LTE tests whose circuits do not move** (M): 33
+  tests now start with their source switched on, use the method they name,
+  and compare the waveform, the formula of the method and the error of every
+  step with exact solutions. The test of `CHGTOL` waits for the decision on
+  it in section 2.
 - [x] **Tests that cannot fail or check little** (M): 44 tests now compare
   with ngspice-47, an exact solution or the equations of the model: BSIM4,
   bipolar transistors, VDMOS, MESFETs, transmission lines, a transformer,
