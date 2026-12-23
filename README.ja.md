@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-[文書の案内](docs/README.ja.md) · [ユーザーマニュアル](docs/USER_MANUAL.ja.md) · [リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md) · [回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md) · [例題](examples/README.ja.md) · [用語集](docs/GLOSSARY.ja.md) · [FAQ](docs/FAQ.ja.md) · [既知の問題](KNOWN_ISSUES.ja.md) · [貢献の仕方](CONTRIBUTING.ja.md) · [第三者の著作物に関する表示](THIRD_PARTY_NOTICES.ja.md)
+[文書の案内](docs/README.ja.md) · [ユーザーマニュアル](docs/USER_MANUAL.ja.md) · [リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md) · [回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md) · [例題](examples/README.ja.md) · [素子モデル](docs/DEVICE_MODELS.ja.md) · [用語集](docs/GLOSSARY.ja.md) · [FAQ](docs/FAQ.ja.md) · [既知の問題](KNOWN_ISSUES.ja.md) · [貢献の仕方](CONTRIBUTING.ja.md) · [第三者の著作物に関する表示](THIRD_PARTY_NOTICES.ja.md)
 
 [![CI](https://github.com/kurochan001/kirimaspice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kurochan001/kirimaspice/actions/workflows/ci.yml?query=branch%3Amain)
 [![Nightly](https://github.com/kurochan001/kirimaspice/actions/workflows/nightly.yml/badge.svg?branch=main)](https://github.com/kurochan001/kirimaspice/actions/workflows/nightly.yml?query=branch%3Amain)
@@ -30,6 +30,8 @@ kirimaspice は、開発初期のオープンソースの SPICE 回路シミュ�
 | --- | --- |
 | ビルドして最初の回路を動かす | [ビルド](#ビルド)、[実行](#実行) |
 | 使いたい素子と解析があるか確かめる | [扱えるもの](#扱えるもの) |
+| 答えの分かっている小さな回路で学ぶ | [例題](examples/README.ja.md) |
+| トランジスタのモデルを選び、パラメーターの効き方を見る | [図で見る素子モデル](docs/DEVICE_MODELS.ja.md) |
 | ほかのシミュレータと比べて選ぶ | [ほかの SPICE シミュレータとの比較](#ほかの-spice-シミュレータとの比較) |
 | ngspice のネットリストを持ってくる | [ngspice からの移行](docs/PORTING.ja.md) |
 | 実行で困ったことを解決する | [FAQ](docs/FAQ.ja.md)、[困ったとき](docs/USER_MANUAL.ja.md#困ったとき) |
@@ -41,14 +43,14 @@ kirimaspice は、開発初期のオープンソースの SPICE 回路シミュ�
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-20 にレベル 1 MOS のバルクダイオード導通を追加した macOS ビルドで、CTest 全 1,826 件に合格しました。v0.0.1 の CI はこの変更を含みます。ほかの Ubuntu の結果は、変更を加える前の公開コミット `012036c` のものです。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/50540500970) では ngspice を実行して比較しました。[通常 CI](https://github.com/kurochan001/kirimaspice/actions/runs/50290114214) では履歴検査に合格し、各コンパイラのジョブでこの比較を 1 件スキップしました。
+2026-12-23 に、コミット `c8575ad` が、ngspice 47 を入れた macOS で CTest 全 1,935 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51265111768) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51192897513) は ngspice を入れて、このテストも実行します。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| Ubuntu 24.04、GCC・Clang の各ジョブ（[`c8575ad`](https://github.com/kurochan001/kirimaspice/actions/runs/51265111768)） | 1,935 | 1,934 | 0 | 1 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（`c8575ad`、ローカル） | 1,935 | 1,935 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC、ngspice あり（[`a4196cf`、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51192897513)） | 1,899 | 1,899 | 0 | 0 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.1](https://github.com/kurochan001/kirimaspice/actions/runs/50571909847)） | 1,826 | 1,825 | 0 | 1 | 0 |
-| macOS 27.2.1 arm64、GCC 16.2.0、ngspice 47（`012036c` に MOS1 の変更を追加） | 1,826 | 1,826 | 0 | 0 | 0 |
-| Ubuntu 24.04、GCC、ngspice 42（`012036c`） | 1,826 | 1,826 | 0 | 0 | 0 |
-| Ubuntu 24.04、GCC・Clang の各ジョブ（`012036c`） | 1,826 | 1,825 | 0 | 1 | 0 |
 | Debian 13、GCC 14.2、ngspice 44.2（`13e1dbe`、ローカル） | 1,809 | 1,809 | 0 | 0 | 0 |
 
 ダイオードと BJT のテスト 6 件は、プロジェクトのモデルカードを使います。BSIM4 の 3 段インバータのテストは、
@@ -83,6 +85,7 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 `M` では、`.model` の `LEVEL` でモデルを選びます。1（既定）、3、8 または 49（BSIM3）、
 14 または 54（BSIM4）、10（SiC MOSFET）、11（GaN HEMT）、12（FinFET）、20（VDMOS）、21（IGBT）です。
 どこまで実装されているかはモデルごとに違い、それぞれにテストがあります。
+[図で見る素子モデル](docs/DEVICE_MODELS.ja.md)で、曲線を比べて選べます。
 
 CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解析を実行します。解析の行が
 1 つもなければ動作点を求めます。`.OP` と `.DC` を併記すると両方を実行します。
@@ -125,7 +128,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX ワークステーション | 未確認 |
 | 使い方 | コマンドライン（バッチ）。過渡解析のセッションを動かす C と C++ の API。Python のツール | コマンドライン（対話とバッチ）。共有ライブラリ | コマンドライン。C と Python のインターフェース | 回路図エディタと波形ビューア | 回路図エディタと波形ビューア | コマンドラインと X Window のプロット | テキストのネットリストを読み、ラインプリンタ用のリストを出力 |
 | デジタル・アナログ混在 | kirimasim と、C API と VPI プラグインでつなぐ | XSPICE のデジタルモデル。`d_cosim` で Verilog や VHDL | Python か VPI で連携 | 理想論理ゲート（`A` デバイス） | Verilog と C++ のブロック | 未確認 | 未確認 |
-| テスト | Ubuntu の `012036c` で ngspice を入れて CTest 全 1,826 件に合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
+| テスト | Ubuntu の `a4196cf` で ngspice を入れて CTest 全 1,899 件に合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
 | ソースからのビルド | CMake と Ninja | `configure` と `make` | CMake（Autotools は 7.10 で非推奨） | ソースなし（インストーラ） | ソースなし（インストーラ） | 未確認 | 未確認 |
 | 主な用途 | kirimasim とのデジタル・アナログ混在。ソルバーを順に追う文書 | 汎用。KiCad や Qucs-S の裏で動く | 並列計算機（MPI）での大規模な回路 | Analog Devices のモデルを使うアナログ回路 | 電源回路とアナログ回路 | ngspice の土台 | SPICE を広く使われるものにした版 |
 
@@ -285,6 +288,8 @@ build/kirimaspice examples/test_simple_divider.sp
 [文書の案内](docs/README.ja.md)で、したいことから文書を選べます。
 
 - [ユーザーマニュアル](docs/USER_MANUAL.ja.md)：ビルド、ネットリストの書き方、実行、結果の読み方、Python のツール
+- [例題](examples/README.ja.md)：解析解と図のある 13 の小さなネットリスト
+- [図で見る素子モデル](docs/DEVICE_MODELS.ja.md)：どのモデルを選ぶか、曲線のどの部分がどのパラメーターで決まるか
 - [リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md)：オプション、素子、ディレクティブ、出力形式、C のインターフェース
 - [回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md)：MNA、スタンプ、ニュートン法、時間積分、誤差推定を RC 回路で追う
 - [例題](examples/README.ja.md)：解析解のある小さなネットリスト。CTest が確かめる

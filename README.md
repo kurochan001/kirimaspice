@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md)
 
-[Documentation guide](docs/README.md) · [User manual](docs/USER_MANUAL.md) · [Reference manual](docs/REFERENCE_MANUAL.md) · [How the circuit solver works](docs/SOLVER_ALGORITHMS.md) · [Examples](examples/README.md) · [Glossary](docs/GLOSSARY.md) · [FAQ](docs/FAQ.md) · [Known issues](KNOWN_ISSUES.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Documentation guide](docs/README.md) · [User manual](docs/USER_MANUAL.md) · [Reference manual](docs/REFERENCE_MANUAL.md) · [How the circuit solver works](docs/SOLVER_ALGORITHMS.md) · [Examples](examples/README.md) · [Device models](docs/DEVICE_MODELS.md) · [Glossary](docs/GLOSSARY.md) · [FAQ](docs/FAQ.md) · [Known issues](KNOWN_ISSUES.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 [![CI](https://github.com/kurochan001/kirimaspice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kurochan001/kirimaspice/actions/workflows/ci.yml?query=branch%3Amain)
 [![Nightly](https://github.com/kurochan001/kirimaspice/actions/workflows/nightly.yml/badge.svg?branch=main)](https://github.com/kurochan001/kirimaspice/actions/workflows/nightly.yml?query=branch%3Amain)
@@ -34,6 +34,8 @@ point at a time.
 | --- | --- |
 | build it and run a first circuit | [Building](#building), [Running](#running) |
 | check that your elements and analyses are there | [What it handles](#what-it-handles) |
+| learn from small circuits with known answers | [Examples](examples/README.md) |
+| choose a transistor model and see what its parameters do | [Device models in pictures](docs/DEVICE_MODELS.md) |
 | choose between it and another simulator | [Compared with other SPICE simulators](#compared-with-other-spice-simulators) |
 | bring a netlist from ngspice | [Moving from ngspice](docs/PORTING.md) |
 | solve a problem with a run | [FAQ](docs/FAQ.md), [Troubleshoot](docs/USER_MANUAL.md#troubleshoot) |
@@ -45,14 +47,14 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-20 the macOS build with the level-1 MOS bulk diode changes passed all 1,826 CTest tests. The CI of v0.0.1 includes them; the other Ubuntu runs below tested the published commit `012036c`, before those changes. The [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/50540500970) ran the live ngspice comparison. The [regular CI](https://github.com/kurochan001/kirimaspice/actions/runs/50290114214) passed the history check and skipped that comparison in each compiler job.
+On 2026-12-23 commit `c8575ad` passed all of its 1,935 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51265111768) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/51192897513) installs ngspice and runs that test too.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| Ubuntu 24.04, GCC or Clang, per job ([`c8575ad`](https://github.com/kurochan001/kirimaspice/actions/runs/51265111768)) | 1,935 | 1,934 | 0 | 1 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`c8575ad`, local) | 1,935 | 1,935 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC, ngspice installed ([`a4196cf`, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51192897513)) | 1,899 | 1,899 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.1](https://github.com/kurochan001/kirimaspice/actions/runs/50571909847)) | 1,826 | 1,825 | 0 | 1 | 0 |
-| macOS 27.2.1 arm64, GCC 16.2.0, ngspice 47 (`012036c` plus MOS1 changes) | 1,826 | 1,826 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC, ngspice 42 (`012036c`) | 1,826 | 1,826 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC or Clang, per job (`012036c`) | 1,826 | 1,825 | 0 | 1 | 0 |
 | Debian 13, GCC 14.2, ngspice 44.2 (`13e1dbe`, local) | 1,809 | 1,809 | 0 | 0 | 0 |
 
 The six diode and BJT tests run with the project's own model cards. The
@@ -91,6 +93,7 @@ For `M`, the `LEVEL` of the `.model` selects the model: 1 (default), 3,
 8 or 49 (BSIM3), 14 or 54 (BSIM4), 10 (SiC MOSFET), 11 (GaN
 HEMT), 12 (FinFET), 20 (VDMOS) and 21 (IGBT). How complete each model is
 varies; each has its own tests.
+[Device models in pictures](docs/DEVICE_MODELS.md) compares their curves and helps to choose one.
 
 The CLI runs operating-point, DC sweep (including nested sweeps), transient
 and AC analyses. It runs the operating point when the netlist has no
@@ -139,7 +142,7 @@ does not run.
 | Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX workstations | Not confirmed |
 | Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
 | Mixed-signal | With kirimasim, through the C API and a VPI plugin | XSPICE digital models; Verilog or VHDL through `d_cosim` | Coupling through Python or VPI | Ideal logic gates (`A` devices) | Verilog and C++ blocks | Not confirmed | Not confirmed |
-| Tests | 1,826 CTest tests passed with ngspice on Ubuntu at `012036c` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
+| Tests | 1,899 CTest tests passed with ngspice on Ubuntu at `a4196cf` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
 | Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
 | Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
 
@@ -305,6 +308,8 @@ The [documentation guide](docs/README.md) helps choose a document by what
 you want to do.
 
 - [User Manual](docs/USER_MANUAL.md): building, writing a netlist, running and reading the results, the Python tools
+- [Examples](examples/README.md): 13 small netlists with their analytic solutions and figures
+- [Device models in pictures](docs/DEVICE_MODELS.md): which model to choose and which parameter shapes which part of its curve
 - [Reference Manual](docs/REFERENCE_MANUAL.md): options, elements, directives, output formats and the C interface
 - [How the circuit solver works](docs/SOLVER_ALGORITHMS.md): MNA, device stamps, Newton iteration, integration and error estimation, followed in an RC circuit
 - [Examples](examples/README.md): small netlists with analytic solutions, checked by CTest

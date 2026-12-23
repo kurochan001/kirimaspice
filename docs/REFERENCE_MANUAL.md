@@ -201,6 +201,13 @@ not case-sensitive. Blanks may stand on either side of the `=`, on any line
 and an element name, `X` instances included, is used once: `R1` and `r1`
 are the same element, and a second is an error.
 
+The numbers in the figure are the order of the nodes on the line, and each
+arrow is the positive direction of the current that `I(<name>)` reads in a
+`B` source. [Device models in pictures](DEVICE_MODELS.md) shows what the
+semiconductor devices do.
+
+![Fifteen symbols with numbered terminals in the order of the netlist line and an arrow for the positive current: R, C, L, V, I, E, D, NPN, PNP, JFET and MESFET, NMOS, PMOS, SCR, TRIAC and T.](figures/device-symbols.svg)
+
 | Element | Syntax | Notes |
 | --- | --- | --- |
 | Resistor | `R<name> <n+> <n-> <value> [TC1=<v>] [TC2=<v>]` | R(T) = R (1 + TC1 (T − TNOM) + TC2 (T − TNOM)²), TNOM from `.OPTIONS TNOM` (default 27 °C); other tokens are named in a warning and not used |
@@ -496,7 +503,7 @@ parameters of the card and then of the element line by name.
 
 Every device takes part in the operating point, the DC sweep, the transient
 and AC. The table shows what it contributes beyond its DC current. "—"
-means nothing. It was made on 2026-12-20 with v0.0.1, by running each
+means nothing. [Device models in pictures](DEVICE_MODELS.md) shows the curves. It was made on 2026-12-20 with v0.0.1, by running each
 device in a small circuit and reading its class.
 
 | Device | Charge or capacitance | Noise | Follows temperature | Parameters in `.SENS` | `.PZ` |
@@ -535,7 +542,8 @@ and how far each model can be trusted in
 A high voltage between drain and gate makes a current tunnel from the drain
 to the bulk (GIDL), also when the transistor is off, and in the same way from
 the source (GISL). It flows when the card gives `AGIDL` or `AGISL`, which are
-0 by default, and enters in every analysis.
+0 by default, and enters in every analysis. The fourth panel of
+[this figure](DEVICE_MODELS.md#mosfet-four-effects-of-bsim4) shows it.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
@@ -557,7 +565,8 @@ the gate (cm<sup>−3</sup>; a value above 1e23 is read as m<sup>−3</sup>). Th
 channel current, the charges and the gate-induced leakage then follow from
 the gate voltage that is left. As in the BSIM4 code, there is no depletion
 without `NGATE` (default 0), and none for a doping of 1e18 cm<sup>−3</sup>
-or less.
+or less. The third panel of
+[this figure](DEVICE_MODELS.md#mosfet-four-effects-of-bsim4) shows two dopings.
 
 ### BSIM4 capacitances (`LEVEL=14` or `54`)
 
@@ -567,6 +576,8 @@ respect to the terminal voltages. `XPART` selects the drain/source charge
 split in saturation. It is 40/60 for `0 <= XPART < 0.5` (default 0), 50/50 at
 0.5 and 0/100 above 0.5. A negative value disables intrinsic charge.
 `CAPMOD=0` and `1` also compute terminal charges using their respective models.
+[A figure](DEVICE_MODELS.md#mosfet-gate-capacitances) compares `CAPMOD=2`
+with Meyer's capacitances of level 1.
 
 `CF` adds outer fringing capacitance at both gate edges. The model
 derives it from `TOXE` and `EPSROX` when omitted. Set `CF=0` to disable

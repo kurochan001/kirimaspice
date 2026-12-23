@@ -103,6 +103,13 @@
   such as the output of a CMOS inverter without a load. When a transient
   stops at the iteration limit, the message now names the node that did not
   settle and those without capacitance.
+- New guide [Device models in pictures](docs/DEVICE_MODELS.md): which model to
+  choose, which parameter shapes which part of a curve, and the difference
+  from ngspice-47 for each card shown.
+- Seven new [examples](examples/README.md), each with an analytic solution, a
+  figure and a test: an RLC step, a parameter step, the harmonics of a square
+  wave, the noise of a filter, reflections on a line, an amplifier and a CMOS
+  inverter.
 
 ## v0.0.1 — 2026-12-20
 

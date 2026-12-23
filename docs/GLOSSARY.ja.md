@@ -40,10 +40,21 @@
 | <a id="branch-current"></a>枝電流 | 電圧源、`E`、`H`、電圧の形の `B` 電源の電流で、それ自身を未知数として解く。`+` 端子から電源の中を通る向きを正とするので、電流を供給している電源の電流は負になる |
 | レベル 1 の MOSFET | SPICE の 2 乗則の MOSFET のモデル（Shichman–Hodges）。パラメーターは `KP`、`W`、`L`、`VTO`、`GAMMA`（基板効果）、`PHI`、`LAMBDA`（チャネル長変調）、`TOX` と `U0`（カードに `KP` がないとき `KP` を決める）とノイズのパラメーターで、既定値は ngspice-47 と同じ |
 | BSIM3、BSIM4 | Berkeley の短チャネル MOSFET のモデル。BSIM4 のコードは BSIM4 4.8.3 に基づき、その ECL-2.0 の表示を残している（[THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.ja.md)） |
+| <a id="threshold"></a>しきい値電圧 | MOSFET が十分に導通し始めるゲート電圧。カードの `VTO` か `VTH0` で決まり、基板効果、ドレイン電圧、寸法、温度で変わる |
+| <a id="subthreshold-swing"></a>サブスレッショルドの傾き | しきい値より下で、MOSFET の電流が 10 倍変わるのに必要なゲート電圧（mV）。27 °C では 60 mV 以上。レベル 1 にはこの電流がない（[図](DEVICE_MODELS.ja.md#mosfetどのレベルを使うか)） |
+| <a id="velocity-saturation"></a>速度飽和 | 短いチャネルで、電界を強めてもキャリアがそれ以上速くならないこと。電流は二乗則より早く、低い値で飽和する。レベル 3 では `VMAX`、BSIM4 では `VSAT` |
+| <a id="body-effect"></a>基板効果 | バルクの電圧がソースより低いと、NMOS のしきい値が上がること。レベル 1 と 3 では `GAMMA`、BSIM4 では `K1` と `K2` |
+| <a id="dibl"></a>DIBL | ドレインによるしきい値の低下。短いチャネルでは、ドレイン電圧が高いとしきい値が下がる。レベル 3 では `ETA`、BSIM4 では `ETA0`、`ETAB`、`DSUB` |
+| <a id="gidl"></a>GIDL、GISL | ゲートの電圧が低いときに、ドレイン（GIDL）やソース（GISL）からバルクへ流れるゲート誘起リーク電流。`AGIDL`、`AGISL`（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#bsim4-のゲート誘起リーク電流level14-または-54)） |
+| <a id="poly-depletion"></a>ポリシリコンゲートの空乏化 | ポリシリコンのゲートの、酸化膜に接する層からキャリアがなくなり、ゲート電圧の一部を受け持つこと。`NGATE`（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#bsim4-のポリシリコンゲートの空乏化level14-または-54)） |
+| <a id="meyer"></a>Meyer の容量 | MOSFET のレベル 1 と 3 のゲート容量。ゲートからソース、ドレイン、バルクへの三つのキャパシタで、動作領域によって変わる（[図](DEVICE_MODELS.ja.md#mosfetゲート容量)） |
+| <a id="gummel-plot"></a>ガンメルプロット | ベース電圧に対するコレクタ電流とベース電流を対数の目盛りで描いた図。2 本の線の間隔が電流増幅率（[図](DEVICE_MODELS.ja.md#バイポーラトランジスタ)） |
+| <a id="tail-current"></a>電流の裾 | IGBT のゲートを下げたあとも流れ続けるコレクタ電流。たまったキャリアが寿命 `TAU` で抜けるまで続く |
 | <a id="jfet"></a>JFET | `NJF` か `PJF` のカードを持つ `J` 素子。ngspice のレベル 1 の接合型電界効果トランジスタ（Shichman–Hodges） |
 | <a id="mesfet"></a>MESFET | `NMF` か `PMF` のカードを持つ `Z` 素子。既定の `LEVEL=1` は ngspice と同じく Statz のモデルで、ほかのレベルはエラー |
 | <a id="mutual-inductance"></a>相互インダクタンス | 2 つのインダクタを係数 k で結合する `K` 素子。M = k·√(L1·L2) |
 | <a id="lossless-line"></a>無損失線路 | 特性インピーダンス `Z0` と遅延 `TD` を持つ伝送線路の `T` 素子。特性曲線法で計算する |
+| <a id="reflection"></a>反射 | 線路の端で、波の一部が戻ること。割合は (R − Z0)/(R + Z0) で、R = Z0 で終端すると起きない（[例題](../examples/README.ja.md#線路の反射)） |
 | 有損失線路 | 単位長さあたりの抵抗、インダクタンス、キャパシタンス、コンダクタンスを持つ伝送線路の `O` 素子 |
 
 ## 解析
@@ -57,6 +68,8 @@
 | <a id="transfer-function"></a>伝達関数 | 動作点での、電源から出力への小信号の直流の利得と、入力と出力の抵抗（`.TF`） |
 | <a id="sensitivity"></a>感度解析 | 動作点での、素子の値、モデルのパラメーター、電源の値のそれぞれの単位あたりの変化に対する DC の出力の変化と、それを正規化したもの（`.SENS`） |
 | <a id="noise-analysis"></a>雑音解析 | 動作点でのデバイスの雑音源から求める、周波数ごとの出力の雑音と入力換算の雑音（`.NOISE`） |
+| <a id="thermal-noise"></a>熱雑音 | 抵抗やチャネルに必ずある、どの周波数でも同じ大きさの雑音。抵抗では √(4kTR)（[例題](../examples/README.ja.md#フィルタの熱雑音)） |
+| <a id="flicker-noise"></a>フリッカー雑音 | 電力が 1/f で減る雑音。`KF` と `AF` で決まる。熱雑音と等しくなる周波数より下で支配的になる（[図](DEVICE_MODELS.ja.md#mosfet雑音)） |
 | <a id="measure"></a>測定 | 過渡解析、DC スイープ、AC 解析の結果から取り出す、遅延、交点、最大値・最小値、平均などの値（`.MEASURE`）。解析の後に表示する |
 | 温度スイープ | `.TEMP` に並べた各温度での、すべての解析。値が 1 つなら `.OPTIONS TEMP` と同じ（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#ディレクティブ)） |
 | <a id="parameter-step"></a>パラメーターのステップ | パラメーターの値ごとに 1 回ずつ、ネットリストをその値で読み直して行う、すべての解析（`.STEP PARAM`） |

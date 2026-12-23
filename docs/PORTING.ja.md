@@ -18,7 +18,7 @@ kirimaspice で動かすためのものです。同じ点、コマンドの対�
 
 ## 同じ点
 
-SPICE の方言が分かれるところでは、kirimaspice は 6 つの規則で ngspice に従います。どれも ngspice-47 で
+SPICE の方言が分かれるところでは、kirimaspice は 7 つの規則で ngspice に従います。どれも ngspice-47 で
 確かめました（[NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md)）。
 
 1. 倍率は ngspice と同じで、大文字と小文字を問いません。`M` はミリ、`MEG` はメガ、`MIL` は 25.4×10⁻⁶、
@@ -30,6 +30,8 @@ SPICE の方言が分かれるところでは、kirimaspice は 6 つの規則�
 5. `gnd` は、大文字と小文字を問わずグラウンドです。
 6. `A` 素子の `adc_bridge` と `dac_bridge` のモデルは、ngspice のパラメータ名と既定値を使います。動くのは
    混在シミュレーションのセッションの中だけです。
+7. `;` と、空白のあとの `$` と `//` は、行の終わりのコメントを始めます。空白のない書き方には、ngspice と違うものが
+   あります（[規則 7 の表](spec/NETLIST_CONVENTIONS.ja.md#7-行末コメント)）。
 
 モデルとサブ回路の名前は大文字と小文字を区別せず、`.MODEL` は、それを使うダイオード、バイポーラ
 トランジスタ、MOSFET、MESFET、JFET の後に書いてもかまいません。
@@ -177,7 +179,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)）。ネットリストのそれぞれのカードが、その番号で
   同じデバイスを指しているかを確かめてください。`LEVEL=10` は別のデバイスです（[対応の一覧](#対応の一覧)）。ほかの
   `LEVEL` は、ngspice と同じくエラーで、ngspice の MOS9 である `LEVEL=9` もエラーです
-  （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル)）。
+  （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル)）。電流がどのくらい一致するかは、
+  [図で見る素子モデル](DEVICE_MODELS.ja.md#ngspice-47-との比較)の表にあります。
 - [ ] **素子の文字とモデルの型。** 素子は `A B C D E F G H I J K L M O Q R S T V X Y Z` です。ngspice の
   `W`、`U`、`P`、`N` のようなほかの文字はエラーです。`S` は SCR、`Y` は TRIAC で、パラメータは素子の行に
   書きます。`O` は `R`、`L`、`C`、`G`、`TD` をその行で取ります。`.MODEL` の型は `D`、`NPN`、`PNP`、

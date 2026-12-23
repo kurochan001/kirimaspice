@@ -225,6 +225,22 @@ for temperature runs and harmonics follow below.
 | A waveform over time | transient: `.TRAN` |
 | Small-signal magnitude and phase over frequency | AC: `.AC` |
 
+The figure asks one amplifier these four questions
+([the example](../examples/README.md#one-amplifier-five-analyses)).
+
+![Four panels for one common-source amplifier: the circuit with its bias point, the transfer curve with the slope at that point, the sine at gate and drain over time, and the gain over frequency.](figures/four-analyses.svg)
+
+More questions have an analysis of their own, each with an example to run:
+
+| What do you want to know? | Write | Example |
+| --- | --- | --- |
+| How does the result change with a component's value? | `.STEP PARAM` | [Three capacitors in one run](../examples/README.md#three-capacitors-in-one-run) |
+| How long is a delay, how high is a peak? | `.MEASURE` | [CMOS inverter](../examples/README.md#cmos-inverter) |
+| Which harmonics does a waveform have? | `.FOUR` | [Harmonics of a square wave](../examples/README.md#harmonics-of-a-square-wave) |
+| How much noise is there? | `.NOISE` | [Thermal noise of a filter](../examples/README.md#thermal-noise-of-a-filter) |
+| Does the circuit ring, and how fast? | `.PZ` | [RLC step response](../examples/README.md#rlc-step-response) |
+| Which model should a transistor have? | `.MODEL` | [Device models in pictures](DEVICE_MODELS.md#choose-a-model) |
+
 The program runs these analyses:
 
 | You write | The program runs |
@@ -334,6 +350,11 @@ of the outer source of a nested sweep, under `<source> = <value>:`) and
 .MEASURE AC   f3db   WHEN vdb(out)=-3
 .MEASURE TRAN slew   PARAM='vmax/tdelay'
 ```
+
+The figure shows where five measures read an RC circuit driven by a pulse
+from 1 to 5 ms, with the values that the program printed:
+
+![The input pulse and the capacitor voltage with five marks: the delay between the 0.5 V crossings, 0.6932 ms; the time of 0.9 V, 3.3026 ms; the value at 6 ms, 0.3611 V; the maximum, 0.9817 V; and the average from 0 to 10 ms, 0.3993 V.](figures/measure-anatomy.svg)
 
 The measures are `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`,
 `MAX`, `MIN`, `PP`, `AVG`, `RMS`, `INTEG` and `PARAM`, an expression of

@@ -41,6 +41,9 @@ whole answer.
 | A sweep or a transient prints nothing | Add `.PRINT`, or write a raw file | [Answer](#why-is-my-dc-sweep-not-printed) |
 | A waveform to look at | Python tools, ngspice or a CSV file | [Answer](#how-do-i-look-at-a-waveform) |
 | Several values of a resistor | `.STEP PARAM` | [Answer](#how-do-i-sweep-a-component-value-or-the-temperature) |
+| An analysis for a question, such as a delay or the noise | A table of questions with an example for each | [User Manual](USER_MANUAL.md#choose-the-analyses) |
+| A model for a transistor | `LEVEL=1` to learn, `LEVEL=54` for short channels and BSIM4 cards | [Device models](DEVICE_MODELS.md#choose-a-model) |
+| A short BSIM4 transistor carries no current | `LPE0` is not 0 by default and raises the threshold | [Device models](DEVICE_MODELS.md#when-a-model-surprises-you) |
 | Random variation of the parts | A loop in Python | [Answer](#how-do-i-run-a-monte-carlo-analysis) |
 | A result that differs from ngspice | Check the step, the models and the constants | [Answer](#why-does-a-result-differ-from-ngspice) |
 
@@ -705,6 +708,7 @@ rest are written by hand.
 | Script | Draws |
 | --- | --- |
 | `tools/guide_figures.py` | The figures of the README, the manuals and the examples, in both languages; those with waveforms run the program |
+| `tools/device_figures.py` | The figures of [Device models in pictures](DEVICE_MODELS.md); all but the symbols run the program |
 | `tools/solver_figures.py` | The figures of [How the circuit solver works](SOLVER_ALGORITHMS.md) |
 | `tools/progress_figure.py` | The checklist in the README, from [TODO](../TODO.md) |
 

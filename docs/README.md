@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-20** for v0.0.1. Choose a document by what you
+**Updated 2026-12-23** for commit `c8575ad`. Choose a document by what you
 want to do. The guides and manuals say near their top the commit they were
 checked against, and KNOWN_ISSUES and the examples say the commit of their
 measurements; when a document and the program disagree, the program is
@@ -10,7 +10,7 @@ what runs, and the disagreement is a bug in one of them. Save the version line t
 logs first (`kirimaspice v0.0.1`) and the commit you built when you report
 a result.
 
-![Four paths from the README. To use it: Examples, User Manual, Reference Manual. From ngspice: Moving from ngspice, Netlist conventions, Known issues. To understand it: How the solver works, Transient analysis, Architecture. To connect or change it: Mixed-signal, Development, CLAUDE.md.](figures/documents-map.svg)
+![Five paths from the README. To use it: Examples, User Manual, Reference Manual. From ngspice: Moving from ngspice, Netlist conventions, Known issues. To choose a model: Device models, What each includes, Known issues. To understand it: How the solver works, Transient analysis, Architecture. To connect or change it: Mixed-signal, Development, CLAUDE.md.](figures/documents-map.svg)
 
 | Question | Start here | Then |
 | --- | --- | --- |
@@ -23,6 +23,8 @@ a result.
 | How does the solver assemble a circuit matrix and find the next voltage? | [How the circuit solver works](SOLVER_ALGORITHMS.md) | [Architecture](ARCHITECTURE.md) |
 | How do I choose transient settings and check waveform accuracy? | [Transient analysis](TRANSIENT_ANALYSIS.md) (draft) | |
 | How do I connect SystemVerilog signals to SPICE nodes? | [Mixed-signal simulation](MIXED_SIGNAL.md) | [Session API](USER_MANUAL.md#embed-a-transient-session) |
+| Which diode or transistor model do I need, and what does a parameter do to the curve? | [Device models in pictures](DEVICE_MODELS.md) | [Reference Manual: models](REFERENCE_MANUAL.md#models) |
+| Which analysis answers my question? | [Choose the analyses](USER_MANUAL.md#choose-the-analyses) | [One amplifier, five analyses](../examples/README.md#one-amplifier-five-analyses) |
 | Does a device model include noise, charge and temperature? | [What each device model includes](REFERENCE_MANUAL.md#what-each-device-model-includes) | [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) |
 | How do I drive it from Python? | [User Manual: Python tools](USER_MANUAL.md#use-the-python-tools) | |
 | How is the code organised? | [Architecture](ARCHITECTURE.md) | |
@@ -34,8 +36,12 @@ a result.
 - [User Manual](USER_MANUAL.md): building, writing a netlist, choosing the
   analyses, saving and reading the results, the Python tools,
   convergence, exit codes and troubleshooting.
-- [Examples](../examples/README.md): small netlists with their analytic
-  solutions; CTest checks each of them.
+- [Examples](../examples/README.md): 13 small netlists with their analytic
+  solutions and figures, from a voltage divider to an amplifier, an inverter
+  and a reflecting line; CTest checks each of them.
+- [Device models in pictures](DEVICE_MODELS.md): choosing a diode or transistor
+  model, which parameter shapes which part of a curve, and how closely the
+  curves agree with ngspice-47.
 - [Reference Manual](REFERENCE_MANUAL.md): the command line, environment
   variables, exit codes, netlist syntax, elements, models, directives,
   options, output formats, build options and the C interface of the
@@ -74,7 +80,8 @@ The documents under [spec/](spec/) are decisions; each gives its status.
 - [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md): where SPICE dialects
   differ, the rules in which kirimaspice follows ngspice. Rules 1–5 were
   approved on 2026-11-14. Rule 6, on the mixed-signal boundary elements,
-  was added on 2026-12-03 and approved on 2026-12-06.
+  was added on 2026-12-03 and approved on 2026-12-06. Rule 7, on
+  end-of-line comments, was added on 2026-12-20.
 - [AI_POLICY](spec/AI_POLICY.md): how AI tools are used and who approves
   what (approved).
 

@@ -4,7 +4,7 @@
 
 Terms used in the [README](../README.md), the [User Manual](USER_MANUAL.md),
 the [Reference Manual](REFERENCE_MANUAL.md) and the other documents, with
-what they mean in kirimaspice. **Updated 2026-12-20** for v0.0.1.
+what they mean in kirimaspice. **Updated 2026-12-23** for commit `c8575ad`.
 For practical questions see the [FAQ](FAQ.md).
 
 - [Netlists](#netlists) · [Sources and devices](#sources-and-devices) ·
@@ -41,10 +41,21 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="branch-current"></a>branch current | The current of a voltage source, `E`, `H` or voltage-form `B` source, solved as its own unknown. It is positive when it flows into the `+` terminal through the source, so a source delivering current has a negative current |
 | level-1 MOSFET | SPICE's square-law MOSFET model (Shichman–Hodges): parameters `KP`, `W`, `L`, `VTO`, `GAMMA` (body effect), `PHI`, `LAMBDA` (channel-length modulation), `TOX` and `U0` (which give `KP` when the card has none) and noise parameters, with the defaults of ngspice-47 |
 | BSIM3, BSIM4 | The Berkeley short-channel MOSFET models. The BSIM4 code is based on BSIM4 4.8.3 and keeps its ECL-2.0 notice ([THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)) |
+| <a id="threshold"></a>threshold voltage | The gate voltage above which a MOSFET conducts well: `VTO` or `VTH0` on the card, moved by the body effect, the drain voltage, the size and the temperature |
+| <a id="subthreshold-swing"></a>subthreshold swing | How many millivolts of gate voltage change the current of a MOSFET tenfold below its threshold; at 27 °C at least 60 mV. Level 1 has no such current ([figure](DEVICE_MODELS.md#mosfet-which-level)) |
+| <a id="velocity-saturation"></a>velocity saturation | In a short channel the carriers stop getting faster with the field, so the current saturates earlier and lower than by the square law: `VMAX` at level 3, `VSAT` in BSIM4 |
+| <a id="body-effect"></a>body effect | A bulk below the source raises the threshold of an NMOS: `GAMMA` at levels 1 and 3, `K1` and `K2` in BSIM4 |
+| <a id="dibl"></a>DIBL | Drain-induced barrier lowering: a high drain voltage lowers the threshold of a short channel: `ETA` at level 3, `ETA0`, `ETAB` and `DSUB` in BSIM4 |
+| <a id="gidl"></a>GIDL, GISL | Gate-induced leakage from the drain, or from the source, to the bulk while the gate is low: `AGIDL`, `AGISL` ([Reference Manual](REFERENCE_MANUAL.md#bsim4-gate-induced-leakage-level14-or-54)) |
+| <a id="poly-depletion"></a>poly-gate depletion | The layer of a poly-silicon gate next to the oxide loses its carriers and takes a part of the gate voltage: `NGATE` ([Reference Manual](REFERENCE_MANUAL.md#bsim4-poly-gate-depletion-level14-or-54)) |
+| <a id="meyer"></a>Meyer capacitances | The gate capacitances of MOSFET levels 1 and 3: three capacitors from the gate to source, drain and bulk that follow the operating region ([figure](DEVICE_MODELS.md#mosfet-gate-capacitances)) |
+| <a id="gummel-plot"></a>Gummel plot | Collector and base current over the base voltage on a logarithmic scale; the distance of the two lines is the current gain ([figure](DEVICE_MODELS.md#bipolar-transistor)) |
+| <a id="tail-current"></a>tail current | The collector current that an IGBT carries on after its gate goes low, while the stored carriers leave with the lifetime `TAU` |
 | <a id="jfet"></a>JFET | A `J` element with an `NJF` or `PJF` card: the junction field-effect transistor of ngspice's level 1 (Shichman–Hodges) |
 | <a id="mesfet"></a>MESFET | A `Z` element with an `NMF` or `PMF` card. `LEVEL=1`, the default, is Statz's model, as in ngspice; other levels are errors |
 | <a id="mutual-inductance"></a>mutual inductance | A `K` element coupling two inductors with coefficient k, so that M = k·√(L1·L2) |
 | <a id="lossless-line"></a>lossless line | A `T` element: a transmission line with characteristic impedance `Z0` and delay `TD`, simulated by the method of characteristics |
+| <a id="reflection"></a>reflection | The part of a wave that returns from the end of a line, (R − Z0)/(R + Z0); none when the line ends in R = Z0 ([example](../examples/README.md#reflections-on-a-line)) |
 | lossy line | An `O` element: a transmission line with resistance, inductance, capacitance and conductance per unit length |
 
 ## Analyses
@@ -58,6 +69,8 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="transfer-function"></a>transfer function | The small-signal DC gain from a source to an output, with the input and output resistances, at the operating point (`.TF`) |
 | <a id="sensitivity"></a>sensitivity analysis | The change of a DC output per unit change of each element value, model parameter and source value, also normalized, at the operating point (`.SENS`) |
 | <a id="noise-analysis"></a>noise analysis | The output noise and the input-referred noise over frequency, from the noise sources of the devices at the operating point (`.NOISE`) |
+| <a id="thermal-noise"></a>thermal noise | The noise of every resistor and channel, equally strong at all frequencies: √(4kTR) for a resistor ([example](../examples/README.md#thermal-noise-of-a-filter)) |
+| <a id="flicker-noise"></a>flicker noise | Noise whose power falls as 1/f, set by `KF` and `AF`; it rules below the corner frequency, where it equals the thermal noise ([figure](DEVICE_MODELS.md#mosfet-noise)) |
 | <a id="measure"></a>measure | A value taken from the result of a transient, a DC sweep or an AC analysis, such as a delay, a crossing, an extreme or an average (`.MEASURE`), printed after the analysis |
 | temperature sweep | Every analysis at each temperature of a `.TEMP` list; one value is `.OPTIONS TEMP` ([Reference Manual](REFERENCE_MANUAL.md#directives)) |
 | <a id="parameter-step"></a>parameter step | Every analysis once for each value of a parameter (`.STEP PARAM`), the netlist read again with that value |

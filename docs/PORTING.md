@@ -21,7 +21,7 @@ measurements are in
 
 ## What is the same
 
-Where SPICE dialects differ, kirimaspice follows ngspice in six rules,
+Where SPICE dialects differ, kirimaspice follows ngspice in seven rules,
 each checked against ngspice-47
 ([NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md)):
 
@@ -35,6 +35,9 @@ each checked against ngspice-47
 6. The `adc_bridge` and `dac_bridge` models of `A` elements take
    ngspice's parameter names and defaults; they run only in a
    mixed-signal session.
+7. `;`, and `$` or `//` after a blank, start a comment at the end of a line. A
+   few forms without the blank differ
+   ([the table of rule 7](spec/NETLIST_CONVENTIONS.md#7-end-of-line-comments)).
 
 Model and subcircuit names are not case-sensitive, and a `.MODEL` may stand
 after the diodes, bipolar transistors, MOSFETs, MESFETs and JFETs that use
@@ -223,7 +226,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   of the netlist means the same device by its number: `LEVEL=10` does not
   ([side by side](#side-by-side)). Any other `LEVEL` is an error, as in
   ngspice, and so is `LEVEL=9`, ngspice's MOS9
-  ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)).
+  ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)). How closely the
+  currents agree is in a table of
+  [Device models in pictures](DEVICE_MODELS.md#compared-with-ngspice-47).
 - [ ] **Element letters and model types.** The elements are
   `A B C D E F G H I J K L M O Q R S T V X Y Z`; any other letter, such
   as ngspice's `W`, `U`, `P` or `N`, is an error. `S` is an SCR and `Y` a TRIAC, with
