@@ -81,7 +81,7 @@ The documents under [spec/](spec/) are decisions; each gives its status.
   differ, the rules in which kirimaspice follows ngspice. Rules 1–5 were
   approved on 2026-11-14. Rule 6, on the mixed-signal boundary elements,
   was added on 2026-12-03 and approved on 2026-12-06. Rule 7, on
-  end-of-line comments, was added on 2026-12-20.
+  end-of-line comments, was added on 2026-12-20 and is approved.
 - [AI_POLICY](spec/AI_POLICY.md): how AI tools are used and who approves
   what (approved).
 
