@@ -738,6 +738,38 @@ TEST(BSIM4AgainstNgspice, NarrowWidthTermOfTheBulkChargeFactor) {
     }
 }
 
+// The BSIM4 code bends Abulk0 and Abulk below 0.1 smoothly towards 0.05, each
+// from its own value (A0 below zero, a large AGS, a large K3B), and sets no
+// upper limit (B0). ngspice-47, run 2026-12-23, as above.
+TEST(BSIM4AgainstNgspice, LimitsOfTheBulkChargeFactor) {
+    struct Point {
+        const char* extra;
+        const char* width;
+        Real vgs, vds, vbs, id, gm, gds, gmb;
+    };
+    for (const auto& p : {
+             Point{"a0=-10", "1u", 1.2, 1.3, 0.0,
+                   3.7999710162390e-04, 8.2813188820448e-04, 6.5360510300684e-05, 3.0706082572765e-04},
+             Point{"a0=-6 ags=-1", "1u", 0.8, 0.1, -0.7,
+                   6.0051206258508e-06, 1.1845369675288e-04, 2.4166277181288e-05, 9.2936110978223e-06},
+             Point{"a0=2 ags=40", "1u", 1.2, 0.6, 0.0,
+                   2.6900964108080e-04, 7.7622763290633e-04, 1.3432184516113e-04, 2.0006821028437e-04},
+             Point{"k3=0 k3b=40 w0=0 a0=6", "0.15u", 1.2, 0.6, 0.0,
+                   6.0281456184139e-05, 9.5806107042492e-05, 5.6241546009777e-05, -5.725555014514e-05},
+             Point{"k1=0.5 k2=0 b0=1e-4", "1u", 1.2, 1.3, 0.0,
+                   1.8919166136029e-05, 6.3484131649845e-05, 3.2763833913563e-06, 8.5213581228256e-06}}) {
+        const DrainRow row = drain_row_of_m1(
+            std::string("M1 d g s b nch L=0.18u W=") + p.width,
+            std::string(".model nch nmos level=14 version=4.8.1 toxe=3e-9 vth0=0.5 u0=0.067 vsat=8e4 ") +
+                p.extra + "\n",
+            p.vds, p.vgs, 0.0, p.vbs);
+        EXPECT_NEAR(row.ids, p.id, 1e-8 * p.id) << p.extra;
+        EXPECT_NEAR(row.gm, p.gm, 1e-8 * p.gm) << p.extra;
+        EXPECT_NEAR(row.gds, p.gds, 1e-7 * p.gds) << p.extra;
+        EXPECT_NEAR(row.gmb, p.gmb, 1e-8 * std::abs(p.gmb)) << p.extra;
+    }
+}
+
 // DVT0W, DVT1W and DVT2W of a card, the short-channel shift of a narrow
 // device; DVT1W and DVT2W default to 5.3e6 1/m and -0.032 1/V. ngspice-47,
 // run 2026-12-22, as in ThresholdWithBodyBiasToANanovolt.

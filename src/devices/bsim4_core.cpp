@@ -1021,17 +1021,11 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     const T T2_geom = tmp2_a0 + tmp4_b0;
 
     // Abulk0 = 1 + T1 * T2
-    T Abulk0 = 1.0 + T1_body * T2_geom;
-
-    // ngspice Abulk0 clipping: if Abulk0 < 0.1, use smoothing function
-    if (Abulk0 < 0.1) {
-        const T T9_clip = 1.0 / (3.0 - 20.0 * Abulk0);
-        Abulk0 = (0.2 - Abulk0) * T9_clip;
-    }
+    const T Abulk0 = 1.0 + T1_body * T2_geom;
 
     // AGS gate-bias modulation - ngspice b4ld.c formula:
     // T7 = T5^3, T8 = ags * a0 * T7, dAbulk_dVg = -T1 * T8
-    // Abulk = Abulk0 + dAbulk_dVg * Vgsteff
+    // Abulk = Abulk0 + dAbulk_dVg * Vgsteff, of Abulk0 before its limit
     const T T6_geom = T5_geom * T5_geom;
     const T T7_geom = T5_geom * T6_geom;  // T5^3
     const T T8_ags = params_.ags * params_.a0 * T7_geom;
@@ -1089,7 +1083,10 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     compute_gate_overdrive(bias, th);
     const T vgsteff = th.vgsteff;
 
-    th.abulk0 = Abulk0;
+    // The code of BSIM4 bends either factor below 0.1 smoothly towards 0.05
+    // and sets no upper limit.
+    auto limited = [](const T& a) -> T { return a < 0.1 ? (0.2 - a) / (3.0 - 20.0 * a) : a; };
+    th.abulk0 = limited(Abulk0);
 
     // Body-bias factor 1 / (1 + KETA Vbseff) of Abulk (BSIM4 manual,
     // eq. 5.1; the BSIM4 4.8.3 code, with its smooth form below
@@ -1098,15 +1095,7 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     const T keta_factor = T2_keta >= -0.9 ? 1.0 / (1.0 + T2_keta) : (17.0 + 20.0 * T2_keta) / (0.8 + T2_keta);
     th.keta_factor = keta_factor;
 
-    T Abulk = Abulk0 + dAbulk_dVg * vgsteff;
-
-    // ngspice Abulk clipping: if Abulk < 0.1, use smoothing function
-    if (Abulk < 0.1) {
-        const T T10_clip = 1.0 / (3.0 - 20.0 * Abulk);
-        Abulk = (0.2 - Abulk) * T10_clip;
-    }
-
-    Abulk = clamp(Abulk, 0.1, 10.0);
+    T Abulk = limited(Abulk0 + dAbulk_dVg * vgsteff);
     th.abulk = Abulk * keta_factor;
 
     // Vdsat below takes Abulk with the KETA factor, as in b4ld.c
