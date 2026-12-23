@@ -672,8 +672,8 @@ Each is the median of five runs of the whole program after a warm-up, with
 `.TRAN 1n 1u` and one saved node, on a virtual machine with two CPU cores
 (2.3 GHz, Ubuntu 24.04, GCC 13.3.0, SuiteSparse 7.6.1, 2026-12-20). The
 largest used 40 MiB. A ladder is an easy case: its matrix stays sparse and
-linear. Transistors cost more per device, above all BSIM4, whose stamp
-evaluates the current seven times.
+linear. Transistors cost more per device, above all BSIM4 with its long
+equations.
 
 ## Development and contributions
 
