@@ -739,8 +739,6 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "toxp") bsim4_params.toxp = value;
         else if (key == "toxm") bsim4_params.toxm = value;
         else if (key == "dtox") bsim4_params.dtox = value;
-        else if (key == "toxref") bsim4_params.toxref = value;
-        else if (key == "ntox") bsim4_params.ntox = value;
         else if (key == "epsrox") bsim4_params.epsrox = value;
         else if (key == "eot") bsim4_params.eot = value;
         else if (key == "vddeot") bsim4_params.vddeot = value;
@@ -973,8 +971,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         // Every other name is not used and is named in a warning, also the
         // names of effects that the model does not compute: the bias
         // dependence of Weff (DWG, DWB), the impact-ionization current
-        // (ALPHA0, ALPHA1, BETA0), the flat-band offset of the gate
-        // tunnelling (VFBSDOFF, TVFBSDOFF) and MULT_Q, which is the
+        // (ALPHA0, ALPHA1, BETA0), the gate tunnelling current (NTOX,
+        // TOXREF, AIGC, VFBSDOFF and others) and MULT_Q, which is the
         // instance's (set_bsim4_instance_parameter)
         else if (key != "level" && unused) {
             unused->push_back(key);
@@ -1099,6 +1097,15 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     if (mobmod < 0 || (mobmod > 2 && mobmod != 5)) {
         spdlog::warn("BSIM4 model {}: MOBMOD {} is not computed; MOBMOD 0 is used", model_name,
                      bsim4_params.mobmod);
+    }
+
+    // The gate tunnelling current is not computed.
+    for (const auto& [name, selector] : {std::pair{"IGCMOD", bsim4_params.igcmod},
+                                         std::pair{"IGBMOD", bsim4_params.igbmod}}) {
+        if (selector != 0) {
+            spdlog::warn("BSIM4 model {}: {} {} is not computed; the gate tunnelling current is 0",
+                         model_name, name, selector);
+        }
     }
 
     // A U0 above 1 on the card is in cm^2/Vs (the BSIM4 4.8.3 code divides

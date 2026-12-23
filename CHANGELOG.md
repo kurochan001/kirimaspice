@@ -58,6 +58,10 @@
   current, which is not computed, so a warning now names them as not used.
   In the cards tried, the current away from `TNOM` changes by up to 0.03 %, by
   0.2 % with a low `NGATE` of 1e18, and with `VFBSDOFF=0.1` by about 0.3 %.
+- A BSIM4 card with `IGCMOD` or `IGBMOD` other than 0 gets a warning that the
+  tunnelling current through the gate is not computed, and `NTOX` and
+  `TOXREF` are named as not used. They were read without a word. The results
+  are the same as before.
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,

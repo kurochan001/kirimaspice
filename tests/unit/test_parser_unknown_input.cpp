@@ -254,6 +254,28 @@ TEST(ParserUnknownInput, Bsim4MobilityModelNotComputedIsNamed) {
     }
 }
 
+TEST(ParserUnknownInput, Bsim4GateTunnellingNotComputedIsNamed) {
+    // No tunnelling current through the gate oxide is computed: a card that
+    // selects it is told so, once for each selector, and the parameters of
+    // the current are named as not used
+    auto warnings_of = [](const std::string& card) {
+        return parse_warnings("t\nVD d 0 1\nM1 d d 0 0 nb W=1u L=1u\n.model nb nmos level=14 " + card + "\n.end\n");
+    };
+    const std::string channel = warnings_of("igcmod=1");
+    EXPECT_EQ(count(channel, "IGCMOD 1 is not computed; the gate tunnelling current is 0"), 1u) << channel;
+    EXPECT_EQ(count(channel, "is not computed"), 1u) << channel;
+    const std::string both = warnings_of("igcmod=2 igbmod=1");
+    EXPECT_EQ(count(both, "IGCMOD 2 is not computed; the gate tunnelling current is 0"), 1u) << both;
+    EXPECT_EQ(count(both, "IGBMOD 1 is not computed; the gate tunnelling current is 0"), 1u) << both;
+    const std::string off = warnings_of("igcmod=0 igbmod=0");
+    EXPECT_EQ(count(off, "is not computed"), 0u) << off;
+    EXPECT_EQ(count(off, "is not used"), 0u) << off;
+    const std::string parameters = warnings_of("ntox=1 toxref=3n aigc=0.0136");
+    for (const char* name : {"ntox", "toxref", "aigc"}) {
+        EXPECT_EQ(count(parameters, std::string(name) + " is not used"), 1u) << parameters;
+    }
+}
+
 TEST(ParserUnknownInput, InitialConditionsTakeVInEitherCase) {
     // SPICE reads node names and V( in any case: `.ic v(a)=1` and
     // `.nodeset v(b)=2` set them, as `V(` does; they were skipped with a
