@@ -9,12 +9,36 @@
 #include "kirimaspice/devices/vdmos.hpp"  // Unified VDMOS template
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/core/types.hpp"
+#include <algorithm>
 #include <cmath>
 
 using namespace kirimaspice;
 using namespace kirimaspice::circuit;
 using namespace kirimaspice::devices;
 using namespace kirimaspice::solvers;
+
+namespace {
+
+/// The current of the VDMOS equations for VGS above the threshold: the square
+/// law with channel-length modulation, in series with RDS at the drain,
+///   I = f(VDS - I RDS),
+///   f(v) = KP (VOV v - v^2 / 2) (1 + LAMBDA v)  for v < VOV,
+///          KP VOV^2 / 2 (1 + LAMBDA v)          above.
+/// I - f(VDS - I RDS) grows with I, so bisection finds it.
+Real square_law_current(Real vov, Real vds, Real kp, Real rds, Real lambda) {
+    const auto f = [&](Real v) {
+        const Real u = std::min(v, vov);
+        return kp * (vov * u - 0.5 * u * u) * (1.0 + lambda * v);
+    };
+    Real low = 0.0, high = f(vds);
+    for (int i = 0; i < 100; ++i) {
+        const Real middle = 0.5 * (low + high);
+        (middle > f(vds - middle * rds) ? high : low) = middle;
+    }
+    return low;
+}
+
+}  // namespace
 
 //==============================================================================
 // VDMOS_N DC Characteristics Tests
@@ -67,13 +91,11 @@ TEST(VDMOS_N, LinearRegion) {
     ConvergenceStatus status = solver.solve(solution, stats);
     EXPECT_EQ(status, ConvergenceStatus::SUCCESS);
 
-    NodeId drain_id = circuit.get_node_id("drain");
-    Real v_drain = solution[drain_id - 1];
-
-    // Linear region: Id = KP × [(Vgs - Vth) × Vds - Vds²/2] × (1 + λ×Vds)
-    // Expect drain voltage < 10V due to current flow
-    EXPECT_LT(v_drain, 10.0) << "Drain voltage should drop due to current";
-    EXPECT_GT(v_drain, 0.0) << "Drain voltage should be positive";
+    // Linear region: VDD holds the drain, so it takes the transistor's current less
+    // that of the load resistor
+    const Real load = (10.0 - 1.0) / 1.0;
+    const Real expected = square_law_current(6.0 - 4.0, 1.0, 20.0, 0.1, 0.01);
+    EXPECT_NEAR(load - solver.get_branch_current("VDD").value(), expected, 1e-8 * expected);
 }
 
 // Test 3: Saturation Region (Vgs > Vth, Vds >= Vgs - Vth)
@@ -99,13 +121,11 @@ TEST(VDMOS_N, SaturationRegion) {
     ConvergenceStatus status = solver.solve(solution, stats);
     EXPECT_EQ(status, ConvergenceStatus::SUCCESS);
 
-    NodeId drain_id = circuit.get_node_id("drain");
-    Real v_drain = solution[drain_id - 1];
-
-    // Saturation: Id = 0.5 × KP × (Vgs - Vth)² × (1 + λ×Vds)
-    // Current should cause significant voltage drop across RD
-    EXPECT_LT(v_drain, 15.0) << "Drain voltage should drop in saturation";
-    EXPECT_GT(v_drain, 0.0) << "Drain voltage should be positive";
+    // Saturation: VDD holds the drain, so it takes the transistor's current less
+    // that of the load resistor
+    const Real load = (15.0 - 5.0) / 0.5;
+    const Real expected = square_law_current(6.0 - 4.0, 5.0, 20.0, 0.05, 0.01);
+    EXPECT_NEAR(load - solver.get_branch_current("VDD").value(), expected, 1e-8 * expected);
 }
 
 // Test 4: Channel Length Modulation (LAMBDA effect)
@@ -262,9 +282,11 @@ TEST(VDMOS_P, SaturationRegion) {
     NodeId drain_id = circuit.get_node_id("drain");
     Real v_drain = solution[drain_id - 1];
 
-    // Current flows from source to drain → V_drain > 0 due to drop across RD
-    EXPECT_GT(v_drain, 0.5) << "Drain voltage should be > 0 due to current";
-    EXPECT_LT(v_drain, 10.0) << "Drain voltage should be < Vs";
+    // The load takes the current of the transistor. (With VSD = 0.7 V it is in
+    // its linear region: 10 ohm allow no more than 1 A, saturation needs 8 A.)
+    const Real expected = square_law_current(8.0 - 4.0, 10.0 - v_drain, 1.0, 0.5, 0.01);
+    EXPECT_NEAR(v_drain / 10.0, expected, 1e-8 * expected);
+    EXPECT_NEAR(v_drain, 9.29619958, 1e-7);
 }
 
 //==============================================================================

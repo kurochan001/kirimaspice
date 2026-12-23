@@ -12,11 +12,29 @@
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/core/types.hpp"
+#include <cmath>
 
 using namespace kirimaspice;
 using namespace kirimaspice::devices;
 using namespace kirimaspice::circuit;
 using namespace kirimaspice::solvers;
+
+namespace {
+
+/// Drain current of a solved circuit whose source Vdd feeds the drain
+Real drain_current(CircuitGraph& circuit) {
+    DCSolver solver(circuit);
+    DenseVector solution;
+    SolverStats stats;
+    EXPECT_EQ(solver.solve(solution, stats), ConvergenceStatus::SUCCESS);
+    return -solver.get_branch_current("Vdd").value();
+}
+
+/// Curtice (1980): BETA (VGS - VTO)^2 (1 + LAMBDA VDS) tanh(ALPHA VDS), for
+/// the cards below (BETA = 0.1, VTO = -2, ALPHA = 2) and VGS = 0
+Real curtice(Real vds, Real lambda) { return 0.1 * 4.0 * (1.0 + lambda * vds) * std::tanh(2.0 * vds); }
+
+}  // namespace
 
 //==============================================================================
 // Test Fixture
@@ -112,15 +130,8 @@ TEST_F(MESFETTest, Curtice_CutoffRegion) {
     circuit.add_mesfet_n("Z1", "drain", "gate", "0", 1,
                          0.1, -2.0, 0.05, 2.0);
 
-    // Solve DC operating point
-    DCSolver solver(circuit);
-    DenseVector solution;
-    SolverStats stats;
-    ConvergenceStatus status = solver.solve(solution, stats);
-
-    EXPECT_EQ(status, ConvergenceStatus::SUCCESS);
-    // In cutoff, drain current should be near zero (< 1 µA)
-    // We cannot directly check current, but we can verify convergence
+    // Below VTO only the leakage of the gate junctions is left
+    EXPECT_NEAR(drain_current(circuit), 0.0, 1e-10);
 }
 
 TEST_F(MESFETTest, Curtice_LinearRegion) {
@@ -133,12 +144,7 @@ TEST_F(MESFETTest, Curtice_LinearRegion) {
     circuit.add_mesfet_n("Z1", "drain", "gate", "0", 1,
                          0.1, -2.0, 0.05, 2.0);
 
-    DCSolver solver(circuit);
-    DenseVector solution;
-    SolverStats stats;
-    ConvergenceStatus status = solver.solve(solution, stats);
-
-    EXPECT_EQ(status, ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(drain_current(circuit), curtice(0.5, 0.05), 1e-9);
 }
 
 TEST_F(MESFETTest, Curtice_SaturationRegion) {
@@ -151,12 +157,7 @@ TEST_F(MESFETTest, Curtice_SaturationRegion) {
     circuit.add_mesfet_n("Z1", "drain", "gate", "0", 1,
                          0.1, -2.0, 0.05, 2.0);
 
-    DCSolver solver(circuit);
-    DenseVector solution;
-    SolverStats stats;
-    ConvergenceStatus status = solver.solve(solution, stats);
-
-    EXPECT_EQ(status, ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(drain_current(circuit), curtice(5.0, 0.05), 1e-9);
 }
 
 TEST_F(MESFETTest, Curtice_ChannelLengthModulation) {
@@ -175,17 +176,10 @@ TEST_F(MESFETTest, Curtice_ChannelLengthModulation) {
     circuit2.add_mesfet_n("Z1", "drain", "gate", "0", 1,
                           0.1, -2.0, 0.0, 2.0);   // LAMBDA = 0
 
-    DCSolver solver1(circuit1);
-    DCSolver solver2(circuit2);
-
-    DenseVector solution1, solution2;
-    SolverStats stats1, stats2;
-    ConvergenceStatus status1 = solver1.solve(solution1, stats1);
-    ConvergenceStatus status2 = solver2.solve(solution2, stats2);
-
-    EXPECT_EQ(status1, ConvergenceStatus::SUCCESS);
-    EXPECT_EQ(status2, ConvergenceStatus::SUCCESS);
-    // Both should converge (cannot easily compare currents without RL)
+    // LAMBDA adds LAMBDA VDS = 25 % to the current
+    EXPECT_NEAR(drain_current(circuit1), curtice(5.0, 0.05), 1e-9);
+    EXPECT_NEAR(drain_current(circuit2), curtice(5.0, 0.0), 1e-9);
+    EXPECT_NEAR(drain_current(circuit1) / drain_current(circuit2), 1.25, 1e-8);
 }
 
 //==============================================================================
@@ -202,12 +196,7 @@ TEST_F(MESFETTest, Statz_CutoffRegion) {
     circuit.add_mesfet_n("Z1", "drain", "gate", "0", 2,  // model=2 for Statz
                          0.1, -2.0, 0.05, 2.0, 0.3, 3.0);
 
-    DCSolver solver(circuit);
-    DenseVector solution;
-    SolverStats stats;
-    ConvergenceStatus status = solver.solve(solution, stats);
-
-    EXPECT_EQ(status, ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(drain_current(circuit), 0.0, 1e-10);
 }
 
 TEST_F(MESFETTest, Statz_SaturationRegion) {
@@ -220,12 +209,9 @@ TEST_F(MESFETTest, Statz_SaturationRegion) {
     circuit.add_mesfet_n("Z1", "drain", "gate", "0", 2,  // model=2 for Statz
                          0.1, -2.0, 0.05, 2.0, 0.3, 3.0);
 
-    DCSolver solver(circuit);
-    DenseVector solution;
-    SolverStats stats;
-    ConvergenceStatus status = solver.solve(solution, stats);
-
-    EXPECT_EQ(status, ConvergenceStatus::SUCCESS);
+    // Above VDS = 3 / ALPHA: BETA VOV^2 / (1 + B VOV) (1 + LAMBDA VDS), with
+    // VOV = 2 V, B = 0.3 and LAMBDA = 0.05
+    EXPECT_NEAR(drain_current(circuit), 0.1 * 4.0 / 1.6 * 1.25, 1e-9);
 }
 
 //==============================================================================
