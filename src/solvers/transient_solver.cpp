@@ -1147,8 +1147,63 @@ bool TransientSolver::check_has_dynamic_devices() const {
     return false;
 }
 
+ConvergenceStatus TransientSolver::solve_initial_point(DenseVector& solution, Real timestep) {
+    std::vector<devices::Device::Checkpoint> given;
+    for (const auto& device : circuit_.get_devices()) {
+        if (auto restore = device->checkpoint()) given.push_back(std::move(restore));
+    }
+    const auto keep_given = [&] { for (const auto& restore : given) restore(); };
+
+    // Steps too short for a charge or a flux to change. Where the initial
+    // conditions contradict each other or a source, one jumps in the first
+    // step: a charge with a current, a flux with a voltage, as large as the
+    // step is short and gone in the next. So the steps go on until nothing
+    // falls from one to the next.
+    const Real instant = 1e-6 * timestep;
+    constexpr int kMostSteps = 10;
+    const auto& tolerance = config_.transient;
+    const auto falls = [&](Real from, Real to, Real absolute) {
+        return std::abs(from) > (1.0 + tolerance.reltol) * std::abs(to) + absolute;
+    };
+    DenseVector point = solution, before, currents;
+    int step = 0;
+    for (bool settled = false; !settled && step < kMostSteps;) {
+        before = point;
+        const DenseVector currents_before = std::move(currents);
+        std::uint32_t iterations = 0;
+        const auto status = solve_timestep(point, instant, iterations, IntegrationMethod::BACKWARD_EULER);
+        if (status != ConvergenceStatus::SUCCESS) {
+            keep_given();
+            return status;
+        }
+        KclResidual kirchhoff(point, mna_.num_nodes, mna_.num_branches);
+        DenseVector node_voltages(mna_.num_nodes + 1);
+        std::copy_n(point.begin(), mna_.num_nodes, node_voltages.begin() + 1);
+        for (const auto& device : circuit_.get_devices()) {
+            kirchhoff.add_device(*device, [&](MNASystem& mna) {
+                device->stamp_transient(mna, point, instant, IntegrationMethod::BACKWARD_EULER);
+            });
+        }
+        currents = kirchhoff.largest_terms();
+        accept_devices(node_voltages);
+        settled = ++step > 1;
+        for (std::size_t i = 0; settled && i < mna_.num_nodes; ++i) {
+            settled = !falls(currents_before[i], currents[i], tolerance.abstol) &&
+                      !falls(before[i], point[i], tolerance.vntol);
+        }
+    }
+    // Without a jump the state is the given one, to the last digit
+    if (step == 2) keep_given();
+
+    // Back along the last two steps, to time 0
+    for (std::size_t i = 0; i < point.size(); ++i) {
+        solution[i] = point[i] - step * (point[i] - before[i]);
+    }
+    return ConvergenceStatus::SUCCESS;
+}
+
 void TransientSolver::initialize_uic_mode(TransientResult& result, Real t_start,
-                                          DenseVector& solution) {
+                                          DenseVector& solution, Real timestep) {
     // UIC mode: Skip DC operating point, start from zero (for step response analysis)
     // If .IC is specified, use those initial conditions instead of zero
     spdlog::debug("UIC mode: initializing voltages and currents");
@@ -1202,17 +1257,16 @@ void TransientSolver::initialize_uic_mode(TransientResult& result, Real t_start,
         device->apply_initial_condition();
     }
 
+    if (solve_initial_point(solution, timestep) != ConvergenceStatus::SUCCESS) {
+        spdlog::warn("UIC: the circuit has no solution at time 0 with its initial conditions; "
+                     "the point at time 0 has the voltages of .IC, and 0 elsewhere");
+    }
+
     // Save initial state (t=t_start)
     TimePoint initial_tp;
     initial_tp.time = t_start;
-    initial_tp.node_voltages.resize(mna_.num_nodes);
-    initial_tp.branch_currents.resize(mna_.num_branches);
-
-    // Copy initial voltages (excluding GND)
-    for (std::uint32_t i = 0; i < mna_.num_nodes; ++i) {
-        initial_tp.node_voltages[i] = initial_voltages[i + 1];  // Skip node 0 (GND)
-    }
-    std::fill(initial_tp.branch_currents.begin(), initial_tp.branch_currents.end(), 0.0);
+    initial_tp.node_voltages.assign(solution.begin(), solution.begin() + mna_.num_nodes);
+    initial_tp.branch_currents.assign(solution.begin() + mna_.num_nodes, solution.end());
 
     result.timepoints.push_back(initial_tp);
 
@@ -1363,7 +1417,7 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
     if (has_dynamic) {
         // Check if UIC (Use Initial Conditions) mode is enabled
         if (config_.transient.use_initial_conditions) {
-            initialize_uic_mode(result, t_start, solution);
+            initialize_uic_mode(result, t_start, solution, timestep);
         } else {
             if (!initialize_dc_mode(result, t_start, solution)) {
                 return result;  // Failed, status already set

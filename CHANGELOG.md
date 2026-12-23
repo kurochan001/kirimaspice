@@ -39,6 +39,15 @@
   in a warning and not used, so cards that give `AGIDL` now have a larger
   current when the transistor is off. As in ngspice, GISL takes the
   parameters of GIDL that the card does not give for it.
+- Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
+  that `IC=` of a capacitor sets, the voltages of the sources, and the
+  branch currents. It had only the voltages of `.IC` and zeros elsewhere,
+  which also gave wrong maxima, integrals and crossings in `.MEASURE`.
+- Under `UIC`, initial conditions that contradict a source, such as an
+  uncharged capacitor across a supply, no longer leave a supply current that
+  alternates in sign until the end with the default `METHOD=trap`. The
+  charge jumps at time 0, and the transient starts after the jump.
+  [Start with UIC](docs/TRANSIENT_ANALYSIS.md#with-uic)
 - The bulk charge factor of BSIM4 has the limits of the BSIM4 code: a smooth
   one below 0.1 and none above. Only unusual cards are affected, such as
   those with `A0=-10` (3 % in the drain current) or a very large `B0`.

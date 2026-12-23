@@ -363,7 +363,8 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
 求め、時間を進めます。
 
 - **始点。** `UIC` があれば `initialize_uic_mode` が `.IC` と、キャパシタとインダクタの `IC=`
-  （`apply_initial_condition`）から始めます。なければ始点は動作点で、`.IC` の
+  （`apply_initial_condition`）から始め、それを保った回路を `solve_initial_point` が解いて、時刻 0 の点に
+  します。なければ始点は動作点で、`.IC` の
   ノードをその値に固定して解き（`DCSolver::hold_node_voltages`。それぞれ 10¹⁰ S のコンダクタンス）、
   過渡解析ではそれを外します。
 - **方法**（`IntegrationMethod`）。後退オイラー法、台形則（既定）、BDF2（`gear`、`gear2`、`bdf2`）、

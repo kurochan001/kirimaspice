@@ -266,12 +266,24 @@ private:
     /// @return true if circuit contains C or L
     bool check_has_dynamic_devices() const;
 
-    /// Initialize simulation using UIC (Use Initial Conditions) mode
-    /// Sets all voltages and currents to zero
+    /// Initialize simulation using UIC (Use Initial Conditions) mode:
+    /// the devices start from .IC, zero elsewhere, and their own IC=, and
+    /// the first point is the circuit that holds them (solve_initial_point)
     /// @param result Result structure to populate
     /// @param t_start Starting time
     /// @param solution Solution vector to initialize
-    void initialize_uic_mode(TransientResult& result, Real t_start, DenseVector& solution);
+    /// @param timestep Step of the analysis
+    void initialize_uic_mode(TransientResult& result, Real t_start, DenseVector& solution, Real timestep);
+
+    /// The circuit at the start of a transient under UIC, with every charge
+    /// and flux where the devices have it: node voltages and branch
+    /// currents, as they are just after time 0. The devices keep the state
+    /// they have, unless the initial conditions contradict each other or a
+    /// source: then theirs is the one after the charges or fluxes jumped.
+    /// @param solution Input: the first guess. Output: the solution, or the
+    ///        guess when there is none
+    /// @return Convergence status
+    ConvergenceStatus solve_initial_point(DenseVector& solution, Real timestep);
 
     /// Initialize simulation using standard DC operating point
     /// Solves DC operating point and uses it as initial conditions

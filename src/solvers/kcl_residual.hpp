@@ -32,6 +32,10 @@ public:
 
     bool holds(Real reltol, Real abstol, Real vntol) const;
 
+    /// The largest current of one device into each node, and the largest
+    /// voltage of one device in each branch equation
+    const std::vector<Real>& largest_terms() const { return scale_; }
+
 private:
     void accumulate(bool rhs_rows_covered_by_matrix, std::span<const NodeId> rhs_nodes);
     void finish_row(std::size_t row);

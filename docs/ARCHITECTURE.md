@@ -464,7 +464,9 @@ circuit temperature (27 °C by default), finds the starting point, and
 steps in time.
 
 - **Start.** With `UIC`, `initialize_uic_mode` starts from `.IC` and the
-  `IC=` of capacitors and inductors (`apply_initial_condition`);
+  `IC=` of capacitors and inductors (`apply_initial_condition`), and
+  `solve_initial_point` solves the circuit that holds them for the point at
+  time 0;
   otherwise the start is an operating point, solved with the `.IC` nodes
   held at their values (`DCSolver::hold_node_voltages`, a conductance of
   10¹⁰ S each), which the transient then releases.

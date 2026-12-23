@@ -217,6 +217,9 @@ commit.
   one evaluation of the terminal charges in place of seven
   (`BSIM4Core::intrinsic_charges`). All nine independent capacitances agree
   with ngspice-47 to the six digits that `.PRINT AC` shows.
+- [x] **The start of a transient with `UIC`** (S): the point at time 0 is
+  solved with the initial charges and fluxes, and initial conditions that
+  contradict a source no longer make the trapezoidal rule ring.
 - [x] **BSIM4's gate-induced leakage** (M): GIDL and GISL with `GIDLMOD` 0
   and 1. The currents of all four terminals agree with ngspice-47 to
   5·10<sup>−6</sup> for 12 cards at 60 bias points each, NMOS and PMOS.

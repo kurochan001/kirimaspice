@@ -218,9 +218,22 @@ plot is therefore not necessarily the initial transient state.
 
 For a dynamic circuit, node voltages and MNA branch currents begin at zero;
 nodal `.IC` values overwrite the corresponding voltages. Device histories
-are initialized from that state. This does not solve for consistency with
-ideal sources or KCL. Inconsistent initial conditions can produce a large
-first-step current or convergence trouble.
+are initialized from that state, and then from the `IC=` of capacitors and
+inductors.
+
+The point at time 0 is the circuit solved with every capacitor at its
+initial voltage and every inductor at its initial current. Sources,
+resistive nodes and branch currents have the values that follow from them.
+A node without a capacitance takes the voltage of that solution, also when
+`.IC` names it.
+
+Initial conditions can contradict a source or each other, such as an
+uncharged capacitor across a 1.8 V supply. Then the charge jumps at time 0,
+and the transient starts from the state after the jump. The charge that
+jumps is not in the current waveforms: ngspice-47 shows it as a very large
+current in its first point. Give initial values that match the sources when
+that charge matters. If the circuit has no solution at time 0, a warning
+says so, and the point holds the `.IC` voltages and zeros.
 
 There are important input limits:
 
@@ -228,9 +241,7 @@ There are important input limits:
 - An inductor without `IC=` starts with no current under `UIC`.
 - `IC=` on a capacitor or inductor line gives that element's voltage or
   current at the start under `UIC`, after the node voltages of `.IC`; it
-  is not used without `UIC`, as in SPICE. The point at time 0 holds the
-  initial node voltages, so it shows 0 V at a node that only a
-  capacitor's `IC=` sets.
+  is not used without `UIC`, as in SPICE.
 - A circuit with no dynamic devices takes the algebraic initialization
   path even with `UIC`; the UIC/nodal-IC path above is not used there.
 
