@@ -3,205 +3,174 @@
 
 // src/analysis/bsim4_parameter_extractor.cpp
 #include "kirimaspice/analysis/bsim4_parameter_extractor.hpp"
-#include "kirimaspice/devices/mosfet_bsim4.hpp"  // Unified BSIM4 template
+#include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/util/string_utils.hpp"
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <nlopt.hpp>
-#include <cmath>
-#include <limits>
 #include <algorithm>
+#include <cmath>
+#include <functional>
+#include <numeric>
+#include <stdexcept>
 
 namespace kirimaspice::analysis {
 
-BSIM4ParameterExtractor::BSIM4ParameterExtractor(
-    const BSIM4MeasurementData& measurement_data,
-    const devices::BSIM4Params& initial_params)
-    : measurement_data_(measurement_data),
-      params_(initial_params) {
+const BSIM4ParameterExtractor::Parameter BSIM4ParameterExtractor::kParameters[] = {
+    {"VTH0", &devices::BSIM4Params::vth0, -2.0, 2.0},  // [V]
+    {"U0", &devices::BSIM4Params::u0, 0.001, 0.1},     // [m^2/(V s)]
+    {"K1", &devices::BSIM4Params::k1, 0.0, 5.0},       // [V^0.5]
+    {"VSAT", &devices::BSIM4Params::vsat, 1e4, 2e5},   // [m/s]
+    {"PCLM", &devices::BSIM4Params::pclm, 0.0, 5.0},
+};
 
-    spdlog::info("BSIM4ParameterExtractor: Initialized with {} measurement points",
-                 measurement_data_.iv_data.size());
-}
+BSIM4ParameterExtractor::BSIM4ParameterExtractor(const BSIM4MeasurementData& measurement_data,
+                                                 const devices::BSIM4Params& initial_params)
+    : measurement_data_(measurement_data), params_(initial_params) {}
 
 BSIM4ParameterExtractionResult BSIM4ParameterExtractor::extract(
     const std::vector<std::string>& params_to_extract) {
-
-    params_to_extract_ = params_to_extract;
-    num_evaluations_ = 0;
-
-    spdlog::info("BSIM4ParameterExtractor: Extracting {} parameters", params_to_extract.size());
-    for (const auto& param_name : params_to_extract) {
-        spdlog::debug("  - {}", param_name);
-    }
-
-    // Get initial parameter values
-    std::vector<Real> initial_values;
-    std::vector<Real> lower_bounds;
-    std::vector<Real> upper_bounds;
-
-    for (const auto& param_name : params_to_extract) {
-        Real init_val = 0.0;
-        Real lb = -std::numeric_limits<Real>::infinity();
-        Real ub = std::numeric_limits<Real>::infinity();
-
-        // Set initial values and bounds for common parameters
-        if (param_name == "VTH0" || param_name == "vth0") {
-            init_val = params_.vth0;
-            lb = -2.0;  // Reasonable range for Vth
-            ub = 2.0;
-        } else if (param_name == "U0" || param_name == "u0") {
-            init_val = params_.u0;
-            lb = 0.001;  // Mobility must be positive
-            ub = 0.1;    // m^2/V-s
-        } else if (param_name == "K1" || param_name == "k1") {
-            init_val = params_.k1;
-            lb = 0.0;
-            ub = 5.0;
-        } else if (param_name == "VSAT" || param_name == "vsat") {
-            init_val = params_.vsat;
-            lb = 1e4;    // m/s
-            ub = 2e5;
-        } else if (param_name == "PCLM" || param_name == "pclm") {
-            init_val = params_.pclm;
-            lb = 0.0;
-            ub = 5.0;
-        } else {
-            spdlog::warn("Unknown parameter: {}, using default bounds", param_name);
-            init_val = 1.0;
-            lb = 0.0;
-            ub = 10.0;
-        }
-
-        initial_values.push_back(init_val);
-        lower_bounds.push_back(lb);
-        upper_bounds.push_back(ub);
-    }
-
-    // Create NLopt optimizer (COBYLA: derivative-free, constraint-capable)
-    nlopt::opt opt(nlopt::LN_COBYLA, params_to_extract.size());
-    opt.set_lower_bounds(lower_bounds);
-    opt.set_upper_bounds(upper_bounds);
-    opt.set_min_objective(nlopt_objective_wrapper, this);
-
-    // Convergence criteria
-    opt.set_xtol_rel(1e-6);
-    opt.set_ftol_rel(1e-8);
-    opt.set_maxeval(1000);
-
-    // Execute optimization
-    std::vector<double> x = initial_values;
-    double minf;
-
     BSIM4ParameterExtractionResult result;
-
-    try {
-        nlopt::result nlopt_result = opt.optimize(x, minf);
-        result.success = (nlopt_result >= 0);  // Positive values indicate success
-        result.rms_error = minf;
-        result.num_evaluations = num_evaluations_;
-
-        // Extract final parameter values
-        for (size_t i = 0; i < params_to_extract.size(); ++i) {
-            result.extracted_params[params_to_extract[i]] = x[i];
-        }
-
-        // Compute max error
-        apply_parameters(x);
-        Real max_err = 0.0;
-        for (const auto& point : measurement_data_.iv_data) {
-            Real ids_sim = simulate_ids(point.vgs, point.vds, point.vbs);
-            Real error = std::abs(ids_sim - point.ids_measured);
-            max_err = std::max(max_err, error);
-        }
-        result.max_error = max_err;
-
-        result.message = "Optimization converged successfully";
-        spdlog::info("BSIM4ParameterExtractor: Extraction completed");
-        spdlog::info("  RMS error: {:.6e} A", result.rms_error);
-        spdlog::info("  Max error: {:.6e} A", result.max_error);
-        spdlog::info("  Evaluations: {}", result.num_evaluations);
-
-    } catch (std::exception& e) {
+    auto failure = [&result](std::string message) {
         result.success = false;
-        result.message = std::string("Optimization failed: ") + e.what();
+        result.message = std::move(message);
         spdlog::error("BSIM4ParameterExtractor: {}", result.message);
-    }
+        return result;
+    };
 
+    parameters_.clear();
+    std::vector<double> position;
+    for (const auto& name : params_to_extract) {
+        const auto known = std::ranges::find(kParameters, util::to_upper_copy(name),
+                                             [](const Parameter& p) { return std::string(p.name); });
+        if (known == std::ranges::end(kParameters)) {
+            return failure(fmt::format("{} cannot be extracted; VTH0, U0, K1, VSAT and PCLM can", name));
+        }
+        if (std::ranges::contains(parameters_, known->member, &Parameter::member)) {
+            return failure(fmt::format("{} is given twice", name));
+        }
+        const Real start = params_.*known->member;
+        if (!(start >= known->lower && start <= known->upper)) {
+            return failure(fmt::format("the start value {} of {} is outside {} to {}", start, name,
+                                       known->lower, known->upper));
+        }
+        parameters_.push_back(*known);
+        position.push_back((start - known->lower) / known->range());
+    }
+    if (parameters_.empty()) return failure("no parameter to extract");
+    if (measurement_data_.iv_data.empty()) return failure("no measurements");
+
+    // The sum of the squared errors over that of the measured currents. Its
+    // square root, the RMS error, has no slope where the fit is exact.
+    const auto square = [](Real v) { return v * v; };
+    Real measured = 0.0;
+    for (const auto& point : measurement_data_.iv_data) measured += square(point.ids_measured);
+    if (!(std::isfinite(measured) && measured > 0.0)) {
+        return failure("the measured currents are all zero, or not all finite");
+    }
+    using Value = std::function<Real(const std::vector<double>&)>;
+    Value value = [&](const std::vector<double>& at) {
+        ++result.num_evaluations;
+        apply(at);
+        Real sum = 0.0;
+        for (const Real error : errors()) sum += square(error);
+        return sum / measured;
+    };
+    const nlopt::vfunc objective = [](const std::vector<double>& at, std::vector<double>& slope, void* data) {
+        const auto& f = *static_cast<const Value*>(data);
+        for (std::size_t i = 0; i < slope.size(); ++i) {
+            constexpr double kStep = 1e-5;  // of the range of the parameter
+            auto above = at, below = at;
+            above[i] = std::min(1.0, at[i] + kStep);
+            below[i] = std::max(0.0, at[i] - kStep);
+            slope[i] = (f(above) - f(below)) / (above[i] - below[i]);
+        }
+        return f(at);
+    };
+
+    nlopt::result status = nlopt::FAILURE;
+    try {
+        nlopt::opt search(nlopt::LD_SLSQP, static_cast<unsigned>(position.size()));
+        search.set_lower_bounds(0.0);
+        search.set_upper_bounds(1.0);
+        search.set_min_objective(objective, &value);
+        search.set_xtol_abs(1e-8);
+        search.set_ftol_abs(1e-14);
+        search.set_maxeval(1000);
+        double minimum = 0.0;
+        status = search.optimize(position, minimum);
+
+        apply(position);
+        for (std::size_t i = 0; i < position.size(); ++i) {
+            result.extracted_params[params_to_extract[i]] = params_.*parameters_[i].member;
+        }
+        const auto remaining = errors();
+        Real sum = 0.0;
+        for (const Real error : remaining) {
+            sum += square(error);
+            result.max_error = std::max(result.max_error, std::abs(error));
+        }
+        result.rms_error = std::sqrt(sum / static_cast<Real>(remaining.size()));
+    } catch (const std::exception& e) {
+        return failure(std::string("the search failed: ") + e.what());
+    }
+    if (status == nlopt::MAXEVAL_REACHED) return failure("the search did not converge in 1000 steps");
+
+    result.success = true;
+    result.message = "converged";
+    for (std::size_t i = 0; i < position.size(); ++i) {
+        constexpr double kAtLimit = 1e-6;
+        const bool low = position[i] < kAtLimit;
+        if (!low && position[i] <= 1.0 - kAtLimit) continue;
+        const auto& p = parameters_[i];
+        result.message += fmt::format("; {} is at its {} limit {}", p.name, low ? "lower" : "upper",
+                                      low ? p.lower : p.upper);
+    }
+    spdlog::info("BSIM4ParameterExtractor: {} (RMS error {:.3e} A, largest {:.3e} A, {} evaluations)",
+                 result.message, result.rms_error, result.max_error, result.num_evaluations);
     return result;
 }
 
-Real BSIM4ParameterExtractor::compute_objective(const std::vector<Real>& param_values) {
-    apply_parameters(param_values);
-
-    Real sum_squared_error = 0.0;
-    for (const auto& point : measurement_data_.iv_data) {
-        Real ids_sim = simulate_ids(point.vgs, point.vds, point.vbs);
-        Real error = ids_sim - point.ids_measured;
-        sum_squared_error += error * error;
+void BSIM4ParameterExtractor::apply(const std::vector<double>& position) {
+    for (std::size_t i = 0; i < parameters_.size(); ++i) {
+        const auto& p = parameters_[i];
+        params_.*p.member = p.lower + position[i] * p.range();
     }
-
-    Real rms_error = std::sqrt(sum_squared_error / measurement_data_.iv_data.size());
-    return rms_error;
 }
 
-void BSIM4ParameterExtractor::apply_parameters(const std::vector<Real>& param_values) {
-    for (size_t i = 0; i < params_to_extract_.size(); ++i) {
-        const std::string& param_name = params_to_extract_[i];
-        Real value = param_values[i];
-
-        // Apply parameter to BSIM4Params structure
-        if (param_name == "VTH0" || param_name == "vth0") {
-            params_.vth0 = value;
-        } else if (param_name == "U0" || param_name == "u0") {
-            params_.u0 = value;
-        } else if (param_name == "K1" || param_name == "k1") {
-            params_.k1 = value;
-        } else if (param_name == "VSAT" || param_name == "vsat") {
-            params_.vsat = value;
-        } else if (param_name == "PCLM" || param_name == "pclm") {
-            params_.pclm = value;
+std::vector<Real> BSIM4ParameterExtractor::errors() const {
+    const auto& points = measurement_data_.iv_data;
+    circuit::CircuitGraph circuit;
+    auto drain_source = [](std::size_t i) { return fmt::format("VD{}", i); };
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const auto g = fmt::format("g{}", i), d = fmt::format("d{}", i), b = fmt::format("b{}", i);
+        circuit.add_voltage_source(fmt::format("VG{}", i), g, "0", points[i].vgs);
+        circuit.add_voltage_source(drain_source(i), d, "0", points[i].vds);
+        circuit.add_voltage_source(fmt::format("VB{}", i), b, "0", points[i].vbs);
+        if (measurement_data_.is_nmos) {
+            circuit.add_mosfet_bsim4_n(fmt::format("M{}", i), d, g, "0", b, params_);
+        } else {
+            circuit.add_mosfet_bsim4_p(fmt::format("M{}", i), d, g, "0", b, params_);
         }
     }
-}
-
-Real BSIM4ParameterExtractor::simulate_ids(Real vgs, Real vds, Real vbs) {
-    // Create temporary BSIM4 device to simulate I_ds
-    // Use dummy node IDs (we only need the DC current calculation)
-
-    if (measurement_data_.is_nmos) {
-        devices::MOSFET_BSIM4_N device(0, "temp_device", 1, 2, 0, 0, params_);
-
-        // Compute threshold voltage
-        Real vth = device.compute_threshold_voltage(vds, vbs);
-
-        // Compute drain current
-        Real ids = device.compute_drain_current(vgs, vds, vbs, vth);
-
-        return ids;
-    } else {
-        // P-channel: use vsg/vsd convention
-        devices::MOSFET_BSIM4_P device(0, "temp_device", 1, 2, 0, 0, params_);
-
-        Real vsg = -vgs;  // Convert to P-channel convention
-        Real vsd = -vds;
-        Real vth = device.compute_threshold_voltage(vsd, vbs);
-        Real ids = device.compute_drain_current(vsg, vsd, vbs, vth);
-
-        return ids;  // Already positive for P-channel
+    solvers::DCSolver solver(circuit);
+    DenseVector solution;
+    SolverStats stats;
+    if (solver.solve(solution, stats) != ConvergenceStatus::SUCCESS) {
+        std::string at;
+        for (const auto& p : parameters_) at += fmt::format(" {}={}", p.name, params_.*p.member);
+        throw std::runtime_error("no operating point with" + at);
     }
-}
-
-double BSIM4ParameterExtractor::nlopt_objective_wrapper(
-    const std::vector<double>& x,
-    std::vector<double>& /*grad*/,
-    void* data) {
-
-    auto* extractor = static_cast<BSIM4ParameterExtractor*>(data);
-    extractor->num_evaluations_++;
-
-    std::vector<Real> params(x.begin(), x.end());
-    Real objective = extractor->compute_objective(params);
-
-    return static_cast<double>(objective);
+    // The current of a source flows into its positive terminal
+    const Real into_source = measurement_data_.is_nmos ? -1.0 : 1.0;
+    std::vector<Real> result;
+    result.reserve(points.size());
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        result.push_back(into_source * solver.get_branch_current(drain_source(i)).value() -
+                         points[i].ids_measured);
+    }
+    return result;
 }
 
 } // namespace kirimaspice::analysis

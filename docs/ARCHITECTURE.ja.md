@@ -461,11 +461,6 @@ flowchart TD
 
 ## 設計がまだ意図どおりでない箇所
 
-- **BSIM4 のパラメータ抽出が、自分のドレイン電流の式を持っています。** デバイスの式は 1 か所にだけ書くという
-  決まりに反しています（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル)）。ノイズ（`BSIM4Core::evaluate_noise`）を
-  含むどの解析も `BSIM4Core` を通りますが、`BSIM4ParameterExtractor` は簡略化した
-  `MOSFET_BSIM4::compute_drain_current` を使います。SiC MOSFET、GaN HEMT、VDMOS は、DC、AC、ノイズのどれでも、
-  電流を 1 つの `drain_current` で評価し、IGBT は `collector_current` で評価します。
 - **温度を種類ごとに設定します。** `apply_temperature_to_devices` は、一覧にない種類を飛ばします
   （[デバイス](#デバイス)を参照）。
 - **Newton 法のループを何度も書いています。** `solve_standard`、電源ステッピングと gmin ステッピング、

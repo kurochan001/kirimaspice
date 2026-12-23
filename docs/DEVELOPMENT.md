@@ -147,12 +147,11 @@ it. The private patterns of the history scan come from the
 
 A device's equations are written once. Every analysis (operating point, DC
 sweep, AC, transient, noise) evaluates a device through the same model
-code, so do not add a second copy of a formula for one analysis. Where
-this is not yet so (the BSIM4 parameter extractor),
-[KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) says so; new code must not
-add more such cases. `tests/unit/test_small_signal_consistency.cpp` checks
-that a device's AC gain equals the slope of its DC transfer curve; add a
-case there for a new device.
+code, so do not add a second copy of a formula for one analysis. The BSIM4
+parameter extraction solves a circuit for the same reason.
+`tests/unit/test_small_signal_consistency.cpp` checks that a device's AC
+gain equals the slope of its DC transfer curve; add a case there for a new
+device.
 
 The steps, with the classes and files described in
 [ARCHITECTURE](ARCHITECTURE.md#devices):

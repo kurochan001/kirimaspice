@@ -582,14 +582,6 @@ lists the directives the program parses but does not run.
 
 ## Where the design is not yet as intended
 
-- **The BSIM4 parameter extractor has its own drain current**, against the
-  rule that a device's equations are written once
-  ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)): the analyses, noise
-  included (`BSIM4Core::evaluate_noise`), go through `BSIM4Core`, and
-  `BSIM4ParameterExtractor` uses the simplified
-  `MOSFET_BSIM4::compute_drain_current`. The SiC MOSFET, the GaN HEMT and
-  the VDMOS evaluate their current in one `drain_current` for DC, AC and
-  noise, and the IGBT in `collector_current`.
 - **Temperature is applied type by type** in
   `apply_temperature_to_devices`, which skips the types it does not list
   (see [Devices](#devices)).

@@ -345,9 +345,11 @@ says otherwise.
 - **BSIM4 noise depends on the selected model.** The simulator uses
   `BSIM4Core::evaluate_noise` for the channel. The tests cover thermal
   noise, induced gate noise and correlation, and empirical and unified
-  flicker noise at selected biases. The parameter extractor still uses
-  the simplified `compute_drain_current` path. Check extracted parameters
-  in the target circuit before using them.
+  flicker noise at selected biases.
+- **The BSIM4 parameter extraction of the library is limited.** It fits
+  `VTH0`, `U0`, `K1`, `VSAT` and `PCLM`, and no other parameter, to drain
+  currents at 27 °C. It minimizes the error in amperes, so points below the
+  threshold hardly count beside those with a large current.
 - **BSIM4 junctions contribute to the terminal currents.** The source
   and drain diodes include reverse breakdown and trap-assisted tunnelling.
   DC, transient and AC include the junctions. Compare terminal currents

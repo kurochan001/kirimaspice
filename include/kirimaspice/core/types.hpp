@@ -1213,12 +1213,14 @@ struct MonteCarloResult {
 // ============================================================================
 
 /// Single measurement point for BSIM4 parameter extraction
-/// Contains terminal voltages and measured current
+/// The voltages are those between the terminals, negative for the usual bias of
+/// a P-channel device
 struct BSIM4MeasurementPoint {
     Real vgs = 0.0;         ///< Gate-source voltage [V]
     Real vds = 0.0;         ///< Drain-source voltage [V]
     Real vbs = 0.0;         ///< Bulk-source voltage [V]
-    Real ids_measured = 0.0; ///< Measured drain current [A]
+    Real ids_measured = 0.0; ///< Measured drain current [A]: from drain to source in an
+                             ///< N-channel, from source to drain in a P-channel device
 };
 
 /// BSIM4 measurement dataset for parameter extraction

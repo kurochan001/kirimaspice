@@ -161,7 +161,9 @@ commit.
   drain susceptances at 1 MHz of `CAPMOD=0`, `1` and `2` and the current of a
   forward-biased body agree with ngspice-42 to six digits (run on 2026-12-18)
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **Use the device equations for BSIM4 parameter extraction** (M). The extractor still uses a simplified drain current. Channel thermal noise and flicker noise use the selected BSIM4 noise model. [Device models](KNOWN_ISSUES.md#device-models)
+- [x] **Use the device equations for BSIM4 parameter extraction** (M). The
+  extraction solves the transistor as a circuit, and finds the parameters of a
+  card from drain currents of ngspice-47. [Device models](KNOWN_ISSUES.md#device-models)
 - [ ] **BSIM4 mobility selectors and remaining limits** (M). `MOBMOD=3/4/6` fall back to mode 0. Modes 0, 1, 2 and 5 are implemented, as are `RDSMOD=0/1`, `TEMPMOD=0/1/2/3` and `RDSWMIN`. Recheck the `DROUT=0`, `DSUB=0` and exponential-limit cases. [Device models](KNOWN_ISSUES.md#device-models)
 - [x] **BSIM4's threshold with body bias** (S). The rest of the difference came from the digits of the permittivities and the electron charge. The threshold now follows ngspice-47's to a nanovolt.
 - [x] **BSIM4's tunnelling current through the gate oxide** (M): `IGCMOD`

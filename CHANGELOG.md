@@ -84,6 +84,13 @@
   wrong sign, so the correlation was up to twice too strong. The total noise
   at the drain at 1 GHz was off by up to 10 % in the cards tried, with the
   gate behind an impedance.
+- The BSIM4 parameter extraction of the library (`BSIM4ParameterExtractor`)
+  fits the drain current of the simulator. It had a simplified current that
+  was off by orders of magnitude, so it returned its start values and
+  reported success. From drain currents of ngspice-47 it now finds `VTH0`,
+  `U0`, `K1`, `VSAT` and `PCLM` of the card, for N and P. It reports a failure
+  for other parameters, without measurements and when the search does not
+  converge, and names a parameter that ends at a limit of the search.
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,
