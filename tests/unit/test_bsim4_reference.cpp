@@ -707,6 +707,27 @@ TEST(BSIM4AgainstNgspice, LargeEarlyVoltages) {
     }
 }
 
+// Dopings of the channel, the source and drain, and the gate above 1e20,
+// 1e23 and 1e23 are per m^3. ngspice-47, run 2026-12-23: `id` of m1 for the
+// reference card with <per_cm3> and with <per_m3>, W = 1 um, L = 0.18 um,
+// VGS = VDS = 1 V.
+TEST(BSIM4AgainstNgspice, DopingsPerCubicMetre) {
+    struct Point {
+        const char *per_cm3, *per_m3;
+        Real id;
+    };
+    for (const auto& p : {Point{"ndep=3e17", "ndep=3e23", 2.456944742625e-05},
+                          Point{"nsd=2e20", "nsd=2e26", 1.235891559863e-04},
+                          Point{"ngate=5e19", "ngate=5e25", 9.769636897436e-05}}) {
+        for (const char* extra : {p.per_cm3, p.per_m3}) {
+            const DrainRow row = drain_row_of_m1("M1 d g s b nch L=0.18u W=1u",
+                std::string(".model nch nmos level=14 version=4.8.1 toxe=3e-9 vth0=0.5 u0=0.067 vsat=8e4 ") +
+                    extra + "\n", 1.0, 1.0, 0.0, 0.0);
+            EXPECT_NEAR(row.ids, p.id, 1e-7 * p.id) << extra;
+        }
+    }
+}
+
 // The depletion of the poly-silicon gate (NGATE) takes a part of the gate
 // voltage above VFB + phi, on either side of the drain/source interchange.
 // VFB is that of the card or follows from VTH0, and NGATE above 1e23 is

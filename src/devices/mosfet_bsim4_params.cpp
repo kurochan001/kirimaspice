@@ -729,6 +729,10 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     const auto rdsmod = model_params.find("rdsmod");
     const bool external_access = rdsmod != model_params.end() && rdsmod->second == 1.0;
 
+    // Dopings are per cm^3. As in the BSIM4 4.8.3 code (b4mpar.c), a value
+    // above the largest plausible one is per m^3.
+    auto per_cm3 = [](Real doping, Real largest) { return doping > largest ? doping * 1e-6 : doping; };
+
     for (const auto& [key, value] : model_params) {
         // Process Parameters
         if (key == "version") bsim4_params.version = value;
@@ -763,9 +767,9 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "a2") bsim4_params.a2 = value;
         else if (key == "keta") bsim4_params.keta = value;
         else if (key == "nsub") bsim4_params.nsub = value;
-        else if (key == "ndep") bsim4_params.ndep = value;
-        else if (key == "nch") bsim4_params.ndep = value;  // NCH is alias for NDEP in BSIM4
-        else if (key == "nsd") bsim4_params.nsd = value;
+        else if (key == "ndep") bsim4_params.ndep = per_cm3(value, 1e20);
+        else if (key == "nch") bsim4_params.ndep = per_cm3(value, 1e20);  // NCH is alias for NDEP in BSIM4
+        else if (key == "nsd") bsim4_params.nsd = per_cm3(value, 1e23);
         else if (key == "phi") bsim4_params.phi = value;
         else if (key == "phin") bsim4_params.phin = value;
         else if (key == "gamma1") bsim4_params.gamma1 = value;
@@ -824,7 +828,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "rdsmod" && (value == 0.0 || value == 1.0)) bsim4_params.rdsmod = static_cast<int>(value);
         else if (key == "rswmin") bsim4_params.rswmin = value;
         else if (key == "rdwmin") bsim4_params.rdwmin = value;
-        else if (key == "ngate") bsim4_params.ngate = value > 1e23 ? value * 1e-6 : value;
+        else if (key == "ngate") bsim4_params.ngate = per_cm3(value, 1e23);
         else if (key == "vfbsdoff" && external_access) bsim4_params.vfbsdoff = value;
         else if (key == "tvfbsdoff" && external_access) bsim4_params.tvfbsdoff = value;
         else if (key == "rsw") bsim4_params.rsw = value;

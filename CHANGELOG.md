@@ -46,6 +46,9 @@
   is on: by 13 % with `NGATE=1e20` and `TOXE=2n` at 1.2 V. Cards without
   `NGATE` give the same results as before.
   [BSIM4 poly-gate depletion](docs/REFERENCE_MANUAL.md#bsim4-poly-gate-depletion-level14-or-54)
+- `NDEP` above 1e20 and `NSD` above 1e23 on a BSIM4 card are read as
+  m<sup>−3</sup>, as in the BSIM4 code. They were taken as cm<sup>−3</sup>,
+  so a card with `NDEP=1.7e23` had no drain current.
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,
