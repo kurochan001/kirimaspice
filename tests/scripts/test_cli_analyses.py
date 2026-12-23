@@ -3383,12 +3383,11 @@ class CliAnalyses(unittest.TestCase):
         # A capacitor shifts the measured gate current by 90 degrees. Adding
         # it to the intrinsic drain current makes the sign of the imaginary
         # cross spectrum visible at the output. References from ngspice-47,
-        # except the ADOS=0 row (manual equations 10.15-10.31 with Coxeff=Cox)
-        # and RNOIB=0 (both spectra vanish per the condition above 10.22).
+        # except RNOIB=0 (both spectra vanish per the condition above 10.22).
         length_model = "RNOIA=.68 RNOIB=.32 RNOIC=.3 TNOIA=1.4e6 TNOIB=2.1e6 TNOIC=1.9e6"
         for sign, vg, vd, vb, nf, model, gain, refs in (
                 (1, 1.04, .84, -.2, 1, "ADOS=0 TOXP=3n", 100,
-                 (5.206273821e-12, 5.201812791e-12, 5.224032573e-12, 1.828006681e-10)),
+                 (5.206275924e-12, 5.202112951e-12, 5.253857489e-12, 1.828714965e-10)),
                 (1, 1.04, .84, -.2, 1, "RNOIB=0", 100, (0, 0, 0, 0)),
                 (1, 1.04, .84, -.2, 1, "RNOIC=0", 100,
                  (4.936931717e-12, 4.936976666e-12, 5.365794478e-12, 1.743561492e-10)),
