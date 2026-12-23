@@ -3101,8 +3101,9 @@ class CliAnalyses(unittest.TestCase):
                     self.assertAlmostEqual(-drop / current, resistance, delta=5e-6 * resistance + 1e-10)
 
     def test_bsim4_access_flat_band(self):
-        # BSIM4 4.18, 5.18 and 13.5. Recover the source resistance from a
-        # measured DC drop and current, including the thermal flat-band shift.
+        # BSIM4 4.18 and 5.18, with the flat band of the BSIM4 4.8.3 code
+        # (b4temp.c): that of TNOM, without VFBSDOFF. Recover the source
+        # resistance from a measured DC drop and current.
         for sign, kind in ((1, "nmos"), (-1, "pmos")):
             for temp in (27, 75):
                 with self.subTest(kind=kind, temperature=temp):
@@ -3118,7 +3119,7 @@ class CliAnalyses(unittest.TestCase):
                     row = next(line for line in result.stdout.splitlines() if re.match(r"^-?0\.8\t", line))
                     _, drop, current = map(float, row.split())
                     inner = .06 - sign * drop
-                    flat_band = 8.617087e-5 * (temp + 273.15) * math.log(.1) + .19 * (1 + .001 * (temp - 27))
+                    flat_band = 8.617087e-5 * 300.15 * math.log(.1)
                     gate = 1.21 - inner - flat_band
                     overdrive = .5 * (gate + math.hypot(gate, .01))
                     bias = 1 / (1 + .8 * overdrive) - .2 * (-.2 - inner)
