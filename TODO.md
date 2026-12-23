@@ -110,8 +110,9 @@ Small items with a direct effect on netlists written for ngspice.
   backward Euler it rarely rises again, which damps an LC oscillation.
   Decide the rule, for example the order that allows the longest step
   ([analyses](KNOWN_ISSUES.md#analyses)).
-- [ ] **What `CHGTOL` does** (S). The charge estimate leaves out
-  `LTE_RELTOL`, so `CHGTOL` has almost no effect. Decide the rule against the
+- [ ] **What `CHGTOL` does** (M). A bipolar transistor measures its charges
+  against `CHGTOL` alone, and the other devices against the charge plus
+  `CHGTOL`, without `LTE_RELTOL`. Decide one rule for all devices, against the
   ngspice manual ([analyses](KNOWN_ISSUES.md#analyses)).
 - [ ] **The default time step, against ngspice-47** (M). Compare the
   fixed and the adaptive steps with ngspice-47 on the examples (points,

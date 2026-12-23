@@ -71,8 +71,8 @@ The known-failure list is empty.
   wrong directory then, `TemperatureSweepValidation` and
   `VdsatBranchSelection`), 7 failed and 1 was disabled.
 - **`LTEToleranceTest.CHGTOL_TighterRequiresMoreSteps` compares two circuits
-  at rest,** so it does not test `CHGTOL`, which has almost no effect today
-  ([analyses](#analyses)). It waits for a decision on what `CHGTOL` should do.
+  at rest,** so it does not test `CHGTOL` ([analyses](#analyses)). It waits
+  for a decision on what `CHGTOL` should do.
 - **Some tests check little.** `MinimalBJTPhase` checks the sign of an
   amplifier's gain and that it is above 0.1; `BJTWithRbPhase` allows 0.1 V
   for an output of 0.47 V. The tests of the simplified BSIM3 mostly compare
@@ -272,11 +272,14 @@ document also lists differences not decided there.
 Measured with the program built from commit `91af284`, unless an entry
 says otherwise.
 
-- **`CHGTOL` has almost no effect on adaptive steps.** The charge estimate of
-  a device is a difference of charges over the charge itself plus `CHGTOL`,
-  without `LTE_RELTOL`. It cannot exceed 2, and passes with the default
-  `TRTOL=7`. An RC charge takes the same 90 points for every `CHGTOL` from
-  1e-20 to 1e-9 C (measured 2026-12-24).
+- **`CHGTOL` means different things on adaptive steps.** A bipolar transistor
+  divides the change of its charges by `CHGTOL` alone, so `CHGTOL` sets its
+  steps: an inverter with 1 kΩ takes 404 points in 200 ns with 1e-9 C, 1295
+  with the default 1e-14 C, and with 1e-16 C it stops at the limit of 100 000
+  steps. The other devices divide by the charge itself plus `CHGTOL`, without
+  `LTE_RELTOL`. A charge then contributes at most 2, below the default
+  `TRTOL=7`, and `CHGTOL` has little effect: none on an RC charge, and 307 to
+  387 points for a diode between 1e-20 and 1e-9 C (measured 2026-12-24).
 - **The automatic order can stay at backward Euler on an oscillation.** On
   adaptive steps without a `METHOD`, the order rises when the estimate is
   below 0.2, while the steps of order 1 settle near 0.8. An LC circuit (1 mH,
