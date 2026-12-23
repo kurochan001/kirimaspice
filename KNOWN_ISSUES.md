@@ -397,6 +397,14 @@ says otherwise.
   the thermal voltage, short-channel effects and DIBL. The earlier
   [measurements documented at `60c52d5`](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.md)
   do not establish error bounds for this preview.
+- **With a bulk bias, the flicker noise of BSIM4 differs slightly from
+  ngspice-47.** The bulk charge factor in the unified model (`FNOIMOD=1`,
+  the default) has the body-bias term of `KETA` here, and the noise of the
+  BSIM4 4.8.3 code takes the factor without it. With the default `KETA` the
+  noise voltage at the drain is 0.6 % higher at V<sub>BS</sub> = −0.4 V and
+  1.1 % higher at −0.8 V, and equal at 0 V or with `KETA=0` (N-channel, 10 µm
+  by 0.5 µm, `TOXE=1.5n`, V<sub>GS</sub> = V<sub>DS</sub> = 1.2 V, 1 kHz; run
+  on 2026-12-24).
 - **In AC, BSIM4's tunnelling current to the bulk (`IGBMOD=1`) differs
   slightly from ngspice-47.** The current has the factor V<sub>GS</sub> −
   V<sub>BS</sub>, and the BSIM4 4.8.3 code multiplies the derivative of this
