@@ -55,6 +55,7 @@ using std::exp;
 using std::log;
 using std::log1p;
 using std::max;
+using std::min;
 using std::sqrt;
 using std::tanh;
 
@@ -162,6 +163,35 @@ std::array<T, 4> inversion_charges(T drive, T vd, T abulk, C c, T field_charge,
     return {channel - bulk, drain, source, bulk};
 }
 
+/// The parameters of GIDL, or those of GISL.
+struct LeakageCard {
+    Real a, b, c, e, r, k, f;
+};
+
+// The gate-induced leakage current of one end of the channel (BSIM4 4.8.3,
+// b4ld.c), for a width in m. The end is the "drain" here: for GISL the
+// caller interchanges drain and source.
+template <typename T>
+T gate_induced_leakage(const BSIM4Params& p, const LeakageCard& card, Real width,
+                       const T& vds, const T& vgs, const T& vbd) {
+    constexpr Real kLimit = 100.0, kMinExpl = 3.720075976e-44, kMaxExpl = 2.688117142e+43;
+    const bool original = p.gidlmod == 0;
+    // The field [V/m] in the overlap, where silicon lies under the oxide
+    const T field = (vds - (original ? 1.0 : card.r) * vgs - card.e) / (3.0 * p.toxe);
+    if (card.a <= 0.0 || card.b <= 0.0 || field <= 0.0) return 0.0;
+    const T exponent = card.b / field;
+    const T tunnelling = width * card.a * field * (exponent < kLimit ? exp(-exponent) : T(kMinExpl));
+    if (original) {
+        if (card.c <= 0.0 || vbd > 0.0) return 0.0;
+        const T cubed = -vbd * vbd * vbd;
+        return tunnelling * (cubed / (card.c + cubed));
+    }
+    // GIDLMOD = 1, where CGIDL counts only by its sign
+    if (card.c < 0.0) return 0.0;
+    const T body = card.k / min(vbd - card.f, T(p.gidlclamp));
+    return tunnelling * (body < kLimit ? exp(body) : T(kMaxExpl));
+}
+
 }  // namespace
 
 BSIM4ShortChannelFactor bsim4_short_channel_factor(Real x) {
@@ -195,6 +225,16 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
                                  : 0.6 * params_.xj * coxe;
     };
     if (std::isnan(params_.ckappad)) params_.ckappad = params_.ckappas;
+    // GISL takes the parameters of GIDL that its own card lines leave out
+    for (auto [gisl, gidl] : {std::pair{&BSIM4Params::agisl, &BSIM4Params::agidl},
+                              {&BSIM4Params::bgisl, &BSIM4Params::bgidl},
+                              {&BSIM4Params::cgisl, &BSIM4Params::cgidl},
+                              {&BSIM4Params::egisl, &BSIM4Params::egidl},
+                              {&BSIM4Params::rgisl, &BSIM4Params::rgidl},
+                              {&BSIM4Params::kgisl, &BSIM4Params::kgidl},
+                              {&BSIM4Params::fgisl, &BSIM4Params::fgidl}}) {
+        if (std::isnan(params_.*gisl)) params_.*gisl = params_.*gidl;
+    }
     params_.ckappas = std::max(0.02, params_.ckappas);
     params_.ckappad = std::max(0.02, params_.ckappad);
     params_.cgso = overlap(params_.cgso, params_.cgsl);
@@ -395,9 +435,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         const auto channel = channel_at(Voltage::variable(vgs, 0), Voltage::variable(vds, 1),
                                         Voltage::variable(vbs, 2));
         const auto& current = channel.current;
-        // Channel noise excludes the junction leakage currents at the drain.
-        const Voltage ids = drain_to_source(noise ? current.ids_conductance * current.vdseff : current.ids,
-                                            channel.bias.reverse_mode);
+        const Voltage ids = drain_to_source(current.ids, channel.bias.reverse_mode);
         op.ids = ids.value;
         op.gm = ids.slope[0];
         op.gds = ids.slope[1];
@@ -407,11 +445,24 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         op.d_input_conductance = input.slope;
         op.vth = polarity_ * channel.th.vth.value;
         op.vdsat = polarity_ * channel.th.vdsat.value;
+
+        // The leakage of each end depends on its own voltages, whichever of
+        // the two is the drain of the channel.
+        auto leakage = [&](const LeakageCard& card, const Voltage& d, const Voltage& g, const Voltage& b) {
+            const Voltage i = polarity_ * params_.parallel_copies() * params_.channel_current_factor() *
+                              gate_induced_leakage(params_, card, drain_geometry_.gate_edge, d, g, b);
+            return BSIM4Leakage{i.value, i.slope[0], i.slope[1], i.slope[2]};
+        };
+        const auto& p = params_;
+        const Voltage g = Voltage::variable(vgs, 0) * polarity_, d = Voltage::variable(vds, 1) * polarity_,
+                      b = Voltage::variable(vbs, 2) * polarity_;
+        op.gidl = leakage({p.agidl, p.bgidl, p.cgidl, p.egidl, p.rgidl, p.kgidl, p.fgidl}, d, g, b - d);
+        op.gisl = leakage({p.agisl, p.bgisl, p.cgisl, p.egisl, p.rgisl, p.kgisl, p.fgisl}, -d, g - d, b);
     }
 
     if (noise) {
         const auto [bias, th, current] = channel_at(vgs, vds, vbs);
-        op.ids = drain_to_source(current.ids_conductance * current.vdseff, bias.reverse_mode);
+        op.ids = drain_to_source(current.ids, bias.reverse_mode);
         if (params_.fnoimod == 1) {
             noise->unified_flicker_power = unified_flicker_power(bias, th, current, noise_length);
         }
@@ -1564,9 +1615,9 @@ T BSIM4Core::compute_vascbe(const T& vds, const T& Vdseff, Real leff) const {
     return VASCBE;
 }
 
-// The channel current and the leakage currents at the drain, for T = Real or
-// with their derivatives for T = core::Dual (BSIM4.8.3 User's Manual, chapters
-// 5 and 6; b4ld.c). The output-resistance mechanisms multiply the channel
+// The channel current, for T = Real or with its derivatives for
+// T = core::Dual (BSIM4.8.3 User's Manual, chapters 5 and 6; b4ld.c). The
+// output-resistance mechanisms multiply the channel
 // conductance; the last step multiplies it by Vdseff.
 template <typename T>
 BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
@@ -1624,16 +1675,11 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     // Substrate-current body effect
     conductance *= 1.0 + diffVds / max(compute_vascbe(bias.vds, vdseff, leff), 1e-9);
 
-    // GIDL and GISL (BSIM4.8.3 User's Manual, section 6.7) add to the
-    // channel current at the drain.
-    const T ids = conductance * vdseff + compute_gidl(bias.vgs, bias.vds, bias.vbs) +
-                  compute_gisl(bias.vgs, bias.vds, bias.vbs);
-
     // BSIM4 9.6. The single-finger channel conductance is available
     // before multiplication by Vdseff, including at zero drain bias.
     const T input_conductance = params_.has_intrinsic_gate_resistance() ?
         params_.xrcrg1 * (conductance + params_.xrcrg2 * beta * Vt) : T(0.0);
-    return {max(ids, 0.0), conductance, vdseff, input_conductance};
+    return {max(conductance * vdseff, 0.0), conductance, vdseff, input_conductance};
 }
 
 Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
@@ -1912,78 +1958,6 @@ T BSIM4Core::compute_vdsat_complex(const T& Vgst2Vtm, const T& Abulk, const T& E
     }
 
     return Vdsat;
-}
-
-// ===================================================================
-// GIDL/GISL Leakage Current Calculation
-// Reference: BSIM4.8.3 User's Manual Section 6.7
-//            ngspice b4ld.c lines 2100-2170
-// ===================================================================
-
-template <typename T>
-T BSIM4Core::compute_gidl(const T& vgs, const T& vds, const T& vbs) const {
-    spdlog::trace("GIDL: Entry - vgs={:.6e}, vds={:.6e}, vbs={:.6e}, agidl={:.6e}", vgs, vds, vbs, params_.agidl);
-    if (params_.agidl <= 0.0) {
-        spdlog::trace("GIDL: Disabled (agidl <= 0)");
-        return 0.0;  // GIDL disabled
-    }
-    const T vgd = vgs - vds;
-    const T vbd = vbs - vds;
-
-    // GIDL occurs when Vgd < 0 (gate pulls down drain potential)
-    if (vgd >= 0.0) {
-        spdlog::trace("GIDL: Early return (vgd >= 0)");
-        return 0.0;
-    }
-
-    // Avoid division by zero or negative Vbd
-    if (vbd >= -1e-9) {
-        spdlog::trace("GIDL: Early return (vbd >= -1e-9, vbd={:.6e})", vbd);
-        return 0.0;
-    }
-
-    // Exponential tunneling model
-    // Igidl = Weff × Agidl × Vbd × exp(-Bgidl / Vbd) × (1 + Cgidl × Vgd)
-    const T T0 = -params_.bgidl / vbd;
-    spdlog::trace("GIDL: T0={:.6e} (bgidl={:.6e})", T0, params_.bgidl);
-    const T T1 = exp(clamp(T0, -20.0, 20.0));  // Prevent overflow
-    const T T2 = 1.0 + params_.cgidl * vgd;
-    spdlog::trace("GIDL: T1={:.6e}, T2={:.6e} (cgidl={:.6e})", T1, T2, params_.cgidl);
-
-    const T Igidl = dimensions_.width * params_.agidl * (-vbd) * T1 * T2;  // Fix sign error
-    spdlog::trace("GIDL: Igidl_raw={:.6e} (weff={:.6e})", Igidl, dimensions_.width);
-
-    const T Igidl_final = max(Igidl, 0.0);
-    spdlog::trace("GIDL: Final Igidl={:.6e} (max of raw and 0)", Igidl_final);
-    return Igidl_final;
-}
-
-template <typename T>
-T BSIM4Core::compute_gisl(const T& vgs, const T& vds, const T& vbs) const {
-    spdlog::trace("GISL: Entry - vgs={:.6e}, vds={:.6e}, vbs={:.6e}, agisl={:.6e}", vgs, vds, vbs, params_.agisl);
-    if (params_.agisl <= 0.0) {
-        return 0.0;  // GISL disabled
-    }
-
-    // GISL occurs when Vgs < 0 (gate pulls down source potential)
-    if (vgs >= 0.0) {
-        return 0.0;
-    }
-
-    // Avoid division by zero or negative Vbs
-    if (vbs >= -1e-9) {
-        return 0.0;
-    }
-
-    // Igisl = Weff × Agisl × Vbs × exp(-Bgisl / Vbs) × (1 + Cgisl × Vgs)
-    const T T0 = -params_.bgisl / vbs;
-    const T T1 = exp(clamp(T0, -20.0, 20.0));  // Prevent overflow
-    const T T2 = 1.0 + params_.cgisl * vgs;
-    spdlog::trace("GISL: T1={:.6e}, T2={:.6e} (cgisl={:.6e})", T1, T2, params_.cgisl);
-
-    const T Igisl = dimensions_.width * params_.agisl * (-vbs) * T1 * T2;  // Fix sign error
-
-    return max(Igisl, 0.0);  // Ensure non-negative
 }
 
 }  // namespace kirimaspice::devices

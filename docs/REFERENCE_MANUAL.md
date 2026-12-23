@@ -530,6 +530,25 @@ each charge follows is in the [device table](TRANSIENT_ANALYSIS.md#device-model-
 and how far each model can be trusted in
 [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
 
+### BSIM4 gate-induced leakage (`LEVEL=14` or `54`)
+
+A high voltage between drain and gate makes a current tunnel from the drain
+to the bulk (GIDL), also when the transistor is off, and in the same way from
+the source (GISL). It flows when the card gives `AGIDL` or `AGISL`, which are
+0 by default, and enters in every analysis.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `GIDLMOD` | 0 | 0 for the original equation; 1 for that of BSIM4.7, which uses `RGIDL`, `KGIDL` and `FGIDL` |
+| `AGIDL` | 0 | coefficient of the current (S) |
+| `BGIDL` | 2.3e9 | coefficient in the exponential (V/m) |
+| `CGIDL` | 0.5 | body-bias coefficient (V³) of `GIDLMOD=0`; in `GIDLMOD=1` only a negative value counts, which turns the current off |
+| `EGIDL` | 0.8 | band bending at which the current starts (V) |
+| `RGIDL` | 1 | factor of V<sub>GS</sub> |
+| `KGIDL`, `FGIDL` | 0, 1 | body-bias coefficient and offset (V) |
+| `GIDLCLAMP` | −1e-5 | upper limit (V) of V<sub>BD</sub> − `FGIDL` |
+| `AGISL`, `BGISL`, `CGISL`, `EGISL`, `RGISL`, `KGISL`, `FGISL` | those of GIDL | the same for the source |
+
 ### BSIM4 capacitances (`LEVEL=14` or `54`)
 
 The default model-card setting `CAPMOD=2` uses four terminal charges in

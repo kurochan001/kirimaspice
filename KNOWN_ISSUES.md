@@ -397,6 +397,13 @@ says otherwise.
   the thermal voltage, short-channel effects and DIBL. The earlier
   [measurements documented at `60c52d5`](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.md)
   do not establish error bounds for this preview.
+- **In AC, BSIM4's leakage with `GIDLMOD=1` and `KGIDL` differs from
+  ngspice-47.** The factor of `KGIDL` depends on the voltage between bulk
+  and drain. The AC of ngspice-47 leaves its change with the drain voltage
+  out: with `KGIDL=0.3`, `FGIDL=0.4` and `RGIDL=0.7` its dI<sub>B</sub>/dV<sub>D</sub>
+  is −6.541e-5 S at V<sub>G</sub> = −1 V, V<sub>D</sub> = 1.2 V and
+  V<sub>B</sub> = 0, where the slope of its own DC current is −7.013e-5 S,
+  the value here (run 2026-12-23). The DC currents agree.
 - **The level 3 MOSFET differs from ngspice-47 where ngspice-47 departs
   from the published equations.** Level 3 follows SPICE's level 3 as
   published (Vladimirescu and Liu, UCB/ERL M80/7, 1980), and agrees with

@@ -30,8 +30,16 @@
 
 namespace kirimaspice::devices {
 
+/// A leakage current from a diffusion to the bulk, with its derivatives.
+struct BSIM4Leakage {
+    Real current = 0.0;  ///< Physical current into the diffusion's terminal [A]
+    Real gm = 0.0;       ///< Its derivative in Vgs [S]
+    Real gds = 0.0;      ///< Its derivative in Vds [S]
+    Real gmb = 0.0;      ///< Its derivative in Vbs [S]
+};
+
 struct BSIM4OperatingPoint {
-    Real ids = 0.0;    ///< Drain current (A), positive from drain to source
+    Real ids = 0.0;    ///< Channel current (A), positive from drain to source
     Real gm = 0.0;     ///< dIds/dVgs (S)
     Real gds = 0.0;    ///< dIds/dVds (S)
     Real gmb = 0.0;    ///< dIds/dVbs (S)
@@ -39,6 +47,8 @@ struct BSIM4OperatingPoint {
     Real vdsat = 0.0;  ///< Velocity-saturation drain voltage (V)
     Real input_conductance = 0.0; ///< Intrinsic gate-to-channel charging conductance [S]
     std::array<Real, 3> d_input_conductance{}; ///< Derivatives in physical Vgs, Vds, Vbs [S/V]
+    BSIM4Leakage gidl;  ///< Gate-induced leakage from the drain to the bulk
+    BSIM4Leakage gisl;  ///< Gate-induced leakage from the source to the bulk
 };
 
 struct BSIM4NoiseOperatingPoint {
@@ -108,8 +118,8 @@ struct BSIM4ThresholdState {
 /// Currents of one finger, from drain to source in the orientation of the bias.
 template <typename T>
 struct BSIM4ChannelCurrent {
-    T ids = 0.0;                ///< Channel and gate-induced leakage current [A]
-    T ids_conductance = 0.0;    ///< Channel current before the multiplication by Vdseff [A/V]
+    T ids = 0.0;                ///< Channel current [A]
+    T ids_conductance = 0.0;    ///< The same before the multiplication by Vdseff [A/V]
     T vdseff = 0.0;             ///< Effective Vds of that multiplication [V]
     T input_conductance = 0.0;  ///< Intrinsic gate-to-channel charging conductance [S]
 };
@@ -243,24 +253,6 @@ private:
     /// Effective gate overdrive (BSIM4 manual, eq. 3.7).
     template <typename T>
     void compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const;
-
-    /// Calculate GIDL current (Gate-Induced Drain Leakage) [A]
-    /// Reference: BSIM4.8.3 User's Manual Section 6.7, ngspice b4ld.c lines 2100-2130
-    /// @param vgs Gate-source voltage [V]
-    /// @param vds Drain-source voltage [V]
-    /// @param vbs Bulk-source voltage [V]
-    /// @return GIDL current [A] (always non-negative)
-    template <typename T>
-    T compute_gidl(const T& vgs, const T& vds, const T& vbs) const;
-
-    /// Calculate GISL current (Gate-Induced Source Leakage) [A]
-    /// Reference: BSIM4.8.3 User's Manual Section 6.7, ngspice b4ld.c lines 2140-2170
-    /// @param vgs Gate-source voltage [V]
-    /// @param vds Drain-source voltage [V]
-    /// @param vbs Bulk-source voltage [V]
-    /// @return GISL current [A] (always non-negative)
-    template <typename T>
-    T compute_gisl(const T& vgs, const T& vds, const T& vbs) const;
 
     /// Compute quantum-corrected Coxeff and transconductance parameter beta.
     /// Reference: ngspice b4ld.c lines 1810-1827.

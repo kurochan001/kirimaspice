@@ -41,7 +41,7 @@ namespace kirimaspice::devices {
  * BSIM4 (Berkeley Short-channel IGFET Model version 4) is the latest
  * industry-standard compact MOSFET model for IC design. It extends BSIM3
  * with improved models for:
- *   - Gate tunneling current (IGIDL/IGISL)
+ *   - Gate-induced drain and source leakage (GIDL, GISL)
  *   - STI (Shallow Trench Isolation) stress effects
  *   - Well proximity effects (WPE)
  *   - Asymmetric source/drain junctions

@@ -217,6 +217,9 @@ commit.
   one evaluation of the terminal charges in place of seven
   (`BSIM4Core::intrinsic_charges`). All nine independent capacitances agree
   with ngspice-47 to the six digits that `.PRINT AC` shows.
+- [x] **BSIM4's gate-induced leakage** (M): GIDL and GISL with `GIDLMOD` 0
+  and 1. The currents of all four terminals agree with ngspice-47 to
+  5·10<sup>−6</sup> for 12 cards at 60 bias points each, NMOS and PMOS.
 - [x] **BSIM4's bulk charge factor** (S): `K3B` counts in it, and its limits
   are those of the BSIM4 code. Drain currents with `K3B`, `A0`, `AGS` and
   `B0` agree with ngspice-47 to 5·10<sup>−6</sup>.

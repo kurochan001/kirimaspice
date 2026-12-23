@@ -315,25 +315,27 @@ struct BSIM4Params {
     Real phieot = 0.7;      ///< Surface potential used with the eot model [V]
 
     //==========================================================================
-    // GIDL/GISL Parameters (gate-induced drain leakage, new in BSIM4)
+    // GIDL and GISL: the gate-induced leakage from the drain, and from the
+    // source, to the bulk. A parameter of GISL that is NaN takes the value
+    // of its counterpart of GIDL.
     //==========================================================================
 
-    Real gidlmod = 0;       ///< Flag for GIDL model
-    Real agidl = 0.0;       ///< Pre-exponential constant for GIDL [Ω⁻¹]
-    Real bgidl = 2.3e9;     ///< Exponential constant for GIDL [V/m]
-    Real cgidl = 0.5;       ///< Parameter for body-bias effect on GIDL [V³]
-    Real egidl = 0.8;       ///< Fitting parameter for Vgs dependence of GIDL
-    Real rgidl = 1.0;       ///< Parameter for conductance in GIDL [Ω·m]
-    Real kgidl = 0.0;       ///< Parameter for temperature effect on GIDL [V]
-    Real fgidl = 1.0;       ///< Parameter for Vgst dependence of GIDL
-    Real agisl = 0.0;       ///< Pre-exponential constant for GISL [Ω⁻¹]
-    Real bgisl = 2.3e9;     ///< Exponential constant for GISL [V/m]
-    Real cgisl = 0.5;       ///< Parameter for body-bias effect on GISL [V³]
-    Real egisl = 0.8;       ///< Fitting parameter for Vgs dependence of GISL
-    Real rgisl = 1.0;       ///< Parameter for conductance in GISL [Ω·m]
-    Real kgisl = 0.0;       ///< Parameter for temperature effect on GISL [V]
-    Real fgisl = 1.0;       ///< Parameter for Vgst dependence of GISL
-    Real gidlclamp = -1.0e-5; ///< Clamp value for GIDL current scaling
+    int gidlmod = 0;        ///< 0: the original equation; 1: that of BSIM4.7, with RGIDL, KGIDL and FGIDL
+    Real agidl = 0.0;       ///< Pre-exponential coefficient [S], 0 for no leakage
+    Real bgidl = 2.3e9;     ///< Exponential coefficient [V/m]
+    Real cgidl = 0.5;       ///< Body-bias coefficient [V³]
+    Real egidl = 0.8;       ///< Band bending at the onset [V]
+    Real rgidl = 1.0;       ///< Gate-bias coefficient
+    Real kgidl = 0.0;       ///< Body-bias coefficient of GIDLMOD 1 [V]
+    Real fgidl = 1.0;       ///< Body-bias offset of GIDLMOD 1 [V]
+    Real agisl = std::numeric_limits<Real>::quiet_NaN();
+    Real bgisl = std::numeric_limits<Real>::quiet_NaN();
+    Real cgisl = std::numeric_limits<Real>::quiet_NaN();
+    Real egisl = std::numeric_limits<Real>::quiet_NaN();
+    Real rgisl = std::numeric_limits<Real>::quiet_NaN();
+    Real kgisl = std::numeric_limits<Real>::quiet_NaN();
+    Real fgisl = std::numeric_limits<Real>::quiet_NaN();
+    Real gidlclamp = -1.0e-5; ///< Upper limit of Vbd - FGIDL in GIDLMOD 1 [V], below zero
     Real idovvdsc = 1.0e-9;   ///< Clamp for Idov-Vds term in CV/Noise equations
 
     //==========================================================================

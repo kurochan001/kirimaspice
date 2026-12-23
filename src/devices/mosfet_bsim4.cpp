@@ -194,23 +194,13 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
     last_evaluation_ = std::isfinite(op.vth)
         ? std::optional(core::FetEvaluation{at, Traits::voltage_sign * op.vth}) : std::nullopt;
 
-    const Real gm = std::isfinite(op.gm) ? op.gm : 0.0;
-    const Real gds = std::isfinite(op.gds) ? op.gds : 0.0;
-    const Real gmb = std::isfinite(op.gmb) ? op.gmb : 0.0;
-    Real ids = std::isfinite(op.ids) ? op.ids : 0.0;
-
-    // The Norton current of Newton's linearization, at the voltages that the
-    // model was evaluated at
-    const Real id_eq = ids - gm * vgs - gds * vds - gmb * vbs;
-
     // DEBUG: Log BSIM4 operating point values
     if (log_count_ < 20) {
         spdlog::debug("{} eval [call {}]:", polarity_name(), log_count_);
         spdlog::debug("  Evaluated at: vgs={:.6f}, vds={:.6f}, vbs={:.6f}", vgs, vds, vbs);
         spdlog::debug("  Node voltages: vd={:.6f}, vg={:.6f}, vs={:.6f}, vb={:.6f}", vd, vg, vs, vb);
-        spdlog::debug("  DC current: ids={:.6e} A", ids);
-        spdlog::debug("  Transconductances: gm={:.6e} S, gds={:.6e} S, gmb={:.6e} S", gm, gds, gmb);
-        spdlog::debug("  Equivalent current: id_eq={:.6e} A", id_eq);
+        spdlog::debug("  DC current: ids={:.6e} A", op.ids);
+        spdlog::debug("  Transconductances: gm={:.6e} S, gds={:.6e} S, gmb={:.6e} S", op.gm, op.gds, op.gmb);
         log_count_++;
     }
 
@@ -246,21 +236,26 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
     stamp_diode(drain_diode_, nd_idx, Traits::voltage_sign * (vb - vd));
     stamp_diode(source_diode_, ns_idx, Traits::voltage_sign * (vb - vs));
 
-    add_entry_if_valid(mna, nd_idx, ng_idx, gm);
-    add_entry_if_valid(mna, nd_idx, nd_idx, gds);
-    add_entry_if_valid(mna, nd_idx, ns_idx, -(gm + gds + gmb));
-    add_entry_if_valid(mna, nd_idx, nb_idx, gmb);
-
-    add_entry_if_valid(mna, ns_idx, ng_idx, -gm);
-    add_entry_if_valid(mna, ns_idx, nd_idx, -gds);
-    add_entry_if_valid(mna, ns_idx, ns_idx, gm + gds + gmb);
-    add_entry_if_valid(mna, ns_idx, nb_idx, -gmb);
-
-    if (nd_idx >= 0) {
-        mna.b[nd_idx] -= id_eq;
-    }
-    if (ns_idx >= 0) {
-        mna.b[ns_idx] += id_eq;
+    // A current from one node to another as a function of Vgs, Vds and Vbs:
+    // Newton's linearization at the voltages the model was evaluated at
+    auto stamp_current = [&](int from, int to, Real current, Real gm, Real gds, Real gmb) {
+        for (Real* x : {&current, &gm, &gds, &gmb}) {
+            if (!std::isfinite(*x)) *x = 0.0;
+        }
+        for (const auto& [column, slope] : {std::pair{ng_idx, gm}, {nd_idx, gds},
+                                            {ns_idx, -(gm + gds + gmb)}, {nb_idx, gmb}}) {
+            add_entry_if_valid(mna, from, column, slope);
+            add_entry_if_valid(mna, to, column, -slope);
+        }
+        const Real norton = current - gm * vgs - gds * vds - gmb * vbs;
+        if (from >= 0) mna.b[from] -= norton;
+        if (to >= 0) mna.b[to] += norton;
+    };
+    stamp_current(nd_idx, ns_idx, op.ids, op.gm, op.gds, op.gmb);
+    for (const auto& [diffusion, leakage] : {std::pair{nd_idx, op.gidl}, {ns_idx, op.gisl}}) {
+        if (leakage.current != 0.0) {
+            stamp_current(diffusion, nb_idx, leakage.current, leakage.gm, leakage.gds, leakage.gmb);
+        }
     }
 }
 
@@ -399,11 +394,16 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
     branch(bulk, drain, {scale * (gbd + junction_gmin_), omega * caps.cbd});
     branch(bulk, source, {scale * (gbs + junction_gmin_), omega * caps.cbs});
 
-    const BSIM4Terminals d_ids = {op.gm, op.gds, -(op.gm + op.gds + op.gmb), op.gmb};
-    for (size_t j = 0; j < d_ids.size(); ++j) {
-        y[drain][j] += d_ids[j];
-        y[source][j] -= d_ids[j];
-    }
+    auto current = [&](int from, int to, Real gm, Real gds, Real gmb) {
+        const BSIM4Terminals slopes = {gm, gds, -(gm + gds + gmb), gmb};
+        for (size_t j = 0; j < slopes.size(); ++j) {
+            y[from][j] += slopes[j];
+            y[to][j] -= slopes[j];
+        }
+    };
+    current(drain, source, op.gm, op.gds, op.gmb);
+    current(drain, bulk, op.gidl.gm, op.gidl.gds, op.gidl.gmb);
+    current(source, bulk, op.gisl.gm, op.gisl.gds, op.gisl.gmb);
     if (gate_electrode_) {
         const Real ve = core::safe_get_node_voltage(solution, *gate_electrode_);
         const auto slopes = input_current_slopes(op, ve - vg);

@@ -33,6 +33,12 @@
 - `K3B` of a BSIM4 card now acts on the bulk charge factor too, and not only
   on the threshold voltage. With `K3B=10` the drain current was off by up to
   0.2 %, and in some narrow devices with `W0=0` by 3 %.
+- BSIM4 computes the gate-induced leakage from the drain (GIDL) and from the
+  source (GISL) to the bulk, with both equations of the BSIM4 code
+  (`GIDLMOD` 0 and 1). `AGIDL` and the parameters that go with it were named
+  in a warning and not used, so cards that give `AGIDL` now have a larger
+  current when the transistor is off. As in ngspice, GISL takes the
+  parameters of GIDL that the card does not give for it.
 - The bulk charge factor of BSIM4 has the limits of the BSIM4 code: a smooth
   one below 0.1 and none above. Only unusual cards are affected, such as
   those with `A0=-10` (3 % in the drain current) or a very large `B0`.

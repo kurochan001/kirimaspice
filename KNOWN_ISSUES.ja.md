@@ -277,6 +277,11 @@ ngspice について書いていることは、それぞれのマニュアルに
   モデルカードから `RDSWMIN`、`RDSMOD=0/1`、`TEMPMOD=0/1/2/3` を読み取ります。
   熱電圧、短チャネル効果、DIBL の計算が変わったため、しきい値とドレイン電流の差は再測定が必要です。
   [`60c52d5` の文書にある測定結果](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.ja.md)は、今回の版の誤差上限を示すものではありません。
+- **AC 解析で、`GIDLMOD=1` と `KGIDL` を使う BSIM4 のリーク電流が、ngspice-47 と違います。** `KGIDL` の係数は、バルクと
+  ドレインの間の電圧で変わります。ngspice-47 の AC 解析は、ドレイン電圧によるこの変化を入れていません。`KGIDL=0.3`、
+  `FGIDL=0.4`、`RGIDL=0.7` の例では、V<sub>G</sub> = −1 V、V<sub>D</sub> = 1.2 V、V<sub>B</sub> = 0 で、ngspice-47 の AC の
+  dI<sub>B</sub>/dV<sub>D</sub> は −6.541e-5 S です。ngspice-47 自身の DC 電流の傾きは −7.013e-5 S で、ここの値はこれと
+  一致します（2026-12-23 に実行）。DC 電流は一致します。
 - **レベル 3 の MOSFET は、ngspice-47 が公開されている式から離れる所で ngspice-47 と違います。**
   レベル 3 は、公開されている SPICE のレベル 3（Vladimirescu と Liu、UCB/ERL M80/7、1980）に従い、
   チャネル長変調が効かない所では ngspice-47 と 2·10<sup>−5</sup> まで一致します。チャネル長変調が効く
