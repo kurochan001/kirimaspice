@@ -37,6 +37,18 @@ TEST_F(VoltageLimitingTest, VcritCalculation) {
     EXPECT_NEAR(vcrit, 0.730, 0.01);
 }
 
+/// The voltage of a diode (IS = 1e-14 A, N = 1, 27 °C) behind a resistor:
+/// (VCC - V) / R = IS (exp(V / VT) - 1) + GMIN V, by bisection
+Real diode_voltage(Real vcc, Real resistance) {
+    const Real vt = 1.380649e-23 * 300.15 / 1.602176634e-19;
+    Real low = 0.0, high = 1.0;
+    for (int i = 0; i < 100; ++i) {
+        const Real v = 0.5 * (low + high);
+        ((vcc - v) / resistance > 1e-14 * std::expm1(v / vt) + 1e-12 * v ? low : high) = v;
+    }
+    return low;
+}
+
 // Test 5: Diode circuit - Voltage limiting enabled (default behavior)
 TEST_F(VoltageLimitingTest, DiodeCircuit_ConvergesSuccessfully) {
     // Simple diode circuit that converges with voltage limiting
@@ -62,7 +74,7 @@ D1 2 0 DIODE
 
     // Node 2 should be close to diode forward voltage (~0.7V)
     Real v_diode = solution[1];  // Node 2 is at index 1
-    EXPECT_NEAR(v_diode, 0.7, 0.2);  // Diode forward voltage
+    EXPECT_NEAR(v_diode, diode_voltage(5.0, 1e3), 1e-6);
 
     spdlog::info("Diode circuit converged in {} iterations, V_D={:.6f}V",
                  stats.total_iterations, v_diode);
@@ -142,7 +154,7 @@ D1 2 0 DIODE
 
         // Node 2 should be close to diode forward voltage (~0.7V)
         Real v_diode = solution[1];  // Node 2 is at index 1
-        EXPECT_NEAR(v_diode, 0.7, 0.2);  // Diode forward voltage
+        EXPECT_NEAR(v_diode, diode_voltage(100.0, 1e4), 1e-6);
     }
 }
 

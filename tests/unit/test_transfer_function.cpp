@@ -198,8 +198,10 @@ Vin in 0 DC 5
 
     EXPECT_TRUE(result.success);
 
-    // Current implementation returns placeholder value (1k)
-    EXPECT_GT(result.output_resistance, 0.0);
+    // R1 and R2 are in parallel seen from the output, in series from Vin
+    EXPECT_NEAR(result.output_resistance, 500.0, 1e-6);
+    EXPECT_NEAR(result.input_resistance, 2000.0, 1e-6);
+    EXPECT_NEAR(result.transfer_gain, 0.5, 1e-9);
 }
 
 TEST(TransferFunctionSolver, InputResistanceCheck) {

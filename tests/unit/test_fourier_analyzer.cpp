@@ -316,13 +316,13 @@ TEST(FourierAnalyzer, THDCalculation) {
     EXPECT_TRUE(result.success);
 
     // Check harmonic magnitudes
-    EXPECT_NEAR(result.harmonics[0].magnitude, 1.0, 0.02);  // Fundamental
-    EXPECT_NEAR(result.harmonics[1].magnitude, 0.1, 0.02);  // 2nd harmonic
-    EXPECT_NEAR(result.harmonics[2].magnitude, 0.05, 0.02); // 3rd harmonic
+    EXPECT_NEAR(result.harmonics[0].magnitude, 1.0, 1e-5);  // Fundamental
+    EXPECT_NEAR(result.harmonics[1].magnitude, 0.1, 1e-5);  // 2nd harmonic
+    EXPECT_NEAR(result.harmonics[2].magnitude, 0.05, 1e-5); // 3rd harmonic
 
     // Check THD: sqrt(0.1^2 + 0.05^2) / 1.0 * 100% = 11.18%
     Real expected_thd = std::sqrt(0.1*0.1 + 0.05*0.05) / 1.0 * 100.0;
-    EXPECT_NEAR(result.thd, expected_thd, 1.0);
+    EXPECT_NEAR(result.thd, expected_thd, 1e-3);
 }
 
 TEST(FourierAnalyzer, InsufficientData) {
