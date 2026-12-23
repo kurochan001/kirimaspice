@@ -549,6 +549,16 @@ the source (GISL). It flows when the card gives `AGIDL` or `AGISL`, which are
 | `GIDLCLAMP` | −1e-5 | upper limit (V) of V<sub>BD</sub> − `FGIDL` |
 | `AGISL`, `BGISL`, `CGISL`, `EGISL`, `RGISL`, `KGISL`, `FGISL` | those of GIDL | the same for the source |
 
+### BSIM4 poly-gate depletion (`LEVEL=14` or `54`)
+
+A gate of poly-silicon depletes at its oxide when the transistor is on, and
+the depleted layer takes a part of the gate voltage. `NGATE` is the doping of
+the gate (cm<sup>−3</sup>; a value above 1e23 is read as m<sup>−3</sup>). The
+channel current, the charges and the gate-induced leakage then follow from
+the gate voltage that is left. As in the BSIM4 code, there is no depletion
+without `NGATE` (default 0), and none for a doping of 1e18 cm<sup>−3</sup>
+or less.
+
 ### BSIM4 capacitances (`LEVEL=14` or `54`)
 
 The default model-card setting `CAPMOD=2` uses four terminal charges in

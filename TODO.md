@@ -224,6 +224,11 @@ commit.
 - [x] **BSIM4's gate-induced leakage** (M): GIDL and GISL with `GIDLMOD` 0
   and 1. The currents of all four terminals agree with ngspice-47 to
   5·10<sup>−6</sup> for 12 cards at 60 bias points each, NMOS and PMOS.
+- [x] **BSIM4's poly-gate depletion** (S): `NGATE` lowers the gate voltage of
+  the current, the charges and the leakage in one place
+  (`effective_gate_voltage`). Currents, conductances and capacitances agree
+  with ngspice-47 to 5·10<sup>−6</sup> for cards with `CAPMOD` 0, 1 and 2,
+  NMOS and PMOS, at 27 and 110 °C.
 - [x] **BSIM4's bulk charge factor** (S): `K3B` counts in it, and its limits
   are those of the BSIM4 code. Drain currents with `K3B`, `A0`, `AGS` and
   `B0` agree with ngspice-47 to 5·10<sup>−6</sup>.

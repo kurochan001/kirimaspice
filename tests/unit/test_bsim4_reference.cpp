@@ -707,6 +707,57 @@ TEST(BSIM4AgainstNgspice, LargeEarlyVoltages) {
     }
 }
 
+// The depletion of the poly-silicon gate (NGATE) takes a part of the gate
+// voltage above VFB + phi, on either side of the drain/source interchange.
+// VFB is that of the card or follows from VTH0, and NGATE above 1e23 is
+// per m^3. ngspice-47, run 2026-12-23: `id gm gds gmbs` of m1 for the
+// reference card with <extra>, W = 1 um, L = 0.18 um; for PMOS with VTH0 and
+// all voltages negated, which gives the same values.
+TEST(BSIM4AgainstNgspice, PolyGateDepletion) {
+    struct Point {
+        const char* extra;
+        Real vgs, vds, vbs, id, gm, gds, gmb;
+    };
+    for (const auto& p : {
+             Point{"ngate=2e18", 0.4, 1.0, 0.0,
+                   4.727171787090e-11, 9.840313126433e-10, 2.958259445534e-11, 2.337478545133e-10},
+             Point{"ngate=2e18", 1.8, 1.8, 0.0,
+                   1.327691037663e-04, 3.207789719907e-04, 2.536777529205e-05, 7.163806860374e-05},
+             Point{"ngate=5e19", 1.0, 1.0, 0.0,
+                   9.769636897436e-05, 4.571219759460e-04, 2.482767625049e-05, 6.322514848818e-05},
+             Point{"ngate=5e25", 1.8, 0.05, -1.0,
+                   6.972451743427e-05, 5.390158510767e-05, 1.294590604653e-03, 6.311054392600e-06},
+             Point{"ngate=5e19 vfb=-0.7", 1.8, 1.8, 0.0,
+                   5.715734941294e-04, 5.984373625916e-04, 6.416395427343e-05, 8.575223435567e-05}}) {
+        for (const int sign : {1, -1}) {
+            const DrainRow row = drain_row_of_m1(
+                "M1 d g s b ch L=0.18u W=1u",
+                std::string(sign > 0 ? ".model ch nmos vth0=0.5" : ".model ch pmos vth0=-0.5") +
+                    " level=14 version=4.8.1 toxe=3e-9 u0=0.067 vsat=8e4 " + p.extra + "\n",
+                sign * p.vds, sign * p.vgs, 0.0, sign * p.vbs);
+            SCOPED_TRACE(std::string(p.extra) + (sign > 0 ? " N" : " P"));
+            EXPECT_NEAR(sign * row.ids, p.id, 1e-7 * p.id);
+            EXPECT_NEAR(row.gm, p.gm, 1e-7 * p.gm);
+            EXPECT_NEAR(row.gds, p.gds, 1e-7 * p.gds);
+            EXPECT_NEAR(row.gmb, p.gmb, 1e-7 * p.gmb);
+        }
+    }
+
+    // Drain and source interchanged: the gate voltage counts from the drain
+    const DrainRow reverse = drain_row_of_m1("M1 d g s b nch L=0.18u W=1u",
+        ".model nch nmos level=14 version=4.8.1 toxe=3e-9 vth0=0.5 u0=0.067 vsat=8e4 ngate=5e19\n",
+        -0.6, 1.8, 0.0, -0.6);
+    EXPECT_NEAR(reverse.ids, -7.135945312799e-04, 1e-7 * 7.135945312799e-04);
+
+    // As in the BSIM4 code, a gate of 1e18 cm^-3 and less does not deplete
+    auto current = [](const char* extra) {
+        return drain_row_of_m1("M1 d g s b nch L=0.18u W=1u",
+            std::string(".model nch nmos level=14 version=4.8.1 toxe=3e-9 vth0=0.5 u0=0.067 vsat=8e4 ") +
+                extra + "\n", 1.0, 1.0, 0.0, 0.0).ids;
+    };
+    EXPECT_EQ(current("ngate=1e18"), current(""));
+}
+
 // K3B, the body-bias coefficient of the narrow-width threshold shift, is part
 // of the bulk charge factor Abulk too, where it counts at VBS = 0 as well.
 // ngspice-47, run 2026-12-23: `id gm gds gmbs` of m1 for the reference card

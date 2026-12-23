@@ -58,7 +58,7 @@ using std::min;
 using std::sqrt;
 using std::tanh;
 
-constexpr Real qElectron = 1.602176634e-19;  // C, of the noise spectra
+constexpr Real qElectron = 1.602176634e-19;  // C, of the noise spectra and the poly-gate depletion
 constexpr Real eps0 = kBsim4Eps0;
 constexpr Real ni_cm = 1.45e10;            // Intrinsic concentration [cm^-3]
 
@@ -184,6 +184,21 @@ std::array<T, 4> inversion_charges(T drive, T vd, T abulk, C c, T field_charge,
     return {channel - bulk, drain, source, bulk};
 }
 
+// The gate voltage less the voltage across the depleted layer of the
+// poly-silicon gate (BSIM4 4.8.3, BSIM4polyDepletion of b4ld.c). vgs counts
+// from the source or, for GISL, from the drain, in the device's own polarity.
+// A smooth limit keeps the voltage of the layer below 1.12 V, the band gap.
+template <typename T>
+T effective_gate_voltage(const BSIM4Params& p, const T& vgs) {
+    if (!(p.ngate > 1e18 && p.ngate < 1e25) || vgs <= p.poly_onset) return vgs;
+    const Real coxe = p.epsrox * eps0 / p.toxe;
+    const Real scale = 1e6 * qElectron * kBsim4EpsSi * p.ngate / (coxe * coxe);  // [V]
+    const T excess = vgs - p.poly_onset;
+    const T oxide = 2.0 * excess / (1.0 + sqrt(1.0 + 2.0 * excess / scale));
+    const T margin = 1.12 - 0.5 * oxide * oxide / scale - 0.05;
+    return vgs - (1.12 - 0.5 * (margin + sqrt(margin * margin + 0.224)));
+}
+
 /// The parameters of GIDL, or those of GISL.
 struct LeakageCard {
     Real a, b, c, e, r, k, f;
@@ -198,7 +213,7 @@ T gate_induced_leakage(const BSIM4Params& p, const LeakageCard& card, Real width
     constexpr Real kLimit = 100.0, kMinExpl = 3.720075976e-44, kMaxExpl = 2.688117142e+43;
     const bool original = p.gidlmod == 0;
     // The field [V/m] in the overlap, where silicon lies under the oxide
-    const T field = (vds - (original ? 1.0 : card.r) * vgs - card.e) / (3.0 * p.toxe);
+    const T field = (vds - (original ? 1.0 : card.r) * effective_gate_voltage(p, vgs) - card.e) / (3.0 * p.toxe);
     if (card.a <= 0.0 || card.b <= 0.0 || field <= 0.0) return 0.0;
     const T exponent = card.b / field;
     const T tunnelling = width * card.a * field * (exponent < kLimit ? exp(-exponent) : T(kMinExpl));
@@ -790,8 +805,7 @@ BSIM4BiasState<T> BSIM4Core::compute_bias(const T& vg, const T& vd, const T& vs,
     bias.vbs = type * (vb - vs_eff);
     bias.vdb = type * (vd_eff - vb);
 
-    // Effective gate voltage (ngspice: no additional phin shift; phin is already in phi)
-    bias.vgs_eff = bias.vgs;
+    bias.vgs_eff = effective_gate_voltage(params_, bias.vgs);
 
     // ===================================================================
     // DEBUG: Trace vbs → vbs_eff transformation for large body bias (M3)

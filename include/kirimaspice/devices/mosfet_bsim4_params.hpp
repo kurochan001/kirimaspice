@@ -175,6 +175,7 @@ struct BSIM4Params {
     Real vtfbphi1 = 0.0;    ///< Field term of MOBMOD 2: 2 or 2.5 (TYPE VTH0 - VFB - phi) [V] (derived)
     Real epssub = 0.0;      ///< Substrate permittivity [F/m] (derived)
     Real coxp = 0.0;        ///< Physical oxide capacitance (toxp-based) [F/m²] (derived)
+    Real poly_onset = 0.0;  ///< VFB + phi, the gate voltage from which the poly-gate depletes [V] (derived)
 
     //==========================================================================
     // Threshold Voltage Parameters

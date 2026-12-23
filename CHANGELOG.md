@@ -39,6 +39,13 @@
   in a warning and not used, so cards that give `AGIDL` now have a larger
   current when the transistor is off. As in ngspice, GISL takes the
   parameters of GIDL that the card does not give for it.
+- BSIM4 computes the depletion of the poly-silicon gate from `NGATE`, for the
+  current, the capacitances and the gate-induced leakage. `NGATE` was named
+  in a warning and not used (`RDSMOD=1` took only a flat-band voltage from
+  it), so cards that give it now have a smaller current when the transistor
+  is on: by 13 % with `NGATE=1e20` and `TOXE=2n` at 1.2 V. Cards without
+  `NGATE` give the same results as before.
+  [BSIM4 poly-gate depletion](docs/REFERENCE_MANUAL.md#bsim4-poly-gate-depletion-level14-or-54)
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,

@@ -631,6 +631,7 @@ void BSIM4Params::compute_derived_params(Real temp) {
         vth0 = type * (vfb + phi + k1 * sqrtPhi);
     }
     const Real vfb = vfb_given ? this->vfb : type * vth0 - phi - k1 * sqrtPhi;
+    poly_onset = vfb + phi;
 
     // Step 2: Calculate vtfbphi2 (ENABLED)
     // Formula from ngspice b4temp.c lines 1786-1788:
@@ -823,7 +824,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "rdsmod" && (value == 0.0 || value == 1.0)) bsim4_params.rdsmod = static_cast<int>(value);
         else if (key == "rswmin") bsim4_params.rswmin = value;
         else if (key == "rdwmin") bsim4_params.rdwmin = value;
-        else if (key == "ngate" && external_access) bsim4_params.ngate = value > 1e23 ? value * 1e-6 : value;
+        else if (key == "ngate") bsim4_params.ngate = value > 1e23 ? value * 1e-6 : value;
         else if (key == "vfbsdoff" && external_access) bsim4_params.vfbsdoff = value;
         else if (key == "tvfbsdoff" && external_access) bsim4_params.tvfbsdoff = value;
         else if (key == "rsw") bsim4_params.rsw = value;
@@ -970,12 +971,10 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "igbmod") bsim4_params.igbmod = static_cast<int>(value);
         else if (key == "igcmod") bsim4_params.igcmod = static_cast<int>(value);
         // Every other name is not used and is named in a warning, also the
-        // names of effects that the model does not compute: the poly-gate
-        // depletion (NGATE is used only for the external access flat-band
-        // voltage), the narrow-width short-channel term (DVT0W,
-        // DVT1W, DVT2W), the bias dependence of Weff (DWG, DWB), the
-        // impact-ionization current (ALPHA0, ALPHA1, BETA0) and MULT_Q, which
-        // is the instance's (set_bsim4_instance_parameter)
+        // names of effects that the model does not compute: the bias
+        // dependence of Weff (DWG, DWB), the impact-ionization current
+        // (ALPHA0, ALPHA1, BETA0) and MULT_Q, which is the instance's
+        // (set_bsim4_instance_parameter)
         else if (key != "level" && unused) {
             unused->push_back(key);
         }

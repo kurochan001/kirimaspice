@@ -114,6 +114,25 @@ TEST(BSIM4Leakage, CurrentsAgreeWithNgspice) {
     }
 }
 
+// The gate voltage in the leakage of each end is less that of the depleted
+// poly-silicon gate (NGATE), seen from that end. ngspice-47, run 2026-12-23,
+// as above, for a gate 1.7 V below the drain or the source.
+TEST(BSIM4Leakage, PolyGateDepletionAtEitherEnd) {
+    for (auto [extra, expected] : {std::pair{Parameters{}, 6.58112609871073e-05},
+                                   std::pair{kModeOne, 9.57708022647552e-05}}) {
+        extra["ngate"] = 5e18;
+        for (const int sign : {1, -1}) {
+            const LeakyMosfet device(extra, sign);
+            const auto drain = device.at({sign * 1.5, sign * 3.2, sign * -0.4});
+            const auto source = device.at({sign * -1.7, sign * -3.2, sign * -3.6});
+            EXPECT_NEAR(sign * drain.gidl.current, expected, 1e-7 * expected);
+            EXPECT_EQ(drain.gisl.current, 0.0);
+            EXPECT_NEAR(sign * source.gisl.current, expected, 1e-7 * expected);
+            EXPECT_EQ(source.gidl.current, 0.0);
+        }
+    }
+}
+
 // The leakage current enters at the drain and leaves at the bulk; the channel
 // current of the operating point does not include it.
 TEST(BSIM4Leakage, FlowsFromTheDrainToTheBulk) {

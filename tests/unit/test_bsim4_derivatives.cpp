@@ -47,6 +47,7 @@ const std::vector<Card>& cards() {
         {"substrate current", {{"pscbe1", 4.2e8}, {"pscbe2", 1e-5}, {"pclm", 0.8}}},
         {"narrow width", {{"dvt0w", 1.5}, {"dvt1w", 5e6}, {"dvt2w", 0.1}, {"lpeb", 1e-8}, {"minv", 0.3}}},
         {"KT2", {{"kt2", 0.03}, {"rdsw", 100}}},
+        {"poly-gate depletion", {{"ngate", 5e18}}},
         {"intrinsic input resistance", {{"rgatemod", 2}, {"xrcrg1", 12}, {"xrcrg2", 1}, {"rdsw", 200}}},
         {"VBSC", {}, [](BSIM4Params& p) { p.vbsc = -2.0; }},
     };
@@ -200,6 +201,7 @@ const std::vector<Card>& charge_cards() {
         {"CAPMOD 2, CVCHARGEMOD 1", {{"capmod", 2}, {"xpart", 0}, {"cvchargemod", 1}}},
         {"CAPMOD 2, bulk charge", {{"capmod", 2}, {"xpart", 0.5}, {"keta", -0.06}, {"b0", 1e-7}, {"cdscb", 1e-4}}},
         {"CAPMOD 2, no body effect", {{"capmod", 2}, {"xpart", 0}, {"k1", 0}, {"k2", 0}}},
+        {"CAPMOD 2, poly-gate depletion", {{"capmod", 2}, {"xpart", 0}, {"ngate", 5e18}}},
     };
     return all;
 }

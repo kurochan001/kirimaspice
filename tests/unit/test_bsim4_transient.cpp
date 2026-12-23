@@ -292,6 +292,44 @@ TEST(BSIM4Transient, CapmodZeroPhysicalChargesAndZeroBodyBiasSlope) {
     }
 }
 
+// The charges take the same gate voltage, less that of the depleted
+// poly-silicon gate, as the current. ngspice-47, run 2026-12-23, 1 MHz:
+// -Im(I)/omega of the gate, drain, source and bulk per volt at the gate, in fF.
+// For PMOS all voltages are negated.
+TEST(BSIM4Transient, GateCapacitanceWithPolyGateDepletion) {
+    struct Point {
+        int capmod;
+        Real vgs, vds, vbs;
+        std::array<Real, 4> expected;
+    };
+    for (const auto& c : {
+             Point{0, 1.2, 1.0, -.2, {1.26753110, -.41601229, -.62401844, -.22750037}},
+             Point{0, 1.8, -.6, -.4, {1.29959048, -.63629703, -.61811023, -.04518322}},
+             Point{1, 1.2, 1.0, -.2, {1.27209051, -.41668874, -.62419051, -.23121127}},
+             Point{1, 1.8, -.6, -.4, {1.19915928, -.58079185, -.48263164, -.13573579}},
+             Point{2, 1.2, 1.0, -.2, {1.09354647, -.35832751, -.53684997, -.19836899}},
+             Point{2, 1.8, .1, 0.0, {1.27763251, -.63082433, -.63571855, -.01108962}}}) {
+        for (const Real sign : {1.0, -1.0}) {
+            SCOPED_TRACE("CAPMOD " + std::to_string(c.capmod) + (sign > 0 ? " N" : " P"));
+            auto p = devices::bsim4_params_from_model({
+                {"capmod", c.capmod}, {"toxe", 3e-9}, {"vth0", sign * .5}, {"u0", .067}, {"vsat", 8e4},
+                {"ngate", 2e19}}, "m");
+            p.w = 1e-6;
+            p.l = .18e-6;
+            p.type = sign;
+            p.compute_derived_params(p.tnom);
+            const auto theta = devices::bsim4_short_channel_factor(
+                p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
+            devices::BSIM4Core model(p, sign < 0);
+            devices::BSIM4ChargeJacobian dq;
+            model.intrinsic_charges({sign * c.vgs, sign * c.vds, 0, sign * c.vbs}, p.tnom, theta, &dq);
+            for (std::size_t i = 0; i < 4; ++i) {
+                EXPECT_NEAR(dq[i][0] * 1e15, c.expected[i], 4e-6) << "terminal " << i;
+            }
+        }
+    }
+}
+
 // In saturation the drain holds 40, 50 or none of each 100 parts of the
 // channel charge (XPART below, at and above 0.5; BSIM4 4.8.3 section 7.4.1),
 // and the charges do not depend on the drain voltage. With drain and source
