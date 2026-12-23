@@ -292,6 +292,36 @@ TEST(BSIM4Transient, CapmodZeroPhysicalChargesAndZeroBodyBiasSlope) {
     }
 }
 
+// In saturation the drain holds 40, 50 or none of each 100 parts of the
+// channel charge (XPART below, at and above 0.5; BSIM4 4.8.3 section 7.4.1),
+// and the charges do not depend on the drain voltage. With drain and source
+// interchanged the source holds that part.
+TEST(BSIM4Transient, CapmodZeroPartitionInSaturation) {
+    for (const auto [xpart, part] : {std::pair{0.0, 0.4}, std::pair{0.5, 0.5}, std::pair{1.0, 0.0}}) {
+        SCOPED_TRACE(xpart);
+        auto p = devices::bsim4_params_from_model({
+            {"capmod", 0}, {"toxe", 3e-9}, {"vth0", .5}, {"u0", .067}, {"vsat", 8e4}, {"xpart", xpart}}, "m");
+        p.w = 1e-6;
+        p.l = .18e-6;
+        p.compute_derived_params(p.tnom);
+        const auto theta = devices::bsim4_short_channel_factor(
+            p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
+        devices::BSIM4Core model(p, false);
+        const auto q = model.intrinsic_charges({1.2, 1.5, 0, -.2}, p.tnom, theta);
+        const Real channel = q[1] + q[2];
+        ASSERT_LT(channel, -1e-16);
+        EXPECT_NEAR(q[1], part * channel, 1e-12 * std::abs(channel));
+
+        const auto further = model.intrinsic_charges({1.2, 1.9, 0, -.2}, p.tnom, theta);
+        const auto interchanged = model.intrinsic_charges({1.2, 0, 1.5, -.2}, p.tnom, theta);
+        const std::array mirrored{q[0], q[2], q[1], q[3]};
+        for (std::size_t i = 0; i < q.size(); ++i) {
+            EXPECT_NEAR(further[i], q[i], 1e-12 * q[0]) << i;
+            EXPECT_NEAR(interchanged[i], mirrored[i], 1e-12 * q[0]) << i;
+        }
+    }
+}
+
 // XPART disables only the intrinsic charges. The physical gate overlaps
 // remain reciprocal for both polarities. ngspice-47, XPART=-1, 1 MHz.
 TEST(BSIM4Transient, LddOverlapChargeAndSlopeOnPhysicalTerminals) {

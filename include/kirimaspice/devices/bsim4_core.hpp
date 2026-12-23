@@ -197,8 +197,9 @@ private:
     mutable int vadibl_calc_count_ = 0;
     mutable int t9_debug_count_ = 0;
 
-    BSIM4Terminals piecewise_charges(const BSIM4Terminals& v, Real temperature, Real theta0vb0,
-                                    Real oxide_cap, Real abulk_factor, BSIM4ChargeJacobian* jacobian) const;
+    template <typename T>
+    std::array<T, 4> piecewise_charges(const std::array<T, 4>& v, Real temperature, Real theta0vb0,
+                                       Real oxide_cap, Real abulk_factor) const;
 
     template <typename T>
     BSIM4BiasState<T> compute_bias(const T& vg, const T& vd, const T& vs, const T& vb, Real temperature) const;

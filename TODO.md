@@ -216,7 +216,8 @@ commit.
 - [x] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
   one evaluation of the terminal charges in place of seven
   (`BSIM4Core::intrinsic_charges`). All nine independent capacitances agree
-  with ngspice-47 to the six digits that `.PRINT AC` shows.
+  with ngspice-47 to the six digits that `.PRINT AC` shows. `CAPMOD` 0 takes
+  its capacitances in the same way.
 - [x] **The start of a transient with `UIC`** (S): the point at time 0 is
   solved with the initial charges and fluxes, and initial conditions that
   contradict a source no longer make the trapezoidal rule ring.

@@ -204,6 +204,14 @@ const std::vector<Card>& charge_cards() {
     return all;
 }
 
+/// All charge models: those above and the piecewise one, CAPMOD 0.
+std::vector<Card> all_charge_cards() {
+    auto all = charge_cards();
+    all.push_back({"CAPMOD 0", {{"capmod", 0}, {"xpart", 0}, {"keta", -0.06}, {"b0", 1e-7}}});
+    all.push_back({"CAPMOD 0, XPART 1", {{"capmod", 0}, {"xpart", 1}}});
+    return all;
+}
+
 // Accumulation, depletion and inversion of the single-equation charge models,
 // on both sides of the drain/source interchange.
 TEST(BSIM4Derivatives, SingleEquationCapacitancesAreThoseOfTheCharges) {
@@ -237,7 +245,7 @@ TEST(BSIM4Derivatives, SingleEquationCapacitancesAreThoseOfTheCharges) {
 // the columns of the capacitances are too. This checks the source column.
 TEST(BSIM4Derivatives, CapacitancesFollowTheDrainSourceInterchange) {
     constexpr std::array<std::size_t, 4> other = {0, 2, 1, 3};
-    for (const Card& card : charge_cards()) {
+    for (const Card& card : all_charge_cards()) {
         for (const int sign : {1, -1}) {
             const Device device(card, sign);
             for (const Real vgs : {-0.35, 0.4, 1.4}) {
@@ -262,7 +270,7 @@ TEST(BSIM4Derivatives, CapacitancesFollowTheDrainSourceInterchange) {
 // At Vds = 0 the two orientations meet, with slopes of their own. The
 // capacitances there are those of the forward side.
 TEST(BSIM4Derivatives, CapacitancesAtZeroDrainVoltage) {
-    for (const Card& card : charge_cards()) {
+    for (const Card& card : all_charge_cards()) {
         for (const int sign : {1, -1}) {
             const Device device(card, sign);
             for (const Real vgs : {-0.35, 0.4, 1.4}) {

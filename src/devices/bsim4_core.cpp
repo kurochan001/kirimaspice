@@ -25,7 +25,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <complex>
 #include <iostream>
 #include <limits>
 #include <numbers>
@@ -110,6 +109,28 @@ template <typename T>
 std::array<T, 4> physical_charges(std::array<T, 4> q, bool reverse, Real polarity) {
     if (reverse) std::swap(q[1], q[2]);
     for (auto& value : q) value *= polarity;
+    return q;
+}
+
+// The charges that charge(voltages) gives for any scalar type, and their
+// derivatives in the voltages when a jacobian is asked for. One evaluation
+// gives both, on the side of the drain/source interchange that compute_bias
+// chooses. A common voltage shift leaves every charge unchanged, which fixes
+// the source column.
+template <typename Charge>
+BSIM4Terminals charges_with_jacobian(const Charge& charge, const BSIM4Terminals& voltages,
+                                     BSIM4ChargeJacobian* jacobian) {
+    if (!jacobian) return charge(voltages);
+    using Voltage = core::Dual<3>;
+    const auto charges = charge(std::array<Voltage, 4>{Voltage::variable(voltages[0], 0),
+                                                       Voltage::variable(voltages[1], 1), voltages[2],
+                                                       Voltage::variable(voltages[3], 2)});
+    BSIM4Terminals q;
+    for (std::size_t i = 0; i < q.size(); ++i) {
+        q[i] = charges[i].value;
+        const auto& [dg, dd, db] = charges[i].slope;
+        (*jacobian)[i] = {dg, dd, -(dg + dd + db), db};
+    }
     return q;
 }
 
@@ -503,85 +524,35 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     return op;
 }
 
-// BSIM4 4.8.3 section 7.4.1. Work in forward-oriented gate, drain and
-// bulk voltages referred to the source, then map both matrix axes back.
-BSIM4Terminals BSIM4Core::piecewise_charges(const BSIM4Terminals& v, Real temperature,
-                                            Real theta0vb0, Real oxide_cap, Real abulk_factor,
-                                            BSIM4ChargeJacobian* jacobian) const {
+// BSIM4 4.8.3 section 7.4.1, in gate, drain and bulk voltages referred to
+// the source, with the charges mapped back to the terminals.
+template <typename T>
+std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, Real temperature, Real theta0vb0,
+                                              Real oxide_cap, Real abulk_factor) const {
     const auto& p = params_;
     const auto bias = compute_bias(v[0], v[1], v[2], v[3], temperature);
-    // Vbs,CV follows the terminal voltage in reverse bias. At zero its
-    // value is exactly zero and its derivative is the forward-side slope.
-    const Real vbs = bias.vbs <= 0.0 ? bias.vbs : p.phi - bias.phis;
-    const Real arg = bias.vgs_eff - vbs - p.vfbcv;
-    const Real body = p.k1ox * bias.sqrt_phis;
-    const Real drive = bias.vgs_eff - (p.vfbcv + p.phi + body);
-    // The bias with its slopes in the bulk voltage, for the jacobian
-    using Bulk = core::Dual<1>;
-    auto bias_in_bulk = [&] { return compute_bias<Bulk>(v[0], v[1], v[2], Bulk::variable(v[3], 0), temperature); };
-    BSIM4Terminals q{};
-    if (arg <= 0.0 || drive <= 0.0) {
-        Real gate = oxide_cap * arg;
-        Real slope = oxide_cap;
-        if (arg > 0.0) {
+    // Vbs,CV follows the terminal voltage in reverse bias.
+    const T arg = bias.vgs_eff - (bias.vbs < 0.0 ? bias.vbs : p.phi - bias.phis) - p.vfbcv;
+    const T body = p.k1ox * bias.sqrt_phis;
+    const T drive = bias.vgs_eff - (p.vfbcv + p.phi + body);
+    auto forward = [&]() -> std::array<T, 4> {
+        if (arg <= 0.0 || drive <= 0.0) {  // accumulation or depletion
             const Real half_k = 0.5 * p.k1ox;
-            const Real root = std::sqrt(half_k * half_k + arg);
-            gate = oxide_cap * p.k1ox * (root - half_k);
-            slope = oxide_cap * half_k / root;
+            const T gate = oxide_cap * (arg <= 0.0 ? arg : p.k1ox * (sqrt(half_k * half_k + arg) - half_k));
+            return {gate, T(0.0), T(0.0), -gate};
         }
-        q = {gate, 0.0, 0.0, -gate};
-        if (jacobian) {
-            const Real dvbs = bias.vbs < 0.0 ? 1.0 : -polarity_ * bias_in_bulk().phis.slope[0];
-            (*jacobian)[0][0] = slope;
-            (*jacobian)[0][3] = -slope * dvbs;
-            (*jacobian)[3][0] = -(*jacobian)[0][0];
-            (*jacobian)[3][3] = -(*jacobian)[0][3];
+        const auto th = compute_threshold(bias, temperature, theta0vb0, p.sqrtPhi, p.vbi, p.phi);
+        const T abulk = th.abulk0 * th.keta_factor * abulk_factor;
+        if (bias.vds >= drive / abulk) {  // saturation
+            const T channel = (2.0 / 3.0) * oxide_cap * drive;
+            const T bulk = oxide_cap * ((1.0 - abulk) * drive / (3.0 * abulk) - body);
+            const Real fraction = p.xpart < 0.5 ? 0.4 : p.xpart > 0.5 ? 0.0 : 0.5;
+            const T drain = -fraction * channel;
+            return {channel - bulk, drain, -channel - drain, bulk};
         }
-    } else {
-        auto bulk_factor = [&](const auto& b) {
-            const auto th = compute_threshold(b, temperature, theta0vb0, p.sqrtPhi, p.vbi, p.phi);
-            return th.abulk0 * th.keta_factor * abulk_factor;
-        };
-        const Real abulk = bulk_factor(bias);
-        const bool saturated = bias.vds >= drive / abulk;
-        auto inversion = [&](auto overdrive, auto drain, auto factor, auto body_term) {
-            if (saturated) {
-                const auto channel = (2.0 / 3.0) * oxide_cap * overdrive;
-                const auto bulk = oxide_cap * ((1.0 - factor) * overdrive / (3.0 * factor) - body_term);
-                const Real fraction = p.xpart < 0.5 ? 0.4 : p.xpart > 0.5 ? 0.0 : 0.5;
-                const auto qd = -fraction * channel;
-                return std::array{channel - bulk, qd, -channel - qd, bulk};
-            }
-            return inversion_charges(overdrive, drain, factor, oxide_cap, oxide_cap * body_term, p.xpart, 0.0);
-        };
-        q = inversion(drive, bias.vds, abulk, body);
-        if (jacobian) {
-            // Abulk depends smoothly on bulk bias within either orientation.
-            // Differentiate the active charge formula with an imaginary step:
-            // Im(Q(x+i*h))/h evaluates its slope without crossing a region
-            // boundary or subtracting nearly equal terminal charges.
-            const auto shifted = bias_in_bulk();
-            const Real da = polarity_ * bulk_factor(shifted).slope[0];
-            const Real db = polarity_ * p.k1ox * shifted.sqrt_phis.slope[0];
-            constexpr Real step = 1e-30;
-            for (int j : {0, 1, 3}) {
-                const Real dbody = j == 3 ? db : 0.0;
-                const Real ddrive = (j == 0 ? 1.0 : 0.0) - dbody;
-                const auto dq = inversion(Complex{drive, step * ddrive},
-                    Complex{bias.vds, j == 1 ? step : 0.0}, Complex{abulk, j == 3 ? step * da : 0.0},
-                    Complex{body, step * dbody});
-                for (int i = 0; i < 4; ++i) (*jacobian)[i][j] = dq[i].imag() / step;
-            }
-        }
-    }
-    if (jacobian) {
-        for (auto& row : *jacobian) row[2] = -(row[0] + row[1] + row[3]);
-        if (bias.reverse_mode) {
-            std::swap((*jacobian)[1], (*jacobian)[2]);
-            for (auto& row : *jacobian) std::swap(row[1], row[2]);
-        }
-    }
-    return physical_charges(q, bias.reverse_mode, polarity_);
+        return inversion_charges(drive, bias.vds, abulk, oxide_cap, oxide_cap * body, p.xpart, 0.0);
+    };
+    return physical_charges(forward(), bias.reverse_mode, polarity_);
 }
 
 BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real temperature,
@@ -601,7 +572,9 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     const Real coxe = p.epsrox * eps0 / p.toxe;
     const Real abulk_factor = 1.0 + std::pow(p.clc / length, p.cle);
     if (p.capmod == 0) {
-        return piecewise_charges(voltages, temperature, theta0vb0, area * coxe, abulk_factor, jacobian);
+        return charges_with_jacobian([&](const auto& v) {
+            return piecewise_charges(v, temperature, theta0vb0, area * coxe, abulk_factor);
+        }, voltages, jacobian);
     }
 
     // Flat-band voltage at zero body and drain bias, including length, width
@@ -682,23 +655,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
                                 bias.reverse_mode, polarity_);
     };
 
-    if (!jacobian) return charge(voltages);
-
-    // One evaluation gives the charges and their derivatives in the physical
-    // gate, drain and bulk voltages, on the side of the drain/source
-    // interchange that compute_bias chooses. A common voltage shift leaves
-    // every charge unchanged, which fixes the source column.
-    using Voltage = core::Dual<3>;
-    const auto charges = charge(std::array<Voltage, 4>{Voltage::variable(voltages[0], 0),
-                                                       Voltage::variable(voltages[1], 1), voltages[2],
-                                                       Voltage::variable(voltages[3], 2)});
-    BSIM4Terminals q;
-    for (std::size_t i = 0; i < q.size(); ++i) {
-        q[i] = charges[i].value;
-        const auto& [dg, dd, db] = charges[i].slope;
-        (*jacobian)[i] = {dg, dd, -(dg + dd + db), db};
-    }
-    return q;
+    return charges_with_jacobian(charge, voltages, jacobian);
 }
 
 BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Real vb,
