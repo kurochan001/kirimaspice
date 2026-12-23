@@ -217,6 +217,9 @@ commit.
   one evaluation of the terminal charges in place of seven
   (`BSIM4Core::intrinsic_charges`). All nine independent capacitances agree
   with ngspice-47 to the six digits that `.PRINT AC` shows.
+- [x] **BSIM4's bulk charge factor** (S): `K3B` counts in it, and its limits
+  are those of the BSIM4 code. Drain currents with `K3B`, `A0`, `AGS` and
+  `B0` agree with ngspice-47 to 5·10<sup>−6</sup>.
 - [x] **Level 3's junctions, temperature and capacitances** (M): the
   bulk diodes, their depletion charge and Meyer's gate capacitances follow
   ngspice-47 from −40 to 125 °C in DC, AC and the transient. The difference

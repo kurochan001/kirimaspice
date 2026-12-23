@@ -707,6 +707,37 @@ TEST(BSIM4AgainstNgspice, LargeEarlyVoltages) {
     }
 }
 
+// K3B, the body-bias coefficient of the narrow-width threshold shift, is part
+// of the bulk charge factor Abulk too, where it counts at VBS = 0 as well.
+// ngspice-47, run 2026-12-23: `id gm gds gmbs` of m1 for the reference card
+// with <extra>, L = 0.18 um.
+TEST(BSIM4AgainstNgspice, NarrowWidthTermOfTheBulkChargeFactor) {
+    struct Point {
+        const char* extra;
+        const char* width;
+        Real vgs, vds, vbs, id, gm, gds, gmb;
+    };
+    for (const auto& p : {
+             Point{"k3b=10", "1u", 1.2, 1.3, 0.0,
+                   2.5061032049136e-04, 6.2616054374815e-04, 4.2063551887893e-05, 7.1507591736247e-05},
+             Point{"k3b=-10", "1u", 0.7, 0.1, -0.8,
+                   2.5056341465865e-07, 7.7228447366831e-06, 5.8394949459250e-07, 5.8430197675324e-07},
+             Point{"k3=0 k3b=2 w0=0", "0.15u", 1.2, 1.3, 0.0,
+                   4.3778056638408e-05, 9.7216674895608e-05, 7.1173525663678e-06, 8.3046354738098e-06},
+             Point{"k3=0 k3b=2 w0=0 ags=0.4 b0=1e-7", "0.5u", 1.2, 0.6, -0.7,
+                   1.0587571360465e-04, 2.6805908563390e-04, 4.3178813636767e-05, 1.6061753521167e-05}}) {
+        const DrainRow row = drain_row_of_m1(
+            std::string("M1 d g s b nch L=0.18u W=") + p.width,
+            std::string(".model nch nmos level=14 version=4.8.1 toxe=3e-9 vth0=0.5 u0=0.067 vsat=8e4 ") +
+                p.extra + "\n",
+            p.vds, p.vgs, 0.0, p.vbs);
+        EXPECT_NEAR(row.ids, p.id, 1e-8 * p.id) << p.extra;
+        EXPECT_NEAR(row.gm, p.gm, 1e-8 * p.gm) << p.extra;
+        EXPECT_NEAR(row.gds, p.gds, 1e-7 * p.gds) << p.extra;
+        EXPECT_NEAR(row.gmb, p.gmb, 1e-8 * p.gmb) << p.extra;
+    }
+}
+
 // DVT0W, DVT1W and DVT2W of a card, the short-channel shift of a narrow
 // device; DVT1W and DVT2W default to 5.3e6 1/m and -0.032 1/V. ngspice-47,
 // run 2026-12-22, as in ThresholdWithBodyBiasToANanovolt.

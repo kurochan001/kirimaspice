@@ -1009,8 +1009,7 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     // T1: Body effect contribution (k1ox/sqrtPhis + k2ox - k3b*Vth_NarrowW)
     const T sqrtPhis_safe = max(sqrtPhis, 0.01);
     const T T9_k1 = 0.5 * params_.k1ox * Lpe_Vb_abulk / sqrtPhis_safe;
-    // Note: Vth_NarrowW (narrow width term) is typically 0; k3b defaults to 0 in params
-    const T T1_body = T9_k1 + params_.k2ox;  // k3b*Vth_NarrowW term omitted (k3b=0 default)
+    const T T1_body = T9_k1 + params_.k2ox - params_.k3b * Vth_NarrowW;
 
     // T2: Geometry factor (a0*T5 + b0/(weff+b1))
     const T T9_geom = sqrt(params_.xj * Xdep);
