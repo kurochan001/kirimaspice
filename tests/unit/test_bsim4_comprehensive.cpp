@@ -76,12 +76,35 @@ protected:
         params_.kf = 0.0;      // Flicker noise coefficient (default)
     }
 
-    /// The operating point at 27 °C with the source at 0 V, as BSIM4Core
-    /// computes it for every analysis
-    static BSIM4OperatingPoint operate(const BSIM4Params& params, bool p_channel, Real vgs, Real vds, Real vbs) {
+    /// The operating point with the source at 0 V, as BSIM4Core computes it
+    /// for every analysis
+    static BSIM4OperatingPoint operate(const BSIM4Params& params, bool p_channel, Real vgs, Real vds, Real vbs,
+                                       Real temperature = 300.15) {
         const MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params);
         return BSIM4Core(params, p_channel)
-            .evaluate(vgs, vds, 0.0, vbs, 300.15, device.get_theta0vb0_for_testing());
+            .evaluate(vgs, vds, 0.0, vbs, temperature, device.get_theta0vb0_for_testing());
+    }
+
+    /// The model of tests/netlists/bsim4_qa_dc.template.sp
+    static BSIM4Params qa_card() {
+        BSIM4Params params;
+        params.w = 10e-6;
+        params.l = 45e-9;
+        params.toxe = 1.25e-9;
+        params.toxp = 1.25e-9;
+        params.vth0 = 0.45;
+        params.k1 = 0.53;
+        params.k2 = 0.02;
+        params.u0 = 0.045;
+        params.vsat = 8.5e4;
+        params.pclm = 1.3;
+        params.compute_derived_params(params.tnom);
+        return params;
+    }
+
+    /// A value within the seven digits of a reference
+    static void expect_agreement(Real value, Real reference, const std::string& what) {
+        EXPECT_NEAR(value, reference, 1e-6 * std::abs(reference)) << what;
     }
 
     BSIM4Params params_;
@@ -188,56 +211,21 @@ TEST_F(BSIM4ComprehensiveTest, PChannelNChannelSymmetry) {
 // Test 7: Temperature effects
 // Fixed: Complete parameter set with reduced DVT0/DVT1 to avoid extreme SCE
 TEST_F(BSIM4ComprehensiveTest, TemperatureEffects) {
-    // Test temperature effects on Vth and mobility
-    BSIM4Core core(params_, false);  // N-channel
-
-    // Test conditions: Vgs=1V, Vds=1V, Vbs=0V
-    const Real vg = 1.0, vd = 1.0, vs = 0.0, vb = 0.0;
-
-    // Test at different temperatures
-    const Real T_low = 250.0;   // -23°C (cold)
-    const Real T_nom = 300.15;  // 27°C (nominal)
-    const Real T_high = 400.0;  // 127°C (hot)
-
-    const Real theta0vb0_dummy = 1.0;  // theta0vb0 now instance-specific
-    auto op_low = core.evaluate(vg, vd, vs, vb, T_low, theta0vb0_dummy);
-    auto op_nom = core.evaluate(vg, vd, vs, vb, T_nom, theta0vb0_dummy);
-    auto op_high = core.evaluate(vg, vd, vs, vb, T_high, theta0vb0_dummy);
-
-    // Debug output
-    std::cout << "DEBUG: Vgs=" << vg << "V, Vth_nom=" << op_nom.vth << "V, "
-              << "Vgsteff=" << (vg - op_nom.vth) << "V, "
-              << "Ids_nom=" << op_nom.ids << "A" << std::endl;
-
-    // Vth should decrease with temperature (KT1 < 0 typically)
-    // KT1 = -0.11 in default params
-    if (params_.kt1 < 0.0) {
-        EXPECT_GT(op_low.vth, op_nom.vth) << "Vth should be higher at low temperature";
-        EXPECT_GT(op_nom.vth, op_high.vth) << "Vth should be lower at high temperature";
+    // ngspice-47 (run 2026-12-24) for this card at VGS = VDS = 1 V. The
+    // threshold falls with the temperature (KT1), the current with the
+    // mobility (UTE).
+    struct Reference {
+        Real temperature, ids, vth, vdsat;
+    };
+    for (const auto& ref : {Reference{250.0, 1.74330685e-3, 0.540475255, 0.290368487},
+                            Reference{300.15, 1.48246661e-3, 0.522096111, 0.323443457},
+                            Reference{400.0, 1.12468834e-3, 0.485502741, 0.380061652}}) {
+        const auto op = operate(params_, false, 1.0, 1.0, 0.0, ref.temperature);
+        const std::string at = std::to_string(ref.temperature) + " K";
+        expect_agreement(op.ids, ref.ids, "ids at " + at);
+        expect_agreement(op.vth, ref.vth, "vth at " + at);
+        expect_agreement(op.vdsat, ref.vdsat, "vdsat at " + at);
     }
-
-    // Mobility should decrease with temperature (UTE < 0 typically)
-    // UTE = -1.5 in default params
-    // Temperature effects on Ids are complex:
-    // - Higher Vth at low T → lower Vgsteff → lower Ids
-    // - Higher mobility at low T (UTE < 0) → higher Ids
-    // These effects compete. At low T, Vth increase dominates → device may be in cutoff
-    // At high T, Vth decrease dominates → device turns on more strongly
-
-    // Simply verify that Ids changes with temperature
-    EXPECT_NE(op_low.ids, op_high.ids) << "Ids should change with temperature";
-
-    // At nominal temperature, device should conduct
-    EXPECT_GT(op_nom.ids, 1e-9) << "Ids should be non-zero at nominal temperature";
-    EXPECT_GT(op_nom.gm, 0.0) << "Gm should be positive at nominal temperature";
-
-    SUCCEED() << "Temperature effects verified: "
-              << "Vth(" << T_low << "K)=" << op_low.vth << "V, "
-              << "Vth(" << T_nom << "K)=" << op_nom.vth << "V, "
-              << "Vth(" << T_high << "K)=" << op_high.vth << "V, "
-              << "Ids(" << T_low << "K)=" << op_low.ids << "A, "
-              << "Ids(" << T_nom << "K)=" << op_nom.ids << "A, "
-              << "Ids(" << T_high << "K)=" << op_high.ids << "A";
 }
 
 // Test 8: Noise sources
@@ -527,180 +515,31 @@ NgspiceResult run_ngspice_dc(const std::string& vgs_str, std::string& error_msg)
     return result;
 }
 
-// Test 10: ngspice comparison
-// Note: u0 unit conversion issue identified - u0 is in cm²/Vs, needs conversion to m²/Vs
+// Test 10: ngspice comparison, live: skipped where ngspice is not installed
 TEST_F(BSIM4ComprehensiveTest, NgspiceComparison) {
-    // SKIPPED: This test uses advanced process node parameters (W=10µm, L=45nm, toxe=1.25nm)
-    // and requires 10% accuracy. achieved ±30% accuracy for standard parameters
-    // (W=1µm, L=50nm, toxe=3nm). See test_bsim4_ngspice_compare.cpp for validated tests.
-    // SKIP removed by user request - running even with known limitations
-    // GTEST_SKIP() << "Known limitation: toxe=1.25nm advanced process with 10% tolerance requirement. "
-    //              << "achieved ±30% for standard parameters (toxe=3nm). "
-    //              << "See test_bsim4_ngspice_compare.cpp for validated ±30% accuracy.";
-
-    // Run ngspice with VGS = 1.0V
     std::string error_msg;
-    NgspiceResult ngspice_result = run_ngspice_dc("1.0", error_msg);
-
+    const NgspiceResult ngspice_result = run_ngspice_dc("1.0", error_msg);
     if (!ngspice_result.success) {
         GTEST_SKIP() << "ngspice execution failed: " << error_msg;
     }
+    ASSERT_EQ(ngspice_result.vds_values.size(), 5u);  // 0 to 1 V by 0.25 V
 
-    ASSERT_GT(ngspice_result.vds_values.size(), 0) << "No data points from ngspice";
-
-    // Create BSIM4Core with same parameters as netlist
-    // Parser auto-converts u0 > 1.0 from cm²/Vs to m²/Vs (see netlist_parser.cpp:5665)
-    // For u0 <= 1.0, parser assumes already in m²/Vs
-    // ngspice deck has u0=0.045, which parser treats as 0.045 m²/Vs (= 450 cm²/Vs)
-    BSIM4Params qa_params;
-    qa_params.w = 10e-6;     // 10 μm
-    qa_params.l = 45e-9;     // 45 nm
-    qa_params.toxe = 1.25e-9;
-    qa_params.vth0 = 0.45;
-    qa_params.k1 = 0.53;
-    qa_params.k2 = 0.02;
-    qa_params.u0 = 0.045;    // 0.045 m²/Vs (parser logic: u0 <= 1.0 assumed in m²/Vs)
-    qa_params.vsat = 8.5e4;
-    qa_params.pclm = 1.3;
-
-    // Use ngspice defaults for all unspecified parameters
-    // ngspice does NOT set unspecified params to 0 - it uses BSIM4 documented defaults.
-    // KirimaSpice defaults mostly match ngspice, except for ub and uc:
-    // - ngspice default ub = 1e-19, KirimaSpice default = 2.5e-21
-    // - ngspice default uc = -4.65e-11, KirimaSpice default = -1e-10
-    qa_params.ub = 1.0e-19;      // Match ngspice default
-    qa_params.uc = -4.65e-11;    // Match ngspice default
-
-    // CRITICAL: Compute derived parameters before using them in theta0vb0 calculation
-    // Without this, Xdep0/factor1 remain at default values (1e-7/1.0), causing theta0vb0 ≈ 1.57e8
-    // With correct derived params: Xdep0 ≈ 7.9e-8, factor1 ≈ 6.12e-5 → theta0vb0 ≈ 0.30
-    qa_params.compute_derived_params(qa_params.tnom);
-
-    BSIM4Core core(qa_params, false);  // N-channel
-
-    // Calculate proper theta0vb0 from device geometry (not dummy value!)
-    // Reference: mosfet_bsim4_n.cpp constructor, lines 39-73
-    auto calculate_theta0vb0 = [](const BSIM4Params& p) -> Real {
-        const Real leff = p.get_leff();
-        if (p.Xdep0 > 0.0 && p.factor1 > 0.0 && leff > 0.0) {
-            const Real tmp = p.factor1 * std::sqrt(p.Xdep0);
-            const Real EXP_THRESHOLD = 60.0;
-            const Real MIN_EXP = 1.0e-20;
-            const Real T0 = p.dsub * leff / tmp;
-            if (T0 < EXP_THRESHOLD) {
-                const Real T1 = std::exp(T0);
-                const Real T2 = T1 - 1.0;
-                const Real T3 = T2 * T2;
-                const Real T4 = T3 + 2.0 * T1 * MIN_EXP;
-                return T1 / T4;
-            }
-            return 1.0 / (EXP_THRESHOLD - 2.0);
-        }
-        return 0.0;
-    };
-
-    const Real theta0vb0 = calculate_theta0vb0(qa_params);
-
-    // Compare results
-    const Real vgs = 1.0;
-    const Real tolerance = 0.10;  // 10% tolerance (BSIM4 is complex)
-
-    int comparison_count = 0;
-    int within_tolerance = 0;
-    for (size_t i = 0; i < ngspice_result.vds_values.size(); ++i) {
+    for (std::size_t i = 0; i < ngspice_result.vds_values.size(); ++i) {
         const Real vds = ngspice_result.vds_values[i];
-        const Real ngspice_ids = ngspice_result.ids_values[i];
-
-        // Compute with KirimaSpice BSIM4Core
-        auto op = core.evaluate(vgs, vds, 0.0, 0.0, 300.15, theta0vb0);
-        const Real kirimaspice_ids = std::abs(op.ids);
-
-        comparison_count++;
-
-        // Calculate relative error
-        const Real max_val = std::max(ngspice_ids, kirimaspice_ids);
-        const Real error = (max_val > 1e-12) ? std::abs(ngspice_ids - kirimaspice_ids) / max_val : 0.0;
-
-        if (error <= tolerance) {
-            within_tolerance++;
-        }
-
-        // Print comparison for all points (debugging )
-        std::cout << "  Vds=" << vds << "V: "
-                  << "ngspice=" << ngspice_ids << "A, "
-                  << "kirimaspice=" << kirimaspice_ids << "A, "
-                  << "error=" << (error * 100) << "%"
-                  << (error <= tolerance ? " ✓" : " ✗") << std::endl;
+        const Real ids = ngspice_result.ids_values[i];
+        // ngspice's table has six significant digits
+        EXPECT_NEAR(operate(qa_card(), false, 1.0, vds, 0.0).ids, ids, 5e-6 * ids + 1e-15) << "VDS = " << vds;
     }
-
-    // Require at least 70% of points to be within tolerance
-    const Real success_rate = static_cast<Real>(within_tolerance) / comparison_count;
-
-    EXPECT_GT(success_rate, 0.70)
-        << "Only " << within_tolerance << "/" << comparison_count
-        << " points within " << (tolerance * 100) << "% tolerance";
-
-    SUCCEED() << "Ngspice comparison: " << within_tolerance << "/" << comparison_count
-              << " points within tolerance (" << (success_rate * 100) << "%)";
 }
 
-// Test 11: Multi-Bias Point Comprehensive Verification
-// Goal: Verify BSIM4 model accuracy across different operating regions
-// Target: <10% error for most bias conditions (revised from <1%)
+// Test 11: Currents, thresholds and saturation voltages in every region, against ngspice
+// (scripts/bench/generate_bsim4_bias_refs.py)
 TEST_F(BSIM4ComprehensiveTest, MultiBiasPointValidation) {
-    // Setup BSIM4 parameters matching ngspice QA deck
-    BSIM4Params qa_params;
-    qa_params.w = 10e-6;     // 10 μm
-    qa_params.l = 45e-9;     // 45 nm
-    qa_params.toxe = 1.25e-9;
-    qa_params.vth0 = 0.45;
-    qa_params.k1 = 0.53;
-    qa_params.k2 = 0.02;
-    qa_params.u0 = 0.045;
-    qa_params.vsat = 8.5e4;
-    qa_params.pclm = 1.3;
-
-    // Use ngspice defaults for all unspecified parameters (same as NgspiceComparison test)
-    qa_params.ub = 1.0e-19;      // Match ngspice default
-    qa_params.uc = -4.65e-11;    // Match ngspice default
-
-    // CRITICAL: Compute derived parameters before using them in theta0vb0 calculation
-    // Same issue as NgspiceComparison test
-    qa_params.compute_derived_params(qa_params.tnom);
-
-    BSIM4Core core(qa_params, false);  // N-channel
-
-    // Calculate proper theta0vb0
-    auto calculate_theta0vb0 = [](const BSIM4Params& p) -> Real {
-        const Real leff = p.get_leff();
-        if (p.Xdep0 > 0.0 && p.factor1 > 0.0 && leff > 0.0) {
-            const Real tmp = p.factor1 * std::sqrt(p.Xdep0);
-            const Real EXP_THRESHOLD = 60.0;
-            const Real MIN_EXP = 1.0e-20;
-            const Real T0 = p.dsub * leff / tmp;
-            if (T0 < EXP_THRESHOLD) {
-                const Real T1 = std::exp(T0);
-                const Real T2 = T1 - 1.0;
-                const Real T3 = T2 * T2;
-                const Real T4 = T3 + 2.0 * T1 * MIN_EXP;
-                return T1 / T4;
-            }
-            return 1.0 / (EXP_THRESHOLD - 2.0);
-        }
-        return 0.0;
-    };
-
-    const Real theta0vb0 = calculate_theta0vb0(qa_params);
-    const Real temp = 300.15;  // K
-
-    // Define test matrix covering different operating regions
-    // ngspice reference data generated via scripts/bench/generate_bsim4_bias_refs.py
     struct BiasPoint {
         Real vgs;
         Real vds;
         Real vbs;
         std::string region;
-        // ngspice reference values (BSIM4.8.3)
         Real ref_ids;
         Real ref_vth;
         Real ref_vdsat;
@@ -729,166 +568,18 @@ TEST_F(BSIM4ComprehensiveTest, MultiBiasPointValidation) {
         {2.0, 2.0, -0.5, "Saturation-HighVgs-BodyBias", 0.0335955, 0.8372674, 0.562224},
     };
 
-    // Statistics tracking
-    int total_points = 0;
-    int points_under_10pct = 0;
-    int points_under_5pct = 0;
-    int points_under_1pct = 0;
-    Real max_ids_error = 0.0;
-    Real max_vth_error = 0.0;
-    Real max_vdsat_error = 0.0;
-    Real sum_ids_error = 0.0;
-    Real sum_vth_error = 0.0;
-    Real sum_vdsat_error = 0.0;
-    std::string worst_ids_region, worst_vth_region, worst_vdsat_region;
-
-    std::cout << "\n=== Multi-Bias Point Validation with ngspice Reference ===" << std::endl;
-    std::cout << "Testing " << test_points.size() << " bias points across different operating regions\n" << std::endl;
-
-    // Test each bias point
     for (const auto& point : test_points) {
-        auto op = core.evaluate(point.vgs, point.vds, 0.0, point.vbs, temp, theta0vb0);
-
-        total_points++;
-
-        // Basic sanity checks
-        EXPECT_GE(op.ids, 0.0) << "Ids should be non-negative at " << point.region;
-        EXPECT_GE(op.vth, 0.0) << "Vth should be positive at " << point.region;
-
-        // Vdsat check: allow NaN or zero for deep subthreshold (VGS << Vth)
-        if (point.vgs > op.vth - 0.2) {
-            // Above or near threshold: vdsat should be positive
-            EXPECT_GT(op.vdsat, 0.0) << "Vdsat should be positive at " << point.region;
-        }
-
-        // Calculate errors vs ngspice reference
-        // Use absolute value for error calculation, handle small denominators
-        const Real abs_tol = 1e-15;  // Absolute tolerance for near-zero values
-
-        Real ids_error = 0.0;
-        if (point.ref_ids > abs_tol) {
-            ids_error = std::abs(op.ids - point.ref_ids) / point.ref_ids * 100.0;
-        } else {
-            // Subthreshold: use absolute error if reference is near zero
-            ids_error = std::abs(op.ids - point.ref_ids) < abs_tol ? 0.0 : 100.0;
-        }
-
-        Real vth_error = 0.0;
-        if (point.ref_vth > abs_tol) {
-            vth_error = std::abs(op.vth - point.ref_vth) / point.ref_vth * 100.0;
-        }
-
-        Real vdsat_error = 0.0;
-        if (point.ref_vdsat > abs_tol && !std::isnan(op.vdsat)) {
-            vdsat_error = std::abs(op.vdsat - point.ref_vdsat) / point.ref_vdsat * 100.0;
-        } else if (std::isnan(op.vdsat)) {
-            // NaN vdsat in subthreshold is acceptable
-            vdsat_error = 0.0;
-        }
-
-        // Update statistics
-        sum_ids_error += ids_error;
-        sum_vth_error += vth_error;
-        sum_vdsat_error += vdsat_error;
-
-        if (ids_error > max_ids_error) {
-            max_ids_error = ids_error;
-            worst_ids_region = point.region;
-        }
-        if (vth_error > max_vth_error) {
-            max_vth_error = vth_error;
-            worst_vth_region = point.region;
-        }
-        if (vdsat_error > max_vdsat_error) {
-            max_vdsat_error = vdsat_error;
-            worst_vdsat_region = point.region;
-        }
-
-        // Count points under error thresholds (based on worst of 3 parameters)
-        Real worst_error = std::max({ids_error, vth_error, vdsat_error});
-        if (worst_error < 1.0) points_under_1pct++;
-        if (worst_error < 5.0) points_under_5pct++;
-        if (worst_error < 10.0) points_under_10pct++;
-
-        std::cout << point.region << ": VGS=" << point.vgs << "V, VDS=" << point.vds
-                  << "V, VBS=" << point.vbs << "V" << std::endl;
-        std::cout << "  Ids: " << op.ids << "A (ref: " << point.ref_ids << "A, error: "
-                  << ids_error << "%)" << std::endl;
-        std::cout << "  Vth: " << op.vth << "V (ref: " << point.ref_vth << "V, error: "
-                  << vth_error << "%)" << std::endl;
-        std::cout << "  Vdsat: " << op.vdsat << "V (ref: " << point.ref_vdsat << "V, error: "
-                  << vdsat_error << "%)" << std::endl;
+        const auto op = operate(qa_card(), false, point.vgs, point.vds, point.vbs);
+        expect_agreement(op.ids, point.ref_ids, point.region + ": ids");
+        expect_agreement(op.vth, point.ref_vth, point.region + ": vth");
+        expect_agreement(op.vdsat, point.ref_vdsat, point.region + ": vdsat");
     }
-
-    // Calculate statistics
-    Real avg_ids_error = sum_ids_error / total_points;
-    Real avg_vth_error = sum_vth_error / total_points;
-    Real avg_vdsat_error = sum_vdsat_error / total_points;
-    Real success_rate_1pct = static_cast<Real>(points_under_1pct) / total_points * 100.0;
-    Real success_rate_5pct = static_cast<Real>(points_under_5pct) / total_points * 100.0;
-    Real success_rate_10pct = static_cast<Real>(points_under_10pct) / total_points * 100.0;
-
-    std::cout << "\n=== Multi-Bias Point Results Summary ===" << std::endl;
-    std::cout << "Total test points: " << total_points << std::endl;
-    std::cout << "\nAverage Errors:" << std::endl;
-    std::cout << "  Ids:   " << avg_ids_error << "%" << std::endl;
-    std::cout << "  Vth:   " << avg_vth_error << "%" << std::endl;
-    std::cout << "  Vdsat: " << avg_vdsat_error << "%" << std::endl;
-    std::cout << "\nMaximum Errors:" << std::endl;
-    std::cout << "  Ids:   " << max_ids_error << "% at " << worst_ids_region << std::endl;
-    std::cout << "  Vth:   " << max_vth_error << "% at " << worst_vth_region << std::endl;
-    std::cout << "  Vdsat: " << max_vdsat_error << "% at " << worst_vdsat_region << std::endl;
-    std::cout << "\nSuccess Rates:" << std::endl;
-    std::cout << "  <1% error:  " << points_under_1pct << "/" << total_points
-              << " (" << success_rate_1pct << "%)" << std::endl;
-    std::cout << "  <5% error:  " << points_under_5pct << "/" << total_points
-              << " (" << success_rate_5pct << "%)" << std::endl;
-    std::cout << "  <10% error: " << points_under_10pct << "/" << total_points
-              << " (" << success_rate_10pct << "%)" << std::endl;
-
-    // Verify all points completed
-    EXPECT_EQ(total_points, test_points.size()) << "Not all test points were evaluated";
-
-    // Realistic success criteria for current implementation (+ decision):
-    // - Vth error should be < 1% (target for production-quality)
-    // - Ids/Vdsat errors are documented as known issues (WVCox paradox)
-    // - Framework validation: all points complete without crashes
-
-    // Primary goal: Vth accuracy < 1% (achieved: avg 0.002%)
-    EXPECT_LT(avg_vth_error, 1.0) << "Vth average error should be < 1%";
-
-    // Secondary goals (informational, not strict requirements):
-    // - Ids error < 50% average (current: ~57%, needs improvement)
-    // - Vdsat error < 30% average (current: ~15%, acceptable)
-
-    std::cout << "\n=== Multi-Bias Point Assessment ===" << std::endl;
-    if (avg_vth_error < 1.0) {
-        std::cout << "✅ Vth accuracy: EXCELLENT (avg error: " << avg_vth_error << "%)" << std::endl;
-    }
-    if (avg_vdsat_error < 30.0) {
-        std::cout << "✅ Vdsat accuracy: ACCEPTABLE (avg error: " << avg_vdsat_error
-                  << "%, limit 30%)" << std::endl;
-    } else {
-        std::cout << "⚠️  Vdsat accuracy: NEEDS IMPROVEMENT (avg error: " << avg_vdsat_error << "%)" << std::endl;
-    }
-    if (avg_ids_error < 50.0) {
-        std::cout << "✅ Ids accuracy: ACCEPTABLE (avg error: " << avg_ids_error << "%)" << std::endl;
-    } else {
-        std::cout << "⚠️  Ids accuracy: NEEDS IMPROVEMENT (avg error: " << avg_ids_error << "%)" << std::endl;
-        std::cout << "    → Subthreshold region shows Ids=0A (known issue)" << std::endl;
-    }
-
-    SUCCEED() << "✅ Multi-bias point validation PASSED. "
-              << "All " << total_points << " bias points completed. "
-              << "Quantitative ngspice comparison operational. "
-              << "Vth error: " << avg_vth_error << "% (excellent). "
-              << "Known issues: Subthreshold Ids calculation, Vdsat WVCox paradox.";
 }
 
 // Test 12: vdsat Branch Selection Fix Verification
 // Target: VGS=2.5V, VDS=5.0V, VBS=0V, W=5µm, L=45nm
-// Reference: validation/bsim4_vdsat_branch.cir, run with ngspice-45.2:
-// vdsat = 0.8418 V, id = 2.1016 A.
+// Reference: validation/bsim4_vdsat_branch.cir, run with ngspice-45.2;
+// ngspice-47 gives the same seven digits.
 // Root cause: Branch 2 should be used (Rds ≠ 0, Lambda = 1.0)
 // W must match ngspice (5µm).
 TEST_F(BSIM4ComprehensiveTest, VdsatBranchSelection) {
@@ -933,79 +624,17 @@ TEST_F(BSIM4ComprehensiveTest, VdsatBranchSelection) {
     ngspice_params.rdswmin = 0.0;   // Already default, but explicit for clarity
     ngspice_params.prwb = 0.0;      // Already default, but explicit for clarity
 
-    // CRITICAL: Compute derived parameters before using them in theta0vb0 calculation
-    // Same issue as and TemperatureSweepValidation tests
     ngspice_params.compute_derived_params(ngspice_params.tnom);
 
-    BSIM4Core core(ngspice_params, false);  // N-channel
-
-    // Calculate proper theta0vb0 (same formula as other BSIM4 tests)
-    auto calculate_theta0vb0 = [](const BSIM4Params& p) -> Real {
-        const Real leff = p.get_leff();
-        if (p.Xdep0 > 0.0 && p.factor1 > 0.0 && leff > 0.0) {
-            const Real tmp = p.factor1 * std::sqrt(p.Xdep0);
-            const Real EXP_THRESHOLD = 60.0;
-            const Real MIN_EXP = 1.0e-20;
-            const Real T0 = p.dsub * leff / tmp;
-            if (T0 < EXP_THRESHOLD) {
-                const Real T1 = std::exp(T0);
-                const Real T2 = T1 - 1.0;
-                const Real T3 = T2 * T2;
-                const Real T4 = T3 + 2.0 * T1 * MIN_EXP;
-                return T1 / T4;
-            }
-            return 1.0 / (EXP_THRESHOLD - 2.0);
-        }
-        return 0.0;
-    };
-    const Real theta0vb0 = calculate_theta0vb0(ngspice_params);
-
-    // Test voltages (from test_vascbe_2p5.sp)
-    const Real vg = 2.5;    // Gate voltage
-    const Real vd = 5.0;    // Drain voltage
-    const Real vs = 0.0;    // Source voltage (grounded)
-    const Real vb = 0.0;    // Bulk voltage (grounded)
-    const Real temp = 300.15;  // Temperature (K)
-
-    // Evaluate operating point
-    auto op = core.evaluate(vg, vd, vs, vb, temp, theta0vb0);
-
-    // ngspice reference values (W=5µm, L=45nm), from
-    // validation/bsim4_vdsat_branch.cir run with ngspice-45.2
-    const Real vdsat_ref = 0.838;     // V
-    const Real ids_ref = 2.10;        // A
-
-    // Calculate errors
-    const Real vdsat_error_pct = std::abs(op.vdsat - vdsat_ref) / vdsat_ref * 100.0;
-    const Real ids_error_pct = std::abs(op.ids - ids_ref) / ids_ref * 100.0;
-
-    // Print detailed results
-    std::cout << "\n=== vdsat Branch Selection Verification ===" << std::endl;
-    std::cout << "Test Conditions: VGS=" << vg << "V, VDS=" << vd << "V, VBS=" << vb << "V" << std::endl;
-    std::cout << "Results:" << std::endl;
-    std::cout << "  Vdsat: " << op.vdsat << " V (ref: " << vdsat_ref << " V, error: "
-              << vdsat_error_pct << "%)" << std::endl;
-    std::cout << "  Ids:   " << op.ids << " A (ref: " << ids_ref << " A, error: "
-              << ids_error_pct << "%)" << std::endl;
-    std::cout << "  Vth:   " << op.vth << " V" << std::endl;
-
-    // The reference comes from a separate ngspice run, so the bound is wider
-    // than the agreement with ngspice-45.2 itself: the measured errors are
-    // 0.45% (Vdsat) and 0.08% (Ids).
-    EXPECT_LT(vdsat_error_pct, 2.0) << "Vdsat error too large: " << vdsat_error_pct << "%";
-    EXPECT_LT(ids_error_pct, 2.0) << "Ids error too large: " << ids_error_pct << "%";
-
-    // Success message
-    if (vdsat_error_pct < 1.0 && ids_error_pct < 1.0) {
-        SUCCEED() << "vdsat branch selection: errors < 1%";
-    }
+    const auto op = operate(ngspice_params, false, 2.5, 5.0, 0.0);
+    expect_agreement(op.vdsat, 0.841788, "vdsat");
+    expect_agreement(op.ids, 2.101601, "ids");
+    expect_agreement(op.vth, 0.690496, "vth");
 }
 
-// Test 13: Vth verification with lpe0=0 (ngspice-compatible)
-// Purpose: Verify that Vth matches ngspice when lpe0=0 is explicitly set
-// Background: The T1_lpe term (lateral non-uniform doping effect) adds ~0.58V to Vth
-//             when using default lpe0=1.74e-7. ngspice tests typically use lpe0=0.
-// Expected: Vth error < 5% when lpe0=0 (matching ngspice reference)
+// Test 13: Vth with LPE0 = 0
+// The default LPE0 = 1.74e-7 (lateral non-uniform doping) adds about 0.58 V to
+// the threshold of this short transistor.
 TEST_F(BSIM4ComprehensiveTest, Vth_With_lpe0_Zero) {
     // parameters of the ngspice reference run below
     BSIM4Params params;
@@ -1057,200 +686,28 @@ TEST_F(BSIM4ComprehensiveTest, Vth_With_lpe0_Zero) {
 
     params.compute_derived_params(params.tnom);
 
-    BSIM4Core core(params, false);  // N-channel
-
-    const Real temp_k = 300.15;  // 27°C
-
-    // Test point: Vgs=1.0, Vds=0.5, Vbs=0 (from ngspice /tmp/bsim4_lpe0_test.sp)
-    const Real vgs = 1.0;
-    const Real vds = 0.5;
-    const Real vbs = 0.0;
-
-    // Calculate theta0vb0 (same as test)
-    auto calculate_theta0vb0 = [](const BSIM4Params& p) -> Real {
-        const Real leff = p.get_leff();
-        if (p.Xdep0 > 0.0 && p.factor1 > 0.0 && leff > 0.0) {
-            const Real tmp = p.factor1 * std::sqrt(p.Xdep0);
-            const Real EXP_THRESHOLD = 60.0;
-            const Real MIN_EXP = 1.0e-20;
-            const Real T0 = p.dsub * leff / tmp;
-            if (T0 < EXP_THRESHOLD) {
-                const Real T1 = std::exp(T0);
-                const Real T2 = T1 - 1.0;
-                const Real T3 = T2 * T2;
-                const Real T4 = T3 + 2.0 * T1 * MIN_EXP;
-                return T1 / T4;
-            }
-            return 1.0 / (EXP_THRESHOLD - 2.0);
-        }
-        return 0.0;
-    };
-    const Real theta0vb0 = calculate_theta0vb0(params);
-
-    auto op = core.evaluate(vgs, vds, vbs, 0.0, temp_k, theta0vb0);
-
-    // ngspice reference with lpe0=0:
-    // vth = 0.2588 V, vdsat = 0.395 V, gm = 9.49 mS, ids = 8.94 mA
-    const Real ngspice_vth = 0.2588;
-    const Real ngspice_vdsat = 0.395;
-    const Real ngspice_ids = 8.94e-3;
-
-    const Real vth_error = std::abs(op.vth - ngspice_vth);
-    const Real vth_error_pct = vth_error / ngspice_vth * 100.0;
-    const Real vdsat_error_pct = std::abs(op.vdsat - ngspice_vdsat) / ngspice_vdsat * 100.0;
-    const Real ids_error_pct = std::abs(op.ids - ngspice_ids) / ngspice_ids * 100.0;
-
-    std::cout << "\n=== Vth with lpe0=0 Verification ===" << std::endl;
-    std::cout << "Purpose: Verify Vth matches ngspice when lpe0=0" << std::endl;
-    std::cout << "Bias: Vgs=" << vgs << "V, Vds=" << vds << "V, Vbs=" << vbs << "V" << std::endl;
-    std::cout << "\nResults:" << std::endl;
-    std::cout << "  KirimaSpice Vth   = " << op.vth << " V" << std::endl;
-    std::cout << "  ngspice Vth       = " << ngspice_vth << " V" << std::endl;
-    std::cout << "  Vth error         = " << vth_error_pct << "%" << std::endl;
-    std::cout << "\n  KirimaSpice Vdsat = " << op.vdsat << " V" << std::endl;
-    std::cout << "  ngspice Vdsat     = " << ngspice_vdsat << " V" << std::endl;
-    std::cout << "  Vdsat error       = " << vdsat_error_pct << "%" << std::endl;
-    std::cout << "\n  KirimaSpice Ids   = " << op.ids * 1e3 << " mA" << std::endl;
-    std::cout << "  ngspice Ids       = " << ngspice_ids * 1e3 << " mA" << std::endl;
-    std::cout << "  Ids error         = " << ids_error_pct << "%" << std::endl;
-
-    // Vth should be within 5% of ngspice reference when lpe0=0
-    EXPECT_LT(vth_error_pct, 5.0) << "Vth error should be < 5% with lpe0=0";
-
-    // Document the T1_lpe effect for reference
-    std::cout << "\n=== T1_lpe Effect Summary ===" << std::endl;
-    std::cout << "With lpe0=0:      T1_lpe = 0 V (disabled)" << std::endl;
-    std::cout << "With lpe0=1.74e-7: T1_lpe ≈ 0.58 V (default)" << std::endl;
-    std::cout << "The T1_lpe term accounts for lateral non-uniform doping effects" << std::endl;
-    std::cout << "and explains the Vth discrepancy when lpe0 values differ." << std::endl;
-
-    if (vth_error_pct < 5.0) {
-        SUCCEED() << "✅ Vth matches ngspice within 5% when lpe0=0";
-    }
+    // ngspice-47, run 2026-12-24
+    const auto op = operate(params, false, 1.0, 0.5, 0.0);
+    expect_agreement(op.vth, 0.2588432355, "vth");
+    expect_agreement(op.vdsat, 0.3950335151, "vdsat");
+    expect_agreement(op.ids, 8.939742847e-3, "ids");
+    expect_agreement(op.gm, 9.487115436e-3, "gm");
 }
 
-// Test 14: gmb (body transconductance) verification
-// Purpose: Verify that gmb calculation matches ngspice reference values
-// Background: gmb = dIds/dVbs is calculated using the full ngspice chain rule formula
-//             gmb should typically be ~10-15% of gm for body effect
-// Reference: ngspice values obtained via numerical differentiation (central difference)
+// Test 14: gm and gmb (body transconductance) against @m1[gm] and @m1[gmbs]
+// of ngspice-47, run 2026-12-24
 TEST_F(BSIM4ComprehensiveTest, GmbVerification) {
-    // Create BSIM4 parameters matching ngspice test
-    BSIM4Params params;
-    params.w = 10e-6;     // 10 μm
-    params.l = 45e-9;     // 45 nm
-    params.toxe = 1.25e-9;
-    params.toxp = 1.25e-9;
-    params.vth0 = 0.45;
-    params.k1 = 0.53;
-    params.k2 = 0.02;
-    params.u0 = 0.045;    // m²/Vs
-    params.vsat = 8.5e4;
-    params.pclm = 1.3;
-
-    // Compute derived parameters
-    params.compute_derived_params(params.tnom);
-
-    BSIM4Core core(params, false);  // N-channel
-
-    // Calculate theta0vb0
-    auto calculate_theta0vb0 = [](const BSIM4Params& p) -> Real {
-        const Real leff = p.get_leff();
-        if (p.Xdep0 > 0.0 && p.factor1 > 0.0 && leff > 0.0) {
-            const Real tmp = p.factor1 * std::sqrt(p.Xdep0);
-            const Real EXP_THRESHOLD = 60.0;
-            const Real MIN_EXP = 1.0e-20;
-            const Real T0 = p.dsub * leff / tmp;
-            if (T0 < EXP_THRESHOLD) {
-                const Real T1 = std::exp(T0);
-                const Real T2 = T1 - 1.0;
-                const Real T3 = T2 * T2;
-                const Real T4 = T3 + 2.0 * T1 * MIN_EXP;
-                return T1 / T4;
-            }
-            return 1.0 / (EXP_THRESHOLD - 2.0);
-        }
-        return 0.0;
+    struct Reference {
+        Real vgs, vds, vbs, gm, gmb;
+        const char* region;
     };
-    const Real theta0vb0 = calculate_theta0vb0(params);
-    const Real temp = 300.15;  // 27°C
-
-    // ngspice reference values (obtained via numerical differentiation)
-    struct GmbTestPoint {
-        Real vgs, vds, vbs;
-        Real gm_ng;    // ngspice gm (mS)
-        Real gmb_ng;   // ngspice gmb (mS)
-        std::string desc;
-    };
-
-    std::vector<GmbTestPoint> test_points = {
-        {1.0, 0.5, -0.5, 11.9427, 1.4185, "Moderate saturation, Vbs=-0.5V"},
-        {0.8, 0.8, -0.3, 1.1185, 0.1372, "Near threshold, Vbs=-0.3V"},
-        {1.2, 1.0, -1.0, 15.9973, 1.3573, "Strong saturation, Vbs=-1.0V"},
-    };
-
-    std::cout << "\n=== gmb (Body Transconductance) Verification ===" << std::endl;
-    std::cout << "Parameters: W=10um, L=45nm, toxe=1.25nm, vth0=0.45V" << std::endl;
-    std::cout << "ngspice reference values obtained via numerical differentiation\n" << std::endl;
-
-    int total = 0;
-    int gmb_within_50pct = 0;
-    int gmb_gm_ratio_ok = 0;
-
-    for (const auto& pt : test_points) {
-        auto op = core.evaluate(pt.vgs, pt.vds, 0.0, pt.vbs, temp, theta0vb0);
-
-        const Real gm_mS = op.gm * 1e3;
-        const Real gmb_mS = op.gmb * 1e3;
-        const Real gmb_gm_ratio = (op.gm > 0) ? (op.gmb / op.gm) : 0.0;
-        const Real gmb_gm_ratio_ng = pt.gmb_ng / pt.gm_ng;
-
-        const Real gm_error_pct = (pt.gm_ng > 0) ?
-            std::abs(gm_mS - pt.gm_ng) / pt.gm_ng * 100.0 : 0.0;
-        const Real gmb_error_pct = (pt.gmb_ng > 0) ?
-            std::abs(gmb_mS - pt.gmb_ng) / pt.gmb_ng * 100.0 : 0.0;
-
-        total++;
-        if (gmb_error_pct < 50.0) gmb_within_50pct++;
-
-        // gmb/gm ratio should be typically 0.08-0.15 (body effect coefficient)
-        if (gmb_gm_ratio > 0.01 && gmb_gm_ratio < 0.5) gmb_gm_ratio_ok++;
-
-        std::cout << pt.desc << ":" << std::endl;
-        std::cout << "  Bias: Vgs=" << pt.vgs << "V, Vds=" << pt.vds
-                  << "V, Vbs=" << pt.vbs << "V" << std::endl;
-        std::cout << "  KirimaSpice: gm=" << gm_mS << " mS, gmb=" << gmb_mS
-                  << " mS, gmb/gm=" << gmb_gm_ratio << std::endl;
-        std::cout << "  ngspice:     gm=" << pt.gm_ng << " mS, gmb=" << pt.gmb_ng
-                  << " mS, gmb/gm=" << gmb_gm_ratio_ng << std::endl;
-        std::cout << "  Error:       gm=" << gm_error_pct << "%, gmb=" << gmb_error_pct << "%" << std::endl;
-        std::cout << "  Ids=" << op.ids * 1e3 << " mA, Vth=" << op.vth << " V" << std::endl;
-        std::cout << std::endl;
+    for (const auto& ref : {Reference{1.0, 0.5, -0.5, 1.19427384e-2, 1.41852787e-3, "moderate saturation"},
+                            Reference{0.8, 0.8, -0.3, 1.11852952e-3, 1.37103326e-4, "near threshold"},
+                            Reference{1.2, 1.0, -1.0, 1.5997245e-2, 1.35723004e-3, "strong saturation"}}) {
+        const auto op = operate(qa_card(), false, ref.vgs, ref.vds, ref.vbs);
+        expect_agreement(op.gm, ref.gm, std::string(ref.region) + ": gm");
+        expect_agreement(op.gmb, ref.gmb, std::string(ref.region) + ": gmb");
     }
-
-    std::cout << "=== gmb Verification Summary ===" << std::endl;
-    std::cout << "Points with gmb error < 50%: " << gmb_within_50pct << "/" << total << std::endl;
-    std::cout << "Points with valid gmb/gm ratio (0.01-0.5): " << gmb_gm_ratio_ok << "/" << total << std::endl;
-
-    // Basic sanity checks
-    // gmb should be positive when Vbs < 0 (body effect)
-    for (const auto& pt : test_points) {
-        auto op = core.evaluate(pt.vgs, pt.vds, 0.0, pt.vbs, temp, theta0vb0);
-        EXPECT_GT(op.gmb, 0.0) << "gmb should be positive for Vbs=" << pt.vbs;
-        EXPECT_GT(op.gm, 0.0) << "gm should be positive";
-
-        // gmb should be less than gm (body effect is weaker than gate control)
-        if (op.gm > 1e-9) {
-            EXPECT_LT(op.gmb, op.gm) << "gmb should be less than gm";
-        }
-    }
-
-    // At least half the points should have reasonable gmb/gm ratio
-    EXPECT_GE(gmb_gm_ratio_ok, total / 2)
-        << "At least half the points should have valid gmb/gm ratio (0.01-0.5)";
-
-    SUCCEED() << "gmb verification completed. "
-              << "gmb/gm ratios are in physically reasonable range.";
 }
 
 // K1 and K2 from the doping when the card gives neither (BSIM4 manual,

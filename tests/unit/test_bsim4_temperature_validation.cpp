@@ -5,12 +5,11 @@
 // BSIM4 Temperature Dependence Validation with ngspice
 #include <gtest/gtest.h>
 #include "kirimaspice/devices/bsim4_core.hpp"
+#include "kirimaspice/devices/mosfet_bsim4.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <cmath>
-#include <iostream>
-#include <iomanip>
 #include "source_path.hpp"
 
 using namespace kirimaspice::devices;
@@ -125,6 +124,13 @@ protected:
         params_.compute_derived_params(params_.tnom);
     }
 
+    /// The operating point with the source at 0 V, as every analysis computes it
+    BSIM4OperatingPoint operate(Real vgs, Real vds, Real vbs, Real temperature) const {
+        const MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
+        return BSIM4Core(params_, false)
+            .evaluate(vgs, vds, 0.0, vbs, temperature, device.get_theta0vb0_for_testing());
+    }
+
     BSIM4Params params_;
 };
 
@@ -133,189 +139,39 @@ protected:
 // tests/validation/bsim4_temperature_refs.json, generated with ngspice-45.2
 // (BSIM4.8.3) by scripts/bench/generate_bsim4_temperature_refs.py.
 TEST_F(BSIM4TemperatureValidationTest, TemperatureSweepValidation) {
-    // Load ngspice reference data
-    const std::string ref_file = kirimaspice::test::source_path("tests/validation/bsim4_temperature_refs.json").string();
-    json refs;
+    const json refs = load_temperature_refs(
+        kirimaspice::test::source_path("tests/validation/bsim4_temperature_refs.json").string());
 
-    try {
-        refs = load_temperature_refs(ref_file);
-    } catch (const std::exception& e) {
-        GTEST_SKIP() << "Reference data not found: " << ref_file
-                     << ". Run scripts/bench/generate_bsim4_temperature_refs.py with ngspice-45.2.";
-        return;
-    }
-
-    // Initialize BSIM4 core (N-channel)
-    BSIM4Core core(params_, false);
-
-    // Calculate proper theta0vb0 (same formula as NgspiceComparison test)
-    auto calculate_theta0vb0 = [](const BSIM4Params& p) -> Real {
-        const Real leff = p.get_leff();
-        if (p.Xdep0 > 0.0 && p.factor1 > 0.0 && leff > 0.0) {
-            const Real tmp = p.factor1 * std::sqrt(p.Xdep0);
-            const Real EXP_THRESHOLD = 60.0;
-            const Real MIN_EXP = 1.0e-20;
-            const Real T0 = p.dsub * leff / tmp;
-            if (T0 < EXP_THRESHOLD) {
-                const Real T1 = std::exp(T0);
-                const Real T2 = T1 - 1.0;
-                const Real T3 = T2 * T2;
-                const Real T4 = T3 + 2.0 * T1 * MIN_EXP;
-                return T1 / T4;
-            }
-            return 1.0 / (EXP_THRESHOLD - 2.0);
-        }
-        return 0.0;
-    };
-    const Real theta0vb0 = calculate_theta0vb0(params_);
-
-    // Statistics for summary
-    struct ErrorStats {
-        double max_vth_error = 0.0;
-        double max_ids_error = 0.0;
-        double max_vdsat_error = 0.0;
-        double avg_vth_error = 0.0;
-        double avg_ids_error = 0.0;
-        double avg_vdsat_error = 0.0;
-        int count = 0;
-    } stats;
-
-    std::cout << "\n=== BSIM4 Temperature Dependence Validation ===" << std::endl;
-    std::cout << std::fixed << std::setprecision(6);
-
-    // Iterate over all reference data points
+    int count = 0;
     for (const auto& [key, data] : refs.items()) {
         if (key.starts_with("_")) {
             continue;  // provenance, not a data point
         }
-        // Extract bias conditions
-        double vgs = data["bias"]["vgs"];
-        double vds = data["bias"]["vds"];
-        double vbs = data["bias"]["vbs"];
-        double temp_k = data["temperature_k"];
-        double temp_c = data["temperature_c"];
-
-        // Extract ngspice reference values
-        double vth_ref = data["ngspice"]["vth"];
-        double vdsat_ref = data["ngspice"]["vdsat"];
-        double ids_ref = data["ngspice"]["ids"];
-
-        // Evaluate BSIM4Core at this temperature
-        // Use correctly calculated theta0vb0 instead of dummy value
-        auto op = core.evaluate(vgs, vds, 0.0, vbs, temp_k, theta0vb0);
-
-        // Calculate errors
-        double vth_error = std::abs(op.vth - vth_ref) / std::max(std::abs(vth_ref), 1e-6) * 100.0;
-        double ids_error = std::abs(op.ids - ids_ref) / std::max(std::abs(ids_ref), 1e-15) * 100.0;
-        double vdsat_error = std::abs(op.vdsat - vdsat_ref) / std::max(std::abs(vdsat_ref), 1e-6) * 100.0;
-
-        // Update statistics
-        stats.max_vth_error = std::max(stats.max_vth_error, vth_error);
-        stats.max_ids_error = std::max(stats.max_ids_error, ids_error);
-        stats.max_vdsat_error = std::max(stats.max_vdsat_error, vdsat_error);
-        stats.avg_vth_error += vth_error;
-        stats.avg_ids_error += ids_error;
-        stats.avg_vdsat_error += vdsat_error;
-        stats.count++;
-
-        // Print detailed results for each point
-        std::cout << "\n" << key << " (T=" << temp_c << "°C):" << std::endl;
-        std::cout << "  Bias: VGS=" << vgs << "V, VDS=" << vds << "V, VBS=" << vbs << "V" << std::endl;
-        std::cout << "  Vth:   " << op.vth << " V (ref: " << vth_ref << " V, error: "
-                  << vth_error << "%)" << std::endl;
-        std::cout << "  Vdsat: " << op.vdsat << " V (ref: " << vdsat_ref << " V, error: "
-                  << vdsat_error << "%)" << std::endl;
-        std::cout << "  Ids:   " << std::scientific << op.ids << " A (ref: " << ids_ref
-                  << " A, error: " << std::fixed << ids_error << "%)" << std::endl;
+        const auto op = operate(data["bias"]["vgs"], data["bias"]["vds"], data["bias"]["vbs"],
+                                data["temperature_k"]);
+        const auto expect_agreement = [&](Real value, const char* name) {
+            const Real reference = data["ngspice"][name];  // seven digits
+            EXPECT_NEAR(value, reference, 1e-6 * std::abs(reference)) << key << ": " << name;
+        };
+        expect_agreement(op.vth, "vth");
+        expect_agreement(op.vdsat, "vdsat");
+        expect_agreement(op.ids, "ids");
+        expect_agreement(op.gm, "gm");
+        expect_agreement(op.gds, "gds");
+        ++count;
     }
-
-    // Calculate average errors
-    stats.avg_vth_error /= stats.count;
-    stats.avg_ids_error /= stats.count;
-    stats.avg_vdsat_error /= stats.count;
-
-    // Print summary
-    std::cout << "\n=== Temperature Validation Summary ===" << std::endl;
-    std::cout << "Data points: " << stats.count << std::endl;
-    std::cout << std::fixed << std::setprecision(3);
-    std::cout << "\nVth Errors:" << std::endl;
-    std::cout << "  Average: " << stats.avg_vth_error << "%" << std::endl;
-    std::cout << "  Maximum: " << stats.max_vth_error << "%" << std::endl;
-    std::cout << "\nIds Errors:" << std::endl;
-    std::cout << "  Average: " << stats.avg_ids_error << "%" << std::endl;
-    std::cout << "  Maximum: " << stats.max_ids_error << "%" << std::endl;
-    std::cout << "\nVdsat Errors:" << std::endl;
-    std::cout << "  Average: " << stats.avg_vdsat_error << "%" << std::endl;
-    std::cout << "  Maximum: " << stats.max_vdsat_error << "%" << std::endl;
-
-    // Success criteria, with margin over the errors measured against the
-    // ngspice-45.2 reference on Linux (x86-64): average Vth 0.09%, maximum
-    // 0.65%; average Ids 1.99%, maximum 2.41%; average Vdsat 1.66%,
-    // maximum 2.44%.
-    EXPECT_LT(stats.avg_vth_error, 5.0) << "Average Vth temperature error too large";
-    EXPECT_LT(stats.max_vth_error, 10.0) << "Maximum Vth temperature error too large";
-
-    EXPECT_LT(stats.avg_ids_error, 10.0) << "Average Ids temperature error too large";
-    EXPECT_LT(stats.max_ids_error, 15.0) << "Maximum Ids temperature error too large";
-
-    EXPECT_LT(stats.avg_vdsat_error, 10.0) << "Average Vdsat temperature error too large";
-    EXPECT_LT(stats.max_vdsat_error, 15.0) << "Maximum Vdsat temperature error too large";
-
-    // Success message
-    if (stats.avg_vth_error < 1.0 && stats.avg_ids_error < 5.0 &&
-        stats.avg_vdsat_error < 5.0) {
-        SUCCEED() << "Temperature validation: average errors below 1% (Vth), "
-                  << "5% (Ids) and 5% (Vdsat)";
-    }
+    EXPECT_EQ(count, 15);  // three bias points at five temperatures
 }
 
 // Test 13: Temperature Coefficient Linearity Check
 // Verifies that Vth changes linearly with temperature (KT1 coefficient)
 TEST_F(BSIM4TemperatureValidationTest, VthTemperatureCoefficient) {
-    BSIM4Core core(params_, false);
-
-    // Test conditions
-    const double vgs = 1.5, vds = 1.0, vs = 0.0, vbs = 0.0;
-    const Real theta0vb0_dummy = 1.0;
-
-    // Test temperatures
-    const double T1 = 273.15;  // 0°C
-    const double T2 = 300.15;  // 27°C
-    const double T3 = 350.15;  // 77°C
-
-    auto op1 = core.evaluate(vgs, vds, vs, vbs, T1, theta0vb0_dummy);
-    auto op2 = core.evaluate(vgs, vds, vs, vbs, T2, theta0vb0_dummy);
-    auto op3 = core.evaluate(vgs, vds, vs, vbs, T3, theta0vb0_dummy);
-
-    // Calculate Vth change rates
-    double dVth_dT_low = (op2.vth - op1.vth) / (T2 - T1);   // 0-27°C
-    double dVth_dT_high = (op3.vth - op2.vth) / (T3 - T2);  // 27-77°C
-
-    std::cout << "\n=== Vth Temperature Coefficient Check ===" << std::endl;
-    std::cout << std::scientific;
-    std::cout << "dVth/dT (0-27°C):  " << dVth_dT_low << " V/K" << std::endl;
-    std::cout << "dVth/dT (27-77°C): " << dVth_dT_high << " V/K" << std::endl;
-
-    // BSIM4.8.3: Vth(T) = Vth0 + KT1 × (T/Tnom - 1) → dVth/dT = KT1/Tnom
-    double expected_dVth_dT = params_.kt1 / params_.tnom;
-    std::cout << "Expected dVth/dT:  " << expected_dVth_dT << " V/K (KT1/Tnom)" << std::endl;
-
-    // dVth/dT should be close to KT1/Tnom
-    double kt1_error_low = std::abs(dVth_dT_low - expected_dVth_dT) / std::abs(expected_dVth_dT) * 100.0;
-    double kt1_error_high = std::abs(dVth_dT_high - expected_dVth_dT) / std::abs(expected_dVth_dT) * 100.0;
-
-    std::cout << std::fixed << std::setprecision(2);
-    std::cout << "dVth/dT error (0-27°C):  " << kt1_error_low << "%" << std::endl;
-    std::cout << "dVth/dT error (27-77°C): " << kt1_error_high << "%" << std::endl;
-
-    // Tighter tolerance: dVth/dT error < 10%
-    // (Now using correct BSIM4.8.3 formula: dVth/dT = KT1/Tnom)
-    EXPECT_LT(kt1_error_low, 10.0) << "Low temperature dVth/dT error too large";
-    EXPECT_LT(kt1_error_high, 10.0) << "High temperature dVth/dT error too large";
-
-    // Vth should decrease with temperature (KT1 < 0)
-    if (params_.kt1 < 0.0) {
-        EXPECT_GT(op1.vth, op2.vth) << "Vth should decrease from 0°C to 27°C";
-        EXPECT_GT(op2.vth, op3.vth) << "Vth should decrease from 27°C to 77°C";
+    // BSIM4.8.3: Vth(T) = Vth(TNOM) + (KT1 + KT1L / Leff + KT2 Vbseff) (T / TNOM - 1).
+    // Here KT1L = 0, and Vbseff = 0 within the smoothing of its limit.
+    const Real nominal = operate(1.5, 1.0, 0.0, params_.tnom).vth;
+    for (const Real temperature : {273.15, 350.15, 398.15}) {
+        const Real slope = (operate(1.5, 1.0, 0.0, temperature).vth - nominal) / (temperature - params_.tnom);
+        EXPECT_NEAR(slope, params_.kt1 / params_.tnom, 1e-5 * std::abs(params_.kt1 / params_.tnom))
+            << temperature << " K";
     }
 }

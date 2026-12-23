@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <cmath>
 #include "kirimaspice/devices/bsim4_core.hpp"
+#include "kirimaspice/devices/mosfet_bsim4.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 
 using namespace kirimaspice::devices;
@@ -30,114 +31,43 @@ protected:
         params_.compute_derived_params(params_.tnom);
     }
     
-    Real compute_theta0vb0() const {
-        const Real leff = params_.get_leff();
-        Real theta0vb0 = 0.0;
-        if (params_.Xdep0 > 0.0 && params_.factor1 > 0.0 && leff > 0.0) {
-            const Real tmp = params_.factor1 * std::sqrt(params_.Xdep0);
-            const Real EXP_THRESHOLD = 60.0;
-            const Real MIN_EXP = 1.0e-20;
-            const Real T0 = params_.dsub * leff / tmp;
-            if (T0 < EXP_THRESHOLD) {
-                const Real T1 = std::exp(T0);
-                const Real T2 = T1 - 1.0;
-                const Real T3 = T2 * T2;
-                const Real T4 = T3 + 2.0 * T1 * MIN_EXP;
-                theta0vb0 = T1 / T4;
-            } else {
-                theta0vb0 = 1.0 / (EXP_THRESHOLD - 2.0);
-            }
-        }
-        return theta0vb0;
+    /// Compares with ngspice-47 (run 2026-12-24) at VGS = 2 V, VBS = 0
+    void expect_operating_point(Real vds, Real celsius, Real ids, Real vth, Real vdsat) const {
+        const MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
+        const auto op = BSIM4Core(params_, false)
+            .evaluate(2.0, vds, 0.0, 0.0, celsius + 273.15, device.get_theta0vb0_for_testing());
+        EXPECT_NEAR(op.ids, ids, 1e-6 * ids) << vds << " V, " << celsius;
+        EXPECT_NEAR(op.vth, vth, 1e-6 * vth) << vds << " V, " << celsius;
+        EXPECT_NEAR(op.vdsat, vdsat, 1e-6 * vdsat) << vds << " V, " << celsius;
     }
-    
+
     BSIM4Params params_;
 };
 
 // Test Vth at high VDS and high temperature
 TEST_F(BSIM4HighVdsVthTest, VthAtHighVdsHighTemp) {
-    BSIM4Core core(params_, false);  // N-channel
-    const Real theta0vb0 = compute_theta0vb0();
-    
-    // Test condition: VGS=2V, VDS=2V, T=125°C
-    const double vgs = 2.0;
-    const double vds = 2.0;
-    const double vbs = 0.0;
-    const double temp_k = 125.0 + 273.15;
-    
-    auto op = core.evaluate(vgs, vds, 0.0, vbs, temp_k, theta0vb0);
-    
-    std::cout << "\n=== BSIM4 Vth Check at High VDS and High Temperature ===" << std::endl;
-    std::cout << "Temperature: 125°C (" << temp_k << " K)" << std::endl;
-    std::cout << "Bias: VGS=" << vgs << "V, VDS=" << vds << "V, VBS=" << vbs << "V" << std::endl;
-    std::cout << "\nResults:" << std::endl;
-    std::cout << "  Vth   = " << op.vth << " V" << std::endl;
-    std::cout << "  Vdsat = " << op.vdsat << " V" << std::endl;
-    std::cout << "  Ids   = " << op.ids << " A" << std::endl;
-    std::cout << "  gm    = " << op.gm << " S" << std::endl;
-    std::cout << "  gds   = " << op.gds << " S" << std::endl;
-    
-    // Vth should be positive for a properly functioning MOSFET model
-    EXPECT_GT(op.vth, 0.0) << "Vth should be positive at VGS=2V, VDS=2V, T=125°C";
-    
-    // Also check that Vth is reasonable (within physical bounds)
-    EXPECT_LT(op.vth, 1.0) << "Vth should be less than 1V for 45nm process";
+    expect_operating_point(2.0, 125.0, 2.72144549e-2, 0.253930113, 0.361862744);
 }
 
 // Temperature sweep test
 TEST_F(BSIM4HighVdsVthTest, VthTemperatureSweep) {
-    BSIM4Core core(params_, false);
-    const Real theta0vb0 = compute_theta0vb0();
-    
-    const double vgs = 2.0;
-    const double vds = 2.0;
-    const double vbs = 0.0;
-    
-    std::cout << "\n=== Temperature Sweep at VGS=2V, VDS=2V ===" << std::endl;
-    std::cout << "  T[°C]     Vth[V]    Vdsat[V]      Ids[A]" << std::endl;
-    std::cout << "------------------------------------------------" << std::endl;
-    
-    bool all_vth_positive = true;
-    for (double t_c : {27.0, 50.0, 75.0, 100.0, 125.0, 150.0}) {
-        double t_k = t_c + 273.15;
-        auto op = core.evaluate(vgs, vds, 0.0, vbs, t_k, theta0vb0);
-        
-        printf("  %6.1f   %8.5f   %8.5f   %12.6e\n", 
-               t_c, op.vth, op.vdsat, op.ids);
-        
-        if (op.vth < 0.0) {
-            all_vth_positive = false;
-        }
-    }
-    
-    EXPECT_TRUE(all_vth_positive) << "Vth should remain positive across all temperatures";
+    expect_operating_point(2.0, 27.0, 3.11524055e-2, 0.289845489, 0.333007415);
+    expect_operating_point(2.0, 50.0, 3.02689643e-2, 0.281416370, 0.340406900);
+    expect_operating_point(2.0, 75.0, 2.92711295e-2, 0.272254284, 0.348064519);
+    expect_operating_point(2.0, 100.0, 2.82490031e-2, 0.263092198, 0.355242410);
+    expect_operating_point(2.0, 125.0, 2.72144549e-2, 0.253930113, 0.361862744);
+    expect_operating_point(2.0, 150.0, 2.61765431e-2, 0.244768027, 0.367849119);
 }
 
 // VDS sweep test at high temperature
 TEST_F(BSIM4HighVdsVthTest, VthVdsSweepAt125C) {
-    BSIM4Core core(params_, false);
-    const Real theta0vb0 = compute_theta0vb0();
-    
-    const double vgs = 2.0;
-    const double vbs = 0.0;
-    const double temp_k = 125.0 + 273.15;
-    
-    std::cout << "\n=== VDS Sweep at VGS=2V, T=125°C ===" << std::endl;
-    std::cout << "  VDS[V]    Vth[V]    Vdsat[V]      Ids[A]" << std::endl;
-    std::cout << "------------------------------------------------" << std::endl;
-    
-    bool all_vth_positive = true;
-    for (double vds : {0.1, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0}) {
-        auto op = core.evaluate(vgs, vds, 0.0, vbs, temp_k, theta0vb0);
-        
-        printf("  %6.2f   %8.5f   %8.5f   %12.6e\n", 
-               vds, op.vth, op.vdsat, op.ids);
-        
-        if (op.vth < 0.0) {
-            all_vth_positive = false;
-        }
-    }
-    
-    EXPECT_TRUE(all_vth_positive) << "Vth should remain positive across all VDS values";
+    // DIBL lowers the threshold with VDS
+    expect_operating_point(0.1, 125.0, 4.47013057e-3, 0.273694792, 0.361009188);
+    expect_operating_point(0.5, 125.0, 1.25410497e-2, 0.269533807, 0.361190779);
+    expect_operating_point(1.0, 125.0, 1.79079033e-2, 0.264332576, 0.361416343);
+    expect_operating_point(1.5, 125.0, 2.23465412e-2, 0.259131344, 0.361640329);
+    expect_operating_point(2.0, 125.0, 2.72144549e-2, 0.253930113, 0.361862744);
+    expect_operating_point(2.5, 125.0, 4.05226827e-2, 0.248728881, 0.362083596);
+    expect_operating_point(3.0, 125.0, 8.98218290e-2, 0.243527650, 0.362302892);
 }
 
