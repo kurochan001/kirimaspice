@@ -70,6 +70,13 @@ TEST(TransientAdaptiveOption, ReadFromOptions) {
                      .config.transient.use_adaptive_timestep);
 }
 
+// The default is the one of ngspice
+TEST(TransientAdaptiveOption, MaxordIsTwoUnlessGiven) {
+    parser::NetlistParser parser;
+    EXPECT_EQ(parser.parse_string(rc_step("")).config.transient.max_order, 2u);
+    EXPECT_EQ(parser.parse_string(rc_step(".OPTIONS MAXORD=3\n")).config.transient.max_order, 3u);
+}
+
 // Without the option every step is the TSTEP of 10 us; with it the step
 // grows past TSTEP, up to TMAX, as the waveform flattens. The local error
 // allowed in a step is TRTOL (LTE_RELTOL |V| + LTE_ABSTOL), 7 mV at 1 V

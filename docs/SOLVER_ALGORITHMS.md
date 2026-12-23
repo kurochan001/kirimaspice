@@ -791,7 +791,7 @@ two measured fixed-step runs to illustrate the decision.
 | `trtol` | 7 | A trial step is accepted when `E ≤ trtol` |
 | `chgtol` | 10⁻¹⁴ C | Scale of the devices' charge estimates |
 | `error_est` | `PHYSICAL` | Which voltage estimates are compared |
-| `adaptive_order`, `max_order` | `true`, 3 | Select BE, BDF2 or BDF3 only with `METHOD` omitted or `auto`. A named method sets `adaptive_order=false`. |
+| `adaptive_order`, `max_order` | `true`, 2 | Select the order up to `max_order` (BE, BDF2, BDF3) only with `METHOD` omitted or `auto`. A named method sets `adaptive_order=false`. |
 
 After 20 accepted steps since startup or a source breakpoint, the solver also considers
 estimates from dynamic devices that supply one. For example, the capacitor predicts charge from
@@ -814,11 +814,18 @@ maximum error for the whole waveform.
 | Target `T` | 1, or `TRTOL` when that is smaller, so that a rejected step is retried with a shorter one (`lte_target`) |
 | Basic multiplier | `0.9 × (T / max(E, 10⁻¹⁰))^(1/(p+1))`, with `p` the order used by the controller |
 | Bounds of the multiplier | 0.5 to 1.1 in the first 10 accepted steps after startup or a breakpoint; afterwards 0.5 to 1.2 when `E < 0.1 T`, and 0.5 to 1.1 otherwise |
-| Automatic order | after two accepted startup steps, try order 2 if `MAXORD` permits it. Otherwise raise the order when `E < 0.2 T` and history permits, and lower it when `E > 1.5 T` |
+| Automatic order | BE for two accepted steps after startup or a breakpoint, then BDF2. With `MAXORD=3`, from the fourth step on, BDF2 or BDF3, whichever allows the longer step (`next_order`) |
 | Bounds of the step | `min_step` to `max_step` |
-| On a change of order | The step is multiplied by 0.8 |
 
-For a named method, the controller uses $p=1$ for a comparison with BE (including NDF2 against BE)
+The automatic order does not return to BE: the estimate of BDF2 is its difference from
+BE, so BE could not take a longer step. BDF3 is left to `MAXORD=3` because it is not A-stable.
+On a series RLC circuit with a resonance at 100 kHz and Q = 1000, driven by a sine of 1 V and
+1 kHz for 10 ms, orders up to 2 take 457 points and stay within 0.014 V of the exact waveform.
+With `MAXORD=3` the solver takes 54 360 points, and the waveform reaches 5 V. BDF3 saves
+steps where nothing oscillates: an RC charge over 5 time constants takes 51 points instead of 88
+(measured 2026-12-24).
+
+The controller uses $p=1$ for a comparison with BE (including NDF2 against BE)
 and $p=2$ for BDF3 against BDF2. Pure prediction uses $p=1$ for a line
 (always for BE) and $p=2$ for a quadratic. The device estimate takes $p=1$ when it dominates.
 A rejected step that cannot shrink any further returns `TIMESTEP_TOO_SMALL`.
@@ -894,6 +901,9 @@ solver choose between BE and BDF2 with `adaptive_order=true` and `max_order=2`.
 | `NDF2` | Adaptive | 151 | 606 | 0.156 mV | 0.82 ms |
 | `TR_BDF2` | Adaptive | 150 | 900 | 0.135 mV | 1.03 ms |
 | Auto (BE / BDF2) | Adaptive | 156 | 624 | 0.295 mV | 0.82 ms |
+
+The automatic order followed another rule at the commit measured here. Today it takes the
+151 steps of `GEAR2`, with the same error of 0.327 mV; the other rows are unchanged.
 
 ![RC charging cost and error for six methods. Adaptive GEAR2 and NDF2 take the same step count, with lower error for NDF2.](figures/solver-cost.svg)
 

@@ -234,10 +234,14 @@ private:
     /// that is smaller, so that the acceptance test passes it
     Real lte_target() const;
 
-    /// Select integration order based on error estimate and history availability
-    /// (the estimate as a fraction of lte_target())
-    /// Returns the appropriate IntegrationMethod for current conditions
-    IntegrationMethod select_integration_order(Real lte_ratio);
+    /// The formula of an order of the automatic selection: BE, then BDF2 (or
+    /// the trapezoidal rule with prefer_trapezoidal), then BDF3
+    IntegrationMethod method_of_order(std::uint32_t order) const;
+
+    /// The order of the step that follows an accepted one, up to max_order
+    /// @param accepted Solution of the accepted step
+    /// @param dt Its length
+    std::uint32_t next_order(const DenseVector& accepted, Real dt) const;
 
     /// Update history count after accepting a timestep
     void update_history_count();

@@ -797,7 +797,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `ITL6` | 0 (use `ITL1`) | iteration limit per source-stepping step |
 | `METHOD` | `auto` | `trap`/`trapezoidal`, `euler`/`be`/`bdf1`, `gear`/`gear2`/`bdf2`, `gear3`/`bdf3`, `ndf2`, `tr_bdf2`/`trbdf2`/`tr-bdf2`. Omitted or `auto` selects `trap` on fixed steps and automatic order on adaptive steps. See the [device table](TRANSIENT_ANALYSIS.md#device-model-limits) for the terms that follow this selection and states that use their own update rules. |
 | `ADAPTIVE_STEP` | 0 | 1 chooses the step size from local truncation error up to `tmax`. A named method is used after [startup](TRANSIENT_ANALYSIS.md#integration-methods). |
-| `MAXORD`, `MAXORDER` | 3 | Automatic order only (`ADAPTIVE_STEP=1`). Accepts 1 to 6 and selects among BE, BDF2 and BDF3 up to that limit. |
+| `MAXORD`, `MAXORDER` | 2 | Highest automatic order (`ADAPTIVE_STEP=1` without a named `METHOD`): 1 for BE, 2 for BDF2, 3 to choose between BDF2 and BDF3 by the longer step. Accepts 1 to 6; orders above 3 act as 3. BDF3 can feed a [weakly damped resonance](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step). |
 | `TRTOL` | 7 | a step is accepted when its estimate, in units of the tolerances below, is at most `TRTOL`; the next step aims at 1, or at `TRTOL` when that is smaller (only with `ADAPTIVE_STEP=1`) |
 | `CHGTOL` | 1e-14 | charge tolerance (C) (only with `ADAPTIVE_STEP=1`) |
 | `LTE_ABSTOL`, `LTE_RELTOL` | 1e-6, 1e-3 | local truncation error tolerances (only with `ADAPTIVE_STEP=1`) |

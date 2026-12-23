@@ -882,7 +882,7 @@ struct SimulationConfig {
 
         std::uint32_t max_timesteps = 100000; ///< Maximum total timesteps (ITL5) - increased for complex adaptive circuits, prevents infinite loops
 
-        std::uint32_t max_order = 3; ///< Maximum order (Gear methods) - increased from 2 to allow BDF3
+        std::uint32_t max_order = 2; ///< Highest automatic order; 3 adds BDF3, which can feed weakly damped resonances
         bool adaptive_order = true;  ///< Automatic order for adaptive steps unless METHOD was named
         bool prefer_trapezoidal = false; ///< Use TRAPEZOIDAL instead of GEAR2 for order-2 (default: false = use GEAR2/BDF2)
     } transient;

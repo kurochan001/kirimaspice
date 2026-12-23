@@ -158,6 +158,12 @@
   circuits tried, where `TRTOL=7` allows 7. Such runs take more points and are closer to the exact
   waveform; with `combined`, and where the automatic order uses backward
   Euler, the points change too.
+- Adaptive steps without a `METHOD` go from backward Euler to BDF2 and stay
+  there, and `MAXORD` is 2 by default, as in ngspice (it was 3). The order
+  used to fall back to backward Euler and rarely rose again: a ring
+  oscillator of five level 1 inverters was up to 1.6 V off its waveform, and
+  is now within 0.05 V with about as many points. BDF3 fed weakly damped
+  resonances and needs `MAXORD=3` now.
 
 ## v0.0.1 — 2026-12-20
 

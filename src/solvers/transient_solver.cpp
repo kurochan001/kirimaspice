@@ -334,7 +334,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
 
         const auto& tran = config_.transient;
         const IntegrationMethod method = tran.adaptive_order
-            ? select_integration_order(0.5) : startup_method(tran.method);
+            ? method_of_order(current_order_) : startup_method(tran.method);
         if (!tran.adaptive_order) {
             current_order_ = method == IntegrationMethod::BACKWARD_EULER ? 1u :
                              method == IntegrationMethod::GEAR3 ? 3u : 2u;
@@ -441,32 +441,13 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
                          history_count_, lte_voltage);
         }
 
-        // Update order selection based on actual LTE (if adaptive order enabled)
-        // Final: Track order changes for timestep adjustment
-        std::uint32_t previous_order = current_order_;
-        if (config_.transient.adaptive_order) {
-            select_integration_order(lte / lte_target());
-        }
-
-        // For a named formula, a comparison with BE measures a difference
-        // of order h^2, even when the accepted solution is second order.
-        // BDF3 vs BDF2 and a quadratic predictor give order h^3.
-        auto control_order = current_order_;
-        if (!tran.adaptive_order) {
-            const auto embedded_order = method == IntegrationMethod::GEAR3 ? 2u : 1u;
-            control_order = embedded ? embedded_order : predictor_degree;
-            if (lte_physical > lte_voltage) control_order = 1;
-        }
+        // A comparison with BE measures a difference of order h^2, even when
+        // the accepted solution is second order. BDF3 vs BDF2 and a quadratic
+        // predictor give order h^3.
+        const auto embedded_order = method == IntegrationMethod::GEAR3 ? 2u : 1u;
+        auto control_order = embedded ? embedded_order : predictor_degree;
+        if (lte_physical > lte_voltage) control_order = 1;
         auto [new_dt, accept] = adjust_timestep(current_dt, lte, control_order);
-
-        // Final: Reduce timestep when order changes
-        // Order changes require recalibration of timestep for stability
-        if (current_order_ != previous_order) {
-            Real order_change_factor = 0.8;  // Reduce to 80% when order changes
-            new_dt *= order_change_factor;
-            spdlog::debug("Order change detected ({} -> {}): reducing timestep by {:.1f}%",
-                         previous_order, current_order_, (1.0 - order_change_factor) * 100);
-        }
 
         if (accept) {
             // Accept high-order solution
@@ -474,12 +455,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
 
             // Update history count for next timestep
             update_history_count();
-            // Once startup has supplied two accepted intervals, try the
-            // second-order formula. A genuine BE estimate normally settles
-            // near the step controller's target, above the promotion threshold.
-            if (tran.adaptive_order && tran.max_order >= 2 && history_count_ == 2) {
-                current_order_ = 2;
-            }
+            if (tran.adaptive_order) current_order_ = next_order(solution, current_dt);
 
             spdlog::debug("Timestep ACCEPTED: dt={:.3e}, LTE={:.3e}, next_dt={:.3e}, order={}",
                          current_dt, lte, new_dt, current_order_);
@@ -887,59 +863,48 @@ std::pair<Real, bool> TransientSolver::adjust_timestep(Real current_dt,
 // so that a rejected step (estimate above TRTOL) is retried with a shorter
 // one (Hairer, Norsett and Wanner, Solving Ordinary Differential Equations
 // I, section II.4): 1, the scale of LTE_RELTOL and LTE_ABSTOL, or TRTOL
-// when that is smaller. The order control (select_integration_order) and
-// the step (adjust_timestep) both measure the estimate against it.
+// when that is smaller. The order control (next_order) and the step
+// (adjust_timestep) both measure the estimate against it.
 Real TransientSolver::lte_target() const {
     return std::min<Real>(1.0, config_.transient.trtol);
 }
 
-IntegrationMethod TransientSolver::select_integration_order(Real lte_ratio) {
-    // Determine maximum available order based on history
-    // CRITICAL FIX: BDF2 needs 2 history points (V_n and V_{n-1}), not 1
-    // BDF3 needs 3 history points (V_n, V_{n-1}, V_{n-2}), not 2
-    std::uint32_t max_available_order = 1;
-    if (history_count_ >= 2) max_available_order = 2;  // BDF2 needs 2 previous steps
-    if (history_count_ >= 3) max_available_order = 3;  // BDF3 needs 3 previous steps
-    // NOTE: Now using variable-timestep BDF formulas, so BDF3 is re-enabled
-
-    // Clamp by configured maximum order
-    max_available_order = std::min(max_available_order, config_.transient.max_order);
-
-    // Order selection logic based on LTE estimate
-    // Adjusted thresholds from 0.1/2.0 to 0.2/1.5 for better responsiveness
-    std::uint32_t new_order = current_order_;
-
-    if (lte_ratio < 0.2 && current_order_ < max_available_order) {
-        // Error small: try increasing order
-        new_order = current_order_ + 1;
-        spdlog::debug("Increasing order: {} -> {} (LTE/target={:.3e})",
-                     current_order_, new_order, lte_ratio);
-    } else if (lte_ratio > 1.5 && current_order_ > 1) {
-        // Error large: decrease order for stability
-        new_order = current_order_ - 1;
-        spdlog::debug("Decreasing order: {} -> {} (LTE/target={:.3e})",
-                     current_order_, new_order, lte_ratio);
-    }
-
-    // Update current order
-    current_order_ = new_order;
-
-    // Map order to IntegrationMethod
-    switch (current_order_) {
-        case 1:
-            return IntegrationMethod::BACKWARD_EULER;
+IntegrationMethod TransientSolver::method_of_order(std::uint32_t order) const {
+    switch (order) {
         case 2:
-            // Order 2: Choose between GEAR2 (BDF2) and TRAPEZOIDAL based on user preference
-            // BDF2 (GEAR2): L-stable, better for stiff problems (default)
-            // TRAPEZOIDAL: A-stable, better accuracy for smooth problems
-            return config_.transient.prefer_trapezoidal ?
-                   IntegrationMethod::TRAPEZOIDAL :
-                   IntegrationMethod::GEAR2;
+            // BDF2 is L-stable, the trapezoidal rule only A-stable
+            return config_.transient.prefer_trapezoidal ? IntegrationMethod::TRAPEZOIDAL
+                                                        : IntegrationMethod::GEAR2;
         case 3:
             return IntegrationMethod::GEAR3;
         default:
             return IntegrationMethod::BACKWARD_EULER;
     }
+}
+
+// Order 2 follows as soon as two steps of BE have supplied its history, and
+// stays: its estimate is the error of BE, so BE could not take a longer step.
+// MAXORD = 3 adds BDF3, whose estimate is the error of BDF2. The order whose
+// estimate allows the longer step wins (Hairer, Norsett and Wanner, Solving
+// Ordinary Differential Equations I, section III.7).
+std::uint32_t TransientSolver::next_order(const DenseVector& accepted, Real dt) const {
+    const auto highest = std::max(1u, std::min(history_count_, config_.transient.max_order));
+    if (highest < 3 || solution_history_.size() < 3 || timestep_history_.size() < 2) {
+        return std::min(highest, 2u);
+    }
+
+    // The distance of the new point from the line and from the parabola
+    // through the points before it holds the second and the third derivative.
+    // The factors turn it into the error of one step of BE and of BDF2.
+    const Real two = dt + timestep_history_.back();
+    const Real three = two + timestep_history_[timestep_history_.size() - 2];
+    const Real error_be = estimate_lte(predict_solution(dt, 1), accepted) * dt / two;
+    const Real error_bdf2 = estimate_lte(predict_solution(dt, 2), accepted) /
+                            (three * (1.0 / dt + 1.0 / two));
+    const auto longest_step = [&](Real error, Real power) {
+        return std::pow(lte_target() / std::max(error, 1e-10), 1.0 / power);
+    };
+    return longest_step(error_bdf2, 3.0) > longest_step(error_be, 2.0) ? 3 : 2;
 }
 
 void TransientSolver::update_history_count() {

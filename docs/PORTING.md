@@ -258,8 +258,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   backward Euler step.
 - [ ] **Options of the time step.** `TRTOL`, `CHGTOL`, the `LTE_*`
   options and `ERROR_EST` act only with `ADAPTIVE_STEP=1`. A named method now
-  takes effect there too. For the previous automatic order selection, omit
-  `METHOD` or set `METHOD=auto`. Only that selection uses `MAXORD`.
+  takes effect there too. Without one, or with `METHOD=auto`, the steps use
+  BDF2 after the start. Only this automatic order uses `MAXORD`, which is 2
+  by default, as in ngspice.
 
 ## Compare the results
 

@@ -5,8 +5,14 @@
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/inductor.hpp"
+#include "kirimaspice/devices/waveform.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "linear_transient.hpp"
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <memory>
+#include <numbers>
 #include <vector>
 
 using namespace kirimaspice;
@@ -246,4 +252,132 @@ TEST(TransientAdaptive, EveryAcceptedStepIsWithinTheTolerance) {
             }
         }
     }
+}
+
+namespace {
+
+SimulationConfig automatic_order(std::uint32_t max_order, Real max_step) {
+    SimulationConfig config;
+    config.transient.use_initial_conditions = true;
+    config.transient.use_adaptive_timestep = true;
+    config.transient.adaptive_order = true;
+    config.transient.max_order = max_order;
+    config.transient.max_step = max_step;
+    return config;
+}
+
+}  // namespace
+
+// Up to MAXORD = 2, its default, the automatic order is the one of
+// METHOD = GEAR: two steps of BE, then BDF2 without returning to BE.
+TEST(TransientAdaptive, AutomaticOrderUpToTwoIsBdf2) {
+    for (const bool lc : {false, true}) {
+        SCOPED_TRACE(lc ? "LC" : "RC");
+        const Real stop = lc ? 1e-3 : 5e-3;
+        std::vector<TransientResult> results;
+        for (const bool automatic : {true, false}) {
+            CircuitGraph circuit;
+            if (lc) test::add_series_rlc(circuit, 0.0, 1e-3, 1e-6, 10.0);
+            else test::add_rc_ladder(circuit, {1e3}, {1e-6}, 10.0);
+            auto config = automatic_order(SimulationConfig().transient.max_order, stop);
+            config.transient.adaptive_order = automatic;
+            config.transient.method = IntegrationMethod::GEAR2;
+            TransientSolver solver(circuit, config);
+            results.push_back(solver.solve(0.0, stop, 1e-6));
+            ASSERT_EQ(results.back().status, ConvergenceStatus::SUCCESS);
+        }
+        ASSERT_EQ(results[0].timepoints.size(), results[1].timepoints.size());
+        for (std::size_t i = 0; i < results[0].timepoints.size(); ++i) {
+            const auto& a = results[0].timepoints[i];
+            const auto& b = results[1].timepoints[i];
+            ASSERT_EQ(a.time, b.time);
+            for (std::size_t k = 0; k < a.node_voltages.size(); ++k) {
+                ASSERT_EQ(a.node_voltages[k], b.node_voltages[k]);
+            }
+        }
+    }
+}
+
+// With MAXORD = 3 the longer of the steps that BDF2 and BDF3 allow decides.
+// On an RC charge that is BDF3, once its history exists.
+TEST(TransientAdaptive, MaxordThreeTakesLongerSteps) {
+    std::size_t points[2] = {};
+    for (const std::uint32_t max_order : {2u, 3u}) {
+        SCOPED_TRACE(max_order);
+        CircuitGraph circuit;
+        const auto system = test::add_rc_ladder(circuit, {1e3}, {1e-6}, 10.0);
+        auto config = automatic_order(max_order, 5e-3);
+        config.transient.initial_step = 1e-6;
+        TransientSolver solver(circuit, config);
+        const auto result = solver.solve(0.0, 5e-3, 1e-6);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        const auto report = test::check_steps(circuit, system, result, config.transient);
+        EXPECT_EQ(report.highest_order, static_cast<int>(max_order));
+        EXPECT_LT(report.worst_formula, 1e-11);
+        EXPECT_LE(report.worst_step, config.transient.trtol);
+        EXPECT_LT(report.worst_error, 5e-3);
+        points[max_order - 2] = result.timepoints.size();
+    }
+    EXPECT_LT(points[1], points[0] * 3 / 4);  // 51 and 88
+}
+
+namespace {
+
+struct ResonanceRun {
+    std::size_t points = 0;
+    Real worst_error = 0.0;
+};
+
+/// A sine of 1 V and 1 kHz drives a series RLC circuit with the resonance f0
+/// and the quality factor q for 5 ms, from rest. The exact v(out) is
+/// Im(H e^(j w1 t)) and the free oscillation that v(0) = v'(0) = 0 need, of
+/// about 1 kHz / f0 in amplitude.
+ResonanceRun drive_resonance(Real f0, Real q, std::uint32_t max_order) {
+    const Real w1 = 2 * std::numbers::pi * 1e3, w0 = 2 * std::numbers::pi * f0, zeta = 0.5 / q;
+    const Real l = 1e-3, c = 1.0 / (l * w0 * w0), r = 2.0 * zeta * w0 * l;
+    CircuitGraph circuit;
+    circuit.add_voltage_source_with_waveform("V1", "in", "0", 0.0, false, 0.0, 0.0,
+                                             std::make_shared<devices::SinWaveform>(0.0, 1.0, 1e3));
+    circuit.add_resistor("R1", "in", "a", r);
+    circuit.add_inductor("L1", "a", "out", l);
+    circuit.add_capacitor("C1", "out", "0", c);
+
+    auto config = automatic_order(max_order, 5e-4);
+    config.transient.initial_step = 1e-6;
+    TransientSolver solver(circuit, config);
+    const auto result = solver.solve(0.0, 5e-3, 1e-6);
+    EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS);
+
+    const std::complex<Real> h = 1.0 / std::complex<Real>(1.0 - w1 * w1 / (w0 * w0), 2.0 * zeta * w1 / w0);
+    const Real wd = w0 * std::sqrt(1.0 - zeta * zeta);
+    const Real c0 = -h.imag(), s0 = -(h.real() * w1 + zeta * w0 * h.imag()) / wd;
+    const auto out = circuit.get_node_id("out") - 1;
+    ResonanceRun run{result.timepoints.size(), 0.0};
+    for (const auto& p : result.timepoints) {
+        const Real t = p.time;
+        const Real exact = h.real() * std::sin(w1 * t) + h.imag() * std::cos(w1 * t) +
+                           std::exp(-zeta * w0 * t) * (c0 * std::cos(wd * t) + s0 * std::sin(wd * t));
+        run.worst_error = std::max(run.worst_error, std::abs(p.node_voltages[out] - exact));
+    }
+    return run;
+}
+
+}  // namespace
+
+// BDF3 is not A-stable: it feeds a weakly damped resonance until the
+// tolerance stops the growth of the step. BDF2 damps it, so the steps can
+// follow the drive. The default MAXORD must not meet the first case.
+TEST(TransientAdaptive, AutomaticOrderDoesNotFeedAFastResonance) {
+    const auto run = drive_resonance(1e5, 1000.0, SimulationConfig().transient.max_order);
+    EXPECT_LT(run.worst_error, 0.02);  // BDF2 loses the free oscillation of 0.01 V
+    // Following the resonance for its 500 periods takes 5000 points or more
+    EXPECT_LT(run.points, 1000u);  // 426
+}
+
+// With MAXORD = 3 the order returns to 2 where BDF3 would need short steps:
+// METHOD = GEAR3 follows this resonance with its 5000 periods
+TEST(TransientAdaptive, MaxordThreeReturnsToBdf2) {
+    const auto run = drive_resonance(1e6, 30.0, 3);
+    EXPECT_LT(run.worst_error, 2e-3);
+    EXPECT_LT(run.points, 1000u);
 }

@@ -314,8 +314,8 @@ adding an integration stage or an error-estimation solve.
 either grid, with the startup steps below. For example, `.OPTIONS METHOD=ndf2 ADAPTIVE_STEP=1`
 varies the step size and uses NDF2 once enough history is available.
 With `METHOD` omitted or `METHOD=auto`, fixed steps use trapezoidal integration
-and adaptive steps select BE, BDF2 or BDF3 up to `MAXORD`. To reproduce the
-old automatic selection in a deck that names a method, use `METHOD=auto`.
+and adaptive steps start with BE and go on with BDF2. `MAXORD=3` also allows
+BDF3, and `MAXORD=1` keeps BE.
 
 **Check which quantities in each model use the selected method.**
 For example, after startup, `METHOD=ndf2` applies NDF2 to a capacitor's voltage
@@ -535,7 +535,7 @@ parser accepts higher limits.
 This complete API example was compiled against the existing library and
 run on the discharge netlist above. Link it with `kirimaspice_lib` using the
 project's build configuration. It enables automatic startup/order selection
-and caps the order at 2; that selector chooses BE then BDF2 by default.
+with orders up to 2, the default: BE, then BDF2.
 
 ```cpp
 #include "kirimaspice/parser/netlist_parser.hpp"

@@ -280,13 +280,11 @@ says otherwise.
   `LTE_RELTOL`. A charge then contributes at most 2, below the default
   `TRTOL=7`, and `CHGTOL` has little effect: none on an RC charge, and 307 to
   387 points for a diode between 1e-20 and 1e-9 C (measured 2026-12-24).
-- **The automatic order can stay at backward Euler on an oscillation.** On
-  adaptive steps without a `METHOD`, the order rises when the estimate is
-  below 0.2, while the steps of order 1 settle near 0.8. An LC circuit (1 mH,
-  1 µF, a step of 10 V, `.TRAN 1u 2m 0 2m UIC`) is up to 0.44 V off with
-  `ADAPTIVE_STEP=1`, and 0.19 V with `METHOD=TRAP`; the library, starting
-  from its default first step of 1 ns, is up to 1.1 V off. Name
-  `METHOD=TRAP` for oscillators (measured 2026-12-24).
+- **Adaptive steps without a `METHOD` damp an oscillation,** as BDF2 does. An
+  LC circuit (1 mH, 1 µF, a step of 10 V, `.TRAN 1u 2m 0 2m UIC`) is up to
+  0.74 V off after ten periods with `ADAPTIVE_STEP=1` (3144 points) and
+  0.19 V with `METHOD=TRAP` (4200 points). Name `METHOD=TRAP` for oscillators
+  (measured 2026-12-24).
 - **A transient takes longer than in ngspice-47.** A ladder of 200
   sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001
   points, took 2.1 s; ngspice-47 with `tmax` 1 ns, 10 024 points, took
@@ -474,8 +472,8 @@ says otherwise.
   `.OPTIONS CSHUNT=1e-18` all 30 finish, here and in ngspice-47. So do they
   with `CGSO` and `CGDO`, or with `CJ`, `AD` and `AS`. With
   `ADAPTIVE_STEP=1`, which follows the jump in smaller steps, all 30 stop
-  without a capacitance and 8 with 10<sup>−16</sup> F, and none with
-  3·10<sup>−16</sup> F (run 2026-12-23).
+  without a capacitance (run 2026-12-23) and none with 10<sup>−16</sup> F
+  (run 2026-12-24).
 - **With a forward-biased body, ngspice-47's level-1 g<sub>mbs</sub> is
   not the derivative of its current; here g<sub>mb</sub> is.** For
   `vto=0.7 kp=1e-4 gamma=0.5 phi=0.6`, W/L = 10 µm / 1 µm, VGS = 1.5 V,

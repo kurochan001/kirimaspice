@@ -106,10 +106,9 @@ Small items with a direct effect on netlists written for ngspice.
   adaptive path (`TransientSolver::run_adaptive_timestepping`), on which
   `TRTOL`, the `LTE_*` options, `ERROR_EST` and `MAXORD` act; the
   transient session refuses it. Fixed steps stay the default.
-- [ ] **The automatic order on an oscillation** (M). Once the order falls to
-  backward Euler it rarely rises again, which damps an LC oscillation.
-  Decide the rule, for example the order that allows the longest step
-  ([analyses](KNOWN_ISSUES.md#analyses)).
+- [x] **The automatic order** (M). It goes from backward Euler to BDF2 and
+  stays there; it used to fall back and rarely rose again. `MAXORD` is 2 by
+  default, as in ngspice, and 3 allows BDF3 where its steps are longer.
 - [ ] **What `CHGTOL` does** (M). A bipolar transistor measures its charges
   against `CHGTOL` alone, and the other devices against the charge plus
   `CHGTOL`, without `LTE_RELTOL`. Decide one rule for all devices, against the

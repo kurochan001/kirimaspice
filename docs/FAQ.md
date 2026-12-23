@@ -443,8 +443,9 @@ at 1 ms is $e^{-1}$ V.
 | `tr_bdf2` | TR-BDF2 | 2 | 0.36789624 | 1.67985e-5 |
 
 With `ADAPTIVE_STEP=1` a named method still applies after startup. Omitting
-`METHOD` or setting it to `auto` on this path selects among BE, BDF2 and BDF3
-up to `MAXORD`.
+`METHOD` or setting it to `auto` on this path starts with BE and goes on with
+BDF2. `MAXORD=3` adds BDF3 where it allows longer steps; leave it out for
+circuits with a weakly damped resonance.
 
 ### Does every device use the method I select with `METHOD`?
 
@@ -472,7 +473,7 @@ points on either side.
 | RC charge, `.tran 10u 5m 0 100u` | Points | V(out) at 1 ms [V] | Error [V] |
 | --- | ---: | ---: | ---: |
 | Fixed step (10 µs) | 502 | 0.632105 | −1.5e-5 |
-| `.OPTIONS ADAPTIVE_STEP=1` | 117 | 0.631898 | −2.2e-4 |
+| `.OPTIONS ADAPTIVE_STEP=1` | 143 | 0.632132 | +1.1e-5 |
 
 ### What can I do when the operating point does not converge?
 
