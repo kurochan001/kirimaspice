@@ -779,6 +779,35 @@ TEST(BSIM4AgainstNgspice, PolyGateDepletion) {
     EXPECT_EQ(current("ngate=1e18"), current(""));
 }
 
+// The DIBL term of the output resistance (PDIBLC1) takes the depletion width
+// of the threshold's DIBL, however light the channel doping. ngspice-47, run
+// 2026-12-23: `id gm gds gmbs` of m1 for the reference card with <extra>,
+// W = 1 um, L = 0.18 um, VBS = 0.
+TEST(BSIM4AgainstNgspice, OutputResistanceOfALightlyDopedChannel) {
+    struct Point {
+        const char* extra;
+        Real vgs, vds, id, gm, gds, gmb;
+    };
+    for (const auto& p : {
+             Point{"ndep=2e14", 1.0, 1.0,
+                   1.28390575038808e-03, 6.55265320491567e-04, 9.36632739532002e-04, -7.3117976252816e-04},
+             Point{"ndep=5e14 dvt0=0 eta0=0", 1.0, 1.0,
+                   3.82471020463922e-04, 6.51030883264520e-04, 3.26627794113018e-04, 1.68823717790645e-05},
+             Point{"ndep=5e14 dvt0=0 eta0=0", 0.6, 1.5,
+                   2.47395679480172e-05, 6.33445463480598e-04, 1.90396967602336e-05, 1.41232420929731e-05}}) {
+        const DrainRow row = drain_row_of_m1(
+            "M1 d g s b nch W=1u L=0.18u",
+            std::string(".model nch nmos level=14 version=4.8.1 toxe=3e-9 vth0=0.5 u0=0.067 vsat=8e4 ") +
+                p.extra + "\n",
+            p.vds, p.vgs, 0.0, 0.0);
+        SCOPED_TRACE(p.extra);
+        EXPECT_NEAR(row.ids, p.id, 1e-7 * p.id);
+        EXPECT_NEAR(row.gm, p.gm, 1e-7 * p.gm);
+        EXPECT_NEAR(row.gds, p.gds, 1e-7 * p.gds);
+        EXPECT_NEAR(row.gmb, p.gmb, 1e-7 * std::abs(p.gmb));
+    }
+}
+
 // K3B, the body-bias coefficient of the narrow-width threshold shift, is part
 // of the bulk charge factor Abulk too, where it counts at VBS = 0 as well.
 // ngspice-47, run 2026-12-23: `id gm gds gmbs` of m1 for the reference card

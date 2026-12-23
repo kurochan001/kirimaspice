@@ -1274,19 +1274,10 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     // Reference: BSIM4.8.3 b4ld.c lines 1913-1961
     // ===================================================================
 
-    // Calculate Xdep0 (maximum depletion depth at Vbs=0)
-    const Real epssub_pdibl = kBsim4EpsSi;
-    const Real ndep = std::max(params_.ndep, 1e15);  // Doping [cm^-3]
-    const Real phi_xdep = std::max(params_.phi, 0.1);  // Surface potential [V]
-    const Real Xdep0 = std::sqrt(2.0 * epssub_pdibl / (kBsim4Charge * ndep * 1e6)) * std::sqrt(phi_xdep);
-
-    // Calculate T5 for thetaRout (PDIBLC model)
-    // Reference: ngspice b4temp.c lines ~2300-2320
-    // CRITICAL FIX Use correct tmp formula
-    // ngspice: tmp = sqrt(epssub / (epsrox * eps0) * toxe * Xdep0)
-    const Real tmp_dibl = std::sqrt(epssub_pdibl / (params_.epsrox * eps0) * params_.toxe * Xdep0);
-    // T5 is the short-channel factor of DROUT Leff / tmp
-    const Real T0_t5 = params_.drout * leff / std::max(tmp_dibl, 1e-10);
+    // T5 is the short-channel factor of DROUT Leff / lt0 (b4temp.c), with the
+    // depletion width Xdep0 at Vbs = 0
+    const Real lt0 = params_.factor1 * std::sqrt(params_.Xdep0);
+    const Real T0_t5 = params_.drout * leff / std::max(lt0, 1e-10);
     const Real T5 = bsim4_short_channel_factor(T0_t5).value;
 
     // Calculate thetaRout = pdiblc1 * T5 + pdiblc2
@@ -1299,9 +1290,9 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
         spdlog::debug("  leff      = {:.6e} m", leff);
         spdlog::debug("  toxe      = {:.6e} m", params_.toxe);
         spdlog::debug("  epsrox    = {:.6e}", params_.epsrox);
-        spdlog::debug("  Xdep0     = {:.6e} m", Xdep0);
-        spdlog::debug("  tmp_dibl  = {:.6e} m", tmp_dibl);
-        spdlog::debug("  T0_t5     = {:.6e} (drout×leff/tmp)", T0_t5);
+        spdlog::debug("  Xdep0     = {:.6e} m", params_.Xdep0);
+        spdlog::debug("  lt0       = {:.6e} m", lt0);
+        spdlog::debug("  T0_t5     = {:.6e} (drout×leff/lt0)", T0_t5);
         spdlog::debug("  T5        = {:.6e}", T5);
         spdlog::debug("  pdiblc1   = {:.6e}", params_.pdiblc1);
         spdlog::debug("  pdiblc2   = {:.6e}", params_.pdiblc2);
