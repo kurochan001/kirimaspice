@@ -61,27 +61,6 @@ using std::tanh;
 
 constexpr Real qElectron = 1.602176634e-19;  // C, of the noise spectra and the poly-gate depletion
 constexpr Real eps0 = kBsim4Eps0;
-constexpr Real ni_cm = 1.45e10;            // Intrinsic concentration [cm^-3]
-
-inline Real limit_exp(Real x) {
-    return std::exp(std::clamp(x, -50.0, 50.0));
-}
-
-inline Real softplus(Real x, Real smooth) {
-    if (smooth <= 0.0) {
-        return std::max(x, 0.0);
-    }
-    Real scaled = std::clamp(x / smooth, -40.0, 40.0);
-    return smooth * std::log1p(std::exp(scaled));
-}
-
-inline Real logistic(Real x, Real scale) {
-    if (scale <= 0.0) {
-        return x >= 0.0 ? 1.0 : 0.0;
-    }
-    Real scaled = std::clamp(x / scale, -40.0, 40.0);
-    return 0.5 * (1.0 + std::tanh(scaled * 0.5));
-}
 
 template <typename T>
 inline T guard_positive(const T& value, const std::type_identity_t<T>& fallback) {
@@ -1795,97 +1774,6 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     const T input_conductance = params_.has_intrinsic_gate_resistance() ?
         params_.xrcrg1 * (conductance + params_.xrcrg2 * beta * Vt) : T(0.0);
     return {max(conductance * vdseff, 0.0), conductance, vdseff, input_conductance};
-}
-
-Real BSIM4Core::compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
-                            Real& vth_out, Real& vdsat_out) const {
-    const Real T = guard_positive(temperature, params_.tnom);
-    const Real Vt = bsim4_thermal_voltage(T);
-
-    const Real weff = guard_positive(dimensions_.width, 1e-9);
-    const Real leff = guard_positive(dimensions_.length, 1e-9);
-    const Real toxe = guard_positive(params_.toxe, 5e-10);
-    const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
-    const Real cox = epsilon_ox / toxe;
-
-    const Real ni = ni_cm;
-    const Real nsub = std::max(params_.nsub, 1e15);
-    const Real phi_thermal = 2.0 * Vt * std::log(nsub / ni);
-    const Real phi = std::max(params_.phi, phi_thermal);
-
-    const Real sqrt_phi = std::sqrt(std::max(phi, 1e-6));
-    const Real sqrt_term = std::sqrt(std::max(phi - vbs, 1e-6)) - sqrt_phi;
-    const Real dvth_body = params_.k1 * sqrt_term + params_.k2 * vbs;
-
-    Real dvth_sce = 0.0;
-    if (params_.dvt0 > 0.0 && params_.dvt1 > 0.0) {
-        const Real epsilon_si = kBsim4EpsSi;
-        const Real lt = std::sqrt(std::max(epsilon_si * toxe / epsilon_ox, 1e-18));
-        const Real theta_sce = params_.dvt0 / (1.0 + params_.dvt2 * vbs);
-        dvth_sce = -theta_sce * phi * std::exp(-params_.dvt1 * leff / lt);
-    }
-
-    Real dvth_dibl = 0.0;
-    if (vds > 0.0) {
-        const Real eta = params_.dibl_coefficient(T) + params_.etab * vbs;
-        dvth_dibl = -eta * vds;
-    }
-
-    Real dvth_wpe = 0.0;
-    if (params_.k3 > 0.0 && params_.w0 > 0.0 && weff < params_.w0) {
-        dvth_wpe = params_.k3 * (params_.w0 / weff - 1.0);
-    }
-
-    const Real delta_temp = T - params_.tnom;
-    const Real dvth_temp = params_.kt1 * delta_temp + params_.kt2 * vbs * delta_temp;
-
-    const Real vth = params_.vth0 + dvth_body + dvth_sce + dvth_dibl + dvth_wpe + dvth_temp;
-    vth_out = vth;
-
-    const Real vgt = vgs - vth;
-    const Real smooth = std::max(3.0 * Vt, 1e-3);
-    const Real vgt_eff = softplus(vgt, smooth);
-
-    // For simplified compute_ids(), use vbs directly without bias smoothing
-    Real mu_eff = compute_mobility(vgt_eff, vth, vbs, T);
-    mu_eff = guard_positive(mu_eff, 1e-4);
-
-    const Real vsat_temp = params_.saturation_velocity(T);
-    const Real vsat_volt = std::max(leff * vsat_temp / mu_eff, 1e-3);
-    const Real vdsat = vgt_eff / (1.0 + vgt_eff / vsat_volt);
-    vdsat_out = vdsat;
-
-    Real beta = mu_eff * cox * (weff / leff);
-    if (params_.mult_i != 1.0) {
-        beta *= params_.channel_current_factor();
-    }
-    if (params_.mult_fn != 1.0) {
-        beta *= std::max(params_.mult_fn, 1e-3);
-    }
-
-    const Real n = std::max(params_.subthreshold_factor(T), 1.0);
-    const Real ids0 = n * Vt * Vt * cox * weff / leff;
-    Real ids_sub = ids0 * limit_exp((vgs - vth - params_.current_overdrive_offset(T, dimensions_.length)) / (n * Vt));
-    ids_sub *= (1.0 - limit_exp(-std::max(vds, 0.0) / (n * Vt)));
-
-    Real ids_lin = beta * (vgt_eff * vds - 0.5 * vds * vds);
-    ids_lin = std::max(ids_lin, 0.0);
-    Real ids_sat = 0.5 * beta * vdsat * vdsat;
-
-    const Real sat_blend = logistic(vds - vdsat, std::max(5.0 * Vt, 5e-3));
-    Real ids_inv = (1.0 - sat_blend) * ids_lin + sat_blend * ids_sat;
-
-    if (vds > vdsat) {
-        const Real lambda = std::max(params_.pclm, 0.0) / std::max(leff, 1e-9);
-        ids_inv *= (1.0 + lambda * (vds - vdsat));
-    }
-
-    const Real inversion_blend = logistic(vgt, std::max(5.0 * Vt, 5e-3));
-    Real ids_total = (1.0 - inversion_blend) * ids_sub + inversion_blend * ids_inv;
-
-    ids_total = std::max(ids_total, 0.0);
-
-    return ids_total;
 }
 
 template <typename T>

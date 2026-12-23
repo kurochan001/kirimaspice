@@ -171,21 +171,6 @@ public:
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                 Real frequency) const override;
 
-    // Public interface for parameter extraction
-    /// Compute threshold voltage with all BSIM4 effects
-    /// @param vds Drain-source voltage [V] (for P-channel: use |Vsd|)
-    /// @param vbs Bulk-source voltage [V]
-    /// @return Threshold voltage Vth [V]
-    Real compute_threshold_voltage(Real vds, Real vbs) const;
-
-    /// Compute drain current with all BSIM4 effects
-    /// @param vgs Gate-source voltage [V] (for P-channel: use |Vsg|)
-    /// @param vds Drain-source voltage [V] (for P-channel: use |Vsd|)
-    /// @param vbs Bulk-source voltage [V]
-    /// @param vth Threshold voltage [V]
-    /// @return Drain current Ids [A]
-    Real compute_drain_current(Real vgs, Real vds, Real vbs, Real vth) const;
-
     /// Get the instance-specific theta0vb0 coefficient (for testing)
     Real get_theta0vb0_for_testing() const { return theta0vb0_; }
 
@@ -256,12 +241,6 @@ private:
     Real theta0vb0_ = 0.0;  ///< DIBL coefficient at Vbs=0 (instance-specific)
 
     // Private helper methods
-    /// Compute effective channel width and length
-    void compute_effective_dimensions(Real& weff, Real& leff) const;
-
-    /// Compute effective mobility with vertical field degradation
-    Real compute_mobility(Real vgs, Real vth, Real weff, Real leff) const;
-
     /// Compute gate capacitances (Meyer model + overlap capacitances)
     void compute_gate_capacitances(Real vgs, Real vds, Real vbs, Real vth,
                                     Real& cgs, Real& cgd, Real& cgb) const;

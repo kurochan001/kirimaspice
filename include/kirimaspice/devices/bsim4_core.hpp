@@ -234,8 +234,6 @@ private:
     Real thermal_noise_conductance(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th) const;
     template <typename T>
     BSIM4ChannelCurrent<T> compute_cdrain(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th) const;
-    Real compute_ids(Real vgs, Real vds, Real vbs, Real temperature,
-                     Real& vth_out, Real& vdsat_out) const;
     template <typename T>
     T compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, Real temperature) const;
     /// Internal series resistance parameters at operating temperature [Ω].
