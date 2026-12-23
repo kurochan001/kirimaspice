@@ -13,6 +13,8 @@
 #include <fstream>
 #include <sstream>
 #include <cmath>
+#include <complex>
+#include <numbers>
 #include <string>
 
 using namespace kirimaspice;
@@ -337,19 +339,22 @@ O1 in 0 out 0 R=200 L=1e-6 C=1e-12 G=1e-3 TD=5e-9
     ASSERT_TRUE(sparam.success);
     ASSERT_GE(sparam.frequency_points.size(), 3);
 
-    auto mag = [&](size_t idx) {
-        return std::abs(sparam.frequency_points[idx].S_matrix[1][0]); // |S21|
-    };
-
-    size_t last = sparam.frequency_points.size() - 1;
-    size_t mid_idx = sparam.frequency_points.size() / 2;
-
-    Real low = mag(0);
-    Real high = mag(last);
-
-    // Should be passive: |S21| < 1 across band (allow tiny num diff)
-    EXPECT_LT(low, 1.0 + 1e-9);
-    EXPECT_LT(high, 1.0 + 1e-9);
+    // The telegrapher's two-port: the length is TD / sqrt(L C) = 5, and with
+    // g = sqrt((R + jwL)(G + jwC)), Zc = sqrt((R + jwL) / (G + jwC)) and
+    // z = Zc / 50 ohm, D = 2 cosh(5 g) + (z + 1/z) sinh(5 g):
+    //   S21 = S12 = 2 / D, S11 = S22 = (z - 1/z) sinh(5 g) / D
+    for (const auto& point : sparam.frequency_points) {
+        const std::complex<Real> jw(0.0, 2.0 * std::numbers::pi * point.frequency);
+        const auto series = 200.0 + jw * 1e-6, shunt = 1e-3 + jw * 1e-12;
+        const auto gl = 5.0 * std::sqrt(series * shunt);
+        const auto z = std::sqrt(series / shunt) / 50.0;
+        const auto d = 2.0 * std::cosh(gl) + (z + 1.0 / z) * std::sinh(gl);
+        const auto s21 = 2.0 / d, s11 = (z - 1.0 / z) * std::sinh(gl) / d;
+        EXPECT_LT(std::abs(point.S_matrix[1][0] - s21), 1e-6 * std::abs(s21)) << point.frequency;
+        EXPECT_LT(std::abs(point.S_matrix[0][1] - s21), 1e-6 * std::abs(s21)) << point.frequency;
+        EXPECT_LT(std::abs(point.S_matrix[0][0] - s11), 1e-9) << point.frequency;
+        EXPECT_LT(std::abs(point.S_matrix[1][1] - s11), 1e-9) << point.frequency;
+    }
 }
 
 TEST(SParam, LossyTLine_MatchedSmallLoss) {

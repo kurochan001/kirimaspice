@@ -1,0 +1,57 @@
+* A step of 1 V into a line of 50 ohm and 5 ns, as a ladder of 20 sections, with a matched load. ngspice-47, 2026-12-24.
+* Reference of TLineNgspiceValidation, read from
+* tests/validation/results/tline_matched_ngspice.txt. From the top directory:
+*   ngspice -b tests/validation/ngspice/tline_matched.cir > tests/validation/results/tline_matched_ngspice.txt
+Vin 1 0 PULSE(0 1 0.5n 1n 1n 1u 2u)
+Rs 1 2 50
+L1 2 m1 12.5n
+C1 m1 0 5p
+L2 m1 m2 12.5n
+C2 m2 0 5p
+L3 m2 m3 12.5n
+C3 m3 0 5p
+L4 m3 m4 12.5n
+C4 m4 0 5p
+L5 m4 m5 12.5n
+C5 m5 0 5p
+L6 m5 m6 12.5n
+C6 m6 0 5p
+L7 m6 m7 12.5n
+C7 m7 0 5p
+L8 m7 m8 12.5n
+C8 m8 0 5p
+L9 m8 m9 12.5n
+C9 m9 0 5p
+L10 m9 m10 12.5n
+C10 m10 0 5p
+L11 m10 m11 12.5n
+C11 m11 0 5p
+L12 m11 m12 12.5n
+C12 m12 0 5p
+L13 m12 m13 12.5n
+C13 m13 0 5p
+L14 m13 m14 12.5n
+C14 m14 0 5p
+L15 m14 m15 12.5n
+C15 m15 0 5p
+L16 m15 m16 12.5n
+C16 m16 0 5p
+L17 m16 m17 12.5n
+C17 m17 0 5p
+L18 m17 m18 12.5n
+C18 m18 0 5p
+L19 m18 m19 12.5n
+C19 m19 0 5p
+L20 m19 3 12.5n
+C20 3 0 5p
+Rload 3 0 50
+.options reltol=1e-6 vntol=1e-9 abstol=1e-12
+.control
+set numdgt=8
+set width=100
+set nobreak
+tran 0.1n 20n 0 5p
+linearize v(1) v(2) v(3)
+print time v(1) v(2) v(3)
+.endc
+.end
