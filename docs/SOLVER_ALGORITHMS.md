@@ -754,7 +754,9 @@ the voltage estimates.
   This also estimates the error at startup and after a source breakpoint.
 - **Predict and correct.** Extrapolate from accepted voltages and compare the prediction with
   the result of the implicit solve. With two stored points, the extrapolation scales the last
-  voltage change by the trial step divided by the previous step. With two accepted endpoints
+  voltage change by the trial step divided by the previous step. Three points give a parabola,
+  except for BE, which keeps the line: a parabola follows the points of BE so closely that the
+  difference does not contain the error of the method. With two accepted endpoints
   in the segment, `ERROR_EST=pc` (`PREDICTOR_CORRECTOR`) also uses the prediction as Newton's
   initial guess and skips the reference solve. Until then it uses the embedded comparison.
   The `combined` setting keeps the embedded comparison and takes the larger estimate
@@ -818,7 +820,7 @@ maximum error for the whole waveform.
 
 For a named method, the controller uses $p=1$ for a comparison with BE (including NDF2 against BE)
 and $p=2$ for BDF3 against BDF2. Pure prediction uses $p=1$ for a line
-and $p=2$ for a quadratic. The device estimate takes $p=1$ when it dominates.
+(always for BE) and $p=2$ for a quadratic. The device estimate takes $p=1$ when it dominates.
 A rejected step that cannot shrink any further returns `TIMESTEP_TOO_SMALL`.
 
 [Adaptive API example](TRANSIENT_ANALYSIS.md#adaptive-stepping-in-the-library) ·

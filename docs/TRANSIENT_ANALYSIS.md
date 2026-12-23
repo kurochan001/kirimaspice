@@ -596,7 +596,8 @@ flowchart TD
 The default `ERROR_EST=physical` compares a reference solution with the
 full-step solution (embedded comparison). The `pc` setting uses this
 comparison until two accepted endpoints are available in this segment,
-then compares the prediction with the corrected solution. The `combined`
+then compares the prediction, a parabola through the last three points (a line
+for BE), with the corrected solution. The `combined`
 setting keeps the embedded comparison and takes the larger estimate when
 prediction is possible. This choice affects the
 [solve count per trial](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step).

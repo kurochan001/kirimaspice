@@ -345,6 +345,12 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         const bool predict = tran.error_est != ErrorEstimation::PHYSICAL &&
                              solution_history_.size() >= 2;
         const bool embedded = !predict || tran.error_est == ErrorEstimation::COMBINED;
+        // The accepted points of BE lie on a smooth curve of their own, which
+        // a parabola through three of them follows to h^3: its difference from
+        // the next point does not contain BE's error of h^2 / 2 x''. A line
+        // misses the curve by h (h + h_prev) / 2 x'', which bounds that error.
+        const std::uint32_t predictor_degree =
+            method == IntegrationMethod::BACKWARD_EULER || solution_history_.size() < 3 ? 1u : 2u;
         const auto solve_trial = [&](DenseVector& x, Real step, IntegrationMethod formula) {
             std::uint32_t count = 0;
             const auto status = solve_timestep(x, step, count, formula);
@@ -379,7 +385,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         }
 
         DenseVector predicted;
-        if (predict) predicted = predict_solution(current_dt);
+        if (predict) predicted = predict_solution(current_dt, predictor_degree);
         DenseVector solution_high = embedded ? solution : predicted;
         const auto status = solve_trial(solution_high, current_dt, method);
         if (status != ConvergenceStatus::SUCCESS) {
@@ -448,8 +454,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         auto control_order = current_order_;
         if (!tran.adaptive_order) {
             const auto embedded_order = method == IntegrationMethod::GEAR3 ? 2u : 1u;
-            const auto prediction_order = solution_history_.size() >= 3 ? 2u : 1u;
-            control_order = embedded ? embedded_order : prediction_order;
+            control_order = embedded ? embedded_order : predictor_degree;
             if (lte_physical > lte_voltage) control_order = 1;
         }
         auto [new_dt, accept] = adjust_timestep(current_dt, lte, control_order);
@@ -779,7 +784,7 @@ Real TransientSolver::estimate_lte(const DenseVector& solution_low_order,
     return max_lte;
 }
 
-DenseVector TransientSolver::predict_solution(Real current_dt) const {
+DenseVector TransientSolver::predict_solution(Real current_dt, std::uint32_t degree) const {
 
     const std::size_t system_size = mna_.size();
     DenseVector predicted(system_size, 0.0);
@@ -803,7 +808,7 @@ DenseVector TransientSolver::predict_solution(Real current_dt) const {
     const auto& x_n_minus_1 = solution_history_[solution_history_.size() - 2];
     const Real dt_prev = timestep_history_.back();
 
-    if (solution_history_.size() == 2 || timestep_history_.size() < 2) {
+    if (degree < 2 || solution_history_.size() == 2 || timestep_history_.size() < 2) {
         // Linear extrapolation: x_pred = x_n + (x_n - x_{n-1}) * dt_current / dt_prev
         Real ratio = current_dt / dt_prev;
         for (std::size_t i = 0; i < system_size; ++i) {

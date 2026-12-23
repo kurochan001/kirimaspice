@@ -219,10 +219,11 @@ private:
                       const DenseVector& solution_high_order) const;
 
     /// Predict next solution using extrapolation (Predictor)
-    /// Uses linear or quadratic extrapolation based on available history
+    /// Extrapolates the last accepted points by a line or a parabola
     /// @param current_dt Current timestep
+    /// @param degree 1 for a line, 2 for a parabola where three points exist
     /// @return Predicted solution vector
-    DenseVector predict_solution(Real current_dt) const;
+    DenseVector predict_solution(Real current_dt, std::uint32_t degree) const;
 
     /// Calculate new timestep based on LTE estimation
     /// Returns {new_timestep, accept_current_step}

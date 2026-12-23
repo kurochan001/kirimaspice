@@ -6,6 +6,7 @@
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
+#include "linear_transient.hpp"
 #include <vector>
 
 using namespace kirimaspice;
@@ -204,5 +205,45 @@ TEST(TransientAdaptive, LowerTrtolBelowOneTakesMoreSteps) {
         const std::size_t taken = simulate(trtol).timepoints.size();
         EXPECT_GT(taken, previous) << trtol;
         previous = taken;
+    }
+}
+
+// A step passes when its estimate is at most TRTOL, so the error that a
+// step makes, measured from the exact solution through the point before it,
+// must be within TRTOL times LTE_RELTOL |v| + LTE_ABSTOL. The predictor of
+// ERROR_EST=pc was a parabola for backward Euler too, whose difference from
+// the new point does not contain the h^2 error of that method: steps of up to
+// 226 times the scale passed on the LC circuit.
+TEST(TransientAdaptive, EveryAcceptedStepIsWithinTheTolerance) {
+    for (const bool lc : {false, true}) {
+        for (auto method : {IntegrationMethod::BACKWARD_EULER, IntegrationMethod::TRAPEZOIDAL,
+                            IntegrationMethod::GEAR2, IntegrationMethod::GEAR3}) {
+            for (auto estimate : {ErrorEstimation::PHYSICAL, ErrorEstimation::PREDICTOR_CORRECTOR,
+                                  ErrorEstimation::COMBINED}) {
+                for (const Real reltol : {1e-2, 1e-3, 1e-4}) {
+                    SCOPED_TRACE(testing::Message() << (lc ? "LC" : "RC") << ", method " << static_cast<int>(method)
+                                                    << ", estimate " << static_cast<int>(estimate) << ", " << reltol);
+                    CircuitGraph circuit;
+                    const auto system = lc ? test::add_series_rlc(circuit, 0.0, 1e-3, 1e-6, 10.0)
+                                           : test::add_rc_ladder(circuit, {1e3}, {1e-6}, 10.0);
+                    const Real stop = lc ? 4e-4 : 5e-3;  // two periods; five time constants
+                    SimulationConfig config;
+                    config.transient.use_initial_conditions = true;
+                    config.transient.use_adaptive_timestep = true;
+                    config.transient.adaptive_order = false;
+                    config.transient.method = method;
+                    config.transient.error_est = estimate;
+                    config.transient.lte_reltol = reltol;
+                    config.transient.lte_abstol = 1e-3 * reltol;
+                    config.transient.max_step = stop;
+                    TransientSolver solver(circuit, config);
+                    const auto result = solver.solve(0.0, stop, 1e-6);
+                    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+                    const auto report = test::check_steps(circuit, system, result, config.transient);
+                    EXPECT_LE(report.worst_step, config.transient.trtol);
+                    EXPECT_LT(report.worst_formula, 1e-11);
+                }
+            }
+        }
     }
 }

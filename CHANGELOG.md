@@ -152,6 +152,12 @@
   figure and a test: an RLC step, a parameter step, the harmonics of a square
   wave, the noise of a filter, reflections on a line, an amplifier and a CMOS
   inverter.
+- Adaptive steps with `METHOD=BE` and `ERROR_EST=pc` keep the tolerance. The
+  estimate did not contain the error of backward Euler, so steps passed with
+  up to 226 times the error scale of `LTE_RELTOL` and `LTE_ABSTOL` in the
+  circuits tried, where `TRTOL=7` allows 7. Such runs take more points and are closer to the exact
+  waveform; with `combined`, and where the automatic order uses backward
+  Euler, the points change too.
 
 ## v0.0.1 — 2026-12-20
 
