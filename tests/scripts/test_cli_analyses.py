@@ -3149,7 +3149,7 @@ class CliAnalyses(unittest.TestCase):
                     f".options temp={temp} tnom=27 reltol=1e-9 gmin=1e-12\n.dc Vd {sign*.8} {sign*.8} .01\n"
                     ".print dc i(Vd)\n.end\n")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual("vfbsdoff is not used" in result.stderr, bool(extra), result.stderr)
+                self.assertNotIn("is not used", result.stderr)
                 current = float(re.search(r"^-?0\.8\t(\S+)", result.stdout, re.M)[1])
                 self.assertAlmostEqual(current, reference, delta=1e-5 * abs(reference))
 
