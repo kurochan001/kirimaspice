@@ -42,7 +42,8 @@ protected:
     };
 
     /// The response to V0 from time 0 to stop, checked against the exact
-    /// waveform and the formulas of the integration method
+    /// waveform and the formulas of the integration method. The automatic
+    /// order goes up to 3.
     static Run respond(const test::State& r, const test::State& c, double V0, double stop,
                        IntegrationMethod method, bool adaptive_order) {
         circuit::CircuitGraph circuit;
@@ -51,6 +52,7 @@ protected:
         config.transient.use_initial_conditions = true;
         config.transient.use_adaptive_timestep = true;
         config.transient.adaptive_order = adaptive_order;
+        config.transient.max_order = 3;
         config.transient.method = method;
         config.transient.max_step = stop;
         solvers::TransientSolver solver(circuit, config);

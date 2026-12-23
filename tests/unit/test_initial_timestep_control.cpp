@@ -42,7 +42,7 @@ protected:
         std::size_t points() const { return result.timepoints.size(); }
     };
 
-    /// BDF2, or the automatic order, from an uncharged capacitor, with steps
+    /// BDF2, or the automatic order up to 3, from an uncharged capacitor, with steps
     /// that only the tolerance sets after the first one
     static Run charge(double r, double c, double V0, double stop, double first_step, bool adaptive_order = false) {
         circuit::CircuitGraph circuit;
@@ -51,6 +51,7 @@ protected:
         config.transient.use_initial_conditions = true;
         config.transient.use_adaptive_timestep = true;
         config.transient.adaptive_order = adaptive_order;
+        config.transient.max_order = 3;
         config.transient.method = IntegrationMethod::GEAR2;
         config.transient.initial_step = first_step;
         config.transient.max_step = stop;

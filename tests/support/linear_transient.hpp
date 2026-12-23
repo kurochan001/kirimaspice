@@ -212,10 +212,10 @@ inline StepReport check_steps(const circuit::CircuitGraph& circuit, const Linear
             report.worst_step,
             std::abs(v - from_last) / (config.lte_abstol + config.lte_reltol * std::max(std::abs(v), std::abs(from_last))));
 
-        // With automatic order any of the three may have made the step
+        // With automatic order any one up to MAXORD may have made the step
         const bool automatic = config.use_adaptive_timestep && config.adaptive_order;
         const int first = automatic ? 1 : named_order(config.method, n);
-        const int last = automatic ? static_cast<int>(std::min<std::size_t>(n, 3)) : first;
+        const int last = automatic ? static_cast<int>(std::min<std::size_t>({n, 3, config.max_order})) : first;
         Real nearest = 1e300;
         int used = first;
         for (int order = first; order <= last; ++order) {
