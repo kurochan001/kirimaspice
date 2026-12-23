@@ -187,8 +187,8 @@ TEST(TransientSolver, RLCircuitStepResponse) {
     EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS);
     EXPECT_GT(result.timepoints.size(), 0);
 
-    // Check initial condition (t=0): V(n2) ≈ 0
-    EXPECT_NEAR(result.timepoints[0].node_voltages[1], 0.0, 1e-3);
+    // Check initial condition (t=0): no current yet, so V(n2) = V1 = 10 V
+    EXPECT_NEAR(result.timepoints[0].node_voltages[1], 10.0, 1e-9);
 
     // Check final value: V(n2) should approach 0V (inductor acts as short)
     // and current should approach I = V/R = 10/100 = 0.1A

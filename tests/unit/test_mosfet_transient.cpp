@@ -62,7 +62,7 @@ TEST(MOSFET_N_Transient, BasicCapacitanceTest) {
 
     // Check that voltage rises over time
     NodeId gate_node = circuit.get_node_id("n_gate");
-    size_t gate_idx = static_cast<size_t>(gate_node);
+    size_t gate_idx = static_cast<size_t>(gate_node) - 1;
     Real v_initial = result.timepoints[0].node_voltages[gate_idx];
     Real v_final = result.timepoints.back().node_voltages[gate_idx];
 
@@ -104,7 +104,7 @@ TEST(MOSFET_N_Transient, IntegrationMethodComparison) {
         ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
 
         NodeId gate_node = circuit.get_node_id("n_gate");
-        size_t gate_idx = static_cast<size_t>(gate_node);
+        size_t gate_idx = static_cast<size_t>(gate_node) - 1;
         final_voltages.push_back(result.timepoints.back().node_voltages[gate_idx]);
     }
 
@@ -245,7 +245,7 @@ TEST(MOSFET_N_Transient, AllCapacitancesEnabled) {
     ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
 
     NodeId gate_node = circuit.get_node_id("n_gate");
-    size_t gate_idx = static_cast<size_t>(gate_node);
+    size_t gate_idx = static_cast<size_t>(gate_node) - 1;
     Real v_final = result.timepoints.back().node_voltages[gate_idx];
 
     EXPECT_GT(v_final, 4.0);  // Should charge close to 5V
@@ -278,7 +278,7 @@ TEST(MOSFET_N_Transient, VariableTimestepBDF) {
 
     // Just verify successful completion with GEAR3
     NodeId gate_node = circuit.get_node_id("n_gate");
-    size_t gate_idx = static_cast<size_t>(gate_node);
+    size_t gate_idx = static_cast<size_t>(gate_node) - 1;
     Real v_final = result.timepoints.back().node_voltages[gate_idx];
     EXPECT_GT(v_final, 3.0);
 }
@@ -316,7 +316,7 @@ TEST(MOSFET_P_Transient, BasicCapacitanceTest) {
     ASSERT_GT(result.timepoints.size(), 10);
 
     NodeId gate_node = circuit.get_node_id("n_gate");
-    size_t gate_idx = static_cast<size_t>(gate_node);
+    size_t gate_idx = static_cast<size_t>(gate_node) - 1;
     Real v_initial = result.timepoints[0].node_voltages[gate_idx];
     Real v_final = result.timepoints.back().node_voltages[gate_idx];
 
@@ -358,7 +358,7 @@ TEST(MOSFET_P_Transient, IntegrationMethodComparison) {
         ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
 
         NodeId gate_node = circuit.get_node_id("n_gate");
-        size_t gate_idx = static_cast<size_t>(gate_node);
+        size_t gate_idx = static_cast<size_t>(gate_node) - 1;
         final_voltages.push_back(result.timepoints.back().node_voltages[gate_idx]);
     }
 
@@ -431,7 +431,7 @@ TEST(MOSFET_P_Transient, StepResponse) {
 
     // Just verify successful completion (MOSFET_P behavior depends on Vsg)
     NodeId gate_node = circuit.get_node_id("n_gate");
-    size_t gate_idx = static_cast<size_t>(gate_node);
+    size_t gate_idx = static_cast<size_t>(gate_node) - 1;
     Real v_gate_final = result.timepoints.back().node_voltages[gate_idx];
 
     // Gate should charge close to 5V
@@ -467,7 +467,7 @@ TEST(MOSFET_P_Transient, AllCapacitancesEnabled) {
     ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
 
     NodeId gate_node = circuit.get_node_id("n_gate");
-    size_t gate_idx = static_cast<size_t>(gate_node);
+    size_t gate_idx = static_cast<size_t>(gate_node) - 1;
     Real v_final = result.timepoints.back().node_voltages[gate_idx];
 
     EXPECT_GT(v_final, 4.0);  // Should charge close to 5V
@@ -500,7 +500,7 @@ TEST(MOSFET_P_Transient, VariableTimestepBDF) {
 
     // Just verify successful completion with GEAR3
     NodeId gate_node = circuit.get_node_id("n_gate");
-    size_t gate_idx = static_cast<size_t>(gate_node);
+    size_t gate_idx = static_cast<size_t>(gate_node) - 1;
     Real v_final = result.timepoints.back().node_voltages[gate_idx];
     EXPECT_GT(v_final, 3.0);
 }
@@ -537,7 +537,7 @@ TEST(MOSFET_Transient, ModifiedTimeConstant) {
 
     // Verify gate voltage rises
     NodeId gate_node = circuit.get_node_id("n_gate");
-    size_t gate_idx = static_cast<size_t>(gate_node);
+    size_t gate_idx = static_cast<size_t>(gate_node) - 1;
     Real v_final = result.timepoints.back().node_voltages[gate_idx];
     EXPECT_GT(v_final, 2.0);  // Should reach > 63% of 3.3V (> 2.08V)
 }
