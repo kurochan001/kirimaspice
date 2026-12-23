@@ -13,6 +13,8 @@
 #include <gtest/gtest.h>
 #include "kirimaspice/devices/mosfet_bsim4.hpp"  // Unified BSIM4 template
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
+#include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/noise_solver.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include <cmath>
@@ -49,49 +51,43 @@ protected:
         params_.tnom = 300.15;
     }
 
+    /// Size of the drain current at |VGS| = gate and |VDS| = 1 V, in a
+    /// circuit at the given temperature
+    Real drain_current(bool p_channel, Real gate, Real temperature) const {
+        const Real sign = p_channel ? -1.0 : 1.0;
+        circuit::CircuitGraph circuit;
+        circuit.add_voltage_source("VG", "g", "0", sign * gate);
+        circuit.add_voltage_source("VD", "d", "0", sign);
+        if (p_channel) {
+            circuit.add_mosfet_bsim4_p("M1", "d", "g", "0", "0", params_);
+        } else {
+            circuit.add_mosfet_bsim4_n("M1", "d", "g", "0", "0", params_);
+        }
+        SimulationConfig config;
+        config.temperature = temperature;
+        DCSolver solver(circuit, config);
+        DenseVector solution;
+        SolverStats stats;
+        EXPECT_EQ(solver.solve(solution, stats), ConvergenceStatus::SUCCESS);
+        return -sign * solver.get_branch_current("VD").value();
+    }
+
     BSIM4Params params_;
 };
 
-// Test 1: Verify MOSFET_BSIM4_N::set_temperature propagates to core
-// (Tests the full chain: MOSFET_BSIM4_N -> BSIM4Core -> BSIM4Params)
+// Below the threshold the current rises with the temperature, as the
+// threshold falls; far above it the current falls with the mobility. The DC
+// solver sets the temperature of the device (MOSFET_BSIM4_N -> BSIM4Core ->
+// BSIM4Params).
 TEST_F(BSIM4TemperatureRecalculationTest, DeviceSetTemperaturePropagates) {
-    params_.compute_derived_params(300.15);
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
-    // Get Ids at room temperature
-    Real vgs = 1.0, vds = 1.0, vbs = 0.0;
-    Real vth1 = device.compute_threshold_voltage(vds, vbs);
-    Real ids1 = device.compute_drain_current(vgs, vds, vbs, vth1);
-
-    // Change temperature via device interface
-    device.set_temperature(400.0);
-
-    // Get Ids at elevated temperature
-    Real vth2 = device.compute_threshold_voltage(vds, vbs);
-    Real ids2 = device.compute_drain_current(vgs, vds, vbs, vth2);
-
-    // Both Vth and Ids should change
-    EXPECT_NE(vth1, vth2) << "Vth should change after device.set_temperature()";
-    EXPECT_NE(ids1, ids2) << "Ids should change after device.set_temperature()";
-
-    // Ids typically increases with temperature in weak inversion (due to Vth decrease)
-    // but decreases in strong inversion (due to mobility degradation)
-    // Just verify it changes, direction depends on operating region
+    EXPECT_GT(drain_current(false, 0.2, 400.0), 10.0 * drain_current(false, 0.2, 300.15));
+    EXPECT_LT(drain_current(false, 1.5, 400.0), 0.95 * drain_current(false, 1.5, 300.15));
 }
 
-// Test 2: Verify P-channel also works
 TEST_F(BSIM4TemperatureRecalculationTest, PChannelTemperatureRecalculation) {
-    params_.compute_derived_params(300.15);
-    MOSFET_BSIM4_P device(0, "M1", 1, 2, 0, 0, params_);
-
-    Real vsg = 1.0, vsd = 1.0, vsb = 0.0;
-    Real vth1 = device.compute_threshold_voltage(vsd, vsb);
-
-    device.set_temperature(400.0);
-
-    Real vth2 = device.compute_threshold_voltage(vsd, vsb);
-
-    EXPECT_NE(vth1, vth2) << "P-channel Vth should change after set_temperature()";
+    params_.vth0 = -params_.vth0;
+    EXPECT_GT(drain_current(true, 0.2, 400.0), 10.0 * drain_current(true, 0.2, 300.15));
+    EXPECT_LT(drain_current(true, 1.5, 400.0), 0.95 * drain_current(true, 1.5, 300.15));
 }
 
 // ============================================================================

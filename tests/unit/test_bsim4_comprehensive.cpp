@@ -16,6 +16,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 #include "source_path.hpp"
 
@@ -75,74 +76,73 @@ protected:
         params_.kf = 0.0;      // Flicker noise coefficient (default)
     }
 
+    /// The operating point at 27 °C with the source at 0 V, as BSIM4Core
+    /// computes it for every analysis
+    static BSIM4OperatingPoint operate(const BSIM4Params& params, bool p_channel, Real vgs, Real vds, Real vbs) {
+        const MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params);
+        return BSIM4Core(params, p_channel)
+            .evaluate(vgs, vds, 0.0, vbs, 300.15, device.get_theta0vb0_for_testing());
+    }
+
     BSIM4Params params_;
 };
 
 // Test 1: Subthreshold region operation
 TEST_F(BSIM4ComprehensiveTest, SubthresholdOperation) {
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
     // Subthreshold: Vgs < Vth
     Real vgs = 0.2;  // Below Vth = 0.4V
     Real vds = 1.0;
     Real vbs = 0.0;
 
-    Real vth = device.compute_threshold_voltage(vds, vbs);
-    Real ids = device.compute_drain_current(vgs, vds, vbs, vth);
+    Real ids = operate(params_, false, vgs, vds, vbs).ids;
 
-    // Subthreshold current should be small (BSIM4 may have larger leakage)
-    EXPECT_LT(ids, 1e4);   // Less than 10 mA (reasonable for wide device)
-    EXPECT_GT(ids, 0.0);   // But positive
+    // Subthreshold current should be small
+    EXPECT_LT(ids, 1e-7);
+    EXPECT_GT(ids, 1e-11);  // But above the leakage of the shunts
 }
 
 // Test 2: Linear region operation
 TEST_F(BSIM4ComprehensiveTest, LinearRegion) {
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
     // Linear region: Vgs > Vth, Vds < Vgs - Vth
     Real vgs = 1.0;  // Above Vth
     Real vds = 0.2;  // Small Vds
     Real vbs = 0.0;
 
-    Real vth = device.compute_threshold_voltage(vds, vbs);
-    Real ids = device.compute_drain_current(vgs, vds, vbs, vth);
+    Real ids = operate(params_, false, vgs, vds, vbs).ids;
 
     // Should have significant current in linear region
     EXPECT_GT(ids, 1e-5);  // Greater than 10 μA
-    EXPECT_LT(ids, 0.1);   // But less than 100 mA
+    EXPECT_LT(ids, 0.01);  // But less than 10 mA
 }
 
 // Test 3: Saturation region operation
 TEST_F(BSIM4ComprehensiveTest, SaturationRegion) {
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
     // Saturation region: Vgs > Vth, Vds > Vgs - Vth
     Real vgs = 1.0;
     Real vds = 1.8;  // High Vds
     Real vbs = 0.0;
 
-    Real vth = device.compute_threshold_voltage(vds, vbs);
-    Real ids = device.compute_drain_current(vgs, vds, vbs, vth);
+    Real ids = operate(params_, false, vgs, vds, vbs).ids;
 
     // Should have saturated current (large for wide device)
     EXPECT_GT(ids, 1e-4);   // Greater than 100 μA
-    EXPECT_LT(ids, 1e5);    // But less than 100 mA
+    EXPECT_LT(ids, 0.1);    // But less than 100 mA
 }
 
 // Test 4: Body effect (back-gate bias)
 TEST_F(BSIM4ComprehensiveTest, BodyEffect) {
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
     Real vgs = 1.0;
     Real vds = 1.0;
+    auto current_and_threshold = [&](Real vbs) {
+        const auto op = operate(params_, false, vgs, vds, vbs);
+        return std::pair{op.ids, op.vth};
+    };
 
     // Calculate current with Vbs = 0 (no body effect)
-    Real vth_0 = device.compute_threshold_voltage(vds, 0.0);
-    Real ids_0 = device.compute_drain_current(vgs, vds, 0.0, vth_0);
+    const auto [ids_0, vth_0] = current_and_threshold(0.0);
 
     // Calculate current with Vbs = -1V (strong body effect)
-    Real vth_1 = device.compute_threshold_voltage(vds, -1.0);
-    Real ids_1 = device.compute_drain_current(vgs, vds, -1.0, vth_1);
+    const auto [ids_1, vth_1] = current_and_threshold(-1.0);
 
     // Vth should increase with negative Vbs
     EXPECT_GT(vth_1, vth_0);
@@ -153,27 +153,23 @@ TEST_F(BSIM4ComprehensiveTest, BodyEffect) {
 
 // Test 5: Channel length modulation
 TEST_F(BSIM4ComprehensiveTest, ChannelLengthModulation) {
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
     Real vgs = 1.0;
     Real vbs = 0.0;
 
     // Saturation with low Vds
     Real vds_1 = 1.0;
-    Real vth_1 = device.compute_threshold_voltage(vds_1, vbs);
-    Real ids_1 = device.compute_drain_current(vgs, vds_1, vbs, vth_1);
+    Real ids_1 = operate(params_, false, vgs, vds_1, vbs).ids;
 
     // Saturation with high Vds
     Real vds_2 = 2.0;
-    Real vth_2 = device.compute_threshold_voltage(vds_2, vbs);
-    Real ids_2 = device.compute_drain_current(vgs, vds_2, vbs, vth_2);
+    Real ids_2 = operate(params_, false, vgs, vds_2, vbs).ids;
 
     // Current should increase with Vds due to CLM
     EXPECT_GT(ids_2, ids_1);
 
-    // But increase should be moderate (BSIM4 may show stronger CLM)
+    // But increase should be moderate
     Real ratio = ids_2 / ids_1;
-    EXPECT_LT(ratio, 5.0);  // Less than 5x increase
+    EXPECT_LT(ratio, 1.5);
 }
 
 // Test 6: P-channel vs N-channel symmetry
@@ -181,27 +177,12 @@ TEST_F(BSIM4ComprehensiveTest, PChannelNChannelSymmetry) {
     BSIM4Params p_params = params_;
     p_params.vth0 = -0.4;  // Negative Vth for P-channel
 
-    MOSFET_BSIM4_N n_device(0, "MN", 1, 2, 0, 0, params_);
-    MOSFET_BSIM4_P p_device(0, "MP", 1, 2, 0, 0, p_params);
-
-    // N-channel: Vgs = 1V, Vds = 1V
-    Real vgs_n = 1.0;
-    Real vds_n = 1.0;
-    Real vth_n = n_device.compute_threshold_voltage(vds_n, 0.0);
-    Real ids_n = n_device.compute_drain_current(vgs_n, vds_n, 0.0, vth_n);
-
-    // P-channel: Vsg = 1V, Vsd = 1V (P-channel convention)
-    Real vsg_p = 1.0;
-    Real vsd_p = 1.0;
-    Real vth_p = p_device.compute_threshold_voltage(vsd_p, 0.0);
-    Real ids_p = p_device.compute_drain_current(vsg_p, vsd_p, 0.0, vth_p);
-
-    // Currents should be non-zero (P-channel may have different scaling)
+    // The same bias with the other sign, and equal parameters of the mobility
+    // and the saturation velocity: the currents have equal size
+    const Real ids_n = operate(params_, false, 1.0, 1.0, 0.0).ids;
+    const Real ids_p = operate(p_params, true, -1.0, -1.0, 0.0).ids;
     EXPECT_GT(ids_n, 0.0);
-    EXPECT_GT(ids_p, 0.0);
-    // Ratio test disabled due to P-channel polarity handling differences
-    // Real ratio = ids_p / ids_n;
-    // EXPECT_GT(ratio, 0.01);
+    EXPECT_DOUBLE_EQ(ids_p, -ids_n);
 }
 
 // Test 7: Temperature effects

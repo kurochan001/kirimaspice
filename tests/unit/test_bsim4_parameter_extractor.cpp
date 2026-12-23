@@ -4,6 +4,7 @@
 // tests/unit/test_bsim4_parameter_extractor.cpp
 #include <gtest/gtest.h>
 #include "kirimaspice/analysis/bsim4_parameter_extractor.hpp"
+#include "kirimaspice/devices/bsim4_core.hpp"
 #include "kirimaspice/devices/mosfet_bsim4.hpp"  // Unified BSIM4 template
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/util/string_utils.hpp"
@@ -30,6 +31,14 @@ protected:
         params_.pclm = 1.3;
     }
 
+    /// Drain current of a transistor with params_, the source and the bulk at
+    /// 0 V, as BSIM4Core computes it for every analysis
+    Real drain_current(Real vgs, Real vds) const {
+        const MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
+        return BSIM4Core(params_, false)
+            .evaluate(vgs, vds, 0.0, 0.0, 300.15, device.get_theta0vb0_for_testing()).ids;
+    }
+
     BSIM4Params params_;
 };
 
@@ -54,9 +63,6 @@ TEST_F(BSIM4ParameterExtractorTest, MeasurementDataStructure) {
 
 // Test 2: Generate synthetic measurement data using BSIM4_N
 TEST_F(BSIM4ParameterExtractorTest, GenerateSyntheticData) {
-    // Create BSIM4_N device with known parameters
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
     BSIM4MeasurementData data;
     data.device_name = "M1";
     data.is_nmos = true;
@@ -70,8 +76,7 @@ TEST_F(BSIM4ParameterExtractorTest, GenerateSyntheticData) {
             pt.vbs = 0.0;
 
             // Compute "measured" current using known parameters
-            Real vth = device.compute_threshold_voltage(vds, 0.0);
-            pt.ids_measured = device.compute_drain_current(vgs, vds, 0.0, vth);
+            pt.ids_measured = drain_current(vgs, vds);
 
             data.iv_data.push_back(pt);
         }
@@ -84,8 +89,6 @@ TEST_F(BSIM4ParameterExtractorTest, GenerateSyntheticData) {
 // Test 3: Parameter extraction - perfect recovery (VTH0 only)
 TEST_F(BSIM4ParameterExtractorTest, ExtractVTH0_PerfectRecovery) {
     // Generate synthetic data with known VTH0 = 0.7
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
     BSIM4MeasurementData data;
     data.device_name = "M1";
     data.is_nmos = true;
@@ -97,8 +100,7 @@ TEST_F(BSIM4ParameterExtractorTest, ExtractVTH0_PerfectRecovery) {
             pt.vgs = vgs;
             pt.vds = vds;
             pt.vbs = 0.0;
-            Real vth = device.compute_threshold_voltage(vds, 0.0);
-            pt.ids_measured = device.compute_drain_current(vgs, vds, 0.0, vth);
+            pt.ids_measured = drain_current(vgs, vds);
             data.iv_data.push_back(pt);
         }
     }
@@ -118,17 +120,13 @@ TEST_F(BSIM4ParameterExtractorTest, ExtractVTH0_PerfectRecovery) {
     // Should recover VTH0 = 0.7 (within tolerance)
     EXPECT_TRUE(result.extracted_params.count("VTH0") > 0);
     Real extracted_vth0 = result.extracted_params.at("VTH0");
-    EXPECT_NEAR(extracted_vth0, 0.7, 0.1);  // ±0.1 V tolerance
-
-    // RMS error should be reasonable (optimization convergence tolerance)
-    EXPECT_LT(result.rms_error, 0.01);  // 10 mA tolerance for realistic optimization
+    EXPECT_NEAR(extracted_vth0, 0.7, 1e-6);
+    EXPECT_LT(result.rms_error, 1e-10);  // of currents of up to a few mA
 }
 
 // Test 4: Multi-parameter extraction (VTH0 + U0)
 TEST_F(BSIM4ParameterExtractorTest, ExtractMultipleParameters) {
     // Generate synthetic data with known VTH0 = 0.7, U0 = 0.067
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
     BSIM4MeasurementData data;
     data.device_name = "M1";
     data.is_nmos = true;
@@ -140,8 +138,7 @@ TEST_F(BSIM4ParameterExtractorTest, ExtractMultipleParameters) {
             pt.vgs = vgs;
             pt.vds = vds;
             pt.vbs = 0.0;
-            Real vth = device.compute_threshold_voltage(vds, 0.0);
-            pt.ids_measured = device.compute_drain_current(vgs, vds, 0.0, vth);
+            pt.ids_measured = drain_current(vgs, vds);
             data.iv_data.push_back(pt);
         }
     }
@@ -160,18 +157,16 @@ TEST_F(BSIM4ParameterExtractorTest, ExtractMultipleParameters) {
     EXPECT_TRUE(result.extracted_params.count("VTH0") > 0);
     EXPECT_TRUE(result.extracted_params.count("U0") > 0);
 
-    // Check recovered values (looser tolerance for 2-parameter extraction)
+    // Check recovered values
     Real extracted_vth0 = result.extracted_params.at("VTH0");
     Real extracted_u0 = result.extracted_params.at("U0");
-    EXPECT_NEAR(extracted_vth0, 0.7, 0.15);
-    EXPECT_NEAR(extracted_u0, 0.067, 0.02);
+    EXPECT_NEAR(extracted_vth0, 0.7, 1e-5);
+    EXPECT_NEAR(extracted_u0, 0.067, 1e-6);
 }
 
 // Test 5: Extraction with noisy data
 TEST_F(BSIM4ParameterExtractorTest, ExtractWithNoisyData) {
     // Generate synthetic data with 5% noise
-    MOSFET_BSIM4_N device(0, "M1", 1, 2, 0, 0, params_);
-
     BSIM4MeasurementData data;
     data.device_name = "M1";
     data.is_nmos = true;
@@ -183,8 +178,7 @@ TEST_F(BSIM4ParameterExtractorTest, ExtractWithNoisyData) {
             pt.vgs = vgs;
             pt.vds = vds;
             pt.vbs = 0.0;
-            Real vth = device.compute_threshold_voltage(vds, 0.0);
-            Real ids_ideal = device.compute_drain_current(vgs, vds, 0.0, vth);
+            Real ids_ideal = drain_current(vgs, vds);
 
             // Add 5% Gaussian noise
             Real noise = (std::rand() / (Real)RAND_MAX - 0.5) * 0.1 * ids_ideal;
@@ -203,13 +197,13 @@ TEST_F(BSIM4ParameterExtractorTest, ExtractWithNoisyData) {
     // Should still converge with noisy data
     EXPECT_TRUE(result.success);
 
-    // Extracted value should be reasonable (within 0.2 V due to noise)
+    // The noise of up to 5 % of the current moves the value by a few mV
     Real extracted_vth0 = result.extracted_params.at("VTH0");
-    EXPECT_NEAR(extracted_vth0, 0.7, 0.2);
+    EXPECT_NEAR(extracted_vth0, 0.7, 0.02);
 
-    // RMS error should be non-zero but reasonable (with 5% noise)
-    EXPECT_GT(result.rms_error, 1e-6);  // Not perfect fit due to noise
-    EXPECT_LT(result.rms_error, 100.0);  // Reasonable for noisy data
+    // The noise remains, and is below 5 % of the largest current
+    EXPECT_GT(result.rms_error, 1e-6);
+    EXPECT_LT(result.rms_error, .05 * drain_current(2.0, 2.0));
 }
 
 // ngspice-47 (run 2026-12-24, reltol=1e-9): the drain current at 27 C, for
