@@ -213,9 +213,10 @@ commit.
   ngspice, for transients that stop at a node without any
   ([device models](KNOWN_ISSUES.md#device-models)). Their error message names
   the node.
-- [ ] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
-  today differences of the terminal charges over 1e-6 V
-  (`BSIM4Core::intrinsic_charges`).
+- [x] **The capacitances of BSIM4's `CAPMOD` 1 and 2 from `core::Dual`** (M):
+  one evaluation of the terminal charges in place of seven
+  (`BSIM4Core::intrinsic_charges`). All nine independent capacitances agree
+  with ngspice-47 to the six digits that `.PRINT AC` shows.
 - [x] **Level 3's junctions, temperature and capacitances** (M): the
   bulk diodes, their depletion charge and Meyer's gate capacitances follow
   ngspice-47 from −40 to 125 °C in DC, AC and the transient. The difference

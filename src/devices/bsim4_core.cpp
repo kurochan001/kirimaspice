@@ -105,7 +105,8 @@ T short_channel_factor(const T& x) {
     return t1 / (t2 * t2 + 2.0 * t1 * kMinExp);
 }
 
-BSIM4Terminals physical_charges(BSIM4Terminals q, bool reverse, Real polarity) {
+template <typename T>
+std::array<T, 4> physical_charges(std::array<T, 4> q, bool reverse, Real polarity) {
     if (reverse) std::swap(q[1], q[2]);
     for (auto& value : q) value *= polarity;
     return q;
@@ -136,9 +137,10 @@ core::Depletion junction_depletion(const BSIM4Params& p, const BSIM4JunctionGeom
 
 // Charge partition for the normalized device, ordered G, D, S, B.
 // The effective drain bias and the bulk field charge come from the selected
-// capacitance model (BSIM4 4.8.3 sections 7.4.1 through 7.4.3).
-template<typename T>
-std::array<T, 4> inversion_charges(T drive, T vd, T abulk, Real c, T field_charge,
+// capacitance model (BSIM4 4.8.3 sections 7.4.1 through 7.4.3). The oxide
+// capacitance c depends on the bias in the last of them.
+template <typename T, typename C>
+std::array<T, 4> inversion_charges(T drive, T vd, T abulk, C c, T field_charge,
                                    Real xpart, Real mean_offset = 1e-20) {
     const T drop = abulk * vd;
     const T mean = drive - 0.5 * drop + mean_offset;
@@ -568,89 +570,83 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     const Real debye = use_centroid ? std::sqrt(p.epssub * bsim4_thermal_voltage(p.tnom) /
                                  (kBsim4Charge * p.ndep * 1e6)) / 3.0 : 0.0;
     const Real acde = use_centroid ? p.acde * std::pow(p.ndep / 2e16, -0.25) : 0.0;
-    auto charge = [&](const BSIM4Terminals& v) -> BSIM4Terminals {
+    auto charge = [&]<typename T>(const std::array<T, 4>& v) {
         const auto bias = compute_bias(v[0], v[1], v[2], v[3], temperature);
         const auto th = compute_threshold(bias, temperature, theta0vb0, p.sqrtPhi, p.vbi, p.phi);
-        const Real vgb = bias.vgs_eff - (bias.vbs_eff < 0.0 ? bias.vbs_eff : p.phi - bias.phis);
-        const Real abulk = th.abulk0 * th.keta_factor * abulk_factor;
+        const T vgb = bias.vgs_eff - (bias.vbs_eff < 0.0 ? bias.vbs_eff : p.phi - bias.phis);
+        const T abulk = th.abulk0 * th.keta_factor * abulk_factor;
         const Real oxide_cap = area * coxe;
-        const Real raw = bias.vgs_eff - th.vth;
-        const Real nvt = th.n * vt;
-        auto overdrive = [](Real v, Real scale) {
-            const Real ratio = v / scale;
-            return ratio > 34.0 ? v : scale * std::log1p(std::exp(std::max(ratio, -34.0)));
+        const T raw = bias.vgs_eff - th.vth;
+        const T nvt = th.n * vt;
+        auto overdrive = [](const T& v, const T& scale) -> T {
+            const T ratio = v / scale;
+            return ratio > 34.0 ? v : scale * log1p(exp(max(ratio, -34.0)));
         };
-        Real vgst;
+        T vgst;
         if (p.cvchargemod == 1) {
             const Real mstar = 0.5 + std::atan(p.minvcv) / std::numbers::pi;
-            const Real offset = voffcv + p.voffcvl / leff - (1.0 - mstar) * raw;
+            const T offset = voffcv + p.voffcvl / leff - (1.0 - mstar) * raw;
             const Real cdep = p.epssub / p.Xdep0;
             vgst = overdrive(mstar * raw, nvt) /
-                   (mstar + th.n * coxe / cdep * std::exp(std::clamp(offset / nvt, -34.0, 34.0)));
+                   (mstar + th.n * coxe / cdep * exp(clamp(offset / nvt, -34.0, 34.0)));
         } else {
             vgst = overdrive(raw - voffcv, guard_positive(p.noff * nvt, vt));
         }
 
         // The single-equation model uses the electrical oxide capacitance
         // and the C-V gate overdrive (BSIM4 4.8.3 section 7.4.2).
-        Real cacc = oxide_cap;
-        Real c = cacc;
-        Real drive = vgst;
+        T cacc = oxide_cap;
+        T c = cacc;
+        T drive = vgst;
         const Real k = p.k1ox;
         if (use_centroid) {
             // Accumulation and depletion share the field-dependent Debye centroid.
-            const Real field = (vgb - vfb) / (1e8 * p.toxp);
-            const Real depth = debye * std::exp(std::clamp(acde * field, -34.0, 34.0));
+            const T field = (vgb - vfb) / (1e8 * p.toxp);
+            const T depth = debye * exp(clamp(acde * field, -34.0, 34.0));
             const Real link = 1e-3 * p.toxp;
-            const Real separation = debye - depth - link;
+            const T separation = debye - depth - link;
             // Rationalized smaller root avoids cancellation in accumulation.
-            const Real centroid = 2.0 * debye * depth /
-                (debye + depth + link + std::hypot(separation, 2.0 * std::sqrt(link * debye)));
+            const T centroid = 2.0 * debye * depth /
+                (debye + depth + link + sqrt(separation * separation + 4.0 * link * debye));
             cacc = area * p.coxp / (1.0 + p.coxp * centroid / p.epssub);
 
             // Inversion centroid and gate-bias-dependent surface potential.
             const Real body_factor = k > 0.0 ? k : 0.5;
-            const Real dphi = vt * std::log1p((2.0 * body_factor * p.sqrtPhi + vgst) * vgst /
+            const T dphi = vt * log1p((2.0 * body_factor * p.sqrtPhi + vgst) * vgst /
                                               (guard_positive(p.moin, 15.0) * vt * body_factor * body_factor));
-            const Real diff = vgst - dphi - 0.001;
-            drive = 0.5 * (diff + std::sqrt(diff * diff + 0.004 * vgst));
-            c = area * compute_coxeff_and_beta(vgst, 0.0).first;
+            const T diff = vgst - dphi - 0.001;
+            drive = 0.5 * (diff + sqrt(diff * diff + 0.004 * vgst));
+            c = area * compute_coxeff_and_beta(vgst, T(0.0)).first;
         }
-        const Real flatband_arg = vfb - vgb - 0.02;
-        const Real vfbeff = vfb - 0.5 * (flatband_arg +
-            std::sqrt(flatband_arg * flatband_arg + 0.08 * std::abs(vfb)));
-        const Real dep = vgb - vfbeff - vgst;
-        const Real depletion = k == 0.0 ? 0.0 : dep < 0.0 ? dep :
-                               k * (std::sqrt(0.25 * k * k + dep) - 0.5 * k);
-        const Real field_charge = cacc * (vfbeff - vfb + depletion);
+        const T flatband_arg = vfb - vgb - 0.02;
+        const T vfbeff = vfb - 0.5 * (flatband_arg +
+            sqrt(flatband_arg * flatband_arg + 0.08 * std::abs(vfb)));
+        const T dep = vgb - vfbeff - vgst;
+        const T depletion = k == 0.0 ? T(0.0) : dep < 0.0 ? dep :
+                            k * (sqrt(0.25 * k * k + dep) - 0.5 * k);
+        const T field_charge = cacc * (vfbeff - vfb + depletion);
 
-        const Real vd = compute_vdseff(drive / abulk, bias.vds, 0.02);
+        const T vd = compute_vdseff(drive / abulk, bias.vds, 0.02);
         return physical_charges(inversion_charges(drive, vd, abulk, c, field_charge, p.xpart),
                                 bias.reverse_mode, polarity_);
     };
 
-    const auto q = charge(voltages);
-    if (!jacobian) return q;
+    if (!jacobian) return charge(voltages);
 
-    // A common voltage shift leaves every charge unchanged, fixing column S.
-    // At the D/S interchange the forward and reverse models can have distinct
-    // slopes. Differentiate on the branch chosen by the operating point.
-    constexpr Real step = 1e-6;  // V
-    const Real vds = voltages[1] - voltages[2];
-    for (int j : {0, 1, 3}) {
-        const bool one_sided = j == 1 && std::abs(vds) <= step;
-        const Real h = one_sided ? std::copysign(step, vds == 0.0 ? polarity_ : vds) : step;
-        auto v1 = voltages, v2 = voltages;
-        v1[j] += h;
-        v2[j] += one_sided ? 2.0 * h : -h;
-        const auto first = charge(v1), second = charge(v2);
-        for (int i = 0; i < 4; ++i) {
-            const Real difference = one_sided ? 4.0 * (first[i] - q[i]) - (second[i] - q[i])
-                                              : first[i] - second[i];
-            (*jacobian)[i][j] = difference / (2.0 * h);
-        }
+    // One evaluation gives the charges and their derivatives in the physical
+    // gate, drain and bulk voltages, on the side of the drain/source
+    // interchange that compute_bias chooses. A common voltage shift leaves
+    // every charge unchanged, which fixes the source column.
+    using Voltage = core::Dual<3>;
+    const auto charges = charge(std::array<Voltage, 4>{Voltage::variable(voltages[0], 0),
+                                                       Voltage::variable(voltages[1], 1), voltages[2],
+                                                       Voltage::variable(voltages[3], 2)});
+    BSIM4Terminals q;
+    for (std::size_t i = 0; i < q.size(); ++i) {
+        q[i] = charges[i].value;
+        const auto& [dg, dd, db] = charges[i].slope;
+        (*jacobian)[i] = {dg, dd, -(dg + dd + db), db};
     }
-    for (auto& row : *jacobian) row[2] = -(row[0] + row[1] + row[3]);
     return q;
 }
 

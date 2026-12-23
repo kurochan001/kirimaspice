@@ -162,8 +162,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **`.OPTIONS CSHUNT`**（S）。ngspice と同じく、すべてのノードと接地の間に容量を足します。容量のまったくないノードで
   止まる過渡解析に使います（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。止まったときのメッセージに、そのノードの
   名前が出ます。
-- [ ] **BSIM4 の `CAPMOD` 1 と 2 の容量を `core::Dual` で求める**（M）。今は端子電荷の 1e-6 V 幅の差分です
-  （`BSIM4Core::intrinsic_charges`）。
+- [x] **BSIM4 の `CAPMOD` 1 と 2 の容量を `core::Dual` で求める**（M）。端子電荷の評価が 7 回から 1 回に減りました
+  （`BSIM4Core::intrinsic_charges`）。独立な 9 個の容量は、`.PRINT AC` が表示する 6 桁まで ngspice-47 と一致します。
 - [x] **レベル 3 の接合、温度、容量**（M）。バルクのダイオード、その空乏層電荷、Meyer のゲート容量が、
   DC・AC・過渡解析で −40〜125 °C にわたって ngspice-47 と一致します。`VMAX` と `KAPPA` を合わせたときの差は、
   ngspice-47 が公開された式に加えた変更によるもので、レベル 3 は公開された式のままにします

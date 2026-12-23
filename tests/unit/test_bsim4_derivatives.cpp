@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // gm, gds and gmb of BSIM4 (BSIM4Core::evaluate) are the derivatives of its
-// drain current, and the capacitances of CAPMOD 0 those of its charges. The
+// drain current, and the capacitances of CAPMOD 0 to 2 those of the charges. The
 // expected values are differences of the current or the charge itself,
 // extrapolated to a step of zero, so that each mechanism is checked against
 // its own equation and not against a second formula.
@@ -210,6 +210,96 @@ TEST(BSIM4Derivatives, PiecewiseCapacitancesAreThoseOfTheCharges) {
                             EXPECT_NEAR(got[j], expected[j], 1e-7 * jacobian[0][0]) << "Q" << "gdsb"[i] << " in V"
                                                                                    << "gdb"[j] << "s";
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The charge models CAPMOD 1 and 2, with a mechanism of the charges per card.
+const std::vector<Card>& charge_cards() {
+    static const std::vector<Card> all = {
+        {"CAPMOD 1", {{"capmod", 1}, {"xpart", 0}}},
+        {"CAPMOD 1, CVCHARGEMOD 1", {{"capmod", 1}, {"xpart", 1}, {"cvchargemod", 1}, {"minvcv", 0.3}}},
+        {"CAPMOD 2", {{"capmod", 2}, {"xpart", 1}}},
+        {"CAPMOD 2, CVCHARGEMOD 1", {{"capmod", 2}, {"xpart", 0}, {"cvchargemod", 1}}},
+        {"CAPMOD 2, bulk charge", {{"capmod", 2}, {"xpart", 0.5}, {"keta", -0.06}, {"b0", 1e-7}, {"cdscb", 1e-4}}},
+        {"CAPMOD 2, no body effect", {{"capmod", 2}, {"xpart", 0}, {"k1", 0}, {"k2", 0}}},
+    };
+    return all;
+}
+
+// Accumulation, depletion and inversion of the single-equation charge models,
+// on both sides of the drain/source interchange.
+TEST(BSIM4Derivatives, SingleEquationCapacitancesAreThoseOfTheCharges) {
+    for (const Card& card : charge_cards()) {
+        for (const int sign : {1, -1}) {
+            const Device device(card, sign);
+            for (const Real vgs : {-1.3, -0.35, -0.03, 0.4, 0.6, 1.4}) {
+                for (const Real vds : {0.05, 0.3, 1.2, -0.05, -0.8}) {
+                    for (const Real vbs : {0.15, -0.1, -1.1}) {
+                        SCOPED_TRACE(card.name + (sign > 0 ? " N" : " P") + " Vgs=" + std::to_string(vgs) +
+                                     " Vds=" + std::to_string(vds) + " Vbs=" + std::to_string(vbs));
+                        const std::array<Real, 3> v = {sign * vgs, sign * vds, sign * vbs};
+                        BSIM4ChargeJacobian jacobian;
+                        device.charges(v, &jacobian);
+                        for (std::size_t i = 0; i < 4; ++i) {
+                            const auto expected = differences(v, [&](const auto& x) { return device.charges(x)[i]; });
+                            const std::array<Real, 3> got = {jacobian[i][0], jacobian[i][1], jacobian[i][3]};
+                            for (std::size_t j = 0; j < 3; ++j) {
+                                EXPECT_NEAR(got[j], expected[j], 1e-9 * jacobian[0][0])
+                                    << "Q" << "gdsb"[i] << " in V" << "gdb"[j] << "s";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The device is symmetric: with drain and source interchanged, the rows and
+// the columns of the capacitances are too. This checks the source column.
+TEST(BSIM4Derivatives, CapacitancesFollowTheDrainSourceInterchange) {
+    constexpr std::array<std::size_t, 4> other = {0, 2, 1, 3};
+    for (const Card& card : charge_cards()) {
+        for (const int sign : {1, -1}) {
+            const Device device(card, sign);
+            for (const Real vgs : {-0.35, 0.4, 1.4}) {
+                for (const Real vds : {1e-8, 1e-4, 0.3, 1.2}) {
+                    SCOPED_TRACE(card.name + (sign > 0 ? " N" : " P") + " Vgs=" + std::to_string(vgs) +
+                                 " Vds=" + std::to_string(vds));
+                    BSIM4ChargeJacobian forward, reverse;
+                    device.charges({sign * vgs, sign * vds, sign * -0.2}, &forward);
+                    device.charges({sign * (vgs - vds), sign * -vds, sign * (-0.2 - vds)}, &reverse);
+                    for (std::size_t i = 0; i < 4; ++i) {
+                        for (std::size_t j = 0; j < 4; ++j) {
+                            EXPECT_NEAR(reverse[other[i]][other[j]], forward[i][j], 1e-11 * forward[0][0])
+                                << "Q" << "gdsb"[i] << " in V" << "gdsb"[j];
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// At Vds = 0 the two orientations meet, with slopes of their own. The
+// capacitances there are those of the forward side.
+TEST(BSIM4Derivatives, CapacitancesAtZeroDrainVoltage) {
+    for (const Card& card : charge_cards()) {
+        for (const int sign : {1, -1}) {
+            const Device device(card, sign);
+            for (const Real vgs : {-0.35, 0.4, 1.4}) {
+                SCOPED_TRACE(card.name + (sign > 0 ? " N" : " P") + " Vgs=" + std::to_string(vgs));
+                BSIM4ChargeJacobian at_zero, forward;
+                device.charges({sign * vgs, 0.0, sign * -0.2}, &at_zero);
+                device.charges({sign * vgs, sign * 1e-9, sign * -0.2}, &forward);
+                for (std::size_t i = 0; i < 4; ++i) {
+                    for (std::size_t j = 0; j < 4; ++j) {
+                        EXPECT_NEAR(at_zero[i][j], forward[i][j], 1e-7 * at_zero[0][0])
+                            << "Q" << "gdsb"[i] << " in V" << "gdsb"[j];
                     }
                 }
             }
