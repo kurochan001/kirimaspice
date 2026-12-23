@@ -6,6 +6,7 @@
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/core/types.hpp"
+#include "linear_transient.hpp"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <vector>
@@ -35,12 +36,32 @@ protected:
         return ratios;
     }
 
-    // Check initial timestep growth (first 10 steps)
-    void check_initial_growth(const std::vector<double>& ratios, size_t initial_steps) {
-        for (size_t i = 0; i < std::min(initial_steps, ratios.size()); ++i) {
-            // Initial period: max growth should be 1.1x
-            EXPECT_LE(ratios[i], 1.15) << "Step " << i << " growth too aggressive";
-        }
+    struct Run {
+        solvers::TransientResult result;
+        test::StepReport report;
+        std::size_t points() const { return result.timepoints.size(); }
+    };
+
+    /// BDF2, or the automatic order, from an uncharged capacitor, with steps
+    /// that only the tolerance sets after the first one
+    static Run charge(double r, double c, double V0, double stop, double first_step, bool adaptive_order = false) {
+        circuit::CircuitGraph circuit;
+        const auto system = test::add_rc_ladder(circuit, {r}, {c}, V0);
+        SimulationConfig config;
+        config.transient.use_initial_conditions = true;
+        config.transient.use_adaptive_timestep = true;
+        config.transient.adaptive_order = adaptive_order;
+        config.transient.method = IntegrationMethod::GEAR2;
+        config.transient.initial_step = first_step;
+        config.transient.max_step = stop;
+        solvers::TransientSolver solver(circuit, config);
+        Run run{solver.solve(0.0, stop, 1e-3 * r * c), {}};
+        EXPECT_EQ(run.result.status, ConvergenceStatus::SUCCESS);
+        run.report = test::check_steps(circuit, system, run.result, config.transient);
+        EXPECT_LT(run.report.worst_formula, 1e-11);
+        EXPECT_LE(run.report.worst_step, config.transient.trtol);
+        EXPECT_LE(run.report.growth, 1.2 * (1.0 + 1e-9));
+        return run;
     }
 };
 
@@ -70,11 +91,10 @@ TEST_F(InitialTimestepControlTest, InitialPeriod_ConservativeGrowth) {
     auto ratios = compute_timestep_ratios(result);
     ASSERT_GT(ratios.size(), 30) << "Should have enough steps for analysis";
 
-    // Check steps 20-30 for conservative growth (after warm-up period)
-    // Note: First 20 steps are warm-up with voltage-based LTE only
-    // With physical LTE, timestep growth can be quite aggressive once charge accumulates
-    for (size_t i = 20; i < std::min(size_t(30), ratios.size()); ++i) {
-        EXPECT_LE(ratios[i], 5.0) << "Step " << i << " should have controlled growth (≤5x)";
+    // A step grows by at most 1.1 after each of the first ten accepted
+    // steps, and by at most 1.2 later
+    for (size_t i = 0; i < ratios.size(); ++i) {
+        EXPECT_LE(ratios[i], (i < 10 ? 1.1 : 1.2) * (1.0 + 1e-9)) << "Step " << i;
     }
 
     std::cout << "Initial period growth (first 10 steps):" << std::endl;
@@ -85,62 +105,21 @@ TEST_F(InitialTimestepControlTest, InitialPeriod_ConservativeGrowth) {
 
 // Test adaptive order with timestep adjustment
 TEST_F(InitialTimestepControlTest, AdaptiveOrder_TimestepAdjustment) {
-    double R = 1000.0;   // 1 kΩ
-    double C = 1e-6;     // 1 μF
-    double V0 = 5.0;     // 5V
-
-    circuit::CircuitGraph circuit;
-    circuit.add_voltage_source("V1", "in", "0", V0);
-    circuit.add_resistor("R1", "in", "out", R);
-    circuit.add_capacitor("C1", "out", "0", C);
-    NodeId node_out = circuit.get_node_id("out");
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::GEAR2;
-    config.transient.adaptive_order = true;  // Enable adaptive order
-    config.transient.max_order = 3;
-
-    solvers::TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-6);  // initial dt=1μs
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // With adaptive order, simulation should complete successfully
-    // (Order changes trigger timestep reduction by 0.8x)
-    EXPECT_GT(result.timepoints.size(), 10) << "Should have reasonable steps";
-
-    std::cout << "Adaptive order test:" << std::endl;
-    std::cout << "  Steps=" << result.timepoints.size() << std::endl;
-    std::cout << "  Rejects=" << result.stats.timestep_rejects << std::endl;
+    const auto run = charge(1e3, 1e-6, 5.0, 5e-3, 1e-9, true);
+    EXPECT_GT(run.points(), 10u);
+    EXPECT_LT(run.points(), 110u);  // 90
+    EXPECT_EQ(run.report.highest_order, 3);
+    EXPECT_LT(run.report.worst_error, 2.2e-3);
 }
 
 // Test stability: No rejects with conservative initial control
 TEST_F(InitialTimestepControlTest, ConservativeControl_NoRejects) {
-    double R = 100.0;    // 100 Ω (fast response)
-    double C = 1e-6;     // 1 μF
-    double V0 = 10.0;    // 10V
-
-    circuit::CircuitGraph circuit;
-    circuit.add_voltage_source("V1", "in", "0", V0);
-    circuit.add_resistor("R1", "in", "out", R);
-    circuit.add_capacitor("C1", "out", "0", C);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::GEAR2;
-
-    solvers::TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 1e-3, 10e-9); // Small initial dt
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Conservative control should minimize rejects
-    EXPECT_EQ(result.stats.timestep_rejects, 0)
+    // From a first step of 1 ns, 1e-5 of the time constant
+    const auto run = charge(100.0, 1e-6, 10.0, 1e-3, 1e-9);
+    EXPECT_EQ(run.result.stats.timestep_rejects, 0)
         << "Conservative initial control should avoid rejects";
-
-    std::cout << "Stability test: Rejects=" << result.stats.timestep_rejects
-              << ", Steps=" << result.timepoints.size() << std::endl;
+    EXPECT_LT(run.points(), 150u);  // 124
+    EXPECT_LT(run.report.worst_error, 5e-3);
 }
 
 // Test accuracy: Conservative control should maintain accuracy
@@ -196,42 +175,15 @@ TEST_F(InitialTimestepControlTest, ConservativeControl_MaintainsAccuracy) {
     std::cout << "Accuracy test: Max error=" << max_error << "%" << std::endl;
 }
 
-// Test comparison: With vs without conservative initial control
-// (This is theoretical - we can't disable the feature, but we can document expected behavior)
+// Test an aggressive first step: the control brings it down to the tolerance
 TEST_F(InitialTimestepControlTest, ConservativeVsAggressive_Conceptual) {
-    // This test documents the expected behavior difference
-
-    double R = 1000.0;
-    double C = 1e-6;
-    double V0 = 5.0;
-
-    circuit::CircuitGraph circuit;
-    circuit.add_voltage_source("V1", "in", "0", V0);
-    circuit.add_resistor("R1", "in", "out", R);
-    circuit.add_capacitor("C1", "out", "0", C);
-    NodeId node_out = circuit.get_node_id("out");
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::GEAR2;
-
-    solvers::TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-6);  // initial dt=1μs
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // With conservative control + warm-up (current implementation):
-    // - Initial 20 steps use voltage-based LTE (warm-up)
-    // - Should have reasonable reject rate
-    // - Accuracy should be acceptable
-
-    EXPECT_LE(result.stats.timestep_rejects, 20)
-        << "Conservative control should have reasonable rejects";
-
-    std::cout << "Current implementation (conservative):" << std::endl;
-    std::cout << "  Steps=" << result.timepoints.size() << std::endl;
-    std::cout << "  Rejects=" << result.stats.timestep_rejects << std::endl;
-    std::cout << "  Expected: Conservative initial growth prevents early errors" << std::endl;
+    // A first step of one time constant is far too long: it is rejected, and
+    // halved, until its error passes
+    const auto run = charge(1e3, 1e-6, 5.0, 5e-3, 1e-3);
+    EXPECT_GE(run.result.stats.timestep_rejects, 5);
+    EXPECT_LE(run.result.stats.timestep_rejects, 10);
+    EXPECT_LT(run.result.timepoints[1].time, 2e-5);
+    EXPECT_LT(run.report.worst_error, 2.5e-3);
 }
 
 // Test RLC circuit with conservative initial control
@@ -265,7 +217,7 @@ TEST_F(InitialTimestepControlTest, RLCCircuit_ConservativeControl) {
     if (ratios.size() >= 10) {
         // Check initial growth
         for (size_t i = 0; i < 10; ++i) {
-            EXPECT_LE(ratios[i], 1.5) << "Step " << i << " growth should be controlled";
+            EXPECT_LE(ratios[i], 1.1 * (1.0 + 1e-9)) << "Step " << i << " growth should be controlled";
         }
     }
 
@@ -276,31 +228,10 @@ TEST_F(InitialTimestepControlTest, RLCCircuit_ConservativeControl) {
 
 // Test very stiff problem (small time constant)
 TEST_F(InitialTimestepControlTest, StiffProblem_ConservativeControl) {
-    double R = 10.0;     // 10 Ω
-    double C = 1e-9;     // 1 nF (very small, stiff)
-    double V0 = 5.0;     // 5V
-    double tau = R * C;  // 10 ns (very fast)
-
-    circuit::CircuitGraph circuit;
-    circuit.add_voltage_source("V1", "in", "0", V0);
-    circuit.add_resistor("R1", "in", "out", R);
-    circuit.add_capacitor("C1", "out", "0", C);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::GEAR2; // Good for stiff problems
-
-    solvers::TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 100e-9, 1e-12); // 100 ns simulation
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Should handle stiff problem without excessive rejects
-    double reject_ratio = static_cast<double>(result.stats.timestep_rejects) / result.timepoints.size();
-    EXPECT_LT(reject_ratio, 0.3) << "Reject ratio should be < 30% for stiff problem";
-
-    std::cout << "Stiff problem (τ=" << tau * 1e9 << "ns):" << std::endl;
-    std::cout << "  Steps=" << result.timepoints.size() << std::endl;
-    std::cout << "  Rejects=" << result.stats.timestep_rejects << std::endl;
-    std::cout << "  Reject ratio=" << reject_ratio * 100 << "%" << std::endl;
+    // A time constant of 10 ns, with a first step of a tenth of it
+    const auto run = charge(10.0, 1e-9, 5.0, 100e-9, 1e-9);
+    const double reject_ratio = static_cast<double>(run.result.stats.timestep_rejects) / run.points();
+    EXPECT_GT(reject_ratio, 0.0);
+    EXPECT_LT(reject_ratio, 0.1);  // 3 of 82
+    EXPECT_LT(run.report.worst_error, 2.5e-3);
 }

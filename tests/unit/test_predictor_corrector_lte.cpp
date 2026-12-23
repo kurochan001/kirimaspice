@@ -2,14 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // tests/unit/test_predictor_corrector_lte.cpp
-// Unit tests for Predictor-Corrector difference-based LTE estimation
+// The error estimates of adaptive steps: predictor-corrector, embedded
+// (PHYSICAL) and both (COMBINED). Every circuit starts at rest with its
+// source switched on (UIC). The points are compared with the exact waveform
+// and with the formula of the integration method on the accepted steps. The
+// limits of the waveform error are the measured errors, rounded up.
 
 #include <gtest/gtest.h>
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/core/types.hpp"
-#include <spdlog/spdlog.h>
+#include "linear_transient.hpp"
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 using namespace kirimaspice;
 using namespace kirimaspice::circuit;
@@ -17,327 +23,173 @@ using namespace kirimaspice::solvers;
 
 class PredictorCorrectorLTETest : public ::testing::Test {
 protected:
-    void SetUp() override {
-        // Set log level to info (change to trace for debugging)
-        spdlog::set_level(spdlog::level::info);
+    struct Run {
+        TransientResult result;
+        test::StepReport report;
+        std::size_t points() const { return result.timepoints.size(); }
+        Real final_voltage(std::size_t node) const { return result.timepoints.back().node_voltages[node]; }
+    };
+
+    /// A named method keeps its formula only without the automatic order
+    static SimulationConfig adaptive(IntegrationMethod method, ErrorEstimation estimate, Real max_step,
+                                     Real trtol = 7.0) {
+        SimulationConfig config;
+        config.transient.use_initial_conditions = true;
+        config.transient.use_adaptive_timestep = true;
+        config.transient.adaptive_order = false;
+        config.transient.method = method;
+        config.transient.error_est = estimate;
+        config.transient.max_step = max_step;
+        config.transient.trtol = trtol;
+        return config;
+    }
+
+    /// 10 V behind 1 kohm into 1 uF: a time constant of 1 ms
+    static Run run_rc(const SimulationConfig& config, Real stop = 5e-3, Real r = 1e3, Real c = 1e-6) {
+        CircuitGraph circuit;
+        const auto system = test::add_rc_ladder(circuit, {r}, {c}, 10.0);
+        return run(circuit, system, config, stop);
+    }
+
+    /// 10 V behind r, 1 mH and 1 uF: 5.03 kHz without r
+    static Run run_rlc(const SimulationConfig& config, Real r, Real stop) {
+        CircuitGraph circuit;
+        const auto system = test::add_series_rlc(circuit, r, 1e-3, 1e-6, 10.0);
+        return run(circuit, system, config, stop);
+    }
+
+private:
+    static Run run(const CircuitGraph& circuit, const test::LinearSystem& system,
+                   const SimulationConfig& config, Real stop) {
+        TransientSolver solver(circuit, config);
+        Run r{solver.solve(0.0, stop, stop / 500.0), {}};
+        EXPECT_EQ(r.result.status, ConvergenceStatus::SUCCESS);
+        r.report = test::check_steps(circuit, system, r.result, config.transient);
+        EXPECT_LT(r.report.worst_formula, 1e-11);
+        if (config.transient.use_adaptive_timestep) {
+            EXPECT_LE(r.report.worst_step, config.transient.trtol);
+        }
+        return r;
     }
 };
 
-// Test 1: Simple RC circuit with P-C error estimation
+// Test 1: P-C estimate with the automatic order, the default of the library
 TEST_F(PredictorCorrectorLTETest, BasicRCCircuitPCMode) {
-    CircuitGraph circuit;
-
-    // Simple RC circuit: V1(10V) -[R=1k]- n1 -[C=1u]- GND
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    // Configure transient solver with P-C error estimation
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::GEAR2;
-    config.transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;  // P-C mode
-    config.transient.max_step = 1e-4;
-    config.transient.min_step = 1e-9;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;  // DC operating point
-
-    TransientSolver solver(circuit, config);
-
-    // Run transient analysis
-    Real t_start = 0.0;
-    Real t_stop = 5e-3;  // 5ms
-    Real timestep = 1e-5;
-
-    auto result = solver.solve(t_start, t_stop, timestep);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-    EXPECT_GT(result.timepoints.size(), 10);  // At least some timesteps
-
-    // Check final voltage (should approach 10V, RC time constant = 1ms)
-    // At t=5ms = 5*tau, V(C) ≈ 10V * (1 - exp(-5)) ≈ 9.93V
-    Real final_voltage = result.timepoints.back().node_voltages[1];  // n1 node (node ID=2, index=1)
-    EXPECT_GT(final_voltage, 9.5);
-    EXPECT_LT(final_voltage, 10.1);
+    auto config = adaptive(IntegrationMethod::GEAR2, ErrorEstimation::PREDICTOR_CORRECTOR, 5e-3, 2.0);
+    config.transient.adaptive_order = true;
+    const auto run = run_rc(config);
+    EXPECT_GT(run.points(), 10u);
+    EXPECT_LT(run.points(), 120u);  // 99; 501 steps of 10 us
+    EXPECT_EQ(run.report.highest_order, 3);
+    EXPECT_LT(run.report.worst_error, 1.2e-3);
+    EXPECT_NEAR(run.final_voltage(1), 10.0 * (1.0 - std::exp(-5.0)), 1.2e-3);
 }
 
-// Test 2: Verify predictor-corrector reduces iteration count
+// Test 2: The prediction replaces the reference solve and starts Newton's
+// iteration, so a step takes one solve instead of two
 TEST_F(PredictorCorrectorLTETest, PCReducesIterations) {
-    CircuitGraph circuit;
-
-    // RLC circuit with resonance
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e2);
-    circuit.add_inductor("L1", "n1", "n2", 1e-3);
-    circuit.add_capacitor("C1", "n2", "0", 1e-6);
-
-    // Test with P-C mode
-    SimulationConfig config_pc;
-    config_pc.transient.use_adaptive_timestep = true;
-    config_pc.transient.method = IntegrationMethod::GEAR2;
-    config_pc.transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
-    config_pc.transient.max_step = 1e-5;
-    config_pc.transient.use_initial_conditions = false;
-
-    TransientSolver solver_pc(circuit, config_pc);
-    auto result_pc = solver_pc.solve(0.0, 1e-4, 1e-6);
-
-    ASSERT_EQ(result_pc.status, ConvergenceStatus::SUCCESS);
-
-    // Test with embedded method (for comparison)
-    SimulationConfig config_embed;
-    config_embed.transient.use_adaptive_timestep = true;
-    config_embed.transient.method = IntegrationMethod::GEAR2;
-    config_embed.transient.error_est = ErrorEstimation::PHYSICAL;
-    config_embed.transient.max_step = 1e-5;
-    config_embed.transient.use_initial_conditions = false;
-
-    TransientSolver solver_embed(circuit, config_embed);
-    auto result_embed = solver_embed.solve(0.0, 1e-4, 1e-6);
-
-    ASSERT_EQ(result_embed.status, ConvergenceStatus::SUCCESS);
-
-    // Both should produce similar results (n2 node: ID=3, index=2)
-    EXPECT_NEAR(result_pc.timepoints.back().node_voltages[2],
-                result_embed.timepoints.back().node_voltages[2],
-                0.1);  // 10% tolerance
-
-    spdlog::info("P-C iterations: {}, Embedded iterations: {}",
-                 result_pc.stats.total_iterations,
-                 result_embed.stats.total_iterations);
+    const auto pc = run_rlc(adaptive(IntegrationMethod::GEAR2, ErrorEstimation::PREDICTOR_CORRECTOR, 1e-4),
+                            1e2, 1e-4);
+    const auto embedded = run_rlc(adaptive(IntegrationMethod::GEAR2, ErrorEstimation::PHYSICAL, 1e-4),
+                                  1e2, 1e-4);
+    EXPECT_LT(pc.report.worst_error, 2.2e-3);
+    EXPECT_LT(embedded.report.worst_error, 1.2e-3);
+    EXPECT_LT(4 * pc.result.stats.total_iterations, embedded.result.stats.total_iterations);  // 112, 864
 }
 
-// Test 3: Combined mode (P-C + Physical)
+// Test 3: COMBINED takes the larger estimate: the embedded one for BDF2,
+// which is compared with BE, and the prediction for BDF3
 TEST_F(PredictorCorrectorLTETest, CombinedModeUsesMax) {
-    CircuitGraph circuit;
-
-    // RC circuit
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    // Configure with COMBINED mode
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::GEAR2;
-    config.transient.error_est = ErrorEstimation::COMBINED;  // Combined mode
-    config.transient.max_step = 1e-4;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-5);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Should produce accurate results using both P-C and physical LTE (n1 node: ID=2, index=1)
-    Real final_voltage = result.timepoints.back().node_voltages[1];
-    EXPECT_GT(final_voltage, 9.5);
-    EXPECT_LT(final_voltage, 10.1);
+    for (auto method : {IntegrationMethod::GEAR2, IntegrationMethod::GEAR3}) {
+        SCOPED_TRACE(static_cast<int>(method));
+        const auto pc = run_rc(adaptive(method, ErrorEstimation::PREDICTOR_CORRECTOR, 5e-3, 2.0));
+        const auto embedded = run_rc(adaptive(method, ErrorEstimation::PHYSICAL, 5e-3, 2.0));
+        const auto combined = run_rc(adaptive(method, ErrorEstimation::COMBINED, 5e-3, 2.0));
+        if (method == IntegrationMethod::GEAR2) {
+            EXPECT_GT(embedded.points(), pc.points() + 20);
+        } else {
+            EXPECT_GT(pc.points(), embedded.points() + 5);
+        }
+        EXPECT_NEAR(static_cast<double>(combined.points()),
+                    static_cast<double>(std::max(pc.points(), embedded.points())), 1.0);
+        EXPECT_LT(combined.report.worst_error, 5e-3);
+    }
 }
 
-// Test 4: P-C mode with trapezoidal method
+// Test 4: P-C mode with the trapezoidal method, on an LC oscillation
 TEST_F(PredictorCorrectorLTETest, PCWithTrapezoidal) {
-    CircuitGraph circuit;
-
-    // LC resonant circuit
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_inductor("L1", "vin", "n1", 1e-3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config.transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
-    config.transient.max_step = 1e-6;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 1e-4, 1e-7);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Trapezoidal should preserve oscillation energy
-    EXPECT_GT(result.timepoints.size(), 50);
+    const auto run = run_rlc(adaptive(IntegrationMethod::TRAPEZOIDAL, ErrorEstimation::PREDICTOR_CORRECTOR, 1e-6),
+                             0.0, 1e-4);
+    EXPECT_GT(run.points(), 50u);
+    EXPECT_LT(run.report.worst_error, 1.6e-3);
+    EXPECT_NEAR(run.final_voltage(1), 10.0 * (1.0 - std::cos(1e-4 / std::sqrt(1e-9))), 1.6e-3);
 }
 
-// Test 5: Verify P-C error estimation scales with timestep
+// Test 5: A shorter longest step takes more points and errs less
 TEST_F(PredictorCorrectorLTETest, PCErrorScalesWithTimestep) {
-    CircuitGraph circuit;
-
-    // RC circuit
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    // Test with different max timesteps
-    std::vector<Real> max_steps = {1e-4, 5e-5, 1e-5};
-    std::vector<std::size_t> num_steps;
-
-    for (Real max_step : max_steps) {
-        SimulationConfig config;
-        config.transient.use_adaptive_timestep = true;
-        config.transient.method = IntegrationMethod::GEAR2;
-        config.transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
-        config.transient.max_step = max_step;
-        config.transient.trtol = 2.0;
-        config.transient.use_initial_conditions = false;
-
-        TransientSolver solver(circuit, config);
-        auto result = solver.solve(0.0, 1e-3, max_step);
-
-        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-        num_steps.push_back(result.timepoints.size());
+    std::vector<std::size_t> points;
+    std::vector<Real> errors;
+    for (Real max_step : {1e-4, 5e-5, 1e-5}) {
+        const auto run = run_rc(adaptive(IntegrationMethod::GEAR2, ErrorEstimation::PREDICTOR_CORRECTOR,
+                                         max_step, 2.0), 1e-3);
+        points.push_back(run.points());
+        errors.push_back(run.report.worst_error);
     }
-
-    // Smaller max_step should result in more timesteps
-    EXPECT_GT(num_steps[2], num_steps[1]);
-    EXPECT_GT(num_steps[1], num_steps[0]);
+    EXPECT_GT(points[2], points[1]);
+    EXPECT_GT(points[1], points[0]);
+    // 5.3 mV, 2.4 mV, 0.12 mV: BDF2 gains the square of the ratio of the
+    // steps once they, and not the growth from the first step, set the error
+    EXPECT_LT(errors[0], 6e-3);
+    EXPECT_LT(errors[1], 0.5 * errors[0]);
+    EXPECT_LT(errors[2], errors[1] / 15.0);
 }
 
-// Test 6: P-C mode handles stiff problems
+// Test 6: A time constant of 100 ns, a hundred times the first step
 TEST_F(PredictorCorrectorLTETest, PCHandlesStiffProblem) {
-    CircuitGraph circuit;
-
-    // Stiff RC circuit (very small time constant)
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e2);  // 100 ohm
-    circuit.add_capacitor("C1", "n1", "0", 1e-9);  // 1nF -> tau=100ns
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::GEAR2;  // BDF2 for stiff problems
-    config.transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
-    config.transient.max_step = 1e-7;
-    config.transient.min_step = 1e-12;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 1e-6, 1e-8);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Should converge to steady state (10V) (n1 node: ID=2, index=1)
-    Real final_voltage = result.timepoints.back().node_voltages[1];
-    EXPECT_GT(final_voltage, 9.5);
+    const auto run = run_rc(adaptive(IntegrationMethod::GEAR2, ErrorEstimation::PREDICTOR_CORRECTOR, 1e-6, 2.0),
+                            1e-6, 1e2, 1e-9);
+    EXPECT_LT(run.report.worst_error, 1.1e-2);
+    EXPECT_NEAR(run.final_voltage(1), 10.0, 1e-3);
 }
 
-// Test 7: Compare P-C vs Physical vs Combined accuracy
+// Test 7: All three estimates follow the exact waveform
 TEST_F(PredictorCorrectorLTETest, CompareErrorEstimationMethods) {
-    CircuitGraph circuit;
-
-    // RC circuit with known analytical solution
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    std::vector<ErrorEstimation> methods = {
-        ErrorEstimation::PHYSICAL,
-        ErrorEstimation::PREDICTOR_CORRECTOR,
-        ErrorEstimation::COMBINED
-    };
-
-    std::vector<Real> final_voltages;
-
-    for (auto method : methods) {
-        SimulationConfig config;
-        config.transient.use_adaptive_timestep = true;
-        config.transient.method = IntegrationMethod::GEAR2;
-        config.transient.error_est = method;
-        config.transient.max_step = 1e-4;
-        config.transient.trtol = 2.0;
-        config.transient.use_initial_conditions = false;
-
-        TransientSolver solver(circuit, config);
-        auto result = solver.solve(0.0, 5e-3, 1e-5);
-
-        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-        final_voltages.push_back(result.timepoints.back().node_voltages[1]);  // n1 node: ID=2, index=1
-    }
-
-    // All methods should produce similar results (≈9.93V at t=5τ)
-    for (std::size_t i = 0; i < final_voltages.size(); ++i) {
-        EXPECT_GT(final_voltages[i], 9.5) << "Method " << i << " too low";
-        EXPECT_LT(final_voltages[i], 10.1) << "Method " << i << " too high";
-    }
-
-    // All methods should agree with each other
-    for (std::size_t i = 1; i < final_voltages.size(); ++i) {
-        EXPECT_NEAR(final_voltages[i], final_voltages[0], 0.2)
-            << "Methods " << i << " and 0 disagree";
+    const struct { ErrorEstimation estimate; Real limit; } cases[] = {
+        {ErrorEstimation::PHYSICAL, 5e-3},
+        {ErrorEstimation::PREDICTOR_CORRECTOR, 1.1e-2},
+        {ErrorEstimation::COMBINED, 5e-3}};
+    for (const auto& c : cases) {
+        SCOPED_TRACE(static_cast<int>(c.estimate));
+        EXPECT_LT(run_rc(adaptive(IntegrationMethod::GEAR2, c.estimate, 5e-3, 2.0)).report.worst_error, c.limit);
     }
 }
 
-// Test 8: P-C mode with backward Euler
+// Test 8: For backward Euler the prediction is a line, whose difference
+// from the new point is about twice the error of the step. The steps aim at
+// an estimate of 1, so the error stays below 1
 TEST_F(PredictorCorrectorLTETest, PCWithBackwardEuler) {
-    CircuitGraph circuit;
-
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::BACKWARD_EULER;
-    config.transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
-    config.transient.max_step = 1e-4;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-5);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-    EXPECT_GT(result.timepoints.size(), 10);
+    const auto run = run_rc(adaptive(IntegrationMethod::BACKWARD_EULER, ErrorEstimation::PREDICTOR_CORRECTOR, 5e-3));
+    EXPECT_GT(run.points(), 10u);
+    EXPECT_LT(run.report.worst_step, 1.0);
+    EXPECT_LT(run.report.worst_error, 5.5e-2);
 }
 
-// Test 9: P-C with adaptive order control
+// Test 9: The automatic order reaches BDF3 on a damped oscillation
 TEST_F(PredictorCorrectorLTETest, PCWithAdaptiveOrder) {
-    CircuitGraph circuit;
-
-    // RLC circuit that benefits from adaptive order
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e2);
-    circuit.add_inductor("L1", "n1", "n2", 1e-3);
-    circuit.add_capacitor("C1", "n2", "0", 1e-6);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.adaptive_order = true;  // Enable adaptive order
-    config.transient.method = IntegrationMethod::GEAR2;
+    auto config = adaptive(IntegrationMethod::GEAR2, ErrorEstimation::PREDICTOR_CORRECTOR, 2e-4);
+    config.transient.adaptive_order = true;
     config.transient.max_order = 3;
-    config.transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
-    config.transient.max_step = 1e-5;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 2e-4, 1e-6);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Adaptive order should help convergence
-    EXPECT_LT(result.stats.timestep_rejects, 30);  // Reasonable reject count
+    const auto run = run_rlc(config, 1e2, 2e-4);
+    EXPECT_EQ(run.report.highest_order, 3);
+    EXPECT_LT(run.report.worst_error, 7e-4);
+    EXPECT_LE(run.result.stats.timestep_rejects, 5u);
 }
 
-// Test 10: P-C mode convergence with fixed timestep
+// Test 10: Fixed steps do not estimate an error and stay equal
 TEST_F(PredictorCorrectorLTETest, PCFixedTimestepConvergence) {
-    CircuitGraph circuit;
-
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = false;  // Fixed timestep
-    config.transient.method = IntegrationMethod::GEAR2;
-    config.transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-5);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Fixed timestep should still work with P-C error estimation
-    // (though error estimation only used in adaptive mode)
-    EXPECT_GT(result.timepoints.size(), 400);  // ~500 timesteps expected
+    auto config = adaptive(IntegrationMethod::GEAR2, ErrorEstimation::PREDICTOR_CORRECTOR, 1e-5);
+    config.transient.use_adaptive_timestep = false;
+    const auto run = run_rc(config);
+    EXPECT_EQ(run.points(), 501u);
+    EXPECT_LT(run.report.worst_error, 1.3e-3);
 }

@@ -2,14 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // tests/unit/test_trapezoidal_variable_step.cpp
-// Unit tests for Trapezoidal method with variable timestep support
+// The trapezoidal method with adaptive steps. Every circuit starts at rest
+// with its source switched on (UIC). The points are compared with the exact
+// waveform and with the trapezoidal formula on the accepted steps, after the
+// first step of backward Euler. The limits of the waveform error are the
+// measured errors, rounded up.
 
 #include <gtest/gtest.h>
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/core/types.hpp"
-#include <spdlog/spdlog.h>
+#include "linear_transient.hpp"
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 using namespace kirimaspice;
 using namespace kirimaspice::circuit;
@@ -17,403 +23,154 @@ using namespace kirimaspice::solvers;
 
 class TrapezoidalVariableStepTest : public ::testing::Test {
 protected:
-    void SetUp() override {
-        // Set log level to info (change to trace for debugging)
-        spdlog::set_level(spdlog::level::info);
+    struct Run {
+        TransientResult result;
+        test::StepReport report;
+        test::Trajectory path;
+        std::size_t points() const { return result.timepoints.size(); }
+        Real final_voltage() const { return path.x.back().back(); }
+
+        /// The largest distance of the output from 10 V after 1.7 ms
+        Real late_swing() const {
+            Real swing = 0.0;
+            for (std::size_t i = 0; i < path.t.size(); ++i)
+                if (path.t[i] > 1.7e-3) swing = std::max(swing, std::abs(path.x[i].back() - 10.0));
+            return swing;
+        }
+    };
+
+    /// The method acts only without the automatic order
+    static SimulationConfig adaptive(Real max_step, Real trtol = 2.0,
+                                     IntegrationMethod method = IntegrationMethod::TRAPEZOIDAL) {
+        SimulationConfig config;
+        config.transient.use_initial_conditions = true;
+        config.transient.use_adaptive_timestep = true;
+        config.transient.adaptive_order = false;
+        config.transient.method = method;
+        config.transient.error_est = ErrorEstimation::PHYSICAL;
+        config.transient.max_step = max_step;
+        config.transient.trtol = trtol;
+        return config;
+    }
+
+    /// 10 V behind 1 kohm into 1 uF: a time constant of 1 ms
+    static Run run_rc(const SimulationConfig& config, Real stop = 5e-3, Real r = 1e3, Real c = 1e-6) {
+        CircuitGraph circuit;
+        const auto system = test::add_rc_ladder(circuit, {r}, {c}, 10.0);
+        return run(circuit, system, config, stop);
+    }
+
+    /// 10 V behind r, 1 mH and 1 uF: without r an oscillation of 0..20 V
+    /// with a period of 0.2 ms
+    static Run run_rlc(const SimulationConfig& config, Real r, Real stop) {
+        CircuitGraph circuit;
+        const auto system = test::add_series_rlc(circuit, r, 1e-3, 1e-6, 10.0);
+        return run(circuit, system, config, stop);
+    }
+
+private:
+    static Run run(const CircuitGraph& circuit, const test::LinearSystem& system,
+                   const SimulationConfig& config, Real stop) {
+        TransientSolver solver(circuit, config);
+        Run r{solver.solve(0.0, stop, stop / 500.0), {}, {}};
+        EXPECT_EQ(r.result.status, ConvergenceStatus::SUCCESS);
+        r.report = test::check_steps(circuit, system, r.result, config.transient);
+        r.path = test::trajectory(circuit, system, r.result);
+        EXPECT_LT(r.report.worst_formula, 1e-11);
+        EXPECT_LE(r.report.worst_step, config.transient.trtol);
+        return r;
     }
 };
 
-// Test 1: Basic RC circuit with adaptive timestep using Trapezoidal
+// Test 1: Basic RC circuit with adaptive steps
 TEST_F(TrapezoidalVariableStepTest, BasicRCCircuitAdaptive) {
-    CircuitGraph circuit;
-
-    // Simple RC circuit: V1(10V) -[R=1k]- n1 -[C=1u]- GND
-    // Time constant: tau = RC = 1ms
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    // Configure transient solver with adaptive timestep and Trapezoidal
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config.transient.error_est = ErrorEstimation::PHYSICAL;  // Charge-based LTE
-    config.transient.max_step = 1e-4;
-    config.transient.min_step = 1e-9;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;  // DC operating point
-
-    TransientSolver solver(circuit, config);
-
-    // Run transient analysis
-    Real t_start = 0.0;
-    Real t_stop = 5e-3;  // 5ms = 5*tau
-    Real timestep = 1e-5;
-
-    auto result = solver.solve(t_start, t_stop, timestep);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-    EXPECT_GT(result.timepoints.size(), 10);  // At least some timesteps
-
-    // Check final voltage (should approach 10V)
-    // At t=5ms = 5*tau, V(C) ≈ 10V * (1 - exp(-5)) ≈ 9.93V
-    Real final_voltage = result.timepoints.back().node_voltages[1];  // n1 node (ID=2, index=1)
-    EXPECT_GT(final_voltage, 9.5);
-    EXPECT_LT(final_voltage, 10.1);
-
-    spdlog::info("Trapezoidal adaptive: {} timesteps, final voltage: {:.6f}V",
-                 result.timepoints.size(), final_voltage);
+    const auto run = run_rc(adaptive(5e-3));
+    EXPECT_GT(run.points(), 10u);
+    EXPECT_NEAR(run.final_voltage(), 10.0 * (1.0 - std::exp(-5.0)), 1.3e-3);
 }
 
-// Test 2: Adaptive timestep efficiency (variable step sizes)
+// Test 2: The steps grow, so the run takes fewer than the 500 of 10 us
 TEST_F(TrapezoidalVariableStepTest, AdaptiveTimestepEfficiency) {
-    CircuitGraph circuit;
-
-    // RC circuit with tau = 1ms
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    // Test with adaptive timestep
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config.transient.max_step = 1e-4;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-5);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Should converge to correct value
-    Real final_voltage = result.timepoints.back().node_voltages[1];
-    EXPECT_GT(final_voltage, 9.5);
-    EXPECT_LT(final_voltage, 10.1);
-
-    // Should be relatively efficient (not too many steps)
-    EXPECT_LT(result.timepoints.size(), 300);  // Reasonable upper bound
-
-    spdlog::info("Adaptive: {} steps, V_final={:.6f}V",
-                 result.timepoints.size(), final_voltage);
+    const auto run = run_rc(adaptive(5e-3));
+    EXPECT_LT(run.points(), 150u);  // 128
+    EXPECT_GT(run.report.longest, 3e-4);
+    EXPECT_LT(run.report.worst_error, 1.3e-3);
 }
 
-// Test 3: Energy conservation in LC circuit (Trapezoidal is A-stable)
+// Test 3: The trapezoidal rule keeps C (v - 10 V)^2 / 2 + L i^2 / 2 of an LC
+// circuit, whatever the steps are: it maps the state by a Cayley transform
 TEST_F(TrapezoidalVariableStepTest, EnergyConservationLCCircuit) {
-    CircuitGraph circuit;
-
-    // LC circuit: V1(10V) -[L=1mH]- n1 -[C=1uF]- GND
-    // Resonant frequency: f0 = 1/(2π√LC) ≈ 5.03 kHz
-    // Period: T0 ≈ 0.2ms
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_inductor("L1", "vin", "n1", 1e-3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config.transient.max_step = 1e-5;  // 10us
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 2e-3, 1e-6);  // 2ms = 10 periods
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Check that oscillation amplitude is preserved (energy conservation)
-    // For ideal LC, energy should be constant
-    // Trapezoidal is A-stable and should preserve oscillation energy
-
-    // Find peak voltages in first and last periods
-    Real first_peak = 0.0;
-    Real last_peak = 0.0;
-
-    for (std::size_t i = 0; i < result.timepoints.size(); ++i) {
-        Real t = result.timepoints[i].time;
-        Real v = result.timepoints[i].node_voltages[1];  // n1 voltage
-
-        if (t < 0.3e-3) {  // First period
-            first_peak = std::max(first_peak, std::abs(v));
-        }
-        if (t > 1.7e-3) {  // Last period
-            last_peak = std::max(last_peak, std::abs(v));
-        }
+    const auto run = run_rlc(adaptive(1e-5), 0.0, 2e-3);
+    const auto energy = [&](std::size_t i) {
+        const Real current = run.path.x[i][0], v = run.path.x[i][1] - 10.0;
+        return 0.5 * 1e-6 * v * v + 0.5 * 1e-3 * current * current;
+    };
+    ASSERT_GT(run.points(), 100u);
+    for (std::size_t i = 2; i < run.points(); ++i) {
+        ASSERT_NEAR(energy(i), energy(1), 1e-10 * energy(1)) << run.path.t[i];
     }
-
-    // Energy should be well preserved (within 5%)
-    EXPECT_NEAR(last_peak, first_peak, 0.05 * first_peak);
-
-    spdlog::info("LC energy conservation: first_peak={:.6f}V, last_peak={:.6f}V, drift={:.2f}%",
-                 first_peak, last_peak, 100.0 * std::abs(last_peak - first_peak) / first_peak);
+    EXPECT_NEAR(run.late_swing(), 10.0, 0.01);
+    EXPECT_LT(run.report.worst_error, 0.2);  // the phase, after ten periods
 }
 
-// Test 4: Verify timestep size actually varies
+// Test 4: The steps vary, and none grows by more than the limit of 1.2
 TEST_F(TrapezoidalVariableStepTest, TimestepSizeVariation) {
-    CircuitGraph circuit;
-
-    // RC circuit with sharp transition
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config.transient.max_step = 1e-4;
-    config.transient.min_step = 1e-9;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-5);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-    ASSERT_GT(result.timepoints.size(), 10);
-
-    // Calculate timestep sizes
-    std::vector<Real> timesteps;
-    for (std::size_t i = 1; i < result.timepoints.size(); ++i) {
-        Real dt = result.timepoints[i].time - result.timepoints[i - 1].time;
-        timesteps.push_back(dt);
-    }
-
-    // Find min and max timestep
-    Real min_dt = *std::min_element(timesteps.begin(), timesteps.end());
-    Real max_dt = *std::max_element(timesteps.begin(), timesteps.end());
-
-    // Timestep should vary (not all the same)
-    EXPECT_GT(max_dt / min_dt, 1.5);  // At least 50% variation
-
-    spdlog::info("Timestep variation: min={:.3e}s, max={:.3e}s, ratio={:.2f}",
-                 min_dt, max_dt, max_dt / min_dt);
+    const auto run = run_rc(adaptive(5e-3));
+    ASSERT_GT(run.points(), 10u);
+    EXPECT_GT(run.report.longest / run.path.t[1], 1e5);  // from 1 ns to 0.33 ms
+    EXPECT_LE(run.report.growth, 1.2 * (1.0 + 1e-9));
 }
 
-// Test 5: Accuracy verification with analytical solution
+// Test 5: The whole waveform, against 10 V (1 - exp(-t / 1 ms))
 TEST_F(TrapezoidalVariableStepTest, AnalyticalSolutionComparison) {
-    CircuitGraph circuit;
-
-    // RC circuit: V1(10V) -[R=1k]- n1 -[C=1u]- GND
-    // Analytical solution: V(t) = V0 * (1 - exp(-t/RC))
-    Real V0 = 10.0;
-    Real R = 1e3;
-    Real C = 1e-6;
-    Real tau = R * C;  // 1ms
-
-    circuit.add_voltage_source("V1", "vin", "0", V0);
-    circuit.add_resistor("R1", "vin", "n1", R);
-    circuit.add_capacitor("C1", "n1", "0", C);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config.transient.max_step = 1e-4;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-5);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Check final value (t=5τ)
-    // Analytical: V(5τ) = V0 * (1 - exp(-5)) ≈ 9.93V
-    Real t_final = 5e-3;
-    Real simulated_voltage = result.timepoints.back().node_voltages[1];
-    Real analytical_voltage = V0 * (1.0 - std::exp(-t_final / tau));
-
-    // Check accuracy (within 2%)
-    Real error_percent = 100.0 * std::abs(simulated_voltage - analytical_voltage) / analytical_voltage;
-    EXPECT_LT(error_percent, 2.0);
-
-    spdlog::info("t={:.3e}s: simulated={:.6f}V, analytical={:.6f}V, error={:.3f}%",
-                 t_final, simulated_voltage, analytical_voltage, error_percent);
+    const auto run = run_rc(adaptive(5e-3));
+    for (std::size_t i = 0; i < run.points(); ++i) {
+        EXPECT_NEAR(run.path.x[i][0], 10.0 * (1.0 - std::exp(-run.path.t[i] / 1e-3)), 1.3e-3) << run.path.t[i];
+    }
 }
 
-// Test 6: Trapezoidal with different TRTOL values
+// Test 6: The steps aim at an estimate of 1, or of TRTOL when that is
+// smaller. Above 1 it only decides which steps pass
 TEST_F(TrapezoidalVariableStepTest, DifferentTRTOLValues) {
-    CircuitGraph circuit;
-
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    std::vector<Real> trtol_values = {10.0, 2.0, 0.5};
-    std::vector<std::size_t> num_steps;
-    std::vector<Real> final_voltages;
-
-    for (Real trtol : trtol_values) {
-        SimulationConfig config;
-        config.transient.use_adaptive_timestep = true;
-        config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-        config.transient.max_step = 1e-4;
-        config.transient.trtol = trtol;
-        config.transient.use_initial_conditions = false;
-
-        TransientSolver solver(circuit, config);
-        auto result = solver.solve(0.0, 5e-3, 1e-5);
-
-        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-        num_steps.push_back(result.timepoints.size());
-        final_voltages.push_back(result.timepoints.back().node_voltages[1]);
-
-        spdlog::info("TRTOL={:.1f}: {} timesteps, V_final={:.6f}V",
-                     trtol, result.timepoints.size(), final_voltages.back());
-    }
-
-    // All should produce similar final results
-    for (std::size_t i = 0; i < final_voltages.size(); ++i) {
-        EXPECT_GT(final_voltages[i], 9.5);
-        EXPECT_LT(final_voltages[i], 10.1);
-    }
-
-    // Note: Tighter TRTOL may result in more OR fewer timesteps depending on adaptation
-    // The key is that all methods should converge to the correct answer
+    const auto loose = run_rc(adaptive(5e-3, 10.0));
+    const auto medium = run_rc(adaptive(5e-3, 2.0));
+    const auto tight = run_rc(adaptive(5e-3, 0.5));
+    EXPECT_EQ(loose.points(), medium.points());
+    EXPECT_GT(tight.points(), medium.points() + 10);  // 154, 128
+    EXPECT_LT(medium.report.worst_error, 1.3e-3);
+    EXPECT_LT(tight.report.worst_error, 0.7 * medium.report.worst_error);
 }
 
-// Test 7: Stiff RC circuit with variable timestep
+// Test 7: A time constant of 100 ns, a hundred times the first step
 TEST_F(TrapezoidalVariableStepTest, StiffRCCircuit) {
-    CircuitGraph circuit;
-
-    // Stiff RC circuit (very small time constant)
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e2);  // 100 ohm
-    circuit.add_capacitor("C1", "n1", "0", 1e-9);  // 1nF -> tau=100ns
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config.transient.max_step = 1e-7;
-    config.transient.min_step = 1e-12;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 1e-6, 1e-8);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Should converge to steady state (10V)
-    Real final_voltage = result.timepoints.back().node_voltages[1];
-    EXPECT_GT(final_voltage, 9.5);
+    const auto run = run_rc(adaptive(1e-6), 1e-6, 1e2, 1e-9);
+    EXPECT_LT(run.report.worst_error, 1.3e-3);
+    EXPECT_NEAR(run.final_voltage(), 10.0, 1e-3);
 }
 
-// Test 8: RLC bandpass filter with Trapezoidal
+// Test 8: A damped oscillation until it is at rest
 TEST_F(TrapezoidalVariableStepTest, RLCBandpassFilter) {
-    CircuitGraph circuit;
-
-    // RLC circuit with resonance
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e2);
-    circuit.add_inductor("L1", "n1", "n2", 1e-3);
-    circuit.add_capacitor("C1", "n2", "0", 1e-6);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config.transient.max_step = 1e-5;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-6);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-    EXPECT_GT(result.timepoints.size(), 50);
-
-    // Check that solution is stable
-    Real final_voltage = result.timepoints.back().node_voltages[2];  // n2 node (ID=3, index=2)
-    EXPECT_GT(final_voltage, -15.0);  // Reasonable bounds
-    EXPECT_LT(final_voltage, 15.0);
+    const auto run = run_rlc(adaptive(5e-3), 1e2, 5e-3);
+    EXPECT_GT(run.points(), 50u);
+    EXPECT_LT(run.report.worst_error, 1.2e-3);
+    EXPECT_NEAR(run.final_voltage(), 10.0, 1e-3);
 }
 
-// Test 9: Verify adaptive timestep control works
+// Test 9: A first step of one time constant is rejected until it passes
 TEST_F(TrapezoidalVariableStepTest, AdaptiveTimestepControl) {
-    CircuitGraph circuit;
-
-    // RC circuit
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_resistor("R1", "vin", "n1", 1e3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    SimulationConfig config;
-    config.transient.use_adaptive_timestep = true;
-    config.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config.transient.max_step = 1e-4;
-    config.transient.trtol = 2.0;
-    config.transient.use_initial_conditions = false;
-
-    TransientSolver solver(circuit, config);
-    auto result = solver.solve(0.0, 5e-3, 1e-5);
-
-    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-
-    // Should converge to correct value
-    Real final_voltage = result.timepoints.back().node_voltages[1];
-    EXPECT_GT(final_voltage, 9.5);
-    EXPECT_LT(final_voltage, 10.1);
-
-    spdlog::info("Adaptive timestep control: {} accepts, {} rejects, V_final={:.6f}V",
-                 result.timepoints.size(), result.stats.timestep_rejects, final_voltage);
+    auto config = adaptive(5e-3);
+    config.transient.initial_step = 1e-3;
+    const auto run = run_rc(config);
+    EXPECT_GT(run.result.stats.timestep_rejects, 3u);
+    EXPECT_LE(run.result.stats.timestep_rejects, 10u);
+    EXPECT_LT(run.path.t[1], 2e-5);
+    EXPECT_LT(run.report.worst_error, 1.5e-3);
 }
 
-// Test 10: Trapezoidal preserves oscillation better than Backward Euler
+// Test 10: Backward Euler damps the oscillation that the trapezoidal rule keeps
 TEST_F(TrapezoidalVariableStepTest, BetterOscillationPreservation) {
-    CircuitGraph circuit;
-
-    // LC circuit
-    circuit.add_voltage_source("V1", "vin", "0", 10.0);
-    circuit.add_inductor("L1", "vin", "n1", 1e-3);
-    circuit.add_capacitor("C1", "n1", "0", 1e-6);
-
-    // Test with Trapezoidal
-    SimulationConfig config_trap;
-    config_trap.transient.use_adaptive_timestep = true;
-    config_trap.transient.method = IntegrationMethod::TRAPEZOIDAL;
-    config_trap.transient.max_step = 1e-5;
-    config_trap.transient.use_initial_conditions = false;
-
-    TransientSolver solver_trap(circuit, config_trap);
-    auto result_trap = solver_trap.solve(0.0, 2e-3, 1e-6);
-
-    ASSERT_EQ(result_trap.status, ConvergenceStatus::SUCCESS);
-
-    // Test with Backward Euler (for comparison)
-    SimulationConfig config_be;
-    config_be.transient.use_adaptive_timestep = true;
-    config_be.transient.method = IntegrationMethod::BACKWARD_EULER;
-    config_be.transient.max_step = 1e-5;
-    config_be.transient.use_initial_conditions = false;
-
-    TransientSolver solver_be(circuit, config_be);
-    auto result_be = solver_be.solve(0.0, 2e-3, 1e-6);
-
-    ASSERT_EQ(result_be.status, ConvergenceStatus::SUCCESS);
-
-    // Find peak voltages in last period for both methods
-    Real trap_last_peak = 0.0;
-    Real be_last_peak = 0.0;
-
-    for (std::size_t i = 0; i < result_trap.timepoints.size(); ++i) {
-        Real t = result_trap.timepoints[i].time;
-        Real v = result_trap.timepoints[i].node_voltages[1];
-        if (t > 1.7e-3) {
-            trap_last_peak = std::max(trap_last_peak, std::abs(v));
-        }
-    }
-
-    for (std::size_t i = 0; i < result_be.timepoints.size(); ++i) {
-        Real t = result_be.timepoints[i].time;
-        Real v = result_be.timepoints[i].node_voltages[1];
-        if (t > 1.7e-3) {
-            be_last_peak = std::max(be_last_peak, std::abs(v));
-        }
-    }
-
-    // Trapezoidal should preserve oscillation better (less damping)
-    EXPECT_GT(trap_last_peak, be_last_peak * 0.9);  // At least 90% of BE
-
-    spdlog::info("Oscillation preservation: Trapezoidal={:.6f}V, Backward Euler={:.6f}V",
-                 trap_last_peak, be_last_peak);
+    const auto trapezoidal = run_rlc(adaptive(1e-5, 7.0), 0.0, 2e-3);
+    const auto euler = run_rlc(adaptive(1e-5, 7.0, IntegrationMethod::BACKWARD_EULER), 0.0, 2e-3);
+    EXPECT_NEAR(trapezoidal.late_swing(), 10.0, 0.01);
+    EXPECT_LT(euler.late_swing(), 1.0);
 }
