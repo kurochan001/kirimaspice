@@ -1935,6 +1935,30 @@ class CliAnalyses(unittest.TestCase):
                     _, rows = self.table(result.stdout, table)
                     self.assertAlmostEqual(rows[0][1] / expected, 1.0, delta=4e-5)
 
+    def test_bsim4_ub1_of_tempmod_one_and_two(self):
+        # UB (1 + UB1 (T - TNOM)), as in the BSIM4 4.8.3 code, and not the sum
+        # of the manual (13.15). ngspice-47 (run 2026-12-24): the drain
+        # current and the transconductance, with the default UB1 and others.
+        for kind, sign, mode, temp, vg, vd, vb, card, current, gm in (
+                ("NMOS", 1, 1, 110, 1.2, 1.2, 0, "", -1.19785963448e-4, -2.94763928146e-4),
+                ("NMOS", 1, 2, -40, 1.2, 1.2, 0, "", -1.87164717280e-4, -4.94795353452e-4),
+                ("PMOS", -1, 1, 110, 1.2, .05, -.3, "UB1=2e-3", 1.666277030025e-5, -2.61574162584e-5),
+                ("PMOS", -1, 2, -40, 1, 1, 0, "UB1=2e-3", 9.122547808277e-5, -4.30350102049e-4),
+                ("NMOS", 1, 2, 110, 1.2, .6, -.4, "UB1=-1.5e-3 MOBMOD=1 UC=-.03 UC1=1e-3",
+                 -9.29686006320e-5, -2.51307565344e-4)):
+            with self.subTest(kind=kind, mode=mode, temp=temp, card=card):
+                result, _ = self.run_deck(
+                    f"BSIM4 temperature coefficient of UB\nVg g 0 {sign*vg} AC 1\nVd d 0 {sign*vd}\n"
+                    f"Vb b 0 {sign*vb}\nM1 d g 0 b ch W=1u L=.18u\n"
+                    f".model ch {kind} LEVEL=14 TOXE=3n VTH0={sign*.5} U0=.05 TNOM=27 TEMPMOD={mode} "
+                    f"UA=1.4n UB=1.7e-18 UC=-3e-10 UA1=1e-3 UC1=2e-3 VSAT=8e4 AT=1e-3 {card}\n"
+                    f".options temp={temp} reltol=1e-9 abstol=1e-17\n"
+                    f".dc Vg {sign*vg} {sign*vg} 1\n.print dc i(Vd)\n.ac lin 1 1meg 1meg\n.print ac ir(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for table, expected in (("DC Sweep Table", current), ("AC Analysis Table", gm)):
+                    _, rows = self.table(result.stdout, table)
+                    self.assertAlmostEqual(rows[0][1] / expected, 1.0, delta=1e-5)
+
     def test_bsim4_tempmod_one_saturation_velocity_at_selected_temperature(self):
         # ngspice-47. The first card gives VSAT(T) = 3680 m/s. For the
         # second, testing at 27 C before applying TEMP would reject the card.

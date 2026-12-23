@@ -358,8 +358,9 @@ std::array<Real, 4> BSIM4Params::mobility_coefficients(Real temperature) const {
         return {ua * std::pow(ratio, ua1), ub * std::pow(ratio, ub1),
                 uc * std::pow(ratio, uc1), ud * std::pow(ratio, ud1)};
     }
-    // Equation 13.15 specifies an additive UB coefficient in modes 1 and 2.
-    return {transport_parameter(ua, ua1, temperature), ub + ub1 * (ratio - 1.0),
+    // As in the BSIM4 4.8.3 code (b4temp.c), UB follows the same rule as the
+    // others. In modes 1 and 2 the manual (13.15) adds UB1 (T / TNOM - 1).
+    return {transport_parameter(ua, ua1, temperature), transport_parameter(ub, ub1, temperature),
             transport_parameter(uc, uc1, temperature), transport_parameter(ud, ud1, temperature)};
 }
 

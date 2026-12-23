@@ -65,6 +65,12 @@
   a gate current: 3 µA for `TOXE=1.5n` and 11 nA for 2 nm at 1.2 V, for a
   transistor of 10 µm by 1 µm. Other cards give the same results as before.
   [BSIM4 gate tunnelling current](docs/REFERENCE_MANUAL.md#bsim4-gate-tunnelling-current-level14-or-54)
+- With `TEMPMOD` 1 and 2, `UB1` of BSIM4 scales `UB` as
+  UB·(1 + UB1·(T − `TNOM`)), as in the BSIM4 code and ngspice-47. It was
+  added as UB1·(T/`TNOM` − 1), as the BSIM4 manual has it. Away from `TNOM`
+  the drain current of cards without `UB1` was off by up to 15 % in the cards
+  tried, and a `UB1` meant for the rule of the code, such as 1e-3, gave
+  almost no current or ten times too much.
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,
