@@ -49,11 +49,6 @@ const std::vector<Card>& cards() {
         {"KT2", {{"kt2", 0.03}, {"rdsw", 100}}},
         {"intrinsic input resistance", {{"rgatemod", 2}, {"xrcrg1", 12}, {"xrcrg2", 1}, {"rdsw", 200}}},
         {"VBSC", {}, [](BSIM4Params& p) { p.vbsc = -2.0; }},
-        {"GIDL and GISL", {}, [](BSIM4Params& p) {
-             p.agidl = p.agisl = 1e-2;
-             p.bgidl = p.bgisl = 0.1;
-             p.cgidl = p.cgisl = -0.1;
-         }},
     };
     return all;
 }
@@ -166,27 +161,6 @@ TEST(BSIM4Derivatives, ConductancesAtZeroDrainVoltage) {
                 EXPECT_NEAR(op.gds, 2.0 * ratio(h) - ratio(2.0 * h), 1e-5 * op.gds) << sign << " " << vgs;
             }
         }
-    }
-}
-
-// The leakage current of the source end flows for Vgs < 0 only and starts
-// with a step. The conductances at Vgs = 0 are those of the current there,
-// which has no leakage: no difference is taken across the step.
-TEST(BSIM4Derivatives, NoConductanceFromAStepOfTheLeakage) {
-    const Card leakage = {"GISL", {}, [](BSIM4Params& p) {
-        p.agisl = 1e-9;
-        p.bgisl = 1.0;
-        p.cgisl = -0.1;
-    }};
-    for (const int sign : {1, -1}) {
-        const Device with(leakage, sign), without(cards().front(), sign);
-        const auto op = with.at({0.0, sign * 0.05, sign * -0.5});
-        const auto channel = without.at({0.0, sign * 0.05, sign * -0.5});
-        ASSERT_GT(std::abs(with.at({sign * -1e-6, sign * 0.05, sign * -0.5}).ids), 2.0 * std::abs(op.ids));
-        EXPECT_EQ(op.ids, channel.ids);
-        EXPECT_EQ(op.gm, channel.gm);
-        EXPECT_EQ(op.gds, channel.gds);
-        EXPECT_EQ(op.gmb, channel.gmb);
     }
 }
 

@@ -297,11 +297,13 @@ TEST_F(BSIM4ComprehensiveTest, ChannelNoiseExcludesGateInducedDrainLeakage) {
     params_.agidl = 0.0;
     BSIM4Core channel(params_, false);
     params_.agidl = 1e-5;
+    params_.bgidl = 1e8;
     BSIM4Core with_leakage(params_, false);
     const auto ref = channel.evaluate_noise(.17, 1.15, 0.0, -.18, 300.15, 1.0);
     const auto noise = with_leakage.evaluate_noise(.17, 1.15, 0.0, -.18, 300.15, 1.0);
     const auto dc = with_leakage.evaluate(.17, 1.15, 0.0, -.18, 300.15, 1.0);
-    EXPECT_GT(dc.ids, noise.ids);
+    EXPECT_GT(dc.gidl.current, noise.ids);
+    EXPECT_DOUBLE_EQ(dc.ids, noise.ids);
     EXPECT_GT(ref.ids, 0.0);
     EXPECT_DOUBLE_EQ(noise.ids, ref.ids);
     EXPECT_DOUBLE_EQ(noise.thermal_conductance, ref.thermal_conductance);
