@@ -1,0 +1,250 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="640" viewBox="0 0 880 640" role="img" aria-labelledby="title desc">
+  <title id="title">図記号、端子の順番、電流の正の向き</title>
+  <desc id="desc">15 種類の素子。番号の付いた丸は、ネットリストの行に書く順の端子。緑の矢印は電流 I(名前) を正と数える向き：R、C、L、I、D は 1 番目のノードから 2 番目へ、V と E は + 端子へ流れ込む向き、Q はコレクタへ、M、J、Z はドレインへ、S はアノードへ、Y は MT2 へ、T は 1 番目の端子へ流れ込む向き。</desc>
+  <rect width="880" height="640" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <defs><marker id="current" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#126757"/></marker></defs>
+    <defs><marker id="ink" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#233848"/></marker></defs>
+    <rect x="20" y="16" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="100" y1="45" x2="100" y2="68" stroke="#233848" stroke-width="2"/>
+    <line x1="100" y1="112" x2="100" y2="135" stroke="#233848" stroke-width="2"/>
+    <circle cx="100" cy="36" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="100" y="40" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="100" cy="144" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="100" y="148" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <path d="M66 66 L66 114" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <rect x="92" y="68" width="16" height="44" rx="2" fill="#fff" stroke="#233848" stroke-width="2"/>
+    <text x="100" y="172" text-anchor="middle" font-size="13"><tspan font-weight="bold">R</tspan>  抵抗</text>
+    <text x="100" y="190" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">R1 1 2 1k</text>
+    <rect x="190" y="16" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="270" y1="45" x2="270" y2="68" stroke="#233848" stroke-width="2"/>
+    <line x1="270" y1="112" x2="270" y2="135" stroke="#233848" stroke-width="2"/>
+    <circle cx="270" cy="36" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="270" y="40" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="270" cy="144" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="270" y="148" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <path d="M236 66 L236 114" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <line x1="270" y1="68" x2="270" y2="85" stroke="#233848" stroke-width="2"/>
+    <line x1="270" y1="95" x2="270" y2="112" stroke="#233848" stroke-width="2"/>
+    <line x1="254" y1="85" x2="286" y2="85" stroke="#233848" stroke-width="3"/>
+    <line x1="254" y1="95" x2="286" y2="95" stroke="#233848" stroke-width="3"/>
+    <text x="270" y="172" text-anchor="middle" font-size="13"><tspan font-weight="bold">C</tspan>  容量</text>
+    <text x="270" y="190" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">C1 1 2 1u</text>
+    <rect x="360" y="16" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="440" y1="45" x2="440" y2="68" stroke="#233848" stroke-width="2"/>
+    <line x1="440" y1="112" x2="440" y2="135" stroke="#233848" stroke-width="2"/>
+    <circle cx="440" cy="36" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="440" y="40" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="440" cy="144" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="440" y="148" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <path d="M406 66 L406 114" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <path d="M440 68 a5.5 5.5 0 0 1 0 11 a5.5 5.5 0 0 1 0 11 a5.5 5.5 0 0 1 0 11 a5.5 5.5 0 0 1 0 11" fill="none" stroke="#233848" stroke-width="2"/>
+    <text x="440" y="172" text-anchor="middle" font-size="13"><tspan font-weight="bold">L</tspan>  インダクタ</text>
+    <text x="440" y="190" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">L1 1 2 1m</text>
+    <rect x="530" y="16" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="610" y1="45" x2="610" y2="68" stroke="#233848" stroke-width="2"/>
+    <line x1="610" y1="112" x2="610" y2="135" stroke="#233848" stroke-width="2"/>
+    <circle cx="610" cy="36" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="610" y="40" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="610" cy="144" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="610" y="148" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <path d="M576 66 L576 114" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <circle cx="610" cy="90" r="22" fill="#fff" stroke="#233848" stroke-width="2"/>
+    <text x="610" y="86" font-size="15" text-anchor="middle">+</text>
+    <text x="610" y="105" font-size="15" text-anchor="middle">−</text>
+    <text x="610" y="172" text-anchor="middle" font-size="13"><tspan font-weight="bold">V</tspan>  電圧源</text>
+    <text x="610" y="190" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">V1 1 2 DC 1</text>
+    <rect x="700" y="16" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="780" y1="45" x2="780" y2="68" stroke="#233848" stroke-width="2"/>
+    <line x1="780" y1="112" x2="780" y2="135" stroke="#233848" stroke-width="2"/>
+    <circle cx="780" cy="36" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="780" y="40" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="780" cy="144" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="780" y="148" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <path d="M746 66 L746 114" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <circle cx="780" cy="90" r="22" fill="#fff" stroke="#233848" stroke-width="2"/>
+    <path d="M780 76 L780 101" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" marker-end="url(#ink)"/>
+    <text x="780" y="172" text-anchor="middle" font-size="13"><tspan font-weight="bold">I</tspan>  電流源</text>
+    <text x="780" y="190" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">I1 1 2 DC 1m</text>
+    <rect x="20" y="210" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="100" y1="239" x2="100" y2="262" stroke="#233848" stroke-width="2"/>
+    <line x1="100" y1="306" x2="100" y2="329" stroke="#233848" stroke-width="2"/>
+    <circle cx="100" cy="230" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="100" y="234" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="100" cy="338" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="100" y="342" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <path d="M66 260 L66 308" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <path d="M100 260 L124 284 L100 308 L76 284 Z" fill="#fff" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="100" y="280" font-size="15" text-anchor="middle">+</text>
+    <text x="100" y="299" font-size="15" text-anchor="middle">−</text>
+    <line x1="142" y1="262" x2="154" y2="262" stroke="#233848" stroke-width="2"/>
+    <circle cx="163" cy="262" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="163" y="266" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">3</text>
+    <text x="137" y="266" text-anchor="middle">+</text>
+    <line x1="142" y1="306" x2="154" y2="306" stroke="#233848" stroke-width="2"/>
+    <circle cx="163" cy="306" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="163" y="310" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">4</text>
+    <text x="137" y="310" text-anchor="middle">−</text>
+    <text x="100" y="366" text-anchor="middle" font-size="13"><tspan font-weight="bold">E</tspan>  制御電源</text>
+    <text x="100" y="384" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">E1 1 2 3 4 10</text>
+    <rect x="190" y="210" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="270" y1="239" x2="270" y2="262" stroke="#233848" stroke-width="2"/>
+    <line x1="270" y1="306" x2="270" y2="329" stroke="#233848" stroke-width="2"/>
+    <circle cx="270" cy="230" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="270" y="234" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="270" cy="338" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="270" y="342" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <path d="M236 260 L236 308" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <path d="M255 268 L285 268 L270 296 Z" fill="#fff" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="270" y1="262" x2="270" y2="268" stroke="#233848" stroke-width="2"/>
+    <line x1="255" y1="296" x2="285" y2="296" stroke="#233848" stroke-width="2.5"/>
+    <line x1="270" y1="296" x2="270" y2="306" stroke="#233848" stroke-width="2"/>
+    <text x="270" y="366" text-anchor="middle" font-size="13"><tspan font-weight="bold">D</tspan>  ダイオード</text>
+    <text x="270" y="384" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">D1 1 2 DMOD</text>
+    <rect x="360" y="210" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="428" y1="262" x2="428" y2="306" stroke="#233848" stroke-width="3"/>
+    <line x1="400" y1="284" x2="428" y2="284" stroke="#233848" stroke-width="2"/>
+    <path d="M428 274 L454 258 L454 239" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M428 294 L454 310 L454 329" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M428 294 L450 307.5" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" marker-end="url(#ink)"/>
+    <circle cx="454" cy="230" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="454" y="234" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="391" cy="284" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="391" y="288" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <circle cx="454" cy="338" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="454" y="342" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">3</text>
+    <path d="M476 228 L476 264" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <text x="440" y="366" text-anchor="middle" font-size="13"><tspan font-weight="bold">Q</tspan>  NPN</text>
+    <text x="440" y="384" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">Q1 1 2 3 QN</text>
+    <rect x="530" y="210" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="598" y1="262" x2="598" y2="306" stroke="#233848" stroke-width="3"/>
+    <line x1="570" y1="284" x2="598" y2="284" stroke="#233848" stroke-width="2"/>
+    <path d="M598 274 L624 258 L624 239" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M598 294 L624 310 L624 329" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M624 310 L603 297" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" marker-end="url(#ink)"/>
+    <circle cx="624" cy="230" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="624" y="234" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="561" cy="284" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="561" y="288" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <circle cx="624" cy="338" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="624" y="342" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">3</text>
+    <path d="M646 228 L646 264" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <text x="610" y="366" text-anchor="middle" font-size="13"><tspan font-weight="bold">Q</tspan>  PNP</text>
+    <text x="610" y="384" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">Q2 1 2 3 QP</text>
+    <rect x="700" y="210" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="772" y1="260" x2="772" y2="308" stroke="#233848" stroke-width="3"/>
+    <path d="M738 284 L769 284" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" marker-end="url(#ink)"/>
+    <path d="M772 268 L794 268 L794 239" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M772 300 L794 300 L794 329" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="794" cy="230" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="794" y="234" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="729" cy="284" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="729" y="288" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <circle cx="794" cy="338" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="794" y="342" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">3</text>
+    <path d="M816 228 L816 264" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <text x="780" y="366" text-anchor="middle" font-size="13"><tspan font-weight="bold">J, Z</tspan>  JFET, MESFET</text>
+    <text x="780" y="384" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">J1 1 2 3 JN</text>
+    <rect x="20" y="404" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="84" y1="456" x2="84" y2="500" stroke="#233848" stroke-width="2"/>
+    <line x1="58" y1="478" x2="84" y2="478" stroke="#233848" stroke-width="2"/>
+    <line x1="92" y1="452" x2="92" y2="464" stroke="#233848" stroke-width="3"/>
+    <line x1="92" y1="472" x2="92" y2="484" stroke="#233848" stroke-width="3"/>
+    <line x1="92" y1="492" x2="92" y2="504" stroke="#233848" stroke-width="3"/>
+    <path d="M92 458 L114 458 L114 433" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M92 498 L114 498 L114 523" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M132 478 L96 478" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" marker-end="url(#ink)"/>
+    <circle cx="114" cy="424" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="114" y="428" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="49" cy="478" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="49" y="482" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <circle cx="114" cy="532" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="114" y="536" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">3</text>
+    <circle cx="141" cy="478" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="141" y="482" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">4</text>
+    <path d="M136 420 L136 456" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <text x="100" y="560" text-anchor="middle" font-size="13"><tspan font-weight="bold">M</tspan>  NMOS</text>
+    <text x="100" y="578" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">M1 1 2 3 4 N W=1u</text>
+    <rect x="190" y="404" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="254" y1="456" x2="254" y2="500" stroke="#233848" stroke-width="2"/>
+    <line x1="228" y1="478" x2="254" y2="478" stroke="#233848" stroke-width="2"/>
+    <line x1="262" y1="452" x2="262" y2="464" stroke="#233848" stroke-width="3"/>
+    <line x1="262" y1="472" x2="262" y2="484" stroke="#233848" stroke-width="3"/>
+    <line x1="262" y1="492" x2="262" y2="504" stroke="#233848" stroke-width="3"/>
+    <path d="M262 458 L284 458 L284 433" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M262 498 L284 498 L284 523" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M262 478 L294 478" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" marker-end="url(#ink)"/>
+    <line x1="294" y1="478" x2="302" y2="478" stroke="#233848" stroke-width="2"/>
+    <circle cx="284" cy="424" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="284" y="428" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="219" cy="478" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="219" y="482" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <circle cx="284" cy="532" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="284" y="536" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">3</text>
+    <circle cx="311" cy="478" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="311" y="482" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">4</text>
+    <path d="M306 420 L306 456" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <text x="270" y="560" text-anchor="middle" font-size="13"><tspan font-weight="bold">M</tspan>  PMOS</text>
+    <text x="270" y="578" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">M2 1 2 3 4 P W=1u</text>
+    <rect x="360" y="404" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="440" y1="433" x2="440" y2="456" stroke="#233848" stroke-width="2"/>
+    <line x1="440" y1="500" x2="440" y2="523" stroke="#233848" stroke-width="2"/>
+    <circle cx="440" cy="424" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="440" y="428" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="440" cy="532" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="440" y="536" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <path d="M406 454 L406 502" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <path d="M425 462 L455 462 L440 490 Z" fill="#fff" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="440" y1="456" x2="440" y2="462" stroke="#233848" stroke-width="2"/>
+    <line x1="425" y1="490" x2="455" y2="490" stroke="#233848" stroke-width="2.5"/>
+    <line x1="440" y1="490" x2="440" y2="500" stroke="#233848" stroke-width="2"/>
+    <path d="M445 490 L458 506 L478 506" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="487" cy="506" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="487" y="510" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">3</text>
+    <text x="440" y="560" text-anchor="middle" font-size="13"><tspan font-weight="bold">S</tspan>  SCR</text>
+    <text x="440" y="578" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">S1 1 2 3 RON=0.1</text>
+    <rect x="530" y="404" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="610" y1="433" x2="610" y2="456" stroke="#233848" stroke-width="2"/>
+    <line x1="610" y1="500" x2="610" y2="523" stroke="#233848" stroke-width="2"/>
+    <circle cx="610" cy="424" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="610" y="428" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <circle cx="610" cy="532" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="610" y="536" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <path d="M576 454 L576 502" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <line x1="584" y1="462" x2="636" y2="462" stroke="#233848" stroke-width="2.5"/>
+    <line x1="584" y1="494" x2="636" y2="494" stroke="#233848" stroke-width="2.5"/>
+    <path d="M586 462 L610 462 L598 494 Z" fill="#fff" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M610 494 L634 494 L622 462 Z" fill="#fff" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="610" y1="456" x2="610" y2="462" stroke="#233848" stroke-width="2"/>
+    <line x1="610" y1="494" x2="610" y2="500" stroke="#233848" stroke-width="2"/>
+    <path d="M626 494 L636 508 L648 508" fill="none" stroke="#233848" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="657" cy="508" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="657" y="512" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">3</text>
+    <text x="610" y="560" text-anchor="middle" font-size="13"><tspan font-weight="bold">Y</tspan>  TRIAC</text>
+    <text x="610" y="578" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">Y1 1 2 3 RON=0.1</text>
+    <rect x="700" y="404" width="160" height="184" rx="8" fill="none" stroke="#dde4e8" stroke-width="1"/>
+    <rect x="744" y="446" width="72" height="64" rx="4" fill="#f3f6f8" stroke="#233848" stroke-width="2"/>
+    <text x="780" y="474" text-anchor="middle">Z0</text>
+    <text x="780" y="492" text-anchor="middle">TD</text>
+    <line x1="744" y1="458" x2="730" y2="458" stroke="#233848" stroke-width="2"/>
+    <circle cx="721" cy="458" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="721" y="462" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <line x1="744" y1="498" x2="730" y2="498" stroke="#233848" stroke-width="2"/>
+    <circle cx="721" cy="498" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="721" y="502" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">2</text>
+    <line x1="816" y1="458" x2="830" y2="458" stroke="#233848" stroke-width="2"/>
+    <circle cx="839" cy="458" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="839" y="462" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">3</text>
+    <line x1="816" y1="498" x2="830" y2="498" stroke="#233848" stroke-width="2"/>
+    <circle cx="839" cy="498" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="839" y="502" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">4</text>
+    <path d="M712 440 L738 440" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <text x="780" y="560" text-anchor="middle" font-size="13"><tspan font-weight="bold">T</tspan>  伝送線路</text>
+    <text x="780" y="578" text-anchor="middle" font-size="11.5" fill="#52616c" font-family="ui-monospace, Menlo, Consolas, monospace">T1 1 2 3 4 Z0=50 …</text>
+    <circle cx="32" cy="616" r="8.5" fill="#fff" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="32" y="620" font-size="11.5" text-anchor="middle" fill="#1b64be" font-weight="bold">1</text>
+    <text x="48" y="620" font-size="12.5">行に書く順の端子</text>
+    <path d="M330 616 L366 616" fill="none" stroke="#126757" stroke-width="2" stroke-linejoin="round" marker-end="url(#current)"/>
+    <text x="376" y="620" font-size="12.5">I(名前) を正と数える向き</text>
+  </g>
+</svg>

@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="392" viewBox="0 0 860 392" role="img" aria-labelledby="title desc">
+  <title id="title">Diode: current and junction capacitance</title>
+  <desc id="desc">Left: the forward current on a logarithmic scale at minus 40, 27 and 125 degrees C. It rises by a decade every 62.5 mV at 27 degrees and bends where the series resistance takes the voltage. Right: the junction capacitance falls with reverse voltage and rises toward the built-in voltage.</desc>
+  <rect width="860" height="392" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <line x1="74" y1="314" x2="408" y2="314" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="271.33" x2="408" y2="271.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="228.67" x2="408" y2="228.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="186" x2="408" y2="186" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="143.33" x2="408" y2="143.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="100.67" x2="408" y2="100.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="58" x2="408" y2="58" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="58" x2="74" y2="314" stroke="#233848" stroke-width="1"/>
+    <line x1="74" y1="314" x2="408" y2="314" stroke="#233848" stroke-width="1"/>
+    <line x1="74" y1="314" x2="74" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="74" y="332" font-size="12" text-anchor="middle" fill="#52616c">0.0</text>
+    <line x1="140.8" y1="314" x2="140.8" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="140.8" y="332" font-size="12" text-anchor="middle" fill="#52616c">0.2</text>
+    <line x1="207.6" y1="314" x2="207.6" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="207.6" y="332" font-size="12" text-anchor="middle" fill="#52616c">0.4</text>
+    <line x1="274.4" y1="314" x2="274.4" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="274.4" y="332" font-size="12" text-anchor="middle" fill="#52616c">0.6</text>
+    <line x1="341.2" y1="314" x2="341.2" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="341.2" y="332" font-size="12" text-anchor="middle" fill="#52616c">0.8</text>
+    <line x1="408" y1="314" x2="408" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="408" y="332" font-size="12" text-anchor="middle" fill="#52616c">1.0</text>
+    <line x1="70" y1="314" x2="74" y2="314" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="318" font-size="12" text-anchor="end" fill="#52616c">10⁻¹²</text>
+    <line x1="70" y1="271.33" x2="74" y2="271.33" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="275.33" font-size="12" text-anchor="end" fill="#52616c">10⁻¹⁰</text>
+    <line x1="70" y1="228.67" x2="74" y2="228.67" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="232.67" font-size="12" text-anchor="end" fill="#52616c">10⁻⁸</text>
+    <line x1="70" y1="186" x2="74" y2="186" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="190" font-size="12" text-anchor="end" fill="#52616c">10⁻⁶</text>
+    <line x1="70" y1="143.33" x2="74" y2="143.33" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="147.33" font-size="12" text-anchor="end" fill="#52616c">10⁻⁴</text>
+    <line x1="70" y1="100.67" x2="74" y2="100.67" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="104.67" font-size="12" text-anchor="end" fill="#52616c">10⁻²</text>
+    <line x1="70" y1="58" x2="74" y2="58" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="62" font-size="12" text-anchor="end" fill="#52616c">1</text>
+    <text x="241" y="352" text-anchor="middle">diode voltage [V]</text>
+    <text x="22" y="186" text-anchor="middle" transform="rotate(-90 22 186)">current [A]</text>
+    <path d="M194.24 311.2 L197.58 307.74 L200.92 304 L204.26 300.05 L207.6 295.96 L210.94 291.76 L214.28 287.49 L217.62 283.18 L220.96 278.84 L224.3 274.48 L227.64 270.11 L230.98 265.73 L234.32 261.35 L237.66 256.96 L241 252.57 L244.34 248.19 L247.68 243.79 L251.02 239.4 L254.36 235.01 L257.7 230.62 L261.04 226.23 L264.38 221.84 L267.72 217.45 L271.06 213.05 L274.4 208.66 L277.74 204.27 L281.08 199.88 L284.42 195.49 L287.76 191.1 L291.1 186.7 L294.44 182.31 L297.78 177.92 L301.12 173.53 L304.46 169.14 L307.8 164.75 L311.14 160.37 L314.48 155.98 L317.82 151.6 L321.16 147.23 L324.5 142.88 L327.84 138.54 L331.18 134.24 L334.52 129.98 L337.86 125.8 L341.2 121.73 L344.54 117.81 L347.88 114.1 L351.22 110.64 L354.56 107.47 L357.9 104.61 L361.24 102.04 L364.58 99.76 L367.92 97.74 L371.26 95.94 L374.6 94.32 L377.94 92.88 L381.28 91.57 L384.62 90.38 L387.96 89.3 L391.3 88.3 L394.64 87.39 L397.98 86.54 L401.32 85.74 L404.66 85 L408 84.31" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M117.42 311.43 L120.76 308.24 L124.1 304.99 L127.44 301.71 L130.78 298.39 L134.12 295.05 L137.46 291.7 L140.8 288.33 L144.14 284.94 L147.48 281.56 L150.82 278.16 L154.16 274.76 L157.5 271.36 L160.84 267.95 L164.18 264.55 L167.52 261.14 L170.86 257.73 L174.2 254.32 L177.54 250.91 L180.88 247.5 L184.22 244.09 L187.56 240.68 L190.9 237.26 L194.24 233.85 L197.58 230.44 L200.92 227.03 L204.26 223.62 L207.6 220.21 L210.94 216.8 L214.28 213.38 L217.62 209.97 L220.96 206.56 L224.3 203.15 L227.64 199.74 L230.98 196.33 L234.32 192.92 L237.66 189.5 L241 186.09 L244.34 182.68 L247.68 179.27 L251.02 175.86 L254.36 172.45 L257.7 169.04 L261.04 165.63 L264.38 162.22 L267.72 158.81 L271.06 155.41 L274.4 152 L277.74 148.61 L281.08 145.21 L284.42 141.82 L287.76 138.45 L291.1 135.09 L294.44 131.75 L297.78 128.44 L301.12 125.17 L304.46 121.96 L307.8 118.82 L311.14 115.79 L314.48 112.87 L317.82 110.09 L321.16 107.49 L324.5 105.05 L327.84 102.81 L331.18 100.75 L334.52 98.86 L337.86 97.14 L341.2 95.57 L344.54 94.14 L347.88 92.83 L351.22 91.62 L354.56 90.51 L357.9 89.49 L361.24 88.54 L364.58 87.66 L367.92 86.83 L371.26 86.06 L374.6 85.33 L377.94 84.65 L381.28 84.01 L384.62 83.4 L387.96 82.82 L391.3 82.27 L394.64 81.75 L397.98 81.25 L401.32 80.77 L404.66 80.31 L408 79.87" fill="none" stroke="#6b7780" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M80.68 258.74 L84.02 253.55 L87.36 249.4 L90.7 245.78 L94.04 242.49 L97.38 239.41 L100.72 236.47 L104.06 233.63 L107.4 230.86 L110.74 228.14 L114.08 225.46 L117.42 222.8 L120.76 220.17 L124.1 217.55 L127.44 214.94 L130.78 212.34 L134.12 209.75 L137.46 207.16 L140.8 204.58 L144.14 202 L147.48 199.42 L150.82 196.85 L154.16 194.27 L157.5 191.7 L160.84 189.12 L164.18 186.55 L167.52 183.98 L170.86 181.4 L174.2 178.83 L177.54 176.26 L180.88 173.69 L184.22 171.12 L187.56 168.54 L190.9 165.97 L194.24 163.4 L197.58 160.83 L200.92 158.26 L204.26 155.7 L207.6 153.13 L210.94 150.56 L214.28 148 L217.62 145.44 L220.96 142.88 L224.3 140.32 L227.64 137.77 L230.98 135.23 L234.32 132.7 L237.66 130.18 L241 127.67 L244.34 125.18 L247.68 122.72 L251.02 120.29 L254.36 117.91 L257.7 115.56 L261.04 113.28 L264.38 111.06 L267.72 108.93 L271.06 106.88 L274.4 104.92 L277.74 103.07 L281.08 101.32 L284.42 99.68 L287.76 98.14 L291.1 96.7 L294.44 95.36 L297.78 94.11 L301.12 92.94 L304.46 91.85 L307.8 90.83 L311.14 89.87 L314.48 88.98 L317.82 88.13 L321.16 87.34 L324.5 86.59 L327.84 85.89 L331.18 85.22 L334.52 84.58 L337.86 83.98 L341.2 83.4 L344.54 82.85 L347.88 82.33 L351.22 81.83 L354.56 81.35 L357.9 80.88 L361.24 80.44 L364.58 80.02 L367.92 79.61 L371.26 79.21 L374.6 78.83 L377.94 78.46 L381.28 78.1 L384.62 77.76 L387.96 77.43 L391.3 77.1 L394.64 76.79 L397.98 76.48 L401.32 76.19 L404.66 75.9 L408 75.62" fill="none" stroke="#a44919" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="74" y="24" font-size="14" font-weight="bold">Forward current</text>
+    <line x1="74" y1="40" x2="100" y2="40" stroke="#1b64be" stroke-width="2" stroke-linecap="round"/>
+    <text x="106" y="44" font-size="12">−40 °C</text>
+    <line x1="171.6" y1="40" x2="197.6" y2="40" stroke="#6b7780" stroke-width="2" stroke-linecap="round"/>
+    <text x="203.6" y="44" font-size="12">27 °C</text>
+    <line x1="262.6" y1="40" x2="288.6" y2="40" stroke="#a44919" stroke-width="2" stroke-linecap="round"/>
+    <text x="294.6" y="44" font-size="12">125 °C</text>
+    <text x="87.36" y="77.64" font-size="12" fill="#52616c">RS bends the curves up here</text>
+    <line x1="500" y1="314" x2="834" y2="314" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="234" x2="834" y2="234" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="154" x2="834" y2="154" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="74" x2="834" y2="74" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="58" x2="500" y2="314" stroke="#233848" stroke-width="1"/>
+    <line x1="500" y1="314" x2="834" y2="314" stroke="#233848" stroke-width="1"/>
+    <line x1="500" y1="314" x2="500" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="500" y="332" font-size="12" text-anchor="middle" fill="#52616c">−10</text>
+    <line x1="560.73" y1="314" x2="560.73" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="560.73" y="332" font-size="12" text-anchor="middle" fill="#52616c">−8</text>
+    <line x1="621.45" y1="314" x2="621.45" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="621.45" y="332" font-size="12" text-anchor="middle" fill="#52616c">−6</text>
+    <line x1="682.18" y1="314" x2="682.18" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="682.18" y="332" font-size="12" text-anchor="middle" fill="#52616c">−4</text>
+    <line x1="742.91" y1="314" x2="742.91" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="742.91" y="332" font-size="12" text-anchor="middle" fill="#52616c">−2</text>
+    <line x1="803.64" y1="314" x2="803.64" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="803.64" y="332" font-size="12" text-anchor="middle" fill="#52616c">0</text>
+    <line x1="496" y1="314" x2="500" y2="314" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="318" font-size="12" text-anchor="end" fill="#52616c">0</text>
+    <line x1="496" y1="234" x2="500" y2="234" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="238" font-size="12" text-anchor="end" fill="#52616c">1</text>
+    <line x1="496" y1="154" x2="500" y2="154" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="158" font-size="12" text-anchor="end" fill="#52616c">2</text>
+    <line x1="496" y1="74" x2="500" y2="74" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="78" font-size="12" text-anchor="end" fill="#52616c">3</text>
+    <text x="667" y="352" text-anchor="middle">diode voltage [V]</text>
+    <text x="456" y="186" text-anchor="middle" transform="rotate(-90 456 186)">capacitance [pF]</text>
+    <line x1="803.64" y1="58" x2="803.64" y2="314" stroke="#8c969d" stroke-width="1" stroke-dasharray="4 3"/>
+    <path d="M500 260.25 L507.59 259.74 L515.18 259.21 L522.77 258.66 L530.36 258.09 L537.95 257.51 L545.55 256.9 L553.14 256.27 L560.73 255.61 L568.32 254.92 L575.91 254.21 L583.5 253.46 L591.09 252.69 L598.68 251.87 L606.27 251.02 L613.86 250.12 L621.45 249.18 L629.05 248.18 L636.64 247.13 L644.23 246.02 L651.82 244.85 L659.41 243.6 L667 242.26 L674.59 240.83 L682.18 239.3 L689.77 237.65 L697.36 235.86 L704.95 233.92 L712.55 231.8 L720.14 229.47 L727.73 226.88 L735.32 224 L742.91 220.76 L750.5 217.06 L758.09 212.8 L765.68 207.79 L773.27 201.8 L780.86 194.43 L788.45 185.03 L796.05 172.4 L803.64 154 L811.23 123.07 L818.82 66.72" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="803.64" cy="154" r="4" fill="#1b64be" stroke="#fff" stroke-width="2"/>
+    <text x="793.64" y="146" font-size="12" text-anchor="end">CJO = 2 pF</text>
+    <text x="500" y="24" font-size="14" font-weight="bold">Junction capacitance, from .AC</text>
+    <text x="500" y="44" font-size="12.5" fill="#52616c">CJO (1 − V/VJ)<tspan dx="1" dy="-5" font-size="9.5">−M</tspan></text>
+    <text x="74" y="376" font-size="12" fill="#52616c">.model DM D(IS=1e-14 N=1.05 RS=2 CJO=2p VJ=0.7 M=0.4 BV=12)</text>
+  </g>
+</svg>

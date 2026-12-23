@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="414" viewBox="0 0 720 414" role="img" aria-labelledby="title desc">
+  <title id="title">Input-referred noise of a MOSFET amplifier</title>
+  <desc id="desc">Input-referred noise density over frequency, on logarithmic scales. At low frequency the flicker noise of KF falls as one over the square root of the frequency; above the corner the thermal noise of the channel and of the drain resistor stays constant.</desc>
+  <rect width="720" height="414" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <line x1="82" y1="320" x2="682" y2="320" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="82" y1="254.5" x2="682" y2="254.5" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="82" y1="189" x2="682" y2="189" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="82" y1="123.5" x2="682" y2="123.5" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="82" y1="58" x2="682" y2="58" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="82" y1="58" x2="82" y2="320" stroke="#233848" stroke-width="1"/>
+    <line x1="82" y1="320" x2="682" y2="320" stroke="#233848" stroke-width="1"/>
+    <line x1="82" y1="320" x2="82" y2="324" stroke="#233848" stroke-width="1"/>
+    <text x="82" y="338" font-size="12" text-anchor="middle" fill="#52616c">10</text>
+    <line x1="167.71" y1="320" x2="167.71" y2="324" stroke="#233848" stroke-width="1"/>
+    <text x="167.71" y="338" font-size="12" text-anchor="middle" fill="#52616c">100</text>
+    <line x1="253.43" y1="320" x2="253.43" y2="324" stroke="#233848" stroke-width="1"/>
+    <text x="253.43" y="338" font-size="12" text-anchor="middle" fill="#52616c">1k</text>
+    <line x1="339.14" y1="320" x2="339.14" y2="324" stroke="#233848" stroke-width="1"/>
+    <text x="339.14" y="338" font-size="12" text-anchor="middle" fill="#52616c">10k</text>
+    <line x1="424.86" y1="320" x2="424.86" y2="324" stroke="#233848" stroke-width="1"/>
+    <text x="424.86" y="338" font-size="12" text-anchor="middle" fill="#52616c">100k</text>
+    <line x1="510.57" y1="320" x2="510.57" y2="324" stroke="#233848" stroke-width="1"/>
+    <text x="510.57" y="338" font-size="12" text-anchor="middle" fill="#52616c">1M</text>
+    <line x1="596.29" y1="320" x2="596.29" y2="324" stroke="#233848" stroke-width="1"/>
+    <text x="596.29" y="338" font-size="12" text-anchor="middle" fill="#52616c">10M</text>
+    <line x1="682" y1="320" x2="682" y2="324" stroke="#233848" stroke-width="1"/>
+    <text x="682" y="338" font-size="12" text-anchor="middle" fill="#52616c">100M</text>
+    <line x1="78" y1="320" x2="82" y2="320" stroke="#233848" stroke-width="1"/>
+    <text x="74" y="324" font-size="12" text-anchor="end" fill="#52616c">1</text>
+    <line x1="78" y1="254.5" x2="82" y2="254.5" stroke="#233848" stroke-width="1"/>
+    <text x="74" y="258.5" font-size="12" text-anchor="end" fill="#52616c">10</text>
+    <line x1="78" y1="189" x2="82" y2="189" stroke="#233848" stroke-width="1"/>
+    <text x="74" y="193" font-size="12" text-anchor="end" fill="#52616c">100</text>
+    <line x1="78" y1="123.5" x2="82" y2="123.5" stroke="#233848" stroke-width="1"/>
+    <text x="74" y="127.5" font-size="12" text-anchor="end" fill="#52616c">1,000</text>
+    <line x1="78" y1="58" x2="82" y2="58" stroke="#233848" stroke-width="1"/>
+    <text x="74" y="62" font-size="12" text-anchor="end" fill="#52616c">10,000</text>
+    <text x="382" y="358" text-anchor="middle">frequency [Hz]</text>
+    <text x="28" y="189" text-anchor="middle" transform="rotate(-90 28 189)">[nV/√Hz]</text>
+    <path d="M82 125.5 L90.57 128.78 L99.14 132.05 L107.71 135.33 L116.29 138.6 L124.86 141.88 L133.43 145.15 L142 148.43 L150.57 151.7 L159.14 154.98 L167.71 158.25 L176.29 161.53 L184.86 164.8 L193.43 168.08 L202 171.35 L210.57 174.63 L219.14 177.9 L227.71 181.18 L236.29 184.45 L244.86 187.73 L253.43 191 L262 194.28 L270.57 197.55 L279.14 200.83 L287.71 204.1 L296.29 207.38 L304.86 210.65 L313.43 213.93 L322 217.2 L330.57 220.48 L339.14 223.75 L347.71 227.03 L356.29 230.3 L364.86 233.58 L373.43 236.85 L382 240.13 L390.57 243.4 L399.14 246.68 L407.71 249.95 L416.29 253.23 L424.86 256.5 L433.43 259.78 L442 263.05 L450.57 266.33 L459.14 269.6 L467.71 272.88 L476.29 276.15 L484.86 279.43 L493.43 282.7 L502 285.98 L510.57 289.25 L519.14 292.53 L527.71 295.8 L536.29 299.08 L544.86 302.35 L553.43 305.63 L562 308.9 L570.57 312.18 L579.14 315.45 L587.71 318.73" fill="none" stroke="#a44919" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4"/>
+    <path d="M82 264.14 L90.57 264.14 L99.14 264.14 L107.71 264.14 L116.29 264.14 L124.86 264.14 L133.43 264.14 L142 264.14 L150.57 264.14 L159.14 264.14 L167.71 264.14 L176.29 264.14 L184.86 264.14 L193.43 264.14 L202 264.14 L210.57 264.14 L219.14 264.14 L227.71 264.14 L236.29 264.14 L244.86 264.14 L253.43 264.14 L262 264.14 L270.57 264.14 L279.14 264.14 L287.71 264.14 L296.29 264.14 L304.86 264.14 L313.43 264.14 L322 264.14 L330.57 264.14 L339.14 264.14 L347.71 264.14 L356.29 264.14 L364.86 264.14 L373.43 264.14 L382 264.14 L390.57 264.14 L399.14 264.14 L407.71 264.14 L416.29 264.14 L424.86 264.14 L433.43 264.14 L442 264.14 L450.57 264.14 L459.14 264.14 L467.71 264.14 L476.29 264.14 L484.86 264.14 L493.43 264.14 L502 264.14 L510.57 264.14 L519.14 264.14 L527.71 264.14 L536.29 264.14 L544.86 264.14 L553.43 264.14 L562 264.14 L570.57 264.14 L579.14 264.14 L587.71 264.14 L596.29 264.14 L604.86 264.14 L613.43 264.14 L622 264.14 L630.57 264.14 L639.14 264.14 L647.71 264.14 L656.29 264.14 L664.86 264.14 L673.43 264.14 L682 264.14" fill="none" stroke="#00856f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4"/>
+    <path d="M82 125.5 L90.57 128.77 L99.14 132.05 L107.71 135.32 L116.29 138.6 L124.86 141.87 L133.43 145.15 L142 148.42 L150.57 151.7 L159.14 154.97 L167.71 158.24 L176.29 161.52 L184.86 164.79 L193.43 168.06 L202 171.33 L210.57 174.6 L219.14 177.87 L227.71 181.13 L236.29 184.4 L244.86 187.66 L253.43 190.92 L262 194.17 L270.57 197.42 L279.14 200.66 L287.71 203.89 L296.29 207.12 L304.86 210.32 L313.43 213.52 L322 216.69 L330.57 219.83 L339.14 222.94 L347.71 226.02 L356.29 229.04 L364.86 232.01 L373.43 234.9 L382 237.71 L390.57 240.43 L399.14 243.02 L407.71 245.49 L416.29 247.8 L424.86 249.96 L433.43 251.93 L442 253.73 L450.57 255.33 L459.14 256.75 L467.71 257.99 L476.29 259.06 L484.86 259.97 L493.43 260.73 L502 261.37 L510.57 261.9 L519.14 262.33 L527.71 262.69 L536.29 262.97 L544.86 263.21 L553.43 263.39 L562 263.54 L570.57 263.67 L579.14 263.76 L587.71 263.84 L596.29 263.9 L604.86 263.95 L613.43 263.99 L622 264.02 L630.57 264.05 L639.14 264.07 L647.71 264.08 L656.29 264.1 L664.86 264.11 L673.43 264.11 L682 264.12" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="450.57" y1="98" x2="450.57" y2="320" stroke="#8c969d" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="450.57" y="90" font-size="12" text-anchor="middle">corner ≈ 200 kHz</text>
+    <text x="82" y="24" font-size="14" font-weight="bold">Common-source stage, LEVEL=1 with KF = 3e-25</text>
+    <line x1="82" y1="40" x2="108" y2="40" stroke="#1b64be" stroke-width="2" stroke-linecap="round"/>
+    <text x="114" y="44" font-size="12">total</text>
+    <line x1="171" y1="40" x2="197" y2="40" stroke="#a44919" stroke-width="2" stroke-dasharray="6 4" stroke-linecap="round"/>
+    <text x="203" y="44" font-size="12">flicker (1/f)</text>
+    <line x1="312.8" y1="40" x2="338.8" y2="40" stroke="#00856f" stroke-width="2" stroke-dasharray="6 4" stroke-linecap="round"/>
+    <text x="344.8" y="44" font-size="12">thermal, KF = 0</text>
+    <text x="82" y="378" font-size="12.5" fill="#52616c">The stage of examples/mos_amplifier.sp without its load capacitor.</text>
+    <text x="82" y="398" font-size="12.5" fill="#52616c">The flicker curve is the difference of two runs, with KF and without it.</text>
+  </g>
+</svg>

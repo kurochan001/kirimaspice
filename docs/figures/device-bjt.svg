@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="408" viewBox="0 0 860 408" role="img" aria-labelledby="title desc">
+  <title id="title">Bipolar transistor: Gummel plot and output curves</title>
+  <desc id="desc">Left: collector and base current over the base voltage on a logarithmic scale. Between them lies the current gain: it is small at low current, where ISE rules the base current, near 100 in the middle and falls at high current. Right: collector current over the collector voltage for five base currents. The slope is the Early effect of VAF.</desc>
+  <rect width="860" height="408" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <line x1="74" y1="330" x2="408" y2="330" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="284.67" x2="408" y2="284.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="239.33" x2="408" y2="239.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="194" x2="408" y2="194" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="148.67" x2="408" y2="148.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="103.33" x2="408" y2="103.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="58" x2="408" y2="58" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="74" y1="58" x2="74" y2="330" stroke="#233848" stroke-width="1"/>
+    <line x1="74" y1="330" x2="408" y2="330" stroke="#233848" stroke-width="1"/>
+    <line x1="74" y1="330" x2="74" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="74" y="348" font-size="12" text-anchor="middle" fill="#52616c">0.3</text>
+    <line x1="121.71" y1="330" x2="121.71" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="121.71" y="348" font-size="12" text-anchor="middle" fill="#52616c">0.4</text>
+    <line x1="169.43" y1="330" x2="169.43" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="169.43" y="348" font-size="12" text-anchor="middle" fill="#52616c">0.5</text>
+    <line x1="217.14" y1="330" x2="217.14" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="217.14" y="348" font-size="12" text-anchor="middle" fill="#52616c">0.6</text>
+    <line x1="264.86" y1="330" x2="264.86" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="264.86" y="348" font-size="12" text-anchor="middle" fill="#52616c">0.7</text>
+    <line x1="312.57" y1="330" x2="312.57" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="312.57" y="348" font-size="12" text-anchor="middle" fill="#52616c">0.8</text>
+    <line x1="360.29" y1="330" x2="360.29" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="360.29" y="348" font-size="12" text-anchor="middle" fill="#52616c">0.9</text>
+    <line x1="408" y1="330" x2="408" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="408" y="348" font-size="12" text-anchor="middle" fill="#52616c">1.0</text>
+    <line x1="70" y1="330" x2="74" y2="330" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="334" font-size="12" text-anchor="end" fill="#52616c">10⁻¹²</text>
+    <line x1="70" y1="284.67" x2="74" y2="284.67" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="288.67" font-size="12" text-anchor="end" fill="#52616c">10⁻¹⁰</text>
+    <line x1="70" y1="239.33" x2="74" y2="239.33" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="243.33" font-size="12" text-anchor="end" fill="#52616c">10⁻⁸</text>
+    <line x1="70" y1="194" x2="74" y2="194" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="198" font-size="12" text-anchor="end" fill="#52616c">10⁻⁶</text>
+    <line x1="70" y1="148.67" x2="74" y2="148.67" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="152.67" font-size="12" text-anchor="end" fill="#52616c">10⁻⁴</text>
+    <line x1="70" y1="103.33" x2="74" y2="103.33" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="107.33" font-size="12" text-anchor="end" fill="#52616c">10⁻²</text>
+    <line x1="70" y1="58" x2="74" y2="58" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="62" font-size="12" text-anchor="end" fill="#52616c">1</text>
+    <text x="241" y="368" text-anchor="middle">V(b) [V]</text>
+    <text x="22" y="194" text-anchor="middle" transform="rotate(-90 22 194)">current [A]</text>
+    <path d="M74 283.17 L78.77 279.47 L83.54 275.74 L88.31 271.98 L93.09 268.21 L97.86 264.43 L102.63 260.64 L107.4 256.84 L112.17 253.05 L116.94 249.25 L121.71 245.45 L126.49 241.64 L131.26 237.84 L136.03 234.04 L140.8 230.24 L145.57 226.43 L150.34 222.63 L155.11 218.82 L159.89 215.02 L164.66 211.22 L169.43 207.41 L174.2 203.61 L178.97 199.8 L183.74 196 L188.51 192.2 L193.29 188.39 L198.06 184.59 L202.83 180.79 L207.6 176.99 L212.37 173.18 L217.14 169.38 L221.91 165.58 L226.69 161.79 L231.46 157.99 L236.23 154.21 L241 150.42 L245.77 146.65 L250.54 142.9 L255.31 139.17 L260.09 135.47 L264.86 131.81 L269.63 128.21 L274.4 124.7 L279.17 121.3 L283.94 118.04 L288.71 114.94 L293.49 112.04 L298.26 109.35 L303.03 106.88 L307.8 104.63 L312.57 102.61 L317.34 100.78 L322.11 99.15 L326.89 97.68 L331.66 96.37 L336.43 95.19 L341.2 94.12 L345.97 93.16 L350.74 92.29 L355.51 91.49 L360.29 90.76 L365.06 90.09 L369.83 89.48 L374.6 88.9 L379.37 88.37 L384.14 87.88 L388.91 87.42 L393.69 86.98 L398.46 86.57 L403.23 86.19 L408 85.82" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M74 295.7 L78.77 293.64 L83.54 291.59 L88.31 289.53 L93.09 287.47 L97.86 285.39 L102.63 283.29 L107.4 281.17 L112.17 279.01 L116.94 276.81 L121.71 274.57 L126.49 272.28 L131.26 269.92 L136.03 267.5 L140.8 265 L145.57 262.42 L150.34 259.76 L155.11 257.01 L159.89 254.16 L164.66 251.23 L169.43 248.2 L174.2 245.09 L178.97 241.9 L183.74 238.63 L188.51 235.29 L193.29 231.88 L198.06 228.42 L202.83 224.9 L207.6 221.34 L212.37 217.75 L217.14 214.12 L221.91 210.46 L226.69 206.78 L231.46 203.08 L236.23 199.37 L241 195.64 L245.77 191.91 L250.54 188.17 L255.31 184.44 L260.09 180.71 L264.86 177 L269.63 173.31 L274.4 169.66 L279.17 166.06 L283.94 162.53 L288.71 159.09 L293.49 155.76 L298.26 152.57 L303.03 149.53 L307.8 146.66 L312.57 143.98 L317.34 141.48 L322.11 139.18 L326.89 137.06 L331.66 135.1 L336.43 133.31 L341.2 131.67 L345.97 130.16 L350.74 128.76 L355.51 127.48 L360.29 126.28 L365.06 125.18 L369.83 124.15 L374.6 123.19 L379.37 122.29 L384.14 121.44 L388.91 120.65 L393.69 119.9 L398.46 119.19 L403.23 118.51 L408 117.88" fill="none" stroke="#a44919" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="74" y="24" font-size="14" font-weight="bold">Gummel plot at V(c) = 2 V</text>
+    <line x1="74" y1="40" x2="100" y2="40" stroke="#1b64be" stroke-width="2" stroke-linecap="round"/>
+    <text x="106" y="44" font-size="12">collector</text>
+    <line x1="199.4" y1="40" x2="225.4" y2="40" stroke="#a44919" stroke-width="2" stroke-linecap="round"/>
+    <text x="231.4" y="44" font-size="12">base</text>
+    <line x1="140.8" y1="230.24" x2="140.8" y2="265" stroke="#8c969d" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="148.8" y="246.24" font-size="12">× 34</text>
+    <line x1="274.4" y1="124.7" x2="274.4" y2="169.66" stroke="#8c969d" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="282.4" y="140.7" font-size="12">× 96</text>
+    <line x1="398.46" y1="86.57" x2="398.46" y2="119.19" stroke="#8c969d" stroke-width="1" stroke-dasharray="3 3"/>
+    <text x="390.46" y="107.88" font-size="12" text-anchor="end">× 27</text>
+    <line x1="500" y1="330" x2="800" y2="330" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="275.6" x2="800" y2="275.6" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="221.2" x2="800" y2="221.2" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="166.8" x2="800" y2="166.8" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="112.4" x2="800" y2="112.4" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="58" x2="800" y2="58" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="58" x2="500" y2="330" stroke="#233848" stroke-width="1"/>
+    <line x1="500" y1="330" x2="800" y2="330" stroke="#233848" stroke-width="1"/>
+    <line x1="500" y1="330" x2="500" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="500" y="348" font-size="12" text-anchor="middle" fill="#52616c">0</text>
+    <line x1="560" y1="330" x2="560" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="560" y="348" font-size="12" text-anchor="middle" fill="#52616c">1</text>
+    <line x1="620" y1="330" x2="620" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="620" y="348" font-size="12" text-anchor="middle" fill="#52616c">2</text>
+    <line x1="680" y1="330" x2="680" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="680" y="348" font-size="12" text-anchor="middle" fill="#52616c">3</text>
+    <line x1="740" y1="330" x2="740" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="740" y="348" font-size="12" text-anchor="middle" fill="#52616c">4</text>
+    <line x1="800" y1="330" x2="800" y2="334" stroke="#233848" stroke-width="1"/>
+    <text x="800" y="348" font-size="12" text-anchor="middle" fill="#52616c">5</text>
+    <line x1="496" y1="330" x2="500" y2="330" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="334" font-size="12" text-anchor="end" fill="#52616c">0</text>
+    <line x1="496" y1="275.6" x2="500" y2="275.6" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="279.6" font-size="12" text-anchor="end" fill="#52616c">1</text>
+    <line x1="496" y1="221.2" x2="500" y2="221.2" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="225.2" font-size="12" text-anchor="end" fill="#52616c">2</text>
+    <line x1="496" y1="166.8" x2="500" y2="166.8" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="170.8" font-size="12" text-anchor="end" fill="#52616c">3</text>
+    <line x1="496" y1="112.4" x2="500" y2="112.4" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="116.4" font-size="12" text-anchor="end" fill="#52616c">4</text>
+    <line x1="496" y1="58" x2="500" y2="58" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="62" font-size="12" text-anchor="end" fill="#52616c">5</text>
+    <text x="650" y="368" text-anchor="middle">V(c) [V]</text>
+    <text x="460" y="194" text-anchor="middle" transform="rotate(-90 460 194)">collector current [mA]</text>
+    <path d="M500 330.54 L503 327.58 L506 314.41 L509 292.16 L512 281.6 L515 279.44 L518 279.06 L521 278.96 L524 278.9 L527 278.85 L530 278.8 L533 278.75 L536 278.7 L539 278.64 L542 278.59 L545 278.54 L548 278.49 L551 278.44 L554 278.39 L557 278.34 L560 278.28 L563 278.23 L566 278.18 L569 278.13 L572 278.08 L575 278.03 L578 277.98 L581 277.92 L584 277.87 L587 277.82 L590 277.77 L593 277.72 L596 277.67 L599 277.62 L602 277.56 L605 277.51 L608 277.46 L611 277.41 L614 277.36 L617 277.31 L620 277.26 L623 277.2 L626 277.15 L629 277.1 L632 277.05 L635 277 L638 276.95 L641 276.9 L644 276.84 L647 276.79 L650 276.74 L653 276.69 L656 276.64 L659 276.59 L662 276.54 L665 276.48 L668 276.43 L671 276.38 L674 276.33 L677 276.28 L680 276.23 L683 276.18 L686 276.12 L689 276.07 L692 276.02 L695 275.97 L698 275.92 L701 275.87 L704 275.82 L707 275.76 L710 275.71 L713 275.66 L716 275.61 L719 275.56 L722 275.51 L725 275.46 L728 275.4 L731 275.35 L734 275.3 L737 275.25 L740 275.2 L743 275.15 L746 275.1 L749 275.04 L752 274.99 L755 274.94 L758 274.89 L761 274.84 L764 274.79 L767 274.74 L770 274.68 L773 274.63 L776 274.58 L779 274.53 L782 274.48 L785 274.43 L788 274.38 L791 274.32 L794 274.27 L797 274.22 L800 274.17" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="806" y="278.17" font-size="12">10 µA</text>
+    <path d="M500 331.07 L503 325.25 L506 300.44 L509 259.01 L512 237.53 L515 232.8 L518 231.98 L521 231.77 L524 231.66 L527 231.56 L530 231.46 L533 231.36 L536 231.26 L539 231.16 L542 231.06 L545 230.96 L548 230.86 L551 230.77 L554 230.67 L557 230.57 L560 230.47 L563 230.37 L566 230.27 L569 230.17 L572 230.07 L575 229.97 L578 229.87 L581 229.78 L584 229.68 L587 229.58 L590 229.48 L593 229.38 L596 229.28 L599 229.18 L602 229.08 L605 228.98 L608 228.88 L611 228.79 L614 228.69 L617 228.59 L620 228.49 L623 228.39 L626 228.29 L629 228.19 L632 228.09 L635 227.99 L638 227.89 L641 227.8 L644 227.7 L647 227.6 L650 227.5 L653 227.4 L656 227.3 L659 227.2 L662 227.1 L665 227 L668 226.9 L671 226.81 L674 226.71 L677 226.61 L680 226.51 L683 226.41 L686 226.31 L689 226.21 L692 226.11 L695 226.01 L698 225.91 L701 225.82 L704 225.72 L707 225.62 L710 225.52 L713 225.42 L716 225.32 L719 225.22 L722 225.12 L725 225.02 L728 224.92 L731 224.83 L734 224.73 L737 224.63 L740 224.53 L743 224.43 L746 224.33 L749 224.23 L752 224.13 L755 224.03 L758 223.93 L761 223.84 L764 223.74 L767 223.64 L770 223.54 L773 223.44 L776 223.34 L779 223.24 L782 223.14 L785 223.04 L788 222.94 L791 222.85 L794 222.75 L797 222.65 L800 222.55" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="806" y="226.55" font-size="12">20 µA</text>
+    <path d="M500 331.61 L503 322.98 L506 287.8 L509 229.7 L512 197.18 L515 189.5 L518 188.15 L521 187.83 L524 187.66 L527 187.51 L530 187.37 L533 187.23 L536 187.08 L539 186.94 L542 186.8 L545 186.65 L548 186.51 L551 186.37 L554 186.22 L557 186.08 L560 185.94 L563 185.79 L566 185.65 L569 185.51 L572 185.36 L575 185.22 L578 185.08 L581 184.93 L584 184.79 L587 184.65 L590 184.5 L593 184.36 L596 184.22 L599 184.07 L602 183.93 L605 183.79 L608 183.64 L611 183.5 L614 183.36 L617 183.21 L620 183.07 L623 182.93 L626 182.78 L629 182.64 L632 182.5 L635 182.35 L638 182.21 L641 182.07 L644 181.92 L647 181.78 L650 181.64 L653 181.49 L656 181.35 L659 181.21 L662 181.06 L665 180.92 L668 180.78 L671 180.63 L674 180.49 L677 180.35 L680 180.2 L683 180.06 L686 179.92 L689 179.77 L692 179.63 L695 179.49 L698 179.34 L701 179.2 L704 179.06 L707 178.91 L710 178.77 L713 178.63 L716 178.48 L719 178.34 L722 178.2 L725 178.05 L728 177.91 L731 177.77 L734 177.62 L737 177.48 L740 177.34 L743 177.19 L746 177.05 L749 176.91 L752 176.76 L755 176.62 L758 176.48 L761 176.33 L764 176.19 L767 176.05 L770 175.9 L773 175.76 L776 175.62 L779 175.47 L782 175.33 L785 175.19 L788 175.04 L791 174.9 L794 174.76 L797 174.61 L800 174.47" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="806" y="178.47" font-size="12">30 µA</text>
+    <path d="M500 332.14 L503 320.79 L506 276.25 L509 203.54 L512 160 L515 148.96 L518 147 L521 146.55 L524 146.33 L527 146.14 L530 145.95 L533 145.77 L536 145.58 L539 145.4 L542 145.21 L545 145.03 L548 144.84 L551 144.66 L554 144.47 L557 144.29 L560 144.1 L563 143.92 L566 143.73 L569 143.55 L572 143.36 L575 143.18 L578 142.99 L581 142.81 L584 142.62 L587 142.44 L590 142.25 L593 142.07 L596 141.88 L599 141.7 L602 141.51 L605 141.33 L608 141.14 L611 140.96 L614 140.77 L617 140.59 L620 140.4 L623 140.22 L626 140.03 L629 139.85 L632 139.66 L635 139.48 L638 139.29 L641 139.11 L644 138.92 L647 138.74 L650 138.55 L653 138.37 L656 138.18 L659 138 L662 137.81 L665 137.63 L668 137.44 L671 137.26 L674 137.07 L677 136.89 L680 136.7 L683 136.52 L686 136.33 L689 136.15 L692 135.96 L695 135.78 L698 135.59 L701 135.41 L704 135.22 L707 135.04 L710 134.85 L713 134.67 L716 134.48 L719 134.3 L722 134.11 L725 133.93 L728 133.74 L731 133.56 L734 133.37 L737 133.19 L740 133 L743 132.82 L746 132.63 L749 132.45 L752 132.26 L755 132.08 L758 131.89 L761 131.71 L764 131.52 L767 131.34 L770 131.15 L773 130.97 L776 130.78 L779 130.6 L782 130.41 L785 130.23 L788 130.04 L791 129.86 L794 129.67 L797 129.49 L800 129.3" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="806" y="133.3" font-size="12">40 µA</text>
+    <path d="M500 332.67 L503 318.66 L506 265.63 L509 179.96 L512 125.55 L515 110.76 L518 108.1 L521 107.51 L524 107.24 L527 107 L530 106.78 L533 106.55 L536 106.33 L539 106.1 L542 105.88 L545 105.66 L548 105.43 L551 105.21 L554 104.98 L557 104.76 L560 104.53 L563 104.31 L566 104.09 L569 103.86 L572 103.64 L575 103.41 L578 103.19 L581 102.96 L584 102.74 L587 102.52 L590 102.29 L593 102.07 L596 101.84 L599 101.62 L602 101.39 L605 101.17 L608 100.94 L611 100.72 L614 100.5 L617 100.27 L620 100.05 L623 99.82 L626 99.6 L629 99.37 L632 99.15 L635 98.93 L638 98.7 L641 98.48 L644 98.25 L647 98.03 L650 97.8 L653 97.58 L656 97.35 L659 97.13 L662 96.91 L665 96.68 L668 96.46 L671 96.23 L674 96.01 L677 95.78 L680 95.56 L683 95.34 L686 95.11 L689 94.89 L692 94.66 L695 94.44 L698 94.21 L701 93.99 L704 93.76 L707 93.54 L710 93.32 L713 93.09 L716 92.87 L719 92.64 L722 92.42 L725 92.19 L728 91.97 L731 91.75 L734 91.52 L737 91.3 L740 91.07 L743 90.85 L746 90.62 L749 90.4 L752 90.17 L755 89.95 L758 89.73 L761 89.5 L764 89.28 L767 89.05 L770 88.83 L773 88.6 L776 88.38 L779 88.16 L782 87.93 L785 87.71 L788 87.48 L791 87.26 L794 87.03 L797 86.81 L800 86.58" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="806" y="90.58" font-size="12">50 µA</text>
+    <text x="500" y="24" font-size="14" font-weight="bold">Output curves</text>
+    <text x="500" y="44" font-size="12.5" fill="#52616c">one curve per base current</text>
+    <text x="74" y="392" font-size="12" fill="#52616c">.model QN NPN(IS=1e-15 BF=100 VAF=50 IKF=20m ISE=1e-13 NE=2 RB=50 RC=5 RE=0.5)</text>
+  </g>
+</svg>

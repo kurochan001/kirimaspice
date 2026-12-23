@@ -275,6 +275,7 @@ Japanese version, `<name>.ja.svg`, where the Japanese document needs one.
 | Script | Draws | Needs |
 | --- | --- | --- |
 | `tools/guide_figures.py` | the figures of the README, the manuals and the examples, in both languages | `build/kirimaspice` for the waveforms |
+| `tools/device_figures.py` | the figures of [DEVICE_MODELS](DEVICE_MODELS.md) | `build/kirimaspice` |
 | `tools/solver_figures.py` | the figures of [SOLVER_ALGORITHMS](SOLVER_ALGORITHMS.md), except the circuit | `build/kirimaspice` and `build/tests/solver_guide_runs` |
 | `tools/progress_figure.py <date>` | the checklist of the README, from `TODO.md` and `TODO.ja.md` | — |
 

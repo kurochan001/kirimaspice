@@ -1,0 +1,763 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 The kirimaspice Authors
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+"""Draws the figures of docs/DEVICE_MODELS.md.
+
+  tools/device_figures.py                 # write docs/figures/device-*.svg and .ja.svg
+  tools/device_figures.py --skip-runs     # only the diagram of the symbols
+  tools/device_figures.py --out <dir>     # write somewhere else
+
+  diagram          device-symbols: the terminals in the order of the netlist line
+  from runs        device-diode, device-bjt, device-mos-levels, device-mos-capacitance,
+                   device-bsim4-effects, device-mos-temperature, device-mos-noise,
+                   device-jfet-mesfet, device-switching
+
+Every curve is a run of the program (--kirimaspice, build/kirimaspice by
+default) on a netlist written here, with the model cards below. The numbers
+that the document quotes from the same runs are printed on standard output.
+Only the Python standard library is needed. The drawing helpers and the
+colours are those of tools/solver_figures.py.
+"""
+
+import argparse
+import math
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from kirimaspice_pyapi import parse_ascii_raw  # noqa: E402
+from solver_figures import (ACCENT, AXIS, C_BE, C_GEAR, C_REF, C_TRAP, C_TRB, GRID, MUTED, ROOT, RULE,  # noqa: E402
+                            Plot, Svg, arrow, marker, minus)
+
+SUP = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+MONO = "ui-monospace, Menlo, Consolas, monospace"
+
+# ---------------------------------------------------------------------- the model cards of the document
+
+DIODE = "D(IS=1e-14 N=1.05 RS=2 CJO=2p VJ=0.7 M=0.4 BV=12)"
+BJT = "NPN(IS=1e-15 BF=100 VAF=50 IKF=20m ISE=1e-13 NE=2 RB=50 RC=5 RE=0.5)"
+# One oxide (4 nm), one low-field mobility (350 cm2/Vs) and one threshold (0.45 V) in three levels
+MOS1 = "NMOS(LEVEL=1 VTO=0.45 KP=302u LAMBDA=0.08 GAMMA=0.5 PHI=0.85 TOX=4n)"
+MOS3 = ("NMOS(LEVEL=3 VTO=0.45 UO=350 TOX=4n NSUB=2e17 GAMMA=0.5 VMAX=1e5 THETA=0.15 ETA=0.003 KAPPA=0.3 "
+        "XJ=0.05u NFS=2e11)")
+MOS4 = "NMOS(LEVEL=54 VERSION=4.8.3 VTH0=0.45 U0=0.035 TOXE=4n NDEP=2e17 VSAT=1e5 LPE0=0 DVT0=1 ETA0=0.02)"
+SHORT4 = "NMOS(LEVEL=54 VERSION=4.8.3 VTH0=0.4 K1=0.35 K2=0 LPE0=0 U0=0.03 TOXE=2n NDEP=1e18 VSAT=1e5{extra})"
+NJF = "NJF(VTO=-2 BETA=1m LAMBDA=0.02)"
+NMF = "NMF(VTO=-2 BETA=1m LAMBDA=0.02 ALPHA=2 B=0.3)"
+
+
+# ---------------------------------------------------------------------- runs
+
+
+class Program:
+    def __init__(self, binary):
+        self.binary = Path(binary).resolve()
+        self.done = {}
+
+    def run(self, netlist):
+        """The first plot of a netlist's raw file (or nothing) and its standard output; one run for both languages."""
+        if netlist not in self.done:
+            self.done[netlist] = self._run(netlist)
+        return self.done[netlist]
+
+    def _run(self, netlist):
+        with tempfile.TemporaryDirectory() as tmp:
+            deck, raw = Path(tmp) / "deck.sp", Path(tmp) / "deck.raw"
+            deck.write_text(netlist, encoding="utf-8")
+            done = subprocess.run([str(self.binary), str(deck), "--raw-out", str(raw)], capture_output=True,
+                                  text=True, cwd=tmp)
+            unused = [line for line in done.stderr.splitlines() if ": warning:" in line or ": error:" in line]
+            if done.returncode != 0 or unused:
+                raise RuntimeError(f"exit code {done.returncode}\n" + "\n".join(unused) + "\n" + netlist)
+            return (parse_ascii_raw(raw) if raw.exists() else []), done.stdout
+
+    def plots(self, netlist):
+        """Every plot of a netlist's raw file, by its Plotname, and the standard output."""
+        if ("plots", netlist) not in self.done:
+            self.done["plots", netlist] = self._plots(netlist)
+        return self.done["plots", netlist]
+
+    def _plots(self, netlist):
+        with tempfile.TemporaryDirectory() as tmp:
+            deck, raw, part = Path(tmp) / "deck.sp", Path(tmp) / "deck.raw", Path(tmp) / "part.raw"
+            deck.write_text(netlist, encoding="utf-8")
+            done = subprocess.run([str(self.binary), str(deck), "--raw-out", str(raw)], capture_output=True,
+                                  text=True, cwd=tmp)
+            if done.returncode != 0:
+                raise RuntimeError(f"exit code {done.returncode}\n{done.stderr}\n{netlist}")
+            found = {}
+            for text in ("Title:" + rest for rest in raw.read_text().split("Title:")[1:]) if raw.exists() else ():
+                part.write_text(text)
+                found[text.split("Plotname:", 1)[1].splitlines()[0].strip()] = parse_ascii_raw(part)
+            return found, done.stdout
+
+    @staticmethod
+    def numbers(text, heading):
+        """The rows of numbers of the first table printed under a heading."""
+        rows = []
+        for line in text.split(f"=== {heading} ===", 1)[1].splitlines():
+            try:
+                row = [float(field) for field in line.split()]
+            except ValueError:
+                row = []
+            if row:
+                rows.append(row)
+            elif rows:
+                break
+        return rows
+
+    def sweep(self, body, x, y, sign=-1.0):
+        """[(x, sign * y)] of a DC sweep or a transient; a supply's current is -1 times what it delivers."""
+        rows, _ = self.run(f"device\n{body}\n.end\n")
+        return [(row[x.lower()], sign * row[y.lower()]) for row in rows]
+
+    def table(self, body, heading):
+        """The rows of numbers of the table printed under a heading."""
+        _, text = self.run(f"device\n{body}\n.end\n")
+        return self.numbers(text, heading)
+
+
+def power(k):
+    return "1" if k == 0 else "10" + str(k).translate(SUP)
+
+
+def decades(first, last, step=1):
+    return [(10.0 ** k, power(k)) for k in range(first, last + 1, step)]
+
+
+def at(curve, x):
+    return min(curve, key=lambda p: abs(p[0] - x))[1]
+
+
+def save(svg, out, name, ja):
+    svg.save(out / (f"{name}.ja.svg" if ja else f"{name}.svg"))
+
+
+def label(p, x, y, text, dx=0, dy=0, anchor="start", size=12, fill=None):
+    p.s.text(p.X(x) + dx, p.Y(y) + dy, text, size=size, anchor=anchor, fill=fill)
+
+
+# ---------------------------------------------------------------------- the diagram of the symbols
+
+
+def pin(s, x, y, number):
+    s.add(f'<circle cx="{x}" cy="{y}" r="8.5" fill="#fff" stroke="{C_BE}" stroke-width="1.5"/>')
+    s.text(x, y + 4, str(number), size=11.5, anchor="middle", weight="bold", fill=C_BE)
+
+
+def current(s, x, y1, y2):
+    arrow(s, [(x, y1), (x, y2)], color=ACCENT, name="current", width=2)
+
+
+def symbols(out, ja, _program=None, _facts=None):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(880, 640, t("Symbols, terminals and positive currents", "図記号、端子の順番、電流の正の向き"),
+            t("Fifteen elements. The numbered circles are the terminals in the order of the netlist line. The green arrow "
+              "is the direction in which the current I(name) counts as positive: from the first node to the second for "
+              "R, C, L, I and D, into the plus terminal for V and E, into the collector of Q, into the drain of M, J and "
+              "Z, into the anode of S, into MT2 of Y and into the first terminal of T.",
+              "15 種類の素子。番号の付いた丸は、ネットリストの行に書く順の端子。緑の矢印は電流 I(名前) を正と数える向き："
+              "R、C、L、I、D は 1 番目のノードから 2 番目へ、V と E は + 端子へ流れ込む向き、Q はコレクタへ、M、J、Z は"
+              "ドレインへ、S はアノードへ、Y は MT2 へ、T は 1 番目の端子へ流れ込む向き。"))
+    marker(s, "current", ACCENT)
+    marker(s, "ink", AXIS)
+    w = dict(width=2)
+
+    def two(cx, y):
+        """The wires of a two-terminal symbol; the body lies between y + 40 and y + 84."""
+        s.line(cx, y + 17, cx, y + 40, **w)
+        s.line(cx, y + 84, cx, y + 107, **w)
+        pin(s, cx, y + 8, 1)
+        pin(s, cx, y + 116, 2)
+        current(s, cx - 34, y + 38, y + 86)
+
+    def resistor(cx, y):
+        two(cx, y)
+        s.rect(cx - 8, y + 40, 16, 44, fill="#fff", stroke=AXIS, width=2, rx=2)
+
+    def capacitor(cx, y):
+        two(cx, y)
+        s.line(cx, y + 40, cx, y + 57, **w)
+        s.line(cx, y + 67, cx, y + 84, **w)
+        s.line(cx - 16, y + 57, cx + 16, y + 57, width=3)
+        s.line(cx - 16, y + 67, cx + 16, y + 67, width=3)
+
+    def inductor(cx, y):
+        two(cx, y)
+        arcs = "".join(f" a5.5 5.5 0 0 1 0 11" for _ in range(4))
+        s.add(f'<path d="M{cx} {y + 40}{arcs}" fill="none" stroke="{AXIS}" stroke-width="2"/>')
+
+    def source(cx, y, kind):
+        two(cx, y)
+        if kind == "E":
+            s.path([(cx, y + 38), (cx + 24, y + 62), (cx, y + 86), (cx - 24, y + 62)], AXIS, fill="#fff", close=True)
+        else:
+            s.add(f'<circle cx="{cx}" cy="{y + 62}" r="22" fill="#fff" stroke="{AXIS}" stroke-width="2"/>')
+        if kind == "I":
+            arrow(s, [(cx, y + 48), (cx, y + 73)], name="ink", width=2)
+        else:
+            s.text(cx, y + 58, "+", size=15, anchor="middle")
+            s.text(cx, y + 77, "−", size=15, anchor="middle")
+        if kind == "E":
+            for k, (sign, dy) in enumerate((("+", 40), ("−", 84))):
+                s.line(cx + 42, y + dy, cx + 54, y + dy, **w)
+                pin(s, cx + 63, y + dy, 3 + k)
+                s.text(cx + 37, y + dy + 4, sign, size=13, anchor="middle")
+
+    def diode(cx, y, gate=False):
+        two(cx, y)
+        s.path([(cx - 15, y + 46), (cx + 15, y + 46), (cx, y + 74)], AXIS, fill="#fff", close=True)
+        s.line(cx, y + 40, cx, y + 46, **w)
+        s.line(cx - 15, y + 74, cx + 15, y + 74, width=2.5)
+        s.line(cx, y + 74, cx, y + 84, **w)
+        if gate:
+            s.path([(cx + 5, y + 74), (cx + 18, y + 90), (cx + 38, y + 90)], AXIS)
+            pin(s, cx + 47, y + 90, 3)
+
+    def triac(cx, y):
+        two(cx, y)
+        s.line(cx - 26, y + 46, cx + 26, y + 46, width=2.5)
+        s.line(cx - 26, y + 78, cx + 26, y + 78, width=2.5)
+        s.path([(cx - 24, y + 46), (cx, y + 46), (cx - 12, y + 78)], AXIS, fill="#fff", close=True)
+        s.path([(cx, y + 78), (cx + 24, y + 78), (cx + 12, y + 46)], AXIS, fill="#fff", close=True)
+        s.line(cx, y + 40, cx, y + 46, **w)
+        s.line(cx, y + 78, cx, y + 84, **w)
+        s.path([(cx + 16, y + 78), (cx + 26, y + 92), (cx + 38, y + 92)], AXIS)
+        pin(s, cx + 47, y + 92, 3)
+
+    def bipolar(cx, y, pnp):
+        s.line(cx - 12, y + 40, cx - 12, y + 84, width=3)
+        s.line(cx - 40, y + 62, cx - 12, y + 62, **w)
+        s.path([(cx - 12, y + 52), (cx + 14, y + 36), (cx + 14, y + 17)], AXIS)
+        s.path([(cx - 12, y + 72), (cx + 14, y + 88), (cx + 14, y + 107)], AXIS)
+        if pnp:
+            arrow(s, [(cx + 14, y + 88), (cx - 7, y + 75)], name="ink", width=2)
+        else:
+            arrow(s, [(cx - 12, y + 72), (cx + 10, y + 85.5)], name="ink", width=2)
+        pin(s, cx + 14, y + 8, 1)
+        pin(s, cx - 49, y + 62, 2)
+        pin(s, cx + 14, y + 116, 3)
+        current(s, cx + 36, y + 6, y + 42)
+
+    def mos(cx, y, pmos):
+        s.line(cx - 16, y + 40, cx - 16, y + 84, **w)
+        s.line(cx - 42, y + 62, cx - 16, y + 62, **w)
+        for dy in (36, 56, 76):
+            s.line(cx - 8, y + dy, cx - 8, y + dy + 12, width=3)
+        s.path([(cx - 8, y + 42), (cx + 14, y + 42), (cx + 14, y + 17)], AXIS)
+        s.path([(cx - 8, y + 82), (cx + 14, y + 82), (cx + 14, y + 107)], AXIS)
+        if pmos:
+            arrow(s, [(cx - 8, y + 62), (cx + 24, y + 62)], name="ink", width=2)
+            s.line(cx + 24, y + 62, cx + 32, y + 62, **w)
+        else:
+            arrow(s, [(cx + 32, y + 62), (cx - 4, y + 62)], name="ink", width=2)
+        pin(s, cx + 14, y + 8, 1)
+        pin(s, cx - 51, y + 62, 2)
+        pin(s, cx + 14, y + 116, 3)
+        pin(s, cx + 41, y + 62, 4)
+        current(s, cx + 36, y + 4, y + 40)
+
+    def junction_fet(cx, y):
+        s.line(cx - 8, y + 38, cx - 8, y + 86, width=3)
+        arrow(s, [(cx - 42, y + 62), (cx - 11, y + 62)], name="ink", width=2)
+        s.path([(cx - 8, y + 46), (cx + 14, y + 46), (cx + 14, y + 17)], AXIS)
+        s.path([(cx - 8, y + 78), (cx + 14, y + 78), (cx + 14, y + 107)], AXIS)
+        pin(s, cx + 14, y + 8, 1)
+        pin(s, cx - 51, y + 62, 2)
+        pin(s, cx + 14, y + 116, 3)
+        current(s, cx + 36, y + 6, y + 42)
+
+    def line_symbol(cx, y):
+        s.rect(cx - 36, y + 30, 72, 64, fill="#f3f6f8", stroke=AXIS, width=2, rx=4)
+        s.text(cx, y + 58, "Z0", size=13, anchor="middle")
+        s.text(cx, y + 76, "TD", size=13, anchor="middle")
+        for side, first in ((-1, 1), (1, 3)):
+            for k, dy in enumerate((42, 82)):
+                s.line(cx + side * 36, y + dy, cx + side * 50, y + dy, **w)
+                pin(s, cx + side * 59, y + dy, first + k)
+        arrow(s, [(cx - 68, y + 24), (cx - 42, y + 24)], color=ACCENT, name="current", width=2)
+
+    cells = [
+        (resistor, "R", t("resistor", "抵抗"), "R1 1 2 1k"),
+        (capacitor, "C", t("capacitor", "容量"), "C1 1 2 1u"),
+        (inductor, "L", t("inductor", "インダクタ"), "L1 1 2 1m"),
+        (lambda cx, y: source(cx, y, "V"), "V", t("voltage source", "電圧源"), "V1 1 2 DC 1"),
+        (lambda cx, y: source(cx, y, "I"), "I", t("current source", "電流源"), "I1 1 2 DC 1m"),
+        (lambda cx, y: source(cx, y, "E"), "E", t("controlled source", "制御電源"), "E1 1 2 3 4 10"),
+        (diode, "D", t("diode", "ダイオード"), "D1 1 2 DMOD"),
+        (lambda cx, y: bipolar(cx, y, False), "Q", "NPN", "Q1 1 2 3 QN"),
+        (lambda cx, y: bipolar(cx, y, True), "Q", "PNP", "Q2 1 2 3 QP"),
+        (junction_fet, "J, Z", "JFET, MESFET", "J1 1 2 3 JN"),
+        (lambda cx, y: mos(cx, y, False), "M", "NMOS", "M1 1 2 3 4 N W=1u"),
+        (lambda cx, y: mos(cx, y, True), "M", "PMOS", "M2 1 2 3 4 P W=1u"),
+        (lambda cx, y: diode(cx, y, True), "S", "SCR", "S1 1 2 3 RON=0.1"),
+        (triac, "Y", "TRIAC", "Y1 1 2 3 RON=0.1"),
+        (line_symbol, "T", t("line", "伝送線路"), "T1 1 2 3 4 Z0=50 …"),
+    ]
+    for k, (draw, letter, name, text) in enumerate(cells):
+        x, y = 20 + 170 * (k % 5), 16 + 194 * (k // 5)
+        s.rect(x, y, 160, 184, fill="none", stroke=GRID, width=1, rx=8)
+        draw(x + 80, y + 12)
+        s.add(f'<text x="{x + 80}" y="{y + 156}" text-anchor="middle" font-size="13">'
+              f'<tspan font-weight="bold">{letter}</tspan>  {name}</text>')
+        s.add(f'<text x="{x + 80}" y="{y + 174}" text-anchor="middle" font-size="11.5" fill="{MUTED}" '
+              f'font-family="{MONO}">{text}</text>')
+    pin(s, 32, 616, 1)
+    s.text(48, 620, t("terminals in the order of the line", "行に書く順の端子"), size=12.5)
+    arrow(s, [(330, 616), (366, 616)], color=ACCENT, name="current", width=2)
+    s.text(376, 620, t("direction in which I(name) is positive", "I(名前) を正と数える向き"), size=12.5)
+    save(s, out, "device-symbols", ja)
+
+
+# ---------------------------------------------------------------------- figures from runs
+
+COLD, ROOM, HOT = (-40, C_BE), (27, C_REF), (125, C_TRAP)
+
+
+def diode(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 392, t("Diode: current and junction capacitance", "ダイオード：電流と接合容量"),
+            t("Left: the forward current on a logarithmic scale at minus 40, 27 and 125 degrees C. It rises by a decade "
+              "every 62.5 mV at 27 degrees and bends where the series resistance takes the voltage. Right: the junction "
+              "capacitance falls with reverse voltage and rises toward the built-in voltage.",
+              "左：順方向の電流を −40、27、125 °C で対数目盛りに描いた。27 °C では 62.5 mV ごとに 1 桁増え、直列抵抗が電圧を"
+              "受け持つところで曲がる。右：接合容量は逆方向の電圧で減り、拡散電位に近づくと増える。"))
+    p = Plot(s, 74, 58, 334, 256, (0, 1.0), (1e-12, 1), ylog=True, ytitle_dx=52)
+    p.frame([(k / 5, f"{k / 5:.1f}") for k in range(6)], decades(-12, 0, 2),
+            t("diode voltage [V]", "ダイオードの電圧 [V]"), t("current [A]", "電流 [A]"))
+    for (temp, color) in (COLD, ROOM, HOT):
+        curve = program.sweep(f"V1 a 0 0\nD1 a 0 DM\n.model DM {DIODE}\n.options TEMP={temp}\n.dc V1 0.02 1.0 0.01",
+                              "v1", "i(v1)")
+        p.curve([(v, i) for v, i in curve if i > 1e-12], color)
+        if not ja:
+            facts.append(f"device-diode: {temp} C: {at(curve, 0.6):.4g} A at 0.6 V, {at(curve, 1.0):.4g} A at 1 V, "
+                         f"decade {0.1 / math.log10(at(curve, 0.5) / at(curve, 0.4)) * 1e3:.2f} mV")
+    s.text(74, 24, t("Forward current", "順方向の電流"), size=14, weight="bold")
+    s.legend(74, 44, [(f"{minus(str(c[0]))} °C", c[1], None) for c in (COLD, ROOM, HOT)], gap=26)
+    label(p, 0.04, 0.12, t("RS bends the curves up here", "上の方は RS で曲がる"), fill=MUTED)
+    volts = [-10 + 0.25 * k for k in range(43)]
+    body = "\n".join(f"V{k} a{k} 0 DC {v} AC 1\nD{k} a{k} 0 DM" for k, v in enumerate(volts))
+    prints = " ".join(f"ii(v{k})" for k in range(len(volts)))
+    row = program.table(f"{body}\n.model DM {DIODE}\n.ac lin 1 1meg 1meg\n.print ac {prints}", "AC Analysis Table")[0]
+    cap = [(v, -i / (2 * math.pi * 1e6) * 1e12) for v, i in zip(volts, row[1:])]
+    q = Plot(s, 500, 58, 334, 256, (-10, 1), (0, 3.2), ytitle_dx=44)
+    q.frame([(k, minus(str(k))) for k in range(-10, 1, 2)], [(k, str(k)) for k in range(4)],
+            t("diode voltage [V]", "ダイオードの電圧 [V]"), t("capacitance [pF]", "容量 [pF]"))
+    s.line(q.X(0), q.y, q.X(0), q.y + q.h, stroke=RULE, dash="4 3")
+    q.curve(cap, C_BE)
+    s.dot(q.X(0), q.Y(at(cap, 0)), C_BE)
+    label(q, 0, at(cap, 0), "CJO = 2 pF", dx=-10, dy=-8, anchor="end")
+    s.text(500, 24, t("Junction capacitance, from .AC", "接合容量（.AC から）"), size=14, weight="bold")
+    s.text(500, 44, 'CJO (1 − V/VJ)<tspan dx="1" dy="-5" font-size="9.5">−M</tspan>', size=12.5, fill=MUTED, raw=True)
+    s.text(74, 376, ".model DM " + DIODE, size=12, fill=MUTED)
+    save(s, out, "device-diode", ja)
+    if not ja:
+        formula = max(abs(c / (2 * (1 - v / 0.7) ** -0.4) - 1) for v, c in cap if v <= 0.35)
+        facts.append(f"device-diode: C {at(cap, -10):.4f} pF at -10 V, {at(cap, 0):.4f} pF at 0 V, "
+                     f"largest difference from the formula below FC VJ {formula:.1e}")
+
+
+def bipolar_curves(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 408, t("Bipolar transistor: Gummel plot and output curves", "バイポーラトランジスタ：ガンメルプロットと出力特性"),
+            t("Left: collector and base current over the base voltage on a logarithmic scale. Between them lies the "
+              "current gain: it is small at low current, where ISE rules the base current, near 100 in the middle and "
+              "falls at high current. Right: collector current over the collector voltage for five base currents. The "
+              "slope is the Early effect of VAF.",
+              "左：ベース電圧に対するコレクタ電流とベース電流（対数目盛り）。二つの間隔が電流増幅率で、ベース電流を ISE が決める"
+              "低電流で小さく、中ほどで 100 に近づき、高電流で下がる。右：五つのベース電流でのコレクタ電圧とコレクタ電流。傾きは "
+              "VAF のアーリー効果。"))
+    rows, _ = program.run(f"gummel\nVB b 0 0\nVC c 0 2\nQ1 c b 0 QN\n.model QN {BJT}\n.dc VB 0.3 1.0 0.01\n.end\n")
+    ic = [(r["vb"], -r["i(vc)"]) for r in rows]
+    ib = [(r["vb"], -r["i(vb)"]) for r in rows]
+    p = Plot(s, 74, 58, 334, 272, (0.3, 1.0), (1e-12, 1), ylog=True, ytitle_dx=52)
+    p.frame([(k / 10, f"{k / 10:.1f}") for k in range(3, 11)], decades(-12, 0, 2), "V(b) [V]",
+            t("current [A]", "電流 [A]"))
+    p.curve(ic, C_BE)
+    p.curve(ib, C_TRAP)
+    s.text(74, 24, t("Gummel plot at V(c) = 2 V", "ガンメルプロット（V(c) = 2 V）"), size=14, weight="bold")
+    s.legend(74, 44, [(t("collector", "コレクタ"), C_BE, None), (t("base", "ベース"), C_TRAP, None)], gap=34)
+    for v, dx in ((0.44, 8), (0.72, 8), (0.98, -8)):
+        gain = at(ic, v) / at(ib, v)
+        s.line(p.X(v), p.Y(at(ic, v)), p.X(v), p.Y(at(ib, v)), stroke=RULE, dash="3 3")
+        y = p.Y(at(ic, v)) + 16 if dx > 0 else (p.Y(at(ic, v)) + p.Y(at(ib, v))) / 2 + 5
+        s.text(p.X(v) + dx, y, f"× {gain:.0f}", size=12, anchor="start" if dx > 0 else "end")
+        if not ja:
+            facts.append(f"device-bjt: gain {gain:.1f} at V(b) = {v} V, ic = {at(ic, v):.3g} A")
+    peak = max(zip(ic, ib), key=lambda pair: pair[0][1] / pair[1][1])
+    q = Plot(s, 500, 58, 300, 272, (0, 5), (0, 5), ytitle_dx=40)
+    q.frame([(k, str(k)) for k in range(6)], [(k, str(k)) for k in range(6)], "V(c) [V]",
+            t("collector current [mA]", "コレクタ電流 [mA]"))
+    for micro in (10, 20, 30, 40, 50):
+        curve = program.sweep(f"IB 0 b {micro}u\nVC c 0 0\nQ1 c b 0 QN\n.model QN {BJT}\n.dc VC 0 5 0.05",
+                              "vc", "i(vc)")
+        q.curve([(v, i * 1e3) for v, i in curve], C_BE)
+        label(q, 5, curve[-1][1] * 1e3, f"{micro} µA", dx=6, dy=4)
+        if not ja and micro == 30:
+            slope = (at(curve, 5) - at(curve, 2)) / 3
+            facts.append(f"device-bjt: peak gain {peak[0][1] / peak[1][1]:.1f} at ic = {peak[0][1]:.3g} A; IB = 30 uA: "
+                         f"{at(curve, 2) * 1e3:.4f} mA at 2 V, {at(curve, 5) * 1e3:.4f} mA at 5 V, "
+                         f"extrapolates to {2 - at(curve, 2) / slope:.1f} V")
+    s.text(500, 24, t("Output curves", "出力特性"), size=14, weight="bold")
+    s.text(500, 44, t("one curve per base current", "ベース電流ごとに 1 本"), size=12.5, fill=MUTED)
+    s.text(74, 392, ".model QN " + BJT, size=12, fill=MUTED)
+    save(s, out, "device-bjt", ja)
+
+
+MOS_LEVELS = [("LEVEL=1", MOS1, C_BE, None), ("LEVEL=3", MOS3, C_TRAP, None), ("LEVEL=54 (BSIM4)", MOS4, C_TRB, None)]
+
+
+def mos_levels(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 420, t("One transistor in three MOSFET levels", "同じトランジスタを三つのレベルで"),
+            t("An NMOS of W = 10 µm and L = 0.25 µm with the same oxide, mobility and threshold in level 1, level 3 and "
+              "BSIM4. Left: at 1.8 V on the gate level 1 gives 2.8 times the current of the other two, since it "
+              "has no velocity saturation. Right: below the threshold level 1 has no channel current at all; level 3 "
+              "and BSIM4 fall by a decade per 71 to 75 mV.",
+              "W = 10 µm、L = 0.25 µm の NMOS を、酸化膜、移動度、しきい値をそろえてレベル 1、レベル 3、BSIM4 で描いた。"
+              "左：ゲート 1.8 V では、速度飽和のないレベル 1 の電流はほかの二つの 2.8 倍。右：しきい値より下で、レベル 1 には"
+              "チャネル電流がまったくない。レベル 3 と BSIM4 は 71〜75 mV ごとに 1 桁下がる。"))
+    p = Plot(s, 74, 78, 334, 272, (0, 1.8), (0, 13), ytitle_dx=44)
+    p.frame([(k * 0.3, f"{k * 0.3:.1f}") for k in range(7)], [(k, str(k)) for k in range(0, 13, 3)], "V(d) [V]",
+            t("drain current [mA]", "ドレイン電流 [mA]"))
+    q = Plot(s, 500, 78, 334, 272, (0, 1.8), (1e-12, 0.1), ylog=True, ytitle_dx=52)
+    q.frame([(k * 0.3, f"{k * 0.3:.1f}") for k in range(7)], decades(-12, 0, 2)[:-1] + [(0.1, power(-1))], "V(g) [V]",
+            t("drain current [A]", "ドレイン電流 [A]"))
+    for name, card, color, dash in MOS_LEVELS:
+        deck = f"VG g 0 1.8\nVD d 0 1.8\nM1 d g 0 0 N W=10u L=0.25u\n.model N {card}\n"
+        for gate in (0.9, 1.8):
+            curve = program.sweep(deck.replace("VG g 0 1.8", f"VG g 0 {gate}") + ".dc VD 0 1.8 0.02", "vd", "i(vd)")
+            p.curve([(v, i * 1e3) for v, i in curve], color, dash="6 4" if gate == 0.9 else None)
+            if not ja:
+                facts.append(f"device-mos-levels: {name} VG={gate}: {at(curve, 1.8) * 1e3:.3f} mA at VD = 1.8 V")
+        curve = program.sweep(deck + ".dc VG 0 1.8 0.01", "vg", "i(vd)")
+        q.curve(curve, color)
+        if not ja:
+            swing = 0.1 / math.log10(at(curve, 0.3) / at(curve, 0.2)) if at(curve, 0.2) > 1e-11 else math.inf
+            facts.append(f"device-mos-levels: {name} VD=1.8: {at(curve, 0.0):.3g} A at VG = 0, {at(curve, 0.3):.3g} A at "
+                         f"0.3 V, {1e3 * swing:.1f} mV per decade between 0.2 and 0.3 V")
+    s.text(74, 24, t("Output curves", "出力特性"), size=14, weight="bold")
+    s.text(500, 24, t("Transfer curves at V(d) = 1.8 V", "伝達特性（V(d) = 1.8 V）"), size=14, weight="bold")
+    s.legend(74, 44, [(name, color, dash) for name, _, color, dash in MOS_LEVELS], gap=24)
+    s.text(74, 64, t("solid: V(g) = 1.8 V, dashed: 0.9 V", "実線：V(g) = 1.8 V、破線：0.9 V"), size=12.5, fill=MUTED)
+    s.text(500, 64, t("on a logarithmic scale", "対数の目盛り"),
+           size=12.5, fill=MUTED)
+    s.text(74, 408, t("All three: W = 10 µm, L = 0.25 µm, 4 nm of oxide, 350 cm²/Vs, a long-channel threshold of 0.45 V.",
+                      "三つとも W = 10 µm、L = 0.25 µm、酸化膜 4 nm、350 cm²/Vs、長チャネルのしきい値 0.45 V。"), size=12.5, fill=MUTED)
+    save(s, out, "device-mos-levels", ja)
+
+
+def gate_capacitances(program, card, drain, volts):
+    """Cgs, Cgd and Cgb over the gate voltage: the gate's current when one terminal moves at 1 MHz."""
+    curves = []
+    for terminal in "sdb":
+        body, prints = [], []
+        for k, vg in enumerate(volts):
+            ac = {name: " AC 1" if name == terminal else "" for name in "sdb"}
+            body.append(f"VG{k} g{k} 0 {vg:.4f}\nVD{k} d{k} 0 DC {drain}{ac['d']}\nVS{k} s{k} 0 DC 0{ac['s']}\n"
+                        f"VB{k} b{k} 0 DC 0{ac['b']}\nM{k} d{k} g{k} s{k} b{k} N W=10u L=1u")
+            prints.append(f"ii(vg{k})")
+        row = program.table("\n".join(body) + f"\n.model N {card}\n.ac lin 1 1meg 1meg\n.print ac " + " ".join(prints),
+                            "AC Analysis Table")[0]
+        curves.append([(vg, i / (2 * math.pi * 1e6)) for vg, i in zip(volts, row[1:])])
+    return curves
+
+
+def mos_capacitance(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 420, t("Gate capacitances of a MOSFET", "MOSFET のゲート容量"),
+            t("Gate to source, gate to drain and gate to bulk capacitance over the gate voltage at a drain voltage of 1 V, "
+              "divided by the oxide capacitance. Left, Meyer's capacitances of levels 1 and 3: with the channel off all "
+              "of it goes to the bulk; in saturation two thirds go to the source and none to the drain; in the linear "
+              "region source and drain approach one half each. Right, BSIM4 has the same shape with smooth transitions.",
+              "ドレイン電圧 1 V で、ゲート電圧に対するゲート・ソース間、ゲート・ドレイン間、ゲート・バルク間の容量を、酸化膜容量で"
+              "割って描いた。左はレベル 1 と 3 の Meyer の容量：チャネルがないときは全部がバルクへ、飽和領域では 2/3 がソースへ"
+              "向かいドレインへはゼロ、線形領域ではソースとドレインが 1/2 ずつに近づく。右の BSIM4 は同じ形で、境目が滑らか。"))
+    volts = [-1.0 + 0.05 * k for k in range(81)]
+    cox = 3.9 * 8.8541878128e-12 / 4e-9 * 10e-6 * 1e-6
+    panels = [(74, t("LEVEL=1, Meyer", "LEVEL=1（Meyer の容量）"), MOS1),
+              (500, t("LEVEL=54, CAPMOD=2", "LEVEL=54、CAPMOD=2"),
+               MOS4[:-1] + " CGSO=0 CGDO=0 CGBO=0 CF=0)")]
+    for x, title, card in panels:
+        p = Plot(s, x, 78, 334, 272, (-1, 3), (0, 1.1), ytitle_dx=44)
+        p.frame([(k, minus(str(k))) for k in range(-1, 4)],
+                [(0, "0"), (1 / 3, "1/3"), (0.5, "1/2"), (2 / 3, "2/3"), (1, "1")], "V(g) [V]",
+                t("capacitance / (Cox W L)", "容量 /（Cox W L）"))
+        for curve, color, name in zip(gate_capacitances(program, card, 1.0, volts), (C_BE, C_TRAP, C_TRB),
+                                      ("gs", "gd", "gb")):
+            p.curve([(v, abs(c) / cox) for v, c in curve], color)
+            if not ja:
+                facts.append(f"device-mos-capacitance: {title}: C{name}/CoxWL = " + ", ".join(
+                    f"{abs(at(curve, v)) / cox:.4f} at {v} V" for v in (-1, 0, 1.0, 3)))
+        s.text(x, 24, title, size=14, weight="bold")
+    s.legend(74, 44, [(t("gate–source", "ゲート・ソース間"), C_BE, None), (t("gate–drain", "ゲート・ドレイン間"), C_TRAP, None),
+                      (t("gate–bulk", "ゲート・バルク間"), C_TRB, None)], gap=64 if ja else 24)
+    s.text(74, 64, t("V(d) = 1 V, V(s) = V(b) = 0, from .AC at 1 MHz", "V(d) = 1 V、V(s) = V(b) = 0、1 MHz の .AC から"),
+           size=12.5, fill=MUTED)
+    s.text(74, 408, t("W = 10 µm, L = 1 µm, 4 nm of oxide: Cox W L = 86.3 fF. The overlap and fringing capacitances are set to 0.",
+                      "W = 10 µm、L = 1 µm、酸化膜 4 nm：Cox W L = 86.3 fF。重なりとフリンジの容量は 0 にした。"), size=12.5, fill=MUTED)
+    save(s, out, "device-mos-capacitance", ja)
+    if not ja:
+        facts.append(f"device-mos-capacitance: Cox W L = {cox * 1e15:.3f} fF")
+
+
+def bsim4_effects(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 760, t("Four effects of BSIM4 and the parameters that set them", "BSIM4 の四つの効果と、それを決めるパラメーター"),
+            t("Drain current over the gate voltage of a transistor of L = 0.1 µm. A reverse body bias raises the threshold. "
+              "A higher drain voltage lowers it. Without a value of NGATE the gate does not deplete; with 1e20 per cubic "
+              "centimetre the current at 1.2 V is lower. With AGIDL a leakage grows as the gate goes below zero.",
+              "L = 0.1 µm のトランジスタの、ゲート電圧に対するドレイン電流。逆方向の基板電圧でしきい値が上がる。ドレイン電圧を"
+              "上げるとしきい値が下がる。NGATE がなければゲートは空乏化せず、1e20 /cm³ では 1.2 V の電流が減る。AGIDL を与えると、"
+              "ゲートが 0 より下がるにつれてリーク電流が増える。"))
+
+    def curve(extra="", vd=1.2, vb=0.0, start=0.0):
+        return program.sweep(f"VG g 0 0\nVD d 0 {vd}\nVB b 0 {vb}\nM1 d g 0 b N W=1u L=0.1u\n"
+                             f".model N {SHORT4.format(extra=extra)}\n.dc VG {start} 1.2 0.02", "vg", "i(vd)")
+
+    def panel(k, title, note, log, xmin=0.0, top=1.0):
+        x, y = 74 + 426 * (k % 2), 62 + 366 * (k // 2)
+        s.text(x, y - 38, title, size=14, weight="bold")
+        s.text(x, y - 20, note, size=12.5, fill=MUTED)
+        lim = (1e-12, 1e-2) if log else (0, top)
+        p = Plot(s, x, y, 334, 236, (xmin, 1.2), lim, ylog=log, ytitle_dx=52 if log else 44)
+        n = round((1.2 - xmin) / 0.3)
+        p.frame([(xmin + 0.3 * i, minus(f"{xmin + 0.3 * i:.1f}")) for i in range(n + 1)],
+                decades(-12, -2, 2) if log else [(v / 5, f"{v / 5:.1f}") for v in range(round(top * 5) + 1)], "V(g) [V]",
+                t("drain current [A]", "ドレイン電流 [A]") if log else t("drain current [mA]", "ドレイン電流 [mA]"))
+        return p
+
+    def threshold(points):
+        """The gate voltage at 1 uA."""
+        for (v0, i0), (v1, i1) in zip(points, points[1:]):
+            if i0 < 1e-6 <= i1:
+                return v0 + (v1 - v0) * math.log(1e-6 / i0) / math.log(i1 / i0)
+        return math.nan
+
+    p = panel(0, t("Body effect", "基板効果"), "K1, K2", True)
+    for vb, color in ((0.0, C_BE), (-0.6, C_TRAP), (-1.2, C_TRB)):
+        points = curve(vd=0.05, vb=vb)
+        p.curve(points, color)
+        facts.append(f"device-bsim4-effects: body effect VB={vb}: 1 uA at VG = {threshold(points):.4f} V")
+    s.legend(p.x + 128, p.y + p.h - 58, [("V(b) = 0 V", C_BE, None)])
+    s.legend(p.x + 128, p.y + p.h - 38, [(minus("V(b) = -0.6 V"), C_TRAP, None)])
+    s.legend(p.x + 128, p.y + p.h - 18, [(minus("V(b) = -1.2 V"), C_TRB, None)])
+
+    p = panel(1, t("Drain-induced barrier lowering", "ドレインによるしきい値の低下（DIBL）"), "ETA0, ETAB, DSUB", True)
+    for vd, color in ((0.05, C_BE), (1.2, C_TRAP)):
+        points = curve(vd=vd)
+        p.curve(points, color)
+        facts.append(f"device-bsim4-effects: DIBL VD={vd}: 1 uA at VG = {threshold(points):.4f} V")
+    s.legend(p.x + 128, p.y + p.h - 38, [("V(d) = 0.05 V", C_BE, None)])
+    s.legend(p.x + 128, p.y + p.h - 18, [("V(d) = 1.2 V", C_TRAP, None)])
+
+    p = panel(2, t("Poly-gate depletion", "ポリシリコンゲートの空乏化"), t("NGATE (cm⁻³), V(d) = 1.2 V", "NGATE（cm⁻³）、V(d) = 1.2 V"),
+              False, top=1.0)
+    for name, extra, color in ((t("not given", "指定なし"), "", C_BE), ("1e20", " NGATE=1e20", C_TRAP),
+                               ("3e19", " NGATE=3e19", C_TRB)):
+        points = curve(extra)
+        p.curve([(v, i * 1e3) for v, i in points], color)
+        s.legend(p.x + 16, p.y + 16 + 20 * ("", " NGATE=1e20", " NGATE=3e19").index(extra), [(name, color, None)])
+        facts.append(f"device-bsim4-effects: NGATE {extra or 'none'}: {at(points, 1.2) * 1e3:.4f} mA at VG = VD = 1.2 V")
+
+    p = panel(3, t("Gate-induced drain leakage", "ゲート誘起リーク電流（GIDL）"), "AGIDL, BGIDL, CGIDL, EGIDL", True, xmin=-1.2)
+    for name, extra, color in (("AGIDL = 0", "", C_BE), ("AGIDL = 1e-8", " AGIDL=1e-8 BGIDL=1.2e9", C_TRAP)):
+        points = curve(extra, start=-1.2)
+        p.curve([(v, i) for v, i in points if i > 1e-12], color)
+        s.legend(p.x + 188, p.y + p.h - 38 + (20 if extra else 0), [(name, color, None)])
+        facts.append(f"device-bsim4-effects: {name}: {at(points, -1.2):.3g} A at VG = -1.2 V, {at(points, 0):.3g} A at 0")
+    s.text(74, 726, t("W = 1 µm, L = 0.1 µm. The card of all four panels, but for the parameters named:",
+                      "W = 1 µm、L = 0.1 µm。四つとも、名前を挙げたパラメーター以外は次のカード："), size=12.5, fill=MUTED)
+    s.text(74, 746, ".model N " + SHORT4.format(extra=""), size=12, fill=MUTED)
+    save(s, out, "device-bsim4-effects", ja)
+
+
+def mos_temperature(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 402, t("A MOSFET at three temperatures", "三つの温度での MOSFET"),
+            t("Drain current of the BSIM4 transistor over the gate voltage at minus 40, 27 and 125 degrees C. Left, linear: "
+              "the hot transistor turns on earlier and carries less at a high gate voltage, so the curves cross. Right, "
+              "logarithmic: below the threshold the hot transistor leaks far more.",
+              "BSIM4 のトランジスタの −40、27、125 °C でのドレイン電流。左（線形）：熱いトランジスタは早く導通し、ゲート電圧が"
+              "高いところでは電流が少ないので、曲線が交差する。右（対数）：しきい値より下では、熱いトランジスタのリークがずっと多い。"))
+    p = Plot(s, 74, 58, 334, 272, (0, 1.8), (0, 6), ytitle_dx=44)
+    p.frame([(k * 0.3, f"{k * 0.3:.1f}") for k in range(7)], [(k, str(k)) for k in range(7)], "V(g) [V]",
+            t("drain current [mA]", "ドレイン電流 [mA]"))
+    q = Plot(s, 500, 58, 334, 272, (0, 1.8), (1e-12, 0.1), ylog=True, ytitle_dx=52)
+    q.frame([(k * 0.3, f"{k * 0.3:.1f}") for k in range(7)], decades(-12, 0, 2)[:-1] + [(0.1, power(-1))], "V(g) [V]",
+            t("drain current [A]", "ドレイン電流 [A]"))
+    curves = {}
+    for temp, color in (COLD, ROOM, HOT):
+        curves[temp] = program.sweep(f"VG g 0 0\nVD d 0 1.8\nM1 d g 0 0 N W=10u L=0.25u\n.model N {MOS4}\n"
+                                     f".options TEMP={temp}\n.dc VG 0 1.8 0.01", "vg", "i(vd)")
+        p.curve([(v, i * 1e3) for v, i in curves[temp]], color)
+        q.curve(curves[temp], color)
+        if not ja:
+            facts.append(f"device-mos-temperature: {temp} C: {at(curves[temp], 0.2):.3g} A at 0.2 V, "
+                         f"{at(curves[temp], 1.8) * 1e3:.3f} mA at 1.8 V")
+    cross = next(v for (v, cold), (_, hot) in zip(curves[-40], curves[125]) if v > 0.3 and cold > hot)
+    s.line(p.X(cross), p.Y(at(curves[27], cross) * 1e3), p.X(cross), p.Y(2.4), stroke=RULE, dash="3 3")
+    s.text(p.X(cross), p.Y(2.4) - 8, t(f"they cross near {cross:.2f} V", f"{cross:.2f} V 付近で交差"), size=12, anchor="middle")
+    s.text(74, 24, t("Linear scale", "線形の目盛り"), size=14, weight="bold")
+    s.text(500, 24, t("Logarithmic scale", "対数の目盛り"), size=14, weight="bold")
+    s.legend(74, 44, [(f"{minus(str(c[0]))} °C", c[1], None) for c in (COLD, ROOM, HOT)], gap=26)
+    s.text(500, 44, t("the same three runs", "同じ三つの計算結果"), size=12.5, fill=MUTED)
+    s.text(74, 388, t("The BSIM4 card of the comparison of levels, W = 10 µm, L = 0.25 µm, V(d) = 1.8 V.",
+                      "レベルの比較と同じ BSIM4 のカード。W = 10 µm、L = 0.25 µm、V(d) = 1.8 V。"), size=12.5, fill=MUTED)
+    save(s, out, "device-mos-temperature", ja)
+    if not ja:
+        facts.append(f"device-mos-temperature: -40 C passes 125 C at VG = {cross:.2f} V")
+
+
+def mos_noise(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+
+    def density(kf):
+        rows = program.table("VDD vdd 0 1.8\nVIN g 0 DC 1 AC 1\nRD vdd d 10k\nM1 d g 0 0 N W=10u L=1u\n"
+                             f".model N NMOS(LEVEL=1 VTO=0.7 KP=100u LAMBDA=0.05 TOX=10n KF={kf} AF=1)\n"
+                             ".noise v(d) VIN dec 10 10 100meg", "Noise Analysis")
+        return [(row[0], row[2] * 1e9) for row in rows]
+
+    both, thermal = density("3e-25"), density("0")
+    flicker = [(a, math.sqrt(max(b * b - c * c, 0))) for (a, b), (_, c) in zip(both, thermal)]
+    corner = next(a for (a, x), (_, c) in zip(flicker, thermal) if x < c)
+    s = Svg(720, 414, t("Input-referred noise of a MOSFET amplifier", "MOSFET 増幅器の入力換算雑音"),
+            t("Input-referred noise density over frequency, on logarithmic scales. At low frequency the flicker noise of KF "
+              "falls as one over the square root of the frequency; above the corner the thermal noise of the channel and "
+              "of the drain resistor stays constant.",
+              "周波数に対する入力換算雑音の密度（両対数）。低い周波数では KF のフリッカー雑音が周波数の平方根に反比例して下がり、"
+              "境目より上では、チャネルとドレイン抵抗の熱雑音が一定に残る。"))
+    p = Plot(s, 82, 58, 600, 262, (10, 1e8), (1, 1e4), xlog=True, ylog=True, ytitle_dx=54)
+    p.frame([(10.0 ** k, label_) for k, label_ in zip(range(1, 9), ("10", "100", "1k", "10k", "100k", "1M", "10M", "100M"))],
+            [(10.0 ** k, f"{10 ** k:,}") for k in range(5)], t("frequency [Hz]", "周波数 [Hz]"), "[nV/√Hz]")
+    p.curve([(a, b) for a, b in flicker if b > 1], C_TRAP, dash="6 4")
+    p.curve(thermal, C_TRB, dash="6 4")
+    p.curve(both, C_BE)
+    s.line(p.X(corner), p.y + 40, p.X(corner), p.y + p.h, stroke=RULE, dash="3 3")
+    s.text(p.X(corner), p.y + 32, t("corner", "境目") + f" ≈ {corner / 1e3:.0f} kHz", size=12, anchor="middle")
+    s.text(82, 24, t("Common-source stage, LEVEL=1 with KF = 3e-25", "ソース接地の 1 段、LEVEL=1、KF = 3e-25"), size=14, weight="bold")
+    s.legend(82, 44, [(t("total", "合計"), C_BE, None), (t("flicker (1/f)", "フリッカー（1/f）"), C_TRAP, "6 4"),
+                      (t("thermal, KF = 0", "熱雑音（KF = 0）"), C_TRB, "6 4")], gap=44 if ja else 24)
+    s.text(82, 378, t("The stage of examples/mos_amplifier.sp without its load capacitor.",
+                      "examples/mos_amplifier.sp の回路から負荷容量を除いたもの。"), size=12.5, fill=MUTED)
+    s.text(82, 398, t("The flicker curve is the difference of two runs, with KF and without it.",
+                      "フリッカーの曲線は、KF ありとなしの二つの計算の差。"), size=12.5, fill=MUTED)
+    save(s, out, "device-mos-noise", ja)
+    if not ja:
+        facts.append(f"device-mos-noise: {both[0][1]:.4g} nV/sqrt(Hz) at 10 Hz, thermal {thermal[0][1]:.4f}, corner {corner:.4g} Hz")
+
+
+def jfet_mesfet(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 408, t("Output curves of a JFET and of a MESFET", "JFET と MESFET の出力特性"),
+            t("Drain current over the drain voltage for four gate voltages, with VTO = minus 2 V and BETA = 1 mA per square "
+              "volt for both. The JFET leaves its linear region at V(gs) minus VTO, which moves with the gate; the "
+              "MESFET of Statz saturates at 3 / ALPHA = 1.5 V for every gate voltage.",
+              "四つのゲート電圧での、ドレイン電圧に対するドレイン電流。どちらも VTO = −2 V、BETA = 1 mA/V²。JFET は V(gs) − VTO で"
+              "線形領域を出るので、その点はゲート電圧とともに動く。Statz の MESFET は、どのゲート電圧でも 3/ALPHA = 1.5 V で飽和する。"))
+    for x, title, note, line, card in (
+            (74, "JFET (J)", t("saturates at V(g) − VTO", "V(g) − VTO で飽和"), "J1 d g 0 N", NJF),
+            (500, "MESFET (Z, Statz)", t("saturates at 3 / ALPHA = 1.5 V", "3/ALPHA = 1.5 V で飽和"), "Z1 d g 0 N", NMF)):
+        p = Plot(s, x, 58, 300, 256, (0, 5), (0, 5), ytitle_dx=40)
+        p.frame([(k, str(k)) for k in range(6)], [(k, str(k)) for k in range(6)], "V(d) [V]",
+                t("drain current [mA]", "ドレイン電流 [mA]"))
+        knees = []
+        for gate in (0.0, -0.5, -1.0, -1.5):
+            curve = program.sweep(f"VG g 0 {gate}\nVD d 0 0\n{line}\n.model N {card}\n.dc VD 0 5 0.05", "vd", "i(vd)")
+            p.curve([(v, i * 1e3) for v, i in curve], C_BE)
+            label(p, 5, curve[-1][1] * 1e3, minus(f"{gate:g} V"), dx=6, dy=4)
+            knee = gate + 2 if x == 74 else 1.5
+            knees.append((knee, at(curve, knee) * 1e3))
+            if not ja:
+                facts.append(f"device-jfet-mesfet: {title} VG={gate}: {at(curve, 5) * 1e3:.4f} mA at 5 V, "
+                             f"knee {knees[-1][1]:.4f} mA at {knee} V")
+        p.dots(knees, C_TRAP)
+        s.text(x, 24, title, size=14, weight="bold")
+        s.dot(x + 6, 40, C_TRAP)
+        s.text(x + 18, 44, note, size=12.5)
+    s.text(74, 376, f".model N {NJF}", size=12, fill=MUTED)
+    s.text(74, 394, f".model N {NMF}", size=12, fill=MUTED)
+    save(s, out, "device-jfet-mesfet", ja)
+
+
+def switching(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 408, t("SCR phase control and the turn-off of an IGBT", "SCR の位相制御と、IGBT のターンオフ"),
+            t("Left: a sine of 20 V at 50 Hz drives a load through an SCR. The load has no voltage until the gate pulse at "
+              "4 ms, then follows the sine less about 1.2 V, and drops to zero when the current falls below the holding "
+              "current. Right: after the gate of an IGBT goes low, the collector current decays with the lifetime TAU.",
+              "左：50 Hz、振幅 20 V の正弦波が SCR を通して負荷を駆動する。4 ms のゲートパルスまで負荷に電圧は出ず、そのあとは"
+              "正弦波から約 1.2 V 低い電圧になり、電流が保持電流を下回るとゼロに戻る。右：IGBT のゲートを下げたあと、コレクタ電流は"
+              "寿命 TAU で減っていく。"))
+    rows, _ = program.run("scr\nV1 a 0 SIN(0 20 50)\nS1 a k g VBF=400 IGT=5m IH=10m RON=0.05 VTM=1.2 VGT=0.8\nRL k 0 20\n"
+                          "IG k g PULSE(0 20m 4m 1u 1u 200u 20m)\nRG g k 1k\n.tran 20u 40m\n.end\n")
+    p = Plot(s, 74, 58, 334, 256, (0, 40), (-22, 22), ytitle_dx=44)
+    p.frame([(k, str(k)) for k in range(0, 41, 10)], [(k, minus(str(k))) for k in range(-20, 21, 10)],
+            t("time [ms]", "時刻 [ms]"), "[V]", zero=0)
+    p.curve([(r["time"] * 1e3, r["v(a)"]) for r in rows], C_REF, width=1.5)
+    p.curve([(r["time"] * 1e3, r["v(k)"]) for r in rows], C_BE)
+    for ms in (4, 24):
+        s.line(p.X(ms), p.Y(-6), p.X(ms), p.Y(-1), stroke=AXIS, width=2)
+        s.text(p.X(ms), p.Y(-6) + 15, t("gate", "ゲート"), size=12, anchor="middle")
+    s.text(74, 24, t("SCR (S): conduction starts at the gate pulse", "SCR（S）：ゲートパルスで導通が始まる"), size=14, weight="bold")
+    s.legend(74, 44, [(t("source", "電源"), C_REF, None), (t("load, 20 Ω", "負荷（20 Ω）"), C_BE, None)], gap=30)
+    if not ja:
+        on = next(r for r in rows if r["time"] > 5e-3)
+        off = next(r for r in rows if r["time"] > 6e-3 and r["v(k)"] < 0.05)
+        facts.append(f"device-switching: SCR load {on['v(k)']:.3f} V with source {on['v(a)']:.3f} V at 5 ms, "
+                     f"off at {off['time'] * 1e3:.2f} ms")
+    rows, _ = program.run("igbt\nVCC cc 0 300\nRL cc c 30\nVG g0 0 PULSE(15 0 1u 50n 50n 20u 40u)\nRG g0 g 10\nM1 c g 0 IG\n"
+                          ".model IG NMOS(LEVEL=21 TAU=1u)\n.tran 10n 7u\n.end\n")
+    q = Plot(s, 500, 58, 334, 256, (0, 7), (0, 11), ytitle_dx=44)
+    q.frame([(k, str(k)) for k in range(8)], [(k, str(k)) for k in range(0, 11, 2)], t("time [µs]", "時刻 [µs]"),
+            t("collector current [A]", "コレクタ電流 [A]"))
+    tail = [(r["time"] * 1e6, -r["i(vcc)"]) for r in rows]
+    q.curve(tail, C_BE)
+    s.line(q.X(1), q.Y(10.6), q.X(1), q.Y(0), stroke=RULE, dash="3 3")
+    s.text(q.X(1) + 8, q.Y(10.4), t("gate goes low", "ゲートを下げる"), size=12)
+    label(q, 2.6, at(tail, 2.6), "exp(−t / TAU)", dx=10, dy=-6)
+    s.text(500, 24, t("IGBT (M, LEVEL=21): a current tail", "IGBT（M、LEVEL=21）：電流の裾"), size=14, weight="bold")
+    s.text(500, 44, "TAU = 1 µs", size=12.5, fill=MUTED)
+    if not ja:
+        facts.append(f"device-switching: IGBT {at(tail, 0.5):.3f} A before, ratio over 1 us {at(tail, 4) / at(tail, 3):.4f}, "
+                     f"exp(-1) = {math.exp(-1):.4f}")
+    s.text(74, 376, t("SCR: 20 V, 50 Hz, VTM = 1.2 V, IGT = 5 mA, a gate pulse of 20 mA at 4 ms of each period.",
+                      "SCR：20 V、50 Hz、VTM = 1.2 V、IGT = 5 mA。各周期の 4 ms に 20 mA のゲートパルス。"), size=12.5, fill=MUTED)
+    s.text(74, 396, t("IGBT: 300 V through 30 Ω, a gate of 15 V that goes to 0 at 1 µs through 10 Ω.",
+                      "IGBT：300 V、30 Ω。15 V のゲートを 1 µs に 10 Ω を通して 0 へ下げる。"), size=12.5, fill=MUTED)
+    save(s, out, "device-switching", ja)
+
+
+RUNS = [diode, bipolar_curves, mos_levels, mos_capacitance, bsim4_effects, mos_temperature, mos_noise, jfet_mesfet,
+        switching]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", type=Path, default=ROOT / "docs" / "figures", help="directory to write to")
+    ap.add_argument("--kirimaspice", type=Path, default=ROOT / "build" / "kirimaspice",
+                    help="the program, for the figures from runs")
+    ap.add_argument("--skip-runs", action="store_true", help="leave out the figures that need a run")
+    args = ap.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    if not args.skip_runs and not args.kirimaspice.exists():
+        print(f"device_figures: {args.kirimaspice} not found; build it, give --kirimaspice, or pass --skip-runs",
+              file=sys.stderr)
+        return 1
+    program = Program(args.kirimaspice)
+    draws = [symbols] + ([] if args.skip_runs else RUNS)
+    facts = []
+    for ja in (False, True):
+        for draw in draws:
+            draw(args.out, ja, program, facts)
+    print("\n".join(dict.fromkeys(facts)))
+    print(f"device_figures: wrote {2 * len(draws)} figures to {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

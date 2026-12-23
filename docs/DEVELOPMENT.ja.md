@@ -233,6 +233,7 @@ cmake --build build-bench --target bench_device_stamping
 | スクリプト | 描くもの | 必要なもの |
 | --- | --- | --- |
 | `tools/guide_figures.py` | README、マニュアル、例題の図（日本語と英語） | 波形の図には `build/kirimaspice` |
+| `tools/device_figures.py` | [図で見る素子モデル](DEVICE_MODELS.ja.md)の図 | `build/kirimaspice` |
 | `tools/solver_figures.py` | [回路方程式の解き方](SOLVER_ALGORITHMS.ja.md)の、回路図以外の図 | `build/kirimaspice` と `build/tests/solver_guide_runs` |
 | `tools/progress_figure.py <日付>` | README の開発項目の図。`TODO.md` と `TODO.ja.md` から描く | — |
 
