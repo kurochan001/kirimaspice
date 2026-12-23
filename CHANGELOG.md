@@ -71,6 +71,10 @@
   the drain current of cards without `UB1` was off by up to 15 % in the cards
   tried, and a `UB1` meant for the rule of the code, such as 1e-3, gave
   almost no current or ten times too much.
+- `NOIC` of BSIM4 is 8.75e9 by default, as in the BSIM4 code and ngspice-47,
+  and not the 8.75 of the manual. In cards that leave it out, the flicker
+  noise was too low: the noise voltage at the drain at 1 kHz by up to 74 % in
+  the cards tried.
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,

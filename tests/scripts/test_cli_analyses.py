@@ -3537,6 +3537,27 @@ class CliAnalyses(unittest.TestCase):
                 for value, ref in zip(rows, refs, strict=True):
                     self.assertAlmostEqual(float(value), ref, delta=5e-5 * ref)
 
+    def test_bsim4_default_trap_densities(self):
+        # The defaults of NOIA, NOIB and NOIC are those of the BSIM4 4.8.3
+        # code; the manual has 8.75 for NOIC, and not 8.75e9. ngspice-47 (run
+        # 2026-12-24): the noise density at 1 kHz.
+        for kind, sign, vg, vd, temp, expected in (
+                ("NMOS", 1, 1.2, .3, 27, 2.611580850337e-9),
+                ("PMOS", -1, 1.2, .3, 27, 1.396379672614e-9),
+                ("NMOS", 1, 1.2, 1.2, 110, 3.191726835256e-9),
+                ("PMOS", -1, .6, 1, 27, 1.025481503492e-11)):
+            with self.subTest(kind=kind, vg=vg, vd=vd, temp=temp):
+                result, _ = self.run_deck(
+                    f"BSIM4 default trap densities\nVd dd 0 {sign*vd}\nVprobe dd d 0\nVg g 0 {sign*vg} AC 1\n"
+                    "Hprobe out 0 Vprobe 1\nM1 d g 0 0 ch W=10u L=.25u\n"
+                    f".model ch {kind} LEVEL=14 TOXE=3n VTH0={sign*.5} U0=.05 VSAT=8e4\n"
+                    f".options temp={temp} tnom=27 reltol=1e-9 abstol=1e-17 gmin=1e-12\n"
+                    ".noise v(out) Vg lin 1 1k 1k\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                row = re.search(r"^1000\t(\S+)\t", result.stdout, re.M)
+                self.assertIsNotNone(row, result.stdout)
+                self.assertAlmostEqual(float(row[1]) / expected, 1.0, delta=3e-5)
+
     # A BSIM4 card whose gate oxide of 1.5 nm lets a tunnelling current through
     TUNNELLING = {"nmos": "vth0=.4 k1=.35 k2=0 lpe0=0 u0=.03 toxe=1.5n ndep=1e18 vsat=1e5",
                   "pmos": "vth0=-.4 k1=.35 k2=0 lpe0=0 u0=.01 toxe=1.5n ndep=1e18 vsat=1e5"}
