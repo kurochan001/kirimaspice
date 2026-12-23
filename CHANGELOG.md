@@ -51,6 +51,13 @@
   so a card with `NDEP=1.7e23` had no drain current.
 - The output resistance of BSIM4 takes `NDEP` below 1e15 cm<sup>−3</sup> as
   it is, and not as 1e15. With `NDEP=1e14` the drain current was 18 % too low.
+- With `RDSMOD=1` and `NGATE`, the flat-band voltage in the source and drain
+  resistances of BSIM4 follows the BSIM4 code and ngspice-47, where the BSIM4
+  manual differs: it is that of `TNOM` at every temperature, and `VFBSDOFF`
+  and `TVFBSDOFF` do not enter. These two act only on the gate tunnelling
+  current, which is not computed, so a warning now names them as not used.
+  In the cards tried, the current away from `TNOM` changes by up to 0.03 %, by
+  0.2 % with a low `NGATE` of 1e18, and with `VFBSDOFF=0.1` by about 0.3 %.
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,

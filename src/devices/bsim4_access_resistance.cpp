@@ -29,11 +29,13 @@ void BSIM4AccessResistance::set_temperature(Real kelvin) {
     };
     minimum_ = scaled(source_ ? params_->rswmin : params_->rdwmin);
     variable_ = scaled(source_ ? params_->rsw : params_->rdw);
-    // BSIM4 4.18 and 13.5, for the conventional silicon material model.
+    // The flat-band voltage between gate and diffusion, as the BSIM4 4.8.3
+    // code has it (vfbsd in b4temp.c): the thermal voltage is that of TNOM,
+    // and VFBSDOFF acts on the gate tunnelling current only. The manual
+    // (4.18 and 13.5) takes the operating temperature and adds VFBSDOFF.
     flat_band_ = 0.0;
     if (params_->ngate > 0.0 && params_->nsd > 0.0) {
-        flat_band_ = bsim4_thermal_voltage(kelvin) * std::log(params_->ngate / params_->nsd)
-                   + params_->vfbsdoff * (1.0 + params_->tvfbsdoff * (kelvin - params_->tnom));
+        flat_band_ = bsim4_thermal_voltage(params_->tnom) * std::log(params_->ngate / params_->nsd);
     }
 }
 

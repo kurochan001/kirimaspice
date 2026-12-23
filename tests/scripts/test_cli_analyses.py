@@ -3126,6 +3126,32 @@ class CliAnalyses(unittest.TestCase):
                     self.assertGreater(abs(current), 1e-6)
                     self.assertAlmostEqual(-drop / current, expected, delta=1e-5 * expected)
 
+    def test_bsim4_access_flat_band_against_ngspice(self):
+        # ngspice-47 (run 2026-12-23), drain current. As in the BSIM4 4.8.3
+        # code (b4temp.c), the flat band of RDSMOD=1 is that of TNOM at every
+        # temperature, and VFBSDOFF does not move it.
+        offset = "vfbsdoff=.1 tvfbsdoff=.001"
+        for sign, temp, ngate, extra, reference in (
+                (1, -40, "1e19", "", -0.0001430827054),
+                (1, 125, "1e19", "", -9.847200297e-05),
+                (1, 27, "4e20", offset, -0.0002777930665),
+                (1, 125, "4e20", offset, -0.0002199695013),
+                (-1, -40, "4e20", offset, 0.0001651415167),
+                (-1, 125, "1e19", "", 4.044785854e-05)):
+            with self.subTest(sign=sign, temperature=temp, ngate=ngate):
+                kind = "nmos" if sign > 0 else "pmos"
+                result, _ = self.run_deck(
+                    f"LDD flat band\nVg g 0 {sign*1.21}\nVd d 0 {sign*.8}\nVs s 0 {sign*.06}\n"
+                    f"Vb b 0 {sign*-.2}\nM1 d g s b ch W=2u L=.28u NRS=2 NRD=1\n"
+                    f".model ch {kind} level=14 version=4.8.3 vth0={sign*.48} toxe=3n rdsmod=1 rsh=10 "
+                    f"rsw=245 rdw=310 rswmin=30 rdwmin=25 prwg=.8 prwb=.2 prt=0 ngate={ngate} nsd=1e20 {extra}\n"
+                    f".options temp={temp} tnom=27 reltol=1e-9 gmin=1e-12\n.dc Vd {sign*.8} {sign*.8} .01\n"
+                    ".print dc i(Vd)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual("vfbsdoff is not used" in result.stderr, bool(extra), result.stderr)
+                current = float(re.search(r"^-?0\.8\t(\S+)", result.stdout, re.M)[1])
+                self.assertAlmostEqual(current, reference, delta=1e-5 * abs(reference))
+
     def test_bsim4_external_ldd_resistance(self):
         # ngspice-47. RDSMOD=1 places each LDD resistance in series with
         # its diffusion sheet. Test signed DC current, 1 GHz admittance and

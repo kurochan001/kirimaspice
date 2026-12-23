@@ -726,8 +726,6 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     bsim4_params.eu_given = model_params.count("eu") > 0;
     bsim4_params.vth0_given = model_params.count("vth0") > 0 || model_params.count("vto") > 0;
     bsim4_params.vfb_given = model_params.count("vfb") > 0;
-    const auto rdsmod = model_params.find("rdsmod");
-    const bool external_access = rdsmod != model_params.end() && rdsmod->second == 1.0;
 
     // Dopings are per cm^3. As in the BSIM4 4.8.3 code (b4mpar.c), a value
     // above the largest plausible one is per m^3.
@@ -829,8 +827,6 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "rswmin") bsim4_params.rswmin = value;
         else if (key == "rdwmin") bsim4_params.rdwmin = value;
         else if (key == "ngate") bsim4_params.ngate = per_cm3(value, 1e23);
-        else if (key == "vfbsdoff" && external_access) bsim4_params.vfbsdoff = value;
-        else if (key == "tvfbsdoff" && external_access) bsim4_params.tvfbsdoff = value;
         else if (key == "rsw") bsim4_params.rsw = value;
         else if (key == "rdw") bsim4_params.rdw = value;
         else if (key == "prwg") bsim4_params.prwg = value;
@@ -977,8 +973,9 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         // Every other name is not used and is named in a warning, also the
         // names of effects that the model does not compute: the bias
         // dependence of Weff (DWG, DWB), the impact-ionization current
-        // (ALPHA0, ALPHA1, BETA0) and MULT_Q, which is the instance's
-        // (set_bsim4_instance_parameter)
+        // (ALPHA0, ALPHA1, BETA0), the flat-band offset of the gate
+        // tunnelling (VFBSDOFF, TVFBSDOFF) and MULT_Q, which is the
+        // instance's (set_bsim4_instance_parameter)
         else if (key != "level" && unused) {
             unused->push_back(key);
         }
