@@ -67,6 +67,22 @@ BJT_PNP create_bjt_pnp_with_hc() {
                    0.0, 1.0, 1.0);   // kf, af, ff
 }
 
+/// Collector and base current of the Gummel-Poon model for the devices above
+/// with IKF = 1 mA, at 27 °C with a reverse-biased collector junction, where
+/// the reverse currents are the saturation current itself:
+///   IF = IS (exp(VBE / VT) - 1), QB = (1 + sqrt(1 + 4 IF / IKF)) / 2,
+///   IC = (IF + IS) / QB + IS / BR, IB = IF / BF - IS / BR
+struct GummelPoonCurrents {
+    Real ic, ib;
+};
+GummelPoonCurrents gummel_poon_knee(Real vbe) {
+    constexpr Real kIs = 1e-14, kBf = 100.0, kBr = 1.0, kIkf = 1e-3;
+    const Real vt = 1.380649e-23 * 300.15 / 1.602176634e-19;
+    const Real forward = kIs * std::expm1(vbe / vt);
+    const Real qb = 0.5 * (1.0 + std::sqrt(1.0 + 4.0 * forward / kIkf));
+    return {(forward + kIs) / qb + kIs / kBr, forward / kBf - kIs / kBr};
+}
+
 //==============================================================================
 // NPN Tests: High-Current Effects (Webster Effect)
 //==============================================================================
@@ -125,26 +141,15 @@ TEST(BJT_NPN_HighCurrent, WithHighCurrent_BetaRolloff) {
 }
 
 TEST(BJT_NPN_HighCurrent, IKF_ThresholdBehavior) {
-    auto bjt = create_bjt_npn_with_hc();
+    const auto bjt = create_bjt_npn_with_hc();
 
-    // Test at Ic near IKF (knee current)
-    // For Vbe ≈ 0.71V, Ic should be in the range of IKF = 1mA
-    Real vbe_knee = 0.71;
-    Real vbc = -2.0;
-    Real ic_knee = bjt.get_collector_current(vbe_knee, vbc);
-
-    // With new q1 = sqrt(1 + Ic/IKF) definition:
-    // At Ic = 2.7mA (actual), q1 = sqrt(1 + 2.7) ≈ 1.93
-    // So effective beta ≈ 100 / 1.93 ≈ 51.8
-    // Due to iterative effects, actual beta is lower (~33)
-    EXPECT_NEAR(ic_knee, 1e-3, 2e-3);  // Within 2mA of IKF (relaxed tolerance)
-
-    Real ib_knee = bjt.get_base_current(vbe_knee, vbc);
-    Real beta_knee = ic_knee / ib_knee;
-
-    // Expected: beta_knee in range 30-60 (moderate reduction from nominal 100)
-    EXPECT_LT(beta_knee, 65.0);  // Should be reduced from nominal 100
-    EXPECT_GT(beta_knee, 25.0);  // Should not collapse too much
+    // Just above the knee: IC = 2.43 mA with IKF = 1 mA, where beta has fallen
+    // from 100 to 29
+    const auto expected = gummel_poon_knee(0.71);
+    const Real ic = bjt.get_collector_current(0.71, -2.0);
+    const Real ib = bjt.get_base_current(0.71, -2.0);
+    EXPECT_NEAR(ic, expected.ic, 1e-6 * expected.ic);
+    EXPECT_NEAR(ib, expected.ib, 1e-6 * expected.ib);
 }
 
 TEST(BJT_NPN_HighCurrent, VeryHighCurrent_AsymptoticBehavior) {
@@ -219,21 +224,15 @@ TEST(BJT_PNP_HighCurrent, WithHighCurrent_BetaRolloff) {
 }
 
 TEST(BJT_PNP_HighCurrent, IKF_ThresholdBehavior) {
-    auto bjt = create_bjt_pnp_with_hc();
+    const auto bjt = create_bjt_pnp_with_hc();
 
-    // Test at Ic near IKF (same as NPN test)
-    Real veb_knee = 0.71;
-    Real vcb = -2.0;
-    Real ic_knee = bjt.get_collector_current(veb_knee, vcb);
-
-    EXPECT_NEAR(ic_knee, 1e-3, 2e-3);  // Within 2mA of IKF (relaxed tolerance)
-
-    Real ib_knee = bjt.get_base_current(veb_knee, vcb);
-    Real beta_knee = ic_knee / ib_knee;
-
-    // Expected: beta_knee in range 30-60 (moderate reduction from nominal 100)
-    EXPECT_LT(beta_knee, 65.0);  // Should be reduced from nominal 100
-    EXPECT_GT(beta_knee, 25.0);  // Should not collapse too much
+    // Just above the knee: IC = 2.43 mA with IKF = 1 mA, where beta has fallen
+    // from 100 to 29
+    const auto expected = gummel_poon_knee(0.71);
+    const Real ic = bjt.get_collector_current(0.71, -2.0);
+    const Real ib = bjt.get_base_current(0.71, -2.0);
+    EXPECT_NEAR(ic, expected.ic, 1e-6 * expected.ic);
+    EXPECT_NEAR(ib, expected.ib, 1e-6 * expected.ib);
 }
 
 //==============================================================================

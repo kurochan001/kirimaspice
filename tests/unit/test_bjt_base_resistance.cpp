@@ -7,6 +7,7 @@
 #include "kirimaspice/devices/bjt_npn.hpp"
 #include "kirimaspice/devices/bjt_pnp.hpp"
 #include <cmath>
+#include <numbers>
 
 using namespace kirimaspice;
 using namespace kirimaspice::devices;
@@ -165,28 +166,20 @@ TEST(BJT_NPN_BaseResistance, VeryHighCurrent_ApproachesRbm) {
 }
 
 TEST(BJT_NPN_BaseResistance, HalfValueCurrent_ApproximatelyHalfway) {
-    auto bjt = create_bjt_npn_with_rb();
+    const auto bjt = create_bjt_npn_with_rb();
+    const Real vbe = 0.774, vbc = -2.0;  // IB is close to IRB = 1 mA
 
-    // At I_b = IRB, base resistance should be approximately halfway:
-    // R_b = (RBM + RB × q_b) / 2 ≈ (10 + 100) / 2 = 55Ω (if qb ≈ 1)
-    //
-    // Need to find Vbe where I_b ≈ IRB = 1mA
-    // Ib = (Is/βF) × exp(Vbe/Vt) ≈ 1e-14/100 × exp(Vbe/0.02585)
-    // 1e-3 = 1e-16 × exp(Vbe/0.02585)
-    // exp(Vbe/0.02585) = 1e13
-    // Vbe/0.02585 = ln(1e13) = 29.93
-    // Vbe ≈ 0.774V
-
-    Real vbe = 0.774;
-    Real vbc = -2.0;
-    Real rb = bjt.get_base_resistance(vbe, vbc);
-
-    // At I_b = IRB, resistance should be between RBM and RB
-    EXPECT_GT(rb, 10.0);   // Above RBM
-    EXPECT_LT(rb, 100.0);  // Below RB
-
-    // Should be approximately halfway (with some tolerance for qb factor)
-    EXPECT_NEAR(rb, 55.0, 20.0);  // Within 20Ω of midpoint
+    // SPICE's Gummel-Poon base resistance with IRB:
+    //   RBM + 3 (RB - RBM) (tan z - z) / (z tan^2 z),
+    //   z = (sqrt(1 + 144 IB / (pi^2 IRB)) - 1) / (24 / pi^2 sqrt(IB / IRB))
+    constexpr Real kRb = 100.0, kRbm = 10.0, kIrb = 1e-3, kPi = std::numbers::pi;
+    const Real x = bjt.get_base_current(vbe, vbc) / kIrb;
+    EXPECT_NEAR(x, 1.0, 0.02);
+    const Real z = (std::sqrt(1.0 + 144.0 * x / (kPi * kPi)) - 1.0) / (24.0 / (kPi * kPi) * std::sqrt(x));
+    const Real tz = std::tan(z);
+    const Real expected = kRbm + 3.0 * (kRb - kRbm) * (tz - z) / (z * tz * tz);
+    const Real rb = bjt.get_base_resistance(vbe, vbc);
+    EXPECT_NEAR(rb, expected, 1e-9 * expected);
 }
 
 TEST(BJT_NPN_BaseResistance, PositiveValues) {
