@@ -134,11 +134,14 @@ commit.
 - [ ] **The time-step and LTE tests whose circuits do not move** (M):
   about 34 tests start at rest, so they check nothing of the LTE code
   ([tests](KNOWN_ISSUES.md#tests)).
-- [ ] **Tests that cannot fail or check little** (M): the VDMOS region
-  tests, the transmission-line "validation" against DC values,
-  `bsim4_dc_smoke`, `BSIM4NgspiceCompareTest.IdsVsNgspice_T27C` (errors up
-  to 100 %), the BJT validation programs
+- [x] **Tests that cannot fail or check little** (M): 44 tests now compare
+  with ngspice-47, an exact solution or the equations of the model: BSIM4,
+  bipolar transistors, VDMOS, MESFETs, transmission lines, a transformer,
+  diodes, `.TF` and `.FOUR`. Two BJT tests that check little remain
   ([tests](KNOWN_ISSUES.md#tests)).
+- [ ] **The test programs that CTest does not run** (M): 56 programs. Make
+  tests of the validation programs that check something, and remove the
+  others ([tests](KNOWN_ISSUES.md#tests)).
 - [x] **Restore the six diode and BJT tests** (M). `1a8a334` supplies
   the project-owned model cards. `ae9a6a4` removes the passing cases from the known-failure list.
 - [ ] **The ngspice versions of the reference data** (M): most data in

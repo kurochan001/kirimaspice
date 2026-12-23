@@ -52,18 +52,15 @@ The known-failure list is empty.
 - `BSIM4TemperatureValidationTest.TemperatureSweepValidation` reads
   `tests/validation/bsim4_temperature_refs.json`, which
   `scripts/bench/generate_bsim4_temperature_refs.py` generated with
-  ngspice-45.2. On Linux (x86-64), and on macOS at `60c52d5`, the model
-  matches that reference:
-  average errors are 0.09% (Vth), 1.99% (Ids) and 1.66% (Vdsat); the
-  worst points are 0.65%, 2.41% and 2.44%.
+  ngspice-45.2. Threshold, saturation voltage, current, gm and gds agree
+  with all seven digits of that reference.
 - `BSIM4ComprehensiveTest.NgspiceComparison` runs `ngspice` and is skipped
   when ngspice is not installed. On macOS with ngspice-47 from Homebrew it
   runs and passes.
-- `BSIM4ComprehensiveTest.VdsatBranchSelection` compares with 2.10 A and
-  0.838 V, stored in the test as the rounded result of
-  `validation/bsim4_vdsat_branch.cir`. With ngspice-45.2 that deck gives
-  id = 2.1016 A and vdsat = 0.8418 V. kirimaspice's values are 0.08% and
-  0.45% from the stored ones, and the test passes (also at `60c52d5`).
+- `BSIM4ComprehensiveTest.VdsatBranchSelection` compares with the result of
+  `validation/bsim4_vdsat_branch.cir`, id = 2.101601 A and
+  vdsat = 0.841788 V. ngspice-45.2 and ngspice-47 give the same digits, and
+  kirimaspice agrees with them.
 - `BSIM4Transient.InverterChain_MatchesNgspiceReference` and the reference
   generator read the [same netlist](validation/bsim4_inv_chain.cir) (Gear,
   1 ps step, 10 ns duration). On macOS at `60c52d5`, the maximum absolute
@@ -80,17 +77,16 @@ The known-failure list is empty.
   operating point of a DC source without `UIC`, so their circuits stay at
   rest and the checks hold whatever the LTE code does (read in the tests
   at `63ce9a6`).
-- **Some tests cannot fail, or check little** (read at `63ce9a6`). The
-  VDMOS tests `LinearRegion` and `SaturationRegion` read a node that a
-  source fixes; the tests of the library's Curtice MESFET check only that
-  the solve converges (Statz's `LEVEL=1` currents are checked against
-  values in `MesfetStatz` and `MesfetDefaults`, read at `60c52d5`); the
-  "ngspice validation" references of the transmission-line tests are DC values;
-  `bsim4_dc_smoke` checks only that Id is finite;
-  `BSIM4NgspiceCompareTest.IdsVsNgspice_T27C` passes with errors up to
-  100 % (its comment says 30 %) and sets DVT0, DVT1, ETA0 and K3 to 0,
-  which are not BSIM4's defaults; several BJT validation programs check
-  another region than they name, or allow 5 to 21 %.
+- **Some tests check little.** `MinimalBJTPhase` checks the sign of an
+  amplifier's gain and that it is above 0.1; `BJTWithRbPhase` allows 0.1 V
+  for an output of 0.47 V. The tests of the simplified BSIM3 mostly compare
+  one current with another, not with a reference; BSIM3v3 is to replace that
+  model.
+- **CTest does not run 56 of the test programs.** They are benchmarks,
+  debugging aids, and older validation programs of `tests/validation`. Some
+  of the last do not check what they name: `test_bjt_amplifier_ngspice` has a
+  base resistor of 100 Ω where the circuit of its reference has 1 kΩ, and
+  `test_ngspice_params` starts its RC circuit at rest.
 
 ## Netlist input
 

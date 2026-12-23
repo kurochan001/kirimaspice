@@ -42,14 +42,13 @@ NPN のテスト用モデルカードを使います。既知の失敗の一覧�
   CSV を書いた版と、その出力から CSV をどう作ったかは未確認です。
 - `BSIM4TemperatureValidationTest.TemperatureSweepValidation` は、
   `scripts/bench/generate_bsim4_temperature_refs.py` が ngspice-45.2 で生成した
-  `tests/validation/bsim4_temperature_refs.json` を読みます。Linux（x86-64）でも、`60c52d5` の macOS でも、実装はこの参照に
-  平均 0.09%（Vth）、1.99%（Ids）、1.66%（Vdsat）で一致し、最悪の点は 0.65%、2.41%、2.44% です。
+  `tests/validation/bsim4_temperature_refs.json` を読みます。しきい値、飽和電圧、電流、gm、gds は、この参照の
+  7 桁すべてと一致します。
 - `BSIM4ComprehensiveTest.NgspiceComparison` は `ngspice` を実行し、ngspice が入っていなければ
   スキップされます。macOS で Homebrew の ngspice-47 を入れると、実行して合格します。
-- `BSIM4ComprehensiveTest.VdsatBranchSelection` は、`validation/bsim4_vdsat_branch.cir` の結果を丸めて
-  テストに保存した 2.10 A と 0.838 V と比べます。ngspice-45.2 では、このデッキは id = 2.1016 A、
-  vdsat = 0.8418 V を与えます。kirimaspice の値は保存した値から 0.08% と 0.45% の差で、テストは合格します
-  （`60c52d5` でも同じです）。
+- `BSIM4ComprehensiveTest.VdsatBranchSelection` は、`validation/bsim4_vdsat_branch.cir` の結果である
+  id = 2.101601 A、vdsat = 0.841788 V と比べます。ngspice-45.2 と ngspice-47 は同じ桁を与え、kirimaspice も
+  一致します。
 - `BSIM4Transient.InverterChain_MatchesNgspiceReference` と参照データの生成スクリプトは、
   [同じ回路](validation/bsim4_inv_chain.cir) を Gear 法、1 ps 刻みで 10 ns まで解析します。
   `60c52d5` の macOS での ngspice-47 との最大絶対電圧誤差は、n1 が 2.51 mV、n2 が 2.07 mV、
@@ -61,13 +60,13 @@ NPN のテスト用モデルカードを使います。既知の失敗の一覧�
   `test_trapezoidal_variable_step`、`test_multistage_rc`、`test_lte_tolerance`、
   `test_initial_timestep_control` のテストは、`UIC` なしで DC 電源の動作点から始まるので、回路は静止した
   ままで、LTE のコードが何をしても確認は成り立ちます（`63ce9a6` でテストを読みました）。
-- **失敗しえないテストや、確かめることの少ないテストがあります**（`63ce9a6` で読みました）。VDMOS の
-  `LinearRegion` と `SaturationRegion` は電源が固定するノードを読みます。ライブラリの Curtice の MESFET の
-  テストは、計算が収束することだけを確かめます（Statz の `LEVEL=1` の電流は、`MesfetStatz` と `MesfetDefaults`
-  で値と比べます。`60c52d5` で読みました）。伝送線路のテストの「ngspice validation」の参照は DC の値です。`bsim4_dc_smoke` は Id が有限で
-  あることだけを確かめ、`BSIM4NgspiceCompareTest.IdsVsNgspice_T27C` は誤差 100 % まで合格し（コメントは
-  30 % と書いています）、DVT0、DVT1、ETA0、K3 を BSIM4 の既定値でない 0 にしています。BJT の検証の
-  プログラムのいくつかは名前と違う領域を確かめるか、5〜21 % を許します。
+- **確かめることの少ないテストがあります。** `MinimalBJTPhase` は、増幅器の利得の符号と、0.1 より大きいことだけを
+  確かめます。`BJTWithRbPhase` は、0.47 V の出力に 0.1 V の差を許します。簡略化した BSIM3 のテストの多くは、
+  参照値ではなく、電流どうしの大小を比べます。このモデルは BSIM3v3 で置き換える予定です。
+- **テスト用のプログラムのうち 56 個は、CTest で実行されません。** ベンチマーク、デバッグ用のプログラム、
+  `tests/validation` の古い検証プログラムです。検証プログラムには、名前のとおりに確かめていないものがあります。
+  `test_bjt_amplifier_ngspice` のベース抵抗は 100 Ω ですが、参照波形の回路では 1 kΩ です。
+  `test_ngspice_params` の RC 回路は、静止した状態から始まります。
 
 ## ネットリストの入力
 
