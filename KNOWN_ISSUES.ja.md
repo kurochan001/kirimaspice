@@ -277,6 +277,11 @@ ngspice について書いていることは、それぞれのマニュアルに
   モデルカードから `RDSWMIN`、`RDSMOD=0/1`、`TEMPMOD=0/1/2/3` を読み取ります。
   熱電圧、短チャネル効果、DIBL の計算が変わったため、しきい値とドレイン電流の差は再測定が必要です。
   [`60c52d5` の文書にある測定結果](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.ja.md)は、今回の版の誤差上限を示すものではありません。
+- **BSIM4 は、ゲート酸化膜を抜けるトンネル電流を計算せず、そのことを知らせません。** カードの `IGCMOD`、`IGBMOD`、
+  `NTOX`、`TOXREF` は警告なしに読まれ、結果に影響しません。この電流のほかのパラメーター（`AIGC`、`BIGC` など）は、
+  使わないものとして警告に名前が出ます。DC のゲート電流は 0 です。`VTH0=0.4 K1=0.35 K2=0 LPE0=0 U0=0.03 TOXE=1.5n
+  NDEP=1e18 VSAT=1e5`、W/L = 10 µm / 1 µm、V<sub>GS</sub> = 1.2 V、ほかの端子が 0 V のとき、ngspice-47 では
+  `IGCMOD=1` で 2.98 µA、`IGBMOD=1` で 87 nA 流れます（2026-12-23 に実行）。既定値は、ngspice-47 でもどちらも 0 です。
 - **AC 解析で、`GIDLMOD=1` と `KGIDL` を使う BSIM4 のリーク電流が、ngspice-47 と違います。** `KGIDL` の係数は、バルクと
   ドレインの間の電圧で変わります。ngspice-47 の AC 解析は、ドレイン電圧によるこの変化を入れていません。`KGIDL=0.3`、
   `FGIDL=0.4`、`RGIDL=0.7` の例では、V<sub>G</sub> = −1 V、V<sub>D</sub> = 1.2 V、V<sub>B</sub> = 0 で、ngspice-47 の AC の
