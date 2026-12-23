@@ -165,6 +165,15 @@ Real interp_ref(const std::vector<RefPoint>& pts, Real t) {
     return p1.v + a * (p2.v - p1.v);
 }
 
+// The step of the simulations below: a tenth of the source's rise time, and
+// about 1/40 of the time constant of the leakage inductance with the load. (With a
+// step of the whole rise time the first, backward Euler step alone is 84 mV off.)
+constexpr Real kTransformerStep = 1e-11;
+
+// The output reaches 0.97 V. The stored references are up to 5.5 mV from the
+// exact solution of the circuit, and the simulations up to 5.3 mV from them.
+constexpr Real kTolerance = 0.01;
+
 std::vector<Real> simulate_method(IntegrationMethod method) {
     std::string netlist = R"(Mutual transformer step (validation)
 V1 in 0 DC 0 PULSE(0 1 0 0.1n 0.1n 5n 10n)
@@ -183,14 +192,16 @@ Rload out 0 50
 
     SimulationConfig cfg = parsed.config;
     cfg.transient.use_adaptive_timestep = false;
-    cfg.transient.initial_step = 1e-10;
-    cfg.transient.max_step = 1e-10;
-    cfg.transient.min_step = 1e-10;
+    cfg.transient.initial_step = kTransformerStep;
+    cfg.transient.max_step = kTransformerStep;
+    cfg.transient.min_step = kTransformerStep;
     cfg.transient.method = method;
     cfg.transient.adaptive_order = false;
 
     TransientSolver solver(*circuit, cfg);
-    auto result = solver.solve(0.0, 20e-9, 1e-10);
+    auto result = solver.solve(0.0, 20e-9, kTransformerStep);
+    EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(result.timepoints.size(), 2001u);
     NodeId n_out = circuit->get_node_id("out");
     std::vector<Real> vout;
     vout.reserve(result.timepoints.size());
@@ -204,12 +215,12 @@ Rload out 0 50
 TEST(MutualInductanceTransient, MatchesNgspiceGear3Reference) {
     auto ref = load_reference("validation/xfmr_step_gear3_ref.txt");
     if (ref.empty()) {
-        GTEST_SKIP() << "reference file validation/xfmr_step_gear3_ref.txt missing";
+        FAIL() << "reference file validation/xfmr_step_gear3_ref.txt missing";
     }
 
     auto compare = [&](IntegrationMethod method, Real tol){
         auto sim = simulate_method(method);
-        Real dt = 1e-10;
+        Real dt = kTransformerStep;
         Real max_err = 0.0;
         for (std::size_t i = 0; i < sim.size(); ++i) {
             Real t = dt * static_cast<Real>(i);
@@ -225,19 +236,19 @@ TEST(MutualInductanceTransient, MatchesNgspiceGear3Reference) {
 
     // Reference data is from ngspice Gear3; compare BDF methods only.
     // TR_BDF2 has known numerical issues with mutual inductance coupling.
-    compare(IntegrationMethod::GEAR2,   1.15);
-    compare(IntegrationMethod::GEAR3,   1.15);
+    compare(IntegrationMethod::GEAR2, kTolerance);
+    compare(IntegrationMethod::GEAR3, kTolerance);
 }
 
 TEST(MutualInductanceTransient, MatchesNgspiceGear2Reference) {
     auto ref = load_reference("validation/xfmr_step_gear2_ref.txt");
     if (ref.empty()) {
-        GTEST_SKIP() << "reference file validation/xfmr_step_gear2_ref.txt missing";
+        FAIL() << "reference file validation/xfmr_step_gear2_ref.txt missing";
     }
 
     auto compare = [&](IntegrationMethod method, Real tol){
         auto sim = simulate_method(method);
-        Real dt = 1e-10;
+        Real dt = kTransformerStep;
         Real max_err = 0.0;
         for (std::size_t i = 0; i < sim.size(); ++i) {
             Real t = dt * static_cast<Real>(i);
@@ -250,19 +261,19 @@ TEST(MutualInductanceTransient, MatchesNgspiceGear2Reference) {
     };
 
     // Reference data is from ngspice Gear2; compare BDF methods only.
-    compare(IntegrationMethod::GEAR2,   1.15);
-    compare(IntegrationMethod::GEAR3,   1.15);
+    compare(IntegrationMethod::GEAR2, kTolerance);
+    compare(IntegrationMethod::GEAR3, kTolerance);
 }
 
 TEST(MutualInductanceTransient, MatchesNgspiceGear2AdaptiveReference) {
     auto ref = load_reference("validation/xfmr_step_gear2_adapt_ref.txt");
     if (ref.empty()) {
-        GTEST_SKIP() << "reference file validation/xfmr_step_gear2_adapt_ref.txt missing";
+        FAIL() << "reference file validation/xfmr_step_gear2_adapt_ref.txt missing";
     }
 
     auto compare = [&](IntegrationMethod method, Real tol){
         auto sim = simulate_method(method);
-        Real dt = 1e-10;
+        Real dt = kTransformerStep;
         Real max_err = 0.0;
         for (std::size_t i = 0; i < sim.size(); ++i) {
             Real t = dt * static_cast<Real>(i);
@@ -275,20 +286,20 @@ TEST(MutualInductanceTransient, MatchesNgspiceGear2AdaptiveReference) {
     };
 
     // Reference data is from ngspice Gear2 adaptive; compare BDF methods only.
-    compare(IntegrationMethod::GEAR2,   1.15);
-    compare(IntegrationMethod::GEAR3,   1.15);
+    compare(IntegrationMethod::GEAR2, kTolerance);
+    compare(IntegrationMethod::GEAR3, kTolerance);
 }
 
 // Adaptive-step reference (ngspice Gear3, maxstep=0.2ns, tran step=0.05ns)
 TEST(MutualInductanceTransient, MatchesNgspiceGear3AdaptiveReference) {
     auto ref = load_reference("validation/xfmr_step_gear3_adapt_ref.txt");
     if (ref.empty()) {
-        GTEST_SKIP() << "reference file validation/xfmr_step_gear3_adapt_ref.txt missing";
+        FAIL() << "reference file validation/xfmr_step_gear3_adapt_ref.txt missing";
     }
 
     auto compare = [&](IntegrationMethod method, Real tol){
         auto sim = simulate_method(method);
-        Real dt = 1e-10;
+        Real dt = kTransformerStep;
         Real max_err = 0.0;
         for (std::size_t i = 0; i < sim.size(); ++i) {
             Real t = dt * static_cast<Real>(i);
@@ -301,8 +312,8 @@ TEST(MutualInductanceTransient, MatchesNgspiceGear3AdaptiveReference) {
     };
 
     // Reference data is from ngspice Gear3 adaptive; compare BDF methods only.
-    compare(IntegrationMethod::GEAR2,   1.15);
-    compare(IntegrationMethod::GEAR3,   1.15);
+    compare(IntegrationMethod::GEAR2, kTolerance);
+    compare(IntegrationMethod::GEAR3, kTolerance);
 }
 
 // ========================================
