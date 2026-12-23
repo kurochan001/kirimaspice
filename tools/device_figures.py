@@ -10,8 +10,8 @@
 
   diagram          device-symbols: the terminals in the order of the netlist line
   from runs        device-diode, device-bjt, device-mos-levels, device-mos-capacitance,
-                   device-bsim4-effects, device-mos-temperature, device-mos-noise,
-                   device-jfet-mesfet, device-switching
+                   device-bsim4-effects, device-bsim4-tunnelling, device-mos-temperature,
+                   device-mos-noise, device-jfet-mesfet, device-switching
 
 Every curve is a run of the program (--kirimaspice, build/kirimaspice by
 default) on a netlist written here, with the model cards below. The numbers
@@ -46,6 +46,7 @@ MOS3 = ("NMOS(LEVEL=3 VTO=0.45 UO=350 TOX=4n NSUB=2e17 GAMMA=0.5 VMAX=1e5 THETA=
         "XJ=0.05u NFS=2e11)")
 MOS4 = "NMOS(LEVEL=54 VERSION=4.8.3 VTH0=0.45 U0=0.035 TOXE=4n NDEP=2e17 VSAT=1e5 LPE0=0 DVT0=1 ETA0=0.02)"
 SHORT4 = "NMOS(LEVEL=54 VERSION=4.8.3 VTH0=0.4 K1=0.35 K2=0 LPE0=0 U0=0.03 TOXE=2n NDEP=1e18 VSAT=1e5{extra})"
+THIN4 = "NMOS(LEVEL=54 VERSION=4.8.3 VTH0=0.4 K1=0.35 K2=0 LPE0=0 U0=0.03 TOXE={toxe} NDEP=1e18 VSAT=1e5{extra})"
 NJF = "NJF(VTO=-2 BETA=1m LAMBDA=0.02)"
 NMF = "NMF(VTO=-2 BETA=1m LAMBDA=0.02 ALPHA=2 B=0.3)"
 
@@ -576,6 +577,55 @@ def bsim4_effects(out, ja, program, facts):
     save(s, out, "device-bsim4-effects", ja)
 
 
+def gate_tunnelling(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 416, t("Tunnelling current through the gate oxide of BSIM4", "BSIM4 のゲート酸化膜を抜けるトンネル電流"),
+            t("Size of the gate current of a transistor of 10 by 1 µm on logarithmic scales. Left, over the gate voltage: "
+              "each 0.5 to 1 nm of oxide less raises the current by some decades. Right, over the drain voltage: without "
+              "PIGCD on the card the current falls by almost two decades within the first 0.05 V, with PIGCD = 1 by a "
+              "quarter up to 1.2 V.",
+              "10 × 1 µm のトランジスタのゲート電流の大きさ（対数目盛り）。左はゲート電圧に対する値で、酸化膜が 0.5〜1 nm 薄くなると"
+              "電流が数桁増える。右はドレイン電圧に対する値で、カードに PIGCD がないと最初の 0.05 V で 2 桁近く下がり、"
+              "PIGCD = 1 では 1.2 V までに 4 分の 1 ほど下がるだけである。"))
+
+    def gate(toxe, extra, vg, vd, sweep, x):
+        points = program.sweep(f"VG g 0 {vg}\nVD d 0 {vd}\nM1 d g 0 0 N W=10u L=1u\n"
+                               f".model N {THIN4.format(toxe=toxe, extra=extra)}\n"
+                               f".options GMIN=1e-20 ABSTOL=1e-18 RELTOL=1e-6\n.dc {sweep}", x, "i(vg)")
+        return [(v, abs(i)) for v, i in points]
+
+    s.text(74, 24, t("Over the gate voltage, V(d) = 0", "ゲート電圧に対して、V(d) = 0"), size=14, weight="bold")
+    s.text(74, 42, "IGCMOD=1 IGBMOD=1", size=12.5, fill=MUTED)
+    p = Plot(s, 74, 62, 334, 262, (-1.2, 1.2), (1e-18, 1e-4), ylog=True, ytitle_dx=52)
+    p.frame([(-1.2 + 0.4 * i, minus(f"{-1.2 + 0.4 * i:.1f}")) for i in range(7)], decades(-18, -4, 2), "V(g) [V]",
+            t("size of the gate current [A]", "ゲート電流の大きさ [A]"))
+    for toxe, color in (("1.5n", C_BE), ("2n", C_TRAP), ("3n", C_TRB)):
+        points = gate(toxe, " IGCMOD=1 IGBMOD=1", 0, 0, "VG -1.2 1.2 0.02", "vg")
+        # The size of a current that passes through 0 at V(g) = 0
+        for side in ([q for q in points if q[0] < -1e-9], [q for q in points if q[0] > 1e-9]):
+            p.curve([(v, i) for v, i in side if i > 1e-18], color)
+        label(p, 1.2, at(points, 1.2), minus(f"{toxe[:-1]} nm"), dx=-6, dy=-8, anchor="end")
+        facts.append(f"device-bsim4-tunnelling: TOXE={toxe}: {at(points, 1.2):.4g} A at VG = 1.2 V, "
+                     f"{at(points, -1.2):.4g} A at -1.2 V")
+
+    s.text(500, 24, t("Over the drain voltage, V(g) = 1.2 V", "ドレイン電圧に対して、V(g) = 1.2 V"), size=14, weight="bold")
+    s.text(500, 42, "IGCMOD=1, TOXE=1.5n", size=12.5, fill=MUTED)
+    p = Plot(s, 500, 62, 334, 262, (0, 1.2), (1e-9, 1e-5), ylog=True, ytitle_dx=48)
+    p.frame([(0.2 * i, f"{0.2 * i:.1f}") for i in range(7)], decades(-9, -5), "V(d) [V]",
+            t("gate current [A]", "ゲート電流 [A]"))
+    for name, extra, color in (("PIGCD = 1", " PIGCD=1", C_TRAP),
+                               (t("PIGCD not given", "PIGCD の指定なし"), "", C_BE)):
+        points = gate("1.5n", " IGCMOD=1" + extra, 1.2, 0, "VD 0 1.2 0.01", "vd")
+        p.curve(points, color)
+        label(p, 1.2, at(points, 1.2), name, dx=-6, dy=-10, anchor="end")
+        facts.append(f"device-bsim4-tunnelling: {extra or 'no PIGCD'}: "
+                     + ", ".join(f"{at(points, v):.4g} A at VD = {v}" for v in (0, 0.05, 1.2)))
+    s.text(74, 382, t("W = 10 µm, L = 1 µm, 27 °C. The card, with the parameters named above:",
+                      "W = 10 µm、L = 1 µm、27 °C。上に挙げたパラメーターのほかは、次のカード："), size=12.5, fill=MUTED)
+    s.text(74, 402, ".model N " + THIN4.format(toxe="…", extra=""), size=12, fill=MUTED)
+    save(s, out, "device-bsim4-tunnelling", ja)
+
+
 def mos_temperature(out, ja, program, facts):
     t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
     s = Svg(860, 402, t("A MOSFET at three temperatures", "三つの温度での MOSFET"),
@@ -732,8 +782,8 @@ def switching(out, ja, program, facts):
     save(s, out, "device-switching", ja)
 
 
-RUNS = [diode, bipolar_curves, mos_levels, mos_capacitance, bsim4_effects, mos_temperature, mos_noise, jfet_mesfet,
-        switching]
+RUNS = [diode, bipolar_curves, mos_levels, mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature,
+        mos_noise, jfet_mesfet, switching]
 
 
 def main() -> int:

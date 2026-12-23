@@ -3513,6 +3513,156 @@ class CliAnalyses(unittest.TestCase):
                 for value, ref in zip(rows, refs, strict=True):
                     self.assertAlmostEqual(float(value), ref, delta=5e-5 * ref)
 
+    # A BSIM4 card whose gate oxide of 1.5 nm lets a tunnelling current through
+    TUNNELLING = {"nmos": "vth0=.4 k1=.35 k2=0 lpe0=0 u0=.03 toxe=1.5n ndep=1e18 vsat=1e5",
+                  "pmos": "vth0=-.4 k1=.35 k2=0 lpe0=0 u0=.01 toxe=1.5n ndep=1e18 vsat=1e5"}
+
+    def tunnelling_deck(self, kind, card, voltages, geometry="w=10u l=1u", temp=27, ac=None, controls=""):
+        sign = 1 if kind == "nmos" else -1
+        sources = "".join(f"V{t} {t} 0 DC {sign*v} AC {int(t == ac)}\n"
+                          for t, v in zip("gdb", voltages, strict=True))
+        return (f"Gate tunnelling\n{sources}Vs s 0 0\nM1 d g s b ch {geometry}\n"
+                f".model ch {kind} level=14 version=4.8.3 {self.TUNNELLING[kind]} {card}\n"
+                f".options temp={temp} tnom=27 reltol=1e-9 abstol=1e-20 vntol=1e-12 gmin=1e-20\n{controls}.end\n")
+
+    def test_bsim4_gate_tunnelling_dc(self):
+        # ngspice-47 (run 2026-12-24): the currents of Vg, Vd, Vs and Vb.
+        # IGCMOD gives the currents to the channel (divided by PIGCD, whose
+        # default depends on the bias) and to the overlaps of length DLCIG,
+        # and IGBMOD that to the bulk.
+        short = "w=2u l=.12u nf=3 m=2"
+        for kind, card, voltages, temp, geometry, reference in (
+                ("nmos", "igcmod=1", (1.2, 0, 0), 27, "w=10u l=1u",
+                 (-2.98059319e-06, 1.490296595e-06, 1.490296595e-06, 0)),
+                ("pmos", "igcmod=2", (1.2, .05, 0), 27, "w=10u l=1u",
+                 (2.027110051e-09, 3.616133958e-05, -3.616336669e-05, 0)),
+                ("nmos", "igcmod=2 pigcd=.3 nigc=1.4 aigc=.0133 bigc=.0017 cigc=.07", (.8, .6, -.6), 110, short,
+                 (-3.478537076e-08, -.0003632997616, .0003633345469, 0)),
+                ("nmos", "igcmod=1 dlcig=20n dlcigd=35n poxedge=.95 ntox=1.3 toxref=2n", (1.1, -.7, -.9), 27,
+                 "w=10u l=1u", (-1.495758901e-06, .001496804969, -.00149530921, 0)),
+                ("pmos", "igcmod=2 lint=8n ngate=8e19 vfbsdoff=.12 tvfbsdoff=.002 aigs=.0101 aigsd=.0094 "
+                 "bigsd=.0007 cigsd=.04", (-.9, .5, -.4), 110, short,
+                 (-5.269783864e-09, 4.033528261e-09, 1.236255603e-09, 0)),
+                ("nmos", "igbmod=1", (1.2, 1.2, 0), 27, "w=10u l=1u",
+                 (-8.735892878e-08, -.0008126793512, .0008126793512, 8.735892878e-08)),
+                ("pmos", "igbmod=1 aigbacc=.013 bigbacc=.0016 cigbacc=.07 nigbacc=1.2", (-1.2, 0, 0), 27,
+                 "w=10u l=1u", (-1.525280578e-06, 0, 0, 1.525280578e-06)),
+                ("pmos", "igbmod=1 aigbinv=.0108 bigbinv=.00094 cigbinv=.0065 eigbinv=.9 nigbinv=2.5",
+                 (1.1, -.7, -.9), 110, short + " mult_i=1.5",
+                 (4.61158197e-07, -.001819242373, .001819242373, -4.61158197e-07)),
+                ("nmos", "igcmod=2 igbmod=1 dlcig=10n dlcigd=14n aigd=.0128 bigd=.0016 cigd=.07 lpe0=2e-7 k3=5 "
+                 "w0=1e-6 dvt0=1.5 kt1=-.2 kt1l=1e-9", (.9, .3, -.3), 110, short,
+                 (-1.709187179e-08, -.0002708907128, .0002709077599, 4.477702306e-11)),
+                ("nmos", "igcmod=2 igbmod=1 dlcig=10n tempmod=2 at=1e-3 ua1=1e-3 ub1=0 uc1=0", (.9, .3, -.3), 110,
+                 short, (-1.074570398e-08, -.0005281817589, .0005281924131, 9.144898946e-11))):
+            with self.subTest(kind=kind, card=card, voltages=voltages):
+                gate = voltages[0] if kind == "nmos" else -voltages[0]
+                result, _ = self.run_deck(self.tunnelling_deck(
+                    kind, card, voltages, geometry, temp,
+                    controls=f".dc Vg {gate} {gate} 1\n.print dc i(Vg) i(Vd) i(Vs) i(Vb)\n"))
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn("is not used", result.stderr)
+                _, rows = self.table(result.stdout, "DC Sweep Table")
+                for value, expected in zip(rows[0][1:], reference, strict=True):
+                    self.assertAlmostEqual(value, expected, delta=1e-5 * abs(expected) + 1e-16)
+
+    def test_bsim4_gate_tunnelling_ac(self):
+        # ngspice-47 (run 2026-12-24): the real part of the current of Vg for
+        # a unit AC voltage at the gate, the drain and the bulk. That of the
+        # bulk comes from the DC currents of ngspice around Vb: for Igb its AC
+        # (b4ld.c) also multiplies the derivative of the factor Vgs - Vbs by
+        # dVbseff/dVbs, which puts it off by 0.13 % in the third case.
+        for kind, card, voltages, reference in (
+                ("nmos", "igcmod=1 dlcig=20n", (.8, 1, -.5), (-1.136857891e-07, 1.112666634e-08, -1.762881e-10)),
+                ("pmos", "igcmod=2 pigcd=.3", (1.1, -.6, -.7), (-2.070503462e-06, 2.069833391e-06, -1.255676321e-07)),
+                ("nmos", "igbmod=1", (1.2, .3, 0), (-9.553130948e-07, 0, 7.17349602e-08)),
+                ("pmos", "igbmod=1", (-1, .4, -.2), (-6.68527459e-07, 0, 6.680062735e-07))):
+            for port, expected in zip("gdb", reference, strict=True):
+                with self.subTest(kind=kind, card=card, port=port):
+                    result, _ = self.run_deck(self.tunnelling_deck(
+                        kind, card, voltages, ac=port, controls=".ac lin 1 1 1\n.print ac ir(Vg)\n"))
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    _, rows = self.table(result.stdout, "AC Analysis Table")
+                    self.assertAlmostEqual(rows[0][1], expected, delta=1e-5 * abs(expected) + 1e-16)
+
+    def test_bsim4_gate_tunnelling_shot_noise(self):
+        # ngspice-47 (run 2026-12-24): the noise voltage at the gate behind
+        # 1 Mohm and at the drain behind 100 ohm, without flicker noise. The
+        # gate currents add their shot noise, 2 q I each: without them the
+        # gate has 1.287e-7 V/rtHz of its resistor.
+        for kind, card, voltages, at_gate, at_drain in (
+                ("nmos", "igcmod=1 dlcig=20n", (.8, 1, -.5), 1.437270971882e-07, 1.252395836197e-08),
+                ("pmos", "igcmod=2 pigcd=.3", (1.1, -.6, -.7), 1.854587155616e-07, 7.058003335367e-09),
+                ("nmos", "igbmod=1", (1.2, .3, 0), 1.12183599232e-07, 5.751678857135e-09),
+                ("pmos", "igbmod=1", (-1, .4, -.2), 9.92180857169e-08, 1.287480723393e-09)):
+            for node, expected in (("g", at_gate), ("d", at_drain)):
+                with self.subTest(kind=kind, card=card, node=node):
+                    deck = self.tunnelling_deck(kind, card + " noia=0 noib=0 noic=0", voltages, ac="g",
+                                                controls=f".noise v({node}) Vg lin 1 1k 1k\n")
+                    deck = deck.replace("Vg g 0", "Rg gg g 1meg\nVg gg 0").replace("Vd d 0", "Rd dd d 100\nVd dd 0")
+                    result, _ = self.run_deck(deck)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    noise = float(re.search(r"^1000\t(\S+)\t", result.stdout, re.M)[1])
+                    self.assertAlmostEqual(noise, expected, delta=2e-5 * expected)
+
+    def test_bsim4_gate_tunnelling_discharges_the_gate(self):
+        # ngspice-47 (run 2026-12-24): a capacitor of 1 pF at the gate loses
+        # its charge through the oxide alone. The pole of the same node is
+        # that of its AC voltage: V = R I / (1 - s / pole).
+        for kind, sign, reference in (("nmos", 1, (.905329, .597043, .490255)),
+                                      ("pmos", -1, (-1.14717, -1.00985, -.904179))):
+            with self.subTest(kind=kind):
+                circuit = (f"Gate discharge\nM1 0 g 0 0 ch w=10u l=1u\nC1 g 0 1p\n"
+                           f".model ch {kind} level=14 version=4.8.3 {self.TUNNELLING[kind]} "
+                           "igcmod=2 igbmod=1 dlcig=20n\n.options reltol=1e-9 abstol=1e-20 gmin=1e-20\n")
+                result, _ = self.run_deck(
+                    circuit + f".ic v(g)={1.2*sign}\n.tran 1n 2u uic\n.measure tran a find v(g) at=.2u\n"
+                    ".measure tran b find v(g) at=1u\n.measure tran c find v(g) at=2u\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for name, expected in zip("abc", reference, strict=True):
+                    value = float(re.search(rf"^{name} = (\S+)", result.stdout, re.M)[1])
+                    self.assertAlmostEqual(value, expected, delta=1e-5)
+
+                result, _ = self.run_deck(
+                    circuit + f"I1 0 g {2e-6*sign} AC 1\n.pz g 0 g 0 cur pol\n.ac lin 1 100k 100k\n"
+                    ".print ac vr(g) vi(g)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                pole = float(re.search(r"^ +1 +(-\S+) +0", result.stdout, re.M)[1])
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                frequency, real, imaginary = rows[0]
+                expected = 2 * math.pi * frequency * real / imaginary
+                self.assertAlmostEqual(pole, expected, delta=2e-5 * abs(expected))
+
+    def test_bsim4_gate_tunnelling_card(self):
+        # As in the BSIM4 4.8.3 code: a selector out of range is 0, DLCIG
+        # defaults to LINT, a negative length is 0, and a factor that must be
+        # positive stops the program (only when its current is selected).
+        def gate_current(card):
+            result, _ = self.run_deck(self.tunnelling_deck(
+                "nmos", card, (1.2, 1.2, 0), controls=".dc Vg 1.2 1.2 1\n.print dc i(Vg)\n"))
+            if result.returncode:
+                return None, result.stderr
+            return self.table(result.stdout, "DC Sweep Table")[1][0][1], result.stderr
+
+        for card, warning in (("igcmod=3", "IGCMOD 3 is not one of 0 to 2; 0 is used"),
+                              ("igbmod=2", "IGBMOD 2 is not one of 0 to 1; 0 is used")):
+            current, messages = gate_current(card)
+            self.assertAlmostEqual(current, 0, delta=1e-18)
+            self.assertIn(warning, messages)
+        without_overlap = gate_current("igcmod=1")[0]
+        self.assertLess(gate_current("igcmod=1 lint=8n")[0], 5 * without_overlap)
+        self.assertEqual(gate_current("igcmod=1 lint=8n")[0], gate_current("igcmod=1 lint=8n dlcig=8n dlcigd=8n")[0])
+        current, messages = gate_current("igcmod=1 dlcig=-5n")
+        self.assertEqual(current, without_overlap)
+        self.assertIn("dlcig=-5e-09 is negative; 0 is used", messages)
+        for name, selector in (("nigc", "igcmod"), ("poxedge", "igcmod"), ("pigcd", "igcmod"), ("toxref", "igcmod"),
+                               ("nigbacc", "igbmod"), ("nigbinv", "igbmod"), ("toxref", "igbmod")):
+            with self.subTest(name=name, selector=selector):
+                current, messages = gate_current(f"{selector}=1 {name}=0")
+                self.assertIsNone(current)
+                self.assertIn(f"BSIM4 {name.upper()} must be positive", messages)
+                self.assertIsNotNone(gate_current(f"{name}=0")[0])
+
     def test_bsim4_noise_length_validation(self):
         for mode, lintnoi, expected_status in ((1, "240n", 0), (1, "250n", 1),
                                                (1, "260n", 1), (0, "260n", 0)):

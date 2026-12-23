@@ -397,14 +397,15 @@ says otherwise.
   the thermal voltage, short-channel effects and DIBL. The earlier
   [measurements documented at `60c52d5`](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.md)
   do not establish error bounds for this preview.
-- **BSIM4 computes no tunnelling current through the gate oxide.** A card
-  with `IGCMOD` or `IGBMOD` other than 0 gets a warning that the current is
-  not computed, and the parameters of this current (`AIGC`, `NTOX`, `TOXREF`
-  and so on) are named in a warning as not used. The gate current at DC is
-  0. For `VTH0=0.4 K1=0.35 K2=0 LPE0=0 U0=0.03 TOXE=1.5n
-  NDEP=1e18 VSAT=1e5`, W/L = 10 µm / 1 µm, V<sub>GS</sub> = 1.2 V and the
-  other terminals at 0 V, ngspice-47 gives 2.98 µA with `IGCMOD=1` and 87 nA
-  with `IGBMOD=1` (run 2026-12-23). Both are 0 by default, in ngspice-47 too.
+- **In AC, BSIM4's tunnelling current to the bulk (`IGBMOD=1`) differs
+  slightly from ngspice-47.** The current has the factor V<sub>GS</sub> −
+  V<sub>BS</sub>, and the BSIM4 4.8.3 code multiplies the derivative of this
+  factor by that of the effective body voltage, which does not belong there.
+  For `VTH0=0.4 K1=0.35 K2=0 LPE0=0 U0=0.03 TOXE=1.5n NDEP=1e18 VSAT=1e5`,
+  W/L = 10 µm / 1 µm, V<sub>G</sub> = 1.2 V, V<sub>D</sub> = 0.3 V and
+  V<sub>B</sub> = 0, dI<sub>G</sub>/dV<sub>B</sub> is −7.164e-8 S in the AC of
+  ngspice-47. The slope of its own DC current is −7.173e-8 S, the value here
+  (run 2026-12-24). The DC currents agree.
 - **In AC, BSIM4's leakage with `GIDLMOD=1` and `KGIDL` differs from
   ngspice-47.** The factor of `KGIDL` depends on the voltage between bulk
   and drain. The AC of ngspice-47 leaves its change with the drain voltage

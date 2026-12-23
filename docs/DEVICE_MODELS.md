@@ -22,6 +22,7 @@ missing in a model, see [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
 - [MOSFET: which level](#mosfet-which-level)
 - [MOSFET: gate capacitances](#mosfet-gate-capacitances)
 - [MOSFET: four effects of BSIM4](#mosfet-four-effects-of-bsim4)
+- [MOSFET: tunnelling through the gate of BSIM4](#mosfet-tunnelling-through-the-gate-of-bsim4)
 - [MOSFET: temperature](#mosfet-temperature)
 - [MOSFET: noise](#mosfet-noise)
 - [JFET and MESFET](#jfet-and-mesfet)
@@ -149,7 +150,7 @@ M4 d4 g 0 0 N4 W=10u L=0.25u
 | Mobility falls with the gate voltage | No | `THETA` | `UA`, `UB`, `UC`, `EU` |
 | Threshold falls with the drain voltage | No | `ETA` | `ETA0`, `ETAB`, `DSUB` |
 | Length and width change the threshold | No | `XJ`, `DELTA` | `DVT0` to `DVT2W`, `LPE0`, `K3`, `W0` |
-| Gate leakage by tunnelling | No | No | No ([known issues](../KNOWN_ISSUES.md#device-models)) |
+| Gate leakage by tunnelling | No | No | `IGCMOD`, `IGBMOD` ([figure](#mosfet-tunnelling-through-the-gate-of-bsim4)) |
 | Good for | Learning, estimates by hand | Older cards, channels of some micrometres | Cards made for BSIM4 |
 
 Level 1 is not wrong in this figure. It answers another question: what a
@@ -198,6 +199,29 @@ The last two are off unless the card gives `NGATE` and `AGIDL`. The Reference
 Manual has their parameters:
 [leakage](REFERENCE_MANUAL.md#bsim4-gate-induced-leakage-level14-or-54),
 [depletion](REFERENCE_MANUAL.md#bsim4-poly-gate-depletion-level14-or-54).
+
+## MOSFET: tunnelling through the gate of BSIM4
+
+![Size of the gate current. Left, over the gate voltage for oxides of 1.5, 2 and 3 nm: at 1.2 V it is 3 µA, 11 nA and 0.26 pA. Right, over the drain voltage: without PIGCD it falls by almost two decades within 0.05 V, with PIGCD = 1 by a quarter up to 1.2 V.](figures/device-bsim4-tunnelling.svg)
+
+The gate of a transistor takes no direct current unless the card says so.
+With `IGCMOD` and `IGBMOD` BSIM4 computes the current that tunnels through
+the oxide.
+
+| `TOXE` | Gate current at V(g) = 1.2 V | At −1.2 V |
+| --- | --- | --- |
+| 1.5 nm | 3.07 µA | 0.78 µA |
+| 2 nm | 11.4 nA | 2.4 nA |
+| 3 nm | 0.26 pA | 0.036 pA |
+
+- It matters for a node that must hold its charge, such as a sampling
+  capacitor or a dynamic gate, and for the leakage of a large circuit.
+- The right panel shows a trap: a card without `PIGCD` has almost no gate
+  current once the drain has a voltage. That is the default of the BSIM4 code,
+  and ngspice-47 does the same.
+
+The Reference Manual has the
+[parameters](REFERENCE_MANUAL.md#bsim4-gate-tunnelling-current-level14-or-54).
 
 ## MOSFET: temperature
 

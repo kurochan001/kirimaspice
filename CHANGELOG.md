@@ -55,13 +55,16 @@
   resistances of BSIM4 follows the BSIM4 code and ngspice-47, where the BSIM4
   manual differs: it is that of `TNOM` at every temperature, and `VFBSDOFF`
   and `TVFBSDOFF` do not enter. These two act only on the gate tunnelling
-  current, which is not computed, so a warning now names them as not used.
-  In the cards tried, the current away from `TNOM` changes by up to 0.03 %, by
-  0.2 % with a low `NGATE` of 1e18, and with `VFBSDOFF=0.1` by about 0.3 %.
-- A BSIM4 card with `IGCMOD` or `IGBMOD` other than 0 gets a warning that the
-  tunnelling current through the gate is not computed, and `NTOX` and
-  `TOXREF` are named as not used. They were read without a word. The results
-  are the same as before.
+  current. In the cards tried, the current away from `TNOM` changes by up to
+  0.03 %, by 0.2 % with a low `NGATE` of 1e18, and with `VFBSDOFF=0.1` by
+  about 0.3 %.
+- BSIM4 computes the tunnelling current through the gate oxide, to the
+  channel, source and drain (`IGCMOD` 1 and 2) and to the bulk (`IGBMOD=1`),
+  in every analysis and with its shot noise. The two selectors were read
+  without a word and the gate current was 0, so cards that set them now have
+  a gate current: 3 µA for `TOXE=1.5n` and 11 nA for 2 nm at 1.2 V, for a
+  transistor of 10 µm by 1 µm. Other cards give the same results as before.
+  [BSIM4 gate tunnelling current](docs/REFERENCE_MANUAL.md#bsim4-gate-tunnelling-current-level14-or-54)
 - Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
   that `IC=` of a capacitor sets, the voltages of the sources, and the
   branch currents. It had only the voltages of `.IC` and zeros elsewhere,

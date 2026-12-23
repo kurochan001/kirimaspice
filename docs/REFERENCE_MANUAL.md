@@ -521,7 +521,7 @@ device in a small circuit and reading its class.
 | `M` level 1 | gate (Meyer, with `TOX`), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L` | yes |
 | `M` level 3 | gate (Meyer), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `UO`, `W`, `L`, `GAMMA`, `THETA` | yes |
 | `M` BSIM3 (simplified) | gate capacitances, bulk junctions | channel thermal, flicker | yes | `VTH0`, `W`, `L` | no |
-| `M` BSIM4 | terminal charges, overlaps, fringes, junctions | channel thermal, flicker, induced gate | yes | — | yes |
+| `M` BSIM4 | terminal charges, overlaps, fringes, junctions | channel thermal, flicker, induced gate, shot of the gate tunnelling | yes | — | yes |
 | `M` SiC MOSFET | gate overlaps `CGSO`, `CGDO` | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L`, `THETA`, `RDRIFT` | no |
 | `M` GaN HEMT | constant `CGS`, `CGD`, `CDS` | channel thermal, flicker | yes | `vth`, `beta`, `lambda` | no |
 | `M` FinFET | constant `CGS`, `CGD` | channel thermal, flicker | threshold and mobility | `VTH`, `HFIN`, `U0` | yes |
@@ -557,13 +557,52 @@ the source (GISL). It flows when the card gives `AGIDL` or `AGISL`, which are
 | `GIDLCLAMP` | −1e-5 | upper limit (V) of V<sub>BD</sub> − `FGIDL` |
 | `AGISL`, `BGISL`, `CGISL`, `EGISL`, `RGISL`, `KGISL`, `FGISL` | those of GIDL | the same for the source |
 
+### BSIM4 gate tunnelling current (`LEVEL=14` or `54`)
+
+A current tunnels from the gate through a thin oxide, and grows by decades
+for each nanometre less. `IGCMOD` and `IGBMOD` select its parts, and both are
+0 by default, for no gate current. The currents enter in every analysis, and each adds its shot noise.
+They follow the BSIM4 4.8.3 code. [This figure](DEVICE_MODELS.md#mosfet-tunnelling-through-the-gate-of-bsim4)
+shows their size.
+
+| Current | From the gate to | Selected by | Parameters |
+| --- | --- | --- | --- |
+| Igc | the channel, and from there to source and drain | `IGCMOD` 1 or 2 | `AIGC`, `BIGC`, `CIGC`, `NIGC`, `PIGCD` |
+| Igs, Igd | the overlaps with source and drain | the same, and `DLCIG` above 0 | `AIGS` to `CIGD`, `DLCIG`, `DLCIGD`, `POXEDGE`, `VFBSDOFF` |
+| Igb | the bulk | `IGBMOD=1` | `AIGBACC` to `NIGBACC`, `AIGBINV` to `NIGBINV` |
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `IGCMOD` | 0 | 1 starts Igc at `VTH0`, 2 at the threshold with the body and drain effects; another value is read as 0 with a warning |
+| `IGBMOD` | 0 | 1 for Igb; another value is read as 0 with a warning |
+| `AIGC`, `BIGC`, `CIGC` | N: 1.36e-2, 1.71e-3, 0.075; P: 9.8e-3, 7.59e-4, 0.03 | the barrier of the oxide for Igc |
+| `AIGS`, `BIGS`, `CIGS`, `AIGD`, `BIGD`, `CIGD` | those of `AIGC`, `BIGC`, `CIGC` by default | the barrier for Igs and Igd; `AIGSD`, `BIGSD` and `CIGSD` set both ends and go before them |
+| `NIGC` | 1 | swing factor of Igc below the threshold |
+| `PIGCD` | from the bias | how fast Igc falls along the channel (1/V), see below |
+| `DLCIG`, `DLCIGD` | `LINT`, `DLCIG` | length (m) of the overlaps that carry Igs and Igd; a negative length is 0 |
+| `POXEDGE` | 1 | oxide thickness of the overlaps over `TOXE` |
+| `VFBSDOFF`, `TVFBSDOFF` | 0, 0 | offset (V) of the flat-band voltage of the overlaps, and its temperature coefficient (1/K) |
+| `AIGBACC`, `BIGBACC`, `CIGBACC`, `NIGBACC` | 1.36e-2, 1.71e-3, 0.075, 1 | barrier and swing factor of Igb in accumulation |
+| `AIGBINV`, `BIGBINV`, `CIGBINV`, `NIGBINV` | 1.11e-2, 9.49e-4, 0.006, 3 | the same in inversion |
+| `EIGBINV` | 1.1 | oxide voltage (V) at which Igb in inversion starts |
+| `TOXREF`, `NTOX` | 3e-9, 1 | the currents are proportional to (`TOXREF`/`TOXE`)<sup>`NTOX`</sup>/`TOXE`² |
+
+`NIGC`, `POXEDGE`, `PIGCD`, `NIGBACC`, `NIGBINV` and `TOXREF` must be
+positive when their current is selected; the program stops otherwise.
+
+Give `PIGCD` when the gate current matters with a voltage at the drain.
+Without it, the BSIM4 code derives a value from `TOXE` and the bias that is
+between 1000 and 2000 per volt in the example of the figure. Igc then falls from 2.98 µA
+at V<sub>DS</sub> = 0 to 35 nA at 0.05 V and 4.3 nA at 1.2 V. With `PIGCD=1`
+it is 2.17 µA at 1.2 V. ngspice-47 gives the same currents.
+
 ### BSIM4 poly-gate depletion (`LEVEL=14` or `54`)
 
 A gate of poly-silicon depletes at its oxide when the transistor is on, and
 the depleted layer takes a part of the gate voltage. `NGATE` is the doping of
 the gate (cm<sup>−3</sup>; a value above 1e23 is read as m<sup>−3</sup>). The
-channel current, the charges and the gate-induced leakage then follow from
-the gate voltage that is left. As in the BSIM4 code, there is no depletion
+channel current, the charges, the gate-induced leakage and the gate
+tunnelling current then follow from the gate voltage that is left. As in the BSIM4 code, there is no depletion
 without `NGATE` (default 0), and none for a doping of 1e18 cm<sup>−3</sup>
 or less. The third panel of
 [this figure](DEVICE_MODELS.md#mosfet-four-effects-of-bsim4) shows two dopings.

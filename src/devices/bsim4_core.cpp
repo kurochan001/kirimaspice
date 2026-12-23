@@ -29,6 +29,7 @@
 #include <limits>
 #include <numbers>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <spdlog/spdlog.h>
@@ -94,6 +95,22 @@ inline T guard_positive(const T& value, const std::type_identity_t<T>& fallback)
 constexpr Real kExpThreshold = 34.0;
 constexpr Real kMaxExp = 5.834617425e14;
 constexpr Real kMinExp = 1.713908431e-15;
+
+/// v where it is positive and about 0 where it is negative, with a transition
+/// of the width of scale.
+template <typename T>
+T smooth_positive(const T& v, const T& scale) {
+    const T ratio = v / scale;
+    return ratio > kExpThreshold ? v : scale * log1p(exp(max(ratio, T(-kExpThreshold))));
+}
+
+/// The flat-band voltage vfb, limited smoothly to the gate-to-bulk voltage vgb
+/// (Vfbeff of b4ld.c).
+template <typename T>
+T effective_flat_band(Real vfb, const T& vgb) {
+    const T margin = vfb - vgb - 0.02;
+    return vfb - 0.5 * (margin + sqrt(margin * margin + 0.08 * std::abs(vfb)));
+}
 
 template <typename T>
 T short_channel_factor(const T& x) {
@@ -199,6 +216,25 @@ T effective_gate_voltage(const BSIM4Params& p, const T& vgs) {
     return vgs - (1.12 - 0.5 * (margin + sqrt(margin * margin + 0.224)));
 }
 
+/// Exp with the limits of the BSIM4 4.8.3 code.
+template <typename T>
+T limited_exp(const T& x) {
+    return exp(clamp(x, -kExpThreshold, kExpThreshold));
+}
+
+/// The barrier of the gate oxide that carriers tunnel through: AIGC, BIGC and
+/// CIGC, or their counterparts of another current.
+struct OxideBarrier {
+    Real a, b, c;
+
+    /// The probability of tunnelling at the oxide voltage vox. scale is the
+    /// constant B of the carriers times the oxide thickness.
+    template <typename T>
+    T transparency(Real scale, const T& vox) const {
+        return limited_exp(-scale * (a - b * vox) * (1.0 + c * vox));
+    }
+};
+
 /// The parameters of GIDL, or those of GISL.
 struct LeakageCard {
     Real a, b, c, e, r, k, f;
@@ -270,6 +306,19 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
                               {&BSIM4Params::kgisl, &BSIM4Params::kgidl},
                               {&BSIM4Params::fgisl, &BSIM4Params::fgidl}}) {
         if (std::isnan(params_.*gisl)) params_.*gisl = params_.*gidl;
+    }
+    // The barrier of the gate oxide to electrons, or to holes
+    params_.check_gate_tunnelling();
+    for (auto [parameter, electrons, holes] : {std::tuple{&BSIM4Params::aigc, 1.36e-2, 9.80e-3},
+                                               {&BSIM4Params::aigs, 1.36e-2, 9.80e-3},
+                                               {&BSIM4Params::aigd, 1.36e-2, 9.80e-3},
+                                               {&BSIM4Params::bigc, 1.71e-3, 7.59e-4},
+                                               {&BSIM4Params::bigs, 1.71e-3, 7.59e-4},
+                                               {&BSIM4Params::bigd, 1.71e-3, 7.59e-4},
+                                               {&BSIM4Params::cigc, 0.075, 0.03},
+                                               {&BSIM4Params::cigs, 0.075, 0.03},
+                                               {&BSIM4Params::cigd, 0.075, 0.03}}) {
+        if (std::isnan(params_.*parameter)) params_.*parameter = p_channel ? holes : electrons;
     }
     params_.ckappas = std::max(0.02, params_.ckappas);
     params_.ckappad = std::max(0.02, params_.ckappad);
@@ -429,6 +478,8 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     const Real sqrtPhi_nom = params_.sqrtPhi;  // For k1ox body effect term
     const Real vbi_nom = params_.vbi;          // For V0 = vbi - phi in Delt_vth
     const Real phi_nom = params_.phi;          // For V0 = vbi - phi in Delt_vth
+    const bool tunnelling = params_.computes_gate_tunnelling();
+    const Real flat_band_nom = tunnelling ? zero_bias_flat_band(temperature) : 0.0;
 
     spdlog::debug("[evaluate call {}] AFTER save: saved phi={:.6e}, sqrtPhi={:.6e}, vbi={:.6e}, Xdep0={:.6e}",
                  eval_call_count_, saved_params.phi, saved_params.sqrtPhi, saved_params.vbi, saved_params.Xdep0);
@@ -494,10 +545,28 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
                       b = Voltage::variable(vbs, 2) * polarity_;
         op.gidl = leakage({p.agidl, p.bgidl, p.cgidl, p.egidl, p.rgidl, p.kgidl, p.fgidl}, d, g, b - d);
         op.gisl = leakage({p.agisl, p.bgisl, p.cgisl, p.egisl, p.rgisl, p.kgisl, p.fgisl}, -d, g - d, b);
+
+        if (tunnelling) {
+            const auto gate = gate_tunnelling(channel, flat_band_nom, temperature);
+            auto scaled = [&](const Voltage& finger) {
+                const Voltage i = polarity_ * mult_current * finger;
+                return BSIM4Leakage{i.value, i.slope[0], i.slope[1], i.slope[2]};
+            };
+            op.gate_source = scaled(gate.source);
+            op.gate_drain = scaled(gate.drain);
+            op.gate_bulk = scaled(gate.bulk);
+        }
     }
 
     if (noise) {
-        const auto [bias, th, current] = channel_at(vgs, vds, vbs);
+        const auto channel = channel_at(vgs, vds, vbs);
+        const auto& [bias, th, current] = channel;
+        if (tunnelling) {
+            const auto gate = gate_tunnelling(channel, flat_band_nom, temperature);
+            noise->gate_source = polarity_ * mult_current * gate.source;
+            noise->gate_drain = polarity_ * mult_current * gate.drain;
+            noise->gate_bulk = polarity_ * mult_current * gate.bulk;
+        }
         op.ids = drain_to_source(current.ids, bias.reverse_mode);
         if (params_.fnoimod == 1) {
             noise->unified_flicker_power = unified_flicker_power(bias, th, current, noise_length);
@@ -537,6 +606,101 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     eval_call_count_++;
 
     return op;
+}
+
+Real BSIM4Core::zero_bias_flat_band(Real temperature) const {
+    const auto& p = params_;
+    const Real leff = dimensions_.length, weff = dimensions_.width;
+    // Geometry uses nominal phi
+    const Real lt = p.factor1 * std::sqrt(p.Xdep0);
+    const Real rolloff = p.dvt0 * bsim4_short_channel_factor(p.dvt1 * leff / lt).value +
+                         p.dvt0w * bsim4_short_channel_factor(p.dvt1w * weff * leff / lt).value;
+    // Modes 2 and 3 apply the flat-band slope of BSIM4 13.2. Modes
+    // 0 and 1 take the zero-bias threshold slope in 7.20.
+    const Real slope = p.tempmod == 2 || p.tempmod == 3 ? -p.kt1 : p.kt1 + p.kt1l / leff;
+    return polarity_ * p.vth0 - p.phi - p.k1 * p.sqrtPhi -
+           rolloff * (p.vbi - p.phi) + p.k3 * p.toxe * p.phi / (weff + p.w0) +
+           p.k1ox * p.sqrtPhi * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) +
+           slope * (temperature / p.tnom - 1.0);
+}
+
+// The direct tunnelling of BSIM4 4.8.3 (b4ld.c, b4temp.c): a supply of
+// carriers at the gate voltage v, times the transparency of the oxide barrier
+// at the voltage across the oxide.
+template <typename T>
+BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, Real flat_band,
+                                                Real temperature) const {
+    const auto& p = params_;
+    const auto& [bias, th, current] = channel;
+    const Real vt = bsim4_thermal_voltage(p.tempmod < 2 ? temperature : p.tnom);
+    // Electrons tunnel from the conduction band, and holes from the valence band
+    constexpr Real kElectronA = 4.97232e-7, kElectronB = 7.45669e11;  // [A/V^2], [(g/(F s^2))^0.5]
+    constexpr Real kHoleA = 3.42537e-7, kHoleB = 1.16645e12;
+    auto oxide_factor = [&](Real thickness) {
+        return std::pow(p.toxref / thickness, p.ntox) / (thickness * thickness);
+    };
+    const Real channel_area = dimensions_.width * dimensions_.length * oxide_factor(p.toxe);
+
+    // The voltage across the oxide in accumulation, and in depletion and inversion
+    const T vfbeff = effective_flat_band(flat_band, bias.vgs_eff - bias.vbs_eff);
+    const T accumulation = max(flat_band - vfbeff, T(0.0));
+    const T depleted = bias.vgs_eff - vfbeff - bias.vbs_eff - th.vgsteff;
+    const Real k = p.k1ox;
+    const T depletion = k == 0.0 ? T(0.0) : depleted < 0.0 ? -depleted :
+                        k * (sqrt(0.25 * k * k + depleted) - 0.5 * k);
+    const T inversion = depletion + th.vgsteff;
+
+    BSIM4GateCurrents<T> gate;
+    if (p.igcmod != 0) {
+        const bool holes = polarity_ < 0.0;
+        const Real a = holes ? kHoleA : kElectronA, b = holes ? kHoleB : kElectronB;
+
+        // Igc, and its division between source and drain, where PIGCD tells
+        // how the current falls along the channel
+        const T threshold = p.igcmod == 1 ? T(polarity_ * p.vth0) : th.vth;
+        const T supply = smooth_positive(bias.vgs_eff - threshold, T(p.nigc * vt));
+        const Real scale = b * p.toxe;
+        const T igc = a * channel_area * bias.vgs * supply *
+                      OxideBarrier{p.aigc, p.bigc, p.cigc}.transparency(scale, inversion);
+        T fall = p.pigcd;
+        if (std::isnan(p.pigcd)) {
+            const T drive = th.vgsteff + 1e-20;
+            fall = scale / (drive * drive) * (1.0 - 0.5 * current.vdseff / drive);
+        }
+        const T x = fall * current.vdseff;
+        const T left = limited_exp(-x);
+        const T share = x * x + 2e-4;
+        gate.source = igc * (x + left - 1.0 + 1e-4) / share;
+        gate.drain = igc * (1.0 + 1e-4 - (x + 1.0) * left) / share;
+        if (bias.reverse_mode) std::swap(gate.source, gate.drain);
+
+        // Igs and Igd, through the overlaps
+        const Real edge_oxide = p.toxe * p.poxedge;
+        const Real edge_flat_band = p.diffusion_flat_band() +
+                                    p.vfbsdoff * (1.0 + p.tvfbsdoff * (temperature - p.tnom));
+        auto edge = [&](const T& v, Real length, const OxideBarrier& barrier) -> T {
+            const T field = v - edge_flat_band;
+            const T vox = sqrt(field * field + 1e-4);
+            return a * dimensions_.width * length * oxide_factor(edge_oxide) * v * vox *
+                   barrier.transparency(b * edge_oxide, vox);
+        };
+        const auto& [vgs, vgd] = bias.reverse_mode ? std::tie(bias.vgd, bias.vgs) : std::tie(bias.vgs, bias.vgd);
+        gate.source += edge(vgs, p.dlcig, {p.aigs, p.bigs, p.cigs});
+        gate.drain += edge(vgd, p.dlcigd, {p.aigd, p.bigd, p.cigd});
+    }
+    if (p.igbmod != 0) {
+        // Igb takes the constants of electrons for both polarities, and
+        // scaled ones in inversion
+        const Real scale = kElectronB * p.toxe;
+        const T in_accumulation =
+            smooth_positive(flat_band - bias.vgs_eff + bias.vbs_eff, T(p.nigbacc * vt)) *
+            OxideBarrier{p.aigbacc, p.bigbacc, p.cigbacc}.transparency(scale, accumulation);
+        const T in_inversion =
+            0.75610 * smooth_positive(inversion - p.eigbinv, T(p.nigbinv * vt)) *
+            OxideBarrier{p.aigbinv, p.bigbinv, p.cigbinv}.transparency(1.31724 * scale, inversion);
+        gate.bulk = kElectronA * channel_area * (bias.vgs - bias.vbs) * (in_accumulation + in_inversion);
+    }
+    return gate;
 }
 
 // BSIM4 4.8.3 section 7.4.1, in gate, drain and bulk voltages referred to
@@ -592,18 +756,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
         }, voltages, jacobian);
     }
 
-    // Flat-band voltage at zero body and drain bias, including length, width
-    // and temperature corrections (4.8.3 b4temp). Geometry uses nominal phi.
-    const Real lt = p.factor1 * std::sqrt(p.Xdep0);
-    const Real rolloff = p.dvt0 * bsim4_short_channel_factor(p.dvt1 * leff / lt).value +
-                         p.dvt0w * bsim4_short_channel_factor(p.dvt1w * dimensions_.width * leff / lt).value;
-    // Modes 2 and 3 apply the flat-band slope of BSIM4 13.2. Modes
-    // 0 and 1 take the zero-bias threshold slope in 7.20.
-    const Real flatband_slope = p.tempmod == 2 || p.tempmod == 3 ? -p.kt1 : p.kt1 + p.kt1l / leff;
-    const Real vfb = polarity_ * p.vth0 - p.phi - p.k1 * p.sqrtPhi -
-                     rolloff * (p.vbi - p.phi) + p.k3 * p.toxe * p.phi / (dimensions_.width + p.w0) +
-                     p.k1ox * p.sqrtPhi * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) +
-                     flatband_slope * (temperature / p.tnom - 1.0);
+    const Real vfb = zero_bias_flat_band(temperature);
     const Real voffcv = p.cv_overdrive_offset(temperature);
     const bool use_centroid = p.capmod == 2;
     const Real debye = use_centroid ? std::sqrt(p.epssub * bsim4_thermal_voltage(p.tnom) /
@@ -617,19 +770,15 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
         const Real oxide_cap = area * coxe;
         const T raw = bias.vgs_eff - th.vth;
         const T nvt = th.n * vt;
-        auto overdrive = [](const T& v, const T& scale) -> T {
-            const T ratio = v / scale;
-            return ratio > 34.0 ? v : scale * log1p(exp(max(ratio, -34.0)));
-        };
         T vgst;
         if (p.cvchargemod == 1) {
             const Real mstar = 0.5 + std::atan(p.minvcv) / std::numbers::pi;
             const T offset = voffcv + p.voffcvl / leff - (1.0 - mstar) * raw;
             const Real cdep = p.epssub / p.Xdep0;
-            vgst = overdrive(mstar * raw, nvt) /
+            vgst = smooth_positive<T>(mstar * raw, nvt) /
                    (mstar + th.n * coxe / cdep * exp(clamp(offset / nvt, -34.0, 34.0)));
         } else {
-            vgst = overdrive(raw - voffcv, guard_positive(p.noff * nvt, vt));
+            vgst = smooth_positive<T>(raw - voffcv, guard_positive<T>(p.noff * nvt, vt));
         }
 
         // The single-equation model uses the electrical oxide capacitance
@@ -657,9 +806,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
             drive = 0.5 * (diff + sqrt(diff * diff + 0.004 * vgst));
             c = area * compute_coxeff_and_beta(vgst, T(0.0)).first;
         }
-        const T flatband_arg = vfb - vgb - 0.02;
-        const T vfbeff = vfb - 0.5 * (flatband_arg +
-            sqrt(flatband_arg * flatband_arg + 0.08 * std::abs(vfb)));
+        const T vfbeff = effective_flat_band(vfb, vgb);
         const T dep = vgb - vfbeff - vgst;
         const T depletion = k == 0.0 ? T(0.0) : dep < 0.0 ? dep :
                             k * (sqrt(0.25 * k * k + dep) - 0.5 * k);

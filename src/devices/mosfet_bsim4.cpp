@@ -1,8 +1,8 @@
 // Copyright (c) 2026 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception AND ECL-2.0
 
-// Parts of this file are based on the BSIM4 4.8.3 model code (b4ld.c, b4temp.c),
-// as distributed by UC Berkeley and in ngspice. That code carries this notice:
+// Parts of this file are based on the BSIM4 4.8.3 model code (b4ld.c, b4temp.c,
+// b4noi.c), as distributed by UC Berkeley and in ngspice. That code carries this notice:
 //
 //   Copyright (c) 2025 University of California
 //   Project Directors: Prof. Sayeef Salahuddin and Prof. Chenming Hu
@@ -29,6 +29,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <tuple>
 
 namespace kirimaspice::devices {
 namespace {
@@ -252,9 +253,13 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
         if (to >= 0) mna.b[to] += norton;
     };
     stamp_current(nd_idx, ns_idx, op.ids, op.gm, op.gds, op.gmb);
-    for (const auto& [diffusion, leakage] : {std::pair{nd_idx, op.gidl}, {ns_idx, op.gisl}}) {
-        if (leakage.current != 0.0) {
-            stamp_current(diffusion, nb_idx, leakage.current, leakage.gm, leakage.gds, leakage.gmb);
+    for (const auto& [from, to, leakage] : {std::tuple{nd_idx, nb_idx, op.gidl},
+                                            {ns_idx, nb_idx, op.gisl},
+                                            {ng_idx, ns_idx, op.gate_source},
+                                            {ng_idx, nd_idx, op.gate_drain},
+                                            {ng_idx, nb_idx, op.gate_bulk}}) {
+        if (leakage.current != 0.0 || leakage.gm != 0.0) {
+            stamp_current(from, to, leakage.current, leakage.gm, leakage.gds, leakage.gmb);
         }
     }
 }
@@ -404,6 +409,9 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
     current(drain, source, op.gm, op.gds, op.gmb);
     current(drain, bulk, op.gidl.gm, op.gidl.gds, op.gidl.gmb);
     current(source, bulk, op.gisl.gm, op.gisl.gds, op.gisl.gmb);
+    current(gate, source, op.gate_source.gm, op.gate_source.gds, op.gate_source.gmb);
+    current(gate, drain, op.gate_drain.gm, op.gate_drain.gds, op.gate_drain.gmb);
+    current(gate, bulk, op.gate_bulk.gm, op.gate_bulk.gds, op.gate_bulk.gmb);
     if (gate_electrode_) {
         const Real ve = core::safe_get_node_voltage(solution, *gate_electrode_);
         const auto slopes = input_current_slopes(op, ve - vg);
@@ -761,6 +769,15 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
     if (op.thermal_conductance > 0.0) {
         const Real density = core::thermal_noise_current_sq(op.thermal_conductance, 1.0, temperature_);
         sources.push_back({name_ + "_thermal", drain_, source_, density, true});
+    }
+
+    // The shot noise of the tunnelling through the gate oxide (b4noi.c)
+    for (const auto& [suffix, node, current] : {std::tuple{"_gate_source", source_, op.gate_source},
+                                                {"_gate_drain", drain_, op.gate_drain},
+                                                {"_gate_bulk", bulk_, op.gate_bulk}}) {
+        if (current != 0.0) {
+            sources.push_back({name_ + suffix, gate_, node, core::shot_noise_current_sq(current), true});
+        }
     }
 
     if (op.induced_noise_conductance > 0.0) {

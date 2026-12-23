@@ -283,35 +283,41 @@ struct BSIM4Params {
     // Note: 'at' and 'prt' are already defined in Process and Mobility sections
 
     //==========================================================================
-    // Gate Current Parameters (new in BSIM4)
+    // The tunnelling current through the gate oxide: from the gate to the
+    // channel (Igc) and to the overlaps with source and drain (Igs, Igd)
+    // with IGCMOD, and to the bulk (Igb) with IGBMOD. A NaN stands for the
+    // default, which depends on the polarity or, for PIGCD, on the bias.
     //==========================================================================
 
-    Real igbmod = 0;        ///< Flag for gate-to-bulk tunneling current model
-    Real igcmod = 0;        ///< Flag for gate-to-channel tunneling current model
-    Real aigbacc = 1.36e-2; ///< Parameter for Igb in accumulation [Ω⁻¹]
-    Real bigbacc = 1.71e-3; ///< Parameter for Igb in accumulation [V⁻¹Ω⁻¹]
-    Real cigbacc = 0.075;   ///< Parameter for Igb in accumulation [V⁻¹]
-    Real nigbacc = 1.0;     ///< Parameter for Igb in accumulation
-    Real aigbinv = 1.11e-2; ///< Parameter for Igb in inversion [Ω⁻¹]
-    Real bigbinv = 9.49e-4; ///< Parameter for Igb in inversion [V⁻¹Ω⁻¹]
-    Real cigbinv = 0.006;   ///< Parameter for Igb in inversion [V⁻¹]
-    Real eigbinv = 1.1;     ///< Parameter for Igb in inversion
-    Real nigbinv = 3.0;     ///< Parameter for Igb in inversion
-    Real aigc = 1.36e-2;    ///< Parameter for Igc [Ω⁻¹]
-    Real bigc = 1.71e-3;    ///< Parameter for Igc [V⁻¹Ω⁻¹]
-    Real cigc = 0.075;      ///< Parameter for Igc [V⁻¹]
-    Real aigs = 1.36e-2;    ///< Parameter for Igs [Ω⁻¹]
-    Real bigs = 1.71e-3;    ///< Parameter for Igs [V⁻¹Ω⁻¹]
-    Real cigs = 0.075;      ///< Parameter for Igs [V⁻¹]
-    Real aigd = 1.36e-2;    ///< Parameter for Igd [Ω⁻¹]
-    Real bigd = 1.71e-3;    ///< Parameter for Igd [V⁻¹Ω⁻¹]
-    Real cigd = 0.075;      ///< Parameter for Igd [V⁻¹]
-    Real dlcig = 0.0;       ///< Delta L for Ig calculation [m]
-    Real dlcigd = 0.0;      ///< Delta L for Igd calculation [m]
-    Real poxedge = 1.0;     ///< Factor for gate edge Tox
-    Real pigcd = 1.0;       ///< Vds impact on Igc and Igs
-    Real ntox = 1.0;        ///< Exponent for Tox ratio
-    Real toxref = 3.0e-9;   ///< Target oxide thickness for gate current model [m]
+    int igcmod = 0;         ///< 0: no current; 1: Igc with VTH0; 2: Igc with Vth
+    int igbmod = 0;         ///< 0: no current; 1: Igb
+    Real aigc = std::numeric_limits<Real>::quiet_NaN();    ///< Barrier of Igc [(F s²/g)^0.5/m]
+    Real bigc = std::numeric_limits<Real>::quiet_NaN();    ///< Its slope in the oxide voltage [(F s²/g)^0.5/(m V)]
+    Real cigc = std::numeric_limits<Real>::quiet_NaN();    ///< Its second coefficient [1/V]
+    Real aigs = std::numeric_limits<Real>::quiet_NaN();    ///< The same for Igs
+    Real bigs = std::numeric_limits<Real>::quiet_NaN();
+    Real cigs = std::numeric_limits<Real>::quiet_NaN();
+    Real aigd = std::numeric_limits<Real>::quiet_NaN();    ///< The same for Igd
+    Real bigd = std::numeric_limits<Real>::quiet_NaN();
+    Real cigd = std::numeric_limits<Real>::quiet_NaN();
+    Real aigbacc = 1.36e-2; ///< The same for Igb in accumulation
+    Real bigbacc = 1.71e-3;
+    Real cigbacc = 0.075;
+    Real aigbinv = 1.11e-2; ///< The same for Igb in inversion
+    Real bigbinv = 9.49e-4;
+    Real cigbinv = 0.006;
+    Real eigbinv = 1.1;     ///< Oxide voltage at which Igb in inversion starts [V]
+    Real nigc = 1.0;        ///< Swing factor of the carriers of Igc
+    Real nigbacc = 1.0;     ///< Swing factor of the carriers of Igb in accumulation
+    Real nigbinv = 3.0;     ///< Swing factor of the carriers of Igb in inversion
+    Real dlcig = 0.0;       ///< Length of the overlap that carries Igs [m]
+    Real dlcigd = 0.0;      ///< Length of the overlap that carries Igd [m]
+    Real poxedge = 1.0;     ///< Oxide thickness of the overlaps over TOXE
+    Real pigcd = std::numeric_limits<Real>::quiet_NaN();   ///< Fall of Igc along the channel per volt of Vdseff [1/V]
+    Real ntox = 1.0;        ///< Exponent of the ratio TOXREF / TOXE
+    Real toxref = 3.0e-9;   ///< Reference oxide thickness [m]
+    Real vfbsdoff = 0.0;    ///< Offset of the flat band of the overlaps [V]
+    Real tvfbsdoff = 0.0;   ///< Its temperature coefficient [1/K]
     Real phieot = 0.7;      ///< Surface potential used with the eot model [V]
 
     //==========================================================================
@@ -639,6 +645,16 @@ struct BSIM4Params {
     Real dibl_coefficient(Real temperature) const {
         return eta0 + teta0 * ((temperature - tnom) / tnom);
     }
+
+    /// The flat-band voltage between the gate and the source or drain [V]
+    /// (vfbsd in b4temp.c of the BSIM4 4.8.3 code): that of TNOM at every
+    /// temperature, and 0 without NGATE. The access resistances of RDSMOD=1
+    /// and the gate tunnelling current take it.
+    Real diffusion_flat_band() const;
+    bool computes_gate_tunnelling() const { return igcmod != 0 || igbmod != 0; }
+    /// Throw std::domain_error when a parameter of a selected gate tunnelling
+    /// current is out of its range (b4check.c).
+    void check_gate_tunnelling() const;
 
     bool uses_nondefault_temperature_model() const { return tempmod >= 1 && tempmod <= 3; }
     /// Linear temperature scaling of the internal resistance and mobility parameters.

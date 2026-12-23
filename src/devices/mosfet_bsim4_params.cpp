@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <tuple>
 #include <spdlog/spdlog.h>
 
 namespace kirimaspice::devices {
@@ -373,6 +374,27 @@ Real BSIM4Params::saturation_velocity(Real temperature) const {
         return velocity;
     }
     return std::max(vsat - at * (temperature / tnom - 1.0), 1e4);
+}
+
+Real BSIM4Params::diffusion_flat_band() const {
+    if (!(ngate > 0.0 && nsd > 0.0)) return 0.0;
+    return bsim4_thermal_voltage(tnom) * std::log(ngate / nsd);
+}
+
+void BSIM4Params::check_gate_tunnelling() const {
+    auto positive = [](const char* name, Real value) {
+        if (!(value > 0.0)) throw std::domain_error(std::string("BSIM4 ") + name + " must be positive");
+    };
+    if (computes_gate_tunnelling()) positive("TOXREF", toxref);
+    if (igcmod != 0) {
+        positive("NIGC", nigc);
+        positive("POXEDGE", poxedge);
+        if (!std::isnan(pigcd)) positive("PIGCD", pigcd);
+    }
+    if (igbmod != 0) {
+        positive("NIGBACC", nigbacc);
+        positive("NIGBINV", nigbinv);
+    }
 }
 
 void BSIM4Params::compute_derived_params(Real temp) {
@@ -731,6 +753,32 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     // above the largest plausible one is per m^3.
     auto per_cm3 = [](Real doping, Real largest) { return doping > largest ? doping * 1e-6 : doping; };
 
+    // The parameters of the gate tunnelling current
+    static const std::map<std::string, Real BSIM4Params::*> gate_tunnelling = {
+        {"aigc", &BSIM4Params::aigc}, {"bigc", &BSIM4Params::bigc}, {"cigc", &BSIM4Params::cigc},
+        {"aigs", &BSIM4Params::aigs}, {"bigs", &BSIM4Params::bigs}, {"cigs", &BSIM4Params::cigs},
+        {"aigd", &BSIM4Params::aigd}, {"bigd", &BSIM4Params::bigd}, {"cigd", &BSIM4Params::cigd},
+        {"aigbacc", &BSIM4Params::aigbacc}, {"bigbacc", &BSIM4Params::bigbacc},
+        {"cigbacc", &BSIM4Params::cigbacc}, {"nigbacc", &BSIM4Params::nigbacc},
+        {"aigbinv", &BSIM4Params::aigbinv}, {"bigbinv", &BSIM4Params::bigbinv},
+        {"cigbinv", &BSIM4Params::cigbinv}, {"eigbinv", &BSIM4Params::eigbinv},
+        {"nigbinv", &BSIM4Params::nigbinv}, {"nigc", &BSIM4Params::nigc},
+        {"poxedge", &BSIM4Params::poxedge}, {"pigcd", &BSIM4Params::pigcd},
+        {"ntox", &BSIM4Params::ntox}, {"toxref", &BSIM4Params::toxref},
+        {"vfbsdoff", &BSIM4Params::vfbsdoff}, {"tvfbsdoff", &BSIM4Params::tvfbsdoff},
+    };
+    // A value for source and drain together goes before their own values, as
+    // in the BSIM4 4.8.3 code (b4set.c)
+    struct SharedValue {
+        Real BSIM4Params::*source;
+        Real BSIM4Params::*drain;
+    };
+    static const std::map<std::string, SharedValue> source_and_drain = {
+        {"aigsd", {&BSIM4Params::aigs, &BSIM4Params::aigd}},
+        {"bigsd", {&BSIM4Params::bigs, &BSIM4Params::bigd}},
+        {"cigsd", {&BSIM4Params::cigs, &BSIM4Params::cigd}},
+    };
+
     for (const auto& [key, value] : model_params) {
         // Process Parameters
         if (key == "version") bsim4_params.version = value;
@@ -968,12 +1016,15 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "idovvds" || key == "idovvdsc") bsim4_params.idovvdsc = value;
         else if (key == "igbmod") bsim4_params.igbmod = static_cast<int>(value);
         else if (key == "igcmod") bsim4_params.igcmod = static_cast<int>(value);
+        else if (const auto it = gate_tunnelling.find(key); it != gate_tunnelling.end()) {
+            bsim4_params.*it->second = value;
+        }
+        else if (source_and_drain.contains(key) || key == "dlcig" || key == "dlcigd") {}  // below
         // Every other name is not used and is named in a warning, also the
         // names of effects that the model does not compute: the bias
         // dependence of Weff (DWG, DWB), the impact-ionization current
-        // (ALPHA0, ALPHA1, BETA0), the gate tunnelling current (NTOX,
-        // TOXREF, AIGC, VFBSDOFF and others) and MULT_Q, which is the
-        // instance's (set_bsim4_instance_parameter)
+        // (ALPHA0, ALPHA1, BETA0) and MULT_Q, which is the instance's
+        // (set_bsim4_instance_parameter)
         else if (key != "level" && unused) {
             unused->push_back(key);
         }
@@ -1099,14 +1150,33 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
                      bsim4_params.mobmod);
     }
 
-    // The gate tunnelling current is not computed.
-    for (const auto& [name, selector] : {std::pair{"IGCMOD", bsim4_params.igcmod},
-                                         std::pair{"IGBMOD", bsim4_params.igbmod}}) {
-        if (selector != 0) {
-            spdlog::warn("BSIM4 model {}: {} {} is not computed; the gate tunnelling current is 0",
-                         model_name, name, selector);
+    // The gate tunnelling current: as in the BSIM4 4.8.3 code (b4set.c,
+    // b4temp.c), a selector out of its range is 0, DLCIG defaults to LINT and
+    // DLCIGD to DLCIG, and a negative length of an overlap is 0.
+    for (const auto& [name, selector, last] : {std::tuple{"IGCMOD", &BSIM4Params::igcmod, 2},
+                                               std::tuple{"IGBMOD", &BSIM4Params::igbmod, 1}}) {
+        if (bsim4_params.*selector < 0 || bsim4_params.*selector > last) {
+            spdlog::warn("BSIM4 model {}: {} {} is not one of 0 to {}; 0 is used", model_name, name,
+                         bsim4_params.*selector, last);
+            bsim4_params.*selector = 0;
         }
     }
+    for (const auto& [name, shared] : source_and_drain) {
+        if (const auto it = model_params.find(name); it != model_params.end()) {
+            bsim4_params.*shared.source = bsim4_params.*shared.drain = it->second;
+        }
+    }
+    auto overlap_length = [&](const char* name, Real fallback) {
+        const auto it = model_params.find(name);
+        const Real length = it != model_params.end() ? it->second : fallback;
+        if (length < 0.0 && bsim4_params.igcmod != 0) {
+            spdlog::warn("BSIM4 model {}: {}={}{} is negative; 0 is used", model_name, name, length,
+                         it != model_params.end() ? "" : " (the value of LINT)");
+        }
+        return std::max(length, 0.0);
+    };
+    bsim4_params.dlcig = overlap_length("dlcig", bsim4_params.lint);
+    bsim4_params.dlcigd = overlap_length("dlcigd", bsim4_params.dlcig);
 
     // A U0 above 1 on the card is in cm^2/Vs (the BSIM4 4.8.3 code divides
     // it by 1e4)

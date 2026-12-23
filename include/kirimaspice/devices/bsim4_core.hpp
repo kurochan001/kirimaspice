@@ -30,9 +30,9 @@
 
 namespace kirimaspice::devices {
 
-/// A leakage current from a diffusion to the bulk, with its derivatives.
+/// A leakage current from one terminal to another, with its derivatives.
 struct BSIM4Leakage {
-    Real current = 0.0;  ///< Physical current into the diffusion's terminal [A]
+    Real current = 0.0;  ///< Physical current into the first terminal [A]
     Real gm = 0.0;       ///< Its derivative in Vgs [S]
     Real gds = 0.0;      ///< Its derivative in Vds [S]
     Real gmb = 0.0;      ///< Its derivative in Vbs [S]
@@ -49,6 +49,9 @@ struct BSIM4OperatingPoint {
     std::array<Real, 3> d_input_conductance{}; ///< Derivatives in physical Vgs, Vds, Vbs [S/V]
     BSIM4Leakage gidl;  ///< Gate-induced leakage from the drain to the bulk
     BSIM4Leakage gisl;  ///< Gate-induced leakage from the source to the bulk
+    BSIM4Leakage gate_source;  ///< Tunnelling from the gate to the source (Igs and Igcs)
+    BSIM4Leakage gate_drain;   ///< Tunnelling from the gate to the drain (Igd and Igcd)
+    BSIM4Leakage gate_bulk;    ///< Tunnelling from the gate to the bulk (Igb)
 };
 
 struct BSIM4NoiseOperatingPoint {
@@ -59,6 +62,7 @@ struct BSIM4NoiseOperatingPoint {
     Real gate_noise_time = 0.0;          ///< Gate-induced noise time constant [s]
     Real gate_noise_correlation = 0.0;   ///< Magnitude of the quadrature correlation
     Real source_noise_resistance = 0.0; ///< Series voltage noise power divided by 4kT [ohm]
+    Real gate_source = 0.0, gate_drain = 0.0, gate_bulk = 0.0; ///< Gate tunnelling currents [A]
 };
 
 // Physical terminals in gate, drain, source, bulk order.
@@ -122,6 +126,14 @@ struct BSIM4ChannelCurrent {
     T ids_conductance = 0.0;    ///< The same before the multiplication by Vdseff [A/V]
     T vdseff = 0.0;             ///< Effective Vds of that multiplication [V]
     T input_conductance = 0.0;  ///< Intrinsic gate-to-channel charging conductance [S]
+};
+
+/// Tunnelling currents of one finger, from the gate to each other terminal
+/// (not swapped at Vds < 0), positive for a positive gate of an N-channel
+/// device.
+template <typename T>
+struct BSIM4GateCurrents {
+    T source = 0.0, drain = 0.0, bulk = 0.0;
 };
 
 /// BSIM4's short-channel factor of a length ratio x, about 1 / (2 (cosh x - 1)),
@@ -196,6 +208,14 @@ private:
     mutable int theta_count_ = 0;
     mutable int vadibl_calc_count_ = 0;
     mutable int t9_debug_count_ = 0;
+
+    /// Flat-band voltage at zero body and drain bias (vfbzb of b4temp.c) [V],
+    /// from the parameters at TNOM.
+    Real zero_bias_flat_band(Real temperature) const;
+    /// Tunnelling currents through the gate oxide. flat_band is that of
+    /// zero_bias_flat_band.
+    template <typename T>
+    BSIM4GateCurrents<T> gate_tunnelling(const Channel<T>& channel, Real flat_band, Real temperature) const;
 
     template <typename T>
     std::array<T, 4> piecewise_charges(const std::array<T, 4>& v, Real temperature, Real theta0vb0,
