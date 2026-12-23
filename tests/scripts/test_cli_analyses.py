@@ -3505,17 +3505,17 @@ class CliAnalyses(unittest.TestCase):
                     self.assertAlmostEqual(float(density), ref, delta=3e-5 * ref)
 
     def test_bsim4_unified_flicker_noise_across_inversion(self):
-        # BSIM4 10.2-10.8. ngspice-47 references specify the manual's NOIC
-        # of 8.75 wherever the circuit below leaves that coefficient implicit.
+        # BSIM4 10.2-10.8, against ngspice-47
         for sign, vg, vd, vb, nf, copies, mult_i, mult_fn, temp, model, refs in (
-                (1, 1.14, .88, 0, 1, 1, 1, 1, 27, "",
+                (1, 1.14, .88, 0, 1, 1, 1, 1, 27, "NOIC=8.75",
                  (2.524950386e-8, 7.984594198e-9, 2.524950386e-9)),
-                (-1, .93, .035, 0, 1, .5, 1, 1, 75, "FNOIMOD=1",
+                (-1, .93, .035, 0, 1, .5, 1, 1, 75, "FNOIMOD=1 NOIC=8.75",
                  (4.164173646e-10, 1.316827329e-10, 4.164173646e-11)),
                 (1, .78, -.28, -.42, 3, 2, 1.7, 2.25, 75,
                  "NOIA=4.3e41 NOIB=2.4e26 NOIC=4 EM=9e7 LINTNOI=12n",
                  (3.478045529e-8, 1.099854568e-8, 3.478045529e-9)),
-                (-1, .24, .55, 0, 3, 1, 1, 1, 27, "NOIA=3.6e41 CIT=1.4m K1=.61 K2=-.035 A0=1.15 KETA=-.025 AGS=.12",
+                (-1, .24, .55, 0, 3, 1, 1, 1, 27,
+                 "NOIA=3.6e41 NOIC=8.75 CIT=1.4m K1=.61 K2=-.035 A0=1.15 KETA=-.025 AGS=.12",
                  (1.156922518e-16, 3.658510234e-17, 1.156922518e-17)),
                 (1, 1.14, .88, 0, 3, 2, 1, 1, 75, "NOIA=4.3e41 NOIB=2.4e26 NOIC=4 EM=0 EF=1.35",
                  (1.860236735e-8, 3.931589951e-9, 8.309372271e-10))):
