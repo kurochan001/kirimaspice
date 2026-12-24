@@ -328,10 +328,15 @@ TEST(TransientMethods, AdaptiveJunctionCapacitanceDoesNotStallAfterWarmup) {
 }
 
 TEST(TransientMethods, MesfetChargeEstimateUsesTheWholeTrBdf2Step) {
+    // Far above VTO, with a large PB and a large ALPHA, Statz's gate charge is
+    // CGS VGS, all of it on the gate-source branch
     for (const std::string model : {"NMF", "PMF"}) {
         SCOPED_TRACE(model);
-        const std::string wave = "gate sine\nVd d 0 1\nVg out 0 SIN(0.2 0.1 1k)\n"
-                                 "Z1 d out 0 zm\n.model zm " + model + " cgs=1p cgd=0 cds=0\n";
+        const std::string sign = model == "NMF" ? "" : "-";
+        const std::string wave = "gate sine\nVd d 0 " + sign + "1\nVg out 0 SIN(" + sign + "0.2 " + sign +
+                                 "0.1 1k)\n"
+                                 "Z1 d out 0 zm\n.model zm " + model +
+                                 " beta=1n vto=-1000 pb=1e9 alpha=1e6 cgs=1p cgd=0 cds=0\n";
         auto [r, gate] = run("method=tr_bdf2 adaptive_step=1 trtol=0.5 chgtol=1e-18 lte_reltol=1e-3",
                              "1u 2m 0 1m", wave);
         ASSERT_GT(r.timepoints.size(), 40u);

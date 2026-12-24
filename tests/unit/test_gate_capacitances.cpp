@@ -91,12 +91,13 @@ TEST(GateCapacitances, SicMosfetChargesThroughTheGateResistor) {
 TEST(GateCapacitances, MesfetChargesThroughTheGateResistor) {
     // CGS = 1 pF and CGD = 0.5 pF, for both polarities; CDS sits between two
     // sources. IS=0 isolates the capacitive charge from Schottky conduction.
+    // Far above VTO and with a large PB, Statz's gate charge is linear.
     for (const char* type : {"NMF", "PMF"}) {
         parser::NetlistParser parser;
         auto parsed = parser.parse_string(
             std::string("mesfet gate\nVD d 0 DC 2\nVG in 0 DC 0 PULSE(0 1 0 1f 1f 1 2)\n"
                         "RG in g 1k\nZ1 d g 0 m\n.model m ") +
-            type + " IS=0 BETA=0.1 LAMBDA=0.05 CGS=1p CGD=0.5p CDS=0.1p\n.end\n");
+            type + " IS=0 BETA=1n VTO=-1000 PB=1e9 CGS=1p CGD=0.5p CDS=0.1p\n.end\n");
         ASSERT_NE(parsed.circuit, nullptr);
         SCOPED_TRACE(type);
         expect_gate_follows(*parsed.circuit, 0.0, 1e3 * 1.5e-12);
