@@ -481,6 +481,7 @@ struct ControlCommand {
     ControlCommandType type;          ///< Command type
     std::string raw_command;          ///< Raw command string (for parsing/debugging)
     std::vector<std::string> args;    ///< Command arguments (tokenized)
+    std::size_t line_number = 0;      ///< Its line in the netlist file
 
     /// Optional: Output file for PRINT command
     std::optional<std::string> output_file;

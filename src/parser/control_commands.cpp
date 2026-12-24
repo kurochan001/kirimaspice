@@ -189,7 +189,7 @@ std::string preprocess_control_blocks(
     std::istringstream input(content);
     std::ostringstream output;
     std::string line;
-    int line_number = 0;
+    std::size_t line_number = 0;
     bool inside_control = false;
     bool found_control = false;
 
@@ -235,6 +235,7 @@ std::string preprocess_control_blocks(
         } else if (inside_control) {
             // Command line inside control block - parse it
             ControlCommand cmd = parse_control_command(trimmed);
+            cmd.line_number = line_number;
             control_block.commands.push_back(cmd);
             output << '\n';
 
@@ -562,7 +563,7 @@ static size_t execute_commands_range(
                                 const char* print_target = nullptr) {
         auto args = cmd.args;
         if (!bindings.expand_arguments(args)) return;
-        if (!run_control_analysis(directive, args, evaluator, config, circuit, bindings.alterations)) return;
+        if (!run_control_analysis(directive, args, cmd.line_number, evaluator, config, circuit, bindings.alterations)) return;
         if (directive != ".MEAS") bindings.begin_plot();
         if (print_target) bindings.last_analysis = print_target;
     };

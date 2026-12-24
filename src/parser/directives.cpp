@@ -325,7 +325,7 @@ bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& st
 }
 
 bool run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
-                          parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
+                          std::size_t line_number, parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
                           circuit::CircuitGraph& circuit, ControlAlterations& edits) {
     std::vector<std::string> tokens{directive};
     tokens.insert(tokens.end(), args.begin(), args.end());
@@ -333,7 +333,7 @@ bool run_control_analysis(const std::string& directive, const std::vector<std::s
     state.circuit = &circuit;
     state.evaluator = &evaluator;
     state.config = &config;
-    state.line_number = 0;
+    state.line_number = line_number;
     using Kind = AnalysisRequest::Kind;
     const auto record = [&](Kind kind, std::size_t index, std::size_t count = 1) {
         config.control_sweeps.order.push_back({kind, index, count, edits.size()});

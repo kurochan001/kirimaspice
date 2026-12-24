@@ -246,8 +246,8 @@
   in a warning. A word or a card in a subcircuit's body is named once, and not
   for every instance.
 - Messages give the line number of the file. The number was too low behind a
-  continuation line, an `.IF` or a `.CONTROL` block, and in a subcircuit body it
-  was that of the `.SUBCKT` line.
+  continuation line, an `.IF` or a `.CONTROL` block, in a subcircuit body it
+  was that of the `.SUBCKT` line, and in a `.CONTROL` block it was 0.
 - A slip in a number no longer fills the memory: a `.DC` or `.STEP` of more
   than 4 294 967 295 values is an error, and a transient lists no more periods
   of a `PULSE` than `ITL5` allows it steps.

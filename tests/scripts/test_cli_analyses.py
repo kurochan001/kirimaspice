@@ -128,6 +128,15 @@ class CliAnalyses(unittest.TestCase):
                 self.assertEqual(re.findall(r"X1: (\w+) is not used: subcircuit a has no parameter",
                                             result.stderr), unused)
 
+    def test_errors_of_control_commands_have_their_line(self):
+        for command in ("dc V1 0 1 0", "ac dec 0 1 10", "noise v(a)", "pz a",
+                        "if 1 eq 1\ndc V1 0 1 0"):
+            with self.subTest(command=command):
+                run, _ = self.run_deck("t\nV1 a 0 1\nR1 a 0\n+ 1k\n.control\n\nop $ note\n" + command +
+                                       "\nend\n.endc\n.end\n")
+                self.assertEqual(run.returncode, 2, run.stderr)
+                self.assertIn(f"Parse error at line {8 + command.count(chr(10))}: ", run.stderr)
+
     def test_sweeps_of_too_many_values_are_errors(self):
         # They filled the memory, or ended with "Internal error: std::bad_alloc"
         for line in (".dc V1 0 1 1e-12", ".dc V1 0 1 1 V1 0 1e10 1", ".op\n.step param q 1 99999999999 1",

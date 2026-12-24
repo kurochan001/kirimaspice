@@ -20,7 +20,7 @@ void parse_noise_directive(const std::vector<std::string>& tokens, ParseState& s
 bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& state);
 bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& state);
 bool run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
-                          parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
+                          std::size_t line_number, parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
                           circuit::CircuitGraph& circuit, ControlAlterations& edits);
 void parse_options_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_ic_directive(const std::vector<std::string>& tokens, ParseState& state);
