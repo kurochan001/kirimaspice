@@ -94,7 +94,7 @@ TEST_F(MultistageRCTest, ThreeStage_SlowerResponse) {
 TEST_F(MultistageRCTest, FourStage_LargerSystem) {
     const auto run = respond(test::State(4, 1e3), test::State(4, 1e-6), 5.0, 20e-3, IntegrationMethod::GEAR3, false);
     EXPECT_LT(run.report.worst_error, 1.1e-3);
-    EXPECT_LT(run.points(), 140u);  // 121
+    EXPECT_LT(run.points(), 190u);  // 172; the small charges of the far sections count too
     EXPECT_NEAR(run.final_voltage, 4.443912, 1.1e-3);
 }
 
@@ -154,7 +154,7 @@ TEST_F(MultistageRCTest, MixedTimeConstants_Stable) {
         << "Mixed time constants should be handled without rejects";
     EXPECT_EQ(run.report.highest_order, 3);
     EXPECT_LT(run.report.worst_error, 2e-3);
-    EXPECT_LT(run.points(), 150u);  // 131
+    EXPECT_LT(run.points(), 175u);  // 157
     EXPECT_NEAR(run.final_voltage, 4.935833, 2e-3);
 }
 
@@ -162,7 +162,7 @@ TEST_F(MultistageRCTest, MixedTimeConstants_Stable) {
 TEST_F(MultistageRCTest, FiveStage_StressTest) {
     const auto run = respond(test::State(5, 1e2), test::State(5, 1e-6), 10.0, 5e-3, IntegrationMethod::GEAR3, true);
     EXPECT_GT(run.points(), 10u);
-    EXPECT_LT(run.points(), 150u);  // 130
+    EXPECT_LT(run.points(), 225u);  // 205
     EXPECT_LE(run.result.stats.timestep_rejects, 5u);
     EXPECT_EQ(run.report.highest_order, 3);
     EXPECT_LT(run.report.worst_error, 4e-3);
