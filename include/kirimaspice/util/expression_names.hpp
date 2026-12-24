@@ -7,10 +7,12 @@
 #include "kirimaspice/util/string_utils.hpp"
 #include <fmt/format.h>
 #include <cctype>
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace kirimaspice::util {
 
@@ -115,6 +117,44 @@ inline std::string substitute_parameter_names(const std::string& expression,
         }
         return std::nullopt;
     });
+}
+
+/// A call in an expression: where its name begins, its opening parenthesis
+/// and the closing one, npos without it
+struct FunctionCall {
+    std::size_t begin = 0;
+    std::size_t open = 0;
+    std::size_t end = std::string::npos;
+};
+
+/// The first call of `name` in `text` from `from` on: the name, in any case,
+/// as a whole word followed by an opening parenthesis
+inline std::optional<FunctionCall> find_function_call(const std::string& text, std::string_view name,
+                                                      std::size_t from = 0) {
+    auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    for (std::size_t i = from; i + name.size() <= text.size(); ++i) {
+        if ((i > 0 && word(text[i - 1])) || !equals_icase(std::string_view(text).substr(i, name.size()), name)) {
+            continue;
+        }
+        const auto open = text.find_first_not_of(" \t", i + name.size());
+        if (open == std::string::npos || text[open] != '(') continue;
+        FunctionCall call{i, open, std::string::npos};
+        int depth = 0;
+        for (std::size_t k = open; k < text.size(); ++k) {
+            if (text[k] == '(') ++depth;
+            if (text[k] == ')' && --depth == 0) {
+                call.end = k;
+                break;
+            }
+        }
+        return call;
+    }
+    return std::nullopt;
+}
+
+/// Whether `text` calls `name`
+inline bool calls_function(const std::string& text, std::string_view name) {
+    return find_function_call(text, name).has_value();
 }
 
 }  // namespace kirimaspice::util

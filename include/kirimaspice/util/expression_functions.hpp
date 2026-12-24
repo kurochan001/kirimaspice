@@ -5,6 +5,8 @@
 
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/expression_operators.hpp"
+#include "kirimaspice/util/spice_functions.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
 #include <exprtk.hpp>
@@ -13,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <optional>
@@ -46,20 +49,6 @@ inline std::vector<std::string> split_function_arguments(const std::string& list
     }
     flush();
     return result;
-}
-
-/// Whether `text` calls `name`: the name, in any case, as a whole word
-/// followed by an opening parenthesis
-inline bool calls_function(const std::string& text, std::string_view name) {
-    auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
-    for (std::size_t i = 0; i + name.size() <= text.size(); ++i) {
-        if ((i > 0 && word(text[i - 1])) || !equals_icase(std::string_view(text).substr(i, name.size()), name)) {
-            continue;
-        }
-        const auto next = text.find_first_not_of(" \t", i + name.size());
-        if (next != std::string::npos && text[next] == '(') return true;
-    }
-    return false;
 }
 
 /// gauss(nom, rvar, sigma), agauss(nom, avar, sigma), unif(nom, rvar),
@@ -96,17 +85,21 @@ private:
 class ExpressionFunction;
 
 /// What the body of every .FUNC of a netlist sees beside its arguments: the
-/// other functions, the parameters of the scope it is called in, and the
-/// random functions where the expression may call them
+/// other functions, the parameters of the scope it is called in, the
+/// functions of ngspice that ExprTk has not, and the random functions where
+/// the expression may call them
 struct ExpressionFunctionScope {
     std::vector<std::pair<std::string, std::unique_ptr<ExpressionFunction>>> functions;
     std::map<std::string, Real> parameters;
     RandomNumbers random;
     std::map<std::string, std::unique_ptr<RandomFunction>> random_functions;  ///< By their names in ExprTk
+    SpiceFunctions spice_functions;
 
-    /// An expression as ExprTk reads it: numbers with scale factors written
-    /// out, and the random functions by names that no parameter can have
-    std::string prepare(std::string expression) const;
+    /// An expression as ExprTk reads it: SPICE's operators in ExprTk's
+    /// (SpiceOperators), numbers with scale factors written out, and the
+    /// random functions and those of SpiceFunctions, but for one that a
+    /// .FUNC of its name replaces, by names that no parameter can have
+    std::string prepare(const std::string& expression) const;
 };
 
 /// One .FUNC, from its data "args|expression" (SimulationConfig::global_funcs),
@@ -206,11 +199,12 @@ private:
         for (const auto& [name, function] : scope_.random_functions) {
             table.add_function(name, *function);
         }
+        scope_.spice_functions.add_to(table);
         expression.register_symbol_table(table);
         exprtk::parser<Real> parser;
         if (!parser.compile(scope_.prepare(body_), expression)) {
             throw std::runtime_error(fmt::format("Failed to compile .FUNC expression: {}: {}", body_,
-                                                 parser.error()));
+                                                 SpiceFunctions::as_written(parser.error())));
         }
     }
 
@@ -220,14 +214,14 @@ private:
     std::string body_;
 };
 
-inline std::string ExpressionFunctionScope::prepare(std::string expression) const {
-    if (!random_functions.empty()) {
-        expression = rename_functions(expression, [&](const std::string& name) {
-            const std::string own = "random__" + to_lower_copy(name);
-            return random_functions.contains(own) ? own : name;
-        });
-    }
-    return expand_scale_factors(expression);
+inline std::string ExpressionFunctionScope::prepare(const std::string& expression) const {
+    return expand_scale_factors(rename_functions(SpiceOperators::translate(expression), [&](const std::string& name) {
+        const std::string random = "random__" + to_lower_copy(name);
+        if (random_functions.contains(random)) return random;
+        const bool replaced = std::any_of(functions.begin(), functions.end(),
+                                          [&](const auto& own) { return equals_icase(own.first, name); });
+        return !replaced && spice_functions.contains(name) ? SpiceFunctions::own_name(name) : name;
+    }));
 }
 
 /// The .FUNC functions of a netlist (SimulationConfig::global_funcs), for
@@ -237,15 +231,18 @@ inline std::string ExpressionFunctionScope::prepare(std::string expression) cons
 /// function that cannot be made is named in a warning and left out.
 /// With `random` (SimulationConfig::random) the random functions belong to
 /// them, but for one that a .FUNC of its name replaces. The expression of a
-/// B source has none: it is evaluated again and again.
+/// B source has none: it is evaluated again and again. `use` tells the two
+/// apart for the functions of SpiceFunctions.
 class ExpressionFunctions {
 public:
     ExpressionFunctions() : scope_(std::make_shared<ExpressionFunctionScope>()) {}
     explicit ExpressionFunctions(const std::map<std::string, std::string>& definitions,
                                  std::map<std::string, Real> parameters = {},
-                                 const RandomNumbers* random = nullptr)
+                                 const RandomNumbers* random = nullptr,
+                                 SpiceFunctions::Use use = SpiceFunctions::Use::BRACES)
         : ExpressionFunctions() {
         scope_->parameters = std::move(parameters);
+        scope_->spice_functions = SpiceFunctions(use);
         for (const auto& [name, data] : definitions) {
             try {
                 scope_->functions.emplace_back(name,
@@ -274,6 +271,23 @@ public:
             const auto it = scope_->random.redrawn.find(to_upper_copy(name));
             return it == scope_->random.redrawn.end() ? std::nullopt : std::optional("(" + it->second + ")");
         }));
+    }
+
+    /// The value of an expression with the names of `table`, which holds these
+    /// functions. An error, which starts with `what`, for one that cannot be
+    /// compiled or has no value, as the root of a negative number.
+    Real evaluate(const std::string& expression, exprtk::symbol_table<Real>& table, const std::string& what) const {
+        exprtk::expression<Real> compiled;
+        compiled.register_symbol_table(table);
+        exprtk::parser<Real> parser;
+        if (!parser.compile(prepare(expression), compiled)) {
+            throw std::runtime_error(fmt::format("{}: {}", what, SpiceFunctions::as_written(parser.error())));
+        }
+        const Real value = compiled.value();
+        if (std::isnan(value)) {
+            throw std::runtime_error(fmt::format("{}: it has no value, as the root of a negative number", what));
+        }
+        return value;
     }
 
     /// The definition of a parameter for random.redrawn, if it calls a random
@@ -318,6 +332,7 @@ public:
         for (auto& [name, function] : scope_->random_functions) {
             table.add_function(name, *function);
         }
+        scope_->spice_functions.add_to(table);
     }
 
     /// Compile the body of every function that `expression` calls, and of
@@ -353,6 +368,7 @@ public:
         for (const auto& [name, function] : scope_->random_functions) {
             table.remove_function(name);
         }
+        scope_->spice_functions.remove_from(table);
     }
 
 private:

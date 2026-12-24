@@ -3,9 +3,9 @@
 
 #include "kirimaspice/circuit/signal_expression.hpp"
 
+#include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/string_utils.hpp"
-#include "kirimaspice/util/units.hpp"
 
 #include <exprtk.hpp>
 #include <fmt/format.h>
@@ -124,9 +124,12 @@ SignalExpression::SignalExpression(const std::string& expression,
     const auto processed_expr = rewrite_node_voltages(expression, nodes_, sources_);
     voltages_.resize(nodes_.size());
     currents_.resize(sources_.size());
-    impl_->functions = util::ExpressionFunctions(functions, parameters);
+    impl_->functions = util::ExpressionFunctions(functions, parameters, nullptr, util::SpiceFunctions::Use::ANALYSIS);
     impl_->symbol_table.add_variable("TIME", impl_->time);
     impl_->symbol_table.add_constants();
+    for (const auto& constant : util::kExpressionConstants) {
+        impl_->symbol_table.add_constant(constant.name, constant.value);
+    }
     impl_->functions.add_to(impl_->symbol_table);
     for (std::size_t i = 0; i < nodes_.size(); ++i) {
         impl_->symbol_table.add_variable(node_voltage_variable(i), voltages_[i]);
@@ -137,9 +140,9 @@ SignalExpression::SignalExpression(const std::string& expression,
     impl_->expr.register_symbol_table(impl_->symbol_table);
     {
         exprtk::parser<Real> parser;
-        if (!parser.compile(util::expand_scale_factors(processed_expr), impl_->expr)) {
-            throw std::runtime_error(fmt::format(
-                "cannot compile the expression '{}': {}", expression, parser.error()));
+        if (!parser.compile(impl_->functions.prepare(processed_expr), impl_->expr)) {
+            throw std::runtime_error(fmt::format("cannot compile the expression '{}': {}", expression,
+                                                 util::SpiceFunctions::as_written(parser.error())));
         }
     }
     // A .FUNC body is compiled when the function is called. The bodies of

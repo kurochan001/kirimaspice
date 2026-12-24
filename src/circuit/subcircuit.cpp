@@ -299,15 +299,8 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
             symbol_table.add_constant(param_name, value);
         }
 
-        exprtk::expression<Real> expr;
-        expr.register_symbol_table(symbol_table);
-        exprtk::parser<Real> parser;
-        if (!parser.compile(netlist_functions.prepare(expression), expr)) {
-            throw std::runtime_error(fmt::format(
-                "Failed to parse parameter expression '{{{}}}' in subcircuit '{}': {}",
-                expression, name, parser.error()));
-        }
-        return expr.value();
+        return netlist_functions.evaluate(expression, symbol_table, fmt::format(
+            "Failed to parse parameter expression '{{{}}}' in subcircuit '{}'", expression, name));
     };
 
     // NAME=value or NAME={expression}, as on a global .PARAM line

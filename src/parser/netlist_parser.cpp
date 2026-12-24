@@ -2867,14 +2867,7 @@ static Real evaluate_param_value(const std::string& value_str, const std::map<st
     functions.add_to(symbol_table);
 
     auto evaluate = [&](const std::string& expr) -> Real {
-        exprtk::expression<Real> expression;
-        expression.register_symbol_table(symbol_table);
-        exprtk::parser<Real> parser;
-        if (!parser.compile(functions.prepare(expr), expression)) {
-            throw std::runtime_error(fmt::format("Failed to parse .PARAM expression '{}': {}",
-                                                 expr, parser.error()));
-        }
-        return expression.value();
+        return functions.evaluate(expr, symbol_table, fmt::format("Failed to parse .PARAM expression '{}'", expr));
     };
     return util::read_parameter_value(value_str, evaluate);
 }
@@ -8029,15 +8022,7 @@ public:
     }
 
     Real evaluate(const std::string& expression) {
-        exprtk::expression<Real> expr;
-        expr.register_symbol_table(symbol_table_);
-
-        exprtk::parser<Real> parser;
-        if (!parser.compile(functions_.prepare(expression), expr)) {
-            throw std::runtime_error("Expression parse error: " + expression);
-        }
-
-        return expr.value();
+        return functions_.evaluate(expression, symbol_table_, "Expression parse error: " + expression);
     }
 
 private:
