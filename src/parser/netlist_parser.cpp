@@ -40,6 +40,7 @@
 #include <regex>
 #include <filesystem>
 #include <set>
+#include <utility>
 
 #include "kirimaspice/util/units.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
@@ -127,8 +128,7 @@ static void read_transient_times(const std::vector<std::string>& values,
                                  SimulationConfig::Transient& transient) {
     const Real tstep = parse_value_with_unit(values.at(0));
     const Real tstop = parse_value_with_unit(values.at(1));
-    const Real tstart =
-        values.size() >= 3 ? parse_value_with_unit(values[2]) : transient.start_time;
+    const Real tstart = values.size() >= 3 ? parse_value_with_unit(values[2]) : 0.0;
     Real tmax = tstep;
     if (values.size() >= 4) {
         const Real given = parse_value_with_unit(values[3]);
@@ -1938,6 +1938,12 @@ struct ParseState {
     SimulationConfig* config = nullptr;  // NEW: Simulation configuration
     std::size_t line_number = 1;
 
+    // The sweeps of the lines .DC, .TRAN and .AC, each an analysis of its own
+    std::vector<DCSweepConfig> dc_lines;
+    std::vector<SimulationConfig::Transient> tran_lines;
+    std::vector<SimulationConfig::AC> ac_lines;
+    bool has_mc_line = false;
+
     // The reference temperature for elements with no model card of their own.
     Real default_tnom_kelvin() const {
         return core::celsius_to_kelvin(config->nominal_temperature_celsius.value_or(27.0));
@@ -2085,6 +2091,7 @@ static void parse_sp_directive(const std::vector<std::string>& tokens, ParseStat
     }
     const auto sweep = read_ac_sweep(tokens, 1, {}, state);
     auto& sparam = state.config->sparam;
+    if (sparam.enabled) spdlog::warn("Line {}: only the last .SP is run", state.line_number);
     sparam.sweep_type = util::to_upper_copy(tokens[1]);
     sparam.num_points = sweep.num_points;
     sparam.start_freq = sweep.start_freq;
@@ -3428,6 +3435,9 @@ static void parse_mc_directive(const std::vector<std::string>& tokens, ParseStat
     if (tokens.size() < 3) {
         throw ParseError(fmt::format("Invalid .MC syntax: {}", kSyntax), state.line_number);
     }
+    if (std::exchange(state.has_mc_line, true)) {
+        spdlog::warn("Line {}: only the last .MC line is run", state.line_number);
+    }
     auto count = [&](const std::string& text, const char* what) {
         std::uint32_t value = 0;
         const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -3772,6 +3782,7 @@ static void parse_wcase_directive(const std::vector<std::string>& tokens, ParseS
             wcase.variations.push_back(std::move(variation));
         }
     }
+    if (state.config->wcase.enabled) state.config->earlier_wcase.push_back(std::move(state.config->wcase));
     state.config->wcase = std::move(wcase);
 }
 
@@ -3862,6 +3873,7 @@ static void parse_optimize_directive(const std::vector<std::string>& tokens, Par
     if (optimizer.parameters.empty()) {
         throw ParseError(".OPTIMIZE requires at least one PARAM=...", state.line_number);
     }
+    if (state.config->optimizer.enabled) state.config->earlier_optimizer.push_back(std::move(state.config->optimizer));
     state.config->optimizer = std::move(optimizer);
 }
 
@@ -7393,9 +7405,19 @@ void process_line(const std::string& raw_line, ParseState& state) {
 
         state.config->directives_read.insert(directive);
         if (directive == ".OP") { state.config->op_requested = true; return; }
-        if (directive == ".AC") { parse_ac_directive(tokens, state); return; }
-        if (directive == ".DC") { parse_dc_directive(tokens, state); return; }
-        if (directive == ".TRAN") { parse_tran_directive(tokens, state); return; }
+        if (directive == ".AC") {
+            parse_ac_directive(tokens, state);
+            state.ac_lines.push_back(state.config->ac);
+            return;
+        }
+        if (directive == ".DC") {
+            if (parse_dc_directive(tokens, state)) state.dc_lines.push_back(state.config->dc_sweep);
+            return;
+        }
+        if (directive == ".TRAN") {
+            if (parse_tran_directive(tokens, state)) state.tran_lines.push_back(state.config->transient);
+            return;
+        }
         if (directive == ".OPTION" || directive == ".OPTIONS") { parse_options_directive(tokens, state); return; }
         if (directive == ".IC") { parse_ic_directive(tokens, state); return; }
         if (directive == ".NODESET") { parse_nodeset_directive(tokens, state); return; }
@@ -8090,6 +8112,16 @@ private:
             execute_control_commands(config.control_block.value(), eval, config, *circuit, alterations);
             for (const auto& shape : pending_source_times) shape->resolve_reference(config);
         }
+
+        // Each line of an analysis asks for one of its own, unless commands of
+        // the .CONTROL block do
+        const auto run_every_line = [&](auto& sweeps, const auto& lines, std::size_t prints) {
+            if (!sweeps.empty() || lines.size() < 2) return;
+            for (const auto& line : lines) sweeps.push_back({line, prints, config.measures.size()});
+        };
+        run_every_line(config.control_sweeps.dc, state.dc_lines, config.output.print_dc_signals.size());
+        run_every_line(config.control_sweeps.tran, state.tran_lines, config.output.print_tran_signals.size());
+        run_every_line(config.control_sweeps.ac, state.ac_lines, config.output.print_ac_signals.size());
 
         circuit->set_node_shunt_capacitance(config.cshunt);
 

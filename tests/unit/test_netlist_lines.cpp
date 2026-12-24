@@ -393,11 +393,18 @@ TEST(NetlistLines, TransientStartAndMaximumStep) {
         EXPECT_DOUBLE_EQ(parsed.config.transient.end_time, 100e-9) << c.lines;
         EXPECT_DOUBLE_EQ(parsed.config.transient.max_step, c.max_step) << c.lines;
     }
-    // Of several lines the last sets TMAX
+    // Of several lines each has its own times, from TSTART = 0 where it gives
+    // none, as in ngspice-47 (run 2026-12-24)
     parser::NetlistParser parser;
     const auto parsed =
         parser.parse_string(circuit + ".tran 1n 1u 20n\n.tran 10n 100n\n.end\n");
     EXPECT_DOUBLE_EQ(parsed.config.transient.max_step, 10e-9);
+    const auto& lines = parsed.config.control_sweeps.tran;
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_DOUBLE_EQ(lines[0].sweep.start_time, 20e-9);
+    EXPECT_DOUBLE_EQ(lines[0].sweep.end_time, 1e-6);
+    EXPECT_DOUBLE_EQ(lines[1].sweep.start_time, 0.0);
+    EXPECT_DOUBLE_EQ(lines[1].sweep.end_time, 100e-9);
 }
 
 // The values of an O line are element values, numbers or expressions in

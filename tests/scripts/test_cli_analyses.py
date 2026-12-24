@@ -261,6 +261,39 @@ class CliAnalyses(unittest.TestCase):
         values = re.findall(r"^V\(out\) = (\S+) V$", result.stdout, re.M)
         self.assertEqual(list(map(float, values)), [3, 4, 5] * 2)
 
+    def test_every_line_of_an_analysis_is_run(self):
+        # As in ngspice-47, here in the order of the lines (it takes the last
+        # first), each with every .PRINT and .MEASURE of its analysis
+        result, plots = self.run_deck(
+            "t\nV1 a 0 DC 1 AC 1 PWL(0 0 10n 10)\nR1 a b 1k\nR2 b 0 1k\n.meas dc top max v(b)\n.meas tran end find v(b) at=4n\n"
+            ".dc V1 0 2 1\n.dc R2 1k 3k 2k\n.tran 1n 8n 3n\n.tran 1n 4n\n.ac lin 1 1k 1k\n.ac lin 2 2k 3k\n"
+            ".print dc v(b)\n.print tran v(b)\n.print ac vm(b)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, ["DC Sweep"] * 2 + ["Transient Analysis"] * 2)
+        self.assertEqual(re.findall(r"^(top|end) = (\S+)", result.stdout, re.M),
+                         [("top", "1"), ("top", "0.75"), ("end", "2"), ("end", "2")])
+        tables = [[line.split("\t")[0] for line in table.splitlines()[1:]]
+                  for table in re.findall(r"=== (?:DC Sweep Table|Transient Analysis Results|AC Analysis Table) ===\n"
+                                          r"((?:.+\n)+)", "\n" + result.stdout)]
+        self.assertEqual([len(table) for table in tables], [3, 2, 6, 5, 1, 2])
+        self.assertEqual(tables[2][0], "3e-09")
+
+    def test_every_search_line_is_run(self):
+        result, _ = self.run_deck(
+            "t\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\n.dc V1 0 1 1\n.dc V1 0 2 1\n.meas dc top max v(b)\n"
+            ".wcase DC v(b) MIN VAR=R2.resistance:50%\n.wcase DC top MAX VAR=V1.dc:0%\n"
+            ".optimize BOBYQA OBJECTIVE=v(b) TARGET=0.25 PARAM=R2.resistance:1k:100:5k\n"
+            ".optimize BOBYQA OBJECTIVE=v(b) TARGET=0.75 PARAM=R2.resistance:1k:100:5k\n.mc 2 dc\n.mc 3 dc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(re.findall(r"^Nominal\t(\S+)", result.stdout, re.M), ["0.5", "1"])
+        found = [float(v) for v in re.findall(r"^R2\.resistance\t(\S+)", result.stdout, re.M)]
+        self.assertEqual(len(found), 2, result.stdout)
+        self.assertAlmostEqual(found[0], 1000 / 3, delta=1)
+        self.assertAlmostEqual(found[1], 3000, delta=10)
+        self.assertIn("only the last .MC line is run", result.stderr)
+        self.assertIn("repeat only the last .DC line", result.stderr)
+        self.assertIn("Runs: 3,", result.stdout)
+
     def test_values_read_the_temperature_of_each_run(self):
         # 1 mA through 100 Ohm per degree and what .STEP and alter give. The
         # netlist is read again for each temperature, its messages once.

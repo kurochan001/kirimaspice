@@ -755,9 +755,10 @@ struct DCSweepConfig {
     }
 };
 
-/// A waveform sweep selected by a control command. Output commands before
-/// the first sweep apply to every plot. Subsequent commands belong to the
-/// preceding sweep of their analysis.
+/// One of several sweeps of an analysis. Of those selected by control
+/// commands, the output commands before the first sweep apply to every plot,
+/// and subsequent ones belong to the preceding sweep of their analysis. Of
+/// several analysis lines, every output line applies to each.
 template<class Sweep>
 struct ControlWaveformSweep {
     Sweep sweep;
@@ -1053,10 +1054,12 @@ struct SimulationConfig {
     SParameterConfig sparam;  ///< S-parameter analysis configuration
 
     // Worst-case analysis
-    WorstCaseConfig wcase;  ///< Worst-case analysis configuration
+    WorstCaseConfig wcase;  ///< Worst-case analysis configuration, the last .WCASE line's
+    std::vector<WorstCaseConfig> earlier_wcase;  ///< Those of the lines before it
 
     // Circuit optimization
-    OptimizerConfig optimizer;  ///< Circuit optimization configuration
+    OptimizerConfig optimizer;  ///< Circuit optimization configuration, the last .OPTIMIZE line's
+    std::vector<OptimizerConfig> earlier_optimizer;  ///< Those of the lines before it
 
     // Control block
     std::optional<ControlBlock> control_block;  ///< .CONTROL/.ENDC block (if present)

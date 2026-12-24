@@ -1196,6 +1196,13 @@ int main(int argc, char* argv[]) {
                     spdlog::warn("{} is not run: the netlist has a .CONTROL block", directive);
                 }
             }
+            if (first_step && !config.control_block && (monte_carlo || config.wcase.enabled || config.optimizer.enabled)) {
+                for (const auto& [directive, lines] : {std::pair{".DC", control_sweeps.dc.size()},
+                                                       {".TRAN", control_sweeps.tran.size()},
+                                                       {".AC", control_sweeps.ac.size()}}) {
+                    if (lines > 1) spdlog::warn(".MC, .WCASE and .OPTIMIZE repeat only the last {} line", directive);
+                }
+            }
             // A measure has nothing to measure without its analysis
             for (const auto& m : config.measures) {
                 if (m.combined) continue;  // fails by the name of what it lacks
@@ -1265,7 +1272,13 @@ int main(int argc, char* argv[]) {
                 if (monte_carlo) {
                     failure = run_monte_carlo(request, config.monte_carlo, *with_suffix(base + "_mc.csv", suffix));
                 }
+                for (const auto& line : config.earlier_wcase) {
+                    if (failure == 0) failure = run_worst_case(request, line);
+                }
                 if (failure == 0 && config.wcase.enabled) failure = run_worst_case(request, config.wcase);
+                for (const auto& line : config.earlier_optimizer) {
+                    if (failure == 0) failure = run_optimization(request, line);
+                }
                 if (failure == 0 && config.optimizer.enabled) failure = run_optimization(request, config.optimizer);
                 if (failure != 0) return failure;
             }
