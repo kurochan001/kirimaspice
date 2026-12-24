@@ -149,16 +149,18 @@ TEST(TransientMethods, AutomaticOrderEstimatesTheFirstBackwardEulerStep) {
     }
 }
 
-TEST(TransientMethods, RejectedMinimumStepCannotCrossTheStopTime) {
+// No step is refused at min_step or below it. One that the stop time cuts
+// shorter than min_step still ends at the stop time.
+TEST(TransientMethods, MinimumStepCannotCrossTheStopTime) {
     auto deck = parse("method=tr_bdf2 adaptive_step=1 lte_reltol=1e-6", "100u 50u 0 100u UIC");
     auto& t = deck.config.transient;
     t.min_step = 100e-6;
     TransientSolver solver(*deck.circuit, deck.config);
     const auto r = solver.solve(0, t.end_time, t.initial_step);
-    EXPECT_EQ(r.status, ConvergenceStatus::TIMESTEP_TOO_SMALL);
-    EXPECT_EQ(r.stats.timestep_rejects, 1u);
-    ASSERT_EQ(r.timepoints.size(), 1u);
-    EXPECT_EQ(r.timepoints.back().time, 0);
+    EXPECT_EQ(r.status, ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(r.stats.timestep_rejects, 0u);
+    ASSERT_EQ(r.timepoints.size(), 2u);
+    EXPECT_EQ(r.timepoints.back().time, t.end_time);
 }
 
 TEST(TransientMethods, RepeatedMatrixUsesNewRhsAndAnyCoefficientChange) {
