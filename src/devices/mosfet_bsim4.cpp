@@ -140,6 +140,7 @@ void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
     source_diode_ = junction(true);
     drain_diode_ = drain;
     temperature_ = temp_kelvin;
+    core_.prepare(temp_kelvin);
     last_point_.reset();
     last_charges_.reset();
 

@@ -108,11 +108,9 @@ struct BSIM4ThresholdState {
     T keta_factor = 1.0;  ///< 1 / (1 + KETA Vbseff), the body-bias factor of Abulk
     T n = 1.0;
     T ueff = 0.0;
-    Real vsat = 0.0;
     T depletion_capacitance = 0.0; ///< Depletion capacitance per unit area [F/m²]
     T esat_length = 0.0;  ///< Saturation field times effective channel length [V]
     T vdsat = 0.0;
-    Real temperature = 300.15;  ///< Operating temperature [K]
     T vadibl = std::numeric_limits<Real>::infinity();  ///< DIBL Early voltage [V]
     T vadits = std::numeric_limits<Real>::infinity();  ///< DITS Early voltage [V]
     T pocket_factor = 1.0;  ///< Pocket implant correction shared by CLM and DITS
@@ -158,6 +156,10 @@ public:
     BSIM4Core(const BSIM4Params& params, bool p_channel);
     const BSIM4Dimensions& dimensions() const { return dimensions_; }
 
+    /// Compute what the equations take from the card and this temperature
+    /// once. An evaluation at any other temperature computes it for itself.
+    void prepare(Real temperature) { prepared_ = constants(temperature); }
+
     /// Evaluate BSIM4 operating point
     /// @param vg Gate voltage [V]
     /// @param vd Drain voltage [V]
@@ -184,6 +186,48 @@ public:
                                            Real vth, Real temperature) const;
 
 private:
+    /// What the equations take from the card, the dimensions and the
+    /// temperature, but not from the voltages
+    struct Constants {
+        Real given_temperature;  ///< The temperature that was asked for [K]
+        Real temperature;        ///< The same, or TNOM where it is not positive [K]
+        Real vt;                 ///< kT/q [V]
+        Real coxe;               ///< Oxide capacitance of TOXE [F/m²]
+        Real flat_band;          ///< zero_bias_flat_band [V]
+        // Threshold voltage and swing
+        Real narrow_width;       ///< TOXE phi / (Weff + W0) [V]
+        Real lpeb_factor;        ///< sqrt(1 + LPEB / Leff)
+        Real lpe0_shift;         ///< Shift by LPE0 [V]
+        Real temperature_rise;   ///< T / TNOM - 1
+        Real width_abulk;        ///< B0 / (Weff + B1)
+        Real eta0;               ///< DIBL coefficient at zero body bias
+        Real swing;              ///< NFACTOR at the temperature
+        Real pocket_base, pocket_exponent;  ///< ln(1 + r) and ln(r / (1 + r)), r = DVTP0 / Leff
+        Real pocket_vt;          ///< kT/q of the pocket-implant shift [V]
+        // Vgsteff
+        Real mstar;              ///< Its factor by MINV
+        Real voff;               ///< Its offset voltage [V]
+        Real cox_ratio;          ///< Coxe over the depletion capacitance at Vbs = 0
+        // Mobility, saturation velocity, series and output resistance
+        std::array<Real, 4> degradation;  ///< UA, UB, UC and UD
+        Real u0;                 ///< Low-field mobility [m²/Vs]
+        Real coulomb_exponent, overdrive_at_threshold;  ///< Of MOBMOD 3
+        Real vsat;               ///< [m/s]
+        Real rds0, rdswmin;      ///< RDSW and RDSWMIN of one finger [Ω]
+        Real theta_rout;         ///< DIBL coefficient of the output resistance
+        // C-V models
+        Real cv_abulk;           ///< 1 + (CLC / Lactive)^CLE
+        Real cv_mstar;           ///< Factor of the C-V overdrive by MINVCV
+        Real cv_voff;            ///< Offset voltage of the C-V overdrive [V]
+        Real debye, acde;        ///< A third of the Debye length [m], and ACDE for the doping
+    };
+    Constants constants(Real temperature) const;
+    /// Those of prepare(), or new ones in own
+    const Constants& constants_at(Real temperature, std::optional<Constants>& own) const {
+        if (prepared_ && prepared_->given_temperature == temperature) return *prepared_;
+        return own.emplace(constants(temperature));
+    }
+
     template <typename T>
     struct Channel {
         BSIM4BiasState<T> bias;
@@ -197,33 +241,35 @@ private:
     /// Flat-band voltage at zero body and drain bias (vfbzb of b4temp.c) [V],
     /// from the parameters at TNOM.
     Real zero_bias_flat_band(Real temperature) const;
-    /// Tunnelling currents through the gate oxide. flat_band is that of
-    /// zero_bias_flat_band.
+    /// Tunnelling currents through the gate oxide
     template <typename T>
-    BSIM4GateCurrents<T> gate_tunnelling(const Channel<T>& channel, Real flat_band, Real temperature) const;
+    BSIM4GateCurrents<T> gate_tunnelling(const Channel<T>& channel, const Constants& k) const;
 
     template <typename T>
-    std::array<T, 4> piecewise_charges(const std::array<T, 4>& v, Real temperature, Real theta0vb0,
-                                       Real oxide_cap, Real abulk_factor) const;
+    std::array<T, 4> piecewise_charges(const std::array<T, 4>& v, const Constants& k, Real theta0vb0,
+                                       Real oxide_cap) const;
 
     template <typename T>
     BSIM4BiasState<T> compute_bias(const T& vg, const T& vd, const T& vs, const T& vb) const;
     /// The threshold voltage, the swing factor n and the parts of Abulk that
     /// do not depend on Vgsteff
     template <typename T>
-    BSIM4ThresholdState<T> compute_threshold(const BSIM4BiasState<T>& bias, Real temperature, Real theta0vb0) const;
+    BSIM4ThresholdState<T> compute_threshold(const BSIM4BiasState<T>& bias, const Constants& k, Real theta0vb0) const;
     /// The rest of the state: Vgsteff, Abulk, mobility, Vdsat and the Early voltages
     template <typename T>
-    void compute_saturation(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const;
+    void compute_saturation(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th, const Constants& k) const;
     Real unified_flicker_power(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
-                              const BSIM4ChannelCurrent<Real>& current, Real noise_length) const;
+                              const BSIM4ChannelCurrent<Real>& current, const Constants& k,
+                              Real noise_length) const;
     void induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
-                            Real vdseff, BSIM4NoiseOperatingPoint& noise) const;
-    Real thermal_noise_conductance(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th) const;
+                            Real vdseff, const Constants& k, BSIM4NoiseOperatingPoint& noise) const;
+    Real thermal_noise_conductance(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
+                                   const Constants& k) const;
     template <typename T>
-    BSIM4ChannelCurrent<T> compute_cdrain(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th) const;
+    BSIM4ChannelCurrent<T> compute_cdrain(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th,
+                                          const Constants& k) const;
     template <typename T>
-    T compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, Real temperature) const;
+    T compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, const Constants& k) const;
     /// Internal series resistance parameters at operating temperature [Ω].
     std::pair<Real, Real> compute_rds0(Real temperature) const;
 
@@ -231,22 +277,21 @@ private:
     /// Reference: ngspice b4ld.c lines 1313-1336
     /// @param vgsteff Effective gate overdrive voltage [V]
     /// @param sqrtPhis Square root of surface potential [V^0.5]
-    /// @param temperature Operating temperature [K]
     template <typename T>
-    T compute_rds(const T& vgsteff, const T& sqrtPhis, Real temperature) const;
+    T compute_rds(const T& vgsteff, const T& sqrtPhis, const Constants& k) const;
 
     /// Depletion capacitance per unit area at the surface potential phis [F/m²]
     template <typename T>
     T depletion_capacitance(const T& phis) const;
     /// Factor n of the subthreshold swing
     template <typename T>
-    T swing_factor(const BSIM4BiasState<T>& bias, const T& depletion, const T& theta0, Real temperature) const;
+    T swing_factor(const BSIM4BiasState<T>& bias, const T& depletion, const T& theta0, const Constants& k) const;
     /// Vgsteff at VGS = VTH and VDS = VBS = 0, which scales the screening of
     /// MOBMOD 3 (VgsteffVth of the BSIM4 4.8.3 code, b4temp.c) [V]
-    Real overdrive_at_threshold(Real temperature) const;
+    Real overdrive_at_threshold(const Constants& k) const;
     /// Effective gate overdrive (BSIM4 manual, eq. 3.7).
     template <typename T>
-    void compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const;
+    void compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th, const Constants& k) const;
 
     /// Compute quantum-corrected Coxeff and transconductance parameter beta.
     /// Reference: ngspice b4ld.c lines 1810-1827.
@@ -270,6 +315,7 @@ private:
     const BSIM4JunctionGeometry drain_geometry_, source_geometry_;
     Real polarity_;  ///< +1 for N-channel, -1 for P-channel
     const Real pocket_amplitude_;  ///< Size-dependent coefficient of tanh(DVTP4 Vds) [V]
+    std::optional<Constants> prepared_;
 };
 
 }  // namespace kirimaspice::devices

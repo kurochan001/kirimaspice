@@ -253,8 +253,60 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
     params_.compute_derived_params();
 }
 
+BSIM4Core::Constants BSIM4Core::constants(Real given_temperature) const {
+    const auto& p = params_;
+    const Real leff = dimensions_.length, weff = dimensions_.width;
+    Constants k{};
+    k.given_temperature = given_temperature;
+    const Real temp = k.temperature = guard_positive(given_temperature, p.tnom);
+    k.vt = bsim4_thermal_voltage(temp);
+    k.coxe = guard_positive(p.epsrox, 3.9) * eps0 / guard_positive(p.toxe, 5e-10);
+    k.flat_band = zero_bias_flat_band(temp);
+
+    k.narrow_width = p.toxe * p.phi / (weff + p.w0);
+    k.lpeb_factor = std::sqrt(1.0 + p.lpeb / leff);
+    k.lpe0_shift = p.k1ox * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) * p.sqrtPhi;
+    k.temperature_rise = (temp - p.tnom) / p.tnom;
+    k.width_abulk = p.b0 / std::max(weff + p.b1, 1e-20);
+    k.eta0 = p.dibl_coefficient(temp);
+    k.swing = p.subthreshold_factor(temp);
+    if (p.dvtp0 > 0.0) {
+        const Real ratio = p.dvtp0 / leff;
+        k.pocket_base = std::log1p(ratio);
+        k.pocket_exponent = std::log(ratio) - k.pocket_base;
+        k.pocket_vt = p.tempmod == 2 || p.tempmod == 3 ? bsim4_thermal_voltage(p.tnom) : k.vt;
+    }
+
+    k.mstar = 0.5 + std::atan(p.minv) / std::numbers::pi;
+    k.voff = p.current_overdrive_offset(temp, leff);
+    const Real cdep0 = std::sqrt(kBsim4Charge * kBsim4EpsSi * p.ndep * 1.0e6 / (2.0 * p.phi));
+    k.cox_ratio = k.coxe / std::max(cdep0, 1e-12);
+
+    // The mobility (BSIM4 4.8.3 sections 13.2 and 6). U0 is in m^2/Vs.
+    k.degradation = p.mobility_coefficients(temp);
+    k.u0 = p.u0 * (1.0 - p.up * std::exp(-leff / p.lp)) * std::pow(temp / p.tnom, p.ute);
+    if (p.mobmod == 3) {
+        k.coulomb_exponent = p.coulomb_exponent(temp);
+        k.overdrive_at_threshold = overdrive_at_threshold(k);
+    }
+    k.vsat = p.saturation_velocity(temp);
+    std::tie(k.rds0, k.rdswmin) = compute_rds0(temp);
+    // thetaRout takes the short-channel factor of DROUT Leff / lt0
+    // (b4temp.c), with the depletion width Xdep0 at Vbs = 0
+    const Real lt0 = p.factor1 * std::sqrt(p.Xdep0);
+    k.theta_rout = p.pdiblc1 * short_channel_factor(p.drout * leff / std::max(lt0, 1e-10)) + p.pdiblc2;
+
+    k.cv_abulk = 1.0 + std::pow(p.clc / dimensions_.cv_length, p.cle);
+    k.cv_mstar = 0.5 + std::atan(p.minvcv) / std::numbers::pi;
+    k.cv_voff = p.cv_overdrive_offset(temp);
+    k.debye = std::sqrt(p.epssub * bsim4_thermal_voltage(p.tnom) / (kBsim4Charge * p.ndep * 1e6)) / 3.0;
+    k.acde = p.acde * std::pow(p.ndep / 2e16, -0.25);
+    return k;
+}
+
 Real BSIM4Core::unified_flicker_power(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
-                                      const BSIM4ChannelCurrent<Real>& current, Real noise_length) const {
+                                      const BSIM4ChannelCurrent<Real>& current, const Constants& k,
+                                      Real noise_length) const {
     // BSIM4 10.2-10.8, evaluated at 1 Hz. Currents and widths include
     // every finger of one device, before the parallel and noise multipliers.
     const Real length = dimensions_.length;
@@ -264,7 +316,7 @@ Real BSIM4Core::unified_flicker_power(const BSIM4BiasState<Real>& bias, const BS
     if (!(ids > 0.0 && params_.mult_fn > 0.0)) return 0.0;
 
     constexpr Real boltzmann = 1.380649e-23;
-    const Real vt = bsim4_thermal_voltage(th.temperature);
+    const Real vt = k.vt;
     const Real cox = params_.epsrox * eps0 / params_.toxe;
     const Real nstar = vt * (cox + th.depletion_capacitance + params_.cit) / qElectron;
     return params_.parallel_copies() * params_.mult_fn *
@@ -272,15 +324,15 @@ Real BSIM4Core::unified_flicker_power(const BSIM4BiasState<Real>& bias, const BS
                                         noise_bulk_charge(th), th.ueff, th.esat_length / length, width, length,
                                         noise_length, cox, params_.litl, vt},
                                        {params_.noia, params_.noib, params_.noic, params_.em, nstar,
-                                        boltzmann * th.temperature, 1e10, qElectron});
+                                        boltzmann * k.temperature, 1e10, qElectron});
 }
 
 void BSIM4Core::induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
-                                  Real vdseff, BSIM4NoiseOperatingPoint& noise) const {
+                                  Real vdseff, const Constants& k, BSIM4NoiseOperatingPoint& noise) const {
     // BSIM4 10.15-10.21. Express the reciprocal denominator with Vgsteff
     // in the numerator to retain the weak-inversion limit.
     const Real vg = th.vgsteff;
-    const Real vt2 = 2.0 * bsim4_thermal_voltage(th.temperature);
+    const Real vt2 = 2.0 * k.vt;
     const Real length = dimensions_.length;
     const Real drop = th.abulk * vdseff / (vg + vt2);  // 1 - eta
     const Real sum = 2.0 - drop;                       // 1 + eta
@@ -306,7 +358,7 @@ void BSIM4Core::induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4
     const auto [cox, transconductance] = compute_coxeff_and_beta(vg, th.ueff);
     const Real fingers = std::max(params_.nf, 1.0);
     const Real gche = transconductance * vg * 0.5 * sum / lv;
-    const Real resistance = compute_rds(vg, bias.sqrt_phis, th.temperature);
+    const Real resistance = compute_rds(vg, bias.sqrt_phis, k);
     const Real gd0 = fingers * transconductance * vg / (1.0 + gche * resistance);
     if (!(gd0 > 0.0)) return;
     const Real cap = fingers * cox * dimensions_.cv_length * dimensions_.cv_width;
@@ -319,12 +371,13 @@ void BSIM4Core::induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4
     noise.thermal_conductance = noise.induced_noise_conductance * (1.0 - c) * (1.0 + c);
 }
 
-Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th) const {
+Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
+                                          const Constants& k) const {
     // BSIM4 10.10: use the I-V overdrive, the C-V lengths and bulk factor,
     // and the effective oxide capacitance at this bias.
     const Real fingers = std::max(params_.nf, 1.0);
     const Real length_cv = dimensions_.cv_length;
-    const Real abulk = th.abulk0 * th.keta_factor * (1.0 + std::pow(params_.clc / length_cv, params_.cle));
+    const Real abulk = th.abulk0 * th.keta_factor * k.cv_abulk;
     const Real vgsteff = th.vgsteff;
     const Real vd = effective_drain_voltage<Real>(vgsteff / abulk, bias.vds, 0.02);
     const Real drop = abulk * vd;
@@ -336,7 +389,7 @@ Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState<Real>& bias, cons
     // Equation 10.9 puts the diffusion resistance in series with the
     // conductance of the inversion layer. NF fingers share the voltage.
     const Real channel = th.ueff * qinv / (dimensions_.length * dimensions_.length);
-    const Real resistance = compute_rds(vgsteff, bias.sqrt_phis, th.temperature) / fingers;
+    const Real resistance = compute_rds(vgsteff, bias.sqrt_phis, k) / fingers;
     return params_.parallel_copies() * params_.channel_current_factor() *
            channel / (1.0 + resistance * channel);
 }
@@ -355,13 +408,13 @@ BSIM4NoiseOperatingPoint BSIM4Core::evaluate_noise(Real vg, Real vd, Real vs, Re
 
 BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb, Real temperature,
                                              Real theta0vb0, BSIM4NoiseOperatingPoint* noise) const {
-    if (params_.uses_nondefault_temperature_model()) params_.saturation_velocity(temperature);  // checks it
+    std::optional<Constants> own;
+    const Constants& k = constants_at(temperature, own);
     const Real noise_length = dimensions_.length - 2.0 * params_.lintnoi;
     if (noise && params_.fnoimod == 1 && !(noise_length > 0.0)) {
         throw DeviceEvaluationError("BSIM4 effective flicker-noise length must be positive");
     }
     const bool tunnelling = params_.computes_gate_tunnelling();
-    const Real flat_band = tunnelling ? zero_bias_flat_band(temperature) : 0.0;
 
     const Real mult_current = params_.parallel_copies() *
                               std::max(params_.nf, 1.0) *
@@ -372,9 +425,9 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     // then changes sign.
     auto channel_at = [&]<typename T>(const T& g, const T& d, const T& b) {
         const auto bias = compute_bias<T>(g, d, 0.0, b);
-        auto th = compute_threshold(bias, temperature, theta0vb0);
-        compute_saturation(bias, th);
-        return Channel<T>{bias, th, compute_cdrain(bias, th)};
+        auto th = compute_threshold(bias, k, theta0vb0);
+        compute_saturation(bias, th, k);
+        return Channel<T>{bias, th, compute_cdrain(bias, th, k)};
     };
     // The physical current from drain to source of an oriented current
     auto drain_to_source = [&](const auto& ids, bool reverse) {
@@ -417,7 +470,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         op.gisl = leakage({p.agisl, p.bgisl, p.cgisl, p.egisl, p.rgisl, p.kgisl, p.fgisl}, -d, g - d, b);
 
         if (tunnelling) {
-            const auto gate = gate_tunnelling(channel, flat_band, temperature);
+            const auto gate = gate_tunnelling(channel, k);
             auto scaled = [&](const Voltage& finger) {
                 const Voltage i = polarity_ * mult_current * finger;
                 return BSIM4Leakage{i.value, i.slope[0], i.slope[1], i.slope[2]};
@@ -432,19 +485,19 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         const auto channel = channel_at(vgs, vds, vbs);
         const auto& [bias, th, current] = channel;
         if (tunnelling) {
-            const auto gate = gate_tunnelling(channel, flat_band, temperature);
+            const auto gate = gate_tunnelling(channel, k);
             noise->gate_source = polarity_ * mult_current * gate.source;
             noise->gate_drain = polarity_ * mult_current * gate.drain;
             noise->gate_bulk = polarity_ * mult_current * gate.bulk;
         }
         op.ids = drain_to_source(current.ids, bias.reverse_mode);
         if (params_.fnoimod == 1) {
-            noise->unified_flicker_power = unified_flicker_power(bias, th, current, noise_length);
+            noise->unified_flicker_power = unified_flicker_power(bias, th, current, k, noise_length);
         }
         if (params_.tnoimod == 2) {
-            induced_gate_noise(bias, th, current.vdseff, *noise);
+            induced_gate_noise(bias, th, current.vdseff, k, *noise);
         } else if (params_.tnoimod == 0 && params_.ntnoi > 0.0) {
-            noise->thermal_conductance = params_.ntnoi * thermal_noise_conductance(bias, th);
+            noise->thermal_conductance = params_.ntnoi * thermal_noise_conductance(bias, th, k);
         } else if (partition_noise) {
             // BSIM4 10.11-10.14. Express the transconductances in the
             // intrinsic forward orientation before partitioning the noise.
@@ -489,11 +542,11 @@ Real BSIM4Core::zero_bias_flat_band(Real temperature) const {
 // carriers at the gate voltage v, times the transparency of the oxide barrier
 // at the voltage across the oxide.
 template <typename T>
-BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, Real flat_band,
-                                                Real temperature) const {
+BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, const Constants& k) const {
     const auto& p = params_;
     const auto& [bias, th, current] = channel;
-    const Real vt = bsim4_thermal_voltage(p.tempmod < 2 ? temperature : p.tnom);
+    const Real flat_band = k.flat_band;
+    const Real vt = p.tempmod < 2 ? k.vt : bsim4_thermal_voltage(p.tnom);
     // Electrons tunnel from the conduction band, and holes from the valence band
     constexpr Real kElectronA = 4.97232e-7, kElectronB = 7.45669e11;  // [A/V^2], [(g/(F s^2))^0.5]
     constexpr Real kHoleA = 3.42537e-7, kHoleB = 1.16645e12;
@@ -537,7 +590,7 @@ BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, Real 
         // Igs and Igd, through the overlaps
         const Real edge_oxide = p.toxe * p.poxedge;
         const Real edge_flat_band = p.diffusion_flat_band() +
-                                    p.vfbsdoff * (1.0 + p.tvfbsdoff * (temperature - p.tnom));
+                                    p.vfbsdoff * (1.0 + p.tvfbsdoff * (k.temperature - p.tnom));
         auto edge = [&](const T& v, Real length, const OxideBarrier& barrier) -> T {
             const T field = v - edge_flat_band;
             const T vox = sqrt(field * field + 1e-4);
@@ -566,8 +619,8 @@ BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, Real 
 // BSIM4 4.8.3 section 7.4.1, in gate, drain and bulk voltages referred to
 // the source, with the charges mapped back to the terminals.
 template <typename T>
-std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, Real temperature, Real theta0vb0,
-                                              Real oxide_cap, Real abulk_factor) const {
+std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, const Constants& k, Real theta0vb0,
+                                              Real oxide_cap) const {
     const auto& p = params_;
     const auto bias = compute_bias(v[0], v[1], v[2], v[3]);
     // Vbs,CV follows the terminal voltage in reverse bias.
@@ -579,8 +632,8 @@ std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, Real te
             const T gate = oxide_cap * (arg <= 0.0 ? arg : bsim::depletion_voltage(p.k1ox, arg));
             return {gate, T(0.0), T(0.0), -gate};
         }
-        const auto th = compute_threshold(bias, temperature, theta0vb0);
-        const T abulk = th.abulk0 * th.keta_factor * abulk_factor;
+        const auto th = compute_threshold(bias, k, theta0vb0);
+        const T abulk = th.abulk0 * th.keta_factor * k.cv_abulk;
         if (bias.vds >= drive / abulk) {  // saturation
             const T channel = (2.0 / 3.0) * oxide_cap * drive;
             const T bulk = oxide_cap * ((1.0 - abulk) * drive / (3.0 * abulk) - body);
@@ -599,44 +652,40 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     const auto& p = params_;
     if (!p.uses_terminal_charges()) return {};
 
-    const Real vt = bsim4_thermal_voltage(temperature);
     const Real leff = dimensions_.length;
     const Real length = dimensions_.cv_length;
     const Real width = dimensions_.cv_width;
     const Real area = length * width * p.nf * p.m * p.mult_q;
     if (length <= 0.0 || width <= 0.0 || p.ndep <= 0.0) return {};
 
+    std::optional<Constants> own;
+    const Constants& k = constants_at(temperature, own);
     const Real coxe = p.epsrox * eps0 / p.toxe;
-    const Real abulk_factor = 1.0 + std::pow(p.clc / length, p.cle);
     if (p.capmod == 0) {
         return charges_with_jacobian([&](const auto& v) {
-            return piecewise_charges(v, temperature, theta0vb0, area * coxe, abulk_factor);
+            return piecewise_charges(v, k, theta0vb0, area * coxe);
         }, voltages, jacobian);
     }
 
-    const Real vfb = zero_bias_flat_band(temperature);
-    const Real voffcv = p.cv_overdrive_offset(temperature);
+    const Real vt = k.vt, vfb = k.flat_band;
     const bool use_centroid = p.capmod == 2;
-    const Real debye = use_centroid ? std::sqrt(p.epssub * bsim4_thermal_voltage(p.tnom) /
-                                 (kBsim4Charge * p.ndep * 1e6)) / 3.0 : 0.0;
-    const Real acde = use_centroid ? p.acde * std::pow(p.ndep / 2e16, -0.25) : 0.0;
     auto charge = [&]<typename T>(const std::array<T, 4>& v) {
         const auto bias = compute_bias(v[0], v[1], v[2], v[3]);
-        const auto th = compute_threshold(bias, temperature, theta0vb0);
+        const auto th = compute_threshold(bias, k, theta0vb0);
         const T vgb = bias.vgs_eff - (bias.vbs_eff < 0.0 ? bias.vbs_eff : p.phi - bias.phis);
-        const T abulk = th.abulk0 * th.keta_factor * abulk_factor;
+        const T abulk = th.abulk0 * th.keta_factor * k.cv_abulk;
         const Real oxide_cap = area * coxe;
         const T raw = bias.vgs_eff - th.vth;
         const T nvt = th.n * vt;
         T vgst;
         if (p.cvchargemod == 1) {
-            const Real mstar = 0.5 + std::atan(p.minvcv) / std::numbers::pi;
-            const T offset = voffcv + p.voffcvl / leff - (1.0 - mstar) * raw;
+            const Real mstar = k.cv_mstar;
+            const T offset = k.cv_voff + p.voffcvl / leff - (1.0 - mstar) * raw;
             const Real cdep = p.epssub / p.Xdep0;
             vgst = smooth_positive<T>(mstar * raw, nvt) /
                    (mstar + th.n * coxe / cdep * exp(clamp(offset / nvt, -34.0, 34.0)));
         } else {
-            vgst = smooth_positive<T>(raw - voffcv, guard_positive<T>(p.noff * nvt, vt));
+            vgst = smooth_positive<T>(raw - k.cv_voff, guard_positive<T>(p.noff * nvt, vt));
         }
 
         // The single-equation model uses the electrical oxide capacitance
@@ -647,7 +696,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
         if (use_centroid) {
             // Accumulation and depletion share the field-dependent Debye centroid.
             const T field = (vgb - vfb) / (1e8 * p.toxp);
-            const T centroid = bsim::accumulation_centroid<T>(debye, p.toxp, acde * field);
+            const T centroid = bsim::accumulation_centroid<T>(k.debye, p.toxp, k.acde * field);
             cacc = area * p.coxp / (1.0 + p.coxp * centroid / p.epssub);
 
             // Inversion centroid and gate-bias-dependent surface potential.
@@ -694,10 +743,11 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
             // Velocity saturation dependent vdsat (simple)
             Real vdsat = vgs_eff;
             // The saturation velocity at the temperature, as the current takes it
-            const Real vsat_temp = params_.saturation_velocity(temperature);
+            std::optional<Constants> own;
+            const Constants& k = constants_at(temperature, own);
             {
-                Real mu_eff = compute_mobility(vgs_eff, vth, vbs, temperature);
-                Real vsat_l = leff * vsat_temp / guard_positive(mu_eff, params_.u0);
+                Real mu_eff = compute_mobility(vgs_eff, vth, vbs, k);
+                Real vsat_l = leff * k.vsat / guard_positive(mu_eff, params_.u0);
                 if (vsat_l > 0.0) {
                     vdsat = vgs_eff / (1.0 + vgs_eff / vsat_l);
                 }
@@ -807,10 +857,8 @@ BSIM4BiasState<T> BSIM4Core::compute_bias(const T& vg, const T& vd, const T& vs,
 
 template <typename T>
 BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bias,
-                                                    Real temperature, Real theta0vb0) const {
+                                                    const Constants& k, Real theta0vb0) const {
     BSIM4ThresholdState<T> th;
-    const Real temp = guard_positive(temperature, params_.tnom);
-    th.temperature = temp;
     const Real leff = dimensions_.length;
     const Real weff = dimensions_.width;
 
@@ -833,33 +881,28 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     // Vbi and phi are those at TNOM (b4temp.c), as phi is in the terms below
     const T Delt_vth = shift_factor * (params_.vbi - params_.phi);
 
-    const Real Vth_NarrowW = params_.toxe * params_.phi / (weff + params_.w0);
-    const Real Lpe_Vb = std::sqrt(1.0 + params_.lpeb / leff);
-
     // The lateral non-uniform doping and the temperature
-    const Real TempRatio = (temp - params_.tnom) / params_.tnom;
-    const Real T1_lpe = params_.k1ox * (std::sqrt(1.0 + params_.lpe0 / leff) - 1.0) * params_.sqrtPhi;
-    const T T1_temp = (params_.kt1 + params_.kt1l / leff + params_.kt2 * bias.vbs_eff) * TempRatio;
-    const T T1 = T1_lpe + T1_temp;
+    const T T1_temp = (params_.kt1 + params_.kt1l / leff + params_.kt2 * bias.vbs_eff) * k.temperature_rise;
+    const T T1 = k.lpe0_shift + T1_temp;
 
     // BSIM4 threshold DIBL (manual 2.32–2.34)
-    const Real eta0 = params_.dibl_coefficient(temp);
-    const T eta_eff = bsim::positive_dibl<T>(eta0 + params_.etab * bias.vbs_eff);
+    const T eta_eff = bsim::positive_dibl<T>(k.eta0 + params_.etab * bias.vbs_eff);
     const T DIBL_Sft = eta_eff * theta0vb0 * bias.vds;
 
     // The threshold voltage of b4ld.c. VTH0 is signed as on the card
     // (negative for a PMOS); the threshold of the N-channel equations takes
     // TYPE * VTH0. Delt_vth holds the rolloff in length and in width.
     const T& sqrtPhis = bias.sqrt_phis;
-    th.vth = params_.type * params_.vth0 + (params_.k1ox * sqrtPhis - params_.k1 * params_.sqrtPhi) * Lpe_Vb -
-             params_.k2ox * bias.vbs_eff - Delt_vth + (params_.k3 + params_.k3b * bias.vbs_eff) * Vth_NarrowW +
+    th.vth = params_.type * params_.vth0 + (params_.k1ox * sqrtPhis - params_.k1 * params_.sqrtPhi) * k.lpeb_factor -
+             params_.k2ox * bias.vbs_eff - Delt_vth + (params_.k3 + params_.k3b * bias.vbs_eff) * k.narrow_width +
              T1 - DIBL_Sft;
 
     // Abulk (b4ld.c): Abulk0 = 1 + T1_body * (A0 T5 + B0 / (Weff + B1)) with
     // T5 = Leff / (Leff + 2 sqrt(XJ Xdep)), and its slope in Vgsteff by AGS
-    const T T1_body = 0.5 * params_.k1ox * Lpe_Vb / max(sqrtPhis, 0.01) + params_.k2ox - params_.k3b * Vth_NarrowW;
+    const T T1_body = 0.5 * params_.k1ox * k.lpeb_factor / max(sqrtPhis, 0.01) + params_.k2ox -
+                      params_.k3b * k.narrow_width;
     const T T5_geom = leff / max(leff + 2.0 * sqrt(params_.xj * Xdep), 1e-20);
-    const T T2_geom = params_.a0 * T5_geom + params_.b0 / std::max(weff + params_.b1, 1e-20);
+    const T T2_geom = params_.a0 * T5_geom + k.width_abulk;
     th.abulk_unlimited = 1.0 + T1_body * T2_geom;
     th.abulk_slope = -T1_body * (params_.ags * params_.a0 * (T5_geom * T5_geom * T5_geom));
     th.abulk0 = bsim::positive_bulk_charge<T>(th.abulk_unlimited);
@@ -870,20 +913,16 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     th.keta_factor = 1.0 / bsim::positive_above_tenth<T>(params_.keta * bias.vbs_eff);
 
     th.depletion_capacitance = depletion_capacitance(bias.phis);
-    th.n = swing_factor(bias, th.depletion_capacitance, Theta0, temp);
+    th.n = swing_factor(bias, th.depletion_capacitance, Theta0, k);
 
     // Pocket-implant DITS, BSIM4 2.20–2.22. The logarithmic shift depends
     // on the subthreshold swing.
     if (params_.dvtp0 > 0.0) {
-        const Real ratio = params_.dvtp0 / leff;
-        const Real base = std::log1p(ratio);
         const T exponent = -params_.dvtp1 * bias.vds;
-        // log(1 + ratio + ratio*exp(x)) = base + log(1 + exp(z)).
+        // log(1 + r + r exp(x)) = log(1 + r) + log(1 + exp(z)), r = DVTP0 / Leff.
         // Only exponentiate a nonpositive argument, including for negative DVTP1.
-        const T z = std::log(ratio) - base + exponent;
-        const Real vt_pocket = bsim4_thermal_voltage(params_.tempmod == 2 || params_.tempmod == 3
-                                                         ? params_.tnom : temp);
-        th.vth += th.n * (vt_pocket * (base + max(z, 0.0) + log1p(exp(-abs(z)))));
+        const T z = k.pocket_exponent + exponent;
+        th.vth += th.n * (k.pocket_vt * (k.pocket_base + max(z, 0.0) + log1p(exp(-abs(z)))));
     }
     if (pocket_amplitude_ != 0.0) {
         th.vth -= pocket_amplitude_ * tanh(params_.dvtp4 * bias.vds);
@@ -892,34 +931,33 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
 }
 
 template <typename T>
-void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const {
-    const Real temp = th.temperature;
+void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th,
+                                   const Constants& k) const {
     const Real leff = dimensions_.length;
-    compute_gate_overdrive(bias, th);
+    compute_gate_overdrive(bias, th, k);
     const T& vgsteff = th.vgsteff;
 
     // Vdsat below takes Abulk with the KETA factor, as in b4ld.c
     const T Abulk = bsim::positive_bulk_charge<T>(th.abulk_unlimited + th.abulk_slope * vgsteff) * th.keta_factor;
     th.abulk = Abulk;
 
-    th.ueff = compute_mobility(max(vgsteff, 0.0), th.vth, bias.vbs_eff, temp);
-    th.vsat = params_.saturation_velocity(temp);
+    th.ueff = compute_mobility(max(vgsteff, 0.0), th.vth, bias.vbs_eff, k);
 
     // EsatL = 2 VSAT / ueff * Leff
-    const T EsatL = 2.0 * th.vsat / max(th.ueff, 1e-6) * leff;
+    const T EsatL = 2.0 * k.vsat / max(th.ueff, 1e-6) * leff;
     th.esat_length = EsatL;
 
     // Vdsat (b4ld.c): the simple form where neither the series resistance nor
     // A1 and A2 count, else the root of a quadratic equation
     const T Lambda = bsim::saturation_lambda(params_.a1, params_.a2, vgsteff);
-    const T Rds = compute_rds(vgsteff, bias.sqrt_phis, temp);
-    const T Vgst2Vtm = vgsteff + 2.0 * bsim4_thermal_voltage(temp);
+    const T Rds = compute_rds(vgsteff, bias.sqrt_phis, k);
+    const T Vgst2Vtm = vgsteff + 2.0 * k.vt;
     if (abs(Rds) < 1e-9 && abs(Lambda - 1.0) < 1e-9) {
         const T T0 = 1.0 / (Abulk * EsatL + Vgst2Vtm);
         const T T3 = EsatL * Vgst2Vtm;
         th.vdsat = T3 * T0;
     } else {
-        const T WVCoxRds = dimensions_.width * th.vsat * (params_.epsrox * eps0 / params_.toxe) * Rds;
+        const T WVCoxRds = dimensions_.width * k.vsat * (params_.epsrox * eps0 / params_.toxe) * Rds;
         th.vdsat = bsim::saturation_voltage(Vgst2Vtm, Abulk, EsatL, WVCoxRds, Lambda);
     }
     th.vdsat = max(th.vdsat, 0.0);
@@ -929,18 +967,13 @@ void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4Threshold
         th.pvag_term = bsim::positive_above_tenth<T>(params_.pvag / EsatL * vgsteff);
     }
 
-    // VADIBL (b4ld.c). thetaRout takes the short-channel factor of DROUT
-    // Leff / lt0 (b4temp.c), with the depletion width Xdep0 at Vbs = 0. It is
-    // as large as MAX_EXP without DIBL.
-    const Real lt0 = params_.factor1 * std::sqrt(params_.Xdep0);
-    const Real thetaRout = params_.pdiblc1 * short_channel_factor(params_.drout * leff / std::max(lt0, 1e-10)) +
-                           params_.pdiblc2;
+    // VADIBL (b4ld.c), as large as MAX_EXP without DIBL
     th.vadibl = kMaxExp;
-    if (thetaRout > kMinExp) {
+    if (k.theta_rout > kMinExp) {
         const T body_factor = 1.0 / bsim::positive_above_tenth<T>(params_.pdiblcb * bias.vbs_eff);
         const T T0 = Vgst2Vtm * Abulk * th.vdsat;
         const T T1 = Vgst2Vtm + Abulk * th.vdsat;
-        th.vadibl = (Vgst2Vtm - T0 / T1) / thetaRout * body_factor;
+        th.vadibl = (Vgst2Vtm - T0 / T1) / k.theta_rout * body_factor;
     }
     th.vadibl *= th.pvag_term;
 
@@ -963,23 +996,22 @@ T BSIM4Core::depletion_capacitance(const T& phis) const {
 
 // The factor n of the subthreshold swing (BSIM4 4.8.3 b4ld.c)
 template <typename T>
-T BSIM4Core::swing_factor(const BSIM4BiasState<T>& bias, const T& depletion, const T& theta0, Real temperature) const {
-    const Real coxe = guard_positive(params_.epsrox, 3.9) * eps0 / guard_positive(params_.toxe, 5e-10);
+T BSIM4Core::swing_factor(const BSIM4BiasState<T>& bias, const T& depletion, const T& theta0,
+                          const Constants& k) const {
     const T coupling = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
     return bsim::positive_above_half<T>(
-        (params_.subthreshold_factor(temperature) * depletion + coupling * theta0 + params_.cit) / coxe);
+        (k.swing * depletion + coupling * theta0 + params_.cit) / k.coxe);
 }
 
-Real BSIM4Core::overdrive_at_threshold(Real temperature) const {
+Real BSIM4Core::overdrive_at_threshold(const Constants& k) const {
     BSIM4BiasState<Real> bias;  // VGS = VTH, VDS = VBS = 0
     bias.phis = params_.phi;
     bias.sqrt_phis = params_.sqrtPhi;
     const Real theta0 = short_channel_factor<Real>(params_.dvt1 * dimensions_.length /
                                                    (params_.factor1 * std::sqrt(params_.Xdep0)));
     BSIM4ThresholdState<Real> th;
-    th.temperature = temperature;
-    th.n = swing_factor(bias, depletion_capacitance(bias.phis), theta0, temperature);
-    compute_gate_overdrive(bias, th);
+    th.n = swing_factor(bias, depletion_capacitance(bias.phis), theta0, k);
+    compute_gate_overdrive(bias, th, k);
     return th.vgsteff;
 }
 
@@ -988,15 +1020,11 @@ Real BSIM4Core::overdrive_at_threshold(Real temperature) const {
 // mstar Vgst / (n Vtm) and mstar + n Coxe / Cdep0 exp((Voff' - (1 - mstar) Vgst) / (n Vtm)),
 // each with its exponent limited to +-EXP_THRESHOLD
 template <typename T>
-void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const {
-    const Real Vtm = bsim4_thermal_voltage(th.temperature);
+void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th,
+                                       const Constants& k) const {
+    const Real Vtm = k.vt, mstar = k.mstar, ratio = k.cox_ratio;
     const T& n = th.n;
     const T Vgst = bias.vgs_eff - th.vth;  // negative below the threshold
-    const Real mstar = 0.5 + std::atan(params_.minv) / std::numbers::pi;
-    const Real voffcbn = params_.current_overdrive_offset(th.temperature, dimensions_.length);
-    const Real cdep0 = std::sqrt(kBsim4Charge * kBsim4EpsSi * params_.ndep * 1.0e6 / (2.0 * params_.phi));
-    const Real coxe = guard_positive(params_.epsrox, 3.9) * eps0 / guard_positive(params_.toxe, 5e-10);
-    const Real ratio = coxe / std::max(cdep0, 1e-12);
     const T nVtm = max(n * Vtm, 1e-12);
 
     const T T1 = mstar * Vgst;
@@ -1010,7 +1038,7 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4Thres
         T10 = n * (Vtm * log1p(exp(T2)));
     }
 
-    const T offset = (voffcbn - (1.0 - mstar) * Vgst) / nVtm;
+    const T offset = (k.voff - (1.0 - mstar) * Vgst) / nVtm;
     T T9;
     if (offset < -kExpThreshold) {
         T9 = mstar + ratio * kMinExp * n;
@@ -1103,9 +1131,8 @@ T BSIM4Core::compute_vascbe(const T& vds, const T& Vdseff, Real leff) const {
 // conductance; the last step multiplies it by Vdseff.
 template <typename T>
 BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
-                                                 const BSIM4ThresholdState<T>& th) const {
-    const Real temp = th.temperature;
-    const Real Vt = bsim4_thermal_voltage(temp);
+                                                 const BSIM4ThresholdState<T>& th, const Constants& k) const {
+    const Real Vt = k.vt;
     const Real leff = dimensions_.length;
     const T& vgsteff = th.vgsteff;
     const T Vgst2Vtm = vgsteff + 2.0 * Vt;
@@ -1121,7 +1148,7 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
 
 
     // The internal series resistance (RDSMOD = 0)
-    const T Rds = compute_rds(vgsteff, bias.sqrt_phis, temp);
+    const T Rds = compute_rds(vgsteff, bias.sqrt_phis, k);
     const T Idl = gche / max(1.0 + gche * Rds, 1e-9);
 
     // DIBL and drain-induced threshold shift
@@ -1132,11 +1159,11 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     // Channel-length modulation: the factor 1 + ln(Va/Vasat)/Cclm with
     // Va = Vasat + Cclm diffVds (BSIM4 manual, eqs. 5.49 and 5.50)
     if (params_.pclm > 1e-10 && diffVds > 1e-10) {
-        const T esat = 2.0 * th.vsat / max(th.ueff, 1e-9);
+        const T esat = 2.0 * k.vsat / max(th.ueff, 1e-9);
         const T Cclm = th.pocket_factor * th.pvag_term * (1.0 + Rds * Idl) *
                        (leff + th.vdsat / max(esat, 1e-9)) / (params_.pclm * params_.litl);
         const Real coxe = params_.epsrox * eps0 / params_.toxe;
-        const T WVCoxRds = dimensions_.width * th.vsat * coxe * Rds;
+        const T WVCoxRds = dimensions_.width * k.vsat * coxe * Rds;
         const T Lambda = max(bsim::saturation_lambda(params_.a1, params_.a2, vgsteff), 0.001);  // Prevent division by zero
         const T tmp4 = 1.0 - 0.5 * th.abulk * th.vdsat / max(Vgst2Vtm, 1e-12);
         const T T0_vasat = esat * leff + th.vdsat + 2.0 * (WVCoxRds * vgsteff) * tmp4;
@@ -1157,13 +1184,8 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
 }
 
 template <typename T>
-T BSIM4Core::compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, Real temperature) const {
-    // BSIM4 4.8.3 sections 13.2 and 6. U0 is in m^2/Vs.
-    const Real temp = guard_positive(temperature, params_.tnom);
-    const Real t_ratio = temp / params_.tnom;
-    const auto [ua, ub, uc, ud] = params_.mobility_coefficients(temp);
-    const Real length_factor = 1.0 - params_.up * std::exp(-dimensions_.length / params_.lp);
-    const Real u0temp = params_.u0 * length_factor * std::pow(t_ratio, params_.ute);
+T BSIM4Core::compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, const Constants& k) const {
+    const auto [ua, ub, uc, ud] = k.degradation;
 
     // Modes 4 to 6 are modes 0 to 2 with the flat-band field offset in place of
     // the bias-dependent threshold (BSIM4 5.15).
@@ -1194,9 +1216,9 @@ T BSIM4Core::compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, 
             // For gates of high permittivity: the field in MV/cm, and Coulomb
             // scattering that the channel's charge screens
             const T eeff = (vgt_eff + params_.vtfbphi1) * 1e-8 / (6.0 * toxe);
-            const T screening = 0.5 + 0.5 * vgt_eff / overdrive_at_threshold(temp);
+            const T screening = 0.5 + 0.5 * vgt_eff / k.overdrive_at_threshold;
             t5 = exp(params_.eu * log(eeff)) * (ua + uc * vbs_eff) +
-                 ud * exp(-params_.coulomb_exponent(temp) * log(screening));
+                 ud * exp(-k.coulomb_exponent * log(screening));
             break;
         }
         default: {
@@ -1205,7 +1227,7 @@ T BSIM4Core::compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, 
             break;
         }
     }
-    return u0temp / bsim::positive_mobility_degradation(t5);
+    return k.u0 / bsim::positive_mobility_degradation(t5);
 }
 
 std::pair<Real, Real> BSIM4Core::compute_rds0(Real temperature) const {
@@ -1221,13 +1243,11 @@ std::pair<Real, Real> BSIM4Core::compute_rds0(Real temperature) const {
 /// Calculate Rds (bias-dependent drain-source resistance) [Ω]
 /// Reference: ngspice b4ld.c lines 1313-1336
 template <typename T>
-T BSIM4Core::compute_rds(const T& vgsteff, const T& sqrtPhis, Real temperature) const {
+T BSIM4Core::compute_rds(const T& vgsteff, const T& sqrtPhis, const Constants& k) const {
     // If rdsmod == 1, disable Rds calculation
     if (params_.rdsmod == 1) {
         return 0.0;
     }
-
-    const auto [rds0, rdswmin] = compute_rds0(temperature);
 
     // Gate-bias effect on rds
     const T T0 = 1.0 + params_.prwg * vgsteff;
@@ -1239,10 +1259,10 @@ T BSIM4Core::compute_rds(const T& vgsteff, const T& sqrtPhis, Real temperature) 
     // Combined effect with smoothing
     const T T2 = 1.0 / T0 + T1;
     const T T3 = T2 + sqrt(T2 * T2 + 0.01);
-    const Real T4 = rds0 * 0.5;
+    const Real T4 = k.rds0 * 0.5;
 
     // Final Rds with minimum value
-    const T Rds = rdswmin + T3 * T4;
+    const T Rds = k.rdswmin + T3 * T4;
 
     // Ensure non-negative
     return max(Rds, 0.0);

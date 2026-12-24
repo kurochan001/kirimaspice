@@ -175,3 +175,57 @@ TEST_F(BSIM4TemperatureValidationTest, VthTemperatureCoefficient) {
             << temperature << " K";
     }
 }
+
+// What the equations take from the card and the temperature is computed once,
+// for the temperature of prepare(). It must change no result, whether an
+// evaluation asks for that temperature or for another one.
+TEST_F(BSIM4TemperatureValidationTest, PreparedConstantsChangeNoResult) {
+    // Terms that take such constants: the pocket implant, the mobility's
+    // length factor, gate tunnelling, and the models of the loops below
+    params_.dvtp0 = 1e-8;
+    params_.dvtp1 = 0.1;
+    params_.up = 0.2;
+    params_.igcmod = 2;
+    params_.igbmod = 1;
+    params_.cgsl = params_.cgdl = 1e-10;
+    const auto same = [](const auto& a, const auto& b, const char* name) {
+        EXPECT_EQ(a, b) << name;
+    };
+    for (const int tempmod : {0, 1, 2, 3}) {
+        for (const int mobmod : {0, 3}) {
+            for (const int variant : {0, 1, 2}) {
+                params_.tempmod = tempmod;
+                params_.at = tempmod ? 1e-3 : 3.3e4;  // per kelvin with TEMPMOD 1 to 3
+                params_.mobmod = mobmod;
+                params_.capmod = params_.tnoimod = variant;
+                params_.cvchargemod = variant == 1;
+                const BSIM4Core fresh(params_, false);
+                BSIM4Core prepared(params_, false);
+                prepared.prepare(350.0);
+                for (const Real temperature : {350.0, 300.15, 250.0}) {
+                    SCOPED_TRACE(testing::Message() << "TEMPMOD " << tempmod << ", MOBMOD " << mobmod
+                                                    << ", variant " << variant << ", " << temperature << " K");
+                    const auto a = fresh.evaluate(1.0, 0.8, 0.0, -0.3, temperature, 0.1);
+                    const auto b = prepared.evaluate(1.0, 0.8, 0.0, -0.3, temperature, 0.1);
+                    EXPECT_GT(a.ids, 0.0);
+                    same(a.ids, b.ids, "ids");
+                    same(a.gm, b.gm, "gm");
+                    same(a.vth, b.vth, "vth");
+                    same(a.vdsat, b.vdsat, "vdsat");
+                    same(a.gate_source.current, b.gate_source.current, "gate to source");
+                    same(a.gate_bulk.current, b.gate_bulk.current, "gate to bulk");
+                    const auto na = fresh.evaluate_noise(1.0, 0.8, 0.0, -0.3, temperature, 0.1);
+                    const auto nb = prepared.evaluate_noise(1.0, 0.8, 0.0, -0.3, temperature, 0.1);
+                    EXPECT_GT(na.thermal_conductance, 0.0);
+                    same(na.thermal_conductance, nb.thermal_conductance, "thermal noise");
+                    same(na.unified_flicker_power, nb.unified_flicker_power, "flicker noise");
+                    BSIM4ChargeJacobian da, db;
+                    const BSIM4Terminals at{1.0, 0.8, 0.0, -0.3};
+                    same(fresh.intrinsic_charges(at, temperature, 0.1, &da),
+                         prepared.intrinsic_charges(at, temperature, 0.1, &db), "charges");
+                    same(da, db, "capacitances");
+                }
+            }
+        }
+    }
+}
