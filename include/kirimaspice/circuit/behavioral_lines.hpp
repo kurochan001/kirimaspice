@@ -8,17 +8,25 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace kirimaspice::circuit {
+
+/// The function in an expression that stands for the table of FREQ. Its
+/// arguments are the input, a FrequencyFormat, the DELAY and the numbers.
+inline constexpr std::string_view kFrequencyTable = "frequency__table";
+/// The sum of the units of the second and the third number of each entry:
+/// decibels and degrees without any
+enum FrequencyFormat : int { kPlainMagnitude = 1, kRadians = 2, kRealAndImaginary = 4 };
 
 /// The netlist with each element that is given by an expression of the
 /// solution in one form, in which the parser reads it:
 ///
 ///     <name> <n+> <n-> [<parameter>=<value> ...] <V|I|R|C|Q|L>={<expression>}
 ///
-/// These are the lines of B; those of E and G with VALUE=, VOL=, CUR=, TABLE
-/// or LAPLACE (ngspice manual, sections 5.2 and 5.3); and those of R, C and L
+/// These are the lines of B; those of E and G with VALUE=, VOL=, CUR=, TABLE,
+/// LAPLACE or FREQ (ngspice manual, sections 5.2 and 5.3); and those of R, C and L
 /// whose value calls V( or I( or reads TIME (sections 3.3.4, 3.3.9 and
 /// 3.3.13). The nodes of E and G may be written (<a>,<b>), also in the
 /// linear form, which then loses the brackets. The braces inside an
@@ -27,7 +35,8 @@ namespace kirimaspice::circuit {
 /// itself or in another .FUNC, is written out: V( is then a node of the place
 /// that calls it.
 /// LAPLACE {<x>} {<H>} becomes laplace(<x>, <H>), and s in the <H> of such a
-/// call kLaplaceVariable.
+/// call kLaplaceVariable. FREQ {<x>} and its table become a call of
+/// kFrequencyTable.
 /// Every other line, and a line that is not complete, stays as it is, so that
 /// the lines keep their numbers. An error, with the line, if a function cannot
 /// be written out as it calls itself.

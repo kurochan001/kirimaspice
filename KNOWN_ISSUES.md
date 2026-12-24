@@ -150,8 +150,12 @@ document also lists differences not decided there.
   - `V={k}*V(a)+1` and `V=V(a)*{k+1}` take a value in braces as a whole. ngspice
     puts its text in the place, so that the second is `V(a)*k+1` there.
   - `limit(x, low, high)` with three arguments is an error; ngspice gives 0.
-    `hertz` is not supported, nor the form `FREQ`, the gates (`AND`, `OR`, ...)
+    `hertz` is not supported, nor the gates (`AND`, `OR`, ...)
     of `E`, and `\\` as a division of whole numbers.
+  - `FREQ` of `E` and `G` works in `.AC`, `.NOISE`, `.SP` and the operating point.
+    `.TRAN` is an error; PSpice runs it. Between the entries of a coarse
+    table the values differ from those of ngspice's `xfer`
+    ([tables](docs/REFERENCE_MANUAL.md#transfer-functions-from-a-table)).
   - `LAPLACE` takes a ratio of polynomials of `s` only: a delay `exp(-s*T)`
     and a root of `s` are errors
     ([transfer functions](docs/REFERENCE_MANUAL.md#transfer-functions)).

@@ -343,6 +343,7 @@ add_library(kirimaspice_lib STATIC
     # Controlled Sources
     src/devices/vcvs.cpp
     src/devices/cccs.cpp
+    src/devices/frequency_response.cpp
     src/devices/switch.cpp
     src/devices/vccs.cpp
     src/devices/ccvs.cpp

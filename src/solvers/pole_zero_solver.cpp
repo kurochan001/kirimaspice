@@ -439,6 +439,12 @@ void add_ac_stamp(devices::Device& device, const DenseVector& bias, std::uint32_
                   const AddCapacitance& add_capacitance,
                   std::map<std::uint32_t, std::map<std::uint32_t, long double>>& other) {
     using Elements = std::map<std::pair<std::uint32_t, std::uint32_t>, Complex>;
+    const auto refuse = [&] {
+        throw std::runtime_error("unsupported device in pole-zero analysis: " + device.name() +
+                                 ", whose small signal is not that of conductances, capacitances and inductances");
+    };
+    // Two frequencies outside a table show the same value
+    if (device.type() == DeviceType::FREQUENCY_RESPONSE) refuse();
     device.linearize_at(bias);
     const auto stamp = [&](Real omega) {
         ComplexMNASystem ac;
@@ -455,10 +461,7 @@ void add_ac_stamp(devices::Device& device, const DenseVector& bias, std::uint32_
     for (const auto& [at, value] : at_one) {
         const auto there = far.find(at);
         const Complex expected(value.real(), kFar * value.imag());
-        if (there == far.end() || !(std::abs(there->second - expected) <= 1e-9 * std::abs(expected))) {
-            throw std::runtime_error("unsupported device in pole-zero analysis: " + device.name() +
-                                     ", whose small signal is not that of conductances, capacitances and inductances");
-        }
+        if (there == far.end() || !(std::abs(there->second - expected) <= 1e-9 * std::abs(expected))) refuse();
         if (value.real() != 0.0) system.G.add_entry(at.first, at.second, value.real());
         if (value.imag() != 0.0) charges[at] = value.imag();
     }

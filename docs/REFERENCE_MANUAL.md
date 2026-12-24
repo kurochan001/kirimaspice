@@ -584,6 +584,7 @@ operating point, as `V(a)/V(b)` at 0 V, is taken a little beside it there.
 | `G1 a b VALUE={<expr>}`, `G1 a b CUR='<expr>'` | the current from `a` through the source to `b`, as `I=` of a `B` |
 | `E1 a b TABLE {<expr>} = (<x0>,<y0>) (<x1>,<y1>) ...`, `G1 ...` | the value at the expression on straight lines through the points, and that of the end points beyond them |
 | `E1 a b LAPLACE {<expr>} {<H>}`, `G1 ...` | the expression after a [transfer function](#transfer-functions) H(s) |
+| `E1 a b FREQ {<expr>} = (f0,m0,p0) ...`, `G1 ...` | the expression after a transfer function given by its [values at some frequencies](#transfer-functions-from-a-table), in AC |
 | `R1 a b R='<expr>'` | the resistance |
 | `C1 a b C='<expr>'` | the capacitance dQ/dV at the present voltages: the current is C·dV/dt |
 | `C1 a b Q='<expr>'` | the charge: the current is dQ/dt |
@@ -635,6 +636,44 @@ whose input is `<x>`. Every `B` expression may call it; `LAPLACE` of `E` and
   the same response, and `.PZ` finds the poles and zeros.
 - ngspice-47 does not read this form of `E` and `G`; its code model `s_xfer` has
   the same response.
+
+#### Transfer functions from a table
+
+```spice
+E1 out 0 FREQ {V(in)} = (0,0,0) (1k,-3,-45) (1meg,-60,-90)    ; Hz, dB, degrees
+G1 0 out FREQ {V(a)*gm} = MAG RAD (0,1,0) (1meg,0.5,-0.8) DELAY=2n
+E2 out 0 FREQ {V(in)} = R_I (0,1,0) (1meg,0.5,-0.5)           ; real and imaginary part
+```
+
+`FREQ` gives the output of a filter whose gain and phase are known at some
+frequencies, from a measurement or a data sheet. `<expr>` is any expression. The
+sign, the brackets and the commas may be left out.
+
+| Word | Meaning of the three numbers |
+| --- | --- |
+| none, `DB`, `DEG` | frequency [Hz], gain [dB], phase [degrees] |
+| `MAG` | the gain as a factor, at least 0 |
+| `RAD` | the phase in radians |
+| `R_I` | frequency, real part, imaginary part |
+
+- **Between two entries** the gain in dB and the phase are linear in the
+  frequency. The phase is taken as written: after −170 write −190 and not 170,
+  as the straight line between those passes 0. With `R_I` it takes the shorter
+  way. Beside a gain of 0, which has no dB, the gain itself is linear.
+- **Outside the table** the value of its end holds, with a warning.
+- `DELAY=<t>` adds a delay: it takes 360·f·t degrees off each phase.
+- **The operating point** and `.DC` have the real part of the value at 0 Hz.
+  Begin the table there, or the first value stands for it, with the warning.
+- **`.AC`, `.NOISE` and `.SP`** use the table. `.TRAN` and `.PZ` are errors, as a
+  table has no response in time and no poles: write the filter with `LAPLACE`
+  for them.
+- The input and the output are the nodes `e1#freq_in` and `e1#freq_out` of the
+  results.
+- The syntax is that of PSpice's reference manual. ngspice's manual names it for
+  AC, but ngspice-47 read none of the lines tried (2026-12-25). Its code model
+  `xfer` has the same values at the entries and beyond the ends. Between them its
+  real and imaginary parts are linear: with a gain of −3 dB at both entries and
+  90 degrees between them it falls to 0.50, where it is 0.71 here.
 
 ### Switches
 

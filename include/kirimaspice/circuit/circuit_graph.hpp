@@ -8,6 +8,7 @@
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
+#include "kirimaspice/devices/frequency_response.hpp"
 #include "kirimaspice/devices/switch.hpp"
 #include "kirimaspice/devices/bjt_npn.hpp"
 #include "kirimaspice/devices/bjt_params.hpp"
@@ -1077,6 +1078,10 @@ public:
                   const std::string& nn,
                   const std::string& control_vsource_name,
                   Real gain);
+
+    /// Add the table of a source with FREQ: V(out) = H(f) V(in)
+    void add_frequency_response(const std::string& name, const std::string& out, const std::string& in,
+                                devices::FrequencyTable table);
 
     /// Add VCCS (Voltage-Controlled Current Source)
     /// Netlist: G<name> <n+> <n-> <nc+> <nc-> <transconductance>

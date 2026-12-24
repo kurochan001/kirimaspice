@@ -23,7 +23,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   （`SimulationConfig::read_at_temperature`）。
 - [x] **`E` と `G` の `LAPLACE` と、式の中の `laplace()`**（M）。`s` の多項式の比（`circuit::read_rational_function`）を、
   回路のノードとして、どの解析でも解きます。
-- [ ] **`E` と `G` の `FREQ`**（M）。利得と位相の表で、ngspice のマニュアルにあります
+- [x] **`E` と `G` の `FREQ`**（M）。利得と位相の表で、動作点と AC で使えます（`devices::FrequencyResponse`）。
+- [ ] **過渡解析での `FREQ`**（L）。表に対応する時間応答を求めます
   （[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [x] **`.FUNC` の本体でパラメーターとほかの関数を使う**（S）。本体は、呼ばれたところのパラメーター
   （サブサーキットの中ではそのインスタンスのもの）とほかの関数を使えます。自分自身を呼ぶ関数はエラーです。

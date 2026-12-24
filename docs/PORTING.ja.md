@@ -196,8 +196,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   行にもカードにもない幅と、抵抗の `SHORT` と `NARROW` の扱いは違います
   （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **式。** 式で決まる `B`、`E`、`G`、`R`、`C`、`L`、`TABLE`、`pwl`、`ddt`、`TEMPER` と演算子は、ngspice と同じく
-  読みます（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#式で決まる素子)）。負の数のべき乗、電圧源の `M`、`FREQ` のように
-  対応していない形がないか、確かめてください（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
+  読みます（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#式で決まる素子)）。負の数のべき乗、電圧源の `M`、`E` のゲート（`AND`、`OR` など）
+  のように対応していない形がないか、確かめてください（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **`J` 素子。** JFET のカードの `RD`、`RS`、ドーピングの裾の `B`、雑音、温度係数は、ngspice のレベル 1 と同じく
   読みます。ngspice のもう 1 つの JFET モデルはありません。行の `OFF` と `IC=` は、警告で名指しして使いません。
 

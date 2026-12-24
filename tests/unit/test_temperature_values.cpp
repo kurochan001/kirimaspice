@@ -177,11 +177,11 @@ TEST(TemperatureValues, WhichNetlistsAreReadAgain) {
     };
     for (const auto* body : {"R1 a 0 1k", "* temper\nR1 a 0 1k", "B1 a 0 V=temper*V(b)", "R1 a 0 R={temper*V(b)}",
                              "V1 a 0 1\nB1 b 0 V=V(temper)", "E1 a 0 LAPLACE {V(b)*temper} {1/(1+s)}",
-                             "R1 a 0 {temperature}"}) {
+                             "E1 a 0 FREQ {V(b)*temper} (0,0,0)", "R1 a 0 {temperature}"}) {
         EXPECT_FALSE(reads(body)) << body;
     }
     for (const auto* body : {"R1 a 0 {temper}", ".param k=TEMPER", "B1 a 0 V=V(b) tc1={temper/1k}", "E1 a 0 LAPLACE {V(b)} {1/(1+s*temper)}",
-                             ".model dm D(IS={1f*temper})", ".if (temper>20)", ".func f(x) {x*temper}"}) {
+                             "E1 a 0 FREQ {V(b)} (0,{temper/10},0)", ".model dm D(IS={1f*temper})", ".if (temper>20)", ".func f(x) {x*temper}"}) {
         EXPECT_TRUE(reads(body)) << body;
     }
     EXPECT_FALSE(read("B1 a 0 V=temper\nR1 a 0 1k").config.read_at_temperature);

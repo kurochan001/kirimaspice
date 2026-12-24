@@ -254,7 +254,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   expression, `TABLE`, `pwl`, `ddt`, `TEMPER` and the operators are read as in
   ngspice ([Reference Manual](REFERENCE_MANUAL.md#elements-given-by-an-expression)).
   Look for a power of a negative number, for `M` on a voltage, and for the forms
-  that are not read, such as `FREQ`
+  that are not read, such as the gates `AND` and `OR` of `E`
   ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`J` elements.** A JFET card's `RD`, `RS`, doping tail `B`, noise and
   temperature coefficients are read as in ngspice's level 1; its other JFET

@@ -149,8 +149,9 @@ constexpr std::array<std::string_view, 11> kParameters{
     "m", "tc1", "tc2", "temp", "dtemp", "reciproctc", "reciprocm", "noisy", "ac", "scale", "ic"};
 
 /// The parameters at the end of `text`, each with one value, are taken from
-/// it and returned as <name>=<value>, in their order
-std::vector<std::string> take_parameters(std::string& text) {
+/// it and returned as <name>=<value>, in their order. `own` is another one,
+/// which the form of the line has.
+std::vector<std::string> take_parameters(std::string& text, std::string_view own = {}) {
     std::vector<std::string> out;
     for (;;) {
         std::size_t end = text.size();
@@ -179,9 +180,8 @@ std::vector<std::string> take_parameters(std::string& text) {
         std::size_t name = name_end;
         while (name > 0 && is_word(text[name - 1])) --name;
         const std::string_view written = std::string_view(text).substr(name, name_end - name);
-        const bool known = std::any_of(kParameters.begin(), kParameters.end(), [&](std::string_view parameter) {
-            return util::equals_icase(parameter, written);
-        });
+        const auto is_written = [&](std::string_view parameter) { return util::equals_icase(parameter, written); };
+        const bool known = is_written(own) || std::any_of(kParameters.begin(), kParameters.end(), is_written);
         if (!known || (name > 0 && !is_blank(text[name - 1]) && text[name - 1] != '}')) return out;
         out.insert(out.begin(), fmt::format("{}={}", written, text.substr(first, end - first)));
         text.resize(name);
@@ -216,13 +216,8 @@ std::optional<Expression> read_expression(const LineReader& reader) {
     return out;
 }
 
-/// TABLE {x} = (x0, y0) (x1, y1) ...: a call of table() with the numbers of
-/// the points, which may be written with any brackets and commas
-std::optional<Expression> read_table(const std::string& x, LineReader reader) {
-    (void)reader.take('=');
-    std::string points(reader.rest());
-    Expression out;
-    out.parameters = take_parameters(points);
+/// The numbers of a table, which may be written with any brackets and commas
+std::optional<std::vector<std::string>> read_numbers(std::string points) {
     std::vector<std::string> numbers;
     std::replace_if(points.begin(), points.end(), [](char c) { return c == '(' || c == ')' || c == ','; }, ' ');
     LineReader list(points);
@@ -235,8 +230,48 @@ std::optional<Expression> read_table(const std::string& x, LineReader reader) {
         }
         numbers.push_back(list.word());
     }
-    if (numbers.empty() || numbers.size() % 2 != 0) return std::nullopt;
-    out.text = fmt::format("table({}, {})", x, fmt::join(numbers, ", "));
+    return numbers;
+}
+
+/// TABLE {x} = (x0, y0) (x1, y1) ...: a call of table()
+std::optional<Expression> read_table(const std::string& x, LineReader reader) {
+    (void)reader.take('=');
+    std::string points(reader.rest());
+    Expression out;
+    out.parameters = take_parameters(points);
+    const auto numbers = read_numbers(points);
+    if (!numbers || numbers->empty() || numbers->size() % 2 != 0) return std::nullopt;
+    out.text = fmt::format("table({}, {})", x, fmt::join(*numbers, ", "));
+    return out;
+}
+
+/// FREQ {x} = [DB|MAG] [DEG|RAD] [R_I] (f0, m0, p0) (f1, m1, p1) ...
+/// [DELAY=<t>], the sign or not: a call of kFrequencyTable
+std::optional<Expression> read_frequency_table(LineReader reader) {
+    const auto x = reader.braces();
+    if (!x) return std::nullopt;
+    (void)reader.take('=');
+    int format = 0;
+    for (;;) {
+        if (reader.take_name("DB")) format &= ~kPlainMagnitude;
+        else if (reader.take_name("DEG")) format &= ~kRadians;
+        else if (reader.take_name("MAG")) format |= kPlainMagnitude;
+        else if (reader.take_name("RAD")) format |= kRadians;
+        else if (reader.take_name("R_I")) format |= kRealAndImaginary;
+        else break;
+    }
+    std::string points(reader.rest());
+    Expression out;
+    std::string delay = "0";
+    for (const auto& parameter : take_parameters(points, "delay")) {
+        const std::size_t equals = parameter.find('=');
+        if (util::equals_icase(parameter.substr(0, equals), "delay")) delay = without_braces(parameter.substr(equals + 1));
+        else out.parameters.push_back(parameter);
+    }
+    const auto numbers = read_numbers(points);
+    if (!numbers || numbers->empty() || numbers->size() % 3 != 0) return std::nullopt;
+    out.text = fmt::format("{}(({}), {}, {}, {})", kFrequencyTable, without_braces(*x), format, delay,
+                           fmt::join(*numbers, ", "));
     return out;
 }
 
@@ -415,6 +450,8 @@ std::string behavioral_line(const std::string& line, const SolutionFunctions& fu
             if (after.take('=') || after.next() == '{') expression = read_expression(after);
         } else if (after.take_name("LAPLACE") && (after.take('=') || after.next() == '{')) {
             expression = read_laplace(after);
+        } else if (after = reader; after.take_name("FREQ") && (after.take('=') || after.next() == '{')) {
+            expression = read_frequency_table(after);
         } else if (after = reader; after.take_name("TABLE") && (after.take('=') || after.next() == '{')) {
             if (after.next() == '{') {
                 if (const auto x = after.braces()) expression = read_table(without_braces(*x), after);
@@ -492,8 +529,12 @@ bool values_read_temperature(const std::string& netlist) {
         const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(line[first])));
         auto form = behavioral_form(tokens, letter);
         if (!form) return true;
-        // A transfer function is one of numbers
+        // A transfer function is one of numbers, and so is a table of FREQ
         bool found = false;
+        if (const auto call = util::find_function_call(form->expression, kFrequencyTable, 0)) {
+            const auto arguments = util::call_arguments(form->expression, *call);
+            for (std::size_t k = 1; k < arguments.size(); ++k) found = found || names(arguments[k], "temper");
+        }
         for_each_transfer_function(form->expression, [&](std::size_t at, std::size_t length) {
             found = found || names(form->expression.substr(at, length), "temper");
         });

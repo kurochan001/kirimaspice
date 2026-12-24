@@ -104,6 +104,7 @@ enum class DeviceType {
     VSWITCH,    ///< Switch controlled by a voltage (S, .MODEL SW)
     ISWITCH,    ///< Switch controlled by a current (W, .MODEL CSW)
     DAC_BRIDGE, ADC_BRIDGE, ///< XSPICE digital/voltage boundary models
+    FREQUENCY_RESPONSE, ///< Transfer function of an E or G with FREQ
     BSIM4_ACCESS_RESISTANCE, ///< External LDD and sheet resistance in RDSMOD=1
 };
 

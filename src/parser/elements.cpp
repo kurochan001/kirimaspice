@@ -33,6 +33,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <set>
 #include <sstream>
 #include <string_view>
@@ -141,6 +142,53 @@ static std::string with_transfer_functions(std::string expression, const std::st
     return expression;
 }
 
+// The expression with the output of the table of FREQ in its place, if it is one
+// (circuit::kFrequencyTable). The input and the output are the voltages of two
+// nodes of their own, and a devices::FrequencyResponse stands between them.
+static std::string with_frequency_table(const std::string& expression, const std::string& device, ParseState& state) {
+    const auto call = util::find_function_call(expression, circuit::kFrequencyTable, 0);
+    if (!call) return expression;
+    const auto arguments = util::call_arguments(expression, *call);
+    const auto refuse = [&](const std::string& why) {
+        throw ParseError(fmt::format("{}: FREQ: {}", device, why), state.line_number);
+    };
+    if (call->begin != 0 || call->end != expression.size() - 1 || arguments.size() < 6 || arguments.size() % 3 != 0) {
+        refuse("the brackets of its expression do not match");
+    }
+    std::vector<Real> numbers;
+    for (std::size_t k = 1; k < arguments.size(); ++k) numbers.push_back(state.evaluator->evaluate(arguments[k]));
+    const int format = static_cast<int>(numbers[0]);
+    const Real delay = numbers[1], radians = std::numbers::pi / 180.0;
+    std::vector<devices::FrequencyTable::Entry> entries;
+    if (format & circuit::kRealAndImaginary) {
+        if (format != circuit::kRealAndImaginary) refuse("R_I stands without MAG and RAD");
+        std::vector<std::pair<Real, Complex>> values;
+        for (std::size_t k = 2; k + 2 < numbers.size(); k += 3) {
+            values.emplace_back(numbers[k], Complex(numbers[k + 1], numbers[k + 2]));
+        }
+        entries = devices::FrequencyTable::from_complex(values);
+    } else {
+        for (std::size_t k = 2; k + 2 < numbers.size(); k += 3) {
+            const Real magnitude = numbers[k + 1], phase = numbers[k + 2];
+            entries.push_back({numbers[k], format & circuit::kPlainMagnitude ? magnitude : std::pow(10.0, magnitude / 20.0),
+                               format & circuit::kRadians ? phase : phase * radians});
+        }
+    }
+    for (auto& entry : entries) entry.phase -= 2.0 * std::numbers::pi * entry.frequency * delay;
+
+    const std::string in = device + "#freq_in", out = device + "#freq_out";
+    try {
+        state.circuit->add_frequency_response(device + "#freq", out, in, devices::FrequencyTable(std::move(entries)));
+    } catch (const std::invalid_argument& e) {
+        refuse(e.what());
+    }
+    state.circuit->add_behavioral_source(in + "_x", "0", in, BehavioralSourceType::CURRENT,
+                                         with_transfer_functions(arguments[0], device, state), state.config->global_funcs,
+                                         state.function_parameters ? *state.function_parameters
+                                                                   : state.config->global_params);
+    return fmt::format("V({})", out);
+}
+
 // An element given by an expression of the solution, in the form of
 // circuit::behavioral_lines. V and I are the voltage and the current of a
 // source (B, E, G). The others are such sources too, with the equation of the
@@ -170,7 +218,7 @@ static void parse_behavioral_device(const std::vector<std::string>& tokens, cons
         case 'L': expression = fmt::format("({})*ddt(I({}))", expression, dev_name); break;
         default: break;
     }
-    expression = with_transfer_functions(expression, dev_name, state);
+    expression = with_transfer_functions(with_frequency_table(expression, dev_name, state), dev_name, state);
 
     devices::ValueScaling coefficients;
     coefficients.tnom = state.default_tnom_kelvin();
@@ -897,9 +945,9 @@ static bool parse_if_poly_form(const std::vector<std::string>& tokens, char lett
     return false;
 }
 
-// The forms of E and G that are not read here: FREQ and the gates of
-// ngspice's manual (sections 5.2.6 and 5.2.7), and VALUE, VOL, CUR, TABLE
-// and LAPLACE without a complete expression (circuit::behavioral_lines)
+// The forms of E and G that are not read here: the gates of ngspice's manual
+// (section 5.2.7), and VALUE, VOL, CUR, TABLE, LAPLACE and FREQ without a
+// complete expression (circuit::behavioral_lines)
 static void refuse_other_forms(const std::vector<std::string>& tokens, std::size_t line_number) {
     if (tokens.size() < 4) return;
     const auto end = std::find_if_not(tokens[3].begin(), tokens[3].end(),
@@ -910,13 +958,14 @@ static void refuse_other_forms(const std::vector<std::string>& tokens, std::size
     const auto refuse = [&](const std::string& why) {
         throw ParseError(fmt::format("{}: {}", tokens[0], why), line_number);
     };
-    for (const std::string_view form : {"FREQ", "AND", "OR", "NAND", "NOR"}) {
+    for (const std::string_view form : {"AND", "OR", "NAND", "NOR"}) {
         if (word == form) refuse(fmt::format("the form {} is not supported", word));
     }
     for (const std::string_view form : {"VALUE", "VOL", "CUR"}) {
         if (word == form) refuse(fmt::format("write {}={{<expression>}}", word));
     }
     if (word == "LAPLACE") refuse("write LAPLACE {<expression>} {<function of s>}");
+    if (word == "FREQ") refuse("write FREQ {<expression>} = [DB|MAG] [DEG|RAD] [R_I] (<f0>,<m0>,<p0>) (<f1>,<m1>,<p1>) ...");
     if (word == "TABLE") refuse("write TABLE {<expression>} = (<x0>,<y0>) (<x1>,<y1>) ...");
 }
 

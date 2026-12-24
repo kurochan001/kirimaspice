@@ -1683,6 +1683,17 @@ void CircuitGraph::add_vccs(const std::string& name,
                   name, np, nn, ncp, ncn, transconductance);
 }
 
+void CircuitGraph::add_frequency_response(const std::string& name, const std::string& out, const std::string& in,
+                                          devices::FrequencyTable table) {
+    const NodeId out_id = add_node(out), in_id = add_node(in);
+    const DeviceId id = next_device_id_++;
+    register_device(name, std::make_shared<devices::FrequencyResponse>(id, name, out_id, in_id, std::move(table)));
+    // Both nodes have a conductance to ground
+    for (const NodeId node : {out_id, in_id}) {
+        if (const auto [edge, success] = boost::add_edge(node, NODE_GND, graph_); success) graph_[edge].device_id = id;
+    }
+}
+
 void CircuitGraph::add_ccvs(const std::string& name,
                              const std::string& np,
                              const std::string& nn,

@@ -2,6 +2,14 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
+## Unreleased
+
+- **`E` and `G` take a transfer function as a table of frequency, gain and
+  phase,** `E1 out 0 FREQ {V(in)} = (0,0,0) (1k,-3,-45)`, with PSpice's words
+  `DB`, `MAG`, `DEG`, `RAD`, `R_I` and `DELAY=`. The operating point, `.DC`, `.AC`,
+  `.NOISE` and `.SP` use it; `.TRAN` and `.PZ` are errors. The form was an error.
+  [Transfer functions from a table](docs/REFERENCE_MANUAL.md#transfer-functions-from-a-table)
+
 ## v0.0.2 — 2026-12-25
 
 This release corrects faults of v0.0.1 that gave wrong results without an

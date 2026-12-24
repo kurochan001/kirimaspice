@@ -11,6 +11,7 @@ parts of its AC value at 1 MHz, the slope of the expression where nothing
 stores charge. Charging a capacitor and an inductor whose values depend on the
 solution is compared with the analytic solution."""
 import argparse
+import cmath
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import math
@@ -179,6 +180,15 @@ ERRORS = {
     "E1 x 0 LAPLACE {V(a)} {s*1u}": "ddt(<x>)",
     "E1 x 0 LAPLACE {V(a)} {1/(1+q)}": "'q'",
     "E1 x 0 LAPLACE {V(a)} {1/s}": "check I(E1)",
+    "E1 x 0 FREQ {V(a)}": "FREQ {<expression>}",
+    "E1 x 0 FREQ {V(a)} = (0,0,0) (1k,2)": "FREQ {<expression>}",
+    "E1 x 0 FREQ {V(a)} = (1k,0,0) (1k,-3,0)": "must rise",
+    "E1 x 0 FREQ {V(a)} = MAG (0,-1,0)": "below 0",
+    "E1 x 0 FREQ {V(a)} = MAG R_I (0,1,0)": "R_I",
+    "E1 x 0 FREQ {V(a)} = (0,q,0)": "'q'",
+    "E1 x 0 FREQ {V(a))} = (0,0,0)": "brackets",
+    "E1 x 0 FREQ {(V(a)} = (0,0,0)": "brackets",
+    "E1 x 0 FREQ {V(a),2} = (0,0,0)": "E1",
     "G1 x 0 VALUE": "VALUE={<expression>}",
     "B1 x 0 V=f(1)\n.func f(x) {f(x)+V(a)}": "line 9: .FUNC f calls itself",
 }
@@ -350,6 +360,109 @@ R1 x 0 1k
                 self.assertAlmostEqual(plots["DC Operating Point"]["v(x)"][0], value, delta=2e-6 * abs(value))
                 ac = complex(float(rows[0]["v(x)_real"]), float(rows[0]["v(x)_imag"]))
                 self.assertLessEqual(abs(ac - response), 1e-5 * abs(response))
+
+    def test_tables_of_the_frequency(self):
+        # The value at DC, for an input of 2 V, and the small signal at 300 Hz,
+        # by hand from the rule: decibels and degrees are linear between the
+        # entries, and DELAY takes 360 f DELAY degrees off
+        def polar(decibels, degrees):
+            return cmath.rect(10 ** (decibels / 20), math.radians(degrees))
+        tables = {
+            "E1 x 0 FREQ {V(a)} = (0,0,0) (1k,-20,-90) (2kHz,-40,-400)": (2, polar(-6, -27)),
+            "E1 x 0 FREQ {V(a)}= DB 0 0 0 1k -20 -90": (2, polar(-6, -27)),
+            "E1 x 0 FREQ {V(a)*k} MAG RAD (0,1,0) (1k,0.1,-1)": (6, 3 * cmath.rect(10 ** -0.3, -0.3)),
+            "E1 x 0 FREQ {V(a)} R_I (0,1,0)\n+ (1k,0,-1)": (2, polar(0, -27)),
+            "G1 0 x FREQ {V(a)} = MAG (0,1m,0) (1k,1m,-90) DELAY={td} M=2": (4, 2 * polar(0, -27 - 0.108)),
+            "E1 x 0 FREQ {V(a)^2} MAG (0,0,0) (1k,1,90)": (0, 4 * 0.3j),
+            "E1 x 0 FREQ {laplace(V(a),1/(1+s*1m))} (0,0,0) (1meg,0,0)": (2, 1 / (1 + 0.6j * math.pi)),
+            "X1 a x filter gain=3": (6, 3 * polar(0, -13.5)),
+        }
+        def run(line):
+            return run_deck(f"""tables of the frequency
+.param k=3 td=1u
+.subckt filter in out gain=1
+E1 out 0 FREQ {{V(in)*gain}} (0,0,0) ({{2*1k}},0,-90)
+.ends
+V1 a 0 DC 2 AC 1
+R1 x 0 1k
+{line}
+.op
+.ac lin 1 300 300
+.end
+""")
+        for line, (result, plots, rows) in in_parallel(run, tables).items():
+            with self.subTest(line=line):
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("warning", result.stderr)
+                value, response = tables[line]
+                self.assertAlmostEqual(plots["DC Operating Point"]["v(x)"][0], value, delta=1e-9)
+                ac = complex(float(rows[0]["v(x)_real"]), float(rows[0]["v(x)_imag"]))
+                self.assertLessEqual(abs(ac - response), 1e-8)
+
+    def test_outside_a_table_of_the_frequency(self):
+        # The end values hold, as in ngspice-47's xfer, and each end warns once;
+        # the operating point has the real part of the first value
+        result, plots, rows = run_deck("""outside
+V1 a 0 DC 1 AC 1
+E1 x 0 FREQ {V(a)} = MAG (100,0.5,60) (200,0.1,-30)
+R1 x 0 1k
+.ac dec 1 1 10k
+.end
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([line.split("warning: ")[1] for line in result.stderr.splitlines() if "warning" in line],
+                         ["E1: the table of FREQ starts at 100 Hz; its first value is used below, also for the "
+                          "operating point",
+                          "E1: the table of FREQ ends at 200 Hz; its last value is used above"])
+        found = [complex(float(row["v(x)_real"]), float(row["v(x)_imag"])) for row in rows]
+        first, last = cmath.rect(0.5, math.pi / 3), cmath.rect(0.1, -math.pi / 6)
+        self.assertEqual(len(found), 5)
+        for value, exact in zip(found, (first, first, first, last, last)):
+            self.assertLessEqual(abs(value - exact), 1e-9)
+        result, plots, _ = run_deck("bias\nV1 a 0 1\nE1 x 0 FREQ {V(a)} = MAG (100,0.5,60)\nR1 x 0 1k\n.op\n.end\n")
+        self.assertAlmostEqual(plots["DC Operating Point"]["v(x)"][0], 0.25, delta=1e-9)
+
+    def test_analyses_with_a_table_of_the_frequency(self):
+        circuit = """analyses
+V1 in 0 DC 0 AC 1 PORTNUM 1 Z0 50
+R1 in 0 50
+R2 in a 10k
+G1 0 x FREQ {V(a)} MAG (0,40m,0) (1meg,20m,-90)
+R3 x 0 50 NOISY=0
+V2 x 0 DC 0 AC 0 PORTNUM 2 Z0 50
+"""
+        gain = cmath.rect(0.04 * 0.5 ** 0.5, -math.pi / 4)  # at 500 kHz [S]
+        with tempfile.TemporaryDirectory() as directory:
+            deck = Path(directory) / "circuit.cir"
+            deck.write_text(circuit + ".sp lin 1 500k 500k\n.end\n", encoding="utf-8")
+            result = subprocess.run([str(BINARY), str(deck)], cwd=directory, capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            row = [float(x) for x in deck.with_suffix(".s2p").read_text(encoding="utf-8").splitlines()[-1].split()]
+        self.assertLessEqual(abs(complex(row[3], row[4]) - 25 * gain), 1e-6)
+
+        # The noise of R2 alone, through the table: 4 k T R |H|^2
+        result, _, _ = run_deck("""noise
+V1 in 0 AC 1
+R2 in a 10k
+E1 x 0 FREQ {V(a)} MAG (0,2,0) (1k,0.5,-90)
+R3 x 0 1k
+.noise v(x) V1 lin 1 500 500
+.end
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        noise = float(re.search(r"^500\t(\S+)", result.stdout, re.M)[1])
+        self.assertAlmostEqual(noise / math.sqrt(4 * 1.380649e-23 * 300.15 * 1e4), 1, delta=1e-5)
+
+        # These have no meaning for a table
+        for analysis, message in ((".tran 1u 10u", "E1: a transient analysis cannot use a source with FREQ"),
+                                  (".tran 1u 10u uic", "E1: a transient analysis cannot use a source with FREQ"),
+                                  (".pz a 0 x 0 vol pz", "unsupported device in pole-zero analysis: E1")):
+            with self.subTest(analysis=analysis):
+                # Above and below the frequencies that .PZ looks at
+                result, _, _ = run_deck("no meaning\nV1 a 0 1\nE1 x 0 FREQ {V(a)} (1g,0,0) (2g,-3,-45)\n"
+                                        f"R1 x 0 1k\n{analysis}\n.end\n")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(message, result.stderr)
 
     def test_transfer_functions_in_time_as_the_circuits_they_describe(self):
         source = "V1 a 0 PULSE(0 1 1u 1n 1n 5u 10u)\n.tran 20n 20u\n"
