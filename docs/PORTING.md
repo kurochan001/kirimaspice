@@ -268,7 +268,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   `.OPTIONS ADAPTIVE_STEP=1` asks for steps chosen from the truncation
   error. ngspice chooses its steps, so give kirimaspice a `tstep` small
   enough for the fastest change of the circuit, or `ADAPTIVE_STEP=1` with
-  a `tmax`.
+  a `tmax` ([comparison](TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps)).
 - [ ] **The first step.** With the trapezoidal rule, the first step is a
   backward Euler step.
 - [ ] **Options of the time step.** `TRTOL`, `CHGTOL`, the `LTE_*`

@@ -206,7 +206,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 - [ ] **時間刻み。** プログラムは `tstep`（`tmax` が短ければ `tmax`）の固定の刻みで進み、電源の角にも刻みを
   合わせます。`.OPTIONS ADAPTIVE_STEP=1` を指定したときだけ、打ち切り誤差から刻みを選びます。ngspice は刻みを
   自分で選ぶので、kirimaspice には、回路のいちばん速い変化に足りる小さな `tstep` を与えるか、`tmax` を付けて
-  `ADAPTIVE_STEP=1` を指定してください。
+  `ADAPTIVE_STEP=1` を指定してください（[比較](TRANSIENT_ANALYSIS.ja.md#固定刻みと可変刻みの選び方)）。
 - [ ] **最初のステップ。** 台形則では、最初のステップは後退オイラー法です。
 - [ ] **時間刻みのオプション。** `TRTOL`、`CHGTOL`、`LTE_*`、`ERROR_EST` は `ADAPTIVE_STEP=1` のときだけ効きます。
   ノード電圧も電荷と同じ規則で判定します。ngspice が判定するのは電荷だけです。

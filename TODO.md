@@ -140,11 +140,14 @@ Small items with a direct effect on netlists written for ngspice.
   formula in use, as the charges, and not by that of backward Euler from a
   second solution. A step may double, as in SPICE
   ([rule](docs/SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)).
-- [ ] **The default time step, against ngspice-47** (M). Compare the
-  fixed and the adaptive steps with ngspice-47 on the examples (points,
-  run time, waveform), then decide which is the default. ngspice-47 judges
-  the charges only and takes fewer points: 3585 for a flyback converter that
-  rings (50 µs), where adaptive steps take 40 369 (2026-12-24).
+- [x] **Fixed and adaptive steps against ngspice-47** (S), on the examples
+  ([table](docs/TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps)).
+- [ ] **Decide the default time step** (S). Fixed steps are the default since
+  2026-12-06. Without a `tmax` adaptive ones take as many points and miss no
+  event between them; with one they take fewer. Against them: circuits that
+  ring take many points, as ngspice-47 judges the charges only (3585 for a
+  flyback converter over 50 µs, where adaptive steps take 40 369;
+  2026-12-24), and the points of every netlist would change.
 - [x] **Voltage- and current-controlled switches** (M), `S` and `W` of SPICE. An
   `S` with four nodes and a model is a switch, one with three nodes an SCR. The
   steps of a transient end where a switch turns

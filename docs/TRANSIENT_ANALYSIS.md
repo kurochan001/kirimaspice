@@ -30,6 +30,7 @@ For a worked RC example, assemble its stamps, differentiate the equations and ca
 
 - [Start with a small circuit](#start-with-a-small-circuit)
 - [Time and the command line](#time-and-the-command-line)
+  - [Fixed or adaptive steps](#fixed-or-adaptive-steps)
 - [Initial conditions](#initial-conditions)
 - [Equations and companion models](#equations-and-companion-models)
 - [Integration methods](#integration-methods)
@@ -169,6 +170,39 @@ For comparison, ngspice documents `TSTEP` as an output/suggested computing
 increment and `TMAX` as a maximum integration step; ngspice chooses its
 steps, where the fixed path here takes `TSTEP` or `TMAX`.
 See the [ngspice manual: .TRAN](https://nmg.gitlab.io/ngspice-manual/analysesandoutputcontrol_batchmode/analyses/tran_transientanalysis.html).
+
+### Fixed or adaptive steps
+
+The table compares fixed steps, `.OPTIONS ADAPTIVE_STEP=1` and ngspice-47 on
+seven transients of [examples/](../examples/README.md): as they are, without
+a `TMAX`, and with a `TMAX` of a fiftieth of the run. Fixed steps stay at
+`TSTEP` there. Each cell gives the number of points and the rms error in
+percent: that of the node voltage with the largest one, relative to its
+range, with the points joined by straight lines, against adaptive steps
+with `LTE_RELTOL=1e-6` and `RELTOL=1e-6` (measured 2026-12-24).
+
+| Example | Fixed | Adaptive | ngspice-47 | Adaptive, long `TMAX` | ngspice-47, long `TMAX` |
+| --- | --- | --- | --- | --- | --- |
+| `cmos_inverter.sp` | 1001, 0.019 | 1028, 0.044 | 1020, 0.018 | 173, 0.16 | 80, 0.41 |
+| `mos_amplifier.sp` | 601, 0.010 | 601, 0.016 | 608, 0.003 | 55, 0.49 | 62, 0.46 |
+| `rc_discharge.sp` | 101, 0.004 | 101, 0.004 | 111, 0.001 | 52, 0.006 | 62, 0.002 |
+| `rc_step.sp` | 502, 0.002 | 514, 0.0002 | 526, 0.0005 | 68, 0.053 | 79, 0.019 |
+| `rlc_step.sp` | 2002, 0.002 | 2017, 0.001 | 2026, 0.002 | 245, 0.32 | 81, 1.4 |
+| `square_fourier.sp` | 10021, 0.001 | 10183, 0.00002 | 10345, 0.0003 | 673, 0.14 | 575, 0.82 |
+| `tline_reflection.sp` | 1002, 1.8 | 1092, 0.048 | 1019, 1.1 | 171, 0.16 | 73, 7.7 |
+
+- Without a `TMAX` no step is longer than `TSTEP`, in either program, so the
+  number of points hardly differs. Adaptive steps add points where something
+  happens between two points of the grid, as the arrival of a wave at the
+  end of the line.
+- With a long `TMAX` adaptive steps need a half to a fifteenth of the
+  points, for an error of up to 0.5 %. They suit runs in which little
+  happens most of the time.
+- Circuits that ring or switch need more points: 3 ms of a buck converter
+  (`.TRAN 100n 3m 0 1u`) take 31 501 points on fixed steps, 47 421 on
+  adaptive ones and 19 950 in ngspice-47, with errors of 1.7, 0.35 and
+  1.3 % at the switched node.
+- Fixed steps give the even grid that a comparison point by point needs.
 
 ## Initial conditions
 
