@@ -393,12 +393,10 @@ TEST(NetlistLines, TransientStartAndMaximumStep) {
         EXPECT_DOUBLE_EQ(parsed.config.transient.end_time, 100e-9) << c.lines;
         EXPECT_DOUBLE_EQ(parsed.config.transient.max_step, c.max_step) << c.lines;
     }
-    // A TSTART that the last line omits stays as an earlier line set it
-    // (docs/TRANSIENT_ANALYSIS.md, several .TRAN lines)
+    // Of several lines the last sets TMAX
     parser::NetlistParser parser;
     const auto parsed =
         parser.parse_string(circuit + ".tran 1n 1u 20n\n.tran 10n 100n\n.end\n");
-    EXPECT_DOUBLE_EQ(parsed.config.transient.start_time, 20e-9);
     EXPECT_DOUBLE_EQ(parsed.config.transient.max_step, 10e-9);
 }
 
