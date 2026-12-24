@@ -622,7 +622,7 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
         {"tvoffcv", &P::tvoffcv}, {"minv", &P::minv}, {"minvcv", &P::minvcv}, {"voffcvl", &P::voffcvl},
         {"dlc", &P::dlc}, {"dwc", &P::dwc}, {"dmcg", &P::dmcg}, {"dmci", &P::dmci}, {"dmdg", &P::dmdg},
         {"dmcgt", &P::dmcgt}, {"dwj", &P::dwj}, {"tcj", &P::tcj}, {"tcjsw", &P::tcjsw}, {"tcjswg", &P::tcjswg},
-        {"tpb", &P::tpb}, {"tpbsw", &P::tpbsw}, {"tpbswg", &P::tpbswg}, {"jtweff", &P::jtweff}, {"jsd", &P::jsd},
+        {"tpb", &P::tpb}, {"tpbsw", &P::tpbsw}, {"tpbswg", &P::tpbswg}, {"jtweff", &P::jtweff},
         {"noia", &P::noia}, {"noib", &P::noib}, {"noic", &P::noic}, {"em", &P::em}, {"lintnoi", &P::lintnoi},
         {"af", &P::af}, {"ef", &P::ef}, {"kf", &P::kf}, {"rnoia", &P::rnoia}, {"rnoib", &P::rnoib},
         {"rnoic", &P::rnoic}, {"tnoia", &P::tnoia}, {"tnoib", &P::tnoib}, {"tnoic", &P::tnoic}, {"ntnoi", &P::ntnoi},
@@ -850,6 +850,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         Real BSIM4Params::*source_default = nullptr;
     };
     static const Junction junctions[] = {
+        {"jss", &BSIM4Params::jss, "jsd", &BSIM4Params::jsd},
         {"jsws", &BSIM4Params::jsws, "jswd", &BSIM4Params::jswd},
         {"jswgs", &BSIM4Params::jswgs, "jswgd", &BSIM4Params::jswgd},
         {"njs", &BSIM4Params::njs, "njd", &BSIM4Params::njd},

@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cmath>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -117,6 +118,21 @@ TEST(Bsim4Junctions, ForwardCurrentLimitAndEmissionCoefficient) {
     model.njd = 1.6;
     check(true, 75.0, 0.6, 0.0008273546503, 0.02298177740);
     check(false, 75.0, 0.6, 2.892467889e-6, 6.025918065e-5);
+}
+
+// JSS and JSD of the card, and JSD that follows JSS when it is left out. The
+// currents at 0.5 V are those of ngspice-47 (run 2026-12-25) for AS=2p, AD=3p.
+TEST(Bsim4Junctions, SaturationCurrentDensitiesOfTheCard) {
+    auto current = [](std::map<std::string, Real> card, bool source) {
+        auto model = devices::bsim4_params_from_model(card, "ch");
+        model.as = 2e-12;
+        model.ad = 3e-12;
+        return model.junction_diode(source, 300.15).evaluate(0.5).first;
+    };
+    EXPECT_NEAR(current({{"jss", 5e-3}}, true), 2.486981292688e-06, 1e-13);
+    EXPECT_NEAR(current({{"jss", 5e-3}}, false), 3.730471939032e-06, 1e-13);
+    EXPECT_NEAR(current({{"jss", 5e-3}, {"jsd", 2e-3}}, true), 2.486981292688e-06, 1e-13);
+    EXPECT_NEAR(current({{"jss", 5e-3}, {"jsd", 2e-3}}, false), 1.492188775613e-06, 1e-13);
 }
 
 // BSIM4 4.8.3 sections 11.1.1/11.1.2 and Appendix A note 8. A zero
