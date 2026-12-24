@@ -549,7 +549,7 @@ even this fixed-step mode can write irregularly spaced points.
 | `VNTOL` | `1e-6 V` | Absolute voltage tolerance |
 | `ABSTOL` | `1e-12 A` | Absolute current tolerance |
 | `ITL4` | 20 | Newton iterations per solve/stage |
-| `ITL5` | 100000 | Accepted time advances, including those before `TSTART`; 0 for no limit |
+| `ITL5` | 100000 | Accepted time advances, including those before `TSTART`, without those that end where a wave arrives on a line; 0 for no limit |
 
 `ITL5` is not a limit on the sum of Newton iterations. A TR-BDF2 step has
 two Newton stages, each bounded by `ITL4`. Options take numeric values
@@ -793,8 +793,8 @@ The model details below identify the quantities integrated and the limitations.
 | Switches `S`, `W` | A step has one state from its start to its end, so it ends where a switch turns (`Device::switched_at`, `TransientSolver::retry_at_switching`); the integration starts again there |
 | SCR, TRIAC | No capacitance; their history is the latch, which their stamps set and clear, and a step given up restores it with the rest of their state |
 | `A` bridges | Only in a mixed-signal session ([MIXED_SIGNAL](MIXED_SIGNAL.md)); the CLI rejects a netlist with one |
-| Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`) |
-| Lossy transmission line | The convolutions of the telegrapher's equations, exact for voltages and waves that are straight between the time points, whatever the method: the line's responses are sums of exponentials, so the work grows with the number of steps and not with its square. The step is no longer than `TD`; the history starts from the operating point |
+| Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`). Where a corner of a wave arrives, a time point is added ([below](#waves-on-transmission-lines)) |
+| Lossy transmission line | The convolutions of the telegrapher's equations, exact for voltages and waves that are straight between the time points, whatever the method: the line's responses are sums of exponentials, so the work grows with the number of steps and not with its square. The step is no longer than `TD`, with points where corners arrive as for the lossless line; the history starts from the operating point |
 
 For each MOSFET level, the [overlap test](../tests/scripts/test_cli_analyses.py)
 (`check_transient_overlaps`) covers the six methods by comparing gate voltage
@@ -817,6 +817,33 @@ accuracy.
 
 For broader model limits see [KNOWN_ISSUES](../KNOWN_ISSUES.md). This table
 is not an exhaustive validation of every device.
+
+### Waves on transmission lines
+
+`T` and `O` read the wave that left the other end `TD` earlier from the accepted
+points, in a straight line between two of them. A corner of the wave is kept
+only when a point lies on it, so the solver adds a point where a corner
+arrives:
+
+- A corner starts where slopes jump: at time 0, at a corner of a source, where
+  a switch turns, where the host changes an input, and where another corner
+  arrives. So reflections, and lines after one another, are followed.
+- A point is added when the wave without it would miss more than
+  `RELTOL` · |wave| + `VNTOL`. Reflections that die out need no more points.
+- The integration goes on there and does not start again. In a test with 5 pF at
+  the far end, a start with backward Euler at each arrival made the largest
+  error eight times as large.
+- The points come between those of the grid, and are in the output. They do not
+  count for `ITL5`. With `TD` a whole number of steps there are none.
+
+| 10 Ω, line of 10.03 ns, 1 kΩ; steps and edges of 0.1 ns | Largest error of a 1 V pulse, before | Now |
+| --- | --- | --- |
+| `T`, `Z0=50` | 0.23 V | 9·10<sup>−10</sup> V |
+| `O`, 50 Ω, `R=5` | 0.17 V | 1.3·10<sup>−4</sup> V |
+
+The errors are against the exact response (run on 2026-12-25). What is left
+for `O` is on the edge itself: a wave with loss is not quite straight within a
+step.
 
 ## Read and measure the output
 

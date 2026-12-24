@@ -59,14 +59,15 @@ Wave run(const std::string& line, const std::string& source = "PULSE(0 1 0 0.1n 
     return run_circuit("V1 in 0 " + source + "\nR1 in a 50\n" + line + "\nR2 b 0 50", 60e-9, 0.1e-9);
 }
 
-// The line of 250 nH/m, 100 pF/m and 10 ns between two resistances, driven by
+// The line of 250 nH/m and 100 pF/m between two resistances, driven by
 // a ramp from 0 to 1 V. The response is a sum over the waves that have passed
 // the line n times, each with the delay n TD; what is left of each transform
 // has its singularities on the negative axis only, and Talbot's contour
 // inverts it.
 struct Exact {
     double r, g, source, load, rise;
-    static constexpr double l = 250e-9, c = 100e-12, delay = 10e-9;
+    double delay = 10e-9;
+    static constexpr double l = 250e-9, c = 100e-12;
 
     // Of the wave that has passed n times: even at the near end, odd at the far
     std::complex<double> transform(std::complex<double> s, int n) const {
@@ -103,7 +104,7 @@ struct Exact {
     std::string circuit() const {
         return "V1 in 0 PWL(0 0 " + std::to_string(rise * 1e9) + "n 1)\nR1 in a " + std::to_string(source) +
                "\nR2 b 0 " + std::to_string(load) + "\nO1 a 0 b 0 R=" + std::to_string(r) +
-               " L=250n C=100p G=" + std::to_string(g) + " TD=10n\n";
+               " L=250n C=100p G=" + std::to_string(g) + " TD=" + std::to_string(delay * 1e9) + "n\n";
     }
     double largest_error(const Wave& found) const {
         double worst = 0.0;
@@ -163,7 +164,9 @@ TEST(TLineLossyTransient, StartsFromTheOperatingPoint) {
 TEST(TLineLossyTransient, FollowsTheTelegraphersEquations) {
     // From a small loss to an RC line, with G, with G alone and with G/C
     // above R/L, matched and reflecting, at every point: on the edges too.
-    // The rest is the curvature of the voltages within a step.
+    // The rest is the curvature of the voltages within a step; in the last
+    // case, whose delay is no number of steps, also that of the wave on its
+    // edge, R / L 0.1 ns / 8 of it.
     struct Case {
         Exact exact;
         double tolerance;
@@ -172,7 +175,7 @@ TEST(TLineLossyTransient, FollowsTheTelegraphersEquations) {
          {Case{{0.5, 0.0, 50.0, 50.0, 0.1e-9}, 1e-9}, Case{{5.0, 0.0, 10.0, 1000.0, 0.1e-9}, 2e-8},
           Case{{50.0, 0.0, 50.0, 50.0, 0.1e-9}, 2e-6}, Case{{500.0, 0.0, 50.0, 1000.0, 0.1e-9}, 2e-4},
           Case{{5.0, 1e-3, 50.0, 50.0, 0.1e-9}, 1e-8}, Case{{0.0, 1e-3, 50.0, 1000.0, 0.1e-9}, 1e-8},
-          Case{{1.0, 1e-2, 50.0, 50.0, 0.1e-9}, 1e-6}}) {
+          Case{{1.0, 1e-2, 50.0, 50.0, 0.1e-9}, 1e-6}, Case{{5.0, 0.0, 10.0, 1000.0, 0.1e-9, 10.03e-9}, 2e-4}}) {
         EXPECT_LE(exact.largest_error(run_circuit(exact.circuit(), 60e-9, 0.1e-9)), tolerance) << exact.circuit();
     }
 }
@@ -181,9 +184,7 @@ TEST(TLineLossyTransient, NeitherTheMethodNorTheStepsMatter) {
     // The line's step does not depend on the integration method; steps that
     // are refused and steps of other lengths, here up to the 0.1 ns of .TRAN,
     // go through save_state and restore_state; and steps may be as long as TD.
-    // The load reflects little: no point is set where an edge arrives, and a
-    // corner of a reflected edge between two points is cut.
-    const Exact exact{50.0, 0.0, 50.0, 50.0, 1e-9};
+    const Exact exact{50.0, 0.0, 50.0, 1000.0, 1e-9};
     for (const char* options : {"method=gear", "method=tr_bdf2", "method=be", "adaptive_step=1",
                                 "adaptive_step=1 method=tr_bdf2"}) {
         const Wave found =

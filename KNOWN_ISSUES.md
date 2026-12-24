@@ -584,12 +584,6 @@ says otherwise.
   resistance, no channel-length modulation but `DIBL`, no quantum effects
   and no temperature dependence of `SS` and `VSAT`
   ([reference manual](docs/REFERENCE_MANUAL.md#finfet-level12)).
-- **The lines `T` and `O` set no time point where an edge arrives.** The waves
-  are linear between the points of the step before, so a corner of a reflected
-  edge that falls between two points is cut: with TD = 10.03 ns, steps of
-  0.1 ns and an edge of 0.1 ns, one point on the edge of a line between 10 Ω and
-  1 kΩ is 0.2 V off, and those 0.5 ns away from the edges are right. Choose a
-  step that divides TD, or one shorter than the edge.
 - **The lossy line `O` needs `L` and `C` above 0.** An RC line is one with a
   small `L`; its step is no longer than the delay TD, which is small then.
 

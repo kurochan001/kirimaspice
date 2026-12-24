@@ -17,6 +17,11 @@
 - **`O` takes an `LTRA` card, as in ngspice:** `O1 a 0 b 0 lm` with
   `.model lm ltra(r=5 l=250n c=100p len=2)`. It was an error. `L` and `C` must
   be above 0. A word of an `O` line that is not used is named in a warning.
+- **The transient sets a time point where a corner of a wave arrives at the
+  end of a line `T` or `O`.** When the delay is no whole number of steps,
+  reflected edges were cut: one point on the edge of a line of 10.03 ns with
+  steps of 0.1 ns was 0.23 V off, and is now within 10<sup>−9</sup> V. Such a run has more points;
+  `ITL5` does not count them. With a delay of whole steps nothing changes.
 
 ## v0.0.2 — 2026-12-25
 

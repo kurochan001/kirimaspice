@@ -28,6 +28,8 @@ struct TransientSession::Impl {
         bool after_event;
         std::vector<Real> timesteps;
         std::vector<DenseVector> solutions;
+        std::set<Real> arrivals;
+        bool at_corner;
         std::vector<devices::Device::Checkpoint> devices;
     };
 
@@ -155,7 +157,8 @@ struct TransientSession::Impl {
 
     Checkpoint capture() const {
         Checkpoint saved{current, solver->history_count_, solver->after_event_,
-                         solver->timestep_history_, solver->solution_history_, {}};
+                         solver->timestep_history_, solver->solution_history_,
+                         solver->arrivals_, solver->at_corner_, {}};
         for (const auto& device : solver->circuit_.get_devices()) {
             if (auto restore = device->checkpoint()) saved.devices.push_back(std::move(restore));
         }
@@ -174,6 +177,12 @@ struct TransientSession::Impl {
         TransientResult step{};
         Real time = current.point.time;
         Real end = ends[current.segment].time;
+        const Real arrival = solver->arrival_before(time, end, dt);
+        if (arrival < end) {
+            // As for the end of a ramp below
+            end = arrival < limit && solver->fixed_segment_finished(arrival, limit, std::min(dt, arrival - time))
+                      ? limit : arrival;
+        }
         for (Real ramp_end : current.ramp_ends) {
             if (ramp_end <= time) continue;
             // A host tick just beyond the end of a ramp represents the same
@@ -206,6 +215,8 @@ struct TransientSession::Impl {
         solver->after_event_ = saved.after_event;
         solver->timestep_history_ = saved.timesteps;
         solver->solution_history_ = saved.solutions;
+        solver->arrivals_ = saved.arrivals;
+        solver->at_corner_ = saved.at_corner;
         solver->current_time_ = current.point.time;
         solver->set_device_time(current.point.time);
     }

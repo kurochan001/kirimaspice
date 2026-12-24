@@ -12,6 +12,7 @@
 #include <tuple>
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
+#include "kirimaspice/devices/wave_corner.hpp"
 #include <vector>
 #include <string>
 #include <cstdint>
@@ -155,6 +156,12 @@ public:
     /// so a step longer than its delay TD would delay by the step instead,
     /// and SPICE limits the step to TD. The transient takes no longer step.
     virtual Real max_time_step() const { return std::numeric_limits<Real>::infinity(); }
+
+    /// The corner of a wave that left a transmission line at the accepted
+    /// point before the last one. The transient sets a time point where it
+    /// arrives, as it does on a corner of a source: the wave is read between
+    /// accepted points in a straight line, and a corner between two is cut.
+    virtual std::optional<WaveCorner> sent_corner() const { return std::nullopt; }
 
     /// Where in the solve just made a switch passed its threshold, as the
     /// fraction of the way of its control from the point where the step began;

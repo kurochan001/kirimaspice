@@ -151,9 +151,14 @@ void TLineLossy::stamp_ac(ComplexMNASystem& sys,
 //------------------------------------------------------------------------------
 
 const TLineLossy::Passage& TLineLossy::passage(Real duration) const {
-    // The durations of equal steps differ by the rounding of the times
+    // The durations of equal steps differ by the rounding of the times: 30
+    // bits of them are enough. The result depends on the duration alone, not
+    // on the ones before, so a step taken again has the same bits.
+    int exponent = 0;
+    const Real fraction = std::frexp(duration, &exponent);
+    duration = std::ldexp(std::nearbyint(std::ldexp(fraction, 30)), exponent - 30);
     for (const Passage& known : passages_) {
-        if (std::abs(known.duration - duration) <= 1e-9 * duration) return known;
+        if (known.duration == duration) return known;
     }
     Passage& next = passages_[next_passage_];
     next_passage_ = (next_passage_ + 1) % passages_.size();
@@ -364,9 +369,10 @@ void TLineLossy::accept_steady_state(const std::array<Real, 2>& voltages) {
         std::fill(state_.own[p].begin(), state_.own[p].end(), state_.x[p]);
         std::fill(state_.through[p].begin(), state_.through[p].end(), wave.port[1 - p]);
     }
-    state_.first_wave = waves_.size();
-    waves_.push_back(wave);
+    state_.first_wave = 0;
+    waves_.assign(1, wave);
     step_.length = -1.0;
+    save_state();
 }
 
 } // namespace kirimaspice::devices

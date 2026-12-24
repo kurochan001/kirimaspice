@@ -244,8 +244,8 @@ commit.
   of the telegrapher's equations, as sums of exponentials
   (`devices::LineExponentials`), within 10<sup>−6</sup> V of the exact answer
   to a 1 V step for R up to the line's impedance.
-- [ ] **A time point where an edge arrives at the end of a line `T` or `O`** (M)
-  ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **A time point where an edge arrives at the end of a line `T` or `O`** (M),
+  as at the corners of the sources (`TransientSolver::follow_corners`).
 - [x] **The JFET's noise and `B`** (M): the channel's thermal noise, the
   flicker noise and the doping tail. With `B=0.6`, `KF=1e-15` and `AF=1.2`
   the output noise and the operating point agree with ngspice-42 to five

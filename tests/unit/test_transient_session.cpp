@@ -129,6 +129,15 @@ TEST(TransientSession, RetakesTransmissionLineHistoryAndCoupledCurrents) {
     }
 }
 
+TEST(TransientSession, RetakesTheArrivalsOfReflectedWaves) {
+    // Points between those of the grid, at times that follow from the waves
+    for (const char* line : {"T1 a 0 b 0 Z0=50 TD=2.03n", "O1 a 0 b 0 R=5 L=250n C=100p G=0 TD=2.03n"}) {
+        SCOPED_TRACE(line);
+        check_deck(std::string("waves\nV1 in 0 PULSE(0 1 2n .1n .3n 5n 20n)\nR1 in a 10\n") +
+                   line + "\nR2 b 0 1k\nC2 b 0 1p\n.tran .3n 40n\n.end\n");
+    }
+}
+
 TEST(TransientSession, RetakesNonlinearChargeAcrossIntegrationMethods) {
     const std::string deck =
         "junctions\n.subckt load a b\nD1 a b junction\nC1 b 0 2n\n.ends\n"

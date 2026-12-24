@@ -25,6 +25,7 @@
 #include <cmath>
 #include <chrono>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -299,6 +300,41 @@ void TransientSolver::restart_integration() {
     keep_last(charge_history_);
     timestep_history_.clear();
     after_event_ = true;
+    at_corner_ = true;
+}
+
+Real TransientSolver::arrival_before(Real t, Real end, Real dt) const {
+    const Real rounding = kStepRounding * dt;
+    const auto next = arrivals_.upper_bound(t + rounding);
+    return next != arrivals_.end() && *next < end - rounding ? *next : end;
+}
+
+bool TransientSolver::follow_corners(Real t, Real dt) {
+    // Slopes jump at the start, where the integration starts again (a corner
+    // of a source, a switch, a change by the host), and where a corner
+    // arrives; lines send such a corner on. A point is worth its step when
+    // the wave cut there would miss more than the tolerance: a straight line
+    // from x before a bend to y after it misses bend x y / (x + y). So the
+    // reflections come to an end, and points that lie close need no more.
+    if (std::exchange(at_corner_, false)) {
+        const Real longest = config_.transient.use_adaptive_timestep ? config_.transient.max_step : dt;
+        for (const auto& device : circuit_.get_devices()) {
+            const auto corner = device->sent_corner();
+            if (!corner) continue;
+            const auto next = arrivals_.lower_bound(corner->arrival);
+            const Real after = next == arrivals_.end() ? longest : std::min(longest, *next - corner->arrival);
+            const Real before = next == arrivals_.begin() ? longest : std::min(longest, corner->arrival - *std::prev(next));
+            const Real missed = corner->bend * before * after / (before + after);
+            if (missed > config_.transient.reltol * corner->amplitude + config_.transient.vntol) {
+                arrivals_.insert(next, corner->arrival);
+            }
+        }
+    }
+    while (!arrivals_.empty() && *arrivals_.begin() <= t + kStepRounding * dt) {
+        arrivals_.erase(arrivals_.begin());
+        at_corner_ = true;
+    }
+    return at_corner_;
 }
 
 IntegrationMethod TransientSolver::startup_method(IntegrationMethod requested) const {
@@ -1335,6 +1371,8 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
 
     // A new run has no previous step, including when the same solver is reused.
     after_event_ = false;
+    at_corner_ = true;
+    arrivals_.clear();
     current_order_ = 1;
     history_count_ = 0;
     timestep_history_.clear();
@@ -1377,7 +1415,8 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
             return;
         }
 
-        Real dt_attempt = step_toward(t, t_stop, dt);
+        const Real end = arrival_before(t, t_stop, dt);
+        Real dt_attempt = step_toward(t, end, dt);
         std::uint32_t attempt = 0;
 
         while (true) {
@@ -1415,11 +1454,11 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
 
             if (accepted) {
                 // Timestep accepted
-                t = advance_time(t, t_stop, accepted_dt);
-                step_count++;
+                t = advance_time(t, end, accepted_dt);
 
                 // Accept solution (already updated in solve_timestep_adaptive)
                 accept_timestep_solution(solution);
+                if (!follow_corners(t, accepted_dt)) step_count++;
 
                 // Update timestep history for variable-timestep BDF
                 if (timestep_history_.size() >= 3) {
@@ -1468,7 +1507,8 @@ bool TransientSolver::fixed_segment_finished(Real time, Real segment_end, Real d
 void TransientSolver::run_fixed_timestepping(TransientResult& result, DenseVector& solution,
                                              Real& t, Real t_stop, Real dt, std::uint32_t& step_count) {
     while (!fixed_segment_finished(t, t_stop, dt)) {
-        fixed_step(result, solution, t, t_stop, dt, step_count, t_stop);
+        const Real end = arrival_before(t, t_stop, dt);
+        fixed_step(result, solution, t, end, dt, step_count, end);
         if (result.status != ConvergenceStatus::SUCCESS) return;
     }
 }
@@ -1578,7 +1618,6 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
 
     // Accept solution and update device histories
     accept_timestep_solution(solution);
-    step_count++;
 
     // Maintain timestep history for variable-step BDF support
     if (timestep_history_.size() >= 3) {
@@ -1588,6 +1627,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
 
     // Advance time
     t = advance_time(t, t_stop, dt_attempt);
+    if (!follow_corners(t, dt)) step_count++;
 
     // Save timepoint
     TimePoint tp;

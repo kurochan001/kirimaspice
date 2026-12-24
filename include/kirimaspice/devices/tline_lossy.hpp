@@ -30,6 +30,13 @@ public:
     /// The delay TD: the step is no longer than it (Device::max_time_step), so
     /// that every delayed value is accepted
     Real max_time_step() const override { return td_; }
+    std::optional<WaveCorner> sent_corner() const override {
+        const Real volts = dual_ ? 1.0 : 1.0 / at_once_;
+        return wave_corner(waves_.size(), td_, [&](std::size_t k) {
+            const Wave& wave = waves_[waves_.size() - 1 - k];
+            return std::pair{wave.time, std::array{volts * wave.port[0], volts * wave.port[1]}};
+        });
+    }
 
     TLineLossy(DeviceId id, const std::string& name,
                NodeId ap, NodeId an, NodeId bp, NodeId bn,

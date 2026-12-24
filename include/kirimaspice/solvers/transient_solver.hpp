@@ -11,6 +11,7 @@
 #include "kirimaspice/solvers/solver_factory.hpp"
 #include "kirimaspice/solvers/thread_local_mna.hpp"
 #include <memory>
+#include <set>
 #include <vector>
 #include <string>
 
@@ -112,6 +113,16 @@ private:
     std::uint32_t history_count_ = 0;  ///< Number of accumulated history steps
 
     bool after_event_ = false;  ///< First step after a breakpoint or host drive change
+
+    // The corners of the waves of transmission lines (Device::sent_corner)
+    std::set<Real> arrivals_;  ///< When corners arrive at the ends of lines, after the present time
+    bool at_corner_ = true;    ///< The present point is one where slopes jump
+    /// The end of a step from t towards end: end, or an arrival before it
+    Real arrival_before(Real t, Real end, Real dt) const;
+    /// After a step of at most dt to t: follow the corners that the lines sent
+    /// out at its start. True where one arrives at t: such a point is one more
+    /// than the steps that ITL5 counts
+    bool follow_corners(Real t, Real dt);
 
     // Variable-timestep BDF support
     std::vector<Real> timestep_history_;  ///< History of last 3 timesteps for BDF coefficient computation

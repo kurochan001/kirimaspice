@@ -33,6 +33,12 @@ class TLineLossless : public Device {
 public:
     /// The delay TD: the step is no longer than it (Device::max_time_step)
     Real max_time_step() const override { return td_; }
+    std::optional<WaveCorner> sent_corner() const override {
+        return wave_corner(history_.size(), td_, [this](std::size_t k) {
+            const HistoryPoint& p = history_[history_.size() - 1 - k];
+            return std::pair{p.time, std::array{p.v_a + z0_ * p.i_a, p.v_b + z0_ * p.i_b}};
+        });
+    }
 
     TLineLossless(DeviceId id, const std::string& name,
                   NodeId ap, NodeId an, NodeId bp, NodeId bn,
