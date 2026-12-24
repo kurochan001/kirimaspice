@@ -432,9 +432,11 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
 
         // The distance from the points before does not shrink with the step
         // when a node voltage jumps, and that of a charge no faster than its
-        // tolerance when its current jumps. At the minimum step they do not
-        // refuse the solution: what is left of the jump is min_step long.
-        accept = accept && (smooth || current_dt <= tran.min_step);
+        // tolerance when its current jumps. Two formulas differ however short
+        // the step is while a node settles faster than it, as after the jump
+        // of a supply at the start of a UIC run. At the minimum step no
+        // estimate refuses the solution: what is left is min_step long.
+        accept = (accept && smooth) || current_dt <= tran.min_step;
 
         if (accept) {
             // Accept high-order solution
@@ -463,21 +465,10 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             restore_device_states();
             reject_count++;
             rejects++;
-            if (new_dt >= current_dt) {
-                // Already at the minimum, or clipped to a shorter interval.
-                // Increasing a rejected step could overrun a breakpoint.
-                return {ConvergenceStatus::TIMESTEP_TOO_SMALL, current_dt, current_dt, false};
-            }
-            current_dt = new_dt;
+            current_dt = new_dt;  // shorter, and at least min_step
 
             spdlog::debug("Timestep REJECTED ({}): LTE={:.3e}, of charges {:.3e}, too large, retrying with dt={:.3e}",
                          reject_count, lte, charge_lte, current_dt);
-
-            if (current_dt < config_.transient.min_step) {
-                spdlog::error("Timestep below minimum: dt={:.3e} < min={:.3e}",
-                             current_dt, config_.transient.min_step);
-                return {ConvergenceStatus::TIMESTEP_TOO_SMALL, current_dt, current_dt, false};
-            }
         }
     }
 }

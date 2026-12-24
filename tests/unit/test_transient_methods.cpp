@@ -441,6 +441,30 @@ TEST(TransientMethods, JumpOfACurrentDoesNotStopAnAdaptiveRun) {
     }
 }
 
+// Under UIC a supply jumps from 0 to its value in the first step. A node
+// behind 6 ohm and 1 fF follows in 6 fs: two formulas differ there by more
+// than the tolerance at every step down to min_step, 1 fs, and the run must
+// go on from there. The exact voltages are the step response of the two RC
+// sections.
+TEST(TransientMethods, JumpAtTheStartDoesNotStopAnAdaptiveRun) {
+    const std::string circuit =
+        "jump\nV1 in 0 1.8\nR1 in x 6\nC1 x 0 1f\nR2 x out 1k\nC2 out 0 5f\n";
+    const Real a = 1.0 / (6.0 * 1e-15), b = 1.0 / (1e3 * 1e-15), c = 1.0 / (1e3 * 5e-15);
+    const Real half = 0.5 * (a + b + c);
+    const Real fast = -half - std::sqrt(half * half - a * c), slow = a * c / fast;
+    const auto exact = [&](Real t) {
+        return 1.8 * (1.0 - (fast * std::exp(slow * t) - slow * std::exp(fast * t)) / (fast - slow));
+    };
+    for (const std::string options : {"", " method=trap", " method=tr_bdf2", " error_est=physical"}) {
+        SCOPED_TRACE(options);
+        const auto [result, out] = run("adaptive_step=1" + options, "1p 50p UIC", circuit);
+        ASSERT_GT(result.timepoints.size(), 50u);
+        for (const auto& point : result.timepoints) {
+            EXPECT_NEAR(point.node_voltages.at(out), exact(point.time), 5e-3) << point.time;
+        }
+    }
+}
+
 // ERROR_EST=pc estimates the error that the formula in use makes in a step,
 // and the steps aim at an estimate of 0.9^(order + 1): 0.81 for BE and 0.73
 // for order 2. On a lossless LC circuit that is the usual error of a step,

@@ -255,7 +255,10 @@
   `ERROR_EST=physical` is still there.
   [Comparison](docs/SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)
 - Adaptive steps pass a jump of a node voltage, such as that of a behavioural
-  source with a condition, at the minimum step.
+  source with a condition, at the minimum step. The same holds for the first
+  step under `UIC`, where a supply jumps from 0 to its value: a ring
+  oscillator with node capacitances of a few fF behind a few ohm stopped
+  there with `Timestep 1 failed`.
 - `ITL5=0` sets no limit to the number of time points. It stopped every
   transient at once.
 - Adaptive steps with `METHOD=BE` and `ERROR_EST=pc` keep the tolerance. The

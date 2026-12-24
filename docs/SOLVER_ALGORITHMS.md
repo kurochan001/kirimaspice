@@ -834,8 +834,10 @@ source breakpoint. `ERROR_EST` does not change it.
 A trial is accepted when both the voltages and the charges pass, and the shorter of their two
 proposals is the next step. Below, `E` is either estimate. When a behavioural source switches in the
 middle of a step, a node voltage may jump, and its distance from the prediction does not shrink with
-the step; the error of a charge whose current jumps shrinks no faster than its tolerance. At
-`min_step` these two therefore no longer refuse a solution: what is left of the jump is 1 fs long.
+the step; the error of a charge whose current jumps shrinks no faster than its tolerance. Two
+formulas differ at every step while a node settles faster than 1 fs or so, as after a supply that
+jumps at the start under `UIC`. At `min_step` no estimate therefore refuses a solution: what is left
+of the jump is 1 fs long.
 Rejection restores device state and retries from the same starting time. Acceptance records the
 solution and the step actually taken.
 
@@ -871,7 +873,7 @@ in 31 points instead of 2.5 mV in 29 (measured 2026-12-24).
 The controller uses $p=1$ for a prediction by a line (always for BE) and $p=2$ for one by a
 parabola, and for the charges likewise. A comparison with BE (including NDF2 against BE) has $p=1$
 and one of BDF3 with BDF2 $p=2$.
-A rejected step that cannot shrink any further returns `TIMESTEP_TOO_SMALL`.
+`TIMESTEP_TOO_SMALL` means that a step is too short to change the time in double precision.
 
 [Adaptive API example](TRANSIENT_ANALYSIS.md#adaptive-stepping-in-the-library) ·
 [Prediction, rejection and step control](../src/solvers/transient_solver.cpp)
