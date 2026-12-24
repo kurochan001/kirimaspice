@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <span>
 
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
@@ -115,26 +116,14 @@ public:
                  Real frequency,
                  const DenseVector& dc_solution) const override;
 
-    /// Stamp G + sC about the same operating point as AC. Express the
-    /// conserved terminal charges in voltage differences to one common
-    /// terminal, requiring at most one storage row per other terminal.
+    /// Stamp G + sC about the same operating point as AC
+    /// (device_utils::stamp_terminal_admittance)
     template<class StampCharge>
     void stamp_small_signal(SparseMatrix& g, const DenseVector& bias, StampCharge stamp_charge) const {
-        const auto y = terminal_admittance(1.0, bias);  // Y at 1 rad/s is G + jC.
         const auto ports = admittance_nodes();
-        const bool grounded = std::find(nodes_.begin(), nodes_.end(), NODE_GND) != nodes_.end();
-        const NodeId reference = grounded ? NODE_GND : source_;
-        for (std::size_t i = 0; i < nodes_.size(); ++i) {
-            for (std::size_t j = 0; j < nodes_.size(); ++j) {
-                const auto p = ports[i], q = ports[j];
-                if (p != NODE_GND && q != NODE_GND && y[i][j].real() != 0.0) {
-                    g.add_entry(p - 1, q - 1, y[i][j].real());
-                }
-                if (p != reference && q != reference && y[i][j].imag() != 0.0) {
-                    stamp_charge(p, reference, q, reference, y[i][j].imag());
-                }
-            }
-        }
+        // Y at 1 rad/s is G + jC. The fifth port is there with a gate electrode only.
+        device_utils::stamp_terminal_admittance(g, std::span(ports).first(nodes_.size()),
+                                                terminal_admittance(1.0, bias), source_, stamp_charge);
     }
 
     // Device characteristics
@@ -188,7 +177,7 @@ public:
 private:
     // The fifth port, when present, is the gate electrode outside the
     // channel input resistance. The intrinsic charges retain four ports.
-    using TerminalAdmittance = std::array<std::array<Complex, 5>, 5>;
+    using TerminalAdmittance = device_utils::TerminalAdmittance<5>;
     std::array<NodeId, 5> admittance_nodes() const;
     NodeId overlap_gate_node() const;
     BSIM4Terminals terminal_voltages(const DenseVector& solution) const;

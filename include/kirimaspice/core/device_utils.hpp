@@ -6,10 +6,12 @@
 
 #include "types.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -743,6 +745,32 @@ inline void stamp_conductance_ds(Matrix& G, int nd_idx, int ns_idx, Real gds) {
     if (ns_idx >= 0) {
         if (nd_idx >= 0) G.add_entry(ns_idx, nd_idx, -gds);
         G.add_entry(ns_idx, ns_idx, gds);
+    }
+}
+
+/// The admittances of a device between N terminals: y[i][j] is the current
+/// into terminal i for 1 V at terminal j.
+template <std::size_t N>
+using TerminalAdmittance = std::array<std::array<Complex, N>, N>;
+
+/// Stamp G + sC for y = G + jC of the terminals at the nodes ports. The
+/// conserved terminal charges are written in the voltage differences to one
+/// common terminal (ground when a port is grounded, else source), so that they
+/// need at most one storage row for each other terminal:
+/// stamp_charge(p, reference, q, reference, c).
+template <class Matrix, std::size_t N, class StampCharge>
+void stamp_terminal_admittance(Matrix& g, std::span<const NodeId> ports, const TerminalAdmittance<N>& y,
+                               NodeId source, StampCharge stamp_charge) {
+    const bool grounded = std::ranges::find(ports, NODE_GND) != ports.end();
+    const NodeId reference = grounded ? NODE_GND : source;
+    for (std::size_t i = 0; i < ports.size(); ++i) {
+        for (std::size_t j = 0; j < ports.size(); ++j) {
+            const auto p = ports[i], q = ports[j];
+            if (p != NODE_GND && q != NODE_GND && y[i][j].real() != 0.0) g.add_entry(p - 1, q - 1, y[i][j].real());
+            if (p != reference && q != reference && y[i][j].imag() != 0.0) {
+                stamp_charge(p, reference, q, reference, y[i][j].imag());
+            }
+        }
     }
 }
 
