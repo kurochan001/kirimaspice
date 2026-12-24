@@ -316,6 +316,11 @@ ngspice について書いていることは、それぞれのマニュアルに
   W/L = 10 µm / 1 µm、V<sub>G</sub> = 1.2 V、V<sub>D</sub> = 0.3 V、V<sub>B</sub> = 0 のとき、ngspice-47 の AC の
   dI<sub>G</sub>/dV<sub>B</sub> は −7.164e-8 S です。ngspice-47 自身の DC 電流の傾きは −7.173e-8 S で、ここの値はこれと
   一致します（2026-12-24 に実行）。DC 電流は一致します。
+- **AC 解析で、BSIM4 のソース端の速度の上限（`VTL`）が、ngspice-47 と違います。** この上限は、バイアスで変わる
+  酸化膜容量とチャネル幅で決まります。BSIM4 4.8.3 のコードは、この2つの微分を省いています。
+  `VTL=8e4 XN=4 LC=10n DWG=3e-8 VTH0=0.4`、W/L = 0.7 µm / 0.13 µm、V<sub>G</sub> = 1.5 V、V<sub>D</sub> = 3 V、
+  V<sub>B</sub> = −0.3 V のとき、g<sub>m</sub> は ngspice-47 の AC で 3.300e-4 S です。ngspice-47 自身の DC 電流の傾きは
+  3.055e-4 S で、kirimaspice の値と同じです（2026-12-25 に実行）。DC の電流は一致します。
 - **AC 解析で、`GIDLMOD=1` と `KGIDL` を使う BSIM4 のリーク電流が、ngspice-47 と違います。** `KGIDL` の係数は、バルクと
   ドレインの間の電圧で変わります。ngspice-47 の AC 解析は、ドレイン電圧によるこの変化を入れていません。`KGIDL=0.3`、
   `FGIDL=0.4`、`RGIDL=0.7` の例では、V<sub>G</sub> = −1 V、V<sub>D</sub> = 1.2 V、V<sub>B</sub> = 0 で、ngspice-47 の AC の

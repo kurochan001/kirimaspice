@@ -99,3 +99,49 @@ TEST(Bsim4Effects, SaturationFieldOfASmallMobility) {
         {"mobmod=2 vth0=-0.4", "", 1, true, 1.5617528124e-03, 3.1000000000e-15},
     });
 }
+
+// DWG and DWB: the channel width depends on Vgsteff and the body bias. The
+// third card makes the width so small that its smooth limit counts.
+TEST(Bsim4Effects, WidthDependsOnTheBias) {
+    agrees({
+        {"dwg=-1e-8 vth0=0.4", "", 2, false, 5.5834465569e-05, -1.6000000000e-15},
+        {"dwg=5e-8 dwb=1e-7 pvag=1 rdsw=300 vth0=0.4", "", 0, false, 5.0318071069e-04, -3.6000000000e-15},
+        {"dwg=5e-8 dwb=1e-7 pvag=1 rdsw=300 vth0=0.4", "", 1, false, -7.6667025842e-04, -3.1000000000e-15},
+        {"dwg=5e-8 dwb=1e-7 pvag=1 rdsw=300 vth0=0.4", "", 2, false, 4.5741403138e-05, -1.6000000000e-15},
+        {"dwg=2.5e-7 dwb=2e-7 vth0=0.3", "", 0, false, 2.2077966187e-04, -3.6000000000e-15},
+        {"ldwg=1e-9 dwb=1e-8 pdwb=1e-10 vth0=0.4", "", 3, false, 8.6834764868e-05, -1.0000000000e-16},
+        {"dwg=5e-8 dwb=1e-7 vth0=-0.4", "nf=3 m=2", 0, true, -4.3163102670e-04, 7.2000000000e-15},
+        {"dwg=5e-8 dwb=1e-7 vth0=-0.4", "nf=3 m=2", 1, true, 1.0692850531e-04, 6.2000000000e-15},
+    });
+}
+
+// LAMBDA: the velocity overshoot. The card's own value selects it, so that
+// LLAMBDA alone has no effect.
+TEST(Bsim4Effects, VelocityOvershoot) {
+    agrees({
+        {"lambda=1e-10 vth0=0.4", "", 0, false, 8.2441878045e-04, -3.6000000000e-15},
+        {"lambda=1e-10 vth0=0.4", "", 1, false, -1.7664516598e-03, -3.1000000000e-15},
+        {"lambda=1e-10 vth0=0.4", "", 2, false, 5.5731663899e-05, -1.6000000000e-15},
+        {"lambda=1e-10 vth0=0.4", "", 3, false, 8.7801534056e-05, -1.0000000000e-16},
+        {"lambda=5e-10 llambda=1e-11 dwg=2e-8 pvag=1 vth0=0.4", "", 0, false, 6.3424026395e-04, -3.6000000000e-15},
+        {"llambda=1e-10 vth0=0.4", "", 0, false, 8.1806085972e-04, -3.6000000000e-15},
+        {"lambda=1e-10 vth0=-0.4", "", 0, true, -4.3443255688e-04, 3.6000000000e-15},
+    });
+}
+
+// VTL, XN and LC: the limit of the velocity at the source end, which a
+// positive VTL of the card selects
+TEST(Bsim4Effects, VelocityLimitAtTheSourceEnd) {
+    agrees({
+        {"vtl=2e5 vth0=0.4", "", 0, false, 6.4874990134e-04, -3.6000000000e-15},
+        {"vtl=2e5 vth0=0.4", "", 1, false, -1.7034196588e-03, -3.1000000000e-15},
+        {"vtl=2e5 vth0=0.4", "", 2, false, 5.5511788278e-05, -1.6000000000e-15},
+        {"vtl=8e4 xn=4 lc=1e-8 dwg=3e-8 lambda=1e-10 vth0=0.4", "", 0, false, 3.0177902655e-04, -3.6000000000e-15},
+        {"vtl=8e4 xn=4 lc=1e-8 dwg=3e-8 lambda=1e-10 vth0=0.4", "", 1, false, -8.4517137361e-04, -3.1000000000e-15},
+        {"vtl=8e4 xn=2 lc=-1e-8 vth0=0.4", "", 0, false, 1.7973108713e-04, -3.6000000000e-15},
+        {"vtl=8e4 lvtl=-2e3 pxn=0.1 vth0=0.4", "", 0, false, 2.6591180190e-04, -3.6000000000e-15},
+        {"lvtl=1e4 vth0=0.4", "", 0, false, 8.1806085972e-04, -3.6000000000e-15},
+        {"vtl=8e4 vth0=-0.4", "nf=3 m=2", 0, true, -5.3216539516e-04, 7.2000000000e-15},
+        {"vtl=8e4 vth0=-0.4", "nf=3 m=2", 1, true, 1.8218720143e-03, 6.2000000000e-15},
+    });
+}

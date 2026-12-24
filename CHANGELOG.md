@@ -53,7 +53,9 @@
   and `GAMMA1` gives `NDEP` that the card leaves out: neither had an effect.
   [Checks](docs/REFERENCE_MANUAL.md#checks-of-bsim4-cards)
 - **More effects of BSIM4,** which were named in a warning and not computed:
-  impact ionization (`ALPHA0`, `ALPHA1`, `BETA0`).
+  impact ionization (`ALPHA0`, `ALPHA1`, `BETA0`), the channel width that
+  depends on the bias (`DWG`, `DWB`), the velocity overshoot (`LAMBDA`), the
+  velocity limit at the source end (`VTL`, `XN`, `LC`) and `KETAC`.
   [Further effects](docs/REFERENCE_MANUAL.md#further-effects-of-bsim4-level14-or-54)
 
 ## v0.0.2 — 2026-12-25

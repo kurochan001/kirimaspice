@@ -123,6 +123,7 @@ struct BSIM4Params {
     Real a1 = 0.0;          ///< Non-saturation effect coefficient [V⁻¹]
     Real a2 = 1.0;          ///< Non-saturation effect coefficient
     Real keta = -0.047;     ///< Body-bias coefficient of non-uniform depletion width
+    Real ketac = std::numeric_limits<Real>::quiet_NaN();  ///< The same for the charges [1/V]; NaN: KETA
     Real nsub = 6.0e16;     ///< Substrate doping concentration [cm⁻³]
     Real ndep = 1.7e17;     ///< Channel doping concentration [cm⁻³]
     Real nsd = 1.0e20;      ///< S/D doping concentration [cm⁻³]
@@ -264,6 +265,16 @@ struct BSIM4Params {
     Real alpha0 = 0.0;      ///< Impact-ionization current [m/V]
     Real alpha1 = 0.0;      ///< Length-independent part of alpha0 [1/V]
     Real beta0 = 0.0;       ///< Exponent of the impact-ionization current [V]; 0 turns it off
+
+    // The velocity overshoot counts for a positive LAMBDA of the card, and the
+    // limit of the velocity at the source end for a positive VTL
+    bool velocity_overshoot = false, source_velocity_limit = false;
+    Real lambda = 0.0;      ///< Velocity overshoot coefficient [m^3/(V s)]
+    Real vtl = 2.0e5;       ///< Thermal velocity [m/s]
+    /// Backscattering coefficient of the velocity limit. The BSIM4 4.8.3 code
+    /// says that it raises a value below 3 to 3, but computes with the value.
+    Real xn = 3.0;
+    Real lc = 5.0e-9;       ///< Length of the backscattering [m]
 
     //==========================================================================
     // Temperature Parameters

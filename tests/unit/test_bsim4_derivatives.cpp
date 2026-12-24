@@ -49,6 +49,10 @@ const std::vector<Card>& cards() {
         {"swing and DIBL", {{"cdscb", 1e-4}, {"cdscd", 2e-4}, {"etab", -0.1}, {"pdiblc1", 0.4}, {"pdiblcb", -0.2}}},
         {"substrate current", {{"pscbe1", 4.2e8}, {"pscbe2", 1e-5}, {"pclm", 0.8}}},
         {"impact ionization", {{"alpha0", 1e-7}, {"alpha1", 1}, {"beta0", 6}}},
+        {"width by the bias", {{"dwg", 5e-8}, {"dwb", 1e-7}, {"rdsw", 200}, {"pvag", 1}}},
+        {"smallest width", {{"dwg", 5.7e-7}, {"dwb", 1e-7}}},
+        {"velocity overshoot", {{"lambda", 3e-10}, {"pvag", 1}, {"rdsw", 200}}},
+        {"velocity limit", {{"vtl", 6e4}, {"xn", 4}, {"lc", 1e-8}, {"dwg", 2e-8}}},
         {"narrow width", {{"dvt0w", 1.5}, {"dvt1w", 5e6}, {"dvt2w", 0.1}, {"lpeb", 1e-8}, {"minv", 0.3}}},
         {"KT2", {{"kt2", 0.03}, {"rdsw", 100}}},
         {"poly-gate depletion", {{"ngate", 5e18}}},
@@ -312,5 +316,20 @@ TEST(BSIM4Derivatives, CapacitancesAtZeroDrainVoltage) {
                 }
             }
         }
+    }
+}
+
+// KETAC is KETA for the charges and leaves the current as it is. Without
+// KETAC, KETA counts for both.
+TEST(BSIM4Derivatives, KetacIsKetaOfTheCharges) {
+    for (const Real capmod : {0.0, 1.0, 2.0}) {
+        const Device split({"", {{"capmod", capmod}, {"keta", -0.05}, {"ketac", -0.2}}}, 1);
+        const Device charge({"", {{"capmod", capmod}, {"keta", -0.2}}}, 1);
+        const Device current({"", {{"capmod", capmod}, {"keta", -0.05}}}, 1);
+        const std::array<Real, 3> v = {1.0, 0.2, -0.9};
+        for (std::size_t i = 0; i < 4; ++i) EXPECT_EQ(split.charges(v)[i], charge.charges(v)[i]);
+        EXPECT_GT(std::abs(split.charges(v)[0] - current.charges(v)[0]), 1e-4 * std::abs(charge.charges(v)[0]));
+        EXPECT_EQ(split.at(v).ids, current.at(v).ids);
+        EXPECT_NE(split.at(v).ids, charge.at(v).ids);
     }
 }

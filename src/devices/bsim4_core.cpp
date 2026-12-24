@@ -254,6 +254,13 @@ BSIM4Core::Constants BSIM4Core::constants(Real given_temperature) const {
     const Real lt0 = p.factor1 * std::sqrt(p.Xdep0);
     k.theta_rout = p.pdiblc1 * short_channel_factor(p.drout * leff / std::max(lt0, 1e-10)) + p.pdiblc2;
 
+    if (p.source_velocity_limit) {
+        // The part of the carriers that is not scattered back to the source
+        // (BSIM4 manual, section 5.9.2; b4temp.c)
+        const Real scattered = leff / (p.xn * leff + p.lc);
+        k.source_velocity = std::max(p.vtl * (1.0 - scattered) / (1.0 + scattered), 0.0);
+    }
+
     k.cv_abulk = 1.0 + std::pow(p.clc / dimensions_.cv_length, p.cle);
     k.cv_mstar = 0.5 + std::atan(p.minvcv) / std::numbers::pi;
     k.cv_voff = p.cv_overdrive_offset(temp);
@@ -270,7 +277,7 @@ Real BSIM4Core::unified_flicker_power(const BSIM4BiasState<Real>& bias, const BS
     const Real length = dimensions_.length;
     const Real fingers = std::max(params_.nf, 1.0);
     const Real width = fingers * dimensions_.width;
-    const Real ids = fingers * current.ids_conductance * current.vdseff;
+    const Real ids = fingers * current.ids;
     if (!(ids > 0.0 && params_.mult_fn > 0.0)) return 0.0;
 
     constexpr Real boltzmann = 1.380649e-23;
@@ -279,7 +286,7 @@ Real BSIM4Core::unified_flicker_power(const BSIM4BiasState<Real>& bias, const BS
     const Real nstar = vt * (cox + th.depletion_capacitance + params_.cit) / qElectron;
     return params_.parallel_copies() * params_.mult_fn *
            bsim::unified_flicker_noise({ids, th.vgsteff, bias.vds - current.vdseff, current.vdseff, th.abulk,
-                                        noise_bulk_charge(th), th.ueff, th.esat_length / length, width, length,
+                                        noise_bulk_charge(th), th.ueff, th.esat, width, length,
                                         noise_length, cox, params_.litl, vt},
                                        {params_.noia, params_.noib, params_.noic, params_.em, nstar,
                                         boltzmann * k.temperature, 1e10, qElectron});
@@ -313,7 +320,7 @@ void BSIM4Core::induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4
 
     // The low-field channel conductance and active C-V area of one copy
     // set the roll-off. Parallel copies scale power without changing it.
-    const auto [cox, transconductance] = compute_coxeff_and_beta(vg, th.ueff);
+    const auto [cox, transconductance] = compute_coxeff_and_beta(vg, th.ueff, th.width);
     const Real fingers = std::max(params_.nf, 1.0);
     const Real gche = transconductance * vg * 0.5 * sum / lv;
     const Real resistance = compute_rds(vg, bias.sqrt_phis, k);
@@ -335,12 +342,12 @@ Real BSIM4Core::thermal_noise_conductance(const BSIM4BiasState<Real>& bias, cons
     // and the effective oxide capacitance at this bias.
     const Real fingers = std::max(params_.nf, 1.0);
     const Real length_cv = dimensions_.cv_length;
-    const Real abulk = th.abulk0 * th.keta_factor * k.cv_abulk;
+    const Real abulk = th.abulk0 * charge_body_factor(bias, th) * k.cv_abulk;
     const Real vgsteff = th.vgsteff;
     const Real vd = effective_drain_voltage<Real>(vgsteff / abulk, bias.vds, 0.02);
     const Real drop = abulk * vd;
     const Real mean = vgsteff - 0.5 * drop;
-    const Real coxeff = compute_coxeff_and_beta(vgsteff, th.ueff).first;
+    const Real coxeff = compute_coxeff_and_beta(vgsteff, th.ueff, th.width).first;
     const Real qinv = fingers * length_cv * dimensions_.cv_width * coxeff *
                       (mean + drop * drop / (12.0 * (mean + 1e-20)));
 
@@ -593,7 +600,7 @@ std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, const C
             return {gate, T(0.0), T(0.0), -gate};
         }
         const auto th = compute_threshold(bias, k, theta0vb0);
-        const T abulk = th.abulk0 * th.keta_factor * k.cv_abulk;
+        const T abulk = th.abulk0 * charge_body_factor(bias, th) * k.cv_abulk;
         if (bias.vds >= drive / abulk) {  // saturation
             const T channel = (2.0 / 3.0) * oxide_cap * drive;
             const T bulk = oxide_cap * ((1.0 - abulk) * drive / (3.0 * abulk) - body);
@@ -633,7 +640,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
         const auto bias = compute_bias(v[0], v[1], v[2], v[3]);
         const auto th = compute_threshold(bias, k, theta0vb0);
         const T vgb = bias.vgs_eff - (bias.vbs_eff < 0.0 ? bias.vbs_eff : p.phi - bias.phis);
-        const T abulk = th.abulk0 * th.keta_factor * k.cv_abulk;
+        const T abulk = th.abulk0 * charge_body_factor(bias, th) * k.cv_abulk;
         const Real oxide_cap = area * coxe;
         const T raw = bias.vgs_eff - th.vth;
         const T nvt = th.n * vt;
@@ -661,7 +668,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
 
             // Inversion centroid and gate-bias-dependent surface potential.
             drive = bsim::centroid_drive(vgst, p.k1ox, p.sqrtPhi, p.moin, vt);
-            c = area * compute_coxeff_and_beta(vgst, T(0.0)).first;
+            c = area * compute_coxeff_and_beta(vgst, T(0.0), T(0.0)).first;
         }
         const T vfbeff = effective_flat_band(vfb, vgb);
         const T field_charge = cacc * (vfbeff - vfb + bsim::depletion_voltage<T>(p.k1ox, vgb - vfbeff - vgst));
@@ -891,6 +898,12 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
 }
 
 template <typename T>
+T BSIM4Core::charge_body_factor(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th) const {
+    return params_.ketac == params_.keta ? th.keta_factor :
+        1.0 / bsim::positive_above_tenth<T>(params_.ketac * bias.vbs_eff);
+}
+
+template <typename T>
 void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th,
                                    const Constants& k) const {
     const Real leff = dimensions_.length;
@@ -902,9 +915,11 @@ void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4Threshold
     th.abulk = Abulk;
 
     th.ueff = compute_mobility(max(vgsteff, 0.0), th.vth, bias.vbs_eff, k);
+    th.width = params_.dwg == 0.0 && params_.dwb == 0.0 ? T(dimensions_.width) :
+        bsim::channel_width<T>(dimensions_.width, params_.dwg, params_.dwb, vgsteff, bias.sqrt_phis - params_.sqrtPhi);
 
-    // EsatL = 2 VSAT / ueff * Leff
-    const T EsatL = 2.0 * k.vsat / th.ueff * leff;
+    th.esat = 2.0 * k.vsat / th.ueff;
+    const T EsatL = th.esat * leff;
     th.esat_length = EsatL;
 
     // Vdsat (b4ld.c): the simple form where neither the series resistance nor
@@ -917,14 +932,22 @@ void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4Threshold
         const T T3 = EsatL * Vgst2Vtm;
         th.vdsat = T3 * T0;
     } else {
-        const T WVCoxRds = dimensions_.width * k.vsat * (params_.epsrox * eps0 / params_.toxe) * Rds;
+        const T WVCoxRds = th.width * k.vsat * (params_.epsrox * eps0 / params_.toxe) * Rds;
         th.vdsat = bsim::saturation_voltage(Vgst2Vtm, Abulk, EsatL, WVCoxRds, Lambda);
     }
     th.vdsat = max(th.vdsat, 0.0);
+    th.vdseff = effective_drain_voltage<T>(th.vdsat, bias.vds, params_.delta);
+
+    // The velocity overshoot (BSIM4 manual, section 5.9.1; b4ld.c) counts as a
+    // higher saturation field from here on
+    if (params_.velocity_overshoot) {
+        const T rise = 1.0 + (bias.vds - th.vdseff) / (th.esat * params_.litl);
+        th.esat_length = EsatL * (1.0 + params_.lambda / (leff * th.ueff) * (1.0 - 2.0 / (rise * rise + 1.0)));
+    }
 
     // The PVAG term, a factor of VADIBL and of Cclm
-    if (EsatL > 1e-10) {
-        th.pvag_term = bsim::positive_above_tenth<T>(params_.pvag / EsatL * vgsteff);
+    if (th.esat_length > 1e-10) {
+        th.pvag_term = bsim::positive_above_tenth<T>(params_.pvag / th.esat_length * vgsteff);
     }
 
     // VADIBL (b4ld.c), as large as MAX_EXP without DIBL
@@ -1016,8 +1039,7 @@ void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4Thres
 // Reference: ngspice b4ld.c lines 1810-1827.
 //--------------------------------------------------------------------------------------
 template <typename T>
-std::pair<T, T> BSIM4Core::compute_coxeff_and_beta(const T& vgsteff, const T& ueff) const {
-    const Real weff = dimensions_.width;
+std::pair<T, T> BSIM4Core::compute_coxeff_and_beta(const T& vgsteff, const T& ueff, const T& width) const {
     const Real leff = dimensions_.length;
 
     // Step 1: Calculate Tcen (carrier effective depth)
@@ -1047,7 +1069,7 @@ std::pair<T, T> BSIM4Core::compute_coxeff_and_beta(const T& vgsteff, const T& ue
     const T Coxeff = epssub * coxp / max(epssub + coxp * Tcen, 1e-20);
 
     // Transconductance parameter beta (with Coxeff, not Cox)
-    const T beta = ueff * Coxeff * weff / guard_positive(leff, 1e-9);
+    const T beta = ueff * Coxeff * width / guard_positive(leff, 1e-9);
 
     return {Coxeff, beta};
 }
@@ -1097,8 +1119,8 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     const T& vgsteff = th.vgsteff;
     const T Vgst2Vtm = vgsteff + 2.0 * Vt;
 
-    const T beta = compute_coxeff_and_beta(vgsteff, th.ueff).second;
-    const T vdseff = effective_drain_voltage<T>(th.vdsat, bias.vds, params_.delta);
+    const auto [coxeff, beta] = compute_coxeff_and_beta(vgsteff, th.ueff, th.width);
+    const T& vdseff = th.vdseff;
 
     // gche, the channel conductance [A/V]. The smoothed Vgsteff covers the
     // subthreshold, linear and saturation regions with one formula.
@@ -1119,23 +1141,24 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     // Channel-length modulation: the factor 1 + ln(Va/Vasat)/Cclm with
     // Va = Vasat + Cclm diffVds (BSIM4 manual, eqs. 5.49 and 5.50)
     if (params_.pclm > 1e-10 && diffVds > 1e-10) {
-        const T esat = 2.0 * k.vsat / th.ueff;
         const T Cclm = th.pocket_factor * th.pvag_term * (1.0 + Rds * Idl) *
-                       (leff + th.vdsat / max(esat, 1e-9)) / (params_.pclm * params_.litl);
+                       (leff + th.vdsat / max(th.esat_length, 1e-9) * leff) / (params_.pclm * params_.litl);
         const Real coxe = params_.epsrox * eps0 / params_.toxe;
-        const T WVCoxRds = dimensions_.width * k.vsat * coxe * Rds;
+        const T WVCoxRds = th.width * k.vsat * coxe * Rds;
         const T Lambda = max(bsim::saturation_lambda(params_.a1, params_.a2, vgsteff), 0.001);  // Prevent division by zero
         const T tmp4 = 1.0 - 0.5 * th.abulk * th.vdsat / max(Vgst2Vtm, 1e-12);
-        const T T0_vasat = esat * leff + th.vdsat + 2.0 * (WVCoxRds * vgsteff) * tmp4;
+        const T T0_vasat = th.esat_length + th.vdsat + 2.0 * (WVCoxRds * vgsteff) * tmp4;
         const T T1_vasat = 2.0 / Lambda - 1.0 + WVCoxRds * th.abulk;
         const T Vasat = T0_vasat / max(abs(T1_vasat), 1e-12);
         const T Va = Vasat + Cclm * diffVds;
         conductance *= 1.0 + log(max(Va / Vasat, 1.0 + 1e-9)) / max(Cclm, 1e-9);
     }
 
-    const T substrate =
-        bsim::impact_ionization<T>(params_.alpha0 + params_.alpha1 * leff, params_.beta0, leff, diffVds) * conductance *
-        vdseff;
+    T substrate = 0.0;
+    if (params_.beta0 > 0.0) {
+        substrate = bsim::impact_ionization<T>(params_.alpha0 + params_.alpha1 * leff, params_.beta0, leff, diffVds) *
+                    conductance * vdseff;
+    }
 
     // Substrate-current body effect
     conductance *= 1.0 + diffVds / max(compute_vascbe(bias.vds, vdseff, leff), 1e-9);
@@ -1144,7 +1167,16 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     // before multiplication by Vdseff, including at zero drain bias.
     const T input_conductance = params_.has_intrinsic_gate_resistance() ?
         params_.xrcrg1 * (conductance + params_.xrcrg2 * beta * Vt) : T(0.0);
-    return {max(conductance * vdseff, 0.0), conductance, vdseff, substrate, input_conductance};
+
+    // The limit of the velocity at the source end (BSIM4 manual, section 5.9.2;
+    // b4ld.c), for the velocity of the current without it
+    T ids = max(conductance * vdseff, 0.0);
+    if (k.source_velocity > 0.0 && vgsteff > 0.0) {
+        const T ratio = ids / (coxeff * th.width * vgsteff) / k.source_velocity;
+        const T cube = ratio * ratio * ratio;
+        ids = ids * exp(-log1p(cube * cube) / 6.0);
+    }
+    return {ids, conductance, vdseff, substrate, input_conductance};
 }
 
 template <typename T>

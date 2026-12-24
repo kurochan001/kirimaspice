@@ -36,7 +36,8 @@
   カードにない `TOXP` は `DTOX` から、`NDEP` は `GAMMA1` から求めます（これまではどちらも効きませんでした）。
   [検査](docs/REFERENCE_MANUAL.ja.md#bsim4-のカードの検査)
 - **BSIM4 で計算する効果が増えました。** これまでは警告で名指しするだけで、計算していませんでした。インパクトイオン化
-  （`ALPHA0`、`ALPHA1`、`BETA0`）です。
+  （`ALPHA0`、`ALPHA1`、`BETA0`）、バイアスで変わるチャネル幅（`DWG`、`DWB`）、速度オーバーシュート（`LAMBDA`）、
+  ソース端の速度の上限（`VTL`、`XN`、`LC`）、`KETAC` です。
   [その他の効果](docs/REFERENCE_MANUAL.ja.md#bsim4-のその他の効果level14-または-54)
 
 ## v0.0.2 — 2026-12-25

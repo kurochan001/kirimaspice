@@ -1080,11 +1080,17 @@ the source (GISL). It flows when the card gives `AGIDL` or `AGISL`, which are
 ### Further effects of BSIM4 (`LEVEL=14` or `54`)
 
 These are off unless the card gives their parameters. Drain, gate and bulk
-currents in DC and AC agree with ngspice-47 (runs of 2026-12-25).
+currents in DC and AC agree with ngspice-47 (runs of 2026-12-25), except for
+the AC with `VTL`
+([known difference](../KNOWN_ISSUES.md#device-models)).
 
 | Effect | Parameters (default) |
 | --- | --- |
 | Impact ionization: electrons that the field near the drain accelerates make a current from the drain to the bulk, (`ALPHA0` + `ALPHA1` L<sub>eff</sub>)/L<sub>eff</sub> · V · exp(−`BETA0`/V) times the channel current, with V = V<sub>DS</sub> − V<sub>DSeff</sub> | `ALPHA0` (0 m/V), `ALPHA1` (0 V<sup>−1</sup>), `BETA0` (0 V); no current unless `BETA0` is positive |
+| Channel width at the bias: W<sub>eff</sub> − 2 (`DWG` V<sub>gsteff</sub> + `DWB` (√Φ<sub>s</sub> − √Φ<sub>s0</sub>)), kept above 10 nm by a smooth limit | `DWG` (0 m/V), `DWB` (0 m/V<sup>1/2</sup>) |
+| Velocity overshoot: in a short channel the carriers exceed the saturation velocity where the field rises steeply, which counts as a higher saturation field behind V<sub>DSeff</sub> | `LAMBDA` (0 m³/(V s)); on where the card's `LAMBDA` is positive |
+| Limit of the velocity at the source end: I<sub>D</sub> is divided by (1 + (v/v<sub>max</sub>)<sup>6</sup>)<sup>1/6</sup>, where v is the carriers' velocity at the source and v<sub>max</sub> = `VTL` (1 − r)/(1 + r), r = L<sub>eff</sub>/(`XN` L<sub>eff</sub> + `LC`) | `VTL` (none, m/s), `XN` (3), `LC` (5e-9 m); on where the card gives a positive `VTL` |
+| Bulk charge factor of the charges with its own body-bias coefficient | `KETAC` (`KETA`, 1/V) |
 
 ### BSIM4 gate tunnelling current (`LEVEL=14` or `54`)
 

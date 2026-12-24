@@ -431,6 +431,7 @@ void BSIM4Params::fill_defaults() {
     // outer fringe on both sides of the gate.
     fill(cf, 2.0 * epsrox * eps0 / std::numbers::pi * std::log1p(4.0e-7 / toxe));
     fill(ckappad, ckappas);
+    fill(ketac, keta);
     fill(toxp, toxe);
     fill(toxm, toxe);
     // BSIM4 section 7.5 and appendix A, note 6. An explicitly supplied
@@ -483,6 +484,7 @@ void BSIM4Params::limit_to_ranges() {
     correct("UCS", ucs, 0.0);
     correct("CKAPPAS", ckappas, 0.02);
     correct("CKAPPAD", ckappad, 0.02);
+    if (source_velocity_limit) correct("LC", lc, 0.0);
     if (!paramchk) return;
     correct("A2", a2, 0.01);
     if (a2 > 1.0) {
@@ -656,7 +658,8 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
         {"eta0", &P::eta0}, {"teta0", &P::teta0}, {"etab", &P::etab}, {"pdits", &P::pdits}, {"pditsd", &P::pditsd},
         {"pditsl", &P::pditsl}, {"pclm", &P::pclm}, {"pdiblc1", &P::pdiblc1}, {"pdiblc2", &P::pdiblc2},
         {"pdiblcb", &P::pdiblcb}, {"pscbe1", &P::pscbe1}, {"pscbe2", &P::pscbe2}, {"pvag", &P::pvag}, {"fprout", &P::fprout}, {"alpha0", &P::alpha0},
-        {"alpha1", &P::alpha1}, {"beta0", &P::beta0}, {"wr", &P::wr},
+        {"alpha1", &P::alpha1}, {"beta0", &P::beta0}, {"dwg", &P::dwg}, {"dwb", &P::dwb}, {"lambda", &P::lambda},
+        {"vtl", &P::vtl}, {"xn", &P::xn}, {"lc", &P::lc}, {"ketac", &P::ketac}, {"wr", &P::wr},
         {"b0", &P::b0}, {"b1", &P::b1}, {"ute", &P::ute}, {"ua1", &P::ua1}, {"ub1", &P::ub1}, {"uc1", &P::uc1},
         {"ud1", &P::ud1}, {"cgso", &P::cgso}, {"cgdo", &P::cgdo}, {"cgbo", &P::cgbo}, {"cgsl", &P::cgsl},
         {"cgdl", &P::cgdl}, {"ckappas", &P::ckappas}, {"ckappad", &P::ckappad}, {"cf", &P::cf}, {"lint", &P::lint},
@@ -694,14 +697,14 @@ bool can_be_binned(const std::string& name) {
         "alpha0", "alpha1", "at", "b0", "b1", "beta0", "bgidl", "bgisl", "bigbacc", "bigbinv", "bigc", "bigd", "bigs", "bigsd", "cdsc", "cdscb",
         "cdscd", "cf", "cgdl", "cgidl", "cgisl", "cgsl", "cigbacc", "cigbinv", "cigc", "cigd", "cigs", "cigsd",
         "cit", "ckappad", "ckappas", "clc", "cle", "delta", "drout", "dsub", "dvt0", "dvt0w", "dvt1", "dvt1w",
-        "dvt2", "dvt2w", "dvtp0", "dvtp1", "dvtp2", "dvtp3", "dvtp4", "dvtp5", "egidl", "egisl", "eigbinv", "eta0",
-        "etab", "eu", "fgidl", "fgisl", "fprout", "gamma1", "gamma2", "k1", "k2", "k3", "k3b", "keta", "kgidl",
-        "kgisl", "kt1", "kt1l", "kt2", "lp", "lpe0", "lpeb", "minv", "minvcv", "moin", "ndep", "nfactor", "ngate",
+        "dvt2", "dvt2w", "dwb", "dwg", "dvtp0", "dvtp1", "dvtp2", "dvtp3", "dvtp4", "dvtp5", "egidl", "egisl", "eigbinv", "eta0",
+        "etab", "eu", "fgidl", "fgisl", "fprout", "gamma1", "gamma2", "k1", "k2", "k3", "k3b", "keta", "ketac", "kgidl",
+        "kgisl", "kt1", "kt1l", "kt2", "lambda", "lp", "lpe0", "lpeb", "minv", "minvcv", "moin", "ndep", "nfactor", "ngate",
         "nigbacc", "nigbinv", "nigc", "noff", "nsd", "nsub", "ntox", "pclm", "pdiblc1", "pdiblc2", "pdiblcb",
         "pdits", "pditsd", "phin", "pigcd", "poxedge", "prt", "prwb", "prwg", "pscbe1", "pscbe2", "pvag", "rdsw",
         "rdw", "rgidl", "rgisl", "rsw", "teta0", "tnfactor", "tvfbsdoff", "tvoff", "tvoffcv", "u0", "ua", "ua1",
         "ub", "ub1", "uc", "uc1", "ucs", "ucste", "ud", "ud1", "up", "ute", "vbm", "vbx", "vfb", "vfbcv",
-        "vfbsdoff", "voff", "voffcv", "vsat", "vth0", "vtho", "w0", "wr", "xj", "xrcrg1", "xrcrg2", "xt"
+        "vfbsdoff", "voff", "voffcv", "vsat", "vth0", "vtho", "vtl", "w0", "wr", "xj", "xn", "xrcrg1", "xrcrg2", "xt"
     };
     return names.contains(name);
 }
@@ -802,15 +805,17 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
             }
             const auto parameter = card_parameters().at(base);
             add(parameter, value);
-            // A term of GISL that the card does not give is that of GIDL
-            for (const auto& [gidl, gisl_name, gisl] : {std::tuple{&P::agidl, "agisl", &P::agisl},
+            // A term of GISL or KETAC that the card does not give is that of
+            // GIDL or KETA (b4set.c)
+            for (const auto& [own, other_name, other] : {std::tuple{&P::agidl, "agisl", &P::agisl},
                                                         {&P::bgidl, "bgisl", &P::bgisl},
                                                         {&P::cgidl, "cgisl", &P::cgisl},
                                                         {&P::egidl, "egisl", &P::egisl},
                                                         {&P::rgidl, "rgisl", &P::rgisl},
                                                         {&P::kgidl, "kgisl", &P::kgisl},
-                                                        {&P::fgidl, "fgisl", &P::fgisl}}) {
-                if (parameter == gidl && !given(key[0] + std::string(gisl_name))) add(gisl, value);
+                                                        {&P::fgidl, "fgisl", &P::fgisl},
+                                                        {&P::keta, "ketac", &P::ketac}}) {
+                if (parameter == own && !given(key[0] + std::string(other_name))) add(other, value);
             }
         }
         return true;
@@ -854,13 +859,15 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "lmin" || key == "lmax" || key == "wmin" || key == "wmax") {}
         else if (add_binning_terms(key, value)) {}
         // Every other name is not used and is named in a warning, also the
-        // names of effects that the model does not compute: the bias
-        // dependence of Weff (DWG, DWB) and MULT_Q, which is the instance's
-        // (set_bsim4_instance_parameter)
+        // names of effects that the model does not compute
         else if (key != "level" && unused) {
             unused->push_back(key);
         }
     }
+
+    // The card's own values select these, not those with the binning terms (b4ld.c)
+    bsim4_params.velocity_overshoot = bsim4_params.lambda > 0.0;
+    bsim4_params.source_velocity_limit = model_params.contains("vtl") && bsim4_params.vtl > 0.0;
 
     // TOXE = TOXP + DTOX (BSIM4 manual, section 1.2): of TOXE and TOXP the one
     // that the card leaves out follows from the other (b4temp.c)

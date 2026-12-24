@@ -458,6 +458,14 @@ says otherwise.
   V<sub>B</sub> = 0, dI<sub>G</sub>/dV<sub>B</sub> is −7.164e-8 S in the AC of
   ngspice-47. The slope of its own DC current is −7.173e-8 S, the value here
   (run 2026-12-24). The DC currents agree.
+- **In AC, BSIM4's velocity limit at the source end (`VTL`) differs from
+  ngspice-47.** The limit depends on the oxide capacitance and the channel
+  width, which change with the bias; the BSIM4 4.8.3 code leaves the
+  derivatives of both out. With `VTL=8e4 XN=4 LC=10n DWG=3e-8 VTH0=0.4`,
+  W/L = 0.7 µm / 0.13 µm, V<sub>G</sub> = 1.5 V, V<sub>D</sub> = 3 V and
+  V<sub>B</sub> = −0.3 V, g<sub>m</sub> is 3.300e-4 S in the AC of ngspice-47.
+  The slope of its own DC current is 3.055e-4 S, the value here (run
+  2026-12-25). The DC currents agree.
 - **In AC, BSIM4's leakage with `GIDLMOD=1` and `KGIDL` differs from
   ngspice-47.** The factor of `KGIDL` depends on the voltage between bulk
   and drain. The AC of ngspice-47 leaves its change with the drain voltage

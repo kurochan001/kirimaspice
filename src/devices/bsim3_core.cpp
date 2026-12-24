@@ -221,8 +221,7 @@ BSIM3Core::Channel<T> BSIM3Core::channel(const T& vgs, const T& vds, const T& vb
     c.vgsteff = charge / (1.0 + 2.0 * c.n * cox_ / cdep0_ * exp(min(2.0 * p_.voff / swing - ratio, T(300.0))));
 
     // B.1.9 and B.1.10
-    c.weff = weff_ - 2.0 * (p_.dwg * c.vgsteff + p_.dwb * (c.sqrt_phis - sqrt_phi_));
-    if (c.weff < 2e-8) c.weff = 2e-8 * (4e-8 - c.weff) / (6e-8 - 2.0 * c.weff);
+    c.weff = bsim::channel_width<T>(weff_, p_.dwg, p_.dwb, c.vgsteff, c.sqrt_phis - sqrt_phi_);
     c.rds = rds0_ * bsim::positive_above_tenth<T>(p_.prwg * c.vgsteff + p_.prwb * (c.sqrt_phis - sqrt_phi_));
 
     // Bulk charge (B.1.4)

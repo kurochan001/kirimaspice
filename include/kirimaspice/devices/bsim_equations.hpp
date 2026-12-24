@@ -133,6 +133,15 @@ T effective_drain_voltage(const T& vdsat, const T& vds, Real delta) {
     return max(vdseff > vds ? vds : vdseff, T(0.0));
 }
 
+/// The channel width at a bias (BSIM3v3.3 manual, B.1.9; BSIM4 manual, section
+/// 1.3), from the width without bias, DWG, DWB and the rise of sqrt(Phis) over
+/// its value at Vbs = 0. A smooth limit keeps it above 10 nm.
+template <typename T>
+T channel_width(Real width, Real dwg, Real dwb, const T& vgsteff, const T& sqrt_phis_rise) {
+    const T w = width - 2.0 * (dwg * vgsteff + dwb * sqrt_phis_rise);
+    return w < 2e-8 ? 2e-8 * (4e-8 - w) / (6e-8 - 2.0 * w) : w;
+}
+
 /// The impact-ionization current from the drain to the bulk over the channel
 /// current (BSIM3v3.3 manual, B.1.7; BSIM4 manual, section 6.1), from
 /// alpha = ALPHA0 + ALPHA1 Leff and excess = Vds - Vdseff.

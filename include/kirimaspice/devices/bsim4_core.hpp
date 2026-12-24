@@ -111,8 +111,11 @@ struct BSIM4ThresholdState {
     T n = 1.0;
     T ueff = 0.0;
     T depletion_capacitance = 0.0; ///< Depletion capacitance per unit area [F/m²]
-    T esat_length = 0.0;  ///< Saturation field times effective channel length [V]
+    T width = 0.0;        ///< Effective channel width at the bias [m]
+    T esat = 0.0;         ///< Saturation field [V/m]
+    T esat_length = 0.0;  ///< Its product with the effective channel length [V], and the velocity overshoot
     T vdsat = 0.0;
+    T vdseff = 0.0;       ///< Vds, limited smoothly to vdsat [V]
     T vadibl = std::numeric_limits<Real>::infinity();  ///< DIBL Early voltage [V]
     T vadits = std::numeric_limits<Real>::infinity();  ///< DITS Early voltage [V]
     T pocket_factor = 1.0;  ///< Pocket implant correction shared by CLM and DITS
@@ -218,6 +221,7 @@ private:
         Real vsat;               ///< [m/s]
         Real rds0, rdswmin;      ///< RDSW and RDSWMIN of one finger [Ω]
         Real theta_rout;         ///< DIBL coefficient of the output resistance
+        Real source_velocity;    ///< Limit of the velocity at the source end [m/s]; 0: none
         // C-V models
         Real cv_abulk;           ///< 1 + (CLC / Lactive)^CLE
         Real cv_mstar;           ///< Factor of the C-V overdrive by MINVCV
@@ -258,6 +262,9 @@ private:
     /// do not depend on Vgsteff
     template <typename T>
     BSIM4ThresholdState<T> compute_threshold(const BSIM4BiasState<T>& bias, const Constants& k, Real theta0vb0) const;
+    /// The body-bias factor of Abulk in the charges, by KETAC
+    template <typename T>
+    T charge_body_factor(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th) const;
     /// The rest of the state: Vgsteff, Abulk, mobility, Vdsat and the Early voltages
     template <typename T>
     void compute_saturation(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th, const Constants& k) const;
@@ -302,7 +309,7 @@ private:
     /// @param ueff    Effective mobility [m²/V·s]
     /// @return pair {Coxeff [F/m²], beta [A/V²]}
     template <typename T>
-    std::pair<T, T> compute_coxeff_and_beta(const T& vgsteff, const T& ueff) const;
+    std::pair<T, T> compute_coxeff_and_beta(const T& vgsteff, const T& ueff, const T& width) const;
 
     /// Substrate current body-effect voltage VASCBE.
     /// Reference: ngspice b4ld.c lines 1992-2011. Must be called after Vdseff is known.
