@@ -161,7 +161,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MOSFET | レベル 1 と 3、BSIM3（簡略版）、BSIM4 4.8.3 | レベル 1〜6 と 9、BSIM3、BSIM4、BSIMSOI、HiSIM2、HiSIM_HV | Spice3 のモデルの大部分、BSIM の各モデル、PSP | 未確認 | 未確認 | レベル 1〜6（BSIM1、BSIM2 を含む） | レベル 1〜3 |
+| MOSFET | レベル 1 と 3、BSIM3v3.3、BSIM4 4.8.3 | レベル 1〜6 と 9、BSIM3、BSIM4、BSIMSOI、HiSIM2、HiSIM_HV | Spice3 のモデルの大部分、BSIM の各モデル、PSP | 未確認 | 未確認 | レベル 1〜6（BSIM1、BSIM2 を含む） | レベル 1〜3 |
 | FinFET | 簡略なモデル（`LEVEL=12`） | OSDI で BSIM-CMG | BSIM-CMG | 未確認 | 未確認 | なし | なし |
 | Verilog-A のモデル | なし | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
 | パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS | VDMOS | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |

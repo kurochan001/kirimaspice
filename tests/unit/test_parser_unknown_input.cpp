@@ -206,6 +206,17 @@ TEST(ParserUnknownInput, Bsim4VersionIsReadAsText) {
     EXPECT_EQ(config.find_model("NB")->params.count("version"), 0u);
 }
 
+// Every BSIM3 card gets the equations of version 3.3: a card made for
+// another version is named, once, whatever number of devices uses it
+TEST(ParserUnknownInput, Bsim3CardOfAnotherVersionIsNamed) {
+    const std::string warnings = parse_warnings(
+        "t\nVD d 0 1\nM1 d d 0 0 NB W=1u L=1u\nM2 d d 0 0 NC W=1u L=1u\nM3 d d 0 0 NC W=2u L=1u\n"
+        "M4 d d 0 0 ND W=1u L=1u\n.model NB NMOS LEVEL=8 VERSION=3.3.0\n"
+        ".model NC NMOS LEVEL=49 VERSION=3.2.4\n.model ND NMOS LEVEL=8\n.end\n");
+    EXPECT_EQ(count(warnings, "targets version"), 1u) << warnings;
+    EXPECT_EQ(count(warnings, "BSIM3 model NC targets version 3.2.4;"), 1u) << warnings;
+}
+
 // The BSIM4 element line takes W, L, NF, M, AS, AD, PS, PD, NRD, NRS and the
 // MULT_ multipliers (set_bsim4_instance_parameter); another token is named as
 // on a level-1 line. ngspice-47 (run 2026-11-21) stops on FOO=3 with

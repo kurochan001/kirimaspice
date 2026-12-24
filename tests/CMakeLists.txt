@@ -582,10 +582,15 @@ add_executable(test_scr unit/test_scr.cpp)
 target_link_libraries(test_scr PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_scr PROPERTIES TIMEOUT 1200)
 
-# BSIM3 devices (skeleton)
+# BSIM3 devices
 add_executable(test_bsim3 unit/test_bsim3.cpp)
 target_link_libraries(test_bsim3 PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bsim3 PROPERTIES TIMEOUT 1200)
+
+# BSIM3v3.3 against reference runs of ngspice-47
+add_executable(test_bsim3_reference unit/test_bsim3_reference.cpp)
+target_link_libraries(test_bsim3_reference PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_bsim3_reference PROPERTIES TIMEOUT 1200)
 
 # Sensitivity Analysis
 add_executable(test_sensitivity_analyzer unit/test_sensitivity_analyzer.cpp)

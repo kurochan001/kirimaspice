@@ -311,7 +311,8 @@ add_library(kirimaspice_lib STATIC
     src/devices/mosfet_junctions.cpp # Bulk junctions shared by MOS levels 1 and 3
     src/devices/mosfet_level1.cpp    # Unified Level 1 template (MOSFET_N/P)
     src/devices/mosfet_level3.cpp    # Unified Level 3 template (MOSFET_Level3_N/P)
-    src/devices/bsim3_core.cpp      # Shared BSIM3 DC core (Ids/Vth/Vdsat)
+    src/devices/bsim3_core.cpp      # Equations of BSIM3v3.3
+    src/devices/mosfet_bsim3_params.cpp
     src/devices/mosfet_bsim3.cpp    # Unified BSIM3 template (MOSFET_BSIM3_N/P)
     src/devices/mosfet_bsim4.cpp    # Unified BSIM4 template (MOSFET_BSIM4_N/P)
     src/devices/bsim4_access_resistance.cpp

@@ -37,7 +37,7 @@
 | MOSFET（学習、手計算との比較） | `M`、`LEVEL=1` | `VTO`、`KP`、`LAMBDA` |
 | `LEVEL=3` の古い MOSFET のカード | `M`、`LEVEL=3` | カードをそのまま |
 | 約 1 µm より短い MOSFET、BSIM4 用のカード | `M`、`LEVEL=54` | カードをそのまま |
-| BSIM3 用のカード | `M`、`LEVEL=49` | 先に [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル) を読んでください。ここの BSIM3 は簡略化したもので、電流は BSIM3v3 と違います |
+| BSIM3 用のカード | `M`、`LEVEL=49` | 方程式は版 3.3 のものです（[まだないもの](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
 | 接合型 FET | `J`、`.MODEL ... NJF` か `PJF` | `VTO`、`BETA`、`LAMBDA` |
 | GaAs の MESFET | `Z`、`.MODEL ... NMF` か `PMF` | `VTO`、`BETA`、`ALPHA`、`B` |
 | パワー MOSFET、IGBT、SiC MOSFET、GaN HEMT | `M`、`LEVEL=20`、`21`、`10`、`11` | パラメーターを名前で指定。どれも kirimaspice 独自の簡略モデルです |
@@ -325,7 +325,7 @@ RG g k 1k
 | 過渡解析が `no capacitance holds V(x)` で止まる | レベル 1 か 3 の MOSFET の間に、容量のないノードがある | 負荷を加えるか、`.OPTIONS CSHUNT` を使う（[FAQ](FAQ.ja.md#過渡解析が-newton-iteration-limit-で止まるときはどうすればよいですか)） |
 | SCR の回路に動作点がない | 電源が保持電流 `IH` を流せない | 直列抵抗か `IH` を下げる（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
 | パラメーターを使わないという警告が出る | そのモデルにないパラメーター。それを除いて実行は続く | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)の一覧と比べる |
-| 電流が ngspice と違う | 別の素子を指す `LEVEL`、レベル 3、BSIM3 | [対応の一覧](PORTING.ja.md#対応の一覧) |
+| 電流が ngspice と違う | 別の素子を指す `LEVEL`、レベル 3 | [対応の一覧](PORTING.ja.md#対応の一覧) |
 
 ## 式のある場所
 

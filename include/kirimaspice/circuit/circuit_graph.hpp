@@ -1237,6 +1237,9 @@ private:
     void register_device(const std::string& name, const std::shared_ptr<devices::Device>& device);
 
     template<class Mosfet>
+    void add_mosfet_bsim3(const std::string& name, const std::string& drain, const std::string& gate,
+                          const std::string& source, const std::string& bulk, const devices::BSIM3Params& params);
+    template<class Mosfet>
     void add_mosfet_bsim4(const std::string& name, const std::string& drain, const std::string& gate,
                           const std::string& source, const std::string& bulk, const devices::BSIM4Params& params);
 

@@ -1,387 +1,473 @@
 // Copyright (c) 2026 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// src/devices/bsim3_core.cpp
-// BSIM3v3.3 DC core evaluator (Ids/Vth/Vdsat)
-
 #include "kirimaspice/devices/bsim3_core.hpp"
+
+#include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/devices/bsim_equations.hpp"
+#include "kirimaspice/devices/device_evaluation_error.hpp"
+#include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <stdexcept>
+#include <string>
 
 namespace kirimaspice::devices {
-
 namespace {
-constexpr Real kBoltz = 1.380649e-23;        // J/K
-constexpr Real qElectron = 1.602176634e-19;  // C
-} // namespace
 
-BSIM3Core::BSIM3Core(const BSIM3Params& params)
-    : params_(params) {}
+using std::exp;
+using std::log;
+using std::max;
+using std::min;
+using std::sqrt;
 
-Real BSIM3Core::calc_leff() const {
-    return params_.get_leff();
+// The constants of the Berkeley models
+constexpr Real kEpsSi = kBsim4EpsSi;
+constexpr Real kEpsOx = 3.453133e-11;
+constexpr Real kCharge = kBsim4Charge;
+
+Real thermal_voltage(Real temperature) { return bsim4_thermal_voltage(temperature); }
+
+/// exp(-x/2) + 2 exp(-x), the fall of the short-channel effects with the
+/// length over the characteristic length
+template <typename T>
+T short_channel_decay(const T& x) {
+    const T e = exp(-0.5 * x);
+    return e * (1.0 + 2.0 * e);
 }
 
-Real BSIM3Core::calc_weff() const {
-    return params_.get_weff();
-}
+}  // namespace
 
-Real BSIM3Core::calc_vth(Real vbs, Real leff, Real weff) const {
-    // Based on MOSFET_BSIM3_N::calculate_vth
-    Real vth = params_.vth0;
+BSIM3Core::BSIM3Core(const BSIM3Params& card, bool p_channel, Real temperature)
+    : p_(card), type_(p_channel ? -1.0 : 1.0) {
+    if (const char* error = p_.error()) throw std::domain_error(std::string("BSIM3: ") + error);
 
-    // 1. Body effect (K1, K2)
-    if (std::abs(params_.k1) > 1e-12) {
-        // Surface potential phi (use nominal 300K thermal voltage)
-        constexpr Real vt300 = 0.0259;   // [V]
-        constexpr Real ni = 1.45e10;     // [cm^-3]
-        Real phi = 2.0 * vt300 * std::log(params_.nsub / ni);
-        Real sqrt_phi = std::sqrt(phi);
-        Real sqrt_vbs_phi = std::sqrt(std::abs(vbs) + phi);
-        Real delta_vth_k1 = params_.k1 * (sqrt_vbs_phi - sqrt_phi);
-        vth += delta_vth_k1;
+    // Defaults that follow from other parameters of the card (A.2 to A.7)
+    const auto fill = [&](Real BSIM3Params::* parameter, Real value) {
+        if (std::isnan(p_.*parameter)) p_.*parameter = value;
+    };
+    fill(&BSIM3Params::toxm, p_.tox);
+    fill(&BSIM3Params::dsub, p_.drout);
+    fill(&BSIM3Params::uc, p_.mobmod == 3 ? -0.0465 : -4.65e-11);
+    fill(&BSIM3Params::uc1, p_.mobmod == 3 ? -0.056 : -5.6e-11);
+    fill(&BSIM3Params::cjswg, p_.cjsw);
+    fill(&BSIM3Params::mjswg, p_.mjsw);
+    fill(&BSIM3Params::pbswg, p_.pbsw);
+    fill(&BSIM3Params::noia, p_channel ? 9.9e18 : 1e20);
+    fill(&BSIM3Params::noib, p_channel ? 2.4e3 : 5e4);
+    fill(&BSIM3Params::noic, p_channel ? 1.4e-12 : -1.4e-12);
+    cox_ = kEpsOx / p_.tox;
+    const auto overlap = [&](Real lightly_doped) {
+        return !std::isnan(p_.dlc) && p_.dlc > 0.0 ? max(p_.dlc * cox_ - lightly_doped, 0.0) : 0.6 * p_.xj * cox_;
+    };
+    fill(&BSIM3Params::cgso, overlap(p_.cgsl));
+    fill(&BSIM3Params::cgdo, overlap(p_.cgdl));
+    // The part of the gate over the field oxide, as in BSIM4 and in ngspice-47
+    fill(&BSIM3Params::cgbo, 2.0 * cox_ * (std::isnan(p_.dwc) ? p_.wint : p_.dwc));
+    fill(&BSIM3Params::cf, 2.0 * kEpsOx / std::numbers::pi * std::log(1.0 + 4e-7 / p_.tox));
+
+    leff_ = p_.get_leff();
+    weff_ = p_.get_weff();
+    leff_cv_ = p_.get_leff_cv();
+    weff_cv_ = p_.get_weff_cv();
+    const Real unit = p_.binunit == 1 ? 1e-6 : 1.0;
+    for (const auto& term : p_.binning) {
+        p_.*term.parameter += term.length * (unit / leff_) + term.width * (unit / weff_) +
+                              term.both * (unit / leff_) * (unit / weff_);
     }
+    p_.binning.clear();
 
-    if (std::abs(params_.k2) > 1e-12) {
-        vth -= params_.k2 * vbs;
+    // Doping, surface potential and body effect (A.10)
+    if (std::isnan(p_.nch)) {
+        p_.nch = std::isnan(p_.gamma1) ? 1.7e17
+                                       : std::pow(p_.gamma1 * cox_, 2) / (2.0 * kCharge * kEpsSi) * 1e-6;
     }
-
-    // 2. Short-channel effect (DVT0, DVT1, DVT2)
-    if (leff > 0.0 && params_.dvt0 > 0.0) {
-        Real lt = std::sqrt(params_.dvt1 * leff);
-        Real theta0 = std::atan(params_.dvt2 * vbs / lt);
-        Real delta_vth_sce = -params_.dvt0 * theta0 / (1.0 + params_.dvt2 * vbs);
-        vth += delta_vth_sce;
+    const Real vtm0 = thermal_voltage(p_.tnom);
+    const Real ni = bsim::intrinsic_density(p_.tnom, vtm0);
+    phi_ = 2.0 * vtm0 * std::log(p_.nch / ni);
+    if (!(phi_ > 0.0)) throw std::domain_error("BSIM3: NCH is below the intrinsic density");
+    sqrt_phi_ = std::sqrt(phi_);
+    vbi_ = vtm0 * std::log(p_.nch * 1e20 / (ni * ni));
+    xdep0_ = std::sqrt(2.0 * kEpsSi * phi_ / (kCharge * p_.nch * 1e6));
+    cdep0_ = std::sqrt(kCharge * kEpsSi * p_.nch * 1e6 / (2.0 * phi_));
+    if (std::isnan(p_.k1) && std::isnan(p_.k2)) {
+        const auto [k1, k2] = bsim::body_effect(phi_, cox_, p_.nch, p_.nsub, p_.xt, p_.vbm,
+                                                p_.gamma1, p_.gamma2, p_.vbx);
+        p_.k1 = k1;
+        p_.k2 = k2;
+        p_.vbm = -std::abs(p_.vbm);
     }
-
-    // 3. Narrow width effect (K3, W0)
-    // Only apply for effectively narrow devices (Weff < W0).
-    if (weff > 0.0 && params_.w0 > 0.0 && std::abs(params_.k3) > 1e-12 && weff < params_.w0) {
-        Real ratio = (params_.w0 - weff) / params_.w0; // 0..1
-        Real delta_vth_narrow = params_.k3 * ratio;
-        vth += delta_vth_narrow;
-    }
-
-
-    return vth;
-}
-
-Real BSIM3Core::apply_temp_vth(Real vth_base, Real vbs, Real temperature) const {
-    // Based on MOSFET_BSIM3_N::apply_temp_vth
-    Real delta_temp = temperature - params_.tnom;
-    if (std::abs(delta_temp) < 1e-6) {
-        return vth_base;
-    }
-
-    Real delta_vth = params_.kt1 * delta_temp +
-                     params_.kt2 * vbs * delta_temp;
-
-
-    return vth_base + delta_vth;
-}
-
-Real BSIM3Core::calc_mobility(Real vgs, Real vds, Real vbs,
-                              Real vth, Real leff, Real /*weff*/) const {
-    // Based on MOSFET_BSIM3_N::calculate_mobility
-    (void)leff;
-    (void)vds;
-
-    Real u0 = params_.u0; // [cm^2/Vs]
-    Real vgst = vgs - vth;
-    if (vgst <= 0.0) {
-        return u0;
-    }
-
-    Real eeff = vgst / params_.tox; // [V/m]
-
-    Real ua_term = params_.ua * eeff;
-    Real ub_term = params_.ub * eeff * eeff;
-    Real uc_term = params_.uc * vbs * eeff;
-
-    Real denom = 1.0 + ua_term + ub_term + uc_term;
-    if (denom < 1e-12) {
-        denom = 1e-12;
-    }
-
-    return u0 / denom;
-}
-
-Real BSIM3Core::apply_temp_mobility(Real u0_base, Real temperature) const {
-    // Based on MOSFET_BSIM3_N::apply_temp_mobility
-    if (params_.tnom <= 0.0) {
-        return u0_base;
-    }
-
-    Real temp_ratio = temperature / params_.tnom;
-    return u0_base * std::pow(temp_ratio, params_.ute);
-}
-
-Real BSIM3Core::apply_temp_vsat(Real vsat_base, Real temperature) const {
-    // Based on MOSFET_BSIM3_N::apply_temp_vsat
-    Real delta_temp = temperature - params_.tnom;
-    if (std::abs(delta_temp) < 1e-6) {
-        return vsat_base;
-    }
-
-    Real vsat_temp = vsat_base - params_.at * delta_temp;
-    if (vsat_temp <= 0.0) {
-        vsat_temp = 1.0e4;
-    }
-    return vsat_temp;
-}
-
-Real BSIM3Core::calc_vdsat(Real vgs, Real vds, Real vbs, Real vth,
-                           Real leff, Real weff, Real temperature) const {
-    (void)weff;
-
-    // Simple velocity-saturation-based Vdsat model.
-    Real vgst = vgs - vth;
-    if (vgst <= 0.0) {
-        return 0.0;
-    }
-
-    if (leff <= 0.0) {
-        return vgst;
-    }
-
-    // Effective mobility with temperature dependence
-    Real ueff = calc_mobility(vgs, vds, vbs, vth, leff, weff);
-    ueff = apply_temp_mobility(ueff, temperature);
-
-    // Saturation velocity with temperature dependence
-    Real vsat = apply_temp_vsat(params_.vsat, temperature);
-
-    if (ueff > 1e-12) {
-        // Convert mobility to m²/Vs
-        Real ueff_si = ueff * 1e-4;
-        Real ecrit = 2.0 * vsat / ueff_si;    // [V/m] (Factor 2.0 from BSIM3 model)
-        Real vdsat_long = vgst;               // Long-channel Vdsat ≈ Vgst
-        Real vs_factor = 1.0 + vgst / (ecrit * leff);
-        return vdsat_long / vs_factor;
-    }
-
-    return vgst;
-}
-
-Real BSIM3Core::calc_dibl(Real vds, Real leff) const {
-    if (std::abs(params_.pdiblc1) < 1e-12 || leff < 1e-12) {
-        return 0.0;
-    }
-
-    Real dibl_factor = params_.pdiblc1 * params_.pdiblc2 * vds;
-    Real denom = 1.0 + params_.pdiblc2 * vds / leff;
-    return -dibl_factor / denom;
-}
-
-Real BSIM3Core::calc_clm_factor(Real vds, Real vdsat, Real leff) const {
-    if (vds <= vdsat) {
-        return 1.0;
-    }
-    if (std::abs(params_.pclm) < 1e-12 || leff < 1e-12) {
-        return 1.0;
-    }
-
-    // Simple linear CLM approximation: Id ∝ (1 + λ·(Vds - Vdsat)).
-    // Keep λ small so that saturation-region Id increases only modestly.
-    Real vds_eff = vds - vdsat;
-    Real lambda = params_.pclm * 0.05; // empirical small-signal slope [1/V]
-    Real clm_factor = 1.0 + lambda * vds_eff;
-    if (clm_factor < 0.0) {
-        clm_factor = 0.0;
-    }
-    return clm_factor;
-}
-
-Real BSIM3Core::calc_vdseff(Real vds, Real vdsat) const {
-    // Effective Vds smoothing around Vdsat using BSIM-style delta parameter.
-    // This is a simplified adaptation of the BSIM4 Vdseff formula:
-    //
-    //   T1 = Vdsat - Vds - delta
-    //   T2 = sqrt(T1^2 + 4·delta·Vdsat)
-    //   if T1 >= 0:
-    //       Vdseff = Vdsat - 0.5·(T1 + T2)
-    //   else:
-    //       Vdseff = Vdsat·(1 - 2·delta/(T2 - T1))
-    //
-    // and clamped so that 0 <= Vdseff <= Vds.
-
-    if (vds <= 0.0 || vdsat <= 0.0) {
-        return 0.0;
-    }
-
-    Real delta = params_.delta;
-    if (delta <= 0.0) {
-        // No smoothing requested: clamp to min(Vds, Vdsat).
-        return std::max(0.0, std::min(vds, vdsat));
-    }
-
-    Real T1 = vdsat - vds - delta;
-    Real T2 = std::sqrt(T1 * T1 + 4.0 * delta * vdsat);
-    Real vdseff;
-
-    if (T1 >= 0.0) {
-        vdseff = vdsat - 0.5 * (T1 + T2);
+    fill(&BSIM3Params::k1, 0.53);
+    fill(&BSIM3Params::k2, -0.0186);
+    if (std::isnan(p_.vth0)) {
+        fill(&BSIM3Params::vfb, -1.0);
+        vth0_ = p_.vfb + phi_ + p_.k1 * sqrt_phi_;
+        p_.vth0 = type_ * vth0_;
     } else {
-        Real denom = std::max(T2 - T1, 1.0e-12);
-        Real T4 = (2.0 * delta) / denom;
-        Real T5 = 1.0 - T4;
-        vdseff = vdsat * T5;
+        vth0_ = type_ * p_.vth0;
+        fill(&BSIM3Params::vfb, vth0_ - phi_ - p_.k1 * sqrt_phi_);
     }
+    k1ox_ = p_.k1 * p_.tox / p_.toxm;
+    k2ox_ = p_.k2 * p_.tox / p_.toxm;
+    vbc_ = -30.0;
+    if (p_.k2 < 0.0) vbc_ = std::clamp(0.9 * (phi_ - std::pow(0.5 * p_.k1 / p_.k2, 2)), -30.0, -3.0);
+    vbc_ = min(vbc_, p_.vbm);
 
-    if (vds == 0.0) {
-        vdseff = 0.0;
-    }
+    length_scale_ = std::sqrt(kEpsSi / cox_);
+    litl_ = std::sqrt(3.0 * p_.xj * p_.tox);
+    const Real lt0 = length_scale_ * std::sqrt(xdep0_);
+    dibl_ = short_channel_decay(p_.dsub * leff_ / lt0);
+    theta_rout_ = p_.pdiblc1 * short_channel_decay(p_.drout * leff_ / lt0) + p_.pdiblc2;
+    poly_onset_ = p_.vfb + phi_;
+    poly_scale_ = 1e6 * kCharge * kEpsSi * p_.ngate / (cox_ * cox_);
+    debye_ = std::sqrt(kEpsSi * vtm0 / (kCharge * p_.nch * 1e6)) / 3.0;
 
-    // Clamp to physical limits
-    if (vdseff > vds) {
-        vdseff = vds;
-    }
-    if (vdseff < 0.0) {
-        vdseff = 0.0;
-    }
-
-    return vdseff;
+    set_temperature(temperature);
 }
 
-Real BSIM3Core::compute_ids_subthreshold(Real vgs, Real vds, Real vbs, Real vth,
-                                         Real leff, Real weff, Real temperature) const {
-    (void)vbs; // the vbs dependence is not modelled yet
-
-    // Subthreshold region: exponential tail for Vgs below Vth but above 0V.
-    //  - Ids ∝ (W/L) * exp((Vgs - Vth - VOFF)/(n*Vt)) * (1 - exp(-Vds/(n*Vt)))
-    //  - n: subthreshold slope factor (NFACtor)
-    //  - VOFF: offset voltage near subthreshold
-
-    // Deep accumulation / negative gate bias: treat as effectively zero.
-    if (vgs <= 0.0) {
-        return 0.0;
+void BSIM3Core::set_temperature(Real temperature) {
+    if (!(temperature > 0.0)) throw std::runtime_error("Temperature must be positive (in Kelvin)");
+    temperature_ = temperature;
+    vt_ = thermal_voltage(temperature);
+    const Real ratio = temperature / p_.tnom, rise = ratio - 1.0;
+    vth_shift_ = (p_.kt1 + p_.kt1l / leff_) * rise;
+    vth_shift_bulk_ = p_.kt2 * rise;
+    u0_ = (p_.u0 > 1.0 ? p_.u0 * 1e-4 : p_.u0) * std::pow(ratio, p_.ute);
+    ua_ = p_.ua + p_.ua1 * rise;
+    ub_ = p_.ub + p_.ub1 * rise;
+    uc_ = p_.uc + p_.uc1 * rise;
+    vsat_ = p_.vsat - p_.at * rise;
+    if (!(vsat_ > 0.0)) {
+        throw DeviceEvaluationError("BSIM3: VSAT and AT give no positive saturation velocity at " +
+                                    std::to_string(temperature) + " K");
     }
+    rds0_ = max((p_.rdsw + p_.prt * rise) / std::pow(weff_ * 1e6, p_.wr), 0.0);
 
-    // Thermal voltage
-    Real vt = (temperature > 0.0) ? (kBoltz * temperature / qElectron) : 0.0259;
+    // The flat band of the C-V models is that of the threshold without bias
+    Channel<Real> c;
+    threshold<Real>(c, 0.0, 0.0);
+    flat_band_ = c.vth - phi_ - k1ox_ * sqrt_phi_;
 
-    // Subthreshold slope factor n
-    Real n = (params_.nfactor > 0.1) ? params_.nfactor : 1.5;
-    Real nvt = n * vt;
-
-    // Base current scaling (~1 µA at W=L=1µm, near threshold) with W/L scaling.
-    Real i0 = 1e-6;
-    if (leff > 0.0 && weff > 0.0) {
-        i0 *= (weff / 1.0e-6) * (1.0e-6 / leff);
-    }
-
-    // Gate overdrive (below threshold)
-    Real vgst = vgs - vth;
-    Real arg = (vgst - params_.voff) / nvt;
-    arg = std::clamp(arg, Real(-50.0), Real(50.0));
-    Real exp_term = std::exp(arg);
-
-    // Vds dependence: 1 - exp(-Vds_eff / (n*Vt)), with simple saturation.
-    Real vds_eff = (vds > 0.0) ? vds : 0.0;
-    // Limit Vds in subthreshold to avoid unrealistically large slope.
-    Real vds_limit = 2.0 * nvt;
-    if (vds_eff > vds_limit) {
-        vds_eff = vds_limit;
-    }
-    Real arg_vds = -vds_eff / nvt;
-    if (arg_vds < -50.0) {
-        arg_vds = -50.0;
-    }
-    Real term_vds = 1.0 - std::exp(arg_vds);
-    if (term_vds < 0.0) {
-        term_vds = 0.0;
-    }
-
-    Real ids_sub = i0 * exp_term * term_vds;
-    return (ids_sub > 0.0) ? ids_sub : 0.0;
+    // Junctions (9.4 to 9.7)
+    const Real vtm0 = thermal_voltage(p_.tnom);
+    junction_nvt_ = p_.nj * vt_;
+    const Real scale = std::exp((core::silicon_band_gap(p_.tnom) / vtm0 - core::silicon_band_gap(temperature) / vt_ +
+                                 p_.xti * std::log(ratio)) / p_.nj);
+    const auto saturation = [&](Real area, Real perimeter) {
+        // ngspice-47 gives a junction without area and perimeter 1e-14 A
+        return area <= 0.0 && perimeter <= 0.0 ? 1e-14 : scale * (area * p_.js + perimeter * p_.jsw);
+    };
+    junction_is_ = {saturation(p_.ad, p_.pd), saturation(p_.as, p_.ps)};
 }
 
-Real BSIM3Core::compute_ids_raw(Real vgs, Real vds, Real vbs, Real temperature,
-                                Real& vth_out, Real& vdsat_out) const {
-    Real leff = calc_leff();
-    Real weff = calc_weff();
+template <typename T>
+T BSIM3Core::bounded_body_bias(const T& vbs) const {
+    if (vbs > 0.0) return vbs;
+    // vbc + (t + sqrt(t^2 - 4 delta vbc)) / 2, written as vbs plus what the
+    // limit adds: exactly 0 at vbs = 0
+    constexpr Real delta = 0.001;
+    const T t = vbs - vbc_ - delta;
+    const T sum = t + sqrt(t * t - 4.0 * delta * vbc_);
+    return vbs - delta * (sum + 2.0 * vbc_) / sum;
+}
 
-    vth_out = 0.0;
-    vdsat_out = 0.0;
-
-    if (leff <= 0.0 || weff <= 0.0) {
-        return 0.0;
-    }
-
-    // Threshold voltage (body effect, SCE, narrow width, temperature, DIBL)
-    Real vth_base = calc_vth(vbs, leff, weff);
-    vth_base = apply_temp_vth(vth_base, vbs, temperature);
-    Real dibl = calc_dibl(vds, leff);
-    Real vth = vth_base + dibl;
-    vth_out = vth;
-
-    Real vgst = vgs - vth;
-
-
-    // Subthreshold region: BSIM-style exponential tail (Vgs below Vth, Vgs > 0).
-    if (vgst <= 0.0) {
-        return compute_ids_subthreshold(vgs, vds, vbs, vth, leff, weff, temperature);
-    }
-
-    // Strong inversion region
-    Real ueff = calc_mobility(vgs, vds, vbs, vth, leff, weff);
-    ueff = apply_temp_mobility(ueff, temperature);
-
-    Real vdsat = calc_vdsat(vgs, vds, vbs, vth, leff, weff, temperature);
-    vdsat_out = vdsat;
-
-    // Gate oxide capacitance per unit area
-    constexpr Real eps_ox = 3.9 * 8.854e-12; // F/m
-    Real cox = eps_ox / params_.tox;
-
-    // β = μeff * Cox * W/L (μ in m²/Vs)
-    Real ueff_si = ueff * 1e-4;
-    Real beta = ueff_si * cox * (weff / leff);
-
-    Real ids = 0.0;
-
-    if (vds <= 0.0) {
-        ids = 0.0;
+// B.1.1, and the swing factor n of B.1.2
+template <typename T>
+void BSIM3Core::threshold(Channel<T>& c, const T& vds, const T& vbs) const {
+    c.vbseff = bounded_body_bias(vbs);
+    if (c.vbseff > 0.0) {
+        // Forward bias: continued with the same value and slope at zero
+        c.phis = phi_ * phi_ / (phi_ + c.vbseff);
+        c.sqrt_phis = phi_ * sqrt_phi_ / (phi_ + 0.5 * c.vbseff);
     } else {
-        // Recalculate vsat and esat for unified Ids equation
-        Real vsat = apply_temp_vsat(params_.vsat, temperature);
-        Real esat = (ueff_si > 1e-12) ? (2.0 * vsat / ueff_si) : 1e12;
-
-        // Use effective Vds (Vdseff) for unified current equation
-        Real vdseff = calc_vdseff(vds, vdsat);
-
-        // Unified single-equation current (Linear + Saturation + Velocity Saturation)
-        // Ids = beta * Vdseff * (Vgst - 0.5 * Abulk * Vdseff) / (1 + Vdseff / (Esat * L))
-        // Assuming Abulk = 1 for now (simplified BSIM3)
-        
-        Real abulk = 1.0;
-        Real term_vds = 1.0 + vdseff / (esat * leff);
-        
-        ids = beta * vdseff * (vgst - 0.5 * abulk * vdseff) / term_vds;
-
-        // CLM applied via actual Vds (affects slope in saturation)
-        Real clm_factor = calc_clm_factor(vds, vdsat, leff);
-        ids *= clm_factor;
+        c.phis = phi_ - c.vbseff;
+        c.sqrt_phis = sqrt(c.phis);
     }
-
-    if (ids < 0.0) {
-        ids = 0.0;
+    const T xdep = xdep0_ * c.sqrt_phis / sqrt_phi_;
+    const T lt = length_scale_ * sqrt(xdep);
+    const T theta = short_channel_decay<T>(p_.dvt1 * leff_ / (lt * bsim::positive_above_half<T>(p_.dvt2 * c.vbseff)));
+    T rolloff = p_.dvt0 * theta;
+    if (p_.dvt0w != 0.0) {
+        rolloff += p_.dvt0w * short_channel_decay<T>(
+            p_.dvt1w * weff_ * leff_ / (lt * bsim::positive_above_half<T>(p_.dvt2w * c.vbseff)));
     }
-
-    return ids;
+    const Real lateral = k1ox_ * (std::sqrt(1.0 + p_.nlx / leff_) - 1.0) * sqrt_phi_;
+    const T narrow = (p_.k3 + p_.k3b * c.vbseff) * (p_.tox / (weff_ + p_.w0) * phi_);
+    c.vth = vth0_ - p_.k1 * sqrt_phi_ + k1ox_ * c.sqrt_phis - k2ox_ * c.vbseff + lateral + narrow -
+            rolloff * (vbi_ - phi_) - bsim::positive_dibl<T>(p_.eta0 + p_.etab * c.vbseff) * dibl_ * vds +
+            vth_shift_ + vth_shift_bulk_ * c.vbseff;
+    c.n = bsim::positive_above_half<T>(
+        (p_.nfactor * kEpsSi / xdep + (p_.cdsc + p_.cdscd * vds + p_.cdscb * c.vbseff) * theta + p_.cit) / cox_);
 }
 
-BSIM3OperatingPoint BSIM3Core::evaluate(Real vgs, Real vds, Real vbs,
-                                        Real temperature) const {
-    BSIM3OperatingPoint op{};
-    Real vth = 0.0;
-    Real vdsat = 0.0;
+template <typename T>
+BSIM3Core::Channel<T> BSIM3Core::channel(const T& vgs, const T& vds, const T& vbs) const {
+    Channel<T> c;
+    threshold(c, vds, vbs);
 
-    op.ids = compute_ids_raw(vgs, vds, vbs, temperature, vth, vdsat);
-    op.vth = vth;
-    op.vdsat = vdsat;
+    // B.1.8, B.1.2
+    const bool depleted_gate = p_.ngate > 1e18 && p_.ngate < 1e25 && vgs > poly_onset_;
+    c.vgs_eff = depleted_gate ? bsim::poly_depletion<T>(vgs, vgs - poly_onset_, poly_scale_) : vgs;
+    const T vgst = c.vgs_eff - c.vth;
+    const T swing = 2.0 * c.n * vt_;
+    const T ratio = max(vgst / swing, T(-300.0));
+    const T charge = ratio > bsim::kExpThreshold ? vgst : swing * log1p(exp(ratio));
+    c.vgsteff = charge / (1.0 + 2.0 * c.n * cox_ / cdep0_ * exp(min(2.0 * p_.voff / swing - ratio, T(300.0))));
+
+    // B.1.9 and B.1.10
+    c.weff = weff_ - 2.0 * (p_.dwg * c.vgsteff + p_.dwb * (c.sqrt_phis - sqrt_phi_));
+    if (c.weff < 2e-8) c.weff = 2e-8 * (4e-8 - c.weff) / (6e-8 - 2.0 * c.weff);
+    c.rds = rds0_ * bsim::positive_above_tenth<T>(p_.prwg * c.vgsteff + p_.prwb * (c.sqrt_phis - sqrt_phi_));
+
+    // Bulk charge (B.1.4)
+    const T xdep = xdep0_ * c.sqrt_phis / sqrt_phi_;
+    const T part = leff_ / (leff_ + 2.0 * sqrt(p_.xj * xdep));
+    const T body = 0.5 * k1ox_ / c.sqrt_phis;
+    const auto positive_bulk_charge = [](const T& a) { return a < 0.1 ? (0.2 - a) / (3.0 - 20.0 * a) : a; };
+    const T body_bias = 1.0 / bsim::positive_above_tenth<T>(p_.keta * c.vbseff);
+    const T abulk = 1.0 + body * (p_.a0 * part + p_.b0 / (weff_ + p_.b1));
+    c.abulk0 = positive_bulk_charge(abulk) * body_bias;
+    c.abulk = positive_bulk_charge(abulk - body * p_.a0 * p_.ags * c.vgsteff * part * part * part) * body_bias;
+
+    // B.1.3
+    const T field = (c.vgsteff + (p_.mobmod == 2 ? T(0.0) : 2.0 * c.vth)) / p_.tox;
+    const T degradation = p_.mobmod == 3 ? field * (ua_ + ub_ * field) * (1.0 + uc_ * c.vbseff)
+                                         : field * (ua_ + uc_ * c.vbseff + ub_ * field);
+    c.ueff = u0_ / bsim::positive_mobility_degradation(degradation);
+
+    // B.1.4 and B.1.5
+    const T drive = c.vgsteff + 2.0 * vt_;
+    c.esat_length = 2.0 * vsat_ / c.ueff * leff_;
+    const T wvcox_rds = c.weff * vsat_ * cox_ * c.rds;
+    const T lambda = bsim::saturation_lambda(p_.a1, p_.a2, c.vgsteff);
+    c.vdsat = bsim::saturation_voltage(drive, c.abulk, c.esat_length, wvcox_rds, lambda);
+    c.vdseff = bsim::effective_drain_voltage(c.vdsat, vds, p_.delta);
+
+    // B.1.6. excess is the drain voltage across the region of velocity
+    // saturation, and va the Early voltage of channel-length modulation and DIBL.
+    const T excess = max(vds - c.vdseff, T(0.0));
+    const T vasat = (c.esat_length + c.vdsat + 2.0 * wvcox_rds * c.vgsteff * (1.0 - 0.5 * c.abulk * c.vdsat / drive)) /
+                    (2.0 / lambda - 1.0 + wvcox_rds * c.abulk);
+    T va = vasat;
+    if (excess > 0.0) {
+        T inverse = 0.0;
+        if (p_.pclm > 0.0) {
+            inverse += p_.pclm * c.abulk * litl_ / (leff_ * (c.abulk + c.vgsteff / c.esat_length) * excess);
+        }
+        if (theta_rout_ > 0.0) {
+            inverse += theta_rout_ * bsim::positive_above_tenth<T>(p_.pdiblcb * c.vbseff) *
+                       (c.abulk * c.vdsat + drive) / (drive * drive);
+        }
+        const T gate = p_.pvag / c.esat_length * c.vgsteff;
+        const T gate_factor = gate > -0.9 ? 1.0 + gate : (0.8 + gate) / (17.0 + 20.0 * gate);
+        if (inverse > 0.0) va = vasat + gate_factor / inverse;
+    }
+    const T gche = c.ueff * cox_ * c.weff / leff_ * c.vgsteff * (1.0 - 0.5 * c.abulk * c.vdseff / drive) /
+                   (1.0 + c.vdseff / c.esat_length);
+    const T linear = gche / (1.0 + gche * c.rds) * c.vdseff * (1.0 + excess / va);
+    c.ids = linear;
+    if (p_.pscbe2 > 0.0 && excess > 0.0) {
+        c.ids = linear * (1.0 + excess * p_.pscbe2 / leff_ * exp(-min(p_.pscbe1 * litl_ / excess, T(300.0))));
+    }
+
+    // B.1.7
+    const Real alpha = p_.alpha0 + p_.alpha1 * leff_;
+    c.substrate = 0.0;
+    if (alpha > 0.0 && p_.beta0 > 0.0 && excess > 0.0) {
+        c.substrate = alpha / leff_ * excess * exp(-min(p_.beta0 / excess, T(300.0))) * linear;
+    }
+    return c;
+}
+
+BSIM3OperatingPoint BSIM3Core::evaluate(const BSIM3Voltages& v) const {
+    const auto vgs = BSIM3Value::variable(v.vgs, 0), vds = BSIM3Value::variable(v.vds, 1),
+               vbs = BSIM3Value::variable(v.vbs, 2);
+    // Below VDS = 0 the drain is the source of the channel
+    const bool reverse = v.vds < 0.0;
+    const auto c = reverse ? channel<BSIM3Value>(vgs - vds, -vds, vbs - vds) : channel(vgs, vds, vbs);
+    BSIM3OperatingPoint op;
+    op.ids = (reverse ? -p_.m : p_.m) * c.ids;
+    (reverse ? op.source_substrate : op.drain_substrate) = p_.m * c.substrate;
+    op.vth = c.vth.value;
+    op.vdsat = c.vdsat.value;
     return op;
 }
 
-} // namespace kirimaspice::devices
+// B.2.3, for the channel of one device with VDS >= 0
+template <typename T>
+std::array<T, 4> BSIM3Core::channel_charges(const T& vgs, const T& vds, const T& vbs) const {
+    const auto c = channel(vgs, vds, vbs);
+    const Real oxide = cox_ * weff_cv_ * leff_cv_;
+    const T abulk = c.abulk0 * (1.0 + std::pow(p_.clc / leff_cv_, p_.cle));
+    const T body_bias = c.vbseff > 0.0 ? phi_ - c.phis : c.vbseff;
+
+    // The charge of the bulk without an inversion layer, with accumulation below 0
+    const auto bulk_charge = [&](const T& v) -> T { return v <= 0.0 ? v : bsim::depletion_voltage(k1ox_, v); };
+
+    if (p_.capmod == 0) {
+        const T depletion = c.vgs_eff - (vbs > 0.0 ? body_bias : vbs) - p_.vfbcv;
+        const T drive = c.vgs_eff - (p_.vfbcv + phi_ + k1ox_ * c.sqrt_phis);
+        if (depletion <= 0.0 || drive <= 0.0) {
+            const T gate = oxide * bulk_charge(depletion);
+            return {gate, 0.0, 0.0, -gate};
+        }
+        return bsim::inversion_charges<T>(drive, min(vds, drive / abulk), abulk, oxide,
+                                          oxide * k1ox_ * c.sqrt_phis, p_.xpart, 0.0);
+    }
+
+    const T vgsteff = bsim::smooth_positive<T>(c.vgs_eff - c.vth - p_.voffcv, p_.noff * c.n * vt_);
+    const T vgb = c.vgs_eff - body_bias;
+    if (p_.capmod == 1) {
+        const T field_charge = oxide * bulk_charge(vgb - flat_band_ - vgsteff);
+        return bsim::inversion_charges<T>(vgsteff, min(vds, vgsteff / abulk), abulk, oxide, field_charge, p_.xpart);
+    }
+
+    T accumulation_oxide = oxide, inversion_oxide = oxide, drive = vgsteff;
+    if (p_.capmod == 3) {
+        // The charge layers under the oxide (4.4), in series with it
+        const T field = p_.acde * std::pow(p_.nch / 2e16, -0.25) * (vgb - flat_band_) / (1e8 * p_.tox);
+        const T centroid = bsim::accumulation_centroid<T>(debye_, p_.tox, field);
+        accumulation_oxide = oxide / (1.0 + cox_ * centroid / kEpsSi);
+        const T surface = max((vgsteff + max(4.0 * (c.vth - flat_band_ - phi_), T(0.0))) / (2e8 * p_.tox), T(1e-20));
+        const T layer = 1.9e-9 / (1.0 + exp(0.7 * log(surface)));
+        inversion_oxide = oxide / (1.0 + cox_ * layer / kEpsSi);
+        drive = bsim::centroid_drive(vgsteff, k1ox_, sqrt_phi_, p_.moin, vt_);
+    }
+    const T vfbeff = bsim::effective_flat_band(flat_band_, vgb);
+    const T field_charge = accumulation_oxide *
+                           (vfbeff - flat_band_ + bsim::depletion_voltage<T>(k1ox_, vgb - vfbeff - vgsteff));
+    const T vd = bsim::effective_drain_voltage<T>(drive / abulk, vds, 0.02);
+    return bsim::inversion_charges<T>(drive, vd, abulk, inversion_oxide, field_charge, p_.xpart);
+}
+
+// B.2.2, for the width of one device
+template <typename T>
+T BSIM3Core::overlap_charge(Real constant, Real lightly_doped, const T& v) const {
+    const T linear = (constant + p_.cf) * weff_cv_ * v;
+    if (p_.capmod == 0 || lightly_doped == 0.0) return linear;
+    T depleted = min(v, T(0.0));
+    if (p_.capmod != 1) {
+        constexpr Real delta = 0.02;
+        const T u = v + delta;
+        const T root = sqrt(u * u + 4.0 * delta);
+        // (u - root) / 2 without cancellation
+        depleted = u > 0.0 ? -2.0 * delta / (u + root) : 0.5 * (u - root);
+    }
+    const T root = sqrt(1.0 - 4.0 * depleted / p_.ckappa);
+    return linear + lightly_doped * weff_cv_ * (v - depleted + 2.0 * depleted / (1.0 + root));
+}
+
+std::array<BSIM3Value, 4> BSIM3Core::gate_charges(const BSIM3Voltages& v) const {
+    const auto vgs = BSIM3Value::variable(v.vgs, 0), vds = BSIM3Value::variable(v.vds, 1),
+               vbs = BSIM3Value::variable(v.vbs, 2);
+    std::array<BSIM3Value, 4> q;
+    if (v.vds < 0.0) {
+        q = channel_charges<BSIM3Value>(vgs - vds, -vds, vbs - vds);
+        std::swap(q[kBsim3Drain], q[kBsim3Source]);
+    } else {
+        q = channel_charges(vgs, vds, vbs);
+    }
+    const auto add = [&](BSIM3Terminal other, const BSIM3Value& charge) {
+        q[kBsim3Gate] += charge;
+        q[other] -= charge;
+    };
+    add(kBsim3Source, overlap_charge(p_.cgso, p_.cgsl, vgs));
+    add(kBsim3Drain, overlap_charge<BSIM3Value>(p_.cgdo, p_.cgdl, vgs - vds));
+    add(kBsim3Bulk, p_.cgbo * leff_cv_ * (vgs - vbs));
+    for (auto& charge : q) charge *= p_.m;
+    return q;
+}
+
+std::array<BSIM3Value, 4> BSIM3Core::charges(const BSIM3Voltages& v) const {
+    auto q = gate_charges(v);
+    for (const bool source : {false, true}) {
+        const auto [charge, capacitance] = junction_charge(source, source ? v.vbs : v.vbs - v.vds);
+        BSIM3Value junction(charge);
+        junction.slope = {0.0, source ? 0.0 : -capacitance, capacitance};
+        q[kBsim3Bulk] += junction;
+        q[source ? kBsim3Source : kBsim3Drain] -= junction;
+    }
+    return q;
+}
+
+std::pair<Real, Real> BSIM3Core::junction_current(bool source, Real v) const {
+    const Real is = junction_is_[source];
+    if (!(is > 0.0)) return {0.0, 0.0};
+    // Above the voltage of IJTH the current goes on along its tangent, and
+    // without IJTH above exp(80), beyond any current of a junction
+    const Real limit = junction_nvt_ * (p_.ijth > 0.0 ? std::log1p(p_.ijth / is) : 80.0);
+    const Real slope = is / junction_nvt_ * std::exp(min(v, limit) / junction_nvt_);
+    return {p_.m * (is * std::expm1(min(v, limit) / junction_nvt_) + slope * max(v - limit, 0.0)), p_.m * slope};
+}
+
+BSIM3Value BSIM3Core::junction(bool source, const BSIM3Voltages& v) const {
+    const auto [current, conductance] = junction_current(source, source ? v.vbs : v.vbs - v.vds);
+    BSIM3Value result(current);
+    result.slope = {0.0, source ? 0.0 : -conductance, conductance};
+    return result;
+}
+
+std::pair<Real, Real> BSIM3Core::junction_charge(bool source, Real v) const {
+    const Real rise = temperature_ - p_.tnom;
+    Real charge = 0.0, capacitance = 0.0;
+    const auto add = [&](Real size, Real density, Real potential, Real grading, Real tc, Real tp) {
+        const Real c0 = size * density * max(1.0 + tc * rise, 0.0);
+        if (!(c0 > 0.0)) return;
+        const auto part = core::depletion(v, c0, max(potential - tp * rise, 0.01), grading, 0.0);
+        charge += p_.m * part.q;
+        capacitance += p_.m * part.c;
+    };
+    const Real perimeter = source ? p_.ps : p_.pd;
+    const Real gate_edge = min(perimeter, weff_);
+    add(source ? p_.as : p_.ad, p_.cj, p_.pb, p_.mj, p_.tcj, p_.tpb);
+    add(perimeter - gate_edge, p_.cjsw, p_.pbsw, p_.mjsw, p_.tcjsw, p_.tpbsw);
+    add(gate_edge, p_.cjswg, p_.pbswg, p_.mjswg, p_.tcjswg, p_.tpbswg);
+    return {charge, capacitance};
+}
+
+// 8.1.2, the flicker noise of the BSIM3 model of one device at 1 Hz. The
+// overdrive and the drain voltage are the effective ones, and the two regions
+// are always combined, as ngspice-47 does; the manual changes over at
+// VGS = VTH + 0.1 V.
+Real BSIM3Core::flicker_noise(const Channel<Real>& c, Real vds) const {
+    const Real length = leff_ - 2.0 * p_.lintnoi;
+    if (!(length > 0.0)) return 0.0;
+    return bsim::unified_flicker_noise(
+        {c.ids, c.vgsteff, max(vds - c.vdseff, 0.0), c.vdseff, c.abulk,
+         c.abulk * bsim::positive_above_tenth<Real>(p_.keta * c.vbseff), c.ueff, c.esat_length / leff_,
+         c.weff, leff_, length, cox_, litl_, vt_},
+        {p_.noia, p_.noib, p_.noic, p_.em, 2e14, vt_, 1e8, kCharge});
+}
+
+BSIM3NoiseOperatingPoint BSIM3Core::noise(const BSIM3Voltages& v) const {
+    const bool reverse = v.vds < 0.0;
+    const Real vgs = reverse ? v.vgs - v.vds : v.vgs, vds = std::abs(v.vds), vbs = reverse ? v.vbs - v.vds : v.vbs;
+    const auto c = channel<Real>(vgs, vds, vbs);
+    const auto op = evaluate({vgs, vds, vbs});
+    const auto& [gm, gds, gmb] = op.ids.slope;
+
+    // 8.2 and 8.3
+    BSIM3NoiseOperatingPoint result;
+    const Real transconductance = std::abs(gm + gds + gmb);
+    if (p_.noimod == 2 || p_.noimod == 4) {
+        const auto q = channel_charges<Real>(vgs, vds, vbs);
+        const Real mobile = c.ueff * std::abs(q[kBsim3Drain] + q[kBsim3Source]);
+        result.thermal_conductance = p_.m * mobile / (leff_ * leff_ + mobile * c.rds);
+    } else if (p_.noimod >= 5) {
+        const Real saturation = min(vds, c.vdsat) / c.vdsat;
+        result.thermal_conductance = 2.0 / 3.0 * transconductance * (1.5 - 0.5 * saturation);
+    } else {
+        result.thermal_conductance = 2.0 / 3.0 * transconductance;
+    }
+    // 8.1
+    if (p_.noimod == 2 || p_.noimod == 3 || p_.noimod == 6) {
+        result.flicker_power = p_.m * flicker_noise(c, vds);
+    } else if (p_.kf > 0.0 && c.ids > 0.0) {
+        result.flicker_power = p_.m * p_.kf * std::pow(c.ids, p_.af) / (cox_ * leff_ * leff_);
+    }
+    return result;
+}
+
+}  // namespace kirimaspice::devices

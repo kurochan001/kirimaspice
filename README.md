@@ -175,7 +175,7 @@ does not run.
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MOSFET | Levels 1 and 3, BSIM3 (simplified), BSIM4 4.8.3 | Levels 1–6 and 9, BSIM3, BSIM4, BSIMSOI, HiSIM2, HiSIM_HV | Most of Spice3's models, the BSIM family, PSP | Not confirmed | Not confirmed | Levels 1–6, with BSIM1 and BSIM2 | Levels 1–3 |
+| MOSFET | Levels 1 and 3, BSIM3v3.3, BSIM4 4.8.3 | Levels 1–6 and 9, BSIM3, BSIM4, BSIMSOI, HiSIM2, HiSIM_HV | Most of Spice3's models, the BSIM family, PSP | Not confirmed | Not confirmed | Levels 1–6, with BSIM1 and BSIM2 | Levels 1–3 |
 | FinFET | Simplified model (`LEVEL=12`) | BSIM-CMG through OSDI | BSIM-CMG | Not confirmed | Not confirmed | No | No |
 | Verilog-A models | No | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
 | Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS | VDMOS | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |

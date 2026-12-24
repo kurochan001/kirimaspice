@@ -367,7 +367,7 @@ r	1591.55	100	10000
 | --- | --- |
 | `.SUBCKT`、`.MODEL`、`.PARAM`、`.LIB` のセクション、`B` 電源 | ngspice と同じように読む |
 | BSIM4 のカード（`LEVEL` 14、54） | 読む。`MOBMOD` は 0 から 6 |
-| BSIM3 のカード（`LEVEL` 8、49） | 簡略版のモデルで読む。電流は当てにしない（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
+| BSIM3 のカード（`LEVEL` 8、49） | `VERSION` にかかわらず BSIM3v3.3 として読む（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
 | BSIM-CMG などの Verilog-A モデル | 使えない |
 | ngspice にない PSPICE、HSPICE、Spectre の文法 | 未確認 |
 | 暗号化された部分 | 読めない |
@@ -494,7 +494,7 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 2. `.NODESET V(out)=2.5` で、答えに近い出発点を与える。
 3. `.OPTIONS ITL1=500` で、反復の上限を上げる。
 4. 別の方法を選ぶ。`DYN_GMIN=1`、`CONTINUATION=1`、`PSEUDO_TRANSIENT=1`（[ユーザーマニュアル](USER_MANUAL.ja.md#動作点を収束させる)）。
-5. 収束するまで回路を小さくする。原因が、保持電流の近くの SCR や TRIAC、簡略版の BSIM3 なら、
+5. 収束するまで回路を小さくする。原因が、保持電流の近くの SCR や TRIAC なら、
    [既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)を参照してください。
 
 ### 過渡解析が `Newton iteration limit` で止まるときはどうすればよいですか？
@@ -532,7 +532,6 @@ transient step 21 from t=1.875e-10 s with dt=1e-15 s: Newton iteration limit (IT
 | 波形の立ち上がりや立ち下がりで違う | ngspice は刻みを自分で選び、kirimaspice は `tstep` で刻む | `tstep` を半分にする |
 | `TR=0` の `PULSE` で始まるステップ | ここでは理想のステップ、ngspice では `TSTEP` かけて変わる | 立ち上がり時間を書く |
 | レベル 3 MOSFET で数 %（`VMAX` があるとそれ以上） | `KAPPA` があると、ngspice-47 は公開された式から外れる。ngspice-47 の `.options badmos3` で公開された式になる | [既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル) |
-| `LEVEL=8` や `49` で約 2 倍 | ここの BSIM3 は簡略版 | BSIM4 か ngspice を使う |
 | 回路がまるで違う | 意味の違う素子（`Y`）、読まないパラメーター | 警告と、[ngspice からの移行](PORTING.ja.md) |
 
 各行のもとになった測定は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) にあります。どれにも当てはまらなければ、

@@ -255,6 +255,15 @@
   the order of their lines instead of their numbers, and an open circuit at
   each port for the bias. Ports with different resistances give a Touchstone
   2.0 file with `[Reference]`; before, the file named that of the first port.
+- BSIM3 (`LEVEL` 8 and 49) is BSIM3v3.3, written from Berkeley's manual. It
+  was a simplified model whose currents were off by a factor of two and that
+  carried none for V<sub>DS</sub> < 0. Drain current, charges, junctions,
+  impact ionization and noise agree with ngspice-47, and so does the period of
+  a ring oscillator, within 2·10<sup>−6</sup>. **Results of every circuit with
+  such a card change.** The element line takes `M`, `AD`, `AS`, `PD`, `PS`,
+  `NRD` and `NRS` too, `.PZ` accepts the device, and `.SENS` has rows for `U0`,
+  `TOX` and `VSAT`. A card with another `VERSION` gives a warning.
+  [BSIM3](docs/REFERENCE_MANUAL.md#bsim3-level8-or-49)
 
 ## v0.0.1 — 2026-12-20
 

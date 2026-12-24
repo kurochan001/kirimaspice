@@ -409,7 +409,7 @@ unknown device type or `LEVEL` is an error.
 | --- | --- |
 | `.SUBCKT`, `.MODEL`, `.PARAM`, `.LIB` sections, `B` sources | Read as ngspice reads them |
 | BSIM4 cards (`LEVEL` 14 or 54) | Read, with `MOBMOD` 0 to 6 |
-| BSIM3 cards (`LEVEL` 8 or 49) | Read by a simplified model: do not trust the currents ([known issues](../KNOWN_ISSUES.md#device-models)) |
+| BSIM3 cards (`LEVEL` 8 or 49) | Read as BSIM3v3.3, whatever their `VERSION` ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | BSIM-CMG and other Verilog-A models | Not available |
 | Syntax of PSPICE, HSPICE or Spectre that ngspice does not share | Not confirmed |
 | Encrypted parts | Not readable |
@@ -564,7 +564,7 @@ When it does not settle, in this order:
 4. Choose another method: `DYN_GMIN=1`, `CONTINUATION=1` or
    `PSEUDO_TRANSIENT=1` ([User Manual](USER_MANUAL.md#help-the-operating-point-converge)).
 5. Cut the circuit down until it converges. If the part that fails is an
-   SCR or a TRIAC near its holding current, or the simplified BSIM3, see
+   SCR or a TRIAC near its holding current, see
    [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
 
 ### What can I do when a transient stops with `Newton iteration limit`?
@@ -606,7 +606,6 @@ The size of the difference points to the cause:
 | Differs on the edges of a waveform | ngspice chooses its steps; kirimaspice takes `tstep` | Halve `tstep` |
 | A step from `PULSE` with `TR=0` | An ideal step here, a ramp of `TSTEP` in ngspice | Give the rise time |
 | A few percent, or more with `VMAX`, in a level-3 MOSFET | ngspice-47 departs from the published equations with `KAPPA`; its `.options badmos3` turns this off | [Known issues](../KNOWN_ISSUES.md#device-models) |
-| A factor of about two with `LEVEL=8` or `49` | The BSIM3 here is simplified | Use BSIM4 or ngspice |
 | A quite different circuit | Elements with another meaning (`Y`), parameters not read | The warnings, [Moving from ngspice](PORTING.md) |
 
 [KNOWN_ISSUES](../KNOWN_ISSUES.md) gives the measurement behind each line.

@@ -39,7 +39,7 @@
 | <a id="behavioural-source"></a>ビヘイビア電源 | 電圧か電流が、ノード電圧、素子の電流（`I(<名前>)`）、パラメーター、`.FUNC` の関数、`TIME`（過渡解析の時刻）の式で決まる `B` 素子 |
 | <a id="branch-current"></a>枝電流 | 電圧源、`E`、`H`、電圧の形の `B` 電源の電流で、それ自身を未知数として解く。`+` 端子から電源の中を通る向きを正とするので、電流を供給している電源の電流は負になる |
 | レベル 1 の MOSFET | SPICE の 2 乗則の MOSFET のモデル（Shichman–Hodges）。パラメーターは `KP`、`W`、`L`、`VTO`、`GAMMA`（基板効果）、`PHI`、`LAMBDA`（チャネル長変調）、`TOX` と `U0`（カードに `KP` がないとき `KP` を決める）とノイズのパラメーターで、既定値は ngspice-47 と同じ |
-| BSIM3、BSIM4 | Berkeley の短チャネル MOSFET のモデル。BSIM4 のコードは BSIM4 4.8.3 に基づき、その ECL-2.0 の表示を残している（[THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.ja.md)） |
+| BSIM3、BSIM4 | Berkeley の短チャネル MOSFET のモデル。BSIM3 は BSIM3v3.3 のマニュアルから書いたもので、BSIM4 のコードは BSIM4 4.8.3 に基づき、その ECL-2.0 の表示を残している（[THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.ja.md)） |
 | <a id="threshold"></a>しきい値電圧 | MOSFET が十分に導通し始めるゲート電圧。カードの `VTO` か `VTH0` で決まり、基板効果、ドレイン電圧、寸法、温度で変わる |
 | <a id="subthreshold-swing"></a>サブスレッショルドの傾き | しきい値より下で、MOSFET の電流が 10 倍変わるのに必要なゲート電圧（mV）。27 °C では 60 mV 以上。レベル 1 にはこの電流がない（[図](DEVICE_MODELS.ja.md#mosfetどのレベルを使うか)） |
 | <a id="velocity-saturation"></a>速度飽和 | 短いチャネルで、電界を強めてもキャリアがそれ以上速くならないこと。電流は二乗則より早く、低い値で飽和する。レベル 3 では `VMAX`、BSIM4 では `VSAT` |

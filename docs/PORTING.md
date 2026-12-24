@@ -70,7 +70,7 @@ programs and means another device.
 | --- | --- | --- |
 | 1, 3 | MOS1, MOS3 | The same models, with the limits of [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) |
 | 2, 4, 5, 6, 9 | MOS2, BSIM1, BSIM2, MOS6, MOS9 | Error |
-| 8, 49 | BSIM3 | A simplified BSIM3 |
+| 8, 49 | BSIM3 | BSIM3v3.3 for every `VERSION` |
 | 14, 54 | BSIM4 | BSIM4 4.8.3 |
 | **10** | **BSIMSOI 4** | **SiC MOSFET** |
 | 55 to 58, 60, 68, 73 | SOI models, HiSIM2, HiSIM_HV | Error |

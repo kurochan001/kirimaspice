@@ -61,7 +61,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | --- | --- | --- |
 | 1、3 | MOS1、MOS3 | 同じモデル。制限は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル) にある |
 | 2、4、5、6、9 | MOS2、BSIM1、BSIM2、MOS6、MOS9 | エラー |
-| 8、49 | BSIM3 | 簡略版の BSIM3 |
+| 8、49 | BSIM3 | どの `VERSION` でも BSIM3v3.3 |
 | 14、54 | BSIM4 | BSIM4 4.8.3 |
 | **10** | **BSIMSOI 4** | **SiC MOSFET** |
 | 55〜58、60、68、73 | SOI のモデル、HiSIM2、HiSIM_HV | エラー |

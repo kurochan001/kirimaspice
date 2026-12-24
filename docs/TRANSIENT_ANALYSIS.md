@@ -749,7 +749,7 @@ The model details below identify the quantities integrated and the limitations.
 | BJT | Junction charges use the selected method. With TR-BDF2 the excess-phase calculation takes one backward Euler step over each stage interval. |
 | JFET | Gate junction capacitances through `device_utils::CapacitorHistory`, by the chosen method |
 | Level-1 and level-3 MOSFETs | Overlaps set by `CGSO`, `CGDO` and `CGBO` use the shared integration rule through `GateOverlapHistory`. At each Newton iteration both stamp the bulk–drain and bulk–source diode currents. The selected method integrates the depletion charge of each junction. Meyer's gate capacitances from `TOX` (level 1 without `TOX` has none) go through `MeyerGateHistory`: over a step, the charge of each branch grows by the mean of the capacitances at both ends times the change of its voltage, and the selected method integrates that charge. |
-| BSIM3 | Shared capacitor helper for every method |
+| BSIM3 | The selected method integrates the charge of each terminal, of the channel for `CAPMOD` 0 to 3, the overlaps, the fringes and the junctions |
 | BSIM4 | `CAPMOD=0/1/2` compute intrinsic terminal charges for their respective models. The selected method integrates these charges. Overlap, fringe and junction capacitances use the shared capacitor helper. |
 | SiC, GaN, FinFET | Capacitances through `device_utils::CapacitorHistory`, by the chosen method |
 | MESFET | `CDS` as above. The change of Statz's gate charge over a step goes to the gate–source and gate–drain branches, to each the part along its own voltage, and the selected method integrates both |

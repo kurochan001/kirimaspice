@@ -12,6 +12,7 @@
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/devices/jfet.hpp"
 #include "kirimaspice/devices/mesfet.hpp"
+#include "kirimaspice/devices/mosfet_bsim3.hpp"
 #include "kirimaspice/devices/mosfet_bsim4.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"
 #include "kirimaspice/devices/mosfet_level3.hpp"
@@ -462,6 +463,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         case DeviceType::MOSFET_N: case DeviceType::MOSFET_P:
         case DeviceType::MOSFET_LEVEL3_N: case DeviceType::MOSFET_LEVEL3_P:
         case DeviceType::BSIM4_ACCESS_RESISTANCE:
+        case DeviceType::MOSFET_BSIM3_N: case DeviceType::MOSFET_BSIM3_P:
         case DeviceType::MOSFET_BSIM4_N: case DeviceType::MOSFET_BSIM4_P:
         case DeviceType::BJT_NPN: case DeviceType::BJT_PNP:
         case DeviceType::JFET_N: case DeviceType::JFET_P:
@@ -502,6 +504,10 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             static_cast<const devices::MOSFET_Level3_P&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
         } else if (device->type() == DeviceType::BSIM4_ACCESS_RESISTANCE) {
             device->stamp_dc_nonlinear(system, bias);
+        } else if (device->type() == DeviceType::MOSFET_BSIM3_N) {
+            static_cast<const devices::MOSFET_BSIM3_N&>(*device).stamp_small_signal(system.G, bias, add_charge);
+        } else if (device->type() == DeviceType::MOSFET_BSIM3_P) {
+            static_cast<const devices::MOSFET_BSIM3_P&>(*device).stamp_small_signal(system.G, bias, add_charge);
         } else if (device->type() == DeviceType::MOSFET_BSIM4_N) {
             static_cast<const devices::MOSFET_BSIM4_N&>(*device).stamp_small_signal(system.G, bias, add_charge);
         } else if (device->type() == DeviceType::MOSFET_BSIM4_P) {

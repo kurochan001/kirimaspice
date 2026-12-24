@@ -40,7 +40,7 @@ missing in a model, see [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
 | A MOSFET, to learn or to check by hand | `M`, `LEVEL=1` | `VTO`, `KP`, `LAMBDA` |
 | An older MOSFET card with `LEVEL=3` | `M`, `LEVEL=3` | the card as it is |
 | A MOSFET below about 1 µm, or any card made for BSIM4 | `M`, `LEVEL=54` | the card as it is |
-| A card made for BSIM3 | `M`, `LEVEL=49` | read [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) first: this BSIM3 is simplified, and its currents are not those of BSIM3v3 |
+| A card made for BSIM3 | `M`, `LEVEL=49` | the equations are those of version 3.3 ([what is missing](../KNOWN_ISSUES.md#device-models)) |
 | A junction FET | `J`, `.MODEL ... NJF` or `PJF` | `VTO`, `BETA`, `LAMBDA` |
 | A GaAs MESFET | `Z`, `.MODEL ... NMF` or `PMF` | `VTO`, `BETA`, `ALPHA`, `B` |
 | A power MOSFET, an IGBT, a SiC MOSFET, a GaN HEMT | `M`, `LEVEL=20`, `21`, `10`, `11` | the parameters by name; each is kirimaspice's own simplified model |
@@ -360,7 +360,7 @@ sweeps. They say nothing about other parameters.
 | A transient stops with `no capacitance holds V(x)` | A node between level 1 or level 3 MOSFETs has none | Add the load, or `.OPTIONS CSHUNT` ([FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit)) |
 | An SCR circuit without an operating point | The supply cannot give the holding current `IH` | Lower the series resistance or `IH` ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)) |
 | A warning names a parameter as not used | The model does not have it; the run goes on without it | Compare the list in the [Reference Manual](REFERENCE_MANUAL.md#models) |
-| A current that differs from ngspice | A `LEVEL` that means another device, level 3, BSIM3 | [Side by side](PORTING.md#side-by-side) |
+| A current that differs from ngspice | A `LEVEL` that means another device, level 3 | [Side by side](PORTING.md#side-by-side) |
 
 ## Where the equations are
 

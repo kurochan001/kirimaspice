@@ -1128,3 +1128,20 @@ TEST(PoleZeroSolver, Level1BulkChargeSetsLoadedPole) {
     EXPECT_NEAR(r.poles[0].value.real() / -5.9161330082e9, 1.0, 1e-6);
     EXPECT_EQ(r.poles[0].value.imag(), 0.0);
 }
+
+// ngspice-47 (run 2026-12-24). A common-source stage of BSIM3: the charges
+// of the channel, the overlaps and the junctions of two devices in parallel.
+TEST(PoleZeroSolver, Bsim3StageHasTheRootsOfNgspice) {
+    const auto r = pole_zero(
+        "Vin in 0 0.6\nVD v 0 1.8\nRD v d 20k\nRG in g 10k\nCL d 0 20f\nVB b 0 -0.3\n"
+        "M1 d g 0 b n W=2u L=0.25u M=2 AD=1p AS=1p PD=5u PS=5u\n"
+        ".model n nmos level=8 tox=4e-9 vth0=0.4 k1=0.5 k2=0.01 nch=2.3e17 cgso=2e-10 cgdo=2e-10 "
+        "cj=1e-3 cjsw=3e-10\n.options reltol=1e-9 abstol=1e-13 vntol=1e-11\n.pz d 0 Vin pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    EXPECT_NEAR(r.dc_gain, -2.546362113, 2e-6);
+    ASSERT_EQ(r.poles.size(), 2u);
+    ASSERT_EQ(r.zeros.size(), 1u);
+    EXPECT_NEAR(r.poles[0].value.real() / -2.024893698e10, 1.0, 1e-6);
+    EXPECT_NEAR(r.poles[1].value.real() / -2.017297839e9, 1.0, 1e-6);
+    EXPECT_NEAR(r.zeros[0].value.real() / 6.9955220276e10, 1.0, 1e-6);
+}

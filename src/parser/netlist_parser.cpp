@@ -5989,6 +5989,20 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         }
     };
 
+    // Set the parameters of the element line through set(name, value), which
+    // says whether the model has the name; any other token is not used, and is
+    // named in a warning, as on a level-1 line
+    auto set_instance_parameters = [&](const auto& set) {
+        for (size_t i = param_start_idx; i < tokens.size(); ++i) {
+            const size_t eq_pos = tokens[i].find('=');
+            std::string key = tokens[i].substr(0, eq_pos);
+            std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+            if (eq_pos == std::string::npos || !set(key, instance_params.at(key))) {
+                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            }
+        }
+    };
+
     if (mosfet_type == "LEVEL3_N" || mosfet_type == "LEVEL3_P") {
         warn_unread_tokens({"w", "l", "m", "nrd", "nrs", "ad", "as", "pd", "ps"});
         // MOSFET Level 3 model: create MOSFETLevel3Params from model parameters
@@ -6089,178 +6103,27 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
                          dev_name, drain, gate, source, bulk, level3_params.w, level3_params.l, level3_params.vto);
         }
     } else if (mosfet_type == "BSIM3_N" || mosfet_type == "BSIM3_P") {
-        warn_unread_tokens({"w", "l"});
-        // BSIM3 model: create BSIM3Params from model parameters
-        const ModelDefinition* found_model = state.config->find_model(type_or_model);
-        const ModelDefinition& model = *found_model;
-
-        devices::BSIM3Params bsim3_params;
-
-        // Copy all model parameters to BSIM3Params (100+ parameters)
-        for (const auto& [key, value] : model.params) {
-            // Process parameters
-            if (key == "tox") bsim3_params.tox = value;
-            else if (key == "toxm") bsim3_params.toxm = value;
-            else if (key == "cdsc") bsim3_params.cdsc = value;
-            else if (key == "cdscb") bsim3_params.cdscb = value;
-            else if (key == "cdscd") bsim3_params.cdscd = value;
-            else if (key == "cit") bsim3_params.cit = value;
-            else if (key == "nfactor") bsim3_params.nfactor = value;
-            else if (key == "xj") bsim3_params.xj = value;
-            else if (key == "vsat") bsim3_params.vsat = value;
-            else if (key == "at") bsim3_params.at = value;
-            else if (key == "a0") bsim3_params.a0 = value;
-            else if (key == "ags") bsim3_params.ags = value;
-            else if (key == "a1") bsim3_params.a1 = value;
-            else if (key == "a2") bsim3_params.a2 = value;
-            else if (key == "keta") bsim3_params.keta = value;
-            else if (key == "nsub") bsim3_params.nsub = value;
-            else if (key == "nch") bsim3_params.nch = value;
-            else if (key == "ngate") bsim3_params.ngate = value;
-            else if (key == "gamma1") bsim3_params.gamma1 = value;
-            else if (key == "gamma2") bsim3_params.gamma2 = value;
-            else if (key == "vbx") bsim3_params.vbx = value;
-            else if (key == "vbm") bsim3_params.vbm = value;
-            // Threshold voltage parameters
-            else if (key == "vth0" || key == "vto") bsim3_params.vth0 = value;
-            else if (key == "k1") bsim3_params.k1 = value;
-            else if (key == "k2") bsim3_params.k2 = value;
-            else if (key == "k3") bsim3_params.k3 = value;
-            else if (key == "k3b") bsim3_params.k3b = value;
-            else if (key == "w0") bsim3_params.w0 = value;
-            else if (key == "nlx") bsim3_params.nlx = value;
-            else if (key == "dvt0") bsim3_params.dvt0 = value;
-            else if (key == "dvt1") bsim3_params.dvt1 = value;
-            else if (key == "dvt2") bsim3_params.dvt2 = value;
-            else if (key == "dvt0w") bsim3_params.dvt0w = value;
-            else if (key == "dvt1w") bsim3_params.dvt1w = value;
-            else if (key == "dvt2w") bsim3_params.dvt2w = value;
-            else if (key == "drout") bsim3_params.drout = value;
-            else if (key == "dsub") bsim3_params.dsub = value;
-            // Mobility parameters
-            else if (key == "u0") bsim3_params.u0 = value;
-            else if (key == "ua") bsim3_params.ua = value;
-            else if (key == "ub") bsim3_params.ub = value;
-            else if (key == "uc") bsim3_params.uc = value;
-            else if (key == "voff") bsim3_params.voff = value;
-            else if (key == "delta") bsim3_params.delta = value;
-            else if (key == "rdsw") bsim3_params.rdsw = value;
-            else if (key == "prwg") bsim3_params.prwg = value;
-            else if (key == "prwb") bsim3_params.prwb = value;
-            else if (key == "prt") bsim3_params.prt = value;
-            else if (key == "eta0") bsim3_params.eta0 = value;
-            else if (key == "etab") bsim3_params.etab = value;
-            // Channel length modulation
-            else if (key == "pclm") bsim3_params.pclm = value;
-            else if (key == "pdiblc1") bsim3_params.pdiblc1 = value;
-            else if (key == "pdiblc2") bsim3_params.pdiblc2 = value;
-            else if (key == "pdiblcb") bsim3_params.pdiblcb = value;
-            else if (key == "pscbe1") bsim3_params.pscbe1 = value;
-            else if (key == "pscbe2") bsim3_params.pscbe2 = value;
-            else if (key == "pvag") bsim3_params.pvag = value;
-            else if (key == "wr") bsim3_params.wr = value;
-            else if (key == "dwg") bsim3_params.dwg = value;
-            else if (key == "dwb") bsim3_params.dwb = value;
-            else if (key == "b0") bsim3_params.b0 = value;
-            else if (key == "b1") bsim3_params.b1 = value;
-            // Impact ionization
-            else if (key == "alpha0") bsim3_params.alpha0 = value;
-            else if (key == "alpha1") bsim3_params.alpha1 = value;
-            else if (key == "beta0") bsim3_params.beta0 = value;
-            // Gate overlap capacitance
-            else if (key == "cgso") bsim3_params.cgso = value;
-            else if (key == "cgdo") bsim3_params.cgdo = value;
-            else if (key == "cgbo") bsim3_params.cgbo = value;
-            else if (key == "xpart") bsim3_params.xpart = value;
-            // Intrinsic capacitance
-            else if (key == "cf") bsim3_params.cf = value;
-            else if (key == "clc") bsim3_params.clc = value;
-            else if (key == "cle") bsim3_params.cle = value;
-            else if (key == "dwc") bsim3_params.dwc = value;
-            else if (key == "dlc") bsim3_params.dlc = value;
-            else if (key == "vfbcv") bsim3_params.vfbcv = value;
-            else if (key == "acde") bsim3_params.acde = value;
-            else if (key == "moin") bsim3_params.moin = value;
-            else if (key == "noff") bsim3_params.noff = value;
-            else if (key == "voffcv") bsim3_params.voffcv = value;
-            // Junction diode
-            else if (key == "cj") bsim3_params.cj = value;
-            else if (key == "mj") bsim3_params.mj = value;
-            else if (key == "pb") bsim3_params.pb = value;
-            else if (key == "cjsw") bsim3_params.cjsw = value;
-            else if (key == "mjsw") bsim3_params.mjsw = value;
-            else if (key == "pbsw") bsim3_params.pbsw = value;
-            else if (key == "cjswg") bsim3_params.cjswg = value;
-            else if (key == "mjswg") bsim3_params.mjswg = value;
-            else if (key == "pbswg") bsim3_params.pbswg = value;
-            else if (key == "js") bsim3_params.js = value;
-            else if (key == "jsw") bsim3_params.jsw = value;
-            else if (key == "ijth") bsim3_params.ijth = value;
-            else if (key == "xti") bsim3_params.xti = value;
-            // Temperature parameters
-            else if (key == "tnom") bsim3_params.tnom = core::celsius_to_kelvin(value);
-            else if (key == "ute") bsim3_params.ute = value;
-            else if (key == "kt1") bsim3_params.kt1 = value;
-            else if (key == "kt1l") bsim3_params.kt1l = value;
-            else if (key == "kt2") bsim3_params.kt2 = value;
-            else if (key == "ua1") bsim3_params.ua1 = value;
-            else if (key == "ub1") bsim3_params.ub1 = value;
-            else if (key == "uc1") bsim3_params.uc1 = value;
-            // Noise parameters
-            else if (key == "kf") bsim3_params.kf = value;
-            else if (key == "af") bsim3_params.af = value;
-            else if (key == "ef") bsim3_params.ef = value;
-            else if (key == "noia") bsim3_params.noia = value;
-            else if (key == "noib") bsim3_params.noib = value;
-            else if (key == "noic") bsim3_params.noic = value;
-            else if (key == "em") bsim3_params.em = value;
-            // Geometry scaling
-            else if (key == "lint") bsim3_params.lint = value;
-            else if (key == "ll") bsim3_params.ll = value;
-            else if (key == "llc") bsim3_params.llc = value;
-            else if (key == "lln") bsim3_params.lln = value;
-            else if (key == "lw") bsim3_params.lw = value;
-            else if (key == "lwc") bsim3_params.lwc = value;
-            else if (key == "lwn") bsim3_params.lwn = value;
-            else if (key == "lwl") bsim3_params.lwl = value;
-            else if (key == "lwlc") bsim3_params.lwlc = value;
-            else if (key == "wint") bsim3_params.wint = value;
-            else if (key == "wl") bsim3_params.wl = value;
-            else if (key == "wlc") bsim3_params.wlc = value;
-            else if (key == "wln") bsim3_params.wln = value;
-            else if (key == "ww") bsim3_params.ww = value;
-            else if (key == "wwc") bsim3_params.wwc = value;
-            else if (key == "wwn") bsim3_params.wwn = value;
-            else if (key == "wwl") bsim3_params.wwl = value;
-            else if (key == "wwlc") bsim3_params.wwlc = value;
-            // Instance parameters (will be overridden by M-line parameters)
-            else if (key == "w") bsim3_params.w = value;
-            else if (key == "l") bsim3_params.l = value;
-            else if (key == "as") bsim3_params.as = value;
-            else if (key == "ad") bsim3_params.ad = value;
-            else if (key == "ps") bsim3_params.ps = value;
-            else if (key == "pd") bsim3_params.pd = value;
-            else if (key == "nrd") bsim3_params.nrd = static_cast<int>(value);
-            else if (key == "nrs") bsim3_params.nrs = static_cast<int>(value);
-            // Level parameter (already processed)
-            else if (key == "level") {
-                // Already handled, skip
-            }
-            // Warn about unrecognized parameters
-            else {
-                spdlog::warn("Unrecognized BSIM3 parameter '{}' in model {}", key, type_or_model);
-            }
+        const bool p_channel = mosfet_type == "BSIM3_P";
+        std::vector<std::string> unused;
+        const ModelDefinition& model = *state.config->find_model(type_or_model);
+        auto params = devices::bsim3_params_from_card(model.params, p_channel, &unused);
+        warn_unused_card_names(state, "BSIM3 model " + type_or_model, unused);
+        // VERSION is text: 3.3, 3.30 and 3.3.0 are the version followed
+        if (!model.version.empty() && !model.version.starts_with("3.3") &&
+            state.warned_card_names.insert("BSIM3 version " + type_or_model).second) {
+            spdlog::warn("BSIM3 model {} targets version {}; the equations are those of 3.3.0. Results may differ.",
+                         type_or_model, model.version);
         }
-
-        // Override with instance parameters (W, L from tokens)
-        bsim3_params.w = w;
-        bsim3_params.l = l;
-
-        // BSIM3: use bulk node determined earlier (4-terminal or 3-terminal)
-        if (mosfet_type == "BSIM3_N") {
-            state.circuit->add_mosfet_bsim3_n(dev_name, drain, gate, source, bulk, bsim3_params);
+        params.w = w;
+        params.l = l;
+        // W, L, M, AS, AD, PS, PD, NRD and NRS of the element line
+        set_instance_parameters([&](const std::string& key, Real value) {
+            return devices::set_bsim3_instance_parameter(params, key, value);
+        });
+        if (p_channel) {
+            state.circuit->add_mosfet_bsim3_p(dev_name, drain, gate, source, bulk, params);
         } else {
-            state.circuit->add_mosfet_bsim3_p(dev_name, drain, gate, source, bulk, bsim3_params);
+            state.circuit->add_mosfet_bsim3_n(dev_name, drain, gate, source, bulk, params);
         }
     } else if (mosfet_type == "BSIM4_N" || mosfet_type == "BSIM4_P") {
         // BSIM4 model: create BSIM4Params from model parameters
@@ -6279,17 +6142,10 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         bsim4_params.mult_q = mult_q;
         bsim4_params.mult_fn = mult_fn;
         // W, L, NF, M, AS, AD, PS, PD, NRD, NRS and the MULT_ multipliers of
-        // the element line (set_bsim4_instance_parameter); any other token is
-        // not used, and is named in a warning, as on a level-1 line
-        for (size_t i = param_start_idx; i < tokens.size(); ++i) {
-            const size_t eq_pos = tokens[i].find('=');
-            std::string key = tokens[i].substr(0, eq_pos);
-            std::transform(key.begin(), key.end(), key.begin(), ::tolower);
-            if (eq_pos == std::string::npos ||
-                !devices::set_bsim4_instance_parameter(bsim4_params, key, instance_params.at(key))) {
-                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
-            }
-        }
+        // the element line
+        set_instance_parameters([&](const std::string& key, Real value) {
+            return devices::set_bsim4_instance_parameter(bsim4_params, key, value);
+        });
 
         bsim4_params.compute_derived_params(bsim4_params.tnom);
 

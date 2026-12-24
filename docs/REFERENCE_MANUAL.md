@@ -579,7 +579,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 | --- | --- | --- | --- |
 | 1 (default) | level 1 (square law) | warning, once per card | `KP`, `W`, `L`, `VTH`, `KF`, `AF`, `M`, `AD`, `AS`, `PD`, `PS`, `NRD`, `NRS`. Other names draw a warning. |
 | 3 | SPICE level 3 | warning | `W`, `L` (default 100 µm), `M` (default 1), `AD`, `AS`, `PD`, `PS` (default 0), `NRD`, `NRS` (default 1). Others named in a warning. Omitted `RD` and `RS` use `RSH` times the corresponding diffusion square count. |
-| 8, 49 | BSIM3, simplified ([known issues](../KNOWN_ISSUES.md#device-models)) | warning | `W`, `L` (5 µm); others named in a warning |
+| 8, 49 | BSIM3v3.3 ([known issues](../KNOWN_ISSUES.md#device-models); a model card with another `VERSION` gives a warning) | warning, once per card | `W`, `L` (5 µm), `M`, `AS`, `AD`, `PS`, `PD` (0), `NRD`, `NRS` (1); others named in a warning |
 | 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
 | 10 | SiC MOSFET | warning | all, by name |
 | 11 | GaN HEMT (`VTO` with the device's sign, as for the other levels: −2 V for N and +2 V for P by default; `KT1`, `KT2` move the threshold of the N-like voltages; above `VBD` the drain adds 1 mS × (V<sub>DS</sub> − `VBD`), with the channel on or off) | warning | all, by name |
@@ -590,7 +590,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 Any other `LEVEL` is an error at the `.MODEL` line, as in ngspice-47,
 and so are `LEVEL=9`, ngspice's MOS9, and `LEVEL=4`, its BSIM1, which
 this program does not have.
-At levels 8/49 and 12, other names on the element line, `AD`, `AS`,
+At level 12, other names on the element line, `AD`, `AS`,
 `PD`, `PS`, `NRD`, `NRS` and `M` among them, are named in a warning and
 not used.
 
@@ -646,7 +646,7 @@ device in a small circuit and reading its class.
 | `Z` | the gate charge of `CGS`, `CGD` and `PB`, a constant `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `CGS`, `CGD`, `CDS` | yes |
 | `M` level 1 | gate (Meyer, with `TOX`), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L` | yes |
 | `M` level 3 | gate (Meyer), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `UO`, `W`, `L`, `GAMMA`, `THETA` | yes |
-| `M` BSIM3 (simplified) | gate capacitances, bulk junctions | channel thermal, flicker | yes | `VTH0`, `W`, `L` | no |
+| `M` BSIM3 | terminal charges, overlaps, fringes, junctions | channel thermal, flicker | yes | `VTH0`, `U0`, `TOX`, `VSAT`, `W`, `L` | yes |
 | `M` BSIM4 | terminal charges, overlaps, fringes, junctions | channel thermal, flicker, induced gate, shot of the gate tunnelling | yes | — | yes |
 | `M` SiC MOSFET | gate overlaps `CGSO`, `CGDO` | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L`, `THETA`, `RDRIFT` | no |
 | `M` GaN HEMT | constant `CGS`, `CGD`, `CDS` | channel thermal, flicker | yes | `vth`, `beta`, `lambda` | no |
@@ -663,6 +663,27 @@ resistor of its own, `<name>#rs`, with its own noise and `.SENS` row.
 each charge follows is in the [device table](TRANSIENT_ANALYSIS.md#device-model-limits),
 and how far each model can be trusted in
 [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
+
+### BSIM3 (`LEVEL=8` or `49`)
+
+The equations and the parameter names are those of Berkeley's BSIM3v3.3
+manual, for every `VERSION`. On a card without `VTH0` the threshold follows
+from `VFB`, and `K1` and `K2` follow from the doping when both are left out,
+so that an empty card has a threshold of about 1.8 V, as in ngspice-47. Four
+parameters select a model:
+
+| Parameter | Default | Values |
+| --- | --- | --- |
+| `MOBMOD` | 1 | mobility: 1 by the threshold and the gate voltage, 2 by the gate voltage alone (for depletion devices), 3 as 1 with a stronger effect of the bulk |
+| `CAPMOD` | 3 | charges: 0 long channel, 1 and 2 one equation for short channels, 3 with the finite thickness of the charge layer |
+| `NOIMOD` | 1 | flicker by `KF` and `AF` (1, 4, 5) or by `NOIA`, `NOIB` and `NOIC` (2, 3, 6); thermal by the conductances (1, 3), the same with a smooth linear region (5, 6) or by the channel charge (2, 4) |
+| `BINUNIT` | 1 | unit of the size in the binning parameters (`LVTH0`, `WVTH0`, `PVTH0` and so on): 1 micrometres, otherwise metres |
+
+`XPART` divides the channel charge in saturation between drain and source as
+for BSIM4. The sheet resistance `RSH` times `NRD` and `NRS` gives resistors of
+their own, `<name>#rd` and `<name>#rs`. `ALPHA0`, `ALPHA1` and `BETA0` set the
+impact ionization current from the drain to the bulk.
+[Known issues](../KNOWN_ISSUES.md#device-models) says what is missing.
 
 ### BSIM4 gate-induced leakage (`LEVEL=14` or `54`)
 

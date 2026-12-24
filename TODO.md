@@ -146,7 +146,7 @@ Small items with a direct effect on netlists written for ngspice.
   `.OPTIONS OP_FALLBACK=0` to turn it off); a circuit that converges
   without them keeps its result. What ngspice-47 does by default is not
   confirmed.
-- [x] **Junction GMIN in the remaining device models** (M). The diode, the JFET, the bipolar transistor and BSIM4 now take `.OPTIONS GMIN` too, through one function (`Device::set_junction_gmin`). Level 3 takes it since its bulk junctions were added (below). The simplified BSIM3 has no bulk junctions yet; its own item below adds them.
+- [x] **Junction GMIN in the remaining device models** (M). The diode, the JFET, the bipolar transistor and BSIM4 now take `.OPTIONS GMIN` too, through one function (`Device::set_junction_gmin`). Level 3 takes it since its bulk junctions were added (below). BSIM3 takes it since BSIM3v3 replaced the simplified model (below).
 - [x] **GMIN across the junctions of the bipolar transistor** (S), where ngspice-47 puts it: in parallel with each junction, outside the gains and the base charge.
 - [x] **The substrate junction of a bipolar transistor with three terminals** (S), as a person decided on 2026-12-22: its substrate is ground, and its junction carries GMIN there, as in ngspice-47.
 - [x] **Input-referred noise** (S): divided by the gain from the input
@@ -204,7 +204,7 @@ commit.
 - [x] **BSIM4's tunnelling current through the gate oxide** (M): `IGCMOD`
   and `IGBMOD`, in every analysis, with its shot noise. The DC currents
   agree with ngspice-47 to five digits.
-- [ ] **BSIM3v3** (L), in place of the simplified BSIM3
+- [x] **BSIM3v3** (L), version 3.3, in place of the simplified BSIM3. The drain current, charges, junctions and noise agree with ngspice-47
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [x] **BSIM1** (L): the library's class is removed. It was a simplified
   model that no netlist could select; ngspice's BSIM1 (its `LEVEL` 4) is
@@ -219,7 +219,7 @@ commit.
 - [x] **Voltage-dependent terminal charge in Statz MESFETs** (M). `CGS`,
   `CGD` and `PB` give Statz's gate charge. The capacitances and transients
   agree with ngspice-47.
-- [x] **Noise** (S): the simplified BSIM3 and the GaN HEMT take
+- [x] **Noise** (S): the GaN HEMT takes
   4kT·(2/3)·g<sub>m</sub>, and the noise of level 3, the MESFET, the SCR
   and the TRIAC the circuit's temperature.
 - [x] **Level-1 MOS gate overlap capacitances follow the transient integration method** (S). `GateOverlapHistory` applies the selected method to `CGSO`, `CGDO` and `CGBO`. [Device integration table](docs/TRANSIENT_ANALYSIS.md#device-model-limits)

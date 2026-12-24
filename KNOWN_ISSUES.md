@@ -60,9 +60,7 @@ The known-failure list is empty.
   `VdsatBranchSelection`), 7 failed and 1 was disabled.
 - **Some tests check little.** `MinimalBJTPhase` checks the sign of an
   amplifier's gain and that it is above 0.1; `BJTWithRbPhase` allows 0.1 V
-  for an output of 0.47 V. The tests of the simplified BSIM3 mostly compare
-  one current with another, not with a reference; BSIM3v3 is to replace that
-  model.
+  for an output of 0.47 V.
 
 ## Netlist input
 
@@ -150,9 +148,8 @@ document also lists differences not decided there.
   `<name>#rs`, a bipolar transistor's `RE` and `RC` those of
   `<name>#re` and `<name>#rc`, and a level-3 MOSFET's `RD` and `RS` those
   of `<name>#rd` and `<name>#rs`. A parameter whose value is 0 is named as not computed,
-  which leaves out a threshold `VTO` of 0; so are the FinFET's `NFIN`, a
-  count, and `U0`, `TOX` and `VSAT` of BSIM3, which the device lists but
-  does not set.
+  which leaves out a threshold `VTO` of 0; so is the FinFET's `NFIN`, a
+  count.
   Each DC parameter costs one factorization of the small-signal matrix.
   AC sensitivity includes changes in DC bias. In a 1 kΩ series resistor
   feeding a diode (IS = 1 pA, N = 1) at 0.64 V DC with 1 V AC excitation,
@@ -363,24 +360,33 @@ says otherwise.
   on the devices' stamps). A transient in which a step fails was not run
   for these two or for the other devices of that test; to check, run one
   whose step fails and compare it with a run of a smaller fixed step.
-- **BSIM3 (`LEVEL` 8 and 49) is a simplified model, not BSIM3v3**
-  (`src/devices/bsim3_core.cpp`, 387 lines at `60c52d5`). For TOX = 3 nm,
-  VTH0 = 0.5 V, U0 = 670 cm²/Vs, VSAT = 8e4 m/s and W/L = 10 µm / 1 µm at
-  VD = VG = 1 V it gives 6.230e-4 A, where ngspice-47's BSIM3 gives
-  3.151e-4 A (run on 2026-11-15). It takes U0 in cm²/Vs whatever its size,
-  where ngspice-47 takes a U0 up to 1 in m²/Vs (`u0=0.067` and `u0=670`
-  give it the same current). It carries no current when V<sub>DS</sub> < 0
-  (no reverse mode and no junction diodes: 0 A at VD = −1 V, VG = 1 V).
-  With a realistic mobility its operating point does not always converge:
-  VDD = 1.8 V through 10 kΩ, VG = 1 V, L = 0.18 µm, W = 1 µm and U0 = 670
-  stop after 100 iterations, where ngspice-47 gives V(d) = 0.6291 V.
-  Its threshold is not BSIM3's either: with the card above, K1 = 0.5,
-  K2 = 0 and VD = 1 V, the term −DVT0·atan(DVT2·V<sub>BS</sub> /
-  √(DVT1·L<sub>eff</sub>)) moves it by about ±3.3 V at
-  |V<sub>BS</sub>| = 0.3 V, √(|V<sub>BS</sub>| + φ) makes a forward body
-  bias raise it, and the current falls by six decades as VG rises past
-  it: 1.90e-4 A at VG = 0.4999 V, 4.1e-11 A at 0.5001 V (run on
-  2026-11-21 at `21bb991`; the body-bias terms read in the code).
+- **BSIM3 (`LEVEL` 8 and 49) gives every card the equations of BSIM3v3.3.**
+  They are written from Berkeley's manual. Against ngspice-47 (run on
+  2026-12-24, `tests/unit/test_bsim3_reference.cpp`) the drain current, its
+  conductances, the threshold, the charges for `CAPMOD` 0 to 3, the
+  junctions, the impact ionization and the thermal noise agree to six
+  digits, and the flicker noise to 0.04 %. What is missing or differs:
+  - `VERSION` chooses nothing; another version than 3.3 gives a warning.
+    For the card `tox=3n vth0=0.5 u0=670
+    vsat=8e4` and W/L = 10 µm / 1 µm at VD = VG = 1 V, ngspice-47 gives
+    the same current for 3.2.4 and 3.3.0, and a gate capacitance that
+    differs by 0.02 %. For other cards, and for versions before 3.2.4, the
+    difference is not confirmed; run a card in ngspice with both versions
+    to see it.
+  - The non-quasi-static model is not there: `NQSMOD` and `ACNQSMOD` other
+    than 0 are named in a warning. So are names that are not in Berkeley's
+    manual, such as `ACM` and the diode parameters that belong to it.
+  - `LMIN`, `LMAX`, `WMIN` and `WMAX` are read past. The cards `nch.1` and
+    `nch.2` of a process with several sizes are not looked up for an
+    element that names `nch`, which ngspice does; the element line has to
+    name the card itself. The binning parameters of one card (`LVTH0`,
+    `WVTH0`, `PVTH0` and the others) are used.
+  - A few results depart from ngspice-47 on purpose. `NCH` from `GAMMA1`
+    follows the manual's formula, 0.29 % from ngspice's. A default overlap
+    that comes out negative, with a small `DLC` and `CGSL`, is 0, as in the
+    manual. `PCLM=0` turns the channel-length modulation off, where ngspice
+    stops. `NOIMOD` 5 and 6 give a transistor the same noise when drain
+    and source change places.
 - **BSIM4 model switches have limited coverage.** `CAPMOD=0/1/2` use
   terminal charges. `MOBMOD` 0 to 6 are implemented, with a silicon
   substrate (`MTRLMOD=0`). The card reader accepts `RDSWMIN`, `RDSMOD=0/1` and `TEMPMOD=0/1/2/3`.
@@ -466,11 +472,11 @@ says otherwise.
   g<sub>m</sub>·GAMMA/(2·sarg) with sarg the expression that replaces the
   root for a forward bias (run on 2026-11-21 at `21bb991`).
 - **Some noise sources differ from SPICE's.** Level 1, level 3, the
-  simplified BSIM3, the GaN HEMT, the MESFET, the FinFET and the IGBT take
+  GaN HEMT, the MESFET, the FinFET and the IGBT take
   SPICE's channel thermal noise 4kT·(2/3)·g<sub>m</sub> (level 3 since
-  2026-11-21; BSIM3 and the GaN HEMT since 2026-11-29, for which the
-  reference is that formula, not a run of another simulator); BSIM4 does
-  not (see its entry above). The
+  2026-11-21; the GaN HEMT since 2026-11-29, for which the
+  reference is that formula, not a run of another simulator); BSIM3 and
+  BSIM4 have their own models, chosen by `NOIMOD` and `TNOIMOD`. The
   level-1 flicker noise is ngspice-45.2's default since 2026-11-29,
   `KF`·g<sub>m</sub><sup>2</sup>/(C<sub>ox</sub>·W·L·f<sup>`AF`</sup>),
   with `AF` the exponent of the frequency and C<sub>ox</sub> that of
@@ -581,10 +587,8 @@ Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
   `include/`. The warning flags are set for the library; `src/main.cpp`,
   the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
-- **Large files.** Five source files have more than 2000 lines:
-  `src/parser/netlist_parser.cpp` (7667), `tests/unit/test_parser.cpp`
-  (4552), `src/devices/bsim4_core.cpp` (3146),
-  `src/circuit/circuit_graph.cpp` (2354) and `tests/unit/test_bsim3.cpp`
-  (2005).
+- **Large files.** Three source files have more than 2000 lines:
+  `src/parser/netlist_parser.cpp` (7868), `tests/unit/test_parser.cpp`
+  (4552) and `src/circuit/circuit_graph.cpp` (2261).
 - **Two directories of helpers**, `include/kirimaspice/util/` and
   `include/kirimaspice/utils/`.
