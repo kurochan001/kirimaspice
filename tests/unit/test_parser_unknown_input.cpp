@@ -239,18 +239,18 @@ TEST(ParserUnknownInput, UnusedElementLineNamesOfEveryMosfetLevelAreNamed) {
 }
 
 TEST(ParserUnknownInput, Bsim4MobilityModelNotComputedIsNamed) {
-    // MOBMOD 0, 1 and 2 are computed; 3 to 6 are computed as MOBMOD 0, and
-    // the card is told so
-    for (const char* mobmod : {"3", "4", "6"}) {
+    // MOBMOD 0 to 6 are computed; another selector is taken as 0, as in
+    // ngspice-47, and the card is told so
+    for (const char* mobmod : {"-1", "7"}) {
         const std::string warnings = parse_warnings(std::string("t\nVD d 0 1\nM1 d d 0 0 nb W=1u L=1u\n") +
                                                     ".model nb nmos level=14 mobmod=" + mobmod + "\n.end\n");
-        EXPECT_EQ(count(warnings, std::string("MOBMOD ") + mobmod + " is not computed; MOBMOD 0 is used"), 1u)
+        EXPECT_EQ(count(warnings, std::string("MOBMOD ") + mobmod + " is not one of 0 to 6; 0 is used"), 1u)
             << warnings;
     }
-    for (const char* mobmod : {"0", "1", "2"}) {
+    for (const char* mobmod : {"0", "1", "2", "3", "4", "5", "6"}) {
         const std::string warnings = parse_warnings(std::string("t\nVD d 0 1\nM1 d d 0 0 nb W=1u L=1u\n") +
                                                     ".model nb nmos level=14 mobmod=" + mobmod + "\n.end\n");
-        EXPECT_EQ(count(warnings, "is not computed"), 0u) << warnings;
+        EXPECT_EQ(count(warnings, "MOBMOD"), 0u) << warnings;
     }
 }
 
