@@ -356,6 +356,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/transfer_function_solver.cpp
     src/solvers/fourier_analyzer.cpp
     src/solvers/pole_zero_solver.cpp
+    src/solvers/pencil_roots.cpp
     src/solvers/distortion_solver.cpp
     src/solvers/sparam_solver.cpp
     src/solvers/temperature_utils.cpp

@@ -6,15 +6,21 @@
 
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
+#include "kirimaspice/solvers/pencil_roots.hpp"
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/bjt_npn.hpp"
 #include "kirimaspice/devices/jfet.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <string>
+#include <vector>
 
 using namespace kirimaspice;
 using namespace kirimaspice::parser;
@@ -1144,4 +1150,230 @@ TEST(PoleZeroSolver, Bsim3StageHasTheRootsOfNgspice) {
     EXPECT_NEAR(r.poles[0].value.real() / -2.024893698e10, 1.0, 1e-6);
     EXPECT_NEAR(r.poles[1].value.real() / -2.017297839e9, 1.0, 1e-6);
     EXPECT_NEAR(r.zeros[0].value.real() / 6.9955220276e10, 1.0, 1e-6);
+}
+
+// ========================================
+// Circuits with more than four capacitors and inductors (pencil_roots)
+// ========================================
+
+// Equal sections, series resistors and capacitors to ground, or the other
+// way round (a high-pass)
+static std::string rc_ladder(int sections, bool high_pass) {
+    std::string deck, previous = "in";
+    for (int k = 1; k <= sections; ++k) {
+        const std::string index = std::to_string(k), node = k == sections ? "out" : "n" + index;
+        const std::string series = previous + " " + node, shunt = node + " 0";
+        deck += "R" + index + " " + (high_pass ? shunt : series) + " 1k\n";
+        deck += "C" + index + " " + (high_pass ? series : shunt) + " 1n\n";
+        previous = node;
+    }
+    return deck + ".pz in 0 out 0 vol pz";
+}
+
+// The poles of the low-pass ladder are -2/(RC) (1 - cos((2k-1)pi/(2n+1))),
+// and those of the high-pass 1/(RC)^2 divided by them
+TEST(PoleZeroSolver, LongLaddersHaveTheirExactPoles) {
+    for (const int sections : {5, 40}) {
+        for (const bool high_pass : {false, true}) {
+            const auto r = pole_zero(rc_ladder(sections, high_pass));
+            ASSERT_TRUE(r.success) << r.error_message;
+            std::vector<Real> expected;
+            for (int k = 1; k <= sections; ++k) {
+                const Real pole = 2e6 * (1 - std::cos((2 * k - 1) * std::numbers::pi_v<Real> / (2 * sections + 1)));
+                expected.push_back(high_pass ? -1e12 / pole : -pole);
+            }
+            expect_real_roots(r.poles, expected);
+            EXPECT_NEAR(r.dc_gain, high_pass ? 0.0 : 1.0, 1e-12);
+            ASSERT_EQ(r.zeros.size(), high_pass ? sections : 0U);
+            for (const auto& zero : r.zeros) EXPECT_EQ(zero.value, Complex(0.0, 0.0));
+        }
+    }
+}
+
+// Six stages with buffers between them: one pole six times, which the
+// rounding of one 6x6 matrix would spread by about 0.2 %
+TEST(PoleZeroSolver, EqualBufferedStagesHaveEqualPoles) {
+    std::string deck, previous = "in";
+    for (int k = 1; k <= 6; ++k) {
+        const std::string index = std::to_string(k);
+        deck += "R" + index + " " + previous + " a" + index + " 1k\nC" + index + " a" + index + " 0 1n\nE" + index +
+                " b" + index + " 0 a" + index + " 0 2\n";
+        previous = "b" + index;
+    }
+    const auto r = pole_zero(deck + ".pz in 0 b6 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    expect_real_roots(r.poles, std::vector<Real>(6, -1e6));
+    EXPECT_TRUE(r.zeros.empty());
+    EXPECT_NEAR(r.dc_gain, 64.0, 1e-10);
+}
+
+// A Butterworth low-pass of the 7th order between 50 ohm: the element values
+// 2 sin((2k-1)pi/14), the poles on a circle of 1e8 per second
+TEST(PoleZeroSolver, ButterworthFilterHasItsPolesOnACircle) {
+    constexpr Real kCorner = 1e8;
+    const auto angle = [](int k) { return (2 * k - 1) * std::numbers::pi_v<Real> / 14; };
+    std::string deck = "Rs in n0 50\n", node = "n0";
+    for (int k = 1; k <= 7; ++k) {
+        const Real value = 2 * std::sin(angle(k));
+        const std::string index = std::to_string(k), next = "n" + index;
+        if (k % 2 == 1) {
+            deck += fmt::format("C{} {} 0 {:.17g}\n", index, node, value / 50 / kCorner);
+        } else {
+            deck += fmt::format("L{} {} {} {:.17g}\n", index, node, next, value * 50 / kCorner);
+            node = next;
+        }
+    }
+    const auto r = pole_zero(deck + "Rl " + node + " 0 50\n.pz in 0 " + node + " 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 7U);
+    for (int k = 1; k <= 7; ++k) {
+        const Complex exact = kCorner * Complex(-std::sin(angle(k)), std::cos(angle(k)));
+        EXPECT_TRUE(std::ranges::any_of(r.poles, [&](const auto& pole) {
+            return std::abs(pole.value - exact) < 1e-10 * kCorner;
+        })) << k;
+    }
+    EXPECT_TRUE(r.zeros.empty());
+    EXPECT_NEAR(r.dc_gain, 0.5, 1e-12);
+}
+
+// Six integrators have six poles at the origin and no DC gain
+TEST(PoleZeroSolver, IntegratorsHaveTheirPolesAtTheOrigin) {
+    std::string deck, previous = "in";
+    for (int k = 1; k <= 6; ++k) {
+        const std::string index = std::to_string(k);
+        deck += "G" + index + " 0 n" + index + " " + previous + " 0 1m\nC" + index + " n" + index + " 0 1p\n";
+        previous = "n" + index;
+    }
+    const auto r = pole_zero(deck + ".pz in 0 n6 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 6U);
+    for (const auto& pole : r.poles) EXPECT_EQ(pole.value, Complex(0.0, 0.0));
+    EXPECT_EQ(r.dc_gain, std::numeric_limits<Real>::infinity());
+}
+
+// Time constants from 1e-13 s to 1e6 s in one circuit: each stage loads the
+// one before it by a millionth or less
+TEST(PoleZeroSolver, FastAndSlowPolesOfOneCircuit) {
+    const auto r = pole_zero("R1 in a 1\nC1 a 0 1p\nEa x 0 a 0 1\nR2 x b 1t\nC2 b 0 1u\nEb y 0 b 0 1\n"
+                             "R3 y c 1k\nC3 c 0 1f\nEc z 0 c 0 1\nR4 z d 1meg\nC4 d 0 1n\nEd w 0 d 0 1\n"
+                             "R5 w out 10\nC5 out 0 10f\n.pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    expect_real_roots(r.poles, {-1e12, -1e-6, -1e12, -1e3, -1e13});
+    EXPECT_NEAR(r.dc_gain, 1.0, 1e-12);
+}
+
+// Seven capacitors between four nodes and ground, one across the input and
+// two more in loops, are three states. The poles are the roots of
+// det(G + sC), written out.
+TEST(PoleZeroSolver, CapacitorsInLoopsGiveNoExtraPoles) {
+    const auto r = pole_zero("R1 in a 1k\nC1 a 0 1u\nC2 a b 1u\nC3 b 0 1u\nC4 b c 2u\nC5 a c 3u\nC6 c 0 1u\n"
+                             "R2 b 0 1k\nR3 c 0 2k\nC7 in a 1u\nC8 in 0 5u\n.pz in 0 c 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 3U);
+    for (const auto& pole : r.poles) {
+        const Real s = pole.value.real() * 1e-3;  // in 1/ms, with mS and uF
+        const Real a = 1 + 6 * s, b = 1 + 4 * s, c = 0.5 + 6 * s, ab = -s, bc = -2 * s, ac = -3 * s;
+        const Real terms[] = {a * b * c, 2 * ab * bc * ac, -a * bc * bc, -b * ac * ac, -c * ab * ab};
+        Real sum = 0.0, size = 0.0;
+        for (const Real term : terms) { sum += term; size += std::abs(term); }
+        EXPECT_TRUE(pole.is_real);
+        EXPECT_LT(std::abs(sum), 1e-12 * size) << s;
+    }
+}
+
+// The transfer that the poles and zeros give is that of .AC, for devices
+// whose small signal comes from their AC stamps: a diode, a VDMOS, a switch
+// that is on, a source with ddt() and a capacitance given by an expression,
+// beside coupled inductors and a bipolar transistor. The source at the input
+// terminals gives the bias and is the input.
+TEST(PoleZeroSolver, EveryDeviceReproducesTheAcResponse) {
+    const std::array<std::string, 3> decks = {
+        "V1 in 0 0.7 AC 1\nR1 in a 100\nD1 a b dm\nR2 b 0 1k\nD2 b 0 dm\nC1 b c 1n\nR3 c 0 1k\nR4 b c 1meg\n"
+        "C2 c d 10p\nR5 d 0 50k\nR6 c d 1meg\nC3 d 0 1p\nR7 d out 1k\nC4 out 0 2p\nC5 a 0 1p\n"
+        ".model dm D(IS=1e-14 CJO=2p TT=5n RS=10)\n.pz in 0 out 0 vol pz\n",
+        "Vd vdd 0 12\nV1 in 0 4 AC 1\nRg in g 10\nM1 out g 0 vm\nRd vdd x 5\nL1 x out 1u\nC1 out 0 1n\nC2 x 0 1n\n"
+        "R1 out y 1k\nC3 y 0 1n\n.model vm NMOS(LEVEL=20 VTO=3 KP=0.5 RDS=0.1 CGS=1n CGDMAX=1n CGDMIN=0.1n CDS=0.5n)\n"
+        ".pz in 0 out 0 vol pz\n",
+        "V1 in 0 1 AC 1\nL1 in a 10u\nRa in a 1k\nC1 a 0 1n\nB1 b 0 V=V(a)+10n*ddt(V(a))+0.1*V(a)^2\nR2 b c 1k\n"
+        "C2 c 0 C='1n*(1+V(c))'\nS1 c d a 0 sw\n.model sw SW(VT=0.5 RON=10 ROFF=1meg)\nL2 d e 1m\nL3 f h 1m\n"
+        "K1 L2 L3 0.9\nR3 e 0 100\nR4 f 0 1k\nC3 f 0 1n\nVcc h1 0 5\nRb h1 q 100k\nR5 e q 1k\nQ1 out q 0 qn\n"
+        "Rc h1 out 1k\nR6 h 0 1\n.model qn NPN(BF=100 CJE=5p CJC=2p TF=1n RB=50)\n.pz in 0 out 0 vol pz\n",
+    };
+    for (const auto& deck : decks) {
+        NetlistParser parser;
+        const auto parsed = parser.parse_string("devices\n" + deck + ".ac dec 1 1 1g\n.options reltol=1e-9\n.end\n");
+        const auto pz = PoleZeroSolver::analyze(*parsed.circuit, parsed.config);
+        ASSERT_TRUE(pz.success) << pz.error_message << "\n" << deck;
+        EXPECT_GT(pz.poles.size(), 4U);
+        const auto ac = solvers::ACSolver(*parsed.circuit, parsed.config).solve();
+        ASSERT_EQ(ac.status, ConvergenceStatus::SUCCESS);
+        const auto output = parsed.circuit->get_node_id("out") - 1;
+        for (const auto& point : ac.frequency_points) {
+            EXPECT_LT(std::abs(frequency_response(pz, point.frequency) / point.solution[output] - 1.0), 1e-8)
+                << point.frequency << "\n" << deck;
+        }
+    }
+}
+
+// The feedback path of 1 GH and 1 GF with which an open-loop gain is
+// measured, on an amplifier of one pole at -1e4 per second and gain 1e5
+TEST(PoleZeroSolver, OpenLoopBenchKeepsItsVerySlowPoles) {
+    const auto r = pole_zero("G1 0 x in m 1m\nR1 x 0 100meg\nC1 x 0 1p\nE1 out 0 x 0 1\nLf out m 1g\nCf m 0 1g\n"
+                             "R2 out y 1k\nC2 y 0 1n\nR3 y z 1k\nC3 z 0 1n\n.pz in 0 out 0 vol pz");
+    ASSERT_TRUE(r.success) << r.error_message;
+    ASSERT_EQ(r.poles.size(), 5U);
+    EXPECT_NEAR(r.dc_gain, 1.0, 1.1e-5);
+    // s^2 LC (1 + s/wp) + s/wp + 1 + A = 0: two poles at about j sqrt(A/LC)
+    const Real expected = 1e-9 * std::sqrt(1e5 + 1);
+    EXPECT_NEAR(std::abs(r.poles[0].value.imag()) / expected, 1.0, 1e-9);
+    EXPECT_NEAR(std::abs(r.poles[1].value.imag()) / expected, 1.0, 1e-9);
+    EXPECT_NEAR(r.poles[2].value.real() / -1e4, 1.0, 1e-9);
+}
+
+// A voltage source between the input terminals, in either direction, gives
+// the bias and is the input: the gain keeps its sign
+TEST(PoleZeroSolver, ASourceAtTheInputTerminalsIsTheInput) {
+    for (const auto source : {"", "V1 in 0 2\n", "V1 0 in 2\n"}) {
+        const auto r = pole_zero(std::string(source) + "R1 in out 1k\nR2 out 0 3k\nC1 out 0 1u\n.pz in 0 out 0 vol pz");
+        ASSERT_TRUE(r.success) << source << r.error_message;
+        expect_real_roots(r.poles, {-4000.0 / 3});
+        EXPECT_NEAR(r.dc_gain, 0.75, 1e-12) << source;
+    }
+}
+
+// The rows and columns of a triangular matrix in another order: the blocks
+// are found, and three equal eigenvalues come out equal
+TEST(PencilRoots, EigenvaluesOfKnownMatrices) {
+    const auto rotation = solvers::eigenvalues({{3.0, -4.0}, {4.0, 3.0}});
+    ASSERT_EQ(rotation.size(), 2U);
+    EXPECT_EQ(rotation[0], std::conj(rotation[1]));
+    EXPECT_NEAR(std::abs(rotation[0] - Complex(3.0, rotation[0].imag() > 0 ? 4.0 : -4.0)), 0.0, 1e-14);
+
+    // Upper triangular with the diagonal 2, 2, 2, -5; rows and columns in the order 2, 0, 3, 1
+    const std::vector<DenseVector> triangular = {{2, 7, 1, 3}, {0, 2, 9, 4}, {0, 0, 2, 6}, {0, 0, 0, -5}};
+    const std::array<std::size_t, 4> order = {2, 0, 3, 1};
+    std::vector<DenseVector> mixed(4, DenseVector(4));
+    for (std::size_t i = 0; i < 4; ++i) {
+        for (std::size_t j = 0; j < 4; ++j) mixed[i][j] = triangular[order[i]][order[j]];
+    }
+    const auto values = solvers::eigenvalues(mixed);
+    EXPECT_EQ(std::ranges::count(values, Complex(2.0, 0.0)), 3);
+    EXPECT_EQ(std::ranges::count(values, Complex(-5.0, 0.0)), 1);
+
+    // The companion matrix of (x-1)(x-2)...(x-6)
+    std::vector<DenseVector> companion(6, DenseVector(6));
+    const std::array<Real, 6> last_row = {-720, 1764, -1624, 735, -175, 21};
+    for (std::size_t i = 0; i < 5; ++i) companion[i][i + 1] = 1.0;
+    for (std::size_t j = 0; j < 6; ++j) companion[5][j] = last_row[j];
+    auto roots = solvers::eigenvalues(companion);
+    std::ranges::sort(roots, {}, [](const Complex& root) { return root.real(); });
+    ASSERT_EQ(roots.size(), 6U);
+    for (std::size_t k = 0; k < 6; ++k) EXPECT_NEAR(std::abs(roots[k] - (k + 1.0)), 0.0, 1e-9) << k;
+}
+
+TEST(PoleZeroSolver, ATransmissionLineIsNamedInTheError) {
+    const auto r = pole_zero("T1 in 0 out 0 Z0=50 TD=1n\nR1 out 0 50\n.pz in 0 out 0 vol pz");
+    EXPECT_FALSE(r.success);
+    EXPECT_NE(r.error_message.find("unsupported device in pole-zero analysis: T1"), std::string::npos)
+        << r.error_message;
 }

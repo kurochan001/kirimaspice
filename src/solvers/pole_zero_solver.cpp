@@ -20,6 +20,7 @@
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/solvers/pencil_roots.hpp"
 #include "kirimaspice/solvers/solver_factory.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
 
@@ -374,6 +375,24 @@ Port named_drive(const circuit::CircuitGraph& circuit, const std::string& name) 
     throw std::runtime_error("input must be an independent voltage or current source: " + name);
 }
 
+// The voltage between two terminals as the input: that of the source there,
+// which may give the bias too, or one more branch, whose number is counted.
+// A source the other way round drives the reversed input, whose transfer to
+// the reversed output is the same.
+Port voltage_drive(const circuit::CircuitGraph& circuit, const Port& terminals, Port& output, BranchId& branches) {
+    for (const auto& device : circuit.get_devices()) {
+        const auto* source = dynamic_cast<const devices::VoltageSource*>(device.get());
+        if (!source) continue;
+        const NodeId positive = source->nodes()[0], negative = source->nodes()[1];
+        const bool reversed = positive == terminals.second && negative == terminals.first;
+        if (reversed) std::swap(output.first, output.second);
+        if (reversed || (positive == terminals.first && negative == terminals.second)) {
+            return branch(source->branch_id());
+        }
+    }
+    return branch(branches++);
+}
+
 void add_voltage_constraint(MNASystem& system, BranchId id, NodeId np, NodeId nn) {
     const auto row = system.num_nodes + id;
     port_entries(voltage(np, nn), system.num_nodes, [&](auto node, Real sign) {
@@ -382,18 +401,27 @@ void add_voltage_constraint(MNASystem& system, BranchId id, NodeId np, NodeId nn
     });
 }
 
-// Newton updates the junction limiters even on a failed iteration. A
-// separate small-signal request must not seed the next analysis with them.
-DenseVector solve_bias(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
-                       const std::vector<devices::Device*>& junctions) {
-    struct Restore {
-        std::vector<devices::Device::Checkpoint> saved;
-        ~Restore() { for (auto& restore : saved) restore(); }
-    } state;
-    for (auto* junction : junctions) {
-        if (auto restore = junction->checkpoint()) state.saved.push_back(std::move(restore));
-        junction->reset_state();
+// Newton updates the junction limiters even on a failed iteration, and an
+// operating point turns the switches. A separate small-signal request must
+// not seed the next analysis with them: the states are those before again
+// when this ends.
+class KeptStates {
+public:
+    explicit KeptStates(const std::vector<devices::Device*>& all) {
+        for (auto* device : all) {
+            if (auto restore = device->checkpoint()) saved_.push_back(std::move(restore));
+            device->reset_state();
+        }
     }
+    ~KeptStates() { for (auto& restore : saved_) restore(); }
+    KeptStates(const KeptStates&) = delete;
+    KeptStates& operator=(const KeptStates&) = delete;
+
+private:
+    std::vector<devices::Device::Checkpoint> saved_;
+};
+
+DenseVector solve_bias(const circuit::CircuitGraph& circuit, const SimulationConfig& config) {
     solvers::DCSolver dc(circuit, config);
     DenseVector bias;
     SolverStats stats;
@@ -402,9 +430,141 @@ DenseVector solve_bias(const circuit::CircuitGraph& circuit, const SimulationCon
     return bias;
 }
 
+// The small signal of a device from its AC stamp, which must be G + s E at
+// s = jw: G goes to the system, a capacitance between two nodes to
+// `add_capacitance` and any other element of E to `other`. The AC values of
+// the sources have no part in it.
+template<class AddCapacitance>
+void add_ac_stamp(devices::Device& device, const DenseVector& bias, std::uint32_t branches, MNASystem& system,
+                  const AddCapacitance& add_capacitance,
+                  std::map<std::uint32_t, std::map<std::uint32_t, long double>>& other) {
+    using Elements = std::map<std::pair<std::uint32_t, std::uint32_t>, Complex>;
+    device.linearize_at(bias);
+    const auto stamp = [&](Real omega) {
+        ComplexMNASystem ac;
+        ac.resize(system.num_nodes, branches);
+        ac.zero();
+        device.stamp_ac(ac, omega, bias);
+        Elements sums;
+        for (std::size_t k = 0; k < ac.Y.nnz(); ++k) sums[{ac.Y.rows[k], ac.Y.cols[k]}] += ac.Y.values[k];
+        return sums;
+    };
+    constexpr Real kFar = 1e6;
+    const Elements at_one = stamp(1.0), far = stamp(kFar);
+    std::map<std::pair<std::uint32_t, std::uint32_t>, Real> charges;
+    for (const auto& [at, value] : at_one) {
+        const auto there = far.find(at);
+        const Complex expected(value.real(), kFar * value.imag());
+        if (there == far.end() || !(std::abs(there->second - expected) <= 1e-9 * std::abs(expected))) {
+            throw std::runtime_error("unsupported device in pole-zero analysis: " + device.name() +
+                                     ", whose small signal is not that of conductances, capacitances and inductances");
+        }
+        if (value.real() != 0.0) system.G.add_entry(at.first, at.second, value.real());
+        if (value.imag() != 0.0) charges[at] = value.imag();
+    }
+    // Two nodes with the same negative element for each other have a
+    // capacitance between them, and what is left of the diagonal is one to
+    // ground, but for the rounding of the sums
+    std::map<std::uint32_t, Real> diagonal, size;
+    for (const auto& [at, value] : charges) {
+        if (at.first == at.second) {
+            diagonal[at.first] += value;
+            size[at.first] = std::abs(value);
+        }
+    }
+    for (const auto& [at, value] : charges) {
+        const auto [row, column] = at;
+        if (row == column) continue;
+        const auto mirror = charges.find({column, row});
+        if (row < system.num_nodes && column < system.num_nodes && mirror != charges.end() && mirror->second == value) {
+            if (row < column) add_capacitance(row + 1, column + 1, -value);
+            diagonal[row] += value;
+        } else {
+            other[row][column] += value;
+        }
+    }
+    for (const auto& [row, value] : diagonal) {
+        if (std::abs(value) <= 16.0 * std::numeric_limits<Real>::epsilon() * size[row]) continue;
+        if (row < system.num_nodes) add_capacitance(row + 1, NODE_GND, value);
+        else other[row][row] += value;
+    }
+}
+
+// The transfer of a circuit with more storage than the closed form of the
+// polynomials takes: the poles are the s at which G + sE is singular, and the
+// zeros those at which it is with the input as one more column and the output
+// as one more row (pencil_roots)
+void solve_large_transfer(const MNASystem& system, const std::vector<Storage>& storage, const Port& drive,
+                          const Port& output, SimulationConfig::PZ::AnalysisType type, PoleZeroResult& result) {
+    const std::uint32_t nodes = system.num_nodes;
+    SparseMatrix charge;
+    for (const auto& entry : storage) {
+        port_entries(entry.port, nodes, [&](auto row, Real a) {
+            for (const auto& [sense, weight] : entry.terms) {
+                port_entries(sense, nodes, [&](auto col, Real b) {
+                    charge.add_entry(row, col, static_cast<Real>(weight * a * b));
+                });
+            }
+        });
+    }
+    auto bordered = system.G;
+    const std::uint32_t last = system.size();
+    bordered.n_rows = bordered.n_cols = last + 1;
+    port_entries(drive, nodes, [&](auto row, Real sign) { bordered.add_entry(row, last, sign); });
+    port_entries(output, nodes, [&](auto col, Real sign) { bordered.add_entry(last, col, sign); });
+
+    const auto poles = solvers::pencil_roots(system.G, charge);
+    if (!poles) throw std::runtime_error("singular small-signal matrix at the input and output ports");
+    const auto zeros = solvers::pencil_roots(bordered, charge);
+
+    // The gain at s = 0, or beside it with a pole and a zero there
+    const auto at_origin = [](const std::vector<Complex>& roots) {
+        return std::ranges::count(roots, Complex(0.0, 0.0));
+    };
+    const auto gain_at = [&](Real s) {
+        auto matrix = system.G;
+        for (std::size_t k = 0; k < charge.nnz(); ++k) {
+            matrix.add_entry(charge.rows[k], charge.cols[k], s * charge.values[k]);
+        }
+        auto solver = solvers::make_solver(solvers::choose_backend());
+        DenseVector x;
+        if (!solver->analyze_and_factorize(matrix) || !solver->solve(excitation(drive, system), x)) {
+            throw std::runtime_error("the DC small-signal solve failed");
+        }
+        return output.value_in(x, nodes);
+    };
+    if (zeros) {
+        const auto order = at_origin(*zeros) - at_origin(*poles);
+        Real beside = 0.0;
+        if (at_origin(*poles) > 0) {
+            beside = std::numeric_limits<Real>::infinity();
+            for (const auto* roots : {&*poles, &*zeros}) {
+                for (const Complex& root : *roots) {
+                    if (root != Complex(0.0, 0.0)) beside = std::min(beside, 1e-6 * std::abs(root));
+                }
+            }
+            if (!std::isfinite(beside)) beside = 1.0;
+        }
+        if (order == 0) result.dc_gain = static_cast<Real>(gain_at(beside));
+        if (order < 0) result.dc_gain = std::copysign(std::numeric_limits<Real>::infinity(), gain_at(beside));
+    }
+    using Type = SimulationConfig::PZ::AnalysisType;
+    const auto written = [](const std::vector<Complex>& roots) {
+        std::vector<ComplexPoleZero> out;
+        for (const Complex& root : roots) out.push_back(pole_or_zero(root.real(), root.imag()));
+        return out;
+    };
+    if (type != Type::POLES_ONLY) {
+        if (!zeros) throw std::runtime_error("the transfer is identically zero");
+        result.zeros = written(*zeros);
+    }
+    if (type != Type::ZEROS_ONLY) result.poles = written(*poles);
+    result.success = true;
+}
+
 void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig::PZ& pz,
                     const SimulationConfig& config, PoleZeroResult& result) {
-    const Port output = voltage(circuit.get_node_id(pz.node1), circuit.get_node_id(pz.node2));
+    Port output = voltage(circuit.get_node_id(pz.node1), circuit.get_node_id(pz.node2));
     if (output.first == output.second)
         throw std::runtime_error("the two output terminals are the same node");
     const auto fixed_branches = static_cast<BranchId>(circuit.get_voltage_sources().size());
@@ -420,7 +580,8 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
                                   circuit.get_node_id(pz.input_negative));
         if (input_terminals.first == input_terminals.second)
             throw std::runtime_error("the two input terminals are the same node");
-        drive = pz.drive == Drive::VOLTAGE_PORT ? branch(branches++) : input_terminals;
+        drive = pz.drive == Drive::VOLTAGE_PORT ? voltage_drive(circuit, input_terminals, output, branches)
+                                                : input_terminals;
         input_label = fmt::format("{}({},{})", pz.drive == Drive::VOLTAGE_PORT ? "V" : "I",
                                   pz.input_positive, pz.input_negative);
     }
@@ -471,26 +632,28 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         case DeviceType::MESFET_N: case DeviceType::MESFET_P:
             junctions.push_back(device.get());
             break;
-        case DeviceType::RESISTOR: case DeviceType::VSOURCE: case DeviceType::ISOURCE:
-        case DeviceType::VCVS: case DeviceType::VCCS: case DeviceType::CCCS: case DeviceType::CCVS:
-            break;
         default:
-            throw std::runtime_error("unsupported device in pole-zero analysis: " + device->name());
+            if (!device->is_linear()) junctions.push_back(device.get());
         }
     }
     solvers::apply_temperature_to_devices(circuit, config.temperature, config.gmin);
-    // The small-signal test source does not change the netlist's DC bias.
-    DenseVector bias;
-    if (!junctions.empty()) bias = solve_bias(circuit, config, junctions);
+    // The small-signal test source does not change the netlist's DC bias. A
+    // linear circuit has the same small signal at any bias.
+    DenseVector bias(circuit.num_nodes() - 1 + fixed_branches, 0.0);
+    const KeptStates states(junctions);
+    if (!junctions.empty()) bias = solve_bias(circuit, config);
     auto junction_admittance = [&](NodeId np, NodeId nn, Real g, Real c) {
         add_capacitance(np, nn, c);
         return g;
     };
     MNASystem system;
     system.resize(circuit.num_nodes() - 1, branches);
-    if (pz.drive == Drive::VOLTAGE_PORT)
+    if (pz.drive == Drive::VOLTAGE_PORT && drive.branch >= fixed_branches)
         add_voltage_constraint(system, drive.branch, input_terminals.first, input_terminals.second);
     BranchId coil_branch = first_coil;
+    // Charges that are not those of a capacitance between nodes: the row and
+    // the column of each, and its value
+    std::map<std::uint32_t, std::map<std::uint32_t, long double>> other_charges;
     for (const auto& device : circuit.get_devices()) {
         if (device->type() == DeviceType::INDUCTOR) {
             add_voltage_constraint(system, coil_branch++, device->nodes()[0], device->nodes()[1]);
@@ -528,9 +691,17 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             static_cast<const devices::JFET_N&>(*device).stamp_small_signal(system.G, bias, junction_admittance);
         } else if (device->type() == DeviceType::JFET_P) {
             static_cast<const devices::JFET_P&>(*device).stamp_small_signal(system.G, bias, junction_admittance);
-        } else {
-            device->stamp_dc_linear(system, system.x);
+        } else if (device->type() != DeviceType::MUTUAL_INDUCTANCE && device->type() != DeviceType::CAPACITOR) {
+            add_ac_stamp(*device, bias, fixed_branches, system, add_capacitance, other_charges);
         }
+    }
+    for (const auto& [row, columns] : other_charges) {
+        const auto port_of = [&](std::uint32_t index) {
+            return index < system.num_nodes ? voltage(index + 1, NODE_GND) : branch(index - system.num_nodes);
+        };
+        Storage charge{port_of(row), {}};
+        for (const auto& [column, value] : columns) charge.terms.push_back({port_of(column), value});
+        storage.push_back(std::move(charge));
     }
     for (const auto& [output_nodes, inputs] : capacitances) {
         Storage row{voltage(output_nodes.first, output_nodes.second), {}};
@@ -539,9 +710,6 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         }
         if (!row.terms.empty()) storage.push_back(std::move(row));
     }
-    if (storage.size() > max_storage)
-        throw std::runtime_error("pole-zero analysis supports up to four capacitor node pairs or inductors in total");
-    const auto count = static_cast<unsigned>(storage.size());
     for (const auto* k : couplings) {
         const auto i = coil_index.at(circuit.get_device(k->inductor1_name())->id());
         const auto j = coil_index.at(circuit.get_device(k->inductor2_name())->id());
@@ -549,6 +717,11 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         storage[i].terms.push_back({storage[j].port, -mutual});
         storage[j].terms.push_back({storage[i].port, -mutual});
     }
+    if (storage.size() > max_storage) {
+        solve_large_transfer(system, storage, drive, output, pz.type, result);
+        return;
+    }
+    const auto count = static_cast<unsigned>(storage.size());
 
     auto solver = solvers::make_solver(solvers::choose_backend());
     Real shift = 0.0;
