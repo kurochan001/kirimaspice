@@ -584,19 +584,14 @@ says otherwise.
   resistance, no channel-length modulation but `DIBL`, no quantum effects
   and no temperature dependence of `SS` and `VSAT`
   ([reference manual](docs/REFERENCE_MANUAL.md#finfet-level12)).
-- **The lossy line `O`'s transient is an approximation.** DC and AC take
-  its exact two-port; the transient takes up to 16 sections of the
-  constant-parameter (Bergeron) line, each lossless with its loss lumped
-  at its ends (`TLineLossy`), so it does not follow a line whose loss per
-  16 sections is large, such as an RC line. For a 1 V step through 50 Ω
-  into L = 250 nH/m, C = 100 pF/m and TD = 10 ns loaded by 50 Ω, the far
-  end is within 2·10<sup>−5</sup> V (R = 0.5 Ω/m) and 1·10<sup>−4</sup> V
-  (R = 5 Ω/m) of ngspice-47's LTRA, and the near end within
-  1.3·10<sup>−3</sup> V; on an edge the delays of the sections, read by
-  linear interpolation, spread it over about √M steps (M sections): with
-  steps of 0.1 ns and R = 5 Ω/m the far end is 0.37 V 0.2 ns after the
-  edge arrives, where LTRA gives 0.45 V, and 0.02 ns steps agree (run on
-  2026-11-21). Each section's delay TD/M bounds the step.
+- **The lines `T` and `O` set no time point where an edge arrives.** The waves
+  are linear between the points of the step before, so a corner of a reflected
+  edge that falls between two points is cut: with TD = 10.03 ns, steps of
+  0.1 ns and an edge of 0.1 ns, one point on the edge of a line between 10 Ω and
+  1 kΩ is 0.2 V off, and those 0.5 ns away from the edges are right. Choose a
+  step that divides TD, or one shorter than the edge.
+- **The lossy line `O` needs `L` and `C` above 0.** An RC line is one with a
+  small `L`; its step is no longer than the delay TD, which is small then.
 
 ## Command line and output
 

@@ -4,34 +4,32 @@
 // include/kirimaspice/devices/tline_lossy.hpp
 #pragma once
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/line_exponentials.hpp"
+#include <array>
 #include <cmath>
-#include <deque>
 #include <vector>
-#include <spdlog/spdlog.h>
 
 namespace kirimaspice::devices {
 
 /// Lossy transmission line (O-element): R, L, C and G per unit length, and the
 /// delay TD of the line without loss, which fixes its length TD / sqrt(L C).
 /// DC and AC take the line's exact two-port (two_port). The transient takes
-/// the line as M sections of the constant-parameter (Bergeron) line: each
-/// a lossless line of Z0 = sqrt(L/C) and delay TD/M, by the method of
-/// characteristics as the T line, with its loss lumped at its ends,
-/// R length / (2M) in series and G length / (2M) in parallel at each end.
-/// A junction of two sections meets nothing else, so its voltage follows
-/// from the two waves arriving at it, which left TD/M earlier: no node is
-/// added, and the step is no longer than TD/M. M grows with the loss, so
-/// that each section's R length / M and G length Z0 / M are at most
-/// kLossPerSection, up to kMaxSections (KNOWN_ISSUES). Without loss it is
-/// the T line.
+/// the same equations in time: with Yc the characteristic admittance and P the
+/// propagation, * a convolution, and J the wave that a port sends out,
+///   I_A = Yc * V_A - P * J_B,   J_A = Yc * V_A + I_A,   and the same for B.
+/// Both responses are sums of decaying exponentials (LineExponentials), so
+/// that each term of a convolution goes on from its value at the last time
+/// point, exactly for voltages and waves that are linear between the points.
+/// Where G/C is larger than R/L, Yc grows without bound towards DC for a small
+/// R; the line's dual, with its characteristic impedance, does not:
+///   V_A = Zc * I_A + P * E_B,   E_A = Zc * I_A + V_A.
+/// Without distortion (R/L = G/C, also R = G = 0) there is no exponential, and
+/// the line is the T line with a wave smaller by e^(-TD R/L).
 class TLineLossy : public Device {
 public:
-    /// The delay of a section, TD/M: the step is no longer than it
-    /// (Device::max_time_step), so that every delayed value is accepted
-    Real max_time_step() const override { return tau_; }
-
-    static constexpr Real kLossPerSection = 0.01;
-    static constexpr int kMaxSections = 16;
+    /// The delay TD: the step is no longer than it (Device::max_time_step), so
+    /// that every delayed value is accepted
+    Real max_time_step() const override { return td_; }
 
     TLineLossy(DeviceId id, const std::string& name,
                NodeId ap, NodeId an, NodeId bp, NodeId bn,
@@ -72,8 +70,6 @@ public:
     Real td() const { return td_; }
     /// TD / sqrt(L C), in the unit of length of R, L, C and G
     Real length() const { return length_; }
-    /// The number M of sections of the transient model
-    int sections() const { return sections_; }
 
     /// The line's admittance parameters at angular frequency omega:
     /// I_A = Y11 V_A + Y12 V_B, I_B = Y12 V_A + Y11 V_B. With the series
@@ -98,49 +94,80 @@ private:
     Real td_;
     Real length_;
 
-    int sections_;   // M
-    Real tau_;       // TD/M, the delay of a section
-    Real z0_;        // sqrt(L/C), of the lossless lines between the lumped losses
-    Real g0_;        // 1/Z0
-    Real rs_;        // R length / (2M), in series at each end of a section
-    Real gsh_;       // G length / (2M), in parallel at each end of a section
-    Real g_port_;    // 1/(Z0 + rs): a section's lossless line seen through rs
-    Real k_hist_;    // Z0/(Z0 + rs): the share of an arriving wave at an end
+    LineExponentials exponentials_;
+    bool dual_;    // the equations with Zc: x below is the current, not the voltage
+    Real at_once_; // sqrt(C/L), or sqrt(L/C) of the dual: Yc or Zc at infinity
+    Real steady_;  // Yc or Zc at DC
 
-    /// The values at a section's lossless line's own ends, inside the series
-    /// resistances: the voltages across them and the currents into them
-    struct HistoryPoint {
+    /// The waves J (E of the dual) that left the ports at an accepted point
+    struct Wave {
         Real time;
-        Real v_a;
-        Real v_b;
-        Real i_a;
-        Real i_b;
+        std::array<Real, 2> port;
     };
-    /// The current sources of the waves arriving at the A and B ends of
-    /// section k at time t, from its values at t - TD/M
-    Real arriving_at_a(int k, Real t) const;
-    Real arriving_at_b(int k, Real t) const;
-    /// The section's values at time t, interpolated in its history
-    HistoryPoint delayed(int k, Real t) const;
-    /// The voltages of the junctions 0..M (0 and M the ports) at time t of
-    /// an accepted point with port voltages v_a and v_b
-    std::vector<Real> junction_voltages(Real t, Real v_a, Real v_b) const;
+    /// What an accepted point leaves to the next step, for the ports A and B:
+    /// x, the voltage (the current of the dual), and the outputs of the
+    /// low-pass filters of LineExponentials, for x and for the arriving wave
+    struct State {
+        Real time = 0.0;
+        std::size_t first_wave = 0;  // of waves_: the last that arrived, or the one before
+        std::array<Real, 2> x{};
+        std::array<std::vector<Real>, 2> own;
+        std::array<std::vector<Real>, 2> through;
+    };
+    /// How the filters go on over a duration d in which their input goes from
+    /// u0 to u1 in a straight line: z1 = u1 + (z0 - u0) decay - (u1 - u0) mean,
+    /// with decay = e^(-rate d) and mean its average over d
+    struct Passage {
+        Real duration = -1.0;
+        std::vector<Real> decay;
+        std::vector<Real> mean;
+    };
+    /// A step from the last accepted point: x's own response at its end is
+    /// slope x + own[port], and arriving[port] is the wave of the other port
+    struct Step {
+        Real length = -1.0;  // -1: none
+        Real slope = 0.0;
+        std::array<Real, 2> own{};
+        std::array<Real, 2> arriving{};
+        std::array<std::vector<Real>, 2> through;  // State::through at its end
+    };
+    /// The conductance of a port and its current source over the step
+    /// (I = conductance V - source)
+    struct Port {
+        Real conductance;
+        std::array<Real, 2> source;
+    };
 
-    mutable std::vector<std::deque<HistoryPoint>> history_;  // one per section
-    mutable std::vector<std::deque<HistoryPoint>> history_saved_;
-    mutable Real current_time_ = 0.0;
-    mutable Real current_time_saved_ = 0.0;
+    const Passage& passage(Real duration) const;
+    Port prepare(Real length) const;
+    Wave wave_at(Real time) const;
+    std::array<Real, 2> port_voltages(const DenseVector& node_voltages) const;
+    void accept_steady_state(const std::array<Real, 2>& voltages);
+
+    std::vector<Wave> waves_;
+    State state_;
+    // For restore_state: the waves accepted since are the last ones
+    State saved_;
+    std::size_t saved_waves_ = 0;
+
+    mutable Step step_;
+    mutable std::array<Passage, 8> passages_;  // the last durations
+    mutable std::size_t next_passage_ = 0;
     mutable Real last_timestep_ = 0.0;
     // The last stamp was TR-BDF2's first stage, whose point t_n + gamma h is
     // not a time point of the line (accept_solution)
     mutable bool last_stamp_was_first_stage_ = false;
-    // The last stamp was the operating point's: the history is its steady
+    // The last stamp was the operating point's: the line is in its steady
     // state (accept_solution)
     mutable bool last_stamp_was_dc_ = false;
     Checkpoint checkpoint() override {
         // The next trial saves its own rejection history before stamping.
-        return checkpoint_fields(history_, current_time_, last_timestep_,
-                                 last_stamp_was_first_stage_, last_stamp_was_dc_);
+        return [restore = checkpoint_fields(waves_, state_, last_timestep_, last_stamp_was_first_stage_,
+                                            last_stamp_was_dc_),
+                this] {
+            restore();
+            step_.length = -1.0;
+        };
     }
 
     void save_state() override;

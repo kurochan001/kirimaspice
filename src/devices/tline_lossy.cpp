@@ -5,9 +5,11 @@
 #include "kirimaspice/devices/tline_lossy.hpp"
 #include "kirimaspice/devices/tline_lossless.hpp"
 #include <fmt/format.h>
-#include <stdexcept>
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
 
 namespace kirimaspice::devices {
 
@@ -19,26 +21,17 @@ TLineLossy::TLineLossy(DeviceId id, const std::string& name,
       nodes_({ap, an, bp, bn}),
       r_per_m_(r_per_m), l_per_m_(l_per_m),
       c_per_m_(c_per_m), g_per_m_(g_per_m),
-      td_(td) {
+      td_(td),
+      exponentials_(r_per_m / l_per_m, g_per_m / c_per_m, td),
+      dual_(g_per_m / c_per_m > r_per_m / l_per_m) {
     if (!(l_per_m_ > 0.0) || !(c_per_m_ > 0.0) || !(td_ > 0.0)) {
         throw std::invalid_argument(fmt::format(
             "O line {}: L, C and TD must be above 0; the length is TD / sqrt(L C)", name));
     }
     length_ = td_ / std::sqrt(l_per_m_ * c_per_m_);
 
-    // The constant-parameter sections (see the class comment): as many as
-    // keep each section's loss at most kLossPerSection
-    z0_ = std::sqrt(l_per_m_ / c_per_m_);
-    g0_ = 1.0 / z0_;
-    const Real loss = std::max(r_per_m_ * length_ / z0_, g_per_m_ * length_ * z0_);
-    sections_ = static_cast<int>(std::clamp(std::ceil(loss / kLossPerSection), 1.0,
-                                            static_cast<Real>(kMaxSections)));
-    const Real m = static_cast<Real>(sections_);
-    tau_ = td_ / m;
-    rs_ = 0.5 * r_per_m_ * length_ / m;
-    gsh_ = 0.5 * g_per_m_ * length_ / m;
-    g_port_ = 1.0 / (z0_ + rs_);
-    k_hist_ = z0_ / (z0_ + rs_);
+    at_once_ = dual_ ? std::sqrt(l_per_m_ / c_per_m_) : std::sqrt(c_per_m_ / l_per_m_);
+    steady_ = at_once_ * std::accumulate(exponentials_.own.begin(), exponentials_.own.end(), 1.0);
 
     reset_state();
 }
@@ -154,8 +147,103 @@ void TLineLossy::stamp_ac(ComplexMNASystem& sys,
 }
 
 //------------------------------------------------------------------------------
-// Transient: the constant-parameter (Bergeron) line
+// Transient: the convolutions of the class comment
 //------------------------------------------------------------------------------
+
+const TLineLossy::Passage& TLineLossy::passage(Real duration) const {
+    // The durations of equal steps differ by the rounding of the times
+    for (const Passage& known : passages_) {
+        if (std::abs(known.duration - duration) <= 1e-9 * duration) return known;
+    }
+    Passage& next = passages_[next_passage_];
+    next_passage_ = (next_passage_ + 1) % passages_.size();
+    const std::size_t n = exponentials_.rates.size();
+    next.duration = duration;
+    next.decay.resize(n);
+    next.mean.resize(n);
+    for (std::size_t k = 0; k < n; ++k) {
+        const Real x = exponentials_.rates[k] * duration;
+        const Real lost = -std::expm1(-x);
+        next.decay[k] = 1.0 - lost;
+        next.mean[k] = x > 0.0 ? lost / x : 1.0;
+    }
+    return next;
+}
+
+TLineLossy::Wave TLineLossy::wave_at(Real time) const {
+    // Linear between the accepted points; before the first, the first (the
+    // operating point's steady state); after the last, the last
+    const auto first = waves_.begin() + static_cast<std::ptrdiff_t>(state_.first_wave);
+    const auto after = std::upper_bound(first, waves_.end(), time,
+                                        [](Real t, const Wave& wave) { return t < wave.time; });
+    if (after == first) return *first;
+    const Wave& before = *(after - 1);
+    if (after == waves_.end()) return before;
+    const Real share = (time - before.time) / (after->time - before.time);
+    return {time, {std::lerp(before.port[0], after->port[0], share), std::lerp(before.port[1], after->port[1], share)}};
+}
+
+TLineLossy::Port TLineLossy::prepare(Real length) const {
+    const std::size_t n = exponentials_.rates.size();
+    if (step_.length != length) {
+        step_.length = length;
+
+        // x's own response: its part from x at the end of the step, and that
+        // of the past
+        {
+            const Passage& over = passage(length);
+            Real slope = 1.0;
+            std::array<Real, 2> own{};
+            for (std::size_t k = 0; k < n; ++k) slope += exponentials_.own[k] * (1.0 - over.mean[k]);
+            for (std::size_t port = 0; port < 2; ++port) {
+                const Real x = state_.x[port];
+                const auto& filtered = state_.own[port];
+                for (std::size_t k = 0; k < n; ++k) {
+                    own[port] += exponentials_.own[k] * (over.mean[k] * x + over.decay[k] * (filtered[k] - x));
+                }
+                step_.own[port] = at_once_ * own[port];
+            }
+            step_.slope = at_once_ * slope;
+        }
+
+        // The waves that arrive during the step left TD earlier, in one or
+        // more straight lines between points accepted then
+        step_.through = state_.through;
+        const Real end = state_.time + length - td_;
+        Wave from = wave_at(state_.time - td_);
+        from.time = state_.time - td_;
+        std::size_t corner = state_.first_wave;
+        while (true) {
+            while (corner < waves_.size() && waves_[corner].time <= from.time + 1e-9 * length) ++corner;
+            const bool last = corner == waves_.size() || waves_[corner].time >= end - 1e-9 * length;
+            Wave to = last ? wave_at(end) : waves_[corner];
+            to.time = last ? end : to.time;
+            const Passage& over = passage(to.time - from.time);
+            for (std::size_t port = 0; port < 2; ++port) {
+                const Real u0 = from.port[1 - port];
+                const Real u1 = to.port[1 - port];
+                auto& filtered = step_.through[port];
+                for (std::size_t k = 0; k < n; ++k) {
+                    filtered[k] = u1 + (filtered[k] - u0) * over.decay[k] - (u1 - u0) * over.mean[k];
+                }
+            }
+            from = to;
+            if (last) break;
+        }
+        for (std::size_t port = 0; port < 2; ++port) {
+            step_.arriving[port] = std::inner_product(exponentials_.through.begin(), exponentials_.through.end(),
+                                                      step_.through[port].begin(),
+                                                      exponentials_.at_once * from.port[1 - port]);
+        }
+    }
+    // I = slope V + own - arriving; the dual, V = slope I + own + arriving
+    Port result{dual_ ? 1.0 / step_.slope : step_.slope, {}};
+    for (std::size_t port = 0; port < 2; ++port) {
+        result.source[port] = dual_ ? (step_.own[port] + step_.arriving[port]) / step_.slope
+                                    : step_.arriving[port] - step_.own[port];
+    }
+    return result;
+}
 
 void TLineLossy::stamp_transient(MNASystem& mna,
                          const DenseVector& node_voltages,
@@ -171,183 +259,114 @@ void TLineLossy::stamp_transient(MNASystem& mna,
     last_stamp_was_first_stage_ = method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef != nullptr &&
                                   tr_bdf2_coef->stage == 1;
 
-    // At a section's lossless line's own end A' (inside rs), as for the T
-    // line (TLineLossless::stamp_transient):
-    //   I_A' = G0 V_A' - [G0 V_B'(t - TD/M) + I_B'(t - TD/M)] = G0 V_A' - h_A
-    // with V_A' = V_A - rs I_A', so I_A' = (G0 V_A - h_A) / (1 + G0 rs), and
-    // the end adds its shunt: I_A = (1/(Z0 + rs) + gsh) V_A - k h_A,
-    // k = Z0/(Z0 + rs). The line's ports are the A end of the first section
-    // and the B end of the last; the delayed values are those at the end of
-    // this step, from the points accepted before it (the step is at most
-    // TD/M).
-    const Real t = current_time_ + timestep;
+    const Port port = prepare(timestep);
     auto idx = [](NodeId n){ return (n == NODE_GND) ? -1 : static_cast<int>(n - 1); };
-    const int port_plus[2] = {idx(nodes_[0]), idx(nodes_[2])};
-    const int port_minus[2] = {idx(nodes_[1]), idx(nodes_[3])};
-    const Real arriving[2] = {arriving_at_a(0, t), arriving_at_b(sections_ - 1, t)};
-    const Real g = g_port_ + gsh_;
-    for (int p = 0; p < 2; ++p) {
-        const int a = port_plus[p];
-        const int b = port_minus[p];
+    const Real g = port.conductance;
+    for (std::size_t p = 0; p < 2; ++p) {
+        const int a = idx(nodes_[2 * p]);
+        const int b = idx(nodes_[2 * p + 1]);
         if (a >= 0) {
             mna.G.add_entry(a, a, g);
             if (b >= 0) mna.G.add_entry(a, b, -g);
-            mna.b[a] += arriving[p];
+            mna.b[a] += port.source[p];
         }
         if (b >= 0) {
             mna.G.add_entry(b, b, g);
             if (a >= 0) mna.G.add_entry(b, a, -g);
-            mna.b[b] -= arriving[p];
+            mna.b[b] -= port.source[p];
         }
     }
 }
 
-TLineLossy::HistoryPoint TLineLossy::delayed(int k, Real t) const {
-    // Linear interpolation in the section's accepted points; before the
-    // first, the first (the operating point's steady state); after the
-    // last, the last
-    const auto& h = history_[static_cast<std::size_t>(k)];
-    if (t <= h.front().time) {
-        return h.front();
-    }
-    if (t >= h.back().time) {
-        return h.back();
-    }
-    auto it = std::lower_bound(h.begin(), h.end(), t,
-                               [](const HistoryPoint& p, Real time) { return p.time < time; });
-    const HistoryPoint& p1 = *(it - 1);
-    const HistoryPoint& p2 = *it;
-    const Real dt = p2.time - p1.time;
-    if (dt < 1e-20) {
-        return p1;
-    }
-    const Real a = (t - p1.time) / dt;
-    return HistoryPoint{t, p1.v_a + a * (p2.v_a - p1.v_a), p1.v_b + a * (p2.v_b - p1.v_b),
-                        p1.i_a + a * (p2.i_a - p1.i_a), p1.i_b + a * (p2.i_b - p1.i_b)};
-}
-
-Real TLineLossy::arriving_at_a(int k, Real t) const {
-    const HistoryPoint p = delayed(k, t - tau_);
-    return k_hist_ * (g0_ * p.v_b + p.i_b);
-}
-
-Real TLineLossy::arriving_at_b(int k, Real t) const {
-    const HistoryPoint p = delayed(k, t - tau_);
-    return k_hist_ * (g0_ * p.v_a + p.i_a);
-}
-
-std::vector<Real> TLineLossy::junction_voltages(Real t, Real v_a, Real v_b) const {
-    // Junction j of sections j-1 and j meets nothing else: the B end of the
-    // one and the A end of the other carry opposite currents,
-    //   g V_j - arriving_at_b(j-1) + g V_j - arriving_at_a(j) = 0,
-    // with g = 1/(Z0 + rs) + gsh, and the arriving waves are known
-    std::vector<Real> v(static_cast<std::size_t>(sections_) + 1);
-    v.front() = v_a;
-    v.back() = v_b;
-    const Real g = g_port_ + gsh_;
-    for (int j = 1; j < sections_; ++j) {
-        v[static_cast<std::size_t>(j)] = (arriving_at_b(j - 1, t) + arriving_at_a(j, t)) / (2.0 * g);
-    }
-    return v;
-}
-
 void TLineLossy::save_state() {
-    history_saved_ = history_;
-    current_time_saved_ = current_time_;
+    // The waves that have arrived are dropped here, where no older state is
+    // kept, and seldom, as the others move
+    if (state_.first_wave > 1000 && 2 * state_.first_wave > waves_.size()) {
+        waves_.erase(waves_.begin(), waves_.begin() + static_cast<std::ptrdiff_t>(state_.first_wave));
+        state_.first_wave = 0;
+    }
+    saved_ = state_;
+    saved_waves_ = waves_.size();
 }
 
 void TLineLossy::restore_state() {
-    history_ = history_saved_;
-    current_time_ = current_time_saved_;
+    state_ = saved_;
+    waves_.resize(saved_waves_);
+    step_.length = -1.0;
 }
 
 void TLineLossy::reset_state() {
-    history_.assign(static_cast<std::size_t>(sections_),
-                    std::deque<HistoryPoint>{HistoryPoint{0.0, 0.0, 0.0, 0.0, 0.0}});
-    current_time_ = 0.0;
+    const std::vector<Real> zero(exponentials_.rates.size(), 0.0);
+    state_ = State{0.0, 0, {}, {zero, zero}, {zero, zero}};
+    waves_.assign(1, Wave{0.0, {}});
+    save_state();
+    step_.length = -1.0;
     last_stamp_was_first_stage_ = false;
     last_stamp_was_dc_ = false;
 }
 
+std::array<Real, 2> TLineLossy::port_voltages(const DenseVector& node_voltages) const {
+    // Ground at element 0 and node k at element k (Device::accept_solution)
+    auto at = [&](NodeId n) { return (n == NODE_GND) ? 0.0 : node_voltages[n]; };
+    return {at(nodes_[0]) - at(nodes_[1]), at(nodes_[2]) - at(nodes_[3])};
+}
+
 void TLineLossy::accept_solution(const DenseVector& node_voltages) {
     // TR-BDF2's first stage ends at t_n + gamma h, between two time points:
-    // the line's clock and history stay at t_n, from which the second stage
+    // the line's clock and waves stay at t_n, from which the second stage
     // steps the whole h (stamp_transient)
     if (last_stamp_was_first_stage_) {
         return;
     }
-    if (!last_stamp_was_dc_) {
-        current_time_ += last_timestep_;
-    }
-
-    // node_voltages is 0-based; NodeId starts at 1 (0 is ground)
-    auto val = [&](NodeId n) { return (n == NODE_GND) ? 0.0 : node_voltages[n]; };
-    const Real v_a = val(nodes_[0]) - val(nodes_[1]);
-    const Real v_b = val(nodes_[2]) - val(nodes_[3]);
-    const auto m = static_cast<std::size_t>(sections_);
-
+    const std::array<Real, 2> voltages = port_voltages(node_voltages);
     if (last_stamp_was_dc_) {
-        // An accepted operating point: the line has been in it for all
-        // t <= 0. In that steady state each section's lossless line is a
-        // wire, and the sections form a ladder: 2 rs between junctions and
-        // 2 gsh from each inner junction, solved for its junction voltages
-        // from the port voltages (a tridiagonal system). Without R the
-        // junctions are at one voltage, and the current is the wire's of the
-        // DC stamp, less what the shunts before a section draw.
-        last_stamp_was_dc_ = false;
-        std::vector<Real> v(m + 1, 0.5 * (v_a + v_b));
-        std::vector<Real> current(m, 0.0);
-        if (rs_ > 0.0) {
-            v.front() = v_a;
-            v.back() = v_b;
-            const Real gs = 1.0 / (2.0 * rs_);
-            // Thomas algorithm for junctions 1..M-1:
-            //   -gs V_{j-1} + (2 gs + 2 gsh) V_j - gs V_{j+1} = 0
-            std::vector<Real> c(m + 1, 0.0), d(m + 1, 0.0);
-            const Real diag = 2.0 * gs + 2.0 * gsh_;
-            for (std::size_t j = 1; j < m; ++j) {
-                const Real rhs = (j == 1 ? gs * v_a : 0.0) + (j == m - 1 ? gs * v_b : 0.0);
-                const Real denom = diag + gs * (j > 1 ? c[j - 1] : 0.0);
-                c[j] = -gs / denom;
-                d[j] = (rhs + gs * (j > 1 ? d[j - 1] : 0.0)) / denom;
-            }
-            for (std::size_t j = m - 1; j >= 1; --j) {
-                v[j] = d[j] - c[j] * (j + 1 < m ? v[j + 1] : 0.0);
-            }
-            for (std::size_t k = 0; k < m; ++k) {
-                current[k] = (v[k] - v[k + 1]) * gs;
-            }
-        } else {
-            const Real i_line = TLineLossless::kDcCoupling * (v_a - v_b);
-            for (std::size_t k = 0; k < m; ++k) {
-                current[k] = i_line + (static_cast<Real>(m) - 1.0 - 2.0 * static_cast<Real>(k)) * gsh_ * v[k];
-            }
-        }
-        for (std::size_t k = 0; k < m; ++k) {
-            const Real v_inner = v[k] - rs_ * current[k];
-            history_[k].assign(1, HistoryPoint{current_time_, v_inner, v_inner, current[k], -current[k]});
-        }
+        accept_steady_state(voltages);
         return;
     }
 
-    // The junction voltages at this point, and each section's inner values
-    // (see stamp_transient)
-    const std::vector<Real> v = junction_voltages(current_time_, v_a, v_b);
-    std::vector<HistoryPoint> points(m);
-    for (std::size_t k = 0; k < m; ++k) {
-        const int kk = static_cast<int>(k);
-        const Real i_a = g_port_ * v[k] - arriving_at_a(kk, current_time_);
-        const Real i_b = g_port_ * v[k + 1] - arriving_at_b(kk, current_time_);
-        points[k] = HistoryPoint{current_time_, v[k] - rs_ * i_a, v[k + 1] - rs_ * i_b, i_a, i_b};
-    }
-    const Real min_time = current_time_ - 2.0 * tau_;
-    for (std::size_t k = 0; k < m; ++k) {
-        auto& h = history_[k];
-        h.push_back(points[k]);
-        while (h.size() > 2 && h.front().time < min_time) {
-            h.pop_front();
+    const Port port = prepare(last_timestep_);
+    const Passage& over = passage(last_timestep_);
+    Wave wave{state_.time + last_timestep_, {}};
+    for (std::size_t p = 0; p < 2; ++p) {
+        const Real current = port.conductance * voltages[p] - port.source[p];
+        const Real x = dual_ ? current : voltages[p];
+        const Real other = dual_ ? voltages[p] : current;
+        wave.port[p] = step_.slope * x + step_.own[p] + other;
+        const Real before = std::exchange(state_.x[p], x);
+        auto& filtered = state_.own[p];
+        for (std::size_t k = 0; k < filtered.size(); ++k) {
+            filtered[k] = x + (filtered[k] - before) * over.decay[k] - (x - before) * over.mean[k];
         }
     }
+    std::swap(state_.through, step_.through);
+    state_.time = wave.time;
+    waves_.push_back(wave);
+    while (state_.first_wave + 1 < waves_.size() && waves_[state_.first_wave + 1].time <= state_.time - td_) {
+        ++state_.first_wave;
+    }
+    step_.length = -1.0;
+}
+
+void TLineLossy::accept_steady_state(const std::array<Real, 2>& voltages) {
+    // An accepted operating point: the line has been in it for all t <= 0,
+    // and every filter passes its constant input
+    last_stamp_was_dc_ = false;
+    const TwoPort dc = two_port(0.0);
+    Wave wave{state_.time, {}};
+    for (std::size_t p = 0; p < 2; ++p) {
+        // The part of Y12 from the difference of the voltages, which is small
+        // for the wire of a line without R
+        const Real current = (dc.y11 + dc.y12).real() * voltages[p] - dc.y12.real() * (voltages[p] - voltages[1 - p]);
+        state_.x[p] = dual_ ? current : voltages[p];
+        wave.port[p] = steady_ * state_.x[p] + (dual_ ? voltages[p] : current);
+    }
+    for (std::size_t p = 0; p < 2; ++p) {
+        std::fill(state_.own[p].begin(), state_.own[p].end(), state_.x[p]);
+        std::fill(state_.through[p].begin(), state_.through[p].end(), wave.port[1 - p]);
+    }
+    state_.first_wave = waves_.size();
+    waves_.push_back(wave);
+    step_.length = -1.0;
 }
 
 } // namespace kirimaspice::devices

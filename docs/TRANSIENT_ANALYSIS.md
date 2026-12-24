@@ -794,7 +794,7 @@ The model details below identify the quantities integrated and the limitations.
 | SCR, TRIAC | No capacitance; their history is the latch, which their stamps set and clear, and a step given up restores it with the rest of their state |
 | `A` bridges | Only in a mixed-signal session ([MIXED_SIGNAL](MIXED_SIGNAL.md)); the CLI rejects a netlist with one |
 | Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`) |
-| Lossy transmission line | Up to 16 sections of the constant-parameter (Bergeron) line, lossless with the loss lumped at their ends; the step is no longer than a section's delay; the history starts from the operating point |
+| Lossy transmission line | The convolutions of the telegrapher's equations, exact for voltages and waves that are straight between the time points, whatever the method: the line's responses are sums of exponentials, so the work grows with the number of steps and not with its square. The step is no longer than `TD`; the history starts from the operating point |
 
 For each MOSFET level, the [overlap test](../tests/scripts/test_cli_analyses.py)
 (`check_transient_overlaps`) covers the six methods by comparing gate voltage

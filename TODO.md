@@ -240,8 +240,11 @@ commit.
   4kT·(2/3)·g<sub>m</sub>, and the noise of level 3, the MESFET, the SCR
   and the TRIAC the circuit's temperature.
 - [x] **Level-1 MOS gate overlap capacitances follow the transient integration method** (S). `GateOverlapHistory` applies the selected method to `CGSO`, `CGDO` and `CGBO`. [Device integration table](docs/TRANSIENT_ANALYSIS.md#device-model-limits)
-- [ ] **The lossy line `O` without its approximation** (L): the LTRA
-  convolution of Roychowdhury and Pederson
+- [x] **The lossy line `O` without its approximation** (L): the convolutions
+  of the telegrapher's equations, as sums of exponentials
+  (`devices::LineExponentials`), within 10<sup>−6</sup> V of the exact answer
+  to a 1 V step for R up to the line's impedance.
+- [ ] **A time point where an edge arrives at the end of a line `T` or `O`** (M)
   ([device models](KNOWN_ISSUES.md#device-models)).
 - [x] **The JFET's noise and `B`** (M): the channel's thermal noise, the
   flicker noise and the doping tail. With `B=0.6`, `KF=1e-15` and `AF=1.2`

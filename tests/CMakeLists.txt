@@ -1185,6 +1185,10 @@ add_executable(test_behavioral_lines unit/test_behavioral_lines.cpp)
 target_link_libraries(test_behavioral_lines PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_behavioral_lines PROPERTIES TIMEOUT 1200)
 
+add_executable(test_line_exponentials unit/test_line_exponentials.cpp)
+target_link_libraries(test_line_exponentials PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_line_exponentials PROPERTIES TIMEOUT 1200)
+
 add_executable(test_frequency_response unit/test_frequency_response.cpp)
 target_link_libraries(test_frequency_response PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_frequency_response PROPERTIES TIMEOUT 1200)

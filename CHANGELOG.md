@@ -9,6 +9,11 @@
   `DB`, `MAG`, `DEG`, `RAD`, `R_I` and `DELAY=`. The operating point, `.DC`, `.AC`,
   `.NOISE` and `.SP` use it; `.TRAN` and `.PZ` are errors. The form was an error.
   [Transfer functions from a table](docs/REFERENCE_MANUAL.md#transfer-functions-from-a-table)
+- **The transient of the lossy line `O` is no longer an approximation.** It
+  solves the telegrapher's equations for any `R` and `G`. A 1 V step through a
+  line of 2 m, 50 Ω and `R=5` differed by up to 0.17 V on its edge, and is now
+  within 10<sup>−8</sup> V of the exact answer. Results with a lossy line
+  change. The step is limited to `TD`, no longer to a sixteenth of it.
 
 ## v0.0.2 — 2026-12-25
 

@@ -1,16 +1,20 @@
 // Copyright (c) 2026 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// The transient of the lossy line O: sections of the constant-parameter
-// (Bergeron) line, the lossless line with its loss lumped at its ends
-// (TLineLossy). A 1 V step through 50 ohm into a line of L = 250 nH/m,
+// The transient of the lossy line O (TLineLossy). A 1 V step through 50 ohm into a line of L = 250 nH/m,
 // C = 100 pF/m (Z0 = 50 ohm) and TD = 10 ns (2 m) loaded by 50 ohm. The
 // expected values: without loss, the lossless line T's; with loss,
 // ngspice-47's LTRA (.model ltra, LEN = 2, `.tran 0.1n 60n`, run
-// 2026-11-21), whose final values are the analytic divider of R length.
+// 2026-11-21), whose final values are the analytic divider of R length; and
+// the exact response, by a numerical inverse Laplace transform of the
+// solution of the telegrapher's equations (Exact).
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -34,12 +38,12 @@ struct Wave {
     }
 };
 
-Wave run(const std::string& line, const std::string& source = "PULSE(0 1 0 0.1n 0.1n 1 2)") {
+Wave run_circuit(const std::string& circuit, double stop, double step) {
     parser::NetlistParser parser;
-    auto parsed = parser.parse_string("t\nV1 in 0 " + source + "\nR1 in a 50\n" + line + "\nR2 b 0 50\n.end\n");
+    auto parsed = parser.parse_string("t\n" + circuit + "\n.end\n");
     solvers::TransientSolver solver(*parsed.circuit, parsed.config);
-    const auto result = solver.solve(0.0, 60e-9, 0.1e-9);
-    EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS) << line;
+    const auto result = solver.solve(0.0, stop, step);
+    EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS) << circuit;
     const NodeId a = parsed.circuit->get_node_id("a");
     const NodeId b = parsed.circuit->get_node_id("b");
     Wave w;
@@ -50,6 +54,68 @@ Wave run(const std::string& line, const std::string& source = "PULSE(0 1 0 0.1n 
     }
     return w;
 }
+
+Wave run(const std::string& line, const std::string& source = "PULSE(0 1 0 0.1n 0.1n 1 2)") {
+    return run_circuit("V1 in 0 " + source + "\nR1 in a 50\n" + line + "\nR2 b 0 50", 60e-9, 0.1e-9);
+}
+
+// The line of 250 nH/m, 100 pF/m and 10 ns between two resistances, driven by
+// a ramp from 0 to 1 V. The response is a sum over the waves that have passed
+// the line n times, each with the delay n TD; what is left of each transform
+// has its singularities on the negative axis only, and Talbot's contour
+// inverts it.
+struct Exact {
+    double r, g, source, load, rise;
+    static constexpr double l = 250e-9, c = 100e-12, delay = 10e-9;
+
+    // Of the wave that has passed n times: even at the near end, odd at the far
+    std::complex<double> transform(std::complex<double> s, int n) const {
+        const std::complex<double> series = std::sqrt(s + r / l), shunt = std::sqrt(s + g / c);
+        const std::complex<double> z = std::sqrt(l / c) * series / shunt;
+        const std::complex<double> near = (source - z) / (source + z), far = (load - z) / (load + z);
+        std::complex<double> wave = z / (z + source) / (s * s) * std::exp(-delay * n * (series * shunt - s));
+        for (int k = 1; k <= n / 2; ++k) wave *= far * (k == 1 && n % 2 == 0 ? 1.0 : near);
+        if (n % 2 == 1) return wave * (1.0 + far);
+        return n == 0 ? wave : wave * (1.0 + near);
+    }
+    // The answer to a source that rises by 1 V/s from t = 0
+    double slope(double t, bool far) const {
+        constexpr int kPoints = 26;
+        double total = 0.0;
+        for (int n = far ? 1 : 0; t - n * delay > 1e-9 * delay; n += 2) {
+            const double left = t - n * delay;
+            const double radius = 2.0 * kPoints / (5.0 * left);
+            std::complex<double> sum = 0.5 * std::exp(radius * left) * transform(radius, n);
+            for (int k = 1; k < kPoints; ++k) {
+                const double angle = k * std::numbers::pi / kPoints;
+                const double cotangent = 1.0 / std::tan(angle);
+                const std::complex<double> s = radius * angle * std::complex<double>(cotangent, 1.0);
+                sum += std::exp(left * s) * transform(s, n) *
+                       std::complex<double>(1.0, angle + (angle * cotangent - 1.0) * cotangent);
+            }
+            total += radius / kPoints * sum.real();
+        }
+        return total;
+    }
+    double at(double t, bool far) const {
+        return (slope(t, far) - (t > rise ? slope(t - rise, far) : 0.0)) / rise;
+    }
+    std::string circuit() const {
+        return "V1 in 0 PWL(0 0 " + std::to_string(rise * 1e9) + "n 1)\nR1 in a " + std::to_string(source) +
+               "\nR2 b 0 " + std::to_string(load) + "\nO1 a 0 b 0 R=" + std::to_string(r) +
+               " L=250n C=100p G=" + std::to_string(g) + " TD=10n\n";
+    }
+    double largest_error(const Wave& found) const {
+        double worst = 0.0;
+        const std::size_t stride = std::max<std::size_t>(1, found.t.size() / 100);
+        for (std::size_t i = 1; i < found.t.size(); i += stride) {
+            if (found.t[i] < 0.01 * rise) continue;
+            worst = std::max({worst, std::abs(found.a[i] - at(found.t[i], false)),
+                              std::abs(found.b[i] - at(found.t[i], true))});
+        }
+        return worst;
+    }
+};
 
 }  // namespace
 
@@ -91,5 +157,63 @@ TEST(TLineLossyTransient, StartsFromTheOperatingPoint) {
     const Wave o = run("O1 a 0 b 0 R=0.5 L=250n C=100p G=0 TD=10n", "DC 1");
     for (double time = 0.5e-9; time < 60e-9; time += 0.5e-9) {
         EXPECT_NEAR(o.at(o.b, time), 50.0 / 101.0, 1e-6) << time;
+    }
+}
+
+TEST(TLineLossyTransient, FollowsTheTelegraphersEquations) {
+    // From a small loss to an RC line, with G, with G alone and with G/C
+    // above R/L, matched and reflecting, at every point: on the edges too.
+    // The rest is the curvature of the voltages within a step.
+    struct Case {
+        Exact exact;
+        double tolerance;
+    };
+    for (const auto& [exact, tolerance] :
+         {Case{{0.5, 0.0, 50.0, 50.0, 0.1e-9}, 1e-9}, Case{{5.0, 0.0, 10.0, 1000.0, 0.1e-9}, 2e-8},
+          Case{{50.0, 0.0, 50.0, 50.0, 0.1e-9}, 2e-6}, Case{{500.0, 0.0, 50.0, 1000.0, 0.1e-9}, 2e-4},
+          Case{{5.0, 1e-3, 50.0, 50.0, 0.1e-9}, 1e-8}, Case{{0.0, 1e-3, 50.0, 1000.0, 0.1e-9}, 1e-8},
+          Case{{1.0, 1e-2, 50.0, 50.0, 0.1e-9}, 1e-6}}) {
+        EXPECT_LE(exact.largest_error(run_circuit(exact.circuit(), 60e-9, 0.1e-9)), tolerance) << exact.circuit();
+    }
+}
+
+TEST(TLineLossyTransient, NeitherTheMethodNorTheStepsMatter) {
+    // The line's step does not depend on the integration method; steps that
+    // are refused and steps of other lengths, here up to the 0.1 ns of .TRAN,
+    // go through save_state and restore_state; and steps may be as long as TD.
+    // The load reflects little: no point is set where an edge arrives, and a
+    // corner of a reflected edge between two points is cut.
+    const Exact exact{50.0, 0.0, 50.0, 50.0, 1e-9};
+    for (const char* options : {"method=gear", "method=tr_bdf2", "method=be", "adaptive_step=1",
+                                "adaptive_step=1 method=tr_bdf2"}) {
+        const Wave found =
+            run_circuit(exact.circuit() + "C1 b 0 1e-20\n.tran 0.1n 60n\n.options " + options, 60e-9, 0.1e-9);
+        EXPECT_LE(exact.largest_error(found), 2e-5) << options;
+    }
+    const Exact slow{5.0, 0.0, 10.0, 1000.0, 10e-9};
+    const Wave found = run_circuit(slow.circuit(), 200e-9, 10e-9);
+    EXPECT_EQ(found.t.size(), 21u);
+    EXPECT_LE(slow.largest_error(found), 1e-4);
+}
+
+TEST(TLineLossyTransient, AfterManyDelays) {
+    // Another edge after 40 delays, when the waves before it have been dropped
+    const Exact exact{5.0, 0.0, 50.0, 1000.0, 0.1e-9};
+    std::string circuit = exact.circuit();
+    circuit.replace(circuit.find(" 1)"), 3, " 1 400n 1 400.1n 0)");
+    const Wave found = run_circuit(circuit, 460e-9, 0.1e-9);
+    for (const double t : {405e-9, 411e-9, 425e-9, 445e-9}) {
+        EXPECT_NEAR(found.at(found.a, t), exact.at(t, false) - exact.at(t - 400e-9, false), 2e-8) << t;
+        EXPECT_NEAR(found.at(found.b, t), exact.at(t, true) - exact.at(t - 400e-9, true), 2e-8) << t;
+    }
+}
+
+TEST(TLineLossyTransient, StaysInItsOperatingPoint) {
+    // The filters of the line start from the steady state of the DC two-port
+    for (const char* values : {"R=500 L=250n C=100p G=0", "R=50 L=250n C=100p G=10m", "R=1 L=250n C=100p G=10m",
+                               "R=0 L=250n C=100p G=1m"}) {
+        const Wave o = run(std::string("O1 a 0 b 0 ") + values + " TD=10n", "DC 1");
+        EXPECT_NEAR(*std::max_element(o.a.begin(), o.a.end()), *std::min_element(o.a.begin(), o.a.end()), 1e-8);
+        EXPECT_NEAR(*std::max_element(o.b.begin(), o.b.end()), *std::min_element(o.b.begin(), o.b.end()), 1e-8);
     }
 }

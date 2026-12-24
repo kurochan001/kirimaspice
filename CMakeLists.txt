@@ -353,6 +353,7 @@ add_library(kirimaspice_lib STATIC
 
     # Transmission Line
     src/devices/tline_lossless.cpp
+    src/devices/line_exponentials.cpp
     src/devices/tline_lossy.cpp
 
     # Solvers

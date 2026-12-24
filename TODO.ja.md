@@ -177,7 +177,9 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **ノイズ**（S）。GaN HEMT は 4kT·(2/3)·g<sub>m</sub> を、レベル 3、MESFET、SCR、TRIAC の
   ノイズは回路の温度を使います。
 - [x] **レベル 1 MOS のゲート重なり容量を指定の過渡積分法で積分する**（S）。`GateOverlapHistory` が `CGSO`、`CGDO`、`CGBO` に指定法を適用します。[デバイス別の積分法](docs/TRANSIENT_ANALYSIS.ja.md)
-- [ ] **近似でない有損失線路 `O`**（L）。Roychowdhury と Pederson の LTRA の畳み込みです
+- [x] **近似でない有損失線路 `O`**（L）。電信方程式の畳み込みを、指数関数の和で計算します（`devices::LineExponentials`）。
+  1 V のステップの応答は、R が線路のインピーダンス程度までなら、厳密解と 10<sup>−6</sup> V 以内で一致します。
+- [ ] **線路 `T` と `O` の端に波の縁が届く時刻に、計算点を置く**（M）
   （[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [x] **JFET のノイズと `B`**（M）。チャネルの熱雑音、フリッカー雑音、ドーピングの裾を実装しました。
   `B=0.6`、`KF=1e-15`、`AF=1.2` で、出力の雑音と動作点が ngspice-42 と 5 桁一致しました（2026-12-18 に実行）
