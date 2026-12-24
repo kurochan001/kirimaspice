@@ -255,7 +255,7 @@ TSTOP を取ります。
 | 受動素子、結合、線路 | resistor、capacitor、inductor、mutual_inductance、tline_lossless、tline_lossy |
 | 電源 | voltage_source、current_source（どちらも `waveform.hpp` の波形と一緒に）、behavioral_source、vcvs、vccs、cccs、ccvs |
 | ダイオードとバイポーラ | diode、bjt（bjt_npn と bjt_pnp は別名） |
-| MOSFET | mosfet_base、mosfet_level1、mosfet_level3、mosfet_bsim3（bsim3_core と一緒に）、mosfet_bsim4（bsim4_core とそのパラメータと一緒に）、mosfet_sic、finfet |
+| MOSFET | mosfet_base、mosfet_level1、mosfet_level3、mosfet_bsim3（bsim3_core と一緒に）、mosfet_bsim4（bsim4_core とそのパラメータと一緒に。bsim_equations は BSIM3 と BSIM4 に共通の方程式）、mosfet_sic、finfet |
 | パワー素子とそのほか | gan_hemt、vdmos、igbt、jfet、mesfet、scr、triac |
 | ミックスドシグナルの境界 | bridge（`DacBridge` と `AdcBridge`。`A` の素子） |
 

@@ -317,7 +317,7 @@ BJT, the level-1 MOSFET and the resistor keep a parameter set through
 | passive, coupling, lines | resistor, capacitor, inductor, mutual_inductance, tline_lossless, tline_lossy |
 | sources | voltage_source, current_source (both with a waveform of `waveform.hpp`), behavioral_source, vcvs, vccs, cccs, ccvs |
 | diodes and bipolar | diode, bjt (bjt_npn and bjt_pnp are aliases) |
-| MOSFET | mosfet_base, mosfet_level1, mosfet_level3, mosfet_bsim3 (with bsim3_core), mosfet_bsim4 (with bsim4_core and its parameters), mosfet_sic, finfet |
+| MOSFET | mosfet_base, mosfet_level1, mosfet_level3, mosfet_bsim3 (with bsim3_core), mosfet_bsim4 (with bsim4_core and its parameters; bsim_equations has the equations that BSIM3 and BSIM4 share), mosfet_sic, finfet |
 | power and others | gan_hemt, vdmos, igbt, jfet, mesfet, scr, triac |
 | mixed-signal boundary | bridge (`DacBridge` and `AdcBridge`, the `A` element) |
 

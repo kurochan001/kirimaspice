@@ -246,28 +246,6 @@ private:
     template <typename T>
     T compute_rds(const T& vgsteff, const T& sqrtPhis, Real temperature) const;
 
-    /// Calculate Lambda (channel-length modulation parameter)
-    /// Reference: ngspice b4ld.c lines 1593-1609
-    /// @param vgsteff Effective gate overdrive voltage [V]
-    /// @return Lambda coefficient (dimensionless)
-    template <typename T>
-    T compute_lambda(const T& vgsteff) const;
-
-    /// Calculate vdsat using complex formula (Branch 2)
-    /// Reference: ngspice b4ld.c lines 1636-1679
-    /// @param Vgst2Vtm Vgsteff + 2.0*Vtm [V]
-    /// @param Abulk Bulk charge effect coefficient
-    /// @param EsatL Esat × Leff [V]
-    /// @param Rds Drain-source resistance [Ω]
-    /// @param Lambda Channel-length modulation parameter
-    /// @param Weff Effective channel width [m]
-    /// @param vgsteff Effective gate overdrive voltage [V]
-    /// @param vsat Saturation velocity [m/s] (vsattemp in ngspice)
-    /// @return Vdsat (velocity saturation drain voltage) [V]
-    template <typename T>
-    T compute_vdsat_complex(const T& Vgst2Vtm, const T& Abulk, const T& EsatL, const T& Rds,
-                            const T& Lambda, Real Weff, const T& vgsteff, Real vsat) const;
-
     /// Effective gate overdrive (BSIM4 manual, eq. 3.7).
     /// Depletion capacitance per unit area at the surface potential phis [F/m²]
     template <typename T>
@@ -288,15 +266,6 @@ private:
     /// @return pair {Coxeff [F/m²], beta [A/V²]}
     template <typename T>
     std::pair<T, T> compute_coxeff_and_beta(const T& vgsteff, const T& ueff) const;
-
-    /// Smoothed effective drain voltage Vdseff.
-    /// Reference: ngspice b4ld.c lines 1682-1721.
-    /// @param vdsat Saturation drain voltage [V]
-    /// @param vds   Actual drain-source voltage [V]
-    /// @param delta Smoothing parameter
-    /// @return Vdseff [V]
-    template <typename T>
-    T compute_vdseff(const T& vdsat, const T& vds, Real delta) const;
 
     /// Substrate current body-effect voltage VASCBE.
     /// Reference: ngspice b4ld.c lines 1992-2011. Must be called after Vdseff is known.

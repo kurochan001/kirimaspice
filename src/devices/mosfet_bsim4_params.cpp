@@ -22,11 +22,13 @@
 // BSIM4 parameter initialization and derived parameter calculation
 
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
+#include "kirimaspice/devices/bsim_equations.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/util/units.hpp"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 #include <spdlog/spdlog.h>
@@ -41,9 +43,7 @@ namespace {
 
 // Intrinsic silicon density for the default material model, in cm^-3.
 Real intrinsic_density(Real T) {
-    const Real vt = bsim4_thermal_voltage(T);
-    return 1.45e10 * std::pow(T / 300.15, 1.5) *
-           std::exp(21.5565981 - core::silicon_band_gap(T) / (2.0 * vt));
+    return bsim::intrinsic_density(T, bsim4_thermal_voltage(T));
 }
 
 // Exponential continuation used by the BSIM4 trap model in both its
@@ -539,18 +539,11 @@ void BSIM4Params::compute_derived_params(Real temp) {
         }
     } else if (toxe > 0.0) {
         const Real coxe = epsrox * eps0 / toxe;
-        Real vbx_eff = vbx_given ? vbx : phi - 7.7348e-4 * ndep * xt * xt;
-        if (vbx_eff > 0.0) {
-            vbx_eff = -vbx_eff;
-        }
-        const Real vbm_eff = (vbm > 0.0) ? -vbm : vbm;
-        const Real g1 = gamma1_given ? gamma1 : 5.753e-12 * std::sqrt(ndep) / coxe;
-        const Real g2 = gamma2_given ? gamma2 : 5.753e-12 * std::sqrt(nsub) / coxe;
-        const Real t0 = g1 - g2;
-        const Real t1 = std::sqrt(phi - vbx_eff) - sqrtPhi;
-        const Real t2 = std::sqrt(phi * (phi - vbm_eff)) - phi;
-        k2 = t0 * t1 / (2.0 * t2 + vbm_eff);
-        k1 = g2 - 2.0 * k2 * std::sqrt(phi - vbm_eff);
+        constexpr Real kFromDoping = std::numeric_limits<Real>::quiet_NaN();
+        const auto body = bsim::body_effect(phi, coxe, ndep, nsub, xt, vbm, gamma1_given ? gamma1 : kFromDoping,
+                                            gamma2_given ? gamma2 : kFromDoping, vbx_given ? vbx : kFromDoping);
+        k1 = body.k1;
+        k2 = body.k2;
     }
 
     // VBSC, the body bias below which Vbseff no longer follows Vbs (BSIM4

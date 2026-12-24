@@ -33,6 +33,7 @@ ECL_LICENSE = "Apache-2.0 WITH LLVM-exception AND ECL-2.0"
 # Files with parts based on the BSIM4 4.8.3 model code (ECL-2.0); see the notice in each.
 ECL_FILES = {
     "include/kirimaspice/devices/bsim4_core.hpp",
+    "include/kirimaspice/devices/bsim_equations.hpp",
     "include/kirimaspice/devices/mosfet_bsim4.hpp",
     "include/kirimaspice/devices/mosfet_bsim4_params.hpp",
     "src/devices/bsim4_core.cpp",
