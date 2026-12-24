@@ -62,7 +62,7 @@ class CliAnalyses(unittest.TestCase):
             result, plots = self.run_deck(
                 f"{divider}.control\nop\n{leave}\nalter r2=3k\nop\n.endc\n.dc V1 0 1 1\n.end\n")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(plots, ["DC Sweep", "DC Operating Point"])
+            self.assertEqual(plots, ["DC Operating Point", "DC Sweep"])
             self.assertEqual(re.findall(r"(?m)^V\(out\) = (\S+) V$", result.stdout), ["1"])
         result, plots = self.run_deck(
             divider + ".control\nforeach r 1k 2k\nrepeat 2\nalter r2=$r\nop\n"
@@ -195,7 +195,7 @@ class CliAnalyses(unittest.TestCase):
                     "meas tran level find v(out) at=4u\nac lin 1 150 150\nprint vr(out)\nend\n" +
                     finish + "\nprint vi(out)\n.endc\n.end\n")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(plots, ["DC Sweep", "DC Operating Point", "Transient Analysis"])
+                self.assertEqual(plots, ["DC Operating Point", "DC Sweep", "Transient Analysis"])
                 self.assertEqual(self.table(result.stdout, "DC Sweep Table")[0], ["V1", "v(out)"])
                 self.assertIn("Time (s)\tv(in,out)\n", result.stdout)
                 self.assertRegex(result.stdout, r"(?m)^peak = 1\.33333 ")
@@ -231,8 +231,8 @@ class CliAnalyses(unittest.TestCase):
 
     def test_alter_keeps_the_settings_of_each_control_plot(self):
         # The tap is Vin*R2/(R1+R2). A sweep ending at 4 V must not
-        # change the DC bias of 2 V used by op and tran. The CLI groups
-        # plots by analysis, so it must revisit earlier settings.
+        # change the DC bias of 2 V used by op and tran. The plots stand in
+        # the order of the commands.
         result, plots = self.run_deck(
             "Divider in a loop\nVin in 0 DC 2 AC 4\nR1 in out 1k\nR2 out 0 1k\n.control\n"
             "foreach r 1k 3k 7k\nalter @R1[r]=$r\nop\n"
@@ -241,7 +241,7 @@ class CliAnalyses(unittest.TestCase):
             "ac lin 3 1 3\nmeas ac gain find vr(out) at=2\n"
             "tf v(out) Vin\nend\nalter R1=9k\n.endc\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(plots, ["DC Sweep"] * 3 + ["DC Operating Point"] * 3 + ["Transient Analysis"] * 3)
+        self.assertEqual(plots, ["DC Operating Point", "DC Sweep", "Transient Analysis"] * 3)
         for label, expected in ((r"V\(out\)", [1, .5, .25]), ("peak", [2, 1, .5]),
                                 ("bias", [1, .5, .25]), ("gain", [2, 1, .5]),
                                 (r"Transfer function v\(out\)/Vin", [.5, .25, .125])):
@@ -875,7 +875,8 @@ class CliAnalyses(unittest.TestCase):
 
     def test_each_control_tf_selects_its_input_and_output_port(self):
         # ngspice-47. Suppressing Vin leaves a two-node admittance matrix;
-        # its inverse gives the branch transfer and the port resistances.
+        # its inverse gives the branch transfer and the port resistances. The
+        # line of the netlist follows the .CONTROL block.
         result, plots = self.run_deck(
             "transfer requests\nVdrive in 0 1.2\nIexc 0 b .11m\nR1 in a 390\n"
             "R2 a 0 1250\nR3 a b 710\nR4 b 0 2200\n.tf i(Vdrive) Vdrive\n"
@@ -885,9 +886,9 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(plots, [])
         blocks = result.stdout.split("=== Transfer Function ===")[1:]
         current = (690.9218806, 690.9218806, 690.9218806)
-        expected = ((-.000790889561, 1264.399038, 1264.399038),
-                    (.1687294435, 1264.399038, 552.8251488), current, current,
-                    (.5228236278, 690.9218806, 1e20))
+        expected = ((.1687294435, 1264.399038, 552.8251488), current, current,
+                    (.5228236278, 690.9218806, 1e20),
+                    (-.000790889561, 1264.399038, 1264.399038))
         for block, values in zip(blocks, expected, strict=True):
             actual = re.findall(r"^(?:Transfer function|Input resistance|Output resistance).*? = (\S+)", block, re.M)
             for value, ref in zip(actual, values, strict=True):
@@ -1138,7 +1139,8 @@ class CliAnalyses(unittest.TestCase):
 
     def test_pole_zero_keeps_each_directive_and_control_loop_request(self):
         # The two RC outputs have the same two natural poles. Changing the
-        # observed branch changes which pole is cancelled by a zero.
+        # observed branch changes which pole is cancelled by a zero. The
+        # lines of the netlist follow the .CONTROL block.
         result, _ = self.run_deck(
             "two outputs\nR1 in a 1k\nC1 a 0 1u\nR2 in b 2k\nC2 b 0 1u\n"
             ".pz in 0 a 0 vol zer\n.pz in 0 b 0 vol zer\n"
@@ -1146,7 +1148,7 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         blocks = result.stdout.split("Pole-Zero Analysis Results")[1:]
         self.assertEqual(len(blocks), 4, result.stdout + result.stderr)
-        expected = (-500.0, -1000.0, -500.0, -500.0)
+        expected = (-500.0, -500.0, -500.0, -1000.0)
         for block, zero in zip(blocks, expected):
             match = re.search(r"Zeros \(s-plane\):.*?^\s*1\s+(\S+)", block, re.MULTILINE | re.DOTALL)
             self.assertIsNotNone(match, block)
