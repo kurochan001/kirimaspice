@@ -3004,8 +3004,8 @@ class CliAnalyses(unittest.TestCase):
         for body, expected_exit, message in (
             ("R1 in out 1k\n.pz in 0 out 0 other pz", 2, "VOL or CUR"),
             ("R1 in out 1k\n.pz in 0 missing 0 vol pz", 1, "missing"),
-            ("Vdrive in 0 0\nR1 in out 1k\n.pz in 0 out 0 vol pz", 1, "singular"),
-            ("Vdrive in 0 0\nR1 in out 1k\nD1 out 0 dm\n.model dm D\n"
+            ("Vbias x 0 0\nE1 in 0 x 0 1\nR1 in out 1k\n.pz in 0 out 0 vol pz", 1, "singular"),
+            ("Vdrive in 0 0\nT1 in 0 out 0 Z0=50 TD=1n\nR1 out 0 50\n"
              ".pz out 0 Vdrive pz", 1, "unsupported device"),
         ):
             with self.subTest(message=message):
