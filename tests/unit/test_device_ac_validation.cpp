@@ -94,7 +94,7 @@ TEST_F(DiodeACValidation, MatchesNgspice) {
 class BJTAmplifierACValidation : public ::testing::Test {
 protected:
     void SetUp() override {
-        ref_data_path = kirimaspice::test::source_path("tests/validation/bjt_amplifier_ac_ngspice.csv").string();
+        ref_data_path = kirimaspice::test::source_path("validation/bjt_amplifier_ac_ngspice.csv").string();
         if (!fs::exists(ref_data_path)) {
             GTEST_SKIP() << "Reference data not found: " << ref_data_path;
         }

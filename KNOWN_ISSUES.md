@@ -31,24 +31,12 @@ The known-failure list is empty.
 - `CMOS_Inverter.DCTransferCharacteristic_HighInput` used to require an output
   of at least 0 V and saw -4.1e-25 V on arm64, which is roundoff around the
   exact value of 0 V; its lower bound now allows -1e-12 V.
-- The ngspice version used to make most of the reference data in
-  `validation/` and `tests/validation/` is not recorded. Recorded examples include
-  `validation/mosfet_2stage_amplifier_ac_ngspice.csv`, written by
-  ngspice-45.2, and the inverter-chain reference described below. The twenty comparison tests that read `validation/` were
-  skipped until their data paths were corrected; they have run since then
-  on Linux (x86-64) with clang 20.1.8 and GCC 15.2.0, and CI run
-  44613253295 passed them with GCC 13.3.0 and clang 18.1.3. At `60c52d5`
-  they pass on macOS (arm64) too, where CTest skips no test; Windows is
-  not confirmed. The decks that write the AC reference CSVs are in
-  `validation/`. `tests/validation/diode_ac.cir` and
-  `tests/validation/resistor_mesh_*.cir` write ngspice's output to `.dat`
-  and `.txt` files, not to `validation/diode_ac_ngspice.csv` and
-  `validation/resistor_mesh_*_dc.csv`. Those CSVs agree with ngspice-47's
-  output of these decks: the diode's within 3·10<sup>−8</sup> (relative)
-  at all 11 frequencies, and the five node voltages of each mesh, given to
-  six digits, within 5·10<sup>−7</sup> V (run on 2026-12-06). Which
-  version wrote the CSVs, and how they were made from that output, is not
-  confirmed.
+- ngspice-47 reproduces the reference data of `validation/` and
+  `tests/validation/` from the decks beside it (2026-12-24); the version that
+  first wrote most of the older files is not recorded.
+  [validation/README.md](validation/README.md) lists the files, and
+  `tools/check_references.py` repeats the comparison. The comparison tests
+  pass on Linux (x86-64) and macOS (arm64); Windows is not confirmed.
 - `BSIM4TemperatureValidationTest.TemperatureSweepValidation` reads
   `tests/validation/bsim4_temperature_refs.json`, which
   `scripts/bench/generate_bsim4_temperature_refs.py` generated with

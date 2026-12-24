@@ -160,10 +160,9 @@ commit.
   two tools stay outside CTest.
 - [x] **Restore the six diode and BJT tests** (M). `1a8a334` supplies
   the project-owned model cards. `ae9a6a4` removes the passing cases from the known-failure list.
-- [ ] **The ngspice versions of the reference data** (M): most data in
-  `validation/` and `tests/validation/` do not record the ngspice that
-  wrote them. Record it, or rerun the decks with a recorded version
-  ([tests](KNOWN_ISSUES.md#tests)).
+- [x] **The ngspice versions of the reference data** (M): every file has its
+  deck, ngspice-47 reproduces them, and `tools/check_references.py` repeats
+  the comparison ([list](validation/README.md)).
 
 ## 4. Device models
 

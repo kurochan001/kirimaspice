@@ -17,13 +17,4 @@ C1 n2 0 1u
 * Transient analysis: 0-5ms with 0.1ms timestep
 .tran 0.1m 5m UIC
 
-* Control block for batch mode execution
-.control
-run
-set hcopydevtype=ascii
-set width=200
-print time v(n1) v(n2) > results/rc_transient_ngspice.txt
-quit
-.endc
-
 .end

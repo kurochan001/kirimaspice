@@ -234,10 +234,11 @@ holds no knowledge of the tests.
   reason, and needs a person's approval, recorded as an `Approved-by`
   trailer. New tests with their expected values may go with the
   implementation.
-- Some older reference files in `validation/` omit the ngspice version.
-  The inverter-chain waveform records ngspice-47 in its header. New reference data records the ngspice version, the
-  command and the netlist. The scripts in `scripts/` run ngspice to make
-  BSIM4 reference data:
+- [validation/README.md](../validation/README.md) lists the reference data,
+  its decks and the ngspice version that reproduces it;
+  `tools/check_references.py` runs the decks and compares. New reference
+  data comes with its deck and a line in that list. The scripts in
+  `scripts/` run ngspice to make BSIM4 reference data:
 
   | Script | Writes |
   | --- | --- |

@@ -1,0 +1,14 @@
+* Half-wave rectifier: a diode and a load of 1 kohm at a sine of 10 V, 60 Hz
+V1 in 0 SIN(0 10 60)
+D1 in out dd
+R1 out 0 1k
+.model dd D(IS=1e-14 N=1)
+.control
+set wr_singlescale
+set wr_vecnames
+option numdgt=7
+tran 10u 50m
+wrdata validation/diode_rectifier_ngspice.txt v(in) v(out) i(V1)
+quit
+.endc
+.end

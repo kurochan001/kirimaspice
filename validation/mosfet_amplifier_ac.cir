@@ -33,7 +33,7 @@ set wr_singlescale
 set wr_vecnames
 option numdgt=7
 * Output real and imaginary parts of v(d)
-wrdata mosfet_amplifier_ac_ngspice.csv Re(v(d)) Im(v(d))
+wrdata validation/mosfet_amplifier_ac_ngspice.csv Re(v(d)) Im(v(d))
 
 quit
 .endc

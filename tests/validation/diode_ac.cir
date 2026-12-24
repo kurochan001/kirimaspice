@@ -11,6 +11,6 @@ D1 out 0 D1N4148
 
 .control
 ac dec 10 1k 10k
-wrdata diode_ac_ngspice.dat v(out)
+wrdata validation/diode_ac_ngspice.csv v(out)
 .endc
 .end

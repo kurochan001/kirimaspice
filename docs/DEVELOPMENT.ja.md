@@ -196,9 +196,9 @@ flowchart TD
 - 既存の期待値を変える、消す、緩める変更、テストを消すか名前を変える変更、`tests/known_failures.txt` に
   テストを足す変更は、`src/` の変更とは別のコミットにし、理由を書き、人の承認を得て、それを
   `Approved-by` のトレーラーに記録します。新しいテストとその期待値は、実装と一緒でかまいません。
-- `validation/` の古い参照データには、生成に使った ngspice の版が分からないものがあります。
-  3 段インバータの波形はヘッダーに ngspice-47 と記録しています。新しい参照データには、
-  ngspice の版、コマンド、ネットリストを記録します。`scripts/` のスクリプトは、ngspice を実行して BSIM4 の
+- [validation/README.ja.md](../validation/README.ja.md) に、参照データ、そのデッキ、再現した ngspice の版の
+  一覧があります。`tools/check_references.py` は、デッキを実行して比べます。新しい参照データは、デッキと
+  一緒に置き、この一覧に 1 行を足します。`scripts/` のスクリプトは、ngspice を実行して BSIM4 の
   参照データを作ります。
 
   | スクリプト | 書き出すもの |

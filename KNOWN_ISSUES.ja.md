@@ -27,19 +27,10 @@ NPN のテスト用モデルカードを使います。既知の失敗の一覧�
 - `CMOS_Inverter.DCTransferCharacteristic_HighInput` は、以前は出力電圧が 0 V 以上であることを
   確かめ、arm64 で -4.1e-25 V を得ていました。これは厳密解 0 V の丸め誤差なので、下限を
   -1e-12 V まで許すようにしました。
-- `validation/` と `tests/validation/` の参照データの大部分は、作った ngspice の版が記録されていません。
-  版が分かっている例には、ngspice-45.2 で作った `validation/mosfet_2stage_amplifier_ac_ngspice.csv` と、
-  下記のインバータの参照波形があります。
-  `validation/` を読む比較のテスト 20 件は、データの探索先を直すまでスキップされていました。
-  それ以後は Linux（x86-64）の clang 20.1.8 と GCC 15.2.0 で実行し、CI run 44613253295 では
-  GCC 13.3.0 と clang 18.1.3 でもすべて合格しました。`60c52d5` では macOS（arm64）でも合格し、CTest は
-  どのテストもスキップしません。Windows は未確認です。
-  AC 参照の CSV を書くデッキは `validation/` にあります。`tests/validation/diode_ac.cir` と
-  `tests/validation/resistor_mesh_*.cir` は ngspice の出力を `.dat` と `.txt` のファイルに書き、
-  `validation/diode_ac_ngspice.csv` と `validation/resistor_mesh_*_dc.csv` には書きません。これらの CSV は、
-  このデッキの ngspice-47 の出力と一致します。ダイオードは 11 の周波数すべてで相対 3·10<sup>−8</sup> 以内、
-  各メッシュの 5 つのノード電圧は、6 桁で書かれた値が 5·10<sup>−7</sup> V 以内です（2026-12-06 に実行）。
-  CSV を書いた版と、その出力から CSV をどう作ったかは未確認です。
+- ngspice-47 は、`validation/` と `tests/validation/` の参照データを、一緒に置いたデッキから再現します
+  （2026-12-24）。古いファイルの多くは、最初に書いた版が記録されていません。ファイルの一覧は
+  [validation/README.ja.md](validation/README.ja.md) にあり、`tools/check_references.py` で同じ比較を
+  繰り返せます。比較のテストは Linux（x86-64）と macOS（arm64）で合格します。Windows は未確認です。
 - `BSIM4TemperatureValidationTest.TemperatureSweepValidation` は、
   `scripts/bench/generate_bsim4_temperature_refs.py` が ngspice-45.2 で生成した
   `tests/validation/bsim4_temperature_refs.json` を読みます。しきい値、飽和電圧、電流、gm、gds は、この参照の

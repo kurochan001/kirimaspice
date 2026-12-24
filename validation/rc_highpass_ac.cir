@@ -20,7 +20,7 @@ set wr_singlescale
 set wr_vecnames
 option numdgt=7
 * Output real and imaginary parts of v(out)
-wrdata rc_highpass_ac_ngspice.csv Re(v(out)) Im(v(out))
+wrdata validation/rc_highpass_ac_ngspice.csv Re(v(out)) Im(v(out))
 
 quit
 .endc

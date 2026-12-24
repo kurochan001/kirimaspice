@@ -15,13 +15,4 @@ L1 n2 0 10m
 * UIC = Use Initial Conditions (default zero for inductors)
 .tran 0.01m 0.5m 0 0.01m UIC
 
-* Control block for batch mode execution
-.control
-run
-set hcopydevtype=ascii
-set width=200
-print time v(n1) v(n2) i(V1) > results/rl_transient_ngspice.txt
-quit
-.endc
-
 .end

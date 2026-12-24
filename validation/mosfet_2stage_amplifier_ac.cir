@@ -44,7 +44,7 @@ ac dec 20 10 1Meg
 set wr_singlescale
 set wr_vecnames
 option numdgt=7
-wrdata mosfet_2stage_amplifier_ac_ngspice.csv Re(v(out)) Im(v(out))
+wrdata validation/mosfet_2stage_amplifier_ac_ngspice.csv Re(v(out)) Im(v(out))
 quit
 .endc
 

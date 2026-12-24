@@ -1,0 +1,13 @@
+* RLC step response (R=1Ω, high Q) with ngspice's default method, the trapezoidal rule
+V1 in 0 5
+R1 in n1 1
+L1 n1 out 1m
+C1 out 0 10u
+.tran 1e-7 1e-3 uic
+.control
+  run
+  set filetype=ascii
+  wrdata validation/rlc_resonance_ngspice_ref.txt v(out)
+  quit
+.endc
+.end
