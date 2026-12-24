@@ -98,7 +98,7 @@ public:
 
     /// The circuit's temperature [K], which the noise sources take (SPICE's
     /// 4kT). The device's currents do not change with it.
-    void set_temperature(Real temp_kelvin) { temperature_ = temp_kelvin; }
+    void set_temperature(Real temp_kelvin) override { temperature_ = temp_kelvin; }
     bool is_dynamic() const override { return false; }  // No dynamic capacitance in this model
 
     // AC analysis: Small-signal linearization

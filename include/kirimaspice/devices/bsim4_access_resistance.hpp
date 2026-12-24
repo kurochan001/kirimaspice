@@ -21,7 +21,7 @@ public:
     bool is_dynamic() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }
 
-    void set_temperature(Real kelvin);
+    void set_temperature(Real kelvin) override;
     void stamp_dc_linear(MNASystem& system, const DenseVector& x) const override;
     void stamp_dc_nonlinear(MNASystem& system, const DenseVector& x) const override;
     void stamp_transient(MNASystem& system, const DenseVector& x, Real, IntegrationMethod,

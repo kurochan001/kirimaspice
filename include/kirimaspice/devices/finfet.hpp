@@ -180,7 +180,7 @@ public:
     NodeId source() const { return nodes_[2]; }
 
     /// Set temperature and update temperature-dependent parameters
-    void set_temperature(Real temp_kelvin) { temperature_ = temp_kelvin; }
+    void set_temperature(Real temp_kelvin) override { temperature_ = temp_kelvin; }
 
     // Physical constants
     static constexpr Real gmin_default = 1e-12;

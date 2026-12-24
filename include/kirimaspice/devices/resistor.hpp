@@ -61,7 +61,7 @@ public:
     void set_temperature_coefficients(Real tc1, Real tc2);
     void set_temperature_coefficients(Real tc1, Real tc2, Real tnom_kelvin);
     /// The resistance at temp_K (kelvin), from the value at TNOM
-    void set_temperature(Real temp_K);
+    void set_temperature(Real temp_K) override;
 
     // Sensitivity analysis: Parameter access. "R" is the value at TNOM; a
     // value set through it is kept at TNOM and scaled to the temperature

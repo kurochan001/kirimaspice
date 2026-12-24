@@ -132,7 +132,7 @@ public:
         const DenseVector& dc_solution, Real frequency) const override;
 
 
-    void set_temperature(Real temp_kelvin) {
+    void set_temperature(Real temp_kelvin) override {
         if (temp_kelvin <= 0.0) {
             throw std::runtime_error("Temperature must be positive: " + name_);
         }

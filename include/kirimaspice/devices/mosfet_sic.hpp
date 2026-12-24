@@ -165,7 +165,7 @@ public:
     void restore_state() override;
 
     // Temperature control
-    void set_temperature(Real temp_kelvin);
+    void set_temperature(Real temp_kelvin) override;
     Real get_temperature() const { return temperature_; }
 
     // Parameter access

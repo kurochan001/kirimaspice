@@ -132,7 +132,7 @@ public:
     /// Scale IS (XTI, EG), BF and BR (XTB), and ISE and ISC (XTI, EG, NE or
     /// NC, XTB) to temp_kelvin. Both junctions use their temperature-
     /// adjusted potential and zero-bias depletion capacitance.
-    void set_temperature(Real temp_kelvin);
+    void set_temperature(Real temp_kelvin) override;
 
     // Parameters
     Real saturation_current() const { return is_; }

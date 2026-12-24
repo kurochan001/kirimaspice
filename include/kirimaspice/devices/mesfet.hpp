@@ -431,7 +431,7 @@ public:
 
     /// The circuit's temperature [K], which the noise sources take (SPICE's
     /// 4kT). The device's currents do not change with it.
-    void set_temperature(Real temp_kelvin) { temperature_ = temp_kelvin; }
+    void set_temperature(Real temp_kelvin) override { temperature_ = temp_kelvin; }
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
     Real lambda() const { return lambda_; }
 

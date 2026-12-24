@@ -167,7 +167,7 @@ public:
 
     /// Set operating temperature (for temperature sweep support)
     /// @param temp_kelvin Operating temperature [K]
-    void set_temperature(Real temp_kelvin);
+    void set_temperature(Real temp_kelvin) override;
 
     // Accessors
     const BSIM4Params& params() const { return params_; }

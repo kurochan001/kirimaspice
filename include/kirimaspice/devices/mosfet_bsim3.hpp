@@ -96,7 +96,7 @@ public:
     }
 
     /// The operating temperature [K]
-    void set_temperature(Real temperature);
+    void set_temperature(Real temperature) override;
     Real get_temperature() const { return core_.temperature(); }
 
     /// The parameters as the card and the element line give them

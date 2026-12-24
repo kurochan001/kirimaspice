@@ -191,6 +191,10 @@ public:
     /// the device makes no guarantee about rows outside its matrix stamp.
     virtual std::span<const NodeId> rhs_only_nodes() const { return {}; }
 
+    /// Take the parameters at the device's temperature (kelvin). A device
+    /// without a temperature model does nothing.
+    virtual void set_temperature(Real kelvin) { (void)kelvin; }
+
     /// Is device linear? (R, C, L, independent sources are true)
     virtual bool is_linear() const = 0;
 

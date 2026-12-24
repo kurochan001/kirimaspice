@@ -155,7 +155,7 @@ public:
     /// Set the temperature: KP(T) = KP (T/TNOM)^UTE, and PHI(T) and VTO(T)
     /// through the band gap, as SPICE's level 1 (the equations in the
     /// implementation)
-    void set_temperature(Real temp_kelvin);
+    void set_temperature(Real temp_kelvin) override;
 
     /// Get operating point currents and conductances (for debugging/validation)
     /// @param v_gs_eff: Effective gate-source voltage (vgs for N, vsg for P)

@@ -80,7 +80,7 @@ public:
 
     /// Set the operating temperature [K] of the channel, its derivatives and
     /// noise, the bulk junctions and the gate capacitances.
-    void set_temperature(Real temp_kelvin);
+    void set_temperature(Real temp_kelvin) override;
     /// Always: TOX, which has a default, gives the gate its capacitance.
     bool is_dynamic() const override { return true; }
 

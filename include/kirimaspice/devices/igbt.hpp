@@ -340,7 +340,7 @@ public:
     }
 
     // Temperature control
-    void set_temperature(Real temp_kelvin) {
+    void set_temperature(Real temp_kelvin) override {
         if (temp_kelvin <= 0.0) {
             spdlog::warn("IGBT<{}> '{}': Temperature must be positive, got {} K",
                          is_n_channel ? "N" : "P", name(), temp_kelvin);

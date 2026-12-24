@@ -62,7 +62,7 @@ public:
     /// Without ROFF the resistance of an open switch is 1 / GMIN
     void set_junction_gmin(Real gmin) override { gmin_ = gmin; }
     /// The circuit's temperature [K], of the thermal noise
-    void set_temperature(Real temp_kelvin) { temperature_ = temp_kelvin; }
+    void set_temperature(Real temp_kelvin) override { temperature_ = temp_kelvin; }
 
     std::optional<Real> switched_at() const override {
         return present_.on == saved_.on ? std::nullopt : std::optional(crossing_);

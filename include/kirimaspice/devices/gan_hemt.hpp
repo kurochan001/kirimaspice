@@ -181,7 +181,7 @@ public:
     }
 
     // Temperature methods
-    void set_temperature(Real temp_K) { temperature_ = temp_K; }
+    void set_temperature(Real temp_K) override { temperature_ = temp_K; }
     [[nodiscard]] Real get_temperature() const { return temperature_; }
 
     // Parameter access, by name in any case; TNOM in kelvin

@@ -291,7 +291,7 @@ public:
     /// The operating temperature [K]: every value that follows it is taken
     /// anew from the card's value at TNOM, as ngspice-45.2 has it (the class
     /// comment gives the laws)
-    void set_temperature(Real temp_kelvin) {
+    void set_temperature(Real temp_kelvin) override {
         if (temp_kelvin <= 0.0) {
             throw std::runtime_error("Temperature must be positive: " + name_);
         }

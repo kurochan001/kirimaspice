@@ -78,7 +78,7 @@ public:
 
     /// Set temperature and update temperature-dependent parameters
     /// Updates: Vt, IS(T), VJ(T) and CJO(T), by SPICE's diode laws
-    void set_temperature(Real temp_kelvin);
+    void set_temperature(Real temp_kelvin) override;
 
     /// Get temperature parameters
     Real get_xti() const { return xti_; }
