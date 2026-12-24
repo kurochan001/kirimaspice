@@ -96,6 +96,21 @@ class Program:
                 found[text.split("Plotname:", 1)[1].splitlines()[0].strip()] = parse_ascii_raw(part)
             return found, done.stdout
 
+    def monte_carlo(self, netlist):
+        """The columns of a netlist's Monte Carlo CSV file by their names, and the standard output."""
+        if ("monte_carlo", netlist) not in self.done:
+            with tempfile.TemporaryDirectory() as tmp:
+                deck = Path(tmp) / "deck.sp"
+                deck.write_text(netlist, encoding="utf-8")
+                done = subprocess.run([str(self.binary), str(deck)], capture_output=True, text=True, cwd=tmp)
+                if done.returncode != 0:
+                    raise RuntimeError(f"exit code {done.returncode}\n{done.stderr}\n{netlist}")
+                names, *rows = (line.split(",") for line in (Path(tmp) / "deck_mc.csv").read_text().splitlines()
+                                if not line.startswith("#"))
+            columns = {name: [float(row[k]) for row in rows if row[k]] for k, name in enumerate(names)}
+            self.done["monte_carlo", netlist] = columns, done.stdout
+        return self.done["monte_carlo", netlist]
+
     @staticmethod
     def numbers(text, heading):
         """The rows of numbers of the first table printed under a heading."""

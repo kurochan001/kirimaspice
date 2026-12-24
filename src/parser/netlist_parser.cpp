@@ -2833,14 +2833,14 @@ static Real evaluate_param_value(const std::string& value_str, const std::map<st
         }
     }
 
-    util::ExpressionFunctions functions(config.global_funcs, params);
+    util::ExpressionFunctions functions(config.global_funcs, params, &config.random);
     functions.add_to(symbol_table);
 
     auto evaluate = [&](const std::string& expr) -> Real {
         exprtk::expression<Real> expression;
         expression.register_symbol_table(symbol_table);
         exprtk::parser<Real> parser;
-        if (!parser.compile(util::expand_scale_factors(expr), expression)) {
+        if (!parser.compile(functions.prepare(expr), expression)) {
             throw std::runtime_error(fmt::format("Failed to parse .PARAM expression '{}': {}",
                                                  expr, parser.error()));
         }
@@ -3379,66 +3379,43 @@ static void parse_temp_directive(const std::vector<std::string>& tokens, ParseSt
 }
 
 static void parse_mc_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // Parse .MC directive (Monte Carlo analysis)
-    // Syntax: .MC <num_runs> <analysis_type> [seed=N]
-    // Example: .MC 1000 DC
-    // Example: .MC 500 DC seed=42
-    // Note: DEV/VARY variations will be added
+    // .MC <runs> <DC|AC|TRAN> ... [SEED=<n>]: the Monte Carlo analysis of
+    // the analyses named. What varies is what the netlist writes with gauss,
+    // agauss, unif, aunif and limit (util::RandomFunction)
+    constexpr const char* kSyntax = ".MC <runs> <DC|AC|TRAN> ... [SEED=<n>]";
     if (tokens.size() < 3) {
-        throw ParseError("Invalid .MC syntax: .MC <num_runs> <analysis_type> [seed=N]",
-                        state.line_number);
+        throw ParseError(fmt::format("Invalid .MC syntax: {}", kSyntax), state.line_number);
     }
-
-    // Parse num_runs
-    try {
-        state.config->monte_carlo.num_runs = std::stoul(tokens[1]);
-    } catch (const std::invalid_argument& e) {
-        throw ParseError(fmt::format("Invalid .MC num_runs '{}': not a valid number", tokens[1]),
-                        state.line_number);
-    } catch (const std::out_of_range& e) {
-        throw ParseError(fmt::format("Invalid .MC num_runs '{}': value out of range", tokens[1]),
-                        state.line_number);
+    auto count = [&](const std::string& text, const char* what) {
+        std::uint32_t value = 0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (error != std::errc{} || end != text.data() + text.size()) {
+            throw ParseError(fmt::format("Invalid .MC {} '{}': not an integer from 0 to {}", what, text,
+                                         std::numeric_limits<std::uint32_t>::max()),
+                             state.line_number);
+        }
+        return value;
+    };
+    auto& config = state.config->monte_carlo;
+    config.num_runs = count(tokens[1], "number of runs");
+    if (config.num_runs == 0) {
+        throw ParseError("Invalid .MC number of runs 0: at least one is needed", state.line_number);
     }
-
-    if (state.config->monte_carlo.num_runs == 0) {
-        throw ParseError(".MC num_runs must be > 0",
-                        state.line_number);
-    }
-
-    // Parse analysis type (DC, AC, TRAN)
-    std::string analysis_type = tokens[2];
-    std::transform(analysis_type.begin(), analysis_type.end(), analysis_type.begin(), ::toupper);
-    // For now, we only validate that it's a recognized type
-    if (analysis_type != "DC" && analysis_type != "AC" && analysis_type != "TRAN") {
-        throw ParseError(fmt::format("Invalid .MC analysis type: {} (expected DC/AC/TRAN)", tokens[2]),
-                        state.line_number);
-    }
-
-    // Parse optional seed parameter
-    if (tokens.size() >= 4) {
-        std::string seed_param = tokens[3];
-        std::transform(seed_param.begin(), seed_param.end(), seed_param.begin(), ::toupper);
-        if (seed_param.find("SEED=") == 0) {
-            std::string seed_str = seed_param.substr(5);
-            try {
-                state.config->monte_carlo.seed = std::stoul(seed_str);
-            } catch (const std::invalid_argument& e) {
-                throw ParseError(fmt::format("Invalid .MC seed '{}': not a valid number", seed_str),
-                                state.line_number);
-            } catch (const std::out_of_range& e) {
-                throw ParseError(fmt::format("Invalid .MC seed '{}': value out of range", seed_str),
-                                state.line_number);
-            }
+    config.analyses.clear();
+    for (std::size_t i = 2; i < tokens.size(); ++i) {
+        const auto word = util::to_upper_copy(tokens[i]);
+        if (word.starts_with("SEED=")) {
+            config.seed = count(word.substr(5), "seed");
+        } else if (word == "DC" || word == "AC" || word == "TRAN") {
+            config.analyses.insert(word == "DC" ? SimMode::DC : word == "AC" ? SimMode::AC : SimMode::TRANSIENT);
+        } else {
+            throw ParseError(fmt::format("Invalid .MC argument '{}': {}", tokens[i], kSyntax), state.line_number);
         }
     }
-
-    spdlog::info("Parsed .MC: num_runs={}, seed={}",
-                state.config->monte_carlo.num_runs,
-                state.config->monte_carlo.seed);
-
-    // TODO Parse DEV/VARY continuation lines for parameter variations
-    // For now, Monte Carlo will vary all parameters with default tolerances
-
+    if (config.analyses.empty()) {
+        throw ParseError(fmt::format("Invalid .MC syntax: {}", kSyntax), state.line_number);
+    }
+    spdlog::info("Parsed .MC: num_runs={}, seed={}", config.num_runs, config.seed);
 }
 
 static void parse_tf_directive(const std::vector<std::string>& tokens, ParseState& state) {
@@ -7066,6 +7043,13 @@ static void read_global_definitions(const std::string& content, ParseState& stat
             const Definition& d = definitions[index];
             try {
                 known[d.name] = evaluate_param_value(d.value, known, *state.config);
+                if (state.config->random.normal) {
+                    const util::ExpressionFunctions functions(state.config->global_funcs, known,
+                                                              &state.config->random);
+                    if (const auto definition = functions.redrawn_definition(d.value)) {
+                        state.config->random.redrawn[util::to_upper_copy(d.name)] = *definition;
+                    }
+                }
                 progress = true;
             } catch (const std::exception& e) {
                 errors[index] = e.what();
@@ -7087,7 +7071,8 @@ static void read_global_definitions(const std::string& content, ParseState& stat
     // The functions as well, before any line is read: an element value, an
     // .IF condition and a .PARAM expression may call them wherever the
     // .FUNC line is, as in ngspice-45.2 (run 2026-11-28).
-    state.evaluator->set_functions(state.config->global_funcs, state.config->global_params);
+    state.evaluator->set_functions(state.config->global_funcs, state.config->global_params,
+                                   &state.config->random);
     state.line_number = 1;
 }
 
@@ -7542,7 +7527,7 @@ public:
         for (const auto& [name, value] : config_.global_params) {
             evaluator_.set_variable(name, value);
         }
-        evaluator_.set_functions(config_.global_funcs, config_.global_params);
+        evaluator_.set_functions(config_.global_funcs, config_.global_params, &config_.random);
     }
 
     const std::map<std::string, Real>& global_params() const override {
@@ -7552,6 +7537,8 @@ public:
     const std::map<std::string, std::string>& global_functions() const override {
         return config_.global_funcs;
     }
+
+    const RandomNumbers& random_numbers() const override { return config_.random; }
 
     void read(circuit::CircuitGraph& circuit, const std::string& line,
               const std::string& subcircuit_name,
@@ -7679,14 +7666,15 @@ class NetlistParser::Impl {
 public:
     NetlistParseResult parse(
         const std::string& netlist,
-        const std::unordered_map<std::string, Real>& initial_params = {}
+        const std::unordered_map<std::string, Real>& initial_params = {},
+        const RandomNumbers& random = {}
     ) {
         const std::string content = braces_for_quotes(netlist);
         if (!initial_params.empty()) {
-            return parse_circuit(content, initial_params);
+            return parse_circuit(content, initial_params, random);
         }
         try {
-            return parse_circuit(content, initial_params);
+            return parse_circuit(content, initial_params, random);
         } catch (const ParseError&) {
             // An unseeded parse can fail when a .STEP supplies a parameter
             // used by an element, a .PARAM or an .IF. Try the first value
@@ -7705,7 +7693,7 @@ public:
                 try {
                     const auto step = read_step_config(tokens, line_number);
                     const Real first = first_step_value(step);
-                    auto result = parse_circuit(content, {{step.param_name, first}});
+                    auto result = parse_circuit(content, {{step.param_name, first}}, random);
                     const auto& active = result.config.step_configs;
                     if (!active.empty() && util::equals_icase(active.front().param_name, step.param_name) &&
                         first_step_value(active.front()) == first) {
@@ -7727,7 +7715,8 @@ public:
 
 private:
     NetlistParseResult parse_circuit(const std::string& content,
-                                     const std::unordered_map<std::string, Real>& initial_params) {
+                                     const std::unordered_map<std::string, Real>& initial_params,
+                                     const RandomNumbers& random) {
         // Check for empty netlist
         if (content.empty()) {
             throw ParseError("Empty netlist", 1);
@@ -7737,6 +7726,7 @@ private:
         ExpressionEvaluator eval;
         SimulationConfig config;
         config.global_params.insert(initial_params.begin(), initial_params.end());
+        config.random = random;
 
         std::vector<std::shared_ptr<TimedSourceWaveform>> pending_source_times;
         ParseState state;
@@ -7871,9 +7861,9 @@ public:
 
     // The .FUNC functions, in place of those set before
     void set_functions(const std::map<std::string, std::string>& global_funcs,
-                       const std::map<std::string, Real>& parameters) {
+                       const std::map<std::string, Real>& parameters, const RandomNumbers* random) {
         functions_.remove_from(symbol_table_);
-        functions_ = util::ExpressionFunctions(global_funcs, parameters);
+        functions_ = util::ExpressionFunctions(global_funcs, parameters, random);
         functions_.add_to(symbol_table_);
     }
 
@@ -7882,7 +7872,7 @@ public:
         expr.register_symbol_table(symbol_table_);
 
         exprtk::parser<Real> parser;
-        if (!parser.compile(util::expand_scale_factors(expression), expr)) {
+        if (!parser.compile(functions_.prepare(expression), expr)) {
             throw std::runtime_error("Expression parse error: " + expression);
         }
 
@@ -7909,7 +7899,8 @@ NetlistParser::~NetlistParser() = default;
 NetlistParseResult
 NetlistParser::parse_file(
     const std::string& filepath,
-    const std::unordered_map<std::string, Real>& initial_params
+    const std::unordered_map<std::string, Real>& initial_params,
+    const RandomNumbers& random
 ) {
     std::ifstream file(filepath);
     if (!file) {
@@ -7936,13 +7927,14 @@ NetlistParser::parse_file(
     std::string preprocessed = preprocess_continuations(after_lib);
 
     spdlog::info("Parsing netlist: {}", filepath);
-    return pimpl_->parse(preprocessed, initial_params);
+    return pimpl_->parse(preprocessed, initial_params, random);
 }
 
 NetlistParseResult
 NetlistParser::parse_string(
     const std::string& netlist,
-    const std::unordered_map<std::string, Real>& initial_params
+    const std::unordered_map<std::string, Real>& initial_params,
+    const RandomNumbers& random
 ) {
     // Preprocess .LIB directives
     std::filesystem::path base_path = std::filesystem::current_path();
@@ -7952,7 +7944,7 @@ NetlistParser::parse_string(
 
     // Preprocess continuation lines
     std::string preprocessed = preprocess_continuations(after_lib);
-    return pimpl_->parse(preprocessed, initial_params);
+    return pimpl_->parse(preprocessed, initial_params, random);
 }
 
 // Legacy methods (for backward compatibility)
@@ -8015,8 +8007,9 @@ void ExpressionEvaluator::remove_variable(const std::string& name) {
 }
 
 void ExpressionEvaluator::set_functions(const std::map<std::string, std::string>& global_funcs,
-                                        const std::map<std::string, Real>& parameters) {
-    pimpl_->set_functions(global_funcs, parameters);
+                                        const std::map<std::string, Real>& parameters,
+                                        const RandomNumbers* random) {
+    pimpl_->set_functions(global_funcs, parameters, random);
 }
 
 Real ExpressionEvaluator::evaluate(const std::string& expression) {

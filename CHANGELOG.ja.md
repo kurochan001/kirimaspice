@@ -139,6 +139,10 @@
   [式](docs/REFERENCE_MANUAL.ja.md#finfetlevel12)
 - 線形の回路の `.AC` が、動作点の解がないときにも、ngspice-47 と同じく動くようになりました。二つのキャパシタの
   間にノードのあるフィルタは、`singular matrix` と終了コード 1 で止まっていました。
+- これまで読むだけだった `.MC <回数> DC|AC|TRAN [SEED=<n>]` が、モンテカルロ解析を実行するようになりました。動作点と
+  `.MEASURE` のそれぞれの統計を表示し、各回の値を `<base>_mc.csv` に書きます。部品のばらつきは、ngspice と同じ関数
+  `gauss`、`agauss`、`unif`、`aunif`、`limit` で書きます。`.MC` がないときは公称値になります。
+  [使い方](docs/FAQ.ja.md#モンテカルロ解析はどうすればできますか)
 - `.SP DEC|OCT|LIN <点数> <開始> <終了>` が、ngspice-47 と同じくポートの間の S パラメータを求め、`circuit.s2p` のような
   Touchstone のファイルに書くようになりました。`.SP` は知らないディレクティブとして無視していました。ポートは、
   `PORTNUM <番号>` と `Z0 <Ω>` を書いた電圧源（これまではエラー）か、`.PORT` の行です。

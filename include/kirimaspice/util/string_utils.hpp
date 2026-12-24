@@ -101,6 +101,14 @@ inline std::string to_upper_copy(std::string_view sv) {
     return result;
 }
 
+/// Convert string to lowercase, returns a new string
+inline std::string to_lower_copy(std::string_view sv) {
+    std::string result(sv);
+    std::transform(result.begin(), result.end(), result.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return result;
+}
+
 
 /// Split a netlist line at blanks, keeping a {...} expression in one token
 /// even if it holds blanks. An expression that follows '=' stays in the same

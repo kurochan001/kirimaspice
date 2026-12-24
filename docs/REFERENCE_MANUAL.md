@@ -192,6 +192,37 @@ or, failing that, an expression, whose numbers take scale factors as in
 braces: `.param r = 2*1000` and `.param r = 2*1k` both give 2000, as in
 ngspice-47 (run 2026-12-06).
 
+### Random functions
+
+An expression may call five functions, named as in ngspice. Each gives a
+random value around `nom` in the runs of [`.MC`](#directives), and `nom`
+itself everywhere else:
+
+| Function | Value in a Monte Carlo run | Standard deviation |
+| --- | --- | --- |
+| `gauss(nom, rvar, sigma)` | normal distribution; `rvar` is relative to `nom` | nom × rvar / sigma |
+| `agauss(nom, avar, sigma)` | normal distribution; `avar` is absolute | avar / sigma |
+| `unif(nom, rvar)` | uniform from nom × (1 − rvar) to nom × (1 + rvar) | nom × rvar / √3 |
+| `aunif(nom, avar)` | uniform from nom − avar to nom + avar | avar / √3 |
+| `limit(nom, avar)` | nom − avar or nom + avar, each with probability ½ | avar |
+
+`gauss(1k, 0.05, 3)` is a 1 kΩ resistor of 5 % at three standard
+deviations. Which elements share a number depends on where the function is
+written:
+
+| Written in | Numbers drawn |
+| --- | --- |
+| an element, `R1 a b {gauss(1k, 0.05, 3)}` | one for the element |
+| a parameter, `.param r=gauss(1k, 0.05, 3)` | a new one at each use of `r`: two resistors of value `{r}` differ |
+| a parameter that another one names, `.param rs={r}` | one: every element with `{rs}` has the same value |
+| a `.MODEL` card | one for all elements of the card; one per instance for a card in a `.SUBCKT` |
+| a parameter of a subcircuit | a new one at each use in each instance; a value on the `X` line, `rv={r}`, is one number for that instance |
+
+ngspice-47 draws in the same way, but for `rv={r}` on an `X` line, where
+each use in the body is a new number, and it also draws without `.MC`
+(run 2026-12-24). A `.FUNC` with one of the five names is used in its place.
+The expression of a `B` source cannot call them; give it a parameter.
+
 ## Elements
 
 `<n+>` and `<n->` are nodes; `<value>` is a number or an expression in
@@ -746,7 +777,8 @@ parser stores it, but the program does not use it (the library can).
 | `.PZ` | `.PZ in+ in- out+ out- VOL/CUR POL/ZER/PZ` or `.PZ out+ out- source POL/ZER/PZ` | Prints DC transfer gain and the requested finite roots in s⁻¹. The solver allows up to four distinct capacitive node pairs and inductors combined, including device contributions. |
 | `.SP` | `.SP DEC\|OCT\|LIN <n> <fstart> <fstop> [<donoise>]` | used: the S-parameters between the ports, over the frequencies of `.AC` with the same numbers, as in ngspice-47; written to a [Touchstone file](#touchstone-sp). The last `.SP` line counts. The noise parameters that a `<donoise>` of 1 asks for are not computed, with a warning. See [Ports](#ports) |
 | `.PORT` | `.PORT <number> <n+> <n-> [Z=<Z0>]` | used: a port, short for the source `Vport<number> <n+> <n-> 0 PORTNUM <number> Z0 <Z0>`; `Z` is 50 Ω by default. Not inside a `.SUBCKT` |
-| `.MC`, `.MONTECARLO`, `.DISTO`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning; a line that the parser cannot read (`.MC 10 OP`) is a parse error |
+| `.MC`, `.MONTECARLO` | `.MC <runs> DC\|AC\|TRAN [DC\|AC\|TRAN ...] [SEED=<n>]` | used: after the analyses with nominal values, the netlist is read and run `<runs>` times with new numbers of its [random functions](#random-functions). The words name the analyses to repeat: `DC` the operating point and the sweep. The statistics of each `.MEASURE` and of the operating point (the signals of `.SAVE`, if there is one) are printed under `=== Monte Carlo Analysis ===`: mean, standard deviation (over n − 1), minimum, 5 % point, median, 95 % point and maximum; the values are in a [CSV file](#monte-carlo-csv-mc). `SEED` gives the same runs again; without it, or with 0, the seed is random and printed. A run that fails is named in a warning and left out; if all fail, the exit code is 1. Runs again for each value of `.STEP` and `.TEMP`, with the same numbers if `SEED` is given. With a `.CONTROL` block it is not run, with a warning |
+| `.DISTO`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning; a line that the parser cannot read is a parse error |
 | `.CONTROL` / `.ENDC` | | Runs `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`, `noise` and `sp` (the last `sp` only). An `alter` applies to subsequent requests; `quit` or `exit` ends the block. Conditions and `let` take the comparison words `gt`, `lt`, `ge`, `le`, `eq` and `ne` beside the symbols, as in ngspice. [Order and output](#how-the-program-chooses-analyses) |
 | `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref), either node of which may be ground, and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; a gain below 1e-10 is taken as 1e-10, so that the input-referred noise stays finite where the gain is 0, as ngspice-47 gives it (run 2026-12-06); then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC; the points per summary are not used |
 | `.MEASURE`, `.MEAS` | `.MEASURE TRAN\|DC\|AC <name> <measure>`, with `<t>` a time, a value of the swept source or a frequency, and `<measure>` one of: `TRIG <signal> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <signal> VAL=<v> ...` (either side may be `AT=<t>`); `FIND <signal> AT=<t>`; `FIND <signal> WHEN <signal>=<v> ...`; `WHEN <signal>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`, where `<v>` may be a second signal or a waveform expression such as `par('v(in)-0.25')` or `par({v(in)-0.25})`; `MAX\|MIN\|PP\|AVG\|RMS\|INTEG <signal> [FROM=<t>] [TO=<t>]`; `PARAM=<expression>` | used after its analysis: each measure is printed under `=== Measurements for Transient Analysis ===` (or `DC`, `AC`) as `<name> = <value>`, followed by `targ=` and `trig=`, `at=` or `from=` and `to=`, as ngspice-45.2 prints them. A signal is `v(<node>)`, `v(<node>,<node>)` or `i(<voltage source>)`, and a value a number, a parameter or an expression of parameters (`VAL={half}`, `AT='tmid'`, `AT=tmid`). In AC the letters after `v` or `i` name a part, as for `.PRINT AC` (`vdb`, `vm`, `vp` in radians, `vr`, `vi`), and `v(<node>)` alone is the real part, as in ngspice-45.2. Between two points of the analysis a waveform is the straight line through them; a crossing on `TD`, `FROM` or `TO` counts; `WHEN <signal>=<signal>` is where the two cross, with `RISE` and `FALL` those of the left signal less the right one. A bare AC signal on the right may name its own part (`vdb(a)=vdb(b)`). A `par` expression in AC uses the small-signal response at the operating point and the part named on the left; `TRIG`/`TARG` gives the target less the trigger (negative when the target comes first); `MAX`, `MIN` and `PP` count the ends of `FROM`..`TO`, and `at=` is the last x of an extreme the waveform has more than once; `AVG`, `RMS` and `INTEG` integrate by the trapezoidal rule. A measure that cannot be evaluated (no such crossing, a time outside the run, an unknown signal) is printed as `<name> failed: <reason>`, the others are printed, and the exit code stays 0, as in ngspice-45.2. A DC sweep whose values fall is measured on its points in their order: `RISE` and `FALL` are those of the points as swept, `TRIG`/`TARG` and `INTEG` come out negative, `FROM` and `TO` name the two ends of an interval in either order, and `TD` is where the count of crossings starts on the way down. A nested sweep is measured once for each value of its outer source, on the inner sweep of the first source at that value, each group printed under `<outer source> = <value>:`, and a `PARAM` names the measures of its own group. `PARAM=<expression>` (in quotes, in braces or bare) is an expression of the measures of its analysis, the global parameters and the `.FUNC` functions, evaluated after the other measures in the order of the netlist, as in ngspice-45.2: it may name a measure that stands after it and a `PARAM` before it, a measure hides a parameter of its name, and it fails when it names a measure that failed, a `PARAM` after it or a measure of another analysis. A line of another analysis (`SP`, `NOISE`) or of another form (`DERIV`, `GOAL`) is named in a warning and not evaluated, and so is a measure in a netlist without its analysis. The `meas` command of a `.control` block is read as this directive (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
@@ -988,6 +1020,20 @@ frequency in the order S11, S21, S12, S22; more ports give the matrix row by
 row. With one Z0 for all ports the file is of version 1 of the format. Ports
 with different Z0 need version 2.0, whose `[Reference]` line has one
 resistance per port; not every tool may read it.
+
+### Monte Carlo CSV (`.MC`)
+
+The file `<base>_mc.csv`, with `<base>` as for the AC CSV and the same endings
+under `.TEMP` and `.STEP`. After a line of comment with the seed, there is a
+header and one row per run, with 17 digits:
+
+```text
+run,v(<node>),i(<source>),<measure>,...
+```
+
+The columns are those of the table that the program prints. A measure of a nested
+sweep has one column for each value of the outer source, `gain (V2 = 3)`. A
+field is empty where a run or its measure failed.
 
 ### WAV (`--wav-out`)
 

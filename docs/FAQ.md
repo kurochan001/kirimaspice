@@ -44,7 +44,7 @@ whole answer.
 | An analysis for a question, such as a delay or the noise | A table of questions with an example for each | [User Manual](USER_MANUAL.md#choose-the-analyses) |
 | A model for a transistor | `LEVEL=1` to learn, `LEVEL=54` for short channels and BSIM4 cards | [Device models](DEVICE_MODELS.md#choose-a-model) |
 | A short BSIM4 transistor carries no current | `LPE0` is not 0 by default and raises the threshold | [Device models](DEVICE_MODELS.md#when-a-model-surprises-you) |
-| Random variation of the parts | A loop in Python | [Answer](#how-do-i-run-a-monte-carlo-analysis) |
+| Random variation of the parts | `.MC` with `gauss` or `unif` | [Answer](#how-do-i-run-a-monte-carlo-analysis) |
 | A result that differs from ngspice | Check the step, the models and the constants | [Answer](#why-does-a-result-differ-from-ngspice) |
 
 ## Build and install
@@ -297,35 +297,41 @@ It prints 1.0000, 1.5000, 0.6667 and 1.2000 V.
 
 ### How do I run a Monte Carlo analysis?
 
-The program reads `.MC` and names it in a warning, but does not run it:
-the analysis is in the C++ library only. Draw the values in Python and run
-the netlist once for each:
+Write the variation of the parts with a random function, and add `.MC` with
+the number of runs and the analysis to repeat:
 
-```python
-import random, statistics
-from tools.kirimaspice_pyapi import KirimaspiceSession
-
-NETLIST = """Divider with 1 % resistors
+```spice
+Divider with 1 % resistors
 V1 in 0 2
-R1 in out {r1}
-R2 out 0 {r2}
+R1 in out {gauss(1k, 0.01, 1)}
+R2 out 0 {gauss(1k, 0.01, 1)}
 .op
+.save v(out)
+.mc 200 dc seed=1
 .end
-"""
-session = KirimaspiceSession()
-rng = random.Random(1)
-values = []
-for _ in range(200):
-    r1, r2 = rng.gauss(1e3, 10), rng.gauss(1e3, 10)
-    result = session.run_netlist(NETLIST.format(r1=r1, r2=r2))
-    values.append(result.series("v(out)")[0])
-print(f"mean {statistics.mean(values):.4f} V, "
-      f"standard deviation {statistics.stdev(values) * 1e3:.2f} mV")
 ```
 
-200 runs gave a mean of 0.9997 V and a standard deviation of 6.98 mV; the
-linear estimate is 7.07 mV (2 V/4 × √2 × 1 %). They took 2.4 s on the
-machine of [this answer](#can-i-build-the-program-without-the-tests).
+After the nominal operating point, 1 V, the program prints the statistics:
+
+```text
+=== Monte Carlo Analysis ===
+Runs: 200, failed: 0, seed: 1
+Quantity	Runs	Mean	Std dev	Min	5 %	Median	95 %	Max
+v(out)	200	1.0003	0.00745197	0.980437	0.987901	1.00015	1.01099	1.02309
+```
+
+The linear estimate of the standard deviation is 7.07 mV (2 V/4 × √2 × 1 %).
+With 200 runs a standard deviation is known to about 5 %, so 7.45 mV agrees
+with it. For AC and transients, measure what matters with `.MEASURE`; the
+table then has one line for each measure. The value of each run is in the
+file `<base>_mc.csv`.
+
+Parts that vary together, such as the resistors of one chip, need one number:
+name the random parameter in a second one, `.param r=gauss(1k, 0.01, 1)` and
+`.param rs={r}`, and use `{rs}`
+([which elements share a number](REFERENCE_MANUAL.md#random-functions)). Other
+distributions need a loop, for example with the
+[Python tools](USER_MANUAL.md#use-the-python-tools).
 
 ### Why does `.PZ` fail with `singular small-signal matrix`?
 

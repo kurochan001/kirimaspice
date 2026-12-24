@@ -78,7 +78,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `.CONTROL` | 解析、`alter`、`print`、`meas`、条件、繰り返し。結果はプログラムの順に出る |
 | `.DISTO` | 実行しない。ngspice の形はエラー |
 | `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | 警告を出して無視する |
-| `.STEP`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
+| `.STEP`、`.MC`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
 ## 実行する
 
@@ -104,6 +104,9 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 - [ ] **S パラメータはファイルから。** `.SP` と電圧源のポート（`portnum`、`z0`）は ngspice-47 と同じです。結果は
   `wrs2p` がなくても Touchstone のファイル `circuit.s2p` に書きます。ベクトル `S_1_1` と、`donoise` の 1 で求める雑音の
   パラメータはありません。
+- [ ] **乱数になるのは `.MC` の中だけ。** `gauss`、`agauss`、`unif`、`aunif`、`limit` は、ふつうの実行では公称値に
+  なります。ngspice は、ネットリストを読むたびに乱数を引きます。`reset` を使う繰り返しの代わりに
+  [`.MC`](FAQ.ja.md#モンテカルロ解析はどうすればできますか) を書きます。
 - [ ] **`.MEASURE` は `TRAN`、`DC`、`AC` で、プログラムが読む形式だけです。** `TRIG`/`TARG`、`FIND ... AT`、
   `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG`、`PARAM` を、ngspice-45.2 と同じ形で表示します。
   `PARAM` が名指せるのは、同じ解析の測定だけです。`WHEN <信号>=<信号>` は 2 つが交わる点です。AC では右辺にも `vdb(...)` などの成分を書けますが、ngspice-45.2 はそれを読みません。`DERIV` は、警告で名指しして評価しません。値が下がっていく DC スイープは、
@@ -124,8 +127,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
   | 状態 | ディレクティブ |
   | --- | --- |
-  | 実行する | `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、`.SP`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
-  | 読むが使わない | `.DISTO`、`.MC`、`.WCASE`、`.OPTIMIZE` |
+  | 実行する | `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、`.SP`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ）、`.MC` |
+  | 読むが使わない | `.DISTO`、`.WCASE`、`.OPTIMIZE` |
   | 無視する | 上の形式以外の `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
 
   2 行目と 3 行目のものは、`.END` を除いて、警告で名指しします。極・零点解析は、二端子対の `.pz 1 0 3 0 cur pol` と入力電源名を使う `.pz out 0 Vin pol` を受け付けます。

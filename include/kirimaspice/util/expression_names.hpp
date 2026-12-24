@@ -14,14 +14,14 @@
 
 namespace kirimaspice::util {
 
-/// `expression` with each name for which `value_of` gives a value written as
-/// that value, in parentheses and with every digit of the double: the
-/// parameters of a B source's expression, which is compiled later with its
-/// node voltages. The arguments of V( and I(, the names of functions and
-/// numbers with their scale factors or units are kept as written.
-inline std::string substitute_parameter_names(
+/// `expression` with its names replaced: a name before "(" by
+/// `function_of` of it, and any other by the text that `text_of` gives, if
+/// it gives one. The arguments of V( and I( and numbers with their scale
+/// factors or units are kept as written.
+inline std::string replace_names(
     const std::string& expression,
-    const std::function<std::optional<Real>(const std::string&)>& value_of) {
+    const std::function<std::string(const std::string&)>& function_of,
+    const std::function<std::optional<std::string>(const std::string&)>& text_of) {
     auto is_ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
     std::string out;
     std::size_t i = 0;
@@ -64,18 +64,41 @@ inline std::string substitute_parameter_names(
                 i = end;
                 continue;
             }
-            out += name;  // a function: its arguments are read on
+            out += function_of(name);  // its arguments are read on
             i = j;
             continue;
         }
-        if (const auto value = value_of(name)) {
-            out += fmt::format("({:.17g})", *value);
-        } else {
-            out += name;
-        }
+        out += text_of(name).value_or(name);
         i = j;
     }
     return out;
+}
+
+/// `expression` with the names of its functions replaced (replace_names)
+inline std::string rename_functions(const std::string& expression,
+                                    const std::function<std::string(const std::string&)>& function_of) {
+    return replace_names(expression, function_of, [](const std::string&) { return std::nullopt; });
+}
+
+/// `expression` with each name that `text_of` gives a text for written as
+/// that text; the names of functions are kept (replace_names)
+inline std::string substitute_names(
+    const std::string& expression,
+    const std::function<std::optional<std::string>(const std::string&)>& text_of) {
+    return replace_names(expression, [](const std::string& name) { return name; }, text_of);
+}
+
+/// `expression` with each name for which `value_of` gives a value written as
+/// that value, in parentheses and with every digit of the double: the
+/// parameters of a B source's expression, which is compiled later with its
+/// node voltages (substitute_names)
+inline std::string substitute_parameter_names(
+    const std::string& expression,
+    const std::function<std::optional<Real>(const std::string&)>& value_of) {
+    return substitute_names(expression, [&](const std::string& name) -> std::optional<std::string> {
+        const auto value = value_of(name);
+        return value ? std::optional(fmt::format("({:.17g})", *value)) : std::nullopt;
+    });
 }
 
 /// Substitute global .PARAM values without changing names inside V(...) or I(...).

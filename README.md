@@ -104,7 +104,8 @@ repeats them at each value of a parameter.
 
 Directives such as `.MODEL`, `.PARAM` and `.SUBCKT` define the circuit.
 The CLI runs `.TF`, `.SENS`, `.NOISE` and pole-zero analysis for supported circuits
-(`.PZ`). It warns when a parsed directive such as `.MC` or `.DISTO` is skipped. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
+(`.PZ`). `.MC` repeats the analyses with random part values and gives the statistics of the results.
+The CLI warns when a parsed directive such as `.DISTO` is skipped. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
 and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-library).
 
 Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP`,
@@ -165,7 +166,7 @@ does not run.
 | Periodic steady state | No | `.PSS`, experimental | Harmonic balance | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Parameter sweep | `.STEP PARAM`, one line | Loop in a `.control` script | `.STEP` | `.STEP` | Yes | Not confirmed | Not confirmed |
 | Temperature sweep | `.TEMP` with a list | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | Yes | Not confirmed | `.TEMP` |
-| Monte Carlo | Library only; from the program, [a loop in Python](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis) | Loop in a `.control` script | `.SAMPLING` | Not confirmed | Yes | Not confirmed | Not confirmed |
+| Monte Carlo | [`.MC`](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis) | Loop in a `.control` script | `.SAMPLING` | Not confirmed | Yes | Not confirmed | Not confirmed |
 | Measurements | `.MEASURE` | `.MEAS` | `.MEASURE` | `.MEAS` | `.MEAS` | Not confirmed | Not confirmed |
 
 ### Device models

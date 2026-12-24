@@ -205,6 +205,12 @@
 - `.AC` of a linear circuit runs also when the operating point has no
   solution, as in ngspice-47: a filter with a node between two capacitors
   stopped with `singular matrix` and exit code 1.
+- `.MC <runs> DC|AC|TRAN [SEED=<n>]` runs the Monte Carlo analysis, which was
+  read and skipped: the statistics of the operating point and of each
+  `.MEASURE`, and the values of all runs in `<base>_mc.csv`. The parts vary by
+  the functions `gauss`, `agauss`, `unif`, `aunif` and `limit` of ngspice, which
+  give their nominal values without `.MC`.
+  [How to use it](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis)
 - `.SP DEC|OCT|LIN <n> <fstart> <fstop>` computes the S-parameters between
   the ports, as in ngspice-47, and writes a Touchstone file such as
   `circuit.s2p`. `.SP` was an unknown directive. Ports are voltage sources with

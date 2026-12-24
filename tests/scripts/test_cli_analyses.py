@@ -12,6 +12,7 @@ import math
 import csv
 from pathlib import Path
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -1370,6 +1371,168 @@ class CliAnalyses(unittest.TestCase):
         result, _ = self.run_deck("t\nVd d 0 1\nZ1 d 0 0 zm\n.model zm NMF PB=.5 CGS=1p\n.op\n.end\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("PB must be finite and above 0.5 V", result.stdout + result.stderr)
+
+    def monte_carlo(self, text, code=0):
+        """The program's result, the rows of the table of statistics by their
+        names, and the columns of the CSV file with a number or None per run."""
+        result, _ = self.run_deck(text)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        table, columns = {}, {}
+        if "=== Monte Carlo Analysis ===" in result.stdout:
+            lines = result.stdout.split("=== Monte Carlo Analysis ===\n")[1].splitlines()
+            self.assertEqual(lines[1].split("\t"),
+                             ["Quantity", "Runs", "Mean", "Std dev", "Min", "5 %", "Median", "95 %", "Max"])
+            for line in lines[2:]:
+                name, count, *numbers = line.split("\t")
+                table[name] = [int(count)] + [float(v) for v in numbers]
+            columns = self.monte_carlo_csv("circuit_mc.csv")
+        return result, table, columns
+
+    def monte_carlo_csv(self, name):
+        with (self.directory / name).open() as f:
+            head, *rows = csv.reader(line for line in f if not line.startswith("#"))
+        columns = {title: [float(row[k]) if row[k] else None for row in rows] for k, title in enumerate(head)}
+        self.assertEqual(columns.pop("run"), [k + 1 for k in range(len(rows))])
+        return columns
+
+    def test_mc_draws_the_distributions_of_the_functions(self):
+        # 1 A through each resistor: V is its value. gauss and agauss have the
+        # standard deviation of the variation over sigma, unif and aunif are
+        # uniform within it (standard deviation variation / sqrt(3)), and limit
+        # is at one end or the other; ngspice-47 draws the same (400 resets
+        # each, 2026-12-24). The bounds are 5 standard errors.
+        functions = {"g": ("gauss(1k,0.1,2)", 50, None), "ag": ("agauss(1k,100,2)", 50, None),
+                     "u": ("unif(1k,0.1)", 100 / math.sqrt(3), 100), "au": ("aunif(1k,100)", 100 / math.sqrt(3), 100),
+                     "l": ("limit(1k,100)", 100, 100)}
+        deck = "t\n" + "".join(f"I{n} 0 {n} 1\nR{n} {n} 0 {{{call}}}\n" for n, (call, _, _) in functions.items())
+        runs = 2000
+        result, table, columns = self.monte_carlo(f"{deck}.op\n.mc {runs} dc seed=7\n.end\n")
+        self.assertIn(f"Runs: {runs}, failed: 0, seed: 7\n", result.stdout)
+        for name, (_, deviation, reach) in functions.items():
+            with self.subTest(function=name):
+                self.assertIn(f"V({name}) = 1000 V\n", result.stdout)  # the nominal run
+                values = columns[f"v({name})"]
+                self.assertEqual(len(values), runs)
+                self.assertAlmostEqual(statistics.mean(values), 1000, delta=5 * deviation / math.sqrt(runs))
+                self.assertAlmostEqual(statistics.stdev(values), deviation, delta=5 * deviation / math.sqrt(2 * runs))
+                count, mean, stdev, low, p5, median, p95, high = table[f"v({name})"]
+                self.assertEqual(count, runs)
+                for printed, value in ((mean, statistics.mean(values)), (stdev, statistics.stdev(values)),
+                                       (low, min(values)), (median, statistics.median(values)), (high, max(values))):
+                    self.assertAlmostEqual(printed, value, delta=1e-5 * abs(value))
+                self.assertLessEqual(sum(v < p5 * (1 - 1e-5) for v in values), 0.05 * runs)
+                self.assertLessEqual(sum(v > p95 * (1 + 1e-5) for v in values), 0.05 * runs)
+                if reach:
+                    self.assertLessEqual(max(abs(v - 1000) for v in values), reach + 1e-6)
+                if name == "l":
+                    self.assertEqual({round(abs(v - 1000), 6) for v in values}, {100})
+        # The same seed gives the same runs, another one others
+        self.assertEqual(self.monte_carlo(f"{deck}.op\n.mc 20 dc seed=7\n.end\n")[2]["v(g)"], columns["v(g)"][:20])
+        self.assertNotEqual(self.monte_carlo(f"{deck}.op\n.mc 20 dc seed=8\n.end\n")[2]["v(g)"], columns["v(g)"][:20])
+
+    def test_mc_draws_a_number_at_each_use_of_a_random_parameter(self):
+        # A parameter whose own definition calls a random function gives a new
+        # number at each use, one defined by its name gives one number, and so
+        # does a .FUNC; a .MODEL card has one number for all its elements. As
+        # ngspice-47 draws them (run 2026-12-24), but for rv={x} on an X line,
+        # which is one number per instance here.
+        parts = {"r1": "R1 r1 0 {x}", "r2": "R2 r2 0 {x}", "r3": "R3 r3 0 {y}", "r4": "R4 r4 0 {y}",
+                 "r5": "R5 r5 0 {v}", "r6": "R6 r6 0 {v}", "x1": "X1 x1 0 s", "x2": "X2 x2 0 s",
+                 "x3": "X3 x3 0 s rv={x}", "x4": "X4 x4 0 t"}
+        deck = ("t\n.param x=agauss(1k,100,1)\n.param y={x} v={f(1k)}\n.func f(q) {agauss(q,100,1)}\n"
+                ".subckt s p n rv={agauss(1k,100,1)}\nRa p m {rv}\nRb m n {rv}\n.ends\n"
+                ".subckt t p n\n.param u={agauss(1k,100,1)}\nRa p m {u}\nRb m k {u}\nRc k l {x}\nRd l n {x}\n.ends\n"
+                ".model d D (is={agauss(1e-14,1e-15,1)})\nId1 0 d1 1u\nD1 d1 0 d\nId2 0 d2 1u\nD2 d2 0 d\n"
+                + "".join(f"I{n} 0 {n} 1\n{line}\n" for n, line in parts.items()))
+        _, _, columns = self.monte_carlo(f"{deck}.op\n.mc 3 dc seed=1\n.end\n")
+        columns = {name.lower(): values for name, values in columns.items()}
+        for run in range(3):
+            v = {name: values[run] for name, values in columns.items() if name.startswith("v(")}
+            with self.subTest(run=run + 1):
+                self.assertNotEqual(v["v(r1)"], v["v(r2)"])
+                self.assertEqual(v["v(r3)"], v["v(r4)"])
+                self.assertEqual(v["v(r5)"], v["v(r6)"])
+                self.assertEqual(v["v(d1)"], v["v(d2)"])
+                halves = [abs(2 * v[f"v(x{k}.m)"] - v[f"v(x{k})"]) for k in (1, 2, 3)]
+                self.assertGreater(halves[0], 1e-3)
+                self.assertGreater(halves[1], 1e-3)
+                self.assertLess(halves[2], 1e-6)
+                self.assertNotAlmostEqual(v["v(x1)"], v["v(x2)"], places=3)
+                chain = [v["v(x4)"], v["v(x4.m)"], v["v(x4.k)"], v["v(x4.l)"], 0]
+                values = [round(a - b, 6) for a, b in zip(chain, chain[1:])]
+                self.assertEqual(len(set(values)), 4)
+        self.assertNotEqual(columns["v(r3)"][0], columns["v(r3)"][1])
+
+    def test_mc_repeats_the_measures_of_the_analyses_it_names(self):
+        # The RC low-pass: the operating point of the copy of R gives its value
+        # in each run, and with it |H| at 1 kHz and the time to 1 - 1/e of the
+        # step, RC (analytic)
+        deck = ("t\n.param r={agauss(1k,100,1)}\n.param rr={r}\nI1 0 x 1\nRx x 0 {rr}\n"
+                "V1 a 0 PWL(0 0 1n 1) AC 1\nR1 a b {rr}\nC1 b 0 100n\n.op\n.ac lin 1 1k 1k\n.tran 0.5u 600u\n"
+                "V2 s 0 0\nRs s 0 {rr}\n.dc V2 0 1 0.5 I1 1 2 1\n"
+                ".meas ac gain find vm(b) at=1k\n.meas tran tau when v(b)=0.63212056\n"
+                ".meas dc top max v(x)\n")
+        _, table, columns = self.monte_carlo(f"{deck}.options reltol=1e-6\n.mc 4 dc ac tran seed=2\n.end\n")
+        self.assertEqual(set(table), set(columns))
+        for run in range(4):
+            r = columns["v(x)"][run]
+            self.assertAlmostEqual(columns["gain"][run], 1 / math.hypot(1, 2e3 * math.pi * r * 100e-9), delta=1e-6)
+            self.assertAlmostEqual(columns["tau"][run], r * 100e-9, delta=1e-3 * r * 100e-9)
+            self.assertAlmostEqual(columns["top (I1 = 1)"][run], r, delta=1e-6 * r)
+            self.assertAlmostEqual(columns["top (I1 = 2)"][run], 2 * r, delta=2e-6 * r)
+        _, table, _ = self.monte_carlo(f"{deck}.mc 2 ac seed=2\n.end\n")
+        self.assertEqual(list(table), ["gain"])
+
+    def test_mc_runs_for_each_step_and_temperature(self):
+        deck = "t\n.param rl=1k\nI1 0 a 1\nR1 a 0 {agauss(rl,10,1)} TC1=0.01\n.op\n.save v(a)\n.mc 5 dc seed=3\n"
+        result, _ = self.run_deck(f"{deck}.step param rl list 1k 2k\n.temp 27 127\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("=== Monte Carlo Analysis ==="), 4)
+        cold = self.monte_carlo_csv("circuit_mc_rl_1000_27C.csv")
+        self.assertEqual(list(cold), ["v(a)"])
+        for name, factor, offset in (("rl_1000_127C", 2, 0), ("rl_2000_27C", 1, 1000), ("rl_2000_127C", 2, 1000)):
+            for value, other in zip(cold["v(a)"], self.monte_carlo_csv(f"circuit_mc_{name}.csv")["v(a)"]):
+                self.assertAlmostEqual(other, factor * (value + offset), delta=1e-6)
+
+    def test_mc_names_the_runs_that_fail_and_what_it_cannot_do(self):
+        # A resistance of -1k is an error of the runs that draw it
+        result, table, columns = self.monte_carlo(
+            "t\nI1 0 a 1\nR1 a 0 {limit(1k,2k)}\n.op\n.mc 40 dc seed=1\n.end\n")
+        failed = result.stderr.count("Resistor resistance must be positive")
+        self.assertEqual(columns["v(a)"].count(None), failed)
+        self.assertGreater(failed, 5)
+        self.assertLess(failed, 35)
+        self.assertIn(f"Runs: 40, failed: {failed}, seed: 1", result.stdout)
+        self.assertEqual(table["v(a)"][:2], [40 - failed, 3000])
+        divider = "t\nI1 0 a 1\nR1 a 0 {%s}\n"
+        for deck, code, message in (
+                (divider % "limit(-1k,1)" + ".mc 3 dc\n", 2, "Resistor resistance must be positive"),
+                (divider % "1k+0*limit(1,1)" + ".if (limit(0,1) != 0)\nR2 a 0 -1\n.endif\n.mc 3 dc\n", 1,
+                 "Monte Carlo analysis failed: no run succeeded"),
+                (divider % "1k" + ".mc 3 dc\n", 0, "the netlist calls no random function"),
+                (divider % "unif(1k,0.1)" + ".tran 1u 2u\n.mc 3 tran\n", 0, "has no result to give statistics of"),
+                (divider % "unif(1k,0.1)" + ".mc 3 dc\n.control\nop\n.endc\n", 0,
+                 ".MC is not run: the netlist has a .CONTROL block"),
+                (divider % "agauss(1k,10,0)", 2, "agauss: sigma must be positive"),
+                (divider % "agauss(1k,10)", 2, "Expression parse error: agauss(1k,10)"),
+                (divider % "1k" + ".mc 3 dc seed=x\n", 2, "Invalid .MC seed 'X'"),
+                (divider % "1k" + ".mc 2.5 dc\n", 2, "Invalid .MC number of runs '2.5'"),
+                (divider % "1k" + ".mc 3 seed=1\n", 2, "Invalid .MC syntax"),
+                (divider % "1k" + ".mc 3 op\n", 2, "Invalid .MC argument 'op'")):
+            with self.subTest(deck=deck):
+                result, _ = self.run_deck(f"{deck}.end\n")
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+
+    def test_random_functions_give_nominal_values_without_mc(self):
+        # ... and leave their names free: a .FUNC of one of them is used in its
+        # place, and a parameter may have the name (limit(1,2) unif + agauss = 11)
+        result, _ = self.run_deck(
+            "t\n.param x=gauss(1,0.5,1)\n.func limit(a,b) {a+b}\n.param unif=3 agauss=2\n"
+            "V1 a 0 {limit(1,2)*unif+agauss}\nR1 a 0 1k\nV2 b 0 {x+aunif(2,1)+agauss(3,1,1)}\nR2 b 0 1k\n.op\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("V(a) = 11 V\n", result.stdout)
+        self.assertIn("V(b) = 6 V\n", result.stdout)
 
     def test_ac_of_a_linear_circuit_needs_no_operating_point(self):
         # A band-pass with two nodes between capacitors, which no direct

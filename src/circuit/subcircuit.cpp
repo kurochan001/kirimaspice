@@ -271,7 +271,8 @@ std::optional<std::string> substitute_behavioral_expression(
 std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     const std::map<std::string, Real>& instance_params,
     const std::map<std::string, Real>& global_params,
-    const std::map<std::string, std::string>& functions) const {
+    const std::map<std::string, std::string>& functions,
+    const RandomNumbers& random) const {
 
     // Names are not case-sensitive, as in ExprTk, so each is kept in upper
     // case: RV and rv are one parameter.
@@ -286,7 +287,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
 
     // The same constants and .FUNC functions as at the top level, added
     // first as there; the functions' bodies see this instance's parameters
-    util::ExpressionFunctions netlist_functions(functions);
+    util::ExpressionFunctions netlist_functions(functions, {}, &random);
     auto evaluate = [&](const std::string& expression) -> Real {
         netlist_functions.set_parameters(scope);
         exprtk::symbol_table<Real> symbol_table;
@@ -301,7 +302,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         exprtk::expression<Real> expr;
         expr.register_symbol_table(symbol_table);
         exprtk::parser<Real> parser;
-        if (!parser.compile(util::expand_scale_factors(expression), expr)) {
+        if (!parser.compile(netlist_functions.prepare(expression), expr)) {
             throw std::runtime_error(fmt::format(
                 "Failed to parse parameter expression '{{{}}}' in subcircuit '{}': {}",
                 expression, name, parser.error()));
@@ -346,16 +347,21 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         }
     }
 
+    // A parameter of the instance hides the global one of its name, with the
+    // definition from which that one draws its random numbers
+    const auto hide_global = [&](const std::string& key) { netlist_functions.redrawn().erase(key); };
     for (const auto& [key, value] : global_params) {
         scope[upper(key)] = value;
     }
     for (const auto& [key, value] : default_params) {
         if (!default_expressions.contains(key)) {
             scope[upper(key)] = value;
+            hide_global(upper(key));
         }
     }
     for (const auto& [key, value] : instance_params) {
         scope[upper(key)] = value;
+        hide_global(upper(key));
     }
 
     // What is left to evaluate of each name: its last definition, after those
@@ -398,12 +404,14 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     // uses it waits for it and does not take a global value of that name
     for (const auto& entry : pending) {
         scope.erase(entry.name);
+        hide_global(entry.name);
     }
     while (!pending.empty()) {
         std::vector<Pending> waiting;
         std::string error;
         for (auto& entry : pending) {
             auto value = entry.before;
+            std::optional<std::string> redrawn;
             try {
                 for (const auto& step : entry.steps) {
                     const std::string text = util::substitute_parameter_names(step, [&](const std::string& word) {
@@ -412,8 +420,10 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
                     // A number or an expression, in braces or not, as on a
                     // global .PARAM line (util::read_parameter_value)
                     value = util::read_parameter_value(text, evaluate);
+                    redrawn = netlist_functions.redrawn_definition(text);
                 }
                 scope[entry.name] = *value;
+                if (redrawn) netlist_functions.redrawn()[entry.name] = *redrawn;
             } catch (const std::exception& e) {
                 if (error.empty()) {
                     error = fmt::format("Error evaluating .PARAM {} in subcircuit '{}': {}",

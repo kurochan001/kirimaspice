@@ -8,6 +8,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -405,8 +406,11 @@ struct MonteCarloVariation {
     Real max_value;                 ///< Maximum value (for Uniform)
 };
 
-/// Monte Carlo analysis configuration
+/// Monte Carlo analysis configuration (.MC)
 struct MonteCarloConfig {
+    /// The analyses that the runs repeat: DC (the operating point and the
+    /// sweep), AC and TRANSIENT
+    std::set<SimMode> analyses;
     std::vector<MonteCarloVariation> variations;  ///< Parameter variations
     std::uint32_t num_runs = 1000;                ///< Number of Monte Carlo runs
     std::uint32_t seed = 0;                       ///< Random seed (0 = use time)
@@ -414,6 +418,20 @@ struct MonteCarloConfig {
     bool calculate_yield = true;                  ///< Calculate yield (% passing spec)
     Real spec_min = -std::numeric_limits<Real>::infinity();  ///< Spec minimum
     Real spec_max = std::numeric_limits<Real>::infinity();   ///< Spec maximum
+};
+
+/// The random numbers that gauss, agauss, unif, aunif and limit of an
+/// expression draw (util::RandomFunction)
+struct RandomNumbers {
+    /// Uniform in [0, 1), and normal with mean 0 and standard deviation 1.
+    /// Without them, as outside a Monte Carlo run, the functions give their
+    /// nominal values.
+    std::function<Real()> uniform;
+    std::function<Real()> normal;
+    /// The parameters whose definitions call a random function themselves, by
+    /// their names in upper case: each use of one draws a new number from
+    /// this definition, as in ngspice-47 (run 2026-12-24)
+    std::map<std::string, std::string> redrawn;
 };
 
 /// Control command types
@@ -751,6 +769,7 @@ struct SimulationConfig {
     // Global parameters and functions
     std::map<std::string, Real> global_params;  ///< .PARAM name=value (Global parameters)
     std::map<std::string, std::string> global_funcs;  ///< .FUNC name(args) {expr} (Global functions)
+    RandomNumbers random;  ///< What the random functions of the expressions draw from
 
     // Global nodes
     std::set<std::string> global_nodes;  ///< .GLOBAL node1 node2 ... (Global nodes accessible across subcircuits)
@@ -772,6 +791,14 @@ struct SimulationConfig {
     bool op_requested = false;
     bool tran_requested = false;
     bool ac_requested = false;
+
+    /// Whether the netlist asks for no analysis: it then runs the operating
+    /// point as if it had .OP
+    bool asks_for_no_analysis() const {
+        return !op_requested && !dc_sweep_enabled && !tran_requested && !ac_requested && !tf.enabled &&
+               sensitivity.outputs.empty() && ac_sensitivity.empty() && !noise.enabled && !pz.enabled &&
+               !sparam.enabled;
+    }
 
     // Every directive the parser read, by its name in upper case (.TRAN,
     // .SENS, ...), so that a program can say which of them it does not run
@@ -1208,6 +1235,18 @@ struct MonteCarloResult {
     std::vector<std::map<std::string, Real>> parameter_samples;  ///< Parameter values for each run
 
     bool success = false;           ///< Whether analysis completed successfully
+};
+
+/// The Monte Carlo analysis of a whole netlist (analysis::run_monte_carlo):
+/// one column for each result that is one number, one row for each run
+struct MonteCarloTable {
+    std::uint32_t seed = 0;                 ///< The seed used, also when it was drawn
+    std::vector<std::string> names;         ///< The columns: v(out), i(v1), <measure>
+    std::vector<std::vector<Real>> values;  ///< By run and column; NaN where a run gave none
+    std::vector<std::string> errors;        ///< By run: why it failed; empty if it did not
+    std::vector<std::uint32_t> counts;      ///< By column: the runs that gave a value
+    std::vector<MonteCarloStats> stats;     ///< By column, over those runs
+    bool drew_random_numbers = false;       ///< Whether the netlist calls a random function
 };
 
 // ============================================================================

@@ -40,7 +40,7 @@
 | 遅延や雑音など、調べたいことに合う解析は？ | 知りたいことごとの表と例題がある | [ユーザーマニュアル](USER_MANUAL.ja.md#解析を選ぶ) |
 | トランジスタのモデルを選びたい | 学習には `LEVEL=1`、短いチャネルと BSIM4 のカードには `LEVEL=54` | [素子モデル](DEVICE_MODELS.ja.md#モデルを選ぶ) |
 | 短い BSIM4 のトランジスタに電流が流れない | `LPE0` の既定値が 0 でなく、しきい値を上げる | [素子モデル](DEVICE_MODELS.ja.md#モデルの結果が思ったものと違うとき) |
-| 部品のばらつきを調べたい | Python で繰り返す | [答え](#モンテカルロ解析はどうすればできますか) |
+| 部品のばらつきを調べたい | `.MC` と、`gauss` か `unif` | [答え](#モンテカルロ解析はどうすればできますか) |
 | ngspice と結果が違う | 刻み、モデル、定数を確かめる | [答え](#ngspice-と結果が違うのはなぜですか) |
 
 ## ビルドとインストール
@@ -266,33 +266,36 @@ for r1 in (1e3, 2e3):
 
 ### モンテカルロ解析はどうすればできますか？
 
-プログラムは `.MC` を読んで警告に名前を出しますが、実行しません。この解析は C++ のライブラリにだけあります。Python で
-値を選び、ネットリストを 1 回ずつ実行してください。
+部品のばらつきを乱数の関数で書き、回数と、繰り返す解析を `.MC` に書きます。
 
-```python
-import random, statistics
-from tools.kirimaspice_pyapi import KirimaspiceSession
-
-NETLIST = """Divider with 1 % resistors
+```spice
+Divider with 1 % resistors
 V1 in 0 2
-R1 in out {r1}
-R2 out 0 {r2}
+R1 in out {gauss(1k, 0.01, 1)}
+R2 out 0 {gauss(1k, 0.01, 1)}
 .op
+.save v(out)
+.mc 200 dc seed=1
 .end
-"""
-session = KirimaspiceSession()
-rng = random.Random(1)
-values = []
-for _ in range(200):
-    r1, r2 = rng.gauss(1e3, 10), rng.gauss(1e3, 10)
-    result = session.run_netlist(NETLIST.format(r1=r1, r2=r2))
-    values.append(result.series("v(out)")[0])
-print(f"mean {statistics.mean(values):.4f} V, "
-      f"standard deviation {statistics.stdev(values) * 1e3:.2f} mV")
 ```
 
-200 回で平均 0.9997 V、標準偏差 6.98 mV でした。線形近似の見積もりは 7.07 mV（2 V/4 × √2 × 1 %）です。
-[上の答え](#テストを除いてプログラムだけをビルドできますか)のマシンで 2.4 秒かかりました。
+公称値での動作点（1 V）の後に、統計を表示します。
+
+```text
+=== Monte Carlo Analysis ===
+Runs: 200, failed: 0, seed: 1
+Quantity	Runs	Mean	Std dev	Min	5 %	Median	95 %	Max
+v(out)	200	1.0003	0.00745197	0.980437	0.987901	1.00015	1.01099	1.02309
+```
+
+標準偏差の線形の見積もりは 7.07 mV（2 V/4 × √2 × 1 %）です。200 回から求めた標準偏差の誤差は約 5 % なので、7.45 mV は
+見積もりと合っています。AC 解析と過渡解析では、知りたい量を `.MEASURE` で測ります。表には測定ごとに 1 行が出ます。
+各回の値は、ファイル `<base>_mc.csv` にあります。
+
+一つのチップの抵抗のように、そろってばらつく部品には、同じ乱数を使います。`.param r=gauss(1k, 0.01, 1)` と
+`.param rs={r}` のように、乱数のパラメータを別のパラメータで受けて、`{rs}` を使ってください
+（[どの素子が同じ値になるか](REFERENCE_MANUAL.ja.md#乱数の関数)）。ほかの分布が必要なら、
+[Python のツール](USER_MANUAL.ja.md#python-のツールを使う)などで繰り返します。
 
 ### `.PZ` が `singular small-signal matrix` で失敗するのはなぜですか？
 

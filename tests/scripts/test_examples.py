@@ -21,6 +21,7 @@ import cmath
 import csv
 import math
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -353,6 +354,23 @@ def case_lowpass_sparam(binary: Path, examples: Path, tmp: Path) -> bool:
     return all(results)
 
 
+def case_rc_monte_carlo(binary: Path, examples: Path, tmp: Path) -> bool:
+    out = run(binary, examples / "rc_monte_carlo.sp", "-o", str(tmp / "tolerance"))
+    nominal = 1 / (2 * math.pi * 1e3 * 100e-9)
+    results = [check("nominal fc", value_of(out, "fc"), nominal, 0.01)]
+    lines = (tmp / "tolerance_mc.csv").read_text().splitlines()
+    results.append(lines[1] == "run,fc")
+    values = [float(line.split(",")[1]) for line in lines[2:]]
+    results.append(check("runs", len(values), 2000, 0))
+    # To first order the deviations of R and C add as squares; 5 Hz is over
+    # 2.5 standard errors of the mean and 3.5 of the deviation of 2000 runs
+    results.append(check("mean", statistics.mean(values), nominal * (1 + 0.02 ** 2 + 0.05 ** 2), 5))
+    results.append(check("standard deviation", statistics.stdev(values), nominal * math.hypot(0.02, 0.05), 5))
+    table = out.split("=== Monte Carlo Analysis ===")[1].splitlines()[-1].split("\t")
+    results.append(check("printed mean", float(table[2]), statistics.mean(values), 0.01))
+    return all(results)
+
+
 CASES = {
     "divider": case_divider,
     "params_subckt": case_params_subckt,
@@ -368,6 +386,7 @@ CASES = {
     "mos_amplifier": case_mos_amplifier,
     "cmos_inverter": case_cmos_inverter,
     "lowpass_sparam": case_lowpass_sparam,
+    "rc_monte_carlo": case_rc_monte_carlo,
 }
 
 

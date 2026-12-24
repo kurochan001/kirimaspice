@@ -349,11 +349,31 @@ series in every analysis, so couple it to a biased node through a capacitor
 ([Ports](REFERENCE_MANUAL.md#ports)). ngspice's
 `V1 in 0 portnum 1 z0 50` is read too.
 
-The other analyses in the library
-(distortion, Monte Carlo,
-worst case, optimization) are not run by the program. `.DISTO`,
-`.MC` (or `.MONTECARLO`), `.WCASE` and `.OPTIMIZE` are read and
+`.MC` shows how the tolerances of the parts spread the results. It repeats the
+analyses with new random values and prints the statistics of each `.MEASURE`:
+
+```spice
+* RC low-pass whose parts vary
+V1 in 0 AC 1
+R1 in out {gauss(1k, 0.02, 1)}
+C1 out 0 {gauss(100n, 0.05, 1)}
+.ac dec 200 1k 3k
+.measure ac fc when vdb(out)=-3.0103
+.mc 2000 ac seed=1
+.end
+```
+
+Here 1 kΩ has a standard deviation of 2 % and 100 nF one of 5 %. The cutoff
+frequency is 1591.55 Hz with the nominal values and has a standard deviation of
+86.1 Hz (5.4 %) in the 2000 runs. The value of each run is in `circuit_mc.csv`. The
+[random functions](REFERENCE_MANUAL.md#random-functions) are those of ngspice.
+
+![Histogram of the cutoff frequency in 2000 runs, which follows the normal curve of the linear estimate around 1591.55 Hz.](figures/monte-carlo.svg)
+
+The other analyses in the library (distortion, worst case, optimization) are
+not run by the program. `.DISTO`, `.WCASE` and `.OPTIMIZE` are read and
 not run, each named once in a warning.
+
 `.MEASURE TRAN <name> <measure>` (or `.MEAS`) measures the waveforms of the
 transient and prints `<name> = <value>` under
 `=== Measurements for Transient Analysis ===`; `.MEASURE DC` (once for each value
@@ -496,7 +516,8 @@ every node either way.
   is no `-o`, removing the extension of its last component, and adding
   `_ac.csv`.
   `circuit.cir` gives `circuit_ac.csv` next to it. The Touchstone file of
-  `.SP` is named in the same way, with `.s2p` for two ports.
+  `.SP` is named in the same way, with `.s2p` for two ports, and so is the CSV
+  of `.MC`, with `_mc.csv`.
 - The WAV file has one channel per node. A node voltage of ±1 V is full
   scale, and voltages outside that range are clipped. `--wav-sample-rate`
   (default 44100) and `--wav-bits` (8, 16, 24 or 32; default 16) set the

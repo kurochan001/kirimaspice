@@ -87,7 +87,7 @@ programs and means another device.
 | `.CONTROL` | Analyses, `alter`, `print`, `meas`, conditions and loops; results in the program's order |
 | `.DISTO` | Not run; ngspice's form is an error |
 | `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | Ignored with a warning |
-| `.STEP`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
+| `.STEP`, `.MC`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
 ## Run it
 
@@ -118,6 +118,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   (`portnum`, `z0`) are those of ngspice-47. The results go to a Touchstone
   file, `circuit.s2p`, without `wrs2p`; the vectors `S_1_1` and the noise
   parameters of a `donoise` of 1 do not exist here.
+- [ ] **Random values only in `.MC`.** `gauss`, `agauss`, `unif`, `aunif` and
+  `limit` give their nominal value in an ordinary run, where ngspice draws a
+  number each time it reads the netlist. In place of a loop with `reset`, write
+  [`.MC`](FAQ.md#how-do-i-run-a-monte-carlo-analysis).
 - [ ] **`.MEASURE TRAN`, `DC` and `AC`, in the forms the program reads.**
   `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`, `MAX`, `MIN`,
   `PP`, `AVG`, `RMS`, `INTEG` and `PARAM` are printed as ngspice-45.2
@@ -154,8 +158,8 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
   | Status | Directives |
   | --- | --- |
-  | run | `.OP`, `.DC`, `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP`, `.NOISE`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only) |
-  | read, not used | `.DISTO`, `.MC`, `.WCASE`, `.OPTIMIZE` |
+  | run | `.OP`, `.DC`, `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP`, `.NOISE`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only), `.MC` |
+  | read, not used | `.DISTO`, `.WCASE`, `.OPTIMIZE` |
   | ignored | `.MEASURE` in other forms than those above, `.TITLE`, `.END` (lines after it are read) |
 
   Each of the second and third rows, except `.END`, is named in a warning.

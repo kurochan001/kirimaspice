@@ -7,7 +7,7 @@ solution, and CTest runs each one and compares the result with it, within
 the tolerance given for that example in the table
 (`tests/scripts/test_examples.py`, tests `example_*`). Unless labelled otherwise, the measurements of the first
 six examples are from `60c52d5` on 2026-12-06, those of the next seven from
-`c8575ad` on 2026-12-23 and that of the last from 2026-12-24; CTest checks them against the analytic values, not these
+`c8575ad` on 2026-12-23 and those of the last two from 2026-12-24; CTest checks them against the analytic values, not these
 digits. Run the examples from the top of the source tree after
 [building](../docs/USER_MANUAL.md#build).
 
@@ -27,6 +27,7 @@ digits. Run the examples from the top of the source tree after
 | [mos_amplifier.sp](mos_amplifier.sp) | one circuit in five analyses | `.OP`, `.TF`, `.DC`, `.TRAN`, `.AC` | gain | −3.12767 | −3.12767 | 1e-5 relative |
 | [cmos_inverter.sp](cmos_inverter.sp) | NMOS and PMOS, delay with `.MEASURE` | `.DC`, transient | switching point | 0.9 V | 0.9 V | 1e-6 V |
 | [lowpass_sparam.sp](lowpass_sparam.sp) | `.SP`, `.PORT` and the Touchstone file | S-parameters | \|S21\| at 1 GHz | 0.707107 | 0.707106 | 2e-6 |
+| [rc_monte_carlo.sp](rc_monte_carlo.sp) | `.MC`, `gauss` and the CSV of the runs | AC, 2000 times | standard deviation of the cutoff | 85.7 Hz (linear estimate) | 86.1 Hz | 5 Hz |
 
 ## Voltage divider
 
@@ -301,11 +302,32 @@ S11, S21, S12 and S22 at each frequency:
 A filter without resistors loses no power, so |S11|² + |S21|² = 1 at every
 frequency, and as it has no direction, S12 = S21. CTest checks both.
 
+## Tolerances of the parts
+
+```sh
+build/kirimaspice examples/rc_monte_carlo.sp -o tolerance
+```
+
+R1 and C1 have standard deviations of 2 % and 5 %, written with `gauss`.
+`.mc 2000 ac seed=1` repeats the AC analysis with 2000 pairs of values and
+prints the statistics of the measure `fc`:
+
+![Histogram of the cutoff frequency in 2000 runs, which follows the normal curve of the linear estimate around 1591.55 Hz.](../docs/figures/monte-carlo.svg)
+
+| Quantity | Result | Estimate |
+| --- | ---: | --- |
+| Nominal cutoff | 1591.55 Hz | 1/(2πRC) |
+| Mean | 1594.4 Hz | 1591.55 × (1 + 0.02² + 0.05²) = 1596.2 Hz, ± 1.9 Hz with 2000 runs |
+| Standard deviation | 86.1 Hz | 1591.55 × √(0.02² + 0.05²) = 85.7 Hz, ± 1.4 Hz |
+
+The capacitor dominates: without the variation of R, 79.6 Hz would remain. The
+file `tolerance_mc.csv` holds the cutoff of each run.
+
 ## What to change next
 
 Each line changes one thing in an example and has a result you can work out
 first. The values of the first six lines were run with v0.0.1 on 2026-12-20, the
-others with `c8575ad` on 2026-12-23, but the last on 2026-12-24.
+others with `c8575ad` on 2026-12-23, but the last two on 2026-12-24.
 
 | Start from | Change | Expect |
 | --- | --- | --- |
@@ -322,3 +344,4 @@ others with `c8575ad` on 2026-12-23, but the last on 2026-12-24.
 | `mos_amplifier.sp` | `RD vdd d 5k` | V(d) = 1.55748 V and a gain of −1.59882 |
 | `cmos_inverter.sp` | `W=2u` for `MP` | A weaker PMOS: `vm` = 0.811 V, and the rising edge takes 279 ps instead of 127 ps |
 | `lowpass_sparam.sp` | `Z=100` at both ports | \|S21\| = 2/√5 = 0.8944 at 1 GHz: the filter no longer fits its ports |
+| `rc_monte_carlo.sp` | `unif(100n, 0.05)` for C1 | A uniform distribution within 5 % is narrower: 1591.55 × √(0.02² + 0.05²/3) = 55.9 Hz; the program gives 55.8 Hz |

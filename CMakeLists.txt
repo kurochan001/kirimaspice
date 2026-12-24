@@ -360,6 +360,7 @@ add_library(kirimaspice_lib STATIC
     # Analysis
     src/analysis/random_distribution.cpp  # Monte Carlo distributions
     src/analysis/monte_carlo_executor.cpp  # Monte Carlo executor
+    src/analysis/netlist_run.cpp  # One run of a netlist, and Monte Carlo of it
     src/analysis/wcase_analyzer.cpp  # Worst-case analyzer
     src/analysis/circuit_optimizer.cpp  # Circuit optimizer
     src/analysis/bsim4_parameter_extractor.cpp  # BSIM4 parameter extraction
@@ -374,6 +375,7 @@ add_library(kirimaspice_lib STATIC
     # Output
     src/output/ssf_writer.cpp
     src/output/ac_csv_writer.cpp
+    src/output/monte_carlo_csv.cpp
     src/output/raw_writer.cpp     # (Nutmeg ASCII)
     src/output/raw_binary_writer.cpp  # (Raw Binary)
     src/output/wav_writer.cpp     # (WAV)

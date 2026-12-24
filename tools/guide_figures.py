@@ -14,8 +14,8 @@ Each figure is written twice, with English and with Japanese text:
                    documents-map, local-ci
   from runs        rc-step-response, diode-iv, source-waveforms, four-analyses,
                    cmos-inverter, rlc-step, rc-step-param, square-fourier,
-                   rc-noise, tline-reflection and measure-anatomy run the
-                   program (--kirimaspice, build/kirimaspice by default)
+                   rc-noise, tline-reflection, measure-anatomy and monte-carlo
+                   run the program (--kirimaspice, build/kirimaspice by default)
 
 The numbers that the documents quote from the same runs are printed on
 standard output. Only the Python standard library is needed. The drawing
@@ -880,6 +880,42 @@ def measure_anatomy(out, ja, program, facts):
                      f"vat {(1 - math.exp(-4)) * math.exp(-1):.6f}, vavg {(4 - (1 - math.exp(-4)) + (1 - math.exp(-4)) * (1 - math.exp(-5))) / 10:.6f}")
 
 
+def monte_carlo(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    values, printed = program.monte_carlo((ROOT / "examples" / "rc_monte_carlo.sp").read_text(encoding="utf-8"))
+    values = values["fc"]
+    mean, deviation = (float(v) for v in printed.split("fc\t2000\t")[1].split("\t")[:2])
+    nominal, width, low, high = 1 / (2 * math.pi * 1e3 * 100e-9), 30.0, 1290.0, 1920.0
+    counts = [sum(low + k * width <= v < low + (k + 1) * width for v in values) for k in range(21)]
+    sigma = nominal * math.hypot(0.02, 0.05)
+    s = Svg(680, 382, t("Monte Carlo: how a tolerance spreads", "モンテカルロ解析：部品のばらつきの現れ方"),
+            t(f"Histogram of the cutoff frequency of an RC low-pass in 2000 runs, with R and C varying by 2 and 5 percent. "
+              f"The bars follow the normal curve of the linear estimate, 85.7 Hz wide around 1591.55 Hz; the runs give a "
+              f"mean of {mean:g} Hz and a standard deviation of {deviation:.1f} Hz.",
+              f"R が 2 %、C が 5 % ばらつく RC 低域通過フィルタの、2000 回のカットオフ周波数のヒストグラム。棒は、線形の"
+              f"見積もり（1591.55 Hz を中心に標準偏差 85.7 Hz の正規分布）の曲線に沿う。2000 回の平均は {mean:g} Hz、標準偏差は"
+              f" {deviation:.1f} Hz。"))
+    p = Plot(s, 72, 58, 580, 256, (low, high), (0, 320))
+    p.frame([(v, str(v)) for v in range(1300, 1901, 100)], [(v, str(v)) for v in range(0, 301, 50)],
+            t("cutoff frequency [Hz]", "カットオフ周波数 [Hz]"), t("runs per 30 Hz", "30 Hz ごとの回数"))
+    for k, count in enumerate(counts):
+        if count:
+            x, y = p.X(low + k * width) + 1, p.Y(count)
+            s.rect(x, y, p.X(low + (k + 1) * width) - 1 - x, p.Y(0) - y, fill=BLUE_LINE, stroke=BLUE_LINE, width=0, rx=0)
+    p.curve([(v, len(values) * width / (sigma * math.sqrt(2 * math.pi)) * math.exp(-0.5 * ((v - nominal) / sigma) ** 2))
+             for v in linspace(low, high, 200)], C_REF)
+    s.line(p.X(nominal), p.Y(0), p.X(nominal), p.Y(312), stroke=RULE, dash="4 3")
+    s.text(p.X(nominal) + 8, p.Y(306), t("nominal: 1591.55 Hz", "公称値：1591.55 Hz"), size=12, fill=MUTED)
+    s.rect(72, 22, 26, 12, fill=BLUE_LINE, stroke=BLUE_LINE, width=0, rx=0)
+    s.text(104, 32, t("kirimaspice, 2000 runs", "kirimaspice、2000 回"), size=12.5)
+    s.line(290, 28, 316, 28, stroke=C_REF, width=2)
+    s.text(322, 32, t("estimate: 5.385 % of the nominal value", "見積もり：公称値の 5.385 %"), size=12.5)
+    save(s, out, "monte-carlo", ja)
+    if not ja:
+        facts.append(f"rc_monte_carlo: mean {mean:g} Hz, standard deviation {deviation:g} Hz, "
+                     f"{sum(abs(v - nominal) < 2 * sigma for v in values) / len(values):.3f} within two of the estimate")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "figures", help="directory to write to")
@@ -892,7 +928,7 @@ def main() -> int:
     diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, local_ci]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
-                                          tline_reflection, measure_anatomy]
+                                          tline_reflection, measure_anatomy, monte_carlo]
     if plots and not args.kirimaspice.exists():
         print(f"guide_figures: {args.kirimaspice} not found; build it, give --kirimaspice, or pass --skip-runs",
               file=sys.stderr)

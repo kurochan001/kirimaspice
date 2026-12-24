@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="382" viewBox="0 0 680 382" role="img" aria-labelledby="title desc">
+  <title id="title">モンテカルロ解析：部品のばらつきの現れ方</title>
+  <desc id="desc">R が 2 %、C が 5 % ばらつく RC 低域通過フィルタの、2000 回のカットオフ周波数のヒストグラム。棒は、線形の見積もり（1591.55 Hz を中心に標準偏差 85.7 Hz の正規分布）の曲線に沿う。2000 回の平均は 1594.42 Hz、標準偏差は 86.1 Hz。</desc>
+  <rect width="680" height="382" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <line x1="72" y1="314" x2="652" y2="314" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="274" x2="652" y2="274" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="234" x2="652" y2="234" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="194" x2="652" y2="194" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="154" x2="652" y2="154" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="114" x2="652" y2="114" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="74" x2="652" y2="74" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="58" x2="72" y2="314" stroke="#233848" stroke-width="1"/>
+    <line x1="72" y1="314" x2="652" y2="314" stroke="#233848" stroke-width="1"/>
+    <line x1="81.21" y1="314" x2="81.21" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="81.21" y="332" font-size="12" text-anchor="middle" fill="#52616c">1300</text>
+    <line x1="173.27" y1="314" x2="173.27" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="173.27" y="332" font-size="12" text-anchor="middle" fill="#52616c">1400</text>
+    <line x1="265.33" y1="314" x2="265.33" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="265.33" y="332" font-size="12" text-anchor="middle" fill="#52616c">1500</text>
+    <line x1="357.4" y1="314" x2="357.4" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="357.4" y="332" font-size="12" text-anchor="middle" fill="#52616c">1600</text>
+    <line x1="449.46" y1="314" x2="449.46" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="449.46" y="332" font-size="12" text-anchor="middle" fill="#52616c">1700</text>
+    <line x1="541.52" y1="314" x2="541.52" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="541.52" y="332" font-size="12" text-anchor="middle" fill="#52616c">1800</text>
+    <line x1="633.59" y1="314" x2="633.59" y2="318" stroke="#233848" stroke-width="1"/>
+    <text x="633.59" y="332" font-size="12" text-anchor="middle" fill="#52616c">1900</text>
+    <line x1="68" y1="314" x2="72" y2="314" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="318" font-size="12" text-anchor="end" fill="#52616c">0</text>
+    <line x1="68" y1="274" x2="72" y2="274" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="278" font-size="12" text-anchor="end" fill="#52616c">50</text>
+    <line x1="68" y1="234" x2="72" y2="234" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="238" font-size="12" text-anchor="end" fill="#52616c">100</text>
+    <line x1="68" y1="194" x2="72" y2="194" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="198" font-size="12" text-anchor="end" fill="#52616c">150</text>
+    <line x1="68" y1="154" x2="72" y2="154" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="158" font-size="12" text-anchor="end" fill="#52616c">200</text>
+    <line x1="68" y1="114" x2="72" y2="114" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="118" font-size="12" text-anchor="end" fill="#52616c">250</text>
+    <line x1="68" y1="74" x2="72" y2="74" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="78" font-size="12" text-anchor="end" fill="#52616c">300</text>
+    <text x="362" y="352" text-anchor="middle">カットオフ周波数 [Hz]</text>
+    <text x="22" y="186" text-anchor="middle" transform="rotate(-90 22 186)">30 Hz ごとの回数</text>
+    <rect x="73" y="313.2" width="25.62" height="0.8" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="128.24" y="310.8" width="25.62" height="3.2" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="155.86" y="304.4" width="25.62" height="9.6" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="183.48" y="288.4" width="25.62" height="25.6" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="211.1" y="249.2" width="25.62" height="64.8" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="238.71" y="204.4" width="25.62" height="109.6" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="266.33" y="139.6" width="25.62" height="174.4" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="293.95" y="121.2" width="25.62" height="192.8" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="321.57" y="93.2" width="25.62" height="220.8" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="349.19" y="112.4" width="25.62" height="201.6" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="376.81" y="136.4" width="25.62" height="177.6" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="404.43" y="162" width="25.62" height="152" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="432.05" y="195.6" width="25.62" height="118.4" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="459.67" y="254" width="25.62" height="60" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="487.29" y="264.4" width="25.62" height="49.6" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="514.9" y="294" width="25.62" height="20" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="542.52" y="302.8" width="25.62" height="11.2" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="570.14" y="307.6" width="25.62" height="6.4" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="597.76" y="313.2" width="25.62" height="0.8" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <rect x="625.38" y="313.2" width="25.62" height="0.8" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <path d="M72 313.54 L74.91 313.48 L77.83 313.41 L80.74 313.33 L83.66 313.24 L86.57 313.14 L89.49 313.02 L92.4 312.9 L95.32 312.76 L98.23 312.6 L101.15 312.43 L104.06 312.24 L106.97 312.02 L109.89 311.79 L112.8 311.53 L115.72 311.24 L118.63 310.92 L121.55 310.57 L124.46 310.19 L127.38 309.77 L130.29 309.31 L133.21 308.8 L136.12 308.25 L139.04 307.65 L141.95 307 L144.86 306.29 L147.78 305.52 L150.69 304.69 L153.61 303.79 L156.52 302.81 L159.44 301.76 L162.35 300.63 L165.27 299.42 L168.18 298.11 L171.1 296.72 L174.01 295.22 L176.92 293.63 L179.84 291.93 L182.75 290.12 L185.67 288.2 L188.58 286.16 L191.5 284 L194.41 281.72 L197.33 279.31 L200.24 276.77 L203.16 274.1 L206.07 271.3 L208.98 268.36 L211.9 265.29 L214.81 262.08 L217.73 258.73 L220.64 255.25 L223.56 251.64 L226.47 247.89 L229.39 244.02 L232.3 240.02 L235.22 235.9 L238.13 231.66 L241.05 227.3 L243.96 222.84 L246.87 218.29 L249.79 213.64 L252.7 208.91 L255.62 204.11 L258.53 199.24 L261.45 194.33 L264.36 189.37 L267.28 184.38 L270.19 179.38 L273.11 174.38 L276.02 169.38 L278.93 164.42 L281.85 159.49 L284.76 154.62 L287.68 149.82 L290.59 145.1 L293.51 140.49 L296.42 135.99 L299.34 131.63 L302.25 127.41 L305.17 123.36 L308.08 119.48 L310.99 115.8 L313.91 112.32 L316.82 109.06 L319.74 106.03 L322.65 103.25 L325.57 100.71 L328.48 98.45 L331.4 96.45 L334.31 94.74 L337.23 93.31 L340.14 92.18 L343.06 91.35 L345.97 90.81 L348.88 90.58 L351.8 90.66 L354.71 91.04 L357.63 91.72 L360.54 92.71 L363.46 93.99 L366.37 95.56 L369.29 97.41 L372.2 99.54 L375.12 101.94 L378.03 104.6 L380.94 107.51 L383.86 110.65 L386.77 114.02 L389.69 117.61 L392.6 121.39 L395.52 125.35 L398.43 129.49 L401.35 133.78 L404.26 138.21 L407.18 142.77 L410.09 147.43 L413.01 152.19 L415.92 157.03 L418.83 161.93 L421.75 166.88 L424.66 171.86 L427.58 176.86 L430.49 181.87 L433.41 186.86 L436.32 191.84 L439.24 196.78 L442.15 201.67 L445.07 206.51 L447.98 211.27 L450.89 215.96 L453.81 220.57 L456.72 225.07 L459.64 229.48 L462.55 233.78 L465.47 237.96 L468.38 242.02 L471.3 245.96 L474.21 249.77 L477.13 253.45 L480.04 257 L482.95 260.41 L485.87 263.69 L488.78 266.83 L491.7 269.84 L494.61 272.71 L497.53 275.44 L500.44 278.05 L503.36 280.52 L506.27 282.87 L509.19 285.09 L512.1 287.19 L515.02 289.17 L517.93 291.03 L520.84 292.79 L523.76 294.44 L526.67 295.98 L529.59 297.42 L532.5 298.77 L535.42 300.03 L538.33 301.2 L541.25 302.29 L544.16 303.31 L547.08 304.24 L549.99 305.11 L552.9 305.91 L555.82 306.65 L558.73 307.33 L561.65 307.96 L564.56 308.53 L567.48 309.06 L570.39 309.54 L573.31 309.98 L576.22 310.38 L579.14 310.75 L582.05 311.08 L584.96 311.39 L587.88 311.66 L590.79 311.91 L593.71 312.13 L596.62 312.34 L599.54 312.52 L602.45 312.68 L605.37 312.83 L608.28 312.96 L611.2 313.08 L614.11 313.19 L617.03 313.28 L619.94 313.37 L622.85 313.44 L625.77 313.51 L628.68 313.57 L631.6 313.62 L634.51 313.67 L637.43 313.71 L640.34 313.75 L643.26 313.78 L646.17 313.81 L649.09 313.83 L652 313.86" fill="none" stroke="#6b7780" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="349.62" y1="314" x2="349.62" y2="64.4" stroke="#8c969d" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="357.62" y="69.2" font-size="12" fill="#52616c">公称値：1591.55 Hz</text>
+    <rect x="72" y="22" width="26" height="12" fill="#a7bdc9" stroke="#a7bdc9" stroke-width="0"/>
+    <text x="104" y="32" font-size="12.5">kirimaspice、2000 回</text>
+    <line x1="290" y1="28" x2="316" y2="28" stroke="#6b7780" stroke-width="2"/>
+    <text x="322" y="32" font-size="12.5">見積もり：公称値の 5.385 %</text>
+  </g>
+</svg>

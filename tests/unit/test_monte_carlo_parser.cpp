@@ -156,3 +156,11 @@ R1 1 0 1k
     EXPECT_EQ(result.config.monte_carlo.num_runs, 1000000);
     EXPECT_EQ(result.config.monte_carlo.seed, 42);
 }
+
+// Test: .MC may name several analyses, and SEED stands anywhere after them
+TEST(MonteCarloParser, SeveralAnalyses) {
+    parser::NetlistParser parser;
+    auto result = parser.parse_string("t\n.mc 10 tran seed=4 dc\nR1 1 0 1k\n.end\n");
+    EXPECT_EQ(result.config.monte_carlo.analyses, (std::set<SimMode>{SimMode::DC, SimMode::TRANSIENT}));
+    EXPECT_EQ(result.config.monte_carlo.seed, 4u);
+}

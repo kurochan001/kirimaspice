@@ -92,11 +92,14 @@ struct SubcircuitDefinition {
     /// @param global_params The global .PARAM values
     /// @param functions The .FUNC functions, "args|expression" by name
     ///        (SimulationConfig::global_funcs)
+    /// @param random What the random functions draw from
+    ///        (SimulationConfig::random)
     /// @return Netlist lines with parameter expressions replaced by values
     std::vector<SubstitutedLine> substitute_parameters(
         const std::map<std::string, Real>& instance_params,
         const std::map<std::string, Real>& global_params = {},
-        const std::map<std::string, std::string>& functions = {}) const;
+        const std::map<std::string, std::string>& functions = {},
+        const RandomNumbers& random = {}) const;
 };
 
 /// Subcircuit instance (X device)
@@ -165,6 +168,9 @@ public:
     /// The .FUNC functions that the braces of the bodies may call,
     /// "args|expression" by name
     virtual const std::map<std::string, std::string>& global_functions() const = 0;
+
+    /// What the random functions of the bodies' braces draw from
+    virtual const RandomNumbers& random_numbers() const = 0;
 
     /// Read one body line of the instance `instance_name` of the subcircuit
     /// `subcircuit_name`: rename the element and the elements it names into

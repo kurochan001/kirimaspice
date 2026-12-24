@@ -47,10 +47,13 @@ public:
     /// Parse from file (returns circuit and simulation config)
     /// @param filepath Path to netlist file
     /// @param initial_params Initial parameter values (override .PARAM definitions)
+    /// @param random What the random functions of the expressions draw from
+    ///        (SimulationConfig::random); without it they give nominal values
     /// @throws ParseError on parse failure
     NetlistParseResult parse_file(
         const std::string& filepath,
-        const std::unordered_map<std::string, Real>& initial_params = {}
+        const std::unordered_map<std::string, Real>& initial_params = {},
+        const RandomNumbers& random = {}
     );
 
     /// Parse from string (for testing)
@@ -58,7 +61,8 @@ public:
     /// @param initial_params Initial parameter values (override .PARAM definitions)
     NetlistParseResult parse_string(
         const std::string& netlist,
-        const std::unordered_map<std::string, Real>& initial_params = {}
+        const std::unordered_map<std::string, Real>& initial_params = {},
+        const RandomNumbers& random = {}
     );
 
     /// Legacy: Parse from file (returns circuit only, for backward compatibility)
@@ -87,9 +91,11 @@ public:
     void remove_variable(const std::string& name);
 
     /// Set user-defined functions from .FUNC directives, whose bodies see
-    /// `parameters` (the global .PARAM values)
+    /// `parameters` (the global .PARAM values), and with `random` the random
+    /// functions (util::RandomFunction)
     void set_functions(const std::map<std::string, std::string>& global_funcs,
-                       const std::map<std::string, Real>& parameters = {});
+                       const std::map<std::string, Real>& parameters = {},
+                       const RandomNumbers* random = nullptr);
 
     /// Evaluate expression
     /// @throws std::runtime_error on evaluation error

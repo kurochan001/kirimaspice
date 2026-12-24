@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // src/main.cpp
+#include "kirimaspice/analysis/netlist_run.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/parser/control_alterations.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
@@ -17,6 +18,7 @@
 #include "kirimaspice/output/ssf_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/ac_csv_writer.hpp"
+#include "kirimaspice/output/monte_carlo_csv.hpp"
 #include "kirimaspice/output/raw_writer.hpp"  // (Nutmeg ASCII)
 #include "kirimaspice/output/raw_binary_writer.hpp"  // (Raw Binary)
 #include "kirimaspice/output/saved_signals.hpp"
@@ -359,11 +361,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const measure::MeasureNames measure_names{config.global_params, config.global_funcs};
 
     const bool run_dc_sweep = config.dc_sweep_enabled;
-    const bool asks_for_none = !config.op_requested && !config.dc_sweep_enabled &&
-                               !config.tran_requested && !config.ac_requested &&
-                               !config.tf.enabled && config.sensitivity.outputs.empty() &&
-                               config.ac_sensitivity.empty() && !config.noise.enabled && !config.pz.enabled &&
-                               !config.sparam.enabled;
+    const bool asks_for_none = config.asks_for_no_analysis();
     // A netlist without an analysis line runs the operating point as if it had
     // .OP; .OP with .DC runs both, as ngspice-45.2 does (run 2026-11-28)
     const std::size_t operating_points = config.op_requested || asks_for_none
@@ -810,6 +808,53 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     return 0;
 }
 
+// .MC: run the netlist again and again with new random numbers, after its
+// nominal run, and print the statistics of its results. The messages of the
+// runs themselves are shown with --log-level debug only.
+static int run_monte_carlo(const analysis::NetlistRunRequest& request, const MonteCarloConfig& config,
+                           const std::string& csv) {
+    spdlog::info("Running the Monte Carlo analysis: {} runs", config.num_runs);
+    const auto level = spdlog::get_level();
+    if (level > spdlog::level::debug) spdlog::set_level(spdlog::level::off);
+    const auto table = analysis::run_monte_carlo(request, config);
+    spdlog::set_level(level);
+
+    std::size_t failed = 0;
+    for (std::size_t run = 0; run < table.errors.size(); ++run) {
+        if (table.errors[run].empty()) continue;
+        ++failed;
+        spdlog::warn("Monte Carlo run {}: {}", run + 1, table.errors[run]);
+    }
+    if (failed == table.errors.size()) {
+        spdlog::error("Monte Carlo analysis failed: no run succeeded");
+        return kExitAnalysisFailed;
+    }
+    if (table.names.empty()) {
+        spdlog::warn(".MC has no result to give statistics of: the analyses it names need a .OP or a .MEASURE");
+        return 0;
+    }
+    if (!table.drew_random_numbers) {
+        spdlog::warn(".MC: the netlist calls no random function (gauss, agauss, unif, aunif, limit), "
+                     "so that every run is the same");
+    }
+    std::cout << "\n=== Monte Carlo Analysis ===\n"
+              << "Runs: " << table.errors.size() << ", failed: " << failed << ", seed: " << table.seed << "\n"
+              << "Quantity\tRuns\tMean\tStd dev\tMin\t5 %\tMedian\t95 %\tMax\n";
+    for (std::size_t k = 0; k < table.names.size(); ++k) {
+        const auto& s = table.stats[k];
+        std::cout << table.names[k] << "\t" << table.counts[k];
+        if (table.counts[k] > 0) {
+            for (const Real value : {s.mean, s.std_dev, s.min, s.percentile_5, s.median, s.percentile_95, s.max}) {
+                std::cout << "\t" << value;
+            }
+        }
+        std::cout << "\n";
+    }
+    spdlog::info("Writing the values of the runs to CSV: {}", csv);
+    output::write_monte_carlo_csv(csv, table);
+    return 0;
+}
+
 // The program's own messages go to standard error as "kirimaspice: <level>:
 // <text>", and only results to standard output (kirimasim docs/spec/CLI.md,
 // sections 3 and 4); standard output is flushed first, so that the two
@@ -1047,10 +1092,17 @@ int main(int argc, char* argv[]) {
             // does not run: each is named once, so that no result is taken for
             // one of them
             for (const char* directive :
-                 {".DISTO", ".MC", ".MONTECARLO", ".WCASE", ".OPTIMIZE"}) {
+                 {".DISTO", ".WCASE", ".OPTIMIZE"}) {
                 if (first_step && config.directives_read.count(directive)) {
                     spdlog::warn("{} is read, but this program does not run it", directive);
                 }
+            }
+            // The runs of .MC repeat the analyses of the netlist's lines, not
+            // the commands of a .CONTROL block with their alterations
+            const bool asks_for_runs = config.directives_read.count(".MC") || config.directives_read.count(".MONTECARLO");
+            const bool monte_carlo = asks_for_runs && !config.control_block;
+            if (first_step && asks_for_runs && !monte_carlo) {
+                spdlog::warn(".MC is not run: the netlist has a .CONTROL block");
             }
             // A measure has nothing to measure without its analysis
             for (const auto& m : config.measures) {
@@ -1105,6 +1157,13 @@ int main(int argc, char* argv[]) {
                                               raw_binary_append_mode);
                 if (code != 0) {
                     return code;
+                }
+                if (monte_carlo) {
+                    analysis::NetlistRunRequest request{.file = netlist_file, .temperature = temperature};
+                    if (step_value) request.parameters[step_name] = *step_value;
+                    const int failure = run_monte_carlo(request, config.monte_carlo,
+                                                        *with_suffix(base + "_mc.csv", suffix));
+                    if (failure != 0) return failure;
                 }
             }
         }
