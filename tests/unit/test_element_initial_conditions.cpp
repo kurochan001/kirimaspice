@@ -206,7 +206,7 @@ TEST(ElementInitialConditions, OtherTokensAreNamedInAWarning) {
     const auto previous = spdlog::default_logger();
     spdlog::set_default_logger(logger);
     parser::NetlistParser parser;
-    parser.parse_string("t\nR1 out 0 1k\nC1 out 0 1u TC1=0.01\n.end\n");
+    parser.parse_string("t\nR1 out 0 1k\nC1 out 0 1u BV_MAX=5\n.end\n");
     spdlog::set_default_logger(previous);
-    EXPECT_NE(captured.str().find("C1: 'TC1=0.01' is not used"), std::string::npos) << captured.str();
+    EXPECT_NE(captured.str().find("C1: 'BV_MAX=5' is not used"), std::string::npos) << captured.str();
 }
