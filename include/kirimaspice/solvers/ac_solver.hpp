@@ -42,7 +42,7 @@ struct ACResult {
     std::vector<ACFrequencyPoint> frequency_points; ///< Results at each frequency
     ConvergenceStatus status;                       ///< Overall convergence status
     SolverStats stats;                              ///< Solver statistics
-    DenseVector operating_point;                    ///< Bias used to linearize this sweep
+    DenseVector operating_point;                    ///< Bias used to linearize this sweep; empty for a linear circuit without one
 };
 
 /// AC analysis solver
@@ -95,6 +95,11 @@ private:
     /// Compute DC operating point (prerequisite for AC analysis)
     /// @return DC solution vector
     DenseVector compute_dc_operating_point();
+
+    /// Linearize at dc_solution_. Without one (it is empty) a linear circuit
+    /// is linearized at 0, as its small signal is the same at any bias.
+    /// @return false for a nonlinear circuit without an operating point
+    bool linearize_at_operating_point();
 
     /// Linearize all devices at DC operating point
     /// Computes small-signal parameters (gm, rπ, Cπ, etc.)

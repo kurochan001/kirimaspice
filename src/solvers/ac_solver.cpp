@@ -51,17 +51,15 @@ ACResult ACSolver::solve_sweep(const SimulationConfig::AC& sweep) {
     // Step 1: Compute DC operating point
     spdlog::info("Step 1/4: Computing DC operating point");
     dc_solution_ = compute_dc_operating_point();
-    if (dc_solution_.empty()) {
+    result.operating_point = dc_solution_;
+
+    // Step 2: Linearize devices at DC operating point
+    spdlog::info("Step 2/4: Linearizing devices at DC operating point");
+    if (!linearize_at_operating_point()) {
         spdlog::error("DC operating point computation failed");
         result.status = ConvergenceStatus::NUMERICAL_ERROR;
         return result;
     }
-    result.operating_point = dc_solution_;
-    spdlog::info("DC operating point computed successfully");
-
-    // Step 2: Linearize devices at DC operating point
-    spdlog::info("Step 2/4: Linearizing devices at DC operating point");
-    linearize_devices();
     spdlog::info("Device linearization complete");
 
     // Step 3: Generate frequency points
@@ -180,6 +178,22 @@ DenseVector ACSolver::compute_dc_operating_point() {
     return solution;
 }
 
+bool ACSolver::linearize_at_operating_point() {
+    if (dc_solution_.empty()) {
+        const auto& devices = circuit_.get_devices();
+        if (!std::all_of(devices.begin(), devices.end(),
+                         [](const auto& device) { return device->is_linear(); })) {
+            return false;
+        }
+        // A linear circuit is its own small signal at any bias: a filter with
+        // a node between two capacitors has no operating point and needs none
+        spdlog::warn("The operating point has no solution; the circuit is linear, and its small signal needs none");
+        dc_solution_.assign(circuit_.num_nodes() - 1 + circuit_.get_voltage_sources().size(), 0.0);
+    }
+    linearize_devices();
+    return true;
+}
+
 void ACSolver::linearize_devices() {
     // Parallelize device linearization
     // Each device linearization is independent (modifies only device internal state)
@@ -277,10 +291,7 @@ ComplexDenseVector ACSolver::solve_excited(Real omega,
                                            const std::function<void(ComplexMNASystem&)>& excite) {
     if (dc_solution_.empty()) {
         dc_solution_ = compute_dc_operating_point();
-        if (dc_solution_.empty()) {
-            return ComplexDenseVector();
-        }
-        linearize_devices();
+        if (!linearize_at_operating_point()) return ComplexDenseVector();
     }
     return solve_at_frequency(omega, &excite);
 }

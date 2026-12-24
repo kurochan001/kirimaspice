@@ -1371,6 +1371,23 @@ class CliAnalyses(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("PB must be finite and above 0.5 V", result.stdout + result.stderr)
 
+    def test_ac_of_a_linear_circuit_needs_no_operating_point(self):
+        # A band-pass with two nodes between capacitors, which no direct
+        # current fixes. With Z = 2 / (jwC) + jwL between 50 ohm at each side,
+        # V(b) = 50 / (Z + 100) (analytic; ngspice-47 runs it too, 2026-12-24)
+        band_pass = "t\nC1 a m 1p\nL1 m n 5n\nC2 n b 1p\n"
+        result, _ = self.run_deck(
+            f"{band_pass}V1 s 0 AC 1\nRs s a 50\nRl b 0 50\n.ac lin 2 2g 3g\n.print ac v(b)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        _, rows = self.table(result.stdout, "AC Analysis Table")
+        self.assertEqual(len(rows), 2)
+        for f, real, imaginary in rows:
+            z = 2 / (2j * math.pi * f * 1e-12) + 2j * math.pi * f * 5e-9
+            self.assertLess(abs(complex(real, imaginary) - 50 / (z + 100)), 1e-5)
+        # A nonlinear circuit does need one
+        result, _ = self.run_deck(f"{band_pass}V1 a 0 AC 1\nD1 b 0 d\n.model d D\n.ac lin 2 2g 3g\n.end\n")
+        self.assertEqual(result.returncode, 1)
+
     def test_statz_p_channel_model_threshold(self):
         # PMF uses the same model-card threshold as its mirrored NMF.
         # ngspice-47, both drain orientations and both threshold signs.

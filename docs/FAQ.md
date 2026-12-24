@@ -486,7 +486,7 @@ Read the last error line first. It tells the two cases apart:
 
 | Message | Cause | What to do |
 | --- | --- | --- |
-| `singular matrix: check V(x)` | `x`, or a group of nodes with it, has no DC path to ground, such as a node between two capacitors | Add a large resistor to ground, for example 1 GΩ |
+| `singular matrix: check V(x)` | `x`, or a group of nodes with it, has no DC path to ground, such as a node between two capacitors | Add a large resistor to ground, for example 1 GΩ. `.AC` of a linear circuit needs none |
 | `singular matrix: check I(V2)` | `V2` is in a loop of voltage sources | Put a small resistor in the loop |
 | Only `DC analysis failed to converge` | Newton's method does not settle | The list below |
 

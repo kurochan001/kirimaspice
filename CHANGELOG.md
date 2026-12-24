@@ -202,6 +202,9 @@
   carriers' velocity. With the default parameters the current at 0.8 V is
   2.1 times the old one, and `NFIN` or `U0` of a fitted card needs a new value.
   [The equation](docs/REFERENCE_MANUAL.md#finfet-level12)
+- `.AC` of a linear circuit runs also when the operating point has no
+  solution, as in ngspice-47: a filter with a node between two capacitors
+  stopped with `singular matrix` and exit code 1.
 
 ## v0.0.1 — 2026-12-20
 

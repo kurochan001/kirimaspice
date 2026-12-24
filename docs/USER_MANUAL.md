@@ -741,6 +741,10 @@ loop of voltage sources (also `E` and `H` sources and voltage-form `B`
 sources). The node or source named is one of those involved, not always
 the one to change.
 
+`.AC` of a circuit with linear elements only goes on after this message,
+with a warning: the small signal of a linear circuit is the same at any
+bias. A filter with a node between two capacitors needs no resistor there.
+
 ### A `B` source gives `cannot compile the expression`
 
 The expression uses something ExprTk does not know, such as a name that
