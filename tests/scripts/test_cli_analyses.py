@@ -128,6 +128,16 @@ class CliAnalyses(unittest.TestCase):
                 self.assertEqual(re.findall(r"X1: (\w+) is not used: subcircuit a has no parameter",
                                             result.stderr), unused)
 
+    def test_sweeps_of_too_many_values_are_errors(self):
+        # They filled the memory, or ended with "Internal error: std::bad_alloc"
+        for line in (".dc V1 0 1 1e-12", ".dc V1 0 1 1 V1 0 1e10 1", ".op\n.step param q 1 99999999999 1",
+                     ".op\n.step dec param q 1 1meg 1e10"):
+            with self.subTest(line=line):
+                run, _ = self.run_deck("t\n.param q=1\nV1 a 0 1\nR1 a 0 {q}\n" + line + "\n.end\n")
+                self.assertEqual(run.returncode, 2, run.stderr)
+                self.assertRegex(run.stderr, r"Parse error at line \d: Invalid \.(DC|STEP): the sweep has "
+                                             r"\d.* values, more than 4294967295")
+
     def test_messages_have_the_line_of_the_file(self):
         # Continuations, .IF and .CONTROL lines are taken out before the
         # lines are read, and the lines of a body are read with its instances

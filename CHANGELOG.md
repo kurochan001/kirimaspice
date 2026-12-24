@@ -248,6 +248,9 @@
 - Messages give the line number of the file. The number was too low behind a
   continuation line, an `.IF` or a `.CONTROL` block, and in a subcircuit body it
   was that of the `.SUBCKT` line.
+- A slip in a number no longer fills the memory: a `.DC` or `.STEP` of more
+  than 4 294 967 295 values is an error, and a transient lists no more periods
+  of a `PULSE` than `ITL5` allows it steps.
 - The program starts faster on macOS: a small circuit takes 0.02 s instead of
   0.13 s. The dynamic linker matched 50 000 symbols of the program against its
   libraries at each start.

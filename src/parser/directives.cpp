@@ -177,6 +177,16 @@ void parse_noise_directive(const std::vector<std::string>& tokens, ParseState& s
     state.config->noise = std::move(noise);
 }
 
+/// A sweep of more values than a 32-bit number counts, as .AC and .MC limit
+/// theirs, is a slip of the pen that would fill the memory
+static void check_sweep_intervals(const char* line, Real intervals, std::size_t line_number) {
+    constexpr auto most = std::numeric_limits<std::uint32_t>::max();
+    if (!(std::abs(intervals) < static_cast<Real>(most))) {
+        throw ParseError(fmt::format("Invalid {}: the sweep has {:.3g} values, more than {}",
+                                     line, std::abs(intervals), most), line_number);
+    }
+}
+
 bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .DC directive (DC Sweep)
     // Syntax 1D: .DC source_name start stop step
@@ -215,6 +225,8 @@ bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& stat
         throw ParseError(fmt::format("Invalid .DC: step value cannot be zero"),
                         state.line_number);
     }
+    check_sweep_intervals(".DC", (primary_sweep->stop_value - primary_sweep->start_value) / primary_sweep->step_value,
+                          state.line_number);
 
     // Check for nested sweep (2D)
     if (tokens.size() == 9) {
@@ -231,6 +243,8 @@ bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& stat
             throw ParseError(fmt::format("Invalid .DC: nested step value cannot be zero"),
                             state.line_number);
         }
+        check_sweep_intervals(".DC", (nested_sweep->stop_value - nested_sweep->start_value) / nested_sweep->step_value,
+                              state.line_number);
 
         primary_sweep->nested_sweep = nested_sweep;
 
@@ -998,6 +1012,8 @@ StepConfig read_step_config(const std::vector<std::string>& tokens, std::size_t 
             throw ParseError("Invalid .STEP: step direction doesn't match start/stop range",
                             line_number);
         }
+        check_sweep_intervals(".STEP", (step_config.stop_value - step_config.start_value) / step_config.step_value,
+                              line_number);
     }
 
     if (step_config.sweep_type == StepType::DEC || step_config.sweep_type == StepType::OCT) {
@@ -1009,6 +1025,10 @@ StepConfig read_step_config(const std::vector<std::string>& tokens, std::size_t 
             throw ParseError("Invalid .STEP: points per decade/octave must be >= 1",
                             line_number);
         }
+        const Real ratio = step_config.stop_value / step_config.start_value;
+        check_sweep_intervals(".STEP", step_config.step_value * (step_config.sweep_type == StepType::DEC
+                                                                 ? std::log10(ratio) : std::log2(ratio)),
+                              line_number);
     }
 
     return step_config;
