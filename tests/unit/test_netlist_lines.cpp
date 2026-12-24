@@ -405,6 +405,20 @@ TEST(NetlistLines, TransientStartAndMaximumStep) {
     EXPECT_DOUBLE_EQ(lines[0].sweep.end_time, 1e-6);
     EXPECT_DOUBLE_EQ(lines[1].sweep.start_time, 0.0);
     EXPECT_DOUBLE_EQ(lines[1].sweep.end_time, 100e-9);
+
+    // The options of the netlist hold for each of them, wherever they stand
+    const auto options = parser.parse_string(
+        circuit + ".tran 1n 1u uic\n.options trtol=3\n.tran 10n 100n\n.options method=euler reltol=1e-5\n.end\n");
+    ASSERT_EQ(options.config.control_sweeps.tran.size(), 2u);
+    for (const auto& line : options.config.control_sweeps.tran) {
+        EXPECT_EQ(line.sweep.method, IntegrationMethod::BACKWARD_EULER);
+        EXPECT_DOUBLE_EQ(line.sweep.trtol, 3.0);
+        EXPECT_DOUBLE_EQ(line.sweep.reltol, 1e-5);
+    }
+    EXPECT_TRUE(options.config.control_sweeps.tran[0].sweep.use_initial_conditions);
+    EXPECT_DOUBLE_EQ(options.config.control_sweeps.tran[0].sweep.end_time, 1e-6);
+    EXPECT_FALSE(options.config.control_sweeps.tran[1].sweep.use_initial_conditions);
+    EXPECT_DOUBLE_EQ(options.config.control_sweeps.tran[1].sweep.max_step, 10e-9);
 }
 
 // The values of an O line are element values, numbers or expressions in

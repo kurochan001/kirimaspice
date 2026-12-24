@@ -8213,6 +8213,15 @@ private:
             if (!sweeps.empty() || lines.size() < 2) return;
             for (const auto& line : lines) sweeps.push_back({line, prints, config.measures.size()});
         };
+        // .OPTIONS may stand after a .TRAN line, whose own values are its times
+        for (auto& line : state.tran_lines) {
+            const auto own = std::exchange(line, config.transient);
+            line.start_time = own.start_time;
+            line.end_time = own.end_time;
+            line.initial_step = own.initial_step;
+            line.max_step = own.max_step;
+            line.use_initial_conditions = own.use_initial_conditions;
+        }
         run_every_line(config.control_sweeps.dc, state.dc_lines, config.output.print_dc_signals.size());
         run_every_line(config.control_sweeps.tran, state.tran_lines, config.output.print_tran_signals.size());
         run_every_line(config.control_sweeps.ac, state.ac_lines, config.output.print_ac_signals.size());
