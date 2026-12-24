@@ -159,11 +159,11 @@ multistep methods. TR-BDF2 uses a [two-stage restart](#where-tr-bdf2-helps).
 On the fixed grid, choose `TSTEP` to resolve the fastest relevant changes
 and oscillations, then check by halving it.
 
-Use one `.TRAN`. The CLI runs the transient when the parser has read a
+The CLI runs the transient when the parser has read a
 complete `.TRAN`, continued, included or in the branch of `.IF` taken, as
-any directive; a comment never selects it. Several `.TRAN` lines do not
-create independent jobs: the last one sets TSTEP, TSTOP and TMAX, and a
-TSTART or `UIC` of an earlier line stays when the last omits it.
+any directive; a comment never selects it. Of several `.TRAN` lines each is
+[a transient of its own](REFERENCE_MANUAL.md#how-the-program-chooses-analyses),
+with its own TSTART, TMAX and `UIC`.
 
 For comparison, ngspice documents `TSTEP` as an output/suggested computing
 increment and `TMAX` as a maximum integration step; ngspice chooses its

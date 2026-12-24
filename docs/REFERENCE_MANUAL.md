@@ -1071,6 +1071,14 @@ parser stores it, but the program does not use it (the library can).
   and `.LIB` files, in the branch of `.IF` that is taken; a comment never
   counts, and `.OPTIONS` is no analysis line. With both `.OP` and `.DC`,
   both run, as in ngspice-45.2 (run 2026-11-28).
+- Of several `.DC`, `.TRAN` or `.AC` lines each is run, in the order of the
+  lines (ngspice-47 begins with the last), with all signals of `.PRINT` and all measures of its analysis. The raw
+  files hold every plot; the SSF, WAV and AC CSV files hold the last. The same
+  goes for `.TF`, `.PZ`, `.SENS`, `.NOISE`, `.WCASE` and `.OPTIMIZE`. Of `.SP` and
+  `.MC` only the last line is run, with a warning. `.MC`, `.WCASE` and
+  `.OPTIMIZE` repeat the last `.DC`, `.TRAN` and `.AC` line, with a warning, and
+  so does a [session](MIXED_SIGNAL.md) with a host. With commands of an analysis
+  in a `.control` block, those are run in place of its lines.
 - With no analysis line, the program runs the operating point as for
   `.OP`: it prints the voltages and currents and writes the output files.
 - With a `.TEMP` list of several values, all of this runs once per value,

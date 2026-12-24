@@ -31,6 +31,11 @@
   may read voltages, currents, `TIME` and `TEMPER` and call `ddt()` where an
   element calls it. A circuit whose `B` sources call functions runs much
   faster: 24 s became 0.02 s in one of 4000 time steps.
+- **Every `.DC`, `.TRAN`, `.AC`, `.WCASE` and `.OPTIMIZE` line is run.** Of
+  several, only the last was, without a message, and a `.TRAN` without a TSTART
+  took that of the line before it. v0.0.1 has this fault too, of `.DC`, `.TRAN`
+  and `.AC`: write one line of each there. `.MC` and `.SP` still run the last line, now with a warning.
+  [How the program chooses analyses](docs/REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
 - **`TEMPER`, the temperature of the circuit, may stand in every value:** in
   `.PARAM`, on the lines of the elements, in `.MODEL` cards, on `X` lines and in
   `.IF`. It was an error there. A `.TEMP` list and `.DC TEMP` take the values of
