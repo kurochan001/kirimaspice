@@ -385,6 +385,27 @@ def case_divider_worst_case(binary: Path, examples: Path, tmp: Path) -> bool:
     return all(results)
 
 
+def case_bandgap_reference(binary: Path, examples: Path, tmp: Path) -> bool:
+    out = run(binary, examples / "bandgap_reference.sp")
+    k_over_q, current, saturation = BOLTZMANN / CHARGE, 50e-6, 1e-16
+    results = []
+    values = table(out, "DC Sweep Table")
+    results.append(check("points", len(values), 34, 0))
+    for celsius, base_emitter, difference, sum_ in values:
+        kelvin = celsius + 273.15
+        thermal, ratio = k_over_q * kelvin, kelvin / KELVIN_27C
+        # IS(T) = IS (T/TNOM)^XTI exp((T/TNOM - 1) EG/Vt); of the emitter current, BF/(BF + 1) goes through IS
+        hot = saturation * ratio ** 3 * math.exp((ratio - 1) * 1.11 / thermal)
+        expected = thermal * math.log(current * 50 / 51 / hot)
+        results.append(abs(base_emitter - expected) < 5e-6 and abs(difference - thermal * math.log(8)) < 5e-6)
+        results.append(abs(sum_ - expected - 9.2 * thermal * math.log(8)) < 5e-5)
+    results.append(check("v(p,e) at 125 C", values[-1][2], k_over_q * 398.15 * math.log(8), 1e-6))
+    spread = value_of(out, "vmax") - value_of(out, "vmin")
+    results.append(check("spread of v(ref)", spread, max(v[3] for v in values) - min(v[3] for v in values), 2e-5))
+    results.append(spread < 5e-3)
+    return all(results)
+
+
 CASES = {
     "divider": case_divider,
     "params_subckt": case_params_subckt,
@@ -402,6 +423,7 @@ CASES = {
     "lowpass_sparam": case_lowpass_sparam,
     "rc_monte_carlo": case_rc_monte_carlo,
     "divider_worst_case": case_divider_worst_case,
+    "bandgap_reference": case_bandgap_reference,
 }
 
 

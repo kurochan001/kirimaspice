@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="350" viewBox="0 0 860 350" role="img" aria-labelledby="title desc">
+  <title id="title">Two slopes that cancel</title>
+  <desc id="desc">Left, over -40 to 125 degrees Celsius: V(p) falls from 0.804 to 0.532 V, and 9.2 times the difference V(p) - V(e) rises from 0.384 to 0.656 V. Right: their sum V(ref) stays within 2.95 mV of 1.191 V and is largest near 40 degrees.</desc>
+  <rect width="860" height="350" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <line x1="66" y1="282" x2="396" y2="282" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="66" y1="242.67" x2="396" y2="242.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="66" y1="203.33" x2="396" y2="203.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="66" y1="164" x2="396" y2="164" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="66" y1="124.67" x2="396" y2="124.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="66" y1="85.33" x2="396" y2="85.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="66" y1="46" x2="396" y2="46" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="66" y1="46" x2="66" y2="282" stroke="#233848" stroke-width="1"/>
+    <line x1="66" y1="282" x2="396" y2="282" stroke="#233848" stroke-width="1"/>
+    <line x1="66" y1="282" x2="66" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="66" y="300" font-size="12" text-anchor="middle" fill="#52616c">−40</text>
+    <line x1="146" y1="282" x2="146" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="146" y="300" font-size="12" text-anchor="middle" fill="#52616c">0</text>
+    <line x1="226" y1="282" x2="226" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="226" y="300" font-size="12" text-anchor="middle" fill="#52616c">40</text>
+    <line x1="306" y1="282" x2="306" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="306" y="300" font-size="12" text-anchor="middle" fill="#52616c">80</text>
+    <line x1="386" y1="282" x2="386" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="386" y="300" font-size="12" text-anchor="middle" fill="#52616c">120</text>
+    <line x1="62" y1="282" x2="66" y2="282" stroke="#233848" stroke-width="1"/>
+    <text x="58" y="286" font-size="12" text-anchor="end" fill="#52616c">0.3</text>
+    <line x1="62" y1="242.67" x2="66" y2="242.67" stroke="#233848" stroke-width="1"/>
+    <text x="58" y="246.67" font-size="12" text-anchor="end" fill="#52616c">0.4</text>
+    <line x1="62" y1="203.33" x2="66" y2="203.33" stroke="#233848" stroke-width="1"/>
+    <text x="58" y="207.33" font-size="12" text-anchor="end" fill="#52616c">0.5</text>
+    <line x1="62" y1="164" x2="66" y2="164" stroke="#233848" stroke-width="1"/>
+    <text x="58" y="168" font-size="12" text-anchor="end" fill="#52616c">0.6</text>
+    <line x1="62" y1="124.67" x2="66" y2="124.67" stroke="#233848" stroke-width="1"/>
+    <text x="58" y="128.67" font-size="12" text-anchor="end" fill="#52616c">0.7</text>
+    <line x1="62" y1="85.33" x2="66" y2="85.33" stroke="#233848" stroke-width="1"/>
+    <text x="58" y="89.33" font-size="12" text-anchor="end" fill="#52616c">0.8</text>
+    <line x1="62" y1="46" x2="66" y2="46" stroke="#233848" stroke-width="1"/>
+    <text x="58" y="50" font-size="12" text-anchor="end" fill="#52616c">0.9</text>
+    <text x="231" y="320" text-anchor="middle">temperature [°C]</text>
+    <text x="16" y="164" text-anchor="middle" transform="rotate(-90 16 164)">voltage [V]</text>
+    <path d="M66 83.83 L76 86.93 L86 90.03 L96 93.15 L106 96.28 L116 99.42 L126 102.57 L136 105.72 L146 108.89 L156 112.07 L166 115.25 L176 118.45 L186 121.65 L196 124.86 L206 128.08 L216 131.31 L226 134.55 L236 137.79 L246 141.05 L256 144.31 L266 147.57 L276 150.85 L286 154.14 L296 157.43 L306 160.73 L316 164.03 L326 167.34 L336 170.66 L346 173.99 L356 177.32 L366 180.66 L376 184.01 L386 187.36 L396 190.72" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M66 248.82 L76 245.57 L86 242.33 L96 239.09 L106 235.85 L116 232.61 L126 229.36 L136 226.12 L146 222.88 L156 219.64 L166 216.39 L176 213.15 L186 209.91 L196 206.67 L206 203.43 L216 200.18 L226 196.94 L236 193.7 L246 190.46 L256 187.22 L266 183.97 L276 180.73 L286 177.49 L296 174.25 L306 171 L316 167.76 L326 164.52 L336 161.28 L346 158.04 L356 154.79 L366 151.55 L376 148.31 L386 145.07 L396 141.82" fill="none" stroke="#a44919" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="86" y="73.53" font-size="12.5" fill="#1b64be">V(p), the junction</text>
+    <text x="86" y="264.3" font-size="12.5" fill="#a44919">9.2 × (V(p) − V(e))</text>
+    <line x1="500" y1="282" x2="830" y2="282" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="242.67" x2="830" y2="242.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="203.33" x2="830" y2="203.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="164" x2="830" y2="164" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="124.67" x2="830" y2="124.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="85.33" x2="830" y2="85.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="46" x2="830" y2="46" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="500" y1="46" x2="500" y2="282" stroke="#233848" stroke-width="1"/>
+    <line x1="500" y1="282" x2="830" y2="282" stroke="#233848" stroke-width="1"/>
+    <line x1="500" y1="282" x2="500" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="500" y="300" font-size="12" text-anchor="middle" fill="#52616c">−40</text>
+    <line x1="580" y1="282" x2="580" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="580" y="300" font-size="12" text-anchor="middle" fill="#52616c">0</text>
+    <line x1="660" y1="282" x2="660" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="660" y="300" font-size="12" text-anchor="middle" fill="#52616c">40</text>
+    <line x1="740" y1="282" x2="740" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="740" y="300" font-size="12" text-anchor="middle" fill="#52616c">80</text>
+    <line x1="820" y1="282" x2="820" y2="286" stroke="#233848" stroke-width="1"/>
+    <text x="820" y="300" font-size="12" text-anchor="middle" fill="#52616c">120</text>
+    <line x1="496" y1="282" x2="500" y2="282" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="286" font-size="12" text-anchor="end" fill="#52616c">1.186</text>
+    <line x1="496" y1="242.67" x2="500" y2="242.67" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="246.67" font-size="12" text-anchor="end" fill="#52616c">1.187</text>
+    <line x1="496" y1="203.33" x2="500" y2="203.33" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="207.33" font-size="12" text-anchor="end" fill="#52616c">1.188</text>
+    <line x1="496" y1="164" x2="500" y2="164" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="168" font-size="12" text-anchor="end" fill="#52616c">1.189</text>
+    <line x1="496" y1="124.67" x2="500" y2="124.67" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="128.67" font-size="12" text-anchor="end" fill="#52616c">1.190</text>
+    <line x1="496" y1="85.33" x2="500" y2="85.33" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="89.33" font-size="12" text-anchor="end" fill="#52616c">1.191</text>
+    <line x1="496" y1="46" x2="500" y2="46" stroke="#233848" stroke-width="1"/>
+    <text x="492" y="50" font-size="12" text-anchor="end" fill="#52616c">1.192</text>
+    <text x="665" y="320" text-anchor="middle">temperature [°C]</text>
+    <text x="450" y="164" text-anchor="middle" transform="rotate(-90 450 164)">voltage [V]</text>
+    <path d="M500 196.06 L510 181.51 L520 168.01 L530 155.56 L540 144.13 L550 133.7 L560 124.26 L570 115.78 L580 108.26 L590 101.66 L600 95.98 L610 91.19 L620 87.29 L630 84.26 L640 82.07 L650 80.73 L660 80.21 L670 80.51 L680 81.6 L690 83.48 L700 86.13 L710 89.55 L720 93.72 L730 98.63 L740 104.27 L750 110.63 L760 117.7 L770 125.47 L780 133.93 L790 143.08 L800 152.89 L810 163.37 L820 174.51 L830 186.29" fill="none" stroke="#6b7780" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="664" y="183.67" font-size="12.5" text-anchor="middle" fill="#6b7780">V(ref), the sum: 2.95 mV of change</text>
+    <text x="66" y="24" font-weight="bold">Two voltages with opposite slopes</text>
+    <text x="500" y="24" font-weight="bold">Their sum, on a scale 100 times as fine</text>
+  </g>
+</svg>

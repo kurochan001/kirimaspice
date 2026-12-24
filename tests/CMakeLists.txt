@@ -122,7 +122,7 @@ set_tests_properties(cli_op_gnd_is_ground PROPERTIES
 # analytic solutions that examples/README.md and the manuals quote.
 foreach(example_case divider params_subckt rc_step rc_discharge rc_lowpass_ac diode_iv
         rlc_step rc_step_param square_fourier rc_noise tline_reflection mos_amplifier cmos_inverter
-        lowpass_sparam rc_monte_carlo divider_worst_case)
+        lowpass_sparam rc_monte_carlo divider_worst_case bandgap_reference)
     add_test(NAME example_${example_case}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_examples.py
             --binary $<TARGET_FILE:kirimaspice>

@@ -7,7 +7,7 @@ solution, and CTest runs each one and compares the result with it, within
 the tolerance given for that example in the table
 (`tests/scripts/test_examples.py`, tests `example_*`). Unless labelled otherwise, the measurements of the first
 six examples are from `60c52d5` on 2026-12-06, those of the next seven from
-`c8575ad` on 2026-12-23 and those of the last two from 2026-12-24; CTest checks them against the analytic values, not these
+`c8575ad` on 2026-12-23 and those of the last three from 2026-12-24; CTest checks them against the analytic values, not these
 digits. Run the examples from the top of the source tree after
 [building](../docs/USER_MANUAL.md#build).
 
@@ -29,6 +29,7 @@ digits. Run the examples from the top of the source tree after
 | [lowpass_sparam.sp](lowpass_sparam.sp) | `.SP`, `.PORT` and the Touchstone file | S-parameters | \|S21\| at 1 GHz | 0.707107 | 0.707106 | 2e-6 |
 | [rc_monte_carlo.sp](rc_monte_carlo.sp) | `.MC`, `gauss` and the CSV of the runs | AC, 2000 times | standard deviation of the cutoff | 85.7 Hz (linear estimate) | 86.1 Hz | 5 Hz |
 | [divider_worst_case.sp](divider_worst_case.sp) | `.WCASE`, `.OPTIMIZE` and `.PARAM` | operating point, 9 cases and a search | largest V(out) with 5 % parts | 3.42131 V | 3.42131 V | 1e-5 V |
+| [bandgap_reference.sp](bandgap_reference.sp) | `.DC TEMP` and `M=` | DC sweep of the temperature | V(p) − V(e) at 125 °C | 71.3455 mV | 71.3454 mV | 1e-6 V |
 
 ## Voltage divider
 
@@ -342,11 +343,29 @@ lower limit, its nominal value and its upper limit, nine cases in all:
 `.optimize` then searches for the R1 that gives 3.3 V exactly. It finds 5151.52 Ω after
 nine evaluations, and R2 × (5/3.3 − 1) is the same value.
 
+## A voltage that does not depend on the temperature
+
+![Left: from −40 to 125 °C the junction voltage falls from 0.80 to 0.53 V, and 9.2 times the difference of two junction voltages rises from 0.38 to 0.66 V. Right: their sum stays within 2.95 mV and is largest, 1.191 V, near 40 °C.](../docs/figures/bandgap.svg)
+
+```sh
+build/kirimaspice examples/bandgap_reference.sp
+```
+
+`.dc TEMP -40 125 5` sweeps the temperature of the circuit. This is the principle
+of a bandgap reference:
+
+- `Q1` carries 50 µA. Its junction voltage V(p) falls by about 1.65 mV per degree.
+- `Q2` carries the same current, but `M=8` makes it eight transistors in parallel, so
+  that each has an eighth. The difference of the two junction voltages is
+  (kT/q) ln 8, which rises by 0.179 mV per degree.
+- `E1` adds 9.2 times the difference to V(p). The slopes cancel, and `vmax` and
+  `vmin` are 1.19113 V and 1.18818 V. The rest is the curvature of V(p).
+
 ## What to change next
 
 Each line changes one thing in an example and has a result you can work out
 first. The values of the first six lines were run with v0.0.1 on 2026-12-20, the
-others with `c8575ad` on 2026-12-23, but the last three on 2026-12-24.
+others with `c8575ad` on 2026-12-23, but the last four on 2026-12-24.
 
 | Start from | Change | Expect |
 | --- | --- | --- |
@@ -365,3 +384,4 @@ others with `c8575ad` on 2026-12-23, but the last three on 2026-12-24.
 | `lowpass_sparam.sp` | `Z=100` at both ports | \|S21\| = 2/√5 = 0.8944 at 1 GHz: the filter no longer fits its ports |
 | `rc_monte_carlo.sp` | `unif(100n, 0.05)` for C1 | A uniform distribution within 5 % is narrower: 1591.55 × √(0.02² + 0.05²/3) = 55.9 Hz; the program gives 55.8 Hz |
 | `divider_worst_case.sp` | `VAR=r1:1%,r2:1%` | A fifth of the tolerance gives about a fifth of the range: 3.28882 V to 3.33355 V |
+| `bandgap_reference.sp` | `M=16` and a gain of 6.9 | The same V(ref): 6.9 × ln 16 = 9.2 × ln 8 |

@@ -36,7 +36,7 @@ a result.
 - [User Manual](USER_MANUAL.md): building, writing a netlist, choosing the
   analyses, saving and reading the results, the Python tools,
   convergence, exit codes and troubleshooting.
-- [Examples](../examples/README.md): 13 small netlists with their analytic
+- [Examples](../examples/README.md): 17 small netlists with their analytic
   solutions and figures, from a voltage divider to an amplifier, an inverter
   and a reflecting line; CTest checks each of them.
 - [Device models in pictures](DEVICE_MODELS.md): choosing a diode or transistor

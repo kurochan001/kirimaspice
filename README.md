@@ -311,7 +311,7 @@ The [documentation guide](docs/README.md) helps choose a document by what
 you want to do.
 
 - [User Manual](docs/USER_MANUAL.md): building, writing a netlist, running and reading the results, the Python tools
-- [Examples](examples/README.md): 13 small netlists with their analytic solutions and figures
+- [Examples](examples/README.md): 17 small netlists with their analytic solutions and figures
 - [Device models in pictures](docs/DEVICE_MODELS.md): which model to choose and which parameter shapes which part of its curve
 - [Reference Manual](docs/REFERENCE_MANUAL.md): options, elements, directives, output formats and the C interface
 - [How the circuit solver works](docs/SOLVER_ALGORITHMS.md): MNA, device stamps, Newton iteration, integration and error estimation, followed in an RC circuit

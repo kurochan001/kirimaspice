@@ -916,6 +916,41 @@ def monte_carlo(out, ja, program, facts):
                      f"{sum(abs(v - nominal) < 2 * sigma for v in values) / len(values):.3f} within two of the estimate")
 
 
+def bandgap(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    rows, _ = program.run((ROOT / "examples" / "bandgap_reference.sp").read_text(encoding="utf-8"))
+    temperature = [row["temp"] for row in rows]
+    falling = [row["v(p)"] for row in rows]
+    rising = [9.2 * (row["v(p)"] - row["v(e)"]) for row in rows]
+    total = [row["v(ref)"] for row in rows]
+    spread, peak = 1e3 * (max(total) - min(total)), temperature[total.index(max(total))]
+    s = Svg(860, 350, t("Two slopes that cancel", "打ち消し合う 2 つの傾き"),
+            t(f"Left, over -40 to 125 degrees Celsius: V(p) falls from {falling[0]:.3f} to {falling[-1]:.3f} V, and 9.2 times "
+              f"the difference V(p) - V(e) rises from {rising[0]:.3f} to {rising[-1]:.3f} V. Right: their sum V(ref) stays "
+              f"within {spread:.2f} mV of 1.191 V and is largest near {peak:.0f} degrees.",
+              f"左は −40 °C から 125 °C までの電圧。V(p) は {falling[0]:.3f} V から {falling[-1]:.3f} V に下がり、V(p) − V(e) の "
+              f"9.2 倍は {rising[0]:.3f} V から {rising[-1]:.3f} V に上がる。右は 2 つの和の V(ref)。変化は {spread:.2f} mV で、"
+              f"{peak:.0f} °C の付近で最大の 1.191 V になる。"))
+    ticks = [(v, str(v).replace("-", "−")) for v in range(-40, 121, 40)]
+    axis = t("temperature [°C]", "温度 [°C]")
+    p = Plot(s, 66, 46, 330, 236, (-40, 125), (0.3, 0.9))
+    p.frame(ticks, [(v / 10, f"{v / 10:.1f}") for v in range(3, 10)], axis, t("voltage [V]", "電圧 [V]"))
+    p.curve(list(zip(temperature, falling)), C_BE)
+    p.curve(list(zip(temperature, rising)), C_TRAP)
+    s.text(p.X(-30), p.Y(0.83), t("V(p), the junction", "V(p)（接合の電圧）"), size=12.5, fill=C_BE)
+    s.text(p.X(-30), p.Y(0.345), "9.2 × (V(p) − V(e))", size=12.5, fill=C_TRAP)
+    q = Plot(s, 500, 46, 330, 236, (-40, 125), (1.186, 1.192))
+    q.frame(ticks, [(1.186 + k / 1000, f"{1.186 + k / 1000:.3f}") for k in range(7)], axis, t("voltage [V]", "電圧 [V]"))
+    q.curve(list(zip(temperature, total)), C_REF)
+    s.text(q.X(42), q.Y(1.1885), t(f"V(ref), the sum: {spread:.2f} mV of change", f"和の V(ref)。変化は {spread:.2f} mV"), size=12.5,
+           anchor="middle", fill=C_REF)
+    s.text(66, 24, t("Two voltages with opposite slopes", "傾きが逆の 2 つの電圧"), weight="bold")
+    s.text(500, 24, t("Their sum, on a scale 100 times as fine", "2 つの和（縦軸は 100 倍に拡大）"), weight="bold")
+    save(s, out, "bandgap", ja)
+    if not ja:
+        facts.append(f"bandgap: V(ref) {min(total):.6g} to {max(total):.6g} V, largest at {peak:g} C")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "figures", help="directory to write to")
@@ -928,7 +963,7 @@ def main() -> int:
     diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, local_ci]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
-                                          tline_reflection, measure_anatomy, monte_carlo]
+                                          tline_reflection, measure_anatomy, monte_carlo, bandgap]
     if plots and not args.kirimaspice.exists():
         print(f"guide_figures: {args.kirimaspice} not found; build it, give --kirimaspice, or pass --skip-runs",
               file=sys.stderr)
