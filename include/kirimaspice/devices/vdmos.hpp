@@ -5,6 +5,8 @@
 // Unified VDMOS (Vertical Double-diffused MOSFET) template class
 #pragma once
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/mosfet_meyer.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
@@ -143,15 +145,13 @@ public:
         vgs_prev_ = 0.0;
         vgd_prev_ = 0.0;
         vds_prev_ = 0.0;
-        cgs_hist_.reset();
-        cgd_hist_.reset();
+        gate_history_ = {};
         cds_hist_.reset();
     }
 
     void accept_solution(const DenseVector& node_voltages) override {
         update_operating_point(node_voltages);
-        cgs_hist_.accept(vgs_prev_);
-        cgd_hist_.accept(vgd_prev_);
+        gate_history_.accept(nodes_[1], gate_branches(vds_prev_), node_voltages);
         cds_hist_.accept(vds_prev_);
     }
 
@@ -163,16 +163,14 @@ public:
         vgs_saved_ = vgs_prev_;
         vgd_saved_ = vgd_prev_;
         vds_saved_ = vds_prev_;
-        cgs_saved_ = cgs_hist_;
-        cgd_saved_ = cgd_hist_;
+        gate_saved_ = gate_history_;
         cds_saved_ = cds_hist_;
     }
     void restore_state() override {
         vgs_prev_ = vgs_saved_;
         vgd_prev_ = vgd_saved_;
         vds_prev_ = vds_saved_;
-        cgs_hist_ = cgs_saved_;
-        cgd_hist_ = cgd_saved_;
+        gate_history_ = gate_saved_;
         cds_hist_ = cds_saved_;
     }
 
@@ -253,10 +251,12 @@ private:
     mutable Real vgs_prev_ = 0.0;
     mutable Real vgd_prev_ = 0.0;
     mutable Real vds_prev_ = 0.0;
-    device_utils::CapacitorHistory cgs_hist_, cgd_hist_, cds_hist_;
+    MeyerGateHistory gate_history_;
+    device_utils::CapacitorHistory cds_hist_;
     // The six above at save_state
     Real vgs_saved_ = 0.0, vgd_saved_ = 0.0, vds_saved_ = 0.0;
-    device_utils::CapacitorHistory cgs_saved_, cgd_saved_, cds_saved_;
+    MeyerGateHistory gate_saved_;
+    device_utils::CapacitorHistory cds_saved_;
 
     // The drain current of the model and its derivatives
     struct DrainCurrent {
@@ -321,6 +321,12 @@ private:
         Real vto_scaled = std::abs(compute_temperature_scaled_vto());
         Real ratio = vds_eff / vto_scaled;
         return cgdmin_ + (cgdmax_ - cgdmin_) / (1.0 + ratio * ratio);
+    }
+
+    /// CGS, and the CGD of this drain-source voltage, which has no charge of
+    /// the gate-drain voltage alone (MeyerGateHistory)
+    MeyerGateHistory::Branches gate_branches(Real vds) const {
+        return {{{nodes_[2], cgs_}, {nodes_[0], compute_cgd(std::abs(vds))}, {nodes_[1], 0.0}}};
     }
 
     void update_operating_point(const DenseVector& node_voltages) {
@@ -470,29 +476,14 @@ void VDMOS<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltage
     // Get node indices and voltages
     NodeId nd = nodes_[0], ng = nodes_[1], ns = nodes_[2];
 
-    Real vd = (nd == NODE_GND) ? 0.0 : node_voltages[nd - 1];
-    Real vg = (ng == NODE_GND) ? 0.0 : node_voltages[ng - 1];
-    Real vs = (ns == NODE_GND) ? 0.0 : node_voltages[ns - 1];
+    const Real vds = core::safe_get_node_voltage(node_voltages, nd) - core::safe_get_node_voltage(node_voltages, ns);
 
-    Real vgs = vg - vs;
-    Real vgd = vg - vd;
-    Real vds = vd - vs;
-
-    // Compute voltage-dependent Cgd
-    Real vds_eff = is_n_channel ? vds : -vds;
-    Real cgd = compute_cgd(std::abs(vds_eff));
-
-    // The capacitances, integrated by the transient's method as a capacitor
-    // is (device_utils::CapacitorHistory), with the voltages accepted at the
-    // time points (accept_solution); Cgd at the present iterate
+    // The charges of the gate and of CDS, integrated by the transient's
+    // method from those accepted at the time points (accept_solution)
     auto nd_idx = (nd == NODE_GND) ? -1 : static_cast<int>(nd - 1);
-    auto ng_idx = (ng == NODE_GND) ? -1 : static_cast<int>(ng - 1);
     auto ns_idx = (ns == NODE_GND) ? -1 : static_cast<int>(ns - 1);
-    cgs_hist_.stamp(mna, ng_idx, ns_idx, cgs_, method, timestep, bdf_coef, tr_bdf2_coef);
-    cgd_hist_.stamp(mna, ng_idx, nd_idx, cgd, method, timestep, bdf_coef, tr_bdf2_coef);
+    gate_history_.stamp(mna, ng, gate_branches(vds), node_voltages, timestep, method, bdf_coef, tr_bdf2_coef);
     cds_hist_.stamp(mna, nd_idx, ns_idx, cds_, method, timestep, bdf_coef, tr_bdf2_coef);
-    (void)vgs;
-    (void)vgd;
 }
 
 template<VDMOSPolarity Pol>

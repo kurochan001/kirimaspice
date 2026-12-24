@@ -7,10 +7,13 @@
 #include <gtest/gtest.h>
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/vdmos.hpp"  // Unified VDMOS template
+#include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/core/types.hpp"
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 using namespace kirimaspice;
 using namespace kirimaspice::circuit;
@@ -465,4 +468,33 @@ TEST(VDMOS_N_DC, CurrentSolvesTheSeriesResistance) {
                     1e-9 * expected)
             << "VGS=" << b[0] << " VDS=" << b[1];
     }
+}
+
+// The drain rises from 0 to 20 V in 1 us with the gate held at 0 V, below
+// the threshold. The gate then carries the charge of CGD alone,
+//   integral of CGDMIN + (CGDMAX - CGDMIN) / (1 + (VDS/VTO)^2) over VDS
+//     = CGDMIN V + (CGDMAX - CGDMIN) VTO atan(V/VTO).
+// Backward Euler makes the charge of each step I h exactly.
+TEST(VDMOS_N, GateChargeOfARisingDrain) {
+    const auto gate_charge = [](int steps) {
+        kirimaspice::parser::NetlistParser parser;
+        auto parsed = parser.parse_string(
+            "t\nVD d 0 PWL(0 0 1u 20)\nVG g 0 0\nM1 d g 0 VD\n"
+            ".model VD NMOS LEVEL=20 VTO=2 KP=1 CGS=100p CGDMAX=200p CGDMIN=10p\n"
+            ".options method=euler\n.end\n");
+        TransientSolver solver(*parsed.circuit, parsed.config);
+        const auto result = solver.solve(0.0, 1e-6, 1e-6 / steps);
+        EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        const auto& p = result.timepoints;
+        Real charge = 0.0;
+        for (std::size_t n = 1; n < p.size(); ++n)
+            charge += p[n].branch_currents.at(1) * (p[n].time - p[n - 1].time);  // I(VG)
+        return charge;
+    };
+    const Real exact = 10e-12 * 20.0 + 190e-12 * 2.0 * std::atan(10.0);
+    EXPECT_NEAR(std::abs(gate_charge(100)), exact, 2e-3 * exact);
+    // The mean of the capacitances of both ends is the trapezoidal rule, so
+    // half the step leaves a quarter of the error
+    const Real coarse = std::abs(std::abs(gate_charge(25)) - exact), fine = std::abs(std::abs(gate_charge(50)) - exact);
+    EXPECT_GT(coarse, 3.4 * fine);
 }

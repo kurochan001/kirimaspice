@@ -179,6 +179,10 @@
   reverse recovery with `TT=5n` and steps of 0.4 ns the trapezoidal rule was
   61 mV (rms) from a fine run of ngspice-47 and is 0.7 mV now; with the
   depletion charge alone, 4.2 and 0.2 mV.
+- The gate-drain charge of a VDMOS follows its changing `CGD` over each step.
+  The capacitance of the end of the step stood for all of it, so the error
+  shrank only in proportion to the step too: for a 20 V switch with a 10 MHz
+  sine at its gate, in steps of 0.4 ns, it falls from 183 to 4.4 mV (rms).
 
 ## v0.0.1 — 2026-12-20
 
