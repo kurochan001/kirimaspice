@@ -240,28 +240,20 @@ void Diode::stamp_transient(MNASystem& mna,
                             IntegrationMethod method,
                             const BDFCoefficients* bdf_coef,
                                const TR_BDF2_Coefficients* tr_bdf2_coef) const {
-    // Transient analysis with nonlinear junction capacitance
-    //
-    // Diode transient model = DC nonlinear current + junction capacitance current
-    // I_total = I_DC(V) + I_C(dV/dt)
-    //
-    // Strategy:
-    // 1. Stamp DC nonlinear model (Newton-Raphson linearization of Shockley equation)
-    // 2. If junction capacitance present (Cj0 > 0), add companion model for dV/dt
-
-    // Step 1: Stamp DC nonlinear model
+    // I = I_DC(V) + dQ(V)/dt with the charge of the depletion layer and of
+    // the transit time (stored_charge)
     stamp_dc_nonlinear(mna, node_voltages);
-
-    // Step 2: Check if the diode has a capacitance (junction or diffusion)
     if (!has_capacitance()) {
         return;
     }
 
     const int anode_idx = (anode() == NODE_GND) ? -1 : static_cast<int>(anode() - 1);
     const int cathode_idx = (cathode() == NODE_GND) ? -1 : static_cast<int>(cathode() - 1);
-    // TR-BDF2 evaluates its second stage at the intermediate junction bias.
-    const Real cj = get_capacitance(capacitance_history_.last_voltage());
-    capacitance_history_.stamp(mna, anode_idx, cathode_idx, cj, method, timestep, bdf_coef, tr_bdf2_coef);
+    // The current dQ/dt of the stored charge, linearised where stamp_dc_nonlinear
+    // has just evaluated the junction
+    const Real v = v_last_eval_;
+    charge_history_.stamp_charge(mna, anode_idx, cathode_idx, v, {stored_charge(v), get_capacitance(v)},
+                                 method, timestep, bdf_coef, tr_bdf2_coef);
 }
 
 void Diode::stamp_ac(ComplexMNASystem& sys, Real omega,
@@ -337,20 +329,17 @@ std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution
 }
 
 void Diode::save_state() {
-    saved_capacitance_history_ = capacitance_history_;
-    charge_saved_ = charge_;
+    saved_charge_history_ = charge_history_;
 }
 
 void Diode::restore_state() {
-    capacitance_history_ = saved_capacitance_history_;
-    capacitance_history_.discard_trial();
-    charge_ = charge_saved_;
+    charge_history_ = saved_charge_history_;
+    charge_history_.discard_trial();
 }
 
 void Diode::reset_state() {
-    capacitance_history_.reset();
-    saved_capacitance_history_.reset();
-    charge_ = charge_saved_ = 0.0;
+    charge_history_.reset();
+    saved_charge_history_.reset();
     v_last_eval_ = 0.0;
     limited_in_last_stamp_ = false;
 }
@@ -358,10 +347,7 @@ void Diode::reset_state() {
 void Diode::accept_solution(const DenseVector& node_voltages) {
     const Real v = core::accepted_node_voltage(node_voltages, anode()) -
                    core::accepted_node_voltage(node_voltages, cathode());
-    spdlog::trace("{} accepts junction voltage {:.6e} V after {:.6e} V",
-                  name_, v, capacitance_history_.last_voltage());
-    capacitance_history_.accept(v);
-    charge_ = stored_charge(v);
+    charge_history_.accept(stored_charge(v));
 }
 
 void Diode::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {

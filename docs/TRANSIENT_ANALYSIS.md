@@ -745,7 +745,7 @@ The model details below identify the quantities integrated and the limitations.
 | --- | --- |
 | Discrete `C`, `L` | BE, trapezoidal, BDF2, BDF3, NDF2 and TR-BDF2 companions from `device_utils::capacitor_companion`, the inductor's from its dual `inductor_companion` |
 | Mutual inductance | Accepted after inductors; inductors that two or more `K` lines couple among themselves take the inverse of their whole inductance matrix (`MutualInductance::CoupledGroup`); a single pair at `k = 1` keeps the magnetizing inductance |
-| Diode | A card sets `CJO`, `VJ`, `M`, `FC` and `TT`, so the capacitance (junction and diffusion) depends on the voltage; the shared capacitor helper integrates it for every method |
+| Diode | A card sets `CJO`, `VJ`, `M`, `FC` and `TT`, so the capacitance (junction and diffusion) depends on the voltage; the selected method integrates its charge, of the depletion layer and `TT` times the current |
 | BJT | Junction charges use the selected method. With TR-BDF2 the excess-phase calculation takes one backward Euler step over each stage interval. |
 | JFET | Gate junction capacitances through `device_utils::CapacitorHistory`, by the chosen method |
 | Level-1 and level-3 MOSFETs | Overlaps set by `CGSO`, `CGDO` and `CGBO` use the shared integration rule through `GateOverlapHistory`. At each Newton iteration both stamp the bulk–drain and bulk–source diode currents. The selected method integrates the depletion charge of each junction. Meyer's gate capacitances from `TOX` (level 1 without `TOX` has none) go through `MeyerGateHistory`: over a step, the charge of each branch grows by the mean of the capacitances at both ends times the change of its voltage, and the selected method integrates that charge. |

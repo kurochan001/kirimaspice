@@ -127,7 +127,7 @@ public:
     void accept_solution(const DenseVector& node_voltages) override;
     void reset_state() override;
 
-    Real get_charge() const override { return charge_; }
+    Real get_charge() const override { return charge_history_.last_voltage(); }  // the accepted charge
 
     // Physical quantity-based error estimation
     void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
@@ -173,9 +173,7 @@ private:
 
     Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across the junction [S]
 
-    device_utils::CapacitorHistory capacitance_history_, saved_capacitance_history_;
-    Real charge_ = 0.0;        // Cj(V) V at the most recently accepted point
-    Real charge_saved_ = 0.0;  // Charge before a trial step
+    device_utils::CapacitorHistory charge_history_, saved_charge_history_;  // of stored_charge
 
     // Physical constants
     static constexpr Real k_boltzmann = 1.380649e-23; // Boltzmann constant [J/K]

@@ -173,6 +173,12 @@
   767 points instead of 334, and its error falls from 17 to 1.1 mV. A weakly
   damped resonance whose current matters takes more points: 5193 instead of
   426 for 500 periods.
+- The transient integrates the charge of a diode, as it did for the other
+  junctions, and not its capacitance times the change of the voltage. The error
+  shrank only in proportion to the time step, whatever the method. In a
+  reverse recovery with `TT=5n` and steps of 0.4 ns the trapezoidal rule was
+  61 mV (rms) from a fine run of ngspice-47 and is 0.7 mV now; with the
+  depletion charge alone, 4.2 and 0.2 mV.
 
 ## v0.0.1 — 2026-12-20
 
