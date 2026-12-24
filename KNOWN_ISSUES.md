@@ -637,7 +637,5 @@ Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
   the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
 - **Large files.** Three source files have more than 2000 lines:
-  `src/parser/netlist_parser.cpp` (7868), `tests/unit/test_parser.cpp`
-  (4552) and `src/circuit/circuit_graph.cpp` (2261).
-- **Two directories of helpers**, `include/kirimaspice/util/` and
-  `include/kirimaspice/utils/`.
+  `src/parser/netlist_parser.cpp` (8514), `tests/unit/test_parser.cpp`
+  (4552) and `src/circuit/circuit_graph.cpp` (2274).

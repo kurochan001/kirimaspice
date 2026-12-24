@@ -443,5 +443,4 @@ ngspice について書いていることは、それぞれのマニュアルに
   警告のオプションはライブラリに付けていて、`src/main.cpp`、C のインターフェース（`src/solvers/transient_c.cpp`）、
   テストには付けていません。
 - **大きいファイル。** 2000 行を超えるソースのファイルが 3 つあります。`src/parser/netlist_parser.cpp`
-  （7868 行）、`tests/unit/test_parser.cpp`（4552 行）、`src/circuit/circuit_graph.cpp`（2261 行）です。
-- **補助のディレクトリが 2 つあります。** `include/kirimaspice/util/` と `include/kirimaspice/utils/` です。
+  （8514 行）、`tests/unit/test_parser.cpp`（4552 行）、`src/circuit/circuit_graph.cpp`（2274 行）です。

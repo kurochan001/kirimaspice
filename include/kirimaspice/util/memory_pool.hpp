@@ -8,7 +8,7 @@
 #include <mutex>
 #include <spdlog/spdlog.h>
 
-namespace kirimaspice::utils {
+namespace kirimaspice::util {
 
 /// Simple thread-safe object pool for frequently reused objects.
 /// Objects stay allocated for the process lifetime; acquire() returns a unique_ptr
@@ -102,4 +102,4 @@ private:
     std::vector<T*> free_list_;
 };
 
-} // namespace kirimaspice::utils
+} // namespace kirimaspice::util

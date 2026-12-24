@@ -24,7 +24,7 @@ kirimaspice は、C++23 で書かれたオープンソースの SPICE 回路シ�
 | `analysis` | モンテカルロ、ワーストケース、最適化（NLopt）、BSIM4 のパラメータ抽出 |
 | `measure` | `.measure` |
 | `output` | SPICE3 の raw（ASCII とバイナリ）、SSF、CSV、Touchstone、WAV |
-| `core`、`util`、`utils` | 型、行列、定数、補助（`util` と `utils` はヘッダーだけで、`include/kirimaspice/` にあります） |
+| `core`、`util` | 型、行列、定数、補助（`util` はヘッダーだけで、`include/kirimaspice/` にあります） |
 
 - `include/kirimaspice/transient.h` は、過渡解析のセッションの C のインターフェースです。
   `src/solvers/transient_c.cpp` がそれを実装し、共有ライブラリ `kirimaspice_c` がそれを公開します。

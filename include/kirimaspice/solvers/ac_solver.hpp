@@ -8,7 +8,7 @@
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/solvers/isparse_solver.hpp"
-#include "kirimaspice/utils/memory_pool.hpp"
+#include "kirimaspice/util/memory_pool.hpp"
 #include <functional>
 #include <vector>
 #include <memory>
@@ -153,8 +153,8 @@ private:
     bool first_factor_done_ = false;
 
     // Memory pools to recycle large working buffers between frequency points
-    mutable utils::MemoryPool<ComplexMNASystem> complex_system_pool_;
-    mutable utils::MemoryPool<MNASystem> real_system_pool_;
+    mutable util::MemoryPool<ComplexMNASystem> complex_system_pool_;
+    mutable util::MemoryPool<MNASystem> real_system_pool_;
 };
 
 } // namespace kirimaspice::solvers

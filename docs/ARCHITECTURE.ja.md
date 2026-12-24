@@ -68,7 +68,7 @@ flowchart LR
 | `measure` | `.MEASURE` 風の測定をする `MeasureEngine` |
 | `output` | SPICE3 raw（ASCII とバイナリ）、SSF、AC の CSV、Touchstone、WAV |
 | `core` | 型（`SimulationConfig`、`IntegrationMethod`）、行列（`SparseMatrix`、`MNASystem`）、定数、デバイスの補助、導関数（`Dual`） |
-| `util`、`utils` | ヘッダーだけ。`util` に文字列の補助、式の定数と `.FUNC` の関数と名前、倍率（`units.hpp`）、電源の書式。`utils` に `MemoryPool` |
+| `util` | ヘッダーだけ。文字列の補助、式の定数と `.FUNC` の関数と名前、倍率（`units.hpp`）、電源の書式、`MemoryPool` |
 
 `include/kirimaspice/transient.h` は、ミックスドシグナルの過渡解析のセッションの C インターフェースです
 （[過渡解析](#過渡解析)を参照）。`src/solvers/transient_c.cpp` がそれを実装し、CMake が共有ライブラリ

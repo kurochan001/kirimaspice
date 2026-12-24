@@ -26,7 +26,7 @@ status.
 | `analysis` | Monte Carlo, worst case, optimization (NLopt), BSIM4 parameter extraction |
 | `measure` | `.measure` |
 | `output` | SPICE3 raw (ASCII and binary), SSF, CSV, Touchstone, WAV |
-| `core`, `util`, `utils` | Types, matrices, constants, helpers (`util` and `utils` are headers only, under `include/kirimaspice/`) |
+| `core`, `util` | Types, matrices, constants, helpers (`util` is headers only, under `include/kirimaspice/`) |
 
 - `include/kirimaspice/transient.h` is the C interface of the transient
   session; `src/solvers/transient_c.cpp` implements it, and the shared

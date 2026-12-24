@@ -75,7 +75,7 @@ the second half of `core/device_utils.hpp` is in
 | `measure` | `MeasureEngine` for `.MEASURE`-style measurements |
 | `output` | SPICE3 raw (ASCII and binary), SSF, AC CSV, Touchstone, WAV |
 | `core` | types (`SimulationConfig`, `IntegrationMethod`), matrices (`SparseMatrix`, `MNASystem`), constants, device helpers, derivatives (`Dual`) |
-| `util`, `utils` | headers only: string helpers, the constants, `.FUNC` functions and names of expressions, scale factors (`units.hpp`) and source syntax in `util`; `MemoryPool` in `utils` |
+| `util` | headers only: string helpers, the constants, `.FUNC` functions and names of expressions, scale factors (`units.hpp`) and source syntax, and `MemoryPool` |
 
 `include/kirimaspice/transient.h` is the C interface of a mixed-signal
 transient session (see [Transient analysis](#transient-analysis));

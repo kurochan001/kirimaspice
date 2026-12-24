@@ -326,8 +326,7 @@ commit.
   ([source code](KNOWN_ISSUES.md#source-code)).
 - [x] **Comments in Japanese** to English (S): in `src/`, `include/`,
   `tests/` and `CMakeLists.txt`.
-- [ ] **One directory of helpers** (S): `util/` and `utils/`
-  ([source code](KNOWN_ISSUES.md#source-code)).
+- [x] **One directory of helpers** (S): `util/`, which has taken in `utils/`.
 - [ ] **Split the large files** (M), `netlist_parser.cpp` first
   ([source code](KNOWN_ISSUES.md#source-code)).
 - [x] **The Monte Carlo "GPU" path** (S): removed. `MonteCarloBatchExecutor`
