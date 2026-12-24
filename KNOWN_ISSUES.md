@@ -269,9 +269,6 @@ document also lists differences not decided there.
 Measured with the program built from commit `91af284`, unless an entry
 says otherwise.
 
-- **Some devices report no charge to the adaptive step control:** VDMOS, GaN
-  HEMT, SiC MOSFET, FinFET and the transmission lines. `CHGTOL` does not act
-  on them, and only their node voltages set the steps.
 - **Adaptive steps without a `METHOD` damp an oscillation,** as BDF2 does. An
   LC circuit (1 mH, 1 µF, a step of 10 V, `.TRAN 1u 2m 0 2m UIC`) is up to
   0.74 V off after ten periods with `ADAPTIVE_STEP=1` (3155 points) and

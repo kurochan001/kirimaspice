@@ -529,8 +529,8 @@ max over node voltages of
 ![1 V で時定数 1 ms の RC 回路を充電する。10 µs の 1 歩は 9.90099 mV、5 µs の 2 歩は 9.92550 mV。正規化した推定値は 4.486 で、TRTOL=7 なら 1 歩の解を受理し、TRTOL=1 なら時刻 0 からやり直す。](figures/be-step-doubling.ja.svg)
 
 この電圧による推定に、MNAの枝電流は含みません。容量の電荷とインダクタの磁束は、これと並べて、SPICE の電荷の許容誤差と
-`CHGTOL` で判定します（[規則](SOLVER_ALGORITHMS.ja.md#誤差を予測して刻みを決める)）。VDMOS、GaN HEMT、SiC MOSFET、
-FinFET、伝送線路は電荷を報告しないので、刻みを決めるのはノード電圧だけです。
+`CHGTOL` で判定します（[規則](SOLVER_ALGORITHMS.ja.md#誤差を予測して刻みを決める)）。伝送線路が持つのは
+電荷ではなく波なので、遅延時間で刻みを制限します。
 
 既定値は `lte_abstol=1e-6`、`lte_reltol=1e-3`、`trtol=7`、`chgtol=1e-14` です。
 正規化した推定値が `TRTOL` 以下なら受理します。次の刻みは推定値1（`TRTOL` のほうが小さければ `TRTOL`）を目標に、

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 #include <cmath>
@@ -140,6 +141,13 @@ public:
         cgs_hist_.reset();
         cgd_hist_.reset();
     }
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override {
+        const Real vd = core::accepted_node_voltage(node_voltages, nodes_[0]);
+        const Real vg = core::accepted_node_voltage(node_voltages, nodes_[1]);
+        const Real vs = core::accepted_node_voltage(node_voltages, nodes_[2]);
+        charges.insert(charges.end(), {cgs_ * (vg - vs), cgd_ * (vg - vd)});
+    }
+
     // The state accept_solution leaves, kept for a step that is given up
     // (Device::save_state, Device::restore_state)
     Checkpoint checkpoint() override { return checkpoint_fields(*this); }

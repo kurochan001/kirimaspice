@@ -113,12 +113,16 @@ Small items with a direct effect on netlists written for ngspice.
   devices, SPICE's: the error of the formula in use against `LTE_RELTOL` of
   the charge or of `CHGTOL`
   ([rule](docs/SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)).
-- [ ] **Charges of the devices that report none** (S): VDMOS, GaN HEMT, SiC
-  MOSFET, FinFET and transmission lines, for the adaptive step control
-  ([analyses](KNOWN_ISSUES.md#analyses)).
+- [x] **Charges of the devices that reported none** (S): VDMOS, GaN HEMT, SiC
+  MOSFET and FinFET, for the adaptive step control. A transmission line holds
+  no charge; its delay limits the step.
 - [ ] **The default time step, against ngspice-47** (M). Compare the
   fixed and the adaptive steps with ngspice-47 on the examples (points,
-  run time, waveform), then decide which is the default.
+  run time, waveform), then decide which is the default. Decide with it how
+  adaptive steps judge the node voltages. They measure the error of backward
+  Euler, with a second solution of every step, whatever the method; ngspice-47
+  judges the charges only. A flyback converter that rings (50 µs) needs more
+  than the 100 000 points of `ITL5`, and 3585 in ngspice-47 (2026-12-24).
 - [x] **Method selection on adaptive steps.** `METHOD=auto` leaves order selection
   to the solver. Named methods, including NDF2 and TR-BDF2, keep their own
   [startup and restart rules](docs/TRANSIENT_ANALYSIS.md#integration-methods).

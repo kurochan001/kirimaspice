@@ -616,9 +616,9 @@ max over node voltages of
 MNA branch currents are not part of that voltage estimate. The charges of the
 capacitances and the fluxes of the inductors are judged beside it, with SPICE's
 tolerance of a charge and `CHGTOL`
-([rule](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)). The
-VDMOS, GaN HEMT, SiC MOSFET, FinFET and transmission lines report no charge, so
-only the node voltages control their steps.
+([rule](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)).
+Transmission lines hold waves instead of charges and limit the step by their
+delay.
 
 Defaults are `lte_abstol=1e-6`, `lte_reltol=1e-3`, `trtol=7` and
 `chgtol=1e-14`. A step is accepted when its normalized estimate is at most

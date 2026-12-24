@@ -155,6 +155,13 @@ public:
         cds_hist_.accept(vds_prev_);
     }
 
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override {
+        const Real vds = core::accepted_node_voltage(node_voltages, nodes_[0]) -
+                         core::accepted_node_voltage(node_voltages, nodes_[2]);
+        gate_history_.append(nodes_[1], gate_branches(vds), node_voltages, charges);
+        charges.push_back(cds_ * vds);
+    }
+
     // The state accept_solution leaves, kept for a step that is given up
     // (Device::save_state, Device::restore_state)
     Checkpoint checkpoint() override { return checkpoint_fields(*this); }

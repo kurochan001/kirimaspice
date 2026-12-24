@@ -10,9 +10,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
@@ -98,5 +100,43 @@ TEST(GateCapacitances, MesfetChargesThroughTheGateResistor) {
         ASSERT_NE(parsed.circuit, nullptr);
         SCOPED_TRACE(type);
         expect_gate_follows(*parsed.circuit, 0.0, 1e3 * 1.5e-12);
+    }
+}
+
+// What the adaptive step control watches (Device::append_charges): C V of
+// each capacitance, for both polarities
+TEST(GateCapacitances, EveryDeviceReportsTheChargeOfItsCapacitances) {
+    struct Case {
+        const char* name;
+        std::string line, card;
+        Real cgs, cgd, cds;
+    };
+    // VDS = 1.5 V = |VTO| of the VDMOS: CGD = (CGDMAX + CGDMIN) / 2
+    const std::vector<Case> cases = {
+        {"VDMOS", "M1 d g s m", "level=20 cgs=3n cgdmax=1n cgdmin=0.2n cds=0.4n vto=", 3e-9, 0.6e-9, 0.4e-9},
+        {"GaN HEMT", "M1 d g s m", "level=11 cgs=50p cgd=20p cds=30p vto=", 50e-12, 20e-12, 30e-12},
+        {"SiC MOSFET", "M1 d g s s m w=10u", "level=10 cgso=1u cgdo=2u vto=", 10e-12, 20e-12, 0.0},
+        {"FinFET", "M1 d g s s m L=20n", "level=12 cgs=2f cgd=3f vth0=", 2e-15, 3e-15, 0.0}};
+    const Real vd = 2.0, vg = 3.0, vs = 0.5;
+    for (const auto& c : cases) {
+        for (const std::string type : {"nmos", "pmos"}) {
+            SCOPED_TRACE(c.name + (" " + type));
+            parser::NetlistParser parser;
+            auto parsed = parser.parse_string("charges\nVD d 0 2\nVG g 0 3\nVS s 0 0.5\n" + c.line + "\n.model m " + type +
+                                              " " + c.card + (type == "nmos" ? "1.5" : "-1.5") + "\n.end\n");
+            const auto& circuit = *parsed.circuit;
+            DenseVector voltages(circuit.num_nodes() + 1, 0.0);  // ground first
+            voltages[circuit.get_node_id("d")] = vd;
+            voltages[circuit.get_node_id("g")] = vg;
+            voltages[circuit.get_node_id("s")] = vs;
+            std::vector<Real> charges;
+            circuit.get_device("M1")->append_charges(voltages, charges);
+            std::vector<Real> expected = {c.cgs * (vg - vs), c.cgd * (vg - vd), c.cds * (vd - vs)};
+            // A capacitance that a model does not have may be left out
+            charges.erase(std::remove(charges.begin(), charges.end(), 0.0), charges.end());
+            expected.erase(std::remove(expected.begin(), expected.end(), 0.0), expected.end());
+            ASSERT_EQ(charges.size(), expected.size());
+            for (std::size_t i = 0; i < charges.size(); ++i) EXPECT_NEAR(charges[i], expected[i], 1e-12 * expected[i]);
+        }
     }
 }
