@@ -87,7 +87,7 @@ private:
         p.l = 0.09e-6;
         p.type = sign;
         if (card.set) card.set(p);
-        p.compute_derived_params(p.tnom);
+        p.compute_derived_params();
         return p;
     }
 

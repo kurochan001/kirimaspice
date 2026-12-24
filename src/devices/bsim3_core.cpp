@@ -146,9 +146,7 @@ void BSIM3Core::set_temperature(Real temperature) {
     rds0_ = max((p_.rdsw + p_.prt * rise) / std::pow(weff_ * 1e6, p_.wr), 0.0);
 
     // The flat band of the C-V models is that of the threshold without bias
-    Channel<Real> c;
-    threshold<Real>(c, 0.0, 0.0);
-    flat_band_ = c.vth - phi_ - k1ox_ * sqrt_phi_;
+    flat_band_ = threshold<Real>(0.0, 0.0, 0.0).vth - phi_ - k1ox_ * sqrt_phi_;
 
     // Junctions (9.4 to 9.7)
     const Real vtm0 = thermal_voltage(p_.tnom);
@@ -173,9 +171,13 @@ T BSIM3Core::bounded_body_bias(const T& vbs) const {
     return vbs - delta * (sum + 2.0 * vbc_) / sum;
 }
 
-// B.1.1, and the swing factor n of B.1.2
+// B.1.1 and B.1.8, the swing factor n of B.1.2, and the bulk charge factor of
+// B.1.4 as far as it does not depend on Vgsteff
 template <typename T>
-void BSIM3Core::threshold(Channel<T>& c, const T& vds, const T& vbs) const {
+BSIM3Core::Channel<T> BSIM3Core::threshold(const T& vgs, const T& vds, const T& vbs) const {
+    Channel<T> c;
+    const bool depleted_gate = p_.ngate > 1e18 && p_.ngate < 1e25 && vgs > poly_onset_;
+    c.vgs_eff = depleted_gate ? bsim::poly_depletion<T>(vgs, vgs - poly_onset_, poly_scale_) : vgs;
     c.vbseff = bounded_body_bias(vbs);
     if (c.vbseff > 0.0) {
         // Forward bias: continued with the same value and slope at zero
@@ -200,16 +202,21 @@ void BSIM3Core::threshold(Channel<T>& c, const T& vds, const T& vbs) const {
             vth_shift_ + vth_shift_bulk_ * c.vbseff;
     c.n = bsim::positive_above_half<T>(
         (p_.nfactor * kEpsSi / xdep + (p_.cdsc + p_.cdscd * vds + p_.cdscb * c.vbseff) * theta + p_.cit) / cox_);
+
+    const T part = leff_ / (leff_ + 2.0 * sqrt(p_.xj * xdep));
+    const T body = 0.5 * k1ox_ / c.sqrt_phis;
+    c.abulk_unlimited = 1.0 + body * (p_.a0 * part + p_.b0 / (weff_ + p_.b1));
+    c.abulk_slope = body * p_.a0 * p_.ags * part * part * part;
+    c.abulk_body_bias = 1.0 / bsim::positive_above_tenth<T>(p_.keta * c.vbseff);
+    c.abulk0 = bsim::positive_bulk_charge<T>(c.abulk_unlimited) * c.abulk_body_bias;
+    return c;
 }
 
 template <typename T>
 BSIM3Core::Channel<T> BSIM3Core::channel(const T& vgs, const T& vds, const T& vbs) const {
-    Channel<T> c;
-    threshold(c, vds, vbs);
+    auto c = threshold(vgs, vds, vbs);
 
-    // B.1.8, B.1.2
-    const bool depleted_gate = p_.ngate > 1e18 && p_.ngate < 1e25 && vgs > poly_onset_;
-    c.vgs_eff = depleted_gate ? bsim::poly_depletion<T>(vgs, vgs - poly_onset_, poly_scale_) : vgs;
+    // B.1.2
     const T vgst = c.vgs_eff - c.vth;
     const T swing = 2.0 * c.n * vt_;
     const T ratio = max(vgst / swing, T(-300.0));
@@ -222,14 +229,7 @@ BSIM3Core::Channel<T> BSIM3Core::channel(const T& vgs, const T& vds, const T& vb
     c.rds = rds0_ * bsim::positive_above_tenth<T>(p_.prwg * c.vgsteff + p_.prwb * (c.sqrt_phis - sqrt_phi_));
 
     // Bulk charge (B.1.4)
-    const T xdep = xdep0_ * c.sqrt_phis / sqrt_phi_;
-    const T part = leff_ / (leff_ + 2.0 * sqrt(p_.xj * xdep));
-    const T body = 0.5 * k1ox_ / c.sqrt_phis;
-    const auto positive_bulk_charge = [](const T& a) { return a < 0.1 ? (0.2 - a) / (3.0 - 20.0 * a) : a; };
-    const T body_bias = 1.0 / bsim::positive_above_tenth<T>(p_.keta * c.vbseff);
-    const T abulk = 1.0 + body * (p_.a0 * part + p_.b0 / (weff_ + p_.b1));
-    c.abulk0 = positive_bulk_charge(abulk) * body_bias;
-    c.abulk = positive_bulk_charge(abulk - body * p_.a0 * p_.ags * c.vgsteff * part * part * part) * body_bias;
+    c.abulk = bsim::positive_bulk_charge<T>(c.abulk_unlimited - c.abulk_slope * c.vgsteff) * c.abulk_body_bias;
 
     // B.1.3
     const T field = (c.vgsteff + (p_.mobmod == 2 ? T(0.0) : 2.0 * c.vth)) / p_.tox;
@@ -298,7 +298,7 @@ BSIM3OperatingPoint BSIM3Core::evaluate(const BSIM3Voltages& v) const {
 // B.2.3, for the channel of one device with VDS >= 0
 template <typename T>
 std::array<T, 4> BSIM3Core::channel_charges(const T& vgs, const T& vds, const T& vbs) const {
-    const auto c = channel(vgs, vds, vbs);
+    const auto c = threshold(vgs, vds, vbs);
     const Real oxide = cox_ * weff_cv_ * leff_cv_;
     const T abulk = c.abulk0 * (1.0 + std::pow(p_.clc / leff_cv_, p_.cle));
     const T body_bias = c.vbseff > 0.0 ? phi_ - c.phis : c.vbseff;
@@ -359,7 +359,7 @@ T BSIM3Core::overlap_charge(Real constant, Real lightly_doped, const T& v) const
     return linear + lightly_doped * weff_cv_ * (v - depleted + 2.0 * depleted / (1.0 + root));
 }
 
-std::array<BSIM3Value, 4> BSIM3Core::gate_charges(const BSIM3Voltages& v) const {
+BSIM3Charges BSIM3Core::gate_charges(const BSIM3Voltages& v) const {
     const auto vgs = BSIM3Value::variable(v.vgs, 0), vds = BSIM3Value::variable(v.vds, 1),
                vbs = BSIM3Value::variable(v.vbs, 2);
     std::array<BSIM3Value, 4> q;
@@ -380,7 +380,7 @@ std::array<BSIM3Value, 4> BSIM3Core::gate_charges(const BSIM3Voltages& v) const 
     return q;
 }
 
-std::array<BSIM3Value, 4> BSIM3Core::charges(const BSIM3Voltages& v) const {
+BSIM3Charges BSIM3Core::charges(const BSIM3Voltages& v) const {
     auto q = gate_charges(v);
     for (const bool source : {false, true}) {
         const auto [charge, capacitance] = junction_charge(source, source ? v.vbs : v.vbs - v.vds);

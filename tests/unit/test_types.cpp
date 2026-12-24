@@ -2,10 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // tests/unit/test_types.cpp
+#include "kirimaspice/core/last_result.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/types.hpp"
 
 #include <gtest/gtest.h>
+
+#include <array>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
 
 using namespace kirimaspice;
 
@@ -194,4 +200,41 @@ TEST(MatrixTypesTest, MNASystemZero) {
     EXPECT_DOUBLE_EQ(mna.b[0], 0.0);
     EXPECT_DOUBLE_EQ(mna.x[0], 0.0);
     EXPECT_EQ(mna.G.nnz(), 0u);
+}
+
+// The function is evaluated once for each run of equal arguments, and nothing
+// is kept of an evaluation that failed
+TEST(LastResultTest, EvaluatesOnceForEqualArguments) {
+    core::LastResult<std::array<Real, 2>, Real> last;
+    int evaluations = 0;
+    const auto sum = [&](Real a, Real b) {
+        return last.at({a, b}, [&] {
+            ++evaluations;
+            if (a < 0.0) throw std::domain_error("negative");
+            return a + b;
+        });
+    };
+    EXPECT_EQ(sum(1.0, 2.0), 3.0);
+    EXPECT_EQ(sum(1.0, 2.0), 3.0);
+    EXPECT_EQ(evaluations, 1);
+    EXPECT_EQ(sum(1.0, 3.0), 4.0);
+    EXPECT_EQ(sum(1.0, 2.0), 3.0);
+    EXPECT_EQ(evaluations, 3);
+
+    EXPECT_THROW(sum(-1.0, 2.0), std::domain_error);
+    EXPECT_EQ(sum(1.0, 2.0), 3.0);
+    EXPECT_THROW(sum(-1.0, 2.0), std::domain_error);
+    EXPECT_THROW(sum(-1.0, 2.0), std::domain_error);
+    EXPECT_EQ(evaluations, 7);
+
+    // NaN equals nothing, so a result at NaN is never taken again
+    const Real nan = std::numeric_limits<Real>::quiet_NaN();
+    EXPECT_TRUE(std::isnan(sum(nan, 0.0)));
+    EXPECT_TRUE(std::isnan(sum(nan, 0.0)));
+    EXPECT_EQ(evaluations, 9);
+
+    EXPECT_EQ(sum(1.0, 2.0), 3.0);
+    last.reset();
+    EXPECT_EQ(sum(1.0, 2.0), 3.0);
+    EXPECT_EQ(evaluations, 11);
 }

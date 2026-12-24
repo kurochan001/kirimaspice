@@ -59,6 +59,13 @@ T smooth_positive(const T& v, const T& scale) {
 // for the body-bias factor of a characteristic length and for the subthreshold
 // swing, -0.8 for the degradation of the mobility, and -0.9 for the rest.
 
+/// The bulk charge factor Abulk, bent smoothly towards 0.05 below 0.1. It has
+/// no upper limit.
+template <typename T>
+T positive_bulk_charge(const T& a) {
+    return a < 0.1 ? (0.2 - a) / (3.0 - 20.0 * a) : a;
+}
+
 template <typename T>
 T positive_above_half(const T& x) {
     return x >= -0.5 ? 1.0 + x : (1.0 + 3.0 * x) / (3.0 + 8.0 * x);

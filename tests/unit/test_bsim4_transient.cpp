@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include "kirimaspice/devices/bsim4_core.hpp"
+#include "kirimaspice/devices/mosfet_bsim4.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
@@ -10,6 +11,7 @@
 #include <spdlog/spdlog.h>
 #include <fstream>
 #include <sstream>
+#include <memory>
 #include <vector>
 #include <algorithm>
 #include <array>
@@ -170,7 +172,7 @@ TEST(BSIM4Transient, IntrinsicTerminalChargesAndTheirDerivatives) {
         p.w = point.pmos ? 20e-6 : 10e-6;
         p.l = 180e-9;
         p.type = sign;
-        p.compute_derived_params(p.tnom);
+        p.compute_derived_params();
         const auto theta = devices::bsim4_short_channel_factor(
             p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
         devices::BSIM4Core model(p, point.pmos);
@@ -231,7 +233,7 @@ TEST(BSIM4Transient, CapmodOneChargesFollowPhysicalTerminals) {
         p.w = 1e-6;
         p.l = .18e-6;
         p.type = sign;
-        p.compute_derived_params(p.tnom);
+        p.compute_derived_params();
         const auto theta = devices::bsim4_short_channel_factor(
             p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
         devices::BSIM4Core model(p, sign < 0);
@@ -253,7 +255,7 @@ TEST(BSIM4Transient, CapmodZeroGateSlopeAtInversionOnset) {
         {"k1", .55}, {"k2", 0}, {"a0", 0}, {"keta", 0}, {"clc", 0}, {"cle", 1}, {"xpart", 1}}, "m");
     p.w = 1e-6;
     p.l = .18e-6;
-    p.compute_derived_params(p.tnom);
+    p.compute_derived_params();
     const auto theta = devices::bsim4_short_channel_factor(
         p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
     devices::BSIM4Core model(p, false);
@@ -276,7 +278,7 @@ TEST(BSIM4Transient, CapmodZeroPhysicalChargesAndZeroBodyBiasSlope) {
     p.w = 1e-6;
     p.l = .18e-6;
     p.type = -1;
-    p.compute_derived_params(p.tnom);
+    p.compute_derived_params();
     const auto theta = devices::bsim4_short_channel_factor(
         p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
     devices::BSIM4Core model(p, true);
@@ -317,7 +319,7 @@ TEST(BSIM4Transient, GateCapacitanceWithPolyGateDepletion) {
             p.w = 1e-6;
             p.l = .18e-6;
             p.type = sign;
-            p.compute_derived_params(p.tnom);
+            p.compute_derived_params();
             const auto theta = devices::bsim4_short_channel_factor(
                 p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
             devices::BSIM4Core model(p, sign < 0);
@@ -341,7 +343,7 @@ TEST(BSIM4Transient, CapmodZeroPartitionInSaturation) {
             {"capmod", 0}, {"toxe", 3e-9}, {"vth0", .5}, {"u0", .067}, {"vsat", 8e4}, {"xpart", xpart}}, "m");
         p.w = 1e-6;
         p.l = .18e-6;
-        p.compute_derived_params(p.tnom);
+        p.compute_derived_params();
         const auto theta = devices::bsim4_short_channel_factor(
             p.dsub * p.get_leff() / (p.factor1 * std::sqrt(p.Xdep0))).value;
         devices::BSIM4Core model(p, false);
@@ -387,4 +389,34 @@ TEST(BSIM4Transient, LddOverlapChargeAndSlopeOnPhysicalTerminals) {
         EXPECT_NEAR((*plus.qgs - *minus.qgs) / (2 * step), caps.cgs, 1e-8 * caps.cgs);
         EXPECT_NEAR((*plus.qgd - *minus.qgd) / (2 * step), caps.cgd, 1e-8 * caps.cgd);
     }
+}
+
+// A device keeps the results at its last voltages. After a change of the
+// temperature its stamps must be those of a new device at that temperature.
+TEST(BSIM4LastResults, AreForgottenAtANewTemperature) {
+    devices::BSIM4Params params;
+    params.w = 2e-6;
+    params.l = 0.18e-6;
+    const DenseVector voltages{1.2, 0.9, 0.0, -0.1};  // drain, gate, source, bulk
+    const auto stamp = [&](const devices::MOSFET_BSIM4_N& device) {
+        MNASystem system;
+        system.resize(4, 0);
+        device.stamp_transient(system, voltages, 1e-12, IntegrationMethod::BACKWARD_EULER, nullptr, nullptr);
+        std::vector<Real> numbers = system.G.values;
+        numbers.insert(numbers.end(), system.b.begin(), system.b.end());
+        return numbers;
+    };
+    const auto new_device = [&](Real temperature) {
+        auto device = std::make_unique<devices::MOSFET_BSIM4_N>(1, "M1", 1, 2, 3, 4, params);
+        device->set_temperature(temperature);
+        return device;
+    };
+
+    const auto device = new_device(300.15);
+    const auto cold = stamp(*device);
+    EXPECT_EQ(stamp(*device), cold);
+    device->set_temperature(400.0);
+    const auto hot = stamp(*device);
+    EXPECT_EQ(hot, stamp(*new_device(400.0)));
+    EXPECT_NE(hot, cold);
 }

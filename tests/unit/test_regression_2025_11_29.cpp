@@ -27,10 +27,8 @@ using namespace kirimaspice::solvers;
 // ============================================================================
 // BSIM4 Temperature Recalculation Tests
 // ============================================================================
-// Verifies that set_temperature() properly propagates to compute_derived_params()
-// Chain: MOSFET_BSIM4_N::set_temperature()
-//     -> BSIM4Core::set_temperature()
-//     -> BSIM4Params::compute_derived_params()
+// Verifies that the temperature given to set_temperature() is the one at which
+// the equations are evaluated
 
 class BSIM4TemperatureRecalculationTest : public ::testing::Test {
 protected:
@@ -77,8 +75,7 @@ protected:
 
 // Below the threshold the current rises with the temperature, as the
 // threshold falls; far above it the current falls with the mobility. The DC
-// solver sets the temperature of the device (MOSFET_BSIM4_N -> BSIM4Core ->
-// BSIM4Params).
+// solver sets the temperature of the device.
 TEST_F(BSIM4TemperatureRecalculationTest, DeviceSetTemperaturePropagates) {
     EXPECT_GT(drain_current(false, 0.2, 400.0), 10.0 * drain_current(false, 0.2, 300.15));
     EXPECT_LT(drain_current(false, 1.5, 400.0), 0.95 * drain_current(false, 1.5, 300.15));

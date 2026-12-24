@@ -32,6 +32,7 @@
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/polarity.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
+#include "kirimaspice/core/last_result.hpp"
 #include "kirimaspice/devices/bsim4_core.hpp"
 
 namespace kirimaspice::devices {
@@ -120,7 +121,7 @@ public:
     /// (device_utils::stamp_terminal_admittance)
     template<class StampCharge>
     void stamp_small_signal(SparseMatrix& g, const DenseVector& bias, StampCharge stamp_charge) const {
-        const auto ports = admittance_nodes();
+        const auto ports = terminal_nodes();
         // Y at 1 rad/s is G + jC. The fifth port is there with a gate electrode only.
         device_utils::stamp_terminal_admittance(g, std::span(ports).first(nodes_.size()),
                                                 terminal_admittance(1.0, bias), source_, stamp_charge);
@@ -178,13 +179,30 @@ private:
     // The fifth port, when present, is the gate electrode outside the
     // channel input resistance. The intrinsic charges retain four ports.
     using TerminalAdmittance = device_utils::TerminalAdmittance<5>;
-    std::array<NodeId, 5> admittance_nodes() const;
+    std::array<NodeId, 5> terminal_nodes() const;
     NodeId overlap_gate_node() const;
     BSIM4Terminals terminal_voltages(const DenseVector& solution) const;
     TerminalAdmittance terminal_admittance(Real omega, const DenseVector& solution) const;
 
-    // Diagnostic limits belong to this device instance.
-    mutable int log_count_ = 0;
+    /// The order of terminal_nodes()
+    enum Terminal { kGate, kDrain, kSource, kBulk, kElectrode };
+    using System = device_utils::TerminalSystem<5>;
+    void add_gmin(System& system) const;
+    /// The currents of the channel, of the junctions and of the gate
+    void add_currents(System& system, const DenseVector& node_voltages) const;
+
+    /// What the time integration takes at some voltages
+    struct Charges {
+        BSIM4Capacitances branches;  ///< Overlaps and junctions
+        BSIM4Terminals terminal{};   ///< Charges of the intrinsic device [C]
+        BSIM4ChargeJacobian slopes{};
+    };
+    // Those of the last voltages are kept: only for the stamps and the
+    // acceptance of a solution, where one thread at a time has the device
+    const BSIM4OperatingPoint& operating_point(const BSIM4Terminals& voltages) const;
+    const Charges& charges(const BSIM4Terminals& voltages, Real overlap_gate) const;
+    mutable core::LastResult<BSIM4Terminals, BSIM4OperatingPoint> last_point_;
+    mutable core::LastResult<std::array<Real, 5>, Charges> last_charges_;
 
     std::vector<NodeId> nodes_;  ///< [drain, gate, source, bulk]
     NodeId drain_;               ///< Drain node
@@ -224,7 +242,7 @@ private:
     mutable std::optional<TR_BDF2_Coefficients> cap_tr_bdf2_;
 
     // Temperature dependence
-    mutable Real temperature_ = 300.15;  ///< Operating temperature [K] (default 27°C)
+    Real temperature_ = 300.15;  ///< Operating temperature [K] (default 27°C)
 
     // Instance-specific DIBL parameter (theta0vb0)
     Real theta0vb0_ = 0.0;  ///< DIBL coefficient at Vbs=0 (instance-specific)

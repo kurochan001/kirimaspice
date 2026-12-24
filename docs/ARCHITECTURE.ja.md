@@ -269,10 +269,15 @@ MESFET、SCR、VDMOS は、それぞれ自分の極性の列挙型（`GaNPolarit
 `BJT::evaluate` から取り、容量は接合の電荷から求めます。JFET（`J`、`NJF` と `PJF` のカード）は、ゲートの
 接合の容量を、キャパシタと同じく `device_utils::CapacitorHistory` で積分します。
 
-BSIM4 のチャネルの式（`BSIM4Core`）とレベル 3 のチャネルの式（`MOSFET_Level3::evaluate_forward`）は、
+BSIM3（`BSIM3Core`）、BSIM4（`BSIM4Core`）、レベル 3（`MOSFET_Level3::evaluate_forward`）のチャネルの式は、
 数値の型についてのテンプレートです。`Real` では、BSIM4 のノイズの計算に使う電流などの値を求めます。
 導関数を一緒に持つ値 `core::Dual`（`core/dual.hpp`）では、1 回の評価でドレイン電流と g<sub>m</sub>、g<sub>ds</sub>、
 g<sub>mb</sub> を求めます。式を変えると、導関数も一緒に変わります。
+
+1 回の反復では、同じ電圧でのトランジスタの電流と電荷が何度か必要です。行列への書き込み、キルヒホッフの
+電流則の確認、受け入れた点の履歴です。`MOSFET_BSIM3` と `MOSFET_BSIM4` は、最後の電圧での結果を覚えておき
+（`core::LastResult`、`core/last_result.hpp`）、温度やパラメータが変わると捨てます。複数のスレッドが
+同じデバイスを使う AC 解析では、この仕組みを使いません。
 
 ## 方程式と線形ソルバー
 

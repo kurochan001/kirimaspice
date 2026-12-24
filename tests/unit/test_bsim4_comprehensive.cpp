@@ -98,7 +98,7 @@ protected:
         params.u0 = 0.045;
         params.vsat = 8.5e4;
         params.pclm = 1.3;
-        params.compute_derived_params(params.tnom);
+        params.compute_derived_params();
         return params;
     }
 
@@ -624,7 +624,7 @@ TEST_F(BSIM4ComprehensiveTest, VdsatBranchSelection) {
     ngspice_params.rdswmin = 0.0;   // Already default, but explicit for clarity
     ngspice_params.prwb = 0.0;      // Already default, but explicit for clarity
 
-    ngspice_params.compute_derived_params(ngspice_params.tnom);
+    ngspice_params.compute_derived_params();
 
     const auto op = operate(ngspice_params, false, 2.5, 5.0, 0.0);
     expect_agreement(op.vdsat, 0.841788, "vdsat");
@@ -684,7 +684,7 @@ TEST_F(BSIM4ComprehensiveTest, Vth_With_lpe0_Zero) {
 
     params.tnom = 300.15;  // 27°C in Kelvin
 
-    params.compute_derived_params(params.tnom);
+    params.compute_derived_params();
 
     // ngspice-47, run 2026-12-24
     const auto op = operate(params, false, 1.0, 0.5, 0.0);
@@ -724,7 +724,7 @@ TEST(BSIM4BodyEffectCoefficients, ComputedFromDopingWhenNotGiven) {
     p.toxm = 3e-9;
     p.k1_given = false;  // as bsim4_params_from_model marks a card without them
     p.k2_given = false;
-    p.compute_derived_params(p.tnom);
+    p.compute_derived_params();
 
     // The manual's equations, with q and epsSi
     const Real q = 1.602176634e-19;
@@ -750,12 +750,12 @@ TEST(BSIM4BodyEffectCoefficients, ComputedFromDopingWhenNotGiven) {
 // that gives them keeps them (bsim4_params_from_model marks which).
 TEST(BSIM4BodyEffectCoefficients, CardWithoutThemGetsThemComputed) {
     BSIM4Params without = bsim4_params_from_model({{"toxe", 3e-9}, {"vth0", 0.5}}, "nch");
-    without.compute_derived_params(without.tnom);
+    without.compute_derived_params();
     EXPECT_NEAR(without.k1, 0.381535575, 1e-8);
     EXPECT_NEAR(without.k2, -0.066277026, 1e-8);
 
     BSIM4Params with = bsim4_params_from_model({{"toxe", 3e-9}, {"k1", 0.5}, {"k2", 0.0}}, "nch");
-    with.compute_derived_params(with.tnom);
+    with.compute_derived_params();
     EXPECT_DOUBLE_EQ(with.k1, 0.5);
     EXPECT_DOUBLE_EQ(with.k2, 0.0);
 }
@@ -765,7 +765,7 @@ TEST(BSIM4BodyEffectCoefficients, ValuesSetInCodeAreUsed) {
     BSIM4Params p;
     p.k1 = 0.53;
     p.k2 = 0.02;
-    p.compute_derived_params(p.tnom);
+    p.compute_derived_params();
     EXPECT_DOUBLE_EQ(p.k1, 0.53);
     EXPECT_DOUBLE_EQ(p.k2, 0.02);
 }
@@ -779,11 +779,11 @@ TEST(BSIM4DerivedParameters, LitlFollowsTheManual) {
     p.toxe = 3e-9;
     p.xj = 1.5e-7;
     p.epsrox = 3.9;
-    p.compute_derived_params(p.tnom);
+    p.compute_derived_params();
     EXPECT_NEAR(p.litl, std::sqrt(3.0 * 1.5e-7 * 3e-9), 1e-16);
 
     p.epsrox = 7.8;
-    p.compute_derived_params(p.tnom);
+    p.compute_derived_params();
     EXPECT_NEAR(p.litl, std::sqrt(1.5 * 1.5e-7 * 3e-9), 1e-16);
 }
 
@@ -825,17 +825,17 @@ TEST(BSIM4DerivedParameters, MobilityDefaultsFollowMobmod) {
 TEST(BSIM4DerivedParameters, U0AndEuDefaultsFollowType) {
     BSIM4Params p = bsim4_params_from_model({{"toxe", 3e-9}}, "m");
     p.type = -1.0;
-    p.compute_derived_params(p.tnom);
+    p.compute_derived_params();
     EXPECT_DOUBLE_EQ(p.u0, 0.025);
     EXPECT_DOUBLE_EQ(p.eu, 1.0);
     p.type = 1.0;
-    p.compute_derived_params(p.tnom);
+    p.compute_derived_params();
     EXPECT_DOUBLE_EQ(p.u0, 0.067);
     EXPECT_DOUBLE_EQ(p.eu, 1.67);
 
     BSIM4Params given = bsim4_params_from_model({{"toxe", 3e-9}, {"u0", 300.0}, {"eu", 1.2}}, "m");
     given.type = -1.0;
-    given.compute_derived_params(given.tnom);
+    given.compute_derived_params();
     EXPECT_DOUBLE_EQ(given.u0, 0.03);
     EXPECT_DOUBLE_EQ(given.eu, 1.2);
 }
@@ -847,7 +847,7 @@ TEST(BSIM4BodyEffectCoefficients, DefaultWhenOnlyOneIsGiven) {
     only_k1.k1 = 0.4;
     only_k1.k1_given = true;
     only_k1.k2_given = false;
-    only_k1.compute_derived_params(only_k1.tnom);
+    only_k1.compute_derived_params();
     EXPECT_DOUBLE_EQ(only_k1.k1, 0.4);
     EXPECT_DOUBLE_EQ(only_k1.k2, -0.0186);
 
@@ -855,7 +855,7 @@ TEST(BSIM4BodyEffectCoefficients, DefaultWhenOnlyOneIsGiven) {
     only_k2.k2 = 0.01;
     only_k2.k1_given = false;
     only_k2.k2_given = true;
-    only_k2.compute_derived_params(only_k2.tnom);
+    only_k2.compute_derived_params();
     EXPECT_DOUBLE_EQ(only_k2.k1, 0.53);
     EXPECT_DOUBLE_EQ(only_k2.k2, 0.01);
 }

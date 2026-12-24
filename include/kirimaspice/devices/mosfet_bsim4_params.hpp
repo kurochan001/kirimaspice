@@ -669,8 +669,9 @@ struct BSIM4Params {
 
     /// Initialize derived parameters from basic parameters
     /// Call this after setting basic parameters like ndep, toxe, etc.
-    /// @param temp Temperature in Kelvin
-    void compute_derived_params(Real temp = 300.15);
+    /// They are those at TNOM (b4temp.c): the temperature of the device enters
+    /// the equations by the functions above.
+    void compute_derived_params();
 
     /// Validate parameter ranges
     /// @return true if all parameters are valid

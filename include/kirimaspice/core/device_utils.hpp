@@ -748,6 +748,39 @@ inline void stamp_conductance_ds(Matrix& G, int nd_idx, int ns_idx, Real gds) {
     }
 }
 
+/// The contributions of one device to the system, summed up between its N
+/// terminals before they go there: a transistor adds to some of them ten
+/// times. G and b take the numbers 0 to N - 1 of the terminals instead of the
+/// rows of the system, so the stamping functions work on it as well.
+template <std::size_t N>
+struct TerminalSystem {
+    struct Matrix {
+        void add_entry(std::size_t i, std::size_t j, Real value) {
+            values[i][j] += value;
+            used |= std::uint64_t{1} << (N * i + j);
+        }
+        std::array<std::array<Real, N>, N> values{};
+        std::uint64_t used = 0;  ///< The entries written, also those that sum up to zero
+    };
+    static_assert(N * N <= 64);
+
+    Matrix G;
+    std::array<Real, N> b{};
+
+    /// Add the sums at the nodes of the terminals
+    template <class MNA>
+    void stamp(MNA& mna, const std::array<NodeId, N>& nodes) const {
+        for (std::size_t i = 0; i < N; ++i) {
+            if (nodes[i] == NODE_GND) continue;
+            for (std::size_t j = 0; j < N; ++j) {
+                if (nodes[j] == NODE_GND || !(G.used >> (N * i + j) & 1)) continue;
+                mna.G.add_entry(nodes[i] - 1, nodes[j] - 1, G.values[i][j]);
+            }
+            if (b[i] != 0.0) mna.b[nodes[i] - 1] += b[i];
+        }
+    }
+};
+
 /// The admittances of a device between N terminals: y[i][j] is the current
 /// into terminal i for 1 V at terminal j.
 template <std::size_t N>

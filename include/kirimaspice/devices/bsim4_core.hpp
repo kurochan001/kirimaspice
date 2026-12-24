@@ -24,7 +24,6 @@
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include <array>
 #include <limits>
-#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -104,6 +103,8 @@ struct BSIM4ThresholdState {
     T vth = 0.0;
     T abulk = 1.0;
     T abulk0 = 1.0;       ///< Base Abulk (at Vgsteff=0)
+    T abulk_unlimited = 1.0;  ///< Abulk0 before its lower limit
+    T abulk_slope = 0.0;      ///< d Abulk / d Vgsteff, by AGS [1/V]
     T keta_factor = 1.0;  ///< 1 / (1 + KETA Vbseff), the body-bias factor of Abulk
     T n = 1.0;
     T ueff = 0.0;
@@ -149,10 +150,9 @@ struct BSIM4ShortChannelFactor {
 };
 BSIM4ShortChannelFactor bsim4_short_channel_factor(Real x);
 
-/// Lightweight evaluator for BSIM4 DC operating points.
-/// This is an intermediate step toward the full BSIM4.8.3 implementation.
-///
-/// theta0vb0 is now passed as an argument (instance-specific)
+/// The equations of a BSIM4 device: currents, charges, capacitances and noise
+/// at given voltages. An evaluation changes nothing in the object, so several
+/// threads may evaluate one device at the same time.
 class BSIM4Core {
 public:
     BSIM4Core(const BSIM4Params& params, bool p_channel);
@@ -194,20 +194,6 @@ private:
     BSIM4OperatingPoint evaluate_bias(Real vg, Real vd, Real vs, Real vb, Real temperature,
                                       Real theta0vb0, BSIM4NoiseOperatingPoint* noise) const;
 
-    // Diagnostic limits belong to this device instance.
-    mutable std::uint64_t eval_call_count_ = 0;
-    mutable int vbs_debug_count_ = 0;
-    mutable int debug_delt_count_ = 0;
-    mutable int vth_debug_count_ = 0;
-    mutable int vth_final_count_ = 0;
-    mutable int abulk_call_count_ = 0;
-    mutable int vdsat_log_count_ = 0;
-    mutable bool debug_vdsat_printed_ = false;
-    mutable int pvag_count_ = 0;
-    mutable int theta_count_ = 0;
-    mutable int vadibl_calc_count_ = 0;
-    mutable int t9_debug_count_ = 0;
-
     /// Flat-band voltage at zero body and drain bias (vfbzb of b4temp.c) [V],
     /// from the parameters at TNOM.
     Real zero_bias_flat_band(Real temperature) const;
@@ -221,11 +207,14 @@ private:
                                        Real oxide_cap, Real abulk_factor) const;
 
     template <typename T>
-    BSIM4BiasState<T> compute_bias(const T& vg, const T& vd, const T& vs, const T& vb, Real temperature) const;
+    BSIM4BiasState<T> compute_bias(const T& vg, const T& vd, const T& vs, const T& vb) const;
+    /// The threshold voltage, the swing factor n and the parts of Abulk that
+    /// do not depend on Vgsteff
     template <typename T>
-    BSIM4ThresholdState<T> compute_threshold(const BSIM4BiasState<T>& bias,
-                                             Real temperature, Real theta0vb0,
-                                             Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const;
+    BSIM4ThresholdState<T> compute_threshold(const BSIM4BiasState<T>& bias, Real temperature, Real theta0vb0) const;
+    /// The rest of the state: Vgsteff, Abulk, mobility, Vdsat and the Early voltages
+    template <typename T>
+    void compute_saturation(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const;
     Real unified_flicker_power(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
                               const BSIM4ChannelCurrent<Real>& current, Real noise_length) const;
     void induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
@@ -246,7 +235,6 @@ private:
     template <typename T>
     T compute_rds(const T& vgsteff, const T& sqrtPhis, Real temperature) const;
 
-    /// Effective gate overdrive (BSIM4 manual, eq. 3.7).
     /// Depletion capacitance per unit area at the surface potential phis [F/m²]
     template <typename T>
     T depletion_capacitance(const T& phis) const;
@@ -256,6 +244,7 @@ private:
     /// Vgsteff at VGS = VTH and VDS = VBS = 0, which scales the screening of
     /// MOBMOD 3 (VgsteffVth of the BSIM4 4.8.3 code, b4temp.c) [V]
     Real overdrive_at_threshold(Real temperature) const;
+    /// Effective gate overdrive (BSIM4 manual, eq. 3.7).
     template <typename T>
     void compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const;
 
@@ -276,19 +265,11 @@ private:
     template <typename T>
     T compute_vascbe(const T& vds, const T& Vdseff, Real leff) const;
 
-    mutable BSIM4Params params_;  // mutable to allow temperature updates in evaluate()
+    BSIM4Params params_;  ///< Those of the card, with the derived ones, which are at TNOM
     const BSIM4Dimensions dimensions_;
     const BSIM4JunctionGeometry drain_geometry_, source_geometry_;
     Real polarity_;  ///< +1 for N-channel, -1 for P-channel
     const Real pocket_amplitude_;  ///< Size-dependent coefficient of tanh(DVTP4 Vds) [V]
-
-    /// Mutex to protect evaluate() from concurrent access
-    /// The evaluate() method modifies mutable params_ during temperature-dependent
-    /// calculations, which would cause data races if called from multiple threads.
-    /// This mutex serializes access within a single device instance.
-    /// Note: Each BSIM4 device has its own BSIM4Core, so inter-device parallelism
-    /// is unaffected. This only prevents concurrent calls on the SAME device.
-    mutable std::mutex evaluate_mutex_;
 };
 
 }  // namespace kirimaspice::devices

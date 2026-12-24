@@ -43,7 +43,7 @@ protected:
         // As in a card without them: K1 and K2 follow from the doping
         params_.k1_given = false;
         params_.k2_given = false;
-        params_.compute_derived_params(params_.tnom);
+        params_.compute_derived_params();
     }
 
     BSIM4Params params_;
@@ -156,7 +156,7 @@ protected:
         params_.tnom = 300.15;  // 27°C
 
         // Compute derived parameters
-        params_.compute_derived_params(params_.tnom);
+        params_.compute_derived_params();
     }
 
     BSIM4Params params_;

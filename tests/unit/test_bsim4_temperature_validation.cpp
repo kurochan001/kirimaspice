@@ -121,7 +121,7 @@ protected:
         params_.tnom = 300.15;  // 27°C nominal temperature
 
         // CRITICAL: Compute derived parameters (Xdep0, factor1, phi, etc.) for theta0vb0 calculation
-        params_.compute_derived_params(params_.tnom);
+        params_.compute_derived_params();
     }
 
     /// The operating point with the source at 0 V, as every analysis computes it

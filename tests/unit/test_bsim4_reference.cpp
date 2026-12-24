@@ -606,7 +606,7 @@ TEST(BSIM4AgainstNgspice, NarrowWidthThresholdFromDeviceParameters) {
             model.dvt1w = 3e5;
             model.dvt2w = p.dvt2w;
             model.type = sign;
-            model.compute_derived_params(model.tnom);
+            model.compute_derived_params();
             devices::BSIM4Core core(model, sign < 0);
             const Real lt0 = model.factor1 * std::sqrt(model.Xdep0);
             const Real theta0 = devices::bsim4_short_channel_factor(model.dsub * model.get_leff() / lt0).value;
@@ -635,7 +635,7 @@ void expect_thresholds(const std::vector<ThresholdPoint>& points) {
         auto model = devices::bsim4_params_from_model(card, "nch");
         model.w = p.width;
         model.l = p.length;
-        model.compute_derived_params(model.tnom);
+        model.compute_derived_params();
         const Real lt0 = model.factor1 * std::sqrt(model.Xdep0);
         const Real theta0 = devices::bsim4_short_channel_factor(model.dsub * model.get_leff() / lt0).value;
         devices::BSIM4Core core(model, false);
@@ -1166,7 +1166,7 @@ TEST(BSIM4AgainstNgspice, BodyEffectAcrossNominalTemperatureAndDoping) {
             model.w = 1e-6;
             model.l = 0.18e-6;
             model.type = sign;
-            model.compute_derived_params(model.tnom);
+            model.compute_derived_params();
             devices::BSIM4Core core(model, sign < 0);
             const auto op = core.evaluate(sign * 0.9, 0.0, 0.0, sign * p.vbs, model.tnom, 0.0);
             EXPECT_NEAR(sign * op.vth, p.vth, 1e-10) << "TNOM=" << p.tnom_c << " type=" << sign;
@@ -1223,7 +1223,7 @@ TEST(BSIM4AgainstNgspice, ThresholdTemperatureSweepUsesNominalCoefficients) {
          {"capmod", 1}, {"cvchargemod", 1}}, "ch");
     p.w = 1e-6;
     p.l = .24e-6;
-    p.compute_derived_params(p.tnom);
+    p.compute_derived_params();
     const Real lt = p.factor1 * std::sqrt(p.Xdep0);
     const Real theta = devices::bsim4_short_channel_factor(p.dsub * p.get_leff() / lt).value;
     devices::BSIM4Core swept(p, false);

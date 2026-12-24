@@ -26,22 +26,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <spdlog/spdlog.h>
-
-/// The log prints the value of a number that carries derivatives.
-template <std::size_t N>
-struct fmt::formatter<kirimaspice::core::Dual<N>> : fmt::formatter<kirimaspice::Real> {
-    auto format(const kirimaspice::core::Dual<N>& x, format_context& context) const {
-        return formatter<kirimaspice::Real>::format(x.value, context);
-    }
-};
 
 namespace kirimaspice::devices {
 namespace {
@@ -260,8 +250,7 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
     params_.cgso = overlap(params_.cgso, params_.cgsl);
     params_.cgdo = overlap(params_.cgdo, params_.cgdl);
     if (std::isnan(params_.cgbo)) params_.cgbo = 2.0 * params_.cv_width_reduction() * coxe;
-    // Compute derived parameters from basic parameters at nominal temperature
-    params_.compute_derived_params(params_.tnom);
+    params_.compute_derived_params();
 }
 
 Real BSIM4Core::unified_flicker_power(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
@@ -366,49 +355,13 @@ BSIM4NoiseOperatingPoint BSIM4Core::evaluate_noise(Real vg, Real vd, Real vs, Re
 
 BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb, Real temperature,
                                              Real theta0vb0, BSIM4NoiseOperatingPoint* noise) const {
-    // Thread-safety: Lock mutex to prevent concurrent modification of params_
-    // This is necessary because evaluate() modifies the mutable params_ member
-    // during temperature-dependent calculations (compute_derived_params).
-    // Each BSIM4 device has its own BSIM4Core, so this lock only serializes
-    // calls within a single device instance, not across different devices.
-    std::lock_guard<std::mutex> lock(evaluate_mutex_);
-
-    // CRITICAL FIX: Create a LOCAL copy of params for this specific temperature
-    // This prevents multiple evaluate() calls at different temperatures from interfering
-    // The temperature dependence chain: T → Vt → phi → Xdep → lt1 → Theta0 → Delt_vth → Vth
-
-    // DEBUG: Log phi before save
-    spdlog::debug("[evaluate call {}] BEFORE save: phi={:.6e}, sqrtPhi={:.6e}, Xdep0={:.6e}",
-                 eval_call_count_, params_.phi, params_.sqrtPhi, params_.Xdep0);
-
-    // Validate the requested temperature before changing the material parameters.
-    if (params_.uses_nondefault_temperature_model()) params_.saturation_velocity(temperature);
+    if (params_.uses_nondefault_temperature_model()) params_.saturation_velocity(temperature);  // checks it
     const Real noise_length = dimensions_.length - 2.0 * params_.lintnoi;
     if (noise && params_.fnoimod == 1 && !(noise_length > 0.0)) {
         throw DeviceEvaluationError("BSIM4 effective flicker-noise length must be positive");
     }
-    BSIM4Params saved_params = params_;  // Save original params
-
-    // CRITICAL: Store nominal-temperature values for Vth calculation
-    // The k1ox term and V0 (in Delt_vth) need NOMINAL temperature references, not operating temperature values
-    const Real sqrtPhi_nom = params_.sqrtPhi;  // For k1ox body effect term
-    const Real vbi_nom = params_.vbi;          // For V0 = vbi - phi in Delt_vth
-    const Real phi_nom = params_.phi;          // For V0 = vbi - phi in Delt_vth
     const bool tunnelling = params_.computes_gate_tunnelling();
-    const Real flat_band_nom = tunnelling ? zero_bias_flat_band(temperature) : 0.0;
-
-    spdlog::debug("[evaluate call {}] AFTER save: saved phi={:.6e}, sqrtPhi={:.6e}, vbi={:.6e}, Xdep0={:.6e}",
-                 eval_call_count_, saved_params.phi, saved_params.sqrtPhi, saved_params.vbi, saved_params.Xdep0);
-    spdlog::debug("[evaluate call {}] Nominal values for Vth calculation:", eval_call_count_);
-    spdlog::debug("  sqrtPhi_nom = {:.6e} (for k1ox term)", sqrtPhi_nom);
-    spdlog::debug("  vbi_nom     = {:.6e} (for V0 in Delt_vth)", vbi_nom);
-    spdlog::debug("  phi_nom     = {:.6e} (for V0 in Delt_vth)", phi_nom);
-    spdlog::debug("  V0_nom      = vbi_nom - phi_nom = {:.6e} V", vbi_nom - phi_nom);
-
-    params_.compute_derived_params(temperature);  // Compute temp-dependent params on mutable member
-
-    spdlog::debug("[evaluate call {}] AFTER compute_derived (T={:.2f}K): phi={:.6e}, sqrtPhi={:.6e}, Xdep0={:.6e}",
-                 eval_call_count_, temperature, params_.phi, params_.sqrtPhi, params_.Xdep0);
+    const Real flat_band = tunnelling ? zero_bias_flat_band(temperature) : 0.0;
 
     const Real mult_current = params_.parallel_copies() *
                               std::max(params_.nf, 1.0) *
@@ -418,8 +371,9 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     // compute_bias swaps drain and source when Vds < 0, so the current
     // then changes sign.
     auto channel_at = [&]<typename T>(const T& g, const T& d, const T& b) {
-        const auto bias = compute_bias<T>(g, d, 0.0, b, temperature);
-        const auto th = compute_threshold(bias, temperature, theta0vb0, sqrtPhi_nom, vbi_nom, phi_nom);
+        const auto bias = compute_bias<T>(g, d, 0.0, b);
+        auto th = compute_threshold(bias, temperature, theta0vb0);
+        compute_saturation(bias, th);
         return Channel<T>{bias, th, compute_cdrain(bias, th)};
     };
     // The physical current from drain to source of an oriented current
@@ -463,7 +417,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         op.gisl = leakage({p.agisl, p.bgisl, p.cgisl, p.egisl, p.rgisl, p.kgisl, p.fgisl}, -d, g - d, b);
 
         if (tunnelling) {
-            const auto gate = gate_tunnelling(channel, flat_band_nom, temperature);
+            const auto gate = gate_tunnelling(channel, flat_band, temperature);
             auto scaled = [&](const Voltage& finger) {
                 const Voltage i = polarity_ * mult_current * finger;
                 return BSIM4Leakage{i.value, i.slope[0], i.slope[1], i.slope[2]};
@@ -478,7 +432,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         const auto channel = channel_at(vgs, vds, vbs);
         const auto& [bias, th, current] = channel;
         if (tunnelling) {
-            const auto gate = gate_tunnelling(channel, flat_band_nom, temperature);
+            const auto gate = gate_tunnelling(channel, flat_band, temperature);
             noise->gate_source = polarity_ * mult_current * gate.source;
             noise->gate_drain = polarity_ * mult_current * gate.drain;
             noise->gate_bulk = polarity_ * mult_current * gate.bulk;
@@ -511,15 +465,6 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
             }
         }
     }
-
-    // Restore original params to prevent interference between multiple evaluate() calls
-    params_ = saved_params;
-
-    spdlog::debug("[evaluate call {}] AFTER restore: phi={:.6e}, sqrtPhi={:.6e}, Xdep0={:.6e}",
-                 eval_call_count_, params_.phi, params_.sqrtPhi, params_.Xdep0);
-    spdlog::debug("[evaluate call {}] Returning: vth={:.6e} V, vdsat={:.6e} V\n",
-                 eval_call_count_, op.vth, op.vdsat);
-    eval_call_count_++;
 
     return op;
 }
@@ -624,7 +569,7 @@ template <typename T>
 std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, Real temperature, Real theta0vb0,
                                               Real oxide_cap, Real abulk_factor) const {
     const auto& p = params_;
-    const auto bias = compute_bias(v[0], v[1], v[2], v[3], temperature);
+    const auto bias = compute_bias(v[0], v[1], v[2], v[3]);
     // Vbs,CV follows the terminal voltage in reverse bias.
     const T arg = bias.vgs_eff - (bias.vbs < 0.0 ? bias.vbs : p.phi - bias.phis) - p.vfbcv;
     const T body = p.k1ox * bias.sqrt_phis;
@@ -634,7 +579,7 @@ std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, Real te
             const T gate = oxide_cap * (arg <= 0.0 ? arg : bsim::depletion_voltage(p.k1ox, arg));
             return {gate, T(0.0), T(0.0), -gate};
         }
-        const auto th = compute_threshold(bias, temperature, theta0vb0, p.sqrtPhi, p.vbi, p.phi);
+        const auto th = compute_threshold(bias, temperature, theta0vb0);
         const T abulk = th.abulk0 * th.keta_factor * abulk_factor;
         if (bias.vds >= drive / abulk) {  // saturation
             const T channel = (2.0 / 3.0) * oxide_cap * drive;
@@ -650,9 +595,8 @@ std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, Real te
 
 BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real temperature,
                                             Real theta0vb0, BSIM4ChargeJacobian* jacobian) const {
-    std::lock_guard<std::mutex> lock(evaluate_mutex_);
     if (jacobian) *jacobian = {};
-    const auto& p = params_;  // nominal material parameters; Vtm and Vth use operating T
+    const auto& p = params_;
     if (!p.uses_terminal_charges()) return {};
 
     const Real vt = bsim4_thermal_voltage(temperature);
@@ -677,8 +621,8 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
                                  (kBsim4Charge * p.ndep * 1e6)) / 3.0 : 0.0;
     const Real acde = use_centroid ? p.acde * std::pow(p.ndep / 2e16, -0.25) : 0.0;
     auto charge = [&]<typename T>(const std::array<T, 4>& v) {
-        const auto bias = compute_bias(v[0], v[1], v[2], v[3], temperature);
-        const auto th = compute_threshold(bias, temperature, theta0vb0, p.sqrtPhi, p.vbi, p.phi);
+        const auto bias = compute_bias(v[0], v[1], v[2], v[3]);
+        const auto th = compute_threshold(bias, temperature, theta0vb0);
         const T vgb = bias.vgs_eff - (bias.vbs_eff < 0.0 ? bias.vbs_eff : p.phi - bias.phis);
         const T abulk = th.abulk0 * th.keta_factor * abulk_factor;
         const Real oxide_cap = area * coxe;
@@ -723,15 +667,13 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
 
 BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Real vb,
                                                   Real vth, Real temperature) const {
-    std::lock_guard<std::mutex> lock(evaluate_mutex_);
-
     // Effective dimensions, as the current takes them: NF fingers of Weff
     const Real weff = std::max(params_.nf, 1.0) * dimensions_.width;
     const Real leff = dimensions_.length;
 
     Real cgs = 0.0, cgd = 0.0, cgb = 0.0;
     if ((params_.capmod < 0 || params_.capmod > 2) && params_.xpart >= 0.0) {
-        const auto bias = compute_bias(vg, vd, vs, vb, temperature);
+        const auto bias = compute_bias(vg, vd, vs, vb);
         // Gate oxide capacitance
         const Real epsilon_ox = params_.epsrox * eps0;
         Real cox = epsilon_ox / params_.toxe;   // [F/m²]
@@ -825,123 +767,47 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
 }
 
 template <typename T>
-BSIM4BiasState<T> BSIM4Core::compute_bias(const T& vg, const T& vd, const T& vs, const T& vb,
-                                          Real temperature) const {
-    (void)temperature; // unused for now; bias uses temperature-independent params
+BSIM4BiasState<T> BSIM4Core::compute_bias(const T& vg, const T& vd, const T& vs, const T& vb) const {
     BSIM4BiasState<T> bias;
-    const Real type = polarity_;
 
-    // Drain-Source Swapping for Vds < 0 (ngspice b4ld.c compatible)
-    // BSIM4 model assumes Vds >= 0; if Vds < 0, swap drain and source terminals
-    T vd_eff = vd;
-    T vs_eff = vs;
-    const T vds_original = type * (vd - vs);
-
-    if (vds_original < 0.0) {
-        // Reverse mode: swap drain and source node voltages
-        std::swap(vd_eff, vs_eff);
-        bias.reverse_mode = true;
-        spdlog::trace("BSIM4: Reverse mode activated (Vds={:.6f}V < 0), swapping D/S", vds_original);
-    } else {
-        bias.reverse_mode = false;
-    }
-
-    // Calculate terminal voltages with swapped terminals if needed
-    bias.vgs = type * (vg - vs_eff);
-    bias.vgd = type * (vg - vd_eff);
-    bias.vds = type * (vd_eff - vs_eff);  // Now always >= 0
-    bias.vbs = type * (vb - vs_eff);
-    bias.vdb = type * (vd_eff - vb);
+    // The equations hold for Vds >= 0: below it, drain and source change places
+    bias.reverse_mode = polarity_ * (vd - vs) < 0.0;
+    const T& drain = bias.reverse_mode ? vs : vd;
+    const T& source = bias.reverse_mode ? vd : vs;
+    bias.vgs = polarity_ * (vg - source);
+    bias.vgd = polarity_ * (vg - drain);
+    bias.vds = polarity_ * (drain - source);
+    bias.vbs = polarity_ * (vb - source);
+    bias.vdb = polarity_ * (drain - vb);
 
     bias.vgs_eff = effective_gate_voltage(params_, bias.vgs);
 
-    // ===================================================================
-    // DEBUG: Trace vbs → vbs_eff transformation for large body bias (M3)
-    // ===================================================================
-    const bool debug_vbs = (bias.vbs < -1.5 && vbs_debug_count_ < 5);  // Target M3 device
-    if (debug_vbs) {
-        spdlog::debug("=== compute_bias() call {} - vbs_eff transformation (M3) ===", vbs_debug_count_);
-        spdlog::debug("  Input vbs (after clamp)   = {:+.6e} V", bias.vbs);
-        spdlog::debug("  params_.vbsc              = {:+.6e} V", params_.vbsc);
-        spdlog::debug("  params_.phi               = {:+.6e} V", params_.phi);
-    }
-
-    // vbsc smoothing: only apply if vbsc is non-zero (ngspice b4ld.c pattern)
-    // When vbsc = 0 (default), skip smoothing and use vbs directly to avoid
-    // the multiplication-by-zero bug: vbs_eff = vbsc * (1 + T2) = 0
+    // Vbseff (BSIM4 4.8.3 b4ld.c): Vbs, limited smoothly to VBSC from below ...
     const Real vbsc = params_.vbsc;
+    bias.vbs_eff = bias.vbs;
     if (std::abs(vbsc) > 1e-10) {
-        // vbsc smoothing is active
         const T T0 = bias.vbs - vbsc - 0.001;
         const T T1 = sqrt(T0 * T0 - 0.004 * vbsc);
         if (T0 >= 0.0) {
             bias.vbs_eff = vbsc + 0.5 * (T0 + T1);
-            if (debug_vbs) {
-                spdlog::debug("  [Stage 1: vbsc smoothing ACTIVE, T0 >= 0 branch]");
-                spdlog::debug("    T0 = vbs - vbsc - 0.001  = {:+.6e}", T0);
-                spdlog::debug("    T1 = sqrt(T0^2 - 0.004*vbsc) = {:+.6e}", T1);
-                spdlog::debug("    vbs_eff = vbsc + 0.5*(T0+T1) = {:+.6e} V", bias.vbs_eff);
-            }
         } else {
             const T T2 = -0.002 / (T1 - T0);
             bias.vbs_eff = vbsc * (1.0 + T2);
-            if (debug_vbs) {
-                spdlog::debug("  [Stage 1: vbsc smoothing ACTIVE, T0 < 0 branch]");
-                spdlog::debug("    T0 = vbs - vbsc - 0.001  = {:+.6e}", T0);
-                spdlog::debug("    T1 = sqrt(T0^2 - 0.004*vbsc) = {:+.6e}", T1);
-                spdlog::debug("    T2 = -0.002 / (T1 - T0)  = {:+.6e}", T2);
-                spdlog::debug("    vbs_eff = vbsc * (1 + T2) = {:+.6e} V", bias.vbs_eff);
-            }
-        }
-    } else {
-        // vbsc = 0: skip smoothing, use vbs directly
-        bias.vbs_eff = bias.vbs;
-        if (debug_vbs) {
-            spdlog::debug("  [Stage 1: vbsc smoothing SKIPPED (vbsc ≈ 0)]");
-            spdlog::debug("    vbs_eff = vbs = {:+.6e} V (no smoothing)", bias.vbs_eff);
         }
     }
-
-    // CRITICAL FIX: Calculate phi at OPERATING temperature for bias.phis
-    // NOTE: params_.phi is at NOMINAL temperature (for V0_nom in Delt_vth)
-    //       but bias.phis needs OPERATING temperature phi
-    // Formula: phi = Vt * ln(ndep/ni) + phin + 0.4
-    // BSIM4 ngspice-compatible: Use phi from params_ (calculated at tnom in compute_derived_params)
-    // DO NOT recalculate phi at operating temperature (causes excessive temperature dependence)
-    // Reference: ngspice b4ld.c:1054 "Phis = pParam->BSIM4phi - Vbseff"
+    // ... and to 0.95 phi from above, with phi at TNOM
     const Real T9 = 0.95 * params_.phi;
-    const T T0_corr = T9 - bias.vbs_eff - 0.001;
-    const T T1_corr = sqrt(T0_corr * T0_corr + 0.004 * T9);
-    const T vbs_eff_stage1 = bias.vbs_eff;  // Save for debug
-    bias.vbs_eff = T9 - 0.5 * (T0_corr + T1_corr);
-
-    if (debug_vbs) {
-        spdlog::debug("  [Stage 2: phi smoothing]");
-        spdlog::debug("    params_.phi (at tnom, ngspice-compatible) = {:+.6e} V", params_.phi);
-        spdlog::debug("    T9 = 0.95 * params_.phi  = {:+.6e}", T9);
-        spdlog::debug("    T0_corr = T9 - vbs_eff_stage1 - 0.001 = {:+.6e}", T0_corr);
-        spdlog::debug("    T1_corr = sqrt(T0_corr^2 + 0.004*T9) = {:+.6e}", T1_corr);
-        spdlog::debug("    vbs_eff_stage1 (after stage 1) = {:+.6e} V", vbs_eff_stage1);
-        spdlog::debug("    vbs_eff_final = T9 - 0.5*(T0_corr+T1_corr) = {:+.6e} V", bias.vbs_eff);
-    }
+    const T T0 = T9 - bias.vbs_eff - 0.001;
+    bias.vbs_eff = T9 - 0.5 * (T0 + sqrt(T0 * T0 + 0.004 * T9));
 
     bias.phis = params_.phi - bias.vbs_eff;
     bias.sqrt_phis = sqrt(max(bias.phis, 1e-6));
-
-    if (debug_vbs) {
-        spdlog::debug("  [Final results]");
-        spdlog::debug("    phis = params_.phi - vbs_eff = {:+.6e} V", bias.phis);
-        spdlog::debug("    sqrt_phis                    = {:+.6e}", bias.sqrt_phis);
-        spdlog::debug("=== End compute_bias() call {} ===\n", vbs_debug_count_);
-        vbs_debug_count_++;
-    }
     return bias;
 }
 
 template <typename T>
 BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bias,
-                                                    Real temperature, Real theta0vb0,
-                                                    Real sqrtPhi_nom, Real vbi_nom, Real phi_nom) const {
+                                                    Real temperature, Real theta0vb0) const {
     BSIM4ThresholdState<T> th;
     const Real temp = guard_positive(temperature, params_.tnom);
     th.temperature = temp;
@@ -964,32 +830,15 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     if (params_.dvt0w != 0.0) {
         shift_factor += params_.dvt0w * rolloff(params_.dvt1w * weff * leff, params_.dvt2w);
     }
-    const Real V0_nom = vbi_nom - phi_nom;
-    const T Delt_vth = shift_factor * V0_nom;
-    if (debug_delt_count_ < 3) {
-        spdlog::debug("BSIM4 threshold rolloff: Vbseff={:.6e}, Xdep={:.6e}, Theta0={:.6e}, shift={:.6e} V",
-                      bias.vbs_eff, Xdep, Theta0, Delt_vth);
-        debug_delt_count_++;
-    }
+    // Vbi and phi are those at TNOM (b4temp.c), as phi is in the terms below
+    const T Delt_vth = shift_factor * (params_.vbi - params_.phi);
 
-    // CRITICAL FIX: Use phi_nom (nominal temperature) not params_.phi (operating temperature)
-    // ngspice b4ld.c uses pParam->BSIM4phi which is calculated at NOMINAL temperature
-    // See ngspice b4temp.c line 1298: pParam->BSIM4phi = Vtm0 * log(ndep/ni) + phin + 0.4
-    const Real Vth_NarrowW = params_.toxe * phi_nom / (weff + params_.w0);
-
-    // Calculate Lpe_Vb factor (lateral non-uniform doping at body bias)
-    // From ngspice b4ld.c line 1119:
-    //   Lpe_Vb = sqrt(1.0 + pParam->BSIM4lpeb / Leff);
+    const Real Vth_NarrowW = params_.toxe * params_.phi / (weff + params_.w0);
     const Real Lpe_Vb = std::sqrt(1.0 + params_.lpeb / leff);
 
-    // Calculate T1 term (length-dependent correction)
-    // From ngspice b4ld.c lines 1100-1103:
-    //   T0 = sqrt(1.0 + pParam->BSIM4lpe0 / Leff);
-    //   T1 = pParam->BSIM4k1ox * (T0 - 1.0) * pParam->BSIM4sqrtPhi
-    //      + (pParam->BSIM4kt1 + pParam->BSIM4kt1l / Leff + pParam->BSIM4kt2 * Vbseff) * TempRatio;
-    const Real T0_lpe = std::sqrt(1.0 + params_.lpe0 / leff);
+    // The lateral non-uniform doping and the temperature
     const Real TempRatio = (temp - params_.tnom) / params_.tnom;
-    const Real T1_lpe = params_.k1ox * (T0_lpe - 1.0) * params_.sqrtPhi;
+    const Real T1_lpe = params_.k1ox * (std::sqrt(1.0 + params_.lpe0 / leff) - 1.0) * params_.sqrtPhi;
     const T T1_temp = (params_.kt1 + params_.kt1l / leff + params_.kt2 * bias.vbs_eff) * TempRatio;
     const T T1 = T1_lpe + T1_temp;
 
@@ -998,110 +847,31 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     const T eta_eff = bsim::positive_dibl<T>(eta0 + params_.etab * bias.vbs_eff);
     const T DIBL_Sft = eta_eff * theta0vb0 * bias.vds;
 
-    // VTH0 is signed as on the card (negative for a PMOS); the threshold of
-    // the N-channel equations takes TYPE * VTH0 (BSIM4 4.8.3 b4ld.c)
-    Real term_vth0 = params_.type * params_.vth0;
-    // Use k1ox and Lpe_Vb instead of simple k1
-    // ngspice formula: (k1ox * sqrtPhis - k1 * sqrtPhi) * Lpe_Vb
-    // CRITICAL FIX: Use sqrtPhi_nom (nominal temperature value) NOT params_.sqrtPhi (operating temperature value)
-    // The k1ox term requires the DIFFERENCE between bias-dependent sqrtPhis and nominal-temperature sqrtPhi_nom
-    const T sqrtPhis = bias.sqrt_phis;  // Bias-dependent surface potential (operating temperature)
-    T term_k1 = (params_.k1ox * sqrtPhis - params_.k1 * sqrtPhi_nom) * Lpe_Vb;
-    T term_k2 = -params_.k2ox * bias.vbs_eff;  // Changed from k2 to k2ox with minus sign
-    T term_delt = -Delt_vth;
-    T term_k3 = (params_.k3 + params_.k3b * bias.vbs_eff) * Vth_NarrowW;
-    T term_T1 = T1;
-    T term_dibl_sft = -DIBL_Sft;
+    // The threshold voltage of b4ld.c. VTH0 is signed as on the card
+    // (negative for a PMOS); the threshold of the N-channel equations takes
+    // TYPE * VTH0. Delt_vth holds the rolloff in length and in width.
+    const T& sqrtPhis = bias.sqrt_phis;
+    th.vth = params_.type * params_.vth0 + (params_.k1ox * sqrtPhis - params_.k1 * params_.sqrtPhi) * Lpe_Vb -
+             params_.k2ox * bias.vbs_eff - Delt_vth + (params_.k3 + params_.k3b * bias.vbs_eff) * Vth_NarrowW +
+             T1 - DIBL_Sft;
 
-    if (vth_debug_count_ < 60) {  // Log first 60 calls to capture convergence
-        spdlog::debug("==== BSIM4 compute_threshold DEBUG [call {}] ====", vth_debug_count_);
-        spdlog::debug("  Input:  vgs_eff={:.6f} V, vds={:.6f} V, vbs_eff={:.6f} V", bias.vgs_eff, bias.vds, bias.vbs_eff);
-        spdlog::debug("  Temperature: {:.6f} K ({:.2f}°C), Tnom: {:.6f} K, TempRatio: {:.6f}",
-                     temp, temp - 273.15, params_.tnom, TempRatio);
-        spdlog::debug("  Vth components:");
-        spdlog::debug("    vth0      = {:+.6e} V", term_vth0);
-        spdlog::debug("    k1ox term = {:+.6e} V (k1ox={:.3f}, Lpe_Vb={:.3f})", term_k1, params_.k1ox, Lpe_Vb);
-        spdlog::debug("      sqrtPhis (bias-dep) = {:.6f}, sqrtPhi_nom (nominal) = {:.6f}, diff = {:.6f}",
-                     sqrtPhis, sqrtPhi_nom, sqrtPhis - sqrtPhi_nom);
-        spdlog::debug("      [For comparison: params_.sqrtPhi (operating T) = {:.6f}]", params_.sqrtPhi);
-        spdlog::debug("      (k1ox * sqrtPhis - k1 * sqrtPhi_nom) = ({:.3f} * {:.6f} - {:.3f} * {:.6f}) = {:.6f}",
-                     params_.k1ox, sqrtPhis, params_.k1, sqrtPhi_nom,
-                     params_.k1ox * sqrtPhis - params_.k1 * sqrtPhi_nom);
-        spdlog::debug("    k2ox term = {:+.6e} V (k2ox={:.3f}, vbs_eff={:.6f})", term_k2, params_.k2ox, bias.vbs_eff);
-        spdlog::debug("    -Delt_vth = {:+.6e} V (dvt0={:.3e}, Theta0={:.6e})", term_delt, params_.dvt0, Theta0);
-        spdlog::debug("    k3 term   = {:+.6e} V", term_k3);
-        spdlog::debug("    T1 (lpe+temp) = {:+.6e} V (lpe0={:.3e})", term_T1, params_.lpe0);
-        spdlog::debug("      T1_lpe  = {:+.6e} V", T1_lpe);
-        spdlog::debug("      T1_temp = {:+.6e} V", T1_temp);
-        spdlog::debug("    -DIBL_Sft = {:+.6e} V (eta0={:.3e}, theta0vb0={:.3e}, vds={:.6f})",
-                     term_dibl_sft, eta0, theta0vb0, bias.vds);
-        vth_debug_count_++;
-    }
+    // Abulk (b4ld.c): Abulk0 = 1 + T1_body * (A0 T5 + B0 / (Weff + B1)) with
+    // T5 = Leff / (Leff + 2 sqrt(XJ Xdep)), and its slope in Vgsteff by AGS
+    const T T1_body = 0.5 * params_.k1ox * Lpe_Vb / max(sqrtPhis, 0.01) + params_.k2ox - params_.k3b * Vth_NarrowW;
+    const T T5_geom = leff / max(leff + 2.0 * sqrt(params_.xj * Xdep), 1e-20);
+    const T T2_geom = params_.a0 * T5_geom + params_.b0 / std::max(weff + params_.b1, 1e-20);
+    th.abulk_unlimited = 1.0 + T1_body * T2_geom;
+    th.abulk_slope = -T1_body * (params_.ags * params_.a0 * (T5_geom * T5_geom * T5_geom));
+    th.abulk0 = bsim::positive_bulk_charge<T>(th.abulk_unlimited);
 
-    // Complete BSIM4.8.3 Vth formula
-    // From ngspice b4ld.c lines 1121-1124:
-    //   Vth = vth0 + (k1ox * sqrtPhis - k1 * sqrtPhi) * Lpe_Vb
-    //         - k2ox * Vbseff - Delt_vth - T2
-    //         + (k3 + k3b * Vbseff) * Vth_NarrowW
-    //         + T1 - DIBL_Sft;
-    // Delt_vth above includes both length and narrow-width rolloff.
-    th.vth = term_vth0 + term_k1 + term_k2 + term_delt + term_k3 + term_T1 + term_dibl_sft;
-
-    // DEBUG: Print final Vth (continue from vth_debug_count_)
-    // TEMPORARY: Use warning for investigation
-    if (vth_final_count_ < 5) {
-        spdlog::debug("  FINAL Vth = {:+.6e} V (for mobility calc: e_eff = T0/toxe)", th.vth);
-        vth_final_count_++;
-    }
-
-    // ===================================================================
-    // Compute Abulk (bulk charge effect factor) - ngspice b4ld.c compatible
-    // Reference: ngspice b4ld.c lines 1200-1240
-    // ===================================================================
-    // ngspice formula:
-    //   T9 = 0.5 * k1ox * Lpe_Vb / sqrtPhis
-    //   T1 = T9 + k2ox - k3b * Vth_NarrowW
-    //   T9 = sqrt(xj * Xdep)
-    //   tmp1 = Leff + 2.0 * T9
-    //   T5 = Leff / tmp1
-    //   tmp2 = a0 * T5
-    //   tmp3 = weff + b1
-    //   tmp4 = b0 / tmp3
-    //   T2 = tmp2 + tmp4
-    //   Abulk0 = 1.0 + T1 * T2
-
-    // Calculate Lpe_Vb (lateral non-uniform doping factor)
-    const Real Lpe_Vb_abulk = std::sqrt(1.0 + params_.lpeb / leff);
-
-    // T1: Body effect contribution (k1ox/sqrtPhis + k2ox - k3b*Vth_NarrowW)
-    const T sqrtPhis_safe = max(sqrtPhis, 0.01);
-    const T T9_k1 = 0.5 * params_.k1ox * Lpe_Vb_abulk / sqrtPhis_safe;
-    const T T1_body = T9_k1 + params_.k2ox - params_.k3b * Vth_NarrowW;
-
-    // T2: Geometry factor (a0*T5 + b0/(weff+b1))
-    const T T9_geom = sqrt(params_.xj * Xdep);
-    const T tmp1_geom = leff + 2.0 * T9_geom;
-    const T T5_geom = leff / max(tmp1_geom, 1e-20);
-    const T tmp2_a0 = params_.a0 * T5_geom;
-    const Real tmp3_w = weff + params_.b1;
-    const Real tmp4_b0 = params_.b0 / std::max(tmp3_w, 1e-20);
-    const T T2_geom = tmp2_a0 + tmp4_b0;
-
-    // Abulk0 = 1 + T1 * T2
-    const T Abulk0 = 1.0 + T1_body * T2_geom;
-
-    // AGS gate-bias modulation - ngspice b4ld.c formula:
-    // T7 = T5^3, T8 = ags * a0 * T7, dAbulk_dVg = -T1 * T8
-    // Abulk = Abulk0 + dAbulk_dVg * Vgsteff, of Abulk0 before its limit
-    const T T6_geom = T5_geom * T5_geom;
-    const T T7_geom = T5_geom * T6_geom;  // T5^3
-    const T T8_ags = params_.ags * params_.a0 * T7_geom;
-    const T dAbulk_dVg = -T1_body * T8_ags;
+    // Body-bias factor 1 / (1 + KETA Vbseff) of Abulk (BSIM4 manual,
+    // eq. 5.1; the BSIM4 4.8.3 code, with its smooth form below
+    // KETA Vbseff = -0.9)
+    th.keta_factor = 1.0 / bsim::positive_above_tenth<T>(params_.keta * bias.vbs_eff);
 
     th.depletion_capacitance = depletion_capacitance(bias.phis);
     th.n = swing_factor(bias, th.depletion_capacitance, Theta0, temp);
 
-    const Real Vtm = bsim4_thermal_voltage(temp);
     // Pocket-implant DITS, BSIM4 2.20–2.22. The logarithmic shift depends
     // on the subthreshold swing.
     if (params_.dvtp0 > 0.0) {
@@ -1111,243 +881,68 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
         // log(1 + ratio + ratio*exp(x)) = base + log(1 + exp(z)).
         // Only exponentiate a nonpositive argument, including for negative DVTP1.
         const T z = std::log(ratio) - base + exponent;
-        const Real vt_pocket = params_.tempmod == 2 || params_.tempmod == 3
-                               ? bsim4_thermal_voltage(params_.tnom) : Vtm;
+        const Real vt_pocket = bsim4_thermal_voltage(params_.tempmod == 2 || params_.tempmod == 3
+                                                         ? params_.tnom : temp);
         th.vth += th.n * (vt_pocket * (base + max(z, 0.0) + log1p(exp(-abs(z)))));
     }
     if (pocket_amplitude_ != 0.0) {
         th.vth -= pocket_amplitude_ * tanh(params_.dvtp4 * bias.vds);
     }
+    return th;
+}
+
+template <typename T>
+void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const {
+    const Real temp = th.temperature;
+    const Real leff = dimensions_.length;
     compute_gate_overdrive(bias, th);
-    const T vgsteff = th.vgsteff;
-
-    // The code of BSIM4 bends either factor below 0.1 smoothly towards 0.05
-    // and sets no upper limit.
-    auto limited = [](const T& a) -> T { return a < 0.1 ? (0.2 - a) / (3.0 - 20.0 * a) : a; };
-    th.abulk0 = limited(Abulk0);
-
-    // Body-bias factor 1 / (1 + KETA Vbseff) of Abulk (BSIM4 manual,
-    // eq. 5.1; the BSIM4 4.8.3 code, with its smooth form below
-    // KETA Vbseff = -0.9)
-    const T keta_factor = 1.0 / bsim::positive_above_tenth<T>(params_.keta * bias.vbs_eff);
-    th.keta_factor = keta_factor;
-
-    T Abulk = limited(Abulk0 + dAbulk_dVg * vgsteff);
-    th.abulk = Abulk * keta_factor;
+    const T& vgsteff = th.vgsteff;
 
     // Vdsat below takes Abulk with the KETA factor, as in b4ld.c
-    Abulk *= keta_factor;
+    const T Abulk = bsim::positive_bulk_charge<T>(th.abulk_unlimited + th.abulk_slope * vgsteff) * th.keta_factor;
+    th.abulk = Abulk;
 
-    // DEBUG: Print Abulk value with ngspice-compatible AGS formula
-    if (abulk_call_count_ < 5) {  // Print first 5 calls to see convergence
-        spdlog::debug("BSIM4 Abulk [call {}] ngspice AGS formula:", abulk_call_count_);
-        spdlog::debug("  vgs={:.4f}V, vth={:.4f}V, vgsteff={:.4f}V",
-                     bias.vgs, th.vth, vgsteff);
-        spdlog::debug("  T1_body={:.4e}, T2_geom={:.4e}, T5_geom={:.4f}",
-                     T1_body, T2_geom, T5_geom);
-        spdlog::debug("  Abulk0 (1+T1*T2)={:.4f}, dAbulk_dVg={:.4e}",
-                     1.0 + T1_body * T2_geom, dAbulk_dVg);
-        spdlog::debug("  Abulk = {:.4f} + ({:.4e})*{:.4f} = {:.4f}",
-                     1.0 + T1_body * T2_geom, dAbulk_dVg, vgsteff, Abulk);
-        abulk_call_count_++;
-    }
+    th.ueff = compute_mobility(max(vgsteff, 0.0), th.vth, bias.vbs_eff, temp);
+    th.vsat = params_.saturation_velocity(temp);
 
-    // For mobility calculation, use max(vgsteff, 0) to avoid negative gate overdrive
-    // This is physically correct: mobility degradation only occurs in strong inversion
-    const T vgsteff_for_mobility = max(vgsteff, 0.0);
-    th.ueff = compute_mobility(vgsteff_for_mobility, th.vth, bias.vbs_eff, temp);
-    const Real vsat = params_.saturation_velocity(temp);
-    th.vsat = vsat;
-
-    // Vdsat calculation with Abulk
-    // EsatL = (2.0 * VSAT / mobility) * Leff (ngspice b4ld.c line 1827)
-    // CRITICAL: Factor 2.0 is essential for correct vdsat calculation
-    // Mobility normalization critical for accurate vdsat in short-channel devices
-    const T mobility_safe = max(th.ueff, 1e-6);  // Guard: minimum 1e-6 m²/V-s
-    const T Esat = 2.0 * vsat / mobility_safe;
-    const T EsatL = Esat * leff;
+    // EsatL = 2 VSAT / ueff * Leff
+    const T EsatL = 2.0 * th.vsat / max(th.ueff, 1e-6) * leff;
     th.esat_length = EsatL;
 
-    // vdsat branch selection logic
-
-    // Calculate Lambda (channel-length modulation parameter)
-    // NOTE: Using a1/a2-based compute_lambda() as pclm/leff approach failed
-    // Lambda = pclm/leff = 2.89e7 caused T0 < 0, breaking vdsat calculation
-    // Root cause: Circular dependency (vdsat needs Lambda, VADIBL needs vdsat, Lambda needs VADIBL)
+    // Vdsat (b4ld.c): the simple form where neither the series resistance nor
+    // A1 and A2 count, else the root of a quadratic equation
     const T Lambda = bsim::saturation_lambda(params_.a1, params_.a2, vgsteff);
-
-    // Calculate Rds (drain-source resistance)
     const T Rds = compute_rds(vgsteff, bias.sqrt_phis, temp);
-
-    // Calculate Vgst2Vtm with +2.0*Vtm term (Bug fix)
-    const T Vgst2Vtm = vgsteff + 2.0 * Vtm;
-
-    // Get effective channel width
-    const Real Weff = dimensions_.width;
-
-    // Branch selection: ngspice uses Branch 2 when (Rds != 0.0) || (Lambda != 1.0)
-    // Reference: ngspice b4ld.c lines 1620-1679
-    // CRITICAL FIX (Priority 1): Match ngspice condition exactly: Branch 1 only when BOTH Rds=0 AND Lambda=1
-    // Previous code used Branch 1 when Lambda≈1.0 (regardless of Rds), causing 28.15% Vdsat error
-    // The WVCoxRds fix (vsat instead of vgsteff) solved the numerical instability in Branch 2
-    spdlog::debug("=== vdsat Branch Selection ===");
-    spdlog::debug("  prwg   = {:.6e}", params_.prwg);
-    spdlog::debug("  Rds    = {:.6e} Ω", Rds);
-    spdlog::debug("  Lambda = {:.6e}", Lambda);
-    const bool use_simple_formula = (abs(Rds) < 1e-9) && (abs(Lambda - 1.0) < 1e-9);
-    spdlog::debug("  Condition: (Rds < 1e-9) && (|Lambda - 1.0| < 1e-9) = {}", use_simple_formula);
-
-    if (use_simple_formula) {
-        // Branch 1: Simple formula (ngspice b4ld.c lines 1620-1635)
-        // Used when BOTH Rds=0.0 AND Lambda=1.0 (ngspice exact condition)
-        spdlog::debug("  → Using Branch 1 (Simple formula)");
+    const T Vgst2Vtm = vgsteff + 2.0 * bsim4_thermal_voltage(temp);
+    if (abs(Rds) < 1e-9 && abs(Lambda - 1.0) < 1e-9) {
         const T T0 = 1.0 / (Abulk * EsatL + Vgst2Vtm);
         const T T3 = EsatL * Vgst2Vtm;
         th.vdsat = T3 * T0;
-        spdlog::debug("  → vdsat = {:.6e} V (Branch 1)", th.vdsat);
     } else {
-        // Branch 2: Complex formula (ngspice b4ld.c lines 1636-1679)
-        // Used when Rds≠0.0 OR Lambda≠1.0 (includes WVCoxRds with vsat fix)
-        spdlog::debug("  → Using Branch 2 (Complex formula)");
-        const T WVCoxRds = Weff * vsat * (params_.epsrox * eps0 / params_.toxe) * Rds;
+        const T WVCoxRds = dimensions_.width * th.vsat * (params_.epsrox * eps0 / params_.toxe) * Rds;
         th.vdsat = bsim::saturation_voltage(Vgst2Vtm, Abulk, EsatL, WVCoxRds, Lambda);
-        spdlog::debug("  → vdsat = {:.6e} V (Branch 2)", th.vdsat);
     }
-
     th.vdsat = max(th.vdsat, 0.0);
 
-    // Removed vdsat floor approach - causes regressions
-    // The subthreshold correction will be applied at the current stage instead
-
-    // Log Abulk, EsatL, vdsat calculation details (only when converged)
-    if (vgsteff > 0.1 && vdsat_log_count_ < 15) {  // Only log for non-zero vgsteff (increased limit)
-        spdlog::debug("BSIM4 vdsat calculation details (converged, call #{}):", vdsat_log_count_);
-        spdlog::debug("  vgsteff  = {:.6e} V", vgsteff);
-        spdlog::debug("  ueff     = {:.6e} m²/Vs (mobility_safe)", mobility_safe);
-        spdlog::debug("  vsat     = {:.6e} m/s", vsat);
-        spdlog::debug("  Esat     = 2*vsat/ueff = {:.6e} V/m", Esat);
-        spdlog::debug("  leff     = {:.6e} m", leff);
-        spdlog::debug("  EsatL    = Esat*leff = {:.6e} V", EsatL);
-        spdlog::debug("  Abulk    = {:.6e}", Abulk);
-        spdlog::debug("  vgsteff/EsatL = {:.6e}", vgsteff/max(EsatL, 1e-12));
-        spdlog::debug("  Denominator = Abulk + vgsteff/EsatL = {:.6e}", Abulk + vgsteff/EsatL);
-        spdlog::debug("  vdsat    = {:.6e} V", th.vdsat);
-        vdsat_log_count_++;
-    }
-
-    // DEBUG: Print vdsat calculation
-    if (!debug_vdsat_printed_) {
-        spdlog::debug("BSIM4 vdsat calculation:");
-        spdlog::debug("  vgsteff       = {:+.6e} V", vgsteff);
-        spdlog::debug("  ueff (mobility) = {:+.6e} m²/V-s", th.ueff);
-        spdlog::debug("  vsat          = {:+.6e} m/s", vsat);
-        spdlog::debug("  leff          = {:+.6e} m", leff);
-        spdlog::debug("  EsatL         = {:+.6e} V (vsat/mobility*leff)", EsatL);
-        spdlog::debug("  Abulk         = {:+.6e}", Abulk);
-        spdlog::debug("  vdsat         = {:+.6e} V", th.vdsat);
-        debug_vdsat_printed_ = true;
-    }
-
-    // Store temperature for use in compute_cdrain
-
-
-    // ===================================================================
-    // Calculate PvagTerm (used by both VADIBL and Cclm)
-    // Reference: BSIM4.8.3 b4ld.c lines 1860-1875
-    // ===================================================================
-    T PvagTerm = 1.0;
+    // The PVAG term, a factor of VADIBL and of Cclm
     if (EsatL > 1e-10) {
-        PvagTerm = bsim::positive_above_tenth<T>(params_.pvag / EsatL * vgsteff);
-    }
-    // Store PvagTerm in ThresholdState for use in compute_cdrain
-    th.pvag_term = PvagTerm;
-
-    // DEBUG: PvagTerm calculation (first 2 calls)
-    if (pvag_count_ < 2) {
-        spdlog::debug("=== PvagTerm Calculation (call {}) ===", pvag_count_);
-        spdlog::debug("  pvag     = {:.6e}", params_.pvag);
-        spdlog::debug("  EsatL    = {:.6e} V", EsatL);
-        spdlog::debug("  vgsteff  = {:.6e} V", vgsteff);
-        if (EsatL > 1e-10) {
-            const T T8_pvag_dbg = params_.pvag / EsatL;
-            const T T9_pvag_dbg = T8_pvag_dbg * vgsteff;
-            spdlog::debug("  T8_pvag  = {:.6e} (pvag/EsatL)", T8_pvag_dbg);
-            spdlog::debug("  T9_pvag  = {:.6e} (T8×vgsteff)", T9_pvag_dbg);
-        }
-        spdlog::debug("  PvagTerm = {:.6f}", PvagTerm);
-        pvag_count_++;
+        th.pvag_term = bsim::positive_above_tenth<T>(params_.pvag / EsatL * vgsteff);
     }
 
-    // ===================================================================
-    // Calculate and store VADIBL for use in evaluate()
-    // Reference: BSIM4.8.3 b4ld.c lines 1913-1961
-    // ===================================================================
-
-    // T5 is the short-channel factor of DROUT Leff / lt0 (b4temp.c), with the
-    // depletion width Xdep0 at Vbs = 0
+    // VADIBL (b4ld.c). thetaRout takes the short-channel factor of DROUT
+    // Leff / lt0 (b4temp.c), with the depletion width Xdep0 at Vbs = 0. It is
+    // as large as MAX_EXP without DIBL.
     const Real lt0 = params_.factor1 * std::sqrt(params_.Xdep0);
-    const Real T0_t5 = params_.drout * leff / std::max(lt0, 1e-10);
-    const Real T5 = bsim4_short_channel_factor(T0_t5).value;
-
-    // Calculate thetaRout = pdiblc1 * T5 + pdiblc2
-    const Real thetaRout = params_.pdiblc1 * T5 + params_.pdiblc2;
-
-    // DEBUG: thetaRout calculation (first 2 calls)
-    if (theta_count_ < 2) {
-        spdlog::debug("=== thetaRout Calculation (call {}) ===", theta_count_);
-        spdlog::debug("  drout     = {:.6e}", params_.drout);
-        spdlog::debug("  leff      = {:.6e} m", leff);
-        spdlog::debug("  toxe      = {:.6e} m", params_.toxe);
-        spdlog::debug("  epsrox    = {:.6e}", params_.epsrox);
-        spdlog::debug("  Xdep0     = {:.6e} m", params_.Xdep0);
-        spdlog::debug("  lt0       = {:.6e} m", lt0);
-        spdlog::debug("  T0_t5     = {:.6e} (drout×leff/lt0)", T0_t5);
-        spdlog::debug("  T5        = {:.6e}", T5);
-        spdlog::debug("  pdiblc1   = {:.6e}", params_.pdiblc1);
-        spdlog::debug("  pdiblc2   = {:.6e}", params_.pdiblc2);
-        spdlog::debug("  thetaRout = {:.6e}", thetaRout);
-        theta_count_++;
-    }
-
-    // Apply body-effect correction with pdiblcb
-    const T vadibl_factor = 1.0 / bsim::positive_above_tenth<T>(params_.pdiblcb * bias.vbs_eff);
-
-    // Calculate VADIBL (DIBL voltage), as large as MAX_EXP without DIBL
-    T VADIBL = kMaxExp;
+    const Real thetaRout = params_.pdiblc1 * short_channel_factor(params_.drout * leff / std::max(lt0, 1e-10)) +
+                           params_.pdiblc2;
+    th.vadibl = kMaxExp;
     if (thetaRout > kMinExp) {
-        const T T0_va = Vgst2Vtm * Abulk * th.vdsat;
-        const T T1_va = Vgst2Vtm + Abulk * th.vdsat;
-        VADIBL = (Vgst2Vtm - T0_va / T1_va) / thetaRout * vadibl_factor;
-
-        // DEBUG: VADIBL calculation details (first 2 calls)
-        if (vadibl_calc_count_ < 2) {
-            spdlog::debug("=== VADIBL Calculation (call {}) ===", vadibl_calc_count_);
-            spdlog::debug("  vgsteff    = {:.6e} V", vgsteff);
-            spdlog::debug("  Vtm        = {:.6e} V", Vtm);
-            spdlog::debug("  Vgst2Vtm   = {:.6e} V (vgsteff + 2×Vtm)", Vgst2Vtm);
-            spdlog::debug("  Abulk      = {:.6e}", Abulk);
-            spdlog::debug("  vdsat      = {:.6e} V", th.vdsat);
-            spdlog::debug("  T0_va      = {:.6e} (Vgst2Vtm × Abulk × vdsat)", T0_va);
-            spdlog::debug("  T1_va      = {:.6e} (Vgst2Vtm + Abulk × vdsat)", T1_va);
-            spdlog::debug("  Numerator  = {:.6e} (Vgst2Vtm - T0_va/T1_va)", Vgst2Vtm - T0_va / T1_va);
-            spdlog::debug("  thetaRout  = {:.6e} (pdiblc1={:.4f}, pdiblc2={:.4f})", thetaRout, params_.pdiblc1, params_.pdiblc2);
-            spdlog::debug("  vadibl_factor = {:.6f}", vadibl_factor);
-            spdlog::debug("  VADIBL(raw)= {:.6e} V", VADIBL);
-            vadibl_calc_count_++;
-        }
+        const T body_factor = 1.0 / bsim::positive_above_tenth<T>(params_.pdiblcb * bias.vbs_eff);
+        const T T0 = Vgst2Vtm * Abulk * th.vdsat;
+        const T T1 = Vgst2Vtm + Abulk * th.vdsat;
+        th.vadibl = (Vgst2Vtm - T0 / T1) / thetaRout * body_factor;
     }
-
-    // Apply PvagTerm multiplication (ngspice b4ld.c line 1955)
-    // CRITICAL FIX: This multiplication was missing, causing 28.53% error
-    VADIBL *= PvagTerm;
-
-    // Store VADIBL in ThresholdState
-    th.vadibl = VADIBL;
-
-    // ===================================================================
-    // Calculate and store VADITS and the pocket factor
-    // Reference: BSIM4.8.3 b4ld.c lines 1765-1990
-    // ===================================================================
+    th.vadibl *= th.pvag_term;
 
     // BSIM4 5.39 and 5.48. Both output-resistance mechanisms use the
     // pocket factor at the effective gate overdrive and operating temperature.
@@ -1359,8 +954,6 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
         const T drain_factor = exp(drain_exponent < 34.0 ? drain_exponent : 34.0);
         th.vadits = th.pocket_factor * (1.0 + (1.0 + params_.pditsl * leff) * drain_factor) / params_.pdits;
     }
-
-    return th;
 }
 
 template <typename T>
@@ -1390,124 +983,43 @@ Real BSIM4Core::overdrive_at_threshold(Real temperature) const {
     return th.vgsteff;
 }
 
-// Vgsteff Smoothing Function
+// Vgsteff, the gate overdrive smoothed over the subthreshold region (BSIM4
+// manual, eq. 3.7; BSIM4 4.8.3 b4ld.c): the quotient of a softplus of
+// mstar Vgst / (n Vtm) and mstar + n Coxe / Cdep0 exp((Voff' - (1 - mstar) Vgst) / (n Vtm)),
+// each with its exponent limited to +-EXP_THRESHOLD
 template <typename T>
 void BSIM4Core::compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const {
-    // Physical constants (local definitions to avoid dependency on external headers)
-    const Real pi = 3.14159265358979323846;  // Pi
-
     const Real Vtm = bsim4_thermal_voltage(th.temperature);
-    const T n = th.n;
-
-    // Raw Vgst (can be negative in subthreshold region)
-    const T Vgst = bias.vgs_eff - th.vth;
-
-    // Derived parameters
-    // mstar: Vgsteff smoothing factor (default: 0.5 when minv=0.0)
-    const Real mstar = 0.5 + std::atan(params_.minv) / pi;
-
-    // voffcbn: Offset voltage for smoothing
+    const T& n = th.n;
+    const T Vgst = bias.vgs_eff - th.vth;  // negative below the threshold
+    const Real mstar = 0.5 + std::atan(params_.minv) / std::numbers::pi;
     const Real voffcbn = params_.current_overdrive_offset(th.temperature, dimensions_.length);
+    const Real cdep0 = std::sqrt(kBsim4Charge * kBsim4EpsSi * params_.ndep * 1.0e6 / (2.0 * params_.phi));
+    const Real coxe = guard_positive(params_.epsrox, 3.9) * eps0 / guard_positive(params_.toxe, 5e-10);
+    const Real ratio = coxe / std::max(cdep0, 1e-12);
+    const T nVtm = max(n * Vtm, 1e-12);
 
-    // cdep0: Depletion capacitance [F/m²]
-    // Formula: cdep0 = sqrt(q * ε_sub * N_dep / (2 * φ))
-    const Real epssub = kBsim4EpsSi;
-    const Real cdep0 = std::sqrt(kBsim4Charge * epssub * params_.ndep * 1.0e6 / (2.0 * params_.phi));
-
-    // coxe: Oxide capacitance [F/m²]
-    const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
-    const Real coxe = epsilon_ox / guard_positive(params_.toxe, 5e-10);
-
-    // T0 = n * Vtm
-    const T T0 = n * Vtm;
-
-    // T1 = mstar * Vgst
     const T T1 = mstar * Vgst;
-
-    // T2 = T1 / T0 = (mstar * Vgst) / (n * Vtm)
-    const T T2 = T1 / max(T0, 1e-12);
-
-    // T10 by region
+    const T T2 = T1 / nVtm;
     T T10;
-
-    constexpr Real EXP_THRESHOLD = 34.0;  // exp(34) ≈ 5.8e14 (ngspice default)
-    constexpr Real MIN_EXP = 1.713908431e-15;  // exp(-34)
-
-    if (T2 > EXP_THRESHOLD) {
-        // Strong inversion region: Vgsteff ≈ mstar * Vgst
+    if (T2 > kExpThreshold) {
         T10 = T1;
-
-    } else if (T2 < -EXP_THRESHOLD) {
-        // Deep cutoff region: Vgsteff approaches small positive constant
-        T10 = n * (Vtm * std::log1p(MIN_EXP));
-
+    } else if (T2 < -kExpThreshold) {
+        T10 = n * (Vtm * std::log1p(kMinExp));
     } else {
-        // Subthreshold/weak inversion region: EXPONENTIAL SMOOTHING
-        // This is the KEY region that fixes VDS scaling!
-        T10 = n * (Vtm * log1p(exp(T2)));  // = n * Vtm * log(1 + exp((mstar*Vgst)/(n*Vtm)))
+        T10 = n * (Vtm * log1p(exp(T2)));
     }
 
-    // Calculate T9 (quantum correction factor)
-    // Reference: ngspice b4ld.c lines 1265-1291
-    const T T1_offset = voffcbn - (1.0 - mstar) * Vgst;
-    const T T2_offset = T1_offset / max(T0, 1e-12);
-
+    const T offset = (voffcbn - (1.0 - mstar) * Vgst) / nVtm;
     T T9;
-
-    if (T2_offset < -EXP_THRESHOLD) {
-        // Deep cutoff
-        const Real T3 = coxe * MIN_EXP / std::max(cdep0, 1e-12);
-        T9 = mstar + T3 * n;
-
-    } else if (T2_offset > EXP_THRESHOLD) {
-        // Strong inversion
-        const Real T3 = coxe * std::exp(EXP_THRESHOLD) / std::max(cdep0, 1e-12);
-        T9 = mstar + T3 * n;
-
+    if (offset < -kExpThreshold) {
+        T9 = mstar + ratio * kMinExp * n;
+    } else if (offset > kExpThreshold) {
+        T9 = mstar + ratio * std::exp(kExpThreshold) * n;
     } else {
-        // Normal range: quantum correction
-        const T ExpVgst_offset = exp(T2_offset);
-        const Real T3 = coxe / std::max(cdep0, 1e-12);
-        const T T4 = T3 * ExpVgst_offset;
-
-        T9 = mstar + n * T4;
-
-        // DEBUG: T9 calculation
-        if (t9_debug_count_ < 2) {
-            spdlog::debug("==== T9 (quantum) Debug (call {}) ====", t9_debug_count_);
-            spdlog::debug("  T1_offset = {:.6e} (voffcbn - (1-mstar)*Vgst)", T1_offset);
-            spdlog::debug("  T2_offset = {:.6e} (T1_offset / n*Vtm)", T2_offset);
-            spdlog::debug("  ExpVgst_offset = {:.6e} (exp(T2_offset))", ExpVgst_offset);
-            spdlog::debug("  T3 = {:.6e} (coxe/cdep0, coxe={:.6e}, cdep0={:.6e})", T3, coxe, cdep0);
-            spdlog::debug("  mstar-1 = {:.6e}", mstar - 1.0);
-            spdlog::debug("  Vtm = {:.6e}", Vtm);
-            t9_debug_count_++;
-        }
+        T9 = mstar + n * (ratio * exp(offset));
     }
-
-    // Vgsteff = T10 / T9 (BSIM4 manual, eq. 3.7; BSIM4 4.8.3 b4ld.c)
-    const T Vgsteff = T10 / max(T9, 1e-12);
-
-    spdlog::debug("==== Vgsteff Smoothing Function ====");
-    spdlog::debug("  Inputs:");
-    spdlog::debug("    Vgst (raw)     = {:.6e} V (can be negative)", Vgst);
-    spdlog::debug("    n              = {:.6e}", n);
-    spdlog::debug("    Vtm            = {:.6e} V", Vtm);
-    spdlog::debug("    mstar          = {:.6e} (from minv={:.6e})", mstar, params_.minv);
-    spdlog::debug("    voffcbn        = {:.6e} V", voffcbn);
-    spdlog::debug("    cdep0          = {:.6e} F/m²", cdep0);
-    spdlog::debug("    coxe           = {:.6e} F/m²", coxe);
-    spdlog::debug("  Intermediate:");
-    spdlog::debug("    T2 = (mstar*Vgst)/(n*Vtm) = {:.6e}", T2);
-    spdlog::debug("    Region: {}", (T2 > EXP_THRESHOLD) ? "Strong inversion" :
-                                    (T2 < -EXP_THRESHOLD) ? "Deep cutoff" :
-                                    "Subthreshold/weak inversion");
-    spdlog::debug("    T10            = {:.6e}", T10);
-    spdlog::debug("    T9             = {:.6e}", T9);
-    spdlog::debug("  Output:");
-    spdlog::debug("    Vgsteff        = {:.6e} V (always positive!)", Vgsteff);
-
-    th.vgsteff = Vgsteff;
+    th.vgsteff = T10 / max(T9, 1e-12);
 }
 
 //--------------------------------------------------------------------------------------
@@ -1607,14 +1119,6 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     const T fgche1 = vgsteff * (1.0 - 0.5 * th.abulk * vdseff / max(Vgst2Vtm, 1e-9));
     const T gche = beta * fgche1 / max(fgche2, 1e-9);
 
-    spdlog::trace("BSIM4 gche calculation:");
-    spdlog::trace("  vgsteff  = {:.6e} V", vgsteff);
-    spdlog::trace("  vdsat    = {:.6e} V", th.vdsat);
-    spdlog::trace("  vdseff   = {:.6e} V", vdseff);
-    spdlog::trace("  fgche1   = {:.6e}", fgche1);
-    spdlog::trace("  fgche2   = {:.6e} (1 + vdseff/EsatL)", fgche2);
-    spdlog::trace("  gche     = {:.6e} A/V (beta * fgche1 / fgche2)", gche);
-    spdlog::trace("  EsatL    = {:.6e} V", th.esat_length);
 
     // The internal series resistance (RDSMOD = 0)
     const T Rds = compute_rds(vgsteff, bias.sqrt_phis, temp);

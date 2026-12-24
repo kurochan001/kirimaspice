@@ -18,10 +18,13 @@ namespace kirimaspice::devices {
 /// turns an N device on, and so it does a P device.
 struct BSIM3Voltages {
     Real vgs = 0.0, vds = 0.0, vbs = 0.0;
+    bool operator==(const BSIM3Voltages&) const = default;
 };
 
 /// A current or charge with its derivatives in VGS, VDS and VBS
 using BSIM3Value = core::Dual<3>;
+/// The charges of the terminals, in the order of BSIM3Terminal [C]
+using BSIM3Charges = std::array<BSIM3Value, 4>;
 
 /// The terminals, in the order of the charges
 enum BSIM3Terminal { kBsim3Gate, kBsim3Drain, kBsim3Source, kBsim3Bulk };
@@ -52,9 +55,9 @@ public:
 
     /// Charges of gate, drain, source and bulk [C]: channel, overlaps and
     /// junctions
-    std::array<BSIM3Value, 4> charges(const BSIM3Voltages& v) const;
+    BSIM3Charges charges(const BSIM3Voltages& v) const;
     /// Those of the channel and the overlaps alone
-    std::array<BSIM3Value, 4> gate_charges(const BSIM3Voltages& v) const;
+    BSIM3Charges gate_charges(const BSIM3Voltages& v) const;
 
     BSIM3NoiseOperatingPoint noise(const BSIM3Voltages& v) const;
 
@@ -70,18 +73,20 @@ public:
     const BSIM3Params& params() const { return p_; }
 
 private:
-    /// The channel at one bias with VDS >= 0
+    /// The channel at one bias with VDS >= 0. threshold() gives the first two
+    /// lines, which the charges take, and channel() all.
     template <typename T>
     struct Channel {
-        T vgs_eff, vbseff, sqrt_phis, phis;
-        T n, vth, vgsteff, ueff, weff, abulk0, abulk, rds;
+        T vgs_eff, vbseff, sqrt_phis, phis, n, vth;
+        T abulk0, abulk_unlimited, abulk_slope, abulk_body_bias;
+        T vgsteff, ueff, weff, abulk, rds;
         T esat_length, vdsat, vdseff, ids, substrate;
     };
 
     template <typename T>
     T bounded_body_bias(const T& vbs) const;
     template <typename T>
-    void threshold(Channel<T>& c, const T& vds, const T& vbs) const;
+    Channel<T> threshold(const T& vgs, const T& vds, const T& vbs) const;
     template <typename T>
     Channel<T> channel(const T& vgs, const T& vds, const T& vbs) const;
     template <typename T>

@@ -52,7 +52,7 @@ private:
         p.nf = 2;
         p.m = 3;
         p.type = sign;
-        p.compute_derived_params(p.tnom);
+        p.compute_derived_params();
         return p;
     }
 

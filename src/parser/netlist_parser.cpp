@@ -6147,7 +6147,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             return devices::set_bsim4_instance_parameter(bsim4_params, key, value);
         });
 
-        bsim4_params.compute_derived_params(bsim4_params.tnom);
+        bsim4_params.compute_derived_params();
 
         // BSIM4: use bulk node determined earlier (4-terminal or 3-terminal)
         if (mosfet_type == "BSIM4_N") {

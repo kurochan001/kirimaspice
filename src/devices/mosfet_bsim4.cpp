@@ -95,7 +95,7 @@ MOSFET_BSIM4<P>::MOSFET_BSIM4(DeviceId id, const std::string& name,
     // its caller computed them (subcircuit expansion did not). TYPE is the
     // polarity, as in the core.
     params_.type = (P == Polarity::P) ? -1.0 : 1.0;
-    params_.compute_derived_params(params_.tnom);
+    params_.compute_derived_params();
     drain_diode_ = params_.junction_diode(false, temperature_);
     source_diode_ = params_.junction_diode(true, temperature_);
 
@@ -140,13 +140,30 @@ void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
     source_diode_ = junction(true);
     drain_diode_ = drain;
     temperature_ = temp_kelvin;
+    last_point_.reset();
+    last_charges_.reset();
 
-    // Recompute instance-specific theta0vb0 at new temperature
-    const Real leff = params_.get_leff();
-    if (params_.Xdep0 > 0.0 && params_.factor1 > 0.0 && leff > 0.0) {
-        theta0vb0_ = theta0vb0_of(params_);
-    }
     spdlog::debug("{} {}: temperature set to {:.2f} K", polarity_name(), name(), temp_kelvin);
+}
+
+template<Polarity P>
+const BSIM4OperatingPoint& MOSFET_BSIM4<P>::operating_point(const BSIM4Terminals& v) const {
+    return last_point_.at(v, [&] { return core_.evaluate(v[0], v[1], v[2], v[3], temperature_, theta0vb0_); });
+}
+
+template<Polarity P>
+auto MOSFET_BSIM4<P>::charges(const BSIM4Terminals& v, Real overlap_gate) const -> const Charges& {
+    return last_charges_.at({v[0], v[1], v[2], v[3], overlap_gate}, [&] {
+        Charges at_bias;
+        // Only the Meyer capacitances take the threshold voltage
+        const bool terminal_charges = params_.uses_terminal_charges();
+        const Real vth = terminal_charges ? 0.0 : operating_point(v).vth;
+        at_bias.branches = core_.compute_capacitances(overlap_gate, v[1], v[2], v[3], vth, temperature_);
+        if (terminal_charges) {
+            at_bias.terminal = core_.intrinsic_charges(v, temperature_, theta0vb0_, &at_bias.slopes);
+        }
+        return at_bias;
+    });
 }
 
 //==============================================================================
@@ -154,25 +171,37 @@ void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
 //==============================================================================
 
 template<Polarity P>
-void MOSFET_BSIM4<P>::stamp_gmin(MNASystem& mna, const DenseVector&) const {
+void MOSFET_BSIM4<P>::add_gmin(System& system) const {
     const Real g = junction_gmin_ * params_.m * params_.mult_i;
-    device_utils::stamp_conductance_ds(mna.G, node_index(bulk_), node_index(drain_), g);
-    device_utils::stamp_conductance_ds(mna.G, node_index(bulk_), node_index(source_), g);
+    device_utils::stamp_conductance_ds(system.G, kBulk, kDrain, g);
+    device_utils::stamp_conductance_ds(system.G, kBulk, kSource, g);
+}
+
+template<Polarity P>
+void MOSFET_BSIM4<P>::stamp_gmin(MNASystem& mna, const DenseVector&) const {
+    System system;
+    add_gmin(system);
+    system.stamp(mna, terminal_nodes());
 }
 
 template<Polarity P>
 void MOSFET_BSIM4<P>::stamp_dc_linear(MNASystem& mna, const DenseVector& node_voltages) const {
-    stamp_gmin(mna, node_voltages);
-    stamp_dc_nonlinear(mna, node_voltages);
+    System system;
+    add_gmin(system);
+    add_currents(system, node_voltages);
+    system.stamp(mna, terminal_nodes());
 }
 
 template<Polarity P>
 void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltages) const {
+    System system;
+    add_currents(system, node_voltages);
+    system.stamp(mna, terminal_nodes());
+}
 
-    const Real vd = (drain_ != NODE_GND) ? node_voltages[drain_ - 1] : 0.0;
-    const Real vg = (gate_ != NODE_GND) ? node_voltages[gate_ - 1] : 0.0;
-    const Real vs = (source_ != NODE_GND) ? node_voltages[source_ - 1] : 0.0;
-    const Real vb = (bulk_ != NODE_GND) ? node_voltages[bulk_ - 1] : 0.0;
+template<Polarity P>
+void MOSFET_BSIM4<P>::add_currents(System& system, const DenseVector& node_voltages) const {
+    const auto [vg, vd, vs, vb] = terminal_voltages(node_voltages);
 
     // The channel is evaluated and linearized at voltages whose steps from
     // the last evaluation are limited; they equal the iterate at convergence
@@ -189,75 +218,55 @@ void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
         vgs = Traits::voltage_sign * at.vgs;
         vds = Traits::voltage_sign * at.vds;
     }
-    const BSIM4OperatingPoint op = limited_in_last_stamp_
-        ? core_.evaluate(vs + vgs, vs + vds, vs, vb, temperature_, theta0vb0_)
-        : core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
+    const BSIM4OperatingPoint& op = operating_point(
+        limited_in_last_stamp_ ? BSIM4Terminals{vs + vgs, vs + vds, vs, vb} : BSIM4Terminals{vg, vd, vs, vb});
     last_evaluation_ = std::isfinite(op.vth)
         ? std::optional(core::FetEvaluation{at, Traits::voltage_sign * op.vth}) : std::nullopt;
 
-    // DEBUG: Log BSIM4 operating point values
-    if (log_count_ < 20) {
-        spdlog::debug("{} eval [call {}]:", polarity_name(), log_count_);
-        spdlog::debug("  Evaluated at: vgs={:.6f}, vds={:.6f}, vbs={:.6f}", vgs, vds, vbs);
-        spdlog::debug("  Node voltages: vd={:.6f}, vg={:.6f}, vs={:.6f}, vb={:.6f}", vd, vg, vs, vb);
-        spdlog::debug("  DC current: ids={:.6e} A", op.ids);
-        spdlog::debug("  Transconductances: gm={:.6e} S, gds={:.6e} S, gmb={:.6e} S", op.gm, op.gds, op.gmb);
-        log_count_++;
-    }
-
-    const int nd_idx = node_index(drain_);
-    const int ng_idx = node_index(gate_);
-    const int ns_idx = node_index(source_);
-    const int nb_idx = node_index(bulk_);
-
     if (gate_electrode_) {
-        const Real ve = core::safe_get_node_voltage(node_voltages, *gate_electrode_);
-        const int electrode = node_index(*gate_electrode_);
-        const auto slopes = input_current_slopes(op, ve - vg);
-        const std::array indices{ng_idx, nd_idx, ns_idx, nb_idx, electrode};
-        for (size_t i = 0; i < indices.size(); ++i) {
-            add_entry_if_valid(mna, electrode, indices[i], slopes[i]);
-            add_entry_if_valid(mna, ng_idx, indices[i], -slopes[i]);
+        const Real drop = core::safe_get_node_voltage(node_voltages, *gate_electrode_) - vg;
+        const auto slopes = input_current_slopes(op, drop);
+        for (std::size_t j = 0; j < slopes.size(); ++j) {
+            system.G.add_entry(kElectrode, j, slopes[j]);
+            system.G.add_entry(kGate, j, -slopes[j]);
         }
         const auto [dg, dd, db] = op.d_input_conductance;
-        const Real correction = (ve - vg) * (dg * vgs + dd * vds + db * vbs);
-        if (electrode >= 0) mna.b[electrode] += correction;
-        if (ng_idx >= 0) mna.b[ng_idx] -= correction;
+        const Real correction = drop * (dg * vgs + dd * vds + db * vbs);
+        system.b[kElectrode] += correction;
+        system.b[kGate] -= correction;
     }
 
     const Real scale = params_.m * params_.mult_i;
-    auto stamp_diode = [&](const BSIM4JunctionDiode& diode, int diffusion, Real forward) {
-        if (!diode.active() || nb_idx == diffusion) return;
+    auto stamp_diode = [&](const BSIM4JunctionDiode& diode, Terminal diffusion, Real forward) {
+        if (!diode.active()) return;
         const auto [current, slope] = diode.evaluate(forward);
-        device_utils::stamp_conductance_ds(mna.G, nb_idx, diffusion, scale * slope);
+        device_utils::stamp_conductance_ds(system.G, kBulk, diffusion, scale * slope);
         const Real offset = Traits::current_sign * scale * (current - slope * forward);
-        if (nb_idx >= 0) mna.b[nb_idx] -= offset;
-        if (diffusion >= 0) mna.b[diffusion] += offset;
+        system.b[kBulk] -= offset;
+        system.b[diffusion] += offset;
     };
-    stamp_diode(drain_diode_, nd_idx, Traits::voltage_sign * (vb - vd));
-    stamp_diode(source_diode_, ns_idx, Traits::voltage_sign * (vb - vs));
+    stamp_diode(drain_diode_, kDrain, Traits::voltage_sign * (vb - vd));
+    stamp_diode(source_diode_, kSource, Traits::voltage_sign * (vb - vs));
 
-    // A current from one node to another as a function of Vgs, Vds and Vbs:
-    // Newton's linearization at the voltages the model was evaluated at
-    auto stamp_current = [&](int from, int to, Real current, Real gm, Real gds, Real gmb) {
+    // A current from one terminal to another as a function of Vgs, Vds and
+    // Vbs: Newton's linearization at the voltages the model was evaluated at
+    auto stamp_current = [&](Terminal from, Terminal to, Real current, Real gm, Real gds, Real gmb) {
         for (Real* x : {&current, &gm, &gds, &gmb}) {
             if (!std::isfinite(*x)) *x = 0.0;
         }
-        for (const auto& [column, slope] : {std::pair{ng_idx, gm}, {nd_idx, gds},
-                                            {ns_idx, -(gm + gds + gmb)}, {nb_idx, gmb}}) {
-            add_entry_if_valid(mna, from, column, slope);
-            add_entry_if_valid(mna, to, column, -slope);
+        const BSIM4Terminals slopes{gm, gds, -(gm + gds + gmb), gmb};
+        for (std::size_t j = 0; j < slopes.size(); ++j) {
+            system.G.add_entry(from, j, slopes[j]);
+            system.G.add_entry(to, j, -slopes[j]);
         }
         const Real norton = current - gm * vgs - gds * vds - gmb * vbs;
-        if (from >= 0) mna.b[from] -= norton;
-        if (to >= 0) mna.b[to] += norton;
+        system.b[from] -= norton;
+        system.b[to] += norton;
     };
-    stamp_current(nd_idx, ns_idx, op.ids, op.gm, op.gds, op.gmb);
-    for (const auto& [from, to, leakage] : {std::tuple{nd_idx, nb_idx, op.gidl},
-                                            {ns_idx, nb_idx, op.gisl},
-                                            {ng_idx, ns_idx, op.gate_source},
-                                            {ng_idx, nd_idx, op.gate_drain},
-                                            {ng_idx, nb_idx, op.gate_bulk}}) {
+    stamp_current(kDrain, kSource, op.ids, op.gm, op.gds, op.gmb);
+    for (const auto& [from, to, leakage] : {std::tuple{kDrain, kBulk, op.gidl}, {kSource, kBulk, op.gisl},
+                                            {kGate, kSource, op.gate_source}, {kGate, kDrain, op.gate_drain},
+                                            {kGate, kBulk, op.gate_bulk}}) {
         if (leakage.current != 0.0 || leakage.gm != 0.0) {
             stamp_current(from, to, leakage.current, leakage.gm, leakage.gds, leakage.gmb);
         }
@@ -274,36 +283,25 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
                                        Real timestep, IntegrationMethod method,
                                        const BDFCoefficients* bdf_coef,
                                        const TR_BDF2_Coefficients* tr_bdf2_coef) const {
-    // Step 1: Stamp DC nonlinear model (drain current)
-    stamp_gmin(mna, node_voltages);
-    stamp_dc_nonlinear(mna, node_voltages);
+    System system;
+    add_gmin(system);
+    add_currents(system, node_voltages);
 
-    // Step 2: Stamp nonlinear capacitances using companion model
-
-    Real vg = (gate_ != NODE_GND) ? node_voltages[gate_ - 1] : 0.0;
-    Real vd = (drain_ != NODE_GND) ? node_voltages[drain_ - 1] : 0.0;
-    Real vs = (source_ != NODE_GND) ? node_voltages[source_ - 1] : 0.0;
-    Real vb = (bulk_ != NODE_GND) ? node_voltages[bulk_ - 1] : 0.0;
-
-    // BSIM4 core capacitances at this bias
-    const BSIM4OperatingPoint op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
+    const auto v = terminal_voltages(node_voltages);
+    const auto [vg, vd, vs, vb] = v;
     const Real v_overlap = core::safe_get_node_voltage(node_voltages, overlap_gate_node());
-    const BSIM4Capacitances caps = core_.compute_capacitances(v_overlap, vd, vs, vb, op.vth, temperature_);
-    const int nd_idx = (drain_ == NODE_GND) ? -1 : static_cast<int>(drain_ - 1);
-    const int ng_idx = (gate_ == NODE_GND) ? -1 : static_cast<int>(gate_ - 1);
-    const int ns_idx = (source_ == NODE_GND) ? -1 : static_cast<int>(source_ - 1);
-    const int nb_idx = (bulk_ == NODE_GND) ? -1 : static_cast<int>(bulk_ - 1);
+    const Charges& at_bias = charges(v, v_overlap);
 
     // The companion of each capacitance (device_utils::capacitor_companion),
-    // the current g v + i_eq from the first node to the second
+    // the current g v + i_eq from the first terminal to the second
     cap_dt_ = timestep;
     cap_method_ = method;
     cap_bdf_ = bdf_coef ? std::optional<BDFCoefficients>(*bdf_coef) : std::nullopt;
     cap_tr_bdf2_ = tr_bdf2_coef ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2_coef) : std::nullopt;
-    const auto branches = capacitive_branches(caps, v_overlap, vd, vs, vb);
-    const int overlap = node_index(overlap_gate_node());
-    const int positive[] = {overlap, overlap, overlap, nb_idx, nb_idx};
-    const int negative[] = {ns_idx, nd_idx, nb_idx, nd_idx, ns_idx};
+    const auto branches = capacitive_branches(at_bias.branches, v_overlap, vd, vs, vb);
+    const Terminal overlap = overlap_gate_node() == gate_ ? kGate : kElectrode;
+    const Terminal positive[] = {overlap, overlap, overlap, kBulk, kBulk};
+    const Terminal negative[] = {kSource, kDrain, kBulk, kDrain, kSource};
     const auto& h = history_;
     for (std::size_t k = 0; k < branches.size(); ++k) {
         const auto& branch = branches[k];
@@ -314,30 +312,27 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
             cc.i_eq += cc.g * (*branch.nonlinear_charge - branch.capacitance * branch.voltage);
             cc.g *= branch.capacitance;
         }
-        device_utils::stamp_capacitor_companion(mna, positive[k], negative[k], cc.g, cc.i_eq, 1.0);
+        device_utils::stamp_capacitor_companion(system, positive[k], negative[k], cc.g, cc.i_eq, 1.0);
     }
 
     if (params_.uses_terminal_charges()) {
-        const int node[] = {ng_idx, nd_idx, ns_idx, nb_idx};
-        const BSIM4Terminals v{vg, vd, vs, vb};
-        BSIM4ChargeJacobian dq;
-        const auto q = core_.intrinsic_charges(v, temperature_, theta0vb0_, &dq);
-        for (int i = 0; i < 4; ++i) {
-            if (node[i] < 0) continue;
+        const auto& q = at_bias.terminal;
+        const auto& dq = at_bias.slopes;
+        for (std::size_t i = 0; i < q.size(); ++i) {
             // Apply the integration rule to Qi itself. Its Newton slope is
             // the present-time coefficient times the full row dQi/dV.
             const auto cc = h.intrinsic_q[i].companion(method, 1.0, timestep, h.intrinsic_i[i],
                                                       bdf_coef, tr_bdf2_coef);
             Real current = cc.g * q[i] + cc.i_eq;
-            for (int j = 0; j < 4; ++j) {
-                if (node[j] < 0) continue;
+            for (std::size_t j = 0; j < v.size(); ++j) {
                 const Real g = cc.g * dq[i][j];
-                mna.G.add_entry(node[i], node[j], g);
+                system.G.add_entry(i, j, g);
                 current -= g * v[j];
             }
-            mna.b[node[i]] -= current;
+            system.b[i] -= current;
         }
     }
+    system.stamp(mna, terminal_nodes());
 }
 
 //==============================================================================
@@ -362,7 +357,7 @@ NodeId MOSFET_BSIM4<P>::overlap_gate_node() const {
 }
 
 template<Polarity P>
-std::array<NodeId, 5> MOSFET_BSIM4<P>::admittance_nodes() const {
+std::array<NodeId, 5> MOSFET_BSIM4<P>::terminal_nodes() const {
     return {gate_, drain_, source_, bulk_, gate_electrode_.value_or(NODE_GND)};
 }
 
@@ -382,7 +377,7 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
         }
     }
 
-    enum { gate, drain, source, bulk, electrode };
+    constexpr auto gate = kGate, drain = kDrain, source = kSource, bulk = kBulk, electrode = kElectrode;
     auto branch = [&](int p, int n, Complex admittance) {
         y[p][p] += admittance;
         y[n][n] += admittance;
@@ -426,7 +421,7 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
 template<Polarity P>
 void MOSFET_BSIM4<P>::stamp_ac(ComplexMNASystem& mna, Real omega, const DenseVector& dc_solution) const {
     const auto y = terminal_admittance(omega, dc_solution);
-    const auto nodes = admittance_nodes();
+    const auto nodes = terminal_nodes();
     for (size_t i = 0; i < nodes.size(); ++i) {
         if (nodes[i] == NODE_GND) continue;
         for (size_t j = 0; j < nodes.size(); ++j) {
@@ -446,10 +441,9 @@ void MOSFET_BSIM4<P>::accept_solution(const DenseVector& node_voltages) {
     Real vs = (source_ != NODE_GND) ? node_voltages[source_] : 0.0;
     Real vb = (bulk_ != NODE_GND) ? node_voltages[bulk_] : 0.0;
 
-    const auto op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
     const Real v_overlap = core::accepted_node_voltage(node_voltages, overlap_gate_node());
-    const auto caps = core_.compute_capacitances(v_overlap, vd, vs, vb, op.vth, temperature_);
-    const auto branches = capacitive_branches(caps, v_overlap, vd, vs, vb);
+    const Charges& at_bias = charges({vg, vd, vs, vb}, v_overlap);
+    const auto branches = capacitive_branches(at_bias.branches, v_overlap, vd, vs, vb);
     auto& h = history_;
     const auto* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
     const auto* bdf = cap_bdf_ ? &*cap_bdf_ : nullptr;
@@ -468,7 +462,7 @@ void MOSFET_BSIM4<P>::accept_solution(const DenseVector& node_voltages) {
     }
 
     if (params_.uses_terminal_charges()) {
-        const auto q = core_.intrinsic_charges({vg, vd, vs, vb}, temperature_, theta0vb0_);
+        const auto& q = at_bias.terminal;
         for (std::size_t i = 0; i < q.size(); ++i) accept(h.intrinsic_q[i], h.intrinsic_i[i], q[i], 1.0);
     }
 
@@ -500,12 +494,12 @@ void MOSFET_BSIM4<P>::append_charges(const DenseVector& node_voltages, std::vect
     const Real vb = core::accepted_node_voltage(node_voltages, bulk_);
     const Real v_overlap = core::accepted_node_voltage(node_voltages, overlap_gate_node());
 
-    const BSIM4OperatingPoint op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
-    const BSIM4Capacitances caps = core_.compute_capacitances(v_overlap, vd, vs, vb, op.vth, temperature_);
-    for (const auto& branch : capacitive_branches(caps, v_overlap, vd, vs, vb)) charges.push_back(branch.charge());
+    const Charges& at_bias = this->charges({vg, vd, vs, vb}, v_overlap);
+    for (const auto& branch : capacitive_branches(at_bias.branches, v_overlap, vd, vs, vb)) {
+        charges.push_back(branch.charge());
+    }
     if (params_.uses_terminal_charges()) {
-        const auto q = core_.intrinsic_charges({vg, vd, vs, vb}, temperature_, theta0vb0_);
-        charges.insert(charges.end(), q.begin(), q.end());
+        charges.insert(charges.end(), at_bias.terminal.begin(), at_bias.terminal.end());
     }
 }
 
@@ -586,7 +580,7 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
         // A voltage in series with an intrinsic terminal drives all four
         // terminal currents through its column of the device admittance.
         const auto y = terminal_admittance(2.0 * std::numbers::pi * frequency, dc_solution);
-        const auto nodes = admittance_nodes();
+        const auto nodes = terminal_nodes();
         const size_t channel_source = Traits::voltage_sign * (vd - vs) < 0.0 ? 1 : 2;
         constexpr Real boltzmann = 1.380649e-23;  // J/K
         const Real density = 4.0 * boltzmann * temperature_ * op.source_noise_resistance;

@@ -7,6 +7,7 @@
 
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/core/last_result.hpp"
 #include "kirimaspice/devices/bsim3_core.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
@@ -126,6 +127,18 @@ private:
         return core_.evaluate({vgs, vds, vbs}).ids.slope[voltage];
     }
     device_utils::TerminalAdmittance<kTerminals> terminal_admittance(Real omega, const DenseVector& solution) const;
+
+    using System = device_utils::TerminalSystem<kTerminals>;
+    void add_gmin(System& system) const;
+    /// The currents of the channel, of the substrate and of the junctions
+    void add_currents(System& system, const DenseVector& node_voltages) const;
+
+    // Those of the last voltages are kept: only for the stamps and the
+    // acceptance of a solution, where one thread at a time has the device
+    const BSIM3Charges& charges(const BSIM3Voltages& v) const;
+    void forget_last_results();
+    mutable core::LastResult<BSIM3Voltages, BSIM3OperatingPoint> last_point_;
+    mutable core::LastResult<BSIM3Voltages, BSIM3Charges> last_charges_;
 
     std::vector<NodeId> nodes_;  ///< drain, gate, source, bulk
     BSIM3Params card_;

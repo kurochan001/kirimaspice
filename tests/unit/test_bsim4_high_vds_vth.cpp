@@ -28,7 +28,7 @@ protected:
         params_.ute = -1.5;
         params_.tnom = 300.15;
         
-        params_.compute_derived_params(params_.tnom);
+        params_.compute_derived_params();
     }
     
     /// Compares with ngspice-47 (run 2026-12-24) at VGS = 2 V, VBS = 0

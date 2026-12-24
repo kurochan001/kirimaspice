@@ -12,8 +12,6 @@
 namespace kirimaspice::devices {
 namespace {
 
-int row_of(NodeId node) { return node == NODE_GND ? -1 : static_cast<int>(node) - 1; }
-
 const BSIM3Params& checked(const BSIM3Params& params, const std::string& name) {
     if (const char* error = params.error()) throw std::invalid_argument("MOSFET " + name + " (BSIM3): " + error);
     return params;
@@ -72,13 +70,32 @@ template <Polarity P>
 void MOSFET_BSIM3<P>::set_temperature(Real temperature) {
     if (!(temperature > 0.0)) throw std::runtime_error("Temperature must be positive (in Kelvin)");
     core_.set_temperature(temperature);
+    forget_last_results();
+}
+
+template <Polarity P>
+const BSIM3Charges& MOSFET_BSIM3<P>::charges(const BSIM3Voltages& v) const {
+    return last_charges_.at(v, [&] { return core_.charges(v); });
+}
+
+template <Polarity P>
+void MOSFET_BSIM3<P>::forget_last_results() {
+    last_point_.reset();
+    last_charges_.reset();
+}
+
+template <Polarity P>
+void MOSFET_BSIM3<P>::add_gmin(System& system) const {
+    const Real g = junction_gmin_ * card_.m;
+    device_utils::stamp_conductance_ds(system.G, kBsim3Bulk, kBsim3Drain, g);
+    device_utils::stamp_conductance_ds(system.G, kBsim3Bulk, kBsim3Source, g);
 }
 
 template <Polarity P>
 void MOSFET_BSIM3<P>::stamp_gmin(MNASystem& mna, const DenseVector& /*node_voltages*/) const {
-    const Real g = junction_gmin_ * card_.m;
-    device_utils::stamp_conductance_ds(mna.G, row_of(bulk()), row_of(drain()), g);
-    device_utils::stamp_conductance_ds(mna.G, row_of(bulk()), row_of(source()), g);
+    System system;
+    add_gmin(system);
+    system.stamp(mna, terminals());
 }
 
 template <Polarity P>
@@ -88,6 +105,13 @@ void MOSFET_BSIM3<P>::stamp_dc_linear(MNASystem& mna, const DenseVector& node_vo
 
 template <Polarity P>
 void MOSFET_BSIM3<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltages) const {
+    System system;
+    add_currents(system, node_voltages);
+    system.stamp(mna, terminals());
+}
+
+template <Polarity P>
+void MOSFET_BSIM3<P>::add_currents(System& system, const DenseVector& node_voltages) const {
     const auto iterate = voltages_at(node_voltages, *this);
 
     // The channel is linearized at voltages whose steps from the last
@@ -99,22 +123,21 @@ void MOSFET_BSIM3<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node
     }
     limited_in_last_stamp_ = at != wanted;
     const BSIM3Voltages bias{at.vgs, at.vds, iterate.vbs};
-    const auto op = core_.evaluate(bias);
+    const auto& op = last_point_.at(bias, [&] { return core_.evaluate(bias); });
     last_evaluation_ = std::isfinite(op.vth) ? std::optional(core::FetEvaluation{at, op.vth}) : std::nullopt;
 
-    const Terminals node = terminals();
     // A current of the device from one terminal to another, linearized at v
     const auto stamp = [&](BSIM3Terminal from, BSIM3Terminal to, const BSIM3Value& current, const BSIM3Voltages& v) {
         const auto slopes = terminal_slopes(current);
         for (std::size_t j = 0; j < kTerminals; ++j) {
-            if (node[j] == NODE_GND || slopes[j] == 0.0) continue;
-            if (node[from] != NODE_GND) mna.G.add_entry(node[from] - 1, node[j] - 1, slopes[j]);
-            if (node[to] != NODE_GND) mna.G.add_entry(node[to] - 1, node[j] - 1, -slopes[j]);
+            if (slopes[j] == 0.0) continue;
+            system.G.add_entry(from, j, slopes[j]);
+            system.G.add_entry(to, j, -slopes[j]);
         }
         const Real offset = Traits::current_sign * (current.value - current.slope[0] * v.vgs -
                                                     current.slope[1] * v.vds - current.slope[2] * v.vbs);
-        if (node[from] != NODE_GND) mna.b[node[from] - 1] -= offset;
-        if (node[to] != NODE_GND) mna.b[node[to] - 1] += offset;
+        system.b[from] -= offset;
+        system.b[to] += offset;
     };
     stamp(kBsim3Drain, kBsim3Source, op.ids, bias);
     if (op.drain_substrate.value != 0.0) stamp(kBsim3Drain, kBsim3Bulk, op.drain_substrate, bias);
@@ -127,8 +150,9 @@ template <Polarity P>
 void MOSFET_BSIM3<P>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages, Real timestep,
                                       IntegrationMethod method, const BDFCoefficients* bdf_coef,
                                       const TR_BDF2_Coefficients* tr_bdf2_coef) const {
-    stamp_gmin(mna, node_voltages);
-    stamp_dc_nonlinear(mna, node_voltages);
+    System system;
+    add_gmin(system);
+    add_currents(system, node_voltages);
 
     cap_dt_ = timestep;
     cap_method_ = method;
@@ -136,20 +160,17 @@ void MOSFET_BSIM3<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
     cap_tr_bdf2_ = tr_bdf2_coef ? std::optional(*tr_bdf2_coef) : std::nullopt;
 
     // The integration rule applies to the charge of each terminal
-    const Terminals node = terminals();
     const auto v = voltages_at(node_voltages, *this);
-    const auto q = core_.charges(v);
+    const auto& q = charges(v);
     for (std::size_t i = 0; i < kTerminals; ++i) {
-        if (node[i] == NODE_GND) continue;
         const auto rule = history_.charge[i].companion(method, 1.0, timestep, history_.current[i], bdf_coef,
                                                        tr_bdf2_coef);
         const auto slopes = terminal_slopes(q[i]);
-        for (std::size_t j = 0; j < kTerminals; ++j) {
-            if (node[j] != NODE_GND) mna.G.add_entry(node[i] - 1, node[j] - 1, rule.g * slopes[j]);
-        }
+        for (std::size_t j = 0; j < kTerminals; ++j) system.G.add_entry(i, j, rule.g * slopes[j]);
         const Real offset = q[i].value - q[i].slope[0] * v.vgs - q[i].slope[1] * v.vds - q[i].slope[2] * v.vbs;
-        mna.b[node[i] - 1] -= rule.g * Traits::current_sign * offset + rule.i_eq;
+        system.b[i] -= rule.g * Traits::current_sign * offset + rule.i_eq;
     }
+    system.stamp(mna, terminals());
 }
 
 template <Polarity P>
@@ -196,7 +217,7 @@ void MOSFET_BSIM3<P>::stamp_ac(ComplexMNASystem& mna, Real omega, const DenseVec
 
 template <Polarity P>
 void MOSFET_BSIM3<P>::accept_solution(const DenseVector& node_voltages) {
-    const auto q = core_.charges(accepted_voltages(node_voltages, *this));
+    const auto& q = charges(accepted_voltages(node_voltages, *this));
     for (std::size_t i = 0; i < kTerminals; ++i) {
         const Real charge = Traits::current_sign * q[i].value;
         if (cap_dt_ > 0.0) {
@@ -225,7 +246,7 @@ void MOSFET_BSIM3<P>::reset_state() {
 
 template <Polarity P>
 void MOSFET_BSIM3<P>::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
-    for (const auto& q : core_.charges(accepted_voltages(node_voltages, *this))) {
+    for (const auto& q : this->charges(accepted_voltages(node_voltages, *this))) {
         charges.push_back(Traits::current_sign * q.value);
     }
 }
@@ -253,6 +274,7 @@ bool MOSFET_BSIM3<P>::set_parameter(const std::string& name, Real value) {
     }
     card_ = std::move(changed);
     last_evaluation_.reset();
+    forget_last_results();
     return true;
 }
 

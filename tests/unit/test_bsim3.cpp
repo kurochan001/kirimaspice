@@ -1919,3 +1919,39 @@ TEST(MOSFET_BSIM3_N_Noise, ZeroFrequency_NoFlickerNoise) {
     ASSERT_EQ(noise_sources.size(), 1);
     EXPECT_EQ(noise_sources[0].name, "M1_thermal");
 }
+
+// A device keeps the results at its last voltages. After a change of the
+// temperature or of a parameter its stamps must be those of a new device.
+TEST(BSIM3LastResults, AreForgottenAtANewTemperatureOrParameter) {
+    BSIM3Params params;
+    params.w = 2e-6;
+    params.l = 0.18e-6;
+    const DenseVector voltages{1.2, 0.9, 0.0, -0.1};  // drain, gate, source, bulk
+    const auto stamp = [&](const MOSFET_BSIM3_N& device) {
+        MNASystem system;
+        system.resize(4, 0);
+        device.stamp_transient(system, voltages, 1e-12, IntegrationMethod::BACKWARD_EULER, nullptr, nullptr);
+        std::vector<Real> numbers = system.G.values;
+        numbers.insert(numbers.end(), system.b.begin(), system.b.end());
+        return numbers;
+    };
+    const auto new_device = [&](Real temperature) {
+        auto device = std::make_unique<MOSFET_BSIM3_N>(1, "M1", 1, 2, 3, 4, params);
+        device->set_temperature(temperature);
+        return device;
+    };
+
+    const auto device = new_device(300.15);
+    const auto cold = stamp(*device);
+    EXPECT_EQ(stamp(*device), cold);
+    device->set_temperature(400.0);
+    const auto hot = stamp(*device);
+    EXPECT_EQ(hot, stamp(*new_device(400.0)));
+    EXPECT_NE(hot, cold);
+
+    ASSERT_TRUE(device->set_parameter("vth0", 0.6));
+    params.vth0 = 0.6;
+    const auto changed = stamp(*device);
+    EXPECT_EQ(changed, stamp(*new_device(400.0)));
+    EXPECT_NE(changed, hot);
+}
