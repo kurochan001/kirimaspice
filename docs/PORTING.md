@@ -211,10 +211,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   may use the parameters of the instance. A parameter on the `X` line that
   the subcircuit does not declare is seen in its body, where ngspice-42
   keeps the global value of that name (run 2026-12-18).
-- [ ] **`.FUNC` with one to three arguments.** A function is called in
-  every expression in braces and in `B` expressions, as in ngspice-45.2.
-  One with no argument or with four or more, which ngspice-47 accepts, is
-  named in a warning and not defined, so a call of it is an error.
+- [ ] **`.FUNC` with more than 20 arguments** is an error. Otherwise a function
+  is called as in ngspice-47, in every expression in braces and in the
+  expressions of elements, where its body may read voltages and currents.
 - [ ] **Global parameters in `.IF`.** The last global definition of a name
   supplies its value, even if that definition is inside a branch or below the
   condition. An undefined name in a condition that is evaluated is an error.

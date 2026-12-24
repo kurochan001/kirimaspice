@@ -23,6 +23,14 @@
   `pwl` and `ternary_fcn`, and `table`. A `B` source also reads `TEMPER`, the
   constant `e` and the time derivative `ddt()`, and takes `M`, `TC1`, `TC2`,
   `TEMP` and `DTEMP`. [Operators and functions](docs/REFERENCE_MANUAL.md#expressions)
+- **A `.FUNC` with the name of a built-in function takes its place.** One named
+  `sgn`, `clamp`, `max`, `sum` or so was named in a warning, and the built-in
+  function gave the value. v0.0.1 has this fault too: give the function
+  another name there.
+- A `.FUNC` takes up to 20 arguments, or none; it took one to three. Its body
+  may read voltages, currents, `TIME` and `TEMPER` and call `ddt()` where an
+  element calls it. A circuit whose `B` sources call functions runs much
+  faster: 24 s became 0.02 s in one of 4000 time steps.
 - `2^3^2` is 64, as in ngspice. It was 512.
 - An expression in braces that has no value, as the root of a negative number,
   is an error at its line. It went on as NaN.

@@ -156,7 +156,7 @@ document also lists differences not decided there.
     `.PARAM` or the value of another element. It is the temperature of the
     circuit, also in an element with a `TEMP=` of its own.
   - `ddt()` acts in AC, where ngspice gives 0 for it, and may stand inside
-    another. It cannot be called in the body of a `.FUNC`.
+    another.
   - `M` multiplies the current of a source; on a voltage it is named in a
     warning and not used. ngspice multiplies the voltage. With `M` a `C=` has
     almost no capacitance there, and it ignores `M` of a `Q=`, `TC1` and `TC2`
