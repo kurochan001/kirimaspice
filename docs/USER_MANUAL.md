@@ -763,10 +763,10 @@ integration method and the other options are listed in the
 | 3 | an internal error of the program |
 | other | the program was stopped by a signal |
 
-A parse error names a line: `Parse error at line 3: ...`. The number counts
-lines after `.INCLUDE` and `.LIB` files have been inserted, continuation
-lines joined, empty lines dropped, `.IF` blocks resolved and `.CONTROL`
-blocks taken out, so it can differ from the line number in your editor.
+A parse error names a line: `Parse error at line 3: ...`. It is the line of
+the file, also in a subcircuit body. The lines that `.INCLUDE` and `.LIB`
+bring count in place of theirs, so behind such a line the number is higher
+than in your editor.
 
 Warnings start with `kirimaspice: warning:`. Read them: several mistakes (an unknown
 `.OPTIONS` name, a value with a suffix where none is allowed, a card

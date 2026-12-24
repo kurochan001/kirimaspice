@@ -116,8 +116,8 @@ kirimaspice --version | --help
   （`unknown directive`。`.TITLE` は `is not supported`）。プログラムは、読んでも
   実行しないディレクティブを 1 回ずつ名指しします（`is read, but this program does not run it`）。下の表にない
   文字の素子（`U` など）は、サブ回路の本体の中でも、解釈のエラー `Unknown element letter` になります。
-- メッセージの行番号は、これらの手順の後に残った行を数えたもので、ファイルの行ではありません。
-  `.INCLUDE`、`.LIB`、`.IF` そのもののエラーは、その手順の時点のテキストでの行番号を示します。
+- メッセージの行番号は、ネットリストのファイルの行番号です。サブ回路の本体の中でも、継続行、`.IF`、`.CONTROL` の
+  後でも同じです。`.INCLUDE` と `.LIB` の行は、読み込んだ行の数だけ数えるので、その後の番号は大きくなります。
 
 ### 名前
 

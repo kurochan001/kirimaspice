@@ -137,9 +137,10 @@ alike.
   (`is read, but this program does not run it`). An element of a letter not in the table
   below (such as `U`) is a parse error, `Unknown element letter`, also in
   a subcircuit body.
-- Line numbers in messages count the lines that remain after these steps,
-  not the lines of the file. An error in `.INCLUDE`, `.LIB` or `.IF`
-  itself gives the line number of the text at that step.
+- Line numbers in messages are those of the netlist file, also in a
+  subcircuit body and behind continuation lines, `.IF` and `.CONTROL`. The
+  lines that an `.INCLUDE` or `.LIB` line brings count in its place, so the
+  numbers behind it are higher.
 
 ### Names
 

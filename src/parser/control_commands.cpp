@@ -180,7 +180,8 @@ static ControlCommand parse_control_command(const std::string& line) {
 /// Extracts control block commands and returns netlist with blocks removed
 /// @param content: netlist content (may contain .CONTROL/.ENDC blocks)
 /// @param control_block: output ControlBlock structure (will be populated if block found)
-/// @return: preprocessed netlist with control blocks removed
+/// @return: preprocessed netlist with the lines of control blocks left empty,
+///          so that every line keeps its number
 std::string preprocess_control_blocks(
     const std::string& content,
     ControlBlock& control_block)
@@ -200,10 +201,7 @@ std::string preprocess_control_blocks(
         trimmed.erase(trimmed.find_last_not_of(" \t") + 1);
 
         if (trimmed.empty()) {
-            // Empty line - output if not in control block
-            if (!inside_control) {
-                output << line << '\n';
-            }
+            output << '\n';
             continue;
         }
 
@@ -222,7 +220,8 @@ std::string preprocess_control_blocks(
             inside_control = true;
             found_control = true;
             control_block.enabled = true;
-            continue;  // Don't output .CONTROL directive
+            output << '\n';  // in its place, as for each line of the block
+            continue;
 
         } else if (directive_upper == ".ENDC") {
             // .ENDC directive
@@ -230,12 +229,14 @@ std::string preprocess_control_blocks(
                 throw ParseError(".ENDC without matching .CONTROL", line_number);
             }
             inside_control = false;
-            continue;  // Don't output .ENDC directive
+            output << '\n';
+            continue;
 
         } else if (inside_control) {
             // Command line inside control block - parse it
             ControlCommand cmd = parse_control_command(trimmed);
             control_block.commands.push_back(cmd);
+            output << '\n';
 
         } else {
             // Regular line - output if not in control block

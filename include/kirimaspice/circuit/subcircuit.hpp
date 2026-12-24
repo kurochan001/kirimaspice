@@ -25,6 +25,7 @@ class CircuitGraph;
 struct SubstitutedLine {
     std::string text;
     std::map<std::string, Real> parameters;
+    std::size_t line_number = 0;  ///< of the body's line, for messages
 };
 
 /// Subcircuit definition (.SUBCKT ... .ENDS)
@@ -53,6 +54,9 @@ struct SubcircuitDefinition {
     /// Stored as lines to allow deferred parsing with parameter substitution
     std::vector<std::string> internal_netlist_lines;
 
+    /// The number of each of them in the netlist, for messages (add_line)
+    std::vector<std::size_t> internal_line_numbers;
+
     /// Line number where .SUBCKT was defined (for error messages)
     std::size_t definition_line = 0;
 
@@ -65,6 +69,12 @@ struct SubcircuitDefinition {
         : name(subckt_name)
         , pins(interface_pins)
         , definition_line(line_num) {}
+
+    /// Add a line of the body, with its number in the netlist
+    void add_line(const std::string& line, std::size_t line_number) {
+        internal_netlist_lines.push_back(line);
+        internal_line_numbers.push_back(line_number);
+    }
 
     /// Check if subcircuit has a given parameter
     bool has_parameter(const std::string& param_name) const {

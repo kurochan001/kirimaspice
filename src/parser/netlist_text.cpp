@@ -94,14 +94,16 @@ std::string read_netlist_file(std::ifstream& file, bool has_title) {
 // Preprocess continuation lines
 // SPICE syntax: lines starting with '+' are continuations of previous line
 // @param content: netlist content with potential continuation lines
-// @return: netlist with continuation lines joined to previous lines
+// @return: netlist with continuation lines joined to previous lines, and an
+//          empty line in place of each, so that every line keeps its number
 std::string preprocess_continuations(const std::string& content) {
     std::istringstream input(content);
     std::ostringstream output;
     std::string line;
     std::string accumulated_line;
-    // Comment lines and lines of blanks met while a line is being continued:
-    // they do not end it, and are written after it
+    // Comment lines and lines of blanks met while a line is being continued,
+    // which do not end it, and the places of its continuations: they are
+    // written after it
     std::vector<std::string> held_lines;
     bool first_line = true;
 
@@ -148,8 +150,9 @@ std::string preprocess_continuations(const std::string& content) {
             }));
 
             // Append to accumulated line with space separator
-            if (!accumulated_line.empty()) {
+            if (!accumulated_line.empty() || title_pending) {
                 accumulated_line += " " + continuation;
+                held_lines.emplace_back();
             } else {
                 // Continuation without previous line - treat as regular line (parser will warn)
                 accumulated_line = continuation;
@@ -472,7 +475,9 @@ static std::optional<ConditionalDirective> conditional_directive(const std::stri
 // Preprocess .IF/.ELIF/.ELSE/.ENDIF conditional directives
 // @param content: netlist content (may contain conditional directives)
 // @param evaluator: expression evaluator for condition evaluation
-// @return: preprocessed netlist with conditional blocks resolved
+// @return: preprocessed netlist with conditional blocks resolved; the
+//          directives and the lines not taken are left empty, so that every
+//          line keeps its number
 std::string preprocess_conditionals(
     const std::string& content,
     parser::ExpressionEvaluator& evaluator)
@@ -503,10 +508,8 @@ std::string preprocess_conditionals(
         trimmed.erase(trimmed.find_last_not_of(" \t") + 1);
 
         if (trimmed.empty()) {
-            // Empty line - output if not in false branch
-            if (cond_stack.empty() || cond_stack.back().inside_true_branch) {
-                output << line << '\n';
-            }
+            // Empty line
+            output << '\n';
             continue;
         }
 
@@ -538,7 +541,8 @@ std::string preprocess_conditionals(
 
             // Push new conditional state
             cond_stack.push_back({eval_result, false, eval_result});
-            continue;  // Don't output .IF directive itself
+            output << '\n';  // in place of the .IF line
+            continue;
 
         } else if (directive_upper == ".ELIF") {
             // .ELIF directive (or .ELSEIF)
@@ -580,7 +584,8 @@ std::string preprocess_conditionals(
             } else {
                 cond_stack.back().inside_true_branch = false;
             }
-            continue;  // Don't output .ELIF directive itself
+            output << '\n';  // in place of the .ELIF line
+            continue;
 
         } else if (directive_upper == ".ELSE") {
             // .ELSE directive
@@ -599,7 +604,8 @@ std::string preprocess_conditionals(
             const bool parent_active =
                 cond_stack.size() == 1 || cond_stack[cond_stack.size() - 2].inside_true_branch;
             cond_stack.back().inside_true_branch = parent_active && !cond_stack.back().condition_met;
-            continue;  // Don't output .ELSE directive itself
+            output << '\n';  // in place of the .ELSE line
+            continue;
 
         } else if (directive_upper == ".ENDIF") {
             // .ENDIF directive
@@ -608,13 +614,13 @@ std::string preprocess_conditionals(
             }
 
             cond_stack.pop_back();
-            continue;  // Don't output .ENDIF directive itself
+            output << '\n';  // in place of the .ENDIF line
+            continue;
 
         } else {
             // Regular line - output if in true branch
-            if (cond_stack.empty() || cond_stack.back().inside_true_branch) {
-                output << line << '\n';
-            }
+            const bool taken = cond_stack.empty() || cond_stack.back().inside_true_branch;
+            output << (taken ? line : std::string()) << '\n';
         }
     }
 

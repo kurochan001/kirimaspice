@@ -445,7 +445,7 @@ void process_line(const std::string& raw_line, ParseState& state) {
             // evaluated per instance (SubcircuitDefinition::substitute_parameters);
             // a global one was read before every line (read_global_definitions)
             if (state.inside_subcircuit) {
-                state.current_subcircuit->internal_netlist_lines.push_back(line);
+                state.current_subcircuit->add_line(line, state.line_number);
             }
             return;
         }
@@ -494,7 +494,7 @@ void process_line(const std::string& raw_line, ParseState& state) {
 
     // If inside subcircuit, accumulate lines to internal netlist
     if (state.inside_subcircuit) {
-        state.current_subcircuit->internal_netlist_lines.push_back(line);
+        state.current_subcircuit->add_line(line, state.line_number);
         return;
     }
 

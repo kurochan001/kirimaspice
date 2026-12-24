@@ -439,7 +439,10 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         return replaced_line + line.substr(last_pos);
     };
 
-    for (const auto& line : internal_netlist_lines) {
+    for (std::size_t i = 0; i < internal_netlist_lines.size(); ++i) {
+        const std::string& line = internal_netlist_lines[i];
+        const std::size_t line_number =
+            i < internal_line_numbers.size() ? internal_line_numbers[i] : definition_line;
         if (is_param_line(line)) {
             continue;  // a .PARAM line is not an element
         }
@@ -454,7 +457,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         auto tokens = util::split_netlist_line(behavioral_line(line));
         const auto form = tokens.empty() ? std::nullopt : behavioral_form(tokens, upper(tokens[0])[0]);
         if (!form) {
-            substituted_lines.push_back({with_values(line), {}});
+            substituted_lines.push_back({with_values(line), {}, line_number});
             continue;
         }
         for (std::size_t k = 3; k + 1 < tokens.size(); ++k) tokens[k] = with_values(tokens[k]);
@@ -463,7 +466,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
                 const auto it = scope.find(upper(parameter));
                 return it == scope.end() || it->first == "TEMPER" ? std::nullopt : std::optional(it->second);
             }));
-        substituted_lines.push_back({fmt::format("{}", fmt::join(tokens, " ")), scope});
+        substituted_lines.push_back({fmt::format("{}", fmt::join(tokens, " ")), scope, line_number});
     }
 
     // An element may stand before the card it uses

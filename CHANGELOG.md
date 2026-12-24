@@ -245,6 +245,9 @@
 - A misspelt parameter on an `X` line and unused words on a `T` line are named
   in a warning. A word or a card in a subcircuit's body is named once, and not
   for every instance.
+- Messages give the line number of the file. The number was too low behind a
+  continuation line, an `.IF` or a `.CONTROL` block, and in a subcircuit body it
+  was that of the `.SUBCKT` line.
 - The program starts faster on macOS: a small circuit takes 0.02 s instead of
   0.13 s. The dynamic linker matched 50 000 symbols of the program against its
   libraries at each start.

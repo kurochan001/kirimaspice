@@ -165,10 +165,11 @@ solver.
 1. Preprocessing of the text: the CR of each CR LF line end is removed
    as a file is read; then `.INCLUDE` (recursive, with cycle
    detection; `.INC` is its short form), `.LIB` sections (nested up to
-   10 deep), and continuation lines. Empty lines are dropped (lines of
-   blanks are kept), continuation lines are joined, included files are
-   inserted, and the `.IF` and `.CONTROL` lines of step 2 are removed, so
-   the line number of a `ParseError` counts the preprocessed lines.
+   10 deep), and continuation lines. Included files are inserted. A
+   continuation line that is joined, and each line that step 2 takes out,
+   leaves an empty one, so the line number of a `ParseError` is that of the
+   file with the included lines. The lines of a `.SUBCKT` keep theirs
+   (`SubcircuitDefinition::add_line`).
 2. Resolve the global `.PARAM` definitions, keeping any parameter overrides
    supplied by the caller. Use these values to select conditional branches,
    then extract the `.CONTROL` block.

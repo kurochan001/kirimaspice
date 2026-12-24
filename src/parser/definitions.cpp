@@ -72,7 +72,7 @@ bool keep_card_for_instances(const std::vector<std::string>& tokens, const std::
     }
     if (!warn_if_model_defined(tokens[1], state)) {
         state.instance_cards.emplace(util::to_upper_copy(tokens[1]), tokens[1]);
-        state.current_subcircuit->internal_netlist_lines.push_back(line);
+        state.current_subcircuit->add_line(line, state.line_number);
     }
     return true;
 }

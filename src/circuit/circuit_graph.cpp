@@ -2166,13 +2166,13 @@ void CircuitGraph::expand_subcircuit_instance(const std::string& instance_name) 
 
     // Each element line of the body, as the parser reads a line of the top
     // level (SubcircuitLineReader)
-    for (const auto& [line, parameters] : expanded_lines) {
+    for (const auto& [line, parameters, line_number] : expanded_lines) {
         const auto first = line.find_first_not_of(" \t");
         if (first == std::string::npos || line[first] == '*') {
             continue;
         }
         subcircuit_line_reader_->read(*this, line, definition.name, instance_name, map_node,
-                                      definition.definition_line, parameters, instance.copies);
+                                      line_number, parameters, instance.copies);
     }
 
     spdlog::info("Subcircuit instance '{}' expanded successfully ({} internal devices)",

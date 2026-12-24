@@ -128,6 +128,27 @@ class CliAnalyses(unittest.TestCase):
                 self.assertEqual(re.findall(r"X1: (\w+) is not used: subcircuit a has no parameter",
                                             result.stderr), unused)
 
+    def test_messages_have_the_line_of_the_file(self):
+        # Continuations, .IF and .CONTROL lines are taken out before the
+        # lines are read, and the lines of a body are read with its instances
+        before = {"none": "", "continuation": "R1 a 0\n+ 1k\n* note\n+ tc1=0\n",
+                  "comments": "* note\n\nR1 a 0 1k ; note\n",
+                  "if": ".if (0)\nR1 a 0 1k\n+ tc1=0\n\n.elif (1)\nR1 a 0 2k\n.else\nR1 a 0 3k\n.endif\n",
+                  "control": ".control\n\nop\nprint v(a)\n.endc\n"}
+        for name, lines in before.items():
+            for title in ("t\n", "\n+ more of the title\n"):
+                head = title + "V1 a 0 1\n" + lines
+                bad = head.count("\n") + 1
+                top = head + "R9 a 0 1k typo=1\n.op\n.end\n"
+                body = title + "V1 a 0 1\nX1 a s\n.subckt s a\n" + lines.replace(".control\n", ".if (1)\n").replace(
+                    "op\nprint v(a)\n.endc", "\n\n.endif") + "R9 a 0 1k typo=1\n.ends\n.op\n.end\n"
+                for deck, line in ((top, bad), (body, bad + 2)):
+                    with self.subTest(before=name, deck=deck):
+                        result, _ = self.run_deck(deck)
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        self.assertEqual(deck.split("\n")[line - 1], "R9 a 0 1k typo=1")
+                        self.assertRegex(result.stderr, rf"Line {line}: (X1\.)?R9: 'typo=1' is not used")
+
     def test_a_line_of_a_subcircuit_warns_once(self):
         # Once for each line and card, and not for each instance
         deck = ("t\nV1 a 0 1\n.model dg d is=1e-14 foo=1\n.subckt in b\nR1 b 0 1k typo=1\n.ends\n"
