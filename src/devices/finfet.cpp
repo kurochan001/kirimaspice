@@ -4,6 +4,7 @@
 // src/devices/finfet.cpp
 // Unified FinFET template implementation
 #include "kirimaspice/devices/finfet.hpp"
+#include "kirimaspice/core/dual.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <cmath>
@@ -24,19 +25,13 @@ FinFET<P>::FinFET(DeviceId id, const std::string& name,
       cgs_(cgs), cgd_(cgd),
       kf_(kf), af_(af), kt1_(kt1), tnom_(tnom) {
 
-    // Calculate effective width: Weff = NFin × Hfin
-    weff_ = static_cast<Real>(nfin_) * hfin_;
-
     // Calculate oxide capacitance per unit area: Cox = εox × ε0 / tox
     cox_ = epsilon_ox * epsilon_0 / tox_;
 
-    // The gain factor of the square law, u0 Cox Weff / L
-    beta_ = cox_ * weff_ * u0_ / l_;
-
     const char* type_str = (P == Polarity::N) ? "FinFET_N" : "FinFET_P";
     spdlog::debug("Created {}: {} D={} G={} S={} NFin={} Hfin={:.2e}m Tfin={:.2e}m "
-                  "Weff={:.2e}m Vth={:.3f}V β={:.3e}A/V² SS={:.1f}mV/dec DIBL={:.3f}V/V",
-                  type_str, name, drain, gate, source, nfin_, hfin_, tfin_, weff_, vth_, beta_, ss_*1e3, dibl_);
+                  "Weff={:.2e}m Vth={:.3f}V SS={:.1f}mV/dec DIBL={:.3f}V/V",
+                  type_str, name, drain, gate, source, nfin_, hfin_, tfin_, effective_width(), vth_, ss_*1e3, dibl_);
 }
 
 template<Polarity P>
@@ -98,49 +93,36 @@ typename FinFET<P>::DrainCurrent FinFET<P>::drain_current(Real v_gs_eff, Real v_
 
 template<Polarity P>
 typename FinFET<P>::DrainCurrent FinFET<P>::forward_current(Real v_gs_eff, Real v_ds_eff) const {
+    using Value = core::Dual<2>;
+    const Value vgs = Value::variable(v_gs_eff, 0);
+    const Value vds = Value::variable(v_ds_eff, 1);
+
     // Threshold at the operating temperature, VTH + KT1 (T - TNOM) with VTH
     // signed as given (negative for P), taken as a magnitude for P; lowered
-    // by DIBL for VDS > 0
-    const Real delta_t = temperature_ - tnom_;
-    const Real vth_signed = vth_ + kt1_ * delta_t;
+    // by DIBL
+    const Real vth_signed = vth_ + kt1_ * (temperature_ - tnom_);
     const Real vth_temp = Traits::use_abs_threshold ? std::abs(vth_signed) : vth_signed;
-    const Real dibl_slope = (v_ds_eff > 0.0) ? dibl_ : 0.0;  // -d Vth_eff / d VDS
-    const Real vth_eff = vth_temp - dibl_slope * v_ds_eff;
+    const Value vov = vgs - vth_temp + dibl_ * vds;
 
-    // Mobility u0 (Tnom / T)^1.5 and the gain factor u Cox Weff / L
-    const Real u_temp = u0_ * std::pow(tnom_ / temperature_, 1.5);
-    const Real beta = cox_ * weff_ * u_temp / l_;
+    // The interpolation function of the EKV model,
+    // F(v) = 2 n Vt ln(1 + exp(v / (2 n Vt))): F^2 is v^2 above the threshold
+    // and falls by a decade per SS = n Vt ln(10) below it
+    const Real scale = 2.0 * ss_ / std::log(10.0);
+    const auto overdrive = [scale](const Value& v) {
+        const Value x = v / scale;
+        return scale * (max(x, 0.0) + log1p(exp(-abs(x))));
+    };
+    const Value source = overdrive(vov);
+    if (source.value <= 0.0) return {};  // exp() underflowed
+    const Value ratio = overdrive(vov - vds) / source;
 
-    DrainCurrent out;
-    if (v_gs_eff < vth_eff) {
-        // Below the threshold: beta Vt^2 exp((VGS - Vth_eff) / (n Vt)) (1 - exp(-VDS / Vt)),
-        // where the subthreshold swing SS = n Vt ln(10) is the gate voltage per
-        // decade of current
-        const Real vt = k_boltzmann * temperature_ / q_electron;
-        const Real n = ss_ / (vt * std::log(10.0));
-        const Real channel = beta * vt * vt * std::exp((v_gs_eff - vth_eff) / (n * vt));
-        const Real drain_factor = -std::expm1(-v_ds_eff / vt);
-        out.id = channel * drain_factor;
-        out.gm = out.id / (n * vt);
-        out.gds = channel * std::exp(-v_ds_eff / vt) / vt + out.gm * dibl_slope;
-        return out;
-    }
-
-    const Real vov = v_gs_eff - vth_eff;
-    if (v_ds_eff < vov) {
-        // Linear region
-        out.id = beta * (vov * v_ds_eff - 0.5 * v_ds_eff * v_ds_eff);
-        out.gm = beta * v_ds_eff;
-        out.gds = beta * (vov - v_ds_eff);
-    } else {
-        // Saturation
-        out.id = 0.5 * beta * vov * vov;
-        out.gm = beta * vov;
-        out.gds = 0.0;
-    }
-    // Vth_eff falls with VDS, which raises the current as VGS would
-    out.gds += out.gm * dibl_slope;
-    return out;
+    // The mean velocity of the source's charge Weff Cox F(source) by drift and
+    // diffusion, u / (2 L) (F(source)^2 - F(drain)^2) / F(source) with the
+    // mobility u0 (Tnom / T)^1.5, limited by VSAT
+    const Real mobility = u0_ * std::pow(tnom_ / temperature_, 1.5);
+    const Value velocity = mobility / (2.0 * l_) * source * ((1.0 - ratio) * (1.0 + ratio));
+    const Value id = cox_ * effective_width() * source * velocity / (1.0 + velocity / vsat_);
+    return {id.value, id.slope[0], id.slope[1]};
 }
 
 template<Polarity P>
@@ -256,7 +238,7 @@ std::optional<Real> FinFET<P>::get_parameter(const std::string& param_name) cons
     if (param_lower == "hfin") return hfin_;
     if (param_lower == "tfin") return tfin_;
     if (param_lower == "l") return l_;
-    if (param_lower == "weff") return weff_;
+    if (param_lower == "weff") return effective_width();
     if (param_lower == "vth" || param_lower == "vth0" || param_lower == "vto") return vth_;
     if (param_lower == "u0") return u0_;
     if (param_lower == "vsat") return vsat_;
@@ -281,26 +263,7 @@ bool FinFET<P>::set_parameter(const std::string& param_name, Real value) {
     if (param_lower == "nfin") {
         if (value >= 1) {
             nfin_ = static_cast<int>(value);
-            weff_ = static_cast<Real>(nfin_) * hfin_;
-            beta_ = cox_ * weff_ * u0_ / l_;
             spdlog::trace("FinFET {} set NFin={}", name_, nfin_);
-            return true;
-        }
-        return false;
-    }
-    if (param_lower == "hfin") {
-        if (value > 0.0) {
-            hfin_ = value;
-            weff_ = static_cast<Real>(nfin_) * hfin_;
-            beta_ = cox_ * weff_ * u0_ / l_;
-            return true;
-        }
-        return false;
-    }
-    if (param_lower == "l") {
-        if (value > 0.0) {
-            l_ = value;
-            beta_ = cox_ * weff_ * u0_ / l_;
             return true;
         }
         return false;
@@ -309,19 +272,10 @@ bool FinFET<P>::set_parameter(const std::string& param_name, Real value) {
         vth_ = value;
         return true;
     }
-    if (param_lower == "u0") {
-        if (value > 0.0) {
-            u0_ = value;
-            beta_ = cox_ * weff_ * u0_ / l_;
-            return true;
-        }
-        return false;
-    }
     if (param_lower == "tox") {
         if (value > 0.0) {
             tox_ = value;
             cox_ = epsilon_ox * epsilon_0 / tox_;
-            beta_ = cox_ * weff_ * u0_ / l_;
             return true;
         }
         return false;
@@ -333,6 +287,7 @@ bool FinFET<P>::set_parameter(const std::string& param_name, Real value) {
         bool positive;
     };
     const Plain plain[] = {
+        {"hfin", &hfin_, true}, {"l", &l_, true},       {"u0", &u0_, true},
         {"tfin", &tfin_, true}, {"vsat", &vsat_, true}, {"ss", &ss_, true},
         {"dibl", &dibl_, false}, {"cgs", &cgs_, false}, {"cgd", &cgd_, false},
         {"kf", &kf_, false},    {"af", &af_, true},     {"kt1", &kt1_, false},

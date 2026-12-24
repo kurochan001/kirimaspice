@@ -505,14 +505,12 @@ says otherwise.
   channel thermal noise and flicker noise.** Both gate junction charges
   enter transient integration and the adaptive error estimate (`47e0cb5`,
   `63b232e`). The older constant-capacitance comparison predates this change.
-- **The FinFET is a simplified square-law model** (`src/devices/finfet.cpp`).
-  Below the threshold its current is β·V<sub>t</sub><sup>2</sup>·exp(…)·(1 −
-  exp(−V<sub>DS</sub>/V<sub>t</sub>)), which at the threshold is about
-  β·V<sub>t</sub><sup>2</sup> where the square law above it starts at 0, so
-  the current jumps there (read in the code). W<sub>eff</sub> is
-  NFIN·HFIN, without the fin's other side and top. Reverse channel operation uses the
-  conducting source (`d7b705c`). `TFIN` and `VSAT` are read but not
-  used ([reference manual](docs/REFERENCE_MANUAL.md#finfet-level12)).
+- **The FinFET is a simplified model** (`src/devices/finfet.cpp`), one
+  equation with the square law, the subthreshold swing `SS` and the velocity
+  `VSAT` as its limits. `CGS` and `CGD` are constant. It has no series
+  resistance, no channel-length modulation but `DIBL`, no quantum effects
+  and no temperature dependence of `SS` and `VSAT`
+  ([reference manual](docs/REFERENCE_MANUAL.md#finfet-level12)).
 - **The lossy line `O`'s transient is an approximation.** DC and AC take
   its exact two-port; the transient takes up to 16 sections of the
   constant-parameter (Bergeron) line, each lossless with its loss lumped

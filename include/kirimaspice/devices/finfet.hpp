@@ -28,15 +28,12 @@ namespace kirimaspice::devices {
  * - Multiple fins in parallel
  *
  * **Simplified Model**:
- * - Shichman-Hodges-like equations
- * - Effective width: Weff = NFin × Hfin
- * - Improved subthreshold characteristics
- * - Temperature scaling
- *
- * **Operating Regions**:
- * - Cutoff: Vgs_eff < Vth_eff
- * - Linear: Vgs_eff > Vth_eff, Vds_eff < Vdsat
- * - Saturation: Vgs_eff > Vth_eff, Vds_eff >= Vdsat
+ * - One equation for every region, with the interpolation function of the EKV
+ *   model (Enz, Krummenacher and Vittoz, 1995): the square law above the
+ *   threshold, and a decade of current per SS below it
+ * - Effective width: Weff = NFin × (2 Hfin + Tfin), both sides and the top
+ * - Velocity saturation by VSAT
+ * - Temperature scaling of the threshold and the mobility
  *
  * For N-channel: Vgs_eff = Vg - Vs, Vds_eff = Vd - Vs, Vth = +0.4V (default)
  * For P-channel: Vgs_eff = Vs - Vg, Vds_eff = Vs - Vd, Vth = -0.4V (default)
@@ -174,7 +171,8 @@ public:
     int num_fins() const { return nfin_; }
     Real fin_height() const { return hfin_; }
     Real fin_thickness() const { return tfin_; }
-    Real effective_width() const { return weff_; }
+    /// The gate's width around the fins: both sides and the top
+    Real effective_width() const { return nfin_ * (2.0 * hfin_ + tfin_); }
     Real threshold_voltage() const { return vth_; }
     Real mobility() const { return u0_; }
     NodeId drain() const { return nodes_[0]; }
@@ -187,20 +185,10 @@ public:
     // Physical constants
     static constexpr Real gmin_default = 1e-12;
     static constexpr Real k_boltzmann = 1.380649e-23;
-    static constexpr Real q_electron = 1.602176634e-19;
     static constexpr Real epsilon_0 = 8.854187817e-12;
     static constexpr Real epsilon_ox = 3.9;
 
 protected:
-    /// Get effective threshold voltage (|Vth| for P-channel)
-    Real get_effective_threshold() const {
-        if constexpr (Traits::use_abs_threshold) {
-            return std::abs(vth_);
-        } else {
-            return vth_;
-        }
-    }
-
     /// Convert terminal voltages to effective Vgs and Vds
     /// For N-channel: vgs = vg - vs, vds = vd - vs
     /// For P-channel: vgs_eff = vs - vg (= vsg), vds_eff = vs - vd (= vsd)
@@ -254,7 +242,6 @@ private:
     Real hfin_;     ///< Fin height [m]
     Real tfin_;     ///< Fin thickness [m]
     Real l_;        ///< Gate (channel) length [m]
-    Real weff_;     ///< Effective width: Weff = NFin × Hfin [m]
 
     // Electrical parameters
     Real vth_;      ///< Threshold voltage [V]
@@ -266,7 +253,6 @@ private:
 
     // Derived parameters
     Real cox_;      ///< Oxide capacitance per unit area [F/m²]
-    Real beta_;     ///< Gain factor u0 Cox Weff / L [A/V²]
 
     // Capacitances
     Real cgs_;      ///< Gate-source capacitance [F]

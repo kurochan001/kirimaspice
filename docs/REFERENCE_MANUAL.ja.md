@@ -505,7 +505,7 @@ ngspice-47 でも同じ電流になります。
 
 ### FinFET（`LEVEL=12`）
 
-FinFET は、kirimaspice 独自の簡略化した二乗則のモデルです（`src/devices/finfet.cpp`）。BSIM-CMG
+FinFET は、kirimaspice 独自の簡略化したモデルです（`src/devices/finfet.cpp`）。BSIM-CMG
 ではありません。端子はドレイン、ゲート、ソースで、`M` の行のバルクのノードは受け付けますが使い
 ません。`.MODEL` のカードのパラメーターはすべてデバイスに渡し、FinFET にないパラメーターや範囲外の
 値は、警告を出して無視します。素子の行のパラメーターは `L` だけを読み、それはカードより優先します。
@@ -514,11 +514,11 @@ FinFET は、kirimaspice 独自の簡略化した二乗則のモデルです（`
 | --- | --- | --- | --- |
 | `NFIN` | フィンの数 | 1 | 1 |
 | `HFIN` | フィンの高さ [m] | 30e-9 | 30e-9 |
-| `TFIN` | フィンの厚さ [m]。読みますが、電流には使いません | 7e-9 | 7e-9 |
+| `TFIN` | フィンの厚さ [m] | 7e-9 | 7e-9 |
 | `L` | ゲート長 [m] | 1e-6 | 1e-6 |
 | `VTH`、`VTH0` または `VTO` | 符号つきのしきい値 [V] | 0.4 | −0.4 |
 | `U0` | 低電界の移動度 [m²/Vs] | 0.03 | 0.025 |
-| `VSAT` | 飽和速度 [m/s]。読みますが、電流には使いません | 1e5 | 8e4 |
+| `VSAT` | 飽和速度 [m/s] | 1e5 | 8e4 |
 | `SS` | サブスレッショルドスイング [V/桁] | 0.07 | 0.075 |
 | `DIBL` | V<sub>DS</sub> 1 V あたりのしきい値の低下 [V/V] | 0.05 | 0.06 |
 | `TOX` | ゲート酸化膜の厚さ [m] | 1e-9 | 1e-9 |
@@ -530,16 +530,26 @@ FinFET は、kirimaspice 独自の簡略化した二乗則のモデルです（`
 NMOS のドレインからソースへの電流を V<sub>GS</sub> と V<sub>DS</sub> で書きます。PMOS は同じ式を
 V<sub>SG</sub> と V<sub>SD</sub> で使い、電流はソースからドレインへ流れます。
 
-- W<sub>eff</sub> = `NFIN`·`HFIN`、C<sub>ox</sub> = 3.9 ε<sub>0</sub>/`TOX`、
-  β = `U0`·(`TNOM`/T)<sup>1.5</sup>·C<sub>ox</sub>·W<sub>eff</sub>/`L`。
-- V<sub>th</sub>(T) = `VTH` + `KT1`·(T − `TNOM`)。PMOS ではその絶対値を使います。
-  V<sub>DS</sub> > 0 のとき V<sub>th,eff</sub> = V<sub>th</sub>(T) − `DIBL`·V<sub>DS</sub>。
-- しきい値以上では、V<sub>ov</sub> = V<sub>GS</sub> − V<sub>th,eff</sub> として、V<sub>DS</sub> <
-  V<sub>ov</sub> なら β (V<sub>ov</sub> V<sub>DS</sub> − V<sub>DS</sub><sup>2</sup>/2)、それ以上なら
-  β V<sub>ov</sub><sup>2</sup>/2 です。
-- しきい値より下では β V<sub>t</sub><sup>2</sup> exp(V<sub>ov</sub> / (n V<sub>t</sub>))
-  (1 − exp(−V<sub>DS</sub>/V<sub>t</sub>)) で、n = `SS`/(V<sub>t</sub> ln 10) です。ゲート電圧が
-  `SS` 変わるごとに、電流は 1 桁変わります。
+- W<sub>eff</sub> = `NFIN`·(2·`HFIN` + `TFIN`)。フィンの両側面と上面の幅です。
+  C<sub>ox</sub> = 3.9 ε<sub>0</sub>/`TOX`、µ = `U0`·(`TNOM`/T)<sup>1.5</sup>。
+- V<sub>ov</sub> = V<sub>GS</sub> − V<sub>th</sub>(T) + `DIBL`·V<sub>DS</sub>。
+  V<sub>th</sub>(T) = `VTH` + `KT1`·(T − `TNOM`) で、PMOS ではその絶対値を使います。
+- F(v) = 2·s·ln(1 + exp(v/(2·s)))、s = `SS`/ln 10。EKV モデルの補間関数です（Enz、Krummenacher、
+  Vittoz、1995 年）。ソース側は F<sub>S</sub> = F(V<sub>ov</sub>)、ドレイン側は
+  F<sub>D</sub> = F(V<sub>ov</sub> − V<sub>DS</sub>) です。
+- I = W<sub>eff</sub>·C<sub>ox</sub>·F<sub>S</sub>·v/(1 + v/`VSAT`)。速度は
+  v = µ/(2·`L`)·(F<sub>S</sub><sup>2</sup> − F<sub>D</sub><sup>2</sup>)/F<sub>S</sub> です。
+- V<sub>DS</sub> < 0 では、ドレインをこの式のソースとします。
+
+どの領域でも 1 つの式なので、電流とその微分はしきい値で跳びません。
+β = µ·C<sub>ox</sub>·W<sub>eff</sub>/`L` とすると、極限は次のとおりです。
+
+| 領域 | 電流 |
+| --- | --- |
+| しきい値より上、V<sub>DS</sub> < V<sub>ov</sub>、速度が低いとき | β (V<sub>ov</sub> V<sub>DS</sub> − V<sub>DS</sub><sup>2</sup>/2) |
+| 飽和 | (β/2)·V<sub>ov</sub><sup>2</sup>/(1 + µ·V<sub>ov</sub>/(2·`VSAT`·`L`))。W<sub>eff</sub>·C<sub>ox</sub>·`VSAT`·V<sub>ov</sub> が上限 |
+| しきい値より下 | 2·β·s<sup>2</sup>·exp(V<sub>ov</sub>/s)·(1 − exp(−V<sub>DS</sub>/s))。ゲート電圧が `SS` 変わるごとに 1 桁 |
+
 - ドレインとソースの間に 10<sup>−12</sup> S があります。`CGS` と `CGD` は一定で、過渡解析では
   その積分法で積分します。ノイズ源は 4kT·(2/3)·g<sub>m</sub> と
   `KF`·|I<sub>D</sub>|<sup>`AF`</sup>/f です。

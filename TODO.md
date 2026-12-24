@@ -192,8 +192,9 @@ commit.
 - [x] **BSIM1** (L): the library's class is removed. It was a simplified
   model that no netlist could select; ngspice's BSIM1 (its `LEVEL` 4) is
   not ported.
-- [ ] **The FinFET** (M): the jump at the threshold, W<sub>eff</sub>, `TFIN` and `VSAT`. The reverse channel is implemented (`d7b705c`)
-  ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **The FinFET** (M): one equation without a jump at the threshold, the
+  gate's width around the fins with `TFIN`, and `VSAT`
+  ([reference manual](docs/REFERENCE_MANUAL.md#finfet-level12)).
 - [ ] **An operating point for an SCR or TRIAC below its holding current**
   (M). Between conducting and blocking the model has no state, and the
   iterates of a Newton iteration set and clear the latch

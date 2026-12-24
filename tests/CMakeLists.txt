@@ -271,6 +271,10 @@ add_executable(test_transient_solver unit/test_transient_solver.cpp)
 target_link_libraries(test_transient_solver PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_transient_solver PROPERTIES TIMEOUT 1200)
 
+add_executable(test_finfet unit/test_finfet.cpp)
+target_link_libraries(test_finfet PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_finfet PROPERTIES TIMEOUT 1200)
+
 add_executable(test_resistive_start unit/test_resistive_start.cpp)
 target_link_libraries(test_resistive_start PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_resistive_start PROPERTIES TIMEOUT 1200)

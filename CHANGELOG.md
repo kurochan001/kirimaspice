@@ -188,6 +188,13 @@
   `ITL4` iterations and without `.IC`. A saturated bipolar transistor stopped
   with "Failed to solve initial DC operating point", and a latch started halfway
   between its two states.
+- The FinFET (`LEVEL=12`) computes its current with one equation in every
+  region. The current jumped at the threshold. `TFIN` and `VSAT`, which were
+  read and not used, act on it: the gate's width is
+  `NFIN`·(2·`HFIN` + `TFIN`), not `NFIN`·`HFIN`, and `VSAT` limits the
+  carriers' velocity. With the default parameters the current at 0.8 V is
+  2.1 times the old one, and `NFIN` or `U0` of a fitted card needs a new value.
+  [The equation](docs/REFERENCE_MANUAL.md#finfet-level12)
 
 ## v0.0.1 — 2026-12-20
 

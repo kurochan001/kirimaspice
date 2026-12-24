@@ -626,7 +626,7 @@ whether a supplied perimeter includes the gate edge (default 1).
 
 ### FinFET (`LEVEL=12`)
 
-The FinFET is kirimaspice's own simplified square-law model
+The FinFET is kirimaspice's own simplified model
 (`src/devices/finfet.cpp`), not BSIM-CMG. Its terminals are drain, gate and
 source; a bulk node on the `M` line is accepted and not used. Every
 parameter of the `.MODEL` card goes to the device, and one that the FinFET
@@ -637,11 +637,11 @@ the element line's parameters only `L` is read; it overrides the card.
 | --- | --- | --- | --- |
 | `NFIN` | number of fins | 1 | 1 |
 | `HFIN` | fin height [m] | 30e-9 | 30e-9 |
-| `TFIN` | fin thickness [m]; read, not used by the current | 7e-9 | 7e-9 |
+| `TFIN` | fin thickness [m] | 7e-9 | 7e-9 |
 | `L` | gate length [m] | 1e-6 | 1e-6 |
 | `VTH`, `VTH0` or `VTO` | threshold [V], with its sign | 0.4 | −0.4 |
 | `U0` | low-field mobility [m²/Vs] | 0.03 | 0.025 |
-| `VSAT` | saturation velocity [m/s]; read, not used by the current | 1e5 | 8e4 |
+| `VSAT` | saturation velocity [m/s] | 1e5 | 8e4 |
 | `SS` | subthreshold swing [V/decade] | 0.07 | 0.075 |
 | `DIBL` | threshold lowering per volt of V<sub>DS</sub> [V/V] | 0.05 | 0.06 |
 | `TOX` | gate oxide thickness [m] | 1e-9 | 1e-9 |
@@ -654,19 +654,30 @@ The current from drain to source of an NMOS, with V<sub>GS</sub> and
 V<sub>DS</sub>; a PMOS has the same equations in V<sub>SG</sub> and
 V<sub>SD</sub>, with its current from source to drain:
 
-- W<sub>eff</sub> = `NFIN`·`HFIN`, C<sub>ox</sub> = 3.9 ε<sub>0</sub>/`TOX`,
-  β = `U0`·(`TNOM`/T)<sup>1.5</sup>·C<sub>ox</sub>·W<sub>eff</sub>/`L`.
-- V<sub>th</sub>(T) = `VTH` + `KT1`·(T − `TNOM`), its magnitude for a PMOS;
-  V<sub>th,eff</sub> = V<sub>th</sub>(T) − `DIBL`·V<sub>DS</sub> for
-  V<sub>DS</sub> > 0.
-- At or above the threshold, with V<sub>ov</sub> = V<sub>GS</sub> −
-  V<sub>th,eff</sub>: β (V<sub>ov</sub> V<sub>DS</sub> −
-  V<sub>DS</sub><sup>2</sup>/2) for V<sub>DS</sub> < V<sub>ov</sub>, and
-  β V<sub>ov</sub><sup>2</sup>/2 above.
-- Below the threshold: β V<sub>t</sub><sup>2</sup> exp(V<sub>ov</sub> /
-  (n V<sub>t</sub>)) (1 − exp(−V<sub>DS</sub>/V<sub>t</sub>)), with
-  n = `SS`/(V<sub>t</sub> ln 10), so the current changes by one decade per
-  `SS` of gate voltage.
+- W<sub>eff</sub> = `NFIN`·(2·`HFIN` + `TFIN`), the two sides and the top
+  of each fin; C<sub>ox</sub> = 3.9 ε<sub>0</sub>/`TOX`;
+  µ = `U0`·(`TNOM`/T)<sup>1.5</sup>.
+- V<sub>ov</sub> = V<sub>GS</sub> − V<sub>th</sub>(T) + `DIBL`·V<sub>DS</sub>,
+  where V<sub>th</sub>(T) = `VTH` + `KT1`·(T − `TNOM`), its magnitude for a
+  PMOS.
+- F(v) = 2·s·ln(1 + exp(v/(2·s))) with s = `SS`/ln 10, the interpolation
+  function of the EKV model (Enz, Krummenacher and Vittoz, 1995).
+  F<sub>S</sub> = F(V<sub>ov</sub>) at the source and
+  F<sub>D</sub> = F(V<sub>ov</sub> − V<sub>DS</sub>) at the drain.
+- I = W<sub>eff</sub>·C<sub>ox</sub>·F<sub>S</sub>·v/(1 + v/`VSAT`), with the
+  velocity v = µ/(2·`L`)·(F<sub>S</sub><sup>2</sup> −
+  F<sub>D</sub><sup>2</sup>)/F<sub>S</sub>.
+- For V<sub>DS</sub> < 0 the drain is the source of these equations.
+
+One equation holds in every region, so the current and its derivatives have
+no jump at the threshold. Its limits, with β = µ·C<sub>ox</sub>·W<sub>eff</sub>/`L`:
+
+| Region | Current |
+| --- | --- |
+| Above the threshold, V<sub>DS</sub> < V<sub>ov</sub>, slow carriers | β (V<sub>ov</sub> V<sub>DS</sub> − V<sub>DS</sub><sup>2</sup>/2) |
+| Saturation | (β/2)·V<sub>ov</sub><sup>2</sup>/(1 + µ·V<sub>ov</sub>/(2·`VSAT`·`L`)), at most W<sub>eff</sub>·C<sub>ox</sub>·`VSAT`·V<sub>ov</sub> |
+| Below the threshold | 2·β·s<sup>2</sup>·exp(V<sub>ov</sub>/s)·(1 − exp(−V<sub>DS</sub>/s)): one decade per `SS` of gate voltage |
+
 - 10<sup>−12</sup> S lies between drain and source. `CGS` and `CGD` are
   constant, and the transient integrates them by its method. The noise
   sources are 4kT·(2/3)·g<sub>m</sub> and `KF`·|I<sub>D</sub>|<sup>`AF`</sup>/f.

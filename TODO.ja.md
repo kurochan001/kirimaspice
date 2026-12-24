@@ -146,8 +146,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [ ] **BSIM3v3**（L）。簡略化した BSIM3 の代わりにします（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [x] **BSIM1**（L）。ライブラリのクラスを削除しました。ネットリストから選べない簡略化したモデルでした。
   ngspice の BSIM1（その `LEVEL` 4）は移植していません。
-- [ ] **FinFET**（M）。しきい値での跳び、W<sub>eff</sub>、`TFIN` と `VSAT` です。逆方向のチャネルは実装済みです（`d7b705c`）
-  （[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
+- [x] **FinFET**（M）。しきい値で跳ばない 1 つの式、`TFIN` を含むフィンのまわりのゲートの幅、`VSAT` です
+  （[リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md#finfetlevel12)）。
 - [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません。
   ラッチは Newton 法の反復の途中の値で入ったり切れたりします（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
 - [ ] **Statz MESFET の電圧依存の端子電荷**（M）。ゲートの両接合の導通に対応しました（`d9ffba1`）。3 つの端子間容量はまだ一定です。[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)
