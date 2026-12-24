@@ -13,6 +13,10 @@
 - Statz MESFETs now conduct through both gate junctions. The model card
   accepts `IS` (default 1e-14 A). Set `IS=0` to disable Schottky current
   while keeping the `GMIN` shunts.
+- `CGS` and `CGD` of a Statz MESFET were constant capacitances. They now
+  give Statz's gate charge, with the new parameter `PB` (default 1 V), as in
+  ngspice-47. The capacitances follow the bias, so AC, pole–zero and
+  transient results of circuits with them change.
 - `.OPTIONS GMIN` now also sets the shunts across the junctions of diodes,
   JFETs, bipolar transistors and BSIM4, which were fixed at 1e-12 S. A
   netlist that does not set `GMIN` gives the same results as before, but

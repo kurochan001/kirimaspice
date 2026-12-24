@@ -21,5 +21,6 @@ inline constexpr Real kDefaultMesfetLambda = 0.0;
 inline constexpr Real kDefaultMesfetCgs = 0.0;
 inline constexpr Real kDefaultMesfetCgd = 0.0;
 inline constexpr Real kDefaultMesfetCds = 0.0;
+inline constexpr Real kDefaultMesfetPb = 1.0;
 
 }  // namespace kirimaspice::devices

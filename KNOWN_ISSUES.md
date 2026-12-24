@@ -488,9 +488,11 @@ says otherwise.
 - **The MESFET has ngspice's `LEVEL=1` only,** Statz's model (0.240741 A
   for BETA 0.1, VTO −2 V, B 0.3, ALPHA 2, VGS = 0 and VDS = 1 V, as
   ngspice-47 gives, run on 2026-11-21); its other levels, other models,
-  are an error. Both Schottky gate junctions conduct (`d9ffba1`).
-  Voltage-dependent terminal charge is still missing. The capacitances
-  `CGS`, `CGD` and `CDS` are constant. Curtice's
+  are an error. Both Schottky gate junctions conduct (`d9ffba1`). `CGS`,
+  `CGD` and `PB` give Statz's gate charge, whose capacitances agree with
+  ngspice-47's within 10<sup>−5</sup> at eight biases (run 2026-12-24);
+  `CDS` is constant. As in ngspice-47, `FC` has no effect; here a warning
+  names it. Curtice's
   model is the library's only (`MESFETModel::CURTICE`). The defaults are
   ngspice-45.2's since 2026-11-29, and `CDS`, which ngspice-45.2's MESFET
   does not have, is 0 by default. A `PMF` card uses the Statz

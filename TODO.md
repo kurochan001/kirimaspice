@@ -202,7 +202,9 @@ commit.
   (M). Between conducting and blocking the model has no state, and the
   iterates of a Newton iteration set and clear the latch
   ([device models](KNOWN_ISSUES.md#device-models)).
-- [ ] **Voltage-dependent terminal charge in Statz MESFETs** (M). Both gate junctions conduct (`d9ffba1`). The three terminal capacitances are still constant. [Device models](KNOWN_ISSUES.md#device-models)
+- [x] **Voltage-dependent terminal charge in Statz MESFETs** (M). `CGS`,
+  `CGD` and `PB` give Statz's gate charge. The capacitances and transients
+  agree with ngspice-47.
 - [x] **Noise** (S): the simplified BSIM3 and the GaN HEMT take
   4kT·(2/3)·g<sub>m</sub>, and the noise of level 3, the MESFET, the SCR
   and the TRIAC the circuit's temperature.

@@ -1313,6 +1313,64 @@ class CliAnalyses(unittest.TestCase):
         for actual, expected in zip(response, reference, strict=True):
             self.assertAlmostEqual(actual, expected, delta=2e-6)
 
+    def test_statz_gate_capacitances_follow_the_bias(self):
+        # ngspice-47 AC at 1 MHz: the currents of the source and the drain
+        # over omega are CGS and CGD of Statz's gate charge at the bias, below
+        # the threshold, above the 0.5 V limit and with VDS reversed.
+        for sign, vg, vd, extra, area, copies, cgs, cgd in (
+                (1, -0.5, 3, "", 1, 1, 1.02261034e-12, 4.05871989e-13),
+                (1, 0, 0.1, "", 1, 1, 1.08230198e-12, 8.86428085e-13),
+                (1, -2.5, 2, "", 1, 1, 2.34530160e-14, 3.92190943e-13),
+                (1, 0.6, 1, "", 1, 1, 2.00075742e-12, 5.18699054e-13),
+                (1, -0.2, -1.5, "", 1, 1, 4.59389474e-13, 2.06137616e-12),
+                (-1, -0.5, 3, "", 2.3, 1, 2.35200378e-12, 9.33505575e-13),
+                (-1, 0.3, 0.4, "", 0.4, 2, 1.31394555e-12, 5.98459461e-13),
+                (1, -1, 0, "CGS=0", 1, 1, 2.00000000e-13, 2.00000000e-13)):
+            with self.subTest(sign=sign, vg=vg, vd=vd):
+                result, _ = self.run_deck(
+                    f"Statz gate charge\nVg g 0 {sign*vg} AC 1\nVd d 0 {sign*vd}\nVs s 0 0\n"
+                    f"Z1 d g s zm AREA={area} M={copies}\n.model zm {'NMF' if sign > 0 else 'PMF'} BETA=1m "
+                    f"LAMBDA=.02 IS=0 PB=.8 ALPHA=1.7 VTO=-1.8 CGD=.4p {extra or 'CGS=1.3p'}\n"
+                    ".ac lin 1 1meg 1meg\n.print ac ii(Vs) ii(Vd) ii(Vg)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                _, rows = self.table(result.stdout, "AC Analysis Table")
+                omega = 2e6 * math.pi
+                for actual, expected in zip(rows[0][1:], (cgs, cgd, -cgs - cgd), strict=True):
+                    self.assertAlmostEqual(actual / omega / expected, 1, delta=1e-5)
+
+    def test_statz_gate_charge_in_the_transient(self):
+        # ngspice-47 with GEAR and steps of 0.5 ps. A pass transistor whose
+        # drain voltage changes its sign, and a P-channel inverter stage.
+        card = "BETA=2m LAMBDA=.02 ALPHA=1.7 B=.3 VTO=-1.8 PB=.8 CGS=1.3p CGD=.4p"
+        for circuit, points in (
+                (f"Vin a 0 SIN(0 .8 300meg)\nRa a d 200\nVg gg 0 PULSE(-3 .2 1n .1n .1n 3n 10n)\n"
+                 f"Rg gg g 800\nZ1 d g b zm\nRb b 0 400\nCb b 0 .5p\n.model zm NMF {card}\n",
+                 {"1.2n": (-1.794890, .987371, .109932), "2n": (-1.030582, -.159402, .104171),
+                  "3.5n": (.068355, .163122, .111148), "4.3n": (-.323455, .212316, -.017267),
+                  "5n": (-1.850241, -.089829, -.347788)}),
+                (f"Vdd b 0 -5\nRd b d 1.2k\nVin in 0 PULSE(2.5 -.3 .5n .2n .2n 3n 10n)\nRg in g 500\n"
+                 f"Z1 d g 0 zm\nCl d 0 .2p\n.model zm PMF {card}\n",
+                 {"1.2n": (.706854, -4.868690, -5), "2n": (.351091, -2.924400, -5),
+                  "3.5n": (.005904, -.941453, -5), "4.3n": (1.084091, -1.292460, -5),
+                  "5n": (1.726676, -3.146363, -5)})):
+            for method in ("trap", "gear"):
+                with self.subTest(method=method, circuit=circuit):
+                    measures = "".join(f".meas tran {node}{i} find v({node}) at={at}\n"
+                                       for i, at in enumerate(points) for node in "gdb")
+                    result, _ = self.run_deck(f"Statz gate charge\n{circuit}.options method={method}\n"
+                                              f".tran 2p 5.1n 0 2p\n{measures}.end\n")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    for i, expected in enumerate(points.values()):
+                        for node, value in zip("gdb", expected, strict=True):
+                            actual = re.search(rf"^{node}{i}\s*=\s*(\S+)", result.stdout, re.M | re.I)
+                            self.assertIsNotNone(actual, result.stdout)
+                            self.assertAlmostEqual(float(actual[1]), value, delta=1e-3)
+
+    def test_statz_gate_potential_must_exceed_the_limit_of_the_charge(self):
+        result, _ = self.run_deck("t\nVd d 0 1\nZ1 d 0 0 zm\n.model zm NMF PB=.5 CGS=1p\n.op\n.end\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PB must be finite and above 0.5 V", result.stdout + result.stderr)
+
     def test_statz_p_channel_model_threshold(self):
         # PMF uses the same model-card threshold as its mirrored NMF.
         # ngspice-47, both drain orientations and both threshold signs.

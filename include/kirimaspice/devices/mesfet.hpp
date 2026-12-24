@@ -15,6 +15,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <algorithm>
+#include <utility>
 
 namespace kirimaspice::devices {
 
@@ -35,7 +36,9 @@ enum class MESFETModel {
 /// 2. Statz model (Level 2), as Statz et al. (IEEE Trans. Electron Devices
 ///    ED-34, 1987) and ngspice-47's MESFET give it:
 ///    Id = beta(Vgs-Vto)^2/(1+B(Vgs-Vto)) (1+lambda*Vds) (1-(1-alpha*Vds/3)^3)
-///    below Vds = 3/alpha, and without the last factor above it.
+///    below Vds = 3/alpha, and without the last factor above it. The gate
+///    charge of the same paper stands behind CGS and CGD (gate_charge);
+///    Curtice's model takes them as constant.
 /// VP is kept for the API and used by neither.
 ///
 /// @tparam Pol MESFETPolarity::N for N-channel, MESFETPolarity::P for P-channel
@@ -133,26 +136,28 @@ public:
         const NodeId g = nodes_[1];
         const NodeId s = nodes_[2];
 
-        // CGS, CGD and CDS, integrated by the transient's method as a
-        // capacitor is (device_utils::CapacitorHistory), from the first node
-        // to the second; for the P-channel device the voltages are S-G, D-G
-        // and S-D (accept_solution)
+        // The charges of the gate-source and gate-drain branches and of CDS,
+        // integrated by the transient's method (device_utils::CapacitorHistory),
+        // from the first node to the second; for the P-channel device the
+        // voltages are S-G, D-G and S-D (branch_voltages)
         const int di = (d > 0) ? static_cast<int>(d - 1) : -1;
         const int gi = (g > 0) ? static_cast<int>(g - 1) : -1;
         const int si = (s > 0) ? static_cast<int>(s - 1) : -1;
-        auto companion = [&](const device_utils::CapacitorHistory& h, Real c, int n1, int n2) {
-            h.stamp(mna, n1, n2, c, method, timestep, bdf_coef, tr_bdf2_coef);
+        const BranchVoltages v = branch_voltages(core::safe_get_node_voltage(node_voltages, d),
+                                                 core::safe_get_node_voltage(node_voltages, g),
+                                                 core::safe_get_node_voltage(node_voltages, s));
+        auto stamp = [&](const device_utils::CapacitorHistory& h, int n1, int n2, Real voltage,
+                         const core::Depletion& charge) {
+            if constexpr (Pol == MESFETPolarity::P) std::swap(n1, n2);
+            h.stamp_charge(mna, n1, n2, voltage, charge, method, timestep, bdf_coef, tr_bdf2_coef);
         };
-        const auto [cgs, cgd, cds] = terminal_capacitances();
-        if constexpr (Pol == MESFETPolarity::N) {
-            companion(cgs_hist_, cgs, gi, si);
-            companion(cgd_hist_, cgd, gi, di);
-            companion(cds_hist_, cds, di, si);
-        } else {
-            companion(cgs_hist_, cgs, si, gi);
-            companion(cgd_hist_, cgd, di, gi);
-            companion(cds_hist_, cds, si, di);
+        if (cgs_ > 0.0 || cgd_ > 0.0) {
+            const auto [source, drain] = gate_branches(v);
+            stamp(cgs_hist_, gi, si, v.gs, source);
+            stamp(cgd_hist_, gi, di, v.gd, drain);
         }
+        const Real cds = area_copies_ * cds_;
+        if (cds > 0.0) stamp(cds_hist_, di, si, v.ds, {cds * v.ds, cds});
     }
 
     bool is_linear() const override { return false; }
@@ -170,17 +175,20 @@ public:
         });
     }
 
-    // Linearize the same channel as DC, then place the three model
-    // capacitances on their terminal pairs for AC or pole-zero analysis.
+    // Linearize the same channel as DC, then place the capacitances at the
+    // bias on their terminal pairs for AC or pole-zero analysis.
     template<class Matrix, class StampCapacitance>
     void stamp_small_signal(Matrix& matrix, const DenseVector& bias, StampCapacitance stamp_c) const {
         const Channel ch = channel_at(bias);
         stamp_channel(matrix, ch);
         stamp_gate_junctions(matrix, bias, nullptr);
-        const auto [cgs, cgd, cds] = terminal_capacitances();
+        const BranchVoltages v = branch_voltages(core::safe_get_node_voltage(bias, nodes_[0]),
+                                                 core::safe_get_node_voltage(bias, nodes_[1]),
+                                                 core::safe_get_node_voltage(bias, nodes_[2]));
+        const auto [gate, cgs, cgd] = gate_charge(v.gs, v.gd);
         stamp_c(nodes_[1], nodes_[2], cgs);
         stamp_c(nodes_[1], nodes_[0], cgd);
-        stamp_c(nodes_[0], nodes_[2], cds);
+        stamp_c(nodes_[0], nodes_[2], area_copies_ * cds_);
         const Real gm = std::abs(ch.dg);
         const Real gds = std::abs(ch.dd);
 
@@ -247,27 +255,16 @@ public:
     }
 
     void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override {
-        const Real vd = core::accepted_node_voltage(node_voltages, nodes_[0]);
-        const Real vg = core::accepted_node_voltage(node_voltages, nodes_[1]);
-        const Real vs = core::accepted_node_voltage(node_voltages, nodes_[2]);
-        const auto [cgs, cgd, cds] = terminal_capacitances();
-        charges.insert(charges.end(), {cgs * (vg - vs), cgd * (vg - vd), cds * (vd - vs)});
+        const BranchVoltages v = accepted_branch_voltages(node_voltages);
+        const auto [source, drain] = gate_branches(v);
+        charges.insert(charges.end(), {source.q, drain.q, area_copies_ * cds_ * v.ds});
     }
 
     void reset_state() override {
         cgs_hist_.reset();
         cgd_hist_.reset();
         cds_hist_.reset();
-        v_gs_prev_ = 0.0;
-        v_gd_prev_ = 0.0;
-        v_ds_prev_ = 0.0;
-        v_gs_prev2_ = 0.0;
-        v_gd_prev2_ = 0.0;
-        v_ds_prev2_ = 0.0;
-        charge_gs_prev_ = 0.0;
-        charge_gd_prev_ = 0.0;
-        charge_ds_prev_ = 0.0;
-        first_accept_ = true;
+        last_ = {};
         // The step limiting starts from 0 V again, as for a new device
         ctrl_last_eval_ = ds_last_eval_ = 0.0;
         ctrl_last_eval_saved_ = ds_last_eval_saved_ = 0.0;
@@ -285,16 +282,7 @@ public:
         saved_junction_bias_ = junction_bias_;
         ctrl_last_eval_saved_ = ctrl_last_eval_;
         ds_last_eval_saved_ = ds_last_eval_;
-        saved_.v_gs = v_gs_prev_;
-        saved_.v_gd = v_gd_prev_;
-        saved_.v_ds = v_ds_prev_;
-        saved_.v_gs2 = v_gs_prev2_;
-        saved_.v_gd2 = v_gd_prev2_;
-        saved_.v_ds2 = v_ds_prev2_;
-        saved_.charge_gs = charge_gs_prev_;
-        saved_.charge_gd = charge_gd_prev_;
-        saved_.charge_ds = charge_ds_prev_;
-        saved_.first_accept = first_accept_;
+        saved_.last = last_;
         saved_.cgs = cgs_hist_;
         saved_.cgd = cgd_hist_;
         saved_.cds = cds_hist_;
@@ -304,58 +292,19 @@ public:
         junction_bias_ = saved_junction_bias_;
         ctrl_last_eval_ = ctrl_last_eval_saved_;
         ds_last_eval_ = ds_last_eval_saved_;
-        v_gs_prev_ = saved_.v_gs;
-        v_gd_prev_ = saved_.v_gd;
-        v_ds_prev_ = saved_.v_ds;
-        v_gs_prev2_ = saved_.v_gs2;
-        v_gd_prev2_ = saved_.v_gd2;
-        v_ds_prev2_ = saved_.v_ds2;
-        charge_gs_prev_ = saved_.charge_gs;
-        charge_gd_prev_ = saved_.charge_gd;
-        charge_ds_prev_ = saved_.charge_ds;
-        first_accept_ = saved_.first_accept;
+        last_ = saved_.last;
         cgs_hist_ = saved_.cgs;
         cgd_hist_ = saved_.cgd;
         cds_hist_ = saved_.cds;
     }
 
     void accept_solution(const DenseVector& node_voltages) override {
-        const NodeId d = nodes_[0];
-        const NodeId g = nodes_[1];
-        const NodeId s = nodes_[2];
-
-        const Real vd = (d > 0) ? node_voltages[d] : 0.0;
-        const Real vg = (g > 0) ? node_voltages[g] : 0.0;
-        const Real vs = (s > 0) ? node_voltages[s] : 0.0;
-
-        v_gs_prev2_ = v_gs_prev_;
-        v_gd_prev2_ = v_gd_prev_;
-        v_ds_prev2_ = v_ds_prev_;
-
-        if constexpr (Pol == MESFETPolarity::N) {
-            v_gs_prev_ = vg - vs;
-            v_gd_prev_ = vg - vd;
-            v_ds_prev_ = vd - vs;
-        } else {
-            v_gs_prev_ = vs - vg;
-            v_gd_prev_ = vd - vg;
-            v_ds_prev_ = vs - vd;
-        }
-
-        const bool intermediate = cgs_hist_.is_tr_bdf2_first_stage();
-        cgs_hist_.accept(v_gs_prev_);
-        cgd_hist_.accept(v_gd_prev_);
-        cds_hist_.accept(v_ds_prev_);
-
-        // Stage 2 needs the intermediate voltages in the companions, but
-        // the charge change for LTE spans the whole attempted step.
-        if (intermediate) return;
-        const auto [cgs, cgd, cds] = terminal_capacitances();
-        charge_gs_prev_ = cgs * v_gs_prev_;
-        charge_gd_prev_ = cgd * v_gd_prev_;
-        charge_ds_prev_ = cds * v_ds_prev_;
-
-        first_accept_ = false;
+        const BranchVoltages v = accepted_branch_voltages(node_voltages);
+        const auto [source, drain] = gate_branches(v);
+        cgs_hist_.accept(source.q);
+        cgd_hist_.accept(drain.q);
+        cds_hist_.accept(area_copies_ * cds_ * v.ds);
+        last_ = v;
     }
 
     std::optional<Real> get_parameter(const std::string& param_name) const override {
@@ -371,6 +320,7 @@ public:
         if (name_upper == "CGS") return cgs_;
         if (name_upper == "CGD") return cgd_;
         if (name_upper == "CDS") return cds_;
+        if (name_upper == "PB") return pb_;
         if (name_upper == "KF") return kf_;
         if (name_upper == "AF") return af_;
         if (name_upper == "EF") return ef_;
@@ -467,6 +417,14 @@ public:
         saturation_current_ = saturation_current;
     }
 
+    /// PB [V], the built-in potential of the gate charge. Statz's charge goes
+    /// on linearly from kGateChargeLimit, which PB must therefore exceed.
+    void set_gate_potential(Real pb) {
+        if (!(pb > kGateChargeLimit) || !std::isfinite(pb))
+            throw std::invalid_argument("Statz MESFET PB must be finite and above 0.5 V");
+        pb_ = pb;
+    }
+
     void set_junction_gmin(Real conductance) override { junction_gmin_ = conductance; }
 
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
@@ -480,8 +438,66 @@ public:
 private:
     static constexpr char polarity_char() { return (Pol == MESFETPolarity::N) ? 'N' : 'P'; }
 
-    std::array<Real, 3> terminal_capacitances() const {
-        return {area_copies_ * cgs_, area_copies_ * cgd_, area_copies_ * cds_};
+    // The voltages of the three charges in the N-channel frame: gate-source,
+    // gate-drain and drain-source, the other way round for the P channel
+    struct BranchVoltages {
+        Real gs = 0.0, gd = 0.0, ds = 0.0;
+    };
+
+    static BranchVoltages branch_voltages(Real vd, Real vg, Real vs) {
+        return {polarity_sign * (vg - vs), polarity_sign * (vg - vd), polarity_sign * (vd - vs)};
+    }
+
+    BranchVoltages accepted_branch_voltages(const DenseVector& voltages) const {
+        return branch_voltages(core::accepted_node_voltage(voltages, nodes_[0]),
+                               core::accepted_node_voltage(voltages, nodes_[1]),
+                               core::accepted_node_voltage(voltages, nodes_[2]));
+    }
+
+    // Statz's delta and VMAX, as SPICE has them [V]: the width of the change
+    // to the pinched-off channel, and the gate voltage from which the charge
+    // goes on linearly
+    static constexpr Real kGateChargeWidth = 0.2;
+    static constexpr Real kGateChargeLimit = 0.5;
+
+    // The charge of the gate and its derivatives by the two gate voltages
+    struct GateCharge {
+        Real q, gs, gd;
+    };
+
+    // Statz et al.: CGS belongs to the junction with the higher voltage, CGD
+    // to the other, and the two change places smoothly over 1/ALPHA around
+    // VDS = 0. The depletion charge of CGS ends at VTO, where the channel is
+    // pinched off. The derivatives agree with the capacitances of ngspice-47's
+    // AC analysis within 3e-12 at eight biases (run 2026-12-24).
+    GateCharge gate_charge(Real v_gs, Real v_gd) const {
+        const Real cgs = area_copies_ * cgs_, cgd = area_copies_ * cgd_;
+        if (model_ == MESFETModel::CURTICE) return {cgs * v_gs + cgd * v_gd, cgs, cgd};
+        const Real v_ds = v_gs - v_gd;
+        const Real spread = std::hypot(v_ds, 1.0 / alpha_);
+        const Real higher = 0.5 * (v_gs + v_gd + spread), lower = higher - spread;
+        const Real over = higher - threshold();
+        const Real width = std::hypot(over, kGateChargeWidth);
+        const Real v = 0.5 * (higher + threshold() + width);  // higher, but not below VTO
+        const Real depleted = std::min(v, kGateChargeLimit);
+        const Real root = std::sqrt(1.0 - depleted / pb_);
+        const Real slope = 0.5 * cgs / root * (1.0 + over / width);
+        const Real share = 0.5 * (1.0 + v_ds / spread), rest = 1.0 - share;
+        return {cgs * (2.0 * depleted / (1.0 + root) + (v - depleted) / root) + cgd * lower,
+                slope * share + cgd * rest, slope * rest + cgd * share};
+    }
+
+    // The gate charge is one function of two voltages. Its change since the
+    // last accepted point, from 0 at 0 V, goes to the gate-source and the
+    // gate-drain branch as in SPICE: each takes the change along its own
+    // voltage, the mean of the two paths, so that their sum is the change of
+    // the gate charge. The slope for the Newton iteration is that of the
+    // branch's own voltage.
+    std::array<core::Depletion, 2> gate_branches(const BranchVoltages& v) const {
+        const GateCharge now = gate_charge(v.gs, v.gd), last = gate_charge(last_.gs, last_.gd);
+        const GateCharge source = gate_charge(v.gs, last_.gd), drain = gate_charge(last_.gs, v.gd);
+        return {{{cgs_hist_.last_voltage() + 0.5 * (now.q - drain.q + source.q - last.q), 0.5 * (now.gs + source.gs)},
+                 {cgd_hist_.last_voltage() + 0.5 * (now.q - source.q + drain.q - last.q), 0.5 * (now.gd + drain.gd)}}};
     }
 
     // Statz uses the thermal voltage at 27 C for both Schottky junctions.
@@ -691,7 +707,7 @@ private:
     MESFETModel model_;
     Real beta_, vto_, lambda_, alpha_, b_, vp_;
     bool threshold_in_model_frame_ = false;
-    Real cgs_, cgd_, cds_;
+    Real cgs_, cgd_, cds_, pb_ = kDefaultMesfetPb;
     Real kf_, af_, ef_;
     Real area_copies_ = 1.0, copies_ = 1.0;
     Real saturation_current_ = kDefaultMesfetIs, junction_gmin_ = core::GMIN_DEFAULT;
@@ -707,22 +723,12 @@ private:
     Real ctrl_last_eval_saved_ = 0.0;    // the two at save_state
     Real ds_last_eval_saved_ = 0.0;
     mutable bool limited_in_last_stamp_ = false;
-    mutable Real v_gs_prev_ = 0.0;
-    mutable Real v_gd_prev_ = 0.0;
-    mutable Real v_ds_prev_ = 0.0;
+    // The accepted charges, and the voltages of the point they belong to
     device_utils::CapacitorHistory cgs_hist_, cgd_hist_, cds_hist_;
-    mutable Real v_gs_prev2_ = 0.0;
-    mutable Real v_gd_prev2_ = 0.0;
-    mutable Real v_ds_prev2_ = 0.0;
-    mutable Real charge_gs_prev_ = 0.0;
-    mutable Real charge_gd_prev_ = 0.0;
-    mutable Real charge_ds_prev_ = 0.0;
-    mutable bool first_accept_ = true;
+    BranchVoltages last_;
     // The accepted state above at save_state
     struct Accepted {
-        Real v_gs = 0.0, v_gd = 0.0, v_ds = 0.0, v_gs2 = 0.0, v_gd2 = 0.0, v_ds2 = 0.0;
-        Real charge_gs = 0.0, charge_gd = 0.0, charge_ds = 0.0;
-        bool first_accept = true;
+        BranchVoltages last;
         device_utils::CapacitorHistory cgs, cgd, cds;
     } saved_;
 };

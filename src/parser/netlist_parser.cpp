@@ -5396,6 +5396,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
     Real cgs = devices::kDefaultMesfetCgs;
     Real cgd = devices::kDefaultMesfetCgd;
     Real cds = devices::kDefaultMesfetCds;
+    Real pb = devices::kDefaultMesfetPb;      // Built-in potential of the gate charge [V]
     Real kf = 0.0;           // Flicker noise coefficient
     Real af = 1.0;           // Flicker noise current exponent
     Real ef = 1.0;           // Flicker noise frequency exponent
@@ -5455,6 +5456,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                 if (model_def.params.count("cgs")) cgs = model_def.params.at("cgs");
                 if (model_def.params.count("cgd")) cgd = model_def.params.at("cgd");
                 if (model_def.params.count("cds")) cds = model_def.params.at("cds");
+                if (model_def.params.count("pb")) pb = model_def.params.at("pb");
                 if (model_def.params.count("rd")) rd = model_def.params.at("rd");
                 if (model_def.params.count("rs")) rs = model_def.params.at("rs");
                 if (model_def.params.count("kf")) kf = model_def.params.at("kf");
@@ -5465,7 +5467,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                 for (const auto& [key, value] : model_def.params) {
                     static const std::set<std::string> kMesfet = {
                         "level", "beta", "vto", "lambda", "alpha", "b", "is", "cgs", "cgd",
-                        "cds", "rd", "rs", "kf", "af", "ef", "tnom"};
+                        "cds", "pb", "rd", "rs", "kf", "af", "ef", "tnom"};
                     if (!kMesfet.count(key)) unused.push_back(key);
                 }
                 warn_unused_card_names(state, "MESFET model " + potential_model, unused);
@@ -5519,6 +5521,8 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
                 cgd = value;
             } else if (key == "cds") {
                 cds = value;
+            } else if (key == "pb") {
+                pb = value;
             } else if (key == "kf") {
                 kf = value;
             } else if (key == "af") {
@@ -5563,6 +5567,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
         if (p_model_threshold) fet->set_model_threshold(vto);
         fet->set_instance_scale(area, copies);
         fet->set_gate_saturation_current(is);
+        fet->set_gate_potential(pb);
         spdlog::debug("Added MESFET_P: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
                      dev_name, drain, gate, source, model_str, beta, vto, lambda);
     } else {
@@ -5571,6 +5576,7 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
         auto fet = std::static_pointer_cast<devices::MESFET_N>(state.circuit->get_device(dev_name));
         fet->set_instance_scale(area, copies);
         fet->set_gate_saturation_current(is);
+        fet->set_gate_potential(pb);
         spdlog::debug("Added MESFET_N: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
                      dev_name, drain, gate, source, model_str, beta, vto, lambda);
     }

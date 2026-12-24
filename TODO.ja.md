@@ -151,7 +151,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   （[リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md#finfetlevel12)）。
 - [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません。
   ラッチは Newton 法の反復の途中の値で入ったり切れたりします（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
-- [ ] **Statz MESFET の電圧依存の端子電荷**（M）。ゲートの両接合の導通に対応しました（`d9ffba1`）。3 つの端子間容量はまだ一定です。[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)
+- [x] **Statz MESFET の電圧依存の端子電荷**（M）。`CGS`、`CGD`、`PB` が Statz のゲート電荷を決めます。
+  容量と過渡解析の波形が ngspice-47 と一致します。
 - [x] **ノイズ**（S）。簡略版の BSIM3 と GaN HEMT は 4kT·(2/3)·g<sub>m</sub> を、レベル 3、MESFET、SCR、TRIAC の
   ノイズは回路の温度を使います。
 - [x] **レベル 1 MOS のゲート重なり容量を指定の過渡積分法で積分する**（S）。`GateOverlapHistory` が `CGSO`、`CGDO`、`CGBO` に指定法を適用します。[デバイス別の積分法](docs/TRANSIENT_ANALYSIS.ja.md)

@@ -286,7 +286,7 @@ ngspice-47 が入力の段階で止まるのと同じく、`B` の行の入力�
 | `Q` | `IS`（1e-16 A。ngspice-45.2 と同じ）、`BF`（100）、`NF` または `N`（1）、`BR`（1）、`NR`（1）、`VAF` または `VA`（∞）、`VAR` または `VB`（∞）、`IKF` または `IK`（∞）、`IKR`（∞）、`RB`、`RBM`、`IRB`（0）、`RE`、`RC`（0 Ω）、`ISE`（0）、`NE`（1.5）、`ISC`（0）、`NC`（2）、`CJE`（0）、`VJE` または `PE`（0.75 V）、`MJE` または `ME`（0.33）、`CJC`（0）、`VJC` または `PC`（0.75 V）、`MJC` または `MC`（0.33）、`FC`（0.5。0.9999 を超える値は、ngspice-45.2 と同じく警告して 0.9999 とする）、`TF`、`TR`（0）、`PTF`（過剰位相、0°）、`XTI`（3）、`XTB`（0）、`EG`（1.11 eV）、`TNOM`（27 °C）、ノイズの `KF`（0）、`AF`（1）、`FF`（1）。カードが先で、素子の行が後 |
 | `M`、レベル 1 | カードがあれば ngspice-47 の既定値：`KP`（2e-5 A/V²）、`W`、`L`（100 µm）、カードの `VTO` または `VTH` と素子の行の `VTH`。デバイスの符号付き（0。正の値の PMOS はディプレッション型）、`GAMMA`（0、基板効果）、`PHI`（0.6 V）、`LAMBDA`（0）、`TNOM`（°C）、`TOX`（なし。Cox = 3.9 ε₀/`TOX`）、`U0` または `UO`（600 cm²/Vs。`KP` のないカードは、`TOX` があれば `KP` = `U0`·Cox）、ノイズの `KF`（0）、`AF`（1。周波数の指数）。ここは ngspice-45.2 と同じ。`TOX` はゲート容量も決める。ゲート容量、重なり容量、バルク接合電流と空乏容量は下記参照。カードなしの行の `NMOS` や `PMOS` は `W` 10 µm、`L` 1 µm、`VTH` ±0.7 V |
 | `J` | `NJF` か `PJF`。ngspice-45.2 と同じく ngspice のレベル 1（Shichman と Hodges。チャネルの両方向）：`VTO`（−2 V。どちらの極性でも）、`BETA`（1e-4 A/V²）、`LAMBDA`（0）、ゲートの接合それぞれの `IS`（1e-14 A）と `N`（1）、それと並列の GMIN、`CGS` と `CGD`（0）、空乏容量 C0/√(1 − V/`PB`)（`FC`·`PB` より上は直線で延長）、`PB`（1 V）、`FC`（0.5）、`RD` と `RS`（0 Ω。ドレインとソースに直列に入る抵抗で、面積で割る）、`TNOM`（27 °C）、`EG`（1.11 eV。IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))）。温度 T では、`VTO` は `VTOTC`·(T − TNOM) だけ動き、カードに `VTOTC` がなければ −`TCV`·(T − TNOM) だけ動く。`BETA` は `BETA`·1.01^(`BETATCE`·(T − TNOM)) で、カードに `BETATCE` がなければ `BETA`·(T/TNOM)^`BEX`（4 つとも既定は 0。0 と書いたものも、書いたものとして扱う）。`PB`、`CGS`、`CGD` は、ダイオードの VJ と CJO の温度則に M = 0.5 で従う。`B` はドーピングの裾（既定 1）。フリッカー雑音には `KF` と `AF` を使う。ほかは、名前を挙げて警告し、使わない（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
-| `Z` | `LEVEL`/`MODEL`（ngspice-47 と同じく 1 が既定でただ一つのレベルで Statz、V<sub>DS</sub> = 3/α より下で β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>)。ほかの `LEVEL` はエラー。[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)）、`BETA`（0.0025）、`VTO`（モデルカードでは `NMF`、`PMF` とも N チャネル基準。素子行の上書きは素子の符号を使う）、`AREA`、`M`、`RD`、`RS`、`LAMBDA`（0）、`ALPHA`（2）、`B`（0.3）、`CGS`、`CGD`（0）。ここまでの既定値は ngspice-45.2 と同じ。`IS`（モデルカード、1e-14 A）、`CDS`（0）、`KF`、`AF`、`EF`、`TNOM`（27 °C） |
+| `Z` | `LEVEL`/`MODEL`（ngspice-47 と同じく 1 が既定でただ一つのレベルで Statz、V<sub>DS</sub> = 3/α より下で β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>)。ほかの `LEVEL` はエラー。[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)）、`BETA`（0.0025）、`VTO`（モデルカードでは `NMF`、`PMF` とも N チャネル基準。素子行の上書きは素子の符号を使う）、`AREA`、`M`、`RD`、`RS`、`LAMBDA`（0）、`ALPHA`（2）、`B`（0.3）、`CGS`、`CGD`（0）、`PB`（1 V。0.5 V より大きいこと）。ここまでの既定値は ngspice-45.2 と同じ。`IS`（モデルカード、1e-14 A）、`CDS`（0）、`KF`、`AF`、`EF`、`TNOM`（27 °C） |
 | `S` | `VBF`（400 V）、`IGT`（20 mA）、`IH`（10 mA）、`IL`（30 mA）、`VGT`（1 V）、`RON`（0.1 Ω）、`VTM`（1.5 V）、`DV_DT`（10）、`TNOM`（27 °C） |
 | `Y` | `VBO`（400 V）、`IGT`（20 mA）、`IH`（10 mA）、`VGT`（1 V）、`RON`（0.1 Ω）、`VTM`（1.5 V）、`DV_DT` または `DVDT`（10）、`TNOM`（27 °C） |
 
@@ -294,6 +294,10 @@ ngspice-47 が入力の段階で止まるのと同じく、`B` の行の入力�
   飽和電流に `IS × AREA × M` を、並列コンダクタンスに `GMIN × M` を使います。
   熱電圧は 27 °C の値に固定しています。DC・過渡解析では接合電流を、AC・`.PZ` では
   動作点での微分コンダクタンスを使います。`IS=0` にしても並列コンダクタンスは残ります。
+- Statz MESFET の `CGS`、`CGD`、`PB` は、ngspice と同じく Statz の式のゲート電荷を決めます。`CGS` は電圧の
+  高いほうの接合（普通の使い方ではソース側）のもので、空乏層に従って変わります。`VTO` より下で 0 に近づき、
+  0.5 V より上では一定です。`CGD` はもう一方の接合のものです。両者は V<sub>DS</sub> = 0 の前後で、1/`ALPHA` の
+  幅で滑らかに入れ替わります。
 - レベル 1 の MOSFET は SPICE のものです。飽和領域で `Id = KP/2 W/L (VGS − Vth)² (1 + LAMBDA VDS)`、線形領域で
   `KP W/L ((VGS − Vth) VDS − VDS²/2) (1 + LAMBDA VDS)`、`Vth = VTO + GAMMA (√(PHI − VBS) − √PHI)` で、基板が順方向に
   バイアスされたときは、ngspice-47 と同じく、根の代わりに `√PHI − VBS/(2√PHI)` を使います。チャネルの熱雑音は
@@ -410,7 +414,7 @@ M 倍になり、接合の `GMIN` は変わりません。レベル 3 のカー�
 | `D` | 接合（`CJO`）、拡散（`TT`） | ショット、フリッカ、`RS` の熱雑音 | あり | `IS`、`N`、`CJ0` | 非対応 |
 | `Q` | 接合、走行電荷、過剰位相 | ショット、フリッカ、抵抗の熱雑音 | あり | `IS`、`BF`、`NF`、`BR`、`NR`、`VAF`、`VAR`、`IKF`、`IKR` | 対応 |
 | `J` | 二つのゲート接合 | チャネルの熱雑音、フリッカ | 接合は常に、`VTO` と `BETA` は係数を与えたとき | — | 対応 |
-| `Z` | 一定の `CGS`、`CGD`、`CDS` | チャネルの熱雑音、フリッカ | なし | `VTO`、`BETA`、`ALPHA`、`LAMBDA`、`CGS`、`CGD`、`CDS` | 対応 |
+| `Z` | `CGS`、`CGD`、`PB` によるゲート電荷、一定の `CDS` | チャネルの熱雑音、フリッカ | なし | `VTO`、`BETA`、`ALPHA`、`LAMBDA`、`CGS`、`CGD`、`CDS` | 対応 |
 | `M` レベル 1 | ゲート（Meyer、`TOX` があるとき）、ゲートの重なり、バルクの接合 | チャネルの熱雑音、フリッカ | あり | `VTO`、`KP`、`W`、`L` | 対応 |
 | `M` レベル 3 | ゲート（Meyer）、ゲートの重なり、バルクの接合 | チャネルの熱雑音、フリッカ | あり | `VTO`、`UO`、`W`、`L`、`GAMMA`、`THETA` | 対応 |
 | `M` BSIM3（簡略版） | ゲートの容量、バルクの接合 | チャネルの熱雑音、フリッカ | あり | `VTH0`、`W`、`L` | 非対応 |

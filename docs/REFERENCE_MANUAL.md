@@ -352,7 +352,7 @@ once per card, an element line's at that line. An instance parameter overrides t
 | `Q` | `IS` (1e-16 A, as in ngspice-45.2), `BF` (100), `NF` or `N` (1), `BR` (1), `NR` (1), `VAF` or `VA` (∞), `VAR` or `VB` (∞), `IKF` or `IK` (∞), `IKR` (∞), `RB`, `RBM`, `IRB` (0), `RE`, `RC` (0 Ω), `ISE` (0), `NE` (1.5), `ISC` (0), `NC` (2), `CJE` (0), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33), `CJC` (0), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33), `FC` (0.5; one above 0.9999 is taken as 0.9999 with a warning, as in ngspice-45.2), `TF`, `TR` (0), `PTF` (excess phase, 0°), `XTI` (3), `XTB` (0), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), `FF` (1); the card first, then the element line |
 | `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TNOM` (°C), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; `TOX` also gives the gate capacitance; see below for it, gate overlaps, bulk junction currents and depletion capacitances. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
 | `J` | `NJF` or `PJF`, ngspice's level 1 (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` sets the doping tail (default 1). `KF` and `AF` set flicker noise. Other parameters trigger a warning ([known issues](../KNOWN_ISSUES.md#device-models)) |
-| `Z` | `LEVEL`/`MODEL` (1, the default and the only level, as ngspice-47's: Statz, β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>) below V<sub>DS</sub> = 3/α; another `LEVEL` is an error; [known issues](../KNOWN_ISSUES.md#device-models)), `BETA` (0.0025), `VTO` (both `NMF` and `PMF` model cards use the N-channel frame, instance overrides use the device sign), `AREA`, `M`, `RD`, `RS`, `LAMBDA` (0), `ALPHA` (2), `B` (0.3), `CGS`, `CGD` (0), the defaults of ngspice-45.2, `IS` (model card, 1e-14 A), `CDS` (0), `KF`, `AF`, `EF`, `TNOM` (27 °C) |
+| `Z` | `LEVEL`/`MODEL` (1, the default and the only level, as ngspice-47's: Statz, β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>) below V<sub>DS</sub> = 3/α; another `LEVEL` is an error; [known issues](../KNOWN_ISSUES.md#device-models)), `BETA` (0.0025), `VTO` (both `NMF` and `PMF` model cards use the N-channel frame, instance overrides use the device sign), `AREA`, `M`, `RD`, `RS`, `LAMBDA` (0), `ALPHA` (2), `B` (0.3), `CGS`, `CGD` (0), `PB` (1 V, above 0.5 V), the defaults of ngspice-45.2, `IS` (model card, 1e-14 A), `CDS` (0), `KF`, `AF`, `EF`, `TNOM` (27 °C) |
 | `S` | `VBF` (400 V), `IGT` (20 mA), `IH` (10 mA), `IL` (30 mA), `VGT` (1 V), `RON` (0.1 Ω), `VTM` (1.5 V), `DV_DT` (10), `TNOM` (27 °C) |
 | `Y` | `VBO` (400 V), `IGT` (20 mA), `IH` (10 mA), `VGT` (1 V), `RON` (0.1 Ω), `VTM` (1.5 V), `DV_DT` or `DVDT` (10), `TNOM` (27 °C) |
 
@@ -361,6 +361,12 @@ once per card, an element line's at that line. An instance parameter overrides t
   Their thermal voltage is fixed at its 27 °C value. DC and transient
   analysis use the junction currents. AC and `.PZ` use their slopes at
   the operating point. Setting `IS=0` leaves the parallel conductance.
+- `CGS`, `CGD` and `PB` of the Statz MESFET give the charge of the gate by
+  Statz's equation, as in ngspice. `CGS` belongs to the junction with the
+  higher voltage, the source's in normal use, and follows its depletion
+  layer: it falls to 0 below `VTO`, and above 0.5 V it stays constant. `CGD`
+  belongs to the other junction. The two change places smoothly, over
+  1/`ALPHA`, around V<sub>DS</sub> = 0.
 - The level-1 MOSFET is SPICE's: `Id = KP/2 W/L (VGS − Vth)² (1 + LAMBDA
   VDS)` in saturation and `KP W/L ((VGS − Vth) VDS − VDS²/2) (1 + LAMBDA
   VDS)` in the linear region, with `Vth = VTO + GAMMA (√(PHI − VBS) −
@@ -517,7 +523,7 @@ device in a small circuit and reading its class.
 | `D` | junction (`CJO`), diffusion (`TT`) | shot, flicker, thermal of `RS` | yes | `IS`, `N`, `CJ0` | no |
 | `Q` | junctions, transit charge, excess phase | shot, flicker, thermal of the resistances | yes | `IS`, `BF`, `NF`, `BR`, `NR`, `VAF`, `VAR`, `IKF`, `IKR` | yes |
 | `J` | both gate junctions | channel thermal, flicker | junctions always, `VTO` and `BETA` by their coefficients | — | yes |
-| `Z` | constant `CGS`, `CGD`, `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `CGS`, `CGD`, `CDS` | yes |
+| `Z` | the gate charge of `CGS`, `CGD` and `PB`, a constant `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `CGS`, `CGD`, `CDS` | yes |
 | `M` level 1 | gate (Meyer, with `TOX`), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L` | yes |
 | `M` level 3 | gate (Meyer), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `UO`, `W`, `L`, `GAMMA`, `THETA` | yes |
 | `M` BSIM3 (simplified) | gate capacitances, bulk junctions | channel thermal, flicker | yes | `VTH0`, `W`, `L` | no |

@@ -280,7 +280,7 @@ lies at 3/`ALPHA`, whatever the gate voltage.
 | Current in saturation | `BETA` (V<sub>GS</sub> − `VTO`)² (1 + `LAMBDA` V<sub>DS</sub>) | the same, divided by 1 + `B` (V<sub>GS</sub> − `VTO`) |
 | At V(g) = 0, V(d) = 5 V | 4.40 mA | 2.75 mA |
 | Gate | A junction to source and drain, `IS` and `N` | A Schottky junction to source and drain, `IS` |
-| Capacitance | Follows the voltage, `CGS`, `CGD`, `PB` | Constant `CGS`, `CGD`, `CDS` |
+| Capacitance | Follows the voltage, `CGS`, `CGD`, `PB` | The same, by Statz's gate charge; a constant `CDS` |
 | Temperature | Yes | No |
 
 In normal use the gate junctions are reverse biased. A gate above about
