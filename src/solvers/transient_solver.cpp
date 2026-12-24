@@ -329,6 +329,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
     // Retry from the exact accepted time, even at a source breakpoint.
     const Real step_start = current_time_;
     const Real first_dt = current_dt;
+    Real switching_margin = kSwitchingMargin;
 
     // Every rejection shortens the step, so the loop ends at min_step
     for (;;) {
@@ -396,7 +397,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             return {status, current_dt, current_dt, false};
         }
 
-        if (const auto retry = retry_at_switching(current_dt, first_dt)) {
+        if (const auto retry = retry_at_switching(current_dt, first_dt, switching_margin)) {
             if (*retry < current_dt) rejects++;
             current_dt = *retry;
             continue;
@@ -689,7 +690,7 @@ std::optional<Real> TransientSolver::first_switching() const {
     return first;
 }
 
-std::optional<Real> TransientSolver::retry_at_switching(Real dt, Real first_dt) {
+std::optional<Real> TransientSolver::retry_at_switching(Real dt, Real first_dt, Real& margin) {
     const auto at = first_switching();
     if (!at || dt <= config_.transient.min_step) return std::nullopt;
     const Real early = *at * dt;
@@ -697,7 +698,11 @@ std::optional<Real> TransientSolver::retry_at_switching(Real dt, Real first_dt) 
     if (!elsewhere && history_count_ == 0) return std::nullopt;
     restore_device_states();
     spdlog::debug("A switch turns {:.3e} s into the step of {:.3e} s", early, dt);
-    if (elsewhere) return std::max(config_.transient.min_step, early * (1.0 - 1e-4));
+    if (elsewhere) {
+        const Real before = early * (1.0 - margin);
+        margin = std::min(10.0 * margin, 0.5);
+        return std::max(config_.transient.min_step, before);
+    }
     restart_integration();
     return dt;
 }
@@ -1494,6 +1499,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
     // of a breakpoint. The short remainder still ends at that breakpoint.
     if (dt_attempt == 0.0) dt_attempt = t_stop - t;
     const Real first_dt = dt_attempt;
+    Real switching_margin = kSwitchingMargin;
     // A caller's limit can cut a natural step. Preserve the original dt
     // exactly when the limit already lands on that step's rounded endpoint.
     const Real natural_end = advance_time(t, t_stop, dt_attempt);
@@ -1534,7 +1540,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         result.stats.total_iterations += iter_count;
 
         if (status == ConvergenceStatus::SUCCESS) {
-            const auto retry = retry_at_switching(dt_attempt, first_dt);
+            const auto retry = retry_at_switching(dt_attempt, first_dt, switching_margin);
             if (!retry) break; // accept
             dt_attempt = *retry;
             tried_backwards = false;

@@ -248,6 +248,9 @@
 - Messages give the line number of the file. The number was too low behind a
   continuation line, an `.IF` or a `.CONTROL` block, in a subcircuit body it
   was that of the `.SUBCKT` line, and in a `.CONTROL` block it was 0.
+- A switch whose control stops at its threshold, as with the default `VT` of 0
+  and a pulse from 0 V, no longer slows the transient: 20 µs of a boost
+  converter took 14 s and take 0.04 s.
 - A slip in a number no longer fills the memory: a `.DC` or `.STEP` of more
   than 4 294 967 295 values is an error, and a transient lists no more periods
   of a `PULSE` than `ITL5` allows it steps.

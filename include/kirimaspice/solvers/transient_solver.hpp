@@ -229,7 +229,14 @@ private:
     /// starts again there, as after a breakpoint of a source. Returns the
     /// step to solve again, with the states of the devices restored, or none
     /// when the solution stands.
-    std::optional<Real> retry_at_switching(Real dt, Real first_dt);
+    ///
+    /// The instant is estimated from a straight line between the ends of the
+    /// step. Of a control that reaches its threshold and stays there, the line
+    /// ends at the end of every step, however short. So each retry of a step
+    /// ends earlier than the estimate by ten times the part of the one
+    /// before, `margin`, which the caller starts at kSwitchingMargin.
+    std::optional<Real> retry_at_switching(Real dt, Real first_dt, Real& margin);
+    static constexpr Real kSwitchingMargin = 1e-4;
 
     /// The largest difference of two solutions of a node voltage, over
     /// LTE_RELTOL of the voltage and LTE_ABSTOL

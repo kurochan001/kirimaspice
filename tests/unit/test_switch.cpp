@@ -199,6 +199,30 @@ TEST(Switch, TurnsInsideTheEdgesOfItsControl) {
     }
 }
 
+// VT and VH are 0 by default, so a pulse from 0 V rests on the threshold and
+// turns the switch off where it arrives there. The estimate of that instant is
+// the end of every step across it, and the step was solved again 69 000 times
+// for each pulse, shorter by 1e-4 each time.
+TEST(Switch, ControlThatStopsAtTheThreshold) {
+    for (const std::string options : {"", ".options adaptive_step=1\n"}) {
+        SCOPED_TRACE(options);
+        auto deck = parse("V1 in 0 5\nR1 in x 1k\nS1 x 0 g 0 sw\nC1 x 0 1p\n"
+                          "Vg g 0 pulse(0 1 0 10n 10n 1u 2u)\n.model sw sw ron=1 roff=1meg\n"
+                          ".tran 2n 6u 0 20n\n" + options);
+        solvers::TransientSolver solver(*deck.circuit, deck.config);
+        const auto result = solver.solve(0.0, 6e-6, 2e-9);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        EXPECT_LT(result.stats.total_iterations, 10 * result.timepoints.size());
+        const auto x = deck.circuit->get_node_id("x") - 1;
+        const Real on = 5.0 / 1001.0, off = 5.0 / 1.001;
+        for (const auto& point : result.timepoints) {
+            const Real phase = std::fmod(point.time, 2e-6);
+            if (phase > 0.1e-6 && phase < 1.01e-6) EXPECT_NEAR(point.node_voltages[x], on, 1e-4) << point.time;
+            if (phase > 1.05e-6 && phase < 1.99e-6) EXPECT_NEAR(point.node_voltages[x], off, 1e-3) << point.time;
+        }
+    }
+}
+
 TEST(Switch, AcAndNoiseOfTheTwoStates) {
     for (const bool on : {true, false}) {
         SCOPED_TRACE(on);
