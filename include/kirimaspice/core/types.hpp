@@ -23,6 +23,7 @@
 
 namespace kirimaspice {
 
+namespace circuit { class CircuitGraph; }
 namespace parser { class ControlAlterations; }
 
 // Basic type definitions
@@ -764,6 +765,15 @@ struct ControlWaveformSweep {
     std::size_t first_measure;
 };
 
+struct SimulationConfig;
+
+/// The circuit of a netlist read for one temperature, with its subcircuits
+/// expanded, and the configuration that it refers to
+struct NetlistAtTemperature {
+    std::shared_ptr<circuit::CircuitGraph> circuit;
+    std::shared_ptr<SimulationConfig> config;
+};
+
 /// Simulation configuration
 struct SimulationConfig {
     // Common settings
@@ -789,6 +799,12 @@ struct SimulationConfig {
 
     // Temperature sweep
     TemperatureSweep temp_sweep;  ///< .TEMP temperature sweep configuration
+
+    /// Reads the netlist again for a temperature [K]. Set where values of
+    /// the netlist (parameters, elements, models, .IF) read TEMPER, whose
+    /// value is that of the temperature at which the netlist was read: an
+    /// analysis at another one needs the circuit from here.
+    std::function<NetlistAtTemperature(Real)> read_at_temperature;
 
     // DC sweep
     DCSweepConfig dc_sweep;   ///< .DC sweep configuration (supports nested/2D sweeps)

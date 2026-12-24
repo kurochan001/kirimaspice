@@ -320,6 +320,12 @@ public:
         i12_prev_ = saved_.i12_prev;
         first_accept_ = saved_.first_accept;
     }
+    void continue_from(const Device& other) override {
+        if (const auto* same = dynamic_cast<const std::remove_reference_t<decltype(*this)>*>(&other)) {
+            saved_ = {same->latched_on_, same->i12_prev_, same->first_accept_};
+            restore_state();
+        }
+    }
 
     void reset_state() override {
         latched_on_ = false;

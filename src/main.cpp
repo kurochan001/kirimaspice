@@ -30,6 +30,7 @@
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
+#include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/util/units.hpp"
 
 #include <spdlog/spdlog.h>
@@ -820,27 +821,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     return 0;
 }
 
-// While it lives, the messages of the runs of .MC, .WCASE and .OPTIMIZE are
-// not shown, unless with --log-level debug
-class QuietRuns {
-public:
-    QuietRuns() : level_(spdlog::get_level()) {
-        if (level_ > spdlog::level::debug) spdlog::set_level(spdlog::level::off);
-    }
-    ~QuietRuns() { spdlog::set_level(level_); }
-    QuietRuns(const QuietRuns&) = delete;
-
-private:
-    spdlog::level::level_enum level_;
-};
-
 // .MC: run the netlist again and again with new random numbers, after its
 // nominal run, and print the statistics of its results
 static int run_monte_carlo(const analysis::NetlistRunRequest& request, const MonteCarloConfig& config,
                            const std::string& csv) {
     spdlog::info("Running the Monte Carlo analysis: {} runs", config.num_runs);
     const auto table = [&] {
-        const QuietRuns quiet;
+        const util::QuietLog quiet(spdlog::level::off);
         return analysis::run_monte_carlo(request, config);
     }();
 
@@ -888,7 +875,7 @@ static int run_worst_case(const analysis::NetlistRunRequest& request, const Wors
     }
     WorstCaseResult result;
     try {
-        const QuietRuns quiet;
+        const util::QuietLog quiet(spdlog::level::off);
         result = analysis::WCaseAnalyzer(request, config).analyze();
     } catch (const std::invalid_argument& e) {
         spdlog::error(".WCASE: {}", e.what());
@@ -926,7 +913,7 @@ static int run_optimization(const analysis::NetlistRunRequest& request, const Op
     spdlog::info("Running the optimization of {}", config.objective_measure);
     OptimizerResult result;
     try {
-        const QuietRuns quiet;
+        const util::QuietLog quiet(spdlog::level::off);
         result = analysis::CircuitOptimizer(request, config).optimize();
     } catch (const std::invalid_argument& e) {
         spdlog::error(".OPTIMIZE: {}", e.what());
@@ -1259,8 +1246,15 @@ int main(int argc, char* argv[]) {
                 const OutputFiles files{with_suffix(output_file, suffix), ac_csv, base + suffix, raw_output_file,
                                         raw_binary_output_file, with_suffix(wav_output_file, suffix),
                                         wav_sample_rate, wav_bits_per_sample};
-                const int code = run_analyses(*circuit, run_config, control_sweeps, files, raw_append_mode,
-                                              raw_binary_append_mode);
+                // Values that read TEMPER belong to the first temperature
+                NetlistAtTemperature again;
+                if (temperature && *temperature != config.temperature && config.read_at_temperature) {
+                    again = config.read_at_temperature(*temperature);
+                    run_config = *again.config;
+                }
+                const int code = run_analyses(again.circuit ? *again.circuit : *circuit, run_config,
+                                              again.config ? again.config->control_sweeps : control_sweeps, files,
+                                              raw_append_mode, raw_binary_append_mode);
                 if (code != 0) {
                     return code;
                 }

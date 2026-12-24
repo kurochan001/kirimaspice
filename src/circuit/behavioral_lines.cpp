@@ -238,14 +238,20 @@ std::optional<Expression> read_table(const std::string& x, LineReader reader) {
     return out;
 }
 
-/// Whether an expression reads the solution, the time or the temperature:
-/// it calls V( or I(, or names TIME or TEMPER
-bool reads_solution(const std::string& expression) {
+/// Whether an expression names `wanted`, but for the nodes in V( and I(
+bool names(const std::string& expression, std::string_view wanted) {
     bool found = false;
     (void)util::substitute_names(expression, [&](const std::string& name) {
-        found = found || util::equals_icase(name, "time") || util::equals_icase(name, "temper");
+        found = found || util::equals_icase(name, wanted);
         return std::optional<std::string>();
     });
+    return found;
+}
+
+/// Whether an expression reads the solution or the time: it calls V( or I(,
+/// or names TIME
+bool reads_solution(const std::string& expression) {
+    bool found = names(expression, "time");
     for (std::size_t k = 0; k + 1 < expression.size() && !found; ++k) {
         const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(expression[k])));
         if ((c != 'V' && c != 'I') || (k > 0 && is_word(expression[k - 1]))) continue;
@@ -289,7 +295,8 @@ SolutionFunctions::SolutionFunctions(const std::string& netlist) {
         }
     }
     const auto reads = [&](std::size_t f) {
-        return reads_solution(all[f].body) || util::calls_function(all[f].body, "ddt");
+        return reads_solution(all[f].body) || names(all[f].body, "temper") ||
+               util::calls_function(all[f].body, "ddt");
     };
     const auto recursive = [&](std::size_t f) { return reached[f].contains(f); };
     for (std::size_t f = 0; f < all.size(); ++f) {
@@ -432,6 +439,24 @@ std::optional<BehavioralForm> behavioral_form(const std::vector<std::string>& to
 
 void set_behavioral_expression(std::vector<std::string>& tokens, const std::string& expression) {
     tokens.back() = fmt::format("{}={{{}}}", tokens.back().front(), expression);
+}
+
+bool values_read_temperature(const std::string& netlist) {
+    std::istringstream input(netlist);
+    std::string line;
+    std::getline(input, line);  // the title
+    while (std::getline(input, line)) {
+        const std::size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] == '*' || !names(line, "temper")) continue;
+        const auto tokens = util::split_netlist_line(line);
+        const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(line[first])));
+        if (!behavioral_form(tokens, letter)) return true;
+        // Its other words, such as TC1={...}, are values
+        for (std::size_t k = 0; k + 1 < tokens.size(); ++k) {
+            if (names(tokens[k], "temper")) return true;
+        }
+    }
+    return false;
 }
 
 std::string behavioral_lines(const std::string& netlist) {

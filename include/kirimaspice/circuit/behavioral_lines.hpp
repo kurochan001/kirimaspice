@@ -19,8 +19,8 @@ namespace kirimaspice::circuit {
 ///
 /// These are the lines of B; those of E and G with VALUE=, VOL=, CUR= or
 /// TABLE (ngspice manual, sections 5.2 and 5.3); and those of R, C and L
-/// whose value calls V( or I( or reads TIME or TEMPER (sections 3.3.4, 3.3.9
-/// and 3.3.13). The nodes of E and G may be written (<a>,<b>), also in the
+/// whose value calls V( or I( or reads TIME (sections 3.3.4, 3.3.9 and
+/// 3.3.13). The nodes of E and G may be written (<a>,<b>), also in the
 /// linear form, which then loses the brackets. The braces inside an
 /// expression become parentheses, so that V={k}*V(a)+1 is one expression.
 /// A call of a .FUNC whose body reads V(, I(, TIME or TEMPER or calls ddt(,
@@ -30,6 +30,11 @@ namespace kirimaspice::circuit {
 /// the lines keep their numbers. An error, with the line, if a function cannot
 /// be written out as it calls itself.
 std::string behavioral_lines(const std::string& netlist);
+
+/// Whether a line of such a netlist names TEMPER outside the expressions of
+/// that form, which read the temperature while an analysis runs: a value then
+/// belongs to the temperature at which the netlist is read
+bool values_read_temperature(const std::string& netlist);
 
 /// An error in a line of the netlist, counted from 1
 struct LineError : std::runtime_error {

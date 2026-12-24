@@ -1746,6 +1746,8 @@ ConvergenceStatus TransientSolver::solve_temp_sweep(Real t_start, Real t_stop, R
         // Create a new configuration with the current temperature
         SimulationConfig temp_config = config_;
         temp_config.temperature = temp;
+        // Values of the netlist that read TEMPER are other ones there
+        const auto netlist = config_.read_at_temperature ? config_.read_at_temperature(temp) : NetlistAtTemperature{};
 
         spdlog::debug("Temperature Sweep: Point {}/{} T={:.2f}K ({:.2f}°C)",
                      i + 1, config_.temp_sweep.temperatures.size(),
@@ -1753,7 +1755,7 @@ ConvergenceStatus TransientSolver::solve_temp_sweep(Real t_start, Real t_stop, R
 
         // Create a new TransientSolver for this temperature
         // (This ensures clean state for each temperature point)
-        TransientSolver temp_solver(circuit_, temp_config, execution_);
+        TransientSolver temp_solver(netlist.circuit ? *netlist.circuit : circuit_, temp_config, execution_);
 
         // Run transient analysis at this temperature
         TransientResult tran_result = temp_solver.solve(t_start, t_stop, timestep);

@@ -431,7 +431,8 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         // (CircuitGraph::add_behavioral_source), so it is not evaluated here:
         // the names of this instance's parameters are written as their values,
         // as ngspice-45.2 reads B1 o 0 V={g*V(i)} and V=g*V(i) in a body. The
-        // name and the nodes are kept, also a node with a parameter's name.
+        // name and the nodes are kept, also a node with a parameter's name,
+        // and so is TEMPER, which the expression reads while an analysis runs.
         auto tokens = util::split_netlist_line(behavioral_line(line));
         const auto form = tokens.empty() ? std::nullopt : behavioral_form(tokens, upper(tokens[0])[0]);
         if (!form) {
@@ -442,7 +443,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         set_behavioral_expression(tokens, util::substitute_parameter_names(
             form->expression, [&](const std::string& parameter) -> std::optional<Real> {
                 const auto it = scope.find(upper(parameter));
-                return it == scope.end() ? std::nullopt : std::optional(it->second);
+                return it == scope.end() || it->first == "TEMPER" ? std::nullopt : std::optional(it->second);
             }));
         substituted_lines.push_back({fmt::format("{}", fmt::join(tokens, " ")), scope});
     }

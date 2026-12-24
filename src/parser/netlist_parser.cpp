@@ -45,11 +45,15 @@
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/source_syntax.hpp"
 
 namespace kirimaspice::parser {
 namespace pegtl = tao::pegtl;
+
+// The parameter with the temperature of the circuit in degrees Celsius
+static const std::string kTemperatureName = "TEMPER";
 
 //==============================================================================
 // Helper Functions
@@ -4332,7 +4336,10 @@ static void parse_behavioral_device(const std::vector<std::string>& tokens, cons
         const auto same = [](const std::string& name) { return name; };
         expression = map_node_voltages(expression, same, same, copies);
     }
-    expression = util::substitute_parameter_names(expression, state.config->global_params);
+    // The expression reads TEMPER while an analysis runs
+    auto parameters = state.config->global_params;
+    parameters.erase(kTemperatureName);
+    expression = util::substitute_parameter_names(expression, parameters);
     switch (form.kind) {
         case 'R': expression = fmt::format("V({},{})/({})", np, nn, expression); break;
         case 'C': expression = fmt::format("({})*ddt(V({},{}))", expression, np, nn); break;
@@ -7144,6 +7151,10 @@ static void read_global_definitions(const std::string& content, ParseState& stat
         util::to_upper_inplace(key);
         last[key] = i;
     }
+    if (const auto temperature = last.find(kTemperatureName); temperature != last.end()) {
+        spdlog::warn("Line {}: .PARAM {} is not used: the name is that of the circuit's temperature",
+                     definitions[temperature->second].line, definitions[temperature->second].name);
+    }
     std::set<std::string> fixed;
     for (const auto& [name, value] : state.config->global_params) {
         std::string key = name;
@@ -7784,6 +7795,63 @@ struct action<grammar::content_line> {
     }
 };
 
+// Random numbers that can be drawn once more in the same order
+class DrawnNumbers {
+public:
+    explicit DrawnNumbers(RandomNumbers source) : source_(std::move(source)) {}
+
+    /// The numbers from the first one on
+    static RandomNumbers from_the_first(const std::shared_ptr<DrawnNumbers>& drawn) {
+        drawn->next_ = 0;
+        RandomNumbers out = drawn->source_;
+        if (out.uniform) out.uniform = [drawn] { return drawn->draw(drawn->source_.uniform); };
+        if (out.normal) out.normal = [drawn] { return drawn->draw(drawn->source_.normal); };
+        return out;
+    }
+
+private:
+    Real draw(const std::function<Real()>& number) {
+        if (next_ == drawn_.size()) drawn_.push_back(number());
+        return drawn_[next_++];
+    }
+
+    RandomNumbers source_;
+    std::vector<Real> drawn_;
+    std::size_t next_ = 0;
+};
+
+// A temperature in degrees Celsius without the rounding of its value in
+// kelvin, so that a netlist may compare it with a number
+static Real celsius_of(Real kelvin) {
+    return std::round((kelvin - core::ZERO_CELSIUS_IN_KELVIN) * 1e9) / 1e9;
+}
+
+// The temperature that the lines .TEMP and .OPTIONS TEMP of a netlist give,
+// as far as they are written with numbers, in degrees Celsius
+static Real written_temperature(const std::string& content) {
+    std::optional<Real> option, directive;
+    const auto number = [](const std::string& text, std::optional<Real>& value) {
+        try {
+            value = parse_value_with_unit(text);
+        } catch (const std::runtime_error&) {
+            // An expression: the temperature is known when the netlist is read
+        }
+    };
+    std::istringstream lines(content);
+    std::string line;
+    while (std::getline(lines, line)) {
+        util::trim_inplace(line);
+        if (line.empty() || line.front() != '.') continue;
+        const auto tokens = util::split_netlist_line(line);
+        if (tokens.size() > 1 && util::equals_icase(tokens.front(), ".TEMP")) number(tokens[1], directive);
+        if (!util::starts_with_icase(line, ".OPT")) continue;
+        for (const auto& token : tokens) {
+            if (util::starts_with_icase(token, "temp=")) number(token.substr(5), option);
+        }
+    }
+    return directive.value_or(option.value_or(27.0));
+}
+
 //==============================================================================
 // NetlistParser::Impl
 //==============================================================================
@@ -7800,7 +7868,93 @@ public:
         } catch (const circuit::LineError& e) {
             throw ParseError(e.what(), e.line);
         }
-        if (!initial_params.empty()) {
+        // The names of the parameters are not case-sensitive
+        auto given = initial_params;
+        std::optional<Real> celsius;
+        for (auto it = given.begin(); it != given.end();) {
+            if (!util::equals_icase(it->first, kTemperatureName)) {
+                ++it;
+                continue;
+            }
+            celsius = it->second;
+            it = given.erase(it);
+        }
+        auto result = circuit::values_read_temperature(content)
+            ? parse_at_temperature(std::make_shared<const std::string>(std::move(content)), given, celsius, random)
+            : parse_with_step(content, given, {}, random);
+        if (celsius) set_temperature(result.config, core::celsius_to_kelvin(*celsius));
+        return result;
+    }
+
+    // Legacy: parse and return circuit only (for backward compatibility)
+    std::unique_ptr<circuit::CircuitGraph> parse_legacy(const std::string& content) {
+        NetlistParseResult result = parse(content);
+        return std::move(result.circuit);
+    }
+
+private:
+    using Parameters = std::unordered_map<std::string, Real>;
+
+    static void set_temperature(SimulationConfig& config, Real kelvin) {
+        config.temperature = kelvin;
+        config.temperature_explicitly_set = true;
+        config.temp_sweep.enabled = false;
+    }
+
+    // A netlist whose values read TEMPER, a parameter with the temperature
+    // of the circuit in degrees Celsius: `celsius`, or that of the netlist's
+    // own .TEMP and .OPTIONS TEMP lines. Another temperature needs the
+    // netlist read again (SimulationConfig::read_at_temperature), with the
+    // same random numbers.
+    NetlistParseResult parse_at_temperature(const std::shared_ptr<const std::string>& content,
+                                            const Parameters& given, std::optional<Real> celsius,
+                                            const RandomNumbers& random) {
+        const auto numbers = std::make_shared<DrawnNumbers>(random);
+        const auto read = [&](Real at) {
+            return parse_with_step(*content, given, {{kTemperatureName, at}}, DrawnNumbers::from_the_first(numbers));
+        };
+        // The temperature stands on a line of its own, which may come after
+        // the values, or is set by a command of a .CONTROL block
+        Real assumed = celsius.value_or(written_temperature(*content));
+        auto result = read(assumed);
+        const auto temperature_of = [](const SimulationConfig& config) {
+            return celsius_of(config.temp_sweep.enabled && !config.temp_sweep.temperatures.empty()
+                                  ? config.temp_sweep.temperatures.front() : config.temperature);
+        };
+        for (int round = 0; !celsius && temperature_of(result.config) != assumed; ++round) {
+            if (round == 2) throw ParseError("the temperature of the netlist depends on TEMPER", 0);
+            assumed = temperature_of(result.config);
+            result = read(assumed);
+        }
+
+        let_read_at_temperature(result.config, content, given, numbers);
+        return result;
+    }
+
+    static void let_read_at_temperature(SimulationConfig& config, const std::shared_ptr<const std::string>& content,
+                                        const Parameters& given, const std::shared_ptr<DrawnNumbers>& numbers) {
+        config.read_at_temperature = [content, given, numbers,
+                                      alterations = config.control_sweeps.alterations](Real kelvin) {
+            const util::QuietLog quiet(spdlog::level::err);  // the first reading gave its messages
+            Impl parser;
+            auto again = std::make_shared<NetlistParseResult>(parser.parse_with_step(
+                *content, given, {{kTemperatureName, celsius_of(kelvin)}}, DrawnNumbers::from_the_first(numbers)));
+            set_temperature(again->config, kelvin);
+            let_read_at_temperature(again->config, content, given, numbers);
+            again->circuit->set_simulation_config(&again->config);
+            again->circuit->expand_all_subcircuits();
+            if (alterations) again->config.control_sweeps.alterations->follow(*alterations);
+            return NetlistAtTemperature{{again, again->circuit.get()}, {again, &again->config}};
+        };
+    }
+
+    // The netlist with the parameters `given` and `more`; without one given,
+    // the first value of a .STEP where the netlist cannot be read otherwise
+    NetlistParseResult parse_with_step(const std::string& content, const Parameters& given, const Parameters& more,
+                                       const RandomNumbers& random) {
+        Parameters initial_params = given;
+        initial_params.insert(more.begin(), more.end());
+        if (!given.empty()) {
             return parse_circuit(content, initial_params, random);
         }
         try {
@@ -7823,7 +7977,9 @@ public:
                 try {
                     const auto step = read_step_config(tokens, line_number);
                     const Real first = first_step_value(step);
-                    auto result = parse_circuit(content, {{step.param_name, first}}, random);
+                    auto with_step = initial_params;
+                    with_step.emplace(step.param_name, first);
+                    auto result = parse_circuit(content, with_step, random);
                     const auto& active = result.config.step_configs;
                     if (!active.empty() && util::equals_icase(active.front().param_name, step.param_name) &&
                         first_step_value(active.front()) == first) {
@@ -7837,13 +7993,6 @@ public:
         }
     }
 
-    // Legacy: parse and return circuit only (for backward compatibility)
-    std::unique_ptr<circuit::CircuitGraph> parse_legacy(const std::string& content) {
-        NetlistParseResult result = parse(content);
-        return std::move(result.circuit);
-    }
-
-private:
     NetlistParseResult parse_circuit(const std::string& content,
                                      const std::unordered_map<std::string, Real>& initial_params,
                                      const RandomNumbers& random) {

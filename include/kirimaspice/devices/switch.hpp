@@ -80,6 +80,10 @@ public:
         start_solve_from(saved_);
     }
 
+    void continue_from(const Device& other) override {
+        if (const auto* same = dynamic_cast<const Switch*>(&other)) start_solve_from(same->present_);
+    }
+
     std::optional<Real> get_parameter(const std::string& name) const override;
     bool set_parameter(const std::string& name, Real value) override;
     Checkpoint parameter_checkpoint(const std::string& parameter) override;

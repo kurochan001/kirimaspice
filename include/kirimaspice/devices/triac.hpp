@@ -126,6 +126,12 @@ public:
         imt_prev_ = saved_.imt_prev;
         first_accept_ = saved_.first_accept;
     }
+    void continue_from(const Device& other) override {
+        if (const auto* same = dynamic_cast<const TRIAC*>(&other)) {
+            saved_ = {same->latched_pos_, same->latched_neg_, same->imt_prev_, same->first_accept_};
+            restore_state();
+        }
+    }
     void reset_state() override;
     void accept_solution(const DenseVector& node_voltages) override;
 

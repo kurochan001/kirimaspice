@@ -6,6 +6,7 @@
 
 #include "kirimaspice/analysis/monte_carlo_executor.hpp"
 #include "kirimaspice/analysis/random_distribution.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
 #include "kirimaspice/output/saved_signals.hpp"
@@ -50,6 +51,24 @@ void set_device_parameter(const circuit::CircuitGraph& circuit, const std::strin
     }
 }
 
+// Set the parameters of devices among `values`, also in the circuit that a
+// configuration reads for another temperature
+void set_device_parameters(const circuit::CircuitGraph& circuit, SimulationConfig& config,
+                           const std::map<std::string, Real>& values) {
+    const auto set = [values](const circuit::CircuitGraph& in) {
+        for (const auto& [name, value] : values) {
+            if (names_device(name)) set_device_parameter(in, name, value);
+        }
+    };
+    set(circuit);
+    if (!config.read_at_temperature) return;
+    config.read_at_temperature = [read = config.read_at_temperature, set](Real kelvin) {
+        auto netlist = read(kelvin);
+        set(*netlist.circuit);
+        return netlist;
+    };
+}
+
 // A netlist read as `request` says, with its subcircuits expanded
 struct Netlist {
     explicit Netlist(const NetlistRunRequest& request) {
@@ -57,6 +76,8 @@ struct Netlist {
         for (const auto& [name, value] : request.parameters) {
             if (!names_device(name)) parameters.emplace(name, value);
         }
+        // Values may read the temperature
+        if (request.temperature) parameters["TEMPER"] = *request.temperature - core::ZERO_CELSIUS_IN_KELVIN;
         parsed = parser::NetlistParser().parse_file(request.file, parameters, request.random);
         auto& config = parsed.config;
         if (request.temperature) {
@@ -66,9 +87,7 @@ struct Netlist {
         config.temp_sweep.enabled = false;
         parsed.circuit->set_simulation_config(&config);
         parsed.circuit->expand_all_subcircuits();
-        for (const auto& [name, value] : request.parameters) {
-            if (names_device(name)) set_device_parameter(*parsed.circuit, name, value);
-        }
+        set_device_parameters(*parsed.circuit, config, request.parameters);
     }
     Netlist(const Netlist&) = delete;  // the circuit points to the configuration
 
@@ -371,16 +390,38 @@ void OutputEvaluator::set(const Values& values) const {
 std::vector<Real> OutputEvaluator::operator()(const Values& values, SimMode signals,
                                               const std::vector<std::string>& outputs) const {
     if (!reads_netlist()) {
-        set(values);
-        return outputs_of(*circuit_, *config_, signals, outputs);
+        auto config = *config_;
+        set_device_parameters(*circuit_, config, values);
+        return outputs_of(*circuit_, config, signals, outputs);
     }
-    auto request = request_;
-    for (const auto& [name, value] : values) {
-        std::erase_if(request.parameters, [&](const auto& p) { return util::equals_icase(p.first, name); });
-        request.parameters[name] = value;
+    const auto with = [](NetlistRunRequest request, const Values& given) {
+        for (const auto& [name, value] : given) {
+            std::erase_if(request.parameters, [&](const auto& p) { return util::equals_icase(p.first, name); });
+            request.parameters[name] = value;
+        }
+        return request;
+    };
+    Netlist netlist(with(request_, values));
+    auto& config = netlist.parsed.config;
+    if (config.read_at_temperature) {
+        // The values are those at the temperature of the netlist. A sweep
+        // moves each as it moves the value that the netlist gives.
+        config.read_at_temperature = [&](Real kelvin) {
+            auto there = request_;
+            there.temperature = kelvin;
+            std::vector<std::string> names;
+            for (const auto& value : values) names.push_back(value.first);
+            const auto own = values_of(names);
+            auto moved = OutputEvaluator(there).values_of(names);
+            for (auto& [name, value] : moved) {
+                const Real given = values.at(name);
+                value = value == own.at(name) || own.at(name) == 0.0 ? given : given * (value / own.at(name));
+            }
+            const auto again = std::make_shared<Netlist>(with(there, moved));
+            return NetlistAtTemperature{{again, again->parsed.circuit.get()}, {again, &again->parsed.config}};
+        };
     }
-    const Netlist netlist(request);
-    return outputs_of(*netlist.parsed.circuit, netlist.parsed.config, signals, outputs);
+    return outputs_of(*netlist.parsed.circuit, config, signals, outputs);
 }
 
 }  // namespace kirimaspice::analysis

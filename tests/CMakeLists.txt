@@ -1185,6 +1185,10 @@ add_executable(test_behavioral_lines unit/test_behavioral_lines.cpp)
 target_link_libraries(test_behavioral_lines PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_behavioral_lines PROPERTIES TIMEOUT 1200)
 
+add_executable(test_temperature_values unit/test_temperature_values.cpp)
+target_link_libraries(test_temperature_values PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_temperature_values PROPERTIES TIMEOUT 1200)
+
 # BSIM4 ngspice comparison tests
 add_executable(test_bsim4_ngspice_compare unit/test_bsim4_ngspice_compare.cpp)
 target_link_libraries(test_bsim4_ngspice_compare PRIVATE kirimaspice_lib GTest::gtest_main)

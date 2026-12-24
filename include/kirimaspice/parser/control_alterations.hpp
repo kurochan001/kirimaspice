@@ -39,6 +39,10 @@ public:
 
     void restore_final() { seek(changes_.size()); }
 
+    /// The settings of the circuit as those of `other`, the alterations of
+    /// the same netlist read another time
+    void follow(const ControlAlterations& other) { seek(other.applied_); }
+
 private:
     static constexpr std::size_t final_settings = static_cast<std::size_t>(-1);
     struct Change {

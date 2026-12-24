@@ -261,6 +261,31 @@ class CliAnalyses(unittest.TestCase):
         values = re.findall(r"^V\(out\) = (\S+) V$", result.stdout, re.M)
         self.assertEqual(list(map(float, values)), [3, 4, 5] * 2)
 
+    def test_values_read_the_temperature_of_each_run(self):
+        # 1 mA through 100 Ohm per degree and what .STEP and alter give. The
+        # netlist is read again for each temperature, its messages once.
+        deck = ("t\n.param k=1 r={k*temper} temper=5\nI1 0 a 1m\nR1 a b {r*100}\nR2 b 0 1\n"
+                ".step param k list 1 2\n.temp 20 40\n.control\nop\nalter R2=1k\nop\n"
+                "dc temp 10 30 20\nprint dc v(a)\n.endc\n.end\n")
+        result, plots = self.run_deck(deck)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(plots), 12)
+        values = [float(v) for v in re.findall(r"^V\(a\) = (\S+) V$", result.stdout, re.M)]
+        expected = [k * t / 10 + r for k in (1, 2) for t in (20, 40) for r in (0.001, 1)]
+        self.assertEqual(len(values), len(expected))
+        for value, exact in zip(values, expected):
+            self.assertAlmostEqual(value, exact, delta=1e-4)
+        swept = [float(v) for v in re.findall(r"^(?:10|30)\t(\S+)$", result.stdout, re.M)]
+        self.assertEqual(swept, [2, 4, 2, 4, 3, 7, 3, 7])
+        # The netlist as it is, then one for each value of .STEP
+        self.assertEqual(result.stderr.count(".PARAM temper is not used"), 3)
+
+    def test_a_sweep_of_the_temperature_with_other_nodes_is_an_error(self):
+        result, _ = self.run_deck("t\nV1 a 0 1\n.if (temper > 50)\nR1 a b 1k\nR2 b 0 1k\n.else\nR1 a 0 1k\n.endif\n"
+                                  ".dc temp 0 100 100\n.end\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("reads TEMPER gives the circuit other nodes or sources at 100 C", result.stderr)
+
     def test_alter_preserves_both_components_of_each_ac_source(self):
         # A 1 Ohm resistor converts a current phasor to the same voltage.
         for source in ("V1 out 0", "I1 0 out"):
@@ -1671,6 +1696,31 @@ class CliAnalyses(unittest.TestCase):
                 self.assertRegex(summary, r"^Set to 3.3: v\(out\), evaluations: \d+, converged$")
                 self.assertAlmostEqual(table["v(out)"][0], 3.3, delta=1e-4)
                 self.assertAlmostEqual(table["r1"][0], 1e3 * (5 / 3.3 - 1), delta=0.05)
+
+    def test_mc_wcase_and_optimize_of_values_that_read_the_temperature(self):
+        # v(a) is 1 mA times 100 Ohm per degree, k and what .MC adds; `top` is
+        # that at the end of the sweep, wherever the run's own temperature is.
+        # The searched values move with the temperature as the netlist's do.
+        for search, expected in (("MAX VAR=R1.resistance:10%", [12, 13.2, 10.8]), ("MIN VAR=rt:10%", [12, 10.8, 13.2]),
+                                 ("MAX VAR=k:20%", [12, 14.4, 9.6])):
+            result, _ = self.run_deck(
+                "t\n.param k=1 rt={k*temper*100}\nI1 0 a 1m\nR1 a 0 {rt+agauss(0,30,1)}\n.dc temp 20 120 50\n"
+                ".meas dc top find v(a) at=120\n.op\n.save v(a)\n.temp 20 70\n.mc 5 dc seed=3\n"
+                f".wcase DC top {search}\n"
+                ".optimize BOBYQA OBJECTIVE=top TARGET=6 PARAM=R1.resistance:3k:500:9k\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            cases = [[float(v) for v in re.findall(rf"^{name}\t(\S+)", result.stdout, re.M)]
+                     for name in ("Nominal", "Worst", "Best")]
+            self.assertEqual(cases, [[value] * 2 for value in expected], search)
+        best = [float(v) for v in re.findall(r"^R1\.resistance\t(\S+)", result.stdout, re.M)]
+        self.assertEqual(len(best), 2, result.stdout)
+        self.assertAlmostEqual(best[0], 1000, delta=1)
+        self.assertAlmostEqual(best[1], 3500, delta=3.5)
+        cold, warm = (self.monte_carlo_csv(f"circuit_mc_{t}C.csv") for t in (20, 70))
+        for a, b, top, same in zip(cold["v(a)"], warm["v(a)"], cold["top"], warm["top"], strict=True):
+            self.assertAlmostEqual(b - a, 5, delta=1e-5)
+            self.assertAlmostEqual(top - a, 10, delta=1e-4)
+            self.assertEqual(top, same)
 
     def test_wcase_and_optimize_run_for_each_step_and_temperature(self):
         result, _ = self.run_deck(

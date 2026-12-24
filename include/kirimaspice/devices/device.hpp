@@ -128,6 +128,9 @@ public:
     virtual void save_state() {}
     virtual void restore_state() {}
     virtual void reset_state() {}  // Reset to initial state (for reused circuits)
+    /// Take the state of a switch or a latch from the same element of the
+    /// netlist read another time, from which a DC sweep goes on
+    virtual void continue_from(const Device& /*other*/) {}
     /// Under UIC, after the initial node voltages have been accepted: take
     /// the state from the element's own IC= (the voltage of a capacitor,
     /// the current of an inductor) when it has one
