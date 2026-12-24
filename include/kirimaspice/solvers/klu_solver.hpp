@@ -118,6 +118,14 @@ private:
     /// singular column when KLU found one
     void record_factor_failure(const char* what);
 
+    /// Factorize values_ with pivots chosen for them
+    bool choose_pivots();
+    /// Whether x solves the system of values_ and b up to rounding
+    bool satisfies(const DenseVector& b, const DenseVector& x);
+    bool old_pivots_ = false;  ///< The factors take the pivots of an earlier matrix
+    std::vector<Real> residual_;
+    std::vector<Real> row_sums_;  ///< Sum of the magnitudes in each row of values_, once satisfies() took it
+
     // A refactor request accepts the same pattern or a change of at most 20%.
     bool factorize(const SparseMatrix& matrix, bool refactor);
     void compare_columns(const std::vector<std::uint32_t>& columns,

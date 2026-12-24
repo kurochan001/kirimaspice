@@ -392,7 +392,8 @@ changes. An AC analysis, whose threads share the devices, does not use them.
 - While the entries keep their order, `KLUSolver` adds each value at the place
   it had in the last matrix. Otherwise it converts the entries again and
   compares the compressed-column structure. A matching pattern reuses the symbolic analysis across Newton iterations
-  and time steps. Each numerical factorization selects its pivots afresh.
+  and time steps. The numerical factorization then takes the pivots of the matrix
+  before, and the solver checks its solution; it chooses new pivots when the solution does not hold.
 - `ParallelDeviceStamper` stamps devices on OpenMP threads, each into its
   own system, and merges them. It is used at 10 000 devices or more in
   DC; the transient threshold, 1 000 000, keeps it off in practice.

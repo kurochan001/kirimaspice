@@ -113,3 +113,37 @@ TEST(SolverRefactorize, RefusedMatrixIsSolvedAfterANewAnalysis) {
     ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(first)));
     expect_solution(solver, first);
 }
+
+// A matrix with new values takes the pivots of the last one, which may be
+// useless for it: here the first pivot falls from 2 to 1e-20 or to 0. The
+// solution must be as exact as with pivots chosen for the new values.
+TEST(SolverRefactorize, OldPivotsThatDoNotSuitTheNewValuesAreReplaced) {
+    const auto with_corner = [](Real corner) {
+        return std::vector<Entry>{{0, 0, corner}, {0, 1, 1.0}, {0, 2, 0.5}, {1, 0, 1.0}, {1, 1, 3.0},
+                                  {1, 2, 1.0},    {2, 0, 0.5}, {2, 1, 1.0}, {2, 2, 4.0}};
+    };
+    for (const Real corner : {1e-20, 1e-9, 0.0, -2.0}) {
+        SCOPED_TRACE(corner);
+        solvers::KLUSolver solver;
+        ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(with_corner(2.0))));
+        expect_solution(solver, with_corner(2.0));
+        ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(with_corner(corner))));
+        expect_solution(solver, with_corner(corner));
+        expect_solution(solver, with_corner(corner));  // the same factors again
+        ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(with_corner(2.0))));
+        expect_solution(solver, with_corner(2.0));
+    }
+}
+
+// The old pivots do not hide a singular matrix
+TEST(SolverRefactorize, SingularAfterARegularMatrix) {
+    const auto last = [](Real value) {
+        return std::vector<Entry>{{0, 0, 1.0}, {0, 1, 2.0}, {1, 0, 2.0}, {1, 1, value}, {2, 2, 1.0}};
+    };
+    solvers::KLUSolver solver;
+    ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(last(5.0))));
+    EXPECT_FALSE(solver.analyze_and_factorize(matrix_of(last(4.0))));
+    EXPECT_TRUE(solver.singular_column().has_value());
+    ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(last(5.0))));
+    expect_solution(solver, last(5.0));
+}

@@ -5,6 +5,7 @@
 #include "kirimaspice/solvers/klu_solver.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -151,14 +152,18 @@ bool KLUSolver::factorize(const SparseMatrix& matrix, bool refactor) {
             spdlog::debug("KLU reused numeric factors (n={}, nnz={})", n_, values_.size());
             return true;
         }
-        klu_free_numeric(&numeric_, &common_);
     }
 
-    // A change in any value needs fresh pivot selection, even with the
-    // same pattern (e.g. a switch has changed state).
     std::swap(values_, sums_);
-    numeric_ = klu_factor(col_ptr_.data(), row_idx_.data(), values_.data(), symbolic_, &common_);
-    if (!numeric_) {
+    row_sums_.clear();
+    // The pivots of the last matrix often suit the new values too, and take
+    // much less time than a new choice. solve() checks its solution, as they
+    // may not (e.g. when a switch has changed state). klu_refactor does not
+    // report a zero pivot of a block of one unknown; klu_rcond does.
+    old_pivots_ = numeric_ &&
+                  klu_refactor(col_ptr_.data(), row_idx_.data(), values_.data(), symbolic_, numeric_, &common_) &&
+                  klu_rcond(symbolic_, numeric_, &common_) && common_.rcond > 0.0;
+    if (!old_pivots_ && !choose_pivots()) {
         record_factor_failure(refactor && same_pattern ? "KLU refactorization failed"
                                                        : "KLU numeric factorization failed");
         if (!(refactor && same_pattern)) {
@@ -167,8 +172,38 @@ bool KLUSolver::factorize(const SparseMatrix& matrix, bool refactor) {
         }
         return false;
     }
-    spdlog::debug("KLU factorization succeeded (n={}, nnz={}, reused symbolic={})",
-                  n_, values_.size(), same_pattern);
+    spdlog::debug("KLU factorization succeeded (n={}, nnz={}, reused symbolic={}, reused pivots={})",
+                  n_, values_.size(), same_pattern, old_pivots_);
+    return true;
+}
+
+bool KLUSolver::choose_pivots() {
+    if (numeric_) klu_free_numeric(&numeric_, &common_);
+    old_pivots_ = false;
+    numeric_ = klu_factor(col_ptr_.data(), row_idx_.data(), values_.data(), symbolic_, &common_);
+    return numeric_ != nullptr;
+}
+
+// The error of a solution is that of a slightly different matrix when the
+// residual of every row is small against the row's entries times the largest
+// unknown. Gaussian elimination with suitable pivots reaches some units of
+// 1e-16 here.
+bool KLUSolver::satisfies(const DenseVector& b, const DenseVector& x) {
+    constexpr Real kTolerance = 1e-12;
+    if (row_sums_.empty()) {
+        row_sums_.assign(n_, 0.0);
+        for (std::size_t k = 0; k < values_.size(); ++k) row_sums_[row_idx_[k]] += std::abs(values_[k]);
+    }
+    residual_.assign(b.begin(), b.end());
+    Real largest = 0.0;
+    for (std::uint32_t col = 0; col < n_; ++col) {
+        largest = std::max(largest, std::abs(x[col]));
+        for (int k = col_ptr_[col]; k < col_ptr_[col + 1]; ++k) residual_[row_idx_[k]] -= values_[k] * x[col];
+    }
+    for (std::uint32_t row = 0; row < n_; ++row) {
+        // Written so that a NaN fails
+        if (!(std::abs(residual_[row]) <= kTolerance * (std::abs(b[row]) + row_sums_[row] * largest))) return false;
+    }
     return true;
 }
 
@@ -191,13 +226,17 @@ bool KLUSolver::solve(const DenseVector& b, DenseVector& x) {
     // Resize solution vector
     x.resize(n_);
 
-    // Copy RHS to solution (KLU solves in-place)
-    std::copy(b.begin(), b.end(), x.begin());
-
-
-    // Solve Ax = b
-    int status = klu_solve(symbolic_, numeric_, n_, 1, x.data(), &common_);
-    if (status != 1) {
+    // Solve Ax = b. KLU solves in place.
+    const auto solve_once = [&] {
+        std::copy(b.begin(), b.end(), x.begin());
+        return klu_solve(symbolic_, numeric_, n_, 1, x.data(), &common_) == 1;
+    };
+    bool solved = solve_once();
+    if (old_pivots_ && !(solved && satisfies(b, x))) {
+        spdlog::debug("KLU chooses new pivots: the old ones give a wrong solution");
+        solved = choose_pivots() && solve_once();
+    }
+    if (!solved) {
         last_error_ = "KLU solve failed";
         spdlog::error("{}", last_error_);
         return false;

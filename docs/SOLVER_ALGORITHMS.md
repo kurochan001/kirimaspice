@@ -319,16 +319,24 @@ triangular, so the solve itself is a forward and a backward substitution.
 | Convert the entries to compressed columns | First matrix, or after a change in the order of the entries | — (`SparseMatrix::to_csc`) |
 | Add the values up in the compressed columns | Every iteration | — |
 | Analyze the sparse structure | First factorization, or after a change in dimension or sparsity pattern | `klu_analyze` |
-| Factor the numerical matrix | First use or a change in structure or values | `klu_factor` |
+| Choose the pivots and factor the matrix | First use, a change in structure, or a solution that does not hold | `klu_factor` |
+| Factor it with the pivots of the last matrix | After a change in values only | `klu_refactor` |
 | Substitute forward and backward | Every iteration | `klu_solve` |
 
 KLU can keep the symbolic analysis across Newton iterations, time steps and the two stages
 of TR-BDF2. The solver checks the dimension, the column pointers and the row indices.
 If all entries in the compressed columns also match, KLU reuses the numerical LU
 factors and solves with the new right-hand side. An entry that sums to zero still
-occupies its structural position. Each new numerical
-factorization chooses pivots for the current values. If the factorization finds the matrix singular,
-the error message names the unknown of the failing column, as `V(node)` or `I(source)`.
+occupies its structural position.
+
+Choosing the pivots takes much of the time of a factorization, and the pivots of one iteration mostly
+suit the next. After a change in values, KLU therefore factors with the old ones. They can be bad for
+the new values, for example when a switch opens, so the solver puts the solution into the equations.
+With $A$ the matrix, each row must hold to
+$|b_i - \sum_j a_{ij} x_j| \le 10^{-12}\,(|b_i| + \sum_j |a_{ij}| \, \max_j |x_j|)$.
+If one does not, or if a pivot is zero, KLU chooses the pivots for the current values and the solver
+solves again. If that factorization finds the matrix singular, the error message names the unknown of
+the failing column, as `V(node)` or `I(source)`.
 [KLU interface](../src/solvers/klu_solver.cpp)
 
 ### Try the diode
