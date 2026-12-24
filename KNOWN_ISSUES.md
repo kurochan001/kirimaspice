@@ -75,11 +75,6 @@ The known-failure list is empty.
   for an output of 0.47 V. The tests of the simplified BSIM3 mostly compare
   one current with another, not with a reference; BSIM3v3 is to replace that
   model.
-- **CTest does not run 56 of the test programs.** They are benchmarks,
-  debugging aids, and older validation programs of `tests/validation`. Some
-  of the last do not check what they name: `test_bjt_amplifier_ngspice` has a
-  base resistor of 100 Ω where the circuit of its reference has 1 kΩ, and
-  `test_ngspice_params` starts its RC circuit at rest.
 
 ## Netlist input
 

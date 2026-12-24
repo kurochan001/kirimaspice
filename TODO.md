@@ -154,9 +154,10 @@ commit.
   bipolar transistors, VDMOS, MESFETs, transmission lines, a transformer,
   diodes, `.TF` and `.FOUR`. Two BJT tests that check little remain
   ([tests](KNOWN_ISSUES.md#tests)).
-- [ ] **The test programs that CTest does not run** (M): 56 programs. Make
-  tests of the validation programs that check something, and remove the
-  others ([tests](KNOWN_ISSUES.md#tests)).
+- [x] **The test programs that CTest did not run** (M). Two comparisons of
+  transients with ngspice's waveforms are tests now. 44 debugging aids and
+  older programs are gone, whose checks other tests make. The benchmarks and
+  two tools stay outside CTest.
 - [x] **Restore the six diode and BJT tests** (M). `1a8a334` supplies
   the project-owned model cards. `ae9a6a4` removes the passing cases from the known-failure list.
 - [ ] **The ngspice versions of the reference data** (M): most data in

@@ -52,11 +52,10 @@ ctest --test-dir build --output-on-failure
 | --- | --- | --- |
 | `tests/unit/` | GoogleTest のプログラム。おおむねソースファイル 1 つに 1 つで、それぞれ 1 つのクラスか関数を調べる。過渡解析のセッションの C インターフェースを動かす C のプログラム `test_transient_c.c` | する。すべてのケース |
 | `tests/integration/` | ネットリストを読んで解析を走らせる GoogleTest のプログラム | する |
-| `tests/validation/` | `validation/` にある ngspice の参照データとの比較と、調査用の単体のプログラム | 47 個のうち 5 個（GoogleTest）。残りの 42 個はビルドされるが実行されない |
+| `tests/validation/` | 動作点と波形を ngspice と比べる GoogleTest のプログラム。多くは `validation/` にある参照データを使う | する |
 | `tests/scripts/` | Python のテスト。コマンドライン、Python のツール、[例題](../examples/README.ja.md)、BSIM4 の DC の簡単な確認。インストールの確認 `check_install.cmake` | する |
 | `tests/netlists/` | コマンドラインと Python のテストが使うネットリスト | — |
 | `tests/benchmarks/` | Google Benchmark のプログラム。`BUILD_BENCHMARKS=ON` のときだけビルドされる | しない |
-| `tests/debug/`、`tests/debug_*.cpp` | デバッグ用のプログラム | しない |
 
 GoogleTest のプログラムは `gtest_discover_tests` で登録するので、CTest はテストケースを 1 つずつ
 `Suite.Name` として並べます。コマンドラインのテスト（`cli_*`。`.TEMP` の実行を調べる `cli_temperature_*`

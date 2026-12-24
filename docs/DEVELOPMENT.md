@@ -59,11 +59,10 @@ ctest --test-dir build --output-on-failure
 | --- | --- | --- |
 | `tests/unit/` | GoogleTest programs, mostly one per source file, for one class or one function each; `test_transient_c.c`, a C program that drives the C interface of a transient session | yes, every case |
 | `tests/integration/` | GoogleTest programs that parse a netlist and run an analysis | yes |
-| `tests/validation/` | comparisons with ngspice reference data in `validation/`, and standalone investigation programs | 5 of the 47 programs (GoogleTest); the other 42 are built but not run |
+| `tests/validation/` | GoogleTest programs that compare operating points and waveforms with ngspice, mostly with the reference data in `validation/` | yes |
 | `tests/scripts/` | Python tests: the command line, the Python tools, the [examples](../examples/README.md), a BSIM4 DC smoke test; and the install check, `check_install.cmake` | yes |
 | `tests/netlists/` | netlists that the command-line and Python tests use | — |
 | `tests/benchmarks/` | Google Benchmark programs, built only with `BUILD_BENCHMARKS=ON` | no |
-| `tests/debug/`, `tests/debug_*.cpp` | debugging programs | no |
 
 GoogleTest programs are registered with `gtest_discover_tests`, so CTest
 lists each test case as `Suite.Name`. The command-line tests (`cli_*`,
