@@ -613,7 +613,7 @@ G1 0 out  TABLE {V(ctl)} = (0,0) (1,1m) (2,1.5m)
 ```spice
 E1 out 0 LAPLACE {V(in)} {5*(s/100+1)/(s^2/42000+s/60+1)}    ; a filter
 G1 0 out LAPLACE {V(a)-V(b)} = {gm/(1+s*tau)}                 ; the pole of an amplifier
-B1 out 0 V=limit(laplace(V(in),1/(1+s*1u)), 0.5)              ; inside an expression
+B1 out 0 V=max(-0.5, min(0.5, laplace(V(in),1/(1+s*1u))))     ; inside an expression
 ```
 
 `laplace(<x>, <H>)` is the output of a filter with the transfer function H(s)
