@@ -315,7 +315,8 @@ triangular, so the solve itself is a forward and a backward substitution.
 
 | Step | When | KLU function called |
 | --- | --- | --- |
-| Convert the entries to compressed columns | Every iteration | — (`SparseMatrix::to_csc`) |
+| Convert the entries to compressed columns | First matrix, or after a change in the order of the entries | — (`SparseMatrix::to_csc`) |
+| Add the values up in the compressed columns | Every iteration | — |
 | Analyze the sparse structure | First factorization, or after a change in dimension or sparsity pattern | `klu_analyze` |
 | Factor the numerical matrix | First use or a change in structure or values | `klu_factor` |
 | Substitute forward and backward | Every iteration | `klu_solve` |

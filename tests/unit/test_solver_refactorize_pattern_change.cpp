@@ -6,7 +6,10 @@
 
 #include <gtest/gtest.h>
 #include "kirimaspice/core/matrix_types.hpp"
+#include "kirimaspice/solvers/klu_solver.hpp"
 #include "kirimaspice/solvers/solver_factory.hpp"
+
+#include <vector>
 
 using namespace kirimaspice;
 
@@ -43,4 +46,70 @@ TEST(SolverRefactorize, DetectsPatternChange_SuperLUMT) {
     EXPECT_TRUE(solver->analyze_and_factorize(sys2.G));
 
     kirimaspice::solvers::set_cli_backend_override(std::nullopt);
+}
+
+namespace {
+
+struct Entry {
+    std::uint32_t row, col;
+    Real value;
+};
+
+SparseMatrix matrix_of(const std::vector<Entry>& entries) {
+    SparseMatrix matrix;
+    for (const auto& e : entries) matrix.add_entry(e.row, e.col, e.value);
+    return matrix;
+}
+
+// A times x, from the entries
+DenseVector product(const std::vector<Entry>& entries, const DenseVector& x) {
+    DenseVector b(x.size(), 0.0);
+    for (const auto& e : entries) b[e.row] += e.value * x[e.col];
+    return b;
+}
+
+void expect_solution(solvers::KLUSolver& solver, const std::vector<Entry>& entries) {
+    const DenseVector x{1.0, -2.0, 3.0};
+    DenseVector solved;
+    ASSERT_TRUE(solver.solve(product(entries, x), solved));
+    for (std::size_t i = 0; i < x.size(); ++i) EXPECT_NEAR(solved[i], x[i], 1e-13) << i;
+}
+
+}  // namespace
+
+// The solver keeps the places of the entries of the last matrix. Each matrix
+// here differs from the one before in what may make them wrong: the values
+// only, the order of the entries, how a coefficient is divided into entries,
+// and the pattern.
+TEST(SolverRefactorize, SolvesEveryMatrixWhateverTheOneBefore) {
+    const std::vector<std::vector<Entry>> matrices{
+        {{0, 0, 2.0}, {1, 1, 3.0}, {2, 2, 4.0}, {0, 1, -1.0}, {1, 0, -1.0}, {0, 0, 0.5}},
+        {{0, 0, 7.0}, {1, 1, 5.0}, {2, 2, 6.0}, {0, 1, -2.0}, {1, 0, -3.0}, {0, 0, 1.5}},
+        {{1, 1, 5.0}, {0, 0, 7.0}, {2, 2, 6.0}, {0, 1, -2.0}, {1, 0, -3.0}, {0, 0, 1.5}},
+        {{1, 1, 5.0}, {0, 0, 7.0}, {2, 2, 6.0}, {0, 1, -2.0}, {1, 0, -3.0}, {1, 1, 1.5}},
+        {{1, 1, 5.0}, {0, 0, 7.0}, {2, 2, 6.0}, {0, 1, -2.0}, {1, 2, -3.0}, {1, 1, 1.5}},
+        {{1, 1, 5.0}, {0, 0, 7.0}, {2, 2, 6.0}, {0, 1, -2.0}, {1, 2, -3.0}},
+    };
+    solvers::KLUSolver solver;
+    for (std::size_t i = 0; i < matrices.size(); ++i) {
+        SCOPED_TRACE(i);
+        ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(matrices[i])));
+        expect_solution(solver, matrices[i]);
+    }
+}
+
+// A matrix that refactorize() refuses must not leave its places behind
+TEST(SolverRefactorize, RefusedMatrixIsSolvedAfterANewAnalysis) {
+    const std::vector<Entry> first{{0, 0, 2.0}, {1, 1, 3.0}, {2, 2, 4.0}};
+    const std::vector<Entry> second{{0, 0, 2.0}, {1, 1, 3.0}, {2, 2, 4.0}, {0, 1, 1.0}, {1, 2, -1.0}};
+    solvers::KLUSolver solver;
+    ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(first)));
+    EXPECT_FALSE(solver.refactorize(matrix_of(second)));
+    ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(second)));
+    expect_solution(solver, second);
+    // and back, where the first matrix is the refused one
+    EXPECT_FALSE(solver.refactorize(matrix_of(first)));
+    EXPECT_FALSE(solver.refactorize(matrix_of(first)));
+    ASSERT_TRUE(solver.analyze_and_factorize(matrix_of(first)));
+    expect_solution(solver, first);
 }

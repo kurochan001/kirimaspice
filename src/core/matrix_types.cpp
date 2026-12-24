@@ -16,30 +16,14 @@
 
 namespace kirimaspice {
 
-void SparseMatrix::add_entry(std::uint32_t row, std::uint32_t col, Real value) {
-    // IMPORTANT: Do NOT skip zero entries here
-    // Rationale: BJT models (both NPN and PNP) can produce exact zero from
-    // conductance cancellation (e.g., g_cb + g_cc = 0 in Ebers-Moll model).
-    // Skipping zeros causes sparse pattern to oscillate during Newton iterations,
-    // which breaks KLU solver's assumption of fixed sparsity pattern.
-    // Zero filtering is handled later in to_csc() if needed.
-
-    rows.push_back(row);
-    cols.push_back(col);
-    values.push_back(value);
-
-    // Update dimensions
-    n_rows = std::max(n_rows, row + 1);
-    n_cols = std::max(n_cols, col + 1);
-}
-
 namespace {
 
 // Bucket the COO stamps by column. Within a column sort by row, retaining
 // insertion order for each coefficient so its floating-point sum is unchanged.
 template <class Matrix, class Value>
 void collect_columns(const Matrix& matrix, std::vector<std::uint32_t>& col_ptr,
-                     std::vector<std::uint32_t>& row_idx, std::vector<Value>& values_out) {
+                     std::vector<std::uint32_t>& row_idx, std::vector<Value>& values_out,
+                     std::vector<std::uint32_t>* places = nullptr) {
     if (matrix.rows.size() != matrix.cols.size() || matrix.rows.size() != matrix.values.size()) {
         throw std::runtime_error(fmt::format(
             "SparseMatrix::to_csc: Inconsistent COO dimensions (rows={}, cols={}, values={})",
@@ -62,6 +46,7 @@ void collect_columns(const Matrix& matrix, std::vector<std::uint32_t>& col_ptr,
     std::vector<Value> sums;
     sorted_rows.reserve(order.size());
     sums.reserve(order.size());
+    if (places) places->resize(order.size());
     auto first = order.begin();
     for (std::size_t col = 0; col < matrix.n_cols; ++col) {
         const auto last = order.begin() + column_ends[col];
@@ -73,6 +58,7 @@ void collect_columns(const Matrix& matrix, std::vector<std::uint32_t>& col_ptr,
             const auto row = matrix.rows[*first];
             Value sum{};
             do {
+                if (places) (*places)[*first] = static_cast<std::uint32_t>(sums.size());
                 sum += matrix.values[*first++];
             } while (first != last && matrix.rows[*first] == row);
             // A zero sum still belongs to the symbolic sparsity pattern.
@@ -90,8 +76,8 @@ void collect_columns(const Matrix& matrix, std::vector<std::uint32_t>& col_ptr,
 
 void SparseMatrix::to_csc(std::vector<std::uint32_t>& col_ptr,
                           std::vector<std::uint32_t>& row_idx,
-                          std::vector<Real>& values_out) const {
-    collect_columns(*this, col_ptr, row_idx, values_out);
+                          std::vector<Real>& values_out, std::vector<std::uint32_t>* places) const {
+    collect_columns(*this, col_ptr, row_idx, values_out, places);
 }
 
 void SparseMatrix::reserve(std::size_t estimated_nnz) {

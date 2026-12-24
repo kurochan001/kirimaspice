@@ -105,6 +105,11 @@ private:
     std::vector<int> row_idx_;  ///< Row indices (int for KLU)
     std::vector<Real> values_;  ///< Non-zero values
 
+    // The entries of the last matrix, and where each was added to values_. A
+    // circuit writes its entries in the same order at every iteration.
+    std::vector<std::uint32_t> entry_rows_, entry_cols_, places_;
+    std::vector<Real> sums_;  ///< The values of the matrix being factorized
+
     std::uint32_t n_;          ///< Matrix dimension
     std::string last_error_;   ///< Last error message
     std::optional<std::uint32_t> singular_column_;  ///< See singular_column()

@@ -91,40 +91,52 @@ bool KLUSolver::factorize(const SparseMatrix& matrix, bool refactor) {
         return false;
     }
 
-    std::vector<std::uint32_t> columns, rows;
-    std::vector<Real> values;
-    try {
-        matrix.to_csc(columns, rows, values);
-    } catch (...) {
-        if (!refactor) reset();
-        throw;
-    }
-    if (values.size() > max_index ||
-        std::any_of(rows.begin(), rows.end(), [&](auto row) { return row >= matrix.n_rows; })) {
-        if (!refactor) reset();
-        last_error_ = "Invalid CSC indices for KLU";
-        return false;
-    }
-
     // A symbolic factorization depends on the dimension and the structural
     // entries (including explicit zeros). Values and RHS may change freely.
-    const bool same_pattern = symbolic_ && matrix.n_rows == n_ &&
-        std::equal(columns.begin(), columns.end(), col_ptr_.begin(), col_ptr_.end()) &&
-        std::equal(rows.begin(), rows.end(), row_idx_.begin(), row_idx_.end());
-    if (refactor && !same_pattern) {
-        PatternDifference diff;
-        compare_columns(columns, rows, diff);
-        if (diff.change_ratio(values_.size()) > 0.20) {
-            last_error_ = "Sparsity pattern changed significantly (>20%)";
+    // The same entries in the same order need no new conversion to columns.
+    bool same_pattern = symbolic_ && matrix.n_rows == n_ && matrix.values.size() == places_.size() &&
+                        matrix.rows == entry_rows_ && matrix.cols == entry_cols_;
+    if (same_pattern) {
+        sums_.assign(values_.size(), 0.0);
+        for (std::size_t i = 0; i < places_.size(); ++i) sums_[places_[i]] += matrix.values[i];
+    } else {
+        std::vector<std::uint32_t> columns, rows, places;
+        try {
+            matrix.to_csc(columns, rows, sums_, &places);
+        } catch (...) {
+            if (!refactor) reset();
+            throw;
+        }
+        if (sums_.size() > max_index ||
+            std::any_of(rows.begin(), rows.end(), [&](auto row) { return row >= matrix.n_rows; })) {
+            if (!refactor) reset();
+            last_error_ = "Invalid CSC indices for KLU";
             return false;
         }
+
+        same_pattern = symbolic_ && matrix.n_rows == n_ &&
+            std::equal(columns.begin(), columns.end(), col_ptr_.begin(), col_ptr_.end()) &&
+            std::equal(rows.begin(), rows.end(), row_idx_.begin(), row_idx_.end());
+        if (refactor && !same_pattern) {
+            PatternDifference diff;
+            compare_columns(columns, rows, diff);
+            if (diff.change_ratio(values_.size()) > 0.20) {
+                last_error_ = "Sparsity pattern changed significantly (>20%)";
+                return false;
+            }
+        }
+        if (!same_pattern) {
+            reset();
+            col_ptr_.assign(columns.begin(), columns.end());
+            row_idx_.assign(rows.begin(), rows.end());
+        }
+        entry_rows_ = matrix.rows;
+        entry_cols_ = matrix.cols;
+        places_ = std::move(places);
     }
 
     if (!same_pattern) {
-        reset();
         n_ = matrix.n_rows;
-        col_ptr_.assign(columns.begin(), columns.end());
-        row_idx_.assign(rows.begin(), rows.end());
         symbolic_ = klu_analyze(static_cast<int>(n_), col_ptr_.data(), row_idx_.data(), &common_);
         if (!symbolic_) {
             last_error_ = "KLU symbolic analysis failed";
@@ -135,7 +147,7 @@ bool KLUSolver::factorize(const SparseMatrix& matrix, bool refactor) {
         // TR-BDF2 has the same diagonal coefficient at both stages.
         // Reuse LU only after checking the entire assembled matrix. A
         // different RHS needs a new solve, but no new factorization.
-        if (values == values_) {
+        if (sums_ == values_) {
             spdlog::debug("KLU reused numeric factors (n={}, nnz={})", n_, values_.size());
             return true;
         }
@@ -144,7 +156,7 @@ bool KLUSolver::factorize(const SparseMatrix& matrix, bool refactor) {
 
     // A change in any value needs fresh pivot selection, even with the
     // same pattern (e.g. a switch has changed state).
-    values_ = std::move(values);
+    std::swap(values_, sums_);
     numeric_ = klu_factor(col_ptr_.data(), row_idx_.data(), values_.data(), symbolic_, &common_);
     if (!numeric_) {
         record_factor_failure(refactor && same_pattern ? "KLU refactorization failed"

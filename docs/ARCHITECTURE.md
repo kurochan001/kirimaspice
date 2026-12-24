@@ -362,8 +362,9 @@ g<sub>mb</sub>. A change of an equation changes its derivatives with it.
   `KIRIMASPICE_DEBUG_DUMP` as a `SolverExecution`
   (`default_solver_execution`); a mixed-signal session takes KLU on the
   caller's thread, without the other two.
-- KLU compares the compressed-column structure on each factorization.
-  A matching pattern reuses the symbolic analysis across Newton iterations
+- While the entries keep their order, `KLUSolver` adds each value at the place
+  it had in the last matrix. Otherwise it converts the entries again and
+  compares the compressed-column structure. A matching pattern reuses the symbolic analysis across Newton iterations
   and time steps. Each numerical factorization selects its pivots afresh.
 - `ParallelDeviceStamper` stamps devices on OpenMP threads, each into its
   own system, and merges them. It is used at 10 000 devices or more in

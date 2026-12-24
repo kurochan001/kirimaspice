@@ -21,17 +21,29 @@ struct SparseMatrix {
     std::uint32_t n_rows = 0;          ///< Number of rows
     std::uint32_t n_cols = 0;          ///< Number of columns
 
-    /// Add entry (duplicates are automatically summed)
-    void add_entry(std::uint32_t row, std::uint32_t col, Real value);
+    /// Add entry (duplicates are automatically summed). An entry of value zero
+    /// counts: were it left out where conductances cancel (as in a BJT), the
+    /// pattern would change from iteration to iteration, and KLU's analysis of
+    /// it with it.
+    void add_entry(std::uint32_t row, std::uint32_t col, Real value) {
+        rows.push_back(row);
+        cols.push_back(col);
+        values.push_back(value);
+        n_rows = std::max(n_rows, row + 1);
+        n_cols = std::max(n_cols, col + 1);
+    }
 
     /// Reserve capacity for estimated number of non-zero elements
     /// This reduces memory allocations during matrix construction
     void reserve(std::size_t estimated_nnz);
 
-    /// Convert to CSC (Compressed Sparse Column) format for KLU
+    /// Convert to CSC (Compressed Sparse Column) format for KLU. places, if
+    /// given, receives for each entry the index of the value it was added to:
+    /// a matrix with the same rows and cols has the same places.
     void to_csc(std::vector<std::uint32_t>& col_ptr,
                 std::vector<std::uint32_t>& row_idx,
-                std::vector<Real>& values_out) const;
+                std::vector<Real>& values_out,
+                std::vector<std::uint32_t>* places = nullptr) const;
 
     /// Clear all entries
     void clear();
