@@ -766,6 +766,31 @@ struct ControlWaveformSweep {
     std::size_t first_measure;
 };
 
+/// One analysis that the program runs: by its kind, the place of its request in
+/// the lists of the SimulationConfig, and the settings of the devices for it
+struct AnalysisRequest {
+    enum class Kind {
+        DC,       ///< control_sweeps.dc[index]
+        OP,
+        PZ,       ///< earlier_pz[index], or pz after them
+        TF,       ///< earlier_tf[index], or tf
+        SENS,     ///< sensitivity.outputs, `count` of them from index on
+        AC_SENS,  ///< ac_sensitivity[index]
+        TRAN,     ///< control_sweeps.tran[index]
+        AC,       ///< control_sweeps.ac[index]
+        SP,
+        NOISE     ///< earlier_noise[index], or noise
+    };
+    static constexpr std::size_t kAllAlterations = static_cast<std::size_t>(-1);
+
+    Kind kind;
+    std::size_t index = 0;
+    std::size_t count = 1;
+    /// How many alterations of the .CONTROL block come before it
+    /// (parser::ControlAlterations)
+    std::size_t alterations = kAllAlterations;
+};
+
 struct SimulationConfig;
 
 /// The circuit of a netlist read for one temperature, with its subcircuits
@@ -962,7 +987,9 @@ struct SimulationConfig {
         Real input_phase = 0.0;                 ///< AC input phase [degrees]
     } ac;
     struct ControlSweeps {
-        std::size_t operating_points = 0;
+        /// Every analysis of the netlist in the order in which it is run: the
+        /// commands of the .CONTROL block, then the lines, by kind as in Kind
+        std::vector<AnalysisRequest> order;
         std::vector<ControlWaveformSweep<DCSweepConfig>> dc;
         std::vector<ControlWaveformSweep<Transient>> tran;
         std::vector<ControlWaveformSweep<AC>> ac;

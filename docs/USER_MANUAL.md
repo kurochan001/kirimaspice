@@ -286,9 +286,10 @@ op
 .end
 ```
 
-The CLI groups results by analysis type. Use `print` to add signals to
-an analysis table. The [reference manual](REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
-shows the order of execution.
+The results stand in the order of the commands. `run` runs the analysis lines
+of the netlist, as `.tran`, where it stands; without it they follow the block.
+Use `print` to add signals to an analysis table. More is in the
+[reference manual](REFERENCE_MANUAL.md#how-the-program-chooses-analyses).
 
 `.TEMP` with one value means `.OPTIONS TEMP` with that value. With several
 values, every analysis runs at each of them, each run after a line
@@ -649,7 +650,7 @@ python3 tools/ngspice_shim.py -b -r out.raw circuit.cir
   ignored with a message.
 - `KIRIMASPICE_BIN` names the program, as `--binary` does.
 - The netlists are read by kirimaspice, with its limits: for example,
-  the CLI groups `.control` results by analysis type and skips `plot` and `set`.
+  the `plot` and `set` commands of a `.control` block are skipped.
 - The script's help says it is meant for KiCad and Qucs-S. Use with them
   is not confirmed.
 

@@ -300,39 +300,18 @@ static std::vector<T> plot_commands(const std::vector<T>& all, size_t common,
     return selected;
 }
 
-template<class Sweep, class Run>
-static bool run_waveform_sweeps(const Sweep& sweep,
-                                const std::vector<ControlWaveformSweep<Sweep>>& requests,
-                                const std::vector<std::string>& signals,
-                                const std::vector<MeasureConfig>& measures,
-                                parser::ControlAlterations& edits,
-                                const parser::ControlAlterations::Positions& positions, Run run) {
-    if (requests.size() <= 1) {
-        edits.select(positions, 0);
-        return run(sweep, signals, measures, true);
-    }
-    const auto& common = requests.front();
-    for (size_t i = 0; i < requests.size(); ++i) {
-        const auto& request = requests[i];
-        const bool last = i + 1 == requests.size();
-        const auto print_end = last ? signals.size() : requests[i + 1].first_print;
-        const auto measure_end = last ? measures.size() : requests[i + 1].first_measure;
-        edits.select(positions, i);
-        if (!run(request.sweep,
-                 plot_commands(signals, common.first_print, request.first_print, print_end),
-                 plot_commands(measures, common.first_measure, request.first_measure, measure_end),
-                 last)) return false;
-    }
-    return true;
+// The signals or measures of one request of DC, transient or AC: those before
+// the first request, which every one has, and those up to the next
+template<class Sweep, class T>
+static std::vector<T> commands_of(const std::vector<ControlWaveformSweep<Sweep>>& requests, std::size_t index,
+                                  std::size_t ControlWaveformSweep<Sweep>::*first, const std::vector<T>& all) {
+    const auto end = index + 1 < requests.size() ? requests[index + 1].*first : all.size();
+    return plot_commands(all, requests.front().*first, requests[index].*first, end);
 }
 
-// Run the analyses of the netlist once, at the temperature of config: the DC
-// sweep, the operating point, the poles and zeros, the transfer function, the
-// sensitivities, the transient (with .FOUR), AC, S-parameters and noise, in this order, or
-// the operating point when the netlist asks for none. Which ones is what the
-// parser recorded (SimulationConfig's op_requested, dc_sweep_enabled,
-// pz.enabled, tf.enabled, sensitivity, ac_sensitivity, tran_requested,
-// ac_requested, sparam.enabled and noise.enabled), so an analysis line
+// Run the analyses of the netlist once, at the temperature of config, each in
+// its place in control_sweeps.order, or the operating point when the netlist
+// asks for none. Which ones is what the parser recorded, so an analysis line
 // counts as the parser reads it: joined to its continuation lines, from
 // .INCLUDE and .LIB text, in the branch of .IF taken, never in a comment.
 // Returns the exit code. raw_append and raw_binary_append carry over from
@@ -370,96 +349,97 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         measured[analysis].insert(measured[analysis].end(), results.begin(), results.end());
     };
 
-    const bool run_dc_sweep = config.dc_sweep_enabled;
-    const bool asks_for_none = config.asks_for_no_analysis();
+    using Kind = AnalysisRequest::Kind;
+    auto order = control_sweeps.order;
     // A netlist without an analysis line runs the operating point as if it had
     // .OP; .OP with .DC runs both, as ngspice-45.2 does (run 2026-11-28)
-    const std::size_t operating_points = config.op_requested || asks_for_none
-        ? std::max(std::size_t{1}, control_sweeps.operating_points) : 0;
-    if (asks_for_none) {
+    if (config.asks_for_no_analysis()) {
+        order = {{Kind::OP}};
         spdlog::info("No analysis specified, running the operating point as for .OP");
     }
 
-    // Run DC sweep analysis if requested via .DC
-    if (run_dc_sweep) {
-        auto run_dc = [&](const DCSweepConfig& sweep, const auto& signals, const auto& measures, bool) {
-            spdlog::info("Running DC sweep analysis...");
-            solvers::DCSolver dc_solver(*circuit, config);
-            DCSweepResult sweep_result;
-            auto sweep_status = dc_solver.solve_sweep(sweep, sweep_result);
+    const auto run_dc = [&](std::size_t index) {
+        const auto& sweep = control_sweeps.dc[index].sweep;
+        const auto signals = commands_of(control_sweeps.dc, index, &ControlWaveformSweep<DCSweepConfig>::first_print,
+                                         config.output.print_dc_signals);
+        const auto measures = commands_of(control_sweeps.dc, index,
+                                          &ControlWaveformSweep<DCSweepConfig>::first_measure, config.measures);
+        spdlog::info("Running DC sweep analysis...");
+        solvers::DCSolver dc_solver(*circuit, config);
+        DCSweepResult sweep_result;
+        auto sweep_status = dc_solver.solve_sweep(sweep, sweep_result);
 
-            if (sweep_status != ConvergenceStatus::SUCCESS) {
-                spdlog::error("DC sweep failed; no sweep output written");
-                return false;
-            }
+        if (sweep_status != ConvergenceStatus::SUCCESS) {
+            spdlog::error("DC sweep failed; no sweep output written");
+            return false;
+        }
 
-            std::cout << "\n=== DC Sweep Results ===\n";
-            std::cout << "Source " << sweep.source_name
-                      << " swept from " << sweep.start_value
-                      << " to " << sweep.stop_value
-                      << " (step=" << sweep.step_value << ")\n";
+        std::cout << "\n=== DC Sweep Results ===\n";
+        std::cout << "Source " << sweep.source_name
+                  << " swept from " << sweep.start_value
+                  << " to " << sweep.stop_value
+                  << " (step=" << sweep.step_value << ")\n";
+        if (sweep.nested_sweep) {
+            const auto& nested = *sweep.nested_sweep;
+            std::cout << "Nested source " << nested.source_name
+                      << " swept from " << nested.start_value
+                      << " to " << nested.stop_value
+                      << " (step=" << nested.step_value << ")\n";
+        }
+        std::cout << "Points solved: " << sweep_result.points.size()
+                  << " (status=" << (sweep_result.all_converged() ? "SUCCESS" : "PARTIAL") << ")\n";
+        if (!sweep_result.points.empty()) {
+            const auto& first = sweep_result.points.front();
+            const auto& last = sweep_result.points.back();
+            std::cout << "First sweep value: " << first.sweep_value
+                      << ", last sweep value: " << last.sweep_value << "\n";
+        }
+        std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
+        print_dc_sweep_table(signals, *circuit, sweep, sweep_result);
+        report_measures(
+            SimMode::DC, "Measurements for DC Analysis",
+            measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names),
+            sweep.nested_sweep ? sweep.nested_sweep->source_name : "");
+
+        if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+            sweep_result = saved.apply(std::move(sweep_result));
+        }
+        if (raw_output_file) {
+            output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
+            std::optional<std::string> nested_name;
             if (sweep.nested_sweep) {
-                const auto& nested = *sweep.nested_sweep;
-                std::cout << "Nested source " << nested.source_name
-                          << " swept from " << nested.start_value
-                          << " to " << nested.stop_value
-                          << " (step=" << nested.step_value << ")\n";
+                nested_name = sweep.nested_sweep->source_name;
             }
-            std::cout << "Points solved: " << sweep_result.points.size()
-                      << " (status=" << (sweep_result.all_converged() ? "SUCCESS" : "PARTIAL") << ")\n";
-            if (!sweep_result.points.empty()) {
-                const auto& first = sweep_result.points.front();
-                const auto& last = sweep_result.points.back();
-                std::cout << "First sweep value: " << first.sweep_value
-                          << ", last sweep value: " << last.sweep_value << "\n";
-            }
-            std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
-            print_dc_sweep_table(signals, *circuit, sweep, sweep_result);
-            report_measures(
-                SimMode::DC, "Measurements for DC Analysis",
-                measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names),
-                sweep.nested_sweep ? sweep.nested_sweep->source_name : "");
+            raw_writer.write_dc_sweep(sweep.source_name,
+                                      nested_name,
+                                      saved.node_names(),
+                                      saved.branch_names(),
+                                      sweep_result);
+            raw_append_mode = true;
+        }
 
-            if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
-                sweep_result = saved.apply(std::move(sweep_result));
+        if (raw_binary_output_file) {
+            output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
+            std::optional<std::string> nested_name;
+            if (sweep.nested_sweep) {
+                nested_name = sweep.nested_sweep->source_name;
             }
-            if (raw_output_file) {
-                output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
-                std::optional<std::string> nested_name;
-                if (sweep.nested_sweep) {
-                    nested_name = sweep.nested_sweep->source_name;
-                }
-                raw_writer.write_dc_sweep(sweep.source_name,
-                                          nested_name,
-                                          saved.node_names(),
-                                          saved.branch_names(),
-                                          sweep_result);
-                raw_append_mode = true;
-            }
+            raw_binary_writer.write_dc_sweep(sweep.source_name,
+                                              nested_name,
+                                              saved.node_names(),
+                                              saved.branch_names(),
+                                              sweep_result);
+            raw_binary_append_mode = true;
+        }
+        return true;
+    };
 
-            if (raw_binary_output_file) {
-                output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
-                std::optional<std::string> nested_name;
-                if (sweep.nested_sweep) {
-                    nested_name = sweep.nested_sweep->source_name;
-                }
-                raw_binary_writer.write_dc_sweep(sweep.source_name,
-                                                  nested_name,
-                                                  saved.node_names(),
-                                                  saved.branch_names(),
-                                                  sweep_result);
-                raw_binary_append_mode = true;
-            }
-            return true;
-        };
-        if (!run_waveform_sweeps(config.dc_sweep, control_sweeps.dc, config.output.print_dc_signals,
-                                 config.measures, edits, edits.dc, run_dc)) return kExitAnalysisFailed;
-    }
-
-    // Each selected op produces a plot. A directive or an implicit DC
-    // operating point requests one solve when there are no control plots.
-    for (std::size_t i = 0; i < operating_points; ++i) {
-        edits.select(edits.op, i);
+    // The SSF file holds the last transient, or the last operating point of a
+    // netlist without one
+    const auto runs = [&](Kind kind) {
+        return std::ranges::any_of(order, [&](const auto& request) { return request.kind == kind; });
+    };
+    const auto run_op = [&] {
         spdlog::info("Running DC analysis...");
         solvers::DCSolver dc_solver(*circuit, config);
 
@@ -525,7 +505,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 }
 
                 // Write SSF/RAW outputs
-                if (output_file) {
+                if (output_file && !runs(Kind::TRAN)) {
                     spdlog::info("Writing DC results to SSF: {}", *output_file);
                     output::SSFWriter writer(*output_file);
                     writer.write_dc_analysis(saved.nodes(node_voltages), saved.node_names(), saved.branches(branch_currents),
@@ -548,74 +528,63 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 }
             } else {
                 spdlog::error("DC analysis failed to converge");
-                return kExitAnalysisFailed;
+                return false;
             }
         }
-    }
+        return true;
+    };
 
-    if (config.pz.enabled) {
-        for (std::size_t i = 0; i <= config.earlier_pz.size(); ++i) {
-            edits.select(edits.pz, i);
-            const auto& request = i < config.earlier_pz.size() ? config.earlier_pz[i] : config.pz;
-            const auto result = PoleZeroSolver::analyze(*circuit, request, config);
-            if (!result.success) {
-                std::cerr << "Pole-zero analysis failed: " << result.error_message << "\n";
-                return kExitAnalysisFailed;
-            }
-            PoleZeroSolver::print_result(result);
+    const auto run_pz = [&](std::size_t index) {
+        const auto& request = index < config.earlier_pz.size() ? config.earlier_pz[index] : config.pz;
+        const auto result = PoleZeroSolver::analyze(*circuit, request, config);
+        if (!result.success) {
+            std::cerr << "Pole-zero analysis failed: " << result.error_message << "\n";
+            return false;
         }
-    }
+        PoleZeroSolver::print_result(result);
+        return true;
+    };
 
     // .TF <output> <source>: the small-signal DC gain from the source to
     // the output, and the input and output resistances, at the operating
     // point (TransferFunctionSolver), as ngspice-45.2 prints them
-    if (config.tf.enabled) {
+    const auto run_tf = [&](std::size_t index) {
         spdlog::info("Running transfer function analysis...");
         SimulationConfig tf_config = config;
-        auto requests = std::move(tf_config.earlier_tf);
-        requests.push_back(config.tf);
-        for (std::size_t i = 0; i < requests.size(); ++i) {
-            edits.select(edits.tf, i);
-            const auto& request = requests[i];
-            tf_config.tf = request;
-            TransferFunctionSolver tf_solver(*circuit, tf_config);
-            const TransferFunctionResult tf = tf_solver.analyze();
-            if (!tf.success) {
-                spdlog::error("Transfer function analysis failed");
-                return kExitAnalysisFailed;
-            }
-            std::cout << "\n=== Transfer Function ===\n";
-            std::cout << "Transfer function " << request.output_signal << "/" << request.input_source << " = "
-                      << tf.transfer_gain << "\n";
-            std::cout << "Input resistance at " << request.input_source << " = " << tf.input_resistance
-                      << " Ohm\n";
-            std::cout << "Output resistance at " << request.output_signal << " = " << tf.output_resistance
-                      << " Ohm\n";
+        if (index < config.earlier_tf.size()) tf_config.tf = config.earlier_tf[index];
+        const auto& request = tf_config.tf;
+        TransferFunctionSolver tf_solver(*circuit, tf_config);
+        const TransferFunctionResult tf = tf_solver.analyze();
+        if (!tf.success) {
+            spdlog::error("Transfer function analysis failed");
+            return false;
         }
-    }
+        std::cout << "\n=== Transfer Function ===\n";
+        std::cout << "Transfer function " << request.output_signal << "/" << request.input_source << " = "
+                  << tf.transfer_gain << "\n";
+        std::cout << "Input resistance at " << request.input_source << " = " << tf.input_resistance
+                  << " Ohm\n";
+        std::cout << "Output resistance at " << request.output_signal << " = " << tf.output_resistance
+                  << " Ohm\n";
+        return true;
+    };
 
     // .SENS <output> ...: the derivative of each output by each parameter the
     // devices expose and by each independent source's value, at the operating
     // point (SensitivityAnalyzer), one table per output with the largest
     // normalized sensitivity first. ngspice-45.2 prints nothing for .SENS in
     // batch mode and writes these derivatives to its raw file.
-    // A DC sensitivity solve can share the operating point only among
-    // outputs requested at the same device settings.
-    const auto& outputs = config.sensitivity.outputs;
-    for (std::size_t first = 0; first < outputs.size();) {
-        const auto position = edits.position(edits.dc_sens, first);
-        auto end = first + 1;
-        while (end < outputs.size() && edits.position(edits.dc_sens, end) == position) ++end;
-        edits.select(edits.dc_sens, first);
+    // The outputs of one request share its operating point.
+    const auto run_sens = [&](std::size_t first_output, std::size_t count) {
+        const auto outputs = config.sensitivity.outputs.begin() + static_cast<std::ptrdiff_t>(first_output);
         SimulationConfig group = config;
-        group.sensitivity.outputs.assign(outputs.begin() + first, outputs.begin() + end);
-        first = end;
+        group.sensitivity.outputs.assign(outputs, outputs + static_cast<std::ptrdiff_t>(count));
         spdlog::info("Running sensitivity analysis...");
         solvers::SensitivityAnalyzer analyzer(*circuit, group);
         const SensitivityAnalysisResult sens = analyzer.analyze();
         if (!sens.success) {
             spdlog::error("Sensitivity analysis failed: {}", sens.error_message);
-            return kExitAnalysisFailed;
+            return false;
         }
         for (const auto& output : group.sensitivity.outputs) {
             std::cout << "\n=== Sensitivity of " << output << " ===\n";
@@ -635,16 +604,16 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
         }
         print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
-    }
+        return true;
+    };
 
-    for (std::size_t i = 0; i < config.ac_sensitivity.size(); ++i) {
-        edits.select(edits.ac_sens, i);
-        const auto& request = config.ac_sensitivity[i];
+    const auto run_ac_sens = [&](std::size_t index) {
+        const auto& request = config.ac_sensitivity[index];
         solvers::SensitivityAnalyzer analyzer(*circuit, config);
         const auto sens = analyzer.analyze_ac(request.sweep, request.outputs);
         if (!sens.success) {
             spdlog::error("AC sensitivity analysis failed: {}", sens.error_message);
-            return kExitAnalysisFailed;
+            return false;
         }
         for (const auto& output : request.outputs) {
             std::cout << "\n=== AC sensitivity of " << output << " ===\n"
@@ -658,162 +627,183 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
         }
         print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
+        return true;
+    };
+
+    // A new solver resets the device histories and computes the
+    // initial operating point according to this request's UIC flag.
+    std::optional<SimulationConfig> plot_config;
+    if (control_sweeps.tran.size() > 1) plot_config.emplace(config);
+    const auto run_tran = [&](std::size_t index, bool last) {
+        using Request = ControlWaveformSweep<SimulationConfig::Transient>;
+        const auto& requests = control_sweeps.tran;
+        const auto& sweep = requests[index].sweep;
+        const auto signals = commands_of(requests, index, &Request::first_print, config.output.print_tran_signals);
+        const auto measures = commands_of(requests, index, &Request::first_measure, config.measures);
+        if (plot_config) plot_config->transient = sweep;
+        const Real step = std::min(sweep.initial_step, sweep.max_step);
+        spdlog::info("Running transient analysis: {} to {} s (step: {} s)",
+                     sweep.start_time, sweep.end_time, step);
+        solvers::TransientSolver solver(*circuit, plot_config ? *plot_config : config);
+        auto result = solver.solve(sweep.start_time, sweep.end_time, step);
+        if (result.status != ConvergenceStatus::SUCCESS) {
+            spdlog::error("Transient analysis failed");
+            return false;
+        }
+        spdlog::info("Transient analysis completed: {} timepoints",
+                     result.timepoints.size());
+        spdlog::info("Total iterations: {}", result.stats.total_iterations);
+
+        print_transient_table(signals, *circuit, result);
+
+        report_measures(SimMode::TRANSIENT, "Measurements for Transient Analysis",
+                        measure::transient_measures(measures, *circuit, result, measure_names));
+
+        // A failed .FOUR ends the sweep after this transient's outputs.
+        const bool final_plot = last || result.fourier_failed;
+        // WAV uses the complete result. The other formats share one selection.
+        std::optional<solvers::TransientResult> filtered;
+        if (((final_plot && output_file) || raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+            filtered.emplace(final_plot && wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
+        }
+        const auto& file_result = filtered ? *filtered : result;
+
+        // Write SSF output if requested
+        if (final_plot && output_file) {
+            spdlog::info("Writing transient results to SSF: {}", *output_file);
+            output::SSFWriter writer(*output_file);
+            writer.write_transient_analysis(file_result, saved.node_names(), saved.branch_names());
+            spdlog::info("SSF file written successfully");
+        }
+
+        if (raw_output_file) {
+            output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
+            raw_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
+            raw_append_mode = true;
+        }
+
+        if (raw_binary_output_file) {
+            output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
+            raw_binary_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
+            raw_binary_append_mode = true;
+        }
+
+        if (final_plot && wav_output_file) {
+            output::WavWriter wav_writer(*wav_output_file, wav_sample_rate, wav_bits_per_sample);
+            wav_writer.write_transient(node_names, result);
+        }
+        return !file_result.fourier_failed;
+    };
+
+    const auto run_ac = [&](std::size_t index, bool last) {
+        using Request = ControlWaveformSweep<SimulationConfig::AC>;
+        const auto& requests = control_sweeps.ac;
+        const auto& sweep = requests[index].sweep;
+        const auto signals = commands_of(requests, index, &Request::first_print, config.output.print_ac_signals);
+        const auto measures = commands_of(requests, index, &Request::first_measure, config.measures);
+        spdlog::info("Running AC analysis...");
+        solvers::ACSolver ac_solver(*circuit, config);
+        const auto result = ac_solver.solve_sweep(sweep);
+        if (result.status != ConvergenceStatus::SUCCESS) {
+            spdlog::error("AC analysis failed");
+            return false;
+        }
+        spdlog::info("AC analysis completed: {} frequency points", result.frequency_points.size());
+        print_ac_table(signals, *circuit, result);
+        report_measures(SimMode::AC, "Measurements for AC Analysis",
+                        measure::ac_measures(measures, *circuit, result, measure_names));
+        if (last) {
+            spdlog::info("Writing AC results to CSV: {}", files.ac_csv);
+            output::ACCSVWriter writer(files.ac_csv, *circuit);
+            writer.write(result, circuit->title());
+            spdlog::info("AC CSV file written successfully");
+        }
+        return true;
+    };
+
+    // .SP <sweep>: the S-parameters between the ports, in a Touchstone file
+    const auto run_sp = [&] {
+        spdlog::info("Running S-parameter analysis...");
+        const auto sparam = solvers::SParameterSolver(*circuit, config).solve();
+        if (!sparam.success) {
+            spdlog::error("S-parameter analysis failed");
+            return false;
+        }
+        using output::TouchstoneWriter;
+        const std::string path =
+            files.touchstone + TouchstoneWriter::get_extension(static_cast<std::uint32_t>(sparam.ports.size()));
+        if (!TouchstoneWriter::write(path, sparam, TouchstoneWriter::Format::RI)) {
+            throw output::OutputFileError("Failed to write " + path);
+        }
+        return true;
+    };
+
+    // .NOISE V(<out>[,<ref>]) <source> <sweep>: the output noise and the
+    // input-referred noise at each frequency (NoiseSolver), then their
+    // totals over the sweep (solvers::integrated_noise), as ngspice-45.2
+    // gives onoise_spectrum, inoise_spectrum, onoise_total and inoise_total
+    const auto run_noise = [&](std::size_t index) {
+        spdlog::info("Running noise analysis...");
+        auto node_of = [&](const std::string& name) -> std::optional<NodeId> {
+            if (!circuit->has_node(name)) return std::nullopt;
+            return circuit->get_node_id(name);
+        };
+        SimulationConfig noise_config = config;
+        const auto& request = index < config.earlier_noise.size() ? config.earlier_noise[index] : config.noise;
+        const auto output = node_of(request.output_node);
+        const auto reference = node_of(request.reference_node);
+        if (!output || !reference) {
+            spdlog::error(".NOISE: V({},{}) names no node of the circuit", request.output_node,
+                          request.reference_node);
+            return false;
+        }
+        noise_config.ac = request.sweep;
+        solvers::NoiseSolver noise_solver(*circuit, noise_config);
+        const auto noise = noise_solver.solve(request.input_source, *output, *reference);
+        if (noise.status != ConvergenceStatus::SUCCESS) {
+            spdlog::error("Noise analysis failed");
+            return false;
+        }
+        const auto source = circuit->get_device(request.input_source);
+        const std::string input_unit =
+            std::dynamic_pointer_cast<devices::VoltageSource>(source) ? "V" : "A";
+        std::cout << "\n=== Noise Analysis ===\n";
+        std::cout << "Frequency (Hz)\tonoise (V/sqrt(Hz))\tinoise (" << input_unit << "/sqrt(Hz))\n";
+        for (std::size_t k = 0; k < noise.frequency_points.size(); ++k) {
+            std::cout << noise.frequency_points[k] << "\t" << noise.output_noise[k] << "\t"
+                      << noise.input_referred_noise[k] << "\n";
+        }
+        std::cout << "onoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.output_noise)
+                  << " V\n";
+        std::cout << "inoise_total = "
+                  << solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise) << " "
+                  << input_unit << "\n";
+        return true;
+    };
+
+    for (std::size_t k = 0; k < order.size(); ++k) {
+        const auto& request = order[k];
+        edits.select(request);
+        // The files that hold one plot take the last of a kind
+        const bool last = std::none_of(order.begin() + static_cast<std::ptrdiff_t>(k) + 1, order.end(),
+                                       [&](const auto& later) { return later.kind == request.kind; });
+        const bool success = [&] {
+            switch (request.kind) {
+                case Kind::DC: return run_dc(request.index);
+                case Kind::OP: return run_op();
+                case Kind::PZ: return run_pz(request.index);
+                case Kind::TF: return run_tf(request.index);
+                case Kind::SENS: return run_sens(request.index, request.count);
+                case Kind::AC_SENS: return run_ac_sens(request.index);
+                case Kind::TRAN: return run_tran(request.index, last);
+                case Kind::AC: return run_ac(request.index, last);
+                case Kind::SP: return run_sp();
+                case Kind::NOISE: return run_noise(request.index);
+            }
+            return false;
+        }();
+        if (!success) return kExitAnalysisFailed;
     }
-
-        if (config.tran_requested) {
-            // A new solver resets the device histories and computes the
-            // initial operating point according to this request's UIC flag.
-            std::optional<SimulationConfig> plot_config;
-            if (control_sweeps.tran.size() > 1) plot_config.emplace(config);
-            auto run_tran = [&](const SimulationConfig::Transient& sweep, const auto& signals,
-                                const auto& measures, bool last) {
-                if (plot_config) plot_config->transient = sweep;
-                const Real step = std::min(sweep.initial_step, sweep.max_step);
-                spdlog::info("Running transient analysis: {} to {} s (step: {} s)",
-                             sweep.start_time, sweep.end_time, step);
-                solvers::TransientSolver solver(*circuit, plot_config ? *plot_config : config);
-                auto result = solver.solve(sweep.start_time, sweep.end_time, step);
-                if (result.status != ConvergenceStatus::SUCCESS) {
-                    spdlog::error("Transient analysis failed");
-                    return false;
-                }
-                spdlog::info("Transient analysis completed: {} timepoints",
-                             result.timepoints.size());
-                spdlog::info("Total iterations: {}", result.stats.total_iterations);
-
-                print_transient_table(signals, *circuit, result);
-
-                report_measures(SimMode::TRANSIENT, "Measurements for Transient Analysis",
-                                measure::transient_measures(measures, *circuit, result, measure_names));
-
-                // A failed .FOUR ends the sweep after this transient's outputs.
-                const bool final_plot = last || result.fourier_failed;
-                // WAV uses the complete result. The other formats share one selection.
-                std::optional<solvers::TransientResult> filtered;
-                if (((final_plot && output_file) || raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
-                    filtered.emplace(final_plot && wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
-                }
-                const auto& file_result = filtered ? *filtered : result;
-
-                // Write SSF output if requested
-                if (final_plot && output_file) {
-                    spdlog::info("Writing transient results to SSF: {}", *output_file);
-                    output::SSFWriter writer(*output_file);
-                    writer.write_transient_analysis(file_result, saved.node_names(), saved.branch_names());
-                    spdlog::info("SSF file written successfully");
-                }
-
-                if (raw_output_file) {
-                    output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
-                    raw_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
-                    raw_append_mode = true;
-                }
-
-                if (raw_binary_output_file) {
-                    output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
-                    raw_binary_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
-                    raw_binary_append_mode = true;
-                }
-
-                if (final_plot && wav_output_file) {
-                    output::WavWriter wav_writer(*wav_output_file, wav_sample_rate, wav_bits_per_sample);
-                    wav_writer.write_transient(node_names, result);
-                }
-                return !file_result.fourier_failed;
-            };
-            if (!run_waveform_sweeps(config.transient, control_sweeps.tran, config.output.print_tran_signals,
-                                     config.measures, edits, edits.tran, run_tran)) return kExitAnalysisFailed;
-        }
-
-        if (config.ac_requested) {
-            auto run_ac = [&](const SimulationConfig::AC& sweep, const auto& signals,
-                              const auto& measures, bool last) {
-                spdlog::info("Running AC analysis...");
-                solvers::ACSolver ac_solver(*circuit, config);
-                const auto result = ac_solver.solve_sweep(sweep);
-                if (result.status != ConvergenceStatus::SUCCESS) {
-                    spdlog::error("AC analysis failed");
-                    return false;
-                }
-                spdlog::info("AC analysis completed: {} frequency points", result.frequency_points.size());
-                print_ac_table(signals, *circuit, result);
-                report_measures(SimMode::AC, "Measurements for AC Analysis",
-                                measure::ac_measures(measures, *circuit, result, measure_names));
-                if (last) {
-                    spdlog::info("Writing AC results to CSV: {}", files.ac_csv);
-                    output::ACCSVWriter writer(files.ac_csv, *circuit);
-                    writer.write(result, circuit->title());
-                    spdlog::info("AC CSV file written successfully");
-                }
-                return true;
-            };
-            if (!run_waveform_sweeps(config.ac, control_sweeps.ac, config.output.print_ac_signals,
-                                     config.measures, edits, edits.ac, run_ac)) return kExitAnalysisFailed;
-        }
-
-        // .SP <sweep>: the S-parameters between the ports, in a Touchstone file
-        if (config.sparam.enabled) {
-            spdlog::info("Running S-parameter analysis...");
-            edits.select(edits.sp, 0);
-            const auto sparam = solvers::SParameterSolver(*circuit, config).solve();
-            if (!sparam.success) {
-                spdlog::error("S-parameter analysis failed");
-                return kExitAnalysisFailed;
-            }
-            using output::TouchstoneWriter;
-            const std::string path =
-                files.touchstone + TouchstoneWriter::get_extension(static_cast<std::uint32_t>(sparam.ports.size()));
-            if (!TouchstoneWriter::write(path, sparam, TouchstoneWriter::Format::RI)) {
-                throw output::OutputFileError("Failed to write " + path);
-            }
-        }
-
-        // .NOISE V(<out>[,<ref>]) <source> <sweep>: the output noise and the
-        // input-referred noise at each frequency (NoiseSolver), then their
-        // totals over the sweep (solvers::integrated_noise), as ngspice-45.2
-        // gives onoise_spectrum, inoise_spectrum, onoise_total and inoise_total
-        if (config.noise.enabled) {
-            spdlog::info("Running noise analysis...");
-            auto node_of = [&](const std::string& name) -> std::optional<NodeId> {
-                if (!circuit->has_node(name)) return std::nullopt;
-                return circuit->get_node_id(name);
-            };
-            SimulationConfig noise_config = config;
-            auto requests = std::move(noise_config.earlier_noise);
-            requests.push_back(config.noise);
-            for (std::size_t i = 0; i < requests.size(); ++i) {
-                edits.select(edits.noise, i);
-                const auto& request = requests[i];
-                const auto output = node_of(request.output_node);
-                const auto reference = node_of(request.reference_node);
-                if (!output || !reference) {
-                    spdlog::error(".NOISE: V({},{}) names no node of the circuit", request.output_node,
-                                  request.reference_node);
-                    return kExitAnalysisFailed;
-                }
-                noise_config.ac = request.sweep;
-                solvers::NoiseSolver noise_solver(*circuit, noise_config);
-                const auto noise = noise_solver.solve(request.input_source, *output, *reference);
-                if (noise.status != ConvergenceStatus::SUCCESS) {
-                    spdlog::error("Noise analysis failed");
-                    return kExitAnalysisFailed;
-                }
-                const auto source = circuit->get_device(request.input_source);
-                const std::string input_unit =
-                    std::dynamic_pointer_cast<devices::VoltageSource>(source) ? "V" : "A";
-                std::cout << "\n=== Noise Analysis ===\n";
-                std::cout << "Frequency (Hz)\tonoise (V/sqrt(Hz))\tinoise (" << input_unit << "/sqrt(Hz))\n";
-                for (std::size_t k = 0; k < noise.frequency_points.size(); ++k) {
-                    std::cout << noise.frequency_points[k] << "\t" << noise.output_noise[k] << "\t"
-                              << noise.input_referred_noise[k] << "\n";
-                }
-                std::cout << "onoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.output_noise)
-                          << " V\n";
-                std::cout << "inoise_total = "
-                          << solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise) << " "
-                          << input_unit << "\n";
-            }
-        }
 
     print_measures("Measurements of Several Analyses",
                    measure::combined_measures(config.measures, measured, measure_names));

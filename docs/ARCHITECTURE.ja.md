@@ -91,14 +91,15 @@ flowchart LR
 3. `CircuitGraph::expand_all_subcircuits` を呼びます。展開はパーサーではなく、プログラムの仕事です。
    `A` の素子（ミックスドシグナルのブリッジ）があるネットリストは、ここで終了コード 2 のエラーになります。
    ミックスドシグナルのセッションが必要だからです。
-4. 解析を、パーサーが `SimulationConfig` に記録したものから取ります。`op_requested`（`.OP`）、
+4. 解析を、パーサーが `SimulationConfig` に記録したものから取ります。`control_sweeps.order` には、解析が一つずつ
+   `AnalysisRequest` として、`.control` ブロックのコマンド、行の順に並びます。ネットリストが求める解析は、`op_requested`（`.OP`）、
    `dc_sweep_enabled`（完全な `.DC`）、`tran_requested`（完全な `.TRAN`）、`ac_requested`（`.AC`）、
    `pz.enabled`（`.PZ`）、`tf.enabled`（`.TF`）、`sensitivity.outputs`（`.SENS`）、`noise.enabled`（`.NOISE`）です。`.control` の
    ブロックの `op`、`dc`、`tran`、`ac` のコマンドは、はじめの 4 つを、それぞれのディレクティブと同じに設定します。
    そのため解析の行は、継続行、`.INCLUDE`、`.LIB`、`.IF` の後で、
    ほかのディレクティブと同じに数えます。どれもないネットリストは、`.OP` と同じく動作点を実行します。
    `.OP` と DC スイープの両方があれば、両方を実行します。
-5. `run_analyses` を通して解析を表の順に実行し、結果を書き出します。`.TEMP` の値ごとに、その温度を入れた
+5. `run_analyses` を通して解析をその順に実行し、結果を書き出します。`.TEMP` の値ごとに、その温度を入れた
    `SimulationConfig` で 1 回ずつ実行します（`.TEMP` がなければ 1 回です）。ネットリストの値が `TEMPER` を読むとき、
    パーサーは `SimulationConfig::read_at_temperature` を設定します。これは、同じ乱数でネットリストを読み直し、一つの温度の、
    展開済みの回路を返す関数です。ここでは `.TEMP` の値ごとに、`DCSolver::solve_sweep` では `.DC TEMP` の点ごとに、
@@ -143,8 +144,8 @@ SSF、WAV、AC の CSV、Touchstone の名前には、その温度が付きま�
 5. あとで定義されるモデルかサブ回路を指していたために後回しにした行（下の「後回しにする素子」）を、もう一度解析します。
 6. 素子どうしの参照の解決。`F` と `H` の制御電源、`K` のインダクタです。
 7. `.CONTROL` のコマンドを処理します。`ControlAlterations` は成功した `alter` の変更履歴と、
-   各解析を指定したときの履歴位置を記録します。`seek` が必要な変更だけを戻すか再適用するため、
-   解析の種類別に出力しても素子値を保持できます。
+   `AnalysisRequest` はその前にある変更の数を記録します。`select` は、二つの解析の間にある変更だけを、戻すか再適用します。
+   ネットリストの行の解析は、`run` の場所か最後に、`LineAnalyses` が加えます。
 
 ```mermaid
 flowchart TD

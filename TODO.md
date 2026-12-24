@@ -103,10 +103,9 @@ Small items with a direct effect on netlists written for ngspice.
   without it. `WHEN` and
   `FIND ... WHEN` now accept `par('...')` in DC, transient and AC analyses. `DERIV` stays a warning, as ngspice-47 rejects it too
   (decided on 2026-12-06) ([netlist input](KNOWN_ISSUES.md#netlist-input)).
-- [ ] **A `.control` block in its own order** (M): each command where it
-  stands, as ngspice does. An analysis runs as often as the block names it,
-  with the settings at that command, but the results are still grouped by
-  analysis type ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **A `.control` block in its own order** (M): each command where it
+  stands, as ngspice does, and `run` for the lines of the netlist
+  (`AnalysisRequest`) ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 
 ## 2. Analyses
 

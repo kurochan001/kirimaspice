@@ -105,7 +105,9 @@ shared library `kirimaspice_c`.
    program's step, not the parser's. A netlist with an `A` element (a
    mixed-signal bridge) is then an error with exit code 2: it needs a
    mixed-signal session.
-4. Takes the analyses from what the parser recorded in `SimulationConfig`:
+4. Takes the analyses from what the parser recorded in `SimulationConfig`.
+   `control_sweeps.order` lists each as an `AnalysisRequest`: the commands of a
+   `.control` block, then the lines. What the netlist asks for is in
    `op_requested` (`.OP`), `dc_sweep_enabled` (a complete `.DC`),
    `tran_requested` (a complete `.TRAN`), `ac_requested` (`.AC`),
    `pz.enabled` (`.PZ`), `tf.enabled` (`.TF`), `sensitivity.outputs` (`.SENS`) and
@@ -116,7 +118,7 @@ shared library `kirimaspice_c`.
    the operating point as for `.OP`. With `.OP` and a DC sweep, both run.
 5. Runs the analyses through `run_analyses`, once per `.TEMP` value with
    that temperature in its `SimulationConfig` (once without `.TEMP`), in
-   the order of the table, and writes their results. Where values of the
+   that order, and writes their results. Where values of the
    netlist read `TEMPER`, the parser sets
    `SimulationConfig::read_at_temperature`: it parses the netlist again, with
    the same random numbers, and gives an expanded circuit for one
@@ -174,9 +176,10 @@ steps:
 6. The resolution of references between elements: the controlling
    sources of `F` and `H`, the inductors of `K`.
 7. Process the `.CONTROL` commands. `ControlAlterations` records each
-   successful `alter` and the position in that history of each request.
-   `seek` undoes or replays just the intervening changes when the CLI
-   groups plots by analysis type.
+   successful `alter`, and each `AnalysisRequest` how many come before it.
+   `select` undoes or replays the changes between two requests.
+   `LineAnalyses` adds the lines of the netlist, where `run` stands or at
+   the end.
 
 ```mermaid
 flowchart TD

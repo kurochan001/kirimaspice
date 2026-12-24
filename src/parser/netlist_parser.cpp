@@ -1031,12 +1031,97 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
 static void parse_pz_directive(const std::vector<std::string>& tokens, ParseState& state);
 static void parse_tf_directive(const std::vector<std::string>& tokens, ParseState& state);
 
+// The analyses that the lines of the netlist ask for. The run command asks for
+// all of them where it stands; those of a netlist without it follow the
+// .CONTROL block, as in ngspice-47.
+class LineAnalyses {
+public:
+    LineAnalyses(const SimulationConfig& config, std::vector<DCSweepConfig> dc,
+                 std::vector<SimulationConfig::Transient> tran, std::vector<SimulationConfig::AC> ac)
+        : dc_(std::move(dc)), tran_(std::move(tran)), ac_(std::move(ac)), op_(config.op_requested),
+          pz_(config.pz.enabled ? config.earlier_pz.size() + 1 : 0),
+          tf_(config.tf.enabled ? config.earlier_tf.size() + 1 : 0),
+          noise_(config.noise.enabled ? config.earlier_noise.size() + 1 : 0),
+          outputs_(config.sensitivity.outputs.size()), ac_sensitivities_(config.ac_sensitivity.size()),
+          sparam_(config.sparam) {}
+
+    // There is one S-parameter request: the last
+    static void request_sparam(SimulationConfig& config, std::size_t alterations) {
+        auto& order = config.control_sweeps.order;
+        std::erase_if(order, [](const auto& earlier) { return earlier.kind == Kind::SP; });
+        order.push_back({Kind::SP, 0, 1, alterations});
+    }
+
+    // The run command, after `alterations` of them
+    bool run(SimulationConfig& config, std::size_t alterations) {
+        const auto before = config.control_sweeps.order.size();
+        const auto every = [](Kind) { return true; };
+        request(config, alterations, every);
+        run_ = true;
+        return config.control_sweeps.order.size() > before;
+    }
+
+    // The end of the netlist: the lines without a run command. Commands of the
+    // same kind take the place of the .DC, .TRAN, .AC, .OP and .SP lines.
+    void finish(SimulationConfig& config) {
+        if (run_) return;
+        const auto commands = config.control_sweeps.order;
+        request(config, AnalysisRequest::kAllAlterations, [&](Kind kind) {
+            return std::ranges::none_of(commands, [&](const auto& command) { return command.kind == kind; });
+        });
+    }
+
+private:
+    using Kind = AnalysisRequest::Kind;
+
+    template <class Wanted>
+    void request(SimulationConfig& config, std::size_t alterations, Wanted wanted) {
+        auto& runs = config.control_sweeps;
+        const auto add = [&](Kind kind, std::size_t index = 0, std::size_t count = 1) {
+            runs.order.push_back({kind, index, count, alterations});
+        };
+        const auto add_sweeps = [&](Kind kind, const auto& lines, auto& sweeps, auto& last, const auto& prints) {
+            if (lines.empty() || !wanted(kind)) return;
+            for (const auto& line : lines) {
+                add(kind, sweeps.size());
+                sweeps.push_back({line, prints.size(), config.measures.size()});
+            }
+            last = lines.back();
+        };
+        const auto add_each = [&](Kind kind, std::size_t number) {
+            for (std::size_t k = 0; k < number; ++k) add(kind, k);
+        };
+        add_sweeps(Kind::DC, dc_, runs.dc, config.dc_sweep, config.output.print_dc_signals);
+        if (op_ && wanted(Kind::OP)) add(Kind::OP);
+        add_each(Kind::PZ, pz_);
+        add_each(Kind::TF, tf_);
+        if (outputs_ > 0) add(Kind::SENS, 0, outputs_);
+        add_each(Kind::AC_SENS, ac_sensitivities_);
+        add_sweeps(Kind::TRAN, tran_, runs.tran, config.transient, config.output.print_tran_signals);
+        add_sweeps(Kind::AC, ac_, runs.ac, config.ac, config.output.print_ac_signals);
+        if (sparam_.enabled && wanted(Kind::SP)) {
+            request_sparam(config, alterations);
+            config.sparam = sparam_;
+        }
+        add_each(Kind::NOISE, noise_);
+    }
+
+    std::vector<DCSweepConfig> dc_;
+    std::vector<SimulationConfig::Transient> tran_;
+    std::vector<SimulationConfig::AC> ac_;
+    bool op_;
+    std::size_t pz_, tf_, noise_, outputs_, ac_sensitivities_;
+    SParameterConfig sparam_;
+    bool run_ = false;
+};
+
 // ngspice-47 keeps foreach words ($name) separate from let scalars ($&name).
 // Scalars first assigned before an analysis belong to the constant plot. A
 // scalar first assigned on an analysis plot lasts until the next analysis.
 struct ControlBindings {
-    explicit ControlBindings(ControlAlterations& edits) : alterations(edits) {}
+    ControlBindings(ControlAlterations& edits, LineAnalyses& of_lines) : alterations(edits), lines(of_lines) {}
     ControlAlterations& alterations;
+    LineAnalyses& lines;
     std::map<std::string, std::string> words;
     std::map<std::string, Real> constants;
     std::map<std::string, Real> plot_scalars;
@@ -1422,8 +1507,8 @@ static size_t execute_commands_range(
             // The analysis commands mean what their directives mean: dc, ac
             // and tran are read by the parsers of .DC, .AC and .TRAN
             // (run_control_analysis), op asks for the operating point as .OP
-            // does. The CLI groups requests by analysis, retaining the
-            // selected waveform sweeps and their print and measure commands.
+            // does. Each is run in its place, with its print and measure
+            // commands.
             case ControlCommandType::DC:
                 request_analysis(".DC", cmd, "dc");
                 break;
@@ -1435,7 +1520,8 @@ static size_t execute_commands_range(
                 break;
             case ControlCommandType::OP:
                 config.op_requested = true;
-                bindings.alterations.record(bindings.alterations.op, config.control_sweeps.operating_points++);
+                config.control_sweeps.order.push_back(
+                    {AnalysisRequest::Kind::OP, 0, 1, bindings.alterations.size()});
                 bindings.begin_plot();
                 bindings.last_analysis = "op";
                 break;
@@ -1470,7 +1556,13 @@ static size_t execute_commands_range(
                 break;
 
             case ControlCommandType::RUN:
-                spdlog::info("RUN command recognized (not executed in this phase)");
+                // The analyses of the netlist's lines, here
+                if (bindings.lines.run(config, bindings.alterations.size())) {
+                    bindings.begin_plot();
+                    bindings.last_analysis.clear();  // print adds to every table
+                } else {
+                    spdlog::warn("run: the netlist has no analysis line");
+                }
                 break;
 
             case ControlCommandType::PLOT:
@@ -1662,14 +1754,15 @@ static void execute_control_commands(
     parser::ExpressionEvaluator& evaluator,
     SimulationConfig& config,
     circuit::CircuitGraph& circuit,
-    ControlAlterations& alterations)
+    ControlAlterations& alterations,
+    LineAnalyses& lines)
 {
     if (!control_block.enabled || control_block.commands.empty()) {
         return;
     }
 
     spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
-    ControlBindings bindings(alterations);
+    ControlBindings bindings(alterations, lines);
 
     execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, evaluator,
                            config, control_block.variables, bindings, circuit);
@@ -2289,42 +2382,43 @@ static bool run_control_analysis(const std::string& directive, const std::vector
     state.evaluator = &evaluator;
     state.config = &config;
     state.line_number = 0;
+    using Kind = AnalysisRequest::Kind;
+    const auto record = [&](Kind kind, std::size_t index, std::size_t count = 1) {
+        config.control_sweeps.order.push_back({kind, index, count, edits.size()});
+    };
     if (directive == ".MEAS") {
         parse_measure_directive(tokens, state);
     } else if (directive == ".SENS") {
         const auto first = config.sensitivity.outputs.size();
         parse_sens_directive(tokens, state);
-        if (config.sensitivity.outputs.size() == first) {
-            edits.record(edits.ac_sens, config.ac_sensitivity.size() - 1);
-        } else {
-            for (auto i = first; i < config.sensitivity.outputs.size(); ++i)
-                edits.record(edits.dc_sens, i);
-        }
+        const auto outputs = config.sensitivity.outputs.size() - first;
+        if (outputs == 0) record(Kind::AC_SENS, config.ac_sensitivity.size() - 1);
+        else record(Kind::SENS, first, outputs);
     } else if (directive == ".TF") {
         parse_tf_directive(tokens, state);
-        edits.record(edits.tf, config.earlier_tf.size());
+        record(Kind::TF, config.earlier_tf.size());
     } else if (directive == ".NOISE") {
         parse_noise_directive(tokens, state);
-        edits.record(edits.noise, config.earlier_noise.size());
+        record(Kind::NOISE, config.earlier_noise.size());
     } else if (directive == ".PZ") {
         parse_pz_directive(tokens, state);
-        edits.record(edits.pz, config.earlier_pz.size());
+        record(Kind::PZ, config.earlier_pz.size());
     } else if (directive == ".SP") {
         parse_sp_directive(tokens, state);
-        edits.record(edits.sp, 0);  // the last request is run
+        LineAnalyses::request_sparam(config, edits.size());
     } else if (directive == ".DC") {
         if (!parse_dc_directive(tokens, state)) return false;
-        edits.record(edits.dc, config.control_sweeps.dc.size());
+        record(Kind::DC, config.control_sweeps.dc.size());
         config.control_sweeps.dc.push_back({config.dc_sweep, config.output.print_dc_signals.size(),
                                             config.measures.size()});
     } else if (directive == ".AC") {
         parse_ac_directive(tokens, state);
-        edits.record(edits.ac, config.control_sweeps.ac.size());
+        record(Kind::AC, config.control_sweeps.ac.size());
         config.control_sweeps.ac.push_back({config.ac, config.output.print_ac_signals.size(),
                                             config.measures.size()});
     } else {
         if (!parse_tran_directive(tokens, state)) return false;
-        edits.record(edits.tran, config.control_sweeps.tran.size());
+        record(Kind::TRAN, config.control_sweeps.tran.size());
         config.control_sweeps.tran.push_back({config.transient, config.output.print_tran_signals.size(),
                                               config.measures.size()});
     }
@@ -8202,17 +8296,6 @@ private:
 
         // Execute control block commands (if present)
         ControlAlterations alterations;
-        if (config.control_block.has_value()) {
-            execute_control_commands(config.control_block.value(), eval, config, *circuit, alterations);
-            for (const auto& shape : pending_source_times) shape->resolve_reference(config);
-        }
-
-        // Each line of an analysis asks for one of its own, unless commands of
-        // the .CONTROL block do
-        const auto run_every_line = [&](auto& sweeps, const auto& lines, std::size_t prints) {
-            if (!sweeps.empty() || lines.size() < 2) return;
-            for (const auto& line : lines) sweeps.push_back({line, prints, config.measures.size()});
-        };
         // .OPTIONS may stand after a .TRAN line, whose own values are its times
         for (auto& line : state.tran_lines) {
             const auto own = std::exchange(line, config.transient);
@@ -8222,9 +8305,13 @@ private:
             line.max_step = own.max_step;
             line.use_initial_conditions = own.use_initial_conditions;
         }
-        run_every_line(config.control_sweeps.dc, state.dc_lines, config.output.print_dc_signals.size());
-        run_every_line(config.control_sweeps.tran, state.tran_lines, config.output.print_tran_signals.size());
-        run_every_line(config.control_sweeps.ac, state.ac_lines, config.output.print_ac_signals.size());
+        LineAnalyses lines(config, std::move(state.dc_lines), std::move(state.tran_lines), std::move(state.ac_lines));
+        if (config.control_block.has_value()) {
+            execute_control_commands(config.control_block.value(), eval, config, *circuit, alterations, lines);
+            for (const auto& shape : pending_source_times) shape->resolve_reference(config);
+        }
+
+        lines.finish(config);
 
         circuit->set_node_shunt_capacitance(config.cshunt);
 

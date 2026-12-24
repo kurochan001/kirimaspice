@@ -1086,15 +1086,17 @@ parser stores it, but the program does not use it (the library can).
   point for `.OP`, the DC sweep for a complete `.DC` line, the transient
   for a complete `.TRAN` line, AC for `.AC`, the transfer function for
   `.TF`, the poles and zeros for `.PZ`, the sensitivities for `.SENS`,
-  the S-parameters for `.SP` and noise for `.NOISE`. The CLI groups the requests selected by branches and
-  loops in `.control` in the order shown below. Within each type it
-  preserves request order. An assignment such as `alter R1=3k` or
-  `alter @V1[dc]=2` applies from the next request onward.
-  `print` adds signals to the named table (for example `print tran v(b)`)
-  or to the preceding analysis table when the type is omitted.
+  the S-parameters for `.SP` and noise for `.NOISE`, in the order shown below.
+- The commands of a `.control` block that its branches and loops select come
+  before the lines, each in its place, as in ngspice. An assignment such as
+  `alter R1=3k` or `alter @V1[dc]=2` applies from the next command onward, and
+  so to the lines. `run` runs all the lines where it stands, as often as the
+  block has it; they do not follow the block then (ngspice-47 runs them once
+  more). `print` adds signals to the named table (for example `print tran v(b)`)
+  or to that of the analysis before it when the type is omitted.
   `op` has no such table. `meas` uses the syntax of `.MEASURE`.
-  The CLI logs `run`, `plot` and `set` without executing them.
-  An analysis line counts as every other directive
+  `plot` and `set` are logged and not executed.
+- An analysis line counts as every other directive
   does: joined to its `+` continuation lines, in the text of `.INCLUDE`
   and `.LIB` files, in the branch of `.IF` that is taken; a comment never
   counts, and `.OPTIONS` is no analysis line. With both `.OP` and `.DC`,
@@ -1105,8 +1107,9 @@ parser stores it, but the program does not use it (the library can).
   goes for `.TF`, `.PZ`, `.SENS`, `.NOISE`, `.WCASE` and `.OPTIMIZE`. Of `.SP` and
   `.MC` only the last line is run, with a warning. `.MC`, `.WCASE` and
   `.OPTIMIZE` repeat the last `.DC`, `.TRAN` and `.AC` line, with a warning, and
-  so does a [session](MIXED_SIGNAL.md) with a host. With commands of an analysis
-  in a `.control` block, those are run in place of its lines.
+  so does a [session](MIXED_SIGNAL.md) with a host. Commands `dc`, `tran`, `ac`,
+  `op` and `sp` in a `.control` block without `run` take the place of the lines
+  of their analysis.
 - With no analysis line, the program runs the operating point as for
   `.OP`: it prints the voltages and currents and writes the output files.
 - With a `.TEMP` list of several values, all of this runs once per value,
@@ -1137,13 +1140,13 @@ flowchart TD
   Q -- yes --> NO["noise"]
 ```
 
-They run in this order: DC sweep, operating point, poles and zeros, transfer
+The lines run in this order: DC sweep, operating point, poles and zeros, transfer
 function, sensitivity, transient, AC, S-parameters, noise. What each run prints and writes:
 
 | Run | Standard output | `-o` (SSF) | `--raw-out`, `--raw-binary-out` | `--wav-out` | AC CSV |
 | --- | --- | --- | --- | --- | --- |
 | DC sweep | a summary, then the table of `.PRINT DC`, then the measures of `.MEASURE DC` | — | yes | — | — |
-| operating point | voltages and currents | yes, replaced by a later transient | yes | — | — |
+| operating point | voltages and currents | yes, in a netlist without a transient | yes | — | — |
 | poles and zeros | the DC transfer gain and the requested roots | — | — | — | — |
 | transfer function | the gain, and the input and output resistances | — | — | — | — |
 | sensitivity | DC output and parameter derivatives, or complex AC derivatives per parameter and frequency | — | — | — | — |

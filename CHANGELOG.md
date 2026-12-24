@@ -18,6 +18,13 @@
   `C=`, the charge `Q=`, `L=`, `VALUE={...}`, `VOL=`, `CUR=` and `TABLE`. They
   were errors.
   [Elements given by an expression](docs/REFERENCE_MANUAL.md#elements-given-by-an-expression)
+- **The commands of a `.control` block run in their order,** and their results
+  stand in it; they were grouped by analysis. `run` runs the analysis lines
+  of the netlist where it stands, with the `alter` settings there. It was
+  only logged, and the lines ran once with the last settings. Without `run`
+  the lines follow the block; they came first. The order of the plots in the raw
+  files changes with it.
+  [How the program chooses analyses](docs/REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
 - **`E` and `G` take a transfer function,** `E1 out 0 LAPLACE {V(in)}
   {1/(1+s*1u)}`, and every `B` expression may call `laplace(<x>, <H>)`. The
   operating point, AC, transient, noise and `.PZ` include it. It was an error.

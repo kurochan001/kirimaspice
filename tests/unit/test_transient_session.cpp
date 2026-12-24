@@ -83,6 +83,10 @@ TEST(TransientSession, UsesTheSettingsOfTheLastSelectedTransient) {
     TransientSession session(parser.parse_string(
         rc + ".control\ntran 10u 50u uic\nalter R1=3k\ntran 100u 1m uic\nalter R1=9k\n.endc\n.end\n"));
     exercise_pieces(session, reference);
+    // The .TRAN line at the run command
+    TransientSession of_line(parser.parse_string(
+        rc + ".tran 100u 1m uic\n.control\ntran 10u 50u uic\nalter R1=3k\nrun\nalter R1=9k\n.endc\n.end\n"));
+    exercise_pieces(of_line, reference);
 }
 
 TEST(TransientSession, NearbyWaveformCornersUseTheSameGridAsOneShot) {

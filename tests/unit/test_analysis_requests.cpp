@@ -16,6 +16,8 @@
 #include <fstream>
 #include <random>
 #include <string>
+#include <tuple>
+#include <vector>
 
 #include "kirimaspice/parser/netlist_parser.hpp"
 
@@ -99,4 +101,30 @@ TEST(AnalysisRequests, ControlBlockAnalyses) {
     ASSERT_NE(dc.dc_sweep.nested_sweep, nullptr);
     EXPECT_EQ(dc.dc_sweep.nested_sweep->source_name, "V2");
     EXPECT_DOUBLE_EQ(dc.dc_sweep.nested_sweep->stop_value, 2.0);
+}
+
+// The analyses in the order in which the program runs them, and how many
+// alterations come before each
+TEST(AnalysisRequests, OrderOfTheAnalyses) {
+    using Kind = AnalysisRequest::Kind;
+    const std::string circuit = "t\nV1 a 0 1 AC 1\nR1 a b 1k\nR2 b 0 1k\n";
+    const auto order_of = [&](const std::string& lines) {
+        std::vector<std::tuple<Kind, std::size_t, std::size_t>> out;
+        for (const auto& request : config_of(circuit + lines + ".end\n").control_sweeps.order) {
+            out.emplace_back(request.kind, request.index, request.alterations);
+        }
+        return out;
+    };
+    const auto all = AnalysisRequest::kAllAlterations;
+    using Order = decltype(order_of(""));
+    EXPECT_EQ(order_of(""), Order{});
+    EXPECT_EQ(order_of(".noise v(b) V1 lin 1 1 1\n.ac lin 1 1 1\n.tran 1u 2u\n.tran 1u 3u\n.sens v(b)\n.tf v(b) V1\n"
+                       ".pz a 0 b 0 vol pol\n.op\n.dc V1 0 1 1\n"),
+              (Order{{Kind::DC, 0, all}, {Kind::OP, 0, all}, {Kind::PZ, 0, all}, {Kind::TF, 0, all},
+                     {Kind::SENS, 0, all}, {Kind::TRAN, 0, all}, {Kind::TRAN, 1, all}, {Kind::AC, 0, all},
+                     {Kind::NOISE, 0, all}}));
+    EXPECT_EQ(order_of(".tf v(b) V1\n.op\n.control\ntf v(a) V1\nalter R1=2k\nrun\nalter R2=2k\nop\n.endc\n"),
+              (Order{{Kind::TF, 1, 0}, {Kind::OP, 0, 1}, {Kind::TF, 0, 1}, {Kind::OP, 0, 2}}));
+    EXPECT_EQ(order_of(".sp lin 1 1 1\n.tf v(b) V1\n.op\n.control\nsp lin 1 1 2\nalter R1=2k\nop\nsp lin 1 1 3\n.endc\n"),
+              (Order{{Kind::OP, 0, 1}, {Kind::SP, 0, 1}, {Kind::TF, 0, all}}));
 }

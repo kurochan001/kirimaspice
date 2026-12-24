@@ -294,14 +294,12 @@ document also lists differences not decided there.
   takes no notice of it there: for v(out) = V1/2 over 0 to 2 V,
   `when v(out)=0.4 td=1.5` gives 0.8 V in ngspice-45.2 and fails here
   (run on 2026-11-29).
-- **The CLI groups `.control` results by analysis type.** It executes
-  repeated requests and preserves the device settings in effect at each
-  command. For example, `op`, `alter R1=3k`, `op` gives two operating points.
-  A later `alter` cannot change the first one. A DC sweep is still written
-  before an operating point even when `op` comes first in the block.
-  The CLI also handles `tran`, `ac`, `tf`, `sens`, `pz` and `noise`.
-  It logs `plot`, `set` and `run` without executing them, and `quit` and
-  `exit` end the block.
+- **A `.control` block runs `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`,
+  `noise`, `sp` and `run` in its order,** each with the device settings at that
+  command. `plot` and `set` are logged and not executed, and `quit` and `exit`
+  end the block. ngspice-47 runs the analysis lines of the netlist after the
+  block in every case; here they are not run after a `run`, nor those of an
+  analysis that the block has as a command. Of several `sp` only the last is run.
 
 ## Analyses
 

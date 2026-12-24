@@ -171,6 +171,53 @@ class CliAnalyses(unittest.TestCase):
         self.assertIsNotNone(fundamental, result.stdout)
         self.assertAlmostEqual(float(fundamental.group(1)), 1.0, places=4)
 
+    def test_run_asks_for_the_analyses_of_the_lines_where_it_stands(self):
+        # As in ngspice-47 (run 2026-12-24), but that it runs the lines once
+        # more after the block. The divider gives 2/(1+R1/1k) V.
+        divider = ("t\nV1 in 0 2\nR1 in out 1k\nR2 out 0 1k\n.tran 1u 2u\n.op\n.tran 1u 3u\n.tf v(out) V1\n"
+                   ".meas tran level find v(out) at=1u\n")
+        result, plots = self.run_deck(
+            divider + ".control\nrun\nalter R1=3k\ntran 1u 5u\nprint v(out)\nforeach r 4k 7k\nalter R1=$r\nrun\nend\n"
+            "print tran v(in)\nalter R1=9k\nop\nalter R1=19k\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = ["DC Operating Point"] + ["Transient Analysis"] * 2
+        self.assertEqual(plots, lines + ["Transient Analysis"] + lines * 2 + ["DC Operating Point"])
+        for label, expected in ((r"V\(out\)", [1, .4, .25, .2]), ("level", [1, 1, .5, .4, .4, .25, .25]),
+                                (r"Transfer function v\(out\)/V1", [.5, .2, .125])):
+            values = re.findall(rf"^{label} = (\S+)", result.stdout, re.M)
+            self.assertEqual(list(map(float, values)), expected, label)
+        # print belongs to the transient before it
+        tables = re.findall(r"=== Transient Analysis Results ===\nTime \(s\)(.*)\n((?:\d.*\n)+)", result.stdout)
+        self.assertEqual([names.split() for names, _ in tables], [["v(out)"], ["v(in)"]])
+        self.assertEqual([len(rows.splitlines()) for _, rows in tables], [6, 4])
+
+        # Without run the lines follow the block, with its last settings, but
+        # for those of a kind that it names
+        result, plots = self.run_deck(
+            divider + ".control\ntran 1u 1u\nalter R1=3k\nac lin 1 1k 1k\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, ["Transient Analysis", "DC Operating Point"])
+        self.assertEqual(re.findall(r"^(?:V\(out\)|level|Transfer \S+ \S+) = (\S+)", result.stdout, re.M),
+                         ["1", "0.5", "0.25"])
+
+        # Without a line there is nothing to run
+        result, plots = self.run_deck("t\nV1 in 0 2\nR1 in 0 1k\n.control\nrun\ntran 1u 2u\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(plots, ["Transient Analysis"])
+        self.assertIn("run: the netlist has no analysis line", result.stderr)
+
+    def test_the_ssf_file_holds_the_last_transient(self):
+        found = []
+        for commands in ("tran 1u 2u\ntran 1u 3u\nop", "op\ntran 1u 3u"):
+            deck = self.directory / "circuit.cir"
+            deck.write_text(f"t\nV1 in 0 PULSE(0 1 1u)\nR1 in 0 1k\n.control\n{commands}\n.endc\n.end\n")
+            ssf = self.directory / "out.ssf"
+            result = subprocess.run([str(BINARY), str(deck), "-o", str(ssf)], cwd=self.directory,
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            found.append(re.sub(rb"[\d-]+T[\d:]+Z", b"", ssf.read_bytes()))  # but for the date
+        self.assertEqual(found[0], found[1])
+
     def test_each_selected_control_op_produces_an_operating_point(self):
         # A 1:2 divider has 1 V at the tap. ngspice-47 emits one plot per
         # selected op, including repeats; an unselected branch emits none.

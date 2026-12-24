@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <numeric>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -303,8 +304,13 @@ TransientSession::TransientSession(parser::NetlistParseResult input, std::span<c
     }
     // The host runs config.transient, the last selected tran. A later
     // ALTER must not change the circuit for that request.
-    if (auto& edits = config.control_sweeps.alterations; edits && !edits->tran.empty())
-        edits->select(edits->tran, edits->tran.size() - 1);
+    if (auto& edits = config.control_sweeps.alterations) {
+        for (const auto& request : config.control_sweeps.order | std::views::reverse) {
+            if (request.kind != AnalysisRequest::Kind::TRAN) continue;
+            edits->select(request);
+            break;
+        }
+    }
     circuit->set_simulation_config(&config);
     circuit->expand_all_subcircuits();
     impl_->begin(*circuit, config, tran.start_time, tran.end_time,
