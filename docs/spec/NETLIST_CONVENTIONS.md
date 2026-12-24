@@ -157,7 +157,7 @@ and `ngspice -b` version 47 on macOS arm64 on 2026-12-20 with no compatibility m
   waveform's value at time 0 (0.3 V for `PULSE(0.3 2 ...)`, run on
   2026-11-21).
 - ngspice can sweep a resistor or the temperature with `.DC`
-  (section 11.3.2); kirimaspice sweeps only independent sources.
+  (section 11.3.2). kirimaspice does so too since 2026-12-24.
 
 ## Tests whose expected values change
 

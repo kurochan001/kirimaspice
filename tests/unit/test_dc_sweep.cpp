@@ -824,3 +824,87 @@ TEST(DCSweepContinuation, SmallStepsKeepTheAccuracyOfThePoints) {
         EXPECT_NEAR(point.branch_currents[0], expected, 1e-6 * std::abs(expected)) << point.sweep_value;
     }
 }
+
+namespace {
+
+// V(b) of a divider with a diode, over the sweeps of the line `dc`
+const char* const kSweptDivider =
+    "sweeps\nV1 a 0 1\nR1 a b 1k TC1=0.01 M=2 SCALE=3\nR2 b 0 1k\nD1 b 0 dm\n.model dm D(is=1e-14)\n"
+    ".options reltol=1e-6 vntol=1e-10\n";
+
+struct SweptRun {
+    ConvergenceStatus status;
+    DCSweepResult result;
+    std::vector<Real> vb;
+};
+
+SweptRun run_dc_line(const std::string& dc, const std::string& netlist = kSweptDivider) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(netlist + dc + "\n.end\n");
+    DCSolver solver(*parsed.circuit, parsed.config);
+    SweptRun run;
+    run.status = solver.solve_sweep(parsed.config.dc_sweep, run.result);
+    const auto b = parsed.circuit->get_node_id("b");
+    for (const auto& point : run.result.points) run.vb.push_back(point.node_voltages.at(b - 1));
+
+    // The sweep leaves the circuit as it was: the operating point after it is
+    // that of the netlist
+    DenseVector after, before;
+    SolverStats stats;
+    EXPECT_EQ(solver.solve(after, stats), ConvergenceStatus::SUCCESS);
+    auto fresh = parser.parse_string(netlist + ".end\n");
+    EXPECT_EQ(DCSolver(*fresh.circuit, fresh.config).solve(before, stats), ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(after.at(b - 1), before.at(b - 1), 1e-9) << dc;
+    return run;
+}
+
+}  // namespace
+
+// ngspice-47 with RELTOL=1e-6, run on 2026-12-24
+TEST(DCSweepQuantities, TemperatureAndResistanceAsInNgspice) {
+    const std::vector<std::pair<std::string, std::vector<Real>>> cases = {
+        {".dc R1 1k 3k 1k", {0.399968813, 0.249999882, 0.181818180}},
+        {".dc TEMP 0 50 25", {0.477290709, 0.404827849, 0.351441889}},
+        {".dc V1 1 2 1 temp 0 100 50",
+         {0.477290709, 0.686944708, 0.351441889, 0.569976696, 0.277817088, 0.459040775}},
+        {".dc temp 0 50 25 r1 1k 2k 1k",
+         {0.477290709, 0.404827849, 0.351441889, 0.313479578, 0.253806999, 0.213219242}},
+    };
+    for (const auto& [line, expected] : cases) {
+        SCOPED_TRACE(line);
+        const auto run = run_dc_line(line);
+        ASSERT_EQ(run.status, ConvergenceStatus::SUCCESS);
+        ASSERT_EQ(run.vb.size(), expected.size());
+        for (std::size_t k = 0; k < expected.size(); ++k) EXPECT_NEAR(run.vb[k], expected[k], 1e-6) << k;
+    }
+}
+
+TEST(DCSweepQuantities, TemperatureIsThatOfTheOption) {
+    // R1 has a temperature of its own, R3 a difference from the circuit's
+    const std::string netlist =
+        "sweep\nV1 a 0 1\nR1 a b 1k TC1=0.01 TEMP=77\nR2 b 0 1k TC1=0.002\nR3 b 0 2k TC1=0.005 DTEMP=10\n"
+        "Q1 b b 0 qn\n.model qn NPN(is=1e-15 bf=80 rb=50 re=2)\n";
+    const auto run = run_dc_line(".dc TEMP 125 -40 -55", netlist);
+    ASSERT_EQ(run.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(run.vb.size(), 4u);
+    for (std::size_t k = 0; k < run.vb.size(); ++k) {
+        const Real celsius = 125.0 - 55.0 * static_cast<Real>(k);
+        EXPECT_DOUBLE_EQ(run.result.points[k].sweep_value, celsius);
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_string(netlist + ".options temp=" + std::to_string(celsius) + "\n.end\n");
+        DenseVector solution;
+        SolverStats stats;
+        ASSERT_EQ(DCSolver(*parsed.circuit, parsed.config).solve(solution, stats), ConvergenceStatus::SUCCESS);
+        EXPECT_NEAR(run.vb[k], solution.at(parsed.circuit->get_node_id("b") - 1), 1e-9) << celsius;
+    }
+}
+
+TEST(DCSweepQuantities, ValuesThatAQuantityCannotHaveAreErrors) {
+    for (const std::string line : {".dc R1 0 1k 100", ".dc R1 1k -1k 100", ".dc TEMP -300 0 100", ".dc D1 0 1 1",
+                                   ".dc V1 0 1 1 R1 0 1k 100", ".dc V1 0 1 1 nothing 0 1 1"}) {
+        SCOPED_TRACE(line);
+        const auto run = run_dc_line(line);
+        EXPECT_NE(run.status, ConvergenceStatus::SUCCESS);
+        EXPECT_TRUE(run.result.points.empty());
+    }
+}

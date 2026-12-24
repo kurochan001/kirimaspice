@@ -148,7 +148,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   fewer parameters than ngspice and takes several outputs on the line. The
   AC form prints the complex derivatives at each frequency
   ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
-- [ ] **`.DC` with the values of one or two sources only.** A `.DC` line
+- [ ] **`.DC` with the values of one or two sweeps only.** A `.DC` line
   with values after the second sweep is an error, where ngspice-47 ignores
   them. A line with fewer than four values is skipped with a warning, where
   ngspice-47 stops with an error; an incomplete second sweep is an error

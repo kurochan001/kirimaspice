@@ -288,6 +288,8 @@ commit.
 - [x] **Parameters of the element lines** (M): `M`, also of an `X` line,
   `AREA`, `TEMP` and `DTEMP`, in every analysis. A test compares `M=3` with
   three elements written out, for 27 element lines and 28 subcircuit bodies.
+- [x] **`.DC` over the temperature and a resistor** (S), alone or nested, as in
+  ngspice.
 - [x] **Cards of resistors, capacitors and inductors** (M): values from a
   length and a width, temperature coefficients, flicker noise, `AC=` and
   `SCALE` ([netlist input](KNOWN_ISSUES.md#netlist-input)).

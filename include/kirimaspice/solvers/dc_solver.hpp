@@ -12,6 +12,7 @@
 #include "kirimaspice/solvers/solver_factory.hpp"
 #include "kirimaspice/solvers/thread_local_mna.hpp"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -193,22 +194,15 @@ private:
     ConvergenceStatus solve_sweep_point(const DenseVector& previous, DenseVector& solution,
                                         SolverStats& stats);
 
-    /// Set voltage/current source value by name
-    /// @param source_name Name of source (e.g., "V1", "I1")
-    /// @param value New DC value [V or A]
-    /// @return true if source found and set successfully
-    bool set_source_value(const std::string& source_name, Real value);
-
-    /// The swept source's DC setting before a sweep (its value and whether
-    /// the netlist gave one), and putting it back
-    struct SourceSetting {
-        devices::VoltageSource* voltage = nullptr;
-        devices::CurrentSource* current = nullptr;
-        Real value = 0.0;
-        bool given = true;
+    /// What a sweep steps: the DC value of a voltage or current source, the
+    /// resistance of a resistor as written on its line, or TEMP, the
+    /// temperature of the circuit [C]
+    struct SweptQuantity {
+        std::function<void(Real)> set;
+        std::function<void()> restore;  ///< puts back what it was
+        Real above;                     ///< every value must be larger
     };
-    SourceSetting save_source_setting(const std::string& source_name) const;
-    static void restore_source_setting(const SourceSetting& saved);
+    std::optional<SweptQuantity> swept_quantity(const std::string& name);
 
     bool use_initial_guess_override_ = false;
     DenseVector initial_guess_override_;

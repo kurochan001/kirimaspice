@@ -11,6 +11,7 @@
 #include "kirimaspice/devices/device.hpp"          // Base class for polymorphism
 #include "kirimaspice/devices/voltage_source.hpp"  // Source scaling/sweep
 #include "kirimaspice/devices/current_source.hpp"  // Source scaling
+#include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
 #include "kirimaspice/solvers/parallel_stamper.hpp"
 #include "kirimaspice/core/constants.hpp"
@@ -1132,54 +1133,34 @@ ConvergenceStatus DCSolver::solve_with_pseudo_transient(DenseVector& solution, S
 // DC Sweep analysis
 // ============================================================================
 
-bool DCSolver::set_source_value(const std::string& source_name, Real value) {
-    // Search for voltage or current source by name
+// What a sweep of a .DC line steps, by its name on the line
+std::optional<DCSolver::SweptQuantity> DCSolver::swept_quantity(const std::string& name) {
     for (const auto& device : circuit_.get_devices()) {
-        if (util::equals_icase(device->name(), source_name)) {
-            // Check if it's a voltage source
-            if (auto* vsrc = dynamic_cast<devices::VoltageSource*>(device.get())) {
-                vsrc->set_dc_value(value);
-                return true;
-            }
-            // Check if it's a current source
-            if (auto* isrc = dynamic_cast<devices::CurrentSource*>(device.get())) {
-                isrc->set_dc_value(value);
-                return true;
-            }
+        if (!util::equals_icase(device->name(), name)) continue;
+        const auto source = [](auto* swept) {
+            return SweptQuantity{[swept](Real value) { swept->set_dc_value(value); },
+                                 [swept, before = swept->dc_setting()] { swept->restore_dc_setting(before); },
+                                 -std::numeric_limits<Real>::infinity()};
+        };
+        if (auto* voltage = dynamic_cast<devices::VoltageSource*>(device.get())) return source(voltage);
+        if (auto* current = dynamic_cast<devices::CurrentSource*>(device.get())) return source(current);
+        if (auto* resistor = dynamic_cast<devices::Resistor*>(device.get())) {
+            return SweptQuantity{[resistor](Real value) { resistor->set_parameter("resistance", value); },
+                                 [resistor, before = resistor->get_parameter("resistance").value()] {
+                                     resistor->set_parameter("resistance", before);
+                                 },
+                                 0.0};
         }
     }
-    return false;  // Source not found
-}
-
-DCSolver::SourceSetting DCSolver::save_source_setting(const std::string& source_name) const {
-    // A missing source gives an empty setting; the sweep reports it
-    SourceSetting saved;
-    for (const auto& device : circuit_.get_devices()) {
-        if (!util::equals_icase(device->name(), source_name)) {
-            continue;
-        }
-        if (auto* vsrc = dynamic_cast<devices::VoltageSource*>(device.get())) {
-            saved.voltage = vsrc;
-            const auto setting = vsrc->dc_setting();
-            saved.value = setting.value;
-            saved.given = setting.given;
-        } else if (auto* isrc = dynamic_cast<devices::CurrentSource*>(device.get())) {
-            saved.current = isrc;
-            const auto setting = isrc->dc_setting();
-            saved.value = setting.value;
-            saved.given = setting.given;
-        }
-        break;
+    if (util::equals_icase(name, "TEMP")) {
+        const auto set = [this](Real kelvin) {
+            config_.temperature = kelvin;
+            apply_temperature_to_devices(circuit_, kelvin, config_.gmin);
+        };
+        return SweptQuantity{[set](Real celsius) { set(core::celsius_to_kelvin(celsius)); },
+                             [set, before = config_.temperature] { set(before); }, -core::ZERO_CELSIUS_IN_KELVIN};
     }
-    return saved;
-}
-
-void DCSolver::restore_source_setting(const SourceSetting& saved) {
-    if (saved.voltage) {
-        saved.voltage->restore_dc_setting({saved.value, saved.given});
-    } else if (saved.current) {
-        saved.current->restore_dc_setting({saved.value, saved.given});
-    }
+    return std::nullopt;
 }
 
 void DCSolver::set_initial_guess_override(const DenseVector& guess) {
@@ -1232,250 +1213,98 @@ ConvergenceStatus DCSolver::solve_sweep_point(const DenseVector& previous, Dense
     return status;
 }
 
+// The first sweep of a .DC line runs over its range for each value of the
+// second, if there is one, as in ngspice (NETLIST_CONVENTIONS, rule 4): the
+// second is the outer loop, and the points are stored in that order.
 ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResult& result) {
     using namespace std::chrono;
-    auto start_time = high_resolution_clock::now();
+    const auto start_time = high_resolution_clock::now();
 
     // Every device at the circuit temperature (see solve)
     apply_temperature_to_devices(circuit_, config_.temperature, config_.gmin);
     apply_voltage_limiting_option(circuit_, config_);
 
-    // Check if this is a nested (2D) sweep
-    if (config.nested_sweep) {
-        spdlog::info("Starting DC Sweep analysis (2D): primary={} [{}, {}, step={}], nested={} [{}, {}, step={}]",
-                    config.source_name, config.start_value, config.stop_value, config.step_value,
-                    config.nested_sweep->source_name,
-                    config.nested_sweep->start_value, config.nested_sweep->stop_value, config.nested_sweep->step_value);
-
-        // Save original source values
-        const SourceSetting original_primary = save_source_setting(config.source_name);
-        const SourceSetting original_nested = save_source_setting(config.nested_sweep->source_name);
-
-        // Initialize result
-        result.points.clear();
-        result.status = ConvergenceStatus::SUCCESS;
-        result.total_iterations = 0;
-
-        // Check if both sources exist
-        if (!set_source_value(config.source_name, config.start_value)) {
-            spdlog::error("DC Sweep: Primary source '{}' not found", config.source_name);
-            result.status = ConvergenceStatus::NUMERICAL_ERROR;
-            return ConvergenceStatus::NUMERICAL_ERROR;
-        }
-        if (!set_source_value(config.nested_sweep->source_name, config.nested_sweep->start_value)) {
-            spdlog::error("DC Sweep: Nested source '{}' not found", config.nested_sweep->source_name);
-            restore_source_setting(original_primary);
-            result.status = ConvergenceStatus::NUMERICAL_ERROR;
-            return ConvergenceStatus::NUMERICAL_ERROR;
-        }
-
-        // Generate sweep points for both axes
-        std::size_t num_primary = config.num_points();
-        std::size_t num_nested = config.nested_sweep->num_points();
-        Real primary_dir = (config.stop_value >= config.start_value) ? 1.0 : -1.0;
-        Real nested_dir = (config.nested_sweep->stop_value >= config.nested_sweep->start_value) ? 1.0 : -1.0;
-
-        // Pre-allocate result array
-        std::size_t total_points = num_primary * num_nested;
-        result.points.resize(total_points);
-
-        // NETLIST_CONVENTIONS rule 4, as in ngspice: the first source is swept
-        // over its range for each value of the second, so the second source is
-        // the outer loop. Points are stored in that order.
-
-        // Outer loop: second (nested) source
-        for (std::size_t j = 0; j < num_nested; ++j) {
-            Real nested_value = config.nested_sweep->start_value + nested_dir * std::abs(config.nested_sweep->step_value) * j;
-
-            // Clamp to stop value
-            if (nested_dir > 0 && nested_value > config.nested_sweep->stop_value) {
-                nested_value = config.nested_sweep->stop_value;
-            } else if (nested_dir < 0 && nested_value < config.nested_sweep->stop_value) {
-                nested_value = config.nested_sweep->stop_value;
-            }
-
-            set_source_value(config.nested_sweep->source_name, nested_value);
-
-            // Each inner sweep starts anew, as in ngspice, so that a circuit
-            // with hysteresis does not enter it in the state the sweep before
-            // ended in; its other points go on from the one before them
-            // (solve_sweep_point)
-            DenseVector x_prev;
-
-            // Inner loop: first (primary) source
-            for (std::size_t i = 0; i < num_primary; ++i) {
-                Real primary_value = config.start_value + primary_dir * std::abs(config.step_value) * i;
-
-                // Clamp to stop value
-                if (primary_dir > 0 && primary_value > config.stop_value) {
-                    primary_value = config.stop_value;
-                } else if (primary_dir < 0 && primary_value < config.stop_value) {
-                    primary_value = config.stop_value;
-                }
-
-                set_source_value(config.source_name, primary_value);
-
-                // Solve DC operating point
-                DenseVector solution;
-                SolverStats stats;
-
-                // ITL2: Use dc_sweep_max_iterations if set
-                std::uint32_t original_max_iter = config_.dc.max_iterations;
-                if (config_.dc.dc_sweep_max_iterations > 0) {
-                    config_.dc.max_iterations = config_.dc.dc_sweep_max_iterations;
-                }
-
-                ConvergenceStatus status = solve_sweep_point(x_prev, solution, stats);
-
-                // Restore original max_iterations
-                config_.dc.max_iterations = original_max_iter;
-
-                // Store result point (2D)
-                DCSweepPoint point;
-                point.sweep_value = primary_value;
-                point.nested_sweep_value = nested_value;
-                if (status == ConvergenceStatus::SUCCESS) {
-                    const std::size_t node_count = std::min<std::size_t>(mna_.num_nodes, solution.size());
-                    point.node_voltages.assign(solution.begin(), solution.begin() + node_count);
-                    point.branch_currents = extract_all_branch_currents(solution);
-                }
-                point.status = status;
-                point.iterations = stats.total_iterations;
-
-                std::size_t point_idx = j * num_primary + i;
-                result.points[point_idx] = std::move(point);
-                result.total_iterations += stats.total_iterations;
-
-                if (status != ConvergenceStatus::SUCCESS) {
-                    spdlog::warn("DC Sweep: Failed to converge at ({}, {}) = ({}, {})",
-                                config.source_name, config.nested_sweep->source_name,
-                                primary_value, nested_value);
-                    result.status = status;
-                }
-
-                if (status == ConvergenceStatus::SUCCESS) {
-                    x_prev = std::move(solution);
-                } else {
-                    x_prev.clear();
-                }
-
-                spdlog::debug("DC Sweep 2D: Point ({},{}) / ({},{}) value=({}, {}) converged in {} iterations",
-                            i + 1, j + 1, num_primary, num_nested,
-                            primary_value, nested_value, stats.total_iterations);
-            }
-        }
-
-        // Restore original source values
-        restore_source_setting(original_primary);
-        restore_source_setting(original_nested);
-
-        auto end_time = high_resolution_clock::now();
-        std::chrono::duration<Real> elapsed = end_time - start_time;
-
-        spdlog::info("DC Sweep 2D completed: {} points ({}x{}), {} total iterations ({:.3f} ms)",
-                    result.points.size(), num_primary, num_nested,
-                    result.total_iterations, elapsed.count() * 1000.0);
-
-        return result.all_converged() ? ConvergenceStatus::SUCCESS : result.status;
-    }
-
-    // 1D Sweep (original implementation)
-    spdlog::info("Starting DC Sweep analysis: source={} range=[{}, {}] step={}",
-                config.source_name, config.start_value, config.stop_value, config.step_value);
-
-    // Save original source value
-    const SourceSetting original_value = save_source_setting(config.source_name);
-
-    // Initialize result
     result.points.clear();
     result.status = ConvergenceStatus::SUCCESS;
     result.total_iterations = 0;
 
-    // Check if source exists
-    if (!set_source_value(config.source_name, config.start_value)) {
-        spdlog::error("DC Sweep: Source '{}' not found", config.source_name);
-        result.status = ConvergenceStatus::NUMERICAL_ERROR;
-        return ConvergenceStatus::NUMERICAL_ERROR;
-    }
+    // The loops, the inner one first
+    struct Loop {
+        const DCSweepConfig& sweep;
+        SweptQuantity quantity;
+        std::size_t points;
 
-    // Generate sweep points
-    std::size_t num_points = config.num_points();
-    Real direction = (config.stop_value >= config.start_value) ? 1.0 : -1.0;
-
-    // Pre-allocate result array
-    result.points.resize(num_points);
-
-    // Sequential: each point starts from the solution of the one before it
-    // (solve_sweep_point)
-    DenseVector x_prev;  // the last point's solution; empty without one
-
-    for (std::size_t i = 0; i < num_points; ++i) {
-        Real sweep_value = config.start_value + direction * std::abs(config.step_value) * i;
-
-        // Clamp to stop value
-        if (direction > 0 && sweep_value > config.stop_value) {
-            sweep_value = config.stop_value;
-        } else if (direction < 0 && sweep_value < config.stop_value) {
-            sweep_value = config.stop_value;
+        Real value(std::size_t k) const {
+            const Real direction = sweep.stop_value >= sweep.start_value ? 1.0 : -1.0;
+            const Real at = sweep.start_value + direction * std::abs(sweep.step_value) * static_cast<Real>(k);
+            return direction > 0 ? std::min(at, sweep.stop_value) : std::max(at, sweep.stop_value);
         }
-
-        set_source_value(config.source_name, sweep_value);
-
-        // Solve DC operating point
-        DenseVector solution;
-        SolverStats stats;
-
-        // ITL2: Use dc_sweep_max_iterations if set
-        std::uint32_t original_max_iter = config_.dc.max_iterations;
-        if (config_.dc.dc_sweep_max_iterations > 0) {
-            config_.dc.max_iterations = config_.dc.dc_sweep_max_iterations;
-        }
-
-        ConvergenceStatus status = solve_sweep_point(x_prev, solution, stats);
-
-        // Restore original max_iterations
-        config_.dc.max_iterations = original_max_iter;
-
-        // Store result point
-        DCSweepPoint point;
-        point.sweep_value = sweep_value;
-        point.nested_sweep_value = std::nullopt;
-        if (status == ConvergenceStatus::SUCCESS) {
-            const std::size_t node_count = std::min<std::size_t>(mna_.num_nodes, solution.size());
-            point.node_voltages.assign(solution.begin(), solution.begin() + node_count);
-            point.branch_currents = extract_all_branch_currents(solution);
-        }
-        point.status = status;
-        point.iterations = stats.total_iterations;
-
-        result.points[i] = std::move(point);
-        result.total_iterations += stats.total_iterations;
-
-        if (status != ConvergenceStatus::SUCCESS) {
-            spdlog::warn("DC Sweep: Failed to converge at sweep value {}", sweep_value);
-            result.status = status;
-        }
-
-        if (status == ConvergenceStatus::SUCCESS) {
-            x_prev = std::move(solution);
+    };
+    std::vector<Loop> loops;
+    for (const DCSweepConfig* sweep : {&config, static_cast<const DCSweepConfig*>(config.nested_sweep.get())}) {
+        if (!sweep) continue;
+        spdlog::info("DC sweep of {}: [{}, {}], step {}", sweep->source_name, sweep->start_value, sweep->stop_value,
+                     sweep->step_value);
+        const auto quantity = swept_quantity(sweep->source_name);
+        if (!quantity) {
+            spdlog::error("DC Sweep: no voltage source, current source or resistor '{}'; TEMP is the temperature",
+                          sweep->source_name);
+        } else if (!(std::min(sweep->start_value, sweep->stop_value) > quantity->above)) {
+            spdlog::error("DC Sweep: the values of '{}' must be above {}", sweep->source_name, quantity->above);
         } else {
-            x_prev.clear();
+            loops.push_back({*sweep, *quantity, sweep->num_points()});
+            continue;
         }
-
-        spdlog::debug("DC Sweep: Point {}/{} value={} converged in {} iterations",
-                     i + 1, num_points, sweep_value, stats.total_iterations);
+        return result.status = ConvergenceStatus::NUMERICAL_ERROR;
     }
+    const Loop& inner = loops.front();
+    const Loop* outer = loops.size() > 1 ? &loops.back() : nullptr;
+    const std::size_t outer_points = outer ? outer->points : 1;
+    result.points.reserve(outer_points * inner.points);
 
-    // Restore original source value
-    restore_source_setting(original_value);
+    // ITL2 is the limit of the iterations of a point
+    const std::uint32_t max_iterations = config_.dc.max_iterations;
+    if (config_.dc.dc_sweep_max_iterations > 0) config_.dc.max_iterations = config_.dc.dc_sweep_max_iterations;
 
-    auto end_time = high_resolution_clock::now();
-    std::chrono::duration<Real> elapsed = end_time - start_time;
+    for (std::size_t j = 0; j < outer_points; ++j) {
+        if (outer) outer->quantity.set(outer->value(j));
+        // Each inner sweep starts anew, as in ngspice, so that a circuit
+        // with hysteresis does not enter it in the state the sweep before
+        // ended in; its other points go on from the one before them
+        // (solve_sweep_point)
+        DenseVector previous;
+        for (std::size_t i = 0; i < inner.points; ++i) {
+            DCSweepPoint point;
+            point.sweep_value = inner.value(i);
+            if (outer) point.nested_sweep_value = outer->value(j);
+            inner.quantity.set(point.sweep_value);
 
-    spdlog::info("DC Sweep completed: {} points, {} total iterations ({:.3f} ms)",
-                result.points.size(), result.total_iterations, elapsed.count() * 1000.0);
+            DenseVector solution;
+            SolverStats stats;
+            point.status = solve_sweep_point(previous, solution, stats);
+            point.iterations = stats.total_iterations;
+            result.total_iterations += stats.total_iterations;
+            if (point.status == ConvergenceStatus::SUCCESS) {
+                const std::size_t node_count = std::min<std::size_t>(mna_.num_nodes, solution.size());
+                point.node_voltages.assign(solution.begin(), solution.begin() + node_count);
+                point.branch_currents = extract_all_branch_currents(solution);
+                previous = std::move(solution);
+            } else {
+                spdlog::warn("DC Sweep: Failed to converge at {} = {}{}", config.source_name, point.sweep_value,
+                             outer ? fmt::format(", {} = {}", outer->sweep.source_name, *point.nested_sweep_value) : "");
+                result.status = point.status;
+                previous.clear();
+            }
+            result.points.push_back(std::move(point));
+        }
+    }
+    config_.dc.max_iterations = max_iterations;
+    for (const Loop& loop : loops) loop.quantity.restore();
 
-    return result.all_converged() ? ConvergenceStatus::SUCCESS : result.status;
+    const std::chrono::duration<Real> elapsed = high_resolution_clock::now() - start_time;
+    spdlog::info("DC Sweep completed: {} points, {} total iterations ({:.3f} ms)", result.points.size(),
+                 result.total_iterations, elapsed.count() * 1000.0);
+    return result.status;
 }
 
 ConvergenceStatus DCSolver::solve_temp_sweep(TemperatureSweepResult& result) {

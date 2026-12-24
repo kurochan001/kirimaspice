@@ -18,6 +18,9 @@
   and those of `R`, `C`, `L`, `D`, `Q`, `J`, `M` and `Z` a temperature of their
   own, `TEMP=<°C>` or `DTEMP=<°C>`. They were named in a warning and not used.
   [Parameters of the element lines](docs/REFERENCE_MANUAL.md#parameters-that-many-elements-take)
+- `.DC` sweeps the temperature, `.DC TEMP -40 125 5`, and the value of a
+  resistor, `.DC R1 1k 10k 1k`, alone or as one of two sweeps. Both were an
+  error. [Example](examples/README.md#a-voltage-that-does-not-depend-on-the-temperature)
 - Resistors, capacitors and inductors take a `.MODEL` card, of type `R` (or
   `RES`), `C` or `L`, with the value from a length and a width, temperature
   coefficients and the flicker noise of a resistor. Such a card was an error.

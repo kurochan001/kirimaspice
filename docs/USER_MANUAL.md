@@ -221,7 +221,7 @@ for temperature runs and harmonics follow below.
 | What do you want to inspect? | Main analysis |
 | --- | --- |
 | Bias voltages and currents | operating point: `.OP` |
-| Response to a changing source value | source sweep: `.DC` |
+| Response to a changing source value, resistance or temperature | DC sweep: `.DC` |
 | A waveform over time | transient: `.TRAN` |
 | Small-signal magnitude and phase over frequency | AC: `.AC` |
 

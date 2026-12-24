@@ -283,7 +283,8 @@ points of the grid ([rules](REFERENCE_MANUAL.md#switches)).
 | --- | --- | --- |
 | A source, in steps | `.DC V1 0 5 0.1` | One sweep; a second source can be nested |
 | A component or model value | `.PARAM rv=1k`, `R1 in out {rv}`, `.STEP PARAM rv LIST 1k 2k` | Every analysis once per value |
-| The temperature | `.TEMP -40 27 125` | Every analysis once per temperature |
+| A resistor, or the temperature, in steps | `.DC R1 1k 10k 1k`, `.DC TEMP -40 125 5` | One sweep of the operating point ([example](../examples/README.md#a-voltage-that-does-not-depend-on-the-temperature)) |
+| The temperature in every analysis | `.TEMP -40 27 125` | Every analysis once per temperature |
 | Two parameters | A loop in Python | The program runs the first `.STEP` line only |
 
 For an RC low-pass of 1 µF, the `.STEP` line above with
