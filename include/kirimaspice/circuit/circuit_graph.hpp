@@ -32,6 +32,7 @@ class Capacitor;
 class Inductor;
 class VoltageSource;
 class CurrentSource;
+class BehavioralSource;
 class Diode;
 // MOSFET_N and MOSFET_P are type aliases defined in mosfet_level1.hpp
 class TLineLossless;
@@ -168,12 +169,13 @@ public:
     /// @param np Positive terminal node name
     /// @param nn Negative terminal node name
     /// @param type VOLTAGE or CURRENT
-    /// @param expression Expression to evaluate (e.g., "V(in)*2", "sin(2*pi*1000*TIME)")
+    /// @param expression Expression to evaluate (e.g., "V(in)*2", "sin(2*pi*1000*TIME)");
+    ///        ddt(<x>) is the derivative of x with respect to the time
     /// @param functions The .FUNC functions the expression may call,
     ///        "args|expression" by name (SimulationConfig::global_funcs)
     /// @param parameters The parameters the functions' bodies see: the
     ///        global ones, or in a subcircuit body the instance's
-    void add_behavioral_source(const std::string& name,
+    std::shared_ptr<devices::BehavioralSource> add_behavioral_source(const std::string& name,
                               const std::string& np,
                               const std::string& nn,
                               BehavioralSourceType type,

@@ -1,0 +1,350 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// src/circuit/behavioral_lines.cpp
+#include "kirimaspice/circuit/behavioral_lines.hpp"
+
+#include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/string_utils.hpp"
+
+#include <fmt/format.h>
+#include <fmt/ranges.h>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <optional>
+#include <sstream>
+#include <string_view>
+#include <vector>
+
+namespace kirimaspice::circuit {
+namespace {
+
+bool is_blank(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
+bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+/// Reads a line from the left
+class LineReader {
+public:
+    explicit LineReader(std::string_view text) : text_(text) { skip_blanks(); }
+
+    bool at_end() const { return at_ >= text_.size(); }
+    char next() const { return at_end() ? '\0' : text_[at_]; }
+    std::string_view rest() const { return text_.substr(at_); }
+
+    /// The next word: up to a blank
+    std::string word() {
+        const std::size_t first = at_;
+        while (!at_end() && !is_blank(text_[at_])) ++at_;
+        std::string out(text_.substr(first, at_ - first));
+        skip_blanks();
+        return out;
+    }
+
+    /// Everything up to the character, which stays
+    std::string word_until(char c) {
+        const std::size_t first = at_;
+        while (!at_end() && text_[at_] != c) ++at_;
+        return std::string(text_.substr(first, at_ - first));
+    }
+
+    /// Whether the name comes next, as a whole word in either case; if so it is read
+    bool take_name(std::string_view name) {
+        if (!util::starts_with_icase(rest(), name)) return false;
+        const std::size_t end = at_ + name.size();
+        if (end < text_.size() && is_word(text_[end])) return false;
+        at_ = end;
+        skip_blanks();
+        return true;
+    }
+
+    bool take(char c) {
+        if (next() != c) return false;
+        ++at_;
+        skip_blanks();
+        return true;
+    }
+
+    /// What the braces that open here hold, or nothing without their end
+    std::optional<std::string> braces() {
+        int depth = 0;
+        for (std::size_t k = at_; k < text_.size(); ++k) {
+            if (text_[k] == '{') ++depth;
+            if (text_[k] == '}' && --depth == 0) {
+                std::string out(text_.substr(at_ + 1, k - at_ - 1));
+                at_ = k + 1;
+                skip_blanks();
+                return out;
+            }
+        }
+        return std::nullopt;
+    }
+
+private:
+    void skip_blanks() {
+        while (!at_end() && is_blank(text_[at_])) ++at_;
+    }
+
+    std::string_view text_;
+    std::size_t at_ = 0;
+};
+
+/// Two nodes, written <a> <b> or (<a>,<b>)
+struct NodePair {
+    std::string first, second;
+    bool in_brackets = false;
+};
+NodePair read_nodes(LineReader& reader) {
+    NodePair out;
+    LineReader inside = reader;
+    if (inside.take('(')) {
+        std::string text(inside.rest().substr(0, inside.rest().find(')')));
+        if (text.size() < inside.rest().size()) {
+            std::replace(text.begin(), text.end(), ',', ' ');
+            LineReader names(text);
+            out.first = names.word();
+            out.second = names.word();
+            if (!out.second.empty() && names.at_end()) {
+                (void)inside.word_until(')');
+                (void)inside.take(')');
+                reader = inside;
+                out.in_brackets = true;
+                return out;
+            }
+        }
+    }
+    out.first = reader.word();
+    out.second = reader.word();
+    return out;
+}
+
+/// The parameters that may stand beside the expression, <name>=<value>
+constexpr std::array<std::string_view, 11> kParameters{
+    "m", "tc1", "tc2", "temp", "dtemp", "reciproctc", "reciprocm", "noisy", "ac", "scale", "ic"};
+
+/// The parameters at the end of `text`, each with one value, are taken from
+/// it and returned as <name>=<value>, in their order
+std::vector<std::string> take_parameters(std::string& text) {
+    std::vector<std::string> out;
+    for (;;) {
+        std::size_t end = text.size();
+        while (end > 0 && is_blank(text[end - 1])) --end;
+        text.resize(end);
+        // The value: a brace group, or a word without brackets
+        std::size_t first = end;
+        if (end > 0 && text[end - 1] == '}') {
+            int depth = 0;
+            while (first > 0) {
+                --first;
+                if (text[first] == '}') ++depth;
+                if (text[first] == '{' && --depth == 0) break;
+            }
+        } else {
+            const auto ends_word = [](char c) {
+                return is_blank(c) || std::string_view("=(){},").find(c) != std::string_view::npos;
+            };
+            while (first > 0 && !ends_word(text[first - 1])) --first;
+        }
+        std::size_t equals = first;
+        while (equals > 0 && is_blank(text[equals - 1])) --equals;
+        if (first == end || equals == 0 || text[equals - 1] != '=') return out;
+        std::size_t name_end = --equals;
+        while (name_end > 0 && is_blank(text[name_end - 1])) --name_end;
+        std::size_t name = name_end;
+        while (name > 0 && is_word(text[name - 1])) --name;
+        const std::string_view written = std::string_view(text).substr(name, name_end - name);
+        const bool known = std::any_of(kParameters.begin(), kParameters.end(), [&](std::string_view parameter) {
+            return util::equals_icase(parameter, written);
+        });
+        if (!known || (name > 0 && !is_blank(text[name - 1]) && text[name - 1] != '}')) return out;
+        out.insert(out.begin(), fmt::format("{}={}", written, text.substr(first, end - first)));
+        text.resize(name);
+    }
+}
+
+std::string without_braces(std::string text) {
+    std::replace(text.begin(), text.end(), '{', '(');
+    std::replace(text.begin(), text.end(), '}', ')');
+    return util::trim_copy(text);
+}
+
+/// The expression at the reader's place and the parameters after it. An
+/// expression in braces ends with them if only parameters follow.
+struct Expression {
+    std::string text;
+    std::vector<std::string> parameters;
+};
+std::optional<Expression> read_expression(const LineReader& reader) {
+    Expression out;
+    std::string text(reader.rest());
+    out.parameters = take_parameters(text);
+    if (std::count(text.begin(), text.end(), '{') != std::count(text.begin(), text.end(), '}')) return std::nullopt;
+    LineReader whole(text);
+    if (whole.next() == '{') {
+        LineReader inside(text);
+        const auto held = inside.braces();
+        if (held && inside.at_end()) text = *held;
+    }
+    out.text = without_braces(text);
+    if (out.text.empty()) return std::nullopt;
+    return out;
+}
+
+/// TABLE {x} = (x0, y0) (x1, y1) ...: a call of table() with the numbers of
+/// the points, which may be written with any brackets and commas
+std::optional<Expression> read_table(const std::string& x, LineReader reader) {
+    (void)reader.take('=');
+    std::string points(reader.rest());
+    Expression out;
+    out.parameters = take_parameters(points);
+    std::vector<std::string> numbers;
+    std::replace_if(points.begin(), points.end(), [](char c) { return c == '(' || c == ')' || c == ','; }, ' ');
+    LineReader list(points);
+    while (!list.at_end()) {
+        if (list.next() == '{') {
+            const auto held = list.braces();
+            if (!held) return std::nullopt;
+            numbers.push_back("(" + without_braces(*held) + ")");
+            continue;
+        }
+        numbers.push_back(list.word());
+    }
+    if (numbers.empty() || numbers.size() % 2 != 0) return std::nullopt;
+    out.text = fmt::format("table({}, {})", x, fmt::join(numbers, ", "));
+    return out;
+}
+
+/// Whether an expression reads the solution, the time or the temperature:
+/// it calls V( or I(, or names TIME or TEMPER
+bool reads_solution(const std::string& expression) {
+    bool found = false;
+    (void)util::substitute_names(expression, [&](const std::string& name) {
+        found = found || util::equals_icase(name, "time") || util::equals_icase(name, "temper");
+        return std::optional<std::string>();
+    });
+    for (std::size_t k = 0; k + 1 < expression.size() && !found; ++k) {
+        const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(expression[k])));
+        if ((c != 'V' && c != 'I') || (k > 0 && is_word(expression[k - 1]))) continue;
+        found = expression[k + 1] == '(';
+    }
+    return found;
+}
+
+} // namespace
+
+std::string behavioral_line(const std::string& line) {
+    LineReader reader(line);
+    const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(reader.next())));
+    if (std::string_view("BEGRCL").find(letter) == std::string_view::npos) return line;
+    const std::string name = reader.word();
+    const NodePair output = read_nodes(reader);
+    if (reader.at_end()) return line;
+
+    std::string form;
+    std::optional<Expression> expression;
+    if (letter == 'B') {
+        // Parameters may stand before V= or I= too
+        std::vector<std::string> before;
+        for (;;) {
+            const bool voltage = util::starts_with_icase(reader.rest(), "V");
+            LineReader after = reader;
+            if (after.take_name(voltage ? "V" : "I") && after.take('=')) {
+                form = voltage ? "V" : "I";
+                expression = read_expression(after);
+                break;
+            }
+            const std::string word = reader.word();
+            if (word.empty() || word.find('=') == std::string::npos) return line;
+            before.push_back(word);
+        }
+        if (expression) expression->parameters.insert(expression->parameters.begin(), before.begin(), before.end());
+    } else if (letter == 'E' || letter == 'G') {
+        form = letter == 'E' ? "V" : "I";
+        LineReader after = reader;
+        if (after.take_name("VALUE") || after.take_name(letter == 'E' ? "VOL" : "CUR")) {
+            if (after.take('=') || after.next() == '{') expression = read_expression(after);
+        } else if (after.take_name("TABLE") && (after.take('=') || after.next() == '{')) {
+            if (after.next() == '{') {
+                if (const auto x = after.braces()) expression = read_table(without_braces(*x), after);
+            }
+        } else {
+            after = reader;
+            const NodePair control = read_nodes(after);
+            if (after.take_name("TABLE") && (after.next() == '=' || after.next() == '(')) {
+                expression = read_table(fmt::format("V({},{})", control.first, control.second), after);
+            } else if (output.in_brackets || control.in_brackets) {
+                return fmt::format("{} {} {} {} {} {}", name, output.first, output.second, control.first,
+                                   control.second, after.rest());
+            }
+        }
+    } else {
+        form = std::string(1, letter);
+        LineReader after = reader;
+        bool named = false;
+        if (letter == 'C' && after.take_name("Q") && after.take('=')) {
+            form = "Q";
+            named = true;
+        } else {
+            after = reader;
+            named = after.take_name(form) && after.take('=');
+            if (!named) after = reader;
+        }
+        if (named || after.next() == '{') expression = read_expression(after);
+        if (expression && form != "Q" && !reads_solution(expression->text)) return line;
+    }
+    if (!expression) return line;
+    std::string out = fmt::format("{} {} {}", name, output.first, output.second);
+    for (const auto& parameter : expression->parameters) out += " " + parameter;
+    return fmt::format("{} {}={{{}}}", out, form, expression->text);
+}
+
+std::optional<BehavioralForm> behavioral_form(const std::vector<std::string>& tokens, char letter) {
+    if (tokens.size() < 4) return std::nullopt;
+    const std::string& last = tokens.back();
+    if (last.size() < 5 || last[1] != '=' || last[2] != '{' || last.back() != '}') return std::nullopt;
+    std::string_view kinds;
+    switch (letter) {
+        case 'B': kinds = "VI"; break;
+        case 'E': kinds = "V"; break;
+        case 'G': kinds = "I"; break;
+        case 'R': kinds = "R"; break;
+        case 'C': kinds = "CQ"; break;
+        case 'L': kinds = "L"; break;
+        default: return std::nullopt;
+    }
+    if (kinds.find(last[0]) == std::string_view::npos) return std::nullopt;
+    BehavioralForm form{last[0], last.substr(3, last.size() - 4)};
+    if (std::string_view("RCL").find(form.kind) != std::string_view::npos && !reads_solution(form.expression)) {
+        return std::nullopt;
+    }
+    return form;
+}
+
+void set_behavioral_expression(std::vector<std::string>& tokens, const std::string& expression) {
+    tokens.back() = fmt::format("{}={{{}}}", tokens.back().front(), expression);
+}
+
+std::string behavioral_lines(const std::string& netlist) {
+    std::istringstream input(netlist);
+    std::string out;
+    out.reserve(netlist.size());
+    std::string line;
+    bool title = true;
+    bool inside_control = false;
+    while (std::getline(input, line)) {
+        const std::size_t first = line.find_first_not_of(" \t");
+        const bool directive = first != std::string::npos && line[first] == '.';
+        const auto is = [&](std::string_view name) {
+            return directive && util::starts_with_icase(std::string_view(line).substr(first), name);
+        };
+        if (is(".CONTROL")) inside_control = true;
+        out += title || inside_control || directive ? line : behavioral_line(line);
+        out += '\n';
+        if (is(".ENDC")) inside_control = false;
+        title = false;
+    }
+    return out;
+}
+
+} // namespace kirimaspice::circuit

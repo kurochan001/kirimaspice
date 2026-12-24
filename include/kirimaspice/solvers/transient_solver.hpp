@@ -214,6 +214,10 @@ private:
     /// they accept after every other device, whatever the netlist order.
     void accept_devices(const DenseVector& node_voltages);
 
+    /// A solution as Device::accept_solution takes it: 0 for ground, the node
+    /// voltages, then the branch currents
+    static DenseVector accepted_vector(const DenseVector& solution);
+
     /// The first instant at which a switch turned in the solve just made, as
     /// a fraction of it (Device::switched_at); none without one
     std::optional<Real> first_switching() const;

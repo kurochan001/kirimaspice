@@ -3,6 +3,8 @@
 
 // src/parser/netlist_parser.cpp
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/circuit/behavioral_lines.hpp"
+#include "kirimaspice/devices/behavioral_source.hpp"
 #include "kirimaspice/parser/control_alterations.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/circuit/subcircuit.hpp"
@@ -4329,55 +4331,14 @@ static void parse_ends_directive(const std::vector<std::string>& tokens, ParseSt
     state.inside_subcircuit = false;
 }
 
-// The form of a B line and where its expression begins: the first token,
-// from the fourth on, that starts with V= or I=, the letter in either case.
-// Nothing for a line without one.
-struct BehavioralSpecifier {
-    BehavioralSourceType type;
-    std::size_t token;
-};
-static std::optional<BehavioralSpecifier> behavioral_specifier(
-    const std::vector<std::string>& tokens) {
-    for (std::size_t i = 3; i < tokens.size(); ++i) {
-        if (tokens[i].size() < 2 || tokens[i][1] != '=') {
-            continue;
-        }
-        const char letter =
-            static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[i][0])));
-        if (letter == 'V') {
-            return BehavioralSpecifier{BehavioralSourceType::VOLTAGE, i};
-        }
-        if (letter == 'I') {
-            return BehavioralSpecifier{BehavioralSourceType::CURRENT, i};
-        }
+// Rewrites the expression of a line that has one (circuit::behavioral_lines)
+// by `rewrite`; any other line, an element's of the type `letter`, is left as
+// it is
+static void rewrite_behavioral_expression(std::vector<std::string>& tokens, char letter,
+                                          const std::function<std::string(const std::string&)>& rewrite) {
+    if (const auto form = circuit::behavioral_form(tokens, letter)) {
+        circuit::set_behavioral_expression(tokens, rewrite(form->expression));
     }
-    return std::nullopt;
-}
-
-// Rewrites the expression of a B line by `rewrite`, as one text: the brace
-// group of its V= or I= token or, without braces, that token and the rest of
-// the line joined by blanks, as the element parser reads it. A V( a ) or
-// I( R1 ) written with blanks is in several tokens, and is read whole only
-// so. A line without V= or I= is left as it is.
-static void rewrite_behavioral_expression(
-    std::vector<std::string>& tokens,
-    const std::function<std::string(const std::string&)>& rewrite) {
-    const auto specifier = behavioral_specifier(tokens);
-    if (!specifier) {
-        return;
-    }
-    std::string& first = tokens[specifier->token];
-    const std::string form = first.substr(0, 2);
-    std::string text = first.substr(2);
-    if (!text.empty() && text.front() == '{' && text.back() == '}') {
-        first = form + rewrite(text);
-        return;
-    }
-    for (std::size_t j = specifier->token + 1; j < tokens.size(); ++j) {
-        text += " " + tokens[j];
-    }
-    first = form + rewrite(text);
-    tokens.resize(specifier->token + 1);
 }
 
 static std::string map_node_voltages(const std::string& expression,
@@ -4385,49 +4346,57 @@ static std::string map_node_voltages(const std::string& expression,
                                      const std::function<std::string(const std::string&)>& map_name,
                                      Real copies = 1.0);
 
-static void parse_behavioral_source_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
-    // Behavioral source: Bname n+ n- V={expr} or I={expr}
-    if (tokens.size() < 4) {
-        throw ParseError("Invalid behavioral source syntax: Bname n+ n- V={expr} or I={expr}",
-                       state.line_number);
-    }
-    std::string np = tokens[1];
-    std::string nn = tokens[2];
-
-    // Parse V={expr} or I={expr}
-    const auto specifier = behavioral_specifier(tokens);
-    if (!specifier) {
-        throw ParseError("Behavioral source missing V={expr} or I={expr}",
-                       state.line_number);
-    }
-    const BehavioralSourceType type = specifier->type;
-
-    // The expression follows V= or I=: a brace group, or, without
-    // braces, the rest of the line, blanks and all, as in ngspice
-    std::string expression = tokens[specifier->token].substr(2);
-    if (!expression.empty() && expression.front() == '{' && expression.back() == '}') {
-        expression = expression.substr(1, expression.size() - 2);
-    } else {
-        for (size_t j = specifier->token + 1; j < tokens.size(); ++j) {
-            expression += " " + tokens[j];
-        }
-    }
-
+// An element given by an expression of the solution, in the form of
+// circuit::behavioral_lines. V and I are the voltage and the current of a
+// source (B, E, G). The others are such sources too, with the equation of the
+// element: V(n+,n-)/R of a resistance R, C ddt(V(n+,n-)) of a capacitance C,
+// ddt(Q) of a charge Q, and the voltage L ddt(I) of an inductance L. So every
+// analysis stamps a BehavioralSource. TC1 and TC2 multiply the value; M, also
+// that of a subcircuit instance, multiplies a current and divides an
+// inductance.
+static void parse_behavioral_device(const std::vector<std::string>& tokens, const circuit::BehavioralForm& form,
+                                    const std::string& dev_name, ParseState& state) {
+    const std::string& np = tokens[1];
+    const std::string& nn = tokens[2];
+    std::string expression = form.expression;
     if (const Real copies = state.instance_copies; copies != 1.0) {
-        // One of the instance's copies sees its own currents, and the
-        // currents of all copies add
+        // One of the instance's copies sees its own currents
         const auto same = [](const std::string& name) { return name; };
         expression = map_node_voltages(expression, same, same, copies);
-        if (type == BehavioralSourceType::CURRENT) expression = fmt::format("{:.17g}*({})", copies, expression);
     }
     expression = util::substitute_parameter_names(expression, state.config->global_params);
-    state.circuit->add_behavioral_source(
+    switch (form.kind) {
+        case 'R': expression = fmt::format("V({},{})/({})", np, nn, expression); break;
+        case 'C': expression = fmt::format("({})*ddt(V({},{}))", expression, np, nn); break;
+        case 'Q': expression = fmt::format("ddt({})", expression); break;
+        case 'L': expression = fmt::format("({})*ddt(I({}))", expression, dev_name); break;
+        default: break;
+    }
+
+    devices::ValueScaling coefficients;
+    coefficients.tnom = state.default_tnom_kelvin();
+    bool reciprocal = form.kind == 'R';
+    for (std::size_t k = 3; k + 1 < tokens.size(); ++k) {
+        const std::size_t equals = tokens[k].find('=');
+        const std::string key = util::to_lower_copy(tokens[k].substr(0, equals));
+        Real* coefficient = coefficients.coefficient(key);
+        const bool inverts = key == "reciproctc" && form.kind != 'R';
+        if (equals == std::string::npos || (!coefficient && !inverts)) {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[k]);
+            continue;
+        }
+        const Real value = read_element_value(tokens[k].substr(equals + 1), state);
+        if (coefficient) *coefficient = value;
+        else reciprocal = value != 0.0;
+    }
+    const bool voltage = form.kind == 'V' || form.kind == 'L';
+    const BehavioralSourceType type = voltage ? BehavioralSourceType::VOLTAGE : BehavioralSourceType::CURRENT;
+    const auto source = state.circuit->add_behavioral_source(
         dev_name, np, nn, type, expression, state.config->global_funcs,
         state.function_parameters ? *state.function_parameters : state.config->global_params);
-    spdlog::debug("Added behavioral source: {} {} {} {}={}",
-                 dev_name, np, nn,
-                 (type == BehavioralSourceType::VOLTAGE ? "V" : "I"),
-                 expression);
+    if (form.kind == 'L') source->set_dc_conductance(devices::Inductor::kDcConductance * state.copies);
+    source->set_scaling(form.kind == 'V' ? 1.0 : form.kind == 'L' ? 1.0 / state.copies : state.copies, coefficients,
+                        reciprocal);
 }
 
 // The specification of an independent source after its nodes, in any order:
@@ -6640,11 +6609,41 @@ static bool parse_if_poly_form(const std::vector<std::string>& tokens, char lett
     return false;
 }
 
+// The forms of E and G that are not read here: LAPLACE, FREQ and the gates
+// of ngspice's manual (sections 5.2.5 to 5.2.7), and VALUE, VOL, CUR and
+// TABLE without a complete expression (circuit::behavioral_lines)
+static void refuse_other_forms(const std::vector<std::string>& tokens, std::size_t line_number) {
+    if (tokens.size() < 4) return;
+    const auto end = std::find_if_not(tokens[3].begin(), tokens[3].end(),
+                                      [](unsigned char c) { return std::isalpha(c) != 0; });
+    const std::string word = util::to_upper_copy(std::string(tokens[3].begin(), end));
+    const bool a_node = end == tokens[3].end() && tokens.size() == 6 && tokens[4].front() != '{';
+    if (a_node) return;
+    const auto refuse = [&](const std::string& why) {
+        throw ParseError(fmt::format("{}: {}", tokens[0], why), line_number);
+    };
+    for (const std::string_view form : {"LAPLACE", "FREQ", "AND", "OR", "NAND", "NOR"}) {
+        if (word == form) refuse(fmt::format("the form {} is not supported", word));
+    }
+    for (const std::string_view form : {"VALUE", "VOL", "CUR"}) {
+        if (word == form) refuse(fmt::format("write {}={{<expression>}}", word));
+    }
+    if (word == "TABLE") refuse("write TABLE {<expression>} = (<x0>,<y0>) (<x1>,<y1>) ...");
+}
+
+// The tokens of an E, F, G or H line after its last value
+static void warn_after_value(const std::vector<std::string>& tokens, std::size_t used, std::size_t line_number) {
+    for (std::size_t k = used; k < tokens.size(); ++k) {
+        spdlog::warn("Line {}: {}: '{}' is not used", line_number, tokens[0], tokens[k]);
+    }
+}
+
 static void parse_vcvs_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
     // VCVS: E<name> <n+> <n-> <nc+> <nc-> <gain>
     if (parse_if_poly_form(tokens, 'E', state)) {
         return;
     }
+    refuse_other_forms(tokens, state.line_number);
     if (tokens.size() < 6) {
         throw ParseError("Invalid VCVS syntax (E<name> <n+> <n-> <nc+> <nc-> <gain>)", state.line_number);
     }
@@ -6656,6 +6655,7 @@ static void parse_vcvs_device(const std::vector<std::string>& tokens, const std:
 
     const Real gain = read_element_value(gain_str, state);
 
+    warn_after_value(tokens, 6, state.line_number);
     state.circuit->add_vcvs(dev_name, np, nn, ncp, ncn, gain);
     spdlog::debug("Added VCVS: {} np={} nn={} ncp={} ncn={} gain={}",
                  dev_name, np, nn, ncp, ncn, gain);
@@ -6684,6 +6684,7 @@ static void parse_cccs_device(const std::vector<std::string>& tokens, const std:
     // In an instance of M copies the control is the current of all of them
     const Real gain = read_element_value(gain_str, state) * (state.copies / state.instance_copies);
 
+    warn_after_value(tokens, 5, state.line_number);
     state.circuit->add_cccs(dev_name, np, nn, control_vsource, gain);
     spdlog::debug("Added CCCS: {} np={} nn={} control={} gain={}",
                  dev_name, np, nn, control_vsource, gain);
@@ -6694,6 +6695,7 @@ static void parse_vccs_device(const std::vector<std::string>& tokens, const std:
     if (parse_if_poly_form(tokens, 'G', state)) {
         return;
     }
+    refuse_other_forms(tokens, state.line_number);
     if (tokens.size() < 6) {
         throw ParseError("Invalid VCCS syntax (G<name> <n+> <n-> <nc+> <nc-> <Gm>)", state.line_number);
     }
@@ -6705,6 +6707,7 @@ static void parse_vccs_device(const std::vector<std::string>& tokens, const std:
 
     const Real transconductance = read_element_value(gm_str, state) * state.copies;
 
+    warn_after_value(tokens, 6, state.line_number);
     state.circuit->add_vccs(dev_name, np, nn, ncp, ncn, transconductance);
     spdlog::debug("Added VCCS: {} np={} nn={} ncp={} ncn={} Gm={}S",
                  dev_name, np, nn, ncp, ncn, transconductance);
@@ -6733,6 +6736,7 @@ static void parse_ccvs_device(const std::vector<std::string>& tokens, const std:
     // In an instance of M copies the control is the current of all of them
     const Real transresistance = read_element_value(h_str, state) / state.instance_copies;
 
+    warn_after_value(tokens, 5, state.line_number);
     state.circuit->add_ccvs(dev_name, np, nn, control_vsource, transresistance);
     spdlog::debug("Added CCVS: {} np={} nn={} control={} H={}Ω",
                  dev_name, np, nn, control_vsource, transresistance);
@@ -6991,8 +6995,9 @@ struct CommonOptions {
 static CommonOptions take_common_options(std::vector<std::string>& tokens, char letter,
                                          const std::string& name, ParseState& state) {
     const auto is_one_of = [letter](std::string_view letters) { return letters.find(letter) != std::string_view::npos; };
-    const bool has_copies = is_one_of("RCLDQJIGF");
-    const bool has_temperature = is_one_of("RCLDQJMZ");
+    const auto behavioral = circuit::behavioral_form(tokens, letter);
+    const bool has_copies = is_one_of("RCLDQJIGF") || (behavioral && behavioral->kind != 'V');
+    const bool has_temperature = is_one_of("RCLDQJMZ") || behavioral;
     CommonOptions options;
     std::vector<std::string> rest;
     for (auto& token : tokens) {
@@ -7042,10 +7047,13 @@ static void parse_element(const std::vector<std::string>& line_tokens, char dev_
         const CommonOptions options = take_common_options(tokens, dev_type, dev_name, state);
         state.copies = state.instance_copies * options.copies;
         const std::size_t first_added = state.circuit->get_devices().size();
-        switch (dev_type) {
+        const auto behavioral = circuit::behavioral_form(tokens, dev_type);
+        if (behavioral) parse_behavioral_device(tokens, *behavioral, dev_name, state);
+        else switch (dev_type) {
             case 'A': parse_bridge_device(tokens, dev_name, state); break;
             case 'R': case 'C': case 'L': parse_passive_device(tokens, dev_type, dev_name, state); break;
-            case 'B': parse_behavioral_source_device(tokens, dev_name, state); break;
+            case 'B': throw ParseError("a B line needs V=<expression> or I=<expression> after its two nodes",
+                                       state.line_number);
             case 'V': parse_voltage_source_device(tokens, dev_name, state); break;
             case 'I': parse_current_source_device(tokens, dev_name, state); break;
             case 'D': parse_diode_device(tokens, dev_name, state); break;
@@ -7291,7 +7299,7 @@ static void read_model_context(const std::string& content, ParseState& state) {
 static void read_current_probes(const std::string& content, SimulationConfig& config) {
     struct Scope {
         std::map<std::string, char> letters;  // each element, in upper case, with its letter
-        std::set<std::string> voltage_form;   // the B sources of the form V=
+        std::set<std::string> voltage_form;   // the elements given by a voltage, V=
         std::vector<std::string> read;        // the names in I(), in the order read
     };
     std::map<std::string, Scope> scopes;
@@ -7323,20 +7331,16 @@ static void read_current_probes(const std::string& content, SimulationConfig& co
         Scope& here = scopes[scope];
         const std::string name = util::to_upper_copy(tokens[0]);
         here.letters[name] = name[0];
-        if (name[0] != 'B') {
+        const auto form = circuit::behavioral_form(tokens, name[0]);
+        if (!form) {
             continue;
         }
-        const auto specifier = behavioral_specifier(tokens);
-        if (specifier && specifier->type == BehavioralSourceType::VOLTAGE) {
+        if (form->kind == 'V' || form->kind == 'L') {
             here.voltage_form.insert(name);
         }
-        auto line_tokens = tokens;
-        rewrite_behavioral_expression(line_tokens, [&](const std::string& expression) {
-            (void)map_node_voltages(expression, same, [&](const std::string& read) {
-                here.read.push_back(util::to_upper_copy(read));
-                return read;
-            });
-            return expression;
+        (void)map_node_voltages(form->expression, same, [&](const std::string& read) {
+            here.read.push_back(util::to_upper_copy(read));
+            return read;
         });
     }
     for (const auto& [scope_name, here] : scopes) {
@@ -7347,8 +7351,7 @@ static void read_current_probes(const std::string& content, SimulationConfig& co
                 continue;
             }
             const char letter = element->second;
-            if (letter == 'V' || letter == 'E' || letter == 'H' || letter == 'K' ||
-                (letter == 'B' && here.voltage_form.contains(read))) {
+            if (letter == 'V' || letter == 'E' || letter == 'H' || letter == 'K' || here.voltage_form.contains(read)) {
                 continue;
             }
             auto& probes = config.current_probes[scope_name];
@@ -7371,15 +7374,14 @@ static std::optional<std::vector<std::string>> apply_current_probe(
     if (probes.empty() || tokens.size() < 2) {
         return std::nullopt;
     }
-    if (std::toupper(static_cast<unsigned char>(tokens[0][0])) == 'B') {
-        rewrite_behavioral_expression(tokens, [&](const std::string& expression) {
-            return map_node_voltages(
-                expression, [](const std::string& node) { return node; },
-                [&](const std::string& name) {
-                    return probes.contains(util::to_upper_copy(name)) ? "v_" + name : name;
-                });
-        });
-    }
+    const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0])));
+    rewrite_behavioral_expression(tokens, letter, [&](const std::string& expression) {
+        return map_node_voltages(
+            expression, [](const std::string& node) { return node; },
+            [&](const std::string& name) {
+                return probes.contains(util::to_upper_copy(name)) ? "v_" + name : name;
+            });
+    });
     const auto probe = probes.find(util::to_upper_copy(tokens[0]));
     if (probe == probes.end()) {
         return std::nullopt;
@@ -7591,6 +7593,14 @@ static std::vector<std::string> rename_body_line(
             tokens[k] = prefix + tokens[k];
         }
     };
+    if (circuit::behavioral_form(tokens, type)) {
+        nodes(1, 2);
+        rewrite_behavioral_expression(tokens, type, [&](const std::string& expression) {
+            return map_node_voltages(expression, map_node, [&](const std::string& name) { return prefix + name; });
+        });
+        tokens[0] = prefix + tokens[0];
+        return tokens;
+    }
     switch (type) {
         case 'A': {
             auto pins = bridge_pins(tokens, line_number);
@@ -7604,15 +7614,8 @@ static std::vector<std::string> rename_body_line(
             tokens.push_back(model);
             break;
         }
-        case 'R': case 'C': case 'L': case 'V': case 'I': case 'D':
+        case 'R': case 'C': case 'L': case 'V': case 'I': case 'D': case 'B':
             nodes(1, 2);
-            break;
-        case 'B':
-            nodes(1, 2);
-            rewrite_behavioral_expression(tokens, [&](const std::string& expression) {
-                return map_node_voltages(expression, map_node,
-                                         [&](const std::string& name) { return prefix + name; });
-            });
             break;
         case 'E': case 'G':
             if (auto form = read_poly_form(tokens, type, line_number)) {
@@ -7823,7 +7826,7 @@ public:
         const std::unordered_map<std::string, Real>& initial_params = {},
         const RandomNumbers& random = {}
     ) {
-        const std::string content = braces_for_quotes(netlist);
+        const std::string content = circuit::behavioral_lines(braces_for_quotes(netlist));
         if (!initial_params.empty()) {
             return parse_circuit(content, initial_params, random);
         }

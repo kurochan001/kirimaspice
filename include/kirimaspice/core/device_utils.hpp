@@ -1019,6 +1019,16 @@ public:
                                   cc.i_eq + cc.g * (sample.q - sample.c * v), 1.0);
     }
 
+    /// For the time derivative of a quantity of its own, which accept() then
+    /// takes at the end of the step: g x + i_eq for its value x there
+    CapacitorCompanion begin_step(IntegrationMethod method, Real dt, const BDFCoefficients* bdf,
+                                  const TR_BDF2_Coefficients* tr_bdf2) const {
+        prepare(1.0, method, dt, bdf, tr_bdf2);
+        return companion();
+    }
+    /// The step begun last, or a derivative of 0 outside a transient
+    CapacitorCompanion last_step() const { return stamped_ ? companion() : CapacitorCompanion{}; }
+
     /// The accepted voltage v (from n1 to n2) at a time point
     void accept(Real v) {
         if (stamped_) {

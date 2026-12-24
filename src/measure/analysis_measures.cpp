@@ -36,6 +36,8 @@ public:
                        const MeasureNames& names)
         : expression_(util::substitute_parameter_names(text, names.parameters),
                       names.functions, names.parameters) {
+        if (expression_.reads_temperature()) throw std::runtime_error("a measure cannot read TEMPER");
+        if (!expression_.rates().empty()) throw std::runtime_error("a measure cannot take ddt()");
         for (std::size_t i = 0; i < expression_.nodes().size(); ++i) {
             const auto& name = expression_.nodes()[i];
             if (!circuit.has_node(name))

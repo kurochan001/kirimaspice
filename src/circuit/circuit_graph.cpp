@@ -48,6 +48,7 @@
 #include <algorithm>
 #include <set>
 
+#include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
 #include "kirimaspice/util/source_syntax.hpp"
@@ -345,7 +346,7 @@ void CircuitGraph::add_current_source(const std::string& name,
                  name, np, nn, dc_value, ac_magnitude, ac_phase);
 }
 
-void CircuitGraph::add_behavioral_source(const std::string& name,
+std::shared_ptr<devices::BehavioralSource> CircuitGraph::add_behavioral_source(const std::string& name,
                                          const std::string& np,
                                          const std::string& nn,
                                          BehavioralSourceType type,
@@ -363,25 +364,35 @@ void CircuitGraph::add_behavioral_source(const std::string& name,
         referenced_ids.push_back(add_node(node));
     }
 
-    auto evaluator = [compiled, referenced_ids](Real time, const DenseVector& node_voltages,
-                                                std::size_t num_nodes,
-                                                const std::vector<BranchId>& branches) -> Real {
+    using Source = devices::BehavioralSource;
+    const auto set = [compiled, referenced_ids](const Source::Point& at) {
         for (std::size_t i = 0; i < referenced_ids.size(); ++i) {
             const NodeId node = referenced_ids[i];
             const auto k = static_cast<std::size_t>(node) - 1;
-            compiled->voltages()[i] = (node == NODE_GND || k >= node_voltages.size())
-                                        ? 0.0
-                                        : node_voltages[k];
+            compiled->voltages()[i] = (node == NODE_GND || k >= at.x.size()) ? 0.0 : at.x[k];
         }
-        for (std::size_t i = 0; i < compiled->currents().size() && i < branches.size(); ++i) {
-            const std::size_t k = num_nodes + static_cast<std::size_t>(branches[i]);
-            compiled->currents()[i] = k < node_voltages.size() ? node_voltages[k] : 0.0;
+        for (std::size_t i = 0; i < compiled->currents().size() && i < at.branches.size(); ++i) {
+            const std::size_t k = at.num_nodes + static_cast<std::size_t>(at.branches[i]);
+            compiled->currents()[i] = k < at.x.size() ? at.x[k] : 0.0;
         }
-        return compiled->evaluate(time);
+        std::copy(at.rates.begin(), at.rates.end(), compiled->rates().begin());
     };
 
-    auto bsource = std::make_shared<devices::BehavioralSource>(
-        id, name, np_id, nn_id, type, expression, evaluator, referenced_ids, compiled->sources());
+    auto bsource = std::make_shared<Source>(
+        id, name, np_id, nn_id, type, expression,
+        [compiled, set](const Source::Point& at) {
+            set(at);
+            return compiled->evaluate(at.time, at.temperature);
+        },
+        referenced_ids, compiled->sources());
+    std::vector<Source::ExpressionEvaluator> differentiated;
+    for (std::size_t k = 0; k < compiled->rates().size(); ++k) {
+        differentiated.emplace_back([compiled, set, k](const Source::Point& at) {
+            set(at);
+            return compiled->differentiated(k, at.time, at.temperature);
+        });
+    }
+    bsource->set_differentiated(std::move(differentiated));
 
     // If voltage source, add to voltage_sources_ and assign branch_id
     if (type == BehavioralSourceType::VOLTAGE) {
@@ -401,6 +412,7 @@ void CircuitGraph::add_behavioral_source(const std::string& name,
                  name, np, nn,
                  (type == BehavioralSourceType::VOLTAGE ? "V" : "I"),
                  expression);
+    return bsource;
 }
 
 void CircuitGraph::add_sin_voltage_source(const std::string& name,

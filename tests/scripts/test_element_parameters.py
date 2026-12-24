@@ -81,6 +81,13 @@ LINES = {
     "transconductance poly": "G{n} a 0 POLY(1) a 0 0 1m 0.5m{m}",
     "current gain": "Ra a c 1k TEMP=27\nVc c 0 0\nF{n} a 0 Vc 0.5{m}",
     "current gain poly": "Ra a c 1k TEMP=27\nVc c 0 0\nF{n} a 0 POLY(1) Vc 0 0.5 100{m}",
+    "resistor by an expression": "R{n} a 0 R='1k*(1+V(a))' TC1=1m{m}",
+    "capacitor by an expression": "C{n} a 0 C='2p*(1+V(a))' TC1=1m{m}",
+    "capacitor by its charge": "C{n} a 0 Q='2p*V(a)^2' TC1=1m{m}",
+    "inductor by an expression": "Rl a l 50 TEMP=27\nL{n} l 0 L='1u*(1+3*V(a))' TC1=1m{m}",
+    "behavioral current": "B{n} a 0 I=1m*V(a)^2+1p*ddt(V(a)) TC1=1m{m}",
+    "transconductance by an expression": "G{n} a 0 VALUE={{1m*V(a)^2}} TC1=1m{m}",
+    "transconductance by a table": "G{n} a 0 TABLE {{V(a)}} = (0,0) (0.7,1m) (2,1.5m) TC1=1m{m}",
 }
 
 # The body of a subcircuit between the ports p and n
@@ -107,6 +114,9 @@ BODIES = {
     "transresistance poly": "R1 p x 1k\nV1 x n 0\nH1 y n POLY(1) V1 0.1 300 1e5\nR2 p y 1k",
     "behavioral current": "R1 p x 1k\nV1 x n 0\nB1 p n I={0.3*I(V1) + 1m*V(p,n)^2 + 1e2*i(v1)^2}",
     "behavioral voltage": "R1 p x 1k\nV1 x n 0\nB1 y n V=0.2*V(p,n) + 300*I(V1)\nR2 p y 1k",
+    "values by expressions": "R1 p x R='1k*(1+V(p,n)^2)'\nC1 x n C='2p*(1+V(x,n))'\nC2 p n Q='1p*V(p,n)^2'",
+    "inductor by an expression": "R1 p x 50\nL1 x n L='1u*(1+10*I(L1))'",
+    "voltage by an expression": "R1 p x 1k\nE1 x n VALUE={0.2*V(p,n)+1n*ddt(V(p,n))}",
     "voltage switch": "S1 p x p n sv\nR1 x n 1k\nR2 p n 2k",
     "voltage switch without roff": "S1 p x p n so\nC1 x n 1p\nR2 p n 2k",
     "current switch": "R1 p x 1k\nV1 x n 0\nW1 p n V1 si",
@@ -268,7 +278,7 @@ class ElementParameters(unittest.TestCase):
         # The other elements of the circuit do not depend on its temperature
         pairs = {}
         for name, text in LINES.items():
-            if text.rpartition("\n")[2][0] in "IGF":
+            if text.rpartition("\n")[2][0] in "IGF" and "TC1" not in text:
                 continue
             circuit = text.replace("{n}", "1")
             hot = circuit.format(m="") + "\n.temp 85"

@@ -41,9 +41,30 @@ BehavioralSource::BehavioralSource(
                  name, (type == BehavioralSourceType::VOLTAGE ? "V" : "I"), expression);
 }
 
-Real BehavioralSource::evaluate_expression(Real time, const DenseVector& x, std::size_t num_nodes) const {
+void BehavioralSource::set_scaling(Real multiplier, const ValueScaling& coefficients, bool reciprocal) {
+    multiplier_ = multiplier;
+    coefficients_ = coefficients;
+    reciprocal_ = reciprocal;
+    factor_ = multiplier;
+}
+
+void BehavioralSource::set_temperature(Real kelvin) {
+    const Real factor = coefficients_.at(kelvin, name());
+    factor_ = multiplier_ * (reciprocal_ ? 1.0 / factor : factor);
+}
+
+void BehavioralSource::set_differentiated(std::vector<ExpressionEvaluator> arguments) {
+    differentiated_ = std::move(arguments);
+    histories_.assign(differentiated_.size(), {});
+    saved_histories_ = histories_;
+}
+
+Real BehavioralSource::evaluate_part(std::size_t part, Real time, const DenseVector& x, std::size_t num_nodes,
+                                     const std::vector<Real>& rates) const {
+    const bool whole = part == differentiated_.size();
+    const auto& evaluator = whole ? evaluator_ : differentiated_[part];
     // Check if evaluator is valid before calling
-    if (!evaluator_) {
+    if (!evaluator) {
         spdlog::error("BehavioralSource '{}': evaluator is not set", name());
         return 0.0;  // Fallback to zero
     }
@@ -53,45 +74,130 @@ Real BehavioralSource::evaluate_expression(Real time, const DenseVector& x, std:
     }
     const std::lock_guard one_at_a_time(evaluation_);
     try {
-        return evaluator_(time, x, num_nodes, controlling_branches_);
+        const Real celsius = circuit_temperature() - 273.15;
+        const Real value = evaluator({time, celsius, x, num_nodes, controlling_branches_, rates});
+        return whole ? factor_ * value : value;
     } catch (const std::exception& e) {
         throw ExpressionEvaluationError(
             fmt::format("{}: the expression failed at TIME = {}: {}", name(), time, e.what()));
     }
 }
 
+std::vector<Real> BehavioralSource::evaluate_parts(Real time, const DenseVector& x, std::size_t num_nodes,
+                                                   const Steps& steps) const {
+    std::vector<Real> values, rates(differentiated_.size(), 0.0);
+    for (std::size_t part = 0; part <= differentiated_.size(); ++part) {
+        values.push_back(evaluate_part(part, time, x, num_nodes, rates));
+        if (part < steps.size()) rates[part] = steps[part].g * values.back() + steps[part].i_eq;
+    }
+    return values;
+}
+
+Real BehavioralSource::evaluate_expression(Real time, const DenseVector& x, std::size_t num_nodes,
+                                           const Steps& steps) const {
+    if (steps.empty()) {
+        return evaluate_part(differentiated_.size(), time, x, num_nodes, std::vector<Real>(differentiated_.size()));
+    }
+    return evaluate_parts(time, x, num_nodes, steps).back();
+}
+
+template <typename Use>
+void BehavioralSource::for_each_unknown(std::size_t num_nodes, Use use) const {
+    for (const NodeId node : controlling_nodes_) use(static_cast<std::size_t>(node - 1), 1.0);
+    for (const BranchId branch : controlling_branches_) use(num_nodes + static_cast<std::size_t>(branch), 1e-3);
+}
+
 BehavioralSource::Linearization BehavioralSource::linearize(
-    Real time, const DenseVector& unknowns, std::size_t num_nodes) const {
+    Real time, const DenseVector& unknowns, std::size_t num_nodes, const Steps& steps) const {
     Linearization lin;
-    lin.value = evaluate_expression(time, unknowns, num_nodes);
+    lin.value = evaluate_expression(time, unknowns, num_nodes, steps);
     lin.norton = lin.value;
-    if (controlling_nodes_.empty() && controlling_branches_.empty()) {
+    const bool constant = controlling_nodes_.empty() && controlling_branches_.empty();
+    const bool beside = !constant && !std::isfinite(lin.value);
+    if (beside != beside_iterate_) beside_iterate_ = beside;
+    if (constant) {
         return lin;
     }
     DenseVector x = unknowns;
-    // The derivative with respect to the unknown in column k, by a central
-    // difference of relative step 1e-6 above `floor` (1 V for a voltage,
-    // 1 mA for a current)
-    auto differentiate = [&](std::size_t k, Real floor) {
+    if (beside) {
+        // Each unknown by a step of its own, so that no difference stays 0
+        Real step = 1e-6;
+        for_each_unknown(num_nodes, [&](std::size_t k, Real unit) {
+            if (k < x.size()) x[k] += step * unit;
+            step += 1e-6;
+        });
+        lin.value = evaluate_expression(time, x, num_nodes, steps);
+        lin.norton = lin.value;
+    }
+    for_each_unknown(num_nodes, [&](std::size_t k, Real unit) {
         if (k >= x.size()) {
             return;
         }
         const Real v = x[k];
-        const Real derivative = util::partial_derivative(x[k], floor, [&] {
-            return evaluate_expression(time, x, num_nodes);
+        const Real derivative = util::partial_derivative(x[k], unit, [&] {
+            return evaluate_expression(time, x, num_nodes, steps);
         });
         if (derivative != 0.0 && std::isfinite(derivative)) {
             lin.derivatives.emplace_back(static_cast<int>(k), derivative);
             lin.norton -= derivative * v;
         }
-    };
-    for (const NodeId node : controlling_nodes_) {
-        differentiate(static_cast<std::size_t>(node - 1), 1.0);
-    }
-    for (const BranchId branch : controlling_branches_) {
-        differentiate(num_nodes + static_cast<std::size_t>(branch), 1e-3);
-    }
+    });
     return lin;
+}
+
+std::vector<std::pair<int, Complex>> BehavioralSource::small_signal(const DenseVector& dc_solution,
+                                                                    std::size_t num_nodes, Real omega) const {
+    // Each part changes with the unknown itself, and with the ddt() before it
+    // by jw times the change of their arguments
+    DenseVector x = dc_solution;
+    const std::size_t parts = differentiated_.size() + 1;
+    std::vector<Real> rates(differentiated_.size(), 0.0);
+    std::vector<std::vector<Real>> by_rate(parts);
+    for (std::size_t part = 0; part < parts; ++part) {
+        for (std::size_t k = 0; k < std::min(part, rates.size()); ++k) {
+            by_rate[part].push_back(util::partial_derivative(rates[k], 1.0, [&] {
+                return evaluate_part(part, 0.0, x, num_nodes, rates);
+            }));
+        }
+    }
+    std::vector<std::pair<int, Complex>> result;
+    for_each_unknown(num_nodes, [&](std::size_t column, Real unit) {
+        if (column >= x.size()) return;
+        std::vector<Complex> change;
+        for (std::size_t part = 0; part < parts; ++part) {
+            change.emplace_back(util::partial_derivative(x[column], unit, [&] {
+                return evaluate_part(part, 0.0, x, num_nodes, rates);
+            }));
+            for (std::size_t k = 0; k < by_rate[part].size(); ++k) {
+                change.back() += by_rate[part][k] * Complex(0.0, omega) * change[k];
+            }
+        }
+        const Complex d = change.back();
+        if (d != Complex() && std::isfinite(d.real()) && std::isfinite(d.imag())) {
+            result.emplace_back(static_cast<int>(column), d);
+        }
+    });
+    return result;
+}
+
+void BehavioralSource::reset_state() {
+    for (auto& history : histories_) history.reset();
+    saved_histories_ = histories_;
+}
+
+void BehavioralSource::accept_solution(const DenseVector& node_voltages) {
+    std::vector<Real> arguments;
+    append_charges(node_voltages, arguments);
+    for (std::size_t k = 0; k < histories_.size(); ++k) histories_[k].accept(arguments[k]);
+}
+
+void BehavioralSource::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
+    if (differentiated_.empty()) return;
+    const DenseVector x(node_voltages.begin() + 1, node_voltages.end());
+    Steps steps;
+    for (const auto& history : histories_) steps.push_back(history.last_step());
+    auto values = evaluate_parts(current_time_, x, num_nodes_ > 0 ? num_nodes_ : x.size(), steps);
+    charges.insert(charges.end(), values.begin(), values.end() - 1);
 }
 
 void BehavioralSource::stamp_dc_linear(
@@ -105,9 +211,10 @@ void BehavioralSource::stamp_dc_linear(
 }
 
 void BehavioralSource::stamp_at(MNASystem& mna, const DenseVector& node_voltages,
-                                Real time) const {
+                                Real time, const Steps& steps) const {
+    num_nodes_ = mna.num_nodes;
     // Newton's linearization of the source, value ~ norton + sum d * V
-    const Linearization lin = linearize(time, node_voltages, mna.num_nodes);
+    const Linearization lin = linearize(time, node_voltages, mna.num_nodes, steps);
     const int np_idx = (nodes_[0] == NODE_GND) ? -1 : static_cast<int>(nodes_[0] - 1);
     const int nn_idx = (nodes_[1] == NODE_GND) ? -1 : static_cast<int>(nodes_[1] - 1);
 
@@ -149,7 +256,11 @@ void BehavioralSource::stamp_dc_nonlinear(
     const DenseVector& node_voltages
 ) const {
     // TIME is 0 in the operating point, also in the one that starts a transient
-    stamp_at(mna, node_voltages, 0.0);
+    stamp_at(mna, node_voltages, 0.0, {});
+    if (dc_resistance_ > 0.0 && branch_id_ != INVALID_BRANCH) {
+        const auto br = static_cast<int>(mna.num_nodes + branch_id_);
+        mna.G.add_entry(br, br, -dc_resistance_);
+    }
 }
 
 void BehavioralSource::stamp_transient(
@@ -160,8 +271,11 @@ void BehavioralSource::stamp_transient(
     const BDFCoefficients* bdf_coef,
     const TR_BDF2_Coefficients* tr_bdf2_coef
 ) const {
-    (void)timestep; (void)method; (void)bdf_coef; (void)tr_bdf2_coef;
-    stamp_at(mna, node_voltages, current_time_);
+    Steps steps;
+    for (const auto& history : histories_) {
+        steps.push_back(history.begin_step(method, timestep, bdf_coef, tr_bdf2_coef));
+    }
+    stamp_at(mna, node_voltages, current_time_, steps);
 }
 
 void BehavioralSource::stamp_ac(
@@ -169,10 +283,9 @@ void BehavioralSource::stamp_ac(
     Real omega,
     const DenseVector& dc_solution
 ) const {
-    (void)omega;
     // The small-signal source: the derivatives of the expression at the
     // operating point (TIME 0), with no AC input of its own
-    const Linearization lin = linearize(0.0, dc_solution, sys.num_nodes);
+    const auto derivatives = small_signal(dc_solution, sys.num_nodes, omega);
     const int np_idx = (nodes_[0] == NODE_GND) ? -1 : static_cast<int>(nodes_[0] - 1);
     const int nn_idx = (nodes_[1] == NODE_GND) ? -1 : static_cast<int>(nodes_[1] - 1);
 
@@ -190,13 +303,14 @@ void BehavioralSource::stamp_ac(
             sys.Y.add_entry(nn_idx, br, Complex(-1.0, 0.0));
             sys.Y.add_entry(br, nn_idx, Complex(-1.0, 0.0));
         }
-        for (const auto& [col, d] : lin.derivatives) {
-            sys.Y.add_entry(br, col, Complex(-d, 0.0));
+        for (const auto& [col, d] : derivatives) {
+            sys.Y.add_entry(br, col, -d);
         }
+        if (omega == 0.0 && dc_resistance_ > 0.0) sys.Y.add_entry(br, br, Complex(-dc_resistance_, 0.0));
     } else {
-        for (const auto& [col, d] : lin.derivatives) {
-            if (np_idx >= 0) sys.Y.add_entry(np_idx, col, Complex(d, 0.0));
-            if (nn_idx >= 0) sys.Y.add_entry(nn_idx, col, Complex(-d, 0.0));
+        for (const auto& [col, d] : derivatives) {
+            if (np_idx >= 0) sys.Y.add_entry(np_idx, col, d);
+            if (nn_idx >= 0) sys.Y.add_entry(nn_idx, col, -d);
         }
     }
 }

@@ -3,6 +3,7 @@
 
 // src/circuit/subcircuit.cpp
 #include "kirimaspice/circuit/subcircuit.hpp"
+#include "kirimaspice/circuit/behavioral_lines.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
@@ -17,6 +18,7 @@
 #include <regex>
 #include <sstream>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <exprtk.hpp>
 
 namespace kirimaspice::circuit {
@@ -227,45 +229,6 @@ void SubcircuitRegistry::dfs_topological_sort(
 
 namespace {
 
-/// The B line `line` with the names of `scope` (upper case) written as their
-/// values in its expression, the text after its first V= or I= token, or
-/// nothing for a line that is not a B source with an expression. The name and
-/// the nodes are kept as written, also a node with a parameter's name.
-std::optional<std::string> substitute_behavioral_expression(
-    const std::string& line, const std::map<std::string, Real>& scope) {
-    const auto first = line.find_first_not_of(" \t");
-    if (first == std::string::npos || (line[first] != 'B' && line[first] != 'b')) {
-        return std::nullopt;
-    }
-    const std::vector<std::string> tokens = util::split_netlist_line(line);
-    for (std::size_t i = 3; i < tokens.size(); ++i) {
-        const std::string& token = tokens[i];
-        if (token.size() < 2 || token[1] != '=' ||
-            (std::toupper(static_cast<unsigned char>(token[0])) != 'V' &&
-             std::toupper(static_cast<unsigned char>(token[0])) != 'I')) {
-            continue;
-        }
-        std::string expression = token.substr(2);
-        for (std::size_t j = i + 1; j < tokens.size(); ++j) {
-            expression += " " + tokens[j];
-        }
-        std::string out;
-        for (std::size_t j = 0; j < i; ++j) {
-            out += tokens[j] + " ";
-        }
-        out += token.substr(0, 2);
-        out += util::substitute_parameter_names(expression, [&](const std::string& name) -> std::optional<Real> {
-            std::string key = name;
-            std::transform(key.begin(), key.end(), key.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-            const auto it = scope.find(key);
-            return it == scope.end() ? std::nullopt : std::optional<Real>(it->second);
-        });
-        return out;
-    }
-    return std::nullopt;
-}
-
 }  // namespace
 
 std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
@@ -434,64 +397,54 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     std::vector<SubstitutedLine> substituted_lines;
     substituted_lines.reserve(internal_netlist_lines.size());
 
-    // Regular expression to match {expression} patterns
-    static const std::regex param_pattern(R"(\{([^}]+)\})");
+    // `line` with each {expression} replaced by its value
+    const auto with_values = [&](const std::string& line) {
+        static const std::regex braces(R"(\{([^}]+)\})");
+        std::string replaced_line;
+        std::size_t last_pos = 0;
+        for (auto it = std::sregex_iterator(line.begin(), line.end(), braces); it != std::sregex_iterator(); ++it) {
+            const std::string expression = (*it)[1].str();  // Content inside {}
+            replaced_line += line.substr(last_pos, static_cast<std::size_t>(it->position()) - last_pos);
+            try {
+                // Write the value in its shortest form that reads back as the
+                // same double, so that no digits are lost (std::to_chars)
+                char buffer[64];
+                const auto written = std::to_chars(buffer, buffer + sizeof(buffer), evaluate(expression));
+                replaced_line.append(buffer, written.ptr);
+            } catch (const std::exception& e) {
+                throw std::runtime_error(fmt::format(
+                    "Error evaluating parameter expression '{{{}}}' in subcircuit '{}': {}",
+                    expression, name, e.what()));
+            }
+            last_pos = static_cast<std::size_t>(it->position() + it->length());
+        }
+        return replaced_line + line.substr(last_pos);
+    };
 
     for (const auto& line : internal_netlist_lines) {
         if (is_param_line(line)) {
             continue;  // a .PARAM line is not an element
         }
 
-        // A B source's expression is compiled with its node voltages when
-        // the line is read (CircuitGraph::add_behavioral_source), so its
-        // braces are not evaluated here: the names of this instance's
-        // parameters are written as their values, in braces or not, as
-        // ngspice-45.2 reads B1 o 0 V={g*V(i)} and V=g*V(i) in a body.
-        if (auto behavioral = substitute_behavioral_expression(line, scope)) {
-            substituted_lines.push_back({std::move(*behavioral), scope});
+        // The expression of an element that is given by one (behavioral_lines)
+        // is compiled with its node voltages when the line is read
+        // (CircuitGraph::add_behavioral_source), so it is not evaluated here:
+        // the names of this instance's parameters are written as their values,
+        // as ngspice-45.2 reads B1 o 0 V={g*V(i)} and V=g*V(i) in a body. The
+        // name and the nodes are kept, also a node with a parameter's name.
+        auto tokens = util::split_netlist_line(behavioral_line(line));
+        const auto form = tokens.empty() ? std::nullopt : behavioral_form(tokens, upper(tokens[0])[0]);
+        if (!form) {
+            substituted_lines.push_back({with_values(line), {}});
             continue;
         }
-
-        auto words_begin = std::sregex_iterator(line.begin(), line.end(), param_pattern);
-        auto words_end = std::sregex_iterator();
-
-        if (words_begin == words_end) {
-            // No parameters to substitute
-            substituted_lines.push_back({line, {}});
-            continue;
-        }
-
-        // Replace each {expression} by its value
-        std::string replaced_line;
-        size_t last_pos = 0;
-        for (std::sregex_iterator i = words_begin; i != words_end; ++i) {
-            std::smatch m = *i;
-            std::string expression = m[1].str();  // Content inside {}
-
-            // Add text before the match
-            replaced_line += line.substr(last_pos, m.position() - last_pos);
-
-            try {
-                Real result = evaluate(expression);
-
-                // Write the value in its shortest form that reads back as the
-                // same double, so that no digits are lost (std::to_chars)
-                char buffer[64];
-                const auto written = std::to_chars(buffer, buffer + sizeof(buffer), result);
-                replaced_line.append(buffer, written.ptr);
-
-            } catch (const std::exception& e) {
-                throw std::runtime_error(fmt::format(
-                    "Error evaluating parameter expression '{{{}}}' in subcircuit '{}': {}",
-                    expression, name, e.what()));
-            }
-
-            last_pos = m.position() + m.length();
-        }
-
-        // Add remaining text after last match
-        replaced_line += line.substr(last_pos);
-        substituted_lines.push_back({replaced_line, {}});
+        for (std::size_t k = 3; k + 1 < tokens.size(); ++k) tokens[k] = with_values(tokens[k]);
+        set_behavioral_expression(tokens, util::substitute_parameter_names(
+            form->expression, [&](const std::string& parameter) -> std::optional<Real> {
+                const auto it = scope.find(upper(parameter));
+                return it == scope.end() ? std::nullopt : std::optional(it->second);
+            }));
+        substituted_lines.push_back({fmt::format("{}", fmt::join(tokens, " ")), scope});
     }
 
     // An element may stand before the card it uses

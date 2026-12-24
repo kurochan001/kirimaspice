@@ -17,7 +17,7 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
                                   std::optional<Real> junction_gmin) {
     for (const auto& device : circuit.get_devices()) {
         if (junction_gmin) device->set_junction_gmin(std::max(*junction_gmin, 0.0) * device->parallel_copies());
-        device->set_temperature(device->temperature_in(temp_K));
+        device->set_circuit_temperature(temp_K);
     }
 }
 

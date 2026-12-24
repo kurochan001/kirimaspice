@@ -3,8 +3,11 @@
 
 // include/kirimaspice/devices/behavioral_source.hpp
 #pragma once
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/value_scaling.hpp"
 #include "kirimaspice/core/types.hpp"
+#include <atomic>
 #include <functional>
 #include <mutex>
 #include "kirimaspice/devices/device_evaluation_error.hpp"
@@ -26,18 +29,27 @@ public:
 /// B{name} n+ n- V={expression}  (voltage source)
 /// B{name} n+ n- I={expression}  (current source)
 ///
-/// Expressions can reference TIME, V(node), I(source) of a source with a
+/// The other elements given by an expression are such sources too (the
+/// parser's parse_behavioral_device): E, G, R, C and L.
+///
+/// Expressions can reference TIME, TEMPER, V(node), I(source) of a source with a
 /// branch current (V, E, H and voltage-form B), the global .PARAM names, the
 /// .FUNC functions and ExprTk's constants and functions (REFERENCE_MANUAL,
-/// Behavioural sources). Every stamp linearizes the expression at the present
-/// voltages and currents (linearize).
+/// Behavioural sources), and the time derivative ddt(<x>) of an expression.
+/// Every stamp linearizes the expression at the present voltages and currents
+/// (linearize, small_signal).
 class BehavioralSource : public Device {
 public:
-    /// The expression's value at `time` for the unknowns `x` (the node
-    /// voltages, then the branch currents from x[num_nodes]); `branches` are
-    /// the branches of the controlling sources, in their order
-    using ExpressionEvaluator = std::function<Real(Real time, const DenseVector& x, std::size_t num_nodes,
-                                                   const std::vector<BranchId>& branches)>;
+    /// Where an expression is evaluated
+    struct Point {
+        Real time;
+        Real temperature;      ///< of the circuit, in degrees Celsius
+        const DenseVector& x;  ///< the node voltages, then the branch currents from x[num_nodes]
+        std::size_t num_nodes;
+        const std::vector<BranchId>& branches;  ///< of the controlling sources, in their order
+        const std::vector<Real>& rates;         ///< the values of the ddt() (set_differentiated)
+    };
+    using ExpressionEvaluator = std::function<Real(const Point& at)>;
 
     /// @param controlling_nodes the nodes whose voltages the expression
     ///        reads; the stamps take its derivatives with respect to them
@@ -62,10 +74,8 @@ public:
                      VoltageEvaluator evaluator,
                      std::vector<NodeId> controlling_nodes = {})
         : BehavioralSource(id, name, np, nn, type, expression,
-                           ExpressionEvaluator([evaluator = std::move(evaluator)](
-                                                   Real time, const DenseVector& x, std::size_t,
-                                                   const std::vector<BranchId>&) mutable {
-                               return evaluator(time, x);
+                           ExpressionEvaluator([evaluator = std::move(evaluator)](const Point& at) mutable {
+                               return evaluator(at.time, at.x);
                            }),
                            std::move(controlling_nodes)) {}
 
@@ -93,8 +103,18 @@ public:
                   Real omega,
                   const DenseVector& dc_solution) const override;
 
+    /// The last stamp stood beside the present iterate (linearize)
+    bool limited_in_last_stamp() const override { return beside_iterate_; }
+
     bool is_linear() const override { return false; }  // Expression can be nonlinear
-    bool is_dynamic() const override { return false; }  // No internal state
+    bool is_dynamic() const override { return !differentiated_.empty(); }
+
+    Checkpoint checkpoint() override { return checkpoint_fields(histories_); }
+    void save_state() override { saved_histories_ = histories_; }
+    void restore_state() override { histories_ = saved_histories_; }
+    void reset_state() override;
+    void accept_solution(const DenseVector& node_voltages) override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Accessors
     BehavioralSourceType type() const { return type_; }
@@ -104,6 +124,24 @@ public:
     BranchId branch_id() const { return branch_id_; }
 
     void set_branch_id(BranchId id) { branch_id_ = id; }
+
+    /// What multiplies the expression: `multiplier`, and the factor
+    /// 1 + TC1 (T - TNOM) + TC2 (T - TNOM)^2 of `coefficients` or, with
+    /// `reciprocal`, one over it
+    void set_scaling(Real multiplier, const ValueScaling& coefficients, bool reciprocal);
+    void set_temperature(Real kelvin) override;
+
+    /// What the expression takes the time derivative of, <x> of each ddt(<x>)
+    /// in it, one inside another before it. The source keeps the history of
+    /// each as a capacitor that of its charge: the transient's method gives
+    /// the derivative, the step control sees the values, AC takes jw times
+    /// the change, and an operating point 0.
+    void set_differentiated(std::vector<ExpressionEvaluator> arguments);
+
+    /// The voltage-form source of an inductor: in an operating point it is
+    /// the short of 1/conductance that Inductor is there, so that inductors
+    /// and voltage sources may form a loop
+    void set_dc_conductance(Real conductance) { dc_resistance_ = 1.0 / conductance; }
 
     /// The sources named by I(name) in the expression, in its order
     const std::vector<std::string>& controlling_sources() const { return controlling_sources_; }
@@ -129,22 +167,54 @@ private:
     std::vector<std::string> controlling_sources_;  // Sources whose currents it reads
     std::vector<BranchId> controlling_branches_;    // Their branches, once resolved
 
-    // Helper: evaluate expression at current state
-    Real evaluate_expression(Real time, const DenseVector& x, std::size_t num_nodes) const;
+    Real dc_resistance_ = 0.0;
+    Real multiplier_ = 1.0;
+    ValueScaling coefficients_;
+    bool reciprocal_ = false;
+    Real factor_ = 1.0;  ///< multiplier_ and the coefficients at the present temperature
+
+    std::vector<ExpressionEvaluator> differentiated_;  ///< the arguments of the ddt()
+    std::vector<device_utils::CapacitorHistory> histories_, saved_histories_;  ///< of their values
+    /// Of the last stamp; accept_solution finds the branch currents with it
+    mutable std::size_t num_nodes_ = 0;
+
+    /// The values of the ddt() for those of their arguments: g x + i_eq over
+    /// the step of a transient, 0 in an operating point (an empty vector)
+    using Steps = std::vector<device_utils::CapacitorCompanion>;
+
+    /// One of the functions of this source: the argument of its k-th ddt(),
+    /// or after all of them its value
+    Real evaluate_part(std::size_t part, Real time, const DenseVector& x, std::size_t num_nodes,
+                       const std::vector<Real>& rates) const;
+    /// The arguments of the ddt() and then the value, each with the values of
+    /// those before it
+    std::vector<Real> evaluate_parts(Real time, const DenseVector& x, std::size_t num_nodes, const Steps& steps) const;
+    Real evaluate_expression(Real time, const DenseVector& x, std::size_t num_nodes, const Steps& steps) const;
+
+    /// Call `use` with the column and the scale of each unknown that the
+    /// expression reads: 1 V for a voltage, 1 mA for a current
+    template <typename Use>
+    void for_each_unknown(std::size_t num_nodes, Use use) const;
 
     /// The value of the expression at the present unknowns and its derivative
     /// with respect to each controlling node's voltage and each controlling
-    /// source's current (central differences), for Newton's linearization.
-    /// Every stamp takes the source from here.
+    /// source's current (util::partial_derivative), for Newton's linearization.
+    /// The stamps of an operating point and of a transient take the source
+    /// from here. Where the expression has no finite value, as V(a)/V(b) with
+    /// both at 0 in the first iteration, it is taken a little beside the
+    /// iterate, which then is no solution yet (limited_in_last_stamp).
     struct Linearization {
         Real value = 0.0;
         std::vector<std::pair<int, Real>> derivatives;  // (MNA column, d value / d unknown)
         Real norton = 0.0;  // value - sum of derivative * unknown
     };
-    Linearization linearize(Real time, const DenseVector& x, std::size_t num_nodes) const;
+    Linearization linearize(Real time, const DenseVector& x, std::size_t num_nodes, const Steps& steps) const;
+    /// The same derivatives for small signals of the angular frequency omega
+    std::vector<std::pair<int, Complex>> small_signal(const DenseVector& x, std::size_t num_nodes, Real omega) const;
+    mutable std::atomic<bool> beside_iterate_ = false;
 
     /// The DC and transient stamp, at the given TIME
-    void stamp_at(MNASystem& mna, const DenseVector& node_voltages, Real time) const;
+    void stamp_at(MNASystem& mna, const DenseVector& node_voltages, Real time, const Steps& steps) const;
 };
 
 } // namespace kirimaspice::devices

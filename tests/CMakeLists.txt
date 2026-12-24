@@ -51,6 +51,11 @@ add_test(NAME cli_element_parameters
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_behavioral_elements
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_behavioral_elements.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 # Python integration tests (REPL + PyAPI)
 add_test(NAME python_tools_pyapi
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_pyapi.py
@@ -1175,6 +1180,10 @@ gtest_discover_tests(test_small_signal_consistency PROPERTIES TIMEOUT 1200)
 add_executable(test_behavioral_source unit/test_behavioral_source.cpp)
 target_link_libraries(test_behavioral_source PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_behavioral_source PROPERTIES TIMEOUT 1200)
+
+add_executable(test_behavioral_lines unit/test_behavioral_lines.cpp)
+target_link_libraries(test_behavioral_lines PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_behavioral_lines PROPERTIES TIMEOUT 1200)
 
 # BSIM4 ngspice comparison tests
 add_executable(test_bsim4_ngspice_compare unit/test_bsim4_ngspice_compare.cpp)

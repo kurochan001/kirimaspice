@@ -30,6 +30,26 @@ static std::string source_current_variable(std::size_t k) {
     return "source_current_" + std::to_string(k);
 }
 
+// The ExprTk variable of the value of the k-th ddt()
+static std::string rate_variable(std::size_t k) {
+    return "time_derivative_" + std::to_string(k);
+}
+
+// Put the variable of its value in the place of each ddt(<x>), and add <x>,
+// treated alike, to `arguments`: one inside another comes before it
+static std::string take_time_derivatives(std::string expression, std::vector<std::string>& arguments) {
+    std::size_t at = 0;
+    while (const auto call = util::find_function_call(expression, "ddt", at)) {
+        if (call->end == std::string::npos) throw std::runtime_error("ddt( has no closing bracket");
+        arguments.push_back(take_time_derivatives(
+            expression.substr(call->open + 1, call->end - call->open - 1), arguments));
+        const std::string variable = rate_variable(arguments.size() - 1);
+        expression.replace(call->begin, call->end + 1 - call->begin, variable);
+        at = call->begin + variable.size();
+    }
+    return expression;
+}
+
 // Rewrite each V(node) of a B source expression, with V in either case, as
 // the variable of its node, each V(n1,n2) as the difference of the
 // variables of its two nodes, as SPICE reads it, and each I(name) as the
@@ -112,9 +132,11 @@ static std::string rewrite_node_voltages(const std::string& expression,
 
 struct SignalExpression::Impl {
     Real time = 0.0;
+    Real temperature = 27.0;
     util::ExpressionFunctions functions;
     exprtk::symbol_table<Real> symbol_table;
     exprtk::expression<Real> expr;
+    std::vector<exprtk::expression<Real>> differentiated;  ///< the arguments of ddt()
 };
 
 SignalExpression::SignalExpression(const std::string& expression,
@@ -124,8 +146,18 @@ SignalExpression::SignalExpression(const std::string& expression,
     const auto processed_expr = rewrite_node_voltages(expression, nodes_, sources_);
     voltages_.resize(nodes_.size());
     currents_.resize(sources_.size());
+    std::vector<std::string> arguments;
+    const bool own_ddt = std::any_of(functions.begin(), functions.end(),
+                                     [](const auto& own) { return util::equals_icase(own.first, "ddt"); });
+    const auto without_ddt = own_ddt ? processed_expr : take_time_derivatives(processed_expr, arguments);
+    rates_.resize(arguments.size());
     impl_->functions = util::ExpressionFunctions(functions, parameters, nullptr, util::SpiceFunctions::Use::ANALYSIS);
     impl_->symbol_table.add_variable("TIME", impl_->time);
+    impl_->symbol_table.add_variable("TEMPER", impl_->temperature);
+    (void)util::substitute_names(processed_expr, [&](const std::string& name) {
+        reads_temperature_ = reads_temperature_ || util::equals_icase(name, "TEMPER");
+        return std::optional<std::string>();
+    });
     impl_->symbol_table.add_constants();
     for (const auto& constant : util::kExpressionConstants) {
         impl_->symbol_table.add_constant(constant.name, constant.value);
@@ -137,14 +169,20 @@ SignalExpression::SignalExpression(const std::string& expression,
     for (std::size_t i = 0; i < sources_.size(); ++i) {
         impl_->symbol_table.add_variable(source_current_variable(i), currents_[i]);
     }
-    impl_->expr.register_symbol_table(impl_->symbol_table);
-    {
+    for (std::size_t i = 0; i < rates_.size(); ++i) {
+        impl_->symbol_table.add_variable(rate_variable(i), rates_[i]);
+    }
+    const auto compile = [&](const std::string& text, exprtk::expression<Real>& compiled) {
+        compiled.register_symbol_table(impl_->symbol_table);
         exprtk::parser<Real> parser;
-        if (!parser.compile(impl_->functions.prepare(processed_expr), impl_->expr)) {
+        if (!parser.compile(impl_->functions.prepare(text), compiled)) {
             throw std::runtime_error(fmt::format("cannot compile the expression '{}': {}", expression,
                                                  util::SpiceFunctions::as_written(parser.error())));
         }
-    }
+    };
+    compile(without_ddt, impl_->expr);
+    impl_->differentiated.resize(arguments.size());
+    for (std::size_t i = 0; i < arguments.size(); ++i) compile(arguments[i], impl_->differentiated[i]);
     // A .FUNC body is compiled when the function is called. The bodies of
     // the functions the expression calls are compiled here once
     // (ExpressionFunctions::check_calls), in every branch, and one
@@ -154,6 +192,7 @@ SignalExpression::SignalExpression(const std::string& expression,
     // (BehavioralSource::evaluate_expression).
     try {
         impl_->functions.check_calls(processed_expr);
+        for (const auto& argument : impl_->differentiated) (void)argument.value();
         (void)impl_->expr.value();
     } catch (const std::exception& e) {
         throw std::runtime_error(fmt::format("cannot evaluate the expression '{}': {}", expression, e.what()));
@@ -162,9 +201,16 @@ SignalExpression::SignalExpression(const std::string& expression,
 
 SignalExpression::~SignalExpression() = default;
 
-Real SignalExpression::evaluate(Real time) {
+Real SignalExpression::evaluate(Real time, Real temperature) {
     impl_->time = time;
+    impl_->temperature = temperature;
     return impl_->expr.value();
+}
+
+Real SignalExpression::differentiated(std::size_t k, Real time, Real temperature) {
+    impl_->time = time;
+    impl_->temperature = temperature;
+    return impl_->differentiated.at(k).value();
 }
 
 } // namespace kirimaspice::circuit

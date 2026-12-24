@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 The kirimaspice Authors
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+"""Elements given by an expression, and the language of the expressions.
+
+The operators and functions of a B expression and of the braces, and the forms
+of B, E, G, R, C and L with an expression, are compared with ngspice-47 (run
+2026-12-24): the node x of the operating point, and the real and imaginary
+parts of its AC value at 1 MHz, the slope of the expression where nothing
+stores charge. Charging a capacitor and an inductor whose values depend on the
+solution is compared with the analytic solution."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import csv
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from test_element_parameters import read_raw
+
+BINARY = None
+
+BENCH = """expressions
+.param k=3
+.func sq(x) {{x*x}}
+V1 a 0 DC 0.7 AC 1
+V2 c 0 DC 2
+R9 a d 1k
+Vs d 0 0
+Rl x 0 1k
+{line}
+.op
+.ac lin 1 1meg 1meg
+.end
+"""
+
+# The expression of "B1 x 0 V=...": its value and its derivative with respect
+# to V(a), at V(a) = 0.7 V and V(c) = 2 V
+EXPRESSIONS = {
+    "(-V(a))^2": (0.49, 1.4),
+    "-V(a)^2": (-0.49, -1.4),
+    "-V(a)**2": (-0.49, -1.4),
+    "V(a) ** 2": (0.49, 1.4),
+    "2^-V(a)": (0.6155722067, -0.426682139),
+    "2^3^V(a)": (4.28709385, 8.914761045),
+    "2**3**V(a)": (4.28709385, 8.914761045),
+    "V(a)^2^3": (0.117649, 1.00842),
+    "2^-V(a)^2": (0.7120250978, -0.690953465),
+    "1-V(a)^2*3": (-0.47, -4.2),
+    "log(V(a))": (-0.356674944, 1.428571429),
+    "ln(V(a))+log(V(a))+exp(V(a))": (1.30040282, 4.87089556),
+    "log10(V(a))": (-0.15490196, 0.620420688),
+    "u(0)": (0.5, 0.0),
+    "u(V(a))": (1.0, 0.0),
+    "u2(V(a))": (0.7, 1.0),
+    "u2(V(a)*3)": (1.0, 0.0),
+    "u2(-V(a))": (0.0, 0.0),
+    "uramp(V(a))": (0.7, 1.0),
+    "uramp(-V(a))": (0.0, 0.0),
+    "floor(-V(a))": (-1.0, 0.0),
+    "ceil(V(a))": (1.0, 0.0),
+    "nint(2.5*V(c)/2)": (2.0, 0.0),
+    "sgn(-V(a))": (-1.0, 0.0),
+    "abs(-V(a))": (0.7, 1.0),
+    # ngspice-47 has 1.379912 for this derivative
+    "asinh(V(a))+atanh(V(a))+acos(V(a))": (2.315366084, 1 / 1.49 ** 0.5 + 1 / 0.51 - 1 / 0.51 ** 0.5),
+    "cosh(V(a))+sinh(V(a))+tanh(V(a))+tan(V(a))+asin(V(a))": (4.235806362, 5.758222097),
+    "min(V(a),V(c))": (0.7, 1.0),
+    "max(V(a),V(c))": (2.0, 0.0),
+    "V(a)<>V(c)": (1.0, 0.0),
+    "V(a)!=V(c)": (1.0, 0.0),
+    "V(a)==V(c)": (0.0, 0.0),
+    "V(a)<=V(c) && 1": (1.0, 0.0),
+    "V(a) || 0": (1.0, 0.0),
+    "1 || 0 && 0": (1.0, 0.0),
+    "V(a)>0.5 && V(c)>3 || 1": (1.0, 0.0),
+    "!V(a) + 2": (2.0, 0.0),
+    "-!0": (-1.0, 0.0),
+    "!(V(a)>1)": (1.0, 0.0),
+    "V(a)<0.5?1:V(a)<0.6?2:3": (3.0, 0.0),
+    "(V(a)>0.5) + (V(c)>1)": (2.0, 0.0),
+    "ternary_fcn(V(a),1,2)": (1.0, 0.0),
+    "temper": (27.0, 0.0),
+    "V(a)*TEMPER": (18.9, 27.0),
+    "e": (math.e, 0.0),
+    "pi*V(a)": (2.199114858, math.pi),
+    "V(a)*time+1": (1.0, 0.0),
+    "pwl(V(a),0,0,0.5,1,1,5)": (2.6, 8.0),
+    "pwl(V(c),0,0,1,5)": (10.0, 0.0),
+    "pwl(-V(c),0,0,1,5,2,6)": (-10.0, 0.0),
+    "pwl(V(a),1,0,0,1)": (0.3, -1.0),
+    "pwl(V(a),0,{k},1,5m)": (0.9035, -2.995),
+    "{k}*V(a)+{k*2}": (8.1, 3.0),
+    "k*V(a)": (2.1, 3.0),
+    "sq(V(a))": (0.49, 1.4),
+    "I(Vs)*1k": (0.7, 1.0),
+    "i(R9)*1k": (0.7, 1.0),
+    "5mV+V(a)": (0.705, 1.0),
+    "V(a) tc1=0.01 temp=37": (0.77, 1.1),
+    "{V(a)} tc1=0.01 dtemp=10": (0.77, 1.1),
+    "V(a) tc1=0.01 tc2=1e-3 dtemp=10 reciproctc=1": (0.5833333333, 0.8333333333),
+    "V(a)*temper dtemp=10": (18.9, 27.0),
+}
+
+# Lines of the element: V(x), and its AC value
+LINES = {
+    "B1 0 x I=V(a)*1m m=2": (1.4, 2.0),
+    "E1 x 0 VALUE={V(a)*k}": (2.1, 3.0),
+    "E1 x 0 VALUE = { V(a)*V(c) }": (1.4, 2.0),
+    "E1 x 0 value {V(a)*2}": (1.4, 2.0),
+    "E1 x 0 vol='V(a)*2+1'": (2.4, 2.0),
+    "E1 x 0 value={V(a)*2} tc1=0.01 dtemp=10": (1.54, 2.2),
+    "E1 x 0 TABLE {V(a)} = (0,0) (0.5,1) (1,5)": (2.6, 8.0),
+    "E1 x 0 TABLE={V(a)} (0,0) (0.5,1) (1,5)": (2.6, 8.0),
+    "E1 x 0 TABLE {V(c)} = (0,0) (0.5,1) (1,5)": (5.0, 0.0),
+    "E1 x 0 TABLE {-V(c)} = (0,2) (0.5,1) (1,5)": (2.0, 0.0),
+    "E1 x 0 TABLE {V(a)} = (0,0) (0.5,{k}) (1,5)": (3.8, 4.0),
+    "E1 x 0 TABLE {V(a)} = (0mV,0V),(500mV,1V),(1,5)": (2.6, 8.0),
+    "E1 x 0 a 0 TABLE = (0,0,0.5,1,1,5)": (2.6, 8.0),
+    "E1 (x,0) (a,0) 2": (1.4, 2.0),
+    "E1 x 0 (a,0) 2": (1.4, 2.0),
+    "G1 0 x VALUE={V(a)*1m} m=2": (1.4, 2.0),
+    "G1 0 x cur='V(a)*1m' tc1=0.01 dtemp=10": (0.77, 1.1),
+    "G1 0 x TABLE {V(a)} = (0,0) (0.5,1m) (1,5m) m=2": (5.2, 16.0),
+    "R1 a x R='1k*(1+V(c))'": (0.175, 0.25),
+    "R1 a x R='1k*V(c)' m=2": (0.35, 0.5),
+    "R1 a x R='1k*V(c)' tc1=0.01 dtemp=10": (0.7 / 3.2, 1 / 3.2),
+    "R1 a x '1k*V(c)'": (0.7 / 3, 1 / 3),
+    "R1 a x R=V(c)*1k": (0.7 / 3, 1 / 3),
+    "R1 a x R = '1k*(V(c)>1 ? 2 : 3)'": (0.7 / 3, 1 / 3),
+    "R1 a x '1k*(1+0.01*(temper-27))'": (0.35, 0.5),
+    "C1 x 0 C='1n*(1+V(c))'\nR2 a x 1k": (0.35, 5.566290183e-3 - 5.24610459e-2j),
+    "C1 x 0 C={1n*V(c)} m=2\nR2 a x 1k": (0.35, 1 / (2 + 2j * math.pi * 4)),
+    "C1 x 0 Q='1n*V(x)'\nR2 a x 1k": (0.35, 4.599983418e-2 - 1.44512741e-1j),
+    "C1 x 0 Q='1n*V(c)*V(x)' m=2\nR2 a x 1k": (0.35, 3.146362416e-3 - 3.95383562e-2j),
+    "L1 a x L='1u*(1+I(Vs))'": (0.7, 9.999604679e-1 - 6.28733498e-3j),
+    "L1 a x L={1u*V(c)}": (0.7, 9.998421113e-1 - 1.25643865e-2j),
+    "L1 a x L={1u*V(c)} m=2": (0.7, 9.999605231e-1 - 6.28293727e-3j),
+    # The AC value of ngspice-47 has nothing of a ddt()
+    "B1 0 x I=V(a)*1m + 1n*ddt(V(a))": (0.7, 1 + 2j * math.pi),
+    "B1 x 0 V=ddt(V(a)^2)*1e-7 + V(c)": (2.0, 1.4 * 0.2j * math.pi),
+    "B1 x 0 V=V(a)*ddt(ddt(V(a)))*1e-14": (0.0, -0.7 * (2 * math.pi * 1e6) ** 2 * 1e-14),
+    "B1 x 0 V=1e-3*ddt(1e-3*I(Vs) + 0*ddt(V(a)))*1e3": (0.0, 2j * math.pi),
+}
+
+# An expression in braces, with a = 0.7 and c = 2
+VALUES = {
+    "-a**2": -0.49, "2^3^a": 4.28709385, "a**2*c": 0.98, "ln(a)": -0.356674944, "log(a)": -0.356674944,
+    "int(-c*0.9)": -1.0, "nint(a*5)": 4.0, "nint(2.5)": 2.0, "nint(3.5)": 4.0, "arctan(c)": 1.107148718,
+    "a<=c && 1": 1.0, "a || 0": 1.0, "!a": 0.0, "! a + 2": 2.0, "-a+!0": 0.3, "1 || 0 && 0": 1.0, "sqr(a)": 0.49,
+    "pwr(-a,3)": 0.343, "ternary_fcn(a,1,2)": 1.0, "a<0.5?1:a<0.6?2:3": 3.0, "5 % 3": 2.0,
+}
+
+ERRORS = {
+    "B1 x 0 V=pwl(V(a),0,1)": "pairs of numbers",
+    "B1 x 0 V=pwl(V(a),0,0,0,1)": "must all increase or all decrease",
+    "B1 x 0 V=wrong(V(a))": "'wrong'",
+    "B1 x 0 V=u(V(a),1)": "'u'",
+    "B1 x 0": "V=<expression>",
+    "V9 x 0 DC {(0-k)^0.5}": "has no value",
+    "E1 x 0 LAPLACE {V(a)} = {1/(1+s)}": "LAPLACE is not supported",
+    "E1 x 0 TABLE {V(a)} = (0,0) (1)": "TABLE {<expression>}",
+    "G1 x 0 VALUE": "VALUE={<expression>}",
+}
+
+
+
+def run_deck(text):
+    """The finished process, its raw file's plots and the rows of its AC file"""
+    with tempfile.TemporaryDirectory() as directory:
+        deck = Path(directory) / "circuit.cir"
+        deck.write_text(text, encoding="utf-8")
+        result = subprocess.run([str(BINARY), str(deck), "--raw-out", str(deck.with_name("out.raw"))],
+                                cwd=directory, capture_output=True, text=True, timeout=120)
+        raw, ac = deck.with_name("out.raw"), deck.with_name("circuit_ac.csv")
+        plots = read_raw(raw) if result.returncode == 0 and raw.exists() else {}
+        rows = []
+        if ac.exists():
+            with ac.open(encoding="utf-8", newline="") as file:
+                rows = list(csv.DictReader(line for line in file if not line.startswith("#")))
+        return result, plots, rows
+
+
+def in_parallel(function, items):
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        return dict(zip(items, pool.map(function, items)))
+
+
+class BehavioralElements(unittest.TestCase):
+    def check_lines(self, lines, tolerance):
+        found = in_parallel(lambda line: run_deck(BENCH.format(line=line)), lines)
+        for line, (result, plots, rows) in found.items():
+            with self.subTest(line=line):
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("warning", result.stderr)
+                value, slope = lines[line]
+                self.assertLessEqual(abs(plots["DC Operating Point"]["v(x)"][0] - value), 2e-6 * max(1, abs(value)))
+                ac = complex(float(rows[0]["v(x)_real"]), float(rows[0]["v(x)_imag"]))
+                self.assertLessEqual(abs(ac - slope), tolerance * max(1, abs(slope)))
+
+    def test_expressions_of_a_source(self):
+        self.check_lines({f"B1 x 0 V={text}": values for text, values in EXPRESSIONS.items()}, 1e-6)
+
+    def test_forms_of_the_lines(self):
+        self.check_lines(LINES, 2e-6)
+
+    def test_forms_in_a_subcircuit(self):
+        # The same lines with every node a port, in an instance that gives k
+        lines = {}
+        for line, values in LINES.items():
+            if "Vs" in line:
+                continue  # I() reads an element of the same subcircuit
+            body = line.replace("1k", "{1k*one}") if "'" not in line and "{" not in line else line
+            lines[f".subckt sub a x c params: k=1 one=1\n{body}\n.ends\nX1 a x c sub k=3"] = values
+        self.check_lines(lines, 2e-6)
+
+    def test_expressions_in_braces(self):
+        deck = ".param a=0.7 c=2\n" + "\n".join(
+            f"V{k} n{k} 0 {{{text}}}\nR{k} n{k} 0 1k" for k, text in enumerate(VALUES)) + "\n.op\n.end\n"
+        result, plots, _ = run_deck("braces\n" + deck)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for k, (text, value) in enumerate(VALUES.items()):
+            with self.subTest(expression=text):
+                self.assertAlmostEqual(plots["DC Operating Point"][f"v(n{k})"][0], value, delta=1e-8)
+
+    def test_functions_and_parameters_of_the_netlist_come_first(self):
+        # A .FUNC of the name of one of these functions, and parameters u, ln
+        result, plots, _ = run_deck("""names
+.func u(x) {x+10}
+.param ln=4 pwl={u(1)}
+V1 a 0 0.5
+B1 x 0 V={u(V(a)) + ln + pwl + ln(1)}
+.op
+.end
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(plots["DC Operating Point"]["v(x)"][0], 25.5, delta=1e-6)
+
+    def test_errors(self):
+        for line, (result, _, _) in in_parallel(lambda line: run_deck(BENCH.format(line=line)), ERRORS).items():
+            with self.subTest(line=line):
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(ERRORS[line], result.stderr)
+                self.assertNotIn("spice__", result.stderr)
+
+    def waveform(self, circuit, name, start=0.0):
+        result, plots, _ = run_deck("charging\n" + circuit + "\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plot = plots["Transient Analysis"]
+        points = [(t, v) for t, v in zip(plot["time"], plot[name]) if t >= start]
+        self.assertGreater(len(points), 50)
+        return points
+
+    def test_charging_a_capacitor_that_depends_on_its_voltage(self):
+        # 1 mA into Q = C0 (v + v^2/2): v = sqrt(1 + 2 I t / C0) - 1. The
+        # capacitance of the first form is that charge's derivative
+        for value in ("C='1n*(1+V(a))'", "Q='1n*(V(a)+V(a)^2/2)'", "'1n*(1+V(a))'"):
+            for options in ("", ".options method=gear", ".options method=tr_bdf2", ".options adaptive_step=1"):
+                for start in ("PWL(0 0 1n 1m)", ".ic"):
+                    with self.subTest(value=value, options=options, start=start):
+                        first = 0.5 if start == ".ic" else 0.0
+                        source = "DC 1m" if start == ".ic" else start
+                        circuit = f"I1 0 a {source}\nC1 a 0 {value}\nR1 a 0 1g\n{options}\n.tran 10n 2u"
+                        circuit += f" uic\n.ic v(a)={first}" if start == ".ic" else ""
+                        charge = first + first ** 2 / 2 - (0.0 if start == ".ic" else 0.5e-3)
+                        for t, v in self.waveform(circuit, "v(a)", 2e-9):
+                            exact = math.sqrt(1 + 2 * (charge + 1e-3 * t / 1e-9)) - 1
+                            self.assertLessEqual(abs(v - exact), 2e-3, t)
+
+    def test_an_inductor_that_depends_on_its_current(self):
+        # 1 V across L = L0 (1 + i/I0): i + i^2/(2 I0) = V t / L0
+        circuit = "V1 in 0 PWL(0 0 1n 1)\nR1 in a 1m\nL1 a 0 L='1m*(1+I(L1)/1m)'\n.tran 10n 5u"
+        for t, i in self.waveform(circuit, "i(v1)", 2e-9):
+            exact = 1e-3 * (math.sqrt(1 + 2 * (t - 0.5e-9) / 1e-6) - 1)
+            self.assertLessEqual(abs(-i - exact), 2e-6, t)
+
+    def test_time_derivatives(self):
+        # One, one of a square and one of another, of a sine of 1 MHz. The
+        # trapezoidal rule rings in the last, as a current that jumps there
+        w = 0.2 * math.pi
+        for options, names in ("", "bd"), (".options method=gear", "bdc"):
+            circuit = f"""V1 a 0 SIN(0 1 1meg)
+B1 b 0 V=ddt(V(a))*1e-7
+B2 c 0 V=ddt(1e-7*ddt(V(a)))*1e-7
+B3 d 0 V=ddt(V(a)^2)*1e-7
+{options}
+.tran 1n 2u"""
+            exact = {"b": lambda x: w * math.cos(x), "d": lambda x: w * math.sin(2 * x),
+                     "c": lambda x: -w ** 2 * math.sin(x)}
+            for name in names:
+                for t, v in self.waveform(circuit, f"v({name})", 0.2e-6):
+                    self.assertLessEqual(abs(v - exact[name](2 * math.pi * 1e6 * t)), 5e-3, (options, name, t))
+
+    def test_constant_values_as_the_elements(self):
+        # With TIME in the expression the value is still a constant
+        plain = "V1 in 0 PULSE(0 1 1n 1n 1n 1u 2u)\nR1 in a 1k\nL1 a b 100u\nC1 b 0 100p\nR2 b 0 5k\n.tran 2n 3u"
+        given = plain.replace("in a 1k", "in a R={1k+0*time}").replace("a b 100u", "a b L={100u+0*time}")
+        given = given.replace("b 0 100p", "b 0 C={100p+0*time}")
+        for (t, v), (s, w) in zip(self.waveform(plain, "v(b)"), self.waveform(given, "v(b)"), strict=True):
+            self.assertEqual(t, s)
+            self.assertLessEqual(abs(v - w), 2e-5, t)
+
+    def test_temperature_of_a_sweep(self):
+        result, plots, _ = run_deck("""sweep
+V1 a 0 1
+R1 a x R='1k*(1+0.01*(temper-25))'
+R2 x 0 1k
+B1 y 0 V=temper
+.dc temp 0 50 25
+.end
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plot = next(plot for name, plot in plots.items() if name.startswith("DC"))
+        for values, expected in ((plot["v(y)"], (0, 25, 50)), (plot["v(x)"], (1 / 1.75, 0.5, 1 / 2.25))):
+            for value, exact in zip(values, expected, strict=True):
+                self.assertAlmostEqual(value, exact, delta=1e-6)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", required=True, type=Path)
+    options, rest = parser.parse_known_args()
+    BINARY = options.binary.resolve()
+    unittest.main(argv=[sys.argv[0], *rest])

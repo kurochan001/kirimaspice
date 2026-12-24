@@ -133,9 +133,9 @@ public:
     /// the current of an inductor) when it has one
     virtual void apply_initial_condition() {}
     /// Record an accepted transient time point. node_voltages has ground at
-    /// element 0 and node k at element k (core::accepted_node_voltage), as
-    /// TransientSolver::accept_devices builds it; the stamps' vectors instead
-    /// hold node k at element k - 1.
+    /// element 0 and node k at element k (core::accepted_node_voltage), then
+    /// the branch currents, as TransientSolver::accepted_vector builds it; the
+    /// stamps' vectors instead hold node k at element k - 1.
     virtual void accept_solution(const DenseVector& /*node_voltages*/) {}
 
     /// Record the operating point that starts a transient (not with UIC),
@@ -201,10 +201,12 @@ public:
         own_temperature_ = kelvin;
         temperature_difference_ = difference;
     }
-    /// The device's temperature in a circuit at `circuit_temperature` (kelvin)
-    Real temperature_in(Real circuit_temperature) const {
-        return own_temperature_.value_or(circuit_temperature + temperature_difference_);
+    /// Set the temperature of the circuit (kelvin), and so the device's own
+    void set_circuit_temperature(Real kelvin) {
+        circuit_temperature_ = kelvin;
+        set_temperature(own_temperature_.value_or(kelvin + temperature_difference_));
     }
+    Real circuit_temperature() const { return circuit_temperature_; }
 
     /// M: the number of equal devices in parallel that this one stands for,
     /// also a fraction. R, C, L, I and the diode multiply by it themselves;
@@ -285,6 +287,7 @@ protected:
     std::uint32_t extra_node_base_ = 0;
 
 private:
+    Real circuit_temperature_ = 300.15;
     std::optional<Real> own_temperature_;
     Real temperature_difference_ = 0.0;
     Real copies_ = 1.0;

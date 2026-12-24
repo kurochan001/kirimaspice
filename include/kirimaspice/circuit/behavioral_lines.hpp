@@ -1,0 +1,45 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// include/kirimaspice/circuit/behavioral_lines.hpp
+#pragma once
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace kirimaspice::circuit {
+
+/// The netlist with each element that is given by an expression of the
+/// solution in one form, in which the parser reads it:
+///
+///     <name> <n+> <n-> [<parameter>=<value> ...] <V|I|R|C|Q|L>={<expression>}
+///
+/// These are the lines of B; those of E and G with VALUE=, VOL=, CUR= or
+/// TABLE (ngspice manual, sections 5.2 and 5.3); and those of R, C and L
+/// whose value calls V( or I( or reads TIME or TEMPER (sections 3.3.4, 3.3.9
+/// and 3.3.13). The nodes of E and G may be written (<a>,<b>), also in the
+/// linear form, which then loses the brackets. The braces inside an
+/// expression become parentheses, so that V={k}*V(a)+1 is one expression.
+/// Every other line, and a line that is not complete, stays as it is, so that
+/// the lines keep their numbers.
+std::string behavioral_lines(const std::string& netlist);
+
+/// One line of it, an element's
+std::string behavioral_line(const std::string& line);
+
+/// The expression of such a line: the letter before its '=', and the text
+/// inside the braces
+struct BehavioralForm {
+    char kind = 'V';
+    std::string expression;
+};
+
+/// The last of the tokens of an element line whose type is `letter`, read as
+/// such an expression; nothing if the line is not in this form
+std::optional<BehavioralForm> behavioral_form(const std::vector<std::string>& tokens, char letter);
+
+/// Put another expression into the last token of a line in this form
+void set_behavioral_expression(std::vector<std::string>& tokens, const std::string& expression);
+
+} // namespace kirimaspice::circuit

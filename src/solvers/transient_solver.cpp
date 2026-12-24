@@ -711,6 +711,12 @@ std::optional<Real> TransientSolver::retry_at_switching(Real dt, Real first_dt) 
     return dt;
 }
 
+DenseVector TransientSolver::accepted_vector(const DenseVector& solution) {
+    DenseVector accepted(solution.size() + 1, 0.0);
+    std::copy(solution.begin(), solution.end(), accepted.begin() + 1);
+    return accepted;
+}
+
 void TransientSolver::accept_devices(const DenseVector& node_voltages) {
     for (const auto& device : circuit_.get_devices()) {
         if (device->type() != DeviceType::MUTUAL_INDUCTANCE) {
@@ -725,16 +731,8 @@ void TransientSolver::accept_devices(const DenseVector& node_voltages) {
 }
 
 void TransientSolver::accept_timestep_solution(const DenseVector& solution, bool intermediate) {
-    // Convert solution to node voltages (including GND=0)
-    DenseVector node_voltages(mna_.num_nodes + 1);
-    node_voltages[0] = 0.0;  // GND
-
-    for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
-        node_voltages[i + 1] = solution[i];
-    }
-
     // Update each device's state
-    accept_devices(node_voltages);
+    accept_devices(accepted_vector(solution));
     if (intermediate) return;
 
     // Save solution history for predictor-corrector error estimation
@@ -797,8 +795,7 @@ DenseVector TransientSolver::extrapolate(const std::vector<DenseVector>& points,
 }
 
 DenseVector TransientSolver::device_charges(const DenseVector& solution) const {
-    DenseVector node_voltages(mna_.num_nodes + 1, 0.0);  // ground first
-    std::copy_n(solution.begin(), mna_.num_nodes, node_voltages.begin() + 1);
+    const DenseVector node_voltages = accepted_vector(solution);
     DenseVector charges;
     for (const auto& device : circuit_.get_devices()) device->append_charges(node_voltages, charges);
     return charges;
@@ -1171,15 +1168,13 @@ ConvergenceStatus TransientSolver::solve_initial_point(DenseVector& solution, Re
             return status;
         }
         KclResidual kirchhoff(point, mna_.num_nodes, mna_.num_branches);
-        DenseVector node_voltages(mna_.num_nodes + 1);
-        std::copy_n(point.begin(), mna_.num_nodes, node_voltages.begin() + 1);
         for (const auto& device : circuit_.get_devices()) {
             kirchhoff.add_device(*device, [&](MNASystem& mna) {
                 device->stamp_transient(mna, point, instant, IntegrationMethod::BACKWARD_EULER);
             });
         }
         currents = kirchhoff.largest_terms();
-        accept_devices(node_voltages);
+        accept_devices(accepted_vector(point));
         settled = ++step > 1;
         for (std::size_t i = 0; settled && i < mna_.num_nodes; ++i) {
             settled = !falls(currents_before[i], currents[i], tolerance.abstol) &&
@@ -1297,13 +1292,7 @@ bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
 
     result.stats.total_iterations += dc_stats.total_iterations;
 
-    // Extract node voltages from DC solution
-    // Map MNA indices to node IDs: MNA index i → Node ID (i+1), GND → 0
-    DenseVector node_voltages(mna_.num_nodes + 1);
-    node_voltages[0] = 0.0;  // GND is always 0V
-    for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
-        node_voltages[i + 1] = solution[i];  // MNA index → Node ID
-    }
+    const DenseVector node_voltages = accepted_vector(solution);
 
     // Initialize device states with DC solution (Device::accept_operating_point)
     for (const auto& device : circuit_.get_devices()) {
