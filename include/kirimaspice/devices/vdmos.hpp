@@ -113,6 +113,7 @@ public:
     ~VDMOS() override = default;
 
     [[nodiscard]] const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
     [[nodiscard]] bool is_linear() const override { return false; }
     [[nodiscard]] bool is_dynamic() const override { return (cgs_ > 0.0 || cgdmax_ > 0.0 || cds_ > 0.0); }
 

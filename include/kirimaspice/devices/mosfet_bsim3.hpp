@@ -43,6 +43,7 @@ public:
                  const BSIM3Params& params);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return true; }
 

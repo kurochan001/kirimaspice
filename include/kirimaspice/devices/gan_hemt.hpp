@@ -93,6 +93,7 @@ public:
     }
 
     [[nodiscard]] const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
     [[nodiscard]] bool is_linear() const override { return false; }
     [[nodiscard]] bool is_dynamic() const override { return true; }  // Has capacitors
 

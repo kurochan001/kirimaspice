@@ -21,6 +21,12 @@
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/current_source.hpp"
+#include "kirimaspice/devices/gan_hemt.hpp"
+#include "kirimaspice/devices/igbt.hpp"
+#include "kirimaspice/devices/mosfet_sic.hpp"
+#include "kirimaspice/devices/scr.hpp"
+#include "kirimaspice/devices/triac.hpp"
+#include "kirimaspice/devices/vdmos.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "../../src/solvers/kcl_residual.hpp"
 #include "kirimaspice/devices/inductor.hpp"
@@ -195,6 +201,57 @@ TEST(KirchhoffCurrentLaw, SemiconductorTerminalCurrentsHaveMatrixRows) {
             }
         }
     }
+}
+
+// KCL reads only the rows that a device names. Every row a stamp writes on the
+// right-hand side must therefore be one of them.
+TEST(KirchhoffCurrentLaw, DevicesNameEveryRowTheyWrite) {
+    auto parsed = parser::NetlistParser().parse_string(
+        "named rows\nR0 9 0 1k\n"
+        "M1 1 2 3 4 b3n w=2u l=0.2u\nM2 1 2 3 4 b3p w=2u l=0.2u\n"
+        "M3 1 2 3 4 b4n w=2u l=0.2u\nM4 1 2 3 4 b4p w=2u l=0.2u\nM5 1 2 3 4 b4r w=2u l=0.2u\n"
+        ".model b3n NMOS(level=8 cgso=2e-10 cgdo=2e-10)\n.model b3p PMOS(level=8 cgso=2e-10 cgdo=2e-10)\n"
+        ".model b4n NMOS(level=14 cgso=2e-10 cgdo=2e-10)\n.model b4p PMOS(level=14 cgso=2e-10 cgdo=2e-10)\n"
+        ".model b4r NMOS(level=14 rgatemod=1 rshg=10 igcmod=1 igbmod=1)\n.end\n");
+    ASSERT_EQ(parsed.circuit->num_nodes(), 7u);  // ground, the five nodes above and the gate electrode of M5
+    std::vector<const devices::Device*> tested;
+    for (const auto& device : parsed.circuit->get_devices()) tested.push_back(device.get());
+    const devices::VDMOS_N vdmos(99, "VDMOS", 1, 2, 3);
+    const devices::GaN_HEMT_N gan(100, "GAN", 1, 2, 3);
+    const devices::MOSFET_SiC_N sic(101, "SIC", 1, 2, 3);
+    const devices::IGBT_N igbt(102, "IGBT", 1, 2, 3);
+    const devices::SCR_N scr(103, "SCR", 1, 2, 3, 10.0);  // breaks over at 10 V, and so conducts below
+    const devices::TRIAC triac(104, "TRIAC", 1, 2, 3);
+    tested.insert(tested.end(), {&vdmos, &gan, &sic, &igbt, &scr, &triac});
+
+    std::size_t named = 0;
+    for (const auto* device : tested) {
+        SCOPED_TRACE(device->name());
+        const auto nodes = device->rhs_only_nodes();
+        if (nodes.empty()) continue;
+        ++named;
+        bool dc_written = false, transient_written = false;
+        for (const DenseVector& bias : {DenseVector{1.2, 0.9, 0.1, -0.1, 1.0, 0.8}, {12.0, 0.9, 0.1, -0.1, 1.0, 0.8},
+                                        {12.0, 9.0, 0.1, -0.1, 1.0, 0.8}, {-1.2, -0.9, -0.1, 0.1, 1.0, 0.8},
+                                        {-12.0, 9.0, -0.1, 0.1, 1.0, 0.8}}) {
+            MNASystem dc, transient;
+            dc.resize(bias.size(), 0);
+            transient.resize(bias.size(), 0);
+            device->stamp_gmin(dc, bias);
+            device->stamp_dc_nonlinear(dc, bias);
+            device->stamp_transient(transient, bias, 1e-9, IntegrationMethod::BACKWARD_EULER);
+            for (const auto& [stamp, written] : {std::pair{&dc, &dc_written}, {&transient, &transient_written}}) {
+                for (std::size_t row = 0; row < bias.size(); ++row) {
+                    if (stamp->b[row] == 0.0) continue;
+                    *written = true;
+                    EXPECT_NE(std::ranges::find(nodes, row + 1), nodes.end()) << "row " << row;
+                }
+            }
+        }
+        EXPECT_TRUE(dc_written);
+        EXPECT_TRUE(transient_written);
+    }
+    EXPECT_EQ(named, 11u);
 }
 
 // A branch residual and current sources on either side of an empty block

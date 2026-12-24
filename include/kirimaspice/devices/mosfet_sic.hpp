@@ -125,6 +125,7 @@ public:
 
     // Device interface
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0 || cjo_ > 0.0); }
 

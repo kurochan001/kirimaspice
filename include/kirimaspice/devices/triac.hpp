@@ -74,6 +74,7 @@ public:
     ~TRIAC() override = default;
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
 
     // DC analysis: Nonlinear device requires Newton-Raphson
     void stamp_dc_linear(MNASystem& mna,

@@ -92,6 +92,7 @@ public:
     ~MOSFET_BSIM4() override;
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
     std::uint32_t extra_node_count() const override { return kExtraInternalNodes; }
 
     // DC analysis: Nonlinear device requires Newton-Raphson
