@@ -264,6 +264,12 @@
   `NRD` and `NRS` too, `.PZ` accepts the device, and `.SENS` has rows for `U0`,
   `TOX` and `VSAT`. A card with another `VERSION` gives a warning.
   [BSIM3](docs/REFERENCE_MANUAL.md#bsim3-level8-or-49)
+- Transients of circuits with BSIM transistors run faster again: a ring
+  oscillator of 21 BSIM4 inverters takes less than a quarter of the time, one
+  of BSIM3 inverters about half. The results are the same.
+  [Measurements](KNOWN_ISSUES.md#analyses)
+- The debug log no longer lists the intermediate values of BSIM4 at each
+  evaluation.
 
 ## v0.0.1 — 2026-12-20
 

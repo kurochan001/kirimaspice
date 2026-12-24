@@ -98,12 +98,13 @@ Small items with a direct effect on netlists written for ngspice.
 
 ## 2. Analyses
 
-- [ ] **The transient's speed** (M). On the 200-section ladder, column
-  assembly, symbolic reuse and faster per-device KCL checks more than
-  halved the wall time. KCL now visits only the stamped matrix rows for
-  resistors, capacitors and inductors. Scanning the full RHS for other
-  device models remains a scaling cost. The
-  [measurements and reproducer](KNOWN_ISSUES.md#analyses) include ngspice-47.
+- [ ] **The transient's speed** (M). A ring of BSIM4 inverters takes less
+  than a quarter of the time it took, one of BSIM3 inverters half, but
+  ngspice-47 is still about three times as fast. What takes the time, with the
+  measurements and how to repeat them, is in
+  [KNOWN_ISSUES](KNOWN_ISSUES.md#analyses). Next: the values that BSIM4
+  derives from its card and the temperature, which it computes again in every
+  evaluation, and the number of Newton iterations.
 - [x] **Adaptive integration startup and physical LTE**. The library builds
   history before using the named higher-order method. BDF2 and BDF3 keep
   a circuit at rest, and capacitor charge and inductor flux predictions

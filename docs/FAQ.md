@@ -721,9 +721,9 @@ speed-up has not been measured.
 ### How fast is it?
 
 No general benchmark has been run. [KNOWN_ISSUES](../KNOWN_ISSUES.md#analyses)
-records one measured case, the transient of a 200-section RC ladder, which
-kirimaspice runs more slowly than ngspice-47, with the commands to
-reproduce it.
+records the transients of ring oscillators of BSIM3 and BSIM4 inverters and
+of a 200-section RC ladder, with the commands to reproduce them. ngspice-47
+runs them about two to three times as fast.
 
 For a feeling of the size that is practical, these are RC ladders of
 100 Ω and 10 pF sections with v0.0.1:

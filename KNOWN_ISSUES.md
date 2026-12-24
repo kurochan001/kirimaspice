@@ -262,39 +262,38 @@ says otherwise.
   1.7 V with `METHOD=TRAP` (432 points). Name `METHOD=TRAP` for oscillators
   and lower `LTE_RELTOL`: with 1e-5 the error is 0.07 V in 1978 points
   (measured 2026-12-24).
-- **A transient takes longer than in ngspice-47.** A ladder of 200
-  sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001
-  points, took 2.1 s; ngspice-47 with `tmax` 1 ns, 10 024 points, took
-  0.36 to 0.40 s (macOS arm64, 2026-11-21).
-  A [reproducible ladder](tests/benchmarks/rc_ladder.py) has 202 unknowns
-  (201 node voltages and one source current). A profile at `9158d05`
-  identified per-device KCL checks, COO-to-CSC conversion and KLU's
-  symbolic analysis. The solver now groups stamps by column, reuses the
-  symbolic analysis for matching patterns and checks blocks of zero
-  RHS entries together. In ten steps the structural analyses fell from
-  ten to one, with twenty numerical factorizations in both builds.
+- **A transient takes longer than in ngspice-47**, 1.8 to 3.3 times as long
+  in the circuits measured here:
 
-  | Binary raw output | Before (`9158d05`) | After these changes | ngspice-47 |
+  | Transient | `666a1db` | 2026-12-24 | ngspice-47 |
   | --- | ---: | ---: | ---: |
-  | Far-end voltage | 2.34 s | 0.98 s | 0.30 s |
-  | All 203 vectors | 2.54 s | 1.09 s | 0.35 s |
+  | [Ring oscillator](tests/benchmarks/ring_oscillator.py) of 21 BSIM3 inverters, 5 ns in steps of 1 ps | 1.01 s | 0.52 s | 0.17 s |
+  | The same with BSIM4 | 3.28 s | 0.74 s | 0.22 s |
+  | [RC ladder](tests/benchmarks/rc_ladder.py) of 200 sections, 10 µs in steps of 1 ns, far-end voltage saved | 0.38 s | 0.30 s | 0.17 s |
+  | The same, all 203 vectors saved | 0.43 s | 0.35 s | 0.19 s |
 
-  Times are medians of six runs per configuration after warm-up on macOS
-  arm64 (Release, 2026-12-03), rotating the order of the three executables.
-  All 10 001 points and saved values matched the previous build bit for
-  bit. ngspice-47 wrote 10 015 points. Interpolating its far-end voltage
-  onto the 10 000 kirimaspice points in their common time interval gave a
-  maximum difference of 6.26 nV (rounded up).
-  On 2026-12-04 the DC and transient KCL checks began using the stamped
-  matrix rows for resistors, capacitors and inductors. Other device models
-  still scan the full RHS. Against `6d76f78` on the same 200-section ladder,
-  the median of six alternating runs after warm-up fell from 1.35 to 0.99 s for
-  the far-end voltage and from 1.64 to 1.16 s for all 203 vectors (macOS arm64,
-  Release). All times and saved values matched bit for bit.
-  To reproduce, run `python3 tests/benchmarks/rc_ladder.py > ladder.cir`
-  (add `--all-nodes` to the generator for all signals), then time
-  `build/kirimaspice ladder.cir --log-level error --raw-binary-out k.raw`
-  and `ngspice -n -b -r ng.raw ladder.cir`.
+  Each value is the processor time of the fastest of nine runs, the three
+  programs in turn, on a machine that other work also used (macOS arm64,
+  Release, binary raw output). The points and voltages of kirimaspice are
+  those of `666a1db` to rounding. ngspice-47 takes about as many points:
+  5 018 against 5 001 on the rings and 10 015 against 10 001 on the ladder.
+  On the BSIM4 ring it needs 10 065 Newton iterations, kirimaspice 13 375.
+  - A BSIM device is evaluated once for the voltages of an iteration, and
+    the check of Kirchhoff's current law takes the same results. The matrix
+    keeps the places of its entries while the pattern stays the same.
+  - The largest parts of the time that remain on the BSIM3 ring are the
+    equations of the transistors (about half) and KLU's numerical
+    factorization, which chooses its pivots anew every time (about a sixth).
+  - The check of the current law reads only the rows that a device writes.
+    `B` sources, coupled inductors, transmission lines and the `A` bridges
+    do not name them, so it reads every row for each of these.
+
+  To reproduce, run
+  `python3 tests/benchmarks/ring_oscillator.py --bsim 3 --stop 5n > ring.cir`
+  or `python3 tests/benchmarks/rc_ladder.py > ladder.cir` (`--all-nodes`
+  saves all signals), then time
+  `build/kirimaspice ring.cir --log-level error --raw-binary-out k.raw`
+  and `ngspice -n -b -r ng.raw ring.cir`.
 - **Level-1 MOSFET drain current includes the bulk diode.** The drain supply measures channel current plus bulk–drain junction current, including the `GMIN` shunt. At a 3 V reverse bias the default 1 pS shunt alone contributes 3 pA. The channel-only DC and AC fixtures set `GMIN=0`; the junction regressions exercise the default and explicit settings.
   On 2026-12-20 the development build was compared with ngspice 47 on 576 NMOS/PMOS circuits. The maximum relative differences were 12 ppm for DC currents above 1 pA in magnitude and 10.4 ppm for AC conductances above 1 pS. The maximum voltage difference was 0.04424 mV across 288 samples in 48 loaded transient circuits. [CLI regression tests](tests/scripts/test_cli_analyses.py)
 
