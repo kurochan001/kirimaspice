@@ -151,16 +151,16 @@ TEST(ParserUnknownInput, UnusedElementLineNamesOfLevel1AndMesfetAreNamed) {
 }
 
 TEST(ParserUnknownInput, Bsim4JunctionNamesAreNotNamedAsUnused) {
-    // CJS, MJS, PBS and their sidewall and drain names are read from the
-    // card (bsim4_params_from_model's junction table); JSS is not
+    // JSS, CJS, MJS, PBS and their sidewall and drain names are read from
+    // the card (bsim4_params_from_model's junction table); CJX is no name of BSIM4
     const std::string warnings = parse_warnings(
         "t\nVD d 0 1\nM1 d d 0 0 NB\n.model NB NMOS LEVEL=14 CJS=1e-3 MJS=0.5 PBS=1 CJD=2e-3 "
-        "CJSWS=1e-10 MJSWGS=0.3 JSS=1e-4\n.end\n");
-    for (const char* name : {"cjs", "mjs", "pbs", "cjd", "cjsws", "mjswgs"}) {
+        "CJSWS=1e-10 MJSWGS=0.3 JSS=1e-4 CJX=1e-9\n.end\n");
+    for (const char* name : {"jss", "cjs", "mjs", "pbs", "cjd", "cjsws", "mjswgs"}) {
         EXPECT_EQ(count(warnings, std::string("BSIM4 model NB: ") + name + " is not used"), 0u)
             << name << "\n" << warnings;
     }
-    EXPECT_EQ(count(warnings, "BSIM4 model NB: jss is not used"), 1u) << warnings;
+    EXPECT_EQ(count(warnings, "BSIM4 model NB: cjx is not used"), 1u) << warnings;
 }
 
 // A .MODEL that gives a name a model already has in its scope (the top level,
