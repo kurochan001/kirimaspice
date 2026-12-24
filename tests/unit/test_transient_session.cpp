@@ -138,6 +138,16 @@ TEST(TransientSession, RetakesTheArrivalsOfReflectedWaves) {
     }
 }
 
+TEST(TransientSession, RetakesTheEdgeOfAJumpAtTimeZero) {
+    // The first step and every arrival have an edge of 2e-5 of a step
+    for (const char* line : {"T1 a 0 b 0 Z0=50 TD=2.03n", "O1 a 0 b 0 R=5 L=250n C=100p G=0 TD=2.03n",
+                             "E1 b 0 FREQ {V(a)} MAG (0,1,0) (100meg,.7071,-45) (1g,.0995,-84.29) DELAY=2.03n"}) {
+        SCOPED_TRACE(line);
+        check_deck(std::string("waves\nV1 in 0 1\nR1 in a 10\n") + line +
+                   "\nR2 b 0 1k\nC2 b 0 1p\n.tran .3n 40n uic\n.end\n");
+    }
+}
+
 TEST(TransientSession, RetakesTablesOfTheFrequency) {
     // A resonance, a pole with a delay that no grid holds, and a loop through it
     for (const char* table : {"FREQ {V(a)} MAG (0,1,0) (100meg,1.25,-53.13) (200meg,1,-126.87) (1g,.0405,-175.4)",

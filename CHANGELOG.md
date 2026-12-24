@@ -23,6 +23,11 @@
   reflected edges were cut: one point on the edge of a line of 10.03 ns with
   steps of 0.1 ns was 0.23 V off, and is now within 10<sup>−9</sup> V. Such a run has more points;
   `ITL5` does not count them. With a delay of whole steps nothing changes.
+- **Under `UIC` a source that is on at time 0 sends a steep edge into a line `T`
+  or `O`.** It was taken for a slope over the first step, which grew wider with
+  each reflection: points of a line of 1.03 ns with steps of 0.1 ns were up to
+  0.63 V off, and are now within 10<sup>−9</sup> V. The voltages of `.IC` at the ends of a line
+  no longer send a wave into it.
 
 ## v0.0.2 — 2026-12-25
 

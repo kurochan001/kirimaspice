@@ -115,8 +115,12 @@ private:
     bool after_event_ = false;  ///< First step after a breakpoint or host drive change
 
     // The corners of the waves of transmission lines (Device::sent_corner)
-    std::set<Real> arrivals_;  ///< When corners arrive at the ends of lines, after the present time
+    /// When corners arrive at the ends of lines, after the present time; at
+    /// first the end of a jump at time 0 (initialize_uic_mode)
+    std::set<Real> arrivals_;
     bool at_corner_ = true;    ///< The present point is one where slopes jump
+    /// The longest step of a run whose fixed steps are timestep
+    Real longest_step(Real timestep) const;
     /// The end of a step from t towards end: end, or an arrival before it
     Real arrival_before(Real t, Real end, Real dt) const;
     /// After a step of at most dt to t: follow the corners that the lines sent

@@ -303,6 +303,10 @@ void TransientSolver::restart_integration() {
     at_corner_ = true;
 }
 
+Real TransientSolver::longest_step(Real timestep) const {
+    return config_.transient.use_adaptive_timestep ? std::max(config_.transient.max_step, timestep) : timestep;
+}
+
 Real TransientSolver::arrival_before(Real t, Real end, Real dt) const {
     const Real rounding = kStepRounding * dt;
     const auto next = arrivals_.upper_bound(t + rounding);
@@ -1285,6 +1289,19 @@ void TransientSolver::initialize_uic_mode(TransientResult& result, Real t_start,
     const DenseVector node_voltages = accepted_vector(solution);
     for (const auto& device : circuit_.get_devices()) device->accept_initial_point(node_voltages);
 
+    // Delays have been at rest until now and read their waves in straight
+    // lines from point to point. A voltage that is not 0 at one enters as a
+    // jump, so the first step, which brings it in, is as short as two points
+    // may lie apart (arrival_before). Both its ends are corners that get a
+    // point where they arrive: the edge stays that steep through every
+    // reflection.
+    const bool jumps = std::ranges::any_of(circuit_.get_devices(), [&](const auto& device) {
+        return device->sent_corner() && std::ranges::any_of(device->nodes(), [&](NodeId node) {
+            return node != NODE_GND && std::abs(node_voltages[node]) > config_.transient.vntol;
+        });
+    });
+    if (jumps) arrivals_.insert(2.0 * kStepRounding * longest_step(timestep));
+
     // Save initial state (t=t_start)
     TimePoint initial_tp;
     initial_tp.time = t_start;
@@ -1683,9 +1700,7 @@ std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
     // the points on t_first and t_stop are kept, and of breakpoints closer
     // than 1e-9 of a step to each other the first stands for them. An end
     // is a restart when a breakpoint is among those it stands for.
-    const Real longest_step = config_.transient.use_adaptive_timestep ? std::max(config_.transient.max_step, timestep)
-                                           : timestep;
-    const Real unreachable = kStepRounding * longest_step;
+    const Real unreachable = kStepRounding * longest_step(timestep);
     const bool has_first = t_first > 0.0 && t_first < t_stop;
     bool first_restarts = false;
     std::vector<SegmentEnd> segment_ends;

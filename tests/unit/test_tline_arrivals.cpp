@@ -56,6 +56,13 @@ Real pulse(Real t) {  // PWL(0 0 0.1n 1 3n 1 3.1n 0)
 const std::string kReflecting =
     "V1 in 0 PWL(0 0 0.1n 1 3n 1 3.1n 0)\nR1 in a 10\nT1 a 0 b 0 Z0=50 TD=1.03n\nR2 b 0 1k\n";
 
+// Under UIC a source that is on at time 0 sends a jump into a line at rest.
+// Its edge is 2e-5 of a step long, so a point beside it may have either value.
+Real beside_an_edge(const std::function<Real(Real)>& exact, Real t, Real found) {
+    const Real before = exact(t - 3e-15), after = exact(t + 3e-15);
+    return std::abs(found - before) < std::abs(found - after) ? before : after;
+}
+
 }  // namespace
 
 TEST(TLineArrivals, ReflectedEdgesBetweenTheStepsAreExact) {
@@ -106,4 +113,44 @@ TEST(TLineArrivals, OneLineAfterAnother) {
     for (const auto& point : result.timepoints) {
         EXPECT_NEAR(point.node_voltages[kFarEnd], lattice(pulse, 1.03e-9, 10.0, 1000.0, point.time), 5e-9) << point.time;
     }
+}
+
+TEST(TLineArrivals, AJumpAtTimeZeroStaysAnEdgeInEveryReflection) {
+    // Before, it entered as a slope over the first step, and points of later
+    // reflections were up to 0.6 V off (1.6 V with an adaptive step)
+    const auto exact = [](Real t) {
+        return lattice([](Real u) { return u > 0.0 ? 1.0 : 0.0; }, 1.03e-9, 10.0, 1000.0, t);
+    };
+    for (const std::string line : {"T1 a 0 b 0 Z0=50 TD=1.03n", "O1 a 0 b 0 R=0 L=250n C=100p G=0 TD=1.03n",
+                                   "T1 a 0 m 0 Z0=50 TD=0.47n\nT2 m 0 b 0 Z0=50 TD=0.56n"}) {
+        for (const std::string options : {"", ".options method=gear", ".options method=tr_bdf2", ".options adaptive_step=1"}) {
+            // The nodes in, a and b come first, as in the other decks
+            const auto result = run("V1 in 0 1\nR1 in a 10\nR2 b 0 1k\n" + line + "\n" + options +
+                                    "\n.tran 0.1n 20n uic", 20e-9, 0.1e-9);
+            ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+            for (const auto& point : result.timepoints) {
+                const Real found = point.node_voltages[kFarEnd];
+                EXPECT_NEAR(found, beside_an_edge(exact, point.time, found), 1e-8) << line << options << " " << point.time;
+            }
+        }
+    }
+}
+
+TEST(TLineArrivals, AJumpAtTimeZeroChargesACapacitor) {
+    // 1 V through 50 ohm behind the delay, into 20 pF: before, 0.024 V off
+    const auto result = run("V1 in 0 1\nR1 in a 50\nT1 a 0 b 0 Z0=50 TD=1.03n\nC2 b 0 20p\n.tran 0.05n 8n uic", 8e-9, 0.05e-9);
+    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    for (const auto& point : result.timepoints) {
+        EXPECT_NEAR(point.node_voltages[kFarEnd], -std::expm1(-std::max(point.time - 1.03e-9, 0.0) / 1e-9), 1e-4) << point.time;
+    }
+}
+
+TEST(TLineArrivals, InitialVoltagesDoNotChargeALine) {
+    // A node without a capacitance does not keep its .IC voltage, and the
+    // line is at rest. Before, a wave of .IC went out, up to 0.57 V of it.
+    const auto result = run("V1 in 0 0\nR1 in a 10\nT1 a 0 b 0 Z0=50 TD=1.03n\nR2 b 0 1k\n.ic v(a)=1 v(b)=1\n"
+                            ".tran 0.1n 10n uic", 10e-9, 0.1e-9);
+    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(result.timepoints.size(), 101u);
+    for (const auto& point : result.timepoints) EXPECT_EQ(point.node_voltages[kFarEnd], 0.0) << point.time;
 }

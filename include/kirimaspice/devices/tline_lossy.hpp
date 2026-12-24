@@ -171,6 +171,8 @@ private:
     void restore_state() override;
     void reset_state() override;
     void accept_solution(const DenseVector& node_voltages) override;
+    /// The line has been at rest: what enters at time 0 comes with the first step
+    void accept_initial_point(const DenseVector& /*node_voltages*/) override { reset_state(); }
 };
 
 } // namespace kirimaspice::devices

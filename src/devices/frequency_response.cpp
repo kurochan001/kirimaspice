@@ -252,10 +252,10 @@ void FrequencyResponse::accept_operating_point(const DenseVector& node_voltages)
 }
 
 void FrequencyResponse::accept_initial_point(const DenseVector& node_voltages) {
-    // The input was 0 before time 0 and has jumped
+    // From rest. An input that is not delayed has jumped to this value; one
+    // that is does so in the first step
+    reset_state();
     state_.input = node_voltages[nodes_[1]];
-    if (in_time_ && in_time_->delay > 0.0 && state_.input != 0.0) inputs_.add({state_.time, {state_.input}});
-    step_.length = -1.0;
 }
 
 void FrequencyResponse::stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& /*dc_solution*/) const {

@@ -153,9 +153,10 @@ public:
 
     /// Under UIC, after the point at time 0 has been solved with the charges
     /// and fluxes held: its voltages, in the layout of accept_solution. An
-    /// input that is not 0 there has jumped at time 0; a device that reads its
-    /// input in straight lines from point to point would take it for a slope
-    /// over the first step.
+    /// input that is not 0 there has jumped at time 0. A filter of its input
+    /// goes on from that value. A delay (sent_corner) goes back to rest, as it
+    /// was before time 0: the solver makes the first step so short that it
+    /// passes on the jump, not a slope over a whole step.
     virtual void accept_initial_point(const DenseVector& /*node_voltages*/) {}
 
     /// The longest time step the device's transient model allows: a

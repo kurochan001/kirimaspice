@@ -274,6 +274,11 @@ There are important input limits:
 
 - Keep node spelling consistent in `.IC` and `.NODESET` (`V(` or `v(`). A ground-node initial voltage is ignored.
 - An inductor without `IC=` starts with no current under `UIC`.
+- A line `T` or `O`, or the delay of a [`FREQ` table](REFERENCE_MANUAL.md#transfer-functions-from-a-table),
+  starts at rest: no wave is on its way in it. `.IC` at its ends does not
+  charge it; ngspice-47 does not either (`T`, run on 2026-12-25). A voltage
+  that a source puts on its end at time 0 enters as
+  [a jump](#waves-on-transmission-lines).
 - `IC=` on a capacitor or inductor line gives that element's voltage or
   current at the start under `UIC`, after the node voltages of `.IC`; it
   is not used without `UIC`, as in SPICE.
@@ -835,7 +840,12 @@ arrives:
   the far end, a start with backward Euler at each arrival made the largest
   error eight times as large.
 - The points come between those of the grid, and are in the output. They do not
-  count for `ITL5`. With `TD` a whole number of steps there are none.
+  count for `ITL5`. With `TD` a whole number of steps there are none, but for the
+  edge of a jump.
+- Under `UIC` a source that is on at time 0 sends a jump into the line. The first
+  step is then 2·10<sup>−5</sup> of a step long, and the edge stays that steep at
+  each arrival, with a point on both its ends. A source with a rise time makes no
+  jump.
 
 | 10 Ω, line of 10.03 ns, 1 kΩ; steps and edges of 0.1 ns | Largest error of a 1 V pulse, before | Now |
 | --- | --- | --- |
@@ -845,6 +855,11 @@ arrives:
 The errors are against the exact response (run on 2026-12-25). What is left
 for `O` is on the edge itself: a wave with loss is not quite straight within a
 step.
+
+| 1 V on at time 0 under `UIC`, `T` with `Z0=50` and `TD=1.03n` | Largest error, before | Now |
+| --- | --- | --- |
+| 10 Ω and 1 kΩ, steps of 0.1 ns | 0.63 V | 2·10<sup>−10</sup> V |
+| 50 Ω and 20 pF, steps of 0.05 ns | 0.024 V | 8·10<sup>−5</sup> V |
 
 ## Read and measure the output
 
