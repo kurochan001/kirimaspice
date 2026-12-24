@@ -242,6 +242,9 @@
   with three nodes and `NAME=value` parameters stays an SCR.
 - An operating point starts with the latches of SCRs and TRIACs off, also after
   a DC sweep that ended with them on.
+- The program starts faster on macOS: a small circuit takes 0.02 s instead of
+  0.13 s. The dynamic linker matched 50 000 symbols of the program against its
+  libraries at each start.
 - Adaptive steps estimate the error of the integration formula in use, for the
   node voltages as for the charges. `ERROR_EST=pc` does so and is the default.
   The old default, `physical`, took the error of backward Euler whatever the

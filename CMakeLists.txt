@@ -44,6 +44,13 @@ if(SANITIZE_ADDRESS)
     endif()
 endif()
 
+# An executable on macOS exports its weak symbols, the instances of templates,
+# and the dynamic linker matches them against every library at each start:
+# 0.1 s for the 50 000 of this program. Nothing links against an executable.
+if(APPLE)
+    add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:LINKER:-exported_symbol,_main>")
+endif()
+
 # FetchContent module
 include(FetchContent)
 
