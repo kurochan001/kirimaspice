@@ -294,6 +294,7 @@ add_library(kirimaspice_lib STATIC
     # Core
     src/core/types.cpp
     src/core/matrix_types.cpp
+    src/core/eigenvalues.cpp
 
     # Parser
     src/parser/netlist_parser.cpp

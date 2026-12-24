@@ -4,6 +4,7 @@
 // include/kirimaspice/solvers/pencil_roots.hpp
 #pragma once
 
+#include "kirimaspice/core/eigenvalues.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/types.hpp"
 
@@ -31,10 +32,6 @@ namespace kirimaspice::solvers {
 /// at the origin.
 std::optional<std::vector<Complex>> pencil_roots(const SparseMatrix& G, const SparseMatrix& E);
 
-/// The eigenvalues of a real square matrix, given by its rows, with complex
-/// ones in exact conjugate pairs. A matrix that is block triangular after a
-/// permutation, as that of stages with buffers between them, is taken block
-/// by block, so that equal stages give equal eigenvalues.
-std::vector<Complex> eigenvalues(const std::vector<DenseVector>& matrix);
+using core::eigenvalues;
 
 } // namespace kirimaspice::solvers
