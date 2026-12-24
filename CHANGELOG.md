@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- The AC analysis of a circuit with a `B` source, or with an `E`, `F`, `G` or
+  `H` in the `POLY` form, could give wrong values at single frequencies,
+  without a message. The frequencies are solved in parallel and used the
+  variables of one expression at the same time; in one circuit, 1 run in 40 of
+  13 points had such a point, off by 6 %. v0.0.1 has this fault too: repeat
+  such an analysis, or run it with `OMP_NUM_THREADS=1` there.
 - Read `$ load` and `//load` as end comments. The width in `W=10u $ W=20u`
   is 10 µm. [Comment syntax](docs/FAQ.md#how-do-i-write-a-comment-at-the-end-of-a-line)
 - If any `.FOUR` signal fails, the exit code changes **from 0 to 1**.

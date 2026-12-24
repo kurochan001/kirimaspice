@@ -6,6 +6,7 @@
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/core/types.hpp"
 #include <functional>
+#include <mutex>
 #include "kirimaspice/devices/device_evaluation_error.hpp"
 #include <type_traits>
 #include <utility>
@@ -118,6 +119,10 @@ private:
     BehavioralSourceType type_;       // VOLTAGE or CURRENT
     std::string expression_;          // Expression string
     ExpressionEvaluator evaluator_;   // Expression evaluator function
+    /// The evaluator writes the unknowns into the variables of its expression,
+    /// so it runs in one thread at a time: the AC analysis stamps a device for
+    /// several frequencies at once
+    mutable std::mutex evaluation_;
     BranchId branch_id_;              // Branch current variable (for voltage source)
     mutable Real current_time_ = 0.0; // Current simulation time (for TIME variable)
     std::vector<NodeId> controlling_nodes_;  // Nodes the expression reads, ground left out

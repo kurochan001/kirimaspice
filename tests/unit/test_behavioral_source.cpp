@@ -702,3 +702,28 @@ TEST(BehavioralSource, ConditionThatTurnsDerivativesOnInATimeStep) {
         }
     }
 }
+
+// The AC analysis solves several frequencies at once, and each of them
+// linearizes the source. A circuit without capacitances has the same small
+// signal at all frequencies: 1 / (2 - d) between two equal resistors, the
+// second of which ends at a source of slope d = 0.2 + 0.2 V(a).
+TEST(BehavioralSource, AcIsTheSameAtEveryFrequency) {
+    for (const std::string source : {"B1 x 0 V=0.1+0.2*V(a)+0.1*V(a)^2", "E1 x 0 POLY(1) a 0 0.1 0.2 0.1"}) {
+        SCOPED_TRACE(source);
+        kirimaspice::parser::NetlistParser parser;
+        auto result = parser.parse_string("t\nV1 in 0 DC 0.8 AC 1\nR1 in a 1k\nR2 a x 1k\n" + source +
+                                          "\n.ac lin 20000 1k 1meg\n.end\n");
+        ASSERT_TRUE(result.circuit);
+        kirimaspice::solvers::ACSolver solver(*result.circuit, result.config);
+        const auto ac = solver.solve();
+        ASSERT_EQ(ac.status, kirimaspice::ConvergenceStatus::SUCCESS);
+        ASSERT_EQ(ac.frequency_points.size(), 20000u);
+        // 2 V(a) = 0.8 + 0.1 + 0.2 V(a) + 0.1 V(a)^2
+        const Real bias = 9.0 - std::sqrt(81.0 - 9.0);
+        const Real expected = 1.0 / (2.0 - (0.2 + 0.2 * bias));
+        const auto a = result.circuit->get_node_id("a");
+        Real worst = 0.0;
+        for (const auto& point : ac.frequency_points) worst = std::max(worst, std::abs(point.solution[a - 1] - expected));
+        EXPECT_LT(worst, 1e-9);
+    }
+}

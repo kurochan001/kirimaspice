@@ -51,6 +51,7 @@ Real BehavioralSource::evaluate_expression(Real time, const DenseVector& x, std:
         throw std::runtime_error(fmt::format(
             "BehavioralSource '{}': the currents its expression reads have no branches", name()));
     }
+    const std::lock_guard one_at_a_time(evaluation_);
     try {
         return evaluator_(time, x, num_nodes, controlling_branches_);
     } catch (const std::exception& e) {
