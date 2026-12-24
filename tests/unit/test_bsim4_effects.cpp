@@ -89,3 +89,13 @@ TEST(Bsim4Effects, ImpactIonization) {
         {"alpha0=1e-7 beta0=10 vth0=-0.4", "", 1, true, 1.1191881230e-03, 7.3530255507e-08},
     });
 }
+
+// MOBMOD=2 with the default UA1 has a mobility below 1e-6 m^2/Vs above TNOM,
+// and the saturation field 2 VSAT / ueff follows it
+TEST(Bsim4Effects, SaturationFieldOfASmallMobility) {
+    agrees({
+        {"mobmod=2 vth0=0.4", "", 1, false, -4.2110248731e-08, -3.1000000000e-15},
+        {"mobmod=2 vth0=0.4", "", 4, false, -9.4207145347e-09, -1.6000000000e-15},
+        {"mobmod=2 vth0=-0.4", "", 1, true, 1.5617528124e-03, 3.1000000000e-15},
+    });
+}

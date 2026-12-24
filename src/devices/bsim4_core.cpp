@@ -904,7 +904,7 @@ void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4Threshold
     th.ueff = compute_mobility(max(vgsteff, 0.0), th.vth, bias.vbs_eff, k);
 
     // EsatL = 2 VSAT / ueff * Leff
-    const T EsatL = 2.0 * k.vsat / max(th.ueff, 1e-6) * leff;
+    const T EsatL = 2.0 * k.vsat / th.ueff * leff;
     th.esat_length = EsatL;
 
     // Vdsat (b4ld.c): the simple form where neither the series resistance nor
@@ -1119,7 +1119,7 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     // Channel-length modulation: the factor 1 + ln(Va/Vasat)/Cclm with
     // Va = Vasat + Cclm diffVds (BSIM4 manual, eqs. 5.49 and 5.50)
     if (params_.pclm > 1e-10 && diffVds > 1e-10) {
-        const T esat = 2.0 * k.vsat / max(th.ueff, 1e-9);
+        const T esat = 2.0 * k.vsat / th.ueff;
         const T Cclm = th.pocket_factor * th.pvag_term * (1.0 + Rds * Idl) *
                        (leff + th.vdsat / max(esat, 1e-9)) / (params_.pclm * params_.litl);
         const Real coxe = params_.epsrox * eps0 / params_.toxe;
