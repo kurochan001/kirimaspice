@@ -106,27 +106,32 @@ TEST(NoiseCoefficients, Level1ChannelNoiseAtItsTemperature) {
     EXPECT_NEAR(noise, 4.0 * kBoltzmann * 400.15 * (2.0 / 3.0) * gm, 1e-4 * noise);
 }
 
-TEST(NoiseCoefficients, SimplifiedBsim3AndGanHemtChannelNoiseIsTwoThirdsOfGm) {
+TEST(NoiseCoefficients, GanHemtChannelNoiseIsTwoThirdsOfGm) {
     // 4kT (2/3) gm with gm the slope of the drain current the netlist
     // gives, dI(VD)/dVG by a central difference, at 27 C
-    const struct {
-        const char* what;
-        const char* card;
-        double vd, vg;
-    } cases[] = {
-        {"BSIM3", ".model mm NMOS LEVEL=8", 2.0, 1.5},
-        {"BSIM3, level 49", ".model mm NMOS LEVEL=49", 2.0, 1.5},
-        {"GaN HEMT", ".model mm NMOS LEVEL=11", 5.0, 0.0},
-    };
-    for (const auto& c : cases) {
-        SCOPED_TRACE(c.what);
+    const char* card = ".model mm NMOS LEVEL=11";
+    const double dv = 1e-4;
+    const double gm = (-unknown(solve(mosfet(5.0, dv, 0.0, card)), "I(VD)") +
+                       unknown(solve(mosfet(5.0, -dv, 0.0, card)), "I(VD)")) /
+                      (2.0 * dv);
+    ASSERT_GT(gm, 1e-6);
+    const double noise = channel_noise(solve(mosfet(5.0, 0.0, 0.0, card)));
+    EXPECT_NEAR(noise, 4.0 * kBoltzmann * 300.15 * (2.0 / 3.0) * gm, 1e-4 * noise);
+}
+
+TEST(NoiseCoefficients, Bsim3ChannelNoiseIsTwoThirdsOfItsConductances) {
+    // NOIMOD = 1, the default: 4kT (2/3) (gm + gds + gmbs) (BSIM3v3.3 manual,
+    // 8.2). A change of VS alone is one of VGS, VDS and VBS together, so that
+    // the sum is the slope -dI(VD)/dVS, here by a central difference.
+    for (const char* card : {".model mm NMOS LEVEL=8 VTH0=0.7", ".model mm NMOS LEVEL=49 VTH0=0.7"}) {
+        SCOPED_TRACE(card);
         const double dv = 1e-4;
-        const double gm = (-unknown(solve(mosfet(c.vd, c.vg + dv, 0.0, c.card)), "I(VD)") +
-                           unknown(solve(mosfet(c.vd, c.vg - dv, 0.0, c.card)), "I(VD)")) /
-                          (2.0 * dv);
-        ASSERT_GT(gm, 1e-6);
-        const double noise = channel_noise(solve(mosfet(c.vd, c.vg, 0.0, c.card)));
-        EXPECT_NEAR(noise, 4.0 * kBoltzmann * 300.15 * (2.0 / 3.0) * gm, 1e-4 * noise);
+        const double sum = (unknown(solve(mosfet(2.0, 1.5, dv, card)), "I(VD)") -
+                            unknown(solve(mosfet(2.0, 1.5, -dv, card)), "I(VD)")) /
+                           (2.0 * dv);
+        ASSERT_GT(sum, 1e-6);
+        const double noise = channel_noise(solve(mosfet(2.0, 1.5, 0.0, card)));
+        EXPECT_NEAR(noise, 4.0 * kBoltzmann * 300.15 * (2.0 / 3.0) * sum, 1e-4 * noise);
     }
 }
 

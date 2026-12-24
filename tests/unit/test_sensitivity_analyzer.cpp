@@ -7,7 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <iomanip>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -1152,9 +1154,8 @@ TEST(SensitivityParser, RejectsInvalidAcSweepsAndOutputs) {
 }
 
 // A parameter of which the device takes no stepped value is named, and the
-// analysis goes on: the count of fins NFIN of a FinFET is an integer, and
-// BSIM3 lists U0, TOX and VSAT without setting them. Their other parameters
-// and the rest of the circuit keep their rows.
+// analysis goes on: the count of fins NFIN of a FinFET is an integer. Its
+// other parameters and the rest of the circuit keep their rows.
 TEST(SensitivityAnalyzer, ParameterThatTakesNoStepIsNamed) {
     const auto contains = [](const std::vector<std::string>& names, const std::string& name) {
         return std::find(names.begin(), names.end(), name) != names.end();
@@ -1174,23 +1175,31 @@ M1 d g 0 0 fm W=10u L=1u
     EXPECT_EQ(finfet.rows.count("M1:NFIN"), 0u);
     EXPECT_EQ(finfet.rows.count("Rd:resistance"), 1u);
     EXPECT_EQ(finfet.rows.count("Vdd:DC"), 1u);
+}
 
-    const auto bsim3 = analysis_of(R"(a BSIM3 stage
-Vdd vdd 0 5
-Vg g 0 3
-Rd vdd d 1k
-M1 d g 0 0 bm W=10u L=1u
-.model bm NMOS LEVEL=8
-.OP
-.SENS v(d)
-.END
-)");
-    ASSERT_TRUE(bsim3.success) << bsim3.error;
-    for (const char* name : {"M1:U0", "M1:TOX", "M1:VSAT"}) {
-        EXPECT_TRUE(contains(bsim3.not_stepped, name)) << name;
+// BSIM3 takes a step of each parameter it lists, U0, TOX and VSAT of the card
+// included: a row is the slope of V(d) between two cards.
+TEST(SensitivityAnalyzer, Bsim3ParametersAreStepped) {
+    const auto stage = [](const std::string& changed, Real value) {
+        std::map<std::string, Real> p{{"W", 10e-6}, {"L", 1e-6}, {"VTH0", 0.7}, {"U0", 400}, {"TOX", 1e-8}, {"VSAT", 1e5}};
+        if (!changed.empty()) p[changed] = value;
+        std::ostringstream deck;
+        deck << std::setprecision(17) << "a BSIM3 stage\nVdd vdd 0 5\nVg g 0 1.5\nRd vdd d 1k\nM1 d g 0 0 bm W=" << p["W"]
+             << " L=" << p["L"] << "\n.model bm NMOS LEVEL=8 VTH0=" << p["VTH0"] << " U0=" << p["U0"] << " TOX=" << p["TOX"]
+             << " VSAT=" << p["VSAT"] << "\n.OPTIONS RELTOL=1e-9 ABSTOL=1e-13 VNTOL=1e-11\n.OP\n.SENS v(d)\n.END\n";
+        return analysis_of(deck.str());
+    };
+    const auto a = stage("", 0.0);
+    ASSERT_TRUE(a.success) << a.error;
+    EXPECT_TRUE(a.not_stepped.empty());
+    const std::map<std::string, Real> steps{{"W", 10e-6}, {"L", 1e-6}, {"VTH0", 0.7}, {"U0", 400}, {"TOX", 1e-8}, {"VSAT", 1e5}};
+    for (const auto& [name, value] : steps) {
+        const Real h = 1e-4 * value;
+        const Real slope = (stage(name, value + h).output - stage(name, value - h).output) / (2.0 * h);
+        ASSERT_EQ(a.rows.count("M1:" + name), 1u) << name;
+        EXPECT_NE(slope, 0.0) << name;
+        EXPECT_NEAR(a.rows.at("M1:" + name).sensitivity, slope, 1e-4 * std::abs(slope)) << name;
     }
-    EXPECT_EQ(bsim3.rows.count("M1:W"), 1u);
-    EXPECT_NE(bsim3.rows.at("M1:W").sensitivity, 0.0);
 }
 
 // dV(out)/dRa = -Vin Rb/(Ra+Rb)^2 for the AC voltage divider. An

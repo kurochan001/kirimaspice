@@ -823,142 +823,58 @@ TEST(MOSFET_BSIM3_N_DC, MNAStamping_ConsistencyCheck) {
 // Capacitance Model Tests
 //==============================================================================
 
-// Test 31: Gate capacitances in CUTOFF region
-TEST(MOSFET_BSIM3_N_Capacitance, GateCapacitance_CutoffRegion) {
+// Tests 31 to 34 compare the gate's capacitances to source, drain and bulk
+// with those of ngspice-47 (run 2026-12-24): the current of VG for 1 V AC at
+// one of the other terminals, divided by the angular frequency, with
+//   M1 d g s b mm W=10u L=1u
+//   .model mm nmos level=8 tox=5e-9 vth0=0.7 k1=0.5 k2=0 cgso=1e-10
+//   + cgdo=1e-10 cgbo=1e-10
+// ngspice's derivatives in the bulk voltage depart from the differences of
+// its own charge by up to 1e-18 F, which moves CGS and CGB against each other.
+namespace {
+
+void expect_gate_capacitances(Real vgs, Real vds, Real expected_cgs, Real expected_cgd, Real expected_cgb) {
     BSIM3Params params;
     params.w = 10.0e-6;  // 10μm
     params.l = 1.0e-6;   // 1μm
     params.tox = 5.0e-9; // 50Å oxide
     params.vth0 = 0.7;
-    params.cgso = 1.0e-10; // 100 fF/m
+    params.cgso = 1.0e-10; // 100 pF/m
     params.cgdo = 1.0e-10;
     params.cgbo = 1.0e-10;
 
     MOSFET_BSIM3_N mosfet(1, "M1", 3, 2, 0, 0, params);
-
-    // CUTOFF: Vgs < Vth, Vds > 0
-    Real vgs = 0.3;  // Below threshold
-    Real vds = 1.0;
-    Real vbs = 0.0;
-
     Real cgs, cgd, cgb;
-    mosfet.get_gate_capacitances(vgs, vds, vbs, cgs, cgd, cgb);
+    mosfet.get_gate_capacitances(vgs, vds, 0.0, cgs, cgd, cgb);
 
-    // In CUTOFF, gate-bulk capacitance should dominate
-    constexpr Real eps_ox = 3.9 * 8.854e-12;
-    Real cox = eps_ox / params.tox;
-    Real leff = params.l - 2.0 * params.lint;
-    Real weff = params.w - 2.0 * params.wint;
-    Real cox_wl = cox * weff * leff;
+    EXPECT_NEAR(cgs, expected_cgs, 1e-18);
+    EXPECT_NEAR(cgd, expected_cgd, 1e-20);
+    EXPECT_NEAR(cgb, expected_cgb, 1e-18);
+    EXPECT_NEAR(cgs + cgb, expected_cgs + expected_cgb, 1e-20);
+}
 
-    // Expected: Cgb ≈ Cox*W*L, Cgs/Cgd ≈ overlap only
-    EXPECT_NEAR(cgb, cox_wl, cox_wl * 0.01); // Within 1%
-    EXPECT_NEAR(cgs, params.cgso * weff, 1e-15);
-    EXPECT_NEAR(cgd, params.cgdo * weff, 1e-15);
+}  // namespace
+
+// Test 31: Gate capacitances in CUTOFF region: the gate sees the bulk
+// through the oxide and the depletion layer in series
+TEST(MOSFET_BSIM3_N_Capacitance, GateCapacitance_CutoffRegion) {
+    expect_gate_capacitances(0.3, 1.0, 1.96657256e-15, 1.96604615e-15, 1.55077415e-14);
 }
 
 // Test 32: Gate capacitances in LINEAR region
 TEST(MOSFET_BSIM3_N_Capacitance, GateCapacitance_LinearRegion) {
-    BSIM3Params params;
-    params.w = 10.0e-6;
-    params.l = 1.0e-6;
-    params.tox = 5.0e-9;
-    params.vth0 = 0.7;
-    params.cgso = 1.0e-10;
-    params.cgdo = 1.0e-10;
-    params.cgbo = 1.0e-10;
-
-    MOSFET_BSIM3_N mosfet(1, "M1", 3, 2, 0, 0, params);
-
-    // LINEAR: Vgs > Vth, Vds < (Vgs - Vth)
-    Real vgs = 2.0;
-    Real vds = 0.5;  // Small Vds
-    Real vbs = 0.0;
-
-    Real cgs, cgd, cgb;
-    mosfet.get_gate_capacitances(vgs, vds, vbs, cgs, cgd, cgb);
-
-    // In LINEAR, Cgs ≈ Cgd ≈ 0.5 * Cox*W*L
-    constexpr Real eps_ox = 3.9 * 8.854e-12;
-    Real cox = eps_ox / params.tox;
-    Real leff = params.l - 2.0 * params.lint;
-    Real weff = params.w - 2.0 * params.wint;
-    Real cox_wl = cox * weff * leff;
-
-    Real cgs_intrinsic = 0.5 * cox_wl;
-    Real cgd_intrinsic = 0.5 * cox_wl;
-
-    EXPECT_NEAR(cgs, cgs_intrinsic + params.cgso * weff, cgs_intrinsic * 0.01);
-    EXPECT_NEAR(cgd, cgd_intrinsic + params.cgdo * weff, cgd_intrinsic * 0.01);
-    EXPECT_NEAR(cgb, params.cgbo * leff, 1e-15);
+    expect_gate_capacitances(2.0, 0.5, 4.63321572e-14, 1.96100676e-14, -1.30786094e-15);
 }
 
-// Test 33: Gate capacitances in SATURATION region
+// Test 33: Gate capacitances in SATURATION region: at the drain the overlap
+// and fringe alone are left
 TEST(MOSFET_BSIM3_N_Capacitance, GateCapacitance_SaturationRegion) {
-    BSIM3Params params;
-    params.w = 10.0e-6;
-    params.l = 1.0e-6;
-    params.tox = 5.0e-9;
-    params.vth0 = 0.7;
-    params.cgso = 1.0e-10;
-    params.cgdo = 1.0e-10;
-    params.cgbo = 1.0e-10;
-
-    MOSFET_BSIM3_N mosfet(1, "M1", 3, 2, 0, 0, params);
-
-    // SATURATION: Vgs > Vth, Vds > (Vgs - Vth)
-    Real vgs = 2.0;
-    Real vds = 3.0;  // Large Vds
-    Real vbs = 0.0;
-
-    Real cgs, cgd, cgb;
-    mosfet.get_gate_capacitances(vgs, vds, vbs, cgs, cgd, cgb);
-
-    // In SATURATION, Cgs ≈ (2/3) * Cox*W*L, Cgd ≈ 0
-    constexpr Real eps_ox = 3.9 * 8.854e-12;
-    Real cox = eps_ox / params.tox;
-    Real leff = params.l - 2.0 * params.lint;
-    Real weff = params.w - 2.0 * params.wint;
-    Real cox_wl = cox * weff * leff;
-
-    Real cgs_intrinsic = (2.0/3.0) * cox_wl;
-
-    EXPECT_NEAR(cgs, cgs_intrinsic + params.cgso * weff, cgs_intrinsic * 0.01);
-    EXPECT_NEAR(cgd, params.cgdo * weff, params.cgdo * weff * 0.1); // Overlap only
-    EXPECT_NEAR(cgb, params.cgbo * leff, 1e-15);
+    expect_gate_capacitances(2.0, 3.0, 5.33806805e-14, 1.96734436e-15, -5.75085306e-16);
 }
 
 // Test 34: Gate capacitances in SUBTHRESHOLD region
 TEST(MOSFET_BSIM3_N_Capacitance, GateCapacitance_SubthresholdRegion) {
-    BSIM3Params params;
-    params.w = 10.0e-6;
-    params.l = 1.0e-6;
-    params.tox = 5.0e-9;
-    params.vth0 = 0.7;
-    params.cgso = 1.0e-10;
-    params.cgdo = 1.0e-10;
-    params.cgbo = 1.0e-10;
-
-    MOSFET_BSIM3_N mosfet(1, "M1", 3, 2, 0, 0, params);
-
-    // SUBTHRESHOLD: 0 < Vgs < Vth
-    Real vgs = 0.5;  // Below Vth but > 0
-    Real vds = 1.0;
-    Real vbs = 0.0;
-
-    Real cgs, cgd, cgb;
-    mosfet.get_gate_capacitances(vgs, vds, vbs, cgs, cgd, cgb);
-
-    // In SUBTHRESHOLD, treated like CUTOFF: Cgb dominates
-    constexpr Real eps_ox = 3.9 * 8.854e-12;
-    Real cox = eps_ox / params.tox;
-    Real leff = params.l - 2.0 * params.lint;
-    Real weff = params.w - 2.0 * params.wint;
-    Real cox_wl = cox * weff * leff;
-
-    EXPECT_NEAR(cgb, cox_wl, cox_wl * 0.01);
-    EXPECT_NEAR(cgs, params.cgso * weff, 1e-15);
-    EXPECT_NEAR(cgd, params.cgdo * weff, 1e-15);
+    expect_gate_capacitances(0.5, 1.0, 1.97530795e-15, 1.96604609e-15, 1.39368500e-14);
 }
 
 // Test 35: Junction capacitances with reverse bias
