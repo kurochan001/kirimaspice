@@ -48,58 +48,54 @@ protected:
     }
 };
 
-// Test CHGTOL effect: Tighter tolerance should require more steps
+// CHGTOL is the charge below which the tolerance no longer shrinks with the
+// charge: LTE_RELTOL max(|Q|, CHGTOL). LTE_ABSTOL is out of the way here, so
+// the charge alone sets the steps, and LTE_RELTOL is small enough for the
+// error, not the bound of the growth, to do it.
 TEST_F(LTEToleranceTest, CHGTOL_TighterRequiresMoreSteps) {
-    double R = 1000.0;   // 1 kΩ
-    double C = 1e-6;     // 1 μF
-    double V0 = 5.0;     // 5V
-
-    // Test with relaxed CHGTOL
-    {
+    const Real c = 1e-12, v0 = 5.0, lte_reltol = 1e-6;  // up to 5 pC
+    std::vector<std::size_t> points;
+    for (const Real chgtol : {1e-9, 1e-10, 1e-11, 1e-14, 1e-16}) {
+        SCOPED_TRACE(chgtol);
         circuit::CircuitGraph circuit;
-        circuit.add_voltage_source("V1", "in", "0", V0);
-        circuit.add_resistor("R1", "in", "out", R);
-        circuit.add_capacitor("C1", "out", "0", C);
-        NodeId node_out = circuit.get_node_id("out");
-
+        const auto system = test::add_rc_ladder(circuit, {1e3}, {c}, v0);
         SimulationConfig config;
+        config.transient.use_initial_conditions = true;
         config.transient.use_adaptive_timestep = true;
+        config.transient.adaptive_order = false;
         config.transient.method = IntegrationMethod::GEAR2;
-        config.transient.chgtol = 1e-12;  // Relaxed (default: 1e-14)
-
+        config.transient.initial_step = 1e-12;
+        config.transient.max_step = 5e-9;
+        config.transient.lte_abstol = 1e3;
+        config.transient.lte_reltol = lte_reltol;
+        config.transient.chgtol = chgtol;
         solvers::TransientSolver solver(circuit, config);
-        auto result = solver.solve(0.0, 5e-3, 1e-6);  // initial dt=1μs
-
+        const auto result = solver.solve(0.0, 5e-9, 1e-12);
         ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        points.push_back(result.timepoints.size());
 
-        size_t steps_relaxed = result.timepoints.size();
-        std::cout << "CHGTOL=1e-12 (relaxed): Steps=" << steps_relaxed << std::endl;
-
-        // Test with tight CHGTOL
-        circuit::CircuitGraph circuit2;
-        circuit2.add_voltage_source("V1", "in", "0", V0);
-        circuit2.add_resistor("R1", "in", "out", R);
-        circuit2.add_capacitor("C1", "out", "0", C);
-        NodeId node_out2 = circuit2.get_node_id("out");
-
-        SimulationConfig config2;
-        config2.transient.use_adaptive_timestep = true;
-        config2.transient.method = IntegrationMethod::GEAR2;
-        config2.transient.chgtol = 1e-16;  // Tight
-
-        solvers::TransientSolver solver2(circuit2, config2);
-        auto result2 = solver2.solve(0.0, 5e-3, 1e-6);  // initial dt=1μs
-
-        ASSERT_EQ(result2.status, ConvergenceStatus::SUCCESS);
-
-        size_t steps_tight = result2.timepoints.size();
-        std::cout << "CHGTOL=1e-16 (tight): Steps=" << steps_tight << std::endl;
-
-        // Tight tolerance should require more steps (or similar)
-        // Note: Due to adaptive control, this may not always be strictly true
-        EXPECT_GE(steps_tight, steps_relaxed * 0.8)
-            << "Tight tolerance should use at least 80% of relaxed steps";
+        // The error of every step, from the exact solution that starts at the
+        // point before; the first three steps have too few points for an estimate
+        const auto path = test::trajectory(circuit, system, result);
+        Real worst = 0.0;
+        for (std::size_t n = 4; n < path.t.size(); ++n) {
+            const Real h = path.t[n] - path.t[n - 1];
+            const Real q = c * path.x[n][0], last = c * path.x[n - 1][0], before = c * path.x[n - 2][0];
+            const Real current = std::max(std::abs(q - last) / h,
+                                          std::abs(last - before) / (path.t[n - 1] - path.t[n - 2]));
+            const Real tolerance =
+                std::max(lte_reltol * std::max({std::abs(q), std::abs(last), chgtol}),
+                         h * (config.transient.abstol + lte_reltol * current));
+            worst = std::max(worst, std::abs(q - c * test::exact_flow(system, path.x[n - 1], h)[0]) / tolerance);
+        }
+        EXPECT_LE(worst, config.transient.trtol);
+        EXPECT_GT(worst, 0.5);  // the tolerance is used, not only kept
     }
+    EXPECT_LT(points[0] * 5 / 4, points[1]);
+    EXPECT_LT(points[1] * 5 / 4, points[2]);
+    EXPECT_LE(points[2], points[3]);
+    // Below the charge itself CHGTOL has no more effect
+    EXPECT_LE(points[4], points[3] * 11 / 10);
 }
 
 // Test TRTOL effect for inductor circuits
