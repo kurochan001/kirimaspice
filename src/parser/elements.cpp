@@ -174,11 +174,10 @@ static std::string with_frequency_table(const std::string& expression, const std
                                format & circuit::kRadians ? phase : phase * radians});
         }
     }
-    for (auto& entry : entries) entry.phase -= 2.0 * std::numbers::pi * entry.frequency * delay;
 
     const std::string in = device + "#freq_in", out = device + "#freq_out";
     try {
-        state.circuit->add_frequency_response(device + "#freq", out, in, devices::FrequencyTable(std::move(entries)));
+        state.circuit->add_frequency_response(device + "#freq", out, in, devices::FrequencyTable(std::move(entries), delay));
     } catch (const std::invalid_argument& e) {
         refuse(e.what());
     }

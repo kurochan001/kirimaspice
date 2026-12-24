@@ -262,11 +262,19 @@ public:
         if (largest_ == 0.0) return {};
         std::vector<Candidate> found;
         for (const Goal goal : {Goal::EACH_VALUE, Goal::LARGEST_VALUE, Goal::STRAIGHT_LINES}) {
+            std::optional<Candidate> met;
             for (const Real delay : delays()) {
-                Candidate candidate = simplest(goal, delay);
-                if (candidate.ratio <= 1.0) return result(candidate);
-                found.push_back(std::move(candidate));
+                Candidate candidate = simplest(goal, delay, met ? met->order : kAnyOrder);
+                if (!(candidate.ratio <= 1.0)) {
+                    found.push_back(std::move(candidate));
+                    continue;
+                }
+                met = std::move(candidate);
+                // The delay that the table was given with stands, unless the
+                // table has more of it, which shows as fewer poles
+                if (met->order == 0 || !tries_given_delay()) break;
             }
+            if (met) return result(*met);
         }
         // The values of a measurement have a noise that no response follows.
         // One near to each of them is better than one near to the large ones.
@@ -278,23 +286,28 @@ public:
     }
 
 private:
+    static constexpr std::size_t kAnyOrder = std::numeric_limits<std::size_t>::max();
+
     struct Candidate {
         Goal goal;
+        std::size_t order = 0;  // the number of poles
         RationalResponse response;
         Real ratio = kInfinity;  // the largest deviation over its tolerance
         Real error = kInfinity;  // over the largest magnitude, within the table
         Real error_frequency = 0.0;
     };
 
-    /// A phase that rises by more than half a turn from one entry to the next
-    /// has been brought back into one turn, as instruments write it. At the
-    /// entries it is the same.
+    /// A phase that rises by more than half a turn from one entry to the next,
+    /// before the delay that the table was given with, has been brought back
+    /// into one turn, as instruments write it. At the entries it is the same.
     static FrequencyTable without_leaps(const FrequencyTable& table) {
         constexpr Real kTurn = 2.0 * std::numbers::pi;
         auto entries = table.entries();
         Real back = 0.0;
         for (std::size_t i = 1; i < entries.size(); ++i) {
-            const Real rise = entries[i].phase - table.entries()[i - 1].phase;
+            const auto& before = table.entries()[i - 1];
+            const Real rise = entries[i].phase - before.phase +
+                              kTurn * (entries[i].frequency - before.frequency) * table.delay();
             if (rise > 0.5 * kTurn) back += kTurn * std::round(rise / kTurn);
             entries[i].phase -= back;
         }
@@ -320,17 +333,26 @@ private:
         return false;
     }
 
-    /// The delays to take out of the table before the fit: none; that of the
-    /// phase far above the poles; the least anywhere. A response with a delay
-    /// needs many poles without it, and has a limit of its step with it.
+    /// One that changes no value by more than the goal would only limit the step
+    bool tries_given_delay() const { return 2.0 * std::numbers::pi * given_.delay() * last_ > kGoal; }
+
+    /// The delays to take out of the table before the fit: that which the table
+    /// was given with; none; that of the phase far above the poles; the least
+    /// anywhere. A response with a delay needs many poles without it, and has a
+    /// limit of its step with it.
     std::vector<Real> delays() const {
-        std::vector<Real> out{0.0};
+        std::vector<Real> out;
+        const Real given = given_.delay();
+        if (tries_given_delay()) out.push_back(given);
+        out.push_back(0.0);
         std::vector<std::size_t> parts;
         for (std::size_t i = 0; i + 1 < entries_.size(); ++i) {
             if (has_phase(i)) parts.push_back(i);
         }
         if (parts.empty()) return out;
-        const auto matters = [&](Real delay) { return 2.0 * std::numbers::pi * delay * last_ > 0.5; };
+        const auto matters = [&](Real delay) {
+            return 2.0 * std::numbers::pi * delay * last_ > 0.5 && !(std::abs(delay - given) <= 1e-6 * given);
+        };
         // There a response has the group delay T + a / f^2
         const auto middle = [&](std::size_t i) { return 0.5 * (entries_[i].frequency + entries_[i + 1].frequency); };
         const std::size_t high = parts.back();
@@ -408,9 +430,9 @@ private:
     }
 
     /// The response of the lowest order that meets the goal, or of that from
-    /// which on more poles bring little
-    Candidate simplest(Goal goal, Real delay) const {
-        if (goal != Goal::STRAIGHT_LINES && turns_between(delay)) return {goal, {}};
+    /// which on more poles bring little; one below `limit`
+    Candidate simplest(Goal goal, Real delay, std::size_t limit) const {
+        if (goal != Goal::STRAIGHT_LINES && turns_between(delay)) return {goal, 0, {}};
         const auto wanted = samples(goal, delay);
         const bool from_zero = entries_.front().frequency == 0.0;
         const Real steady = given_.at(0.0).real();
@@ -418,8 +440,8 @@ private:
         const Real first = entries_.front().frequency;
         const Real slowest = from_zero ? 1e-12 : 1e-4 * first / last_;
         std::vector<Candidate> tried;
-        const auto judge = [&](RationalResponse response) {
-            Candidate candidate{goal, {}, 0.0, 0.0, 0.0};
+        const auto judge = [&](std::size_t order, RationalResponse response) {
+            Candidate candidate{goal, order, {}, 0.0, 0.0, 0.0};
             for (const Sample& sample : wanted) {
                 const Real f = sample.x / (2.0 * std::numbers::pi);
                 const Real ratio = std::abs(response.at(f) - sample.value) / sample.tolerance;
@@ -440,12 +462,12 @@ private:
             if (!std::isfinite(candidate.ratio)) candidate.ratio = kInfinity;
             tried.push_back(std::move(candidate));
         };
-        judge(with_poles(wanted, {}, from_zero ? std::optional(steady) : std::nullopt));
+        judge(0, with_poles(wanted, {}, from_zero ? std::optional(steady) : std::nullopt));
         Real least = tried.back().ratio;
         int in_vain = 0;
         for (const int order : kOrders) {
             const auto n = static_cast<std::size_t>(order);
-            if (least <= 1.0 || in_vain >= 4) break;
+            if (least <= 1.0 || in_vain >= 4 || n >= limit) break;
             if (goal != Goal::STRAIGHT_LINES && 2 * n > entries_.size()) break;
             if (n > wanted.size()) break;
             Poles poles = first_poles(wanted, n);
@@ -456,7 +478,7 @@ private:
                 if (next) poles = std::move(*next);
             }
             if (failed) continue;
-            judge(with_poles(wanted, poles, from_zero ? std::optional(steady) : std::nullopt));
+            judge(n, with_poles(wanted, poles, from_zero ? std::optional(steady) : std::nullopt));
             const Real ratio = tried.back().ratio;
             in_vain = ratio < 0.5 * least || least > 100.0 ? 0 : in_vain + 1;
             least = std::min(least, ratio);

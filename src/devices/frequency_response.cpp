@@ -16,10 +16,11 @@
 
 namespace kirimaspice::devices {
 
-FrequencyTable::FrequencyTable(std::vector<Entry> entries) : entries_(std::move(entries)) {
+FrequencyTable::FrequencyTable(std::vector<Entry> entries, Real delay) : entries_(std::move(entries)), delay_(delay) {
     if (entries_.empty()) throw std::invalid_argument("a table of a frequency response needs an entry");
     Real before = -1.0;
-    for (const auto& entry : entries_) {
+    for (auto& entry : entries_) {
+        entry.phase -= 2.0 * std::numbers::pi * entry.frequency * delay;
         if (!std::isfinite(entry.frequency) || !std::isfinite(entry.magnitude) || !std::isfinite(entry.phase)) {
             throw std::invalid_argument("a value of the frequency response is not finite");
         }

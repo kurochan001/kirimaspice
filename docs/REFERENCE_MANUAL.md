@@ -684,6 +684,12 @@ filter without an integration error where the input is straight between two poin
 
 - **It aims at 0.1 % of each value,** or of the largest value where that is out of
   reach. Values below 10<sup>−6</sup> of the largest count less.
+- **`DELAY` is the delay of that filter,** and the poles are those of the values
+  before it: `(0,1,0) (1g,1,0) DELAY=0.47n` is a pure delay. The phase decides only
+  where no filter has the values with this delay, or where another delay needs
+  fewer poles, as the entries hold more delay. A `DELAY` that turns the phase of the
+  last entry by less than 0.06 degrees is left out, as it changes no value by
+  0.1 %.
 - **Between the entries it follows the filter,** and not the straight lines of `.AC`. A
   warning names the frequency where the two differ by more than 10 % of the
   largest value. More entries there bring them together.
@@ -697,7 +703,8 @@ filter without an integration error where the input is straight between two poin
   warning above comes.
 - **The start** is the steady state of the operating point, and with `UIC` rest: an
   input of 0 before time 0.
-- **The step** is no longer than a delay that has been taken out. A corner of the
+- **The step** is no longer than a delay that has been taken out, so a `DELAY` far
+  below the step of `.TRAN` makes the run longer. A corner of the
   input gets a point where it arrives, as on a
   [transmission line](TRANSIENT_ANALYSIS.md#waves-on-transmission-lines).
 

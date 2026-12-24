@@ -521,6 +521,41 @@ R3 x 0 1k
                 for t, v in points:
                     self.assertAlmostEqual(v, exact(t, bool(uic)), delta=2e-6, msg=t)
 
+    def test_the_delay_of_a_table_of_the_frequency(self):
+        # Few entries: the input itself, or behind a pole of 100 MHz, later by
+        # DELAY. The corners of the input lie on the steps, the delays do not
+        corners = ((0, 0), (1e-9, 0), (1.1e-9, 1), (4e-9, 1), (4.3e-9, -0.5))
+        rate = 2 * math.pi * 1e8
+
+        def line(t):  # the input
+            for (t0, u0), (t1, u1) in zip(corners, corners[1:]):
+                if t <= t1:
+                    return u0 + (u1 - u0) * max(0, t - t0) / (t1 - t0)
+            return corners[-1][1]
+
+        def filtered(t):
+            y = 0
+            for (t0, u0), (t1, u1) in zip(corners, corners[1:]):
+                for start, sign in ((t0, 1), (t1, -1)):
+                    x = t - start
+                    if x > 0:
+                        y += sign * (u1 - u0) / (t1 - t0) * (x + math.expm1(-rate * x) / rate)
+            return y
+        source = "V1 a 0 PWL(" + " ".join(f"{t:g} {v:g}" for t, v in corners) + ")\nR1 x 0 1k\n"
+        pole = [(f, 1 / (1 + 1j * f / 1e8)) for f in (0, 1e8, 1e9)]
+        tables = {"MAG (0,1,0) (1g,1,0)": (line, 1e-12),
+                  "R_I " + " ".join(f"({f:g},{h.real:.12g},{h.imag:.12g})" for f, h in pole): (filtered, 2e-6)}
+        cases = [(table, delay) for table in tables for delay in (0.023, 0.31, 0.47, 0.49, 2.03)]
+
+        def run(case):
+            return self.waveform(f"{source}E1 x 0 FREQ {{V(a)}} {case[0]} DELAY={case[1]}n\n.tran 0.05n 10n", "v(x)")
+        for (table, delay), points in in_parallel(run, cases).items():
+            with self.subTest(table=table, delay=delay):
+                self.assertGreater(max(v for _, v in points), 0.8)
+                exact, delta = tables[table]
+                for t, v in points:
+                    self.assertAlmostEqual(v, exact(t - delay * 1e-9), delta=delta, msg=t)
+
     def test_a_loop_through_a_table_of_the_frequency(self):
         # An amplifier of 100 dB with poles at 10 Hz and 2 MHz in a gain of 10,
         # as the same poles with LAPLACE; a second pole left out would show

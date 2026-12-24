@@ -24,8 +24,10 @@ public:
         Real phase;      ///< [rad], not reduced to one turn
     };
 
+    /// The table of a filter with a delay [s] behind it, which takes
+    /// 2 pi f delay off each phase
     /// @throws std::invalid_argument if there is no entry or one is not as above
-    explicit FrequencyTable(std::vector<Entry> entries);
+    explicit FrequencyTable(std::vector<Entry> entries, Real delay = 0.0);
 
     /// The entries of a table of real and imaginary parts: between two of
     /// them the phase takes the shorter way
@@ -38,12 +40,15 @@ public:
     /// the value of the nearest end.
     Complex at(Real frequency) const;
 
+    /// With the delay in the phases
     const std::vector<Entry>& entries() const { return entries_; }
+    Real delay() const { return delay_; }
     Real first() const { return entries_.front().frequency; }
     Real last() const { return entries_.back().frequency; }
 
 private:
     std::vector<Entry> entries_;
+    Real delay_;
 };
 
 /// The table of an E or G line with FREQ: V(out) = H(f) V(in), both to ground,

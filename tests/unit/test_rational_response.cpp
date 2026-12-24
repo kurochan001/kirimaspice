@@ -129,6 +129,58 @@ TEST(RationalResponse, TakesADelayOutWhereItMustBe) {
     EXPECT_EQ(devices::fit_response(FrequencyTable(entries_of(shortly, 10.0, 1e6, 10))).response.delay, 0.0);
 }
 
+TEST(RationalResponse, AGivenDelayIsTheDelay) {
+    // Two entries show no difference between a delay of up to half a turn and
+    // an all-pass filter, and three none between a pole with a delay and more poles
+    const Real pole = kTurn * 1e8;
+    const std::vector<FrequencyTable::Entry> alone{{0.0, 1.0, 0.0}, {1e9, 1.0, 0.0}};
+    const auto one_pole = FrequencyTable::from_complex(
+        {{0.0, 1.0}, {1e8, 1.0 / Complex(1.0, 1.0)}, {1e9, 1.0 / Complex(1.0, 10.0)}});
+    for (const Real delay : {1e-12, 2e-11, 1e-10, 4e-10, 4.7e-10, 5e-10, 5.1e-10, 2.03e-9}) {
+        SCOPED_TRACE(delay);
+        const FittedResponse line = devices::fit_response(FrequencyTable(alone, delay));
+        EXPECT_EQ(line.response.delay, delay);
+        EXPECT_TRUE(line.response.terms.empty());
+        EXPECT_LE(line.between, 1e-14);
+        const FittedResponse fit = devices::fit_response(FrequencyTable(one_pole, delay));
+        EXPECT_EQ(fit.response.delay, delay);
+        ASSERT_EQ(fit.response.terms.size(), 1u);
+        EXPECT_LE(std::abs(fit.response.terms[0].rate / pole - 1.0), 1e-5);
+        EXPECT_LE(fit.error, 1e-5);
+    }
+    // One that changes no value by 0.1 % would only limit the step
+    EXPECT_EQ(devices::fit_response(FrequencyTable(one_pole, 1e-13)).response.delay, 0.0);
+}
+
+TEST(RationalResponse, AGivenDelayWithPhasesWithinATurn) {
+    // From one entry to the next the delay takes more than half a turn off, and
+    // hides where the phase was brought back
+    const Real delay = 1e-2;
+    auto entries = entries_of(butterworth, 10.0, 1e5, 20);
+    for (auto& entry : entries) entry.phase = std::remainder(entry.phase, kTurn);
+    const FittedResponse fit = devices::fit_response(FrequencyTable(entries, delay));
+    EXPECT_EQ(fit.response.delay, delay);
+    EXPECT_EQ(rates(fit.response).size(), 5u);
+    EXPECT_LE(fit.error, 1e-5);
+}
+
+TEST(RationalResponse, ATableMayHaveMoreDelayThanTheGivenOne) {
+    // The rest of it would need many poles
+    const auto delayed = [](Complex s) { return std::exp(-s * 5e-4) / (1.0 + s / kRate); };
+    const FittedResponse fit = devices::fit_response(FrequencyTable(entries_of(delayed, 1.0, 1e4, 60), 3e-4));
+    EXPECT_NEAR(fit.response.delay / 8e-4, 1.0, 1e-3);
+    ASSERT_EQ(fit.response.terms.size(), 1u);
+    EXPECT_LE(std::abs(fit.response.terms[0].rate / kRate - 1.0), 1e-4);
+}
+
+TEST(RationalResponse, ATableMayNeedAPartOfTheGivenDelay) {
+    // A low-pass so steep that it begins before its input: with all of the
+    // delay taken out nothing comes near
+    const FittedResponse fit = devices::fit_response(FrequencyTable({{0.0, 1.0, 0.0}, {5e3, 1.0, 0.0}, {6e3, 1e-3, 0.0}}, 3.2e-3));
+    EXPECT_LT(fit.response.delay, 3.2e-3);
+    EXPECT_LT(fit.error, 0.1);
+}
+
 TEST(RationalResponse, ATableFromAbove0HzKeepsTheOperatingPoint) {
     // The gain at 0 Hz is the real part of the first value, as in the operating point
     for (const bool integrator : {false, true}) {

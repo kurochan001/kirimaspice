@@ -45,6 +45,10 @@ struct FittedResponse {
 /// straight lines. H(0) is the real part of the table's value there, the gain
 /// of the operating point.
 ///
+/// FrequencyTable::delay, if given, is the delay of the response, unless the
+/// values cannot be had with it or another delay needs fewer poles. Without
+/// one a delay is taken out only where the values cannot be had with poles.
+///
 /// The poles come from the iteration of B. Gustavsen and A. Semlyen ("Rational
 /// approximation of frequency domain responses by vector fitting", IEEE Trans.
 /// Power Delivery 14, 1999, pp. 1052-1061), with the constraint of Gustavsen's

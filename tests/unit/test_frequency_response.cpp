@@ -52,6 +52,16 @@ TEST(FrequencyTable, TwoEntriesGiveADelay) {
     }
 }
 
+TEST(FrequencyTable, AGivenDelayTurnsThePhases) {
+    const Real delay = 0.47e-9;
+    const FrequencyTable table({{0.0, 1.0, 0.0}, {1e9, 0.5, -1.0}}, delay);
+    EXPECT_EQ(table.delay(), delay);
+    EXPECT_EQ(FrequencyTable({{0.0, 1.0, 0.0}}).delay(), 0.0);
+    for (const Real t : {0.0, 0.25, 1.0}) {
+        expect_near(table.at(t * 1e9), std::polar(std::pow(0.5, t), -t - 2.0 * kPi * t * 1e9 * delay));
+    }
+}
+
 // From a zero the magnitude rises in proportion, with the phase of the entry
 // beside it: j f / 100 Hz, and a gain that changes its sign
 TEST(FrequencyTable, BesideAZero) {
