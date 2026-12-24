@@ -55,10 +55,15 @@ public:
 
     static std::string own_name(std::string_view name) { return std::string(kPrefix) + to_lower_copy(name); }
 
-    /// A message of ExprTk with the functions named as the netlist has them
-    static std::string as_written(std::string message) {
-        for (auto at = message.find(kPrefix); at != std::string::npos; at = message.find(kPrefix, at)) {
-            message.erase(at, kPrefix.size());
+    /// A message of ExprTk with the functions named as the netlist has them:
+    /// without this prefix and `more` of them
+    static std::string as_written(std::string message, std::initializer_list<std::string_view> more = {}) {
+        std::vector<std::string_view> prefixes(more);
+        prefixes.push_back(kPrefix);
+        for (const auto prefix : prefixes) {
+            for (auto at = message.find(prefix); at != std::string::npos; at = message.find(prefix, at)) {
+                message.erase(at, prefix.size());
+            }
         }
         return message;
     }

@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -62,6 +63,8 @@ class RandomFunction : public exprtk::ifunction<Real> {
 public:
     /// The names, by which each function knows its rule
     static constexpr std::array<std::string_view, 5> kNames{"gauss", "agauss", "unif", "aunif", "limit"};
+    static constexpr std::string_view kPrefix = "random__";
+    static std::string own_name(std::string_view name) { return std::string(kPrefix) + to_lower_copy(name); }
 
     RandomFunction(std::string_view name, const RandomNumbers& numbers)
         : exprtk::ifunction<Real>(name.ends_with("gauss") ? 3 : 2), name_(name), numbers_(numbers) {}
@@ -88,7 +91,10 @@ class ExpressionFunction;
 /// What the body of every .FUNC of a netlist sees beside its arguments: the
 /// other functions, the parameters of the scope it is called in, the
 /// functions of ngspice that ExprTk has not, and the random functions where
-/// the expression may call them
+/// the expression may call them. A .FUNC takes the place of a built-in
+/// function of its name, as in ngspice-47 (.func sgn(x) {x+100}, run
+/// 2026-12-24): in ExprTk each has a name of its own (own_name), which no
+/// function of ExprTk and no parameter has.
 struct ExpressionFunctionScope {
     std::vector<std::pair<std::string, std::unique_ptr<ExpressionFunction>>> functions;
     std::map<std::string, Real> parameters;
@@ -99,26 +105,70 @@ struct ExpressionFunctionScope {
 
     /// An expression as ExprTk reads it: SPICE's operators in ExprTk's
     /// (SpiceOperators), numbers with scale factors written out, and the
-    /// random functions and those of SpiceFunctions, but for one that a
-    /// .FUNC of its name replaces, by names that no parameter can have
+    /// functions of this scope by the names they have there
     std::string prepare(const std::string& expression) const;
+
+    /// Add every function to `table`, or remove it
+    void add_to(exprtk::symbol_table<Real>& table) const;
+    void remove_from(exprtk::symbol_table<Real>& table) const;
+
+    static std::string own_name(std::string_view name) { return std::string(kPrefix) + to_lower_copy(name); }
+
+    /// A message of ExprTk with the functions named as the netlist has them
+    static std::string as_written(const std::string& message) {
+        return SpiceFunctions::as_written(message, {kPrefix, RandomFunction::kPrefix});
+    }
+
+private:
+    static constexpr std::string_view kPrefix = "func__";
+};
+
+/// A function of ExprTk with any number of arguments up to kMost, which
+/// calls `value` with them: ExprTk has one operator() for each number
+class FunctionOfValues : public exprtk::ifunction<Real> {
+public:
+    static constexpr std::size_t kMost = 20;  ///< ExprTk's limit
+    using exprtk::ifunction<Real>::ifunction;
+
+protected:
+    virtual Real value(std::span<const Real> arguments) = 0;
+};
+template<std::size_t>
+using OneArgument = const Real&;
+template<class Base, class Positions>
+class WithArguments;
+template<class Base, std::size_t... Positions>
+class WithArguments<Base, std::index_sequence<Positions...>> : public Base {
+public:
+    using Base::Base;
+    using Base::operator();
+    Real operator()(OneArgument<Positions>... arguments) override {
+        const std::array<Real, sizeof...(Positions)> values{arguments...};
+        return this->value(values);
+    }
+};
+template<std::size_t Count>
+struct UpToArguments {
+    using type = WithArguments<typename UpToArguments<Count - 1>::type, std::make_index_sequence<Count>>;
+};
+template<>
+struct UpToArguments<0> {
+    using type = WithArguments<FunctionOfValues, std::index_sequence<>>;
 };
 
 /// One .FUNC, from its data "args|expression" (SimulationConfig::global_funcs),
-/// as a function of ExprTk with one to three arguments. Its body sees, in this
-/// order, its arguments, ExprTk's constants and e, the parameters of the
-/// scope and the netlist's other functions, as ngspice-45.2 reads them (run
-/// 2026-11-28): an argument hides a parameter of its name, and in a
-/// subcircuit the parameter is the instance's. A call nested deeper than
-/// kMaxDepth, as by a function that calls itself, is an error; ngspice-45.2
-/// stops with a crash there.
-class ExpressionFunction : public exprtk::ifunction<Real> {
+/// as a function of ExprTk. Its body sees, in this order, its arguments,
+/// ExprTk's constants and e, the parameters of the scope and the netlist's
+/// other functions, as ngspice-45.2 reads them (run 2026-11-28): an argument
+/// hides a parameter of its name, and in a subcircuit the parameter is the
+/// instance's. A call nested deeper than kMaxDepth, as by a function that
+/// calls itself, is an error; ngspice-45.2 stops with a crash there.
+class ExpressionFunction : public UpToArguments<FunctionOfValues::kMost>::type {
 public:
-    static constexpr std::size_t kMaxArguments = 3;
     static constexpr int kMaxDepth = 100;
 
     ExpressionFunction(std::string name, const std::string& data, const ExpressionFunctionScope& scope)
-        : exprtk::ifunction<Real>(arity_of(data)), name_(std::move(name)), scope_(scope) {
+        : UpToArguments<kMost>::type(arity_of(data)), name_(std::move(name)), scope_(scope) {
         const std::size_t pipe = data.find('|');
         names_ = split_function_arguments(data.substr(0, pipe));
         body_ = data.substr(pipe + 1);
@@ -126,24 +176,15 @@ public:
         body_.erase(body_.find_last_not_of(" \t") + 1);
     }
 
-    Real operator()(const Real& a) override { return call({a, 0.0, 0.0}); }
-    Real operator()(const Real& a, const Real& b) override { return call({a, b, 0.0}); }
-    Real operator()(const Real& a, const Real& b, const Real& c) override {
-        return call({a, b, c});
-    }
-
     /// The number of arguments of the data "args|expression"; an error for
-    /// data without the separator or with no or more than three arguments
+    /// data without the separator or with too many arguments
     static std::size_t arity_of(const std::string& data) {
         const std::size_t pipe = data.find('|');
         if (pipe == std::string::npos) {
             throw std::runtime_error("Invalid .FUNC data format");
         }
         const std::size_t n = split_function_arguments(data.substr(0, pipe)).size();
-        if (n == 0 || n > kMaxArguments) {
-            throw std::runtime_error(
-                fmt::format("unsupported argument count {} (1 to {})", n, kMaxArguments));
-        }
+        if (n > kMost) throw std::runtime_error(fmt::format("it has {} arguments, more than {}", n, kMost));
         return n;
     }
 
@@ -157,12 +198,12 @@ private:
     /// The compiled body, which reads the arguments from `values`
     struct Body {
         std::uint64_t version = 0;  ///< of the scope's parameters it was compiled with
-        std::array<Real, kMaxArguments> values{};
+        std::vector<Real> values;
         exprtk::symbol_table<Real> table;
         exprtk::expression<Real> expression;
     };
 
-    Real call(const std::array<Real, kMaxArguments>& values) {
+    Real value(std::span<const Real> arguments) override {
         static thread_local int depth = 0;
         struct Nesting {
             Nesting() { ++depth; }
@@ -179,7 +220,7 @@ private:
             ~Running() { --calls; }
             std::size_t& calls;
         } running(running_);
-        body.values = values;
+        std::ranges::copy(arguments, body.values.begin());
         return body.expression.value();
     }
 
@@ -192,6 +233,7 @@ private:
         if (!bodies_[outer] || bodies_[outer]->version != scope_.version) {
             auto body = std::make_unique<Body>();
             body->version = scope_.version;
+            body->values.resize(names_.size());
             compile(body->values, body->table, body->expression);
             bodies_[outer] = std::move(body);
         }
@@ -200,10 +242,10 @@ private:
 
     /// Fill `table` with what the body sees and compile the body into
     /// `expression`, which reads the arguments from `values`
-    void compile(std::array<Real, kMaxArguments>& values, exprtk::symbol_table<Real>& table,
+    void compile(std::vector<Real>& values, exprtk::symbol_table<Real>& table,
                  exprtk::expression<Real>& expression) {
         // A name already in the table is not added again: the arguments come
-        // first, so they hide parameters and functions of their names.
+        // first, so they hide parameters of their names.
         for (std::size_t i = 0; i < names_.size(); ++i) {
             table.add_variable(names_[i], values[i]);
         }
@@ -214,20 +256,12 @@ private:
                 table.add_constant(name, value);
             }
         }
-        for (const auto& [name, function] : scope_.functions) {
-            if (!table.symbol_exists(name)) {
-                table.add_function(name, *function);
-            }
-        }
-        for (const auto& [name, function] : scope_.random_functions) {
-            table.add_function(name, *function);
-        }
-        scope_.spice_functions.add_to(table);
+        scope_.add_to(table);
         expression.register_symbol_table(table);
         exprtk::parser<Real> parser;
         if (!parser.compile(scope_.prepare(body_), expression)) {
             throw std::runtime_error(fmt::format("Failed to compile .FUNC expression: {}: {}", body_,
-                                                 SpiceFunctions::as_written(parser.error())));
+                                                 ExpressionFunctionScope::as_written(parser.error())));
         }
     }
 
@@ -240,13 +274,30 @@ private:
 };
 
 inline std::string ExpressionFunctionScope::prepare(const std::string& expression) const {
-    return expand_scale_factors(rename_functions(SpiceOperators::translate(expression), [&](const std::string& name) {
-        const std::string random = "random__" + to_lower_copy(name);
+    const auto renamed = rename_functions(expression, [&](const std::string& name) {
+        const auto own = [&](const auto& function) { return equals_icase(function.first, name); };
+        if (std::ranges::any_of(functions, own)) return own_name(name);
+        const std::string random = RandomFunction::own_name(name);
         if (random_functions.contains(random)) return random;
-        const bool replaced = std::any_of(functions.begin(), functions.end(),
-                                          [&](const auto& own) { return equals_icase(own.first, name); });
-        return !replaced && spice_functions.contains(name) ? SpiceFunctions::own_name(name) : name;
-    }));
+        return spice_functions.contains(name) ? SpiceFunctions::own_name(name) : name;
+    });
+    return expand_scale_factors(SpiceOperators::translate(renamed));
+}
+
+inline void ExpressionFunctionScope::add_to(exprtk::symbol_table<Real>& table) const {
+    for (const auto& [name, function] : functions) {
+        if (!table.add_function(own_name(name), *function)) {
+            spdlog::warn("Failed to add .FUNC '{}' to the expression symbols", name);
+        }
+    }
+    for (const auto& [name, function] : random_functions) table.add_function(name, *function);
+    spice_functions.add_to(table);
+}
+
+inline void ExpressionFunctionScope::remove_from(exprtk::symbol_table<Real>& table) const {
+    for (const auto& [name, function] : functions) table.remove_function(own_name(name));
+    for (const auto& [name, function] : random_functions) table.remove_function(name);
+    spice_functions.remove_from(table);
 }
 
 /// The .FUNC functions of a netlist (SimulationConfig::global_funcs), for
@@ -281,7 +332,7 @@ public:
         for (const auto name : RandomFunction::kNames) {
             if (std::none_of(definitions.begin(), definitions.end(),
                              [&](const auto& own) { return equals_icase(own.first, name); })) {
-                scope_->random_functions.emplace(fmt::format("random__{}", name),
+                scope_->random_functions.emplace(RandomFunction::own_name(name),
                                                  std::make_unique<RandomFunction>(name, scope_->random));
             }
         }
@@ -306,7 +357,7 @@ public:
         compiled.register_symbol_table(table);
         exprtk::parser<Real> parser;
         if (!parser.compile(prepare(expression), compiled)) {
-            throw std::runtime_error(fmt::format("{}: {}", what, SpiceFunctions::as_written(parser.error())));
+            throw std::runtime_error(fmt::format("{}: {}", what, ExpressionFunctionScope::as_written(parser.error())));
         }
         const Real value = compiled.value();
         if (std::isnan(value)) {
@@ -322,7 +373,7 @@ public:
         if (!scope_->random.normal ||
             std::none_of(RandomFunction::kNames.begin(), RandomFunction::kNames.end(), [&](std::string_view name) {
                 return calls_function(expression, name) &&
-                       scope_->random_functions.contains(fmt::format("random__{}", name));
+                       scope_->random_functions.contains(RandomFunction::own_name(name));
             })) {
             return std::nullopt;
         }
@@ -349,17 +400,7 @@ public:
     }
 
     /// Add every function to `table`. The functions must outlive the table's use.
-    void add_to(exprtk::symbol_table<Real>& table) {
-        for (auto& [name, function] : scope_->functions) {
-            if (!table.add_function(name, *function)) {
-                spdlog::warn("Failed to add .FUNC '{}' to the expression symbols", name);
-            }
-        }
-        for (auto& [name, function] : scope_->random_functions) {
-            table.add_function(name, *function);
-        }
-        scope_->spice_functions.add_to(table);
-    }
+    void add_to(exprtk::symbol_table<Real>& table) const { scope_->add_to(table); }
 
     /// Compile the body of every function that `expression` calls, and of
     /// the functions those bodies call, in this scope, so that a body that
@@ -387,15 +428,7 @@ public:
     }
 
     /// Remove from `table` every function that add_to added
-    void remove_from(exprtk::symbol_table<Real>& table) const {
-        for (const auto& [name, function] : scope_->functions) {
-            table.remove_function(name);
-        }
-        for (const auto& [name, function] : scope_->random_functions) {
-            table.remove_function(name);
-        }
-        scope_->spice_functions.remove_from(table);
-    }
+    void remove_from(exprtk::symbol_table<Real>& table) const { scope_->remove_from(table); }
 
 private:
     // Held where it does not move, as each function refers to it

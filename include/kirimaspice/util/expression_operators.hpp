@@ -14,8 +14,9 @@ namespace kirimaspice::util {
 /// ** as ^, && and || as `and` and `or`, !x as not(x), and powers in a row
 /// from the left, 2^3^x as (2^3)^x, where ExprTk takes them from the right.
 /// ngspice-47 reads them so, both in braces and in a B expression, and
-/// 2^-x^3 as 2^(-(x^3)) in the latter (run 2026-12-24). Everything else is kept as written. The arguments of V( and
-/// I( must be gone, as a node's name may hold any of these characters.
+/// 2^-x^3 as 2^(-(x^3)) in the latter (run 2026-12-24). Everything else is
+/// kept as written. The arguments of V( and I( must be gone, as a node's name
+/// may hold any of these characters.
 class SpiceOperators {
 public:
     static std::string translate(std::string_view expression) {

@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace kirimaspice::util {
 
@@ -150,6 +151,47 @@ inline std::optional<FunctionCall> find_function_call(const std::string& text, s
         return call;
     }
     return std::nullopt;
+}
+
+/// The arguments of a call, the texts between its commas; none for f()
+inline std::vector<std::string> call_arguments(const std::string& text, const FunctionCall& call) {
+    std::vector<std::string> arguments(1);
+    int depth = 0;
+    for (std::size_t k = call.open + 1; k < call.end; ++k) {
+        if (text[k] == '(') ++depth;
+        if (text[k] == ')') --depth;
+        if (text[k] == ',' && depth == 0) arguments.emplace_back();
+        else arguments.back() += text[k];
+    }
+    if (arguments.size() == 1 && trim_copy(arguments.front()).empty()) arguments.clear();
+    return arguments;
+}
+
+/// A function that a .FUNC line defines
+struct FunctionDefinition {
+    std::string name;
+    std::vector<std::string> arguments;
+    std::string body;  ///< inside the outer braces
+};
+
+/// The definition of a line .FUNC <name>(<argument>, ...) {<body>}, the
+/// keyword in any case; nothing if it is not in this form
+inline std::optional<FunctionDefinition> read_function_definition(const std::string& line) {
+    constexpr std::string_view kKeyword = ".FUNC";
+    const std::string text = trim_copy(line);
+    if (!starts_with_icase(text, kKeyword)) return std::nullopt;
+    const std::size_t open = text.find('(');
+    const std::size_t close = text.find(')');
+    if (open == std::string::npos || close == std::string::npos || close < open) return std::nullopt;
+    const std::size_t brace = text.find('{', close);
+    const std::size_t last = text.rfind('}');
+    if (brace == std::string::npos || last == std::string::npos || last < brace) return std::nullopt;
+    FunctionDefinition out;
+    out.name = trim_copy(text.substr(kKeyword.size(), open - kKeyword.size()));
+    if (out.name.empty()) return std::nullopt;
+    out.body = text.substr(brace + 1, last - brace - 1);
+    for (const auto& argument : call_arguments(text, {0, open, close})) out.arguments.push_back(trim_copy(argument));
+    return out;
 }
 
 /// Whether `text` calls `name`

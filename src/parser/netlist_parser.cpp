@@ -3848,65 +3848,20 @@ static void parse_optimize_directive(const std::vector<std::string>& tokens, Par
     state.config->optimizer = std::move(optimizer);
 }
 
-static void parse_func_directive(const std::vector<std::string>& tokens, const std::string& line, ParseState& state) {
-    // Parse .FUNC directive (Global function definitions)
-    // Syntax: .FUNC fname(arg1, arg2, ...) {expression}
-    // Example: .FUNC RC(r, c) {r*c}
-    if (tokens.size() < 2) {
-        throw ParseError("Invalid .FUNC syntax: .FUNC name(args) {expr}",
-                        state.line_number);
+// A .FUNC line. The last definition of a name, in either case, holds.
+static void parse_func_directive(const std::string& line, ParseState& state) {
+    const auto definition = util::read_function_definition(line);
+    if (!definition) {
+        throw ParseError("Invalid .FUNC syntax: .FUNC <name>(<argument>, ...) {<expression>}", state.line_number);
     }
-
-    // The definition is the text of the line after the keyword (to handle
-    // spaces in the expression). The keyword is in any case, .func, .FUNC or
-    // .Func, as every directive's.
-    static constexpr std::string_view kKeyword = ".FUNC";
-    std::string func_def = line;
-    const auto keyword = std::search(func_def.begin(), func_def.end(), kKeyword.begin(),
-                                     kKeyword.end(), [](char a, char b) {
-                                         return std::toupper(static_cast<unsigned char>(a)) ==
-                                                std::toupper(static_cast<unsigned char>(b));
-                                     });
-    if (keyword == func_def.end()) {
-        throw ParseError("Invalid .FUNC syntax: .FUNC name(args) {expr}", state.line_number);
+    const auto& [name, arguments, body] = *definition;
+    if (arguments.size() > util::ExpressionFunction::kMost) {
+        throw ParseError(fmt::format(".FUNC {} has {} arguments, more than {}", name, arguments.size(),
+                                     util::ExpressionFunction::kMost), state.line_number);
     }
-    func_def = func_def.substr(static_cast<std::size_t>(keyword - func_def.begin()) +
-                               kKeyword.size());  // Skip ".FUNC"
-
-    // Trim whitespace
-    func_def.erase(0, func_def.find_first_not_of(" \t"));
-
-    // Parse function signature: fname(arg1, arg2, ...)
-    size_t paren_open = func_def.find('(');
-    size_t paren_close = func_def.find(')');
-
-    if (paren_open == std::string::npos || paren_close == std::string::npos) {
-        throw ParseError("Invalid .FUNC syntax: missing parentheses",
-                        state.line_number);
-    }
-
-    std::string func_name = func_def.substr(0, paren_open);
-    func_name.erase(0, func_name.find_first_not_of(" \t"));
-    func_name.erase(func_name.find_last_not_of(" \t") + 1);
-
-    std::string args = func_def.substr(paren_open + 1, paren_close - paren_open - 1);
-
-    // Parse expression: {expression}
-    size_t brace_open = func_def.find('{', paren_close);
-    size_t brace_close = func_def.rfind('}');
-
-    if (brace_open == std::string::npos || brace_close == std::string::npos) {
-        throw ParseError("Invalid .FUNC syntax: missing braces around expression",
-                        state.line_number);
-    }
-
-    std::string expression = func_def.substr(brace_open + 1, brace_close - brace_open - 1);
-
-    // Store function definition as "args|expression"
-    std::string func_data = args + "|" + expression;
-    state.config->global_funcs[func_name] = func_data;
-
-    spdlog::debug("Parsed .FUNC {}({})", func_name, args);
+    auto& functions = state.config->global_funcs;
+    std::erase_if(functions, [&](const auto& earlier) { return util::equals_icase(earlier.first, name); });
+    functions[name] = fmt::format("{}|{}", fmt::join(arguments, ", "), body);
 }
 
 // The models of the scope that a .MODEL line stands in
@@ -7147,7 +7102,7 @@ static void read_global_definitions(const std::string& content, ParseState& stat
         } else if (directive == ".ENDS") {
             depth = std::max(0, depth - 1);
         } else if (directive == ".FUNC") {
-            parse_func_directive(tokens, line, state);
+            parse_func_directive(line, state);
         } else if (directive == ".PARAM" && depth == 0) {
             if (tokens.size() < 2) {
                 throw ParseError("Invalid .PARAM syntax: .PARAM name=value [name2=value2 ...]",

@@ -210,6 +210,44 @@ TEST(GlobalParams, EveryCallHasItsOwnArguments) {
     }
 }
 
+// A .FUNC takes the place of a built-in function of its name, has as many
+// arguments as its line gives it, and its last definition holds. The values
+// are those of ngspice-47 (run 2026-12-24). Before, sgn, clamp, max, sum and
+// sqrt were ExprTk's, with a warning, and a function with no or with more
+// than three arguments was left out.
+TEST(GlobalParams, FunctionsTakeTheirOwnNamesAndArguments) {
+    const struct {
+        std::string function, call;
+        Real expected;
+    } cases[] = {
+        {".func sgn(x) {x+100}", "sgn(2)", 102.0},
+        {".func clamp(x,a,b) {x+a+b}", "clamp(2,1,2)", 5.0},
+        {".func max(x,y) {x*y+7}", "max(2,3)", 13.0},
+        {".func sum(x,y) {x-y}", "sum(5,2)", 3.0},
+        {".func sqrt(x) {x*10}", "SQRT(5)", 50.0},
+        {".func ln(x) {x*3}\n.func f(x) {ln(x)+1}", "f(5)", 16.0},
+        {".func ct() {3}", "ct()*2", 6.0},
+        {".func f(a,b,c,d,e,g) {a+b*c+d*e+g}", "f(1,2,3,4,5,6)", 33.0},
+        {".func f(x) {x}\n.func F(x) {2*x}", "f(4)", 8.0},
+        {".param f=3\n.func f(x) {x*f}", "f(4)", 12.0},
+    };
+    for (const auto& c : cases) {
+        try {
+            const std::string start = "t\n" + c.function + "\nV1 a 0 1\n";
+            EXPECT_NEAR(current(start + "R1 a 0 {" + c.call + "}\n.end\n"), 1.0 / c.expected, 1e-12) << c.call;
+            EXPECT_NEAR(current(start + "B1 a 0 I=" + c.call + "\n.end\n"), c.expected, 1e-9) << c.call;
+        } catch (const std::exception& e) {
+            ADD_FAILURE() << c.function << ": " << e.what();
+        }
+    }
+    std::string many = "a0";
+    for (int k = 1; k < 21; ++k) many += ",a" + std::to_string(k);
+    for (const std::string line : {".func f(" + many + ") {a0}", std::string(".func f {1}"), std::string(".func (x) {x}")}) {
+        EXPECT_THROW((void)parser::NetlistParser().parse_string("t\n" + line + "\nR1 a 0 1\n.end\n"), parser::ParseError)
+            << line;
+    }
+}
+
 // An expression in single quotes is one in braces, as in ngspice-42 (these
 // currents, run 2026-12-18): on an element line, with blanks, on a .PARAM, a
 // .SUBCKT, an X and a .MODEL line. Before, the first was "Invalid number

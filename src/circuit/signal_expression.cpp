@@ -177,7 +177,7 @@ SignalExpression::SignalExpression(const std::string& expression,
         exprtk::parser<Real> parser;
         if (!parser.compile(impl_->functions.prepare(text), compiled)) {
             throw std::runtime_error(fmt::format("cannot compile the expression '{}': {}", expression,
-                                                 util::SpiceFunctions::as_written(parser.error())));
+                                                 util::ExpressionFunctionScope::as_written(parser.error())));
         }
     };
     compile(without_ddt, impl_->expr);
