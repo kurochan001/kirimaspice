@@ -1172,50 +1172,84 @@ static void parse_tline_device(const std::vector<std::string>& tokens, const std
                  dev_name, ap, an, bp, bn, z0, td);
 }
 
-static void parse_tline_lumped_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
+// A lossy line's values per unit length and its delay
+struct LossyLineValues {
+    Real r = 0.0;
+    Real l = 0.0;
+    Real c = 0.0;
+    Real g = 0.0;
+    Real td = 0.0;
+};
+
+// The values of an LTRA card, whose length LEN gives the delay LEN sqrt(L C).
+// ngspice's controls of its own convolution (REL, ABS, COMPACTREL, ...) have
+// no meaning here
+static LossyLineValues read_ltra_card(const std::string& name, ParseState& state) {
+    const ModelDefinition* model = state.config->find_model(name);
+    if (!model) {
+        throw UnresolvedDefinition(fmt::format("Undefined LTRA model: {}", name), state.line_number);
+    }
+    if (model->device_type != DeviceType::TLINE_LOSSY) {
+        throw ParseError(fmt::format("Model {} is not of the type LTRA", name), state.line_number);
+    }
+    LossyLineValues line;
+    Real length = 0.0;
+    const std::map<std::string, Real*> known = {
+        {"r", &line.r}, {"l", &line.l}, {"c", &line.c}, {"g", &line.g}, {"len", &length}};
+    std::vector<std::string> unused;
+    for (const auto& [key, value] : model->params) {
+        if (const auto it = known.find(key); it != known.end()) {
+            *it->second = value;
+        } else {
+            unused.push_back(util::to_upper_copy(key));
+        }
+    }
+    warn_unused_card_names(state, fmt::format("Model {}", name), unused);
+    if (!(line.l > 0.0) || !(line.c > 0.0) || !(length > 0.0)) {
+        throw ParseError(fmt::format("Model {}: L, C and LEN must be above 0 (a line without L or C is not "
+                                     "supported)", name),
+                         state.line_number);
+    }
+    line.td = length * std::sqrt(line.l * line.c);
+    return line;
+}
+
+static void parse_lossy_line_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
     // Lossy Transmission Line (O-element):
     // O<name> <ap> <an> <bp> <bn> R=<r> L=<l> C=<c> G=<g> TD=<td>
-    if (tokens.size() < 5) {
-        throw ParseError("Invalid O-line syntax (O<name> <ap> <an> <bp> <bn> R= L= C= G= TD=)", state.line_number);
+    // O<name> <ap> <an> <bp> <bn> <LTRA model>
+    if (tokens.size() < 6) {
+        throw ParseError("Invalid O-line syntax (O<name> <ap> <an> <bp> <bn> R= L= C= G= TD=, or the name of an "
+                         "LTRA model)", state.line_number);
     }
 
-    std::string ap = tokens[1];
-    std::string an = tokens[2];
-    std::string bp = tokens[3];
-    std::string bn = tokens[4];
-
-    Real r = 0.0, l = 0.0, c = 0.0, g = 0.0, td = 0.0;
-    bool has_td = false;
-
-    for (std::size_t i = 5; i < tokens.size(); ++i) {
-        std::string token = tokens[i];
-        std::string token_upper = token;
-        std::transform(token_upper.begin(), token_upper.end(), token_upper.begin(), ::toupper);
-
-        auto eq_pos = token_upper.find('=');
-        if (eq_pos == std::string::npos) continue;
-
-        std::string param = token_upper.substr(0, eq_pos);
-        std::string value = token.substr(eq_pos + 1);
-
-        if (param == "R") r = read_element_value(value, state);
-        else if (param == "L") l = read_element_value(value, state);
-        else if (param == "C") c = read_element_value(value, state);
-        else if (param == "G") g = read_element_value(value, state);
-        else if (param == "TD") { td = read_element_value(value, state); has_td = true; }
+    LossyLineValues line;
+    if (tokens[5].find('=') == std::string::npos) {
+        line = read_ltra_card(tokens[5], state);
+        for (std::size_t i = 6; i < tokens.size(); ++i) warn_unused_token(state, dev_name, tokens[i]);
+    } else {
+        const std::map<std::string, Real*> known = {
+            {"R", &line.r}, {"L", &line.l}, {"C", &line.c}, {"G", &line.g}, {"TD", &line.td}};
+        for (std::size_t i = 5; i < tokens.size(); ++i) {
+            const auto eq_pos = tokens[i].find('=');
+            const auto it = known.find(util::to_upper_copy(tokens[i].substr(0, eq_pos)));
+            if (eq_pos != std::string::npos && it != known.end()) {
+                *it->second = read_element_value(tokens[i].substr(eq_pos + 1), state);
+            } else {
+                warn_unused_token(state, dev_name, tokens[i]);
+            }
+        }
+        if (!(line.td > 0.0)) {
+            throw ParseError("O-line missing or invalid TD (>0 required)", state.line_number);
+        }
     }
 
-    if (!has_td || td <= 0.0) {
-        throw ParseError("O-line missing or invalid TD (>0 required)", state.line_number);
-    }
-
-    r /= state.instance_copies;
-    l /= state.instance_copies;
-    c *= state.instance_copies;
-    g *= state.instance_copies;
-    state.circuit->add_tline_lossy(dev_name, ap, an, bp, bn, r, l, c, g, td);
-    spdlog::debug("Added TLineLossy: {} (A={},{}, B={},{}, R={} L={} C={} G={} TD={} s)",
-                  dev_name, ap, an, bp, bn, r, l, c, g, td);
+    line.r /= state.instance_copies;
+    line.l /= state.instance_copies;
+    line.c *= state.instance_copies;
+    line.g *= state.instance_copies;
+    state.circuit->add_tline_lossy(dev_name, tokens[1], tokens[2], tokens[3], tokens[4],
+                                   line.r, line.l, line.c, line.g, line.td);
 }
 
 static void parse_subcircuit_instance_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
@@ -1422,7 +1456,7 @@ void parse_element(const std::vector<std::string>& line_tokens, char dev_type,
             case 'H': parse_ccvs_device(tokens, dev_name, state); break;
             case 'K': parse_mutual_inductance_device(tokens, dev_name, state); break;
             case 'T': parse_tline_device(tokens, dev_name, state); break;
-            case 'O': parse_tline_lumped_device(tokens, dev_name, state); break;
+            case 'O': parse_lossy_line_device(tokens, dev_name, state); break;
             case 'X': parse_subcircuit_instance_device(tokens, dev_name, state); break;
             default:
                 break;  // rejected above

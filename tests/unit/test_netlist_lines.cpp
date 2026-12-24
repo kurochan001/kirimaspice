@@ -436,6 +436,37 @@ TEST(NetlistLines, LossyLineValuesInBraces) {
     EXPECT_DOUBLE_EQ(o1->td(), 2e-9);
 }
 
+// ngspice's form of the O line: the values are on an LTRA card, in any scope,
+// and the delay is LEN sqrt(L C)
+TEST(NetlistLines, LossyLineOfAnLtraCard) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(
+        "t\nV1 a 0 1\nO1 a 0 b 0 lm\n.model LM LTRA(r=5 g=1u l=250n c=100p len=2 rel=1.2 nocontrol)\n"
+        ".subckt cable p q ohms=1\nO1 p 0 q 0 lm\n.model lm ltra r={ohms} l=1u c=1u len=3\n.ends\n"
+        "X1 b c cable ohms=7\nR1 c 0 50\n.op\n.end\n");
+    ASSERT_NE(parsed.circuit, nullptr);
+    parsed.circuit->expand_all_subcircuits();
+    const auto o1 = device_as<devices::TLineLossy>(parsed, "O1");
+    ASSERT_NE(o1, nullptr);
+    EXPECT_DOUBLE_EQ(o1->r(), 5.0);
+    EXPECT_DOUBLE_EQ(o1->g(), 1e-6);
+    EXPECT_DOUBLE_EQ(o1->l(), 250e-9);
+    EXPECT_DOUBLE_EQ(o1->c(), 100e-12);
+    EXPECT_NEAR(o1->td(), 10e-9, 1e-22);
+    EXPECT_NEAR(o1->length(), 2.0, 1e-14);
+    const auto inner = device_as<devices::TLineLossy>(parsed, "X1.O1");
+    ASSERT_NE(inner, nullptr);
+    EXPECT_DOUBLE_EQ(inner->r(), 7.0);
+    EXPECT_DOUBLE_EQ(inner->td(), 3e-6);
+
+    for (const std::string card : {"", ".model lm d", ".model lm ltra(r=5 l=250n c=100p)", ".model lm ltra(r=5 c=1p len=1)",
+                                   ".model lm ltra(r=5 l=1n len=1)", ".model lm ltra(l=1n c=1p len=-1)"}) {
+        EXPECT_THROW(parser.parse_string("t\nV1 a 0 1\nO1 a 0 b 0 lm\nR1 b 0 50\n" + card + "\n.op\n.end\n"),
+                     parser::ParseError)
+            << card;
+    }
+}
+
 // Where a number is read, text after the number other than letters is an
 // error, not dropped (parse_value_with_unit): R1 a 0 2*1k was 2 ohm, 1.5.3k
 // was 1.5 kohm. ngspice-47 (run 2026-11-21) stops on the first ("unknown

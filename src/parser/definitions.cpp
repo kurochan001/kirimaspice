@@ -107,6 +107,8 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
         device_type = DeviceType::VSWITCH;
     } else if (device_type_str == "CSW") {
         device_type = DeviceType::ISWITCH;
+    } else if (device_type_str == "LTRA") {
+        device_type = DeviceType::TLINE_LOSSY;
     } else if (device_type_str == "R" || device_type_str == "RES") {
         device_type = DeviceType::RESISTOR;
     } else if (device_type_str == "C") {
@@ -132,7 +134,7 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
     } else if (device_type_str == "PJF") {
         device_type = DeviceType::JFET_P;
     } else {
-        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected R, C, L, NPN, PNP, D, NMOS, PMOS, NMF, PMF, NJF, PJF, SW, CSW, DAC_BRIDGE, ADC_BRIDGE)",
+        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected R, C, L, NPN, PNP, D, NMOS, PMOS, NMF, PMF, NJF, PJF, SW, CSW, LTRA, DAC_BRIDGE, ADC_BRIDGE)",
                                     device_type_str), state.line_number);
     }
 
@@ -327,10 +329,11 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
     }
 
     // The model parameters are in netlist units here. Only semiconductor
-    // cards inherit TNOM. Bridges and switches have no temperature model.
+    // cards inherit TNOM. Bridges, switches and lines have no temperature model.
     if (state.config->nominal_temperature_celsius &&
         device_type != DeviceType::ADC_BRIDGE && device_type != DeviceType::DAC_BRIDGE &&
-        device_type != DeviceType::VSWITCH && device_type != DeviceType::ISWITCH) {
+        device_type != DeviceType::VSWITCH && device_type != DeviceType::ISWITCH &&
+        device_type != DeviceType::TLINE_LOSSY) {
         params.try_emplace("tnom", *state.config->nominal_temperature_celsius);
     }
 

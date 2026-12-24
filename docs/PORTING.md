@@ -59,7 +59,7 @@ programs and means another device.
 | `R C L K V I E F G H B D Q J S W T X` | As in SPICE | The same; `S` with three nodes and `NAME=value` parameters is an SCR |
 | `M` | MOSFET | The same, but compare the `LEVEL` (below) |
 | `Z` | MESFET | The same, `LEVEL=1` only |
-| `O` | Lossy line, parameters on an `LTRA` card | Lossy line, parameters on its own line |
+| `O` | Lossy line, parameters on an `LTRA` card | The same, with `L` and `C` above 0; or parameters on its own line |
 | `A` | Any XSPICE code model | `adc_bridge` and `dac_bridge` only, in a mixed-signal session |
 | **`Y`** | **Single lossy line (TXL)** | **TRIAC** |
 | `N`, `P`, `U` | Verilog-A or numerical device, coupled lines, RC line or digital block | Parse error |
@@ -238,10 +238,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **Element letters and model types.** The elements are
   `A B C D E F G H I J K L M O Q R S T V W X Y Z`; any other letter, such
   as ngspice's `U`, `P` or `N`, is an error. `Y` is a TRIAC and an `S` with three
-  nodes an SCR, with their parameters on the element line, and `O` takes `R`, `L`, `C`, `G`
-  and `TD` on its line. `.MODEL` takes the types `R`, `C`, `L`, `D`, `NPN`, `PNP`,
-  `NMOS`, `PMOS`, `NJF`, `PJF`, `NMF`, `PMF`, `SW`, `CSW`, `ADC_BRIDGE` and
-  `DAC_BRIDGE`; a card of another type, such as ngspice's `LTRA`, is an
+  nodes an SCR, with their parameters on the element line, and `O` takes
+  an `LTRA` card, or `R`, `L`, `C`, `G` and `TD` on its line. `.MODEL` takes the types `R`, `C`, `L`, `D`, `NPN`, `PNP`,
+  `NMOS`, `PMOS`, `NJF`, `PJF`, `NMF`, `PMF`, `SW`, `CSW`, `LTRA`, `ADC_BRIDGE` and
+  `DAC_BRIDGE`; a card of another type, such as ngspice's `URC`, is an
   error, and the lines that name such a card must be rewritten. An `A` element is an `adc_bridge` or a
   `dac_bridge` for a [mixed-signal session](MIXED_SIGNAL.md); run alone,
   the program stops with an input error that names it

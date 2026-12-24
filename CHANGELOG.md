@@ -14,6 +14,9 @@
   line of 2 m, 50 Ω and `R=5` differed by up to 0.17 V on its edge, and is now
   within 10<sup>−8</sup> V of the exact answer. Results with a lossy line
   change. The step is limited to `TD`, no longer to a sixteenth of it.
+- **`O` takes an `LTRA` card, as in ngspice:** `O1 a 0 b 0 lm` with
+  `.model lm ltra(r=5 l=250n c=100p len=2)`. It was an error. `L` and `C` must
+  be above 0. A word of an `O` line that is not used is named in a warning.
 
 ## v0.0.2 — 2026-12-25
 
