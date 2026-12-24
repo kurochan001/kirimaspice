@@ -81,7 +81,7 @@ class CliOptions(unittest.TestCase):
     def test_exit_codes_are_those_of_kirimasim(self):
         # 0 finished, 1 an analysis failed, 2 an error of the command line
         # or the input, 3 an internal error (kirimasim's docs/spec/CLI.md 5)
-        (self.directory / "parse.cir").write_text("t\nV1 a 0 1\nW1 a 0 1k\n.end\n")
+        (self.directory / "parse.cir").write_text("t\nV1 a 0 1\nU1 a 0 1k\n.end\n")
         (self.directory / "fails.cir").write_text("t\nV1 in 0 1\nV2 in 0 2\nR1 in 0 1k\n.end\n")
         cases = [
             ((), 0),
