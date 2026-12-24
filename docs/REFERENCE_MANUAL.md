@@ -277,9 +277,9 @@ semiconductor devices do.
 
 | Element | Syntax | Notes |
 | --- | --- | --- |
-| Resistor | `R<name> <n+> <n-> <value> [TC1=<v>] [TC2=<v>]` | R(T) = R (1 + TC1 (T − TNOM) + TC2 (T − TNOM)²), TNOM from `.OPTIONS TNOM` (default 27 °C); other tokens are named in a warning and not used |
-| Capacitor | `C<name> <n+> <n-> <value> [IC=<V>]` | `IC=`: the voltage from `<n+>` to `<n->` at the start of a transient under `UIC`, not used without it; other tokens are named in a warning and not used |
-| Inductor | `L<name> <n+> <n-> <value> [IC=<A>]` | `IC=`: the current from `<n+>` through the inductor to `<n->` at the start of a transient under `UIC`, not used without it; other tokens are named in a warning and not used |
+| Resistor | `R<name> <n+> <n-> [<value>] [<model>] [TC1=<v>] [TC2=<v>] [parameters]` | R(T) = R (1 + TC1 (T − TNOM) + TC2 (T − TNOM)²), TNOM from `.OPTIONS TNOM` (default 27 °C); [cards and other parameters](#resistors-capacitors-and-inductors) |
+| Capacitor | `C<name> <n+> <n-> [<value>] [<model>] [IC=<V>] [parameters]` | `IC=`: the voltage from `<n+>` to `<n->` at the start of a transient under `UIC`, not used without it; [cards and other parameters](#resistors-capacitors-and-inductors) |
+| Inductor | `L<name> <n+> <n-> [<value>] [<model>] [IC=<A>] [parameters]` | `IC=`: the current from `<n+>` through the inductor to `<n->` at the start of a transient under `UIC`, not used without it; [cards and other parameters](#resistors-capacitors-and-inductors) |
 | Mutual inductance | `K<name> <L1> <L2> <k>` | `<L1>`, `<L2>` are inductor names; `<k>` outside 0 to 1 is an error; inductors that several `K` lines couple among themselves take the inverse of their whole inductance matrix, as in ngspice-47 |
 | Voltage source | `V<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [<waveform>] [PORTNUM <number> [Z0 <Z0>]]` | see below; `PORTNUM` makes it a [port](#ports) |
 | Current source | `I<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [<waveform>]` | see below |
@@ -288,18 +288,18 @@ semiconductor devices do.
 | VCCS | `G<name> <n+> <n-> <nc+> <nc-> <gm>` or `G<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` |
 | CCVS | `H<name> <n+> <n-> <Vcontrol> <r>` or `H<name> <n+> <n-> POLY(<n>) <V1> ... <p0> <p1> ...` | `<Vcontrol>` must be a `V` source |
 | Behavioural source | `B<name> <n+> <n-> I=<expr>` or `V=<expr>` | see below |
-| Diode | `D<name> <anode> <cathode> [<model>] [IS=<v>] [N=<v>]` |
-| Bipolar transistor | `Q<name> <c> <b> <e> <NPN\|PNP\|model> [parameters]` |
+| Diode | `D<name> <anode> <cathode> [<model> [<area>]] [IS=<v>] [N=<v>]` |
+| Bipolar transistor | `Q<name> <c> <b> <e> <NPN\|PNP\|model> [<area>] [parameters]` |
 | MOSFET and related | `M<name> <d> <g> <s> [<b>] <NMOS\|PMOS\|model> [parameters]` | model `LEVEL` selects the device |
-| MESFET | `Z<name> <d> <g> <s> [<NMF\|PMF\|model>] [parameters]` |
-| JFET | `J<name> <d> <g> <s> <model> [<area>]` | an `NJF` or `PJF` card; the area multiplies `BETA`, `IS`, `CGS` and `CGD`; `OFF`, `IC=` and other tokens after it are named in a warning and not used |
+| MESFET | `Z<name> <d> <g> <s> [<NMF\|PMF\|model> [<area>]] [parameters]` |
+| JFET | `J<name> <d> <g> <s> <model> [<area>]` | an `NJF` or `PJF` card; `OFF`, `IC=` and other tokens after it are named in a warning and not used |
 | Switch, by a voltage | `S<name> <n+> <n-> <nc+> <nc-> <model> [ON\|OFF]` | an `SW` card; [switches](#switches) |
 | Switch, by a current | `W<name> <n+> <n-> <Vcontrol> <model> [ON\|OFF]` | a `CSW` card; `<Vcontrol>` is a voltage source, or an `E`, `H` or voltage-form `B` source |
 | SCR | `S<name> <anode> <cathode> <gate> [parameters]` | `NAME=value` parameters only; `.MODEL` has no SCR type, so a model name is an error |
 | TRIAC | `Y<name> <mt2> <mt1> <gate> [parameters]` | `NAME=value` parameters only; `.MODEL` has no TRIAC type, so a model name is an error |
 | Lossless line | `T<name> <a+> <a-> <b+> <b-> Z0=<v> TD=<v>` | both required and positive; `ZO` is accepted for `Z0`; the transient takes no step longer than `TD` |
 | Lossy line | `O<name> <a+> <a-> <b+> <b-> R=<v> L=<v> C=<v> G=<v> TD=<v>` | per unit length; `TD`, `L` and `C` above 0; the length is `TD`/√(`L`·`C`); DC and AC use the line's exact two-port; the transient takes up to 16 sections of the lossless line with their loss lumped at their ends, and no step longer than a section's delay ([known issues](../KNOWN_ISSUES.md#device-models)) |
-| Subcircuit instance | `X<name> <nodes...> <subckt> [NAME=<v> ...]` |
+| Subcircuit instance | `X<name> <nodes...> <subckt> [M=<n>] [NAME=<v> ...]` | `M`: n copies in parallel ([below](#parameters-that-many-elements-take)) |
 | Mixed-signal bridge | `A<name> [<inputs>] [<outputs>] <model>` | `<model>` is an `ADC_BRIDGE` card (nodes in, digital names out) or a `DAC_BRIDGE` card (digital names in, nodes out); the two lists, in brackets, are of equal length and pair in order; the card's parameters are in [NETLIST_CONVENTIONS.md](spec/NETLIST_CONVENTIONS.md#6-mixed-signal-boundary-elements). Only a mixed-signal session of the library simulates it ([MIXED_SIGNAL.md](MIXED_SIGNAL.md)): the program stops with `<name> requires a mixed-signal session` and exit code 2 |
 
 In the `POLY` form, as in SPICE, the output is a polynomial of the `<n>`
@@ -319,6 +319,82 @@ name, its nodes and the names of the elements it refers to (the control of
 `F` and `H`, also in the `POLY` form, the inductors of `K`, the nodes of
 `V(...)` and the sources of `I(...)` in `B`) renamed into
 the instance, `X1.R1` and `x1.n1`.
+
+### Parameters that many elements take
+
+| Parameter | Lines | Meaning |
+| --- | --- | --- |
+| `M=<n>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `I`, `F`, `G`, `M` of levels 1, 3, 8, 14, 49 and 54, and `X` | n equal elements in parallel; above 0, not only whole numbers (1) |
+| `AREA=<a>`, or the number after the model | `D`, `Q`, `J`, `Z` | one device with a times the area; above 0 (1) |
+| `TEMP=<°C>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `M` | the temperature of this element (the circuit's) |
+| `DTEMP=<°C>` | the same | how much hotter the element is than the circuit; not used beside `TEMP` (0) |
+
+![Three diodes in parallel for M=3, each with a third of the current, and one diode of three times the width for AREA=3.](figures/copies-and-area.svg)
+
+- `X1 a b cell M=3` gives the currents, the charges and the noise of three
+  instances written out. Where the body has instances with an `M` too, the
+  two multiply. When the `.SUBCKT` line or a `.PARAM` in the body declares a
+  parameter `M`, `M=` is the value of that parameter and nothing else.
+- `AREA` multiplies the currents and the capacitances of the card and divides
+  its resistances: `IS`, `CJO`, `IBV` and `RS` of a diode; `IS`, `ISE`, `ISC`,
+  `ISS`, `IKF`, `IKR`, `IRB`, `ITF`, `CJE`, `CJC`, `CJS`, `RB`, `RBM`, `RE` and
+  `RC` of a bipolar transistor; `BETA`, `IS`, `CGS`, `CGD`, `RD` and `RS` of a
+  JFET and a MESFET.
+- `M` and `AREA` differ in the flicker noise only: each of n transistors has
+  the noise of its own current, 1/n of the whole.
+- `.SENS` takes the value of one of the n elements, as written on the line.
+- A `K` line couples the inductor of all its copies.
+- The series resistors of the element's card, such as `D1#rs`, have the
+  temperature of the element too, in their value and in their noise.
+- `M` other than 1 is an error on a line of `LEVEL` 10, 11, 12, 20 or 21, and
+  for an `X` whose body has one of these, an SCR, a TRIAC or a bridge.
+
+### Resistors, capacitors and inductors
+
+```text
+R1 a b 10k TC=1m,5u
+R2 a b RPOLY L=21u W=2.5u
+C1 a b CPLATE L=52u W=21u
+L1 a b 10n LCOIL DTEMP=20
+.MODEL RPOLY  R(RSH=50 SHORT=1u NARROW=0.5u TC1=1m)
+.MODEL CPLATE C(CJ=1m CJSW=1n SHORT=2u NARROW=1u)
+.MODEL LCOIL  L(TC1=2m)
+```
+
+The value and the name of a card may stand in either order, and one of them is
+enough. A name begins with a letter: a word that begins like a number is the
+value. What the line gives goes before the card.
+
+| On the line | Elements | Meaning (default) |
+| --- | --- | --- |
+| `R=` or `RESISTANCE=`; `C=`, `CAP=` or `CAPACITANCE=`; `L=` or `INDUCTANCE=` | `R`; `C`; `L` | the value by name; beside a value without a name, an error |
+| `SCALE` | all | multiplies the value (1) |
+| `TC1`, `TC2`, or `TC=<TC1>[,<TC2>]` | all | the value times 1 + TC1 (T − TNOM) + TC2 (T − TNOM)² (0) |
+| `TCE` | `R` | the value times 1.01<sup>TCE (T − TNOM)</sup>, in place of `TC1` and `TC2` (none) |
+| `L`, `W` | `R`, `C` | length and width (m) for the process data of the card |
+| `AC` | `R` | the resistance in the AC analysis, in `.SP` and in the gains of `.NOISE` (the value); the scale factor, `M` and the temperature act on it too |
+| `NOISY` or `NOISE` | `R` | 0: the resistor has no noise (1) |
+
+| Card | Parameters (default) |
+| --- | --- |
+| `R` or `RES` | `R` or `RES`, the resistance; `RSH`, the sheet resistance, with `L`, `W` and `DEFW` (1 µm), `SHORT`, `NARROW` (0); `TC1`, `TC2`, `TCE`, `TNOM`; `KF` (0), `AF`, `EF`, `WF`, `LF` (1) |
+| `C` | `CAP`, the capacitance; `CJ` (F/m²) and `CJSW` (F/m), or `THICK` (m) with `DI` (3.9), with `DEFL`, `DEFW` (1 µm), `SHORT`, `NARROW` (0); `TC1`, `TC2`, `TNOM` |
+| `L` | `IND`, the inductance; `TC1`, `TC2`, `TNOM` |
+
+With l = `L` − `SHORT` and w = `W` − `NARROW`:
+
+- the resistance is `RSH`·l/w. A card without `RSH`, or a line and a card
+  without a length, gives `R`;
+- the capacitance is that of the card's `CAP`, or `CJ`·l·w + 2 `CJSW`·(l + w).
+  Without `CJ`, the area has ε₀ `DI`/`THICK`;
+- the flicker noise current of a resistor is
+  `KF`·|I|<sup>`AF`</sup>/(w<sup>`WF`</sup> l<sup>`LF`</sup> f<sup>`EF`</sup>)
+  in A²/Hz, without w and l where the line and the card give no length. I is the
+  current of the operating point.
+
+`R2` above has 50 Ω · 20 µm/2 µm = 500 Ω at 27 °C, and `C1` 1 pF of its area and
+0.14 pF of its edges. An element for which neither the line nor the card gives a
+value is an error. [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
 
 ### Sources
 
@@ -541,8 +617,8 @@ once per card, an element line's at that line. An instance parameter overrides t
 .MODEL <NAME> <type> <param>=<value> ...
 ```
 
-- `<type>` is `NPN`, `PNP`, `D` (or `DIODE`), `NMOS`, `PMOS`, `NMF`,
-  `PMF`, `NJF` or `PJF`, or, for `A` elements, `ADC_BRIDGE` or
+- `<type>` is `R` (or `RES`), `C`, `L`, `NPN`, `PNP`, `D` (or `DIODE`),
+  `NMOS`, `PMOS`, `NMF`, `PMF`, `NJF` or `PJF`, or, for `A` elements, `ADC_BRIDGE` or
   `DAC_BRIDGE`, in any case. Any other type is an error.
 - Parameter names are not case-sensitive; `NAME = value` with spaces is
   accepted; values may be expressions in braces.
@@ -634,8 +710,8 @@ device in a small circuit and reading its class.
 
 | Device | Charge or capacitance | Noise | Follows temperature | Parameters in `.SENS` | `.PZ` |
 | --- | --- | --- | --- | --- | --- |
-| `R` | — | thermal | yes, by `TC1` and `TC2` | resistance | yes |
-| `C`, `L` | the element itself | — | — | capacitance, inductance (AC) | yes |
+| `R` | — | thermal, flicker by `KF` | yes, by `TC1`, `TC2` and `TCE` | resistance | yes |
+| `C`, `L` | the element itself | — | yes, by `TC1` and `TC2` | capacitance, inductance (AC) | yes |
 | `K` | coupled flux | — | — | — | yes |
 | `V`, `I` | — | — | — | `DC`, and in AC `ACMAG`, `ACPHASE` | yes |
 | `E`, `F`, `G`, `H` | — | — | — | — | yes |

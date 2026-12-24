@@ -329,6 +329,43 @@ def symbols(out, ja, _program=None, _facts=None):
     save(s, out, "device-symbols", ja)
 
 
+def copies_and_area(out, ja, _program=None, _facts=None):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(760, 300, t("M is a number of devices, AREA the size of one", "M は素子の数、AREA は 1 つの素子の大きさ"),
+            t("Left, M=3: three equal diodes between the same two nodes, each with a third of the current. Right, AREA=3: "
+              "one diode that is three times as wide and carries the whole current.",
+              "左は M=3。同じダイオード 3 個が同じ 2 つのノードの間に並び、それぞれに電流の 3 分の 1 が流れる。"
+              "右は AREA=3。幅が 3 倍の 1 個のダイオードに、全部の電流が流れる。"))
+    marker(s, "current", ACCENT)
+
+    def device(x, width, text):
+        s.line(x, 84, x, 112, width=2)
+        s.line(x, 176, x, 204, width=2)
+        s.path([(x - width / 2, 112), (x + width / 2, 112), (x, 172)], AXIS, fill="#fff", close=True)
+        s.line(x - width / 2, 176, x + width / 2, 176, width=3)
+        arrow(s, [(x + 10, 84), (x + 10, 108)], color=ACCENT, name="current", width=2)
+        s.text(x + 18, 101, text, size=13, fill=ACCENT)
+
+    for centre, half, title, line in ((190, 140, "M=3", "D1 a b DMOD M=3"), (570, 100, "AREA=3", "D1 a b DMOD AREA=3")):
+        s.text(centre, 28, title, size=16, anchor="middle", weight="bold")
+        s.add(f'<text x="{centre}" y="48" text-anchor="middle" font-size="12.5" fill="{MUTED}" '
+              f'font-family="{MONO}">{line}</text>')
+        for y, node in ((84, "a"), (204, "b")):
+            s.line(centre - half, y, centre + half, y, width=2.5)
+            s.text(centre - half - 12, y + 5, node, size=14, anchor="end")
+    for x in (90, 190, 290):
+        device(x, 34, "I/3")
+    device(570, 102, "I")
+    for centre, first, second in (
+            (190, t("IS and CJO three times, RS a third", "IS と CJO は 3 倍、RS は 3 分の 1"),
+             t("flicker noise: 3 KF (I/3)^AF", "フリッカ雑音：3 KF (I/3)^AF")),
+            (570, t("IS and CJO three times, RS a third", "IS と CJO は 3 倍、RS は 3 分の 1"),
+             t("flicker noise: KF I^AF", "フリッカ雑音：KF I^AF"))):
+        s.text(centre, 242, first, size=13, anchor="middle")
+        s.text(centre, 264, second, size=13, anchor="middle")
+    save(s, out, "copies-and-area", ja)
+
+
 # ---------------------------------------------------------------------- figures from runs
 
 COLD, ROOM, HOT = (-40, C_BE), (27, C_REF), (125, C_TRAP)
@@ -814,7 +851,7 @@ def main() -> int:
               file=sys.stderr)
         return 1
     program = Program(args.kirimaspice)
-    draws = [symbols] + ([] if args.skip_runs else RUNS)
+    draws = [symbols, copies_and_area] + ([] if args.skip_runs else RUNS)
     facts = []
     for ja in (False, True):
         for draw in draws:

@@ -188,11 +188,14 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   [図で見る素子モデル](DEVICE_MODELS.ja.md#ngspice-47-との比較)の表にあります。
 - [ ] **素子の文字とモデルの型。** 素子は `A B C D E F G H I J K L M O Q R S T V W X Y Z` です。ngspice の
   `U`、`P`、`N` のようなほかの文字はエラーです。ノードが 3 つの `S` は SCR、`Y` は TRIAC で、パラメータは素子の行に
-  書きます。`O` は `R`、`L`、`C`、`G`、`TD` をその行で取ります。`.MODEL` の型は `D`、`NPN`、`PNP`、
+  書きます。`O` は `R`、`L`、`C`、`G`、`TD` をその行で取ります。`.MODEL` の型は `R`、`C`、`L`、`D`、`NPN`、`PNP`、
   `NMOS`、`PMOS`、`NJF`、`PJF`、`NMF`、`PMF`、`SW`、`CSW`、`ADC_BRIDGE`、`DAC_BRIDGE` です。ngspice の
-  `R`、`LTRA` のようなほかの型のカードはエラーで、そのようなカードを指す行は書き直す必要があります。`A` 素子は[混在シミュレーション](MIXED_SIGNAL.ja.md)のセッション用の
+  `LTRA` のようなほかの型のカードはエラーで、そのようなカードを指す行は書き直す必要があります。`A` 素子は[混在シミュレーション](MIXED_SIGNAL.ja.md)のセッション用の
   `adc_bridge` か `dac_bridge` で、プログラムだけで実行すると、その素子を名指しする入力エラーで止まります
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#素子)）。
+- [ ] **面積、並列の数、`R`、`C`、`L` のカード。** `M`、`AREA`、`TEMP`、`DTEMP` の意味は、`X` の行の `M` も含めて、同じです。
+  行にもカードにもない幅、抵抗の `SHORT` と `NARROW`、電圧の式で書いた抵抗値の扱いは違います
+  （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **`J` 素子。** JFET のカードの `RD`、`RS`、ドーピングの裾の `B`、雑音、温度係数は、ngspice のレベル 1 と同じく
   読みます。ngspice のもう 1 つの JFET モデルはありません。行の `OFF` と `IC=` は、警告で名指しして使いません。
 

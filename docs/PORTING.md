@@ -240,13 +240,18 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   `A B C D E F G H I J K L M O Q R S T V W X Y Z`; any other letter, such
   as ngspice's `U`, `P` or `N`, is an error. `Y` is a TRIAC and an `S` with three
   nodes an SCR, with their parameters on the element line, and `O` takes `R`, `L`, `C`, `G`
-  and `TD` on its line. `.MODEL` takes the types `D`, `NPN`, `PNP`,
+  and `TD` on its line. `.MODEL` takes the types `R`, `C`, `L`, `D`, `NPN`, `PNP`,
   `NMOS`, `PMOS`, `NJF`, `PJF`, `NMF`, `PMF`, `SW`, `CSW`, `ADC_BRIDGE` and
-  `DAC_BRIDGE`; a card of another type, such as ngspice's `R` or `LTRA`, is an
+  `DAC_BRIDGE`; a card of another type, such as ngspice's `LTRA`, is an
   error, and the lines that name such a card must be rewritten. An `A` element is an `adc_bridge` or a
   `dac_bridge` for a [mixed-signal session](MIXED_SIGNAL.md); run alone,
   the program stops with an input error that names it
   ([Reference Manual](REFERENCE_MANUAL.md#elements)).
+- [ ] **Areas, multipliers and the cards of `R`, `C` and `L`.** `M`, `AREA`,
+  `TEMP` and `DTEMP` mean the same, also `M` of an `X` line. A width that
+  neither the line nor the card gives, `SHORT` and `NARROW` of a resistor, and
+  a resistance as an expression of voltages differ
+  ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`J` elements.** A JFET card's `RD`, `RS`, doping tail `B`, noise and
   temperature coefficients are read as in ngspice's level 1; its other JFET
   model is not here. `OFF` and `IC=` on the line are named in a warning and

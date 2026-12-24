@@ -116,6 +116,32 @@ document also lists differences not decided there.
   gives −5.0625e-04 A; run 2026-11-29). For level 3, omitted `RD` and `RS` use
   `RSH` times `NRD` and `NRS` respectively (`8c52777`). An explicit zero
   suppresses the corresponding sheet resistance.
+- **`AREA`, `M`, `TEMP` and the cards of `R`, `C` and `L` differ from
+  ngspice-47 in a few places** (run 2026-12-24; elsewhere the two programs
+  agree within 7·10<sup>−6</sup>, and within 4·10<sup>−5</sup> for the noise,
+  which ngspice prints with fewer digits).
+  - `AREAB` and `AREAC` of a bipolar transistor are named in a warning and not
+    used. With `AREA=2` alone, ngspice-47 gives a forward-biased base–collector
+    junction four times the current, not twice; with `AREAB=1` added for a
+    vertical transistor, or `AREAC=1` for a lateral one, it gives twice, as
+    here.
+  - The number after the model of a `Z` line is the area. ngspice-47 has it in
+    its manual and ignores it without a message. It also ignores `DTEMP` of
+    BSIM4 and refuses `TEMP` of BSIM3 and BSIM4 and both of a `Z`; here all
+    of them act.
+  - `SHORT` and `NARROW` of a resistor card are taken from the length and the
+    width once, as the ngspice manual has it. ngspice-47 takes them twice.
+  - `DEFW` is 1 µm where neither it nor `W` is given, as in the ngspice manual,
+    with a warning. ngspice-47 takes 10 µm.
+  - `DEFL` of a capacitor card is the length of a line without `L`. ngspice-47
+    does not use it.
+  - A resistor that gets a value from neither its line nor its card is an
+    error, as is one of zero or less. ngspice-47 takes a length of 10 µm with
+    `RSH`, takes 10<sup>−12</sup> Ω for 0, and allows negative values.
+  - `R`, `C` and `L` as an expression of voltages, and `POLY` on a `C` or `L`
+    line, are errors. A `B` source replaces such a resistor. The geometry of an
+    inductor card (`CSECT`, `DIA`, `LENGTH`, `NT`, `MU`) is named in a warning
+    and not used.
 - **The bipolar transistor implements the Gummel–Poon currents in one
   device for NPN and PNP, with limits on its parasitics.** The currents
   and their analytic derivatives share `BJT::evaluate`. Forward-active,

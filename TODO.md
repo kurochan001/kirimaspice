@@ -285,6 +285,12 @@ commit.
 - [x] **`M`, `KF` and `AF` of level 3** (S): `M` parallel devices, and the
   flicker noise of level 1, in one function for both levels
   ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **Parameters of the element lines** (M): `M`, also of an `X` line,
+  `AREA`, `TEMP` and `DTEMP`, in every analysis. A test compares `M=3` with
+  three elements written out, for 27 element lines and 28 subcircuit bodies.
+- [x] **Cards of resistors, capacitors and inductors** (M): values from a
+  length and a width, temperature coefficients, flicker noise, `AC=` and
+  `SCALE` ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 
 ## 5. Output and tools
 
