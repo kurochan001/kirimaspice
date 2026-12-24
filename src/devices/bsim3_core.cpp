@@ -123,6 +123,9 @@ BSIM3Core::BSIM3Core(const BSIM3Params& card, bool p_channel, Real temperature)
     poly_onset_ = p_.vfb + phi_;
     poly_scale_ = 1e6 * kCharge * kEpsSi * p_.ngate / (cox_ * cox_);
     debye_ = std::sqrt(kEpsSi * vtm0 / (kCharge * p_.nch * 1e6)) / 3.0;
+    acde_ = p_.acde * std::pow(p_.nch / 2e16, -0.25);
+    lateral_ = k1ox_ * (std::sqrt(1.0 + p_.nlx / leff_) - 1.0) * sqrt_phi_;
+    cv_abulk_ = 1.0 + std::pow(p_.clc / leff_cv_, p_.cle);
 
     set_temperature(temperature);
 }
@@ -195,9 +198,8 @@ BSIM3Core::Channel<T> BSIM3Core::threshold(const T& vgs, const T& vds, const T& 
         rolloff += p_.dvt0w * short_channel_decay<T>(
             p_.dvt1w * weff_ * leff_ / (lt * bsim::positive_above_half<T>(p_.dvt2w * c.vbseff)));
     }
-    const Real lateral = k1ox_ * (std::sqrt(1.0 + p_.nlx / leff_) - 1.0) * sqrt_phi_;
     const T narrow = (p_.k3 + p_.k3b * c.vbseff) * (p_.tox / (weff_ + p_.w0) * phi_);
-    c.vth = vth0_ - p_.k1 * sqrt_phi_ + k1ox_ * c.sqrt_phis - k2ox_ * c.vbseff + lateral + narrow -
+    c.vth = vth0_ - p_.k1 * sqrt_phi_ + k1ox_ * c.sqrt_phis - k2ox_ * c.vbseff + lateral_ + narrow -
             rolloff * (vbi_ - phi_) - bsim::positive_dibl<T>(p_.eta0 + p_.etab * c.vbseff) * dibl_ * vds +
             vth_shift_ + vth_shift_bulk_ * c.vbseff;
     c.n = bsim::positive_above_half<T>(
@@ -300,7 +302,7 @@ template <typename T>
 std::array<T, 4> BSIM3Core::channel_charges(const T& vgs, const T& vds, const T& vbs) const {
     const auto c = threshold(vgs, vds, vbs);
     const Real oxide = cox_ * weff_cv_ * leff_cv_;
-    const T abulk = c.abulk0 * (1.0 + std::pow(p_.clc / leff_cv_, p_.cle));
+    const T abulk = c.abulk0 * cv_abulk_;
     const T body_bias = c.vbseff > 0.0 ? phi_ - c.phis : c.vbseff;
 
     // The charge of the bulk without an inversion layer, with accumulation below 0
@@ -327,7 +329,7 @@ std::array<T, 4> BSIM3Core::channel_charges(const T& vgs, const T& vds, const T&
     T accumulation_oxide = oxide, inversion_oxide = oxide, drive = vgsteff;
     if (p_.capmod == 3) {
         // The charge layers under the oxide (4.4), in series with it
-        const T field = p_.acde * std::pow(p_.nch / 2e16, -0.25) * (vgb - flat_band_) / (1e8 * p_.tox);
+        const T field = acde_ * (vgb - flat_band_) / (1e8 * p_.tox);
         const T centroid = bsim::accumulation_centroid<T>(debye_, p_.tox, field);
         accumulation_oxide = oxide / (1.0 + cox_ * centroid / kEpsSi);
         const T surface = max((vgsteff + max(4.0 * (c.vth - flat_band_ - phi_), T(0.0))) / (2e8 * p_.tox), T(1e-20));

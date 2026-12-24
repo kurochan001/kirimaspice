@@ -112,7 +112,9 @@ private:
     Real litl_ = 0.0;
     Real dibl_ = 0.0, theta_rout_ = 0.0;
     Real poly_onset_ = 0.0, poly_scale_ = 0.0;
-    Real debye_ = 0.0;
+    Real debye_ = 0.0, acde_ = 0.0;     ///< A third of the Debye length [m], and ACDE for the doping
+    Real lateral_ = 0.0;                ///< Threshold shift by NLX [V]
+    Real cv_abulk_ = 0.0;               ///< 1 + (CLC / Lactive)^CLE
 
     // At the operating temperature (B.1.11, 9.1, 9.2.3)
     Real vt_ = 0.0;

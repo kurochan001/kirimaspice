@@ -318,15 +318,15 @@ says otherwise.
   1.7 V with `METHOD=TRAP` (432 points). Name `METHOD=TRAP` for oscillators
   and lower `LTE_RELTOL`: with 1e-5 the error is 0.07 V in 1978 points
   (measured 2026-12-24).
-- **A transient takes longer than in ngspice-47**, 1.8 to 3.3 times as long
+- **A transient takes longer than in ngspice-47**, 1.4 to 2.4 times as long
   in the circuits measured here:
 
-  | Transient | `666a1db` | 2026-12-24 | ngspice-47 |
+  | Transient | `666a1db` | 2026-12-25 | ngspice-47 |
   | --- | ---: | ---: | ---: |
-  | [Ring oscillator](tests/benchmarks/ring_oscillator.py) of 21 BSIM3 inverters, 5 ns in steps of 1 ps | 1.01 s | 0.52 s | 0.17 s |
-  | The same with BSIM4 | 3.28 s | 0.74 s | 0.22 s |
-  | [RC ladder](tests/benchmarks/rc_ladder.py) of 200 sections, 10 µs in steps of 1 ns, far-end voltage saved | 0.38 s | 0.30 s | 0.17 s |
-  | The same, all 203 vectors saved | 0.43 s | 0.35 s | 0.19 s |
+  | [Ring oscillator](tests/benchmarks/ring_oscillator.py) of 21 BSIM3 inverters, 5 ns in steps of 1 ps | 0.86 s | 0.34 s | 0.14 s |
+  | The same with BSIM4 | 2.95 s | 0.51 s | 0.21 s |
+  | [RC ladder](tests/benchmarks/rc_ladder.py) of 200 sections, 10 µs in steps of 1 ns, far-end voltage saved | 0.39 s | 0.26 s | 0.18 s |
+  | The same, all 203 vectors saved | 0.45 s | 0.30 s | 0.21 s |
 
   Each value is the processor time of the fastest of nine runs, the three
   programs in turn, on a machine that other work also used (macOS arm64,
@@ -336,10 +336,15 @@ says otherwise.
   On the BSIM4 ring it needs 10 065 Newton iterations, kirimaspice 13 375.
   - A BSIM device is evaluated once for the voltages of an iteration, and
     the check of Kirchhoff's current law takes the same results. The matrix
-    keeps the places of its entries while the pattern stays the same.
+    keeps the places of its entries while the pattern stays the same, and
+    KLU keeps its pivots while they suit the values.
   - The largest parts of the time that remain on the BSIM3 ring are the
-    equations of the transistors (about half) and KLU's numerical
-    factorization, which chooses its pivots anew every time (about a sixth).
+    equations of the transistors (about half) and the factorization, the
+    solution and its check (about a sixth).
+  - A first guess extrapolated from the last points lowers the Newton
+    iterations to two for each step, but not the time: each step then
+    evaluates the transistors three times instead of 2.3 (BSIM3) or 2.7
+    times (BSIM4). It is therefore not used with fixed steps.
   - The check of the current law reads only the rows that a device writes.
     `B` sources, coupled inductors, transmission lines and the `A` bridges
     do not name them, so it reads every row for each of these.
