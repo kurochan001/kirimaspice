@@ -161,3 +161,32 @@ TEST(Bsim4Ranges, ErrorsAtATemperature) {
                   std::string::npos) << e.what();
     }
 }
+
+// The layout's values: those of the stress count, and are checked, only with
+// SA and SB; those of the well only with WPEMOD=1
+TEST(Bsim4Ranges, ValuesOfTheLayout) {
+    auto corrections = [](const std::map<std::string, Real>& card, const std::map<std::string, Real>& instance) {
+        auto p = devices::bsim4_params_from_model(card, "nm");
+        for (const auto& [name, value] : instance) EXPECT_TRUE(devices::set_bsim4_instance_parameter(p, name, value));
+        p.compute_derived_params();
+        return p.corrections;
+    };
+    using Texts = std::vector<std::string>;
+    const std::map<std::string, Real> stress = {{"ku0", 1e-7}, {"wlod", -1e-6}, {"kvsat", 2}};
+    EXPECT_EQ(corrections(stress, {}), Texts{});
+    EXPECT_EQ(corrections(stress, {{"sa", 3e-7}, {"sb", 3e-7}}),
+              (Texts{"WLOD = -1e-06 is below 0, which is used", "KVSAT = 2 is above 1, which is used"}));
+    EXPECT_EQ(corrections({{"kvsat", -2}}, {{"sa", 3e-7}, {"sb", 3e-7}}),
+              Texts{"KVSAT = -2 is below -1, which is used"});
+    EXPECT_EQ(corrections({{"wpemod", 1}}, {{"sca", -1}, {"scb", 0.1}, {"scc", -2}}),
+              (Texts{"SCA = -1 is below 0, which is used", "SCC = -2 is below 0, which is used"}));
+    EXPECT_EQ(corrections({{"wpemod", 0}}, {{"sca", -1}}), Texts{});
+    EXPECT_EQ(corrections({{"wpemod", 1}}, {{"sc", -1e-7}}),
+              Texts{"WPEMOD = 1 has no effect without SCA, SCB, SCC or a positive SC"});
+}
+
+// KU0WE that would make the mobility negative
+TEST(Bsim4Ranges, NoMobilityAtTheEdgeOfTheWell) {
+    EXPECT_GT(params(transistor("wpemod=1 ku0we=-0.4", "sca=2")).low_field_mobility(300.15), 0.0);
+    EXPECT_THROW(params(transistor("wpemod=1 ku0we=-0.6", "sca=2")).low_field_mobility(300.15), std::domain_error);
+}

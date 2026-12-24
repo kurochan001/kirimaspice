@@ -499,7 +499,7 @@ Real BSIM4Core::zero_bias_flat_band(Real temperature) const {
     // Modes 2 and 3 apply the flat-band slope of BSIM4 13.2. Modes
     // 0 and 1 take the zero-bias threshold slope in 7.20.
     const Real slope = p.tempmod == 2 || p.tempmod == 3 ? -p.kt1 : p.kt1 + p.kt1l / leff;
-    return polarity_ * p.vth0 - p.phi - p.k1 * p.sqrtPhi -
+    return p.threshold - p.phi - p.k1 * p.sqrtPhi -
            rolloff * (p.vbi - p.phi) + p.k3 * p.toxe * p.phi / (weff + p.w0) +
            p.k1ox * p.sqrtPhi * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) +
            slope * (temperature / p.tnom - 1.0);
@@ -537,7 +537,7 @@ BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, const
 
         // Igc, and its division between source and drain, where PIGCD tells
         // how the current falls along the channel
-        const T threshold = p.igcmod == 1 ? T(polarity_ * p.vth0) : th.vth;
+        const T threshold = p.igcmod == 1 ? T(p.threshold) : th.vth;
         const T supply = smooth_positive(bias.vgs_eff - threshold, T(p.nigc * vt));
         const Real scale = b * p.toxe;
         const T igc = a * channel_area * bias.vgs * supply *
@@ -860,7 +860,7 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     // (negative for a PMOS); the threshold of the N-channel equations takes
     // TYPE * VTH0. Delt_vth holds the rolloff in length and in width.
     const T& sqrtPhis = bias.sqrt_phis;
-    th.vth = params_.type * params_.vth0 + (params_.k1ox * sqrtPhis - params_.k1 * params_.sqrtPhi) * k.lpeb_factor -
+    th.vth = params_.threshold + (params_.k1ox * sqrtPhis - params_.k1 * params_.sqrtPhi) * k.lpeb_factor -
              params_.k2ox * bias.vbs_eff - Delt_vth + (params_.k3 + params_.k3b * bias.vbs_eff) * k.narrow_width +
              T1 - DIBL_Sft;
 

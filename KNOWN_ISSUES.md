@@ -442,13 +442,14 @@ says otherwise.
     manual. `PCLM=0` turns the channel-length modulation off, where ngspice
     stops. `NOIMOD` 5 and 6 give a transistor the same noise when drain
     and source change places.
-- **BSIM4 model switches have limited coverage.** `CAPMOD=0/1/2` use
-  terminal charges. `MOBMOD` 0 to 6 are implemented, with a silicon
-  substrate (`MTRLMOD=0`). The card reader accepts `RDSWMIN`, `RDSMOD=0/1` and `TEMPMOD=0/1/2/3`.
-  Recheck older threshold and drain-current comparisons after changes to
-  the thermal voltage, short-channel effects and DIBL. The earlier
-  [measurements documented at `60c52d5`](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.md)
-  do not establish error bounds for this preview.
+- **BSIM4 leaves three parts of the model out,** and names their switches and
+  parameters in a warning: the resistances of the substrate (`RBODYMOD`), a
+  substrate or a gate that is not silicon (`MTRLMOD=1`), and the time that the
+  channel charge needs (`TRNQSMOD`, `ACNQSMOD`). `CAPMOD` 0 to 2, `MOBMOD` 0
+  to 6, `RDSMOD` 0 and 1, `TEMPMOD` 0 to 3 and `WPEMOD` 0 and 1 are there.
+  Each of the other parameters of a card changes the DC and AC currents of
+  all four terminals as in ngspice-47 (runs of 2026-12-25), except for the
+  differences in the next items.
 - **In AC, BSIM4's tunnelling current to the bulk (`IGBMOD=1`) differs
   slightly from ngspice-47.** The current has the factor V<sub>GS</sub> −
   V<sub>BS</sub>, and the BSIM4 4.8.3 code multiplies the derivative of this
@@ -466,6 +467,13 @@ says otherwise.
   V<sub>B</sub> = −0.3 V, g<sub>m</sub> is 3.300e-4 S in the AC of ngspice-47.
   The slope of its own DC current is 3.055e-4 S, the value here (run
   2026-12-25). The DC currents agree.
+- **BSIM4's mobility under stress differs from ngspice-47,** which leaves the
+  factors of the mobility by `KU0` (with `SA` and `SB`) and by `KU0WE` (with
+  `WPEMOD=1`) out; here they are those of the BSIM4 4.8.3 code. With
+  `VTH0=0.4 U0=0.05 WPEMOD=1 KU0WE=0.05` and `SCA=2`, the factor is 1.1 and
+  the drain current that of `U0=0.055`; in ngspice-47 it is that of `U0=0.05`
+  (run 2026-12-25). The saturation velocity, the threshold voltage, K2 and
+  ETA0 agree.
 - **In AC, BSIM4's leakage with `GIDLMOD=1` and `KGIDL` differs from
   ngspice-47.** The factor of `KGIDL` depends on the voltage between bulk
   and drain. The AC of ngspice-47 leaves its change with the drain voltage

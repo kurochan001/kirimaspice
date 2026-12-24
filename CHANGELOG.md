@@ -57,6 +57,11 @@
   depends on the bias (`DWG`, `DWB`), the velocity overshoot (`LAMBDA`), the
   velocity limit at the source end (`VTL`, `XN`, `LC`) and `KETAC`.
   [Further effects](docs/REFERENCE_MANUAL.md#further-effects-of-bsim4-level14-or-54)
+- **The layout of BSIM4 transistors:** the stress of the trench isolation
+  (`SA`, `SB` and `SD` on the element line, `KU0`, `KVTH0` and others on the
+  card), the proximity of the well's edge (`WPEMOD=1`, `SC` or `SCA`, `SCB`,
+  `SCC`), and `DELVTO` and `MULU0` on the element line.
+  [Layout](docs/REFERENCE_MANUAL.md#layout-of-bsim4-transistors)
 
 ## v0.0.2 — 2026-12-25
 

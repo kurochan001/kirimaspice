@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="710" height="372" viewBox="0 0 710 372" role="img" aria-labelledby="title desc">
+  <title id="title">MOS トランジスタのレイアウトの距離</title>
+  <desc id="desc">上から見た図。ウェルの中に拡散領域があり、2 本のゲートが横切っている。SA と SB は両端のゲートから拡散領域の端まで、SD はゲートの間隔、L はゲートの長さ、W / NF は拡散領域の幅、SC はチャネルの端からウェルの端までの距離。</desc>
+  <rect width="710" height="372" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <rect x="60" y="36" width="590" height="300" rx="4" fill="#fbf8ef" stroke="#d6cba5" stroke-width="1.5"/>
+    <text x="74" y="58" fill="#52616c">ウェル。拡散領域の周りは素子分離（STI）</text>
+    <rect x="150" y="150" width="410" height="100" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <rect x="230" y="126" width="36" height="148" fill="#a7bdc9" stroke="#126757" stroke-width="1.5"/>
+    <rect x="372" y="126" width="36" height="148" fill="#a7bdc9" stroke="#126757" stroke-width="1.5"/>
+    <text x="190" y="206" text-anchor="middle">ソース</text>
+    <text x="319" y="206" text-anchor="middle">ドレイン</text>
+    <text x="484" y="206" text-anchor="middle">ソース</text>
+    <text x="248" y="116" text-anchor="middle">ゲート</text>
+    <text x="390" y="116" text-anchor="middle">ゲート</text>
+    <line x1="150" y1="296" x2="230" y2="296" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="150" y1="291" x2="150" y2="301" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="230" y1="291" x2="230" y2="301" stroke="#192d3b" stroke-width="1.5"/>
+    <text x="190" y="316" text-anchor="middle" font-weight="bold">SA</text>
+    <line x1="266" y1="296" x2="372" y2="296" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="266" y1="291" x2="266" y2="301" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="372" y1="291" x2="372" y2="301" stroke="#192d3b" stroke-width="1.5"/>
+    <text x="319" y="316" text-anchor="middle" font-weight="bold">SD</text>
+    <line x1="408" y1="296" x2="560" y2="296" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="408" y1="291" x2="408" y2="301" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="560" y1="291" x2="560" y2="301" stroke="#192d3b" stroke-width="1.5"/>
+    <text x="484" y="316" text-anchor="middle" font-weight="bold">SB</text>
+    <line x1="150" y1="250" x2="150" y2="296" stroke="#233848" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="560" y1="250" x2="560" y2="296" stroke="#233848" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="230" y1="274" x2="230" y2="296" stroke="#233848" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="266" y1="274" x2="266" y2="296" stroke="#233848" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="372" y1="274" x2="372" y2="296" stroke="#233848" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="408" y1="274" x2="408" y2="296" stroke="#233848" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="230" y1="136" x2="266" y2="136" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="230" y1="131" x2="230" y2="141" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="266" y1="131" x2="266" y2="141" stroke="#192d3b" stroke-width="1.5"/>
+    <text x="248" y="151" text-anchor="middle" font-weight="bold">L</text>
+    <line x1="580" y1="150" x2="580" y2="250" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="575" y1="150" x2="585" y2="150" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="575" y1="250" x2="585" y2="250" stroke="#192d3b" stroke-width="1.5"/>
+    <text x="590" y="205" font-weight="bold">W / NF</text>
+    <line x1="484" y1="36" x2="484" y2="150" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="479" y1="36" x2="489" y2="36" stroke="#192d3b" stroke-width="1.5"/>
+    <line x1="479" y1="150" x2="489" y2="150" stroke="#192d3b" stroke-width="1.5"/>
+    <text x="494" y="98" font-weight="bold">SC</text>
+    <text x="60" y="358" font-size="12.5" fill="#52616c">NF = 2 の例。ゲートは 2 本で、W は 2 本の幅の合計。</text>
+  </g>
+</svg>

@@ -177,6 +177,7 @@ struct BSIM4Params {
     Real vtfbphi1 = 0.0;    ///< Field term of MOBMOD 2: 2 or 2.5 (TYPE VTH0 - VFB - phi) [V] (derived)
     Real epssub = 0.0;      ///< Substrate permittivity [F/m] (derived)
     Real coxp = 0.0;        ///< Physical oxide capacitance (toxp-based) [F/m²] (derived)
+    Real threshold = 0.0;   ///< TYPE VTH0 with the shifts by the layout and DELVTO [V] (derived)
     Real poly_onset = 0.0;  ///< VFB + phi, the gate voltage from which the poly-gate depletes [V] (derived)
 
     //==========================================================================
@@ -353,42 +354,45 @@ struct BSIM4Params {
     Real idovvdsc = 1.0e-9;   ///< Clamp for Idov-Vds term in CV/Noise equations
 
     //==========================================================================
-    // STI Parameters (shallow trench isolation, new in BSIM4)
+    // Stress of the shallow trench isolation (BSIM4 manual, chapter 14): it
+    // depends on the distances SA and SB of the gate from the edges of the
+    // diffusion, relative to those of the transistor that the card describes
     //==========================================================================
 
-    Real saref = 1.0e-6;    ///< Reference distance between OD edge and poly [m]
-    Real sbref = 1.0e-6;    ///< Reference distance between OD edge and poly [m]
-    Real wlod = 0.0;        ///< Width parameter for stress effect on Lod [m]
-    Real ku0 = 0.0;         ///< Mobility degradation coefficient for LOD
-    Real kvsat = 0.0;       ///< Saturation velocity degradation for LOD
-    Real kvth0 = 0.0;       ///< Vth shift for LOD [V]
-    Real tku0 = 0.0;        ///< Temperature coefficient of ku0 [K⁻¹]
-    Real llodku0 = 0.0;     ///< Length parameter for ku0 [m]
-    Real wlodku0 = 0.0;     ///< Width parameter for ku0 [m]
-    Real llodvth = 0.0;     ///< Length parameter for kvth0 [m]
-    Real wlodvth = 0.0;     ///< Width parameter for kvth0 [m]
-    Real lku0 = 0.0;        ///< Length scaling for ku0 [m·m]
-    Real wku0 = 0.0;        ///< Width scaling for ku0 [m·m]
-    Real pku0 = 0.0;        ///< Cross term for ku0 [m·m]
-    Real lkvth0 = 0.0;      ///< Length scaling for kvth0 [m·m]
-    Real wkvth0 = 0.0;      ///< Width scaling for kvth0 [m·m]
-    Real pkvth0 = 0.0;      ///< Cross term for kvth0 [m·m]
-    Real stk2 = 0.0;        ///< K2 shift for stress effect
-    Real lodk2 = 1.0;       ///< K2 shift parameter for LOD
-    Real steta0 = 0.0;      ///< Eta0 shift for stress effect
-    Real lodeta0 = 1.0;     ///< Eta0 shift parameter for LOD
+    Real saref = 1.0e-6;    ///< SA of the card's transistor [m]
+    Real sbref = 1.0e-6;    ///< SB of the card's transistor [m]
+    Real wlod = 0.0;        ///< Width correction in the size factors below [m]
+    Real ku0 = 0.0;         ///< Change of the mobility [m]
+    Real kvsat = 0.0;       ///< The same for the saturation velocity, relative to KU0, from -1 to 1
+    Real kvth0 = 0.0;       ///< Shift of the threshold voltage [V m]
+    Real tku0 = 0.0;        ///< Temperature coefficient of KU0
+    Real lku0 = 0.0;        ///< Length factor of KU0 [m^LLODKU0]
+    Real wku0 = 0.0;        ///< Width factor of KU0 [m^WLODKU0]
+    Real pku0 = 0.0;        ///< Factor of KU0 by both
+    Real llodku0 = 0.0;     ///< Exponent of the length for KU0
+    Real wlodku0 = 0.0;     ///< Exponent of the width for KU0
+    Real lkvth0 = 0.0;      ///< Length factor of KVTH0 [m^LLODVTH]
+    Real wkvth0 = 0.0;      ///< Width factor of KVTH0 [m^WLODVTH]
+    Real pkvth0 = 0.0;      ///< Factor of KVTH0 by both
+    Real llodvth = 0.0;     ///< Exponent of the length for KVTH0
+    Real wlodvth = 0.0;     ///< Exponent of the width for KVTH0
+    Real stk2 = 0.0;        ///< Shift of K2 [m]
+    Real lodk2 = 1.0;       ///< Exponent of the size factor of KVTH0 in the shift of K2
+    Real steta0 = 0.0;      ///< Shift of ETA0 [m]
+    Real lodeta0 = 1.0;     ///< Exponent of the size factor of KVTH0 in the shift of ETA0
 
     //==========================================================================
-    // Well Proximity Effect (WPE) Parameters (new in BSIM4)
+    // Proximity of the well's edge (BSIM4 manual, chapter 15), by the integrals
+    // SCA, SCB and SCC of the element line or the distance SC
     //==========================================================================
 
-    Real web = 0.0;         ///< WPE width parameter [m]
-    Real wec = 0.0;         ///< WPE width parameter [m]
-    Real kvth0we = 0.0;     ///< Vth0 shift for WPE [Vm]
-    Real k2we = 0.0;        ///< K2 shift for WPE [V^0.5·m]
-    Real ku0we = 0.0;       ///< U0 shift for WPE [m]
-    Real scref = 1.0e-6;    ///< Reference distance for WPE [m]
-    Real wpemod = 0;        ///< Flag for WPE model
+    int wpemod = 0;         ///< 1: computed
+    Real web = 0.0;         ///< Weight of SCB
+    Real wec = 0.0;         ///< Weight of SCC
+    Real kvth0we = 0.0;     ///< Shift of the threshold voltage [V]
+    Real k2we = 0.0;        ///< Shift of K2
+    Real ku0we = 0.0;       ///< Relative change of the mobility
+    Real scref = 1.0e-6;    ///< Reference distance of the integrals [m]
 
     //==========================================================================
     // Gate Overlap Capacitance Parameters
@@ -569,17 +573,16 @@ struct BSIM4Params {
     Real pd = std::numeric_limits<Real>::quiet_NaN(); ///< Drain perimeter [m], from geometry if omitted
     Real nrd = std::numeric_limits<Real>::quiet_NaN(); ///< Drain squares, omitted for layout selection
     Real nrs = std::numeric_limits<Real>::quiet_NaN(); ///< Source squares, omitted for layout selection
-    Real sa = 0.0;          ///< Distance between OD edge and poly of one side [m]
-    Real sb = 0.0;          ///< Distance between OD edge and poly of other side [m]
+    Real sa = 0.0, sb = 0.0;  ///< Distances of the outer gates from the edges of the diffusion [m]; 0: no stress
     Real sd = 0.0;          ///< Distance between neighboring fingers [m]
-    Real sca = 0.0;         ///< Distance to well proximity [m]
-    Real scb = 0.0;         ///< Distance to other well proximity [m]
-    Real scc = 0.0;         ///< Distance to third proximity [m]
-    Real sc = 0.0;          ///< Distance to well edge [m]
+    /// Integrals of the well proximity; without any of them they follow from SC
+    Real sca = std::numeric_limits<Real>::quiet_NaN();
+    Real scb = std::numeric_limits<Real>::quiet_NaN();
+    Real scc = std::numeric_limits<Real>::quiet_NaN();
+    Real sc = 0.0;          ///< Distance from the well's edge [m]
+    Real delvto = 0.0;      ///< Shift of the threshold and the flat-band voltage [V]
+    Real mulu0 = 1.0;       ///< Factor of the low-field mobility
     Real off = 0.0;         ///< Device disable flag (1=disable, 0=enable)
-    Real icvds = 0.0;       ///< Initial Vds for transient analysis [V]
-    Real icvgs = 0.0;       ///< Initial Vgs for transient analysis [V]
-    Real icvbs = 0.0;       ///< Initial Vbs for transient analysis [V]
 
     //==========================================================================
     // Model Selection Flags
@@ -655,7 +658,7 @@ struct BSIM4Params {
         return nfactor + tnfactor * ((temperature - tnom) / tnom);
     }
     Real dibl_coefficient(Real temperature) const {
-        return eta0 + teta0 * ((temperature - tnom) / tnom);
+        return eta0 + layout_.eta0 + teta0 * ((temperature - tnom) / tnom);
     }
 
     /// The flat-band voltage between the gate and the source or drain [V]
@@ -701,6 +704,21 @@ private:
     void apply_binning();
     void limit_to_ranges();
     void check_ranges() const;
+
+    /// What the stress and the well's proximity change
+    struct LayoutEffects {
+        Real vth0 = 0.0, k2 = 0.0, eta0 = 0.0;  ///< Shifts of the parameters
+        Real u0 = 1.0;                          ///< Factor of the mobility
+        // 1/SA + 1/SB, by the distances of the centres of the gates, of this
+        // transistor and of the card's; and the size factor of KU0
+        Real stress = 0.0, reference_stress = 0.0, ku0_size = 1.0;
+    };
+    LayoutEffects layout_;
+    /// The layout_ of the size and the element line's values
+    LayoutEffects find_layout_effects();
+    /// The factor by the stress of a transport parameter that changes with it
+    /// as the mobility does (strength = 1) or in part
+    Real stress_factor(Real strength, Real temperature) const;
 };
 
 /// BSIM4 parameters from the parameters of a .MODEL card (names in lower
@@ -716,8 +734,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
                                     std::vector<std::string>* unused = nullptr,
                                     const std::string& version = {});
 
-/// Set an instance parameter (W, L, NF, M, MIN, GEOMOD, AS, AD, PS, PD, NRD, NRS and the
-/// MULT_ factors; the name in lower case) and say whether the name is one.
+/// Set an instance parameter (W, L, NF, M, MIN, GEOMOD, AS, AD, PS, PD, NRD, NRS, SA, SB,
+/// SD, SCA, SCB, SCC, SC, DELVTO, MULU0 and the MULT_ factors; the name in lower case) and say whether the name is one.
 /// The card reader and the element line both set them here, the element line
 /// last.
 bool set_bsim4_instance_parameter(BSIM4Params& params, const std::string& key, Real value);

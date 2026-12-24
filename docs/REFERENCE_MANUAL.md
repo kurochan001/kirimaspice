@@ -873,7 +873,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 | 1 (default) | level 1 (square law) | warning, once per card | `KP`, `W`, `L`, `VTH`, `KF`, `AF`, `M`, `AD`, `AS`, `PD`, `PS`, `NRD`, `NRS`. Other names draw a warning. |
 | 3 | SPICE level 3 | warning | `W`, `L` (default 100 µm), `M` (default 1), `AD`, `AS`, `PD`, `PS` (default 0), `NRD`, `NRS` (default 1). Others named in a warning. Omitted `RD` and `RS` use `RSH` times the corresponding diffusion square count. |
 | 8, 49 | BSIM3v3.3 ([known issues](../KNOWN_ISSUES.md#device-models); a model card with another `VERSION` gives a warning) | warning, once per card | `W`, `L` (5 µm), `M`, `AS`, `AD`, `PS`, `PD` (0), `NRD`, `NRS` (1); others named in a warning |
-| 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
+| 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `SA`, `SB`, `SD`, `SC`, `SCA`, `SCB`, `SCC`, `DELVTO`, `MULU0` ([layout](#layout-of-bsim4-transistors)), `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
 | 10 | SiC MOSFET | warning | all, by name |
 | 11 | GaN HEMT (`VTO` with the device's sign, as for the other levels: −2 V for N and +2 V for P by default; `KT1`, `KT2` move the threshold of the N-like voltages; above `VBD` the drain adds 1 mS × (V<sub>DS</sub> − `VBD`), with the channel on or off) | warning | all, by name |
 | 12 | FinFET | warning | `L` only; others named in a warning |
@@ -1091,6 +1091,50 @@ the AC with `VTL`
 | Velocity overshoot: in a short channel the carriers exceed the saturation velocity where the field rises steeply, which counts as a higher saturation field behind V<sub>DSeff</sub> | `LAMBDA` (0 m³/(V s)); on where the card's `LAMBDA` is positive |
 | Limit of the velocity at the source end: I<sub>D</sub> is divided by (1 + (v/v<sub>max</sub>)<sup>6</sup>)<sup>1/6</sup>, where v is the carriers' velocity at the source and v<sub>max</sub> = `VTL` (1 − r)/(1 + r), r = L<sub>eff</sub>/(`XN` L<sub>eff</sub> + `LC`) | `VTL` (none, m/s), `XN` (3), `LC` (5e-9 m); on where the card gives a positive `VTL` |
 | Bulk charge factor of the charges with its own body-bias coefficient | `KETAC` (`KETA`, 1/V) |
+
+### Layout of BSIM4 transistors
+
+What surrounds a transistor changes it: the shallow trench isolation at the
+ends of the diffusion presses on the channel, and the edge of the well has a
+higher doping. The element line gives the distances, and the card says how
+strong the effects are. All lengths are drawn ones, in metres.
+
+![A transistor with two gates from above: SA and SB from the outer gates to the ends of the diffusion, SD between the gates, SC from the channel to the edge of the well.](figures/transistor-layout.svg)
+
+| On the element line | Meaning |
+| --- | --- |
+| `SA`, `SB` | From the outer gates to the ends of the diffusion. Both must be positive for the stress to count |
+| `SD` | Between neighbouring gates; needed for `NF` > 1 |
+| `SC` | From the end of the channel to the edge of the well |
+| `SCA`, `SCB`, `SCC` | The three integrals over the doping at the well's edge, as a layout extractor writes them. With one of them, `SC` does not count |
+| `DELVTO` (or `DELVT0`) | Added to `VTH0` and to the flat-band voltage [V] |
+| `MULU0` | Factor of the mobility (1) |
+
+The stress is the mean over the fingers of 1/(`SA` + L/2) + 1/(`SB` + L/2),
+less the same for the card's `SAREF` and `SBREF` (1 µm each). It shifts the
+threshold voltage by `KVTH0`, K2 by `STK2` and ETA0 by `STETA0` times this
+difference, and changes the mobility and the saturation velocity by the
+factor (1 + `KU0` S)/(1 + `KU0` S<sub>ref</sub>), for the velocity with `KVSAT`
+`KU0` (`KVSAT` from −1 to 1). `KU0` depends on the temperature by `TKU0`, and
+`KU0` and `KVTH0` on the size by `LKU0`, `WKU0`, `PKU0`, `LLODKU0`, `WLODKU0`,
+`LKVTH0`, `WKVTH0`, `PKVTH0`, `LLODVTH`, `WLODVTH` and `WLOD`, and the shifts
+of K2 and ETA0 by `LODK2` and `LODETA0` as well.
+
+The well counts with `WPEMOD=1`: with P = `SCA` + `WEB` `SCB` + `WEC` `SCC`,
+the threshold voltage shifts by `KVTH0WE` P, K2 by `K2WE` P, and the mobility
+is multiplied by 1 + `KU0WE` P. The distance `SC` gives the three integrals
+through `SCREF` (1 µm).
+
+```spice
+* two fingers, 0.3 um and 0.6 um from the ends of the diffusion
+M1 d g s b nch W=2u L=0.13u NF=2 SA=0.3u SB=0.6u SD=0.2u SC=0.5u
+.MODEL nch NMOS (LEVEL=54 VERSION=4.8.3 VTH0=0.4 KU0=2e-7 KVTH0=5e-9 WPEMOD=1 KVTH0WE=0.01)
+```
+
+These equations are those of the BSIM4 4.8.3 code. The shifts agree with
+ngspice-47 (runs of 2026-12-25); it leaves the change of the mobility by `KU0`
+and `KU0WE` out, and agrees when `U0`, `VSAT` and `AT` of its card have the
+factors above.
 
 ### BSIM4 gate tunnelling current (`LEVEL=14` or `54`)
 

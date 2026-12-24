@@ -287,6 +287,12 @@ commit.
   card `nch.1`, `nch.2`, ... for its size, and BSIM4 has the binning terms
   (`LVTH0`, `WVTH0`, `PVTH0`). Both agree with ngspice-47, each term by its
   effect on the DC and AC currents.
+- [x] **More effects of BSIM4** (M): impact ionization, the channel width by
+  the bias, velocity overshoot, the velocity limit at the source end, the
+  stress of the trench isolation and the proximity of the well. The currents
+  agree with ngspice-47 to 10<sup>−8</sup>.
+- [ ] **BSIM4's substrate resistances** (M): `RBODYMOD` 1 and 2 with their
+  noise.
 - [x] **BSIM4's gate-induced leakage** (M): GIDL and GISL with `GIDLMOD` 0
   and 1. The currents of all four terminals agree with ngspice-47 to
   5·10<sup>−6</sup> for 12 cards at 60 bias points each, NMOS and PMOS.

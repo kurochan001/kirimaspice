@@ -39,6 +39,9 @@
   （`ALPHA0`、`ALPHA1`、`BETA0`）、バイアスで変わるチャネル幅（`DWG`、`DWB`）、速度オーバーシュート（`LAMBDA`）、
   ソース端の速度の上限（`VTL`、`XN`、`LC`）、`KETAC` です。
   [その他の効果](docs/REFERENCE_MANUAL.ja.md#bsim4-のその他の効果level14-または-54)
+- **BSIM4 トランジスタのレイアウトの効果を計算します。** 素子分離の応力（素子の行の `SA`、`SB`、`SD` と、カードの `KU0`、
+  `KVTH0` など）、ウェルの端の近接効果（`WPEMOD=1` と、`SC` または `SCA`、`SCB`、`SCC`）、素子の行の `DELVTO` と
+  `MULU0` です。[レイアウト](docs/REFERENCE_MANUAL.ja.md#bsim4-トランジスタのレイアウト)
 
 ## v0.0.2 — 2026-12-25
 

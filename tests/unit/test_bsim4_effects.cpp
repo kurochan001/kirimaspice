@@ -145,3 +145,73 @@ TEST(Bsim4Effects, VelocityLimitAtTheSourceEnd) {
         {"vtl=8e4 vth0=-0.4", "nf=3 m=2", 1, true, 1.8218720143e-03, 6.2000000000e-15},
     });
 }
+
+// ngspice-47 leaves the change of the mobility by KU0 and KU0WE out. The
+// references of these cards are its currents for U0, VSAT and AT with the
+// factors of b4temp.c, (1 + rho) / (1 + rho_ref) and so on, in their place.
+
+// SA, SB and SD of the element line with KU0, KVSAT, KVTH0, STK2 and STETA0
+TEST(Bsim4Effects, StressOfTheIsolation) {
+    agrees({
+        {"vth0=0.4 ku0=2e-7 kvsat=0.3 kvth0=5e-9 stk2=1e-9 steta0=2e-9",
+         "sa=0.3u sb=0.6u", 2, false, 6.3805965099e-05, -1.6000000000e-15},
+        {"vth0=0.4 ku0=2e-7 kvsat=0.3 kvth0=5e-9 stk2=1e-9 steta0=2e-9",
+         "sa=0.3u sb=0.6u", 4, false, -2.6412580468e-04, -1.6000000000e-15},
+        {"vth0=0.4 ku0=2e-7 kvsat=0.3 kvth0=5e-9 stk2=1e-9 steta0=2e-9 tku0=0.5 lku0=0.1 wku0=0.2 pku0=0.05 lkvth0=0.1 wkvth0=-0.1 pkvth0=0.03",
+         "sa=0.3u sb=0.6u", 4, false, -2.5166128355e-04, -1.6000000000e-15},
+        {"vth0=0.4 ku0=2e-7 kvsat=0.3 kvth0=5e-9 stk2=1e-9 steta0=2e-9 xl=10n xw=20n lku0=1e-7 llodku0=1 wku0=1e-5 wlodku0=0.8 pku0=1e-12 lkvth0=1e-6 llodvth=0.9 wkvth0=1e-6 wlodvth=1 wlod=0.1u lodk2=2 lodeta0=0.5 saref=0.5u sbref=3u",
+         "sa=0.3u sb=0.6u", 2, false, 5.5818273443e-05, -1.6000000000e-15},
+        {"vth0=0.4 ku0=2e-7 kvsat=0.3 kvth0=5e-9 stk2=1e-9 steta0=2e-9",
+         "nf=4 m=2 sd=0.2u sa=0.3u sb=0.6u", 2, false, 1.0450293518e-04, -3.2000000000e-15},
+        {"vth0=-0.4 ku0=2e-7 kvsat=0.3 kvth0=5e-9 stk2=1e-9 steta0=2e-9",
+         "sa=0.3u sb=0.6u", 2, true, -3.5186933779e-05, 1.6000000000e-15},
+    });
+}
+
+// Without SB, or without SD for more than one finger, there is no stress
+TEST(Bsim4Effects, NoStressWithoutTheDistances) {
+    agrees({
+        {"vth0=0.4 ku0=2e-7 kvsat=0.3 kvth0=5e-9 stk2=1e-9 steta0=2e-9",
+         "nf=4 sa=0.3u sb=0.6u", 2, false, 5.0238211760e-05, -1.6000000000e-15},
+        {"vth0=0.4 ku0=2e-7 kvsat=0.3 kvth0=5e-9 stk2=1e-9 steta0=2e-9",
+         "sa=0.3u", 2, false, 5.5583125228e-05, -1.6000000000e-15},
+    });
+}
+
+// SC, or SCA, SCB and SCC, which then count alone, with WPEMOD=1
+TEST(Bsim4Effects, ProximityOfTheWell) {
+    agrees({
+        {"wpemod=1 vth0=0.4 web=2 wec=3 kvth0we=0.01 k2we=0.005 ku0we=-0.01",
+         "sc=0.2u", 2, false, 2.7884584560e-05, -1.6000000000e-15},
+        {"wpemod=1 vth0=0.4 web=2 wec=3 kvth0we=0.01 k2we=0.005 ku0we=-0.01",
+         "sc=0.2u", 4, false, -1.8678737735e-04, -1.6000000000e-15},
+        {"wpemod=1 vth0=0.4 web=2 wec=3 kvth0we=0.01 k2we=0.005 ku0we=-0.01 scref=0.5u lkvth0we=1e-3 wk2we=1e-3 pku0we=1e-3",
+         "nf=2 sc=0.2u", 2, false, 3.4024463707e-05, -1.6000000000e-15},
+        {"wpemod=1 vth0=0.4 web=2 wec=3 kvth0we=0.01 k2we=0.005 ku0we=-0.01",
+         "sca=2 scb=0.02 scc=0.01", 2, false, 4.4462755988e-05, -1.6000000000e-15},
+        {"wpemod=1 vth0=0.4 web=2 wec=3 kvth0we=0.01 k2we=0.005 ku0we=-0.01",
+         "sca=1 sc=0.1u", 2, false, 5.0109678457e-05, -1.6000000000e-15},
+        {"wpemod=1 vth0=-0.4 web=2 wec=3 kvth0we=0.01 k2we=0.005 ku0we=-0.01",
+         "sc=0.2u", 2, true, -3.2933809519e-05, 1.6000000000e-15},
+        {"vth0=0.4 web=2 wec=3 kvth0we=0.01 k2we=0.005 ku0we=-0.01",
+         "sc=0.2u", 2, false, 5.5583125228e-05, -1.6000000000e-15},
+        {"wpemod=1 vth0=0.4 web=2 wec=3 kvth0we=0.01 k2we=0.005 ku0we=-0.01 ku0=2e-7 kvth0=5e-9",
+         "sc=0.2u sa=0.3u sb=0.6u", 2, false, 3.0440826728e-05, -1.6000000000e-15},
+    });
+}
+
+// DELVTO (or DELVT0) shifts VTH0 and the flat band; MULU0 multiplies the mobility
+TEST(Bsim4Effects, ShiftsOfTheElementLine) {
+    agrees({
+        {"vth0=0.4",
+         "delvto=0.05", 2, false, 3.4547020106e-05, -1.6000000000e-15},
+        {"vfb=-0.9 k1=0.5 ngate=1e20 mobmod=2",
+         "delvto=0.05", 2, false, 4.7544199101e-09, -1.6000000000e-15},
+        {"vth0=0.4",
+         "delvt0=-0.03 mulu0=1.3", 2, false, 8.2125614237e-05, -1.6000000000e-15},
+        {"vth0=0.4",
+         "delvt0=-0.03 mulu0=1.3", 4, false, -2.6623979860e-04, -1.6000000000e-15},
+        {"vth0=-0.4",
+         "delvto=0.05 mulu0=1.3", 2, true, -4.5224636185e-05, 1.6000000000e-15},
+    });
+}

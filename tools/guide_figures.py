@@ -11,7 +11,7 @@
 Each figure is written twice, with English and with Japanese text:
 
   diagrams         overview, netlist-anatomy, params-subckt, op-fallback,
-                   documents-map, local-ci
+                   documents-map, transistor-layout, local-ci
   from runs        rc-step-response, diode-iv, source-waveforms, four-analyses,
                    cmos-inverter, rlc-step, rc-step-param, square-fourier,
                    rc-noise, tline-reflection, measure-anatomy, monte-carlo,
@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from device_figures import Program, at  # noqa: E402
-from solver_figures import (ACCENT, AXIS, C_BE, C_REF, C_TRAP, C_TRB, GRID, MUTED, ROOT, RULE, Plot, Svg,  # noqa: E402
+from solver_figures import (ACCENT, AXIS, C_BE, C_REF, C_TRAP, C_TRB, GRID, MUTED, ROOT, RULE, TEXT, Plot, Svg,  # noqa: E402
                             arrow, esc, linspace, marker, minus)
 
 BLUE_FILL, GREEN_FILL, GREY_FILL, SAND_FILL = "#eff6fa", "#eef6f3", "#f3f6f8", "#fbf8ef"
@@ -324,6 +324,53 @@ def documents_map(out, ja):
     s.text(20, 438, t("On every path: the Glossary for terms, the FAQ for common questions, Known issues before you rely on a result.",
                       "どの道でも：用語は用語集、よくある質問は FAQ、結果に頼る前に既知の問題を確かめる。"), size=12.5, fill=MUTED)
     save(s, out, "documents-map", ja)
+
+
+def transistor_layout(out, ja):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(710, 372, t("Distances in the layout of a MOS transistor", "MOS トランジスタのレイアウトの距離"),
+            t("Seen from above: a well, in it a diffusion crossed by two gates. SA and SB are the distances from the outer "
+              "gates to the ends of the diffusion, SD the distance between the gates, L the length of a gate, W / NF the "
+              "width of the diffusion and SC the distance from the end of the channel to the edge of the well.",
+              "上から見た図。ウェルの中に拡散領域があり、2 本のゲートが横切っている。SA と SB は両端のゲートから拡散領域の端まで、"
+              "SD はゲートの間隔、L はゲートの長さ、W / NF は拡散領域の幅、SC はチャネルの端からウェルの端までの距離。"))
+
+    def span(x1, y1, x2, y2):
+        """A dimension line with a tick at each end."""
+        s.line(x1, y1, x2, y2, stroke=TEXT, width=1.5)
+        for x, y in ((x1, y1), (x2, y2)):
+            dx, dy = (0, 5) if y1 == y2 else (5, 0)
+            s.line(x - dx, y - dy, x + dx, y + dy, stroke=TEXT, width=1.5)
+
+    left, right, top, bottom = 150, 560, 150, 250  # the diffusion
+    s.rect(60, 36, 590, 300, fill=SAND_FILL, stroke=SAND_LINE, width=1.5, rx=4)
+    s.text(74, 58, t("well; trench isolation around the diffusion", "ウェル。拡散領域の周りは素子分離（STI）"), fill=MUTED)
+    s.rect(left, top, right - left, bottom - top, fill=GREEN_FILL, stroke=GREEN_LINE, width=1.5)
+    gates = [(230, 266), (372, 408)]
+    for x1, x2 in gates:
+        s.rect(x1, top - 24, x2 - x1, bottom - top + 48, fill=BLUE_LINE, stroke=ACCENT, width=1.5)
+    for x, name in ((190, t("source", "ソース")), (319, t("drain", "ドレイン")), (484, t("source", "ソース"))):
+        s.text(x, 206, name, anchor="middle")
+    s.text(248, 116, t("gate", "ゲート"), anchor="middle")
+    s.text(390, 116, t("gate", "ゲート"), anchor="middle")
+
+    y = 296
+    for x1, x2, name in ((left, 230, "SA"), (266, 372, "SD"), (408, right, "SB")):
+        span(x1, y, x2, y)
+        s.text((x1 + x2) / 2, y + 20, name, anchor="middle", weight="bold")
+    for x in (left, right):
+        s.line(x, bottom, x, y, stroke=AXIS, dash="3 3")
+    for x in (230, 266, 372, 408):
+        s.line(x, bottom + 24, x, y, stroke=AXIS, dash="3 3")
+    span(230, 136, 266, 136)
+    s.text(248, 151, "L", anchor="middle", weight="bold")
+    span(580, top, 580, bottom)
+    s.text(590, 205, "W / NF", weight="bold")
+    span(484, 36, 484, top)
+    s.text(494, 98, "SC", weight="bold")
+    s.text(60, 358, t("NF = 2: two gates, W is the sum of their widths.", "NF = 2 の例。ゲートは 2 本で、W は 2 本の幅の合計。"),
+           size=12.5, fill=MUTED)
+    save(s, out, "transistor-layout", ja)
 
 
 def local_ci(out, ja):
@@ -1012,7 +1059,7 @@ def main() -> int:
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     facts = []
-    diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, local_ci]
+    diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, transistor_layout, local_ci]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
                                           tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion]

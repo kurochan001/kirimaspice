@@ -380,15 +380,91 @@ static Real positive_at(Real value, const char* what, Real temperature) {
 
 Real BSIM4Params::saturation_velocity(Real temperature) const {
     // BSIM4 4.8.3, section 13.3. Modes 1–3 use AT per kelvin.
-    return positive_at(uses_nondefault_temperature_model() ? vsat * (1.0 - at * (temperature - tnom))
-                                                          : vsat - at * (temperature / tnom - 1.0),
-                       "VSAT", temperature);
+    const Real relaxed = uses_nondefault_temperature_model() ? vsat * (1.0 - at * (temperature - tnom))
+                                                             : vsat - at * (temperature / tnom - 1.0);
+    return positive_at(relaxed * stress_factor(kvsat, temperature), "VSAT", temperature);
 }
 
 Real BSIM4Params::low_field_mobility(Real temperature) const {
     // BSIM4 4.8.3, sections 5.2 and 13.2. U0 is in m^2/Vs.
-    return positive_at(u0 * (1.0 - up * std::exp(-get_leff() / lp)) * std::pow(temperature / tnom, ute), "U0",
-                       temperature);
+    return positive_at(u0 * (1.0 - up * std::exp(-get_leff() / lp)) * std::pow(temperature / tnom, ute) *
+                           stress_factor(1.0, temperature) * layout_.u0 * mulu0,
+                       "U0", temperature);
+}
+
+// BSIM4 manual, chapter 14; b4temp.c: (1 + strength rho) / (1 + strength
+// rho_ref) with rho = KU0 / Kstress_u0 (1/SA + 1/SB)
+Real BSIM4Params::stress_factor(Real strength, Real temperature) const {
+    if (layout_.stress == 0.0) return 1.0;
+    const Real change = strength * ku0 / (layout_.ku0_size * (1.0 + tku0 * (temperature / tnom - 1.0)) + 1e-9);
+    return (1.0 + change * layout_.stress) / (1.0 + change * layout_.reference_stress);
+}
+
+// BSIM4 manual, chapters 14 and 15; b4temp.c. Lengths and widths are the
+// drawn ones of a finger.
+BSIM4Params::LayoutEffects BSIM4Params::find_layout_effects() {
+    LayoutEffects effects;
+    const Real width = w / nf;
+    auto correct = [&](const char* name, Real& parameter, Real lowest) {
+        if (!(parameter < lowest)) return;
+        corrections.push_back(fmt::format("{} = {:g} is below {:g}, which is used", name, parameter, lowest));
+        parameter = lowest;
+    };
+
+    if (sa > 0.0 && sb > 0.0 && (nf == 1.0 || sd > 0.0)) {
+        correct("WLOD", wlod, 0.0);
+        correct("KVSAT", kvsat, -1.0);
+        if (kvsat > 1.0) {
+            corrections.push_back(fmt::format("KVSAT = {:g} is above 1, which is used", kvsat));
+            kvsat = 1.0;
+        }
+        const Real l_size = l + xl, w_size = width + xw + wlod;
+        auto size_factor = [&](Real by_length, Real length_exponent, Real by_width, Real width_exponent, Real by_both) {
+            const Real length = std::pow(l_size, length_exponent), across = std::pow(w_size, width_exponent);
+            return 1.0 + by_length / length + by_width / across + by_both / (length * across);
+        };
+        effects.ku0_size = size_factor(lku0, llodku0, wku0, wlodku0, pku0);
+        const Real kvth0_size = std::hypot(size_factor(lkvth0, llodvth, wkvth0, wlodvth, pkvth0), std::sqrt(1e-9));
+
+        effects.reference_stress = 1.0 / (saref + 0.5 * l) + 1.0 / (sbref + 0.5 * l);
+        for (Real finger = 0.0; finger < nf; ++finger) {
+            const Real to_centre = 0.5 * l + finger * (sd + l);
+            effects.stress += (1.0 / (sa + to_centre) + 1.0 / (sb + to_centre)) / nf;
+        }
+        const Real more = effects.stress - effects.reference_stress;
+        effects.vth0 = kvth0 / kvth0_size * more;
+        effects.k2 = stk2 / std::pow(kvth0_size, lodk2) * more;
+        effects.eta0 = steta0 / std::pow(kvth0_size, lodeta0) * more;
+    }
+
+    if (wpemod == 1) {
+        if (std::isnan(sca) && std::isnan(scb) && std::isnan(scc)) {
+            if (sc > 0.0) {
+                // The integrals of the dopant scattered from an edge along the
+                // width, from SC to SC + W
+                const Real far = sc + width;
+                auto integral = [&](Real slope, Real offset, Real decay) {
+                    auto part = [&](Real x) { return (slope * x + offset * scref) * std::exp(-decay * x / scref); };
+                    return (part(sc) - part(far)) / width;
+                };
+                sca = scref * scref / (sc * far);
+                scb = integral(0.1, 0.01, 10.0);
+                scc = integral(0.05, 0.0025, 20.0);
+            } else {
+                corrections.push_back("WPEMOD = 1 has no effect without SCA, SCB, SCC or a positive SC");
+            }
+        }
+        Real proximity = 0.0;
+        for (const auto& [name, value, weight] : {std::tuple{"SCA", &sca, 1.0}, {"SCB", &scb, web}, {"SCC", &scc, wec}}) {
+            if (std::isnan(*value)) continue;
+            correct(name, *value, 0.0);
+            proximity += weight * *value;
+        }
+        effects.vth0 += kvth0we * proximity;
+        effects.k2 += k2we * proximity;
+        effects.u0 = std::max(1.0 + ku0we * proximity, 0.0);
+    }
+    return effects;
 }
 
 Real BSIM4Params::diffusion_flat_band() const {
@@ -592,6 +668,11 @@ void BSIM4Params::compute_derived_params() {
         k2 = body.k2;
     }
 
+    // The layout shifts VTH0, K2 and ETA0. VBSC and K2ox take the shifted K2;
+    // the flat-band voltage takes VTH0 without the shift, but with DELVTO.
+    layout_ = find_layout_effects();
+    const Real k2 = this->k2 + layout_.k2;
+
     // VBSC, the body bias below which Vbseff no longer follows Vbs (BSIM4
     // 4.8.3 b4temp.c): where K2 < 0, 0.9 (phi - (K1 / (2 K2))^2) limited to
     // -30 V to -3 V, else -30 V, and at most VBM (taken as negative when K1
@@ -617,13 +698,14 @@ void BSIM4Params::compute_derived_params() {
     if (!vth0_given) {
         vth0 = type * (vfb + phi + k1 * sqrtPhi);
     }
-    const Real vfb = vfb_given ? this->vfb : type * vth0 - phi - k1 * sqrtPhi;
+    const Real vfb = (vfb_given ? this->vfb : type * vth0 - phi - k1 * sqrtPhi) + type * delvto;
+    threshold = type * (vth0 + layout_.vth0 + delvto);
     poly_onset = vfb + phi;
 
     // The field terms of the mobility and of the charge layer's thickness
     // (b4temp.c), not below 0: vtfbphi1, of MOBMOD 2, is 2 T3 for NMOS and
     // 2.5 T3 for PMOS; vtfbphi2 is 4 T3
-    const Real T3 = type * vth0 - vfb - phi;
+    const Real T3 = threshold - vfb - phi;
     vtfbphi1 = std::max((type > 0.0 ? 2.0 : 2.5) * T3, 0.0);
     vtfbphi2 = std::max(4.0 * T3, 0.0);
 
@@ -659,7 +741,13 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
         {"pditsl", &P::pditsl}, {"pclm", &P::pclm}, {"pdiblc1", &P::pdiblc1}, {"pdiblc2", &P::pdiblc2},
         {"pdiblcb", &P::pdiblcb}, {"pscbe1", &P::pscbe1}, {"pscbe2", &P::pscbe2}, {"pvag", &P::pvag}, {"fprout", &P::fprout}, {"alpha0", &P::alpha0},
         {"alpha1", &P::alpha1}, {"beta0", &P::beta0}, {"dwg", &P::dwg}, {"dwb", &P::dwb}, {"lambda", &P::lambda},
-        {"vtl", &P::vtl}, {"xn", &P::xn}, {"lc", &P::lc}, {"ketac", &P::ketac}, {"wr", &P::wr},
+        {"vtl", &P::vtl}, {"xn", &P::xn}, {"lc", &P::lc}, {"ketac", &P::ketac},
+        {"saref", &P::saref}, {"sbref", &P::sbref}, {"wlod", &P::wlod}, {"ku0", &P::ku0}, {"kvsat", &P::kvsat},
+        {"kvth0", &P::kvth0}, {"tku0", &P::tku0}, {"lku0", &P::lku0}, {"wku0", &P::wku0}, {"pku0", &P::pku0},
+        {"llodku0", &P::llodku0}, {"wlodku0", &P::wlodku0}, {"lkvth0", &P::lkvth0}, {"wkvth0", &P::wkvth0},
+        {"pkvth0", &P::pkvth0}, {"llodvth", &P::llodvth}, {"wlodvth", &P::wlodvth}, {"stk2", &P::stk2},
+        {"lodk2", &P::lodk2}, {"steta0", &P::steta0}, {"lodeta0", &P::lodeta0}, {"web", &P::web}, {"wec", &P::wec},
+        {"kvth0we", &P::kvth0we}, {"k2we", &P::k2we}, {"ku0we", &P::ku0we}, {"scref", &P::scref}, {"wr", &P::wr},
         {"b0", &P::b0}, {"b1", &P::b1}, {"ute", &P::ute}, {"ua1", &P::ua1}, {"ub1", &P::ub1}, {"uc1", &P::uc1},
         {"ud1", &P::ud1}, {"cgso", &P::cgso}, {"cgdo", &P::cgdo}, {"cgbo", &P::cgbo}, {"cgsl", &P::cgsl},
         {"cgdl", &P::cgdl}, {"ckappas", &P::ckappas}, {"ckappad", &P::ckappad}, {"cf", &P::cf}, {"lint", &P::lint},
@@ -698,8 +786,8 @@ bool can_be_binned(const std::string& name) {
         "cdscd", "cf", "cgdl", "cgidl", "cgisl", "cgsl", "cigbacc", "cigbinv", "cigc", "cigd", "cigs", "cigsd",
         "cit", "ckappad", "ckappas", "clc", "cle", "delta", "drout", "dsub", "dvt0", "dvt0w", "dvt1", "dvt1w",
         "dvt2", "dvt2w", "dwb", "dwg", "dvtp0", "dvtp1", "dvtp2", "dvtp3", "dvtp4", "dvtp5", "egidl", "egisl", "eigbinv", "eta0",
-        "etab", "eu", "fgidl", "fgisl", "fprout", "gamma1", "gamma2", "k1", "k2", "k3", "k3b", "keta", "ketac", "kgidl",
-        "kgisl", "kt1", "kt1l", "kt2", "lambda", "lp", "lpe0", "lpeb", "minv", "minvcv", "moin", "ndep", "nfactor", "ngate",
+        "etab", "eu", "fgidl", "fgisl", "fprout", "gamma1", "gamma2", "k1", "k2", "k2we", "k3", "k3b", "keta", "ketac", "kgidl",
+        "kgisl", "kt1", "kt1l", "kt2", "ku0we", "kvth0we", "lambda", "lp", "lpe0", "lpeb", "minv", "minvcv", "moin", "ndep", "nfactor", "ngate",
         "nigbacc", "nigbinv", "nigc", "noff", "nsd", "nsub", "ntox", "pclm", "pdiblc1", "pdiblc2", "pdiblcb",
         "pdits", "pditsd", "phin", "pigcd", "poxedge", "prt", "prwb", "prwg", "pscbe1", "pscbe2", "pvag", "rdsw",
         "rdw", "rgidl", "rgisl", "rsw", "teta0", "tnfactor", "tvfbsdoff", "tvoff", "tvoffcv", "u0", "ua", "ua1",
@@ -734,6 +822,15 @@ bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real v
     else if (key == "pd") p.pd = value;
     else if (key == "nrd") p.nrd = value;
     else if (key == "nrs") p.nrs = value;
+    else if (key == "sa") p.sa = value;
+    else if (key == "sb") p.sb = value;
+    else if (key == "sd") p.sd = value;
+    else if (key == "sca") p.sca = value;
+    else if (key == "scb") p.scb = value;
+    else if (key == "scc") p.scc = value;
+    else if (key == "sc") p.sc = value;
+    else if (key == "delvto" || key == "delvt0") p.delvto = value;
+    else if (key == "mulu0") p.mulu0 = value;
     else return false;
     return true;
 }
@@ -852,8 +949,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "dtox") {}  // below
         else if (key == "paramchk") bsim4_params.paramchk = value == 1.0;
         // Effects that the model does not compute, switched off
-        else if (value == 0.0 && (key == "mtrlmod" || key == "trnqsmod" || key == "acnqsmod" || key == "rbodymod" ||
-                                  key == "wpemod")) {}
+        else if (value == 0.0 && (key == "mtrlmod" || key == "trnqsmod" || key == "acnqsmod" || key == "rbodymod")) {}
+        else if (key == "wpemod" && (value == 0.0 || value == 1.0)) bsim4_params.wpemod = static_cast<int>(value);
         else if (key == "binunit") bsim4_params.binunit = static_cast<int>(value);
         // The size that a card is for: the element line's choice among cards
         else if (key == "lmin" || key == "lmax" || key == "wmin" || key == "wmax") {}
