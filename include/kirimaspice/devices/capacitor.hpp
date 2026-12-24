@@ -5,6 +5,7 @@
 #pragma once
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/value_scaling.hpp"
 #include <optional>
 
 namespace kirimaspice::devices {
@@ -78,16 +79,25 @@ public:
     NodeId np() const { return nodes_[0]; }
     NodeId nn() const { return nodes_[1]; }
 
+    /// SCALE and the temperature coefficients (ValueScaling)
+    void set_scaling(const ValueScaling& scaling);
+    void set_temperature(Real kelvin) override;
     void set_parallel_copies(Real copies) override;
 
-    // Sensitivity analysis: Parameter access. "C" is the value of one copy
+    // Sensitivity analysis: Parameter access. "C" is the value of one copy at
+    // TNOM, without SCALE
     std::optional<Real> get_parameter(const std::string& param_name) const override;
     bool set_parameter(const std::string& param_name, Real value) override;
     std::vector<std::string> get_perturbable_parameters() const override;
 
 private:
+    void apply_scaling();
+
     std::vector<NodeId> nodes_;  // [np, nn]
-    Real capacitance_;   // Capacitance (F) of all copies
+    Real capacitance_;    // Capacitance (F) of all copies at the element's temperature
+    Real nominal_capacitance_;  // of one copy at TNOM, without SCALE
+    ValueScaling scaling_;
+    Real temperature_ = 300.15;  // [K]
     std::optional<Real> initial_voltage_;  // IC= (V)
 
     // State variables

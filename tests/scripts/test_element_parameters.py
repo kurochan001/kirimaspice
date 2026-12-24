@@ -8,7 +8,8 @@ M, also of a subcircuit instance, means so many equal elements in parallel.
 The circuit with M=3 is therefore compared with the one in which three elements
 are written out: the operating point, the AC analysis, the output noise and a
 transient of a one-port behind a resistor. TEMP and DTEMP are compared with the
-same circuit at that temperature, and AREA with ngspice-47."""
+same circuit at that temperature, and AREA with ngspice-47. The lines and cards
+of R, C and L are compared with elements of the value that they mean."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
@@ -26,6 +27,9 @@ BENCH = """parallel copies
 Vs in 0 DC {bias} AC 1 PULSE({bias} {top} 2n 3n 3n 20n 100n)
 Rs in a 200 TEMP=27
 Cs a 0 1p
+.model rn R(rsh=20 defw=2u narrow=0.2u short=0.5u tc1=2m tc2=10u kf=1e-22 af=1.5 ef=1.2 wf=0.9 lf=0.8)
+.model cn C(cj=1m cjsw=1n defl=40u defw=20u narrow=1u short=2u tc1=1m tc2=5u)
+.model ln L(ind=30n tc1=1m tc2=-3u)
 .model dm D(is=1e-14 n=1.5 rs=20 cjo=2p tt=1n bv=6 ibv=1u kf=1e-14 af=1.4)
 .model qn NPN(is=1e-15 bf=80 vaf=30 ikf=5m ise=1e-13 rb=50 rbm=10 irb=1m re=2 rc=20 cje=1p cjc=1p cjs=1p tf=0.1n
 + itf=2m xtf=2 vtf=3 kf=1e-14 af=1.3)
@@ -50,6 +54,10 @@ ANALYSES = """.op
 # An element line whose name ends in {n}, with {m} for its M; the lines
 # before it belong to the circuit. "a" is the port.
 LINES = {
+    "resistor with a card": "R{n} a 0 rn L=30u AC=250 SCALE=1.2{m}",
+    "capacitor with a card": "C{n} a 0 cn L=60u{m}",
+    "inductor with a card": "R1 x 0 50 TEMP=27\nL{n} a x ln SCALE=2{m}",
+    "resistor with TCE": "R{n} a 0 600 TCE=0.3{m}",
     "resistor": "R{n} a 0 1k TC1=1m{m}",
     "capacitor": "C{n} a 0 2p{m}",
     "inductor": "Rl a l 50 TEMP=27\nL{n} l 0 1u{m}",
@@ -115,6 +123,60 @@ AREA_REFERENCE = {
     "J1 a 0 0 jn 2.5": (1.07152676, -0.00714236621, 0.255611772, 4.94209771e-09),
     "J1 a 0 0 jn AREA=2 M=3": (0.533854044, -0.00983072978, 0.121200505, 2.4067235e-09),
     "Z1 a 0 0 zm AREA=2 M=3": (0.401500648, -0.0104924968, 0.132272046, 2.25364914e-09),
+}
+# R, C and L lines and the value that they mean, from the equations of the
+# ngspice manual (3.3.1 to 3.3.11) with the cards of these lines
+PASSIVE_CARDS = """
+.model rc R(rsh=50 defw=4u narrow=0.5u short=1u tc1=1m tc2=20u)
+.model rr RES(r=700 tc1=3m)
+.model rs R(res=700 rsh=50 l=20u w=2u)
+.model re R(tce=0.5 tc1=1m tc2=2m)
+.model ro R(tc1=2m tnom=17)
+.model cc C(cj=1m cjsw=1n defw=30u narrow=1u short=2u tc1=2m)
+.model cd C(cj=1m defl=50u defw=40u)
+.model co C(thick=20n)
+.model ch C(thick=20n di=7.8)
+.model cv C(cap=2p cj=1m tc2=10u)
+.model li L(ind=20n tc1=4m tc2=10u)
+"""
+PASSIVE_VALUES = {
+    "R1 a 0 rc L=21u W=2.5u": 50 * 20 / 2,
+    "R1 a 0 rc L=36u": 50 * 35 / 3.5,
+    "R1 a 0 300 rc L=21u": 300,
+    "R1 a 0 rc 300": 300,
+    "R1 a 0 rc R=300": 300,
+    "R1 a 0 RESISTANCE={3*100}": 300,
+    "R1 a 0 rr": 700,
+    "R1 a 0 rs": 50 * 20 / 2,
+    "R1 a 0 rs W=4u SCALE=3": 3 * 50 * 20 / 4,
+    "R1 a 0 rr SCALE=0.5 DTEMP=10": 0.5 * 700 * 1.03,
+    "R1 a 0 rc L=21u W=2.5u DTEMP=50": 500 * (1 + 0.05 + 0.05),
+    "R1 a 0 rc 1k DTEMP=50 TC1=2m": 1000 * (1 + 0.1 + 0.05),
+    "R1 a 0 rc 1k DTEMP=50 TC2=0": 1000 * (1 + 0.05),
+    "R1 a 0 1k DTEMP=20 TC=1m": 1000 * 1.02,
+    "R1 a 0 1k DTEMP=20 TC=1m 50u": 1000 * (1 + 0.02 + 0.02),
+    "R1 a 0 1k DTEMP=20 TC = 1m, {5*10u}": 1000 * (1 + 0.02 + 0.02),
+    "R1 a 0 re 1k DTEMP=20": 1000 * 1.01 ** 10,
+    "R1 a 0 re 1k DTEMP=20 TC1=5m": 1000 * 1.01 ** 10,
+    "R1 a 0 1k DTEMP=20 TCE=-1": 1000 * 1.01 ** -20,
+    "R1 a 0 ro 1k": 1000 * 1.02,
+    "C1 a 0 cc L=52u W=21u": 1e-3 * 50e-6 * 20e-6 + 2e-9 * 70e-6,
+    "C1 a 0 cc L=52u": 1e-3 * 50e-6 * 29e-6 + 2e-9 * 79e-6,
+    "C1 a 0 cd": 1e-3 * 50e-6 * 40e-6,
+    "C1 a 0 cd W=20u SCALE=2": 2 * 1e-3 * 50e-6 * 20e-6,
+    "C1 a 0 co L=30u W=40u": 3.453143e-11 / 20e-9 * 30e-6 * 40e-6,
+    "C1 a 0 ch L=30u W=40u": 2 * 3.453143e-11 / 20e-9 * 30e-6 * 40e-6,
+    "C1 a 0 cv L=30u W=40u": 2e-12,
+    "C1 a 0 cv DTEMP=100": 2e-12 * 1.1,
+    "C1 a 0 1p cc DTEMP=10": 1e-12 * 1.02,
+    "C1 a 0 C=1p TC1=1m TC2=20u DTEMP=50": 1e-12 * 1.1,
+    "C1 a 0 cc CAP=3p": 3e-12,
+    "C1 a 0 CAPACITANCE=3p SCALE=0.5": 1.5e-12,
+    "R1 x 0 50\nL1 a x li": 20e-9,
+    "R1 x 0 50\nL1 a x li DTEMP=100 SCALE=2": 2 * 20e-9 * 1.5,
+    "R1 x 0 50\nL1 a x li 30n": 30e-9,
+    "R1 x 0 50\nL1 a x L=30n TC=1m DTEMP=20": 30e-9 * 1.02,
+    "R1 x 0 50\nL1 a x INDUCTANCE=30n": 30e-9,
 }
 INNER = ".subckt inner p n\nR1 p x 200\nD1 x n dm\nV1 x y 0.1\nF1 p n V1 0.1\nR2 y n 3k\n.ends\n"
 
@@ -228,6 +290,49 @@ class ElementParameters(unittest.TestCase):
                 for value, expected, tolerance in zip(values, reference, (1e-5, 1e-5, 1e-5, 5e-5)):
                     self.assertLessEqual(abs(value / expected - 1), tolerance, (values, reference))
 
+    def test_values_of_resistors_capacitors_and_inductors(self):
+        pairs = {}
+        for circuit, value in PASSIVE_VALUES.items():
+            before, _, line = circuit.rpartition("\n")
+            # The noise of a resistor is that of its own temperature
+            own = " ".join(word for word in line.split() if word.startswith("DTEMP"))
+            plain = " ".join(line.split()[:3]) + f" {value!r} {own}"
+            pairs[circuit] = (PASSIVE_CARDS + circuit, before + "\n" + plain)
+        self.assert_pairs(pairs)
+
+    def test_resistance_of_the_ac_analysis(self):
+        # AC= goes into the AC analysis only: the operating point and the
+        # transient have the other value
+        line = "R1 a 0 1k AC=2k SCALE=3 TC1=10m DTEMP=10"
+        found = simulate(line)
+        for value, analysis in ((3300, ("DC", "Transient")), (6600, ("AC",))):
+            plain = simulate(f"R1 a 0 {value} DTEMP=10")
+            pick = lambda values: {k: v for k, v in values.items() if k.startswith(analysis)}
+            for name, values in pick(plain).items():
+                with self.subTest(quantity=name):
+                    self.assertLessEqual(max(abs(x - y) for x, y in zip(found[name], values)), 2e-6)
+
+    def test_noise_of_a_resistor(self):
+        noise = {name: simulate(circuit)["noise"] for name, circuit in {
+            "none": "R1 a 0 1k NOISY=0", "keyword": "R1 a 0 rn 1k NOISE=0", "thermal": "R1 a 0 1k",
+            "flicker": "R1 a 0 rn 1k L=30u W=2u",
+        }.items()}
+        # Behind Rs = 200 ohm at 27 C: 4kT Rp^2 / Rs, and 4kT Rp with that of R1.
+        # ngspice-47 (run 2026-12-24) gives the flicker noise of this equation
+        # within 1e-7, but takes 2 SHORT and 2 NARROW from the length and the
+        # width, where its manual takes one of each
+        kt4 = 4 * 1.380649e-23 * 300.15
+        parallel = 200 / 1.2
+        current = 0.8 / 1200
+        flicker = 1e-22 * current ** 1.5 / ((1.8e-6) ** 0.9 * (29.5e-6) ** 0.8 * 1000 ** 1.2)
+        for name, expected in {
+            "none": kt4 * parallel ** 2 / 200, "keyword": kt4 * parallel ** 2 / 200, "thermal": kt4 * parallel,
+            "flicker": kt4 * parallel + flicker * parallel ** 2,
+        }.items():
+            with self.subTest(resistor=name):
+                self.assertAlmostEqual(noise[name][0] ** 2 / expected, 1, delta=1e-4)
+        self.assertGreater(noise["flicker"][0], 1.2 * noise["thermal"][0])
+
     def test_initial_current_is_that_of_one_inductor(self):
         line = "L{n} a 0 1u IC=1m{m}"
         copies = "\n".join(line.format(n=k, m="") for k in range(1, COPIES + 1))
@@ -245,7 +350,7 @@ class ElementParameters(unittest.TestCase):
         self.assert_equal(declared, simulate("R1 a 0 4k"))
         self.assert_equal(simulate(".subckt sub p n" + body), simulate("R1 a 0 1k"))
 
-    def test_lines_that_cannot_have_m(self):
+    def test_lines_that_are_errors(self):
         for circuit, message in {
             "R1 a 0 1k M=0": "R1: M must be positive",
             "D1 a 0 dm M=-1": "D1: M must be positive",
@@ -256,6 +361,15 @@ class ElementParameters(unittest.TestCase):
                 "X1.M1: the FinFET (level 12) has no parallel multiplier",
             ".subckt s p n\nS1 p n n VBF=3\n.ends\nX1 a 0 s M=2": "X1.S1: a subcircuit instance with M cannot hold",
             ".subckt s p n\nR1 p n 1k\n.ends\nX1 a 0 s M=0": "X1: M must be positive",
+            "R1 a 0 L=10u": "R1: no value: neither the line nor a resistor model gives one",
+            "R1 a 0 rn": "R1: no value",
+            "R1 a 0 1k R=2k": "R1: the value is given twice",
+            "R1 a 0 cn L=10u": "R1: cn is not a resistor model",
+            "R1 a 0 nowhere": "Undefined resistor model: nowhere",
+            "R1 a 0 rn L=0.4u": "R1: the length and the width must be positive",
+            "R1 a 0 1k SCALE=0": "R1: SCALE must be positive",
+            "R1 a 0 1k AC=0": "the AC resistance must be positive: R1",
+            "R1 a 0 1k TC=1m 2m 3m": "R1: TC takes one or two coefficients",
         }.items():
             with self.subTest(circuit=circuit):
                 result, directory = run_deck(BENCH.format(bias=1, top=1) + circuit + "\n.op\n.end\n")

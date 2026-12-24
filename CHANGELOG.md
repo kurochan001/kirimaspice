@@ -18,6 +18,12 @@
   and those of `R`, `C`, `L`, `D`, `Q`, `J`, `M` and `Z` a temperature of their
   own, `TEMP=<°C>` or `DTEMP=<°C>`. They were named in a warning and not used.
   [Parameters of the element lines](docs/REFERENCE_MANUAL.md#parameters-that-many-elements-take)
+- Resistors, capacitors and inductors take a `.MODEL` card, of type `R` (or
+  `RES`), `C` or `L`, with the value from a length and a width, temperature
+  coefficients and the flicker noise of a resistor. Such a card was an error.
+  The lines of `R`, `C` and `L` take `SCALE`, `TC1`, `TC2`, `TC=` and the value by
+  name, such as `R=`, and a resistor also `TCE`, `AC` and `NOISY`.
+  [Resistors, capacitors and inductors](docs/REFERENCE_MANUAL.md#resistors-capacitors-and-inductors)
 - `M` other than 1 on a SiC MOSFET, GaN HEMT, FinFET, VDMOS or IGBT is an
   error. It was named in a warning, and the circuit had one transistor.
 - Read `$ load` and `//load` as end comments. The width in `W=10u $ W=20u`

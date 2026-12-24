@@ -15,6 +15,7 @@ Inductor::Inductor(DeviceId id, const std::string& name,
     : Device(id, name, DeviceType::INDUCTOR)
     , nodes_{np, nn}
     , inductance_(inductance)
+    , nominal_inductance_(inductance)
     , branch_id_(INVALID_BRANCH)  // Reserved for future branch variable support
     , current_prev_(0.0)
     , voltage_prev_(0.0)
@@ -269,15 +270,31 @@ void Inductor::stamp_ac(ComplexMNASystem& sys,
 
 // ========== Sensitivity Analysis: Parameter Access ==========
 
+void Inductor::apply_scaling() {
+    inductance_ = nominal_inductance_ * scaling_.at(temperature_, name_) / parallel_copies();
+}
+
+void Inductor::set_scaling(const ValueScaling& scaling) {
+    scaling_ = scaling;
+    apply_scaling();
+}
+
+void Inductor::set_temperature(Real kelvin) {
+    temperature_ = kelvin;
+    apply_scaling();
+}
+
 void Inductor::set_parallel_copies(Real copies) {
-    inductance_ *= parallel_copies() / copies;
     Device::set_parallel_copies(copies);
+    apply_scaling();
 }
 
 std::optional<Real> Inductor::get_parameter(const std::string& param_name) const {
     if (primary_parameter(param_name, "inductance", "L")) {
-        return inductance_ * parallel_copies();
+        return nominal_inductance_;
     }
+    if (param_name == "tc1") return scaling_.tc1;
+    if (param_name == "tc2") return scaling_.tc2;
     return std::nullopt;  // Parameter not found
 }
 
@@ -288,8 +305,14 @@ bool Inductor::set_parameter(const std::string& param_name, Real value) {
                         name_, value);
             return false;
         }
-        inductance_ = value / parallel_copies();
+        nominal_inductance_ = value;
+        apply_scaling();
         spdlog::trace("Inductor {}: set inductance = {} H", name_, inductance_);
+        return true;
+    }
+    if (Real* coefficient = scaling_.coefficient(param_name)) {
+        *coefficient = value;
+        apply_scaling();
         return true;
     }
     return false;  // Parameter not found

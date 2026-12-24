@@ -4,6 +4,8 @@
 // include/kirimaspice/devices/resistor.hpp
 #pragma once
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/value_scaling.hpp"
+#include <optional>
 
 namespace kirimaspice::devices {
 
@@ -36,12 +38,13 @@ public:
                         const BDFCoefficients* bdf_coef = nullptr,
                         const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr) const override;
 
-    // AC analysis: stamp conductance (same as DC, frequency-independent)
+    // AC analysis: the conductance, of AC= where the line gives it
     void stamp_ac(ComplexMNASystem& sys,
                  Real omega,
                  const DenseVector& dc_solution) const override;
 
-    // Noise analysis: thermal noise
+    // Noise analysis: thermal noise 4kT/R and flicker noise
+    // KF |I|^AF / f^EF, both of the DC resistance
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                 Real frequency) const override;
 
@@ -55,14 +58,22 @@ public:
     NodeId np() const { return nodes_[0]; }
     NodeId nn() const { return nodes_[1]; }
 
-    /// The first- and second-order temperature coefficients of SPICE's
-    /// resistor: R(T) = R (1 + TC1 (T - TNOM) + TC2 (T - TNOM)^2), with R the
-    /// value at TNOM (27 C by default)
+    /// SCALE and the temperature coefficients (ValueScaling)
+    void set_scaling(const ValueScaling& scaling);
     void set_temperature_coefficients(Real tc1, Real tc2);
     void set_temperature_coefficients(Real tc1, Real tc2, Real tnom_kelvin);
     /// The resistance at temp_K (kelvin), from the value at TNOM
     void set_temperature(Real temp_K) override;
     void set_parallel_copies(Real copies) override;
+
+    /// AC= of the element line: the resistance at frequencies above 0, with
+    /// the same scaling as the other
+    void set_ac_resistance(Real resistance);
+    /// KF, over the powers of the width and the length that divide it, AF and
+    /// EF of the card
+    void set_flicker_noise(Real kf, Real af, Real ef) { kf_ = kf, af_ = af, ef_ = ef; }
+    /// NOISY=0 of the element line: no noise at all
+    void set_noisy(bool noisy) { noisy_ = noisy; }
 
     // Sensitivity analysis: Parameter access. "R" is the value of one copy at
     // TNOM; a value set through it is kept so and scaled to the temperature
@@ -78,9 +89,11 @@ private:
     Real resistance_;   // Resistance (Ω) of all copies at the device's temperature
     Real conductance_;  // Conductance (S) = 1/R
     Real nominal_resistance_;    // Resistance (Ω) of one copy at TNOM
-    Real tc1_ = 0.0;             // [1/K]
-    Real tc2_ = 0.0;             // [1/K^2]
-    Real tnom_ = 300.15;         // [K]
+    std::optional<Real> nominal_ac_resistance_;  // AC= (Ω), as nominal_resistance_
+    Real ac_conductance_;                        // Conductance (S) at frequencies above 0
+    ValueScaling scaling_;
+    Real kf_ = 0.0, af_ = 1.0, ef_ = 1.0;
+    bool noisy_ = true;
     Real temperature_ = 300.15;  // [K]
 };
 

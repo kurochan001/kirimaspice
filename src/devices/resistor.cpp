@@ -3,6 +3,7 @@
 
 // src/devices/resistor.cpp
 #include "kirimaspice/devices/resistor.hpp"
+#include "kirimaspice/core/device_utils.hpp"
 #include <spdlog/spdlog.h>
 #include <stdexcept>
 
@@ -14,7 +15,8 @@ Resistor::Resistor(DeviceId id, const std::string& name,
     , nodes_{np, nn}
     , resistance_(resistance)
     , conductance_(1.0 / resistance)
-    , nominal_resistance_(resistance) {
+    , nominal_resistance_(resistance)
+    , ac_conductance_(conductance_) {
 
     if (resistance <= 0.0) {
         throw std::runtime_error("Resistor resistance must be positive: " + name);
@@ -71,14 +73,13 @@ void Resistor::stamp_transient(MNASystem& mna,
 }
 
 void Resistor::stamp_ac(ComplexMNASystem& sys,
-                       Real /*omega*/,
+                       Real omega,
                        const DenseVector& /*dc_solution*/) const {
-    // AC analysis: Resistor is frequency-independent
     // Y_R = G (pure real, no imaginary part)
 
     NodeId np = nodes_[0];
     NodeId nn = nodes_[1];
-    Real g = conductance_;
+    Real g = omega > 0.0 ? ac_conductance_ : conductance_;
 
     // Complex conductance (real only, no frequency dependence)
     Complex Y_R(g, 0.0);
@@ -125,8 +126,7 @@ std::vector<NoiseSource> Resistor::get_noise_sources(const DenseVector& dc_solut
     //
     // The noise current source is placed in parallel with the resistor (Norton equivalent).
 
-    (void)dc_solution;  // Thermal noise is independent of DC operating point
-    (void)frequency;    // White noise - frequency-independent
+    if (!noisy_) return {};
 
     constexpr Real k_B = 1.380649e-23;  // Boltzmann constant (J/K)
     const Real T = temperature_;
@@ -145,19 +145,39 @@ std::vector<NoiseSource> Resistor::get_noise_sources(const DenseVector& dc_solut
     spdlog::trace("Resistor {} thermal noise: I_n² = {:.3e} A²/Hz (R = {:.3e} Ω, G = {:.3e} S)",
                   name_, I_n_squared, resistance_, G);
 
-    return {thermal};
+    std::vector<NoiseSource> sources{thermal};
+    if (kf_ > 0.0 && frequency > 0.0) {
+        const auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : dc_solution[node - 1]; };
+        // Each of M resistors carries current / M, and their noise powers add
+        const Real copies = parallel_copies();
+        const Real current = (voltage(nodes_[0]) - voltage(nodes_[1])) * conductance_ / copies;
+        sources.push_back({name_ + "_flicker", nodes_[0], nodes_[1],
+                           copies * core::flicker_noise_simple_sq(current, kf_, af_, ef_, frequency), true});
+    }
+    return sources;
 }
 
 // ========== Sensitivity Analysis: Parameter Access ==========
 
 void Resistor::set_temperature_coefficients(Real tc1, Real tc2, Real tnom_kelvin) {
-    tnom_ = tnom_kelvin;
+    scaling_.tnom = tnom_kelvin;
     set_temperature_coefficients(tc1, tc2);
 }
 
 void Resistor::set_temperature_coefficients(Real tc1, Real tc2) {
-    tc1_ = tc1;
-    tc2_ = tc2;
+    scaling_.tc1 = tc1;
+    scaling_.tc2 = tc2;
+    apply_temperature();
+}
+
+void Resistor::set_scaling(const ValueScaling& scaling) {
+    scaling_ = scaling;
+    apply_temperature();
+}
+
+void Resistor::set_ac_resistance(Real resistance) {
+    if (!(resistance > 0.0)) throw std::runtime_error("the AC resistance must be positive: " + name_);
+    nominal_ac_resistance_ = resistance;
     apply_temperature();
 }
 
@@ -167,18 +187,10 @@ void Resistor::set_temperature(Real temp_K) {
 }
 
 void Resistor::apply_temperature() {
-    const Real dt = temperature_ - tnom_;
-    const Real factor = 1.0 + tc1_ * dt + tc2_ * dt * dt;
-    if (factor <= 0.0) {
-        spdlog::warn("Resistor {}: TC1 and TC2 make the resistance non-positive at {:.2f} C; "
-                     "the value at TNOM is used",
-                     name_, temperature_ - 273.15);
-        resistance_ = nominal_resistance_;
-    } else {
-        resistance_ = nominal_resistance_ * factor;
-    }
-    resistance_ /= parallel_copies();
+    const Real factor = scaling_.at(temperature_, name_) / parallel_copies();
+    resistance_ = nominal_resistance_ * factor;
     conductance_ = 1.0 / resistance_;
+    ac_conductance_ = nominal_ac_resistance_ ? 1.0 / (*nominal_ac_resistance_ * factor) : conductance_;
 }
 
 void Resistor::set_parallel_copies(Real copies) {
@@ -190,8 +202,8 @@ std::optional<Real> Resistor::get_parameter(const std::string& param_name) const
     if (primary_parameter(param_name, "resistance", "R")) {
         return nominal_resistance_;
     }
-    if (param_name == "tc1") return tc1_;
-    if (param_name == "tc2") return tc2_;
+    if (param_name == "tc1") return scaling_.tc1;
+    if (param_name == "tc2") return scaling_.tc2;
     return std::nullopt;  // Parameter not found
 }
 
@@ -208,8 +220,8 @@ bool Resistor::set_parameter(const std::string& param_name, Real value) {
                      name_, resistance_, conductance_);
         return true;
     }
-    if (param_name == "tc1" || param_name == "tc2") {
-        (param_name == "tc1" ? tc1_ : tc2_) = value;
+    if (Real* coefficient = scaling_.coefficient(param_name)) {
+        *coefficient = value;
         apply_temperature();
         return true;
     }

@@ -14,6 +14,7 @@ Capacitor::Capacitor(DeviceId id, const std::string& name,
     : Device(id, name, DeviceType::CAPACITOR)
     , nodes_{np, nn}
     , capacitance_(capacitance)
+    , nominal_capacitance_(capacitance)
     , voltage_prev_(0.0)
     , current_prev_(0.0)
     , voltage_prev2_(0.0)  // For BDF2
@@ -216,15 +217,31 @@ void Capacitor::stamp_ac(ComplexMNASystem& sys,
 
 // ========== Sensitivity Analysis: Parameter Access ==========
 
+void Capacitor::apply_scaling() {
+    capacitance_ = nominal_capacitance_ * scaling_.at(temperature_, name_) * parallel_copies();
+}
+
+void Capacitor::set_scaling(const ValueScaling& scaling) {
+    scaling_ = scaling;
+    apply_scaling();
+}
+
+void Capacitor::set_temperature(Real kelvin) {
+    temperature_ = kelvin;
+    apply_scaling();
+}
+
 void Capacitor::set_parallel_copies(Real copies) {
-    capacitance_ *= copies / parallel_copies();
     Device::set_parallel_copies(copies);
+    apply_scaling();
 }
 
 std::optional<Real> Capacitor::get_parameter(const std::string& param_name) const {
     if (primary_parameter(param_name, "capacitance", "C")) {
-        return capacitance_ / parallel_copies();
+        return nominal_capacitance_;
     }
+    if (param_name == "tc1") return scaling_.tc1;
+    if (param_name == "tc2") return scaling_.tc2;
     return std::nullopt;  // Parameter not found
 }
 
@@ -235,8 +252,14 @@ bool Capacitor::set_parameter(const std::string& param_name, Real value) {
                         name_, value);
             return false;
         }
-        capacitance_ = value * parallel_copies();
+        nominal_capacitance_ = value;
+        apply_scaling();
         spdlog::trace("Capacitor {}: set capacitance = {} F", name_, capacitance_);
+        return true;
+    }
+    if (Real* coefficient = scaling_.coefficient(param_name)) {
+        *coefficient = value;
+        apply_scaling();
         return true;
     }
     return false;  // Parameter not found

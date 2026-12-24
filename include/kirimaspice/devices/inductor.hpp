@@ -7,6 +7,7 @@
 #include <cmath>
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/value_scaling.hpp"
 #include <optional>
 
 namespace kirimaspice::devices {
@@ -125,9 +126,13 @@ public:
 
     void set_branch_id(BranchId id) { branch_id_ = id; }
 
+    /// SCALE and the temperature coefficients (ValueScaling)
+    void set_scaling(const ValueScaling& scaling);
+    void set_temperature(Real kelvin) override;
     void set_parallel_copies(Real copies) override;
 
-    // Sensitivity analysis: Parameter access. "L" is the value of one copy
+    // Sensitivity analysis: Parameter access. "L" is the value of one copy at
+    // TNOM, without SCALE
     std::optional<Real> get_parameter(const std::string& param_name) const override;
     bool set_parameter(const std::string& param_name, Real value) override;
     std::vector<std::string> get_perturbable_parameters() const override;
@@ -162,9 +167,14 @@ public:
     void set_coupled(bool c) { is_coupled_ = c; }
 
 private:
+    void apply_scaling();
+
     std::optional<Real> initial_current_;  // IC= (A)
     std::vector<NodeId> nodes_;  // [np, nn]
-    Real inductance_;    // Inductance (H) of all copies
+    Real inductance_;    // Inductance (H) of all copies at the element's temperature
+    Real nominal_inductance_;  // of one copy at TNOM, without SCALE
+    ValueScaling scaling_;
+    Real temperature_ = 300.15;  // [K]
     BranchId branch_id_; // Branch current variable index (reserved for future use)
 
     // State variables

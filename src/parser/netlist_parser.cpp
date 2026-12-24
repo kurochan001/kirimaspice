@@ -8,7 +8,9 @@
 #include "kirimaspice/circuit/subcircuit.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/diode.hpp"
+#include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
@@ -27,6 +29,7 @@
 #include <string_view>
 #include <cmath>
 #include <cctype>
+#include <cstring>
 #include <charconv>
 #include <optional>  // For safe_stod/safe_stoi
 #include <algorithm>
@@ -3989,6 +3992,12 @@ static void parse_model_directive(const std::vector<std::string>& tokens, ParseS
         device_type = DeviceType::VSWITCH;
     } else if (device_type_str == "CSW") {
         device_type = DeviceType::ISWITCH;
+    } else if (device_type_str == "R" || device_type_str == "RES") {
+        device_type = DeviceType::RESISTOR;
+    } else if (device_type_str == "C") {
+        device_type = DeviceType::CAPACITOR;
+    } else if (device_type_str == "L") {
+        device_type = DeviceType::INDUCTOR;
     } else if (device_type_str == "NPN") {
         device_type = DeviceType::BJT_NPN;
     } else if (device_type_str == "PNP") {
@@ -4008,7 +4017,7 @@ static void parse_model_directive(const std::vector<std::string>& tokens, ParseS
     } else if (device_type_str == "PJF") {
         device_type = DeviceType::JFET_P;
     } else {
-        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected NPN, PNP, D, NMOS, PMOS, NMF, PMF, NJF, PJF, SW, CSW, DAC_BRIDGE, ADC_BRIDGE)",
+        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected R, C, L, NPN, PNP, D, NMOS, PMOS, NMF, PMF, NJF, PJF, SW, CSW, DAC_BRIDGE, ADC_BRIDGE)",
                                     device_type_str), state.line_number);
     }
 
@@ -4327,41 +4336,6 @@ static void parse_ends_directive(const std::vector<std::string>& tokens, ParseSt
     state.inside_subcircuit = false;
 }
 
-static void parse_resistor_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
-    if (tokens.size() < 4) {
-        throw ParseError("Invalid resistor syntax", state.line_number);
-    }
-    std::string np = tokens[1];
-    std::string nn = tokens[2];
-    std::string value_str = tokens[3];
-
-    const Real value = read_element_value(value_str, state);
-
-    // TC1= and TC2= after the value, SPICE's temperature coefficients; any
-    // other token is named as not used
-    Real tc1 = 0.0, tc2 = 0.0;
-    for (std::size_t i = 4; i < tokens.size(); ++i) {
-        const std::size_t eq = tokens[i].find('=');
-        std::string key = tokens[i].substr(0, eq);
-        std::transform(key.begin(), key.end(), key.begin(), ::tolower);
-        if (eq != std::string::npos && (key == "tc1" || key == "tc2")) {
-            (key == "tc1" ? tc1 : tc2) = read_element_value(tokens[i].substr(eq + 1), state);
-        } else {
-            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
-        }
-    }
-
-    state.circuit->add_resistor(dev_name, np, nn, value);
-    if (tc1 != 0.0 || tc2 != 0.0 || state.config->nominal_temperature_celsius) {
-        if (auto* r = dynamic_cast<devices::Resistor*>(state.circuit->get_device(dev_name).get())) {
-            r->set_temperature_coefficients(tc1, tc2, state.default_tnom_kelvin());
-        }
-    }
-    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
-    spdlog::debug("Added resistor: {} {} {} {}Ω", dev_name, np, nn, value);
-}
-
-
 // The form of a B line and where its expression begins: the first token,
 // from the fourth on, that starts with V= or I=, the letter in either case.
 // Nothing for a line without one.
@@ -4461,54 +4435,6 @@ static void parse_behavioral_source_device(const std::vector<std::string>& token
                  dev_name, np, nn,
                  (type == BehavioralSourceType::VOLTAGE ? "V" : "I"),
                  expression);
-}
-
-// IC=<value> after the value of a C or L line: the capacitor's voltage or
-// the inductor's current at the start of a transient under UIC. Anything
-// else after the value is not used, and named in a warning.
-static std::optional<Real> read_initial_condition(const std::vector<std::string>& tokens,
-                                                  ParseState& state) {
-    std::optional<Real> ic;
-    for (std::size_t i = 4; i < tokens.size(); ++i) {
-        std::string token = tokens[i];
-        util::to_upper_inplace(token);
-        if (token.rfind("IC=", 0) == 0 && token.size() > 3) {
-            ic = read_element_value(tokens[i].substr(3), state);
-        } else {
-            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, tokens[0], tokens[i]);
-        }
-    }
-    return ic;
-}
-
-static void parse_capacitor_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
-    if (tokens.size() < 4) {
-        throw ParseError("Invalid capacitor syntax", state.line_number);
-    }
-    std::string np = tokens[1];
-    std::string nn = tokens[2];
-    std::string value_str = tokens[3];
-
-    const Real value = read_element_value(value_str, state);
-
-    state.circuit->add_capacitor(dev_name, np, nn, value, read_initial_condition(tokens, state));
-    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
-    spdlog::debug("Added capacitor: {} {} {} {}F", dev_name, np, nn, value);
-}
-
-static void parse_inductor_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
-    if (tokens.size() < 4) {
-        throw ParseError("Invalid inductor syntax", state.line_number);
-    }
-    std::string np = tokens[1];
-    std::string nn = tokens[2];
-    std::string value_str = tokens[3];
-
-    const Real value = read_element_value(value_str, state);
-
-    state.circuit->add_inductor(dev_name, np, nn, value, read_initial_condition(tokens, state));
-    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
-    spdlog::debug("Added inductor: {} {} {} {}H", dev_name, np, nn, value);
 }
 
 // The specification of an independent source after its nodes, in any order:
@@ -4856,6 +4782,223 @@ static void warn_unused_card_names(ParseState& state, const std::string& what,
             spdlog::warn("{}: {} is not used", what, name);
         }
     }
+}
+
+// Takes the parameters of a .MODEL card one by one; those that are left are
+// not used (warn_unused_card_names)
+class CardParameters {
+public:
+    explicit CardParameters(const ModelDefinition* card) {
+        if (card) left_ = card->params;
+    }
+    std::optional<Real> take(const std::string& name) {
+        const auto node = left_.extract(name);
+        return node ? std::optional(node.mapped()) : std::nullopt;
+    }
+    std::vector<std::string> unused() const {
+        std::vector<std::string> names;
+        for (const auto& [name, value] : left_) names.push_back(name);
+        return names;
+    }
+
+private:
+    std::map<std::string, Real> left_;
+};
+
+// An R, C or L line: its nodes, then the value, a .MODEL card or both, in
+// either order, and NAME=value. What the line gives goes before the card. A
+// token that begins like a number or with a brace is the value; any other is
+// the name of a card.
+static void parse_passive_device(const std::vector<std::string>& tokens, char letter, const std::string& dev_name,
+                                 ParseState& state) {
+    struct Kind {
+        const char* what;
+        DeviceType type;
+        std::vector<std::string> value_names;  // on the line
+    };
+    static const std::map<char, Kind> kinds = {
+        {'R', {"resistor", DeviceType::RESISTOR, {"r", "resistance"}}},
+        {'C', {"capacitor", DeviceType::CAPACITOR, {"c", "cap", "capacitance"}}},
+        {'L', {"inductor", DeviceType::INDUCTOR, {"l", "inductance"}}}};
+    const Kind& kind = kinds.at(letter);
+    const auto error = [&](const std::string& text) {
+        return ParseError(fmt::format("{}: {}", dev_name, text), state.line_number);
+    };
+    if (tokens.size() < 4) throw ParseError(fmt::format("Invalid {} syntax", kind.what), state.line_number);
+
+    const auto is_value = [](const std::string& token) {
+        return std::isdigit(static_cast<unsigned char>(token[0])) || std::strchr("+-.{", token[0]) != nullptr;
+    };
+    const auto not_used = [&](const std::string& token) {
+        spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, token);
+    };
+    std::optional<Real> value, tc1, tc2, tce, length, width, ac_resistance, initial_condition;
+    Real scale = 1.0;
+    bool noisy = true;
+    std::string card_name;
+    const ModelDefinition* card = nullptr;
+    for (std::size_t i = 3; i < tokens.size(); ++i) {
+        const std::string& token = tokens[i];
+        const std::size_t equals = token.find('=');
+        if (equals == std::string::npos || token[0] == '{') {
+            if (!is_value(token) && !card) {
+                card_name = util::to_upper_copy(token);
+                card = state.config->find_model(token);
+                if (!card) {
+                    throw UnresolvedDefinition(fmt::format("Undefined {} model: {}", kind.what, token),
+                                               state.line_number);
+                }
+                if (card->device_type != kind.type) throw error(fmt::format("{} is not a {} model", token, kind.what));
+            } else if (is_value(token) && !value) {
+                value = read_element_value(token, state);
+            } else {
+                not_used(token);
+            }
+            continue;
+        }
+        const std::string name = util::to_lower_copy(token.substr(0, equals));
+        const std::string text = token.substr(equals + 1);
+        const auto number = [&] { return read_element_value(text, state); };
+        const bool sized = letter != 'L';  // has a length and a width
+        if (std::ranges::find(kind.value_names, name) != kind.value_names.end()) {
+            if (value) throw error("the value is given twice");
+            value = number();
+        } else if (name == "tc") {
+            // TC=<tc1> [<tc2>], with a blank or a comma between them
+            std::string both = text;
+            while (i + 1 < tokens.size() && tokens[i + 1].find('=') == std::string::npos &&
+                   (is_value(tokens[i + 1]) || tokens[i + 1][0] == ',')) {
+                both += " " + tokens[++i];
+            }
+            int depth = 0;
+            for (char& c : both) {
+                depth += (c == '{') - (c == '}');
+                if (c == ',' && depth == 0) c = ' ';
+            }
+            const auto coefficients = util::split_netlist_tokens(both);
+            if (coefficients.empty() || coefficients.size() > 2) throw error("TC takes one or two coefficients");
+            tc1 = read_element_value(coefficients[0], state);
+            if (coefficients.size() == 2) tc2 = read_element_value(coefficients[1], state);
+        } else if (name == "tc1") {
+            tc1 = number();
+        } else if (name == "tc2") {
+            tc2 = number();
+        } else if (name == "tce" && letter == 'R') {
+            tce = number();
+        } else if (name == "scale") {
+            scale = number();
+            if (!(scale > 0.0) || !std::isfinite(scale)) throw error("SCALE must be positive");
+        } else if (name == "l" && sized) {
+            length = number();
+        } else if (name == "w" && sized) {
+            width = number();
+        } else if (name == "ac" && letter == 'R') {
+            ac_resistance = number();
+        } else if ((name == "noisy" || name == "noise") && letter == 'R') {
+            noisy = number() != 0.0;
+        } else if (name == "ic" && letter != 'R') {
+            initial_condition = number();
+        } else {
+            not_used(token);
+        }
+    }
+
+    CardParameters parameters(card);
+    devices::ValueScaling scaling;
+    scaling.scale = scale;
+    scaling.tnom = state.default_tnom_kelvin();
+    if (const auto tnom = parameters.take("tnom")) scaling.tnom = core::celsius_to_kelvin(*tnom);
+    const auto line_or_card = [&](const std::optional<Real>& line, const char* name) {
+        const auto of_card = parameters.take(name);
+        return line ? line : of_card;
+    };
+    scaling.tc1 = line_or_card(tc1, "tc1").value_or(0.0);
+    scaling.tc2 = line_or_card(tc2, "tc2").value_or(0.0);
+
+    // The length and the width less what the process takes from them; nothing
+    // without a length, or when nothing asks for it
+    struct Size {
+        Real length, width;
+    };
+    const auto effective_size = [&](bool needed) -> std::optional<Size> {
+        const auto l = line_or_card(length, letter == 'R' ? "l" : "defl");
+        const auto default_width = parameters.take("defw");
+        auto w = letter == 'R' ? line_or_card(width, "w") : width;
+        if (!w) w = default_width;
+        const Real shorter = parameters.take("short").value_or(0.0);
+        const Real narrower = parameters.take("narrow").value_or(0.0);
+        if (!l || !needed) return std::nullopt;
+        if (!w) {
+            w = 1e-6;
+            if (state.warned_card_names.insert(card_name + ": defw").second) {
+                spdlog::warn("{} model {}: neither W nor DEFW is given; the width is 1 um", kind.what, card_name);
+            }
+        }
+        const Size size{*l - shorter, *w - narrower};
+        if (!(size.length > 0.0 && size.width > 0.0)) throw error("the length and the width must be positive");
+        return size;
+    };
+
+    const std::string& np = tokens[1];
+    const std::string& nn = tokens[2];
+    const auto require_value = [&] {
+        if (!value) throw error(fmt::format("no value: neither the line nor a {} model gives one", kind.what));
+    };
+    const auto added = [&]<typename T>(std::type_identity<T>) {
+        return std::static_pointer_cast<T>(state.circuit->get_device(dev_name));
+    };
+    if (letter == 'R') {
+        if (const auto of_card = parameters.take("tce"); of_card && !tce) tce = of_card;
+        scaling.tce = tce;
+        const auto sheet = parameters.take("rsh");
+        // KF |I|^AF / (W^WF L^LF f^EF)
+        Real kf = parameters.take("kf").value_or(0.0);
+        const auto size = effective_size((!value && sheet) || kf > 0.0);
+        auto of_card = parameters.take("r");
+        if (const auto res = parameters.take("res")) of_card = res;
+        if (!value) value = size && sheet ? *sheet * size->length / size->width : of_card;
+        const Real af = parameters.take("af").value_or(1.0);
+        const Real ef = parameters.take("ef").value_or(1.0);
+        const Real wf = parameters.take("wf").value_or(1.0);
+        const Real lf = parameters.take("lf").value_or(1.0);
+        if (size) kf /= std::pow(size->width, wf) * std::pow(size->length, lf);
+        require_value();
+        state.circuit->add_resistor(dev_name, np, nn, *value);
+        const auto resistor = added(std::type_identity<devices::Resistor>{});
+        resistor->set_scaling(scaling);
+        if (ac_resistance) resistor->set_ac_resistance(*ac_resistance);
+        resistor->set_flicker_noise(kf, af, ef);
+        resistor->set_noisy(noisy);
+    } else if (letter == 'C') {
+        const auto of_card = parameters.take("cap");
+        const auto bottom = parameters.take("cj");
+        const Real sidewall = parameters.take("cjsw").value_or(0.0);
+        const auto thickness = parameters.take("thick");
+        const Real permittivity = core::OXIDE_PERMITTIVITY * parameters.take("di").value_or(3.9) / 3.9;
+        if (!value) value = of_card;
+        const auto size = effective_size(!value && (bottom || sidewall != 0.0 || thickness));
+        if (!value && size) {
+            if (thickness && !(*thickness > 0.0)) throw error("THICK must be positive");
+            const Real per_area = bottom ? *bottom : thickness ? permittivity / *thickness : 0.0;
+            value = per_area * size->length * size->width + 2.0 * sidewall * (size->length + size->width);
+        }
+        require_value();
+        state.circuit->add_capacitor(dev_name, np, nn, *value, initial_condition);
+        added(std::type_identity<devices::Capacitor>{})->set_scaling(scaling);
+    } else {
+        const auto of_card = parameters.take("ind");
+        if (!value) value = of_card;
+        require_value();
+        state.circuit->add_inductor(dev_name, np, nn, *value, initial_condition);
+        added(std::type_identity<devices::Inductor>{})->set_scaling(scaling);
+    }
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
+    if (card) {
+        std::string what = kind.what;
+        what[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(what[0])));
+        warn_unused_card_names(state, what + " model " + card_name, parameters.unused());
+    }
+    spdlog::debug("Added {}: {} {} {} {}", kind.what, dev_name, np, nn, *value);
 }
 
 // The card that a type keyword on an element line (NPN, PNP, NMOS, PMOS, NMF,
@@ -6908,10 +7051,8 @@ static void parse_element(const std::vector<std::string>& line_tokens, char dev_
         const std::size_t first_added = state.circuit->get_devices().size();
         switch (dev_type) {
             case 'A': parse_bridge_device(tokens, dev_name, state); break;
-            case 'R': parse_resistor_device(tokens, dev_name, state); break;
+            case 'R': case 'C': case 'L': parse_passive_device(tokens, dev_type, dev_name, state); break;
             case 'B': parse_behavioral_source_device(tokens, dev_name, state); break;
-            case 'C': parse_capacitor_device(tokens, dev_name, state); break;
-            case 'L': parse_inductor_device(tokens, dev_name, state); break;
             case 'V': parse_voltage_source_device(tokens, dev_name, state); break;
             case 'I': parse_current_source_device(tokens, dev_name, state); break;
             case 'D': parse_diode_device(tokens, dev_name, state); break;
