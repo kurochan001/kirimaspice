@@ -14,12 +14,35 @@
 #include <array>
 #include <cctype>
 #include <optional>
+#include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
 namespace kirimaspice::circuit {
 namespace {
+
+/// The .FUNC functions whose bodies read the solution, the time or the
+/// temperature, or take a time derivative, themselves or in another function.
+/// Their calls are written out, so that V() is a node of the place that calls
+/// and each call of ddt() has a history of its own, as in ngspice-47. This
+/// is not possible for a function that calls itself.
+class SolutionFunctions {
+public:
+    SolutionFunctions() = default;
+    explicit SolutionFunctions(const std::string& netlist);
+
+    /// `expression` with these calls written out: each name of an argument in
+    /// the body is the text of the argument. A name in V() or I() is that of a
+    /// node or an element, also if an argument has it (ngspice-47).
+    std::string written_out(std::string expression) const;
+
+private:
+    static constexpr std::size_t kMaxLength = 1'000'000;
+    std::vector<util::FunctionDefinition> functions_;
+    std::vector<std::string> without_end_;  ///< Those that call themselves
+};
 
 bool is_blank(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
 bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
@@ -231,9 +254,90 @@ bool reads_solution(const std::string& expression) {
     return found;
 }
 
-} // namespace
+SolutionFunctions::SolutionFunctions(const std::string& netlist) {
+    std::vector<util::FunctionDefinition> all;
+    std::istringstream input(netlist);
+    std::string line;
+    bool inside_control = false;
+    std::getline(input, line);  // the title
+    while (std::getline(input, line)) {
+        util::trim_inplace(line);
+        if (line.empty() || line.front() != '.') continue;
+        if (util::starts_with_icase(line, ".CONTROL")) inside_control = true;
+        if (util::starts_with_icase(line, ".ENDC")) inside_control = false;
+        if (inside_control || !util::starts_with_icase(line, ".FUNC")) continue;
+        auto definition = util::read_function_definition(line);
+        if (!definition) continue;  // an error where the parser reads the line
+        std::erase_if(all, [&](const auto& earlier) { return util::equals_icase(earlier.name, definition->name); });
+        definition->body = without_braces(definition->body);
+        all.push_back(std::move(*definition));
+    }
 
-std::string behavioral_line(const std::string& line) {
+    const auto calls = [&](std::size_t caller, std::size_t called) {
+        return util::calls_function(all[caller].body, all[called].name);
+    };
+    // The functions called by each, in it or in another
+    std::vector<std::set<std::size_t>> reached(all.size());
+    for (std::size_t f = 0; f < all.size(); ++f) {
+        std::vector<std::size_t> open{f};
+        while (!open.empty()) {
+            const std::size_t caller = open.back();
+            open.pop_back();
+            for (std::size_t g = 0; g < all.size(); ++g) {
+                if (calls(caller, g) && reached[f].insert(g).second) open.push_back(g);
+            }
+        }
+    }
+    const auto reads = [&](std::size_t f) {
+        return reads_solution(all[f].body) || util::calls_function(all[f].body, "ddt");
+    };
+    const auto recursive = [&](std::size_t f) { return reached[f].contains(f); };
+    for (std::size_t f = 0; f < all.size(); ++f) {
+        if (!reads(f) && std::ranges::none_of(reached[f], reads)) continue;
+        if (recursive(f)) without_end_.push_back(all[f].name);
+        else functions_.push_back(all[f]);
+    }
+}
+
+std::string SolutionFunctions::written_out(std::string expression) const {
+    for (bool found = true; found;) {
+        found = false;
+        for (const auto& function : functions_) {
+            std::size_t from = 0;
+            while (const auto call = util::find_function_call(expression, function.name, from)) {
+                from = call->open;
+                if (call->end == std::string::npos) break;
+                const auto arguments = util::call_arguments(expression, *call);
+                if (arguments.size() != function.arguments.size()) continue;  // an error where it is compiled
+                const auto body = util::substitute_names(
+                    function.body, [&](const std::string& name) -> std::optional<std::string> {
+                        for (std::size_t k = 0; k < arguments.size(); ++k) {
+                            if (util::equals_icase(function.arguments[k], name)) {
+                                return "(" + util::trim_copy(arguments[k]) + ")";
+                            }
+                        }
+                        return std::nullopt;
+                    });
+                expression.replace(call->begin, call->end + 1 - call->begin, "(" + body + ")");
+                if (expression.size() > kMaxLength) {
+                    throw std::runtime_error(fmt::format(
+                        "an expression has more than {} characters when the calls of .FUNC {} are written out",
+                        kMaxLength, function.name));
+                }
+                from = call->begin;
+                found = true;
+            }
+        }
+    }
+    for (const auto& name : without_end_) {
+        if (!util::calls_function(expression, name)) continue;
+        throw std::runtime_error(fmt::format(
+            ".FUNC {} calls itself, and reads a voltage, a current, TIME, TEMPER or ddt()", name));
+    }
+    return expression;
+}
+
+std::string behavioral_line(const std::string& line, const SolutionFunctions& functions) {
     LineReader reader(line);
     const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(reader.next())));
     if (std::string_view("BEGRCL").find(letter) == std::string_view::npos) return line;
@@ -291,13 +395,18 @@ std::string behavioral_line(const std::string& line) {
             if (!named) after = reader;
         }
         if (named || after.next() == '{') expression = read_expression(after);
-        if (expression && form != "Q" && !reads_solution(expression->text)) return line;
     }
     if (!expression) return line;
+    expression->text = functions.written_out(expression->text);
+    if (std::string_view("RCL").find(form) != std::string_view::npos && !reads_solution(expression->text)) return line;
     std::string out = fmt::format("{} {} {}", name, output.first, output.second);
     for (const auto& parameter : expression->parameters) out += " " + parameter;
     return fmt::format("{} {}={{{}}}", out, form, expression->text);
 }
+
+} // namespace
+
+std::string behavioral_line(const std::string& line) { return behavioral_line(line, {}); }
 
 std::optional<BehavioralForm> behavioral_form(const std::vector<std::string>& tokens, char letter) {
     if (tokens.size() < 4) return std::nullopt;
@@ -326,23 +435,28 @@ void set_behavioral_expression(std::vector<std::string>& tokens, const std::stri
 }
 
 std::string behavioral_lines(const std::string& netlist) {
+    const SolutionFunctions functions(netlist);
     std::istringstream input(netlist);
     std::string out;
     out.reserve(netlist.size());
     std::string line;
-    bool title = true;
+    std::size_t number = 0;
     bool inside_control = false;
     while (std::getline(input, line)) {
+        ++number;
         const std::size_t first = line.find_first_not_of(" \t");
         const bool directive = first != std::string::npos && line[first] == '.';
         const auto is = [&](std::string_view name) {
             return directive && util::starts_with_icase(std::string_view(line).substr(first), name);
         };
         if (is(".CONTROL")) inside_control = true;
-        out += title || inside_control || directive ? line : behavioral_line(line);
+        try {
+            out += number == 1 || inside_control || directive ? line : behavioral_line(line, functions);
+        } catch (const std::runtime_error& e) {
+            throw LineError(e.what(), number);
+        }
         out += '\n';
         if (is(".ENDC")) inside_control = false;
-        title = false;
     }
     return out;
 }

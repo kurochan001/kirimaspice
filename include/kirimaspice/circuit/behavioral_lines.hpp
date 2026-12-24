@@ -4,7 +4,9 @@
 // include/kirimaspice/circuit/behavioral_lines.hpp
 #pragma once
 
+#include <cstddef>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -21,9 +23,19 @@ namespace kirimaspice::circuit {
 /// and 3.3.13). The nodes of E and G may be written (<a>,<b>), also in the
 /// linear form, which then loses the brackets. The braces inside an
 /// expression become parentheses, so that V={k}*V(a)+1 is one expression.
+/// A call of a .FUNC whose body reads V(, I(, TIME or TEMPER or calls ddt(,
+/// itself or in another .FUNC, is written out: V( is then a node of the place
+/// that calls it.
 /// Every other line, and a line that is not complete, stays as it is, so that
-/// the lines keep their numbers.
+/// the lines keep their numbers. An error, with the line, if a function cannot
+/// be written out as it calls itself.
 std::string behavioral_lines(const std::string& netlist);
+
+/// An error in a line of the netlist, counted from 1
+struct LineError : std::runtime_error {
+    LineError(const std::string& message, std::size_t at) : std::runtime_error(message), line(at) {}
+    std::size_t line;
+};
 
 /// One line of it, an element's
 std::string behavioral_line(const std::string& line);

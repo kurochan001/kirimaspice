@@ -146,6 +146,13 @@ LINES = {
     "B1 x 0 V=ddt(V(a)^2)*1e-7 + V(c)": (2.0, 1.4 * 0.2j * math.pi),
     "B1 x 0 V=V(a)*ddt(ddt(V(a)))*1e-14": (0.0, -0.7 * (2 * math.pi * 1e6) ** 2 * 1e-14),
     "B1 x 0 V=1e-3*ddt(1e-3*I(Vs) + 0*ddt(V(a)))*1e3": (0.0, 2j * math.pi),
+    # Functions that read the solution
+    "B1 x 0 V=f(2)\n.func f(x) {V(a)*x+V(c)}": (3.4, 2.0),
+    "B1 x 0 V=f(1)+f(k)\n.func f(x) {g(x)*temper/27}\n.func g(x) {x*V(a)}": (2.8, 4.0),
+    "B1 x 0 V=f(1k)\n.func f(x) {x*I(R9)}": (0.7, 1.0),
+    "B1 x 0 V=f(V(a))+f(V(a)^2)\n.func f(x) {1e-7*ddt(x)+x}": (1.19, 2.4 * (1 + 0.2j * math.pi)),
+    "R1 a x {f(1k)}\n.func f(x) {x*V(c)}": (0.7 / 3, 1 / 3),
+    "E1 x 0 TABLE {f()} = (0,0) (1,3)\n.func f() {V(a)}": (2.1, 3.0),
 }
 
 # An expression in braces, with a = 0.7 and c = 2
@@ -166,8 +173,8 @@ ERRORS = {
     "E1 x 0 LAPLACE {V(a)} = {1/(1+s)}": "LAPLACE is not supported",
     "E1 x 0 TABLE {V(a)} = (0,0) (1)": "TABLE {<expression>}",
     "G1 x 0 VALUE": "VALUE={<expression>}",
+    "B1 x 0 V=f(1)\n.func f(x) {f(x)+V(a)}": "line 9: .FUNC f calls itself",
 }
-
 
 
 def run_deck(text):
@@ -213,7 +220,7 @@ class BehavioralElements(unittest.TestCase):
         # The same lines with every node a port, in an instance that gives k
         lines = {}
         for line, values in LINES.items():
-            if "Vs" in line:
+            if "I(Vs)" in line or "I(R9)" in line:
                 continue  # I() reads an element of the same subcircuit
             body = line.replace("1k", "{1k*one}") if "'" not in line and "{" not in line else line
             lines[f".subckt sub a x c params: k=1 one=1\n{body}\n.ends\nX1 a x c sub k=3"] = values

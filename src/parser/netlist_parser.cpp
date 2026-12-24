@@ -7781,7 +7781,12 @@ public:
         const std::unordered_map<std::string, Real>& initial_params = {},
         const RandomNumbers& random = {}
     ) {
-        const std::string content = circuit::behavioral_lines(braces_for_quotes(netlist));
+        std::string content;
+        try {
+            content = circuit::behavioral_lines(braces_for_quotes(netlist));
+        } catch (const circuit::LineError& e) {
+            throw ParseError(e.what(), e.line);
+        }
         if (!initial_params.empty()) {
             return parse_circuit(content, initial_params, random);
         }

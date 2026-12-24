@@ -77,6 +77,34 @@ TEST(BehavioralLines, TakeOneForm) {
     }
 }
 
+// A call of a function that reads the solution is written out, its arguments
+// too; the others stay calls, which are compiled. A name in V() is a node,
+// not the argument n, as in ngspice-47 (run 2026-12-24).
+TEST(BehavioralLines, WriteOutTheFunctionsThatReadTheSolution) {
+    const std::string functions = "t\n.func plain(x) {x*k}\n.func at(n) {V(n)*{n}}\n.func rate(x) {ddt(plain(x))}\n"
+                                  ".func both(x,y) {rate(x)+AT(y)}\n.func now() {time}\n"
+                                  ".func loop(x) {loop(x)+V(a)}\n.func odd(x) {odd(x)}\n";
+    const std::vector<std::pair<std::string, std::string>> lines = {
+        {"B1 a 0 I=plain(V(a))", "B1 a 0 I={plain(V(a))}"},
+        {"B1 a 0 I=at(2)", "B1 a 0 I={(V(n)*((2)))}"},
+        {"B1 a 0 I={Both(V(a,b), 1+k)}", "B1 a 0 I={((ddt(plain(((V(a,b))))))+(V(n)*(((1+k)))))}"},
+        {"B1 a 0 V=now()", "B1 a 0 V={(time)}"},
+        {"R1 a 0 {plain(2)}", "R1 a 0 {plain(2)}"},
+        {"R1 a 0 {at(1)}", "R1 a 0 R={(V(n)*((1)))}"},
+        {"B1 a 0 I=at(1,2)+odd(3)", "B1 a 0 I={at(1,2)+odd(3)}"},
+    };
+    for (const auto& [line, form] : lines) {
+        EXPECT_EQ(kirimaspice::circuit::behavioral_lines(functions + line + "\n"), functions + form + "\n");
+    }
+    try {
+        (void)kirimaspice::circuit::behavioral_lines(functions + "R1 a 0 1\nB1 a 0 I=2*loop(1)\n");
+        ADD_FAILURE() << "no error";
+    } catch (const kirimaspice::circuit::LineError& e) {
+        EXPECT_EQ(e.line, 10U);
+        EXPECT_NE(std::string(e.what()).find("loop calls itself"), std::string::npos) << e.what();
+    }
+}
+
 TEST(BehavioralLines, KeepTheNumberOfEveryLine) {
     const std::string netlist = "B1 x 0 V=1*2\n.control\nR1 a b {V(a)}\n.endc\n* B1 x 0 V={k}*2\n\nB1 x 0 V=V(a)\n";
     EXPECT_EQ(kirimaspice::circuit::behavioral_lines(netlist),
