@@ -5,6 +5,7 @@
 #pragma once
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/line_exponentials.hpp"
+#include "kirimaspice/devices/wave_history.hpp"
 #include <array>
 #include <cmath>
 #include <vector>
@@ -31,11 +32,7 @@ public:
     /// that every delayed value is accepted
     Real max_time_step() const override { return td_; }
     std::optional<WaveCorner> sent_corner() const override {
-        const Real volts = dual_ ? 1.0 : 1.0 / at_once_;
-        return wave_corner(waves_.size(), td_, [&](std::size_t k) {
-            const Wave& wave = waves_[waves_.size() - 1 - k];
-            return std::pair{wave.time, std::array{volts * wave.port[0], volts * wave.port[1]}};
-        });
+        return waves_.corner(td_, dual_ ? 1.0 : 1.0 / at_once_);
     }
 
     TLineLossy(DeviceId id, const std::string& name,
@@ -107,16 +104,12 @@ private:
     Real steady_;  // Yc or Zc at DC
 
     /// The waves J (E of the dual) that left the ports at an accepted point
-    struct Wave {
-        Real time;
-        std::array<Real, 2> port;
-    };
+    using Waves = WaveHistory<2>;
     /// What an accepted point leaves to the next step, for the ports A and B:
     /// x, the voltage (the current of the dual), and the outputs of the
     /// low-pass filters of LineExponentials, for x and for the arriving wave
     struct State {
         Real time = 0.0;
-        std::size_t first_wave = 0;  // of waves_: the last that arrived, or the one before
         std::array<Real, 2> x{};
         std::array<std::vector<Real>, 2> own;
         std::array<std::vector<Real>, 2> through;
@@ -147,15 +140,12 @@ private:
 
     const Passage& passage(Real duration) const;
     Port prepare(Real length) const;
-    Wave wave_at(Real time) const;
     std::array<Real, 2> port_voltages(const DenseVector& node_voltages) const;
     void accept_steady_state(const std::array<Real, 2>& voltages);
 
-    std::vector<Wave> waves_;
+    Waves waves_;
     State state_;
-    // For restore_state: the waves accepted since are the last ones
-    State saved_;
-    std::size_t saved_waves_ = 0;
+    State saved_;  // for restore_state
 
     mutable Step step_;
     mutable std::array<Passage, 8> passages_;  // the last durations

@@ -175,19 +175,6 @@ const TLineLossy::Passage& TLineLossy::passage(Real duration) const {
     return next;
 }
 
-TLineLossy::Wave TLineLossy::wave_at(Real time) const {
-    // Linear between the accepted points; before the first, the first (the
-    // operating point's steady state); after the last, the last
-    const auto first = waves_.begin() + static_cast<std::ptrdiff_t>(state_.first_wave);
-    const auto after = std::upper_bound(first, waves_.end(), time,
-                                        [](Real t, const Wave& wave) { return t < wave.time; });
-    if (after == first) return *first;
-    const Wave& before = *(after - 1);
-    if (after == waves_.end()) return before;
-    const Real share = (time - before.time) / (after->time - before.time);
-    return {time, {std::lerp(before.port[0], after->port[0], share), std::lerp(before.port[1], after->port[1], share)}};
-}
-
 TLineLossy::Port TLineLossy::prepare(Real length) const {
     const std::size_t n = exponentials_.rates.size();
     if (step_.length != length) {
@@ -214,31 +201,23 @@ TLineLossy::Port TLineLossy::prepare(Real length) const {
         // The waves that arrive during the step left TD earlier, in one or
         // more straight lines between points accepted then
         step_.through = state_.through;
-        const Real end = state_.time + length - td_;
-        Wave from = wave_at(state_.time - td_);
-        from.time = state_.time - td_;
-        std::size_t corner = state_.first_wave;
-        while (true) {
-            while (corner < waves_.size() && waves_[corner].time <= from.time + 1e-9 * length) ++corner;
-            const bool last = corner == waves_.size() || waves_[corner].time >= end - 1e-9 * length;
-            Wave to = last ? wave_at(end) : waves_[corner];
-            to.time = last ? end : to.time;
-            const Passage& over = passage(to.time - from.time);
-            for (std::size_t port = 0; port < 2; ++port) {
-                const Real u0 = from.port[1 - port];
-                const Real u1 = to.port[1 - port];
-                auto& filtered = step_.through[port];
-                for (std::size_t k = 0; k < n; ++k) {
-                    filtered[k] = u1 + (filtered[k] - u0) * over.decay[k] - (u1 - u0) * over.mean[k];
+        const Real begin = state_.time - td_;
+        const auto arrived = waves_.for_each_line(
+            begin, state_.time + length - td_, 1e-9 * length, [&](const Waves::Wave& from, const Waves::Wave& to) {
+                const Passage& over = passage(to.time - from.time);
+                for (std::size_t port = 0; port < 2; ++port) {
+                    const Real u0 = from.port[1 - port];
+                    const Real u1 = to.port[1 - port];
+                    auto& filtered = step_.through[port];
+                    for (std::size_t k = 0; k < n; ++k) {
+                        filtered[k] = u1 + (filtered[k] - u0) * over.decay[k] - (u1 - u0) * over.mean[k];
+                    }
                 }
-            }
-            from = to;
-            if (last) break;
-        }
+            });
         for (std::size_t port = 0; port < 2; ++port) {
             step_.arriving[port] = std::inner_product(exponentials_.through.begin(), exponentials_.through.end(),
                                                       step_.through[port].begin(),
-                                                      exponentials_.at_once * from.port[1 - port]);
+                                                      exponentials_.at_once * arrived.port[1 - port]);
         }
     }
     // I = slope V + own - arriving; the dual, V = slope I + own + arriving
@@ -284,26 +263,20 @@ void TLineLossy::stamp_transient(MNASystem& mna,
 }
 
 void TLineLossy::save_state() {
-    // The waves that have arrived are dropped here, where no older state is
-    // kept, and seldom, as the others move
-    if (state_.first_wave > 1000 && 2 * state_.first_wave > waves_.size()) {
-        waves_.erase(waves_.begin(), waves_.begin() + static_cast<std::ptrdiff_t>(state_.first_wave));
-        state_.first_wave = 0;
-    }
+    waves_.save();
     saved_ = state_;
-    saved_waves_ = waves_.size();
 }
 
 void TLineLossy::restore_state() {
     state_ = saved_;
-    waves_.resize(saved_waves_);
+    waves_.restore();
     step_.length = -1.0;
 }
 
 void TLineLossy::reset_state() {
     const std::vector<Real> zero(exponentials_.rates.size(), 0.0);
-    state_ = State{0.0, 0, {}, {zero, zero}, {zero, zero}};
-    waves_.assign(1, Wave{0.0, {}});
+    state_ = State{0.0, {}, {zero, zero}, {zero, zero}};
+    waves_.start({0.0, {}});
     save_state();
     step_.length = -1.0;
     last_stamp_was_first_stage_ = false;
@@ -331,7 +304,7 @@ void TLineLossy::accept_solution(const DenseVector& node_voltages) {
 
     const Port port = prepare(last_timestep_);
     const Passage& over = passage(last_timestep_);
-    Wave wave{state_.time + last_timestep_, {}};
+    Waves::Wave wave{state_.time + last_timestep_, {}};
     for (std::size_t p = 0; p < 2; ++p) {
         const Real current = port.conductance * voltages[p] - port.source[p];
         const Real x = dual_ ? current : voltages[p];
@@ -345,10 +318,8 @@ void TLineLossy::accept_solution(const DenseVector& node_voltages) {
     }
     std::swap(state_.through, step_.through);
     state_.time = wave.time;
-    waves_.push_back(wave);
-    while (state_.first_wave + 1 < waves_.size() && waves_[state_.first_wave + 1].time <= state_.time - td_) {
-        ++state_.first_wave;
-    }
+    waves_.add(wave);
+    waves_.pass(state_.time - td_);
     step_.length = -1.0;
 }
 
@@ -357,7 +328,7 @@ void TLineLossy::accept_steady_state(const std::array<Real, 2>& voltages) {
     // and every filter passes its constant input
     last_stamp_was_dc_ = false;
     const TwoPort dc = two_port(0.0);
-    Wave wave{state_.time, {}};
+    Waves::Wave wave{state_.time, {}};
     for (std::size_t p = 0; p < 2; ++p) {
         // The part of Y12 from the difference of the voltages, which is small
         // for the wire of a line without R
@@ -369,8 +340,7 @@ void TLineLossy::accept_steady_state(const std::array<Real, 2>& voltages) {
         std::fill(state_.own[p].begin(), state_.own[p].end(), state_.x[p]);
         std::fill(state_.through[p].begin(), state_.through[p].end(), wave.port[1 - p]);
     }
-    state_.first_wave = 0;
-    waves_.assign(1, wave);
+    waves_.start(wave);
     step_.length = -1.0;
     save_state();
 }
