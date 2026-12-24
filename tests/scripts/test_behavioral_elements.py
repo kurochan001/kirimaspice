@@ -459,6 +459,119 @@ R3 x 0 1k
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("unsupported device in pole-zero analysis: E1", result.stderr)
 
+    # V(a) of the tests below, as (time, value), and with a corner at 0
+    PULSE = ((0, 0.25), (1e-4, 0.25), (1.1e-4, 1), (1.1e-3, 1), (1.12e-3, 0))
+
+    @staticmethod
+    def table_and_response(poles, residues, delay=0.0):
+        """The FREQ values of H(s) = sum residues/(s - poles) e^(-s delay), and
+        its exact response to PULSE, with a steady state before it (rest
+        False) or after a jump at time 0 (rest True)"""
+        def h(s):
+            return sum(r / (s - p) for r, p in zip(residues, poles))
+        entries, before = [], 0.0
+        for f in [0.0] + [10 ** (k / 20) for k in range(101)]:
+            value = h(2j * math.pi * f)
+            turn = 2 * math.pi
+            phase = cmath.phase(value)
+            before = phase + turn * round((before - phase) / turn)
+            entries.append(f"({f:.12g},{abs(value):.12g},{math.degrees(before) - 360 * f * delay:.12g})")
+        lines = "\n+ ".join(" ".join(entries[k:k + 20]) for k in range(0, len(entries), 20))
+
+        def exact(t, rest):
+            t -= delay
+            corners = BehavioralElements.PULSE
+            first = corners[0][1]
+            if rest:
+                y = first * sum(r * (cmath.exp(p * t) - 1) / p for r, p in zip(residues, poles)) if t > 0 else 0
+            else:
+                y = first * h(0)
+            for (t0, u0), (t1, u1) in zip(corners, corners[1:]):
+                for start, sign in ((t0, 1), (t1, -1)):
+                    x = t - start
+                    if x > 0:
+                        y += sign * (u1 - u0) / (t1 - t0) * sum(
+                            r * ((cmath.exp(p * x) - 1) / p - x) / p for r, p in zip(residues, poles))
+            return complex(y).real
+        return "MAG\n+ " + lines, exact
+
+    def test_tables_of_the_frequency_in_time(self):
+        # A pole of 1 kHz, a resonance there with Q = 10 and two poles, with a
+        # delay of no whole number of steps: the exact responses
+        w = 2 * math.pi * 1e3
+        half, root = w / 20, w * (1 - 1 / 400) ** 0.5
+        resonance = ((complex(-half, root), complex(-half, -root)), (w * w / (2j * root), -w * w / (2j * root)))
+        real = ((-w, -4 * w), (4 * w / 3, -4 * w / 3))
+        filters = {"pole": ((-w,), (w,), 0.0), "resonance": (*resonance, 0.0), "two poles, late": (*real, 3.337e-4)}
+        source = "V1 a 0 PWL(" + " ".join(f"{t:g} {v:g}" for t, v in self.PULSE) + ")\n"
+        cases = []
+        for name, given in filters.items():
+            table, exact = self.table_and_response(*given)
+            for options in ("", ".options METHOD=TRAP", ".options METHOD=TRBDF2", ".options ADAPTIVE_STEP=1"):
+                for uic in ("", " UIC"):
+                    cases.append((name, options, uic, table, exact))
+
+        def run(case):
+            _, options, uic, table, _ = case
+            return self.waveform(f"{source}E1 x 0 FREQ {{V(a)}} {table}\nR1 x 0 1k\n{options}\n.tran 10u 4m{uic}", "v(x)")
+        for case, points in zip(cases, in_parallel(run, cases).values()):
+            name, options, uic, _, exact = case
+            with self.subTest(name=name, options=options, uic=uic):
+                self.assertGreater(max(v for _, v in points), 0.95)
+                for t, v in points:
+                    self.assertAlmostEqual(v, exact(t, bool(uic)), delta=2e-6, msg=t)
+
+    def test_a_loop_through_a_table_of_the_frequency(self):
+        # An amplifier of 100 dB with poles at 10 Hz and 2 MHz in a gain of 10,
+        # as the same poles with LAPLACE; a second pole left out would show
+        def h(f):
+            return 1e5 / ((1 + 1j * f / 10) * (1 + 1j * f / 2e6))
+        table = "R_I " + " ".join(f"\n+ ({f:.12g},{h(f).real:.12g},{h(f).imag:.12g})"
+                                  for f in [0.0] + [10 ** (k / 10) for k in range(-10, 91)])
+        laplace = f"{{1e5/((1+s/{2 * math.pi * 10})*(1+s/{4e6 * math.pi}))}}"
+        ours, theirs = (self.waveform("V1 p 0 PULSE(0.1 0.3 200n 10n 10n 1u 10u)\nR1 x m 9k\nR2 m 0 1k\n"
+                                      f"E1 x 0 {gain}\n.tran 1n 2u", "v(x)")
+                        for gain in (f"FREQ {{V(p,m)}} {table}", f"LAPLACE {{V(p,m)}} {laplace}"))
+        for (t, v), (s, w) in zip(ours, theirs, strict=True):
+            self.assertEqual(t, s)
+            self.assertAlmostEqual(v, w, delta=2e-4)
+        # A loop through a delay T: y(t) = (u(t - T) - y(t - T)) / 2
+        delay = 1.013e-6
+
+        def u(t):
+            return min(1, max(0, t / 1e-7 - 10)) - min(1, max(0, t / 1e-7 - 41))
+
+        def y(t):
+            return 0.5 * (u(t - delay) - y(t - delay)) if t > 0 else 0
+        for t, v in self.waveform("V1 a 0 PULSE(0 1 1u 100n 100n 3u 20u)\nR1 x 0 1k\n"
+                                  f"E1 x 0 FREQ {{V(a)-V(x)}} MAG (0,0.5,0) (1meg,0.5,0) DELAY={delay}\n.tran 50n 20u", "v(x)"):
+            self.assertAlmostEqual(v, y(t), delta=1e-9)
+
+    def test_tables_of_the_frequency_without_a_near_response(self):
+        circuit = "steep\nV1 a 0 PULSE(0 1 0 10u 10u 5m 20m)\nE1 x 0 FREQ {V(a)} = (0,0,0) (5k,0,0) (6k,-60,0)"
+        result, _, _ = run_deck(circuit + "\nR1 x 0 1k\n.tran 10u 10m\n.end\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertRegex(result.stderr, r"E1: no response in time belongs to the table of FREQ; the nearest one differs "
+                                        r"from it by \d+ % of its largest value at \S+ Hz\. .*DELAY=<t>")
+        # The example of PSpice's manual has a delay
+        result, plots, _ = run_deck(circuit + " DELAY=3.2ms\nR1 x 0 1k\n.tran 10u 10m\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stderr, r"warning: E1: the transient follows the table of FREQ only within \d\.\d %")
+        at = {round(t * 1e6): v for t, v in zip(plots["Transient Analysis"]["time"], plots["Transient Analysis"]["v(x)"])}
+        for microseconds, value in ((1000, 0), (3200, 0.45), (6000, 1), (8210, 0.55), (10000, 0)):
+            self.assertAlmostEqual(at[microseconds], value, delta=0.15)
+        # A sharp resonance between coarse entries, which AC cuts off
+        result, _, _ = run_deck("""coarse
+V1 a 0 AC 1 PULSE(0 1 0 10u 10u 5m 20m)
+E1 x 0 FREQ {V(a)} = MAG (0,1,0) (500,1.33038,-3.81407) (900,4.75651,-25.3462) (1200,2.19265,-164.745) (5k,0.0416576,-178.807)
+R1 x 0 1k
+.tran 10u 10m
+.end
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stderr, r"warning: E1: between the entries of FREQ the transient differs from the straight "
+                                        r"lines of AC, by \d+ % of the largest value at \S+ Hz; more entries")
+
     def test_transfer_functions_in_time_as_the_circuits_they_describe(self):
         source = "V1 a 0 PULSE(0 1 1u 1n 1n 5u 10u)\n.tran 20n 20u\n"
         circuits = {

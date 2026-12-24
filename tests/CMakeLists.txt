@@ -1197,6 +1197,10 @@ add_executable(test_frequency_response unit/test_frequency_response.cpp)
 target_link_libraries(test_frequency_response PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_frequency_response PROPERTIES TIMEOUT 1200)
 
+add_executable(test_rational_response unit/test_rational_response.cpp)
+target_link_libraries(test_rational_response PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_rational_response PROPERTIES TIMEOUT 1200)
+
 add_executable(test_rational_function unit/test_rational_function.cpp)
 target_link_libraries(test_rational_function PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_rational_function PROPERTIES TIMEOUT 1200)

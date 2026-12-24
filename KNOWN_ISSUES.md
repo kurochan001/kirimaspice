@@ -152,10 +152,9 @@ document also lists differences not decided there.
   - `limit(x, low, high)` with three arguments is an error; ngspice gives 0.
     `hertz` is not supported, nor the gates (`AND`, `OR`, ...)
     of `E`, and `\\` as a division of whole numbers.
-  - `FREQ` of `E` and `G` works in `.AC`, `.NOISE`, `.SP` and the operating point.
-    `.TRAN` is an error; PSpice runs it. Between the entries of a coarse
-    table the values differ from those of ngspice's `xfer`
-    ([tables](docs/REFERENCE_MANUAL.md#transfer-functions-from-a-table)).
+  - `FREQ` of `E` and `G`: between the entries of a coarse table the values of
+    `.AC` differ from those of ngspice's `xfer`, and from those of `.TRAN`
+    ([tables](docs/REFERENCE_MANUAL.md#a-table-in-the-transient)).
   - `LAPLACE` takes a ratio of polynomials of `s` only: a delay `exp(-s*T)`
     and a root of `s` are errors
     ([transfer functions](docs/REFERENCE_MANUAL.md#transfer-functions)).

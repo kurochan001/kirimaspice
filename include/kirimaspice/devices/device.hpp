@@ -151,6 +151,13 @@ public:
         accept_solution(node_voltages);
     }
 
+    /// Under UIC, after the point at time 0 has been solved with the charges
+    /// and fluxes held: its voltages, in the layout of accept_solution. An
+    /// input that is not 0 there has jumped at time 0; a device that reads its
+    /// input in straight lines from point to point would take it for a slope
+    /// over the first step.
+    virtual void accept_initial_point(const DenseVector& /*node_voltages*/) {}
+
     /// The longest time step the device's transient model allows: a
     /// transmission line reads its delayed waves from the accepted points,
     /// so a step longer than its delay TD would delay by the step instead,

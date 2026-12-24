@@ -1282,6 +1282,8 @@ void TransientSolver::initialize_uic_mode(TransientResult& result, Real t_start,
         spdlog::warn("UIC: the circuit has no solution at time 0 with its initial conditions; "
                      "the point at time 0 has the voltages of .IC, and 0 elsewhere");
     }
+    const DenseVector node_voltages = accepted_vector(solution);
+    for (const auto& device : circuit_.get_devices()) device->accept_initial_point(node_voltages);
 
     // Save initial state (t=t_start)
     TimePoint initial_tp;

@@ -54,20 +54,24 @@ public:
 
     /// Call visit(from, to) with the ends of each straight line of the wave
     /// between two times, and return the wave at the end. A point within
-    /// `rounding` of an end is that end.
+    /// `rounding` of an end is that end; a jump there lies behind the lines at
+    /// their end, and before them at their beginning.
     template <typename Visit>
     Wave for_each_line(Real begin, Real end, Real rounding, Visit visit) const {
         Wave from = at(begin);
         from.time = begin;
         std::size_t corner = first_;
         while (true) {
-            while (corner < waves_.size() && waves_[corner].time <= from.time + rounding) ++corner;
+            for (; corner < waves_.size() && waves_[corner].time <= from.time + rounding; ++corner) {
+                if (jumps(corner)) from.port = waves_[corner + 1].port;
+            }
             const bool last = corner == waves_.size() || waves_[corner].time >= end - rounding;
-            Wave to = last ? at(end) : waves_[corner];
+            const bool before_jump = last && jumps(corner) && waves_[corner].time <= end + rounding;
+            Wave to = last && !before_jump ? at(end) : waves_[corner];
             if (last) to.time = end;
             visit(from, to);
             if (last) return to;
-            from = at(to.time);
+            from = to;
         }
     }
 
@@ -99,6 +103,8 @@ public:
     }
 
 private:
+    bool jumps(std::size_t k) const { return k + 1 < waves_.size() && waves_[k].time == waves_[k + 1].time; }
+
     std::vector<Wave> waves_;
     std::size_t first_ = 0;  // the last that has been read, or the one before
     std::size_t saved_first_ = 0;

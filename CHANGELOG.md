@@ -6,8 +6,9 @@
 
 - **`E` and `G` take a transfer function as a table of frequency, gain and
   phase,** `E1 out 0 FREQ {V(in)} = (0,0,0) (1k,-3,-45)`, with PSpice's words
-  `DB`, `MAG`, `DEG`, `RAD`, `R_I` and `DELAY=`. The operating point, `.DC`, `.AC`,
-  `.NOISE` and `.SP` use it; `.TRAN` and `.PZ` are errors. The form was an error.
+  `DB`, `MAG`, `DEG`, `RAD`, `R_I` and `DELAY=`. All analyses but `.PZ` use it. The form
+  was an error. The transient finds the filter behind the table, and stops with
+  an error where none comes within 10 %.
   [Transfer functions from a table](docs/REFERENCE_MANUAL.md#transfer-functions-from-a-table)
 - **The transient of the lossy line `O` is no longer an approximation.** It
   solves the telegrapher's equations for any `R` and `G`. A 1 V step through a

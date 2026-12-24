@@ -138,6 +138,17 @@ TEST(TransientSession, RetakesTheArrivalsOfReflectedWaves) {
     }
 }
 
+TEST(TransientSession, RetakesTablesOfTheFrequency) {
+    // A resonance, a pole with a delay that no grid holds, and a loop through it
+    for (const char* table : {"FREQ {V(a)} MAG (0,1,0) (100meg,1.25,-53.13) (200meg,1,-126.87) (1g,.0405,-175.4)",
+                              "FREQ {V(a)} MAG (0,1,0) (100meg,.7071,-45) (1g,.0995,-84.29) DELAY=2.03n",
+                              "FREQ {V(a)-V(b)} MAG (0,.5,0) (1g,.5,0) DELAY=2.03n"}) {
+        SCOPED_TRACE(table);
+        check_deck(std::string("tables\nV1 in 0 PULSE(0 1 2n .1n .3n 5n 20n)\nR1 in a 10\nC1 a 0 1p\nE1 b 0 ") +
+                   table + "\nR2 b 0 1k\n.tran .3n 40n\n.end\n");
+    }
+}
+
 TEST(TransientSession, RetakesNonlinearChargeAcrossIntegrationMethods) {
     const std::string deck =
         "junctions\n.subckt load a b\nD1 a b junction\nC1 b 0 2n\n.ends\n"

@@ -584,7 +584,7 @@ operating point, as `V(a)/V(b)` at 0 V, is taken a little beside it there.
 | `G1 a b VALUE={<expr>}`, `G1 a b CUR='<expr>'` | the current from `a` through the source to `b`, as `I=` of a `B` |
 | `E1 a b TABLE {<expr>} = (<x0>,<y0>) (<x1>,<y1>) ...`, `G1 ...` | the value at the expression on straight lines through the points, and that of the end points beyond them |
 | `E1 a b LAPLACE {<expr>} {<H>}`, `G1 ...` | the expression after a [transfer function](#transfer-functions) H(s) |
-| `E1 a b FREQ {<expr>} = (f0,m0,p0) ...`, `G1 ...` | the expression after a transfer function given by its [values at some frequencies](#transfer-functions-from-a-table), in AC |
+| `E1 a b FREQ {<expr>} = (f0,m0,p0) ...`, `G1 ...` | the expression after a transfer function given by its [values at some frequencies](#transfer-functions-from-a-table) |
 | `R1 a b R='<expr>'` | the resistance |
 | `C1 a b C='<expr>'` | the capacitance dQ/dV at the present voltages: the current is C·dV/dt |
 | `C1 a b Q='<expr>'` | the charge: the current is dQ/dt |
@@ -664,9 +664,10 @@ sign, the brackets and the commas may be left out.
 - `DELAY=<t>` adds a delay: it takes 360·f·t degrees off each phase.
 - **The operating point** and `.DC` have the real part of the value at 0 Hz.
   Begin the table there, or the first value stands for it, with the warning.
-- **`.AC`, `.NOISE` and `.SP`** use the table. `.TRAN` and `.PZ` are errors, as a
-  table has no response in time and no poles: write the filter with `LAPLACE`
-  for them.
+- **`.AC`, `.NOISE` and `.SP`** use the table. `.PZ` is an error, as a table has no
+  poles: write the filter with `LAPLACE` for it.
+- **`.TRAN`** uses the response in time that belongs to the table
+  ([below](#a-table-in-the-transient)).
 - The input and the output are the nodes `e1#freq_in` and `e1#freq_out` of the
   results.
 - The syntax is that of PSpice's reference manual. ngspice's manual names it for
@@ -674,6 +675,42 @@ sign, the brackets and the commas may be left out.
   `xfer` has the same values at the entries and beyond the ends. Between them its
   real and imaginary parts are linear: with a gain of −3 dB at both entries and
   90 degrees between them it falls to 0.50, where it is 0.71 here.
+
+##### A table in the transient
+
+The transient takes the simplest filter that has the values of the table: the one
+with the fewest poles, and a delay where the phase shows one. It advances that
+filter without an integration error where the input is straight between two points.
+
+- **It aims at 0.1 % of each value,** or of the largest value where that is out of
+  reach. Values below 10<sup>−6</sup> of the largest count less.
+- **Between the entries it follows the filter,** and not the straight lines of `.AC`. A
+  warning names the frequency where the two differ by more than 10 % of the
+  largest value. More entries there bring them together.
+- **When no such filter exists,** it takes the nearest one to the table with its
+  straight lines, of up to 64 poles. Above 1 % of the largest value a warning tells
+  the difference, and above 10 % the run stops.
+- **Such a table often needs `DELAY`.** A steep filter without a delay, or the same
+  phase at every frequency, has an output before its input.
+- **A phase within ±180 degrees,** as instruments write it, is read as one that goes
+  on. `.AC` still takes the straight line between the values as written, so the
+  warning above comes.
+- **The start** is the steady state of the operating point, and with `UIC` rest: an
+  input of 0 before time 0.
+- **The step** is no longer than a delay that has been taken out. A corner of the
+  input gets a point where it arrives, as on a
+  [transmission line](TRANSIENT_ANALYSIS.md#waves-on-transmission-lines).
+
+| Table (run on 2026-12-25) | Poles | Largest difference at the entries, of the largest value |
+| --- | --- | --- |
+| RC low-pass, 10 entries a decade | 1 | 9·10<sup>−8</sup> |
+| Butterworth of order 5 with a delay of 1 ms, 100 a decade | 5, and the delay | 4·10<sup>−7</sup> |
+| amplifier of 100 dB with 3 poles, 10 a decade | 3 | 9·10<sup>−8</sup> |
+| band-pass of order 2, each value with an error of up to 1 % | 2 | 0.8 % |
+| `(0,0,0) (5k,0,0) (6k,-60,0) DELAY=3.2ms`, the example of PSpice's manual | 64 | 5.5 %, with a warning |
+| the same without `DELAY` | – | an error |
+
+What PSpice does for the same tables is not confirmed.
 
 ### Switches
 

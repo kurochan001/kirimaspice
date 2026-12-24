@@ -113,9 +113,8 @@ ngspice について書いていることは、それぞれのマニュアルに
     置くので、後の例は `V(a)*k+1` になります。
   - 引数が 3 つの `limit(x, low, high)` はエラーです（ngspice の値は 0）。`hertz`、`E` の
     ゲート（`AND`、`OR` など）、整数の割り算の `\\` には対応していません。
-  - `E` と `G` の `FREQ` は、`.AC`、`.NOISE`、`.SP` と動作点で使えます。`.TRAN` はエラーです（PSpice では実行できます）。
-    点が粗い表では、点の間の値が ngspice の `xfer` と違います
-    （[周波数の表](docs/REFERENCE_MANUAL.ja.md#周波数の表による伝達関数)）。
+  - `E` と `G` の `FREQ` では、点が粗い表だと、点の間での `.AC` の値が、ngspice の `xfer` とも `.TRAN` とも違います
+    （[周波数の表](docs/REFERENCE_MANUAL.ja.md#過渡解析での周波数の表)）。
   - `LAPLACE` に書けるのは、`s` の多項式の比だけです。遅延 `exp(-s*T)` や `s` の平方根はエラーになります
     （[伝達関数](docs/REFERENCE_MANUAL.ja.md#伝達関数)）。
   - [`TEMPER`](docs/REFERENCE_MANUAL.ja.md#値の中の温度) は、どの式でも使えます。ngspice-47 では、`V` と `I` の値、`X` の行、

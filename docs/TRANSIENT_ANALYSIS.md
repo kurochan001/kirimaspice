@@ -795,6 +795,7 @@ The model details below identify the quantities integrated and the limitations.
 | `A` bridges | Only in a mixed-signal session ([MIXED_SIGNAL](MIXED_SIGNAL.md)); the CLI rejects a netlist with one |
 | Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`). Where a corner of a wave arrives, a time point is added ([below](#waves-on-transmission-lines)) |
 | Lossy transmission line | The convolutions of the telegrapher's equations, exact for voltages and waves that are straight between the time points, whatever the method: the line's responses are sums of exponentials, so the work grows with the number of steps and not with its square. The step is no longer than `TD`, with points where corners arrive as for the lossless line; the history starts from the operating point |
+| `E`, `G` with `FREQ` | A filter fitted to the table ([rules](REFERENCE_MANUAL.md#a-table-in-the-transient)), exact for an input that is straight between points, with every method. With a delay taken out of the table the step is no longer than it |
 
 For each MOSFET level, the [overlap test](../tests/scripts/test_cli_analyses.py)
 (`check_transient_overlaps`) covers the six methods by comparing gate voltage

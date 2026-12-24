@@ -31,8 +31,8 @@ Small items with a direct effect on netlists written for ngspice.
   the circuit in every analysis.
 - [x] **`FREQ` of `E` and `G`** (M), a table of gain and phase, in the operating
   point and in AC (`devices::FrequencyResponse`).
-- [ ] **`FREQ` in a transient** (L): the response in time that belongs to the
-  table ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **`FREQ` in a transient** (L): the response in time that belongs to the
+  table, from as few poles as it needs (`devices::fit_response`).
 - [x] **Parameters and other functions in a `.FUNC` body** (S). A body
   sees the parameters where it is called, in a subcircuit the
   instance's, and the other functions; one that calls itself is an error.
