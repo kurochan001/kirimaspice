@@ -733,6 +733,7 @@ The table describes the implementation. It gives no accuracy guarantee for a cir
 | `C`, `L`, mutual inductance `K` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Diode, BSIM3, BSIM4 and IGBT capacitances or charges | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | JFET, SiC MOSFET, GaN HEMT, VDMOS, FinFET and MESFET capacitances | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `ddt()` of a behavioural source, `C=`, `Q=` and `L=` with an expression | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | BJT junction charges | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | BJT excess phase (`TF > 0` and `PTF > 0`) | BE | BE | BE | BE | BE | BE |
 | Level-1 and level-3 MOSFET gate overlaps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |

@@ -226,7 +226,8 @@ Slopes and right-hand-side values are updated at every iteration.
 
 A `B` source has no formula for its slope. `BehavioralSource::linearize` takes a central
 difference of its expression for each voltage and current that it reads, with a step of
-10⁻⁶ × max(1 V, |v|) for a voltage and 10⁻⁶ × max(1 mA, |i|) for a current.
+10⁻⁶ × max(1 V, |v|) for a voltage and 10⁻⁶ × max(1 mA, |i|) for a current. Where the
+rounding of the value hides that change, it takes a wider step whose result agrees with the first.
 [Behavioral source](../src/devices/behavioral_source.cpp)
 
 ### Follow the iterations

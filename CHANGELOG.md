@@ -10,6 +10,22 @@
   variables of one expression at the same time; in one circuit, 1 run in 40 of
   13 points had such a point, off by 6 %. v0.0.1 has this fault too: repeat
   such an analysis, or run it with `OMP_NUM_THREADS=1` there.
+- A `B` expression that begins with a value in braces and goes on after it, as
+  `V={k}*V(a)+1`, was cut at the brace: the source gave `{k}`, without a
+  message. v0.0.1 has this fault too; write the whole expression in braces there.
+- **Resistors, capacitors, inductors and the sources `E` and `G` take an
+  expression of voltages and currents,** as in ngspice: `R1 a b R='1k*(1+V(c))'`,
+  `C=`, the charge `Q=`, `L=`, `VALUE={...}`, `VOL=`, `CUR=` and `TABLE`. They
+  were errors.
+  [Elements given by an expression](docs/REFERENCE_MANUAL.md#elements-given-by-an-expression)
+- Expressions take ngspice's operators `**`, `&&`, `||`, `!` and `<>` and its
+  functions `ln`, `int`, `nint`, `sqr`, `arctan`, `u`, `u2`, `uramp`, `pwr`,
+  `pwl` and `ternary_fcn`, and `table`. A `B` source also reads `TEMPER`, the
+  constant `e` and the time derivative `ddt()`, and takes `M`, `TC1`, `TC2`,
+  `TEMP` and `DTEMP`. [Operators and functions](docs/REFERENCE_MANUAL.md#expressions)
+- `2^3^2` is 64, as in ngspice. It was 512.
+- An expression in braces that has no value, as the root of a negative number,
+  is an error at its line. It went on as NaN.
 - **`M=<n>` on an `X` line gives n copies of the subcircuit in parallel.** It
   was taken as an unknown parameter without a word, and the circuit had one
   copy. Where the subcircuit declares `M` itself, it stays its parameter.

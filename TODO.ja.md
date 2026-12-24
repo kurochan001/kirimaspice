@@ -17,6 +17,10 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   条件より後の定義も含めて、グローバルな `.PARAM` の最終値で分岐を選びます。
 - [x] **素子の値で `.FUNC` を使う**（S）。波かっこの中のどの式でも、`B` の式でも、サブサーキットの
   本体の中でも呼べます（`util::ExpressionFunctions`）。
+- [x] **式の中の ngspice の演算子と関数、式で決まる素子**（M）。`VALUE` と `TABLE` の `E` と `G`、電圧で決まる `R`、`C`、
+  `L`、`TEMPER`、`ddt()` に対応しました（`util::SpiceOperators`、`util::SpiceFunctions`、`circuit::behavioral_lines`）。
+- [ ] **`E` と `G` の `LAPLACE` と `FREQ`、`.PARAM` とすべての値の中の `TEMPER`**（M）。どちらも ngspice にはあります
+  （[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [x] **`.FUNC` の本体でパラメーターとほかの関数を使う**（S）。本体は、呼ばれたところのパラメーター
   （サブサーキットの中ではそのインスタンスのもの）とほかの関数を使えます。自分自身を呼ぶ関数はエラーです。
 - [x] **`B` の式で `I(<電源>)` を使う**（M）。電圧源、`E`、`H`、電圧の形の `B` の電流を読み、ニュートン法と

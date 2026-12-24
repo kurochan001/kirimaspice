@@ -192,6 +192,29 @@ or, failing that, an expression, whose numbers take scale factors as in
 braces: `.param r = 2*1000` and `.param r = 2*1k` both give 2000, as in
 ngspice-47 (run 2026-12-06).
 
+Beside ExprTk's functions (`sqrt`, `exp`, `abs`, `min`, `max`, `sin`, `atan2`
+and others), an expression in braces and that of a
+[behavioural source](#behavioural-sources) take these operators and functions
+of ngspice:
+
+| Written | Meaning |
+| --- | --- |
+| `^`, `**` | power, from left to right: `2^3^2` is 64. A minus sign before a number comes after its power, `-2^2` is −4, and the sign of an exponent before the powers of the exponent, `2^-3^2` is 2<sup>−9</sup> |
+| `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=` | 1 where it holds, else 0 |
+| `!`, `&&`, `\|\|` or `not`, `and`, `or` | logic, in this order; every value but 0 is true |
+| `<x> ? <y> : <z>`, `ternary_fcn(x, y, z)` | y where x is not 0, else z |
+| `ln(x)`, `log(x)`, `log10(x)` | the first two are the natural logarithm |
+| `int(x)`, `nint(x)`, `floor(x)`, `ceil(x)` | without the digits after the point; the nearest whole number, of two equally near the even one |
+| `sqr(x)`, `arctan(x)`, `sgn(x)` | x², `atan(x)`, the sign |
+| `u(x)`, `u2(x)`, `uramp(x)` | a step (0, at x = 0 a half, 1); x kept within 0 and 1; x above 0, else 0 |
+| `pwr(x, y)` | \|x\|<sup>y</sup>; in a behavioural source with the sign of x |
+| `pwl(x, x0, y0, x1, y1, ...)` | straight lines through the points, of which the outer two go on beyond the ends |
+| `table(x, x0, y0, x1, y1, ...)` | the same with the values of the end points beyond them (not in ngspice) |
+
+A `.FUNC` of one of these names takes its place. An expression in braces without
+a value, as `{(0-1)^0.5}`, is an error.
+[Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
+
 ### Random functions
 
 An expression may call five functions, named as in ngspice. Each gives a
@@ -277,17 +300,17 @@ semiconductor devices do.
 
 | Element | Syntax | Notes |
 | --- | --- | --- |
-| Resistor | `R<name> <n+> <n-> [<value>] [<model>] [TC1=<v>] [TC2=<v>] [parameters]` | R(T) = R (1 + TC1 (T − TNOM) + TC2 (T − TNOM)²), TNOM from `.OPTIONS TNOM` (default 27 °C); [cards and other parameters](#resistors-capacitors-and-inductors) |
+| Resistor | `R<name> <n+> <n-> [<value>] [<model>] [TC1=<v>] [TC2=<v>] [parameters]` | R(T) = R (1 + TC1 (T − TNOM) + TC2 (T − TNOM)²), TNOM from `.OPTIONS TNOM` (default 27 °C); [cards and other parameters](#resistors-capacitors-and-inductors); like `C` and `L`, also [by an expression](#elements-given-by-an-expression) of voltages and currents |
 | Capacitor | `C<name> <n+> <n-> [<value>] [<model>] [IC=<V>] [parameters]` | `IC=`: the voltage from `<n+>` to `<n->` at the start of a transient under `UIC`, not used without it; [cards and other parameters](#resistors-capacitors-and-inductors) |
 | Inductor | `L<name> <n+> <n-> [<value>] [<model>] [IC=<A>] [parameters]` | `IC=`: the current from `<n+>` through the inductor to `<n->` at the start of a transient under `UIC`, not used without it; [cards and other parameters](#resistors-capacitors-and-inductors) |
 | Mutual inductance | `K<name> <L1> <L2> <k>` | `<L1>`, `<L2>` are inductor names; `<k>` outside 0 to 1 is an error; inductors that several `K` lines couple among themselves take the inverse of their whole inductance matrix, as in ngspice-47 |
 | Voltage source | `V<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [<waveform>] [PORTNUM <number> [Z0 <Z0>]]` | see below; `PORTNUM` makes it a [port](#ports) |
 | Current source | `I<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [<waveform>]` | see below |
-| VCVS | `E<name> <n+> <n-> <nc+> <nc-> <gain>` or `E<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` | `POLY`: see below |
+| VCVS | `E<name> <n+> <n-> <nc+> <nc-> <gain>` or `E<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` | `POLY`: see below; like `G`, also `VALUE={<expr>}` and `TABLE` ([below](#elements-given-by-an-expression)) |
 | CCCS | `F<name> <n+> <n-> <Vcontrol> <gain>` or `F<name> <n+> <n-> POLY(<n>) <V1> ... <p0> <p1> ...` | `<Vcontrol>` must be a `V` source |
 | VCCS | `G<name> <n+> <n-> <nc+> <nc-> <gm>` or `G<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` |
 | CCVS | `H<name> <n+> <n-> <Vcontrol> <r>` or `H<name> <n+> <n-> POLY(<n>) <V1> ... <p0> <p1> ...` | `<Vcontrol>` must be a `V` source |
-| Behavioural source | `B<name> <n+> <n-> I=<expr>` or `V=<expr>` | see below |
+| Behavioural source | `B<name> <n+> <n-> I=<expr>` or `V=<expr>` | [behavioural sources](#behavioural-sources) |
 | Diode | `D<name> <anode> <cathode> [<model> [<area>]] [IS=<v>] [N=<v>]` |
 | Bipolar transistor | `Q<name> <c> <b> <e> <NPN\|PNP\|model> [<area>] [parameters]` |
 | MOSFET and related | `M<name> <d> <g> <s> [<b>] <NMOS\|PMOS\|model> [parameters]` | model `LEVEL` selects the device |
@@ -324,9 +347,9 @@ the instance, `X1.R1` and `x1.n1`.
 
 | Parameter | Lines | Meaning |
 | --- | --- | --- |
-| `M=<n>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `I`, `F`, `G`, `M` of levels 1, 3, 8, 14, 49 and 54, and `X` | n equal elements in parallel; above 0, not only whole numbers (1) |
+| `M=<n>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `I`, `F`, `G`, `B` with `I=`, `M` of levels 1, 3, 8, 14, 49 and 54, and `X` | n equal elements in parallel; above 0, not only whole numbers (1) |
 | `AREA=<a>`, or the number after the model | `D`, `Q`, `J`, `Z` | one device with a times the area; above 0 (1) |
-| `TEMP=<°C>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `M` | the temperature of this element (the circuit's) |
+| `TEMP=<°C>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `M`, and `B`, `E`, `G` with an expression | the temperature of this element (the circuit's) |
 | `DTEMP=<°C>` | the same | how much hotter the element is than the circuit; not used beside `TEMP` (0) |
 
 ![Three diodes in parallel for M=3, each with a third of the current, and one diode of three times the width for AREA=3.](figures/copies-and-area.svg)
@@ -475,8 +498,9 @@ It can use `V(<node>)` or `v(<node>)`, where the node is named as on an
 element line, without regard to case (`V(A)` and `V(a)` are one node, and
 `V(n.1)` is a node), `V(<n1>,<n2>)`, which is V(n1) − V(n2) at the top
 level and inside subcircuits (either node may be ground),
-`TIME`, `pi` (not `e`) and
-ExprTk's built-in functions, the functions defined by `.FUNC`, and the global `.PARAM` names, in any case,
+`TIME`, `TEMPER` (the temperature of the circuit in °C), `pi` and `e`, the
+[operators and functions](#expressions) of every expression, the time derivative
+`ddt(<expr>)`, the functions defined by `.FUNC`, and the global `.PARAM` names, in any case,
 as in ngspice-47 (the argument of `V(` stays a node, also one with a
 parameter's name), and in a subcircuit body the parameters of the
 instance as well, in braces or not (ngspice-45.2 reads `V={g*V(i)}` and
@@ -506,6 +530,49 @@ names the source, and the program exits with 1. Both forms work in the
 operating point, the transient and AC; in AC analysis a `B` source is its
 linearization at the operating point, with no AC input of its own. Newton's
 method and AC take the derivatives of the expression by central differences.
+
+`ddt(<expr>)` is the change of the expression per second, by the integration
+method of the transient, as the current of a capacitor is that of its charge.
+It is 0 in an operating point, and jω times the change in AC. The
+trapezoidal rule rings where the argument of a `ddt()` jumps, as that of a
+`ddt()` inside another does at the start; `.OPTIONS METHOD=gear` damps it.
+
+After the expression, `TC1=<v>` and `TC2=<v>` multiply the value by
+1 + TC1 (T − TNOM) + TC2 (T − TNOM)², or divide it with `RECIPROCTC=1`, at the
+temperature of the element (`TEMP=`, `DTEMP=`); `M=<n>` puts n current sources
+in parallel. An expression that is no number at the first guess of the
+operating point, as `V(a)/V(b)` at 0 V, is taken a little beside it there.
+
+### Elements given by an expression
+
+| Line | Meaning of the expression |
+| --- | --- |
+| `E1 a b VALUE={<expr>}`, `E1 a b VOL='<expr>'` | the voltage from `a` to `b`, as `V=` of a `B` |
+| `G1 a b VALUE={<expr>}`, `G1 a b CUR='<expr>'` | the current from `a` through the source to `b`, as `I=` of a `B` |
+| `E1 a b TABLE {<expr>} = (<x0>,<y0>) (<x1>,<y1>) ...`, `G1 ...` | the value at the expression on straight lines through the points, and that of the end points beyond them |
+| `R1 a b R='<expr>'` | the resistance |
+| `C1 a b C='<expr>'` | the capacitance dQ/dV at the present voltages: the current is C·dV/dt |
+| `C1 a b Q='<expr>'` | the charge: the current is dQ/dt |
+| `L1 a b L='<expr>'` | the inductance dΦ/dI: the voltage is L·dI/dt |
+
+```spice
+R1 in out R='1k*(1 + 0.1*V(in,out)^2)'      ; a resistor that depends on its voltage
+C1 out 0  C='1p + 0.5p*tanh(V(out))' M=2
+L1 a b    L='10u/(1 + (I(L1)/0.5)^2)'       ; saturates with its own current
+G1 0 out  TABLE {V(ctl)} = (0,0) (1,1m) (2,1.5m)
+```
+
+- `R`, `C` and `L` are of this kind when the expression, in braces or quotes,
+  reads `V(...)`, `I(...)`, `TIME` or `TEMPER`; the value needs no name then
+  (`R1 a b '1k*(1+V(c))'`). Any other expression is a number.
+- All of them are `B` sources to the program: the expression, `TC1`, `TC2`,
+  `TEMP`, `DTEMP` and `M` mean what they mean there. `IC=`, `AC=`, `SCALE=` and
+  a `.MODEL` card are named in a warning and not used. Such a resistor makes no
+  noise, as in ngspice.
+- Under `UIC` a capacitor starts from the voltages of `.IC`, and an inductor
+  without a current.
+- Give a capacitor whose charge you know as `Q=`. Over a closed cycle `C=` keeps
+  the charge only as well as the time steps follow it.
 
 ### Switches
 

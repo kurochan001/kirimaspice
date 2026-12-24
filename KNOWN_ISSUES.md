@@ -138,10 +138,32 @@ document also lists differences not decided there.
   - A resistor that gets a value from neither its line nor its card is an
     error, as is one of zero or less. ngspice-47 takes a length of 10 µm with
     `RSH`, takes 10<sup>−12</sup> Ω for 0, and allows negative values.
-  - `R`, `C` and `L` as an expression of voltages, and `POLY` on a `C` or `L`
-    line, are errors. A `B` source replaces such a resistor. The geometry of an
-    inductor card (`CSECT`, `DIA`, `LENGTH`, `NT`, `MU`) is named in a warning
-    and not used.
+  - `POLY` on a `C` or `L` line is an error; write the capacitance or inductance
+    as [an expression](docs/REFERENCE_MANUAL.md#elements-given-by-an-expression).
+    The geometry of an inductor card (`CSECT`, `DIA`, `LENGTH`, `NT`, `MU`) is
+    named in a warning and not used.
+- **Expressions differ from ngspice-47 in a few places** (run 2026-12-24; of
+  258 lines and expressions compared, the others agree).
+  - A power of a negative number is that of mathematics: `(-0.7)^3` is −0.343 in
+    braces too, where ngspice takes |x|<sup>y</sup>, and `(-0.7)^0.5` is an
+    error there. `pow(0,0)` is 1.
+  - `V={k}*V(a)+1` and `V=V(a)*{k+1}` take a value in braces as a whole. ngspice
+    puts its text in the place, so that the second is `V(a)*k+1` there.
+  - `limit(x, low, high)` with three arguments is an error; ngspice gives 0.
+    `hertz` is not supported, nor `LAPLACE` and `FREQ` forms, the gates (`AND`,
+    `OR`, ...) of `E`, and `\\` as a division of whole numbers.
+  - `TEMPER` can be read by the elements given by an expression, not in a
+    `.PARAM` or the value of another element. It is the temperature of the
+    circuit, also in an element with a `TEMP=` of its own.
+  - `ddt()` acts in AC, where ngspice gives 0 for it, and may stand inside
+    another. It cannot be called in the body of a `.FUNC`.
+  - `M` multiplies the current of a source; on a voltage it is named in a
+    warning and not used. ngspice multiplies the voltage. With `M` a `C=` has
+    almost no capacitance there, and it ignores `M` of a `Q=`, `TC1` and `TC2`
+    of a `C=` and `DTEMP` and `TEMP` of an `R=`, which act here.
+  - At a corner of `pwl`, `abs` or `table` the slope is the mean of both sides,
+    and at a step, as of `u(x)` at 0, it is large. Move the operating point off
+    such a point before an AC analysis.
 - **The bipolar transistor implements the Gummel–Poon currents in one
   device for NPN and PNP, with limits on its parasitics.** The currents
   and their analytic derivatives share `BJT::evaluate`. Forward-active,

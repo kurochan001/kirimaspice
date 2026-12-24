@@ -249,8 +249,13 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   ([Reference Manual](REFERENCE_MANUAL.md#elements)).
 - [ ] **Areas, multipliers and the cards of `R`, `C` and `L`.** `M`, `AREA`,
   `TEMP` and `DTEMP` mean the same, also `M` of an `X` line. A width that
-  neither the line nor the card gives, `SHORT` and `NARROW` of a resistor, and
-  a resistance as an expression of voltages differ
+  neither the line nor the card gives, and `SHORT` and `NARROW` of a resistor
+  differ ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
+- [ ] **Expressions.** The forms of `B`, `E`, `G`, `R`, `C` and `L` with an
+  expression, `TABLE`, `pwl`, `ddt`, `TEMPER` and the operators are read as in
+  ngspice ([Reference Manual](REFERENCE_MANUAL.md#elements-given-by-an-expression)).
+  Look for a power of a negative number, for `M` on a voltage, and for the forms
+  that are not read, such as `LAPLACE`
   ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`J` elements.** A JFET card's `RD`, `RS`, doping tail `B`, noise and
   temperature coefficients are read as in ngspice's level 1; its other JFET
