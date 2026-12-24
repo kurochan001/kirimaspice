@@ -678,3 +678,27 @@ TEST(BehavioralSource, FailureDuringTheAnalysisStopsIt) {
         EXPECT_NE(std::string(e.what()).find("nests more than"), std::string::npos) << e.what();
     }
 }
+
+// V(a) rises through 0.5 V and turns the product on, within the iteration of
+// a time step: the source then has derivatives that it had not before, and
+// with them new entries in the matrix. I = 1 mS V(a) V(b) V(c) = 6 mA at
+// V(a) = 1 V, and 6 V over 1 kOhm.
+TEST(BehavioralSource, ConditionThatTurnsDerivativesOnInATimeStep) {
+    for (const std::string method : {"trap", "gear2", "be", "trbdf2"}) {
+        SCOPED_TRACE(method);
+        kirimaspice::parser::NetlistParser parser;
+        auto result = parser.parse_string(
+            "t\nVa a 0 pulse(0 1 1u 10n 10n 5u 20u)\nVb b 0 2\nVc c 0 3\n"
+            "B1 0 out I={V(a)>0.5 ? 1m*V(a)*V(b)*V(c) : 0}\nR1 out 0 1k\n"
+            ".options method=" + method + "\n.end\n");
+        ASSERT_TRUE(result.circuit);
+        kirimaspice::solvers::TransientSolver solver(*result.circuit, result.config);
+        const auto run = solver.solve(0.0, 3e-6, 0.1e-6);
+        ASSERT_EQ(run.status, kirimaspice::ConvergenceStatus::SUCCESS);
+        const auto out = result.circuit->get_node_id("out");
+        for (const auto& point : run.timepoints) {
+            if (point.time < 1e-6) EXPECT_NEAR(point.node_voltages[out - 1], 0.0, 1e-9) << point.time;
+            if (point.time > 1.02e-6) EXPECT_NEAR(point.node_voltages[out - 1], 6.0, 1e-6) << point.time;
+        }
+    }
+}

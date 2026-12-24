@@ -486,15 +486,10 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
         // Build MNA system at current operating point
         build_mna_transient(x_old, timestep, method, bdf_coef, tr_bdf2_coef);
 
-        // Factorize and solve
-        bool factorize_ok;
-        if (iter == 0 && !(tr_bdf2_coef && tr_bdf2_coef->stage == 2)) {
-            factorize_ok = lin_solver_->analyze_and_factorize(mna_.G);
-        } else {
-            factorize_ok = lin_solver_->refactorize(mna_.G);
-        }
-
-        if (!factorize_ok) {
+        // The solver keeps its analysis while the pattern of the entries stays
+        // the same. An iteration may change it: a behavioural source has
+        // entries only where its derivatives are not zero.
+        if (!lin_solver_->analyze_and_factorize(mna_.G)) {
             spdlog::error("Linear solver factorization failed: {}",
                          factorization_failure(circuit_, *lin_solver_));
             return ConvergenceStatus::SINGULAR_MATRIX;

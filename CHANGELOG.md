@@ -192,6 +192,10 @@
   `ITL4` iterations and without `.IC`. A saturated bipolar transistor stopped
   with "Failed to solve initial DC operating point", and a latch started halfway
   between its two states.
+- A transient no longer stops with "Sparsity pattern changed significantly"
+  when a behavioural source switches from a constant to an expression within
+  the iteration of a time step, as `B1 0 out I={V(a)>0.5 ? 1m*V(a)*V(b) : 0}`
+  may do.
 - BSIM4 computes the mobility models `MOBMOD` 3, 4 and 6, which fell back to
   0 with a warning. Mode 3, for gates of high permittivity, reads `UCS` and
   `UCSTE`. Another selector is taken as 0, as in ngspice-47.
