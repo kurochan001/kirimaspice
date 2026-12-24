@@ -1251,7 +1251,7 @@ bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
                                          DenseVector& solution) {
     // Standard mode: Solve DC operating point for initial conditions
     // (Inductors treated as short circuits, capacitors as open circuits)
-    spdlog::debug("Dynamic devices detected: solving DC operating point for initial conditions");
+    spdlog::debug("Solving the DC operating point for the initial conditions");
 
     // Without UIC, .IC values hold their nodes during this operating point
     // and are released for the transient (SPICE's transient operating point)
@@ -1313,46 +1313,6 @@ bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
     return true;
 }
 
-bool TransientSolver::initialize_pure_dc_mode(TransientResult& result, Real t_start,
-                                              DenseVector& solution, Real timestep) {
-    // Pure DC circuit: solve DC operating point for t=0
-    spdlog::debug("No dynamic devices: solving DC operating point for t=0");
-
-    std::uint32_t init_iterations = 0;
-    ConvergenceStatus init_status = solve_timestep(solution, timestep, init_iterations,
-                                                   IntegrationMethod::BACKWARD_EULER);
-
-    if (init_status != ConvergenceStatus::SUCCESS) {
-        spdlog::error("Failed to solve initial DC operating point");
-        result.status = init_status;
-        return false;
-    }
-
-    result.stats.total_iterations += init_iterations;
-
-    // Accept solution to update device states
-    accept_timestep_solution(solution);
-
-    // Save initial state (t=t_start) with DC operating point
-    TimePoint initial_tp;
-    initial_tp.time = t_start;
-    initial_tp.node_voltages.resize(mna_.num_nodes);
-    initial_tp.branch_currents.resize(mna_.num_branches);
-
-    for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
-        initial_tp.node_voltages[i] = solution[i];
-    }
-    for (std::size_t i = 0; i < mna_.num_branches; ++i) {
-        initial_tp.branch_currents[i] = solution[mna_.num_nodes + i];
-    }
-
-    result.timepoints.push_back(initial_tp);
-
-    spdlog::debug("Initial conditions (t={}) solved with DC operating point ({} iterations)",
-                 t_start, init_iterations);
-    return true;
-}
-
 void TransientSolver::set_device_time(std::optional<Real> time) {
     for (const auto& device : circuit_.get_devices()) {
         device->set_time(time);
@@ -1383,23 +1343,13 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
     DenseVector solution;
     solution.resize(mna_.size());
 
-    bool has_dynamic = check_has_dynamic_devices();
-
-    if (has_dynamic) {
-        // Check if UIC (Use Initial Conditions) mode is enabled
-        if (config_.transient.use_initial_conditions) {
-            initialize_uic_mode(result, t_start, solution, timestep);
-        } else {
-            if (!initialize_dc_mode(result, t_start, solution)) {
-                return result;  // Failed, status already set
-            }
-        }
+    // Without a device that stores charge or flux, no initial condition
+    // outlasts time 0, so UIC starts from the operating point too
+    if (config_.transient.use_initial_conditions && check_has_dynamic_devices()) {
+        initialize_uic_mode(result, t_start, solution, timestep);
     } else {
-        if (!initialize_pure_dc_mode(result, t_start, solution, timestep)) {
-            return result;  // Failed, status already set
-        }
+        initialize_dc_mode(result, t_start, solution);  // sets the status when it fails
     }
-
     return result;
 }
 

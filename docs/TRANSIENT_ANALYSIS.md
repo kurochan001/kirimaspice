@@ -219,7 +219,8 @@ plot is therefore not necessarily the initial transient state.
 For a dynamic circuit, node voltages and MNA branch currents begin at zero;
 nodal `.IC` values overwrite the corresponding voltages. Device histories
 are initialized from that state, and then from the `IC=` of capacitors and
-inductors.
+inductors. A circuit that stores neither charge nor flux has nothing to
+initialize and starts from its operating point, as without `UIC`.
 
 The point at time 0 is the circuit solved with every capacitor at its
 initial voltage and every inductor at its initial current. Sources,

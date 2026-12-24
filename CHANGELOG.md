@@ -183,6 +183,11 @@
   The capacitance of the end of the step stood for all of it, so the error
   shrank only in proportion to the step too: for a 20 V switch with a 10 MHz
   sine at its gate, in steps of 0.4 ns, it falls from 183 to 4.4 mV (rms).
+- A transient of a circuit without capacitances and inductances starts from the
+  same operating point as `.OP`. It was solved as a time step, with at most
+  `ITL4` iterations and without `.IC`. A saturated bipolar transistor stopped
+  with "Failed to solve initial DC operating point", and a latch started halfway
+  between its two states.
 
 ## v0.0.1 — 2026-12-20
 

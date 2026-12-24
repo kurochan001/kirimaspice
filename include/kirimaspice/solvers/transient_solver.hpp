@@ -277,8 +277,7 @@ private:
 
     // ====== Refactored helper methods for solve() decomposition ======
 
-    /// Check if circuit has dynamic devices (Capacitor or Inductor)
-    /// @return true if circuit contains C or L
+    /// Whether any device stores charge or flux (Device::is_dynamic)
     bool check_has_dynamic_devices() const;
 
     /// Initialize simulation using UIC (Use Initial Conditions) mode:
@@ -308,16 +307,7 @@ private:
     /// @return true if initialization succeeded
     bool initialize_dc_mode(TransientResult& result, Real t_start, DenseVector& solution);
 
-    /// Initialize simulation for pure DC circuit (no dynamic devices)
-    /// @param result Result structure to populate
-    /// @param t_start Starting time
-    /// @param solution Solution vector to initialize
-    /// @param timestep Timestep for solve
-    /// @return true if initialization succeeded
-    bool initialize_pure_dc_mode(TransientResult& result, Real t_start,
-                                  DenseVector& solution, Real timestep);
-
-    /// Initialize simulation (DC operating point / UIC mode / Pure DC)
+    /// Initialize simulation (DC operating point / UIC mode)
     /// @param t_start Starting time
     /// @param timestep Timestep for solve
     /// @return Initialized TransientResult with initial conditions
