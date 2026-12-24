@@ -154,7 +154,7 @@ next point on; ngspice-47 instead ramps a zero `TR` or `TF` over
 0.630669 V, the ideal step 0.632121 V). The fixed step keeps its points at
 multiples of the step as well, so a corner between two of them adds
 points without moving the others. After a corner the solver discards the old
-step and prediction history. It restarts with BE and rebuilds the history for
+step and prediction history, but for the values at the corner. It restarts with BE and rebuilds the history for
 multistep methods. TR-BDF2 uses a [two-stage restart](#where-tr-bdf2-helps).
 On the fixed grid, choose `TSTEP` to resolve the fastest relevant changes
 and oscillations, then check by halving it.
@@ -515,7 +515,7 @@ even this fixed-step mode can write irregularly spaced points.
 | `VNTOL` | `1e-6 V` | Absolute voltage tolerance |
 | `ABSTOL` | `1e-12 A` | Absolute current tolerance |
 | `ITL4` | 20 | Newton iterations per solve/stage |
-| `ITL5` | 100000 | Accepted time advances, including those before `TSTART` |
+| `ITL5` | 100000 | Accepted time advances, including those before `TSTART`; 0 for no limit |
 
 `ITL5` is not a limit on the sum of Newton iterations. A TR-BDF2 step has
 two Newton stages, each bounded by `ITL4`. Options take numeric values
@@ -594,16 +594,15 @@ flowchart TD
     G --> A
 ```
 
-The default `ERROR_EST=physical` compares a reference solution with the
-full-step solution (embedded comparison). The `pc` setting uses this
-comparison until two accepted endpoints are available in this segment,
-then compares the prediction, a parabola through the last three points (a line
-for BE), with the corrected solution. The `combined`
-setting keeps the embedded comparison and takes the larger estimate when
-prediction is possible. This choice affects the
+The default `ERROR_EST=pc` compares the solution with a prediction, a parabola
+through the last three points (a line for BE), and takes the error of the
+formula in use from their distance. The `physical` setting compares a reference
+solution of lower order with the full-step solution (embedded comparison), and
+so does the first step after startup or a breakpoint in every setting. The
+`combined` setting makes both comparisons and takes the larger estimate. This choice affects the
 [solve count per trial](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step).
 
-Whenever a trial uses BE, including during automatic order selection, the
+Whenever such a trial uses BE, the
 embedded estimate compares a full BE step with two half steps. It doubles the normalized difference and keeps the full step
 on acceptance. The normalized voltage difference is
 
@@ -630,8 +629,8 @@ and limited growth/shrinkage, then applies step bounds. A local estimate
 does not bound the global error of a whole waveform. Device method
 support and startup still require checks.
 
-TR-BDF2 supports `ERROR_EST=pc` and `combined`. Only accepted endpoints
-feed the predictor. An internal stage or a rejected trial never adds a
+TR-BDF2 supports every `ERROR_EST`. Only accepted endpoints
+feed the predictor, and the first of a segment is its breakpoint. An internal stage or a rejected trial never adds a
 point. The [method tests](../tests/unit/test_transient_methods.cpp) also
 check retries at a pulse edge and rollback after repeated D/A changes.
 

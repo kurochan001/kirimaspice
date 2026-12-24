@@ -206,6 +206,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   `ADAPTIVE_STEP=1` を指定してください。
 - [ ] **最初のステップ。** 台形則では、最初のステップは後退オイラー法です。
 - [ ] **時間刻みのオプション。** `TRTOL`、`CHGTOL`、`LTE_*`、`ERROR_EST` は `ADAPTIVE_STEP=1` のときだけ効きます。
+  ノード電圧も電荷と同じ規則で判定します。ngspice が判定するのは電荷だけです。
   可変刻みでも明示した積分法が使われます。`METHOD` を省くか `METHOD=auto` とすると、開始処理のあとは BDF2 を
   使います。`MAXORD` はこの自動選択だけに効き、既定値は ngspice と同じ 2 です。
 

@@ -907,15 +907,15 @@ number and a fraction for a whole number give a warning and are ignored.
 | `ITL1` | 100 | DC iteration limit |
 | `ITL2` | 0 (use `ITL1`) | iteration limit per DC sweep point |
 | `ITL4` | 20 | Newton iteration limit per transient solve, applied separately to each TR-BDF2 stage and each error-estimation solve |
-| `ITL5` | 100000 | Limit on accepted transient steps, including those before `TSTART`. Internal stages and rejected trials do not count. |
+| `ITL5` | 100000 | Limit on accepted transient steps, including those before `TSTART`; 0 for no limit. Internal stages and rejected trials do not count. |
 | `ITL6` | 0 (use `ITL1`) | iteration limit per source-stepping step |
 | `METHOD` | `auto` | `trap`/`trapezoidal`, `euler`/`be`/`bdf1`, `gear`/`gear2`/`bdf2`, `gear3`/`bdf3`, `ndf2`, `tr_bdf2`/`trbdf2`/`tr-bdf2`. Omitted or `auto` selects `trap` on fixed steps and automatic order on adaptive steps. See the [device table](TRANSIENT_ANALYSIS.md#device-model-limits) for the terms that follow this selection and states that use their own update rules. |
 | `ADAPTIVE_STEP` | 0 | 1 chooses the step size from local truncation error up to `tmax`. A named method is used after [startup](TRANSIENT_ANALYSIS.md#integration-methods). |
-| `MAXORD`, `MAXORDER` | 2 | Highest automatic order (`ADAPTIVE_STEP=1` without a named `METHOD`): 1 for BE, 2 for BDF2, 3 to choose between BDF2 and BDF3 by the longer step. Accepts 1 to 6; orders above 3 act as 3. BDF3 can feed a [weakly damped resonance](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step). |
+| `MAXORD`, `MAXORDER` | 2 | Highest automatic order (`ADAPTIVE_STEP=1` without a named `METHOD`): 1 for BE, 2 for BDF2, 3 to add BDF3, which errs less with about as many steps. Accepts 1 to 6; orders above 3 act as 3. BDF3 can feed a [weakly damped resonance](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step). |
 | `TRTOL` | 7 | a step is accepted when its estimate, in units of the tolerances below, is at most `TRTOL`; the next step aims at 1, or at `TRTOL` when that is smaller (only with `ADAPTIVE_STEP=1`) |
 | `CHGTOL` | 1e-14 | smallest charge (C) or flux (Wb) that the relative tolerance `LTE_RELTOL` of a charge uses; a smaller value gives small charges more points ([rule](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step), only with `ADAPTIVE_STEP=1`) |
 | `LTE_ABSTOL`, `LTE_RELTOL` | 1e-6, 1e-3 | local truncation error tolerances of the node voltages; `LTE_RELTOL` is that of the charges and fluxes too (only with `ADAPTIVE_STEP=1`) |
-| `ERROR_EST`, `ERRMETHOD` | `physical` | `physical`/`charge`/`embedded`, `predictor_corrector`/`pc`/`dvdt`, `combined`/`both` (only with `ADAPTIVE_STEP=1`) |
+| `ERROR_EST`, `ERRMETHOD` | `pc` | how the error of the node voltages is estimated: `predictor_corrector`/`pc`/`dvdt` as the error of the formula in use, `physical`/`charge`/`embedded` as the difference from a second solution of lower order (more points and twice the work per step), `combined`/`both` as the larger ([comparison](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step), only with `ADAPTIVE_STEP=1`) |
 | `GMIN_STEPPING` | 0 | 1 turns gmin stepping on; it ends with a solve without its conductance |
 | `GMIN_STEPS`, `GMIN_START`, `GMIN_END` | 5, 1e-6, 1e-12 | its steps and range |
 | `SOURCE_STEPPING` | 0 | 1 turns source stepping on |

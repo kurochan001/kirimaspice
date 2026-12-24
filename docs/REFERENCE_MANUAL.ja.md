@@ -754,15 +754,15 @@ flowchart TD
 | `ITL1` | 100 | DC の反復の上限 |
 | `ITL2` | 0（`ITL1` を使う） | DC スイープの 1 点あたりの反復の上限 |
 | `ITL4` | 20 | 過渡解析の各求解での Newton 反復上限。TR-BDF2 の各段や誤差推定の比較用求解に個別に適用 |
-| `ITL5` | 100000 | 受理した過渡ステップ数の上限。`TSTART` より前も含み、内部段や棄却した試行は数えない |
+| `ITL5` | 100000 | 受理した過渡ステップ数の上限。0 なら制限しない。`TSTART` より前も含み、内部段や棄却した試行は数えない |
 | `ITL6` | 0（`ITL1` を使う） | ソースステッピングの 1 段あたりの反復の上限 |
 | `METHOD` | `auto` | `trap`/`trapezoidal`、`euler`/`be`/`bdf1`、`gear`/`gear2`/`bdf2`、`gear3`/`bdf3`、`ndf2`、`tr_bdf2`/`trbdf2`/`tr-bdf2`。省略時と `auto` では固定刻みなら `trap`、可変刻みなら次数を自動選択。指定が適用される容量・電荷や独自に更新する内部状態は[素子別の対応表](TRANSIENT_ANALYSIS.ja.md#デバイスモデルの制約)を参照 |
 | `ADAPTIVE_STEP` | 0 | 1 で局所打ち切り誤差から刻み幅を選び、`tmax` まで伸ばす。積分法を明示すれば[開始処理](TRANSIENT_ANALYSIS.ja.md#積分法)後は指定した方法で進む |
-| `MAXORD`、`MAXORDER` | 2 | 自動選択の最高次数（`ADAPTIVE_STEP=1` で `METHOD` を指定しないとき）。1 は BE、2 は BDF2、3 は BDF2 と BDF3 のうち長い刻みを取れるほう。1 から 6 を受け付け、3 を超える値は 3 と同じ。BDF3 は[減衰の弱い共振](SOLVER_ALGORITHMS.ja.md#誤差を予測して刻みを決める)を育てることがある |
+| `MAXORD`、`MAXORDER` | 2 | 自動選択の最高次数（`ADAPTIVE_STEP=1` で `METHOD` を指定しないとき）。1 は BE、2 は BDF2、3 は BDF3 も使い、ほぼ同じ歩数で誤差が減る。1 から 6 を受け付け、3 を超える値は 3 と同じ。BDF3 は[減衰の弱い共振](SOLVER_ALGORITHMS.ja.md#誤差を予測して刻みを決める)を育てることがある |
 | `TRTOL` | 7 | 下の許容誤差を単位にした推定値が `TRTOL` 以下なら刻みを受理する。次の刻みは 1（`TRTOL` のほうが小さければ `TRTOL`）を目標にする（`ADAPTIVE_STEP=1` のときだけ） |
 | `CHGTOL` | 1e-14 | 電荷の相対許容誤差 `LTE_RELTOL` を掛ける電荷（C）と磁束（Wb）の下限。小さくすると、小さな電荷の点が増える（[規則](SOLVER_ALGORITHMS.ja.md#誤差を予測して刻みを決める)、`ADAPTIVE_STEP=1` のときだけ） |
 | `LTE_ABSTOL`、`LTE_RELTOL` | 1e-6、1e-3 | ノード電圧の局所打ち切り誤差の許容。`LTE_RELTOL` は電荷と磁束にも使う（`ADAPTIVE_STEP=1` のときだけ） |
-| `ERROR_EST`、`ERRMETHOD` | `physical` | `physical`/`charge`/`embedded`、`predictor_corrector`/`pc`/`dvdt`、`combined`/`both`（`ADAPTIVE_STEP=1` のときだけ） |
+| `ERROR_EST`、`ERRMETHOD` | `pc` | ノード電圧の誤差の見積もり方。`predictor_corrector`/`pc`/`dvdt` は使っている公式の誤差、`physical`/`charge`/`embedded` は次数の低い公式でもう 1 回解いた解との差（点が増え、1 歩の計算量は 2 倍）、`combined`/`both` は大きい方（[比較](SOLVER_ALGORITHMS.ja.md#誤差を予測して刻みを決める)、`ADAPTIVE_STEP=1` のときだけ） |
 | `GMIN_STEPPING` | 0 | 1 で gmin ステッピングを有効にする。そのコンダクタンスなしの求解で終える |
 | `GMIN_STEPS`、`GMIN_START`、`GMIN_END` | 5、1e-6、1e-12 | その段数と範囲 |
 | `SOURCE_STEPPING` | 0 | 1 でソースステッピングを有効にする |

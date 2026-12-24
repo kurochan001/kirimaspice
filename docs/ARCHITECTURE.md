@@ -493,8 +493,8 @@ steps in time.
   absent or 0). `run_timestepping_loop` ends a segment at each source
   breakpoint (`Waveform::breakpoints`: the corners of `PULSE`, the points
   of `PWL`, the delays of `SIN` and `EXP`), so a point lies on each; the
-  steps then return to the grid. `restart_integration` resets the order,
-  step history and predictor. BE starts the run (two BE steps for BDF2).
+  steps then return to the grid. `restart_integration` resets the order
+  and the step history, and leaves the predictor the breakpoint's values. BE starts the run (two BE steps for BDF2).
   BDF3 and NDF2 take two BDF2 steps after BE. TR-BDF2 uses SDIRK2 for the
   step after an event. A step that fails is tried again with
   backward Euler, then with the step halved, up to 15 times. There is no
@@ -510,9 +510,11 @@ steps in time.
     Q -->|yes| E[the transient fails]
   ```
 - **Adaptive steps, with `ADAPTIVE_STEP=1`.** `solve_timestep_adaptive`
-  estimates local error from two solutions or from a prediction and a
-  correction, for the node voltages and for the charges that the devices
-  report (`append_charges`, `charge_error`).
+  estimates the local error of the formula in use from the distance of the
+  new point to the curve through the points before it (`error_factor`), for
+  the node voltages and for the charges that the devices report
+  (`append_charges`, `charge_error`). `ERROR_EST=physical` compares the
+  voltages with a second solution instead.
   A named formula disables automatic order selection. Only `METHOD=auto`
   or an omitted `METHOD` lets the order vary. The transient session takes
   fixed steps only.

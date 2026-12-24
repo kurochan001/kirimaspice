@@ -788,11 +788,13 @@ def adaptive_steps(out, facts, runs_tool):
             _, key, time = line.split()
             if key in times:
                 times[key].append(float(time))
-    s = Svg(680, 330, "Step length chosen by the adaptive path on the RC example",
-            "The step lengths of GEAR2 and NDF2 nearly coincide. Each takes 151 steps, compared with "
-            "156 for automatic order up to two. All three reach the 100 microsecond ceiling.")
-    p = Plot(s, 70, 54, 444, 216, (0, 10), (0.7, 150), ylog=True)
-    p.frame([(v, str(v)) for v in range(0, 11, 2)], [(1, "1"), (10, "10"), (100, "100")],
+    s = Svg(680, 330, "Step length chosen by the adaptive path at the start of the RC example",
+            "The first 0.6 of 10 ms. From 1 microsecond the steps of GEAR2, NDF2 and the automatic order at most "
+            "double, and reach the 100 microsecond ceiling within 0.3 ms. The run takes "
+            + ", ".join(f"{len(times[key]) - 1} steps with {name}"
+                        for key, name in (("gear2", "GEAR2"), ("ndf2", "NDF2"), ("adaptive", "automatic order"))) + ".")
+    p = Plot(s, 70, 54, 444, 216, (0, 0.6), (0.7, 150), ylog=True)
+    p.frame([(v / 10, f"{v / 10:.1f}") for v in range(0, 7)], [(1, "1"), (10, "10"), (100, "100")],
             "Time [ms]", "Step length [µs]")
     for step in (15, 1):
         s.line(p.x, p.Y(step), p.x + p.w, p.Y(step), stroke=C_REF, width=2)
@@ -806,13 +808,14 @@ def adaptive_steps(out, facts, runs_tool):
                      + f" us; ceiling reached at {ceiling * 1e3:.3f} ms; last step {h[-1] * 1e6:.4g} us")
         stair = []
         for i, step in enumerate(h):
-            stair += [(t[i] * 1e3, step * 1e6), (t[i + 1] * 1e3, step * 1e6)]
+            if t[i] < 0.6e-3:
+                stair += [(t[i] * 1e3, step * 1e6), (min(t[i + 1], 0.6e-3) * 1e3, step * 1e6)]
         p.curve(stair, color, dash=dash)
         label = "Auto (orders 1–2)" if key == "adaptive" else key.upper()
         labels.append((f"{label}, {len(h)} steps", color, dash))
     s.legend(p.x, 28, labels)
     s.text(p.x + p.w + 8, p.Y(100) + 4, "Ceiling 100 µs", size=12)
-    s.text(p.X(3), p.Y(36), "GEAR2 and NDF2 nearly overlap", size=12, fill=MUTED)
+    s.text(p.X(0.2), p.Y(36), "GEAR2 and the automatic order coincide", size=12, fill=MUTED)
     s.save(out / "solver-adaptive-steps.svg")
 
 

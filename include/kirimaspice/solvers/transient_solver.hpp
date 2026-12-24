@@ -214,8 +214,8 @@ private:
     /// they accept after every other device, whatever the netlist order.
     void accept_devices(const DenseVector& node_voltages);
 
-    /// Estimate local truncation error using embedded method (BE vs Trap)
-    /// Returns maximum normalized LTE across all nodes
+    /// The largest difference of two solutions of a node voltage, over
+    /// LTE_RELTOL of the voltage and LTE_ABSTOL
     Real estimate_lte(const DenseVector& solution_low_order,
                       const DenseVector& solution_high_order) const;
 
@@ -228,8 +228,14 @@ private:
     /// just been stamped for (Device::append_charges)
     DenseVector device_charges(const DenseVector& solution) const;
 
-    /// The order of the formula whose error charge_error measures
-    std::uint32_t charge_order(IntegrationMethod method) const;
+    /// The order of the formula whose error judges a step of a method, given
+    /// the number of accepted points
+    static std::uint32_t error_order(IntegrationMethod method, std::size_t points);
+
+    /// The local error of that formula in a step dt over the distance of the
+    /// new point from the line (order 1) or the parabola (2) through the
+    /// last accepted points: for the node voltages and for the charges
+    Real error_factor(IntegrationMethod method, std::uint32_t order, Real dt) const;
 
     /// The largest local error of a charge or flux in a step of a method over
     /// its tolerance (CHGTOL); 0 until enough points are accepted

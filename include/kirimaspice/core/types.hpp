@@ -145,11 +145,12 @@ struct TR_BDF2_Coefficients {
     bool restart = false;  ///< SDIRK2 stages after a change of drive
 };
 
-/// Error estimation method
+/// How adaptive steps estimate the error of the node voltages. The charges
+/// and fluxes are judged beside them by the error of the formula in use.
 enum class ErrorEstimation {
-    PHYSICAL,           ///< Physical quantity-based (charge/flux)
-    PREDICTOR_CORRECTOR, ///< Predictor-corrector difference
-    COMBINED,           ///< Maximum of both methods
+    PHYSICAL,            ///< The difference from a second solution of the step, by a lower order
+    PREDICTOR_CORRECTOR, ///< The error of the formula in use, from the distance to the extrapolated points
+    COMBINED,            ///< The larger of both
 };
 
 /// Device model definition (.MODEL directive)
@@ -901,7 +902,7 @@ struct SimulationConfig {
         bool use_initial_conditions = false; ///< UIC: Skip DC op-point, start from zero (for step response)
 
         IntegrationMethod method = IntegrationMethod::TRAPEZOIDAL;
-        ErrorEstimation error_est = ErrorEstimation::PHYSICAL;
+        ErrorEstimation error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
 
         // Relaxed to defaults that follow ngspice
         Real lte_abstol = 1e-6; ///< Local truncation error (absolute)
@@ -915,7 +916,7 @@ struct SimulationConfig {
         Real reltol = 1e-3;    ///< Relative tolerance
         Real vntol = 1e-6;     ///< Voltage tolerance
 
-        std::uint32_t max_timesteps = 100000; ///< Maximum total timesteps (ITL5) - increased for complex adaptive circuits, prevents infinite loops
+        std::uint32_t max_timesteps = 100000; ///< Maximum of accepted steps (ITL5); 0: no limit
 
         std::uint32_t max_order = 2; ///< Highest automatic order; 3 adds BDF3, which can feed weakly damped resonances
         bool adaptive_order = true;  ///< Automatic order for adaptive steps unless METHOD was named

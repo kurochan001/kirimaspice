@@ -289,8 +289,13 @@ void TransientSolver::stamp_devices_transient(const DenseVector& node_voltages,
 void TransientSolver::restart_integration() {
     history_count_ = 0;
     current_order_ = 1;
-    solution_history_.clear();
-    charge_history_.clear();
+    // Voltages and charges go on from their values at the event; only their
+    // slopes jump there
+    const auto keep_last = [](std::vector<DenseVector>& points) {
+        if (points.size() > 1) points.erase(points.begin(), points.end() - 1);
+    };
+    keep_last(solution_history_);
+    keep_last(charge_history_);
     timestep_history_.clear();
     after_event_ = true;
 }
@@ -318,13 +323,13 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
                                         Real current_dt,
                                         std::uint32_t& iterations,
                                         std::uint32_t& rejects) {
-    constexpr std::uint32_t max_timestep_rejects = 20;  // Allow more rejects for sharp transients
     std::uint32_t reject_count = 0;
 
     // Retry from the exact accepted time, even at a source breakpoint.
     const Real step_start = current_time_;
 
-    while (reject_count < max_timestep_rejects) {
+    // Every rejection shortens the step, so the loop ends at min_step
+    for (;;) {
         current_time_ = step_start + current_dt;
         if (!(current_time_ > step_start)) {
             return {ConvergenceStatus::TIMESTEP_TOO_SMALL, current_dt, current_dt, false};
@@ -346,12 +351,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         const bool predict = tran.error_est != ErrorEstimation::PHYSICAL &&
                              solution_history_.size() >= 2;
         const bool embedded = !predict || tran.error_est == ErrorEstimation::COMBINED;
-        // The accepted points of BE lie on a smooth curve of their own, which
-        // a parabola through three of them follows to h^3: its difference from
-        // the next point does not contain BE's error of h^2 / 2 x''. A line
-        // misses the curve by h (h + h_prev) / 2 x'', which bounds that error.
-        const std::uint32_t predictor_degree =
-            method == IntegrationMethod::BACKWARD_EULER || solution_history_.size() < 3 ? 1u : 2u;
+        const std::uint32_t predictor_degree = error_order(method, solution_history_.size());
         const auto solve_trial = [&](DenseVector& x, Real step, IntegrationMethod formula) {
             std::uint32_t count = 0;
             const auto status = solve_timestep(x, step, count, formula);
@@ -394,29 +394,39 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             return {status, current_dt, current_dt, false};
         }
 
-        // A comparison with BE measures a difference of order h^2, even when
-        // the accepted solution is second order. BDF3 vs BDF2 and a quadratic
-        // predictor give order h^3.
-        const auto embedded_order = method == IntegrationMethod::GEAR3 ? 2u : 1u;
+        // Every estimate limits the step
+        Real new_dt = tran.max_step;
+        const auto within_tolerance = [&](Real estimate, std::uint32_t order) {
+            const auto [dt, ok] = adjust_timestep(current_dt, estimate, order);
+            new_dt = std::min(new_dt, dt);
+            return ok;
+        };
         Real lte = 0.0;
+        bool accept = true;
         if (embedded) {
+            // A comparison with BE measures a difference of order h^2, even
+            // when the accepted solution is second order. BDF3 vs BDF2 gives
+            // order h^3.
             lte = estimate_lte(reference, solution_high);
             if (double_be) lte *= 2.0;  // leading error of the full step
+            accept = within_tolerance(lte, method == IntegrationMethod::GEAR3 ? 2u : 1u);
         }
-        if (predict) lte = std::max(lte, estimate_lte(predicted, solution_high));
-        auto [new_dt, accept] =
-            adjust_timestep(current_dt, lte, embedded ? embedded_order : predictor_degree);
-
-        // The charges limit the step beside the node voltages. A jump of a
-        // current gives a charge error that shrinks no faster than the step
-        // and with it the tolerance, so at the minimum step they do not
-        // refuse the solution: what is left of the jump is min_step long.
+        bool smooth = true;
+        if (predict) {
+            const Real estimate = error_factor(method, predictor_degree, current_dt) *
+                                  estimate_lte(predicted, solution_high);
+            smooth = within_tolerance(estimate, predictor_degree);
+            lte = std::max(lte, estimate);
+        }
         DenseVector charges = device_charges(solution_high);
         const Real charge_lte = charge_error(charges, current_dt, method);
-        const auto [charge_dt, charge_accept] =
-            adjust_timestep(current_dt, charge_lte, charge_order(method));
-        new_dt = std::min(new_dt, charge_dt);
-        accept = accept && (charge_accept || current_dt <= tran.min_step);
+        smooth = within_tolerance(charge_lte, error_order(method, charge_history_.size())) && smooth;
+
+        // The distance from the points before does not shrink with the step
+        // when a node voltage jumps, and that of a charge no faster than its
+        // tolerance when its current jumps. At the minimum step they do not
+        // refuse the solution: what is left of the jump is min_step long.
+        accept = accept && (smooth || current_dt <= tran.min_step);
 
         if (accept) {
             // Accept high-order solution
@@ -425,6 +435,12 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             // Update history count for next timestep
             update_history_count();
             if (tran.adaptive_order) current_order_ = next_order(solution, current_dt);
+            // Variable-step BDF2 is zero-stable up to a ratio of steps of
+            // 1 + sqrt(2), BDF3 only up to about 1.6: above that ratio its
+            // free solutions grow from step to step
+            if ((tran.adaptive_order ? method_of_order(current_order_) : tran.method) == IntegrationMethod::GEAR3) {
+                new_dt = std::min(new_dt, 1.5 * current_dt);
+            }
             charge_history_.push_back(std::move(charges));
             if (charge_history_.size() > 3) charge_history_.erase(charge_history_.begin());
 
@@ -456,11 +472,6 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             }
         }
     }
-
-    // Too many rejects
-    spdlog::error("Too many timestep rejects: {}", reject_count);
-    restore_device_states();
-    return {ConvergenceStatus::MAX_ITERATIONS, current_dt, current_dt, false};
 }
 
 ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
@@ -758,32 +769,39 @@ DenseVector TransientSolver::device_charges(const DenseVector& solution) const {
     return charges;
 }
 
-std::uint32_t TransientSolver::charge_order(IntegrationMethod method) const {
-    return method == IntegrationMethod::BACKWARD_EULER || charge_history_.size() < 3 ? 1 : 2;
+// The accepted points of BE lie on a smooth curve of their own, which a
+// parabola through three of them follows to h^3: its distance from the next
+// point does not contain BE's error of h^2 / 2 x''. That of a line does.
+std::uint32_t TransientSolver::error_order(IntegrationMethod method, std::size_t points) {
+    return method == IntegrationMethod::BACKWARD_EULER || points < 3 ? 1 : 2;
 }
 
-// SPICE's rule for a charge. The divided difference of the last points gives
-// the derivative of the order of the formula, and with it the local error:
-// h^2 Q''/2 of BE, 2/9 h^3 Q''' of BDF2 and h^3 Q'''/12 of the trapezoidal
-// rule. BDF3 is judged by the error of BDF2, as its node voltages are, and
-// the methods with a smaller constant by the next larger one. While there
-// are only two points, every method is judged by BE's error. The tolerance
-// is LTE_RELTOL of the charge, or of CHGTOL when the charge is smaller, or
-// what the tolerance of its current allows in the step.
+// The divided difference of the last points gives the derivative of the order
+// of the formula, as in SPICE, and with it the local error of a step h after a
+// step h1: h^2 x''/2 of BE, h^2 (h + h1)^2 / (6 (2 h + h1)) x''' of BDF2
+// (2/9 h^3 for equal steps) and h^3 x'''/12 of the trapezoidal rule. BDF3 is
+// judged by the error of BDF2, and the methods with a smaller constant by the
+// next larger one. While there are only two points, every method is judged by
+// BE's error. The distance of the new point from the line (parabola) through
+// the points before it is x''/2 (x'''/6) times the product of the times from
+// the new point back to each of them, dt, two and three.
+Real TransientSolver::error_factor(IntegrationMethod method, std::uint32_t order, Real dt) const {
+    const Real two = dt + timestep_history_.back();
+    if (order == 1) return dt / two;
+    const Real three = two + timestep_history_[timestep_history_.size() - 2];
+    const bool trapezoidal = method == IntegrationMethod::TRAPEZOIDAL || method == IntegrationMethod::TR_BDF2;
+    return trapezoidal ? 0.5 * dt * dt / (two * three) : dt * two / ((dt + two) * three);
+}
+
+// SPICE's rule for a charge. The tolerance is LTE_RELTOL of the charge, or of
+// CHGTOL when the charge is smaller, or what the tolerance of its current
+// allows in the step.
 Real TransientSolver::charge_error(const DenseVector& charges, Real dt, IntegrationMethod method) const {
     if (charge_history_.size() < 2 || charge_history_.back().size() != charges.size()) {
         return 0.0;  // too few points since the start or the last breakpoint
     }
-    const std::uint32_t order = charge_order(method);
-    // The distance of the new point from the line (parabola) through the
-    // points before it is Q''/2 (Q'''/6) times these products of intervals
-    const Real two = dt + timestep_history_.back();
-    Real factor = dt / two;
-    if (order == 2) {
-        const Real three = two + timestep_history_[timestep_history_.size() - 2];
-        const bool trapezoidal = method == IntegrationMethod::TRAPEZOIDAL || method == IntegrationMethod::TR_BDF2;
-        factor = (trapezoidal ? 6.0 / 12.0 : 6.0 * 2.0 / 9.0) * dt * dt / (two * three);
-    }
+    const std::uint32_t order = error_order(method, charge_history_.size());
+    const Real factor = error_factor(method, order, dt);
 
     const auto& tran = config_.transient;
     const DenseVector predicted = extrapolate(charge_history_, dt, order);
@@ -816,30 +834,9 @@ std::pair<Real, bool> TransientSolver::adjust_timestep(Real current_dt,
     Real exponent = 1.0 / (order + 1.0);
     Real multiplier = safety * std::pow(target_lte / std::max(lte_estimate, 1e-10), exponent);
 
-    // Clamp multiplier with conditional maximum increase
-    // Conservative timestep growth for accuracy
-    // ngspice uses very conservative timestep growth (~1.2×)
-    // 1.2 achieves best accuracy (1.99% error vs theory) despite more rejects
-    //
-    // Final: Initial timestep control improvement
-    // During initial period (first 10 steps), use even more conservative growth
-    // to prevent large errors when LTE estimate is artificially small
-    Real max_increase;
-    if (history_count_ < 10) {
-        // Initial period: very conservative growth (1.1x max)
-        max_increase = 1.1;
-        spdlog::trace("Initial timestep control active (history_count={}): max_increase={:.2f}",
-                     history_count_, max_increase);
-    } else if (lte_estimate < 0.1 * target_lte) {
-        // Normal operation with good accuracy: allow 1.2x
-        max_increase = 1.2;
-    } else {
-        // Normal operation: conservative 1.1x
-        max_increase = 1.1;
-    }
-
-    Real min_decrease = 0.5;
-    multiplier = std::max(min_decrease, std::min(max_increase, multiplier));
+    // At most twice as long, as in SPICE, and at least half as long: the
+    // estimate comes from intervals of about the present length
+    multiplier = std::clamp(multiplier, 0.5, 2.0);
 
     Real new_dt = current_dt * multiplier;
 
@@ -878,9 +875,9 @@ IntegrationMethod TransientSolver::method_of_order(std::uint32_t order) const {
 }
 
 // Order 2 follows as soon as two steps of BE have supplied its history, and
-// stays: its estimate is the error of BE, so BE could not take a longer step.
-// MAXORD = 3 adds BDF3, whose estimate is the error of BDF2. The order whose
-// estimate allows the longer step wins (Hairer, Norsett and Wanner, Solving
+// stays: BE could take a longer step only where a loose tolerance lets both
+// take long ones. MAXORD = 3 adds BDF3, judged by the error of BDF2. The order
+// whose estimate allows the longer step wins (Hairer, Norsett and Wanner, Solving
 // Ordinary Differential Equations I, section III.7).
 std::uint32_t TransientSolver::next_order(const DenseVector& accepted, Real dt) const {
     const auto highest = std::max(1u, std::min(history_count_, config_.transient.max_order));
@@ -888,14 +885,11 @@ std::uint32_t TransientSolver::next_order(const DenseVector& accepted, Real dt) 
         return std::min(highest, 2u);
     }
 
-    // The distance of the new point from the line and from the parabola
-    // through the points before it holds the second and the third derivative.
-    // The factors turn it into the error of one step of BE and of BDF2.
-    const Real two = dt + timestep_history_.back();
-    const Real three = two + timestep_history_[timestep_history_.size() - 2];
-    const Real error_be = estimate_lte(extrapolate(solution_history_, dt, 1), accepted) * dt / two;
-    const Real error_bdf2 = estimate_lte(extrapolate(solution_history_, dt, 2), accepted) /
-                            (three * (1.0 / dt + 1.0 / two));
+    const auto error_of = [&](IntegrationMethod method, std::uint32_t order) {
+        return error_factor(method, order, dt) * estimate_lte(extrapolate(solution_history_, dt, order), accepted);
+    };
+    const Real error_be = error_of(IntegrationMethod::BACKWARD_EULER, 1);
+    const Real error_bdf2 = error_of(IntegrationMethod::GEAR2, 2);
     const auto longest_step = [&](Real error, Real power) {
         return std::pow(lte_target() / std::max(error, 1e-10), 1.0 / power);
     };
@@ -1356,7 +1350,7 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
                                                 Real& t, Real t_stop, Real& dt, std::uint32_t& step_count) {
     while (step_toward(t, t_stop, dt) > 0.0) {
         // Check ITL5 limit (max timesteps)
-        if (step_count >= config_.transient.max_timesteps) {
+        if (config_.transient.max_timesteps > 0 && step_count >= config_.transient.max_timesteps) {
             spdlog::error("Transient analysis exceeded ITL5 limit (max_timesteps={})",
                          config_.transient.max_timesteps);
             result.status = ConvergenceStatus::MAX_ITERATIONS;
@@ -1467,7 +1461,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         if (failure) *failure = std::move(message);
     };
     const auto step_number = static_cast<std::uint64_t>(step_count) + 1;
-    if (step_count >= config_.transient.max_timesteps) {
+    if (config_.transient.max_timesteps > 0 && step_count >= config_.transient.max_timesteps) {
         fail(ConvergenceStatus::MAX_ITERATIONS,
              fmt::format("transient step {} at t={} s: ITL5 limit of {} steps reached",
                          step_number, t, config_.transient.max_timesteps));

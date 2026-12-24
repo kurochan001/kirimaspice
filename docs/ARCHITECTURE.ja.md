@@ -385,7 +385,7 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
 - **固定刻み。プログラムの既定です。** 刻みは TSTEP と TMAX の短いほうです（`main.cpp`。TMAX が
   ないか 0 ならパーサーが TSTEP にします）。`run_timestepping_loop` は電源の折れ点（`Waveform::breakpoints`。
   `PULSE` の角、`PWL` の点、`SIN` と `EXP` の遅れ）ごとに区間を区切るので、そこに必ず点があります。
-  その後、刻みは格子に戻り、`restart_integration` が次数、刻みの履歴、予測用の履歴をリセットします。
+  その後、刻みは格子に戻り、`restart_integration` が次数と刻みの履歴をリセットし、予測用の履歴を折れ点の値だけにします。
   開始時は BE（BDF2 では最初の 2 歩）を使います。TR-BDF2 は入力変化直後の 1 歩に SDIRK2 を使います。
   BDF3 と NDF2 は最初の BE に続く 2 歩を
   BDF2 のステップで進みます。失敗したステップは、後退オイラー法でやり直し、それでも駄目なら刻みを半分にして、
@@ -400,8 +400,9 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
     Q -->|いいえ| H["刻みを半分にする"] --> S
     Q -->|はい| E["過渡解析は失敗"]
   ```
-- **可変刻み。`ADAPTIVE_STEP=1` のときです。** `solve_timestep_adaptive` は 2 つの解、または予測値と
-  修正値から、ノード電圧と、素子が報告する電荷（`append_charges`、`charge_error`）の局所誤差を見積もります。次数を自動選択するのは
+- **可変刻み。`ADAPTIVE_STEP=1` のときです。** `solve_timestep_adaptive` は、それまでの点を通る曲線と
+  新しい点の距離から、使っている公式の局所誤差を見積もります（`error_factor`）。対象はノード電圧と、素子が報告する電荷です
+  （`append_charges`、`charge_error`）。`ERROR_EST=physical` では、電圧だけはもう 1 つの解と比べます。次数を自動選択するのは
   `METHOD` を省略したときと `METHOD=auto` のときだけです。過渡解析のセッションは固定刻み専用です。
 - **ステップの受け入れ。** `accept_timestep_solution` は、要素 0 をグラウンドにしたノードの電圧を、
   すべてのデバイスの `accept_solution` に渡します。相互インダクタンスは、そのインダクタの後、最後に

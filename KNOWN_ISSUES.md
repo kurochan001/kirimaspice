@@ -261,8 +261,9 @@ says otherwise.
 
 - **Adaptive steps without a `METHOD` damp an oscillation,** as BDF2 does. An
   LC circuit (1 mH, 1 µF, a step of 10 V, `.TRAN 1u 2m 0 2m UIC`) is up to
-  0.74 V off after ten periods with `ADAPTIVE_STEP=1` (3155 points) and
-  0.19 V with `METHOD=TRAP` (4212 points). Name `METHOD=TRAP` for oscillators
+  3.4 V off after ten periods with `ADAPTIVE_STEP=1` (557 points) and
+  1.7 V with `METHOD=TRAP` (432 points). Name `METHOD=TRAP` for oscillators
+  and lower `LTE_RELTOL`: with 1e-5 the error is 0.07 V in 1978 points
   (measured 2026-12-24).
 - **A transient takes longer than in ngspice-47.** A ladder of 200
   sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001

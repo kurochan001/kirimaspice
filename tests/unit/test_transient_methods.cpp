@@ -14,6 +14,7 @@
 #include "kirimaspice/solvers/klu_solver.hpp"
 #include "kirimaspice/solvers/transient_session.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
+#include "linear_transient.hpp"
 
 using namespace kirimaspice;
 using namespace kirimaspice::solvers;
@@ -435,5 +436,83 @@ TEST(TransientMethods, JumpOfACurrentDoesNotStopAnAdaptiveRun) {
             const Real driven = 10.0 * -std::expm1(-after / 10e-6);
             EXPECT_NEAR(l.timepoints.back().node_voltages.at(vl), driven, 2e-3 * driven);
         }
+    }
+}
+
+// ERROR_EST=pc estimates the error that the formula in use makes in a step,
+// and the steps aim at an estimate of 0.9^(order + 1): 0.81 for BE and 0.73
+// for order 2. On a lossless LC circuit that is the usual error of a step,
+// measured from the exact solution through the point before it. For BDF2 the
+// error of the point before that one adds its share, a third of it from step
+// to step: 0.73 / (1 - 1/3) = 1.1.
+TEST(TransientMethods, EstimateIsTheErrorOfTheFormula) {
+    const struct { IntegrationMethod method; Real usual; } cases[] = {
+        {IntegrationMethod::BACKWARD_EULER, 0.81}, {IntegrationMethod::TRAPEZOIDAL, 0.73}, {IntegrationMethod::GEAR2, 1.1}};
+    for (const auto& c : cases) {
+        SCOPED_TRACE(static_cast<int>(c.method));
+        circuit::CircuitGraph circuit;
+        const auto system = test::add_series_rlc(circuit, 0.0, 1e-3, 1e-6, 10.0);
+        SimulationConfig config;
+        config.transient.use_initial_conditions = true;
+        config.transient.use_adaptive_timestep = true;
+        config.transient.adaptive_order = false;
+        config.transient.method = c.method;
+        config.transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
+        config.transient.lte_reltol = 1e-12;
+        config.transient.lte_abstol = 1e-4;
+        config.transient.chgtol = 1e9;  // leaves the decision to the node voltages
+        config.transient.max_step = 1e-3;
+        const auto result = TransientSolver(circuit, config).solve(0.0, 1e-3, 1e-7);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        const auto path = test::trajectory(circuit, system, result);
+        std::vector<Real> errors;
+        for (std::size_t n = 1; n < path.t.size(); ++n) {
+            const auto exact = test::exact_flow(system, path.x[n - 1], path.t[n] - path.t[n - 1]);
+            errors.push_back(std::abs(path.x[n].back() - exact.back()) / config.transient.lte_abstol);
+        }
+        ASSERT_GT(errors.size(), 100u);
+        std::nth_element(errors.begin(), errors.begin() + errors.size() / 2, errors.end());
+        EXPECT_NEAR(errors[errors.size() / 2], c.usual, 0.1);
+    }
+}
+
+// The free solutions of the variable-step formulas die out up to a ratio of
+// steps of 1 + sqrt(2) for BDF2 and of about 1.6 for BDF3. A constant current
+// into a capacitor lets every step grow to the bound: 2, and 1.5 before a
+// step of BDF3.
+TEST(TransientMethods, StepsGrowWithinTheZeroStabilityOfTheFormula) {
+    for (auto method : {IntegrationMethod::BACKWARD_EULER, IntegrationMethod::TRAPEZOIDAL,
+                        IntegrationMethod::GEAR2, IntegrationMethod::GEAR3}) {
+        SCOPED_TRACE(static_cast<int>(method));
+        circuit::CircuitGraph circuit;
+        circuit.add_current_source("I1", "0", "out", 0.25);
+        circuit.add_capacitor("C1", "out", "0", 0.125);
+        SimulationConfig config;
+        config.transient.use_initial_conditions = true;
+        config.transient.use_adaptive_timestep = true;
+        config.transient.adaptive_order = false;
+        config.transient.method = method;
+        config.transient.max_step = 10.0;
+        const auto result = TransientSolver(circuit, config).solve(0.0, 2.0, 1e-3);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        const auto& p = result.timepoints;
+        ASSERT_GT(p.size(), 10u);
+        const Real bound = method == IntegrationMethod::GEAR3 ? 1.5 : 2.0;
+        for (std::size_t n = 2; n + 1 < p.size(); ++n) {  // the last step ends at the stop time
+            EXPECT_NEAR((p[n].time - p[n - 1].time) / (p[n - 1].time - p[n - 2].time), bound, 1e-6) << n;
+        }
+    }
+}
+
+// ITL5 bounds the accepted steps, and 0 is no bound
+TEST(TransientMethods, Itl5OfZeroIsNoLimit) {
+    for (const std::string itl5 : {"50", "0"}) {
+        parser::NetlistParser parser;
+        auto netlist = parser.parse_string("t\nV1 in 0 1\nR1 in out 1k\nC1 out 0 1n\n.options itl5=" + itl5 +
+                                           "\n.end\n");
+        ASSERT_TRUE(netlist.circuit);
+        const auto result = TransientSolver(*netlist.circuit, netlist.config).solve(0.0, 1e-6, 1e-8);
+        EXPECT_EQ(result.status == ConvergenceStatus::SUCCESS, itl5 == "0") << itl5;
+        EXPECT_EQ(result.timepoints.size(), itl5 == "0" ? 101u : 51u);
     }
 }

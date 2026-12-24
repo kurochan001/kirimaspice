@@ -156,6 +156,22 @@
   figure and a test: an RLC step, a parameter step, the harmonics of a square
   wave, the noise of a filter, reflections on a line, an amplifier and a CMOS
   inverter.
+- Adaptive steps estimate the error of the integration formula in use, for the
+  node voltages as for the charges. `ERROR_EST=pc` does so and is the default.
+  The old default, `physical`, took the error of backward Euler whatever the
+  method, from a second solution of every step. A step may be twice as long as
+  the one before, as in SPICE, instead of 1.1 or 1.2 times. An inverter of
+  bipolar transistors takes 156 points instead of 410, a buck converter 19 600
+  instead of 63 900, and each point half the work. The errors stay within the
+  tolerances but use more of them: by 1 to 2 times in the transistor circuits
+  tried, and more in an oscillation without losses, where a lower
+  `LTE_RELTOL` gives the old accuracy with a third of the old points.
+  `ERROR_EST=physical` is still there.
+  [Comparison](docs/SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)
+- Adaptive steps pass a jump of a node voltage, such as that of a behavioural
+  source with a condition, at the minimum step.
+- `ITL5=0` sets no limit to the number of time points. It stopped every
+  transient at once.
 - Adaptive steps with `METHOD=BE` and `ERROR_EST=pc` keep the tolerance. The
   estimate did not contain the error of backward Euler, so steps passed with
   up to 226 times the error scale of `LTE_RELTOL` and `LTE_ABSTOL` in the
@@ -165,17 +181,16 @@
 - Adaptive steps without a `METHOD` go from backward Euler to BDF2 and stay
   there, and `MAXORD` is 2 by default, as in ngspice (it was 3). The order
   used to fall back to backward Euler and rarely rose again: a ring
-  oscillator of five level 1 inverters was up to 1.6 V off its waveform, and
-  is now within 0.05 V with about as many points. BDF3 fed weakly damped
+  oscillator of five level 1 inverters was up to 1.6 V off its waveform. BDF3 fed weakly damped
   resonances and needs `MAXORD=3` now.
 - `CHGTOL` means the same for every device on adaptive steps, as in SPICE: the
   charge below which `LTE_RELTOL` no longer shrinks the tolerance of a charge.
   Bipolar transistors measured their charges against `CHGTOL` alone, and the
-  other devices hardly used it. An inverter with a bipolar transistor takes 410
-  points instead of 1293 at the same error, and no longer stops with
+  other devices hardly used it. An inverter with a bipolar transistor took 1293
+  points instead of 410 for the same error, and stopped with
   `CHGTOL=1e-16`. The fluxes of inductors are controlled too. A rectifier takes
-  767 points instead of 334, and its error falls from 17 to 1.1 mV. A weakly
-  damped resonance whose current matters takes more points: 5193 instead of
+  459 points instead of 334, and its error falls from 17 to 0.7 mV. A weakly
+  damped resonance whose current matters takes more points: 3699 instead of
   426 for 500 periods.
 - The transient integrates the charge of a diode, as it did for the other
   junctions, and not its capacitance times the change of the voltage. The error
