@@ -164,6 +164,15 @@
   oscillator of five level 1 inverters was up to 1.6 V off its waveform, and
   is now within 0.05 V with about as many points. BDF3 fed weakly damped
   resonances and needs `MAXORD=3` now.
+- `CHGTOL` means the same for every device on adaptive steps, as in SPICE: the
+  charge below which `LTE_RELTOL` no longer shrinks the tolerance of a charge.
+  Bipolar transistors measured their charges against `CHGTOL` alone, and the
+  other devices hardly used it. An inverter with a bipolar transistor takes 410
+  points instead of 1293 at the same error, and no longer stops with
+  `CHGTOL=1e-16`. The fluxes of inductors are controlled too. A rectifier takes
+  767 points instead of 334, and its error falls from 17 to 1.1 mV. A weakly
+  damped resonance whose current matters takes more points: 5193 instead of
+  426 for 500 periods.
 
 ## v0.0.1 — 2026-12-20
 

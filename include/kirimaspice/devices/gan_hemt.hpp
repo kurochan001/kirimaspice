@@ -135,7 +135,6 @@ public:
     /// stamps all take it from here.
     [[nodiscard]] DrainCurrent drain_current(Real vgs_eff, Real vds_eff) const;
 
-    [[nodiscard]] Real get_physical_lte(Real /*chgtol*/, const DenseVector& /*node_voltages*/) const override { return 0.0; }
     // The voltages of the capacitances at the accepted time point (node k at
     // element k, ground at element 0)
     void accept_solution(const DenseVector& solution) override {

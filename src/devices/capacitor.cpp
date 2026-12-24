@@ -3,6 +3,7 @@
 
 // src/devices/capacitor.cpp
 #include "kirimaspice/devices/capacitor.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include <spdlog/spdlog.h>
 #include <stdexcept>
 
@@ -173,17 +174,9 @@ void Capacitor::accept_solution(const DenseVector& node_voltages) {
                   voltage_prev_, voltage_prev2_, voltage_prev3_, current_prev_);
 }
 
-Real Capacitor::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    const Real v_np = (nodes_[0] == NODE_GND) ? 0.0 : node_voltages[nodes_[0]];
-    const Real v_nn = (nodes_[1] == NODE_GND) ? 0.0 : node_voltages[nodes_[1]];
-    // Q(t + h) predicted from the last accepted charge and current, compared
-    // with the charge at the candidate voltage before accepting that point.
-    const Real predicted = charge_ + timestep_ * current_prev_;
-    const Real corrected = capacitance_ * (v_np - v_nn);
-    const Real lte = device_utils::normalized_charge_error(predicted, corrected, chgtol);
-    spdlog::trace("{} physical_lte: V_new={:.6e}, Q_start={:.6e}, Q_pred={:.6e}, Q_corr={:.6e}, LTE={:.6e}",
-                  name_, v_np - v_nn, charge_, predicted, corrected, lte);
-    return lte;
+void Capacitor::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
+    charges.push_back(capacitance_ * (core::accepted_node_voltage(node_voltages, nodes_[0]) -
+                                      core::accepted_node_voltage(node_voltages, nodes_[1])));
 }
 
 void Capacitor::stamp_ac(ComplexMNASystem& sys,

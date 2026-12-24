@@ -104,18 +104,12 @@ public:
     Real get_flux() const override { return flux_; }
 
     // Physical quantity-based error estimation
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     /// Normalized local truncation error of a flux: the difference between
     /// the flux predicted from the previous point and the flux of the new
     /// solution, relative to the larger of the two plus chgtol (per second).
     /// Inductor and MutualInductance both use it.
-    static Real flux_lte(Real phi_pred, Real phi_corr, Real chgtol) {
-        const Real phi_error = std::abs(phi_corr - phi_pred);
-        const Real phi_scale = std::max(std::abs(phi_corr), std::abs(phi_pred)) + chgtol / 1.0;
-        return phi_error / phi_scale;
-    }
-
     // Accessors
     Real inductance() const { return inductance_; }
 
@@ -199,7 +193,7 @@ private:
 
     /// The companion of the step last stamped, the current g v + i_eq from
     /// np to nn (device_utils::inductor_companion): stamp_transient stamps
-    /// it, and accept_solution and get_physical_lte take the new point's
+    /// it, and accept_solution and append_charges take the new point's
     /// current from it
     device_utils::InductorCompanion companion() const;
 };

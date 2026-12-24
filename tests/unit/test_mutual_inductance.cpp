@@ -17,6 +17,7 @@
 #include <sstream>
 #include <cmath>
 #include <algorithm>
+#include <vector>
 #include "source_path.hpp"
 
 using namespace kirimaspice;
@@ -823,10 +824,16 @@ K1 L1 L2 0.9
 
     step(1.0, 2.0, true);
     const DenseVector v2 = step(1.5, 2.0, false);
-    const Real chgtol = 1e-14;
-    EXPECT_NEAR(k1->get_physical_lte(chgtol, v2), 0.5 / (2.5 + chgtol / dt), 1e-9);
-    // A coupled inductor leaves its error to the mutual inductance
-    EXPECT_EQ(l1->get_physical_lte(chgtol, v2), 0.0);
+    // Backward Euler adds dt times the new voltage to each flux
+    std::vector<Real> fluxes;
+    k1->append_charges(v2, fluxes);
+    ASSERT_EQ(fluxes.size(), 2u);
+    EXPECT_NEAR(fluxes[0], 2.5 * dt, 1e-9 * dt);
+    EXPECT_NEAR(fluxes[1], 4.0 * dt, 1e-9 * dt);
+    // A coupled inductor leaves its flux to the mutual inductance
+    fluxes.clear();
+    l1->append_charges(v2, fluxes);
+    EXPECT_TRUE(fluxes.empty());
 }
 
 // In AC the coupled pair has the admittance L^-1 / (j omega), L = [[L1, M],

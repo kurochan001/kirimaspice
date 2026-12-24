@@ -67,56 +67,48 @@ TEST(TransientAdaptive, PhysicalLteUnlocksStepGrowth) {
     EXPECT_TRUE(observed_growth);
 }
 
-// For v = 2t across C = 1/8, q = t/4. All values are exactly representable.
-TEST(TransientAdaptive, ChargePredictionUsesTheLastAcceptedPoint) {
-    devices::Capacitor capacitor(1, "C1", 1, 0, 0.125);
-    MNASystem mna;
-    mna.resize(1, 0);
-    capacitor.accept_solution({0.0, 0.0});
-    auto stamp = [&](Real dt) {
-        mna.zero();
-        capacitor.stamp_transient(mna, {}, dt, IntegrationMethod::BACKWARD_EULER);
-    };
-
-    stamp(0.25);
-    capacitor.accept_solution({0.0, 0.5});
-    capacitor.save_state();
-    stamp(0.5);
-    EXPECT_DOUBLE_EQ(capacitor.get_physical_lte(0.0, {0.0, 1.5}), 0.0);
-    // Stepping off the ramp gives Q = 1/4 instead of 3/16.
-    EXPECT_DOUBLE_EQ(capacitor.get_physical_lte(0.0, {0.0, 2.0}), 0.25);
-    capacitor.accept_solution({0.0, 2.0});
-
-    capacitor.restore_state();
-    EXPECT_DOUBLE_EQ(capacitor.get_charge(), 0.0625);
-    stamp(0.125);
-    EXPECT_DOUBLE_EQ(capacitor.get_physical_lte(0.0, {0.0, 0.75}), 0.0);
+// A constant current gives a capacitor a charge I t, and a constant voltage
+// gives an inductor a flux V t. The line through the last two accepted
+// points meets both exactly, also when the step length changes, so nothing
+// but the bound of the growth sets the steps, whatever the tolerance.
+static void expect_free_growth(const CircuitGraph& circuit, const char* node, Real slope, Real offset) {
+    SimulationConfig config;
+    config.transient.use_initial_conditions = true;
+    config.transient.use_adaptive_timestep = true;
+    config.transient.adaptive_order = false;
+    config.transient.method = IntegrationMethod::GEAR2;
+    config.transient.initial_step = 1e-3;
+    config.transient.max_step = 10.0;
+    config.transient.lte_abstol = 1e6;  // leaves the decision to the charges
+    config.transient.lte_reltol = 1e-9;
+    config.transient.chgtol = 1e-30;
+    TransientSolver solver(circuit, config);
+    const auto result = solver.solve(0.0, 2.0, 1e-3);
+    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(result.stats.timestep_rejects, 0u);
+    const auto& p = result.timepoints;
+    ASSERT_GT(p.size(), 25u);
+    const auto id = circuit.get_node_id(node) - 1;
+    for (std::size_t n = 1; n < p.size(); ++n) {
+        EXPECT_NEAR(p[n].node_voltages[id], offset + slope * p[n].time, 1e-9);
+        if (n < 2 || n + 1 >= p.size()) continue;  // the last step ends at the stop time
+        const Real growth = (p[n].time - p[n - 1].time) / (p[n - 1].time - p[n - 2].time);
+        EXPECT_NEAR(growth, n <= 11 ? 1.1 : 1.2, 1e-6) << n;
+    }
 }
 
-// At constant voltage the flux changes by exactly h*V even when h changes.
+TEST(TransientAdaptive, ChargePredictionUsesTheLastAcceptedPoint) {
+    CircuitGraph circuit;
+    circuit.add_current_source("I1", "0", "out", 0.25);
+    circuit.add_capacitor("C1", "out", "0", 0.125);
+    expect_free_growth(circuit, "out", 2.0, 0.0);
+}
+
 TEST(TransientAdaptive, FluxPredictionUsesTheLastAcceptedPoint) {
-    devices::Inductor inductor(1, "L1", 1, 0, 0.25);
-    MNASystem mna;
-    mna.resize(1, 0);
-    inductor.accept_solution({0.0, 0.5});
-    auto stamp = [&](Real dt) {
-        mna.zero();
-        inductor.stamp_transient(mna, {}, dt, IntegrationMethod::BACKWARD_EULER);
-    };
-
-    stamp(0.25);
-    inductor.accept_solution({0.0, 0.5});
-    inductor.save_state();
-    stamp(0.5);
-    EXPECT_DOUBLE_EQ(inductor.get_physical_lte(0.0, {0.0, 0.5}), 0.0);
-    // Doubling the candidate voltage gives flux 5/8 instead of 3/8.
-    EXPECT_DOUBLE_EQ(inductor.get_physical_lte(0.0, {0.0, 1.0}), 0.4);
-    inductor.accept_solution({0.0, 1.0});
-
-    inductor.restore_state();
-    EXPECT_DOUBLE_EQ(inductor.get_flux(), 0.125);
-    stamp(0.125);
-    EXPECT_DOUBLE_EQ(inductor.get_physical_lte(0.0, {0.0, 0.5}), 0.0);
+    CircuitGraph circuit;
+    circuit.add_voltage_source("V1", "out", "0", 0.5);
+    circuit.add_inductor("L1", "out", "0", 0.25);
+    expect_free_growth(circuit, "out", 0.0, 0.5);
 }
 
 // The DC solution is an equilibrium of the RC differential equation.
@@ -382,4 +374,42 @@ TEST(TransientAdaptive, MaxordThreeReturnsToBdf2) {
     const auto run = drive_resonance(1e6, 30.0, 3);
     EXPECT_LT(run.worst_error, 2e-3);
     EXPECT_LT(run.points, 2000u);  // 1187, most of them while the oscillation dies out
+}
+
+// The flux of the inductor of an LC circuit is held to SPICE's tolerance of
+// a charge: LTE_RELTOL of the flux, or what LTE_RELTOL of the voltage allows
+// in the step. The error of a step is the distance of its new current from
+// the exact solution that starts at the point before.
+TEST(TransientAdaptive, InductorFluxIsWithinItsTolerance) {
+    const Real l = 1e-3, c = 1e-6;
+    for (const Real reltol : {1e-2, 1e-3, 1e-4}) {
+        SCOPED_TRACE(reltol);
+        CircuitGraph circuit;
+        const auto system = test::add_series_rlc(circuit, 0.0, l, c, 10.0);
+        auto config = automatic_order(2, 1e-3);
+        config.transient.lte_reltol = reltol;
+        config.transient.lte_abstol = 1e6;  // leaves the decision to the charges
+        TransientSolver solver(circuit, config);
+        const auto result = solver.solve(0.0, 1e-3, 1e-6);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        const auto path = test::trajectory(circuit, system, result);
+        Real worst = 0.0, longest = 0.0;
+        // The first three steps have too few points for an estimate
+        for (std::size_t n = 4; n < path.t.size(); ++n) {
+            const Real h = path.t[n] - path.t[n - 1];
+            const auto exact = test::exact_flow(system, path.x[n - 1], h);
+            const Real flux = l * path.x[n][0], last = l * path.x[n - 1][0], before = l * path.x[n - 2][0];
+            const Real voltage = std::max(std::abs(flux - last) / h,
+                                          std::abs(last - before) / (path.t[n - 1] - path.t[n - 2]));
+            const Real tolerance = reltol * std::max({std::abs(flux), std::abs(last), h * voltage});
+            worst = std::max(worst, std::abs(flux - l * exact[0]) / tolerance);
+            longest = std::max(longest, h);
+        }
+        EXPECT_LE(worst, config.transient.trtol);
+        // The tolerance sets the steps: BDF2's error 2/9 h^3 I''' of the
+        // oscillation is LTE_RELTOL of the current's amplitude at this h
+        const Real step = std::cbrt(4.5 * reltol) * std::sqrt(l * c);
+        EXPECT_GT(longest, 0.7 * step);
+        EXPECT_LT(longest, 5.0 * step);
+    }
 }

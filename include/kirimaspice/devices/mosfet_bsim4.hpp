@@ -165,7 +165,7 @@ public:
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
 
     // Physical LTE estimation
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Noise analysis
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,

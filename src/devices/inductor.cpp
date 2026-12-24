@@ -3,6 +3,7 @@
 
 // src/devices/inductor.cpp
 #include "kirimaspice/devices/inductor.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include <spdlog/spdlog.h>
 #include <iostream>
 #include <stdexcept>
@@ -213,35 +214,16 @@ void Inductor::accept_solution(const DenseVector& node_voltages) {
                   name_, voltage_new, current_old, current_prev_, current_prev2_, current_prev3_);
 }
 
-Real Inductor::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
+void Inductor::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
     // A coupled inductor's flux is L*I + M*I_other, not L*I; MutualInductance
-    // estimates the error of both coupled fluxes.
-    if (is_coupled_) {
-        return 0.0;
-    }
+    // reports both coupled fluxes.
+    if (is_coupled_ || last_timestep_ <= 0.0) return;
 
-    // The flux L I, of which the voltage is the derivative, predicted from
-    // the last accepted point by one step of that derivative and compared
-    // with the flux of the new solution. node_voltages holds that solution,
-    // which accept_solution has not taken yet, so the new current is that of
-    // the stamped companion.
-    const NodeId np = nodes_[0];
-    const NodeId nn = nodes_[1];
-    const Real v_np = (np == NODE_GND) ? 0.0 : node_voltages[np];
-    const Real v_nn = (nn == NODE_GND) ? 0.0 : node_voltages[nn];
-    const Real voltage_new = v_np - v_nn;
-
-    Real current_new = 0.0;
-    if (last_timestep_ > 0.0) {
-        const device_utils::InductorCompanion ic = companion();
-        current_new = ic.g * voltage_new + ic.i_eq;
-    }
-
-    const Real phi_pred = flux_ + last_timestep_ * voltage_prev_;
-    const Real phi_corr = inductance_ * current_new;
-
-    // Normalized error of the flux (flux_lte, shared with MutualInductance)
-    return flux_lte(phi_pred, phi_corr, chgtol);
+    // node_voltages holds a solution that accept_solution has not taken yet,
+    // so its current is that of the stamped companion.
+    const device_utils::InductorCompanion ic = companion();
+    charges.push_back(inductance_ * (ic.g * (core::accepted_node_voltage(node_voltages, nodes_[0]) -
+                                             core::accepted_node_voltage(node_voltages, nodes_[1])) + ic.i_eq));
 }
 
 void Inductor::stamp_ac(ComplexMNASystem& sys,

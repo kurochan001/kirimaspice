@@ -11,7 +11,8 @@
 Three kinds of figure:
 
   from formulas    solver-newton, solver-newton-convergence, solver-junction-limit,
-                   solver-stability-regions, solver-damping, solver-lc
+                   solver-stability-regions, solver-damping, solver-lc,
+                   solver-charge-tolerance
   from runs        solver-order and solver-ringing run the program
                    (--kirimaspice, build/kirimaspice by default);
                    solver-adaptive-steps runs the library through
@@ -416,6 +417,29 @@ def damping(out, facts):
         facts.append(f"solver-damping: {method} rho(-100) = {root_radius(method, -100):.6f}")
     s.legend(q.x + 140, 338, MULTISTEP_STYLES)
     s.save(out / "solver-damping.svg")
+
+
+def charge_tolerance(out):
+    reltol, abstol, chgtol = 1e-3, 1e-12, 1e-14  # the defaults
+    current, step = 1e-3, 1e-9
+
+    def tolerance(q, i):
+        return max(reltol * max(q, chgtol), step * (abstol + reltol * i))
+
+    s = Svg(680, 350, "Tolerance of a charge on adaptive steps",
+            "The tolerance against the charge, both on logarithmic axes. Without a current it is 1e-17 C "
+            "up to CHGTOL, 1e-14 C, and a thousandth of the charge above. With 1 mA through a step of "
+            "1 ns it is 1e-15 C for charges below 1 pC.")
+    p = Plot(s, 86, 44, 564, 246, (1e-17, 1e-10), (1e-18, 1e-13), xlog=True, ylog=True, ytitle_dx=62)
+    p.frame([(10.0 ** k, minus(f"1e{k}")) for k in range(-17, -9)],
+            [(10.0 ** k, minus(f"1e{k}")) for k in range(-18, -12)], "Charge |Q| (C)", "Tolerance (C)", xgrid=True)
+    s.line(p.X(chgtol), p.y, p.X(chgtol), p.y + p.h, stroke=RULE, dash="4 4")
+    s.text(p.X(chgtol) + 8, p.y + p.h - 10, "CHGTOL", size=12, fill=MUTED)
+    xs = [10 ** (k / 20) for k in range(-340, -199)]
+    p.curve([(q, tolerance(q, current)) for q in xs], C_TRAP, dash="7 4")
+    p.curve([(q, tolerance(q, 0.0)) for q in xs], C_BE)
+    s.legend(p.x + 90, 26, [("no current", C_BE, None), ("1 mA through a step of 1 ns", C_TRAP, "7 4")])
+    s.save(out / "solver-charge-tolerance.svg")
 
 
 def inside(poly, x, y):
@@ -1038,6 +1062,7 @@ def main() -> int:
     newton_convergence(out, facts)
     junction_limit(out, facts)
     damping(out, facts)
+    charge_tolerance(out)
     stability_regions(out, facts)
     flow(out)
     stamps(out)
@@ -1045,7 +1070,7 @@ def main() -> int:
     stencils(out)
     lc_comparison(out, facts)
     cost_accuracy(out, args.timings)
-    written = 11
+    written = 12
     if not args.skip_runs:
         for path, option in ((args.kirimaspice, "--kirimaspice"), (args.runs_tool, "--runs-tool")):
             if not path.exists():

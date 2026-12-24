@@ -116,7 +116,7 @@ public:
     void restore_state() override;
     void reset_state() override;
     Real get_charge() const override { return history_.qbe.latest() + history_.qbc.latest() + history_.qbx.latest() + history_.qsub.latest(); }
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                Real frequency) const override;

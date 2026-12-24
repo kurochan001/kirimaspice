@@ -246,44 +246,12 @@ public:
         return noise_sources;
     }
 
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override {
-        if (first_accept_) {
-            return 0.0;
-        }
-
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override {
         const Real vd = core::accepted_node_voltage(node_voltages, nodes_[0]);
         const Real vg = core::accepted_node_voltage(node_voltages, nodes_[1]);
         const Real vs = core::accepted_node_voltage(node_voltages, nodes_[2]);
-
-        Real v_gs, v_gd, v_ds;
-        if constexpr (Pol == MESFETPolarity::N) {
-            v_gs = vg - vs;
-            v_gd = vg - vd;
-            v_ds = vd - vs;
-        } else {
-            v_gs = vs - vg;
-            v_gd = vd - vg;
-            v_ds = vs - vd;
-        }
-
         const auto [cgs, cgd, cds] = terminal_capacitances();
-        const Real q_gs = cgs * v_gs;
-        const Real q_gd = cgd * v_gd;
-        const Real q_ds = cds * v_ds;
-
-        const Real dq_gs = std::abs(q_gs - charge_gs_prev_);
-        const Real dq_gd = std::abs(q_gd - charge_gd_prev_);
-        const Real dq_ds = std::abs(q_ds - charge_ds_prev_);
-
-        const Real q_scale_gs = std::max(std::abs(q_gs), std::abs(charge_gs_prev_));
-        const Real q_scale_gd = std::max(std::abs(q_gd), std::abs(charge_gd_prev_));
-        const Real q_scale_ds = std::max(std::abs(q_ds), std::abs(charge_ds_prev_));
-
-        const Real lte_gs = dq_gs / (chgtol + q_scale_gs);
-        const Real lte_gd = dq_gd / (chgtol + q_scale_gd);
-        const Real lte_ds = dq_ds / (chgtol + q_scale_ds);
-
-        return std::sqrt(lte_gs * lte_gs + lte_gd * lte_gd + lte_ds * lte_ds);
+        charges.insert(charges.end(), {cgs * (vg - vs), cgd * (vg - vd), cds * (vd - vs)});
     }
 
     void reset_state() override {

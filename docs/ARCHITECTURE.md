@@ -285,7 +285,8 @@ Every device derives from `Device` (`include/kirimaspice/devices/device.hpp`):
 | `save_state`, `restore_state`, `reset_state`, `accept_solution` | the history of a transient, kept or rolled back per step |
 | `checkpoint` | a restore point of that history that a mixed-signal session rolls back to, over any number of steps |
 | `rhs_rows_covered_by_matrix` | whether every right-hand-side row a stamp writes also has a matrix entry, so that the current-law check can skip the scan of the whole right-hand side |
-| `get_charge`, `get_flux`, `get_physical_lte` | the local truncation error from charges and fluxes |
+| `append_charges` | the charges and fluxes that the adaptive step control watches |
+| `get_charge`, `get_flux` | the accepted charge or flux |
 | `get_noise_sources` | noise |
 | `get_parameter`, `set_parameter`, `get_perturbable_parameters` | sensitivity, worst case, optimization |
 
@@ -507,7 +508,8 @@ steps in time.
   ```
 - **Adaptive steps, with `ADAPTIVE_STEP=1`.** `solve_timestep_adaptive`
   estimates local error from two solutions or from a prediction and a
-  correction. After 20 accepted steps it also checks `get_physical_lte`.
+  correction, for the node voltages and for the charges that the devices
+  report (`append_charges`, `charge_error`).
   A named formula disables automatic order selection. Only `METHOD=auto`
   or an omitted `METHOD` lets the order vary. The transient session takes
   fixed steps only.

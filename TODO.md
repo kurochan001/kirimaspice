@@ -109,10 +109,13 @@ Small items with a direct effect on netlists written for ngspice.
 - [x] **The automatic order** (M). It goes from backward Euler to BDF2 and
   stays there; it used to fall back and rarely rose again. `MAXORD` is 2 by
   default, as in ngspice, and 3 allows BDF3 where its steps are longer.
-- [ ] **What `CHGTOL` does** (M). A bipolar transistor measures its charges
-  against `CHGTOL` alone, and the other devices against the charge plus
-  `CHGTOL`, without `LTE_RELTOL`. Decide one rule for all devices, against the
-  ngspice manual ([analyses](KNOWN_ISSUES.md#analyses)).
+- [x] **What `CHGTOL` does** (M). One rule for the charges and fluxes of all
+  devices, SPICE's: the error of the formula in use against `LTE_RELTOL` of
+  the charge or of `CHGTOL`
+  ([rule](docs/SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)).
+- [ ] **Charges of the devices that report none** (S): VDMOS, GaN HEMT, SiC
+  MOSFET, FinFET and transmission lines, for the adaptive step control
+  ([analyses](KNOWN_ISSUES.md#analyses)).
 - [ ] **The default time step, against ngspice-47** (M). Compare the
   fixed and the adaptive steps with ngspice-47 on the examples (points,
   run time, waveform), then decide which is the default.
@@ -141,8 +144,7 @@ commit.
 - [x] **The time-step and LTE tests whose circuits do not move** (M): 33
   tests now start with their source switched on, use the method they name,
   and compare the waveform, the formula of the method and the error of every
-  step with exact solutions. The test of `CHGTOL` waits for the decision on
-  it in section 2.
+  step with exact solutions.
 - [x] **Tests that cannot fail or check little** (M): 44 tests now compare
   with ngspice-47, an exact solution or the equations of the model: BSIM4,
   bipolar transistors, VDMOS, MESFETs, transmission lines, a transformer,

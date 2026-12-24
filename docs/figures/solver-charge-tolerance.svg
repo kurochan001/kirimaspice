@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="350" viewBox="0 0 680 350" role="img" aria-labelledby="title desc">
+  <title id="title">Tolerance of a charge on adaptive steps</title>
+  <desc id="desc">The tolerance against the charge, both on logarithmic axes. Without a current it is 1e-17 C up to CHGTOL, 1e-14 C, and a thousandth of the charge above. With 1 mA through a step of 1 ns it is 1e-15 C for charges below 1 pC.</desc>
+  <rect width="680" height="350" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <line x1="86" y1="290" x2="650" y2="290" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="86" y1="240.8" x2="650" y2="240.8" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="86" y1="191.6" x2="650" y2="191.6" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="86" y1="142.4" x2="650" y2="142.4" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="86" y1="93.2" x2="650" y2="93.2" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="86" y1="44" x2="650" y2="44" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="86" y1="44" x2="86" y2="290" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="166.57" y1="44" x2="166.57" y2="290" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="247.14" y1="44" x2="247.14" y2="290" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="327.71" y1="44" x2="327.71" y2="290" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="408.29" y1="44" x2="408.29" y2="290" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="488.86" y1="44" x2="488.86" y2="290" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="569.43" y1="44" x2="569.43" y2="290" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="650" y1="44" x2="650" y2="290" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="86" y1="44" x2="86" y2="290" stroke="#233848" stroke-width="1"/>
+    <line x1="86" y1="290" x2="650" y2="290" stroke="#233848" stroke-width="1"/>
+    <line x1="86" y1="290" x2="86" y2="294" stroke="#233848" stroke-width="1"/>
+    <text x="86" y="308" font-size="12" text-anchor="middle" fill="#52616c">1e−17</text>
+    <line x1="166.57" y1="290" x2="166.57" y2="294" stroke="#233848" stroke-width="1"/>
+    <text x="166.57" y="308" font-size="12" text-anchor="middle" fill="#52616c">1e−16</text>
+    <line x1="247.14" y1="290" x2="247.14" y2="294" stroke="#233848" stroke-width="1"/>
+    <text x="247.14" y="308" font-size="12" text-anchor="middle" fill="#52616c">1e−15</text>
+    <line x1="327.71" y1="290" x2="327.71" y2="294" stroke="#233848" stroke-width="1"/>
+    <text x="327.71" y="308" font-size="12" text-anchor="middle" fill="#52616c">1e−14</text>
+    <line x1="408.29" y1="290" x2="408.29" y2="294" stroke="#233848" stroke-width="1"/>
+    <text x="408.29" y="308" font-size="12" text-anchor="middle" fill="#52616c">1e−13</text>
+    <line x1="488.86" y1="290" x2="488.86" y2="294" stroke="#233848" stroke-width="1"/>
+    <text x="488.86" y="308" font-size="12" text-anchor="middle" fill="#52616c">1e−12</text>
+    <line x1="569.43" y1="290" x2="569.43" y2="294" stroke="#233848" stroke-width="1"/>
+    <text x="569.43" y="308" font-size="12" text-anchor="middle" fill="#52616c">1e−11</text>
+    <line x1="650" y1="290" x2="650" y2="294" stroke="#233848" stroke-width="1"/>
+    <text x="650" y="308" font-size="12" text-anchor="middle" fill="#52616c">1e−10</text>
+    <line x1="82" y1="290" x2="86" y2="290" stroke="#233848" stroke-width="1"/>
+    <text x="78" y="294" font-size="12" text-anchor="end" fill="#52616c">1e−18</text>
+    <line x1="82" y1="240.8" x2="86" y2="240.8" stroke="#233848" stroke-width="1"/>
+    <text x="78" y="244.8" font-size="12" text-anchor="end" fill="#52616c">1e−17</text>
+    <line x1="82" y1="191.6" x2="86" y2="191.6" stroke="#233848" stroke-width="1"/>
+    <text x="78" y="195.6" font-size="12" text-anchor="end" fill="#52616c">1e−16</text>
+    <line x1="82" y1="142.4" x2="86" y2="142.4" stroke="#233848" stroke-width="1"/>
+    <text x="78" y="146.4" font-size="12" text-anchor="end" fill="#52616c">1e−15</text>
+    <line x1="82" y1="93.2" x2="86" y2="93.2" stroke="#233848" stroke-width="1"/>
+    <text x="78" y="97.2" font-size="12" text-anchor="end" fill="#52616c">1e−14</text>
+    <line x1="82" y1="44" x2="86" y2="44" stroke="#233848" stroke-width="1"/>
+    <text x="78" y="48" font-size="12" text-anchor="end" fill="#52616c">1e−13</text>
+    <text x="368" y="328" text-anchor="middle">Charge |Q| (C)</text>
+    <text x="24" y="167" text-anchor="middle" transform="rotate(-90 24 167)">Tolerance (C)</text>
+    <line x1="327.71" y1="44" x2="327.71" y2="290" stroke="#8c969d" stroke-width="1" stroke-dasharray="4 4"/>
+    <text x="335.71" y="280" font-size="12" fill="#52616c">CHGTOL</text>
+    <path d="M86 142.4 L90.03 142.4 L94.06 142.4 L98.09 142.4 L102.11 142.4 L106.14 142.4 L110.17 142.4 L114.2 142.4 L118.23 142.4 L122.26 142.4 L126.29 142.4 L130.31 142.4 L134.34 142.4 L138.37 142.4 L142.4 142.4 L146.43 142.4 L150.46 142.4 L154.49 142.4 L158.51 142.4 L162.54 142.4 L166.57 142.4 L170.6 142.4 L174.63 142.4 L178.66 142.4 L182.69 142.4 L186.71 142.4 L190.74 142.4 L194.77 142.4 L198.8 142.4 L202.83 142.4 L206.86 142.4 L210.89 142.4 L214.91 142.4 L218.94 142.4 L222.97 142.4 L227 142.4 L231.03 142.4 L235.06 142.4 L239.09 142.4 L243.11 142.4 L247.14 142.4 L251.17 142.4 L255.2 142.4 L259.23 142.4 L263.26 142.4 L267.29 142.4 L271.31 142.4 L275.34 142.4 L279.37 142.4 L283.4 142.4 L287.43 142.4 L291.46 142.4 L295.49 142.4 L299.51 142.4 L303.54 142.4 L307.57 142.4 L311.6 142.4 L315.63 142.4 L319.66 142.4 L323.69 142.4 L327.71 142.4 L331.74 142.4 L335.77 142.4 L339.8 142.4 L343.83 142.4 L347.86 142.4 L351.89 142.4 L355.91 142.4 L359.94 142.4 L363.97 142.4 L368 142.4 L372.03 142.4 L376.06 142.4 L380.09 142.4 L384.11 142.4 L388.14 142.4 L392.17 142.4 L396.2 142.4 L400.23 142.4 L404.26 142.4 L408.29 142.4 L412.31 142.4 L416.34 142.4 L420.37 142.4 L424.4 142.4 L428.43 142.4 L432.46 142.4 L436.49 142.4 L440.51 142.4 L444.54 142.4 L448.57 142.4 L452.6 142.4 L456.63 142.4 L460.66 142.4 L464.69 142.4 L468.71 142.4 L472.74 142.4 L476.77 142.4 L480.8 142.4 L484.83 142.4 L488.86 142.4 L492.89 139.94 L496.91 137.48 L500.94 135.02 L504.97 132.56 L509 130.1 L513.03 127.64 L517.06 125.18 L521.09 122.72 L525.11 120.26 L529.14 117.8 L533.17 115.34 L537.2 112.88 L541.23 110.42 L545.26 107.96 L549.29 105.5 L553.31 103.04 L557.34 100.58 L561.37 98.12 L565.4 95.66 L569.43 93.2 L573.46 90.74 L577.49 88.28 L581.51 85.82 L585.54 83.36 L589.57 80.9 L593.6 78.44 L597.63 75.98 L601.66 73.52 L605.69 71.06 L609.71 68.6 L613.74 66.14 L617.77 63.68 L621.8 61.22 L625.83 58.76 L629.86 56.3 L633.89 53.84 L637.91 51.38 L641.94 48.92 L645.97 46.46 L650 44" fill="none" stroke="#a44919" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 4"/>
+    <path d="M86 240.8 L90.03 240.8 L94.06 240.8 L98.09 240.8 L102.11 240.8 L106.14 240.8 L110.17 240.8 L114.2 240.8 L118.23 240.8 L122.26 240.8 L126.29 240.8 L130.31 240.8 L134.34 240.8 L138.37 240.8 L142.4 240.8 L146.43 240.8 L150.46 240.8 L154.49 240.8 L158.51 240.8 L162.54 240.8 L166.57 240.8 L170.6 240.8 L174.63 240.8 L178.66 240.8 L182.69 240.8 L186.71 240.8 L190.74 240.8 L194.77 240.8 L198.8 240.8 L202.83 240.8 L206.86 240.8 L210.89 240.8 L214.91 240.8 L218.94 240.8 L222.97 240.8 L227 240.8 L231.03 240.8 L235.06 240.8 L239.09 240.8 L243.11 240.8 L247.14 240.8 L251.17 240.8 L255.2 240.8 L259.23 240.8 L263.26 240.8 L267.29 240.8 L271.31 240.8 L275.34 240.8 L279.37 240.8 L283.4 240.8 L287.43 240.8 L291.46 240.8 L295.49 240.8 L299.51 240.8 L303.54 240.8 L307.57 240.8 L311.6 240.8 L315.63 240.8 L319.66 240.8 L323.69 240.8 L327.71 240.8 L331.74 238.34 L335.77 235.88 L339.8 233.42 L343.83 230.96 L347.86 228.5 L351.89 226.04 L355.91 223.58 L359.94 221.12 L363.97 218.66 L368 216.2 L372.03 213.74 L376.06 211.28 L380.09 208.82 L384.11 206.36 L388.14 203.9 L392.17 201.44 L396.2 198.98 L400.23 196.52 L404.26 194.06 L408.29 191.6 L412.31 189.14 L416.34 186.68 L420.37 184.22 L424.4 181.76 L428.43 179.3 L432.46 176.84 L436.49 174.38 L440.51 171.92 L444.54 169.46 L448.57 167 L452.6 164.54 L456.63 162.08 L460.66 159.62 L464.69 157.16 L468.71 154.7 L472.74 152.24 L476.77 149.78 L480.8 147.32 L484.83 144.86 L488.86 142.4 L492.89 139.94 L496.91 137.48 L500.94 135.02 L504.97 132.56 L509 130.1 L513.03 127.64 L517.06 125.18 L521.09 122.72 L525.11 120.26 L529.14 117.8 L533.17 115.34 L537.2 112.88 L541.23 110.42 L545.26 107.96 L549.29 105.5 L553.31 103.04 L557.34 100.58 L561.37 98.12 L565.4 95.66 L569.43 93.2 L573.46 90.74 L577.49 88.28 L581.51 85.82 L585.54 83.36 L589.57 80.9 L593.6 78.44 L597.63 75.98 L601.66 73.52 L605.69 71.06 L609.71 68.6 L613.74 66.14 L617.77 63.68 L621.8 61.22 L625.83 58.76 L629.86 56.3 L633.89 53.84 L637.91 51.38 L641.94 48.92 L645.97 46.46 L650 44" fill="none" stroke="#1b64be" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="176" y1="22" x2="202" y2="22" stroke="#1b64be" stroke-width="2" stroke-linecap="round"/>
+    <text x="208" y="26" font-size="12">no current</text>
+    <line x1="296" y1="22" x2="322" y2="22" stroke="#a44919" stroke-width="2" stroke-dasharray="7 4" stroke-linecap="round"/>
+    <text x="328" y="26" font-size="12">1 mA through a step of 1 ns</text>
+  </g>
+</svg>

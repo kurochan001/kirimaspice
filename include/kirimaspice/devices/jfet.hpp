@@ -252,11 +252,10 @@ public:
         gd_history_.accept(qgd);
     }
 
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override {
-        if (!is_dynamic()) return 0.0;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override {
+        if (!is_dynamic()) return;
         const auto [qgs, qgd] = gate_charges_at_point(node_voltages);
-        return std::max(gs_history_.linear_charge_lte(qgs, chgtol, saved_gs_),
-                        gd_history_.linear_charge_lte(qgd, chgtol, saved_gd_));
+        charges.insert(charges.end(), {qgs, qgd});
     }
 
     // Accessors

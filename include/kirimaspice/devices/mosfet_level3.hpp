@@ -139,7 +139,7 @@ public:
     void restore_state() override;
     void reset_state() override;
     void accept_solution(const DenseVector& node_voltages) override;
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Parameter access
     std::optional<Real> get_parameter(const std::string& param_name) const override;
@@ -325,7 +325,7 @@ private:
         return {{{source(), c.gs}, {drain(), c.gd}, {bulk(), c.gb}}};
     }
     /// voltage: the voltage of a node. The stamps' vectors and those of
-    /// accept_solution and get_physical_lte place the nodes differently.
+    /// accept_solution and append_charges place the nodes differently.
     template<class Voltage>
     MeyerGateHistory::Branches gate_branches(Voltage voltage) const {
         Real vgs, vds, vbs;

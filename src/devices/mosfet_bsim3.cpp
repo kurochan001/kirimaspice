@@ -486,18 +486,7 @@ void MOSFET_BSIM3<P>::accept_solution(const DenseVector& node_voltages) {
 //==============================================================================
 
 template<Polarity P>
-Real MOSFET_BSIM3<P>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    if (first_accept_) {
-        return 0.0;
-    }
-
-    // Calculate charge changes
-    auto calc_lte = [&](Real q_now, Real q_prev, Real cap) -> Real {
-        Real dq = std::abs(q_now - q_prev);
-        Real q_scale = std::max(std::abs(q_now), std::abs(cap * 0.1)) + 1e-18;
-        return dq / (chgtol + q_scale);
-    };
-
+void MOSFET_BSIM3<P>::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
     const Real vd = core::accepted_node_voltage(node_voltages, nodes_[0]);
     const Real vg = core::accepted_node_voltage(node_voltages, nodes_[1]);
     const Real vs = core::accepted_node_voltage(node_voltages, nodes_[2]);
@@ -505,26 +494,11 @@ Real MOSFET_BSIM3<P>::get_physical_lte(Real chgtol, const DenseVector& node_volt
 
     Real v_gs_eff, v_ds_eff, v_bs_eff;
     compute_effective_voltages(vd, vg, vs, vb, v_gs_eff, v_ds_eff, v_bs_eff);
-
-    Real cgs, cgd, cgb;
+    Real cgs, cgd, cgb, cbd, cbs;
     get_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff, cgs, cgd, cgb);
-
-    Real cbd, cbs;
-    Real vbd = (P == Polarity::N) ? (vb - vd) : (vd - vb);
-    Real vbs = (P == Polarity::N) ? (vb - vs) : (vs - vb);
-    get_junction_capacitances(vbd, vbs, cbd, cbs);
-
-    // Compare the candidate with the last whole step. At stage 2 the
-    // first stage has shifted that point into the previous charge slot.
-    const bool second = cap_tr_bdf2_ && cap_tr_bdf2_->stage == 2;
-    const Real lte_gs = calc_lte(cgs * (vg - vs), second ? charge_gs_prev_ : charge_gs_, cgs);
-    const Real lte_gd = calc_lte(cgd * (vg - vd), second ? charge_gd_prev_ : charge_gd_, cgd);
-    const Real lte_gb = calc_lte(cgb * (vg - vb), second ? charge_gb_prev_ : charge_gb_, cgb);
-    const Real lte_bd = calc_lte(cbd * (vb - vd), second ? charge_bd_prev_ : charge_bd_, cbd);
-    const Real lte_bs = calc_lte(cbs * (vb - vs), second ? charge_bs_prev_ : charge_bs_, cbs);
-
-    return std::sqrt(lte_gs * lte_gs + lte_gd * lte_gd + lte_gb * lte_gb +
-                     lte_bd * lte_bd + lte_bs * lte_bs);
+    const Real sign = (P == Polarity::N) ? 1.0 : -1.0;
+    get_junction_capacitances(sign * (vb - vd), sign * (vb - vs), cbd, cbs);
+    charges.insert(charges.end(), {cgs * (vg - vs), cgd * (vg - vd), cgb * (vg - vb), cbd * (vb - vd), cbs * (vb - vs)});
 }
 
 //==============================================================================

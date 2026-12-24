@@ -10,6 +10,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "kirimaspice/devices/jfet.hpp"  // Unified JFET template
 #include "kirimaspice/parser/netlist_parser.hpp"
@@ -646,7 +648,7 @@ TEST(JfetElement, ModelIsNeeded) {
 }
 
 TEST(JfetElement, AdaptiveErrorUsesThePredictedChargeOfEachGateJunction) {
-    constexpr Real pb = 0.8, cgs = 2e-12, cgd = 5e-12, dt = 2e-9, chgtol = 1e-14;
+    constexpr Real pb = 0.8, cgs = 2e-12, cgd = 5e-12, dt = 2e-9;
     auto check = [&](auto& j, Real sign) {
         // Invert the M=1/2 primitive below the knee. u = Q/(C0*PB)
         // in the device's polarity, so a linear u ramp is constant current.
@@ -667,11 +669,15 @@ TEST(JfetElement, AdaptiveErrorUsesThePredictedChargeOfEachGateJunction) {
         j.accept_solution(nodes(.1, -.2));
         j.save_state();
         auto check_endpoint = [&]() {
-            EXPECT_NEAR(j.get_physical_lte(chgtol, nodes(.2, -.4)), 0.0, 1e-13);
-            EXPECT_NEAR(j.get_physical_lte(chgtol, nodes(.24, -.4)),
-                        .04 * cgs * pb / (.24 * cgs * pb + chgtol), 1e-13);
-            EXPECT_NEAR(j.get_physical_lte(chgtol, nodes(.2, -.32)),
-                        .08 * cgd * pb / (.4 * cgd * pb + chgtol), 1e-13);
+            // Each charge follows its own junction, before the point is accepted
+            for (const auto& [us, ud] : {std::pair{.2, -.4}, {.24, -.4}, {.2, -.32}}) {
+                std::vector<Real> charges;
+                j.append_charges(nodes(us, ud), charges);
+                ASSERT_EQ(charges.size(), 2u);
+                EXPECT_NEAR(std::abs(charges[0]), std::abs(us) * cgs * pb, 1e-13 * cgs * pb);
+                EXPECT_NEAR(std::abs(charges[1]), std::abs(ud) * cgd * pb, 1e-13 * cgd * pb);
+                EXPECT_LT(charges[0] * charges[1], 0.0);
+            }
         };
         stamp(nodes(.2, -.4));
         check_endpoint();

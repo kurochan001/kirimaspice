@@ -214,7 +214,7 @@ public:
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
 
     /// Physical local truncation error (charge-based for adaptive timestepping)
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Sensitivity analysis: Parameter access. KP and VTO are the card's, at
     // TNOM, in both; set_parameter scales what it sets to the present
@@ -310,7 +310,7 @@ private:
         return {{{source(), c.gs}, {drain(), c.gd}, {bulk(), c.gb}}};
     }
     /// voltage: the voltage of a node. The stamps' vectors and those of
-    /// accept_solution and get_physical_lte place the nodes differently.
+    /// accept_solution and append_charges place the nodes differently.
     template<class Voltage>
     MeyerGateHistory::Branches gate_branches(Voltage voltage) const {
         Real vgs, vds;

@@ -332,26 +332,10 @@ public:
         return sources;
     }
 
-    // LTE for adaptive timestepping
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override {
-        (void)node_voltages;
-
-        Real q_ge_current = cge_ * vge_prev_;
-        Real q_ce_current = cce_ * vce_prev_;
-
-        Real q_ge_prev = cge_ * vge_prev2_;
-        Real q_ce_prev = cce_ * vce_prev2_;
-
-        Real delta_q_ge = std::abs(q_ge_current - q_ge_prev);
-        Real delta_q_ce = std::abs(q_ce_current - q_ce_prev);
-
-        Real q_scale_ge = std::max(std::abs(q_ge_current), std::abs(q_ge_prev));
-        Real q_scale_ce = std::max(std::abs(q_ce_current), std::abs(q_ce_prev));
-
-        Real lte_ge = delta_q_ge / (chgtol + q_scale_ge * 1e-3);
-        Real lte_ce = delta_q_ce / (chgtol + q_scale_ce * 1e-3);
-
-        return std::sqrt(lte_ge * lte_ge + lte_ce * lte_ce);
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override {
+        const Real ve = core::accepted_node_voltage(node_voltages, emitter_);
+        charges.push_back(cge_ * (core::accepted_node_voltage(node_voltages, gate_) - ve));
+        charges.push_back(cce_ * (core::accepted_node_voltage(node_voltages, collector_) - ve));
     }
 
     // Temperature control

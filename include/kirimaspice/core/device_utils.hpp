@@ -870,13 +870,6 @@ inline InductorCompanion inductor_companion(IntegrationMethod method, Real l, Re
     return ic;
 }
 
-/// Relative error between the charge predicted at the start of a step and
-/// the charge at its candidate voltage. CHGTOL bounds the scale near zero.
-inline Real normalized_charge_error(Real predicted, Real corrected, Real chgtol) {
-    const Real scale = std::max(std::abs(predicted), std::abs(corrected)) + chgtol;
-    return scale == 0.0 ? 0.0 : std::abs(corrected - predicted) / scale;
-}
-
 /// Accepted scalar samples of a multistep derivative. For a branch
 /// capacitance these are voltages. To differentiate Q directly the samples
 /// are charges and the scale of the companion is one. BDF steps use full
@@ -982,14 +975,6 @@ public:
     /// The latest accepted voltage, including the point at which a junction
     /// capacitance is evaluated for the second stage of TR-BDF2.
     Real last_voltage() const { return voltages_.latest(); }
-
-    /// Error of a constant capacitance, using the accepted charge and
-    /// current at the beginning of the full step for both TR-BDF2 stages.
-    Real linear_charge_lte(Real voltage, Real chgtol, const CapacitorHistory& saved) const {
-        if (!stamped_ || c_ <= 0.0) return 0.0;
-        const auto& start = is_tr_bdf2_second_stage() ? saved : *this;
-        return normalized_charge_error(c_ * start.voltages_.endpoint() + dt_ * start.i1_, c_ * voltage, chgtol);
-    }
 
     /// Retain accepted state when abandoning a trial stamp.
     void discard_trial() const { stamped_ = false; }

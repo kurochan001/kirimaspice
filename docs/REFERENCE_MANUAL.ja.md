@@ -661,8 +661,8 @@ flowchart TD
 | `ADAPTIVE_STEP` | 0 | 1 で局所打ち切り誤差から刻み幅を選び、`tmax` まで伸ばす。積分法を明示すれば[開始処理](TRANSIENT_ANALYSIS.ja.md#積分法)後は指定した方法で進む |
 | `MAXORD`、`MAXORDER` | 2 | 自動選択の最高次数（`ADAPTIVE_STEP=1` で `METHOD` を指定しないとき）。1 は BE、2 は BDF2、3 は BDF2 と BDF3 のうち長い刻みを取れるほう。1 から 6 を受け付け、3 を超える値は 3 と同じ。BDF3 は[減衰の弱い共振](SOLVER_ALGORITHMS.ja.md#誤差を予測して刻みを決める)を育てることがある |
 | `TRTOL` | 7 | 下の許容誤差を単位にした推定値が `TRTOL` 以下なら刻みを受理する。次の刻みは 1（`TRTOL` のほうが小さければ `TRTOL`）を目標にする（`ADAPTIVE_STEP=1` のときだけ） |
-| `CHGTOL` | 1e-14 | 電荷の許容誤差（C）（`ADAPTIVE_STEP=1` のときだけ） |
-| `LTE_ABSTOL`、`LTE_RELTOL` | 1e-6、1e-3 | 局所打ち切り誤差の許容（`ADAPTIVE_STEP=1` のときだけ） |
+| `CHGTOL` | 1e-14 | 電荷の相対許容誤差 `LTE_RELTOL` を掛ける電荷（C）と磁束（Wb）の下限。小さくすると、小さな電荷の点が増える（[規則](SOLVER_ALGORITHMS.ja.md#誤差を予測して刻みを決める)、`ADAPTIVE_STEP=1` のときだけ） |
+| `LTE_ABSTOL`、`LTE_RELTOL` | 1e-6、1e-3 | ノード電圧の局所打ち切り誤差の許容。`LTE_RELTOL` は電荷と磁束にも使う（`ADAPTIVE_STEP=1` のときだけ） |
 | `ERROR_EST`、`ERRMETHOD` | `physical` | `physical`/`charge`/`embedded`、`predictor_corrector`/`pc`/`dvdt`、`combined`/`both`（`ADAPTIVE_STEP=1` のときだけ） |
 | `GMIN_STEPPING` | 0 | 1 で gmin ステッピングを有効にする。そのコンダクタンスなしの求解で終える |
 | `GMIN_STEPS`、`GMIN_START`、`GMIN_END` | 5、1e-6、1e-12 | その段数と範囲 |

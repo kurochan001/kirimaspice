@@ -106,6 +106,10 @@ public:
     /// @param voltage: DC operating point voltage (anode - cathode)
     /// @return Cj: junction capacitance [F]
     Real get_junction_capacitance(Real voltage) const;
+
+    /// The charge of the depletion layer and TT times the current, of which
+    /// get_capacitance is the derivative
+    Real stored_charge(Real voltage) const;
     /// The capacitance the stamps take: the junction's and the diffusion
     /// capacitance TT gd of the stored charge TT I (SPICE's diode)
     Real get_capacitance(Real voltage) const;
@@ -126,7 +130,7 @@ public:
     Real get_charge() const override { return charge_; }
 
     // Physical quantity-based error estimation
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Sensitivity analysis: Parameter access. IS, CJ0 and VJ are the card's,
     // at TNOM, in both; set_parameter scales what it sets to the present

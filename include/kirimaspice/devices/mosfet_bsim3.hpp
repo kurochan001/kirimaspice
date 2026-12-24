@@ -134,7 +134,7 @@ public:
         accept_solution(node_voltages);
     }
 
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Parameter access
     std::optional<Real> get_parameter(const std::string& param_name) const override;

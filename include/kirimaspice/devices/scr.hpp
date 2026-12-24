@@ -307,12 +307,6 @@ public:
         return sources;
     }
 
-    // LTE for adaptive timestepping
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override {
-        (void)chgtol; (void)node_voltages;
-        return 0.0;  // Static device, no LTE
-    }
-
     // State management
     // The latch, which the stamps of a Newton iteration set and clear, and
     // what accept_solution keeps: a time step that is given up leaves them

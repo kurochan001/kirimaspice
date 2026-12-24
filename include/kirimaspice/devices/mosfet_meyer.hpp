@@ -83,16 +83,13 @@ public:
         started_ = true;
     }
 
-    Real lte(Real chgtol, NodeId gate, const Branches& branches, const DenseVector& voltages,
-             const MeyerGateHistory& saved) const {
+    void append(NodeId gate, const Branches& branches, const DenseVector& voltages,
+                std::vector<Real>& charges) const {
         const Real vg = core::accepted_node_voltage(voltages, gate);
-        Real worst = 0.0;
         for (std::size_t i = 0; i < branches.size(); ++i) {
-            const Real v = vg - core::accepted_node_voltage(voltages, branches[i].terminal);
-            worst = std::max(worst, history_[i].linear_charge_lte(charge(i, v, branches[i].capacitance).q, chgtol,
-                                                                 saved.history_[i]));
+            const auto& [terminal, cap] = branches[i];
+            charges.push_back(charge(i, vg - core::accepted_node_voltage(voltages, terminal), cap).q);
         }
-        return worst;
     }
 
     Real charge() const {

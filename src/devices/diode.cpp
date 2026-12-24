@@ -223,6 +223,10 @@ Real Diode::get_capacitance(Real voltage) const {
     return get_junction_capacitance(voltage) + tt_ * get_small_signal_conductance(voltage);
 }
 
+Real Diode::stored_charge(Real voltage) const {
+    return core::depletion(voltage, cj0_, vj_, m_, fc_).q + tt_ * get_current(voltage);
+}
+
 Real Diode::get_junction_capacitance(Real voltage) const {
     // SPICE's depletion capacitance (core::depletion): CJO (1 - V/VJ)^-M
     // below FC VJ, and above it the straight line that leaves the curve
@@ -357,21 +361,13 @@ void Diode::accept_solution(const DenseVector& node_voltages) {
     spdlog::trace("{} accepts junction voltage {:.6e} V after {:.6e} V",
                   name_, v, capacitance_history_.last_voltage());
     capacitance_history_.accept(v);
-    charge_ = get_junction_capacitance(v) * v;
+    charge_ = stored_charge(v);
 }
 
-Real Diode::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    if (cj0_ == 0.0) return 0.0;
-
-    // LTE receives the same ground-inclusive vector as accept_solution.
-    // At stage 2 the device already holds the intermediate point. Measure
-    // the change from the start of the full step in that case.
-    const Real v = core::accepted_node_voltage(node_voltages, nodes_[0]) -
-                   core::accepted_node_voltage(node_voltages, nodes_[1]);
-    const Real candidate = get_junction_capacitance(v) * v;
-    const Real start = capacitance_history_.is_tr_bdf2_second_stage() ? charge_saved_ : charge_;
-    const Real scale = std::max(std::abs(candidate), std::abs(start)) + chgtol;
-    return scale > 0.0 ? std::abs(candidate - start) / scale : 0.0;
+void Diode::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
+    if (!has_capacitance()) return;
+    charges.push_back(stored_charge(core::accepted_node_voltage(node_voltages, nodes_[0]) -
+                                    core::accepted_node_voltage(node_voltages, nodes_[1])));
 }
 
 // ========== Sensitivity Analysis: Parameter Access ==========

@@ -128,7 +128,6 @@ public:
     [[nodiscard]] std::vector<NoiseSource> get_noise_sources(
         const DenseVector& dc_solution, Real frequency) const override;
 
-    [[nodiscard]] Real get_physical_lte(Real /*chgtol*/, const DenseVector& /*node_voltages*/) const override { return 0.0; }
 
     void set_temperature(Real temp_kelvin) {
         if (temp_kelvin <= 0.0) {

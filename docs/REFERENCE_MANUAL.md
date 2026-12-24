@@ -799,8 +799,8 @@ number and a fraction for a whole number give a warning and are ignored.
 | `ADAPTIVE_STEP` | 0 | 1 chooses the step size from local truncation error up to `tmax`. A named method is used after [startup](TRANSIENT_ANALYSIS.md#integration-methods). |
 | `MAXORD`, `MAXORDER` | 2 | Highest automatic order (`ADAPTIVE_STEP=1` without a named `METHOD`): 1 for BE, 2 for BDF2, 3 to choose between BDF2 and BDF3 by the longer step. Accepts 1 to 6; orders above 3 act as 3. BDF3 can feed a [weakly damped resonance](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step). |
 | `TRTOL` | 7 | a step is accepted when its estimate, in units of the tolerances below, is at most `TRTOL`; the next step aims at 1, or at `TRTOL` when that is smaller (only with `ADAPTIVE_STEP=1`) |
-| `CHGTOL` | 1e-14 | charge tolerance (C) (only with `ADAPTIVE_STEP=1`) |
-| `LTE_ABSTOL`, `LTE_RELTOL` | 1e-6, 1e-3 | local truncation error tolerances (only with `ADAPTIVE_STEP=1`) |
+| `CHGTOL` | 1e-14 | smallest charge (C) or flux (Wb) that the relative tolerance `LTE_RELTOL` of a charge uses; a smaller value gives small charges more points ([rule](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step), only with `ADAPTIVE_STEP=1`) |
+| `LTE_ABSTOL`, `LTE_RELTOL` | 1e-6, 1e-3 | local truncation error tolerances of the node voltages; `LTE_RELTOL` is that of the charges and fluxes too (only with `ADAPTIVE_STEP=1`) |
 | `ERROR_EST`, `ERRMETHOD` | `physical` | `physical`/`charge`/`embedded`, `predictor_corrector`/`pc`/`dvdt`, `combined`/`both` (only with `ADAPTIVE_STEP=1`) |
 | `GMIN_STEPPING` | 0 | 1 turns gmin stepping on; it ends with a solve without its conductance |
 | `GMIN_STEPS`, `GMIN_START`, `GMIN_END` | 5, 1e-6, 1e-12 | its steps and range |

@@ -129,13 +129,10 @@ void MosBulkJunctions::accept(const Nodes& nodes, const DenseVector& voltages) {
     for (std::size_t i = 0; i < junctions.size(); ++i) history_[i].accept(junctions[i].charge.q);
 }
 
-Real MosBulkJunctions::lte(Real chgtol, const Nodes& nodes, const DenseVector& voltages) const {
-    if (!has_capacitance()) return 0.0;
-    Real worst = 0.0;
-    const auto junctions = branches(nodes, [&](NodeId n) { return core::accepted_node_voltage(voltages, n); });
-    for (std::size_t i = 0; i < junctions.size(); ++i)
-        worst = std::max(worst, history_[i].linear_charge_lte(junctions[i].charge.q, chgtol, saved_history_[i]));
-    return worst;
+void MosBulkJunctions::append(const Nodes& nodes, const DenseVector& voltages, std::vector<Real>& charges) const {
+    if (!has_capacitance()) return;
+    for (const auto& b : branches(nodes, [&](NodeId n) { return core::accepted_node_voltage(voltages, n); }))
+        charges.push_back(b.charge.q);
 }
 
 Real MosBulkJunctions::charge() const {

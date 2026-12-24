@@ -156,10 +156,11 @@ public:
     virtual Real get_charge() const { return 0.0; }
     virtual Real get_flux() const { return 0.0; }
 
-    /// Physical quantity-based LTE estimation
-    /// Returns normalized error: |ΔQ|/chgtol or |ΔΦ|/(chgtol/sec)
-    /// node_voltages: Current solution voltages (for computing new charge/flux)
-    virtual Real get_physical_lte(Real /*chgtol*/, const DenseVector& /*node_voltages*/) const { return 0.0; }
+    /// The charges [C] and fluxes [Wb] at a solution (ground at index 0) that
+    /// this device has just been stamped for, appended to charges in the same
+    /// order at every call. The step control estimates their error, as that
+    /// of the node voltages (TransientSolver::charge_error).
+    virtual void append_charges(const DenseVector& /*node_voltages*/, std::vector<Real>& /*charges*/) const {}
 
     /// Noise analysis: Get noise sources
     /// Returns vector of noise sources contributed by this device

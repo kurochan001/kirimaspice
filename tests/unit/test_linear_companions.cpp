@@ -22,6 +22,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -347,12 +348,12 @@ TEST(LinearCompanions, InductorErrorEstimateTakesTheCurrentOfItsCompanion) {
         inductor.set_voltage_prev(v1);
 
         const Stamp s = stamp_of(inductor, dt, m.method, m.bdf, m.tr_bdf2);
-        const Real predicted = l * i1 + dt * v1;
-        const Real corrected = l * (s.g * v_new + s.i_eq);
-        const Real expected = devices::Inductor::flux_lte(predicted, corrected, chgtol);
-        ASSERT_GT(expected, 1e-6) << m.name;
-        EXPECT_NEAR(inductor.get_physical_lte(chgtol, point(v_new)), expected, 1e-9 * expected)
-            << m.name;
+        const Real expected = l * (s.g * v_new + s.i_eq);
+        ASSERT_GT(std::abs(expected - l * i1), 1e-6 * l * i1) << m.name;
+        std::vector<Real> fluxes;
+        inductor.append_charges(point(v_new), fluxes);
+        ASSERT_EQ(fluxes.size(), 1u) << m.name;
+        EXPECT_NEAR(fluxes[0], expected, 1e-12 * std::abs(expected)) << m.name;
     }
 }
 
@@ -462,14 +463,18 @@ TEST(LinearCompanions, InductorFollowsItsDualCapacitorUnderEveryMethod) {
 }
 
 static void compare_overlap_history(devices::Device& mos, devices::Capacitor& cap) {
-    const Real dt = 1e-8, chgtol = 1e-15;
+    const Real dt = 1e-8;
     auto compare = [&](IntegrationMethod method, Real step, const TR_BDF2_Coefficients* stage = nullptr) {
         const Stamp m = stamp_of(mos, step, method, nullptr, stage);
         const Stamp c = stamp_of(cap, step, method, nullptr, stage);
         EXPECT_DOUBLE_EQ(m.g, c.g);
         EXPECT_DOUBLE_EQ(m.i_eq, c.i_eq);
-        EXPECT_NEAR(mos.get_physical_lte(chgtol, point(1.25)),
-                    cap.get_physical_lte(chgtol, point(1.25)), 8 * std::numeric_limits<Real>::epsilon());
+        std::vector<Real> of_mos, of_cap;
+        mos.append_charges(point(1.25), of_mos);
+        cap.append_charges(point(1.25), of_cap);
+        ASSERT_EQ(of_cap.size(), 1u);
+        EXPECT_NEAR(std::accumulate(of_mos.begin(), of_mos.end(), 0.0), of_cap[0],
+                    8 * std::numeric_limits<Real>::epsilon() * of_cap[0]);
     };
     for (devices::Device* device : std::array<devices::Device*, 2>{&mos, &cap}) {
         device->accept_solution(point(1.0));

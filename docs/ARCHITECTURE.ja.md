@@ -229,7 +229,8 @@ TSTOP を取ります。
 | `save_state`、`restore_state`、`reset_state`、`accept_solution` | 過渡解析の履歴。ステップごとに残すか戻す |
 | `checkpoint` | ミックスドシグナルのセッションが、何ステップ進んでも戻れる履歴の復元点 |
 | `rhs_rows_covered_by_matrix` | 書き込みが書く右辺のどの行にも行列の要素があるか。あれば電流則の判定で右辺全体を走査しなくてよい |
-| `get_charge`、`get_flux`、`get_physical_lte` | 電荷と磁束からの局所打ち切り誤差 |
+| `append_charges` | 可変刻みの制御が見る電荷と磁束 |
+| `get_charge`、`get_flux` | 受理した電荷と磁束 |
 | `get_noise_sources` | ノイズ |
 | `get_parameter`、`set_parameter`、`get_perturbable_parameters` | 感度、ワーストケース、最適化 |
 
@@ -397,7 +398,7 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
     Q -->|はい| E["過渡解析は失敗"]
   ```
 - **可変刻み。`ADAPTIVE_STEP=1` のときです。** `solve_timestep_adaptive` は 2 つの解、または予測値と
-  修正値から局所誤差を見積もり、20 歩受理した後は素子の `get_physical_lte` も使います。次数を自動選択するのは
+  修正値から、ノード電圧と、素子が報告する電荷（`append_charges`、`charge_error`）の局所誤差を見積もります。次数を自動選択するのは
   `METHOD` を省略したときと `METHOD=auto` のときだけです。過渡解析のセッションは固定刻み専用です。
 - **ステップの受け入れ。** `accept_timestep_solution` は、要素 0 をグラウンドにしたノードの電圧を、
   すべてのデバイスの `accept_solution` に渡します。相互インダクタンスは、そのインダクタの後、最後に

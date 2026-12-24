@@ -86,7 +86,7 @@ public:
     /// Local truncation error of the coupled fluxes Φ1 = L1*I1 + M*I2 and
     /// Φ2 = M*I1 + L2*I2, as Inductor does for its own flux L*I (which it
     /// leaves to this device when coupled).
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Accessors
     const std::string& inductor1_name() const { return inductor1_name_; }

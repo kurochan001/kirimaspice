@@ -584,7 +584,7 @@ adaptive GEAR2 reached 1 ms with 0.367868 V (analytic value 0.367879 V).
 ```mermaid
 flowchart TD
     A["Trial step and formula"] --> B["Embedded comparison, predictor-corrector or both"]
-    B --> C["Normalize voltage error and include supported physical LTE after warmup"]
+    B --> C["Normalize the errors of the node voltages and of the charges"]
     C --> D{"LTE ≤ TRTOL?"}
     D -->|yes| E["Accept the full-step solution and advance time"]
     E --> F["Propose next step and update order if automatic"]
@@ -613,11 +613,12 @@ max over node voltages of
 
 ![For a 1 V RC charge with a 1 ms time constant, one 10 µs step gives 9.90099 mV and two 5 µs steps give 9.92550 mV. The normalized estimate is 4.486. TRTOL=7 accepts the full step. TRTOL=1 retries from zero time.](figures/be-step-doubling.svg)
 
-MNA branch currents are not part of that voltage estimate. After 20
-accepted steps since time 0 or the last source breakpoint, the solver also takes the maximum with dynamic devices'
-`get_physical_lte()` results; the base implementation returns zero, so
-coverage depends on the model. This is not an all-device charge/energy
-conservation guarantee.
+MNA branch currents are not part of that voltage estimate. The charges of the
+capacitances and the fluxes of the inductors are judged beside it, with SPICE's
+tolerance of a charge and `CHGTOL`
+([rule](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)). The
+VDMOS, GaN HEMT, SiC MOSFET, FinFET and transmission lines report no charge, so
+only the node voltages control their steps.
 
 Defaults are `lte_abstol=1e-6`, `lte_reltol=1e-3`, `trtol=7` and
 `chgtol=1e-14`. A step is accepted when its normalized estimate is at most
@@ -763,10 +764,6 @@ with a model overlap and with an equivalent external 1 pF capacitor.
 The [BJT test](../tests/unit/test_bjt_gummel_poon.cpp)
 (`ForwardPhaseUsesBothStageIntervalsAndRollsBack`) checks the stage intervals
 and state restoration on retry for excess phase.
-
-![A gate–source charge rises linearly from 10 to 13 fC during one TR-BDF2 trial. The intermediate voltage feeds stage 2. The charge estimate spans the full 3 fC change between the start and the trial endpoint.](figures/mesfet-charge-step.svg)
-
-The MESFET evaluates this change separately for its gate–source, gate–drain and drain–source capacitances. Each change is divided by `CHGTOL` plus the larger endpoint charge magnitude. The model combines the three ratios by taking the square root of their sum of squares.
 
 At `4959c20` we compared a diode with a capacitor. With nearly
 constant `CJO=1e-6`, `M=1e-8`, a 1 kohm resistor and a 0 to -1 V linear

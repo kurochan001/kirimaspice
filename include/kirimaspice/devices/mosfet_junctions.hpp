@@ -101,7 +101,7 @@ public:
     }
 
     void accept(const Nodes& nodes, const DenseVector& voltages);
-    Real lte(Real chgtol, const Nodes& nodes, const DenseVector& voltages) const;
+    void append(const Nodes& nodes, const DenseVector& voltages, std::vector<Real>& charges) const;
     Real charge() const;
     void save_state();
     void restore_state();

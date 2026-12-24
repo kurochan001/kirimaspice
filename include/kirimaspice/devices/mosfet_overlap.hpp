@@ -41,15 +41,11 @@ public:
 
     Real charge() const { return charge_; }
 
-    Real lte(Real chgtol, const DenseVector& voltages, NodeId gate, const GateOverlaps& caps,
-             const GateOverlapHistory& saved) const {
+    static void append(const DenseVector& voltages, NodeId gate, const GateOverlaps& caps,
+                       std::vector<Real>& charges) {
         const Real vg = core::accepted_node_voltage(voltages, gate);
-        Real worst = 0.0;
-        for (std::size_t i = 0; i < caps.size(); ++i) {
-            const Real v = vg - core::accepted_node_voltage(voltages, caps[i].terminal);
-            worst = std::max(worst, history_[i].linear_charge_lte(v, chgtol, saved.history_[i]));
-        }
-        return worst;
+        for (const auto& [terminal, cap] : caps)
+            charges.push_back(cap * (vg - core::accepted_node_voltage(voltages, terminal)));
     }
 
 private:

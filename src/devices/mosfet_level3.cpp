@@ -487,11 +487,10 @@ void MOSFET_Level3<P>::accept_solution(const DenseVector& node_voltages) {
 }
 
 template<Polarity P>
-Real MOSFET_Level3<P>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    return std::max({history_.lte(chgtol, node_voltages, gate(), overlaps(), saved_history_),
-                     gate_history_.lte(chgtol, gate(), accepted_gate_branches(node_voltages), node_voltages,
-                                       saved_gate_history_),
-                     junctions_.lte(chgtol, junction_nodes(), node_voltages)});
+void MOSFET_Level3<P>::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
+    GateOverlapHistory::append(node_voltages, gate(), overlaps(), charges);
+    gate_history_.append(gate(), accepted_gate_branches(node_voltages), node_voltages, charges);
+    junctions_.append(junction_nodes(), node_voltages, charges);
 }
 
 template<Polarity P>

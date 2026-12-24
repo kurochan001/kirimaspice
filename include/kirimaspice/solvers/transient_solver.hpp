@@ -118,6 +118,7 @@ private:
 
     // Solution history for predictor-corrector error estimation
     std::vector<DenseVector> solution_history_;  ///< History of last 3 solutions for extrapolation
+    std::vector<DenseVector> charge_history_;    ///< device_charges at the same points (adaptive steps)
 
     // Current simulation time (for time-varying sources)
     Real current_time_ = 0.0;  ///< Current simulation time in transient analysis
@@ -218,12 +219,21 @@ private:
     Real estimate_lte(const DenseVector& solution_low_order,
                       const DenseVector& solution_high_order) const;
 
-    /// Predict next solution using extrapolation (Predictor)
-    /// Extrapolates the last accepted points by a line or a parabola
-    /// @param current_dt Current timestep
-    /// @param degree 1 for a line, 2 for a parabola where three points exist
-    /// @return Predicted solution vector
-    DenseVector predict_solution(Real current_dt, std::uint32_t degree) const;
+    /// The line (degree 1) or the parabola (2) through the last accepted
+    /// points of solution_history_ or charge_history_, a time dt after the
+    /// last one; of a lower degree while there are fewer points
+    DenseVector extrapolate(const std::vector<DenseVector>& points, Real dt, std::uint32_t degree) const;
+
+    /// The charges and fluxes of all devices at a solution that they have
+    /// just been stamped for (Device::append_charges)
+    DenseVector device_charges(const DenseVector& solution) const;
+
+    /// The order of the formula whose error charge_error measures
+    std::uint32_t charge_order(IntegrationMethod method) const;
+
+    /// The largest local error of a charge or flux in a step of a method over
+    /// its tolerance (CHGTOL); 0 until enough points are accepted
+    Real charge_error(const DenseVector& charges, Real dt, IntegrationMethod method) const;
 
     /// Calculate new timestep based on LTE estimation
     /// Returns {new_timestep, accept_current_step}

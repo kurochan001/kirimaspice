@@ -553,19 +553,17 @@ void BJT<Pol>::reset_state() {
 }
 
 template <BJTPolarity Pol>
-Real BJT<Pol>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    // The change of the junction charges over the step, against CHGTOL
+void BJT<Pol>::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
+    if (!is_dynamic()) return;
     const auto [vbe, vbc] = junction_voltages(node_voltages, true);
-    const auto& start = cap_stamped_ && cap_tr_bdf2_ && cap_tr_bdf2_->stage == 2
-                            ? saved_history_ : history_;
-    if (!start.valid || chgtol <= 0.0) return 0.0;
     const Charges q = junction_charges(vbe, vbc);
-    const Real qbx = has_external_capacitance()
-        ? external_depletion(external_junction_voltage(node_voltages, true)).q : 0.0;
-    const auto [p, n] = substrate_nodes_;
-    const Real qsub = cjs_ > 0.0 ? substrate_depletion(branch_voltage(node_voltages, true, p, n)).q : 0.0;
-    return (std::abs(qsub - start.qsub.latest()) + std::abs(q.qbe - start.qbe.latest()) + std::abs(q.qbc - start.qbc.latest()) +
-            std::abs(qbx - start.qbx.latest())) / chgtol;
+    charges.insert(charges.end(), {q.qbe, q.qbc});
+    if (has_external_capacitance())
+        charges.push_back(external_depletion(external_junction_voltage(node_voltages, true)).q);
+    if (cjs_ > 0.0) {
+        const auto [p, n] = substrate_nodes_;
+        charges.push_back(substrate_depletion(branch_voltage(node_voltages, true, p, n)).q);
+    }
 }
 
 template <BJTPolarity Pol>

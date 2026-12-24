@@ -96,11 +96,13 @@ TEST(TransientSolver, ReusedCapacitorStartsWithZeroCurrentAtTheOperatingPoint) {
         SCOPED_TRACE(run);
         ASSERT_EQ(solver.solve(0.0, 0.0, 1e-6).status, ConvergenceStatus::SUCCESS);
         // At the operating point Q = C * 1 V and I = 0. A step that holds
-        // that voltage must have zero charge prediction error for any dt.
+        // that voltage carries no current, also by the trapezoidal rule, which
+        // starts from the last one.
         MNASystem mna;
         mna.resize(2, 1);
-        capacitor->stamp_transient(mna, {1.0, 1.0}, 1e-6, IntegrationMethod::BACKWARD_EULER);
-        EXPECT_EQ(capacitor->get_physical_lte(1e-14, {0.0, 1.0, 1.0}), 0.0);
+        capacitor->stamp_transient(mna, {1.0, 1.0}, 1e-6, IntegrationMethod::TRAPEZOIDAL);
+        const auto out = circuit.get_node_id("out") - 1;
+        EXPECT_NEAR(mna.b[out], 2.0 * 1e-6 / 1e-6 * 1.0, 1e-12);  // 2 C / h times 1 V
     }
 }
 

@@ -65,7 +65,7 @@ public:
     Real get_charge() const override { return charge_; }
 
     // Physical quantity-based error estimation
-    Real get_physical_lte(Real chgtol, const DenseVector& node_voltages) const override;
+    void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Accessors
     Real capacitance() const { return capacitance_; }

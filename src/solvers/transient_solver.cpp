@@ -290,6 +290,7 @@ void TransientSolver::restart_integration() {
     history_count_ = 0;
     current_order_ = 1;
     solution_history_.clear();
+    charge_history_.clear();
     timestep_history_.clear();
     after_event_ = true;
 }
@@ -385,7 +386,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         }
 
         DenseVector predicted;
-        if (predict) predicted = predict_solution(current_dt, predictor_degree);
+        if (predict) predicted = extrapolate(solution_history_, current_dt, predictor_degree);
         DenseVector solution_high = embedded ? solution : predicted;
         const auto status = solve_trial(solution_high, current_dt, method);
         if (status != ConvergenceStatus::SUCCESS) {
@@ -393,61 +394,29 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             return {status, current_dt, current_dt, false};
         }
 
-        Real lte_voltage = 0.0;
-        if (embedded) {
-            lte_voltage = estimate_lte(reference, solution_high);
-            if (double_be) lte_voltage *= 2.0;  // leading error of the full step
-        }
-        if (predict) {
-            lte_voltage = std::max(lte_voltage, estimate_lte(predicted, solution_high));
-        }
-
-        // Physical quantity-based LTE estimation
-        // Calculate maximum physical LTE across all dynamic devices (capacitors, inductors)
-        // Final: Extended warm-up period for Q_scale stability
-        // With improved Q_scale (additive), 20 steps provides sufficient charge/flux accumulation
-        Real lte_physical = 0.0;
-        Real lte = lte_voltage;  // Default: use voltage-based LTE
-
-        if (history_count_ >= 20) {
-            // Sufficient warm-up: use physical quantity-based error estimation
-            Real chgtol = config_.transient.chgtol;
-
-            // CRITICAL FIX: Convert solution_high to node_voltages for get_physical_lte()
-            // This is needed because get_physical_lte() calculates charge/flux from the new solution
-            DenseVector node_voltages_high(mna_.num_nodes + 1);
-            node_voltages_high[0] = 0.0;  // GND
-            for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
-                node_voltages_high[i + 1] = solution_high[i];
-            }
-
-            for (const auto& device : circuit_.get_devices()) {
-                if (device->is_dynamic()) {
-                    Real device_lte = device->get_physical_lte(chgtol, node_voltages_high);
-                    lte_physical = std::max(lte_physical, device_lte);
-                }
-            }
-
-            // Combined LTE: use maximum of voltage-based and physical-based estimates
-            // This ensures we respect both voltage accuracy and charge/flux conservation
-            lte = std::max(lte_voltage, lte_physical);
-
-            spdlog::trace("LTE estimation: voltage-based={:.3e}, physical-based={:.3e}, combined={:.3e}",
-                         lte_voltage, lte_physical, lte);
-        } else {
-            // Warm-up period (steps 0-19): use only voltage-based LTE
-            // This allows charge/flux to accumulate sufficiently for stable Q_scale calculation
-            spdlog::trace("LTE estimation (warm-up step {}): voltage-based={:.3e} (physical LTE skipped)",
-                         history_count_, lte_voltage);
-        }
-
         // A comparison with BE measures a difference of order h^2, even when
         // the accepted solution is second order. BDF3 vs BDF2 and a quadratic
         // predictor give order h^3.
         const auto embedded_order = method == IntegrationMethod::GEAR3 ? 2u : 1u;
-        auto control_order = embedded ? embedded_order : predictor_degree;
-        if (lte_physical > lte_voltage) control_order = 1;
-        auto [new_dt, accept] = adjust_timestep(current_dt, lte, control_order);
+        Real lte = 0.0;
+        if (embedded) {
+            lte = estimate_lte(reference, solution_high);
+            if (double_be) lte *= 2.0;  // leading error of the full step
+        }
+        if (predict) lte = std::max(lte, estimate_lte(predicted, solution_high));
+        auto [new_dt, accept] =
+            adjust_timestep(current_dt, lte, embedded ? embedded_order : predictor_degree);
+
+        // The charges limit the step beside the node voltages. A jump of a
+        // current gives a charge error that shrinks no faster than the step
+        // and with it the tolerance, so at the minimum step they do not
+        // refuse the solution: what is left of the jump is min_step long.
+        DenseVector charges = device_charges(solution_high);
+        const Real charge_lte = charge_error(charges, current_dt, method);
+        const auto [charge_dt, charge_accept] =
+            adjust_timestep(current_dt, charge_lte, charge_order(method));
+        new_dt = std::min(new_dt, charge_dt);
+        accept = accept && (charge_accept || current_dt <= tran.min_step);
 
         if (accept) {
             // Accept high-order solution
@@ -456,9 +425,11 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             // Update history count for next timestep
             update_history_count();
             if (tran.adaptive_order) current_order_ = next_order(solution, current_dt);
+            charge_history_.push_back(std::move(charges));
+            if (charge_history_.size() > 3) charge_history_.erase(charge_history_.begin());
 
-            spdlog::debug("Timestep ACCEPTED: dt={:.3e}, LTE={:.3e}, next_dt={:.3e}, order={}",
-                         current_dt, lte, new_dt, current_order_);
+            spdlog::debug("Timestep ACCEPTED: dt={:.3e}, LTE={:.3e}, of charges {:.3e}, next_dt={:.3e}, order={}",
+                         current_dt, lte, charge_lte, new_dt, current_order_);
             // CRITICAL FIX: Return both accepted timestep (current_dt) and next timestep (new_dt)
             // This fixes the time management bug where t was incremented by the initial
             // trial timestep instead of the actual accepted timestep after rejections
@@ -475,8 +446,8 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             }
             current_dt = new_dt;
 
-            spdlog::debug("Timestep REJECTED ({}): LTE={:.3e} too large, retrying with dt={:.3e}",
-                         reject_count, lte, current_dt);
+            spdlog::debug("Timestep REJECTED ({}): LTE={:.3e}, of charges {:.3e}, too large, retrying with dt={:.3e}",
+                         reject_count, lte, charge_lte, current_dt);
 
             if (current_dt < config_.transient.min_step) {
                 spdlog::error("Timestep below minimum: dt={:.3e} < min={:.3e}",
@@ -760,50 +731,79 @@ Real TransientSolver::estimate_lte(const DenseVector& solution_low_order,
     return max_lte;
 }
 
-DenseVector TransientSolver::predict_solution(Real current_dt, std::uint32_t degree) const {
+DenseVector TransientSolver::extrapolate(const std::vector<DenseVector>& points, Real dt,
+                                         std::uint32_t degree) const {
+    DenseVector value = points.back();
+    degree = std::min<std::uint32_t>({degree, static_cast<std::uint32_t>(points.size() - 1),
+                                      static_cast<std::uint32_t>(timestep_history_.size())});
+    if (degree == 0) return value;
 
-    const std::size_t system_size = mna_.size();
-    DenseVector predicted(system_size, 0.0);
-
-    if (solution_history_.empty()) {
-        // No history: predict zero (will be corrected by Newton-Raphson)
-        spdlog::trace("Predictor: No history, predicting zero vector");
-        return predicted;
-    }
-
-    const auto& x_n = solution_history_.back();  // Most recent solution
-
-    if (solution_history_.size() == 1 || timestep_history_.empty()) {
-        // Only 1 solution in history: 0th order hold (predict same as last)
-        predicted = x_n;
-        spdlog::trace("Predictor: 0th order hold (predict = x_n)");
-        return predicted;
-    }
-
-    // Linear or quadratic extrapolation
-    const auto& x_n_minus_1 = solution_history_[solution_history_.size() - 2];
-    const Real dt_prev = timestep_history_.back();
-
-    if (degree < 2 || solution_history_.size() == 2 || timestep_history_.size() < 2) {
-        // Linear extrapolation: x_pred = x_n + (x_n - x_{n-1}) * dt_current / dt_prev
-        Real ratio = current_dt / dt_prev;
-        for (std::size_t i = 0; i < system_size; ++i) {
-            predicted[i] = x_n[i] + ratio * (x_n[i] - x_n_minus_1[i]);
+    // Newton interpolation through the last accepted endpoints. The two
+    // secant slopes of a parabola live at different interval midpoints.
+    const auto& last = points.back();
+    const auto& before = points[points.size() - 2];
+    const Real h1 = timestep_history_.back();
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        Real slope = (last[i] - before[i]) / h1;
+        if (degree > 1) {
+            const Real h2 = timestep_history_[timestep_history_.size() - 2];
+            const Real previous = (before[i] - points[points.size() - 3][i]) / h2;
+            slope += (dt + h1) / (h1 + h2) * (slope - previous);
         }
-        spdlog::trace("Predictor: Linear extrapolation (ratio={:.3f})", ratio);
-    } else {
-        // Newton interpolation through the last three accepted endpoints.
-        // The two secant slopes live at different interval midpoints.
-        const auto& x_n_minus_2 = solution_history_[solution_history_.size() - 3];
-        const Real dt_prev_2 = timestep_history_[timestep_history_.size() - 2];
-        const Real weight = (current_dt + dt_prev) / (dt_prev + dt_prev_2);
-        for (std::size_t i = 0; i < system_size; ++i) {
-            const Real slope = (x_n[i] - x_n_minus_1[i]) / dt_prev;
-            const Real previous = (x_n_minus_1[i] - x_n_minus_2[i]) / dt_prev_2;
-            predicted[i] = x_n[i] + current_dt * (slope + weight * (slope - previous));
-        }
+        value[i] += dt * slope;
     }
-    return predicted;
+    return value;
+}
+
+DenseVector TransientSolver::device_charges(const DenseVector& solution) const {
+    DenseVector node_voltages(mna_.num_nodes + 1, 0.0);  // ground first
+    std::copy_n(solution.begin(), mna_.num_nodes, node_voltages.begin() + 1);
+    DenseVector charges;
+    for (const auto& device : circuit_.get_devices()) device->append_charges(node_voltages, charges);
+    return charges;
+}
+
+std::uint32_t TransientSolver::charge_order(IntegrationMethod method) const {
+    return method == IntegrationMethod::BACKWARD_EULER || charge_history_.size() < 3 ? 1 : 2;
+}
+
+// SPICE's rule for a charge. The divided difference of the last points gives
+// the derivative of the order of the formula, and with it the local error:
+// h^2 Q''/2 of BE, 2/9 h^3 Q''' of BDF2 and h^3 Q'''/12 of the trapezoidal
+// rule. BDF3 is judged by the error of BDF2, as its node voltages are, and
+// the methods with a smaller constant by the next larger one. While there
+// are only two points, every method is judged by BE's error. The tolerance
+// is LTE_RELTOL of the charge, or of CHGTOL when the charge is smaller, or
+// what the tolerance of its current allows in the step.
+Real TransientSolver::charge_error(const DenseVector& charges, Real dt, IntegrationMethod method) const {
+    if (charge_history_.size() < 2 || charge_history_.back().size() != charges.size()) {
+        return 0.0;  // too few points since the start or the last breakpoint
+    }
+    const std::uint32_t order = charge_order(method);
+    // The distance of the new point from the line (parabola) through the
+    // points before it is Q''/2 (Q'''/6) times these products of intervals
+    const Real two = dt + timestep_history_.back();
+    Real factor = dt / two;
+    if (order == 2) {
+        const Real three = two + timestep_history_[timestep_history_.size() - 2];
+        const bool trapezoidal = method == IntegrationMethod::TRAPEZOIDAL || method == IntegrationMethod::TR_BDF2;
+        factor = (trapezoidal ? 6.0 / 12.0 : 6.0 * 2.0 / 9.0) * dt * dt / (two * three);
+    }
+
+    const auto& tran = config_.transient;
+    const DenseVector predicted = extrapolate(charge_history_, dt, order);
+    const auto& last = charge_history_.back();
+    const auto& before = charge_history_[charge_history_.size() - 2];
+    Real worst = 0.0;
+    for (std::size_t i = 0; i < charges.size(); ++i) {
+        const Real current = std::max(std::abs(charges[i] - last[i]) / dt,
+                                      std::abs(last[i] - before[i]) / timestep_history_.back());
+        const Real tolerance = std::max(
+            tran.lte_reltol * std::max({std::abs(charges[i]), std::abs(last[i]), tran.chgtol}),
+            dt * (tran.abstol + tran.lte_reltol * current));
+        worst = std::max(worst, factor * std::abs(charges[i] - predicted[i]) / tolerance);
+    }
+    return worst;
 }
 
 std::pair<Real, bool> TransientSolver::adjust_timestep(Real current_dt,
@@ -898,8 +898,8 @@ std::uint32_t TransientSolver::next_order(const DenseVector& accepted, Real dt) 
     // The factors turn it into the error of one step of BE and of BDF2.
     const Real two = dt + timestep_history_.back();
     const Real three = two + timestep_history_[timestep_history_.size() - 2];
-    const Real error_be = estimate_lte(predict_solution(dt, 1), accepted) * dt / two;
-    const Real error_bdf2 = estimate_lte(predict_solution(dt, 2), accepted) /
+    const Real error_be = estimate_lte(extrapolate(solution_history_, dt, 1), accepted) * dt / two;
+    const Real error_bdf2 = estimate_lte(extrapolate(solution_history_, dt, 2), accepted) /
                             (three * (1.0 / dt + 1.0 / two));
     const auto longest_step = [&](Real error, Real power) {
         return std::pow(lte_target() / std::max(error, 1e-10), 1.0 / power);
@@ -1370,6 +1370,7 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
     history_count_ = 0;
     timestep_history_.clear();
     solution_history_.clear();
+    charge_history_.clear();
     for (const auto& device : circuit_.get_devices()) {
         device->reset_state();
     }

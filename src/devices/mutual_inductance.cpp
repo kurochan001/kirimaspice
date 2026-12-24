@@ -3,6 +3,7 @@
 
 // src/devices/mutual_inductance.cpp
 #include "kirimaspice/devices/mutual_inductance.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/inductor.hpp"
 #include <spdlog/spdlog.h>
 #include <cmath>
@@ -292,7 +293,7 @@ void MutualInductance::stamp_transient(MNASystem& mna,
     stamp_hist(np1_idx, nn1_idx, delta_i1);
     stamp_hist(np2_idx, nn2_idx, delta_i2);
 
-    // Keep the coupled companion model of this step for get_physical_lte
+    // Keep the coupled companion model of this step for append_charges
     stamped_ = true;
     stamped_g11_ = g11_target;
     stamped_g12_ = g12;
@@ -307,74 +308,44 @@ void MutualInductance::stamp_transient(MNASystem& mna,
     stamped_di2_ = delta_i2;
 }
 
-Real MutualInductance::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    auto node_voltage = [&](NodeId n) { return (n == NODE_GND) ? 0.0 : node_voltages[n]; };
+void MutualInductance::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
+    // The fluxes L I, with the currents of this solution from the stamped
+    // companion of the coupled inductors
+    if (!stamped_ || stamped_dt_ <= 0.0) return;
+    const auto branch_voltage = [&](const Inductor& l) {
+        return core::accepted_node_voltage(node_voltages, l.np()) - core::accepted_node_voltage(node_voltages, l.nn());
+    };
     if (group_) {
-        // The group's fluxes L I, predicted and from the stamped companion
-        if (!lead_ || !stamped_ || stamped_dt_ <= 0.0) {
-            return 0.0;
-        }
+        if (!lead_) return;
         const std::size_t n = group_->inductors.size();
         const auto lm = group_->inductance_matrix();
-        std::vector<Real> v(n), i_new(n, 0.0), i_old(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            const auto* ind = static_cast<const Inductor*>(group_->inductors[i]);
-            v[i] = node_voltage(ind->np()) - node_voltage(ind->nn());
-            i_old[i] = ind->current_prev();
+        std::vector<Real> i_new(group_i_.begin(), group_i_.end());
+        for (std::size_t j = 0; j < n; ++j) {
+            const Real v = branch_voltage(*static_cast<const Inductor*>(group_->inductors[j]));
+            for (std::size_t i = 0; i < n; ++i) i_new[i] += group_g_[i][j] * v;
         }
         for (std::size_t i = 0; i < n; ++i) {
-            for (std::size_t j = 0; j < n; ++j) i_new[i] += group_g_[i][j] * v[j];
-            i_new[i] += group_i_[i];
+            Real flux = 0.0;
+            for (std::size_t j = 0; j < n; ++j) flux += lm[i][j] * i_new[j];
+            charges.push_back(flux);
         }
-        Real worst = 0.0;
-        for (std::size_t i = 0; i < n; ++i) {
-            const auto* ind = static_cast<const Inductor*>(group_->inductors[i]);
-            Real pred = stamped_dt_ * ind->voltage_prev(), corr = 0.0;
-            for (std::size_t j = 0; j < n; ++j) {
-                pred += lm[i][j] * i_old[j];
-                corr += lm[i][j] * i_new[j];
-            }
-            worst = std::max(worst, Inductor::flux_lte(pred, corr, chgtol));
-        }
-        return worst;
+        return;
     }
-    auto* ind1 = dynamic_cast<const Inductor*>(L1_);
-    auto* ind2 = dynamic_cast<const Inductor*>(L2_);
-    if (!ind1 || !ind2 || !stamped_ || stamped_dt_ <= 0.0) {
-        return 0.0;
-    }
-
-    // node_voltages is indexed by node id (index 0 = ground)
-    auto node_v = [&](NodeId n) { return (n == NODE_GND) ? 0.0 : node_voltages[n]; };
-    const Real v1 = node_v(ind1->np()) - node_v(ind1->nn());
-    const Real v2 = node_v(ind2->np()) - node_v(ind2->nn());
-
-    // Currents of the new solution from the coupled companion model
+    const auto* ind1 = dynamic_cast<const Inductor*>(L1_);
+    const auto* ind2 = dynamic_cast<const Inductor*>(L2_);
+    if (!ind1 || !ind2) return;
+    const Real v1 = branch_voltage(*ind1), v2 = branch_voltage(*ind2);
     const Real i1 = stamped_g11_ * v1 + stamped_g12_ * v2 + stamped_i1_;
     const Real i2 = stamped_g12_ * v1 + stamped_g22_ * v2 + stamped_i2_;
-
-    const Real L1 = ind1->inductance();
-    const Real L2 = ind2->inductance();
-    const Real M = k_ * std::sqrt(L1 * L2);
-
-    // dΦ/dt = V: predict each flux from the previous point (the inductors
-    // still hold I_n and V_n until the step is accepted)
-    const Real i1_n = ind1->current_prev();
-    const Real i2_n = ind2->current_prev();
-    const Real phi1_pred = L1 * i1_n + M * i2_n + stamped_dt_ * ind1->voltage_prev();
-    const Real phi2_pred = M * i1_n + L2 * i2_n + stamped_dt_ * ind2->voltage_prev();
-    const Real phi1_corr = L1 * i1 + M * i2;
-    const Real phi2_corr = M * i1 + L2 * i2;
-
-    return std::max(Inductor::flux_lte(phi1_pred, phi1_corr, chgtol),
-                    Inductor::flux_lte(phi2_pred, phi2_corr, chgtol));
+    const Real m = k_ * std::sqrt(ind1->inductance() * ind2->inductance());
+    charges.insert(charges.end(), {ind1->inductance() * i1 + m * i2, m * i1 + ind2->inductance() * i2});
 }
 
 // Each inductor has accepted the current of its own companion
 // (Inductor::accept_solution); the solution also carries the current that
 // this device stamped on top of it (stamp_transient), which is added here.
 // The two together are the coupled companion of the step, the same model
-// as get_physical_lte evaluates, for every method and stage.
+// as append_charges evaluates, for every method and stage.
 void MutualInductance::accept_solution(const DenseVector& node_voltages) {
     if (!L1_ || !L2_ || !stamped_) return;  // no step stamped (the start under UIC)
     if (group_) {

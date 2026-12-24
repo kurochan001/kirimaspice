@@ -493,43 +493,20 @@ void MOSFET_BSIM4<P>::reset_state() {
 //==============================================================================
 
 template<Polarity P>
-Real MOSFET_BSIM4<P>::get_physical_lte(Real chgtol, const DenseVector& node_voltages) const {
-    if (!is_dynamic()) {
-        return 0.0;
-    }
-
+void MOSFET_BSIM4<P>::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
     const Real vg = core::accepted_node_voltage(node_voltages, gate_);
     const Real vd = core::accepted_node_voltage(node_voltages, drain_);
     const Real vs = core::accepted_node_voltage(node_voltages, source_);
     const Real vb = core::accepted_node_voltage(node_voltages, bulk_);
-    const auto& start = cap_dt_ > 0 && cap_tr_bdf2_ && cap_tr_bdf2_->stage == 2
-                            ? saved_history_ : history_;
+    const Real v_overlap = core::accepted_node_voltage(node_voltages, overlap_gate_node());
 
     const BSIM4OperatingPoint op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
-    const Real v_overlap = core::accepted_node_voltage(node_voltages, overlap_gate_node());
     const BSIM4Capacitances caps = core_.compute_capacitances(v_overlap, vd, vs, vb, op.vth, temperature_);
-
-    Real total_lte_sq = 0.0;
-
-    const auto branches = capacitive_branches(caps, v_overlap, vd, vs, vb);
-    for (std::size_t k = 0; k < branches.size(); ++k) {
-        const auto& branch = branches[k];
-        if (branch.capacitance <= 0.0 && !branch.nonlinear_charge) continue;
-        const Real prev = start.branch_q[k];
-        const Real q = branch.charge();
-        const Real error = (q - prev) / (chgtol + std::max(std::abs(prev), std::abs(q)));
-        total_lte_sq += error * error;
-    }
-
+    for (const auto& branch : capacitive_branches(caps, v_overlap, vd, vs, vb)) charges.push_back(branch.charge());
     if (params_.uses_terminal_charges()) {
         const auto q = core_.intrinsic_charges({vg, vd, vs, vb}, temperature_, theta0vb0_);
-        for (int i = 0; i < 4; ++i) {
-            const Real prev = start.intrinsic_q[i].latest();
-            const Real error = (q[i] - prev) / (chgtol + std::max(std::abs(prev), std::abs(q[i])));
-            total_lte_sq += error * error;
-        }
+        charges.insert(charges.end(), q.begin(), q.end());
     }
-    return std::sqrt(total_lte_sq);
 }
 
 //==============================================================================

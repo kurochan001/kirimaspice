@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/klu_solver.hpp"
@@ -260,9 +261,10 @@ TEST(TransientMethods, TrBdf2RepeatedDacEdgesAndRollback) {
     }
 }
 
-// The vector for physical LTE, like accept_solution, has ground at zero.
-// With distinct pin voltages, a one-place shift produces a nonzero error
-// even at rest. A changed candidate must also be observable before accept.
+// The vector for the charges, like accept_solution, has ground at zero. The
+// charges follow the nodes of the device, and only those: a one-place shift
+// would react to another node. They are those of the candidate, before it is
+// accepted, and accepting or restoring a point does not change them.
 TEST(TransientMethods, JunctionChargeEstimatesUseTheCandidateAtTheCorrectNodes) {
     for (const std::string device : {
              "D1 a c dm\n.model dm D cjo=2p",
@@ -282,13 +284,28 @@ TEST(TransientMethods, JunctionChargeEstimatesUseTheCandidateAtTheCorrectNodes) 
         v.at(deck.circuit->get_node_id("d")) = 0.1;
         part->accept_operating_point(v);
         part->save_state();
-        EXPECT_NEAR(part->get_physical_lte(1e-14, v), 0, 1e-12);
-        DenseVector changed = v;
-        changed.at(deck.circuit->get_node_id("c")) += 0.05;
-        EXPECT_GT(part->get_physical_lte(1e-14, changed), 0);
-        part->accept_solution(changed);
-        part->restore_state();
-        EXPECT_NEAR(part->get_physical_lte(1e-14, v), 0, 1e-12);
+        const auto charges_at = [&](const DenseVector& x) {
+            std::vector<Real> charges;
+            part->append_charges(x, charges);
+            return charges;
+        };
+        const auto charges = charges_at(v);
+        ASSERT_FALSE(charges.empty());
+        const auto nodes = part->nodes();
+        for (const char* name : {"a", "b", "c", "d"}) {
+            SCOPED_TRACE(name);
+            const NodeId node = deck.circuit->get_node_id(name);
+            DenseVector changed = v;
+            changed.at(node) += 0.05;
+            if (std::find(nodes.begin(), nodes.end(), node) == nodes.end()) {
+                EXPECT_EQ(charges_at(changed), charges);
+                continue;
+            }
+            EXPECT_NE(charges_at(changed), charges);
+            part->accept_solution(changed);
+            part->restore_state();
+            EXPECT_EQ(charges_at(v), charges);
+        }
     }
 }
 
@@ -313,20 +330,31 @@ TEST(TransientMethods, AdaptiveJunctionCapacitanceDoesNotStallAfterWarmup) {
 TEST(TransientMethods, MesfetChargeEstimateUsesTheWholeTrBdf2Step) {
     for (const std::string model : {"NMF", "PMF"}) {
         SCOPED_TRACE(model);
-        const std::string ramp = "gate ramp\nVd d 0 1\nVg out 0 PWL(0 0 0.1 1)\n"
+        const std::string wave = "gate sine\nVd d 0 1\nVg out 0 SIN(0.2 0.1 1k)\n"
                                  "Z1 d out 0 zm\n.model zm " + model + " cgs=1p cgd=0 cds=0\n";
-        auto [r, gate] = run("method=tr_bdf2 adaptive_step=1 trtol=0.03 chgtol=1e-18",
-                             "1m 30m 0 1m", ramp);
-        ASSERT_GT(r.timepoints.size(), 21u);
+        auto [r, gate] = run("method=tr_bdf2 adaptive_step=1 trtol=0.5 chgtol=1e-18 lte_reltol=1e-3",
+                             "1u 2m 0 1m", wave);
+        ASSERT_GT(r.timepoints.size(), 40u);
         EXPECT_GT(r.stats.timestep_rejects, 0u);
-        // After warm-up the physical estimate includes the change in the
-        // 1 pF gate-source charge from the previous accepted endpoint.
-        for (std::size_t i = 21; i < r.timepoints.size(); ++i) {
-            const Real previous = 1e-12 * r.timepoints[i - 1].node_voltages.at(gate);
-            const Real charge = 1e-12 * r.timepoints[i].node_voltages.at(gate);
-            EXPECT_LE(std::abs(charge - previous),
-                      0.03 * (1e-18 + std::max(std::abs(previous), std::abs(charge))));
+        // The source holds the gate, so only the 1 pF gate-source charge sets
+        // the steps. Its error is h^3 q''' / 12 over the whole step from the
+        // previous accepted endpoint, with q''' from the accepted points.
+        Real largest = 0.0;
+        for (std::size_t i = 4; i < r.timepoints.size(); ++i) {
+            const auto q = [&](std::size_t k) { return 1e-12 * r.timepoints[k].node_voltages.at(gate); };
+            const Real h = r.timepoints[i].time - r.timepoints[i - 1].time;
+            const Real h1 = r.timepoints[i - 1].time - r.timepoints[i - 2].time;
+            const Real h2 = r.timepoints[i - 2].time - r.timepoints[i - 3].time;
+            const Real slope = (q(i) - q(i - 1)) / h, previous = (q(i - 1) - q(i - 2)) / h1;
+            const Real second = (slope - previous) / (h + h1);  // q'' / 2, one step apart
+            const Real before = (previous - (q(i - 2) - q(i - 3)) / h2) / (h1 + h2);
+            const Real error = h * h * h * std::abs(6.0 * (second - before) / (h + h1 + h2)) / 12.0;
+            const Real tolerance = std::max(1e-3 * std::max({std::abs(q(i)), std::abs(q(i - 1)), 1e-18}),
+                                            h * (1e-12 + 1e-3 * std::max(std::abs(slope), std::abs(previous))));
+            largest = std::max(largest, error / tolerance);
         }
+        EXPECT_LE(largest, 0.5 * (1.0 + 1e-9));
+        EXPECT_GT(largest, 0.4);  // the estimate, not another limit, sets the steps
     }
 }
 
@@ -341,9 +369,22 @@ TEST(TransientMethods, Bsim3ClearsTheTrialStageOnAcceptanceAndRollback) {
     const auto& x = r.timepoints.back().node_voltages;
     DenseVector accepted{0.0};
     accepted.insert(accepted.end(), x.begin(), x.end());
-    // The change from an accepted point to itself is zero, including after
-    // discarding a trial stamped with stage-2 coefficients.
-    EXPECT_NEAR(device->get_physical_lte(1e-15, accepted), 0.0, 1e-12);
+    // Discarding a trial stamped with stage-2 coefficients leaves the charges
+    // and the next stamp as they were.
+    const auto charges_at_the_point = [&] {
+        std::vector<Real> charges;
+        device->append_charges(accepted, charges);
+        return charges;
+    };
+    const auto next_stamp = [&] {
+        MNASystem mna;
+        mna.resize(x.size(), 0);
+        device->stamp_transient(mna, x, 0.01, IntegrationMethod::BACKWARD_EULER, nullptr, nullptr);
+        return mna.b;
+    };
+    const auto charges = charges_at_the_point();
+    const auto rhs = next_stamp();
+    ASSERT_FALSE(charges.empty());
     device->save_state();
     MNASystem mna;
     mna.resize(x.size(), 0);
@@ -358,7 +399,36 @@ TEST(TransientMethods, Bsim3ClearsTheTrialStageOnAcceptanceAndRollback) {
     stage.alpha1 = -(1.0 + stage.alpha2);
     device->stamp_transient(mna, x, stage.full_dt, IntegrationMethod::TR_BDF2, nullptr, &stage);
     device->restore_state();
-    EXPECT_NEAR(device->get_physical_lte(1e-15, accepted), 0.0, 1e-12);
+    EXPECT_EQ(charges_at_the_point(), charges);
+    EXPECT_EQ(next_stamp(), rhs);
 }
 
 }  // namespace
+
+// A behavioural source that switches in the middle of a step makes the
+// current of a capacitor, or the voltage of an inductor, jump at a time that
+// is no breakpoint. The error of the charge then shrinks no faster than its
+// tolerance, wherever the jump lies, and the run must still end.
+TEST(TransientMethods, JumpOfACurrentDoesNotStopAnAdaptiveRun) {
+    const Real golden = 0.6180339887498949;  // spreads the instants evenly
+    for (const std::string method : {"gear2", "trap"}) {
+        for (int k = 0; k < 30; ++k) {
+            const Real level = 0.3 + 0.4 * std::fmod(k * golden, 1.0);
+            SCOPED_TRACE(method + " " + std::to_string(level));
+            const std::string gate = "jump\nVg g 0 pulse(0 1 1u 1u 1u 50u 200u)\n";
+            const std::string test = "V(g)>" + std::to_string(level) + " ? 10 : 0";
+            const std::string options = "adaptive_step=1 method=" + method;
+            const Real after = 20e-6 - (1.0 + std::stod(std::to_string(level))) * 1e-6;
+
+            auto [c, vc] = run(options, "0.1u 20u 0 1u",
+                               gate + "B1 0 out I={" + test + "}\nC1 out 0 10u\nR1 out 0 10\n");
+            const Real charged = 100.0 * -std::expm1(-after / 100e-6);
+            EXPECT_NEAR(c.timepoints.back().node_voltages.at(vc), charged, 2e-3 * charged);
+
+            auto [l, vl] = run(options, "0.1u 20u 0 1u",
+                               gate + "B1 x 0 V={" + test + "}\nL1 x out 10u\nR1 out 0 1\n");
+            const Real driven = 10.0 * -std::expm1(-after / 10e-6);
+            EXPECT_NEAR(l.timepoints.back().node_voltages.at(vl), driven, 2e-3 * driven);
+        }
+    }
+}

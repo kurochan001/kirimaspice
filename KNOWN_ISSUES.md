@@ -70,9 +70,6 @@ The known-failure list is empty.
   skipped (the twenty comparison tests, which looked for their data in the
   wrong directory then, `TemperatureSweepValidation` and
   `VdsatBranchSelection`), 7 failed and 1 was disabled.
-- **`LTEToleranceTest.CHGTOL_TighterRequiresMoreSteps` compares two circuits
-  at rest,** so it does not test `CHGTOL` ([analyses](#analyses)). It waits
-  for a decision on what `CHGTOL` should do.
 - **Some tests check little.** `MinimalBJTPhase` checks the sign of an
   amplifier's gain and that it is above 0.1; `BJTWithRbPhase` allows 0.1 V
   for an output of 0.47 V. The tests of the simplified BSIM3 mostly compare
@@ -272,18 +269,13 @@ document also lists differences not decided there.
 Measured with the program built from commit `91af284`, unless an entry
 says otherwise.
 
-- **`CHGTOL` means different things on adaptive steps.** A bipolar transistor
-  divides the change of its charges by `CHGTOL` alone, so `CHGTOL` sets its
-  steps: an inverter with 1 kΩ takes 404 points in 200 ns with 1e-9 C, 1295
-  with the default 1e-14 C, and with 1e-16 C it stops at the limit of 100 000
-  steps. The other devices divide by the charge itself plus `CHGTOL`, without
-  `LTE_RELTOL`. A charge then contributes at most 2, below the default
-  `TRTOL=7`, and `CHGTOL` has little effect: none on an RC charge, and 307 to
-  387 points for a diode between 1e-20 and 1e-9 C (measured 2026-12-24).
+- **Some devices report no charge to the adaptive step control:** VDMOS, GaN
+  HEMT, SiC MOSFET, FinFET and the transmission lines. `CHGTOL` does not act
+  on them, and only their node voltages set the steps.
 - **Adaptive steps without a `METHOD` damp an oscillation,** as BDF2 does. An
   LC circuit (1 mH, 1 µF, a step of 10 V, `.TRAN 1u 2m 0 2m UIC`) is up to
-  0.74 V off after ten periods with `ADAPTIVE_STEP=1` (3144 points) and
-  0.19 V with `METHOD=TRAP` (4200 points). Name `METHOD=TRAP` for oscillators
+  0.74 V off after ten periods with `ADAPTIVE_STEP=1` (3155 points) and
+  0.19 V with `METHOD=TRAP` (4212 points). Name `METHOD=TRAP` for oscillators
   (measured 2026-12-24).
 - **A transient takes longer than in ngspice-47.** A ladder of 200
   sections of 100 Ω and 10 pF (201 unknowns), `.TRAN 1n 10u` with 10 001

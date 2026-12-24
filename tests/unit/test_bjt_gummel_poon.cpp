@@ -17,6 +17,7 @@
 #include <numbers>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
@@ -421,7 +422,10 @@ TYPED_TEST(BjtSharedModel, ExternalCollectorChargeFollowsTheContactAndSurvivesRo
     q.save_state();
     v[3] = TypeParam::polarity * .2;
     const Real expected = (1.0 - p.xcjc) * p.cjc * .2;
-    EXPECT_NEAR(q.get_physical_lte(expected, v), 1.0, 1e-12);
+    std::vector<Real> charges;
+    q.append_charges(v, charges);
+    ASSERT_EQ(charges.size(), 3u);  // base-emitter, base-collector and external
+    EXPECT_NEAR(charges[2], expected, 1e-24);
     q.accept_solution(v);
     EXPECT_NEAR(q.get_charge(), expected, 1e-24);
     q.restore_state();

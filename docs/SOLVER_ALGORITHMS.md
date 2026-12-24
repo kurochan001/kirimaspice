@@ -789,22 +789,39 @@ two measured fixed-step runs to illustrate the decision.
 | `max_step`, `min_step` | 1 µs, 10⁻¹⁵ s; `max_step` is `TMAX`, or `TSTEP` if omitted or zero, after parsing | Bounds of the step |
 | `lte_abstol`, `lte_reltol` | 1 µV, 10⁻³ | Scales of `E_V` |
 | `trtol` | 7 | A trial step is accepted when `E ≤ trtol` |
-| `chgtol` | 10⁻¹⁴ C | Scale of the devices' charge estimates |
+| `chgtol` | 10⁻¹⁴ C | Smallest charge that the relative tolerance of a charge uses |
 | `error_est` | `PHYSICAL` | Which voltage estimates are compared |
 | `adaptive_order`, `max_order` | `true`, 2 | Select the order up to `max_order` (BE, BDF2, BDF3) only with `METHOD` omitted or `auto`. A named method sets `adaptive_order=false`. |
 
-After 20 accepted steps since startup or a source breakpoint, the solver also considers
-estimates from dynamic devices that supply one. For example, the capacitor predicts charge from
-the last accepted charge and current, `Q_pred = Q_n + h × I_n`. The candidate
-voltage gives `Q_corr = C v_next`. The normalized error is
-`|Q_corr − Q_pred| / (max(|Q_corr|, |Q_pred|) + CHGTOL)`.
-An uncoupled inductor likewise predicts `Φ_pred = Φ_n + h × V_n` and compares it
-with `L i_next` from the candidate companion current. A constant current through a
-capacitor or constant voltage across an inductor gives an exact linear prediction,
-including when the next step size changes.
-The solver takes the maximum of the voltage and device estimates as `E`. Rejection restores
-device state and retries from the same starting time. Acceptance records the solution and the
-step actually taken.
+**The charges are judged beside the voltages, by SPICE's rule.** Every capacitance, junction, gate
+and inductor reports its charge or flux at the trial solution (`Device::append_charges`). The
+difference of the last points gives its derivative, and with it the local error of the formula
+in use (`charge_error`):
+
+| Formula of the step | Error of a charge |
+| --- | --- |
+| BE, and every formula while only two points are accepted | `h² Q'' / 2` |
+| BDF2, NDF2 and BDF3 | `2/9 h³ Q'''` |
+| TRAP and TR-BDF2 | `h³ Q''' / 12` |
+
+It is compared with
+
+`max(LTE_RELTOL × max(|Q|, |Q_prev|, CHGTOL), h × (ABSTOL + LTE_RELTOL × |I|))`
+
+`CHGTOL` is the charge below which the tolerance no longer shrinks with the charge. The second
+term, with the current `I = ΔQ / h`, lets a charge pass through zero while its current is large.
+For an inductor the flux takes the place of the charge and the voltage that of the current, so
+its current is controlled too. The estimate needs two accepted points since startup or the last
+source breakpoint. `ERROR_EST` does not change it.
+
+![Tolerance of a charge against the charge, on logarithmic axes. Without a current it is 1e-17 C up to CHGTOL = 1e-14 C and a thousandth of the charge above. A current of 1 mA through a step of 1 ns raises it to 1e-15 C for charges below 1 pC.](figures/solver-charge-tolerance.svg)
+
+A trial is accepted when both the voltages and the charges pass, and the shorter of their two
+proposals is the next step. Below, `E` is either estimate. When a current jumps in the middle of
+a step, the error of its charge shrinks no faster than its tolerance. At `min_step` the charges
+therefore no longer refuse a solution: what is left of the jump is 1 fs long.
+Rejection restores device state and retries from the same starting time. Acceptance records the
+solution and the step actually taken.
 
 The following step is the accepted one times a multiplier. A local indicator cannot guarantee a
 maximum error for the whole waveform.
@@ -820,14 +837,14 @@ maximum error for the whole waveform.
 The automatic order does not return to BE: the estimate of BDF2 is its difference from
 BE, so BE could not take a longer step. BDF3 is left to `MAXORD=3` because it is not A-stable.
 On a series RLC circuit with a resonance at 100 kHz and Q = 1000, driven by a sine of 1 V and
-1 kHz for 10 ms, orders up to 2 take 457 points and stay within 0.014 V of the exact waveform.
-With `MAXORD=3` the solver takes 54 360 points, and the waveform reaches 5 V. BDF3 saves
-steps where nothing oscillates: an RC charge over 5 time constants takes 51 points instead of 88
-(measured 2026-12-24).
+1 kHz for 10 ms, orders up to 2 take 5510 points and stay within 0.015 V of the exact waveform.
+With `MAXORD=3` the solver takes 46 152 points for the same error: only the tolerance keeps the
+oscillation from growing. BDF3 saves steps where nothing oscillates: an RC charge over 5 time
+constants (`.TRAN 10u 5m 0 5m UIC`) takes 44 points instead of 74 (measured 2026-12-24).
 
 The controller uses $p=1$ for a comparison with BE (including NDF2 against BE)
 and $p=2$ for BDF3 against BDF2. Pure prediction uses $p=1$ for a line
-(always for BE) and $p=2$ for a quadratic. The device estimate takes $p=1$ when it dominates.
+(always for BE) and $p=2$ for a quadratic. For the charges, $p$ is the order of the error in the table above.
 A rejected step that cannot shrink any further returns `TIMESTEP_TOO_SMALL`.
 
 [Adaptive API example](TRANSIENT_ANALYSIS.md#adaptive-stepping-in-the-library) ·
@@ -902,8 +919,10 @@ solver choose between BE and BDF2 with `adaptive_order=true` and `max_order=2`.
 | `TR_BDF2` | Adaptive | 150 | 900 | 0.135 mV | 1.03 ms |
 | Auto (BE / BDF2) | Adaptive | 156 | 624 | 0.295 mV | 0.82 ms |
 
-The automatic order followed another rule at the commit measured here. Today it takes the
-151 steps of `GEAR2`, with the same error of 0.327 mV; the other rows are unchanged.
+The automatic order and the charge estimate followed other rules at the commit measured here.
+Today the automatic order takes the 151 steps of `GEAR2`, with the same error of 0.327 mV.
+Adaptive `BE` takes 152 steps (6.97 mV), and `GEAR3` still 126 (0.596 mV). The steps and errors
+of the other rows are unchanged.
 
 ![RC charging cost and error for six methods. Adaptive GEAR2 and NDF2 take the same step count, with lower error for NDF2.](figures/solver-cost.svg)
 
@@ -913,10 +932,10 @@ the same automatic-order run. Adaptive GEAR3 takes just 126 steps but has
 about four times the error of adaptive NDF2. The next plot isolates the
 step sequences for GEAR2, NDF2 and automatic order.
 
-![Step length over 10 ms. GEAR2 and NDF2 nearly overlap and take 151 steps each. Automatic order takes 156. All three reach the 100 µs ceiling at about 2 ms.](figures/solver-adaptive-steps.svg)
+![Step length over 10 ms. GEAR2, NDF2 and automatic order take 151 steps each. Automatic order lies on GEAR2 and NDF2 nearly so. All three reach the 100 µs ceiling at about 2 ms.](figures/solver-adaptive-steps.svg)
 
 The figure shows the step taken from each accepted point. GEAR2 reached the ceiling at
-2.07 ms, NDF2 at 2.00 ms and automatic order at 2.14 ms. None recorded an LTE rejection.
+2.07 ms, as automatic order did, and NDF2 at 2.00 ms. None recorded an LTE rejection.
 Each took a shorter final step to reach the stop time.
 
 For each run, linearly interpolate `v(out)` onto the same 1 µs grid and take the largest
