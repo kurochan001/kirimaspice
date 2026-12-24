@@ -371,8 +371,8 @@ public:
         return *reference_;
     }
     Real evaluate(Real time) const override { return reference_shape().evaluate(time); }
-    void breakpoints(Real stop, std::vector<Real>& out) const override {
-        reference_shape().breakpoints(stop, out);
+    void breakpoints(Real stop, std::size_t periods, std::vector<Real>& out) const override {
+        reference_shape().breakpoints(stop, periods, out);
     }
 
 private:

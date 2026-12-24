@@ -1608,7 +1608,12 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
 
 std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
         Real t_first, Real t_stop, Real timestep) const {
-    // The breakpoints of the sources, where the integration starts again
+    // The breakpoints of the sources, where the integration starts again.
+    // Every period of a source takes a step at least, so ITL5 ends the run
+    // before it can pass more periods than it allows steps: a TSTOP far
+    // beyond them takes no memory.
+    const std::size_t periods = config_.transient.max_timesteps > 0
+        ? std::size_t{config_.transient.max_timesteps} + 1 : std::numeric_limits<std::size_t>::max();
     std::vector<Real> breakpoints;
     for (const auto& device : circuit_.get_devices()) {
         const devices::Waveform* waveform = nullptr;
@@ -1618,7 +1623,7 @@ std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
             waveform = i->waveform();
         }
         if (waveform) {
-            waveform->breakpoints(t_stop, breakpoints);
+            waveform->breakpoints(t_stop, periods, breakpoints);
         }
     }
     std::sort(breakpoints.begin(), breakpoints.end());

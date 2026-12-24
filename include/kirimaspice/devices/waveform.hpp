@@ -29,9 +29,11 @@ public:
 
     /// The times in (0, t_stop) at which the waveform or its slope jumps,
     /// appended to out: the transient steps onto each of them
-    /// (TransientSolver), as SPICE does at the breakpoints of a source
-    virtual void breakpoints(Real t_stop, std::vector<Real>& out) const {
+    /// (TransientSolver), as SPICE does at the breakpoints of a source. A
+    /// periodic waveform gives those of its first `periods` periods.
+    virtual void breakpoints(Real t_stop, std::size_t periods, std::vector<Real>& out) const {
         (void)t_stop;
+        (void)periods;
         (void)out;
     }
 };
@@ -66,7 +68,7 @@ private:
 /// with PHASE in degrees (ngspice-47 holds VO + VA sin(PHASE) before TD too)
 class SinWaveform : public Waveform {
 public:
-    void breakpoints(Real t_stop, std::vector<Real>& out) const override {
+    void breakpoints(Real t_stop, std::size_t /*periods*/, std::vector<Real>& out) const override {
         if (delay_ > 0.0 && delay_ < t_stop) {
             out.push_back(delay_);
         }
@@ -115,10 +117,10 @@ private:
 class PulseWaveform : public Waveform {
 public:
     /// The four corners of each period: TD + k PER + {0, TR, TR + PW, TR + PW + TF}
-    void breakpoints(Real t_stop, std::vector<Real>& out) const override {
+    void breakpoints(Real t_stop, std::size_t periods, std::vector<Real>& out) const override {
         const Real corners[] = {0.0, rise_time_, rise_time_ + pulse_width_,
                                 rise_time_ + pulse_width_ + fall_time_};
-        for (std::size_t k = 0;; ++k) {
+        for (std::size_t k = 0; k < periods; ++k) {
             const Real start = delay_ + static_cast<Real>(k) * period_;
             if (start >= t_stop) {
                 break;
@@ -208,7 +210,7 @@ private:
 /// Values before T1 are V1, values after last time point are held constant
 class PWLWaveform : public Waveform {
 public:
-    void breakpoints(Real t_stop, std::vector<Real>& out) const override {
+    void breakpoints(Real t_stop, std::size_t /*periods*/, std::vector<Real>& out) const override {
         for (const auto& [time, value] : points_) {
             if (time > 0.0 && time < t_stop) {
                 out.push_back(time);
@@ -267,7 +269,7 @@ public:
     ExpWaveform(Real v1, Real v2, Real td1, Real tau1, Real td2, Real tau2)
         : v1_(v1), v2_(v2), td1_(td1), tau1_(tau1), td2_(td2), tau2_(tau2) {}
 
-    void breakpoints(Real t_stop, std::vector<Real>& out) const override {
+    void breakpoints(Real t_stop, std::size_t /*periods*/, std::vector<Real>& out) const override {
         for (const Real t : {td1_, td2_}) {
             if (t > 0.0 && t < t_stop) {
                 out.push_back(t);

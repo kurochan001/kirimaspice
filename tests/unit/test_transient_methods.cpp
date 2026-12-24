@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "kirimaspice/devices/waveform.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/klu_solver.hpp"
 #include "kirimaspice/solvers/transient_session.hpp"
@@ -461,6 +462,33 @@ TEST(TransientMethods, JumpAtTheStartDoesNotStopAnAdaptiveRun) {
         ASSERT_GT(result.timepoints.size(), 50u);
         for (const auto& point : result.timepoints) {
             EXPECT_NEAR(point.node_voltages.at(out), exact(point.time), 5e-3) << point.time;
+        }
+    }
+}
+
+// Every period of a source takes a step at least, so a run needs the corners
+// of no more periods than ITL5 allows steps. A TSTOP of 1e11 s behind a period
+// of 2 s took 44 GB for the corners of all of them.
+TEST(TransientMethods, CornersBeyondTheLastPossibleStepAreNotListed) {
+    const devices::PulseWaveform pulse(0.0, 1.0, 1e-6, 1e-9, 1e-9, 1.0, 2.0);
+    std::vector<Real> corners;
+    pulse.breakpoints(1e11, 3, corners);
+    ASSERT_EQ(corners.size(), 12u);
+    EXPECT_DOUBLE_EQ(corners.front(), 1e-6);
+    EXPECT_DOUBLE_EQ(corners.back(), 5.000001002);
+
+    // One step from each corner to the next: ITL5 stops the run on the last
+    // corner that it allows
+    const std::string circuit = "pulses\nV1 out 0 pulse(0 1 1 1 1 1 4)\nR1 out 0 1k\nC1 out 0 1u\n";
+    for (const std::string options : {"", " adaptive_step=1"}) {
+        SCOPED_TRACE(options);
+        auto deck = parse("itl5=40" + options, "1 10000", circuit);
+        TransientSolver solver(*deck.circuit, deck.config);
+        const auto result = solver.solve(0, 10000, 1);
+        EXPECT_EQ(result.status, ConvergenceStatus::MAX_ITERATIONS);
+        ASSERT_EQ(result.timepoints.size(), 41u);
+        for (std::size_t n = 0; n < result.timepoints.size(); ++n) {
+            EXPECT_NEAR(result.timepoints[n].time, static_cast<Real>(n), 1e-9);
         }
     }
 }
