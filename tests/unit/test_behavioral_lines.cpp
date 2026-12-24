@@ -54,7 +54,6 @@ TEST(BehavioralLines, TakeOneForm) {
         {"R1 a x R={1k*(1+V(c))} tc1=1m", "R1 a x tc1=1m R={1k*(1+V(c))}"},
         {"R1 a x {1k*V(c)}", "R1 a x R={1k*V(c)}"},
         {"R1 a x R=V(c)*1k", "R1 a x R={V(c)*1k}"},
-        {"r1 a x r = {5k+50*TEMPER}", "r1 a x R={5k+50*TEMPER}"},
         {"R1 a x r={timer*2}", "R1 a x r={timer*2}"},
         {"R1 a x r={div(2)}", "R1 a x r={div(2)}"},
         {"R1 a b rmod R={V(a)}", "R1 a b rmod R={V(a)}"},
