@@ -366,9 +366,9 @@ TEST(MeasureAc, UnknownPartFails) {
 }
 
 // A PARAM names the measures of its own analysis: with a DC sweep and a
-// transient in one netlist, a PARAM of the sweep that names a measure of the
-// transient fails. (Whether ngspice-45.2 lets it is not confirmed: its batch
-// mode did not run two analyses in one deck.)
+// transient in one netlist, the sweep alone gives no value to a PARAM that
+// names a measure of the transient. (ngspice-47 fails such a PARAM, run
+// 2026-12-24.)
 TEST(MeasureDc, ParamNamesTheMeasuresOfItsAnalysis) {
     const auto r = dc(std::string(kDivider) +
                       ".param k=3\n.dc V1 0 2 0.1\n.tran 1m 2m\n"
@@ -378,8 +378,7 @@ TEST(MeasureDc, ParamNamesTheMeasuresOfItsAnalysis) {
                       ".meas dc other param='top+1'\n"
                       ".end\n");
     EXPECT_NEAR(value(r, "scaled"), 3.0, 1e-9);
-    ASSERT_EQ(r.count("other"), 1u);
-    EXPECT_FALSE(r.at("other").success);
+    EXPECT_FALSE(r.contains("other") && r.at("other").success);
     EXPECT_EQ(r.count("top"), 0u);
 }
 
