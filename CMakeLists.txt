@@ -376,6 +376,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/fourier_analyzer.cpp
     src/solvers/pole_zero_solver.cpp
     src/solvers/pencil_roots.cpp
+    src/solvers/device_curvature.cpp
     src/solvers/distortion_solver.cpp
     src/solvers/sparam_solver.cpp
     src/solvers/temperature_utils.cpp
@@ -398,6 +399,7 @@ add_library(kirimaspice_lib STATIC
     # Output
     src/output/ssf_writer.cpp
     src/output/ac_csv_writer.cpp
+    src/output/distortion_csv_writer.cpp
     src/output/monte_carlo_csv.cpp
     src/output/raw_writer.cpp     # (Nutmeg ASCII)
     src/output/raw_binary_writer.cpp  # (Raw Binary)

@@ -3,250 +3,243 @@
 
 // src/solvers/distortion_solver.cpp
 #include "kirimaspice/solvers/distortion_solver.hpp"
-#include "kirimaspice/solvers/ac_solver.hpp"
+
+#include "kirimaspice/devices/current_source.hpp"
+#include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/solvers/device_curvature.hpp"
 
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
-#include <cmath>
-#include <numbers>
 #include <algorithm>
+#include <cmath>
+#include <exception>
+#include <memory>
+#include <numbers>
+#include <optional>
 
-namespace kirimaspice {
+namespace kirimaspice::solvers {
 
-DistortionResult DistortionSolver::analyze(const circuit::CircuitGraph& /*circuit*/,
-                                            const SimulationConfig& config,
-                                            const std::vector<Real>& ac_freqs,
-                                            const std::vector<std::vector<std::complex<Real>>>& ac_results) {
-    DistortionResult result;
+namespace {
 
-    if (!config.distortion.enabled) {
-        spdlog::error("Distortion analysis not enabled");
-        return result;
+// Calls use(source, input) for each source with an input at the tone
+template <class Use>
+void for_each_input(const circuit::CircuitGraph& circuit, std::size_t tone, Use use) {
+    const auto look = [&](const auto* source) {
+        if (source && source->distortion_inputs()[tone]) use(*source, *source->distortion_inputs()[tone]);
+    };
+    for (const auto& device : circuit.get_devices()) {
+        look(dynamic_cast<const devices::VoltageSource*>(device.get()));
+        look(dynamic_cast<const devices::CurrentSource*>(device.get()));
     }
+}
 
-    if (ac_freqs.empty() || ac_results.empty()) {
-        spdlog::error("No AC analysis data available for distortion analysis");
-        return result;
+bool has_input(const circuit::CircuitGraph& circuit, std::size_t tone) {
+    bool found = false;
+    for_each_input(circuit, tone, [&](const auto&, const auto&) { found = true; });
+    return found;
+}
+
+// The curvature of every nonlinear device
+std::vector<DeviceCurvature> curvatures(const circuit::CircuitGraph& circuit, const DenseVector& bias) {
+    std::vector<const devices::Device*> nonlinear;
+    for (const auto& device : circuit.get_devices()) {
+        if (!device->is_linear()) nonlinear.push_back(device.get());
     }
-
-    spdlog::info("Starting Distortion analysis: rload={} Ω, mode={}",
-                 config.distortion.rload,
-                 static_cast<int>(config.distortion.mode));
-
-    // Extract fundamental frequency (first frequency point from AC sweep)
-    result.fundamental_freq = ac_freqs.front();
-
-    // Extract magnitude data from AC results (assume output node is index 0)
-    std::vector<Real> ac_mags;
-    ac_mags.reserve(ac_results.size());
-    for (const auto& result_vec : ac_results) {
-        if (!result_vec.empty()) {
-            ac_mags.push_back(std::abs(result_vec[0]));
-        }
-    }
-
-    result.fundamental_mag = ac_mags.empty() ? 0.0 : ac_mags[0];
-
-    // Compute harmonic distortion if requested
-    if (config.distortion.mode == SimulationConfig::Distortion::AnalysisMode::HARMONIC ||
-        config.distortion.mode == SimulationConfig::Distortion::AnalysisMode::BOTH) {
-
-        result.harmonics = compute_harmonics(result.fundamental_freq, ac_freqs, ac_mags, 9);
-
-        // Extract HD2 and HD3
-        for (const auto& h : result.harmonics) {
-            if (h.harmonic_number == 2) {
-                result.hd2_percent = h.hd_percent;
-            } else if (h.harmonic_number == 3) {
-                result.hd3_percent = h.hd_percent;
+    const std::uint32_t nodes = circuit.num_nodes() - 1;
+    const auto branches = static_cast<std::uint32_t>(circuit.get_voltage_sources().size());
+    std::vector<std::optional<DeviceCurvature>> found(nonlinear.size());
+    std::vector<std::exception_ptr> errors(nonlinear.size());
+    #pragma omp parallel if (nonlinear.size() > 1)
+    {
+        CurvatureWorkspace workspace(bias, nodes, branches);
+        #pragma omp for schedule(dynamic)
+        for (std::size_t k = 0; k < nonlinear.size(); ++k) {
+            try {
+                if (!nonlinear[k]->ac_stamps_tell_all(bias, nodes)) {
+                    throw std::runtime_error(fmt::format(
+                        "{}: .DISTO needs an expression that is linear in its ddt(), without a product of two or one inside "
+                        "another",
+                        nonlinear[k]->name()));
+                }
+                found[k].emplace(*nonlinear[k], workspace);
+            } catch (...) {
+                errors[k] = std::current_exception();
             }
         }
-
-        // Compute THD
-        result.thd_percent = compute_thd(result.harmonics);
-
-        spdlog::info("Harmonic distortion: HD2={:.4f}%, HD3={:.4f}%, THD={:.4f}%",
-                     result.hd2_percent, result.hd3_percent, result.thd_percent);
     }
-
-    // Compute intermodulation distortion if requested
-    if (config.distortion.mode == SimulationConfig::Distortion::AnalysisMode::INTERMODULATION ||
-        config.distortion.mode == SimulationConfig::Distortion::AnalysisMode::BOTH) {
-
-        Real f1 = result.fundamental_freq;
-        Real f2 = f1 * config.distortion.f2_f1_ratio;
-        result.f2_hz = f2;
-        result.im2_freq_hz = f2 - f1;           // 2nd order IM
-        result.im3_freq_hz = 2.0 * f1 - f2;     // 3rd order IM
-
-        result.imd_percent = compute_imd(f1, f2, ac_freqs, ac_mags);
-
-        spdlog::info("Intermodulation distortion: IMD={:.4f}% (f1={:.1f} Hz, f2={:.1f} Hz)",
-                     result.imd_percent, f1, f2);
+    std::vector<DeviceCurvature> result;
+    for (std::size_t k = 0; k < nonlinear.size(); ++k) {
+        if (errors[k]) std::rethrow_exception(errors[k]);
+        if (!found[k]->finite()) {
+            throw std::runtime_error(fmt::format(
+                "{}: the slopes of its currents have no finite derivatives at the operating point",
+                nonlinear[k]->name()));
+        }
+        if (!found[k]->settled()) {
+            spdlog::warn("{}: the operating point lies on a corner of its equations, where they have no series; "
+                         "the distortion is not reliable", nonlinear[k]->name());
+        }
+        result.push_back(std::move(*found[k]));
     }
-
-    result.success = true;
     return result;
 }
 
-void DistortionSolver::print_result(const DistortionResult& result) {
-    if (!result.success) {
-        fmt::print("\nDistortion analysis FAILED\n");
-        return;
+// The products at one frequency
+class Mixer {
+public:
+    Mixer(ACSolver& ac, const std::vector<DeviceCurvature>& devices, std::size_t size)
+        : ac_(ac), devices_(devices), size_(size) {}
+
+    // The product of the second order at the sum of the frequencies of a and
+    // b. A product of Re(A e^(j wa t)) and Re(B e^(j wb t)) has the phasor
+    // A B / 2 there.
+    SmallSignal second(const SmallSignal& a, const SmallSignal& b) const {
+        auto current = drawn_by_two(a, b);
+        return response(a.omega + b.omega, current);
     }
 
-    fmt::print("\n");
-    fmt::print("Distortion Analysis Results\n");
-    fmt::print("============================\n");
-    fmt::print("Fundamental: {:.3f} Hz, Magnitude: {:.6e}\n",
-               result.fundamental_freq, result.fundamental_mag);
-    fmt::print("\n");
+    // The second harmonic of a: a goes with itself once
+    SmallSignal squared(const SmallSignal& a) const {
+        auto current = drawn_by_two(a, a);
+        for (auto& i : current) i *= 0.5;
+        return response(2.0 * a.omega, current);
+    }
 
-    // Print harmonic distortion
-    if (!result.harmonics.empty()) {
-        fmt::print("Harmonic Distortion:\n");
-        fmt::print("{:>5} {:>15} {:>15} {:>15} {:>12}\\n",
-                   "No.", "Frequency (Hz)", "Magnitude", "Phase (deg)", "HD (%)");
-        fmt::print("{:->5} {:->15} {:->15} {:->15} {:->12}\\n",
-                   "", "", "", "", "");
+    // The product of the third order at 2 wa + wb, from a_a, the second
+    // harmonic of a, and a_b, the product of a and b
+    SmallSignal third(const SmallSignal& a, const SmallSignal& b, const SmallSignal& a_a,
+                      const SmallSignal& a_b) const {
+        auto current = drawn_by_two(a, a_b);
+        add_two(current, b, a_a);
+        add_three(current, a, a, b);
+        add_three(current, a, b, a);
+        add_three(current, b, a, a);
+        return response(2.0 * a.omega + b.omega, current);
+    }
 
-        for (const auto& h : result.harmonics) {
-            fmt::print("{:5d} {:15.3f} {:15.6e} {:15.3f} {:12.6f}\n",
-                      h.harmonic_number,
-                      h.frequency_hz,
-                      h.magnitude,
-                      h.phase_deg,
-                      h.hd_percent);
+    // The third harmonic of a, from its second one
+    SmallSignal cubed(const SmallSignal& a, const SmallSignal& a_a) const {
+        auto current = drawn_by_two(a, a_a);
+        add_three(current, a, a, a);
+        return response(3.0 * a.omega, current);
+    }
+
+private:
+    ComplexDenseVector drawn_by_two(const SmallSignal& a, const SmallSignal& b) const {
+        ComplexDenseVector current(size_);
+        add_two(current, a, b);
+        return current;
+    }
+    void add_two(ComplexDenseVector& current, const SmallSignal& a, const SmallSignal& b) const {
+        for (const auto& device : devices_) {
+            device.add_second(current, 0.5, a, b);
+            device.add_second(current, 0.5, b, a);
         }
-
-        fmt::print("\n");
-        fmt::print("HD2: {:.6f}%\n", result.hd2_percent);
-        fmt::print("HD3: {:.6f}%\n", result.hd3_percent);
-        fmt::print("THD: {:.6f}%\n", result.thd_percent);
-        fmt::print("\n");
+    }
+    // One order of three signals, whose product has a quarter of the phasors'
+    void add_three(ComplexDenseVector& current, const SmallSignal& a, const SmallSignal& b,
+                   const SmallSignal& c) const {
+        for (const auto& device : devices_) device.add_third(current, 0.25, a, b, c);
     }
 
-    // Print intermodulation distortion
-    if (result.f2_hz > 0.0) {
-        fmt::print("Intermodulation Distortion:\n");
-        fmt::print("F1: {:.3f} Hz\n", result.fundamental_freq);
-        fmt::print("F2: {:.3f} Hz\n", result.f2_hz);
-        fmt::print("IM2 (F2-F1): {:.3f} Hz\n", result.im2_freq_hz);
-        fmt::print("IM3 (2F1-F2): {:.3f} Hz\n", result.im3_freq_hz);
-        fmt::print("IMD: {:.6f}%\n", result.imd_percent);
-        fmt::print("\n");
-    }
-}
-
-std::vector<HarmonicComponent> DistortionSolver::compute_harmonics(
-    Real fundamental_freq,
-    const std::vector<Real>& ac_freqs,
-    const std::vector<Real>& ac_mags,
-    std::uint32_t num_harmonics) {
-
-    std::vector<HarmonicComponent> harmonics;
-
-    if (ac_mags.empty()) {
-        spdlog::warn("No AC magnitude data available for harmonic computation");
-        return harmonics;
+    // The voltages at which the linear circuit takes up the current that the
+    // devices draw
+    SmallSignal response(Real omega, const ComplexDenseVector& drawn) const {
+        SmallSignal signal{omega, ac_.solve_excited(omega, [&](ComplexMNASystem& system) {
+            for (std::size_t k = 0; k < drawn.size(); ++k) system.I[k] -= drawn[k];
+        })};
+        if (signal.x.empty()) throw std::runtime_error("the linear system has no solution");
+        return signal;
     }
 
-    Real fundamental_mag = ac_mags[0];  // Magnitude at fundamental frequency
+    ACSolver& ac_;
+    const std::vector<DeviceCurvature>& devices_;
+    std::size_t size_;
+};
 
-    // Compute harmonics (2nd through num_harmonics+1)
-    for (std::uint32_t n = 2; n <= num_harmonics + 1; ++n) {
-        Real harmonic_freq = fundamental_freq * n;
-        Real harmonic_mag = find_magnitude_at_frequency(harmonic_freq, ac_freqs, ac_mags);
+}  // namespace
 
-        HarmonicComponent h;
-        h.harmonic_number = n;
-        h.frequency_hz = harmonic_freq;
-        h.magnitude = harmonic_mag;
-        h.phase_deg = 0.0;  // Phase information not available in this simplified implementation
+DistortionSolver::DistortionSolver(const circuit::CircuitGraph& circuit, const SimulationConfig& config)
+    : circuit_(circuit), config_(config), ac_(circuit, config) {}
 
-        // Calculate HD percentage: HD_n = (V_n / V_1) * 100%
-        if (fundamental_mag > 1e-12) {
-            h.hd_percent = (harmonic_mag / fundamental_mag) * 100.0;
-        } else {
-            h.hd_percent = 0.0;
+DistortionResult DistortionSolver::solve(const SimulationConfig::Distortion& request) {
+    DistortionResult result;
+    const auto fail = [&](std::string message) {
+        result.error_message = std::move(message);
+        return result;
+    };
+    if (!has_input(circuit_, 0)) return fail("no source has DISTOF1");
+    const bool two_tones = request.f2_over_f1.has_value();
+    if (two_tones && !has_input(circuit_, 1)) return fail("F2OVERF1 is given, but no source has DISTOF2");
+    result.frequencies = ac_frequency_points(request.sweep, config_.dc.reltol);
+    if (result.frequencies.empty()) return fail("the frequency sweep has no points");
+    if (!ac_.find_operating_point()) return fail("the operating point has no solution");
+
+    const auto tone = [&](std::size_t input, Real frequency) {
+        const Real omega = 2.0 * std::numbers::pi * frequency;
+        SmallSignal signal{omega, ac_.solve_excited(omega, [&](ComplexMNASystem& system) {
+            for_each_input(circuit_, input, [&](const auto& source, const util::AcInput& value) {
+                source.stamp_ac_excitation(system,
+                                           std::polar(value.magnitude, value.phase * std::numbers::pi / 180.0));
+            });
+        })};
+        if (signal.x.empty()) throw std::runtime_error("the linear system has no solution");
+        return signal;
+    };
+
+    const std::size_t points = result.frequencies.size();
+    if (two_tones) {
+        result.products = {{"f1+f2", "IM2", 1, 1, {}}, {"f1-f2", "IM2", 1, -1, {}}, {"2f1-f2", "IM3", 2, -1, {}}};
+        result.second_frequency = *request.f2_over_f1 * request.sweep.start_freq;
+    } else {
+        result.products = {{"2f1", "HD2", 2, 0, {}}, {"3f1", "HD3", 3, 0, {}}};
+    }
+    result.fundamental.resize(points);
+    for (auto& product : result.products) product.phasors.resize(points);
+
+    std::vector<std::exception_ptr> errors(points);
+    try {
+        const auto devices = curvatures(circuit_, ac_.operating_point());
+        const Mixer mixer(ac_, devices, ac_.operating_point().size());
+        const auto minus_f2 = two_tones ? tone(1, result.second_frequency).conjugate() : SmallSignal{};
+
+        #pragma omp parallel for schedule(dynamic)
+        for (std::size_t k = 0; k < points; ++k) {
+            try {
+                const auto f1 = tone(0, result.frequencies[k]);
+                const auto doubled = mixer.squared(f1);
+                result.fundamental[k] = f1.x;
+                if (two_tones) {
+                    const auto difference = mixer.second(f1, minus_f2);
+                    result.products[0].phasors[k] = mixer.second(f1, minus_f2.conjugate()).x;
+                    result.products[1].phasors[k] = difference.x;
+                    result.products[2].phasors[k] = mixer.third(f1, minus_f2, doubled, difference).x;
+                } else {
+                    result.products[0].phasors[k] = doubled.x;
+                    result.products[1].phasors[k] = mixer.cubed(f1, doubled).x;
+                }
+            } catch (...) {
+                errors[k] = std::current_exception();  // no exception leaves an OpenMP worker
+            }
         }
-
-        harmonics.push_back(h);
+        for (const auto& error : errors) {
+            if (error) std::rethrow_exception(error);
+        }
+    } catch (const std::runtime_error& e) {
+        return fail(e.what());
     }
-
-    return harmonics;
+    for (const auto& product : result.products) {
+        for (const auto& x : product.phasors) {
+            if (!std::all_of(x.begin(), x.end(), [](const Complex& v) {
+                    return std::isfinite(v.real()) && std::isfinite(v.imag());
+                })) {
+                return fail(fmt::format("the product {} is not finite", product.name));
+            }
+        }
+    }
+    result.status = ConvergenceStatus::SUCCESS;
+    return result;
 }
 
-Real DistortionSolver::compute_thd(const std::vector<HarmonicComponent>& harmonics) {
-    // THD = sqrt(sum(V_n^2) / V_1^2) * 100%
-    // where n >= 2
-
-    if (harmonics.empty()) {
-        return 0.0;
-    }
-
-    Real sum_squares = 0.0;
-    for (const auto& h : harmonics) {
-        // HD_n = (V_n / V_1) * 100, so V_n/V_1 = HD_n / 100
-        Real ratio = h.hd_percent / 100.0;
-        sum_squares += ratio * ratio;
-    }
-
-    return std::sqrt(sum_squares) * 100.0;
-}
-
-Real DistortionSolver::compute_imd(
-    Real /*f1*/,
-    Real /*f2*/,
-    const std::vector<Real>& /*ac_freqs*/,
-    const std::vector<Real>& /*ac_mags*/) {
-
-    // Initial Implementation:
-    // Intermodulation distortion computation requires multi-tone AC analysis
-    // This is a placeholder implementation
-
-    spdlog::warn("Distortion analysis: IMD computation not yet fully implemented");
-    spdlog::warn("Returning placeholder IMD value");
-
-    // Placeholder: return a small IMD value
-    return 0.1;  // 0.1% IMD (placeholder)
-}
-
-Real DistortionSolver::find_magnitude_at_frequency(
-    Real target_freq,
-    const std::vector<Real>& ac_freqs,
-    const std::vector<Real>& ac_mags) {
-
-    if (ac_freqs.empty() || ac_mags.empty() || ac_freqs.size() != ac_mags.size()) {
-        return 0.0;
-    }
-
-    // Find closest frequency point
-    auto it = std::lower_bound(ac_freqs.begin(), ac_freqs.end(), target_freq);
-
-    if (it == ac_freqs.end()) {
-        // Target frequency beyond sweep range
-        return ac_mags.back();
-    }
-
-    if (it == ac_freqs.begin()) {
-        // Target frequency before sweep range
-        return ac_mags.front();
-    }
-
-    // Linear interpolation between two nearest points
-    size_t idx_upper = std::distance(ac_freqs.begin(), it);
-    size_t idx_lower = idx_upper - 1;
-
-    Real f_lower = ac_freqs[idx_lower];
-    Real f_upper = ac_freqs[idx_upper];
-    Real mag_lower = ac_mags[idx_lower];
-    Real mag_upper = ac_mags[idx_upper];
-
-    // Linear interpolation: mag = mag_lower + (mag_upper - mag_lower) * (target - f_lower) / (f_upper - f_lower)
-    Real alpha = (target_freq - f_lower) / (f_upper - f_lower);
-    return mag_lower + alpha * (mag_upper - mag_lower);
-}
-
-} // namespace kirimaspice
+}  // namespace kirimaspice::solvers

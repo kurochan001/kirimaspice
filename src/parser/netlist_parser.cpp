@@ -461,7 +461,11 @@ void process_line(const std::string& raw_line, ParseState& state) {
         if (directive == ".NOISE") { parse_noise_directive(tokens, state); return; }
         if (directive == ".FOUR" || directive == ".FOURIER") { parse_four_directive(tokens, state); return; }
         if (directive == ".PZ") { parse_pz_directive(tokens, state); return; }
-        if (directive == ".DISTO") { parse_disto_directive(tokens, state); return; }
+        if (directive == ".DISTO") {
+            parse_disto_directive(tokens, state);
+            state.disto_lines.push_back(state.config->distortion);
+            return;
+        }
         if (directive == ".PORT") { parse_port_directive(tokens, state); return; }
         if (directive == ".SP") { parse_sp_directive(tokens, state); return; }
         if (directive == ".WCASE") { parse_wcase_directive(tokens, state); return; }
@@ -1076,7 +1080,8 @@ private:
             line.max_step = own.max_step;
             line.use_initial_conditions = own.use_initial_conditions;
         }
-        LineAnalyses lines(config, std::move(state.dc_lines), std::move(state.tran_lines), std::move(state.ac_lines));
+        LineAnalyses lines(config, std::move(state.dc_lines), std::move(state.tran_lines), std::move(state.ac_lines),
+                           std::move(state.disto_lines));
         if (config.control_block.has_value()) {
             execute_control_commands(config.control_block.value(), eval, config, *circuit, alterations, lines);
             resolve_source_times(pending_source_times, config);

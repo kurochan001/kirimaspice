@@ -11,6 +11,7 @@
 #include "kirimaspice/circuit/rational_function.hpp"
 #include "kirimaspice/devices/behavioral_source.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
+#include "kirimaspice/devices/current_source.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/devices/resistor.hpp"
@@ -257,10 +258,18 @@ struct SourceSpecification {
     Real dc_value = 0.0;
     bool dc_given = false;
     util::AcInput ac;
+    util::DistortionInputs distortion;  ///< DISTOF1 and DISTOF2
     std::shared_ptr<const devices::Waveform> waveform;
     std::optional<Real> port_number;  ///< PORTNUM: the source is this port of the S-parameters
     std::optional<Real> z0;           ///< Z0 of the port [ohm]
 };
+
+// The entry that DISTOF1 or DISTOF2 sets, or nullptr
+static std::optional<util::AcInput>* distortion_input(const std::string& token, SourceSpecification& spec) {
+    if (util::equals_icase(token, "DISTOF1")) return &spec.distortion[0];
+    if (util::equals_icase(token, "DISTOF2")) return &spec.distortion[1];
+    return nullptr;
+}
 
 // The entry that a PORTNUM or Z0 token sets, with or without =<value>, or nullptr
 static std::optional<Real>* port_parameter(const std::string& token, SourceSpecification& spec) {
@@ -479,19 +488,21 @@ static SourceSpecification parse_source_specification(const std::vector<std::str
             }
         } else if (util::equals_icase(token, "AC")) {
             idx = util::read_ac_input(tokens, idx, spec.ac, read_value);
+        } else if (auto* input = distortion_input(token, spec)) {
+            idx = util::read_ac_input(tokens, idx, input->emplace(), read_value, token);
         } else if (is_waveform_keyword(token, keyword)) {
             if (spec.waveform) {
                 throw ParseError("A source takes one transient waveform", state.line_number);
             }
             // The text from the keyword to its closing parenthesis, or to the
-            // next DC, AC, PORTNUM or Z0 when there are no parentheses
+            // next DC, AC, DISTOF1, DISTOF2, PORTNUM or Z0 when there are no parentheses
             std::string text;
             int depth = 0;
             bool parenthesized = false;
             for (; idx < tokens.size(); ++idx) {
                 if (!text.empty() && !parenthesized &&
                     (util::equals_icase(tokens[idx], "DC") || util::equals_icase(tokens[idx], "AC") ||
-                     port_parameter(tokens[idx], spec))) {
+                     distortion_input(tokens[idx], spec) || port_parameter(tokens[idx], spec))) {
                     break;
                 }
                 text += (text.empty() ? "" : " ") + tokens[idx];
@@ -553,6 +564,8 @@ static void parse_voltage_source_device(const std::vector<std::string>& tokens, 
         state.circuit->add_voltage_source(dev_name, tokens[1], tokens[2], spec.dc_value,
                                           spec.ac.magnitude, spec.ac.phase);
     }
+    std::static_pointer_cast<devices::VoltageSource>(state.circuit->get_device(dev_name))
+        ->set_distortion_inputs(spec.distortion);
     if (spec.port_number) {
         make_port(dev_name, *spec.port_number, tokens[1], tokens[2], spec.z0.value_or(50.0), state);
     } else if (spec.z0) {
@@ -580,7 +593,9 @@ static void parse_current_source_device(const std::vector<std::string>& tokens, 
         state.circuit->add_current_source(dev_name, tokens[1], tokens[2], spec.dc_value,
                                           spec.ac.magnitude, spec.ac.phase);
     }
-    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
+    const auto source = std::static_pointer_cast<devices::CurrentSource>(state.circuit->get_device(dev_name));
+    source->set_distortion_inputs(spec.distortion);
+    source->set_parallel_copies(state.copies);
     spdlog::debug("Added current source: {} {} {} IDC={}A AC={}A∠{}°{}", dev_name, tokens[1],
                   tokens[2], spec.dc_value, spec.ac.magnitude, spec.ac.phase,
                   spec.waveform ? " with a waveform" : "");

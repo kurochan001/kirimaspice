@@ -72,10 +72,9 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 | ディレクティブ | kirimaspice での扱い |
 | --- | --- |
-| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .SP .FOUR .MEAS .PRINT .SAVE` | 実行する。制限は下の確認項目 |
+| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE` | 実行する。制限は下の確認項目 |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | ngspice と同じように読む。制限は同じ確認項目 |
 | `.CONTROL` | 解析、`alter`、`print`、`meas`、条件、繰り返し。結果はプログラムの順に出る |
-| `.DISTO` | 実行しない。ngspice の形はエラー |
 | `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | 警告を出して無視する |
 | `.STEP`、`.MC`、`.WCASE`、`.OPTIMIZE`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
@@ -126,12 +125,27 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
   | 状態 | ディレクティブ |
   | --- | --- |
-  | 実行する | `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、`.SP`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ）、`.MC`、`.WCASE`、`.OPTIMIZE` |
-  | 読むが使わない | `.DISTO` |
+  | 実行する | `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、`.SP`、`.NOISE`、`.DISTO`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.PRINT DISTO`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ）、`.MC`、`.WCASE`、`.OPTIMIZE` |
   | 無視する | 上の形式以外の `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
 
-  2 行目と 3 行目のものは、`.END` を除いて、警告で名指しします。極・零点解析は、二端子対の `.pz 1 0 3 0 cur pol` と入力電源名を使う `.pz out 0 Vin pol` を受け付けます。
-  伝送線路を除くすべての素子に対応します。`.DISTO` は `.DISTO <rload> <inter> [<skew>]` の形式です。
+  2 行目のものは、`.END` を除いて、警告で名指しします。極・零点解析は、二端子対の `.pz 1 0 3 0 cur pol` と入力電源名を使う `.pz out 0 Vin pol` を受け付けます。
+  伝送線路を除くすべての素子に対応します。
+
+- [ ] **`.DISTO`。** 行の書き方と `DISTOF1`、`DISTOF2` は ngspice と同じです。`.PRINT DISTO v(out)` は、すべての成分と、
+  基本波に対する比を表示します（ngspice では、比は別の `.AC` から求めます）。次の 2 つはここではエラーで、ngspice-47 では
+  エラーになりません。`DISTOF1` のある電源がないとき（ngspice-47 は 0 を返す）と、F2OVERF1 が 0 と 1 の間にないとき
+  （値を返す）です。**値が同じになるのは、一部の素子だけです**（2026-12-25 に実行）。
+
+  | 素子 | ngspice-47 の `.disto` との差 |
+  | --- | --- |
+  | ダイオード、NPN、JFET、レベル 1 の MOSFET の 2f1 と 3f1 | 3 × 10<sup>−5</sup> 以内 |
+  | 容量のある PNP | 最大 10 % |
+  | レベル 3 の MOSFET | 6〜9 % |
+  | Statz MESFET | 11〜24 % |
+  | BSIM4、`B` | ngspice-47 は 0 を返す |
+
+  下の 4 行では、小さい信号の過渡解析の高調波が、どちらのプログラムでも kirimaspice の `.DISTO` と一致します。MESFET と、
+  `B` 電源の `ddt()` は、kirimaspice の過渡解析だけと比べました。
 
 - [ ] **`.TEMP`。** 値が 1 つなら、ngspice と同じく `.OPTIONS TEMP` です。値を並べると（ngspice-47 は
   これを受け付けず、警告を出して 27 °C で実行します）、それぞれの値ですべての解析を実行し、SSF、WAV、

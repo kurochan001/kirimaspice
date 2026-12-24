@@ -28,6 +28,14 @@
   each reflection: points of a line of 1.03 ns with steps of 0.1 ns were up to
   0.63 V off, and are now within 10<sup>−9</sup> V. The voltages of `.IC` at the ends of a line
   no longer send a wave into it.
+- **`.DISTO` computes the distortion of small signals,** with the syntax of
+  ngspice: `.DISTO DEC 10 1k 100meg` gives the second and the third harmonic of
+  the sources with `DISTOF1`, and a value of F2OVERF1 behind it the products of
+  two tones. `.PRINT DISTO v(out)` prints them with their ratios to the signal in
+  %, and `<base>_disto.csv` holds them for every node. It works for every device,
+  also for BSIM4 and `B` sources, where ngspice-47 gives 0. The line was read and
+  not run; its old form `.DISTO <rload> <inter>` is an error now.
+  [Small-signal distortion](docs/REFERENCE_MANUAL.md#small-signal-distortion)
 
 ## v0.0.2 — 2026-12-25
 

@@ -238,6 +238,7 @@ More questions have an analysis of their own, each with an example to run:
 | How long is a delay, how high is a peak? | `.MEASURE` | [CMOS inverter](../examples/README.md#cmos-inverter) |
 | Which harmonics does a waveform have? | `.FOUR` | [Harmonics of a square wave](../examples/README.md#harmonics-of-a-square-wave) |
 | How much noise is there? | `.NOISE` | [Thermal noise of a filter](../examples/README.md#thermal-noise-of-a-filter) |
+| How much does an amplifier distort? | `.DISTO` | [Distortion of an amplifier](../examples/README.md#distortion-of-an-amplifier) |
 | Does the circuit ring, and how fast? | `.PZ` | [RLC step response](../examples/README.md#rlc-step-response) |
 | Which model should a transistor have? | `.MODEL` | [Device models in pictures](DEVICE_MODELS.md#choose-a-model) |
 
@@ -254,12 +255,13 @@ The program runs these analyses:
 | `.SENS v(<node>)` | DC sensitivity at the operating point |
 | `.SENS v(out) AC DEC 10 1k 100k` | complex AC sensitivity from 1 kHz to 100 kHz, with ten points per decade |
 | `.NOISE V(<out>) <source> DEC\|OCT\|LIN <n> <fstart> <fstop>` | the output noise and the input-referred noise over frequency |
+| `.DISTO DEC\|OCT\|LIN <n> <fstart> <fstop> [<f2overf1>]` | the harmonics, or the products of two tones, of small signals |
 | `.TEMP <t1> <t2> ...` (°C) | every analysis at each temperature (see below) |
 | `.STEP PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | every analysis once for each value of the parameter (see below) |
 | `.FOUR <f> v(<node>) ...` | the harmonics of each signal, after the transient |
 
 A netlist can ask for more than one; they run in the order DC sweep,
-operating point, transfer function, sensitivity, transient, AC, noise. With both `.OP` and `.DC`, both run, as
+operating point, transfer function, sensitivity, transient, AC, distortion, noise. With both `.OP` and `.DC`, both run, as
 in ngspice. A netlist that asks for none runs the operating point as for `.OP`:
 it prints the voltages and currents and writes the output files.
 
@@ -409,8 +411,20 @@ r1	5151.52	4000	6000
 In place of `v(out)` either takes a `.MEASURE`, such as a cutoff frequency or a
 delay ([names and algorithms](REFERENCE_MANUAL.md#worst-case-and-optimization)).
 
-The program does not run the distortion analysis: `.DISTO` is read and
-named in a warning.
+`.DISTO` gives the distortion of small signals over frequency, without a
+transient. A source is its input with `DISTOF1`, and with `DISTOF2` for a second
+tone; `.PRINT DISTO` names the outputs:
+
+```spice
+V1 in 0 DC 0.7 DISTOF1 1m
+.DISTO DEC 10 1k 100meg
+.PRINT DISTO v(out)
+```
+
+It prints the second and the third harmonic with their ratios to the signal in %,
+and writes them for every node to `<base>_disto.csv`. The
+[Reference Manual](REFERENCE_MANUAL.md#small-signal-distortion) has the form for
+two tones and the limits.
 
 `.MEASURE TRAN <name> <measure>` (or `.MEAS`) measures the waveforms of the
 transient and prints `<name> = <value>` under
@@ -524,12 +538,12 @@ shows where this point falls on the gain and phase curves.
 
 Not every run writes every file:
 
-| Run | Raw files | SSF (`-o`) | WAV | AC CSV |
+| Run | Raw files | SSF (`-o`) | WAV | CSV |
 | --- | --- | --- | --- | --- |
 | operating point | yes | yes | — | — |
 | DC sweep | yes | — | — | — |
 | transient | yes | yes | yes | — |
-| AC | — | — | — | yes |
+| AC, distortion | — | — | — | yes, one each |
 | transfer function, sensitivity, noise | — | — | — | — |
 
 A netlist without an analysis line runs the operating point, as if it had

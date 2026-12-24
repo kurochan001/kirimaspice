@@ -406,6 +406,26 @@ def case_bandgap_reference(binary: Path, examples: Path, tmp: Path) -> bool:
     return all(results)
 
 
+def case_bjt_distortion(binary: Path, examples: Path, tmp: Path) -> bool:
+    out = run(binary, examples / "bjt_distortion.sp", "-o", str(tmp / "bjt_distortion"))
+    vt = BOLTZMANN * KELVIN_27C / CHARGE
+    amplitude, tau = 1e-3, 1e3 * 1e-9
+    results = []
+    rows = table(out, "Distortion Ratios to f1 (%)")
+    for frequency, *ratios in rows:
+        # The load damps the harmonic n by |1 + j w tau| / |1 + j n w tau| against the signal.
+        w = 2 * math.pi * frequency * tau
+        load = {n: abs(1 + 1j * w) / abs(1 + 1j * n * w) for n in (2, 3)}
+        for stage, gm_re in ((0, 0.0), (1, 1e-3 * 25.865 / vt)):
+            # ie = IE exp((v - RE ie) / VT) up to the third order in v.
+            hd2 = 100 * amplitude / (4 * vt) / (1 + gm_re) ** 2 * load[2]
+            hd3 = 100 * (amplitude / vt) ** 2 / 24 * abs(1 - 2 * gm_re) / (1 + gm_re) ** 4 * load[3]
+            for name, got, expected in zip(("HD2", "HD3"), ratios[2 * stage:], (hd2, hd3)):
+                results.append(check(f"{name} of v(c{stage + 1}) at {frequency:g} Hz [%]", got, expected, 1e-5 * expected))
+    results.append(check("frequencies", len(rows), 5, 0))
+    return all(results)
+
+
 CASES = {
     "divider": case_divider,
     "params_subckt": case_params_subckt,
@@ -424,6 +444,7 @@ CASES = {
     "rc_monte_carlo": case_rc_monte_carlo,
     "divider_worst_case": case_divider_worst_case,
     "bandgap_reference": case_bandgap_reference,
+    "bjt_distortion": case_bjt_distortion,
 }
 
 

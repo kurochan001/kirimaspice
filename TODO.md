@@ -74,10 +74,9 @@ Small items with a direct effect on netlists written for ngspice.
   with the random functions of ngspice, and give their statistics.
 - [x] **`.WCASE` and `.OPTIMIZE`** (M each): of measures, voltages and
   currents, over `.PARAM` values and parameters of devices.
-- [ ] **`.DISTO`** (L) is read but not run. ngspice-45.2 runs it. The solver
-  in the library takes ratios of small-signal magnitudes, which are no
-  distortion; it needs the second and third derivatives of the devices
-  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **`.DISTO`** (L): the harmonics and the products of two tones for small
+  signals, with every nonlinear device
+  ([reference](docs/REFERENCE_MANUAL.md#small-signal-distortion)).
 - [x] **Poles and zeros of larger circuits** (M): any number of capacitances
   and inductances, and every device but the transmission lines
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).

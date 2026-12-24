@@ -287,12 +287,15 @@ std::vector<Real> ac_frequency_points(const SimulationConfig::AC& ac_config, Rea
     return frequencies;
 }
 
+bool ACSolver::find_operating_point() {
+    if (!dc_solution_.empty()) return true;
+    dc_solution_ = compute_dc_operating_point();
+    return linearize_at_operating_point();
+}
+
 ComplexDenseVector ACSolver::solve_excited(Real omega,
                                            const std::function<void(ComplexMNASystem&)>& excite) {
-    if (dc_solution_.empty()) {
-        dc_solution_ = compute_dc_operating_point();
-        if (!linearize_at_operating_point()) return ComplexDenseVector();
-    }
+    if (!find_operating_point()) return ComplexDenseVector();
     return solve_at_frequency(omega, &excite);
 }
 

@@ -38,10 +38,11 @@ struct ParseState {
     SimulationConfig* config = nullptr;  // NEW: Simulation configuration
     std::size_t line_number = 1;
 
-    // The sweeps of the lines .DC, .TRAN and .AC, each an analysis of its own
+    // The sweeps of the lines .DC, .TRAN, .AC and .DISTO, each an analysis of its own
     std::vector<DCSweepConfig> dc_lines;
     std::vector<SimulationConfig::Transient> tran_lines;
     std::vector<SimulationConfig::AC> ac_lines;
+    std::vector<SimulationConfig::Distortion> disto_lines;
     bool has_mc_line = false;
 
     // The reference temperature for elements with no model card of their own.

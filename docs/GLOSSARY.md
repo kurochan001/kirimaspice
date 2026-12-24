@@ -78,9 +78,10 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="uic"></a>`UIC` | "Use initial conditions": on a `.TRAN` line, start the transient from the `.IC` values instead of from an operating point. Without `UIC`, the operating point holds the `.IC` nodes at their values |
 | <a id="pole-zero"></a>poles and zeros | The complex frequencies at which a linearized transfer function grows without limit (poles) or vanishes (zeros), in s⁻¹ (`.PZ`). An RC low-pass has one pole at −1/(RC) |
 | THD | Total harmonic distortion: the size of the harmonics of a signal relative to its fundamental, printed by `.FOUR` |
+| small-signal distortion | The harmonics and the products of two tones that the curvature of the characteristics makes of signals so small that only the second and the third order count (`.DISTO`, [reference](REFERENCE_MANUAL.md#small-signal-distortion)) |
 | Monte Carlo analysis | Many runs of one netlist with random values of its parts, to see how far the tolerances spread the results (`.MC`, [example](USER_MANUAL.md#choose-the-analyses)) |
 | worst-case analysis | The largest and the smallest result with every part at a limit of its tolerance (`.WCASE`, [example](USER_MANUAL.md#choose-the-analyses)) |
-| library-only analysis | Distortion and the BSIM4 parameter extraction: implemented in the library and its tests, not run by the program ([Architecture](ARCHITECTURE.md#other-analyses-in-the-library)) |
+| library-only analysis | The BSIM4 parameter extraction: implemented in the library and its tests, not run by the program ([Architecture](ARCHITECTURE.md#other-analyses-in-the-library)) |
 
 ## Numerical methods
 

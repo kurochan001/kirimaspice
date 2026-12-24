@@ -23,8 +23,9 @@ namespace kirimaspice::parser {
 class LineAnalyses {
 public:
     LineAnalyses(const SimulationConfig& config, std::vector<DCSweepConfig> dc,
-                 std::vector<SimulationConfig::Transient> tran, std::vector<SimulationConfig::AC> ac)
-        : dc_(std::move(dc)), tran_(std::move(tran)), ac_(std::move(ac)), op_(config.op_requested),
+                 std::vector<SimulationConfig::Transient> tran, std::vector<SimulationConfig::AC> ac,
+                 std::vector<SimulationConfig::Distortion> disto)
+        : dc_(std::move(dc)), tran_(std::move(tran)), ac_(std::move(ac)), disto_(std::move(disto)), op_(config.op_requested),
           pz_(config.pz.enabled ? config.earlier_pz.size() + 1 : 0),
           tf_(config.tf.enabled ? config.earlier_tf.size() + 1 : 0),
           noise_(config.noise.enabled ? config.earlier_noise.size() + 1 : 0),
@@ -48,7 +49,7 @@ public:
     }
 
     // The end of the netlist: the lines without a run command. Commands of the
-    // same kind take the place of the .DC, .TRAN, .AC, .OP and .SP lines.
+    // same kind take the place of the .DC, .TRAN, .AC, .DISTO, .OP and .SP lines.
     void finish(SimulationConfig& config) {
         if (run_) return;
         const auto commands = config.control_sweeps.order;
@@ -89,12 +90,14 @@ private:
             request_sparam(config, alterations);
             config.sparam = sparam_;
         }
+        add_sweeps(Kind::DISTO, disto_, runs.disto, config.distortion, config.output.print_disto_signals);
         add_each(Kind::NOISE, noise_);
     }
 
     std::vector<DCSweepConfig> dc_;
     std::vector<SimulationConfig::Transient> tran_;
     std::vector<SimulationConfig::AC> ac_;
+    std::vector<SimulationConfig::Distortion> disto_;
     bool op_;
     std::size_t pz_, tf_, noise_, outputs_, ac_sensitivities_;
     SParameterConfig sparam_;

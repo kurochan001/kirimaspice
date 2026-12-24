@@ -72,7 +72,7 @@ static void read_transient_times(const std::vector<std::string>& values,
 }
 
 // The frequency sweep <DEC|LIN|OCT> <points> <fstart> <fstop> at
-// tokens[first] onwards, as .AC and .NOISE give it
+// tokens[first] onwards, as .AC, .NOISE and .DISTO give it
 static SimulationConfig::AC read_ac_sweep(const std::vector<std::string>& tokens, std::size_t first,
                                           SimulationConfig::AC sweep, ParseState& state) {
     std::string sweep_type_str = tokens[first];
@@ -368,6 +368,11 @@ bool run_control_analysis(const std::string& directive, const std::vector<std::s
         record(Kind::AC, config.control_sweeps.ac.size());
         config.control_sweeps.ac.push_back({config.ac, config.output.print_ac_signals.size(),
                                             config.measures.size()});
+    } else if (directive == ".DISTO") {
+        parse_disto_directive(tokens, state);
+        record(Kind::DISTO, config.control_sweeps.disto.size());
+        config.control_sweeps.disto.push_back({config.distortion, config.output.print_disto_signals.size(),
+                                               config.measures.size()});
     } else {
         if (!parse_tran_directive(tokens, state)) return false;
         record(Kind::TRAN, config.control_sweeps.tran.size());
@@ -791,7 +796,7 @@ void parse_nodeset_directive(const std::vector<std::string>& tokens, ParseState&
 
 void parse_print_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .PRINT directive (Selective signal output)
-    // Syntax: .PRINT dc|tran|ac signal1 signal2 ...
+    // Syntax: .PRINT dc|tran|ac|disto signal1 signal2 ...
     // Examples:
     //   .PRINT dc v(out) i(v1)
     //   .PRINT tran v(in) v(out) i(r1)
@@ -804,7 +809,7 @@ void parse_print_directive(const std::vector<std::string>& tokens, ParseState& s
     //   vm(node)   - Voltage magnitude
 
     if (tokens.size() < 3) {
-        spdlog::warn("Invalid .PRINT syntax (expected: .PRINT dc|tran|ac signal1 signal2 ...)");
+        spdlog::warn("Invalid .PRINT syntax (expected: .PRINT dc|tran|ac|disto signal1 signal2 ...)");
         return;
     }
 
@@ -812,12 +817,12 @@ void parse_print_directive(const std::vector<std::string>& tokens, ParseState& s
     std::transform(analysis_type.begin(), analysis_type.end(), analysis_type.begin(), ::tolower);
 
     // Validate analysis type
-    if (analysis_type != "dc" && analysis_type != "tran" && analysis_type != "ac") {
-        spdlog::warn("Invalid .PRINT analysis type: {} (expected dc|tran|ac)", analysis_type);
+    if (analysis_type != "dc" && analysis_type != "tran" && analysis_type != "ac" && analysis_type != "disto") {
+        spdlog::warn("Invalid .PRINT analysis type: {} (expected dc|tran|ac|disto)", analysis_type);
         return;
     }
 
-    // .PRINT DC, .PRINT TRAN and .PRINT AC are recorded as directives of
+    // .PRINT DC, TRAN, AC and DISTO are recorded as directives of
     // their own (SimulationConfig::directives_read), since a program may
     // print one kind and not another
     std::string kind = analysis_type;
@@ -833,6 +838,8 @@ void parse_print_directive(const std::vector<std::string>& tokens, ParseState& s
             state.config->output.print_tran_signals.push_back(signal);
         } else if (analysis_type == "dc") {
             state.config->output.print_dc_signals.push_back(signal);
+        } else if (analysis_type == "disto") {
+            state.config->output.print_disto_signals.push_back(signal);
         } else {
             state.config->output.print_ac_signals.push_back(signal);
         }
@@ -1627,69 +1634,31 @@ void parse_pz_directive(const std::vector<std::string>& tokens, ParseState& stat
     state.config->pz = std::move(pz);
 }
 
+// .DISTO <DEC|OCT|LIN> <points> <fstart> <fstop> [<f2overf1>], as ngspice's:
+// the products of small signals that the sources apply with DISTOF1 at f1, on
+// the points of the sweep, and with DISTOF2 at f2 = f2overf1 * fstart
+// (DistortionSolver)
 void parse_disto_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // Parse .DISTO directive (Distortion analysis)
-    // Syntax: .DISTO RLOAD INTER [SKEW]
-    // Example: .DISTO 1k 0        (harmonic distortion only)
-    // Example: .DISTO 10k 1       (intermodulation distortion only)
-    // Example: .DISTO 1k 2 1.1    (both, with skew=1.1)
-    // INTER: 0=harmonic, 1=intermodulation, 2=both
-    // SKEW: F2/F1 ratio for IMD (optional, default=1.0)
-    if (tokens.size() < 3) {
-        throw ParseError("Invalid .DISTO syntax: .DISTO RLOAD INTER [SKEW]",
-                        state.line_number);
+    const std::string syntax = ".DISTO <DEC|OCT|LIN> <points> <fstart> <fstop> [<f2overf1>]";
+    const auto starts_with = [&](const char* sweep) { return tokens.size() > 1 && util::equals_icase(tokens[1], sweep); };
+    if (!starts_with("DEC") && !starts_with("OCT") && !starts_with("LIN")) {
+        // Also the line .DISTO RLOAD INTER [SKEW], which SPICE2 had
+        throw ParseError(fmt::format("Invalid .DISTO: a frequency sweep is expected, {}", syntax), state.line_number);
     }
-
-    // Parse RLOAD
-    Real rload = parse_value_with_unit(tokens[1]);
-    if (rload <= 0.0) {
-        throw ParseError("Invalid .DISTO: RLOAD must be positive",
-                        state.line_number);
+    if (tokens.size() < 5 || tokens.size() > 6) {
+        throw ParseError(fmt::format("Invalid .DISTO syntax: {}", syntax), state.line_number);
     }
-
-    // Parse INTER (analysis mode)
-    int inter_value;
-    try {
-        inter_value = std::stoi(tokens[2]);
-    } catch (const std::invalid_argument& e) {
-        throw ParseError(fmt::format("Invalid .DISTO INTER value '{}': not a valid integer (expected 0, 1, or 2)", tokens[2]),
-                        state.line_number);
-    } catch (const std::out_of_range& e) {
-        throw ParseError(fmt::format("Invalid .DISTO INTER value '{}': value out of range (expected 0, 1, or 2)", tokens[2]),
-                        state.line_number);
-    }
-
-    SimulationConfig::Distortion::AnalysisMode mode;
-    if (inter_value == 0) {
-        mode = SimulationConfig::Distortion::AnalysisMode::HARMONIC;
-    } else if (inter_value == 1) {
-        mode = SimulationConfig::Distortion::AnalysisMode::INTERMODULATION;
-    } else if (inter_value == 2) {
-        mode = SimulationConfig::Distortion::AnalysisMode::BOTH;
-    } else {
-        throw ParseError(fmt::format("Invalid .DISTO INTER value: {} (expected 0, 1, or 2)", inter_value),
-                        state.line_number);
-    }
-
-    // Parse optional SKEW
-    Real skew = 1.0;
-    if (tokens.size() >= 4) {
-        skew = parse_value_with_unit(tokens[3]);
-        if (skew <= 0.0) {
-            throw ParseError("Invalid .DISTO: SKEW must be positive",
-                            state.line_number);
+    SimulationConfig::Distortion request;
+    request.sweep = read_ac_sweep(tokens, 1, {}, state);
+    if (tokens.size() == 6) {
+        request.f2_over_f1 = read_element_value(tokens[5], state);
+        if (!(*request.f2_over_f1 > 0.0 && *request.f2_over_f1 < 1.0)) {
+            throw ParseError(fmt::format("Invalid .DISTO: F2OVERF1 is {}, and must lie between 0 and 1", tokens[5]),
+                             state.line_number);
         }
     }
-
-    // Store configuration
-    state.config->distortion.rload = rload;
-    state.config->distortion.mode = mode;
-    state.config->distortion.f2_f1_ratio = skew;
-    state.config->distortion.enabled = true;
-
-    spdlog::info("Parsed .DISTO: rload={} Ω, mode={}, skew={}",
-                rload, inter_value, skew);
-
+    request.enabled = true;
+    state.config->distortion = request;
 }
 
 // Makes a voltage source of the circuit a port of the S-parameter analysis

@@ -180,6 +180,37 @@ std::vector<std::pair<int, Complex>> BehavioralSource::small_signal(const DenseV
     return result;
 }
 
+std::vector<std::size_t> BehavioralSource::unknowns_read(std::size_t num_nodes) const {
+    std::vector<std::size_t> places;
+    for_each_unknown(num_nodes, [&](std::size_t k, Real) { places.push_back(k); });
+    return places;
+}
+
+bool BehavioralSource::ac_stamps_tell_all(const DenseVector& at, std::size_t num_nodes) const {
+    // Beside the given voltages, so that no factor of a ddt() is 0 by chance
+    DenseVector x = at;
+    Real move = 1e-3;
+    for_each_unknown(num_nodes, [&](std::size_t k, Real unit) { x[k] += (move += 0.6e-3) * unit; });
+    const std::size_t count = differentiated_.size();
+    for (std::size_t part = 0; part <= count; ++part) {
+        // The change of the part's value when the ddt() have some values
+        const auto at_rates = [&](Real size) {
+            std::vector<Real> rates;
+            for (std::size_t k = 0; k < count; ++k) rates.push_back(size * (1.0 + 0.3 * static_cast<Real>(k)));
+            return evaluate_part(part, 0.0, x, num_nodes, rates);
+        };
+        const Real still = at_rates(0.0);
+        for (Real size = 1.0; count > 0 && size < 1e13; size *= 1e3) {
+            const Real change = at_rates(size) - still;
+            const Real back = at_rates(-size) - still, twice = at_rates(2.0 * size) - still;
+            if (part < count && change != 0.0) return false;
+            const Real rounding = 1e-6 * std::abs(change) + 1e-14 * std::abs(still);
+            if (!(std::abs(change + back) <= rounding && std::abs(twice - 2.0 * change) <= 2.0 * rounding)) return false;
+        }
+    }
+    return true;
+}
+
 void BehavioralSource::reset_state() {
     for (auto& history : histories_) history.reset();
     saved_histories_ = histories_;

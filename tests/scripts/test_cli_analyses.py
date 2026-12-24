@@ -8,6 +8,7 @@ ngspice-47 runs the transient of the continued .TRAN below (run on
 2026-11-20)."""
 import argparse
 import cmath
+import itertools
 import math
 import csv
 from pathlib import Path
@@ -4769,6 +4770,107 @@ class CliAnalyses(unittest.TestCase):
         self.assertIn("outside failed", result.stdout)
         self.assertIn("first = ", result.stdout)
         self.assertIn("early failed", result.stdout)
+
+    # v(a) at 0.65 V and 1 mV by the series of the circuit by hand (the unit
+    # tests of test_distortion.cpp): 4.81076e-4 V at f1, -1.16081e-6 V at 2f1,
+    # 2.0035e-9 V at 3f1; twice and three times these at f1 +- f2 and 2f1 - f2
+    DISTORTION = ("t\nV1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m\nR1 in a {r}\nD1 a 0 dm\n"
+                  ".param r=100\n.model dm D(IS=1e-14)\n")
+
+    def distortion_tables(self, text):
+        """The tables of .DISTO by their title: their column names and rows"""
+        tables = {}
+        for block in text.split("\n=== ")[1:]:
+            title, *lines = block.splitlines()
+            if title.startswith("Distortion"):
+                rows = [line.split("\t") for line in itertools.takewhile(bool, lines)]
+                rows = [row for row in rows if len(row) == len(rows[0])]
+                tables[title.removesuffix(" ===")] = (rows[0], [[float(x) for x in row] for row in rows[1:]])
+        return tables
+
+    def test_distortion_of_one_tone(self):
+        result, _ = self.run_deck(self.DISTORTION + ".disto dec 1 1k 100k\n.print disto v(a) vm(a) vdb(a) v(none)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(".PRINT DISTO v(none): no such node", result.stderr)
+        tables = self.distortion_tables(result.stdout)
+        self.assertEqual(list(tables), ["Distortion Product 2f1", "Distortion Product 3f1", "Distortion Ratios to f1 (%)"])
+        for title, value in (("2f1", -1.16081e-6), ("3f1", 2.0035e-9)):
+            names, rows = tables["Distortion Product " + title]
+            self.assertEqual(names, ["f1 (Hz)", "v(a)_real", "v(a)_imag", "vm(a)", "vdb(a)"])
+            self.assertEqual([row[0] for row in rows], [1e3, 1e4, 1e5])
+            for row in rows:
+                self.assertAlmostEqual(row[1] / value, 1.0, places=4)
+                self.assertAlmostEqual(row[3] / abs(value), 1.0, places=4)
+                self.assertAlmostEqual(row[4], 20 * math.log10(abs(value)), places=2)
+        names, rows = tables["Distortion Ratios to f1 (%)"]
+        self.assertEqual(names, ["f1 (Hz)", "HD2 v(a)", "HD3 v(a)"])  # once for the three forms of v(a)
+        self.assertAlmostEqual(rows[0][1] / 0.241294, 1.0, places=4)
+        self.assertAlmostEqual(rows[0][2] / 4.16461e-4, 1.0, places=4)
+
+        with open(self.directory / "circuit_disto.csv", newline="") as file:
+            rows = list(csv.DictReader(line for line in file if not line.startswith("#")))
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(float(rows[2]["frequency"]), 1e5)
+        self.assertAlmostEqual(float(rows[2]["f1:v(a)_real"]) / 4.81076e-4, 1.0, places=5)
+        self.assertAlmostEqual(float(rows[2]["2f1:v(a)_real"]) / -1.16081e-6, 1.0, places=5)
+        self.assertAlmostEqual(float(rows[2]["3f1:v(a)_mag_dB"]), 20 * math.log10(2.0035e-9), places=4)
+        self.assertAlmostEqual(abs(float(rows[2]["2f1:v(a)_phase_deg"])), 180.0, places=6)
+        self.assertAlmostEqual(float(rows[2]["2f1:v(a)_percent"]) / 0.241294, 1.0, places=5)
+        self.assertNotIn("f1:v(a)_percent", rows[2])
+        self.assertEqual(float(rows[2]["2f1:v(in)_real"]), 0.0)
+
+    def test_distortion_of_two_tones(self):
+        result, _ = self.run_deck(self.DISTORTION + ".disto lin 1 1k 1k 0.9\n.print disto v(in,a) i(V1)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        tables = self.distortion_tables(result.stdout)
+        self.assertEqual(list(tables), ["Distortion Product f1+f2", "Distortion Product f1-f2",
+                                        "Distortion Product 2f1-f2", "Distortion Ratios to f1 (%)"])
+        for title, value in (("f1+f2", 2.32161e-6), ("f1-f2", 2.32161e-6), ("2f1-f2", -6.01049e-9)):
+            names, rows = tables["Distortion Product " + title]
+            self.assertEqual(names, ["f1 (Hz)", "v(in,a)_real", "v(in,a)_imag", "i(V1)_real", "i(V1)_imag"])
+            self.assertAlmostEqual(rows[0][1] / value, 1.0, places=4)
+            self.assertAlmostEqual(rows[0][3] / (-value / 100), 1.0, places=4)
+        names, rows = tables["Distortion Ratios to f1 (%)"]
+        self.assertEqual(names[1:4], ["IM2 f1+f2 v(in,a)", "IM2 f1-f2 v(in,a)", "IM3 2f1-f2 v(in,a)"])
+        fundamental = 1e-3 - 4.81076e-4
+        self.assertAlmostEqual(rows[0][3] / (100 * 6.01049e-9 / fundamental), 1.0, places=4)
+        self.assertIn("f2 = 9.0", (self.directory / "circuit_disto.csv").read_text())
+
+    def test_distortion_in_a_control_block_and_in_sweeps(self):
+        # Each disto command prints the signals of the print commands after it
+        result, _ = self.run_deck(self.DISTORTION + ".control\ndisto lin 1 1k 1k\nprint v(a)\nalter r1=200\n"
+                                  "disto lin 1 1k 1k\nprint vm(a)\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        second = re.findall(r"=== Distortion Product 2f1 ===\n(.*)\n(.*)\n", result.stdout)
+        self.assertEqual([names for names, _ in second], ["f1 (Hz)\tv(a)_real\tv(a)_imag", "f1 (Hz)\tvm(a)"])
+        halves = [float(row.split("\t")[1]) for _, row in second]
+        self.assertAlmostEqual(halves[0] / -1.16081e-6, 1.0, places=4)
+        # The step to 200 ohm by .STEP gives the same
+        result, _ = self.run_deck(self.DISTORTION + ".disto lin 1 1k 1k\n.print disto vm(a)\n"
+                                  ".step param r list 100 200\n.temp 27 85\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        second = re.findall(r"=== Distortion Product 2f1 ===\n.*\n\S+\t(\S+)\n", result.stdout)
+        self.assertEqual(len(second), 4)
+        self.assertEqual(float(second[2]), halves[1])
+        self.assertEqual(sorted(path.name for path in self.directory.glob("*_disto_*.csv")),
+                         ["circuit_disto_r_100_27C.csv", "circuit_disto_r_100_85C.csv",
+                          "circuit_disto_r_200_27C.csv", "circuit_disto_r_200_85C.csv"])
+
+    def test_distortion_errors(self):
+        # The line of SPICE2 is an error of the input and names the form that is read
+        result, _ = self.run_deck(self.DISTORTION + ".DISTO 1k 0\n.op\n.end\n")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(".DISTO <DEC|OCT|LIN> <points> <fstart> <fstop> [<f2overf1>]", result.stderr)
+        # A missing tone is a failed analysis
+        for line, inputs, message in ((".disto lin 1 1k 1k", "AC 1", "no source has DISTOF1"),
+                                      (".disto lin 1 1k 1k 0.9", "DISTOF1", "no source has DISTOF2")):
+            result, _ = self.run_deck(f"t\nV1 in 0 1 {inputs}\nR1 in 0 1k\n{line}\n.end\n")
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn(message, result.stderr)
+        # A corner of an equation has no series
+        result, _ = self.run_deck("t\nV1 in 0 0 DISTOF1\nB1 x 0 V=abs(V(in))\nR1 x 0 1k\n.disto lin 1 1k 1k\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("B1: the operating point lies on a corner of its equations", result.stderr)
 
     def test_transient_prints_the_signals_of_print_tran(self):
         # One row per time point of the fixed step (0, 1, 2 and 3 ns), with

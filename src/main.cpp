@@ -9,6 +9,7 @@
 #include "kirimaspice/parser/control_alterations.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/solvers/distortion_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/sensitivity_analyzer.hpp"
@@ -20,6 +21,7 @@
 #include "kirimaspice/output/ssf_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/ac_csv_writer.hpp"
+#include "kirimaspice/output/distortion_csv_writer.hpp"
 #include "kirimaspice/output/monte_carlo_csv.hpp"
 #include "kirimaspice/output/raw_writer.hpp"  // (Nutmeg ASCII)
 #include "kirimaspice/output/raw_binary_writer.hpp"  // (Raw Binary)
@@ -62,11 +64,12 @@ constexpr int kExitAnalysisFailed = 1;
 constexpr int kExitInputError = 2;
 constexpr int kExitInternalError = 3;
 
-// The files a run writes; the SSF, WAV, AC CSV and Touchstone names carry
+// The files a run writes; the SSF, WAV, CSV and Touchstone names carry
 // the temperature suffix of a run under a .TEMP list (with_suffix)
 struct OutputFiles {
     std::optional<std::string> ssf;
     std::string ac_csv;
+    std::string disto_csv;
     std::string touchstone;  // without its extension, .s<ports>p
     std::optional<std::string> raw;
     std::optional<std::string> raw_binary;
@@ -108,11 +111,12 @@ static std::string sweep_label(Real value, Real offset = 0.0) {
     return fmt::format("{}", displayed);
 }
 
-// The tables of .PRINT DC, .PRINT TRAN and .PRINT AC after their analysis:
-// a column of the swept value (the source of .DC, time, frequency) and one
-// for each signal at every point, as SPICE prints .PRINT; nothing without a
-// .PRINT of that analysis (the raw, SSF, WAV and AC CSV files hold the whole
-// result). A signal is v(node), v(positive,negative) or i(branch); in AC also vr, vi, vm, vp
+// The tables of .PRINT DC, .PRINT TRAN, .PRINT AC and .PRINT DISTO after their
+// analysis: a column of the swept value (the source of .DC, time, frequency)
+// and one for each signal at every point, as SPICE prints .PRINT; nothing
+// without a .PRINT of that analysis (the raw, SSF, WAV and CSV files hold the
+// whole result). A signal is v(node), v(positive,negative) or i(branch); in AC
+// and DISTO also vr, vi, vm, vp
 // (radians) and vdb, and ir, ii, im, ip and idb, as ngspice-45.2 takes them,
 // and v(<node>) and i(<source>) give two columns there, _real and _imag, as
 // the AC CSV file has them. A signal that names no node or source is left
@@ -120,7 +124,8 @@ static std::string sweep_label(Real value, Real offset = 0.0) {
 struct PrintColumn {
     std::string title;
     solvers::OutputSignal signal;
-    std::string part;   // AC: "", "r", "i", "m", "p" or "db"
+    std::string part;   // AC and DISTO: "", "r", "i", "m", "p" or "db"
+    std::string whole;  // the signal without that letter
 };
 
 static std::vector<PrintColumn> print_columns(const std::string& analysis, const std::vector<std::string>& signals,
@@ -130,7 +135,7 @@ static std::vector<PrintColumn> print_columns(const std::string& analysis, const
         const auto open = signal.find('(');
         std::string part;
         std::string base = signal;
-        if (analysis == "AC" && open != std::string::npos && open > 1) {
+        if ((analysis == "AC" || analysis == "DISTO") && open != std::string::npos && open > 1) {
             const auto named = solvers::ac_part_of(signal.substr(0, open));
             if (named) {
                 part = *named;
@@ -142,7 +147,7 @@ static std::vector<PrintColumn> print_columns(const std::string& analysis, const
             spdlog::warn(".PRINT {} {}: no such node or voltage source; left out", analysis, signal);
             continue;
         }
-        columns.push_back({signal, *output, part});
+        columns.push_back({signal, *output, part, base});
     }
     return columns;
 }
@@ -150,14 +155,10 @@ static std::vector<PrintColumn> print_columns(const std::string& analysis, const
 // One table: `rows` gives, for each point, its value in the first column
 // and the value of a column (by reference to the node or branch) there
 template <typename Value>
-static void print_table(const std::string& analysis, const std::string& heading, const std::string& x_title,
-                        const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit, std::size_t rows,
+static void print_table(const std::string& heading, const std::string& x_title,
+                        const std::vector<PrintColumn>& columns, std::size_t rows,
                         const std::function<std::vector<Real>(std::size_t)>& x_of,
                         const std::function<Value(std::size_t, const PrintColumn&)>& value_of) {
-    if (signals.empty()) {
-        return;
-    }
-    const auto columns = print_columns(analysis, signals, circuit);
     if (columns.empty()) {
         return;
     }
@@ -194,7 +195,7 @@ static void print_transient_table(const std::vector<std::string>& signals,
                                   const circuit::CircuitGraph& circuit,
                                   const solvers::TransientResult& result) {
     print_table<Real>(
-        "TRAN", "Transient Analysis Results", "Time (s)", signals, circuit,
+        "Transient Analysis Results", "Time (s)", print_columns("TRAN", signals, circuit),
         result.timepoints.size(), [&](std::size_t row) { return std::vector<Real>{result.timepoints[row].time}; },
         [&](std::size_t row, const PrintColumn& c) {
             return c.signal.value_of(result.timepoints[row].node_voltages, result.timepoints[row].branch_currents);
@@ -209,7 +210,7 @@ static void print_dc_sweep_table(const std::vector<std::string>& signals, const 
         x_title += "\t" + sweep.nested_sweep->source_name;
     }
     print_table<Real>(
-        "DC", "DC Sweep Table", x_title, signals, circuit, result.points.size(),
+        "DC Sweep Table", x_title, print_columns("DC", signals, circuit), result.points.size(),
         [&](std::size_t row) {
             std::vector<Real> x{result.points[row].sweep_value};
             if (result.points[row].nested_sweep_value) x.push_back(*result.points[row].nested_sweep_value);
@@ -223,13 +224,51 @@ static void print_dc_sweep_table(const std::vector<std::string>& signals, const 
 static void print_ac_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
                            const solvers::ACResult& result) {
     print_table<Complex>(
-        "AC", "AC Analysis Table", "Frequency (Hz)", signals, circuit,
+        "AC Analysis Table", "Frequency (Hz)", print_columns("AC", signals, circuit),
         result.frequency_points.size(),
         [&](std::size_t row) { return std::vector<Real>{result.frequency_points[row].frequency}; },
         [&](std::size_t row, const PrintColumn& c) {
             const auto& x = result.frequency_points[row].solution;
             return c.signal.value_in(x, circuit.num_nodes() - 1);
         });
+}
+
+// The products of .DISTO, a table for each, and their ratios to the fundamental
+static void print_distortion_tables(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
+                                    const solvers::DistortionResult& result) {
+    const std::size_t nodes = circuit.num_nodes() - 1;
+    const auto columns = print_columns("DISTO", signals, circuit);
+    const auto frequency = [&](std::size_t row) { return std::vector<Real>{result.frequencies[row]}; };
+    for (const auto& product : result.products) {
+        print_table<Complex>("Distortion Product " + product.name, "f1 (Hz)", columns,
+                             result.frequencies.size(), frequency,
+                             [&](std::size_t row, const PrintColumn& c) {
+                                 return c.signal.value_in(product.phasors[row], nodes);
+                             });
+    }
+    // v(out) and vdb(out) have the same ratios
+    std::vector<PrintColumn> wholes;
+    for (const auto& c : columns) {
+        if (std::ranges::none_of(wholes, [&](const auto& other) { return other.whole == c.whole; })) wholes.push_back(c);
+    }
+    if (wholes.empty()) return;
+    std::cout << "\n=== Distortion Ratios to f1 (%) ===\nf1 (Hz)";
+    for (const auto& c : wholes) {
+        for (const auto& product : result.products) {
+            std::cout << "\t" << product.ratio << (product.second != 0 ? " " + product.name : "") << " " << c.whole;
+        }
+    }
+    std::cout << "\n";
+    for (std::size_t row = 0; row < result.frequencies.size(); ++row) {
+        std::cout << result.frequencies[row];
+        for (const auto& c : wholes) {
+            for (const auto& product : result.products) {
+                std::cout << "\t" << solvers::distortion_percent(c.signal.value_in(product.phasors[row], nodes),
+                                                                 c.signal.value_in(result.fundamental[row], nodes));
+            }
+        }
+        std::cout << "\n";
+    }
 }
 
 // Measures of .MEASURE under their title: one line per measure, in the
@@ -721,6 +760,23 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return true;
     };
 
+    // .DISTO <sweep> [<f2overf1>]: the products of the tones of DISTOF1 and
+    // DISTOF2 (DistortionSolver)
+    const auto run_disto = [&](std::size_t index, bool last) {
+        using Request = ControlWaveformSweep<SimulationConfig::Distortion>;
+        const auto& requests = control_sweeps.disto;
+        const auto signals = commands_of(requests, index, &Request::first_print, config.output.print_disto_signals);
+        spdlog::info("Running distortion analysis...");
+        const auto result = solvers::DistortionSolver(*circuit, config).solve(requests[index].sweep);
+        if (result.status != ConvergenceStatus::SUCCESS) {
+            spdlog::error("Distortion analysis failed: {}", result.error_message);
+            return false;
+        }
+        print_distortion_tables(signals, *circuit, result);
+        if (last) output::write_distortion_csv(files.disto_csv, *circuit, result);
+        return true;
+    };
+
     // .SP <sweep>: the S-parameters between the ports, in a Touchstone file
     const auto run_sp = [&] {
         spdlog::info("Running S-parameter analysis...");
@@ -798,6 +854,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 case Kind::TRAN: return run_tran(request.index, last);
                 case Kind::AC: return run_ac(request.index, last);
                 case Kind::SP: return run_sp();
+                case Kind::DISTO: return run_disto(request.index, last);
                 case Kind::NOISE: return run_noise(request.index);
             }
             return false;
@@ -1117,7 +1174,7 @@ int main(int argc, char* argv[]) {
         // the library's parameter sweep reads it (parse_file's
         // initial_params); each step's results follow a line
         // "=== Step <name> = <value> ===", its plots are added to the raw
-        // files, and its SSF, WAV and AC CSV files carry _<name>_<value> in
+        // files, and its SSF, WAV and CSV files carry _<name>_<value> in
         // their names. Of several .STEP lines, the first is run.
         std::vector<std::optional<Real>> step_values{std::nullopt};
         std::string step_name;
@@ -1171,12 +1228,6 @@ int main(int argc, char* argv[]) {
             spdlog::info("Nodes: {}", circuit->num_nodes());
             spdlog::info("Devices: {}", circuit->num_devices());
 
-            // The directives the parser reads for the library that this program
-            // does not run: each is named once, so that no result is taken for
-            // one of them
-            if (first_step && config.directives_read.count(".DISTO")) {
-                spdlog::warn(".DISTO is read, but this program does not run it");
-            }
             // These repeat the analyses of the netlist's lines, not the
             // commands of a .CONTROL block with their alterations
             const bool monte_carlo = config.directives_read.count(".MC") || config.directives_read.count(".MONTECARLO");
@@ -1209,7 +1260,7 @@ int main(int argc, char* argv[]) {
 
             // .TEMP with one value is .OPTIONS TEMP (as in ngspice-47, which takes
             // one value only); with several, every analysis runs at each of them,
-            // and the SSF, WAV and AC CSV files of a run carry its temperature in
+            // and the SSF, WAV and CSV files of a run carry its temperature in
             // their names (out_27C.ssf, out_ac_27C.csv)
             std::vector<std::optional<Real>> run_temperatures;
             if (has_temp_sweep) {
@@ -1237,10 +1288,12 @@ int main(int argc, char* argv[]) {
                 }
                 // The AC CSV is <base>_ac.csv, <base> being the -o path or the
                 // netlist path without the extension of its last component
-                // and the Touchstone file <base>.s2p for two ports
+                // and the Touchstone file <base>.s2p for two ports;
+                // that of .DISTO is <base>_disto.csv
                 const std::string base = path_stem(output_file ? *output_file : netlist_file);
                 const std::string ac_csv = *with_suffix(base + "_ac.csv", suffix);
-                const OutputFiles files{with_suffix(output_file, suffix), ac_csv, base + suffix, raw_output_file,
+                const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
+                const OutputFiles files{with_suffix(output_file, suffix), ac_csv, disto_csv, base + suffix, raw_output_file,
                                         raw_binary_output_file, with_suffix(wav_output_file, suffix),
                                         wav_sample_rate, wav_bits_per_sample};
                 // Values that read TEMPER belong to the first temperature

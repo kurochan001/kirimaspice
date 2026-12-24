@@ -214,14 +214,17 @@ document also lists differences not decided there.
   bias is −0.69428 V/V. Separate ngspice-47 AC runs at 0.6399 and 0.6401 V
   confirm this derivative. Its `sens` command reports zero for this bias
   derivative (checked 2026-12-17).
-- **`.DISTO` is read but not run, and named in a warning;
-  `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` are printed, `.SAVE` limits
-  the output files, and `.STEP` runs the first `.STEP` line only (a
+- **`.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` are printed,
+  `.SAVE` limits the output files, and `.STEP` runs the first `.STEP` line only (a
   second is named in a warning).** `.TITLE` and unknown
-  directives are ignored with a warning. The ngspice form
-  `.disto dec 10 1k 10k` is a parse error here.
+  directives are ignored with a warning.
+- **`.DISTO` takes the excess phase (`PTF`) of a bipolar transistor to its first
+  order in the frequency.** In a stage with `PTF=30` and `TF=50p` at 100 MHz the
+  second harmonic differs by 0.08 % and the third by 0.13 % from those of a
+  transient. A `B` source that is not linear in its `ddt()`, as with a product of
+  two or one inside another, is an error in `.DISTO`.
 - **`.MC` gives statistics of the operating point and of `.MEASURE` only.** The
-  results of `.TF`, `.SENS`, `.PZ`, `.NOISE`, `.FOUR` and `.SP` are not repeated,
+  results of `.TF`, `.SENS`, `.PZ`, `.NOISE`, `.DISTO`, `.FOUR` and `.SP` are not repeated,
   and a netlist with a `.CONTROL` block runs without `.MC`. With one seed the
   numbers are the same on every run of one build; another C++ standard library
   may draw others.

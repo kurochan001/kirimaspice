@@ -58,7 +58,7 @@ transient session, and the test programs link the library directly:
 The headers are in `include/kirimaspice/<directory>/`, the sources in
 `src/<directory>/`, and the namespaces are mostly `kirimaspice::<directory>`.
 The exceptions: `core/types.hpp` and `core/matrix_types.hpp` are in
-`kirimaspice`; `FourierAnalyzer`, `DistortionSolver`, `PoleZeroSolver` and
+`kirimaspice`; `FourierAnalyzer`, `PoleZeroSolver` and
 `TransferFunctionSolver` are in `kirimaspice`, not `kirimaspice::solvers`;
 the second half of `core/device_utils.hpp` is in
 `kirimaspice::device_utils`; and `transient.h`, at the top of
@@ -110,8 +110,8 @@ shared library `kirimaspice_c`.
    `.control` block, then the lines. What the netlist asks for is in
    `op_requested` (`.OP`), `dc_sweep_enabled` (a complete `.DC`),
    `tran_requested` (a complete `.TRAN`), `ac_requested` (`.AC`),
-   `pz.enabled` (`.PZ`), `tf.enabled` (`.TF`), `sensitivity.outputs` (`.SENS`) and
-   `noise.enabled` (`.NOISE`); the `op`, `dc`, `tran` and `ac` commands of
+   `pz.enabled` (`.PZ`), `tf.enabled` (`.TF`), `sensitivity.outputs` (`.SENS`),
+   `distortion.enabled` (`.DISTO`) and `noise.enabled` (`.NOISE`); the `op`, `dc`, `tran` and `ac` commands of
    a `.control` block set the first four as their directives do. So an
    analysis line counts as every other directive, after continuation
    lines, `.INCLUDE`, `.LIB` and `.IF`; a netlist with none of them runs
@@ -137,11 +137,12 @@ shared library `kirimaspice_c`.
 | `.SP` | S-parameters | none | always `<base>.s<N>p` for N ports (Touchstone) |
 | `.MC` | after all others: the operating point, the DC sweep, the transient and AC again and again (`analysis::run_monte_carlo`) | the statistics of their results | always `<base>_mc.csv` |
 | `.WCASE`, `.OPTIMIZE` | after `.MC`: the analyses that give the output, for each set of parameter values (`WCaseAnalyzer`, `CircuitOptimizer`) | the limits; the optimum | |
+| `.DISTO` | distortion | the tables of `.PRINT DISTO` | always `<base>_disto.csv` |
 | `.NOISE` | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | none |
 
 When more than one analysis writes a raw file, each appends a plot to it;
 the SSF file is rewritten by each. Under a `.TEMP` list of several values
-the raw files hold the plots of every run, and the SSF, WAV, AC CSV and Touchstone
+the raw files hold the plots of every run, and the SSF, WAV, CSV and Touchstone
 names of a run carry its temperature (`out_27C.ssf`, `out_ac_27C.csv`);
 under `.STEP param` they carry the parameter and its value
 (`out_rv_1000.ssf`). A `.FOUR` line is evaluated inside the transient
@@ -604,7 +605,7 @@ its own solver. The inputs are the sources written with `AC`
 | Sensitivity | `SensitivityAnalyzer`: for each parameter a device exposes (`set_parameter`) and each independent source's value, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) excited by the derivative of that device's part of the equations (`DCSolver::device_residual`, by a difference) | yes, `.SENS`: `SensitivityAnalyzer::analyze()`, at the operating point it solves |
 | Transfer function | `TransferFunctionSolver`, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) with 1 at the input, then 1 A into the output | yes |
 | Pole-zero | `PoleZeroSolver` linearizes at the operating point, the devices by their AC stamps; from five capacitances and inductances on, `pencil_roots` finds the roots as eigenvalues | `.PZ` |
-| Distortion | `DistortionSolver`, ratios of small-signal magnitudes | no; `.DISTO` is parsed |
+| Distortion | `DistortionSolver`: the Volterra series around the operating point up to the third order. `DeviceCurvature` takes the second and third derivatives of each nonlinear device from differences of its `stamp_ac` over moves of its voltages, and chooses for each the move at which neighbouring estimates agree best. The products are solutions of the small-signal circuit (`ACSolver::solve_excited`) for the currents that these derivatives mix. A `B` source names what its expression reads (`Device::unknowns_read`) and says whether the stamps show all of it (`Device::ac_stamps_tell_all`) | yes, `.DISTO` |
 | S-parameters | `SParameterSolver`: the small-signal circuit (`ACSolver::solve_excited`) driven at one port after the other; a port is a `VoltageSource` with its resistance inside, from `PORTNUM` or `.PORT`. `TouchstoneWriter` writes the file | yes, `.SP` |
 | Parameter sweep (`.STEP`) | `ParameterSweepExecutor`, which parses the netlist again per point | yes, the first `.STEP` line, by parsing the netlist again in `main.cpp` |
 | Monte Carlo | `analysis::run_monte_carlo`: each run reads the netlist again (`analysis::run_netlist`) with random functions (`util::RandomFunction`) that draw from a generator of its own, seeded by `MonteCarloExecutor::run_seed` from the base seed and the run, so the results do not depend on the number of threads. `MonteCarloExecutor` itself varies parameters of devices by its configuration | yes, `.MC`; the latter no |

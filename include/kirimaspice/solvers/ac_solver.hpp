@@ -78,13 +78,19 @@ public:
     /// Bias at which the most recent solve linearized the devices.
     const DenseVector& operating_point() const { return dc_solution_; }
 
+    /// Compute the operating point and linearize the devices there, unless a
+    /// solve has done so. solve_excited() can then run in parallel.
+    /// @return false for a nonlinear circuit without an operating point
+    bool find_operating_point();
+
     /// The small-signal solution at angular frequency `omega` for an
     /// excitation of one's own: the operating point is computed (once),
     /// every device is stamped at it as solve() stamps it, and the
     /// right-hand side is then what `excite` puts into the system, the AC
     /// values of the sources left out. The solution holds the node voltages,
     /// then the branch currents; it is empty if the operating point or the
-    /// linear solve fails. The transfer function uses it at omega = 0.
+    /// linear solve fails. The transfer function uses it at omega = 0, the
+    /// distortion analysis for the currents of its products.
     ComplexDenseVector solve_excited(Real omega, const std::function<void(ComplexMNASystem&)>& excite);
 
 private:

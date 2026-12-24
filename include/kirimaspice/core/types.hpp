@@ -472,7 +472,8 @@ enum class ControlCommandType {
     NOISE,      ///< noise <output> <source> <frequency sweep>
     TF,         ///< tf <output> <source>
     BREAK,      ///< break [number of enclosing loops]
-    DOWHILE     ///< dowhile <condition>, tested after the body
+    DOWHILE,    ///< dowhile <condition>, tested after the body
+    DISTO       ///< disto <dec|oct|lin> <npoints> <fstart> <fstop> [<f2overf1>]
 };
 
 /// Single control command
@@ -781,6 +782,7 @@ struct AnalysisRequest {
         TRAN,     ///< control_sweeps.tran[index]
         AC,       ///< control_sweeps.ac[index]
         SP,
+        DISTO,    ///< control_sweeps.disto[index]
         NOISE     ///< earlier_noise[index], or noise
     };
     static constexpr std::size_t kAllAlterations = static_cast<std::size_t>(-1);
@@ -851,7 +853,7 @@ struct SimulationConfig {
     bool asks_for_no_analysis() const {
         return !op_requested && !dc_sweep_enabled && !tran_requested && !ac_requested && !tf.enabled &&
                sensitivity.outputs.empty() && ac_sensitivity.empty() && !noise.enabled && !pz.enabled &&
-               !sparam.enabled;
+               !sparam.enabled && !distortion.enabled;
     }
 
     // Every directive the parser read, by its name in upper case (.TRAN,
@@ -988,6 +990,13 @@ struct SimulationConfig {
         Real input_magnitude = 1.0;             ///< AC input magnitude (V or A)
         Real input_phase = 0.0;                 ///< AC input phase [degrees]
     } ac;
+    // Distortion analysis
+    /// .DISTO DEC|OCT|LIN <points> <fstart> <fstop> [<f2overf1>]
+    struct Distortion {
+        AC sweep;                        ///< the frequencies of the first tone, read as .AC reads them
+        std::optional<Real> f2_over_f1;  ///< the second tone lies at this times sweep.start_freq; one tone without it
+        bool enabled = false;
+    } distortion;
     struct ControlSweeps {
         /// Every analysis of the netlist in the order in which it is run: the
         /// commands of the .CONTROL block, then the lines, by kind as in Kind
@@ -995,6 +1004,7 @@ struct SimulationConfig {
         std::vector<ControlWaveformSweep<DCSweepConfig>> dc;
         std::vector<ControlWaveformSweep<Transient>> tran;
         std::vector<ControlWaveformSweep<AC>> ac;
+        std::vector<ControlWaveformSweep<Distortion>> disto;
         // A single history belongs to the circuit, even when a solver copies the config.
         std::shared_ptr<parser::ControlAlterations> alterations;
     } control_sweeps;
@@ -1008,6 +1018,7 @@ struct SimulationConfig {
         std::vector<std::string> print_tran_signals;  ///< the signals of .PRINT TRAN, in order
         std::vector<std::string> print_dc_signals;    ///< the signals of .PRINT DC, in order
         std::vector<std::string> print_ac_signals;    ///< the signals of .PRINT AC, in order
+        std::vector<std::string> print_disto_signals; ///< the signals of .PRINT DISTO, in order
         std::vector<std::string> save_signals;   ///< .save specified signals (subset of print_signals for SSF)
         bool save_all = true;                    ///< Default: save all signals (no .save directive)
         /// The signals of the .SAVE lines, in order, which the output files
@@ -1061,20 +1072,6 @@ struct SimulationConfig {
         std::string input_positive, input_negative;  ///< Input terminals for VOL or CUR
     } pz;  ///< Last request (also used by single-analysis callers)
     std::vector<PZ> earlier_pz;  ///< Earlier requests in execution order
-
-    // Distortion analysis
-    struct Distortion {
-        Real rload = 1000.0;           ///< Load resistance for distortion calculation [Ω]
-        enum class AnalysisMode {
-            HARMONIC,           ///< Harmonic distortion (HD2, HD3, THD)
-            INTERMODULATION,    ///< Intermodulation distortion (IMD)
-            BOTH                ///< Both harmonic and intermodulation
-        };
-        AnalysisMode mode = AnalysisMode::HARMONIC;  ///< Analysis mode
-        Real f2_f1_ratio = 1.1;        ///< F2/F1 ratio for IMD (default: 1.1)
-        Real skew = 1.0;               ///< Voltage ratio for IMD tones (default: 1.0)
-        bool enabled = false;          ///< Whether distortion analysis is requested
-    } distortion;
 
     // Monte Carlo analysis
     MonteCarloConfig monte_carlo;  ///< Monte Carlo analysis configuration
@@ -1187,38 +1184,6 @@ struct PoleZeroResult {
     std::string transfer_function;        ///< Description (e.g., "V(out)/V(in)")
     bool success = false;                 ///< Whether analysis succeeded
     std::string error_message;            ///< Reason an enabled analysis failed
-};
-
-/// Harmonic distortion component
-/// Represents a single harmonic distortion measurement
-struct HarmonicComponent {
-    std::uint32_t harmonic_number;  ///< Harmonic number (2 = 2nd harmonic, 3 = 3rd, etc.)
-    Real frequency_hz;              ///< Frequency of this harmonic [Hz]
-    Real magnitude;                 ///< Magnitude of harmonic component [V or A]
-    Real phase_deg;                 ///< Phase of harmonic component [degrees]
-    Real hd_percent;                ///< Harmonic distortion percentage relative to fundamental
-};
-
-/// Distortion analysis result
-/// Contains harmonic and intermodulation distortion measurements
-struct DistortionResult {
-    // Fundamental signal
-    Real fundamental_freq = 0.0;    ///< Fundamental frequency [Hz]
-    Real fundamental_mag = 0.0;     ///< Fundamental magnitude [V or A]
-
-    // Harmonic distortion
-    std::vector<HarmonicComponent> harmonics;  ///< Individual harmonic components
-    Real hd2_percent = 0.0;         ///< 2nd harmonic distortion [%]
-    Real hd3_percent = 0.0;         ///< 3rd harmonic distortion [%]
-    Real thd_percent = 0.0;         ///< Total harmonic distortion [%]
-
-    // Intermodulation distortion
-    Real imd_percent = 0.0;         ///< Intermodulation distortion [%]
-    Real f2_hz = 0.0;               ///< Second tone frequency [Hz]
-    Real im2_freq_hz = 0.0;         ///< 2nd order IM frequency (f2 - f1) [Hz]
-    Real im3_freq_hz = 0.0;         ///< 3rd order IM frequency (2*f1 - f2) [Hz]
-
-    bool success = false;           ///< Whether analysis succeeded
 };
 
 /// Histogram data for Monte Carlo analysis

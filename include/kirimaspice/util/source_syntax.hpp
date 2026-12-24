@@ -6,10 +6,12 @@
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace kirimaspice::util {
@@ -42,15 +44,19 @@ struct AcInput {
     }
 };
 
-/// Read "AC [<magnitude> [<phase>]]" at tokens[idx]. If tokens[idx] is not AC,
-/// the source is not an AC input and idx is returned unchanged; otherwise the
-/// index after the AC specification is returned. read_value turns a value
-/// token into a number.
+/// The inputs of a source for .DISTO: DISTOF1 at the first tone and DISTOF2 at
+/// the second, each [<magnitude> [<phase>]] as after AC; none without its keyword
+using DistortionInputs = std::array<std::optional<AcInput>, 2>;
+
+/// Read "AC [<magnitude> [<phase>]]" at tokens[idx], or the same after another
+/// keyword. If tokens[idx] is not the keyword, the source is not such an input
+/// and idx is returned unchanged; otherwise the index after the specification
+/// is returned. read_value turns a value token into a number.
 template <typename ReadValue>
 std::size_t read_ac_input(const std::vector<std::string>& tokens, std::size_t idx,
-                          AcInput& ac, ReadValue&& read_value) {
+                          AcInput& ac, ReadValue&& read_value, std::string_view keyword = "AC") {
     ac = AcInput{};
-    if (idx >= tokens.size() || !equals_icase(tokens[idx], "AC")) {
+    if (idx >= tokens.size() || !equals_icase(tokens[idx], keyword)) {
         return idx;
     }
     ++idx;

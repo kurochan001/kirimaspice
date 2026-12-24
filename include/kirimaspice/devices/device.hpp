@@ -236,6 +236,18 @@ public:
     /// Is device linear? (R, C, L, independent sources are true)
     virtual bool is_linear() const = 0;
 
+    /// Whether the AC stamps at all voltages tell the whole of a nonlinear
+    /// device's equations, from which .DISTO takes their curvature. An equation
+    /// that multiplies two rates of change does not show it there: the product
+    /// has no slope while nothing changes. `x` holds the node voltages, then
+    /// the branch currents.
+    virtual bool ac_stamps_tell_all(const DenseVector& /*x*/, std::size_t /*num_nodes*/) const { return true; }
+
+    /// The places in such an x of what a nonlinear device's equations read
+    /// besides the voltages of its nodes(). The AC stamp may have no entry for
+    /// one of them, as for the V(a) of V(a)*ddt(V(b)), which multiplies 0.
+    virtual std::vector<std::size_t> unknowns_read(std::size_t /*num_nodes*/) const { return {}; }
+
     /// Is device dynamic? (C, L, semiconductor junction capacitances are true)
     virtual bool is_dynamic() const = 0;
 

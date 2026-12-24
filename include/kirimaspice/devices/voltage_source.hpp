@@ -113,6 +113,10 @@ public:
     }
     Real ac_magnitude() const { return ac_.magnitude; }
     Real ac_phase() const { return ac_.phase; }
+
+    /// The tones of DISTOF1 and DISTOF2, which only .DISTO applies
+    void set_distortion_inputs(const util::DistortionInputs& inputs) { distortion_inputs_ = inputs; }
+    const util::DistortionInputs& distortion_inputs() const { return distortion_inputs_; }
     NodeId np() const { return nodes_[0]; }
     NodeId nn() const { return nodes_[1]; }
     BranchId branch_id() const { return branch_id_; }
@@ -145,6 +149,7 @@ private:
     std::vector<NodeId> nodes_;  // [np, nn]
     Real dc_value_;       // DC voltage value (V)
     util::AcInput ac_;
+    util::DistortionInputs distortion_inputs_;
     BranchId branch_id_;  // Branch current variable index in MNA
     Real port_resistance_ = 0.0;
     Real scale_factor_ = 1.0;  // Source stepping scale factor

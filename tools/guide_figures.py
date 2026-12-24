@@ -14,7 +14,8 @@ Each figure is written twice, with English and with Japanese text:
                    documents-map, local-ci
   from runs        rc-step-response, diode-iv, source-waveforms, four-analyses,
                    cmos-inverter, rlc-step, rc-step-param, square-fourier,
-                   rc-noise, tline-reflection, measure-anatomy and monte-carlo
+                   rc-noise, tline-reflection, measure-anatomy, monte-carlo,
+                   bandgap and bjt-distortion
                    run the program (--kirimaspice, build/kirimaspice by default)
 
 The numbers that the documents quote from the same runs are printed on
@@ -951,6 +952,57 @@ def bandgap(out, ja, program, facts):
         facts.append(f"bandgap: V(ref) {min(total):.6g} to {max(total):.6g} V, largest at {peak:g} C")
 
 
+def bjt_distortion(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    text = (ROOT / "examples" / "bjt_distortion.sp").read_text(encoding="utf-8")
+    vt = 1.380649e-23 * 300.15 / 1.602176634e-19
+    hd2 = lambda x: 100 * 1e-3 / (4 * vt) / (1 + x) ** 2  # noqa: E731
+    hd3 = lambda x: 100 * (1e-3 / vt) ** 2 / 24 * abs(1 - 2 * x) / (1 + x) ** 4  # noqa: E731
+    s = Svg(860, 372, t("Distortion of a bipolar stage", "バイポーラトランジスタの段のひずみ"),
+            t("Left: second and third harmonic in percent of the signal against gm times RE, from 0 to 2. Both fall as RE grows, "
+              "and the third vanishes at one half. Points of the program lie on the lines of the formulas. Right: both over "
+              "frequency relative to their value at low frequency. Above the 159 kHz of the load the second falls to a half and "
+              "the third to a third.",
+              "左：信号に対する 2 次と 3 次の高調波の比（%）と、0 から 2 までの gm × RE の関係。RE が大きいほどどちらも下がり、3 次は 1/2 で 0 になる。"
+              "プログラムの点は式の線に乗る。右：低い周波数での値を 1 とした、両方の周波数特性。負荷の 159 kHz より上では、2 次は半分に、"
+              "3 次は 3 分の 1 に下がる。"))
+    p = Plot(s, 82, 60, 330, 236, (0, 2), (1e-5, 2), ylog=True, ytitle_dx=58)
+    p.frame([(k / 2, f"{k / 2:g}") for k in range(5)], [(10.0 ** k, f"{10.0 ** k:.{-k}f}") for k in range(-5, 1)], "gm × RE",
+            t("ratio to the signal [%]", "信号に対する比 [%]"))
+    p.curve([(k / 100, hd2(k / 100)) for k in range(201)], C_BE)
+    for a, b in ((0, 49), (51, 200)):
+        p.curve([(k / 100, hd3(k / 100)) for k in range(a, b + 1) if hd3(k / 100) > 1e-5], C_TRAP)
+    for x in (0.25, 0.75, 1.0, 1.5, 2.0):
+        _, printed = program.plots(text.replace("RE e2 x 25.865", f"RE e2 x {x * vt / 1e-3:.9g}"))
+        row = program.numbers(printed, "Distortion Ratios to f1 (%)")[0]
+        p.dots([(x, row[3])], C_BE)
+        p.dots([(x, row[4])], C_TRAP)
+        if x == 0.25:
+            p.dots([(0, row[1])], C_BE)
+            p.dots([(0, row[2])], C_TRAP)
+        if not ja:
+            facts.append(f"bjt_distortion: gm*RE = {x:g}: HD2 {row[3]:.6g} % (formula {hd2(x):.6g}), HD3 {row[4]:.6g} % ({hd3(x):.6g})")
+    s.text(82, 24, t("A resistor in the emitter, at 1 kHz", "エミッタの抵抗の効果（1 kHz）"), size=14, weight="bold")
+    names = [(t("second harmonic", "2 次の高調波"), C_BE, None), (t("third harmonic", "3 次の高調波"), C_TRAP, None)]
+    s.legend(82, 44, names, gap=t(24, 44))
+    q = Plot(s, 500, 60, 330, 236, (1e3, 1e7), (0, 1.1), xlog=True, ytitle_dx=44)
+    q.frame([(1e3, "1k"), (1e4, "10k"), (1e5, "100k"), (1e6, "1M"), (1e7, "10M")], [(k / 4, f"{k / 4:g}") for k in range(5)],
+            t("frequency of the signal [Hz]", "信号の周波数 [Hz]"), t("relative to 1 kHz", "1 kHz での値に対する比"))
+    _, printed = program.plots(text.replace(".disto dec 1 ", ".disto dec 20 "))
+    rows = program.numbers(printed, "Distortion Ratios to f1 (%)")
+    for column, color, level in ((1, C_BE, "1/2"), (2, C_TRAP, "1/3")):
+        q.curve([(row[0], row[column] / rows[0][column]) for row in rows], color)
+        s.text(q.X(9e6), q.Y(rows[-1][column] / rows[0][column]) - 9, level, size=12.5, anchor="end")
+    corner = 1 / (2 * math.pi * 1e3 * 1e-9)
+    s.line(q.X(corner), q.Y(0), q.X(corner), q.Y(1.1), stroke=RULE, dash="4 3")
+    s.text(q.X(corner) + 8, q.Y(1.03), "1/(2πRC) = 159 kHz", size=12.5)
+    s.text(500, 24, t("The load damps the harmonics more", "負荷は高調波をより強く減らす"), size=14, weight="bold")
+    s.legend(500, 44, names, gap=t(24, 44))
+    s.text(82, 360, t("Lines on the left: formulas. Points: the program. Signal: 1 mV at the base, 1 mA in the transistor.",
+                      "左の線は式、点はプログラムの値。信号はベースに 1 mV、トランジスタの電流は 1 mA。"), size=12.5, fill=MUTED)
+    save(s, out, "bjt-distortion", ja)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "figures", help="directory to write to")
@@ -963,7 +1015,7 @@ def main() -> int:
     diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, local_ci]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
-                                          tline_reflection, measure_anatomy, monte_carlo, bandgap]
+                                          tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion]
     if plots and not args.kirimaspice.exists():
         print(f"guide_figures: {args.kirimaspice} not found; build it, give --kirimaspice, or pass --skip-runs",
               file=sys.stderr)

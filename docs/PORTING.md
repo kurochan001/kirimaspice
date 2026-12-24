@@ -81,10 +81,9 @@ programs and means another device.
 
 | Directive | In kirimaspice |
 | --- | --- |
-| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .SP .FOUR .MEAS .PRINT .SAVE` | Run, within the limits of the checklist below |
+| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE` | Run, within the limits of the checklist below |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | Read as in ngspice, with the same checklist |
 | `.CONTROL` | Analyses, `alter`, `print`, `meas`, conditions and loops; results in the program's order |
-| `.DISTO` | Not run; ngspice's form is an error |
 | `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | Ignored with a warning |
 | `.STEP`, `.MC`, `.WCASE`, `.OPTIMIZE`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
@@ -157,14 +156,31 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
   | Status | Directives |
   | --- | --- |
-  | run | `.OP`, `.DC`, `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP`, `.NOISE`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only), `.MC`, `.WCASE`, `.OPTIMIZE` |
-  | read, not used | `.DISTO` |
+  | run | `.OP`, `.DC`, `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP`, `.NOISE`, `.DISTO`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.PRINT DISTO`, `.SAVE`, `.STEP` (the first `.STEP` line only), `.MC`, `.WCASE`, `.OPTIMIZE` |
   | ignored | `.MEASURE` in other forms than those above, `.TITLE`, `.END` (lines after it are read) |
 
-  Each of the second and third rows, except `.END`, is named in a warning.
+  Everything in the second row, except `.END`, is named in a warning.
   The two-port form `.pz 1 0 3 0 cur pol` and the named-source form
   `.pz out 0 Vin pol` both run, for every device but the transmission lines.
-  `.DISTO` takes the local form `.DISTO <rload> <inter> [<skew>]`.
+
+- [ ] **`.DISTO`.** The line, `DISTOF1` and `DISTOF2` are those of ngspice.
+  `.PRINT DISTO v(out)` prints every product, and the ratios to the fundamental,
+  which ngspice leaves to a separate `.AC`. Two cases are an error here and not
+  in ngspice-47: no source with `DISTOF1` (it gives 0) and an F2OVERF1 outside
+  0 to 1 (it gives values). **The values are the same for some devices only**
+  (runs of 2026-12-25):
+
+  | Devices | Difference of ngspice-47's `.disto` |
+  | --- | --- |
+  | diode, NPN, JFET, level 1 MOSFET at 2f1 and 3f1 | within 3 × 10<sup>−5</sup> |
+  | PNP with capacitances | up to 10 % |
+  | level 3 MOSFET | 6 to 9 % |
+  | Statz MESFET | 11 to 24 % |
+  | BSIM4, `B` | gives 0 |
+
+  In the last four rows the harmonics of transients with small signals, in both
+  programs, agree with kirimaspice's `.DISTO`; of the MESFET and of `ddt()` in a
+  `B` source only kirimaspice's transient was compared.
 
 - [ ] **`.TEMP`.** One value is `.OPTIONS TEMP`, as in ngspice. A list of
   values, which ngspice-47 does not take (it warns and runs at 27 °C), runs

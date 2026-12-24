@@ -113,6 +113,9 @@ static ControlCommand parse_control_command(const std::string& line) {
     } else if (keyword == "NOISE") {
         cmd.type = ControlCommandType::NOISE;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "DISTO") {
+        cmd.type = ControlCommandType::DISTO;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "PZ") {
         cmd.type = ControlCommandType::PZ;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
@@ -663,7 +666,7 @@ static size_t execute_commands_range(
                 std::transform(first_arg.begin(), first_arg.end(), first_arg.begin(), ::tolower);
                 std::size_t signal_start = 0;
                 std::string analysis = bindings.last_analysis;
-                if (first_arg == "dc" || first_arg == "tran" || first_arg == "ac") {
+                if (first_arg == "dc" || first_arg == "tran" || first_arg == "ac" || first_arg == "disto") {
                     analysis = first_arg;
                     signal_start = 1;
                 }
@@ -671,12 +674,13 @@ static size_t execute_commands_range(
                     if (analysis.empty() || analysis == "dc") config.output.print_dc_signals.push_back(signal);
                     if (analysis.empty() || analysis == "tran") config.output.print_tran_signals.push_back(signal);
                     if (analysis.empty() || analysis == "ac") config.output.print_ac_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "disto") config.output.print_disto_signals.push_back(signal);
                 }
                 break;
             }
 
-            // The analysis commands mean what their directives mean: dc, ac
-            // and tran are read by the parsers of .DC, .AC and .TRAN
+            // The analysis commands mean what their directives mean: dc, ac,
+            // disto and tran are read by the parsers of .DC, .AC, .DISTO and .TRAN
             // (run_control_analysis), op asks for the operating point as .OP
             // does. Each is run in its place, with its print and measure
             // commands.
@@ -703,6 +707,10 @@ static size_t execute_commands_range(
 
             case ControlCommandType::NOISE:
                 request_analysis(".NOISE", cmd, "noise");
+                break;
+
+            case ControlCommandType::DISTO:
+                request_analysis(".DISTO", cmd, "disto");
                 break;
 
             case ControlCommandType::PZ:

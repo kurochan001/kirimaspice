@@ -7,7 +7,7 @@ solution, and CTest runs each one and compares the result with it, within
 the tolerance given for that example in the table
 (`tests/scripts/test_examples.py`, tests `example_*`). Unless labelled otherwise, the measurements of the first
 six examples are from `60c52d5` on 2026-12-06, those of the next seven from
-`c8575ad` on 2026-12-23 and those of the last three from 2026-12-24; CTest checks them against the analytic values, not these
+`c8575ad` on 2026-12-23, those of the next three from 2026-12-24 and those of the last from 2026-12-25; CTest checks them against the analytic values, not these
 digits. Run the examples from the top of the source tree after
 [building](../docs/USER_MANUAL.md#build).
 
@@ -30,6 +30,7 @@ digits. Run the examples from the top of the source tree after
 | [rc_monte_carlo.sp](rc_monte_carlo.sp) | `.MC`, `gauss` and the CSV of the runs | AC, 2000 times | standard deviation of the cutoff | 85.7 Hz (linear estimate) | 86.1 Hz | 5 Hz |
 | [divider_worst_case.sp](divider_worst_case.sp) | `.WCASE`, `.OPTIMIZE` and `.PARAM` | operating point, 9 cases and a search | largest V(out) with 5 % parts | 3.42131 V | 3.42131 V | 1e-5 V |
 | [bandgap_reference.sp](bandgap_reference.sp) | `.DC TEMP` and `M=` | DC sweep of the temperature | V(p) − V(e) at 125 °C | 71.3455 mV | 71.3454 mV | 1e-6 V |
+| [bjt_distortion.sp](bjt_distortion.sp) | `.DISTO`, `DISTOF1` and `.PRINT DISTO` | distortion | HD2 of V(c1) at 1 kHz | 0.966503 % | 0.966503 % | 1e-5 relative |
 
 ## Voltage divider
 
@@ -220,6 +221,30 @@ gives 4.07137. Added up over all frequencies, the noise on the capacitor is
 noise in a narrower band. The figure shows this for three resistors. The
 program adds up the range of the sweep only, 1 kHz to 100 GHz.
 
+## Distortion of an amplifier
+
+```sh
+build/kirimaspice examples/bjt_distortion.sp
+```
+
+![Left: the second and the third harmonic against gm times RE; both fall as RE grows, and the third vanishes at one half. Right: both over frequency; above 159 kHz the second falls to a half and the third to a third.](../docs/figures/bjt-distortion.svg)
+
+A sine of 1 mV at the base of a bipolar transistor makes harmonics, because its
+current is an exponential of the voltage. The netlist has two stages with 1 mA
+each, the second with a resistor RE = 25.865 Ω in the emitter, so that
+gm·RE = 1. For the amplitude A and VT = 25.865 mV:
+
+| At 1 kHz | Formula | Without RE | gm·RE = 1 |
+| --- | --- | ---: | ---: |
+| HD2 | A/(4·VT) / (1 + gm·RE)² | 0.9665 % | 0.2416 % |
+| HD3 | A²/(24·VT²) × \|1 − 2·gm·RE\| / (1 + gm·RE)⁴ | 0.006227 % | 0.0003892 % |
+
+**The resistor costs half of the gain and takes away three quarters of the second
+harmonic.** The loads of 1 kΩ and 1 nF damp the harmonics more than the signal, so
+that both ratios fall above 159 kHz. HD2 grows with the amplitude and HD3 with its
+square, as long as the signal is small: at 10 mV this stage has terms of higher
+orders too, and `.FOUR` after a transient counts them.
+
 ## Reflections on a line
 
 ```sh
@@ -385,3 +410,4 @@ others with `c8575ad` on 2026-12-23, but the last four on 2026-12-24.
 | `rc_monte_carlo.sp` | `unif(100n, 0.05)` for C1 | A uniform distribution within 5 % is narrower: 1591.55 × √(0.02² + 0.05²/3) = 55.9 Hz; the program gives 55.8 Hz |
 | `divider_worst_case.sp` | `VAR=r1:1%,r2:1%` | A fifth of the tolerance gives about a fifth of the range: 3.28882 V to 3.33355 V |
 | `bandgap_reference.sp` | `M=16` and a gain of 6.9 | The same V(ref): 6.9 × ln 16 = 9.2 × ln 8 |
+| `bjt_distortion.sp` | `RE e2 x 12.9325` | gm·RE = 1/2: the third harmonic of v(c2) all but vanishes |
