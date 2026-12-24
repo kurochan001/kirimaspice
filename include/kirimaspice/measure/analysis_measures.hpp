@@ -11,6 +11,7 @@
 #include "kirimaspice/solvers/transient_solver.hpp"
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -34,7 +35,8 @@ struct MeasureNames {
 // order of the netlist, as ngspice-45.2 does: it may name a measure of the
 // same analysis that stands after it, and a PARAM before it, and it fails
 // when it names a measure that failed or a PARAM after it. A measure hides
-// a parameter of its name.
+// a parameter of its name. A PARAM of several analyses
+// (MeasureConfig::combined) is not in these lists: combined_measures().
 
 /// .MEASURE TRAN: x is the time
 std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& measures,
@@ -64,5 +66,23 @@ std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measure
                                        const circuit::CircuitGraph& circuit,
                                        const solvers::ACResult& result,
                                        const MeasureNames& names = {});
+
+/// Marks the PARAM measures that name a measure of another analysis, or a
+/// PARAM that does (MeasureConfig::combined). A name is that of a measure of
+/// the same analysis first.
+void mark_combined_measures(std::vector<MeasureConfig>& measures);
+
+/// The analyses whose waveforms a combined measure needs, followed through
+/// the measures that it names
+std::set<SimMode> analyses_needed(const std::vector<MeasureConfig>& measures, const MeasureConfig& combined);
+
+/// The combined measures, in the order of the netlist, from what the
+/// analyses gave (`measured`, the lists of the functions above; of two
+/// results with one name the later counts). One fails when it names a
+/// measure without a value, one that a nested sweep gave several values, or
+/// one that two other analyses have.
+std::vector<MeasureResult> combined_measures(const std::vector<MeasureConfig>& measures,
+                                             const std::map<SimMode, std::vector<MeasureResult>>& measured,
+                                             const MeasureNames& names = {});
 
 }  // namespace kirimaspice::measure

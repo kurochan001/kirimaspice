@@ -7,9 +7,9 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -116,52 +116,67 @@ bool has_measures_for(const std::vector<MeasureConfig>& measures, SimMode mode) 
                        [mode](const auto& m) { return m.analysis_type == mode; });
 }
 
-/// `expression` with each name of a measure written as its value, so that a
-/// measure hides a parameter or a constant of its name (a measure named e).
-/// `values` has the measures by their names in upper case, without a value
-/// for one that failed or is not evaluated yet; `without` gets the first such
-/// name the expression uses. A name before "(" is a function, not a measure.
-std::string with_measures(const std::string& expression,
-                          const std::map<std::string, std::optional<Real>>& values,
-                          std::string& without) {
-    auto word_char = [](char ch) {
-        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_';
-    };
-    std::string out;
-    for (std::size_t i = 0; i < expression.size();) {
-        const char ch = expression[i];
-        const bool starts_name =
-            (std::isalpha(static_cast<unsigned char>(ch)) || ch == '_') &&
-            (i == 0 || !(word_char(expression[i - 1]) || expression[i - 1] == '.'));
-        if (!starts_name) {
-            out += ch;
-            ++i;
-            continue;
+/// A measure as a PARAM sees it: its value, or why it has none
+struct NamedValue {
+    std::optional<Real> value;
+    std::string without = "which has no value";
+};
+
+/// The measures by their names in upper case
+using NamedValues = std::map<std::string, NamedValue>;
+
+/// Calls `use` for each name in the expression of a PARAM that may be that
+/// of a measure: not a function's, and no node in V() or source in I()
+void for_each_name(const std::string& expression, const std::function<void(const std::string&)>& use) {
+    util::substitute_names(expression, [&](const std::string& name) -> std::optional<std::string> {
+        use(name);
+        return std::nullopt;
+    });
+}
+
+/// Evaluates PARAM measures one after the other
+class ParamEvaluator {
+public:
+    explicit ParamEvaluator(const MeasureNames& names) : names_(names) {}
+
+    /// Each name that `measure_of` gives is written as its value, so that a
+    /// measure hides a parameter or a constant of its name (a measure named e)
+    MeasureResult operator()(const MeasureConfig& measure,
+                             const std::function<std::optional<NamedValue>(const std::string&)>& measure_of) {
+        std::string without;
+        const std::string expression = util::substitute_parameter_names(
+            measure.expression, [&](const std::string& name) -> std::optional<Real> {
+                const auto found = measure_of(name);
+                if (!found) return std::nullopt;
+                if (!found->value && without.empty()) {
+                    without = fmt::format("it uses the measure {}, {}", name, found->without);
+                }
+                return found->value;
+            });
+        if (!without.empty()) return MeasureResult::failure_result(measure.name, without);
+        if (!evaluator_) {
+            evaluator_ = std::make_unique<parser::ExpressionEvaluator>();
+            for (const auto& [name, value] : names_.parameters) evaluator_->set_variable(name, value);
+            evaluator_->set_functions(names_.functions, names_.parameters);
         }
-        std::size_t end = i;
-        while (end < expression.size() && word_char(expression[end])) {
-            ++end;
+        try {
+            const Real value = evaluator_->evaluate(expression);
+            if (!std::isfinite(value)) return MeasureResult::failure_result(measure.name, "its value is not finite");
+            return MeasureResult::success_result(measure.name, value);
+        } catch (const std::exception& e) {
+            return MeasureResult::failure_result(
+                measure.name, fmt::format("{} cannot be evaluated: {}", measure.expression, e.what()));
         }
-        std::size_t next = end;
-        while (next < expression.size() &&
-               std::isspace(static_cast<unsigned char>(expression[next]))) {
-            ++next;
-        }
-        const std::string name = expression.substr(i, end - i);
-        const auto found = values.find(util::to_upper_copy(name));
-        if (found == values.end() || (next < expression.size() && expression[next] == '(')) {
-            out += name;
-        } else if (found->second) {
-            out += fmt::format("({:.17g})", *found->second);
-        } else {
-            if (without.empty()) {
-                without = name;
-            }
-            out += name;
-        }
-        i = end;
     }
-    return out;
+
+private:
+    const MeasureNames& names_;
+    std::unique_ptr<parser::ExpressionEvaluator> evaluator_;
+};
+
+std::optional<NamedValue> value_named(const NamedValues& values, const std::string& name) {
+    const auto found = values.find(util::to_upper_copy(name));
+    return found == values.end() ? std::nullopt : std::optional(found->second);
 }
 
 /// A sweep whose values fall is measured along -x, on the same points in
@@ -223,9 +238,9 @@ std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measur
                                         bool along_minus_x = false) {
     std::vector<MeasureResult> results;
     std::vector<const MeasureConfig*> configs;
-    std::map<std::string, std::optional<Real>> values;
+    NamedValues values;
     for (const auto& measure : measures) {
-        if (measure.analysis_type != analysis) {
+        if (measure.analysis_type != analysis || measure.combined) {
             continue;
         }
         configs.push_back(&measure);
@@ -240,48 +255,37 @@ std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measur
             results.push_back(MeasureEngine::evaluate(measure, waveforms));
         }
         const MeasureResult& result = results.back();
-        values[util::to_upper_copy(measure.name)] =
+        values[util::to_upper_copy(measure.name)].value =
             result.success ? std::optional<Real>(result.value) : std::nullopt;
     }
     if (!reason.empty()) {
         return results;
     }
 
-    std::unique_ptr<parser::ExpressionEvaluator> evaluator;
+    ParamEvaluator evaluate(names);
     for (std::size_t i = 0; i < configs.size(); ++i) {
         if (configs[i]->type != MeasureType::PARAM) {
             continue;
         }
-        if (!evaluator) {
-            evaluator = std::make_unique<parser::ExpressionEvaluator>();
-            for (const auto& [name, value] : names.parameters) {
-                evaluator->set_variable(name, value);
-            }
-            evaluator->set_functions(names.functions, names.parameters);
-        }
-        std::string without;
-        const std::string expression = with_measures(configs[i]->expression, values, without);
-        if (!without.empty()) {
-            results[i] = MeasureResult::failure_result(
-                configs[i]->name, "it uses the measure " + without + ", which has no value");
-            continue;
-        }
-        try {
-            const Real value = evaluator->evaluate(expression);
-            if (!std::isfinite(value)) {
-                results[i] =
-                    MeasureResult::failure_result(configs[i]->name, "its value is not finite");
-                continue;
-            }
-            results[i] = MeasureResult::success_result(configs[i]->name, value);
-            values[util::to_upper_copy(configs[i]->name)] = value;
-        } catch (const std::exception& e) {
-            results[i] = MeasureResult::failure_result(
-                configs[i]->name,
-                fmt::format("{} cannot be evaluated: {}", configs[i]->expression, e.what()));
+        results[i] = evaluate(*configs[i], [&](const std::string& name) { return value_named(values, name); });
+        if (results[i].success) {
+            values[util::to_upper_copy(configs[i]->name)].value = results[i].value;
         }
     }
     return results;
+}
+
+/// The measures that a name in a PARAM of `analysis` may mean: those of that
+/// analysis, or else those of the others
+std::vector<const MeasureConfig*> measures_named(const std::vector<MeasureConfig>& measures,
+                                                 const std::string& name, SimMode analysis) {
+    std::vector<const MeasureConfig*> own, others;
+    for (const auto& measure : measures) {
+        if (util::equals_icase(measure.name, name)) {
+            (measure.analysis_type == analysis ? own : others).push_back(&measure);
+        }
+    }
+    return own.empty() ? others : own;
 }
 
 }  // namespace
@@ -428,6 +432,77 @@ std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measure
         return WaveformExpression(text, circuit, names).small_signal(result, nodes, left);
     };
     return evaluate_all(measures, SimMode::AC, waveforms, names);
+}
+
+void mark_combined_measures(std::vector<MeasureConfig>& measures) {
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (auto& measure : measures) {
+            if (measure.type != MeasureType::PARAM || measure.combined) continue;
+            for_each_name(measure.expression, [&](const std::string& name) {
+                for (const auto* named : measures_named(measures, name, measure.analysis_type)) {
+                    if (named->analysis_type != measure.analysis_type || named->combined) measure.combined = true;
+                }
+            });
+            changed = changed || measure.combined;
+        }
+    }
+}
+
+std::set<SimMode> analyses_needed(const std::vector<MeasureConfig>& measures, const MeasureConfig& combined) {
+    std::set<SimMode> analyses;
+    std::set<const MeasureConfig*> seen;
+    const std::function<void(const MeasureConfig&)> follow = [&](const MeasureConfig& measure) {
+        if (!seen.insert(&measure).second) return;
+        if (!measure.combined) {
+            analyses.insert(measure.analysis_type);
+            return;
+        }
+        for_each_name(measure.expression, [&](const std::string& name) {
+            for (const auto* named : measures_named(measures, name, measure.analysis_type)) follow(*named);
+        });
+    };
+    follow(combined);
+    return analyses;
+}
+
+std::vector<MeasureResult> combined_measures(const std::vector<MeasureConfig>& measures,
+                                             const std::map<SimMode, std::vector<MeasureResult>>& measured,
+                                             const MeasureNames& names) {
+    std::vector<MeasureResult> results;
+    if (std::ranges::none_of(measures, &MeasureConfig::combined)) return results;
+    std::map<SimMode, NamedValues> values;
+    for (const auto& measure : measures) values[measure.analysis_type][util::to_upper_copy(measure.name)];
+    for (const auto& [analysis, given] : measured) {
+        std::map<std::string, Real> outer;  // where a nested sweep gave the value
+        for (const auto& result : given) {
+            const std::string name = util::to_upper_copy(result.name);
+            NamedValue& named = values[analysis][name];
+            if (result.outer_sweep_value && !outer.emplace(name, *result.outer_sweep_value).second) {
+                named = {std::nullopt, "of which the nested sweep gives several values"};
+            } else {
+                named = {result.success ? std::optional(result.value) : std::nullopt};
+            }
+        }
+    }
+    ParamEvaluator evaluate(names);
+    for (const auto& measure : measures) {
+        if (!measure.combined) continue;
+        results.push_back(evaluate(measure, [&](const std::string& name) -> std::optional<NamedValue> {
+            if (const auto own = value_named(values[measure.analysis_type], name)) return own;
+            std::optional<NamedValue> found;
+            for (const auto& [analysis, given] : values) {
+                const auto here = value_named(given, name);
+                if (here && found) return NamedValue{std::nullopt, "which two other analyses have"};
+                if (here) found = here;
+            }
+            return found;
+        }));
+        if (results.back().success) {
+            values[measure.analysis_type][util::to_upper_copy(measure.name)] = {results.back().value};
+        }
+    }
+    return results;
 }
 
 }  // namespace kirimaspice::measure

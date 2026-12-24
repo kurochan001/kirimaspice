@@ -22,6 +22,7 @@
 #include "kirimaspice/devices/tline_lossless.hpp"
 #include "kirimaspice/devices/tline_lossy.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/measure/analysis_measures.hpp"
 #include <tao/pegtl.hpp>
 #include <exprtk.hpp>
 #include <spdlog/spdlog.h>
@@ -3077,9 +3078,10 @@ static void parse_sens_directive(const std::vector<std::string>& tokens, ParseSt
 //   MAX|MIN|PP|AVG|RMS|INTEG <signal> [FROM=<t>] [TO=<t>]
 //   PARAM=<expression> of measures, parameters and functions
 // Keywords are read in either case, with or without blanks around "=". A
-// line of another analysis (SP, NOISE) or of a form not in this list
-// (DERIV, GOAL) is named in a warning and
-// not evaluated: it is no error, as such a line was ignored before.
+// line of another analysis (SP, NOISE) or of a form not in this list (DERIV)
+// is named in a warning and not evaluated: it is no error, as such a line
+// was ignored before. GOAL, MINVAL and WEIGHT, by which other simulators'
+// optimizers weigh a measure, are named in a warning and left out.
 static void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state) {
     auto not_read = [&](const std::string& why) {
         std::string line;
@@ -3137,8 +3139,19 @@ static void parse_measure_directive(const std::vector<std::string>& tokens, Pars
     {
         std::istringstream stream(packed);
         std::string word;
+        std::string goals;
         while (stream >> word) {
-            words.push_back(word);
+            const std::string key = util::to_upper_copy(word.substr(0, word.find('=')));
+            if (word.size() > key.size() && (key == "GOAL" || key == "MINVAL" || key == "WEIGHT")) {
+                goals += (goals.empty() ? "" : ", ") + key;
+            } else {
+                words.push_back(word);
+            }
+        }
+        if (!goals.empty()) {
+            spdlog::warn("Line {}: .MEASURE {} is evaluated without {}; .OPTIMIZE takes its goal from TARGET",
+                         state.line_number, tokens[2], goals);
+            packed = fmt::format("{}", fmt::join(words, " "));
         }
     }
 
@@ -7933,6 +7946,8 @@ private:
 
         // Subcircuit bodies are read as the top level is, at expansion
         circuit->set_subcircuit_line_reader(std::make_shared<BodyLineReader>(config));
+
+        measure::mark_combined_measures(config.measures);
 
         if (!alterations.empty()) {
             config.control_sweeps.alterations = std::make_shared<ControlAlterations>(std::move(alterations));

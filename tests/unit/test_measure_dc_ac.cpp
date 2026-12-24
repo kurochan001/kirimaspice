@@ -26,6 +26,7 @@
 #include <cmath>
 #include <complex>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -380,6 +381,62 @@ TEST(MeasureDc, ParamNamesTheMeasuresOfItsAnalysis) {
     EXPECT_NEAR(value(r, "scaled"), 3.0, 1e-9);
     EXPECT_FALSE(r.contains("other") && r.at("other").success);
     EXPECT_EQ(r.count("top"), 0u);
+}
+
+// A PARAM of several analyses, from what each of them gave. A name is that
+// of a measure of the PARAM's own analysis first (same), then of another.
+TEST(MeasureCombined, ParamOfSeveralAnalyses) {
+    parser::NetlistParser parser;
+    const auto parsed = parser.parse_string(std::string(kDivider) +
+                                            ".param k=3 half=7\n.dc V1 0 2 0.1\n.tran 1m 2m\n.ac lin 1 1 1\n"
+                                            ".meas dc first param='chain+BW'\n"
+                                            ".meas dc half when v(out)=0.5\n"
+                                            ".meas dc own param='half*k'\n"
+                                            ".meas tran chain param='half+top*k'\n"
+                                            ".meas tran top max v(out)\n"
+                                            ".meas tran same max v(out)\n"
+                                            ".meas ac same max v(out)\n"
+                                            ".meas ac bw max v(out)\n"
+                                            ".meas ac mine param='same+0*half'\n"
+                                            ".meas dc unclear param='same'\n"
+                                            ".meas dc last param='chain+bw'\n"
+                                            ".meas ac loop param='pool'\n"
+                                            ".meas dc pool param='loop'\n.end\n");
+    const auto& measures = parsed.config.measures;
+    std::map<std::string, const MeasureConfig*> line;
+    for (const auto& m : measures) line[m.name] = &m;
+    for (const auto& [name, m] : line) {
+        EXPECT_EQ(m->combined, name != "half" && name != "own" && name != "top" && name != "same" && name != "bw") << name;
+    }
+    EXPECT_EQ(measure::analyses_needed(measures, *line["first"]),
+              (std::set{SimMode::DC, SimMode::TRANSIENT, SimMode::AC}));
+    EXPECT_EQ(measure::analyses_needed(measures, *line["chain"]), (std::set{SimMode::DC, SimMode::TRANSIENT}));
+
+    std::map<SimMode, std::vector<MeasureResult>> measured;
+    measured[SimMode::DC] = {MeasureResult::success_result("half", 1.0), MeasureResult::success_result("own", 3.0)};
+    measured[SimMode::TRANSIENT] = {MeasureResult::success_result("top", 2.0),
+                                    MeasureResult::success_result("same", 10.0)};
+    measured[SimMode::AC] = {MeasureResult::success_result("same", 20.0), MeasureResult::success_result("bw", 100.0)};
+    const measure::MeasureNames names{parsed.config.global_params, parsed.config.global_funcs};
+    Results r;
+    for (const auto& m : measure::combined_measures(measures, measured, names)) r[m.name] = m;
+    ASSERT_EQ(r.size(), 7u);
+    EXPECT_EQ(value(r, "chain"), 7.0);
+    EXPECT_EQ(value(r, "mine"), 20.0);
+    EXPECT_EQ(value(r, "last"), 107.0);
+    // In the order of the netlist: chain stands after first
+    EXPECT_EQ(r["first"].error_message, "it uses the measure chain, which has no value");
+    EXPECT_EQ(r["unclear"].error_message, "it uses the measure same, which two other analyses have");
+    EXPECT_FALSE(r["loop"].success);
+    EXPECT_FALSE(r["pool"].success);
+
+    // The values of an inner sweep for each value of the outer source
+    measured[SimMode::DC][1] = MeasureResult::success_result("half", 1.5);
+    measured[SimMode::DC][0].outer_sweep_value = 0.0;
+    measured[SimMode::DC][1].outer_sweep_value = 1.0;
+    r.clear();
+    for (const auto& m : measure::combined_measures(measures, measured, names)) r[m.name] = m;
+    EXPECT_EQ(r["chain"].error_message, "it uses the measure half, of which the nested sweep gives several values");
 }
 
 // Without the netlist's parameters a PARAM of measures alone has its value,

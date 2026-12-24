@@ -1482,6 +1482,14 @@ class CliAnalyses(unittest.TestCase):
             self.assertAlmostEqual(columns["top (I1 = 2)"][run], 2 * r, delta=2e-6 * r)
         _, table, _ = self.monte_carlo(f"{deck}.mc 2 ac seed=2\n.end\n")
         self.assertEqual(list(table), ["gain"])
+        # A PARAM of two analyses, where both are repeated
+        both = f"{deck}.meas ac both param='gain/tau'\n"
+        _, table, columns = self.monte_carlo(f"{both}.mc 3 tran ac seed=2\n.end\n")
+        self.assertEqual(sorted(table), ["both", "gain", "tau"])
+        for gain, tau, value in zip(columns["gain"], columns["tau"], columns["both"]):
+            self.assertAlmostEqual(value, gain / tau, delta=1e-9 * value)
+        _, table, _ = self.monte_carlo(f"{both}.mc 2 tran seed=2\n.end\n")
+        self.assertEqual(list(table), ["tau"])
 
     def test_mc_runs_for_each_step_and_temperature(self):
         deck = "t\n.param rl=1k\nI1 0 a 1\nR1 a 0 {agauss(rl,10,1)} TC1=0.01\n.op\n.save v(a)\n.mc 5 dc seed=3\n"
@@ -1641,6 +1649,17 @@ class CliAnalyses(unittest.TestCase):
                     lowpass.replace("10g", "131.5meg") + ".measure ac err param='(fc/130meg-1)*(fc/130meg-1)'\n"
                     f".optimize {algorithm} OBJECTIVE=err MIN PARAM=w:4.5:0.2:10 TOL=1e-6\n.end\n", "Optimization")
                 self.assertAlmostEqual(table["w"][0], target / (1 - target), delta=5e-3)
+
+    def test_wcase_of_a_measure_of_two_analyses(self):
+        # The rise time ln(9) tau times the corner 1 / (2 pi tau) is the same
+        # for every R and C
+        deck = (f"{self.LOWPASS}.tran 10p 8n\n.measure tran rise trig v(out) val=.1 rise=1 targ v(out) val=.9 rise=1\n"
+                ".options reltol=1e-5\n.measure tran product param='rise*fc'\n")
+        _, table = self.results_table(
+            f"{deck}.wcase TRAN product MAX VAR=R1.resistance:10% VAR=C1.capacitance:20%\n.end\n",
+            "Worst-Case Analysis")
+        for name in ("Nominal", "Worst", "Best"):
+            self.assertAlmostEqual(table[name][0], math.log(9) / (2 * math.pi), delta=2e-3)
 
     def test_optimize_brings_an_output_to_its_target(self):
         # 5 V Rb / (Ra + Rb) = 3.3 V with Rb = 1k: Ra = 1k (5 / 3.3 - 1)
@@ -3225,6 +3244,28 @@ class CliAnalyses(unittest.TestCase):
             "never failed: No crossing found matching criteria",
             "usebad failed: it uses the measure never, which has no value",
         ])
+
+    def test_measure_param_of_several_analyses_comes_after_them(self):
+        # The gain 0.75 from the sweep, the corner 1 / (2 pi 750 ohm C) from
+        # AC and the time constant 750 ohm C from the transient (analytic)
+        deck = ("t\n.param c=100n\nV1 in 0 DC 1 AC 1 PWL(0 0 1n 1)\nR1 in out 1k\nR2 out 0 3k\nC1 out 0 {c}\n"
+                ".options reltol=1e-6\n.meas dc product param='6.283185307*corner*tau'\n"
+                ".meas tran tau when v(out)={0.75*0.63212056}\n.meas ac corner when vm(out)={0.75/sqrt(2)}\n"
+                ".meas dc gain find v(out) at=1\n.meas ac scaled param='corner*gain*c'\n")
+        result, _ = self.run_deck(f"{deck}.dc V1 0 2 1\n.ac lin 201 2k 2.3k\n.tran 0.1u 200u\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for analysis, names in (("DC", ["gain"]), ("Transient", ["tau"]), ("AC", ["corner"])):
+            block = result.stdout.split(f"=== Measurements for {analysis} Analysis ===\n")[1].split("\n\n")[0]
+            self.assertEqual([line.split(" = ")[0] for line in block.splitlines()], names)
+        last = result.stdout.split("=== Measurements of Several Analyses ===\n")[1].split("\n\n")[0]
+        values = {name: float(value) for name, value in (line.split(" = ") for line in last.splitlines())}
+        self.assertEqual(list(values), ["product", "scaled"])
+        self.assertAlmostEqual(values["product"], 1, delta=1e-3)
+        self.assertAlmostEqual(values["scaled"], 1 / (2e3 * math.pi), delta=1e-7)
+        # Without the AC analysis both miss the corner
+        result, _ = self.run_deck(f"{deck}.dc V1 0 2 1\n.tran 0.1u 200u\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("failed: it uses the measure corner, which has no value"), 2)
 
     def test_measure_without_its_analysis_is_named(self):
         result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.op\n.meas dc a max v(in)\n"

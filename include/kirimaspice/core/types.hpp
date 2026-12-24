@@ -257,14 +257,15 @@ struct MeasureConfig {
     // Default values (for FIND when signal is not found)
     std::optional<Real> default_val; ///< Default value if measurement fails
 
-    // Goal specification (for optimization)
-    std::optional<Real> goal; ///< Target goal value
-
     /// PARAM=<expression>: the expression, without its quotes or braces. It
-    /// may name the measures of its analysis, the global parameters and the
-    /// functions of the netlist.
+    /// may name other measures, the global parameters and the functions of
+    /// the netlist.
     /// Also holds the body of par(...) on the right of WHEN.
     std::string expression;
+
+    /// A PARAM that names a measure of another analysis, or a PARAM that
+    /// does: evaluated after all analyses (measure::mark_combined_measures)
+    bool combined = false;
 };
 
 /// Number of points of a linear sweep from start to stop by step, as in a

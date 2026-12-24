@@ -395,6 +395,27 @@ TEST(MeasureTransient, LinesThatAreNotEvaluatedAreNamed) {
     }
 }
 
+// GOAL, MINVAL and WEIGHT belong to the optimizers of other simulators: the
+// measure is evaluated without them, and a warning says so
+TEST(MeasureTransient, TheGoalOfAnotherOptimizerIsLeftOut) {
+    const auto r =
+        run(".meas tran g max v(out) goal=2\n"
+            ".meas tran h max v(out) from=0 to=1.5m GOAL = 1 weight=3 minval=1e-3\n"
+            ".meas tran w when v(out)=1 goal='2*1m' rise=1\n"
+            ".meas tran p param='g*2' goal=5\n"
+            ".meas tran goal param='g*3'\n");
+    EXPECT_EQ(r.measures_read, 5u);
+    EXPECT_NEAR(value(r, "g"), 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "h"), 1.0, 1e-9);
+    EXPECT_NEAR(value(r, "w"), 1.5e-3, 1e-12);
+    EXPECT_NEAR(value(r, "p"), 4.0, 1e-9);
+    EXPECT_NEAR(value(r, "goal"), 6.0, 1e-9);
+    EXPECT_NE(r.warnings.find(".MEASURE g is evaluated without GOAL;"), std::string::npos) << r.warnings;
+    EXPECT_NE(r.warnings.find(".MEASURE h is evaluated without GOAL, WEIGHT, MINVAL;"), std::string::npos)
+        << r.warnings;
+    EXPECT_EQ(r.warnings.find(".MEASURE goal"), std::string::npos) << r.warnings;
+}
+
 // WHEN <signal>=<signal>: where the two cross. Beside the wave, v(ref)
 // falls in a straight line from 1.5 V to 0.5 V over the 5 ms. v(out) rises
 // through it where 2000 (t - 1 ms) = 1.5 - 200 t, at t = 3.5/2200 s, and

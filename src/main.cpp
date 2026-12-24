@@ -231,18 +231,18 @@ static void print_ac_table(const std::vector<std::string>& signals, const circui
         });
 }
 
-// The measures of .MEASURE for one analysis: one line per measure, in the
+// Measures of .MEASURE under their title: one line per measure, in the
 // form of ngspice-45.2's batch output, the value and then the points it was
 // taken from. A measure that cannot be evaluated is named with its reason
 // and the others are printed; the exit code stays 0, as ngspice-45.2's does.
 // The measures of a nested DC sweep come in groups, one for each value of
 // the outer source, each under the line "<outer source> = <value>:".
-static void print_measures(const char* analysis, const std::vector<MeasureResult>& measures,
+static void print_measures(const char* title, const std::vector<MeasureResult>& measures,
                            const std::string& outer_source = "") {
     if (measures.empty()) {
         return;
     }
-    std::cout << "\n=== Measurements for " << analysis << " Analysis ===\n";
+    std::cout << "\n=== " << title << " ===\n";
     std::optional<Real> group;
     for (const auto& m : measures) {
         std::string where;
@@ -361,6 +361,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     // What a PARAM measure may name beside the measures of its analysis
     const measure::MeasureNames measure_names{config.global_params, config.global_funcs};
+    // The measures of each analysis, for the PARAM measures of several
+    std::map<SimMode, std::vector<MeasureResult>> measured;
+    auto report_measures = [&](SimMode analysis, const char* title, const std::vector<MeasureResult>& results,
+                               const std::string& outer_source = "") {
+        print_measures(title, results, outer_source);
+        measured[analysis].insert(measured[analysis].end(), results.begin(), results.end());
+    };
 
     const bool run_dc_sweep = config.dc_sweep_enabled;
     const bool asks_for_none = config.asks_for_no_analysis();
@@ -407,8 +414,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
             std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
             print_dc_sweep_table(signals, *circuit, sweep, sweep_result);
-            print_measures(
-                "DC",
+            report_measures(
+                SimMode::DC, "Measurements for DC Analysis",
                 measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names),
                 sweep.nested_sweep ? sweep.nested_sweep->source_name : "");
 
@@ -675,8 +682,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
                 print_transient_table(signals, *circuit, result);
 
-                print_measures("Transient",
-                               measure::transient_measures(measures, *circuit, result, measure_names));
+                report_measures(SimMode::TRANSIENT, "Measurements for Transient Analysis",
+                                measure::transient_measures(measures, *circuit, result, measure_names));
 
                 // A failed .FOUR ends the sweep after this transient's outputs.
                 const bool final_plot = last || result.fourier_failed;
@@ -729,7 +736,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 }
                 spdlog::info("AC analysis completed: {} frequency points", result.frequency_points.size());
                 print_ac_table(signals, *circuit, result);
-                print_measures("AC", measure::ac_measures(measures, *circuit, result, measure_names));
+                report_measures(SimMode::AC, "Measurements for AC Analysis",
+                                measure::ac_measures(measures, *circuit, result, measure_names));
                 if (last) {
                     spdlog::info("Writing AC results to CSV: {}", files.ac_csv);
                     output::ACCSVWriter writer(files.ac_csv, *circuit);
@@ -806,6 +814,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
         }
 
+    print_measures("Measurements of Several Analyses",
+                   measure::combined_measures(config.measures, measured, measure_names));
     edits.restore_final();
     return 0;
 }
@@ -1201,6 +1211,7 @@ int main(int argc, char* argv[]) {
             }
             // A measure has nothing to measure without its analysis
             for (const auto& m : config.measures) {
+                if (m.combined) continue;  // fails by the name of what it lacks
                 const bool transient = m.analysis_type == SimMode::TRANSIENT;
                 const bool dc = m.analysis_type == SimMode::DC;
                 const bool runs = transient ? config.tran_requested

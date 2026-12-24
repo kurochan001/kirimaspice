@@ -21,7 +21,9 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -121,11 +123,20 @@ public:
                : mode == SimMode::TRANSIENT ? config_.tran_requested : config_.ac_requested;
     }
 
-    std::vector<MeasureResult> measures(SimMode mode) {
-        const measure::MeasureNames names{config_.global_params, config_.global_funcs};
-        if (mode == SimMode::DC) return measure::dc_sweep_measures(config_.measures, circuit_, dc_sweep(), names);
-        if (mode == SimMode::AC) return measure::ac_measures(config_.measures, circuit_, ac(), names);
-        return measure::transient_measures(config_.measures, circuit_, transient(), names);
+    const std::vector<MeasureResult>& measures(SimMode mode) {
+        const auto found = measured_.find(mode);
+        if (found != measured_.end()) return found->second;
+        const auto& all = config_.measures;
+        if (mode == SimMode::DC) {
+            return measured_[mode] = measure::dc_sweep_measures(all, circuit_, dc_sweep(), names());
+        }
+        if (mode == SimMode::AC) return measured_[mode] = measure::ac_measures(all, circuit_, ac(), names());
+        return measured_[mode] = measure::transient_measures(all, circuit_, transient(), names());
+    }
+
+    /// The PARAM measures of several analyses, from the measures so far
+    std::vector<MeasureResult> combined_measures() const {
+        return measure::combined_measures(config_.measures, measured_, names());
     }
 
     /// v() or i() at the operating point, at the end of the transient or as
@@ -154,6 +165,8 @@ public:
     }
 
 private:
+    measure::MeasureNames names() const { return {config_.global_params, config_.global_funcs}; }
+
     static void require(ConvergenceStatus status, const char* analysis) {
         if (status != ConvergenceStatus::SUCCESS) throw std::runtime_error(fmt::format("{} failed", analysis));
     }
@@ -164,6 +177,7 @@ private:
     std::optional<DCSweepResult> dc_sweep_;
     std::optional<solvers::TransientResult> transient_;
     std::optional<solvers::ACResult> ac_;
+    std::map<SimMode, std::vector<MeasureResult>> measured_;
 };
 
 void add_operating_point(NetlistRunResult& run, const circuit::CircuitGraph& circuit,
@@ -190,7 +204,6 @@ void add_operating_point(NetlistRunResult& run, const circuit::CircuitGraph& cir
 std::vector<Real> outputs_of(circuit::CircuitGraph& circuit, const SimulationConfig& config, SimMode signals,
                              const std::vector<std::string>& outputs) {
     Analyses analyses(circuit, config);
-    std::map<SimMode, std::vector<MeasureResult>> measured;
     std::vector<Real> values;
     for (const auto& output : outputs) {
         const auto line = std::find_if(config.measures.begin(), config.measures.end(),
@@ -201,13 +214,16 @@ std::vector<Real> outputs_of(circuit::CircuitGraph& circuit, const SimulationCon
             }
             values.push_back(analyses.signal(signals, output));
         } else {
-            const auto mode = line->analysis_type;
-            if (!analyses.has_measured(mode)) {
-                throw std::invalid_argument(fmt::format("the netlist has no analysis for .MEASURE {}", output));
+            for (const auto mode : line->combined ? measure::analyses_needed(config.measures, *line)
+                                                  : std::set{line->analysis_type}) {
+                if (!analyses.has_measured(mode)) {
+                    throw std::invalid_argument(fmt::format("the netlist has no analysis for .MEASURE {}", output));
+                }
+                analyses.measures(mode);
             }
-            if (!measured.contains(mode)) measured[mode] = analyses.measures(mode);
+            const auto results = line->combined ? analyses.combined_measures() : analyses.measures(line->analysis_type);
             const MeasureResult* found = nullptr;
-            for (const auto& m : measured[mode]) {
+            for (const auto& m : results) {
                 if (!util::equals_icase(m.name, output)) continue;
                 if (found) {
                     throw std::invalid_argument(fmt::format(".MEASURE {} of a nested sweep has several values", output));
@@ -257,6 +273,18 @@ NetlistRunResult run_netlist(const NetlistRunRequest& request) {
             }
         });
     }
+    // The measures of several analyses, if all that they need were asked for
+    attempt([&] {
+        for (const auto& m : analyses.combined_measures()) {
+            const auto line = std::ranges::find_if(config.measures, [&](const auto& c) {
+                return c.combined && c.name == m.name;
+            });
+            const auto needed = measure::analyses_needed(config.measures, *line);
+            if (!std::ranges::all_of(needed, [&](SimMode mode) { return request.analyses.contains(mode); })) continue;
+            run.names.push_back(m.name);
+            run.values.push_back(m.success ? m.value : kNone);
+        }
+    });
     return run;
 }
 
