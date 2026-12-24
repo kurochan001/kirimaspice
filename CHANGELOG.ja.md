@@ -14,6 +14,9 @@
 - **抵抗、キャパシタ、インダクタと、`E`、`G` の電源を、電圧や電流の式で書けます。** 書き方は ngspice と同じで、
   `R1 a b R='1k*(1+V(c))'`、`C=`、電荷の `Q=`、`L=`、`VALUE={...}`、`VOL=`、`CUR=`、`TABLE` です。これまではエラーでした。
   [式で決まる素子](docs/REFERENCE_MANUAL.ja.md#式で決まる素子)
+- **`E` と `G` に、伝達関数を書けます。** 書き方は `E1 out 0 LAPLACE {V(in)} {1/(1+s*1u)}` で、`B` の式の中では
+  `laplace(<x>, <H>)` と書けます。動作点、AC、過渡解析、雑音、`.PZ` で働きます。これまではエラーでした。
+  [伝達関数](docs/REFERENCE_MANUAL.ja.md#伝達関数)
 - 式で、ngspice の演算子 `**`、`&&`、`||`、`!`、`<>` と、関数 `ln`、`int`、`nint`、`sqr`、`arctan`、`u`、`u2`、
   `uramp`、`pwr`、`pwl`、`ternary_fcn`、それに `table` を使えます。`B` 電源では、`TEMPER`、定数 `e`、時間微分 `ddt()` と、
   `M`、`TC1`、`TC2`、`TEMP`、`DTEMP` も使えます。[演算子と関数](docs/REFERENCE_MANUAL.ja.md#式)

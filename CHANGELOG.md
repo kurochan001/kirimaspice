@@ -18,6 +18,10 @@
   `C=`, the charge `Q=`, `L=`, `VALUE={...}`, `VOL=`, `CUR=` and `TABLE`. They
   were errors.
   [Elements given by an expression](docs/REFERENCE_MANUAL.md#elements-given-by-an-expression)
+- **`E` and `G` take a transfer function,** `E1 out 0 LAPLACE {V(in)}
+  {1/(1+s*1u)}`, and every `B` expression may call `laplace(<x>, <H>)`. The
+  operating point, AC, transient, noise and `.PZ` include it. It was an error.
+  [Transfer functions](docs/REFERENCE_MANUAL.md#transfer-functions)
 - Expressions take ngspice's operators `**`, `&&`, `||`, `!` and `<>` and its
   functions `ln`, `int`, `nint`, `sqr`, `arctan`, `u`, `u2`, `uramp`, `pwr`,
   `pwl` and `ternary_fcn`, and `table`. A `B` source also reads `TEMPER`, the

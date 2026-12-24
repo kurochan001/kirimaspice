@@ -176,10 +176,11 @@ TEST(TemperatureValues, WhichNetlistsAreReadAgain) {
         return circuit::values_read_temperature(circuit::behavioral_lines("title temper\n" + body + "\n"));
     };
     for (const auto* body : {"R1 a 0 1k", "* temper\nR1 a 0 1k", "B1 a 0 V=temper*V(b)", "R1 a 0 R={temper*V(b)}",
-                             "V1 a 0 1\nB1 b 0 V=V(temper)", "R1 a 0 {temperature}"}) {
+                             "V1 a 0 1\nB1 b 0 V=V(temper)", "E1 a 0 LAPLACE {V(b)*temper} {1/(1+s)}",
+                             "R1 a 0 {temperature}"}) {
         EXPECT_FALSE(reads(body)) << body;
     }
-    for (const auto* body : {"R1 a 0 {temper}", ".param k=TEMPER", "B1 a 0 V=V(b) tc1={temper/1k}",
+    for (const auto* body : {"R1 a 0 {temper}", ".param k=TEMPER", "B1 a 0 V=V(b) tc1={temper/1k}", "E1 a 0 LAPLACE {V(b)} {1/(1+s*temper)}",
                              ".model dm D(IS={1f*temper})", ".if (temper>20)", ".func f(x) {x*temper}"}) {
         EXPECT_TRUE(reads(body)) << body;
     }

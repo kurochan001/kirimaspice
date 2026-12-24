@@ -582,6 +582,7 @@ operating point, as `V(a)/V(b)` at 0 V, is taken a little beside it there.
 | `E1 a b VALUE={<expr>}`, `E1 a b VOL='<expr>'` | the voltage from `a` to `b`, as `V=` of a `B` |
 | `G1 a b VALUE={<expr>}`, `G1 a b CUR='<expr>'` | the current from `a` through the source to `b`, as `I=` of a `B` |
 | `E1 a b TABLE {<expr>} = (<x0>,<y0>) (<x1>,<y1>) ...`, `G1 ...` | the value at the expression on straight lines through the points, and that of the end points beyond them |
+| `E1 a b LAPLACE {<expr>} {<H>}`, `G1 ...` | the expression after a [transfer function](#transfer-functions) H(s) |
 | `R1 a b R='<expr>'` | the resistance |
 | `C1 a b C='<expr>'` | the capacitance dQ/dV at the present voltages: the current is C·dV/dt |
 | `C1 a b Q='<expr>'` | the charge: the current is dQ/dt |
@@ -606,6 +607,33 @@ G1 0 out  TABLE {V(ctl)} = (0,0) (1,1m) (2,1.5m)
   without a current.
 - Give a capacitor whose charge you know as `Q=`. Over a closed cycle `C=` keeps
   the charge only as well as the time steps follow it.
+
+#### Transfer functions
+
+```spice
+E1 out 0 LAPLACE {V(in)} {5*(s/100+1)/(s^2/42000+s/60+1)}    ; a filter
+G1 0 out LAPLACE {V(a)-V(b)} = {gm/(1+s*tau)}                 ; the pole of an amplifier
+B1 out 0 V=limit(laplace(V(in),1/(1+s*1u)), 0.5)              ; inside an expression
+```
+
+`laplace(<x>, <H>)` is the output of a filter with the transfer function H(s)
+whose input is `<x>`. Every `B` expression may call it; `LAPLACE` of `E` and
+`G` is the short form.
+
+- H is a ratio of polynomials of `s`, written with `+`, `-`, `*`, `/`, brackets
+  and whole powers, and with numbers, parameters and functions of them. `<x>`
+  is any expression.
+- The denominator must have at least the numerator's power of `s`; write a
+  derivative as `ddt(<x>)`. `exp(-s*T)` is an error: use a
+  [`T` element](#elements) for a delay.
+- The operating point has the gain H(0). An integrator, `1/s`, has none: it needs
+  a feedback loop around it, and the matrix is singular without one. Under
+  `.TRAN ... UIC` it starts from 0.
+- Each power of `s` in the denominator adds a node, named as `e1#laplace1_1`,
+  that the results show. The transient solves them as it does an RC circuit of
+  the same response, and `.PZ` finds the poles and zeros.
+- ngspice-47 does not read this form of `E` and `G`; its code model `s_xfer` has
+  the same response.
 
 ### Switches
 

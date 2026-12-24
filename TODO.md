@@ -26,8 +26,11 @@ Small items with a direct effect on netlists written for ngspice.
   `util::SpiceFunctions` and `circuit::behavioral_lines`.
 - [x] **`TEMPER` in `.PARAM` and in every value** (M): the netlist is read again
   for each temperature (`SimulationConfig::read_at_temperature`).
-- [ ] **`LAPLACE` and `FREQ` of `E` and `G`** (M), as ngspice has them
-  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **`LAPLACE` of `E` and `G`, and `laplace()` in expressions** (M): ratios
+  of polynomials of `s` (`circuit::read_rational_function`), solved as nodes of
+  the circuit in every analysis.
+- [ ] **`FREQ` of `E` and `G`** (M), a table of gain and phase, as in ngspice's
+  manual ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **Parameters and other functions in a `.FUNC` body** (S). A body
   sees the parameters where it is called, in a subcircuit the
   instance's, and the other functions; one that calls itself is an error.

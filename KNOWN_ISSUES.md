@@ -150,8 +150,11 @@ document also lists differences not decided there.
   - `V={k}*V(a)+1` and `V=V(a)*{k+1}` take a value in braces as a whole. ngspice
     puts its text in the place, so that the second is `V(a)*k+1` there.
   - `limit(x, low, high)` with three arguments is an error; ngspice gives 0.
-    `hertz` is not supported, nor `LAPLACE` and `FREQ` forms, the gates (`AND`,
-    `OR`, ...) of `E`, and `\\` as a division of whole numbers.
+    `hertz` is not supported, nor the form `FREQ`, the gates (`AND`, `OR`, ...)
+    of `E`, and `\\` as a division of whole numbers.
+  - `LAPLACE` takes a ratio of polynomials of `s` only: a delay `exp(-s*T)`
+    and a root of `s` are errors
+    ([transfer functions](docs/REFERENCE_MANUAL.md#transfer-functions)).
   - [`TEMPER`](docs/REFERENCE_MANUAL.md#the-temperature-in-a-value) may stand
     in every expression; ngspice-47 has no value for it in those of `V` and
     `I`, on an `X` line and in `.IF`. It is the temperature of the

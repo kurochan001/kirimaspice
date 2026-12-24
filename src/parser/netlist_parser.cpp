@@ -7,6 +7,7 @@
 #include "kirimaspice/devices/behavioral_source.hpp"
 #include "kirimaspice/parser/control_alterations.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/circuit/rational_function.hpp"
 #include "kirimaspice/circuit/subcircuit.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/device.hpp"
@@ -4330,6 +4331,97 @@ static std::string map_node_voltages(const std::string& expression,
                                      const std::function<std::string(const std::string&)>& map_name,
                                      Real copies = 1.0);
 
+// The value of laplace(<x>, <H>) of the element `device` as an expression.
+// The states of H are the voltages of nodes of their own, so that every
+// analysis solves them as it does a circuit. With s = w p, H = D + (c0 +
+// c1 p + ...) / (a0 + a1 p + ... + p^n), and
+//     dz1/dt = w z2, ..., dzn/dt = w (K x - a0 z1 - a1 z2 - ...),
+//     H x = D x + (c0 z1 + c1 z2 + ...) / K.
+// Each state is a capacitor of 1/w F, charged by currents of 1 A/V. w makes
+// a0 one, and K the states as large as the output, by whose size the
+// tolerances of the voltages must judge them.
+static std::string add_transfer_function(const std::string& device, const std::string& x,
+                                         const circuit::RationalFunction& h, ParseState& state) {
+    const std::size_t n = h.order();
+    if (h.numerator.size() > n + 1) {
+        throw ParseError(fmt::format("{}: a transfer function whose numerator has the higher power of s; "
+                                     "ddt(<x>) is the derivative",
+                                     device), state.line_number);
+    }
+    const Real highest = h.denominator.back();
+    const auto numerator = [&](std::size_t k) { return k < h.numerator.size() ? h.numerator[k] : 0.0; };
+    // The lowest coefficient, of the numerator if the denominator has only s^n
+    std::size_t low = 0;
+    while (low < n && h.denominator[low] == 0.0) ++low;
+    Real scale = h.denominator[low];
+    if (low == n) {
+        for (low = 0; low < n && numerator(low) == 0.0;) ++low;
+        scale = numerator(low);
+    }
+    const Real w = low < n ? std::pow(std::abs(scale / highest), 1.0 / static_cast<Real>(n - low)) : 1.0;
+    std::vector<Real> a(n), c(n);
+    const Real direct = numerator(n) / highest;
+    Real largest = 0.0;
+    for (std::size_t k = 0; k < n; ++k) {
+        const Real power = std::pow(w, static_cast<Real>(k) - static_cast<Real>(n)) / highest;
+        a[k] = h.denominator[k] * power;
+        c[k] = numerator(k) * power - direct * a[k];
+        largest = std::max(largest, std::abs(c[k]));
+    }
+    if (!(w > 0.0) || !std::isfinite(w) || !std::isfinite(largest)) {
+        throw ParseError(fmt::format("{}: the coefficients of the transfer function are too far apart", device),
+                         state.line_number);
+    }
+    std::string value = direct != 0.0 ? fmt::format("({:.17g})*({})", direct, x) : "0";
+    if (largest == 0.0) return "(" + value + ")";
+
+    auto& circuit = *state.circuit;
+    std::size_t number = 1;
+    while (circuit.has_node(fmt::format("{}#laplace{}_1", device, number))) ++number;
+    const std::string prefix = fmt::format("{}#laplace{}_", device, number);
+    const auto node = [&](std::size_t k) { return prefix + std::to_string(k + 1); };
+    for (std::size_t k = 0; k < n; ++k) {
+        circuit.add_capacitor(node(k) + "_c", node(k), "0", 1.0 / w);
+        if (k + 1 < n) circuit.add_vccs(node(k) + "_g", "0", node(k), node(k + 1), "0", 1.0);
+        if (a[k] != 0.0) circuit.add_vccs(node(k) + "_a", node(n - 1), "0", node(k), "0", a[k]);
+        if (c[k] != 0.0) value += fmt::format("+({:.17g})*V({})", c[k] / largest, node(k));
+    }
+    circuit.add_behavioral_source(prefix + "x", "0", node(n - 1), BehavioralSourceType::CURRENT,
+                                  fmt::format("({:.17g})*({})", largest, x), state.config->global_funcs,
+                                  state.function_parameters ? *state.function_parameters : state.config->global_params);
+    return "(" + value + ")";
+}
+
+// The expression with the value of each laplace() in it (add_transfer_function)
+static std::string with_transfer_functions(std::string expression, const std::string& device, ParseState& state) {
+    const auto& own = state.config->global_funcs;
+    if (std::any_of(own.begin(), own.end(), [](const auto& f) { return util::equals_icase(f.first, "laplace"); })) {
+        return expression;
+    }
+    std::size_t at = 0;
+    while (const auto call = util::find_function_call(expression, "laplace", at)) {
+        const auto arguments = util::call_arguments(expression, *call);
+        if (call->end == std::string::npos || arguments.size() != 2) {
+            throw ParseError(fmt::format("{}: laplace(<x>, <H>) takes an expression and a function of s", device),
+                             state.line_number);
+        }
+        const std::string x = with_transfer_functions(arguments[0], device, state);
+        std::string value;
+        try {
+            value = add_transfer_function(device, x, circuit::read_rational_function(arguments[1], [&](const auto& part) {
+                return state.evaluator->evaluate(part);
+            }), state);
+        } catch (const ParseError&) {
+            throw;
+        } catch (const std::runtime_error& e) {
+            throw ParseError(fmt::format("{}: {}", device, e.what()), state.line_number);
+        }
+        expression.replace(call->begin, call->end + 1 - call->begin, value);
+        at = call->begin + value.size();
+    }
+    return expression;
+}
+
 // An element given by an expression of the solution, in the form of
 // circuit::behavioral_lines. V and I are the voltage and the current of a
 // source (B, E, G). The others are such sources too, with the equation of the
@@ -4359,6 +4451,7 @@ static void parse_behavioral_device(const std::vector<std::string>& tokens, cons
         case 'L': expression = fmt::format("({})*ddt(I({}))", expression, dev_name); break;
         default: break;
     }
+    expression = with_transfer_functions(expression, dev_name, state);
 
     devices::ValueScaling coefficients;
     coefficients.tnom = state.default_tnom_kelvin();
@@ -6596,9 +6689,9 @@ static bool parse_if_poly_form(const std::vector<std::string>& tokens, char lett
     return false;
 }
 
-// The forms of E and G that are not read here: LAPLACE, FREQ and the gates
-// of ngspice's manual (sections 5.2.5 to 5.2.7), and VALUE, VOL, CUR and
-// TABLE without a complete expression (circuit::behavioral_lines)
+// The forms of E and G that are not read here: FREQ and the gates of
+// ngspice's manual (sections 5.2.6 and 5.2.7), and VALUE, VOL, CUR, TABLE
+// and LAPLACE without a complete expression (circuit::behavioral_lines)
 static void refuse_other_forms(const std::vector<std::string>& tokens, std::size_t line_number) {
     if (tokens.size() < 4) return;
     const auto end = std::find_if_not(tokens[3].begin(), tokens[3].end(),
@@ -6609,12 +6702,13 @@ static void refuse_other_forms(const std::vector<std::string>& tokens, std::size
     const auto refuse = [&](const std::string& why) {
         throw ParseError(fmt::format("{}: {}", tokens[0], why), line_number);
     };
-    for (const std::string_view form : {"LAPLACE", "FREQ", "AND", "OR", "NAND", "NOR"}) {
+    for (const std::string_view form : {"FREQ", "AND", "OR", "NAND", "NOR"}) {
         if (word == form) refuse(fmt::format("the form {} is not supported", word));
     }
     for (const std::string_view form : {"VALUE", "VOL", "CUR"}) {
         if (word == form) refuse(fmt::format("write {}={{<expression>}}", word));
     }
+    if (word == "LAPLACE") refuse("write LAPLACE {<expression>} {<function of s>}");
     if (word == "TABLE") refuse("write TABLE {<expression>} = (<x0>,<y0>) (<x1>,<y1>) ...");
 }
 

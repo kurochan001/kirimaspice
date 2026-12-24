@@ -17,6 +17,7 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import re
 import sys
 import tempfile
 import unittest
@@ -170,8 +171,14 @@ ERRORS = {
     "B1 x 0 V=u(V(a),1)": "'u'",
     "B1 x 0": "V=<expression>",
     "V9 x 0 DC {(0-k)^0.5}": "has no value",
-    "E1 x 0 LAPLACE {V(a)} = {1/(1+s)}": "LAPLACE is not supported",
     "E1 x 0 TABLE {V(a)} = (0,0) (1)": "TABLE {<expression>}",
+    "E1 x 0 LAPLACE {V(a)}": "LAPLACE {<expression>} {<function of s>}",
+    "E1 x 0 LAPLACE {V(a)} {1/(1+s}": "laplace(<x>, <H>)",
+    "B1 x 0 V=laplace(V(a))": "laplace(<x>, <H>)",
+    "E1 x 0 LAPLACE {V(a)} {exp(-s*1u)}": "'exp(...)' of s",
+    "E1 x 0 LAPLACE {V(a)} {s*1u}": "ddt(<x>)",
+    "E1 x 0 LAPLACE {V(a)} {1/(1+q)}": "'q'",
+    "E1 x 0 LAPLACE {V(a)} {1/s}": "check I(E1)",
     "G1 x 0 VALUE": "VALUE={<expression>}",
     "B1 x 0 V=f(1)\n.func f(x) {f(x)+V(a)}": "line 9: .FUNC f calls itself",
 }
@@ -302,6 +309,77 @@ B3 d 0 V=ddt(V(a)^2)*1e-7
             for name in names:
                 for t, v in self.waveform(circuit, f"v({name})", 0.2e-6):
                     self.assertLessEqual(abs(v - exact[name](2 * math.pi * 1e6 * t)), 5e-3, (options, name, t))
+
+    def test_transfer_functions(self):
+        # Small signals at f and the value at DC, against H(s) itself; ngspice-47
+        # gives the first the same value with its model s_xfer (run 2026-12-24)
+        f = 100.0
+        s = 2j * math.pi * f
+        lowpass = 1 / (1 + s / (2 * math.pi * 1e3))
+        functions = {
+            "E1 x 0 LAPLACE {V(a)} {5*(s/100+1)/(s^2/42000+s/60+1)}":
+                (5, 5 * (s / 100 + 1) / (s ** 2 / 42000 + s / 60 + 1)),
+            "G1 0 x LAPLACE {V(a)*k} = {1m/(1+s/6800)} M=2": (6, 6 / (1 + s / 6800)),
+            "B1 x 0 V=2*lp(V(a),1k)-laplace(laplace(V(a),1/(s+1)),s/(s+1))": (2, 2 * lowpass - s / (s + 1) ** 2),
+            "X1 a x filter tau=2m": (3, 3 / (1 + s * 2e-3) ** 2),
+            "E1 x 0 LAPLACE {V(a)-0.5*V(x)} {1000/s}": (2, 1000 / (s + 500)),
+            "E1 x 0 LAPLACE {V(a)^2} {(s+1e9)/(s+1k)/1e6}": (1, 2 * (s + 1e9) / (s + 1e3) / 1e6),
+            "E1 x 0 LAPLACE {V(a)} {2^2/(3+1)}": (1, 1),
+            "E1 x 0 LAPLACE {V(a)} {1/(1+s*temper*1u)}": (1, 1 / (1 + s * 27e-6)),
+            "E1 x 0 LAPLACE {V(a)} {1/((1+s/1e2)*(1+s/1e5)*(1+s/1e8))}":
+                (1, 1 / ((1 + s / 1e2) * (1 + s / 1e5) * (1 + s / 1e8))),
+        }
+        def run(line):
+            return run_deck(f"""transfer functions
+.param k=3 s=7
+.func lp(v,f) {{laplace(v, 1/(1+s/(2*pi*f)))}}
+.subckt filter in out tau=1m s=2
+E1 out 0 LAPLACE {{V(in)*k}} {{1/(1+s*tau)^2}}
+.ends
+V1 a 0 DC 1 AC 1
+R1 x 0 1k
+{line}
+.op
+.ac lin 1 {f} {f}
+.end
+""")
+        for line, (result, plots, rows) in in_parallel(run, functions).items():
+            with self.subTest(line=line):
+                self.assertEqual(result.returncode, 0, result.stderr)
+                value, response = functions[line]
+                self.assertAlmostEqual(plots["DC Operating Point"]["v(x)"][0], value, delta=2e-6 * abs(value))
+                ac = complex(float(rows[0]["v(x)_real"]), float(rows[0]["v(x)_imag"]))
+                self.assertLessEqual(abs(ac - response), 1e-5 * abs(response))
+
+    def test_transfer_functions_in_time_as_the_circuits_they_describe(self):
+        source = "V1 a 0 PULSE(0 1 1u 1n 1n 5u 10u)\n.tran 20n 20u\n"
+        circuits = {
+            "E1 x 0 LAPLACE {V(a)} {1/(1+s*1u)}\nR1 x 0 1k": "R1 a x 1k\nC1 x 0 1n",
+            "E1 x 0 LAPLACE {V(a)} {1/(1+0.2*s/1e6+s^2/1e12)}\nR1 x 0 1k": "L1 a b 1m\nR1 b x 200\nC1 x 0 1n",
+        }
+        for options in ("", ".options METHOD=TRAP", ".options METHOD=GEAR", ".options METHOD=TRBDF2"):
+            for given, circuit in circuits.items():
+                with self.subTest(options=options, circuit=circuit):
+                    ours, theirs = (self.waveform(source + options + "\n" + c, "v(x)") for c in (given, circuit))
+                    self.assertGreater(max(v for _, v in ours), 0.9)
+                    for (t, v), (s, w) in zip(ours, theirs, strict=True):
+                        self.assertEqual(t, s)
+                        self.assertLessEqual(abs(v - w), 1e-6, t)
+        # From rest under UIC: the ramp of an integrator
+        for t, v in self.waveform("V1 a 0 1\nE1 x 0 LAPLACE {V(a)} {1meg/s}\nR1 x 0 1k\n.tran 10n 1u UIC", "v(x)"):
+            self.assertAlmostEqual(v, 1e6 * t, delta=1e-6)
+
+    def test_poles_and_zeros_of_a_transfer_function(self):
+        result, _, _ = run_deck("poles\nV1 a 0 1\nE1 x 0 LAPLACE {V(a)} {5*(s/100+1)/(s^2/42000+s/60+1)}\n"
+                                "R1 x 0 1k\n.pz a 0 x 0 vol pz\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        found = [float(line.split()[1]) for line in result.stdout.splitlines()
+                 if re.match(r"\s+\d+\s+-\d\.\d+e", line)]
+        half = 42000 / 60 / 2
+        root = (half ** 2 - 42000) ** 0.5
+        self.assertEqual(len(found), 3, result.stdout)
+        for value, exact in zip(found, (-half - root, -half + root, -100)):
+            self.assertAlmostEqual(value, exact, delta=1e-4)
 
     def test_constant_values_as_the_elements(self):
         # With TIME in the expression the value is still a constant

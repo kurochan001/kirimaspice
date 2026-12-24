@@ -6,6 +6,7 @@
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include <fmt/format.h>
+#include <algorithm>
 #include <cctype>
 #include <cstddef>
 #include <functional>
@@ -153,11 +154,12 @@ inline std::optional<FunctionCall> find_function_call(const std::string& text, s
     return std::nullopt;
 }
 
-/// The arguments of a call, the texts between its commas; none for f()
+/// The arguments of a call, the texts between its commas; none for f(). A
+/// call without its closing parenthesis goes to the end of the text.
 inline std::vector<std::string> call_arguments(const std::string& text, const FunctionCall& call) {
     std::vector<std::string> arguments(1);
     int depth = 0;
-    for (std::size_t k = call.open + 1; k < call.end; ++k) {
+    for (std::size_t k = call.open + 1; k < std::min(call.end, text.size()); ++k) {
         if (text[k] == '(') ++depth;
         if (text[k] == ')') --depth;
         if (text[k] == ',' && depth == 0) arguments.emplace_back();

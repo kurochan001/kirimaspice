@@ -21,7 +21,9 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   `L`、`TEMPER`、`ddt()` に対応しました（`util::SpiceOperators`、`util::SpiceFunctions`、`circuit::behavioral_lines`）。
 - [x] **`.PARAM` とすべての値の中の `TEMPER`**（M）。温度ごとにネットリストを読み直します
   （`SimulationConfig::read_at_temperature`）。
-- [ ] **`E` と `G` の `LAPLACE` と `FREQ`**（M）。どちらも ngspice にはあります
+- [x] **`E` と `G` の `LAPLACE` と、式の中の `laplace()`**（M）。`s` の多項式の比（`circuit::read_rational_function`）を、
+  回路のノードとして、どの解析でも解きます。
+- [ ] **`E` と `G` の `FREQ`**（M）。利得と位相の表で、ngspice のマニュアルにあります
   （[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [x] **`.FUNC` の本体でパラメーターとほかの関数を使う**（S）。本体は、呼ばれたところのパラメーター
   （サブサーキットの中ではそのインスタンスのもの）とほかの関数を使えます。自分自身を呼ぶ関数はエラーです。

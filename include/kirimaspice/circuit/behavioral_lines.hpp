@@ -17,8 +17,8 @@ namespace kirimaspice::circuit {
 ///
 ///     <name> <n+> <n-> [<parameter>=<value> ...] <V|I|R|C|Q|L>={<expression>}
 ///
-/// These are the lines of B; those of E and G with VALUE=, VOL=, CUR= or
-/// TABLE (ngspice manual, sections 5.2 and 5.3); and those of R, C and L
+/// These are the lines of B; those of E and G with VALUE=, VOL=, CUR=, TABLE
+/// or LAPLACE (ngspice manual, sections 5.2 and 5.3); and those of R, C and L
 /// whose value calls V( or I( or reads TIME (sections 3.3.4, 3.3.9 and
 /// 3.3.13). The nodes of E and G may be written (<a>,<b>), also in the
 /// linear form, which then loses the brackets. The braces inside an
@@ -26,6 +26,8 @@ namespace kirimaspice::circuit {
 /// A call of a .FUNC whose body reads V(, I(, TIME or TEMPER or calls ddt(,
 /// itself or in another .FUNC, is written out: V( is then a node of the place
 /// that calls it.
+/// LAPLACE {<x>} {<H>} becomes laplace(<x>, <H>), and s in the <H> of such a
+/// call kLaplaceVariable.
 /// Every other line, and a line that is not complete, stays as it is, so that
 /// the lines keep their numbers. An error, with the line, if a function cannot
 /// be written out as it calls itself.

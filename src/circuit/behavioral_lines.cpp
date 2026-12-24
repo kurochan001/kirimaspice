@@ -4,6 +4,8 @@
 // src/circuit/behavioral_lines.cpp
 #include "kirimaspice/circuit/behavioral_lines.hpp"
 
+#include "kirimaspice/circuit/rational_function.hpp"
+
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
@@ -238,6 +240,42 @@ std::optional<Expression> read_table(const std::string& x, LineReader reader) {
     return out;
 }
 
+/// LAPLACE {x} = {H}, the sign or not: a call of laplace()
+std::optional<Expression> read_laplace(LineReader reader) {
+    const auto x = reader.braces();
+    if (!x) return std::nullopt;
+    (void)reader.take('=');
+    auto out = read_expression(reader);
+    if (out) out->text = fmt::format("laplace({}, {})", without_braces(*x), out->text);
+    return out;
+}
+
+/// Call `use` with the place of the second argument of each laplace() in
+/// `expression`, which `use` may change; it returns how long it is then
+template <class Use>
+void for_each_transfer_function(std::string& expression, Use use) {
+    std::size_t from = 0;
+    while (const auto call = util::find_function_call(expression, "laplace", from)) {
+        from = call->open + 1;
+        const auto arguments = util::call_arguments(expression, *call);
+        if (call->end == std::string::npos || arguments.size() != 2) continue;  // an error where it is parsed
+        const std::size_t first = call->end - arguments[1].size();
+        use(first, arguments[1].size());
+    }
+}
+
+/// `expression` with kLaplaceVariable for the s of its transfer functions
+std::string with_laplace_variable(std::string expression) {
+    for_each_transfer_function(expression, [&](std::size_t first, std::size_t length) {
+        expression.replace(first, length,
+                           util::substitute_names(expression.substr(first, length), [](const std::string& name) {
+                               return util::equals_icase(name, "s") ? std::optional(std::string(kLaplaceVariable))
+                                                                    : std::nullopt;
+                           }));
+    });
+    return expression;
+}
+
 /// Whether an expression names `wanted`, but for the nodes in V( and I(
 bool names(const std::string& expression, std::string_view wanted) {
     bool found = false;
@@ -296,7 +334,7 @@ SolutionFunctions::SolutionFunctions(const std::string& netlist) {
     }
     const auto reads = [&](std::size_t f) {
         return reads_solution(all[f].body) || names(all[f].body, "temper") ||
-               util::calls_function(all[f].body, "ddt");
+               util::calls_function(all[f].body, "ddt") || util::calls_function(all[f].body, "laplace");
     };
     const auto recursive = [&](std::size_t f) { return reached[f].contains(f); };
     for (std::size_t f = 0; f < all.size(); ++f) {
@@ -375,7 +413,9 @@ std::string behavioral_line(const std::string& line, const SolutionFunctions& fu
         LineReader after = reader;
         if (after.take_name("VALUE") || after.take_name(letter == 'E' ? "VOL" : "CUR")) {
             if (after.take('=') || after.next() == '{') expression = read_expression(after);
-        } else if (after.take_name("TABLE") && (after.take('=') || after.next() == '{')) {
+        } else if (after.take_name("LAPLACE") && (after.take('=') || after.next() == '{')) {
+            expression = read_laplace(after);
+        } else if (after = reader; after.take_name("TABLE") && (after.take('=') || after.next() == '{')) {
             if (after.next() == '{') {
                 if (const auto x = after.braces()) expression = read_table(without_braces(*x), after);
             }
@@ -404,7 +444,7 @@ std::string behavioral_line(const std::string& line, const SolutionFunctions& fu
         if (named || after.next() == '{') expression = read_expression(after);
     }
     if (!expression) return line;
-    expression->text = functions.written_out(expression->text);
+    expression->text = with_laplace_variable(functions.written_out(expression->text));
     if (std::string_view("RCL").find(form) != std::string_view::npos && !reads_solution(expression->text)) return line;
     std::string out = fmt::format("{} {} {}", name, output.first, output.second);
     for (const auto& parameter : expression->parameters) out += " " + parameter;
@@ -450,7 +490,14 @@ bool values_read_temperature(const std::string& netlist) {
         if (first == std::string::npos || line[first] == '*' || !names(line, "temper")) continue;
         const auto tokens = util::split_netlist_line(line);
         const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(line[first])));
-        if (!behavioral_form(tokens, letter)) return true;
+        auto form = behavioral_form(tokens, letter);
+        if (!form) return true;
+        // A transfer function is one of numbers
+        bool found = false;
+        for_each_transfer_function(form->expression, [&](std::size_t at, std::size_t length) {
+            found = found || names(form->expression.substr(at, length), "temper");
+        });
+        if (found) return true;
         // Its other words, such as TC1={...}, are values
         for (std::size_t k = 0; k + 1 < tokens.size(); ++k) {
             if (names(tokens[k], "temper")) return true;
