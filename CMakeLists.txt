@@ -305,6 +305,7 @@ add_library(kirimaspice_lib STATIC
     src/parser/netlist_text.cpp
     src/parser/parse_state.cpp
     src/parser/semiconductors.cpp
+    src/parser/binned_models.cpp  # The card of a transistor by its size (nch.1, nch.2, ...)
     src/parser/control_alterations.cpp
 
     # Circuit

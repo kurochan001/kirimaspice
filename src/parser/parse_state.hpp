@@ -62,6 +62,10 @@ struct ParseState {
     // The .MODEL cards whose name is a type keyword of an element line (NPN,
     // NMOS, NMF, ...), in upper case (read_model_context)
     std::set<std::string> keyword_named_cards;
+    // The .MODEL cards of the netlist's top level named <base>.<number>, by
+    // <base>, in upper case (read_model_context): the choice among them needs
+    // all of them
+    std::map<std::string, std::set<std::string>> cards_by_size;
     // The .MODEL cards of the current body that each instance reads with its
     // own parameters (keep_card_for_instances): the names as written, by name
     // in upper case

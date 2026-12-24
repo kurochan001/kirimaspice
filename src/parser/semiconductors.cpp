@@ -3,6 +3,7 @@
 
 // src/parser/semiconductors.cpp
 #include "semiconductors.hpp"
+#include "binned_models.hpp"
 
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/diode.hpp"
@@ -940,7 +941,7 @@ std::size_t mosfet_model_index(const std::vector<std::string>& tokens,
     std::string candidate = tokens[5];
     std::transform(candidate.begin(), candidate.end(), candidate.begin(), ::toupper);
     const bool nmos_or_pmos = candidate.rfind("NMOS", 0) == 0 || candidate.rfind("PMOS", 0) == 0;
-    return (nmos_or_pmos || config.find_model(candidate) != nullptr) ? 5 : 4;
+    return (nmos_or_pmos || !find_mosfet_cards(config, candidate).empty()) ? 5 : 4;
 }
 
 static Real mos_parameter(const std::map<std::string, Real>& params, const char* key, Real fallback) {
@@ -1053,9 +1054,43 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
 
     // Check if it's a model reference first (higher priority); NMOS or PMOS
     // may name a card further down the netlist (card_named_as_keyword)
-    const ModelDefinition* found_model = (type_or_model == "NMOS" || type_or_model == "PMOS")
-                                             ? card_named_as_keyword(type_or_model, state)
-                                             : state.config->find_model(type_or_model);
+    const bool keyword = type_or_model == "NMOS" || type_or_model == "PMOS";
+    if (keyword) card_named_as_keyword(type_or_model, state);
+    const auto cards = find_mosfet_cards(*state.config, type_or_model);
+    if (cards.empty() && !keyword) {
+        throw UnresolvedDefinition(fmt::format("Undefined MOSFET model: {}", type_or_model), state.line_number);
+    }
+    if (!cards.named && !state.resolving_deferred) {
+        if (const auto all = state.cards_by_size.find(type_or_model); all != state.cards_by_size.end()) {
+            for (const auto& name : all->second) {
+                if (!state.config->find_model(name)) {
+                    throw UnresolvedDefinition(fmt::format("The model {} is defined further down", name),
+                                               state.line_number);
+                }
+            }
+        }
+    }
+
+    // The parameters of the element line; they override the card's
+    std::map<std::string, Real> instance_params;  // as written, for devices set by name
+    for (size_t i = param_start_idx; i < tokens.size(); ++i) {
+        const auto param = util::to_lower_copy(tokens[i]);
+        if (const size_t eq_pos = param.find('='); eq_pos != std::string::npos) {
+            instance_params[param.substr(0, eq_pos)] = read_element_value(param.substr(eq_pos + 1), state);
+        }
+    }
+
+    const ModelDefinition* found_model = cards.named;
+    if (!found_model && !cards.sizes.empty()) {
+        try {
+            found_model = &choose_card_of_size(cards.sizes, type_or_model, instance_params,
+                                               state.config->bins_by_finger_width);
+        } catch (const std::invalid_argument& e) {
+            throw ParseError(fmt::format("{}: {}", dev_name, e.what()), state.line_number);
+        }
+        // The card is found by its own name below, and named so in warnings
+        type_or_model = util::to_upper_copy(found_model->name);
+    }
 
     if (found_model != nullptr) {
         // Model reference found
@@ -1180,50 +1215,16 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
             }
             warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 1)", unused);
         }
-    } else if (type_or_model == "NMOS" || type_or_model == "PMOS") {
-        // Direct type specification (no model defined)
+    } else {
+        // Direct type specification (no model defined): NMOS or PMOS
         spdlog::info("[Parser] Using direct type specification for '{}'", type_or_model);
         mosfet_type = type_or_model;
         vth = (mosfet_type == "NMOS") ? 0.7 : -0.7;
-    } else {
-        // Neither model nor direct type found
-        throw UnresolvedDefinition(fmt::format("Undefined MOSFET model: {}", type_or_model), state.line_number);
     }
 
-    // Parse optional parameters (can override model parameters)
-    std::map<std::string, Real> instance_params;  // as written, for devices set by name
-    for (size_t i = param_start_idx; i < tokens.size(); ++i) {
-        std::string param = tokens[i];
-        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
-
-        size_t eq_pos = param.find('=');
-        if (eq_pos != std::string::npos) {
-            std::string key = param.substr(0, eq_pos);
-            std::string value_str = param.substr(eq_pos + 1);
-
-            const Real value = read_element_value(value_str, state);
-            instance_params[key] = value;
-
-            if (key == "kp") {
-                kp = value;
-            } else if (key == "w") {
-                w = value;
-            } else if (key == "l") {
-                l = value;
-            } else if (key == "vth") {
-                vth = value;
-            } else if (key == "kf") {
-                kf = value;
-            } else if (key == "af") {
-                af = value;
-            } else if (key == "mult_i") {
-                mult_i = value;
-            } else if (key == "mult_q") {
-                mult_q = value;
-            } else if (key == "mult_fn") {
-                mult_fn = value;
-            }
-        }
+    for (const auto& [name, target] : {std::pair{"kp", &kp}, {"w", &w}, {"l", &l}, {"vth", &vth}, {"kf", &kf},
+                                       {"af", &af}, {"mult_i", &mult_i}, {"mult_q", &mult_q}, {"mult_fn", &mult_fn}}) {
+        if (const auto it = instance_params.find(name); it != instance_params.end()) *target = it->second;
     }
 
     // The levels below that have no M: one device, not M of them, would be

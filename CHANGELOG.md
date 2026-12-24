@@ -36,6 +36,12 @@
   also for BSIM4 and `B` sources, where ngspice-47 gives 0. The line was read and
   not run; its old form `.DISTO <rload> <inter>` is an error now.
   [Small-signal distortion](docs/REFERENCE_MANUAL.md#small-signal-distortion)
+- **BSIM3 and BSIM4 cards of a process with several sizes.** A transistor
+  that names `nch` takes the card `nch.1`, `nch.2`, ... whose `LMIN`, `LMAX`,
+  `WMIN` and `WMAX` hold its size, as in ngspice. It was an error. BSIM4 also
+  reads the binning parameters (`LVTH0`, `WVTH0`, `PVTH0` and the others),
+  which were named in a warning and not used: results with such cards change.
+  [Binning](docs/REFERENCE_MANUAL.md#binning-of-bsim3-and-bsim4-cards)
 
 ## v0.0.2 — 2026-12-25
 

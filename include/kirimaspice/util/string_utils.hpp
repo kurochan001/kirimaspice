@@ -85,6 +85,17 @@ inline bool equals_icase(std::string_view a, std::string_view b) noexcept {
     return a.size() == b.size() && starts_with_icase(a, b);
 }
 
+/// The alphabetical order that ignores ASCII case, for tables whose keys are
+/// names of a netlist. Names that begin alike stay next to each other.
+struct LessIcase {
+    using is_transparent = void;
+    bool operator()(std::string_view a, std::string_view b) const noexcept {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) {
+            return std::tolower(x) < std::tolower(y);
+        });
+    }
+};
+
 /// Convert string to uppercase in-place
 /// @param s String to convert
 inline void to_upper_inplace(std::string& s) {

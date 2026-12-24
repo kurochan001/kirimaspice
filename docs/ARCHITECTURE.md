@@ -158,6 +158,7 @@ solver.
 | `definitions.cpp` | `.MODEL`, `.SUBCKT` |
 | `elements.cpp` | the element lines, with `B` and the source waveforms |
 | `semiconductors.cpp` | the lines of diodes, transistors, switches and thyristors |
+| `binned_models.cpp` | the card of a transistor by its size (`nch.1`, `nch.2`) |
 | `control_commands.cpp`, `control_alterations.cpp` | the `.CONTROL` block and the order of the analyses |
 | `parse_state.cpp` | `ParseState`, and single values |
 

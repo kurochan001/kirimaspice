@@ -436,11 +436,6 @@ says otherwise.
   - The non-quasi-static model is not there: `NQSMOD` and `ACNQSMOD` other
     than 0 are named in a warning. So are names that are not in Berkeley's
     manual, such as `ACM` and the diode parameters that belong to it.
-  - `LMIN`, `LMAX`, `WMIN` and `WMAX` are read past. The cards `nch.1` and
-    `nch.2` of a process with several sizes are not looked up for an
-    element that names `nch`, which ngspice does; the element line has to
-    name the card itself. The binning parameters of one card (`LVTH0`,
-    `WVTH0`, `PVTH0` and the others) are used.
   - A few results depart from ngspice-47 on purpose. `NCH` from `GAMMA1`
     follows the manual's formula, 0.29 % from ngspice's. A default overlap
     that comes out negative, with a small `DLC` and `CGSL`, is 0, as in the

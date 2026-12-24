@@ -980,7 +980,34 @@ impact ionization current from the drain to the bulk.
 
 ### Binning of BSIM3 and BSIM4 cards
 
-A parameter of the card can depend on the size of the transistor. `LVTH0`,
+A process often comes with one card for each range of sizes, named `nch.1`,
+`nch.2` and so on. A transistor line that names `nch` takes the one whose
+`LMIN`, `LMAX`, `WMIN` and `WMAX` hold its `L` and `W`:
+
+```spice
+M1 d g 0 0 nch W=5u L=3u
+.model nch.1 NMOS(LEVEL=54 VERSION=4.8.3 LMIN=1u LMAX=2u WMIN=1u WMAX=10u VTH0=0.42)
+.model nch.2 NMOS(LEVEL=54 VERSION=4.8.3 LMIN=2u LMAX=4u WMIN=1u WMAX=10u VTH0=0.40)
+```
+
+The choice is that of ngspice-47 (runs of 2026-12-25), and the order of the
+cards makes no difference:
+
+- A card named just `nch` goes first, whatever the size. A line that names
+  `nch.2` takes that card for any size.
+- The limits belong to the range. Where several cards hold the size, as at a
+  common limit, the one with the largest `LMIN` is taken, then the one with the
+  largest `WMIN`. ngspice takes the last one of the netlist, which is the same
+  card when the cards stand in ascending order.
+- A size up to 1 nm outside of every card still takes the nearest. Any other
+  size without a card, a line without `L` or `W`, and cards without all four
+  limits are errors.
+- `W` is the width of all `NF` fingers. With `.OPTIONS WNFLAG=1`, `W/NF` is
+  compared instead. `M` does not count.
+- The cards of a `.SUBCKT`, `nch` or `nch.<number>`, hide all of those of the
+  netlist with that name.
+
+Within one card, a parameter can depend on the size too. `LVTH0`,
 `WVTH0` and `PVTH0` do this for `VTH0`, and the same three letters stand
 before the name of most other parameters:
 
@@ -1327,6 +1354,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `TEMP` | 27 | temperature in °C at which every analysis evaluates the devices, also without `.TEMP` |
 | `TNOM` | 27 | model reference temperature in °C, set at the top level. A model card can override it. |
 | `GMIN` | 1e-12 | parallel conductance (S) of each semiconductor junction: the diode, the gate junctions of the JFET and the Statz MESFET, the junctions of the bipolar transistor, and the bulk junctions of levels 1 and 3 and BSIM4; the MESFET and BSIM4 have one per parallel copy. Also the lower bound of the dynamic Gmin convergence aid. Other devices keep a fixed 1e-12 S between terminals where they have one |
+| `WNFLAG` | 0 | 1 compares `W/NF`, not `W`, with the `WMIN` and `WMAX` of [binned model cards](#binning-of-bsim3-and-bsim4-cards); set at the top level |
 | `CSHUNT` | 0 | capacitance (F) from every node of the netlist to ground, those inside subcircuits included, as in ngspice; 0 adds none. The internal nodes of a device get none. It acts in every analysis as capacitors named `cshunt#<node>` do. For transients that stop at a node without capacitance ([FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit)) |
 | `ABSTOL` | 1e-12 | absolute current tolerance (DC and transient) |
 | `RELTOL` | 1e-3 | relative tolerance (DC and transient) |

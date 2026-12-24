@@ -136,6 +136,7 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 | `definitions.cpp` | `.MODEL`、`.SUBCKT` |
 | `elements.cpp` | 素子の行。`B` と電源の波形を含む |
 | `semiconductors.cpp` | ダイオード、トランジスタ、スイッチ、サイリスタの行 |
+| `binned_models.cpp` | 寸法によるトランジスタのカードの選択（`nch.1`、`nch.2`） |
 | `control_commands.cpp`、`control_alterations.cpp` | `.CONTROL` ブロックと、解析の順 |
 | `parse_state.cpp` | `ParseState` と、値の読み込み |
 

@@ -391,6 +391,7 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
     //   Tolerances: trtol, chgtol, abstol, reltol, vntol, lte_abstol, lte_reltol
     //   Iteration limits: itl1, itl2, itl4
     //   Numerical stability and temperatures: gmin, cshunt, temp, tnom
+    //   Models: wnflag (the width that chooses among binned BSIM4 cards)
     //   Integration parameters: maxord (1-6)
     //   Source Stepping: source_stepping, source_steps, source_start
     //   Gmin Stepping: gmin_stepping, gmin_steps, gmin_start, gmin_end
@@ -544,10 +545,11 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
                     spdlog::debug("Set CSHUNT (capacitance from each node to ground)={}", *v);
                 }
             }
-        } else if (opt_name == "tnom") {
+        } else if (opt_name == "tnom" || opt_name == "wnflag") {
             // read_model_context reads the top-level option before creating any device.
             if (state.inside_subcircuit) {
-                spdlog::warn("Line {}: .OPTIONS TNOM inside a .SUBCKT is ignored", state.line_number);
+                spdlog::warn("Line {}: .OPTIONS {} inside a .SUBCKT is ignored", state.line_number,
+                             util::to_upper_copy(opt_name));
             }
         } else if (opt_name == "temp") {
             // Temperature in Celsius, convert to Kelvin

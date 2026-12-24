@@ -30,7 +30,7 @@ namespace kirimaspice::parser {
 using util::parse_value_with_unit;
 
 // The models of the scope that a .MODEL line stands in
-static std::map<std::string, ModelDefinition>& model_scope(ParseState& state) {
+static ModelTable& model_scope(ParseState& state) {
     return state.inside_subcircuit ? state.config->subcircuit_models[state.current_subcircuit->name]
                                    : state.config->models;
 }
@@ -46,10 +46,9 @@ static bool warn_if_model_defined(const std::string& model_name, ParseState& sta
                          : std::string());
         return true;
     };
-    for (const auto& [name, earlier] : model_scope(state)) {
-        if (util::equals_icase(name, model_name)) {
-            return warn(earlier.name);
-        }
+    const auto& cards = model_scope(state);
+    if (const auto earlier = cards.find(model_name); earlier != cards.end()) {
+        return warn(earlier->second.name);
     }
     if (state.inside_subcircuit) {
         const auto earlier = state.instance_cards.find(util::to_upper_copy(model_name));

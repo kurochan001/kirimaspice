@@ -4,6 +4,7 @@
 // src/parser/netlist_parser.cpp
 #include "kirimaspice/parser/netlist_parser.hpp"
 
+#include "binned_models.hpp"
 #include "control_commands.hpp"
 #include "definitions.hpp"
 #include "directives.hpp"
@@ -240,9 +241,10 @@ static void read_global_definitions(const std::string& content, ParseState& stat
     state.line_number = 1;
 }
 
-// Read the model names that double as element keywords, and the global
-// nominal temperature, before any element is built. An option after the
-// element or its card applies just as one before them does (ngspice-47).
+// Read the model names that double as element keywords, the names of the
+// cards that a size chooses among, and the options that the elements take
+// (TNOM, WNFLAG), before any element is built. An option after the element or
+// its card applies just as one before them does (ngspice-47).
 static void read_model_context(const std::string& content, ParseState& state) {
     static const std::set<std::string> kKeywords = {"NPN", "PNP", "NMOS", "PMOS", "NMF", "PMF"};
     std::istringstream input(content);
@@ -263,6 +265,9 @@ static void read_model_context(const std::string& content, ParseState& state) {
             if (kKeywords.count(name)) {
                 state.keyword_named_cards.insert(name);
             }
+            if (const auto base = binned_model_base(name); !base.empty() && !inside_subcircuit) {
+                state.cards_by_size[std::string(base)].insert(name);
+            }
         } else if (util::equals_icase(directive, ".SUBCKT")) {
             inside_subcircuit = true;
         } else if (util::equals_icase(directive, ".ENDS")) {
@@ -270,6 +275,13 @@ static void read_model_context(const std::string& content, ParseState& state) {
         } else if (!inside_subcircuit && (util::equals_icase(directive, ".OPTION") ||
                                          util::equals_icase(directive, ".OPTIONS"))) {
             const auto tokens = util::split_netlist_line(statement);
+            for (std::size_t i = 1; i < tokens.size(); ++i) {
+                const auto eq = tokens[i].find('=');
+                if (eq != std::string::npos && util::equals_icase(tokens[i].substr(0, eq), "wnflag")) {
+                    const auto flag = safe_stod(tokens[i].substr(eq + 1), "wnflag");
+                    if (flag) state.config->bins_by_finger_width = *flag != 0.0;
+                }
+            }
             for (std::size_t i = 1; i < tokens.size(); ++i) {
                 const auto eq = tokens[i].find('=');
                 if (eq == std::string::npos || !util::equals_icase(tokens[i].substr(0, eq), "tnom")) {
@@ -675,9 +687,7 @@ public:
             // other directives of a body are read with the netlist
             if (util::equals_icase(tokens[0], ".MODEL")) {
                 SimulationConfig& config = own_config(subcircuit_name);
-                std::erase_if(config.models, [&](const auto& entry) {
-                    return util::equals_icase(entry.first, tokens[1]);
-                });
+                config.models.erase(tokens[1]);
                 ParseState state;
                 state.config = &config;
                 state.evaluator = &evaluator_;
@@ -685,6 +695,9 @@ public:
                 state.warned_card_names.swap(warned_);
                 parse_model_directive(tokens, state);
                 state.warned_card_names.swap(warned_);
+                if (const auto card = config.models.find(tokens[1]); card != config.models.end()) {
+                    card->second.of_subcircuit = true;
+                }
             }
             return;
         }
@@ -741,9 +754,8 @@ private:
         const auto local = config_.subcircuit_models.find(subcircuit_name);
         if (inserted && local != config_.subcircuit_models.end()) {
             for (const auto& [name, model] : local->second) {
-                std::erase_if(it->second.models,
-                              [&](const auto& entry) { return util::equals_icase(entry.first, name); });
-                it->second.models[name] = model;
+                it->second.models.erase(name);
+                it->second.models.emplace(name, model).first->second.of_subcircuit = true;
             }
         }
         return it->second;

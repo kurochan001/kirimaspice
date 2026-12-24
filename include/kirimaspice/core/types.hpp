@@ -166,7 +166,13 @@ struct ModelDefinition {
     /// VERSION as the card writes it, text such as "4.8.3" (not a number,
     /// so it is not in params); empty when the card has none
     std::string version;
+    /// Whether the card is one of a .SUBCKT, in the configuration that the
+    /// bodies of the subcircuit are read with
+    bool of_subcircuit = false;
 };
+
+/// Cards by name, ignoring case as SPICE does
+using ModelTable = std::map<std::string, ModelDefinition, util::LessIcase>;
 
 /// Measure type
 /// Defines the type of measurement to perform on simulation results
@@ -810,6 +816,9 @@ struct SimulationConfig {
     Real temperature = 300.15; ///< Temperature [K] (27°C)
     bool temperature_explicitly_set = false; ///< True if temperature was set via .TEMP or .OPTIONS TEMP
     Real gmin = 1e-12;         ///< Minimum conductance [S]
+    /// .OPTIONS WNFLAG: W over NF, not W, chooses among the cards nch.1,
+    /// nch.2, ... of a BSIM4 transistor
+    bool bins_by_finger_width = false;
     Real cshunt = 0.0;         ///< Capacitance from each node of the netlist to ground [F] (.OPTIONS CSHUNT), 0 for none
 
     // Initial conditions
@@ -861,11 +870,11 @@ struct SimulationConfig {
     std::set<std::string> directives_read;
 
     // Device models
-    std::map<std::string, ModelDefinition> models;  ///< .MODEL definitions (model_name -> ModelDefinition)
+    ModelTable models;  ///< .MODEL definitions (model_name -> ModelDefinition)
     /// The .MODEL lines inside each .SUBCKT, by the subcircuit's name: they
     /// are local to its body, where they hide a global model of their name,
     /// as in ngspice-47 (the parser's BodyLineReader)
-    std::map<std::string, std::map<std::string, ModelDefinition>> subcircuit_models;
+    std::map<std::string, ModelTable> subcircuit_models;
     /// The elements whose current a B expression reads, I(name), and which
     /// have no branch current of their own: by scope (the name of the
     /// .SUBCKT in upper case, "" for the top level) and by the element's name
@@ -878,15 +887,8 @@ struct SimulationConfig {
     /// Elements and subcircuit expansion look models up only through this.
     /// @return the definition, or nullptr if no model has that name
     const ModelDefinition* find_model(std::string_view name) const {
-        if (auto it = models.find(std::string(name)); it != models.end()) {
-            return &it->second;
-        }
-        for (const auto& [key, def] : models) {
-            if (util::equals_icase(key, name)) {
-                return &def;
-            }
-        }
-        return nullptr;
+        const auto it = models.find(name);
+        return it != models.end() ? &it->second : nullptr;
     }
 
     // DC analysis settings
