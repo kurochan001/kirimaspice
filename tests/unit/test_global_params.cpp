@@ -187,6 +187,29 @@ TEST(GlobalParams, FunctionThatCallsItselfIsAnError) {
     }
 }
 
+// The body of a function is compiled once and used at every call. A call has
+// its own arguments, also inside another call of the same function, and sees
+// the parameters of the place it stands in: f(1k) is 1k*k with the global
+// k=4, and 2k in the instance with k=2. tri(3) = 3+2+1+0 calls itself with an
+// end, pwl() among its values.
+TEST(GlobalParams, EveryCallHasItsOwnArguments) {
+    const std::string head = "t\n.param k=4\n.func f(x) {x*k}\n.func g(x,y) {x-2*y}\n"
+                             ".func tri(x) {x > 0.5 ? pwl(tri(x-1)+x,0,0,1,1) : 0}\nV1 a 0 1\n";
+    const std::map<std::string, std::pair<std::string, Real>> netlists = {
+        {"nested", {"R1 a 0 {1k*(g(g(5,1),g(3,5))+5)}\n", 1.0 / 22e3}},
+        {"calls itself", {"R1 a 0 {1k*tri(3)}\n", 1.0 / 6e3}},
+        {"two scopes", {".subckt s n k=2\nR1 n 0 {f(1k)}\n.ends\nX1 a s\nR1 a 0 {f(1k)}\n", 0.75e-3}},
+        {"b source", {"B1 a 0 I=(g(g(5,V(a)),g(3,5))+tri(3*V(a)))/1k\n", 23e-3}},
+    };
+    for (const auto& [what, netlist] : netlists) {
+        try {
+            EXPECT_NEAR(current(head + netlist.first + ".end\n"), netlist.second, 1e-12) << what;
+        } catch (const std::exception& e) {
+            ADD_FAILURE() << what << ": " << e.what();
+        }
+    }
+}
+
 // An expression in single quotes is one in braces, as in ngspice-42 (these
 // currents, run 2026-12-18): on an element line, with blanks, on a .PARAM, a
 // .SUBCKT, an X and a .MODEL line. Before, the first was "Invalid number

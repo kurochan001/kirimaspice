@@ -16,6 +16,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -91,6 +92,7 @@ class ExpressionFunction;
 struct ExpressionFunctionScope {
     std::vector<std::pair<std::string, std::unique_ptr<ExpressionFunction>>> functions;
     std::map<std::string, Real> parameters;
+    std::uint64_t version = 0;  ///< of the parameters: raised when they change
     RandomNumbers random;
     std::map<std::string, std::unique_ptr<RandomFunction>> random_functions;  ///< By their names in ExprTk
     SpiceFunctions spice_functions;
@@ -145,20 +147,22 @@ public:
         return n;
     }
 
-    /// Compile the body, with every argument 0, in the scope as it stands:
-    /// an error naming the function when the body names what the scope
-    /// does not hold
-    void check() {
-        std::array<Real, kMaxArguments> values{};
-        exprtk::symbol_table<Real> table;
-        exprtk::expression<Real> expression;
-        compile(values, table, expression);
-    }
+    /// Compile the body in the scope as it stands: an error naming the
+    /// function when the body names what the scope does not hold
+    void check() { (void)compiled(0); }
 
     const std::string& body() const { return body_; }
 
 private:
-    Real call(std::array<Real, kMaxArguments> values) {
+    /// The compiled body, which reads the arguments from `values`
+    struct Body {
+        std::uint64_t version = 0;  ///< of the scope's parameters it was compiled with
+        std::array<Real, kMaxArguments> values{};
+        exprtk::symbol_table<Real> table;
+        exprtk::expression<Real> expression;
+    };
+
+    Real call(const std::array<Real, kMaxArguments>& values) {
         static thread_local int depth = 0;
         struct Nesting {
             Nesting() { ++depth; }
@@ -169,10 +173,29 @@ private:
                 ".FUNC {} nests more than {} calls: does it call itself?",
                 name_, kMaxDepth));
         }
-        exprtk::symbol_table<Real> table;
-        exprtk::expression<Real> expression;
-        compile(values, table, expression);
-        return expression.value();
+        Body& body = compiled(running_);
+        struct Running {
+            explicit Running(std::size_t& calls) : calls(calls) { ++calls; }
+            ~Running() { --calls; }
+            std::size_t& calls;
+        } running(running_);
+        body.values = values;
+        return body.expression.value();
+    }
+
+    /// The body compiled for the present parameters of the scope: once, and
+    /// not at every call, which a B source makes many times in a time step.
+    /// A call inside a running call of the same function has a body of its
+    /// own, as the outer one goes on with its values: `outer` counts those.
+    Body& compiled(std::size_t outer) {
+        if (outer == bodies_.size()) bodies_.push_back(nullptr);
+        if (!bodies_[outer] || bodies_[outer]->version != scope_.version) {
+            auto body = std::make_unique<Body>();
+            body->version = scope_.version;
+            compile(body->values, body->table, body->expression);
+            bodies_[outer] = std::move(body);
+        }
+        return *bodies_[outer];
     }
 
     /// Fill `table` with what the body sees and compile the body into
@@ -212,6 +235,8 @@ private:
     const ExpressionFunctionScope& scope_;
     std::vector<std::string> names_;
     std::string body_;
+    std::vector<std::unique_ptr<Body>> bodies_;
+    std::size_t running_ = 0;  ///< the calls of this function that have not ended
 };
 
 inline std::string ExpressionFunctionScope::prepare(const std::string& expression) const {
@@ -320,6 +345,7 @@ public:
     /// The parameters that the bodies see from now on
     void set_parameters(std::map<std::string, Real> parameters) {
         scope_->parameters = std::move(parameters);
+        ++scope_->version;
     }
 
     /// Add every function to `table`. The functions must outlive the table's use.
