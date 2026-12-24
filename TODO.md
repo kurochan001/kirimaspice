@@ -24,8 +24,10 @@ Small items with a direct effect on netlists written for ngspice.
   an expression** (M): `E` and `G` with `VALUE` and `TABLE`, `R`, `C` and `L` of
   voltages, `TEMPER` and `ddt()`; `util::SpiceOperators`,
   `util::SpiceFunctions` and `circuit::behavioral_lines`.
-- [ ] **`LAPLACE` and `FREQ` of `E` and `G`, `TEMPER` in `.PARAM` and in every
-  value** (M), as ngspice has them ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **`TEMPER` in `.PARAM` and in every value** (M): the netlist is read again
+  for each temperature (`SimulationConfig::read_at_temperature`).
+- [ ] **`LAPLACE` and `FREQ` of `E` and `G`** (M), as ngspice has them
+  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **Parameters and other functions in a `.FUNC` body** (S). A body
   sees the parameters where it is called, in a subcircuit the
   instance's, and the other functions; one that calls itself is an error.

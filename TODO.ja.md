@@ -19,7 +19,9 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   本体の中でも呼べます（`util::ExpressionFunctions`）。
 - [x] **式の中の ngspice の演算子と関数、式で決まる素子**（M）。`VALUE` と `TABLE` の `E` と `G`、電圧で決まる `R`、`C`、
   `L`、`TEMPER`、`ddt()` に対応しました（`util::SpiceOperators`、`util::SpiceFunctions`、`circuit::behavioral_lines`）。
-- [ ] **`E` と `G` の `LAPLACE` と `FREQ`、`.PARAM` とすべての値の中の `TEMPER`**（M）。どちらも ngspice にはあります
+- [x] **`.PARAM` とすべての値の中の `TEMPER`**（M）。温度ごとにネットリストを読み直します
+  （`SimulationConfig::read_at_temperature`）。
+- [ ] **`E` と `G` の `LAPLACE` と `FREQ`**（M）。どちらも ngspice にはあります
   （[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [x] **`.FUNC` の本体でパラメーターとほかの関数を使う**（S）。本体は、呼ばれたところのパラメーター
   （サブサーキットの中ではそのインスタンスのもの）とほかの関数を使えます。自分自身を呼ぶ関数はエラーです。

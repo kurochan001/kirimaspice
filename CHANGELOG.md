@@ -31,6 +31,11 @@
   may read voltages, currents, `TIME` and `TEMPER` and call `ddt()` where an
   element calls it. A circuit whose `B` sources call functions runs much
   faster: 24 s became 0.02 s in one of 4000 time steps.
+- **`TEMPER`, the temperature of the circuit, may stand in every value:** in
+  `.PARAM`, on the lines of the elements, in `.MODEL` cards, on `X` lines and in
+  `.IF`. It was an error there. A `.TEMP` list and `.DC TEMP` take the values of
+  each temperature.
+  [The temperature in a value](docs/REFERENCE_MANUAL.md#the-temperature-in-a-value)
 - **`.PZ` finds the poles and zeros of circuits of any size** and takes every
   device but the transmission lines. It stopped at more than four capacitances
   and inductances and at diodes, `B` sources, switches and power devices. A

@@ -293,7 +293,9 @@ shows the order of execution.
 `.TEMP` with one value means `.OPTIONS TEMP` with that value. With several
 values, every analysis runs at each of them, each run after a line
 `=== Temperature <t> °C ===`, and its SSF, WAV, AC CSV and Touchstone files carry the
-temperature in their names (see [Save the results](#save-the-results)).
+temperature in their names (see [Save the results](#save-the-results)). A
+value may depend on the temperature: `R1 a b '1k*(1+3.9m*(TEMPER-25))'`
+([the temperature in a value](REFERENCE_MANUAL.md#the-temperature-in-a-value)).
 
 `.STEP PARAM <name> ...` runs every analysis once for each value of the
 parameter; the netlist is read again with that value. Each run follows a

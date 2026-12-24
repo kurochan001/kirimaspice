@@ -152,9 +152,12 @@ document also lists differences not decided there.
   - `limit(x, low, high)` with three arguments is an error; ngspice gives 0.
     `hertz` is not supported, nor `LAPLACE` and `FREQ` forms, the gates (`AND`,
     `OR`, ...) of `E`, and `\\` as a division of whole numbers.
-  - `TEMPER` can be read by the elements given by an expression, not in a
-    `.PARAM` or the value of another element. It is the temperature of the
-    circuit, also in an element with a `TEMP=` of its own.
+  - [`TEMPER`](docs/REFERENCE_MANUAL.md#the-temperature-in-a-value) may stand
+    in every expression; ngspice-47 has no value for it in those of `V` and
+    `I`, on an `X` line and in `.IF`. It is the temperature of the
+    circuit, also in an element with a `TEMP=` of its own. Where values read
+    it, a `.DC TEMP` reads the netlist at every point: 200 points of a circuit
+    of 400 elements take 3 s in place of 0.1 s.
   - `ddt()` acts in AC, where ngspice gives 0 for it, and may stand inside
     another.
   - `M` multiplies the current of a source; on a voltage it is named in a

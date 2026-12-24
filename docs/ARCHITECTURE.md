@@ -116,7 +116,12 @@ shared library `kirimaspice_c`.
    the operating point as for `.OP`. With `.OP` and a DC sweep, both run.
 5. Runs the analyses through `run_analyses`, once per `.TEMP` value with
    that temperature in its `SimulationConfig` (once without `.TEMP`), in
-   the order of the table, and writes their results:
+   the order of the table, and writes their results. Where values of the
+   netlist read `TEMPER`, the parser sets
+   `SimulationConfig::read_at_temperature`: it parses the netlist again, with
+   the same random numbers, and gives an expanded circuit for one
+   temperature. This step takes the circuit of each value from it, and
+   `DCSolver::solve_sweep` that of each point of `.DC TEMP`:
 
 | Netlist has | Runs | Standard output | Files |
 | --- | --- | --- | --- |

@@ -215,6 +215,38 @@ A `.FUNC` with the name of a built-in function takes its place. An expression in
 a value, as `{(0-1)^0.5}`, is an error.
 [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
 
+### The temperature in a value
+
+`TEMPER` is the temperature of the circuit in °C, in every expression:
+
+```spice
+.param rt = '1k*(1 + 3.9m*(TEMPER-25))'          ; a parameter
+R1 a b {rt}
+I1 0 c {10u + 20n*TEMPER}                        ; a value
+.model dm D(IS='1f*exp(0.05*(TEMPER-27))')       ; a model
+.if (TEMPER > 100)
+```
+
+A value belongs to one temperature. For each value of a
+[`.TEMP`](#directives) list and of `.DC TEMP` the program therefore reads the
+netlist again. The random functions then give the same numbers as before, so
+that one run of `.MC` is one circuit at all temperatures. `.PARAM TEMPER=` is
+not used, with a warning; `.STEP PARAM TEMPER` steps the temperature of the
+circuit.
+
+Under `.DC TEMP`
+
+- an `.IF` may change values and elements, but not the nodes or the voltage
+  sources: that is an error;
+- a switch or a latch goes on from its state at the temperature before;
+- what `.WCASE` and `.OPTIMIZE` set is the value at the temperature of the
+  netlist. At another one it changes in the ratio in which the netlist's own
+  value does. A value set by `alter` stays.
+
+A `TEMP=` of an element has no influence on `TEMPER`. The expression of a
+[behavioural source](#behavioural-sources) reads the temperature during the
+analysis, and needs no second reading.
+
 ### Random functions
 
 An expression may call five functions, named as in ngspice. Each gives a
@@ -563,8 +595,9 @@ G1 0 out  TABLE {V(ctl)} = (0,0) (1,1m) (2,1.5m)
 ```
 
 - `R`, `C` and `L` are of this kind when the expression, in braces or quotes,
-  reads `V(...)`, `I(...)`, `TIME` or `TEMPER`; the value needs no name then
-  (`R1 a b '1k*(1+V(c))'`). Any other expression is a number.
+  reads `V(...)`, `I(...)` or `TIME`; the value needs no name then
+  (`R1 a b '1k*(1+V(c))'`). Any other expression is a number, also one of
+  [`TEMPER`](#the-temperature-in-a-value).
 - All of them are `B` sources to the program: the expression, `TC1`, `TC2`,
   `TEMP`, `DTEMP` and `M` mean what they mean there. `IC=`, `AC=`, `SCALE=` and
   a `.MODEL` card are named in a warning and not used. Such a resistor makes no
