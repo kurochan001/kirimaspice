@@ -1072,7 +1072,7 @@ gives the derivative with respect to phase in degrees.
 [DC sensitivity](../src/solvers/sensitivity_analyzer.cpp) · [AC sensitivity](../src/solvers/ac_sensitivity.cpp) ·
 [Noise](../src/solvers/noise_solver.cpp) · [AC analysis in the architecture](ARCHITECTURE.md#ac-analysis)
 
-### Poles and zeros of a linear RLC transfer
+### Poles and zeros
 
 For a unit input, the output is $H(s)=c^T(G+sE)^{-1}b$. Voltage inputs
 impose a unit voltage between the input terminals. Current inputs inject
@@ -1080,9 +1080,33 @@ a unit current into the positive terminal and draw it from the negative terminal
 The static sources retain their small-signal constraints. Their DC biases do
 not enter the excitation. Each capacitor contributes one voltage difference to
 $E$, and each inductor contributes a branch-current unknown through $v=sLi$.
+A nonlinear device enters with its AC stamp at the operating point, taken at
+two frequencies: what stays is its part of $G$, what grows in proportion is
+its part of $E$, and a device that does neither, such as a line with its
+delay, is an error.
 
-With up to two storage elements the determinant and the transfer numerator
-have degree at most two. The solver factors the sparse matrix once and solves
+The poles are the values of $s$ at which $G+sE$ is singular. The zeros are
+those at which
+
+$$\begin{pmatrix} G+sE & -b \\ c^T & 0 \end{pmatrix}$$
+
+is: there the output is 0 with the input at work.
+
+**More than four storage elements.** For a shift $\sigma$ at which $G+\sigma E$ is
+regular, every root is $s=\sigma-1/\lambda$ with an eigenvalue $\lambda$ of
+$(G+\sigma E)^{-1}E$. Only the rows that $E$ has matter, so one sparse
+factorization and one solve per row give a small dense matrix, and the QR
+algorithm its eigenvalues. The roots close to the shift come out exact, those
+far from it lose digits, so the solver ([pencil_roots](../src/solvers/pencil_roots.cpp))
+repeats this for shifts from 10⁻¹² to 10¹⁶ s⁻¹, four decades apart, and takes from
+each the roots nearest to it. A matrix that falls apart into blocks, as that of
+stages with ideal buffers between them, is solved block by block. Capacitors
+in a loop have one state less than their number; what is left of it is an
+eigenvalue $\lambda$ that is 0 but for rounding. It would be a very fast
+root, and the solver drops it when the rounding of $G$ and $E$ alone explains it.
+
+**Up to four storage elements.** The determinant and the transfer numerator
+are polynomials of degree at most four. The solver factors the sparse matrix once and solves
 for the input and each storage port to form these polynomials. If the matrix
 is singular at $s=0$, it tries $s=1$ and translates the polynomials back.
 For example, an equal-resistor divider with a shunt capacitor has

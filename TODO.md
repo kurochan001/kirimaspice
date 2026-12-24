@@ -71,8 +71,8 @@ Small items with a direct effect on netlists written for ngspice.
   in the library takes ratios of small-signal magnitudes, which are no
   distortion; it needs the second and third derivatives of the devices
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
-- [ ] **Poles and zeros of larger circuits** (M): more than four storage terms,
-  and transfers through more kinds of semiconductors
+- [x] **Poles and zeros of larger circuits** (M): any number of capacitances
+  and inductances, and every device but the transmission lines
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **`.NOISE`**, with the spectra and totals of ngspice; `inoise_total`
   differs where the gain changes with frequency

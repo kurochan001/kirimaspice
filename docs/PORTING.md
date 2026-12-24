@@ -163,7 +163,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
   Each of the second and third rows, except `.END`, is named in a warning.
   The two-port form `.pz 1 0 3 0 cur pol` and the named-source form
-  `.pz out 0 Vin pol` both run within the RLC limits in the reference manual.
+  `.pz out 0 Vin pol` both run, for every device but the transmission lines.
   `.DISTO` takes the local form `.DISTO <rload> <inter> [<skew>]`.
 
 - [ ] **`.TEMP`.** One value is `.OPTIONS TEMP`, as in ngspice. A list of

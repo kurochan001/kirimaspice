@@ -459,7 +459,7 @@ flowchart TD
 | ノイズ | `NoiseSolver`。`get_noise_sources` についての随伴法を、AC 解析の掃引の周波数（`solvers::ac_frequency_points`）で解く | 使える。`.NOISE`：入力換算の雑音は入力の電源からの利得で割る（電源の名前を取る `NoiseSolver::solve`）。全体は `solvers::integrated_noise` |
 | 感度 | `SensitivityAnalyzer`。デバイスが公開するパラメーター（`set_parameter`）と独立電源の値のそれぞれについて、ω = 0 の小信号の回路（`ACSolver::solve_excited`）を、そのデバイスが方程式に加える分（`DCSolver::device_residual`）の差分による微分で励振する | 使える。`.SENS`。`SensitivityAnalyzer::analyze()` が、自分で求めた動作点で計算する |
 | 伝達関数 | `TransferFunctionSolver`。ω = 0 の小信号の回路（`ACSolver::solve_excited`）に、入力に 1、次に出力に 1 A を与える | 使える |
-| 極と零点 | `PoleZeroSolver`。動作点で線形化し、容量を持つノード対とインダクタを合計 4 個まで扱う | `.PZ` |
+| 極と零点 | `PoleZeroSolver`。動作点で、素子を AC のスタンプから線形化する。容量とインダクタが 5 個以上なら、`pencil_roots` が根を固有値として求める | `.PZ` |
 | ひずみ | `DistortionSolver`。小信号の大きさの比 | 使えない。`.DISTO` は解析する |
 | S パラメータ | `SParameterSolver`。小信号の回路（`ACSolver::solve_excited`）を、ポートを一つずつ駆動して解く。ポートは抵抗を内蔵した `VoltageSource` で、`PORTNUM` か `.PORT` で作る。ファイルは `TouchstoneWriter` が書く | 使える。`.SP` |
 | パラメータスイープ（`.STEP`） | `ParameterSweepExecutor`。点ごとにネットリストを解析し直す | 使える。最初の `.STEP` の行を、`main.cpp` がネットリストを解析し直して実行する |

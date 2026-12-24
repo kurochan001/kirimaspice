@@ -219,16 +219,14 @@ document also lists differences not decided there.
 - **`.SP` writes the S-parameters to a Touchstone file only.** `.PRINT` and
   `.MEASURE` cannot read them, and the noise parameters that ngspice computes
   for a `donoise` of 1 are not computed (a warning says so).
-- **Pole-zero analysis has a device and order limit.** The solver allows up to four distinct capacitive node pairs and inductors combined, including device contributions.
-  Capacitors in parallel on the same pair count once. A level 1 or 3 MOSFET
-  with its four terminals at four nodes can alone have five pairs: three at
-  the gate and two at the bulk. The solver linearizes
-  supported devices such as level 1 and 3 MOSFETs, BSIM4, JFETs and FinFETs
-  at the operating point. A standalone diode is unsupported.
-  The CLI accepts two-port and named-source requests and identifies unsupported
-  circuits. With two 1 kΩ resistors between the input, output and a fixed
-  bias, the gain is 0.5 and the pole is −4000 s⁻¹ for 0.5 µF at the output.
-  The two-port result agrees with ngspice-47 (2026-12-17).
+- **`.PZ` takes no transmission line, and rounds many equal roots.** A line
+  (`T`, `O`) has infinitely many poles, and the analysis stops with its name.
+  A root that a circuit has n times is found to about the n-th root of the
+  rounding, 10⁻¹⁶, where the stages act on each other; equal stages with ideal
+  buffers between them keep their roots exactly. A transistor amplifier of
+  nine poles and eight zeros agrees with ngspice-47 to 3·10⁻⁶, and an RC
+  ladder of 100 sections with its analytic poles to the seven printed digits
+  (2026-12-24).
 - **`.MEASURE` is evaluated in part of its forms.** `DERIV`
   (which ngspice-45.2 and ngspice-47 reject too, and which a person
   decided on 2026-12-06 to leave so) and

@@ -131,7 +131,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   | 無視する | 上の形式以外の `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
 
   2 行目と 3 行目のものは、`.END` を除いて、警告で名指しします。極・零点解析は、二端子対の `.pz 1 0 3 0 cur pol` と入力電源名を使う `.pz out 0 Vin pol` を受け付けます。
-  対応する RLC 回路の範囲はリファレンスマニュアルにあります。`.DISTO` は `.DISTO <rload> <inter> [<skew>]` の形式です。
+  伝送線路を除くすべての素子に対応します。`.DISTO` は `.DISTO <rload> <inter> [<skew>]` の形式です。
 
 - [ ] **`.TEMP`。** 値が 1 つなら、ngspice と同じく `.OPTIONS TEMP` です。値を並べると（ngspice-47 は
   これを受け付けず、警告を出して 27 °C で実行します）、それぞれの値ですべての解析を実行し、SSF、WAV、

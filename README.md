@@ -104,8 +104,8 @@ a `.TEMP` list repeats the analyses at each temperature, and `.STEP PARAM`
 repeats them at each value of a parameter.
 
 Directives such as `.MODEL`, `.PARAM` and `.SUBCKT` define the circuit.
-The CLI runs `.TF`, `.SENS`, `.NOISE` and pole-zero analysis for supported circuits
-(`.PZ`). `.MC` repeats the analyses with random part values and gives the statistics of the results,
+The CLI runs `.TF`, `.SENS`, `.NOISE` and the pole-zero analysis `.PZ`.
+`.MC` repeats the analyses with random part values and gives the statistics of the results,
 `.WCASE` gives their limits, and `.OPTIMIZE` searches for the part values that give a wanted result.
 The CLI warns when a parsed directive such as `.DISTO` is skipped. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
 and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-library).
@@ -161,7 +161,7 @@ does not run.
 | Noise over time | No | `TRNOISE` sources | Not confirmed | Not confirmed | Yes, for linear circuits | Not confirmed | Not confirmed |
 | Transfer function (`.TF`) | Yes | Yes | Not confirmed | Yes | Not confirmed | Yes | Yes |
 | Sensitivity (`.SENS`) | DC and AC | DC and AC | Yes | Not confirmed | Not confirmed | DC and AC | DC |
-| Poles and zeros (`.PZ`) | Yes, up to 4 storage terms | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Not confirmed |
+| Poles and zeros (`.PZ`) | Yes | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Not confirmed |
 | Small-signal distortion | Library only | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Yes |
 | Harmonics of a transient | `.FOUR` | `.FOUR` | `.FOUR`, `.FFT` | `.FOUR` | FFT of a waveform | `.FOUR` | `.FOUR` |
 | S-parameters (`.SP`) | Yes, a Touchstone file | `.SP` | `.LIN` | `.NET` (network parameters) | Not confirmed | Not confirmed | Not confirmed |

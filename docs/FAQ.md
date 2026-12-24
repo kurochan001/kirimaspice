@@ -394,11 +394,12 @@ starts from the values of the netlist, 1 kΩ, and not from the optimum
 
 ### Why does `.PZ` fail with `singular small-signal matrix`?
 
-A voltage source lies across the input pair, so the analysis cannot drive
-it. Name the source instead of the pair: for an RC low-pass driven by `V1`,
-`.PZ out 0 V1 PZ` gives the pole at −1000 s⁻¹, where `.PZ in 0 out 0 VOL PZ`
-fails. Some devices, such as a diode, are not supported at all; the
-message names them ([which ones](REFERENCE_MANUAL.md#what-each-device-model-includes)).
+The small-signal circuit has no solution at any frequency. Usually something
+else already fixes the voltage of the input pair, such as an `E` source or two
+voltage sources in series: take the pair at the real input, or name the source
+that drives the circuit, as in `.PZ out 0 V1 PZ`. A single voltage source
+across the input pair is no obstacle: it becomes the input. In v0.0.1 it gave
+this message too, and there the source must be named.
 
 ### Can I use a model file from a component maker or a foundry?
 

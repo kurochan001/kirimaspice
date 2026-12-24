@@ -31,6 +31,12 @@
   may read voltages, currents, `TIME` and `TEMPER` and call `ddt()` where an
   element calls it. A circuit whose `B` sources call functions runs much
   faster: 24 s became 0.02 s in one of 4000 time steps.
+- **`.PZ` finds the poles and zeros of circuits of any size** and takes every
+  device but the transmission lines. It stopped at more than four capacitances
+  and inductances and at diodes, `B` sources, switches and power devices. A
+  voltage source at the input terminals, which gave `singular small-signal
+  matrix`, is now the input.
+  [How it works](docs/SOLVER_ALGORITHMS.md#poles-and-zeros)
 - `2^3^2` is 64, as in ngspice. It was 512.
 - An expression in braces that has no value, as the root of a negative number,
   is an error at its line. It went on as NaN.

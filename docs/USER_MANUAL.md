@@ -320,7 +320,10 @@ For a voltage transfer, `.PZ in 0 out 0 VOL PZ` prints its DC gain,
 poles and zeros. `CUR` drives a unit current into the positive input
 terminal. Use `POL` or `ZER` to request just the poles or just the zeros.
 A series 1 kΩ resistor driving a 1 µF capacitor to ground has one pole
-at −1000 s⁻¹ and DC gain 1 at the capacitor. The solver allows up to four distinct capacitive node pairs and inductors combined, including device contributions.
+at −1000 s⁻¹ and DC gain 1 at the capacitor. A voltage source between the
+input terminals may give the bias; it is then the input. Transistors, diodes
+and other nonlinear devices count with their conductances and capacitances at
+the operating point, so an amplifier shows its poles at once.
 
 An AC sensitivity sweep uses the sources’ AC excitations. For example,
 `.sens v(out) ac lin 3 100 300` prints derivatives at 100, 200 and 300 Hz.

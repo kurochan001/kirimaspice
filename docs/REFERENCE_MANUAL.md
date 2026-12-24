@@ -773,7 +773,7 @@ parameters of the card and then of the element line by name.
 
 Every device takes part in the operating point, the DC sweep, the transient
 and AC. The table shows what it contributes beyond its DC current. "—"
-means nothing. [Device models in pictures](DEVICE_MODELS.md) shows the curves. It was made on 2026-12-20 with v0.0.1, by running each
+means nothing. [Device models in pictures](DEVICE_MODELS.md) shows the curves. The `.PZ` column is that of 2026-12-24; the rest was made on 2026-12-20 with v0.0.1, by running each
 device in a small circuit and reading its class.
 
 | Device | Charge or capacitance | Noise | Follows temperature | Parameters in `.SENS` | `.PZ` |
@@ -783,8 +783,8 @@ device in a small circuit and reading its class.
 | `K` | coupled flux | — | — | — | yes |
 | `V`, `I` | — | — | — | `DC`, and in AC `ACMAG`, `ACPHASE` | yes |
 | `E`, `F`, `G`, `H` | — | — | — | — | yes |
-| `B` | — | — | — | — | no |
-| `D` | junction (`CJO`), diffusion (`TT`) | shot, flicker, thermal of `RS` | yes | `IS`, `N`, `CJ0` | no |
+| `B` | — | — | — | — | yes |
+| `D` | junction (`CJO`), diffusion (`TT`) | shot, flicker, thermal of `RS` | yes | `IS`, `N`, `CJ0` | yes |
 | `Q` | junctions, transit charge, excess phase | shot, flicker, thermal of the resistances | yes | `IS`, `BF`, `NF`, `BR`, `NR`, `VAF`, `VAR`, `IKF`, `IKR` | yes |
 | `J` | both gate junctions | channel thermal, flicker | junctions always, `VTO` and `BETA` by their coefficients | — | yes |
 | `Z` | the gate charge of `CGS`, `CGD` and `PB`, a constant `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `CGS`, `CGD`, `CDS` | yes |
@@ -792,13 +792,13 @@ device in a small circuit and reading its class.
 | `M` level 3 | gate (Meyer), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `UO`, `W`, `L`, `GAMMA`, `THETA` | yes |
 | `M` BSIM3 | terminal charges, overlaps, fringes, junctions | channel thermal, flicker | yes | `VTH0`, `U0`, `TOX`, `VSAT`, `W`, `L` | yes |
 | `M` BSIM4 | terminal charges, overlaps, fringes, junctions | channel thermal, flicker, induced gate, shot of the gate tunnelling | yes | — | yes |
-| `M` SiC MOSFET | gate overlaps `CGSO`, `CGDO` | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L`, `THETA`, `RDRIFT` | no |
-| `M` GaN HEMT | constant `CGS`, `CGD`, `CDS` | channel thermal, flicker | yes | `vth`, `beta`, `lambda` | no |
+| `M` SiC MOSFET | gate overlaps `CGSO`, `CGDO` | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L`, `THETA`, `RDRIFT` | yes |
+| `M` GaN HEMT | constant `CGS`, `CGD`, `CDS` | channel thermal, flicker | yes | `vth`, `beta`, `lambda` | yes |
 | `M` FinFET | constant `CGS`, `CGD` | channel thermal, flicker | threshold and mobility | `VTH`, `HFIN`, `U0` | yes |
-| `M` VDMOS | `CGS`, `CDS`, and a `CGD` between `CGDMAX` and `CGDMIN` | channel thermal, flicker | yes | `VTO`, `KP`, `RDS`, `VBD`, `LAMBDA` | no |
-| `M` IGBT | `CGE`, `CCE`, stored-carrier current | channel thermal, flicker | yes | `VGE_TH`, `KP`, `AREA`, `VCE_SAT`, `TAU` | no |
-| `S`, `W` switches | — (the state is their history) | thermal of the present resistance | no | `RON`, `ROFF` | no |
-| `S` (SCR), `Y` | — (the latch is their history) | thermal of `RON` when on | no | `RON`, `IGT`, `IH`, `VBF` or `VBO` | no |
+| `M` VDMOS | `CGS`, `CDS`, and a `CGD` between `CGDMAX` and `CGDMIN` | channel thermal, flicker | yes | `VTO`, `KP`, `RDS`, `VBD`, `LAMBDA` | yes |
+| `M` IGBT | `CGE`, `CCE`, stored-carrier current | channel thermal, flicker | yes | `VGE_TH`, `KP`, `AREA`, `VCE_SAT`, `TAU` | yes |
+| `S`, `W` switches | — (the state is their history) | thermal of the present resistance | no | `RON`, `ROFF` | yes |
+| `S` (SCR), `Y` | — (the latch is their history) | thermal of `RON` when on | no | `RON`, `IGT`, `IH`, `VBF` or `VBO` | yes |
 | `T`, `O` | delay of the line | — | — | — | no |
 
 A series resistance that a card sets, such as `RS` of a diode, is a
@@ -1007,7 +1007,7 @@ parser stores it, but the program does not use it (the library can).
 | `.TF` | `.TF v(<node>[,<node>])\|i(<voltage source>) <source>`, `v` and `i` in either case | used: at the operating point, the small-signal DC gain from the source (an independent voltage or current source) to the output, the input resistance seen by the source and the output resistance at the output, as ngspice-45.2 gives them; printed under `=== Transfer Function ===` after the operating point; for a current output, the gain is the source's branch current (into its + terminal) and the output resistance 1e20, as ngspice-45.2 prints it; a gain or a resistance that is not finite (`inf` or `nan`, for a gain beyond the range of a number) fails the analysis with exit code 1, where ngspice-45.2 prints `inf` or `nan` |
 | `.SENS`, `.SENSITIVITY` | `.SENS <output> [<output> ...] [DC]`, each `v(<node>[,<node>])` or `i(<voltage source>)` | used: at the operating point, the derivative of each output by each parameter a device exposes and by the value of each independent source (`DC`), from the circuit linearized there; printed under `=== Sensitivity of <output> ===` as the output's value and one row per parameter (element, parameter, value, sensitivity, and the normalized sensitivity (d output / output) / (d P / P)), the largest normalized sensitivity first. A parameter whose value is 0, or of which the device takes no stepped value (a count such as `NFIN`), has no row and is named in a line `Not computed (...)`. ngspice-45.2 takes one output, gives the same derivatives (`r1`, `v1`, `d1:is`) and prints nothing in batch mode (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
 | `.SENS` with AC | `.SENS <outputs> AC <LIN/DEC/OCT> <points> <start> <stop>` | Each request sets its own sweep. The table gives frequency, element, parameter, parameter value and the real and imaginary parts of the derivative per unit of parameter. |
-| `.PZ` | `.PZ in+ in- out+ out- VOL/CUR POL/ZER/PZ` or `.PZ out+ out- source POL/ZER/PZ` | Prints DC transfer gain and the requested finite roots in s⁻¹. The solver allows up to four distinct capacitive node pairs and inductors combined, including device contributions. |
+| `.PZ` | `.PZ in+ in- out+ out- VOL/CUR POL/ZER/PZ` or `.PZ out+ out- source POL/ZER/PZ` | Prints the DC transfer gain and the requested finite roots in s⁻¹, each as often as its multiplicity, for circuits of any size. Nonlinear devices count with their small signal at the operating point, a resistor with its `AC=` value; a transmission line is an error. `VOL` drives the input pair with a voltage, `CUR` with a current. A voltage source between the input terminals may give the bias and is then the input of `VOL`. |
 | `.SP` | `.SP DEC\|OCT\|LIN <n> <fstart> <fstop> [<donoise>]` | used: the S-parameters between the ports, over the frequencies of `.AC` with the same numbers, as in ngspice-47; written to a [Touchstone file](#touchstone-sp). The last `.SP` line counts. The noise parameters that a `<donoise>` of 1 asks for are not computed, with a warning. See [Ports](#ports) |
 | `.PORT` | `.PORT <number> <n+> <n-> [Z=<Z0>]` | used: a port, short for the source `Vport<number> <n+> <n-> 0 PORTNUM <number> Z0 <Z0>`; `Z` is 50 Ω by default. Not inside a `.SUBCKT` |
 | `.MC`, `.MONTECARLO` | `.MC <runs> DC\|AC\|TRAN [DC\|AC\|TRAN ...] [SEED=<n>]` | used: after the analyses with nominal values, the netlist is read and run `<runs>` times with new numbers of its [random functions](#random-functions). The words name the analyses to repeat: `DC` the operating point and the sweep. The statistics of each `.MEASURE` and of the operating point (the signals of `.SAVE`, if there is one) are printed under `=== Monte Carlo Analysis ===`: mean, standard deviation (over n − 1), minimum, 5 % point, median, 95 % point and maximum; the values are in a [CSV file](#monte-carlo-csv-mc). `SEED` gives the same runs again; without it, or with 0, the seed is random and printed. A run that fails is named in a warning and left out; if all fail, the exit code is 1. Runs again for each value of `.STEP` and `.TEMP`, with the same numbers if `SEED` is given. With a `.CONTROL` block it is not run, with a warning |
@@ -1097,7 +1097,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `TEMP` | 27 | temperature in °C at which every analysis evaluates the devices, also without `.TEMP` |
 | `TNOM` | 27 | model reference temperature in °C, set at the top level. A model card can override it. |
 | `GMIN` | 1e-12 | parallel conductance (S) of each semiconductor junction: the diode, the gate junctions of the JFET and the Statz MESFET, the junctions of the bipolar transistor, and the bulk junctions of levels 1 and 3 and BSIM4; the MESFET and BSIM4 have one per parallel copy. Also the lower bound of the dynamic Gmin convergence aid. Other devices keep a fixed 1e-12 S between terminals where they have one |
-| `CSHUNT` | 0 | capacitance (F) from every node of the netlist to ground, those inside subcircuits included, as in ngspice; 0 adds none. The internal nodes of a device get none. It acts in every analysis as capacitors named `cshunt#<node>` do, and counts towards the limit of `.PZ`. For transients that stop at a node without capacitance ([FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit)) |
+| `CSHUNT` | 0 | capacitance (F) from every node of the netlist to ground, those inside subcircuits included, as in ngspice; 0 adds none. The internal nodes of a device get none. It acts in every analysis as capacitors named `cshunt#<node>` do. For transients that stop at a node without capacitance ([FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit)) |
 | `ABSTOL` | 1e-12 | absolute current tolerance (DC and transient) |
 | `RELTOL` | 1e-3 | relative tolerance (DC and transient) |
 | `VNTOL` | 1e-6 | voltage tolerance (DC and transient) |
