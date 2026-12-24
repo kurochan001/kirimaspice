@@ -15,8 +15,9 @@ kirimaspice is an open-source SPICE circuit simulator in early development,
 and a sister project of [kirimasim](https://github.com/kurochan001/kirimasim),
 the SystemVerilog simulator. It reads a SPICE netlist, runs operating-point,
 DC-sweep, transient, AC, noise, transfer-function and sensitivity analyses,
-and writes the results as SPICE3 raw files, CSV, SSF or WAV. [v0.0.1](CHANGELOG.md)
-is the first regular release. Build it from source on Linux or macOS.
+and writes the results as SPICE3 raw files, CSV, SSF or WAV. [v0.0.2](CHANGELOG.md)
+is the latest release and corrects faults of v0.0.1 that gave wrong results
+without an error. Build it from source on Linux or macOS.
 Check the [known limitations](KNOWN_ISSUES.md) before using a result for a design decision.
 
 AI tools generated most of the code. People are
@@ -47,13 +48,13 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-23 commit `c8575ad` passed all of its 1,935 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51265111768) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/51192897513) installs ngspice and runs that test too.
+On 2026-12-24 commit `1717542` passed all of its 2,070 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51582051040) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/51457749047) installs ngspice and runs that test too.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04, GCC or Clang, per job ([`c8575ad`](https://github.com/kurochan001/kirimaspice/actions/runs/51265111768)) | 1,935 | 1,934 | 0 | 1 | 0 |
-| macOS arm64, GCC 16.2.0, ngspice 47 (`c8575ad`, local) | 1,935 | 1,935 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC, ngspice installed ([`a4196cf`, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51192897513)) | 1,899 | 1,899 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job ([`1717542`](https://github.com/kurochan001/kirimaspice/actions/runs/51582051040)) | 2,070 | 2,069 | 0 | 1 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`1717542`, local) | 2,070 | 2,070 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC, ngspice installed ([`647838f`, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51457749047)) | 1,949 | 1,949 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.1](https://github.com/kurochan001/kirimaspice/actions/runs/50571909847)) | 1,826 | 1,825 | 0 | 1 | 0 |
 | Debian 13, GCC 14.2, ngspice 44.2 (`13e1dbe`, local) | 1,809 | 1,809 | 0 | 0 | 0 |
 
@@ -138,14 +139,14 @@ does not run.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Developer | The kirimaspice Authors | ngspice contributors | Sandia National Laboratories | Analog Devices (first Linear Technology) | Qorvo | UC Berkeley | UC Berkeley |
 | Since | 2026 | 1999 | 1999; open source since 6.0 (2013) | 1999 | 2023 | 1989 | 1975 |
-| Latest release | [v0.0.1](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.1) | 47 (August 2026) | 7.10 (2025) | 26.1.1 (Windows x64), 26.0.2 (macOS) | Not confirmed | 3f5 (1993) | 2G6 (1983) |
+| Latest release | [v0.0.2](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.2) | 47 (August 2026) | 7.10 (2025) | 26.1.1 (Windows x64), 26.0.2 (macOS) | Not confirmed | 3f5 (1993) | 2G6 (1983) |
 | Development | Active, early stage | Active | Active | Active | Active | No release after 3f5 | Ended; 2G6 was the last FORTRAN version |
 | Language | C++23 | C | C++ | Not confirmed | Not confirmed | C | FORTRAN |
 | License | Apache-2.0 WITH LLVM-exception | Modified BSD; some files differ | GPL-3.0-or-later | Freeware, closed source | Freeware, closed source; free for commercial use | BSD (today) | Public domain |
 | Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX workstations | Not confirmed |
 | Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
 | Mixed-signal | With kirimasim, through the C API and a VPI plugin | XSPICE digital models; Verilog or VHDL through `d_cosim` | Coupling through Python or VPI | Ideal logic gates (`A` devices) | Verilog and C++ blocks | Not confirmed | Not confirmed |
-| Tests | 1,899 CTest tests passed with ngspice on Ubuntu at `a4196cf` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
+| Tests | 1,949 CTest tests passed with ngspice on Ubuntu at `647838f` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
 | Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
 | Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
 

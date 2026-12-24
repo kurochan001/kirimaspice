@@ -2,29 +2,59 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
-## Unreleased
+## v0.0.2 — 2026-12-25
+
+This release corrects faults of v0.0.1 that gave wrong results without an
+error. It also adds analyses, device equations and netlist syntax. Follow the
+[build instructions](README.md#building) for Linux or macOS. APIs, netlist
+syntax and output formats may still change during 0.x development.
+
+**Results of existing netlists can change.** These changes are the largest:
+
+| If a netlist has | Then |
+| --- | --- |
+| a BSIM3 card (`LEVEL` 8 or 49) | every result changes: the model is BSIM3v3.3 now, and was a simplified one |
+| a FinFET (`LEVEL=12`) | its current changes, to 2.1 times the old one at 0.8 V with the default parameters |
+| a level 3 MOSFET, or a level 1 card with `TOX` | it switches more slowly: its gate capacitance is computed, and at level 3 its junctions too |
+| a BSIM4 card with `AGIDL`, `NGATE`, `IGCMOD` or `IGBMOD`, or with `TEMPMOD` 1 or 2 away from `TNOM` | its currents change: these parameters are computed, or follow the BSIM4 code now |
+| a Statz MESFET | its gates conduct, and their capacitances follow the bias |
+| a `.PORT` line | the port loads the circuit in every analysis |
+| several `.DC`, `.TRAN` or `.AC` lines, or a `.control` block | every line runs, and the results stand in the order of the commands |
+| adaptive time steps | the number of points changes, and `MAXORD` is 2 by default |
+
+### Faults of v0.0.1 that gave wrong results
 
 - The AC analysis of a circuit with a `B` source, or with an `E`, `F`, `G` or
   `H` in the `POLY` form, could give wrong values at single frequencies,
   without a message. The frequencies are solved in parallel and used the
-  variables of one expression at the same time; in one circuit, 1 run in 40 of
-  13 points had such a point, off by 6 %. v0.0.1 has this fault too: repeat
-  such an analysis, or run it with `OMP_NUM_THREADS=1` there.
+  variables of one expression at the same time. In one circuit, 1 run in 40 of
+  13 points had such a point, off by 6 %; in a chain of 24 `B` sources, 142 runs
+  in 200 of 121 points had one. v0.0.1 has this fault too: run such an analysis
+  with `OMP_NUM_THREADS=1` there.
 - A `B` expression that begins with a value in braces and goes on after it, as
   `V={k}*V(a)+1`, was cut at the brace: the source gave `{k}`, without a
   message. v0.0.1 has this fault too; write the whole expression in braces there.
+- **A `.FUNC` with the name of a built-in function takes its place.** One named
+  `sgn`, `clamp`, `max`, `sum` or so was named in a warning, and the built-in
+  function gave the value. v0.0.1 has this fault too: give the function
+  another name there.
+- **Every `.DC`, `.TRAN`, `.AC`, `.WCASE` and `.OPTIMIZE` line is run.** Of
+  several, only the last was, without a message, and a `.TRAN` without a TSTART
+  took that of the line before it. v0.0.1 has this fault too, of `.DC`, `.TRAN`
+  and `.AC`: write one line of each there. `.MC` and `.SP` still run the last line, now with a warning.
+  [How the program chooses analyses](docs/REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
+- **`M=<n>` on an `X` line gives n copies of the subcircuit in parallel.** It
+  was taken as an unknown parameter without a word, and the circuit had one
+  copy. Where the subcircuit declares `M` itself, it stays its parameter.
+  v0.0.1 has this fault too: write one `X` line for each copy there.
+
+### Netlists and expressions
+
 - **Resistors, capacitors, inductors and the sources `E` and `G` take an
   expression of voltages and currents,** as in ngspice: `R1 a b R='1k*(1+V(c))'`,
   `C=`, the charge `Q=`, `L=`, `VALUE={...}`, `VOL=`, `CUR=` and `TABLE`. They
   were errors.
   [Elements given by an expression](docs/REFERENCE_MANUAL.md#elements-given-by-an-expression)
-- **The commands of a `.control` block run in their order,** and their results
-  stand in it; they were grouped by analysis. `run` runs the analysis lines
-  of the netlist where it stands, with the `alter` settings there. It was
-  only logged, and the lines ran once with the last settings. Without `run`
-  the lines follow the block; they came first. The order of the plots in the raw
-  files changes with it.
-  [How the program chooses analyses](docs/REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
 - **`E` and `G` take a transfer function,** `E1 out 0 LAPLACE {V(in)}
   {1/(1+s*1u)}`, and every `B` expression may call `laplace(<x>, <H>)`. The
   operating point, AC, transient, noise and `.PZ` include it. It was an error.
@@ -34,300 +64,48 @@
   `pwl` and `ternary_fcn`, and `table`. A `B` source also reads `TEMPER`, the
   constant `e` and the time derivative `ddt()`, and takes `M`, `TC1`, `TC2`,
   `TEMP` and `DTEMP`. [Operators and functions](docs/REFERENCE_MANUAL.md#expressions)
-- **A `.FUNC` with the name of a built-in function takes its place.** One named
-  `sgn`, `clamp`, `max`, `sum` or so was named in a warning, and the built-in
-  function gave the value. v0.0.1 has this fault too: give the function
-  another name there.
 - A `.FUNC` takes up to 20 arguments, or none; it took one to three. Its body
   may read voltages, currents, `TIME` and `TEMPER` and call `ddt()` where an
   element calls it. A circuit whose `B` sources call functions runs much
   faster: 24 s became 0.02 s in one of 4000 time steps.
-- **Every `.DC`, `.TRAN`, `.AC`, `.WCASE` and `.OPTIMIZE` line is run.** Of
-  several, only the last was, without a message, and a `.TRAN` without a TSTART
-  took that of the line before it. v0.0.1 has this fault too, of `.DC`, `.TRAN`
-  and `.AC`: write one line of each there. `.MC` and `.SP` still run the last line, now with a warning.
-  [How the program chooses analyses](docs/REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
 - **`TEMPER`, the temperature of the circuit, may stand in every value:** in
   `.PARAM`, on the lines of the elements, in `.MODEL` cards, on `X` lines and in
   `.IF`. It was an error there. A `.TEMP` list and `.DC TEMP` take the values of
   each temperature.
   [The temperature in a value](docs/REFERENCE_MANUAL.md#the-temperature-in-a-value)
-- **`.PZ` finds the poles and zeros of circuits of any size** and takes every
-  device but the transmission lines. It stopped at more than four capacitances
-  and inductances and at diodes, `B` sources, switches and power devices. A
-  voltage source at the input terminals, which gave `singular small-signal
-  matrix`, is now the input.
-  [How it works](docs/SOLVER_ALGORITHMS.md#poles-and-zeros)
-- A `.MEASURE ... PARAM=` may name measures of other analyses, such as a time
-  of the transient beside a gain of AC, also in `.MC`, `.WCASE` and
-  `.OPTIMIZE`. It failed. A measure with `GOAL`, `MINVAL` or `WEIGHT` is
-  evaluated without them, with a warning; the line was left out.
-- `2^3^2` is 64, as in ngspice. It was 512.
-- An expression in braces that has no value, as the root of a negative number,
-  is an error at its line. It went on as NaN.
-- **`M=<n>` on an `X` line gives n copies of the subcircuit in parallel.** It
-  was taken as an unknown parameter without a word, and the circuit had one
-  copy. Where the subcircuit declares `M` itself, it stays its parameter.
 - The lines of `R`, `C`, `L`, `D`, `Q`, `J`, `I`, `F` and `G` take `M`, those of
   `D`, `Q`, `J` and `Z` an area, as `AREA=<v>` or as the number after the model,
   and those of `R`, `C`, `L`, `D`, `Q`, `J`, `M` and `Z` a temperature of their
   own, `TEMP=<°C>` or `DTEMP=<°C>`. They were named in a warning and not used.
   [Parameters of the element lines](docs/REFERENCE_MANUAL.md#parameters-that-many-elements-take)
-- `.DC` sweeps the temperature, `.DC TEMP -40 125 5`, and the value of a
-  resistor, `.DC R1 1k 10k 1k`, alone or as one of two sweeps. Both were an
-  error. [Example](examples/README.md#a-voltage-that-does-not-depend-on-the-temperature)
 - Resistors, capacitors and inductors take a `.MODEL` card, of type `R` (or
   `RES`), `C` or `L`, with the value from a length and a width, temperature
   coefficients and the flicker noise of a resistor. Such a card was an error.
   The lines of `R`, `C` and `L` take `SCALE`, `TC1`, `TC2`, `TC=` and the value by
   name, such as `R=`, and a resistor also `TCE`, `AC` and `NOISY`.
   [Resistors, capacitors and inductors](docs/REFERENCE_MANUAL.md#resistors-capacitors-and-inductors)
+- **The commands of a `.control` block run in their order,** and their results
+  stand in it; they were grouped by analysis. `run` runs the analysis lines
+  of the netlist where it stands, with the `alter` settings there. It was
+  only logged, and the lines ran once with the last settings. Without `run`
+  the lines follow the block; they came first. The order of the plots in the raw
+  files changes with it.
+  [How the program chooses analyses](docs/REFERENCE_MANUAL.md#how-the-program-chooses-analyses)
+- `2^3^2` is 64, as in ngspice. It was 512.
+- An expression in braces that has no value, as the root of a negative number,
+  is an error at its line. It went on as NaN.
 - `M` other than 1 on a SiC MOSFET, GaN HEMT, FinFET, VDMOS or IGBT is an
   error. It was named in a warning, and the circuit had one transistor.
 - Read `$ load` and `//load` as end comments. The width in `W=10u $ W=20u`
   is 10 µm. [Comment syntax](docs/FAQ.md#how-do-i-write-a-comment-at-the-end-of-a-line)
-- If any `.FOUR` signal fails, the exit code changes **from 0 to 1**.
-  The program finishes the other signals and writes the transient table,
-  measurements and requested waveform files before stopping. A failed
-  `.MEASURE` alone still leaves the exit code at 0.
-- Statz MESFETs now conduct through both gate junctions. The model card
-  accepts `IS` (default 1e-14 A). Set `IS=0` to disable Schottky current
-  while keeping the `GMIN` shunts.
-- `CGS` and `CGD` of a Statz MESFET were constant capacitances. They now
-  give Statz's gate charge, with the new parameter `PB` (default 1 V), as in
-  ngspice-47. The capacitances follow the bias, so AC, pole–zero and
-  transient results of circuits with them change.
-- `.OPTIONS GMIN` now also sets the shunts across the junctions of diodes,
-  JFETs, bipolar transistors and BSIM4, which were fixed at 1e-12 S. A
-  netlist that does not set `GMIN` gives the same results as before, but
-  for bipolar transistors.
-- The `GMIN` of a bipolar transistor lies in parallel with its junctions,
-  as in ngspice-47. At the default `GMIN` its currents move by about
-  1 pA per volt, which shows only at base currents of nanoamperes or less.
-  The substrate of a transistor with three terminals is ground, and its
-  junction carries `GMIN` too: at the collector of an NPN, at the base of a
-  PNP, unless `SUBS` says otherwise.
-- BSIM4 uses the permittivities and the electron charge of the BSIM4 code
-  everywhere. Its threshold voltage, which was up to 3 µV from ngspice-47's,
-  now follows it to a nanovolt.
-- `EPSROX` of a BSIM4 card now acts on velocity saturation too. With
-  `EPSROX=20` the drain current was up to 9 % too low.
-- `DVT0W`, `DVT1W` and `DVT2W` of a BSIM4 card, the short-channel shift of
-  narrow devices, are read. They were named in a warning and not used.
-- `K3B` of a BSIM4 card now acts on the bulk charge factor too, and not only
-  on the threshold voltage. With `K3B=10` the drain current was off by up to
-  0.2 %, and in some narrow devices with `W0=0` by 3 %.
-- BSIM4 computes the gate-induced leakage from the drain (GIDL) and from the
-  source (GISL) to the bulk, with both equations of the BSIM4 code
-  (`GIDLMOD` 0 and 1). `AGIDL` and the parameters that go with it were named
-  in a warning and not used, so cards that give `AGIDL` now have a larger
-  current when the transistor is off. As in ngspice, GISL takes the
-  parameters of GIDL that the card does not give for it.
-- BSIM4 computes the depletion of the poly-silicon gate from `NGATE`, for the
-  current, the capacitances and the gate-induced leakage. `NGATE` was named
-  in a warning and not used (`RDSMOD=1` took only a flat-band voltage from
-  it), so cards that give it now have a smaller current when the transistor
-  is on: by 13 % with `NGATE=1e20` and `TOXE=2n` at 1.2 V. Cards without
-  `NGATE` give the same results as before.
-  [BSIM4 poly-gate depletion](docs/REFERENCE_MANUAL.md#bsim4-poly-gate-depletion-level14-or-54)
-- `NDEP` above 1e20 and `NSD` above 1e23 on a BSIM4 card are read as
-  m<sup>−3</sup>, as in the BSIM4 code. They were taken as cm<sup>−3</sup>,
-  so a card with `NDEP=1.7e23` had no drain current.
-- The output resistance of BSIM4 takes `NDEP` below 1e15 cm<sup>−3</sup> as
-  it is, and not as 1e15. With `NDEP=1e14` the drain current was 18 % too low.
-- With `RDSMOD=1` and `NGATE`, the flat-band voltage in the source and drain
-  resistances of BSIM4 follows the BSIM4 code and ngspice-47, where the BSIM4
-  manual differs: it is that of `TNOM` at every temperature, and `VFBSDOFF`
-  and `TVFBSDOFF` do not enter. These two act only on the gate tunnelling
-  current. In the cards tried, the current away from `TNOM` changes by up to
-  0.03 %, by 0.2 % with a low `NGATE` of 1e18, and with `VFBSDOFF=0.1` by
-  about 0.3 %.
-- BSIM4 computes the tunnelling current through the gate oxide, to the
-  channel, source and drain (`IGCMOD` 1 and 2) and to the bulk (`IGBMOD=1`),
-  in every analysis and with its shot noise. The two selectors were read
-  without a word and the gate current was 0, so cards that set them now have
-  a gate current: 3 µA for `TOXE=1.5n` and 11 nA for 2 nm at 1.2 V, for a
-  transistor of 10 µm by 1 µm. Other cards give the same results as before.
-  [BSIM4 gate tunnelling current](docs/REFERENCE_MANUAL.md#bsim4-gate-tunnelling-current-level14-or-54)
-- With `TEMPMOD` 1 and 2, `UB1` of BSIM4 scales `UB` as
-  UB·(1 + UB1·(T − `TNOM`)), as in the BSIM4 code and ngspice-47. It was
-  added as UB1·(T/`TNOM` − 1), as the BSIM4 manual has it. Away from `TNOM`
-  the drain current of cards without `UB1` was off by up to 15 % in the cards
-  tried, and a `UB1` meant for the rule of the code, such as 1e-3, gave
-  almost no current or ten times too much.
-- `NOIC` of BSIM4 is 8.75e9 by default, as in the BSIM4 code and ngspice-47,
-  and not the 8.75 of the manual. In cards that leave it out, the flicker
-  noise was too low: the noise voltage at the drain at 1 kHz by up to 74 % in
-  the cards tried.
-- The unified flicker noise of BSIM4 takes the bulk charge factor without the
-  body-bias factor of `KETA`, as the BSIM4 code and ngspice-47 do. With a bulk
-  bias the noise voltage was too high: by 1 % at −0.8 V with the default
-  `KETA`, and by 3 % at −1 V with `KETA=-0.2`.
-- With `TNOIMOD=2`, the correlation between the drain noise and the induced
-  gate noise of BSIM4 follows the BSIM4 code and ngspice-47. One term had the
-  wrong sign, so the correlation was up to twice too strong. The total noise
-  at the drain at 1 GHz was off by up to 10 % in the cards tried, with the
-  gate behind an impedance.
-- The BSIM4 parameter extraction of the library (`BSIM4ParameterExtractor`)
-  fits the drain current of the simulator. It had a simplified current that
-  was off by orders of magnitude, so it returned its start values and
-  reported success. From drain currents of ngspice-47 it now finds `VTH0`,
-  `U0`, `K1`, `VSAT` and `PCLM` of the card, for N and P. It reports a failure
-  for other parameters, without measurements and when the search does not
-  converge, and names a parameter that ends at a limit of the search.
-- Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
-  that `IC=` of a capacitor sets, the voltages of the sources, and the
-  branch currents. It had only the voltages of `.IC` and zeros elsewhere,
-  which also gave wrong maxima, integrals and crossings in `.MEASURE`.
-- Under `UIC`, initial conditions that contradict a source, such as an
-  uncharged capacitor across a supply, no longer leave a supply current that
-  alternates in sign until the end with the default `METHOD=trap`. The
-  charge jumps at time 0, and the transient starts after the jump.
-  [Start with UIC](docs/TRANSIENT_ANALYSIS.md#with-uic)
-- The bulk charge factor of BSIM4 has the limits of the BSIM4 code: a smooth
-  one below 0.1 and none above. Only unusual cards are affected, such as
-  those with `A0=-10` (3 % in the drain current) or a very large `B0`.
-- Level 3 MOSFETs have bulk junctions and gate capacitances, as in SPICE.
-  Results of existing netlists change. The junctions conduct with `IS`
-  (default 1e-14 A) or `JS` with `AD` and `AS`, carry `.OPTIONS GMIN`, and
-  hold the charge of `CBD`, `CBS`, `CJ` and `CJSW`. The gate has the
-  capacitance of `TOX` in AC, transient and pole-zero analysis, also when
-  the card does not give `TOX` (default 100 nm), so switching is slower than
-  before.
-- `TOX` on a level-1 card gives the gate its capacitance, as in SPICE, in AC,
-  transient and pole-zero analysis. Netlists with such a card switch more
-  slowly than before, and the warning that the capacitance is not used is
-  gone. A level-1 card without `TOX` gives the same results as before.
-- Level 3 MOSFETs take `M` on the element line (parallel devices) and `KF`
-  and `AF` on the card (flicker noise, the formula of level 1). They were
-  named in a warning and not used, so netlists that give them change their
-  results.
-- BSIM4 circuits run faster: the transient analysis of a ring oscillator
-  with 31 inverters takes about half the time. The conductances now come
-  from the current's own equations and no longer from differences of seven
-  currents. The currents are the same. The capacitances of `CAPMOD` 1 and 2
-  (the default) come from the equations of the charges in the same way, which
-  takes about another fifth off such a transient.
-- The BSIM4 drain current keeps the terms of the output resistance that are
-  small. They were dropped where their Early voltage exceeded 1e5 V, which
-  moved the current by up to 1e-5 of its value and made it jump there. At
-  the bias points compared, the current now agrees with ngspice-47 to about
-  ten digits.
-- Operating points of BSIM4 circuits are found more reliably. Between
-  iterations BSIM4 now limits its gate and drain voltages, as SPICE does. A
-  chain of 30 inverters, which could end without an operating point, is now
-  solved in 6 to 10 iterations. `.OPTIONS VOLTAGE_LIMITING=0` turns this off
-  too.
-- Level 3 MOSFETs limit their gate, drain and bulk voltages between
-  iterations in the same way, so that long chains of them have an operating
-  point too. They also limit a step out of saturation, so that a drain can
-  settle just above V<sub>DSAT</sub>; some DC sweeps of inverters at 5 V and
-  above failed there. Their conductances come from the equations of the
-  current itself, not from differences.
 - `.OPTIONS CSHUNT` adds a capacitance from every node to ground, as in
   ngspice. It is for transients that stop at a node without any capacitance,
   such as the output of a CMOS inverter without a load. When a transient
   stops at the iteration limit, the message now names the node that did not
   settle and those without capacitance.
-- New guide [Device models in pictures](docs/DEVICE_MODELS.md): which model to
-  choose, which parameter shapes which part of a curve, and the difference
-  from ngspice-47 for each card shown.
-- Seven new [examples](examples/README.md), each with an analytic solution, a
-  figure and a test: an RLC step, a parameter step, the harmonics of a square
-  wave, the noise of a filter, reflections on a line, an amplifier and a CMOS
-  inverter.
-- `S` and `W` are SPICE's switches, with the cards `SW` and `CSW`: thresholds
-  with hysteresis, `RON`, `ROFF`, `ON` and `OFF`. The steps of a transient end
-  where a switch turns ([switches](docs/REFERENCE_MANUAL.md#switches)). An `S`
-  with three nodes and `NAME=value` parameters stays an SCR.
-- An operating point starts with the latches of SCRs and TRIACs off, also after
-  a DC sweep that ended with them on.
-- A misspelt parameter on an `X` line and unused words on a `T` line are named
-  in a warning. A word or a card in a subcircuit's body is named once, and not
-  for every instance.
-- Messages give the line number of the file. The number was too low behind a
-  continuation line, an `.IF` or a `.CONTROL` block, in a subcircuit body it
-  was that of the `.SUBCKT` line, and in a `.CONTROL` block it was 0.
-- A switch whose control stops at its threshold, as with the default `VT` of 0
-  and a pulse from 0 V, no longer slows the transient: 20 µs of a boost
-  converter took 14 s and take 0.04 s.
-- A slip in a number no longer fills the memory: a `.DC` or `.STEP` of more
-  than 4 294 967 295 values is an error, and a transient lists no more periods
-  of a `PULSE` than `ITL5` allows it steps.
-- The program starts faster on macOS: a small circuit takes 0.02 s instead of
-  0.13 s. The dynamic linker matched 50 000 symbols of the program against its
-  libraries at each start.
-- Adaptive steps estimate the error of the integration formula in use, for the
-  node voltages as for the charges. `ERROR_EST=pc` does so and is the default.
-  The old default, `physical`, took the error of backward Euler whatever the
-  method, from a second solution of every step. A step may be twice as long as
-  the one before, as in SPICE, instead of 1.1 or 1.2 times. An inverter of
-  bipolar transistors takes 156 points instead of 410, a buck converter 19 600
-  instead of 63 900, and each point half the work. The errors stay within the
-  tolerances but use more of them: by 1 to 2 times in the transistor circuits
-  tried, and more in an oscillation without losses, where a lower
-  `LTE_RELTOL` gives the old accuracy with a third of the old points.
-  `ERROR_EST=physical` is still there.
-  [Comparison](docs/SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)
-- Adaptive steps pass a jump of a node voltage, such as that of a behavioural
-  source with a condition, at the minimum step. The same holds for the first
-  step under `UIC`, where a supply jumps from 0 to its value: a ring
-  oscillator with node capacitances of a few fF behind a few ohm stopped
-  there with `Timestep 1 failed`.
-- `ITL5=0` sets no limit to the number of time points. It stopped every
-  transient at once.
-- Adaptive steps with `METHOD=BE` and `ERROR_EST=pc` keep the tolerance. The
-  estimate did not contain the error of backward Euler, so steps passed with
-  up to 226 times the error scale of `LTE_RELTOL` and `LTE_ABSTOL` in the
-  circuits tried, where `TRTOL=7` allows 7. Such runs take more points and are closer to the exact
-  waveform; with `combined`, and where the automatic order uses backward
-  Euler, the points change too.
-- Adaptive steps without a `METHOD` go from backward Euler to BDF2 and stay
-  there, and `MAXORD` is 2 by default, as in ngspice (it was 3). The order
-  used to fall back to backward Euler and rarely rose again: a ring
-  oscillator of five level 1 inverters was up to 1.6 V off its waveform. BDF3 fed weakly damped
-  resonances and needs `MAXORD=3` now.
-- `CHGTOL` means the same for every device on adaptive steps, as in SPICE: the
-  charge below which `LTE_RELTOL` no longer shrinks the tolerance of a charge.
-  Bipolar transistors measured their charges against `CHGTOL` alone, and the
-  other devices hardly used it. An inverter with a bipolar transistor took 1293
-  points instead of 410 for the same error, and stopped with
-  `CHGTOL=1e-16`. The fluxes of inductors are controlled too. A rectifier takes
-  459 points instead of 334, and its error falls from 17 to 0.7 mV. A weakly
-  damped resonance whose current matters takes more points: 3699 instead of
-  426 for 500 periods.
-- The transient integrates the charge of a diode, as it did for the other
-  junctions, and not its capacitance times the change of the voltage. The error
-  shrank only in proportion to the time step, whatever the method. In a
-  reverse recovery with `TT=5n` and steps of 0.4 ns the trapezoidal rule was
-  61 mV (rms) from a fine run of ngspice-47 and is 0.7 mV now; with the
-  depletion charge alone, 4.2 and 0.2 mV.
-- The gate-drain charge of a VDMOS follows its changing `CGD` over each step.
-  The capacitance of the end of the step stood for all of it, so the error
-  shrank only in proportion to the step too: for a 20 V switch with a 10 MHz
-  sine at its gate, in steps of 0.4 ns, it falls from 183 to 4.4 mV (rms).
-- A transient of a circuit without capacitances and inductances starts from the
-  same operating point as `.OP`. It was solved as a time step, with at most
-  `ITL4` iterations and without `.IC`. A saturated bipolar transistor stopped
-  with "Failed to solve initial DC operating point", and a latch started halfway
-  between its two states.
-- A transient no longer stops with "Sparsity pattern changed significantly"
-  when a behavioural source switches from a constant to an expression within
-  the iteration of a time step, as `B1 0 out I={V(a)>0.5 ? 1m*V(a)*V(b) : 0}`
-  may do.
-- BSIM4 computes the mobility models `MOBMOD` 3, 4 and 6, which fell back to
-  0 with a warning. Mode 3, for gates of high permittivity, reads `UCS` and
-  `UCSTE`. Another selector is taken as 0, as in ngspice-47.
-- The FinFET (`LEVEL=12`) computes its current with one equation in every
-  region. The current jumped at the threshold. `TFIN` and `VSAT`, which were
-  read and not used, act on it: the gate's width is
-  `NFIN`·(2·`HFIN` + `TFIN`), not `NFIN`·`HFIN`, and `VSAT` limits the
-  carriers' velocity. With the default parameters the current at 0.8 V is
-  2.1 times the old one, and `NFIN` or `U0` of a fitted card needs a new value.
-  [The equation](docs/REFERENCE_MANUAL.md#finfet-level12)
-- `.AC` of a linear circuit runs also when the operating point has no
-  solution, as in ngspice-47: a filter with a node between two capacitors
-  stopped with `singular matrix` and exit code 1.
+
+### Analyses and measurements
+
 - `.MC <runs> DC|AC|TRAN [SEED=<n>]` runs the Monte Carlo analysis, which was
   read and skipped: the statistics of the operating point and of each
   `.MEASURE`, and the values of all runs in `<base>_mc.csv`. The parts vary by
@@ -353,6 +131,36 @@
   the order of their lines instead of their numbers, and an open circuit at
   each port for the bias. Ports with different resistances give a Touchstone
   2.0 file with `[Reference]`; before, the file named that of the first port.
+- **`.PZ` finds the poles and zeros of circuits of any size** and takes every
+  device but the transmission lines. It stopped at more than four capacitances
+  and inductances and at diodes, `B` sources, switches and power devices. A
+  voltage source at the input terminals, which gave `singular small-signal
+  matrix`, is now the input.
+  [How it works](docs/SOLVER_ALGORITHMS.md#poles-and-zeros)
+- `.DC` sweeps the temperature, `.DC TEMP -40 125 5`, and the value of a
+  resistor, `.DC R1 1k 10k 1k`, alone or as one of two sweeps. Both were an
+  error. [Example](examples/README.md#a-voltage-that-does-not-depend-on-the-temperature)
+- A `.MEASURE ... PARAM=` may name measures of other analyses, such as a time
+  of the transient beside a gain of AC, also in `.MC`, `.WCASE` and
+  `.OPTIMIZE`. It failed. A measure with `GOAL`, `MINVAL` or `WEIGHT` is
+  evaluated without them, with a warning; the line was left out.
+- `.AC` of a linear circuit runs also when the operating point has no
+  solution, as in ngspice-47: a filter with a node between two capacitors
+  stopped with `singular matrix` and exit code 1.
+- If any `.FOUR` signal fails, the exit code changes **from 0 to 1**.
+  The program finishes the other signals and writes the transient table,
+  measurements and requested waveform files before stopping. A failed
+  `.MEASURE` alone still leaves the exit code at 0.
+- The BSIM4 parameter extraction of the library (`BSIM4ParameterExtractor`)
+  fits the drain current of the simulator. It had a simplified current that
+  was off by orders of magnitude, so it returned its start values and
+  reported success. From drain currents of ngspice-47 it now finds `VTH0`,
+  `U0`, `K1`, `VSAT` and `PCLM` of the card, for N and P. It reports a failure
+  for other parameters, without measurements and when the search does not
+  converge, and names a parameter that ends at a limit of the search.
+
+### Device models
+
 - BSIM3 (`LEVEL` 8 and 49) is BSIM3v3.3, written from Berkeley's manual. It
   was a simplified model whose currents were off by a factor of two and that
   carried none for V<sub>DS</sub> < 0. Drain current, charges, junctions,
@@ -362,12 +170,241 @@
   `NRD` and `NRS` too, `.PZ` accepts the device, and `.SENS` has rows for `U0`,
   `TOX` and `VSAT`. A card with another `VERSION` gives a warning.
   [BSIM3](docs/REFERENCE_MANUAL.md#bsim3-level8-or-49)
+- BSIM4 computes the mobility models `MOBMOD` 3, 4 and 6, which fell back to
+  0 with a warning. Mode 3, for gates of high permittivity, reads `UCS` and
+  `UCSTE`. Another selector is taken as 0, as in ngspice-47.
+- BSIM4 computes the depletion of the poly-silicon gate from `NGATE`, for the
+  current, the capacitances and the gate-induced leakage. `NGATE` was named
+  in a warning and not used (`RDSMOD=1` took only a flat-band voltage from
+  it), so cards that give it now have a smaller current when the transistor
+  is on: by 13 % with `NGATE=1e20` and `TOXE=2n` at 1.2 V. Cards without
+  `NGATE` give the same results as before.
+  [BSIM4 poly-gate depletion](docs/REFERENCE_MANUAL.md#bsim4-poly-gate-depletion-level14-or-54)
+- BSIM4 computes the gate-induced leakage from the drain (GIDL) and from the
+  source (GISL) to the bulk, with both equations of the BSIM4 code
+  (`GIDLMOD` 0 and 1). `AGIDL` and the parameters that go with it were named
+  in a warning and not used, so cards that give `AGIDL` now have a larger
+  current when the transistor is off. As in ngspice, GISL takes the
+  parameters of GIDL that the card does not give for it.
+- BSIM4 computes the tunnelling current through the gate oxide, to the
+  channel, source and drain (`IGCMOD` 1 and 2) and to the bulk (`IGBMOD=1`),
+  in every analysis and with its shot noise. The two selectors were read
+  without a word and the gate current was 0, so cards that set them now have
+  a gate current: 3 µA for `TOXE=1.5n` and 11 nA for 2 nm at 1.2 V, for a
+  transistor of 10 µm by 1 µm. Other cards give the same results as before.
+  [BSIM4 gate tunnelling current](docs/REFERENCE_MANUAL.md#bsim4-gate-tunnelling-current-level14-or-54)
+- `DVT0W`, `DVT1W` and `DVT2W` of a BSIM4 card, the short-channel shift of
+  narrow devices, are read. They were named in a warning and not used.
+- `EPSROX` of a BSIM4 card now acts on velocity saturation too. With
+  `EPSROX=20` the drain current was up to 9 % too low.
+- `K3B` of a BSIM4 card now acts on the bulk charge factor too, and not only
+  on the threshold voltage. With `K3B=10` the drain current was off by up to
+  0.2 %, and in some narrow devices with `W0=0` by 3 %.
+- `NDEP` above 1e20 and `NSD` above 1e23 on a BSIM4 card are read as
+  m<sup>−3</sup>, as in the BSIM4 code. They were taken as cm<sup>−3</sup>,
+  so a card with `NDEP=1.7e23` had no drain current.
+- The output resistance of BSIM4 takes `NDEP` below 1e15 cm<sup>−3</sup> as
+  it is, and not as 1e15. With `NDEP=1e14` the drain current was 18 % too low.
+- With `RDSMOD=1` and `NGATE`, the flat-band voltage in the source and drain
+  resistances of BSIM4 follows the BSIM4 code and ngspice-47, where the BSIM4
+  manual differs: it is that of `TNOM` at every temperature, and `VFBSDOFF`
+  and `TVFBSDOFF` do not enter. These two act only on the gate tunnelling
+  current. In the cards tried, the current away from `TNOM` changes by up to
+  0.03 %, by 0.2 % with a low `NGATE` of 1e18, and with `VFBSDOFF=0.1` by
+  about 0.3 %.
+- With `TEMPMOD` 1 and 2, `UB1` of BSIM4 scales `UB` as
+  UB·(1 + UB1·(T − `TNOM`)), as in the BSIM4 code and ngspice-47. It was
+  added as UB1·(T/`TNOM` − 1), as the BSIM4 manual has it. Away from `TNOM`
+  the drain current of cards without `UB1` was off by up to 15 % in the cards
+  tried, and a `UB1` meant for the rule of the code, such as 1e-3, gave
+  almost no current or ten times too much.
+- `NOIC` of BSIM4 is 8.75e9 by default, as in the BSIM4 code and ngspice-47,
+  and not the 8.75 of the manual. In cards that leave it out, the flicker
+  noise was too low: the noise voltage at the drain at 1 kHz by up to 74 % in
+  the cards tried.
+- The unified flicker noise of BSIM4 takes the bulk charge factor without the
+  body-bias factor of `KETA`, as the BSIM4 code and ngspice-47 do. With a bulk
+  bias the noise voltage was too high: by 1 % at −0.8 V with the default
+  `KETA`, and by 3 % at −1 V with `KETA=-0.2`.
+- With `TNOIMOD=2`, the correlation between the drain noise and the induced
+  gate noise of BSIM4 follows the BSIM4 code and ngspice-47. One term had the
+  wrong sign, so the correlation was up to twice too strong. The total noise
+  at the drain at 1 GHz was off by up to 10 % in the cards tried, with the
+  gate behind an impedance.
+- BSIM4 uses the permittivities and the electron charge of the BSIM4 code
+  everywhere. Its threshold voltage, which was up to 3 µV from ngspice-47's,
+  now follows it to a nanovolt.
+- The bulk charge factor of BSIM4 has the limits of the BSIM4 code: a smooth
+  one below 0.1 and none above. Only unusual cards are affected, such as
+  those with `A0=-10` (3 % in the drain current) or a very large `B0`.
+- The BSIM4 drain current keeps the terms of the output resistance that are
+  small. They were dropped where their Early voltage exceeded 1e5 V, which
+  moved the current by up to 1e-5 of its value and made it jump there. At
+  the bias points compared, the current now agrees with ngspice-47 to about
+  ten digits.
+- Operating points of BSIM4 circuits are found more reliably. Between
+  iterations BSIM4 now limits its gate and drain voltages, as SPICE does. A
+  chain of 30 inverters, which could end without an operating point, is now
+  solved in 6 to 10 iterations. `.OPTIONS VOLTAGE_LIMITING=0` turns this off
+  too.
+- Level 3 MOSFETs have bulk junctions and gate capacitances, as in SPICE.
+  Results of existing netlists change. The junctions conduct with `IS`
+  (default 1e-14 A) or `JS` with `AD` and `AS`, carry `.OPTIONS GMIN`, and
+  hold the charge of `CBD`, `CBS`, `CJ` and `CJSW`. The gate has the
+  capacitance of `TOX` in AC, transient and pole-zero analysis, also when
+  the card does not give `TOX` (default 100 nm), so switching is slower than
+  before.
+- Level 3 MOSFETs take `M` on the element line (parallel devices) and `KF`
+  and `AF` on the card (flicker noise, the formula of level 1). They were
+  named in a warning and not used, so netlists that give them change their
+  results.
+- Level 3 MOSFETs limit their gate, drain and bulk voltages between
+  iterations in the same way, so that long chains of them have an operating
+  point too. They also limit a step out of saturation, so that a drain can
+  settle just above V<sub>DSAT</sub>; some DC sweeps of inverters at 5 V and
+  above failed there. Their conductances come from the equations of the
+  current itself, not from differences.
+- `TOX` on a level-1 card gives the gate its capacitance, as in SPICE, in AC,
+  transient and pole-zero analysis. Netlists with such a card switch more
+  slowly than before, and the warning that the capacitance is not used is
+  gone. A level-1 card without `TOX` gives the same results as before.
+- The FinFET (`LEVEL=12`) computes its current with one equation in every
+  region. The current jumped at the threshold. `TFIN` and `VSAT`, which were
+  read and not used, act on it: the gate's width is
+  `NFIN`·(2·`HFIN` + `TFIN`), not `NFIN`·`HFIN`, and `VSAT` limits the
+  carriers' velocity. With the default parameters the current at 0.8 V is
+  2.1 times the old one, and `NFIN` or `U0` of a fitted card needs a new value.
+  [The equation](docs/REFERENCE_MANUAL.md#finfet-level12)
+- Statz MESFETs now conduct through both gate junctions. The model card
+  accepts `IS` (default 1e-14 A). Set `IS=0` to disable Schottky current
+  while keeping the `GMIN` shunts.
+- `CGS` and `CGD` of a Statz MESFET were constant capacitances. They now
+  give Statz's gate charge, with the new parameter `PB` (default 1 V), as in
+  ngspice-47. The capacitances follow the bias, so AC, pole–zero and
+  transient results of circuits with them change.
+- `.OPTIONS GMIN` now also sets the shunts across the junctions of diodes,
+  JFETs, bipolar transistors and BSIM4, which were fixed at 1e-12 S. A
+  netlist that does not set `GMIN` gives the same results as before, but
+  for bipolar transistors.
+- The `GMIN` of a bipolar transistor lies in parallel with its junctions,
+  as in ngspice-47. At the default `GMIN` its currents move by about
+  1 pA per volt, which shows only at base currents of nanoamperes or less.
+  The substrate of a transistor with three terminals is ground, and its
+  junction carries `GMIN` too: at the collector of an NPN, at the base of a
+  PNP, unless `SUBS` says otherwise.
+- `S` and `W` are SPICE's switches, with the cards `SW` and `CSW`: thresholds
+  with hysteresis, `RON`, `ROFF`, `ON` and `OFF`. The steps of a transient end
+  where a switch turns ([switches](docs/REFERENCE_MANUAL.md#switches)). An `S`
+  with three nodes and `NAME=value` parameters stays an SCR.
+- An operating point starts with the latches of SCRs and TRIACs off, also after
+  a DC sweep that ended with them on.
+
+### Transient analysis
+
+- Adaptive steps estimate the error of the integration formula in use, for the
+  node voltages as for the charges. `ERROR_EST=pc` does so and is the default.
+  The old default, `physical`, took the error of backward Euler whatever the
+  method, from a second solution of every step. A step may be twice as long as
+  the one before, as in SPICE, instead of 1.1 or 1.2 times. An inverter of
+  bipolar transistors takes 156 points instead of 410, a buck converter 19 600
+  instead of 63 900, and each point half the work. The errors stay within the
+  tolerances but use more of them: by 1 to 2 times in the transistor circuits
+  tried, and more in an oscillation without losses, where a lower
+  `LTE_RELTOL` gives the old accuracy with a third of the old points.
+  `ERROR_EST=physical` is still there.
+  [Comparison](docs/SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step)
+- Adaptive steps without a `METHOD` go from backward Euler to BDF2 and stay
+  there, and `MAXORD` is 2 by default, as in ngspice (it was 3). The order
+  used to fall back to backward Euler and rarely rose again: a ring
+  oscillator of five level 1 inverters was up to 1.6 V off its waveform. BDF3 fed weakly damped
+  resonances and needs `MAXORD=3` now.
+- Adaptive steps with `METHOD=BE` and `ERROR_EST=pc` keep the tolerance. The
+  estimate did not contain the error of backward Euler, so steps passed with
+  up to 226 times the error scale of `LTE_RELTOL` and `LTE_ABSTOL` in the
+  circuits tried, where `TRTOL=7` allows 7. Such runs take more points and are closer to the exact
+  waveform; with `combined`, and where the automatic order uses backward
+  Euler, the points change too.
+- `CHGTOL` means the same for every device on adaptive steps, as in SPICE: the
+  charge below which `LTE_RELTOL` no longer shrinks the tolerance of a charge.
+  Bipolar transistors measured their charges against `CHGTOL` alone, and the
+  other devices hardly used it. An inverter with a bipolar transistor took 1293
+  points instead of 410 for the same error, and stopped with
+  `CHGTOL=1e-16`. The fluxes of inductors are controlled too. A rectifier takes
+  459 points instead of 334, and its error falls from 17 to 0.7 mV. A weakly
+  damped resonance whose current matters takes more points: 3699 instead of
+  426 for 500 periods.
+- Adaptive steps pass a jump of a node voltage, such as that of a behavioural
+  source with a condition, at the minimum step. The same holds for the first
+  step under `UIC`, where a supply jumps from 0 to its value: a ring
+  oscillator with node capacitances of a few fF behind a few ohm stopped
+  there with `Timestep 1 failed`.
+- Under `UIC`, the point at time 0 is the solved circuit: it has the voltages
+  that `IC=` of a capacitor sets, the voltages of the sources, and the
+  branch currents. It had only the voltages of `.IC` and zeros elsewhere,
+  which also gave wrong maxima, integrals and crossings in `.MEASURE`.
+- Under `UIC`, initial conditions that contradict a source, such as an
+  uncharged capacitor across a supply, no longer leave a supply current that
+  alternates in sign until the end with the default `METHOD=trap`. The
+  charge jumps at time 0, and the transient starts after the jump.
+  [Start with UIC](docs/TRANSIENT_ANALYSIS.md#with-uic)
+- The transient integrates the charge of a diode, as it did for the other
+  junctions, and not its capacitance times the change of the voltage. The error
+  shrank only in proportion to the time step, whatever the method. In a
+  reverse recovery with `TT=5n` and steps of 0.4 ns the trapezoidal rule was
+  61 mV (rms) from a fine run of ngspice-47 and is 0.7 mV now; with the
+  depletion charge alone, 4.2 and 0.2 mV.
+- The gate-drain charge of a VDMOS follows its changing `CGD` over each step.
+  The capacitance of the end of the step stood for all of it, so the error
+  shrank only in proportion to the step too: for a 20 V switch with a 10 MHz
+  sine at its gate, in steps of 0.4 ns, it falls from 183 to 4.4 mV (rms).
+- A transient of a circuit without capacitances and inductances starts from the
+  same operating point as `.OP`. It was solved as a time step, with at most
+  `ITL4` iterations and without `.IC`. A saturated bipolar transistor stopped
+  with "Failed to solve initial DC operating point", and a latch started halfway
+  between its two states.
+- A transient no longer stops with "Sparsity pattern changed significantly"
+  when a behavioural source switches from a constant to an expression within
+  the iteration of a time step, as `B1 0 out I={V(a)>0.5 ? 1m*V(a)*V(b) : 0}`
+  may do.
+- `ITL5=0` sets no limit to the number of time points. It stopped every
+  transient at once.
+- A switch whose control stops at its threshold, as with the default `VT` of 0
+  and a pulse from 0 V, no longer slows the transient: 20 µs of a boost
+  converter took 14 s and take 0.04 s.
+
+### Speed, messages and documents
+
+- BSIM4 circuits run faster: the transient analysis of a ring oscillator
+  with 31 inverters takes about half the time. The conductances now come
+  from the current's own equations and no longer from differences of seven
+  currents. The currents are the same. The capacitances of `CAPMOD` 1 and 2
+  (the default) come from the equations of the charges in the same way, which
+  takes about another fifth off such a transient.
 - Transients of circuits with BSIM transistors run faster again: a ring
   oscillator of 21 BSIM4 inverters takes less than a quarter of the time, one
   of BSIM3 inverters about half. The results are the same.
   [Measurements](KNOWN_ISSUES.md#analyses)
+- The program starts faster on macOS: a small circuit takes 0.02 s instead of
+  0.13 s. The dynamic linker matched 50 000 symbols of the program against its
+  libraries at each start.
+- A slip in a number no longer fills the memory: a `.DC` or `.STEP` of more
+  than 4 294 967 295 values is an error, and a transient lists no more periods
+  of a `PULSE` than `ITL5` allows it steps.
+- Messages give the line number of the file. The number was too low behind a
+  continuation line, an `.IF` or a `.CONTROL` block, in a subcircuit body it
+  was that of the `.SUBCKT` line, and in a `.CONTROL` block it was 0.
+- A misspelt parameter on an `X` line and unused words on a `T` line are named
+  in a warning. A word or a card in a subcircuit's body is named once, and not
+  for every instance.
 - The debug log no longer lists the intermediate values of BSIM4 at each
   evaluation.
+- New guide [Device models in pictures](docs/DEVICE_MODELS.md): which model to
+  choose, which parameter shapes which part of a curve, and the difference
+  from ngspice-47 for each card shown.
+- Seven new [examples](examples/README.md), each with an analytic solution, a
+  figure and a test: an RLC step, a parameter step, the harmonics of a square
+  wave, the noise of a filter, reflections on a line, an amplifier and a CMOS
+  inverter.
 
 ## v0.0.1 — 2026-12-20
 

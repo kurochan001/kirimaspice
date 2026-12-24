@@ -58,7 +58,7 @@ ctest --test-dir build --output-on-failure
   for the latest measured totals.
 
 The program is `build/kirimaspice`; `build/kirimaspice --version` prints
-its version, for example `kirimaspice 0.0.1`, and the first line it logs
+its version, for example `kirimaspice 0.0.2`, and the first line it logs
 in a run gives it too. Keep the version, and the commit you built, with
 any result you want to reproduce.
 
