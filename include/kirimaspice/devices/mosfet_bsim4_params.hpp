@@ -196,8 +196,6 @@ struct BSIM4Params {
     Real dvt2w = -0.032;    ///< Narrow width effect coefficient 2 [V⁻¹]
     Real drout = 0.56;      ///< DIBL coefficient of output resistance
     Real dsub = 0.56;       ///< DIBL coefficient in linear region
-    Real vth0_w = 0.0;      ///< Width dependence of VTH0 [Vm]
-    Real vth0_wl = 0.0;     ///< Width and length cross term for VTH0 [Vm²]
     Real lpe0 = 1.74e-7;    ///< Lateral non-uniform doping parameter at Vbs=0 [m] (ngspice default)
     Real lpeb = 0.0;        ///< Lateral non-uniform doping effect on Vth [Vm]
     Real dvtp0 = 0.0;       ///< Pocket-implant length [m]
@@ -263,9 +261,9 @@ struct BSIM4Params {
     Real dwb = 0.0;         ///< Body bias coefficient of Weff [m/V^0.5]
     Real b0 = 0.0;          ///< Abulk narrow width parameter [m]
     Real b1 = 0.0;          ///< Abulk narrow width parameter [m]
-    Real alpha0 = 0.0;      ///< First parameter of impact ionization current [m/V]
-    Real alpha1 = 0.0;      ///< Second parameter of impact ionization current [V⁻¹]
-    Real beta0 = 0.0;       ///< Second parameter of channel length modulation
+    Real alpha0 = 0.0;      ///< Impact-ionization current [m/V]
+    Real alpha1 = 0.0;      ///< Length-independent part of alpha0 [1/V]
+    Real beta0 = 0.0;       ///< Exponent of the impact-ionization current [V]; 0 turns it off
 
     //==========================================================================
     // Temperature Parameters
@@ -276,12 +274,10 @@ struct BSIM4Params {
     Real kt1l = 0.0;        ///< Channel length sensitivity of kt1 [Vm]
     Real kt2 = 0.022;       ///< Body-bias coefficient of Vth temperature effect
     Real ute = -1.5;        ///< Mobility temperature exponent
-    Real utl = 0.0;         ///< Mobility temperature exponent for high Vgsteff
     Real ua1 = 1.0e-9;      ///< Temperature coefficient of ua [m/V]
     Real ub1 = -1.0e-18;    ///< Temperature coefficient of ub [(m/V)²]
     Real uc1 = -0.056e-9;   ///< Temperature coefficient of uc [m/V²] (MOBMOD = 0)
     Real ud1 = 0.0;         ///< Temperature coefficient of ud
-    Real up1 = 0.0;         ///< Temperature coefficient of up
     // Note: 'at' and 'prt' are already defined in Process and Mobility sections
 
     //==========================================================================

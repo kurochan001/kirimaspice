@@ -1017,7 +1017,7 @@ before the name of most other parameters:
 finger, in micrometres with `BINUNIT=1` (the default) and in metres otherwise.
 The parameters that take these terms are those of Berkeley's BSIM3v3.3 manual
 (appendix D) and of the BSIM4 4.8.3 code; a term of a parameter that the
-model does not use, such as `LALPHA0` for BSIM4, is named in a warning.
+model does not use, such as `LTOXE` for BSIM4, is named in a warning.
 For BSIM4:
 
 - The terms of `AIGSD`, `BIGSD` and `CIGSD` count for source and drain. Those of
@@ -1076,6 +1076,15 @@ the source (GISL). It flows when the card gives `AGIDL` or `AGISL`, which are
 | `KGIDL`, `FGIDL` | 0, 1 | body-bias coefficient and offset (V) |
 | `GIDLCLAMP` | −1e-5 | upper limit (V) of V<sub>BD</sub> − `FGIDL` |
 | `AGISL`, `BGISL`, `CGISL`, `EGISL`, `RGISL`, `KGISL`, `FGISL` | those of GIDL | the same for the source |
+
+### Further effects of BSIM4 (`LEVEL=14` or `54`)
+
+These are off unless the card gives their parameters. Drain, gate and bulk
+currents in DC and AC agree with ngspice-47 (runs of 2026-12-25).
+
+| Effect | Parameters (default) |
+| --- | --- |
+| Impact ionization: electrons that the field near the drain accelerates make a current from the drain to the bulk, (`ALPHA0` + `ALPHA1` L<sub>eff</sub>)/L<sub>eff</sub> · V · exp(−`BETA0`/V) times the channel current, with V = V<sub>DS</sub> − V<sub>DSeff</sub> | `ALPHA0` (0 m/V), `ALPHA1` (0 V<sup>−1</sup>), `BETA0` (0 V); no current unless `BETA0` is positive |
 
 ### BSIM4 gate tunnelling current (`LEVEL=14` or `54`)
 

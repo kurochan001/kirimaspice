@@ -270,11 +270,7 @@ BSIM3Core::Channel<T> BSIM3Core::channel(const T& vgs, const T& vds, const T& vb
     }
 
     // B.1.7
-    const Real alpha = p_.alpha0 + p_.alpha1 * leff_;
-    c.substrate = 0.0;
-    if (alpha > 0.0 && p_.beta0 > 0.0 && excess > 0.0) {
-        c.substrate = alpha / leff_ * excess * exp(-min(p_.beta0 / excess, T(300.0))) * linear;
-    }
+    c.substrate = bsim::impact_ionization<T>(p_.alpha0 + p_.alpha1 * leff_, p_.beta0, leff_, excess) * linear;
     return c;
 }
 

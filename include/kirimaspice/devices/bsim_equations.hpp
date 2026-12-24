@@ -133,6 +133,16 @@ T effective_drain_voltage(const T& vdsat, const T& vds, Real delta) {
     return max(vdseff > vds ? vds : vdseff, T(0.0));
 }
 
+/// The impact-ionization current from the drain to the bulk over the channel
+/// current (BSIM3v3.3 manual, B.1.7; BSIM4 manual, section 6.1), from
+/// alpha = ALPHA0 + ALPHA1 Leff and excess = Vds - Vdseff.
+template <typename T>
+T impact_ionization(Real alpha, Real beta0, Real leff, const T& excess) {
+    using std::exp, std::min;
+    if (!(alpha > 0.0 && beta0 > 0.0 && excess > 0.0)) return 0.0;
+    return alpha / leff * excess * exp(-min(beta0 / excess, T(300.0)));
+}
+
 /// The gate voltage less the voltage across the depleted layer of the
 /// poly-silicon gate, for a gate voltage by `excess` above the flat band and
 /// surface potential, and scale = q eps_si Ngate / Cox^2 [V]. A smooth limit

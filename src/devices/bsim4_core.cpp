@@ -414,12 +414,17 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         op.vth = polarity_ * channel.th.vth.value;
         op.vdsat = polarity_ * channel.th.vdsat.value;
 
+        auto to_leakage = [](const Voltage& i) { return BSIM4Leakage{i.value, i.slope[0], i.slope[1], i.slope[2]}; };
+        if (current.substrate > 0.0) {
+            (channel.bias.reverse_mode ? op.source_impact : op.drain_impact) =
+                to_leakage(polarity_ * mult_current * current.substrate);
+        }
+
         // The leakage of each end depends on its own voltages, whichever of
         // the two is the drain of the channel.
         auto leakage = [&](const LeakageCard& card, const Voltage& d, const Voltage& g, const Voltage& b) {
-            const Voltage i = polarity_ * params_.parallel_copies() * params_.channel_current_factor() *
-                              gate_induced_leakage(params_, card, drain_geometry_.gate_edge, d, g, b);
-            return BSIM4Leakage{i.value, i.slope[0], i.slope[1], i.slope[2]};
+            return to_leakage(polarity_ * params_.parallel_copies() * params_.channel_current_factor() *
+                              gate_induced_leakage(params_, card, drain_geometry_.gate_edge, d, g, b));
         };
         const auto& p = params_;
         const Voltage g = Voltage::variable(vgs, 0) * polarity_, d = Voltage::variable(vds, 1) * polarity_,
@@ -429,10 +434,7 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
 
         if (tunnelling) {
             const auto gate = gate_tunnelling(channel, k);
-            auto scaled = [&](const Voltage& finger) {
-                const Voltage i = polarity_ * mult_current * finger;
-                return BSIM4Leakage{i.value, i.slope[0], i.slope[1], i.slope[2]};
-            };
+            auto scaled = [&](const Voltage& finger) { return to_leakage(polarity_ * mult_current * finger); };
             op.gate_source = scaled(gate.source);
             op.gate_drain = scaled(gate.drain);
             op.gate_bulk = scaled(gate.bulk);
@@ -1131,6 +1133,10 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
         conductance *= 1.0 + log(max(Va / Vasat, 1.0 + 1e-9)) / max(Cclm, 1e-9);
     }
 
+    const T substrate =
+        bsim::impact_ionization<T>(params_.alpha0 + params_.alpha1 * leff, params_.beta0, leff, diffVds) * conductance *
+        vdseff;
+
     // Substrate-current body effect
     conductance *= 1.0 + diffVds / max(compute_vascbe(bias.vds, vdseff, leff), 1e-9);
 
@@ -1138,7 +1144,7 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     // before multiplication by Vdseff, including at zero drain bias.
     const T input_conductance = params_.has_intrinsic_gate_resistance() ?
         params_.xrcrg1 * (conductance + params_.xrcrg2 * beta * Vt) : T(0.0);
-    return {max(conductance * vdseff, 0.0), conductance, vdseff, input_conductance};
+    return {max(conductance * vdseff, 0.0), conductance, vdseff, substrate, input_conductance};
 }
 
 template <typename T>

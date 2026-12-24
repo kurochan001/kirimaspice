@@ -48,6 +48,8 @@ struct BSIM4OperatingPoint {
     std::array<Real, 3> d_input_conductance{}; ///< Derivatives in physical Vgs, Vds, Vbs [S/V]
     BSIM4Leakage gidl;  ///< Gate-induced leakage from the drain to the bulk
     BSIM4Leakage gisl;  ///< Gate-induced leakage from the source to the bulk
+    /// Impact ionization, from the end of the channel that is its drain to the bulk
+    BSIM4Leakage drain_impact, source_impact;
     BSIM4Leakage gate_source;  ///< Tunnelling from the gate to the source (Igs and Igcs)
     BSIM4Leakage gate_drain;   ///< Tunnelling from the gate to the drain (Igd and Igcd)
     BSIM4Leakage gate_bulk;    ///< Tunnelling from the gate to the bulk (Igb)
@@ -124,6 +126,7 @@ struct BSIM4ChannelCurrent {
     T ids = 0.0;                ///< Channel current [A]
     T ids_conductance = 0.0;    ///< The same before the multiplication by Vdseff [A/V]
     T vdseff = 0.0;             ///< Effective Vds of that multiplication [V]
+    T substrate = 0.0;          ///< Impact-ionization current from the drain to the bulk [A]
     T input_conductance = 0.0;  ///< Intrinsic gate-to-channel charging conductance [S]
 };
 

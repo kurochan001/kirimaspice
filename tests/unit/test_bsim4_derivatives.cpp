@@ -48,6 +48,7 @@ const std::vector<Card>& cards() {
         {"bulk charge", {{"keta", -0.06}, {"ags", 0.4}, {"b0", 1e-7}, {"b1", 1e-7}, {"k3", 10}, {"k3b", 1}}},
         {"swing and DIBL", {{"cdscb", 1e-4}, {"cdscd", 2e-4}, {"etab", -0.1}, {"pdiblc1", 0.4}, {"pdiblcb", -0.2}}},
         {"substrate current", {{"pscbe1", 4.2e8}, {"pscbe2", 1e-5}, {"pclm", 0.8}}},
+        {"impact ionization", {{"alpha0", 1e-7}, {"alpha1", 1}, {"beta0", 6}}},
         {"narrow width", {{"dvt0w", 1.5}, {"dvt1w", 5e6}, {"dvt2w", 0.1}, {"lpeb", 1e-8}, {"minv", 0.3}}},
         {"KT2", {{"kt2", 0.03}, {"rdsw", 100}}},
         {"poly-gate depletion", {{"ngate", 5e18}}},
@@ -122,6 +123,26 @@ void expect_derivatives(const std::array<Real, 3>& got, const std::array<Real, 3
 }
 
 }  // namespace
+
+// The impact-ionization current from the drain or, below Vds = 0, from the
+// source to the bulk
+TEST(BSIM4Derivatives, ConductancesOfTheImpactIonization) {
+    const Card card = {"", {{"alpha0", 1e-7}, {"alpha1", 1}, {"beta0", 6}}};
+    for (const int sign : {1, -1}) {
+        const Device device(card, sign);
+        for (const std::array<Real, 3>& v : {std::array<Real, 3>{0.8, 2.0, -0.3}, {1.4, 1.1, 0.0}, {0.9, -1.6, -1.7}}) {
+            SCOPED_TRACE((sign > 0 ? "N Vds=" : "P Vds=") + std::to_string(v[1]));
+            const std::array<Real, 3> at = {sign * v[0], sign * v[1], sign * v[2]};
+            const auto end = [&](const BSIM4OperatingPoint& op) { return v[1] > 0 ? op.drain_impact : op.source_impact; };
+            const auto other = [&](const BSIM4OperatingPoint& op) { return v[1] > 0 ? op.source_impact : op.drain_impact; };
+            const auto op = device.at(at);
+            EXPECT_GT(sign * end(op).current, 1e-8);
+            EXPECT_EQ(other(op).current, 0.0);
+            expect_derivatives({end(op).gm, end(op).gds, end(op).gmb},
+                               differences(at, [&](const auto& x) { return end(device.at(x)).current; }));
+        }
+    }
+}
 
 // From weak to strong inversion, in the linear and the saturation region, on
 // both sides of the drain/source interchange.

@@ -267,6 +267,7 @@ void MOSFET_BSIM4<P>::add_currents(System& system, const DenseVector& node_volta
     };
     stamp_current(kDrain, kSource, op.ids, op.gm, op.gds, op.gmb);
     for (const auto& [from, to, leakage] : {std::tuple{kDrain, kBulk, op.gidl}, {kSource, kBulk, op.gisl},
+                                            {kDrain, kBulk, op.drain_impact}, {kSource, kBulk, op.source_impact},
                                             {kGate, kSource, op.gate_source}, {kGate, kDrain, op.gate_drain},
                                             {kGate, kBulk, op.gate_bulk}}) {
         if (leakage.current != 0.0 || leakage.gm != 0.0) {
@@ -406,6 +407,8 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
     current(drain, source, op.gm, op.gds, op.gmb);
     current(drain, bulk, op.gidl.gm, op.gidl.gds, op.gidl.gmb);
     current(source, bulk, op.gisl.gm, op.gisl.gds, op.gisl.gmb);
+    current(drain, bulk, op.drain_impact.gm, op.drain_impact.gds, op.drain_impact.gmb);
+    current(source, bulk, op.source_impact.gm, op.source_impact.gds, op.source_impact.gmb);
     current(gate, source, op.gate_source.gm, op.gate_source.gds, op.gate_source.gmb);
     current(gate, drain, op.gate_drain.gm, op.gate_drain.gds, op.gate_drain.gmb);
     current(gate, bulk, op.gate_bulk.gm, op.gate_bulk.gds, op.gate_bulk.gmb);

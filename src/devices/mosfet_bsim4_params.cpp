@@ -655,7 +655,8 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
         {"rsw", &P::rsw}, {"rdw", &P::rdw}, {"prwg", &P::prwg}, {"prwb", &P::prwb}, {"prt", &P::prt},
         {"eta0", &P::eta0}, {"teta0", &P::teta0}, {"etab", &P::etab}, {"pdits", &P::pdits}, {"pditsd", &P::pditsd},
         {"pditsl", &P::pditsl}, {"pclm", &P::pclm}, {"pdiblc1", &P::pdiblc1}, {"pdiblc2", &P::pdiblc2},
-        {"pdiblcb", &P::pdiblcb}, {"pscbe1", &P::pscbe1}, {"pscbe2", &P::pscbe2}, {"pvag", &P::pvag}, {"fprout", &P::fprout}, {"wr", &P::wr},
+        {"pdiblcb", &P::pdiblcb}, {"pscbe1", &P::pscbe1}, {"pscbe2", &P::pscbe2}, {"pvag", &P::pvag}, {"fprout", &P::fprout}, {"alpha0", &P::alpha0},
+        {"alpha1", &P::alpha1}, {"beta0", &P::beta0}, {"wr", &P::wr},
         {"b0", &P::b0}, {"b1", &P::b1}, {"ute", &P::ute}, {"ua1", &P::ua1}, {"ub1", &P::ub1}, {"uc1", &P::uc1},
         {"ud1", &P::ud1}, {"cgso", &P::cgso}, {"cgdo", &P::cgdo}, {"cgbo", &P::cgbo}, {"cgsl", &P::cgsl},
         {"cgdl", &P::cgdl}, {"ckappas", &P::ckappas}, {"ckappad", &P::ckappad}, {"cf", &P::cf}, {"lint", &P::lint},
@@ -690,7 +691,7 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
 bool can_be_binned(const std::string& name) {
     static const std::set<std::string> names = {
         "a0", "a1", "a2", "acde", "agidl", "agisl", "ags", "aigbacc", "aigbinv", "aigc", "aigd", "aigs", "aigsd",
-        "at", "b0", "b1", "bgidl", "bgisl", "bigbacc", "bigbinv", "bigc", "bigd", "bigs", "bigsd", "cdsc", "cdscb",
+        "alpha0", "alpha1", "at", "b0", "b1", "beta0", "bgidl", "bgisl", "bigbacc", "bigbinv", "bigc", "bigd", "bigs", "bigsd", "cdsc", "cdscb",
         "cdscd", "cf", "cgdl", "cgidl", "cgisl", "cgsl", "cigbacc", "cigbinv", "cigc", "cigd", "cigs", "cigsd",
         "cit", "ckappad", "ckappas", "clc", "cle", "delta", "drout", "dsub", "dvt0", "dvt0w", "dvt1", "dvt1w",
         "dvt2", "dvt2w", "dvtp0", "dvtp1", "dvtp2", "dvtp3", "dvtp4", "dvtp5", "egidl", "egisl", "eigbinv", "eta0",
@@ -854,8 +855,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (add_binning_terms(key, value)) {}
         // Every other name is not used and is named in a warning, also the
         // names of effects that the model does not compute: the bias
-        // dependence of Weff (DWG, DWB), the impact-ionization current
-        // (ALPHA0, ALPHA1, BETA0) and MULT_Q, which is the instance's
+        // dependence of Weff (DWG, DWB) and MULT_Q, which is the instance's
         // (set_bsim4_instance_parameter)
         else if (key != "level" && unused) {
             unused->push_back(key);
