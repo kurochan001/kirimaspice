@@ -229,9 +229,9 @@ document also lists differences not decided there.
   (2026-12-24).
 - **`.MEASURE` is evaluated in part of its forms.** `DERIV`
   (which ngspice-45.2 and ngspice-47 reject too, and which a person
-  decided on 2026-12-06 to leave so) and
-  `GOAL` are named in a warning and not evaluated, and so are the measures
-  of analyses other than the transient, the DC sweep and AC. The right side
+  decided on 2026-12-06 to leave so) is named in a warning and not
+  evaluated, and so are the measures of analyses other than the transient,
+  the DC sweep and AC. The right side
   of `WHEN` accepts a signal or a waveform expression inside `par('...')`
   or `par({...})`. The expression can read node voltages and the currents
   that have a branch unknown. In AC, the left operand selects the component
@@ -241,9 +241,9 @@ document also lists differences not decided there.
   right can also specify its own component (`when vdb(a)=vdb(b)`), where ngspice-45.2
   reads `v(...)` and `i(...)` only and stops with `Undefined parameter
   [vdb]` (run on 2026-11-29). A `PARAM`
-  names the measures of its own analysis: one that names a measure of
-  another analysis fails (what ngspice-45.2 does there is not confirmed;
-  its batch mode did not run two analyses of one deck). The `meas`
+  may name measures of other analyses, where ngspice-47 stops with
+  `Undefined parameter` (run on 2026-12-24); `VAL=`, `AT=` and the like take
+  no measure, only parameters. The `meas`
   command of a `.control` block takes `param=` here as the directive
   does; ngspice-45.2's `meas` command fails on it. A nested sweep is
   measured once for each value of its outer source, on the inner sweep of

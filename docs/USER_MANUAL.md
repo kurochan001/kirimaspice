@@ -433,7 +433,7 @@ from 1 to 5 ms, with the values that the program printed:
 
 The measures are `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`,
 `MAX`, `MIN`, `PP`, `AVG`, `RMS`, `INTEG` and `PARAM`, an expression of
-the other measures of its analysis and of parameters; the
+other measures, also of other analyses, and of parameters; the
 [Reference Manual](REFERENCE_MANUAL.md#directives) has their arguments. The
 values come from the points of the run, so they are as fine as its
 `tstep`, the step of its sweep or its points per decade. A value may be a parameter or an expression of parameters

@@ -37,6 +37,10 @@
   voltage source at the input terminals, which gave `singular small-signal
   matrix`, is now the input.
   [How it works](docs/SOLVER_ALGORITHMS.md#poles-and-zeros)
+- A `.MEASURE ... PARAM=` may name measures of other analyses, such as a time
+  of the transient beside a gain of AC, also in `.MC`, `.WCASE` and
+  `.OPTIMIZE`. It failed. A measure with `GOAL`, `MINVAL` or `WEIGHT` is
+  evaluated without them, with a warning; the line was left out.
 - `2^3^2` is 64, as in ngspice. It was 512.
 - An expression in braces that has no value, as the root of a negative number,
   is an error at its line. It went on as NaN.

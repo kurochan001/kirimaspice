@@ -93,8 +93,9 @@ Small items with a direct effect on netlists written for ngspice.
   for model cards that omit it, including cards inside subcircuits ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **AC `.SENS` and the `sens` command** (M). Both accept DC or an AC
   sweep. AC reports complex derivatives at each frequency ([netlist input](KNOWN_ISSUES.md#netlist-input)).
-- [ ] **`GOAL` and expressions in `.MEASURE`** (M): `GOAL` and a `PARAM`
-  that names a measure of another analysis remain open. `WHEN` and
+- [x] **`GOAL` and expressions in `.MEASURE`** (M): a `PARAM` may name
+  measures of other analyses, and a measure with `GOAL` is evaluated
+  without it. `WHEN` and
   `FIND ... WHEN` now accept `par('...')` in DC, transient and AC analyses. `DERIV` stays a warning, as ngspice-47 rejects it too
   (decided on 2026-12-06) ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [ ] **A `.control` block in its own order** (M): each command where it
