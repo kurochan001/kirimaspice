@@ -17,6 +17,7 @@
 #include <sstream>
 #include <cmath>
 #include <algorithm>
+#include <utility>
 #include <vector>
 #include "source_path.hpp"
 
@@ -166,155 +167,39 @@ Real interp_ref(const std::vector<RefPoint>& pts, Real t) {
     return p1.v + a * (p2.v - p1.v);
 }
 
-// The step of the simulations below: a tenth of the source's rise time, and
-// about 1/40 of the time constant of the leakage inductance with the load. (With a
-// step of the whole rise time the first, backward Euler step alone is 84 mV off.)
-constexpr Real kTransformerStep = 1e-11;
-
-// The output reaches 0.97 V. The stored references are up to 5.5 mV from the
-// exact solution of the circuit, and the simulations up to 5.3 mV from them.
-constexpr Real kTolerance = 0.01;
-
-std::vector<Real> simulate_method(IntegrationMethod method) {
-    std::string netlist = R"(Mutual transformer step (validation)
-V1 in 0 DC 0 PULSE(0 1 0 0.1n 0.1n 5n 10n)
-L1 in n1 1u
-Rpri n1 0 1
-L2 out 0 1u
-K1 L1 L2 0.99
-Rload out 0 50
-.TRAN 0.1n 20n
-.END
-)";
-
-    NetlistParser parser;
-    auto parsed = parser.parse_string(netlist);
-    auto& circuit = parsed.circuit;
-
-    SimulationConfig cfg = parsed.config;
-    cfg.transient.use_adaptive_timestep = false;
-    cfg.transient.initial_step = kTransformerStep;
-    cfg.transient.max_step = kTransformerStep;
-    cfg.transient.min_step = kTransformerStep;
-    cfg.transient.method = method;
-    cfg.transient.adaptive_order = false;
-
-    TransientSolver solver(*circuit, cfg);
-    auto result = solver.solve(0.0, 20e-9, kTransformerStep);
-    EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS);
-    EXPECT_EQ(result.timepoints.size(), 2001u);
-    NodeId n_out = circuit->get_node_id("out");
-    std::vector<Real> vout;
-    vout.reserve(result.timepoints.size());
-    for (const auto& tp : result.timepoints) {
-        vout.push_back(tp.node_voltages[n_out - 1]);
-    }
-    return vout;
-}
 } // namespace
 
-TEST(MutualInductanceTransient, MatchesNgspiceGear3Reference) {
-    auto ref = load_reference("validation/xfmr_step_gear3_ref.txt");
-    if (ref.empty()) {
-        FAIL() << "reference file validation/xfmr_step_gear3_ref.txt missing";
+// A pulse of 5 ns into two coupled inductors, k = 0.99, against ngspice-47
+// (validation/xfmr_step.cir, steps of 10 ps, 30 uV from its result with steps
+// of 2 ps). The output reaches 0.97 V. The step here is a tenth of the source's
+// rise time, and about 1/40 of the time constant of the leakage inductance
+// with the load. The first step on the rising edge is backward Euler's, whose
+// error h^2 v'' / 2 is 1.25 mV; the limits are the errors measured, rounded up.
+TEST(MutualInductanceTransient, PulseFollowsNgspice) {
+    const auto reference = load_reference("validation/xfmr_step_ngspice.txt");
+    ASSERT_GT(reference.size(), 2000u);
+    const Real step = 1e-11;
+    const std::vector<std::pair<IntegrationMethod, Real>> limits = {
+        {IntegrationMethod::GEAR2, 3e-3}, {IntegrationMethod::GEAR3, 2e-3}, {IntegrationMethod::NDF2, 2e-3},
+        {IntegrationMethod::TRAPEZOIDAL, 1.3e-3}, {IntegrationMethod::TR_BDF2, 1.3e-3}};
+    for (const auto& [method, limit] : limits) {
+        SCOPED_TRACE(static_cast<int>(method));
+        NetlistParser parser;
+        const auto parsed = parser.parse_string(
+            "pulse\nV1 in 0 DC 0 PULSE(0 1 0 0.1n 0.1n 5n 10n)\nL1 in n1 1u\nRpri n1 0 1\n"
+            "L2 out 0 1u\nK1 L1 L2 0.99\nRload out 0 50\n.end\n");
+        SimulationConfig config = parsed.config;
+        config.transient.method = method;
+        TransientSolver solver(*parsed.circuit, config);
+        const auto result = solver.solve(0.0, 20e-9, step);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        ASSERT_GE(result.timepoints.size(), 2001u);
+        const NodeId out = parsed.circuit->get_node_id("out") - 1;
+        Real worst = 0.0;
+        for (const auto& p : result.timepoints)
+            worst = std::max(worst, std::abs(p.node_voltages[out] - interp_ref(reference, p.time)));
+        EXPECT_LT(worst, limit);
     }
-
-    auto compare = [&](IntegrationMethod method, Real tol){
-        auto sim = simulate_method(method);
-        Real dt = kTransformerStep;
-        Real max_err = 0.0;
-        for (std::size_t i = 0; i < sim.size(); ++i) {
-            Real t = dt * static_cast<Real>(i);
-            Real vref = interp_ref(ref, t);
-            max_err = std::max(max_err, std::abs(sim[i] - vref));
-        }
-        std::cout << "[MutualInductanceTransient] method=" << static_cast<int>(method)
-                  << " max_err=" << max_err << std::endl;
-        SCOPED_TRACE(::testing::Message() << "method=" << static_cast<int>(method)
-                                          << " max_err=" << max_err);
-        EXPECT_LT(max_err, tol);
-    };
-
-    // Reference data is from ngspice Gear3; compare BDF methods only.
-    // TR_BDF2 has known numerical issues with mutual inductance coupling.
-    compare(IntegrationMethod::GEAR2, kTolerance);
-    compare(IntegrationMethod::GEAR3, kTolerance);
-}
-
-TEST(MutualInductanceTransient, MatchesNgspiceGear2Reference) {
-    auto ref = load_reference("validation/xfmr_step_gear2_ref.txt");
-    if (ref.empty()) {
-        FAIL() << "reference file validation/xfmr_step_gear2_ref.txt missing";
-    }
-
-    auto compare = [&](IntegrationMethod method, Real tol){
-        auto sim = simulate_method(method);
-        Real dt = kTransformerStep;
-        Real max_err = 0.0;
-        for (std::size_t i = 0; i < sim.size(); ++i) {
-            Real t = dt * static_cast<Real>(i);
-            Real vref = interp_ref(ref, t);
-            max_err = std::max(max_err, std::abs(sim[i] - vref));
-        }
-        std::cout << "[MutualInductanceTransient] gear2ref method=" << static_cast<int>(method)
-                  << " max_err=" << max_err << std::endl;
-        EXPECT_LT(max_err, tol);
-    };
-
-    // Reference data is from ngspice Gear2; compare BDF methods only.
-    compare(IntegrationMethod::GEAR2, kTolerance);
-    compare(IntegrationMethod::GEAR3, kTolerance);
-}
-
-TEST(MutualInductanceTransient, MatchesNgspiceGear2AdaptiveReference) {
-    auto ref = load_reference("validation/xfmr_step_gear2_adapt_ref.txt");
-    if (ref.empty()) {
-        FAIL() << "reference file validation/xfmr_step_gear2_adapt_ref.txt missing";
-    }
-
-    auto compare = [&](IntegrationMethod method, Real tol){
-        auto sim = simulate_method(method);
-        Real dt = kTransformerStep;
-        Real max_err = 0.0;
-        for (std::size_t i = 0; i < sim.size(); ++i) {
-            Real t = dt * static_cast<Real>(i);
-            Real vref = interp_ref(ref, t);
-            max_err = std::max(max_err, std::abs(sim[i] - vref));
-        }
-        std::cout << "[MutualInductanceTransient] gear2adapt method=" << static_cast<int>(method)
-                  << " max_err=" << max_err << std::endl;
-        EXPECT_LT(max_err, tol);
-    };
-
-    // Reference data is from ngspice Gear2 adaptive; compare BDF methods only.
-    compare(IntegrationMethod::GEAR2, kTolerance);
-    compare(IntegrationMethod::GEAR3, kTolerance);
-}
-
-// Adaptive-step reference (ngspice Gear3, maxstep=0.2ns, tran step=0.05ns)
-TEST(MutualInductanceTransient, MatchesNgspiceGear3AdaptiveReference) {
-    auto ref = load_reference("validation/xfmr_step_gear3_adapt_ref.txt");
-    if (ref.empty()) {
-        FAIL() << "reference file validation/xfmr_step_gear3_adapt_ref.txt missing";
-    }
-
-    auto compare = [&](IntegrationMethod method, Real tol){
-        auto sim = simulate_method(method);
-        Real dt = kTransformerStep;
-        Real max_err = 0.0;
-        for (std::size_t i = 0; i < sim.size(); ++i) {
-            Real t = dt * static_cast<Real>(i);
-            Real vref = interp_ref(ref, t);
-            max_err = std::max(max_err, std::abs(sim[i] - vref));
-        }
-        std::cout << "[MutualInductanceTransient] adaptive method=" << static_cast<int>(method)
-                  << " max_err=" << max_err << std::endl;
-        EXPECT_LT(max_err, tol);
-    };
-
-    // Reference data is from ngspice Gear3 adaptive; compare BDF methods only.
-    compare(IntegrationMethod::GEAR2, kTolerance);
-    compare(IntegrationMethod::GEAR3, kTolerance);
 }
 
 // ========================================

@@ -1,0 +1,15 @@
+* A pulse into two coupled inductors, k = 0.99, with a load of 50 ohm
+V1 in 0 DC 0 PULSE(0 1 0 0.1n 0.1n 5n 10n)
+L1 in n1 1u
+Rpri n1 0 1
+L2 out 0 1u
+K1 L1 L2 0.99
+Rload out 0 50
+.options method=gear reltol=1e-6 vntol=1e-9
+.tran 10p 20n 0 10p
+.control
+run
+wrdata validation/xfmr_step_ngspice.txt v(out)
+quit
+.endc
+.end
