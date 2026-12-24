@@ -72,12 +72,7 @@ BSIM3Core::BSIM3Core(const BSIM3Params& card, bool p_channel, Real temperature)
     weff_ = p_.get_weff();
     leff_cv_ = p_.get_leff_cv();
     weff_cv_ = p_.get_weff_cv();
-    const Real unit = p_.binunit == 1 ? 1e-6 : 1.0;
-    for (const auto& term : p_.binning) {
-        p_.*term.parameter += term.length * (unit / leff_) + term.width * (unit / weff_) +
-                              term.both * (unit / leff_) * (unit / weff_);
-    }
-    p_.binning.clear();
+    bsim::apply_binning(p_, leff_, weff_);
 
     // Doping, surface potential and body effect (A.10)
     if (std::isnan(p_.nch)) {

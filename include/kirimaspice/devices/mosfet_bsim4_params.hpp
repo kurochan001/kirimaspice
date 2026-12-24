@@ -27,11 +27,13 @@
 #include <array>
 
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/devices/bsim_binning.hpp"
 
 #include <limits>
 #include <map>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace kirimaspice::devices {
 
@@ -596,9 +598,12 @@ struct BSIM4Params {
     int tempmod = 0;        ///< Temperature model selector
 
     //==========================================================================
-    // Numerical Control Parameters (a kirimaspice extension)
+    // Binning: the terms LP, WP and PP of the card's parameters P (BSIM4
+    // manual, appendix A)
     //==========================================================================
 
+    int binunit = 1;        ///< 1: the terms take micrometres, else metres
+    std::vector<bsim::BinningTerm<BSIM4Params>> binning;  ///< Until compute_derived_params applies them
 
     //==========================================================================
     // Helper Methods
@@ -668,7 +673,10 @@ struct BSIM4Params {
     Real saturation_velocity(Real temperature) const;
 
     /// Initialize derived parameters from basic parameters
-    /// Call this after setting basic parameters like ndep, toxe, etc.
+    /// Call this after setting basic parameters like ndep, toxe, etc., the
+    /// size (W, L, NF) and TYPE: the defaults that follow from other
+    /// parameters are filled in, then the binning terms are applied, and the
+    /// rest follows from the result, in the order of b4set.c and b4temp.c.
     /// They are those at TNOM (b4temp.c): the temperature of the device enters
     /// the equations by the functions above.
     void compute_derived_params();
@@ -686,6 +694,12 @@ struct BSIM4Params {
         if (m < 1.0) return false;
         return effective_dimensions().validation_error() == nullptr;
     }
+
+private:
+    /// The values of the parameters that the card leaves out and whose
+    /// defaults follow from TYPE or from other parameters of the card
+    void fill_defaults();
+    void apply_binning();
 };
 
 /// BSIM4 parameters from the parameters of a .MODEL card (names in lower

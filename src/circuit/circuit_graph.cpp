@@ -854,7 +854,11 @@ void CircuitGraph::add_mosfet_bsim3_p(const std::string& name, const std::string
 template<class Mosfet>
 void CircuitGraph::add_mosfet_bsim4(const std::string& name, const std::string& drain, const std::string& gate,
                                     const std::string& source, const std::string& bulk,
-                                    const devices::BSIM4Params& params) {
+                                    const devices::BSIM4Params& card) {
+    // The resistances below take the parameters of this size and polarity
+    devices::BSIM4Params params = card;
+    params.type = Mosfet::device_type == DeviceType::MOSFET_BSIM4_N ? 1.0 : -1.0;
+    params.compute_derived_params();
     const Real gate_resistance = params.gate_electrode_resistance();
     const bool external_ldd = params.rdsmod == 1;
     const NodeId drain_id = external_ldd ? add_node(name + "#drain")
@@ -867,13 +871,12 @@ void CircuitGraph::add_mosfet_bsim4(const std::string& name, const std::string& 
     const NodeId bulk_id = add_node(bulk);
     if (external_ldd) {
         const auto model = std::make_shared<const devices::BSIM4Params>(params);
-        const Real polarity = Mosfet::device_type == DeviceType::MOSFET_BSIM4_N ? 1.0 : -1.0;
         auto add_access = [&](const std::string& terminal, NodeId inner, bool is_source) {
             const NodeId outer = add_node(terminal);
             const auto branch = static_cast<BranchId>(voltage_sources_.size());
             const auto access_name = name + (is_source ? "#rs" : "#rd");
             auto access = std::make_shared<devices::BSIM4AccessResistance>(
-                next_device_id_++, access_name, outer, inner, gate_id, bulk_id, branch, model, is_source, polarity);
+                next_device_id_++, access_name, outer, inner, gate_id, bulk_id, branch, model, is_source, params.type);
             voltage_sources_.push_back(access);
             register_device(access_name, access);
             auto [edge, added] = boost::add_edge(outer, inner, graph_);

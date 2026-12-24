@@ -128,7 +128,6 @@ BSIM3Params bsim3_params_from_card(const std::map<std::string, Real>& card, bool
     // card without them (A.10, notes nI-1 and nI-2)
     p.vth0 = p.k1 = p.k2 = P::kFromOthers;
 
-    std::map<std::string, P::Binning> binning;
     for (const auto& [name, value] : card) {
         const auto selector = [&](int& target) { target = static_cast<int>(std::lround(value)); };
         if (name == "level" || name == "version" || name == "paramchk") continue;
@@ -144,16 +143,13 @@ BSIM3Params bsim3_params_from_card(const std::map<std::string, Real>& card, bool
         }
         const std::string base = name.substr(1);
         if (std::string_view("lwp").find(name[0]) != std::string_view::npos && can_be_binned(base)) {
-            auto& terms = binning[base];
-            terms.parameter = bsim3_card_parameter(base);
-            (name[0] == 'l' ? terms.length : name[0] == 'w' ? terms.width : terms.both) = value;
+            p.binning.push_back({bsim3_card_parameter(base), name[0], value});
             continue;
         }
         if (unused && !((name == "nqsmod" || name == "acnqsmod" || name == "acm") && value == 0.0)) {
             unused->push_back(name);
         }
     }
-    for (const auto& [name, terms] : binning) p.binning.push_back(terms);
     // Dopings are per cm^3; a value above the largest plausible one is per m^3
     if (p.nch > 1e20) p.nch *= 1e-6;
     if (p.ngate > 1e23) p.ngate *= 1e-6;

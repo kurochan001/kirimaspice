@@ -29,7 +29,10 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
+#include <set>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 #include <spdlog/spdlog.h>
 
@@ -402,7 +405,64 @@ void BSIM4Params::check_gate_tunnelling() const {
     }
 }
 
+void BSIM4Params::fill_defaults() {
+    const bool p_channel = type < 0.0;
+    auto fill = [](Real& parameter, Real value) {
+        if (std::isnan(parameter)) parameter = value;
+    };
+    // U0, EU and UCS that the card does not give take the defaults of its TYPE
+    // (BSIM4 manual, appendix A; the BSIM4 4.8.3 code): U0 = 0.067 m^2/Vs and
+    // EU = UCS = 1.67 for NMOS, 0.025 m^2/Vs and 1.0 for PMOS
+    if (!u0_given) u0 = p_channel ? 0.025 : 0.067;
+    if (!eu_given) eu = p_channel ? 1.0 : 1.67;
+    if (!ucs_given) ucs = p_channel ? 1.0 : 1.67;
+    fill(noia, p_channel ? 6.188e40 : 6.25e41);
+    fill(noib, p_channel ? 1.5e25 : 3.125e26);
+
+    const Real coxe = epsrox * eps0 / toxe;
+    // BSIM4 manual section 7.5.1, eq. 7.86. An explicit CF=0 disables the
+    // outer fringe on both sides of the gate.
+    fill(cf, 2.0 * epsrox * eps0 / std::numbers::pi * std::log1p(4.0e-7 / toxe));
+    fill(ckappad, ckappas);
+    // BSIM4 section 7.5 and appendix A, note 6. An explicitly supplied
+    // zero disables that overlap. Only an explicitly positive DLC selects
+    // the oxide-length formula, even when the C-V length defaults to LINT.
+    auto overlap = [&](Real ldd) {
+        return dlc > 0.0 ? std::max(dlc * coxe - ldd, 0.0) : 0.6 * xj * coxe;
+    };
+    fill(cgso, overlap(cgsl));
+    fill(cgdo, overlap(cgdl));
+    fill(cgbo, 2.0 * cv_width_reduction() * coxe);
+
+    // GISL takes the parameters of GIDL that its own card lines leave out
+    fill(agisl, agidl);
+    fill(bgisl, bgidl);
+    fill(cgisl, cgidl);
+    fill(egisl, egidl);
+    fill(rgisl, rgidl);
+    fill(kgisl, kgidl);
+    fill(fgisl, fgidl);
+    // The barrier of the gate oxide to electrons, or to holes
+    for (Real* a : {&aigc, &aigs, &aigd}) fill(*a, p_channel ? 9.80e-3 : 1.36e-2);
+    for (Real* b : {&bigc, &bigs, &bigd}) fill(*b, p_channel ? 7.59e-4 : 1.71e-3);
+    for (Real* c : {&cigc, &cigs, &cigd}) fill(*c, p_channel ? 0.03 : 0.075);
+}
+
+void BSIM4Params::apply_binning() {
+    if (binning.empty()) return;
+    const auto size = effective_dimensions();
+    if (const char* error = size.validation_error()) throw std::domain_error(error);
+    // VFB that the card does not give is no value to add to: it is -1 V where
+    // VTH0 follows from it, and follows from VTH0 otherwise (b4temp.c). VTH0,
+    // K1, K2, GAMMA1, GAMMA2 and VBX are computed below in the same case.
+    if (!vfb_given) std::erase_if(binning, [](const auto& term) { return term.parameter == &BSIM4Params::vfb; });
+    bsim::apply_binning(*this, size.length, size.width);
+    u0_given = eu_given = ucs_given = true;  // so that the defaults do not replace them later
+}
+
 void BSIM4Params::compute_derived_params() {
+    fill_defaults();
+    apply_binning();
     if (pdits < 0.0 || pditsl < 0.0) {
         throw std::domain_error("BSIM4 PDITS and PDITSL must be nonnegative");
     }
@@ -410,18 +470,6 @@ void BSIM4Params::compute_derived_params() {
     // The intrinsic carrier density at TNOM, which phi and Vbi take [cm^-3]
     const Real ni = intrinsic_density(tnom);
 
-    // U0, EU and UCS that the card does not give take the defaults of its TYPE
-    // (BSIM4 manual, appendix A; the BSIM4 4.8.3 code): U0 = 0.067 m^2/Vs and
-    // EU = UCS = 1.67 for NMOS, 0.025 m^2/Vs and 1.0 for PMOS
-    if (!u0_given) {
-        u0 = (type > 0.0) ? 0.067 : 0.025;
-    }
-    if (!eu_given) {
-        eu = (type > 0.0) ? 1.67 : 1.0;
-    }
-    if (!ucs_given) {
-        ucs = (type > 0.0) ? 1.67 : 1.0;
-    }
     // A negative exponent is 0 (b4temp.c)
     eu = std::max(eu, 0.0);
     ucs = std::max(ucs, 0.0);
@@ -538,7 +586,7 @@ void BSIM4Params::compute_derived_params() {
 namespace {
 
 // The parameters of a card that are taken as they are written, by name. TOX is
-// another name of TOXE, and VTO of VTH0.
+// another name of TOXE, and VTO and VTHO of VTH0.
 const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
     using P = BSIM4Params;
     static const std::map<std::string, Real P::*> parameters = {
@@ -549,7 +597,7 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
         {"cit", &P::cit}, {"nfactor", &P::nfactor}, {"tnfactor", &P::tnfactor}, {"xj", &P::xj}, {"vsat", &P::vsat},
         {"at", &P::at}, {"a0", &P::a0}, {"ags", &P::ags}, {"a1", &P::a1}, {"a2", &P::a2}, {"keta", &P::keta},
         {"nsub", &P::nsub}, {"phi", &P::phi}, {"phin", &P::phin}, {"gamma1", &P::gamma1}, {"gamma2", &P::gamma2},
-        {"vbx", &P::vbx}, {"vbm", &P::vbm}, {"xt", &P::xt}, {"vth0", &P::vth0}, {"vfb", &P::vfb}, {"vto", &P::vth0},
+        {"vbx", &P::vbx}, {"vbm", &P::vbm}, {"xt", &P::xt}, {"vth0", &P::vth0}, {"vfb", &P::vfb}, {"vto", &P::vth0}, {"vtho", &P::vth0},
         {"k1", &P::k1}, {"k2", &P::k2}, {"k3", &P::k3}, {"k3b", &P::k3b}, {"w0", &P::w0}, {"dvt0", &P::dvt0},
         {"dvt1", &P::dvt1}, {"dvt2", &P::dvt2}, {"dvt0w", &P::dvt0w}, {"dvt1w", &P::dvt1w}, {"dvt2w", &P::dvt2w},
         {"dvtp0", &P::dvtp0}, {"dvtp1", &P::dvtp1}, {"dvtp2", &P::dvtp2}, {"dvtp3", &P::dvtp3}, {"dvtp4", &P::dvtp4},
@@ -589,6 +637,27 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
         {"ntox", &P::ntox}, {"toxref", &P::toxref}, {"vfbsdoff", &P::vfbsdoff}, {"tvfbsdoff", &P::tvfbsdoff},
     };
     return parameters;
+}
+
+// The parameters P that may have the binning terms LP, WP and PP: those that
+// b4temp.c of the BSIM4 4.8.3 code bins, without the names of effects that
+// the model does not compute (ALPHA0, DWG, ...)
+bool can_be_binned(const std::string& name) {
+    static const std::set<std::string> names = {
+        "a0", "a1", "a2", "acde", "agidl", "agisl", "ags", "aigbacc", "aigbinv", "aigc", "aigd", "aigs", "aigsd",
+        "at", "b0", "b1", "bgidl", "bgisl", "bigbacc", "bigbinv", "bigc", "bigd", "bigs", "bigsd", "cdsc", "cdscb",
+        "cdscd", "cf", "cgdl", "cgidl", "cgisl", "cgsl", "cigbacc", "cigbinv", "cigc", "cigd", "cigs", "cigsd",
+        "cit", "ckappad", "ckappas", "clc", "cle", "delta", "drout", "dsub", "dvt0", "dvt0w", "dvt1", "dvt1w",
+        "dvt2", "dvt2w", "dvtp0", "dvtp1", "dvtp2", "dvtp3", "dvtp4", "dvtp5", "egidl", "egisl", "eigbinv", "eta0",
+        "etab", "eu", "fgidl", "fgisl", "fprout", "gamma1", "gamma2", "k1", "k2", "k3", "k3b", "keta", "kgidl",
+        "kgisl", "kt1", "kt1l", "kt2", "lp", "lpe0", "lpeb", "minv", "minvcv", "moin", "ndep", "nfactor", "ngate",
+        "nigbacc", "nigbinv", "nigc", "noff", "nsd", "nsub", "ntox", "pclm", "pdiblc1", "pdiblc2", "pdiblcb",
+        "pdits", "pditsd", "phin", "pigcd", "poxedge", "prt", "prwb", "prwg", "pscbe1", "pscbe2", "pvag", "rdsw",
+        "rdw", "rgidl", "rgisl", "rsw", "teta0", "tnfactor", "tvfbsdoff", "tvoff", "tvoffcv", "u0", "ua", "ua1",
+        "ub", "ub1", "uc", "uc1", "ucs", "ucste", "ud", "ud1", "up", "ute", "vbm", "vbx", "vfb", "vfbcv",
+        "vfbsdoff", "voff", "voffcv", "vsat", "vth0", "vtho", "w0", "wr", "xj", "xrcrg1", "xrcrg2", "xt"
+    };
+    return names.contains(name);
 }
 
 }  // namespace
@@ -637,7 +706,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     bsim4_params.u0_given = model_params.count("u0") > 0;
     bsim4_params.eu_given = model_params.count("eu") > 0;
     bsim4_params.ucs_given = model_params.count("ucs") > 0;
-    bsim4_params.vth0_given = model_params.count("vth0") > 0 || model_params.count("vto") > 0;
+    bsim4_params.vth0_given = model_params.count("vth0") > 0 || model_params.count("vto") > 0 ||
+                              model_params.count("vtho") > 0;
     bsim4_params.vfb_given = model_params.count("vfb") > 0;
 
     // Dopings are per cm^3. As in the BSIM4 4.8.3 code (b4mpar.c), a value
@@ -647,13 +717,55 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     // A value for source and drain together goes before their own values, as
     // in the BSIM4 4.8.3 code (b4set.c)
     struct SharedValue {
+        std::string source_name;
         Real BSIM4Params::*source;
+        std::string drain_name;
         Real BSIM4Params::*drain;
     };
     static const std::map<std::string, SharedValue> source_and_drain = {
-        {"aigsd", {&BSIM4Params::aigs, &BSIM4Params::aigd}},
-        {"bigsd", {&BSIM4Params::bigs, &BSIM4Params::bigd}},
-        {"cigsd", {&BSIM4Params::cigs, &BSIM4Params::cigd}},
+        {"aigsd", {"aigs", &BSIM4Params::aigs, "aigd", &BSIM4Params::aigd}},
+        {"bigsd", {"bigs", &BSIM4Params::bigs, "bigd", &BSIM4Params::bigd}},
+        {"cigsd", {"cigs", &BSIM4Params::cigs, "cigd", &BSIM4Params::cigd}},
+    };
+
+    // A term LP, WP or PP of a parameter P, with the unit of P
+    auto add_binning_terms = [&](const std::string& key, Real value) {
+        using P = BSIM4Params;
+        const std::string base = key.substr(1);
+        if (std::string_view("lwp").find(key[0]) == std::string_view::npos || !can_be_binned(base)) return false;
+        auto add = [&](Real P::* parameter, Real term) { bsim4_params.binning.push_back({parameter, key[0], term}); };
+        auto given = [&](const std::string& name) { return model_params.contains(name); };
+
+        if (base == "ndep") add(&P::ndep, per_cm3(value, 1e20));
+        else if (base == "nsd") add(&P::nsd, per_cm3(value, 1e23));
+        else if (base == "ngate") add(&P::ngate, per_cm3(value, 1e23));
+        else if (base == "fprout") add(&P::fprout, value);
+        else if (const auto shared = source_and_drain.find(base); shared != source_and_drain.end()) {
+            // The terms of AIGSD count, for source and drain, unless the card
+            // gives AIGS or AIGD without AIGSD (b4set.c); so do BIGSD's and CIGSD's
+            if (!given(base) && (given(shared->second.source_name) || given(shared->second.drain_name))) return false;
+            add(shared->second.source, value);
+            add(shared->second.drain, value);
+        } else {
+            for (const auto& [name, both] : source_and_drain) {
+                // ... and those of AIGS and AIGD in that case only
+                if ((base == both.source_name || base == both.drain_name) &&
+                    (given(name) || !(given(both.source_name) || given(both.drain_name)))) return false;
+            }
+            const auto parameter = card_parameters().at(base);
+            add(parameter, value);
+            // A term of GISL that the card does not give is that of GIDL
+            for (const auto& [gidl, gisl_name, gisl] : {std::tuple{&P::agidl, "agisl", &P::agisl},
+                                                        {&P::bgidl, "bgisl", &P::bgisl},
+                                                        {&P::cgidl, "cgisl", &P::cgisl},
+                                                        {&P::egidl, "egisl", &P::egisl},
+                                                        {&P::rgidl, "rgisl", &P::rgisl},
+                                                        {&P::kgidl, "kgisl", &P::kgisl},
+                                                        {&P::fgidl, "fgisl", &P::fgisl}}) {
+                if (parameter == gidl && !given(key[0] + std::string(gisl_name))) add(gisl, value);
+            }
+        }
+        return true;
     };
 
     for (const auto& [key, value] : model_params) {
@@ -686,6 +798,10 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "igbmod") bsim4_params.igbmod = static_cast<int>(value);
         else if (key == "igcmod") bsim4_params.igcmod = static_cast<int>(value);
         else if (source_and_drain.contains(key) || key == "dlcig" || key == "dlcigd") {}  // below
+        else if (key == "binunit") bsim4_params.binunit = static_cast<int>(value);
+        // The size that a card is for: the element line's choice among cards
+        else if (key == "lmin" || key == "lmax" || key == "wmin" || key == "wmax") {}
+        else if (add_binning_terms(key, value)) {}
         // Every other name is not used and is named in a warning, also the
         // names of effects that the model does not compute: the bias
         // dependence of Weff (DWG, DWB), the impact-ionization current
@@ -848,6 +964,9 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     if (bsim4_params.u0_given && bsim4_params.u0 > 1.0) {
         Real original_u0 = bsim4_params.u0;
         bsim4_params.u0 *= 1e-4;
+        for (auto& term : bsim4_params.binning) {
+            if (term.parameter == &BSIM4Params::u0) term.value *= 1e-4;
+        }
         spdlog::warn("BSIM4 model {}: u0={} interpreted as cm^2/Vs. Converted to {:.3e} m^2/Vs (×1e-4).",
                      model_name, original_u0, bsim4_params.u0);
     }

@@ -970,13 +970,38 @@ parameters select a model:
 | `MOBMOD` | 1 | mobility: 1 by the threshold and the gate voltage, 2 by the gate voltage alone (for depletion devices), 3 as 1 with a stronger effect of the bulk |
 | `CAPMOD` | 3 | charges: 0 long channel, 1 and 2 one equation for short channels, 3 with the finite thickness of the charge layer |
 | `NOIMOD` | 1 | flicker by `KF` and `AF` (1, 4, 5) or by `NOIA`, `NOIB` and `NOIC` (2, 3, 6); thermal by the conductances (1, 3), the same with a smooth linear region (5, 6) or by the channel charge (2, 4) |
-| `BINUNIT` | 1 | unit of the size in the binning parameters (`LVTH0`, `WVTH0`, `PVTH0` and so on): 1 micrometres, otherwise metres |
+| `BINUNIT` | 1 | unit of the size in the [binning parameters](#binning-of-bsim3-and-bsim4-cards): 1 micrometres, otherwise metres |
 
 `XPART` divides the channel charge in saturation between drain and source as
 for BSIM4. The sheet resistance `RSH` times `NRD` and `NRS` gives resistors of
 their own, `<name>#rd` and `<name>#rs`. `ALPHA0`, `ALPHA1` and `BETA0` set the
 impact ionization current from the drain to the bulk.
 [Known issues](../KNOWN_ISSUES.md#device-models) says what is missing.
+
+### Binning of BSIM3 and BSIM4 cards
+
+A parameter of the card can depend on the size of the transistor. `LVTH0`,
+`WVTH0` and `PVTH0` do this for `VTH0`, and the same three letters stand
+before the name of most other parameters:
+
+`P = P0 + LP / Leff + WP / Weff + PP / (Leff Weff)`
+
+`Leff` and `Weff` are the effective length and the effective width of one
+finger, in micrometres with `BINUNIT=1` (the default) and in metres otherwise.
+The parameters that take these terms are those of Berkeley's BSIM3v3.3 manual
+(appendix D) and of the BSIM4 4.8.3 code; a term of a parameter that the
+model does not use, such as `LALPHA0` for BSIM4, is named in a warning.
+For BSIM4:
+
+- The terms of `AIGSD`, `BIGSD` and `CIGSD` count for source and drain. Those of
+  `AIGS` and `AIGD` count instead when the card gives `AIGS` or `AIGD` and no
+  `AIGSD`; the ones that do not count are named in a warning.
+- A term of a GISL parameter that the card leaves out, such as `LAGISL`, is
+  that of GIDL (`LAGIDL`).
+- A term has the unit of its parameter: with `U0` above 1, in cm²/Vs, `LU0` is
+  in cm²/Vs times the unit of length too.
+- `VTH0`, `K1`, `K2` and `VFB` that the card leaves out follow from other
+  parameters, and their terms change nothing.
 
 ### BSIM4 gate-induced leakage (`LEVEL=14` or `54`)
 

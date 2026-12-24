@@ -196,62 +196,24 @@ BSIM4ShortChannelFactor bsim4_short_channel_factor(Real x) {
     return {factor.value, factor.slope[0]};
 }
 
-BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
-    : params_(params), dimensions_(params.effective_dimensions()),
-      drain_geometry_(params.junction_geometry(false)), source_geometry_(params.junction_geometry(true)),
-      polarity_(p_channel ? -1.0 : 1.0),
-      pocket_amplitude_(params.asymmetric_pocket_amplitude()) {
-    // Align parameter polarity with device type for vtfbphi2/vfb calculations
-    params_.type = polarity_;
-    if (std::isnan(params_.noia)) params_.noia = p_channel ? 6.188e40 : 6.25e41;
-    if (std::isnan(params_.noib)) params_.noib = p_channel ? 1.5e25 : 3.125e26;
-    // BSIM4 manual section 7.5.1, eq. 7.86. An explicit CF=0 disables the
-    // outer fringe on both sides of the gate.
-    if (std::isnan(params_.cf)) {
-        params_.cf = (2.0 * params_.epsrox * eps0 / std::numbers::pi) *
-                     std::log1p(4.0e-7 / params_.toxe);
-    }
-    if (const char* error = dimensions_.validation_error()) throw std::domain_error(error);
-    // BSIM4 section 7.5 and appendix A, note 6. An explicitly supplied
-    // zero disables that overlap. Only an explicitly positive DLC selects
-    // the oxide-length formula, even when the C-V length defaults to LINT.
-    const Real coxe = params_.epsrox * eps0 / params_.toxe;
-    auto overlap = [&](Real supplied, Real ldd) {
-        if (!std::isnan(supplied)) return supplied;
-        return params_.dlc > 0.0 ? std::max(params_.dlc * coxe - ldd, 0.0)
-                                 : 0.6 * params_.xj * coxe;
-    };
-    if (std::isnan(params_.ckappad)) params_.ckappad = params_.ckappas;
-    // GISL takes the parameters of GIDL that its own card lines leave out
-    for (auto [gisl, gidl] : {std::pair{&BSIM4Params::agisl, &BSIM4Params::agidl},
-                              {&BSIM4Params::bgisl, &BSIM4Params::bgidl},
-                              {&BSIM4Params::cgisl, &BSIM4Params::cgidl},
-                              {&BSIM4Params::egisl, &BSIM4Params::egidl},
-                              {&BSIM4Params::rgisl, &BSIM4Params::rgidl},
-                              {&BSIM4Params::kgisl, &BSIM4Params::kgidl},
-                              {&BSIM4Params::fgisl, &BSIM4Params::fgidl}}) {
-        if (std::isnan(params_.*gisl)) params_.*gisl = params_.*gidl;
-    }
-    // The barrier of the gate oxide to electrons, or to holes
-    params_.check_gate_tunnelling();
-    for (auto [parameter, electrons, holes] : {std::tuple{&BSIM4Params::aigc, 1.36e-2, 9.80e-3},
-                                               {&BSIM4Params::aigs, 1.36e-2, 9.80e-3},
-                                               {&BSIM4Params::aigd, 1.36e-2, 9.80e-3},
-                                               {&BSIM4Params::bigc, 1.71e-3, 7.59e-4},
-                                               {&BSIM4Params::bigs, 1.71e-3, 7.59e-4},
-                                               {&BSIM4Params::bigd, 1.71e-3, 7.59e-4},
-                                               {&BSIM4Params::cigc, 0.075, 0.03},
-                                               {&BSIM4Params::cigs, 0.075, 0.03},
-                                               {&BSIM4Params::cigd, 0.075, 0.03}}) {
-        if (std::isnan(params_.*parameter)) params_.*parameter = p_channel ? holes : electrons;
-    }
-    params_.ckappas = std::max(0.02, params_.ckappas);
-    params_.ckappad = std::max(0.02, params_.ckappad);
-    params_.cgso = overlap(params_.cgso, params_.cgsl);
-    params_.cgdo = overlap(params_.cgdo, params_.cgdl);
-    if (std::isnan(params_.cgbo)) params_.cgbo = 2.0 * params_.cv_width_reduction() * coxe;
-    params_.compute_derived_params();
+// The parameters of a device of the given polarity, with their defaults, the
+// binning terms and the derived ones
+static BSIM4Params completed(BSIM4Params params, bool p_channel) {
+    // The dimensions first: the binning divides by them
+    if (const char* error = params.effective_dimensions().validation_error()) throw std::domain_error(error);
+    params.type = p_channel ? -1.0 : 1.0;
+    params.compute_derived_params();
+    params.check_gate_tunnelling();
+    params.ckappas = std::max(0.02, params.ckappas);
+    params.ckappad = std::max(0.02, params.ckappad);
+    return params;
 }
+
+BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
+    : params_(completed(params, p_channel)), dimensions_(params_.effective_dimensions()),
+      drain_geometry_(params_.junction_geometry(false)), source_geometry_(params_.junction_geometry(true)),
+      polarity_(p_channel ? -1.0 : 1.0),
+      pocket_amplitude_(params_.asymmetric_pocket_amplitude()) {}
 
 BSIM4Core::Constants BSIM4Core::constants(Real given_temperature) const {
     const auto& p = params_;

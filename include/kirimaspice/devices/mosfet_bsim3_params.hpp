@@ -7,6 +7,7 @@
 #pragma once
 
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/devices/bsim_binning.hpp"
 
 #include <limits>
 #include <map>
@@ -167,13 +168,7 @@ struct BSIM3Params {
     Real nrs = 1.0, nrd = 1.0;    ///< Their squares
     Real m = 1.0;                 ///< Devices in parallel
 
-    /// The binning terms of one parameter (appendix D):
-    /// P = P0 + length / Leff + width / Weff + both / (Leff Weff)
-    struct Binning {
-        Real BSIM3Params::* parameter;
-        Real length = 0.0, width = 0.0, both = 0.0;
-    };
-    std::vector<Binning> binning;
+    std::vector<bsim::BinningTerm<BSIM3Params>> binning;  ///< Until they are applied (bsim::apply_binning)
 
     /// Effective channel length and width without the bias dependence (B.1.9) [m]
     Real get_leff() const;
