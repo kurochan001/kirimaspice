@@ -535,6 +535,63 @@ void BSIM4Params::compute_derived_params() {
     coxp = epsrox * eps0 / (toxp > 0.0 ? toxp : toxe);
 }
 
+namespace {
+
+// The parameters of a card that are taken as they are written, by name. TOX is
+// another name of TOXE, and VTO of VTH0.
+const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
+    using P = BSIM4Params;
+    static const std::map<std::string, Real P::*> parameters = {
+        {"version", &P::version}, {"tox", &P::toxe}, {"toxe", &P::toxe}, {"toxp", &P::toxp}, {"toxm", &P::toxm},
+        {"dtox", &P::dtox}, {"epsrox", &P::epsrox}, {"eot", &P::eot}, {"vddeot", &P::vddeot},
+        {"tempeot", &P::tempeot}, {"leffeot", &P::leffeot}, {"weffeot", &P::weffeot}, {"phieot", &P::phieot},
+        {"ados", &P::ados}, {"bdos", &P::bdos}, {"cdsc", &P::cdsc}, {"cdscb", &P::cdscb}, {"cdscd", &P::cdscd},
+        {"cit", &P::cit}, {"nfactor", &P::nfactor}, {"tnfactor", &P::tnfactor}, {"xj", &P::xj}, {"vsat", &P::vsat},
+        {"at", &P::at}, {"a0", &P::a0}, {"ags", &P::ags}, {"a1", &P::a1}, {"a2", &P::a2}, {"keta", &P::keta},
+        {"nsub", &P::nsub}, {"phi", &P::phi}, {"phin", &P::phin}, {"gamma1", &P::gamma1}, {"gamma2", &P::gamma2},
+        {"vbx", &P::vbx}, {"vbm", &P::vbm}, {"xt", &P::xt}, {"vth0", &P::vth0}, {"vfb", &P::vfb}, {"vto", &P::vth0},
+        {"k1", &P::k1}, {"k2", &P::k2}, {"k3", &P::k3}, {"k3b", &P::k3b}, {"w0", &P::w0}, {"dvt0", &P::dvt0},
+        {"dvt1", &P::dvt1}, {"dvt2", &P::dvt2}, {"dvt0w", &P::dvt0w}, {"dvt1w", &P::dvt1w}, {"dvt2w", &P::dvt2w},
+        {"dvtp0", &P::dvtp0}, {"dvtp1", &P::dvtp1}, {"dvtp2", &P::dvtp2}, {"dvtp3", &P::dvtp3}, {"dvtp4", &P::dvtp4},
+        {"dvtp5", &P::dvtp5}, {"drout", &P::drout}, {"dsub", &P::dsub}, {"lpe0", &P::lpe0}, {"lpeb", &P::lpeb},
+        {"kt1", &P::kt1}, {"kt1l", &P::kt1l}, {"kt2", &P::kt2}, {"u0", &P::u0}, {"ua", &P::ua}, {"ub", &P::ub},
+        {"uc", &P::uc}, {"ud", &P::ud}, {"up", &P::up}, {"lp", &P::lp}, {"eu", &P::eu}, {"ucs", &P::ucs},
+        {"ucste", &P::ucste}, {"voff", &P::voff}, {"voffl", &P::voffl}, {"tvoff", &P::tvoff}, {"delta", &P::delta},
+        {"rsh", &P::rsh}, {"rshg", &P::rshg}, {"xrcrg1", &P::xrcrg1}, {"xrcrg2", &P::xrcrg2}, {"xgl", &P::xgl},
+        {"rdsw", &P::rdsw}, {"rdswmin", &P::rdswmin}, {"rswmin", &P::rswmin}, {"rdwmin", &P::rdwmin},
+        {"rsw", &P::rsw}, {"rdw", &P::rdw}, {"prwg", &P::prwg}, {"prwb", &P::prwb}, {"prt", &P::prt},
+        {"eta0", &P::eta0}, {"teta0", &P::teta0}, {"etab", &P::etab}, {"pdits", &P::pdits}, {"pditsd", &P::pditsd},
+        {"pditsl", &P::pditsl}, {"pclm", &P::pclm}, {"pdiblc1", &P::pdiblc1}, {"pdiblc2", &P::pdiblc2},
+        {"pdiblcb", &P::pdiblcb}, {"pscbe1", &P::pscbe1}, {"pscbe2", &P::pscbe2}, {"pvag", &P::pvag}, {"wr", &P::wr},
+        {"b0", &P::b0}, {"b1", &P::b1}, {"ute", &P::ute}, {"ua1", &P::ua1}, {"ub1", &P::ub1}, {"uc1", &P::uc1},
+        {"ud1", &P::ud1}, {"cgso", &P::cgso}, {"cgdo", &P::cgdo}, {"cgbo", &P::cgbo}, {"cgsl", &P::cgsl},
+        {"cgdl", &P::cgdl}, {"ckappas", &P::ckappas}, {"ckappad", &P::ckappad}, {"cf", &P::cf}, {"lint", &P::lint},
+        {"wint", &P::wint}, {"ll", &P::ll}, {"lw", &P::lw}, {"lwl", &P::lwl}, {"lln", &P::lln}, {"lwn", &P::lwn},
+        {"llc", &P::llc}, {"lwc", &P::lwc}, {"lwlc", &P::lwlc}, {"wl", &P::wl}, {"ww", &P::ww}, {"wwl", &P::wwl},
+        {"wln", &P::wln}, {"wwn", &P::wwn}, {"wlc", &P::wlc}, {"wwc", &P::wwc}, {"wwlc", &P::wwlc}, {"xl", &P::xl},
+        {"xw", &P::xw}, {"xpart", &P::xpart}, {"clc", &P::clc}, {"cle", &P::cle}, {"acde", &P::acde},
+        {"moin", &P::moin}, {"vfbcv", &P::vfbcv}, {"noff", &P::noff}, {"voffcv", &P::voffcv},
+        {"tvoffcv", &P::tvoffcv}, {"minv", &P::minv}, {"minvcv", &P::minvcv}, {"voffcvl", &P::voffcvl},
+        {"dlc", &P::dlc}, {"dwc", &P::dwc}, {"dmcg", &P::dmcg}, {"dmci", &P::dmci}, {"dmdg", &P::dmdg},
+        {"dmcgt", &P::dmcgt}, {"dwj", &P::dwj}, {"tcj", &P::tcj}, {"tcjsw", &P::tcjsw}, {"tcjswg", &P::tcjswg},
+        {"tpb", &P::tpb}, {"tpbsw", &P::tpbsw}, {"tpbswg", &P::tpbswg}, {"jtweff", &P::jtweff}, {"jsd", &P::jsd},
+        {"noia", &P::noia}, {"noib", &P::noib}, {"noic", &P::noic}, {"em", &P::em}, {"lintnoi", &P::lintnoi},
+        {"af", &P::af}, {"ef", &P::ef}, {"kf", &P::kf}, {"rnoia", &P::rnoia}, {"rnoib", &P::rnoib},
+        {"rnoic", &P::rnoic}, {"tnoia", &P::tnoia}, {"tnoib", &P::tnoib}, {"tnoic", &P::tnoic}, {"ntnoi", &P::ntnoi},
+        {"gidlclamp", &P::gidlclamp}, {"agidl", &P::agidl}, {"bgidl", &P::bgidl}, {"cgidl", &P::cgidl},
+        {"egidl", &P::egidl}, {"rgidl", &P::rgidl}, {"kgidl", &P::kgidl}, {"fgidl", &P::fgidl}, {"agisl", &P::agisl},
+        {"bgisl", &P::bgisl}, {"cgisl", &P::cgisl}, {"egisl", &P::egisl}, {"rgisl", &P::rgisl}, {"kgisl", &P::kgisl},
+        {"fgisl", &P::fgisl}, {"aigc", &P::aigc}, {"bigc", &P::bigc}, {"cigc", &P::cigc}, {"aigs", &P::aigs},
+        {"bigs", &P::bigs}, {"cigs", &P::cigs}, {"aigd", &P::aigd}, {"bigd", &P::bigd}, {"cigd", &P::cigd},
+        {"aigbacc", &P::aigbacc}, {"bigbacc", &P::bigbacc}, {"cigbacc", &P::cigbacc}, {"nigbacc", &P::nigbacc},
+        {"aigbinv", &P::aigbinv}, {"bigbinv", &P::bigbinv}, {"cigbinv", &P::cigbinv}, {"eigbinv", &P::eigbinv},
+        {"nigbinv", &P::nigbinv}, {"nigc", &P::nigc}, {"poxedge", &P::poxedge}, {"pigcd", &P::pigcd},
+        {"ntox", &P::ntox}, {"toxref", &P::toxref}, {"vfbsdoff", &P::vfbsdoff}, {"tvfbsdoff", &P::tvfbsdoff},
+    };
+    return parameters;
+}
+
+}  // namespace
 
 bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real value) {
     if (key == "w") p.w = value;
@@ -587,20 +644,6 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     // above the largest plausible one is per m^3.
     auto per_cm3 = [](Real doping, Real largest) { return doping > largest ? doping * 1e-6 : doping; };
 
-    // The parameters of the gate tunnelling current
-    static const std::map<std::string, Real BSIM4Params::*> gate_tunnelling = {
-        {"aigc", &BSIM4Params::aigc}, {"bigc", &BSIM4Params::bigc}, {"cigc", &BSIM4Params::cigc},
-        {"aigs", &BSIM4Params::aigs}, {"bigs", &BSIM4Params::bigs}, {"cigs", &BSIM4Params::cigs},
-        {"aigd", &BSIM4Params::aigd}, {"bigd", &BSIM4Params::bigd}, {"cigd", &BSIM4Params::cigd},
-        {"aigbacc", &BSIM4Params::aigbacc}, {"bigbacc", &BSIM4Params::bigbacc},
-        {"cigbacc", &BSIM4Params::cigbacc}, {"nigbacc", &BSIM4Params::nigbacc},
-        {"aigbinv", &BSIM4Params::aigbinv}, {"bigbinv", &BSIM4Params::bigbinv},
-        {"cigbinv", &BSIM4Params::cigbinv}, {"eigbinv", &BSIM4Params::eigbinv},
-        {"nigbinv", &BSIM4Params::nigbinv}, {"nigc", &BSIM4Params::nigc},
-        {"poxedge", &BSIM4Params::poxedge}, {"pigcd", &BSIM4Params::pigcd},
-        {"ntox", &BSIM4Params::ntox}, {"toxref", &BSIM4Params::toxref},
-        {"vfbsdoff", &BSIM4Params::vfbsdoff}, {"tvfbsdoff", &BSIM4Params::tvfbsdoff},
-    };
     // A value for source and drain together goes before their own values, as
     // in the BSIM4 4.8.3 code (b4set.c)
     struct SharedValue {
@@ -614,247 +657,34 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     };
 
     for (const auto& [key, value] : model_params) {
-        // Process Parameters
-        if (key == "version") bsim4_params.version = value;
-        else if (key == "tox") bsim4_params.toxe = value;  // TOX is alias for TOXE in BSIM4
-        else if (key == "toxe") bsim4_params.toxe = value;
-        else if (key == "toxp") bsim4_params.toxp = value;
-        else if (key == "toxm") bsim4_params.toxm = value;
-        else if (key == "dtox") bsim4_params.dtox = value;
-        else if (key == "epsrox") bsim4_params.epsrox = value;
-        else if (key == "eot") bsim4_params.eot = value;
-        else if (key == "vddeot") bsim4_params.vddeot = value;
-        else if (key == "tempeot") bsim4_params.tempeot = value;
-        else if (key == "leffeot") bsim4_params.leffeot = value;
-        else if (key == "weffeot") bsim4_params.weffeot = value;
-        else if (key == "phieot") bsim4_params.phieot = value;
-        else if (key == "ados") bsim4_params.ados = value;
-        else if (key == "bdos") bsim4_params.bdos = value;
-        else if (key == "cdsc") bsim4_params.cdsc = value;
-        else if (key == "cdscb") bsim4_params.cdscb = value;
-        else if (key == "cdscd") bsim4_params.cdscd = value;
-        else if (key == "cit") bsim4_params.cit = value;
-        else if (key == "nfactor") bsim4_params.nfactor = value;
-        else if (key == "tnfactor") bsim4_params.tnfactor = value;
-        else if (key == "xj") bsim4_params.xj = value;
-        else if (key == "vsat") bsim4_params.vsat = value;
-        else if (key == "at") bsim4_params.at = value;
-        else if (key == "a0") bsim4_params.a0 = value;
-        else if (key == "ags") bsim4_params.ags = value;
-        else if (key == "a1") bsim4_params.a1 = value;
-        else if (key == "a2") bsim4_params.a2 = value;
-        else if (key == "keta") bsim4_params.keta = value;
-        else if (key == "nsub") bsim4_params.nsub = value;
-        else if (key == "ndep") bsim4_params.ndep = per_cm3(value, 1e20);
-        else if (key == "nch") bsim4_params.ndep = per_cm3(value, 1e20);  // NCH is alias for NDEP in BSIM4
+        if (const auto it = card_parameters().find(key); it != card_parameters().end()) {
+            bsim4_params.*it->second = value;
+        }
+        else if (key == "ndep" || key == "nch") bsim4_params.ndep = per_cm3(value, 1e20);  // two names of one
         else if (key == "nsd") bsim4_params.nsd = per_cm3(value, 1e23);
-        else if (key == "phi") bsim4_params.phi = value;
-        else if (key == "phin") bsim4_params.phin = value;
-        else if (key == "gamma1") bsim4_params.gamma1 = value;
-        else if (key == "gamma2") bsim4_params.gamma2 = value;
-        else if (key == "vbx") bsim4_params.vbx = value;
-        else if (key == "vbm") bsim4_params.vbm = value;
-        else if (key == "xt") bsim4_params.xt = value;
-        // Threshold Voltage Parameters
-        else if (key == "vth0") bsim4_params.vth0 = value;
-        else if (key == "vfb") bsim4_params.vfb = value;
-        else if (key == "vto") bsim4_params.vth0 = value;  // Alias
-        else if (key == "k1") bsim4_params.k1 = value;
-        else if (key == "k2") bsim4_params.k2 = value;
-        else if (key == "k3") bsim4_params.k3 = value;
-        else if (key == "k3b") bsim4_params.k3b = value;
-        else if (key == "w0") bsim4_params.w0 = value;
-        else if (key == "dvt0") bsim4_params.dvt0 = value;
-        else if (key == "dvt1") bsim4_params.dvt1 = value;
-        else if (key == "dvt2") bsim4_params.dvt2 = value;
-        else if (key == "dvt0w") bsim4_params.dvt0w = value;
-        else if (key == "dvt1w") bsim4_params.dvt1w = value;
-        else if (key == "dvt2w") bsim4_params.dvt2w = value;
-        else if (key == "dvtp0") bsim4_params.dvtp0 = value;
-        else if (key == "dvtp1") bsim4_params.dvtp1 = value;
-        else if (key == "dvtp2") bsim4_params.dvtp2 = value;
-        else if (key == "dvtp3") bsim4_params.dvtp3 = value;
-        else if (key == "dvtp4") bsim4_params.dvtp4 = value;
-        else if (key == "dvtp5") bsim4_params.dvtp5 = value;
-        else if (key == "drout") bsim4_params.drout = value;
-        else if (key == "dsub") bsim4_params.dsub = value;
-        else if (key == "lpe0") bsim4_params.lpe0 = value;
-        else if (key == "lpeb") bsim4_params.lpeb = value;
-        else if (key == "kt1") bsim4_params.kt1 = value;
-        else if (key == "kt1l") bsim4_params.kt1l = value;
-        else if (key == "kt2") bsim4_params.kt2 = value;
-        // Mobility Parameters
-        else if (key == "u0") bsim4_params.u0 = value;
-        else if (key == "ua") bsim4_params.ua = value;
-        else if (key == "ub") bsim4_params.ub = value;
-        else if (key == "uc") bsim4_params.uc = value;
-        else if (key == "ud") bsim4_params.ud = value;
-        else if (key == "up") bsim4_params.up = value;
-        else if (key == "lp") bsim4_params.lp = value;
-        else if (key == "eu") bsim4_params.eu = value;
-        else if (key == "ucs") bsim4_params.ucs = value;
-        else if (key == "ucste") bsim4_params.ucste = value;
-        else if (key == "voff") bsim4_params.voff = value;
-        else if (key == "voffl") bsim4_params.voffl = value;
-        else if (key == "tvoff") bsim4_params.tvoff = value;
-        else if (key == "delta") bsim4_params.delta = value;
-        else if (key == "rsh") bsim4_params.rsh = value;
-        else if (key == "rshg") bsim4_params.rshg = value;
-        else if (key == "xrcrg1") bsim4_params.xrcrg1 = value;
-        else if (key == "xrcrg2") bsim4_params.xrcrg2 = value;
-        else if (key == "xgl") bsim4_params.xgl = value;
-        else if (key == "rdsw") bsim4_params.rdsw = value;
-        else if (key == "rdswmin") bsim4_params.rdswmin = value;
-        else if (key == "rdsmod" && (value == 0.0 || value == 1.0)) bsim4_params.rdsmod = static_cast<int>(value);
-        else if (key == "rswmin") bsim4_params.rswmin = value;
-        else if (key == "rdwmin") bsim4_params.rdwmin = value;
         else if (key == "ngate") bsim4_params.ngate = per_cm3(value, 1e23);
-        else if (key == "rsw") bsim4_params.rsw = value;
-        else if (key == "rdw") bsim4_params.rdw = value;
-        else if (key == "prwg") bsim4_params.prwg = value;
-        else if (key == "prwb") bsim4_params.prwb = value;
-        else if (key == "prt") bsim4_params.prt = value;
-        else if (key == "eta0") bsim4_params.eta0 = value;
-        else if (key == "teta0") bsim4_params.teta0 = value;
-        else if (key == "etab") bsim4_params.etab = value;
-        // Channel Length Modulation & DIBL
+        else if (key == "tnom") bsim4_params.tnom = core::celsius_to_kelvin(value);
         // A negative FPROUT retains the existing unused-card diagnostic.
         else if (key == "fprout" && value >= 0.0) bsim4_params.fprout = value;
-        else if (key == "pdits") bsim4_params.pdits = value;
-        else if (key == "pditsd") bsim4_params.pditsd = value;
-        else if (key == "pditsl") bsim4_params.pditsl = value;
-        else if (key == "pclm") bsim4_params.pclm = value;
-        else if (key == "pdiblc1") bsim4_params.pdiblc1 = value;
-        else if (key == "pdiblc2") bsim4_params.pdiblc2 = value;
-        else if (key == "pdiblcb") bsim4_params.pdiblcb = value;
-        else if (key == "pscbe1") bsim4_params.pscbe1 = value;
-        else if (key == "pscbe2") bsim4_params.pscbe2 = value;
-        else if (key == "pvag") bsim4_params.pvag = value;
-        else if (key == "wr") bsim4_params.wr = value;
-        else if (key == "b0") bsim4_params.b0 = value;
-        else if (key == "b1") bsim4_params.b1 = value;
-        // Temperature Parameters
-        else if (key == "tnom") bsim4_params.tnom = core::celsius_to_kelvin(value);
-        else if (key == "kt1") bsim4_params.kt1 = value;
-        else if (key == "kt1l") bsim4_params.kt1l = value;
-        else if (key == "kt2") bsim4_params.kt2 = value;
-        else if (key == "ute") bsim4_params.ute = value;
-        else if (key == "ua1") bsim4_params.ua1 = value;
-        else if (key == "ub1") bsim4_params.ub1 = value;
-        else if (key == "uc1") bsim4_params.uc1 = value;
-        else if (key == "ud1") bsim4_params.ud1 = value;
-        // Gate Overlap Capacitance
-        else if (key == "cgso") bsim4_params.cgso = value;
-        else if (key == "cgdo") bsim4_params.cgdo = value;
-        else if (key == "cgbo") bsim4_params.cgbo = value;
-        else if (key == "cgsl") bsim4_params.cgsl = value;
-        else if (key == "cgdl") bsim4_params.cgdl = value;
-        else if (key == "ckappas") bsim4_params.ckappas = value;
-        else if (key == "ckappad") bsim4_params.ckappad = value;
-        else if (key == "cf") bsim4_params.cf = value;
-        // Geometry Scaling
-        else if (key == "lint") bsim4_params.lint = value;
-        else if (key == "wint") bsim4_params.wint = value;
-        else if (key == "ll") bsim4_params.ll = value;
-        else if (key == "lw") bsim4_params.lw = value;
-        else if (key == "lwl") bsim4_params.lwl = value;
-        else if (key == "lln") bsim4_params.lln = value;
-        else if (key == "lwn") bsim4_params.lwn = value;
-        else if (key == "llc") bsim4_params.llc = value;
-        else if (key == "lwc") bsim4_params.lwc = value;
-        else if (key == "lwlc") bsim4_params.lwlc = value;
-        else if (key == "wl") bsim4_params.wl = value;
-        else if (key == "ww") bsim4_params.ww = value;
-        else if (key == "wwl") bsim4_params.wwl = value;
-        else if (key == "wln") bsim4_params.wln = value;
-        else if (key == "wwn") bsim4_params.wwn = value;
-        else if (key == "wlc") bsim4_params.wlc = value;
-        else if (key == "wwc") bsim4_params.wwc = value;
-        else if (key == "wwlc") bsim4_params.wwlc = value;
-        else if (key == "xl") bsim4_params.xl = value;
-        else if (key == "xw") bsim4_params.xw = value;
+        else if (key == "idovvds" || key == "idovvdsc") bsim4_params.idovvdsc = value;
         // Instance parameters on the card; the element line overrides them
         // RGEOMOD is instance-only (BSIM4 appendix A).
         else if (key != "rgeomod" && set_bsim4_instance_parameter(bsim4_params, key, value)) {}
-        // Level parameter (already processed)
-        else if (key == "level") {
-            // Already handled, skip
-        }
         // Model selection flags
         else if (key == "mobmod") bsim4_params.mobmod = static_cast<int>(value);
-        else if (key == "xpart") bsim4_params.xpart = value;
-        else if (key == "clc") bsim4_params.clc = value;
-        else if (key == "cle") bsim4_params.cle = value;
-        else if (key == "acde") bsim4_params.acde = value;
-        else if (key == "moin") bsim4_params.moin = value;
-        else if (key == "vfbcv") bsim4_params.vfbcv = value;
-        else if (key == "noff") bsim4_params.noff = value;
-        else if (key == "voffcv") bsim4_params.voffcv = value;
-        else if (key == "tvoffcv") bsim4_params.tvoffcv = value;
-        else if (key == "minv") bsim4_params.minv = value;
-        else if (key == "minvcv") bsim4_params.minvcv = value;
-        else if (key == "voffcvl") bsim4_params.voffcvl = value;
-        else if (key == "dlc") bsim4_params.dlc = value;
-        else if (key == "dwc") bsim4_params.dwc = value;
-        else if (key == "dmcg") bsim4_params.dmcg = value;
-        else if (key == "dmci") bsim4_params.dmci = value;
-        else if (key == "dmdg") bsim4_params.dmdg = value;
-        else if (key == "dmcgt") bsim4_params.dmcgt = value;
-        else if (key == "dwj") bsim4_params.dwj = value;
+        else if (key == "rdsmod" && (value == 0.0 || value == 1.0)) bsim4_params.rdsmod = static_cast<int>(value);
         else if (key == "cvchargemod") bsim4_params.cvchargemod = static_cast<int>(value);
         else if (key == "capmod") bsim4_params.capmod = static_cast<int>(value);
         else if (key == "tempmod" && value >= 0.0 && value <= 3.0 && value == std::trunc(value))
             bsim4_params.tempmod = static_cast<int>(value);
         else if (key == "diomod" && (value == 0.0 || value == 1.0 || value == 2.0))
             bsim4_params.diomod = static_cast<int>(value);
-        else if (key == "tcj") bsim4_params.tcj = value;
-        else if (key == "tcjsw") bsim4_params.tcjsw = value;
-        else if (key == "tcjswg") bsim4_params.tcjswg = value;
-        else if (key == "tpb") bsim4_params.tpb = value;
-        else if (key == "tpbsw") bsim4_params.tpbsw = value;
-        else if (key == "tpbswg") bsim4_params.tpbswg = value;
-        else if (key == "jtweff") bsim4_params.jtweff = value;
-        else if (key == "jsd") bsim4_params.jsd = value;
         else if (key == "fnoimod" && (value == 0.0 || value == 1.0)) bsim4_params.fnoimod = static_cast<int>(value);
-        else if (key == "noia") bsim4_params.noia = value;
-        else if (key == "noib") bsim4_params.noib = value;
-        else if (key == "noic") bsim4_params.noic = value;
-        else if (key == "em") bsim4_params.em = value;
-        else if (key == "lintnoi") bsim4_params.lintnoi = value;
-        else if (key == "af") bsim4_params.af = value;
-        else if (key == "ef") bsim4_params.ef = value;
-        else if (key == "kf") bsim4_params.kf = value;
         else if (key == "tnoimod" && (value == 0.0 || value == 1.0 || value == 2.0)) bsim4_params.tnoimod = static_cast<int>(value);
-        else if (key == "rnoia") bsim4_params.rnoia = value;
-        else if (key == "rnoib") bsim4_params.rnoib = value;
-        else if (key == "rnoic") bsim4_params.rnoic = value;
-        else if (key == "tnoia") bsim4_params.tnoia = value;
-        else if (key == "tnoib") bsim4_params.tnoib = value;
-        else if (key == "tnoic") bsim4_params.tnoic = value;
-        else if (key == "ntnoi") bsim4_params.ntnoi = value;
         else if (key == "permod") bsim4_params.permod = static_cast<int>(value);
         else if (key == "gidlmod") bsim4_params.gidlmod = static_cast<int>(value);
-        else if (key == "gidlclamp") bsim4_params.gidlclamp = value;
-        else if (key == "agidl") bsim4_params.agidl = value;
-        else if (key == "bgidl") bsim4_params.bgidl = value;
-        else if (key == "cgidl") bsim4_params.cgidl = value;
-        else if (key == "egidl") bsim4_params.egidl = value;
-        else if (key == "rgidl") bsim4_params.rgidl = value;
-        else if (key == "kgidl") bsim4_params.kgidl = value;
-        else if (key == "fgidl") bsim4_params.fgidl = value;
-        else if (key == "agisl") bsim4_params.agisl = value;
-        else if (key == "bgisl") bsim4_params.bgisl = value;
-        else if (key == "cgisl") bsim4_params.cgisl = value;
-        else if (key == "egisl") bsim4_params.egisl = value;
-        else if (key == "rgisl") bsim4_params.rgisl = value;
-        else if (key == "kgisl") bsim4_params.kgisl = value;
-        else if (key == "fgisl") bsim4_params.fgisl = value;
-        else if (key == "idovvds" || key == "idovvdsc") bsim4_params.idovvdsc = value;
         else if (key == "igbmod") bsim4_params.igbmod = static_cast<int>(value);
         else if (key == "igcmod") bsim4_params.igcmod = static_cast<int>(value);
-        else if (const auto it = gate_tunnelling.find(key); it != gate_tunnelling.end()) {
-            bsim4_params.*it->second = value;
-        }
         else if (source_and_drain.contains(key) || key == "dlcig" || key == "dlcigd") {}  // below
         // Every other name is not used and is named in a warning, also the
         // names of effects that the model does not compute: the bias
