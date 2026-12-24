@@ -257,10 +257,10 @@ TEST(BSIM4Binning, UnitsOfTheTerms) {
 
 TEST(BSIM4Binning, NamesThatAreNotUsed) {
     std::vector<std::string> unused;
-    binned({{"lmin", 1e-7}, {"lmax", 2e-7}, {"wmin", 1e-7}, {"wmax", 1e-5}, {"lvth0", 0.0}, {"lalpha0", 1.0},
+    binned({{"lmin", 1e-7}, {"lmax", 2e-7}, {"wmin", 1e-7}, {"wmax", 1e-5}, {"lvth0", 0.0}, {"leasub", 1.0},
             {"ltoxe", 1.0}, {"pqqq", 1.0}}, false, &unused);
     std::ranges::sort(unused);
-    EXPECT_EQ(unused, (std::vector<std::string>{"lalpha0", "ltoxe", "pqqq"}));
+    EXPECT_EQ(unused, (std::vector<std::string>{"leasub", "ltoxe", "pqqq"}));
 }
 
 TEST(BSIM4Binning, SizeWithoutAChannel) {

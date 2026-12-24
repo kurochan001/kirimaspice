@@ -861,14 +861,11 @@ TEST(BSIM4BodyEffectCoefficients, DefaultWhenOnlyOneIsGiven) {
 }
 
 // The names of effects that the model does not compute are named in the
-// "is not used" warning of the card: the bias dependence of Weff (DWG, DWB)
-// and the impact-ionization current (ALPHA0, ALPHA1, BETA0). ngspice-47 (run
-// 2026-11-21) computes them: with the card of test_bsim4_reference.cpp,
-// L = 0.18 um, W = 1 um and VGS = VDS = 1 V, DWG = -1e-8 gives 1.237e-4 A
-// instead of 1.229e-4 A.
+// "is not used" warning of the card: here those of a substrate and a gate
+// that are not silicon (MTRLMOD=1).
 TEST(BSIM4CardNames, EffectsNotModelledAreNamedAsNotUsed) {
     const std::vector<std::string> not_modelled = {
-        "dwg", "dwb", "alpha0", "alpha1", "beta0"};
+        "easub", "phig", "epsrgate", "ni0sub", "bg0sub"};
     std::map<std::string, Real> card = {{"toxe", 3e-9}, {"vth0", 0.5}};
     for (const auto& name : not_modelled) {
         card[name] = 1.0;
