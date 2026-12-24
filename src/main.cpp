@@ -12,6 +12,7 @@
 #include "kirimaspice/solvers/transfer_function_solver.hpp"
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
 #include "kirimaspice/solvers/noise_solver.hpp"
+#include "kirimaspice/solvers/sparam_solver.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/output/ssf_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
@@ -19,6 +20,7 @@
 #include "kirimaspice/output/raw_writer.hpp"  // (Nutmeg ASCII)
 #include "kirimaspice/output/raw_binary_writer.hpp"  // (Raw Binary)
 #include "kirimaspice/output/saved_signals.hpp"
+#include "kirimaspice/output/touchstone_writer.hpp"
 #include "kirimaspice/output/wav_writer.hpp"  // (WAV)
 #include "kirimaspice/devices/device_evaluation_error.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
@@ -55,11 +57,12 @@ constexpr int kExitAnalysisFailed = 1;
 constexpr int kExitInputError = 2;
 constexpr int kExitInternalError = 3;
 
-// The files a run writes; the SSF, WAV and AC CSV names carry the
-// temperature suffix of a run under a .TEMP list (with_suffix)
+// The files a run writes; the SSF, WAV, AC CSV and Touchstone names carry
+// the temperature suffix of a run under a .TEMP list (with_suffix)
 struct OutputFiles {
     std::optional<std::string> ssf;
     std::string ac_csv;
+    std::string touchstone;  // without its extension, .s<ports>p
     std::optional<std::string> raw;
     std::optional<std::string> raw_binary;
     std::optional<std::string> wav;
@@ -320,11 +323,11 @@ static bool run_waveform_sweeps(const Sweep& sweep,
 
 // Run the analyses of the netlist once, at the temperature of config: the DC
 // sweep, the operating point, the poles and zeros, the transfer function, the
-// sensitivities, the transient (with .FOUR), AC and noise, in this order, or
+// sensitivities, the transient (with .FOUR), AC, S-parameters and noise, in this order, or
 // the operating point when the netlist asks for none. Which ones is what the
 // parser recorded (SimulationConfig's op_requested, dc_sweep_enabled,
 // pz.enabled, tf.enabled, sensitivity, ac_sensitivity, tran_requested,
-// ac_requested and noise.enabled), so an analysis line
+// ac_requested, sparam.enabled and noise.enabled), so an analysis line
 // counts as the parser reads it: joined to its continuation lines, from
 // .INCLUDE and .LIB text, in the branch of .IF taken, never in a comment.
 // Returns the exit code. raw_append and raw_binary_append carry over from
@@ -359,7 +362,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const bool asks_for_none = !config.op_requested && !config.dc_sweep_enabled &&
                                !config.tran_requested && !config.ac_requested &&
                                !config.tf.enabled && config.sensitivity.outputs.empty() &&
-                               config.ac_sensitivity.empty() && !config.noise.enabled && !config.pz.enabled;
+                               config.ac_sensitivity.empty() && !config.noise.enabled && !config.pz.enabled &&
+                               !config.sparam.enabled;
     // A netlist without an analysis line runs the operating point as if it had
     // .OP; .OP with .DC runs both, as ngspice-45.2 does (run 2026-11-28)
     const std::size_t operating_points = config.op_requested || asks_for_none
@@ -738,6 +742,23 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                      config.measures, edits, edits.ac, run_ac)) return kExitAnalysisFailed;
         }
 
+        // .SP <sweep>: the S-parameters between the ports, in a Touchstone file
+        if (config.sparam.enabled) {
+            spdlog::info("Running S-parameter analysis...");
+            edits.select(edits.sp, 0);
+            const auto sparam = solvers::SParameterSolver(*circuit, config).solve();
+            if (!sparam.success) {
+                spdlog::error("S-parameter analysis failed");
+                return kExitAnalysisFailed;
+            }
+            using output::TouchstoneWriter;
+            const std::string path =
+                files.touchstone + TouchstoneWriter::get_extension(static_cast<std::uint32_t>(sparam.ports.size()));
+            if (!TouchstoneWriter::write(path, sparam, TouchstoneWriter::Format::RI)) {
+                throw output::OutputFileError("Failed to write " + path);
+            }
+        }
+
         // .NOISE V(<out>[,<ref>]) <source> <sweep>: the output noise and the
         // input-referred noise at each frequency (NoiseSolver), then their
         // totals over the sweep (solvers::integrated_noise), as ngspice-45.2
@@ -1026,7 +1047,7 @@ int main(int argc, char* argv[]) {
             // does not run: each is named once, so that no result is taken for
             // one of them
             for (const char* directive :
-                 {".DISTO", ".MC", ".MONTECARLO", ".WCASE", ".OPTIMIZE", ".PORT"}) {
+                 {".DISTO", ".MC", ".MONTECARLO", ".WCASE", ".OPTIMIZE"}) {
                 if (first_step && config.directives_read.count(directive)) {
                     spdlog::warn("{} is read, but this program does not run it", directive);
                 }
@@ -1074,10 +1095,10 @@ int main(int argc, char* argv[]) {
                 }
                 // The AC CSV is <base>_ac.csv, <base> being the -o path or the
                 // netlist path without the extension of its last component
-                const std::string ac_csv =
-                    *with_suffix(path_stem(output_file ? *output_file : netlist_file) + "_ac.csv",
-                                 suffix);
-                const OutputFiles files{with_suffix(output_file, suffix), ac_csv, raw_output_file,
+                // and the Touchstone file <base>.s2p for two ports
+                const std::string base = path_stem(output_file ? *output_file : netlist_file);
+                const std::string ac_csv = *with_suffix(base + "_ac.csv", suffix);
+                const OutputFiles files{with_suffix(output_file, suffix), ac_csv, base + suffix, raw_output_file,
                                         raw_binary_output_file, with_suffix(wav_output_file, suffix),
                                         wav_sample_rate, wav_bits_per_sample};
                 const int code = run_analyses(*circuit, run_config, control_sweeps, files, raw_append_mode,

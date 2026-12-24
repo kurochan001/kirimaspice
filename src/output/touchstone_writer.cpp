@@ -64,6 +64,7 @@ bool TouchstoneWriter::write(const std::string& filename,
         std::string data_lines = format_data_lines(point, format, num_ports);
         ofs << data_lines;
     }
+    if (!one_reference(result)) ofs << "[End]\n";
 
     ofs.close();
     if (ofs.fail()) {
@@ -78,30 +79,24 @@ bool TouchstoneWriter::write(const std::string& filename,
     return true;
 }
 
+bool TouchstoneWriter::one_reference(const SParameterResult& result) {
+    return std::all_of(result.ports.begin(), result.ports.end(), [&](const auto& port) {
+        return std::abs(port.impedance - result.ports.front().impedance) <= 1e-6;
+    });
+}
+
 std::string TouchstoneWriter::format_header(const SParameterResult& result, Format format) {
-    // Determine reference impedance (use first port's impedance)
-    Real reference_impedance = 50.0;  // Default
-    if (!result.ports.empty()) {
-        reference_impedance = result.ports[0].impedance;
-    }
-
-    // Check if all ports have the same impedance
-    bool uniform_impedance = true;
-    for (const auto& port : result.ports) {
-        if (std::abs(port.impedance - reference_impedance) > 1e-6) {
-            uniform_impedance = false;
-            break;
-        }
-    }
-
-    if (!uniform_impedance) {
-        spdlog::warn("Touchstone file: ports have different impedances, using first port's impedance ({} Ω) as reference",
-                    reference_impedance);
-    }
-
-    // Format: # <freq_unit> S <format> R <reference_impedance>
-    std::string format_str = get_format_string(format);
-    return fmt::format("# Hz S {} R {}\n", format_str, reference_impedance);
+    // Touchstone 2.0: [Version], the option line and [Number of Ports] in
+    // this order, then [Two-Port Data Order] (2 ports only), [Number of
+    // Frequencies] and [Reference] before [Network Data]
+    const std::string option =
+        fmt::format("# Hz S {} R {}\n", get_format_string(format), result.ports.front().impedance);
+    if (one_reference(result)) return option;
+    std::string header = fmt::format("[Version] 2.0\n{}[Number of Ports] {}\n", option, result.ports.size());
+    if (result.ports.size() == 2) header += "[Two-Port Data Order] 21_12\n";
+    header += fmt::format("[Number of Frequencies] {}\n[Reference]", result.frequency_points.size());
+    for (const auto& port : result.ports) header += fmt::format(" {}", port.impedance);
+    return header + "\n[Network Data]\n";
 }
 
 std::vector<std::vector<std::pair<std::uint32_t, std::uint32_t>>>

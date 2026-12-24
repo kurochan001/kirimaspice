@@ -1388,6 +1388,155 @@ class CliAnalyses(unittest.TestCase):
         result, _ = self.run_deck(f"{band_pass}V1 a 0 AC 1\nD1 b 0 d\n.model d D\n.ac lin 2 2g 3g\n.end\n")
         self.assertEqual(result.returncode, 1)
 
+    def touchstone(self, name):
+        """The lines before the data and {frequency: numbers after it} of a file."""
+        head, data = [], {}
+        for line in (self.directory / name).read_text().splitlines():
+            if not line or line[0] in "!#[":
+                head.append(line)
+            elif line[0] == " " and data and len(line) - len(line.lstrip()) > 14:
+                data[frequency] += [float(v) for v in line.split()]
+            else:
+                frequency, *numbers = (float(v) for v in line.split())
+                data[frequency] = numbers
+        return [line for line in head if line and line[0] != "!"], data
+
+    def assert_s_matrix(self, numbers, rows, order=None):
+        """rows[i][j] is S_ij; order lists the (i, j) of the file."""
+        n = len(rows)
+        order = order or [(i, j) for i in range(n) for j in range(n)]
+        self.assertEqual(len(numbers), 2 * n * n)
+        for k, (i, j) in enumerate(order):
+            self.assertLess(abs(complex(*numbers[2 * k:2 * k + 2]) - rows[i][j]), 3e-6 * max(1, abs(rows[i][j])),
+                            (i, j))
+
+    def test_sp_writes_the_s_parameters_of_an_amplifier(self):
+        # ngspice-47 .sp with the ports as voltage sources (run 2026-12-24);
+        # a .PORT line is short for such a source
+        expected = {
+            1e8: ((.74002187190 - .3231845393j, 3.9440115156e-3 + 9.5088075663e-3j),
+                  (-14.36489581 + 3.1456147514j, .64460778495 - .1357899553j)),
+            1.1e9: ((-.2966912802 - .3702155400j, 3.4916420962e-2 + 8.8297223923e-3j),
+                    (-1.205190333 + 4.5965357634j, .24469795139 - .2118648370j)),
+            2.1e9: ((-.3822136326 - .2094752670j, 3.7133341231e-2 + 1.9754317264e-3j),
+                    (-.1211031056 + 2.5675696332j, .20133813180 - .2126411384j))}
+        amplifier = ("t\n.options reltol=1e-9\nVcc vcc 0 5\nRc vcc c 470\nRb c b 47k\nQ1 c b 0 qm\n"
+                     "C1 in b 100p\nC2 c out 100p\n"
+                     ".model qm NPN(IS=1e-15 BF=100 VAF=50 CJE=1p CJC=.3p TF=20p RB=20)\n")
+        for ports, sweep in (("V1 in 0 portnum 1\nV2 out 0 DC 0 portnum=2 z0=75\n", ".sp lin 3 100meg 2.1g\n"),
+                             (".port 2 out 0 z=75\n.PORT 1 in 0 Z={25*2}\n", ".SP LIN 3 100meg 2.1g 0\n"),
+                             (".port 1 in 0\n.port 2 out 0 Z=75\n",
+                              ".control\nsp lin 3 100meg 2.1g\n.endc\n")):
+            with self.subTest(ports=ports):
+                result, plots = self.run_deck(amplifier + ports + sweep + ".end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(plots, [])  # no operating point of its own
+                head, data = self.touchstone("circuit.s2p")
+                # Touchstone 1 has one reference resistance for all ports
+                self.assertEqual(head, ["[Version] 2.0", "# Hz S RI R 50", "[Number of Ports] 2",
+                                        "[Two-Port Data Order] 21_12", "[Number of Frequencies] 3",
+                                        "[Reference] 50 75", "[Network Data]", "[End]"])
+                self.assertEqual(sorted(data), sorted(expected))
+                for frequency, rows in expected.items():
+                    self.assert_s_matrix(data[frequency], rows, [(0, 0), (1, 0), (0, 1), (1, 1)])
+                (self.directory / "circuit.s2p").unlink()
+
+    def test_sp_takes_the_ports_in_the_order_of_their_numbers(self):
+        # ngspice-47 (run 2026-12-24). The port sources carry the bias
+        # through their resistances; their AC values excite nothing.
+        result, _ = self.run_deck(
+            "t\nV1 in 0 DC 0.8 portnum 1 z0 50\nV2 out 0 DC 2 AC 1 portnum 3 z0 75\nV3 e 0 portnum 2 z0 25\n"
+            "Q1 out in e QN\n.model QN NPN(IS=1e-16 BF=100 VAF=50 CJE=1p CJC=0.5p TF=10p RB=20)\n"
+            "C1 in out 0.2p\n.options reltol=1e-9\n.sp dec 1 1e8 1e10\n.op\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for node, value in (("in", .799507065807), ("out", 1.92439608775), ("e", .0254477711332)):
+            printed = float(re.search(rf"(?m)^V\({node}\) = (\S+) V$", result.stdout).group(1))
+            self.assertAlmostEqual(printed, value, delta=1e-5)
+        _, data = self.touchstone("circuit.s3p")
+        self.assertEqual(sorted(data), [1e8, 1e9, 1e10])
+        self.assert_s_matrix(data[1e9], (
+            (.248758153421 - .57745613596j, .413527657072 + .304973494548j, .203828686389 + .179006853458j),
+            (.812747766562 - .43239548136j, .329004463030 + .200795481071j, .166789702852 + .181786173065j),
+            (-.48764082665 + 1.45616738366j, .655732484507 - .72130269850j, .461473622183 - .53410061358j)))
+
+    def test_port_source_has_its_resistance_in_every_analysis(self):
+        # ngspice-47 (run 2026-12-24); the resistance has no noise: 50 ohm
+        # beside 150 ohm leave the noise of R1 and R2 alone
+        result, _ = self.run_deck(
+            "t\nV1 in 0 DC 1 AC 2 PULSE(1 3 1n 1n 1n 20n 100n) portnum 1 z0 50\nR1 in out 100\nR2 out 0 50\n"
+            "C1 out 0 20p\n.op\n.dc V1 0 4 2\n.print dc v(in)\n.ac lin 1 100meg 100meg\n.print ac v(in)\n"
+            ".noise v(out) V1 lin 1 1meg 1meg\n.tran .05n 20n 0 .05n\n"
+            ".options reltol=1e-6\n.meas tran vm find v(out) at=2.5n\n.meas tran vl find v(out) at=20n\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r"(?m)^V\(in\) = 0\.75 V$")
+        _, rows = self.table(result.stdout, "DC Sweep Table")
+        for row, expected in zip(rows, (0, 1.5, 3), strict=True):
+            self.assertAlmostEqual(row[1], expected, delta=1e-6)
+        _, rows = self.table(result.stdout, "AC Analysis Table")
+        self.assertAlmostEqual(rows[0][1], 1.46971439063, delta=6e-6)
+        self.assertAlmostEqual(rows[0][2], -.064268059152, delta=2e-6)
+        for name, expected, delta in (("vm", .608147, 2e-4), ("vl", .75, 1e-5)):
+            value = float(re.search(rf"(?m)^{name}\s*=\s*(\S+)", result.stdout).group(1))
+            self.assertAlmostEqual(value, expected, delta=delta)
+        onoise, inoise = map(float, re.search(r"(?m)^1e\+06\t(\S+)\t(\S+)$", result.stdout).groups())
+        self.assertAlmostEqual(onoise / 7.54844103217e-10, 1, delta=1e-4)
+        self.assertAlmostEqual(inoise / 3.01940993774e-9, 1, delta=1e-4)
+
+    def test_sp_of_a_linear_circuit_needs_no_operating_point(self):
+        # The same band-pass between two ports: S11 = Z / (Z + 100) and
+        # S21 = 100 / (Z + 100) (analytic; ngspice-47 finds S11 =
+        # .4812776955 - .499649352j at 2 GHz, run 2026-12-24)
+        result, _ = self.run_deck("t\nC1 a m 1p\nL1 m n 5n\nC2 n b 1p\n.port 1 a 0\n.port 2 b 0\n"
+                                  ".sp lin 2 2g 3g\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        head, data = self.touchstone("circuit.s2p")
+        self.assertEqual(head, ["# Hz S RI R 50"])
+        self.assertEqual(len(data), 2)
+        for f, numbers in data.items():
+            z = 2 / (2j * math.pi * f * 1e-12) + 2j * math.pi * f * 5e-9
+            through, back = 100 / (z + 100), z / (z + 100)
+            self.assert_s_matrix(numbers, ((back, through), (through, back)))
+
+    def test_sp_names_what_it_cannot_run(self):
+        divider = "t\nR1 a b 100\nR2 b 0 50\n"
+        for lines, message in (
+                (".sp lin 1 1g 1g\n", "the netlist has no port"),
+                (".port 1 a 0\n.port 3 b 0\n.sp lin 1 1g 1g\n", "must have the numbers 1 to 2, each once"),
+                (".port 1 a 0\n.port 1 b 0\n.sp lin 1 1g 1g\n", "Element 'vport1' is already defined"),
+                (".port 1 a 0\nV1 b 0 portnum 1\n.sp lin 1 1g 1g\n", "must have the numbers 1 to 2, each once"),
+                (".port 1.5 a 0\n", "The number of a port must be a whole number from 1"),
+                (".port 1 a 0 z=-50\n", "The impedance of a port must be positive"),
+                (".subckt s x\nR1 x 0 1\n.port 1 x 0\n.ends\n", ".PORT belongs outside of a .SUBCKT"),
+                (".port 1 a 0\n.sp log 1 1g 1g\n", "Unknown AC sweep type"),
+                (".port 1 a 0\n.sp lin 1 1g\n", "Invalid .SP syntax"),
+                ("V1 a 0 portnum\n", "portnum needs a value"),
+                ("V1 a 0 portnum 1.5\n", "The number of a port must be a whole number from 1"),
+                ("V1 a 0 portnum 1 z0 0\n", "The impedance of a port must be positive"),
+                ("I1 a 0 portnum 1\n", "PORTNUM and Z0 belong to a voltage source")):
+            with self.subTest(lines=lines):
+                result, _ = self.run_deck(divider + lines + ".end\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stdout + result.stderr)
+                self.assertEqual(list(self.directory.glob("*.s*p")), [])
+        for lines, message in (
+                (".port 1 a 0\n.sp lin 1 1g 1g 1\n", ".SP does not compute the noise parameters"),
+                ("V1 a 0 1 z0 50\n.op\n", "Z0 is not used without PORTNUM")):
+            with self.subTest(lines=lines):
+                result, _ = self.run_deck(divider + lines + ".end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout + result.stderr)
+
+    def test_sp_writes_a_file_for_each_temperature(self):
+        # S11 = (R - 50) / (R + 50) with R = 100 (1 + TC1 (T - 27)) ohm (analytic)
+        result, _ = self.run_deck(
+            "t\nR1 a 0 100 TC1=.01\n.port 1 a 0\n.sp lin 1 1g 1g\n.temp 27 77\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        files = sorted(self.directory.glob("*.s1p"))
+        self.assertEqual(len(files), 2)
+        values = sorted(self.touchstone(file.name)[1][1e9][0] for file in files)
+        self.assertAlmostEqual(values[0], 1 / 3, delta=1e-6)
+        self.assertAlmostEqual(values[1], .5, delta=1e-6)
+
     def test_statz_p_channel_model_threshold(self):
         # PMF uses the same model-card threshold as its mirrored NMF.
         # ngspice-47, both drain orientations and both threshold signs.

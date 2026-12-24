@@ -120,6 +120,37 @@ TEST(TouchstoneLayout, TwoPortPutsS21BeforeS12) {
         << parsed.comments.back();
 }
 
+TEST(TouchstoneLayout, PortsWithTheirOwnResistancesGiveVersionTwo) {
+    // Touchstone 2.0: [Reference] has one resistance per port; [Two-Port Data
+    // Order] stands in files of two ports only
+    for (const std::uint32_t num_ports : {2u, 3u}) {
+        auto result = numbered_result(num_ports);
+        result.ports[1].impedance = 75.0;
+        const std::string path = kirimaspice::test::test_output_path("own_references.ts").string();
+        ASSERT_TRUE(TouchstoneWriter::write(path, result, TouchstoneWriter::Format::RI));
+        std::ifstream in(path);
+        std::vector<std::string> keywords;
+        std::size_t numbers = 0;
+        for (std::string line; std::getline(in, line);) {
+            if (line.empty() || line[0] == '!') continue;
+            if (line[0] == '[' || line[0] == '#') {
+                keywords.push_back(line);
+                continue;
+            }
+            std::istringstream fields(line);
+            for (double value; fields >> value;) ++numbers;
+        }
+        std::vector<std::string> expected{"[Version] 2.0", "# Hz S RI R 50",
+                                          "[Number of Ports] " + std::to_string(num_ports)};
+        if (num_ports == 2) expected.push_back("[Two-Port Data Order] 21_12");
+        expected.insert(expected.end(), {"[Number of Frequencies] 1",
+                                         num_ports == 2 ? "[Reference] 50 75" : "[Reference] 50 75 50",
+                                         "[Network Data]", "[End]"});
+        EXPECT_EQ(keywords, expected);
+        EXPECT_EQ(numbers, 1u + 2u * num_ports * num_ports);
+    }
+}
+
 TEST(TouchstoneLayout, ThreePortWritesOneRowPerLine) {
     const auto parsed = write_and_read(3);
     ASSERT_EQ(parsed.data.size(), 3u);

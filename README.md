@@ -161,7 +161,7 @@ does not run.
 | Poles and zeros (`.PZ`) | Yes, up to 4 storage terms | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Not confirmed |
 | Small-signal distortion | Library only | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Yes |
 | Harmonics of a transient | `.FOUR` | `.FOUR` | `.FOUR`, `.FFT` | `.FOUR` | FFT of a waveform | `.FOUR` | `.FOUR` |
-| S-parameters | Library only | `.SP` | `.LIN` | `.NET` (network parameters) | Not confirmed | Not confirmed | Not confirmed |
+| S-parameters (`.SP`) | Yes, a Touchstone file | `.SP` | `.LIN` | `.NET` (network parameters) | Not confirmed | Not confirmed | Not confirmed |
 | Periodic steady state | No | `.PSS`, experimental | Harmonic balance | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Parameter sweep | `.STEP PARAM`, one line | Loop in a `.control` script | `.STEP` | `.STEP` | Yes | Not confirmed | Not confirmed |
 | Temperature sweep | `.TEMP` with a list | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | Yes | Not confirmed | `.TEMP` |
@@ -202,7 +202,7 @@ No table here compares speed: see [How fast is it?](docs/FAQ.md#how-fast-is-it)
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Netlists of other programs | Follows ngspice where dialects differ; others not confirmed | Modes for PSPICE, LTspice and HSPICE | XDM translates HSPICE and PSPICE netlists | Not confirmed | SPICE netlists and other makers' models | SPICE2 | — |
-| Waveform files | SPICE3 raw (ASCII, binary), SSF, WAV; AC as CSV | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
+| Waveform files | SPICE3 raw (ASCII, binary), SSF, WAV; AC as CSV; Touchstone | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
 | Viewing a waveform | No window; the [Python tools](docs/USER_MANUAL.md#use-the-python-tools) plot with matplotlib | Built-in plots | Other programs | Built-in viewer | Built-in viewer | nutmeg | Line-printer plots |
 | Drawing a schematic | No | With KiCad, Qucs-S or XSCHEM | With gEDA or Qucs-S | Built-in editor | Built-in editor | Not confirmed | No |
 | Automation | Python tools; part of `.control` | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |

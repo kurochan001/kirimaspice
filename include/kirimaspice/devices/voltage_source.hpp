@@ -16,8 +16,11 @@ namespace kirimaspice::devices {
 /// V = V_dc (independent)
 /// MNA: Adds extra current variable
 /// Equations:
-///   V_np - V_nn = V_dc
+///   V_np - V_nn - Z0 I_source = V_dc
 ///   I_source = ?  (determined by circuit)
+/// Z0 is 0 but for a port of the S-parameter analysis (PORTNUM), whose
+/// resistance without noise lies in series with the source in every
+/// analysis, as in ngspice-47 (run 2026-12-24).
 class VoltageSource : public Device {
 public:
     VoltageSource(DeviceId id, const std::string& name,
@@ -49,6 +52,9 @@ public:
     void stamp_ac(ComplexMNASystem& sys,
                   Real omega,
                   const DenseVector& dc_solution) const override;
+
+    /// The resistance Z0 of a port [ohm], in series with the source
+    void set_port_resistance(Real z0) { port_resistance_ = z0; }
 
     /// Apply this source's orientation to a phasor on the AC right-hand side.
     void stamp_ac_excitation(ComplexMNASystem& sys, Complex phasor) const;
@@ -134,6 +140,7 @@ private:
     Real dc_value_;       // DC voltage value (V)
     util::AcInput ac_;
     BranchId branch_id_;  // Branch current variable index in MNA
+    Real port_resistance_ = 0.0;
     Real scale_factor_ = 1.0;  // Source stepping scale factor
     SourceWaveform waveform_;  // none for a DC source
     bool dc_given_ = true;

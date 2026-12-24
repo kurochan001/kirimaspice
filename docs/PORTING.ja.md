@@ -73,11 +73,11 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 | ディレクティブ | kirimaspice での扱い |
 | --- | --- |
-| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .FOUR .MEAS .PRINT .SAVE` | 実行する。制限は下の確認項目 |
+| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .SP .FOUR .MEAS .PRINT .SAVE` | 実行する。制限は下の確認項目 |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | ngspice と同じように読む。制限は同じ確認項目 |
 | `.CONTROL` | 解析、`alter`、`print`、`meas`、条件、繰り返し。結果はプログラムの順に出る |
 | `.DISTO` | 実行しない。ngspice の形はエラー |
-| `.SP .PSS .PLOT .PROBE .CSPARAM .WIDTH` | 警告を出して無視する |
+| `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | 警告を出して無視する |
 | `.STEP`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
 ## 実行する
@@ -99,8 +99,11 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 ### 解析とディレクティブ
 
 - [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、
-  `.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` の `op`、`dc`、`tran`、`ac`、`tf`、`pz`、`sens`、`noise` で、
+  `.SP`、`.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` の `op`、`dc`、`tran`、`ac`、`tf`、`pz`、`sens`、`noise`、`sp` で、
   順はプログラムのものです。
+- [ ] **S パラメータはファイルから。** `.SP` と電圧源のポート（`portnum`、`z0`）は ngspice-47 と同じです。結果は
+  `wrs2p` がなくても Touchstone のファイル `circuit.s2p` に書きます。ベクトル `S_1_1` と、`donoise` の 1 で求める雑音の
+  パラメータはありません。
 - [ ] **`.MEASURE` は `TRAN`、`DC`、`AC` で、プログラムが読む形式だけです。** `TRIG`/`TARG`、`FIND ... AT`、
   `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG`、`PARAM` を、ngspice-45.2 と同じ形で表示します。
   `PARAM` が名指せるのは、同じ解析の測定だけです。`WHEN <信号>=<信号>` は 2 つが交わる点です。AC では右辺にも `vdb(...)` などの成分を書けますが、ngspice-45.2 はそれを読みません。`DERIV` は、警告で名指しして評価しません。値が下がっていく DC スイープは、
@@ -121,8 +124,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
   | 状態 | ディレクティブ |
   | --- | --- |
-  | 実行する | `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
-  | 読むが使わない | `.DISTO`、`.MC`、`.WCASE`、`.OPTIMIZE`、`.PORT` |
+  | 実行する | `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、`.SP`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ） |
+  | 読むが使わない | `.DISTO`、`.MC`、`.WCASE`、`.OPTIMIZE` |
   | 無視する | 上の形式以外の `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
 
   2 行目と 3 行目のものは、`.END` を除いて、警告で名指しします。極・零点解析は、二端子対の `.pz 1 0 3 0 cur pol` と入力電源名を使う `.pz out 0 Vin pol` を受け付けます。
@@ -130,7 +133,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 - [ ] **`.TEMP`。** 値が 1 つなら、ngspice と同じく `.OPTIONS TEMP` です。値を並べると（ngspice-47 は
   これを受け付けず、警告を出して 27 °C で実行します）、それぞれの値ですべての解析を実行し、SSF、WAV、
-  AC の CSV のファイルの名前にその温度を付け、raw ファイルには値ごとに 1 つのプロットを書きます。
+  AC の CSV、Touchstone のファイルの名前にその温度を付け、raw ファイルには値ごとに 1 つのプロットを書きます。
 - [ ] **解析のないネットリスト。** ngspice は何もしません。kirimaspice は `.OP` と同じく動作点を計算し、
   電圧と電流を表示し、出力のファイルを書きます。
 

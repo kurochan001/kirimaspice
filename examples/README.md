@@ -6,8 +6,8 @@ Small netlists that show one feature each. Every one has an analytic
 solution, and CTest runs each one and compares the result with it, within
 the tolerance given for that example in the table
 (`tests/scripts/test_examples.py`, tests `example_*`). Unless labelled otherwise, the measurements of the first
-six examples are from `60c52d5` on 2026-12-06 and those of the other seven from
-`c8575ad` on 2026-12-23; CTest checks them against the analytic values, not these
+six examples are from `60c52d5` on 2026-12-06, those of the next seven from
+`c8575ad` on 2026-12-23 and that of the last from 2026-12-24; CTest checks them against the analytic values, not these
 digits. Run the examples from the top of the source tree after
 [building](../docs/USER_MANUAL.md#build).
 
@@ -26,6 +26,7 @@ digits. Run the examples from the top of the source tree after
 | [tline_reflection.sp](tline_reflection.sp) | a lossless line `T` without matching | transient | V(far) at 15 ns | 1 V | 1 V | 1e-9 V |
 | [mos_amplifier.sp](mos_amplifier.sp) | one circuit in five analyses | `.OP`, `.TF`, `.DC`, `.TRAN`, `.AC` | gain | −3.12767 | −3.12767 | 1e-5 relative |
 | [cmos_inverter.sp](cmos_inverter.sp) | NMOS and PMOS, delay with `.MEASURE` | `.DC`, transient | switching point | 0.9 V | 0.9 V | 1e-6 V |
+| [lowpass_sparam.sp](lowpass_sparam.sp) | `.SP`, `.PORT` and the Touchstone file | S-parameters | \|S21\| at 1 GHz | 0.707107 | 0.707106 | 2e-6 |
 
 ## Voltage divider
 
@@ -281,11 +282,30 @@ transistors are then equally strong, and three results follow from this symmetry
 `.MEASURE ... TRIG ... TARG` takes the time between two crossings
 ([User Manual](../docs/USER_MANUAL.md#choose-the-analyses)).
 
+## S-parameters of a filter
+
+```sh
+build/kirimaspice examples/lowpass_sparam.sp -o lowpass
+```
+
+The two `.port` lines put a source behind 50 Ω at each end of a third-order
+Butterworth low-pass filter, and `.sp` writes `lowpass.s2p`, a Touchstone file with
+S11, S21, S12 and S22 at each frequency:
+
+| Frequency | \|S21\| = 1/√(1 + (f / 1 GHz)⁶) | \|S11\| | What it says |
+| --- | ---: | ---: | --- |
+| 100 MHz | 1.0000 (0.0 dB) | 0.0010 | Almost all power passes |
+| 1 GHz | 0.7071 (−3.0 dB) | 0.7071 | Half of it passes, half comes back |
+| 2 GHz | 0.1240 (−18.1 dB) | 0.9923 | 1.5 % of it passes |
+
+A filter without resistors loses no power, so |S11|² + |S21|² = 1 at every
+frequency, and as it has no direction, S12 = S21. CTest checks both.
+
 ## What to change next
 
 Each line changes one thing in an example and has a result you can work out
 first. The values of the first six lines were run with v0.0.1 on 2026-12-20, the
-others with `c8575ad` on 2026-12-23.
+others with `c8575ad` on 2026-12-23, but the last on 2026-12-24.
 
 | Start from | Change | Expect |
 | --- | --- | --- |
@@ -301,3 +321,4 @@ others with `c8575ad` on 2026-12-23.
 | `tline_reflection.sp` | `RL far 0 50` | No reflection: both ends go to 2/3 V and stay |
 | `mos_amplifier.sp` | `RD vdd d 5k` | V(d) = 1.55748 V and a gain of −1.59882 |
 | `cmos_inverter.sp` | `W=2u` for `MP` | A weaker PMOS: `vm` = 0.811 V, and the rising edge takes 279 ps instead of 127 ps |
+| `lowpass_sparam.sp` | `Z=100` at both ports | \|S21\| = 2/√5 = 0.8944 at 1 GHz: the filter no longer fits its ports |

@@ -444,6 +444,7 @@ enum class ControlCommandType {
     UNKNOWN,    ///< Unknown command (for future extension)
     SENS,       ///< sens <output> [dc|ac ...]
     PZ,         ///< pz <input and output ports> <analysis type>
+    SP,         ///< sp <dec|oct|lin> <npoints> <fstart> <fstop>
     NOISE,      ///< noise <output> <source> <frequency sweep>
     TF,         ///< tf <output> <source>
     BREAK,      ///< break [number of enclosing loops]
@@ -513,6 +514,7 @@ struct PortDefinition {
     std::string node_positive;      ///< Positive terminal node name
     std::string node_negative = "0"; ///< Negative terminal node name (default: GND)
     Real impedance = 50.0;          ///< Characteristic impedance [Ω] (default: 50Ω)
+    std::string source;             ///< The voltage source that is this port, vport<n> for a .PORT line
 };
 
 /// S-parameter analysis configuration

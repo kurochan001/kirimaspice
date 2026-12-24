@@ -14,6 +14,8 @@ namespace kirimaspice::output {
 /// Touchstone file format writer
 /// Writes S-parameter data in industry-standard Touchstone format
 /// Supports .s2p (2-port), .s4p (4-port), etc.
+/// Ports with one reference resistance give a file of version 1, which has
+/// a single one for all ports; others give version 2.0, with [Reference].
 class TouchstoneWriter {
 public:
     /// Output format for S-parameters
@@ -32,14 +34,23 @@ public:
                      const SParameterResult& result,
                      Format format = Format::MA);
 
+    /// Determine file extension from number of ports
+    /// @param num_ports Number of ports
+    /// @return Extension (e.g., ".s2p", ".s4p")
+    static std::string get_extension(std::uint32_t num_ports);
+
 private:
     /// Generate file header
     /// Format: # <freq_unit> S <format> R <reference_impedance>
     /// Example: # Hz S MA R 50
+    /// and, for version 2.0, the keywords up to [Network Data]
     /// @param result S-parameter result
     /// @param format Output format
     /// @return Header string
     static std::string format_header(const SParameterResult& result, Format format);
+
+    /// Whether every port has the same reference resistance
+    static bool one_reference(const SParameterResult& result);
 
     /// The matrix entries (row, column, from 0) of each data line of one
     /// frequency, in the order the format sets: N11 N21 N12 N22 for 2 ports,
@@ -77,11 +88,6 @@ private:
     /// @param format Format enum
     /// @return Format string ("MA", "DB", or "RI")
     static std::string get_format_string(Format format);
-
-    /// Determine file extension from number of ports
-    /// @param num_ports Number of ports
-    /// @return Extension (e.g., ".s2p", ".s4p")
-    static std::string get_extension(std::uint32_t num_ports);
 };
 
 } // namespace kirimaspice::output

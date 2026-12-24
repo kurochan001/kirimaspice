@@ -110,11 +110,12 @@ flowchart LR
 | `.SENS` | 感度 | 出力ごとの表。パラメーターごとに、値、感度、正規化した感度 | なし |
 | 完全な `.TRAN` | 過渡解析。その後に `.FOUR` を、その行の信号ごとに。続いて `.MEASURE TRAN` の測定 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて測定 | SSF、raw（ASCII、バイナリ）、WAV |
 | `.AC` | AC。続いて `.MEASURE AC` の測定 | `.PRINT AC` の表、続いて測定 | 必ず `<base>_ac.csv` |
+| `.SP` | S パラメータ | なし | N ポートなら必ず `<base>.s<N>p`（Touchstone） |
 | `.NOISE` | ノイズ | 周波数ごとの出力の雑音と入力換算の雑音、続いて掃引全体のそれぞれの雑音 | なし |
 
 複数の解析が raw ファイルを書くと、それぞれがプロットを後ろに足します。SSF ファイルは、それぞれが
 書き直します。`.TEMP` に複数の値を並べると、raw ファイルにはすべての実行のプロットが入り、各実行の
-SSF、WAV、AC の CSV の名前には、その温度が付きます（`out_27C.ssf`、`out_ac_27C.csv`）。`.STEP param` の
+SSF、WAV、AC の CSV、Touchstone の名前には、その温度が付きます（`out_27C.ssf`、`out_ac_27C.csv`）。`.STEP param` の
 もとでは、パラメータの名前と値が付きます（`out_rv_1000.ssf`）。`.FOUR` の行は、過渡解析のソルバーの中で
 評価します。
 
@@ -450,7 +451,7 @@ flowchart TD
 | 伝達関数 | `TransferFunctionSolver`。ω = 0 の小信号の回路（`ACSolver::solve_excited`）に、入力に 1、次に出力に 1 A を与える | 使える |
 | 極と零点 | `PoleZeroSolver`。動作点で線形化し、容量を持つノード対とインダクタを合計 4 個まで扱う | `.PZ` |
 | ひずみ | `DistortionSolver`。小信号の大きさの比 | 使えない。`.DISTO` は解析する |
-| S パラメータ | `SParameterSolver`。`TouchstoneWriter` と一緒に | 使えない。`.PORT` は解析する |
+| S パラメータ | `SParameterSolver`。小信号の回路（`ACSolver::solve_excited`）を、ポートを一つずつ駆動して解く。ポートは抵抗を内蔵した `VoltageSource` で、`PORTNUM` か `.PORT` で作る。ファイルは `TouchstoneWriter` が書く | 使える。`.SP` |
 | パラメータスイープ（`.STEP`） | `ParameterSweepExecutor`。点ごとにネットリストを解析し直す | 使える。最初の `.STEP` の行を、`main.cpp` がネットリストを解析し直して実行する |
 | モンテカルロ、ワーストケース | `MonteCarloExecutor`（各回のシードは、基のシードと回の番号から `run_seed` が作る）、`WCaseAnalyzer`（公称はすべて typical の場合）（`src/analysis`） | 使えない |
 | 最適化、BSIM4 の抽出 | NLopt を使う `CircuitOptimizer`、`BSIM4ParameterExtractor` | 使えない |

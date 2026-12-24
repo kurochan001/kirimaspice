@@ -160,13 +160,16 @@ document also lists differences not decided there.
   bias is −0.69428 V/V. Separate ngspice-47 AC runs at 0.6399 and 0.6401 V
   confirm this derivative. Its `sens` command reports zero for this bias
   derivative (checked 2026-12-17).
-- **`.MC` (also `.MONTECARLO`), `.DISTO`, `.PORT`, `.WCASE` and
+- **`.MC` (also `.MONTECARLO`), `.DISTO`, `.WCASE` and
   `.OPTIMIZE` are read but not run, each named in a warning;
   `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` are printed, `.SAVE` limits
   the output files, and `.STEP` runs the first `.STEP` line only (a
   second is named in a warning).** `.TITLE` and unknown
   directives are ignored with a warning. The ngspice form
   `.disto dec 10 1k 10k` is a parse error here.
+- **`.SP` writes the S-parameters to a Touchstone file only.** `.PRINT` and
+  `.MEASURE` cannot read them, and the noise parameters that ngspice computes
+  for a `donoise` of 1 are not computed (a warning says so).
 - **Pole-zero analysis has a device and order limit.** The solver allows up to four distinct capacitive node pairs and inductors combined, including device contributions.
   Capacitors in parallel on the same pair count once. A level 1 or 3 MOSFET
   with its four terminals at four nodes can alone have five pairs: three at

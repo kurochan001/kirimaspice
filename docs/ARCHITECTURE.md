@@ -127,11 +127,12 @@ shared library `kirimaspice_c`.
 | `.SENS` | sensitivity | for each output a table: each parameter's value, the sensitivity and the normalized sensitivity | none |
 | a complete `.TRAN` | transient, then `.FOUR` for each of its signals and the measures of `.MEASURE TRAN` | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures | SSF, raw (ASCII, binary), WAV |
 | `.AC` | AC, then the measures of `.MEASURE AC` | the table of `.PRINT AC`, then the measures | always `<base>_ac.csv` |
+| `.SP` | S-parameters | none | always `<base>.s<N>p` for N ports (Touchstone) |
 | `.NOISE` | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | none |
 
 When more than one analysis writes a raw file, each appends a plot to it;
 the SSF file is rewritten by each. Under a `.TEMP` list of several values
-the raw files hold the plots of every run, and the SSF, WAV and AC CSV
+the raw files hold the plots of every run, and the SSF, WAV, AC CSV and Touchstone
 names of a run carry its temperature (`out_27C.ssf`, `out_ac_27C.csv`);
 under `.STEP param` they carry the parameter and its value
 (`out_rv_1000.ssf`). A `.FOUR` line is evaluated inside the transient
@@ -572,7 +573,7 @@ its own solver. The inputs are the sources written with `AC`
 | Transfer function | `TransferFunctionSolver`, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) with 1 at the input, then 1 A into the output | yes |
 | Pole-zero | `PoleZeroSolver` linearizes at the operating point and handles up to four capacitive node pairs and inductors combined | `.PZ` |
 | Distortion | `DistortionSolver`, ratios of small-signal magnitudes | no; `.DISTO` is parsed |
-| S-parameters | `SParameterSolver`, with `TouchstoneWriter` | no; `.PORT` is parsed |
+| S-parameters | `SParameterSolver`: the small-signal circuit (`ACSolver::solve_excited`) driven at one port after the other; a port is a `VoltageSource` with its resistance inside, from `PORTNUM` or `.PORT`. `TouchstoneWriter` writes the file | yes, `.SP` |
 | Parameter sweep (`.STEP`) | `ParameterSweepExecutor`, which parses the netlist again per point | yes, the first `.STEP` line, by parsing the netlist again in `main.cpp` |
 | Monte Carlo, worst case | `MonteCarloExecutor`, each run seeded by `run_seed` from the base seed and the run; `WCaseAnalyzer`, whose nominal is the all-typical case (`src/analysis`) | no |
 | Optimization, BSIM4 extraction | `CircuitOptimizer`, `BSIM4ParameterExtractor`, with NLopt | no |

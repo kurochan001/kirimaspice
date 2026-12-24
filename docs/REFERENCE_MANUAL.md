@@ -214,7 +214,7 @@ semiconductor devices do.
 | Capacitor | `C<name> <n+> <n-> <value> [IC=<V>]` | `IC=`: the voltage from `<n+>` to `<n->` at the start of a transient under `UIC`, not used without it; other tokens are named in a warning and not used |
 | Inductor | `L<name> <n+> <n-> <value> [IC=<A>]` | `IC=`: the current from `<n+>` through the inductor to `<n->` at the start of a transient under `UIC`, not used without it; other tokens are named in a warning and not used |
 | Mutual inductance | `K<name> <L1> <L2> <k>` | `<L1>`, `<L2>` are inductor names; `<k>` outside 0 to 1 is an error; inductors that several `K` lines couple among themselves take the inverse of their whole inductance matrix, as in ngspice-47 |
-| Voltage source | `V<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [<waveform>]` | see below |
+| Voltage source | `V<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [<waveform>] [PORTNUM <number> [Z0 <Z0>]]` | see below; `PORTNUM` makes it a [port](#ports) |
 | Current source | `I<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [<waveform>]` | see below |
 | VCVS | `E<name> <n+> <n-> <nc+> <nc-> <gain>` or `E<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` | `POLY`: see below |
 | CCCS | `F<name> <n+> <n-> <Vcontrol> <gain>` or `F<name> <n+> <n-> POLY(<n>) <V1> ... <p0> <p1> ...` | `<Vcontrol>` must be a `V` source |
@@ -297,6 +297,28 @@ the instance, `X1.R1` and `x1.n1`.
   terminal through the source, so a source delivering current has a
   negative current. `F` and `H` use that current as their control.
 - `F` and `H` name a voltage source that may appear later in the netlist.
+
+### Ports
+
+A port is a voltage source with a resistance Z<sub>0</sub> inside, as in
+ngspice-47: `V1 in 0 PORTNUM 1 Z0 50` (`Z0` is 50 Ω by default; `PORTNUM=1`
+is read too), or the line `.PORT 1 in 0 Z=50` for a source of 0 V. The
+resistance lies between the source and its nodes **in every analysis**, so
+`V(in)` of `V1 in 0 DC 1 PORTNUM 1` is 0.5 V into 50 Ω, and a port at a biased
+node takes current from it: couple it through a capacitor to keep the bias.
+The resistance makes no noise.
+
+`.SP` drives one port after the other and leaves the others terminated.
+With V<sub>i</sub> the voltage at port i for 1 V behind the
+Z<sub>0</sub> of port j,
+
+S<sub>ij</sub> = 2 V<sub>i</sub> √(Z<sub>0j</sub> / Z<sub>0i</sub>) − δ<sub>ij</sub>,
+
+so for i ≠ j |S<sub>ij</sub>|² is the power into port i over the power
+available at port j, also for unequal Z<sub>0</sub>, and a reciprocal circuit has
+S<sub>ij</sub> = S<sub>ji</sub>. The numbers of N ports must be 1 to N, each
+once. The AC values of the sources do not matter. The circuit is linearized
+at its operating point, which a circuit with linear elements only does not need.
 
 ### Behavioural sources
 
@@ -722,8 +744,10 @@ parser stores it, but the program does not use it (the library can).
 | `.SENS`, `.SENSITIVITY` | `.SENS <output> [<output> ...] [DC]`, each `v(<node>[,<node>])` or `i(<voltage source>)` | used: at the operating point, the derivative of each output by each parameter a device exposes and by the value of each independent source (`DC`), from the circuit linearized there; printed under `=== Sensitivity of <output> ===` as the output's value and one row per parameter (element, parameter, value, sensitivity, and the normalized sensitivity (d output / output) / (d P / P)), the largest normalized sensitivity first. A parameter whose value is 0, or of which the device takes no stepped value (a count such as `NFIN`), has no row and is named in a line `Not computed (...)`. ngspice-45.2 takes one output, gives the same derivatives (`r1`, `v1`, `d1:is`) and prints nothing in batch mode (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
 | `.SENS` with AC | `.SENS <outputs> AC <LIN/DEC/OCT> <points> <start> <stop>` | Each request sets its own sweep. The table gives frequency, element, parameter, parameter value and the real and imaginary parts of the derivative per unit of parameter. |
 | `.PZ` | `.PZ in+ in- out+ out- VOL/CUR POL/ZER/PZ` or `.PZ out+ out- source POL/ZER/PZ` | Prints DC transfer gain and the requested finite roots in s⁻¹. The solver allows up to four distinct capacitive node pairs and inductors combined, including device contributions. |
-| `.MC`, `.MONTECARLO`, `.DISTO`, `.PORT`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning; a line that the parser cannot read (`.MC 10 OP`) is a parse error |
-| `.CONTROL` / `.ENDC` | | Runs `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz` and `noise`. An `alter` applies to subsequent requests; `quit` or `exit` ends the block. Conditions and `let` take the comparison words `gt`, `lt`, `ge`, `le`, `eq` and `ne` beside the symbols, as in ngspice. [Order and output](#how-the-program-chooses-analyses) |
+| `.SP` | `.SP DEC\|OCT\|LIN <n> <fstart> <fstop> [<donoise>]` | used: the S-parameters between the ports, over the frequencies of `.AC` with the same numbers, as in ngspice-47; written to a [Touchstone file](#touchstone-sp). The last `.SP` line counts. The noise parameters that a `<donoise>` of 1 asks for are not computed, with a warning. See [Ports](#ports) |
+| `.PORT` | `.PORT <number> <n+> <n-> [Z=<Z0>]` | used: a port, short for the source `Vport<number> <n+> <n-> 0 PORTNUM <number> Z0 <Z0>`; `Z` is 50 Ω by default. Not inside a `.SUBCKT` |
+| `.MC`, `.MONTECARLO`, `.DISTO`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning; a line that the parser cannot read (`.MC 10 OP`) is a parse error |
+| `.CONTROL` / `.ENDC` | | Runs `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`, `noise` and `sp` (the last `sp` only). An `alter` applies to subsequent requests; `quit` or `exit` ends the block. Conditions and `let` take the comparison words `gt`, `lt`, `ge`, `le`, `eq` and `ne` beside the symbols, as in ngspice. [Order and output](#how-the-program-chooses-analyses) |
 | `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref), either node of which may be ground, and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; a gain below 1e-10 is taken as 1e-10, so that the input-referred noise stays finite where the gain is 0, as ngspice-47 gives it (run 2026-12-06); then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC; the points per summary are not used |
 | `.MEASURE`, `.MEAS` | `.MEASURE TRAN\|DC\|AC <name> <measure>`, with `<t>` a time, a value of the swept source or a frequency, and `<measure>` one of: `TRIG <signal> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <signal> VAL=<v> ...` (either side may be `AT=<t>`); `FIND <signal> AT=<t>`; `FIND <signal> WHEN <signal>=<v> ...`; `WHEN <signal>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`, where `<v>` may be a second signal or a waveform expression such as `par('v(in)-0.25')` or `par({v(in)-0.25})`; `MAX\|MIN\|PP\|AVG\|RMS\|INTEG <signal> [FROM=<t>] [TO=<t>]`; `PARAM=<expression>` | used after its analysis: each measure is printed under `=== Measurements for Transient Analysis ===` (or `DC`, `AC`) as `<name> = <value>`, followed by `targ=` and `trig=`, `at=` or `from=` and `to=`, as ngspice-45.2 prints them. A signal is `v(<node>)`, `v(<node>,<node>)` or `i(<voltage source>)`, and a value a number, a parameter or an expression of parameters (`VAL={half}`, `AT='tmid'`, `AT=tmid`). In AC the letters after `v` or `i` name a part, as for `.PRINT AC` (`vdb`, `vm`, `vp` in radians, `vr`, `vi`), and `v(<node>)` alone is the real part, as in ngspice-45.2. Between two points of the analysis a waveform is the straight line through them; a crossing on `TD`, `FROM` or `TO` counts; `WHEN <signal>=<signal>` is where the two cross, with `RISE` and `FALL` those of the left signal less the right one. A bare AC signal on the right may name its own part (`vdb(a)=vdb(b)`). A `par` expression in AC uses the small-signal response at the operating point and the part named on the left; `TRIG`/`TARG` gives the target less the trigger (negative when the target comes first); `MAX`, `MIN` and `PP` count the ends of `FROM`..`TO`, and `at=` is the last x of an extreme the waveform has more than once; `AVG`, `RMS` and `INTEG` integrate by the trapezoidal rule. A measure that cannot be evaluated (no such crossing, a time outside the run, an unknown signal) is printed as `<name> failed: <reason>`, the others are printed, and the exit code stays 0, as in ngspice-45.2. A DC sweep whose values fall is measured on its points in their order: `RISE` and `FALL` are those of the points as swept, `TRIG`/`TARG` and `INTEG` come out negative, `FROM` and `TO` name the two ends of an interval in either order, and `TD` is where the count of crossings starts on the way down. A nested sweep is measured once for each value of its outer source, on the inner sweep of the first source at that value, each group printed under `<outer source> = <value>:`, and a `PARAM` names the measures of its own group. `PARAM=<expression>` (in quotes, in braces or bare) is an expression of the measures of its analysis, the global parameters and the `.FUNC` functions, evaluated after the other measures in the order of the netlist, as in ngspice-45.2: it may name a measure that stands after it and a `PARAM` before it, a measure hides a parameter of its name, and it fails when it names a measure that failed, a `PARAM` after it or a measure of another analysis. A line of another analysis (`SP`, `NOISE`) or of another form (`DERIV`, `GOAL`) is named in a warning and not evaluated, and so is a measure in a netlist without its analysis. The `meas` command of a `.control` block is read as this directive (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
 | `.TITLE`, others | | ignored; each name in one warning |
@@ -733,8 +757,8 @@ parser stores it, but the program does not use it (the library can).
 - The program runs the analyses that the parser has read: the operating
   point for `.OP`, the DC sweep for a complete `.DC` line, the transient
   for a complete `.TRAN` line, AC for `.AC`, the transfer function for
-  `.TF`, the poles and zeros for `.PZ`, the sensitivities for `.SENS`
-  and noise for `.NOISE`. The CLI groups the requests selected by branches and
+  `.TF`, the poles and zeros for `.PZ`, the sensitivities for `.SENS`,
+  the S-parameters for `.SP` and noise for `.NOISE`. The CLI groups the requests selected by branches and
   loops in `.control` in the order shown below. Within each type it
   preserves request order. An assignment such as `alter R1=3k` or
   `alter @V1[dc]=2` applies from the next request onward.
@@ -751,7 +775,7 @@ parser stores it, but the program does not use it (the library can).
   `.OP`: it prints the voltages and currents and writes the output files.
 - With a `.TEMP` list of several values, all of this runs once per value,
   after a line `=== Temperature <t> °C ===`. The raw files hold the plots
-  of every run, one after another; the SSF, WAV and AC CSV files of a run
+  of every run, one after another; the SSF, WAV, AC CSV and Touchstone files of a run
   carry its temperature before their extension (`out_27C.ssf`,
   `out_ac_27C.csv`).
 
@@ -771,12 +795,14 @@ flowchart TD
   TS -- yes --> TR["transient, then .FOUR"]
   N --> A{"parser: .AC?"}
   A -- yes --> AC["AC"]
+  N --> SP{"parser: .SP?"}
+  SP -- yes --> SM["S-parameters"]
   N --> Q{"parser: .NOISE?"}
   Q -- yes --> NO["noise"]
 ```
 
 They run in this order: DC sweep, operating point, poles and zeros, transfer
-function, sensitivity, transient, AC, noise. What each run prints and writes:
+function, sensitivity, transient, AC, S-parameters, noise. What each run prints and writes:
 
 | Run | Standard output | `-o` (SSF) | `--raw-out`, `--raw-binary-out` | `--wav-out` | AC CSV |
 | --- | --- | --- | --- | --- | --- |
@@ -787,6 +813,7 @@ function, sensitivity, transient, AC, noise. What each run prints and writes:
 | sensitivity | DC output and parameter derivatives, or complex AC derivatives per parameter and frequency | — | — | — | — |
 | transient | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures of `.MEASURE TRAN` | yes | yes | yes | — |
 | AC | the table of `.PRINT AC`, then the measures of `.MEASURE AC` | — | — | — | always, named after `-o` or the netlist |
+| S-parameters | — (the results are in the [Touchstone file](#touchstone-sp)) | — | — | — | — |
 | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | — | — | — | — |
 
 ## Options
@@ -878,8 +905,8 @@ results are:
   V` (or `A`).
 
 With `.STEP`, each step's results follow a line `=== Step <name> =
-<value> ===`, its plots are added to the raw files, and its SSF, WAV and
-AC CSV files carry `_<name>_<value>` before their extension
+<value> ===`, its plots are added to the raw files, and its SSF, WAV,
+AC CSV and Touchstone files carry `_<name>_<value>` before their extension
 (`out_rl_1000.ssf`); under `.TEMP` as well, the steps are the outer loop
 (`out_rl_1000_27C.ssf`). `<name>` is written as on the `.STEP` line, and
 `<value>`, as the temperatures of `.TEMP`, in the form of C's `%g` with
@@ -950,6 +977,17 @@ frequency,v(<node>)_real,v(<node>)_imag,v(<node>)_mag_dB,v(<node>)_phase_deg,...
 
 Phases are in degrees; magnitudes in dB are 20·log₁₀|V|. Branch currents
 are not written.
+
+### Touchstone (`.SP`)
+
+The file `<base>.s<N>p` for N ports, such as `circuit.s2p`, with `<base>`
+as for the AC CSV and the same endings under `.TEMP` and `.STEP`
+(`circuit_27C.s2p`). Frequencies are in Hz and each S<sub>ij</sub> is its
+real and imaginary part (`# Hz S RI R <Z0>`). Two ports give one line per
+frequency in the order S11, S21, S12, S22; more ports give the matrix row by
+row. With one Z0 for all ports the file is of version 1 of the format. Ports
+with different Z0 need version 2.0, whose `[Reference]` line has one
+resistance per port; not every tool may read it.
 
 ### WAV (`--wav-out`)
 

@@ -205,6 +205,18 @@
 - `.AC` of a linear circuit runs also when the operating point has no
   solution, as in ngspice-47: a filter with a node between two capacitors
   stopped with `singular matrix` and exit code 1.
+- `.SP DEC|OCT|LIN <n> <fstart> <fstop>` computes the S-parameters between
+  the ports, as in ngspice-47, and writes a Touchstone file such as
+  `circuit.s2p`. `.SP` was an unknown directive. Ports are voltage sources with
+  `PORTNUM <n>` and `Z0 <ohm>`, which were an error, or `.PORT` lines.
+  [Ports](docs/REFERENCE_MANUAL.md#ports)
+- A `.PORT` line was named in a warning and not used. It is now a source of 0 V
+  behind its resistance in **every** analysis of the netlist.
+- `SParameterSolver` of the library uses the bias and the equations of the AC
+  analysis. It took a zero bias when the operating point failed, the ports in
+  the order of their lines instead of their numbers, and an open circuit at
+  each port for the bias. Ports with different resistances give a Touchstone
+  2.0 file with `[Reference]`; before, the file named that of the first port.
 
 ## v0.0.1 — 2026-12-20
 

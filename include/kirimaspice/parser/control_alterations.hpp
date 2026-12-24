@@ -16,7 +16,7 @@ namespace kirimaspice::parser {
 class ControlAlterations {
 public:
     using Positions = std::vector<std::size_t>;
-    Positions op, dc, tran, ac, tf, pz, noise, dc_sens, ac_sens;
+    Positions op, dc, tran, ac, tf, pz, sp, noise, dc_sens, ac_sens;
 
     bool empty() const { return changes_.empty(); }
     bool assign(const std::shared_ptr<devices::Device>& device, const std::string& parameter, Real value);

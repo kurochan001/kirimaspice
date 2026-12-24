@@ -27,7 +27,7 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="subcircuit"></a>subcircuit | A circuit defined between `.SUBCKT` and `.ENDS` and placed with an `X` element. Its name is not case-sensitive. Its internal nodes and elements get names such as `x1.n1` and `X1.R1` ([Reference Manual](REFERENCE_MANUAL.md#elements)) |
 | <a id="parameter"></a>parameter | A name defined with `.PARAM`, used in `{...}` expressions. The global `.PARAM` lines are read before the others, and of two definitions of a name the last is used. `.FUNC` defines a function for `{...}` expressions and `B` sources |
 | expression | A value in braces, `{...}`, evaluated with the ExprTk library; its numbers take scale factors, as in ngspice |
-| <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz` and `noise` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, and runs the analyses in its own order ([User Manual](USER_MANUAL.md#choose-the-analyses)) |
+| <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`, `noise` and `sp` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, and runs the analyses in its own order ([User Manual](USER_MANUAL.md#choose-the-analyses)) |
 | <a id="scale-factor"></a>scale factor | A suffix that scales a number, in any case: `T`, `G`, `MEG`, `K`, `MIL`, `M` (milli), `U`, `N`, `P`, `F`, `A` (atto). Mega is `MEG` |
 
 ## Sources and devices
@@ -78,7 +78,7 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="uic"></a>`UIC` | "Use initial conditions": on a `.TRAN` line, start the transient from the `.IC` values instead of from an operating point. Without `UIC`, the operating point holds the `.IC` nodes at their values |
 | <a id="pole-zero"></a>poles and zeros | The complex frequencies at which a linearized transfer function grows without limit (poles) or vanishes (zeros), in s⁻¹ (`.PZ`). An RC low-pass has one pole at −1/(RC) |
 | THD | Total harmonic distortion: the size of the harmonics of a signal relative to its fundamental, printed by `.FOUR` |
-| library-only analysis | Distortion, S-parameters, Monte Carlo, worst case and optimization: implemented in the library and its tests, not run by the program ([Architecture](ARCHITECTURE.md#other-analyses-in-the-library)) |
+| library-only analysis | Distortion, Monte Carlo, worst case and optimization: implemented in the library and its tests, not run by the program ([Architecture](ARCHITECTURE.md#other-analyses-in-the-library)) |
 
 ## Numerical methods
 
@@ -109,6 +109,7 @@ For practical questions see the [FAQ](FAQ.md).
 | `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN` or `AC` prints a table of its signals after that analysis; `.SAVE` limits the raw and SSF files to its signals ([User Manual](USER_MANUAL.md#save-the-results)) |
 | <a id="ssf"></a>SSF | kirimaspice's own binary waveform format (`-o`), with zstd-compressed data blocks. Its specification is not published yet |
 | AC CSV | The text file of an AC analysis, `<base>_ac.csv`: real part, imaginary part, magnitude in dB and phase of each node voltage per frequency |
+| Touchstone file | The text file of `.SP`, `<base>.s2p` for two ports: the S-parameters at each frequency ([Reference Manual](REFERENCE_MANUAL.md#touchstone-sp)) |
 | WAV output | A transient result written as audio (`--wav-out`), one channel per node, ±1 V full scale |
 
 ## Mixed-signal simulation

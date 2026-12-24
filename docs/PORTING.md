@@ -82,11 +82,11 @@ programs and means another device.
 
 | Directive | In kirimaspice |
 | --- | --- |
-| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .FOUR .MEAS .PRINT .SAVE` | Run, within the limits of the checklist below |
+| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .SP .FOUR .MEAS .PRINT .SAVE` | Run, within the limits of the checklist below |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | Read as in ngspice, with the same checklist |
 | `.CONTROL` | Analyses, `alter`, `print`, `meas`, conditions and loops; results in the program's order |
 | `.DISTO` | Not run; ngspice's form is an error |
-| `.SP .PSS .PLOT .PROBE .CSPARAM .WIDTH` | Ignored with a warning |
+| `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | Ignored with a warning |
 | `.STEP`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
 ## Run it
@@ -111,9 +111,13 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 ### Analyses and directives
 
 - [ ] **Analyses as dot directives.** The program runs `.OP`, `.DC`,
-  `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC` and `.NOISE`, and `.FOUR` after a
-  transient, and the `op`, `dc`, `tran`, `ac`, `tf`, `pz`, `sens` and `noise` commands of a `.control`
+  `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP` and `.NOISE`, and `.FOUR` after a
+  transient, and the `op`, `dc`, `tran`, `ac`, `tf`, `pz`, `sens`, `noise` and `sp` commands of a `.control`
   block, in its own order.
+- [ ] **S-parameters from the file.** `.SP` and the ports of voltage sources
+  (`portnum`, `z0`) are those of ngspice-47. The results go to a Touchstone
+  file, `circuit.s2p`, without `wrs2p`; the vectors `S_1_1` and the noise
+  parameters of a `donoise` of 1 do not exist here.
 - [ ] **`.MEASURE TRAN`, `DC` and `AC`, in the forms the program reads.**
   `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`, `MAX`, `MIN`,
   `PP`, `AVG`, `RMS`, `INTEG` and `PARAM` are printed as ngspice-45.2
@@ -150,8 +154,8 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
   | Status | Directives |
   | --- | --- |
-  | run | `.OP`, `.DC`, `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.NOISE`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only) |
-  | read, not used | `.DISTO`, `.MC`, `.WCASE`, `.OPTIMIZE`, `.PORT` |
+  | run | `.OP`, `.DC`, `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP`, `.NOISE`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only) |
+  | read, not used | `.DISTO`, `.MC`, `.WCASE`, `.OPTIMIZE` |
   | ignored | `.MEASURE` in other forms than those above, `.TITLE`, `.END` (lines after it are read) |
 
   Each of the second and third rows, except `.END`, is named in a warning.
@@ -161,7 +165,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
 - [ ] **`.TEMP`.** One value is `.OPTIONS TEMP`, as in ngspice. A list of
   values, which ngspice-47 does not take (it warns and runs at 27 °C), runs
-  every analysis at each value, names the SSF, WAV and AC CSV files after
+  every analysis at each value, names the SSF, WAV, AC CSV and Touchstone files after
   the temperature, and writes one plot for each value in the raw file.
 - [ ] **A netlist without analyses.** ngspice does nothing; kirimaspice
   computes the operating point as for `.OP`, prints the voltages and

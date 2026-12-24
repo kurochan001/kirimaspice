@@ -66,6 +66,7 @@ void VoltageSource::stamp_dc_linear(MNASystem& mna,
     if (nn_idx >= 0) {
         mna.G.add_entry(br, nn_idx, -1.0);
     }
+    if (port_resistance_ != 0.0) mna.G.add_entry(br, br, -port_resistance_);
 
     // Stamp E vector (RHS for branch equations)
     // Apply source stepping scale factor
@@ -114,6 +115,7 @@ void VoltageSource::stamp_ac(ComplexMNASystem& sys,
     if (nn_idx >= 0) {
         sys.Y.add_entry(br, nn_idx, Complex(-1.0, 0.0));
     }
+    if (port_resistance_ != 0.0) sys.Y.add_entry(br, br, Complex(-port_resistance_, 0.0));
 
     // Compute complex voltage: V_ac * e^(jφ)
     // φ is in degrees, convert to radians

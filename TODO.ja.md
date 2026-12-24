@@ -43,8 +43,10 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **`.MEASURE TRAN`、`DC`、`AC`**。`TRIG`/`TARG`、`FIND`、`WHEN`、区間の測定を、ngspice-45.2 と同じ形で表示します。
 - [x] **`.MEASURE` の残り**（M）。入れ子のスイープは、2026-11-29 に人が決めたとおり、外側の電源の値ごとに
   測ります。
-- [ ] **読むだけで実行しないディレクティブ**（それぞれ M）。`.MC`、`.DISTO`、`.PORT`、`.WCASE`、`.OPTIMIZE`
-  です。ngspice-45.2 は `.PZ` と `.DISTO` を実行し、`.MC`、`.WCASE`、`.PORT` は未実装として
+- [x] **`.SP` と、ポートの `.PORT`・`PORTNUM`**（M）。ngspice-47 と同じくポートの間の S パラメータを求め、
+  Touchstone のファイルに書きます。
+- [ ] **読むだけで実行しないディレクティブ**（それぞれ M）。`.MC`、`.DISTO`、`.WCASE`、`.OPTIMIZE`
+  です。ngspice-45.2 は `.PZ` と `.DISTO` を実行し、`.MC` と `.WCASE` は未実装として
   エラーにします。高次回路と半導体の極・零点解析も今後の課題です（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [x] **`.NOISE`**。ngspice と同じスペクトルと全体を出します。利得が周波数で変わるところでは、`inoise_total` が
   違います（[解析](KNOWN_ISSUES.ja.md#解析)）。

@@ -15,6 +15,7 @@
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/devices/tline_lossless.hpp"
 #include "kirimaspice/devices/tline_lossy.hpp"
+#include "kirimaspice/devices/voltage_source.hpp"
 #include <tao/pegtl.hpp>
 #include <exprtk.hpp>
 #include <spdlog/spdlog.h>
@@ -834,6 +835,9 @@ static ControlCommand parse_control_command(const std::string& line) {
     } else if (keyword == "PZ") {
         cmd.type = ControlCommandType::PZ;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "SP") {
+        cmd.type = ControlCommandType::SP;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "SENS") {
         cmd.type = ControlCommandType::SENS;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
@@ -1435,6 +1439,10 @@ static size_t execute_commands_range(
                 request_analysis(".PZ", cmd, "pz");
                 break;
 
+            case ControlCommandType::SP:
+                request_analysis(".SP", cmd, "sp");
+                break;
+
             case ControlCommandType::SENS:
                 request_analysis(".SENS", cmd);
                 break;
@@ -2029,6 +2037,27 @@ static void parse_ac_directive(const std::vector<std::string>& tokens, ParseStat
                   state.config->ac.start_freq, state.config->ac.stop_freq);
 }
 
+// .SP <DEC|LIN|OCT> <points> <fstart> <fstop> [<donoise>], as ngspice's: the
+// S-parameters between the ports, which .PORT lines and voltage sources with
+// PORTNUM define (SParameterSolver). The noise parameters that donoise 1 asks
+// for are not computed.
+static void parse_sp_directive(const std::vector<std::string>& tokens, ParseState& state) {
+    if (tokens.size() < 5) {
+        throw ParseError("Invalid .SP syntax: .SP <DEC|LIN|OCT> <num_points> <start_freq> <stop_freq>",
+                         state.line_number);
+    }
+    const auto sweep = read_ac_sweep(tokens, 1, {}, state);
+    auto& sparam = state.config->sparam;
+    sparam.sweep_type = util::to_upper_copy(tokens[1]);
+    sparam.num_points = sweep.num_points;
+    sparam.start_freq = sweep.start_freq;
+    sparam.stop_freq = sweep.stop_freq;
+    sparam.enabled = true;
+    if (tokens.size() > 5 && parse_value_with_unit(tokens[5]) != 0.0) {
+        spdlog::warn("Line {}: .SP does not compute the noise parameters", state.line_number);
+    }
+}
+
 // .NOISE V(<out>[,<ref>]) <source> <DEC|LIN|OCT> <points> <fstart> <fstop>
 // [<points per summary>], as ngspice's: the output noise at V(out, ref) and
 // the input-referred noise at the source over the sweep (NoiseSolver).
@@ -2235,6 +2264,9 @@ static bool run_control_analysis(const std::string& directive, const std::vector
     } else if (directive == ".PZ") {
         parse_pz_directive(tokens, state);
         edits.record(edits.pz, config.earlier_pz.size());
+    } else if (directive == ".SP") {
+        parse_sp_directive(tokens, state);
+        edits.record(edits.sp, 0);  // the last request is run
     } else if (directive == ".DC") {
         if (!parse_dc_directive(tokens, state)) return false;
         edits.record(edits.dc, config.control_sweeps.dc.size());
@@ -3605,68 +3637,45 @@ static void parse_disto_directive(const std::vector<std::string>& tokens, ParseS
 
 }
 
+// Makes a voltage source of the circuit a port of the S-parameter analysis
+// (SParameterSolver): its resistance z0 lies in series with it in every
+// analysis, as for ngspice-47's sources with portnum (run 2026-12-24).
+static void make_port(const std::string& source, Real number, const std::string& np, const std::string& nn,
+                      Real z0, ParseState& state) {
+    if (!(number >= 1.0 && number <= 1e6) || number != std::floor(number)) {
+        throw ParseError("The number of a port must be a whole number from 1", state.line_number);
+    }
+    if (!(z0 > 0.0) || !std::isfinite(z0)) {
+        throw ParseError("The impedance of a port must be positive", state.line_number);
+    }
+    std::static_pointer_cast<devices::VoltageSource>(state.circuit->get_device(source))->set_port_resistance(z0);
+    state.config->sparam.ports.push_back({static_cast<std::uint32_t>(number), np, nn, z0, source});
+}
+
 static void parse_port_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // Parse .PORT directive (S-parameter port definition)
-    // Syntax: .PORT <port_number> <node_positive> <node_negative> Z=<impedance>
+    // Parse .PORT directive (S-parameter port definition): the port is the
+    // source vport<n> of 0 V, as from Vport<n> <node+> <node-> 0 PORTNUM <n> Z0 <z>
+    // Syntax: .PORT <port_number> <node_positive> <node_negative> [Z=<impedance>]
     // Example: .PORT 1 in 0 Z=50
     // Example: .PORT 2 out 0 Z=75
     if (tokens.size() < 4) {
         throw ParseError("Invalid .PORT syntax: .PORT <port_number> <node_positive> <node_negative> [Z=<impedance>]",
                         state.line_number);
     }
-
-    // Parse port number
-    std::uint32_t port_number;
-    try {
-        port_number = static_cast<std::uint32_t>(std::stoul(tokens[1]));
-    } catch (const std::invalid_argument& e) {
-        throw ParseError(fmt::format("Invalid .PORT port number '{}': not a valid integer", tokens[1]),
-                        state.line_number);
-    } catch (const std::out_of_range& e) {
-        throw ParseError(fmt::format("Invalid .PORT port number '{}': value out of range", tokens[1]),
-                        state.line_number);
+    if (state.inside_subcircuit) {
+        throw ParseError(".PORT belongs outside of a .SUBCKT", state.line_number);
     }
-
-    if (port_number == 0) {
-        throw ParseError("Invalid .PORT: port number must be >= 1",
-                        state.line_number);
-    }
-
-    // Parse node names
-    std::string node_positive = tokens[2];
-    std::string node_negative = tokens[3];
-
-    // Parse impedance (optional, default: 50Ω)
-    Real impedance = 50.0;  // Default characteristic impedance
+    Real impedance = 50.0;
     if (tokens.size() >= 5) {
-        // Check for Z=<value> format
-        std::string impedance_str = tokens[4];
-        if (impedance_str.size() > 2 && impedance_str[0] == 'Z' && impedance_str[1] == '=') {
-            std::string value_str = impedance_str.substr(2);
-            impedance = parse_value_with_unit(value_str);
-            if (impedance <= 0.0) {
-                throw ParseError("Invalid .PORT: impedance must be positive",
-                                state.line_number);
-            }
-        } else {
-            throw ParseError(fmt::format("Invalid .PORT impedance format: {} (expected Z=<value>)", impedance_str),
-                            state.line_number);
+        if (tokens[4].size() <= 2 || !util::equals_icase(tokens[4].substr(0, 2), "Z=")) {
+            throw ParseError(fmt::format("Invalid .PORT impedance format: {} (expected Z=<value>)", tokens[4]),
+                             state.line_number);
         }
+        impedance = read_element_value(tokens[4].substr(2), state);
     }
-
-    // Create port definition
-    PortDefinition port;
-    port.port_number = port_number;
-    port.node_positive = node_positive;
-    port.node_negative = node_negative;
-    port.impedance = impedance;
-
-    // Add to configuration
-    state.config->sparam.ports.push_back(port);
-
-    spdlog::info("Parsed .PORT: port={}, nodes=({}, {}), Z={} Ω",
-                port_number, node_positive, node_negative, impedance);
-
+    const std::string source = "vport" + tokens[1];
+    state.circuit->add_voltage_source(source, tokens[2], tokens[3], 0.0);
+    make_port(source, read_element_value(tokens[1], state), tokens[2], tokens[3], impedance, state);
 }
 
 static void parse_wcase_directive(const std::vector<std::string>& tokens, ParseState& state) {
@@ -4583,7 +4592,17 @@ struct SourceSpecification {
     bool dc_given = false;
     util::AcInput ac;
     std::shared_ptr<const devices::Waveform> waveform;
+    std::optional<Real> port_number;  ///< PORTNUM: the source is this port of the S-parameters
+    std::optional<Real> z0;           ///< Z0 of the port [ohm]
 };
+
+// The entry that a PORTNUM or Z0 token sets, with or without =<value>, or nullptr
+static std::optional<Real>* port_parameter(const std::string& token, SourceSpecification& spec) {
+    const auto name = token.substr(0, token.find('='));
+    if (util::equals_icase(name, "PORTNUM")) return &spec.port_number;
+    if (util::equals_icase(name, "Z0")) return &spec.z0;
+    return nullptr;
+}
 
 static bool is_waveform_keyword(const std::string& token, std::string& keyword) {
     std::string upper = token.substr(0, token.find('('));
@@ -4793,14 +4812,15 @@ static SourceSpecification parse_source_specification(const std::vector<std::str
             if (spec.waveform) {
                 throw ParseError("A source takes one transient waveform", state.line_number);
             }
-            // The text from the keyword to its closing parenthesis, or to
-            // the next DC or AC keyword when there are no parentheses
+            // The text from the keyword to its closing parenthesis, or to the
+            // next DC, AC, PORTNUM or Z0 when there are no parentheses
             std::string text;
             int depth = 0;
             bool parenthesized = false;
             for (; idx < tokens.size(); ++idx) {
                 if (!text.empty() && !parenthesized &&
-                    (util::equals_icase(tokens[idx], "DC") || util::equals_icase(tokens[idx], "AC"))) {
+                    (util::equals_icase(tokens[idx], "DC") || util::equals_icase(tokens[idx], "AC") ||
+                     port_parameter(tokens[idx], spec))) {
                     break;
                 }
                 text += (text.empty() ? "" : " ") + tokens[idx];
@@ -4829,6 +4849,14 @@ static SourceSpecification parse_source_specification(const std::vector<std::str
                 arguments.push_back(read_value(argument));
             }
             spec.waveform = make_waveform(keyword, arguments, state);
+        } else if (auto* parameter = port_parameter(token, spec)) {
+            // PORTNUM <number> and Z0 <ohm>, also with =, as in ngspice-47
+            const auto equal = token.find('=');
+            ++idx;
+            if (equal == std::string::npos && idx == tokens.size()) {
+                throw ParseError(token + " needs a value", state.line_number);
+            }
+            *parameter = read_value(equal == std::string::npos ? tokens[idx++] : token.substr(equal + 1));
         } else if (!spec.dc_given && util::is_value_token(token)) {
             spec.dc_value = read_value(token);
             spec.dc_given = true;
@@ -4854,6 +4882,11 @@ static void parse_voltage_source_device(const std::vector<std::string>& tokens, 
         state.circuit->add_voltage_source(dev_name, tokens[1], tokens[2], spec.dc_value,
                                           spec.ac.magnitude, spec.ac.phase);
     }
+    if (spec.port_number) {
+        make_port(dev_name, *spec.port_number, tokens[1], tokens[2], spec.z0.value_or(50.0), state);
+    } else if (spec.z0) {
+        spdlog::warn("Line {}: {}: Z0 is not used without PORTNUM", state.line_number, dev_name);
+    }
     spdlog::debug("Added voltage source: {} {} {} DC={}V AC={}V∠{}°{}", dev_name, tokens[1],
                   tokens[2], spec.dc_value, spec.ac.magnitude, spec.ac.phase,
                   spec.waveform ? " with a waveform" : "");
@@ -4864,6 +4897,9 @@ static void parse_current_source_device(const std::vector<std::string>& tokens, 
         throw ParseError("Invalid current source syntax", state.line_number);
     }
     const SourceSpecification spec = parse_source_specification(tokens, 3, state);
+    if (spec.port_number || spec.z0) {
+        throw ParseError("PORTNUM and Z0 belong to a voltage source", state.line_number);
+    }
     if (spec.waveform) {
         state.circuit->add_current_source_with_waveform(dev_name, tokens[1], tokens[2],
                                                         spec.dc_value, spec.dc_given,
@@ -7278,6 +7314,7 @@ void process_line(const std::string& raw_line, ParseState& state) {
         if (directive == ".PZ") { parse_pz_directive(tokens, state); return; }
         if (directive == ".DISTO") { parse_disto_directive(tokens, state); return; }
         if (directive == ".PORT") { parse_port_directive(tokens, state); return; }
+        if (directive == ".SP") { parse_sp_directive(tokens, state); return; }
         if (directive == ".WCASE") { parse_wcase_directive(tokens, state); return; }
         if (directive == ".OPTIMIZE") { parse_optimize_directive(tokens, state); return; }
         if (directive == ".FUNC") { return; }  // read before every line (read_global_definitions)

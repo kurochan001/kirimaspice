@@ -269,7 +269,7 @@ after its `+` continuation lines are joined, in the text of `.INCLUDE` and
 comment; `.OPTIONS` is no analysis line.
 
 A `.control` block can request `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz` and
-`noise` repeatedly. Each request uses the settings in effect at that command.
+`noise` repeatedly, and `sp`, of which the last counts. Each request uses the settings in effect at that command.
 The divider below first uses two 1 kΩ resistors, then 3 kΩ and 1 kΩ.
 For a 2 V supply, `V(out)` is 1 V and then 0.5 V.
 
@@ -292,12 +292,12 @@ shows the order of execution.
 
 `.TEMP` with one value means `.OPTIONS TEMP` with that value. With several
 values, every analysis runs at each of them, each run after a line
-`=== Temperature <t> °C ===`, and its SSF, WAV and AC CSV files carry the
+`=== Temperature <t> °C ===`, and its SSF, WAV, AC CSV and Touchstone files carry the
 temperature in their names (see [Save the results](#save-the-results)).
 
 `.STEP PARAM <name> ...` runs every analysis once for each value of the
 parameter; the netlist is read again with that value. Each run follows a
-line `=== Step <name> = <value> ===`, and its SSF, WAV and AC CSV files
+line `=== Step <name> = <value> ===`, and its SSF, WAV, AC CSV and Touchstone files
 carry `_<name>_<value>` in their names. Only the first `.STEP` line is
 run; another is named in a warning.
 
@@ -329,10 +329,30 @@ change in the output phasor per unit change in the named parameter.
 For sources, `DC` varies the bias, `ACMAG` varies the AC amplitude and
 `ACPHASE` varies the phase in degrees. Inside a `.control` block, write
 `sens` with the same arguments.
+`.SP` computes the S-parameters between ports and writes them to a
+Touchstone file, which RF tools read:
+
+```spice
+* Low-pass filter, 1 GHz, 50 ohm
+.port 1 in 0 Z=50
+.port 2 out 0 Z=50
+C1 in 0 3.1831p
+L1 in out 15.9155n
+C2 out 0 3.1831p
+.sp lin 40 100meg 4g
+.end
+```
+
+`circuit.cir` gives `circuit.s2p` next to it, with S11, S21, S12 and S22 at 40
+frequencies; at 1 GHz |S21| is 0.7071 (−3 dB). A port has its resistance in
+series in every analysis, so couple it to a biased node through a capacitor
+([Ports](REFERENCE_MANUAL.md#ports)). ngspice's
+`V1 in 0 portnum 1 z0 50` is read too.
+
 The other analyses in the library
-(distortion, S-parameters, Monte Carlo,
+(distortion, Monte Carlo,
 worst case, optimization) are not run by the program. `.DISTO`,
-`.PORT`, `.MC` (or `.MONTECARLO`), `.WCASE` and `.OPTIMIZE` are read and
+`.MC` (or `.MONTECARLO`), `.WCASE` and `.OPTIMIZE` are read and
 not run, each named once in a warning.
 `.MEASURE TRAN <name> <measure>` (or `.MEAS`) measures the waveforms of the
 transient and prints `<name> = <value>` under
@@ -475,7 +495,8 @@ every node either way.
 - The AC CSV is named by taking the `-o` path, or the netlist path if there
   is no `-o`, removing the extension of its last component, and adding
   `_ac.csv`.
-  `circuit.cir` gives `circuit_ac.csv` next to it.
+  `circuit.cir` gives `circuit_ac.csv` next to it. The Touchstone file of
+  `.SP` is named in the same way, with `.s2p` for two ports.
 - The WAV file has one channel per node. A node voltage of ±1 V is full
   scale, and voltages outside that range are clipped. `--wav-sample-rate`
   (default 44100) and `--wav-bits` (8, 16, 24 or 32; default 16) set the

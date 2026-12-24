@@ -55,9 +55,11 @@ Small items with a direct effect on netlists written for ngspice.
   and the measures over a range, printed as ngspice-45.2 prints them.
 - [x] **The rest of `.MEASURE`** (M): a nested sweep is measured once
   for each value of its outer source, as a person decided on 2026-11-29.
+- [x] **`.SP` with `.PORT` and `PORTNUM`** (M): the S-parameters between
+  the ports, as in ngspice-47, in a Touchstone file.
 - [ ] **Directives read but not run** (M each): `.MC`, `.DISTO`,
-  `.PORT`, `.WCASE` and `.OPTIMIZE`. ngspice-45.2 runs `.PZ` and
-  `.DISTO`, and rejects `.MC`, `.WCASE` and `.PORT` as
+  `.WCASE` and `.OPTIMIZE`. ngspice-45.2 runs `.PZ` and
+  `.DISTO`, and rejects `.MC` and `.WCASE` as
   unimplemented. Higher-order and semiconductor pole-zero transfers remain open
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **`.NOISE`**, with the spectra and totals of ngspice; `inoise_total`

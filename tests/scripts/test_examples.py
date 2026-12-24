@@ -338,6 +338,21 @@ def case_cmos_inverter(binary: Path, examples: Path, tmp: Path) -> bool:
     return all(results)
 
 
+def case_lowpass_sparam(binary: Path, examples: Path, tmp: Path) -> bool:
+    run(binary, examples / "lowpass_sparam.sp", "-o", str(tmp / "lowpass"))
+    lines = (tmp / "lowpass.s2p").read_text().splitlines()
+    results = [lines[0] == "# Hz S RI R 50"]
+    rows = [[float(v) for v in line.split()] for line in lines if line[0] not in "#!"]
+    results.append(check("frequencies", len(rows), 40, 0))
+    for f, s11r, s11i, s21r, s21i, s12r, s12i, s22r, s22i in rows:
+        s11, s21, s12 = complex(s11r, s11i), complex(s21r, s21i), complex(s12r, s12i)
+        results.append(check(f"|S21| at {f:g} Hz", abs(s21), 1 / math.sqrt(1 + (f / 1e9) ** 6), 2e-6))
+        results.append(check(f"|S11|^2 + |S21|^2 at {f:g} Hz", abs(s11) ** 2 + abs(s21) ** 2, 1, 2e-6))
+        results.append(check(f"|S21 - S12| at {f:g} Hz", abs(s21 - s12), 0, 1e-6))
+        results.append(check(f"|S22 - S11| at {f:g} Hz", abs(complex(s22r, s22i) - s11), 0, 1e-6))
+    return all(results)
+
+
 CASES = {
     "divider": case_divider,
     "params_subckt": case_params_subckt,
@@ -352,6 +367,7 @@ CASES = {
     "tline_reflection": case_tline_reflection,
     "mos_amplifier": case_mos_amplifier,
     "cmos_inverter": case_cmos_inverter,
+    "lowpass_sparam": case_lowpass_sparam,
 }
 
 

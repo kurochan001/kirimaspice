@@ -147,7 +147,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 極と零点（`.PZ`） | あり（蓄積要素 4 個まで） | あり | 未確認 | 未確認 | 未確認 | あり | 未確認 |
 | 小信号の歪み | ライブラリのみ | あり | 未確認 | 未確認 | 未確認 | あり | あり |
 | 過渡解析の高調波 | `.FOUR` | `.FOUR` | `.FOUR`、`.FFT` | `.FOUR` | 波形の FFT | `.FOUR` | `.FOUR` |
-| S パラメータ | ライブラリのみ | `.SP` | `.LIN` | `.NET`（回路網パラメータ） | 未確認 | 未確認 | 未確認 |
+| S パラメータ（`.SP`） | あり。Touchstone のファイル | `.SP` | `.LIN` | `.NET`（回路網パラメータ） | 未確認 | 未確認 | 未確認 |
 | 周期定常解析 | なし | `.PSS`（実験的） | ハーモニックバランス | 未確認 | 未確認 | 未確認 | 未確認 |
 | パラメータのスイープ | `.STEP PARAM`（1 行だけ） | `.control` のスクリプトで繰り返す | `.STEP` | `.STEP` | あり | 未確認 | 未確認 |
 | 温度のスイープ | `.TEMP` に複数の値 | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | あり | 未確認 | `.TEMP` |
@@ -187,7 +187,7 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ほかのプログラムのネットリスト | 方言が違うところは ngspice に合わせる。ほかは未確認 | PSPICE、LTspice、HSPICE 向けのモード | XDM が HSPICE と PSPICE のネットリストを変換 | 未確認 | SPICE のネットリストと他社のモデル | SPICE2 | — |
-| 波形のファイル | SPICE3 raw（ASCII、バイナリ）、SSF、WAV。AC は CSV | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
+| 波形のファイル | SPICE3 raw（ASCII、バイナリ）、SSF、WAV。AC は CSV。Touchstone | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
 | 波形を見る | 画面はない。[Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)が matplotlib で描く | 組み込みのプロット | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
 | 回路図を描く | なし | KiCad、Qucs-S、XSCHEM と組み合わせる | gEDA、Qucs-S と組み合わせる | 組み込みのエディタ | 組み込みのエディタ | 未確認 | なし |
 | 自動化 | Python のツール、`.control` の一部 | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
