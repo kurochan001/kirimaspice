@@ -267,6 +267,7 @@ private:
     Real cjs_ = 0.0, vjs_ = .75, mjs_ = 0.0;
     Real cjs_tnom_ = 0.0, vjs_tnom_ = .75;
     Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across each junction [S]
+    Real size_ = 1.0;  // BJTParams::size, in the currents and capacitances below
     Real iss_ = 0.0, iss_tnom_ = 0.0, ns_ = 1.0;
 
     // Parameters (at the present temperature; _tnom at TNOM)

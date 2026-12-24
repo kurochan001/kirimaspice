@@ -121,6 +121,10 @@ struct SubcircuitInstance {
     /// instance_params = {{"GAIN", 20.0}, {"OFFSET", 0.1}}
     std::map<std::string, Real> instance_params;
 
+    /// The equal instances in parallel that this one stands for: its M, times
+    /// that of the instances around it
+    Real copies = 1.0;
+
     /// Line number where instance was defined (for error messages)
     std::size_t instance_line = 0;
 
@@ -177,13 +181,14 @@ public:
     /// the instance, map its nodes with `map_node`, and add the element to
     /// `circuit`, with the models of that subcircuit's body. A nested
     /// instance line registers a nested instance.
-    /// `parameters` are the instance's (SubstitutedLine::parameters).
+    /// `parameters` are the instance's (SubstitutedLine::parameters), and
+    /// each element stands for `copies` of it (SubcircuitInstance::copies).
     virtual void read(CircuitGraph& circuit, const std::string& line,
                       const std::string& subcircuit_name,
                       const std::string& instance_name,
                       const std::function<std::string(const std::string&)>& map_node,
                       std::size_t line_number,
-                      const std::map<std::string, Real>& parameters) = 0;
+                      const std::map<std::string, Real>& parameters, Real copies) = 0;
 };
 
 /// Subcircuit registry

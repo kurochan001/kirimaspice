@@ -62,9 +62,11 @@ public:
     void set_temperature_coefficients(Real tc1, Real tc2, Real tnom_kelvin);
     /// The resistance at temp_K (kelvin), from the value at TNOM
     void set_temperature(Real temp_K) override;
+    void set_parallel_copies(Real copies) override;
 
-    // Sensitivity analysis: Parameter access. "R" is the value at TNOM; a
-    // value set through it is kept at TNOM and scaled to the temperature
+    // Sensitivity analysis: Parameter access. "R" is the value of one copy at
+    // TNOM; a value set through it is kept so and scaled to the temperature
+    // and to M
     std::optional<Real> get_parameter(const std::string& param_name) const override;
     bool set_parameter(const std::string& param_name, Real value) override;
     std::vector<std::string> get_perturbable_parameters() const override;
@@ -73,9 +75,9 @@ private:
     void apply_temperature();
 
     std::vector<NodeId> nodes_;  // [np, nn]
-    Real resistance_;   // Resistance (Ω) at the device's temperature
+    Real resistance_;   // Resistance (Ω) of all copies at the device's temperature
     Real conductance_;  // Conductance (S) = 1/R
-    Real nominal_resistance_;    // Resistance (Ω) at TNOM
+    Real nominal_resistance_;    // Resistance (Ω) of one copy at TNOM
     Real tc1_ = 0.0;             // [1/K]
     Real tc2_ = 0.0;             // [1/K^2]
     Real tnom_ = 300.15;         // [K]

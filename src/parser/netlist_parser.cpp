@@ -8,6 +8,7 @@
 #include "kirimaspice/circuit/subcircuit.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/diode.hpp"
 #include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
@@ -1954,6 +1955,12 @@ struct ParseState {
     // instance's in a subcircuit body (SubstitutedLine::parameters), else
     // the global ones
     const std::map<std::string, Real>* function_parameters = nullptr;
+
+    // M of the subcircuit instances around a body line, multiplied together;
+    // and the equal elements in parallel that the element being read stands
+    // for, that times the M of its own line (parse_element)
+    Real instance_copies = 1.0;
+    Real copies = 1.0;
 };
 
 // Thrown by an element parser when the element names a model or a
@@ -1988,6 +1995,25 @@ static Real read_element_value(const std::string& token, ParseState& state) {
         return state.evaluator->evaluate(token.substr(1, token.size() - 2));
     }
     return parse_value_with_unit(token);
+}
+
+// AREA of a D, Q, J or Z line, by name or as the bare number after the model
+static bool is_positional_area(const std::string& token) {
+    return token.find('=') == std::string::npos && !util::equals_icase(token, "OFF");
+}
+static Real read_area(const std::string& token, const std::string& name, ParseState& state) {
+    const Real area = read_element_value(token, state);
+    if (!(area > 0.0) || !std::isfinite(area)) {
+        throw ParseError(fmt::format("{}: the area must be positive", name), state.line_number);
+    }
+    return area;
+}
+
+static Real require_positive_copies(Real copies, const std::string& name, const ParseState& state) {
+    if (!(copies > 0.0) || !std::isfinite(copies)) {
+        throw ParseError(fmt::format("{}: M must be positive", name), state.line_number);
+    }
+    return copies;
 }
 
 //==============================================================================
@@ -4331,6 +4357,7 @@ static void parse_resistor_device(const std::vector<std::string>& tokens, const 
             r->set_temperature_coefficients(tc1, tc2, state.default_tnom_kelvin());
         }
     }
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
     spdlog::debug("Added resistor: {} {} {} {}Ω", dev_name, np, nn, value);
 }
 
@@ -4386,6 +4413,11 @@ static void rewrite_behavioral_expression(
     tokens.resize(specifier->token + 1);
 }
 
+static std::string map_node_voltages(const std::string& expression,
+                                     const std::function<std::string(const std::string&)>& map_node,
+                                     const std::function<std::string(const std::string&)>& map_name,
+                                     Real copies = 1.0);
+
 static void parse_behavioral_source_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
     // Behavioral source: Bname n+ n- V={expr} or I={expr}
     if (tokens.size() < 4) {
@@ -4414,6 +4446,13 @@ static void parse_behavioral_source_device(const std::vector<std::string>& token
         }
     }
 
+    if (const Real copies = state.instance_copies; copies != 1.0) {
+        // One of the instance's copies sees its own currents, and the
+        // currents of all copies add
+        const auto same = [](const std::string& name) { return name; };
+        expression = map_node_voltages(expression, same, same, copies);
+        if (type == BehavioralSourceType::CURRENT) expression = fmt::format("{:.17g}*({})", copies, expression);
+    }
     expression = util::substitute_parameter_names(expression, state.config->global_params);
     state.circuit->add_behavioral_source(
         dev_name, np, nn, type, expression, state.config->global_funcs,
@@ -4453,6 +4492,7 @@ static void parse_capacitor_device(const std::vector<std::string>& tokens, const
     const Real value = read_element_value(value_str, state);
 
     state.circuit->add_capacitor(dev_name, np, nn, value, read_initial_condition(tokens, state));
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
     spdlog::debug("Added capacitor: {} {} {} {}F", dev_name, np, nn, value);
 }
 
@@ -4467,6 +4507,7 @@ static void parse_inductor_device(const std::vector<std::string>& tokens, const 
     const Real value = read_element_value(value_str, state);
 
     state.circuit->add_inductor(dev_name, np, nn, value, read_initial_condition(tokens, state));
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
     spdlog::debug("Added inductor: {} {} {} {}H", dev_name, np, nn, value);
 }
 
@@ -4800,6 +4841,7 @@ static void parse_current_source_device(const std::vector<std::string>& tokens, 
         state.circuit->add_current_source(dev_name, tokens[1], tokens[2], spec.dc_value,
                                           spec.ac.magnitude, spec.ac.phase);
     }
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
     spdlog::debug("Added current source: {} {} {} IDC={}A AC={}A∠{}°{}", dev_name, tokens[1],
                   tokens[2], spec.dc_value, spec.ac.magnitude, spec.ac.phase,
                   spec.waveform ? " with a waveform" : "");
@@ -4881,6 +4923,7 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     Real tnom = state.default_tnom_kelvin();
     Real kf = 0.0;   // flicker noise KF |Id|^AF / f
     Real af = 1.0;
+    Real area = 1.0;  // scales IS, CJO and IBV, and divides RS
 
     // Check if tokens[3] is a model reference
     size_t param_start = 3;
@@ -4955,9 +4998,13 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
                 is = value;
             } else if (key == "n") {
                 n = value;
+            } else if (key == "area") {
+                area = read_area(value_str, dev_name, state);
             } else {
                 spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
             }
+        } else if (i == 4 && param_start == 4 && is_positional_area(tokens[i])) {
+            area = read_area(tokens[i], dev_name, state);
         } else {
             spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
         }
@@ -4968,7 +5015,7 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     std::string junction_anode = anode;
     if (rs > 0.0) {
         junction_anode = dev_name + "#internal";
-        state.circuit->add_resistor(dev_name + "#rs", anode, junction_anode, rs);
+        state.circuit->add_resistor(dev_name + "#rs", anode, junction_anode, rs / (area * state.copies));
     }
     state.circuit->add_diode(dev_name, junction_anode, cathode, is, n, cj0, vj, m, xti, eg, tnom);
     auto diode = state.circuit->get_device(dev_name);
@@ -4984,6 +5031,8 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
     diode->set_parameter("fc", fc);
     diode->set_parameter("kf", kf);
     diode->set_parameter("af", af);
+    static_cast<devices::Diode&>(*diode).set_area(area);
+    diode->set_parallel_copies(state.copies);
     spdlog::debug("Added diode: {} {} {} Is={:.3e}A N={:.3f} Cj0={:.3e}F Vj={:.3f}V M={:.3f}",
                   dev_name, anode, cathode, is, n, cj0, vj, m);
 }
@@ -5044,11 +5093,24 @@ static bool is_switch_line(const std::vector<std::string>& tokens) {
            tokens[5].find('=') == std::string::npos;
 }
 
+// A switch in a subcircuit instance with M copies: M equal switches in
+// parallel, whose control is the voltage of one and the current of all
+static void add_switch_copies(devices::SwitchParams& params, bool current_control, const ParseState& state) {
+    params.on_resistance /= state.instance_copies;
+    if (params.off_resistance) *params.off_resistance /= state.instance_copies;
+    if (current_control) {
+        params.threshold *= state.instance_copies;
+        params.hysteresis *= state.instance_copies;
+    }
+}
+
 static void parse_voltage_switch_device(const std::vector<std::string>& tokens, const std::string& dev_name,
                                         ParseState& state) {
     // S<name> <n+> <n-> <nc+> <nc-> <model> [ON|OFF]
-    const auto params = read_switch_card(tokens, 5, DeviceType::VSWITCH, dev_name, state);
+    auto params = read_switch_card(tokens, 5, DeviceType::VSWITCH, dev_name, state);
+    add_switch_copies(params, false, state);
     state.circuit->add_switch(dev_name, tokens[1], tokens[2], tokens[3], tokens[4], params);
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.instance_copies);  // of ROFF = 1 / GMIN
 }
 
 static void parse_current_switch_device(const std::vector<std::string>& tokens, const std::string& dev_name,
@@ -5057,8 +5119,10 @@ static void parse_current_switch_device(const std::vector<std::string>& tokens, 
         throw ParseError("Invalid switch syntax: W<name> <n+> <n-> V<control> <model> [ON|OFF]",
                          state.line_number);
     }
-    const auto params = read_switch_card(tokens, 4, DeviceType::ISWITCH, dev_name, state);
+    auto params = read_switch_card(tokens, 4, DeviceType::ISWITCH, dev_name, state);
+    add_switch_copies(params, true, state);
     state.circuit->add_switch(dev_name, tokens[1], tokens[2], tokens[3], params);
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.instance_copies);
 }
 
 static void parse_scr_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
@@ -5345,31 +5409,33 @@ static void parse_jfet_device(const std::vector<std::string>& tokens, const std:
         throw ParseError(fmt::format("JFET model {}: RD and RS must not be negative", model_name),
                          state.line_number);
     }
-    std::size_t next = 5;
     Real area = 1.0;
-    if (next < tokens.size() && tokens[next].find('=') == std::string::npos &&
-        !util::equals_icase(tokens[next], "OFF")) {
-        area = read_element_value(tokens[next++], state);
-        if (!(area > 0.0)) {
-            throw ParseError(fmt::format("{}: the area must be positive", dev_name), state.line_number);
+    std::vector<std::string> ignored;
+    for (std::size_t i = 5; i < tokens.size(); ++i) {
+        if (util::starts_with_icase(tokens[i], "AREA=")) {
+            area = read_area(tokens[i].substr(5), dev_name, state);
+        } else if (i == 5 && is_positional_area(tokens[i])) {
+            area = read_area(tokens[i], dev_name, state);
+        } else {
+            ignored.push_back(tokens[i]);
         }
-        beta *= area;
-        is *= area;
-        cgs *= area;
-        cgd *= area;
     }
-    std::vector<std::string> ignored(tokens.begin() + static_cast<std::ptrdiff_t>(next), tokens.end());
+    const Real size = area * state.copies;
+    for (Real* extensive : {&beta, &is, &cgs, &cgd}) *extensive *= size;
+    // The flicker noise KF |Id|^AF of M transistors with Id / M each
+    kf *= std::pow(state.copies, 1.0 - af);
     warn_unused_card_names(state, "JFET " + dev_name, ignored);
     try {
         // RD and RS, as SPICE has them and as the diode's RS is built: the
         // channel and the gate junctions sit between internal nodes, with a
-        // resistor from each terminal to its node; an area divides them
+        // resistor from each terminal to its node; the area and M divide them
         const auto [drain, source] = state.circuit->add_fet_contacts(dev_name, tokens[1], tokens[3],
-                                                                   rd / area, rs / area);
+                                                                   rd / size, rs / size);
         state.circuit->add_jfet(dev_name, drain, tokens[2], source,
                                 model->device_type == DeviceType::JFET_P, beta, vto, lambda, is, n,
                                 cgs, cgd, pb, fc, tnom, eg, vtotc ? *vtotc : -tcv, bex, betatce,
                                 kf, af, doping_tail);
+        state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
     } catch (const std::runtime_error& e) {
         throw ParseError(fmt::format("{}: {}", dev_name, e.what()), state.line_number);
     }
@@ -5538,10 +5604,13 @@ static void parse_mesfet_device(const std::vector<std::string>& tokens, const st
             } else {
                 spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
             }
+        } else if (i == 5 && param_start == 5 && is_positional_area(tokens[i])) {
+            area = read_area(tokens[i], dev_name, state);
         } else {
             spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
         }
     }
+    copies *= state.instance_copies;
 
     // LEVEL 1, the default, is Statz's model, as ngspice-47's MESFET is (its
     // LEVEL 1); ngspice's other levels are other models, not modelled here.
@@ -5634,11 +5703,16 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
         warn_unused_card_names(state, "BJT model " + type_or_model, unused);
     }
 
+    Real area = 1.0;
     for (size_t i = model_index + 1; i < tokens.size(); ++i) {
         std::string param = tokens[i];
         std::transform(param.begin(), param.end(), param.begin(), ::tolower);
         const size_t eq_pos = param.find('=');
-        if (eq_pos == std::string::npos ||
+        if (param.starts_with("area=")) {
+            area = read_area(param.substr(5), dev_name, state);
+        } else if (i == model_index + 1 && is_positional_area(param)) {
+            area = read_area(param, dev_name, state);
+        } else if (eq_pos == std::string::npos ||
             !devices::set_bjt_parameter(params, param.substr(0, eq_pos),
                                         read_element_value(param.substr(eq_pos + 1), state))) {
             spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
@@ -5653,6 +5727,7 @@ static void parse_bjt_device(const std::vector<std::string>& tokens, const std::
     }
     warn_negative_series_resistances(state, "BJT model " + type_or_model,
                                      {{"RB", params.rb}, {"RBM", params.rbm}, {"RE", params.re}, {"RC", params.rc}});
+    params = params.sized(area, state.copies);
     state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params, substrate);
     spdlog::debug("Added BJT_{}: {} C={} B={} E={} Is={:.3e}A BF={:.1f} VAF={:.3g} IKF={:.3g}",
                   pnp ? "PNP" : "NPN", dev_name, collector, base, emitter, params.is,
@@ -5977,6 +6052,15 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         }
     }
 
+    // The levels below that have no M: one device, not M of them, would be
+    // another circuit
+    auto require_one_copy = [&](const char* model) {
+        if (mos_parameter(instance_params, "m", 1.0) != 1.0) {
+            throw ParseError(fmt::format("{}: the {} has no parallel multiplier; write M transistors", dev_name, model),
+                             state.line_number);
+        }
+    };
+
     // The tokens of the element line that a level does not take are not used,
     // and each is named in a warning (as for the diode and the BJT)
     auto warn_unread_tokens = [&](const std::set<std::string>& taken) {
@@ -6156,6 +6240,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
             state.circuit->add_mosfet_bsim4_p(dev_name, drain, gate, source, bulk, bsim4_params);
         }
     } else if (mosfet_type == "SIC_N" || mosfet_type == "SIC_P") {
+        require_one_copy("SiC MOSFET (level 10)");
         // SiC MOSFET (LEVEL=10): the device with its own defaults (those of
         // its polarity), then the card's parameters and the element line's
         if (mosfet_type == "SIC_N") {
@@ -6170,6 +6255,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         set_parameters_by_name(*sic, instance_params, "SiC MOSFET " + dev_name);
         spdlog::debug("Added {}: {} D={} G={} S={}", mosfet_type, dev_name, drain, gate, source);
     } else if (mosfet_type == "GAN_HEMT_N" || mosfet_type == "GAN_HEMT_P") {
+        require_one_copy("GaN HEMT (level 11)");
         // GaN HEMT (LEVEL=11): the device with its own defaults (those of
         // its polarity), then the card's parameters and the element line's
         if (mosfet_type == "GAN_HEMT_N") {
@@ -6184,6 +6270,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         set_parameters_by_name(*hemt, instance_params, "GaN HEMT " + dev_name);
         spdlog::debug("Added {}: {} D={} G={} S={}", mosfet_type, dev_name, drain, gate, source);
     } else if (mosfet_type == "FINFET_N" || mosfet_type == "FINFET_P") {
+        require_one_copy("FinFET (level 12)");
         warn_unread_tokens({"l"});
         // FinFET (LEVEL=12): the device with its own defaults, then the
         // card's parameters and the gate length through
@@ -6203,6 +6290,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         spdlog::debug("Added {}: {} D={} G={} S={} L={:.3e}m", mosfet_type, dev_name, drain, gate,
                       source, l);
     } else if (mosfet_type == "VDMOS_N" || mosfet_type == "VDMOS_P") {
+        require_one_copy("VDMOS (level 20)");
         // VDMOS (LEVEL=20): the device with its own defaults (those of its
         // polarity), then the card's parameters and the element line's
         if (mosfet_type == "VDMOS_N") {
@@ -6217,6 +6305,7 @@ static void parse_mosfet_device(const std::vector<std::string>& tokens, const st
         set_parameters_by_name(*vdmos, instance_params, "VDMOS " + dev_name);
         spdlog::debug("Added {}: {} D={} G={} S={}", mosfet_type, dev_name, drain, gate, source);
     } else if (mosfet_type == "IGBT_N" || mosfet_type == "IGBT_P") {
+        require_one_copy("IGBT (level 21)");
         // IGBT (LEVEL=21; drain is the collector, source the emitter): the
         // device with its own defaults, then the card's parameters and the
         // element line's
@@ -6353,12 +6442,16 @@ static void parse_poly_controlled_source(const PolyForm& form, char letter, Pars
                                              tokens[0], source),
                                  state.line_number);
             }
-            controls.push_back(fmt::format("I({})", source));
+            // The current of one of the instance's copies
+            controls.push_back(state.instance_copies == 1.0
+                                   ? fmt::format("I({})", source)
+                                   : fmt::format("(I({})/{:.17g})", source, state.instance_copies));
         }
     }
     std::vector<Real> coefficients;
     for (std::size_t k = form.first_coefficient; k < tokens.size(); ++k) {
         coefficients.push_back(read_element_value(tokens[k], state));
+        if (letter == 'G' || letter == 'F') coefficients.back() *= state.copies;
     }
     if (coefficients.size() < 2) {
         throw ParseError(fmt::format("{}: POLY needs at least two coefficients", tokens[0]),
@@ -6452,7 +6545,8 @@ static void parse_cccs_device(const std::vector<std::string>& tokens, const std:
         throw ParseError("CCCS control must reference a voltage source (V<name>)", state.line_number);
     }
 
-    const Real gain = read_element_value(gain_str, state);
+    // In an instance of M copies the control is the current of all of them
+    const Real gain = read_element_value(gain_str, state) * (state.copies / state.instance_copies);
 
     state.circuit->add_cccs(dev_name, np, nn, control_vsource, gain);
     spdlog::debug("Added CCCS: {} np={} nn={} control={} gain={}",
@@ -6473,7 +6567,7 @@ static void parse_vccs_device(const std::vector<std::string>& tokens, const std:
     std::string ncn = tokens[4];
     std::string gm_str = tokens[5];
 
-    const Real transconductance = read_element_value(gm_str, state);
+    const Real transconductance = read_element_value(gm_str, state) * state.copies;
 
     state.circuit->add_vccs(dev_name, np, nn, ncp, ncn, transconductance);
     spdlog::debug("Added VCCS: {} np={} nn={} ncp={} ncn={} Gm={}S",
@@ -6500,7 +6594,8 @@ static void parse_ccvs_device(const std::vector<std::string>& tokens, const std:
         throw ParseError("CCVS control must reference a voltage source (V<name>)", state.line_number);
     }
 
-    const Real transresistance = read_element_value(h_str, state);
+    // In an instance of M copies the control is the current of all of them
+    const Real transresistance = read_element_value(h_str, state) / state.instance_copies;
 
     state.circuit->add_ccvs(dev_name, np, nn, control_vsource, transresistance);
     spdlog::debug("Added CCVS: {} np={} nn={} control={} H={}Ω",
@@ -6594,6 +6689,7 @@ static void parse_tline_device(const std::vector<std::string>& tokens, const std
         throw ParseError(fmt::format("Transmission line TD={} must be positive", td), state.line_number);
     }
 
+    z0 /= state.instance_copies;
     state.circuit->add_tline_lossless(dev_name, ap, an, bp, bn, z0, td);
     spdlog::debug("Added TLineLossless: {} (A={},{}, B={},{}, Z0={} Ω, TD={} s)",
                  dev_name, ap, an, bp, bn, z0, td);
@@ -6636,6 +6732,10 @@ static void parse_tline_lumped_device(const std::vector<std::string>& tokens, co
         throw ParseError("O-line missing or invalid TD (>0 required)", state.line_number);
     }
 
+    r /= state.instance_copies;
+    l /= state.instance_copies;
+    c *= state.instance_copies;
+    g *= state.instance_copies;
     state.circuit->add_tline_lossy(dev_name, ap, an, bp, bn, r, l, c, g, td);
     spdlog::debug("Added TLineLossy: {} (A={},{}, B={},{}, R={} L={} C={} G={} TD={} s)",
                   dev_name, ap, an, bp, bn, r, l, c, g, td);
@@ -6673,6 +6773,13 @@ static void parse_subcircuit_instance_device(const std::vector<std::string>& tok
     // Create subcircuit instance
     circuit::SubcircuitInstance instance(instance_name, subcircuit_type, connected_nodes, state.line_number);
     instance.instance_params = instance_params;
+    // M: so many copies of the subcircuit in parallel, unless M is a
+    // parameter that the subcircuit declares
+    instance.copies = state.instance_copies;
+    if (const auto m = instance_params.find("M");
+        m != instance_params.end() && !state.circuit->subcircuits().get_subcircuit(subcircuit_type).has_parameter("M")) {
+        instance.copies *= require_positive_copies(m->second, instance_name, state);
+    }
 
     // Add to circuit
     state.circuit->subcircuits().add_instance(instance);
@@ -6733,17 +6840,72 @@ static ParseError unknown_element_letter(char letter, const std::string& name, s
                       line);
 }
 
+// The parameters that mean the same on every element line that takes them:
+// M, the number of equal elements in parallel; TEMP, the element's own
+// temperature in degrees Celsius; and DTEMP, its difference from the
+// circuit's, which TEMP overrides, as in ngspice-47
+struct CommonOptions {
+    Real copies = 1.0;
+    std::optional<Real> temperature;  // [K]
+    Real temperature_difference = 0.0;
+};
+
+// Takes them from the tokens of the line. An M or Z line keeps its M, which
+// its device takes with the M of the subcircuit instances around it.
+static CommonOptions take_common_options(std::vector<std::string>& tokens, char letter,
+                                         const std::string& name, ParseState& state) {
+    const auto is_one_of = [letter](std::string_view letters) { return letters.find(letter) != std::string_view::npos; };
+    const bool has_copies = is_one_of("RCLDQJIGF");
+    const bool has_temperature = is_one_of("RCLDQJMZ");
+    CommonOptions options;
+    std::vector<std::string> rest;
+    for (auto& token : tokens) {
+        const auto value = [&] { return read_element_value(token.substr(token.find('=') + 1), state); };
+        if (has_copies && util::starts_with_icase(token, "M=")) {
+            options.copies = require_positive_copies(value(), name, state);
+        } else if (has_temperature && util::starts_with_icase(token, "TEMP=")) {
+            options.temperature = core::celsius_to_kelvin(value());
+            if (!(*options.temperature > 0.0)) {
+                throw ParseError(fmt::format("{}: TEMP must be above absolute zero", name), state.line_number);
+            }
+        } else if (has_temperature && util::starts_with_icase(token, "DTEMP=")) {
+            options.temperature_difference = value();
+        } else {
+            rest.push_back(std::move(token));
+        }
+    }
+    if (letter == 'M' && state.instance_copies != 1.0) {
+        Real copies = state.instance_copies;
+        std::erase_if(rest, [&](const std::string& token) {
+            if (!util::starts_with_icase(token, "M=")) return false;
+            copies *= read_element_value(token.substr(2), state);
+            return true;
+        });
+        rest.push_back(fmt::format("M={:.17g}", copies));
+    }
+    if (state.instance_copies != 1.0 && (letter == 'A' || letter == 'Y' || (letter == 'S' && !is_switch_line(rest)))) {
+        throw ParseError(fmt::format("{}: a subcircuit instance with M cannot hold this element; write M instances", name),
+                         state.line_number);
+    }
+    tokens = std::move(rest);
+    return options;
+}
+
 // Parse an element line of the given type letter and name: the type is the
 // first letter of the name on a line of the top level, and that of the
 // element as written in a subcircuit body, whose name is then X1.R1
 // (BodyLineReader). A line whose model or subcircuit comes later is deferred.
-static void parse_element(const std::vector<std::string>& tokens, char dev_type,
+static void parse_element(const std::vector<std::string>& line_tokens, char dev_type,
                           const std::string& dev_name, const std::string& line,
                           ParseState& state) {
     if (!is_element_letter(dev_type)) {
         throw unknown_element_letter(dev_type, dev_name, state.line_number);
     }
     try {
+        std::vector<std::string> tokens = line_tokens;
+        const CommonOptions options = take_common_options(tokens, dev_type, dev_name, state);
+        state.copies = state.instance_copies * options.copies;
+        const std::size_t first_added = state.circuit->get_devices().size();
         switch (dev_type) {
             case 'A': parse_bridge_device(tokens, dev_name, state); break;
             case 'R': parse_resistor_device(tokens, dev_name, state); break;
@@ -6770,6 +6932,11 @@ static void parse_element(const std::vector<std::string>& tokens, char dev_type,
             case 'X': parse_subcircuit_instance_device(tokens, dev_name, state); break;
             default:
                 break;  // rejected above
+        }
+        // The devices of the line: also the resistors of its contacts
+        const auto& devices = state.circuit->get_devices();
+        for (std::size_t i = first_added; i < devices.size(); ++i) {
+            devices[i]->set_own_temperature(options.temperature, options.temperature_difference);
         }
     } catch (const UnresolvedDefinition& e) {
         if (!state.resolving_deferred) {
@@ -6923,10 +7090,6 @@ static void read_global_definitions(const std::string& content, ParseState& stat
                                    &state.config->random);
     state.line_number = 1;
 }
-
-static std::string map_node_voltages(
-    const std::string& expression, const std::function<std::string(const std::string&)>& map_node,
-    const std::function<std::string(const std::string&)>& map_name);
 
 // Read the model names that double as element keywords, and the global
 // nominal temperature, before any element is built. An option after the
@@ -7212,10 +7375,11 @@ void process_line(const std::string& raw_line, ParseState& state) {
 
 // Each V(node) and V(n1,n2) of a B expression with its nodes renamed by
 // map_node, and each I(name) with its name renamed by map_name, V and I in
-// either case (as CircuitGraph's rewrite_node_voltages reads them)
+// either case (as CircuitGraph's rewrite_node_voltages reads them). With
+// `copies`, each I(name) is divided by it
 static std::string map_node_voltages(
     const std::string& expression, const std::function<std::string(const std::string&)>& map_node,
-    const std::function<std::string(const std::string&)>& map_name) {
+    const std::function<std::string(const std::string&)>& map_name, Real copies) {
     std::string out;
     std::size_t i = 0;
     while (i < expression.size()) {
@@ -7232,8 +7396,8 @@ static std::string map_node_voltages(
                 name.erase(0, name.find_first_not_of(" \t"));
                 name.erase(name.find_last_not_of(" \t") + 1);
                 if (!name.empty() && name.find(',') == std::string::npos) {
-                    out += c;
-                    out += '(' + map_name(name) + ')';
+                    const std::string current = fmt::format("{}({})", c, map_name(name));
+                    out += copies == 1.0 ? current : fmt::format("({}/{:.17g})", current, copies);
                     i = close + 1;
                     continue;
                 }
@@ -7400,7 +7564,7 @@ public:
               const std::string& instance_name,
               const std::function<std::string(const std::string&)>& map_node,
               std::size_t line_number,
-              const std::map<std::string, Real>& parameters) override {
+              const std::map<std::string, Real>& parameters, Real copies) override {
         std::vector<std::string> tokens = util::split_netlist_line(line);
         if (tokens.empty()) {
             return;
@@ -7442,6 +7606,7 @@ public:
             state.config = &config;
             state.line_number = line_number;
             state.resolving_deferred = true;  // every model is known by now
+            state.instance_copies = copies;
             if (!parameters.empty()) {
                 state.function_parameters = &parameters;
             }

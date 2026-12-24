@@ -10,6 +10,16 @@
   variables of one expression at the same time; in one circuit, 1 run in 40 of
   13 points had such a point, off by 6 %. v0.0.1 has this fault too: repeat
   such an analysis, or run it with `OMP_NUM_THREADS=1` there.
+- **`M=<n>` on an `X` line gives n copies of the subcircuit in parallel.** It
+  was taken as an unknown parameter without a word, and the circuit had one
+  copy. Where the subcircuit declares `M` itself, it stays its parameter.
+- The lines of `R`, `C`, `L`, `D`, `Q`, `J`, `I`, `F` and `G` take `M`, those of
+  `D`, `Q`, `J` and `Z` an area, as `AREA=<v>` or as the number after the model,
+  and those of `R`, `C`, `L`, `D`, `Q`, `J`, `M` and `Z` a temperature of their
+  own, `TEMP=<°C>` or `DTEMP=<°C>`. They were named in a warning and not used.
+  [Parameters of the element lines](docs/REFERENCE_MANUAL.md#parameters-that-many-elements-take)
+- `M` other than 1 on a SiC MOSFET, GaN HEMT, FinFET, VDMOS or IGBT is an
+  error. It was named in a warning, and the circuit had one transistor.
 - Read `$ load` and `//load` as end comments. The width in `W=10u $ W=20u`
   is 10 µm. [Comment syntax](docs/FAQ.md#how-do-i-write-a-comment-at-the-end-of-a-line)
 - If any `.FOUR` signal fails, the exit code changes **from 0 to 1**.

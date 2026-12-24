@@ -48,6 +48,13 @@ struct BJTParams {
     Real iss = 0.0, ns = 1.0; // Substrate saturation current and emission coefficient.
     int subs = 0; // Omitted: vertical for NPN, lateral for PNP.
     Real ptf = 0.0; // Excess phase in degrees at 1/(2 pi TF).
+    /// AREA M, by which sized() has multiplied the parameters, and M
+    Real size = 1.0, copies = 1.0;
+
+    /// The parameters of `m` transistors of the area `area` in parallel: the
+    /// currents and capacitances multiplied by both, the resistances
+    /// divided, as the SPICE manuals mark them
+    BJTParams sized(Real area, Real m) const;
 };
 
 /// Set one parameter by its SPICE name in lower case (IS, BF, NF, BR, NR,

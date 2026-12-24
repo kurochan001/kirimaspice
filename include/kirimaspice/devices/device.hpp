@@ -195,6 +195,24 @@ public:
     /// without a temperature model does nothing.
     virtual void set_temperature(Real kelvin) { (void)kelvin; }
 
+    /// TEMP and DTEMP of the element line: a temperature of the device's own
+    /// (kelvin), or else a difference from the circuit's
+    void set_own_temperature(std::optional<Real> kelvin, Real difference) {
+        own_temperature_ = kelvin;
+        temperature_difference_ = difference;
+    }
+    /// The device's temperature in a circuit at `circuit_temperature` (kelvin)
+    Real temperature_in(Real circuit_temperature) const {
+        return own_temperature_.value_or(circuit_temperature + temperature_difference_);
+    }
+
+    /// M: the number of equal devices in parallel that this one stands for,
+    /// also a fraction. R, C, L, I and the diode multiply by it themselves;
+    /// for the others the netlist parser scales the parameters. The GMIN of
+    /// the junctions is multiplied by solvers::apply_temperature_to_devices.
+    virtual void set_parallel_copies(Real copies) { copies_ = copies; }
+    Real parallel_copies() const { return copies_; }
+
     /// Is device linear? (R, C, L, independent sources are true)
     virtual bool is_linear() const = 0;
 
@@ -265,6 +283,11 @@ protected:
     std::string name_;
     DeviceType type_;
     std::uint32_t extra_node_base_ = 0;
+
+private:
+    std::optional<Real> own_temperature_;
+    Real temperature_difference_ = 0.0;
+    Real copies_ = 1.0;
 };
 
 } // namespace kirimaspice::devices

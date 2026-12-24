@@ -63,16 +63,26 @@ void Diode::set_temperature(Real temp_kelvin) {
 
     // Update saturation current IS(T) using utility function
     // SPICE equation: IS(T) = IS(Tnom) * (T/Tnom)^(XTI/N) * exp(-EG/N * (1/Vt(T) - 1/Vt(Tnom)))
-    is_ = core::scale_saturation_current(is_tnom_, xti_, eg_, n_, temp_kelvin, tnom_);
+    is_ = size() * core::scale_saturation_current(is_tnom_, xti_, eg_, n_, temp_kelvin, tnom_);
 
     // The junction potential and the depletion capacitance, as SPICE's
     // diode: VJ(T) and CJO(T) of core::junction_potential_at and
     // core::depletion_capacitance_at
     vj_ = core::junction_potential_at(vj_tnom_, temp_kelvin, tnom_);
-    cj0_ = core::depletion_capacitance_at(cj0_tnom_, vj_tnom_, vj_, m_, temp_kelvin, tnom_);
+    cj0_ = size() * core::depletion_capacitance_at(cj0_tnom_, vj_tnom_, vj_, m_, temp_kelvin, tnom_);
 
     spdlog::debug("{} set temperature to {:.2f}K (Vt={:.6f}V, IS={:.6e}A, VJ={:.4f}V, CJO={:.4e}F)",
                   name_, temp_kelvin, vt_, is_, vj_, cj0_);
+}
+
+void Diode::set_area(Real area) {
+    area_ = area;
+    set_temperature(temp_);
+}
+
+void Diode::set_parallel_copies(Real copies) {
+    Device::set_parallel_copies(copies);
+    set_temperature(temp_);
 }
 
 Real Diode::get_current(Real voltage) const {
@@ -91,7 +101,7 @@ Real Diode::get_breakdown_current(Real voltage) const {
     }
     const Real n_vt = n_ * vt_;
     constexpr Real kNoCutoff = -std::numeric_limits<Real>::infinity();
-    return -(core::safe_exp_junction(-(bv_ + voltage), n_vt, ibv_, kNoCutoff) + ibv_);
+    return -(core::safe_exp_junction(-(bv_ + voltage), n_vt, sized_ibv(), kNoCutoff) + sized_ibv());
 }
 
 Real Diode::get_breakdown_conductance(Real voltage) const {
@@ -100,7 +110,7 @@ Real Diode::get_breakdown_conductance(Real voltage) const {
     }
     const Real n_vt = n_ * vt_;
     constexpr Real kNoCutoff = -std::numeric_limits<Real>::infinity();
-    return core::safe_exp_conductance(-(bv_ + voltage), n_vt, ibv_ / n_vt, 0.0, kNoCutoff);
+    return core::safe_exp_conductance(-(bv_ + voltage), n_vt, sized_ibv() / n_vt, 0.0, kNoCutoff);
 }
 
 Real Diode::get_conductance(Real voltage) const {
@@ -146,7 +156,7 @@ void Diode::stamp_dc_nonlinear(MNASystem& mna,
             const Real beyond = -(voltage + bv_);
             const Real beyond_last = -(v_last_eval_ + bv_);
             voltage_limited = -(core::limit_junction_step(beyond, beyond_last, n_vt,
-                                                          core::compute_vcrit(n_vt, ibv_)) + bv_);
+                                                          core::compute_vcrit(n_vt, sized_ibv())) + bv_);
         } else {
             voltage_limited = core::limit_junction_step(voltage, v_last_eval_, n_vt,
                                                         core::compute_vcrit(n_vt, is_));
@@ -322,8 +332,10 @@ std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution
     sources.push_back(
         {name_ + "_shot", anode_node, cathode_node, 2.0 * q_electron * current, true});
     if (kf_ > 0.0 && frequency > 0.0) {
+        // Each of M devices carries current / M, and their noise powers add
+        const Real copies = parallel_copies();
         sources.push_back({name_ + "_flicker", anode_node, cathode_node,
-                           core::flicker_noise_simple_sq(current, kf_, af_, 1.0, frequency), true});
+                           copies * core::flicker_noise_simple_sq(current / copies, kf_, af_, 1.0, frequency), true});
     }
     return sources;
 }

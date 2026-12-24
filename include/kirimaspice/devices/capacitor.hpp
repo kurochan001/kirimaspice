@@ -78,14 +78,16 @@ public:
     NodeId np() const { return nodes_[0]; }
     NodeId nn() const { return nodes_[1]; }
 
-    // Sensitivity analysis: Parameter access
+    void set_parallel_copies(Real copies) override;
+
+    // Sensitivity analysis: Parameter access. "C" is the value of one copy
     std::optional<Real> get_parameter(const std::string& param_name) const override;
     bool set_parameter(const std::string& param_name, Real value) override;
     std::vector<std::string> get_perturbable_parameters() const override;
 
 private:
     std::vector<NodeId> nodes_;  // [np, nn]
-    Real capacitance_;   // Capacitance (F)
+    Real capacitance_;   // Capacitance (F) of all copies
     std::optional<Real> initial_voltage_;  // IC= (V)
 
     // State variables

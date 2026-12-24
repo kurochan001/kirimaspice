@@ -85,6 +85,11 @@ public:
     Real get_eg() const { return eg_; }
     Real get_tnom() const { return tnom_; }
 
+    /// AREA of the element line. IS, CJ0 and IBV hold for the area 1; the
+    /// currents and charges are those of AREA M of it.
+    void set_area(Real area);
+    void set_parallel_copies(Real copies) override;
+
     /// Enable/disable voltage limiting
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
     bool voltage_limiting_enabled() const { return enable_voltage_limiting_; }
@@ -133,7 +138,7 @@ public:
     void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Sensitivity analysis: Parameter access. IS, CJ0 and VJ are the card's,
-    // at TNOM, in both; set_parameter scales what it sets to the present
+    // at TNOM and for the area 1, in both; set_parameter scales what it sets to the present
     // temperature
     std::optional<Real> get_parameter(const std::string& param_name) const override;
     bool set_parameter(const std::string& param_name, Real value) override;
@@ -151,10 +156,14 @@ private:
     Real m_;    // Grading coefficient
     Real tt_ = 0.0;  // Transit time [s]: the diffusion charge TT I
     Real bv_ = 0.0;     // Reverse breakdown voltage [V]; 0 for none
-    Real ibv_ = 1e-3;   // Current at the breakdown voltage [A]
+    Real ibv_ = 1e-3;   // Current at the breakdown voltage [A], for the size 1
+    Real area_ = 1.0;   // AREA
     Real fc_ = 0.5;     // FC: the depletion capacitance is a straight line from FC VJ on
     Real kf_ = 0.0;     // KF and AF: the flicker noise KF |Id|^AF / f
     Real af_ = 1.0;
+
+    Real size() const { return area_ * parallel_copies(); }
+    Real sized_ibv() const { return ibv_ * size(); }
 
     /// The junction's own conductance, and the breakdown current
     /// -IBV exp(-(BV + V)/(N Vt)) with its conductance (SPICE's diode)

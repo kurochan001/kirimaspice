@@ -161,8 +161,8 @@ void Inductor::apply_initial_condition() {
         return;
     }
     // The inductor carrying its IC through all of its history
-    current_prev_ = current_prev2_ = current_prev3_ = current_gamma_ = *initial_current_;
-    flux_ = inductance_ * *initial_current_;
+    current_prev_ = current_prev2_ = current_prev3_ = current_gamma_ = *initial_current_ * parallel_copies();
+    flux_ = inductance_ * current_prev_;
 }
 
 void Inductor::accept_operating_point(const DenseVector& node_voltages) {
@@ -269,9 +269,14 @@ void Inductor::stamp_ac(ComplexMNASystem& sys,
 
 // ========== Sensitivity Analysis: Parameter Access ==========
 
+void Inductor::set_parallel_copies(Real copies) {
+    inductance_ *= parallel_copies() / copies;
+    Device::set_parallel_copies(copies);
+}
+
 std::optional<Real> Inductor::get_parameter(const std::string& param_name) const {
     if (primary_parameter(param_name, "inductance", "L")) {
-        return inductance_;
+        return inductance_ * parallel_copies();
     }
     return std::nullopt;  // Parameter not found
 }
@@ -283,7 +288,7 @@ bool Inductor::set_parameter(const std::string& param_name, Real value) {
                         name_, value);
             return false;
         }
-        inductance_ = value;
+        inductance_ = value / parallel_copies();
         spdlog::trace("Inductor {}: set inductance = {} H", name_, inductance_);
         return true;
     }

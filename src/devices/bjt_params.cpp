@@ -3,6 +3,8 @@
 
 #include "kirimaspice/devices/bjt_params.hpp"
 
+#include <cmath>
+
 namespace kirimaspice::devices {
 
 bool set_bjt_parameter(BJTParams& p, const std::string& key, Real value) {
@@ -56,6 +58,21 @@ bool set_bjt_parameter(BJTParams& p, const std::string& key, Real value) {
     else if (key == "tnom") p.tnom = value + 273.15;
     else return false;
     return true;
+}
+
+BJTParams BJTParams::sized(Real area, Real m) const {
+    BJTParams p = *this;
+    p.size = size * area * m;
+    p.copies = copies * m;
+    const Real factor = area * m;
+    if (p.isc > 0.0) p.isc *= factor;
+    for (Real* extensive : {&p.is, &p.ise, &p.isc_leak, &p.iss, &p.ikf, &p.ikr, &p.irb, &p.itf, &p.cje, &p.cjc, &p.cjs}) {
+        *extensive *= factor;
+    }
+    for (Real* resistance : {&p.rb, &p.rbm, &p.re, &p.rc}) *resistance /= factor;
+    // The flicker noise KF |Ib|^AF of m transistors with Ib / m each
+    p.kf *= std::pow(m, 1.0 - p.af);
+    return p;
 }
 
 BJTParams bjt_params_from_model(const std::map<std::string, Real>& model_params,

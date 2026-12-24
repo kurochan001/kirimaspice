@@ -34,7 +34,7 @@ void CurrentSource::stamp_dc_linear(MNASystem& mna,
     NodeId np = nodes_[0];
     NodeId nn = nodes_[1];
     // Apply source stepping scale factor
-    Real current = present_value() * scale_factor_;
+    Real current = present_value() * scale_factor_ * parallel_copies();
 
     // Convert node IDs to MNA indices
     auto np_idx = (np == NODE_GND) ? -1 : static_cast<int>(np - 1);
@@ -83,6 +83,7 @@ void CurrentSource::stamp_ac(ComplexMNASystem& sys,
 }
 
 void CurrentSource::stamp_ac_excitation(ComplexMNASystem& sys, Complex phasor) const {
+    phasor *= parallel_copies();
     NodeId np = nodes_[0];
     NodeId nn = nodes_[1];
     auto np_idx = (np == NODE_GND) ? -1 : static_cast<int>(np - 1);

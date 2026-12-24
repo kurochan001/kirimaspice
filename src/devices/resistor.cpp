@@ -177,7 +177,13 @@ void Resistor::apply_temperature() {
     } else {
         resistance_ = nominal_resistance_ * factor;
     }
+    resistance_ /= parallel_copies();
     conductance_ = 1.0 / resistance_;
+}
+
+void Resistor::set_parallel_copies(Real copies) {
+    Device::set_parallel_copies(copies);
+    apply_temperature();
 }
 
 std::optional<Real> Resistor::get_parameter(const std::string& param_name) const {

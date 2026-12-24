@@ -2094,7 +2094,8 @@ void CircuitGraph::expand_subcircuit_instance(const std::string& instance_name) 
             "Subcircuit instance '{}' not found", instance_name));
     }
 
-    const SubcircuitInstance& instance = *inst_it;
+    // A copy: the nested instances of the body are added to the same vector
+    const SubcircuitInstance instance = *inst_it;
 
     // Get subcircuit definition
     const SubcircuitDefinition& definition = subcircuits_->get_subcircuit(instance.subcircuit_type);
@@ -2159,7 +2160,7 @@ void CircuitGraph::expand_subcircuit_instance(const std::string& instance_name) 
             continue;
         }
         subcircuit_line_reader_->read(*this, line, definition.name, instance_name, map_node,
-                                      definition.definition_line, parameters);
+                                      definition.definition_line, parameters, instance.copies);
     }
 
     spdlog::info("Subcircuit instance '{}' expanded successfully ({} internal devices)",

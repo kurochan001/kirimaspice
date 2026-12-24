@@ -216,9 +216,14 @@ void Capacitor::stamp_ac(ComplexMNASystem& sys,
 
 // ========== Sensitivity Analysis: Parameter Access ==========
 
+void Capacitor::set_parallel_copies(Real copies) {
+    capacitance_ *= copies / parallel_copies();
+    Device::set_parallel_copies(copies);
+}
+
 std::optional<Real> Capacitor::get_parameter(const std::string& param_name) const {
     if (primary_parameter(param_name, "capacitance", "C")) {
-        return capacitance_;
+        return capacitance_ / parallel_copies();
     }
     return std::nullopt;  // Parameter not found
 }
@@ -230,7 +235,7 @@ bool Capacitor::set_parameter(const std::string& param_name, Real value) {
                         name_, value);
             return false;
         }
-        capacitance_ = value;
+        capacitance_ = value * parallel_copies();
         spdlog::trace("Capacitor {}: set capacitance = {} F", name_, capacitance_);
         return true;
     }

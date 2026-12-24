@@ -46,6 +46,11 @@ add_test(NAME cli_analyses
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_element_parameters
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_element_parameters.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 # Python integration tests (REPL + PyAPI)
 add_test(NAME python_tools_pyapi
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_pyapi.py
@@ -1106,6 +1111,10 @@ gtest_discover_tests(test_vdmos_avalanche PROPERTIES TIMEOUT 1200)
 add_executable(test_mesfet_reverse unit/test_mesfet_reverse.cpp)
 target_link_libraries(test_mesfet_reverse PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_mesfet_reverse PROPERTIES TIMEOUT 1200)
+
+add_executable(test_element_parameters unit/test_element_parameters.cpp)
+target_link_libraries(test_element_parameters PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_element_parameters PROPERTIES TIMEOUT 1200)
 
 add_executable(test_resistor_temperature unit/test_resistor_temperature.cpp)
 target_link_libraries(test_resistor_temperature PRIVATE kirimaspice_lib GTest::gtest_main)

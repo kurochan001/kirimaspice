@@ -97,6 +97,8 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId int
           p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
           p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
           p.eg, p.tnom, p.fc) {
+    size_ = p.size;
+    set_parallel_copies(p.copies);
     connect_substrate(substrate.value_or(NODE_GND), p.subs);
     if (p.iss < 0.0 || !(p.ns > 0.0))
         throw std::invalid_argument("BJT " + name + ": ISS must be nonnegative and NS positive");
@@ -594,21 +596,23 @@ std::optional<Real> BJT<Pol>::get_parameter(const std::string& param_name) const
     std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return std::toupper(c); });
     if (key == "BETA_F") key = "BF";
     if (key == "BETA_R") key = "BR";
-    if (key == "IS") return is_tnom_;  // IS, BF, BR, ISE and ISC at TNOM
+    // IS, BF, BR, ISE and ISC at TNOM; the currents and capacitances for the
+    // area 1, as on the card
+    if (key == "IS") return is_tnom_ / size_;
     if (key == "BF") return beta_f_tnom_;
     if (key == "NF") return nf_;
     if (key == "BR") return beta_r_tnom_;
     if (key == "NR") return nr_;
     if (key == "VAF") return vaf_;
     if (key == "VAR") return var_;
-    if (key == "IKF") return ikf_;
-    if (key == "IKR") return ikr_;
-    if (key == "ISE") return ise_tnom_;
+    if (key == "IKF") return ikf_ / size_;
+    if (key == "IKR") return ikr_ / size_;
+    if (key == "ISE") return ise_tnom_ / size_;
     if (key == "NE") return ne_;
-    if (key == "ISC") return isc_leak_tnom_;
+    if (key == "ISC") return isc_leak_tnom_ / size_;
     if (key == "NC") return nc_;
-    if (key == "CJE") return cje_tnom_;
-    if (key == "CJC") return cjc_tnom_;
+    if (key == "CJE") return cje_tnom_ / size_;
+    if (key == "CJC") return cjc_tnom_ / size_;
     if (key == "FC") return fc_;
     return std::nullopt;
 }
@@ -623,8 +627,8 @@ bool BJT<Pol>::set_parameter(const std::string& param_name, Real value) {
     // IS, BF, BR, ISE and ISC are the card's, at TNOM; the device then takes
     // them, and those the emission coefficients scale, at its temperature
     if (key == "IS" && value > 0.0) {
-        is_tnom_ = value;
-        if (isc_tracks_is_) isc_tnom_ = value;
+        is_tnom_ = value * size_;
+        if (isc_tracks_is_) isc_tnom_ = is_tnom_;
     } else if (key == "BF" && value > 0.0) {
         beta_f_tnom_ = value;
     } else if (key == "NF" && value > 0.0) {
@@ -638,21 +642,21 @@ bool BJT<Pol>::set_parameter(const std::string& param_name, Real value) {
     } else if (key == "VAR" && value >= 0.0) {
         var_ = value;
     } else if (key == "IKF" && value >= 0.0) {
-        ikf_ = value;
+        ikf_ = value * size_;
     } else if (key == "IKR" && value >= 0.0) {
-        ikr_ = value;
+        ikr_ = value * size_;
     } else if (key == "ISE" && value >= 0.0) {
-        ise_tnom_ = value;
+        ise_tnom_ = value * size_;
     } else if (key == "NE" && value > 0.0) {
         ne_ = value;
     } else if (key == "ISC" && value >= 0.0) {
-        isc_leak_tnom_ = value;
+        isc_leak_tnom_ = value * size_;
     } else if (key == "NC" && value > 0.0) {
         nc_ = value;
     } else if (key == "CJE" && value >= 0.0) {
-        cje_tnom_ = value;
+        cje_tnom_ = value * size_;
     } else if (key == "CJC" && value >= 0.0) {
-        cjc_tnom_ = value;
+        cjc_tnom_ = value * size_;
     } else {
         return false;
     }

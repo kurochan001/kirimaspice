@@ -114,7 +114,8 @@ public:
     Real inductance() const { return inductance_; }
 
     /// IC= of the element line: the current from np through the inductor to
-    /// nn at the start of a transient under UIC (apply_initial_condition)
+    /// nn at the start of a transient under UIC (apply_initial_condition),
+    /// of one copy
     void set_initial_condition(Real current) { initial_current_ = current; }
     std::optional<Real> initial_condition() const { return initial_current_; }
     void apply_initial_condition() override;
@@ -124,7 +125,9 @@ public:
 
     void set_branch_id(BranchId id) { branch_id_ = id; }
 
-    // Sensitivity analysis: Parameter access
+    void set_parallel_copies(Real copies) override;
+
+    // Sensitivity analysis: Parameter access. "L" is the value of one copy
     std::optional<Real> get_parameter(const std::string& param_name) const override;
     bool set_parameter(const std::string& param_name, Real value) override;
     std::vector<std::string> get_perturbable_parameters() const override;
@@ -161,7 +164,7 @@ public:
 private:
     std::optional<Real> initial_current_;  // IC= (A)
     std::vector<NodeId> nodes_;  // [np, nn]
-    Real inductance_;    // Inductance (H)
+    Real inductance_;    // Inductance (H) of all copies
     BranchId branch_id_; // Branch current variable index (reserved for future use)
 
     // State variables
