@@ -556,7 +556,9 @@ TEST(LinearCompanions, GateOverlapFollowingTRBDF2UsesThreeFullEndpoints) {
 }
 
 namespace {
-void expect_junction_bdf_history(devices::Device& device, Real stage_cap, Real endpoint_cap) {
+// charge(v): the charge of the junctions at v, 0 at 0 V, where they are stamped
+template <class Charge>
+void expect_junction_bdf_history(devices::Device& device, Charge charge) {
     constexpr Real dt = 1e-8;
     SCOPED_TRACE(device.name());
     device.accept_operating_point(point(.1));
@@ -568,11 +570,11 @@ void expect_junction_bdf_history(devices::Device& device, Real stage_cap, Real e
     device.accept_solution(point(.3));
     const auto second = second_stage(dt);
     const auto stage = stamp_of(device, dt, IntegrationMethod::TR_BDF2, nullptr, &second);
-    const Real i_eq = stage_cap * (second.alpha1 * .3 + second.alpha2 * .2) / (second.beta0 * dt);
+    const Real i_eq = (second.alpha1 * charge(.3) + second.alpha2 * charge(.2)) / (second.beta0 * dt);
     EXPECT_NEAR(stage.i_eq, i_eq, 1e-12);
     device.accept_solution(point(.4));
     const auto next = stamp_of(device, dt, IntegrationMethod::GEAR3);
-    EXPECT_NEAR(next.i_eq, endpoint_cap * (-18 * .4 + 9 * .2 - 2 * .1) / (6 * dt), 1e-12);
+    EXPECT_NEAR(next.i_eq, (-18 * charge(.4) + 9 * charge(.2) - 2 * charge(.1)) / (6 * dt), 1e-12);
 }
 } // namespace
 
@@ -600,7 +602,8 @@ TEST(DepletionCharge, IntegratesAcrossTheForwardKnee) {
 }
 
 // Both bipolar junctions have constant capacitance with zero grading and
-// transit time. The diode uses the depletion capacitance at its last bias.
+// transit time. The depletion charge of the diode, with VJ = 2 V and M = 1/2,
+// is the integral of C / sqrt(1 - V/2) over the voltage.
 TEST(LinearCompanions, JunctionsKeepFullEndpointsAcrossTRBDF2) {
     devices::BJTParams p;
     p.cje = 2e-12;
@@ -609,10 +612,11 @@ TEST(LinearCompanions, JunctionsKeepFullEndpointsAcrossTRBDF2) {
     const Real c = p.cje + p.cjc;
     devices::BJT<devices::BJTPolarity::NPN> npn(1, "QN", 0, 1, 0, p);
     devices::BJT<devices::BJTPolarity::PNP> pnp(2, "QP", 0, 1, 0, p);
-    expect_junction_bdf_history(npn, c, c);
-    expect_junction_bdf_history(pnp, c, c);
+    const auto linear = [c](Real v) { return c * v; };
+    expect_junction_bdf_history(npn, linear);
+    expect_junction_bdf_history(pnp, linear);
     devices::Diode diode(3, "D1", 1, 0, 1e-14, 1.0, c, 2.0, .5);
-    expect_junction_bdf_history(diode, c / std::sqrt(1 - .3 / 2), c / std::sqrt(1 - .4 / 2));
+    expect_junction_bdf_history(diode, [c](Real v) { return 4.0 * c * (1.0 - std::sqrt(1.0 - v / 2.0)); });
 }
 
 // A BDF3 step following two TR-BDF2 stages sees only complete endpoints.
