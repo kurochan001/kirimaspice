@@ -1,0 +1,941 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// src/parser/control_commands.cpp
+#include "control_commands.hpp"
+
+#include "directives.hpp"
+#include "parse_state.hpp"
+
+#include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/util/expression_constants.hpp"
+#include "kirimaspice/util/expression_functions.hpp"
+#include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/source_syntax.hpp"
+#include "kirimaspice/util/string_utils.hpp"
+#include "kirimaspice/util/units.hpp"
+
+#include <fmt/ranges.h>  // fmt::join
+#include <spdlog/spdlog.h>
+
+#include <cctype>
+#include <charconv>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <optional>
+#include <regex>
+#include <sstream>
+
+namespace kirimaspice::parser {
+
+using util::parse_value_with_unit;
+
+// Keep the two operands of a waveform probe together when the deck has
+// blanks inside its parentheses, for example V(positive, negative).
+std::vector<std::string> waveform_arguments(const std::vector<std::string>& tokens, std::size_t first) {
+    std::vector<std::string> signals;
+    for (std::size_t i = first; i < tokens.size(); ++i) {
+        const auto& token = tokens[i];
+        if (!signals.empty() && signals.back().find('(') != std::string::npos &&
+            signals.back().back() != ')' && token.find('(') == std::string::npos) {
+            signals.back() += " " + token;
+        } else {
+            signals.push_back(token);
+        }
+    }
+    return signals;
+}
+
+/// Parse a single control command line
+/// Recognizes command type and extracts arguments
+static ControlCommand parse_control_command(const std::string& line) {
+    ControlCommand cmd;
+    cmd.raw_command = line;
+    cmd.type = ControlCommandType::UNKNOWN;
+
+    // Tokenize the line
+    std::vector<std::string> tokens = util::split_netlist_tokens(line);
+    if (tokens.empty()) {
+        return cmd;
+    }
+
+    // Get command keyword (case-insensitive)
+    std::string keyword = tokens[0];
+    std::transform(keyword.begin(), keyword.end(), keyword.begin(), ::toupper);
+
+    // Recognize command type
+    if (keyword == "DC") {
+        cmd.type = ControlCommandType::DC;
+        // dc <source> <start> <stop> <step>
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "AC") {
+        cmd.type = ControlCommandType::AC;
+        // ac <type> <npoints> <fstart> <fstop>
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "OP") {
+        cmd.type = ControlCommandType::OP;
+    } else if (keyword == "TRAN") {
+        cmd.type = ControlCommandType::TRAN;
+        // tran <tstep> <tstop> [<tstart>] [<tmax>]
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "PRINT") {
+        cmd.type = ControlCommandType::PRINT;
+        // print <signal> [<signal> ...]
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "ECHO") {
+        cmd.type = ControlCommandType::ECHO;
+        // echo <message> - join remaining tokens as single message
+        if (tokens.size() > 1) {
+            std::string message = tokens[1];
+            for (size_t i = 2; i < tokens.size(); ++i) {
+                message += " " + tokens[i];
+            }
+            cmd.args.push_back(message);
+        }
+    } else if (keyword == "LET") {
+        cmd.type = ControlCommandType::LET;
+        // The assignment delimiter may touch either operand. Split once so
+        // comparison operators on the right remain part of the expression.
+        const auto equal = line.find('=');
+        if (equal != std::string::npos) {
+            const auto left = util::split_netlist_tokens(line.substr(0, equal));
+            if (left.size() == 2) {
+                cmd.args = {left[1], "="};
+                const auto expression = util::split_netlist_tokens(line.substr(equal + 1));
+                cmd.args.insert(cmd.args.end(), expression.begin(), expression.end());
+            }
+        }
+    } else if (keyword == "TF") {
+        cmd.type = ControlCommandType::TF;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "NOISE") {
+        cmd.type = ControlCommandType::NOISE;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "PZ") {
+        cmd.type = ControlCommandType::PZ;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "SP") {
+        cmd.type = ControlCommandType::SP;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "SENS") {
+        cmd.type = ControlCommandType::SENS;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "MEAS" || keyword == "MEASURE") {
+        cmd.type = ControlCommandType::MEAS;
+        // meas <analysis> <name> <type> <signal> ...
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "ALTER") {
+        cmd.type = ControlCommandType::ALTER;
+        // alter <device> <param>=<value>
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "RUN") {
+        cmd.type = ControlCommandType::RUN;
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "PLOT") {
+        cmd.type = ControlCommandType::PLOT;
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "SET") {
+        cmd.type = ControlCommandType::SET;
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "IF") {
+        cmd.type = ControlCommandType::IF;
+        // if <condition>
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "ELSE") {
+        cmd.type = ControlCommandType::ELSE;
+        // else (no arguments)
+    } else if (keyword == "END") {
+        cmd.type = ControlCommandType::END;
+        // end (no arguments)
+    } else if (keyword == "FOREACH") {
+        cmd.type = ControlCommandType::FOREACH;
+        // foreach <var> <list...>
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "WHILE" || keyword == "DOWHILE") {
+        cmd.type = keyword == "WHILE" ? ControlCommandType::WHILE : ControlCommandType::DOWHILE;
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "REPEAT") {
+        cmd.type = ControlCommandType::REPEAT;
+        // repeat <count>
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "BREAK") {
+        cmd.type = ControlCommandType::BREAK;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "QUIT" || keyword == "EXIT") {
+        cmd.type = ControlCommandType::QUIT;
+    } else {
+        // Unknown command - keep as UNKNOWN
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+        spdlog::warn("Unknown .CONTROL command: {}", keyword);
+    }
+
+    spdlog::debug("Parsed control command: type={}, args={}",
+                  static_cast<int>(cmd.type), cmd.args.size());
+    return cmd;
+}
+
+/// Preprocess .CONTROL/.ENDC blocks
+/// Extracts control block commands and returns netlist with blocks removed
+/// @param content: netlist content (may contain .CONTROL/.ENDC blocks)
+/// @param control_block: output ControlBlock structure (will be populated if block found)
+/// @return: preprocessed netlist with control blocks removed
+std::string preprocess_control_blocks(
+    const std::string& content,
+    ControlBlock& control_block)
+{
+    std::istringstream input(content);
+    std::ostringstream output;
+    std::string line;
+    int line_number = 0;
+    bool inside_control = false;
+    bool found_control = false;
+
+    while (std::getline(input, line)) {
+        ++line_number;
+
+        std::string trimmed = line;
+        trimmed.erase(0, trimmed.find_first_not_of(" \t"));
+        trimmed.erase(trimmed.find_last_not_of(" \t") + 1);
+
+        if (trimmed.empty()) {
+            // Empty line - output if not in control block
+            if (!inside_control) {
+                output << line << '\n';
+            }
+            continue;
+        }
+
+        // Check for .CONTROL/.ENDC directives
+        std::string directive_upper = trimmed;
+        std::transform(directive_upper.begin(), directive_upper.end(), directive_upper.begin(), ::toupper);
+
+        if (directive_upper == ".CONTROL") {
+            // .CONTROL directive
+            if (inside_control) {
+                throw ParseError("Nested .CONTROL blocks are not allowed", line_number);
+            }
+            if (found_control) {
+                throw ParseError("Multiple .CONTROL blocks are not supported", line_number);
+            }
+            inside_control = true;
+            found_control = true;
+            control_block.enabled = true;
+            continue;  // Don't output .CONTROL directive
+
+        } else if (directive_upper == ".ENDC") {
+            // .ENDC directive
+            if (!inside_control) {
+                throw ParseError(".ENDC without matching .CONTROL", line_number);
+            }
+            inside_control = false;
+            continue;  // Don't output .ENDC directive
+
+        } else if (inside_control) {
+            // Command line inside control block - parse it
+            ControlCommand cmd = parse_control_command(trimmed);
+            control_block.commands.push_back(cmd);
+
+        } else {
+            // Regular line - output if not in control block
+            output << line << '\n';
+        }
+    }
+
+    // Check for unclosed control block
+    if (inside_control) {
+        throw ParseError("Unclosed .CONTROL directive", line_number);
+    }
+
+    return output.str();
+}
+
+static bool opens_control_block(ControlCommandType type) {
+    return type == ControlCommandType::IF || type == ControlCommandType::FOREACH ||
+           type == ControlCommandType::WHILE || type == ControlCommandType::DOWHILE ||
+           type == ControlCommandType::REPEAT;
+}
+
+// Stop at the end of the current loop body when looking for a matching terminator.
+static int find_matching_block_end(
+    const std::vector<ControlCommand>& commands,
+    size_t opener,
+    size_t limit,
+    bool find_else)
+{
+    int nesting_level = 0;
+    for (size_t i = opener + 1; i < limit; ++i) {
+        const auto& cmd = commands[i];
+
+        if (opens_control_block(cmd.type)) {
+            nesting_level++;
+        } else if (cmd.type == ControlCommandType::END) {
+            if (nesting_level == 0) {
+                return static_cast<int>(i);
+            }
+            nesting_level--;
+        } else if (cmd.type == ControlCommandType::ELSE && find_else) {
+            if (nesting_level == 0) {
+                return static_cast<int>(i);
+            }
+        }
+    }
+    return -1;  // Not found
+}
+
+// ngspice-47 keeps foreach words ($name) separate from let scalars ($&name).
+// Scalars first assigned before an analysis belong to the constant plot. A
+// scalar first assigned on an analysis plot lasts until the next analysis.
+struct ControlBindings {
+    ControlBindings(ControlAlterations& edits, LineAnalyses& of_lines) : alterations(edits), lines(of_lines) {}
+    ControlAlterations& alterations;
+    LineAnalyses& lines;
+    std::map<std::string, std::string> words;
+    std::map<std::string, Real> constants;
+    std::map<std::string, Real> plot_scalars;
+    std::map<size_t, int> repeat_counts;
+    bool on_analysis_plot = false;
+    std::string last_analysis;  // Target of an unqualified print command
+
+    void assign_scalar(const std::string& name, Real value) {
+        const auto key = util::to_upper_copy(name);
+        auto& scalars = !on_analysis_plot || constants.count(key) ? constants : plot_scalars;
+        scalars[key] = value;
+    }
+
+    std::optional<Real> scalar_value(const std::string& key) const {
+        const auto& scalars = constants.count(key) ? constants : plot_scalars;
+        const auto it = scalars.find(key);
+        if (it != scalars.end()) return it->second;
+        return std::nullopt;
+    }
+
+    void begin_plot() {
+        on_analysis_plot = true;
+        plot_scalars.clear();
+    }
+
+    // ngspice-47 reads repeat counts when it reads the outermost compound
+    // command, before any assignment or foreach iteration in that block.
+    size_t capture_repeat_counts(const std::vector<ControlCommand>& commands,
+                                 size_t opener, size_t limit) {
+        const auto end = find_matching_block_end(commands, opener, limit, false);
+        const size_t next = end < 0 ? limit : static_cast<size_t>(end) + 1;
+        repeat_counts.clear();
+        for (size_t i = opener; i < next; ++i) {
+            const auto& cmd = commands[i];
+            if (cmd.type != ControlCommandType::REPEAT || cmd.args.empty() ||
+                cmd.args.front().find('$') == std::string::npos) continue;
+            auto token = cmd.args.front();
+            if (expand(token)) {
+                repeat_counts[i] = safe_stoi(token, "REPEAT").value_or(0);
+            } else {
+                spdlog::warn("Undefined REPEAT count '{}', using one", token);
+                repeat_counts[i] = 1;
+            }
+        }
+        return next;
+    }
+
+    bool expand_arguments(std::vector<std::string>& arguments) const {
+        return std::all_of(arguments.begin(), arguments.end(),
+                           [&](std::string& argument) { return expand(argument); });
+    }
+
+    // Expand each selected request at the point where the loop reaches it.
+    // Keep the original foreach spelling, including SPICE scale suffixes.
+    bool expand(std::string& argument) const {
+        size_t pos = 0;
+        while ((pos = argument.find('$', pos)) != std::string::npos) {
+            const bool scalar = argument.compare(pos, 2, "$&") == 0;
+            const size_t start = pos + (scalar ? 2 : 1);
+            size_t end = start;
+            while (end < argument.size()) {
+                const auto c = static_cast<unsigned char>(argument[end]);
+                if (!std::isalnum(c) && c != '_' && c != '.') break;
+                ++end;
+            }
+            if (end == start) {
+                pos = start;
+                continue;
+            }
+            const auto key = util::to_upper_copy(argument.substr(start, end - start));
+            std::optional<std::string> value;
+            if (scalar) {
+                if (const auto scalar = scalar_value(key)) value = fmt::format("{}", *scalar);
+            } else {
+                const auto it = words.find(key);
+                if (it != words.end()) value = it->second;
+            }
+            if (!value) {
+                spdlog::error("No such control variable: {}", argument.substr(pos, end - pos));
+                return false;
+            }
+            argument.replace(pos, end - pos, *value);
+            pos += value->size();
+        }
+        return true;
+    }
+};
+
+// The expression of let, if, while or dowhile with the comparison words of
+// ngspice's control language (gt, lt, ge, le, eq, ne) written as ExprTk's
+// operators. The words and, or and not are ExprTk's own. A word is an
+// operator only between two operands, so a parameter named ne stays a name.
+static std::string control_comparisons(const std::string& expression) {
+    static const std::map<std::string, std::string_view> kComparisons = {
+        {"GT", ">"}, {"LT", "<"}, {"GE", ">="}, {"LE", "<="}, {"EQ", "=="}, {"NE", "!="}};
+    const auto in_word = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.';
+    };
+    std::string out;
+    char before = '\0';  // the last character that is not a blank
+    for (std::size_t i = 0; i < expression.size();) {
+        if (!in_word(expression[i])) {
+            if (!std::isspace(static_cast<unsigned char>(expression[i]))) before = expression[i];
+            out += expression[i++];
+            continue;
+        }
+        std::size_t end = i;
+        while (end < expression.size() && in_word(expression[end])) ++end;
+        const std::string word = expression.substr(i, end - i);
+        const auto next = expression.find_first_not_of(" \t", end);
+        const bool operand_after = next != std::string::npos &&
+            (in_word(expression[next]) || std::string_view("(+-").find(expression[next]) != std::string_view::npos);
+        const auto comparison = kComparisons.find(util::to_upper_copy(word));
+        if (comparison != kComparisons.end() && (in_word(before) || before == ')') && operand_after) {
+            out += comparison->second;
+            before = comparison->second.back();
+        } else {
+            out += word;
+            before = word.back();
+        }
+        i = end;
+    }
+    return out;
+}
+
+// Preserve the first spelling in the public variable map. ExprTk and
+// the control language treat different cases as the same numeric name.
+static auto find_control_name(auto& values, const std::string& name) {
+    const auto exact = values.find(name);
+    if (exact != values.end()) return exact;
+    return std::find_if(values.begin(), values.end(), [&](const auto& entry) {
+        return util::equals_icase(entry.first, name);
+    });
+}
+
+static void assign_control_value(std::map<std::string, Real>& variables,
+                                 parser::ExpressionEvaluator& evaluator,
+                                 const std::string& name, Real value) {
+    const auto prior = find_control_name(variables, name);
+    if (prior == variables.end()) variables.emplace(name, value);
+    else prior->second = value;
+    evaluator.set_variable(name, value);
+}
+
+// Numeric foreach words are also available to bare expressions in existing
+// decks. When a word becomes text, restore the earlier scalar or parameter.
+static void bind_foreach_word(ControlBindings& bindings, const std::string& name,
+                              const std::string& word, std::map<std::string, Real>& variables,
+                              parser::ExpressionEvaluator& evaluator, const SimulationConfig& config) {
+    const auto key = util::to_upper_copy(name);
+    bindings.words[key] = word;
+    std::optional<Real> numeric;
+    try {
+        numeric = parse_value_with_unit(word);
+    } catch (const std::runtime_error&) {
+        numeric = bindings.scalar_value(key);
+    }
+    if (numeric) {
+        assign_control_value(variables, evaluator, name, *numeric);
+        return;
+    }
+    const auto prior = find_control_name(variables, name);
+    if (prior != variables.end()) {
+        variables.erase(prior);
+        const auto param = find_control_name(config.global_params, name);
+        if (param == config.global_params.end()) evaluator.remove_variable(name);
+        else evaluator.set_variable(name, param->second);
+    }
+}
+
+// ngspice-47 accepts [ magnitude ] and [ magnitude phase ] on the AC
+// parameter. Check both numbers before changing either phasor component.
+static void alter_ac_input(ControlAlterations& edits, const std::shared_ptr<devices::Device>& device,
+                           std::string expression) {
+    std::replace(expression.begin(), expression.end(), ',', ' ');
+    const auto fields = util::split_netlist_tokens(expression);
+    if ((fields.size() != 3 && fields.size() != 4) || fields.front() != "[" || fields.back() != "]") {
+        spdlog::warn("ALTER AC expects [ magnitude ] or [ magnitude phase ]: {}", expression);
+        return;
+    }
+    const auto magnitude = safe_stod(fields[1], "AC magnitude");
+    const auto phase = fields.size() == 4 ? safe_stod(fields[2], "AC phase") : std::nullopt;
+    if (!magnitude || (fields.size() == 4 && !phase)) return;
+    if (!edits.assign(device, "ac", *magnitude)) {
+        spdlog::warn("ALTER AC requires an independent source: {}", device->name());
+        return;
+    }
+    if (phase) edits.assign(device, "acphase", *phase);
+}
+
+// ALTER accepts a primary value, an explicit parameter, or @device[param].
+static void alter_control_device(std::vector<std::string> args, const ControlBindings& bindings,
+                                 ExpressionEvaluator& evaluator, circuit::CircuitGraph& circuit) {
+    if (!bindings.expand_arguments(args) || args.empty()) return;
+    const auto assignment = fmt::format("{}", fmt::join(args, " "));
+    const auto equal = assignment.find('=');
+    auto target = args.front();
+    std::string parameter;
+    std::string expression;
+    if (equal == std::string::npos) {
+        expression = fmt::format("{}", fmt::join(args.begin() + 1, args.end(), " "));
+    } else {
+        const auto lhs = util::split_netlist_tokens(assignment.substr(0, equal));
+        if (lhs.empty() || lhs.size() > 2) {
+            spdlog::error("Invalid ALTER assignment: {}", assignment);
+            return;
+        }
+        target = lhs.front();
+        if (lhs.size() == 2) parameter = lhs.back();
+        expression = util::trim_copy(assignment.substr(equal + 1));
+    }
+    if (!target.empty() && target.front() == '@') {
+        target.erase(0, 1);
+        const auto bracket = target.find('[');
+        if (bracket != std::string::npos) {
+            if (!parameter.empty() || target.back() != ']' || bracket + 2 >= target.size()) {
+                spdlog::error("Invalid ALTER target: {}", assignment);
+                return;
+            }
+            parameter = target.substr(bracket + 1, target.size() - bracket - 2);
+            target.resize(bracket);
+        }
+    }
+    if (expression.size() >= 2 && expression.front() == '{' && expression.back() == '}') {
+        expression = expression.substr(1, expression.size() - 2);
+    }
+    try {
+        const auto device = circuit.get_device(target);
+        if (util::equals_icase(parameter, "ac") && expression.starts_with('[')) {
+            alter_ac_input(bindings.alterations, device, expression);
+            return;
+        }
+        const Real value = evaluator.evaluate(expression);
+        if (std::isfinite(value) && bindings.alterations.assign(device, parameter, value)) {
+            spdlog::info("ALTER: device '{}', parameter '{}' = {}", target, parameter, value);
+        } else {
+            spdlog::warn("ALTER: failed to set parameter '{}' on device '{}'", parameter, target);
+        }
+    } catch (const std::exception& e) {
+        spdlog::error("ALTER command failed: {}", e.what());
+    }
+}
+
+// More loops than any block nests: each loop leaves and passes the rest on
+// (BREAK asks for at most its own depth)
+constexpr size_t kLeaveControlBlock = std::numeric_limits<size_t>::max();
+
+// Read selected commands at every nesting depth with the same analysis and variable state.
+// The result is the number of enclosing loops still to leave.
+static size_t execute_commands_range(
+    const std::vector<ControlCommand>& commands,
+    size_t start, size_t limit, size_t depth,
+    parser::ExpressionEvaluator& evaluator,
+    SimulationConfig& config,
+    std::map<std::string, Real>& variables,
+    ControlBindings& bindings,
+    circuit::CircuitGraph& circuit)
+{
+    auto execute_loop_body = [&](size_t opener, size_t end) {
+        for (const auto& [name, value] : variables) {
+            evaluator.set_variable(name, value);
+        }
+        return execute_commands_range(commands, opener + 1, end, depth + 1, evaluator,
+                                      config, variables, bindings, circuit);
+    };
+
+    auto request_analysis = [&](const std::string& directive, const ControlCommand& cmd,
+                                const char* print_target = nullptr) {
+        auto args = cmd.args;
+        if (!bindings.expand_arguments(args)) return;
+        if (!run_control_analysis(directive, args, evaluator, config, circuit, bindings.alterations)) return;
+        if (directive != ".MEAS") bindings.begin_plot();
+        if (print_target) bindings.last_analysis = print_target;
+    };
+
+    size_t next_compound = start;
+    for (size_t i = start; i < limit; ++i) {
+        const auto& cmd = commands[i];
+        if (depth == 0 && i >= next_compound && opens_control_block(cmd.type)) {
+            next_compound = bindings.capture_repeat_counts(commands, i, limit);
+        }
+
+        switch (cmd.type) {
+            case ControlCommandType::IF: {
+                bool selected = false;
+                if (cmd.args.empty()) {
+                    spdlog::warn("IF command missing condition: {}", cmd.raw_command);
+                } else {
+                    auto condition = fmt::format("{}", fmt::join(cmd.args, " "));
+                    try {
+                        selected = bindings.expand(condition) &&
+                                   evaluator.evaluate(control_comparisons(condition)) != 0.0;
+                        spdlog::info("IF: condition='{}' evaluated to {}", condition, selected);
+                    } catch (const std::exception& e) {
+                        spdlog::error("IF condition evaluation failed: {}", e.what());
+                    }
+                }
+
+                if (!selected) {
+                    const int target = find_matching_block_end(commands, i, limit, true);
+                    if (target != -1) {
+                        i = static_cast<size_t>(target);
+                    } else {
+                        spdlog::error("IF command without matching END: {}", cmd.raw_command);
+                    }
+                }
+                break;
+            }
+
+            case ControlCommandType::ELSE: {
+                // ELSE command: skip to END (reached when IF condition was true)
+                int end_index = find_matching_block_end(commands, i, limit, false);
+                if (end_index != -1) {
+                    i = static_cast<size_t>(end_index);
+                    spdlog::debug("ELSE: Skipping to END at index {}", i);
+                } else {
+                    spdlog::error("ELSE command without matching END");
+                }
+                break;
+            }
+
+            case ControlCommandType::END: {
+                // END command: do nothing (block terminator)
+                spdlog::debug("END command reached");
+                break;
+            }
+
+            case ControlCommandType::ECHO:
+                // Echo command: output message to log
+                if (!cmd.args.empty()) {
+                    spdlog::info("ECHO: {}", cmd.args[0]);
+                }
+                break;
+
+            case ControlCommandType::LET: {
+                // Let command: variable assignment
+                // Format: let <var> = <expression>
+                if (cmd.args.size() >= 3 && cmd.args[1] == "=") {
+                    std::string var_name = cmd.args[0];
+
+                    auto expression = fmt::format("{}", fmt::join(cmd.args.begin() + 2, cmd.args.end(), " "));
+                    if (!bindings.expand(expression)) break;
+                    try {
+                        Real value = evaluator.evaluate(control_comparisons(expression));
+                        bindings.assign_scalar(var_name, value);
+                        assign_control_value(variables, evaluator, var_name, value);
+                        spdlog::info("LET: {} = {} (evaluated: {})", var_name, expression, value);
+                    } catch (const std::exception& e) {
+                        spdlog::error("LET command failed for '{}': {}", var_name, e.what());
+                    }
+                } else {
+                    spdlog::warn("Invalid LET command syntax: {}", cmd.raw_command);
+                }
+                break;
+            }
+
+            case ControlCommandType::PRINT: {
+                // print writes the values of its signals, as in ngspice, and
+                // the output files keep every signal: they go to the .PRINT
+                // table of the analysis named first (print ac v(out)), else of
+                // the last analysis command before it, else of every analysis
+                if (cmd.args.empty()) {
+                    break;
+                }
+                auto args = cmd.args;
+                if (!bindings.expand_arguments(args)) break;
+                std::string first_arg = args[0];
+                std::transform(first_arg.begin(), first_arg.end(), first_arg.begin(), ::tolower);
+                std::size_t signal_start = 0;
+                std::string analysis = bindings.last_analysis;
+                if (first_arg == "dc" || first_arg == "tran" || first_arg == "ac") {
+                    analysis = first_arg;
+                    signal_start = 1;
+                }
+                for (const auto& signal : waveform_arguments(args, signal_start)) {
+                    if (analysis.empty() || analysis == "dc") config.output.print_dc_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "tran") config.output.print_tran_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "ac") config.output.print_ac_signals.push_back(signal);
+                }
+                break;
+            }
+
+            // The analysis commands mean what their directives mean: dc, ac
+            // and tran are read by the parsers of .DC, .AC and .TRAN
+            // (run_control_analysis), op asks for the operating point as .OP
+            // does. Each is run in its place, with its print and measure
+            // commands.
+            case ControlCommandType::DC:
+                request_analysis(".DC", cmd, "dc");
+                break;
+            case ControlCommandType::AC:
+                request_analysis(".AC", cmd, "ac");
+                break;
+            case ControlCommandType::TRAN:
+                request_analysis(".TRAN", cmd, "tran");
+                break;
+            case ControlCommandType::OP:
+                config.op_requested = true;
+                config.control_sweeps.order.push_back(
+                    {AnalysisRequest::Kind::OP, 0, 1, bindings.alterations.size()});
+                bindings.begin_plot();
+                bindings.last_analysis = "op";
+                break;
+
+            case ControlCommandType::TF:
+                request_analysis(".TF", cmd, "tf");
+                break;
+
+            case ControlCommandType::NOISE:
+                request_analysis(".NOISE", cmd, "noise");
+                break;
+
+            case ControlCommandType::PZ:
+                request_analysis(".PZ", cmd, "pz");
+                break;
+
+            case ControlCommandType::SP:
+                request_analysis(".SP", cmd, "sp");
+                break;
+
+            case ControlCommandType::SENS:
+                request_analysis(".SENS", cmd);
+                break;
+
+            case ControlCommandType::MEAS:
+                // meas <analysis> <name> <measure>: read as a .MEASURE line
+                request_analysis(".MEAS", cmd);
+                break;
+
+            case ControlCommandType::ALTER:
+                alter_control_device(cmd.args, bindings, evaluator, circuit);
+                break;
+
+            case ControlCommandType::RUN:
+                // The analyses of the netlist's lines, here
+                if (bindings.lines.run(config, bindings.alterations.size())) {
+                    bindings.begin_plot();
+                    bindings.last_analysis.clear();  // print adds to every table
+                } else {
+                    spdlog::warn("run: the netlist has no analysis line");
+                }
+                break;
+
+            case ControlCommandType::PLOT:
+                spdlog::info("PLOT command recognized (not executed in this phase)");
+                break;
+
+            case ControlCommandType::SET:
+                spdlog::info("SET command recognized (not executed in this phase)");
+                break;
+
+            case ControlCommandType::FOREACH: {
+                // FOREACH command: foreach <var> <value1> <value2> ...
+                if (cmd.args.size() < 2) {
+                    spdlog::warn("FOREACH command requires at least 2 arguments: {}", cmd.raw_command);
+                    break;
+                }
+
+                std::string loop_var = cmd.args[0];
+
+                // Find matching END
+                int end_index = find_matching_block_end(commands, i, limit, false);
+                if (end_index == -1) {
+                    spdlog::error("FOREACH command without matching END: {}", cmd.raw_command);
+                    break;
+                }
+
+                // Snapshot the expanded list before the body can change its names.
+                std::vector<std::string> values;
+                for (auto it = cmd.args.begin() + 1; it != cmd.args.end(); ++it) {
+                    auto word = *it;
+                    if (bindings.expand(word)) values.push_back(std::move(word));
+                }
+                spdlog::info("FOREACH: var={}, values={}", loop_var, values.size());
+
+                // Execute loop body for each value
+                for (const auto& value_str : values) {
+                    try {
+                        bind_foreach_word(bindings, loop_var, value_str, variables, evaluator, config);
+                        const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
+                        if (levels > 1) return levels - 1;
+                        if (levels == 1) break;
+                    } catch (const ParseError&) {
+                        throw;
+                    } catch (const std::exception& e) {
+                        spdlog::error("FOREACH iteration failed for value '{}': {}", value_str, e.what());
+                    }
+                }
+
+                // Skip to END
+                i = static_cast<size_t>(end_index);
+                break;
+            }
+
+            case ControlCommandType::WHILE:
+            case ControlCommandType::DOWHILE: {
+                const bool post_test = cmd.type == ControlCommandType::DOWHILE;
+                const char* name = post_test ? "DOWHILE" : "WHILE";
+                if (cmd.args.empty()) {
+                    spdlog::warn("{} command requires a condition: {}", name, cmd.raw_command);
+                    break;
+                }
+
+                const auto condition = fmt::format("{}", fmt::join(cmd.args, " "));
+
+                // Find matching END
+                int end_index = find_matching_block_end(commands, i, limit, false);
+                if (end_index == -1) {
+                    spdlog::error("{} command without matching END: {}", name, cmd.raw_command);
+                    break;
+                }
+
+                spdlog::info("{}: condition={}", name, condition);
+
+                // Execute while loop (with maximum iteration limit for safety)
+                const int MAX_ITERATIONS = 10000;
+                int iteration = 0;
+
+                while (iteration < MAX_ITERATIONS) {
+                    try {
+                        // DOWHILE enters the body once before evaluating its condition.
+                        if (!post_test || iteration > 0) {
+                            auto current = condition;
+                            if (!bindings.expand(current) ||
+                                evaluator.evaluate(control_comparisons(current)) == 0.0) break;
+                        }
+
+                        spdlog::debug("  {} iteration {}", name, iteration);
+
+                        const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
+                        if (levels > 1) return levels - 1;
+                        if (levels == 1) break;
+
+                        iteration++;
+                    } catch (const ParseError&) {
+                        throw;
+                    } catch (const std::exception& e) {
+                        spdlog::error("{} iteration {} failed: {}", name, iteration, e.what());
+                        break;
+                    }
+                }
+
+                if (iteration >= MAX_ITERATIONS) {
+                    spdlog::warn("{} loop exceeded maximum iterations ({})", name, MAX_ITERATIONS);
+                }
+
+                // Skip to END
+                i = static_cast<size_t>(end_index);
+                break;
+            }
+
+            case ControlCommandType::REPEAT: {
+                // REPEAT command: repeat <count>
+                if (cmd.args.empty()) {
+                    spdlog::warn("REPEAT command requires a count: {}", cmd.raw_command);
+                    break;
+                }
+
+                const int end_index = find_matching_block_end(commands, i, limit, false);
+                if (end_index == -1) {
+                    spdlog::error("REPEAT command without matching END: {}", cmd.raw_command);
+                    break;
+                }
+                const auto captured = bindings.repeat_counts.find(i);
+                const int repeat_count = captured != bindings.repeat_counts.end()
+                    ? captured->second : safe_stoi(cmd.args[0], "REPEAT").value_or(0);
+                if (repeat_count < 0) {
+                    spdlog::warn("REPEAT count must be nonnegative: {}", cmd.args[0]);
+                }
+
+                spdlog::info("REPEAT: count={}", repeat_count);
+
+                // Execute repeat loop
+                for (int iteration = 0; iteration < repeat_count; ++iteration) {
+                    try {
+                        spdlog::debug("  REPEAT iteration {}/{}", iteration + 1, repeat_count);
+
+                        const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
+                        if (levels > 1) return levels - 1;
+                        if (levels == 1) break;
+                    } catch (const ParseError&) {
+                        throw;
+                    } catch (const std::exception& e) {
+                        spdlog::error("REPEAT iteration {} failed: {}", iteration, e.what());
+                        break;
+                    }
+                }
+
+                // Skip to END
+                i = static_cast<size_t>(end_index);
+                break;
+            }
+
+            case ControlCommandType::BREAK: {
+                size_t levels = 1;
+                if (!cmd.args.empty()) {
+                    // ngspice-47 reads the leading decimal digits of the first argument.
+                    const auto& token = cmd.args.front();
+                    const auto parsed = std::from_chars(token.data(), token.data() + token.size(), levels);
+                    if (parsed.ec == std::errc::result_out_of_range) levels = std::numeric_limits<size_t>::max();
+                    if (parsed.ec == std::errc::invalid_argument) levels = 0;
+                    if (cmd.args.size() > 1) spdlog::warn("BREAK ignores arguments after '{}'", token);
+                }
+                if (levels == 0) {
+                    spdlog::warn("BREAK with zero levels has no effect");
+                } else {
+                    if (levels > depth) spdlog::warn("BREAK requests {} levels at loop depth {}", levels, depth);
+                    if (depth > 0) return std::min(levels, depth);
+                }
+                break;
+            }
+
+            case ControlCommandType::QUIT:
+                // quit and exit end the block: ngspice leaves here, so what
+                // follows is not read. The requests before it run, and the
+                // directives of the netlist, whatever the block holds.
+                spdlog::info("QUIT: the rest of the .CONTROL block is skipped");
+                return kLeaveControlBlock;
+
+            default:
+                spdlog::warn("Unknown command type: {}", cmd.raw_command);
+                break;
+        }
+    }
+    return 0;
+}
+
+void execute_control_commands(
+    ControlBlock& control_block,
+    parser::ExpressionEvaluator& evaluator,
+    SimulationConfig& config,
+    circuit::CircuitGraph& circuit,
+    ControlAlterations& alterations,
+    LineAnalyses& lines)
+{
+    if (!control_block.enabled || control_block.commands.empty()) {
+        return;
+    }
+
+    spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
+    ControlBindings bindings(alterations, lines);
+
+    execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, evaluator,
+                           config, control_block.variables, bindings, circuit);
+    spdlog::info(".CONTROL block execution complete");
+}
+
+} // namespace kirimaspice::parser

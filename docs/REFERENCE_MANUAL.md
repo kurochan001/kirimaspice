@@ -824,7 +824,7 @@ Meyer's capacitances from `TOX` (default 100 nm), W and L, and the overlaps
 `CGSO`, `CGDO` and `CGBO`.
 
 The parameter
-lists are in `parse_mosfet_device` in `src/parser/netlist_parser.cpp`, and
+lists are in `parse_mosfet_device` in `src/parser/semiconductors.cpp`, and
 for BSIM4 in `bsim4_params_from_model` in
 `src/devices/mosfet_bsim4_params.cpp`. Levels 10, 11, 12, 20 and 21 start
 from the device's own defaults, those of its polarity, and take the
@@ -1424,7 +1424,7 @@ when they fail and clear it when they succeed; it may be NULL.
 ## Source files
 
 - The command line: `src/main.cpp`.
-- The netlist parser: `src/parser/netlist_parser.cpp`; numbers:
+- The netlist parser: `src/parser/`; numbers:
   `include/kirimaspice/util/units.hpp`; defaults:
   `SimulationConfig` in `include/kirimaspice/core/types.hpp`.
 - Subcircuit expansion: `src/circuit/circuit_graph.cpp`.

@@ -907,7 +907,7 @@ The initial step is the smaller of `initial_step` and `max_step`, subject to dev
 limits. An omitted or zero `TMAX` sets the ceiling to `TSTEP`. To grow beyond
 `TSTEP`, give a larger `TMAX`. The example starts at 1 µs with a 100 µs ceiling.
 [Library configuration example](TRANSIENT_ANALYSIS.md#adaptive-stepping-in-the-library) ·
-[Parsing the time settings](../src/parser/netlist_parser.cpp)
+[Parsing the time settings](../src/parser/directives.cpp)
 
 Where the waveform changes rapidly and the estimated error is large, the adaptive solver
 takes short steps. During smooth intervals it can increase the next step. Reaching the same

@@ -127,7 +127,18 @@ SSF、WAV、AC の CSV、Touchstone の名前には、その温度が付きま�
 
 ## パーサー
 
-`NetlistParser::parse_file`（`src/parser/netlist_parser.cpp`）は、段階を追って処理します。
+| `src/parser/` のファイル | 内容 |
+| --- | --- |
+| `netlist_parser.cpp` | 下の段階、サブサーキットの中の行、温度ごとの読み直し、`ExpressionEvaluator` |
+| `netlist_text.cpp` | コメント、継続行、`.INCLUDE`、`.LIB`、`.IF` |
+| `directives.cpp` | ドットで始まる行 |
+| `definitions.cpp` | `.MODEL`、`.SUBCKT` |
+| `elements.cpp` | 素子の行。`B` と電源の波形を含む |
+| `semiconductors.cpp` | ダイオード、トランジスタ、スイッチ、サイリスタの行 |
+| `control_commands.cpp`、`control_alterations.cpp` | `.CONTROL` ブロックと、解析の順 |
+| `parse_state.cpp` | `ParseState` と、値の読み込み |
+
+`NetlistParser::parse_file` は、段階を追って処理します。
 
 1. テキストの前処理。ファイルを読むときに CR LF の行の終わりの CR を除き、次に `.INCLUDE`（再帰的で、循環を検出します。`.INC` はその短い形です）、`.LIB` の節
    （10 段まで入れ子にできます）、継続行です。空の行は捨て（空白だけの行は残します）、継続行はつなぎ、

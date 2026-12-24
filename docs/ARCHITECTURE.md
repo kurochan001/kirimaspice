@@ -149,8 +149,18 @@ solver.
 
 ## Parser
 
-`NetlistParser::parse_file` (`src/parser/netlist_parser.cpp`) works in
-steps:
+| File in `src/parser/` | Content |
+| --- | --- |
+| `netlist_parser.cpp` | the steps below, the lines of subcircuit bodies, a netlist read again for a temperature, `ExpressionEvaluator` |
+| `netlist_text.cpp` | comments, continuation lines, `.INCLUDE`, `.LIB`, `.IF` |
+| `directives.cpp` | the lines that begin with a dot |
+| `definitions.cpp` | `.MODEL`, `.SUBCKT` |
+| `elements.cpp` | the element lines, with `B` and the source waveforms |
+| `semiconductors.cpp` | the lines of diodes, transistors, switches and thyristors |
+| `control_commands.cpp`, `control_alterations.cpp` | the `.CONTROL` block and the order of the analyses |
+| `parse_state.cpp` | `ParseState`, and single values |
+
+`NetlistParser::parse_file` works in steps:
 
 1. Preprocessing of the text: the CR of each CR LF line end is removed
    as a file is read; then `.INCLUDE` (recursive, with cycle

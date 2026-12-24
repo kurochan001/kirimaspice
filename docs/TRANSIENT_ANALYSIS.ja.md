@@ -733,7 +733,7 @@ CLIは過渡解析に失敗すると非ゼロで終了し、その過渡解析�
 | [TransientSolverの実装](../src/solvers/transient_solver.cpp) | `initialize_simulation`、`run_fixed_timestepping`、`run_adaptive_timestepping`、`solve_timestep`、`solve_timestep_tr_bdf2`、`check_convergence` |
 | [TransientSolverのAPI](../include/kirimaspice/solvers/transient_solver.hpp) | `TimePoint`、`TransientResult`、ソルバーの所有関係と履歴メンバー |
 | [設定](../include/kirimaspice/core/types.hpp) | `SimulationConfig::Transient`、`IntegrationMethod`、`ErrorEstimation` |
-| [ネットリストパーサー](../src/parser/netlist_parser.cpp) | `parse_tran_directive`、`parse_options_directive`、ノード初期条件とモデルパラメータ |
+| [ネットリストパーサー](../src/parser/directives.cpp) | `parse_tran_directive`、`parse_options_directive`、ノード初期条件とモデルパラメータ |
 | [CLI](../src/main.cpp) | `run_analyses`、出力先と終了状態 |
 | [過渡解析のセッション](../src/solvers/transient_session.cpp) | `TransientSession`。ミックスドシグナルのホストのために、固定刻みを 1 ステップずつ、`commit` と `rollback` とともに進める（[MIXED_SIGNAL](MIXED_SIGNAL.ja.md)） |
 | [素子インターフェース](../include/kirimaspice/devices/device.hpp) | スタンプ、状態の保存・復元、受理、物理量LTEのフック |

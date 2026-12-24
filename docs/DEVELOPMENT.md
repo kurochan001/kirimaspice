@@ -159,7 +159,7 @@ The steps, with the classes and files described in
    `src/devices/`, deriving from the device base class and implementing
    the stamps of the analyses it takes part in.
 2. Add it to the circuit (`CircuitGraph` in `src/circuit/`) and, if a
-   netlist should reach it, to the parser (`src/parser/netlist_parser.cpp`).
+   netlist should reach it, to the parser (`src/parser/`).
    Lines inside a `.SUBCKT` are read by the same element parsers.
 3. Write tests whose expected values come from the model's specification
    or an analytic solution, or from an ngspice run with its version
@@ -173,8 +173,8 @@ The places a new device touches:
 | `include/kirimaspice/core/types.hpp` | a value of `DeviceType` for each polarity |
 | `include/kirimaspice/devices/`, `src/devices/` | the class; an explicit instantiation in the `.cpp` file for a template that is not header-only |
 | `CMakeLists.txt` | the `.cpp` file in the sources of `kirimaspice_lib` (they are listed, not globbed) |
-| `src/parser/netlist_parser.cpp` | the element or the `LEVEL` of a `.MODEL` card, and its parameters |
-| `is_element_letter`, `rename_body_line` (`src/parser/netlist_parser.cpp`) | a new element letter, and which of its tokens are nodes or names of other elements, so that it works inside a `.SUBCKT` |
+| `src/parser/semiconductors.cpp`, `elements.cpp`, `definitions.cpp` | the element or the `LEVEL` of a `.MODEL` card, and its parameters |
+| `is_element_letter` (`src/parser/elements.cpp`), `rename_body_line` (`src/parser/netlist_parser.cpp`) | a new element letter, and which of its tokens are nodes or names of other elements, so that it works inside a `.SUBCKT` |
 | `apply_temperature_to_devices` (`src/solvers/temperature_utils.cpp`) | a call of the device's `set_temperature`, if it depends on temperature, be it only in the 4kT of a noise source |
 | `save_state`, `restore_state` and `checkpoint` of the class, `tests/unit/test_device_state_restore.cpp` | for a device with transient history: all the state its stamps and `accept_solution` change, so that a step given up or a session's rollback leaves none of it; a case in the test |
 | `tests/unit/`, `tests/CMakeLists.txt` | the tests and their registration |

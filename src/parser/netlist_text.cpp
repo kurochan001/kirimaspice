@@ -1,0 +1,853 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// src/parser/netlist_text.cpp
+#include "netlist_text.hpp"
+
+#include "kirimaspice/util/string_utils.hpp"
+
+#include <fmt/format.h>
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <optional>
+#include <sstream>
+#include <vector>
+
+namespace kirimaspice::parser {
+
+// The text of a netlist with each line ended by a line feed alone: the
+// carriage return of a CRLF line end is removed, as ngspice-47 reads such a
+// netlist. Every text the parser reads goes through here once, as it is
+// read (read_netlist_file, parse_string), so that no '\r' is left at the end
+// of a line to be joined into the line a '+' line continues, or to keep a
+// directive such as .ENDIF from being recognized.
+std::string without_carriage_returns(std::string text) {
+    std::size_t out = 0;
+    for (std::size_t in = 0; in < text.size(); ++in) {
+        if (text[in] == '\r' && (in + 1 == text.size() || text[in + 1] == '\n')) {
+            continue;
+        }
+        text[out++] = text[in];
+    }
+    text.resize(out);
+    return text;
+}
+
+static std::string_view statement_of(std::string_view line) {
+    // A semicolon ends even a quoted expression. The other markers must
+    // start a word outside quotes and braces, and '$' must stand alone
+    // so that the control language can still expand $name and $&name.
+    const auto space = [](unsigned char c) { return std::isspace(c); };
+    char quote = 0;
+    std::size_t braces = 0;
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (c == ';') return line.substr(0, i);
+        if (quote) {
+            if (c == quote) quote = 0;
+        } else if (c == '\'' || c == '"') {
+            quote = c;
+        } else if (c == '{') {
+            ++braces;
+        } else if (c == '}' && braces) {
+            --braces;
+        } else if (!braces && (i == 0 || space(line[i - 1]))) {
+            if (c == '$' && (i + 1 == line.size() || space(line[i + 1]))) {
+                return line.substr(0, i);
+            }
+            if (c == '/' && line.substr(i).starts_with("//")) {
+                return line.substr(0, i);
+            }
+        }
+    }
+    return line;
+}
+
+// Strip comments on physical lines, before expanding files or joining '+' lines.
+// Only the main deck has a title. Keep every line feed for diagnostics.
+std::string without_comments(std::string_view text, bool has_title) {
+    std::string result;
+    result.reserve(text.size());
+    while (!text.empty()) {
+        const auto end = text.find('\n');
+        const auto line = text.substr(0, end);
+        result += has_title ? line : statement_of(line);
+        if (end == std::string_view::npos) {
+            break;
+        }
+        result += '\n';
+        text.remove_prefix(end + 1);
+        has_title = false;
+    }
+    return result;
+}
+
+std::string read_netlist_file(std::ifstream& file, bool has_title) {
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    return without_comments(without_carriage_returns(buffer.str()), has_title);
+}
+
+// Preprocess continuation lines
+// SPICE syntax: lines starting with '+' are continuations of previous line
+// @param content: netlist content with potential continuation lines
+// @return: netlist with continuation lines joined to previous lines
+std::string preprocess_continuations(const std::string& content) {
+    std::istringstream input(content);
+    std::ostringstream output;
+    std::string line;
+    std::string accumulated_line;
+    // Comment lines and lines of blanks met while a line is being continued:
+    // they do not end it, and are written after it
+    std::vector<std::string> held_lines;
+    bool first_line = true;
+
+    bool title_pending = false;  // the title, written even when it is empty
+    auto flush = [&]() {
+        if (!accumulated_line.empty() || title_pending) {
+            output << accumulated_line << '\n';
+            accumulated_line.clear();
+            title_pending = false;
+        }
+        for (const auto& held : held_lines) {
+            output << held << '\n';
+        }
+        held_lines.clear();
+    };
+
+    while (std::getline(input, line)) {
+        // The first line is the title, whatever it holds, ';' included, and
+        // also when it is empty, as ngspice-47 takes it: with V1 a 0 1 on the
+        // second line after an empty first one, it gives i(v1) = -1 mA (run
+        // 2026-11-15). A '+' line after it continues the title, so it is not
+        // an element, as in ngspice-47.
+        if (first_line) {
+            first_line = false;
+            title_pending = true;
+            accumulated_line = line;
+            continue;
+        }
+
+        std::string trimmed = line;
+        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
+            return !std::isspace(ch);
+        }));
+        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](unsigned char ch) {
+            return !std::isspace(ch);
+        }).base(), trimmed.end());
+
+        // Check if this is a continuation line (starts with '+')
+        if (!trimmed.empty() && trimmed[0] == '+') {
+            // Remove leading '+' and trim again
+            std::string continuation = trimmed.substr(1);
+            continuation.erase(continuation.begin(), std::find_if(continuation.begin(), continuation.end(), [](unsigned char ch) {
+                return !std::isspace(ch);
+            }));
+
+            // Append to accumulated line with space separator
+            if (!accumulated_line.empty()) {
+                accumulated_line += " " + continuation;
+            } else {
+                // Continuation without previous line - treat as regular line (parser will warn)
+                accumulated_line = continuation;
+            }
+        } else if (!accumulated_line.empty() && (trimmed.empty() || trimmed[0] == '*')) {
+            // A comment line or a line of blanks inside a continued line
+            held_lines.push_back(line);
+        } else {
+            // Not a continuation line: write the accumulated one first
+            flush();
+
+            if (line.empty()) {
+                output << '\n';
+            } else {
+                accumulated_line = line;
+            }
+        }
+    }
+
+    flush();
+    return output.str();
+}
+
+// The netlist with each expression in single quotes, R1 a b '2*rv', written in
+// braces, as ngspice reads it. The quotes that do not hold an expression of
+// the netlist stay: those of .MEASURE, which reads its own (par('v(a)/2')),
+// of the lists of signals and the .CONTROL block, of a comment, and the text
+// of VERSION='4.8.3' on a .MODEL card.
+std::string braces_for_quotes(const std::string& content) {
+    static const std::set<std::string> kOwnQuotes = {".MEAS", ".MEASURE", ".PRINT", ".PLOT",
+                                                     ".SAVE", ".TITLE", ".INCLUDE", ".INC", ".LIB"};
+    if (content.find('\'') == std::string::npos) {
+        return content;
+    }
+    std::istringstream input(content);
+    std::string out;
+    out.reserve(content.size());
+    std::string line;
+    bool title = true;
+    bool inside_control = false;
+    while (std::getline(input, line)) {
+        const std::size_t first = line.find_first_not_of(" \t");
+        std::string directive;
+        if (!title && first != std::string::npos && line[first] == '.') {
+            directive = util::to_upper_copy(
+                util::trim_copy(line.substr(first, line.find_first_of(" \t", first) - first)));
+        }
+        if (directive == ".CONTROL") inside_control = true;
+        if (!title && !inside_control && first != std::string::npos && line[first] != '*' &&
+            !kOwnQuotes.contains(directive)) {
+            for (std::size_t open = line.find('\'', first + 1); open != std::string::npos; open = line.find('\'', open + 1)) {
+                const std::size_t close = line.find('\'', open + 1);
+                if (close == std::string::npos) {
+                    break;  // no pair: the line's parser names it
+                }
+                const std::size_t equals = line.find_last_not_of(" \t", open - 1);
+                const bool is_text = directive == ".MODEL" && line[equals] == '=' &&
+                    util::to_upper_copy(util::trim_copy(line.substr(0, equals))).ends_with("VERSION");
+                if (!is_text && line.find('{', open) >= close) {
+                    line[open] = '{';
+                    line[close] = '}';
+                }
+                open = close;
+            }
+        }
+        if (directive == ".ENDC") inside_control = false;
+        title = false;
+        out += line;
+        out += '\n';
+    }
+    return out;
+}
+
+// What a .LIB line gives after its keyword: the file, in quotes or not, and
+// the section after it, separated by blanks or tabs ("" without one). `file`
+// and `size` are the position and length of the file as written, quotes
+// included. A file name in quotes may hold blanks.
+struct LibraryReference {
+    std::string path;
+    std::string section;
+    std::size_t file = 0;
+    std::size_t size = 0;
+};
+
+static LibraryReference read_library_reference(const std::string& text) {
+    LibraryReference reference;
+    reference.file = std::min(text.find_first_not_of(" \t"), text.size());
+    std::size_t end = reference.file;
+    if (end < text.size() && (text[end] == '"' || text[end] == '\'')) {
+        const std::size_t close = text.find(text[end], end + 1);
+        if (close != std::string::npos) {
+            reference.path = text.substr(end + 1, close - end - 1);
+            end = close + 1;
+        }
+    }
+    if (end == reference.file) {
+        end = std::min(text.find_first_of(" \t", end), text.size());
+        reference.path = text.substr(reference.file, end - reference.file);
+    }
+    reference.size = end - reference.file;
+    reference.section = util::trim_copy(text.substr(end));
+    return reference;
+}
+
+// Preprocess .INCLUDE directives recursively
+// @param content: netlist content (may contain .INCLUDE directives)
+// @param base_path: base directory for resolving relative paths
+// @param included_files: set of already included files (for circular detection)
+// @param depth: current include depth (for depth limit)
+// @return: preprocessed netlist with all .INCLUDE directives expanded
+// The .LIB lines of an included file name their library relative to that
+// file, but they are read after every include has been inserted, from the
+// netlist's directory (preprocess_lib_sections). Each such line names a
+// library that lies next to the included file by its absolute path, so it
+// is found where the manual says, relative to the file that names it.
+static std::string anchor_library_paths(const std::string& content,
+                                        const std::filesystem::path& dir) {
+    std::istringstream input(content);
+    std::ostringstream output;
+    std::string line;
+    while (std::getline(input, line)) {
+        const std::size_t start = line.find_first_not_of(" \t");
+        if (start != std::string::npos && line.size() >= start + 5) {
+            std::string keyword = line.substr(start, 4);
+            std::transform(keyword.begin(), keyword.end(), keyword.begin(), ::toupper);
+            const char after = line[start + 4];
+            if (keyword == ".LIB" && (after == ' ' || after == '\t')) {
+                const auto library = read_library_reference(line.substr(start + 4));
+                const std::filesystem::path path(library.path);
+                std::error_code ec;
+                if (!library.path.empty() && !path.is_absolute() &&
+                    std::filesystem::is_regular_file(dir / path, ec)) {
+                    line.replace(start + 4 + library.file, library.size,
+                                 "\"" + (dir / path).string() + "\"");
+                }
+            }
+        }
+        output << line << '\n';
+    }
+    return output.str();
+}
+
+std::string preprocess_includes(
+    const std::string& content,
+    const std::filesystem::path& base_path,
+    std::set<std::filesystem::path>& included_files,
+    int depth)
+{
+    // Depth limit: 10 levels max (ngspice-compatible)
+    constexpr int MAX_INCLUDE_DEPTH = 10;
+    if (depth > MAX_INCLUDE_DEPTH) {
+        throw std::runtime_error(
+            fmt::format("Include depth limit exceeded (max {})", MAX_INCLUDE_DEPTH));
+    }
+
+    std::istringstream input(content);
+    std::ostringstream output;
+    std::string line;
+    int line_number = 0;
+
+    while (std::getline(input, line)) {
+        ++line_number;
+
+        std::string trimmed = line;
+        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
+            return !std::isspace(ch);
+        }));
+        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](unsigned char ch) {
+            return !std::isspace(ch);
+        }).base(), trimmed.end());
+
+        // Check for .INCLUDE directive, or its short form .INC (as in ngspice)
+        std::string directive_upper = trimmed.substr(0, trimmed.find_first_of(" \t"));
+        std::transform(directive_upper.begin(), directive_upper.end(),
+                       directive_upper.begin(), ::toupper);
+        {
+            if (directive_upper == ".INCLUDE" || directive_upper == ".INC") {
+                // Extract filepath (everything after the keyword)
+                std::string filepath_str = trimmed.substr(directive_upper.size());
+
+                // Trim leading/trailing whitespace
+                filepath_str.erase(filepath_str.begin(), std::find_if(filepath_str.begin(), filepath_str.end(), [](unsigned char ch) {
+                    return !std::isspace(ch);
+                }));
+                filepath_str.erase(std::find_if(filepath_str.rbegin(), filepath_str.rend(), [](unsigned char ch) {
+                    return !std::isspace(ch);
+                }).base(), filepath_str.end());
+
+                // Remove quotes if present
+                if (filepath_str.size() >= 2 &&
+                    ((filepath_str.front() == '"' && filepath_str.back() == '"') ||
+                     (filepath_str.front() == '\'' && filepath_str.back() == '\''))) {
+                    filepath_str = filepath_str.substr(1, filepath_str.size() - 2);
+                }
+
+                if (filepath_str.empty()) {
+                    throw ParseError("Invalid .INCLUDE syntax: missing filepath", line_number);
+                }
+
+                // Resolve filepath (absolute or relative to base_path)
+                std::filesystem::path include_path(filepath_str);
+                if (!include_path.is_absolute()) {
+                    include_path = base_path / include_path;
+                }
+
+                // Canonicalize path (resolve .. and symlinks)
+                std::filesystem::path canonical_path;
+                try {
+                    canonical_path = std::filesystem::canonical(include_path);
+                } catch (const std::filesystem::filesystem_error& e) {
+                    throw ParseError(
+                        fmt::format("Cannot resolve include path '{}': {}",
+                                  include_path.string(), e.what()),
+                        line_number);
+                }
+
+                // Check for circular includes
+                if (included_files.count(canonical_path)) {
+                    throw ParseError(
+                        fmt::format("Circular include detected: '{}'", canonical_path.string()),
+                        line_number);
+                }
+
+                // Check if file exists
+                if (!std::filesystem::exists(canonical_path)) {
+                    throw ParseError(
+                        fmt::format("Include file not found: '{}'", canonical_path.string()),
+                        line_number);
+                }
+
+                // Check if readable
+                if (!std::filesystem::is_regular_file(canonical_path)) {
+                    throw ParseError(
+                        fmt::format("Include path is not a regular file: '{}'", canonical_path.string()),
+                        line_number);
+                }
+
+                // Read included file
+                std::ifstream include_file(canonical_path);
+                if (!include_file) {
+                    throw ParseError(
+                        fmt::format("Cannot open include file: '{}'", canonical_path.string()),
+                        line_number);
+                }
+
+                const std::string include_content =
+                    anchor_library_paths(read_netlist_file(include_file, false), canonical_path.parent_path());
+
+                spdlog::debug("Including file: {} (depth {})", canonical_path.string(), depth);
+
+                // Add to included files set
+                included_files.insert(canonical_path);
+
+                // Recursively preprocess included file
+                std::string processed_content = preprocess_includes(
+                    include_content,
+                    canonical_path.parent_path(),  // Base path for included file
+                    included_files,
+                    depth + 1
+                );
+
+                // Remove from set (allow re-including from different branches)
+                included_files.erase(canonical_path);
+
+                // Insert processed content
+                output << processed_content;
+
+                // Continue to next line (don't output .INCLUDE directive itself)
+                continue;
+            }
+        }
+
+        // Not an .INCLUDE directive, output as-is
+        output << line << '\n';
+    }
+
+    return output.str();
+}
+
+// A directive of .IF preprocessing: its name in upper case, .IF, .ELIF, .ELSE
+// or .ENDIF, and the text after it with leading blanks removed
+struct ConditionalDirective {
+    std::string name;
+    std::string rest;
+};
+
+// The directive of .IF preprocessing that a line (without its comment and
+// surrounding blanks) holds, if any. As in ngspice-47, the name ends at a
+// blank or at the '(' of the condition (.if(0)), and .ELSEIF is another
+// spelling of .ELIF. .ELSE and .ENDIF stand alone on their lines.
+static std::optional<ConditionalDirective> conditional_directive(const std::string& trimmed) {
+    if (trimmed.empty() || trimmed[0] != '.') {
+        return std::nullopt;
+    }
+    std::size_t end = 1;
+    while (end < trimmed.size() && std::isalpha(static_cast<unsigned char>(trimmed[end]))) {
+        ++end;
+    }
+    std::string name = trimmed.substr(0, end);
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    if (name == ".ELSEIF") {
+        name = ".ELIF";
+    }
+    if (name != ".IF" && name != ".ELIF" && name != ".ELSE" && name != ".ENDIF") {
+        return std::nullopt;
+    }
+    if (end < trimmed.size() && trimmed[end] != ' ' && trimmed[end] != '\t' &&
+        trimmed[end] != '(') {
+        return std::nullopt;
+    }
+    std::string rest = trimmed.substr(end);
+    rest.erase(0, rest.find_first_not_of(" \t"));
+    if ((name == ".ELSE" || name == ".ENDIF") && !rest.empty()) {
+        return std::nullopt;
+    }
+    return ConditionalDirective{name, rest};
+}
+
+// Preprocess .IF/.ELIF/.ELSE/.ENDIF conditional directives
+// @param content: netlist content (may contain conditional directives)
+// @param evaluator: expression evaluator for condition evaluation
+// @return: preprocessed netlist with conditional blocks resolved
+std::string preprocess_conditionals(
+    const std::string& content,
+    parser::ExpressionEvaluator& evaluator)
+{
+    std::istringstream input(content);
+    std::ostringstream output;
+    std::string line;
+    int line_number = 0;
+
+    // Stack to track nested conditionals
+    // Each entry: {condition_met, else_taken, inside_true_branch}
+    struct ConditionalState {
+        bool condition_met;  // True if any condition (.IF or .ELIF) was met
+        bool else_taken;     // True if we're in .ELSE block
+        bool inside_true_branch;  // True if we're currently in a true branch
+    };
+    std::vector<ConditionalState> cond_stack;
+
+    while (std::getline(input, line)) {
+        ++line_number;
+        if (line_number == 1) {
+            output << line << '\n';  // The title may look like a directive.
+            continue;
+        }
+
+        std::string trimmed = line;
+        trimmed.erase(0, trimmed.find_first_not_of(" \t"));
+        trimmed.erase(trimmed.find_last_not_of(" \t") + 1);
+
+        if (trimmed.empty()) {
+            // Empty line - output if not in false branch
+            if (cond_stack.empty() || cond_stack.back().inside_true_branch) {
+                output << line << '\n';
+            }
+            continue;
+        }
+
+        // Check for conditional directives (conditional_directive)
+        const std::optional<ConditionalDirective> directive = conditional_directive(trimmed);
+        const std::string directive_upper = directive ? directive->name : std::string();
+
+        if (directive_upper == ".IF") {
+            // .IF directive
+            const std::string& condition = directive->rest;
+
+            if (condition.empty()) {
+                throw ParseError(".IF directive missing condition", line_number);
+            }
+
+            // Evaluate condition only if parent branch is true
+            bool eval_result = false;
+            if (cond_stack.empty() || cond_stack.back().inside_true_branch) {
+                try {
+                    Real value = evaluator.evaluate(condition);
+                    eval_result = (value != 0.0);  // Non-zero is true
+                    spdlog::debug("Line {}: .IF {} evaluated to {}", line_number, condition, eval_result);
+                } catch (const std::exception& e) {
+                    throw ParseError(
+                        fmt::format("Failed to evaluate .IF condition '{}': {}", condition, e.what()),
+                        line_number);
+                }
+            }
+
+            // Push new conditional state
+            cond_stack.push_back({eval_result, false, eval_result});
+            continue;  // Don't output .IF directive itself
+
+        } else if (directive_upper == ".ELIF") {
+            // .ELIF directive (or .ELSEIF)
+            if (cond_stack.empty()) {
+                throw ParseError(".ELIF without matching .IF", line_number);
+            }
+
+            if (cond_stack.back().else_taken) {
+                throw ParseError(".ELIF after .ELSE", line_number);
+            }
+
+            const std::string& condition = directive->rest;
+
+            if (condition.empty()) {
+                throw ParseError(".ELIF directive missing condition", line_number);
+            }
+
+            // Evaluate only if no previous condition was met
+            bool eval_result = false;
+            if (!cond_stack.back().condition_met) {
+                // Only evaluate if parent branch is true
+                if (cond_stack.size() == 1 || cond_stack[cond_stack.size() - 2].inside_true_branch) {
+                    try {
+                        Real value = evaluator.evaluate(condition);
+                        eval_result = (value != 0.0);
+                        spdlog::debug("Line {}: .ELIF {} evaluated to {}", line_number, condition, eval_result);
+                    } catch (const std::exception& e) {
+                        throw ParseError(
+                            fmt::format("Failed to evaluate .ELIF condition '{}': {}", condition, e.what()),
+                            line_number);
+                    }
+                }
+            }
+
+            // Update state
+            if (eval_result) {
+                cond_stack.back().condition_met = true;
+                cond_stack.back().inside_true_branch = true;
+            } else {
+                cond_stack.back().inside_true_branch = false;
+            }
+            continue;  // Don't output .ELIF directive itself
+
+        } else if (directive_upper == ".ELSE") {
+            // .ELSE directive
+            if (cond_stack.empty()) {
+                throw ParseError(".ELSE without matching .IF", line_number);
+            }
+
+            if (cond_stack.back().else_taken) {
+                throw ParseError("Multiple .ELSE in same conditional block", line_number);
+            }
+
+            cond_stack.back().else_taken = true;
+
+            // Enter .ELSE branch only if no condition was met and the
+            // enclosing branch is active
+            const bool parent_active =
+                cond_stack.size() == 1 || cond_stack[cond_stack.size() - 2].inside_true_branch;
+            cond_stack.back().inside_true_branch = parent_active && !cond_stack.back().condition_met;
+            continue;  // Don't output .ELSE directive itself
+
+        } else if (directive_upper == ".ENDIF") {
+            // .ENDIF directive
+            if (cond_stack.empty()) {
+                throw ParseError(".ENDIF without matching .IF", line_number);
+            }
+
+            cond_stack.pop_back();
+            continue;  // Don't output .ENDIF directive itself
+
+        } else {
+            // Regular line - output if in true branch
+            if (cond_stack.empty() || cond_stack.back().inside_true_branch) {
+                output << line << '\n';
+            }
+        }
+    }
+
+    // Check for unclosed conditionals
+    if (!cond_stack.empty()) {
+        throw ParseError(
+            fmt::format("{} unclosed .IF directive(s)", cond_stack.size()),
+            line_number);
+    }
+
+    return output.str();
+}
+
+/// Extract a specific section from a library file
+/// Searches for .LIB section_name ... .ENDL blocks
+static std::string extract_lib_section(
+    const std::string& content,
+    const std::string& section_name)
+{
+    std::istringstream input(content);
+    std::ostringstream output;
+    std::string line;
+    bool inside_section = false;
+    bool found_section = false;
+
+    while (std::getline(input, line)) {
+        const std::string trimmed = util::trim_copy(line);
+
+        // Check for .LIB directive
+        if (trimmed.size() >= 4) {
+            std::string directive_upper = trimmed.substr(0, std::min<size_t>(5, trimmed.size()));
+            std::transform(directive_upper.begin(), directive_upper.end(),
+                         directive_upper.begin(), ::toupper);
+
+            if (directive_upper == ".LIB " || directive_upper.substr(0, 4) == ".LIB") {
+                // Extract section name
+                std::string lib_section = trimmed.substr(4);
+                lib_section.erase(lib_section.begin(), std::find_if(lib_section.begin(), lib_section.end(), [](unsigned char ch) {
+                    return !std::isspace(ch);
+                }));
+                lib_section.erase(std::find_if(lib_section.rbegin(), lib_section.rend(), [](unsigned char ch) {
+                    return !std::isspace(ch);
+                }).base(), lib_section.end());
+
+                // Case-insensitive section name comparison
+                std::string lib_section_upper = lib_section;
+                std::string target_section_upper = section_name;
+                std::transform(lib_section_upper.begin(), lib_section_upper.end(),
+                             lib_section_upper.begin(), ::toupper);
+                std::transform(target_section_upper.begin(), target_section_upper.end(),
+                             target_section_upper.begin(), ::toupper);
+
+                if (lib_section_upper == target_section_upper) {
+                    inside_section = true;
+                    found_section = true;
+                    continue;  // Don't output .LIB directive
+                }
+            } else if (trimmed.size() >= 5 && directive_upper == ".ENDL") {
+                if (inside_section) {
+                    inside_section = false;
+                    continue;  // Don't output .ENDL directive
+                }
+            }
+        }
+
+        // Output lines inside the target section
+        if (inside_section) {
+            output << line << '\n';
+        }
+    }
+
+    if (!found_section) {
+        throw std::runtime_error(
+            fmt::format("Library section '{}' not found", section_name));
+    }
+
+    return output.str();
+}
+
+/// Preprocess .LIB directives with optional section selection
+std::string preprocess_lib_sections(
+    const std::string& content,
+    const std::filesystem::path& base_path,
+    LibraryChain& inserting,
+    int depth)
+{
+    // Depth limit: 10 levels max (ngspice-compatible)
+    constexpr int MAX_LIB_DEPTH = 10;
+    if (depth > MAX_LIB_DEPTH) {
+        throw std::runtime_error(
+            fmt::format("Library include depth limit exceeded (max {})", MAX_LIB_DEPTH));
+    }
+
+    std::istringstream input(content);
+    std::ostringstream output;
+    std::string line;
+    int line_number = 0;
+
+    while (std::getline(input, line)) {
+        ++line_number;
+
+        std::string trimmed = line;
+        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
+            return !std::isspace(ch);
+        }));
+        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](unsigned char ch) {
+            return !std::isspace(ch);
+        }).base(), trimmed.end());
+
+        // Check for .LIB directive
+        if (trimmed.size() >= 4) {
+            std::string directive_upper = trimmed.substr(0, 4);
+            std::transform(directive_upper.begin(), directive_upper.end(),
+                         directive_upper.begin(), ::toupper);
+
+            if (directive_upper == ".LIB") {
+                // Extract filepath and optional section
+                std::string args = trimmed.substr(4);
+                args.erase(args.begin(), std::find_if(args.begin(), args.end(), [](unsigned char ch) {
+                    return !std::isspace(ch);
+                }));
+                args.erase(std::find_if(args.rbegin(), args.rend(), [](unsigned char ch) {
+                    return !std::isspace(ch);
+                }).base(), args.end());
+
+                if (args.empty()) {
+                    throw ParseError("Invalid .LIB syntax: missing filepath", line_number);
+                }
+
+                const auto library = read_library_reference(args);
+                const std::string& filepath_str = library.path;
+                const std::string& section_name = library.section;
+
+                if (filepath_str.empty()) {
+                    throw ParseError("Invalid .LIB syntax: empty filepath", line_number);
+                }
+
+                // Resolve filepath (absolute or relative to base_path)
+                std::filesystem::path lib_path(filepath_str);
+                if (!lib_path.is_absolute()) {
+                    lib_path = base_path / lib_path;
+                }
+
+                // Canonicalize path
+                std::filesystem::path canonical_path;
+                try {
+                    canonical_path = std::filesystem::canonical(lib_path);
+                } catch (const std::filesystem::filesystem_error& e) {
+                    throw ParseError(
+                        fmt::format("Cannot resolve library path '{}': {}",
+                                  lib_path.string(), e.what()),
+                        line_number);
+                }
+
+                // Check for circular includes: the same section of the same file
+                std::string section_upper = section_name;
+                std::transform(section_upper.begin(), section_upper.end(), section_upper.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                const auto key = std::make_pair(canonical_path, section_upper);
+                if (inserting.count(key)) {
+                    throw ParseError(
+                        section_name.empty()
+                            ? fmt::format("Circular library include detected: '{}'",
+                                          canonical_path.string())
+                            : fmt::format("Circular library include detected: section '{}' of '{}'",
+                                          section_name, canonical_path.string()),
+                        line_number);
+                }
+
+                // Check if file exists
+                if (!std::filesystem::exists(canonical_path)) {
+                    throw ParseError(
+                        fmt::format("Library file not found: '{}'", canonical_path.string()),
+                        line_number);
+                }
+
+                // Check if readable
+                if (!std::filesystem::is_regular_file(canonical_path)) {
+                    throw ParseError(
+                        fmt::format("Library path is not a regular file: '{}'", canonical_path.string()),
+                        line_number);
+                }
+
+                // Read library file
+                std::ifstream lib_file(canonical_path);
+                if (!lib_file) {
+                    throw ParseError(
+                        fmt::format("Cannot open library file: '{}'", canonical_path.string()),
+                        line_number);
+                }
+
+                std::string file_content = read_netlist_file(lib_file, false);
+
+                // Extract section if specified
+                if (!section_name.empty()) {
+                    spdlog::debug("Loading library section '{}' from: {} (depth {})",
+                                section_name, canonical_path.string(), depth);
+                    try {
+                        file_content = extract_lib_section(file_content, section_name);
+                    } catch (const std::exception& e) {
+                        throw ParseError(
+                            fmt::format("Failed to extract section '{}' from '{}': {}",
+                                      section_name, canonical_path.string(), e.what()),
+                            line_number);
+                    }
+                } else {
+                    spdlog::debug("Loading entire library file: {} (depth {})",
+                                canonical_path.string(), depth);
+                }
+
+                // Recursively preprocess library file, with this section on
+                // the chain while it is inserted (it may be inserted again in
+                // a different branch)
+                inserting.insert(key);
+                std::string processed_content = preprocess_lib_sections(
+                    file_content,
+                    canonical_path.parent_path(),
+                    inserting,
+                    depth + 1);
+                inserting.erase(key);
+
+                // Output processed content
+                output << processed_content;
+
+                continue;  // Skip original .LIB directive
+            }
+        }
+
+        // Regular line - output as-is
+        output << line << '\n';
+    }
+
+    return output.str();
+}
+
+} // namespace kirimaspice::parser

@@ -303,7 +303,7 @@ the repository that holds the bridge.
 | --- | --- | --- |
 | D1 | (a): [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams), public since 2026-12-02, under Apache-2.0 WITH LLVM-exception | another repository |
 | D2 | C over the C++ API | `include/kirimaspice/transient.h`, the library `kirimaspice_c` |
-| D3 | ngspice's `A` element with `adc_bridge` and `dac_bridge`, as rule 6 of [NETLIST_CONVENTIONS](../spec/NETLIST_CONVENTIONS.md#6-mixed-signal-boundary-elements) (approved on 2026-12-06) | `src/parser/netlist_parser.cpp`, `src/devices/bridge.cpp` |
+| D3 | ngspice's `A` element with `adc_bridge` and `dac_bridge`, as rule 6 of [NETLIST_CONVENTIONS](../spec/NETLIST_CONVENTIONS.md#6-mixed-signal-boundary-elements) (approved on 2026-12-06) | `src/parser/elements.cpp`, `src/devices/bridge.cpp` |
 | D4 | One scope, given to the bridge as `+ams_scope`. The session compares digital names without case, and two names that differ only in case are an error (`MixedSignal.RejectsMismatchedPortsAndMultipleDrivers`) | `src/solvers/transient_session.cpp` |
 | D5 | As rule 6: X between thresholds in their usual order, the last value held when they are reversed; `r_z` 1 TΩ for Z; `cross_tol` 1 ps | `src/devices/bridge.cpp` |
 | D6 | Iteration in slot 0, by the bridge, with a limit of 64 operating points (`src/bridge.cpp` of kirimasim-ams). The session applies the initial drives in the operating point | `kirimaspice_transient_begin_with_inputs` |

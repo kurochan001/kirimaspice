@@ -280,7 +280,7 @@ Icarus Verilog のインストール（新しいツール）、D1 で (a) を選
 | --- | --- | --- |
 | D1 | (a)。[kirimasim-ams](https://github.com/kurochan001/kirimasim-ams)。2026-12-02 から公開、Apache-2.0 WITH LLVM-exception | 別のリポジトリ |
 | D2 | C++ API の上の C | `include/kirimaspice/transient.h`、ライブラリ `kirimaspice_c` |
-| D3 | ngspice の `A` 素子と `adc_bridge`・`dac_bridge`。[NETLIST_CONVENTIONS](../spec/NETLIST_CONVENTIONS.ja.md#6-混合信号の境界素子) の規則 6（2026-12-06 に承認） | `src/parser/netlist_parser.cpp`、`src/devices/bridge.cpp` |
+| D3 | ngspice の `A` 素子と `adc_bridge`・`dac_bridge`。[NETLIST_CONVENTIONS](../spec/NETLIST_CONVENTIONS.ja.md#6-混合信号の境界素子) の規則 6（2026-12-06 に承認） | `src/parser/elements.cpp`、`src/devices/bridge.cpp` |
 | D4 | 1 つのスコープ。ブリッジに `+ams_scope` で渡す。セッションはデジタルの名前を大文字小文字を区別せずに比べ、大文字小文字だけが違う 2 つの名前はエラー（`MixedSignal.RejectsMismatchedPortsAndMultipleDrivers`） | `src/solvers/transient_session.cpp` |
 | D5 | 規則 6 のとおり。しきい値が通常の順ならその間は X、逆にすると直前の値を保つ。Z の `r_z` は 1 TΩ、`cross_tol` は 1 ps | `src/devices/bridge.cpp` |
 | D6 | スロット 0 の中での繰り返し。ブリッジが行い、動作点は 64 回までです（kirimasim-ams の `src/bridge.cpp`）。セッションは初期の駆動を動作点に使う | `kirimaspice_transient_begin_with_inputs` |

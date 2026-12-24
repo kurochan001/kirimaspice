@@ -134,7 +134,7 @@ noreply でないコミットの作者です。出てはいけない名前は、
 1. `include/kirimaspice/devices/` と `src/devices/` にデバイスを実装します。デバイスの基底クラスから派生し、
    そのデバイスが加わる解析の書き込み（スタンプ）を実装します。
 2. 回路（`src/circuit/` の `CircuitGraph`）に足します。ネットリストから使えるようにするなら、パーサー
-   （`src/parser/netlist_parser.cpp`）にも足します。`.SUBCKT` の中の行は、同じ素子のパーサーが読みます。
+   （`src/parser/`）にも足します。`.SUBCKT` の中の行は、同じ素子のパーサーが読みます。
 3. テストを書きます。期待値は、モデルの仕様か解析解、または版を記録した ngspice の実行から決めます。
 4. [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#素子)に素子を書きます。
 
@@ -145,8 +145,8 @@ noreply でないコミットの作者です。出てはいけない名前は、
 | `include/kirimaspice/core/types.hpp` | 極性ごとの `DeviceType` の値 |
 | `include/kirimaspice/devices/`、`src/devices/` | クラス。ヘッダーだけでないテンプレートなら、`.cpp` のファイルでの明示的な実体化 |
 | `CMakeLists.txt` | `kirimaspice_lib` のソースへの `.cpp` のファイル（ソースはグロブで集めず、列挙しています） |
-| `src/parser/netlist_parser.cpp` | 素子、または `.MODEL` カードの `LEVEL` と、そのパラメータ |
-| `is_element_letter`、`rename_body_line`（`src/parser/netlist_parser.cpp`） | 新しい素子の文字と、その字句のどれがノードやほかの素子の名前か。これで `.SUBCKT` の中でも使える |
+| `src/parser/semiconductors.cpp`、`elements.cpp`、`definitions.cpp` | 素子、または `.MODEL` カードの `LEVEL` と、そのパラメータ |
+| `is_element_letter`（`src/parser/elements.cpp`）、`rename_body_line`（`src/parser/netlist_parser.cpp`） | 新しい素子の文字と、その字句のどれがノードやほかの素子の名前か。これで `.SUBCKT` の中でも使える |
 | `apply_temperature_to_devices`（`src/solvers/temperature_utils.cpp`） | 温度に依存するなら（ノイズ源の 4kT だけでも）、デバイスの `set_temperature` の呼び出し |
 | クラスの `save_state`、`restore_state`、`checkpoint`、`tests/unit/test_device_state_restore.cpp` | 過渡解析の履歴を持つデバイスなら、書き込みと `accept_solution` が変える状態のすべて。あきらめたステップやセッションの巻き戻しが何も残さないように。テストにはそのケース |
 | `tests/unit/`、`tests/CMakeLists.txt` | テストとその登録 |

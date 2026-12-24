@@ -327,7 +327,9 @@ commit.
 - [x] **Comments in Japanese** to English (S): in `src/`, `include/`,
   `tests/` and `CMakeLists.txt`.
 - [x] **One directory of helpers** (S): `util/`, which has taken in `utils/`.
-- [ ] **Split the large files** (M), `netlist_parser.cpp` first
+- [x] **Split `netlist_parser.cpp`** (M) into the files of `src/parser/`, one for
+  each stage of reading ([architecture](docs/ARCHITECTURE.md#parser)).
+- [ ] **Split the other large files** (S): `test_parser.cpp`, `circuit_graph.cpp`
   ([source code](KNOWN_ISSUES.md#source-code)).
 - [x] **The Monte Carlo "GPU" path** (S): removed. `MonteCarloBatchExecutor`
   had no GPU code and no caller; `MonteCarloExecutor::execute_dc_monte_carlo_fast`

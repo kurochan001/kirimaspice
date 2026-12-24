@@ -636,6 +636,5 @@ Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
   `include/`. The warning flags are set for the library; `src/main.cpp`,
   the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
-- **Large files.** Three source files have more than 2000 lines:
-  `src/parser/netlist_parser.cpp` (8514), `tests/unit/test_parser.cpp`
-  (4552) and `src/circuit/circuit_graph.cpp` (2274).
+- **Large files.** Two source files have more than 2000 lines:
+  `tests/unit/test_parser.cpp` (4552) and `src/circuit/circuit_graph.cpp` (2274).

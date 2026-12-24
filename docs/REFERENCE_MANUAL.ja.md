@@ -666,7 +666,7 @@ M 倍になり、接合の `GMIN` は変わりません。レベル 3 のカー�
 `TNOM` から温度に合わせて変わります。ゲートには、`TOX`（既定 100 nm）と W、L から決まる Meyer の容量と、
 重なり容量 `CGSO`、`CGDO`、`CGBO` があります。
 
-パラメーターの一覧は `src/parser/netlist_parser.cpp` の `parse_mosfet_device` に、BSIM4 では
+パラメーターの一覧は `src/parser/semiconductors.cpp` の `parse_mosfet_device` に、BSIM4 では
 `src/devices/mosfet_bsim4_params.cpp` の `bsim4_params_from_model` にあります。レベル 10、11、12、20、21 は、
 デバイス自身の（その極性の）既定値から始め、カードの、次に素子の行のパラメーターを名前で受け取ります。
 
@@ -1179,7 +1179,7 @@ fmt、spdlog、Boost、KLU、OpenMP を必要としますが、それらは一�
 ## ソースファイル
 
 - コマンドライン：`src/main.cpp`
-- ネットリストのパーサー：`src/parser/netlist_parser.cpp`。数：`include/kirimaspice/util/units.hpp`。
+- ネットリストのパーサー：`src/parser/`。数：`include/kirimaspice/util/units.hpp`。
   既定値：`include/kirimaspice/core/types.hpp` の `SimulationConfig`
 - サブサーキットの展開：`src/circuit/circuit_graph.cpp`
 - 出力：`src/output/`

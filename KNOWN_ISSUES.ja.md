@@ -442,5 +442,5 @@ ngspice について書いていることは、それぞれのマニュアルに
   clang では確かめていません。確かめるには、それでビルドして、`src/` と `include/` の `warning:` の行を数えます。
   警告のオプションはライブラリに付けていて、`src/main.cpp`、C のインターフェース（`src/solvers/transient_c.cpp`）、
   テストには付けていません。
-- **大きいファイル。** 2000 行を超えるソースのファイルが 3 つあります。`src/parser/netlist_parser.cpp`
-  （8514 行）、`tests/unit/test_parser.cpp`（4552 行）、`src/circuit/circuit_graph.cpp`（2274 行）です。
+- **大きいファイル。** 2000 行を超えるソースのファイルが 2 つあります。`tests/unit/test_parser.cpp`（4552 行）と
+  `src/circuit/circuit_graph.cpp`（2274 行）です。

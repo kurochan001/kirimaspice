@@ -796,7 +796,7 @@ CLIは、既定では固定刻みです。`.TRAN` の `TSTEP` が基本の積分
 ネットリストでは `.OPTIONS ADAPTIVE_STEP=1`、C++ライブラリでは `config.transient.use_adaptive_timestep = true` とし、開始刻み `initial_step` と上限 `max_step` を設定します。
 ネットリストでは `TMAX` の省略時と 0 のときに上限が `TSTEP` になります。開始幅は `min(TSTEP, TMAX)` で、`TSTEP` を超えて伸ばすにはそれより大きな `TMAX` が必要です。
 上の `.TRAN` なら開始1 µs、上限100 µsです。
-[ライブラリの設定例](TRANSIENT_ANALYSIS.ja.md#ライブラリの可変刻み) · [時間指定の読み込み](../src/parser/netlist_parser.cpp)
+[ライブラリの設定例](TRANSIENT_ANALYSIS.ja.md#ライブラリの可変刻み) · [時間指定の読み込み](../src/parser/directives.cpp)
 
 可変刻みでは、変化が速く推定誤差が大きい区間は短い刻みで解き、緩やかな区間では次の刻みを伸ばします。
 長い刻みで進めば、同じ終了時刻までのスタンプ、行列の数値分解、ニュートン反復の回数を減らせます。

@@ -1,0 +1,1528 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// src/parser/semiconductors.cpp
+#include "semiconductors.hpp"
+
+#include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/diode.hpp"
+#include "kirimaspice/devices/mesfet.hpp"
+#include "kirimaspice/devices/mosfet_bsim3_params.hpp"
+#include "kirimaspice/devices/mosfet_bsim4_params.hpp"
+#include "kirimaspice/devices/mosfet_level3_params.hpp"
+#include "kirimaspice/devices/switch.hpp"
+#include "kirimaspice/util/expression_constants.hpp"
+#include "kirimaspice/util/expression_functions.hpp"
+#include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/source_syntax.hpp"
+#include "kirimaspice/util/string_utils.hpp"
+#include "kirimaspice/util/units.hpp"
+
+#include <fmt/ranges.h>  // fmt::join
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <optional>
+#include <set>
+#include <utility>
+
+namespace kirimaspice::parser {
+
+// The card that a type keyword on an element line (NPN, PNP, NMOS, PMOS, NMF,
+// PMF) names, or nullptr when the keyword names no card and stands for the
+// type with its defaults. An element line names a model, and a card of that
+// name is that model wherever it lies in the netlist, as in ngspice-45.2
+// (run 2026-11-29: Q1 c b 0 NPN with .model NPN NPN(IS=1e-15 BF=50) carries
+// 1.18720e-05 A at VBE = 0.6 V, and an M and a Z line take the cards named
+// NMOS and NMF that follow them). While such a card is still further down, the
+// line is put off as any line whose model comes later is (UnresolvedDefinition);
+// a card of that name that the line cannot see, one local to a subcircuit,
+// leaves the keyword.
+static const ModelDefinition* card_named_as_keyword(const std::string& keyword, ParseState& state) {
+    if (const ModelDefinition* model = state.config->find_model(keyword)) {
+        return model;
+    }
+    if (state.keyword_named_cards.count(keyword) && !state.resolving_deferred) {
+        throw UnresolvedDefinition(fmt::format("The model {} is defined further down", keyword),
+                                   state.line_number);
+    }
+    return nullptr;
+}
+
+// A negative series resistance of a card (RE and RC of a bipolar transistor,
+// RD and RS of a level-3 MOSFET) is not put in the circuit
+// (CircuitGraph::series_resistor_node takes the positive ones) and is named,
+// once per card. ngspice-45.2 puts the negative resistance in the circuit.
+static void warn_negative_series_resistances(
+    ParseState& state, const std::string& what,
+    std::initializer_list<std::pair<const char*, Real>> resistances) {
+    for (const auto& [name, value] : resistances) {
+        if (value < 0.0 && state.warned_card_names.insert(what + ": negative " + name).second) {
+            spdlog::warn("{}: a negative {} is not used", what, name);
+        }
+    }
+}
+
+void parse_diode_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
+    // Diode: D<name> <anode> <cathode> [model_name] [is=<value> n=<value>]
+    // The card gives IS, N, CJO (or CJ0), VJ (or PB) and M (or MJ), with the
+    // defaults of ngspice-47 (1e-14 A, 1, 0, 1 V, 0.5), RS, TT, BV and IBV,
+    // and, with the defaults of ngspice-45.2 (run 2026-11-29), FC (0.5),
+    // XTI, EG and TNOM (in degrees Celsius) of the temperature laws (3,
+    // 1.11 eV, 27), and KF and AF of the flicker noise (0, 1); the element
+    // line may give IS and N. Every other name is not used and is named in a
+    // warning.
+    if (tokens.size() < 3) {
+        throw ParseError("Invalid diode syntax: D<name> <anode> <cathode> [model | parameters]", state.line_number);
+    }
+    std::string anode = tokens[1];
+    std::string cathode = tokens[2];
+
+    Real is = 1e-14;
+    Real n = 1.0;
+    Real cj0 = 0.0;
+    Real vj = 1.0;
+    Real m = 0.5;
+    Real tt = 0.0;   // transit time
+    Real bv = 0.0;   // breakdown voltage, none when 0
+    Real ibv = 0.0;  // current at BV, the device's 1 mA when 0
+    Real rs = 0.0;   // series resistance
+    Real fc = 0.5;   // the depletion capacitance is a straight line from FC VJ on
+    Real xti = 3.0;  // IS(T): the exponent of T/TNOM
+    Real eg = 1.11;  // IS(T): the energy gap [eV]
+    Real tnom = state.default_tnom_kelvin();
+    Real kf = 0.0;   // flicker noise KF |Id|^AF / f
+    Real af = 1.0;
+    Real area = 1.0;  // scales IS, CJO and IBV, and divides RS
+
+    // Check if tokens[3] is a model reference
+    size_t param_start = 3;
+    if (tokens.size() > 3) {
+        std::string potential_model = tokens[3];
+        std::transform(potential_model.begin(), potential_model.end(),
+                     potential_model.begin(), ::toupper);
+
+        // Check if it's a parameter (contains '=')
+        if (potential_model.find('=') == std::string::npos) {
+            // It's a model reference
+            const ModelDefinition* found_model = state.config->find_model(potential_model);
+            if (found_model != nullptr) {
+                const ModelDefinition& model = *found_model;
+
+                // Verify model type
+                if (model.device_type != DeviceType::DIODE) {
+                    throw ParseError(fmt::format("Model {} is not a DIODE model", potential_model),
+                                   state.line_number);
+                }
+
+                std::vector<std::string> unused;
+                for (const auto& [key, value] : model.params) {
+                    if (key == "is") is = value;
+                    else if (key == "n") n = value;
+                    else if (key == "cjo" || key == "cj0") cj0 = value;
+                    else if (key == "vj" || key == "pb") vj = value;
+                    else if (key == "m" || key == "mj") m = value;
+                    else if (key == "tt") tt = value;
+                    else if (key == "bv") bv = value;
+                    else if (key == "rs") rs = value;
+                    else if (key == "ibv") ibv = value;
+                    else if (key == "fc") fc = value;
+                    else if (key == "xti") xti = value;
+                    else if (key == "eg") eg = value;
+                    else if (key == "tnom") tnom = core::celsius_to_kelvin(value);
+                    else if (key == "kf") kf = value;
+                    else if (key == "af") af = value;
+                    else unused.push_back(key);
+                }
+                warn_unused_card_names(state, "Diode model " + potential_model, unused);
+                // ngspice-45.2 takes any FC and has no capacitance (NaN) above
+                // VJ for one from 1 on; here that card is an error
+                if (!(fc < 1.0)) {
+                    throw ParseError(fmt::format("Diode model {}: FC must be below 1 (got {})",
+                                                 potential_model, fc),
+                                     state.line_number);
+                }
+
+                param_start = 4;  // Skip model name in parameter parsing
+            }
+            else {
+                throw UnresolvedDefinition(fmt::format("Undefined diode model: {}", potential_model),
+                                      state.line_number);
+            }
+        }
+    }
+
+    // Parse optional parameters (can override model parameters)
+    for (size_t i = param_start; i < tokens.size(); ++i) {
+        std::string param = tokens[i];
+        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+
+        size_t eq_pos = param.find('=');
+        if (eq_pos != std::string::npos) {
+            std::string key = param.substr(0, eq_pos);
+            std::string value_str = param.substr(eq_pos + 1);
+
+            const Real value = read_element_value(value_str, state);
+
+            if (key == "is") {
+                is = value;
+            } else if (key == "n") {
+                n = value;
+            } else if (key == "area") {
+                area = read_area(value_str, dev_name, state);
+            } else {
+                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            }
+        } else if (i == 4 && param_start == 4 && is_positional_area(tokens[i])) {
+            area = read_area(tokens[i], dev_name, state);
+        } else {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+        }
+    }
+
+    // RS, as in SPICE: the junction sits between an internal node and the
+    // cathode, and RS between the anode and that node
+    std::string junction_anode = anode;
+    if (rs > 0.0) {
+        junction_anode = dev_name + "#internal";
+        state.circuit->add_resistor(dev_name + "#rs", anode, junction_anode, rs / (area * state.copies));
+    }
+    state.circuit->add_diode(dev_name, junction_anode, cathode, is, n, cj0, vj, m, xti, eg, tnom);
+    auto diode = state.circuit->get_device(dev_name);
+    if (tt != 0.0) {
+        diode->set_parameter("tt", tt);
+    }
+    if (bv != 0.0) {
+        diode->set_parameter("bv", bv);
+    }
+    if (ibv != 0.0) {
+        diode->set_parameter("ibv", ibv);
+    }
+    diode->set_parameter("fc", fc);
+    diode->set_parameter("kf", kf);
+    diode->set_parameter("af", af);
+    static_cast<devices::Diode&>(*diode).set_area(area);
+    diode->set_parallel_copies(state.copies);
+    spdlog::debug("Added diode: {} {} {} Is={:.3e}A N={:.3f} Cj0={:.3e}F Vj={:.3f}V M={:.3f}",
+                  dev_name, anode, cathode, is, n, cj0, vj, m);
+}
+
+// The name of a switch's model on an S or W line, and ON or OFF after it. The
+// card gives VT and VH (IT and IH for a W), RON and ROFF, with the defaults of
+// ngspice-47: 0, 0, 1 ohm and 1/GMIN.
+static devices::SwitchParams read_switch_card(const std::vector<std::string>& tokens, std::size_t model_index,
+                                              DeviceType type, const std::string& dev_name, ParseState& state) {
+    const std::string& name = tokens[model_index];
+    const ModelDefinition* model = state.config->find_model(name);
+    if (!model) {
+        throw UnresolvedDefinition(fmt::format("Undefined switch model: {}", name), state.line_number);
+    }
+    const bool voltage = type == DeviceType::VSWITCH;
+    if (model->device_type != type) {
+        throw ParseError(fmt::format("Model {} is not of the type {}", name, voltage ? "SW" : "CSW"),
+                         state.line_number);
+    }
+    devices::SwitchParams params;
+    std::vector<std::string> unused;
+    for (const auto& [key, value] : model->params) {
+        if (key == (voltage ? "vt" : "it")) {
+            params.threshold = value;
+        } else if (key == (voltage ? "vh" : "ih")) {
+            params.hysteresis = value;
+        } else if (key == "ron" || key == "roff") {
+            if (!(value > 0.0)) {
+                throw ParseError(fmt::format("Model {}: {} must be positive", name, util::to_upper_copy(key)),
+                                 state.line_number);
+            }
+            if (key == "ron") {
+                params.on_resistance = value;
+            } else {
+                params.off_resistance = value;
+            }
+        } else {
+            unused.push_back(util::to_upper_copy(key));
+        }
+    }
+    warn_unused_card_names(state, fmt::format("Model {}", name), unused);
+    for (std::size_t i = model_index + 1; i < tokens.size(); ++i) {
+        if (util::equals_icase(tokens[i], "ON")) {
+            params.initially_on = true;
+        } else if (util::equals_icase(tokens[i], "OFF")) {
+            params.initially_on = false;
+        } else {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+        }
+    }
+    return params;
+}
+
+// The letter S has two elements, told apart by the form of the line: a switch
+// has four nodes and a model, an SCR three nodes and NAME=value parameters
+bool is_switch_line(const std::vector<std::string>& tokens) {
+    return tokens.size() > 5 && tokens[4].find('=') == std::string::npos &&
+           tokens[5].find('=') == std::string::npos;
+}
+
+// A switch in a subcircuit instance with M copies: M equal switches in
+// parallel, whose control is the voltage of one and the current of all
+static void add_switch_copies(devices::SwitchParams& params, bool current_control, const ParseState& state) {
+    params.on_resistance /= state.instance_copies;
+    if (params.off_resistance) *params.off_resistance /= state.instance_copies;
+    if (current_control) {
+        params.threshold *= state.instance_copies;
+        params.hysteresis *= state.instance_copies;
+    }
+}
+
+static void parse_voltage_switch_device(const std::vector<std::string>& tokens, const std::string& dev_name,
+                                        ParseState& state) {
+    // S<name> <n+> <n-> <nc+> <nc-> <model> [ON|OFF]
+    auto params = read_switch_card(tokens, 5, DeviceType::VSWITCH, dev_name, state);
+    add_switch_copies(params, false, state);
+    state.circuit->add_switch(dev_name, tokens[1], tokens[2], tokens[3], tokens[4], params);
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.instance_copies);  // of ROFF = 1 / GMIN
+}
+
+void parse_current_switch_device(const std::vector<std::string>& tokens, const std::string& dev_name,
+                                 ParseState& state) {
+    if (tokens.size() < 5) {
+        throw ParseError("Invalid switch syntax: W<name> <n+> <n-> V<control> <model> [ON|OFF]",
+                         state.line_number);
+    }
+    auto params = read_switch_card(tokens, 4, DeviceType::ISWITCH, dev_name, state);
+    add_switch_copies(params, true, state);
+    state.circuit->add_switch(dev_name, tokens[1], tokens[2], tokens[3], params);
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.instance_copies);
+}
+
+void parse_scr_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
+    // SCR (Silicon Controlled Rectifier / Thyristor): S<name> <anode> <cathode> <gate> [model_name | parameters]
+    if (is_switch_line(tokens)) {
+        parse_voltage_switch_device(tokens, dev_name, state);
+        return;
+    }
+    if (tokens.size() < 4) {
+        throw ParseError("Invalid SCR syntax: S<name> <anode> <cathode> <gate> [model | parameters]", state.line_number);
+    }
+    std::string anode = tokens[1];
+    std::string cathode = tokens[2];
+    std::string gate = tokens[3];
+
+    // Default SCR_N parameters
+    Real vbf = 400.0;   // Forward breakover voltage [V] (100-1200V typical)
+    Real igt = 20e-3;   // Gate trigger current [A] (5-50mA typical)
+    Real ih = 10e-3;    // Holding current [A] (5-50mA typical)
+    Real il = 30e-3;    // Latching current [A] (typically 2-3× IH)
+    Real vgt = 1.0;     // Gate trigger voltage [V] (0.7-1.5V typical)
+    Real ron = 0.1;     // On-state resistance [Ω] (0.01-1Ω typical)
+    Real vtm = 1.5;     // On-state voltage drop [V] (1-2V typical)
+    Real dv_dt = 10.0;  // dv/dt rating [V/μs] (optional, future use)
+    Real tnom = state.default_tnom_kelvin();
+
+    // Check if tokens[4] is a model reference
+    size_t param_start = 4;
+    if (tokens.size() > 4) {
+        std::string potential_model = tokens[4];
+        std::transform(potential_model.begin(), potential_model.end(),
+                     potential_model.begin(), ::toupper);
+
+        // Check if it's a parameter (contains '=')
+        if (potential_model.find('=') == std::string::npos) {
+            // It's a model reference
+            const ModelDefinition* found_model = state.config->find_model(potential_model);
+            if (found_model != nullptr) {
+                const ModelDefinition& model = *found_model;
+
+                // Verify model type
+                if (model.device_type != DeviceType::SCR_N && model.device_type != DeviceType::SCR_P) {
+                    throw ParseError(fmt::format("Model {} is not an SCR model", potential_model),
+                                   state.line_number);
+                }
+
+                // Apply model parameters
+                if (model.params.count("vbf")) vbf = model.params.at("vbf");
+                if (model.params.count("igt")) igt = model.params.at("igt");
+                if (model.params.count("ih")) ih = model.params.at("ih");
+                if (model.params.count("il")) il = model.params.at("il");
+                if (model.params.count("vgt")) vgt = model.params.at("vgt");
+                if (model.params.count("ron")) ron = model.params.at("ron");
+                if (model.params.count("vtm")) vtm = model.params.at("vtm");
+                if (model.params.count("dv_dt")) dv_dt = model.params.at("dv_dt");
+                if (model.params.count("tnom")) tnom = core::celsius_to_kelvin(model.params.at("tnom"));
+
+                param_start = 5;  // Skip model name in parameter parsing
+            }
+            else {
+                // As for every model name: one defined nowhere in the netlist
+                // is an error, not the defaults without a message. .MODEL has
+                // no SCR type, so the name is never found there.
+                throw UnresolvedDefinition(
+                    fmt::format("Undefined SCR model: {} (an SCR takes NAME=value parameters, "
+                                "and a switch four nodes before its model)",
+                                potential_model),
+                    state.line_number);
+            }
+        }
+    }
+
+    // Parse optional parameters (can override model parameters)
+    for (size_t i = param_start; i < tokens.size(); ++i) {
+        std::string param = tokens[i];
+        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+
+        size_t eq_pos = param.find('=');
+        if (eq_pos != std::string::npos) {
+            std::string key = param.substr(0, eq_pos);
+            std::string value_str = param.substr(eq_pos + 1);
+
+            const Real value = read_element_value(value_str, state);
+
+            if (key == "vbf") {
+                vbf = value;
+            } else if (key == "igt") {
+                igt = value;
+            } else if (key == "ih") {
+                ih = value;
+            } else if (key == "il") {
+                il = value;
+            } else if (key == "vgt") {
+                vgt = value;
+            } else if (key == "ron") {
+                ron = value;
+            } else if (key == "vtm") {
+                vtm = value;
+            } else if (key == "dv_dt") {
+                dv_dt = value;
+            } else if (key == "tnom") {
+                tnom = core::celsius_to_kelvin(value);
+            } else {
+                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            }
+        } else {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+        }
+    }
+
+    state.circuit->add_scr_n(dev_name, anode, cathode, gate, vbf, igt, ih, il, vgt, ron, vtm, dv_dt, tnom);
+    spdlog::debug("Added SCR_N: {} A={} K={} G={} VBF={:.1f}V IGT={:.3e}A IH={:.3e}A IL={:.3e}A "
+                 "VGT={:.3f}V RON={:.3f}Ω VTM={:.3f}V DV_DT={:.1f}V/μs",
+                 dev_name, anode, cathode, gate, vbf, igt, ih, il, vgt, ron, vtm, dv_dt);
+}
+
+void parse_triac_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
+    // TRIAC (Triode for Alternating Current): Y<name> <mt2> <mt1> <gate> [model_name | parameters]
+    // TRIAC implementation - bidirectional thyristor
+    if (tokens.size() < 4) {
+        throw ParseError("Invalid TRIAC syntax: Y<name> <mt2> <mt1> <gate> [model | parameters]", state.line_number);
+    }
+    std::string mt2 = tokens[1];
+    std::string mt1 = tokens[2];
+    std::string gate = tokens[3];
+
+    // Default TRIAC parameters
+    Real vbo = 400.0;    // Breakover voltage [V] (100-800V typical, both directions)
+    Real igt = 20e-3;    // Gate trigger current [A] (5-50mA typical, both directions)
+    Real ih = 10e-3;     // Holding current [A] (5-50mA typical, both directions)
+    Real vgt = 1.0;      // Gate trigger voltage [V] (0.7-1.5V typical)
+    Real ron = 0.1;      // On-state resistance [Ω] (0.01-1Ω typical)
+    Real vtm = 1.5;      // On-state voltage drop [V] (1-2V typical)
+    Real dv_dt = 10.0;   // dv/dt rating [V/μs] (optional, for snubber circuit design)
+    Real tnom = state.default_tnom_kelvin();
+
+    // Check if tokens[4] is a model reference
+    size_t param_start = 4;
+    if (tokens.size() > 4) {
+        std::string potential_model = tokens[4];
+        std::transform(potential_model.begin(), potential_model.end(),
+                     potential_model.begin(), ::toupper);
+
+        // Check if it's a parameter (contains '=')
+        if (potential_model.find('=') == std::string::npos) {
+            // It's a model reference
+            const ModelDefinition* found_model = state.config->find_model(potential_model);
+            if (found_model != nullptr) {
+                const ModelDefinition& model = *found_model;
+
+                // Verify model type
+                if (model.device_type != DeviceType::TRIAC) {
+                    throw ParseError(fmt::format("Model {} is not a TRIAC model", potential_model),
+                                   state.line_number);
+                }
+
+                // Apply model parameters
+                if (model.params.count("vbo")) vbo = model.params.at("vbo");
+                if (model.params.count("igt")) igt = model.params.at("igt");
+                if (model.params.count("ih")) ih = model.params.at("ih");
+                if (model.params.count("vgt")) vgt = model.params.at("vgt");
+                if (model.params.count("ron")) ron = model.params.at("ron");
+                if (model.params.count("vtm")) vtm = model.params.at("vtm");
+                if (model.params.count("dv_dt") || model.params.count("dvdt")) {
+                    dv_dt = model.params.count("dv_dt") ? model.params.at("dv_dt") : model.params.at("dvdt");
+                }
+                if (model.params.count("tnom")) tnom = core::celsius_to_kelvin(model.params.at("tnom"));
+
+                param_start = 5;  // Skip model name in parameter parsing
+            }
+            else {
+                throw UnresolvedDefinition(
+                    fmt::format("Undefined TRIAC model: {} (a TRIAC takes NAME=value parameters)",
+                                potential_model),
+                    state.line_number);
+            }
+        }
+    }
+
+    // Parse optional parameters (can override model parameters)
+    for (size_t i = param_start; i < tokens.size(); ++i) {
+        std::string param = tokens[i];
+        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+
+        size_t eq_pos = param.find('=');
+        if (eq_pos != std::string::npos) {
+            std::string key = param.substr(0, eq_pos);
+            std::string value_str = param.substr(eq_pos + 1);
+
+            const Real value = read_element_value(value_str, state);
+
+            if (key == "vbo") {
+                vbo = value;
+            } else if (key == "igt") {
+                igt = value;
+            } else if (key == "ih") {
+                ih = value;
+            } else if (key == "vgt") {
+                vgt = value;
+            } else if (key == "ron") {
+                ron = value;
+            } else if (key == "vtm") {
+                vtm = value;
+            } else if (key == "dv_dt" || key == "dvdt") {
+                dv_dt = value;
+            } else if (key == "tnom") {
+                tnom = core::celsius_to_kelvin(value);
+            } else {
+                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            }
+        } else {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+        }
+    }
+
+    state.circuit->add_triac(dev_name, mt2, mt1, gate, vbo, igt, ih, vgt, ron, vtm, dv_dt, tnom);
+    spdlog::debug("Added TRIAC: {} MT2={} MT1={} G={} VBO={:.1f}V IGT={:.3e}A IH={:.3e}A "
+                 "VGT={:.3f}V RON={:.3f}Ω VTM={:.3f}V DV_DT={:.1f}V/μs",
+                 dev_name, mt2, mt1, gate, vbo, igt, ih, vgt, ron, vtm, dv_dt);
+}
+
+// A JFET, J<name> <drain> <gate> <source> <model> [<area>], with the model of an
+// NJF or PJF card (devices::JFET, ngspice's level 1). The area multiplies
+// BETA, IS, CGS and CGD, as in SPICE. A card parameter the device does not
+// use is named in a warning (warn_unused_card_names), as are the tokens
+// after the area (OFF, IC=, TEMP=), which the device does not take either.
+void parse_jfet_device(const std::vector<std::string>& tokens, const std::string& dev_name,
+                       ParseState& state) {
+    if (tokens.size() < 5) {
+        throw ParseError("Invalid JFET syntax: J<name> <drain> <gate> <source> <model> [area]",
+                         state.line_number);
+    }
+    const std::string model_name = tokens[4];
+    const ModelDefinition* model = state.config->find_model(model_name);
+    if (model == nullptr) {
+        throw UnresolvedDefinition(fmt::format("Undefined JFET model: {}", model_name), state.line_number);
+    }
+    if (model->device_type != DeviceType::JFET_N && model->device_type != DeviceType::JFET_P) {
+        throw ParseError(fmt::format("Model {} is not a JFET model (NJF or PJF)", model_name),
+                         state.line_number);
+    }
+    Real beta = 1e-4, vto = -2.0, lambda = 0.0, is = 1e-14, n = 1.0, cgs = 0.0, cgd = 0.0;
+    Real pb = 1.0, fc = 0.5, tnom = 300.15, eg = 1.11;
+    // RD and RS, in series with the drain and the source. VTO moves with
+    // the temperature by VTOTC, or by -TCV when the card has no VTOTC; BETA
+    // by BETATCE, or by BEX when the card has no BETATCE (a coefficient
+    // given as 0 counts as given), as in ngspice-45.2 (run 2026-11-28)
+    Real rd = 0.0, rs = 0.0, tcv = 0.0, bex = 0.0;
+    std::optional<Real> vtotc, betatce;
+    Real kf = 0.0, af = 1.0, doping_tail = 1.0;
+    std::vector<std::string> unused;
+    for (const auto& [key, value] : model->params) {
+        if (key == "beta") beta = value;
+        else if (key == "vto") vto = value;
+        else if (key == "lambda") lambda = value;
+        else if (key == "kf") kf = value;
+        else if (key == "af") af = value;
+        else if (key == "is") is = value;
+        else if (key == "n") n = value;
+        else if (key == "cgs") cgs = value;
+        else if (key == "cgd") cgd = value;
+        else if (key == "pb") pb = value;
+        else if (key == "fc") fc = value;
+        else if (key == "tnom") tnom = core::celsius_to_kelvin(value);
+        else if (key == "eg") eg = value;
+        else if (key == "rd")
+            rd = value;
+        else if (key == "rs")
+            rs = value;
+        else if (key == "tcv")
+            tcv = value;
+        else if (key == "vtotc")
+            vtotc = value;
+        else if (key == "bex")
+            bex = value;
+        else if (key == "betatce")
+            betatce = value;
+        else if (key == "level" && value == 1.0) {}
+        else if (key == "b") doping_tail = value;
+        else unused.push_back(key);
+    }
+    warn_unused_card_names(state, "JFET model " + model_name, unused);
+    if (rd < 0.0 || rs < 0.0) {
+        throw ParseError(fmt::format("JFET model {}: RD and RS must not be negative", model_name),
+                         state.line_number);
+    }
+    Real area = 1.0;
+    std::vector<std::string> ignored;
+    for (std::size_t i = 5; i < tokens.size(); ++i) {
+        if (util::starts_with_icase(tokens[i], "AREA=")) {
+            area = read_area(tokens[i].substr(5), dev_name, state);
+        } else if (i == 5 && is_positional_area(tokens[i])) {
+            area = read_area(tokens[i], dev_name, state);
+        } else {
+            ignored.push_back(tokens[i]);
+        }
+    }
+    const Real size = area * state.copies;
+    for (Real* extensive : {&beta, &is, &cgs, &cgd}) *extensive *= size;
+    // The flicker noise KF |Id|^AF of M transistors with Id / M each
+    kf *= std::pow(state.copies, 1.0 - af);
+    warn_unused_card_names(state, "JFET " + dev_name, ignored);
+    try {
+        // RD and RS, as SPICE has them and as the diode's RS is built: the
+        // channel and the gate junctions sit between internal nodes, with a
+        // resistor from each terminal to its node; the area and M divide them
+        const auto [drain, source] = state.circuit->add_fet_contacts(dev_name, tokens[1], tokens[3],
+                                                                   rd / size, rs / size);
+        state.circuit->add_jfet(dev_name, drain, tokens[2], source,
+                                model->device_type == DeviceType::JFET_P, beta, vto, lambda, is, n,
+                                cgs, cgd, pb, fc, tnom, eg, vtotc ? *vtotc : -tcv, bex, betatce,
+                                kf, af, doping_tail);
+        state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
+    } catch (const std::runtime_error& e) {
+        throw ParseError(fmt::format("{}: {}", dev_name, e.what()), state.line_number);
+    }
+}
+
+void parse_mesfet_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
+    // MESFET: Z<name> <drain> <gate> <source> [model_name | NMF|PMF [parameters]]
+    // MESFET (Metal-Semiconductor FET) implementation
+    if (tokens.size() < 4) {
+        throw ParseError("Invalid MESFET syntax: Z<name> <drain> <gate> <source> [model | NMF|PMF [parameters]]", state.line_number);
+    }
+    std::string drain = tokens[1];
+    std::string gate = tokens[2];
+    std::string source = tokens[3];
+
+    // Default MESFET parameters
+    int model = 1;           // the netlist's LEVEL: 1, Statz's model, as in ngspice
+    Real beta = devices::kDefaultMesfetBeta;  // ngspice-45.2's defaults (mesfet_defaults.hpp)
+    // Threshold voltage [V]: the device's default for its polarity
+    // (MESFET::default_vto, -2 V for n-channel and +2 V for p-channel
+    // depletion), n-channel until the polarity is known
+    Real vto = devices::MESFET_N::default_vto;
+    Real lambda = devices::kDefaultMesfetLambda;
+    Real alpha = 2.0;        // Saturation voltage parameter [1/V] (Curtice)
+    Real b = 0.3;            // Doping tail parameter (Statz)
+    Real vp = 3.0;           // Pinch-off voltage [V] (Statz)
+    Real is = devices::kDefaultMesfetIs;
+    Real cgs = devices::kDefaultMesfetCgs;
+    Real cgd = devices::kDefaultMesfetCgd;
+    Real cds = devices::kDefaultMesfetCds;
+    Real pb = devices::kDefaultMesfetPb;      // Built-in potential of the gate charge [V]
+    Real kf = 0.0;           // Flicker noise coefficient
+    Real af = 1.0;           // Flicker noise current exponent
+    Real ef = 1.0;           // Flicker noise frequency exponent
+    Real tnom = state.default_tnom_kelvin();
+    Real area = 1.0, copies = 1.0;
+    Real rd = 0.0, rs = 0.0;
+
+    // Determine channel type: NMF (n-channel) or PMF (p-channel)
+    std::string mesfet_type;  // Will be set to "NMF" or "PMF"
+    bool is_p_channel = false;
+    bool p_model_threshold = false;
+
+    // Check if tokens[4] is a model reference or type specifier
+    size_t param_start = 4;
+    if (tokens.size() > 4) {
+        std::string potential_model = tokens[4];
+        std::transform(potential_model.begin(), potential_model.end(),
+                     potential_model.begin(), ::toupper);
+
+        // A type specifier (NMF or PMF) that names no card
+        if ((potential_model == "NMF" || potential_model == "PMF") &&
+            card_named_as_keyword(potential_model, state) == nullptr) {
+            mesfet_type = potential_model;
+            is_p_channel = (potential_model == "PMF");
+            if (is_p_channel) {
+                vto = devices::MESFET_P::default_vto;
+            }
+            param_start = 5;  // Parameters start after type
+        }
+        // Check if it's a parameter (contains '=')
+        else if (potential_model.find('=') == std::string::npos) {
+            // It's a model reference
+            const ModelDefinition* found_model = state.config->find_model(potential_model);
+            if (found_model != nullptr) {
+                const ModelDefinition& model_def = *found_model;
+
+                // Verify model type
+                if (model_def.device_type != DeviceType::MESFET_N &&
+                    model_def.device_type != DeviceType::MESFET_P) {
+                    throw ParseError(fmt::format("Model {} is not a MESFET model", potential_model),
+                                   state.line_number);
+                }
+
+                // Both model cards specify VTO in the N-channel frame.
+                is_p_channel = (model_def.device_type == DeviceType::MESFET_P);
+                mesfet_type = is_p_channel ? "PMF" : "NMF";
+                p_model_threshold = is_p_channel;
+
+                // Apply model parameters
+                if (model_def.params.count("level")) model = static_cast<int>(model_def.params.at("level"));
+                if (model_def.params.count("beta")) beta = model_def.params.at("beta");
+                if (model_def.params.count("vto")) vto = model_def.params.at("vto");
+                if (model_def.params.count("lambda")) lambda = model_def.params.at("lambda");
+                if (model_def.params.count("alpha")) alpha = model_def.params.at("alpha");
+                if (model_def.params.count("b")) b = model_def.params.at("b");
+                if (model_def.params.count("is")) is = model_def.params.at("is");
+                if (model_def.params.count("cgs")) cgs = model_def.params.at("cgs");
+                if (model_def.params.count("cgd")) cgd = model_def.params.at("cgd");
+                if (model_def.params.count("cds")) cds = model_def.params.at("cds");
+                if (model_def.params.count("pb")) pb = model_def.params.at("pb");
+                if (model_def.params.count("rd")) rd = model_def.params.at("rd");
+                if (model_def.params.count("rs")) rs = model_def.params.at("rs");
+                if (model_def.params.count("kf")) kf = model_def.params.at("kf");
+                if (model_def.params.count("af")) af = model_def.params.at("af");
+                if (model_def.params.count("ef")) ef = model_def.params.at("ef");
+                if (model_def.params.count("tnom")) tnom = core::celsius_to_kelvin(model_def.params.at("tnom"));
+                std::vector<std::string> unused;
+                for (const auto& [key, value] : model_def.params) {
+                    static const std::set<std::string> kMesfet = {
+                        "level", "beta", "vto", "lambda", "alpha", "b", "is", "cgs", "cgd",
+                        "cds", "pb", "rd", "rs", "kf", "af", "ef", "tnom"};
+                    if (!kMesfet.count(key)) unused.push_back(key);
+                }
+                warn_unused_card_names(state, "MESFET model " + potential_model, unused);
+
+                param_start = 5;  // Skip model name in parameter parsing
+            } else {
+                throw UnresolvedDefinition(fmt::format("Undefined MESFET model: {}", potential_model),
+                                      state.line_number);
+            }
+        } else {
+            // It's a parameter, assume default NMF
+            mesfet_type = "NMF";
+        }
+    } else {
+        // No model/type specified, assume default NMF
+        mesfet_type = "NMF";
+    }
+
+    // Parse optional parameters (can override model parameters)
+    for (size_t i = param_start; i < tokens.size(); ++i) {
+        std::string param = tokens[i];
+        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+
+        size_t eq_pos = param.find('=');
+        if (eq_pos != std::string::npos) {
+            std::string key = param.substr(0, eq_pos);
+            std::string value_str = param.substr(eq_pos + 1);
+
+            const Real value = read_element_value(value_str, state);
+
+            if (key == "level" || key == "model") {
+                model = static_cast<int>(value);
+            } else if (key == "area") {
+                area = value;
+            } else if (key == "m") {
+                copies = value;
+            } else if (key == "beta") {
+                beta = value;
+            } else if (key == "vto") {
+                vto = value;
+                p_model_threshold = false;  // The instance override uses the signed device voltage.
+            } else if (key == "lambda") {
+                lambda = value;
+            } else if (key == "alpha") {
+                alpha = value;
+            } else if (key == "b") {
+                b = value;
+            } else if (key == "cgs") {
+                cgs = value;
+            } else if (key == "cgd") {
+                cgd = value;
+            } else if (key == "cds") {
+                cds = value;
+            } else if (key == "pb") {
+                pb = value;
+            } else if (key == "kf") {
+                kf = value;
+            } else if (key == "af") {
+                af = value;
+            } else if (key == "ef") {
+                ef = value;
+            } else if (key == "tnom") {
+                tnom = core::celsius_to_kelvin(value);
+            } else {
+                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            }
+        } else if (i == 5 && param_start == 5 && is_positional_area(tokens[i])) {
+            area = read_area(tokens[i], dev_name, state);
+        } else {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+        }
+    }
+    copies *= state.instance_copies;
+
+    // LEVEL 1, the default, is Statz's model, as ngspice-47's MESFET is (its
+    // LEVEL 1); ngspice's other levels are other models, not modelled here.
+    // Curtice's model is the library's (CircuitGraph::add_mesfet_n with 1),
+    // not a netlist's level.
+    if (model != 1) {
+        throw ParseError(fmt::format("MESFET LEVEL {} is not modelled: LEVEL 1, the default, is "
+                                     "Statz's model, as in ngspice",
+                                     model),
+                         state.line_number);
+    }
+    if (rd < 0.0 || rs < 0.0) {
+        throw ParseError(fmt::format("{}: MESFET RD and RS must not be negative", dev_name), state.line_number);
+    }
+    // Parallel copies and channel area both scale the contact conductances.
+    // At zero scale the channel is open and needs no internal contact nodes.
+    const Real scale = area * copies;
+    const auto [channel_drain, channel_source] = state.circuit->add_fet_contacts(
+        dev_name, drain, source, scale > 0.0 ? rd / scale : 0.0, scale > 0.0 ? rs / scale : 0.0);
+    constexpr int kStatz = 2;  // CircuitGraph::add_mesfet_n's Statz
+    model = kStatz;
+    const std::string model_str = "Statz";
+    if (is_p_channel) {
+        state.circuit->add_mesfet_p(dev_name, channel_drain, gate, channel_source, model, beta, vto, lambda, alpha, b, vp,
+                                    cgs, cgd, cds, kf, af, ef, tnom);
+        auto fet = std::static_pointer_cast<devices::MESFET_P>(state.circuit->get_device(dev_name));
+        if (p_model_threshold) fet->set_model_threshold(vto);
+        fet->set_instance_scale(area, copies);
+        fet->set_gate_saturation_current(is);
+        fet->set_gate_potential(pb);
+        spdlog::debug("Added MESFET_P: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
+                     dev_name, drain, gate, source, model_str, beta, vto, lambda);
+    } else {
+        state.circuit->add_mesfet_n(dev_name, channel_drain, gate, channel_source, model, beta, vto, lambda, alpha, b, vp,
+                                    cgs, cgd, cds, kf, af, ef, tnom);
+        auto fet = std::static_pointer_cast<devices::MESFET_N>(state.circuit->get_device(dev_name));
+        fet->set_instance_scale(area, copies);
+        fet->set_gate_saturation_current(is);
+        fet->set_gate_potential(pb);
+        spdlog::debug("Added MESFET_N: {} D={} G={} S={} model={} BETA={:.3e}A/V² VTO={:.3f}V LAMBDA={:.3f}/V",
+                     dev_name, drain, gate, source, model_str, beta, vto, lambda);
+    }
+}
+
+// A fourth node precedes the model. Use the same decision when mapping
+// the pins of a subcircuit and when constructing the device.
+std::size_t bjt_model_index(const std::vector<std::string>& tokens, const SimulationConfig& config) {
+    if (tokens.size() < 6 || tokens[5].find('=') != std::string::npos) return 4;
+    const std::string candidate = util::to_upper_copy(tokens[5]);
+    return candidate == "NPN" || candidate == "PNP" || config.find_model(candidate) ? 5 : 4;
+}
+
+void parse_bjt_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
+    // BJT: Q<name> <collector> <base> <emitter> [substrate] <type_or_model> [is=<value>] [bf=<value>] [n=<value>]
+    // type: NPN or PNP, or model_name (e.g., 2N3904)
+    if (tokens.size() < 5) {
+        throw ParseError("Invalid BJT syntax: Q<name> <collector> <base> <emitter> [substrate] <NPN|PNP|model> [parameters]", state.line_number);
+    }
+    std::string collector = tokens[1];
+    std::string base = tokens[2];
+    std::string emitter = tokens[3];
+    const auto model_index = bjt_model_index(tokens, *state.config);
+    const auto substrate = model_index == 5 ? std::optional(tokens[4]) : std::nullopt;
+    const std::string type_or_model = util::to_upper_copy(tokens[model_index]);
+
+    // Check if it's a model reference
+    // The card's parameters, then the element line's (set_bjt_parameter)
+    bool pnp = false;
+    devices::BJTParams params;
+    const bool keyword = type_or_model == "NPN" || type_or_model == "PNP";
+    const ModelDefinition* found_model = keyword ? card_named_as_keyword(type_or_model, state)
+                                                 : state.config->find_model(type_or_model);
+    if (keyword && found_model == nullptr) {
+        params.tnom = state.default_tnom_kelvin();
+        pnp = type_or_model == "PNP";
+    } else {
+        if (found_model == nullptr) {
+            throw UnresolvedDefinition(fmt::format("Undefined BJT model: {}", type_or_model), state.line_number);
+        }
+        const ModelDefinition& model = *found_model;
+        if (model.device_type == DeviceType::BJT_NPN) {
+            pnp = false;
+        } else if (model.device_type == DeviceType::BJT_PNP) {
+            pnp = true;
+        } else {
+            throw ParseError(fmt::format("Model {} is not a BJT model", type_or_model), state.line_number);
+        }
+        std::vector<std::string> unused;
+        params = devices::bjt_params_from_model(model.params, &unused);
+        warn_unused_card_names(state, "BJT model " + type_or_model, unused);
+    }
+
+    Real area = 1.0;
+    for (size_t i = model_index + 1; i < tokens.size(); ++i) {
+        std::string param = tokens[i];
+        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+        const size_t eq_pos = param.find('=');
+        if (param.starts_with("area=")) {
+            area = read_area(param.substr(5), dev_name, state);
+        } else if (i == model_index + 1 && is_positional_area(param)) {
+            area = read_area(param, dev_name, state);
+        } else if (eq_pos == std::string::npos ||
+            !devices::set_bjt_parameter(params, param.substr(0, eq_pos),
+                                        read_element_value(param.substr(eq_pos + 1), state))) {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+        }
+    }
+
+    // An FC above 0.9999 is taken as 0.9999 (the device limits it), named
+    // once per card, as ngspice-45.2 does
+    if (params.fc > devices::kBjtMaxFc &&
+        state.warned_card_names.insert("BJT " + type_or_model + ": fc limited").second) {
+        spdlog::warn("BJT model {}: FC limited to {}", type_or_model, devices::kBjtMaxFc);
+    }
+    warn_negative_series_resistances(state, "BJT model " + type_or_model,
+                                     {{"RB", params.rb}, {"RBM", params.rbm}, {"RE", params.re}, {"RC", params.rc}});
+    params = params.sized(area, state.copies);
+    state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params, substrate);
+    spdlog::debug("Added BJT_{}: {} C={} B={} E={} Is={:.3e}A BF={:.1f} VAF={:.3g} IKF={:.3g}",
+                  pnp ? "PNP" : "NPN", dev_name, collector, base, emitter, params.is,
+                  params.beta_f, params.vaf, params.ikf);
+}
+
+// Gives a device the parameters of its card or element line by name
+// (Device::set_parameter), so that what they do not give keeps the device's
+// own default. TNOM is in degrees Celsius in the netlist and in kelvin in the
+// device. A parameter the device does not have, or a value it rejects, gets a
+// warning.
+static void set_parameters_by_name(devices::Device& device, const std::map<std::string, Real>& params,
+                                   const std::string& what) {
+    for (const auto& [key, written] : params) {
+        if (key == "level") {
+            continue;
+        }
+        const Real value = (key == "tnom") ? core::celsius_to_kelvin(written) : written;
+        if (!device.set_parameter(key, value)) {
+            spdlog::warn("{}: {}={} is not a parameter of this device or is out of range; ignored",
+                         what, key, written);
+        }
+    }
+}
+
+// The index of the model token of an M line: 5 when the line has four
+// terminals, M<name> <d> <g> <s> <b> <model>, which it has when the sixth token
+// names a model or starts with NMOS or PMOS; 4 otherwise, the bulk then tied to
+// the source. parse_mosfet_device and the renaming of a subcircuit body both
+// read an M line's nodes through this.
+std::size_t mosfet_model_index(const std::vector<std::string>& tokens,
+                               const SimulationConfig& config) {
+    if (tokens.size() < 6) {
+        return 4;
+    }
+    std::string candidate = tokens[5];
+    std::transform(candidate.begin(), candidate.end(), candidate.begin(), ::toupper);
+    const bool nmos_or_pmos = candidate.rfind("NMOS", 0) == 0 || candidate.rfind("PMOS", 0) == 0;
+    return (nmos_or_pmos || config.find_model(candidate) != nullptr) ? 5 : 4;
+}
+
+static Real mos_parameter(const std::map<std::string, Real>& params, const char* key, Real fallback) {
+    const auto found = params.find(key);
+    return found == params.end() ? fallback : found->second;
+}
+
+// The bulk junctions of a level-1 or level-3 MOSFET, from its card (none
+// without a .MODEL card) and its element line. mjsw: the level's default.
+static devices::MosBulkCard mos_bulk_card(const ModelDefinition* model, const std::map<std::string, Real>& instance,
+                                          Real mjsw) {
+    devices::MosBulkCard bulk;
+    bulk.mjsw = mjsw;
+    if (!model) return bulk;
+    const auto& card = model->params;
+    bulk.is = mos_parameter(card, "is", bulk.is);
+    bulk.js = mos_parameter(card, "js", bulk.js);
+    bulk.cbd = mos_parameter(card, "cbd", bulk.cbd);
+    bulk.cbs = mos_parameter(card, "cbs", bulk.cbs);
+    bulk.cbd_given = card.count("cbd") > 0;
+    bulk.cbs_given = card.count("cbs") > 0;
+    bulk.cj = mos_parameter(card, "cj", bulk.cj);
+    bulk.cjsw = mos_parameter(card, "cjsw", bulk.cjsw);
+    bulk.pb = mos_parameter(card, "pb", bulk.pb);
+    bulk.mj = mos_parameter(card, "mj", bulk.mj);
+    bulk.mjsw = mos_parameter(card, "mjsw", bulk.mjsw);
+    bulk.fc = mos_parameter(card, "fc", bulk.fc);
+    bulk.ad = mos_parameter(instance, "ad", bulk.ad);
+    bulk.as = mos_parameter(instance, "as", bulk.as);
+    bulk.pd = mos_parameter(instance, "pd", bulk.pd);
+    bulk.ps = mos_parameter(instance, "ps", bulk.ps);
+    return bulk;
+}
+
+// The explicit resistance takes precedence on each terminal separately.
+static std::pair<Real, Real> level1_contact_resistances(ParseState& state, const ModelDefinition* model,
+        const std::map<std::string, Real>& instance, const std::string& device, Real copies) {
+    if (!model) return {0.0, 0.0};
+    const auto& card = model->params;
+    const Real sheet = mos_parameter(card, "rsh", 0.0);
+    const Real nrd = mos_parameter(instance, "nrd", 1.0), nrs = mos_parameter(instance, "nrs", 1.0);
+    const Real rd = mos_parameter(card, "rd", std::max(sheet, 0.0) * std::max(nrd, 0.0));
+    const Real rs = mos_parameter(card, "rs", std::max(sheet, 0.0) * std::max(nrs, 0.0));
+    warn_negative_series_resistances(state, "MOSFET model " + model->name + " (level 1)",
+                                     {{"RSH", sheet}, {"RD", rd}, {"RS", rs}});
+    warn_negative_series_resistances(state, device, {{"NRD", nrd}, {"NRS", nrs}});
+    // set_parallel_multiplier retains the device default of one for invalid M.
+    const Real scale = copies > 0.0 && std::isfinite(copies) ? copies : 1.0;
+    return {rd / scale, rs / scale};
+}
+
+void parse_mosfet_device(const std::vector<std::string>& tokens, const std::string& dev_name, const std::string& line, ParseState& state) {
+    // MOSFET: M<name> <drain> <gate> <source> [<bulk>] <type_or_model> [parameters]
+    // 3-terminal: M<name> <drain> <gate> <source> <NMOS|PMOS|model> [params]
+    // 4-terminal: M<name> <drain> <gate> <source> <bulk> <model> [params]
+
+    spdlog::trace("Parsing MOSFET line: {}", line);
+
+    if (tokens.size() < 5) {
+        throw ParseError("Invalid MOSFET syntax: M<name> <drain> <gate> <source> [<bulk>] <NMOS|PMOS|model> [parameters]", state.line_number);
+    }
+
+    std::string drain = tokens[1];
+    std::string gate = tokens[2];
+    std::string source = tokens[3];
+    std::string bulk;  // Optional (for 4-terminal devices)
+    std::string type_or_model;
+    size_t param_start_idx;  // Index where optional parameters start
+
+    // Determine if 3-terminal or 4-terminal syntax (mosfet_model_index)
+    std::string candidate_model_4 = tokens[4];
+    std::transform(candidate_model_4.begin(), candidate_model_4.end(), candidate_model_4.begin(), ::toupper);
+
+    const bool is_4_terminal = mosfet_model_index(tokens, *state.config) == 5;
+    if (is_4_terminal) {
+        bulk = tokens[4];
+        type_or_model = tokens[5];
+        std::transform(type_or_model.begin(), type_or_model.end(), type_or_model.begin(), ::toupper);
+        param_start_idx = 6;
+    }
+
+    if (!is_4_terminal) {
+        // 3-terminal syntax (or fallback)
+        bulk = source;  // Bulk tied to source by default
+        type_or_model = candidate_model_4;
+        param_start_idx = 5;
+    }
+
+    // Check if it's a model reference
+    std::string mosfet_type;
+    Real kp = 2e-5;      // Default
+    Real w = 10e-6;      // Default
+    Real l = 1e-6;       // Default
+    Real vth = 0.7;      // Will be set based on type
+    Real kf = 0.0;       // Flicker noise coefficient
+    Real af = 1.0;       // Flicker noise exponent (level 1: of the frequency)
+    Real gamma = 2.0 / 3.0;  // Channel thermal noise coefficient (SPICE's level 1)
+    Real gamma_body = 0.0;   // Level 1: GAMMA of the card, the body effect
+    Real phi = 0.6;          // Level 1: PHI
+    Real lambda = 0.0;       // Level 1: LAMBDA
+    Real cgso = 0.0, cgdo = 0.0, cgbo = 0.0;  // Level-1 overlap capacitances per metre
+    Real level1_tnom = state.default_tnom_kelvin();
+    std::optional<Real> level1_tox;  // Level 1: TOX of the card
+    Real mult_i = 1.0;   // BSIM4 variability multiplier for current
+    Real mult_q = 1.0;   // BSIM4 variability multiplier for charge
+    Real mult_fn = 1.0;  // BSIM4 variability multiplier for flicker noise
+
+    // The SiC MOSFET, GaN HEMT, FinFET, VDMOS and IGBT take their parameters
+    // by name with their own defaults (set_parameters_by_name)
+
+    // Check if it's a model reference first (higher priority); NMOS or PMOS
+    // may name a card further down the netlist (card_named_as_keyword)
+    const ModelDefinition* found_model = (type_or_model == "NMOS" || type_or_model == "PMOS")
+                                             ? card_named_as_keyword(type_or_model, state)
+                                             : state.config->find_model(type_or_model);
+
+    if (found_model != nullptr) {
+        // Model reference found
+        spdlog::debug("[Parser] Found model definition for '{}'", type_or_model);
+
+        const ModelDefinition& model = *found_model;
+
+        // Verify model type
+        if (model.device_type == DeviceType::MOSFET_N) {
+            // A level-1 card takes the defaults of ngspice-47: VTO 0, KP
+            // 2e-5, GAMMA 0, PHI 0.6, LAMBDA 0, W = L = 100 um
+            mosfet_type = "NMOS";
+            vth = 0.0;
+            w = 100e-6;
+            l = 100e-6;
+        } else if (model.device_type == DeviceType::MOSFET_P) {
+            mosfet_type = "PMOS";
+            vth = 0.0;
+            w = 100e-6;
+            l = 100e-6;
+        } else if (model.device_type == DeviceType::MOSFET_LEVEL3_N ||
+                   model.device_type == DeviceType::MOSFET_LEVEL3_P) {
+            // Level 3 takes SPICE's DEFW and DEFL, 100 um, as ngspice-47
+            mosfet_type = (model.device_type == DeviceType::MOSFET_LEVEL3_N) ? "LEVEL3_N" : "LEVEL3_P";
+            w = 100e-6;
+            l = 100e-6;
+        } else if (model.device_type == DeviceType::MOSFET_BSIM3_N ||
+                   model.device_type == DeviceType::MOSFET_BSIM3_P ||
+                   model.device_type == DeviceType::MOSFET_BSIM4_N ||
+                   model.device_type == DeviceType::MOSFET_BSIM4_P) {
+            // BSIM3 and BSIM4 take their instance defaults W = L = 5 um, as
+            // ngspice-47
+            static const std::map<DeviceType, std::string> kNames = {
+                {DeviceType::MOSFET_BSIM3_N, "BSIM3_N"}, {DeviceType::MOSFET_BSIM3_P, "BSIM3_P"},
+                {DeviceType::MOSFET_BSIM4_N, "BSIM4_N"}, {DeviceType::MOSFET_BSIM4_P, "BSIM4_P"}};
+            mosfet_type = kNames.at(model.device_type);
+            w = 5e-6;
+            l = 5e-6;
+        } else if (model.device_type == DeviceType::MOSFET_SIC_N) {
+            mosfet_type = "SIC_N";
+        } else if (model.device_type == DeviceType::MOSFET_SIC_P) {
+            mosfet_type = "SIC_P";
+        } else if (model.device_type == DeviceType::GAN_HEMT_N) {
+            mosfet_type = "GAN_HEMT_N";
+        } else if (model.device_type == DeviceType::GAN_HEMT_P) {
+            mosfet_type = "GAN_HEMT_P";
+        } else if (model.device_type == DeviceType::FINFET_N) {
+            mosfet_type = "FINFET_N";
+        } else if (model.device_type == DeviceType::FINFET_P) {
+            mosfet_type = "FINFET_P";
+        } else if (model.device_type == DeviceType::VDMOS_N) {
+            mosfet_type = "VDMOS_N";
+        } else if (model.device_type == DeviceType::VDMOS_P) {
+            mosfet_type = "VDMOS_P";
+        } else if (model.device_type == DeviceType::IGBT_N) {
+            mosfet_type = "IGBT_N";
+        } else if (model.device_type == DeviceType::IGBT_P) {
+            mosfet_type = "IGBT_P";
+        } else {
+            throw ParseError(fmt::format("Model {} is not a MOSFET model", type_or_model), state.line_number);
+        }
+
+        // Apply model parameters
+        spdlog::debug("[Parser] Applying model '{}' parameters (device_type={})", type_or_model, static_cast<int>(model.device_type));
+        spdlog::debug("[Parser] Model has {} parameters", model.params.size());
+
+        if (model.params.count("kp")) {
+            kp = model.params.at("kp");
+            spdlog::debug("[Parser] Found KP in model: {:.3e}", kp);
+        } else {
+            spdlog::debug("[Parser] KP not found in model, using default: {:.3e}", kp);
+        }
+
+        if (model.params.count("w")) w = model.params.at("w");
+        if (model.params.count("l")) l = model.params.at("l");
+        if (model.params.count("vth")) vth = model.params.at("vth");
+        if (model.params.count("vto")) {
+            vth = model.params.at("vto");
+            spdlog::debug("[Parser] Found VTO in model: {:.3f}", vth);
+        }
+        if (model.params.count("kf")) kf = model.params.at("kf");
+        if (model.params.count("af")) af = model.params.at("af");
+        if (mosfet_type == "NMOS" || mosfet_type == "PMOS") {
+            // SPICE's level 1: GAMMA is the body effect; the names it does
+            // not use are named. TOX gives Cox = 3.9 eps0 / TOX, and a card
+            // without KP takes KP = U0 Cox, U0 (or UO) 600 cm^2/Vs, as in
+            // ngspice-45.2 (run 2026-11-29); Cox is also that of the flicker
+            // noise and of the gate capacitances (MOSFET_Level1::set_oxide_thickness)
+            static const std::set<std::string> kLevel1 = {"level", "kp", "w", "l", "vth", "vto",
+                                                          "kf", "af", "gamma", "phi", "lambda", "tnom",
+                                                          "tox", "u0", "uo", "cgso", "cgdo", "cgbo",
+                                                          "cbd", "cbs", "cj", "cjsw", "mj", "mjsw", "pb", "fc",
+                                                          "rd", "rs", "rsh", "is", "js"};
+            if (model.params.count("cgso")) cgso = model.params.at("cgso");
+            if (model.params.count("cgdo")) cgdo = model.params.at("cgdo");
+            if (model.params.count("cgbo")) cgbo = model.params.at("cgbo");
+            if (const auto it = model.params.find("tnom"); it != model.params.end()) {
+                level1_tnom = core::celsius_to_kelvin(it->second);
+            }
+            if (model.params.count("gamma")) gamma_body = model.params.at("gamma");
+            if (model.params.count("phi")) phi = model.params.at("phi");
+            if (model.params.count("lambda")) lambda = model.params.at("lambda");
+            if (model.params.count("tox")) {
+                level1_tox = model.params.at("tox");
+                if (!(*level1_tox > 0.0)) {
+                    throw ParseError(fmt::format("MOSFET model {} (level 1): TOX must be above 0",
+                                                 type_or_model),
+                                     state.line_number);
+                }
+                if (!model.params.count("kp")) {
+                    const Real u0 = model.params.count("u0")   ? model.params.at("u0")
+                                    : model.params.count("uo") ? model.params.at("uo")
+                                                               : 600.0;
+                    kp = u0 * 1e-4 * core::OXIDE_PERMITTIVITY / *level1_tox;
+                }
+            }
+            std::vector<std::string> unused;
+            for (const auto& [key, value] : model.params) {
+                if (!kLevel1.count(key)) {
+                    unused.push_back(key);
+                }
+            }
+            warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 1)", unused);
+        }
+    } else if (type_or_model == "NMOS" || type_or_model == "PMOS") {
+        // Direct type specification (no model defined)
+        spdlog::info("[Parser] Using direct type specification for '{}'", type_or_model);
+        mosfet_type = type_or_model;
+        vth = (mosfet_type == "NMOS") ? 0.7 : -0.7;
+    } else {
+        // Neither model nor direct type found
+        throw UnresolvedDefinition(fmt::format("Undefined MOSFET model: {}", type_or_model), state.line_number);
+    }
+
+    // Parse optional parameters (can override model parameters)
+    std::map<std::string, Real> instance_params;  // as written, for devices set by name
+    for (size_t i = param_start_idx; i < tokens.size(); ++i) {
+        std::string param = tokens[i];
+        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+
+        size_t eq_pos = param.find('=');
+        if (eq_pos != std::string::npos) {
+            std::string key = param.substr(0, eq_pos);
+            std::string value_str = param.substr(eq_pos + 1);
+
+            const Real value = read_element_value(value_str, state);
+            instance_params[key] = value;
+
+            if (key == "kp") {
+                kp = value;
+            } else if (key == "w") {
+                w = value;
+            } else if (key == "l") {
+                l = value;
+            } else if (key == "vth") {
+                vth = value;
+            } else if (key == "kf") {
+                kf = value;
+            } else if (key == "af") {
+                af = value;
+            } else if (key == "mult_i") {
+                mult_i = value;
+            } else if (key == "mult_q") {
+                mult_q = value;
+            } else if (key == "mult_fn") {
+                mult_fn = value;
+            }
+        }
+    }
+
+    // The levels below that have no M: one device, not M of them, would be
+    // another circuit
+    auto require_one_copy = [&](const char* model) {
+        if (mos_parameter(instance_params, "m", 1.0) != 1.0) {
+            throw ParseError(fmt::format("{}: the {} has no parallel multiplier; write M transistors", dev_name, model),
+                             state.line_number);
+        }
+    };
+
+    // The tokens of the element line that a level does not take are not used,
+    // and each is named in a warning (as for the diode and the BJT)
+    auto warn_unread_tokens = [&](const std::set<std::string>& taken) {
+        for (size_t i = param_start_idx; i < tokens.size(); ++i) {
+            std::string key = tokens[i].substr(0, tokens[i].find('='));
+            std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+            if (tokens[i].find('=') == std::string::npos || !taken.count(key)) {
+                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            }
+        }
+    };
+
+    // Set the parameters of the element line through set(name, value), which
+    // says whether the model has the name; any other token is not used, and is
+    // named in a warning, as on a level-1 line
+    auto set_instance_parameters = [&](const auto& set) {
+        for (size_t i = param_start_idx; i < tokens.size(); ++i) {
+            const size_t eq_pos = tokens[i].find('=');
+            std::string key = tokens[i].substr(0, eq_pos);
+            std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+            if (eq_pos == std::string::npos || !set(key, instance_params.at(key))) {
+                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            }
+        }
+    };
+
+    if (mosfet_type == "LEVEL3_N" || mosfet_type == "LEVEL3_P") {
+        warn_unread_tokens({"w", "l", "m", "nrd", "nrs", "ad", "as", "pd", "ps"});
+        // MOSFET Level 3 model: create MOSFETLevel3Params from model parameters
+        const ModelDefinition* found_model = state.config->find_model(type_or_model);
+        const ModelDefinition& model = *found_model;
+
+        devices::MOSFETLevel3Params level3_params;
+        static_cast<devices::MosBulkCard&>(level3_params) =
+            mos_bulk_card(&model, instance_params, level3_params.mjsw);
+        // VTO, PHI and GAMMA that the card does not give follow from NSUB
+        level3_params.vto_given = model.params.count("vto") > 0 || model.params.count("vth0") > 0;
+        level3_params.phi_given = model.params.count("phi") > 0;
+        level3_params.gamma_given = model.params.count("gamma") > 0;
+
+        level3_params.rd_given = model.params.count("rd") > 0;
+        level3_params.rs_given = model.params.count("rs") > 0;
+
+        // Copy all model parameters to MOSFETLevel3Params
+        for (const auto& [key, value] : model.params) {
+            // Process parameters
+            if (key == "tox") level3_params.tox = value;
+            else if (key == "nsub") level3_params.nsub = value;
+            else if (key == "nss") level3_params.nss = value;
+            else if (key == "tpg") level3_params.tpg = static_cast<int>(value);
+            else if (key == "xj") level3_params.xj = value;
+            else if (key == "nfs") level3_params.nfs = value;
+            // Threshold voltage
+            else if (key == "vto" || key == "vth0") level3_params.vto = value;
+            else if (key == "phi") level3_params.phi = value;
+            else if (key == "gamma") level3_params.gamma = value;
+            // Mobility
+            else if (key == "uo" || key == "u0") level3_params.uo = value;
+            else if (key == "kp") level3_params.kp = value;
+            else if (key == "theta") level3_params.theta = value;
+            else if (key == "vmax") level3_params.vmax = value;
+            // Short-channel effects
+            else if (key == "eta") level3_params.eta = value;
+            else if (key == "kappa") level3_params.kappa = value;
+            else if (key == "delta") level3_params.delta = value;
+            // Channel length modulation
+            else if (key == "lambda") level3_params.lambda = value;
+            // Geometry
+            else if (key == "w") level3_params.w = value;
+            else if (key == "l") level3_params.l = value;
+            else if (key == "ld") level3_params.ld = value;
+            else if (key == "wd") level3_params.wd = value;
+            // Capacitances
+            else if (key == "cgso") level3_params.cgso = value;
+            else if (key == "cgdo") level3_params.cgdo = value;
+            else if (key == "cgbo") level3_params.cgbo = value;
+            // Temperature
+            else if (key == "tnom") level3_params.tnom = core::celsius_to_kelvin(value);
+            // Series resistance
+            else if (key == "rsh") level3_params.rsh = value;
+            else if (key == "rs") level3_params.rs = value;
+            else if (key == "rd") level3_params.rd = value;
+            // Noise
+            else if (key == "kf") level3_params.kf = value;
+            else if (key == "af") level3_params.af = value;
+            // LEVEL, and the bulk junctions that mos_bulk_card has read
+            else if (key == "level" || key == "is" || key == "js" || key == "cbd" || key == "cbs" ||
+                     key == "cj" || key == "cjsw" || key == "pb" || key == "mj" || key == "mjsw" ||
+                     key == "fc") {
+            }
+            // Warn about unrecognized parameters
+            else {
+                spdlog::warn("Unrecognized Level 3 parameter '{}' in model {}", key, type_or_model);
+            }
+        }
+
+        // Dimensions, contact square counts and M are instance parameters.
+        level3_params.w = w;
+        level3_params.l = l;
+        level3_params.nrd = mos_parameter(instance_params, "nrd", level3_params.nrd);
+        level3_params.nrs = mos_parameter(instance_params, "nrs", level3_params.nrs);
+        if (const Real copies = mos_parameter(instance_params, "m", 1.0); copies > 0.0 && std::isfinite(copies)) {
+            level3_params.copies = copies;
+        } else {
+            spdlog::warn("{}: MOSFET parallel multiplier M must be positive and finite; keeping 1", dev_name);
+        }
+        warn_negative_series_resistances(state, "MOSFET model " + type_or_model + " (level 3)",
+                                         {{"RD", level3_params.rd}, {"RS", level3_params.rs}, {"RSH", level3_params.rsh}});
+        warn_negative_series_resistances(state, dev_name, {{"NRD", level3_params.nrd}, {"NRS", level3_params.nrs}});
+        // LAMBDA is no parameter of SPICE's level 3, and no analysis uses it
+        std::vector<std::string> unused;
+        if (model.params.count("lambda")) unused.push_back("lambda");
+        if (level3_params.kf < 0.0) unused.push_back("a negative kf");
+        warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 3)", unused);
+
+        // Level 3: use bulk node determined earlier (4-terminal or 3-terminal)
+        if (mosfet_type == "LEVEL3_N") {
+            state.circuit->add_mosfet_level3_n(dev_name, drain, gate, source, bulk, level3_params);
+            spdlog::debug("Added MOSFET_Level3_N: {} D={} G={} S={} B={} W={:.3e}m L={:.3e}m Vto={:.3f}V",
+                         dev_name, drain, gate, source, bulk, level3_params.w, level3_params.l, level3_params.vto);
+        } else {
+            state.circuit->add_mosfet_level3_p(dev_name, drain, gate, source, bulk, level3_params);
+            spdlog::debug("Added MOSFET_Level3_P: {} D={} G={} S={} B={} W={:.3e}m L={:.3e}m Vto={:.3f}V",
+                         dev_name, drain, gate, source, bulk, level3_params.w, level3_params.l, level3_params.vto);
+        }
+    } else if (mosfet_type == "BSIM3_N" || mosfet_type == "BSIM3_P") {
+        const bool p_channel = mosfet_type == "BSIM3_P";
+        std::vector<std::string> unused;
+        const ModelDefinition& model = *state.config->find_model(type_or_model);
+        auto params = devices::bsim3_params_from_card(model.params, p_channel, &unused);
+        warn_unused_card_names(state, "BSIM3 model " + type_or_model, unused);
+        // VERSION is text: 3.3, 3.30 and 3.3.0 are the version followed
+        if (!model.version.empty() && !model.version.starts_with("3.3") &&
+            state.warned_card_names.insert("BSIM3 version " + type_or_model).second) {
+            spdlog::warn("BSIM3 model {} targets version {}; the equations are those of 3.3.0. Results may differ.",
+                         type_or_model, model.version);
+        }
+        params.w = w;
+        params.l = l;
+        // W, L, M, AS, AD, PS, PD, NRD and NRS of the element line
+        set_instance_parameters([&](const std::string& key, Real value) {
+            return devices::set_bsim3_instance_parameter(params, key, value);
+        });
+        if (p_channel) {
+            state.circuit->add_mosfet_bsim3_p(dev_name, drain, gate, source, bulk, params);
+        } else {
+            state.circuit->add_mosfet_bsim3_n(dev_name, drain, gate, source, bulk, params);
+        }
+    } else if (mosfet_type == "BSIM4_N" || mosfet_type == "BSIM4_P") {
+        // BSIM4 model: create BSIM4Params from model parameters
+        const ModelDefinition* found_model = state.config->find_model(type_or_model);
+        const ModelDefinition& model = *found_model;
+
+        std::vector<std::string> bsim4_unused;
+        devices::BSIM4Params bsim4_params =
+            devices::bsim4_params_from_model(model.params, type_or_model, &bsim4_unused,
+                                             model.version);
+        warn_unused_card_names(state, "BSIM4 model " + type_or_model, bsim4_unused);
+
+        bsim4_params.w = w;
+        bsim4_params.l = l;
+        bsim4_params.mult_i = mult_i;
+        bsim4_params.mult_q = mult_q;
+        bsim4_params.mult_fn = mult_fn;
+        // W, L, NF, M, AS, AD, PS, PD, NRD, NRS and the MULT_ multipliers of
+        // the element line
+        set_instance_parameters([&](const std::string& key, Real value) {
+            return devices::set_bsim4_instance_parameter(bsim4_params, key, value);
+        });
+
+        bsim4_params.compute_derived_params();
+
+        // BSIM4: use bulk node determined earlier (4-terminal or 3-terminal)
+        if (mosfet_type == "BSIM4_N") {
+            state.circuit->add_mosfet_bsim4_n(dev_name, drain, gate, source, bulk, bsim4_params);
+        } else {
+            state.circuit->add_mosfet_bsim4_p(dev_name, drain, gate, source, bulk, bsim4_params);
+        }
+    } else if (mosfet_type == "SIC_N" || mosfet_type == "SIC_P") {
+        require_one_copy("SiC MOSFET (level 10)");
+        // SiC MOSFET (LEVEL=10): the device with its own defaults (those of
+        // its polarity), then the card's parameters and the element line's
+        if (mosfet_type == "SIC_N") {
+            state.circuit->add_mosfet_sic_n(dev_name, drain, gate, source);
+        } else {
+            state.circuit->add_mosfet_sic_p(dev_name, drain, gate, source);
+        }
+        auto sic = state.circuit->get_device(dev_name);
+        if (const ModelDefinition* sic_model = state.config->find_model(type_or_model)) {
+            set_parameters_by_name(*sic, sic_model->params, "SiC MOSFET model " + type_or_model);
+        }
+        set_parameters_by_name(*sic, instance_params, "SiC MOSFET " + dev_name);
+        spdlog::debug("Added {}: {} D={} G={} S={}", mosfet_type, dev_name, drain, gate, source);
+    } else if (mosfet_type == "GAN_HEMT_N" || mosfet_type == "GAN_HEMT_P") {
+        require_one_copy("GaN HEMT (level 11)");
+        // GaN HEMT (LEVEL=11): the device with its own defaults (those of
+        // its polarity), then the card's parameters and the element line's
+        if (mosfet_type == "GAN_HEMT_N") {
+            state.circuit->add_gan_hemt_n(dev_name, drain, gate, source);
+        } else {
+            state.circuit->add_gan_hemt_p(dev_name, drain, gate, source);
+        }
+        auto hemt = state.circuit->get_device(dev_name);
+        if (const ModelDefinition* hemt_model = state.config->find_model(type_or_model)) {
+            set_parameters_by_name(*hemt, hemt_model->params, "GaN HEMT model " + type_or_model);
+        }
+        set_parameters_by_name(*hemt, instance_params, "GaN HEMT " + dev_name);
+        spdlog::debug("Added {}: {} D={} G={} S={}", mosfet_type, dev_name, drain, gate, source);
+    } else if (mosfet_type == "FINFET_N" || mosfet_type == "FINFET_P") {
+        require_one_copy("FinFET (level 12)");
+        warn_unread_tokens({"l"});
+        // FinFET (LEVEL=12): the device with its own defaults, then the
+        // card's parameters and the gate length through
+        // FinFET::set_parameter, so that the defaults are those of the
+        // device and of its polarity
+        if (mosfet_type == "FINFET_N") {
+            state.circuit->add_finfet_n(dev_name, drain, gate, source);
+        } else {
+            state.circuit->add_finfet_p(dev_name, drain, gate, source);
+        }
+        auto finfet = state.circuit->get_device(dev_name);
+        const ModelDefinition* finfet_model = state.config->find_model(type_or_model);
+        if (finfet_model != nullptr) {
+            set_parameters_by_name(*finfet, finfet_model->params, "FinFET model " + type_or_model);
+        }
+        finfet->set_parameter("l", l);
+        spdlog::debug("Added {}: {} D={} G={} S={} L={:.3e}m", mosfet_type, dev_name, drain, gate,
+                      source, l);
+    } else if (mosfet_type == "VDMOS_N" || mosfet_type == "VDMOS_P") {
+        require_one_copy("VDMOS (level 20)");
+        // VDMOS (LEVEL=20): the device with its own defaults (those of its
+        // polarity), then the card's parameters and the element line's
+        if (mosfet_type == "VDMOS_N") {
+            state.circuit->add_vdmos_n(dev_name, drain, gate, source);
+        } else {
+            state.circuit->add_vdmos_p(dev_name, drain, gate, source);
+        }
+        auto vdmos = state.circuit->get_device(dev_name);
+        if (const ModelDefinition* vdmos_model = state.config->find_model(type_or_model)) {
+            set_parameters_by_name(*vdmos, vdmos_model->params, "VDMOS model " + type_or_model);
+        }
+        set_parameters_by_name(*vdmos, instance_params, "VDMOS " + dev_name);
+        spdlog::debug("Added {}: {} D={} G={} S={}", mosfet_type, dev_name, drain, gate, source);
+    } else if (mosfet_type == "IGBT_N" || mosfet_type == "IGBT_P") {
+        require_one_copy("IGBT (level 21)");
+        // IGBT (LEVEL=21; drain is the collector, source the emitter): the
+        // device with its own defaults, then the card's parameters and the
+        // element line's
+        if (mosfet_type == "IGBT_N") {
+            state.circuit->add_igbt_n(dev_name, drain, gate, source);
+        } else {
+            state.circuit->add_igbt_p(dev_name, drain, gate, source);
+        }
+        auto igbt = state.circuit->get_device(dev_name);
+        if (const ModelDefinition* igbt_model = state.config->find_model(type_or_model)) {
+            set_parameters_by_name(*igbt, igbt_model->params, "IGBT model " + type_or_model);
+        }
+        set_parameters_by_name(*igbt, instance_params, "IGBT " + dev_name);
+        spdlog::debug("Added {}: {} C={} G={} E={}", mosfet_type, dev_name, drain, gate, source);
+    } else if (mosfet_type == "NMOS" || mosfet_type == "PMOS") {
+        warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af", "m", "ad", "as", "pd", "ps", "nrd", "nrs"});
+        const Real copies = mos_parameter(instance_params, "m", 1.0);
+        const auto [rd, rs] = level1_contact_resistances(state, found_model, instance_params, dev_name, copies);
+        const auto [channel_drain, channel_source] = state.circuit->add_fet_contacts(dev_name, drain, source, rd, rs);
+        if (mosfet_type == "NMOS") {
+            state.circuit->add_mosfet_n(dev_name, channel_drain, gate, channel_source, kp, w, l, vth, cgso, cgdo, cgbo,
+                                        kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
+        } else {
+            state.circuit->add_mosfet_p(dev_name, channel_drain, gate, channel_source, kp, w, l, vth, cgso, cgdo, cgbo,
+                                        kf, af, gamma, 0.0, 0.0, -1.5, level1_tnom);
+        }
+        const auto device = state.circuit->get_device(dev_name);
+        const NodeId bulk_id = state.circuit->add_node(bulk);
+        auto configure = [&](auto& mosfet) {
+            mosfet.set_body(bulk_id, gamma_body, phi, lambda);
+            mosfet.set_parallel_multiplier(copies);
+            if (level1_tox) mosfet.set_oxide_thickness(*level1_tox);
+            const auto junctions = mos_bulk_card(found_model, instance_params, 0.5);
+            const auto [drain_is, source_is] = junctions.saturation_currents();
+            mosfet.set_bulk_diode_currents(drain_is, source_is);
+            mosfet.set_bulk_capacitances(junctions.capacitances());
+        };
+        if (auto* n = dynamic_cast<devices::MOSFET_N*>(device.get())) configure(*n);
+        else if (auto* p = dynamic_cast<devices::MOSFET_P*>(device.get())) configure(*p);
+        spdlog::debug("Added MOSFET_{}: {} D={} G={} S={} B={} Kp={:.3e}A/V² W={:.3e}m L={:.3e}m Vth={:.3f}V",
+                      mosfet_type == "NMOS" ? "N" : "P", dev_name, drain, gate, source, bulk, kp, w,
+                      l, vth);
+    }
+}
+
+} // namespace kirimaspice::parser
