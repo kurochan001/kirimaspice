@@ -364,6 +364,10 @@ std::array<Real, 4> BSIM4Params::mobility_coefficients(Real temperature) const {
             transport_parameter(uc, uc1, temperature), transport_parameter(ud, ud1, temperature)};
 }
 
+Real BSIM4Params::coulomb_exponent(Real temperature) const {
+    return ucs * std::pow(temperature / tnom, ucste);
+}
+
 Real BSIM4Params::saturation_velocity(Real temperature) const {
     // BSIM4 4.8.3, section 13.3. Modes 1–3 use AT per kelvin.
     if (uses_nondefault_temperature_model()) {
@@ -408,15 +412,21 @@ void BSIM4Params::compute_derived_params(Real temp) {
     // The intrinsic carrier density at TNOM, which phi and Vbi take [cm^-3]
     const Real ni = intrinsic_density(tnom);
 
-    // U0 and EU that the card does not give take the defaults of its TYPE
-    // (BSIM4 manual, appendix A; the BSIM4 4.8.3 code): U0 = 0.067 m^2/Vs
-    // and EU = 1.67 for NMOS, 0.025 m^2/Vs and 1.0 for PMOS
+    // U0, EU and UCS that the card does not give take the defaults of its TYPE
+    // (BSIM4 manual, appendix A; the BSIM4 4.8.3 code): U0 = 0.067 m^2/Vs and
+    // EU = UCS = 1.67 for NMOS, 0.025 m^2/Vs and 1.0 for PMOS
     if (!u0_given) {
         u0 = (type > 0.0) ? 0.067 : 0.025;
     }
     if (!eu_given) {
         eu = (type > 0.0) ? 1.67 : 1.0;
     }
+    if (!ucs_given) {
+        ucs = (type > 0.0) ? 1.67 : 1.0;
+    }
+    // A negative exponent is 0 (b4temp.c)
+    eu = std::max(eu, 0.0);
+    ucs = std::max(ucs, 0.0);
 
     // ngspice compatibility: if toxm is not specified (<=0), use toxe
     // From ngspice b4ld.c: if (model->BSIM4toxm <= 0.0) model->BSIM4toxm = model->BSIM4toxe;
@@ -747,6 +757,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     bsim4_params.vbx_given = model_params.count("vbx") > 0;
     bsim4_params.u0_given = model_params.count("u0") > 0;
     bsim4_params.eu_given = model_params.count("eu") > 0;
+    bsim4_params.ucs_given = model_params.count("ucs") > 0;
     bsim4_params.vth0_given = model_params.count("vth0") > 0 || model_params.count("vto") > 0;
     bsim4_params.vfb_given = model_params.count("vfb") > 0;
 
@@ -859,6 +870,8 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "up") bsim4_params.up = value;
         else if (key == "lp") bsim4_params.lp = value;
         else if (key == "eu") bsim4_params.eu = value;
+        else if (key == "ucs") bsim4_params.ucs = value;
+        else if (key == "ucste") bsim4_params.ucste = value;
         else if (key == "voff") bsim4_params.voff = value;
         else if (key == "voffl") bsim4_params.voffl = value;
         else if (key == "tvoff") bsim4_params.tvoff = value;
@@ -1035,6 +1048,11 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     // MOBMOD (BSIM4 manual, appendix A; the BSIM4 4.8.3 code): UC and UC1
     // are per volt for MOBMOD 1 and 5 and in m/V^2 otherwise, and UA is
     // 1.0e-15 m/V for MOBMOD 2 and 6 and 1.0e-9 m/V otherwise.
+    // A selector out of its range is 0 (b4set.c).
+    if (bsim4_params.mobmod < 0 || bsim4_params.mobmod > 6) {
+        spdlog::warn("BSIM4 model {}: MOBMOD {} is not one of 0 to 6; 0 is used", model_name, bsim4_params.mobmod);
+        bsim4_params.mobmod = 0;
+    }
     const int mobmod = bsim4_params.mobmod;
     const bool uc_per_volt = mobmod == 1 || mobmod == 5;
     if (model_params.count("ua") == 0) {
@@ -1143,12 +1161,6 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     } else if (std::abs(bsim4_params.version - target_bsim4_version) > 1e-3) {
         spdlog::warn("BSIM4 model {} targets version {:.3f}; KirimaSpice currently follows {:.2f}. Results may differ.",
                      model_name, bsim4_params.version, target_bsim4_version);
-    }
-
-    // The remaining selectors use the default case of compute_mobility.
-    if (mobmod < 0 || (mobmod > 2 && mobmod != 5)) {
-        spdlog::warn("BSIM4 model {}: MOBMOD {} is not computed; MOBMOD 0 is used", model_name,
-                     bsim4_params.mobmod);
     }
 
     // The gate tunnelling current: as in the BSIM4 4.8.3 code (b4set.c,

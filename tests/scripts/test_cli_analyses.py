@@ -3316,6 +3316,97 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(dc, current, delta=3e-5 * abs(current))
                 self.assertAlmostEqual(-ac, slope, delta=3e-5 * abs(slope))
 
+    def check_bsim4_drain(self, card, biases, geometry, options, expected):
+        # The drain supply's current, and its derivatives by AC at the ports
+        for port, slope in zip("gdb", expected[1:]):
+            sources = "".join(f"V{p} {p} 0 {v} AC {int(p == port)}\n" for p, v in zip("gdb", biases))
+            result, _ = self.run_deck(
+                f"BSIM4 drain\n{sources}M1 d g 0 b ch {geometry}\n{card}\n.options {options} gmin=1e-12 reltol=1e-9\n"
+                f".dc Vd {biases[1]} {biases[1]} .01\n.print dc i(Vd)\n.ac lin 1 1 1\n.print ac ir(Vd)\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("is not", result.stderr)
+            dc, ac = [float(v) for v in re.findall(r"^[\d.eE+-]+\t([\d.eE+-]+)\s*$", result.stdout, re.M)]
+            self.assertAlmostEqual(dc, expected[0], delta=3e-5 * abs(expected[0]))
+            self.assertAlmostEqual(ac, slope, delta=3e-5 * abs(slope) + 1e-16)
+
+    def test_bsim4_mobility_modes_three_four_and_six(self):
+        # ngspice-47: mode 3 for gates of high permittivity (EU, UCS and UCSTE
+        # by the card and by default), and modes 4 and 6, which replace the
+        # threshold of modes 0 and 2 by the flat-band field.
+        for mode, extra, sign, vg, vd, vb, temp, expected in (
+                (3, "EU=1.4 UA=.5 UC=-.02 UD=.35 UCS=1.3 UCSTE=-.3 NFACTOR=1.4 CDSC=3e-4 CIT=1e-4", 1, 0.45, 0.05, 0, 27,
+                 (-4.43293254e-09, -1.42946777e-07, -3.40698151e-08, -2.60249002e-08)),
+                (3, "EU=1.4 UA=.5 UC=-.02 UD=.35 UCS=1.3 UCSTE=-.3 NFACTOR=1.4 CDSC=3e-4 CIT=1e-4", 1, 1.1, 0.9, -0.4, 85,
+                 (-6.57787924e-04, -2.14132641e-03, -2.58987016e-04, -2.49286202e-04)),
+                (3, "EU=1.4 UA=.5 UC=-.02 UD=.35 UCS=1.3 UCSTE=-.3 NFACTOR=1.4 CDSC=3e-4 CIT=1e-4", -1, 0.8, 0.1, -0.2, 27,
+                 (4.35985672e-05, -6.72438542e-04, -1.74375534e-04, -9.66688784e-05)),
+                (3, "EU=1.4 UA=.5 UC=-.02 UD=.35 UCS=1.3 UCSTE=-.3 NFACTOR=1.4 CDSC=3e-4 CIT=1e-4", -1, 1.2, 1.0, 0, -20,
+                 (1.14776655e-03, -2.60468884e-03, -3.51854219e-04, -4.09585990e-04)),
+                (3, "UA=.4 UD=.2", 1, 1.1, 0.9, -0.4, 85,
+                 (-6.95606050e-04, -2.21412285e-03, -2.70000715e-04, -2.54910271e-04)),
+                (3, "UA=.4 UD=.2", -1, 0.8, 0.1, -0.2, 27,
+                 (4.69054432e-05, -6.92951364e-04, -1.90131742e-04, -1.00439904e-04)),
+                (4, "UA=2.5n UB=1.3e-18 UC=-.24n UD=3.8e17", 1, 1.1, 0.9, -0.4, 85,
+                 (-3.51786140e-04, -1.23911643e-03, -1.47138121e-04, -1.50108843e-04)),
+                (4, "UA=2.5n UB=1.3e-18 UC=-.24n UD=3.8e17", -1, 1.2, 1.0, 0, -20,
+                 (6.68416089e-04, -1.66990187e-03, -2.33785151e-04, -2.67687165e-04)),
+                (6, "EU=1.1 UA=.25n UC=-.05n UD=3.8e17", 1, 1.1, 0.9, -0.4, 85,
+                 (-3.45623063e-04, -1.22139701e-03, -1.44518360e-04, -1.55954100e-04)),
+                (6, "EU=1.1 UA=.25n UC=-.05n UD=3.8e17", -1, 1.2, 1.0, 0, -20,
+                 (9.64536865e-04, -2.46980731e-03, -3.14696719e-04, -4.32039075e-04)),
+                (6, "UD=1e17", 1, 1.1, 0.9, -0.4, 85,
+                 (-1.98800488e-08, -6.29129863e-08, -3.93314306e-09, -1.17345804e-08)),
+                (6, "UD=1e17", -1, 0.8, 0.1, -0.2, 27,
+                 (5.11035088e-05, -7.43235712e-04, -2.06363437e-04, -1.08410436e-04)),
+                (4, "", 1, 1.1, 0.9, -0.4, 85,
+                 (-6.06206932e-04, -1.97126516e-03, -2.42503933e-04, -2.32513409e-04)),
+                (4, "", -1, 0.8, 0.1, -0.2, 27,
+                 (4.44731040e-05, -6.37801780e-04, -1.80529280e-04, -9.28674186e-05))):
+            with self.subTest(mode=mode, extra=extra, sign=sign, vg=vg):
+                self.check_bsim4_drain(
+                    f".model ch {'NMOS' if sign > 0 else 'PMOS'} LEVEL=14 VERSION=4.8.3 MOBMOD={mode} VTH0={sign*.45} "
+                    "VFB=-.85 PHIN=.02 TOXE=3n TOXP=3n NDEP=2e17 NSD=1e20 K1=.42 K2=-.02 U0=.065 VSAT=90000 AT=0 "
+                    f"ADOS=0 UTE=-1.2 RDSW=0 RDSWMIN=0 CAPMOD=1 {extra}",
+                    (sign * vg, sign * vd, sign * vb), "W=2.4u L=.12u", f"temp={temp} tnom=27", expected)
+
+    def test_bsim4_limits_of_the_exponentials(self):
+        # ngspice-47: short-channel factors at an exponent of 0 and beyond the
+        # limit of 34, and drive and drain exponents beyond it
+        for extra, sign, vg, vd, vb, temp, expected in (
+                ("DROUT=0 DSUB=.5 PDIBLC1=1e-14", 1, 1.2, 1.0, 0, 27,
+                 (-1.69392810e-03, -7.12699118e-04, -2.54852902e-03, -1.83254244e-04)),
+                ("DROUT=0 DSUB=.5 PDIBLC1=0 PDIBLC2=.01", -1, 1.0, 0.6, -0.3, -40,
+                 (1.10079725e-04, -6.21232282e-04, -6.35251474e-05, -7.84213306e-05)),
+                ("DROUT=1e-3 DSUB=.5", 1, 0.3, 0.05, -0.5, 27,
+                 (-4.46759652e-09, -1.56770513e-07, -1.84747844e-07, -1.99644230e-08)),
+                ("DSUB=.01", -1, 1.0, 0.6, -0.3, -40,
+                 (3.48909686e-03, -2.68407248e-04, 1.25803441e-03, -2.77913802e-03)),
+                ("DSUB=1e-4 ETA0=0 ETAB=0", -1, 1.0, 0.6, -0.3, -40,
+                 (4.38750095e-04, -4.99913451e-06, 2.96421764e-05, 8.05892011e-07)),
+                ("DVT1=0 DVT0=1e-15", 1, 1.2, 1.0, 0, 27,
+                 (-7.47629149e-07, -4.11064093e-18, -7.10248366e-07, -3.85713058e-08)),
+                ("DVT1W=0 DVT0W=1e-15", 1, 1.2, 1.0, 0, 27,
+                 (-3.21996123e-04, -6.79526698e-04, -1.35478094e-04, -1.02980009e-04)),
+                ("DVT1W=0 DVT0W=1e-15", -1, 1.0, 0.6, -0.3, -40,
+                 (1.56600167e-04, -6.61375289e-04, -1.19100963e-04, -8.62493725e-05)),
+                ("DVT1=50", 1, 1.2, 1.0, 0, 27,
+                 (-2.38842738e-04, -6.40741744e-04, -1.09164222e-04, -1.34797752e-04)),
+                ("DROUT=60 PDIBLC2=0", 1, 1.2, 1.0, 0, 27,
+                 (-2.43857545e-04, -6.57191373e-04, -5.79434027e-05, -1.04719813e-04)),
+                ("PDITS=.1 PDITSD=60", 1, 1.2, 1.0, 0, 27,
+                 (-2.84543170e-04, -6.63529355e-04, -1.23786772e-04, -1.00052998e-04)),
+                ("VOFF=-3", 1, 0.3, 0.05, -0.5, 27,
+                 (-9.51921184e-10, -1.66983826e-08, -8.24701911e-09, -2.17553129e-09)),
+                ("MINV=-8", 1, 1.2, 1.0, 0, 27,
+                 (-4.87937296e-04, -4.66343196e-04, -1.83624305e-04, -9.40210762e-05)),
+                ("DVTP0=1e-7 DVTP1=30", -1, 1.0, 0.6, -0.3, -40,
+                 (1.12259899e-04, -6.17588817e-04, -9.38813427e-05, -7.94757691e-05))):
+            with self.subTest(extra=extra, sign=sign, vg=vg):
+                self.check_bsim4_drain(
+                    f".model ch {'NMOS' if sign > 0 else 'PMOS'} LEVEL=14 VERSION=4.8.3 VTH0={sign*.45} VFB=-.85 PHIN=.02 "
+                    f"TOXE=3n NDEP=2e17 NSD=1e20 K1=.42 K2=-.02 U0=.04 VSAT=90000 UA=1.2n RDSW=150 {extra}",
+                    (sign * vg, sign * vd, sign * vb), "W=1u L=.1u", f"temp={temp} tnom=27", expected)
+
     def test_bsim4_intrinsic_input_resistance(self):
         # BSIM4 9.6 and 9.10. ngspice-47 driving-point admittance at 1 and
         # 100 GHz. The gate branch includes the electrode and the channel's

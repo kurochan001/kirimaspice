@@ -201,7 +201,6 @@ private:
     mutable int vth_debug_count_ = 0;
     mutable int vth_final_count_ = 0;
     mutable int abulk_call_count_ = 0;
-    mutable int n_debug_count_ = 0;
     mutable int vdsat_log_count_ = 0;
     mutable bool debug_vdsat_printed_ = false;
     mutable int pvag_count_ = 0;
@@ -270,6 +269,15 @@ private:
                             const T& Lambda, Real Weff, const T& vgsteff, Real vsat) const;
 
     /// Effective gate overdrive (BSIM4 manual, eq. 3.7).
+    /// Depletion capacitance per unit area at the surface potential phis [F/m²]
+    template <typename T>
+    T depletion_capacitance(const T& phis) const;
+    /// Factor n of the subthreshold swing
+    template <typename T>
+    T swing_factor(const BSIM4BiasState<T>& bias, const T& depletion, const T& theta0, Real temperature) const;
+    /// Vgsteff at VGS = VTH and VDS = VBS = 0, which scales the screening of
+    /// MOBMOD 3 (VgsteffVth of the BSIM4 4.8.3 code, b4temp.c) [V]
+    Real overdrive_at_threshold(Real temperature) const;
     template <typename T>
     void compute_gate_overdrive(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th) const;
 

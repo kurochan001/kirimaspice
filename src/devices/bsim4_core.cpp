@@ -1185,37 +1185,8 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     const T T8_ags = params_.ags * params_.a0 * T7_geom;
     const T dAbulk_dVg = -T1_body * T8_ags;
 
-    // Subthreshold slope factor n with CDSC/CDSCB/CDSCD (ngspice b4ld.c)
-    const Real epsilon_ox = guard_positive(params_.epsrox, 3.9) * eps0;
-    const Real Cox_phys = epsilon_ox / guard_positive(params_.toxe, 5e-10);
-    const Real epssub = kBsim4EpsSi;
-    const T cdep0 = sqrt(kBsim4Charge * epssub * params_.ndep * 1.0e6 / (2.0 * max(bias.phis, 1e-6)));
-    // ngspice b4ld.c: tmp1 = epssub / Xdep (no cit here)
-    // cit is added only once in tmp4, not in tmp1
-    th.depletion_capacitance = cdep0;
-    const T tmp1_n = cdep0;  // Bug fix: removed + params_.cit
-    const Real nfactor = params_.subthreshold_factor(temp);
-    const T tmp2_n = nfactor * tmp1_n;
-    const T tmp3_n = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
-    const T tmp4_n = (tmp2_n + tmp3_n * Theta0 + params_.cit) / Cox_phys;
-    th.n = tmp4_n >= -0.5 ? 1.0 + tmp4_n : (1.0 + 3.0 * tmp4_n) / (3.0 + 8.0 * tmp4_n);
-
-    // DEBUG: n calculation breakdown
-    if (n_debug_count_ < 5) {
-        spdlog::debug("n calculation [debug {}]:", n_debug_count_);
-        spdlog::debug("  cdep0     = {:.6e}", cdep0);
-        spdlog::debug("  tmp1_n    = cdep0 = {:.6e}", tmp1_n);
-        spdlog::debug("  tmp2_n    = nfactor * tmp1_n = {:.3e} * {:.6e} = {:.6e}",
-                     nfactor, tmp1_n, tmp2_n);
-        spdlog::debug("  tmp3_n    = cdsc + cdscb*Vbs + cdscd*Vds = {:.6e}", tmp3_n);
-        spdlog::debug("  Theta0    = {:.6e}", Theta0);
-        spdlog::debug("  tmp3_n*Theta0 = {:.6e}", tmp3_n * Theta0);
-        spdlog::debug("  Cox_phys  = {:.6e}", Cox_phys);
-        spdlog::debug("  tmp4_n    = (tmp2_n + tmp3_n*Theta0 + cit) / Cox_phys = {:.6e}", tmp4_n);
-        spdlog::debug("  n (raw)   = 1 + tmp4_n = {:.6f}", 1.0 + tmp4_n);
-        spdlog::debug("  n         = {:.6f}", th.n);
-        n_debug_count_++;
-    }
+    th.depletion_capacitance = depletion_capacitance(bias.phis);
+    th.n = swing_factor(bias, th.depletion_capacitance, Theta0, temp);
 
     const Real Vtm = bsim4_thermal_voltage(temp);
     // Pocket-implant DITS, BSIM4 2.20–2.22. The logarithmic shift depends
@@ -1491,6 +1462,33 @@ BSIM4ThresholdState<T> BSIM4Core::compute_threshold(const BSIM4BiasState<T>& bia
     }
 
     return th;
+}
+
+template <typename T>
+T BSIM4Core::depletion_capacitance(const T& phis) const {
+    return sqrt(kBsim4Charge * kBsim4EpsSi * params_.ndep * 1.0e6 / (2.0 * max(phis, 1e-6)));
+}
+
+// The factor n of the subthreshold swing (BSIM4 4.8.3 b4ld.c)
+template <typename T>
+T BSIM4Core::swing_factor(const BSIM4BiasState<T>& bias, const T& depletion, const T& theta0, Real temperature) const {
+    const Real coxe = guard_positive(params_.epsrox, 3.9) * eps0 / guard_positive(params_.toxe, 5e-10);
+    const T coupling = params_.cdsc + params_.cdscb * bias.vbs_eff + params_.cdscd * bias.vds;
+    const T x = (params_.subthreshold_factor(temperature) * depletion + coupling * theta0 + params_.cit) / coxe;
+    return x >= -0.5 ? 1.0 + x : (1.0 + 3.0 * x) / (3.0 + 8.0 * x);
+}
+
+Real BSIM4Core::overdrive_at_threshold(Real temperature) const {
+    BSIM4BiasState<Real> bias;  // VGS = VTH, VDS = VBS = 0
+    bias.phis = params_.phi;
+    bias.sqrt_phis = params_.sqrtPhi;
+    const Real theta0 = short_channel_factor<Real>(params_.dvt1 * dimensions_.length /
+                                                   (params_.factor1 * std::sqrt(params_.Xdep0)));
+    BSIM4ThresholdState<Real> th;
+    th.temperature = temperature;
+    th.n = swing_factor(bias, depletion_capacitance(bias.phis), theta0, temperature);
+    compute_gate_overdrive(bias, th);
+    return th.vgsteff;
 }
 
 // Vgsteff Smoothing Function
@@ -1785,31 +1783,42 @@ T BSIM4Core::compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, 
     const Real length_factor = 1.0 - params_.up * std::exp(-dimensions_.length / params_.lp);
     const Real u0temp = params_.u0 * length_factor * std::pow(t_ratio, params_.ute);
 
-    // In model 5 the flat-band field offset replaces the bias-dependent
-    // threshold in the Coulomb scattering term (BSIM4 5.15).
+    // Modes 4 to 6 are modes 0 to 2 with the flat-band field offset in place of
+    // the bias-dependent threshold (BSIM4 5.15).
+    const int mode = params_.mobmod;
+    const bool flat_band = mode >= 4;
     const Real toxe = guard_positive(params_.toxe, 5e-10);
-    const T scattering_voltage = params_.mobmod == 5 ? T(params_.vtfbphi1) : vth;
+    const T scattering_voltage = flat_band ? T(params_.vtfbphi1) : vth;
     const T smoothing = sqrt(scattering_voltage * scattering_voltage + 1e-4);
     const T oxide_factor = toxe / (vgt_eff + 2.0 * smoothing);
     const T coulomb = ud * oxide_factor * oxide_factor * scattering_voltage * scattering_voltage;
 
     // The degradation term T5 of each MOBMOD (MTRLMOD = 0)
     T t5;
-    switch (params_.mobmod) {
+    switch (mode) {
         case 1:
         case 5: {
-            const T offset = params_.mobmod == 5 ? T(params_.vtfbphi1) : 2.0 * vth;
-            const T eeff = (vgt_eff + offset) / toxe;
+            const T eeff = (vgt_eff + (flat_band ? T(params_.vtfbphi1) : 2.0 * vth)) / toxe;
             t5 = eeff * (ua + ub * eeff) * (1.0 + uc * vbs_eff) + coulomb;
             break;
         }
-        case 2: {
+        case 2:
+        case 6: {
             const T eeff = (vgt_eff + params_.vtfbphi1) / toxe;
             t5 = exp(params_.eu * log(eeff)) * (ua + uc * vbs_eff) + coulomb;
             break;
         }
+        case 3: {
+            // For gates of high permittivity: the field in MV/cm, and Coulomb
+            // scattering that the channel's charge screens
+            const T eeff = (vgt_eff + params_.vtfbphi1) * 1e-8 / (6.0 * toxe);
+            const T screening = 0.5 + 0.5 * vgt_eff / overdrive_at_threshold(temp);
+            t5 = exp(params_.eu * log(eeff)) * (ua + uc * vbs_eff) +
+                 ud * exp(-params_.coulomb_exponent(temp) * log(screening));
+            break;
+        }
         default: {
-            const T eeff = (vgt_eff + 2.0 * vth) / toxe;
+            const T eeff = (vgt_eff + (flat_band ? T(params_.vtfbphi1) : 2.0 * vth)) / toxe;
             t5 = eeff * (ua + uc * vbs_eff + ub * eeff) + coulomb;
             break;
         }

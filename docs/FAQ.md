@@ -344,7 +344,7 @@ unknown device type or `LEVEL` is an error.
 | In the file | Here |
 | --- | --- |
 | `.SUBCKT`, `.MODEL`, `.PARAM`, `.LIB` sections, `B` sources | Read as ngspice reads them |
-| BSIM4 cards (`LEVEL` 14 or 54) | Read; `MOBMOD` 3, 4 and 6 fall back to 0 with a warning |
+| BSIM4 cards (`LEVEL` 14 or 54) | Read, with `MOBMOD` 0 to 6 |
 | BSIM3 cards (`LEVEL` 8 or 49) | Read by a simplified model: do not trust the currents ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | BSIM-CMG and other Verilog-A models, switches | Not available |
 | Syntax of PSPICE, HSPICE or Spectre that ngspice does not share | Not confirmed |

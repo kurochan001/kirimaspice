@@ -309,7 +309,7 @@ print(f"mean {statistics.mean(values):.4f} V, "
 | ファイルの中身 | kirimaspice での扱い |
 | --- | --- |
 | `.SUBCKT`、`.MODEL`、`.PARAM`、`.LIB` のセクション、`B` 電源 | ngspice と同じように読む |
-| BSIM4 のカード（`LEVEL` 14、54） | 読む。`MOBMOD` の 3、4、6 は警告を出して 0 にする |
+| BSIM4 のカード（`LEVEL` 14、54） | 読む。`MOBMOD` は 0 から 6 |
 | BSIM3 のカード（`LEVEL` 8、49） | 簡略版のモデルで読む。電流は当てにしない（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
 | BSIM-CMG などの Verilog-A モデル、スイッチ | 使えない |
 | ngspice にない PSPICE、HSPICE、Spectre の文法 | 未確認 |

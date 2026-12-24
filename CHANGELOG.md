@@ -188,6 +188,9 @@
   `ITL4` iterations and without `.IC`. A saturated bipolar transistor stopped
   with "Failed to solve initial DC operating point", and a latch started halfway
   between its two states.
+- BSIM4 computes the mobility models `MOBMOD` 3, 4 and 6, which fell back to
+  0 with a warning. Mode 3, for gates of high permittivity, reads `UCS` and
+  `UCSTE`. Another selector is taken as 0, as in ngspice-47.
 - The FinFET (`LEVEL=12`) computes its current with one equation in every
   region. The current jumped at the threshold. `TFIN` and `VSAT`, which were
   read and not used, act on it: the gate's width is

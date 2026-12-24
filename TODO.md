@@ -182,7 +182,10 @@ commit.
 - [x] **Use the device equations for BSIM4 parameter extraction** (M). The
   extraction solves the transistor as a circuit, and finds the parameters of a
   card from drain currents of ngspice-47. [Device models](KNOWN_ISSUES.md#device-models)
-- [ ] **BSIM4 mobility selectors and remaining limits** (M). `MOBMOD=3/4/6` fall back to mode 0. Modes 0, 1, 2 and 5 are implemented, as are `RDSMOD=0/1`, `TEMPMOD=0/1/2/3` and `RDSWMIN`. Recheck the `DROUT=0`, `DSUB=0` and exponential-limit cases. [Device models](KNOWN_ISSUES.md#device-models)
+- [x] **BSIM4 mobility selectors and remaining limits** (M). `MOBMOD` 0 to 6
+  agree with ngspice-47, and so do `DROUT=0`, `DSUB=0`, `DVT1=0` and the
+  exponents beyond the limits of the BSIM4 code, in the drain current and its
+  derivatives.
 - [x] **BSIM4's threshold with body bias** (S). The rest of the difference came from the digits of the permittivities and the electron charge. The threshold now follows ngspice-47's to a nanovolt.
 - [x] **BSIM4's tunnelling current through the gate oxide** (M): `IGCMOD`
   and `IGBMOD`, in every analysis, with its shot noise. The DC currents

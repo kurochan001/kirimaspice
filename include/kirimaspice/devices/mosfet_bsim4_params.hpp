@@ -147,10 +147,11 @@ struct BSIM4Params {
     bool vth0_given = true;
     bool vfb_given = false;
     Real vfb = -1.0;        ///< Flat-band voltage of the card [V] (see vfb_given)
-    // U0 and EU default by TYPE (compute_derived_params); values set in code
-    // count as given
+    // U0, EU and UCS default by TYPE (compute_derived_params); values set in
+    // code count as given
     bool u0_given = true;
     bool eu_given = true;
+    bool ucs_given = true;
     Real xt = 1.55e-7;      ///< Doping depth [m]
     Real eot = 0.0;         ///< Equivalent oxide thickness [m]
     Real vddeot = 0.0;      ///< Supply voltage for eot extraction [V]
@@ -221,7 +222,8 @@ struct BSIM4Params {
     Real up = 0.0;          ///< Mobility channel length coefficient [1/m²]
     Real lp = 1.0e-8;       ///< Mobility channel length exponential coefficient [m]
     Real eu = 1.67;         ///< Exponent of mobility degradation
-    Real ucs = 1.67;        ///< Exponent of velocity degradation for source side
+    Real ucs = 1.67;        ///< Exponent of the Coulomb scattering of MOBMOD 3
+    Real ucste = -4.775e-3; ///< Temperature exponent of UCS
     Real voff = -0.08;      ///< Offset voltage in subthreshold region [V]
     Real tvoff = 0.0;       ///< Relative temperature coefficient of VOFF [1/K]
     Real voffl = 0.0;       ///< Channel length dependence of voff [Vm]
@@ -577,7 +579,7 @@ struct BSIM4Params {
     // Model Selection Flags
     //==========================================================================
 
-    int mobmod = 0;         ///< Mobility model selector (0/1/2)
+    int mobmod = 0;         ///< Mobility model selector (0 to 6)
     int rdsmod = 0;         ///< S/D resistance model selector
     int rgatemod = 0;       ///< Gate resistance model selector
     int rbodymod = 0;       ///< Body resistance model selector
@@ -661,6 +663,8 @@ struct BSIM4Params {
     Real transport_parameter(Real nominal, Real coefficient, Real temperature) const;
     /// UA, UB, UC and UD, in that order (BSIM4 section 13.2).
     std::array<Real, 4> mobility_coefficients(Real temperature) const;
+    /// UCS at the operating temperature
+    Real coulomb_exponent(Real temperature) const;
     Real saturation_velocity(Real temperature) const;
 
     /// Initialize derived parameters from basic parameters

@@ -369,9 +369,8 @@ says otherwise.
   it: 1.90e-4 A at VG = 0.4999 V, 4.1e-11 A at 0.5001 V (run on
   2026-11-21 at `21bb991`; the body-bias terms read in the code).
 - **BSIM4 model switches have limited coverage.** `CAPMOD=0/1/2` use
-  terminal charges. `MOBMOD=0/1/2/5` are implemented. Other mobility
-  selectors, including 3, 4 and 6, give a warning and use mode 0.
-  The card reader accepts `RDSWMIN`, `RDSMOD=0/1` and `TEMPMOD=0/1/2/3`.
+  terminal charges. `MOBMOD` 0 to 6 are implemented, with a silicon
+  substrate (`MTRLMOD=0`). The card reader accepts `RDSWMIN`, `RDSMOD=0/1` and `TEMPMOD=0/1/2/3`.
   Recheck older threshold and drain-current comparisons after changes to
   the thermal voltage, short-channel effects and DIBL. The earlier
   [measurements documented at `60c52d5`](https://github.com/kurochan001/kirimaspice/blob/60c52d5/KNOWN_ISSUES.md)
