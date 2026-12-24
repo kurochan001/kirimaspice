@@ -859,6 +859,9 @@ void CircuitGraph::add_mosfet_bsim4(const std::string& name, const std::string& 
     devices::BSIM4Params params = card;
     params.type = Mosfet::device_type == DeviceType::MOSFET_BSIM4_N ? 1.0 : -1.0;
     params.compute_derived_params();
+    for (const auto& correction : params.corrections) {
+        if (warned_corrections_.insert(correction).second) spdlog::warn("{}: BSIM4 {}", name, correction);
+    }
     const Real gate_resistance = params.gate_electrode_resistance();
     const bool external_ldd = params.rdsmod == 1;
     const NodeId drain_id = external_ldd ? add_node(name + "#drain")

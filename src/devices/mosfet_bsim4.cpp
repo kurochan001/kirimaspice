@@ -130,7 +130,8 @@ void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
     // operating temperature and scales them from TNOM to it.
     // The parser constructs the device before the solver applies .TEMP.
     // Validate the selected temperature before any parallel stamping.
-    if (params_.uses_nondefault_temperature_model()) params_.saturation_velocity(temp_kelvin);
+    params_.saturation_velocity(temp_kelvin);
+    params_.low_field_mobility(temp_kelvin);
     auto junction = [&](bool source) {
         const auto diode = params_.junction_diode(source, temp_kelvin);
         for (std::size_t i = 0; i < diode.trap_count; ++i) diode.traps[i].check_temperature();

@@ -34,6 +34,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
 namespace kirimaspice::devices {
@@ -371,17 +372,23 @@ Real BSIM4Params::coulomb_exponent(Real temperature) const {
     return ucs * std::pow(temperature / tnom, ucste);
 }
 
+static Real positive_at(Real value, const char* what, Real temperature) {
+    if (value > 0.0 && std::isfinite(value)) return value;
+    throw std::domain_error(fmt::format("BSIM4 {} at the operating temperature must be positive: it is {:g} at "
+                                        "{:g} degC", what, value, temperature - core::celsius_to_kelvin(0.0)));
+}
+
 Real BSIM4Params::saturation_velocity(Real temperature) const {
     // BSIM4 4.8.3, section 13.3. Modes 1–3 use AT per kelvin.
-    if (uses_nondefault_temperature_model()) {
-        const Real velocity = vsat * (1.0 - at * (temperature - tnom));
-        if (!(velocity > 0.0) || !std::isfinite(velocity)) {
-            throw std::domain_error("BSIM4 TEMPMOD=" + std::to_string(tempmod) +
-                                    " requires positive finite VSAT at the operating temperature");
-        }
-        return velocity;
-    }
-    return std::max(vsat - at * (temperature / tnom - 1.0), 1e4);
+    return positive_at(uses_nondefault_temperature_model() ? vsat * (1.0 - at * (temperature - tnom))
+                                                          : vsat - at * (temperature / tnom - 1.0),
+                       "VSAT", temperature);
+}
+
+Real BSIM4Params::low_field_mobility(Real temperature) const {
+    // BSIM4 4.8.3, sections 5.2 and 13.2. U0 is in m^2/Vs.
+    return positive_at(u0 * (1.0 - up * std::exp(-get_leff() / lp)) * std::pow(temperature / tnom, ute), "U0",
+                       temperature);
 }
 
 Real BSIM4Params::diffusion_flat_band() const {
@@ -424,6 +431,8 @@ void BSIM4Params::fill_defaults() {
     // outer fringe on both sides of the gate.
     fill(cf, 2.0 * epsrox * eps0 / std::numbers::pi * std::log1p(4.0e-7 / toxe));
     fill(ckappad, ckappas);
+    fill(toxp, toxe);
+    fill(toxm, toxe);
     // BSIM4 section 7.5 and appendix A, note 6. An explicitly supplied
     // zero disables that overlap. Only an explicitly positive DLC selects
     // the oxide-length formula, even when the C-V length defaults to LINT.
@@ -460,58 +469,101 @@ void BSIM4Params::apply_binning() {
     u0_given = eu_given = ucs_given = true;  // so that the defaults do not replace them later
 }
 
+// The corrections of the BSIM4 4.8.3 code (BSIM4checkModel in b4check.c,
+// b4temp.c). Those of the junctions are in junction_diode, and RDSW and the
+// others with PRT are limited at the operating temperature.
+void BSIM4Params::limit_to_ranges() {
+    corrections.clear();
+    auto correct = [&](const char* name, Real& parameter, Real lowest) {
+        if (!(parameter < lowest)) return;
+        corrections.push_back(fmt::format("{} = {:g} is below {:g}, which is used", name, parameter, lowest));
+        parameter = lowest;
+    };
+    correct("EU", eu, 0.0);
+    correct("UCS", ucs, 0.0);
+    correct("CKAPPAS", ckappas, 0.02);
+    correct("CKAPPAD", ckappad, 0.02);
+    if (!paramchk) return;
+    correct("A2", a2, 0.01);
+    if (a2 > 1.0) {
+        corrections.push_back(fmt::format("A2 = {:g} is above 1; A2 = 1 and A1 = 0 are used", a2));
+        a2 = 1.0;
+        a1 = 0.0;
+    }
+    correct("PRWG", prwg, 0.0);
+    correct("RDSW", rdsw, 0.0);
+    correct("RDSWMIN", rdswmin, 0.0);
+    correct("CGSO", cgso, 0.0);
+    correct("CGDO", cgdo, 0.0);
+    correct("CGBO", cgbo, 0.0);
+    if (tnoimod == 1) {
+        correct("TNOIA", tnoia, 0.0);
+        correct("TNOIB", tnoib, 0.0);
+        correct("RNOIA", rnoia, 0.0);
+        correct("RNOIB", rnoib, 0.0);
+    }
+}
+
+// The values for which the BSIM4 4.8.3 code stops (BSIM4checkModel). Those of
+// an effect that the card does not select are not checked here: the gate
+// tunnelling (check_gate_tunnelling), the noise and the junctions.
+void BSIM4Params::check_ranges() const {
+    const auto size = effective_dimensions();
+    if (const char* error = size.validation_error()) throw std::domain_error(error);
+    auto require = [](bool fine, const char* name, Real value, const char* range) {
+        if (!fine) throw std::domain_error(fmt::format("BSIM4 {} must be {}, and is {:g}", name, range, value));
+    };
+    for (const auto& [name, value] : {std::pair{"TNOM (in kelvin)", tnom}, {"EPSROX", epsrox}, {"TOXE", toxe},
+                                      {"TOXP", toxp}, {"TOXM", toxm}, {"NDEP", ndep}, {"NSD", nsd}, {"NSUB", nsub},
+                                      {"XJ", xj}, {"U0", u0}, {"VSAT", vsat}}) {
+        require(value > 0.0, name, value, "positive");
+    }
+    for (const auto& [name, value] : {std::pair{"DVT1", dvt1}, {"DVT1W", dvt1w}, {"DSUB", dsub}, {"DROUT", drout},
+                                      {"DELTA", delta}, {"PCLM", pclm}, {"FPROUT", fprout}, {"PDITS", pdits},
+                                      {"PDITSL", pditsl}, {"CLC", clc}}) {
+        require(value >= 0.0, name, value, "0 or more");
+    }
+    require(ngate >= 0.0 && ngate <= 1e25, "NGATE", ngate, "from 0 to 1e25");
+    require(nf >= 1.0, "NF", nf, "1 or more");
+    require(lpe0 >= -size.length, "LPE0", lpe0, "-Leff or more");
+    require(lpeb >= -size.length, "LPEB", lpeb, "-Leff or more");
+    require(w0 != -size.width, "W0", w0, "other than -Weff");
+    require(b1 != -size.width, "B1", b1, "other than -Weff");
+}
+
 void BSIM4Params::compute_derived_params() {
     fill_defaults();
     apply_binning();
-    if (pdits < 0.0 || pditsl < 0.0) {
-        throw std::domain_error("BSIM4 PDITS and PDITSL must be nonnegative");
-    }
+    // NDEP from GAMMA1 (BSIM4 manual, appendix A, the notes to NDEP; b4temp.c):
+    // (GAMMA1 Coxe)^2 / (2 q epsSi), per cm^3
+    if (!ndep_given && gamma1_given) ndep = 3.01248e22 * std::pow(gamma1 * epsrox * eps0 / toxe, 2);
+    limit_to_ranges();
+    check_ranges();
     const Real Vtm0 = bsim4_thermal_voltage(tnom);
     // The intrinsic carrier density at TNOM, which phi and Vbi take [cm^-3]
     const Real ni = intrinsic_density(tnom);
-
-    // A negative exponent is 0 (b4temp.c)
-    eu = std::max(eu, 0.0);
-    ucs = std::max(ucs, 0.0);
-
-    // TOXM and TOXP default to TOXE (b4set.c)
-    if (toxm <= 0.0) toxm = toxe;
-    if (toxp <= 0.0) toxp = toxe;
 
     // The surface potential phi = Vtm0 ln(NDEP / ni) + PHIN + 0.4, the
     // built-in voltage Vbi = Vtm0 ln(NSD NDEP / ni^2) and the depletion width
     // at zero bias, Xdep0 = sqrt(2 epsSi phi / (q NDEP)) (b4temp.c), all at
     // TNOM. NDEP is in cm^-3.
-    if (ndep > 0.0) {
-        phi = Vtm0 * std::log(ndep / ni) + phin + 0.4;
-        sqrtPhi = std::sqrt(std::max(phi, 0.01));
-        Xdep0 = std::sqrt(2.0 * epsSi / (qElectron * (ndep * 1e6))) * sqrtPhi;
-    } else {
-        phi = 0.7;
-        sqrtPhi = std::sqrt(phi);
-        Xdep0 = 1e-7;
-        spdlog::warn("BSIM4: NDEP is not positive; phi = 0.7 V and Xdep0 = 1e-7 m are used");
+    phi = Vtm0 * std::log(ndep / ni) + phin + 0.4;
+    if (!(phi > 0.0)) {
+        throw std::domain_error(fmt::format("BSIM4: the surface potential from NDEP = {:g} and PHIN = {:g} must be "
+                                            "positive, and is {:g} V", ndep, phin, phi));
     }
-    if (ndep > 0.0 && nsd > 0.0) {
-        vbi = Vtm0 * std::log(nsd * ndep / (ni * ni));
-    } else {
-        vbi = 0.7;
-        spdlog::warn("BSIM4: NDEP or NSD is not positive; Vbi = 0.7 V is used");
-    }
+    sqrtPhi = std::sqrt(phi);
+    Xdep0 = std::sqrt(2.0 * epsSi / (qElectron * (ndep * 1e6))) * sqrtPhi;
+    vbi = Vtm0 * std::log(nsd * ndep / (ni * ni));
 
     // factor1 = sqrt(epsSi / epsOx * TOXE)
-    if (toxe > 0.0) {
-        factor1 = std::sqrt(std::max(epsSi / (epsrox * eps0), 1e-12) * toxe);
-    } else {
-        factor1 = 1.0;
-        spdlog::warn("BSIM4: TOXE is not positive; factor1 = 1 is used");
-    }
+    factor1 = std::sqrt(epsSi / (epsrox * eps0) * toxe);
 
     // litl, the characteristic length of channel-length modulation and of
     // the substrate current (BSIM4 manual, eq. 5.40):
     // sqrt(epsSi TOXE XJ / EPSROX), with epsSi/3.9 written as 3, as in the
     // BSIM4 4.8.3 code: sqrt(3 * 3.9 / EPSROX * XJ * TOXE)
-    litl = std::sqrt(3.0 * 3.9 / std::max(epsrox, 1e-12) * xj * toxe);
+    litl = std::sqrt(3.0 * 3.9 / epsrox * xj * toxe);
 
     // K1 and K2 (BSIM4 manual, section 2.2, eqs. 2.13-2.17, and appendix
     // A.18, Notes 1, 3 and 5): when the card gives neither, they follow from
@@ -529,7 +581,7 @@ void BSIM4Params::compute_derived_params() {
         if (!k2_given) {
             k2 = -0.0186;
         }
-    } else if (toxe > 0.0) {
+    } else {
         const Real coxe = epsrox * eps0 / toxe;
         constexpr Real kFromDoping = std::numeric_limits<Real>::quiet_NaN();
         const auto body = bsim::body_effect(phi, coxe, ndep, nsub, xt, vbm, gamma1_given ? gamma1 : kFromDoping,
@@ -552,14 +604,8 @@ void BSIM4Params::compute_derived_params() {
     vbsc = std::min(vbsc, vbm_limit);
 
     // K1ox and K2ox: K1 and K2 for the oxide thickness TOXE instead of TOXM
-    if (toxm > 0.0) {
-        k1ox = k1 * toxe / toxm;
-        k2ox = k2 * toxe / toxm;
-    } else {
-        k1ox = k1;
-        k2ox = k2;
-        spdlog::warn("BSIM4: TOXM is not positive; K1ox = K1 and K2ox = K2 are used");
-    }
+    k1ox = k1 * toxe / toxm;
+    k2ox = k2 * toxe / toxm;
 
     // VTH0 from the flat-band voltage when the card does not give it
     // (see vth0_given): ngspice-47's current for a card without parameters
@@ -580,7 +626,7 @@ void BSIM4Params::compute_derived_params() {
     vtfbphi2 = std::max(4.0 * T3, 0.0);
 
     epssub = epsSi;  // the substrate is silicon (MTRLMOD = 0)
-    coxp = epsrox * eps0 / (toxp > 0.0 ? toxp : toxe);
+    coxp = epsrox * eps0 / toxp;
 }
 
 namespace {
@@ -591,12 +637,11 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
     using P = BSIM4Params;
     static const std::map<std::string, Real P::*> parameters = {
         {"version", &P::version}, {"tox", &P::toxe}, {"toxe", &P::toxe}, {"toxp", &P::toxp}, {"toxm", &P::toxm},
-        {"dtox", &P::dtox}, {"epsrox", &P::epsrox}, {"eot", &P::eot}, {"vddeot", &P::vddeot},
-        {"tempeot", &P::tempeot}, {"leffeot", &P::leffeot}, {"weffeot", &P::weffeot}, {"phieot", &P::phieot},
+        {"epsrox", &P::epsrox},
         {"ados", &P::ados}, {"bdos", &P::bdos}, {"cdsc", &P::cdsc}, {"cdscb", &P::cdscb}, {"cdscd", &P::cdscd},
         {"cit", &P::cit}, {"nfactor", &P::nfactor}, {"tnfactor", &P::tnfactor}, {"xj", &P::xj}, {"vsat", &P::vsat},
         {"at", &P::at}, {"a0", &P::a0}, {"ags", &P::ags}, {"a1", &P::a1}, {"a2", &P::a2}, {"keta", &P::keta},
-        {"nsub", &P::nsub}, {"phi", &P::phi}, {"phin", &P::phin}, {"gamma1", &P::gamma1}, {"gamma2", &P::gamma2},
+        {"nsub", &P::nsub}, {"phin", &P::phin}, {"gamma1", &P::gamma1}, {"gamma2", &P::gamma2},
         {"vbx", &P::vbx}, {"vbm", &P::vbm}, {"xt", &P::xt}, {"vth0", &P::vth0}, {"vfb", &P::vfb}, {"vto", &P::vth0}, {"vtho", &P::vth0},
         {"k1", &P::k1}, {"k2", &P::k2}, {"k3", &P::k3}, {"k3b", &P::k3b}, {"w0", &P::w0}, {"dvt0", &P::dvt0},
         {"dvt1", &P::dvt1}, {"dvt2", &P::dvt2}, {"dvt0w", &P::dvt0w}, {"dvt1w", &P::dvt1w}, {"dvt2w", &P::dvt2w},
@@ -610,7 +655,7 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
         {"rsw", &P::rsw}, {"rdw", &P::rdw}, {"prwg", &P::prwg}, {"prwb", &P::prwb}, {"prt", &P::prt},
         {"eta0", &P::eta0}, {"teta0", &P::teta0}, {"etab", &P::etab}, {"pdits", &P::pdits}, {"pditsd", &P::pditsd},
         {"pditsl", &P::pditsl}, {"pclm", &P::pclm}, {"pdiblc1", &P::pdiblc1}, {"pdiblc2", &P::pdiblc2},
-        {"pdiblcb", &P::pdiblcb}, {"pscbe1", &P::pscbe1}, {"pscbe2", &P::pscbe2}, {"pvag", &P::pvag}, {"wr", &P::wr},
+        {"pdiblcb", &P::pdiblcb}, {"pscbe1", &P::pscbe1}, {"pscbe2", &P::pscbe2}, {"pvag", &P::pvag}, {"fprout", &P::fprout}, {"wr", &P::wr},
         {"b0", &P::b0}, {"b1", &P::b1}, {"ute", &P::ute}, {"ua1", &P::ua1}, {"ub1", &P::ub1}, {"uc1", &P::uc1},
         {"ud1", &P::ud1}, {"cgso", &P::cgso}, {"cgdo", &P::cgdo}, {"cgbo", &P::cgbo}, {"cgsl", &P::cgsl},
         {"cgdl", &P::cgdl}, {"ckappas", &P::ckappas}, {"ckappad", &P::ckappad}, {"cf", &P::cf}, {"lint", &P::lint},
@@ -709,6 +754,9 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     bsim4_params.vth0_given = model_params.count("vth0") > 0 || model_params.count("vto") > 0 ||
                               model_params.count("vtho") > 0;
     bsim4_params.vfb_given = model_params.count("vfb") > 0;
+    bsim4_params.ndep_given = model_params.count("ndep") > 0 || model_params.count("nch") > 0;
+    const bool toxe_given = model_params.count("toxe") > 0 || model_params.count("tox") > 0;
+    const bool toxp_given = model_params.count("toxp") > 0;
 
     // Dopings are per cm^3. As in the BSIM4 4.8.3 code (b4mpar.c), a value
     // above the largest plausible one is per m^3.
@@ -739,7 +787,6 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         if (base == "ndep") add(&P::ndep, per_cm3(value, 1e20));
         else if (base == "nsd") add(&P::nsd, per_cm3(value, 1e23));
         else if (base == "ngate") add(&P::ngate, per_cm3(value, 1e23));
-        else if (base == "fprout") add(&P::fprout, value);
         else if (const auto shared = source_and_drain.find(base); shared != source_and_drain.end()) {
             // The terms of AIGSD count, for source and drain, unless the card
             // gives AIGS or AIGD without AIGSD (b4set.c); so do BIGSD's and CIGSD's
@@ -776,8 +823,6 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "nsd") bsim4_params.nsd = per_cm3(value, 1e23);
         else if (key == "ngate") bsim4_params.ngate = per_cm3(value, 1e23);
         else if (key == "tnom") bsim4_params.tnom = core::celsius_to_kelvin(value);
-        // A negative FPROUT retains the existing unused-card diagnostic.
-        else if (key == "fprout" && value >= 0.0) bsim4_params.fprout = value;
         else if (key == "idovvds" || key == "idovvdsc") bsim4_params.idovvdsc = value;
         // Instance parameters on the card; the element line overrides them
         // RGEOMOD is instance-only (BSIM4 appendix A).
@@ -798,6 +843,11 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "igbmod") bsim4_params.igbmod = static_cast<int>(value);
         else if (key == "igcmod") bsim4_params.igcmod = static_cast<int>(value);
         else if (source_and_drain.contains(key) || key == "dlcig" || key == "dlcigd") {}  // below
+        else if (key == "dtox") {}  // below
+        else if (key == "paramchk") bsim4_params.paramchk = value == 1.0;
+        // Effects that the model does not compute, switched off
+        else if (value == 0.0 && (key == "mtrlmod" || key == "trnqsmod" || key == "acnqsmod" || key == "rbodymod" ||
+                                  key == "wpemod")) {}
         else if (key == "binunit") bsim4_params.binunit = static_cast<int>(value);
         // The size that a card is for: the element line's choice among cards
         else if (key == "lmin" || key == "lmax" || key == "wmin" || key == "wmax") {}
@@ -810,6 +860,20 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key != "level" && unused) {
             unused->push_back(key);
         }
+    }
+
+    // TOXE = TOXP + DTOX (BSIM4 manual, section 1.2): of TOXE and TOXP the one
+    // that the card leaves out follows from the other (b4temp.c)
+    if (const auto dtox = model_params.find("dtox"); dtox != model_params.end()) {
+        if (toxe_given && !toxp_given) {
+            bsim4_params.toxp = bsim4_params.toxe - dtox->second;
+        } else if (toxp_given && !toxe_given) {
+            bsim4_params.toxe = bsim4_params.toxp + dtox->second;
+        } else if (std::abs(bsim4_params.toxe - bsim4_params.toxp - dtox->second) > 1e-15 * bsim4_params.toxe && unused) {
+            unused->push_back("dtox");
+        }
+    } else if (toxp_given && !toxe_given) {
+        bsim4_params.toxe = bsim4_params.toxp;
     }
 
     // UA, UC and UC1 that the card does not give take the defaults of its
@@ -972,17 +1036,6 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
                      model_name, original_u0, bsim4_params.u0);
     }
 
-    auto ensure_positive = [&](const char* param, Real min_value, Real& target) {
-        if (target <= min_value) {
-            spdlog::warn("BSIM4 model {}: {}={} is <= {}. Clamping to {}.",
-                         model_name, param, target, min_value, min_value);
-            target = min_value;
-        }
-    };
-    ensure_positive("phi", 1e-3, bsim4_params.phi);
-    ensure_positive("phieot", 1e-3, bsim4_params.phieot);
-    ensure_positive("tempeot", 1.0, bsim4_params.tempeot);
-
     if (bsim4_params.gidlclamp >= 0.0) {
         spdlog::warn("BSIM4 model {}: gidlclamp={} must be negative. Resetting to -1e-5.",
                      model_name, bsim4_params.gidlclamp);
@@ -993,8 +1046,6 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
                      model_name, bsim4_params.idovvdsc);
         bsim4_params.idovvdsc = 1e-9;
     }
-
-    // Compute BSIM4 derived parameters before creating device
 
     return bsim4_params;
 }

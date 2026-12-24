@@ -1030,6 +1030,33 @@ For BSIM4:
 - `VTH0`, `K1`, `K2` and `VFB` that the card leaves out follow from other
   parameters, and their terms change nothing.
 
+### Checks of BSIM4 cards
+
+A BSIM4 card is completed and checked by the rules of the BSIM4 4.8.3 code,
+for each transistor after the binning terms are added:
+
+| On the card | What is used |
+| --- | --- |
+| only one of `TOXE` and `TOXP` | the other follows from `TOXE` = `TOXP` + `DTOX`. With both, `DTOX` is not used |
+| `GAMMA1` and no `NDEP` | `NDEP` = (`GAMMA1` C<sub>oxe</sub>)² / (2 q ε<sub>Si</sub>) |
+| `A2` below 0.01 | 0.01 |
+| `A2` above 1 | `A2` = 1 and `A1` = 0 |
+| `CKAPPAS` or `CKAPPAD` below 0.02 | 0.02 |
+| a negative `PRWG`, `RDSW`, `RDSWMIN`, `CGSO`, `CGDO`, `CGBO`, `EU` or `UCS`, or with `TNOIMOD=1` `TNOIA`, `TNOIB`, `RNOIA` or `RNOIB` | 0 |
+
+Each correction is named in a warning, once for the same value. With
+`PARAMCHK=0` only those of `EU`, `UCS`, `CKAPPAS` and `CKAPPAD` are made.
+ngspice-47 corrects `A2` and some others for the first analysis only, and its
+`.AC` after an `.OP` takes the value of the card (run 2026-12-25); here every
+analysis takes the corrected one.
+
+Values for which the equations have no meaning are errors: `TOXE`, `TOXP`,
+`TOXM`, `EPSROX`, `NDEP`, `NSD`, `NSUB`, `XJ`, `U0` or `VSAT` that is not
+positive (the last two also at the operating temperature); a negative `DVT1`,
+`DVT1W`, `DSUB`, `DROUT`, `DELTA`, `PCLM`, `FPROUT`, `PDITS`, `PDITSL`, `CLC` or
+`NGATE`; `LPE0` or `LPEB` below −L<sub>eff</sub>; and `NF` below 1. `PCLM=0` is
+accepted and means no channel-length modulation; ngspice stops there.
+
 ### BSIM4 gate-induced leakage (`LEVEL=14` or `54`)
 
 A high voltage between drain and gate makes a current tunnel from the drain

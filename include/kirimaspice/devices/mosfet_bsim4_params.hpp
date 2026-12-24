@@ -104,9 +104,10 @@ struct BSIM4Params {
     //==========================================================================
 
     Real toxe = 3.0e-9;     ///< Electrical gate oxide thickness [m] (30Å default)
-    Real toxp = 0.0;        ///< Physical gate oxide thickness [m] (0=use toxe, ngspice default)
-    Real toxm = 0.0;        ///< Gate oxide thickness for C-V model [m] (0=use toxe, ngspice default)
-    Real dtox = 0.0;        ///< Oxide thickness of S/D gate-edge extension [m]
+    /// Physical gate oxide thickness, and the one at which K1 and K2 were
+    /// extracted [m]; TOXE unless given
+    Real toxp = std::numeric_limits<Real>::quiet_NaN();
+    Real toxm = std::numeric_limits<Real>::quiet_NaN();
     Real epsrox = 3.9;      ///< Dielectric constant of gate oxide relative to vacuum
     Real cdsc = 2.4e-4;     ///< Drain/Source to channel coupling capacitance [F/m²]
     Real cdscb = 0.0;       ///< Body-bias sensitivity of cdsc [F/(Vm²)]
@@ -142,6 +143,8 @@ struct BSIM4Params {
     bool gamma1_given = false;
     bool gamma2_given = false;
     bool vbx_given = false;
+    // NDEP that the card does not give follows from GAMMA1 when that is given
+    bool ndep_given = true;
     // VTH0 that the card does not give follows from the flat-band voltage,
     // TYPE (VFB + phi + K1 sqrt(phi)), with VFB = -1 V unless the card gives
     // it (BSIM4 manual, appendix A, the notes to VTH0 and VFB); values set in
@@ -155,11 +158,6 @@ struct BSIM4Params {
     bool eu_given = true;
     bool ucs_given = true;
     Real xt = 1.55e-7;      ///< Doping depth [m]
-    Real eot = 0.0;         ///< Equivalent oxide thickness [m]
-    Real vddeot = 0.0;      ///< Supply voltage for eot extraction [V]
-    Real tempeot = 300.15;  ///< Temperature for eot extraction [K]
-    Real leffeot = 0.0;     ///< Effective channel length for eot [m]
-    Real weffeot = 0.0;     ///< Effective channel width for eot [m]
     Real ados = 1.0;        ///< Gate density of states coefficient A
         Real bdos = 1.0;        ///< Gate density of states coefficient B
     Real vbsc = 0.0;        ///< Body-source critical voltage (BSIM4 internally derived)
@@ -322,7 +320,6 @@ struct BSIM4Params {
     Real toxref = 3.0e-9;   ///< Reference oxide thickness [m]
     Real vfbsdoff = 0.0;    ///< Offset of the flat band of the overlaps [V]
     Real tvfbsdoff = 0.0;   ///< Its temperature coefficient [1/K]
-    Real phieot = 0.7;      ///< Surface potential used with the eot model [V]
 
     //==========================================================================
     // GIDL and GISL: the gate-induced leakage from the drain, and from the
@@ -602,6 +599,7 @@ struct BSIM4Params {
     // manual, appendix A)
     //==========================================================================
 
+    bool paramchk = true;   ///< Correct values out of their range (limit_to_ranges)
     int binunit = 1;        ///< 1: the terms take micrometres, else metres
     std::vector<bsim::BinningTerm<BSIM4Params>> binning;  ///< Until compute_derived_params applies them
 
@@ -670,36 +668,32 @@ struct BSIM4Params {
     std::array<Real, 4> mobility_coefficients(Real temperature) const;
     /// UCS at the operating temperature
     Real coulomb_exponent(Real temperature) const;
+    /// VSAT and U0 at the operating temperature; std::domain_error where one
+    /// is not positive, as b4check.c stops there
     Real saturation_velocity(Real temperature) const;
+    Real low_field_mobility(Real temperature) const;
 
     /// Initialize derived parameters from basic parameters
     /// Call this after setting basic parameters like ndep, toxe, etc., the
     /// size (W, L, NF) and TYPE: the defaults that follow from other
     /// parameters are filled in, then the binning terms are applied, and the
     /// rest follows from the result, in the order of b4set.c and b4temp.c.
+    /// Values out of their range are corrected, or std::domain_error is
+    /// thrown, by the rules of b4check.c.
     /// They are those at TNOM (b4temp.c): the temperature of the device enters
     /// the equations by the functions above.
     void compute_derived_params();
 
-    /// Validate parameter ranges
-    /// @return true if all parameters are valid
-    bool validate() const {
-        if (toxe <= 0.0) return false;
-        if (l <= 0.0) return false;
-        if (w <= 0.0) return false;
-        if (u0 <= 0.0) return false;
-        if (vsat <= 0.0) return false;
-        if (tnom <= 0.0) return false;
-        if (nf < 1.0) return false;
-        if (m < 1.0) return false;
-        return effective_dimensions().validation_error() == nullptr;
-    }
+    /// What the last compute_derived_params corrected, a sentence each
+    std::vector<std::string> corrections;
 
 private:
     /// The values of the parameters that the card leaves out and whose
     /// defaults follow from TYPE or from other parameters of the card
     void fill_defaults();
     void apply_binning();
+    void limit_to_ranges();
+    void check_ranges() const;
 };
 
 /// BSIM4 parameters from the parameters of a .MODEL card (names in lower

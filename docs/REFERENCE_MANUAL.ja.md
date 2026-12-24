@@ -833,6 +833,28 @@ BSIM4 では次のようになります。
   掛けたものです。
 - `VTH0`、`K1`、`K2`、`VFB` は、カードになければほかのパラメーターから決まります。そのとき、これらの項は効きません。
 
+### BSIM4 のカードの検査
+
+BSIM4 のカードは、BSIM4 4.8.3 のコードの規則で値を補い、検査します。ビニングの項を足したあと、トランジスタごとに行います。
+
+| カードの値 | 使う値 |
+| --- | --- |
+| `TOXE` と `TOXP` の片方だけ | もう片方は `TOXE` = `TOXP` + `DTOX` から求める。両方あれば `DTOX` は使わない |
+| `GAMMA1` があり `NDEP` がない | `NDEP` =（`GAMMA1` C<sub>oxe</sub>）² /（2 q ε<sub>Si</sub>） |
+| 0.01 より小さい `A2` | 0.01 |
+| 1 より大きい `A2` | `A2` = 1、`A1` = 0 |
+| 0.02 より小さい `CKAPPAS`、`CKAPPAD` | 0.02 |
+| 負の `PRWG`、`RDSW`、`RDSWMIN`、`CGSO`、`CGDO`、`CGBO`、`EU`、`UCS`。`TNOIMOD=1` では負の `TNOIA`、`TNOIB`、`RNOIA`、`RNOIB` も | 0 |
+
+値を直したときは、同じ値について 1 回だけ警告します。`PARAMCHK=0` なら、`EU`、`UCS`、`CKAPPAS`、`CKAPPAD` だけを直します。
+ngspice-47 は、`A2` などを最初の解析でだけ直し、`.OP` の後の `.AC` ではカードの値を使います（2026-12-25 に実行）。
+kirimaspice は、どの解析でも直した値を使います。
+
+式が意味を持たない値はエラーです。正でない `TOXE`、`TOXP`、`TOXM`、`EPSROX`、`NDEP`、`NSD`、`NSUB`、`XJ`、`U0`、`VSAT`
+（`U0` と `VSAT` は動作温度での値も）、負の `DVT1`、`DVT1W`、`DSUB`、`DROUT`、`DELTA`、`PCLM`、`FPROUT`、`PDITS`、`PDITSL`、
+`CLC`、`NGATE`、−L<sub>eff</sub> より小さい `LPE0` と `LPEB`、1 より小さい `NF` です。`PCLM=0` は使えて、チャネル長変調が
+なくなります（ngspice は止まります）。
+
 ### BSIM4 のゲート誘起リーク電流（`LEVEL=14` または `54`）
 
 ドレインとゲートの間の電圧が高いと、トランジスタがオフでも、ドレインからバルクへトンネル電流が流れます（GIDL）。

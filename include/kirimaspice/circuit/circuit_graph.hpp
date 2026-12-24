@@ -22,6 +22,7 @@
 #include <unordered_map>
 #include <memory>
 #include <optional>
+#include <set>
 
 namespace kirimaspice {
 
@@ -1271,6 +1272,7 @@ private:
     std::string title_;                                    ///< Circuit title
     NodeId next_node_id_;                                  ///< Next node ID counter
     DeviceId next_device_id_;                              ///< Next device ID counter
+    std::set<std::string> warned_corrections_;             ///< Corrected model parameters already named in a warning
     std::unique_ptr<SubcircuitRegistry> subcircuits_;      ///< Subcircuit registry
     const SimulationConfig* config_;                       ///< Simulation config (for model parameter access)
     std::shared_ptr<SubcircuitLineReader> subcircuit_line_reader_;  ///< Reads subcircuit body lines

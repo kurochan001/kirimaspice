@@ -199,13 +199,9 @@ BSIM4ShortChannelFactor bsim4_short_channel_factor(Real x) {
 // The parameters of a device of the given polarity, with their defaults, the
 // binning terms and the derived ones
 static BSIM4Params completed(BSIM4Params params, bool p_channel) {
-    // The dimensions first: the binning divides by them
-    if (const char* error = params.effective_dimensions().validation_error()) throw std::domain_error(error);
     params.type = p_channel ? -1.0 : 1.0;
     params.compute_derived_params();
     params.check_gate_tunnelling();
-    params.ckappas = std::max(0.02, params.ckappas);
-    params.ckappad = std::max(0.02, params.ckappad);
     return params;
 }
 
@@ -229,7 +225,7 @@ BSIM4Core::Constants BSIM4Core::constants(Real given_temperature) const {
     k.lpeb_factor = std::sqrt(1.0 + p.lpeb / leff);
     k.lpe0_shift = p.k1ox * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) * p.sqrtPhi;
     k.temperature_rise = (temp - p.tnom) / p.tnom;
-    k.width_abulk = p.b0 / std::max(weff + p.b1, 1e-20);
+    k.width_abulk = p.b0 / (weff + p.b1);
     k.eta0 = p.dibl_coefficient(temp);
     k.swing = p.subthreshold_factor(temp);
     if (p.dvtp0 > 0.0) {
@@ -244,9 +240,9 @@ BSIM4Core::Constants BSIM4Core::constants(Real given_temperature) const {
     const Real cdep0 = std::sqrt(kBsim4Charge * kBsim4EpsSi * p.ndep * 1.0e6 / (2.0 * p.phi));
     k.cox_ratio = k.coxe / std::max(cdep0, 1e-12);
 
-    // The mobility (BSIM4 4.8.3 sections 13.2 and 6). U0 is in m^2/Vs.
+    // The mobility (BSIM4 4.8.3 sections 13.2 and 6)
     k.degradation = p.mobility_coefficients(temp);
-    k.u0 = p.u0 * (1.0 - p.up * std::exp(-leff / p.lp)) * std::pow(temp / p.tnom, p.ute);
+    k.u0 = p.low_field_mobility(temp);
     if (p.mobmod == 3) {
         k.coulomb_exponent = p.coulomb_exponent(temp);
         k.overdrive_at_threshold = overdrive_at_threshold(k);

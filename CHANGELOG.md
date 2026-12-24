@@ -45,6 +45,13 @@
 - **BSIM4 reads `JSS`,** the saturation current of the bulk junctions. It was
   named in a warning, and the source, and the drain without `JSD`, took the
   default 1e-4 A/m². Leakage and forward currents of such cards change.
+- **BSIM4 checks a card's values as the BSIM4 code does.** `A2` outside 0.01 to
+  1, a negative `PRWG` and others are corrected, with a warning; the current of
+  a card with `A2=0.005` was off by half. Values without a meaning, such as a
+  negative `DVT1` or `VSAT`, stop with an error instead of a wrong result. A
+  `VSAT` below 1e4 m/s was raised to it, and is used as it is. `DTOX` gives `TOXP`,
+  and `GAMMA1` gives `NDEP` that the card leaves out: neither had an effect.
+  [Checks](docs/REFERENCE_MANUAL.md#checks-of-bsim4-cards)
 
 ## v0.0.2 — 2026-12-25
 
