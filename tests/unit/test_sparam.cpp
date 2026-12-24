@@ -11,6 +11,7 @@
 #include "kirimaspice/solvers/sparam_solver.hpp"
 #include "kirimaspice/output/touchstone_writer.hpp"
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <cmath>
 #include <complex>
@@ -22,6 +23,44 @@ using namespace kirimaspice::parser;
 using namespace kirimaspice::circuit;
 using namespace kirimaspice::solvers;
 using namespace kirimaspice::output;
+
+namespace {
+
+using Matrix = std::vector<std::vector<Complex>>;
+
+// The S-parameters of a two-port with the chain matrix [a b; c d] between
+// ports of the reference impedances z1 and z2
+Matrix from_chain(Complex a, Complex b, Complex c, Complex d, Real z1 = 50.0, Real z2 = 50.0) {
+    const Complex sum = a * z2 + b + c * z1 * z2 + d * z1;
+    return {{(a * z2 + b - c * z1 * z2 - d * z1) / sum, 2.0 * std::sqrt(z1 * z2) * (a * d - b * c) / sum},
+            {2.0 * std::sqrt(z1 * z2) / sum, (-a * z2 + b - c * z1 * z2 + d * z1) / sum}};
+}
+
+void expect_matrix(const Matrix& s, const Matrix& expected, Real tolerance = 1e-9) {
+    ASSERT_EQ(s.size(), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        ASSERT_EQ(s[i].size(), expected[i].size());
+        for (std::size_t j = 0; j < expected[i].size(); ++j) {
+            EXPECT_LT(std::abs(s[i][j] - expected[i][j]), tolerance)
+                << "S" << i + 1 << j + 1 << " = " << s[i][j] << ", not " << expected[i][j];
+        }
+    }
+}
+
+// The numbers of each data line of a Touchstone file, after its option line
+std::vector<std::vector<Real>> touchstone_data(const std::string& filename, std::string& option_line) {
+    std::ifstream file(filename);
+    std::vector<std::vector<Real>> lines;
+    for (std::string line; std::getline(file, line);) {
+        if (line.starts_with('#')) option_line = line;
+        if (line.empty() || line[0] == '!' || line[0] == '#') continue;
+        std::istringstream words(line);
+        lines.emplace_back(std::istream_iterator<Real>(words), std::istream_iterator<Real>());
+    }
+    return lines;
+}
+
+}  // namespace
 
 // ============================================================================
 // 5.1 Parser Tests (4 tests)
@@ -106,8 +145,8 @@ TEST(PortParsing, ErrorHandling) {
 // ============================================================================
 
 TEST(SParam, TwoPortResistorNetwork) {
-    // 2-port resistor network: 50Ω - 100Ω - 50Ω
-    // Expected: S11 ≈ S22 (reflection), S21 ≈ S12 (transmission)
+    // 100 ohm in series between ports of 50 ohm: S11 = S22 = S21 = S12 =
+    // 100 / 200
 
     std::string netlist = R"(* 2-port resistor network test
 R1 in mid 50
@@ -131,26 +170,12 @@ R2 mid out 50
     ASSERT_TRUE(sparam_result.success);
     ASSERT_EQ(sparam_result.frequency_points.size(), 1);
 
-    const auto& S_matrix = sparam_result.frequency_points[0].S_matrix;
-    ASSERT_EQ(S_matrix.size(), 2);
-    ASSERT_EQ(S_matrix[0].size(), 2);
-
-    // Resistive network: S-parameters should be real (no imaginary part)
-    EXPECT_NEAR(S_matrix[0][0].imag(), 0.0, 0.01);  // S11 real
-    EXPECT_NEAR(S_matrix[1][1].imag(), 0.0, 0.01);  // S22 real
-    EXPECT_NEAR(S_matrix[0][1].imag(), 0.0, 0.01);  // S12 real
-    EXPECT_NEAR(S_matrix[1][0].imag(), 0.0, 0.01);  // S21 real
-
-    // Symmetry: S12 ≈ S21 (reciprocal network)
-    EXPECT_NEAR(std::abs(S_matrix[0][1]), std::abs(S_matrix[1][0]), 0.01);
-
-    // Symmetry: S11 ≈ S22 (symmetric network)
-    EXPECT_NEAR(std::abs(S_matrix[0][0]), std::abs(S_matrix[1][1]), 0.01);
+    expect_matrix(sparam_result.frequency_points[0].S_matrix, {{0.5, 0.5}, {0.5, 0.5}});
 }
 
 TEST(SParam, ImpedanceMatching) {
-    // Matched network: 50Ω port - 50Ω resistor - 50Ω port
-    // Expected: S11 ≈ 0 (no reflection), S21 ≈ 0.5 (voltage division)
+    // 50 ohm in series between ports of 50 ohm: port 1 sees 100 ohm, so
+    // S11 = (100 - 50) / (100 + 50) = 1/3, and S21 = 100 / 150 = 2/3
 
     std::string netlist = R"(* Impedance matching test
 R1 in out 50
@@ -170,19 +195,13 @@ R1 in out 50
     SParameterResult sparam_result = solver.solve();
 
     ASSERT_TRUE(sparam_result.success);
-    const auto& S = sparam_result.frequency_points[0].S_matrix;
-
-    // Perfect matching: |S11| should be small (near 0)
-    // In this simple network, S11 = (Zin - Z0) / (Zin + Z0)
-    // where Zin = R1 || Z0 = 50 || 50 = 25Ω
-    // S11 = (25 - 50) / (25 + 50) = -25/75 = -1/3 ≈ -0.333
-    Real S11_mag = std::abs(S[0][0]);
-    EXPECT_GT(S11_mag, 0.2);  // Should have some reflection
-    EXPECT_LT(S11_mag, 0.5);
+    expect_matrix(sparam_result.frequency_points[0].S_matrix,
+                  {{1.0 / 3.0, 2.0 / 3.0}, {2.0 / 3.0, 1.0 / 3.0}});
 }
 
 TEST(SParam, FrequencySweep) {
-    // RC low-pass filter: should show frequency-dependent behavior
+    // RC low-pass filter: the chain matrix [1 + Z Y, Z; Y, 1] with Z = 50 ohm
+    // and Y = jwC
 
     std::string netlist = R"(* RC low-pass filter test
 R1 in out 50
@@ -204,23 +223,19 @@ C1 out 0 1e-12
     SParameterResult sparam_result = solver.solve();
 
     ASSERT_TRUE(sparam_result.success);
-    EXPECT_GE(sparam_result.frequency_points.size(), 5);
+    ASSERT_EQ(sparam_result.frequency_points.size(), 6);  // five per decade
 
-    // Verify frequency sweep is monotonically increasing
-    for (size_t i = 1; i < sparam_result.frequency_points.size(); ++i) {
-        EXPECT_GT(sparam_result.frequency_points[i].frequency,
-                 sparam_result.frequency_points[i-1].frequency);
+    for (std::size_t i = 0; i < sparam_result.frequency_points.size(); ++i) {
+        const auto& point = sparam_result.frequency_points[i];
+        EXPECT_NEAR(point.frequency, 1e9 * std::pow(10.0, i / 5.0), 1.0);
+        const Complex y(0.0, 2.0 * std::numbers::pi * point.frequency * 1e-12);
+        expect_matrix(point.S_matrix, from_chain(1.0 + 50.0 * y, 50.0, y, 1.0));
     }
-
-    // At higher frequencies, transmission should decrease (low-pass filter)
-    Real S21_low = std::abs(sparam_result.frequency_points[0].S_matrix[1][0]);
-    Real S21_high = std::abs(sparam_result.frequency_points.back().S_matrix[1][0]);
-    EXPECT_GT(S21_low, S21_high * 0.9);  // Some attenuation at high freq
 }
 
 TEST(SParam, TransmissionLinePhaseDelay) {
     // Lossless T-line between two 50Ω ports
-    // Expect |S21| ≈ 1, phase ≈ -ω·TD, and |S11| ≈ 0 at the test frequency.
+    // S21 = S12 = e^{-jωTD}, and S11 = S22 = 0.
 
     constexpr Real td = 1e-9;        // 1 ns delay
     constexpr Real freq = 100e6;     // 100 MHz
@@ -247,26 +262,13 @@ T1 in 0 out 0 Z0=50 TD=1e-9
 
     ASSERT_TRUE(sparam_result.success);
     ASSERT_EQ(sparam_result.frequency_points.size(), 1);
-    const auto& S = sparam_result.frequency_points[0].S_matrix;
-
-    // Magnitude checks
-    EXPECT_NEAR(std::abs(S[1][0]), 1.0, 1e-3);  // |S21|
-    EXPECT_NEAR(std::abs(S[0][1]), 1.0, 1e-3);  // |S12| reciprocal
-    EXPECT_NEAR(std::abs(S[0][0]), 0.0, 1e-3);  // |S11| ~ 0
-    EXPECT_NEAR(std::abs(S[1][1]), 0.0, 1e-3);  // |S22| ~ 0
-
-    // Phase delay check for S21
-    auto phase = [](const Complex& z) { return std::atan2(z.imag(), z.real()); };
-    Real expected_phase = -omega * td;  // e^{-jωTD}
-    Real actual_phase = phase(S[1][0]);
-    // Wrap difference to [-pi, pi]
-    Real diff = std::remainder(actual_phase - expected_phase, 2.0 * M_PI);
-    EXPECT_NEAR(diff, 0.0, 1e-3);
+    const Complex through = std::polar(1.0, -omega * td);
+    expect_matrix(sparam_result.frequency_points[0].S_matrix, {{0.0, through}, {through, 0.0}});
 }
 
 TEST(SParam, TransmissionLineNearPoleStability) {
     // Frequencies where θ = ω·TD ≈ nπ (n = 1, 2, 4) — sin(θ) → 0.
-    // The cot/csc implementation should remain finite and still give |S21|≈1, |S11|≈0.
+    // cot θ and csc θ have a pole there; S21 = e^{-jθ} and S11 = 0 have none.
 
     constexpr Real td = 1e-9;  // 1 ns
     const Real f_start = 0.5e9;   // θ = π
@@ -295,24 +297,9 @@ T1 in 0 out 0 Z0=50 TD=1e-9
     ASSERT_EQ(sparam_result.frequency_points.size(), 5);
 
     for (const auto& fp : sparam_result.frequency_points) {
-        const auto& S = fp.S_matrix;
-        ASSERT_EQ(S.size(), 2);
-        ASSERT_EQ(S[0].size(), 2);
-
-        // Finite checks
-        auto finite = [](const Complex& z) {
-            return std::isfinite(z.real()) && std::isfinite(z.imag());
-        };
-        EXPECT_TRUE(finite(S[0][0]));
-        EXPECT_TRUE(finite(S[0][1]));
-        EXPECT_TRUE(finite(S[1][0]));
-        EXPECT_TRUE(finite(S[1][1]));
-
-        // Magnitude behavior for matched line
-        EXPECT_NEAR(std::abs(S[1][0]), 1.0, 5e-3);  // |S21|
-        EXPECT_NEAR(std::abs(S[0][1]), 1.0, 5e-3);  // |S12|
-        EXPECT_NEAR(std::abs(S[0][0]), 0.0, 5e-3);  // |S11|
-        EXPECT_NEAR(std::abs(S[1][1]), 0.0, 5e-3);  // |S22|
+        SCOPED_TRACE(fp.frequency);
+        const Complex through = std::polar(1.0, -2.0 * std::numbers::pi * fp.frequency * td);
+        expect_matrix(fp.S_matrix, {{0.0, through}, {through, 0.0}});
     }
 }
 
@@ -358,10 +345,10 @@ O1 in 0 out 0 R=200 L=1e-6 C=1e-12 G=1e-3 TD=5e-9
 }
 
 TEST(SParam, LossyTLine_MatchedSmallLoss) {
-    // Small losses: expect |S11| small, |S21| slightly below 1. L and C give
-    // Zc = sqrt(L/C) = 50 Ohm, matched to the ports, and TD a length of
-    // TD / sqrt(L C) = 0.2 m (telegrapher's two-port: |S11| = 9.3e-4,
-    // |S21| = 0.999 at 100 MHz)
+    // L and C give Zc = sqrt(L/C) = 50 Ohm, matched to the ports but for the
+    // loss, and TD a length of TD / sqrt(L C) = 0.2 m. The telegrapher's
+    // two-port has the chain matrix [cosh gl, Zc sinh gl; sinh gl / Zc,
+    // cosh gl]; |S11| = 9.3e-4 and |S21| = 0.999 at 100 MHz
     std::string netlist = R"(* Lossy O-line matched small loss
 O1 in 0 out 0 R=0.5 L=250e-9 C=100e-12 G=0 TD=1e-9
 .PORT 1 in 0 Z=50
@@ -381,16 +368,17 @@ O1 in 0 out 0 R=0.5 L=250e-9 C=100e-12 G=0 TD=1e-9
     SParameterSolver solver(*result.circuit, result.config);
     auto sparam = solver.solve();
     ASSERT_TRUE(sparam.success);
-    auto& S = sparam.frequency_points[0].S_matrix;
-
-    EXPECT_NEAR(std::abs(S[0][0]), 0.0, 0.05);  // reflection small
-    EXPECT_NEAR(std::abs(S[1][1]), 0.0, 0.05);
-    EXPECT_GT(std::abs(S[1][0]), 0.9);          // small attenuation only
-    EXPECT_GT(std::abs(S[0][1]), 0.9);
+    const Complex jw(0.0, 2.0 * std::numbers::pi * 100e6);
+    const Complex series = 0.5 + jw * 250e-9, shunt = jw * 100e-12;
+    const Complex gl = 0.2 * std::sqrt(series * shunt), zc = std::sqrt(series / shunt);
+    expect_matrix(sparam.frequency_points[0].S_matrix,
+                  from_chain(std::cosh(gl), zc * std::sinh(gl), std::sinh(gl) / zc, std::cosh(gl)));
 }
 
 TEST(SParam, DifferentImpedances) {
-    // Mixed impedances: 50Ω port and 75Ω port
+    // 60 ohm in series between a port of 50 ohm and one of 75 ohm:
+    // S11 = (60 + 75 - 50) / 185, S22 = (60 + 50 - 75) / 185 and
+    // S21 = S12 = 2 sqrt(50 75) / 185
 
     std::string netlist = R"(* Mixed impedance test
 R1 in out 60
@@ -410,18 +398,9 @@ R1 in out 60
     SParameterResult sparam_result = solver.solve();
 
     ASSERT_TRUE(sparam_result.success);
-    const auto& S = sparam_result.frequency_points[0].S_matrix;
-
-    // S11 and S22 should be different due to impedance mismatch
-    Real S11_mag = std::abs(S[0][0]);
-    Real S22_mag = std::abs(S[1][1]);
-
-    // Both should show some reflection
-    EXPECT_GT(S11_mag, 0.0);
-    EXPECT_GT(S22_mag, 0.0);
-
-    // Reciprocity still holds: |S12| = |S21|
-    EXPECT_NEAR(std::abs(S[0][1]), std::abs(S[1][0]), 0.01);
+    const Real through = 2.0 * std::sqrt(50.0 * 75.0) / 185.0;
+    expect_matrix(sparam_result.frequency_points[0].S_matrix,
+                  {{85.0 / 185.0, through}, {through, 35.0 / 185.0}});
 }
 
 // ============================================================================
@@ -450,10 +429,10 @@ TEST(Touchstone, TwoPort_MA_Format) {
     SParameterPoint point;
     point.frequency = 1e9;  // 1 GHz
     point.S_matrix.resize(2, std::vector<Complex>(2));
-    point.S_matrix[0][0] = Complex(0.1, 0.0);   // S11
-    point.S_matrix[0][1] = Complex(0.8, 0.1);   // S12
-    point.S_matrix[1][0] = Complex(0.8, 0.1);   // S21
-    point.S_matrix[1][1] = Complex(0.1, 0.0);   // S22
+    point.S_matrix[0][0] = std::polar(0.1, 0.0);                       // S11
+    point.S_matrix[0][1] = std::polar(0.2, std::numbers::pi / 6);      // S12
+    point.S_matrix[1][0] = std::polar(0.8, -std::numbers::pi / 2);     // S21
+    point.S_matrix[1][1] = std::polar(0.4, 3 * std::numbers::pi / 4);  // S22
 
     result.frequency_points.push_back(point);
 
@@ -462,26 +441,17 @@ TEST(Touchstone, TwoPort_MA_Format) {
     bool success = TouchstoneWriter::write(filename, result, TouchstoneWriter::Format::MA);
     ASSERT_TRUE(success);
 
-    // Verify file contents
-    std::ifstream ifs(filename);
-    ASSERT_TRUE(ifs.is_open());
-
-    std::string line;
-
-    // Read header
-    std::getline(ifs, line);
-    EXPECT_EQ(line.substr(0, 11), "# Hz S MA R");
-
-    // Skip comment lines
-    while (std::getline(ifs, line)) {
-        if (line[0] != '!') break;
+    // Touchstone 1.1: magnitude and angle in degrees, S21 before S12 in a
+    // file of two ports
+    std::string option;
+    const auto lines = touchstone_data(filename, option);
+    EXPECT_EQ(option, "# Hz S MA R 50");
+    ASSERT_EQ(lines.size(), 1u);
+    const std::vector<Real> expected = {1e9, 0.1, 0.0, 0.8, -90.0, 0.2, 30.0, 0.4, 135.0};
+    ASSERT_EQ(lines[0].size(), expected.size());
+    for (std::size_t k = 0; k < expected.size(); ++k) {
+        EXPECT_NEAR(lines[0][k], expected[k], 1e-6 * std::abs(expected[k])) << k;
     }
-
-    // Verify data line exists
-    EXPECT_FALSE(line.empty());
-    EXPECT_TRUE(line.find("1.000000e+09") != std::string::npos);  // Frequency
-
-    ifs.close();
 }
 
 TEST(Touchstone, FourPort_DB_Format) {
@@ -503,10 +473,11 @@ TEST(Touchstone, FourPort_DB_Format) {
     point.frequency = 2e9;  // 2 GHz
     point.S_matrix.resize(4, std::vector<Complex>(4));
 
-    // Fill with dummy data
+    // Each entry has a magnitude and an angle of its own
     for (int i = 0; i < 4; ++i) {
         for (int j = 0; j < 4; ++j) {
-            point.S_matrix[i][j] = (i == j) ? Complex(0.1, 0.0) : Complex(0.01, 0.01);
+            point.S_matrix[i][j] = std::polar(std::pow(10.0, -(4 * i + j + 1) / 20.0),
+                                              (10.0 * i + j) * std::numbers::pi / 180.0);
         }
     }
 
@@ -517,25 +488,21 @@ TEST(Touchstone, FourPort_DB_Format) {
     bool success = TouchstoneWriter::write(filename, result, TouchstoneWriter::Format::DB);
     ASSERT_TRUE(success);
 
-    // Verify file contents
-    std::ifstream ifs(filename);
-    ASSERT_TRUE(ifs.is_open());
-
-    std::string line;
-
-    // Read header
-    std::getline(ifs, line);
-    EXPECT_EQ(line.substr(0, 11), "# Hz S DB R");
-
-    // Skip comment lines
-    while (std::getline(ifs, line)) {
-        if (line[0] != '!') break;
+    // Touchstone 1.1: the matrix row by row, each row on a line of its own,
+    // the frequency before the first; decibels and degrees
+    std::string option;
+    const auto lines = touchstone_data(filename, option);
+    EXPECT_EQ(option, "# Hz S DB R 50");
+    ASSERT_EQ(lines.size(), 4u);
+    EXPECT_EQ(lines[0].at(0), 2e9);
+    for (int i = 0; i < 4; ++i) {
+        const std::size_t first = i == 0 ? 1 : 0;
+        ASSERT_EQ(lines[i].size(), first + 8);
+        for (int j = 0; j < 4; ++j) {
+            EXPECT_NEAR(lines[i][first + 2 * j], -(4 * i + j + 1), 1e-5) << i << j;
+            EXPECT_NEAR(lines[i][first + 2 * j + 1], 10 * i + j, 1e-5) << i << j;
+        }
     }
-
-    // Verify frequency line
-    EXPECT_TRUE(line.find("2.000000e+09") != std::string::npos);
-
-    ifs.close();
 }
 
 // ============================================================================
@@ -572,16 +539,18 @@ R2 mid out 25
     bool write_success = TouchstoneWriter::write(filename, sparam_result);
     ASSERT_TRUE(write_success);
 
-    // Verify file exists and has content
-    std::ifstream ifs(filename);
-    ASSERT_TRUE(ifs.is_open());
-
-    std::string content((std::istreambuf_iterator<char>(ifs)),
-                       std::istreambuf_iterator<char>());
-    EXPECT_GT(content.size(), 100);  // Should have reasonable content
-    EXPECT_TRUE(content.find("# Hz S MA R 50") != std::string::npos);
-
-    ifs.close();
+    // 50 ohm in series: S11 = S22 = 1/3 and S21 = S12 = 2/3, all of angle 0
+    std::string option;
+    const auto lines = touchstone_data(filename, option);
+    EXPECT_EQ(option, "# Hz S MA R 50");
+    ASSERT_EQ(lines.size(), 2u);
+    for (int k = 0; k < 2; ++k) {
+        const std::vector<Real> expected = {(k + 1) * 1e9, 1.0 / 3, 0, 2.0 / 3, 0, 2.0 / 3, 0, 1.0 / 3, 0};
+        ASSERT_EQ(lines[k].size(), expected.size());
+        for (std::size_t n = 0; n < expected.size(); ++n) {
+            EXPECT_NEAR(lines[k][n], expected[n], 1e-6 * std::max(1.0, expected[n])) << n;
+        }
+    }
 }
 
 TEST(SParam_Integration, ComplexCircuit) {
@@ -609,23 +578,15 @@ R2 n2 out 50
     SParameterResult sparam_result = solver.solve();
 
     ASSERT_TRUE(sparam_result.success);
-    EXPECT_GE(sparam_result.frequency_points.size(), 10);
+    ASSERT_EQ(sparam_result.frequency_points.size(), 21);  // ten per decade
 
-    // Verify frequency response characteristics
+    // The chain matrix of Z1 = 50 ohm + jwL in series, Y = jwC to ground and
+    // Z2 = 50 ohm in series
     for (const auto& point : sparam_result.frequency_points) {
-        const auto& S = point.S_matrix;
-
-        // Energy conservation (for lossless network, not strictly applicable here due to R)
-        // But we can check that magnitudes are reasonable
-        Real sum_mag_squared = 0.0;
-        for (int i = 0; i < 2; ++i) {
-            for (int j = 0; j < 2; ++j) {
-                sum_mag_squared += std::norm(S[i][j]);
-            }
-        }
-
-        // For passive network, sum should be ≤ 2 (energy conservation in 2-port)
-        EXPECT_LE(sum_mag_squared, 2.5);  // Allow some margin
+        SCOPED_TRACE(point.frequency);
+        const Complex jw(0.0, 2.0 * std::numbers::pi * point.frequency);
+        const Complex z1 = 50.0 + jw * 1e-9, y = jw * 1e-12, z2 = 50.0;
+        expect_matrix(point.S_matrix, from_chain(1.0 + z1 * y, z1 + z2 + z1 * y * z2, y, 1.0 + y * z2));
     }
 }
 
