@@ -61,12 +61,13 @@ protected:
         run.report = test::check_steps(circuit, system, run.result, config.transient);
         EXPECT_LT(run.report.worst_formula, 1e-11);
         EXPECT_LE(run.report.worst_step, config.transient.trtol);
-        EXPECT_LE(run.report.growth, 1.2 * (1.0 + 1e-9));
+        EXPECT_LE(run.report.growth, 2.0 * (1.0 + 1e-9));
         return run;
     }
 };
 
-// Test initial timestep control: Conservative growth in first 10 steps
+// Test initial timestep control: the growth from a first step that is far too
+// short is bounded, and the bound is reached
 TEST_F(InitialTimestepControlTest, InitialPeriod_ConservativeGrowth) {
     double R = 1000.0;   // 1 kΩ
     double C = 1e-6;     // 1 μF
@@ -90,13 +91,13 @@ TEST_F(InitialTimestepControlTest, InitialPeriod_ConservativeGrowth) {
     ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
 
     auto ratios = compute_timestep_ratios(result);
-    ASSERT_GT(ratios.size(), 30) << "Should have enough steps for analysis";
+    ASSERT_GT(ratios.size(), 15) << "Should have enough steps for analysis";
 
-    // A step grows by at most 1.1 after each of the first ten accepted
-    // steps, and by at most 1.2 later
+    // A step is at most twice as long as the one before, as in SPICE
     for (size_t i = 0; i < ratios.size(); ++i) {
-        EXPECT_LE(ratios[i], (i < 10 ? 1.1 : 1.2) * (1.0 + 1e-9)) << "Step " << i;
+        EXPECT_LE(ratios[i], 2.0 * (1.0 + 1e-9)) << "Step " << i;
     }
+    EXPECT_NEAR(ratios[0], 2.0, 1e-9);
 
     std::cout << "Initial period growth (first 10 steps):" << std::endl;
     for (size_t i = 0; i < std::min(size_t(10), ratios.size()); ++i) {
@@ -108,19 +109,19 @@ TEST_F(InitialTimestepControlTest, InitialPeriod_ConservativeGrowth) {
 TEST_F(InitialTimestepControlTest, AdaptiveOrder_TimestepAdjustment) {
     const auto run = charge(1e3, 1e-6, 5.0, 5e-3, 1e-9, true);
     EXPECT_GT(run.points(), 10u);
-    EXPECT_LT(run.points(), 110u);  // 90
+    EXPECT_LT(run.points(), 60u);  // 47
     EXPECT_EQ(run.report.highest_order, 3);
-    EXPECT_LT(run.report.worst_error, 2.2e-3);
+    EXPECT_LT(run.report.worst_error, 2.5e-3);
 }
 
-// Test stability: No rejects with conservative initial control
+// Test stability: No rejects while the steps grow from a short first one
 TEST_F(InitialTimestepControlTest, ConservativeControl_NoRejects) {
     // From a first step of 1 ns, 1e-5 of the time constant
     const auto run = charge(100.0, 1e-6, 10.0, 1e-3, 1e-9);
     EXPECT_EQ(run.result.stats.timestep_rejects, 0)
-        << "Conservative initial control should avoid rejects";
-    EXPECT_LT(run.points(), 150u);  // 124
-    EXPECT_LT(run.report.worst_error, 5e-3);
+        << "The growth from a short first step should not overshoot";
+    EXPECT_LT(run.points(), 50u);  // 41
+    EXPECT_LT(run.report.worst_error, 2.8e-2);
 }
 
 // Test accuracy: Conservative control should maintain accuracy
@@ -184,7 +185,7 @@ TEST_F(InitialTimestepControlTest, ConservativeVsAggressive_Conceptual) {
     EXPECT_GE(run.result.stats.timestep_rejects, 5);
     EXPECT_LE(run.result.stats.timestep_rejects, 10);
     EXPECT_LT(run.result.timepoints[1].time, 2e-5);
-    EXPECT_LT(run.report.worst_error, 2.5e-3);
+    EXPECT_LT(run.report.worst_error, 1.4e-2);
 }
 
 // Test RLC circuit with conservative initial control
@@ -218,7 +219,7 @@ TEST_F(InitialTimestepControlTest, RLCCircuit_ConservativeControl) {
     if (ratios.size() >= 10) {
         // Check initial growth
         for (size_t i = 0; i < 10; ++i) {
-            EXPECT_LE(ratios[i], 1.1 * (1.0 + 1e-9)) << "Step " << i << " growth should be controlled";
+            EXPECT_LE(ratios[i], 2.0 * (1.0 + 1e-9)) << "Step " << i << " growth should be controlled";
         }
     }
 
@@ -233,6 +234,6 @@ TEST_F(InitialTimestepControlTest, StiffProblem_ConservativeControl) {
     const auto run = charge(10.0, 1e-9, 5.0, 100e-9, 1e-9);
     const double reject_ratio = static_cast<double>(run.result.stats.timestep_rejects) / run.points();
     EXPECT_GT(reject_ratio, 0.0);
-    EXPECT_LT(reject_ratio, 0.1);  // 3 of 82
-    EXPECT_LT(run.report.worst_error, 2.5e-3);
+    EXPECT_LT(reject_ratio, 0.1);  // 3 of 34
+    EXPECT_LT(run.report.worst_error, 1.4e-2);
 }

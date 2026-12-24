@@ -92,7 +92,7 @@ TEST_F(TrapezoidalVariableStepTest, BasicRCCircuitAdaptive) {
 // Test 2: The steps grow, so the run takes fewer than the 500 of 10 us
 TEST_F(TrapezoidalVariableStepTest, AdaptiveTimestepEfficiency) {
     const auto run = run_rc(adaptive(5e-3));
-    EXPECT_LT(run.points(), 150u);  // 128
+    EXPECT_LT(run.points(), 100u);  // 86
     EXPECT_GT(run.report.longest, 3e-4);
     EXPECT_LT(run.report.worst_error, 1.3e-3);
 }
@@ -113,12 +113,12 @@ TEST_F(TrapezoidalVariableStepTest, EnergyConservationLCCircuit) {
     EXPECT_LT(run.report.worst_error, 0.2);  // the phase, after ten periods
 }
 
-// Test 4: The steps vary, and none grows by more than the limit of 1.2
+// Test 4: The steps vary, and none is more than twice as long as the one before
 TEST_F(TrapezoidalVariableStepTest, TimestepSizeVariation) {
     const auto run = run_rc(adaptive(5e-3));
     ASSERT_GT(run.points(), 10u);
-    EXPECT_GT(run.report.longest / run.path.t[1], 1e5);  // from 1 ns to 0.33 ms
-    EXPECT_LE(run.report.growth, 1.2 * (1.0 + 1e-9));
+    EXPECT_GT(run.report.longest / run.path.t[1], 1e5);  // from 1 ns to 0.39 ms
+    EXPECT_LE(run.report.growth, 2.0 * (1.0 + 1e-9));
 }
 
 // Test 5: The whole waveform, against 10 V (1 - exp(-t / 1 ms))
@@ -136,7 +136,7 @@ TEST_F(TrapezoidalVariableStepTest, DifferentTRTOLValues) {
     const auto medium = run_rc(adaptive(5e-3, 2.0));
     const auto tight = run_rc(adaptive(5e-3, 0.5));
     EXPECT_EQ(loose.points(), medium.points());
-    EXPECT_GT(tight.points(), medium.points() + 10);  // 154, 128
+    EXPECT_GT(tight.points(), medium.points() + 10);  // 116, 86
     EXPECT_LT(medium.report.worst_error, 1.3e-3);
     EXPECT_LT(tight.report.worst_error, 0.7 * medium.report.worst_error);
 }

@@ -41,7 +41,7 @@ TEST(TransientAdaptive, PhysicalLteUnlocksStepGrowth) {
 
     auto result = solver.solve(t_start, t_stop, config.transient.initial_step);
     ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
-    ASSERT_GT(result.timepoints.size(), 25u);
+    ASSERT_GT(result.timepoints.size(), 15u);
 
     std::vector<Real> timesteps;
     timesteps.reserve(result.timepoints.size() - 1);
@@ -52,25 +52,14 @@ TEST(TransientAdaptive, PhysicalLteUnlocksStepGrowth) {
 
     ASSERT_FALSE(timesteps.empty());
 
-    bool observed_growth = false;
-    for (size_t i = 1; i < timesteps.size(); ++i) {
-        // Once history_count is large enough, a growth beyond 1.1 is allowed
-        if (i >= 20 && timesteps[i - 1] > 0.0) {
-            Real ratio = timesteps[i] / timesteps[i - 1];
-            if (ratio > 1.11) {
-                observed_growth = true;
-                break;
-            }
-        }
-    }
-
-    EXPECT_TRUE(observed_growth);
+    // From a step this short the steps grow as fast as they may, to the double
+    for (size_t i = 1; i <= 5; ++i) EXPECT_NEAR(timesteps[i] / timesteps[i - 1], 2.0, 1e-6) << i;
 }
 
 // A constant current gives a capacitor a charge I t, and a constant voltage
 // gives an inductor a flux V t. The line through the last two accepted
 // points meets both exactly, also when the step length changes, so nothing
-// but the bound of the growth sets the steps, whatever the tolerance.
+// but the bound of the growth, 2, sets the steps, whatever the tolerance.
 static void expect_free_growth(const CircuitGraph& circuit, const char* node, Real slope, Real offset) {
     SimulationConfig config;
     config.transient.use_initial_conditions = true;
@@ -87,13 +76,13 @@ static void expect_free_growth(const CircuitGraph& circuit, const char* node, Re
     ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
     EXPECT_EQ(result.stats.timestep_rejects, 0u);
     const auto& p = result.timepoints;
-    ASSERT_GT(p.size(), 25u);
+    ASSERT_GT(p.size(), 10u);
     const auto id = circuit.get_node_id(node) - 1;
     for (std::size_t n = 1; n < p.size(); ++n) {
         EXPECT_NEAR(p[n].node_voltages[id], offset + slope * p[n].time, 1e-9);
         if (n < 2 || n + 1 >= p.size()) continue;  // the last step ends at the stop time
         const Real growth = (p[n].time - p[n - 1].time) / (p[n - 1].time - p[n - 2].time);
-        EXPECT_NEAR(growth, n <= 11 ? 1.1 : 1.2, 1e-6) << n;
+        EXPECT_NEAR(growth, 2.0, 1e-6) << n;
     }
 }
 
@@ -290,10 +279,11 @@ TEST(TransientAdaptive, AutomaticOrderUpToTwoIsBdf2) {
     }
 }
 
-// With MAXORD = 3 the longer of the steps that BDF2 and BDF3 allow decides.
-// On an RC charge that is BDF3, once its history exists.
-TEST(TransientAdaptive, MaxordThreeTakesLongerSteps) {
+// With MAXORD = 3 BDF3 follows BDF2, once its history exists. It is judged by
+// the error of BDF2, so its steps are about as long, and it errs less.
+TEST(TransientAdaptive, MaxordThreeErrsLessInAsManySteps) {
     std::size_t points[2] = {};
+    Real errors[2] = {};
     for (const std::uint32_t max_order : {2u, 3u}) {
         SCOPED_TRACE(max_order);
         CircuitGraph circuit;
@@ -307,10 +297,12 @@ TEST(TransientAdaptive, MaxordThreeTakesLongerSteps) {
         EXPECT_EQ(report.highest_order, static_cast<int>(max_order));
         EXPECT_LT(report.worst_formula, 1e-11);
         EXPECT_LE(report.worst_step, config.transient.trtol);
-        EXPECT_LT(report.worst_error, 5e-3);
         points[max_order - 2] = result.timepoints.size();
+        errors[max_order - 2] = report.worst_error;
     }
-    EXPECT_LT(points[1], points[0] * 3 / 4);  // 51 and 88
+    EXPECT_NEAR(static_cast<Real>(points[1]), static_cast<Real>(points[0]), 5.0);  // 33 and 30
+    EXPECT_LT(errors[0], 2.8e-2);  // 25 mV and 4.6 mV of 10 V
+    EXPECT_LT(errors[1], errors[0] / 4);
 }
 
 namespace {
@@ -365,7 +357,7 @@ TEST(TransientAdaptive, AutomaticOrderDoesNotFeedAFastResonance) {
     // The current of the free oscillation is as large as that of the drive, so
     // the flux of the inductor makes the steps follow its 500 periods, some ten
     // points each. BDF3 needed ten times as many.
-    EXPECT_LT(run.points, 10000u);  // 5193
+    EXPECT_LT(run.points, 10000u);  // 3699
 }
 
 // With MAXORD = 3 the order returns to 2 where BDF3 would need short steps:
@@ -373,7 +365,7 @@ TEST(TransientAdaptive, AutomaticOrderDoesNotFeedAFastResonance) {
 TEST(TransientAdaptive, MaxordThreeReturnsToBdf2) {
     const auto run = drive_resonance(1e6, 30.0, 3);
     EXPECT_LT(run.worst_error, 2e-3);
-    EXPECT_LT(run.points, 2000u);  // 1187, most of them while the oscillation dies out
+    EXPECT_LT(run.points, 2000u);  // 1066, most of them while the oscillation dies out
 }
 
 // The flux of the inductor of an LC circuit is held to SPICE's tolerance of

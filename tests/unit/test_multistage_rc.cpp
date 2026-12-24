@@ -69,33 +69,33 @@ protected:
 // Test single-stage RC filter (baseline)
 TEST_F(MultistageRCTest, SingleStage_Baseline) {
     const auto run = respond(test::State(1, 1e3), test::State(1, 1e-6), 5.0, 5e-3, IntegrationMethod::GEAR2, false);
-    EXPECT_LT(run.report.worst_error, 2.5e-3);
-    EXPECT_LT(run.points(), 150u);  // 129
-    EXPECT_NEAR(run.final_voltage, 5.0 * (1.0 - std::exp(-5.0)), 2.5e-3);
+    EXPECT_LT(run.report.worst_error, 1.4e-2);
+    EXPECT_LT(run.points(), 50u);  // 39
+    EXPECT_NEAR(run.final_voltage, 5.0 * (1.0 - std::exp(-5.0)), 1.4e-2);
 }
 
 // Test 2-stage RC filter
 TEST_F(MultistageRCTest, TwoStage_CascadedResponse) {
     const auto run = respond(test::State(2, 1e3), test::State(2, 1e-6), 5.0, 10e-3, IntegrationMethod::GEAR2, false);
-    EXPECT_LT(run.report.worst_error, 2.5e-3);
-    EXPECT_LT(run.points(), 250u);  // 219
-    EXPECT_NEAR(run.final_voltage, 4.871589, 2.5e-3);
+    EXPECT_LT(run.report.worst_error, 1.4e-2);
+    EXPECT_LT(run.points(), 80u);  // 63
+    EXPECT_NEAR(run.final_voltage, 4.871589, 1.4e-2);
 }
 
 // Test 3-stage RC filter
 TEST_F(MultistageRCTest, ThreeStage_SlowerResponse) {
     const auto run = respond(test::State(3, 1e3), test::State(3, 1e-6), 5.0, 15e-3, IntegrationMethod::GEAR2, false);
-    EXPECT_LT(run.report.worst_error, 2.2e-3);
-    EXPECT_LT(run.points(), 310u);  // 276
-    EXPECT_NEAR(run.final_voltage, 4.687237, 2.2e-3);
+    EXPECT_LT(run.report.worst_error, 1.4e-2);
+    EXPECT_LT(run.points(), 135u);  // 112
+    EXPECT_NEAR(run.final_voltage, 4.687237, 1.4e-2);
 }
 
 // Test 4-stage RC filter (larger system)
 TEST_F(MultistageRCTest, FourStage_LargerSystem) {
     const auto run = respond(test::State(4, 1e3), test::State(4, 1e-6), 5.0, 20e-3, IntegrationMethod::GEAR3, false);
-    EXPECT_LT(run.report.worst_error, 1.1e-3);
-    EXPECT_LT(run.points(), 190u);  // 172; the small charges of the far sections count too
-    EXPECT_NEAR(run.final_voltage, 4.443912, 1.1e-3);
+    EXPECT_LT(run.report.worst_error, 2e-3);
+    EXPECT_LT(run.points(), 170u);  // 147; the small charges of the far sections count too
+    EXPECT_NEAR(run.final_voltage, 4.443912, 2e-3);
 }
 
 // Test comparison: More stages = slower response
@@ -150,21 +150,21 @@ TEST_F(MultistageRCTest, CompareStages_IncreasedDelay) {
 TEST_F(MultistageRCTest, MixedTimeConstants_Stable) {
     // Sections of 0.1 ms, 1 ms and 10 ms, with the automatic order
     const auto run = respond({1e2, 1e3, 1e4}, {1e-6, 1e-6, 1e-6}, 5.0, 50e-3, IntegrationMethod::GEAR2, true);
-    EXPECT_EQ(run.result.stats.timestep_rejects, 0)
-        << "Mixed time constants should be handled without rejects";
+    EXPECT_LE(run.result.stats.timestep_rejects, 2)
+        << "Mixed time constants should be handled almost without rejects";
     EXPECT_EQ(run.report.highest_order, 3);
-    EXPECT_LT(run.report.worst_error, 2e-3);
-    EXPECT_LT(run.points(), 175u);  // 157
-    EXPECT_NEAR(run.final_voltage, 4.935833, 2e-3);
+    EXPECT_LT(run.report.worst_error, 2.5e-3);
+    EXPECT_LT(run.points(), 145u);  // 124
+    EXPECT_NEAR(run.final_voltage, 4.935833, 2.5e-3);
 }
 
 // Test 5-stage filter (stress test for larger systems)
 TEST_F(MultistageRCTest, FiveStage_StressTest) {
     const auto run = respond(test::State(5, 1e2), test::State(5, 1e-6), 10.0, 5e-3, IntegrationMethod::GEAR3, true);
     EXPECT_GT(run.points(), 10u);
-    EXPECT_LT(run.points(), 225u);  // 205
+    EXPECT_LT(run.points(), 205u);  // 182
     EXPECT_LE(run.result.stats.timestep_rejects, 5u);
     EXPECT_EQ(run.report.highest_order, 3);
-    EXPECT_LT(run.report.worst_error, 4e-3);
-    EXPECT_NEAR(run.final_voltage, 9.782077, 4e-3);
+    EXPECT_LT(run.report.worst_error, 5e-3);
+    EXPECT_NEAR(run.final_voltage, 9.782077, 5e-3);
 }

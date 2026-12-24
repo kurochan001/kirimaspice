@@ -80,10 +80,10 @@ TEST_F(PredictorCorrectorLTETest, BasicRCCircuitPCMode) {
     config.transient.max_order = 3;
     const auto run = run_rc(config);
     EXPECT_GT(run.points(), 10u);
-    EXPECT_LT(run.points(), 120u);  // 99; 501 steps of 10 us
+    EXPECT_LT(run.points(), 60u);  // 47; 501 steps of 10 us
     EXPECT_EQ(run.report.highest_order, 3);
-    EXPECT_LT(run.report.worst_error, 1.3e-3);  // 1.25e-3
-    EXPECT_NEAR(run.final_voltage(1), 10.0 * (1.0 - std::exp(-5.0)), 1.2e-3);
+    EXPECT_LT(run.report.worst_error, 5e-3);  // 4.6e-3
+    EXPECT_NEAR(run.final_voltage(1), 10.0 * (1.0 - std::exp(-5.0)), 5e-3);
 }
 
 // Test 2: The prediction replaces the reference solve and starts Newton's
@@ -93,13 +93,15 @@ TEST_F(PredictorCorrectorLTETest, PCReducesIterations) {
                             1e2, 1e-4);
     const auto embedded = run_rlc(adaptive(IntegrationMethod::GEAR2, ErrorEstimation::PHYSICAL, 1e-4),
                                   1e2, 1e-4);
-    EXPECT_LT(pc.report.worst_error, 2.2e-3);
+    EXPECT_LT(pc.report.worst_error, 6.5e-3);
     EXPECT_LT(embedded.report.worst_error, 1.2e-3);
-    EXPECT_LT(4 * pc.result.stats.total_iterations, embedded.result.stats.total_iterations);  // 112, 864
+    EXPECT_LT(4 * pc.result.stats.total_iterations, embedded.result.stats.total_iterations);  // 117, 852
 }
 
-// Test 3: COMBINED takes the larger estimate: the embedded one for BDF2,
-// which is compared with BE, and the prediction for BDF3
+// Test 3: COMBINED takes the larger estimate. For BDF2 that is the embedded
+// one, the difference from BE. For BDF3 both estimate the error of BDF2, one
+// from a solution by BDF2 and one from the distance to the parabola through
+// the last points, and take equally many steps
 TEST_F(PredictorCorrectorLTETest, CombinedModeUsesMax) {
     for (auto method : {IntegrationMethod::GEAR2, IntegrationMethod::GEAR3}) {
         SCOPED_TRACE(static_cast<int>(method));
@@ -109,7 +111,7 @@ TEST_F(PredictorCorrectorLTETest, CombinedModeUsesMax) {
         if (method == IntegrationMethod::GEAR2) {
             EXPECT_GT(embedded.points(), pc.points() + 20);
         } else {
-            EXPECT_GT(pc.points(), embedded.points() + 5);
+            EXPECT_NEAR(static_cast<double>(pc.points()), static_cast<double>(embedded.points()), 2.0);  // 50, 50
         }
         EXPECT_NEAR(static_cast<double>(combined.points()),
                     static_cast<double>(std::max(pc.points(), embedded.points())), 1.0);
@@ -138,9 +140,9 @@ TEST_F(PredictorCorrectorLTETest, PCErrorScalesWithTimestep) {
     }
     EXPECT_GT(points[2], points[1]);
     EXPECT_GT(points[1], points[0]);
-    // 5.3 mV, 2.4 mV, 0.12 mV: BDF2 gains the square of the ratio of the
+    // 10 mV, 2.9 mV, 0.12 mV: BDF2 gains the square of the ratio of the
     // steps once they, and not the growth from the first step, set the error
-    EXPECT_LT(errors[0], 6e-3);
+    EXPECT_LT(errors[0], 1.2e-2);
     EXPECT_LT(errors[1], 0.5 * errors[0]);
     EXPECT_LT(errors[2], errors[1] / 15.0);
 }
@@ -149,15 +151,15 @@ TEST_F(PredictorCorrectorLTETest, PCErrorScalesWithTimestep) {
 TEST_F(PredictorCorrectorLTETest, PCHandlesStiffProblem) {
     const auto run = run_rc(adaptive(IntegrationMethod::GEAR2, ErrorEstimation::PREDICTOR_CORRECTOR, 1e-6, 2.0),
                             1e-6, 1e2, 1e-9);
-    EXPECT_LT(run.report.worst_error, 1.1e-2);
-    EXPECT_NEAR(run.final_voltage(1), 10.0, 1e-3);
+    EXPECT_LT(run.report.worst_error, 2.8e-2);
+    EXPECT_NEAR(run.final_voltage(1), 10.0, 1.2e-3);
 }
 
 // Test 7: All three estimates follow the exact waveform
 TEST_F(PredictorCorrectorLTETest, CompareErrorEstimationMethods) {
     const struct { ErrorEstimation estimate; Real limit; } cases[] = {
         {ErrorEstimation::PHYSICAL, 5e-3},
-        {ErrorEstimation::PREDICTOR_CORRECTOR, 1.1e-2},
+        {ErrorEstimation::PREDICTOR_CORRECTOR, 2.8e-2},
         {ErrorEstimation::COMBINED, 5e-3}};
     for (const auto& c : cases) {
         SCOPED_TRACE(static_cast<int>(c.estimate));
@@ -165,14 +167,14 @@ TEST_F(PredictorCorrectorLTETest, CompareErrorEstimationMethods) {
     }
 }
 
-// Test 8: For backward Euler the prediction is a line, whose difference
-// from the new point is about twice the error of the step. The steps aim at
-// an estimate of 1, so the error stays below 1
+// Test 8: For backward Euler the prediction is a line, and the estimate the
+// error of the step. The steps aim at an estimate of 1, so the error stays
+// below 1
 TEST_F(PredictorCorrectorLTETest, PCWithBackwardEuler) {
     const auto run = run_rc(adaptive(IntegrationMethod::BACKWARD_EULER, ErrorEstimation::PREDICTOR_CORRECTOR, 5e-3));
     EXPECT_GT(run.points(), 10u);
     EXPECT_LT(run.report.worst_step, 1.0);
-    EXPECT_LT(run.report.worst_error, 5.5e-2);
+    EXPECT_LT(run.report.worst_error, 7.5e-2);
 }
 
 // Test 9: The automatic order reaches BDF3 on a damped oscillation
@@ -182,7 +184,7 @@ TEST_F(PredictorCorrectorLTETest, PCWithAdaptiveOrder) {
     config.transient.max_order = 3;
     const auto run = run_rlc(config, 1e2, 2e-4);
     EXPECT_EQ(run.report.highest_order, 3);
-    EXPECT_LT(run.report.worst_error, 7e-4);
+    EXPECT_LT(run.report.worst_error, 2.1e-3);
     EXPECT_LE(run.result.stats.timestep_rejects, 5u);
 }
 

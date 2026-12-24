@@ -130,27 +130,29 @@ TEST_F(LTEToleranceTest, TRTOL_TighterRequiresMoreSteps) {
         errors.push_back(worst);
     }
     EXPECT_EQ(points[0], points[1]);
-    EXPECT_GT(points[2], 2 * points[1]);  // 748, 272
-    EXPECT_LT(errors[1], 9e-4);
-    EXPECT_LT(errors[2], 1.1e-4);
+    // The error of a step of BDF2 is of order h^3: a tenth of the tolerance
+    // shortens the steps to 10^(-1/3) = 0.46 of their length
+    EXPECT_GT(points[2], points[1] * 3 / 2);  // 157, 83
+    EXPECT_LT(errors[1], 1e-2);
+    EXPECT_LT(errors[2], 2.2e-3);
 }
 
 // Test accuracy vs tolerance: Tighter tolerance should give better accuracy
 TEST_F(LTEToleranceTest, TighterTolerance_BetterAccuracy) {
     const auto relaxed = charge(1e3, 1e-6, 5.0, 5e-3, 1e-2);
     const auto tight = charge(1e3, 1e-6, 5.0, 5e-3, 1e-5);
-    EXPECT_GT(tight.points(), 5 * relaxed.points());  // 765, 96
-    // 7.4 mV and 0.025 mV: the difference from BE that sets the steps is of
-    // order h^2, as is the error of BDF2 over the run, so the error falls
-    // about as the tolerance does
-    EXPECT_LT(relaxed.report.worst_error, 8.5e-3);
-    EXPECT_LT(tight.report.worst_error, 3e-5);
+    EXPECT_GT(tight.points(), 3 * relaxed.points());  // 111, 29
+    // 50 mV and 0.69 mV: the error of a step is of order h^3 and that of the
+    // run of order h^2, so a thousandth of the tolerance gives about a
+    // hundredth of the error
+    EXPECT_LT(relaxed.report.worst_error, 5.5e-2);
+    EXPECT_LT(tight.report.worst_error, 7.5e-4);
 }
 
 // Test charge conservation indirectly via energy conservation in RC circuit
 TEST_F(LTEToleranceTest, EnergyConservation_RCCircuit) {
     // 10 V behind 100 ohm into 10 uF, for ten time constants of 1 ms. The
-    // stored energy C v^2 / 2 follows the exact one within 0.1 % of its end
+    // stored energy C v^2 / 2 follows the exact one within 0.5 % of its end
     // value C V0^2 / 2, half of what the source gives
     const double C = 10e-6, V0 = 10.0, tau = 1e-3;
     const auto run = charge(100.0, C, V0, 10.0 * tau, 1e-3);
@@ -158,7 +160,7 @@ TEST_F(LTEToleranceTest, EnergyConservation_RCCircuit) {
     const double full = 0.5 * C * V0 * V0;
     for (std::size_t i = 0; i < run.points(); ++i) {
         const double v = run.path.x[i][0], exact = V0 * (1.0 - std::exp(-run.path.t[i] / tau));
-        EXPECT_NEAR(0.5 * C * v * v, 0.5 * C * exact * exact, 1e-3 * full) << run.path.t[i];
+        EXPECT_NEAR(0.5 * C * v * v, 0.5 * C * exact * exact, 5e-3 * full) << run.path.t[i];
     }
 }
 

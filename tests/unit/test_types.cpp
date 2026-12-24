@@ -35,7 +35,7 @@ TEST(TypesTest, SimulationConfigDefaults) {
     EXPECT_DOUBLE_EQ(config.transient.initial_step, 1e-9);
 
     EXPECT_EQ(config.transient.method, IntegrationMethod::TRAPEZOIDAL);
-    EXPECT_EQ(config.transient.error_est, ErrorEstimation::PHYSICAL);
+    EXPECT_EQ(config.transient.error_est, ErrorEstimation::PREDICTOR_CORRECTOR);
 }
 
 // Test SolverStats initialization
