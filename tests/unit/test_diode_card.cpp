@@ -80,10 +80,10 @@ TEST(DiodeCard, UnusedNamesAreWarned) {
     const auto previous = spdlog::default_logger();
     spdlog::set_default_logger(logger);
     parser::NetlistParser parser;
-    parser.parse_string("t\nV1 a 0 1\nD1 a 0 DM AREA=2\n.model DM D IS=1e-14 FOO=3\n.end\n");
+    parser.parse_string("t\nV1 a 0 1\nD1 a 0 DM PJ=2\n.model DM D IS=1e-14 FOO=3\n.end\n");
     spdlog::set_default_logger(previous);
     EXPECT_NE(captured.str().find("Diode model DM: foo is not used"), std::string::npos) << captured.str();
-    EXPECT_NE(captured.str().find("D1: 'AREA=2' is not used"), std::string::npos) << captured.str();
+    EXPECT_NE(captured.str().find("D1: 'PJ=2' is not used"), std::string::npos) << captured.str();
 }
 
 TEST(DiodeCard, GminIsInParallelWithTheJunction) {
