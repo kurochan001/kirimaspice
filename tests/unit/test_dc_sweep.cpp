@@ -631,15 +631,17 @@ TEST(TemperatureReachesDevices, FinFET) {
     EXPECT_NEAR(configured_27c, at_27c, 1e-12 * std::abs(at_27c));
 }
 
-// The FinFET's square law carries the gain factor u0 Cox Weff / L, with
-// Weff = NFIN HFIN and Cox = 3.9 eps0 / TOX. In saturation
-// Id = 0.5 beta (VGS - Vth + DIBL VDS)^2, and halving L doubles the current.
+// The FinFET's square law carries the gain factor beta = u0 Cox Weff / L, with
+// Weff = NFIN (2 HFIN + TFIN) and Cox = 3.9 eps0 / TOX. In saturation, far
+// above the threshold, Id = 0.5 beta Vov^2 / (1 + u0 Vov / (2 VSAT L)) with
+// Vov = VGS - Vth + DIBL VDS, and halving L doubles the current when VSAT
+// does not limit it.
 TEST(FinFETGainFactor, HasTheChannelLength) {
-    auto drain_current = [](Real l) {
+    auto drain_current = [](Real l, Real vsat) {
         CircuitGraph circuit;
-        circuit.add_voltage_source("VD", "d", "0", 0.8);
-        circuit.add_voltage_source("VG", "g", "0", 0.8);
-        circuit.add_finfet_n("M1", "d", "g", "0", 1, 30e-9, 7e-9, 0.4, 300e-4, 1e5, 70e-3,
+        circuit.add_voltage_source("VD", "d", "0", 1.2);
+        circuit.add_voltage_source("VG", "g", "0", 1.2);
+        circuit.add_finfet_n("M1", "d", "g", "0", 1, 30e-9, 7e-9, 0.4, 300e-4, vsat, 70e-3,
                              0.05, 1e-9, 1e-15, 1e-16, 0.0, 1.0, -1e-3, 300.15, l);
         SimulationConfig config;
         DCSolver solver(circuit, config);
@@ -649,23 +651,23 @@ TEST(FinFETGainFactor, HasTheChannelLength) {
         return -solver.get_branch_current("VD").value();
     };
     const Real cox = 3.9 * 8.854187817e-12 / 1e-9;
-    const Real beta = 300e-4 * cox * 30e-9 / 1e-6;
-    const Real vov = 0.8 - (0.4 - 0.05 * 0.8);
-    const Real expected = 0.5 * beta * vov * vov;
-    const Real at_1um = drain_current(1e-6);
-    EXPECT_NEAR(at_1um, expected, 1e-6 * expected);
-    EXPECT_NEAR(drain_current(0.5e-6), 2.0 * at_1um, 1e-6 * at_1um);
+    const Real beta = 300e-4 * cox * 67e-9 / 1e-6;
+    const Real vov = 1.2 - (0.4 - 0.05 * 1.2);
+    const Real expected = 0.5 * beta * vov * vov / (1.0 + 300e-4 * vov / (2.0 * 1e5 * 1e-6));
+    EXPECT_NEAR(drain_current(1e-6, 1e5), expected, 1e-6 * expected);
+    const Real unlimited = drain_current(1e-6, 1e15);
+    EXPECT_NEAR(drain_current(0.5e-6, 1e15), 2.0 * unlimited, 1e-6 * unlimited);
 }
 
 // A LEVEL=12 card sets the FinFET's parameters, the instance its gate
 // length, and what the card does not give keeps the device's default: two
-// 40 nm fins at L = 1 um carry 0.5 u0 Cox (2 x 40 nm) / L (VGS - Vth + DIBL
-// VDS)^2 with the defaults u0 = 300 cm^2/Vs, TOX = 1 nm, Vth = 0.4 V and
-// DIBL = 0.05.
+// 40 nm fins, each 2 x 40 nm + 7 nm around, carry the saturation current of
+// the test above with the defaults u0 = 300 cm^2/Vs, VSAT = 1e5 m/s,
+// TOX = 1 nm, Vth = 0.4 V and DIBL = 0.05.
 TEST(FinFETGainFactor, CardAndInstanceSetTheParameters) {
     parser::NetlistParser parser;
     auto parsed = parser.parse_string(
-        "finfet\nVD d 0 DC 0.8\nVG g 0 DC 0.8\nM1 d g 0 nf L=1u\n"
+        "finfet\nVD d 0 DC 1.2\nVG g 0 DC 1.2\nM1 d g 0 nf L=1u\n"
         ".model nf nmos level=12 nfin=2 hfin=40n\n.end\n");
     ASSERT_NE(parsed.circuit, nullptr);
     DCSolver solver(*parsed.circuit, parsed.config);
@@ -673,9 +675,9 @@ TEST(FinFETGainFactor, CardAndInstanceSetTheParameters) {
     SolverStats stats;
     ASSERT_EQ(solver.solve(solution, stats), ConvergenceStatus::SUCCESS);
     const Real cox = 3.9 * 8.854187817e-12 / 1e-9;
-    const Real beta = 300e-4 * cox * (2 * 40e-9) / 1e-6;
-    const Real vov = 0.8 - (0.4 - 0.05 * 0.8);
-    const Real expected = 0.5 * beta * vov * vov;
+    const Real beta = 300e-4 * cox * (2 * 87e-9) / 1e-6;
+    const Real vov = 1.2 - (0.4 - 0.05 * 1.2);
+    const Real expected = 0.5 * beta * vov * vov / (1.0 + 300e-4 * vov / (2.0 * 1e5 * 1e-6));
     EXPECT_NEAR(-solver.get_branch_current("VD").value(), expected, 1e-6 * expected);
 
     auto* m1 = dynamic_cast<devices::FinFET_N*>(parsed.circuit->get_device("M1").get());
@@ -713,10 +715,11 @@ TEST(FinFETGateCapacitance, ChargesThroughTheGateResistor) {
     EXPECT_NEAR(result.timepoints.back().node_voltages[g - 1], 1.0, 1e-3);
 }
 
-// Below the threshold the FinFET's current grows by a decade per SS of gate
-// voltage (the subthreshold swing, SS = n Vt ln 10): for SS = 70 mV/dec the
-// current at VGS = 0.35 V is 10^(0.1 / 0.07) times that at 0.25 V (both below
-// Vth - DIBL VDS = 0.36 V).
+// Far below the threshold the FinFET's current grows by a decade per SS of
+// gate voltage (the subthreshold swing, SS = n Vt ln 10): for SS = 70 mV/dec
+// the current at VGS = -0.45 V is 10^(0.1 / 0.07) times that at -0.55 V (the
+// threshold is Vth - DIBL VDS = 0.36 V; the transition to the square law
+// bends the curve by exp((VGS - 0.36 V) / (2 n Vt)), here below 2e-6).
 TEST(FinFETSubthreshold, CurrentGrowsOneDecadePerSwing) {
     auto drain_current = [](Real vgs) {
         CircuitGraph circuit;
@@ -732,7 +735,7 @@ TEST(FinFETSubthreshold, CurrentGrowsOneDecadePerSwing) {
         // less the GMIN of 1e-12 S across the channel
         return -solver.get_branch_current("VD").value() - 1e-12 * 0.8;
     };
-    const Real decades = std::log10(drain_current(0.35) / drain_current(0.25));
+    const Real decades = std::log10(drain_current(-0.45) / drain_current(-0.55));
     EXPECT_NEAR(decades, 0.1 / 70e-3, 1e-6);
 }
 

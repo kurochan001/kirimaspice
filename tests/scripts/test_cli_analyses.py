@@ -1159,29 +1159,39 @@ class CliAnalyses(unittest.TestCase):
     def test_finfet_poles_and_zeros_follow_the_biased_channel(self):
         # With the gate driven, H(s)=(s*Cgd-gm)/(1/R+gds+s*(Cl+Cgd)).
         # Reversing a saturated channel gives -gm at the gate and +gm at the drain.
-        beta = .03 * 3.9 * 8.854187817e-12 / 1e-9 * 40e-9 / .8e-6
+        # The current of the reference manual, with Weff = 2*40n+7n, SS = 70m
+        # for both polarities, and its derivatives by central differences.
+        def current(vgs, vds):
+            scale = 2 * .07 / math.log(10)
+            source, drain = (scale * math.log1p(math.exp(v / scale)) for v in (vgs - .4, vgs - .4 - vds))
+            velocity = .03 / (2 * .8e-6) * (source**2 - drain**2) / source
+            return 3.9 * 8.854187817e-12 / 1e-9 * 87e-9 * source * velocity / (1 + velocity / 1e5)
+
+        step = 1e-5
+        gm = (current(.75 + step, .8) - current(.75 - step, .8)) / (2 * step)
+        gds = (current(.75, .8 + step) - current(.75, .8 - step)) / (2 * step)
         for sign, model in ((1, "nmos"), (-1, "pmos")):
             for reverse in (False, True):
                 with self.subTest(model=model, reverse=reverse):
                     d, s = (0, .8 * sign) if reverse else (.8 * sign, 0)
                     direction = -1 if reverse else 1
-                    supply = d + 2000 * (sign * direction * .5 * beta * .35**2 + 1e-12 * (d - s))
-                    gm = direction * beta * .35
-                    gds = (beta * .35 if reverse else 0) + 1e-12
+                    supply = d + 2000 * (sign * direction * current(.75, .8) + 1e-12 * (d - s))
+                    gate = direction * gm
+                    channel = gds + (gm if reverse else 0) + 1e-12
                     result, _ = self.run_deck(
                         f"FinFET transfer\nVdd supply 0 {supply:.17g}\nRd supply d 2k\nVs s 0 {s}\n"
                         f"Vb bias 0 {.75 * sign}\nRg bias g 1k\nM1 d g s ch L=.8u\n"
                         f".model ch {model} level=12 vth={.4 * sign} u0=.03 nfin=1 hfin=40n "
-                        "tox=1n dibl=0 cgs=.4p cgd=.2p\nCl d 0 2p\n.pz g 0 d 0 vol pz\n.end\n")
+                        "tfin=7n vsat=1e5 ss=.07 tox=1n dibl=0 cgs=.4p cgd=.2p\nCl d 0 2p\n.pz g 0 d 0 vol pz\n.end\n")
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     roots = re.findall(r"^\s*\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+", result.stdout, re.M)
                     self.assertEqual(len(roots), 2)
-                    for (real, imag), expected in zip(roots, (-(1 / 2000 + gds) / 2.2e-12, gm / .2e-12)):
+                    for (real, imag), expected in zip(roots, (-(1 / 2000 + channel) / 2.2e-12, gate / .2e-12)):
                         self.assertAlmostEqual(float(real) / expected, 1, delta=1e-5)
                         self.assertEqual(float(imag), 0)
                     gain = re.search(r"DC Gain: (\S+)", result.stdout)
                     self.assertIsNotNone(gain)
-                    self.assertAlmostEqual(float(gain[1]) / (-gm / (1 / 2000 + gds)), 1, delta=1e-5)
+                    self.assertAlmostEqual(float(gain[1]) / (-gate / (1 / 2000 + channel)), 1, delta=1e-5)
 
     def test_jfet_doping_tail_sets_dc_current_and_ac_derivatives(self):
         # ngspice-47 drain supply current and the two derivatives of terminal
