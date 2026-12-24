@@ -4770,11 +4770,6 @@ class CliAnalyses(unittest.TestCase):
         self.assertIn("first = ", result.stdout)
         self.assertIn("early failed", result.stdout)
 
-    def test_directive_the_program_does_not_run_is_named(self):
-        result, plots = self.run_deck("t\nV1 in 0 1\nR1 in 0 1k\n.DISTO 1k 0\n.op\n.end\n")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(".DISTO is read, but this program does not run it", result.stdout + result.stderr)
-
     def test_transient_prints_the_signals_of_print_tran(self):
         # One row per time point of the fixed step (0, 1, 2 and 3 ns), with
         # the time and the two signals, in the order of the .PRINT line

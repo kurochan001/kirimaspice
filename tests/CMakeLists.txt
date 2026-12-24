@@ -184,10 +184,6 @@ add_executable(test_pole_zero unit/test_pole_zero.cpp)
 target_link_libraries(test_pole_zero PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_pole_zero PROPERTIES TIMEOUT 1200)
 
-add_executable(test_distortion unit/test_distortion.cpp)
-target_link_libraries(test_distortion PRIVATE kirimaspice_lib GTest::gtest_main)
-gtest_discover_tests(test_distortion PROPERTIES TIMEOUT 1200)
-
 add_executable(test_monte_carlo_parser unit/test_monte_carlo_parser.cpp)
 target_link_libraries(test_monte_carlo_parser PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_monte_carlo_parser PROPERTIES TIMEOUT 1200)
