@@ -707,6 +707,8 @@ The [runnable example](../examples/params_subckt.sp) includes `X1`.
   `.PARAM` written inside a `.SUBCKT` is local to the subcircuit and is
   evaluated for each instance. It replaces a default of its name, and the
   `X` line's value replaces both.
+- A name on the `X` line that the subcircuit neither declares nor reads is
+  named in a warning.
 - A default may be an expression of the other parameters, as in
   `.SUBCKT DIV in out RTOP=1k RBOT={2*RTOP}`, and so may the values on a
   `.MODEL` card in the body (`IS={AREA*1e-14}`). Each instance evaluates

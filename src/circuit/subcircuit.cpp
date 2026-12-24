@@ -15,6 +15,7 @@
 #include <cctype>
 #include <charconv>
 #include <stdexcept>
+#include <string_view>
 #include <regex>
 #include <sstream>
 #include <fmt/format.h>
@@ -229,7 +230,31 @@ void SubcircuitRegistry::dfs_topological_sort(
 
 namespace {
 
+// Whether the first word of a line is `directive`
+bool is_directive(const std::string& line, std::string_view directive) {
+    const auto first = line.find_first_not_of(" \t");
+    return first != std::string::npos && line.size() - first >= directive.size() &&
+           util::equals_icase(line.substr(first, directive.size()), directive) &&
+           (line.size() == first + directive.size() ||
+            std::isspace(static_cast<unsigned char>(line[first + directive.size()])));
+}
+
 }  // namespace
+
+bool SubcircuitDefinition::uses_parameter(const std::string& param_name) const {
+    const auto reads = [&](const std::string& text) { return util::reads_name(text, param_name); };
+    // What a .PARAM line of the body assigns, the X line replaces
+    const auto assigns = [&](const std::string& line) {
+        std::string names = line;
+        std::replace(names.begin(), names.end(), '=', ' ');
+        return is_directive(line, ".PARAM") && reads(names);
+    };
+    return has_parameter(param_name) ||
+           std::any_of(internal_netlist_lines.begin(), internal_netlist_lines.end(),
+                       [&](const std::string& line) { return reads(line) || assigns(line); }) ||
+           std::any_of(default_expressions.begin(), default_expressions.end(),
+                       [&](const auto& entry) { return reads(entry.second); });
+}
 
 std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     const std::map<std::string, Real>& instance_params,
@@ -268,13 +293,6 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
 
     // NAME=value or NAME={expression}, as on a global .PARAM line
     static const std::regex assignment(R"(([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\{[^}]*\}|[^\s{}=]+))");
-    const auto is_directive = [](const std::string& line, std::string_view directive) {
-        const auto first = line.find_first_not_of(" \t");
-        return first != std::string::npos && line.size() - first >= directive.size() &&
-               util::equals_icase(line.substr(first, directive.size()), directive) &&
-               (line.size() == first + directive.size() ||
-                std::isspace(static_cast<unsigned char>(line[first + directive.size()])));
-    };
     const auto is_param_line = [&](const std::string& line) { return is_directive(line, ".PARAM"); };
 
     // The definitions of each name, in order: the default of the .SUBCKT

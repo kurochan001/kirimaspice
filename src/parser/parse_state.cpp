@@ -115,6 +115,16 @@ Real require_positive_copies(Real copies, const std::string& name, const ParseSt
     return copies;
 }
 
+// A word of an element line that its device does not use, named once however
+// many instances of a subcircuit read the line
+void warn_unused_token(ParseState& state, const std::string& dev_name, const std::string& token) {
+    // The instances of a subcircuit share the line: X1.R1 and X2.R1 are R1
+    const std::string name = dev_name.substr(dev_name.rfind('.') + 1);
+    if (state.warned_card_names.insert(fmt::format("Line {}: {}: {}", state.line_number, name, token)).second) {
+        spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, token);
+    }
+}
+
 // The names a card gives and its device does not use, each named once per
 // card: a card read for many elements warns once
 void warn_unused_card_names(ParseState& state, const std::string& what,

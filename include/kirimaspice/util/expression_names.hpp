@@ -121,6 +121,24 @@ inline std::string substitute_parameter_names(const std::string& expression,
     });
 }
 
+/// Whether the text of a netlist line reads the value of `name`: it has the
+/// name, in any case, as a whole word that is not the left side of NAME=value
+inline bool reads_name(std::string_view text, std::string_view name) {
+    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    for (std::size_t i = 0; i + name.size() <= text.size(); ++i) {
+        const std::size_t end = i + name.size();
+        if ((i > 0 && word(text[i - 1])) || (end < text.size() && word(text[end])) ||
+            !equals_icase(text.substr(i, name.size()), name)) {
+            continue;
+        }
+        const auto next = text.find_first_not_of(" \t", end);
+        const bool assigned = next != std::string_view::npos && text[next] == '=' &&
+                              (next + 1 == text.size() || text[next + 1] != '=');
+        if (!assigned) return true;
+    }
+    return false;
+}
+
 /// A call in an expression: where its name begins, its opening parenthesis
 /// and the closing one, npos without it
 struct FunctionCall {

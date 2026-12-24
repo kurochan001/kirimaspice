@@ -71,6 +71,11 @@ struct SubcircuitDefinition {
         return default_params.contains(param_name) || default_expressions.contains(param_name);
     }
 
+    /// Whether a value of `param_name` on an X line can act: the .SUBCKT line
+    /// or a .PARAM line of the body declares the name, or the body or a
+    /// default reads it
+    bool uses_parameter(const std::string& param_name) const;
+
     /// Get parameter value (with default if not found)
     Real get_parameter(const std::string& param_name, Real fallback = 0.0) const {
         auto it = default_params.find(param_name);

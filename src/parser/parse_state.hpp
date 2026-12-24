@@ -67,6 +67,7 @@ struct ParseState {
     std::map<std::string, std::string> instance_cards;
     std::set<std::string> warned_directives;  // each named in one warning
     std::set<std::string> warned_card_names;  // "<what>: <name>", each in one warning
+                                               // (BodyLineReader keeps them for the bodies)
     // The parameters that the .FUNC bodies of a B expression see: the
     // instance's in a subcircuit body (SubstitutedLine::parameters), else
     // the global ones
@@ -97,6 +98,7 @@ Real read_element_value(const std::string& token, ParseState& state);
 bool is_positional_area(const std::string& token);
 Real read_area(const std::string& token, const std::string& name, ParseState& state);
 Real require_positive_copies(Real copies, const std::string& name, const ParseState& state);
+void warn_unused_token(ParseState& state, const std::string& dev_name, const std::string& token);
 void warn_unused_card_names(ParseState& state, const std::string& what,
                             const std::vector<std::string>& unused);
 

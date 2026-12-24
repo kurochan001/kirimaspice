@@ -113,6 +113,38 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("standard output", result.stderr)
 
+    def test_misspelt_parameters_of_an_instance_are_named(self):
+        # A name on an X line acts when the .SUBCKT line or a .PARAM line of
+        # the body declares it or the body, a default or a .FUNC body reads
+        # it. Any other changed nothing without a message.
+        body = (".func f(x) {x*fk}\n.param fk=2\n"
+                ".subckt a in params: r=1k r2={2*rr}\n.param q=2k\nR1 in m {r}\nR2 m 0 {q}\n"
+                "R3 m 0 {f(1k)}\nR4 m 0 {r2}\nR5 m 0 {w==1 ? 1k : 2k} l=1u\n.ends\n")
+        for given, unused in (("R=2k rr=1k Q=3k fk=3 w=1 m=2", []),
+                              ("rr=1k w=1 rq=2k l=2u", ["L", "RQ"])):
+            with self.subTest(given=given):
+                result, _ = self.run_deck(f"t\nV1 a 0 1\n{body}X1 a a {given}\n.op\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(re.findall(r"X1: (\w+) is not used: subcircuit a has no parameter",
+                                            result.stderr), unused)
+
+    def test_a_line_of_a_subcircuit_warns_once(self):
+        # Once for each line and card, and not for each instance
+        deck = ("t\nV1 a 0 1\n.model dg d is=1e-14 foo=1\n.subckt in b\nR1 b 0 1k typo=1\n.ends\n"
+                ".subckt out b\nR1 b 0 1k typo=1\nD1 b 0 dg\nD2 b 0 dl\n.model dl d is=1e-14 bar=1\n"
+                "Xi b in none=1\n.ends\nD0 a 0 dg\nX1 a out\nX2 a out\nX3 a out\n.op\n.end\n")
+        result, _ = self.run_deck(deck)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(re.findall(r"warning: (?:Line \d+: )?(.*)", result.stderr)),
+                         ["Diode model DG: foo is not used", "Diode model DL: bar is not used",
+                          "X1.R1: 'typo=1' is not used", "X1.Xi.R1: 'typo=1' is not used",
+                          "X1.Xi: NONE is not used: subcircuit in has no parameter of this name"])
+
+    def test_unused_words_on_a_transmission_line_are_named(self):
+        result, _ = self.run_deck("t\nV1 a 0 1\nT1 a 0 b 0 Z0=50 TD=1n foo LEN=2\nR1 b 0 50\n.op\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(re.findall(r"T1: '(\S+)' is not used", result.stderr), ["foo", "LEN=2"])
+
     def test_unused_words_on_scr_and_triac_lines_are_named(self):
         # As on the lines of the other devices; before, VFB for VBF was
         # ignored without a message

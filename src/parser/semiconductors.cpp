@@ -175,12 +175,12 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
             } else if (key == "area") {
                 area = read_area(value_str, dev_name, state);
             } else {
-                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+                warn_unused_token(state, dev_name, tokens[i]);
             }
         } else if (i == 4 && param_start == 4 && is_positional_area(tokens[i])) {
             area = read_area(tokens[i], dev_name, state);
         } else {
-            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            warn_unused_token(state, dev_name, tokens[i]);
         }
     }
 
@@ -254,7 +254,7 @@ static devices::SwitchParams read_switch_card(const std::vector<std::string>& to
         } else if (util::equals_icase(tokens[i], "OFF")) {
             params.initially_on = false;
         } else {
-            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            warn_unused_token(state, dev_name, tokens[i]);
         }
     }
     return params;
@@ -400,10 +400,10 @@ void parse_scr_device(const std::vector<std::string>& tokens, const std::string&
             } else if (key == "tnom") {
                 tnom = core::celsius_to_kelvin(value);
             } else {
-                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+                warn_unused_token(state, dev_name, tokens[i]);
             }
         } else {
-            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            warn_unused_token(state, dev_name, tokens[i]);
         }
     }
 
@@ -505,10 +505,10 @@ void parse_triac_device(const std::vector<std::string>& tokens, const std::strin
             } else if (key == "tnom") {
                 tnom = core::celsius_to_kelvin(value);
             } else {
-                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+                warn_unused_token(state, dev_name, tokens[i]);
             }
         } else {
-            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            warn_unused_token(state, dev_name, tokens[i]);
         }
     }
 
@@ -776,12 +776,12 @@ void parse_mesfet_device(const std::vector<std::string>& tokens, const std::stri
             } else if (key == "tnom") {
                 tnom = core::celsius_to_kelvin(value);
             } else {
-                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+                warn_unused_token(state, dev_name, tokens[i]);
             }
         } else if (i == 5 && param_start == 5 && is_positional_area(tokens[i])) {
             area = read_area(tokens[i], dev_name, state);
         } else {
-            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            warn_unused_token(state, dev_name, tokens[i]);
         }
     }
     copies *= state.instance_copies;
@@ -889,7 +889,7 @@ void parse_bjt_device(const std::vector<std::string>& tokens, const std::string&
         } else if (eq_pos == std::string::npos ||
             !devices::set_bjt_parameter(params, param.substr(0, eq_pos),
                                         read_element_value(param.substr(eq_pos + 1), state))) {
-            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+            warn_unused_token(state, dev_name, tokens[i]);
         }
     }
 
@@ -1242,7 +1242,7 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
             std::string key = tokens[i].substr(0, tokens[i].find('='));
             std::transform(key.begin(), key.end(), key.begin(), ::tolower);
             if (tokens[i].find('=') == std::string::npos || !taken.count(key)) {
-                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+                warn_unused_token(state, dev_name, tokens[i]);
             }
         }
     };
@@ -1256,7 +1256,7 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
             std::string key = tokens[i].substr(0, eq_pos);
             std::transform(key.begin(), key.end(), key.begin(), ::tolower);
             if (eq_pos == std::string::npos || !set(key, instance_params.at(key))) {
-                spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+                warn_unused_token(state, dev_name, tokens[i]);
             }
         }
     };

@@ -634,7 +634,10 @@ static std::vector<std::string> rename_body_line(
 // top level does, with the models and parameters of the whole netlist.
 class BodyLineReader : public circuit::SubcircuitLineReader {
 public:
-    explicit BodyLineReader(const SimulationConfig& config) : config_(config) {
+    /// `warned` has the warnings that the netlist's own lines gave
+    /// (ParseState::warned_card_names)
+    BodyLineReader(const SimulationConfig& config, std::set<std::string> warned)
+        : config_(config), warned_(std::move(warned)) {
         for (const auto& [name, value] : config_.global_params) {
             evaluator_.set_variable(name, value);
         }
@@ -675,7 +678,9 @@ public:
                 state.config = &config;
                 state.evaluator = &evaluator_;
                 state.line_number = line_number;
+                state.warned_card_names.swap(warned_);
                 parse_model_directive(tokens, state);
+                state.warned_card_names.swap(warned_);
             }
             return;
         }
@@ -702,8 +707,10 @@ public:
             if (!parameters.empty()) {
                 state.function_parameters = &parameters;
             }
+            state.warned_card_names.swap(warned_);
             parse_element(body_tokens, type, body_tokens[0],
                           fmt::format("{}", fmt::join(body_tokens, " ")), state);
+            state.warned_card_names.swap(warned_);
         };
         read_tokens(std::move(tokens));
         if (probe) {
@@ -740,6 +747,7 @@ private:
 
     SimulationConfig config_;
     std::map<std::string, SimulationConfig> scoped_configs_;
+    std::set<std::string> warned_;  ///< over all bodies, so that each line warns once
     ExpressionEvaluator evaluator_;
 };
 
@@ -1079,7 +1087,7 @@ private:
         circuit->set_node_shunt_capacitance(config.cshunt);
 
         // Subcircuit bodies are read as the top level is, at expansion
-        circuit->set_subcircuit_line_reader(std::make_shared<BodyLineReader>(config));
+        circuit->set_subcircuit_line_reader(std::make_shared<BodyLineReader>(config, std::move(state.warned_card_names)));
 
         measure::mark_combined_measures(config.measures);
 

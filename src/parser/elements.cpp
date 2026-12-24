@@ -181,7 +181,7 @@ static void parse_behavioral_device(const std::vector<std::string>& tokens, cons
         Real* coefficient = coefficients.coefficient(key);
         const bool inverts = key == "reciproctc" && form.kind != 'R';
         if (equals == std::string::npos || (!coefficient && !inverts)) {
-            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[k]);
+            warn_unused_token(state, dev_name, tokens[k]);
             continue;
         }
         const Real value = read_element_value(tokens[k].substr(equals + 1), state);
@@ -585,7 +585,7 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
         return std::isdigit(static_cast<unsigned char>(token[0])) || std::strchr("+-.{", token[0]) != nullptr;
     };
     const auto not_used = [&](const std::string& token) {
-        spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, token);
+        warn_unused_token(state, dev_name, token);
     };
     std::optional<Real> value, tc1, tc2, tce, length, width, ac_resistance, initial_condition;
     Real scale = 1.0;
@@ -921,9 +921,9 @@ static void refuse_other_forms(const std::vector<std::string>& tokens, std::size
 }
 
 // The tokens of an E, F, G or H line after its last value
-static void warn_after_value(const std::vector<std::string>& tokens, std::size_t used, std::size_t line_number) {
+static void warn_after_value(const std::vector<std::string>& tokens, std::size_t used, ParseState& state) {
     for (std::size_t k = used; k < tokens.size(); ++k) {
-        spdlog::warn("Line {}: {}: '{}' is not used", line_number, tokens[0], tokens[k]);
+        warn_unused_token(state, tokens[0], tokens[k]);
     }
 }
 
@@ -944,7 +944,7 @@ static void parse_vcvs_device(const std::vector<std::string>& tokens, const std:
 
     const Real gain = read_element_value(gain_str, state);
 
-    warn_after_value(tokens, 6, state.line_number);
+    warn_after_value(tokens, 6, state);
     state.circuit->add_vcvs(dev_name, np, nn, ncp, ncn, gain);
     spdlog::debug("Added VCVS: {} np={} nn={} ncp={} ncn={} gain={}",
                  dev_name, np, nn, ncp, ncn, gain);
@@ -973,7 +973,7 @@ static void parse_cccs_device(const std::vector<std::string>& tokens, const std:
     // In an instance of M copies the control is the current of all of them
     const Real gain = read_element_value(gain_str, state) * (state.copies / state.instance_copies);
 
-    warn_after_value(tokens, 5, state.line_number);
+    warn_after_value(tokens, 5, state);
     state.circuit->add_cccs(dev_name, np, nn, control_vsource, gain);
     spdlog::debug("Added CCCS: {} np={} nn={} control={} gain={}",
                  dev_name, np, nn, control_vsource, gain);
@@ -996,7 +996,7 @@ static void parse_vccs_device(const std::vector<std::string>& tokens, const std:
 
     const Real transconductance = read_element_value(gm_str, state) * state.copies;
 
-    warn_after_value(tokens, 6, state.line_number);
+    warn_after_value(tokens, 6, state);
     state.circuit->add_vccs(dev_name, np, nn, ncp, ncn, transconductance);
     spdlog::debug("Added VCCS: {} np={} nn={} ncp={} ncn={} Gm={}S",
                  dev_name, np, nn, ncp, ncn, transconductance);
@@ -1025,7 +1025,7 @@ static void parse_ccvs_device(const std::vector<std::string>& tokens, const std:
     // In an instance of M copies the control is the current of all of them
     const Real transresistance = read_element_value(h_str, state) / state.instance_copies;
 
-    warn_after_value(tokens, 5, state.line_number);
+    warn_after_value(tokens, 5, state);
     state.circuit->add_ccvs(dev_name, np, nn, control_vsource, transresistance);
     spdlog::debug("Added CCVS: {} np={} nn={} control={} H={}Ω",
                  dev_name, np, nn, control_vsource, transresistance);
@@ -1088,19 +1088,18 @@ static void parse_tline_device(const std::vector<std::string>& tokens, const std
 
         // Find '=' separator
         auto eq_pos = token_upper.find('=');
-        if (eq_pos == std::string::npos) {
-            continue; // Skip tokens without '='
-        }
+        const std::string param_name = token_upper.substr(0, eq_pos);
+        const std::string param_value =
+            eq_pos == std::string::npos ? "" : token.substr(eq_pos + 1);  // as written
 
-        std::string param_name = token_upper.substr(0, eq_pos);
-        std::string param_value = token.substr(eq_pos + 1); // Use original token for value (preserve case)
-
-        if (param_name == "Z0" || param_name == "ZO") {
+        if (eq_pos != std::string::npos && (param_name == "Z0" || param_name == "ZO")) {
             z0 = read_element_value(param_value, state);
             has_z0 = true;
-        } else if (param_name == "TD") {
+        } else if (eq_pos != std::string::npos && param_name == "TD") {
             td = read_element_value(param_value, state);
             has_td = true;
+        } else {
+            warn_unused_token(state, dev_name, token);
         }
     }
 
@@ -1199,6 +1198,21 @@ static void parse_subcircuit_instance_device(const std::vector<std::string>& tok
         instance_params[param_name] = param_value;
     }
 
+    // A misspelt name changes nothing in the body: say so once per subcircuit.
+    // The bodies of .FUNC functions see the parameters too.
+    const auto& definition = state.circuit->subcircuits().get_subcircuit(subcircuit_type);
+    const auto& functions = state.config->global_funcs;
+    for (const auto& [param_name, value] : instance_params) {
+        const bool used = param_name == "M" || definition.uses_parameter(param_name) ||
+            std::any_of(functions.begin(), functions.end(), [&name = param_name](const auto& function) {
+                return util::reads_name(function.second, name);
+            });
+        if (!used && state.warned_card_names.insert("X " + definition.name + ": " + param_name).second) {
+            spdlog::warn("Line {}: {}: {} is not used: subcircuit {} has no parameter of this name",
+                         state.line_number, instance_name, param_name, definition.name);
+        }
+    }
+
     // Create subcircuit instance
     circuit::SubcircuitInstance instance(instance_name, subcircuit_type, connected_nodes, state.line_number);
     instance.instance_params = instance_params;
@@ -1206,7 +1220,7 @@ static void parse_subcircuit_instance_device(const std::vector<std::string>& tok
     // parameter that the subcircuit declares
     instance.copies = state.instance_copies;
     if (const auto m = instance_params.find("M");
-        m != instance_params.end() && !state.circuit->subcircuits().get_subcircuit(subcircuit_type).has_parameter("M")) {
+        m != instance_params.end() && !definition.has_parameter("M")) {
         instance.copies *= require_positive_copies(m->second, instance_name, state);
     }
 

@@ -669,7 +669,8 @@ the noise agree with ngspice-47 (run 2026-12-24).
 These are the parameters the parser reads; any other parameter in the
 element line or the `.MODEL` card of `D`, `Q`, `Z`, `J` and level-1 `M`, or in
 the line of an SCR or a TRIAC, is not used and is named in a warning: a card's
-once per card, an element line's at that line. An instance parameter overrides the model's.
+once per card, an element line's once at that line, however many instances of a
+subcircuit read it. An instance parameter overrides the model's.
 
 | Element | Parameters (default) |
 | --- | --- |
