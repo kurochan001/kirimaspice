@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace kirimaspice::core {
 
@@ -96,17 +97,24 @@ public:
     }
 
 private:
+    constexpr Dual(Real v, const std::array<Real, N>& s) : value(v), slope(s) {}
+
+    // The slopes are written out one by one. With a loop over them, GCC 16
+    // keeps them in memory through a whole equation, which then takes half as
+    // long again.
     /// f(x) of value `v` and derivative `df`.
-    constexpr Dual map(Real v, Real df) const {
-        Dual r(v);
-        for (std::size_t i = 0; i < N; ++i) r.slope[i] = df * slope[i];
-        return r;
+    constexpr Dual map(Real v, Real df) const { return map(v, df, std::make_index_sequence<N>{}); }
+    template <std::size_t... I>
+    constexpr Dual map(Real v, Real df, std::index_sequence<I...>) const {
+        return Dual(v, {df * slope[I]...});
     }
     /// f(a, b) of value `v` and partial derivatives `da` and `db`.
     static constexpr Dual combine(Real v, const Dual& a, Real da, const Dual& b, Real db) {
-        Dual r(v);
-        for (std::size_t i = 0; i < N; ++i) r.slope[i] = da * a.slope[i] + db * b.slope[i];
-        return r;
+        return combine(v, a, da, b, db, std::make_index_sequence<N>{});
+    }
+    template <std::size_t... I>
+    static constexpr Dual combine(Real v, const Dual& a, Real da, const Dual& b, Real db, std::index_sequence<I...>) {
+        return Dual(v, {da * a.slope[I] + db * b.slope[I]...});
     }
 };
 
