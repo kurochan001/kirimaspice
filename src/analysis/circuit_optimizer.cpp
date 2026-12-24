@@ -4,897 +4,290 @@
 // src/analysis/circuit_optimizer.cpp
 #include "kirimaspice/analysis/circuit_optimizer.hpp"
 
-#include "kirimaspice/devices/device.hpp"
-#include "kirimaspice/measure/measure.hpp"
-#include "kirimaspice/solvers/dc_solver.hpp"
-#include "kirimaspice/solvers/transient_solver.hpp"
-#include "kirimaspice/solvers/ac_solver.hpp"
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
-#include <nlopt.hpp>  // NLopt integration
+#include <nlopt.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <random>
+#include <stdexcept>
 
 namespace kirimaspice::analysis {
 
-CircuitOptimizer::CircuitOptimizer(circuit::CircuitGraph& circuit,
-                                   const SimulationConfig& config)
-    : circuit_(circuit), config_(config), num_evaluations_(0) {
-    spdlog::info("CircuitOptimizer initialized with {} parameters",
-                 config_.optimizer.parameters.size());
+namespace {
+
+using Algorithm = OptimizerConfig::Algorithm;
+
+SimMode mode_of(OptimizerConfig::AnalysisType type) {
+    return type == OptimizerConfig::AnalysisType::DC     ? SimMode::DC
+           : type == OptimizerConfig::AnalysisType::TRAN ? SimMode::TRANSIENT
+                                                         : SimMode::AC;
+}
+
+nlopt::algorithm nlopt_algorithm(Algorithm algorithm) {
+    switch (algorithm) {
+        case Algorithm::BOBYQA: return nlopt::LN_BOBYQA;
+        case Algorithm::SLSQP: return nlopt::LD_SLSQP;
+        case Algorithm::NELDERMEAD: return nlopt::LN_NELDERMEAD;
+        case Algorithm::COBYLA: break;
+    }
+    return nlopt::LN_COBYLA;
+}
+
+// The configuration of a circuit in memory with the analysis of the
+// optimizer in place of its own
+SimulationConfig with_analysis(SimulationConfig config) {
+    const auto& optimizer = config.optimizer;
+    if (optimizer.analysis_type == OptimizerConfig::AnalysisType::TRAN) {
+        config.tran_requested = true;
+        config.transient.start_time = optimizer.tran_start;
+        config.transient.end_time = optimizer.tran_stop;
+        config.transient.initial_step = optimizer.tran_step;
+    } else if (optimizer.analysis_type == OptimizerConfig::AnalysisType::AC) {
+        config.ac_requested = true;
+        config.ac.sweep_type = SimulationConfig::AC::SweepType::DEC;
+        config.ac.start_freq = optimizer.ac_start_freq;
+        config.ac.stop_freq = optimizer.ac_stop_freq;
+        config.ac.num_points = optimizer.ac_points_per_decade;
+    }
+    return config;
+}
+
+}  // namespace
+
+// The search runs in the parameters themselves, or for SLSQP in the
+// parameters scaled to their bounds, u = (x - lower) / (upper - lower), and
+// with the objective over its initial size. SLSQP starts with a step of the
+// size of the slope: a resistance of 3 kohm, unscaled, moved by 0.19 milliohm
+// for an objective of volts, a delay of 1 ns, unscaled, did not move its
+// parameter at all, and the tolerances then took the search for finished
+// (measured with NLopt 2.11.0).
+struct CircuitOptimizer::Function {
+    CircuitOptimizer* optimizer;
+    std::vector<Real> offset, scale;
+    Real size = 1.0;        ///< What the value is divided by
+    std::size_t index = 0;  ///< Which of values_at
+
+    std::vector<Real> parameters(const std::vector<double>& u) const {
+        std::vector<Real> x(u.size());
+        for (std::size_t i = 0; i < u.size(); ++i) x[i] = offset[i] + u[i] * scale[i];
+        return x;
+    }
+
+    static double call(const std::vector<double>& u, std::vector<double>& gradient, void* data) {
+        const auto& f = *static_cast<const Function*>(data);
+        const auto x = f.parameters(u);
+        Real value = f.optimizer->values_at(x)[f.index];
+        // A point where the circuit gives no objective is worse than every
+        // other: by a finite amount, since the algorithms fit planes and
+        // parabolas to the values
+        if (!std::isfinite(value)) value = 2.0 * f.optimizer->highest_ - f.optimizer->lowest_ + f.size;
+        value /= f.size;
+        if (!gradient.empty()) {
+            const auto& row = f.optimizer->gradients_at(x)[f.index];
+            for (std::size_t i = 0; i < gradient.size(); ++i) gradient[i] = row[i] * f.scale[i] / f.size;
+        }
+        return value;
+    }
+};
+
+CircuitOptimizer::CircuitOptimizer(circuit::CircuitGraph& circuit, const SimulationConfig& config)
+    : own_config_(with_analysis(config)),
+      evaluator_(circuit, *own_config_),
+      config_(config.optimizer),
+      signals_(mode_of(config.optimizer.analysis_type)) {}
+
+CircuitOptimizer::CircuitOptimizer(NetlistRunRequest request, const OptimizerConfig& config)
+    : evaluator_(std::move(request)), config_(config), signals_(mode_of(config.analysis_type)) {}
+
+OutputEvaluator::Values CircuitOptimizer::named(const std::vector<Real>& x) const {
+    OutputEvaluator::Values values;
+    for (std::size_t i = 0; i < x.size(); ++i) values[config_.parameters[i].parameter_name] = x[i];
+    return values;
+}
+
+std::vector<Real> CircuitOptimizer::evaluate(const std::vector<Real>& x) {
+    ++num_evaluations_;
+    std::vector<Real> outputs;
+    try {
+        outputs = evaluator_(named(x), signals_, outputs_);
+    } catch (const std::exception& e) {
+        last_error_ = e.what();
+        spdlog::debug("Optimization, evaluation {}: {}", num_evaluations_, e.what());
+        std::vector<Real> none(1 + limits_.size(), 1.0);
+        none[0] = std::numeric_limits<Real>::infinity();
+        return none;
+    }
+    std::vector<Real> values{outputs[0]};
+    if (config_.objective == OptimizerConfig::Objective::MAXIMIZE) {
+        values[0] = -outputs[0];
+    } else if (config_.objective == OptimizerConfig::Objective::TARGET) {
+        values[0] = (outputs[0] - config_.target) * (outputs[0] - config_.target);
+    }
+    for (const auto& limit : limits_) {
+        values.push_back(limit.sign * (outputs[limit.output] - limit.bound) / limit.scale);
+    }
+    return values;
+}
+
+const std::vector<Real>& CircuitOptimizer::values_at(const std::vector<Real>& x) {
+    if (x != last_x_) {
+        last_values_ = evaluate(x);
+        last_x_ = x;
+        if (std::isfinite(last_values_[0])) {
+            highest_ = std::max(highest_, last_values_[0]);
+            lowest_ = std::min(lowest_, last_values_[0]);
+        }
+    }
+    return last_values_;
+}
+
+const std::vector<std::vector<Real>>& CircuitOptimizer::gradients_at(const std::vector<Real>& x) {
+    if (x == gradient_x_) return last_gradients_;
+    const auto here = values_at(x);
+    gradient_x_ = x;
+    last_gradients_.assign(here.size(), std::vector<Real>(x.size(), 0.0));
+    if (!std::isfinite(here[0])) return last_gradients_;  // no slope where the circuit has no solution
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        const auto& parameter = config_.parameters[i];
+        // The step is relative to the parameter, or to its range where the
+        // parameter is 0
+        const Real size = x[i] != 0.0 ? std::abs(x[i]) : parameter.upper_bound - parameter.lower_bound;
+        const Real step = kGradientStep * (std::isfinite(size) ? size : 1.0);
+        // The two points of the difference stay within the bounds, and one
+        // that has no solution gives way to the point itself
+        auto at = [&](Real& moved) {
+            if (moved == x[i]) return here;
+            auto point = x;
+            point[i] = moved;
+            auto values = evaluate(point);
+            if (std::isfinite(values[0])) return values;
+            moved = x[i];
+            return here;
+        };
+        Real up = std::min(x[i] + step, parameter.upper_bound);
+        Real down = std::max(x[i] - step, parameter.lower_bound);
+        const auto above = at(up);
+        const auto below = at(down);
+        for (std::size_t k = 0; up > down && k < here.size(); ++k) {
+            last_gradients_[k][i] = (above[k] - below[k]) / (up - down);
+        }
+    }
+    return last_gradients_;
 }
 
 OptimizerResult CircuitOptimizer::optimize() {
-    OptimizerResult result;
-    result.success = false;
+    const std::size_t n = config_.parameters.size();
+    if (n == 0) throw std::invalid_argument("the optimization has no parameters");
+    const bool takes_constraints =
+        config_.algorithm == Algorithm::COBYLA || config_.algorithm == Algorithm::SLSQP;
+    if (!config_.constraints.empty() && !takes_constraints) {
+        throw std::invalid_argument("constraints need the algorithm COBYLA or SLSQP");
+    }
+    std::vector<std::string> names;
+    for (const auto& parameter : config_.parameters) names.push_back(parameter.parameter_name);
+    (void)evaluator_.values_of(names);  // an unknown name is an error here
 
-    if (config_.optimizer.parameters.empty()) {
-        spdlog::error("No optimization parameters specified");
+    outputs_ = {config_.objective_measure};
+    limits_.clear();
+    for (const auto& constraint : config_.constraints) {
+        const Real low = constraint.lower_bound, high = constraint.upper_bound;
+        const Real range = std::isfinite(high - low) && high > low ? high - low : 1.0;
+        for (const auto& [sign, bound] : {std::pair{-1.0, low}, std::pair{1.0, high}}) {
+            if (std::isfinite(bound)) {
+                limits_.push_back({outputs_.size(), sign, bound, bound != 0.0 ? std::abs(bound) : range});
+            }
+        }
+        outputs_.push_back(constraint.measure_name);
+    }
+    num_evaluations_ = 0;
+    last_x_.clear();
+    gradient_x_.clear();
+
+    Function function{this, std::vector<Real>(n, 0.0), std::vector<Real>(n, 1.0)};
+    std::vector<double> u(n), lower(n), upper(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& parameter = config_.parameters[i];
+        const Real range = parameter.upper_bound - parameter.lower_bound;
+        if (config_.algorithm == Algorithm::SLSQP && std::isfinite(range) && range > 0.0) {
+            function.offset[i] = parameter.lower_bound;
+            function.scale[i] = range;
+        }
+        auto scaled = [&](Real x) { return (x - function.offset[i]) / function.scale[i]; };
+        lower[i] = scaled(parameter.lower_bound);
+        upper[i] = scaled(parameter.upper_bound);
+        u[i] = scaled(std::clamp(parameter.initial_value, parameter.lower_bound, parameter.upper_bound));
+    }
+    const Real initial = values_at(function.parameters(u))[0];
+    if (!std::isfinite(initial)) {
+        throw std::invalid_argument(fmt::format("the initial values give no objective: {}", last_error_));
+    }
+
+    nlopt::opt search(nlopt_algorithm(config_.algorithm), static_cast<unsigned>(n));
+    search.set_lower_bounds(lower);
+    search.set_upper_bounds(upper);
+    search.set_min_objective(Function::call, &function);
+    std::vector<Function> constraints(limits_.size(), function);
+    if (initial != 0.0) function.size = std::abs(initial);
+    highest_ = lowest_ = initial;
+    for (std::size_t k = 0; k < limits_.size(); ++k) {
+        constraints[k].index = k + 1;
+        search.add_inequality_constraint(Function::call, &constraints[k], 0.01 * kConstraintTolerance);
+    }
+    if (config_.algorithm == Algorithm::BOBYQA || config_.algorithm == Algorithm::NELDERMEAD) {
+        // The first trust region or simplex: a tenth of the range
+        std::vector<double> step(n);
+        for (std::size_t i = 0; i < n; ++i) step[i] = 0.1 * (upper[i] - lower[i]);
+        search.set_initial_step(step);
+    }
+    const auto& tolerances = config_.tolerances;
+    search.set_xtol_rel(tolerances.xtol_rel);
+    if (tolerances.xtol_abs > 0.0) {
+        std::vector<double> xtol(n);
+        for (std::size_t i = 0; i < n; ++i) xtol[i] = tolerances.xtol_abs / function.scale[i];
+        search.set_xtol_abs(xtol);
+    }
+    search.set_ftol_rel(tolerances.ftol_rel);
+    if (tolerances.ftol_abs > 0.0) search.set_ftol_abs(tolerances.ftol_abs / function.size);
+    // max_evaluations counts solves of the circuit. NLopt counts the points
+    // of the search, each of which takes its own solve and, for a gradient,
+    // up to two more per parameter (gradients_at).
+    const std::size_t solves = config_.algorithm == Algorithm::SLSQP ? 1 + 2 * n : 1;
+    search.set_maxeval(static_cast<int>(std::max<std::size_t>(1, config_.max_evaluations / solves)));
+    if (config_.max_time > 0.0) search.set_maxtime(config_.max_time);
+
+    OptimizerResult result;
+    try {
+        double minimum = 0.0;
+        switch (search.optimize(u, minimum)) {
+            case nlopt::MAXEVAL_REACHED: result.message = "stopped at the limit of evaluations"; break;
+            case nlopt::MAXTIME_REACHED: result.message = "stopped at the limit of time"; break;
+            default: result.message = "converged"; break;
+        }
+    } catch (const nlopt::roundoff_limited&) {  // u is the best point found
+        result.message = "converged as far as the rounding allows";
+    }
+
+    const auto x = function.parameters(u);
+    const auto values = values_at(x);
+    const auto outputs = std::isfinite(values[0]) ? evaluator_(named(x), signals_, outputs_) : std::vector<Real>{};
+    evaluator_.set(named(x));
+    result.optimal_parameters = named(x);
+    result.optimal_value = values[0];
+    result.num_evaluations = num_evaluations_;
+    result.num_iterations = static_cast<std::uint32_t>(search.get_numevals());
+    if (outputs.empty()) {
+        result.message = last_error_;
         return result;
     }
-
-    spdlog::info("Starting circuit optimization with {} algorithm",
-                 [&]() {
-                     switch (config_.optimizer.algorithm) {
-                         case OptimizerConfig::Algorithm::COBYLA:
-                             return "COBYLA";
-                         case OptimizerConfig::Algorithm::BOBYQA:
-                             return "BOBYQA";
-                         case OptimizerConfig::Algorithm::SLSQP:
-                             return "SLSQP";
-                         case OptimizerConfig::Algorithm::NELDERMEAD:
-                             return "Nelder-Mead";
-                         default:
-                             return "Unknown";
-                     }
-                 }());
-
-    // NLopt integration
-    std::vector<Real> optimal_params;
-
-    switch (config_.optimizer.algorithm) {
-        case OptimizerConfig::Algorithm::COBYLA:
-            optimal_params = cobyla_optimize();
-            break;
-        case OptimizerConfig::Algorithm::BOBYQA:
-            optimal_params = bobyqa_optimize();
-            break;
-        case OptimizerConfig::Algorithm::SLSQP:
-            optimal_params = slsqp_optimize();
-            break;
-        case OptimizerConfig::Algorithm::NELDERMEAD:
-            optimal_params = neldermead_optimize();
-            break;
-        default:
-            spdlog::error("Unknown optimization algorithm");
-            return result;
-    }
-
-    // Evaluate final objective
-    Real final_objective = evaluate_objective(optimal_params);
-
-    // Store results
-    result.success = true;
-    for (std::size_t i = 0; i < optimal_params.size(); ++i) {
-        result.optimal_parameters[config_.optimizer.parameters[i].parameter_name] =
-            optimal_params[i];
-    }
-    result.optimal_value = final_objective;
-    result.num_evaluations = num_evaluations_;
-    result.num_iterations = num_evaluations_;
-    result.message = "Grid/Random search completed";
-
-    spdlog::info("Optimization completed: objective={:.6e}, evaluations={}",
-                 final_objective, num_evaluations_);
-
+    result.objective_value = outputs[0];
+    result.constraint_values.assign(outputs.begin() + 1, outputs.end());
+    result.success = std::all_of(values.begin() + 1, values.end(),
+                                 [](Real excess) { return excess <= kConstraintTolerance; });
+    if (!result.success) result.message = "no values within the bounds meet the constraints";
     return result;
-}
-
-Real CircuitOptimizer::evaluate_objective(const std::vector<Real>& params) {
-    ++num_evaluations_;
-
-    // Apply parameters to circuit
-    apply_parameters(params);
-
-    // Run analysis based on analysis type
-    Real objective_value = 0.0;
-    std::string measure_name = config_.optimizer.objective_measure;
-
-    switch (config_.optimizer.analysis_type) {
-        case OptimizerConfig::AnalysisType::DC: {
-            // DC analysis
-            solvers::DCSolver dc_solver(circuit_, config_);
-            DenseVector solution(circuit_.num_nodes());
-            SolverStats stats;
-            ConvergenceStatus status = dc_solver.solve(solution, stats);
-
-            if (status != ConvergenceStatus::SUCCESS) {
-                spdlog::warn("DC solve failed during optimization evaluation");
-                return std::numeric_limits<Real>::infinity();
-            }
-
-            // Extract objective measure value from DC solution
-            // Parse "v(node)" or "i(source)"
-            if (measure_name.size() > 2 && measure_name[0] == 'v' && measure_name[1] == '(') {
-                std::size_t close_paren = measure_name.find(')');
-                if (close_paren != std::string::npos) {
-                    std::string node_name = measure_name.substr(2, close_paren - 2);
-                    auto node_id = circuit_.get_node_id(node_name);
-                    // Node ID is 1-based (ground=0), solution vector is 0-indexed
-                    if (node_id != NODE_INVALID && node_id > 0) {
-                        objective_value = solution[node_id - 1];
-                    }
-                }
-            }
-            break;
-        }
-
-        case OptimizerConfig::AnalysisType::TRAN: {
-            // Transient analysis
-            solvers::TransientSolver tran_solver(circuit_, config_);
-            solvers::TransientResult tran_result = tran_solver.solve(
-                config_.optimizer.tran_start,
-                config_.optimizer.tran_stop,
-                config_.optimizer.tran_step
-            );
-
-            if (tran_result.status != ConvergenceStatus::SUCCESS) {
-                spdlog::warn("Transient solve failed during optimization evaluation");
-                return std::numeric_limits<Real>::infinity();
-            }
-
-            // Extract objective measure value from transient result
-            // For simplicity, use final time point voltage
-            // TODO [ROADMAP-OPTIMIZER-1]: Support .MEASURE-style extraction (MAX, MIN, INTEG, etc.)
-            // See: (.measure) for existing measurement infrastructure
-            if (!tran_result.timepoints.empty()) {
-                const auto& final_tp = tran_result.timepoints.back();
-
-                // Parse "v(node)"
-                if (measure_name.size() > 2 && measure_name[0] == 'v' && measure_name[1] == '(') {
-                    std::size_t close_paren = measure_name.find(')');
-                    if (close_paren != std::string::npos) {
-                        std::string node_name = measure_name.substr(2, close_paren - 2);
-                        auto node_id = circuit_.get_node_id(node_name);
-                        // node_voltages leaves ground out: node k is element k - 1
-                        if (node_id != NODE_INVALID && node_id > 0 &&
-                            static_cast<std::size_t>(node_id - 1) < final_tp.node_voltages.size()) {
-                            objective_value = final_tp.node_voltages[node_id - 1];
-                        }
-                    }
-                }
-            }
-            break;
-        }
-
-        case OptimizerConfig::AnalysisType::AC: {
-            // AC analysis
-            // Create a temporary config with AC sweep parameters
-            SimulationConfig temp_config = config_;
-            temp_config.ac.sweep_type = SimulationConfig::AC::SweepType::DEC;
-            temp_config.ac.start_freq = config_.optimizer.ac_start_freq;
-            temp_config.ac.stop_freq = config_.optimizer.ac_stop_freq;
-            temp_config.ac.num_points = config_.optimizer.ac_points_per_decade *
-                static_cast<std::uint32_t>(std::log10(config_.optimizer.ac_stop_freq /
-                                                       config_.optimizer.ac_start_freq));
-
-            solvers::ACSolver ac_solver(circuit_, temp_config);
-            solvers::ACResult ac_result = ac_solver.solve();
-
-            if (ac_result.status != ConvergenceStatus::SUCCESS) {
-                spdlog::warn("AC solve failed during optimization evaluation");
-                return std::numeric_limits<Real>::infinity();
-            }
-
-            // Extract objective measure value from AC result
-            // For simplicity, use magnitude at final frequency point
-            // TODO [ROADMAP-OPTIMIZER-2]: Support bandwidth, gain at specific frequency, etc.
-            // See: (Fourier) and (Distortion) for frequency analysis
-            if (!ac_result.frequency_points.empty()) {
-                const auto& final_fp = ac_result.frequency_points.back();
-
-                // Parse "v(node)"
-                if (measure_name.size() > 2 && measure_name[0] == 'v' && measure_name[1] == '(') {
-                    std::size_t close_paren = measure_name.find(')');
-                    if (close_paren != std::string::npos) {
-                        std::string node_name = measure_name.substr(2, close_paren - 2);
-                        auto node_id = circuit_.get_node_id(node_name);
-                        // Node ID is 1-based (ground=0), solution vector is 0-indexed
-                        if (node_id != NODE_INVALID && node_id > 0 && static_cast<size_t>(node_id - 1) < final_fp.solution.size()) {
-                            objective_value = std::abs(final_fp.solution[node_id - 1]);
-                        }
-                    }
-                }
-            }
-            break;
-        }
-
-        default:
-            spdlog::error("Unknown analysis type for optimization");
-            return std::numeric_limits<Real>::infinity();
-    }
-
-    // Handle MINIMIZE vs MAXIMIZE
-    if (config_.optimizer.objective == OptimizerConfig::Objective::MAXIMIZE) {
-        objective_value = -objective_value;  // Convert to minimization problem
-    }
-
-    spdlog::trace("Evaluation #{}: objective={:.6e}", num_evaluations_, objective_value);
-
-    return objective_value;
-}
-
-void CircuitOptimizer::apply_parameters(const std::vector<Real>& params) {
-    if (params.size() != config_.optimizer.parameters.size()) {
-        spdlog::error("Parameter size mismatch: {} vs {}",
-                      params.size(),
-                      config_.optimizer.parameters.size());
-        return;
-    }
-
-    for (std::size_t i = 0; i < params.size(); ++i) {
-        const auto& param_config = config_.optimizer.parameters[i];
-        Real value = params[i];
-
-        // Parse "device.parameter" format
-        std::string param_name = param_config.parameter_name;
-        std::size_t dot_pos = param_name.find('.');
-
-        if (dot_pos == std::string::npos) {
-            spdlog::warn("Invalid parameter name format: {}", param_name);
-            continue;
-        }
-
-        std::string device_name = param_name.substr(0, dot_pos);
-        std::string parameter_name = param_name.substr(dot_pos + 1);
-
-        // Get device and set parameter
-        auto device = circuit_.get_device(device_name);
-        if (device) {
-            bool success = device->set_parameter(parameter_name, value);
-            if (!success) {
-                spdlog::warn("Failed to set parameter {}={}", param_name, value);
-            } else {
-                spdlog::trace("Set parameter {}={:.6e}", param_name, value);
-            }
-        } else {
-            spdlog::warn("Device not found: {}", device_name);
-        }
-    }
-}
-
-std::vector<Real> CircuitOptimizer::grid_search_optimize() {
-    spdlog::info("Using grid search optimization (placeholder implementation)");
-
-    std::size_t num_params = config_.optimizer.parameters.size();
-    std::vector<Real> best_params(num_params);
-    Real best_objective = std::numeric_limits<Real>::infinity();
-
-    // Grid resolution: 5 points per dimension
-    const std::size_t grid_points = 5;
-
-    // Generate grid for each parameter
-    std::vector<std::vector<Real>> grids;
-    grids.reserve(num_params);
-
-    for (const auto& param : config_.optimizer.parameters) {
-        std::vector<Real> grid;
-        grid.reserve(grid_points);
-        for (std::size_t i = 0; i < grid_points; ++i) {
-            Real t = static_cast<Real>(i) / static_cast<Real>(grid_points - 1);
-            Real value = param.lower_bound + t * (param.upper_bound - param.lower_bound);
-            grid.push_back(value);
-        }
-        grids.push_back(grid);
-    }
-
-    // Evaluate all grid points (Cartesian product)
-    std::vector<std::size_t> indices(num_params, 0);
-
-    auto evaluate_grid_point = [&]() {
-        std::vector<Real> params(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            params[i] = grids[i][indices[i]];
-        }
-
-        Real objective = evaluate_objective(params);
-        if (objective < best_objective) {
-            best_objective = objective;
-            best_params = params;
-        }
-    };
-
-    // Enumerate all grid points
-    bool done = false;
-    while (!done) {
-        evaluate_grid_point();
-
-        // Increment indices (like odometer)
-        std::size_t carry_pos = 0;
-        while (carry_pos < num_params) {
-            ++indices[carry_pos];
-            if (indices[carry_pos] < grid_points) {
-                break;
-            }
-            indices[carry_pos] = 0;
-            ++carry_pos;
-        }
-
-        if (carry_pos == num_params) {
-            done = true;
-        }
-    }
-
-    spdlog::info("Grid search completed: best objective={:.6e}", best_objective);
-    return best_params;
-}
-
-std::vector<Real> CircuitOptimizer::random_search_optimize() {
-    spdlog::info("Using random search optimization (placeholder implementation)");
-
-    std::size_t num_params = config_.optimizer.parameters.size();
-    std::vector<Real> best_params(num_params);
-    Real best_objective = std::numeric_limits<Real>::infinity();
-
-    // Random number generator
-    std::random_device rd;
-    std::mt19937 gen(rd());
-
-    // Evaluate initial values
-    for (std::size_t i = 0; i < num_params; ++i) {
-        best_params[i] = config_.optimizer.parameters[i].initial_value;
-    }
-    best_objective = evaluate_objective(best_params);
-
-    // Random search: 100 iterations
-    const std::size_t max_iterations = 100;
-
-    for (std::size_t iter = 0; iter < max_iterations; ++iter) {
-        std::vector<Real> params(num_params);
-
-        for (std::size_t i = 0; i < num_params; ++i) {
-            const auto& param = config_.optimizer.parameters[i];
-            std::uniform_real_distribution<Real> dist(param.lower_bound, param.upper_bound);
-            params[i] = dist(gen);
-        }
-
-        Real objective = evaluate_objective(params);
-        if (objective < best_objective) {
-            best_objective = objective;
-            best_params = params;
-            spdlog::debug("Improved objective at iteration {}: {:.6e}", iter, objective);
-        }
-    }
-
-    spdlog::info("Random search completed: best objective={:.6e}", best_objective);
-    return best_params;
-}
-
-// ============================================================================
-// NLopt COBYLA Implementation
-// ============================================================================
-
-double CircuitOptimizer::nlopt_objective_wrapper(const std::vector<double>& x,
-                                                std::vector<double>& grad,
-                                                void* data) {
-    // Cast user data back to CircuitOptimizer*
-    auto* optimizer = static_cast<CircuitOptimizer*>(data);
-
-    // Convert std::vector<double> to std::vector<Real>
-    std::vector<Real> params(x.begin(), x.end());
-
-    // Evaluate objective function
-    Real objective = optimizer->evaluate_objective(params);
-
-    // A gradient-based algorithm passes the vector to fill
-    if (!grad.empty()) {
-        optimizer->objective_gradient(params, objective, grad);
-    }
-
-    return static_cast<double>(objective);
-}
-
-void CircuitOptimizer::objective_gradient(const std::vector<Real>& params, Real objective,
-                                          std::vector<double>& grad) {
-    std::fill(grad.begin(), grad.end(), 0.0);
-    // No value at the point itself (its solve failed): no slope to give
-    if (!std::isfinite(objective)) {
-        return;
-    }
-    for (std::size_t i = 0; i < params.size() && i < grad.size(); ++i) {
-        const auto& parameter = config_.optimizer.parameters[i];
-        // The step is relative to the parameter, or to its range where the
-        // parameter is 0
-        Real scale = std::abs(params[i]);
-        if (scale == 0.0) {
-            const Real range = parameter.upper_bound - parameter.lower_bound;
-            scale = (std::isfinite(range) && range > 0.0) ? range : 1.0;
-        }
-        const Real step = kGradientStep * scale;
-
-        // The two points of the difference stay inside the bounds: on a
-        // bound the point itself is one of them, and its value is known
-        Real x_up = std::min(params[i] + step, parameter.upper_bound);
-        Real x_down = std::max(params[i] - step, parameter.lower_bound);
-        auto value_at = [&](Real x) {
-            if (x == params[i]) {
-                return objective;
-            }
-            std::vector<Real> moved = params;
-            moved[i] = x;
-            return evaluate_objective(moved);
-        };
-        Real f_up = value_at(x_up);
-        Real f_down = value_at(x_down);
-        // A point whose solve fails has no value: the point itself takes
-        // its place
-        if (!std::isfinite(f_up)) {
-            x_up = params[i];
-            f_up = objective;
-        }
-        if (!std::isfinite(f_down)) {
-            x_down = params[i];
-            f_down = objective;
-        }
-        if (x_up > x_down) {
-            grad[i] = static_cast<double>((f_up - f_down) / (x_up - x_down));
-        }
-    }
-}
-
-std::vector<Real> CircuitOptimizer::cobyla_optimize() {
-    spdlog::info("Using COBYLA optimization (NLopt implementation)");
-
-    std::size_t num_params = config_.optimizer.parameters.size();
-
-    try {
-        // Create NLopt optimizer (COBYLA = LN_COBYLA, local derivative-free)
-        nlopt::opt opt(nlopt::LN_COBYLA, num_params);
-
-        // Set bounds
-        std::vector<double> lower_bounds(num_params);
-        std::vector<double> upper_bounds(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            lower_bounds[i] = config_.optimizer.parameters[i].lower_bound;
-            upper_bounds[i] = config_.optimizer.parameters[i].upper_bound;
-        }
-        opt.set_lower_bounds(lower_bounds);
-        opt.set_upper_bounds(upper_bounds);
-
-        // Set objective function (minimize)
-        opt.set_min_objective(nlopt_objective_wrapper, this);
-
-        // Set stopping criteria
-        opt.set_xtol_rel(config_.optimizer.tolerances.xtol_rel);
-        if (config_.optimizer.tolerances.xtol_abs > 0.0) {
-            opt.set_xtol_abs(config_.optimizer.tolerances.xtol_abs);
-        }
-        opt.set_ftol_rel(config_.optimizer.tolerances.ftol_rel);
-        if (config_.optimizer.tolerances.ftol_abs > 0.0) {
-            opt.set_ftol_abs(config_.optimizer.tolerances.ftol_abs);
-        }
-        opt.set_maxeval(config_.optimizer.max_evaluations);
-        if (config_.optimizer.max_time > 0.0) {
-            opt.set_maxtime(config_.optimizer.max_time);
-        }
-
-        // TODO [ROADMAP-OPTIMIZER-3]: Add nonlinear constraint support (+)
-        // NLopt supports inequality/equality constraints via add_inequality_constraint()
-        // Data structure OptimizerConfig::constraints already exists in types.hpp
-        // for (const auto& constraint : config_.optimizer.constraints) {
-        //     opt.add_inequality_constraint(...);
-        // }
-
-        // Set initial values
-        std::vector<double> x(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            x[i] = config_.optimizer.parameters[i].initial_value;
-        }
-
-        // Run optimization
-        double minf;
-        nlopt::result result = opt.optimize(x, minf);
-
-        // Log result
-        std::string result_str;
-        switch (result) {
-            case nlopt::SUCCESS:
-                result_str = "SUCCESS";
-                break;
-            case nlopt::STOPVAL_REACHED:
-                result_str = "STOPVAL_REACHED";
-                break;
-            case nlopt::FTOL_REACHED:
-                result_str = "FTOL_REACHED";
-                break;
-            case nlopt::XTOL_REACHED:
-                result_str = "XTOL_REACHED";
-                break;
-            case nlopt::MAXEVAL_REACHED:
-                result_str = "MAXEVAL_REACHED";
-                break;
-            case nlopt::MAXTIME_REACHED:
-                result_str = "MAXTIME_REACHED";
-                break;
-            default:
-                result_str = "FAILURE";
-                break;
-        }
-
-        spdlog::info("COBYLA optimization completed: result={}, objective={:.6e}, evaluations={}",
-                     result_str, minf, num_evaluations_);
-
-        // Convert result back to std::vector<Real>
-        std::vector<Real> optimal_params(x.begin(), x.end());
-        return optimal_params;
-
-    } catch (const std::exception& e) {
-        spdlog::error("COBYLA optimization failed: {}", e.what());
-
-        // Return initial values on failure
-        std::vector<Real> params(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            params[i] = config_.optimizer.parameters[i].initial_value;
-        }
-        return params;
-    }
-}
-
-// ============================================================================
-// NLopt BOBYQA Implementation
-// ============================================================================
-
-std::vector<Real> CircuitOptimizer::bobyqa_optimize() {
-    spdlog::info("Using BOBYQA optimization (NLopt implementation)");
-
-    std::size_t num_params = config_.optimizer.parameters.size();
-
-    try {
-        // Create NLopt optimizer (BOBYQA = LN_BOBYQA, local derivative-free with trust region)
-        nlopt::opt opt(nlopt::LN_BOBYQA, num_params);
-
-        // Set bounds
-        std::vector<double> lower_bounds(num_params);
-        std::vector<double> upper_bounds(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            lower_bounds[i] = config_.optimizer.parameters[i].lower_bound;
-            upper_bounds[i] = config_.optimizer.parameters[i].upper_bound;
-        }
-        opt.set_lower_bounds(lower_bounds);
-        opt.set_upper_bounds(upper_bounds);
-
-        // Set objective function (minimize)
-        opt.set_min_objective(nlopt_objective_wrapper, this);
-
-        // Set stopping criteria
-        opt.set_xtol_rel(config_.optimizer.tolerances.xtol_rel);
-        if (config_.optimizer.tolerances.xtol_abs > 0.0) {
-            opt.set_xtol_abs(config_.optimizer.tolerances.xtol_abs);
-        }
-        opt.set_ftol_rel(config_.optimizer.tolerances.ftol_rel);
-        if (config_.optimizer.tolerances.ftol_abs > 0.0) {
-            opt.set_ftol_abs(config_.optimizer.tolerances.ftol_abs);
-        }
-        opt.set_maxeval(config_.optimizer.max_evaluations);
-        if (config_.optimizer.max_time > 0.0) {
-            opt.set_maxtime(config_.optimizer.max_time);
-        }
-
-        // Set initial step size (BOBYQA-specific feature)
-        // Use 10% of the parameter range as initial trust region radius
-        std::vector<double> initial_step(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            Real range = config_.optimizer.parameters[i].upper_bound -
-                         config_.optimizer.parameters[i].lower_bound;
-            initial_step[i] = 0.1 * range;
-        }
-        opt.set_initial_step(initial_step);
-
-        // Set initial values
-        std::vector<double> x(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            x[i] = config_.optimizer.parameters[i].initial_value;
-        }
-
-        // Run optimization
-        double minf;
-        nlopt::result result = opt.optimize(x, minf);
-
-        // Log result
-        std::string result_str;
-        switch (result) {
-            case nlopt::SUCCESS:
-                result_str = "SUCCESS";
-                break;
-            case nlopt::STOPVAL_REACHED:
-                result_str = "STOPVAL_REACHED";
-                break;
-            case nlopt::FTOL_REACHED:
-                result_str = "FTOL_REACHED";
-                break;
-            case nlopt::XTOL_REACHED:
-                result_str = "XTOL_REACHED";
-                break;
-            case nlopt::MAXEVAL_REACHED:
-                result_str = "MAXEVAL_REACHED";
-                break;
-            case nlopt::MAXTIME_REACHED:
-                result_str = "MAXTIME_REACHED";
-                break;
-            default:
-                result_str = "FAILURE";
-                break;
-        }
-
-        spdlog::info("BOBYQA optimization completed: result={}, objective={:.6e}, evaluations={}",
-                     result_str, minf, num_evaluations_);
-
-        // Convert result back to std::vector<Real>
-        std::vector<Real> optimal_params(x.begin(), x.end());
-        return optimal_params;
-
-    } catch (const std::exception& e) {
-        spdlog::error("BOBYQA optimization failed: {}", e.what());
-
-        // Return initial values on failure
-        std::vector<Real> params(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            params[i] = config_.optimizer.parameters[i].initial_value;
-        }
-        return params;
-    }
-}
-
-// ============================================================================
-// NLopt SLSQP Implementation
-// ============================================================================
-
-std::vector<Real> CircuitOptimizer::slsqp_optimize() {
-    spdlog::info("Using SLSQP optimization (NLopt implementation)");
-
-    std::size_t num_params = config_.optimizer.parameters.size();
-
-    try {
-        // Create NLopt optimizer (SLSQP = LD_SLSQP, local gradient-based with constraints)
-        nlopt::opt opt(nlopt::LD_SLSQP, num_params);
-
-        // The search runs in the parameters scaled to their bounds,
-        // u = (x - lower) / (upper - lower). In the parameters themselves,
-        // the slope of an objective of volts over a resistance of kilohms is
-        // tiny against the parameter: a resistance of 3 kohm moved by
-        // 0.19 milliohm, and the tolerance on the objective then took the
-        // search for finished (measured with NLopt 2.11.0).
-        struct Scaled {
-            CircuitOptimizer* optimizer;
-            std::vector<Real> lower;
-            std::vector<Real> range;
-        } scaled{this, std::vector<Real>(num_params), std::vector<Real>(num_params)};
-        for (std::size_t i = 0; i < num_params; ++i) {
-            const auto& parameter = config_.optimizer.parameters[i];
-            const Real range = parameter.upper_bound - parameter.lower_bound;
-            scaled.lower[i] = parameter.lower_bound;
-            // Bounds that leave no range: the parameter stays at its bound
-            scaled.range[i] = (std::isfinite(range) && range > 0.0) ? range : 0.0;
-        }
-        opt.set_lower_bounds(std::vector<double>(num_params, 0.0));
-        opt.set_upper_bounds(std::vector<double>(num_params, 1.0));
-
-        // The objective (minimized) and its gradient, by the chain rule
-        const nlopt::vfunc scaled_objective = [](const std::vector<double>& u,
-                                                 std::vector<double>& grad, void* data) -> double {
-            const auto* scale = static_cast<const Scaled*>(data);
-            std::vector<Real> params(u.size());
-            for (std::size_t i = 0; i < u.size(); ++i) {
-                params[i] = scale->lower[i] + u[i] * scale->range[i];
-            }
-            const Real objective = scale->optimizer->evaluate_objective(params);
-            if (!grad.empty()) {
-                scale->optimizer->objective_gradient(params, objective, grad);
-                for (std::size_t i = 0; i < grad.size(); ++i) {
-                    grad[i] *= scale->range[i];
-                }
-            }
-            return static_cast<double>(objective);
-        };
-        opt.set_min_objective(scaled_objective, &scaled);
-
-        // Set stopping criteria
-        opt.set_xtol_rel(config_.optimizer.tolerances.xtol_rel);
-        if (config_.optimizer.tolerances.xtol_abs > 0.0) {
-            std::vector<double> xtol_abs(num_params, 0.0);
-            for (std::size_t i = 0; i < num_params; ++i) {
-                if (scaled.range[i] > 0.0) {
-                    xtol_abs[i] = config_.optimizer.tolerances.xtol_abs / scaled.range[i];
-                }
-            }
-            opt.set_xtol_abs(xtol_abs);
-        }
-        opt.set_ftol_rel(config_.optimizer.tolerances.ftol_rel);
-        if (config_.optimizer.tolerances.ftol_abs > 0.0) {
-            opt.set_ftol_abs(config_.optimizer.tolerances.ftol_abs);
-        }
-        // max_evaluations counts solves of the circuit. NLopt counts the
-        // points of the search, each of which takes its own solve and up to
-        // two more per parameter for the gradient (objective_gradient).
-        const std::size_t solves_per_point = 1 + 2 * num_params;
-        opt.set_maxeval(static_cast<int>(
-            std::max<std::size_t>(1, config_.optimizer.max_evaluations / solves_per_point)));
-        if (config_.optimizer.max_time > 0.0) {
-            opt.set_maxtime(config_.optimizer.max_time);
-        }
-
-        // Add inequality constraints (if any)
-        // SLSQP supports nonlinear constraints: g(x) <= 0 form
-        // Note: Constraint support will be added in future implementation
-        // For now, only box constraints (lower/upper bounds) are supported
-        if (!config_.optimizer.constraints.empty()) {
-            spdlog::warn("SLSQP: Nonlinear constraints specified but not yet implemented");
-            spdlog::warn("Only box constraints (lower/upper bounds) are currently supported");
-        }
-
-        // Set initial values
-        std::vector<double> x(num_params, 0.0);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            if (scaled.range[i] > 0.0) {
-                x[i] =
-                    std::clamp((config_.optimizer.parameters[i].initial_value - scaled.lower[i]) /
-                                   scaled.range[i],
-                               0.0, 1.0);
-            }
-        }
-
-        // Run optimization
-        double minf;
-        nlopt::result result = opt.optimize(x, minf);
-
-        // Log result
-        std::string result_str;
-        switch (result) {
-            case nlopt::SUCCESS:
-                result_str = "SUCCESS";
-                break;
-            case nlopt::FTOL_REACHED:
-                result_str = "FTOL_REACHED";
-                break;
-            case nlopt::XTOL_REACHED:
-                result_str = "XTOL_REACHED";
-                break;
-            case nlopt::MAXEVAL_REACHED:
-                result_str = "MAXEVAL_REACHED";
-                break;
-            case nlopt::MAXTIME_REACHED:
-                result_str = "MAXTIME_REACHED";
-                break;
-            default:
-                result_str = "FAILURE";
-                break;
-        }
-
-        spdlog::info("SLSQP optimization completed: result={}, objective={:.6e}, evaluations={}",
-                     result_str, minf, num_evaluations_);
-
-        // Back from the scaled parameters
-        std::vector<Real> optimal_params(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            optimal_params[i] = scaled.lower[i] + x[i] * scaled.range[i];
-        }
-        return optimal_params;
-
-    } catch (const std::exception& e) {
-        spdlog::error("SLSQP optimization failed: {}", e.what());
-
-        // Return initial values on failure
-        std::vector<Real> params(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            params[i] = config_.optimizer.parameters[i].initial_value;
-        }
-        return params;
-    }
-}
-
-// ============================================================================
-// NLopt Nelder-Mead Implementation
-// ============================================================================
-
-std::vector<Real> CircuitOptimizer::neldermead_optimize() {
-    spdlog::info("Using Nelder-Mead optimization (NLopt implementation)");
-
-    std::size_t num_params = config_.optimizer.parameters.size();
-
-    try {
-        // Create NLopt optimizer (Nelder-Mead = LN_NELDERMEAD, local derivative-free simplex method)
-        nlopt::opt opt(nlopt::LN_NELDERMEAD, num_params);
-
-        // Set bounds
-        std::vector<double> lower_bounds(num_params);
-        std::vector<double> upper_bounds(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            lower_bounds[i] = config_.optimizer.parameters[i].lower_bound;
-            upper_bounds[i] = config_.optimizer.parameters[i].upper_bound;
-        }
-        opt.set_lower_bounds(lower_bounds);
-        opt.set_upper_bounds(upper_bounds);
-
-        // Set objective function (minimize)
-        opt.set_min_objective(nlopt_objective_wrapper, this);
-
-        // Set stopping criteria
-        opt.set_xtol_rel(config_.optimizer.tolerances.xtol_rel);
-        if (config_.optimizer.tolerances.xtol_abs > 0.0) {
-            opt.set_xtol_abs(config_.optimizer.tolerances.xtol_abs);
-        }
-        opt.set_ftol_rel(config_.optimizer.tolerances.ftol_rel);
-        if (config_.optimizer.tolerances.ftol_abs > 0.0) {
-            opt.set_ftol_abs(config_.optimizer.tolerances.ftol_abs);
-        }
-        opt.set_maxeval(config_.optimizer.max_evaluations);
-        if (config_.optimizer.max_time > 0.0) {
-            opt.set_maxtime(config_.optimizer.max_time);
-        }
-
-        // Set initial step size (Nelder-Mead simplex method)
-        // Use 10% of the parameter range as initial simplex size
-        std::vector<double> initial_step(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            Real range = config_.optimizer.parameters[i].upper_bound -
-                         config_.optimizer.parameters[i].lower_bound;
-            initial_step[i] = 0.1 * range;  // 10% step for simplex
-        }
-        opt.set_initial_step(initial_step);
-
-        // Set initial values
-        std::vector<double> x(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            x[i] = config_.optimizer.parameters[i].initial_value;
-        }
-
-        // Run optimization
-        double minf;
-        nlopt::result result = opt.optimize(x, minf);
-
-        // Log result
-        std::string result_str;
-        switch (result) {
-            case nlopt::SUCCESS:
-                result_str = "SUCCESS";
-                break;
-            case nlopt::FTOL_REACHED:
-                result_str = "FTOL_REACHED";
-                break;
-            case nlopt::XTOL_REACHED:
-                result_str = "XTOL_REACHED";
-                break;
-            case nlopt::MAXEVAL_REACHED:
-                result_str = "MAXEVAL_REACHED";
-                break;
-            case nlopt::MAXTIME_REACHED:
-                result_str = "MAXTIME_REACHED";
-                break;
-            default:
-                result_str = "FAILURE";
-                break;
-        }
-
-        spdlog::info("Nelder-Mead optimization completed: result={}, objective={:.6e}, evaluations={}",
-                     result_str, minf, num_evaluations_);
-
-        // Convert result back to std::vector<Real>
-        std::vector<Real> optimal_params(x.begin(), x.end());
-        return optimal_params;
-
-    } catch (const std::exception& e) {
-        spdlog::error("Nelder-Mead optimization failed: {}", e.what());
-
-        // Return initial values on failure
-        std::vector<Real> params(num_params);
-        for (std::size_t i = 0; i < num_params; ++i) {
-            params[i] = config_.optimizer.parameters[i].initial_value;
-        }
-        return params;
-    }
 }
 
 }  // namespace kirimaspice::analysis

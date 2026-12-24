@@ -28,6 +28,7 @@ digits. Run the examples from the top of the source tree after
 | [cmos_inverter.sp](cmos_inverter.sp) | NMOS and PMOS, delay with `.MEASURE` | `.DC`, transient | switching point | 0.9 V | 0.9 V | 1e-6 V |
 | [lowpass_sparam.sp](lowpass_sparam.sp) | `.SP`, `.PORT` and the Touchstone file | S-parameters | \|S21\| at 1 GHz | 0.707107 | 0.707106 | 2e-6 |
 | [rc_monte_carlo.sp](rc_monte_carlo.sp) | `.MC`, `gauss` and the CSV of the runs | AC, 2000 times | standard deviation of the cutoff | 85.7 Hz (linear estimate) | 86.1 Hz | 5 Hz |
+| [divider_worst_case.sp](divider_worst_case.sp) | `.WCASE`, `.OPTIMIZE` and `.PARAM` | operating point, 9 cases and a search | largest V(out) with 5 % parts | 3.42131 V | 3.42131 V | 1e-5 V |
 
 ## Voltage divider
 
@@ -323,11 +324,29 @@ prints the statistics of the measure `fc`:
 The capacitor dominates: without the variation of R, 79.6 Hz would remain. The
 file `tolerance_mc.csv` holds the cutoff of each run.
 
+## Limits and the right value
+
+```sh
+build/kirimaspice examples/divider_worst_case.sp
+```
+
+A divider makes 3.3 V from 5 V with resistors of 5 %. `.wcase` tries each resistor at its
+lower limit, its nominal value and its upper limit, nine cases in all:
+
+| Case | R1 | R2 | V(out) = 5 V × R2/(R1 + R2) |
+| --- | ---: | ---: | ---: |
+| Nominal | 5.1 kΩ | 10 kΩ | 3.31126 V |
+| Worst, the maximum | 4.845 kΩ | 10.5 kΩ | 3.42131 V |
+| Best, the minimum | 5.355 kΩ | 9.5 kΩ | 3.19758 V |
+
+`.optimize` then searches for the R1 that gives 3.3 V exactly. It finds 5151.52 Ω after
+nine evaluations, and R2 × (5/3.3 − 1) is the same value.
+
 ## What to change next
 
 Each line changes one thing in an example and has a result you can work out
 first. The values of the first six lines were run with v0.0.1 on 2026-12-20, the
-others with `c8575ad` on 2026-12-23, but the last two on 2026-12-24.
+others with `c8575ad` on 2026-12-23, but the last three on 2026-12-24.
 
 | Start from | Change | Expect |
 | --- | --- | --- |
@@ -345,3 +364,4 @@ others with `c8575ad` on 2026-12-23, but the last two on 2026-12-24.
 | `cmos_inverter.sp` | `W=2u` for `MP` | A weaker PMOS: `vm` = 0.811 V, and the rising edge takes 279 ps instead of 127 ps |
 | `lowpass_sparam.sp` | `Z=100` at both ports | \|S21\| = 2/√5 = 0.8944 at 1 GHz: the filter no longer fits its ports |
 | `rc_monte_carlo.sp` | `unif(100n, 0.05)` for C1 | A uniform distribution within 5 % is narrower: 1591.55 × √(0.02² + 0.05²/3) = 55.9 Hz; the program gives 55.8 Hz |
+| `divider_worst_case.sp` | `VAR=r1:1%,r2:1%` | A fifth of the tolerance gives about a fifth of the range: 3.28882 V to 3.33355 V |

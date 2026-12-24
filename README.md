@@ -104,7 +104,8 @@ repeats them at each value of a parameter.
 
 Directives such as `.MODEL`, `.PARAM` and `.SUBCKT` define the circuit.
 The CLI runs `.TF`, `.SENS`, `.NOISE` and pole-zero analysis for supported circuits
-(`.PZ`). `.MC` repeats the analyses with random part values and gives the statistics of the results.
+(`.PZ`). `.MC` repeats the analyses with random part values and gives the statistics of the results,
+`.WCASE` gives their limits, and `.OPTIMIZE` searches for the part values that give a wanted result.
 The CLI warns when a parsed directive such as `.DISTO` is skipped. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
 and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-library).
 

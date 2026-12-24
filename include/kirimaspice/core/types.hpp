@@ -614,16 +614,19 @@ struct WorstCaseConfig {
 
 /// Worst-case analysis result for a single case
 struct WorstCaseCaseResult {
-    std::string case_name;                      ///< e.g., "R1_min,R2_max,Q1.BF_typ"
+    std::string case_name;                      ///< e.g., "R1.resistance=900,R2.resistance=1000"
     std::map<std::string, Real> parameter_values;  ///< Actual parameter values used
     Real output_value = 0.0;                    ///< Value of output variable
-    bool success = false;                       ///< Whether this case converged
+    bool success = false;                       ///< Whether this case gave the output
+    std::string error;                          ///< Why not
 };
 
 /// Worst-case analysis result
-/// Contains results for all corner cases and identifies worst/best cases
+/// Contains results for all corner cases and identifies worst/best cases.
+/// "Worst" is the end that the objective asks for: the largest output for
+/// MAX, the smallest for MIN.
 struct WorstCaseResult {
-    std::vector<WorstCaseCaseResult> all_cases;  ///< Results for all corner combinations
+    std::vector<WorstCaseCaseResult> all_cases;  ///< Results for all corner combinations, the nominal one first
     std::string worst_case_name;                 ///< Name of worst case
     Real worst_value = 0.0;                      ///< Worst-case output value
     std::map<std::string, Real> worst_parameter_values;  ///< Parameter values at worst case
@@ -649,10 +652,11 @@ struct OptimizerConfig {
         NELDERMEAD   ///< Nelder-Mead simplex (derivative-free)
     };
 
-    /// Optimization objective (maximize or minimize)
+    /// What to do with the objective
     enum class Objective {
         MINIMIZE,  ///< Minimize objective function
-        MAXIMIZE   ///< Maximize objective function
+        MAXIMIZE,  ///< Maximize objective function
+        TARGET     ///< Bring it to the value of `target`
     };
 
     /// Analysis type for optimization
@@ -672,7 +676,7 @@ struct OptimizerConfig {
 
     /// Constraint specification
     struct Constraint {
-        std::string measure_name;    ///< .MEASURE name to use as constraint
+        std::string measure_name;    ///< .MEASURE name, v(<node>) or i(<source>)
         Real lower_bound = -std::numeric_limits<Real>::infinity();  ///< Lower bound
         Real upper_bound = std::numeric_limits<Real>::infinity();   ///< Upper bound
     };
@@ -687,7 +691,8 @@ struct OptimizerConfig {
 
     Algorithm algorithm = Algorithm::COBYLA;
     Objective objective = Objective::MINIMIZE;
-    std::string objective_measure;               ///< .MEASURE name to optimize
+    std::string objective_measure;               ///< .MEASURE name, v(<node>) or i(<source>) to optimize
+    Real target = 0.0;                           ///< The objective's value for Objective::TARGET
     std::vector<OptimizationParameter> parameters;
     std::vector<Constraint> constraints;
 
@@ -696,18 +701,17 @@ struct OptimizerConfig {
     Real max_time = 0.0;                        ///< Maximum optimization time [seconds] (0 = no limit)
     Tolerances tolerances;                       ///< NLopt-compatible tolerance settings
 
-    // Legacy tolerance (deprecated, use tolerances.ftol_rel instead)
-    Real tolerance = 1e-6;                      ///< Convergence tolerance (legacy, for backward compatibility)
+    // Which analysis gives an objective or a constraint v() or i(): the
+    // operating point, the end of the transient, or the magnitude at the
+    // last frequency
+    AnalysisType analysis_type = AnalysisType::DC;
 
-    // Analysis type and parameters
-    AnalysisType analysis_type = AnalysisType::DC;  ///< Type of analysis to run
-
-    // Transient analysis parameters (used when analysis_type == TRAN)
+    // The transient of a circuit in memory (when analysis_type == TRAN)
     Real tran_start = 0.0;      ///< Start time [s]
     Real tran_stop = 1e-3;      ///< Stop time [s]
     Real tran_step = 1e-6;      ///< Time step [s]
 
-    // AC analysis parameters (used when analysis_type == AC)
+    // The AC analysis of a circuit in memory (when analysis_type == AC)
     Real ac_start_freq = 1.0;   ///< Start frequency [Hz]
     Real ac_stop_freq = 1e6;    ///< Stop frequency [Hz]
     std::uint32_t ac_points_per_decade = 10;  ///< Points per decade (for DEC sweep)
@@ -718,10 +722,12 @@ struct OptimizerConfig {
 /// Circuit optimization result
 struct OptimizerResult {
     std::map<std::string, Real> optimal_parameters;  ///< Optimal parameter values
-    Real optimal_value = 0.0;                        ///< Optimal objective function value
+    Real optimal_value = 0.0;                        ///< Minimized value: the objective, negated for MAX, or (objective - target)^2
+    Real objective_value = 0.0;                      ///< The objective at the optimum
+    std::vector<Real> constraint_values;             ///< Of OptimizerConfig::constraints, at the optimum
     std::uint32_t num_evaluations = 0;               ///< Number of function evaluations
     std::uint32_t num_iterations = 0;                ///< Number of iterations
-    bool success = false;                            ///< Whether optimization converged
+    bool success = false;                            ///< Whether the optimum meets the constraints
     std::string message;                             ///< Status message
 };
 

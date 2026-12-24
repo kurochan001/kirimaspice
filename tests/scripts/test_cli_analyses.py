@@ -1524,6 +1524,171 @@ class CliAnalyses(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
                 self.assertIn(message, result.stderr)
 
+    DIVIDER = "t\n.param r1=1k r2={r1}\nV1 in 0 5\nRa in out {r1}\nX1 out load\n.subckt load a\nRb a 0 1k\n.ends\n"
+    LOWPASS = ("t\n.param w=1\nV1 in 0 PULSE(0 1 0 1p 1p 1 2) AC 1\nR1 in out {1k/w}\nC1 out 0 {1p*(1+w)}\n"
+               ".ac dec 20 1meg 10g\n.measure ac fc when vdb(out)=-3.0103\n")
+
+    def results_table(self, text, title, code=0):
+        """The program's result, the line under the title of the analysis, and
+        the rows of its table by their names."""
+        result, _ = self.run_deck(text)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        self.assertIn(f"=== {title} ===\n", result.stdout)
+        summary, _, *lines = result.stdout.split(f"=== {title} ===\n")[-1].splitlines()
+        return summary, {name: [float(v) if v else None for v in values]
+                         for name, *values in (line.split("\t") for line in lines)}
+
+    def test_wcase_takes_every_combination_of_the_limits(self):
+        # v(out) = 5 Rb / (Ra + Rb), which falls with Ra (a .PARAM) and rises
+        # with Rb (a parameter of a device in a subcircuit): analytic
+        for objective, worst, best in (("MAX", (900, 1100), (1100, 900)), ("min", (1100, 900), (900, 1100))):
+            with self.subTest(objective=objective):
+                summary, table = self.results_table(
+                    f"{self.DIVIDER}.wcase DC v(out) {objective} VAR=R1:10%,X1.Rb.resistance:10%\n.end\n",
+                    "Worst-Case Analysis")
+                self.assertEqual(summary, "Cases: 9, failed: 0, worst: the "
+                                 + ("maximum" if objective == "MAX" else "minimum"))
+                for name, (ra, rb) in (("Nominal", (1000, 1000)), ("Worst", worst), ("Best", best)):
+                    self.assertEqual(table[name][1:], [ra, rb])
+                    self.assertAlmostEqual(table[name][0], 5 * rb / (ra + rb), delta=1e-5)
+
+    def test_wcase_varies_sources_and_models_of_one_device(self):
+        # The current source feeds two diodes of one card; IS changes for D1
+        # alone: V = Vt ln(I / IS + 1), and v(b) stays (analytic, 27 C)
+        thermal = 1.380649e-23 * 300.15 / 1.602176634e-19
+        deck = "t\nI1 0 a dc 1m\nD1 a 0 d\nI2 0 b dc 1m\nD2 b 0 d\n.model d D(is=1e-14)\n.options reltol=1e-9 gmin=1e-20\n"
+        _, table = self.results_table(f"{deck}.wcase DC v(a) MAX VAR=I1.dc:10%,D1.IS:50%\n.end\n", "Worst-Case Analysis")
+        for name, current, saturation in (("Nominal", 1, 1), ("Worst", 1.1, 0.5), ("Best", 0.9, 1.5)):
+            self.assertAlmostEqual(table[name][0], thermal * math.log(1e11 * current / saturation), delta=1e-5)
+            self.assertAlmostEqual(table[name][1], 1e-3 * current, delta=1e-9)
+            self.assertAlmostEqual(table[name][2], 1e-14 * saturation, delta=1e-20)
+        _, table = self.results_table(f"{deck}.wcase DC v(b) MAX VAR=I1.dc:10%,D1.IS:50%\n.end\n", "Worst-Case Analysis")
+        self.assertEqual(table["Worst"][0], table["Best"][0])
+
+    def test_wcase_of_measures_and_of_the_last_point(self):
+        # The corner frequency 1 / (2 pi R C) from AC, the time from 10 % to
+        # 90 %, ln(9) R C, from a transient, and the last points of both
+        def corner(r, c):
+            return 1 / (2e3 * math.pi * r * 2e-12 * c)
+        deck = (f"{self.LOWPASS}.tran 10p 8n\n.measure tran rise trig v(out) val=.1 rise=1 targ v(out) val=.9 rise=1\n"
+                ".options reltol=1e-5\n")
+        for analysis, output, objective, value in (
+                ("AC", "fc", "MIN", corner),
+                ("TRAN", "rise", "MAX", lambda r, c: math.log(9) * 2e-9 * r * c),
+                ("AC", "v(out)", "MAX", lambda r, c: 1 / math.hypot(1, 1e10 / corner(r, c))),
+                ("TRAN", "v(out)", "MIN", lambda r, c: 1 - math.exp(-8 / (2 * r * c)))):
+            with self.subTest(analysis=analysis, output=output):
+                _, table = self.results_table(
+                    f"{deck}.wcase {analysis} {output} {objective} VAR=R1.resistance:10% VAR=C1.capacitance:20%\n.end\n",
+                    "Worst-Case Analysis")
+                worst, best = (1.1, 1.2), (0.9, 0.8)
+                if output == "v(out)" and analysis == "AC":
+                    worst, best = best, worst
+                for name, (r, c) in (("Nominal", (1, 1)), ("Worst", worst), ("Best", best)):
+                    self.assertAlmostEqual(table[name][1], 1e3 * r, delta=1e-2)
+                    self.assertAlmostEqual(table[name][2], 2e-12 * c, delta=1e-17)
+                    self.assertAlmostEqual(table[name][0], value(r, c), delta=2e-3 * value(r, c))
+
+    def test_optimize_finds_the_maximum_inside_the_bounds(self):
+        # The power in the load is the most, V^2 / (4 Rs) = 25 mW, where the
+        # load has the resistance of the source (analytic)
+        for algorithm in ("COBYLA", "bobyqa", "SLSQP", "NelderMead"):
+            with self.subTest(algorithm=algorithm):
+                summary, table = self.results_table(
+                    "t\n.param rl=3k\nV1 in 0 10\nRs in out 1k\nRl out 0 {rl}\nB1 p 0 V={v(out)*v(out)/rl}\nR1 p 0 1\n"
+                    f".optimize {algorithm} OBJECTIVE=v(p) MAX PARAM=RL:3k:100:10k TOL=1e-6\n.end\n", "Optimization")
+                self.assertRegex(summary, r"^Maximized: v\(p\), evaluations: \d+, converged$")
+                self.assertAlmostEqual(table["v(p)"][0], 0.025, delta=1e-6)
+                self.assertAlmostEqual(table["RL"][0], 1000, delta=10)
+                self.assertEqual(table["RL"][1:], [100, 10000])
+
+    def test_optimize_meets_its_constraints(self):
+        # The most of 10 V R2 / (R1 + R2) with a current within 1 mA, so that
+        # R1 + R2 >= 10k, and R2 <= 8k: 8 V at R1 = 2k (analytic). The initial
+        # values break the constraint.
+        deck = ("t\n.param r1=5k r2=3k\nV1 in 0 10\nRa in out {r1}\nRb out 0 {r2}\n.op\n"
+                ".optimize %s OBJECTIVE=v(out) MAX PARAM=r1:5k:1k:20k PARAM=r2:3k:1k:8k CONSTRAINT=i(V1):%s\n.end\n")
+        for algorithm in ("COBYLA", "SLSQP"):
+            with self.subTest(algorithm=algorithm):
+                _, table = self.results_table(deck % (algorithm, "-1m:"), "Optimization")
+                self.assertAlmostEqual(table["v(out)"][0], 8, delta=1e-3)
+                self.assertAlmostEqual(table["r1"][0], 2000, delta=1)
+                self.assertAlmostEqual(table["r2"][0], 8000, delta=1)
+                self.assertAlmostEqual(table["i(V1)"][0], -1e-3, delta=1e-7)
+                self.assertEqual(table["i(V1)"][1:], [-1e-3, None])
+        # No R1 + R2 up to 28k holds the current within 0.1 mA
+        summary, _ = self.results_table(deck % ("COBYLA", "-0.1m:0"), "Optimization", code=1)
+        self.assertIn("no values within the bounds meet the constraints", summary)
+        result, _ = self.run_deck(deck % ("BOBYQA", "-1m:"))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("constraints need the algorithm COBYLA or SLSQP", result.stderr)
+
+    def test_optimize_of_measures(self):
+        # fc = w / (1 + w) / (2 pi 1 ns). The delay 1 / (2 pi fc) falls with w
+        # throughout, to 1.1 ns at 10: an objective of nanoseconds moves the
+        # search as one of volts does. The target 130 MHz is at w = 4.4594,
+        # and above w = 4.76 the sweep ends before fc: the measure fails there
+        # and the search goes on.
+        lowpass = f"{self.LOWPASS}.measure ac tau param='1/(6.283185307*fc)'\n"
+        for algorithm in ("COBYLA", "BOBYQA", "SLSQP", "NELDERMEAD"):
+            with self.subTest(algorithm=algorithm):
+                _, table = self.results_table(
+                    f"{lowpass}.optimize {algorithm} OBJECTIVE=tau MIN PARAM=w:1:0.2:10\n.end\n", "Optimization")
+                self.assertAlmostEqual(table["w"][0], 10, delta=1e-3)
+                self.assertAlmostEqual(table["tau"][0], 1.1e-9, delta=1e-12)
+                target = 2 * math.pi * 1e-9 * 130e6
+                _, table = self.results_table(
+                    lowpass.replace("10g", "131.5meg") + ".measure ac err param='(fc/130meg-1)*(fc/130meg-1)'\n"
+                    f".optimize {algorithm} OBJECTIVE=err MIN PARAM=w:4.5:0.2:10 TOL=1e-6\n.end\n", "Optimization")
+                self.assertAlmostEqual(table["w"][0], target / (1 - target), delta=5e-3)
+
+    def test_optimize_brings_an_output_to_its_target(self):
+        # 5 V Rb / (Ra + Rb) = 3.3 V with Rb = 1k: Ra = 1k (5 / 3.3 - 1)
+        for algorithm in ("COBYLA", "BOBYQA", "SLSQP", "NELDERMEAD"):
+            with self.subTest(algorithm=algorithm):
+                summary, table = self.results_table(
+                    f"{self.DIVIDER}.optimize {algorithm} OBJECTIVE=v(out) TARGET=3.3 PARAM=r1:1k:100:10k TOL=1e-6\n.end\n",
+                    "Optimization")
+                self.assertRegex(summary, r"^Set to 3.3: v\(out\), evaluations: \d+, converged$")
+                self.assertAlmostEqual(table["v(out)"][0], 3.3, delta=1e-4)
+                self.assertAlmostEqual(table["r1"][0], 1e3 * (5 / 3.3 - 1), delta=0.05)
+
+    def test_wcase_and_optimize_run_for_each_step_and_temperature(self):
+        result, _ = self.run_deck(
+            f"{self.DIVIDER}.op\n.step param r1 list 1k 3k\n.temp 27 50\n.wcase DC v(out) MIN VAR=r1:10%\n"
+            ".optimize BOBYQA OBJECTIVE=v(out) MAX PARAM=X1.Rb.resistance:1k:500:4k\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        nominal = [float(v) for v in re.findall(r"^Nominal\t(\S+)", result.stdout, re.M)]
+        best = [float(v) for v in re.findall(r"^v\(out\)\t([\d.]+)$", result.stdout, re.M)]
+        for values, expected in ((nominal, (2.5, 2.5, 1.25, 1.25)), (best, (4, 4, 20 / 7, 20 / 7))):
+            self.assertEqual(len(values), 4)
+            for value, reference in zip(values, expected, strict=True):
+                self.assertAlmostEqual(value, reference, delta=1e-4)
+
+    def test_wcase_and_optimize_name_what_they_cannot_use(self):
+        optimize = ".optimize COBYLA OBJECTIVE=v(out) MAX PARAM=r1:1k:500:4k"
+        for line, message in (
+                (".wcase DC v(nix) MAX VAR=r1:10%", ".WCASE: v(nix) names no node or voltage source"),
+                (".wcase DC nix MAX VAR=r1:10%", ".WCASE: nix is neither a .MEASURE nor"),
+                (".wcase TRAN v(out) MAX VAR=r1:10%", ".WCASE: the netlist has no .TRAN for v(out)"),
+                (".wcase DC v(out) MAX VAR=nix:10%", ".WCASE: nix is neither a .PARAM"),
+                (".wcase DC v(out) MAX VAR=Rnix.resistance:10%", ".WCASE: Rnix.resistance: the netlist has no such device"),
+                (".wcase DC v(out) MAX VAR=Ra.nix:10%", ".WCASE: Ra.nix: the device has no such parameter"),
+                (".wcase DC v(out) MAX VAR=r1:10% nix", "Invalid .WCASE word: nix"),
+                (optimize.replace("r1:", "nix:"), ".OPTIMIZE: nix is neither a .PARAM"),
+                (optimize.replace("v(out)", "nix"), ".OPTIMIZE: the initial values give no objective: nix is neither"),
+                (f"{optimize} nix", "Invalid .OPTIMIZE word: nix"),
+                (f"{optimize} TOL=2", "Invalid .OPTIMIZE TOL: 2"),
+                (f"{optimize} CONSTRAINT=v(out)::", "Invalid .OPTIMIZE CONSTRAINT format")):
+            with self.subTest(line=line):
+                result, _ = self.run_deck(f"{self.DIVIDER}{line}\n.end\n")
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+        result, _ = self.run_deck(f"{self.DIVIDER}.wcase DC v(out) MAX VAR=r1:10%\n{optimize}\n.control\nop\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for directive in (".WCASE", ".OPTIMIZE"):
+            self.assertIn(f"{directive} is not run: the netlist has a .CONTROL block", result.stderr)
+
     def test_random_functions_give_nominal_values_without_mc(self):
         # ... and leave their names free: a .FUNC of one of them is used in its
         # place, and a parameter may have the name (limit(1,2) unif + agauss = 11)

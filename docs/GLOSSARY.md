@@ -79,7 +79,8 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="pole-zero"></a>poles and zeros | The complex frequencies at which a linearized transfer function grows without limit (poles) or vanishes (zeros), in s⁻¹ (`.PZ`). An RC low-pass has one pole at −1/(RC) |
 | THD | Total harmonic distortion: the size of the harmonics of a signal relative to its fundamental, printed by `.FOUR` |
 | Monte Carlo analysis | Many runs of one netlist with random values of its parts, to see how far the tolerances spread the results (`.MC`, [example](USER_MANUAL.md#choose-the-analyses)) |
-| library-only analysis | Distortion, worst case and optimization: implemented in the library and its tests, not run by the program ([Architecture](ARCHITECTURE.md#other-analyses-in-the-library)) |
+| worst-case analysis | The largest and the smallest result with every part at a limit of its tolerance (`.WCASE`, [example](USER_MANUAL.md#choose-the-analyses)) |
+| library-only analysis | Distortion and the BSIM4 parameter extraction: implemented in the library and its tests, not run by the program ([Architecture](ARCHITECTURE.md#other-analyses-in-the-library)) |
 
 ## Numerical methods
 

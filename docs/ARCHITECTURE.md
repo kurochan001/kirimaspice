@@ -129,6 +129,7 @@ shared library `kirimaspice_c`.
 | `.AC` | AC, then the measures of `.MEASURE AC` | the table of `.PRINT AC`, then the measures | always `<base>_ac.csv` |
 | `.SP` | S-parameters | none | always `<base>.s<N>p` for N ports (Touchstone) |
 | `.MC` | after all others: the operating point, the DC sweep, the transient and AC again and again (`analysis::run_monte_carlo`) | the statistics of their results | always `<base>_mc.csv` |
+| `.WCASE`, `.OPTIMIZE` | after `.MC`: the analyses that give the output, for each set of parameter values (`WCaseAnalyzer`, `CircuitOptimizer`) | the limits; the optimum | |
 | `.NOISE` | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | none |
 
 When more than one analysis writes a raw file, each appends a plot to it;
@@ -577,8 +578,9 @@ its own solver. The inputs are the sources written with `AC`
 | S-parameters | `SParameterSolver`: the small-signal circuit (`ACSolver::solve_excited`) driven at one port after the other; a port is a `VoltageSource` with its resistance inside, from `PORTNUM` or `.PORT`. `TouchstoneWriter` writes the file | yes, `.SP` |
 | Parameter sweep (`.STEP`) | `ParameterSweepExecutor`, which parses the netlist again per point | yes, the first `.STEP` line, by parsing the netlist again in `main.cpp` |
 | Monte Carlo | `analysis::run_monte_carlo`: each run reads the netlist again (`analysis::run_netlist`) with random functions (`util::RandomFunction`) that draw from a generator of its own, seeded by `MonteCarloExecutor::run_seed` from the base seed and the run, so the results do not depend on the number of threads. `MonteCarloExecutor` itself varies parameters of devices by its configuration | yes, `.MC`; the latter no |
-| Worst case | `WCaseAnalyzer`, whose nominal is the all-typical case (`src/analysis`) | no |
-| Optimization, BSIM4 extraction | `CircuitOptimizer`, `BSIM4ParameterExtractor`, with NLopt | no |
+| Worst case | `WCaseAnalyzer`: every combination of the limits of the parameters, the nominal case first | yes, `.WCASE` |
+| Optimization | `CircuitOptimizer`, with NLopt. It and `WCaseAnalyzer` get their values from `analysis::OutputEvaluator`, which gives the outputs for one set of parameter values: of a netlist, read again each time, or of a circuit in memory. It runs the analyses by the same code as `run_netlist` | yes, `.OPTIMIZE` |
+| BSIM4 extraction | `BSIM4ParameterExtractor`, with NLopt | no |
 | Measurements | `MeasureEngine` (`src/measure`), on waveforms by the name of a signal; `measure::transient_measures`, `dc_sweep_measures` and `ac_measures` give it those of their analyses (`analysis_measures.hpp`) | yes, `.MEASURE TRAN`, `DC` and `AC`, each after its analysis |
 | Mixed-signal transient | `TransientSession` with the `A` bridges, and its C interface `transient.h` (see [Transient analysis](#transient-analysis)) | no; the program rejects a netlist with an `A` element, and a host runs it, such as a VPI plugin of an HDL simulator that calls the C interface ([MIXED_SIGNAL](MIXED_SIGNAL.md)) |
 

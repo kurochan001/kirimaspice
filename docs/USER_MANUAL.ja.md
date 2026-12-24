@@ -321,8 +321,39 @@ ngspice と同じものです。
 
 ![2000 回のカットオフ周波数のヒストグラム。1591.55 Hz を中心とする、線形の見積もりの正規分布の曲線に沿う。](figures/monte-carlo.ja.svg)
 
-ライブラリにあるほかの解析（ひずみ、ワーストケース、最適化）は、プログラムからは実行しません。`.DISTO`、
-`.WCASE`、`.OPTIMIZE` は読みますが実行せず、それぞれ警告を 1 回出します。
+結果の散らばりではなく限界を知りたいときは `.WCASE` を、部品の値を探したいときは `.OPTIMIZE` を使います。どちらにも、
+`.PARAM` の名前か、`R1.resistance` のような素子のパラメータを書きます。
+
+```spice
+* Limits of a 5 V to 3.3 V divider, and the resistor that sets it
+.param r1=5.1k r2=10k
+V1 in 0 5
+R1 in out {r1}
+R2 out 0 {r2}
+.wcase dc v(out) max VAR=r1:5%,r2:5%
+.optimize bobyqa OBJECTIVE=v(out) TARGET=3.3 PARAM=r1:5.1k:4k:6k
+.end
+```
+
+```text
+=== Worst-Case Analysis ===
+Cases: 9, failed: 0, worst: the maximum
+Case	v(out)	r1	r2
+Nominal	3.31126	5100	10000
+Worst	3.42131	4845	10500
+Best	3.19758	5355	9500
+
+=== Optimization ===
+Set to 3.3: v(out), evaluations: 9, converged
+Quantity	Value	Lower bound	Upper bound
+v(out)	3.3
+r1	5151.52	4000	6000
+```
+
+`v(out)` のところには、カットオフ周波数や遅延などの `.MEASURE` の名前も書けます
+（[名前とアルゴリズム](REFERENCE_MANUAL.ja.md#ワーストケースと最適化)）。
+
+ひずみの解析は、プログラムからは実行しません。`.DISTO` は、読んで警告を出すだけです。
 
 `.MEASURE TRAN <名前> <測定>`（または `.MEAS`）は、過渡解析の波形を測り、
 `=== Measurements for Transient Analysis ===` の下に `<名前> = <値>` を表示します。`.MEASURE DC` と

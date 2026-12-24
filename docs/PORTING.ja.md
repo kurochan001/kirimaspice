@@ -78,7 +78,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `.CONTROL` | 解析、`alter`、`print`、`meas`、条件、繰り返し。結果はプログラムの順に出る |
 | `.DISTO` | 実行しない。ngspice の形はエラー |
 | `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | 警告を出して無視する |
-| `.STEP`、`.MC`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
+| `.STEP`、`.MC`、`.WCASE`、`.OPTIMIZE`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
 ## 実行する
 
@@ -127,8 +127,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
   | 状態 | ディレクティブ |
   | --- | --- |
-  | 実行する | `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、`.SP`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ）、`.MC` |
-  | 読むが使わない | `.DISTO`、`.WCASE`、`.OPTIMIZE` |
+  | 実行する | `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、`.SP`、`.NOISE`、`.FOUR`、`.MEASURE TRAN`・`DC`・`AC`、`.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.SAVE`、`.STEP`（最初の `.STEP` の行だけ）、`.MC`、`.WCASE`、`.OPTIMIZE` |
+  | 読むが使わない | `.DISTO` |
   | 無視する | 上の形式以外の `.MEASURE`、`.TITLE`、`.END`（その後の行も読む） |
 
   2 行目と 3 行目のものは、`.END` を除いて、警告で名指しします。極・零点解析は、二端子対の `.pz 1 0 3 0 cur pol` と入力電源名を使う `.pz out 0 Vin pol` を受け付けます。

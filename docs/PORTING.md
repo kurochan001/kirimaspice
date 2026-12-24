@@ -87,7 +87,7 @@ programs and means another device.
 | `.CONTROL` | Analyses, `alter`, `print`, `meas`, conditions and loops; results in the program's order |
 | `.DISTO` | Not run; ngspice's form is an error |
 | `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | Ignored with a warning |
-| `.STEP`, `.MC`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
+| `.STEP`, `.MC`, `.WCASE`, `.OPTIMIZE`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
 ## Run it
 
@@ -158,8 +158,8 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
   | Status | Directives |
   | --- | --- |
-  | run | `.OP`, `.DC`, `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP`, `.NOISE`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only), `.MC` |
-  | read, not used | `.DISTO`, `.WCASE`, `.OPTIMIZE` |
+  | run | `.OP`, `.DC`, `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP`, `.NOISE`, `.FOUR`, `.MEASURE TRAN`, `DC` and `AC`, `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC`, `.SAVE`, `.STEP` (the first `.STEP` line only), `.MC`, `.WCASE`, `.OPTIMIZE` |
+  | read, not used | `.DISTO` |
   | ignored | `.MEASURE` in other forms than those above, `.TITLE`, `.END` (lines after it are read) |
 
   Each of the second and third rows, except `.END`, is named in a warning.

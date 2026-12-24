@@ -211,6 +211,13 @@
   the functions `gauss`, `agauss`, `unif`, `aunif` and `limit` of ngspice, which
   give their nominal values without `.MC`.
   [How to use it](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis)
+- `.WCASE` and `.OPTIMIZE` run; they were read and skipped. `.WCASE` prints the
+  limits of a measure, a voltage or a current over the tolerances of the parts,
+  and `.OPTIMIZE` searches for the part values that give its minimum, its maximum
+  or a wanted value, with constraints if asked. The parameters are `.PARAM`
+  values or those of a device (`R1.resistance`). A word that these lines cannot
+  use was ignored and is now an error.
+  [How to use them](docs/FAQ.md#how-do-i-find-the-part-value-that-gives-a-wanted-result)
 - `.SP DEC|OCT|LIN <n> <fstart> <fstop>` computes the S-parameters between
   the ports, as in ngspice-47, and writes a Touchstone file such as
   `circuit.s2p`. `.SP` was an unknown directive. Ports are voltage sources with

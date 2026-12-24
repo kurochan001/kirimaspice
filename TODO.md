@@ -59,10 +59,14 @@ Small items with a direct effect on netlists written for ngspice.
   the ports, as in ngspice-47, in a Touchstone file.
 - [x] **`.MC`** (M): the runs repeat the operating point and the measures
   with the random functions of ngspice, and give their statistics.
-- [ ] **Directives read but not run** (M each): `.DISTO`,
-  `.WCASE` and `.OPTIMIZE`. ngspice-45.2 runs
-  `.DISTO`, and rejects `.WCASE` as
-  unimplemented. Higher-order and semiconductor pole-zero transfers remain open
+- [x] **`.WCASE` and `.OPTIMIZE`** (M each): of measures, voltages and
+  currents, over `.PARAM` values and parameters of devices.
+- [ ] **`.DISTO`** (L) is read but not run. ngspice-45.2 runs it. The solver
+  in the library takes ratios of small-signal magnitudes, which are no
+  distortion; it needs the second and third derivatives of the devices
+  ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [ ] **Poles and zeros of larger circuits** (M): more than four storage terms,
+  and transfers through more kinds of semiconductors
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **`.NOISE`**, with the spectra and totals of ngspice; `inoise_total`
   differs where the gain changes with frequency

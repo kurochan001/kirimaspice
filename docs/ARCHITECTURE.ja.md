@@ -112,6 +112,7 @@ flowchart LR
 | `.AC` | AC。続いて `.MEASURE AC` の測定 | `.PRINT AC` の表、続いて測定 | 必ず `<base>_ac.csv` |
 | `.SP` | S パラメータ | なし | N ポートなら必ず `<base>.s<N>p`（Touchstone） |
 | `.MC` | ほかのすべての後に、動作点、DC スイープ、過渡解析、AC を繰り返す（`analysis::run_monte_carlo`） | 結果の統計 | 必ず `<base>_mc.csv` |
+| `.WCASE`、`.OPTIMIZE` | `.MC` の後に、パラメータの値の組ごとに、出力に必要な解析を実行する（`WCaseAnalyzer`、`CircuitOptimizer`） | 限界、最適な値 | |
 | `.NOISE` | ノイズ | 周波数ごとの出力の雑音と入力換算の雑音、続いて掃引全体のそれぞれの雑音 | なし |
 
 複数の解析が raw ファイルを書くと、それぞれがプロットを後ろに足します。SSF ファイルは、それぞれが
@@ -455,8 +456,9 @@ flowchart TD
 | S パラメータ | `SParameterSolver`。小信号の回路（`ACSolver::solve_excited`）を、ポートを一つずつ駆動して解く。ポートは抵抗を内蔵した `VoltageSource` で、`PORTNUM` か `.PORT` で作る。ファイルは `TouchstoneWriter` が書く | 使える。`.SP` |
 | パラメータスイープ（`.STEP`） | `ParameterSweepExecutor`。点ごとにネットリストを解析し直す | 使える。最初の `.STEP` の行を、`main.cpp` がネットリストを解析し直して実行する |
 | モンテカルロ | `analysis::run_monte_carlo`。各回がネットリストを読み直し（`analysis::run_netlist`）、乱数の関数（`util::RandomFunction`）は回ごとの生成器から引く。そのシードは、基のシードと回の番号から `MonteCarloExecutor::run_seed` が作るので、結果はスレッドの数によらない。`MonteCarloExecutor` 自体は、設定で与えたデバイスのパラメータを変える | 使える。`.MC`。後者は使えない |
-| ワーストケース | `WCaseAnalyzer`（公称はすべて typical の場合）（`src/analysis`） | 使えない |
-| 最適化、BSIM4 の抽出 | NLopt を使う `CircuitOptimizer`、`BSIM4ParameterExtractor` | 使えない |
+| ワーストケース | `WCaseAnalyzer`。パラメータの限界のすべての組み合わせ。公称値の場合が最初 | 使える。`.WCASE` |
+| 最適化 | NLopt を使う `CircuitOptimizer`。これと `WCaseAnalyzer` は、`analysis::OutputEvaluator` から値を得る。`OutputEvaluator` は、パラメータの値の組に対する出力を、毎回読み直すネットリストか、メモリ上の回路から求める。解析は `run_netlist` と同じコードで実行する | 使える。`.OPTIMIZE` |
+| BSIM4 の抽出 | NLopt を使う `BSIM4ParameterExtractor` | 使えない |
 | 測定 | `MeasureEngine`（`src/measure`）。信号の名前で引く波形に対して測る。`measure::transient_measures`、`dc_sweep_measures`、`ac_measures` が、それぞれの解析の波形を渡す（`analysis_measures.hpp`） | 使える。`.MEASURE TRAN`、`DC`、`AC`。それぞれの解析の後 |
 | ミックスドシグナルの過渡解析 | `TransientSession` と `A` のブリッジ、その C インターフェースの `transient.h`（[過渡解析](#過渡解析)を参照） | 使えない。プログラムは `A` の素子のあるネットリストをエラーにし、C インターフェースを呼ぶ HDL シミュレータの VPI プラグインのようなホストが実行する（[MIXED_SIGNAL](MIXED_SIGNAL.ja.md)） |
 

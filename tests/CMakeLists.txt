@@ -117,7 +117,7 @@ set_tests_properties(cli_op_gnd_is_ground PROPERTIES
 # analytic solutions that examples/README.md and the manuals quote.
 foreach(example_case divider params_subckt rc_step rc_discharge rc_lowpass_ac diode_iv
         rlc_step rc_step_param square_fourier rc_noise tline_reflection mos_amplifier cmos_inverter
-        lowpass_sparam rc_monte_carlo)
+        lowpass_sparam rc_monte_carlo divider_worst_case)
     add_test(NAME example_${example_case}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_examples.py
             --binary $<TARGET_FILE:kirimaspice>
@@ -901,6 +901,10 @@ gtest_discover_tests(test_optimizer PROPERTIES TIMEOUT 1200)
 add_executable(test_optimizer_tran_objective unit/test_optimizer_tran_objective.cpp)
 target_link_libraries(test_optimizer_tran_objective PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_optimizer_tran_objective PROPERTIES TIMEOUT 1200)
+
+add_executable(test_output_evaluator unit/test_output_evaluator.cpp)
+target_link_libraries(test_output_evaluator PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_output_evaluator PROPERTIES TIMEOUT 1200)
 
 # BSIM4 parameter extraction
 add_executable(test_bsim4_parameter_extractor unit/test_bsim4_parameter_extractor.cpp)

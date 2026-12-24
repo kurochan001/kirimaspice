@@ -371,6 +371,20 @@ def case_rc_monte_carlo(binary: Path, examples: Path, tmp: Path) -> bool:
     return all(results)
 
 
+def case_divider_worst_case(binary: Path, examples: Path, tmp: Path) -> bool:
+    out = run(binary, examples / "divider_worst_case.sp")
+    limits, optimum = out.split("=== Worst-Case Analysis ===")[1].split("=== Optimization ===")
+    rows = {line.split("\t")[0]: line.split("\t")[1:] for line in (limits + optimum).splitlines()}
+    results = []
+    for case, r1, r2 in (("Nominal", 5100, 10000), ("Worst", 4845, 10500), ("Best", 5355, 9500)):
+        voltage, *resistors = (float(v) for v in rows[case])
+        results.append(resistors == [r1, r2])
+        results.append(check(f"v(out), {case}", voltage, 5 * r2 / (r1 + r2), 1e-5))
+    results.append(check("v(out) at the optimum", float(rows["v(out)"][0]), 3.3, 1e-5))
+    results.append(check("R1 at the optimum", float(rows["r1"][0]), 1e4 * (5 / 3.3 - 1), 0.05))
+    return all(results)
+
+
 CASES = {
     "divider": case_divider,
     "params_subckt": case_params_subckt,
@@ -387,6 +401,7 @@ CASES = {
     "cmos_inverter": case_cmos_inverter,
     "lowpass_sparam": case_lowpass_sparam,
     "rc_monte_carlo": case_rc_monte_carlo,
+    "divider_worst_case": case_divider_worst_case,
 }
 
 

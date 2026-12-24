@@ -160,8 +160,7 @@ document also lists differences not decided there.
   bias is −0.69428 V/V. Separate ngspice-47 AC runs at 0.6399 and 0.6401 V
   confirm this derivative. Its `sens` command reports zero for this bias
   derivative (checked 2026-12-17).
-- **`.DISTO`, `.WCASE` and
-  `.OPTIMIZE` are read but not run, each named in a warning;
+- **`.DISTO` is read but not run, and named in a warning;
   `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC` are printed, `.SAVE` limits
   the output files, and `.STEP` runs the first `.STEP` line only (a
   second is named in a warning).** `.TITLE` and unknown
@@ -317,13 +316,13 @@ says otherwise.
   program gives 1.28742e-6 V, the analytic value, where ngspice-45.2
   prints 1.619906e-6 V (run 2026-11-28). `onoise_total` and the spectra
   agree.
-- **The optimizer passes no `CONSTRAINT=` of `.OPTIMIZE` to NLopt.**
-  `SLSQP` names them in a warning and searches within the bounds of the
-  parameters alone; `COBYLA` and the others do not read them (read in the
-  code at `60c52d5`; not confirmed by a run). `SLSQP` takes the gradient
-  of the objective by central differences, two more solves of the circuit
-  for each parameter at every point of its search, and `max_evaluations`
-  counts those solves.
+- **`.WCASE` looks at the limits of the parameters and at their nominal values
+  only.** An output that peaks between them goes further than the printed worst
+  case.
+- **`.OPTIMIZE` finds an optimum near the initial values.** It is the best of all
+  only if the output has a single one within the bounds; start from other values
+  to look for others. `BOBYQA` and `NELDERMEAD` take no `CONSTRAINT`.
+  The optimum is printed and does not change the results of the other analyses.
 
 ## Device models
 

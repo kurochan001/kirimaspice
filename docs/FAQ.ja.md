@@ -41,6 +41,7 @@
 | トランジスタのモデルを選びたい | 学習には `LEVEL=1`、短いチャネルと BSIM4 のカードには `LEVEL=54` | [素子モデル](DEVICE_MODELS.ja.md#モデルを選ぶ) |
 | 短い BSIM4 のトランジスタに電流が流れない | `LPE0` の既定値が 0 でなく、しきい値を上げる | [素子モデル](DEVICE_MODELS.ja.md#モデルの結果が思ったものと違うとき) |
 | 部品のばらつきを調べたい | `.MC` と、`gauss` か `unif` | [答え](#モンテカルロ解析はどうすればできますか) |
+| 結果の限界や、ほしい結果になる部品の値を知りたい | `.WCASE`、`.OPTIMIZE` | [答え](#ほしい結果になる部品の値はどうすれば求められますか) |
 | ngspice と結果が違う | 刻み、モデル、定数を確かめる | [答え](#ngspice-と結果が違うのはなぜですか) |
 
 ## ビルドとインストール
@@ -296,6 +297,46 @@ v(out)	200	1.0003	0.00745197	0.980437	0.987901	1.00015	1.01099	1.02309
 `.param rs={r}` のように、乱数のパラメータを別のパラメータで受けて、`{rs}` を使ってください
 （[どの素子が同じ値になるか](REFERENCE_MANUAL.ja.md#乱数の関数)）。ほかの分布が必要なら、
 [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)などで繰り返します。
+
+### ほしい結果になる部品の値はどうすれば求められますか？
+
+結果を `.MEASURE` で測り、部品の値を `.PARAM` にして、`.OPTIMIZE` で二つの限界の間を探します。次の例は、フィルタの
+カットオフ周波数を 1 kHz にします。
+
+```spice
+RC low-pass for 1 kHz
+.param r=1k
+V1 in 0 AC 1
+R1 in out {r}
+C1 out 0 100n
+.ac dec 50 10 100k
+.measure ac fc when vdb(out)=-3.0103
+.optimize bobyqa OBJECTIVE=fc TARGET=1k PARAM=r:1k:100:10k
+.wcase ac fc min VAR=r:1% VAR=C1.capacitance:5%
+.end
+```
+
+```text
+=== Worst-Case Analysis ===
+Cases: 9, failed: 0, worst: the minimum
+Case	fc	r	C1.capacitance
+Nominal	1591.55	1000	1e-07
+Worst	1500.75	1010	1.05e-07
+Best	1692.24	990	9.5e-08
+
+=== Optimization ===
+Set to 1000: fc, evaluations: 14, converged
+Quantity	Value	Lower bound	Upper bound
+fc	1000
+r	1591.55	100	10000
+```
+
+解析解は 1/(2π × 1 kHz × 100 nF) = 1591.55 Ω です。`TARGET=` の代わりに `MIN` か `MAX` と書くと、結果が最小か最大に
+なる値を探します。`CONSTRAINT=<出力>:<下限>:<上限>` は、別の結果を限界の中に保ちます（`COBYLA` か `SLSQP` で使えます）。
+
+`.WCASE` は逆の問い、つまり部品が許容差の端にあるときに結果がどこまで動くかに答えます。二つの解析は互いに独立です。
+`.WCASE` は、最適な値ではなく、ネットリストに書いてある 1 kΩ から始めます
+（[リファレンス](REFERENCE_MANUAL.ja.md#ワーストケースと最適化)）。
 
 ### `.PZ` が `singular small-signal matrix` で失敗するのはなぜですか？
 

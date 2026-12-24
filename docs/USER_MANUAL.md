@@ -370,9 +370,41 @@ frequency is 1591.55 Hz with the nominal values and has a standard deviation of
 
 ![Histogram of the cutoff frequency in 2000 runs, which follows the normal curve of the linear estimate around 1591.55 Hz.](figures/monte-carlo.svg)
 
-The other analyses in the library (distortion, worst case, optimization) are
-not run by the program. `.DISTO`, `.WCASE` and `.OPTIMIZE` are read and
-not run, each named once in a warning.
+`.WCASE` gives the limits of a result instead of its spread, and `.OPTIMIZE`
+looks for the value of a part. Both take the name of a `.PARAM` or of a device's
+parameter, such as `R1.resistance`:
+
+```spice
+* Limits of a 5 V to 3.3 V divider, and the resistor that sets it
+.param r1=5.1k r2=10k
+V1 in 0 5
+R1 in out {r1}
+R2 out 0 {r2}
+.wcase dc v(out) max VAR=r1:5%,r2:5%
+.optimize bobyqa OBJECTIVE=v(out) TARGET=3.3 PARAM=r1:5.1k:4k:6k
+.end
+```
+
+```text
+=== Worst-Case Analysis ===
+Cases: 9, failed: 0, worst: the maximum
+Case	v(out)	r1	r2
+Nominal	3.31126	5100	10000
+Worst	3.42131	4845	10500
+Best	3.19758	5355	9500
+
+=== Optimization ===
+Set to 3.3: v(out), evaluations: 9, converged
+Quantity	Value	Lower bound	Upper bound
+v(out)	3.3
+r1	5151.52	4000	6000
+```
+
+In place of `v(out)` either takes a `.MEASURE`, such as a cutoff frequency or a
+delay ([names and algorithms](REFERENCE_MANUAL.md#worst-case-and-optimization)).
+
+The program does not run the distortion analysis: `.DISTO` is read and
+named in a warning.
 
 `.MEASURE TRAN <name> <measure>` (or `.MEAS`) measures the waveforms of the
 transient and prints `<name> = <value>` under

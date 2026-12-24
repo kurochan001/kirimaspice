@@ -8,6 +8,7 @@
 
 #include <cctype>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,11 @@ struct AcInput {
         if (equals_icase(name, "ac") || equals_icase(name, "acmag")) return &magnitude;
         if (equals_icase(name, "acphase")) return &phase;
         return nullptr;
+    }
+    std::optional<Real> value(std::string_view name) const {
+        AcInput copy = *this;
+        const Real* found = copy.parameter(name);
+        return found ? std::optional(*found) : std::nullopt;
     }
 };
 

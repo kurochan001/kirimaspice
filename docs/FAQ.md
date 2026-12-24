@@ -45,6 +45,7 @@ whole answer.
 | A model for a transistor | `LEVEL=1` to learn, `LEVEL=54` for short channels and BSIM4 cards | [Device models](DEVICE_MODELS.md#choose-a-model) |
 | A short BSIM4 transistor carries no current | `LPE0` is not 0 by default and raises the threshold | [Device models](DEVICE_MODELS.md#when-a-model-surprises-you) |
 | Random variation of the parts | `.MC` with `gauss` or `unif` | [Answer](#how-do-i-run-a-monte-carlo-analysis) |
+| The limits of a result, or the value of a part that gives a result | `.WCASE`, `.OPTIMIZE` | [Answer](#how-do-i-find-the-part-value-that-gives-a-wanted-result) |
 | A result that differs from ngspice | Check the step, the models and the constants | [Answer](#why-does-a-result-differ-from-ngspice) |
 
 ## Build and install
@@ -332,6 +333,49 @@ name the random parameter in a second one, `.param r=gauss(1k, 0.01, 1)` and
 ([which elements share a number](REFERENCE_MANUAL.md#random-functions)). Other
 distributions need a loop, for example with the
 [Python tools](USER_MANUAL.md#use-the-python-tools).
+
+### How do I find the part value that gives a wanted result?
+
+Measure the result, give the part a `.PARAM`, and let `.OPTIMIZE` search between
+two bounds. This filter gets its cutoff at 1 kHz:
+
+```spice
+RC low-pass for 1 kHz
+.param r=1k
+V1 in 0 AC 1
+R1 in out {r}
+C1 out 0 100n
+.ac dec 50 10 100k
+.measure ac fc when vdb(out)=-3.0103
+.optimize bobyqa OBJECTIVE=fc TARGET=1k PARAM=r:1k:100:10k
+.wcase ac fc min VAR=r:1% VAR=C1.capacitance:5%
+.end
+```
+
+```text
+=== Worst-Case Analysis ===
+Cases: 9, failed: 0, worst: the minimum
+Case	fc	r	C1.capacitance
+Nominal	1591.55	1000	1e-07
+Worst	1500.75	1010	1.05e-07
+Best	1692.24	990	9.5e-08
+
+=== Optimization ===
+Set to 1000: fc, evaluations: 14, converged
+Quantity	Value	Lower bound	Upper bound
+fc	1000
+r	1591.55	100	10000
+```
+
+The analytic value is 1/(2π × 1 kHz × 100 nF) = 1591.55 Ω. `MIN` and `MAX` in place
+of `TARGET=` look for the smallest or the largest result, and
+`CONSTRAINT=<output>:<lower>:<upper>` keeps a second one within limits, with
+`COBYLA` or `SLSQP`.
+
+`.WCASE` answers the opposite question: how far the result moves when the parts are
+at the ends of their tolerances. The two analyses do not see each other: `.WCASE`
+starts from the values of the netlist, 1 kΩ, and not from the optimum
+([reference](REFERENCE_MANUAL.md#worst-case-and-optimization)).
 
 ### Why does `.PZ` fail with `singular small-signal matrix`?
 

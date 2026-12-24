@@ -3655,264 +3655,172 @@ static void parse_port_directive(const std::vector<std::string>& tokens, ParseSt
     make_port(source, read_element_value(tokens[1], state), tokens[2], tokens[3], impedance, state);
 }
 
-static void parse_wcase_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // Parse .WCASE directive (Worst-case analysis)
-    // Syntax: .WCASE <analysis_type> <output_variable> <objective> [VAR=param:dev%,...]
-    // Example: .WCASE DC v(out) MAX
-    // Example: .WCASE TRAN i(vload) MIN
-    // Example: .WCASE AC vdb(out) MAX VAR=R1.resistance:10%,Q1.BF:20%
-    if (tokens.size() < 4) {
-        throw ParseError("Invalid .WCASE syntax: .WCASE <analysis_type> <output_variable> <objective>",
-                        state.line_number);
-    }
+// MAX or MIN of .WCASE and .OPTIMIZE, in either case: whether it is MAX
+static bool parse_maximize(const std::string& word, std::string_view directive, std::string_view expected,
+                           const ParseState& state) {
+    if (util::equals_icase(word, "MAX") || util::equals_icase(word, "MAXIMIZE")) return true;
+    if (util::equals_icase(word, "MIN") || util::equals_icase(word, "MINIMIZE")) return false;
+    throw ParseError(fmt::format("Invalid {} objective: {} (expected {})", directive, word, expected),
+                     state.line_number);
+}
 
-    // Parse analysis type
-    std::string analysis_type_str = tokens[1];
-    std::transform(analysis_type_str.begin(), analysis_type_str.end(),
-                  analysis_type_str.begin(), ::toupper);
-    WorstCaseConfig::AnalysisType analysis_type;
-    if (analysis_type_str == "DC") {
-        analysis_type = WorstCaseConfig::AnalysisType::DC;
-    } else if (analysis_type_str == "TRAN" || analysis_type_str == "TRANSIENT") {
-        analysis_type = WorstCaseConfig::AnalysisType::TRAN;
-    } else if (analysis_type_str == "AC") {
-        analysis_type = WorstCaseConfig::AnalysisType::AC;
-    } else {
-        throw ParseError(fmt::format("Invalid .WCASE analysis type: {} (expected DC, TRAN, or AC)", tokens[1]),
-                        state.line_number);
-    }
+// The text after `key` (as "VAR=") at the start of a word, in either case
+static std::optional<std::string> value_after(const std::string& word, std::string_view key) {
+    if (word.size() < key.size() || !util::equals_icase(word.substr(0, key.size()), key)) return std::nullopt;
+    return word.substr(key.size());
+}
 
-    // Parse output variable (e.g., "v(out)", "i(vload)")
-    std::string output_variable = tokens[2];
-
-    // Parse objective
-    std::string objective_str = tokens[3];
-    std::transform(objective_str.begin(), objective_str.end(),
-                  objective_str.begin(), ::toupper);
-    WorstCaseConfig::Objective objective;
-    if (objective_str == "MAX" || objective_str == "MAXIMIZE") {
-        objective = WorstCaseConfig::Objective::MAXIMIZE;
-    } else if (objective_str == "MIN" || objective_str == "MINIMIZE") {
-        objective = WorstCaseConfig::Objective::MINIMIZE;
-    } else {
-        throw ParseError(fmt::format("Invalid .WCASE objective: {} (expected MAX or MIN)", tokens[3]),
-                        state.line_number);
-    }
-
-    // Store configuration
-    state.config->wcase.analysis_type = analysis_type;
-    state.config->wcase.output_variable = output_variable;
-    state.config->wcase.objective = objective;
-    state.config->wcase.enabled = true;
-
-    // Parse optional VAR=... parameter (comma-separated variations)
-    for (std::size_t i = 4; i < tokens.size(); ++i) {
-        std::string var_str = tokens[i];
-        if (var_str.size() > 4 && var_str.substr(0, 4) == "VAR=") {
-            std::string var_list_str = var_str.substr(4);
-            // Split by comma: "R1.resistance:10%,Q1.BF:20%"
-            std::vector<std::string> var_entries;
-            std::size_t start = 0;
-            std::size_t comma_pos;
-            while ((comma_pos = var_list_str.find(',', start)) != std::string::npos) {
-                var_entries.push_back(var_list_str.substr(start, comma_pos - start));
-                start = comma_pos + 1;
-            }
-            var_entries.push_back(var_list_str.substr(start));  // Last entry
-
-            for (const auto& entry : var_entries) {
-                // Split by colon: "R1.resistance:10%"
-                std::size_t colon_pos = entry.find(':');
-                if (colon_pos == std::string::npos) {
-                    throw ParseError(fmt::format("Invalid .WCASE VAR format: {} (expected param:dev%)", entry),
-                                    state.line_number);
-                }
-                std::string param_name = entry.substr(0, colon_pos);
-                std::string dev_str = entry.substr(colon_pos + 1);
-
-                // Parse deviation percentage
-                Real deviation_percent;
-                if (dev_str.ends_with('%')) {
-                    dev_str.pop_back();
-                    deviation_percent = parse_value_with_unit(dev_str);
-                } else {
-                    throw ParseError(fmt::format("Invalid .WCASE deviation format: {} (expected X%)", entry),
-                                    state.line_number);
-                }
-
-                if (deviation_percent < 0.0 || deviation_percent > 100.0) {
-                    throw ParseError(fmt::format("Invalid .WCASE deviation: {}% (must be 0-100%)", deviation_percent),
-                                    state.line_number);
-                }
-
-                // Create parameter variation
-                WorstCaseConfig::ParameterVariation var;
-                var.parameter_name = param_name;
-                var.deviation_percent = deviation_percent;
-                state.config->wcase.variations.push_back(var);
-
-                spdlog::trace("  VAR: {} ±{}%", param_name, deviation_percent);
-            }
+static std::vector<std::string> split_at(const std::string& text, char separator) {
+    std::vector<std::string> parts(1);
+    for (const char c : text) {
+        if (c == separator) {
+            parts.emplace_back();
+        } else {
+            parts.back() += c;
         }
     }
+    return parts;
+}
 
-    spdlog::info("Parsed .WCASE: {} {} {} ({} parameters)",
-                tokens[1], output_variable, tokens[3],
-                state.config->wcase.variations.size());
+static void parse_wcase_directive(const std::vector<std::string>& tokens, ParseState& state) {
+    // Parse .WCASE directive (Worst-case analysis)
+    // Syntax: .WCASE <DC|TRAN|AC> <output> <MAX|MIN> [VAR=<parameter>:<deviation>%[,...]] ...
+    // Example: .WCASE DC v(out) MAX
+    // Example: .WCASE AC bandwidth MIN VAR=r1:10%,X1.C1.capacitance:20%
+    if (tokens.size() < 4) {
+        throw ParseError("Invalid .WCASE syntax: .WCASE <DC|TRAN|AC> <output> <MAX|MIN> [VAR=<parameter>:<deviation>%,...]",
+                         state.line_number);
+    }
 
+    WorstCaseConfig wcase;
+    wcase.enabled = true;
+    if (util::equals_icase(tokens[1], "DC")) {
+        wcase.analysis_type = WorstCaseConfig::AnalysisType::DC;
+    } else if (util::equals_icase(tokens[1], "TRAN") || util::equals_icase(tokens[1], "TRANSIENT")) {
+        wcase.analysis_type = WorstCaseConfig::AnalysisType::TRAN;
+    } else if (util::equals_icase(tokens[1], "AC")) {
+        wcase.analysis_type = WorstCaseConfig::AnalysisType::AC;
+    } else {
+        throw ParseError(fmt::format("Invalid .WCASE analysis type: {} (expected DC, TRAN, or AC)", tokens[1]),
+                         state.line_number);
+    }
+    wcase.output_variable = tokens[2];
+    wcase.objective = parse_maximize(tokens[3], ".WCASE", "MAX or MIN", state) ? WorstCaseConfig::Objective::MAXIMIZE
+                                                                              : WorstCaseConfig::Objective::MINIMIZE;
+
+    for (std::size_t i = 4; i < tokens.size(); ++i) {
+        const auto list = value_after(tokens[i], "VAR=");
+        if (!list) {
+            throw ParseError(fmt::format("Invalid .WCASE word: {} (expected VAR=<parameter>:<deviation>%)", tokens[i]),
+                             state.line_number);
+        }
+        for (const auto& entry : split_at(*list, ',')) {
+            const auto parts = split_at(entry, ':');
+            if (parts.size() != 2 || parts[0].empty() || parts[1].size() < 2 || !parts[1].ends_with('%')) {
+                throw ParseError(fmt::format("Invalid .WCASE VAR format: {} (expected <parameter>:<deviation>%)", entry),
+                                 state.line_number);
+            }
+            WorstCaseConfig::ParameterVariation variation;
+            variation.parameter_name = parts[0];
+            variation.deviation_percent = parse_value_with_unit(parts[1].substr(0, parts[1].size() - 1));
+            if (!(variation.deviation_percent >= 0.0 && variation.deviation_percent <= 100.0)) {
+                throw ParseError(fmt::format("Invalid .WCASE deviation: {}% (must be 0-100%)",
+                                             variation.deviation_percent), state.line_number);
+            }
+            wcase.variations.push_back(std::move(variation));
+        }
+    }
+    state.config->wcase = std::move(wcase);
 }
 
 static void parse_optimize_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .OPTIMIZE directive (Circuit optimization)
-    // Syntax: .OPTIMIZE <algorithm> OBJECTIVE=<measure> <MIN|MAX> PARAM=<name>:<init>:<lb>:<ub> [CONSTRAINT=<name>:<lb>:<ub>]
+    // Syntax: .OPTIMIZE <algorithm> OBJECTIVE=<output> <MIN|MAX|TARGET=<value>> PARAM=<name>:<init>:<lb>:<ub> ...
+    //         [CONSTRAINT=<output>:<lb>:<ub>] ... [TOL=<relative tolerance>]
     // Example: .OPTIMIZE COBYLA OBJECTIVE=v(out) MAX PARAM=R1.resistance:1k:100:10k
     if (tokens.size() < 4) {
-        throw ParseError("Invalid .OPTIMIZE syntax: .OPTIMIZE <algorithm> OBJECTIVE=<measure> <MIN|MAX>",
-                        state.line_number);
+        throw ParseError("Invalid .OPTIMIZE syntax: .OPTIMIZE <algorithm> OBJECTIVE=<output> <MIN|MAX|TARGET=<value>> "
+                         "PARAM=<name>:<init>:<lb>:<ub> ...", state.line_number);
     }
 
-    // Parse algorithm
-    std::string algorithm_str = tokens[1];
-    std::transform(algorithm_str.begin(), algorithm_str.end(),
-                  algorithm_str.begin(), ::toupper);
-    OptimizerConfig::Algorithm algorithm;
-    if (algorithm_str == "COBYLA") {
-        algorithm = OptimizerConfig::Algorithm::COBYLA;
-    } else if (algorithm_str == "BOBYQA") {
-        algorithm = OptimizerConfig::Algorithm::BOBYQA;
-    } else if (algorithm_str == "SLSQP") {
-        algorithm = OptimizerConfig::Algorithm::SLSQP;
-    } else if (algorithm_str == "NELDERMEAD" || algorithm_str == "NELDER-MEAD") {
-        algorithm = OptimizerConfig::Algorithm::NELDERMEAD;
+    OptimizerConfig optimizer;
+    optimizer.enabled = true;
+    if (util::equals_icase(tokens[1], "COBYLA")) {
+        optimizer.algorithm = OptimizerConfig::Algorithm::COBYLA;
+    } else if (util::equals_icase(tokens[1], "BOBYQA")) {
+        optimizer.algorithm = OptimizerConfig::Algorithm::BOBYQA;
+    } else if (util::equals_icase(tokens[1], "SLSQP")) {
+        optimizer.algorithm = OptimizerConfig::Algorithm::SLSQP;
+    } else if (util::equals_icase(tokens[1], "NELDERMEAD") || util::equals_icase(tokens[1], "NELDER-MEAD")) {
+        optimizer.algorithm = OptimizerConfig::Algorithm::NELDERMEAD;
     } else {
-        throw ParseError(fmt::format("Invalid .OPTIMIZE algorithm: {} (expected COBYLA, BOBYQA, SLSQP, or NELDERMEAD)", tokens[1]),
-                        state.line_number);
+        throw ParseError(fmt::format("Invalid .OPTIMIZE algorithm: {} (expected COBYLA, BOBYQA, SLSQP, or NELDERMEAD)",
+                                     tokens[1]), state.line_number);
     }
 
-    // Parse OBJECTIVE=<measure>
-    std::string objective_measure;
-    if (tokens.size() > 2 && tokens[2].find("OBJECTIVE=") == 0) {
-        objective_measure = tokens[2].substr(10);  // Skip "OBJECTIVE="
-    } else if (tokens.size() > 2 && tokens[2].find("objective=") == 0) {
-        objective_measure = tokens[2].substr(10);  // Case-insensitive
+    const auto objective = value_after(tokens[2], "OBJECTIVE=");
+    if (!objective || objective->empty()) {
+        throw ParseError("Invalid .OPTIMIZE syntax: missing OBJECTIVE=<output>", state.line_number);
+    }
+    optimizer.objective_measure = *objective;
+    if (const auto target = value_after(tokens[3], "TARGET=")) {
+        optimizer.objective = OptimizerConfig::Objective::TARGET;
+        optimizer.target = parse_value_with_unit(*target);
     } else {
-        throw ParseError("Invalid .OPTIMIZE syntax: missing OBJECTIVE=<measure>",
-                        state.line_number);
+        const bool maximize = parse_maximize(tokens[3], ".OPTIMIZE", "MAX, MIN or TARGET=<value>", state);
+        optimizer.objective = maximize ? OptimizerConfig::Objective::MAXIMIZE : OptimizerConfig::Objective::MINIMIZE;
     }
 
-    // Parse MIN/MAX
-    if (tokens.size() < 4) {
-        throw ParseError("Invalid .OPTIMIZE syntax: missing MIN or MAX",
-                        state.line_number);
-    }
-    std::string objective_str = tokens[3];
-    std::transform(objective_str.begin(), objective_str.end(),
-                  objective_str.begin(), ::toupper);
-    OptimizerConfig::Objective objective;
-    if (objective_str == "MAX" || objective_str == "MAXIMIZE") {
-        objective = OptimizerConfig::Objective::MAXIMIZE;
-    } else if (objective_str == "MIN" || objective_str == "MINIMIZE") {
-        objective = OptimizerConfig::Objective::MINIMIZE;
-    } else {
-        throw ParseError(fmt::format("Invalid .OPTIMIZE objective: {} (expected MAX or MIN)", tokens[3]),
-                        state.line_number);
-    }
-
-    // Store configuration
-    state.config->optimizer.algorithm = algorithm;
-    state.config->optimizer.objective_measure = objective_measure;
-    state.config->optimizer.objective = objective;
-    state.config->optimizer.enabled = true;
-
-    // Parse optional PARAM=... and CONSTRAINT=... parameters
     for (std::size_t i = 4; i < tokens.size(); ++i) {
-        std::string param_str = tokens[i];
-        std::string param_str_upper = param_str;
-        std::transform(param_str_upper.begin(), param_str_upper.end(),
-                      param_str_upper.begin(), ::toupper);
-
-        // Check for PARAM=<name>:<init>:<lb>:<ub> (case-insensitive)
-        if (param_str_upper.size() > 6 && param_str_upper.substr(0, 6) == "PARAM=") {
-            std::string param_def = param_str.substr(6);
-            // Split by colon: "R1.resistance:1k:100:10k"
-            std::vector<std::string> parts;
-            std::size_t start = 0;
-            std::size_t colon_pos;
-            while ((colon_pos = param_def.find(':', start)) != std::string::npos) {
-                parts.push_back(param_def.substr(start, colon_pos - start));
-                start = colon_pos + 1;
+        if (const auto definition = value_after(tokens[i], "PARAM=")) {
+            // "R1.resistance:1k:100:10k"
+            const auto parts = split_at(*definition, ':');
+            if (parts.size() != 4 || parts[0].empty()) {
+                throw ParseError(fmt::format("Invalid .OPTIMIZE PARAM format: {} (expected name:init:lb:ub)", *definition),
+                                 state.line_number);
             }
-            parts.push_back(param_def.substr(start));  // Last part
-
-            if (parts.size() != 4) {
-                throw ParseError(fmt::format("Invalid .OPTIMIZE PARAM format: {} (expected name:init:lb:ub)", param_def),
-                                state.line_number);
+            OptimizerConfig::OptimizationParameter parameter;
+            parameter.parameter_name = parts[0];
+            parameter.initial_value = parse_value_with_unit(parts[1]);
+            parameter.lower_bound = parse_value_with_unit(parts[2]);
+            parameter.upper_bound = parse_value_with_unit(parts[3]);
+            if (parameter.lower_bound >= parameter.upper_bound) {
+                throw ParseError(fmt::format("Invalid .OPTIMIZE PARAM bounds: lb={} >= ub={}",
+                                             parameter.lower_bound, parameter.upper_bound), state.line_number);
             }
-
-            std::string param_name = parts[0];
-            Real initial_value = parse_value_with_unit(parts[1]);
-            Real lower_bound = parse_value_with_unit(parts[2]);
-            Real upper_bound = parse_value_with_unit(parts[3]);
-
-            if (lower_bound >= upper_bound) {
-                throw ParseError(fmt::format("Invalid .OPTIMIZE PARAM bounds: lb={} >= ub={}", lower_bound, upper_bound),
-                                state.line_number);
+            optimizer.parameters.push_back(std::move(parameter));
+        } else if (const auto limits = value_after(tokens[i], "CONSTRAINT=")) {
+            // "power:0:1"; an empty bound is none, "gain:10:"
+            const auto parts = split_at(*limits, ':');
+            if (parts.size() != 3 || parts[0].empty() || (parts[1].empty() && parts[2].empty())) {
+                throw ParseError(fmt::format("Invalid .OPTIMIZE CONSTRAINT format: {} (expected name:lb:ub)", *limits),
+                                 state.line_number);
             }
-
-            OptimizerConfig::OptimizationParameter param;
-            param.parameter_name = param_name;
-            param.initial_value = initial_value;
-            param.lower_bound = lower_bound;
-            param.upper_bound = upper_bound;
-            state.config->optimizer.parameters.push_back(param);
-
-            spdlog::trace("  PARAM: {} init={:.3e} lb={:.3e} ub={:.3e}",
-                         param_name, initial_value, lower_bound, upper_bound);
-        }
-
-        // Check for CONSTRAINT=<name>:<lb>:<ub> (case-insensitive)
-        if (param_str_upper.size() > 11 && param_str_upper.substr(0, 11) == "CONSTRAINT=") {
-            std::string constraint_def = param_str.substr(11);
-            // Split by colon: "power:0:1"
-            std::vector<std::string> parts;
-            std::size_t start = 0;
-            std::size_t colon_pos;
-            while ((colon_pos = constraint_def.find(':', start)) != std::string::npos) {
-                parts.push_back(constraint_def.substr(start, colon_pos - start));
-                start = colon_pos + 1;
-            }
-            parts.push_back(constraint_def.substr(start));  // Last part
-
-            if (parts.size() != 3) {
-                throw ParseError(fmt::format("Invalid .OPTIMIZE CONSTRAINT format: {} (expected name:lb:ub)", constraint_def),
-                                state.line_number);
-            }
-
-            std::string measure_name = parts[0];
-            Real lower_bound = parse_value_with_unit(parts[1]);
-            Real upper_bound = parse_value_with_unit(parts[2]);
-
             OptimizerConfig::Constraint constraint;
-            constraint.measure_name = measure_name;
-            constraint.lower_bound = lower_bound;
-            constraint.upper_bound = upper_bound;
-            state.config->optimizer.constraints.push_back(constraint);
-
-            spdlog::trace("  CONSTRAINT: {} lb={:.3e} ub={:.3e}",
-                         measure_name, lower_bound, upper_bound);
+            constraint.measure_name = parts[0];
+            if (!parts[1].empty()) constraint.lower_bound = parse_value_with_unit(parts[1]);
+            if (!parts[2].empty()) constraint.upper_bound = parse_value_with_unit(parts[2]);
+            if (constraint.lower_bound > constraint.upper_bound) {
+                throw ParseError(fmt::format("Invalid .OPTIMIZE CONSTRAINT bounds: lb={} > ub={}",
+                                             constraint.lower_bound, constraint.upper_bound), state.line_number);
+            }
+            optimizer.constraints.push_back(std::move(constraint));
+        } else if (const auto tolerance = value_after(tokens[i], "TOL=")) {
+            const Real value = parse_value_with_unit(*tolerance);
+            if (!(value > 0.0 && value < 1.0)) {
+                throw ParseError(fmt::format("Invalid .OPTIMIZE TOL: {} (expected between 0 and 1)", *tolerance),
+                                 state.line_number);
+            }
+            optimizer.tolerances.xtol_rel = optimizer.tolerances.ftol_rel = value;
+        } else {
+            throw ParseError(fmt::format("Invalid .OPTIMIZE word: {} (expected PARAM=, CONSTRAINT= or TOL=)", tokens[i]),
+                             state.line_number);
         }
     }
-
-    if (state.config->optimizer.parameters.empty()) {
-        throw ParseError(".OPTIMIZE requires at least one PARAM=...",
-                        state.line_number);
+    if (optimizer.parameters.empty()) {
+        throw ParseError(".OPTIMIZE requires at least one PARAM=...", state.line_number);
     }
-
-    spdlog::info("Parsed .OPTIMIZE: {} {} {} ({} parameters, {} constraints)",
-                tokens[1], objective_measure, tokens[3],
-                state.config->optimizer.parameters.size(),
-                state.config->optimizer.constraints.size());
-
+    state.config->optimizer = std::move(optimizer);
 }
 
 static void parse_func_directive(const std::vector<std::string>& tokens, const std::string& line, ParseState& state) {

@@ -223,6 +223,42 @@ each use in the body is a new number, and it also draws without `.MC`
 (run 2026-12-24). A `.FUNC` with one of the five names is used in its place.
 The expression of a `B` source cannot call them; give it a parameter.
 
+## Worst case and optimization
+
+`.WCASE` and `.OPTIMIZE` read the netlist again for each set of parameter
+values and run the analyses that the output needs. Both name parameters and
+outputs in the same way:
+
+| Name | Meaning |
+| --- | --- |
+| `r1` | a `.PARAM` of the netlist; what is computed from it follows |
+| `R1.resistance`, `X1.C2.capacitance`, `D1.IS` | a parameter of one device, as [`.SENS`](#directives) lists them; `V1.dc` for the value of a source. A `.MODEL` parameter changes for that device alone |
+| a `.MEASURE` name | an output: the measure, from its own analysis |
+| `v(<node>)`, `v(<n1>,<n2>)`, `i(<voltage source>)` | an output: its value at the operating point. After `.WCASE TRAN` it is the value at the end of the transient, after `.WCASE AC` the magnitude at the last frequency (or the part that `vdb`, `vm`, `vp`, `vr` or `vi` names) |
+
+The [random functions](#random-functions) give their nominal values here.
+
+The worst case is exact if the output rises or falls with each parameter over
+its whole range. A resonance that peaks between two limits is missed; sweep it
+with `.STEP`.
+
+The four algorithms of `.OPTIMIZE` are those of the NLopt library. Each finds an
+optimum near the initial values, which need not be the best of all:
+
+| Algorithm | Method | `CONSTRAINT` |
+| --- | --- | --- |
+| `BOBYQA` | fits a parabola to the points; the fewest runs for a smooth output | no, an error |
+| `COBYLA` | fits a plane to the points | yes |
+| `SLSQP` | follows the slope, from two more runs for each parameter at each point | yes |
+| `NELDERMEAD` | moves a simplex of points; for an output with steps or noise | no, an error |
+
+A search ends when the parameters or the objective change by less than `TOL`
+relative to their size (default 1e-4), or after 1000 runs. An objective is flat
+at its optimum, so that 1e-4 in the objective leaves about 1 % in the parameter;
+`TOL=1e-6` gives 0.1 %. A bound of a constraint may be empty (`CONSTRAINT=gain:10:`),
+and a constraint is met within 1e-4 of its bound. A set of values with which an
+analysis or the measure fails counts as a bad one, and the search goes on.
+
 ## Elements
 
 `<n+>` and `<n->` are nodes; `<value>` is a number or an expression in
@@ -778,7 +814,9 @@ parser stores it, but the program does not use it (the library can).
 | `.SP` | `.SP DEC\|OCT\|LIN <n> <fstart> <fstop> [<donoise>]` | used: the S-parameters between the ports, over the frequencies of `.AC` with the same numbers, as in ngspice-47; written to a [Touchstone file](#touchstone-sp). The last `.SP` line counts. The noise parameters that a `<donoise>` of 1 asks for are not computed, with a warning. See [Ports](#ports) |
 | `.PORT` | `.PORT <number> <n+> <n-> [Z=<Z0>]` | used: a port, short for the source `Vport<number> <n+> <n-> 0 PORTNUM <number> Z0 <Z0>`; `Z` is 50 Ω by default. Not inside a `.SUBCKT` |
 | `.MC`, `.MONTECARLO` | `.MC <runs> DC\|AC\|TRAN [DC\|AC\|TRAN ...] [SEED=<n>]` | used: after the analyses with nominal values, the netlist is read and run `<runs>` times with new numbers of its [random functions](#random-functions). The words name the analyses to repeat: `DC` the operating point and the sweep. The statistics of each `.MEASURE` and of the operating point (the signals of `.SAVE`, if there is one) are printed under `=== Monte Carlo Analysis ===`: mean, standard deviation (over n − 1), minimum, 5 % point, median, 95 % point and maximum; the values are in a [CSV file](#monte-carlo-csv-mc). `SEED` gives the same runs again; without it, or with 0, the seed is random and printed. A run that fails is named in a warning and left out; if all fail, the exit code is 1. Runs again for each value of `.STEP` and `.TEMP`, with the same numbers if `SEED` is given. With a `.CONTROL` block it is not run, with a warning |
-| `.DISTO`, `.WCASE`, `.OPTIMIZE` | | read only; named in a warning; a line that the parser cannot read is a parse error |
+| `.WCASE` | `.WCASE DC\|TRAN\|AC <output> MAX\|MIN VAR=<parameter>:<deviation>%[,...] ...` | used: after the analyses with nominal values, the output with every combination of the nominal, the lowest and the highest value of each [parameter](#worst-case-and-optimization). Printed under `=== Worst-Case Analysis ===`: the output and the parameters of the nominal case, of the worst (the `MAX` or the `MIN`) and of the best (the other end). n parameters take 3<sup>n</sup> runs, and n is at most 10. A case that fails is named in a warning and left out; if all fail, the exit code is 1. Runs again for each value of `.STEP` and `.TEMP`. With a `.CONTROL` block it is not run, with a warning |
+| `.OPTIMIZE` | `.OPTIMIZE COBYLA\|BOBYQA\|SLSQP\|NELDERMEAD OBJECTIVE=<output> MIN\|MAX\|TARGET=<value> PARAM=<parameter>:<initial>:<lower>:<upper> ... [CONSTRAINT=<output>:<lower>:<upper> ...] [TOL=<x>]` | used: after the analyses with nominal values, the search for the [parameters](#worst-case-and-optimization) within their bounds that give the smallest or the largest output, or the one nearest to `TARGET`. Printed under `=== Optimization ===`: the output, the parameters and the constraints with their bounds. The exit code is 1 if no values meet the constraints. Repeated by `.STEP` and `.TEMP`, and not run with a `.CONTROL` block, as `.WCASE` |
+| `.DISTO` | | read only; named in a warning; a line that the parser cannot read is a parse error |
 | `.CONTROL` / `.ENDC` | | Runs `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`, `noise` and `sp` (the last `sp` only). An `alter` applies to subsequent requests; `quit` or `exit` ends the block. Conditions and `let` take the comparison words `gt`, `lt`, `ge`, `le`, `eq` and `ne` beside the symbols, as in ngspice. [Order and output](#how-the-program-chooses-analyses) |
 | `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref), either node of which may be ground, and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; a gain below 1e-10 is taken as 1e-10, so that the input-referred noise stays finite where the gain is 0, as ngspice-47 gives it (run 2026-12-06); then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC; the points per summary are not used |
 | `.MEASURE`, `.MEAS` | `.MEASURE TRAN\|DC\|AC <name> <measure>`, with `<t>` a time, a value of the swept source or a frequency, and `<measure>` one of: `TRIG <signal> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <signal> VAL=<v> ...` (either side may be `AT=<t>`); `FIND <signal> AT=<t>`; `FIND <signal> WHEN <signal>=<v> ...`; `WHEN <signal>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`, where `<v>` may be a second signal or a waveform expression such as `par('v(in)-0.25')` or `par({v(in)-0.25})`; `MAX\|MIN\|PP\|AVG\|RMS\|INTEG <signal> [FROM=<t>] [TO=<t>]`; `PARAM=<expression>` | used after its analysis: each measure is printed under `=== Measurements for Transient Analysis ===` (or `DC`, `AC`) as `<name> = <value>`, followed by `targ=` and `trig=`, `at=` or `from=` and `to=`, as ngspice-45.2 prints them. A signal is `v(<node>)`, `v(<node>,<node>)` or `i(<voltage source>)`, and a value a number, a parameter or an expression of parameters (`VAL={half}`, `AT='tmid'`, `AT=tmid`). In AC the letters after `v` or `i` name a part, as for `.PRINT AC` (`vdb`, `vm`, `vp` in radians, `vr`, `vi`), and `v(<node>)` alone is the real part, as in ngspice-45.2. Between two points of the analysis a waveform is the straight line through them; a crossing on `TD`, `FROM` or `TO` counts; `WHEN <signal>=<signal>` is where the two cross, with `RISE` and `FALL` those of the left signal less the right one. A bare AC signal on the right may name its own part (`vdb(a)=vdb(b)`). A `par` expression in AC uses the small-signal response at the operating point and the part named on the left; `TRIG`/`TARG` gives the target less the trigger (negative when the target comes first); `MAX`, `MIN` and `PP` count the ends of `FROM`..`TO`, and `at=` is the last x of an extreme the waveform has more than once; `AVG`, `RMS` and `INTEG` integrate by the trapezoidal rule. A measure that cannot be evaluated (no such crossing, a time outside the run, an unknown signal) is printed as `<name> failed: <reason>`, the others are printed, and the exit code stays 0, as in ngspice-45.2. A DC sweep whose values fall is measured on its points in their order: `RISE` and `FALL` are those of the points as swept, `TRIG`/`TARG` and `INTEG` come out negative, `FROM` and `TO` name the two ends of an interval in either order, and `TD` is where the count of crossings starts on the way down. A nested sweep is measured once for each value of its outer source, on the inner sweep of the first source at that value, each group printed under `<outer source> = <value>:`, and a `PARAM` names the measures of its own group. `PARAM=<expression>` (in quotes, in braces or bare) is an expression of the measures of its analysis, the global parameters and the `.FUNC` functions, evaluated after the other measures in the order of the netlist, as in ngspice-45.2: it may name a measure that stands after it and a `PARAM` before it, a measure hides a parameter of its name, and it fails when it names a measure that failed, a `PARAM` after it or a measure of another analysis. A line of another analysis (`SP`, `NOISE`) or of another form (`DERIV`, `GOAL`) is named in a warning and not evaluated, and so is a measure in a netlist without its analysis. The `meas` command of a `.control` block is read as this directive (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |

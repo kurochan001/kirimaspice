@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // src/main.cpp
+#include "kirimaspice/analysis/circuit_optimizer.hpp"
 #include "kirimaspice/analysis/netlist_run.hpp"
+#include "kirimaspice/analysis/wcase_analyzer.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/parser/control_alterations.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
@@ -808,16 +810,29 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     return 0;
 }
 
+// While it lives, the messages of the runs of .MC, .WCASE and .OPTIMIZE are
+// not shown, unless with --log-level debug
+class QuietRuns {
+public:
+    QuietRuns() : level_(spdlog::get_level()) {
+        if (level_ > spdlog::level::debug) spdlog::set_level(spdlog::level::off);
+    }
+    ~QuietRuns() { spdlog::set_level(level_); }
+    QuietRuns(const QuietRuns&) = delete;
+
+private:
+    spdlog::level::level_enum level_;
+};
+
 // .MC: run the netlist again and again with new random numbers, after its
-// nominal run, and print the statistics of its results. The messages of the
-// runs themselves are shown with --log-level debug only.
+// nominal run, and print the statistics of its results
 static int run_monte_carlo(const analysis::NetlistRunRequest& request, const MonteCarloConfig& config,
                            const std::string& csv) {
     spdlog::info("Running the Monte Carlo analysis: {} runs", config.num_runs);
-    const auto level = spdlog::get_level();
-    if (level > spdlog::level::debug) spdlog::set_level(spdlog::level::off);
-    const auto table = analysis::run_monte_carlo(request, config);
-    spdlog::set_level(level);
+    const auto table = [&] {
+        const QuietRuns quiet;
+        return analysis::run_monte_carlo(request, config);
+    }();
 
     std::size_t failed = 0;
     for (std::size_t run = 0; run < table.errors.size(); ++run) {
@@ -852,6 +867,87 @@ static int run_monte_carlo(const analysis::NetlistRunRequest& request, const Mon
     }
     spdlog::info("Writing the values of the runs to CSV: {}", csv);
     output::write_monte_carlo_csv(csv, table);
+    return 0;
+}
+
+// .WCASE: the output with every combination of the limits of the parameters
+static int run_worst_case(const analysis::NetlistRunRequest& request, const WorstCaseConfig& config) {
+    spdlog::info("Running the worst-case analysis of {}", config.output_variable);
+    if (config.variations.empty()) {
+        spdlog::warn(".WCASE varies no parameter: it has no VAR=<parameter>:<deviation>%");
+    }
+    WorstCaseResult result;
+    try {
+        const QuietRuns quiet;
+        result = analysis::WCaseAnalyzer(request, config).analyze();
+    } catch (const std::invalid_argument& e) {
+        spdlog::error(".WCASE: {}", e.what());
+        return kExitInputError;
+    }
+    std::size_t failed = 0;
+    for (const auto& c : result.all_cases) {
+        if (c.success) continue;
+        ++failed;
+        spdlog::warn(".WCASE, case {}: {}", c.case_name, c.error);
+    }
+    if (!result.success) {
+        spdlog::error("Worst-case analysis failed: no case gave {}", config.output_variable);
+        return kExitAnalysisFailed;
+    }
+    const bool maximum = config.objective == WorstCaseConfig::Objective::MAXIMIZE;
+    std::cout << "\n=== Worst-Case Analysis ===\n"
+              << "Cases: " << result.all_cases.size() << ", failed: " << failed << ", worst: the "
+              << (maximum ? "maximum" : "minimum") << "\n"
+              << "Case\t" << config.output_variable;
+    for (const auto& variation : config.variations) std::cout << "\t" << variation.parameter_name;
+    auto print = [&](const char* name, Real value, const std::map<std::string, Real>& parameters) {
+        std::cout << "\n" << name << "\t" << value;
+        for (const auto& variation : config.variations) std::cout << "\t" << parameters.at(variation.parameter_name);
+    };
+    print("Nominal", result.nominal_value, result.all_cases.front().parameter_values);
+    print("Worst", result.worst_value, result.worst_parameter_values);
+    print("Best", result.best_value, result.best_parameter_values);
+    std::cout << "\n";
+    return 0;
+}
+
+// .OPTIMIZE: the parameters that give the best objective within the bounds
+static int run_optimization(const analysis::NetlistRunRequest& request, const OptimizerConfig& config) {
+    spdlog::info("Running the optimization of {}", config.objective_measure);
+    OptimizerResult result;
+    try {
+        const QuietRuns quiet;
+        result = analysis::CircuitOptimizer(request, config).optimize();
+    } catch (const std::invalid_argument& e) {
+        spdlog::error(".OPTIMIZE: {}", e.what());
+        return kExitInputError;
+    }
+    std::cout << "\n=== Optimization ===\n"
+              << (config.objective == OptimizerConfig::Objective::MAXIMIZE   ? "Maximized: "
+                  : config.objective == OptimizerConfig::Objective::MINIMIZE ? "Minimized: "
+                                                                             : fmt::format("Set to {:g}: ", config.target))
+              << config.objective_measure
+              << ", evaluations: " << result.num_evaluations << ", " << result.message << "\n"
+              << "Quantity\tValue\tLower bound\tUpper bound\n"
+              << config.objective_measure << "\t" << result.objective_value << "\n";
+    auto print = [](const std::string& name, Real value, Real lower, Real upper) {
+        std::cout << name << "\t" << value << "\t";
+        if (std::isfinite(lower)) std::cout << lower;
+        std::cout << "\t";
+        if (std::isfinite(upper)) std::cout << upper;
+        std::cout << "\n";
+    };
+    for (const auto& p : config.parameters) {
+        print(p.parameter_name, result.optimal_parameters.at(p.parameter_name), p.lower_bound, p.upper_bound);
+    }
+    for (std::size_t k = 0; k < result.constraint_values.size(); ++k) {
+        const auto& c = config.constraints[k];
+        print(c.measure_name, result.constraint_values[k], c.lower_bound, c.upper_bound);
+    }
+    if (!result.success) {
+        spdlog::error("Optimization failed: {}", result.message);
+        return kExitAnalysisFailed;
+    }
     return 0;
 }
 
@@ -1091,18 +1187,17 @@ int main(int argc, char* argv[]) {
             // The directives the parser reads for the library that this program
             // does not run: each is named once, so that no result is taken for
             // one of them
-            for (const char* directive :
-                 {".DISTO", ".WCASE", ".OPTIMIZE"}) {
-                if (first_step && config.directives_read.count(directive)) {
-                    spdlog::warn("{} is read, but this program does not run it", directive);
-                }
+            if (first_step && config.directives_read.count(".DISTO")) {
+                spdlog::warn(".DISTO is read, but this program does not run it");
             }
-            // The runs of .MC repeat the analyses of the netlist's lines, not
-            // the commands of a .CONTROL block with their alterations
-            const bool asks_for_runs = config.directives_read.count(".MC") || config.directives_read.count(".MONTECARLO");
-            const bool monte_carlo = asks_for_runs && !config.control_block;
-            if (first_step && asks_for_runs && !monte_carlo) {
-                spdlog::warn(".MC is not run: the netlist has a .CONTROL block");
+            // These repeat the analyses of the netlist's lines, not the
+            // commands of a .CONTROL block with their alterations
+            const bool monte_carlo = config.directives_read.count(".MC") || config.directives_read.count(".MONTECARLO");
+            for (const auto& [directive, asked] : {std::pair{".MC", monte_carlo}, {".WCASE", config.wcase.enabled},
+                                                   {".OPTIMIZE", config.optimizer.enabled}}) {
+                if (first_step && asked && config.control_block) {
+                    spdlog::warn("{} is not run: the netlist has a .CONTROL block", directive);
+                }
             }
             // A measure has nothing to measure without its analysis
             for (const auto& m : config.measures) {
@@ -1158,13 +1253,16 @@ int main(int argc, char* argv[]) {
                 if (code != 0) {
                     return code;
                 }
+                if (config.control_block) continue;
+                analysis::NetlistRunRequest request{.file = netlist_file, .temperature = temperature};
+                if (step_value) request.parameters[step_name] = *step_value;
+                int failure = 0;
                 if (monte_carlo) {
-                    analysis::NetlistRunRequest request{.file = netlist_file, .temperature = temperature};
-                    if (step_value) request.parameters[step_name] = *step_value;
-                    const int failure = run_monte_carlo(request, config.monte_carlo,
-                                                        *with_suffix(base + "_mc.csv", suffix));
-                    if (failure != 0) return failure;
+                    failure = run_monte_carlo(request, config.monte_carlo, *with_suffix(base + "_mc.csv", suffix));
                 }
+                if (failure == 0 && config.wcase.enabled) failure = run_worst_case(request, config.wcase);
+                if (failure == 0 && config.optimizer.enabled) failure = run_optimization(request, config.optimizer);
+                if (failure != 0) return failure;
             }
         }
         // The results on standard output are a file too when it is

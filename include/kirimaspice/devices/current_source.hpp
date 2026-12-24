@@ -88,6 +88,12 @@ public:
         return checkpoint_fields(dc_value_, dc_given_, ac_);
     }
 
+    /// The names of set_parameter: dc, ac (or acmag) and acphase
+    std::optional<Real> get_parameter(const std::string& name) const override {
+        if (name.empty() || util::equals_icase(name, "dc")) return present_value();
+        return ac_.value(name);
+    }
+
     bool set_parameter(const std::string& name, Real value) override {
         if (name.empty() || util::equals_icase(name, "dc")) {
             set_dc_value(value);
