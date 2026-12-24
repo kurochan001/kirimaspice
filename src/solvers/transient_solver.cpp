@@ -14,6 +14,7 @@
 #include "kirimaspice/devices/device.hpp"                     // Base class
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/devices/current_source.hpp"
+#include "kirimaspice/devices/switch.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
 #include "kirimaspice/solvers/parallel_stamper.hpp"
 #include "kirimaspice/core/constants.hpp"
@@ -327,6 +328,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
 
     // Retry from the exact accepted time, even at a source breakpoint.
     const Real step_start = current_time_;
+    const Real first_dt = current_dt;
 
     // Every rejection shortens the step, so the loop ends at min_step
     for (;;) {
@@ -392,6 +394,12 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         if (status != ConvergenceStatus::SUCCESS) {
             restore_device_states();
             return {status, current_dt, current_dt, false};
+        }
+
+        if (const auto retry = retry_at_switching(current_dt, first_dt)) {
+            if (*retry < current_dt) rejects++;
+            current_dt = *retry;
+            continue;
         }
 
         // Every estimate limits the step
@@ -539,6 +547,12 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
 }
 
 std::string TransientSolver::describe_unsettled_nodes(const DenseVector& solution, Real timestep) {
+    for (const auto& device : circuit_.get_devices()) {
+        if (dynamic_cast<const devices::Switch*>(device.get()) && device->limited_in_last_stamp()) {
+            return fmt::format("; {} turns on and off at its threshold (a hysteresis, VH or IH, gives it a state there)",
+                               device->name());
+        }
+    }
     if (unsettled_nodes_.empty()) return {};
     const auto name = [&](NodeId node) { return circuit_.unknown_name(node - 1); };
 
@@ -674,6 +688,27 @@ void TransientSolver::restore_device_states() {
     for (const auto& device : circuit_.get_devices()) {
         device->restore_state();
     }
+}
+
+std::optional<Real> TransientSolver::first_switching() const {
+    std::optional<Real> first;
+    for (const auto& device : circuit_.get_devices()) {
+        if (const auto at = device->switched_at()) first = std::min(*at, first.value_or(*at));
+    }
+    return first;
+}
+
+std::optional<Real> TransientSolver::retry_at_switching(Real dt, Real first_dt) {
+    const auto at = first_switching();
+    if (!at || dt <= config_.transient.min_step) return std::nullopt;
+    const Real early = *at * dt;
+    const bool elsewhere = early > 1e-3 * first_dt;
+    if (!elsewhere && history_count_ == 0) return std::nullopt;
+    restore_device_states();
+    spdlog::debug("A switch turns {:.3e} s into the step of {:.3e} s", early, dt);
+    if (elsewhere) return std::max(config_.transient.min_step, early * (1.0 - 1e-4));
+    restart_integration();
+    return dt;
 }
 
 void TransientSolver::accept_devices(const DenseVector& node_voltages) {
@@ -1478,6 +1513,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
     // An externally inserted point can be within the rounding tolerance
     // of a breakpoint. The short remainder still ends at that breakpoint.
     if (dt_attempt == 0.0) dt_attempt = t_stop - t;
+    const Real first_dt = dt_attempt;
     // A caller's limit can cut a natural step. Preserve the original dt
     // exactly when the limit already lands on that step's rounded endpoint.
     const Real natural_end = advance_time(t, t_stop, dt_attempt);
@@ -1518,7 +1554,11 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         result.stats.total_iterations += iter_count;
 
         if (status == ConvergenceStatus::SUCCESS) {
-            break; // accept
+            const auto retry = retry_at_switching(dt_attempt, first_dt);
+            if (!retry) break; // accept
+            dt_attempt = *retry;
+            tried_backwards = false;
+            continue;
         }
 
         // Retry with fallback or smaller timestep if allowed

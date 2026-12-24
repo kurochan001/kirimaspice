@@ -47,14 +47,13 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 | 文字 | ngspice | kirimaspice |
 | --- | --- | --- |
-| `R C L K V I E F G H B D Q J T X` | SPICE のとおり | 同じ |
+| `R C L K V I E F G H B D Q J S W T X` | SPICE と同じ | 同じ。ノードが 3 つで `名前=値` のパラメータを取る `S` は SCR |
 | `M` | MOSFET | 同じ。ただし `LEVEL` を比べる（下の表） |
 | `Z` | MESFET | 同じ。`LEVEL=1` だけ |
 | `O` | 有損失線路。パラメータは `LTRA` のカード | 有損失線路。パラメータは素子の行 |
 | `A` | XSPICE のコードモデル全般 | `adc_bridge` と `dac_bridge` だけ。混在シミュレーションのセッションで使う |
-| **`S`** | **電圧制御スイッチ** | **SCR** |
 | **`Y`** | **単一の有損失線路（TXL）** | **TRIAC** |
-| `W`、`N`、`P`、`U` | 電流制御スイッチ、Verilog-A か数値デバイス、結合線路、RC 線路かデジタル素子 | 解釈のエラー |
+| `N`、`P`、`U` | Verilog-A か数値デバイス、結合線路、RC 線路かデジタル素子 | 解釈のエラー |
 
 **MOSFET のレベル。** `LEVEL=10` は両方が受け付けますが、同じデバイスではありません。
 
@@ -187,12 +186,11 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   `LEVEL` は、ngspice と同じくエラーで、ngspice の MOS9 である `LEVEL=9` もエラーです
   （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル)）。電流がどのくらい一致するかは、
   [図で見る素子モデル](DEVICE_MODELS.ja.md#ngspice-47-との比較)の表にあります。
-- [ ] **素子の文字とモデルの型。** 素子は `A B C D E F G H I J K L M O Q R S T V X Y Z` です。ngspice の
-  `W`、`U`、`P`、`N` のようなほかの文字はエラーです。`S` は SCR、`Y` は TRIAC で、パラメータは素子の行に
+- [ ] **素子の文字とモデルの型。** 素子は `A B C D E F G H I J K L M O Q R S T V W X Y Z` です。ngspice の
+  `U`、`P`、`N` のようなほかの文字はエラーです。ノードが 3 つの `S` は SCR、`Y` は TRIAC で、パラメータは素子の行に
   書きます。`O` は `R`、`L`、`C`、`G`、`TD` をその行で取ります。`.MODEL` の型は `D`、`NPN`、`PNP`、
-  `NMOS`、`PMOS`、`NJF`、`PJF`、`NMF`、`PMF`、`ADC_BRIDGE`、`DAC_BRIDGE` です。ngspice の `SW`、`CSW`、
-  `R`、`LTRA` のようなほかの型のカードはエラーなので、ngspice のスイッチと、そのようなカードを指す行は
-  書き直す必要があります。`A` 素子は[混在シミュレーション](MIXED_SIGNAL.ja.md)のセッション用の
+  `NMOS`、`PMOS`、`NJF`、`PJF`、`NMF`、`PMF`、`SW`、`CSW`、`ADC_BRIDGE`、`DAC_BRIDGE` です。ngspice の
+  `R`、`LTRA` のようなほかの型のカードはエラーで、そのようなカードを指す行は書き直す必要があります。`A` 素子は[混在シミュレーション](MIXED_SIGNAL.ja.md)のセッション用の
   `adc_bridge` か `dac_bridge` で、プログラムだけで実行すると、その素子を名指しする入力エラーで止まります
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#素子)）。
 - [ ] **`J` 素子。** JFET のカードの `RD`、`RS`、ドーピングの裾の `B`、雑音、温度係数は、ngspice のレベル 1 と同じく

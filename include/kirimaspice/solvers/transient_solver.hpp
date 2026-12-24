@@ -190,8 +190,8 @@ private:
     solve_timestep_adaptive(DenseVector& solution, Real current_dt,
                            std::uint32_t& iterations, std::uint32_t& rejects);
 
-    /// Which nodes kept the last solve from converging, for its error
-    /// message, and which of them no capacitance holds at the accepted
+    /// The switch that changed its state in the last iteration, or which
+    /// nodes kept the last solve from converging, for its error message, and which of them no capacitance holds at the accepted
     /// solution; empty when that solve did not reach ITL4. Call it after
     /// restore_device_states.
     std::string describe_unsettled_nodes(const DenseVector& solution, Real timestep);
@@ -213,6 +213,19 @@ private:
     /// inductances correct the currents their inductors have just stored, so
     /// they accept after every other device, whatever the netlist order.
     void accept_devices(const DenseVector& node_voltages);
+
+    /// The first instant at which a switch turned in the solve just made, as
+    /// a fraction of it (Device::switched_at); none without one
+    std::optional<Real> first_switching() const;
+
+    /// A step has the new position of a switch from its start. So it has to
+    /// begin where the switch turns: one that began earlier, by more than a
+    /// thousandth of the step tried first, ends just before that instant
+    /// instead. The instant is a corner of the waveforms, and the integration
+    /// starts again there, as after a breakpoint of a source. Returns the
+    /// step to solve again, with the states of the devices restored, or none
+    /// when the solution stands.
+    std::optional<Real> retry_at_switching(Real dt, Real first_dt);
 
     /// The largest difference of two solutions of a node voltage, over
     /// LTE_RELTOL of the voltage and LTE_ABSTOL

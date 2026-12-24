@@ -138,7 +138,7 @@ document also lists differences not decided there.
   backward Euler (code at `bbf12e0`). Temperature
   scales IS, ISE, ISC, BF and BR by SPICE's Gummel–Poon laws (since
   `ba291cd`). The base–emitter and base–collector depletion capacitances and junction potentials also follow temperature (`729e267`), as do those of the substrate junction when its capacitance is positive.
-- **`.MODEL` has no SCR or TRIAC type:** `S` and `Y` take `NAME=value`
+- **`.MODEL` has no SCR or TRIAC type:** both take `NAME=value`
   parameters on their lines only, and a model name there is an error.
 - **`.SENS` gives the sensitivities to the parameters the devices expose
   and to the sources' values, not to every parameter ngspice lists.**
@@ -340,6 +340,11 @@ says otherwise.
   DC, transient and AC include the junctions. Compare terminal currents
   with terminal currents, especially below threshold.
 
+- **A switch without hysteresis that acts on its own control has no solution
+  at its threshold.** On, it takes the control below the threshold, and off,
+  above it. The transient stops there, as ngspice-47's does (an RC charged
+  through 1 kΩ that its own switch discharges, `VT=5`, run 2026-12-24). Give
+  `VH`.
 - **An SCR or TRIAC that has fired in a circuit that cannot supply its
   holding current has no operating point.** The model conducts only while
   its current is at least `IH`, and blocks only below `VBF` (`VBO` of the

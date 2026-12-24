@@ -33,7 +33,7 @@ whole answer.
 | How do I add an end comment? | Write `; load`, `$ load` or `//load` after a space | [Answer](#how-do-i-write-a-comment-at-the-end-of-a-line) |
 | `singular matrix: check V(x)` | Node `x` has no DC path to ground | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
 | `no capacitance holds V(x)` | A transient stopped at a node without capacitance; add a load or `.OPTIONS CSHUNT` | [Answer](#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |
-| `Unknown .MODEL device type: SW` | There is no switch element; use a `B` source | [Answer](#how-do-i-write-a-switch) |
+| `Undefined SCR model` on an `S` line | A switch has four nodes before its model; three nodes make an SCR | [Answer](#how-do-i-write-a-switch) |
 | `Undefined MOSFET model: 0` | The `.MODEL` card is missing | [Answer](#why-does-undefined-bjt-model-or-mosfet-diode-jfet-mesfet-appear) |
 | `requires a mixed-signal session` | The netlist has `A` elements, which need a host | [Answer](#why-does-the-program-stop-with-requires-a-mixed-signal-session) |
 | −inf dB everywhere in an AC result | No source has `AC` | [Answer](#why-does-my-supply-not-appear-in-the-ac-result) |
@@ -242,17 +242,24 @@ start of a whole comment line. The first line of the main deck is the title.
 
 ### How do I write a switch?
 
-kirimaspice has no switch: `S` is an SCR, `W` is no element, and a
-`.MODEL` of type `SW` or `CSW` is an error. A `B` source whose conductance
-depends on the control voltage does the same:
+`S` is a switch controlled by a voltage and `W` one controlled by the current
+of a voltage source, as in SPICE. The cards `SW` and `CSW` give the threshold,
+half the width of the hysteresis, and the two resistances:
 
 ```spice
-Switch from a B source
+Switches
 V1 in 0 DC 5
-Vc c 0 DC 0 PULSE(0 1 1u 10n 10n 2u 10u)
-* 1 ohm when V(c) is above 0.5 V, otherwise 1 gigaohm
-Bsw in out I={V(in,out)*(V(c)>0.5 ? 1 : 1e-9)}
+Vc c 0 PULSE(0 5 1u 10n 10n 2u 10u)
+* On when V(c) rises above 3 V, off when it falls below 2 V
+S1 in out c 0 sm
 R1 out 0 1k
+.model sm SW(VT=2.5 VH=0.5 RON=1 ROFF=1G)
+* The same by the current of Vm, 3 mA and 2 mA
+Vm c d 0
+Rm d 0 1k
+W1 in o2 Vm wm
+R2 o2 0 1k
+.model wm CSW(IT=2.5m IH=0.5m RON=1 ROFF=1G)
 .tran 100n 5u
 .measure tran voff find v(out) at=0.5u
 .measure tran von  find v(out) at=2u
@@ -260,8 +267,15 @@ R1 out 0 1k
 ```
 
 It gives 5 µV when open and 4.995 V when closed, as the divider with 1 kΩ
-says. The jump is abrupt; if a step fails to converge, make the
-conductance change smoothly over a range of `V(c)`.
+says, on both outputs. The steps end where a switch turns, also between two
+points of the grid ([rules](REFERENCE_MANUAL.md#switches)).
+
+- **Give `VH`** when the switch acts on its own control, as in an oscillator or
+  a regulator. Without it the circuit has no solution at the threshold, and the
+  run stops there with `Newton iteration limit` or `Timestep ... failed`.
+- For a smooth transition, write a `B` source whose conductance depends on the
+  control: `B1 in out I={V(in,out)/(1+1e6*exp(-10*V(c)))}`.
+- `S` with three nodes and `NAME=value` parameters is an SCR.
 
 ### How do I sweep a component value or the temperature?
 
@@ -396,7 +410,7 @@ unknown device type or `LEVEL` is an error.
 | `.SUBCKT`, `.MODEL`, `.PARAM`, `.LIB` sections, `B` sources | Read as ngspice reads them |
 | BSIM4 cards (`LEVEL` 14 or 54) | Read, with `MOBMOD` 0 to 6 |
 | BSIM3 cards (`LEVEL` 8 or 49) | Read by a simplified model: do not trust the currents ([known issues](../KNOWN_ISSUES.md#device-models)) |
-| BSIM-CMG and other Verilog-A models, switches | Not available |
+| BSIM-CMG and other Verilog-A models | Not available |
 | Syntax of PSPICE, HSPICE or Spectre that ngspice does not share | Not confirmed |
 | Encrypted parts | Not readable |
 
@@ -593,7 +607,7 @@ The size of the difference points to the cause:
 | A step from `PULSE` with `TR=0` | An ideal step here, a ramp of `TSTEP` in ngspice | Give the rise time |
 | A few percent, or more with `VMAX`, in a level-3 MOSFET | ngspice-47 departs from the published equations with `KAPPA`; its `.options badmos3` turns this off | [Known issues](../KNOWN_ISSUES.md#device-models) |
 | A factor of about two with `LEVEL=8` or `49` | The BSIM3 here is simplified | Use BSIM4 or ngspice |
-| A quite different circuit | Elements with another meaning (`S`, `Y`), parameters not read | The warnings, [Moving from ngspice](PORTING.md) |
+| A quite different circuit | Elements with another meaning (`Y`), parameters not read | The warnings, [Moving from ngspice](PORTING.md) |
 
 [KNOWN_ISSUES](../KNOWN_ISSUES.md) gives the measurement behind each line.
 If none fits, [report it](#how-can-i-help).

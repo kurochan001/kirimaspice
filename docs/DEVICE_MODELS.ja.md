@@ -41,7 +41,8 @@
 | 接合型 FET | `J`、`.MODEL ... NJF` か `PJF` | `VTO`、`BETA`、`LAMBDA` |
 | GaAs の MESFET | `Z`、`.MODEL ... NMF` か `PMF` | `VTO`、`BETA`、`ALPHA`、`B` |
 | パワー MOSFET、IGBT、SiC MOSFET、GaN HEMT | `M`、`LEVEL=20`、`21`、`10`、`11` | パラメーターを名前で指定。どれも kirimaspice 独自の簡略モデルです |
-| サイリスタ、トライアック | `S`、`Y` | 素子の行の `VTM`、`IGT`、`IH`。カードはありません |
+| 理想的なスイッチ、リレー | `S`、`W`、`.MODEL ... SW`、`CSW` | `VT` と `VH`（`IT`、`IH`）、`RON`、`ROFF`（[規則](REFERENCE_MANUAL.ja.md#スイッチ)） |
+| サイリスタ、トライアック | ノードが 3 つの `S`、または `Y` | 素子の行の `VTM`、`IGT`、`IH`。カードはありません |
 
 電荷、雑音、温度、感度、`.PZ` にそれぞれ対応しているかは、
 [素子のモデルに含まれるもの](REFERENCE_MANUAL.ja.md#素子のモデルに含まれるもの)の表にあります。

@@ -85,7 +85,8 @@ The parser accepts these elements:
 | `M` | MOSFET and related devices, chosen by the model's `LEVEL` (below) |
 | `Z` | MESFET (`NMF`, `PMF`) |
 | `J` | JFET (`NJF`, `PJF`) |
-| `S`, `Y` | SCR, TRIAC |
+| `S`, `W` | Switches controlled by a voltage or a current |
+| `S` with three nodes, `Y` | SCR, TRIAC |
 | `T`, `O` | Lossless and lossy transmission lines |
 | `X` | Subcircuit instance |
 
@@ -181,7 +182,7 @@ does not run.
 | Bipolar transistor | Gummel–Poon | Gummel–Poon, VBIC, HICUM | Spice3's model, VBIC, HICUM, FBH | Not confirmed | Not confirmed | Gummel–Poon | Yes |
 | JFET and MESFET | Both (`J` level 1, `Z` Statz) | Both | Most of Spice3's models | MESFET; JFET not confirmed | JFET; MESFET not confirmed | Both | JFET |
 | Transmission lines | Lossless `T`, lossy `O` (approximate in a transient) | `T`, `O`, `Y`, coupled `P`, RC line `U` | `T`, `O` | `T`, `O`, RC line `U` | Not confirmed | `T`, `O`, RC line `U` | Yes |
-| Switches | No: [a `B` source](docs/FAQ.md#how-do-i-write-a-switch) | `S`, `W` | Not confirmed | `S`, `W` | Not confirmed | `SW`, `CSW` models | Not confirmed |
+| Switches | [`S`, `W`](docs/FAQ.md#how-do-i-write-a-switch) | `S`, `W` | Not confirmed | `S`, `W` | Not confirmed | `SW`, `CSW` models | Not confirmed |
 | Behavioral source | `B`, `POLY` of `E`, `F`, `G`, `H` | `B`, `POLY` | Expressions with user functions | Not confirmed | C++ and Verilog blocks | Not confirmed | Not confirmed |
 
 Spice3 and SPICE2 have "No" where the feature is younger than their last

@@ -21,6 +21,7 @@
 #include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/devices/mosfet_level3.hpp"
 #include "kirimaspice/devices/scr.hpp"
+#include "kirimaspice/devices/switch.hpp"
 #include "kirimaspice/devices/triac.hpp"
 #include <algorithm>
 
@@ -123,6 +124,10 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
                 break;
             case DeviceType::SCR_P:
                 if (auto* s = dynamic_cast<devices::SCR_P*>(device.get())) s->set_temperature(temp_K);
+                break;
+            case DeviceType::VSWITCH:
+            case DeviceType::ISWITCH:
+                static_cast<devices::Switch&>(*device).set_temperature(temp_K);
                 break;
             case DeviceType::TRIAC:
                 if (auto* t = dynamic_cast<devices::TRIAC*>(device.get())) t->set_temperature(temp_K);

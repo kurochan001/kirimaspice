@@ -29,6 +29,7 @@
 #include "kirimaspice/devices/vdmos.hpp"         // Unified VDMOS
 #include "kirimaspice/devices/igbt.hpp"          // Unified IGBT
 #include "kirimaspice/devices/scr.hpp"           // Unified SCR
+#include "kirimaspice/devices/switch.hpp"
 #include "kirimaspice/devices/triac.hpp"
 #include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/devices/jfet.hpp"        // Unified MESFET
@@ -1621,6 +1622,29 @@ void CircuitGraph::add_vcvs(const std::string& name,
                   name, np, nn, ncp, ncn, gain, branch_id);
 }
 
+void CircuitGraph::add_switch(const std::string& name, const std::string& np, const std::string& nn,
+                              const std::string& ncp, const std::string& ncn,
+                              const devices::SwitchParams& params) {
+    const NodeId np_id = add_node(np), nn_id = add_node(nn);
+    const NodeId ncp_id = add_node(ncp), ncn_id = add_node(ncn);
+    const DeviceId id = next_device_id_++;
+    register_device(name, std::make_shared<devices::Switch>(id, name, np_id, nn_id, ncp_id, ncn_id, params));
+    for (const auto& [from, to] : {std::pair{np_id, nn_id}, std::pair{ncp_id, ncn_id}}) {
+        const auto [edge, added] = boost::add_edge(from, to, graph_);
+        if (added) graph_[edge].device_id = id;
+    }
+}
+
+void CircuitGraph::add_switch(const std::string& name, const std::string& np, const std::string& nn,
+                              const std::string& control_vsource_name,
+                              const devices::SwitchParams& params) {
+    const NodeId np_id = add_node(np), nn_id = add_node(nn);
+    const DeviceId id = next_device_id_++;
+    register_device(name, std::make_shared<devices::Switch>(id, name, np_id, nn_id, control_vsource_name, params));
+    const auto [edge, added] = boost::add_edge(np_id, nn_id, graph_);
+    if (added) graph_[edge].device_id = id;
+}
+
 void CircuitGraph::add_cccs(const std::string& name,
                              const std::string& np,
                              const std::string& nn,
@@ -1887,6 +1911,16 @@ std::optional<BranchId> CircuitGraph::current_branch(const std::string& name) co
 void CircuitGraph::resolve_controlled_source_references() {
     // Resolve control voltage source references for CCCS and CCVS
     for (auto& device : devices_) {
+        if (device->type() == DeviceType::ISWITCH) {
+            auto& current_switch = static_cast<devices::Switch&>(*device);
+            const auto branch = current_branch(current_switch.control_vsource_name());
+            if (!branch) {
+                throw std::runtime_error(fmt::format("{}: the control {} is not a voltage source of the circuit",
+                                                     device->name(), current_switch.control_vsource_name()));
+            }
+            current_switch.set_control_branch_id(*branch);
+            continue;
+        }
         if (device->type() == DeviceType::BEHAVIORAL_SOURCE) {
             // The branch of each source whose current the expression reads,
             // I(name): a source whose current is an unknown of the circuit

@@ -252,6 +252,10 @@ add_executable(test_transient_adaptive_option unit/test_transient_adaptive_optio
 target_link_libraries(test_transient_adaptive_option PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_transient_adaptive_option PROPERTIES TIMEOUT 1200)
 
+add_executable(test_switch unit/test_switch.cpp)
+target_link_libraries(test_switch PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_switch PROPERTIES TIMEOUT 1200)
+
 add_executable(test_transient_methods unit/test_transient_methods.cpp)
 target_link_libraries(test_transient_methods PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_transient_methods PROPERTIES TIMEOUT 1200)

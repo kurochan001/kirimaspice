@@ -494,7 +494,8 @@ steps in time.
   breakpoint (`Waveform::breakpoints`: the corners of `PULSE`, the points
   of `PWL`, the delays of `SIN` and `EXP`), so a point lies on each; the
   steps then return to the grid. `restart_integration` resets the order
-  and the step history, and leaves the predictor the breakpoint's values. BE starts the run (two BE steps for BDF2).
+  and the step history, and leaves the predictor the breakpoint's values. A switch that turns inside
+  a step ends it there in the same way (`retry_at_switching`). BE starts the run (two BE steps for BDF2).
   BDF3 and NDF2 take two BDF2 steps after BE. TR-BDF2 uses SDIRK2 for the
   step after an event. A step that fails is tried again with
   backward Euler, then with the step halved, up to 15 times. There is no

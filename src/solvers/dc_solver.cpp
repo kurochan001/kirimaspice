@@ -475,6 +475,11 @@ ConvergenceStatus DCSolver::solve(DenseVector& solution, SolverStats& stats) {
     // .OPTIONS TEMP gives another, as SPICE evaluates them
     apply_temperature_to_devices(circuit_, config_.temperature, config_.gmin);
     apply_voltage_limiting_option(circuit_, config_);
+    // An operating point does not depend on the analysis before it: a latch
+    // or a switch begins in the state of its line
+    if (!continue_from_states_) {
+        for (const auto& device : circuit_.get_devices()) device->reset_state();
+    }
 
     // Check if source stepping is enabled
     if (config_.dc.enable_source_stepping) {
@@ -1202,13 +1207,24 @@ ConvergenceStatus DCSolver::solve_sweep_point(const DenseVector& previous, Dense
     // Two iterations at least, as in ngspice. A step of the sweep smaller
     // than RELTOL of the voltages would pass the test on the first, whose
     // error is of the order of RELTOL and not of its square.
+    // The switches and latches start from their states at that point.
+    const auto each_device = [&](auto action) {
+        for (const auto& device : circuit_.get_devices()) action(*device);
+    };
+    each_device([](devices::Device& device) { device.save_state(); });
     auto status = solve_standard(solution, stats, &previous, 2);
     if (status == ConvergenceStatus::SUCCESS) {
         return status;
     }
+    each_device([](devices::Device& device) { device.restore_state(); });
     spdlog::debug("DC Sweep: no solution from the previous point; solving from the initial guess");
     const SolverStats first = stats;
+    continue_from_states_ = true;
     status = solve(solution, stats);
+    continue_from_states_ = false;
+    if (status != ConvergenceStatus::SUCCESS) {
+        each_device([](devices::Device& device) { device.restore_state(); });
+    }
     stats.total_iterations += first.total_iterations;
     stats.jacobian_evals += first.jacobian_evals;
     stats.linear_solves += first.linear_solves;

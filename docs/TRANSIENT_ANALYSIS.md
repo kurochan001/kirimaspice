@@ -755,6 +755,7 @@ The model details below identify the quantities integrated and the limitations.
 | MESFET | `CDS` as above. The change of Statz's gate charge over a step goes to the gate–source and gate–drain branches, to each the part along its own voltage, and the selected method integrates both |
 | VDMOS | `CDS` as above. `CGS` and the `CGD` that depends on the drain–source voltage go through `MeyerGateHistory`, as Meyer's capacitances do |
 | IGBT | `CGE` and `CCE` through the shared capacitor helper for every method; the tail is the stored-carrier current, a lag of `TAU` behind the channel current, integrated exactly between accepted points |
+| Switches `S`, `W` | A step has one state from its start to its end, so it ends where a switch turns (`Device::switched_at`, `TransientSolver::retry_at_switching`); the integration starts again there |
 | SCR, TRIAC | No capacitance; their history is the latch, which their stamps set and clear, and a step given up restores it with the rest of their state |
 | `A` bridges | Only in a mixed-signal session ([MIXED_SIGNAL](MIXED_SIGNAL.md)); the CLI rejects a netlist with one |
 | Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`) |

@@ -44,7 +44,8 @@ missing in a model, see [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
 | A junction FET | `J`, `.MODEL ... NJF` or `PJF` | `VTO`, `BETA`, `LAMBDA` |
 | A GaAs MESFET | `Z`, `.MODEL ... NMF` or `PMF` | `VTO`, `BETA`, `ALPHA`, `B` |
 | A power MOSFET, an IGBT, a SiC MOSFET, a GaN HEMT | `M`, `LEVEL=20`, `21`, `10`, `11` | the parameters by name; each is kirimaspice's own simplified model |
-| A thyristor or a triac | `S` or `Y` | `VTM`, `IGT`, `IH` on the element line; there is no card |
+| An ideal switch or a relay | `S` or `W`, `.MODEL ... SW` or `CSW` | `VT` and `VH` (`IT`, `IH`), `RON`, `ROFF` ([rules](REFERENCE_MANUAL.md#switches)) |
+| A thyristor or a triac | `S` with three nodes, or `Y` | `VTM`, `IGT`, `IH` on the element line; there is no card |
 
 [What each device model includes](REFERENCE_MANUAL.md#what-each-device-model-includes)
 says for each of them whether it has charge, noise, temperature,

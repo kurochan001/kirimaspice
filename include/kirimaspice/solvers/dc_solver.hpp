@@ -96,6 +96,7 @@ private:
     MNASystem mna_;                         ///< MNA system
     std::unique_ptr<ISparseLinearSolver> lin_solver_;  ///< Linear solver (selectable backend)
     DenseVector last_solution_;             ///< Last solved solution
+    bool continue_from_states_ = false;     ///< solve() keeps the states of latches and switches
 
     // Unified thread-local MNA manager for parallel device stamping
     ThreadLocalMNAManager thread_local_mna_mgr_;  ///< Thread-local MNA systems (reused across iterations)

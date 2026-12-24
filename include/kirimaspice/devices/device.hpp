@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <limits>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <tuple>
@@ -151,6 +152,13 @@ public:
     /// so a step longer than its delay TD would delay by the step instead,
     /// and SPICE limits the step to TD. The transient takes no longer step.
     virtual Real max_time_step() const { return std::numeric_limits<Real>::infinity(); }
+
+    /// Where in the solve just made a switch passed its threshold, as the
+    /// fraction of the way of its control from the point where the step began;
+    /// none when it is in the state of that point. Adaptive steps end there, since
+    /// a step has one state from its start to its end
+    /// (TransientSolver::solve_timestep_adaptive).
+    virtual std::optional<Real> switched_at() const { return std::nullopt; }
 
     /// Get charge/flux (for error estimation, dynamic elements only)
     virtual Real get_charge() const { return 0.0; }

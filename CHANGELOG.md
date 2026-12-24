@@ -156,6 +156,12 @@
   figure and a test: an RLC step, a parameter step, the harmonics of a square
   wave, the noise of a filter, reflections on a line, an amplifier and a CMOS
   inverter.
+- `S` and `W` are SPICE's switches, with the cards `SW` and `CSW`: thresholds
+  with hysteresis, `RON`, `ROFF`, `ON` and `OFF`. The steps of a transient end
+  where a switch turns ([switches](docs/REFERENCE_MANUAL.md#switches)). An `S`
+  with three nodes and `NAME=value` parameters stays an SCR.
+- An operating point starts with the latches of SCRs and TRIACs off, also after
+  a DC sweep that ended with them on.
 - Adaptive steps estimate the error of the integration formula in use, for the
   node voltages as for the charges. `ERROR_EST=pc` does so and is the default.
   The old default, `physical`, took the error of backward Euler whatever the

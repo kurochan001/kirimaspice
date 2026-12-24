@@ -8,6 +8,7 @@
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
+#include "kirimaspice/devices/switch.hpp"
 #include "kirimaspice/devices/bjt_npn.hpp"
 #include "kirimaspice/devices/bjt_params.hpp"
 #include "kirimaspice/devices/bjt_pnp.hpp"
@@ -1052,6 +1053,16 @@ public:
                   const std::string& ncn,
                   Real gain);
 
+    /// Add a switch controlled by a voltage
+    /// Netlist: S<name> <n+> <n-> <nc+> <nc-> <model> [ON|OFF]
+    void add_switch(const std::string& name, const std::string& np, const std::string& nn,
+                    const std::string& ncp, const std::string& ncn, const devices::SwitchParams& params);
+
+    /// Add a switch controlled by the current of a voltage source
+    /// Netlist: W<name> <n+> <n-> V<control> <model> [ON|OFF]
+    void add_switch(const std::string& name, const std::string& np, const std::string& nn,
+                    const std::string& control_vsource_name, const devices::SwitchParams& params);
+
     /// Add CCCS (Current-Controlled Current Source)
     /// Netlist: F<name> <n+> <n-> V<control> <gain>
     /// @param name Device name (e.g., "F1")
@@ -1162,7 +1173,8 @@ public:
     /// Set circuit title
     void set_title(const std::string& title) { title_ = title; }
 
-    /// Resolve control voltage source references for CCCS and CCVS devices
+    /// Resolve control voltage source references for CCCS and CCVS devices,
+    /// current-controlled switches and the I(name) of B sources
     /// This must be called after all devices are added, before running simulation
     void resolve_controlled_source_references();
 

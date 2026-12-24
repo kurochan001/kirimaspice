@@ -29,7 +29,7 @@
 | 行末にコメントを書くには？ | `; load`、`$ load`、`//load` を空白の後に書く | [答え](#行の終わりにコメントを書くにはどうしますか) |
 | `singular matrix: check V(x)` | ノード `x` からグラウンドへの直流の経路がない | [答え](#動作点が収束しないときはどうすればよいですか) |
 | `no capacitance holds V(x)` | 容量のないノードで過渡解析が止まった。負荷か `.OPTIONS CSHUNT` を足す | [答え](#過渡解析が-newton-iteration-limit-で止まるときはどうすればよいですか) |
-| `Unknown .MODEL device type: SW` | スイッチの素子はない。`B` 電源で書く | [答え](#スイッチはどう書けばよいですか) |
+| `S` の行で `Undefined SCR model` | スイッチのモデル名の前にはノードが 4 つ要る。3 つなら SCR になる | [答え](#スイッチはどう書けばよいですか) |
 | `Undefined MOSFET model: 0` | `.MODEL` がない | [答え](#undefined-bjt-modelまたは-mosfetdiodejfetmesfetが出るのはなぜですか) |
 | `requires a mixed-signal session` | ネットリストに、ホストの要る `A` 素子がある | [答え](#requires-a-mixed-signal-session-で止まるのはなぜですか) |
 | AC の結果がすべて −inf dB になる | `AC` を書いた電源がない | [答え](#電源装置の分が-ac-の結果に出ないのはなぜですか) |
@@ -214,24 +214,37 @@ R2 out 0 1k
 
 ### スイッチはどう書けばよいですか？
 
-kirimaspice にスイッチの素子はありません。`S` は SCR で、`W` という素子はなく、`SW` や `CSW` の `.MODEL` は
-エラーです。制御電圧でコンダクタンスの変わる `B` 電源で、同じことができます。
+SPICE と同じく、`S` は電圧で、`W` は電圧源の電流で制御するスイッチです。`SW` と `CSW` のカードで、しきい値、
+ヒステリシスの幅の半分、2 つの抵抗を与えます。
 
 ```spice
-Switch from a B source
+Switches
 V1 in 0 DC 5
-Vc c 0 DC 0 PULSE(0 1 1u 10n 10n 2u 10u)
-* 1 ohm when V(c) is above 0.5 V, otherwise 1 gigaohm
-Bsw in out I={V(in,out)*(V(c)>0.5 ? 1 : 1e-9)}
+Vc c 0 PULSE(0 5 1u 10n 10n 2u 10u)
+* On when V(c) rises above 3 V, off when it falls below 2 V
+S1 in out c 0 sm
 R1 out 0 1k
+.model sm SW(VT=2.5 VH=0.5 RON=1 ROFF=1G)
+* The same by the current of Vm, 3 mA and 2 mA
+Vm c d 0
+Rm d 0 1k
+W1 in o2 Vm wm
+R2 o2 0 1k
+.model wm CSW(IT=2.5m IH=0.5m RON=1 ROFF=1G)
 .tran 100n 5u
 .measure tran voff find v(out) at=0.5u
 .measure tran von  find v(out) at=2u
 .end
 ```
 
-開いているときは 5 µV、閉じているときは 4.995 V で、1 kΩ との分圧の計算と合います。切り替わりは不連続です。
-収束しないステップがあるときは、`V(c)` のある範囲でコンダクタンスがなめらかに変わる式にしてください。
+どちらの出力も、開いているときは 5 µV、閉じているときは 4.995 V で、1 kΩ との分圧の計算と合います。
+スイッチが切り替わる時刻には、刻みの格子の間でも点を置きます（[規則](REFERENCE_MANUAL.ja.md#スイッチ)）。
+
+- **発振回路やレギュレーターのように、スイッチが自分の制御量を変える回路では、`VH` を指定してください。** 指定しないと
+  しきい値で回路の解がなくなり、`Newton iteration limit` か `Timestep ... failed` で止まります。
+- なめらかに切り替えるには、制御量でコンダクタンスの変わる `B` 電源を書きます：
+  `B1 in out I={V(in,out)/(1+1e6*exp(-10*V(c)))}`。
+- ノードが 3 つで `名前=値` のパラメーターを取る `S` は、SCR です。
 
 ### 部品の値や温度を変えながら実行するにはどうしますか？
 
@@ -355,7 +368,7 @@ r	1591.55	100	10000
 | `.SUBCKT`、`.MODEL`、`.PARAM`、`.LIB` のセクション、`B` 電源 | ngspice と同じように読む |
 | BSIM4 のカード（`LEVEL` 14、54） | 読む。`MOBMOD` は 0 から 6 |
 | BSIM3 のカード（`LEVEL` 8、49） | 簡略版のモデルで読む。電流は当てにしない（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
-| BSIM-CMG などの Verilog-A モデル、スイッチ | 使えない |
+| BSIM-CMG などの Verilog-A モデル | 使えない |
 | ngspice にない PSPICE、HSPICE、Spectre の文法 | 未確認 |
 | 暗号化された部分 | 読めない |
 
@@ -520,7 +533,7 @@ transient step 21 from t=1.875e-10 s with dt=1e-15 s: Newton iteration limit (IT
 | `TR=0` の `PULSE` で始まるステップ | ここでは理想のステップ、ngspice では `TSTEP` かけて変わる | 立ち上がり時間を書く |
 | レベル 3 MOSFET で数 %（`VMAX` があるとそれ以上） | `KAPPA` があると、ngspice-47 は公開された式から外れる。ngspice-47 の `.options badmos3` で公開された式になる | [既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル) |
 | `LEVEL=8` や `49` で約 2 倍 | ここの BSIM3 は簡略版 | BSIM4 か ngspice を使う |
-| 回路がまるで違う | 意味の違う素子（`S`、`Y`）、読まないパラメーター | 警告と、[ngspice からの移行](PORTING.ja.md) |
+| 回路がまるで違う | 意味の違う素子（`Y`）、読まないパラメーター | 警告と、[ngspice からの移行](PORTING.ja.md) |
 
 各行のもとになった測定は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) にあります。どれにも当てはまらなければ、
 [報告してください](#どうすれば手伝えますか)。

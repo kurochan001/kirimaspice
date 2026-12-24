@@ -133,9 +133,10 @@ Small items with a direct effect on netlists written for ngspice.
   run time, waveform), then decide which is the default. ngspice-47 judges
   the charges only and takes fewer points: 3585 for a flyback converter that
   rings (50 µs), where adaptive steps take 40 369 (2026-12-24).
-- [ ] **Voltage- and current-controlled switches** (M), `S` and `W` in SPICE.
-  `S` is an SCR here, so the model on the line (`SW`) has to tell them apart.
-  A behavioural source with a condition takes their place today.
+- [x] **Voltage- and current-controlled switches** (M), `S` and `W` of SPICE. An
+  `S` with four nodes and a model is a switch, one with three nodes an SCR. The
+  steps of a transient end where a switch turns
+  ([switches](docs/REFERENCE_MANUAL.md#switches)).
 - [x] **Method selection on adaptive steps.** `METHOD=auto` leaves order selection
   to the solver. Named methods, including NDF2 and TR-BDF2, keep their own
   [startup and restart rules](docs/TRANSIENT_ANALYSIS.md#integration-methods).

@@ -837,6 +837,15 @@ the step; the error of a charge whose current jumps shrinks no faster than its t
 Rejection restores device state and retries from the same starting time. Acceptance records the
 solution and the step actually taken.
 
+**Where a switch turns.** An implicit step has one state of a switch (`S`, `W`) from its start to its
+end, so a step in which it turns throws it too early. The first iterate past the threshold gives
+the instant by linear interpolation of the control. Is it later than a thousandth of the step, the
+step is given up and solved again up to just before that instant. The next step then begins with the
+new state, by a startup formula, as after a source breakpoint. Fixed steps do the same and return to
+their grid. A relaxation oscillator with a discharge of 10 µs in a period of 0.857 ms has the exact
+period to 0.001 % with adaptive steps and `.TRAN 1u 10m 0 10u` (2026-12-24); without this rule the
+error was 0.8 %.
+
 The following step is the accepted one times a multiplier. A local indicator cannot guarantee a
 maximum error for the whole waveform.
 

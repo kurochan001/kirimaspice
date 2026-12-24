@@ -100,6 +100,8 @@ enum class DeviceType {
     MESFET_N,   ///< N-channel MESFET (Metal-Semiconductor FET)
     MESFET_P,   ///< P-channel MESFET (Metal-Semiconductor FET)
     TRIAC,      ///< TRIAC (Triode for Alternating Current) - bidirectional thyristor
+    VSWITCH,    ///< Switch controlled by a voltage (S, .MODEL SW)
+    ISWITCH,    ///< Switch controlled by a current (W, .MODEL CSW)
     DAC_BRIDGE, ADC_BRIDGE, ///< XSPICE digital/voltage boundary models
     BSIM4_ACCESS_RESISTANCE, ///< External LDD and sheet resistance in RDSMOD=1
 };

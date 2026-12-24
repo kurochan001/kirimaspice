@@ -135,7 +135,7 @@ alike.
   `is not supported` for `.TITLE`), and the
   program names once each directive it reads but does not run
   (`is read, but this program does not run it`). An element of a letter not in the table
-  below (such as `W`) is a parse error, `Unknown element letter`, also in
+  below (such as `U`) is a parse error, `Unknown element letter`, also in
   a subcircuit body.
 - Line numbers in messages count the lines that remain after these steps,
   not the lines of the file. An error in `.INCLUDE`, `.LIB` or `.IF`
@@ -293,6 +293,8 @@ semiconductor devices do.
 | MOSFET and related | `M<name> <d> <g> <s> [<b>] <NMOS\|PMOS\|model> [parameters]` | model `LEVEL` selects the device |
 | MESFET | `Z<name> <d> <g> <s> [<NMF\|PMF\|model>] [parameters]` |
 | JFET | `J<name> <d> <g> <s> <model> [<area>]` | an `NJF` or `PJF` card; the area multiplies `BETA`, `IS`, `CGS` and `CGD`; `OFF`, `IC=` and other tokens after it are named in a warning and not used |
+| Switch, by a voltage | `S<name> <n+> <n-> <nc+> <nc-> <model> [ON\|OFF]` | an `SW` card; [switches](#switches) |
+| Switch, by a current | `W<name> <n+> <n-> <Vcontrol> <model> [ON\|OFF]` | a `CSW` card; `<Vcontrol>` is a voltage source, or an `E`, `H` or voltage-form `B` source |
 | SCR | `S<name> <anode> <cathode> <gate> [parameters]` | `NAME=value` parameters only; `.MODEL` has no SCR type, so a model name is an error |
 | TRIAC | `Y<name> <mt2> <mt1> <gate> [parameters]` | `NAME=value` parameters only; `.MODEL` has no TRIAC type, so a model name is an error |
 | Lossless line | `T<name> <a+> <a-> <b+> <b-> Z0=<v> TD=<v>` | both required and positive; `ZO` is accepted for `Z0`; the transient takes no step longer than `TD` |
@@ -428,11 +430,40 @@ operating point, the transient and AC; in AC analysis a `B` source is its
 linearization at the operating point, with no AC input of its own. Newton's
 method and AC take the derivatives of the expression by central differences.
 
+### Switches
+
+`S` and `W` are resistances with two values, as in SPICE. A switch is on (`RON`)
+while its control, V(nc+) − V(nc−) or the current of `<Vcontrol>`, is above the
+upper threshold, and off (`ROFF`) while it is below the lower one.
+
+| Parameter of `SW`, `CSW` | Default | Meaning |
+| --- | --- | --- |
+| `VT`, `IT` | 0 | Middle of the band [V, A] |
+| `VH`, `IH` | 0 | Half the width of the band |
+| `RON` | 1 Ω | Resistance when on, above 0 |
+| `ROFF` | 1/`GMIN` | Resistance when off, above 0 |
+
+- **Between VT − VH and VT + VH** the switch keeps its state (hysteresis). The
+  first solution takes the state of the line there, `OFF` without a word.
+- **With a negative `VH`** it changes as the control enters the band from
+  either side: on at VT − |VH| on the way up, off at VT + |VH| on the way down.
+- **A transient ends a step where a switch turns**, on fixed and on adaptive
+  steps, and starts the integration again there, as at a corner of a `PULSE`.
+  The extra points lie between those of the grid.
+- `.DC` goes from point to point with the state of the switch, so a sweep up and
+  one down show the hysteresis. `.OP` and each inner sweep begin with the state
+  of the line.
+- `.AC` and `.NOISE` see the resistance of the operating point, with its
+  thermal noise.
+
+The states of sweeps with positive, zero and negative `VH`, the defaults and
+the noise agree with ngspice-47 (run 2026-12-24).
+
 ### Parameters of the simpler devices
 
 These are the parameters the parser reads; any other parameter in the
 element line or the `.MODEL` card of `D`, `Q`, `Z`, `J` and level-1 `M`, or in
-the line of an `S` or `Y`, is not used and is named in a warning: a card's
+the line of an SCR or a TRIAC, is not used and is named in a warning: a card's
 once per card, an element line's at that line. An instance parameter overrides the model's.
 
 | Element | Parameters (default) |
@@ -442,7 +473,7 @@ once per card, an element line's at that line. An instance parameter overrides t
 | `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TNOM` (°C), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; `TOX` also gives the gate capacitance; see below for it, gate overlaps, bulk junction currents and depletion capacitances. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
 | `J` | `NJF` or `PJF`, ngspice's level 1 (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` sets the doping tail (default 1). `KF` and `AF` set flicker noise. Other parameters trigger a warning ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | `Z` | `LEVEL`/`MODEL` (1, the default and the only level, as ngspice-47's: Statz, β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>) below V<sub>DS</sub> = 3/α; another `LEVEL` is an error; [known issues](../KNOWN_ISSUES.md#device-models)), `BETA` (0.0025), `VTO` (both `NMF` and `PMF` model cards use the N-channel frame, instance overrides use the device sign), `AREA`, `M`, `RD`, `RS`, `LAMBDA` (0), `ALPHA` (2), `B` (0.3), `CGS`, `CGD` (0), `PB` (1 V, above 0.5 V), the defaults of ngspice-45.2, `IS` (model card, 1e-14 A), `CDS` (0), `KF`, `AF`, `EF`, `TNOM` (27 °C) |
-| `S` | `VBF` (400 V), `IGT` (20 mA), `IH` (10 mA), `IL` (30 mA), `VGT` (1 V), `RON` (0.1 Ω), `VTM` (1.5 V), `DV_DT` (10), `TNOM` (27 °C) |
+| `S` with three nodes | `VBF` (400 V), `IGT` (20 mA), `IH` (10 mA), `IL` (30 mA), `VGT` (1 V), `RON` (0.1 Ω), `VTM` (1.5 V), `DV_DT` (10), `TNOM` (27 °C) |
 | `Y` | `VBO` (400 V), `IGT` (20 mA), `IH` (10 mA), `VGT` (1 V), `RON` (0.1 Ω), `VTM` (1.5 V), `DV_DT` or `DVDT` (10), `TNOM` (27 °C) |
 
 - In a Statz MESFET, the gate–source and gate–drain Schottky junctions
@@ -496,7 +527,7 @@ once per card, an element line's at that line. An instance parameter overrides t
   by SPICE's Gummel–Poon laws with `XTI`, `XTB` and `EG`; its junction
   potentials and depletion capacitances follow temperature too
   ([known issues](../KNOWN_ISSUES.md#netlist-input)).
-- `S` and `Y` take parameters only on the element line: `.MODEL` has no
+- An SCR and a TRIAC take parameters only on the element line: `.MODEL` has no
   SCR or TRIAC type, so a model name on their line is an error
   (`Undefined SCR model`, `Undefined TRIAC model`).
 - With three terminals, `M` ties the bulk to the source. The parser treats
@@ -622,7 +653,8 @@ device in a small circuit and reading its class.
 | `M` FinFET | constant `CGS`, `CGD` | channel thermal, flicker | threshold and mobility | `VTH`, `HFIN`, `U0` | yes |
 | `M` VDMOS | `CGS`, `CDS`, and a `CGD` between `CGDMAX` and `CGDMIN` | channel thermal, flicker | yes | `VTO`, `KP`, `RDS`, `VBD`, `LAMBDA` | no |
 | `M` IGBT | `CGE`, `CCE`, stored-carrier current | channel thermal, flicker | yes | `VGE_TH`, `KP`, `AREA`, `VCE_SAT`, `TAU` | no |
-| `S`, `Y` | — (the latch is their history) | thermal of `RON` when on | no | `RON`, `IGT`, `IH`, `VBF` or `VBO` | no |
+| `S`, `W` switches | — (the state is their history) | thermal of the present resistance | no | `RON`, `ROFF` | no |
+| `S` (SCR), `Y` | — (the latch is their history) | thermal of `RON` when on | no | `RON`, `IGT`, `IH`, `VBF` or `VBO` | no |
 | `T`, `O` | delay of the line | — | — | — | no |
 
 A series resistance that a card sets, such as `RS` of a diode, is a

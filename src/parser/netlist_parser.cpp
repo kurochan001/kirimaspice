@@ -13,6 +13,7 @@
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
+#include "kirimaspice/devices/switch.hpp"
 #include "kirimaspice/devices/tline_lossless.hpp"
 #include "kirimaspice/devices/tline_lossy.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
@@ -3958,6 +3959,10 @@ static void parse_model_directive(const std::vector<std::string>& tokens, ParseS
         device_type = DeviceType::DAC_BRIDGE;
     } else if (device_type_str == "ADC_BRIDGE") {
         device_type = DeviceType::ADC_BRIDGE;
+    } else if (device_type_str == "SW") {
+        device_type = DeviceType::VSWITCH;
+    } else if (device_type_str == "CSW") {
+        device_type = DeviceType::ISWITCH;
     } else if (device_type_str == "NPN") {
         device_type = DeviceType::BJT_NPN;
     } else if (device_type_str == "PNP") {
@@ -3977,7 +3982,7 @@ static void parse_model_directive(const std::vector<std::string>& tokens, ParseS
     } else if (device_type_str == "PJF") {
         device_type = DeviceType::JFET_P;
     } else {
-        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected NPN, PNP, D, NMOS, PMOS, NMF, PMF, NJF, PJF, DAC_BRIDGE, ADC_BRIDGE)",
+        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected NPN, PNP, D, NMOS, PMOS, NMF, PMF, NJF, PJF, SW, CSW, DAC_BRIDGE, ADC_BRIDGE)",
                                     device_type_str), state.line_number);
     }
 
@@ -4172,9 +4177,10 @@ static void parse_model_directive(const std::vector<std::string>& tokens, ParseS
     }
 
     // The model parameters are in netlist units here. Only semiconductor
-    // cards inherit TNOM. Bridge cards have their own parameter sets.
+    // cards inherit TNOM. Bridges and switches have no temperature model.
     if (state.config->nominal_temperature_celsius &&
-        device_type != DeviceType::ADC_BRIDGE && device_type != DeviceType::DAC_BRIDGE) {
+        device_type != DeviceType::ADC_BRIDGE && device_type != DeviceType::DAC_BRIDGE &&
+        device_type != DeviceType::VSWITCH && device_type != DeviceType::ISWITCH) {
         params.try_emplace("tnom", *state.config->nominal_temperature_celsius);
     }
 
@@ -4982,9 +4988,85 @@ static void parse_diode_device(const std::vector<std::string>& tokens, const std
                   dev_name, anode, cathode, is, n, cj0, vj, m);
 }
 
+// The name of a switch's model on an S or W line, and ON or OFF after it. The
+// card gives VT and VH (IT and IH for a W), RON and ROFF, with the defaults of
+// ngspice-47: 0, 0, 1 ohm and 1/GMIN.
+static devices::SwitchParams read_switch_card(const std::vector<std::string>& tokens, std::size_t model_index,
+                                              DeviceType type, const std::string& dev_name, ParseState& state) {
+    const std::string& name = tokens[model_index];
+    const ModelDefinition* model = state.config->find_model(name);
+    if (!model) {
+        throw UnresolvedDefinition(fmt::format("Undefined switch model: {}", name), state.line_number);
+    }
+    const bool voltage = type == DeviceType::VSWITCH;
+    if (model->device_type != type) {
+        throw ParseError(fmt::format("Model {} is not of the type {}", name, voltage ? "SW" : "CSW"),
+                         state.line_number);
+    }
+    devices::SwitchParams params;
+    std::vector<std::string> unused;
+    for (const auto& [key, value] : model->params) {
+        if (key == (voltage ? "vt" : "it")) {
+            params.threshold = value;
+        } else if (key == (voltage ? "vh" : "ih")) {
+            params.hysteresis = value;
+        } else if (key == "ron" || key == "roff") {
+            if (!(value > 0.0)) {
+                throw ParseError(fmt::format("Model {}: {} must be positive", name, util::to_upper_copy(key)),
+                                 state.line_number);
+            }
+            if (key == "ron") {
+                params.on_resistance = value;
+            } else {
+                params.off_resistance = value;
+            }
+        } else {
+            unused.push_back(util::to_upper_copy(key));
+        }
+    }
+    warn_unused_card_names(state, fmt::format("Model {}", name), unused);
+    for (std::size_t i = model_index + 1; i < tokens.size(); ++i) {
+        if (util::equals_icase(tokens[i], "ON")) {
+            params.initially_on = true;
+        } else if (util::equals_icase(tokens[i], "OFF")) {
+            params.initially_on = false;
+        } else {
+            spdlog::warn("Line {}: {}: '{}' is not used", state.line_number, dev_name, tokens[i]);
+        }
+    }
+    return params;
+}
+
+// The letter S has two elements, told apart by the form of the line: a switch
+// has four nodes and a model, an SCR three nodes and NAME=value parameters
+static bool is_switch_line(const std::vector<std::string>& tokens) {
+    return tokens.size() > 5 && tokens[4].find('=') == std::string::npos &&
+           tokens[5].find('=') == std::string::npos;
+}
+
+static void parse_voltage_switch_device(const std::vector<std::string>& tokens, const std::string& dev_name,
+                                        ParseState& state) {
+    // S<name> <n+> <n-> <nc+> <nc-> <model> [ON|OFF]
+    const auto params = read_switch_card(tokens, 5, DeviceType::VSWITCH, dev_name, state);
+    state.circuit->add_switch(dev_name, tokens[1], tokens[2], tokens[3], tokens[4], params);
+}
+
+static void parse_current_switch_device(const std::vector<std::string>& tokens, const std::string& dev_name,
+                                        ParseState& state) {
+    if (tokens.size() < 5) {
+        throw ParseError("Invalid switch syntax: W<name> <n+> <n-> V<control> <model> [ON|OFF]",
+                         state.line_number);
+    }
+    const auto params = read_switch_card(tokens, 4, DeviceType::ISWITCH, dev_name, state);
+    state.circuit->add_switch(dev_name, tokens[1], tokens[2], tokens[3], params);
+}
+
 static void parse_scr_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
     // SCR (Silicon Controlled Rectifier / Thyristor): S<name> <anode> <cathode> <gate> [model_name | parameters]
-    // SCR implementation
+    if (is_switch_line(tokens)) {
+        parse_voltage_switch_device(tokens, dev_name, state);
+        return;
+    }
     if (tokens.size() < 4) {
         throw ParseError("Invalid SCR syntax: S<name> <anode> <cathode> <gate> [model | parameters]", state.line_number);
     }
@@ -5041,7 +5123,8 @@ static void parse_scr_device(const std::vector<std::string>& tokens, const std::
                 // is an error, not the defaults without a message. .MODEL has
                 // no SCR type, so the name is never found there.
                 throw UnresolvedDefinition(
-                    fmt::format("Undefined SCR model: {} (an SCR takes NAME=value parameters)",
+                    fmt::format("Undefined SCR model: {} (an SCR takes NAME=value parameters, "
+                                "and a switch four nodes before its model)",
                                 potential_model),
                     state.line_number);
             }
@@ -6784,12 +6867,12 @@ static void parse_bridge_device(const std::vector<std::string>& tokens, const st
 // The letters of the elements the program simulates; an element of another
 // letter is not dropped, since the circuit would then be another one
 static bool is_element_letter(char letter) {
-    return std::string_view("ABCDEFGHIJKLMOQRSTVXYZ").find(letter) != std::string_view::npos;
+    return std::string_view("ABCDEFGHIJKLMOQRSTVWXYZ").find(letter) != std::string_view::npos;
 }
 
 static ParseError unknown_element_letter(char letter, const std::string& name, std::size_t line) {
     return ParseError(fmt::format("Unknown element letter '{}' in '{}'; the elements are "
-                                  "A B C D E F G H I J K L M O Q R S T V X Y Z",
+                                  "A B C D E F G H I J K L M O Q R S T V W X Y Z",
                                   letter, name),
                       line);
 }
@@ -6815,6 +6898,7 @@ static void parse_element(const std::vector<std::string>& tokens, char dev_type,
             case 'I': parse_current_source_device(tokens, dev_name, state); break;
             case 'D': parse_diode_device(tokens, dev_name, state); break;
             case 'S': parse_scr_device(tokens, dev_name, state); break;
+            case 'W': parse_current_switch_device(tokens, dev_name, state); break;
             case 'Y': parse_triac_device(tokens, dev_name, state); break;
             case 'Z': parse_mesfet_device(tokens, dev_name, state); break;
             case 'J': parse_jfet_device(tokens, dev_name, state); break;
@@ -7398,13 +7482,20 @@ static std::vector<std::string> rename_body_line(
             nodes(1, 2);
             names(3, 3);
             break;
+        case 'W':
+            nodes(1, 2);
+            names(3, 3);
+            break;
+        case 'S':
+            nodes(1, is_switch_line(tokens) ? 4 : 3);
+            break;
         case 'K':
             names(1, 2);
             break;
         case 'Q':
             nodes(1, bjt_model_index(tokens, config) - 1);
             break;
-        case 'Z': case 'S': case 'Y': case 'J':
+        case 'Z': case 'Y': case 'J':
             nodes(1, 3);
             break;
         case 'M':
