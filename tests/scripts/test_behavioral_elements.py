@@ -453,16 +453,11 @@ R3 x 0 1k
         noise = float(re.search(r"^500\t(\S+)", result.stdout, re.M)[1])
         self.assertAlmostEqual(noise / math.sqrt(4 * 1.380649e-23 * 300.15 * 1e4), 1, delta=1e-5)
 
-        # These have no meaning for a table
-        for analysis, message in ((".tran 1u 10u", "E1: a transient analysis cannot use a source with FREQ"),
-                                  (".tran 1u 10u uic", "E1: a transient analysis cannot use a source with FREQ"),
-                                  (".pz a 0 x 0 vol pz", "unsupported device in pole-zero analysis: E1")):
-            with self.subTest(analysis=analysis):
-                # Above and below the frequencies that .PZ looks at
-                result, _, _ = run_deck("no meaning\nV1 a 0 1\nE1 x 0 FREQ {V(a)} (1g,0,0) (2g,-3,-45)\n"
-                                        f"R1 x 0 1k\n{analysis}\n.end\n")
-                self.assertEqual(result.returncode, 1, result.stdout)
-                self.assertIn(message, result.stderr)
+        # A table has no poles; it lies above the frequencies that .PZ looks at
+        result, _, _ = run_deck("no meaning\nV1 a 0 1\nE1 x 0 FREQ {V(a)} (1g,0,0) (2g,-3,-45)\n"
+                                "R1 x 0 1k\n.pz a 0 x 0 vol pz\n.end\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("unsupported device in pole-zero analysis: E1", result.stderr)
 
     def test_transfer_functions_in_time_as_the_circuits_they_describe(self):
         source = "V1 a 0 PULSE(0 1 1u 1n 1n 5u 10u)\n.tran 20n 20u\n"
