@@ -1811,6 +1811,12 @@ class CliAnalyses(unittest.TestCase):
                     expected = impedance(2j * math.pi * frequency)
                     self.assertAlmostEqual(abs(complex(real, imaginary) - expected) / abs(expected), 0, delta=2e-5)
 
+    def test_the_micro_sign_in_a_name_stays(self):
+        result, _ = self.run_deck("t\nV1 a_1\u00b5 0 {2*5\u00b5}\nR1 a_1\u00b5 0 1.5\u03bcohm\n.op\n.print op v(a_1\u00b5)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("v(a_1\u00b5) = 1e-05", result.stdout)
+        self.assertIn("I(V1) = -6.66667 A", result.stdout)
+
     def test_currents_and_start_with_series_resistances(self):
         # The current of the whole element, and IC= of the capacitance behind RSER
         result, _ = self.run_deck("t\nV1 a 0 2 Rser=10\nL1 a 0 1m Rser=10 Rpar=20\n.print op v(a) i(L1) i(V1)\n.op\n.end\n")
@@ -1893,6 +1899,12 @@ class CliAnalyses(unittest.TestCase):
             found = re.search(rf"^{name} = (\S+)", result.stdout, re.M)
             self.assertIsNotNone(found, result.stdout + result.stderr)
             self.assertAlmostEqual(float(found.group(1)), value, delta=1e-4 * value)
+        # A TSTEP of 0 is a thousandth of TSTOP; it gave the point at 0 alone
+        for times, points in (("0 1m", 1001), ("0 2m 0 1u", 2001)):
+            result, _ = self.run_deck(f"{deck}.tran {times}\n.end\n")
+            self.assertIn(f"Transient analysis completed: {points} timepoints", result.stderr)
+        result, _ = self.run_deck(f"{deck}.tran -1u 1m\n.end\n")
+        self.assertIn("TSTEP of a transient analysis must not be negative", result.stderr)
         # With two kinds of analysis the measure must name its own
         result, _ = self.run_deck(f"{deck}.tran 1m\n.dc V1 0 1 1\n.meas top MAX V(a)\n.end\n")
         self.assertIn("only .MEASURE TRAN, DC and AC are evaluated", result.stderr)

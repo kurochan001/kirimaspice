@@ -257,7 +257,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `C`、`L`、`V` の `Rser`、`Lser`、`Rpar`、`Cpar`、`RLshunt` | [同じ回路](REFERENCE_MANUAL.ja.md#1-行に書く直列並列の素子)になる。ただし、LTspice が `Rser` のないインダクタに加える 1 mΩ は加えない |
 | `R`、`C`、`L` の `mfg`、`pn`、`type`、`V`、`Irms`、`Ipk`、`tol`、`pwr` | 読み飛ばす |
 | `.model` の `mfg=OnSemi`、`type=silicon` と、定格（`D` の `Vpk`、`Ipk`、`Iave`、`Irms`、`diss`、`NPN` と `PNP` の `Vceo`、`Icrating`、`VDMOS` の `Vds`、`Ron`、`Qg`） | 読み飛ばす |
-| `.tran 5m` | `TSTEP` は `TSTOP` の 1000 分の 1 で、この刻みで計算する。スイッチング回路では、`TSTEP` と `TMAX` を書くか、`.options adaptive_step=1` を使う |
+| `.tran 5m`、`.tran 0 5m` | `TSTEP` は `TSTOP` の 1000 分の 1 で、この刻みで計算する。スイッチング回路では、`TSTEP` と `TMAX` を書くか、`.options adaptive_step=1` を使う |
 | `.tran` の時刻の後の `startup` など | 使わず、警告する。電源は初めからその値を取る |
 | 解析の名前のない `.meas` | ネットリストに `.TRAN`、`.AC`、`.DC` のうち 1 種類だけがあれば、その解析の測定になる |
 | `.meas p avg V(a)*I(R1)`、`.meas y param x*2` | `par('...')`、`param='...'` として読む |

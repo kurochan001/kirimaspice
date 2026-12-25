@@ -80,7 +80,10 @@ static std::string with_letter_for_micro(std::string_view line) {
         const auto rest = line.substr(i);
         const std::size_t size = rest.starts_with("\xC2\xB5") || rest.starts_with("\xCE\xBC") ? 2
             : rest.front() == '\xB5' ? 1 : 0;
-        if (size == 0 || out.empty() || (!std::isdigit(static_cast<unsigned char>(out.back())) && out.back() != '.')) {
+        // The digits before it, and what stands before them
+        const std::size_t digits = out.size() - std::min(out.find_last_not_of("0123456789.") + 1, out.size());
+        const unsigned char before = digits < out.size() ? static_cast<unsigned char>(out[out.size() - digits - 1]) : ' ';
+        if (size == 0 || digits == 0 || std::isalnum(before) || before == '_' || before == '#' || before >= 0x80) {
             out += line[i];
             continue;
         }

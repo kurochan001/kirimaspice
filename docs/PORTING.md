@@ -332,7 +332,7 @@ of it here is from a [copy of its help](https://ltwiki.org/LTspiceHelp/LTspiceHe
 | `Rser`, `Lser`, `Rpar`, `Cpar`, `RLshunt` on `C`, `L` and `V` | the [same circuits](REFERENCE_MANUAL.md#series-and-parallel-elements-on-one-line), but without the 1 mΩ that LTspice adds to an inductor that has no `Rser` |
 | `mfg`, `pn`, `type`, `V`, `Irms`, `Ipk`, `tol`, `pwr` on `R`, `C` and `L` | read over |
 | `mfg=OnSemi`, `type=silicon`, and the ratings `Vpk`, `Ipk`, `Iave`, `Irms`, `diss` of a `D`, `Vceo`, `Icrating` of an `NPN` or `PNP`, `Vds`, `Ron`, `Qg` of a `VDMOS`, on a `.model` | read over |
-| `.tran 5m` | `TSTEP` is a thousandth of `TSTOP`, and the steps are of this size. For a switching circuit give `TSTEP` and `TMAX`, or `.options adaptive_step=1` |
+| `.tran 5m`, `.tran 0 5m` | `TSTEP` is a thousandth of `TSTOP`, and the steps are of this size. For a switching circuit give `TSTEP` and `TMAX`, or `.options adaptive_step=1` |
 | `startup` and other words behind the times of `.tran` | not used, with a warning: the sources have their values from the start |
 | `.meas` without an analysis | the measure of the netlist's `.TRAN`, `.AC` or `.DC`, if it has only one kind of them |
 | `.meas p avg V(a)*I(R1)`, `.meas y param x*2` | read, as `par('...')` and `param='...'` |

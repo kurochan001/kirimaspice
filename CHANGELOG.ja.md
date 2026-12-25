@@ -26,7 +26,7 @@
   すべてのノードの電圧と枝の電流を表します。`.PRINT NOISE` も読みます。
 - **LTspice 用のネットリストのうち、動くものが増えました。** `C`、`L`、`V` の行の `Rser`、`Lser`、`Rpar`、`Cpar`、`RLshunt` が、
   回路の素子になります。これまでは「使わない」という警告だけで、`V` ではエラーでした。`10µ`、`.tran 5m`、
-  `.meas top MAX V(a)`、`.meas p AVG V(a)*I(R1) FROM 0 TO 1m`、`.meas y PARAM x*2` も読み、カードの `mfg=OnSemi type=silicon` は
+  `.meas top MAX V(a)`、`.meas p AVG V(a)*I(R1) FROM 0 TO 1m`、`.meas y PARAM x*2` も読みます。`.tran 0 5m` は、時刻 0 だけで終わらず、5 µs 刻みで計算します。カードの `mfg=OnSemi type=silicon` は
   エラーになりません。
   [LTspice 用のネットリスト](docs/PORTING.ja.md#ltspice-用のネットリスト)
 - **`D` のカードに `RON`、`ROFF`、`VFWD`、`VREV`、`RREV` のどれかがあると、直線で表すダイオードになります。** LTspice と同じで、

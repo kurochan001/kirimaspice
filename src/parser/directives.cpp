@@ -44,11 +44,17 @@ using util::parse_value_with_unit;
 // is limited to 0; a TMAX that is not given is TSTEP. A negative TMAX is an
 // error (ngspice-47 stops that run with "Timestep too small"). A TSTART that
 // is not given stays as an earlier line set it (0 at first). Nothing is
-// written into transient when a value is wrong.
+// written into transient when a value is wrong. A TSTEP of 0, which LTspice
+// writes for a step of its own choice, is a thousandth of TSTOP.
 static void read_transient_times(const std::vector<std::string>& values,
                                  SimulationConfig::Transient& transient) {
-    const Real tstep = parse_value_with_unit(values.at(0));
     const Real tstop = parse_value_with_unit(values.at(1));
+    const Real given_step = parse_value_with_unit(values.at(0));
+    if (given_step < 0.0) {
+        throw std::runtime_error(
+            fmt::format("TSTEP of a transient analysis must not be negative, not '{}'", values[0]));
+    }
+    const Real tstep = given_step > 0.0 ? given_step : tstop / 1000.0;
     const Real tstart = values.size() >= 3 ? parse_value_with_unit(values[2]) : 0.0;
     Real tmax = tstep;
     if (values.size() >= 4) {
@@ -269,7 +275,7 @@ bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& stat
 bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .TRAN directive (Transient analysis)
     // Syntax: .TRAN TSTEP TSTOP [TSTART [TMAX]] [UIC], or .TRAN TSTOP as in
-    // LTspice, with a thousandth of TSTOP as TSTEP
+    // LTspice, which is .TRAN 0 TSTOP
     // Example: .tran 0.1m 5m
     // Example: .tran 1u 100u 0 0.5u
     // Example: .tran 0.5m 50m UIC
@@ -295,14 +301,7 @@ bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& st
         }
     }
 
-    if (numeric_tokens.size() == 1) {
-        try {
-            const Real tstop = parse_value_with_unit(numeric_tokens.front());
-            numeric_tokens.insert(numeric_tokens.begin(), fmt::format("{}", tstop / 1000.0));
-        } catch (const std::runtime_error& e) {
-            throw ParseError(fmt::format("Invalid .TRAN: {}", e.what()), state.line_number);
-        }
-    }
+    if (numeric_tokens.size() == 1) numeric_tokens.insert(numeric_tokens.begin(), "0");
     if (numeric_tokens.empty()) {
         spdlog::warn("Skipping incomplete .TRAN directive at line {} (expected: .TRAN tstep tstop [tstart] [tmax] [UIC])",
                     state.line_number);
