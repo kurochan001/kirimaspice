@@ -12,8 +12,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <map>
 #include <optional>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 namespace kirimaspice::parser {
@@ -470,6 +472,92 @@ static std::optional<ConditionalDirective> conditional_directive(const std::stri
         return std::nullopt;
     }
     return ConditionalDirective{name, rest};
+}
+
+// The .MODEL cards that are like another one, .model new AKO:base [type]
+// (IS=2f), "a kind of" in PSpice, written out: the type and the parameters of
+// the base, then their own, of which the later ones count. ngspice-47 does so
+// in its PSpice mode. The base is a card of the same .SUBCKT or a global one,
+// anywhere in the netlist, and may be like another one itself.
+std::string write_out_like_cards(const std::string& content) {
+    struct Card {
+        std::string name, type, parameters, base;  // the base in capitals
+        std::size_t line = 0;
+    };
+    // The cards by the name of their .SUBCKT, empty outside, and their own
+    std::map<std::pair<std::string, std::string>, Card> cards;
+    std::vector<std::string> lines;
+    std::istringstream input(content);
+    std::string scope, line;
+    bool any = false;
+    struct Like { std::string scope, name; };
+    std::map<std::size_t, Like> likes;
+    while (std::getline(input, line)) {
+        lines.push_back(line);
+        const std::string text = util::trim_copy(line);
+        if (lines.size() == 1 || text.empty() || text.front() != '.') continue;
+        std::istringstream words(text);
+        std::string directive, name;
+        words >> directive;
+        if (util::equals_icase(directive, ".ENDS")) scope.clear();
+        if (!(words >> name)) continue;
+        if (util::equals_icase(directive, ".SUBCKT")) scope = util::to_upper_copy(name);
+        if (!util::equals_icase(directive, ".MODEL")) continue;
+        std::string rest;
+        std::getline(words, rest);
+        rest = util::trim_copy(rest);
+        Card card{.name = name, .line = lines.size()};
+        const auto take_word = [&] {
+            const auto end = std::min(rest.find_first_of(" \t("), rest.size());
+            const std::string word = rest.substr(0, end);
+            rest = util::trim_copy(rest.substr(end));
+            return word;
+        };
+        if (util::starts_with_icase(rest, "AKO:")) {
+            rest = util::trim_copy(rest.substr(4));
+            card.base = util::to_upper_copy(take_word());
+            if (card.base.empty()) throw ParseError(".MODEL " + name + ": AKO: needs the name of a model", card.line);
+            any = true;
+            likes[lines.size() - 1] = {scope, util::to_upper_copy(name)};
+        }
+        // The type is there unless a parameter follows an AKO
+        const auto parameter_follows = [&] {
+            const std::size_t end = rest.find_first_of(" \t(=");
+            const std::size_t next = rest.find_first_not_of(" \t", end);
+            return next != std::string::npos && rest[next] == '=';
+        };
+        if (card.base.empty() || (!rest.empty() && !parameter_follows())) card.type = take_word();
+        if (!rest.empty() && rest.front() == '(' && rest.back() == ')') rest = rest.substr(1, rest.size() - 2);
+        card.parameters = rest;
+        cards.emplace(std::pair(scope, util::to_upper_copy(name)), std::move(card));  // the first of a name counts
+    }
+    if (!any) return content;
+
+    const auto written_out = [&](auto& self, const Like& like, std::size_t depth) -> Card {
+        const Card card = cards.at({like.scope, like.name});
+        if (card.base.empty()) return card;
+        const auto fail = [&](const std::string& why) {
+            return ParseError(fmt::format(".MODEL {}: {}", card.name, why), card.line);
+        };
+        // Of a chain of all these cards no one is left to refer to
+        if (depth == likes.size()) throw fail("the AKO: cards refer to each other in a circle");
+        const std::string base_scope = cards.contains({like.scope, card.base}) ? like.scope : "";
+        if (!cards.contains({base_scope, card.base})) throw fail("no .MODEL " + card.base + " for AKO:");
+        Card base = self(self, {base_scope, card.base}, depth + 1);
+        if (!card.type.empty() && !util::equals_icase(card.type, base.type)) {
+            throw fail(fmt::format("the type {} is not {}, that of {}", card.type, base.type, card.base));
+        }
+        base.name = card.name;
+        base.parameters += " " + card.parameters;
+        return base;
+    };
+    for (const auto& [index, like] : likes) {
+        const Card card = written_out(written_out, like, 0);
+        lines[index] = fmt::format(".MODEL {} {} ({})", card.name, card.type, card.parameters);
+    }
+    std::string out;
+    for (const auto& text : lines) out += text + '\n';
+    return out;
 }
 
 // The lines of the analyses, of .OPTIONS and of the other directives that take

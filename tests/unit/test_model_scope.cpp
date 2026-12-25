@@ -144,3 +144,49 @@ TEST(ModelScope, TypeKeywordWithoutACardKeepsItsDefaults) {
                                "VD"),
                 -1.69e-4 - 3.0 / 1e3, 1e-10);
 }
+
+// .model new AKO:base [type] (...) has the type and the parameters of the
+// base, but for its own (PSpice's "a kind of").
+TEST(ModelScope, ACardLikeAnotherOne) {
+    const std::string netlist =
+        "t\nV1 a 0 0.6\nD1 a 0 d1\nD2 a 0 d2\nD3 a 0 d3\nX1 a s\n"
+        ".model d1 ako:d0 d(is={2*i0})\n"       // before its base, whose IS it replaces
+        ".model D0 d(is=1e-14 n=2 area=1)\n"
+        ".model d2 AKO: d1\n"                   // the same as d1
+        ".model d3 AKO:D2 n = 1\n"              // without parentheses and type
+        ".param i0=1e-14\n"
+        ".subckt s p\nDa p 0 da\nDb p 0 d1\n"
+        ".model da ako:db (is={3*local})\n.model db ako:d3 d\n.param local=1e-14\n"  // through the body to the top level
+        ".ends\n.end\n";
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(netlist);
+    parsed.circuit->expand_all_subcircuits();
+    for (const auto& [name, expected] : {std::pair{"D1", 2e-14}, std::pair{"D2", 2e-14}, std::pair{"D3", 2e-14},
+                                         std::pair{"X1.Da", 3e-14}, std::pair{"X1.Db", 2e-14}}) {
+        EXPECT_DOUBLE_EQ(saturation_current(parsed, name), expected) << name;
+    }
+    for (const auto& [name, expected] : {std::pair{"D1", 2.0}, std::pair{"D2", 2.0}, std::pair{"D3", 1.0},
+                                         std::pair{"X1.Da", 1.0}, std::pair{"X1.Db", 2.0}}) {
+        EXPECT_EQ(parsed.circuit->get_device(name)->get_parameter("n"), expected) << name;
+    }
+}
+
+TEST(ModelScope, ACardLikeNoOtherIsAnError) {
+    const auto error_of = [](const std::string& card) {
+        parser::NetlistParser parser;
+        try {
+            parser.parse_string("t\nR1 a 0 1\n.model d0 d\n" + card + "\n.end\n");
+        } catch (const parser::ParseError& e) {
+            return std::to_string(e.line()) + ": " + e.what();
+        }
+        return std::string("none");
+    };
+    EXPECT_EQ(error_of(".model q1 ako:d0"), "none");
+    EXPECT_EQ(error_of(".model q1 ako:d9 d"), "4: .MODEL q1: no .MODEL D9 for AKO:");
+    EXPECT_EQ(error_of(".model q1 ako:d0 npn(bf=2)"), "4: .MODEL q1: the type npn is not d, that of D0");
+    EXPECT_EQ(error_of(".model q1 ako:q2 d\n.model q2 ako:q1 d"), "4: .MODEL q1: the AKO: cards refer to each other in a circle");
+    EXPECT_EQ(error_of(".model q1 ako:q1 d"), "4: .MODEL q1: the AKO: cards refer to each other in a circle");
+    EXPECT_EQ(error_of(".model q1 ako:"), "4: .MODEL q1: AKO: needs the name of a model");
+    // A card of a subcircuit is not seen outside it
+    EXPECT_EQ(error_of(".model q1 ako:di d\n.subckt s a\nD1 a 0 di\n.model di d\n.ends"), "4: .MODEL q1: no .MODEL DI for AKO:");
+}

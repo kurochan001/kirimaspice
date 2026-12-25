@@ -820,6 +820,7 @@ subcircuit read it. An instance parameter overrides the model's.
 ```text
 .MODEL <NAME> <type>(<param>=<value> ...)
 .MODEL <NAME> <type> <param>=<value> ...
+.MODEL <NAME> AKO:<OTHER> [<type>] (<param>=<value> ...)
 ```
 
 - `<type>` is `R` (or `RES`), `C`, `L`, `NPN`, `PNP`, `D` (or `DIODE`),
@@ -827,6 +828,11 @@ subcircuit read it. An instance parameter overrides the model's.
   elements, `ADC_BRIDGE` or `DAC_BRIDGE`, in any case. Any other type is an error.
 - Parameter names are not case-sensitive; `NAME = value` with spaces is
   accepted; values may be expressions in braces.
+- `AKO:`, "a kind of", is that of PSpice (and of ngspice in its PSpice mode): the card
+  has the type and the parameters of the model `<OTHER>`, but for those it gives itself.
+  With `.model d1 d(is=1f rs=2)`, the card `.model d2 AKO:d1 (rs=5)` means
+  `d(is=1f rs=5)`. The other card is one of the same `.SUBCKT` or a global one, before or
+  after this one, and may have an `AKO:` too (`write_out_like_cards`).
 - `TNOM` is the temperature in °C at which the model parameters were measured.
   A card's own `TNOM` takes precedence over the top-level `.OPTIONS TNOM`
   wherever the option appears. The default is 27 °C. For example, with

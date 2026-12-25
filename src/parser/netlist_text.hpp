@@ -35,6 +35,7 @@ std::string preprocess_includes(
 std::string preprocess_conditionals(
     const std::string& content,
     parser::ExpressionEvaluator& evaluator);
+std::string write_out_like_cards(const std::string& content);
 std::string evaluate_directive_values(
     const std::string& content,
     parser::ExpressionEvaluator& evaluator);
