@@ -1138,41 +1138,44 @@ static void parse_ccvs_device(const std::vector<std::string>& tokens, const std:
 }
 
 static void parse_mutual_inductance_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
-    // Mutual Inductance: K<name> L<inductor1> L<inductor2> <coupling_coefficient>
-    if (tokens.size() < 4) {
-        throw ParseError("Invalid mutual inductance syntax (K<name> L<inductor1> L<inductor2> <k>)", state.line_number);
+    // Mutual Inductance: K<name> L<inductor1> L<inductor2> [L<inductor3> ...] <coupling_coefficient>
+    // With more than two inductors each pair of them has this coefficient, as
+    // in PSpice and LTspice
+    std::size_t value = 1;
+    // The names start with L (in a subcircuit their last parts do, X1.L1);
+    // resolve_mutual_inductance_references checks the devices too
+    while (value < tokens.size() && element_letter(tokens[value]) == 'L') ++value;
+    if (value < 3 && value < tokens.size() && tokens.size() > 3) {
+        throw ParseError(fmt::format("Mutual inductance must reference inductors (L<name>), not '{}'", tokens[value]),
+                         state.line_number);
     }
-    std::string inductor1_name = tokens[1];
-    std::string inductor2_name = tokens[2];
-    std::string k_str = tokens[3];
-
-    // The two are inductors, whose names start with L (in a subcircuit their
-    // last parts do, X1.L1); resolve_mutual_inductance_references checks the
-    // devices too
-    if (element_letter(inductor1_name) != 'L') {
-        throw ParseError("Mutual inductance first inductor must reference an inductor (L<name>)", state.line_number);
-    }
-    if (element_letter(inductor2_name) != 'L') {
-        throw ParseError("Mutual inductance second inductor must reference an inductor (L<name>)", state.line_number);
+    if (value < 3 || value >= tokens.size()) {
+        throw ParseError("Invalid mutual inductance syntax (K<name> L<inductor1> L<inductor2> [L<inductor3> ...] <k>)",
+                         state.line_number);
     }
 
-    const Real coupling_coefficient = read_element_value(k_str, state);
-
-    // Validate coupling coefficient range
-    if (coupling_coefficient < 0.0 || coupling_coefficient > 1.0) {
+    const Real coupling_coefficient = read_element_value(tokens[value], state);
+    if (!(coupling_coefficient >= 0.0 && coupling_coefficient <= 1.0)) {
         throw ParseError(fmt::format("Coupling coefficient k={} out of range [0, 1]", coupling_coefficient), state.line_number);
     }
+    warn_after_value(tokens, value + 1, state);
 
-    state.circuit->add_mutual_inductance(dev_name, inductor1_name, inductor2_name, coupling_coefficient);
-    spdlog::debug("Added MutualInductance: {} (L1={}, L2={}, k={})",
-                 dev_name, inductor1_name, inductor2_name, coupling_coefficient);
+    // Every pair is a device: K1, or K1#L1#L2, K1#L1#L3, ... of several
+    for (std::size_t a = 1; a < value; ++a) {
+        for (std::size_t b = a + 1; b < value; ++b) {
+            const auto name = value == 3 ? dev_name : fmt::format("{}#{}#{}", dev_name, tokens[a], tokens[b]);
+            state.circuit->add_mutual_inductance(name, tokens[a], tokens[b], coupling_coefficient);
+        }
+    }
 }
 
 static void parse_tline_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
     // Lossless Transmission Line: T<name> <ap> <an> <bp> <bn> Z0=<value> TD=<value>
+    // or F=<frequency> [NL=<length in wavelengths at F>] in the place of TD
     // Example: T1 1 0 2 0 Z0=50 TD=10NS
     if (tokens.size() < 5) {
-        throw ParseError("Invalid transmission line syntax (T<name> <ap> <an> <bp> <bn> Z0=<value> TD=<value>)", state.line_number);
+        throw ParseError("Invalid transmission line syntax (T<name> <ap> <an> <bp> <bn> Z0=<value> TD=<value>, or F=<value> NL=<value> for TD)",
+                         state.line_number);
     }
 
     std::string ap = tokens[1];
@@ -1180,11 +1183,10 @@ static void parse_tline_device(const std::vector<std::string>& tokens, const std
     std::string bp = tokens[3];
     std::string bn = tokens[4];
 
-    // Parse parameters (Z0=<value>, TD=<value>)
+    // Parse parameters
     Real z0 = 0.0;
-    Real td = 0.0;
+    std::optional<Real> delay, frequency, wavelengths;
     bool has_z0 = false;
-    bool has_td = false;
 
     for (std::size_t i = 5; i < tokens.size(); ++i) {
         std::string token = tokens[i];
@@ -1202,8 +1204,11 @@ static void parse_tline_device(const std::vector<std::string>& tokens, const std
             z0 = read_element_value(param_value, state);
             has_z0 = true;
         } else if (eq_pos != std::string::npos && param_name == "TD") {
-            td = read_element_value(param_value, state);
-            has_td = true;
+            delay = read_element_value(param_value, state);
+        } else if (eq_pos != std::string::npos && param_name == "F") {
+            frequency = read_element_value(param_value, state);
+        } else if (eq_pos != std::string::npos && param_name == "NL") {
+            wavelengths = read_element_value(param_value, state);
         } else {
             warn_unused_token(state, dev_name, token);
         }
@@ -1213,14 +1218,19 @@ static void parse_tline_device(const std::vector<std::string>& tokens, const std
     if (!has_z0) {
         throw ParseError("Transmission line missing required parameter Z0 (characteristic impedance)", state.line_number);
     }
-    if (!has_td) {
-        throw ParseError("Transmission line missing required parameter TD (time delay)", state.line_number);
+    if (!delay && !frequency) {
+        throw ParseError("Transmission line missing required parameter TD (time delay), or F and NL", state.line_number);
     }
+    // NL wavelengths of a wave of the frequency F, a quarter by default, as in
+    // ngspice-47, where TD goes before both, too
+    const Real td = delay ? *delay : wavelengths.value_or(0.25) / *frequency;
     if (z0 <= 0.0) {
         throw ParseError(fmt::format("Transmission line Z0={} must be positive", z0), state.line_number);
     }
-    if (td <= 0.0) {
-        throw ParseError(fmt::format("Transmission line TD={} must be positive", td), state.line_number);
+    if (!(td > 0.0) || !std::isfinite(td)) {
+        throw ParseError(delay ? fmt::format("Transmission line TD={} must be positive", td)
+                               : "Transmission line F and NL must be positive",
+                         state.line_number);
     }
 
     z0 /= state.instance_copies;

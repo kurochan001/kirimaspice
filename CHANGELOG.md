@@ -22,6 +22,9 @@
   `AM` is there,** as in ngspice-47. They were errors. The transient sets a point
   on the `TD` of `AM` and `SFFM`, where they jump from 0.
   [Sources](docs/REFERENCE_MANUAL.md#sources)
+- **One `K` line couples more than two inductors,** `K1 L1 L2 L3 0.99`, each pair with
+  the same coefficient, as in PSpice and LTspice. It was an error.
+- The line `T` takes its length as `F=<frequency> NL=<wavelengths>` too, as in ngspice.
 - New example `buck_converter.sp`: a converter from 12 V to 4.7 V, its efficiency and
   where the rest of the power goes
   ([Examples](examples/README.md#where-the-power-of-a-converter-goes)).

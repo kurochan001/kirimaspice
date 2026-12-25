@@ -55,6 +55,22 @@ T1 in 0 out 0 z0=75 td=5e-9
     EXPECT_DOUBLE_EQ(tline->td(), 5e-9);
 }
 
+// The length as NL wavelengths at the frequency F, by default a quarter of one
+TEST(TLineParser, FrequencyAndWavelengths) {
+    const auto delay = [](const std::string& length) {
+        parser::NetlistParser parser;
+        const auto circuit = parser.parse_string_legacy("t\nT1 a 0 b 0 Z0=50 " + length + "\n.end\n");
+        return std::dynamic_pointer_cast<devices::TLineLossless>(circuit->get_device("T1"))->td();
+    };
+    EXPECT_DOUBLE_EQ(delay("F=100meg"), 2.5e-9);
+    EXPECT_DOUBLE_EQ(delay("F=100meg NL=0.5"), 5e-9);
+    EXPECT_DOUBLE_EQ(delay("NL={3/4} F={1g}"), 0.75e-9);
+    EXPECT_DOUBLE_EQ(delay("F=100meg TD=3n"), 3e-9);  // TD goes first
+    for (const char* wrong : {"", "NL=0.5", "F=0", "F=1g NL=0", "F=-1g"}) {
+        EXPECT_THROW(delay(wrong), parser::ParseError) << wrong;
+    }
+}
+
 TEST(TLineParser, ScientificNotation) {
     std::string netlist = R"(T-line Scientific Notation Test
 T1 1 0 2 0 Z0=50 TD=100e-12

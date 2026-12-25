@@ -870,3 +870,33 @@ TEST(MutualInductanceTest, IdealCouplingKeepsTheMagnetizingInductanceInAc) {
     EXPECT_LT(std::abs(vp - expected), 1e-4 * std::abs(expected));
     EXPECT_LT(std::abs(vs - 2.0 * expected), 1e-4 * std::abs(expected));
 }
+
+// One K line with three inductors couples each pair of them. With 1 V across
+// L1 and R across each of the other two, all of them L, the two carry the same
+// current i = -v/R, and v1 = j w (L i1 + 2 M i), v = j w (M i1 + (L + M) i) give
+// v = (M/L) / (1 + j w (L + M - 2 M^2/L) / R).
+TEST(MutualInductanceTest, OneLineCouplesSeveralInductors) {
+    const Real L = 1e-3, M = 0.9 * L, R = 100.0, w = 2.0 * M_PI * 50e3;
+    const Complex expected = M / L / Complex(1.0, w * (L + M - 2.0 * M * M / L) / R);
+    const std::string loads = "R2 b 0 100\nR3 c 0 100\n.ac lin 1 50k 50k\n.end\n";
+    for (const std::string& lines : {std::string("L1 in 0 1m\nL2 b 0 1m\nL3 c 0 1m\nK1 L1 L2 L3 0.9\n"),
+                                     std::string("L1 in 0 1m\nL2 b 0 1m\nL3 c 0 1m\nK1 L1 L2 0.9\nK2 L3 L1 0.9\nK3 L2 L3 0.9\n"),
+                                     std::string("X1 in b c tr\n.subckt tr p q r k=0.9\nLp p 0 1m\nLq q 0 1m\nLr r 0 1m\n"
+                                                 "K1 Lp Lq Lr {k}\n.ends\n")}) {
+        NetlistParser parser;
+        auto parsed = parser.parse_string("k3\nV1 in 0 DC 0 AC 1\n" + lines + loads);
+        parsed.circuit->expand_all_subcircuits();
+        const auto ac = ACSolver(*parsed.circuit, parsed.config).solve();
+        ASSERT_EQ(ac.status, ConvergenceStatus::SUCCESS) << lines;
+        for (const char* node : {"b", "c"}) {
+            const Complex v = ac.frequency_points.at(0).solution[parsed.circuit->get_node_id(node) - 1];
+            // The group raises each L by 1e-9 of itself (CoupledGroup::inverse): 4.7e-9 here
+            EXPECT_NEAR(std::abs(v - expected), 0.0, 1e-8) << lines << node;
+        }
+    }
+    for (const char* wrong : {"K1 L1 0.9", "K1 L1 L2", "K1 L1 R2 0.9", "K1 L1 L2 L3", "K1 L1 L2 L3 1.1"}) {
+        NetlistParser parser;
+        EXPECT_THROW(parser.parse_string(std::string("t\nL1 a 0 1\nL2 b 0 1\nL3 c 0 1\nR2 b 0 1\n") + wrong + "\n.end\n"),
+                     ParseError) << wrong;
+    }
+}

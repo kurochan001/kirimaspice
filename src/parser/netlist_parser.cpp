@@ -532,7 +532,8 @@ static std::vector<std::string> rename_body_line(
             nodes(1, is_switch_line(tokens) ? 4 : 3);
             break;
         case 'K':
-            names(1, 2);
+            // The inductors, two or more, before the coefficient
+            for (std::size_t k = 1; k < tokens.size() && element_letter(tokens[k]) == 'L'; ++k) names(k, k);
             break;
         case 'Q':
             nodes(1, bjt_model_index(tokens, config) - 1);
