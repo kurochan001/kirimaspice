@@ -1852,6 +1852,20 @@ class CliAnalyses(unittest.TestCase):
             results.append(result.stdout)
         self.assertEqual(*results)
 
+    def test_functions_of_pspice(self):
+        result, _ = self.run_deck(
+            "t\nV1 a 0 0\nB1 b 0 V=limit(V(a),-1,0.5)\nB2 c 0 V=pwrs(V(a),2)\nB3 d 0 V=stp(V(a))+{pwrs(-2,3)+stp(1)}\n"
+            "B4 e 0 V=f(V(a))\n.func f(x) {limit(2*x,0,1)}\nR1 b 0 1\nR2 c 0 1\nR3 d 0 1\nR4 e 0 1\n"
+            ".dc V1 -2 2 1\n.print dc v(b) v(c) v(d) v(e)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [[float(x) for x in row.split("\t")]
+                for row in result.stdout.split("v(e)\n")[1].split("\n\n")[0].strip().splitlines()]
+        self.assertEqual(rows, [[-2, -1, -4, -7, 0], [-1, -1, -1, -7, 0], [0, 0, 0, -7, 0], [1, 0.5, 1, -6, 1],
+                                [2, 0.5, 4, -6, 1]])
+        # In braces it stays the random number, here without a run of .MC its nominal value
+        result, _ = self.run_deck("t\nV1 a 0 {limit(3,1)}\nR1 a 0 1\n.op\n.end\n")
+        self.assertIn("V(a) = 3 V", result.stdout)
+
     def test_as_many_steps_as_the_transient_asks_for(self):
         # More than the 100000 steps that are the least limit without ITL5
         deck = "t\nV1 a 0 PULSE(0 1 0 1n 1n 5u 10u)\nR1 a b 1k\nC1 b 0 1n\n.tran 10n 2m\n.meas tran mean avg v(b)\n"

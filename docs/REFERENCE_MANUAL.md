@@ -231,6 +231,8 @@ of ngspice:
 | `sqr(x)`, `arctan(x)`, `sgn(x)` | x², `atan(x)`, the sign |
 | `u(x)`, `u2(x)`, `uramp(x)` | a step (0, at x = 0 a half, 1); x kept within 0 and 1; x above 0, else 0 |
 | `pwr(x, y)` | \|x\|<sup>y</sup>; in a behavioural source with the sign of x |
+| `pwrs(x, y)`, `stp(x)` | \|x\|<sup>y</sup> with the sign of x; 1 for x above 0, else 0 (PSpice's; not in ngspice) |
+| `limit(x, min, max)` | x kept within `min` and `max` (PSpice's and LTspice's); only in a behavioural source: in braces `limit(nom, avar)` is a [random number](#random-functions) |
 | `pwl(x, x0, y0, x1, y1, ...)` | straight lines through the points, of which the outer two go on beyond the ends |
 | `table(x, x0, y0, x1, y1, ...)` | the same with the values of the end points beyond them (not in ngspice) |
 

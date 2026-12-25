@@ -23,7 +23,8 @@
 namespace kirimaspice::util {
 
 /// The functions of ngspice's expressions that ExprTk has not (ngspice
-/// manual, sections 2.11.5 and 5.1), and `table` beside pwl. They are in the
+/// manual, sections 2.11.5 and 5.1), and of PSpice's `table`, `pwrs`, `stp` and
+/// `limit` (its Reference Guide, "Numeric expression conventions"). They are in the
 /// symbol table under names of their own, so that a parameter u or a .FUNC
 /// ln of the netlist does not clash with them (own_name).
 class SpiceFunctions {
@@ -46,6 +47,13 @@ public:
             const Real power = std::pow(std::abs(x), y);
             return keeps_sign && x < 0.0 ? -power : power;
         });
+        add("pwrs", [](Real x, Real y) { return std::copysign(std::pow(std::abs(x), y), x); });
+        add("stp", [](Real x) { return x > 0.0 ? 1.0 : 0.0; });
+        // The one of the three between the others, as LTspice has it. In braces
+        // limit(nom, avar) is ngspice's random number (RandomFunction).
+        if (use == Use::ANALYSIS) {
+            add("limit", [](Real x, Real y, Real z) { return std::max(std::min(x, y), std::min(std::max(x, y), z)); });
+        }
         add("ternary_fcn", [](Real x, Real y, Real z) { return x != 0.0 ? y : z; });
         for (const bool limits : {false, true}) {
             const std::string name = limits ? "table" : "pwl";
