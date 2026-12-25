@@ -488,6 +488,19 @@ TEST(ControlWaveforms, BehindSetplot) {
     EXPECT_EQ(commands.order()[2].text, "three = 4\np[1] = 1\ntwo = 0.5\nq[1] = 0.5\n");
 }
 
+// A number has the value of the plot that setplot has chosen, in every command
+TEST(ControlResults, NumbersBehindSetplot) {
+    const Commands commands("dc V1 0 2 1\nlet x = 1\ndc V1 0 2 1\nlet x = 2\nlet only = 7\nsetplot dc1\nlet y = x\nlet z = x+v(a)[0]\nprint x\n"
+                            "if x > 1.5\necho last\nelse\necho dc1\nend\nlet w = only\nsetplot dc2\nlet v = x");
+    EXPECT_EQ(commands.messages, "");
+    EXPECT_DOUBLE_EQ(commands.variable("y"), 1.0);
+    EXPECT_DOUBLE_EQ(commands.variable("z"), 1.0);
+    EXPECT_EQ(commands.text(), "x = 1\ndc1\n");
+    // One that dc1 does not have is the last of its name
+    EXPECT_DOUBLE_EQ(commands.variable("w"), 7.0);
+    EXPECT_DOUBLE_EQ(commands.variable("v"), 2.0);
+}
+
 // The files of wrdata have the variable by its name
 TEST(ControlWaveforms, DataFiles) {
     const Commands commands("dc V1 0 2 1\nlet p = v(b)*2\nwrdata out p v(b) v(b)*3 mean(p)\nwrdata one p");

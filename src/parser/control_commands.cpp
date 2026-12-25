@@ -619,9 +619,18 @@ struct ControlBindings {
         return found == plots.rend() ? nullptr : &*found;
     }
 
-    // Whether the expression needs more than the numbers of let and the netlist
+    // Whether the expression needs more than the last numbers of let and the netlist
     bool reads_results(const ExpressionNames& names) const {
-        return names.signals || names.points || names.of_waveforms || names_scale(names) || names_waveform(names);
+        return names.signals || names.points || names.of_waveforms || names_scale(names) || names_waveform(names) ||
+               names_scalar_of_plot(names);
+    }
+
+    // Behind setplot a number of that plot is not the last one of its name
+    bool names_scalar_of_plot(const ExpressionNames& names) const {
+        const auto known = current ? plot_variables.find(current->name) : plot_variables.end();
+        return known != plot_variables.end() && std::ranges::any_of(names.names, [&](const auto& name) {
+            return known->second.scalars.contains(util::to_upper_copy(name));
+        });
     }
 
     // time of a transient, frequency of AC
