@@ -10,6 +10,9 @@
   `@m1[id]`. Before, only the currents of voltage sources were outputs. `.PROBE`
   adds currents to the output files, as in ngspice-47; it was ignored.
   [Output signals](docs/REFERENCE_MANUAL.md#output-signals)
+- **A capacitor whose current a `B` expression reads keeps its voltage of `.IC` under
+  `UIC`.** With `B1 b 0 V=I(C1)*1k` and `.IC V(out)=1`, `C1` at the node `out`
+  started from 0 V.
 - **`E` and `G` take a transfer function as a table of frequency, gain and
   phase,** `E1 out 0 FREQ {V(in)} = (0,0,0) (1k,-3,-45)`, with PSpice's words
   `DB`, `MAG`, `DEG`, `RAD`, `R_I` and `DELAY=`. All analyses but `.PZ` use it. The form

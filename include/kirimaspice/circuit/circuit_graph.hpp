@@ -1206,18 +1206,22 @@ public:
     /// This must be called after all devices are added, before running simulation
     void resolve_controlled_source_references();
 
-    /// What the outputs call the current of a voltage source that the parser
-    /// has put in series with a terminal (its read_output_probes)
+    /// Notes a 0 V source that the parser has put in series with a terminal
+    /// to read its current (its apply_current_probe)
+    void mark_probe(const std::string& source);
+
+    /// The same for one of an output (read_output_probes), and what the
+    /// outputs call its current
     void label_branch(const std::string& source, const std::string& label);
 
-    /// Whether a source is such a probe, and no element of the netlist
+    /// Whether a source has a label, and is no element of the netlist
     bool is_labelled(const std::string& source) const;
 
-    /// The names of the nodes behind those probes, which no line of the
+    /// The names of the nodes behind the labelled sources, which no line of the
     /// netlist has and the output files leave out
     std::set<std::string> probe_nodes() const;
 
-    /// Gives the node behind each probe the voltage of the net before it, for
+    /// Gives the node behind each probe, labelled or not, the voltage of the net before it, for
     /// a start from given voltages (.IC with UIC), which no solve precedes.
     /// @param voltages by NodeId, ground first
     void follow_probes(DenseVector& voltages) const;
@@ -1308,6 +1312,7 @@ private:
     std::size_t num_shunted_nodes_ = 1;                    ///< Nodes that add_node_shunts has seen; ground is the first
     std::vector<std::shared_ptr<devices::Device>> devices_; ///< Device list
     std::unordered_map<std::string, std::shared_ptr<devices::Device>> device_map_; ///< Device name → pointer
+    std::set<std::string> probes_;                      ///< mark_probe: the sources' keys
     std::map<std::string, std::string> branch_labels_;  ///< label_branch: by the source's key, the label
     std::vector<std::shared_ptr<devices::Device>> voltage_sources_; ///< Voltage sources, for branch current management
     std::string title_;                                    ///< Circuit title

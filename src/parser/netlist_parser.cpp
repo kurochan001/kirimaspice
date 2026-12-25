@@ -442,7 +442,10 @@ void process_line(const std::string& raw_line, ParseState& state) {
     const auto read_probe = [&](const std::vector<std::string>& source) {
         parse_element(source, 'V', source.front(), fmt::format("{}", fmt::join(source, " ")), state);
     };
-    if (probe) read_probe(*probe);
+    if (probe) {
+        read_probe(*probe);
+        state.circuit->mark_probe(probe->front());
+    }
     if (state.deferred_elements.size() != deferred) return;
     for (const auto& [source, label] : output_probes) {
         if (source.size() > 1) read_probe(source);
@@ -645,6 +648,7 @@ public:
         };
         read_tokens(std::move(tokens));
         if (probe) {
+            circuit.mark_probe(instance_name + "." + probe->front());
             read_tokens(std::move(*probe));
         }
         for (const auto& [source, label] : output_probes) {

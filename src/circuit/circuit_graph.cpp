@@ -2003,7 +2003,12 @@ std::shared_ptr<devices::Device> CircuitGraph::get_device(const std::string& nam
     return it->second;
 }
 
+void CircuitGraph::mark_probe(const std::string& source) {
+    probes_.insert(device_key(source));
+}
+
 void CircuitGraph::label_branch(const std::string& source, const std::string& label) {
+    mark_probe(source);
     branch_labels_[device_key(source)] = label;
 }
 
@@ -2014,7 +2019,7 @@ bool CircuitGraph::is_labelled(const std::string& source) const {
 void CircuitGraph::follow_probes(DenseVector& voltages) const {
     std::vector<std::pair<NodeId, NodeId>> probes;
     for (const auto& source : voltage_sources_) {
-        if (is_labelled(source->name())) probes.emplace_back(source->nodes().at(0), source->nodes().at(1));
+        if (probes_.contains(device_key(source->name()))) probes.emplace_back(source->nodes().at(0), source->nodes().at(1));
     }
     // The net of an element in an instance may lie behind the probe of the
     // instance itself, so once more for each level

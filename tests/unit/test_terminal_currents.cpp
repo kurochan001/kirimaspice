@@ -183,6 +183,24 @@ TEST(TerminalCurrents, StartUnderUicWithInitialConditions) {
     }
 }
 
+// The same behind the probe of a B expression
+TEST(TerminalCurrents, StartUnderUicWithACurrentInAnExpression) {
+    for (const std::string elements : {"R1 out 0 1k\nC1 out 0 1u\nB1 b 0 V=I(C1)*1k\nR2 b 0 1k",
+                                       "X1 out 0 b rc\n.subckt rc p n q\nR1 p n 1k\nC1 p n 1u\nB1 q n V=I(C1)*1k\nR2 q n 1k\n.ends"}) {
+        Outputs o(elements + "\n.ic v(out)=1\n.tran 1u 1m uic");
+        solvers::TransientSolver transient(*o.parsed.circuit, o.parsed.config);
+        const auto result = transient.solve(0.0, 1e-3, 1e-6);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        const auto out = solvers::output_signal(*o.parsed.circuit, "v(out)"), read = solvers::output_signal(*o.parsed.circuit, "v(b)");
+        ASSERT_TRUE(out && read);
+        for (const auto& point : result.timepoints) {
+            const double decay = std::exp(-point.time / 1e-3);
+            EXPECT_NEAR(out->value_of(point.node_voltages, point.branch_currents), decay, 1e-3) << point.time;
+            EXPECT_NEAR(read->value_of(point.node_voltages, point.branch_currents), -decay, 2e-3) << point.time;
+        }
+    }
+}
+
 // The part of an AC signal stays, and each directive with outputs is read
 TEST(TerminalCurrents, Directives) {
     const Outputs o("V1 in 0 1\nR1 in c 1k\nQ1 c in 0 QN\n.model QN NPN\n.ac dec 1 1 10\n.print ac idb(R1) IM(q1,b) ip(Q1)\n"
