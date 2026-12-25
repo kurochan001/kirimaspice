@@ -237,6 +237,7 @@ More questions have an analysis of their own, each with an example to run:
 | How does the result change with a component's value? | `.STEP PARAM` | [Three capacitors in one run](../examples/README.md#three-capacitors-in-one-run) |
 | How long is a delay, how high is a peak? | `.MEASURE` | [CMOS inverter](../examples/README.md#cmos-inverter) |
 | Which harmonics does a waveform have? | `.FOUR` | [Harmonics of a square wave](../examples/README.md#harmonics-of-a-square-wave) |
+| What are `gm` and `vth` of a transistor, and how wide should it be? | `.OP`, `@m1[gm]` | [The width from gm/ID](../examples/README.md#the-width-of-a-transistor-from-gmid) |
 | How much noise is there? | `.NOISE` | [Thermal noise of a filter](../examples/README.md#thermal-noise-of-a-filter) |
 | How much does an amplifier distort? | `.DISTO` | [Distortion of an amplifier](../examples/README.md#distortion-of-an-amplifier) |
 | Does the circuit ring, and how fast? | `.PZ` | [RLC step response](../examples/README.md#rlc-step-response) |

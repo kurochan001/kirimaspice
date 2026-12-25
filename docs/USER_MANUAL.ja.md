@@ -209,6 +209,7 @@ C1 out 0 1u
 | 部品の値で結果がどう変わるか | `.STEP PARAM` | [三つの容量を一度に](../examples/README.ja.md#三つの容量を一度に) |
 | 遅延の長さ、最大値の高さ | `.MEASURE` | [CMOS インバータ](../examples/README.ja.md#cmos-インバータ) |
 | 波形にどんな高調波があるか | `.FOUR` | [方形波の高調波](../examples/README.ja.md#方形波の高調波) |
+| トランジスタの `gm` や `vth` の値、必要な幅 | `.OP`、`@m1[gm]` | [gm/ID から幅を決める](../examples/README.ja.md#gmid-からトランジスタの幅を決める) |
 | 雑音の大きさ | `.NOISE` | [フィルタの熱雑音](../examples/README.ja.md#フィルタの熱雑音) |
 | 増幅器のひずみの大きさ | `.DISTO` | [増幅器のひずみ](../examples/README.ja.md#増幅器のひずみ) |
 | 回路は振動するか、その速さ | `.PZ` | [RLC のステップ応答](../examples/README.ja.md#rlc-のステップ応答) |

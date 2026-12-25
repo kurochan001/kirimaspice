@@ -16,8 +16,8 @@ Each figure is written twice, with English and with Japanese text:
   from runs        rc-step-response, diode-iv, source-waveforms, four-analyses,
                    cmos-inverter, rlc-step, rc-step-param, square-fourier,
                    rc-noise, tline-reflection, measure-anatomy, monte-carlo,
-                   bandgap, bjt-distortion, channel-delay and
-                   buck-converter
+                   bandgap, bjt-distortion, channel-delay,
+                   buck-converter and gm-over-id
                    run the program (--kirimaspice, build/kirimaspice by default)
 
 The numbers that the documents quote from the same runs are printed on
@@ -1214,6 +1214,47 @@ def buck_converter(out, ja, program, facts):
                      f", i(L1) {min(currents):.4g} to {max(currents):.4g} A")
 
 
+def gm_over_id(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    _, text = program.plots((ROOT / "examples" / "gm_over_id.sp").read_text(encoding="utf-8"))
+    rows = program.numbers(text, "DC Sweep Table")  # VGS, ID, gm, gm/ID, VTH
+    value = {name: float(text.split(f"\n{name} = ")[1].split()[0]) for name in ("vgs", "idrain", "gain", "current", "width")}
+    limit = 1.602176634e-19 / (1.380649e-23 * 300.15)
+    s = Svg(860, 372, t("Sizing a transistor by gm/ID", "gm/ID でトランジスタの寸法を決める"),
+            t(f"Left: gm over ID of a transistor against its gate voltage from 0.2 to 1.2 V. It is {rows[0][3]:.1f} per volt in "
+              f"weak inversion, below the limit of {limit:.1f}, passes 15 at {value['vgs']:.3f} V and falls to {rows[-1][3]:.1f}. "
+              f"Right: the same values against the current per micrometre of width, on a logarithmic scale. At 15 per volt "
+              f"the current is {value['idrain'] * 1e6 / 10:.2f} microampere per micrometre.",
+              f"左：ゲート電圧 0.2 V から 1.2 V までのトランジスタの gm/ID。弱反転では {rows[0][3]:.1f} /V で、上限の {limit:.1f} /V より"
+              f"低い。{value['vgs']:.3f} V で 15 /V になり、1.2 V では {rows[-1][3]:.1f} /V まで下がる。右：同じ値と、幅 1 µm あたりの電流の"
+              f"関係（横軸は対数）。15 /V での電流は 1 µm あたり {value['idrain'] * 1e6 / 10:.2f} µA。"))
+    ticks = [(k, str(k)) for k in range(0, 41, 10)]
+    ytitle = "gm/ID [1/V]"
+    p = Plot(s, 74, 46, 334, 252, (0.2, 1.2), (0, 42), ytitle_dx=44)
+    p.frame([(k / 5, f"{k / 5:.1f}") for k in range(1, 7)], ticks, "VGS [V]", ytitle)
+    s.line(p.X(0.2), p.Y(limit), p.X(1.2), p.Y(limit), stroke=RULE, dash="4 3")
+    s.text(p.X(1.2), p.Y(limit) + 18, t(f"q/kT = {limit:.1f} /V, the limit", f"上限の q/kT = {limit:.1f} /V"), size=12.5, anchor="end")
+    p.curve([(row[0], row[3]) for row in rows], C_BE)
+    p.dots([(value["vgs"], 15)], C_BE)
+    s.text(p.X(value["vgs"]) + 12, p.Y(15) - 6, t(f"15 /V at {value['vgs']:.3f} V", f"{value['vgs']:.3f} V で 15 /V"), size=12.5)
+    s.text(74, 24, t("Efficient at a low gate voltage", "ゲート電圧が低いほど効率がよい"), size=14, weight="bold")
+    q = Plot(s, 500, 46, 334, 252, (1e-4, 1e3), (0, 42), xlog=True, ytitle_dx=44)
+    q.frame([(1e-4, "0.0001"), (1e-2, "0.01"), (1, "1"), (100, "100")], ticks, "ID/W [µA/µm]", ytitle)
+    q.curve([(row[1] * 1e6 / 10, row[3]) for row in rows], C_BE)
+    density = value["idrain"] * 1e6 / 10
+    q.dots([(density, 15)], C_BE)
+    s.text(q.X(density) - 12, q.Y(15) + 14, t(f"15 /V at {density:.2f} µA/µm", f"{density:.2f} µA/µm で 15 /V"), size=12.5, anchor="end")
+    s.text(500, 24, t("The width follows from the current", "電流から幅が決まる"), size=14, weight="bold")
+    s.text(74, 360, t(f"For gm = 1 mS at 15 /V: ID = 1 mS / 15 = {value['current'] * 1e6:.1f} µA, and W = {value['current'] * 1e6:.1f} / "
+                      f"{density:.2f} = {value['width'] * 1e6:.2f} µm.",
+                      f"15 /V で gm = 1 mS にするには、ID = 1 mS / 15 = {value['current'] * 1e6:.1f} µA、W = {value['current'] * 1e6:.1f} / "
+                      f"{density:.2f} = {value['width'] * 1e6:.2f} µm。"), size=12.5, fill=MUTED)
+    save(s, out, "gm-over-id", ja)
+    if not ja:
+        facts.append("gm_over_id: " + ", ".join(f"{k} {v:g}" for k, v in value.items()) +
+                     f"; gm/ID {rows[0][3]:g} at {rows[0][0]:g} V and {rows[-1][3]:g} at {rows[-1][0]:g} V")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "figures", help="directory to write to")
@@ -1228,7 +1269,7 @@ def main() -> int:
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
                                           tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion, channel_delay,
-                                          buck_converter]
+                                          buck_converter, gm_over_id]
     if plots and not args.kirimaspice.exists():
         print(f"guide_figures: {args.kirimaspice} not found; build it, give --kirimaspice, or pass --skip-runs",
               file=sys.stderr)

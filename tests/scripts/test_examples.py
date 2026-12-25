@@ -452,6 +452,25 @@ def case_buck_converter(binary: Path, examples: Path, tmp: Path) -> bool:
     ])
 
 
+def case_gm_over_id(binary: Path, examples: Path, tmp: Path) -> bool:
+    netlist = examples / "gm_over_id.sp"
+    out = run(binary, netlist)
+    rows = table(out, "DC Sweep Table")
+    results = [check("points", len(rows), 101, 0)]
+    # gm/ID is the slope of ln(ID); the difference quotient over 20 mV has an error of the order of h^2/6
+    worst = max(abs(math.log(c[1] / a[1]) / (c[0] - a[0]) / b[3] - 1) for a, b, c in zip(rows, rows[1:], rows[2:]))
+    results.append(check("largest difference between gm/ID and the slope of ln(ID)", worst, 0.0, 2e-3))
+    limit = CHARGE / (BOLTZMANN * KELVIN_27C)
+    results.append(all(row[3] < limit for row in rows))
+    results.append(all(row[3] < 2 / (row[0] - row[4]) for row in rows if row[0] > row[4] + 0.05))
+    # A transistor of the width found has gm = 1 mS at gm/ID = 15, but for the narrow-width effect of K3
+    width = value_of(out, "width")
+    deck = tmp / "sized.sp"
+    deck.write_text(netlist.read_text(encoding="utf-8").replace("W=10u", f"W={width}"), encoding="utf-8")
+    results.append(check("gm at gm/ID = 15 with that width [S]", 15 * value_of(run(binary, deck), "idrain"), 1e-3, 2e-6))
+    return all(results)
+
+
 CASES = {
     "divider": case_divider,
     "params_subckt": case_params_subckt,
@@ -472,6 +491,7 @@ CASES = {
     "bandgap_reference": case_bandgap_reference,
     "bjt_distortion": case_bjt_distortion,
     "buck_converter": case_buck_converter,
+    "gm_over_id": case_gm_over_id,
 }
 
 

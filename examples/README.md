@@ -32,6 +32,7 @@ digits. Run the examples from the top of the source tree after
 | [bandgap_reference.sp](bandgap_reference.sp) | `.DC TEMP` and `M=` | DC sweep of the temperature | V(p) − V(e) at 125 °C | 71.3455 mV | 71.3454 mV | 1e-6 V |
 | [bjt_distortion.sp](bjt_distortion.sp) | `.DISTO`, `DISTOF1` and `.PRINT DISTO` | distortion | HD2 of V(c1) at 1 kHz | 0.966503 % | 0.966503 % | 1e-5 relative |
 | [buck_converter.sp](buck_converter.sp) | a power MOSFET, currents of elements, `par('...')` for powers and a diode that heats itself | transient | load and losses together | 9.4036 W, what the sources deliver | 9.4034 W | 1e-3 W |
+| [gm_over_id.sp](gm_over_id.sp) | operating values as outputs, `@m1[gm]`, and `.MEASURE` over them | DC sweep | gm at gm/ID = 15 /V with the width it finds | 1 mS | 0.99955 mS | 2e-6 S |
 
 ## Voltage divider
 
@@ -422,11 +423,41 @@ and from this follows nearly everything:
 - ngspice-47 gives the same values within 0.01 %, but for `pm1` (0.0647 W) and `pgate`
   (run 2026-12-25 with 0 V sources in the place of the currents of the elements).
 
+## The width of a transistor from gm/ID
+
+```sh
+build/kirimaspice examples/gm_over_id.sp
+```
+
+![Left: gm/ID of a transistor against its gate voltage; it is 34.5 per volt at 0.2 V, below the limit of 38.7, passes 15 at 0.582 V and falls to 2.0 at 1.2 V. Right: the same values against the current per micrometre of width; at 15 per volt it is 8.49 microampere per micrometre.](../docs/figures/gm-over-id.svg)
+
+How much transconductance does a transistor give for its current? `@m1[gm]` is the gm of
+`M1` at each point of the sweep, and `par('@m1[gm]/id(M1)')` divides it by the current:
+
+- In **weak inversion**, on the left, gm/ID is high and nearly constant. The slope of
+  ln(ID) cannot exceed q/kT = 38.7 per volt.
+- In **strong inversion**, on the right, it falls below 2/(VGS − VTH): much current for
+  little gm, but a small and fast transistor.
+
+gm and ID both grow with the width, so gm/ID depends on the current per width, and the
+sweep of one transistor is enough to size others. For gm = 1 mS at 15 per volt:
+
+| Step | Measurement | Value |
+| --- | --- | ---: |
+| The current needed, 1 mS / 15 | `current` | 66.7 µA |
+| The current of the 10 µm transistor where gm/ID is 15 | `idrain` | 84.9 µA |
+| The width, 10 µm × 66.7 / 84.9 | `width` | 7.85 µm |
+| Its gate voltage | `vgs` | 0.582 V |
+| Its gain gm/gds | `gain` | 81.2 |
+
+With `W=7.85u` the run finds `current` and `idrain` equal within 0.05 %. The rest is the
+threshold voltage, which BSIM4 raises by 3 mV for the narrower transistor.
+
 ## What to change next
 
 Each line changes one thing in an example and has a result you can work out
 first. The values of the first six lines were run with v0.0.1 on 2026-12-20, the
-others with `c8575ad` on 2026-12-23, but the last five on 2026-12-24 and 2026-12-25.
+others with `c8575ad` on 2026-12-23, but the last six on 2026-12-24 and 2026-12-25.
 
 | Start from | Change | Expect |
 | --- | --- | --- |
@@ -447,4 +478,5 @@ others with `c8575ad` on 2026-12-23, but the last five on 2026-12-24 and 2026-12
 | `divider_worst_case.sp` | `VAR=r1:1%,r2:1%` | A fifth of the tolerance gives about a fifth of the range: 3.28882 V to 3.33355 V |
 | `bandgap_reference.sp` | `M=16` and a gain of 6.9 | The same V(ref): 6.9 × ln 16 = 9.2 × ln 8 |
 | `bjt_distortion.sp` | `RE e2 x 12.9325` | gm·RE = 1/2: the third harmonic of v(c2) all but vanishes |
+| `gm_over_id.sp` | `ratio=25` | 1 mS / 25 = 40 µA are enough, but the transistor becomes four times as wide, 31.6 µm |
 | `buck_converter.sp` | `L1 sw lr 94u` | Half of the ripple, 0.318 A; the output voltage and the losses hardly change |
