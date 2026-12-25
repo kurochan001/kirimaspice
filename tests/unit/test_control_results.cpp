@@ -191,6 +191,51 @@ TEST(ControlResults, MeasuresBelongToTheirAnalysis) {
     EXPECT_EQ(commands.text(), "v(b)[4] = 2\n");
 }
 
+// A measure gives its value to the variable from before the first analysis that has its name
+TEST(ControlResults, AMeasureOfAConstant) {
+    const Commands commands("let c = 9\ndc V1 0 4 1\nmeas dc c max v(b)\nop\nlet y = c\nprint c\necho $&c\nif c < 3\necho measured\nend");
+    EXPECT_EQ(commands.messages, "");
+    EXPECT_DOUBLE_EQ(commands.variable("y"), 2.0);
+    EXPECT_DOUBLE_EQ(commands.variable("c"), 2.0);
+    EXPECT_EQ(commands.text(), "c = 2\n2\nmeasured\n");
+    // From then on let changes the same variable, whatever plot reads it
+    EXPECT_EQ(printed("let c = 9\ndc V1 0 4 1\nmeas dc c max v(b)\nlet c = c+1\necho $&c\ndc V1 0 8 1\necho $&c\nlet d = c\nprint d c\n"
+                      "let c = 5\nsetplot dc1\nprint c dc1.c\necho $&c"),
+              "3\n3\nd = 3\nc = 3\nc = 5\ndc1.c = 5\n5\n");
+    // Each of a loop, a second one of the same plot, and one over a complex number
+    EXPECT_EQ(printed("let c = 9\nforeach stop 4 8\ndc V1 0 $stop 1\nmeas dc c max v(b)\nend\nop\nprint c"), "c = 4\n");
+    EXPECT_EQ(printed("let c = 9\ndc V1 0 4 1\nmeas dc c max v(b)\nmeas dc c min v(b)\nop\nprint c+1"), "c+1 = 1\n");
+    EXPECT_EQ(printed("let c = (1,2)\ndc V1 0 4 1\nmeas dc c max v(b)\nop\nprint c"), "c = 2\n");
+}
+
+// The variable of a plot ends where a measure takes its name
+TEST(ControlResults, AMeasureOverAVariable) {
+    const std::string sweep = "dc V1 0 4 1\nlet x = 7\nmeas dc x max v(b)\n";
+    EXPECT_EQ(printed(sweep + "print x\nop\nprint dc1.x"), "x = 2\ndc1.x = 2\n");
+    const Commands behind(sweep + "op\nlet y = x\nif x > 1\necho no\nend\necho <$&x>");
+    EXPECT_FALSE(behind.has("x"));
+    EXPECT_FALSE(behind.has("y"));
+    EXPECT_NE(behind.messages.find("LET command failed for 'y'"), std::string::npos);
+    EXPECT_NE(behind.messages.find("IF condition evaluation failed"), std::string::npos);
+    EXPECT_EQ(behind.text(), "<>\n");
+    // That of the plot before stays there
+    EXPECT_EQ(printed("dc V1 0 4 1\nlet x = 7\ndc V1 0 8 1\nlet x = 8\nmeas dc x max v(b)\nprint x\nsetplot dc1\nprint x x+1"), "x = 4\nx = 7\nx+1 = 8\n");
+    // A complex one, the number of foreach, and a parameter, which has its name back
+    EXPECT_FALSE(Commands("dc V1 0 4 1\nlet x = (1,2)\nmeas dc x max v(b)\nop\nlet y = x").has("y"));
+    EXPECT_FALSE(Commands("dc V1 0 4 1\nforeach x 7 8\nmeas dc x max v(b)\nend\nop\nlet y = x").has("y"));
+    EXPECT_DOUBLE_EQ(Commands(sweep + "op\nlet y = x", "t\n.param x=11\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\n").variable("y"), 11.0);
+}
+
+// A measure that fails leaves the variable its value for the next analysis
+TEST(ControlResults, AFailedMeasureOverAVariable) {
+    const Commands commands("let c = 9\ndc V1 0 4 1\nlet x = 7\nmeas dc c when v(b)=9\nmeas dc x when v(b)=9\nprint c x\nop\nlet y = c\nlet z = x\necho $&c");
+    EXPECT_EQ(commands.messages, "print c: the measure c failed; left out\nprint x: the measure x failed; left out\n");
+    EXPECT_DOUBLE_EQ(commands.variable("y"), 9.0);
+    EXPECT_DOUBLE_EQ(commands.variable("z"), 7.0);
+    EXPECT_EQ(commands.text(), "9\n");
+    EXPECT_EQ(printed("let c = 9\ndc V1 0 4 1\nmeas dc c when v(b)=9\nlet c = 3\nprint c\nop\necho $&c"), "c = 3\n3\n");
+}
+
 TEST(ControlResults, AMeasureThatFails) {
     const Commands commands("dc V1 0 4 1\nmeas dc high when v(b)=9\nlet x = high\nprint high\nprint v(b)[1]");
     EXPECT_FALSE(commands.has("x"));

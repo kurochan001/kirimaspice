@@ -410,6 +410,7 @@ struct ControlBindings {
     struct PlotVariables {
         std::map<std::string, CommandValue> scalars;
         std::map<std::string, std::shared_ptr<const ComputedWaveform>> waveforms;
+        std::set<std::string> measured_constants;  // measures whose values `constants` holds
     };
     std::map<std::string, PlotVariables> plot_variables;
     std::map<size_t, int> repeat_counts;
@@ -437,8 +438,48 @@ struct ControlBindings {
     void assign_scalar(const std::string& name, const CommandValue& value) {
         const auto key = util::to_upper_copy(name);
         if (current) plot_variables[current->name].waveforms.erase(key);
-        if (!on_analysis_plot || !current || (constants.count(key) && !has_measure(key))) constants[key] = value;
-        else plot_variables[current->name].scalars[key] = value;
+        const bool behind_analysis = on_analysis_plot && current;
+        const bool constant = !behind_analysis || constants.contains(key);
+        if (constant) constants[key] = value;
+        // A measure of the plot that has not given the constant its value stands before it
+        if (behind_analysis && (!constant || (has_measure(key) && !is_measured_constant(*current, key)))) {
+            plot_variables[current->name].scalars[key] = value;
+        }
+    }
+
+    bool is_measured_constant(const Plot& plot, const std::string& key) const {
+        const auto known = plot_variables.find(plot.name);
+        return known != plot_variables.end() && known->second.measured_constants.contains(key);
+    }
+
+    // The new measure of a plot takes the place of the variable with its name,
+    // as in ngspice-47 (run 2026-12-26). One from before the first analysis gets
+    // the value and keeps it behind the next analysis; any other ends with the
+    // plot. After a measure that fails, the variable has its old value again
+    // behind the next analysis.
+    void take_name_of_variable(const Plot& plot, const std::string& name) {
+        const auto key = util::to_upper_copy(name);
+        auto& own = plot_variables[plot.name];
+        own.scalars.erase(key);
+        own.waveforms.erase(key);
+        own.measured_constants.erase(key);
+        const bool constant = constants.contains(key);
+        if (!constant && !complex_numbers.contains(key) && find_control_name(variables, name) == variables.end()) return;
+        Real value = 0.0;
+        try {
+            value = result_of(plot).measure(measures(plot), key, request_of(plot).waveforms);
+        } catch (const std::runtime_error& e) {
+            spdlog::debug("{}: {}", name, e.what());  // the output of the analysis has the message
+            return;
+        }
+        complex_numbers.erase(key);
+        if (constant) {
+            constants[key] = {value};
+            own.measured_constants.insert(key);
+            assign_control_value(variables, evaluator(), name, value);
+        } else {
+            forget_number(name);
+        }
     }
 
     // let p=v(a)*i(V1). A number of that name from before ends.
@@ -501,6 +542,7 @@ struct ControlBindings {
 
     // One of a plot
     std::optional<CommandValue> scalar_of(const Plot& plot, const std::string& key) const {
+        if (is_measured_constant(plot, key)) return constants.at(key);
         if (const auto known = plot_variables.find(plot.name); known != plot_variables.end()) {
             if (const auto it = known->second.scalars.find(key); it != known->second.scalars.end()) return it->second;
         }
@@ -722,7 +764,7 @@ struct ControlBindings {
         using Kind = AnalysisRequest::Kind;
         const auto names = names_of_expression(signal);
         const bool has_results = kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::AC;
-        const bool own = names.points || names.of_waveforms || names_waveform(names) || names_complex(names) ||
+        const bool own = names.points || names.of_waveforms || names_waveform(names) || names_complex(names) || names_scalar_of_plot(names) ||
             std::ranges::any_of(names.names, [&](const auto& name) { return find_control_name(variables, name) != variables.end(); });
         const bool expression = has_results &&
             (names_scale(names) || names.functions || (kind == Kind::AC && names.signals && !names.one_signal));
@@ -1349,12 +1391,10 @@ static size_t execute_commands_range(
         }
         if (!run_control_analysis(directive, args, cmd.line_number, netlist.evaluator, netlist.config, *netlist.circuit,
                                   netlist.alterations)) return;
-        // A measure takes the place of a scalar that has its name
         if (plot && netlist.config.measures.size() > measured) {
-            const auto key = util::to_upper_copy(netlist.config.measures.back().name);
-            bindings.plot_variables[plot->name].scalars.erase(key);
-            bindings.plot_variables[plot->name].waveforms.erase(key);
+            const auto name = netlist.config.measures.back().name;
             bindings.give_measures(*plot, measured);
+            bindings.take_name_of_variable(*plot, name);
         }
         if (!measures) bindings.begin_plot();
         if (print_target) bindings.last_analysis = print_target;

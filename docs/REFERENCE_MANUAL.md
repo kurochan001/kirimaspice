@@ -2485,6 +2485,11 @@ end
 - **How long a variable lives:** `$&x` knows one that was set behind an analysis up to the next analysis, as in
   ngspice, and one that was set before the first analysis to the end. A bare `x` in an expression keeps its
   value in both cases; in ngspice it does not.
+- **A measure with the name of a variable** takes its place. A variable from before the first analysis gets the
+  measured value and keeps it, so that `let worst = 0` and then `meas tran worst max v(b)` in a loop leave the
+  last one. Any other variable ends there, and behind the next analysis its bare name is unknown. While a
+  failed measure stands for the name, reading it is an error, where ngspice-47 gives the old value; behind the
+  next analysis the variable has that value here too.
 - **Another analysis:** `tran1.v(b)[3]`, `tran1.t50` or `tran1.x`, or `setplot tran1` before the command.
 - **A transient has other points here than in ngspice,** so `v(b)[3]` there is the value at another time. For
   a given time use `meas tran x find v(b) at=2u`.
