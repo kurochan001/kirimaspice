@@ -106,7 +106,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   なります。ngspice は、ネットリストを読むたびに乱数を引きます。`reset` を使う繰り返しの代わりに
   [`.MC`](FAQ.ja.md#モンテカルロ解析はどうすればできますか) を書きます。
 - [ ] **`.MEASURE` は `TRAN`、`DC`、`AC` で、プログラムが読む形式だけです。** `TRIG`/`TARG`、`FIND ... AT`、
-  `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG`、`PARAM` を、ngspice-45.2 と同じ形で表示します。
+  `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`MAX_AT`、`MIN_AT`、`PP`、`AVG`、`RMS`、`INTEG`、`PARAM` を、ngspice-45.2 と同じ形で表示します。
   `PARAM` が名指せるのは、同じ解析の測定だけです。`WHEN <信号>=<信号>` は 2 つが交わる点です。AC では右辺にも `vdb(...)` などの成分を書けますが、ngspice-45.2 はそれを読みません。`DERIV` は、警告で名指しして評価しません。値が下がっていく DC スイープは、
   ngspice-45.2 と同じく点をその順のまま測ります（`TD` が効く点だけが違います）。入れ子のスイープは、
   外側の電源の値ごとに測ります（ngspice-45.2 は、すべてのスイープの点を 1 列につないで測ります）。値は

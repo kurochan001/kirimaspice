@@ -216,6 +216,10 @@ struct MeasureResult {
     /// value or the frequency), for MAX, MIN, FIND and WHEN
     std::optional<Real> at_x;
 
+    /// Optional: the maximum or minimum whose x is the value of a MAX_AT or
+    /// MIN_AT
+    std::optional<Real> with_value;
+
     /// Optional: trigger and target times for TRIG_TARG measurements
     std::optional<Real> trig_time;    ///< Trigger time (seconds)
     std::optional<Real> targ_time;    ///< Target time (seconds)

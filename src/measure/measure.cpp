@@ -30,6 +30,19 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
                 return measure_max(config, data);
             case MeasureType::MIN:
                 return measure_min(config, data);
+            case MeasureType::MAX_AT:
+            case MeasureType::MIN_AT: {
+                auto result = config.type == MeasureType::MAX_AT ? measure_max(config, data) : measure_min(config, data);
+                if (result.success) {
+                    result.with_value = result.value;
+                    result.value = *result.at_x;
+                    result.at_x.reset();
+                    result.unit = config.analysis_type == SimMode::TRANSIENT ? "s"
+                                  : config.analysis_type == SimMode::AC      ? "Hz"
+                                                                             : "";
+                }
+                return result;
+            }
             case MeasureType::AVG:
                 return measure_avg(config, data);
             case MeasureType::RMS:

@@ -449,7 +449,7 @@ from 1 to 5 ms, with the values that the program printed:
 ![The input pulse and the capacitor voltage with five marks: the delay between the 0.5 V crossings, 0.6932 ms; the time of 0.9 V, 3.3026 ms; the value at 6 ms, 0.3611 V; the maximum, 0.9817 V; and the average from 0 to 10 ms, 0.3993 V.](figures/measure-anatomy.svg)
 
 The measures are `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`,
-`MAX`, `MIN`, `PP`, `AVG`, `RMS`, `INTEG` and `PARAM`, an expression of
+`MAX`, `MIN`, `MAX_AT`, `MIN_AT`, `PP`, `AVG`, `RMS`, `INTEG` and `PARAM`, an expression of
 other measures, also of other analyses, and of parameters; the
 [Reference Manual](REFERENCE_MANUAL.md#directives) has their arguments. The
 values come from the points of the run, so they are as fine as its

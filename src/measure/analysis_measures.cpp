@@ -146,7 +146,8 @@ void turn_back(MeasureResult& result, MeasureType type) {
     }
     // A value that is an x, a length along x or an area over x; the value
     // of a signal (FIND, MAX, MIN, PP, AVG, RMS) stays
-    if (type == MeasureType::WHEN || type == MeasureType::TRIG_TARG || type == MeasureType::INTEG) {
+    if (type == MeasureType::WHEN || type == MeasureType::TRIG_TARG || type == MeasureType::INTEG ||
+        type == MeasureType::MAX_AT || type == MeasureType::MIN_AT) {
         result.value = -result.value;
     }
     for (std::optional<Real>* x :

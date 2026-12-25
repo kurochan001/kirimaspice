@@ -22,6 +22,8 @@
   `AM` is there,** as in ngspice-47. They were errors. The transient sets a point
   on the `TD` of `AM` and `SFFM`, where they jump from 0.
   [Sources](docs/REFERENCE_MANUAL.md#sources)
+- `.MEASURE` has `MAX_AT` and `MIN_AT`, the time, frequency or swept value of the
+  maximum and the minimum, as in ngspice-47.
 - **A `.MODEL` card may be like another one,** `.model q2 AKO:q1 (bf=50)`, as in PSpice.
   It was an error. [Models](docs/REFERENCE_MANUAL.md#models)
 - **One `K` line couples more than two inductors,** `K1 L1 L2 L3 0.99`, each pair with

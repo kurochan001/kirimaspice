@@ -325,6 +325,8 @@ static void print_measures(const char* title, const std::vector<MeasureResult>& 
         std::cout << m.name << " = " << m.value;
         if (m.trig_time && m.targ_time) {
             std::cout << " targ= " << *m.targ_time << " trig= " << *m.trig_time;
+        } else if (m.with_value) {
+            std::cout << " with= " << *m.with_value;  // MAX_AT and MIN_AT
         } else if (m.at_x && m.range_from) {
             std::cout << " at= " << *m.at_x;  // MAX and MIN
         } else if (m.range_from && m.range_to) {

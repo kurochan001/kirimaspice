@@ -391,7 +391,7 @@ V1 in 0 DC 0.7 DISTOF1 1m
 
 ![入力のパルスとキャパシタの電圧に五つの印：0.5 V の交差の間の遅延 0.6932 ms、0.9 V になる時刻 3.3026 ms、6 ms の値 0.3611 V、最大値 0.9817 V、0〜10 ms の平均 0.3993 V。](figures/measure-anatomy.ja.svg)
 
-測定は `TRIG`/`TARG`、`FIND ... AT`、`FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`PP`、`AVG`、`RMS`、`INTEG` と、
+測定は `TRIG`/`TARG`、`FIND ... AT`、`FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`MAX_AT`、`MIN_AT`、`PP`、`AVG`、`RMS`、`INTEG` と、
 ほかの測定（別の解析のものでもよい）とパラメーターの式である `PARAM` です。
 引数は[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#ディレクティブ)にあります。値は実行の点から求めるので、
 細かさは `tstep`、スイープの刻み、1 桁あたりの点数で決まります。値には、パラメーターやパラメーターの式（`VAL={half}`、`AT='tmid'`）も書けます。`WHEN v(a)=v(b)` は、2 つの信号が交わる点です。

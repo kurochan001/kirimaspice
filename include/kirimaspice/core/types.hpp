@@ -187,6 +187,8 @@ enum class MeasureType {
     WHEN,       ///< Find time/frequency when signal meets condition
     MAX,        ///< Maximum value
     MIN,        ///< Minimum value
+    MAX_AT,     ///< The time, frequency or swept value of the maximum
+    MIN_AT,     ///< That of the minimum
     AVG,        ///< Average value
     RMS,        ///< Root-mean-square value
     PP,         ///< Peak-to-peak value (MAX - MIN)

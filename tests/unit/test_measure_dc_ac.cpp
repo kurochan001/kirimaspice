@@ -604,3 +604,27 @@ TEST(MeasureDC, ExpressionsOfSignals) {
     EXPECT_NEAR(all[0].value, 1e-3, 1e-9);
     EXPECT_NEAR(all[1].value, 1.5, 1e-9);
 }
+
+// MAX_AT and MIN_AT give the x of the extreme, with its value beside it, as
+// ngspice-47 prints them (run 2026-12-25: "m = 1e+05 with= -3.59647e+01").
+TEST(MeasureDcAc, WhereTheExtremeLies) {
+    // V(x) = (V1 - 0.3)^2 has its minimum at 0.3 V, whichever way the sweep goes
+    const std::string square = "t\nV1 a 0 1\nR1 a 0 1k\nB1 x 0 V=(V(a)-0.3)^2\nR2 x 0 1k\n"
+                               ".meas dc low min_at v(x)\n.meas dc high max_at v(x)\n"
+                               ".meas dc part max_at v(x) from=0 to=0.5\n.meas dc twice param='2*low'\n";
+    for (const std::string sweep : {".dc V1 0 1 0.1\n.end\n", ".dc V1 1 0 -0.1\n.end\n"}) {
+        const auto r = dc(square + sweep);
+        EXPECT_NEAR(value(r, "low"), 0.3, 1e-12) << sweep;
+        EXPECT_NEAR(r.at("low").with_value.value(), 0.0, 1e-12) << sweep;
+        EXPECT_NEAR(value(r, "high"), 1.0, 1e-12) << sweep;
+        EXPECT_NEAR(r.at("high").with_value.value(), 0.49, 1e-9) << sweep;
+        EXPECT_NEAR(value(r, "part"), 0.0, 1e-12) << sweep;
+        EXPECT_NEAR(value(r, "twice"), 0.6, 1e-12) << sweep;
+    }
+    // A series resonance of 1 mH and 1 uF: 5.0329 kHz, the point 5011.87 Hz of this sweep
+    const auto r = ac("t\nV1 in 0 AC 1\nR1 in a 1\nL1 a out 1m\nC1 out 0 1u\n.ac dec 10 100 1meg\n"
+                      ".meas ac peak max_at vdb(out)\n.meas ac low min_at vm(out) from=100 to=1k\n.end\n");
+    EXPECT_NEAR(value(r, "peak"), std::pow(10.0, 3.7), 1e-6);
+    EXPECT_EQ(r.at("peak").unit, "Hz");
+    EXPECT_NEAR(value(r, "low"), 100.0, 1e-9);
+}

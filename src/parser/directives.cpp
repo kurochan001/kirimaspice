@@ -1412,6 +1412,7 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
     } else {
         static const std::map<std::string, MeasureType> kOverARange = {
             {"MAX", MeasureType::MAX},       {"MIN", MeasureType::MIN},
+            {"MAX_AT", MeasureType::MAX_AT}, {"MIN_AT", MeasureType::MIN_AT},
             {"PP", MeasureType::PP},         {"AVG", MeasureType::AVG},
             {"RMS", MeasureType::RMS},       {"INTEG", MeasureType::INTEG},
             {"INTEGRAL", MeasureType::INTEG}};

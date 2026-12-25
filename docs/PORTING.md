@@ -122,7 +122,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   [`.MC`](FAQ.md#how-do-i-run-a-monte-carlo-analysis).
 - [ ] **`.MEASURE TRAN`, `DC` and `AC`, in the forms the program reads.**
   `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`, `MAX`, `MIN`,
-  `PP`, `AVG`, `RMS`, `INTEG` and `PARAM` are printed as ngspice-45.2
+  `MAX_AT`, `MIN_AT`, `PP`, `AVG`, `RMS`, `INTEG` and `PARAM` are printed as ngspice-45.2
   prints them; a `PARAM` names the measures of its own analysis only.
   `WHEN <signal>=<signal>` is where the two cross; in AC its right side
   takes `vdb(...)` and the other parts, which ngspice-45.2 does not read.
