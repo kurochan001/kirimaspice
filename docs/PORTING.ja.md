@@ -2,7 +2,7 @@
 
 [English](PORTING.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-06 更新**、コミット `60c52d5` に合わせています。この手引きは、ngspice 用に書いたネットリストを
+**2026-12-26 更新**、コミット `f61664b` に合わせています。この手引きは、ngspice 用に書いたネットリストを
 kirimaspice で動かすためのものです。同じ点、コマンドの対応、ネットリストで確かめることを、ふつう出会う順に
 書きます。違いはどれも、kirimaspice と ngspice-47（項目に書いてあるところでは ngspice-45.2）を動かして
 見つけたものです。詳しいことと測った値は
@@ -75,7 +75,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | --- | --- |
 | `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | 実行する。制限は下の確認項目 |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | ngspice と同じように読む。制限は同じ確認項目 |
-| `.CONTROL` | 解析、`alter`、`alterparam`、`print`、`meas`、条件、繰り返し。結果はプログラムの順に出る |
+| `.CONTROL` | コマンドの順の解析、`alter`、`alterparam`、`reset`、`let`、`print`、`meas`、`echo`、`wrdata`、`setplot`、条件、繰り返し。ほかのコマンドはメッセージで名指しする（[下の表](#実行する)） |
 | `.PSS .PLOT .CSPARAM .WIDTH` | 警告を出して無視する |
 | `.STEP`、`.MC`、`.WCASE`、`.OPTIMIZE`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
@@ -103,8 +103,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 ### 解析とディレクティブ
 
 - [ ] **解析はドットのディレクティブで。** プログラムが実行するのは `.OP`、`.DC`、`.TF`、`.PZ`、`.SENS`、`.TRAN`、`.AC`、
-  `.SP`、`.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` の `op`、`dc`、`tran`、`ac`、`tf`、`pz`、`sens`、`noise`、`sp` で、
-  順はプログラムのものです。
+  `.SP`、`.DISTO`、`.NOISE` と、過渡解析の後の `.FOUR`、そして `.control` の `op`、`dc`、`tran`、`ac`、`tf`、`pz`、`sens`、`noise`、`sp` です。
+  コマンドはブロックの順に、行はプログラムの決めた順に実行します。
 - [ ] **S パラメータはファイルから。** `.SP` と電圧源のポート（`portnum`、`z0`）は ngspice-47 と同じです。結果は
   `wrs2p` がなくても Touchstone のファイル `circuit.s2p` に書きます。ベクトル `S_1_1` と、`donoise` の 1 で求める雑音の
   パラメータはありません。
@@ -113,7 +113,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   [`.MC`](FAQ.ja.md#モンテカルロ解析はどうすればできますか) を書きます。
 - [ ] **`.MEASURE` は `TRAN`、`DC`、`AC` で、プログラムが読む形式だけです。** `TRIG`/`TARG`、`FIND ... AT`、
   `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`MAX_AT`、`MIN_AT`、`PP`、`AVG`、`RMS`、`INTEG`、`PARAM` を、ngspice-45.2 と同じ形で表示します。
-  `PARAM` が名指せるのは、同じ解析の測定だけです。`WHEN <信号>=<信号>` は 2 つが交わる点です。AC では右辺にも `vdb(...)` などの成分を書けますが、ngspice-45.2 はそれを読みません。`DERIV` は、警告で名指しして評価しません。値が下がっていく DC スイープは、
+  `PARAM` は、ほかの解析の測定も名指せます。`VAL=`、`AT=`、`WHEN v(out)='vmax/2'` には、それより前の測定を書けます。
+  ngspice-47 は、複数の解析にまたがる `PARAM` で止まります。`WHEN <信号>=<信号>` は 2 つが交わる点です。AC では右辺にも `vdb(...)` などの成分を書けますが、ngspice-45.2 はそれを読みません。`DERIV` は、警告で名指しして評価しません。値が下がっていく DC スイープは、
   ngspice-45.2 と同じく点をその順のまま測ります（`TD` が効く点だけが違います）。入れ子のスイープは、
   外側の電源の値ごとに測ります（ngspice-45.2 は、すべてのスイープの点を 1 列につないで測ります）。値は
   kirimaspice 自身の時刻の点、つまり固定の `tstep` から求めます。0.693147 ms の RC（1 kΩ と 1 µF）の遅延は、10 µs の刻みで

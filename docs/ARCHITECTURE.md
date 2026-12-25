@@ -73,7 +73,7 @@ the second half of `core/device_utils.hpp` is in
 | `solvers` | DC, transient, AC and the other analyses; `ConvergenceChecker`; the linear-solver interface and KLU |
 | `analysis` | Monte Carlo, worst case, optimization with NLopt, BSIM4 parameter extraction |
 | `measure` | `MeasureEngine` for `.MEASURE`-style measurements |
-| `output` | SPICE3 raw (ASCII and binary), SSF, AC CSV, Touchstone, WAV |
+| `output` | SPICE3 raw (ASCII and binary), SSF, CSV of AC, `.DISTO` and `.MC`, the text tables of `wrdata`, Touchstone, WAV |
 | `core` | types (`SimulationConfig`, `IntegrationMethod`), matrices (`SparseMatrix`, `MNASystem`), constants, device helpers, derivatives (`Dual`) |
 | `util` | headers only: string helpers, the constants, `.FUNC` functions and names of expressions, scale factors (`units.hpp`) and source syntax, and `MemoryPool` |
 
@@ -81,6 +81,17 @@ the second half of `core/device_utils.hpp` is in
 transient session (see [Transient analysis](#transient-analysis));
 `src/solvers/transient_c.cpp` implements it, and CMake builds it into the
 shared library `kirimaspice_c`.
+
+Parts that several places share:
+
+| Part | Does |
+| --- | --- |
+| `circuit/behavioral_lines` | writes the lines of `B`, `E`, `G`, `R`, `C` and `L` that hold an expression of the solution in one form |
+| `circuit/signal_expression` | compiles such an expression, and one in `par('...')`, once and evaluates it at each point |
+| `util/time_functions` | the list of the functions over the time: `ddt`, `sdt`, `idt`, `idtmod`, `delay`, `absdelay` |
+| `solvers/output_signal` | reads an output such as `v(a,b)`, `i(V1)` or `@M1[gm]` and finds its value in a solution |
+| `solvers/operating_point_table` | the operating values of the transistors and diodes |
+| `measure/analysis_measures` | the measures of an analysis, for its output and for the commands of a `.control` block |
 
 ## A run of the program
 
@@ -205,6 +216,8 @@ solver.
    A command that needs a result, `let x=v(b)[3]`, runs the analysis before it at once
    (`solvers::run_requested_analysis`, on a circuit read again for it), and leaves the result in
    `AnalysisRequest::result`, from which the program writes its output later without computing it again.
+   So does a `wrdata`: it leaves a `DataFileRequest` with the analysis, and the program writes the table
+   (`output::write_data_table`) with the other output.
 
 ```mermaid
 flowchart TD
@@ -351,9 +364,9 @@ BJT, the level-1 MOSFET and the resistor keep a parameter set through
 
 | Family | Files |
 | --- | --- |
-| passive, coupling, lines | resistor, capacitor, inductor, mutual_inductance, tline_lossless, tline_lossy |
-| sources | voltage_source, current_source (both with a waveform of `waveform.hpp`), behavioral_source, vcvs, vccs, cccs, ccvs |
-| diodes and bipolar | diode, bjt (bjt_npn and bjt_pnp are aliases), epitaxial_layer (a bipolar transistor's layer of `RCO`, `<name>#rco`) |
+| passive, coupling, lines, switches | resistor, capacitor, inductor, mutual_inductance, tline_lossless, tline_lossy (with line_exponentials, its responses in time), switch |
+| sources | voltage_source, current_source (both with a waveform of `waveform.hpp`; random_waveform for `TRNOISE` and `TRRANDOM`), behavioral_source (with frequency_response, the table of `FREQ`, and rational_response, its response in a transient), vcvs, vccs, cccs, ccvs |
+| diodes and bipolar | diode, piecewise_diode (a card with `RON`, `ROFF`, `VFWD` and the like), bjt (bjt_npn and bjt_pnp are aliases), epitaxial_layer (a bipolar transistor's layer of `RCO`, `<name>#rco`) |
 | MOSFET | mosfet_base, mosfet_level1, mosfet_level3, mosfet_bsim3 (with bsim3_core), mosfet_bsim4 (with bsim4_core and its parameters; bsim_equations has the equations that BSIM3 and BSIM4 share), mosfet_sic, finfet |
 | power and others | power_mosfet (cards of type `VDMOS`: the channel, and the drain resistance `<name>#rd`; the body diode is a diode), self_heating (`THERMAL`: `HeatedElement` evaluates one part of a device at the temperature of a node, and `HeatPath`, `<name>#thermal`, carries its heat to the ambient), gan_hemt, vdmos (`LEVEL=20`), igbt, jfet, mesfet, scr, triac |
 | mixed-signal boundary | bridge (`DacBridge` and `AdcBridge`, the `A` element) |

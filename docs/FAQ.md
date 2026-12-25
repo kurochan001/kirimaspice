@@ -5,7 +5,8 @@
 **Reviewed 2026-12-06** at `60c52d5`, and extended on 2026-12-20: the
 netlists, scripts and messages of the answers added then were run with
 v0.0.1 (`d7389e3`) on Ubuntu 24.04 (x86-64, GCC 13.3.0). The device
-integration paths were checked in the code at `bbf12e0`.
+integration paths were checked in the code at `bbf12e0`. On 2026-12-26 the
+answers on `.control` blocks, sweeps, waveform files and speed were brought up to date.
 These answers describe what
 kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 [Reference Manual](REFERENCE_MANUAL.md) give the details,
@@ -39,8 +40,8 @@ whole answer.
 | −inf dB everywhere in an AC result | No source has `AC` | [Answer](#why-does-my-supply-not-appear-in-the-ac-result) |
 | A supply current is negative | It delivers current; SPICE counts into the `+` terminal | [Answer](#why-is-the-current-of-my-supply-negative) |
 | A sweep or a transient prints nothing | Add `.PRINT`, or write a raw file | [Answer](#why-is-my-dc-sweep-not-printed) |
-| A waveform to look at | Python tools, ngspice or a CSV file | [Answer](#how-do-i-look-at-a-waveform) |
-| Several values of a resistor | `.STEP PARAM` | [Answer](#how-do-i-sweep-a-component-value-or-the-temperature) |
+| A waveform to look at | Python tools, ngspice, a CSV file or a text table | [Answer](#how-do-i-look-at-a-waveform) |
+| Several values of a resistor | `.STEP PARAM`, or a loop in a `.control` block | [Answer](#how-do-i-sweep-a-component-value-or-the-temperature) |
 | An analysis for a question, such as a delay or the noise | A table of questions with an example for each | [User Manual](USER_MANUAL.md#choose-the-analyses) |
 | A model for a transistor | `LEVEL=1` to learn, `LEVEL=54` for short channels and BSIM4 cards | [Device models](DEVICE_MODELS.md#choose-a-model) |
 | A short BSIM4 transistor carries no current | `LPE0` is not 0 by default and raises the threshold | [Device models](DEVICE_MODELS.md#when-a-model-surprises-you) |
@@ -172,6 +173,21 @@ with open("rc_step.csv", "w", newline="") as out:
     writer.writerows(zip(*(result.series(name) for name in names)))
 ```
 
+Without Python, a `.control` block in the netlist writes a table whose columns are
+separated by blanks:
+
+```spice
+.control
+tran 10u 5m
+set wr_singlescale
+set wr_vecnames
+wrdata rc_step.txt v(in) v(out)
+.endc
+```
+
+The first line of the file holds the names, and the others the time and the two voltages
+([form](REFERENCE_MANUAL.md#table-files-wrdata)).
+
 ### Why does Python see the operating point and not the transient?
 
 A raw file holds one plot per analysis, in the order they run, and the
@@ -196,9 +212,8 @@ source currents, the order of a nested `.DC` and `gnd`
 checked by running ngspice-47. For `PULSE`, an omitted rise or fall time
 defaults to `TSTEP`. An explicit zero gives an ideal step in kirimaspice,
 while ngspice-47 uses a ramp lasting `TSTEP` (both checked on 2026-12-06).
-Other differences concern the order of the analyses inside `.control`,
-the fixed time step of the transient, and which device parameters the
-parser reads. [Moving from ngspice](PORTING.md) and
+Other differences concern the fixed time step of the transient, some commands
+of a `.control` block, and which device parameters the parser reads. [Moving from ngspice](PORTING.md) and
 [KNOWN_ISSUES](../KNOWN_ISSUES.md) list them.
 
 ### Does it read netlists written for HSPICE or Spectre?
@@ -285,12 +300,38 @@ points of the grid ([rules](REFERENCE_MANUAL.md#switches)).
 | A component or model value | `.PARAM rv=1k`, `R1 in out {rv}`, `.STEP PARAM rv LIST 1k 2k` | Every analysis once per value |
 | A resistor, the temperature or a parameter, in steps | `.DC R1 1k 10k 1k`, `.DC TEMP -40 125 5`, [`.DC PARAM rv 1k 10k 1k`](REFERENCE_MANUAL.md#sweeps-of-dc) | One sweep of the operating point ([example](../examples/README.md#a-voltage-that-does-not-depend-on-the-temperature)) |
 | The temperature in every analysis | `.TEMP -40 27 125` | Every analysis once per temperature |
-| Two parameters | `.DC PARAM ra 1k 5k 1k PARAM rb LIST 1k 2k`; for other analyses a loop in Python | A nested sweep of the operating point; the program runs the first `.STEP` line only |
+| Two parameters | `.DC PARAM ra 1k 5k 1k PARAM rb LIST 1k 2k`; for other analyses a loop in a `.control` block or in Python | A nested sweep of the operating point, or each analysis of the loop; the program runs the first `.STEP` line only |
 
 For an RC low-pass of 1 µF, the `.STEP` line above with
 `.MEASURE TRAN td WHEN v(out)=0.5` gives 0.693202 ms and 1.38632 ms: the
-delay doubles with the resistance. For two parameters, write the netlist
-as a text with places to fill in:
+delay doubles with the resistance. Two loops in a `.control` block vary the resistance
+and the capacitance:
+
+```spice
+Low-pass with two parameters
+.param rv=1k cv=1u
+V1 in 0 PULSE(0 1 0 1n 1n 1 2)
+R1 in out {rv}
+C1 out 0 {cv}
+.control
+foreach r 1k 2k
+  foreach c 1u 3u
+    alterparam rv=$r
+    alterparam cv=$c
+    reset
+    tran 10u 10m
+    meas tran td when v(out)=0.5
+    echo $r $c $&td
+  end
+end
+.endc
+.end
+```
+
+The four lines of `echo` give 0.693202, 2.07946, 1.38632 and 4.15889 ms; the exact values
+are RC ln 2, 0.693147 ms for 1 kΩ and 1 µF. `alterparam` acts from the next `reset` on.
+
+From Python, write the netlist as a text with places to fill in:
 
 ```python
 from tools.kirimaspice_pyapi import KirimaspiceSession
@@ -413,7 +454,8 @@ unknown device type or `LEVEL` is an error.
 | BSIM4 cards (`LEVEL` 14 or 54) | Read, with `MOBMOD` 0 to 6 |
 | BSIM3 cards (`LEVEL` 8 or 49) | Read as BSIM3v3.3, whatever their `VERSION` ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | BSIM-CMG and other Verilog-A models | Not available |
-| Syntax of PSPICE, HSPICE or Spectre that ngspice does not share | Not confirmed |
+| Forms of LTspice that ngspice does not share | [Many are read](PORTING.md#netlists-written-for-ltspice) |
+| Syntax of PSPICE, HSPICE or Spectre that ngspice does not share | Not confirmed as a whole; some forms of PSPICE are read, such as `SDT()`, `limit(x,low,high)` in a `B` source and the sweeps of [`.DC`](REFERENCE_MANUAL.md#sweeps-of-dc) |
 | Encrypted parts | Not readable |
 
 No foundry file is used to test kirimaspice. Keep such files, and what is
@@ -527,8 +569,8 @@ shorter, and onto the corners of the sources
 ([TRANSIENT_ANALYSIS](TRANSIENT_ANALYSIS.md)). With
 `.OPTIONS ADAPTIVE_STEP=1` it chooses each step from the
 [LTE](GLOSSARY.md#lte), up to `tmax`; give a `tmax` longer than `tstep`
-to let the step grow. Which of the two is the default waits for a
-comparison with ngspice-47.
+to let the step grow. Fixed steps stay the default for now; how the two and
+ngspice-47 compare is in [a table](TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps).
 
 The points of an adaptive run do not fall on round times. Read a value
 with `.MEASURE TRAN v1 FIND v(out) AT=1m`, which interpolates between the
@@ -703,9 +745,9 @@ place at a time; sessions on several threads were not tested.
 
 ### Which platforms does it run on?
 
-At commit `60c52d5` it was built and tested on macOS 27.2.1 (arm64) with
-GCC 16.2.0, and in CI on Ubuntu 24.04 (x86-64) with GCC 13.3.0 and clang
-18.1.3. Homebrew's clang 23.1.4 and Apple clang 21.0.0 gave the same test
+At commit `f61664b` it was built and tested on macOS 27.3.0 (arm64) with
+GCC 16.2.0, and in CI on Ubuntu 24.04 (x86-64) with GCC and clang
+([results](../README.md#status)). Homebrew's clang 23.1.4 and Apple clang 21.0.0 gave the same test
 results on 2026-11-14; with this commit they are not confirmed (build
 with `CMAKE_CXX_COMPILER` set to each and run CTest to check). Windows is
 not tested. Ubuntu 24.04 under WSL 2 is the system CI uses, so it is the
@@ -722,8 +764,8 @@ speed-up has not been measured.
 
 No general benchmark has been run. [KNOWN_ISSUES](../KNOWN_ISSUES.md#analyses)
 records the transients of ring oscillators of BSIM3 and BSIM4 inverters and
-of a 200-section RC ladder, with the commands to reproduce them. ngspice-47
-runs them about two to three times as fast.
+of a 200-section RC ladder, with the commands to reproduce them. They take 1.4 to
+2.4 times as long as in ngspice-47 (2026-12-25).
 
 For a feeling of the size that is practical, these are RC ladders of
 100 Ω and 10 pF sections with v0.0.1:

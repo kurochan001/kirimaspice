@@ -44,13 +44,13 @@ Linux または macOS でソースからビルドできます。
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-24 に、コミット `1717542` が、ngspice 47 を入れた macOS で CTest 全 2,070 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51582051040) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51457749047) は ngspice を入れて、このテストも実行します。
+2026-12-26 に、コミット `f61664b` が、ngspice 47 を入れた macOS で CTest 全 2,383 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51853354817) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51681301386) は ngspice を入れて、このテストも実行します。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04、GCC・Clang の各ジョブ（[`1717542`](https://github.com/kurochan001/kirimaspice/actions/runs/51582051040)） | 2,070 | 2,069 | 0 | 1 | 0 |
-| macOS arm64、GCC 16.2.0、ngspice 47（`1717542`、ローカル） | 2,070 | 2,070 | 0 | 0 | 0 |
-| Ubuntu 24.04、GCC、ngspice あり（[`647838f`、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51457749047)） | 1,949 | 1,949 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC・Clang の各ジョブ（[`f61664b`](https://github.com/kurochan001/kirimaspice/actions/runs/51853354817)） | 2,383 | 2,382 | 0 | 1 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（`f61664b`、ローカル） | 2,383 | 2,383 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC、ngspice あり（[`8a75dbe`、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51681301386)） | 2,139 | 2,139 | 0 | 0 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.1](https://github.com/kurochan001/kirimaspice/actions/runs/50571909847)） | 1,826 | 1,825 | 0 | 1 | 0 |
 | Debian 13、GCC 14.2、ngspice 44.2（`13e1dbe`、ローカル） | 1,809 | 1,809 | 0 | 0 | 0 |
 
@@ -98,6 +98,8 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 `.MODEL`、`.PARAM`、`.SUBCKT` などは回路を定義します。CLI は `.TF`、`.SENS`、`.NOISE`、ひずみの解析 `.DISTO`、極・零点解析の `.PZ` を実行します。
 `.MC` は、部品の値を乱数で変えながら解析を繰り返し、結果の統計を出します。`.WCASE` は結果の限界を求め、`.OPTIMIZE` は
 ほしい結果になる部品の値を探します。
+`.control` ブロックでは、解析を繰り返しや条件の中で実行し、その間に回路を変え（`alter`、`alterparam`）、
+結果を使って計算し（`let p = v(a)*i(V1)`、`if vecmax(p) > 1`）、テキストの表に書き出せます（`wrdata`）。
 `.PLOT` など、使わないディレクティブは警告で名指しします。各ディレクティブの扱いは[リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md#ディレクティブ)、
 ライブラリで利用できる解析は[設計](docs/ARCHITECTURE.ja.md#ライブラリにあるほかの解析)にあります。
 
@@ -107,7 +109,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 ## ほかの SPICE シミュレータとの比較
 
 無料で使える SPICE シミュレータと kirimaspice を並べました。有償の商用製品は含めていません。最初の表は 2026-12-06 に、
-ほかの表は 2026-12-20 に、この節の終わりの出典で確認しました。「未確認」は、その出典では分からなかった項目です。
+ほかの表は 2026-12-20 に、この節の終わりの出典で確認しました。kirimaspice の列は 2026-12-26 のものです。「未確認」は、その出典では分からなかった項目です。
 その機能がないという意味ではありません。「ライブラリのみ」は、C++ のライブラリとそのテストにはあり、
 プログラムからは実行できないものです。
 
@@ -133,7 +135,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX ワークステーション | 未確認 |
 | 使い方 | コマンドライン（バッチ）。過渡解析のセッションを動かす C と C++ の API。Python のツール | コマンドライン（対話とバッチ）。共有ライブラリ | コマンドライン。C と Python のインターフェース | 回路図エディタと波形ビューア | 回路図エディタと波形ビューア | コマンドラインと X Window のプロット | テキストのネットリストを読み、ラインプリンタ用のリストを出力 |
 | デジタル・アナログ混在 | kirimasim と、C API と VPI プラグインでつなぐ | XSPICE のデジタルモデル。`d_cosim` で Verilog や VHDL | Python か VPI で連携 | 理想論理ゲート（`A` デバイス） | Verilog と C++ のブロック | 未確認 | 未確認 |
-| テスト | Ubuntu の `647838f` で ngspice を入れて CTest 全 1,949 件に合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
+| テスト | Ubuntu の `8a75dbe` で ngspice を入れて CTest 全 2,139 件に合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
 | ソースからのビルド | CMake と Ninja | `configure` と `make` | CMake（Autotools は 7.10 で非推奨） | ソースなし（インストーラ） | ソースなし（インストーラ） | 未確認 | 未確認 |
 | 主な用途 | kirimasim とのデジタル・アナログ混在。ソルバーを順に追う文書 | 汎用。KiCad や Qucs-S の裏で動く | 並列計算機（MPI）での大規模な回路 | Analog Devices のモデルを使うアナログ回路 | 電源回路とアナログ回路 | ngspice の土台 | SPICE を広く使われるものにした版 |
 
@@ -142,11 +144,11 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 動作点 | あり | あり | あり | あり | あり | あり | あり |
-| DC スイープ | あり（入れ子は 2 電源まで） | あり（温度も振れる） | あり | あり（3 電源まで） | あり | あり（入れ子は 2 電源まで） | あり |
+| DC スイープ | あり（入れ子は 2 つまで）。電源、抵抗、温度、パラメーター | あり（温度も振れる） | あり | あり（3 電源まで） | あり | あり（入れ子は 2 電源まで） | あり |
 | 過渡解析 | あり | あり | あり | あり | あり | あり | あり |
 | 小信号 AC | あり | あり | あり | あり | あり | あり | あり |
 | 周波数ごとの雑音 | あり | あり | あり | あり | 未確認 | あり | あり |
-| 時間領域の雑音 | なし | `TRNOISE` 電源 | 未確認 | 未確認 | あり（線形回路） | 未確認 | 未確認 |
+| 時間領域の雑音 | `TRNOISE` と `TRRANDOM` の電源 | `TRNOISE` 電源 | 未確認 | 未確認 | あり（線形回路） | 未確認 | 未確認 |
 | 伝達関数（`.TF`） | あり | あり | 未確認 | あり | 未確認 | あり | あり |
 | 感度（`.SENS`） | DC と AC | DC と AC | あり | 未確認 | 未確認 | DC と AC | DC |
 | 極と零点（`.PZ`） | あり | あり | 未確認 | 未確認 | 未確認 | あり | 未確認 |
@@ -154,8 +156,8 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 過渡解析の高調波 | `.FOUR` | `.FOUR` | `.FOUR`、`.FFT` | `.FOUR` | 波形の FFT | `.FOUR` | `.FOUR` |
 | S パラメータ（`.SP`） | あり。Touchstone のファイル | `.SP` | `.LIN` | `.NET`（回路網パラメータ） | 未確認 | 未確認 | 未確認 |
 | 周期定常解析 | なし | `.PSS`（実験的） | ハーモニックバランス | 未確認 | 未確認 | 未確認 | 未確認 |
-| パラメータのスイープ | `.STEP PARAM`（1 行だけ） | `.control` のスクリプトで繰り返す | `.STEP` | `.STEP` | あり | 未確認 | 未確認 |
-| 温度のスイープ | `.TEMP` に複数の値 | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | あり | 未確認 | `.TEMP` |
+| パラメータのスイープ | `.STEP PARAM`（1 行だけ）、`.DC PARAM`、`.control` の繰り返し | `.control` のスクリプトで繰り返す | `.STEP` | `.STEP` | あり | 未確認 | 未確認 |
+| 温度のスイープ | `.TEMP` に複数の値、`.DC TEMP` | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | あり | 未確認 | `.TEMP` |
 | モンテカルロ | [`.MC`](docs/FAQ.ja.md#モンテカルロ解析はどうすればできますか) | `.control` のスクリプトで繰り返す | `.SAMPLING` | 未確認 | あり | 未確認 | 未確認 |
 | 測定 | `.MEASURE` | `.MEAS` | `.MEASURE` | `.MEAS` | `.MEAS` | 未確認 | 未確認 |
 
@@ -169,7 +171,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS | VDMOS | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |
 | バイポーラ | Gummel–Poon | Gummel–Poon、VBIC、HICUM | Spice3 のモデル、VBIC、HICUM、FBH | 未確認 | 未確認 | Gummel–Poon | あり |
 | JFET と MESFET | 両方（`J` はレベル 1、`Z` は Statz） | 両方 | Spice3 のモデルの大部分 | MESFET。JFET は未確認 | JFET。MESFET は未確認 | 両方 | JFET |
-| 伝送線路 | 無損失 `T`、有損失 `O`（過渡解析では近似） | `T`、`O`、`Y`、結合線路 `P`、RC 線路 `U` | `T`、`O` | `T`、`O`、RC 線路 `U` | 未確認 | `T`、`O`、RC 線路 `U` | あり |
+| 伝送線路 | 無損失 `T`、有損失 `O` | `T`、`O`、`Y`、結合線路 `P`、RC 線路 `U` | `T`、`O` | `T`、`O`、RC 線路 `U` | 未確認 | `T`、`O`、RC 線路 `U` | あり |
 | スイッチ | [`S`、`W`](docs/FAQ.ja.md#スイッチはどう書けばよいですか) | `S`、`W` | 未確認 | `S`、`W` | 未確認 | `SW`、`CSW` モデル | 未確認 |
 | ビヘイビア電源 | `B`、`E`・`F`・`G`・`H` の `POLY` | `B`、`POLY` | ユーザー定義の関数を使える式 | 未確認 | C++ と Verilog のブロック | 未確認 | 未確認 |
 
@@ -191,11 +193,11 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ほかのプログラムのネットリスト | 方言が違うところは ngspice に合わせる。ほかは未確認 | PSPICE、LTspice、HSPICE 向けのモード | XDM が HSPICE と PSPICE のネットリストを変換 | 未確認 | SPICE のネットリストと他社のモデル | SPICE2 | — |
-| 波形のファイル | SPICE3 raw（ASCII、バイナリ）、SSF、WAV。AC は CSV。Touchstone | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
+| ほかのプログラムのネットリスト | 方言が違うところは ngspice に合わせる。[LTspice の書き方も多くを読む](docs/PORTING.ja.md#ltspice-用のネットリスト)。ほかは未確認 | PSPICE、LTspice、HSPICE 向けのモード | XDM が HSPICE と PSPICE のネットリストを変換 | 未確認 | SPICE のネットリストと他社のモデル | SPICE2 | — |
+| 波形のファイル | SPICE3 raw（ASCII、バイナリ）、SSF、WAV。AC は CSV。テキストの表。Touchstone | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
 | 波形を見る | 画面はない。[Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)が matplotlib で描く | 組み込みのプロット | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
 | 回路図を描く | なし | KiCad、Qucs-S、XSCHEM と組み合わせる | gEDA、Qucs-S と組み合わせる | 組み込みのエディタ | 組み込みのエディタ | 未確認 | なし |
-| 自動化 | Python のツール、`.control` の一部 | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
+| 自動化 | Python のツール、`.control` のスクリプト（使えないコマンドもある） | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
 
 <details>
 <summary>出典（最初の表は 2026-12-06、ほかの表は 2026-12-20 に確認）</summary>
@@ -293,11 +295,10 @@ build/kirimaspice examples/test_simple_divider.sp
 [文書の案内](docs/README.ja.md)で、したいことから文書を選べます。
 
 - [ユーザーマニュアル](docs/USER_MANUAL.ja.md)：ビルド、ネットリストの書き方、実行、結果の読み方、Python のツール
-- [例題](examples/README.ja.md)：解析解と図のある 19 の小さなネットリスト
+- [例題](examples/README.ja.md)：解析解と図のある 20 の小さなネットリスト。CTest が確かめる
 - [図で見る素子モデル](docs/DEVICE_MODELS.ja.md)：どのモデルを選ぶか、曲線のどの部分がどのパラメーターで決まるか
 - [リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md)：オプション、素子、ディレクティブ、出力形式、C のインターフェース
 - [回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md)：MNA、スタンプ、ニュートン法、時間積分、誤差推定を RC 回路で追う
-- [例題](examples/README.ja.md)：解析解のある小さなネットリスト。CTest が確かめる
 - [デジタル・アナログ混在シミュレーション](docs/MIXED_SIGNAL.ja.md)：kirimasim の SystemVerilog の信号と SPICE の節点のつなぎ方と、M1〜M5 の結果
 - [ngspice からの移行](docs/PORTING.ja.md)：同じ点と、ネットリストの確認項目
 - [用語集](docs/GLOSSARY.ja.md)：文書で使う用語
@@ -331,6 +332,6 @@ build/kirimaspice examples/test_simple_divider.sp
 ## ライセンス
 
 kirimaspice のライセンスは Apache License 2.0 with LLVM Exceptions（`Apache-2.0 WITH LLVM-exception`。
-[LICENSE](LICENSE) を参照）です。BSIM4 4.8.3 のモデルのコードに基づく 6 つのファイルは、ヘッダに
+[LICENSE](LICENSE) を参照）です。BSIM4 4.8.3 のモデルのコードに基づく 7 つのファイルは、ヘッダに
 書いてあるとおり ECL-2.0 にも従います。システムから動的にリンクする KLU と BTF は LGPL-2.1-or-later です。
 すべての依存は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.ja.md) にあります。

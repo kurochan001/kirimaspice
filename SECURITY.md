@@ -15,5 +15,5 @@ disclosure with you.
 ## Supported versions
 
 Security fixes target the latest commit on `main`. Please also report
-vulnerabilities found in technical previews such as v0.0.0 privately,
+vulnerabilities found in a release, such as v0.0.2, privately,
 including the version and commit you used.

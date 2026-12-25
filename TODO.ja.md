@@ -77,8 +77,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   違います（[解析](KNOWN_ISSUES.ja.md#解析)）。
 - [x] **`.OP` と `.DC` があれば両方を実行する**（S）。ngspice-45.2 の raw ファイルと同じく、スイープが先です。
 - [x] **`.control` ブロックの中の解析**（M）。`op`、`dc`（入れ子も）、`tran`、`ac` を、そのディレクティブのパーサーで
-  読みます。`print` と `meas` も実行します。実行しないコマンドのうち、`plot`、`set`、`run` は info のメッセージで、
-  ほかは警告で名指しします（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
+  読みます。`print` と `meas` も実行します。実行しないコマンドは、メッセージで名指しします（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [x] **評価のときに失敗する `B` の式**（S）。2026-12-06 に人が決めたとおり、`B` の行が呼ぶ関数の本体を
   その行を読むときに確かめて、ngspice-47 と同じく入力エラーにし、それでも評価が失敗した実行は終了コード 1 で
   止めます（`ExpressionFunctions::check_calls`、`ExpressionEvaluationError`）。
@@ -92,6 +91,15 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   （[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [x] **ブロックの順の `.control`**（M）。ngspice と同じく、それぞれのコマンドを書かれた位置で実行します。`run` は、
   ネットリストの解析の行を実行します（`AnalysisRequest`）（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
+- [x] **`.control` ブロックで結果を使う計算**（L）。`let`、`if`、`print`、`echo`、`alter` で、1 つの値、波形全体、
+  複素数を使えます。`mean()`、`vecmax()`、`db()` などの関数もあり、ngspice-47 と照合しました（`parser::evaluate_command`）
+  （[リファレンス](docs/REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)）。
+- [x] **`alterparam` と `reset`**（M）。パラメーターを変えて、ネットリストをもう一度読みます。繰り返しの中でも使えます
+  （[リファレンス](docs/REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)）。
+- [x] **パラメーターを掃引する `.DC`**（M）。PSpice と同じく、`DEC`、`OCT`、`LIST` でも刻めます
+  （[掃引](docs/REFERENCE_MANUAL.ja.md#dc-の掃引)）。
+- [x] **`4k7`、`.OPTIONS SAVECURRENTS`、値のないオプション**（S）
+  （[数](docs/REFERENCE_MANUAL.ja.md#数)、[フラグ](docs/REFERENCE_MANUAL.ja.md#ほかのシミュレーターのフラグ)）。
 
 ## 2. 解析
 
@@ -265,6 +273,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 
 - [ ] **SSF**（M）。仕様を書き、小さな値の倍率、正確なブロックの時刻、バージョン、DC スイープのファイルを
   整えます（[コマンドラインと出力](KNOWN_ISSUES.ja.md#コマンドラインと出力)）。
+- [x] **`wrdata` の表のファイル**（S）。ngspice-47 と同じ書式です（`output::write_data_table`）
+  （[書式](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata)）。
 - [x] **Python ツールの `run_netlist` で相対の `.include` を使えるようにする**（S）。`run_file` は
   ネットリストのファイルをその場所で実行し、`run_netlist` は、文字列の相対パスの基準になるディレクトリを
   `base_dir` で受け取ります。
@@ -281,7 +291,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **補助のディレクトリを 1 つにする**（S）。`utils/` を `util/` に入れました。
 - [x] **`netlist_parser.cpp` を分ける**（M）。読み込みの段階ごとに、`src/parser/` のファイルに分けました
   （[アーキテクチャ](docs/ARCHITECTURE.ja.md#パーサー)）。
-- [ ] **ほかの大きなファイルを分ける**（S）。`test_parser.cpp` と `circuit_graph.cpp` です（[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
+- [ ] **ほかの大きなファイルを分ける**（S）。`test_parser.cpp`、`circuit_graph.cpp`、`directives.cpp` です（[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
 - [x] **モンテカルロの「GPU」の経路**（S）。削除しました。`MonteCarloBatchExecutor` には GPU のコードも
   呼び出し元もなく、実行していたのは `MonteCarloExecutor::execute_dc_monte_carlo_fast` です。
 - [x] **信号を読むところを 1 つにする**（M）。`.TF`、`.SENS`、`.MEASURE`、`.PRINT`、`.FOUR` は

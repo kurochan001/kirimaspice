@@ -2,7 +2,7 @@
 
 [日本語](PORTING.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-06** for commit `60c52d5`. This guide is for running with
+**Updated 2026-12-26** for commit `f61664b`. This guide is for running with
 kirimaspice a netlist written for ngspice. It says what is the same, how
 the commands map, and what to check in the netlist, in the order in which
 it is usually met. Each difference was found by running kirimaspice and
@@ -84,7 +84,7 @@ programs and means another device.
 | --- | --- |
 | `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | Run, within the limits of the checklist below |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | Read as in ngspice, with the same checklist |
-| `.CONTROL` | Analyses, `alter`, `alterparam`, `print`, `meas`, conditions and loops; results in the program's order |
+| `.CONTROL` | Analyses in the order of the commands, `alter`, `alterparam`, `reset`, `let`, `print`, `meas`, `echo`, `wrdata`, `setplot`, conditions and loops; the others are named in a message ([below](#run-it)) |
 | `.PSS .PLOT .CSPARAM .WIDTH` | Ignored with a warning |
 | `.STEP`, `.MC`, `.WCASE`, `.OPTIMIZE`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
@@ -115,9 +115,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 ### Analyses and directives
 
 - [ ] **Analyses as dot directives.** The program runs `.OP`, `.DC`,
-  `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP` and `.NOISE`, and `.FOUR` after a
+  `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP`, `.DISTO` and `.NOISE`, and `.FOUR` after a
   transient, and the `op`, `dc`, `tran`, `ac`, `tf`, `pz`, `sens`, `noise` and `sp` commands of a `.control`
-  block, in its own order.
+  block: these in the order of the block, and the lines in an order of its own.
 - [ ] **S-parameters from the file.** `.SP` and the ports of voltage sources
   (`portnum`, `z0`) are those of ngspice-47. The results go to a Touchstone
   file, `circuit.s2p`, without `wrs2p`; the vectors `S_1_1` and the noise
@@ -129,7 +129,8 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **`.MEASURE TRAN`, `DC` and `AC`, in the forms the program reads.**
   `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`, `MAX`, `MIN`,
   `MAX_AT`, `MIN_AT`, `PP`, `AVG`, `RMS`, `INTEG` and `PARAM` are printed as ngspice-45.2
-  prints them; a `PARAM` names the measures of its own analysis only.
+  prints them. A `PARAM` may also name measures of other analyses, and `VAL=`, `AT=` and
+  `WHEN v(out)='vmax/2'` those that stand before it. ngspice-47 stops at a `PARAM` over several analyses.
   `WHEN <signal>=<signal>` is where the two cross; in AC its right side
   takes `vdb(...)` and the other parts, which ngspice-45.2 does not read.
   `DERIV` is named in a

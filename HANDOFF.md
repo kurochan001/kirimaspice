@@ -1,11 +1,11 @@
-# 開発引き継ぎ（2026年12月25日更新）
+# 開発引き継ぎ（2026年12月26日更新）
 
-公開 `main` の基点は `1717542`。次のリリース v0.0.2 の変更点は [リリースノート](CHANGELOG.ja.md) にある。
+公開 `main` の基点は `f61664b`。最新のリリースは v0.0.2（2026年12月25日）で、変更点は [リリースノート](CHANGELOG.ja.md) にある。
 
 ## 検証
 
-- `python3 tools/local_ci.py` は `1717542` で 2,070 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-24）。
-- 同じコミットの [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51582051040) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。
+- `python3 tools/local_ci.py` は `f61664b` で 2,383 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-26）。
+- 同じコミットの [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51853354817) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。
 
 ## 12月20日版の残件の結果
 
@@ -19,10 +19,24 @@
 | BSIM4 の残差検査の高速化 | `e292cde` で、検査する行を素子の端子に限った |
 | 可変刻みを既定にするか | 固定刻みのままとする（2026-12-24 に決定）。比較は[過渡解析の手引き](docs/TRANSIENT_ANALYSIS.ja.md)にある |
 
+## v0.0.2 の後に加えたもの
+
+| 項目 | コミット |
+| --- | --- |
+| 電源 `E`・`G` の `FREQ`（AC と過渡解析） | `b6737a4`〜`80f667c` |
+| 損失のある線路 `O` の過渡解析、`LTRA` のカード | `9aab179`〜`d4360b7` |
+| ひずみの解析 `.DISTO` | `9170260` まで |
+| BSIM4・BSIM3・ダイオード・バイポーラのカードのパラメーター、`VDMOS` のカード、自己発熱 | `4940007`〜`3f0ace4` |
+| LTspice の書き方、式の中の積分と遅延、`TRNOISE`、トランジスタの動作点の値 | `9368f9d`〜`a32fd1f` |
+| `.control`：結果・波形・複素数の計算、`alterparam`、`wrdata`、`meas` の値を使うこと | `f61664b` まで |
+| `.DC PARAM`、`4k7`、`.OPTIONS SAVECURRENTS` | `ac8b278` まで |
+
 ## 次の候補
 
 | 項目 | 状態 |
 | --- | --- |
+| BSIM4 の回路の過渡解析の速さ | [KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。まず時間のかかる場所を測る |
+| `.control` で波形の一部を扱う（`v(b)[2,4]`、`let p[1]=7`、`vector()`） | 仕様案から |
 | SCR と TRIAC の、保持電流より下での式 | 保留。モデル式を決めてから着手する |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。

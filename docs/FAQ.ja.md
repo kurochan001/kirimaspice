@@ -4,7 +4,8 @@
 
 **2026-12-06 に全体を確認**（`60c52d5`）し、2026-12-20 に質問を増やしました。増やした答えのネットリスト、スクリプト、
 メッセージは、Ubuntu 24.04（x86-64、GCC 13.3.0）の v0.0.1（`d7389e3`）で動かして確かめています。
-素子ごとの積分法は `bbf12e0` のコードで確認しました。
+素子ごとの積分法は `bbf12e0` のコードで確認しました。`.control` ブロック、スイープ、波形のファイル、速さについての
+答えは、2026-12-26 に今のプログラムに合わせました。
 ここでの答えは、今の kirimaspice の振る舞いです。詳しくは
 [ユーザーマニュアル](USER_MANUAL.ja.md)と[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)に、分かっている
 問題は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) に、用語は[用語集](GLOSSARY.ja.md)にあります。
@@ -35,8 +36,8 @@
 | AC の結果がすべて −inf dB になる | `AC` を書いた電源がない | [答え](#電源装置の分が-ac-の結果に出ないのはなぜですか) |
 | 電源の電流が負になる | 電流を供給している。SPICE は `+` 端子へ入る向きを正とする | [答え](#電源の電流が負になるのはなぜですか) |
 | スイープや過渡解析で何も表示されない | `.PRINT` を足すか、raw ファイルに書く | [答え](#dc-スイープの結果が表示されないのはなぜですか) |
-| 波形を見たい | Python のツール、ngspice、CSV ファイル | [答え](#波形はどうすれば見られますか) |
-| 抵抗の値をいくつか試したい | `.STEP PARAM` | [答え](#部品の値や温度を変えながら実行するにはどうしますか) |
+| 波形を見たい | Python のツール、ngspice、CSV ファイル、テキストの表 | [答え](#波形はどうすれば見られますか) |
+| 抵抗の値をいくつか試したい | `.STEP PARAM`、または `.control` ブロックの繰り返し | [答え](#部品の値や温度を変えながら実行するにはどうしますか) |
 | 遅延や雑音など、調べたいことに合う解析は？ | 知りたいことごとの表と例題がある | [ユーザーマニュアル](USER_MANUAL.ja.md#解析を選ぶ) |
 | トランジスタのモデルを選びたい | 学習には `LEVEL=1`、短いチャネルと BSIM4 のカードには `LEVEL=54` | [素子モデル](DEVICE_MODELS.ja.md#モデルを選ぶ) |
 | 短い BSIM4 のトランジスタに電流が流れない | `LPE0` の既定値が 0 でなく、しきい値を上げる | [素子モデル](DEVICE_MODELS.ja.md#モデルの結果が思ったものと違うとき) |
@@ -154,6 +155,20 @@ with open("rc_step.csv", "w", newline="") as out:
     writer.writerows(zip(*(result.series(name) for name in names)))
 ```
 
+Python を使わないなら、ネットリストの `.control` ブロックで、列を空白で区切った表を書けます。
+
+```spice
+.control
+tran 10u 5m
+set wr_singlescale
+set wr_vecnames
+wrdata rc_step.txt v(in) v(out)
+.endc
+```
+
+ファイルの 1 行目は名前で、その後の行に時刻と 2 つの電圧が並びます
+（[書式](REFERENCE_MANUAL.ja.md#表のファイルwrdata)）。
+
 ### Python で読むと、過渡解析ではなく動作点になるのはなぜですか？
 
 raw ファイルには、実行した順に、解析ごとのプロットが 1 つずつ入ります。Python のツールが読むのは最初のプロットです。
@@ -174,7 +189,7 @@ SPICE のネットリストを読みます。SPICE の方言が違うところ�
 （[NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md)）。どれも ngspice-47 を動かして確かめました。
 `PULSE` の立ち上がり・立ち下がり時間を省くと `TSTEP` になります。明示的に 0 を指定すると、
 kirimaspice では瞬時に切り替わり、ngspice-47 では `TSTEP` をかけて変化します（どちらも 2026-12-06 に確認）。
-ほかに、`.control` 内の解析を実行する順、過渡解析の固定の時間刻み、読み込むデバイスのパラメーターにも違いがあります。
+ほかに、過渡解析の固定の時間刻み、`.control` ブロックの一部のコマンド、読み込むデバイスのパラメーターにも違いがあります。
 [ngspice からの移行](PORTING.ja.md)と [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) に並べてあります。
 
 ### HSPICE や Spectre 向けに書いたネットリストを読めますか？
@@ -254,11 +269,37 @@ R2 o2 0 1k
 | 部品やモデルの値 | `.PARAM rv=1k`、`R1 in out {rv}`、`.STEP PARAM rv LIST 1k 2k` | 値ごとにすべての解析 |
 | 抵抗値、温度、パラメーターのどれかを、一定の刻みで | `.DC R1 1k 10k 1k`、`.DC TEMP -40 125 5`、[`.DC PARAM rv 1k 10k 1k`](REFERENCE_MANUAL.ja.md#dc-の掃引) | 動作点のスイープ 1 つ（[例題](../examples/README.ja.md#温度でほとんど変わらない電圧)） |
 | 温度を、すべての解析で | `.TEMP -40 27 125` | 温度ごとにすべての解析 |
-| 二つのパラメーター | `.DC PARAM ra 1k 5k 1k PARAM rb LIST 1k 2k`。ほかの解析なら Python で繰り返す | 動作点の入れ子のスイープ。プログラムが実行する `.STEP` は最初の 1 行だけ |
+| 二つのパラメーター | `.DC PARAM ra 1k 5k 1k PARAM rb LIST 1k 2k`。ほかの解析なら `.control` ブロックか Python で繰り返す | 動作点の入れ子のスイープ、または繰り返しごとの解析。プログラムが実行する `.STEP` は最初の 1 行だけ |
 
 1 µF の RC 低域通過フィルタで、上の `.STEP` と `.MEASURE TRAN td WHEN v(out)=0.5` を使うと、0.693202 ms と
-1.38632 ms になります。抵抗が 2 倍なら遅延も 2 倍です。二つのパラメーターを変えるときは、ネットリストを、値を
-埋める場所のある文字列として書きます。
+1.38632 ms になります。抵抗が 2 倍なら遅延も 2 倍です。`.control` ブロックで二重に繰り返すと、抵抗と容量の
+両方を変えられます。
+
+```spice
+Low-pass with two parameters
+.param rv=1k cv=1u
+V1 in 0 PULSE(0 1 0 1n 1n 1 2)
+R1 in out {rv}
+C1 out 0 {cv}
+.control
+foreach r 1k 2k
+  foreach c 1u 3u
+    alterparam rv=$r
+    alterparam cv=$c
+    reset
+    tran 10u 10m
+    meas tran td when v(out)=0.5
+    echo $r $c $&td
+  end
+end
+.endc
+.end
+```
+
+`echo` の 4 行は 0.693202、2.07946、1.38632、4.15889 ms になります。正確な値は RC ln 2 で、1 kΩ と 1 µF なら
+0.693147 ms です。`alterparam` は、次の `reset` から効きます。
+
+Python から動かすときは、ネットリストを、値を埋める場所のある文字列として書きます。
 
 ```python
 from tools.kirimaspice_pyapi import KirimaspiceSession
@@ -370,7 +411,8 @@ v0.0.1 ではこの場合もこのメッセージになるため、電源の名�
 | BSIM4 のカード（`LEVEL` 14、54） | 読む。`MOBMOD` は 0 から 6 |
 | BSIM3 のカード（`LEVEL` 8、49） | `VERSION` にかかわらず BSIM3v3.3 として読む（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
 | BSIM-CMG などの Verilog-A モデル | 使えない |
-| ngspice にない PSPICE、HSPICE、Spectre の文法 | 未確認 |
+| ngspice にない LTspice の書き方 | [多くを読む](PORTING.ja.md#ltspice-用のネットリスト) |
+| ngspice にない PSPICE、HSPICE、Spectre の文法 | 全体としては未確認。PSPICE の書き方の一部は読む（`SDT()`、`B` 電源の `limit(x,low,high)`、[`.DC`](REFERENCE_MANUAL.ja.md#dc-の掃引) の掃引など） |
 | 暗号化された部分 | 読めない |
 
 kirimaspice のテストに、ファウンドリのファイルは使っていません。そのようなファイルとその中身は、
@@ -463,7 +505,7 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 既定では可変ではありません。`tstep`（`tmax` が短ければ `tmax`）で刻み、電源の角にも刻みを合わせます
 （[TRANSIENT_ANALYSIS](TRANSIENT_ANALYSIS.ja.md)）。`.OPTIONS ADAPTIVE_STEP=1` を指定すると、
 [LTE](GLOSSARY.ja.md#lte) から刻みを選び、`tmax` まで伸ばします。刻みを伸ばすには、`tstep` より長い `tmax` を
-与えてください。どちらを既定にするかは、ngspice-47 と比べてから決めます。
+与えてください。当面の既定は固定刻みです。二つの刻み方と ngspice-47 の比較は[表](TRANSIENT_ANALYSIS.ja.md#固定刻みと可変刻みの選び方)にあります。
 
 可変刻みの点は、切りのよい時刻に乗りません。値は `.MEASURE TRAN v1 FIND v(out) AT=1m` で読んでください。両側の点から
 補間します。
@@ -615,8 +657,8 @@ ngspice を入れていない Ubuntu 24.04 の v0.0.1 では、1,826 件のう�
 
 ### どのプラットフォームで動きますか？
 
-コミット `60c52d5` では、macOS 27.2.1（arm64）で GCC 16.2.0 を使って、CI では Ubuntu 24.04（x86-64）で
-GCC 13.3.0 と clang 18.1.3 を使って、ビルドとテストを行いました。Homebrew の clang 23.1.4 と Apple clang 21.0.0
+コミット `f61664b` では、macOS 27.3.0（arm64）で GCC 16.2.0 を使って、CI では Ubuntu 24.04（x86-64）で
+GCC と clang を使って、ビルドとテストを行いました（[結果](../README.ja.md#現状)）。Homebrew の clang 23.1.4 と Apple clang 21.0.0
 は 2026-11-14 には同じテストの結果でしたが、このコミットでは未確認です（`CMAKE_CXX_COMPILER` にそれぞれを
 指定してビルドし、CTest を実行すれば確かめられます）。Windows は試していません。WSL 2 の Ubuntu 24.04 なら CI と同じ
 システムなので、最初に試す候補になります。これも未確認です。
@@ -631,7 +673,7 @@ configure のときに OpenMP が見つかると、AC 解析は周波数の点�
 
 一般的なベンチマークは行っていません。[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#解析) に、BSIM3 と BSIM4 の
 インバータのリング発振器と、200 段の RC ラダーの過渡解析を測った結果と、再現のためのコマンドがあります。
-ngspice-47 のほうが約 2〜3 倍速く終わります。
+かかる時間は ngspice-47 の 1.4〜2.4 倍です（2026-12-25）。
 
 実用になる回路の大きさの目安として、100 Ω と 10 pF の RC ラダーを v0.0.1 で測りました。
 

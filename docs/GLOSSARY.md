@@ -4,7 +4,7 @@
 
 Terms used in the [README](../README.md), the [User Manual](USER_MANUAL.md),
 the [Reference Manual](REFERENCE_MANUAL.md) and the other documents, with
-what they mean in kirimaspice. **Updated 2026-12-23** for commit `c8575ad`.
+what they mean in kirimaspice. **Updated 2026-12-26** for commit `f61664b`.
 For practical questions see the [FAQ](FAQ.md).
 
 - [Netlists](#netlists) · [Sources and devices](#sources-and-devices) ·
@@ -27,7 +27,9 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="subcircuit"></a>subcircuit | A circuit defined between `.SUBCKT` and `.ENDS` and placed with an `X` element. Its name is not case-sensitive. Its internal nodes and elements get names such as `x1.n1` and `X1.R1` ([Reference Manual](REFERENCE_MANUAL.md#elements)) |
 | <a id="parameter"></a>parameter | A name defined with `.PARAM`, used in `{...}` expressions. The global `.PARAM` lines are read before the others, and of two definitions of a name the last is used. `.FUNC` defines a function for `{...}` expressions and `B` sources |
 | expression | A value in braces, `{...}`, evaluated with the ExprTk library; its numbers take scale factors, as in ngspice |
-| <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`, `noise` and `sp` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, and runs the analyses in its own order ([User Manual](USER_MANUAL.md#choose-the-analyses)) |
+| <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`, `noise` and `sp` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, in the order of the block; other commands change the circuit, repeat, and compute with the results ([User Manual](USER_MANUAL.md#compute-with-the-results)) |
+| <a id="plot"></a>plot | The results of one analysis. A raw file holds one for each analysis; in a control block each has a name, `op1`, `dc1`, `tran1` or `ac1`, by which commands read it later: `tran1.v(out)`, `setplot tran1` |
+| <a id="control-variable"></a>variable of a control block | A name that `let` gives a real or complex number or a whole waveform. It belongs to the plot of the analysis before it ([Reference Manual](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block)) |
 | <a id="scale-factor"></a>scale factor | A suffix that scales a number, in any case: `T`, `G`, `MEG`, `K`, `MIL`, `M` (milli), `U`, `N`, `P`, `F`, `A` (atto). Mega is `MEG` |
 
 ## Sources and devices
@@ -63,7 +65,7 @@ For practical questions see the [FAQ](FAQ.md).
 | Term | Meaning |
 | --- | --- |
 | <a id="operating-point"></a>operating point | The DC solution of the circuit, with capacitors open and inductors shorted (`.op`) |
-| <a id="dc-sweep"></a>DC sweep | Operating points while a source steps through a range (`.DC`). With two sources, the first is swept for each value of the second |
+| <a id="dc-sweep"></a>DC sweep | Operating points while a source, a resistor, the temperature or a parameter steps through a range (`.DC`). With two of them, the first is swept for each value of the second |
 | <a id="transient"></a>transient analysis | The solution over time (`.TRAN`), from an operating point or, with `UIC`, from the values of `.IC` |
 | <a id="ac-analysis"></a>AC analysis | The small-signal response over frequency (`.AC`), linearized at the operating point and driven by the AC inputs |
 | <a id="transfer-function"></a>transfer function | The small-signal DC gain from a source to an output, with the input and output resistances, at the operating point (`.TF`) |
@@ -107,7 +109,7 @@ For practical questions see the [FAQ](FAQ.md).
 
 | Term | Meaning |
 | --- | --- |
-| <a id="raw-file"></a>SPICE3 raw file | The waveform file of SPICE3 and ngspice, in ASCII (`--raw-out`) or binary (`--raw-binary-out`). Each analysis is a plot: a header listing the variables, then one value per variable for each point |
+| <a id="raw-file"></a>SPICE3 raw file | The waveform file of SPICE3 and ngspice, in ASCII (`--raw-out`) or binary (`--raw-binary-out`). Each analysis is a [plot](#plot): a header listing the variables, then one value per variable for each point |
 | scale variable | The first variable of a plot, against which the others are given: `time`, or the swept source |
 | `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN` or `AC` prints a table of its signals after that analysis; `.SAVE` limits the raw and SSF files to its signals ([User Manual](USER_MANUAL.md#save-the-results)) |
 | <a id="ssf"></a>SSF | kirimaspice's own binary waveform format (`-o`), with zstd-compressed data blocks. Its specification is not published yet |

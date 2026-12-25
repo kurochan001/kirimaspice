@@ -103,8 +103,7 @@ Small items with a direct effect on netlists written for ngspice.
   ngspice-45.2's raw file.
 - [x] **Analyses in `.control` blocks** (M): `op`, `dc` (also nested),
   `tran` and `ac`, read by their directives' parsers; `print` and `meas`
-  run too. Of the commands not run, `plot`, `set` and `run` are named in
-  an info message and the others in a warning
+  run too. A command that is not run is named in a message
   ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **A `B` expression that fails when it is evaluated** (S), as a
   person decided on 2026-12-06: the bodies of the functions a `B` line
@@ -123,6 +122,16 @@ Small items with a direct effect on netlists written for ngspice.
 - [x] **A `.control` block in its own order** (M): each command where it
   stands, as ngspice does, and `run` for the lines of the netlist
   (`AnalysisRequest`) ([netlist input](KNOWN_ISSUES.md#netlist-input)).
+- [x] **Computing with the results in a `.control` block** (L): numbers, whole waveforms and
+  complex numbers in `let`, `if`, `print`, `echo` and `alter`, with `mean()`, `vecmax()`, `db()`
+  and others, against ngspice-47 (`parser::evaluate_command`)
+  ([reference](docs/REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block)).
+- [x] **`alterparam` and `reset`** (M): the netlist read again with other parameters, also in a
+  loop ([reference](docs/REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block)).
+- [x] **`.DC` over a parameter** (M), and by `DEC`, `OCT` and `LIST`, as in PSpice
+  ([sweeps](docs/REFERENCE_MANUAL.md#sweeps-of-dc)).
+- [x] **`4k7`, `.OPTIONS SAVECURRENTS` and options without a value** (S)
+  ([numbers](docs/REFERENCE_MANUAL.md#numbers), [flags](docs/REFERENCE_MANUAL.md#flags-of-other-simulators)).
 
 ## 2. Analyses
 
@@ -363,6 +372,8 @@ commit.
 - [ ] **SSF** (M): a written specification, a scale for small values,
   exact block times, the version, and a file for DC sweeps
   ([command line and output](KNOWN_ISSUES.md#command-line-and-output)).
+- [x] **Table files with `wrdata`** (S), in the form of ngspice-47 (`output::write_data_table`)
+  ([form](docs/REFERENCE_MANUAL.md#table-files-wrdata)).
 - [x] **`run_netlist` of the Python tools with relative `.include`** (S):
   `run_file` runs a netlist file where it is, and `run_netlist` takes the
   directory of the text's relative paths as `base_dir`.
@@ -382,7 +393,7 @@ commit.
 - [x] **One directory of helpers** (S): `util/`, which has taken in `utils/`.
 - [x] **Split `netlist_parser.cpp`** (M) into the files of `src/parser/`, one for
   each stage of reading ([architecture](docs/ARCHITECTURE.md#parser)).
-- [ ] **Split the other large files** (S): `test_parser.cpp`, `circuit_graph.cpp`
+- [ ] **Split the other large files** (S): `test_parser.cpp`, `circuit_graph.cpp`, `directives.cpp`
   ([source code](KNOWN_ISSUES.md#source-code)).
 - [x] **The Monte Carlo "GPU" path** (S): removed. `MonteCarloBatchExecutor`
   had no GPU code and no caller; `MonteCarloExecutor::execute_dc_monte_carlo_fast`

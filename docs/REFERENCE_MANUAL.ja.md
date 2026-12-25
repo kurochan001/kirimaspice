@@ -2028,6 +2028,7 @@ flowchart TD
 `.DC` は、電源、抵抗、温度、またはネットリストのパラメーターを掃引します。
 
 ```spice
+Which load takes the most power
 .param rload=1k
 V1 in 0 5
 R1 in out 1k

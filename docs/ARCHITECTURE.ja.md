@@ -66,13 +66,24 @@ flowchart LR
 | `solvers` | DC、過渡、AC とほかの解析。`ConvergenceChecker`。線形ソルバーのインターフェースと KLU |
 | `analysis` | モンテカルロ、ワーストケース、NLopt による最適化、BSIM4 のパラメータ抽出 |
 | `measure` | `.MEASURE` 風の測定をする `MeasureEngine` |
-| `output` | SPICE3 raw（ASCII とバイナリ）、SSF、AC の CSV、Touchstone、WAV |
+| `output` | SPICE3 raw（ASCII とバイナリ）、SSF、AC と `.DISTO` と `.MC` の CSV、`wrdata` のテキストの表、Touchstone、WAV |
 | `core` | 型（`SimulationConfig`、`IntegrationMethod`）、行列（`SparseMatrix`、`MNASystem`）、定数、デバイスの補助、導関数（`Dual`） |
 | `util` | ヘッダーだけ。文字列の補助、式の定数と `.FUNC` の関数と名前、倍率（`units.hpp`）、電源の書式、`MemoryPool` |
 
 `include/kirimaspice/transient.h` は、ミックスドシグナルの過渡解析のセッションの C インターフェースです
 （[過渡解析](#過渡解析)を参照）。`src/solvers/transient_c.cpp` がそれを実装し、CMake が共有ライブラリ
 `kirimaspice_c` にビルドします。
+
+いくつもの場所で使う部品です。
+
+| 部品 | 役割 |
+| --- | --- |
+| `circuit/behavioral_lines` | 解の式を含む `B`、`E`、`G`、`R`、`C`、`L` の行を、1 つの形に書き直す |
+| `circuit/signal_expression` | その式と `par('...')` の式を 1 回だけコンパイルし、点ごとに評価する |
+| `util/time_functions` | 時間についての関数の一覧：`ddt`、`sdt`、`idt`、`idtmod`、`delay`、`absdelay` |
+| `solvers/output_signal` | `v(a,b)`、`i(V1)`、`@M1[gm]` のような出力を読み、解の中からその値を取り出す |
+| `solvers/operating_point_table` | トランジスタとダイオードの動作点の値 |
+| `measure/analysis_measures` | 解析の測定。出力にも、`.control` ブロックのコマンドにも使う |
 
 ## プログラムの 1 回の実行
 
@@ -169,6 +180,8 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
    解析を順に実行します（`ControlSweeps::before_reset`）。
    `let x=v(b)[3]` のように結果の要るコマンドは、直前の解析をその場で実行します（`solvers::run_requested_analysis`。そのために
    読み直した回路を使います）。結果は `AnalysisRequest::result` に残り、プログラムは後で、計算し直さずにそこから出力を書きます。
+   `wrdata` も同じで、解析に `DataFileRequest` を残し、プログラムがほかの出力と一緒に表を書きます
+   （`output::write_data_table`）。
 
 ```mermaid
 flowchart TD
@@ -282,9 +295,9 @@ TSTOP を取ります。
 
 | 種類 | ファイル |
 | --- | --- |
-| 受動素子、結合、線路 | resistor、capacitor、inductor、mutual_inductance、tline_lossless、tline_lossy |
-| 電源 | voltage_source、current_source（どちらも `waveform.hpp` の波形と一緒に）、behavioral_source、vcvs、vccs、cccs、ccvs |
-| ダイオードとバイポーラ | diode、bjt（bjt_npn と bjt_pnp は別名）、epitaxial_layer（バイポーラトランジスタの `RCO` の層 `<名前>#rco`） |
+| 受動素子、結合、線路、スイッチ | resistor、capacitor、inductor、mutual_inductance、tline_lossless、tline_lossy（時間応答は line_exponentials）、switch |
+| 電源 | voltage_source、current_source（どちらも `waveform.hpp` の波形と一緒に。`TRNOISE` と `TRRANDOM` は random_waveform）、behavioral_source（`FREQ` の表は frequency_response、過渡解析でのその応答は rational_response）、vcvs、vccs、cccs、ccvs |
+| ダイオードとバイポーラ | diode、piecewise_diode（`RON`、`ROFF`、`VFWD` などのあるカード）、bjt（bjt_npn と bjt_pnp は別名）、epitaxial_layer（バイポーラトランジスタの `RCO` の層 `<名前>#rco`） |
 | MOSFET | mosfet_base、mosfet_level1、mosfet_level3、mosfet_bsim3（bsim3_core と一緒に）、mosfet_bsim4（bsim4_core とそのパラメータと一緒に。bsim_equations は BSIM3 と BSIM4 に共通の方程式）、mosfet_sic、finfet |
 | パワー素子とそのほか | power_mosfet（`VDMOS` 型のカード。チャネルと、ドレインの抵抗 `<名前>#rd`。ボディダイオードには diode を使う）、self_heating（`THERMAL`。`HeatedElement` は素子の一部分をノードの温度で計算し、`HeatPath`（`<名前>#thermal`）はその熱を周囲へ運ぶ）、gan_hemt、vdmos（`LEVEL=20`）、igbt、jfet、mesfet、scr、triac |
 | ミックスドシグナルの境界 | bridge（`DacBridge` と `AdcBridge`。`A` の素子） |

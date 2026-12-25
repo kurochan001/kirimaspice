@@ -2,7 +2,7 @@
 
 [日本語](DEVELOPMENT.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-06** for commit `60c52d5`. This guide is for people who
+**Updated 2026-12-06** for commit `60c52d5`, and with the program since. This guide is for people who
 change kirimaspice: how to build it for development, how the tests are laid
 out and run, what to check before a push, and how to add a device model or
 fix a bug within the project's rules. [CONTRIBUTING](../CONTRIBUTING.md)

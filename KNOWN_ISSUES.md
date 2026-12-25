@@ -267,8 +267,7 @@ document also lists differences not decided there.
   reads `v(...)` and `i(...)` only and stops with `Undefined parameter
   [vdb]` (run on 2026-11-29). A `PARAM`
   may name measures of other analyses, where ngspice-47 stops with
-  `Undefined parameter` (run on 2026-12-24); `VAL=`, `AT=` and the like take
-  no measure, only parameters. The `meas`
+  `Undefined parameter` (run on 2026-12-24). The `meas`
   command of a `.control` block takes `param=` here as the directive
   does; ngspice-45.2's `meas` command fails on it. A nested sweep is
   measured once for each value of its outer source, on the inner sweep of
@@ -294,7 +293,7 @@ document also lists differences not decided there.
   and 8.56552e-01 there. Whether that comes from the rule of integration
   or from the points of the diode is not confirmed; to check, compare the
   raw files of the two programs. The `meas` command of a `.control` block is
-  read as a `.MEASURE` line and evaluated after its analysis, wherever it
+  read as a `.MEASURE` line and printed with its analysis, wherever it
   stands in the block. The values come from the time points of the fixed step: for an RC
   of 1 kΩ and 1 µF the delay of tau ln 2 = 0.693147 ms measures
   0.693202 ms with a step of 10 µs (`WHEN v(out)=0.5`, at `60c52d5`),
@@ -315,8 +314,10 @@ document also lists differences not decided there.
   (run on 2026-11-29).
 - **A `.control` block runs `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`,
   `noise`, `sp` and `run` in its order,** each with the device settings at that
-  command. `plot` and `set` are logged and not executed, and `quit` and `exit`
-  end the block. ngspice-47 runs the analysis lines of the netlist after the
+  command. Of the variables of `set` only those that shape the files of
+  [`wrdata`](docs/REFERENCE_MANUAL.md#table-files-wrdata) act; the others and `plot` are
+  logged and not used, commands that the program does not know, such as `write` and
+  `display`, are named in a warning, and `quit` and `exit` end the block. ngspice-47 runs the analysis lines of the netlist after the
   block in every case; here they are not run after a `run`, nor those of an
   analysis that the block has as a command. Of several `sp` only the last is run.
 
@@ -670,5 +671,6 @@ Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
   `include/`. The warning flags are set for the library; `src/main.cpp`,
   the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
-- **Large files.** Two source files have more than 2000 lines:
-  `tests/unit/test_parser.cpp` (4552) and `src/circuit/circuit_graph.cpp` (2274).
+- **Large files.** Three source files have more than 2000 lines (counted on
+  2026-12-26 at `f61664b`): `tests/unit/test_parser.cpp` (4552),
+  `src/circuit/circuit_graph.cpp` (2531) and `src/parser/directives.cpp` (2066).

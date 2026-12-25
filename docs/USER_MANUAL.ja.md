@@ -5,7 +5,8 @@
 このマニュアルでは、kirimaspice のビルド、ネットリストの書き方、プログラムが行う解析の実行、
 結果の読み方を説明します。**2026-12-06** にコミット `60c52d5` で見直しました。macOS 27.2.1（arm64）と
 GCC 16.2.0 でビルドし、プログラムは `kirimaspice v0.0.0` と表示しました。例が示す値は、そのビルドを
-実行して確かめました。
+実行して確かめました。その後もプログラムに合わせて直しています。2026-12-26 には、完全な形で載せた
+ネットリストが `f61664b` でどれもエラーなく動くことを確かめました。
 
 オプション、素子、ディレクティブ、出力形式を引くときは[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)を
 使ってください。間違っていることや足りないことは [KNOWN_ISSUES.md](../KNOWN_ISSUES.ja.md) にあります。
@@ -214,6 +215,7 @@ C1 out 0 1u
 | 雑音の大きさ | `.NOISE` | [フィルタの熱雑音](../examples/README.ja.md#フィルタの熱雑音) |
 | 増幅器のひずみの大きさ | `.DISTO` | [増幅器のひずみ](../examples/README.ja.md#増幅器のひずみ) |
 | 回路は振動するか、その速さ | `.PZ` | [RLC のステップ応答](../examples/README.ja.md#rlc-のステップ応答) |
+| 電力、平均、最大値、それが部品でどう変わるか | `.control` と `let` | [結果を使って計算する](#結果を使って計算する) |
 | トランジスタにどのモデルを使うか | `.MODEL` | [図で見る素子モデル](DEVICE_MODELS.ja.md#モデルを選ぶ) |
 
 プログラムが実行する解析は次のとおりです。
@@ -223,6 +225,7 @@ C1 out 0 1u
 | `.op`（または何も書かない） | DC 動作点 |
 | `.DC <電源> <開始> <終了> <刻み>` | 電源の DC スイープ |
 | `.DC <電源1> ... <電源2> <開始2> <終了2> <刻み2>` | 入れ子のスイープ。2 つ目の電源の値ごとに 1 つ目の電源を掃引 |
+| `.DC R1 1k 10k 1k`、`.DC TEMP -40 125 5`、`.DC PARAM rv 1k 10k 1k` | 抵抗、温度、パラメーターの同じスイープ。`DEC`、`OCT`、`LIST` も使える（[書式](REFERENCE_MANUAL.ja.md#dc-の掃引)） |
 | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]` | 過渡解析 |
 | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | 小信号 AC 解析 |
 | `.TF v(<ノード>) <電源>` | 電源から出力への小信号の直流の利得と、入力と出力の抵抗 |
@@ -261,6 +264,58 @@ op
 結果はコマンドの順に出ます。`run` は、`.tran` のようなネットリストの解析の行を、その場所で実行します。`run` がなければ、
 解析の行はブロックの後に実行します。`print` で解析の表に信号を追加できます。
 [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#プログラムが解析を選ぶ仕組み)に実行順を示します。
+
+### 結果を使って計算する
+
+`.control` ブロックのコマンドは、それより前の解析の結果を読めます。次の例は、負荷を三通りに変えて、それぞれが
+最後に受け取る電力と、電圧が 1 V を超える時刻を求めます。
+
+```spice
+Which load takes the most power
+V1 in 0 PULSE(0 5 0 1n 1n 1 2)
+R1 in out 1k
+C1 out 0 100n
+RL out 0 1k
+.control
+foreach r 500 1k 2k
+  alter RL = $r
+  tran 1u 1m
+  let p = v(out)^2/$r
+  let last = p[length(p)-1]
+  meas tran t1 when v(out)=1
+  echo RL = $r: $&last W and 1 V after $&t1 s
+end
+.endc
+.end
+```
+
+測定の結果のほかに、次の行を表示します。
+
+```text
+RL = 500: 0.00555556 W and 1 V after 3.05592e-05 s
+RL = 1k: 0.00625 W and 1 V after 2.55528e-05 s
+RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
+```
+
+電力がいちばん大きいのは `R1` と同じ値の負荷で、(5 V)²/(4 × 1 kΩ) = 6.25 mW です。その電圧が 1 V を超えるのは
+50 µs × ln(1/0.6) = 25.54 µs です。ngspice-47 も同じネットリストを読めます。
+
+| したいこと | 書き方 |
+| --- | --- |
+| 1 つの値や波形全体に名前を付ける | `let x = v(out)[3]`、`let p = v(out)*i(V1)` |
+| 平均、最大値、積分を求める | `mean(p)`、`vecmax(p)`、`integ(p)` |
+| AC で利得を dB で求める | `print db(v(out)/v(in))` |
+| 条件で分け、繰り返す | `if x > 1`、`while`、`repeat 5`、`foreach r 1k 2k` |
+| 素子や、ネットリストのパラメーターを変える | `alter R1 = 2k`。パラメーターは `alterparam rv=2k` の後に `reset` |
+| 直前より前の解析を読む | `tran1.v(out)`、または `setplot tran1` |
+| 1 行を表示する、表をファイルに書く | `echo x is $&x`、`wrdata out.txt v(out) p` |
+
+決まりはリファレンスマニュアルにあります：[1 つの値](REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)、
+[波形](REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)、[複素数](REFERENCE_MANUAL.ja.md#コマンドで複素数を使う)、
+[パラメーターの変更](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)、
+[表のファイル](REFERENCE_MANUAL.ja.md#表のファイルwrdata)。
+
+### すべての解析を繰り返す
 
 値が 1 つの `.TEMP` は、その値の `.OPTIONS TEMP` と同じです。複数の値では、すべての解析をそれぞれの
 値で実行します。それぞれの実行は `=== Temperature <t> °C ===` の行の後に続き、その実行の SSF、WAV、
@@ -463,6 +518,7 @@ DC 値だけを指定した電源も動作点を決めます。ソルバーは�
 | `-o <ファイル>` | SSF |
 | `--wav-out <ファイル>` | WAV 音声 |
 | （常に） | AC の結果の CSV |
+| `.control` ブロックのコマンド `wrdata <ファイル> <信号>` | 名指した信号と式のテキストの表（[書式](REFERENCE_MANUAL.ja.md#表のファイルwrdata)） |
 
 どの実行でもすべてのファイルを書くわけではありません。
 

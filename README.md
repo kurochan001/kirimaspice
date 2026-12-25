@@ -48,13 +48,13 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-24 commit `1717542` passed all of its 2,070 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51582051040) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/51457749047) installs ngspice and runs that test too.
+On 2026-12-26 commit `f61664b` passed all of its 2,383 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51853354817) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/51681301386) installs ngspice and runs that test too.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04, GCC or Clang, per job ([`1717542`](https://github.com/kurochan001/kirimaspice/actions/runs/51582051040)) | 2,070 | 2,069 | 0 | 1 | 0 |
-| macOS arm64, GCC 16.2.0, ngspice 47 (`1717542`, local) | 2,070 | 2,070 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC, ngspice installed ([`647838f`, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51457749047)) | 1,949 | 1,949 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job ([`f61664b`](https://github.com/kurochan001/kirimaspice/actions/runs/51853354817)) | 2,383 | 2,382 | 0 | 1 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`f61664b`, local) | 2,383 | 2,383 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC, ngspice installed ([`8a75dbe`, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51681301386)) | 2,139 | 2,139 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.1](https://github.com/kurochan001/kirimaspice/actions/runs/50571909847)) | 1,826 | 1,825 | 0 | 1 | 0 |
 | Debian 13, GCC 14.2, ngspice 44.2 (`13e1dbe`, local) | 1,809 | 1,809 | 0 | 0 | 0 |
 
@@ -109,6 +109,8 @@ Directives such as `.MODEL`, `.PARAM` and `.SUBCKT` define the circuit.
 The CLI runs `.TF`, `.SENS`, `.NOISE`, the distortion analysis `.DISTO` and the pole-zero analysis `.PZ`.
 `.MC` repeats the analyses with random part values and gives the statistics of the results,
 `.WCASE` gives their limits, and `.OPTIMIZE` searches for the part values that give a wanted result.
+A `.control` block runs analyses in loops and conditions, changes the circuit between them (`alter`, `alterparam`),
+computes with their results (`let p = v(a)*i(V1)`, `if vecmax(p) > 1`) and writes them to text tables (`wrdata`).
 The CLI names a directive that it skips, such as `.PLOT`, in a warning. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
 and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-library).
 
@@ -120,7 +122,7 @@ Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP
 The tables set kirimaspice beside SPICE simulators that are free to use;
 paid commercial products are left out. The first table was checked on
 2026-12-06 and the others on 2026-12-20, against the sources listed at the
-end of this section. "Not confirmed" marks what those sources did not
+end of this section; the column of kirimaspice is that of 2026-12-26. "Not confirmed" marks what those sources did not
 settle; it does not mean that the program lacks the feature. "Library only"
 marks what kirimaspice has in its C++ library and its tests but the program
 does not run.
@@ -147,7 +149,7 @@ does not run.
 | Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX workstations | Not confirmed |
 | Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
 | Mixed-signal | With kirimasim, through the C API and a VPI plugin | XSPICE digital models; Verilog or VHDL through `d_cosim` | Coupling through Python or VPI | Ideal logic gates (`A` devices) | Verilog and C++ blocks | Not confirmed | Not confirmed |
-| Tests | 1,949 CTest tests passed with ngspice on Ubuntu at `647838f` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
+| Tests | 2,139 CTest tests passed with ngspice on Ubuntu at `8a75dbe` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
 | Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
 | Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
 
@@ -156,11 +158,11 @@ does not run.
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Operating point | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| DC sweep | Yes, up to 2 nested sources | Yes, also over temperature | Yes | Yes, up to 3 sources | Yes | Yes, up to 2 nested sources | Yes |
+| DC sweep | Yes, up to 2 nested; of sources, resistors, the temperature and parameters | Yes, also over temperature | Yes | Yes, up to 3 sources | Yes | Yes, up to 2 nested sources | Yes |
 | Transient | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Small-signal AC | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Noise over frequency | Yes | Yes | Yes | Yes | Not confirmed | Yes | Yes |
-| Noise over time | No | `TRNOISE` sources | Not confirmed | Not confirmed | Yes, for linear circuits | Not confirmed | Not confirmed |
+| Noise over time | `TRNOISE` and `TRRANDOM` sources | `TRNOISE` sources | Not confirmed | Not confirmed | Yes, for linear circuits | Not confirmed | Not confirmed |
 | Transfer function (`.TF`) | Yes | Yes | Not confirmed | Yes | Not confirmed | Yes | Yes |
 | Sensitivity (`.SENS`) | DC and AC | DC and AC | Yes | Not confirmed | Not confirmed | DC and AC | DC |
 | Poles and zeros (`.PZ`) | Yes | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Not confirmed |
@@ -168,8 +170,8 @@ does not run.
 | Harmonics of a transient | `.FOUR` | `.FOUR` | `.FOUR`, `.FFT` | `.FOUR` | FFT of a waveform | `.FOUR` | `.FOUR` |
 | S-parameters (`.SP`) | Yes, a Touchstone file | `.SP` | `.LIN` | `.NET` (network parameters) | Not confirmed | Not confirmed | Not confirmed |
 | Periodic steady state | No | `.PSS`, experimental | Harmonic balance | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
-| Parameter sweep | `.STEP PARAM`, one line | Loop in a `.control` script | `.STEP` | `.STEP` | Yes | Not confirmed | Not confirmed |
-| Temperature sweep | `.TEMP` with a list | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | Yes | Not confirmed | `.TEMP` |
+| Parameter sweep | `.STEP PARAM`, one line; `.DC PARAM`; loop in a `.control` block | Loop in a `.control` script | `.STEP` | `.STEP` | Yes | Not confirmed | Not confirmed |
+| Temperature sweep | `.TEMP` with a list, `.DC TEMP` | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | Yes | Not confirmed | `.TEMP` |
 | Monte Carlo | [`.MC`](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis) | Loop in a `.control` script | `.SAMPLING` | Not confirmed | Yes | Not confirmed | Not confirmed |
 | Measurements | `.MEASURE` | `.MEAS` | `.MEASURE` | `.MEAS` | `.MEAS` | Not confirmed | Not confirmed |
 
@@ -183,7 +185,7 @@ does not run.
 | Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS | VDMOS | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |
 | Bipolar transistor | Gummel–Poon | Gummel–Poon, VBIC, HICUM | Spice3's model, VBIC, HICUM, FBH | Not confirmed | Not confirmed | Gummel–Poon | Yes |
 | JFET and MESFET | Both (`J` level 1, `Z` Statz) | Both | Most of Spice3's models | MESFET; JFET not confirmed | JFET; MESFET not confirmed | Both | JFET |
-| Transmission lines | Lossless `T`, lossy `O` (approximate in a transient) | `T`, `O`, `Y`, coupled `P`, RC line `U` | `T`, `O` | `T`, `O`, RC line `U` | Not confirmed | `T`, `O`, RC line `U` | Yes |
+| Transmission lines | Lossless `T`, lossy `O` | `T`, `O`, `Y`, coupled `P`, RC line `U` | `T`, `O` | `T`, `O`, RC line `U` | Not confirmed | `T`, `O`, RC line `U` | Yes |
 | Switches | [`S`, `W`](docs/FAQ.md#how-do-i-write-a-switch) | `S`, `W` | Not confirmed | `S`, `W` | Not confirmed | `SW`, `CSW` models | Not confirmed |
 | Behavioral source | `B`, `POLY` of `E`, `F`, `G`, `H` | `B`, `POLY` | Expressions with user functions | Not confirmed | C++ and Verilog blocks | Not confirmed | Not confirmed |
 
@@ -206,11 +208,11 @@ No table here compares speed: see [How fast is it?](docs/FAQ.md#how-fast-is-it)
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Netlists of other programs | Follows ngspice where dialects differ; others not confirmed | Modes for PSPICE, LTspice and HSPICE | XDM translates HSPICE and PSPICE netlists | Not confirmed | SPICE netlists and other makers' models | SPICE2 | — |
-| Waveform files | SPICE3 raw (ASCII, binary), SSF, WAV; AC as CSV; Touchstone | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
+| Netlists of other programs | Follows ngspice where dialects differ; reads [many forms of LTspice](docs/PORTING.md#netlists-written-for-ltspice); others not confirmed | Modes for PSPICE, LTspice and HSPICE | XDM translates HSPICE and PSPICE netlists | Not confirmed | SPICE netlists and other makers' models | SPICE2 | — |
+| Waveform files | SPICE3 raw (ASCII, binary), SSF, WAV; AC as CSV; text tables; Touchstone | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
 | Viewing a waveform | No window; the [Python tools](docs/USER_MANUAL.md#use-the-python-tools) plot with matplotlib | Built-in plots | Other programs | Built-in viewer | Built-in viewer | nutmeg | Line-printer plots |
 | Drawing a schematic | No | With KiCad, Qucs-S or XSCHEM | With gEDA or Qucs-S | Built-in editor | Built-in editor | Not confirmed | No |
-| Automation | Python tools; part of `.control` | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |
+| Automation | Python tools; `.control` scripts, without some commands | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |
 
 <details>
 <summary>Sources (first table 2026-12-06, the others 2026-12-20)</summary>
@@ -313,11 +315,10 @@ The [documentation guide](docs/README.md) helps choose a document by what
 you want to do.
 
 - [User Manual](docs/USER_MANUAL.md): building, writing a netlist, running and reading the results, the Python tools
-- [Examples](examples/README.md): 19 small netlists with their analytic solutions and figures
+- [Examples](examples/README.md): 20 small netlists with their analytic solutions and figures, checked by CTest
 - [Device models in pictures](docs/DEVICE_MODELS.md): which model to choose and which parameter shapes which part of its curve
 - [Reference Manual](docs/REFERENCE_MANUAL.md): options, elements, directives, output formats and the C interface
 - [How the circuit solver works](docs/SOLVER_ALGORITHMS.md): MNA, device stamps, Newton iteration, integration and error estimation, followed in an RC circuit
-- [Examples](examples/README.md): small netlists with analytic solutions, checked by CTest
 - [Mixed-signal simulation](docs/MIXED_SIGNAL.md): connecting SystemVerilog signals in kirimasim to SPICE nodes, with the M1–M5 results
 - [Moving from ngspice](docs/PORTING.md): what is the same, and a checklist for a netlist
 - [Glossary](docs/GLOSSARY.md): the terms the documents use
@@ -351,7 +352,7 @@ This repository is part of the kirimasim series. [kirimasim's README](https://gi
 ## License
 
 kirimaspice is licensed under the Apache License 2.0 with LLVM Exceptions
-(`Apache-2.0 WITH LLVM-exception`; see [LICENSE](LICENSE)). Six files that
+(`Apache-2.0 WITH LLVM-exception`; see [LICENSE](LICENSE)). Seven files that
 are based on the BSIM4 4.8.3 model code are also under ECL-2.0, as their
 headers say. KLU and BTF, which are linked dynamically from the system, are
 under LGPL-2.1-or-later. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

@@ -2,7 +2,7 @@
 
 [日本語](DEVICE_MODELS.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Written 2026-12-23** for commit `c8575ad`. This guide shows what each
+**Written 2026-12-23** for commit `c8575ad`, and updated with the program since. This guide shows what each
 semiconductor model of kirimaspice does, which parameter causes which part
 of a curve, and which model to choose. Every curve is a run of the program,
 drawn by `tools/device_figures.py`, and the card that gave it stands in the

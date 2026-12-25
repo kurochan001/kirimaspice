@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-23** for commit `c8575ad`. Choose a document by what you
+**Updated 2026-12-26** for commit `f61664b`. Choose a document by what you
 want to do. The guides and manuals say near their top the commit they were
 checked against, and KNOWN_ISSUES and the examples say the commit of their
 measurements; when a document and the program disagree, the program is
@@ -26,6 +26,7 @@ a result.
 | Which diode or transistor model do I need, and what does a parameter do to the curve? | [Device models in pictures](DEVICE_MODELS.md) | [Reference Manual: models](REFERENCE_MANUAL.md#models) |
 | Which analysis answers my question? | [Choose the analyses](USER_MANUAL.md#choose-the-analyses) | [One amplifier, five analyses](../examples/README.md#one-amplifier-five-analyses) |
 | Does a device model include noise, charge and temperature? | [What each device model includes](REFERENCE_MANUAL.md#what-each-device-model-includes) | [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) |
+| How do I repeat an analysis and compute with its results in the netlist? | [User Manual: a `.control` block](USER_MANUAL.md#compute-with-the-results) | [Reference Manual](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block) |
 | How do I drive it from Python? | [User Manual: Python tools](USER_MANUAL.md#use-the-python-tools) | |
 | How is the code organised? | [Architecture](ARCHITECTURE.md) | |
 | How do I change the code, test it and push? | [Development](DEVELOPMENT.md) | [CONTRIBUTING](../CONTRIBUTING.md), [CLAUDE.md](../CLAUDE.md) |
@@ -34,9 +35,9 @@ a result.
 ## Use kirimaspice
 
 - [User Manual](USER_MANUAL.md): building, writing a netlist, choosing the
-  analyses, saving and reading the results, the Python tools,
-  convergence, exit codes and troubleshooting.
-- [Examples](../examples/README.md): 17 small netlists with their analytic
+  analyses, computing with the results in a `.control` block, saving and
+  reading them, the Python tools, convergence, exit codes and troubleshooting.
+- [Examples](../examples/README.md): 20 small netlists with their analytic
   solutions and figures, from a voltage divider to an amplifier, an inverter
   and a reflecting line; CTest checks each of them.
 - [Device models in pictures](DEVICE_MODELS.md): choosing a diode or transistor

@@ -6,7 +6,8 @@ This manual covers building kirimaspice, writing a netlist, running the
 analyses the program offers and reading the results. It was reviewed on
 **2026-12-06** against commit `60c52d5`, built on macOS 27.2.1 (arm64)
 with GCC 16.2.0; the program reported `kirimaspice v0.0.0`, and the values
-its examples show were checked by running that build.
+its examples show were checked by running that build. It is updated with the
+program since; on 2026-12-26 its complete netlists ran without an error at `f61664b`.
 
 For lookup by option, element, directive or output format, use the
 [Reference Manual](REFERENCE_MANUAL.md). For what is known to be wrong or
@@ -242,6 +243,7 @@ More questions have an analysis of their own, each with an example to run:
 | How much noise is there? | `.NOISE` | [Thermal noise of a filter](../examples/README.md#thermal-noise-of-a-filter) |
 | How much does an amplifier distort? | `.DISTO` | [Distortion of an amplifier](../examples/README.md#distortion-of-an-amplifier) |
 | Does the circuit ring, and how fast? | `.PZ` | [RLC step response](../examples/README.md#rlc-step-response) |
+| What is the power, the mean or the largest value, and for which part? | `.control` with `let` | [Compute with the results](#compute-with-the-results) |
 | Which model should a transistor have? | `.MODEL` | [Device models in pictures](DEVICE_MODELS.md#choose-a-model) |
 
 The program runs these analyses:
@@ -251,6 +253,7 @@ The program runs these analyses:
 | `.op` (or nothing) | DC operating point |
 | `.DC <source> <start> <stop> <step>` | DC sweep of a source |
 | `.DC <src1> ... <src2> <start2> <stop2> <step2>` | nested sweep; the first source is swept for each value of the second |
+| `.DC R1 1k 10k 1k`, `.DC TEMP -40 125 5`, `.DC PARAM rv 1k 10k 1k` | the same sweep of a resistor, the temperature or a parameter, also by `DEC`, `OCT` and `LIST` ([forms](REFERENCE_MANUAL.md#sweeps-of-dc)) |
 | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]` | transient |
 | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | small-signal AC |
 | `.TF v(<node>) <source>` | the small-signal DC gain from the source to the output, and the input and output resistances |
@@ -294,6 +297,60 @@ The results stand in the order of the commands. `run` runs the analysis lines
 of the netlist, as `.tran`, where it stands; without it they follow the block.
 Use `print` to add signals to an analysis table. More is in the
 [reference manual](REFERENCE_MANUAL.md#how-the-program-chooses-analyses).
+
+### Compute with the results
+
+The commands of a `.control` block read the results of the analyses before them.
+This one tries three loads and gives the power that each takes at the end, and
+the time at which its voltage passes 1 V:
+
+```spice
+Which load takes the most power
+V1 in 0 PULSE(0 5 0 1n 1n 1 2)
+R1 in out 1k
+C1 out 0 100n
+RL out 0 1k
+.control
+foreach r 500 1k 2k
+  alter RL = $r
+  tran 1u 1m
+  let p = v(out)^2/$r
+  let last = p[length(p)-1]
+  meas tran t1 when v(out)=1
+  echo RL = $r: $&last W and 1 V after $&t1 s
+end
+.endc
+.end
+```
+
+Beside the measures it prints these lines:
+
+```text
+RL = 500: 0.00555556 W and 1 V after 3.05592e-05 s
+RL = 1k: 0.00625 W and 1 V after 2.55528e-05 s
+RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
+```
+
+The load equal to `R1` takes the most, (5 V)²/(4 × 1 kΩ) = 6.25 mW, and its voltage
+passes 1 V after 50 µs × ln(1/0.6) = 25.54 µs. ngspice-47 reads the same netlist.
+
+| To | Write |
+| --- | --- |
+| name a number or a whole waveform | `let x = v(out)[3]`, `let p = v(out)*i(V1)` |
+| take the mean, the largest value, the integral | `mean(p)`, `vecmax(p)`, `integ(p)` |
+| get a gain in dB in AC | `print db(v(out)/v(in))` |
+| decide and repeat | `if x > 1`, `while`, `repeat 5`, `foreach r 1k 2k` |
+| change an element, or a parameter of the netlist | `alter R1 = 2k`; `alterparam rv=2k` and then `reset` |
+| read an analysis before the last one | `tran1.v(out)`, or `setplot tran1` |
+| write a line, or a table to a file | `echo x is $&x`, `wrdata out.txt v(out) p` |
+
+The rules are in the Reference Manual: [numbers](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block),
+[waveforms](REFERENCE_MANUAL.md#waveforms-in-the-commands-of-a-control-block),
+[complex numbers](REFERENCE_MANUAL.md#complex-numbers-in-the-commands),
+[other parameter values](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block) and
+[table files](REFERENCE_MANUAL.md#table-files-wrdata).
+
+### Repeat every analysis
 
 `.TEMP` with one value means `.OPTIONS TEMP` with that value. With several
 values, every analysis runs at each of them, each run after a line
@@ -538,6 +595,7 @@ shows where this point falls on the gain and phase curves.
 | `-o <file>` | SSF |
 | `--wav-out <file>` | WAV audio |
 | (always) | CSV of the AC result |
+| the command `wrdata <file> <signals>` of a `.control` block | a text table of the signals and expressions that it names ([form](REFERENCE_MANUAL.md#table-files-wrdata)) |
 
 Not every run writes every file:
 
