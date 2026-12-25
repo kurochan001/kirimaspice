@@ -186,7 +186,9 @@ std::vector<std::size_t> BehavioralSource::unknowns_read(std::size_t num_nodes) 
     return places;
 }
 
-bool BehavioralSource::ac_stamps_tell_all(const DenseVector& at, std::size_t num_nodes) const {
+std::optional<std::string> BehavioralSource::missing_in_ac_stamps(const DenseVector& at,
+                                                                 std::size_t num_nodes) const {
+    const std::string needed = "an expression that is linear in its ddt(), without a product of two or one inside another";
     // Beside the given voltages, so that no factor of a ddt() is 0 by chance
     DenseVector x = at;
     Real move = 1e-3;
@@ -203,12 +205,12 @@ bool BehavioralSource::ac_stamps_tell_all(const DenseVector& at, std::size_t num
         for (Real size = 1.0; count > 0 && size < 1e13; size *= 1e3) {
             const Real change = at_rates(size) - still;
             const Real back = at_rates(-size) - still, twice = at_rates(2.0 * size) - still;
-            if (part < count && change != 0.0) return false;
+            if (part < count && change != 0.0) return needed;
             const Real rounding = 1e-6 * std::abs(change) + 1e-14 * std::abs(still);
-            if (!(std::abs(change + back) <= rounding && std::abs(twice - 2.0 * change) <= 2.0 * rounding)) return false;
+            if (!(std::abs(change + back) <= rounding && std::abs(twice - 2.0 * change) <= 2.0 * rounding)) return needed;
         }
     }
-    return true;
+    return std::nullopt;
 }
 
 void BehavioralSource::reset_state() {

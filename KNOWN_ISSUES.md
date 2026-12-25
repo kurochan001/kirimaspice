@@ -442,10 +442,9 @@ says otherwise.
     manual. `PCLM=0` turns the channel-length modulation off, where ngspice
     stops. `NOIMOD` 5 and 6 give a transistor the same noise when drain
     and source change places.
-- **BSIM4 leaves two parts of the model out,** and names their switches and
+- **BSIM4 leaves one part of the model out,** and names its switch and its
   parameters in a warning: a substrate or a gate that is not silicon
-  (`MTRLMOD=1`), and the time that the channel charge needs (`TRNQSMOD`,
-  `ACNQSMOD`). `CAPMOD` 0 to 2, `MOBMOD` 0 to 6, `RDSMOD` 0 and 1, `RGATEMOD` 0
+  (`MTRLMOD=1`). `TRNQSMOD` and `ACNQSMOD` 0 and 1, `CAPMOD` 0 to 2, `MOBMOD` 0 to 6, `RDSMOD` 0 and 1, `RGATEMOD` 0
   to 3, `RBODYMOD` 0 to 2, `TEMPMOD` 0 to 3 and `WPEMOD` 0 and 1 are there.
   Each of the other parameters of a card changes the DC and AC currents of
   all four terminals as in ngspice-47 (runs of 2026-12-25), except for the
@@ -474,6 +473,13 @@ says otherwise.
   the drain current that of `U0=0.055`; in ngspice-47 it is that of `U0=0.05`
   (run 2026-12-25). The saturation velocity, the threshold voltage, K2 and
   ETA0 agree.
+- **The noise of BSIM4's gate electrode with `RGATEMOD=2` is larger than in
+  ngspice-47.** Here it is that of its resistance, 4kT·R. The BSIM4 4.8.3 code
+  (b4noi.c) divides it over the electrode and the channel, and takes for the
+  channel a resistance that has the electrode's in it already. With
+  `VTH0=0.4 RGATEMOD=2 RSHG=5`, W/L = 10 µm / 1 µm, V<sub>G</sub> = 0.7 V behind
+  200 Ω and 2 kΩ from the drain to 1.2 V, the noise at the drain is 10.233 nV/√Hz
+  at 100 MHz, and 10.215 there (run 2026-12-25).
 - **In AC, BSIM4's leakage with `GIDLMOD=1` and `KGIDL` differs from
   ngspice-47.** The factor of `KGIDL` depends on the voltage between bulk
   and drain. The AC of ngspice-47 leaves its change with the drain voltage

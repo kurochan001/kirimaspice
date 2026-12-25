@@ -639,6 +639,10 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             if (!device->is_linear()) junctions.push_back(device.get());
         }
     }
+    // A current with a relaxation time is an unknown of its own, as that of a coil is
+    const BranchId first_delayed = branches;
+    for (const auto* device : junctions) branches += device->delayed_currents();
+    std::vector<devices::DelayedCurrent> delayed;
     solvers::apply_temperature_to_devices(circuit, config.temperature, config.gmin);
     // The small-signal test source does not change the netlist's DC bias. A
     // linear circuit has the same small signal at any bias.
@@ -675,9 +679,9 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         } else if (device->type() == DeviceType::MOSFET_BSIM3_P) {
             static_cast<const devices::MOSFET_BSIM3_P&>(*device).stamp_small_signal(system.G, bias, add_charge);
         } else if (device->type() == DeviceType::MOSFET_BSIM4_N) {
-            static_cast<const devices::MOSFET_BSIM4_N&>(*device).stamp_small_signal(system.G, bias, add_charge);
+            static_cast<const devices::MOSFET_BSIM4_N&>(*device).stamp_small_signal(system.G, bias, add_charge, delayed);
         } else if (device->type() == DeviceType::MOSFET_BSIM4_P) {
-            static_cast<const devices::MOSFET_BSIM4_P&>(*device).stamp_small_signal(system.G, bias, add_charge);
+            static_cast<const devices::MOSFET_BSIM4_P&>(*device).stamp_small_signal(system.G, bias, add_charge, delayed);
         } else if (device->type() == DeviceType::BJT_NPN) {
             static_cast<const devices::BJT_NPN&>(*device).stamp_small_signal(system.G, bias, add_capacitance, add_charge);
         } else if (device->type() == DeviceType::BJT_PNP) {
@@ -697,6 +701,21 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         } else if (device->type() != DeviceType::MUTUAL_INDUCTANCE && device->type() != DeviceType::CAPACITOR) {
             add_ac_stamp(*device, bias, fixed_branches, system, add_capacitance, other_charges);
         }
+    }
+    // i + tau di/dt = the sum of g v + c dv/dt, with tau = 1 / rate
+    for (std::uint32_t row = system.num_nodes + first_delayed; const auto& i : delayed) {
+        if (i.from != NODE_GND) system.G.add_entry(i.from - 1, row, 1.0);
+        if (i.to != NODE_GND) system.G.add_entry(i.to - 1, row, -1.0);
+        system.G.add_entry(row, row, 1.0);
+        if (i.rate > 0.0) {
+            other_charges[row][row] += 1.0L / i.rate;
+            for (std::size_t k = 0; k < i.nodes.size(); ++k) {
+                if (i.nodes[k] == NODE_GND) continue;
+                system.G.add_entry(row, i.nodes[k] - 1, -i.g[k]);
+                other_charges[row][i.nodes[k] - 1] -= i.c[k];
+            }
+        }
+        ++row;
     }
     for (const auto& [row, columns] : other_charges) {
         const auto port_of = [&](std::uint32_t index) {

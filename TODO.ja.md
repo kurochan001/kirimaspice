@@ -214,7 +214,9 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   素子分離の応力、ウェルの近接効果です。電流は ngspice-47 と 10<sup>−8</sup> まで一致します。
 - [x] **BSIM4 の基板抵抗**（M）。`RBODYMOD` 1 と 2、およびその雑音です。DC と AC の電流は ngspice-47 と
   10<sup>−7</sup> まで一致します。
-- [ ] **BSIM4 のチャネル電荷の応答の遅れ**（L）。`TRNQSMOD` と `ACNQSMOD` です。
+- [x] **BSIM4 のチャネル電荷の遅れ**（M）。`ACNQSMOD` と `TRNQSMOD` です。ngspice-47 と、AC の電流は 10<sup>−9</sup> 以内、
+  過渡解析の電流は 0.1 ps 刻みで 2·10<sup>−5</sup> 以内で一致します。
+- [ ] **BSIM4 の高誘電率膜とメタルゲート**（M）。`MTRLMOD=1` です。
 - [x] **BSIM4 のゲート誘起リーク電流**（M）。GIDL と GISL を、`GIDLMOD` の 0 と 1 の両方で計算します。12 種類のカードを
   60 点ずつのバイアスで比べ、NMOS でも PMOS でも、4 端子の電流が ngspice-47 と 5·10<sup>−6</sup> 以内で一致します。
 - [x] **BSIM4 のポリシリコンゲートの空乏化**（S）。`NGATE` によるゲート電圧の低下を 1 か所（`effective_gate_voltage`）で

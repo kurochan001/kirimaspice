@@ -209,7 +209,9 @@ BSIM4Core::BSIM4Core(const BSIM4Params& params, bool p_channel)
     : params_(completed(params, p_channel)), dimensions_(params_.effective_dimensions()),
       drain_geometry_(params_.junction_geometry(false)), source_geometry_(params_.junction_geometry(true)),
       polarity_(p_channel ? -1.0 : 1.0),
-      pocket_amplitude_(params_.asymmetric_pocket_amplitude()) {}
+      pocket_amplitude_(params_.asymmetric_pocket_amplitude()),
+      electrode_resistance_(params_.has_channel_delay() && params_.rgatemod == 2 ? params_.gate_electrode_resistance()
+                                                                                 : 0.0) {}
 
 BSIM4Core::Constants BSIM4Core::constants(Real given_temperature) const {
     const auto& p = params_;
@@ -219,6 +221,7 @@ BSIM4Core::Constants BSIM4Core::constants(Real given_temperature) const {
     const Real temp = k.temperature = guard_positive(given_temperature, p.tnom);
     k.vt = bsim4_thermal_voltage(temp);
     k.coxe = guard_positive(p.epsrox, 3.9) * eps0 / guard_positive(p.toxe, 5e-10);
+    k.channel_capacitance = k.coxe * dimensions_.cv_width * dimensions_.cv_length;
     k.flat_band = zero_bias_flat_band(temp);
 
     k.narrow_width = p.toxe * p.phi / (weff + p.w0);
@@ -418,6 +421,14 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
         const Voltage input = current.input_conductance * mult_current;
         op.input_conductance = input.value;
         op.d_input_conductance = input.slope;
+        if (params_.has_channel_delay()) {
+            // tau = Rii Coxe WeffCV LeffCV (BSIM4 manual, section 9.1.1). With
+            // RGATEMOD = 2 the electrode is in series with Rii (b4ld.c).
+            const Voltage rate = current.input_conductance /
+                                 (k.channel_capacitance * (1.0 + electrode_resistance_ * input));
+            op.charge_rate = rate.value;
+            op.d_charge_rate = rate.slope;
+        }
         op.vth = polarity_ * channel.th.vth.value;
         op.vdsat = polarity_ * channel.th.vdsat.value;
 
@@ -613,6 +624,12 @@ std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, const C
     return physical_charges(forward(), bias.reverse_mode, polarity_);
 }
 
+Real BSIM4Core::oxide_capacitance() const {
+    const auto& p = params_;
+    const Real area = dimensions_.cv_length * dimensions_.cv_width * p.nf * p.m * p.mult_q;
+    return area * (p.epsrox * eps0 / p.toxe);
+}
+
 BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real temperature,
                                             Real theta0vb0, BSIM4ChargeJacobian* jacobian) const {
     if (jacobian) *jacobian = {};
@@ -628,9 +645,10 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     std::optional<Constants> own;
     const Constants& k = constants_at(temperature, own);
     const Real coxe = p.epsrox * eps0 / p.toxe;
+    const Real oxide_cap = oxide_capacitance();
     if (p.capmod == 0) {
         return charges_with_jacobian([&](const auto& v) {
-            return piecewise_charges(v, k, theta0vb0, area * coxe);
+            return piecewise_charges(v, k, theta0vb0, oxide_cap);
         }, voltages, jacobian);
     }
 
@@ -641,7 +659,6 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
         const auto th = compute_threshold(bias, k, theta0vb0);
         const T vgb = bias.vgs_eff - (bias.vbs_eff < 0.0 ? bias.vbs_eff : p.phi - bias.phis);
         const T abulk = th.abulk0 * charge_body_factor(bias, th) * k.cv_abulk;
-        const Real oxide_cap = area * coxe;
         const T raw = bias.vgs_eff - th.vth;
         const T nvt = th.n * vt;
         T vgst;
@@ -1165,7 +1182,7 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
 
     // BSIM4 9.6. The single-finger channel conductance is available
     // before multiplication by Vdseff, including at zero drain bias.
-    const T input_conductance = params_.has_intrinsic_gate_resistance() ?
+    const T input_conductance = params_.has_intrinsic_gate_resistance() || params_.has_channel_delay() ?
         params_.xrcrg1 * (conductance + params_.xrcrg2 * beta * Vt) : T(0.0);
 
     // The limit of the velocity at the source end (BSIM4 manual, section 5.9.2;

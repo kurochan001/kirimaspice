@@ -236,12 +236,17 @@ public:
     /// Is device linear? (R, C, L, independent sources are true)
     virtual bool is_linear() const = 0;
 
-    /// Whether the AC stamps at all voltages tell the whole of a nonlinear
-    /// device's equations, from which .DISTO takes their curvature. An equation
-    /// that multiplies two rates of change does not show it there: the product
-    /// has no slope while nothing changes. `x` holds the node voltages, then
-    /// the branch currents.
-    virtual bool ac_stamps_tell_all(const DenseVector& /*x*/, std::size_t /*num_nodes*/) const { return true; }
+    /// Nothing where the AC stamps at all voltages tell the whole of a
+    /// nonlinear device's equations, from which .DISTO takes their curvature;
+    /// else what they would need for it. An equation that multiplies two rates
+    /// of change does not show it there: the product has no slope while nothing
+    /// changes. `x` holds the node voltages, then the branch currents.
+    virtual std::optional<std::string> missing_in_ac_stamps(const DenseVector& /*x*/,
+                                                            std::size_t /*num_nodes*/) const { return std::nullopt; }
+
+    /// The number of currents of its small signal that have a relaxation time.
+    /// Each is an unknown of .PZ.
+    virtual std::uint32_t delayed_currents() const { return 0; }
 
     /// The places in such an x of what a nonlinear device's equations read
     /// besides the voltages of its nodes(). The AC stamp may have no entry for

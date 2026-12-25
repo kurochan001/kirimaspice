@@ -873,7 +873,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 | 1 (default) | level 1 (square law) | warning, once per card | `KP`, `W`, `L`, `VTH`, `KF`, `AF`, `M`, `AD`, `AS`, `PD`, `PS`, `NRD`, `NRS`. Other names draw a warning. |
 | 3 | SPICE level 3 | warning | `W`, `L` (default 100 µm), `M` (default 1), `AD`, `AS`, `PD`, `PS` (default 0), `NRD`, `NRS` (default 1). Others named in a warning. Omitted `RD` and `RS` use `RSH` times the corresponding diffusion square count. |
 | 8, 49 | BSIM3v3.3 ([known issues](../KNOWN_ISSUES.md#device-models); a model card with another `VERSION` gives a warning) | warning, once per card | `W`, `L` (5 µm), `M`, `AS`, `AD`, `PS`, `PD` (0), `NRD`, `NRS` (1); others named in a warning |
-| 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `SA`, `SB`, `SD`, `SC`, `SCA`, `SCB`, `SCC`, `DELVTO`, `MULU0` ([layout](#layout-of-bsim4-transistors)), `GEOMOD`, `RGEOMOD`, `RGATEMOD`, `NGCON`, `XGW`, `RBODYMOD`, `RBPB`, `RBPS`, `RBPD`, `RBSB`, `RBDB` ([resistances](#gate-and-substrate-resistances-of-bsim4)), `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
+| 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `SA`, `SB`, `SD`, `SC`, `SCA`, `SCB`, `SCC`, `DELVTO`, `MULU0` ([layout](#layout-of-bsim4-transistors)), `GEOMOD`, `RGEOMOD`, `RGATEMOD`, `NGCON`, `XGW`, `RBODYMOD`, `RBPB`, `RBPS`, `RBPD`, `RBSB`, `RBDB` ([resistances](#gate-and-substrate-resistances-of-bsim4)), `TRNQSMOD`, `ACNQSMOD` ([delay](#the-delay-of-bsim4s-channel-charge)), `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
 | 10 | SiC MOSFET | warning | all, by name |
 | 11 | GaN HEMT (`VTO` with the device's sign, as for the other levels: −2 V for N and +2 V for P by default; `KT1`, `KT2` move the threshold of the N-like voltages; above `VBD` the drain adds 1 mS × (V<sub>DS</sub> − `VBD`), with the channel on or off) | warning | all, by name |
 | 12 | FinFET | warning | `L` only; others named in a warning |
@@ -1197,6 +1197,47 @@ The equations are those of the BSIM4 manual, section 9.3, and of the BSIM4
 4.8.3 code. With the substrate resistances the DC and AC currents, the noise and
 the transient agree with ngspice-47 (runs of 2026-12-25).
 
+### The delay of BSIM4's channel charge
+
+The charge of a channel comes from the source and the drain, and needs time to
+get there. BSIM4 describes it by one relaxation time τ. By default the charge
+follows the voltages at once. Two selectors, on the card or on the element line,
+switch the delay on:
+
+| Selector | Analyses | With the value 1 |
+| --- | --- | --- |
+| `ACNQSMOD` | `.AC`, `.NOISE`, `.SP`, `.PZ` | the current of the channel and its charges at the drain and the source take the factor 1/(1 + jωτ) |
+| `TRNQSMOD` | `.TRAN` | the charge q of the channel follows its value q<sub>e</sub> in equilibrium with dq/dt = (q<sub>e</sub> − q)/τ. The gate gives this current, and the drain and the source take it in the ratio of their charges |
+
+![Two diagrams of a transistor 1 µm long. The gate current for an edge of 20 ps ends with the edge without the delay, and flows for another 20 ps with it. The drain current for a signal at the gate rises at high frequencies, much less with the delay.](figures/channel-delay.svg)
+
+τ is the oxide capacitance of the gate, `W`·`L`·C<sub>ox</sub>, times the
+resistance R of the channel for this charge, 1/R = `XRCRG1` (I<sub>D</sub>/V<sub>DS,eff</sub>
++ `XRCRG2` μ C<sub>ox</sub> (`W`/`L`) kT/q). It falls about with the square of the length.
+For the transistor of the figure:
+
+| L | 1 µm | 0.3 µm | 0.1 µm | 0.05 µm |
+| --- | --- | --- | --- | --- |
+| τ | 4.9 ps | 0.47 ps | 0.052 ps | 0.0096 ps |
+
+- **It counts for long channels and very high frequencies.** At a tenth of
+  1/(2πτ), 3.2 GHz for 1 µm, the factor is 0.995 with a phase of −5.7 degrees.
+- **Set both selectors** where a circuit has a transient and an AC analysis. They
+  are two models, as in the BSIM4 manual: the transient delays the charge only, AC
+  also the current of the channel.
+- **With `TRNQSMOD=1` the charge of the depletion layer has no current,** as in the
+  BSIM4 4.8.3 code. Below the threshold the gate then has the capacitance of the
+  overlaps only: this is the lower step at the start of the edge in the figure.
+- **Below the threshold τ is long.** A transistor that turns off fast keeps a part of
+  its charge for a while.
+- **`RGATEMOD` 2 and 3 have the same resistance of the channel** in the path of
+  the gate. A warning names a transistor that has both.
+
+The equations are those of the BSIM4 manual, section 9.1. The AC currents of 15
+cards at 6 bias points agree with ngspice-47 to 10<sup>−9</sup> from 10 MHz to 1 THz,
+and the transient ones of 4 cards to 2·10<sup>−5</sup> of their peak with steps of 0.1 ps
+(runs of 2026-12-25).
+
 ### BSIM4 gate tunnelling current (`LEVEL=14` or `54`)
 
 A current tunnels from the gate through a thin oxide, and grows by decades
@@ -1399,7 +1440,8 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   circuit they add up. An `<f2overf1>` such as 0.49 instead of 0.5 keeps them apart.
 - **Errors:** no source has `DISTOF1`; `<f2overf1>` is given, but no source has
   `DISTOF2`; a `B` source is not linear in its `ddt()`, as with a product of two,
-  `abs(ddt(V(a)))` or one inside another.
+  `abs(ddt(V(a)))` or one inside another; a BSIM4 transistor has
+  [`ACNQSMOD=1`](#the-delay-of-bsim4s-channel-charge).
 - **A corner of an equation at the operating point,** as that of `abs(V(a))` at
   0 V, has no series. A warning names the device.
 - **Approximations:** the excess phase `PTF` of a bipolar transistor counts to

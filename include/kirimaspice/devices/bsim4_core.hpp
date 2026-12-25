@@ -46,6 +46,8 @@ struct BSIM4OperatingPoint {
     Real vdsat = 0.0;  ///< Velocity-saturation drain voltage (V)
     Real input_conductance = 0.0; ///< Intrinsic gate-to-channel charging conductance [S]
     std::array<Real, 3> d_input_conductance{}; ///< Derivatives in physical Vgs, Vds, Vbs [S/V]
+    Real charge_rate = 0.0; ///< 1 / tau of the channel's charge, with has_channel_delay() [1/s]
+    std::array<Real, 3> d_charge_rate{}; ///< Derivatives in physical Vgs, Vds, Vbs [1/(Vs)]
     BSIM4Leakage gidl;  ///< Gate-induced leakage from the drain to the bulk
     BSIM4Leakage gisl;  ///< Gate-induced leakage from the source to the bulk
     /// Impact ionization, from the end of the channel that is its drain to the bulk
@@ -161,6 +163,8 @@ class BSIM4Core {
 public:
     BSIM4Core(const BSIM4Params& params, bool p_channel);
     const BSIM4Dimensions& dimensions() const { return dimensions_; }
+    /// Coxe over the whole gate, for the charges [F]
+    Real oxide_capacitance() const;
 
     /// Compute what the equations take from the card and this temperature
     /// once. An evaluation at any other temperature computes it for itself.
@@ -233,6 +237,7 @@ private:
         Real cv_mstar;           ///< Factor of the C-V overdrive by MINVCV
         Real cv_voff;            ///< Offset voltage of the C-V overdrive [V]
         Real debye, acde;        ///< A third of the Debye length [m], and ACDE for the doping
+        Real channel_capacitance;  ///< Coxe WeffCV LeffCV of one finger [F]
     };
     Constants constants(Real temperature) const;
     /// Those of prepare(), or new ones in own
@@ -331,6 +336,7 @@ private:
     const BSIM4JunctionGeometry drain_geometry_, source_geometry_;
     Real polarity_;  ///< +1 for N-channel, -1 for P-channel
     const Real pocket_amplitude_;  ///< Size-dependent coefficient of tanh(DVTP4 Vds) [V]
+    Real electrode_resistance_;  ///< Of the gate, in series with the channel's for its delay (RGATEMOD = 2) [ohm]
     std::optional<Constants> prepared_;
 };
 

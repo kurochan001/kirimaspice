@@ -66,6 +66,10 @@
   noise. The names were listed in a warning, and the substrate had no
   resistance.
   [Resistances](docs/REFERENCE_MANUAL.md#gate-and-substrate-resistances-of-bsim4)
+- **The time that the charge of a BSIM4 channel needs:** `ACNQSMOD=1` in AC, noise
+  and `.PZ`, and `TRNQSMOD=1` in the transient. Both were named in a warning, and
+  the charge followed the voltages at once.
+  [Delay](docs/REFERENCE_MANUAL.md#the-delay-of-bsim4s-channel-charge)
 - **The message for a missing model names the model** on a MOSFET line with four
   terminals and a bipolar transistor's with a substrate. `M1 a a 0 0 NOM` gave
   `Undefined MOSFET model: 0`, the name of the bulk node.

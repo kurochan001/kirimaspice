@@ -16,7 +16,7 @@ Each figure is written twice, with English and with Japanese text:
   from runs        rc-step-response, diode-iv, source-waveforms, four-analyses,
                    cmos-inverter, rlc-step, rc-step-param, square-fourier,
                    rc-noise, tline-reflection, measure-anatomy, monte-carlo,
-                   bandgap and bjt-distortion
+                   bandgap, bjt-distortion and channel-delay
                    run the program (--kirimaspice, build/kirimaspice by default)
 
 The numbers that the documents quote from the same runs are printed on
@@ -1104,6 +1104,60 @@ def bjt_distortion(out, ja, program, facts):
     save(s, out, "bjt-distortion", ja)
 
 
+CHANNEL_DELAY = """The delay of the charge of a BSIM4 channel
+VG g 0 0 PULSE(0 1.2 20p 20p 20p 100p) AC 1
+VD0 d0 0 1
+VD1 d1 0 1
+VG0 g g0 0
+VG1 g g1 0
+M0 d0 g0 0 0 nch W=10u L=1u
+M1 d1 g1 0 0 nch W=10u L=1u ACNQSMOD=1 TRNQSMOD=1
+.MODEL nch NMOS (LEVEL=54 VERSION=4.8.3 VTH0=0.4)
+.TRAN 0.1p 100p
+.END
+"""
+
+
+def channel_delay(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    tran = program.plots(CHANNEL_DELAY)[0]["Transient Analysis"]
+    small = CHANNEL_DELAY.replace("VG g 0 0 PULSE(0 1.2 20p 20p 20p 100p)", "VG g 0 1.2")
+    small = small.replace(".TRAN 0.1p 100p", ".AC DEC 20 100meg 1000g\n.PRINT AC IM(VD0) IM(VD1)")
+    ac = program.numbers(program.plots(small)[1], "AC Analysis Table")  # the frequency and both currents
+    s = Svg(860, 372, t("A BSIM4 transistor with and without the delay of its channel", "チャネルの遅れを入れた BSIM4 と入れない BSIM4"),
+            t("Left: the gate current of a transistor 1 micrometre long while its gate rises by 1.2 V in 20 ps. Without the "
+              "delay the current ends with the edge. With it the current starts later and flows on after the edge. Right: "
+              "the magnitude of the drain current for 1 V at the gate over the frequency. At high frequencies it rises by the "
+              "capacitance of the channel, from 2.3 mA to 24.8 mA at 100 GHz without the delay and to 10.7 mA with it.",
+              "左：長さ 1 µm のトランジスタのゲートを 20 ps で 1.2 V 上げたときのゲート電流。遅れがなければ、電流はエッジと同時に"
+              "終わる。遅れがあると、遅れて立ち上がり、エッジのあとにも流れる。右：ゲートに 1 V の信号を加えたときのドレイン電流の"
+              "大きさと周波数。高い周波数ではチャネルの容量のために大きくなる。2.3 mA から、100 GHz では、遅れがなければ 24.8 mA、"
+              "あれば 10.7 mA になる。"))
+    p = Plot(s, 74, 58, 334, 236, (0, 80), (0, 7), ytitle_dx=44)
+    p.frame([(k, str(k)) for k in range(0, 81, 20)], [(k, str(k)) for k in range(0, 7, 2)], t("time [ps]", "時刻 [ps]"),
+            t("gate current [mA]", "ゲート電流 [mA]"))
+    for k, color in ((0, C_TRAP), (1, C_BE)):
+        p.curve([(x, y) for x, y in columns(tran, "time", f"i(vg{k})", 1e12, 1e3) if x <= 80], color)
+    s.text(74, 24, t("Gate current for an edge of 20 ps (.TRAN)", "20 ps のエッジでのゲート電流（.TRAN）"), size=14, weight="bold")
+    s.legend(74, 44, [("TRNQSMOD=0", C_TRAP, None), ("TRNQSMOD=1", C_BE, None)])
+    q = Plot(s, 500, 58, 334, 236, (0.1, 100), (0, 26), xlog=True, ytitle_dx=44)
+    q.frame([(0.1, "0.1"), (1, "1"), (10, "10"), (100, "100")], [(k, str(k)) for k in range(0, 26, 5)],
+            t("frequency [GHz]", "周波数 [GHz]"), t("drain current for 1 V [mA]", "1 V あたりのドレイン電流 [mA]"))
+    for k, color in ((0, C_TRAP), (1, C_BE)):
+        q.curve([(row[0] / 1e9, row[1 + k] * 1e3) for row in ac if row[0] <= 1.001e11], color)
+    s.text(500, 24, t("Drain current over the frequency (.AC)", "ドレイン電流の周波数特性（.AC）"), size=14, weight="bold")
+    s.legend(500, 44, [("ACNQSMOD=0", C_TRAP, None), ("ACNQSMOD=1", C_BE, None)])
+    s.text(74, 356, t("W = 10 µm, L = 1 µm, drain at 1 V; on the right the gate is at 1.2 V.",
+                      "W = 10 µm、L = 1 µm、ドレインは 1 V。右の図のゲートは 1.2 V。"), size=12.5, fill=MUTED)
+    save(s, out, "channel-delay", ja)
+    if not ja:
+        last = max(row["time"] for row in tran if row["i(vg1)"] > 0.01 * max(r["i(vg1)"] for r in tran))
+        facts.append(f"channel_delay: gm {ac[0][1]:.6e} and {ac[0][2]:.6e} S, peak gate current "
+                     f"{max(r['i(vg0)'] for r in tran) * 1e3:.3f} and {max(r['i(vg1)'] for r in tran) * 1e3:.3f} mA, 1 % of it "
+                     f"left at {last * 1e12:.1f} ps, drain current at 100 GHz "
+                     f"{[row[1:] for row in ac if abs(row[0] / 1e11 - 1) < 1e-3]} A")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "figures", help="directory to write to")
@@ -1117,7 +1171,7 @@ def main() -> int:
                 local_ci]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
-                                          tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion]
+                                          tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion, channel_delay]
     if plots and not args.kirimaspice.exists():
         print(f"guide_figures: {args.kirimaspice} not found; build it, give --kirimaspice, or pass --skip-runs",
               file=sys.stderr)

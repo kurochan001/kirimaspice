@@ -617,8 +617,8 @@ struct BSIM4Params {
     int rgatemod = 0;       ///< Gate resistance model selector
     int rbodymod = 0;       ///< Resistances of the substrate: 0 none, 1 as given, 2 by the size
     int capmod = 2;         ///< Capacitance model selector
-    int trnqsmod = 0;       ///< Transient NQS model selector
-    int acnqsmod = 0;       ///< AC NQS model selector
+    int trnqsmod = 0;       ///< Delay of the channel's charge in the transient: 0 none, 1 by its relaxation time
+    int acnqsmod = 0;       ///< Delay of the channel in AC: 0 none, 1 by its relaxation time
     int fnoimod = 1;        ///< Flicker noise model selector
     int tnoimod = 0;        ///< Thermal noise model selector
     int permod = 1;         ///< Given PS and PD include the gate edge when nonzero
@@ -664,6 +664,8 @@ struct BSIM4Params {
 
     Real gate_electrode_resistance() const;  ///< Lumped electrode resistance [ohm]
     bool has_intrinsic_gate_resistance() const { return rgatemod == 2 || rgatemod == 3; }
+    /// Whether the channel's charge follows the voltages with a relaxation time
+    bool has_channel_delay() const { return acnqsmod == 1 || trnqsmod == 1; }
     Real diffusion_resistance(bool source) const;  ///< External diffusion resistance [ohm]
     /// Conductances of the substrate [S]
     struct BodyConductances {

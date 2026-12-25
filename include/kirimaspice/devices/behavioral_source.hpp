@@ -108,9 +108,9 @@ public:
 
     bool is_linear() const override { return false; }  // Expression can be nonlinear
 
-    /// Whether the value goes linearly with each ddt(), times anything, and no
-    /// ddt() stands inside another
-    bool ac_stamps_tell_all(const DenseVector& x, std::size_t num_nodes) const override;
+    /// Nothing where the value goes linearly with each ddt(), times anything,
+    /// and no ddt() stands inside another
+    std::optional<std::string> missing_in_ac_stamps(const DenseVector& x, std::size_t num_nodes) const override;
     std::vector<std::size_t> unknowns_read(std::size_t num_nodes) const override;
     bool is_dynamic() const override { return !differentiated_.empty(); }
 

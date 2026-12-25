@@ -293,7 +293,10 @@ commit.
   agree with ngspice-47 to 10<sup>−8</sup>.
 - [x] **BSIM4's substrate resistances** (M): `RBODYMOD` 1 and 2 with their
   noise. The DC and AC currents agree with ngspice-47 to 10<sup>−7</sup>.
-- [ ] **The delay of BSIM4's channel charge** (L): `TRNQSMOD` and `ACNQSMOD`.
+- [x] **The delay of BSIM4's channel charge** (M): `ACNQSMOD` and `TRNQSMOD`. The
+  AC currents agree with ngspice-47 to 10<sup>−9</sup>, the transient ones to
+  2·10<sup>−5</sup> with steps of 0.1 ps.
+- [ ] **High-k and metal gates of BSIM4** (M): `MTRLMOD=1`.
 - [x] **BSIM4's gate-induced leakage** (M): GIDL and GISL with `GIDLMOD` 0
   and 1. The currents of all four terminals agree with ngspice-47 to
   5·10<sup>−6</sup> for 12 cards at 60 bias points each, NMOS and PMOS.

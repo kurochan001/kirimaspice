@@ -56,11 +56,8 @@ std::vector<DeviceCurvature> curvatures(const circuit::CircuitGraph& circuit, co
         #pragma omp for schedule(dynamic)
         for (std::size_t k = 0; k < nonlinear.size(); ++k) {
             try {
-                if (!nonlinear[k]->ac_stamps_tell_all(bias, nodes)) {
-                    throw std::runtime_error(fmt::format(
-                        "{}: .DISTO needs an expression that is linear in its ddt(), without a product of two or one inside "
-                        "another",
-                        nonlinear[k]->name()));
+                if (const auto missing = nonlinear[k]->missing_in_ac_stamps(bias, nodes)) {
+                    throw std::runtime_error(fmt::format("{}: .DISTO needs {}", nonlinear[k]->name(), *missing));
                 }
                 found[k].emplace(*nonlinear[k], workspace);
             } catch (...) {

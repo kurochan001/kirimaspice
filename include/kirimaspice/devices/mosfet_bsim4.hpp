@@ -37,6 +37,15 @@
 
 namespace kirimaspice::devices {
 
+/// A current of the small signal that follows the voltages with a relaxation
+/// time: the sum of (g + s c) v over the nodes, times 1 / (1 + s / rate)
+struct DelayedCurrent {
+    NodeId from, to;  ///< Through the device, from the first to the second
+    Real rate;        ///< [1/s]
+    std::array<NodeId, 4> nodes;
+    std::array<Real, 4> g, c;
+};
+
 /**
  * @brief MOSFET BSIM4.8.3 device template class
  *
@@ -129,15 +138,22 @@ public:
     /// Stamp G + sC about the same operating point as AC
     /// (device_utils::stamp_terminal_admittance)
     template<class StampCharge>
-    void stamp_small_signal(SparseMatrix& g, const DenseVector& bias, StampCharge stamp_charge) const {
+    void stamp_small_signal(SparseMatrix& g, const DenseVector& bias, StampCharge stamp_charge,
+                            std::vector<DelayedCurrent>& delayed) const {
         const auto ports = terminal_nodes();
         // Y at 1 rad/s is G + jC
-        device_utils::stamp_terminal_admittance(g, std::span<const NodeId>(ports), terminal_admittance(1.0, bias),
-                                                source_, stamp_charge);
+        device_utils::stamp_terminal_admittance(g, std::span<const NodeId>(ports),
+                                                terminal_admittance(1.0, bias, &delayed), source_, stamp_charge);
     }
+    /// Those that stamp_small_signal gives
+    std::uint32_t delayed_currents() const override { return params_.acnqsmod == 1 ? 2 : 0; }
 
     // Device characteristics
     bool is_linear() const override { return false; }
+    /// Without the delay, whose equations are those of a small signal
+    std::optional<std::string> missing_in_ac_stamps(const DenseVector&, std::size_t) const override {
+        return params_.acnqsmod == 1 ? std::optional<std::string>("ACNQSMOD=0") : std::nullopt;
+    }
     bool is_dynamic() const override { return true; }  // Has capacitances
 
     // Convergence helpers
@@ -193,7 +209,9 @@ private:
     using System = device_utils::TerminalSystem<kTerminals>;
     /// The gate and the bulk stand for those of the last three that are not there
     std::array<NodeId, kTerminals> terminal_nodes() const;
-    TerminalAdmittance terminal_admittance(Real omega, const DenseVector& solution) const;
+    /// With `delayed`, the currents that ACNQSMOD delays go there and not into the matrix
+    TerminalAdmittance terminal_admittance(Real omega, const DenseVector& solution,
+                                           std::vector<DelayedCurrent>* delayed = nullptr) const;
 
     /// The gate's terminal of the overlap capacitances
     Terminal overlap_gate() const;
@@ -231,6 +249,25 @@ private:
         BSIM4Terminals terminal{};   ///< Charges of the intrinsic device [C]
         BSIM4ChargeJacobian slopes{};
     };
+    /// With TRNQSMOD = 1 the channel's charge q follows its value qe in
+    /// equilibrium with dq/dt = rate (qe - q)
+    struct ChannelCharge {
+        Real charge;   ///< q at the end of the step [C]
+        Real deficit;  ///< qe - q [C]
+        /// The share of a change of qe in the deficit
+        Real slope;
+    };
+    static ChannelCharge channel_charge(Real equilibrium, Real rate, const device_utils::CapacitorCompanion& step) {
+        const Real slope = step.g > 0.0 ? step.g / (step.g + rate) : 0.0;
+        const Real deficit = step.g > 0.0 ? (step.g * equilibrium + step.i_eq) / (step.g + rate) : 0.0;
+        return {equilibrium - deficit, deficit, slope};
+    }
+    /// That at some voltages, at the end of the step of the last stamp; in
+    /// equilibrium at an operating point
+    Real channel_charge_at(const Voltages& at, const Charges& charges) const;
+    /// The channel's charging currents into the drain and the source, and out of the gate
+    void add_delayed_charging(System& system, const BSIM4Terminals& v, const Charges& at_bias,
+                              const device_utils::CapacitorCompanion& step) const;
     // Those of the last voltages are kept: only for the stamps and the
     // acceptance of a solution, where one thread at a time has the device
     const BSIM4OperatingPoint& operating_point(const BSIM4Terminals& voltages) const;
@@ -260,6 +297,9 @@ private:
         Branches branch_i{}, branch_q{};
         std::array<device_utils::MultistepHistory, 4> intrinsic_q;
         BSIM4Terminals intrinsic_i{};
+        // The charge of the channel that TRNQSMOD = 1 delays, instead of those four
+        device_utils::MultistepHistory channel_q;
+        Real channel_i = 0.0;
     };
     History history_, saved_history_;
 

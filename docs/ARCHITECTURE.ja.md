@@ -478,7 +478,7 @@ flowchart TD
 | 感度 | `SensitivityAnalyzer`。デバイスが公開するパラメーター（`set_parameter`）と独立電源の値のそれぞれについて、ω = 0 の小信号の回路（`ACSolver::solve_excited`）を、そのデバイスが方程式に加える分（`DCSolver::device_residual`）の差分による微分で励振する | 使える。`.SENS`。`SensitivityAnalyzer::analyze()` が、自分で求めた動作点で計算する |
 | 伝達関数 | `TransferFunctionSolver`。ω = 0 の小信号の回路（`ACSolver::solve_excited`）に、入力に 1、次に出力に 1 A を与える | 使える |
 | 極と零点 | `PoleZeroSolver`。動作点で、素子を AC のスタンプから線形化する。容量とインダクタが 5 個以上なら、`pencil_roots` が根を固有値として求める | `.PZ` |
-| ひずみ | `DistortionSolver`。動作点のまわりの 3 次までのボルテラ級数。`DeviceCurvature` が、非線形素子ごとに、端子電圧を動かしたときの `stamp_ac` の差分から 2 次と 3 次の微分を求める。動かす幅は、隣り合う幅での値が最もよく合うものを、微分ごとに選ぶ。各成分は、これらの微分が混ぜ合わせた電流を与えた小信号の回路（`ACSolver::solve_excited`）の解。`B` 電源は、式が読む変数（`Device::unknowns_read`）と、スタンプにすべてが現れるか（`Device::ac_stamps_tell_all`）を答える | 使える。`.DISTO` |
+| ひずみ | `DistortionSolver`。動作点のまわりの 3 次までのボルテラ級数。`DeviceCurvature` が、非線形素子ごとに、端子電圧を動かしたときの `stamp_ac` の差分から 2 次と 3 次の微分を求める。動かす幅は、隣り合う幅での値が最もよく合うものを、微分ごとに選ぶ。各成分は、これらの微分が混ぜ合わせた電流を与えた小信号の回路（`ACSolver::solve_excited`）の解。`B` 電源は、式が読む変数（`Device::unknowns_read`）と、スタンプにすべてが現れるか（`Device::missing_in_ac_stamps`）を答える | 使える。`.DISTO` |
 | S パラメータ | `SParameterSolver`。小信号の回路（`ACSolver::solve_excited`）を、ポートを一つずつ駆動して解く。ポートは抵抗を内蔵した `VoltageSource` で、`PORTNUM` か `.PORT` で作る。ファイルは `TouchstoneWriter` が書く | 使える。`.SP` |
 | パラメータスイープ（`.STEP`） | `ParameterSweepExecutor`。点ごとにネットリストを解析し直す | 使える。最初の `.STEP` の行を、`main.cpp` がネットリストを解析し直して実行する |
 | モンテカルロ | `analysis::run_monte_carlo`。各回がネットリストを読み直し（`analysis::run_netlist`）、乱数の関数（`util::RandomFunction`）は回ごとの生成器から引く。そのシードは、基のシードと回の番号から `MonteCarloExecutor::run_seed` が作るので、結果はスレッドの数によらない。`MonteCarloExecutor` 自体は、設定で与えたデバイスのパラメータを変える | 使える。`.MC`。後者は使えない |

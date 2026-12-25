@@ -308,7 +308,10 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
         device_utils::stamp_capacitor_companion(system, positive[k], negative[k], cc.g, cc.i_eq, 1.0);
     }
 
-    if (params_.uses_terminal_charges()) {
+    if (params_.trnqsmod == 1) {
+        add_delayed_charging(system, at_terminals.intrinsic, at_bias,
+                             h.channel_q.companion(method, 1.0, timestep, h.channel_i, bdf_coef, tr_bdf2_coef));
+    } else if (params_.uses_terminal_charges()) {
         const auto& q = at_bias.terminal;
         const auto& dq = at_bias.slopes;
         const auto& v = at_terminals.intrinsic;
@@ -327,6 +330,56 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
         }
     }
     system.stamp(mna, terminal_nodes());
+}
+
+// BSIM4 manual, section 9.1.1: the current that charges the channel is its
+// deficit of charge over the relaxation time. The gate gives all of it, and
+// the drain and the source take it in the ratio of their charges in
+// equilibrium. As in the BSIM4 4.8.3 code (b4ld.c), the depletion charge has no
+// current of its own then.
+template<Polarity P>
+void MOSFET_BSIM4<P>::add_delayed_charging(System& system, const BSIM4Terminals& v, const Charges& at_bias,
+                                           const device_utils::CapacitorCompanion& step) const {
+    const auto& op = operating_point(v);
+    const auto& q = at_bias.terminal;
+    const auto& dq = at_bias.slopes;
+    const Real equilibrium = q[kDrain] + q[kSource];
+    const auto [charge, deficit, slope] = channel_charge(equilibrium, op.charge_rate, step);
+    const Real current = op.charge_rate * deficit;
+
+    // Without a charge there is no ratio: the one that XPART names
+    const bool reverse = Traits::voltage_sign * (v[kDrain] - v[kSource]) < 0.0;
+    const Real at_channel_drain = params_.xpart < 0.5 ? 0.4 : params_.xpart > 0.5 ? 0.0 : 0.5;
+    const bool has_ratio = std::abs(equilibrium) > 1e-5 * core_.oxide_capacitance();
+    const Real drain = has_ratio ? q[kDrain] / equilibrium : reverse ? 1.0 - at_channel_drain : at_channel_drain;
+
+    const auto [dg, dd, db] = op.d_charge_rate;
+    const BSIM4Terminals d_rate{dg, dd, -(dg + dd + db), db};
+    Real into_drain = drain * current, into_source = (1.0 - drain) * current;
+    for (std::size_t j = 0; j < v.size(); ++j) {
+        const Real d_equilibrium = dq[kDrain][j] + dq[kSource][j];
+        const Real d_current = slope * (op.charge_rate * d_equilibrium + deficit * d_rate[j]);
+        const Real d_drain = has_ratio ? (dq[kDrain][j] - drain * d_equilibrium) / equilibrium : 0.0;
+        const Real at_drain = drain * d_current + current * d_drain;
+        const Real at_source = d_current - at_drain;
+        system.G.add_entry(kDrain, j, at_drain);
+        system.G.add_entry(kSource, j, at_source);
+        system.G.add_entry(kGate, j, -d_current);
+        into_drain -= at_drain * v[j];
+        into_source -= at_source * v[j];
+    }
+    system.b[kDrain] -= into_drain;
+    system.b[kSource] -= into_source;
+    system.b[kGate] += into_drain + into_source;
+}
+
+template<Polarity P>
+Real MOSFET_BSIM4<P>::channel_charge_at(const Voltages& at, const Charges& charges) const {
+    const Real equilibrium = charges.terminal[kDrain] + charges.terminal[kSource];
+    if (cap_dt_ <= 0.0) return equilibrium;
+    const auto step = history_.channel_q.companion(cap_method_, 1.0, cap_dt_, history_.channel_i,
+                                                   cap_bdf_ ? &*cap_bdf_ : nullptr, cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr);
+    return channel_charge(equilibrium, operating_point(at.intrinsic).charge_rate, step).charge;
 }
 
 //==============================================================================
@@ -375,7 +428,8 @@ auto MOSFET_BSIM4<P>::terminal_nodes() const -> std::array<NodeId, kTerminals> {
 }
 
 template<Polarity P>
-auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solution) const -> TerminalAdmittance {
+auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solution,
+                                          std::vector<DelayedCurrent>* delayed) const -> TerminalAdmittance {
     const Voltages at = voltages_of(solution);
     const auto [vg, vd, vs, vb] = at.intrinsic;
     const auto op = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
@@ -391,6 +445,33 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
     }
 
     constexpr auto gate = kGate, drain = kDrain, source = kSource, bulk = kBulk, electrode = kElectrode;
+    auto current = [&](int from, int to, Real gm, Real gds, Real gmb) {
+        const BSIM4Terminals slopes = {gm, gds, -(gm + gds + gmb), gmb};
+        for (size_t j = 0; j < slopes.size(); ++j) {
+            y[from][j] += slopes[j];
+            y[to][j] -= slopes[j];
+        }
+    };
+    current(drain, source, op.gm, op.gds, op.gmb);
+    if (params_.acnqsmod == 1) {
+        // The channel's current and its charges at the drain and at the source
+        // follow the voltages with the relaxation time tau, by the factor
+        // 1 / (1 + j omega tau); the bulk's charge at once, and the gate has
+        // the rest (BSIM4 manual, section 9.1.2; b4acld.c)
+        const Complex share = delayed ? 0.0 : omega == 0.0 ? 1.0 : op.charge_rate / Complex(op.charge_rate, omega);
+        const std::array<NodeId, 4> nodes{gate_, drain_, source_, bulk_};
+        for (const int end : {drain, source}) {
+            if (delayed) {
+                DelayedCurrent& i = delayed->emplace_back(DelayedCurrent{nodes[end], gate_, op.charge_rate, nodes, {}, {}});
+                for (size_t j = 0; j < nodes.size(); ++j) {
+                    i.g[j] = y[end][j].real();
+                    i.c[j] = y[end][j].imag() / omega;
+                }
+            }
+            for (size_t j = 0; j < nodes.size(); ++j) y[end][j] *= share;
+        }
+        for (size_t j = 0; j < nodes.size(); ++j) y[gate][j] = -(y[drain][j] + y[source][j] + y[bulk][j]);
+    }
     auto branch = [&](int p, int n, Complex admittance) {
         y[p][p] += admittance;
         y[n][n] += admittance;
@@ -407,14 +488,6 @@ auto MOSFET_BSIM4<P>::terminal_admittance(Real omega, const DenseVector& solutio
     branch(junction_body(false), drain, {scale * (gbd + junction_gmin_), omega * caps.cbd});
     branch(junction_body(true), source, {scale * (gbs + junction_gmin_), omega * caps.cbs});
 
-    auto current = [&](int from, int to, Real gm, Real gds, Real gmb) {
-        const BSIM4Terminals slopes = {gm, gds, -(gm + gds + gmb), gmb};
-        for (size_t j = 0; j < slopes.size(); ++j) {
-            y[from][j] += slopes[j];
-            y[to][j] -= slopes[j];
-        }
-    };
-    current(drain, source, op.gm, op.gds, op.gmb);
     current(drain, bulk, op.gidl.gm, op.gidl.gds, op.gidl.gmb);
     current(source, bulk, op.gisl.gm, op.gisl.gds, op.gisl.gmb);
     current(drain, bulk, op.drain_impact.gm, op.drain_impact.gds, op.drain_impact.gmb);
@@ -471,7 +544,9 @@ void MOSFET_BSIM4<P>::accept_solution(const DenseVector& node_voltages) {
         h.branch_q[k] = branch.charge();
     }
 
-    if (params_.uses_terminal_charges()) {
+    if (params_.trnqsmod == 1) {
+        accept(h.channel_q, h.channel_i, channel_charge_at(at, at_bias), 1.0);
+    } else if (params_.uses_terminal_charges()) {
         const auto& q = at_bias.terminal;
         for (std::size_t i = 0; i < q.size(); ++i) accept(h.intrinsic_q[i], h.intrinsic_i[i], q[i], 1.0);
     }
@@ -503,7 +578,9 @@ void MOSFET_BSIM4<P>::append_charges(const DenseVector& node_voltages, std::vect
     for (const auto& branch : capacitive_branches(at_bias.branches, at)) {
         charges.push_back(branch.charge());
     }
-    if (params_.uses_terminal_charges()) {
+    if (params_.trnqsmod == 1) {
+        charges.push_back(channel_charge_at(at, at_bias));
+    } else if (params_.uses_terminal_charges()) {
         charges.insert(charges.end(), at_bias.terminal.begin(), at_bias.terminal.end());
     }
 }

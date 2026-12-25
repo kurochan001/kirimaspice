@@ -598,6 +598,10 @@ void BSIM4Params::limit_to_ranges() {
     correct("CKAPPAS", ckappas, 0.02);
     correct("CKAPPAD", ckappad, 0.02);
     if (source_velocity_limit) correct("LC", lc, 0.0);
+    if (has_channel_delay() && has_intrinsic_gate_resistance()) {
+        corrections.push_back(fmt::format("RGATEMOD = {} and {} = 1 both have the resistance of the channel; "
+                                          "one of them is enough", rgatemod, acnqsmod == 1 ? "ACNQSMOD" : "TRNQSMOD"));
+    }
     if (!paramchk) return;
     correct("A2", a2, 0.01);
     if (a2 > 1.0) {
@@ -644,6 +648,7 @@ void BSIM4Params::check_ranges() const {
     require(lpeb >= -size.length, "LPEB", lpeb, "-Leff or more");
     require(w0 != -size.width, "W0", w0, "other than -Weff");
     require(b1 != -size.width, "B1", b1, "other than -Weff");
+    if (has_channel_delay()) require(xrcrg1 > 0.0, "XRCRG1", xrcrg1, "positive");
     if (rbodymod != 0) require(gbmin >= 0.0, "GBMIN", gbmin, "0 or more");
     if (rbodymod == 2) {
         for (const auto& [name, value] : {std::pair{"RBPS0", rbps0}, {"RBPD0", rbpd0}, {"RBPBX0", rbpbx0},
@@ -860,6 +865,8 @@ bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real v
     else if (key == "rgeomod" && value >= 0.0 && value <= 8.0 && value == std::trunc(value))
         p.rgeomod = static_cast<int>(value);
     else if (key == "rbodymod" && (value == 0.0 || value == 1.0 || value == 2.0)) p.rbodymod = static_cast<int>(value);
+    else if (key == "acnqsmod" && (value == 0.0 || value == 1.0)) p.acnqsmod = static_cast<int>(value);
+    else if (key == "trnqsmod" && (value == 0.0 || value == 1.0)) p.trnqsmod = static_cast<int>(value);
     else if (key == "rbpb") p.rbpb = value;
     else if (key == "rbps") p.rbps = value;
     else if (key == "rbpd") p.rbpd = value;
@@ -1006,7 +1013,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "dtox") {}  // below
         else if (key == "paramchk") bsim4_params.paramchk = value == 1.0;
         // Effects that the model does not compute, switched off
-        else if (value == 0.0 && (key == "mtrlmod" || key == "trnqsmod" || key == "acnqsmod")) {}
+        else if (value == 0.0 && key == "mtrlmod") {}
         else if (key == "wpemod" && (value == 0.0 || value == 1.0)) bsim4_params.wpemod = static_cast<int>(value);
         else if (key == "binunit") bsim4_params.binunit = static_cast<int>(value);
         // The size that a card is for: the element line's choice among cards
