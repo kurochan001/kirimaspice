@@ -462,8 +462,8 @@ syntax and output formats may still change during 0.x development.
   (the default) come from the equations of the charges in the same way, which
   takes about another fifth off such a transient.
 - Transients of circuits with BSIM transistors run faster again: a ring
-  oscillator of 21 BSIM4 inverters takes less than a quarter of the time, one
-  of BSIM3 inverters about half. The results are the same.
+  oscillator of 21 BSIM4 inverters takes less than a fifth of the time, one
+  of BSIM3 inverters less than half. The results are the same.
   [Measurements](KNOWN_ISSUES.md#analyses)
 - The program starts faster on macOS: a small circuit takes 0.02 s instead of
   0.13 s. The dynamic linker matched 50 000 symbols of the program against its

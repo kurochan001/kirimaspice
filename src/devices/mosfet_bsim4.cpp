@@ -153,7 +153,8 @@ auto MOSFET_BSIM4<P>::charges(const Voltages& at) const -> const Charges& {
         at_bias.branches = core_.compute_capacitances(at.overlap_gate, v[1], v[2], v[3], vth, temperature_,
                                                        at.drain_body, at.source_body);
         if (terminal_charges) {
-            at_bias.terminal = core_.intrinsic_charges(v, temperature_, theta0vb0_, &at_bias.slopes);
+            at_bias.terminal = core_.intrinsic_charges(v, temperature_, theta0vb0_, &at_bias.slopes,
+                                                       last_point_.known(v));
         }
         return at_bias;
     });

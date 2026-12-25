@@ -335,7 +335,9 @@ says otherwise.
   5 018 against 5 001 on the rings and 10 015 against 10 001 on the ladder.
   On the BSIM4 ring it needs 10 065 Newton iterations, kirimaspice 13 375.
   - A BSIM device is evaluated once for the voltages of an iteration, and
-    the check of Kirchhoff's current law takes the same results. The matrix
+    the check of Kirchhoff's current law takes the same results. Its charges
+    take the threshold voltage from its current; this came after the table and
+    takes about 7 % off the time of both rings. The matrix
     keeps the places of its entries while the pattern stays the same, and
     KLU keeps its pivots while they suit the values.
   - The largest parts of the time that remain on the BSIM3 ring are the

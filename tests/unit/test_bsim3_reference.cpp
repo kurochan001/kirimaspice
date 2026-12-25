@@ -536,6 +536,24 @@ TEST(BSIM3Equations, ChargeIsConserved) {
     }
 }
 
+// The charges are the same with the threshold voltage of the current and with
+// their own
+TEST(BSIM3Equations, ChargesFromTheThresholdOfTheCurrent) {
+    for (const char* card : kConsistent) {
+        const BSIM3Core core(device(card, "w=2u l=0.25u ad=1p as=1p pd=5u ps=5u"), false);
+        for (const BSIM3Voltages v : {BSIM3Voltages{0.4, 1.2, 0.0}, {1.8, 0.3, -0.7}, {1.8, -0.9, -1.0}, {-0.6, 1.0, 0.2}}) {
+            const auto op = core.evaluate(v);
+            const auto shared = core.charges(v, &op), own = core.charges(v);
+            for (std::size_t i = 0; i < own.size(); ++i) {
+                expect_relative(shared[i].value, own[i].value, 1e-13, card + at(v.vgs, v.vds, v.vbs));
+                for (std::size_t j = 0; j < 3; ++j) {
+                    EXPECT_NEAR(shared[i].slope[j], own[i].slope[j], 1e-27) << card << at(v.vgs, v.vds, v.vbs);
+                }
+            }
+        }
+    }
+}
+
 // Drain and source change places for VDS < 0
 TEST(BSIM3Equations, ReversedDevice) {
     const BSIM3Core core(device(SHORT_CARD " alpha0=1e-6 beta0=20", "w=2u l=0.25u"), false);

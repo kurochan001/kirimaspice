@@ -75,7 +75,7 @@ void MOSFET_BSIM3<P>::set_temperature(Real temperature) {
 
 template <Polarity P>
 const BSIM3Charges& MOSFET_BSIM3<P>::charges(const BSIM3Voltages& v) const {
-    return last_charges_.at(v, [&] { return core_.charges(v); });
+    return last_charges_.at(v, [&] { return core_.charges(v, last_point_.known(v)); });
 }
 
 template <Polarity P>

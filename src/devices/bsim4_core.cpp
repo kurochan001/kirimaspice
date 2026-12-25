@@ -75,11 +75,11 @@ std::array<T, 4> physical_charges(std::array<T, 4> q, bool reverse, Real polarit
 template <typename Charge>
 BSIM4Terminals charges_with_jacobian(const Charge& charge, const BSIM4Terminals& voltages,
                                      BSIM4ChargeJacobian* jacobian) {
-    if (!jacobian) return charge(voltages);
+    const auto [vg, vd, vs, vb] = voltages;
+    if (!jacobian) return charge(vg - vs, vd - vs, vb - vs);
     using Voltage = core::Dual<3>;
-    const auto charges = charge(std::array<Voltage, 4>{Voltage::variable(voltages[0], 0),
-                                                       Voltage::variable(voltages[1], 1), voltages[2],
-                                                       Voltage::variable(voltages[3], 2)});
+    const auto charges = charge(Voltage::variable(vg - vs, 0), Voltage::variable(vd - vs, 1),
+                                Voltage::variable(vb - vs, 2));
     BSIM4Terminals q;
     for (std::size_t i = 0; i < q.size(); ++i) {
         q[i] = charges[i].value;
@@ -380,10 +380,11 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
     // compute_bias swaps drain and source when Vds < 0, so the current
     // then changes sign.
     auto channel_at = [&]<typename T>(const T& g, const T& d, const T& b) {
-        const auto bias = compute_bias<T>(g, d, 0.0, b);
-        auto th = compute_threshold(bias, k, theta0vb0);
-        compute_saturation(bias, th, k);
-        return Channel<T>{bias, th, compute_cdrain(bias, th, k)};
+        // Each part is built in its place, as they are large
+        Channel<T> c{compute_bias<T>(g, d, 0.0, b), compute_threshold(c.bias, k, theta0vb0), {}};
+        compute_saturation(c.bias, c.th, k);
+        c.current = compute_cdrain(c.bias, c.th, k);
+        return c;
     };
     // The physical current from drain to source of an oriented current
     auto drain_to_source = [&](const auto& ids, bool reverse) {
@@ -416,6 +417,9 @@ BSIM4OperatingPoint BSIM4Core::evaluate_bias(Real vg, Real vd, Real vs, Real vb,
                                  (k.channel_capacitance * (1.0 + electrode_resistance_ * input));
             op.charge_rate = rate.value;
             op.d_charge_rate = rate.slope;
+        }
+        if (params_.uses_terminal_charges() && params_.capmod != 0) {
+            op.charge_bias = charge_bias(channel.bias, channel.th, k);
         }
         op.vth = polarity_ * channel.th.vth.value;
         op.vdsat = polarity_ * channel.th.vdsat.value;
@@ -620,7 +624,8 @@ Real BSIM4Core::oxide_capacitance() const {
 }
 
 BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real temperature,
-                                            Real theta0vb0, BSIM4ChargeJacobian* jacobian) const {
+                                            Real theta0vb0, BSIM4ChargeJacobian* jacobian,
+                                            const BSIM4OperatingPoint* at_voltages) const {
     if (jacobian) *jacobian = {};
     const auto& p = params_;
     if (!p.uses_terminal_charges()) return {};
@@ -636,27 +641,32 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     const Real coxe = p.coxe();
     const Real oxide_cap = oxide_capacitance();
     if (p.capmod == 0) {
-        return charges_with_jacobian([&](const auto& v) {
-            return piecewise_charges(v, k, theta0vb0, oxide_cap);
+        return charges_with_jacobian([&]<typename T>(const T& g, const T& d, const T& b) {
+            return piecewise_charges<T>({g, d, 0.0, b}, k, theta0vb0, oxide_cap);
         }, voltages, jacobian);
     }
 
     const Real vt = k.vt, vfb = k.flat_band;
     const bool use_centroid = p.capmod == 2;
-    auto charge = [&]<typename T>(const std::array<T, 4>& v) {
-        const auto bias = compute_bias(v[0], v[1], v[2], v[3]);
-        const auto th = compute_threshold(bias, k, theta0vb0);
-        const T vgb = bias.vgs_eff - (bias.vbs_eff < 0.0 ? bias.vbs_eff : p.phi - bias.phis);
-        const T abulk = th.abulk0 * charge_body_factor(bias, th) * k.cv_abulk;
-        const T raw = bias.vgs_eff - th.vth;
-        const T nvt = th.n * vt;
+    auto bias_at = [&]<typename T>(const T& g, const T& d, const T& b) -> BSIM4ChargeBias<T> {
+        if constexpr (!std::is_same_v<T, Real>) {
+            if (at_voltages && at_voltages->charge_bias) return *at_voltages->charge_bias;
+        }
+        const auto bias = compute_bias<T>(g, d, 0.0, b);
+        return charge_bias(bias, compute_threshold(bias, k, theta0vb0), k);
+    };
+    auto charge = [&]<typename T>(const T& g, const T& d, const T& b) {
+        const auto at = bias_at(g, d, b);
+        const T& vgb = at.vgb;
+        const T raw = at.vgs_eff - at.vth;
+        const T nvt = at.n * vt;
         T vgst;
         if (p.cvchargemod == 1) {
             const Real mstar = k.cv_mstar;
             const T offset = k.cv_voff + p.voffcvl / leff - (1.0 - mstar) * raw;
             const Real cdep = p.epssub / p.Xdep0;
             vgst = smooth_positive<T>(mstar * raw, nvt) /
-                   (mstar + th.n * coxe / cdep * exp(clamp(offset / nvt, -34.0, 34.0)));
+                   (mstar + at.n * coxe / cdep * exp(clamp(offset / nvt, -34.0, 34.0)));
         } else {
             vgst = smooth_positive<T>(raw - k.cv_voff, guard_positive<T>(p.noff * nvt, vt));
         }
@@ -679,9 +689,9 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
         const T vfbeff = effective_flat_band(vfb, vgb);
         const T field_charge = cacc * (vfbeff - vfb + bsim::depletion_voltage<T>(p.k1ox, vgb - vfbeff - vgst));
 
-        const T vd = effective_drain_voltage<T>(drive / abulk, bias.vds, 0.02);
-        return physical_charges(inversion_charges(drive, vd, abulk, c, field_charge, p.xpart),
-                                bias.reverse_mode, polarity_);
+        const T vd_eff = effective_drain_voltage<T>(drive / at.abulk, at.vds, 0.02);
+        return physical_charges(inversion_charges(drive, vd_eff, at.abulk, c, field_charge, p.xpart),
+                                at.reverse_mode, polarity_);
     };
 
     return charges_with_jacobian(charge, voltages, jacobian);
@@ -906,6 +916,18 @@ template <typename T>
 T BSIM4Core::charge_body_factor(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th) const {
     return params_.ketac == params_.keta ? th.keta_factor :
         1.0 / bsim::positive_above_tenth<T>(params_.ketac * bias.vbs_eff);
+}
+
+template <typename T>
+BSIM4ChargeBias<T> BSIM4Core::charge_bias(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th,
+                                          const Constants& k) const {
+    return {.vgs_eff = bias.vgs_eff,
+            .vgb = bias.vgs_eff - (bias.vbs_eff < 0.0 ? bias.vbs_eff : params_.phi - bias.phis),
+            .vds = bias.vds,
+            .vth = th.vth,
+            .n = th.n,
+            .abulk = th.abulk0 * charge_body_factor(bias, th) * k.cv_abulk,
+            .reverse_mode = bias.reverse_mode};
 }
 
 template <typename T>

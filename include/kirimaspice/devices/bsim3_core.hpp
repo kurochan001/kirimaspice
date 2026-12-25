@@ -29,6 +29,18 @@ using BSIM3Charges = std::array<BSIM3Value, 4>;
 /// The terminals, in the order of the charges
 enum BSIM3Terminal { kBsim3Gate, kBsim3Drain, kBsim3Source, kBsim3Bulk };
 
+/// What the current and the charges both take from the voltages, for a channel
+/// with VDS >= 0
+template <typename T>
+struct BSIM3Threshold {
+    T vgs_eff;           ///< Gate voltage less the drop in the poly gate [V]
+    T vbseff;            ///< Limited body bias [V]
+    T sqrt_phis, phis;   ///< Surface potential at this body bias [V], and its root
+    T n;                 ///< Factor of the subthreshold swing
+    T vth;               ///< Threshold voltage [V]
+    T abulk0;            ///< Bulk-charge factor at the threshold
+};
+
 /// The M devices at one bias, in the device's own polarity.
 struct BSIM3OperatingPoint {
     BSIM3Value ids;               ///< Channel current from drain to source [A]
@@ -36,6 +48,7 @@ struct BSIM3OperatingPoint {
     BSIM3Value source_substrate;  ///< and from source to bulk, for VDS < 0 [A]
     Real vth = 0.0;               ///< Threshold voltage [V]
     Real vdsat = 0.0;             ///< Drain saturation voltage [V]
+    BSIM3Threshold<BSIM3Value> threshold;  ///< For the charges at the same voltages
 };
 
 /// Noise of the M devices: the power of the current from drain to source
@@ -54,10 +67,11 @@ public:
     BSIM3OperatingPoint evaluate(const BSIM3Voltages& v) const;
 
     /// Charges of gate, drain, source and bulk [C]: channel, overlaps and
-    /// junctions
-    BSIM3Charges charges(const BSIM3Voltages& v) const;
+    /// junctions. With the operating point of evaluate() at the same voltages
+    /// they take its threshold voltage and do not compute it again.
+    BSIM3Charges charges(const BSIM3Voltages& v, const BSIM3OperatingPoint* at_voltages = nullptr) const;
     /// Those of the channel and the overlaps alone
-    BSIM3Charges gate_charges(const BSIM3Voltages& v) const;
+    BSIM3Charges gate_charges(const BSIM3Voltages& v, const BSIM3OperatingPoint* at_voltages = nullptr) const;
 
     BSIM3NoiseOperatingPoint noise(const BSIM3Voltages& v) const;
 
@@ -73,12 +87,11 @@ public:
     const BSIM3Params& params() const { return p_; }
 
 private:
-    /// The channel at one bias with VDS >= 0. threshold() gives the first two
-    /// lines, which the charges take, and channel() all.
+    /// The channel at one bias with VDS >= 0. threshold() gives the first
+    /// line and what the charges take, and channel() all.
     template <typename T>
-    struct Channel {
-        T vgs_eff, vbseff, sqrt_phis, phis, n, vth;
-        T abulk0, abulk_unlimited, abulk_slope, abulk_body_bias;
+    struct Channel : BSIM3Threshold<T> {
+        T abulk_unlimited, abulk_slope, abulk_body_bias;
         T vgsteff, ueff, weff, abulk, rds;
         T esat_length, vdsat, vdseff, ids, substrate;
     };
@@ -90,7 +103,7 @@ private:
     template <typename T>
     Channel<T> channel(const T& vgs, const T& vds, const T& vbs) const;
     template <typename T>
-    std::array<T, 4> channel_charges(const T& vgs, const T& vds, const T& vbs) const;
+    std::array<T, 4> channel_charges(const BSIM3Threshold<T>& c, const T& vds, const T& vbs) const;
     template <typename T>
     T overlap_charge(Real constant, Real lightly_doped, const T& v) const;
     Real flicker_noise(const Channel<Real>& c, Real vds) const;

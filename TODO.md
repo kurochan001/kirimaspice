@@ -114,9 +114,9 @@ Small items with a direct effect on netlists written for ngspice.
   a sixth of the time it took, one of BSIM3 inverters two fifths, but
   ngspice-47 is still more than twice as fast. What takes the time, with the
   measurements and how to repeat them, is in
-  [KNOWN_ISSUES](KNOWN_ISSUES.md#analyses). Next: the threshold voltage,
-  which the currents and the charges of a BSIM transistor each compute at the
-  same voltages.
+  [KNOWN_ISSUES](KNOWN_ISSUES.md#analyses). What is left has no single
+  large part: on the BSIM4 ring ngspice-47 needs fewer Newton iterations (2.0
+  for each step, here 2.7), and its evaluation of a transistor is shorter.
 - [x] **Adaptive integration startup and physical LTE**. The library builds
   history before using the named higher-order method. BDF2 and BDF3 keep
   a circuit at rest, and capacitor charge and inductor flux predictions

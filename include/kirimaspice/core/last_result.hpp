@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <new>
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 namespace kirimaspice::core {
@@ -24,14 +26,20 @@ public:
     const Result& at(const Argument& argument, Compute&& compute) {
         if (!argument_ || !(*argument_ == argument)) {
             argument_.reset();  // compute() may throw
-            result_ = std::forward<Compute>(compute)();
+            // Built in its place, not copied to it
+            ::new (static_cast<void*>(&result_)) Result(std::forward<Compute>(compute)());
             argument_ = argument;
         }
         return result_;
     }
+    /// The last result if it is that at the argument, or none
+    const Result* known(const Argument& argument) const {
+        return argument_ && *argument_ == argument ? &result_ : nullptr;
+    }
     void reset() { argument_.reset(); }
 
 private:
+    static_assert(std::is_trivially_destructible_v<Result>);  // for at()
     std::optional<Argument> argument_;
     Result result_{};
 };

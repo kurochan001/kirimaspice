@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "kirimaspice/core/dual.hpp"
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include <array>
@@ -35,6 +36,18 @@ struct BSIM4Leakage {
     Real gm = 0.0;       ///< Its derivative in Vgs [S]
     Real gds = 0.0;      ///< Its derivative in Vds [S]
     Real gmb = 0.0;      ///< Its derivative in Vbs [S]
+};
+
+/// What the charges of CAPMOD 1 and 2 take from the bias and the threshold voltage
+template <typename T>
+struct BSIM4ChargeBias {
+    T vgs_eff = 0.0;  ///< Gate voltage less the drop in the poly gate [V]
+    T vgb = 0.0;      ///< The same to the limited voltage of the body [V]
+    T vds = 0.0;
+    T vth = 0.0;
+    T n = 1.0;        ///< Factor of the subthreshold swing
+    T abulk = 1.0;    ///< Bulk-charge factor of the C-V models
+    bool reverse_mode = false;  ///< Drain and source have changed places
 };
 
 struct BSIM4OperatingPoint {
@@ -55,6 +68,9 @@ struct BSIM4OperatingPoint {
     BSIM4Leakage gate_source;  ///< Tunnelling from the gate to the source (Igs and Igcs)
     BSIM4Leakage gate_drain;   ///< Tunnelling from the gate to the drain (Igd and Igcd)
     BSIM4Leakage gate_bulk;    ///< Tunnelling from the gate to the bulk (Igb)
+    /// For intrinsic_charges() at the same voltages, with its derivatives in
+    /// Vgs, Vds and Vbs; none where CAPMOD does not take it
+    std::optional<BSIM4ChargeBias<core::Dual<3>>> charge_bias;
 };
 
 struct BSIM4NoiseOperatingPoint {
@@ -184,8 +200,11 @@ public:
                                             Real temperature, Real theta0vb0) const;
 
     /// Quasi-static intrinsic charges [C] and optional dQi/dVj [F] (BSIM4 chapter 7).
+    /// With the operating point of evaluate() at the same voltages they take
+    /// its threshold voltage and do not compute it again.
     BSIM4Terminals intrinsic_charges(const BSIM4Terminals& voltages, Real temperature,
-                                     Real theta0vb0, BSIM4ChargeJacobian* jacobian = nullptr) const;
+                                     Real theta0vb0, BSIM4ChargeJacobian* jacobian = nullptr,
+                                     const BSIM4OperatingPoint* at_voltages = nullptr) const;
 
     /// Two-terminal overlap and junction capacitances, plus Meyer branches for legacy modes.
     /// Uses the same polarity handling as evaluate(): vgs/vds are internally
@@ -276,6 +295,9 @@ private:
     /// The body-bias factor of Abulk in the charges, by KETAC
     template <typename T>
     T charge_body_factor(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th) const;
+    template <typename T>
+    BSIM4ChargeBias<T> charge_bias(const BSIM4BiasState<T>& bias, const BSIM4ThresholdState<T>& th,
+                                   const Constants& k) const;
     /// The rest of the state: Vgsteff, Abulk, mobility, Vdsat and the Early voltages
     template <typename T>
     void compute_saturation(const BSIM4BiasState<T>& bias, BSIM4ThresholdState<T>& th, const Constants& k) const;

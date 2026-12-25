@@ -287,13 +287,13 @@ BSIM3OperatingPoint BSIM3Core::evaluate(const BSIM3Voltages& v) const {
     (reverse ? op.source_substrate : op.drain_substrate) = p_.m * c.substrate;
     op.vth = c.vth.value;
     op.vdsat = c.vdsat.value;
+    op.threshold = c;
     return op;
 }
 
 // B.2.3, for the channel of one device with VDS >= 0
 template <typename T>
-std::array<T, 4> BSIM3Core::channel_charges(const T& vgs, const T& vds, const T& vbs) const {
-    const auto c = threshold(vgs, vds, vbs);
+std::array<T, 4> BSIM3Core::channel_charges(const BSIM3Threshold<T>& c, const T& vds, const T& vbs) const {
     const Real oxide = cox_ * weff_cv_ * leff_cv_;
     const T abulk = c.abulk0 * cv_abulk_;
     const T body_bias = c.vbseff > 0.0 ? phi_ - c.phis : c.vbseff;
@@ -354,16 +354,17 @@ T BSIM3Core::overlap_charge(Real constant, Real lightly_doped, const T& v) const
     return linear + lightly_doped * weff_cv_ * (v - depleted + 2.0 * depleted / (1.0 + root));
 }
 
-BSIM3Charges BSIM3Core::gate_charges(const BSIM3Voltages& v) const {
+BSIM3Charges BSIM3Core::gate_charges(const BSIM3Voltages& v, const BSIM3OperatingPoint* at_voltages) const {
     const auto vgs = BSIM3Value::variable(v.vgs, 0), vds = BSIM3Value::variable(v.vds, 1),
                vbs = BSIM3Value::variable(v.vbs, 2);
-    std::array<BSIM3Value, 4> q;
-    if (v.vds < 0.0) {
-        q = channel_charges<BSIM3Value>(vgs - vds, -vds, vbs - vds);
-        std::swap(q[kBsim3Drain], q[kBsim3Source]);
-    } else {
-        q = channel_charges(vgs, vds, vbs);
-    }
+    // Of the channel, whose drain is the source of the device below VDS = 0
+    const auto channel_at = [&](const BSIM3Value& gate, const BSIM3Value& drain, const BSIM3Value& bulk) {
+        return at_voltages ? channel_charges<BSIM3Value>(at_voltages->threshold, drain, bulk)
+                           : channel_charges<BSIM3Value>(threshold(gate, drain, bulk), drain, bulk);
+    };
+    const bool reverse = v.vds < 0.0;
+    auto q = reverse ? channel_at(vgs - vds, -vds, vbs - vds) : channel_at(vgs, vds, vbs);
+    if (reverse) std::swap(q[kBsim3Drain], q[kBsim3Source]);
     const auto add = [&](BSIM3Terminal other, const BSIM3Value& charge) {
         q[kBsim3Gate] += charge;
         q[other] -= charge;
@@ -375,8 +376,8 @@ BSIM3Charges BSIM3Core::gate_charges(const BSIM3Voltages& v) const {
     return q;
 }
 
-BSIM3Charges BSIM3Core::charges(const BSIM3Voltages& v) const {
-    auto q = gate_charges(v);
+BSIM3Charges BSIM3Core::charges(const BSIM3Voltages& v, const BSIM3OperatingPoint* at_voltages) const {
+    auto q = gate_charges(v, at_voltages);
     for (const bool source : {false, true}) {
         const auto [charge, capacitance] = junction_charge(source, source ? v.vbs : v.vbs - v.vds);
         BSIM3Value junction(charge);
@@ -447,7 +448,7 @@ BSIM3NoiseOperatingPoint BSIM3Core::noise(const BSIM3Voltages& v) const {
     BSIM3NoiseOperatingPoint result;
     const Real transconductance = std::abs(gm + gds + gmb);
     if (p_.noimod == 2 || p_.noimod == 4) {
-        const auto q = channel_charges<Real>(vgs, vds, vbs);
+        const auto q = channel_charges<Real>(c, vds, vbs);
         const Real mobile = c.ueff * std::abs(q[kBsim3Drain] + q[kBsim3Source]);
         result.thermal_conductance = p_.m * mobile / (leff_ * leff_ + mobile * c.rds);
     } else if (p_.noimod >= 5) {

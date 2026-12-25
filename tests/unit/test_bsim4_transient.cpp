@@ -199,6 +199,44 @@ TEST(BSIM4Transient, IntrinsicTerminalChargesAndTheirDerivatives) {
     }
 }
 
+// The charges are the same with the threshold voltage of the current and with
+// their own, also for CAPMOD=0, which computes its own in any case
+TEST(BSIM4Transient, ChargesFromTheThresholdOfTheCurrent) {
+    for (const bool pmos : {false, true}) {
+        for (const int capmod : {0, 1, 2}) {
+            for (const int cvchargemod : {0, 1}) {
+                const Real sign = pmos ? -1.0 : 1.0;
+                auto p = devices::bsim4_params_from_model({
+                    {"toxe", 2e-9}, {"vth0", sign * 0.4}, {"ngate", 1e20}, {"dvtp0", 1e-8}, {"dvtp1", 0.1},
+                    {"ketac", -0.03}, {"capmod", Real(capmod)}, {"cvchargemod", Real(cvchargemod)}}, "m");
+                p.w = 1e-6;
+                p.l = 0.1e-6;
+                p.type = sign;
+                p.compute_derived_params();
+                const devices::BSIM4Core model(p, pmos);
+                for (const devices::BSIM4Terminals at : {devices::BSIM4Terminals{0.2, 1.0, 0.0, 0.0}, {1.2, 0.3, 0.1, -0.6},
+                                                         {1.2, 0.1, 0.9, 0.0}, {-0.8, 0.5, 0.0, 0.3}}) {
+                    devices::BSIM4Terminals v;
+                    for (std::size_t i = 0; i < v.size(); ++i) v[i] = sign * at[i];
+                    const auto op = model.evaluate(v[0], v[1], v[2], v[3], 330.0, 0.1);
+                    EXPECT_EQ(op.charge_bias.has_value(), capmod != 0);
+                    devices::BSIM4ChargeJacobian slopes, own_slopes;
+                    const auto shared = model.intrinsic_charges(v, 330.0, 0.1, &slopes, &op);
+                    const auto own = model.intrinsic_charges(v, 330.0, 0.1, &own_slopes);
+                    SCOPED_TRACE(::testing::Message() << "pmos=" << pmos << " capmod=" << capmod << " cvchargemod="
+                                                     << cvchargemod << " VG=" << v[0] << " VD=" << v[1]);
+                    for (std::size_t i = 0; i < own.size(); ++i) {
+                        EXPECT_NEAR(shared[i], own[i], 1e-13 * std::abs(own[i]));
+                        for (std::size_t j = 0; j < own.size(); ++j) {
+                            EXPECT_NEAR(slopes[i][j], own_slopes[i][j], 1e-27);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // The imaginary transadmittance divided by omega is the corresponding
 // off-diagonal dQ/dV. Voltage-source currents are positive into the supply.
 TEST(BSIM4Transient, AcUsesDistinctGateAndDrainChargeDerivatives) {
