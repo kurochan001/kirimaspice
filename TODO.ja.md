@@ -37,6 +37,13 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **`.PRINT`、`.FOUR`、`.MEASURE` の信号の場所に書く `par('...')`**（S）。ngspice-47 と同じく、電力 `par('v(d,s)*id(M1)')`
   のような式を読みます（`WaveformExpression`）。
 - [x] **解析や `.OPTIONS` などの行に書く式**（S）。`.tran {tau/100} {5*tau}` のように書きます（`evaluate_directive_values`）。
+- [x] **パラメーターの名前だけの値**（S）。`R1 a b rv` のように書きます（`braces_for_parameter_names`）。
+- [x] **出力としての動作点の値 `@m1[gm]`**（M）。`.OP` の表、`.PRINT`、`.MEASURE`、`.FOUR`、`.SAVE` で使えます
+  （`Device::operating_values`）。
+- [x] **`TRNOISE` と `TRRANDOM`**（M）。過渡解析での雑音と乱数です（`devices::RandomWaveform`）。
+- [x] **LTspice 用のネットリスト**（M）。1 行に書く直列・並列の素子、測定、直線で表すダイオード、`.tran <tstop>` などです
+  （[一覧](docs/PORTING.ja.md#ltspice-用のネットリスト)）。
+- [ ] **`B` 電源の式の積分と遅延**（M）。LTspice の `idt()` と `delay()`、PSpice の `SDT()` です。
 - [x] **`E`、`F`、`G`、`H` の `POLY` 形式**（M）。多項式の `B` 電源として読みます
   （`parse_poly_controlled_source`）。
 - [x] **`J` 素子**（M）。JFET を ngspice のレベル 1 にし、ゲートの容量を `device_utils::CapacitorHistory` で
