@@ -25,7 +25,7 @@
 - `PWL FILE=<パス>` は、電源の折れ線の点をテキストファイルから読みます。`.PRINT OP` は動作点での信号を表示し、`all` は
   すべてのノードの電圧と枝の電流を表します。`.PRINT NOISE` も読みます。
 - **LTspice 用のネットリストのうち、動くものが増えました。** `C`、`L`、`V` の行の `Rser`、`Lser`、`Rpar`、`Cpar`、`RLshunt` が、
-  回路の素子になります。これまでは「使わない」という警告だけで、`V` ではエラーでした。`10µ`、`.tran 5m`、
+  回路の素子になります。これまでは「使わない」という警告だけで、`V` ではエラーでした。`SINE(0 1 1k)`、`10µ`、`.tran 5m`、
   `.meas top MAX V(a)`、`.meas p AVG V(a)*I(R1) FROM 0 TO 1m`、`.meas y PARAM x*2` も読みます。`.tran 0 5m` は、時刻 0 だけで終わらず、5 µs 刻みで計算します。カードの `mfg=OnSemi type=silicon` は
   エラーになりません。
   [LTspice 用のネットリスト](docs/PORTING.ja.md#ltspice-用のネットリスト)
@@ -36,6 +36,10 @@
   `.OPTIONS ITL5` を書かないときの上限は、`.TRAN` の行が求める刻みの数の 10 倍（最大 10<sup>7</sup>）になりました。
   [オプション](docs/REFERENCE_MANUAL.ja.md#オプション)
 - PSpice の関数のうち、`limit(x, min, max)` を `B` 電源の式で、`pwrs(x, y)` と `stp(x)` をすべての式で使えます。
+- `.PRINT AC`、`.MEASURE AC`、`print` コマンドで、ngspice-47 と同じく、`vdb(out)` などを `db(v(out))`、`mag()`、`ph()`、`real()`、
+  `imag()` とも書けます。これまでは、警告して省いていました。
+- `PULSE` には、ngspice-47 と同じくパルスの数を `PULSE(0 1 0 1n 1n 5u 10u 3)` のように、`SIN` には、LTspice と同じく周期の数を
+  書けます。これまではエラーでした。
 - **過渡解析で、電源から雑音と乱数を出せます（`TRNOISE`、`TRRANDOM`）。** 引数は ngspice-47 と同じで、白色雑音、1/f 雑音、
   電信雑音と、4 種類の分布を使えます。これまではエラーでした。波形は何度実行しても同じで、`.OPTIONS SEED` で変わります。
   [過渡解析での雑音と乱数の電源](docs/REFERENCE_MANUAL.ja.md#過渡解析での雑音と乱数の電源)

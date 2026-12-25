@@ -89,26 +89,29 @@ private:
     std::shared_ptr<const Waveform> active_;
 };
 
-/// Sinusoidal waveform, SPICE syntax SIN(VO VA FREQ TD THETA PHASE):
+/// Sinusoidal waveform, SPICE syntax SIN(VO VA FREQ TD THETA PHASE NCYCLES):
 ///   VO + VA sin(PHASE) before TD, and from TD on
 ///   VO + VA exp(-THETA (t - TD)) sin(2 pi FREQ (t - TD) + PHASE)
-/// with PHASE in degrees (ngspice-47 holds VO + VA sin(PHASE) before TD too)
+/// with PHASE in degrees (ngspice-47 holds VO + VA sin(PHASE) before TD too).
+/// After NCYCLES periods, unless it is 0, the value stays at that of their end.
 class SinWaveform : public Waveform {
 public:
     void breakpoints(Real t_stop, std::size_t /*periods*/, std::vector<Real>& out) const override {
         if (delay_ > 0.0 && delay_ < t_stop) {
             out.push_back(delay_);
         }
+        if (delay_ + length_ > 0.0 && delay_ + length_ < t_stop) out.push_back(delay_ + length_);
     }
 
     SinWaveform(Real offset, Real amplitude, Real frequency,
-                Real delay = 0.0, Real damping = 0.0, Real phase = 0.0)
+                Real delay = 0.0, Real damping = 0.0, Real phase = 0.0, Real cycles = 0.0)
         : offset_(offset)
         , amplitude_(amplitude)
         , frequency_(frequency)
         , delay_(delay)
         , damping_(damping)
         , phase_(phase * M_PI / 180.0)  // Convert degrees to radians
+        , length_(cycles > 0.0 && frequency > 0.0 ? cycles / frequency : std::numeric_limits<Real>::infinity())
     {}
 
     Real evaluate(Real time) const override {
@@ -116,7 +119,7 @@ public:
             return offset_ + amplitude_ * std::sin(phase_);
         }
 
-        Real t = time - delay_;
+        Real t = std::min(time - delay_, length_);
         Real omega = 2.0 * M_PI * frequency_;
         Real decay = (damping_ != 0.0) ? std::exp(-damping_ * t) : 1.0;
 
@@ -130,10 +133,11 @@ private:
     Real delay_;      // TD (s)
     Real damping_;    // THETA (1/s)
     Real phase_;      // PHASE (radians)
+    Real length_;     // NCYCLES / FREQ (s)
 };
 
 /// Pulse waveform: Rectangular pulse train
-/// SPICE syntax: PULSE(V1 V2 TD TR TF PW PER)
+/// SPICE syntax: PULSE(V1 V2 TD TR TF PW PER NP)
 /// - V1: Initial value (V)
 /// - V2: Pulsed value (V)
 /// - TD: Delay time (s)
@@ -141,6 +145,7 @@ private:
 /// - TF: Fall time (s)
 /// - PW: Pulse width (s)
 /// - PER: Period (s)
+/// - NP: Number of pulses, after which it stays at V1; 0: no end
 class PulseWaveform : public Waveform {
 public:
     /// The four corners of each period: TD + k PER + {0, TR, TR + PW, TR + PW + TF}
@@ -149,7 +154,7 @@ public:
                                 rise_time_ + pulse_width_ + fall_time_};
         for (std::size_t k = 0; k < periods; ++k) {
             const Real start = delay_ + static_cast<Real>(k) * period_;
-            if (start >= t_stop) {
+            if (start >= t_stop || (pulses_ > 0.0 && static_cast<Real>(k) >= pulses_)) {
                 break;
             }
             for (const Real c : corners) {
@@ -164,7 +169,7 @@ public:
     }
 
     PulseWaveform(Real v1, Real v2, Real delay, Real rise_time,
-                  Real fall_time, Real pulse_width, Real period)
+                  Real fall_time, Real pulse_width, Real period, Real pulses = 0.0)
         : v1_(v1)
         , v2_(v2)
         , delay_(delay)
@@ -172,6 +177,7 @@ public:
         , fall_time_(fall_time)
         , pulse_width_(pulse_width)
         , period_(period)
+        , pulses_(pulses)
     {}
 
     /// The value at a time. On a corner the value is the one from before
@@ -189,6 +195,7 @@ public:
         if (time <= delay_ + on_corner) {
             return v1_;
         }
+        if (pulses_ > 0.0 && period_ > 0.0 && time > delay_ + pulses_ * period_ + on_corner) return v1_;
 
         // Time within the current period, in (0, PER]: the start of a
         // period is the end of the one before
@@ -230,6 +237,7 @@ private:
     Real fall_time_;   // TF (s)
     Real pulse_width_; // PW (s)
     Real period_;      // PER (s)
+    Real pulses_;      // NP
 };
 
 /// Piecewise linear waveform, PWL(T1 V1 T2 V2 ...) [R=<time>] [TD=<delay>]:

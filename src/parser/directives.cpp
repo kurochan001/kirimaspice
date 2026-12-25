@@ -722,6 +722,9 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
                 spdlog::debug("Set voltage_limiting={}", state.config->dc.enable_voltage_limiting);
             }
         }
+        // How LTspice stores and prints its waveforms
+        else if (opt_name == "plotwinsize" || opt_name == "numdgt") {
+        }
         else {
             spdlog::warn("Unknown .OPTION parameter: {}", opt_name);
         }

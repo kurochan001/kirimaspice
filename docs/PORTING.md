@@ -336,7 +336,9 @@ of it here is from a [copy of its help](https://ltwiki.org/LTspiceHelp/LTspiceHe
 | `startup` and other words behind the times of `.tran` | not used, with a warning: the sources have their values from the start |
 | `.meas` without an analysis | the measure of the netlist's `.TRAN`, `.AC` or `.DC`, if it has only one kind of them |
 | `.meas p avg V(a)*I(R1)`, `.meas y param x*2` | read, as `par('...')` and `param='...'` |
-| `PWL file=load.txt` | [read](REFERENCE_MANUAL.md#points-from-a-file); relative times (`+1u`) are an error |
+| `SINE(...)` with `Ncycles`, `PULSE(...)` with a number of pulses | [read](REFERENCE_MANUAL.md#sources) |
+| `mag(V(out))`, `dB(V(out))`, `ph(V(out))` in AC measures | read as `vm(out)`, `vdb(out)`, `vp(out)`; the phase is in radians as in ngspice |
+| `PWL file=load.txt` | [read](REFERENCE_MANUAL.md#points-from-a-file); relative times (`+1u`) are an error there. In `PWL(0 0 +1u 1)` they count from 0 as in ngspice, with a warning |
 | `.lib` with the path of LTspice's own library | an error: copy the cards that the netlist uses |
 | `D` cards with `Ron`, `Roff`, `Vfwd` | [diodes of straight lines](REFERENCE_MANUAL.md#diodes-of-straight-lines) |
 | `VDMOS` cards | read, with [other defaults](REFERENCE_MANUAL.md#power-mosfets-in-ngspice-and-ltspice) |

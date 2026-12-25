@@ -387,9 +387,10 @@ void process_line(const std::string& raw_line, ParseState& state) {
         if (directive == ".SUBCKT") { parse_subckt_directive(tokens, state); return; }
         if (directive == ".ENDS") { parse_ends_directive(tokens, state); return; }
 
-        // .END ends nothing here (the lines after it are read); any other
-        // directive is ignored, and named in one warning
-        if (directive == ".END") {
+        // .END ends nothing here (the lines after it are read), and .BACKANNO
+        // is LTspice's note to its own schematic; any other directive is ignored, and
+        // named in one warning
+        if (directive == ".END" || directive == ".BACKANNO") {
             return;
         }
         if (state.warned_directives.insert(directive).second) {
@@ -944,7 +945,8 @@ private:
         read_global_definitions(content, state);
         std::string preprocessed_content = read_output_probes(
             evaluate_directive_values(
-                braces_for_parameter_names(measures_written_out(write_out_like_cards(preprocess_conditionals(content, eval))),
+                braces_for_parameter_names(
+                    measures_written_out(ac_parts_written_out(write_out_like_cards(preprocess_conditionals(content, eval)))),
                                            config.global_params), eval), config);
 
         // Preprocess .CONTROL/.ENDC blocks

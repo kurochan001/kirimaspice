@@ -506,6 +506,37 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
     return out;
 }
 
+// db(v(out)), mag(), ph(), real() and imag() of one voltage or current, on the lines
+// that name AC outputs, as the signals vdb(out), vm(out), vp(out), vr(out) and
+// vi(out), which are the same in ngspice-47 (run 2026-12-25).
+std::string ac_parts_written_out(const std::string& content) {
+    static const std::regex form(R"re(\b(db|mag|ph|real|imag)\(\s*([vi])\(([^()]*)\)\s*\))re", std::regex::icase);
+    static const std::map<std::string, std::string> kLetters = {
+        {"DB", "db"}, {"MAG", "m"}, {"PH", "p"}, {"REAL", "r"}, {"IMAG", "i"}};
+    std::string out;
+    out.reserve(content.size());
+    std::istringstream input(content);
+    bool title = true;
+    for (std::string line; std::getline(input, line); title = false) {
+        const auto words = util::split_netlist_line(line.substr(0, 200));
+        const std::string first = words.empty() ? "" : util::to_upper_copy(words[0]);
+        const std::string second = words.size() < 2 ? "" : util::to_upper_copy(words[1]);
+        const bool names_signals = first == ".PRINT" || first == "PRINT" || first.starts_with(".MEAS") || first.starts_with("MEAS");
+        if (!title && names_signals && second != "TRAN" && second != "DC") {
+            std::string changed;
+            auto rest = line.cbegin();
+            for (std::sregex_iterator m(line.begin(), line.end(), form), end; m != end; ++m) {
+                changed.append(rest, line.cbegin() + m->position());
+                changed += (*m)[2].str() + kLetters.at(util::to_upper_copy((*m)[1].str())) + "(" + (*m)[3].str() + ")";
+                rest = line.cbegin() + m->position() + m->length();
+            }
+            line = changed.append(rest, line.cend());
+        }
+        out += line + '\n';
+    }
+    return out;
+}
+
 // The .MEASURE lines as LTspice allows them, written as this parser reads them:
 // - without an analysis, .meas x max v(a), when the netlist has one kind of
 //   .TRAN, .DC and .AC, whose measure it then is;

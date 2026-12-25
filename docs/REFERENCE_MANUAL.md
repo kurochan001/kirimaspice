@@ -526,8 +526,8 @@ V1 in 0 12 Rser=0.1
 
   | Waveform | Arguments | Value |
   | --- | --- | --- |
-  | `PULSE` | `V1 V2 [TD [TR [TF [PW [PER]]]]]`; `TD` 0, `TR` and `TF` `TSTEP`, `PW` and `PER` `TSTOP` | `V1` before `TD`, then the rise, `V2` for `PW`, the fall, repeating every `PER`; with a `TR` or `TF` of 0 a corner has the level before it, and the new level follows just after it (ngspice-47 ramps a zero `TR` or `TF` over `TSTEP`) |
-  | `SIN` | `VO VA [FREQ [TD [THETA [PHASE]]]]`; `FREQ` 1/`TSTOP`, the others 0 | `VO + VA sin(PHASE)` before `TD`, then `VO + VA e^(−THETA (t − TD)) sin(2π FREQ (t − TD) + PHASE)`; `PHASE` in degrees |
+  | `PULSE` | `V1 V2 [TD [TR [TF [PW [PER [NP]]]]]]`; `TD` 0, `TR` and `TF` `TSTEP`, `PW` and `PER` `TSTOP`, `NP` 0 | `V1` before `TD`, then the rise, `V2` for `PW`, the fall, repeating every `PER`; with a `TR` or `TF` of 0 a corner has the level before it, and the new level follows just after it (ngspice-47 ramps a zero `TR` or `TF` over `TSTEP`). After `NP` pulses it stays at `V1`; 0 is no end |
+  | `SIN` or `SINE` | `VO VA [FREQ [TD [THETA [PHASE [NCYCLES]]]]]`; `FREQ` 1/`TSTOP`, the others 0 | `VO + VA sin(PHASE)` before `TD`, then `VO + VA e^(−THETA (t − TD)) sin(2π FREQ (t − TD) + PHASE)`; `PHASE` in degrees. After `NCYCLES` periods it stays at the value of their end; 0 is no end (from LTspice; ngspice-47 does not use this argument) |
   | `EXP` | `V1 V2 [TD1 [TAU1 [TD2 [TAU2]]]]`; `TD1`, `TAU1` and `TAU2` `TSTEP`, `TD2` `TD1` + `TSTEP`, as ngspice-47 takes them | `V1` before `TD1`, then `V1 + (V2 − V1)(1 − e^(−(t − TD1)/TAU1))`, from `TD2` on plus `(V1 − V2)(1 − e^(−(t − TD2)/TAU2))` |
   | `PWL` | `T1 V1 T2 V2 ...` or [`FILE=<path>`](#points-from-a-file), then `R=<time>` and `TD=<delay>` after the points | linear between the points, `V1` before `T1`, the last value after the last point; times must not decrease. With `R`, one of the times but the last, the part from there to the last point repeats for ever (`R=-1`: it does not); `TD` delays all of it. As in ngspice-47, which has both for voltage sources only |
   | `SFFM` | `VO VA [FC [MDI [FS [TD [PHASEM [PHASEC]]]]]]`; `FC` 5/`TSTOP`, `MDI` 90, `FS` 500/`TSTOP` (also for a `FS` of 0), the others 0, as ngspice-47 takes them; `MDI` is kept within 0 and `FC`/`FS`, with a warning | 0 up to `TD`, then `VO + VA sin(2π FC t + PHASEC + MDI sin(2π FS t + PHASEM))` with t = time − `TD`, phases in degrees; so 0 in the operating point of a source without a DC value, as in ngspice-47 |
@@ -2370,7 +2370,8 @@ results are:
   with a `Frequency (Hz)` column; `v(<node>)` and `i(<source>)` give two
   columns, `_real` and `_imag`, as the AC CSV file names them, and `vr`,
   `vi`, `vm`, `vp` (radians), `vdb` and `ir`, `ii`, `im`, `ip`, `idb` one
-  each, as ngspice-45.2 takes them. Without it, nothing;
+  each, as ngspice-45.2 takes them. `db(v(<node>))`, `mag()`, `ph()`, `real()` and `imag()` are
+  other ways to write these. Without `.PRINT AC`, nothing;
 - transfer function, sensitivity and the measures of `.MEASURE`: under
   the headings that the [directive table](#directives) gives;
 - distortion: with `.PRINT DISTO <signals>`, for each product a table

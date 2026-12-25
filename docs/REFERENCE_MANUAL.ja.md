@@ -445,8 +445,8 @@ V1 in 0 12 Rser=0.1
 
   | 波形 | 引数 | 値 |
   | --- | --- | --- |
-  | `PULSE` | `V1 V2 [TD [TR [TF [PW [PER]]]]]`。`TD` は 0、`TR` と `TF` は `TSTEP`、`PW` と `PER` は `TSTOP` | `TD` より前は `V1`、その後に立ち上がり、`PW` の間 `V2`、立ち下がりで、`PER` ごとに繰り返す。`TR` や `TF` が 0 なら、角の上では前の値で、そのすぐ後から新しい値（ngspice-47 は 0 の `TR` や `TF` を `TSTEP` にわたる傾きにする） |
-  | `SIN` | `VO VA [FREQ [TD [THETA [PHASE]]]]`。`FREQ` は 1/`TSTOP`、ほかは 0 | `TD` より前は `VO + VA sin(PHASE)`、その後は `VO + VA e^(−THETA (t − TD)) sin(2π FREQ (t − TD) + PHASE)`。`PHASE` は度 |
+  | `PULSE` | `V1 V2 [TD [TR [TF [PW [PER [NP]]]]]]`。`TD` は 0、`TR` と `TF` は `TSTEP`、`PW` と `PER` は `TSTOP`、`NP` は 0 | `TD` より前は `V1`、その後に立ち上がり、`PW` の間 `V2`、立ち下がりで、`PER` ごとに繰り返す。`TR` や `TF` が 0 なら、角の上では前の値で、そのすぐ後から新しい値（ngspice-47 は 0 の `TR` や `TF` を `TSTEP` にわたる傾きにする）。`NP` 個のパルスの後は `V1` のまま。0 なら終わらない |
+  | `SIN`、`SINE` | `VO VA [FREQ [TD [THETA [PHASE [NCYCLES]]]]]`。`FREQ` は 1/`TSTOP`、ほかは 0 | `TD` より前は `VO + VA sin(PHASE)`、その後は `VO + VA e^(−THETA (t − TD)) sin(2π FREQ (t − TD) + PHASE)`。`PHASE` は度。`NCYCLES` 周期の後は、その終わりの値のまま。0 なら終わらない（LTspice の引数。ngspice-47 は使わない） |
   | `EXP` | `V1 V2 [TD1 [TAU1 [TD2 [TAU2]]]]`。ngspice-47 と同じく、`TD1`、`TAU1`、`TAU2` は `TSTEP`、`TD2` は `TD1` + `TSTEP` | `TD1` より前は `V1`、その後は `V1 + (V2 − V1)(1 − e^(−(t − TD1)/TAU1))`。`TD2` からは、それに `(V1 − V2)(1 − e^(−(t − TD2)/TAU2))` を加える |
   | `PWL` | `T1 V1 T2 V2 ...` か [`FILE=<パス>`](#ファイルから読む折れ線)。点の後に `R=<時刻>` と `TD=<遅延>` を書ける | 点の間は直線。`T1` より前は `V1`、最後の点の後は最後の値。時刻は減ってはならない。`R` に最後の点以外の点の時刻を書くと、そこから最後の点までを繰り返す（`R=-1` は繰り返さない）。`TD` は全体を遅らせる。ngspice-47 と同じだが、ngspice-47 では電圧源だけで使える |
   | `SFFM` | `VO VA [FC [MDI [FS [TD [PHASEM [PHASEC]]]]]]`。ngspice-47 と同じく、`FC` は 5/`TSTOP`、`MDI` は 90、`FS` は 500/`TSTOP`（0 の `FS` でも）、ほかは 0。`MDI` は 0 から `FC`/`FS` の間に収め、警告する | `TD` までは 0、その後は t = 時刻 − `TD` で `VO + VA sin(2π FC t + PHASEC + MDI sin(2π FS t + PHASEM))`。位相は度。そのため、ngspice-47 と同じく、DC の値のない電源の動作点は 0 |
@@ -1996,7 +1996,8 @@ flowchart TD
   時点ごとに 1 行。ノードも電源も名指さない信号は、警告を出して外す。どちらもなければ、なし。
 - AC：`.PRINT AC <信号>` があれば、`=== AC Analysis Table ===` と、`Frequency (Hz)` の列のある表。`v(<ノード>)` と
   `i(<電源>)` は、AC の CSV ファイルと同じ名前の `_real` と `_imag` の 2 列になり、`vr`、`vi`、`vm`、`vp`（ラジアン）、
-  `vdb` と `ir`、`ii`、`im`、`ip`、`idb` は、ngspice-45.2 と同じく 1 列ずつ。なければ、なし。
+  `vdb` と `ir`、`ii`、`im`、`ip`、`idb` は、ngspice-45.2 と同じく 1 列ずつ。`db(v(<ノード>))`、`mag()`、`ph()`、`real()`、`imag()` とも
+  書ける。`.PRINT AC` がなければ、なし。
 - 伝達関数、感度、`.MEASURE` の測定：[ディレクティブの表](#ディレクティブ)にある見出しの下に。
 - ひずみ：`.PRINT DISTO <信号>` があれば、成分ごとに `=== Distortion Product 2f1 ===` のような見出しと、`f1 (Hz)` の列と AC と
   同じ形の信号の列の表。続いて `=== Distortion Ratios to f1 (%) ===` の下に、f1 の応答の大きさに対する、各成分の大きさの比の表。

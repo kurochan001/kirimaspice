@@ -32,7 +32,7 @@
   and `.PRINT NOISE` is read.
 - **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and
   `RLshunt` on the lines of `C`, `L` and `V` are elements of the circuit; before, a warning said that they
-  were not used, and on a `V` they were an error. `10µ`, `.tran 5m`, `.meas top MAX V(a)`,
+  were not used, and on a `V` they were an error. `SINE(0 1 1k)`, `10µ`, `.tran 5m`, `.meas top MAX V(a)`,
   `.meas p AVG V(a)*I(R1) FROM 0 TO 1m` and `.meas y PARAM x*2` are read, `.tran 0 5m` steps by 5 µs instead of ending at 0, and `mfg=OnSemi type=silicon` on a card is no error.
   [Netlists written for LTspice](docs/PORTING.md#netlists-written-for-ltspice)
 - **A `D` card with `RON`, `ROFF`, `VFWD`, `VREV` or `RREV` is a diode of straight lines,** as in
@@ -43,6 +43,10 @@
   `.OPTIONS ITL5` it is now ten times the steps that the `.TRAN` line asks for, up to 10<sup>7</sup>.
   [Options](docs/REFERENCE_MANUAL.md#options)
 - `B` expressions take `limit(x, min, max)`, and all expressions `pwrs(x, y)` and `stp(x)`, as in PSpice.
+- `.PRINT AC`, `.MEASURE AC` and the `print` command take `db(v(out))`, `mag()`, `ph()`, `real()` and
+  `imag()` beside `vdb(out)` and the others, as in ngspice-47. They were left out with a warning.
+- `PULSE` takes the number of its pulses, `PULSE(0 1 0 1n 1n 5u 10u 3)`, as in ngspice-47, and
+  `SIN` that of its periods, as in LTspice. They were errors.
 - **Sources give noise and random levels in a transient, `TRNOISE` and `TRRANDOM`,** with
   the arguments of ngspice-47: white and 1/f noise, telegraph signals, and four
   distributions. They were errors. The waveforms are the same in every run until

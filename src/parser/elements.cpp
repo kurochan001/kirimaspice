@@ -371,6 +371,7 @@ static std::optional<Real>* port_parameter(const std::string& token, SourceSpeci
 static bool is_waveform_keyword(const std::string& token, std::string& keyword) {
     std::string upper = token.substr(0, token.find('('));
     std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+    if (upper == "SINE") upper = "SIN";  // LTspice's name of it, which ngspice-47 takes too
     for (const char* name : {"PULSE", "SIN", "EXP", "PWL", "SFFM", "AM", "TRNOISE", "TRRANDOM"}) {
         if (upper == name) {
             keyword = name;
@@ -429,17 +430,23 @@ static std::shared_ptr<const devices::Waveform> build_source_waveform(
     const auto per_tstop = [&] { return 1.0 / tran().second; };
     if (keyword == "PULSE") {
         // TD 0, TR and TF TSTEP, PW and PER TSTOP (none: a single pulse)
-        need(2, 7, "2 to 7 arguments: V1 V2 [TD [TR [TF [PW [PER]]]]]");
+        // NP, the number of pulses, 0 for no end
+        need(2, 8, "2 to 8 arguments: V1 V2 [TD [TR [TF [PW [PER [NP]]]]]]");
         const Real per = arg(6, tstop);
+        const Real pulses = arg(7, zero);
+        if (!(pulses >= 0.0) || pulses != std::floor(pulses)) {
+            throw ParseError(fmt::format("the number of pulses NP must be a whole number, not {}", pulses), line);
+        }
         return std::make_shared<devices::PulseWaveform>(a[0], a[1], arg(2, zero), arg(3, tstep),
                                                         arg(4, tstep), arg(5, tstop),
-                                                        std::isfinite(per) ? per : 0.0);
+                                                        std::isfinite(per) ? per : 0.0, pulses);
     }
     if (keyword == "SIN") {
-        // FREQ 1/TSTOP, TD, THETA and PHASE 0
-        need(2, 6, "2 to 6 arguments: VO VA [FREQ [TD [THETA [PHASE]]]]");
+        // FREQ 1/TSTOP, TD, THETA and PHASE 0; LTspice's NCYCLES, 0 for no end
+        need(2, 7, "2 to 7 arguments: VO VA [FREQ [TD [THETA [PHASE [NCYCLES]]]]]");
+        if (a.size() > 6 && !(a[6] >= 0.0)) throw ParseError("NCYCLES of a SIN must not be negative", line);
         return std::make_shared<devices::SinWaveform>(a[0], a[1], arg(2, per_tstop), arg(3, zero),
-                                                      arg(4, zero), arg(5, zero));
+                                                      arg(4, zero), arg(5, zero), arg(6, zero));
     }
     if (keyword == "EXP") {
         // TD1, TAU1 and TAU2 TSTEP, TD2 TD1 + TSTEP, as ngspice-47 takes them
@@ -684,10 +691,14 @@ static SourceSpecification parse_source_specification(const std::vector<std::str
                 const auto open = text.find('(');
                 inside = text.substr(open + 1, text.rfind(')') - open - 1);
             } else {
-                inside = text.substr(keyword.size());
+                inside = text.substr(std::min(text.find_first_of(" \t"), text.size()));
             }
             std::vector<Real> arguments;
             for (const auto& argument : split_waveform_arguments(inside)) {
+                if (keyword == "PWL" && arguments.size() % 2 == 0 && !arguments.empty() && argument[0] == '+') {
+                    spdlog::warn("Line {}: PWL: {} is a time from 0, as in ngspice; LTspice counts it from the point "
+                                 "before", state.line_number, argument);
+                }
                 arguments.push_back(read_value(argument));
             }
             while (pwl_option()) ++idx;

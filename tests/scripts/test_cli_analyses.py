@@ -1811,6 +1811,49 @@ class CliAnalyses(unittest.TestCase):
                     expected = impedance(2j * math.pi * frequency)
                     self.assertAlmostEqual(abs(complex(real, imaginary) - expected) / abs(expected), 0, delta=2e-5)
 
+    def test_parts_of_ac_signals_as_functions(self):
+        # db(v(b)) is vdb(b), as in ngspice-47, in .PRINT, .MEASURE and a .control block
+        circuit = "t\nV1 a 0 AC 1\nR1 a b 1k\nC1 b 0 1u\n"
+        names = "vdb(b) vm(b) vp(b) vr(b) vi(b) im(R1)"
+        functions = "db(v(b)) mag(V(b)) ph( v(b) ) real(v(b)) imag(v(b)) mag(i(R1))"
+        tables = []
+        for lines in (f".ac dec 2 10 1k\n.print ac {names}", f".ac dec 2 10 1k\n.print ac {functions}",
+                      f".control\nac dec 2 10 1k\nprint {functions}\n.endc"):
+            result, _ = self.run_deck(f"{circuit}{lines}\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("warning", result.stderr)
+            table = result.stdout.split("=== AC Analysis Table ===\n")[1].split("\n\n")[0].strip().splitlines()
+            tables.append([table[0].lower(), *table[1:]])
+        self.assertEqual(len(tables[0]), 6)
+        self.assertEqual(tables[1], tables[0])
+        self.assertEqual(tables[2], tables[0])
+        result, _ = self.run_deck(f"{circuit}.ac dec 100 1 10k\n.meas top MAX mag(V(b))\n.meas ac corner WHEN dB(V(b))=-3.0103\n.end\n")
+        self.assertRegex(result.stdout, r"(?m)^top = 0\.9999")
+        self.assertAlmostEqual(float(re.search(r"^corner = (\S+)", result.stdout, re.M).group(1)), 159.155, delta=0.1)
+
+    def test_sources_with_a_number_of_periods(self):
+        # LTspice's word SINE and its NCYCLES, and the NP of PULSE, as in ngspice-47
+        result, _ = self.run_deck(
+            "t\nV1 a 0 SINE(1 2 1k 1m 0 90 2) AC 1\nV2 b 0 PULSE(0 1 0 1n 1n 5u 10u 3)\nV3 c 0 sine 0 1 1k\n"
+            "R1 a 0 1k\nR2 b 0 1k\nR3 c 0 1k\n.tran 1u 5m\n"
+            ".meas tran least min v(a)\n.meas tran early find v(a) at=0.5m\n.meas tran cycles rms v(a) from=1m to=3m\n"
+            ".meas tran after pp v(a) from=3m to=5m\n.meas tran end find v(a) at=5m\n"
+            ".meas tran third max v(b) from=20u to=26u\n.meas tran fourth max v(b) from=26u to=5m\n"
+            ".meas tran on integ v(b)\n.meas tran runs rms v(c) from=4m to=5m\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, value in (("least", -1), ("early", 3), ("cycles", math.sqrt(3)), ("after", 0), ("end", 3), ("third", 1),
+                            ("fourth", 0), ("on", 3 * 5.001e-6), ("runs", math.sqrt(0.5))):
+            found = re.search(rf"^{name} = (\S+)", result.stdout, re.M)
+            self.assertIsNotNone(found, name)
+            self.assertAlmostEqual(float(found.group(1)), value, delta=1e-4 * max(abs(value), 1e-3))
+        for line, message in (("PULSE(0 1 0 1n 1n 5u 10u 2.5)", "NP must be a whole number"),
+                              ("SINE(0 1 1k 0 0 0 -1)", "NCYCLES of a SIN must not be negative")):
+            result, _ = self.run_deck(f"t\nV1 a 0 {line}\nR1 a 0 1\n.tran 1u 1m\n.end\n")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+        result, _ = self.run_deck("t\nV1 a 0 PWL(0 0 1m 1 +2m 0)\nR1 a 0 1\n.tran 10u 3m\n.end\n")
+        self.assertIn("+2m is a time from 0, as in ngspice", result.stderr)
+
     def test_the_micro_sign_in_a_name_stays(self):
         result, _ = self.run_deck("t\nV1 a_1\u00b5 0 {2*5\u00b5}\nR1 a_1\u00b5 0 1.5\u03bcohm\n.op\n.print op v(a_1\u00b5)\n.end\n")
         self.assertEqual(result.returncode, 0, result.stderr)

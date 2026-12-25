@@ -261,7 +261,9 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `.tran` の時刻の後の `startup` など | 使わず、警告する。電源は初めからその値を取る |
 | 解析の名前のない `.meas` | ネットリストに `.TRAN`、`.AC`、`.DC` のうち 1 種類だけがあれば、その解析の測定になる |
 | `.meas p avg V(a)*I(R1)`、`.meas y param x*2` | `par('...')`、`param='...'` として読む |
-| `PWL file=load.txt` | [読む](REFERENCE_MANUAL.ja.md#ファイルから読む折れ線)。相対時刻（`+1u`）はエラー |
+| `Ncycles` のある `SINE(...)`、パルスの数のある `PULSE(...)` | [読む](REFERENCE_MANUAL.ja.md#電源) |
+| AC の測定の `mag(V(out))`、`dB(V(out))`、`ph(V(out))` | `vm(out)`、`vdb(out)`、`vp(out)` として読む。位相は、ngspice と同じくラジアン |
+| `PWL file=load.txt` | [読む](REFERENCE_MANUAL.ja.md#ファイルから読む折れ線)。相対時刻（`+1u`）はエラー。`PWL(0 0 +1u 1)` では、ngspice と同じく 0 からの時刻と読み、警告する |
 | LTspice 付属ライブラリのパスを書いた `.lib` | エラー。使うカードをネットリストに写す |
 | `Ron`、`Roff`、`Vfwd` のある `D` のカード | [直線で表すダイオード](REFERENCE_MANUAL.ja.md#直線で表すダイオード)になる |
 | `VDMOS` のカード | 読む。[既定値が違う](REFERENCE_MANUAL.ja.md#ngspice-と-ltspice-のパワー-mosfet) |
