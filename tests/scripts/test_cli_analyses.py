@@ -191,10 +191,10 @@ class CliAnalyses(unittest.TestCase):
             "echo pass\nend\n.endc\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("error", result.stderr)
-        self.assertEqual([int(i) for i in re.findall(r"ECHO: taken (\d+)", result.stderr)],
+        self.assertEqual([int(i) for i in re.findall(r"^taken (\d+)$", result.stdout, re.MULTILINE)],
                          [i for i, taken in enumerate(conditions.values()) if taken])
-        self.assertEqual(result.stderr.count("ECHO: name"), 1)
-        self.assertEqual(result.stderr.count("ECHO: pass"), 2)
+        self.assertEqual(result.stdout.count("name\n"), 1)
+        self.assertEqual(result.stdout.count("pass\n"), 2)
 
     @unittest.skipUnless(Path("/dev/full").exists(), "no /dev/full on this system")
     def test_a_file_that_cannot_be_written_in_full_is_an_error(self):
