@@ -14,6 +14,7 @@ kirimaspice で動かすためのものです。同じ点、コマンドの対�
 - [対応の一覧](#対応の一覧)
 - [実行する](#実行する)
 - [ネットリストを確かめる](#ネットリストを確かめる)
+- [LTspice 用のネットリスト](#ltspice-用のネットリスト)
 - [結果を比べる](#結果を比べる)
 
 ## 同じ点
@@ -244,6 +245,27 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   ノード電圧も電荷と同じ規則で判定します。ngspice が判定するのは電荷だけです。
   可変刻みでも明示した積分法が使われます。`METHOD` を省くか `METHOD=auto` とすると、開始処理のあとは BDF2 を
   使います。`MAXORD` はこの自動選択だけに効き、既定値は ngspice と同じ 2 です。
+
+## LTspice 用のネットリスト
+
+このガイドの規則は、LTspice 用のネットリストにも当てはまります。LTspice は実行していません。ここに書いた LTspice の動作は、
+[ヘルプの写し](https://ltwiki.org/LTspiceHelp/LTspiceHelp/C_Capacitor.htm)（2026-12-25 に参照）によります。
+
+| ネットリストの書き方 | kirimaspice での扱い |
+| --- | --- |
+| `10µ` | `10u` と読む |
+| `C`、`L`、`V` の `Rser`、`Lser`、`Rpar`、`Cpar`、`RLshunt` | [同じ回路](REFERENCE_MANUAL.ja.md#1-行に書く直列並列の素子)になる。ただし、LTspice が `Rser` のないインダクタに加える 1 mΩ は加えない |
+| `R`、`C`、`L` の `mfg`、`pn`、`type`、`V`、`Irms`、`Ipk`、`tol`、`pwr` | 読み飛ばす |
+| `.model` の `mfg=OnSemi`、`type=silicon` と、定格（`D` の `Vpk`、`Ipk`、`Iave`、`Irms`、`diss`、`NPN` と `PNP` の `Vceo`、`Icrating`、`VDMOS` の `Vds`、`Ron`、`Qg`） | 読み飛ばす |
+| `.tran 5m` | `TSTEP` は `TSTOP` の 1000 分の 1 で、この刻みで計算する。スイッチング回路では、`TSTEP` と `TMAX` を書くか、`.options adaptive_step=1` を使う |
+| `.tran` の時刻の後の `startup` など | 使わず、警告する。電源は初めからその値を取る |
+| 解析の名前のない `.meas` | ネットリストに `.TRAN`、`.AC`、`.DC` のうち 1 種類だけがあれば、その解析の測定になる |
+| `.meas p avg V(a)*I(R1)`、`.meas y param x*2` | `par('...')`、`param='...'` として読む |
+| `PWL file=load.txt` | [読む](REFERENCE_MANUAL.ja.md#ファイルから読む折れ線)。相対時刻（`+1u`）はエラー |
+| LTspice 付属ライブラリのパスを書いた `.lib` | エラー。使うカードをネットリストに写す |
+| `Ron`、`Roff`、`Vfwd` のある `D` のカード | これらのパラメータは使わず、警告する |
+| `VDMOS` のカード | 読む。[既定値が違う](REFERENCE_MANUAL.ja.md#ngspice-と-ltspice-のパワー-mosfet) |
+| `A` 素子（ゲート、フリップフロップ）、`B` の `idt()`、`delay()`、`uplim()` | ないのでエラー |
 
 ## 結果を比べる
 

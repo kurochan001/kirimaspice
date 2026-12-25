@@ -70,6 +70,26 @@ static std::string_view statement_of(std::string_view line) {
     return line;
 }
 
+// The micro sign behind a number, 10µ, as the scale factor u: in UTF-8, where
+// the Greek letter looks the same, and in Latin-1, as LTspice wrote it. The
+// names of nodes and elements keep theirs.
+static std::string with_letter_for_micro(std::string_view line) {
+    std::string out;
+    out.reserve(line.size());
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        const auto rest = line.substr(i);
+        const std::size_t size = rest.starts_with("\xC2\xB5") || rest.starts_with("\xCE\xBC") ? 2
+            : rest.front() == '\xB5' ? 1 : 0;
+        if (size == 0 || out.empty() || (!std::isdigit(static_cast<unsigned char>(out.back())) && out.back() != '.')) {
+            out += line[i];
+            continue;
+        }
+        out += 'u';
+        i += size - 1;
+    }
+    return out;
+}
+
 // Strip comments on physical lines, before expanding files or joining '+' lines.
 // Only the main deck has a title. Keep every line feed for diagnostics.
 std::string without_comments(std::string_view text, bool has_title) {
@@ -78,7 +98,7 @@ std::string without_comments(std::string_view text, bool has_title) {
     while (!text.empty()) {
         const auto end = text.find('\n');
         const auto line = text.substr(0, end);
-        result += has_title ? line : statement_of(line);
+        result += has_title ? std::string(line) : with_letter_for_micro(statement_of(line));
         if (end == std::string_view::npos) {
             break;
         }
@@ -476,6 +496,80 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
             line.insert(word->end, "}");
             line.insert(word->begin, "{");
         }
+    }
+    std::string out;
+    out.reserve(content.size());
+    for (const auto& line : lines) out += line + '\n';
+    return out;
+}
+
+// The .MEASURE lines as LTspice allows them, written as this parser reads them:
+// - without an analysis, .meas x max v(a), when the netlist has one kind of
+//   .TRAN, .DC and .AC, whose measure it then is;
+// - with an expression of signals that is not in par('...'), avg v(a)*i(V1);
+// - with PARAM <expression> for PARAM='<expression>'.
+std::string measures_written_out(const std::string& content) {
+    static const std::set<std::string> kAnalyses = {"TRAN", "DC", "AC"};
+    static const std::set<std::string> kOther = {"OP", "TF", "NOISE", "SP", "DISTO"};
+    static const std::set<std::string> kOfExpressions = {"AVG", "MAX", "MIN", "PP", "RMS", "INTEG", "FIND",
+                                                         "MAX_AT", "MIN_AT", "INTEGRAL"};
+    static const std::set<std::string> kMeasures = {"WHEN", "TRIG", "PARAM", "DERIV"};
+    static const std::set<std::string> kAfter = {"FROM", "TO", "TRIG", "TARG", "WHEN", "AT", "TD", "RISE", "FALL", "CROSS",
+                                                 "GOAL", "MINVAL", "WEIGHT"};
+    const auto word_of = [](const std::string& line, std::size_t begin) {
+        const std::size_t end = std::min(line.find_first_of(" \t=", begin), line.size());
+        return util::to_upper_copy(line.substr(begin, end - begin));
+    };
+    std::set<std::string> found;
+    std::vector<std::string> lines;
+    std::istringstream input(content);
+    for (std::string line; std::getline(input, line);) {
+        if (!lines.empty()) {
+            const std::size_t first = std::min(line.find_first_not_of(" \t"), line.size());
+            const std::string word = word_of(line, first);
+            if (word.starts_with('.') && kAnalyses.contains(word.substr(1))) found.insert(word.substr(1));
+        }
+        lines.push_back(std::move(line));
+    }
+    for (std::size_t i = 1; i < lines.size(); ++i) {
+        std::string& line = lines[i];
+        const auto next_word = [&](std::size_t at) {  // the place behind the word at `at`
+            return std::min(line.find_first_not_of(" \t", std::min(line.find_first_of(" \t", at), line.size())), line.size());
+        };
+        const std::size_t first = std::min(line.find_first_not_of(" \t"), line.size());
+        const std::string directive = word_of(line, first);
+        if (directive != ".MEAS" && directive != ".MEASURE") continue;
+        const std::size_t second = next_word(first), third = next_word(second);
+        const std::string analysis = word_of(line, second), after = word_of(line, third);
+        std::size_t measure = next_word(third);
+        if (!kAnalyses.contains(analysis) && !kOther.contains(analysis) &&
+            (kOfExpressions.contains(after) || kMeasures.contains(after))) {
+            if (found.size() != 1) continue;
+            measure = third + found.begin()->size() + 1;
+            line.insert(second, *found.begin() + " ");
+        }
+        const std::string kind = word_of(line, measure);
+        const std::size_t begin = std::min(line.find_first_not_of(" \t", measure + kind.size()), line.size());
+        if (begin == line.size() || line[begin] == '=' || line.find('\'', begin) != std::string::npos) continue;
+        if (kind == "PARAM") {
+            line = line.substr(0, measure) + "PARAM='" + util::trim_copy(line.substr(begin)) + "'";
+            continue;
+        }
+        if (!kOfExpressions.contains(kind)) continue;
+        // The expression ends at the next word of the measure outside parentheses
+        std::size_t end = begin;
+        const auto open = line.find('(', begin);
+        const std::string name = util::to_upper_copy(line.substr(begin, open == std::string::npos ? 0 : open - begin));
+        bool computed = open != std::string::npos && !name.starts_with('V') && !name.starts_with('I') && name != "PAR" &&
+                        line[begin] != '@';
+        for (int depth = 0; end < line.size(); ++end) {
+            const char c = line[end];
+            depth += (c == '(' || c == '{' || c == '[') - (c == ')' || c == '}' || c == ']');
+            if (depth == 0 && std::strchr("+-*/^", c)) computed = true;
+            if (depth == 0 && (c == ' ' || c == '\t') && kAfter.contains(word_of(line, std::min(line.find_first_not_of(" \t", end), line.size())))) break;
+        }
+        if (!computed) continue;
+        line = line.substr(0, begin) + "par('" + util::trim_copy(line.substr(begin, end - begin)) + "')" + line.substr(end);
     }
     std::string out;
     out.reserve(content.size());

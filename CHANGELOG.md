@@ -30,6 +30,11 @@
 - `PWL FILE=<path>` takes the points of a source from a text file, `.PRINT OP` prints
   signals at the operating point, `all` stands for every node voltage and branch current,
   and `.PRINT NOISE` is read.
+- **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and
+  `RLshunt` on the lines of `C`, `L` and `V` are elements of the circuit; before, a warning said that they
+  were not used, and on a `V` they were an error. `10µ`, `.tran 5m`, `.meas top MAX V(a)`,
+  `.meas p AVG V(a)*I(R1) FROM 0 TO 1m` and `.meas y PARAM x*2` are read, and `mfg=OnSemi type=silicon` on a card is no error.
+  [Netlists written for LTspice](docs/PORTING.md#netlists-written-for-ltspice)
 - **Sources give noise and random levels in a transient, `TRNOISE` and `TRRANDOM`,** with
   the arguments of ngspice-47: white and 1/f noise, telegraph signals, and four
   distributions. They were errors. The waveforms are the same in every run until

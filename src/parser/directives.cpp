@@ -268,16 +268,11 @@ bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& stat
 
 bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .TRAN directive (Transient analysis)
-    // Syntax: .TRAN TSTEP TSTOP [TSTART [TMAX]] [UIC]
+    // Syntax: .TRAN TSTEP TSTOP [TSTART [TMAX]] [UIC], or .TRAN TSTOP as in
+    // LTspice, with a thousandth of TSTOP as TSTEP
     // Example: .tran 0.1m 5m
     // Example: .tran 1u 100u 0 0.5u
     // Example: .tran 0.5m 50m UIC
-
-    if (tokens.size() < 3) {
-        spdlog::warn("Skipping incomplete .TRAN directive at line {} (expected: .TRAN tstep tstop [tstart] [tmax] [UIC])",
-                    state.line_number);
-        return false;
-    }
 
     // Helper to check if a token is the UIC flag
     auto is_uic = [](const std::string& s) {
@@ -286,18 +281,29 @@ bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& st
         return upper == "UIC";
     };
 
-    // Collect numeric tokens (skip UIC flag)
+    // Collect numeric tokens (skip UIC flag and the words that LTspice has)
+    static const std::set<std::string> kModifiers = {"STARTUP", "STEADY", "NODISCARD", "STEP"};
     std::vector<std::string> numeric_tokens;
     bool has_uic = false;
     for (size_t i = 1; i < tokens.size(); ++i) {
         if (is_uic(tokens[i])) {
             has_uic = true;
-        } else {
+        } else if (numeric_tokens.size() < 4 && !kModifiers.contains(util::to_upper_copy(tokens[i]))) {
             numeric_tokens.push_back(tokens[i]);
+        } else {
+            spdlog::warn("Line {}: .TRAN: '{}' is not used", state.line_number, tokens[i]);
         }
     }
 
-    if (numeric_tokens.size() < 2) {
+    if (numeric_tokens.size() == 1) {
+        try {
+            const Real tstop = parse_value_with_unit(numeric_tokens.front());
+            numeric_tokens.insert(numeric_tokens.begin(), fmt::format("{}", tstop / 1000.0));
+        } catch (const std::runtime_error& e) {
+            throw ParseError(fmt::format("Invalid .TRAN: {}", e.what()), state.line_number);
+        }
+    }
+    if (numeric_tokens.empty()) {
         spdlog::warn("Skipping incomplete .TRAN directive at line {} (expected: .TRAN tstep tstop [tstart] [tmax] [UIC])",
                     state.line_number);
         return false;
@@ -1219,10 +1225,13 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
     }
     std::vector<std::string> words;
     {
+        // FROM 0 TO 1m, as LTspice allows, for FROM=0 TO=1m
+        static const std::set<std::string> kKeys = {"FROM", "TO", "AT", "VAL", "TD", "RISE", "FALL", "CROSS"};
         std::istringstream stream(packed);
         std::string word;
         std::string goals;
         while (stream >> word) {
+            if (std::string value; kKeys.contains(util::to_upper_copy(word)) && stream >> value) word += "=" + value;
             const std::string key = util::to_upper_copy(word.substr(0, word.find('=')));
             if (word.size() > key.size() && (key == "GOAL" || key == "MINVAL" || key == "WEIGHT")) {
                 goals += (goals.empty() ? "" : ", ") + key;

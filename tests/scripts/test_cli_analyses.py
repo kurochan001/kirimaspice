@@ -1781,6 +1781,98 @@ class CliAnalyses(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertRegex(result.stderr, "line 2: .*" + message)
 
+    def test_series_and_parallel_elements_of_ltspice(self):
+        # The impedances of the circuits that the help of LTspice draws for
+        # RSER, LSER, RLSHUNT, RPAR and CPAR, at some frequencies, with M=2 and
+        # in a subcircuit
+        def of_capacitor(s):
+            return 1 / (1 / 1e3 + s * 1e-8 + 1 / (10 + 1 / (s * 1e-6) + 1 / (1 / (s * 1e-3) + 1 / 50)))
+
+        def of_inductor(s):
+            return 1 / (1 / 1e3 + s * 1e-8 + 1 / (10 + s * 1e-3))
+
+        cases = {
+            "C1 a 0 1\u00b5 Rser=10 Lser = 1m RLshunt=50 Rpar=1k Cpar=10n": of_capacitor,
+            "C1 a 0 1u Rser=10 Lser=1m RLshunt=50 Rpar=1k Cpar=10n m=2": lambda s: of_capacitor(s) / 2,
+            "C1 a 0 1u Rser=0 Lser=0": lambda s: 1 / (s * 1e-6),
+            "L1 a 0 1m Rser=10 Rpar=1k Cpar=10n": of_inductor,
+            "X1 a 0 s r=10\n.subckt s p q r=1\nL1 p q 1m Rser=r Rpar={100*r} Cpar=10n\n.ends": of_inductor,
+            "V1 a 0 2 Rser=10 Cpar=1u": lambda s: 1 / (1 / 10 + s * 1e-6),
+        }
+        for line, impedance in cases.items():
+            with self.subTest(line=line):
+                result, _ = self.run_deck(f"t\nI1 0 a AC 1\n{line}\nR9 a 0 1e12\n.ac dec 1 100 1meg\n.print ac v(a)\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("warning", result.stderr)
+                rows = result.stdout.split("v(a)_imag\n")[1].split("\n\n")[0].strip().splitlines()
+                self.assertEqual(len(rows), 5)
+                for row in rows:
+                    frequency, real, imaginary = map(float, row.split("\t"))
+                    expected = impedance(2j * math.pi * frequency)
+                    self.assertAlmostEqual(abs(complex(real, imaginary) - expected) / abs(expected), 0, delta=2e-5)
+
+    def test_currents_and_start_with_series_resistances(self):
+        # The current of the whole element, and IC= of the capacitance behind RSER
+        result, _ = self.run_deck("t\nV1 a 0 2 Rser=10\nL1 a 0 1m Rser=10 Rpar=20\n.print op v(a) i(L1) i(V1)\n.op\n.end\n")
+        for name, value in (("v(a)", 0.8), ("i(L1)", 0.12), ("i(V1)", -0.12)):
+            found = re.search(rf"^{re.escape(name)} = (\S+)$", result.stdout, re.M)
+            self.assertAlmostEqual(float(found.group(1)), value, delta=1e-6)
+        result, _ = self.run_deck("t\nC1 a 0 1u IC=3 Rser=1k\nR1 a 0 2k\n.tran 10u 3m UIC\n.print tran v(a)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = result.stdout.split("Time (s)\tv(a)\n")[1].split("\n\n")[0].strip().splitlines()
+        for row in rows:
+            time, value = map(float, row.split("\t"))
+            self.assertAlmostEqual(value, 2 * math.exp(-time / 3e-3), delta=2e-4)
+
+    def test_data_of_parts_on_the_line(self):
+        # What LTspice writes behind the values for the reader of a schematic
+        result, _ = self.run_deck(
+            't\nV1 a 0 1\nR1 a b 1k tol=1 pwr=0.1\nC1 b 0 10\u00b5 V=25 Irms=2.5 Rser=5m Lser=0 mfg="A B c" pn="1 2" type="Al x"\n'
+            'L1 b c 1m Ipk=3 mfg="" pn="7"\nR2 c 0 3k\n.op\n.end\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("warning", result.stderr)
+        self.assertIn("V(b) = 0.75 V", result.stdout)
+        for line, message in (("C1 a 0 1u Rser=-1", "RSER must not be negative"), ("L1 a 0 1u Rpar=0", "RPAR must be positive"),
+                              ("I1 a 0 1 Rser=1", "RSER and CPAR belong to a voltage source"),
+                              ("V1 a 0 PORTNUM=1 Rser=1", "takes no RSER")):
+            result, _ = self.run_deck(f"t\nR1 a 0 1\n{line}\n.op\n.end\n")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+
+    def test_data_of_parts_on_a_card(self):
+        # The maker, the kind and the ratings on cards for LTspice change nothing
+        cards = (".model dx D(Is=2.52n Rs=.568 N=1.752{0})", " Iave=200m Vpk=75 Ipk=1 Irms=.3 diss=.5 mfg=OnSemi type=silicon",
+                 ".model qx NPN(Is=1f Bf=200{0})", ' Vceo=40 Icrating=200m mfg="Some Maker"')
+        results = []
+        for diode, transistor in (("", ""), (cards[1], cards[3])):
+            result, _ = self.run_deck("t\nV1 a 0 5\nR1 a b 1k\nD1 b c dx\nQ1 a b c qx\nR2 c 0 1k\n"
+                                      f"{cards[0].format(diode)}\n{cards[2].format(transistor)}\n.op\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("warning", result.stderr)
+            results.append(result.stdout)
+        self.assertEqual(*results)
+
+    def test_transient_and_measures_as_ltspice_writes_them(self):
+        deck = "t\nV1 a 0 SIN(0 2 1k)\nR1 a 0 1k\n"
+        result, _ = self.run_deck(
+            f"{deck}.tran 1m\n.meas top MAX V(a)\n.meas pmean AVG V(a)*-I(V1) FROM 0 TO 1m\n.meas tran twice PARAM top*2\n"
+            ".meas both param top + twice\n.meas half FIND V(a)/2 WHEN V(a)=1 RISE=1\n"
+            ".meas size AVG abs(V(a))\n.meas quarter FIND V(a) AT 0.25m\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("not evaluated", result.stderr)
+        self.assertIn("Transient analysis completed: 1001 timepoints", result.stderr)
+        for name, value in (("top", 2), ("pmean", 2e-3), ("twice", 4), ("both", 6), ("half", 0.5),
+                            ("size", 4 / math.pi), ("quarter", 2)):
+            found = re.search(rf"^{name} = (\S+)", result.stdout, re.M)
+            self.assertIsNotNone(found, result.stdout + result.stderr)
+            self.assertAlmostEqual(float(found.group(1)), value, delta=1e-4 * value)
+        # With two kinds of analysis the measure must name its own
+        result, _ = self.run_deck(f"{deck}.tran 1m\n.dc V1 0 1 1\n.meas top MAX V(a)\n.end\n")
+        self.assertIn("only .MEASURE TRAN, DC and AC are evaluated", result.stderr)
+        result, _ = self.run_deck(f"{deck}.tran 0 1m 0 1u startup\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(".TRAN: 'startup' is not used", result.stderr)
+
     def test_random_sources_with_too_short_an_interval(self):
         result, _ = self.run_deck("t\nV1 a 0 TRNOISE(1m 1f)\nR1 a 0 1k\n.tran 1u 1m\n.end\n")
         self.assertNotEqual(result.returncode, 0)

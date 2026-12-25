@@ -30,6 +30,7 @@ std::string read_netlist_file(std::ifstream& file, const std::filesystem::path& 
 std::string preprocess_continuations(const std::string& content);
 std::string braces_for_quotes(const std::string& content);
 std::string functions_of_param_lines(const std::string& content);
+std::string measures_written_out(const std::string& content);
 std::string braces_for_parameter_names(const std::string& content, const std::map<std::string, Real>& global_params);
 std::string preprocess_includes(
     const std::string& content,

@@ -17,6 +17,7 @@ measurements are in
 - [Side by side](#side-by-side)
 - [Run it](#run-it)
 - [Check the netlist](#check-the-netlist)
+- [Netlists written for LTspice](#netlists-written-for-ltspice)
 - [Compare the results](#compare-the-results)
 
 ## What is the same
@@ -318,6 +319,28 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   takes effect there too. Without one, or with `METHOD=auto`, the steps use
   BDF2 after the start. Only this automatic order uses `MAXORD`, which is 2
   by default, as in ngspice.
+
+## Netlists written for LTspice
+
+The rules of this guide hold for these netlists too. LTspice was not run: what is said
+of it here is from a [copy of its help](https://ltwiki.org/LTspiceHelp/LTspiceHelp/C_Capacitor.htm)
+(read 2026-12-25).
+
+| In the netlist | Here |
+| --- | --- |
+| `10µ` | read as `10u` |
+| `Rser`, `Lser`, `Rpar`, `Cpar`, `RLshunt` on `C`, `L` and `V` | the [same circuits](REFERENCE_MANUAL.md#series-and-parallel-elements-on-one-line), but without the 1 mΩ that LTspice adds to an inductor that has no `Rser` |
+| `mfg`, `pn`, `type`, `V`, `Irms`, `Ipk`, `tol`, `pwr` on `R`, `C` and `L` | read over |
+| `mfg=OnSemi`, `type=silicon`, and the ratings `Vpk`, `Ipk`, `Iave`, `Irms`, `diss` of a `D`, `Vceo`, `Icrating` of an `NPN` or `PNP`, `Vds`, `Ron`, `Qg` of a `VDMOS`, on a `.model` | read over |
+| `.tran 5m` | `TSTEP` is a thousandth of `TSTOP`, and the steps are of this size. For a switching circuit give `TSTEP` and `TMAX`, or `.options adaptive_step=1` |
+| `startup` and other words behind the times of `.tran` | not used, with a warning: the sources have their values from the start |
+| `.meas` without an analysis | the measure of the netlist's `.TRAN`, `.AC` or `.DC`, if it has only one kind of them |
+| `.meas p avg V(a)*I(R1)`, `.meas y param x*2` | read, as `par('...')` and `param='...'` |
+| `PWL file=load.txt` | [read](REFERENCE_MANUAL.md#points-from-a-file); relative times (`+1u`) are an error |
+| `.lib` with the path of LTspice's own library | an error: copy the cards that the netlist uses |
+| `D` cards with `Ron`, `Roff`, `Vfwd` | these parameters are not used, with a warning |
+| `VDMOS` cards | read, with [other defaults](REFERENCE_MANUAL.md#power-mosfets-in-ngspice-and-ltspice) |
+| `A` elements (gates, flip-flops), `idt()`, `delay()`, `uplim()` in `B` | not there: an error |
 
 ## Compare the results
 

@@ -76,6 +76,27 @@ bool keep_card_for_instances(const std::vector<std::string>& tokens, const std::
     return true;
 }
 
+// What cards for LTspice tell the reader of a data sheet, which no equation
+// uses: the maker (mfg=OnSemi), the kind (type=Schottky) and the ratings of a
+// diode, of a bipolar transistor, and of a power MOSFET, whose RON and QG are
+// ratings too.
+static bool is_told_to_the_reader(DeviceType type, const std::string& key, const std::string& value) {
+    if (key == "mfg") return true;
+    if (key == "type") return !value.empty() && (std::isalpha(static_cast<unsigned char>(value[0])) || value[0] == '"');
+    switch (type) {
+        case DeviceType::DIODE:
+            return key == "vpk" || key == "ipk" || key == "iave" || key == "irms" || key == "diss";
+        case DeviceType::BJT_NPN:
+        case DeviceType::BJT_PNP:
+            return key == "vceo" || key == "icrating";
+        case DeviceType::POWER_MOSFET_N:
+        case DeviceType::POWER_MOSFET_P:
+            return key == "vds" || key == "ron" || key == "qg";
+        default:
+            return false;
+    }
+}
+
 void parse_model_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .MODEL directive (Device model definitions)
     // Syntax: .MODEL <model_name> <type>(<param1>=<value1> <param2>=<value2> ...)
@@ -202,12 +223,7 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
             // Convert key to lowercase
             std::transform(key.begin(), key.end(), key.begin(), ::tolower);
 
-            // What the cards of power MOSFETs tell the reader: the maker, the
-            // rated voltage, the on-resistance and the gate charge
-            if ((device_type == DeviceType::POWER_MOSFET_N || device_type == DeviceType::POWER_MOSFET_P) &&
-                (key == "mfg" || key == "vds" || key == "ron" || key == "qg")) {
-                continue;
-            }
+            if (is_told_to_the_reader(device_type, key, value_str)) continue;
 
             // VERSION is text, such as 4.8.3, not a number: it is kept as
             // written, for the model that compares it (bsim4_params_from_model)

@@ -944,7 +944,7 @@ private:
         read_global_definitions(content, state);
         std::string preprocessed_content = read_output_probes(
             evaluate_directive_values(
-                braces_for_parameter_names(write_out_like_cards(preprocess_conditionals(content, eval)),
+                braces_for_parameter_names(measures_written_out(write_out_like_cards(preprocess_conditionals(content, eval))),
                                            config.global_params), eval), config);
 
         // Preprocess .CONTROL/.ENDC blocks

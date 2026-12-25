@@ -255,6 +255,87 @@ static void parse_behavioral_device(const std::vector<std::string>& tokens, cons
 // VoltageSource or CurrentSource (set_waveform): the operating point and the
 // DC sweep take the DC value, or the waveform at time 0 when there is none;
 // the transient takes the waveform; AC takes the AC input.
+// The resistances, inductance and capacitance that LTspice gives a C, an L or a
+// V on its own line. Its help shows how they are connected: RSER in series with
+// the value, for a C also LSER, with RLSHUNT across it; RPAR and CPAR across
+// all of these. They become elements of the circuit with names of their own,
+// C1#rser, and nodes C1#rser and C1#lser between them.
+class Parasitics {
+public:
+    explicit Parasitics(char letter) : letter_(letter) {}
+
+    bool any() const { return rser_ || lser_ || rpar_ || cpar_ || rlshunt_; }
+
+    /// The value that the name sets, or nullptr if the element has none of it
+    std::optional<Real>* find(const std::string& name) {
+        const auto key = util::to_lower_copy(name);
+        if (key == "rser") return &rser_;
+        if (key == "cpar") return &cpar_;
+        if (key == "rpar" && letter_ != 'V') return &rpar_;
+        if (key == "lser" && letter_ == 'C') return &lser_;
+        if (key == "rlshunt" && letter_ == 'C') return &rlshunt_;
+        return nullptr;
+    }
+
+    /// Adds the elements around the element between these nodes
+    /// @return the nodes of the element itself
+    std::pair<std::string, std::string> add(const std::string& element, const std::string& first, const std::string& second,
+                                            ParseState& state) const {
+        const auto number = [&](const std::optional<Real>& value, const char* name, bool may_be_zero) {
+            if (value && !(*value > 0.0 || (may_be_zero && *value == 0.0))) {
+                throw ParseError(fmt::format("{}: {} must {}", element, name, may_be_zero ? "not be negative" : "be positive"),
+                                 state.line_number);
+            }
+            return value.value_or(0.0);
+        };
+        const auto added = [&](const std::string& name) { state.circuit->get_device(name)->set_parallel_copies(state.copies); };
+        std::pair nodes(first, second);
+        if (const Real rser = number(rser_, "RSER", true); rser > 0.0) {
+            nodes.first = element + "#rser";
+            state.circuit->add_resistor(element + "#rser", first, nodes.first, rser);
+            added(element + "#rser");
+        }
+        const Real shunt = number(rlshunt_, "RLSHUNT", false);
+        if (const Real lser = number(lser_, "LSER", true); lser > 0.0) {
+            nodes.second = element + "#lser";
+            state.circuit->add_inductor(element + "#lser", nodes.second, second, lser, std::nullopt);
+            added(element + "#lser");
+            if (shunt > 0.0) {
+                state.circuit->add_resistor(element + "#rlshunt", nodes.second, second, shunt);
+                added(element + "#rlshunt");
+            }
+        }
+        if (const Real rpar = number(rpar_, "RPAR", false); rpar > 0.0) {
+            state.circuit->add_resistor(element + "#rpar", first, second, rpar);
+            added(element + "#rpar");
+        }
+        if (const Real cpar = number(cpar_, "CPAR", true); cpar > 0.0) {
+            state.circuit->add_capacitor(element + "#cpar", first, second, cpar, std::nullopt);
+            added(element + "#cpar");
+        }
+        return nodes;
+    }
+
+private:
+    char letter_;
+    std::optional<Real> rser_, lser_, rpar_, cpar_, rlshunt_;
+};
+
+// Whether the token names the maker, the part or the ratings of an R, C or L,
+// which LTspice keeps on the line and no simulation uses: mfg="A B" pn="123"
+// type="X5R" V=25 Irms=2.5 Ipk=3 tol=1 pwr=0.1. A text in quotes may hold
+// blanks; `i` then moves to the token that ends it.
+static bool is_part_data(const std::vector<std::string>& tokens, std::size_t& i) {
+    static const std::set<std::string> names = {"mfg", "pn", "type", "v", "irms", "ipk", "tol", "pwr"};
+    const auto equals = tokens[i].find('=');
+    if (equals == std::string::npos || !names.contains(util::to_lower_copy(tokens[i].substr(0, equals)))) return false;
+    if (equals + 1 < tokens[i].size() && tokens[i][equals + 1] == '"') {
+        bool open = tokens[i].size() == equals + 2 || tokens[i].back() != '"';
+        while (open && i + 1 < tokens.size()) open = tokens[++i].back() != '"';
+    }
+    return true;
+}
+
 struct SourceSpecification {
     Real dc_value = 0.0;
     bool dc_given = false;
@@ -263,7 +344,14 @@ struct SourceSpecification {
     std::shared_ptr<const devices::Waveform> waveform;
     std::optional<Real> port_number;  ///< PORTNUM: the source is this port of the S-parameters
     std::optional<Real> z0;           ///< Z0 of the port [ohm]
+    Parasitics parasitics{'V'};
 };
+
+// The RSER or CPAR that the token gives, or nullptr
+static std::optional<Real>* parasitic_value(const std::string& token, SourceSpecification& spec) {
+    const auto equals = token.find('=');
+    return equals == std::string::npos ? nullptr : spec.parasitics.find(token.substr(0, equals));
+}
 
 // The entry that DISTOF1 or DISTOF2 sets, or nullptr
 static std::optional<util::AcInput>* distortion_input(const std::string& token, SourceSpecification& spec) {
@@ -574,7 +662,7 @@ static SourceSpecification parse_source_specification(const std::vector<std::str
                 if (!text.empty() && !parenthesized &&
                     (util::equals_icase(tokens[idx], "DC") || util::equals_icase(tokens[idx], "AC") ||
                      distortion_input(tokens[idx], spec) || port_parameter(tokens[idx], spec) ||
-                     pwl_option())) {
+                     parasitic_value(tokens[idx], spec) || pwl_option())) {
                     break;
                 }
                 text += (text.empty() ? "" : " ") + tokens[idx];
@@ -613,6 +701,9 @@ static SourceSpecification parse_source_specification(const std::vector<std::str
                 throw ParseError(token + " needs a value", state.line_number);
             }
             *parameter = read_value(equal == std::string::npos ? tokens[idx++] : token.substr(equal + 1));
+        } else if (auto* parasitic = parasitic_value(token, spec)) {
+            *parasitic = read_value(token.substr(token.find('=') + 1));
+            ++idx;
         } else if (!spec.dc_given && util::is_value_token(token)) {
             spec.dc_value = read_value(token);
             spec.dc_given = true;
@@ -629,13 +720,18 @@ static void parse_voltage_source_device(const std::vector<std::string>& tokens, 
         throw ParseError("Invalid voltage source syntax", state.line_number);
     }
     const SourceSpecification spec = parse_source_specification(tokens, 3, state);
+    // A port has the impedance Z0 and no other
+    if (spec.port_number && spec.parasitics.any()) {
+        throw ParseError(dev_name + ": a port (PORTNUM) takes no RSER or CPAR", state.line_number);
+    }
+    const auto [np, nn] = spec.parasitics.add(dev_name, tokens[1], tokens[2], state);
     if (spec.waveform) {
-        state.circuit->add_voltage_source_with_waveform(dev_name, tokens[1], tokens[2],
+        state.circuit->add_voltage_source_with_waveform(dev_name, np, nn,
                                                         spec.dc_value, spec.dc_given,
                                                         spec.ac.magnitude, spec.ac.phase,
                                                         spec.waveform);
     } else {
-        state.circuit->add_voltage_source(dev_name, tokens[1], tokens[2], spec.dc_value,
+        state.circuit->add_voltage_source(dev_name, np, nn, spec.dc_value,
                                           spec.ac.magnitude, spec.ac.phase);
     }
     std::static_pointer_cast<devices::VoltageSource>(state.circuit->get_device(dev_name))
@@ -658,6 +754,7 @@ static void parse_current_source_device(const std::vector<std::string>& tokens, 
     if (spec.port_number || spec.z0) {
         throw ParseError("PORTNUM and Z0 belong to a voltage source", state.line_number);
     }
+    if (spec.parasitics.any()) throw ParseError("RSER and CPAR belong to a voltage source", state.line_number);
     if (spec.waveform) {
         state.circuit->add_current_source_with_waveform(dev_name, tokens[1], tokens[2],
                                                         spec.dc_value, spec.dc_given,
@@ -728,7 +825,9 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
     bool noisy = true;
     std::string card_name;
     const ModelDefinition* card = nullptr;
+    Parasitics parasitics(letter);
     for (std::size_t i = 3; i < tokens.size(); ++i) {
+        if (is_part_data(tokens, i)) continue;
         const std::string& token = tokens[i];
         const std::size_t equals = token.find('=');
         if (equals == std::string::npos || token[0] == '{') {
@@ -789,6 +888,8 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
             noisy = number() != 0.0;
         } else if (name == "ic" && letter != 'R') {
             initial_condition = number();
+        } else if (auto* parasitic = letter == 'R' ? nullptr : parasitics.find(name)) {
+            *parasitic = number();
         } else {
             not_used(token);
         }
@@ -830,8 +931,7 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
         return size;
     };
 
-    const std::string& np = tokens[1];
-    const std::string& nn = tokens[2];
+    const auto [np, nn] = parasitics.add(dev_name, tokens[1], tokens[2], state);
     const auto require_value = [&] {
         if (!value) throw error(fmt::format("no value: neither the line nor a {} model gives one", kind.what));
     };
