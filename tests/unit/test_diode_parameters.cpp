@@ -298,7 +298,7 @@ TEST(DiodeParameters, WhatTheModelCannotTake) {
     EXPECT_NE(warnings_of("ISR=-1n").find("Diode model DM: a negative ISR is not used"), std::string::npos);
     EXPECT_EQ(diode("ISR=-1n")->get_current(0.3), diode("")->get_current(0.3));
     // Known names of ngspice's card that this diode does not have
-    EXPECT_NE(warnings_of("VP=.1").find("Diode model DM: vp is not used"), std::string::npos);
+    EXPECT_NE(warnings_of("BV_MAX=9").find("Diode model DM: bv_max is not used"), std::string::npos);
     EXPECT_NE(warnings_of("RTH0=100").find("Diode model DM: rth0 is not used"), std::string::npos);
     EXPECT_NE(warnings_of("LEVEL=3").find("Diode model DM: level is not used"), std::string::npos);
     EXPECT_EQ(warnings_of("LEVEL=1"), "");
