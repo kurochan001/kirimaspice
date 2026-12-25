@@ -385,17 +385,18 @@ std::shared_ptr<devices::BehavioralSource> CircuitGraph::add_behavioral_source(c
         id, name, np_id, nn_id, type, expression,
         [compiled, set](const Source::Point& at) {
             set(at);
-            return compiled->evaluate(at.time, at.temperature);
+            return compiled->evaluate(at.moment.time, at.temperature, at.moment.hertz);
         },
         referenced_ids, compiled->sources());
     std::vector<Source::ExpressionEvaluator> differentiated;
     for (std::size_t k = 0; k < compiled->rates().size(); ++k) {
         differentiated.emplace_back([compiled, set, k](const Source::Point& at) {
             set(at);
-            return compiled->differentiated(k, at.time, at.temperature);
+            return compiled->differentiated(k, at.moment.time, at.temperature, at.moment.hertz);
         });
     }
     bsource->set_differentiated(std::move(differentiated));
+    bsource->set_reads_frequency(compiled->reads_frequency());
 
     // If voltage source, add to voltage_sources_ and assign branch_id
     if (type == BehavioralSourceType::VOLTAGE) {

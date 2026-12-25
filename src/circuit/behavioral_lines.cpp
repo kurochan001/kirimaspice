@@ -321,10 +321,10 @@ bool names(const std::string& expression, std::string_view wanted) {
     return found;
 }
 
-/// Whether an expression reads the solution or the time: it calls V( or I(,
-/// or names TIME
+/// Whether an expression reads the solution, the time or the frequency: it
+/// calls V( or I(, or names TIME or HERTZ
 bool reads_solution(const std::string& expression) {
-    bool found = names(expression, "time");
+    bool found = names(expression, "time") || names(expression, "hertz");
     for (std::size_t k = 0; k + 1 < expression.size() && !found; ++k) {
         const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(expression[k])));
         if ((c != 'V' && c != 'I') || (k > 0 && is_word(expression[k - 1]))) continue;

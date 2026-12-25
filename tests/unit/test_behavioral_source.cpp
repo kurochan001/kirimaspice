@@ -727,3 +727,53 @@ TEST(BehavioralSource, AcIsTheSameAtEveryFrequency) {
         EXPECT_LT(worst, 1e-9);
     }
 }
+
+// HERTZ is the frequency in AC and 0 in the operating point. Each output has
+// a divider of 1 kOhm whose response follows from the values at f; ngspice-47
+// gives the same at 10 Hz to 10 kHz (run 2026-12-25).
+TEST(BehavioralSource, TheFrequencyInAc) {
+    kirimaspice::parser::NetlistParser parser;
+    auto netlist = parser.parse_string(
+        "t\nV1 in 0 DC 1 AC 1\n"
+        ".func pole(f) {1/(1+f/1k)}\n"
+        "B1 b 0 V=V(in)*pole(hertz)\nR1 b 0 1k\n"
+        "R2 in r 1k\nR3 r 0 R='1k*sqrt(1+HERTZ/1k)'\n"
+        "R4 in c 1k\nC4 c 0 C={1u*pole(HERTZ)}\n"
+        "X1 in s sk PARAMS: r0=1k\nR5 s 0 1k\n"
+        ".subckt sk a b\nR1 a b {r0*sqrt(1+hertz/1k)}\n.ends\n"
+        ".ac dec 1 10 10k\n.end\n");
+    netlist.circuit->expand_all_subcircuits();
+    kirimaspice::solvers::ACSolver solver(*netlist.circuit, netlist.config);
+    const auto ac = solver.solve();
+    ASSERT_EQ(ac.status, kirimaspice::ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(ac.frequency_points.size(), 4u);
+    for (const auto& point : ac.frequency_points) {
+        const auto at = [&](const std::string& node) { return point.solution[netlist.circuit->get_node_id(node) - 1]; };
+        const double f = point.frequency, root = std::sqrt(1.0 + f / 1e3), pole = 1.0 / (1.0 + f / 1e3);
+        const kirimaspice::Complex rc(1.0, 2.0 * M_PI * f * 1e-3 * pole);
+        EXPECT_NEAR(std::abs(at("b") - pole), 0.0, 1e-7) << f;
+        EXPECT_NEAR(std::abs(at("r") - root / (1.0 + root)), 0.0, 1e-7) << f;
+        EXPECT_NEAR(std::abs(at("c") - 1.0 / rc), 0.0, 1e-7) << f;
+        EXPECT_NEAR(std::abs(at("s") - 1.0 / (1.0 + root)), 0.0, 1e-7) << f;
+    }
+    // A parameter of that name stays the parameter
+    auto named = parser.parse_string("t\n.param hertz=3\nV1 in 0 DC 1 AC 1\nB1 b 0 V=V(in)*hertz\nR1 b 0 1k\n"
+                                     ".ac lin 1 1k 1k\n.end\n");
+    kirimaspice::solvers::ACSolver with_parameter(*named.circuit, named.config);
+    EXPECT_NEAR(std::abs(with_parameter.solve().frequency_points.at(0).solution[named.circuit->get_node_id("b") - 1]),
+                3.0, 1e-6);
+}
+
+TEST(BehavioralSource, AnExpressionWithoutAValueAtZeroHertzIsNamed) {
+    kirimaspice::parser::NetlistParser parser;
+    auto netlist = parser.parse_string("t\nV1 in 0 DC 1 AC 1\nB1 b 0 V=V(in)/sqrt(hertz)\nR1 b 0 1k\n"
+                                       ".ac lin 1 1k 1k\n.end\n");
+    kirimaspice::solvers::ACSolver solver(*netlist.circuit, netlist.config);
+    try {
+        (void)solver.solve();
+        FAIL() << "no error";
+    } catch (const std::exception& e) {
+        EXPECT_NE(std::string(e.what()).find("B1: the expression has no finite value at HERTZ = 0"), std::string::npos)
+            << e.what();
+    }
+}

@@ -91,6 +91,7 @@ WaveformExpression::WaveformExpression(const std::string& text, const circuit::C
                                        const std::map<std::string, std::string>& functions)
     : expression_(util::substitute_parameter_names(text, parameters), functions, parameters) {
     if (expression_.reads_temperature()) throw std::runtime_error("it cannot read TEMPER");
+    if (expression_.reads_frequency()) throw std::runtime_error("it cannot read HERTZ");
     if (!expression_.rates().empty()) throw std::runtime_error("it cannot take ddt()");
     for (std::size_t i = 0; i < expression_.nodes().size(); ++i) {
         const auto& name = expression_.nodes()[i];

@@ -133,6 +133,7 @@ static std::string rewrite_node_voltages(const std::string& expression,
 struct SignalExpression::Impl {
     Real time = 0.0;
     Real temperature = 27.0;
+    Real hertz = 0.0;
     util::ExpressionFunctions functions;
     exprtk::symbol_table<Real> symbol_table;
     exprtk::expression<Real> expr;
@@ -154,8 +155,10 @@ SignalExpression::SignalExpression(const std::string& expression,
     impl_->functions = util::ExpressionFunctions(functions, parameters, nullptr, util::SpiceFunctions::Use::ANALYSIS);
     impl_->symbol_table.add_variable("TIME", impl_->time);
     impl_->symbol_table.add_variable("TEMPER", impl_->temperature);
+    impl_->symbol_table.add_variable("HERTZ", impl_->hertz);
     (void)util::substitute_names(processed_expr, [&](const std::string& name) {
         reads_temperature_ = reads_temperature_ || util::equals_icase(name, "TEMPER");
+        reads_frequency_ = reads_frequency_ || util::equals_icase(name, "HERTZ");
         return std::optional<std::string>();
     });
     impl_->symbol_table.add_constants();
@@ -201,15 +204,17 @@ SignalExpression::SignalExpression(const std::string& expression,
 
 SignalExpression::~SignalExpression() = default;
 
-Real SignalExpression::evaluate(Real time, Real temperature) {
+Real SignalExpression::evaluate(Real time, Real temperature, Real hertz) {
     impl_->time = time;
     impl_->temperature = temperature;
+    impl_->hertz = hertz;
     return impl_->expr.value();
 }
 
-Real SignalExpression::differentiated(std::size_t k, Real time, Real temperature) {
+Real SignalExpression::differentiated(std::size_t k, Real time, Real temperature, Real hertz) {
     impl_->time = time;
     impl_->temperature = temperature;
+    impl_->hertz = hertz;
     return impl_->differentiated.at(k).value();
 }
 

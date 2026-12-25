@@ -546,7 +546,7 @@ It can use `V(<node>)` or `v(<node>)`, where the node is named as on an
 element line, without regard to case (`V(A)` and `V(a)` are one node, and
 `V(n.1)` is a node), `V(<n1>,<n2>)`, which is V(n1) − V(n2) at the top
 level and inside subcircuits (either node may be ground),
-`TIME`, `TEMPER` (the temperature of the circuit in °C), `pi` and `e`, the
+`TIME`, `HERTZ`, `TEMPER` (the temperature of the circuit in °C), `pi` and `e`, the
 [operators and functions](#expressions) of every expression, the time derivative
 `ddt(<expr>)`, the functions defined by `.FUNC`, and the global `.PARAM` names, in any case,
 as in ngspice-47 (the argument of `V(` stays a node, also one with a
@@ -567,7 +567,10 @@ node are parts of the circuit and appear in the results (`I(v_R1)` and
 `V(in_vmeas_0)` for `I(R1)` of `R1 in 0 1k`). `I(K1)` of a `K` line, which
 has no terminal, and a name that no element of the top level, or of the
 same subcircuit, has are errors. `TIME` is the time of the transient, and 0 in the operating
-point (also in the one that starts a transient). An expression that
+point (also in the one that starts a transient). `HERTZ` is the frequency
+in `.AC`, `.NOISE` and `.SP`, and 0 in the operating point and in every other
+analysis; an expression without a finite value there, as `1/sqrt(HERTZ)`, is an
+error. An expression that
 cannot be compiled, one that calls a `.FUNC` whose body cannot be compiled
 where it is called (also in a branch of `? :`, and in the functions that
 body calls), and one that fails when it is evaluated once at `TIME` 0 with
@@ -610,10 +613,11 @@ R1 in out R='1k*(1 + 0.1*V(in,out)^2)'      ; a resistor that depends on its vol
 C1 out 0  C='1p + 0.5p*tanh(V(out))' M=2
 L1 a b    L='10u/(1 + (I(L1)/0.5)^2)'       ; saturates with its own current
 G1 0 out  TABLE {V(ctl)} = (0,0) (1,1m) (2,1.5m)
+R2 in out R='0.1*sqrt(1 + HERTZ/1e5)'       ; the skin effect in .AC, 0.1 ohm in .TRAN
 ```
 
 - `R`, `C` and `L` are of this kind when the expression, in braces or quotes,
-  reads `V(...)`, `I(...)` or `TIME`; the value needs no name then
+  reads `V(...)`, `I(...)`, `TIME` or `HERTZ`; the value needs no name then
   (`R1 a b '1k*(1+V(c))'`). Any other expression is a number, also one of
   [`TEMPER`](#the-temperature-in-a-value).
 - All of them are `B` sources to the program: the expression, `TC1`, `TC2`,

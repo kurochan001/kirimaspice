@@ -40,9 +40,15 @@ public:
 /// (linearize, small_signal).
 class BehavioralSource : public Device {
 public:
+    /// TIME and HERTZ: the time in a transient, the frequency in the small
+    /// signals of AC, and 0 elsewhere
+    struct Moment {
+        Real time = 0.0;
+        Real hertz = 0.0;
+    };
     /// Where an expression is evaluated
     struct Point {
-        Real time;
+        Moment moment;
         Real temperature;      ///< of the circuit, in degrees Celsius
         const DenseVector& x;  ///< the node voltages, then the branch currents from x[num_nodes]
         std::size_t num_nodes;
@@ -75,7 +81,7 @@ public:
                      std::vector<NodeId> controlling_nodes = {})
         : BehavioralSource(id, name, np, nn, type, expression,
                            ExpressionEvaluator([evaluator = std::move(evaluator)](const Point& at) mutable {
-                               return evaluator(at.time, at.x);
+                               return evaluator(at.moment.time, at.x);
                            }),
                            std::move(controlling_nodes)) {}
 
@@ -109,7 +115,7 @@ public:
     bool is_linear() const override { return false; }  // Expression can be nonlinear
 
     /// Nothing where the value goes linearly with each ddt(), times anything,
-    /// and no ddt() stands inside another
+    /// no ddt() stands inside another and HERTZ is not read
     std::optional<std::string> missing_in_ac_stamps(const DenseVector& x, std::size_t num_nodes) const override;
     std::vector<std::size_t> unknowns_read(std::size_t num_nodes) const override;
     bool is_dynamic() const override { return !differentiated_.empty(); }
@@ -143,6 +149,11 @@ public:
     /// the change, and an operating point 0.
     void set_differentiated(std::vector<ExpressionEvaluator> arguments);
 
+    /// Whether the expression reads HERTZ, so that its small signal is not that
+    /// of conductances and of the ddt()
+    void set_reads_frequency(bool reads) { reads_frequency_ = reads; }
+    bool reads_frequency() const { return reads_frequency_; }
+
     /// The voltage-form source of an inductor: in an operating point it is
     /// the short of 1/conductance that Inductor is there, so that inductors
     /// and voltage sources may form a loop
@@ -172,6 +183,7 @@ private:
     std::vector<std::string> controlling_sources_;  // Sources whose currents it reads
     std::vector<BranchId> controlling_branches_;    // Their branches, once resolved
 
+    bool reads_frequency_ = false;
     Real dc_resistance_ = 0.0;
     Real multiplier_ = 1.0;
     ValueScaling coefficients_;
@@ -189,7 +201,7 @@ private:
 
     /// One of the functions of this source: the argument of its k-th ddt(),
     /// or after all of them its value
-    Real evaluate_part(std::size_t part, Real time, const DenseVector& x, std::size_t num_nodes,
+    Real evaluate_part(std::size_t part, Moment moment, const DenseVector& x, std::size_t num_nodes,
                        const std::vector<Real>& rates) const;
     /// The arguments of the ddt() and then the value, each with the values of
     /// those before it

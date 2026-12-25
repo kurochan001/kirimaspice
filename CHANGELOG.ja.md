@@ -19,6 +19,9 @@
   これまではエラーでした。`AM` と `SFFM` が 0 から跳ぶ時刻 `TD` に、過渡解析の計算点を置きます。
   [電源](docs/REFERENCE_MANUAL.ja.md#電源)
 - `.MEASURE` に `MAX_AT` と `MIN_AT` を加えました。ngspice-47 と同じく、最大・最小になる時刻、周波数、または掃引の値を求めます。
+- **素子の式の中で、`HERTZ` が周波数になります。** ngspice-47 と同じく、`.AC`、`.NOISE`、`.SP` で
+  `R1 a b R='0.1*sqrt(1+HERTZ/1e5)'` のように使えます。これまでは、知らない名前としてエラーでした。
+  [ビヘイビア電源](docs/REFERENCE_MANUAL.ja.md#ビヘイビア電源)
 - **ほかのカードをもとにした `.MODEL` を書けます。** PSpice と同じく `.model q2 AKO:q1 (bf=50)` と書きます。これまではエラーでした。
   [モデル](docs/REFERENCE_MANUAL.ja.md#モデル)
 - **`K` の 1 行で 3 つ以上のインダクタを結合できます。** `K1 L1 L2 L3 0.99` と書くと、PSpice や LTspice と同じく、どの 2 つも

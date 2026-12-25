@@ -24,6 +24,9 @@
   [Sources](docs/REFERENCE_MANUAL.md#sources)
 - `.MEASURE` has `MAX_AT` and `MIN_AT`, the time, frequency or swept value of the
   maximum and the minimum, as in ngspice-47.
+- **`HERTZ` is the frequency in the expressions of elements,** `R1 a b R='0.1*sqrt(1+HERTZ/1e5)'`,
+  in `.AC`, `.NOISE` and `.SP`, as in ngspice-47. It was an unknown name.
+  [Behavioural sources](docs/REFERENCE_MANUAL.md#behavioural-sources)
 - **A `.MODEL` card may be like another one,** `.model q2 AKO:q1 (bf=50)`, as in PSpice.
   It was an error. [Models](docs/REFERENCE_MANUAL.md#models)
 - **One `K` line couples more than two inductors,** `K1 L1 L2 L3 0.99`, each pair with

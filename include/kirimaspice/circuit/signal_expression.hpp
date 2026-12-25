@@ -33,16 +33,20 @@ public:
     std::span<Real> voltages() { return voltages_; }
     std::span<Real> currents() { return currents_; }
     std::span<Real> rates() { return rates_; }
-    Real evaluate(Real time, Real temperature = 27.0);
+    /// `hertz` is the frequency of small signals, 0 in every other analysis
+    Real evaluate(Real time, Real temperature = 27.0, Real hertz = 0.0);
     /// The argument of the k-th ddt()
-    Real differentiated(std::size_t k, Real time, Real temperature = 27.0);
+    Real differentiated(std::size_t k, Real time, Real temperature = 27.0, Real hertz = 0.0);
     /// Whether the expression names TEMPER
     bool reads_temperature() const { return reads_temperature_; }
+    /// Whether it names HERTZ, itself or in a .FUNC that it calls
+    bool reads_frequency() const { return reads_frequency_; }
 
 private:
     std::vector<std::string> nodes_, sources_;
     std::vector<Real> voltages_, currents_, rates_;
     bool reads_temperature_ = false;
+    bool reads_frequency_ = false;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

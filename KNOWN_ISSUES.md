@@ -150,8 +150,12 @@ document also lists differences not decided there.
   - `V={k}*V(a)+1` and `V=V(a)*{k+1}` take a value in braces as a whole. ngspice
     puts its text in the place, so that the second is `V(a)*k+1` there.
   - `limit(x, low, high)` with three arguments is an error; ngspice gives 0.
-    `hertz` is not supported, nor the gates (`AND`, `OR`, ...)
-    of `E`, and `\\` as a division of whole numbers.
+    The gates (`AND`, `OR`, ...) of `E`, and `\\` as a division of whole
+    numbers, are not supported.
+  - `HERTZ` is 0 in the operating point of an `.AC`. ngspice-47 solves the
+    operating point again at every frequency, with that frequency in `HERTZ`,
+    so that a circuit whose bias depends on it has other small signals there.
+    `.PZ`, `.DISTO` and `par('...')` do not take it.
   - `FREQ` of `E` and `G`: between the entries of a coarse table the values of
     `.AC` differ from those of ngspice's `xfer`, and from those of `.TRAN`
     ([tables](docs/REFERENCE_MANUAL.md#a-table-in-the-transient)).

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace kirimaspice::devices {
 
@@ -59,7 +60,7 @@ void BehavioralSource::set_differentiated(std::vector<ExpressionEvaluator> argum
     saved_histories_ = histories_;
 }
 
-Real BehavioralSource::evaluate_part(std::size_t part, Real time, const DenseVector& x, std::size_t num_nodes,
+Real BehavioralSource::evaluate_part(std::size_t part, Moment moment, const DenseVector& x, std::size_t num_nodes,
                                      const std::vector<Real>& rates) const {
     const bool whole = part == differentiated_.size();
     const auto& evaluator = whole ? evaluator_ : differentiated_[part];
@@ -75,11 +76,13 @@ Real BehavioralSource::evaluate_part(std::size_t part, Real time, const DenseVec
     const std::lock_guard one_at_a_time(evaluation_);
     try {
         const Real celsius = circuit_temperature() - 273.15;
-        const Real value = evaluator({time, celsius, x, num_nodes, controlling_branches_, rates});
+        const Real value = evaluator({moment, celsius, x, num_nodes, controlling_branches_, rates});
         return whole ? factor_ * value : value;
     } catch (const std::exception& e) {
         throw ExpressionEvaluationError(
-            fmt::format("{}: the expression failed at TIME = {}: {}", name(), time, e.what()));
+            fmt::format("{}: the expression failed at {}: {}", name(),
+                        moment.hertz != 0.0 ? fmt::format("HERTZ = {}", moment.hertz)
+                                            : fmt::format("TIME = {}", moment.time), e.what()));
     }
 }
 
@@ -87,7 +90,7 @@ std::vector<Real> BehavioralSource::evaluate_parts(Real time, const DenseVector&
                                                    const Steps& steps) const {
     std::vector<Real> values, rates(differentiated_.size(), 0.0);
     for (std::size_t part = 0; part <= differentiated_.size(); ++part) {
-        values.push_back(evaluate_part(part, time, x, num_nodes, rates));
+        values.push_back(evaluate_part(part, {.time = time}, x, num_nodes, rates));
         if (part < steps.size()) rates[part] = steps[part].g * values.back() + steps[part].i_eq;
     }
     return values;
@@ -96,7 +99,7 @@ std::vector<Real> BehavioralSource::evaluate_parts(Real time, const DenseVector&
 Real BehavioralSource::evaluate_expression(Real time, const DenseVector& x, std::size_t num_nodes,
                                            const Steps& steps) const {
     if (steps.empty()) {
-        return evaluate_part(differentiated_.size(), time, x, num_nodes, std::vector<Real>(differentiated_.size()));
+        return evaluate_part(differentiated_.size(), {.time = time}, x, num_nodes, std::vector<Real>(differentiated_.size()));
     }
     return evaluate_parts(time, x, num_nodes, steps).back();
 }
@@ -115,7 +118,7 @@ BehavioralSource::Linearization BehavioralSource::linearize(
     const bool constant = controlling_nodes_.empty() && controlling_branches_.empty();
     const bool beside = !constant && !std::isfinite(lin.value);
     if (beside != beside_iterate_) beside_iterate_ = beside;
-    if (constant) {
+    if (constant && std::isfinite(lin.value)) {
         return lin;
     }
     DenseVector x = unknowns;
@@ -128,6 +131,12 @@ BehavioralSource::Linearization BehavioralSource::linearize(
         });
         lin.value = evaluate_expression(time, x, num_nodes, steps);
         lin.norton = lin.value;
+    }
+    if (reads_frequency_ && !std::isfinite(lin.value) &&
+        std::isfinite(evaluate_part(differentiated_.size(), {.time = time, .hertz = 1.0}, x, num_nodes,
+                                    std::vector<Real>(differentiated_.size())))) {
+        throw ExpressionEvaluationError(fmt::format(
+            "{}: the expression has no finite value at HERTZ = 0, where the operating point is taken", name()));
     }
     for_each_unknown(num_nodes, [&](std::size_t k, Real unit) {
         if (k >= x.size()) {
@@ -149,6 +158,7 @@ std::vector<std::pair<int, Complex>> BehavioralSource::small_signal(const DenseV
                                                                     std::size_t num_nodes, Real omega) const {
     // Each part changes with the unknown itself, and with the ddt() before it
     // by jw times the change of their arguments
+    const Moment moment{.hertz = omega / (2.0 * std::numbers::pi)};
     DenseVector x = dc_solution;
     const std::size_t parts = differentiated_.size() + 1;
     std::vector<Real> rates(differentiated_.size(), 0.0);
@@ -156,7 +166,7 @@ std::vector<std::pair<int, Complex>> BehavioralSource::small_signal(const DenseV
     for (std::size_t part = 0; part < parts; ++part) {
         for (std::size_t k = 0; k < std::min(part, rates.size()); ++k) {
             by_rate[part].push_back(util::partial_derivative(rates[k], 1.0, [&] {
-                return evaluate_part(part, 0.0, x, num_nodes, rates);
+                return evaluate_part(part, moment, x, num_nodes, rates);
             }));
         }
     }
@@ -166,7 +176,7 @@ std::vector<std::pair<int, Complex>> BehavioralSource::small_signal(const DenseV
         std::vector<Complex> change;
         for (std::size_t part = 0; part < parts; ++part) {
             change.emplace_back(util::partial_derivative(x[column], unit, [&] {
-                return evaluate_part(part, 0.0, x, num_nodes, rates);
+                return evaluate_part(part, moment, x, num_nodes, rates);
             }));
             for (std::size_t k = 0; k < by_rate[part].size(); ++k) {
                 change.back() += by_rate[part][k] * Complex(0.0, omega) * change[k];
@@ -188,6 +198,7 @@ std::vector<std::size_t> BehavioralSource::unknowns_read(std::size_t num_nodes) 
 
 std::optional<std::string> BehavioralSource::missing_in_ac_stamps(const DenseVector& at,
                                                                  std::size_t num_nodes) const {
+    if (reads_frequency_) return "an expression without HERTZ";
     const std::string needed = "an expression that is linear in its ddt(), without a product of two or one inside another";
     // Beside the given voltages, so that no factor of a ddt() is 0 by chance
     DenseVector x = at;
@@ -199,7 +210,7 @@ std::optional<std::string> BehavioralSource::missing_in_ac_stamps(const DenseVec
         const auto at_rates = [&](Real size) {
             std::vector<Real> rates;
             for (std::size_t k = 0; k < count; ++k) rates.push_back(size * (1.0 + 0.3 * static_cast<Real>(k)));
-            return evaluate_part(part, 0.0, x, num_nodes, rates);
+            return evaluate_part(part, {}, x, num_nodes, rates);
         };
         const Real still = at_rates(0.0);
         for (Real size = 1.0; count > 0 && size < 1e13; size *= 1e3) {
@@ -317,7 +328,7 @@ void BehavioralSource::stamp_ac(
     const DenseVector& dc_solution
 ) const {
     // The small-signal source: the derivatives of the expression at the
-    // operating point (TIME 0), with no AC input of its own
+    // operating point (TIME 0, HERTZ the frequency), with no AC input of its own
     const auto derivatives = small_signal(dc_solution, sys.num_nodes, omega);
     const int np_idx = (nodes_[0] == NODE_GND) ? -1 : static_cast<int>(nodes_[0] - 1);
     const int nn_idx = (nodes_[1] == NODE_GND) ? -1 : static_cast<int>(nodes_[1] - 1);

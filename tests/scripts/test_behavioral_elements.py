@@ -661,6 +661,20 @@ B1 y 0 V=temper
             for value, exact in zip(values, expected, strict=True):
                 self.assertAlmostEqual(value, exact, delta=1e-6)
 
+    def test_analyses_without_the_frequency_name_it(self):
+        # .PZ, .DISTO and par() take the small signal of one operating point
+        circuit = """t
+V1 in 0 DC 1 AC 1 DISTOF1 1
+R1 in b 1k
+R2 b 0 R={1k+hertz}
+"""
+        for line, message in (
+                (".pz in 0 b 0 vol pz", "unsupported device in pole-zero analysis: R2"),
+                (".disto dec 1 10 100", "R2: .DISTO needs an expression without HERTZ"),
+                (".ac lin 1 1k 1k\n.print ac v(b) par('v(b)*hertz')", "par('v(b)*hertz'): it cannot read HERTZ; left out")):
+            result, _, _ = run_deck(circuit + line + "\n.end\n")
+            self.assertIn(message, result.stderr)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
