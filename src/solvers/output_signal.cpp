@@ -8,8 +8,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <regex>
 #include <stdexcept>
+#include <string_view>
+#include <system_error>
+#include <utility>
 
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/partial_derivative.hpp"
@@ -101,6 +105,25 @@ std::optional<OutputSignal> device_value_signal(const circuit::CircuitGraph& cir
     return output;
 }
 
+// No line of a netlist gives a node or a device such a name
+static constexpr std::string_view kComputedNode = "@#";
+
+std::string computed_waveform_name(std::size_t k) { return fmt::format("v({}{})", kComputedNode, k); }
+
+// By the node in v(<node>)
+static std::shared_ptr<const ComputedWaveform> computed_at_node(const ComputedWaveforms& waveforms, std::string_view node) {
+    if (!node.starts_with(kComputedNode)) return nullptr;
+    std::size_t k = 0;
+    const auto digits = node.substr(kComputedNode.size());
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), k);
+    return error == std::errc{} && end == digits.data() + digits.size() && k < waveforms.size() ? waveforms[k] : nullptr;
+}
+
+std::shared_ptr<const ComputedWaveform> computed_waveform(const ComputedWaveforms& waveforms, const std::string& signal) {
+    if (signal.size() < 4 || (signal[0] != 'v' && signal[0] != 'V') || signal[1] != '(' || signal.back() != ')') return nullptr;
+    return computed_at_node(waveforms, std::string_view(signal).substr(2, signal.size() - 3));
+}
+
 /// `text` with each @<device>[<value>] as v(@<device>[<value>]), so that the
 /// expression reads it as it reads the voltage of a node
 static std::string with_device_values(const std::string& text) {
@@ -110,13 +133,19 @@ static std::string with_device_values(const std::string& text) {
 
 WaveformExpression::WaveformExpression(const std::string& text, const circuit::CircuitGraph& circuit,
                                        const std::map<std::string, Real>& parameters,
-                                       const std::map<std::string, std::string>& functions)
+                                       const std::map<std::string, std::string>& functions,
+                                       const ComputedWaveforms& waveforms)
     : text_(with_device_values(text)), own_(parameters), functions_(functions) {
     expression_.emplace(util::substitute_parameter_names(text_, own_), functions_, own_);
     if (expression_->reads_temperature()) throw std::runtime_error("it cannot read TEMPER");
     if (expression_->reads_frequency()) throw std::runtime_error("it cannot read HERTZ");
     if (!expression_->time_calls().empty()) throw std::runtime_error("it cannot take ddt(), sdt(), idt(), idtmod() or delay()");
     for (const auto& name : expression_->nodes()) {
+        computed_.push_back(computed_at_node(waveforms, name));
+        if (computed_.back()) {
+            nodes_.emplace_back();
+            continue;
+        }
         if (name.starts_with('@')) {
             const auto value = device_value_signal(circuit, name);
             if (!value) throw std::runtime_error(fmt::format("the circuit has no value {}", name));
@@ -140,8 +169,8 @@ void WaveformExpression::bind() {
     inputs_.clear();
     for (std::size_t i = 0; i < nodes_.size(); ++i) {
         // Ground is constant, including in AC
-        const bool ground = !nodes_[i].device_value && nodes_[i].first == NODE_GND;
-        if (!ground) inputs_.push_back({&expression_->voltages()[i], nodes_[i]});
+        const bool ground = !computed_[i] && !nodes_[i].device_value && nodes_[i].first == NODE_GND;
+        if (!ground) inputs_.push_back({&expression_->voltages()[i], nodes_[i], computed_[i]});
     }
     for (std::size_t i = 0; i < sources_.size(); ++i) inputs_.push_back({&expression_->currents()[i], sources_[i]});
 }
@@ -152,6 +181,14 @@ void WaveformExpression::read_parameters(const std::shared_ptr<const Parameters>
     const Parameters& values = parameters ? *parameters : own_;
     expression_.emplace(util::substitute_parameter_names(text_, values), functions_, values);
     bind();
+}
+
+Real WaveformExpression::value_of_waveforms(std::size_t place) {
+    for (const auto& input : inputs_) {
+        if (!input.computed) throw std::runtime_error("it names a signal of another analysis");
+        *input.value = input.computed->values.at(place).real();
+    }
+    return expression_->evaluate(0.0);
 }
 
 void WaveformExpression::linearize(const DenseVector& operating_point, std::size_t nodes) {
@@ -172,13 +209,16 @@ void WaveformExpression::linearize(const DenseVector& operating_point, std::size
 
 AnalysisSignal read_analysis_signal(const std::string& analysis, const std::string& signal,
                                     const circuit::CircuitGraph& circuit, const SimulationConfig& config,
-                                    const DenseVector* operating_point) {
+                                    const DenseVector* operating_point, const ComputedWaveforms& waveforms) {
+    if (auto computed = computed_waveform(waveforms, signal)) {
+        return {computed->title, {}, computed->complex ? "" : "r", computed->title, nullptr, std::move(computed)};
+    }
     const bool small_signal = analysis == "AC" || analysis == "DISTO";
     const auto expression = [&](const std::string& text) {
         if (analysis == "DISTO") throw std::runtime_error("the distortion of an expression is not computed");
         AnalysisSignal column{signal, {}, "", signal};
         column.expression =
-            std::make_shared<WaveformExpression>(text, circuit, config.global_params, config.global_funcs);
+            std::make_shared<WaveformExpression>(text, circuit, config.global_params, config.global_funcs, waveforms);
         if (operating_point) column.expression->linearize(*operating_point, circuit.num_nodes() - 1);
         return column;
     };

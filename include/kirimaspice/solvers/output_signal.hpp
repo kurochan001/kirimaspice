@@ -105,6 +105,12 @@ std::optional<OutputSignal> device_value_signal(const circuit::CircuitGraph& cir
 /// be measured.
 std::optional<OutputSignal> waveform_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
 
+/// The name of the waveform at the place k of a list, where a line takes a signal
+std::string computed_waveform_name(std::size_t k);
+
+/// The waveform of the list that the signal names so, or null
+std::shared_ptr<const ComputedWaveform> computed_waveform(const ComputedWaveforms& waveforms, const std::string& signal);
+
 /// An expression of signals and TIME, as par('v(d)*i(M1:d)') on a line with
 /// outputs (util::par_expression gives its text): .PRINT, .FOUR and .MEASURE
 /// evaluate it here. It reads saved solutions and leaves the circuit unchanged.
@@ -112,20 +118,29 @@ class WaveformExpression {
 public:
     /// @param parameters, functions those of the netlist, which it may name
     ///        (SimulationConfig::global_params and global_funcs)
+    /// @param waveforms those that it may name, of real numbers
     /// @throws std::runtime_error when it does not compile, names a signal
     ///         that the circuit does not have, TEMPER or ddt()
     WaveformExpression(const std::string& text, const circuit::CircuitGraph& circuit,
                        const std::map<std::string, Real>& parameters,
-                       const std::map<std::string, std::string>& functions);
+                       const std::map<std::string, std::string>& functions,
+                       const ComputedWaveforms& waveforms = {});
 
     /// Its value at a point of a transient, or of a DC sweep (at time 0),
-    /// with the values that the parameters have at that point
+    /// with the values that the parameters have at that point. `place`: the
+    /// number of the point, for computed waveforms.
     template <class Point>
-    Real value_at(const Point& point, Real time = 0.0) {
+    Real value_at(const Point& point, Real time = 0.0, std::size_t place = 0) {
         if constexpr (requires { point.parameters; }) read_parameters(point.parameters);
-        for (const auto& input : inputs_) *input.value = input.signal.value_at(point);
+        for (const auto& input : inputs_) {
+            *input.value = input.computed ? input.computed->values.at(place).real() : input.signal.value_at(point);
+        }
         return expression_->evaluate(time);
     }
+
+    /// Its value at the point `place` when computed waveforms are all that it names
+    /// @throws std::runtime_error when it names a signal of the circuit
+    Real value_of_waveforms(std::size_t place);
 
     /// Its slopes at the operating point, which AC needs before value_in
     /// @throws std::runtime_error when there is none, a slope is not finite, or
@@ -142,9 +157,11 @@ public:
     }
 
 private:
+    using Computed = std::shared_ptr<const ComputedWaveform>;
     struct Input {
         Real* value;
         OutputSignal signal;
+        Computed computed = nullptr;  ///< in place of the signal
     };
     using Parameters = std::map<std::string, Real>;
 
@@ -160,6 +177,7 @@ private:
     std::shared_ptr<const Parameters> parameters_;      ///< those compiled with; null for own_
     std::optional<circuit::SignalExpression> expression_;
     std::vector<OutputSignal> nodes_, sources_;         ///< those that it names, in its order
+    std::vector<Computed> computed_;                    ///< for each of nodes_, null where that is a signal
     std::vector<Input> inputs_;
     std::vector<Real> slopes_;
 };
@@ -172,25 +190,29 @@ struct AnalysisSignal {
     std::string part;   ///< AC and DISTO: "", "r", "i", "m", "p" or "db"
     std::string whole;  ///< the signal without that letter
     std::shared_ptr<WaveformExpression> expression = nullptr;  ///< of par('...'), in place of the signal
+    std::shared_ptr<const ComputedWaveform> computed = nullptr;  ///< in place of the signal
 
-    /// At a point of a transient, a DC sweep or an operating point
+    /// At a point of a transient, a DC sweep or an operating point, the one at `place`
     template <class Point>
-    Real value_at(const Point& point, Real time) const {
-        return expression ? expression->value_at(point, time) : signal.value_at(point);
+    Real value_at(const Point& point, Real time, std::size_t place) const {
+        if (computed) return computed->values.at(place).real();
+        return expression ? expression->value_at(point, time, place) : signal.value_at(point);
     }
 
-    /// In the solution at one frequency; its part is ac_part of this
+    /// In the solution at one frequency, the one at `place`; its part is ac_part of this
     template <class Vector>
-    Complex value_in(const Vector& x, std::size_t nodes) const {
+    Complex value_in(const Vector& x, std::size_t nodes, std::size_t place) const {
+        if (computed) return computed->values.at(place);
         return expression ? expression->value_in(x, nodes) : signal.value_in(x, nodes);
     }
 };
 
 /// One signal of `analysis` (OP, DC, TRAN, AC or DISTO); AC needs the
-/// operating point for an expression
+/// operating point for an expression. `waveforms` are those of the commands.
 /// @throws std::runtime_error with the reason when it has no values there
 AnalysisSignal read_analysis_signal(const std::string& analysis, const std::string& signal,
                                     const circuit::CircuitGraph& circuit, const SimulationConfig& config,
-                                    const DenseVector* operating_point = nullptr);
+                                    const DenseVector* operating_point = nullptr,
+                                    const ComputedWaveforms& waveforms = {});
 
 }  // namespace kirimaspice::solvers

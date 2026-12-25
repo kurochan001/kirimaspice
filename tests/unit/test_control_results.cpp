@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // The commands of a .CONTROL block compute with the results of the analysis
-// before them (src/parser/control_results.cpp): v(b)[3], length(v(b)) and the
-// measures of meas. The rules, which point an index names and what outlasts an
+// before them (src/parser/control_results.cpp): v(b)[3], length(v(b)), the
+// measures of meas, and whole waveforms, let p=v(a)*i(V1). The rules, which point an index names and what outlasts an
 // analysis, are those of ngspice-47 (run 2026-12-26); the values are those of
 // the divider and of the RC circuit, computed here.
 
@@ -15,7 +15,9 @@
 #include <numbers>
 #include <sstream>
 #include <string>
+#include <vector>
 
+#include <fmt/format.h>
 #include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/spdlog.h>
 
@@ -286,4 +288,254 @@ TEST(ControlResults, CurrentsAndValuesOfDevices) {
     EXPECT_NEAR(commands.variable("i"), 1e-3, 1e-12);
     EXPECT_NEAR(commands.variable("r"), 1e3, 1e-6);
     EXPECT_EQ(commands.text(), "in the instance\n");
+}
+
+// ---- Waveform variables: let p = v(a)*i(V1) ----
+
+namespace {
+
+/// The values of the waveforms that the table of an analysis gets from the commands
+std::vector<Real> column(const Commands& commands, std::size_t analysis, std::size_t k) {
+    std::vector<Real> values;
+    for (const auto& value : commands.order().at(analysis).waveforms.at(k)->values) values.push_back(value.real());
+    return values;
+}
+
+void expect_values(const std::vector<Real>& values, const std::vector<Real>& expected, Real tolerance = 1e-12) {
+    ASSERT_EQ(values.size(), expected.size());
+    for (std::size_t k = 0; k < values.size(); ++k) EXPECT_NEAR(values[k], expected[k], tolerance) << k;
+}
+
+/// The number that `print <expression>` writes, behind the commands
+Real number_of(const std::string& commands, const std::string& expression) {
+    const Commands all(commands + "\nlet result = " + expression);
+    EXPECT_EQ(all.messages, "");
+    return all.has("result") ? all.variable("result") : std::nan("");
+}
+
+}  // namespace
+
+// v(b) is half of v(a), and the current of V1 is -v(a)/2k
+TEST(ControlWaveforms, AVariableHoldsThePoints) {
+    const Commands commands("dc V1 0 4 1\nlet p = -v(a)*i(V1)\nlet q = 2*p + v(b)\nprint p v(b) q p*2\nprint p[3] length(p) p[p[2]*1k]\nlet x = q[4]");
+    EXPECT_EQ(commands.messages, "");
+    expect_values(column(commands, 0, 0), {0.0, 0.5e-3, 2e-3, 4.5e-3, 8e-3});
+    expect_values(column(commands, 0, 1), {0.0, 0.501, 1.004, 1.509, 2.016});
+    expect_values(column(commands, 0, 2), {0.0, 1e-3, 4e-3, 9e-3, 16e-3});
+    EXPECT_EQ(commands.order()[0].waveforms[0]->title, "p");
+    EXPECT_EQ(commands.order()[0].waveforms[2]->title, "p*2");
+    EXPECT_EQ(commands.text(), "p[3] = 0.0045\nlength(p) = 5\np[p[2]*1k] = 0.002\n");
+    EXPECT_NEAR(commands.variable("x"), 2.016, 1e-12);
+    // It is no number, which an analysis behind it could take for one
+    EXPECT_FALSE(commands.has("p"));
+}
+
+// The numbers of an expression are those at its let, and a table keeps what it was given
+TEST(ControlWaveforms, WhatALetKeeps) {
+    const Commands commands("dc V1 0 2 1\nlet k = 3\nlet p = k*v(a)\nlet k = 5\nprint p\nlet p = p + k\nprint p\nlet p = 7\nprint p");
+    EXPECT_EQ(commands.messages, "");
+    expect_values(column(commands, 0, 0), {0.0, 3.0, 6.0});
+    expect_values(column(commands, 0, 1), {5.0, 8.0, 11.0});
+    EXPECT_EQ(commands.text(), "p = 7\n");
+    // The other way round
+    const Commands number("dc V1 0 2 1\nlet p = 7\nlet p = v(a) + p\nprint p[1]");
+    EXPECT_EQ(number.messages, "");
+    EXPECT_EQ(number.text(), "p[1] = 8\n");
+    EXPECT_FALSE(number.has("p"));
+    // Over a number from before the first analysis, which is there again behind this one
+    const Commands constant("let p = 1\ndc V1 0 2 1\nlet p = v(a)\nprint p[2]\necho $&p\nop\necho $&p");
+    EXPECT_EQ(constant.text(), "p[2] = 2\n\n1\n");
+    EXPECT_EQ(constant.messages, "$&p is a waveform of 3 points: take one of them, let x=p[0], or its vecmax()\n");
+    // A parameter of the netlist has its name back behind the analysis
+    const std::string circuit = "t\n.param r=2k\nV1 a 0 1\nR1 a 0 {r}\n";
+    EXPECT_EQ(Commands("dc V1 0 2 1\nlet r = 3\nlet r = v(a)\nop\nlet y = r\nprint y", circuit).text(), "y = 2000\n");
+}
+
+TEST(ControlWaveforms, FunctionsWithOneNumber) {
+    const std::string sweep = "dc V1 0 4 1";
+    EXPECT_DOUBLE_EQ(number_of(sweep, "mean(v(b))"), 1.0);
+    EXPECT_DOUBLE_EQ(number_of(sweep, "vecmax(v(b)) + maximum(v(a)-1)"), 5.0);
+    EXPECT_DOUBLE_EQ(number_of(sweep, "vecmin(v(b)-3) * minimum(1+v(a))"), -3.0);
+    // Of 0, 0.5, 1, 1.5, 2: the sum of squares 2.5 over 4, one less than the points
+    EXPECT_NEAR(number_of(sweep, "stddev(v(b))"), std::sqrt(2.5 / 4.0), 1e-12);
+    EXPECT_DOUBLE_EQ(number_of(sweep, "mean(3)"), 3.0);
+    // The functions of a number take a whole waveform too
+    EXPECT_DOUBLE_EQ(number_of(sweep, "vecmax(abs(v(b)-1.5)) + mean(sqrt(v(a)*v(a)))"), 3.5);
+    EXPECT_NEAR(number_of(sweep, "vecmax(db(1+9*v(a)/4))"), 20.0, 1e-12);
+    // Where one number is needed
+    EXPECT_EQ(printed(sweep + "\nif vecmax(v(b)) ge 2\necho reached\nend"), "reached\n");
+    EXPECT_EQ(printed(sweep + "\nalter R2 = 1k*vecmax(v(a))-1k\nop\nprint v(b)[0]"), "v(b)[0] = 0.75\n");
+}
+
+// The mean is that of the points, whatever lies between them
+TEST(ControlWaveforms, TheMeanOfPoints) {
+    const Commands commands("ac dec 1 1 1k\nlet m = mean(frequency)\nlet n = length(frequency)");
+    EXPECT_NEAR(commands.variable("m"), 1111.0 / 4.0, 1e-9);
+    EXPECT_DOUBLE_EQ(commands.variable("n"), 4.0);
+}
+
+TEST(ControlWaveforms, IntegralsAndSlopes) {
+    // By trapezoids of v(a)^2 with steps of 0.25; the slope of a parabola is exact
+    const Commands commands("dc V1 0 1 0.25\nlet s = v(a)^2\nprint integ(s) deriv(s)");
+    EXPECT_EQ(commands.messages, "");
+    expect_values(column(commands, 0, 0), {0.0, 0.0078125, 0.046875, 0.1484375, 0.34375});
+    expect_values(column(commands, 0, 1), {0.0, 0.5, 1.0, 1.5, 2.0});
+    // Each sweep of V1 begins anew
+    const Commands nested("dc V1 0 2 1 V2 0 1 1\nprint integ(v(a)) deriv(v(a)+10*v(c))", "t\nV1 a 0 0\nV2 c 0 0\nR1 a c 1k\n");
+    EXPECT_EQ(nested.messages, "");
+    expect_values(column(nested, 0, 0), {0.0, 0.5, 2.0, 0.0, 0.5, 2.0});
+    expect_values(column(nested, 0, 1), {1.0, 1.0, 1.0, 1.0, 1.0, 1.0});
+    // The energy that charges C1 to 1 V through R1, half of it into the heat of R1: C V^2
+    const std::string rc = "t\nV1 a 0 PULSE(0 1 0 1p 1p 1 2)\nR1 a b 1k\nC1 b 0 1n\n";
+    const Commands charge("tran 10n 20u\nlet e = integ(-v(a)*i(V1))\nlet w = e[length(e)-1]", rc);
+    EXPECT_NEAR(charge.variable("w"), 1e-9, 2e-12);
+}
+
+// The points of a sweep over a parameter have its values
+TEST(ControlWaveforms, ASweptParameter) {
+    const Commands commands("dc param r 1k 3k 1k\nlet i = v(b)/r\nlet w = v(b)*r/1k\nprint i w", "t\n.param r=1k\nV1 a 0 1\nR1 a b 1k\nR2 b 0 {r}\n");
+    EXPECT_EQ(commands.messages, "");
+    expect_values(column(commands, 0, 0), {0.5e-3, 2.0 / 3.0 / 2e3, 0.25e-3});
+    expect_values(column(commands, 0, 1), {0.5, 4.0 / 3.0, 2.25});
+}
+
+// In AC with complex numbers: v(b)/v(a) is 0.5/(1 + j w 500 1n)
+TEST(ControlWaveforms, ComplexNumbers) {
+    const Commands commands("ac lin 3 100k 300k\nlet h = v(b)/v(a)\nlet m = -h^2\nprint h db(h) h^2-h*h 1/h (h+1)*(h-1) m v(b) sqrt(h)\nprint h[1] mean(h)\n"
+                            "print mag(h)[0] magnitude(h)[0] ph(h)[1] phase(h)[1] re(h)[2] real(h)[2] im(v(b)/v(a))[2] imag(h)[2]");
+    EXPECT_EQ(commands.messages, "");
+    std::vector<Complex> h;
+    for (const Real f : {100e3, 200e3, 300e3}) h.push_back(0.5 / Complex(1.0, 2.0 * std::numbers::pi * f * 0.5e-6));
+    const auto& waveforms = commands.order()[0].waveforms;
+    ASSERT_EQ(waveforms.size(), 7u);  // v(b) is a signal of the table as before
+    for (std::size_t k = 0; k < h.size(); ++k) {
+        const std::vector<Complex> expected = {h[k], 20.0 * std::log10(std::abs(h[k])), 0.0, 1.0 / h[k], h[k] * h[k] - 1.0,
+                                               -h[k] * h[k], std::sqrt(h[k])};
+        for (std::size_t w = 0; w < expected.size(); ++w) {
+            EXPECT_NEAR(std::abs(waveforms[w]->values[k] - expected[w]), 0.0, 1e-9) << waveforms[w]->title << " at " << k;
+        }
+    }
+    EXPECT_TRUE(waveforms[0]->complex);
+    EXPECT_FALSE(waveforms[1]->complex);
+    const auto text = [](Real x) { return fmt::format("{:g}", x); };
+    const Complex mean = (h[0] + h[1] + h[2]) / 3.0;
+    EXPECT_EQ(commands.text(),
+              "h[1] = " + text(h[1].real()) + "," + text(h[1].imag()) + "\nmean(h) = " + text(mean.real()) + "," + text(mean.imag()) +
+              "\nmag(h)[0] = " + text(std::abs(h[0])) + "\nmagnitude(h)[0] = " + text(std::abs(h[0])) +
+              "\nph(h)[1] = " + text(std::arg(h[1])) + "\nphase(h)[1] = " + text(std::arg(h[1])) +
+              "\nre(h)[2] = " + text(h[2].real()) + "\nreal(h)[2] = " + text(h[2].real()) +
+              "\nim(v(b)/v(a))[2] = " + text(h[2].imag()) + "\nimag(h)[2] = " + text(h[2].imag()) + "\n");
+}
+
+// Three RC sections turn the phase by up to 270 degrees: ph jumps by 2 pi, cph does not
+TEST(ControlWaveforms, TheContinuousPhase) {
+    const Commands commands("ac dec 20 10 1g\nlet h = v(d)/v(a)\nlet jump = vecmax(ph(h))\nlet last = cph(h)[length(h)-1]\nlet most = vecmax(cph(h))",
+                            "t\nV1 a 0 0 ac 1\nR1 a b 1k\nC1 b 0 1n\nR2 b c 1k\nC2 c 0 1n\nR3 c d 1k\nC3 d 0 1n\n");
+    EXPECT_EQ(commands.messages, "");
+    EXPECT_GT(commands.variable("jump"), 1.5);
+    EXPECT_NEAR(commands.variable("last"), -1.5 * std::numbers::pi, 2e-3);
+    EXPECT_LT(commands.variable("most"), 0.0);
+}
+
+// A measure reads a variable where a signal stands
+TEST(ControlWaveforms, Measures) {
+    const Commands commands("dc V1 0 4 1\nlet p = v(a)*v(b)\nmeas dc top max p\nmeas dc at3 find p at=3\nmeas dc half when p=1.25\n"
+                            "meas dc same when v(b)=p\nprint top at3 half");
+    EXPECT_EQ(commands.messages, "");
+    // Between the points 1 V (0.5) and 2 V (2) the measure takes a line
+    EXPECT_EQ(commands.text(), "top = 8\nat3 = 4.5\nhalf = 1.5\n");
+    // The corner of 0.5/(1 + j w 500 1n), 3 dB below its value at DC
+    const Commands corner("ac dec 100 1k 10meg\nlet g = db(v(b)/v(a)) - db(v(b)/v(a))[0]\nmeas ac fc when g=-3.0103\nlet x = fc");
+    EXPECT_EQ(corner.messages, "");
+    EXPECT_NEAR(corner.variable("x") / (1.0 / (2.0 * std::numbers::pi * 0.5e-6)), 1.0, 1e-3);
+    EXPECT_EQ(Commands("ac lin 3 1k 3k\nlet h = v(b)/v(a)\nmeas ac m max h").messages,
+              "meas m: h is complex in AC, and a measure takes real numbers: let x=mag(h) or db(h) before it; left out\n");
+}
+
+TEST(ControlWaveforms, OtherPlots) {
+    // The divider before and after the change of R2 from 1k to 3k
+    const Commands commands("dc V1 0 4 1\nlet p = v(b)*2\nmeas dc top max v(b)\nalter R2 = 3k\ndc V1 0 4 1\nlet d = v(b) - dc1.v(b)\n"
+                            "print d d[4] dc1.p[2] dc1.top vecmax(dc1.p)\nlet p = v(a)\nprint p dc1.p");
+    EXPECT_EQ(commands.messages, "");
+    EXPECT_EQ(commands.text(), "d[4] = 1\ndc1.p[2] = 2\ndc1.top = 2\nvecmax(dc1.p) = 4\n");
+    expect_values(column(commands, 1, 0), {0.0, 0.25, 0.5, 0.75, 1.0});
+    // p of this plot, then that of the other
+    ASSERT_EQ(commands.order()[1].waveforms.size(), 3u);
+    expect_values(column(commands, 1, 1), {0.0, 1.0, 2.0, 3.0, 4.0});
+    expect_values(column(commands, 1, 2), {0.0, 1.0, 2.0, 3.0, 4.0});
+    // The scale of another plot
+    EXPECT_EQ(printed("tran 1u 5u\nop\nprint tran1.time[0] length(tran1.time) - length(tran1.v(b))"),
+              "tran1.time[0] = 0\nlength(tran1.time)-length(tran1.v(b)) = 0\n");
+}
+
+// Behind setplot the lines go to that analysis, also when others of its kind follow it
+TEST(ControlWaveforms, BehindSetplot) {
+    const Commands commands("dc V1 0 4 1\nlet p = v(b)*2\nmeas dc one max v(b)\ndc V1 0 1 1\nlet q = v(b)\nprint q\nmeas dc two max v(b)\n"
+                            "op\nprint v(a)\nsetplot dc1\nprint p v(a)\nmeas dc three max p\nprint three p[1]\nsetplot dc2\nprint v(b) two q[1]\nmeas dc four max q");
+    EXPECT_EQ(commands.messages, "");
+    const auto& config = commands.parsed.config;
+    const auto& sweeps = config.control_sweeps;
+    ASSERT_EQ(sweeps.dc.size(), 2u);
+    EXPECT_EQ(sweeps.dc[0].first_print, 0u);
+    EXPECT_EQ(sweeps.dc[1].first_print, 2u);
+    ASSERT_EQ(config.output.print_dc_signals.size(), 4u);
+    EXPECT_EQ(config.output.print_dc_signals[1], "v(a)");
+    EXPECT_EQ(config.output.print_dc_signals[3], "v(b)");
+    EXPECT_EQ(sweeps.dc[1].first_measure, 2u);
+    std::vector<std::string> names;
+    for (const auto& measure : config.measures) names.push_back(measure.name);
+    EXPECT_EQ(names, (std::vector<std::string>{"one", "three", "two", "four"}));
+    // The lines of their own stand where the commands do, behind op
+    EXPECT_EQ(commands.order()[2].text, "three = 4\np[1] = 1\ntwo = 0.5\nq[1] = 0.5\n");
+}
+
+// The files of wrdata have the variable by its name
+TEST(ControlWaveforms, DataFiles) {
+    const Commands commands("dc V1 0 2 1\nlet p = v(b)*2\nwrdata out p v(b) v(b)*3 mean(p)\nwrdata one p");
+    EXPECT_EQ(commands.messages, "wrdata out is not written: mean(p): it is one number, which print writes\n");
+    ASSERT_EQ(commands.order()[0].data_files.size(), 1u);
+    EXPECT_EQ(commands.order()[0].waveforms.at(0)->title, "p");
+}
+
+// A function of the netlist comes before that of the commands
+TEST(ControlWaveforms, FunctionsOfTheNetlist) {
+    const std::string circuit = "t\n.func mean(x) {x+100}\n.func half(x) {x/2}\nV1 a 0 1\nR1 a 0 1k\n";
+    const Commands commands("dc V1 0 2 1\nprint mean(v(a)) half(v(a))\nprint half(vecmax(v(a)))", circuit);
+    EXPECT_EQ(commands.messages, "");
+    expect_values(column(commands, 0, 0), {100.0, 101.0, 102.0});
+    expect_values(column(commands, 0, 1), {0.0, 0.5, 1.0});
+    EXPECT_EQ(commands.text(), "half(vecmax(v(a))) = 1\n");
+}
+
+TEST(ControlWaveforms, WhatIsRefused) {
+    const auto message = [](const std::string& command) { return Commands("dc V1 0 4 1\nlet p = v(b)\n" + command).messages; };
+    // Where one number is needed
+    EXPECT_EQ(message("if p > 1\necho no\nend"), "IF condition evaluation failed: p > 1 has 5 points in dc1, and one number is needed: "
+                                                 "name the point, as in v(b)[0], or take mean(), vecmax() or vecmin()\n");
+    EXPECT_NE(message("alter R2 = p").find("one number is needed"), std::string::npos);
+    EXPECT_EQ(message("echo $&p"), "$&p is a waveform of 5 points: take one of them, let x=p[0], or its vecmax()\n");
+    // Waveforms of another length, and of another analysis
+    EXPECT_EQ(message("dc V1 0 2 1\nlet d = v(b) - dc1.p"), "LET command failed for 'd': v(b) has 3 points and dc1.p has 5\n");
+    EXPECT_EQ(message("dc V1 0 2 1\nlet d = dc1.p"), "LET command failed for 'd': the waveform has 5 points, and dc2 has 3\n");
+    EXPECT_EQ(message("dc V1 0 2 1\nprint dc1.p"), "print dc1.p: it has 5 points, and dc2 has 3: write it behind setplot dc1; left out\n");
+    EXPECT_EQ(message("dc V1 0 2 1\nprint p"), "print p: p is a waveform of dc1: read it as dc1.p, or behind setplot dc1; left out\n");
+    EXPECT_EQ(message("print dc1.zz"), "print dc1.zz: dc1 has no variable zz; left out\n");
+    // Parts of ngspice's language that are not here
+    EXPECT_EQ(message("let p[1] = 7"), "LET command failed for 'p[1]': one point of a waveform cannot be assigned\n");
+    EXPECT_EQ(message("let w = p[2,4]"), "LET command failed for 'w': p[2,4]: one point is read, not a range\n");
+    for (const std::string name : {"vector", "unitvec", "avg", "norm", "fft"}) {
+        EXPECT_EQ(message("let w = " + name + "(5)"),
+                  "LET command failed for 'w': the function " + name + "() of ngspice is not implemented here\n");
+    }
+    EXPECT_EQ(message("noise v(b) V1 lin 1 1k 1k\nprint db(onoise_spectrum)"),
+              "print db(onoise_spectrum): the commands read results of op, dc, tran and ac, not of noise2; left out\n");
+    // Functions of whole waveforms
+    EXPECT_EQ(message("let w = integ(5)"), "LET command failed for 'w': integ() takes a waveform, and 5 is one number\n");
+    EXPECT_EQ(message("let w = mean(p, 2)"), "LET command failed for 'w': mean() takes one argument\n");
+    EXPECT_EQ(message("let w = vecmax(1/p)"), "LET command failed for 'w': vecmax(1/p) is not a finite number\n");
+    // Complex numbers have no order
+    const auto in_ac = [](const std::string& command) { return Commands("ac lin 3 1k 3k\nlet h = v(b)/v(a)\n" + command).messages; };
+    EXPECT_EQ(in_ac("print vecmax(h)"), "print vecmax(h): h is a complex number in AC: name a part of it, mag(h), db(h), ph(h), real(h), imag(h); left out\n");
+    EXPECT_EQ(in_ac("let w = h > 1"), "LET command failed for 'w': complex numbers are computed with + - * / ^ and functions, and here stands >\n");
+    EXPECT_NE(in_ac("let w = h[1]").find("mag(h[1])"), std::string::npos);
 }

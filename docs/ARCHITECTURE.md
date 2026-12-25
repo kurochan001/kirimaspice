@@ -164,7 +164,7 @@ solver.
 | `current_probes.cpp` | the 0 V sources that read the current of a terminal, for `B` expressions and for the outputs |
 | `binned_models.cpp` | the card of a transistor by its size (`nch.1`, `nch.2`) |
 | `control_commands.cpp`, `control_alterations.cpp` | the `.CONTROL` block and the order of the analyses |
-| `control_results.cpp` | the points of waveforms and the measures in the expressions of commands |
+| `control_results.cpp` | the expressions of commands with results: points of waveforms, measures, and whole waveforms (`ComputedWaveform`) |
 | `parse_state.cpp` | `ParseState`, and single values |
 
 `NetlistParser::parse_file` works in steps:

@@ -31,6 +31,10 @@
   `let f = 1/t50`、`if v(b)[3] > 1`、`alter R1 = 2k*x` のように書きます。これまではエラーか、警告して省いていました。`print x` は変数の
   値を表示します。`echo` は `$&x` を値に置き換えて標準出力に書きます。これまでは、書かれた文字のままログに出していました。
   [結果の値を使う](docs/REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)
+- **`.control` ブロックの変数に、波形を入れられます。** ngspice-47 と同じく、`let p = v(a)*i(V1)` の `p` を `print`、`wrdata`、`meas` で
+  使えます。関数 `mean`、`vecmax`、`vecmin`、`stddev`、`integ`、`deriv` も加わりました。AC では `print db(v(out)/v(in))` のように複素数で計算し、
+  `tran1.v(b)` でほかの解析の結果も読めます。これまではエラーか、警告して省いていました。`setplot` の後の `print` は、後ろに同じ
+  種類の解析があっても、選んだ解析の表に書きます。[波形を計算する](docs/REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)
 - **`.control` ブロックの `alterparam` と `reset` で、パラメーターを変えて実行できます。** ngspice-47 と同じく、ループの中でも
   使えます（`alterparam r=2k`、`alterparam <サブ回路> z=1k`）。これまでは警告を出して飛ばしていました。
   `alter` の後に `reset` があるネットリストでは、そこで `alter` の値が元に戻るようになるため、結果が変わることがあります。

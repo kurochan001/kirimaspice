@@ -66,6 +66,29 @@ class ControlResults(unittest.TestCase):
         self.assertIn("Fourier", outputs[0][0])
         self.assertEqual(outputs[0], outputs[1])
 
+    def test_waveforms_of_the_commands(self):
+        result = self.run_deck(DIVIDER, "dc V1 0 2 1\nlet p = v(a)*v(b)\nprint v(b) p p-v(b)\nwrdata power p v(b)\n"
+                               "ac lin 2 1k 2k\nlet h = v(b)/v(a)\nprint h mag(h)\nwrdata gain h",
+                               "--log-level", "warning", "--raw-out", "out.raw")
+        self.assertEqual(result.stderr, "")
+        self.assertIn("V1\tv(b)\tp\tp-v(b)\n0\t0\t0\t0\n1\t0.5\t0.5\t0\n2\t1\t2\t1\n", result.stdout)
+        self.assertIn("Frequency (Hz)\th_real\th_imag\tmag(h)\n1000\t0.5\t0\t0.5\n2000\t0.5\t0\t0.5\n", result.stdout)
+        numbers = lambda name: [[float(x) for x in line.split()] for line in (self.folder / name).read_text().splitlines()]
+        self.assertEqual(numbers("power"), [[0, 0, 0, 0], [1, 0.5, 1, 0.5], [2, 2, 2, 1]])
+        self.assertEqual(numbers("gain"), [[1000, 0.5, 0], [2000, 0.5, 0]])
+        # The raw file has the signals of the circuit
+        self.assertNotIn("@#", (self.folder / "out.raw").read_text())
+        self.assertNotIn("@#", result.stdout)
+
+    def test_each_table_has_the_lines_behind_its_setplot(self):
+        result = self.run_deck(DIVIDER, "dc V1 0 1 1\nlet p = v(b)*4\ndc V1 0 2 2\nprint v(b)\nmeas dc second max v(b)\nsetplot dc1\nprint p\n"
+                               "meas dc first max p\nprint first", "--log-level", "warning")
+        self.assertEqual(result.stderr, "")
+        parts = ["V1\tp\n0\t0\n1\t2\n", "first = 2 at= 1\n", "V1\tv(b)\n0\t0\n2\t1\n", "second = 1 at= 2\nfirst = 2\n"]
+        places = [result.stdout.find(part) for part in parts]
+        self.assertNotIn(-1, places, result.stdout)
+        self.assertEqual(places, sorted(places), result.stdout)
+
     def test_each_value_of_step_and_temp_has_its_results(self):
         block = "op\nlet x = v(b)\nif x > 0.6\necho above $&x\nelse\necho below $&x\nend"
         result = self.run_deck(DIVIDER.replace("V1", ".step param r list 1k 3k 4k\nV1"), block, "--log-level", "warning")
@@ -76,6 +99,13 @@ class ControlResults(unittest.TestCase):
         result = self.run_deck(circuit, block, "--log-level", "warning")
         self.assertEqual(result.stderr, "")
         self.assertEqual(re.findall(r"^(?:above|below) .*$", result.stdout, re.MULTILINE), ["below 0.5", "below 0.4", "below 0.333333"])
+
+    def test_waveforms_of_each_value_of_step(self):
+        result = self.run_deck(DIVIDER.replace("V1", ".step param r list 1k 3k\nV1"), "dc V1 0 1 1\nlet p = 2*v(b)\nprint p\nprint vecmax(p)",
+                               "--log-level", "warning")
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(re.findall(r"^V1\tp\n0\t0\n1\t(\S+)$", result.stdout, re.MULTILINE), ["1", "1.5"])
+        self.assertEqual(re.findall(r"^vecmax\(p\) = (\S+)$", result.stdout, re.MULTILINE), ["1", "1.5"])
 
     def test_values_that_read_the_temperature(self):
         # R2 is 1 kOhm at 27 C and 2 kOhm at 127 C, also in a sweep of the temperature

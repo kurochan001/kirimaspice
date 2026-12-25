@@ -2210,8 +2210,9 @@ extra elements:
   its measure fails with the reason.
 - `.PRINT DISTO`, `.SAVE`, `.TF` and `.SENS` do not take it.
 - **`.PRINT DC`, `TRAN` and `OP`, `print` and `wrdata` also take the bare form** `v(a)-v(b)`,
-  without blanks but in `print` and `wrdata`. In AC they do not: there ngspice computes with the phasors, so
-  that a product differs from `par('...')`.
+  without blanks but in `print` and `wrdata`. `.PRINT AC` does not. The commands do in AC too, and compute with
+  the phasors as ngspice does: `print v(a)*i(R1)` is their product, another value than `par('...')`.
+  [Waveforms in the commands](#waveforms-in-the-commands-of-a-control-block)
 
 ### Operating values of transistors and diodes
 
@@ -2315,7 +2316,8 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   more). `print` adds signals to the named table (for example `print tran v(b)`)
   or to that of the analysis before it when the type is omitted.
   After `op` it prints the values, as `.PRINT OP` does. `meas` uses the syntax of `.MEASURE`.
-  [`v(b)[3]`, `let x=v(b)[3]` and `echo`](#numbers-from-the-results-in-a-control-block) take single numbers from the results.
+  [`v(b)[3]`, `let x=v(b)[3]` and `echo`](#numbers-from-the-results-in-a-control-block) take single numbers from the results,
+  and [`let p=v(a)*i(V1)`](#waveforms-in-the-commands-of-a-control-block) computes a waveform.
   `wrdata` writes signals of the analysis before it to a [table in a file](#table-files-wrdata).
   `setplot tran1` turns `print` and `wrdata` to an earlier analysis, by the name that ngspice
   gives its result. `plot` is logged and not executed, and so is `set`, but for the variables of `wrdata`.
@@ -2462,7 +2464,7 @@ end
   the points the first or the last one is taken, with a warning. In a nested DC sweep the points of
   one inner sweep follow those of the one before.
 - **In AC a voltage is complex.** `print v(b)[1]` prints the real and the imaginary part, `0.5,-0.003`. A
-  variable holds a real number: take `vm(b)[1]`, `vdb(b)[1]`, `vp(b)[1]`, `vr(b)[1]` or `vi(b)[1]`.
+  variable with one number holds a real one: take `vm(b)[1]`, `vdb(b)[1]`, `vp(b)[1]`, `vr(b)[1]` or `vi(b)[1]`.
 - **`print`** writes a number as a line, `v(b)[3] = 1.5`, behind the output of the analysis. Waveforms go to
   its table as before.
 - **`echo`** writes its text there too, with `$&x` for a variable or a measure and `$r` for a word of `foreach`. Quotes
@@ -2470,16 +2472,66 @@ end
 - **How long a variable lives:** `$&x` knows one that was set behind an analysis up to the next analysis, as in
   ngspice, and one that was set before the first analysis to the end. A bare `x` in an expression keeps its
   value in both cases; in ngspice it does not.
-- **Another analysis:** `setplot tran1` before the command.
+- **Another analysis:** `tran1.v(b)[3]`, `tran1.t50` or `tran1.x`, or `setplot tran1` before the command.
 - **A transient has other points here than in ngspice,** so `v(b)[3]` there is the value at another time. For
   a given time use `meas tran x find v(b) at=2u`.
-- A variable holds one number, no waveform: `let p = v(a)*i(V1)` is an error, as are ranges (`v(b)[2,4]`)
-  and `mean()` or `vecmax()`. For these there are the [measures](#directives) `AVG` and `MAX`.
+- Ranges (`v(b)[2,4]`) are an error.
 - The program goes through all the commands first and writes the output then. Up to there it keeps the
   results that commands have read, so that a loop over many large transients needs memory for all of them.
 
 Where the list names no difference, these rules are those of ngspice-47 (run 2026-12-26). It does not know the
 measures of `.MEASURE` lines in the block.
+
+### Waveforms in the commands of a `.control` block
+
+Where the value of `let` is a waveform, the variable holds all its points:
+
+```spice
+.control
+tran 10n 20u
+let p = -v(in)*i(V1)
+let e = integ(p)
+print p e
+print vecmax(p) e[length(e)-1]
+ac dec 20 1k 10Meg
+let gain = v(out)/v(in)
+let g = db(gain)
+print g 180/pi*cph(gain)
+meas ac fc when g=-3
+.endc
+```
+
+`p` is the power that `V1` delivers, `e` the energy up to each time, and `fc` the corner frequency. A waveform
+variable stands in `print` (a column of the table), `wrdata`, `meas`, other expressions of `let`, `p[3]` and
+`length(p)`.
+
+| Function | Value |
+| --- | --- |
+| `mean(p)` | one number: the mean of the points. For the mean over time, whose points lie at unequal distances, take `meas tran x avg p` |
+| `vecmax(p)`, `maximum(p)`, `vecmin(p)`, `minimum(p)` | the largest and the smallest value |
+| `stddev(p)` | the standard deviation of the points, over their number less one |
+| `integ(p)` | a waveform: the integral over the time, the frequency or the swept value by trapezoids, from 0 on |
+| `deriv(p)` | the slope at each point, of the parabola through it and its neighbours |
+| `abs(p)`, `sqrt(p)`, `exp(p)` ... | the function at each point |
+| `mag(h)`, `db(h)`, `ph(h)`, `real(h)`, `imag(h)` | in AC the magnitude, 20 log10 of it, the phase in radians, and the two parts. `magnitude`, `phase`, `re` and `im` are other names |
+| `cph(h)` | the phase without jumps of 2π |
+
+- **The numbers in the expression** are those at the `let`: `let p = k*v(a)` stays as it is when `k` changes.
+- **It belongs to its analysis.** Behind the next one it is `tran1.p`, and `setplot tran1` turns back to it. So
+  `let d = v(b) - tran1.v(b)` compares two runs. The two waveforms need the same number of points; ngspice-47
+  goes on with the last value of the shorter one.
+- **In AC the numbers are complex,** with `+ - * / ^`, the functions of the table, `sqrt`, `exp`, `ln`, `log` and
+  `log10`. `print` and `wrdata` write the real and the imaginary part. `meas`, `vecmax()` and the comparisons
+  need a real waveform: `vecmax(mag(gain))`. `mean()` takes a complex one. `im(V1)` with the bare name of an element is the
+  magnitude of its current; for a variable write `imag(h)`.
+- **`if`, `while` and `alter` need one number:** `if vecmax(p) > 1`. ngspice-47 takes a waveform there, and it is
+  true when one of its points is not 0.
+- In a nested DC sweep `integ` and `deriv` begin anew with each inner sweep; in ngspice-47 `deriv` goes on over the jump.
+- **A function of `.FUNC`** comes before one of the table that has its name.
+- **Not there,** each with an error: assigning one point (`let p[1]=7`), `vector()`, `unitvec()`, `avg()`, `norm()`
+  and `fft()`. The raw file has the signals of the circuit, and no variables: write these with `wrdata`.
+
+Where the list names no difference, the rules are those of ngspice-47 (run 2026-12-26).
 
 ### Other parameter values in a `.control` block
 
@@ -2732,7 +2784,7 @@ before it as columns of numbers, for a plotting program or a script:
 tran 10n 1m
 wrdata step.txt v(out) i(V1) v(in)-v(out)
 ac dec 20 10 1Meg
-wrdata gain.txt vdb(out) v(out)
+wrdata gain.txt vdb(out) v(out)/v(in)
 .endc
 ```
 

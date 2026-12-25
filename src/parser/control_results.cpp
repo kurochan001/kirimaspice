@@ -18,6 +18,11 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <iterator>
+#include <map>
+#include <numbers>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -63,8 +68,9 @@ bool is_operator(const std::string& name) {
 struct Part {
     enum class Kind { NUMBER, NAME, FUNCTION, SIGNAL, GROUP, POINT, OTHER };
     Kind kind;
-    std::string text;    ///< as written; of FUNCTION its name
-    std::string inside;  ///< the brackets of FUNCTION, GROUP and POINT
+    std::string text;       ///< as written; of FUNCTION its name
+    std::string inside{};   ///< the brackets of FUNCTION, GROUP and POINT
+    std::string plot{};     ///< dc1 of the SIGNAL dc1.v(b), whose text is v(b)
 };
 
 std::vector<Part> parts_of(const std::string& text) {
@@ -99,12 +105,14 @@ std::vector<Part> parts_of(const std::string& text) {
                 continue;
             }
             const auto close = closing(text, open);
-            // v(a,b), idb(r1), par('v(a)*2')
-            if (solvers::ac_part_of(name) || util::equals_icase(name, "par")) {
-                parts.push_back({SIGNAL, name + text.substr(open, close + 1 - open), ""});
-            } else if (const auto dot = name.rfind('.'); dot != std::string::npos && solvers::ac_part_of(name.substr(dot + 1))) {
-                throw std::runtime_error(fmt::format("{}: the signals of another plot are read behind setplot {}",
-                                                     text.substr(i, close + 1 - i), name.substr(0, dot)));
+            // v(a,b), idb(r1), par('v(a)*2'), dc1.v(b)
+            const auto dot = name.rfind('.');
+            const std::string head = name.substr(dot == std::string::npos ? 0 : dot + 1);
+            // im(r1) is the magnitude of a current, and im(v(b)) an imaginary part
+            const bool imaginary = util::equals_icase(head, "im") && std::string_view(text).substr(open + 1, close - open - 1).contains('(');
+            if (!imaginary && (solvers::ac_part_of(head) || util::equals_icase(head, "par"))) {
+                parts.push_back({SIGNAL, head + text.substr(open, close + 1 - open), "",
+                                 dot == std::string::npos ? "" : name.substr(0, dot)});
             } else {
                 parts.push_back({FUNCTION, name, text.substr(open + 1, close - open - 1)});
             }
@@ -128,134 +136,506 @@ std::string literal(Real value) {
     return text.starts_with('-') ? " (" + text + ") " : " " + text + " ";
 }
 
-/// An operand of the expression that is written out, or what stands between two
+/// An operand of an expression, or what stands between two
 struct Item {
-    std::string text;
-    std::string written;                 ///< as the command has it, for messages
+    std::string text;                                  ///< for the evaluator, with numbers and names of waveforms
+    std::string written;                               ///< as the command has it, for messages
     bool operand = false;
-    bool waveform = false;               ///< it names signals
-    std::optional<CommandValue> value{}; ///< that the text gives
+    std::optional<CommandValue> number{};              ///< that the text gives
+    std::shared_ptr<const ComputedWaveform> waveform{};  ///< that the text names
+    std::size_t points = 0;                            ///< of the waveforms in the text; 0 for a number
+    std::string plot{};                                ///< that these belong to
+
+    bool complex() const { return number ? number->complex : waveform && waveform->complex; }
 };
 
-Item value_item(const CommandValue& value, const std::string& written) {
-    return {literal(value.value.real()), written, true, false, value};
-}
-
-[[noreturn]] void refuse_complex(const std::string& signal) {
-    const std::string kind = util::to_upper_copy(signal.substr(0, signal.find('(')));
+[[noreturn]] void refuse_complex(const std::string& written) {
+    const auto open = written.find('(');
+    const std::string kind = util::to_upper_copy(written.substr(0, open));
     std::string parts;
-    if (kind == "V" || kind == "I") {
+    if ((kind == "V" || kind == "I") && written.find_first_of("+-*/^") == std::string::npos) {
         for (const char* part : {"m", "db", "p", "r", "i"}) {
-            parts += fmt::format("{}{}{}{}", parts.empty() ? ": name a part of it, " : ", ", signal[0], part, signal.substr(1));
+            parts += fmt::format("{}{}{}{}", parts.empty() ? "" : ", ", written[0], part, written.substr(1));
         }
+    } else {
+        parts = fmt::format("mag({0}), db({0}), ph({0}), real({0}), imag({0})", written);
     }
-    throw std::runtime_error(fmt::format("{} is a complex number in AC{}", signal, parts));
+    throw std::runtime_error(fmt::format("{} is a complex number in AC: name a part of it, {}", written, parts));
 }
 
-/// The number that an index gives, of `last` + 1 points: the nearest one, as in
-/// ngspice-47 (run 2026-12-26: 1.4 is 1, 1.5 is 2)
-std::size_t point_of(const Item& operand, const Part& index, std::size_t last, const ExpressionSources& sources) {
-    const std::string written = operand.written + index.text;
-    int depth = 0;
-    for (const char c : index.inside) {
-        depth += (c == '(' || c == '[') - (c == ')' || c == ']');
-        if (c == ',' && depth == 0) throw std::runtime_error(fmt::format("{}: one point is read, not a range", written));
-    }
-    const Real place = evaluate_command(index.inside, sources);
-    if (std::isnan(place)) throw std::runtime_error(fmt::format("{}: {} is not a number", written, index.inside));
-    const Real asked = std::floor(place + 0.5);
-    const Real taken = std::clamp(asked, 0.0, static_cast<Real>(last));
-    if (taken != asked) {
-        spdlog::warn("{}: there is no point {}, the {} is {}", written, asked, asked < 0 ? "first" : "last", taken);
-    }
-    return static_cast<std::size_t>(taken);
+/// Functions of this file, in lower case, with one argument
+enum class WaveformFunction { LENGTH, MEAN, LARGEST, SMALLEST, DEVIATION, INTEGRAL, SLOPE, CONTINUOUS_PHASE,
+                              MAGNITUDE, DECIBEL, PHASE, REAL_PART, IMAGINARY_PART };
+std::optional<WaveformFunction> waveform_function(const std::string& name) {
+    using enum WaveformFunction;
+    static const std::map<std::string, WaveformFunction> kFunctions = {
+        {"length", LENGTH}, {"mean", MEAN}, {"vecmax", LARGEST}, {"maximum", LARGEST}, {"vecmin", SMALLEST},
+        {"minimum", SMALLEST}, {"stddev", DEVIATION}, {"integ", INTEGRAL}, {"deriv", SLOPE}, {"cph", CONTINUOUS_PHASE},
+        {"cphase", CONTINUOUS_PHASE}, {"mag", MAGNITUDE}, {"magnitude", MAGNITUDE}, {"db", DECIBEL}, {"ph", PHASE},
+        {"phase", PHASE}, {"real", REAL_PART}, {"re", REAL_PART}, {"imag", IMAGINARY_PART}, {"im", IMAGINARY_PART}};
+    const auto found = kFunctions.find(util::to_lower_copy(name));
+    return found == kFunctions.end() ? std::nullopt : std::optional(found->second);
 }
 
-Item item_of(const Part& part, const ExpressionSources& sources) {
-    using enum Part::Kind;
-    const auto signal = [&](const std::string& text) {
-        const auto& result = sources.result();
-        return result.points() == 1 ? value_item(result.at(text, 0), text) : Item{text, text, true, true};
-    };
-    switch (part.kind) {
-        case SIGNAL:
-            return signal(part.text);
-        case NAME: {
-            if (const auto value = sources.variable(part.text)) return value_item({*value}, part.text);
-            const bool scale = util::equals_icase(part.text, "time") || util::equals_icase(part.text, "frequency");
-            if (scale && sources.result().is_scale(part.text)) return signal(part.text);
-            return {part.text, part.text, !is_operator(part.text)};
+/// Functions of ngspice that are not here, for the message
+bool is_unknown_waveform_function(const std::string& name) {
+    static constexpr std::array kNames = {"unwrap", "avg", "norm", "vector", "unitvec", "cvector", "vecd", "fft", "ifft",
+                                          "group_delay", "sortorder", "m3avg", "mtimeavg", "j", "conj"};
+    return std::ranges::any_of(kNames, [&](const char* known) { return util::equals_icase(name, known); });
+}
+
+/// One expression and those inside it
+class Evaluation {
+public:
+    explicit Evaluation(const ExpressionSources& sources) : sources_(sources) {}
+
+    /// Its value: a number, or a waveform
+    Item value_of(const std::string& expression) { return value_of(items_of(expression), util::trim_copy(expression)); }
+
+private:
+    const ExpressionSources& sources_;
+    ComputedWaveforms waveforms_;  // that the texts name
+
+    Item number_item(const CommandValue& value, const std::string& written) const {
+        return {literal(value.value.real()), written, true, value};
+    }
+    Item waveform_item(std::shared_ptr<const ComputedWaveform> waveform, const std::string& plot, const std::string& written) {
+        waveforms_.push_back(waveform);
+        const auto points = waveform->values.size();
+        return {solvers::computed_waveform_name(waveforms_.size() - 1), written, true, {}, std::move(waveform), points, plot};
+    }
+    Item waveform_item(std::vector<Complex> values, bool complex, const std::string& plot, const std::string& written) {
+        return waveform_item(std::make_shared<ComputedWaveform>(ComputedWaveform{written, std::move(values), complex}), plot, written);
+    }
+
+    /// A signal or the scale of a plot. Those of the current plot stay in the
+    /// text but in AC, where they are complex.
+    Item signal(const std::string& text, const std::string& plot) {
+        const auto& result = plot.empty() ? sources_.result() : sources_.plot(plot);
+        const std::string written = plot.empty() ? text : plot + "." + text;
+        if (result.points() == 1) {
+            const auto only = result.values(text, 0, 1);
+            return number_item({only.values.front(), only.complex}, written);
         }
-        case GROUP: {
-            const auto inner = write_out_points(part.inside, sources);
-            if (inner.single) return value_item(*inner.single, part.text);
-            return {"(" + inner.text + ")", part.text, true, inner.waveform};
+        if (plot.empty() && !result.is_ac()) return {text, written, true, {}, {}, result.points(), result.plot()};
+        auto values = result.values(text, 0, result.points());
+        return waveform_item(std::move(values.values), values.complex, result.plot(), written);
+    }
+
+    /// The number of points, and the plot, of an expression with two operands
+    void join(Item& all, const Item& more) const {
+        if (!more.points) return;
+        if (all.points && all.points != more.points) {
+            throw std::runtime_error(fmt::format("{} has {} points and {} has {}", all.written, all.points, more.written, more.points));
         }
-        case FUNCTION: {
-            const auto inner = write_out_points(part.inside, sources);
-            const std::string written = part.text + "(" + part.inside + ")";
-            if (util::equals_icase(part.text, "length")) {
-                if (!inner.waveform && !inner.single) sources.evaluate(inner.text);  // names without a value
-                return value_item({static_cast<Real>(inner.waveform ? sources.result().points() : 1)}, written);
+        if (all.points && all.plot != more.plot) all.plot = sources_.result().plot();
+        else all.plot = more.plot;
+        if (!all.points) all.written = more.written;
+        all.points = more.points;
+    }
+
+    /// One operand of all the items: their text
+    Item joined(const std::vector<Item>& items, const std::string& written) const {
+        for (std::size_t k = 1; k < items.size(); ++k) {
+            const auto &left = items[k - 1], &right = items[k];
+            const bool taken = left.number || right.number || left.waveform || right.waveform;
+            if (left.operand && right.operand && taken) {
+                throw std::runtime_error(fmt::format("no operator stands between {} and {}", left.written, right.written));
             }
-            if (inner.single && inner.single->complex) refuse_complex(part.inside);
-            return {part.text + "(" + inner.text + ")", written, true, inner.waveform};
         }
-        default:
-            return {part.text, part.text, part.kind == NUMBER};
+        Item all;
+        for (const auto& item : items) {
+            if (item.number && !std::isfinite(item.number->value.real())) {
+                throw std::runtime_error(fmt::format("{} is not a finite number", item.written));
+            }
+            all.text += item.text;
+            join(all, item);
+        }
+        all.written = written;
+        all.operand = true;
+        return all;
     }
-}
+
+    /// The values of an operand of real numbers at `count` points
+    std::vector<Complex> values_at(const Item& item, std::size_t first, std::size_t count) const {
+        const auto& result = sources_.plot(item.plot);
+        const std::string text = control_comparisons(item.text);
+        if (!result.is_ac() && result.points() == item.points) return result.values(text, first, count, waveforms_).values;
+        const auto values = result.values_of_waveforms(text, first, count, waveforms_);
+        return {values.begin(), values.end()};
+    }
+
+    Item value_of(const std::vector<Item>& items, const std::string& written) {
+        if (items.size() == 1 && (items.front().number || items.front().waveform)) return items.front();
+        const Item all = joined(items, written);
+        if (std::ranges::any_of(items, &Item::complex)) return Arithmetic(*this, items, written).value();
+        if (!all.points) return number_item({sources_.evaluate(all.text)}, written);
+        return waveform_item(values_at(all, 0, all.points), false, all.plot, written);
+    }
+
+    /// + - * / ^ of complex numbers and waveforms, in the order that the
+    /// expressions of real numbers have: -a^2 is -(a^2), a^b^c is (a^b)^c
+    class Arithmetic {
+    public:
+        Arithmetic(Evaluation& all, const std::vector<Item>& items, const std::string& written)
+            : all_(all), written_(written) {
+            // Blanks have gone into the texts
+            for (const auto& item : items) items_.push_back(&item);
+        }
+        Item value() {
+            const Operand sum = read_sum();
+            if (next_ < items_.size()) stop();
+            if (!sum.points) return all_.number_item({sum.values.front(), true}, written_);
+            return all_.waveform_item(sum.values, true, sum.plot, written_);
+        }
+
+    private:
+        struct Operand : Item {
+            std::vector<Complex> values;
+        };
+        Evaluation& all_;
+        const std::string& written_;
+        std::vector<const Item*> items_;
+        std::size_t next_ = 0;
+
+        [[noreturn]] void stop() const {
+            const std::string at = next_ < items_.size() ? util::trim_copy(items_[next_]->text) : "the end";
+            throw std::runtime_error(fmt::format("complex numbers are computed with + - * / ^ and functions, and here stands {}", at));
+        }
+        /// The operator that comes next, one of `kinds`, or 0
+        char take(std::string_view kinds) {
+            if (next_ == items_.size() || items_[next_]->operand) return '\0';
+            const std::string text = util::trim_copy(items_[next_]->text);
+            if (text.size() != 1 || !kinds.contains(text.front())) return '\0';
+            ++next_;
+            return text.front();
+        }
+        Operand combined(const Operand& a, const Operand& b, char sign) const {
+            Operand out;
+            out.points = a.points;
+            out.plot = a.plot;
+            out.written = a.written;
+            all_.join(out, b);
+            out.written = written_;
+            const auto count = std::max(a.values.size(), b.values.size());
+            for (std::size_t k = 0; k < count; ++k) {
+                const Complex x = a.values[a.values.size() == 1 ? 0 : k], y = b.values[b.values.size() == 1 ? 0 : k];
+                out.values.push_back(sign == '+' ? x + y : sign == '-' ? x - y : sign == '*' ? x * y : sign == '/' ? x / y
+                                                                                                                  : power(x, y));
+            }
+            return out;
+        }
+        static Complex power(const Complex& x, const Complex& y) {
+            // Whole powers without the rounding of the logarithm
+            if (y.imag() == 0.0 && y.real() == std::trunc(y.real()) && std::abs(y.real()) <= 64.0) {
+                Complex product = 1.0;
+                for (int k = 0; k < std::abs(static_cast<int>(y.real())); ++k) product *= x;
+                return y.real() < 0.0 ? 1.0 / product : product;
+            }
+            return std::pow(x, y);
+        }
+        Operand read_sum() {
+            Operand sum = read_product();
+            while (const char sign = take("+-")) sum = combined(sum, read_product(), sign);
+            return sum;
+        }
+        Operand read_product() {
+            Operand product = read_signed();
+            while (const char sign = take("*/")) product = combined(product, read_signed(), sign);
+            return product;
+        }
+        Operand read_signed() {
+            const char sign = take("+-");
+            if (!sign) return read_power();
+            Operand value = read_signed();
+            if (sign == '-') std::ranges::for_each(value.values, [](Complex& x) { x = -x; });
+            return value;
+        }
+        Operand read_power() {
+            Operand base = read_operand();
+            while (take("^")) {
+                const char sign = take("+-");
+                Operand exponent = read_operand();
+                if (sign == '-') std::ranges::for_each(exponent.values, [](Complex& x) { x = -x; });
+                base = combined(base, exponent, '^');
+            }
+            return base;
+        }
+        Operand read_operand() {
+            if (next_ == items_.size() || !items_[next_]->operand) stop();
+            const Item& item = *items_[next_++];
+            Operand operand{all_.value_of(std::vector{item}, item.written), {}};
+            operand.values = operand.number ? std::vector{operand.number->value} : operand.waveform->values;
+            return operand;
+        }
+    };
+
+    /// The number that an index gives, of `last` + 1 points: the nearest one, as in
+    /// ngspice-47 (run 2026-12-26: 1.4 is 1, 1.5 is 2)
+    std::size_t place_of(const Item& operand, const Part& index, std::size_t last) const {
+        const std::string written = operand.written + index.text;
+        if (has_comma(index.inside)) throw std::runtime_error(fmt::format("{}: one point is read, not a range", written));
+        const Real place = evaluate_number(index.inside, sources_);
+        if (std::isnan(place)) throw std::runtime_error(fmt::format("{}: {} is not a number", written, index.inside));
+        const Real asked = std::floor(place + 0.5);
+        const Real taken = std::clamp(asked, 0.0, static_cast<Real>(last));
+        if (taken != asked) {
+            spdlog::warn("{}: there is no point {}, the {} is {}", written, asked, asked < 0 ? "first" : "last", taken);
+        }
+        return static_cast<std::size_t>(taken);
+    }
+
+    static bool has_comma(const std::string& text) {
+        int depth = 0;
+        for (const char c : text) {
+            depth += (c == '(' || c == '[') - (c == ')' || c == ']');
+            if (c == ',' && depth == 0) return true;
+        }
+        return false;
+    }
+
+    /// The operand at one of its points; a number is a waveform of one point
+    Item point(const Item& of, const Part& index) {
+        const std::string written = of.written + index.text;
+        if (!of.points) {
+            const Item number = of.number ? of : value_of(std::vector{of}, of.written);
+            place_of(of, index, 0);
+            return number_item(*number.number, written);
+        }
+        const auto k = place_of(of, index, of.points - 1);
+        if (of.waveform) return number_item({of.waveform->values[k], of.waveform->complex}, written);
+        return number_item({values_at(of, k, 1).front()}, written);
+    }
+
+    Item item_of(const Part& part) {
+        using enum Part::Kind;
+        switch (part.kind) {
+            case SIGNAL: {
+                // Outside AC the expression of par('...') is one like the others
+                const auto text = util::par_expression(part.text);
+                if (!text || !part.plot.empty() || sources_.result().is_ac()) return signal(part.text, part.plot);
+                return group(*text, part.text);
+            }
+            case NAME:
+                return name(part.text);
+            case GROUP:
+                return group(part.inside, part.text);
+            case FUNCTION:
+                return function(part);
+            default:
+                return {part.text, part.text, part.kind == NUMBER};
+        }
+    }
+
+    Item name(const std::string& text) {
+        if (const auto known = sources_.variable(text)) {
+            return known->waveform ? waveform_item(known->waveform, known->plot, text) : number_item(*known->number, text);
+        }
+        const bool scale = util::equals_icase(text, "time") || util::equals_icase(text, "frequency");
+        if (scale && sources_.result().is_scale(text)) return signal(text, "");
+        return {text, text, !is_operator(text)};
+    }
+
+    Item group(const std::string& inside, const std::string& written) {
+        const auto items = items_of(inside);
+        if (items.size() == 1 && (items.front().number || items.front().waveform)) {
+            Item only = items.front();
+            only.written = written;
+            return only;
+        }
+        if (std::ranges::any_of(items, &Item::complex)) return value_of(items, written);
+        Item all = joined(items, written);
+        all.text = "(" + all.text + ")";
+        return all;
+    }
+
+    Item function(const Part& part) {
+        const std::string written = part.text + "(" + part.inside + ")";
+        const bool own = sources_.is_function(part.text);
+        if (const auto kind = waveform_function(part.text); kind && !own) {
+            if (has_comma(part.inside) || util::trim_copy(part.inside).empty()) {
+                throw std::runtime_error(fmt::format("{}() takes one argument", part.text));
+            }
+            return of_waveform(*kind, part, written);
+        }
+        if (!own && is_unknown_waveform_function(part.text)) {
+            throw std::runtime_error(fmt::format("the function {}() of ngspice is not implemented here", part.text));
+        }
+        const auto items = items_of(part.inside);
+        if (std::ranges::any_of(items, &Item::complex)) return of_complex(part, value_of(items, part.inside), written);
+        Item all = joined(items, written);
+        all.text = part.text + "(" + all.text + ")";
+        return all;
+    }
+
+    /// `change` of each value of a number or a waveform
+    Item changed(const Item& x, const std::string& written, bool complex, const std::function<Complex(const Complex&)>& change) {
+        if (x.number) return number_item({change(x.number->value), complex}, written);
+        std::vector<Complex> values;
+        values.reserve(x.points);
+        std::ranges::transform(x.waveform->values, std::back_inserter(values), change);
+        return waveform_item(std::move(values), complex, x.plot, written);
+    }
+
+    /// A function of ExprTk with a complex argument: the principal values
+    Item of_complex(const Part& part, const Item& x, const std::string& written) {
+        using Change = Complex (*)(const Complex&);
+        static const std::map<std::string, Change> kFunctions = {
+            {"sqrt", [](const Complex& z) { return std::sqrt(z); }}, {"exp", [](const Complex& z) { return std::exp(z); }},
+            {"ln", [](const Complex& z) { return std::log(z); }}, {"log", [](const Complex& z) { return std::log(z); }},
+            {"log10", [](const Complex& z) { return std::log10(z); }}};
+        const std::string name = util::to_lower_copy(part.text);
+        if (!sources_.is_function(part.text)) {
+            if (name == "abs") return changed(x, written, false, [](const Complex& z) { return Complex(std::abs(z)); });
+            if (const auto known = kFunctions.find(name); known != kFunctions.end()) return changed(x, written, true, known->second);
+        }
+        refuse_complex(part.inside);
+    }
+
+    Item of_waveform(WaveformFunction kind, const Part& part, const std::string& written) {
+        using enum WaveformFunction;
+        const auto items = items_of(part.inside);
+        if (kind == LENGTH) {
+            const Item all = joined(items, part.inside);
+            if (!all.points) value_of(items, part.inside);  // names without a value
+            else if (items.size() > 1 || !items.front().waveform) values_at(all, 0, 1);
+            return number_item({static_cast<Real>(std::max<std::size_t>(all.points, 1))}, written);
+        }
+        const bool part_of_value = kind == MAGNITUDE || kind == DECIBEL || kind == PHASE || kind == REAL_PART || kind == IMAGINARY_PART;
+        if (part_of_value && std::ranges::none_of(items, &Item::complex)) {
+            // Of real numbers these are expressions, and the text stays one
+            Item all = joined(items, written);
+            const std::string x = "(" + all.text + ")";
+            all.text = kind == MAGNITUDE ? "abs" + x : kind == DECIBEL ? "(20*log10(abs" + x + "))" : kind == REAL_PART ? x
+                     : kind == IMAGINARY_PART ? "(0*" + x + ")" : fmt::format("if({}<0,{},0)", x, std::numbers::pi);
+            return all;
+        }
+        const Item x = value_of(items, part.inside);
+        switch (kind) {
+            case MAGNITUDE: return changed(x, written, false, [](const Complex& z) { return Complex(std::abs(z)); });
+            case DECIBEL: return changed(x, written, false, [](const Complex& z) { return Complex(20.0 * std::log10(std::abs(z))); });
+            case PHASE: return changed(x, written, false, [](const Complex& z) { return Complex(std::arg(z)); });
+            case REAL_PART: return changed(x, written, false, [](const Complex& z) { return Complex(z.real()); });
+            case IMAGINARY_PART: return changed(x, written, false, [](const Complex& z) { return Complex(z.imag()); });
+            case CONTINUOUS_PHASE: {
+                // Without the jumps of 2 pi, from the first point on
+                Real before = 0.0;
+                bool first = true;
+                return changed(x, written, false, [&](const Complex& z) {
+                    Real phase = std::arg(z);
+                    if (!first) phase -= 2.0 * std::numbers::pi * std::round((phase - before) / (2.0 * std::numbers::pi));
+                    first = false;
+                    before = phase;
+                    return Complex(phase);
+                });
+            }
+            case MEAN: {
+                if (x.number) return number_item(*x.number, written);
+                const auto& all = x.waveform->values;
+                const Complex sum = std::accumulate(all.begin(), all.end(), Complex{});
+                return finite({sum / static_cast<Real>(all.size()), x.waveform->complex}, written);
+            }
+            default:
+                break;
+        }
+        if (x.complex()) refuse_complex(part.inside);
+        if (kind == LARGEST || kind == SMALLEST) {
+            if (x.number) return number_item(*x.number, written);
+            Real extreme = x.waveform->values.front().real();
+            for (const auto& value : x.waveform->values) {
+                if (std::isnan(value.real())) throw std::runtime_error(fmt::format("{} has no value at every point", part.inside));
+                extreme = kind == LARGEST ? std::max(extreme, value.real()) : std::min(extreme, value.real());
+            }
+            return finite({extreme}, written);
+        }
+        if (x.number) throw std::runtime_error(fmt::format("{}() takes a waveform, and {} is one number", part.text, part.inside));
+        std::vector<Real> y;
+        for (const auto& value : x.waveform->values) y.push_back(value.real());
+        if (kind == DEVIATION) {
+            const Real count = static_cast<Real>(y.size());
+            const Real mean = std::accumulate(y.begin(), y.end(), 0.0) / count;
+            const Real squares = std::accumulate(y.begin(), y.end(), 0.0, [&](Real sum, Real v) { return sum + (v - mean) * (v - mean); });
+            return finite({std::sqrt(squares / (count - 1.0))}, written);
+        }
+        const auto over = sources_.plot(x.plot).scale();
+        std::vector<Complex> values;
+        for (std::size_t k = 0; k < over.sweeps.size(); ++k) {
+            const auto from = over.sweeps[k];
+            const auto count = (k + 1 < over.sweeps.size() ? over.sweeps[k + 1] : y.size()) - from;
+            const std::span<const Real> xs(over.x.data() + from, count), ys(y.data() + from, count);
+            const auto one = kind == INTEGRAL ? integral(xs, ys) : slope(xs, ys);
+            values.insert(values.end(), one.begin(), one.end());
+        }
+        return waveform_item(std::move(values), false, x.plot, written);
+    }
+
+    Item finite(const CommandValue& value, const std::string& written) const {
+        if (!std::isfinite(value.value.real()) || !std::isfinite(value.value.imag())) {
+            throw std::runtime_error(fmt::format("{} is not a finite number", written));
+        }
+        return number_item(value, written);
+    }
+
+    /// By trapezoids, 0 at the first point
+    static std::vector<Real> integral(std::span<const Real> x, std::span<const Real> y) {
+        std::vector<Real> sum(y.size());
+        for (std::size_t k = 1; k < y.size(); ++k) sum[k] = sum[k - 1] + 0.5 * (x[k] - x[k - 1]) * (y[k] + y[k - 1]);
+        return sum;
+    }
+
+    /// Of the parabola through each point and its neighbours, at the ends
+    /// that through the last three, as ngspice-47 has it (run 2026-12-26)
+    static std::vector<Real> slope(std::span<const Real> x, std::span<const Real> y) {
+        const auto n = y.size();
+        if (n < 2) throw std::runtime_error("deriv() needs two points");
+        const auto between = [&](std::size_t k) { return (y[k + 1] - y[k]) / (x[k + 1] - x[k]); };
+        if (n == 2) return {between(0), between(0)};
+        std::vector<Real> slopes(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            const auto first = std::clamp<std::size_t>(k, 1, n - 2) - 1;
+            const Real curvature = (between(first + 1) - between(first)) / (x[first + 2] - x[first]);
+            slopes[k] = between(first) + curvature * (2.0 * x[k] - x[first] - x[first + 1]);
+        }
+        return slopes;
+    }
+
+    std::vector<Item> items_of(const std::string& expression) {
+        std::vector<Item> items;
+        for (const auto& part : parts_of(util::trim_copy(expression))) {
+            if (part.kind != Part::Kind::POINT) {
+                if (part.text != " " && part.text != "\t") items.push_back(item_of(part));
+                else if (!items.empty()) items.back().text += part.text;
+                continue;
+            }
+            if (items.empty() || !items.back().operand) {
+                throw std::runtime_error(fmt::format("{} stands behind no signal", part.text));
+            }
+            const Item of = std::move(items.back());
+            items.back() = point(of, part);
+        }
+        return items;
+    }
+};
 
 }  // namespace
 
-WrittenOut write_out_points(const std::string& expression, const ExpressionSources& sources) {
-    std::vector<Item> items;
-    for (const auto& part : parts_of(util::trim_copy(expression))) {
-        if (part.kind != Part::Kind::POINT) {
-            if (part.text != " " && part.text != "\t") items.push_back(item_of(part, sources));
-            else if (!items.empty()) items.back().text += part.text;
-            continue;
-        }
-        if (items.empty() || !items.back().operand) {
-            throw std::runtime_error(fmt::format("{} stands behind no signal", part.text));
-        }
-        const Item of = std::move(items.back());
-        // A number is a waveform of one point
-        std::optional<CommandValue> value = of.value;
-        if (!value && !of.waveform) value = CommandValue{sources.evaluate(of.text)};
-        const auto k = point_of(of, part, value ? 0 : sources.result().points() - 1, sources);
-        items.back() = value_item(value ? *value : sources.result().at(of.text, k), of.written + part.text);
-    }
-    for (std::size_t k = 1; k < items.size(); ++k) {
-        const auto &left = items[k - 1], &right = items[k];
-        if (left.operand && right.operand && (left.value || right.value)) {
-            throw std::runtime_error(fmt::format("no operator stands between {} and {}", left.written, right.written));
-        }
-    }
-    WrittenOut out;
-    if (items.size() == 1) out.single = items.front().value;
-    for (const auto& item : items) {
-        out.text += item.text;
-        out.waveform = out.waveform || item.waveform;
-        if (out.single || !item.value) continue;
-        if (item.value->complex) refuse_complex(item.written);
-        if (!std::isfinite(item.value->value.real())) {
-            throw std::runtime_error(fmt::format("{} is not a finite number", item.written));
-        }
-    }
-    return out;
+CommandResult evaluate_command(const std::string& expression, const ExpressionSources& sources) {
+    const auto value = Evaluation(sources).value_of(expression);
+    return {value.number, value.waveform, value.plot};
 }
 
-Real evaluate_command(const std::string& expression, const ExpressionSources& sources) {
-    const auto written = write_out_points(expression, sources);
-    if (written.waveform) {
-        const auto& result = sources.result();
-        throw std::runtime_error(fmt::format("{} has {} points in {}, and one number is needed: name the point, as in v(b)[0]",
-                                             util::trim_copy(expression), result.points(), result.plot()));
+Real evaluate_number(const std::string& expression, const ExpressionSources& sources) {
+    return real_number(evaluate_command(expression, sources), expression);
+}
+
+Real real_number(const CommandResult& value, const std::string& expression) {
+    if (value.waveform) {
+        throw std::runtime_error(fmt::format("{} has {} points in {}, and one number is needed: name the point, as in v(b)[0], or "
+                                             "take mean(), vecmax() or vecmin()",
+                                             util::trim_copy(expression), value.waveform->values.size(), value.plot));
     }
-    if (!written.single) return sources.evaluate(written.text);
-    if (written.single->complex) refuse_complex(util::trim_copy(expression));
-    return written.single->value.real();
+    if (value.number->complex) refuse_complex(util::trim_copy(expression));
+    return value.number->value.real();
 }
 
 ExpressionNames names_of_expression(const std::string& expression) {
@@ -265,20 +645,63 @@ ExpressionNames names_of_expression(const std::string& expression) {
     try {
         parts = parts_of(expression);
     } catch (const std::runtime_error&) {
-        found.points = true;  // write_out_points gives the reason
+        found.points = true;  // evaluate_command() gives the reason
         return found;
     }
     for (const auto& part : parts) {
         if (part.kind == NAME) found.names.push_back(part.text);
         found.signals = found.signals || part.kind == SIGNAL;
-        found.points = found.points || part.kind == POINT || (part.kind == FUNCTION && util::equals_icase(part.text, "length"));
+        found.points = found.points || part.kind == POINT || !part.plot.empty();
+        found.functions = found.functions || part.kind == FUNCTION;
+        found.of_waveforms = found.of_waveforms ||
+            (part.kind == FUNCTION && (waveform_function(part.text) || is_unknown_waveform_function(part.text)));
         if (part.kind != GROUP && part.kind != FUNCTION && part.kind != POINT) continue;
         const auto inside = names_of_expression(part.inside);
         found.names.insert(found.names.end(), inside.names.begin(), inside.names.end());
         found.signals = found.signals || inside.signals;
         found.points = found.points || inside.points;
+        found.functions = found.functions || inside.functions;
+        found.of_waveforms = found.of_waveforms || inside.of_waveforms;
     }
+    found.one_signal = parts.size() == 1 && parts.front().kind == SIGNAL;
     return found;
+}
+
+// The expression of let, if, while or dowhile with the comparison words of
+// ngspice's control language (gt, lt, ge, le, eq, ne) written as ExprTk's
+// operators. The words and, or and not are ExprTk's own. A word is an
+// operator only between two operands, so a parameter named ne stays a name.
+std::string control_comparisons(const std::string& expression) {
+    static const std::map<std::string, std::string_view> kComparisons = {
+        {"GT", ">"}, {"LT", "<"}, {"GE", ">="}, {"LE", "<="}, {"EQ", "=="}, {"NE", "!="}};
+    const auto in_word = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.';
+    };
+    std::string out;
+    char before = '\0';  // the last character that is not a blank
+    for (std::size_t i = 0; i < expression.size();) {
+        if (!in_word(expression[i])) {
+            if (!std::isspace(static_cast<unsigned char>(expression[i]))) before = expression[i];
+            out += expression[i++];
+            continue;
+        }
+        std::size_t end = i;
+        while (end < expression.size() && in_word(expression[end])) ++end;
+        const std::string word = expression.substr(i, end - i);
+        const auto next = expression.find_first_not_of(" \t", end);
+        const bool operand_after = next != std::string::npos &&
+            (in_word(expression[next]) || std::string_view("(+-").find(expression[next]) != std::string_view::npos);
+        const auto comparison = kComparisons.find(util::to_upper_copy(word));
+        if (comparison != kComparisons.end() && (in_word(before) || before == ')') && operand_after) {
+            out += comparison->second;
+            before = comparison->second.back();
+        } else {
+            out += word;
+            before = word.back();
+        }
+        i = end;
+    }
+    return out;
 }
 
 PlotResult::PlotResult(std::string plot, NetlistReading netlist, std::shared_ptr<const solvers::RequestedAnalysis> result)
@@ -296,41 +719,92 @@ bool PlotResult::is_scale(const std::string& name) const {
            (util::equals_icase(name, "frequency") && std::holds_alternative<solvers::ACResult>(result_->values));
 }
 
-CommandValue PlotResult::at(const std::string& waveform, std::size_t point) const {
+bool PlotResult::is_ac() const { return std::holds_alternative<solvers::ACResult>(result_->values); }
+
+PlotResult::Scale PlotResult::scale() const {
+    Scale scale;
+    std::visit(Overloaded{
+        [&](const OperatingPoint&) { scale.x = {0.0}; },
+        [&](const DCSweepResult& dc) {
+            for (const auto& point : dc.points) {
+                if (!scale.x.empty() && point.nested_sweep_value != dc.points[scale.x.size() - 1].nested_sweep_value) {
+                    scale.sweeps.push_back(scale.x.size());
+                }
+                scale.x.push_back(point.sweep_value);
+            }
+        },
+        [&](const solvers::TransientResult& tran) {
+            for (const auto& point : tran.timepoints) scale.x.push_back(point.time);
+        },
+        [&](const solvers::ACResult& ac) {
+            for (const auto& point : ac.frequency_points) scale.x.push_back(point.frequency);
+        }}, result_->values);
+    return scale;
+}
+
+ComputedWaveform PlotResult::values(const std::string& given, std::size_t first, std::size_t count,
+                                    const ComputedWaveforms& waveforms) const {
     const auto& circuit = *netlist_.circuit;
     const auto& config = *netlist_.config;
-    const std::string text = without_outer_parentheses(waveform);
+    const std::string text = without_outer_parentheses(given);
+    ComputedWaveform out{text, {}, false};
+    out.values.reserve(count);
+    const auto each = [&](const auto& points, const auto& value_at) {
+        for (std::size_t k = first; k < first + count; ++k) out.values.push_back(value_at(points.at(k), k));
+    };
     // An expression stands without par('...') but in AC, where it is another thing
     const auto real_signal = [&](const char* analysis) {
         const bool own = solvers::waveform_signal(circuit, text) || util::par_expression(text);
-        return solvers::read_analysis_signal(analysis, own ? text : "par('" + text + "')", circuit, config);
+        return solvers::read_analysis_signal(analysis, own ? text : "par('" + text + "')", circuit, config, nullptr, waveforms);
     };
-    return std::visit(Overloaded{
-        [&](const OperatingPoint& op) { return CommandValue{real_signal("OP").value_at(op.point, 0.0)}; },
-        [&](const DCSweepResult& dc) { return CommandValue{real_signal("DC").value_at(dc.points.at(point), 0.0)}; },
+    std::visit(Overloaded{
+        [&](const OperatingPoint& op) { out.values.push_back(real_signal("OP").value_at(op.point, 0.0, 0)); },
+        [&](const DCSweepResult& dc) {
+            const auto signal = real_signal("DC");
+            each(dc.points, [&](const auto& point, std::size_t k) { return signal.value_at(point, 0.0, k); });
+        },
         [&](const solvers::TransientResult& tran) {
-            const auto& values = tran.timepoints.at(point);
-            if (is_scale(text)) return CommandValue{values.time};
-            return CommandValue{real_signal("TRAN").value_at(values, values.time)};
+            if (is_scale(text)) {
+                each(tran.timepoints, [](const auto& point, std::size_t) { return point.time; });
+                return;
+            }
+            const auto signal = real_signal("TRAN");
+            each(tran.timepoints, [&](const auto& point, std::size_t k) { return signal.value_at(point, point.time, k); });
         },
         [&](const solvers::ACResult& ac) {
-            const auto& values = ac.frequency_points.at(point);
-            if (is_scale(text)) return CommandValue{values.frequency};
+            if (is_scale(text)) {
+                each(ac.frequency_points, [](const auto& point, std::size_t) { return point.frequency; });
+                return;
+            }
             const auto signal = solvers::read_analysis_signal("AC", text, circuit, config, &ac.operating_point);
-            const auto value = signal.value_in(values.solution, circuit.num_nodes() - 1);
-            return signal.part.empty() ? CommandValue{value, true} : CommandValue{solvers::ac_part(value, signal.part)};
+            out.complex = signal.part.empty();
+            each(ac.frequency_points, [&](const auto& point, std::size_t k) {
+                const Complex value = signal.value_in(point.solution, circuit.num_nodes() - 1, k);
+                return out.complex ? value : Complex(solvers::ac_part(value, signal.part));
+            });
         }}, result_->values);
+    return out;
 }
 
-Real PlotResult::measure(const std::vector<MeasureConfig>& measures, const std::string& name) const {
+std::vector<Real> PlotResult::values_of_waveforms(const std::string& text, std::size_t first, std::size_t count,
+                                                  const ComputedWaveforms& waveforms) const {
+    const auto& config = *netlist_.config;
+    solvers::WaveformExpression expression(text, *netlist_.circuit, config.global_params, config.global_funcs, waveforms);
+    std::vector<Real> values;
+    for (std::size_t k = first; k < first + count; ++k) values.push_back(expression.value_of_waveforms(k));
+    return values;
+}
+
+Real PlotResult::measure(const std::vector<MeasureConfig>& measures, const std::string& name,
+                         const ComputedWaveforms& waveforms) const {
     const util::QuietLog quiet(spdlog::level::err);  // the output of the analysis has its messages
     const auto& circuit = *netlist_.circuit;
     const measure::MeasureNames names{netlist_.config->global_params, netlist_.config->global_funcs};
     const auto all = std::visit(Overloaded{
         [&](const OperatingPoint&) { return std::vector<MeasureResult>(); },
-        [&](const DCSweepResult& dc) { return measure::dc_sweep_measures(measures, circuit, dc, names); },
-        [&](const solvers::TransientResult& tran) { return measure::transient_measures(measures, circuit, tran, names); },
-        [&](const solvers::ACResult& ac) { return measure::ac_measures(measures, circuit, ac, names); }}, result_->values);
+        [&](const DCSweepResult& dc) { return measure::dc_sweep_measures(measures, circuit, dc, names, waveforms); },
+        [&](const solvers::TransientResult& tran) { return measure::transient_measures(measures, circuit, tran, names, waveforms); },
+        [&](const solvers::ACResult& ac) { return measure::ac_measures(measures, circuit, ac, names, waveforms); }}, result_->values);
     const MeasureResult* found = nullptr;
     for (const auto& result : all) {
         if (!util::equals_icase(result.name, name)) continue;

@@ -141,7 +141,7 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 | `current_probes.cpp` | 端子の電流を読む 0 V の電源。`B` の式と、出力のためのもの |
 | `binned_models.cpp` | 寸法によるトランジスタのカードの選択（`nch.1`、`nch.2`） |
 | `control_commands.cpp`、`control_alterations.cpp` | `.CONTROL` ブロックと、解析の順 |
-| `control_results.cpp` | コマンドの式にある、波形の点と測定の値 |
+| `control_results.cpp` | 結果を使うコマンドの式。波形の点、測定の値、波形全体の計算（`ComputedWaveform`） |
 | `parse_state.cpp` | `ParseState` と、値の読み込み |
 
 `NetlistParser::parse_file` は、段階を追って処理します。

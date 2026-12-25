@@ -32,6 +32,18 @@ std::optional<solvers::OutputSignal> measured_signal(const circuit::CircuitGraph
     return value ? value : solvers::output_signal(circuit, signal);
 }
 
+/// The values of a waveform that a command has computed at `count` points from
+/// `first` on, or nothing for another signal
+std::optional<std::vector<Real>> computed_samples(const ComputedWaveforms& computed, const std::string& signal,
+                                                  std::size_t first, std::size_t count) {
+    const auto waveform = solvers::computed_waveform(computed, signal);
+    if (!waveform) return std::nullopt;
+    std::vector<Real> values;
+    values.reserve(count);
+    for (std::size_t k = first; k < first + count; ++k) values.push_back(waveform->values.at(k).real());
+    return values;
+}
+
 /// The values of par('<text>') at the points of a transient or a DC sweep
 template<class Points, class TimeOf>
 std::vector<Real> expression_samples(const std::string& text, const circuit::CircuitGraph& circuit,
@@ -253,7 +265,7 @@ std::vector<const MeasureConfig*> measures_named(const std::vector<MeasureConfig
 std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& measures,
                                               const circuit::CircuitGraph& circuit,
                                               const solvers::TransientResult& result,
-                                              const MeasureNames& names) {
+                                              const MeasureNames& names, const ComputedWaveforms& computed) {
     if (!has_measures_for(measures, SimMode::TRANSIENT)) return {};
     Waveforms waveforms;
     waveforms.x.reserve(result.timepoints.size());
@@ -261,6 +273,7 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
         waveforms.x.push_back(point.time);
     }
     waveforms.y = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
+        if (auto values = computed_samples(computed, signal, 0, result.timepoints.size())) return values;
         const auto output = measured_signal(circuit, signal);
         if (!output) {
             return std::nullopt;
@@ -286,7 +299,7 @@ std::vector<MeasureResult> one_sweep_measures(const std::vector<MeasureConfig>& 
                                               const circuit::CircuitGraph& circuit,
                                               const std::vector<DCSweepPoint>& points,
                                               std::size_t first, std::size_t last,
-                                              const MeasureNames& names) {
+                                              const MeasureNames& names, const ComputedWaveforms& computed) {
     Waveforms waveforms;
     std::string reason;
     bool rises = true, falls = true;
@@ -310,6 +323,7 @@ std::vector<MeasureResult> one_sweep_measures(const std::vector<MeasureConfig>& 
         }
     }
     waveforms.y = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
+        if (auto values = computed_samples(computed, signal, first, last - first)) return values;
         const auto output = measured_signal(circuit, signal);
         if (!output) {
             return std::nullopt;
@@ -333,7 +347,7 @@ std::vector<MeasureResult> one_sweep_measures(const std::vector<MeasureConfig>& 
 std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& measures,
                                              const circuit::CircuitGraph& circuit,
                                              const DCSweepResult& result,
-                                             const MeasureNames& names) {
+                                             const MeasureNames& names, const ComputedWaveforms& computed) {
     if (!has_measures_for(measures, SimMode::DC)) return {};
     // One inner sweep after another: the points of one value of the outer
     // source follow each other (DCSolver::solve_sweep); a single sweep is one
@@ -346,7 +360,7 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
                points[last].nested_sweep_value == points[first].nested_sweep_value) {
             ++last;
         }
-        for (auto& m : one_sweep_measures(measures, circuit, points, first, last, names)) {
+        for (auto& m : one_sweep_measures(measures, circuit, points, first, last, names, computed)) {
             if (first < points.size()) {
                 m.outer_sweep_value = points[first].nested_sweep_value;
             }
@@ -359,7 +373,8 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
 
 std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measures,
                                        const circuit::CircuitGraph& circuit,
-                                       const solvers::ACResult& result, const MeasureNames& names) {
+                                       const solvers::ACResult& result, const MeasureNames& names,
+                                       const ComputedWaveforms& computed) {
     if (!has_measures_for(measures, SimMode::AC)) return {};
     const std::size_t nodes = circuit.num_nodes() - 1;
     Waveforms waveforms;
@@ -368,6 +383,7 @@ std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measure
         waveforms.x.push_back(point.frequency);
     }
     waveforms.y = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
+        if (auto values = computed_samples(computed, signal, 0, result.frequency_points.size())) return values;
         // vdb(out) is the part "db" of v(out)
         const auto open = signal.find('(');
         if (open == std::string::npos || open == 0) {

@@ -148,11 +148,11 @@ static std::vector<std::string> named_signals(const std::vector<std::string>& si
 // that names no node or element is left out with a warning.
 static std::vector<solvers::AnalysisSignal> print_columns(const std::string& analysis, const std::vector<std::string>& signals,
                                               const circuit::CircuitGraph& circuit, const SimulationConfig& config,
-                                              const DenseVector* operating_point = nullptr) {
+                                              const ComputedWaveforms& waveforms, const DenseVector* operating_point = nullptr) {
     std::vector<solvers::AnalysisSignal> columns;
     for (const auto& signal : named_signals(signals, circuit)) {
         try {
-            columns.push_back(solvers::read_analysis_signal(analysis, signal, circuit, config, operating_point));
+            columns.push_back(solvers::read_analysis_signal(analysis, signal, circuit, config, operating_point, waveforms));
         } catch (const std::exception& e) {
             spdlog::warn(".PRINT {} {}: {}; left out", analysis, signal, e.what());
         }
@@ -231,13 +231,13 @@ static void print_table(const std::string& heading, const std::string& x_title,
 
 static void print_transient_table(const std::vector<std::string>& signals,
                                   const circuit::CircuitGraph& circuit, const SimulationConfig& config,
-                                  const solvers::TransientResult& result) {
+                                  const solvers::TransientResult& result, const ComputedWaveforms& waveforms) {
     print_table<Real>(
-        "Transient Analysis Results", "Time (s)", print_columns("TRAN", signals, circuit, config),
+        "Transient Analysis Results", "Time (s)", print_columns("TRAN", signals, circuit, config, waveforms),
         result.timepoints.size(), [&](std::size_t row) { return std::vector<Real>{result.timepoints[row].time}; },
         [&](std::size_t row, const solvers::AnalysisSignal& c) {
             const auto& point = result.timepoints[row];
-            return c.value_at(point, point.time);
+            return c.value_at(point, point.time, row);
         });
 }
 
@@ -256,42 +256,42 @@ static void print_swept_range(const DCSweepConfig& sweep) {
 
 static void print_dc_sweep_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
                                  const SimulationConfig& config, const DCSweepConfig& sweep,
-                                 const DCSweepResult& result) {
+                                 const DCSweepResult& result, const ComputedWaveforms& waveforms) {
     std::string x_title = sweep.source_name;
     if (sweep.nested_sweep) {
         x_title += "\t" + sweep.nested_sweep->source_name;
     }
     print_table<Real>(
-        "DC Sweep Table", x_title, print_columns("DC", signals, circuit, config), result.points.size(),
+        "DC Sweep Table", x_title, print_columns("DC", signals, circuit, config, waveforms), result.points.size(),
         [&](std::size_t row) {
             std::vector<Real> x{result.points[row].sweep_value};
             if (result.points[row].nested_sweep_value) x.push_back(*result.points[row].nested_sweep_value);
             return x;
         },
         [&](std::size_t row, const solvers::AnalysisSignal& c) {
-            return c.value_at(result.points[row], 0.0);
+            return c.value_at(result.points[row], 0.0, row);
         });
 }
 
 // The values of .PRINT OP, one line for each
 static void print_operating_point_signals(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
                                           const SimulationConfig& config, const DCSweepPoint& point) {
-    const auto columns = print_columns("OP", signals, circuit, config);
+    const auto columns = print_columns("OP", signals, circuit, config, {});
     if (columns.empty()) return;
     std::cout << "\n=== Operating Point Values ===\n";
-    for (const auto& c : columns) std::cout << c.title << " = " << c.value_at(point, 0.0) << "\n";
+    for (const auto& c : columns) std::cout << c.title << " = " << c.value_at(point, 0.0, 0) << "\n";
 }
 
 static void print_ac_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
-                           const SimulationConfig& config, const solvers::ACResult& result) {
+                           const SimulationConfig& config, const solvers::ACResult& result, const ComputedWaveforms& waveforms) {
     print_table<Complex>(
-        "AC Analysis Table", "Frequency (Hz)", print_columns("AC", signals, circuit, config, &result.operating_point),
+        "AC Analysis Table", "Frequency (Hz)", print_columns("AC", signals, circuit, config, waveforms, &result.operating_point),
         result.frequency_points.size(),
         [&](std::size_t row) { return std::vector<Real>{result.frequency_points[row].frequency}; },
         [&](std::size_t row, const solvers::AnalysisSignal& c) {
             const auto& x = result.frequency_points[row].solution;
             const std::size_t nodes = circuit.num_nodes() - 1;
-            return c.value_in(x, nodes);
+            return c.value_in(x, nodes, row);
         });
 }
 
@@ -299,7 +299,7 @@ static void print_ac_table(const std::vector<std::string>& signals, const circui
 static void print_distortion_tables(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
                                     const SimulationConfig& config, const solvers::DistortionResult& result) {
     const std::size_t nodes = circuit.num_nodes() - 1;
-    const auto columns = print_columns("DISTO", signals, circuit, config);
+    const auto columns = print_columns("DISTO", signals, circuit, config, {});
     const auto frequency = [&](std::size_t row) { return std::vector<Real>{result.frequencies[row]}; };
     for (const auto& product : result.products) {
         print_table<Complex>("Distortion Product " + product.name, "f1 (Hz)", columns,
@@ -470,16 +470,18 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     };
 
     // The files of wrdata with the results of op, dc and tran
-    const auto write_real_files = [&](const std::vector<DataFileRequest>& requests, const std::string& analysis,
+    const auto write_real_files = [&](const AnalysisRequest& request, const std::string& analysis,
                                       const std::string& scale_name, const auto& points, const auto& scale_of,
                                       const auto& time_of) {
-        if (requests.empty()) return;
+        if (request.data_files.empty()) return;
         std::vector<Real> scale;
         for (const auto& point : points) scale.push_back(scale_of(point));
-        write_data_files(requests, files, *circuit, scale_name, scale, [&](const std::string& signal) {
-            const auto column = solvers::read_analysis_signal(analysis, signal, *circuit, config);
-            output::DataTable::Column values{signal, {}};
-            for (const auto& point : points) values.values.push_back(column.value_at(point, time_of(point)));
+        write_data_files(request.data_files, files, *circuit, scale_name, scale, [&](const std::string& signal) {
+            const auto column = solvers::read_analysis_signal(analysis, signal, *circuit, config, nullptr, request.waveforms);
+            output::DataTable::Column values{column.title, {}};
+            for (std::size_t k = 0; k < points.size(); ++k) {
+                values.values.push_back(column.value_at(points[k], time_of(points[k]), k));
+            }
             return values;
         });
     };
@@ -514,13 +516,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                       << ", last sweep value: " << last.sweep_value << "\n";
         }
         std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
-        print_dc_sweep_table(signals, *circuit, config, sweep, sweep_result);
+        print_dc_sweep_table(signals, *circuit, config, sweep, sweep_result, request.waveforms);
         report_measures(
             SimMode::DC, "Measurements for DC Analysis",
-            measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names),
+            measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names, request.waveforms),
             sweep.nested_sweep ? sweep.nested_sweep->source_name : "");
 
-        write_real_files(request.data_files, "DC", sweep.parameter ? sweep.source_name : "v-sweep", sweep_result.points, [](const auto& point) { return point.sweep_value; },
+        write_real_files(request, "DC", sweep.parameter ? sweep.source_name : "v-sweep", sweep_result.points, [](const auto& point) { return point.sweep_value; },
                          [](const auto&) { return 0.0; });
 
         if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
@@ -617,7 +619,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
         print_operating_point_signals(signals, *circuit, config, point);
         const auto zero = [](const DCSweepPoint&) { return 0.0; };
-        write_real_files(order[position].data_files, "OP", "op", std::vector{point}, zero, zero);
+        write_real_files(order[position], "OP", "op", std::vector{point}, zero, zero);
 
         // Write SSF/RAW outputs
         if (output_file && !runs(Kind::TRAN)) {
@@ -754,13 +756,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         auto& result = std::get<solvers::TransientResult>(computed.values);
         result.fourier_failed = !solvers::run_fourier_analyses(*circuit, config, result);
 
-        print_transient_table(signals, *circuit, config, result);
+        print_transient_table(signals, *circuit, config, result, request.waveforms);
 
         report_measures(SimMode::TRANSIENT, "Measurements for Transient Analysis",
-                        measure::transient_measures(measures, *circuit, result, measure_names));
+                        measure::transient_measures(measures, *circuit, result, measure_names, request.waveforms));
 
         const auto time = [](const auto& point) { return point.time; };
-        write_real_files(request.data_files, "TRAN", "time", result.timepoints, time, time);
+        write_real_files(request, "TRAN", "time", result.timepoints, time, time);
 
         // A failed .FOUR ends the sweep after this transient's outputs.
         const bool final_plot = last || result.fourier_failed;
@@ -816,17 +818,18 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             return false;
         }
         const auto& result = std::get<solvers::ACResult>(computed.values);
-        print_ac_table(signals, *circuit, config, result);
+        print_ac_table(signals, *circuit, config, result, request.waveforms);
         report_measures(SimMode::AC, "Measurements for AC Analysis",
-                        measure::ac_measures(measures, *circuit, result, measure_names));
+                        measure::ac_measures(measures, *circuit, result, measure_names, request.waveforms));
         std::vector<Real> frequencies;
         for (const auto& point : result.frequency_points) frequencies.push_back(point.frequency);
         write_data_files(request.data_files, files, *circuit, "frequency", frequencies, [&](const std::string& signal) {
-            const auto column = solvers::read_analysis_signal("AC", signal, *circuit, config, &result.operating_point);
+            const auto column = solvers::read_analysis_signal("AC", signal, *circuit, config, &result.operating_point,
+                                                              request.waveforms);
             const std::size_t nodes = circuit->num_nodes() - 1;
-            output::DataTable::Column values{signal, {}};
-            for (const auto& point : result.frequency_points) {
-                const Complex value = column.value_in(point.solution, nodes);
+            output::DataTable::Column values{column.title, {}};
+            for (std::size_t k = 0; k < result.frequency_points.size(); ++k) {
+                const Complex value = column.value_in(result.frequency_points[k].solution, nodes, k);
                 values.values.push_back(column.part.empty() ? value.real() : solvers::ac_part(value, column.part));
                 if (column.part.empty()) values.imaginary.push_back(value.imag());
             }

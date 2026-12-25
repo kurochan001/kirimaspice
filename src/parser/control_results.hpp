@@ -25,6 +25,13 @@ struct CommandValue {
     bool complex = false;
 };
 
+/// The value of an expression of a command: one number, or a waveform
+struct CommandResult {
+    std::optional<CommandValue> number;
+    std::shared_ptr<const ComputedWaveform> waveform;  ///< in place of the number
+    std::string plot;                                  ///< that the waveform belongs to
+};
+
 /// The result of one op, dc, tran or ac
 class PlotResult {
 public:
@@ -34,17 +41,32 @@ public:
 
     const std::string& plot() const { return plot_; }
     std::size_t points() const;
+    bool is_ac() const;
 
     /// Whether the name is that of the scale: time of a transient, frequency of AC
     bool is_scale(const std::string& name) const;
 
-    /// A signal, the scale or an expression of signals at one of its points
-    /// @throws std::runtime_error when the analysis does not have it
-    CommandValue at(const std::string& waveform, std::size_t point) const;
+    /// The time, the frequency or the value of the inner sweep at every point,
+    /// and the points where the sweeps of a nested DC sweep begin
+    struct Scale {
+        std::vector<Real> x;
+        std::vector<std::size_t> sweeps{0};
+    };
+    Scale scale() const;
 
-    /// The value of one of its measures
+    /// A signal, the scale, or outside AC an expression of signals and of
+    /// `waveforms`, at `count` of its points from `first` on
+    /// @throws std::runtime_error when the analysis does not have it
+    ComputedWaveform values(const std::string& text, std::size_t first, std::size_t count,
+                            const ComputedWaveforms& waveforms = {}) const;
+
+    /// An expression that names nothing but `waveforms`, at their points
+    std::vector<Real> values_of_waveforms(const std::string& text, std::size_t first, std::size_t count,
+                                          const ComputedWaveforms& waveforms) const;
+
+    /// The value of one of its measures, which may name `waveforms`
     /// @throws std::runtime_error when it failed, or has several values
-    Real measure(const std::vector<MeasureConfig>& measures, const std::string& name) const;
+    Real measure(const std::vector<MeasureConfig>& measures, const std::string& name, const ComputedWaveforms& waveforms) const;
 
 private:
     std::string plot_;
@@ -52,35 +74,41 @@ private:
     std::shared_ptr<const solvers::RequestedAnalysis> result_;
 };
 
-/// The expression of a command with numbers in the place of points,
-/// v(b)[3], of length(v(b)), of the variables, and of every signal when the
-/// analysis has one point only
-struct WrittenOut {
-    std::string text;
-    bool waveform = false;               ///< the text still names signals
-    std::optional<CommandValue> single;  ///< the text is this one value
-};
-
+/// What the expressions of commands name
 struct ExpressionSources {
-    std::function<const PlotResult&()> result;                             ///< of the current plot
-    std::function<std::optional<Real>(const std::string& name)> variable;  ///< of let or meas
-    std::function<Real(const std::string& expression)> evaluate;           ///< with numbers and parameters
+    std::function<const PlotResult&()> result;                                      ///< of the current plot
+    std::function<const PlotResult&(const std::string& name)> plot;                 ///< of one by its name
+    std::function<std::optional<CommandResult>(const std::string& name)> variable;  ///< of let or meas; dc1.p of another plot
+    std::function<bool(const std::string& name)> is_function;                       ///< a .FUNC of the netlist
+    std::function<Real(const std::string& expression)> evaluate;                    ///< with numbers and parameters
 };
 
+/// The value of an expression of a command. Points of waveforms, v(b)[3], and
+/// the functions of whole waveforms, mean(p), are written into it as numbers;
+/// what is left is evaluated once, or at each point.
 /// @throws std::runtime_error with the reason when a part has no value
-WrittenOut write_out_points(const std::string& expression, const ExpressionSources& sources);
+CommandResult evaluate_command(const std::string& expression, const ExpressionSources& sources);
+
+/// `value`, which `expression` has given, when it is one real number
+/// @throws std::runtime_error for a waveform and a complex number
+Real real_number(const CommandResult& value, const std::string& expression);
 
 /// The value of an expression that is one real number
 /// @throws std::runtime_error for a waveform, a complex number and a part without a value
-Real evaluate_command(const std::string& expression, const ExpressionSources& sources);
+Real evaluate_number(const std::string& expression, const ExpressionSources& sources);
 
-/// The names of an expression but for those of signals, functions and values of
-/// devices, and whether it has a signal, a point or length()
+/// What an expression names, but for its signals and values of devices
 struct ExpressionNames {
-    std::vector<std::string> names;
+    std::vector<std::string> names;  ///< of variables and parameters
     bool signals = false;
-    bool points = false;
+    bool points = false;             ///< v(b)[3]
+    bool functions = false;          ///< any function
+    bool of_waveforms = false;       ///< one that only evaluate_command() knows: mean(), db()
+    bool one_signal = false;         ///< it is a signal and nothing else
 };
 ExpressionNames names_of_expression(const std::string& expression);
+
+/// `expression` with the comparisons of ngspice in the form that expressions take: x gt 1 is x > 1
+std::string control_comparisons(const std::string& expression);
 
 }  // namespace kirimaspice::parser

@@ -823,6 +823,19 @@ struct DataFileRequest {
     int digits = 8;                    ///< behind the point: set numdgt
 };
 
+/// A waveform that the commands of a .CONTROL block have computed from the
+/// results of an analysis: let p=v(a)*i(V1), or print db(v(b)/v(a)) in AC. It
+/// has a value for each point of the analysis.
+struct ComputedWaveform {
+    std::string title;            ///< the variable, or the expression as written
+    std::vector<Complex> values;
+    bool complex = false;         ///< whether the imaginary parts count: only in AC
+};
+
+/// Those of one analysis. Where a line names a signal, v(@#<k>) is the one at
+/// the place k (solvers::computed_waveform).
+using ComputedWaveforms = std::vector<std::shared_ptr<const ComputedWaveform>>;
+
 /// One analysis that the program runs: by its kind, the place of its request in
 /// the lists of the SimulationConfig, and the settings of the devices for it
 struct AnalysisRequest {
@@ -855,6 +868,8 @@ struct AnalysisRequest {
     /// The result, when a command behind it has read it while the netlist was
     /// parsed; else the program computes it (solvers::run_requested_analysis)
     std::shared_ptr<solvers::RequestedAnalysis> result = {};
+    /// Those that its tables, files and measures name
+    ComputedWaveforms waveforms = {};
 };
 
 struct SimulationConfig;

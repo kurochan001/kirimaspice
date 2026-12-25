@@ -37,12 +37,15 @@ struct MeasureNames {
 // when it names a measure that failed or a PARAM after it. A measure hides
 // a parameter of its name. A PARAM of several analyses
 // (MeasureConfig::combined) is not in these lists: combined_measures().
+// `waveforms` are those that the commands of a .CONTROL block have computed
+// (AnalysisRequest::waveforms), of real numbers.
 
 /// .MEASURE TRAN: x is the time
 std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& measures,
                                               const circuit::CircuitGraph& circuit,
                                               const solvers::TransientResult& result,
-                                              const MeasureNames& names = {});
+                                              const MeasureNames& names = {},
+                                              const ComputedWaveforms& waveforms = {});
 
 /// .MEASURE DC: x is the value of the swept source. A sweep whose values
 /// fall is measured on its points in their order, along -x: RISE and FALL
@@ -56,7 +59,8 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
 std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& measures,
                                              const circuit::CircuitGraph& circuit,
                                              const DCSweepResult& result,
-                                             const MeasureNames& names = {});
+                                             const MeasureNames& names = {},
+                                             const ComputedWaveforms& waveforms = {});
 
 /// .MEASURE AC: x is the frequency. A signal names a part of the complex
 /// value by the letters after its v or i, as .PRINT AC does
@@ -65,7 +69,8 @@ std::vector<MeasureResult> dc_sweep_measures(const std::vector<MeasureConfig>& m
 std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measures,
                                        const circuit::CircuitGraph& circuit,
                                        const solvers::ACResult& result,
-                                       const MeasureNames& names = {});
+                                       const MeasureNames& names = {},
+                                       const ComputedWaveforms& waveforms = {});
 
 /// Marks the PARAM measures that name a measure of another analysis, or a
 /// PARAM that does (MeasureConfig::combined). A name is that of a measure of

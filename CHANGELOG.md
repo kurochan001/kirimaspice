@@ -39,6 +39,11 @@
   out with a warning. `print x` prints a variable, and `echo` writes to standard output with the values of
   `$&x`; it wrote its text as it stood to the log.
   [Numbers from the results](docs/REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block)
+- **A variable of a `.control` block holds a waveform,** `let p = v(a)*i(V1)`, for `print`, `wrdata` and `meas`,
+  with `mean`, `vecmax`, `vecmin`, `stddev`, `integ` and `deriv`, as in ngspice-47. In AC the commands compute with
+  complex numbers, `print db(v(out)/v(in))`, and `tran1.v(b)` reads the result of another analysis. These were
+  errors, or left out with a warning. `print` behind `setplot` writes to the table of that analysis, also when
+  another of its kind follows. [Waveforms in the commands](docs/REFERENCE_MANUAL.md#waveforms-in-the-commands-of-a-control-block)
 - **The commands `alterparam` and `reset` of a `.control` block run a netlist with other parameters,** also
   in a loop, as in ngspice-47: `alterparam r=2k`, `alterparam <subcircuit> z=1k`. They were skipped with a warning.
   So a netlist with a `reset` behind an `alter` may give other results: the `alter` ends there now.
