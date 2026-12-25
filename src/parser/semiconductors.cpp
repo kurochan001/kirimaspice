@@ -830,12 +830,26 @@ void parse_mesfet_device(const std::vector<std::string>& tokens, const std::stri
     }
 }
 
-// A fourth node precedes the model. Use the same decision when mapping
-// the pins of a subcircuit and when constructing the device.
+// The word after an element's three nodes, or after a fourth one, that names
+// its model: 4 or 5. The mapping of a subcircuit's pins and the construction of
+// the device take the same decision. Where neither word names a model
+// (names_model), the sixth is taken for one unless it is a parameter, a number
+// or OFF, so that the message for a missing card gives the card's name.
+template<class NamesModel>
+static std::size_t model_index(const std::vector<std::string>& tokens, const NamesModel& names_model) {
+    if (tokens.size() < 6) return 4;
+    const std::string word = util::to_upper_copy(tokens[5]);
+    if (names_model(word)) return 5;
+    const bool parameter = word.find('=') != std::string::npos || (tokens.size() > 6 && tokens[6].starts_with('='));
+    const bool number = !word.empty() && std::string_view("+-.0123456789").find(word[0]) != std::string_view::npos &&
+                        word.find_first_not_of("+-.0123456789E") > word.find_last_of("+-.0123456789");
+    return parameter || number || word == "OFF" || names_model(util::to_upper_copy(tokens[4])) ? 4 : 5;
+}
+
 std::size_t bjt_model_index(const std::vector<std::string>& tokens, const SimulationConfig& config) {
-    if (tokens.size() < 6 || tokens[5].find('=') != std::string::npos) return 4;
-    const std::string candidate = util::to_upper_copy(tokens[5]);
-    return candidate == "NPN" || candidate == "PNP" || config.find_model(candidate) ? 5 : 4;
+    return model_index(tokens, [&](const std::string& word) {
+        return word == "NPN" || word == "PNP" || config.find_model(word) != nullptr;
+    });
 }
 
 void parse_bjt_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
@@ -928,20 +942,14 @@ static void set_parameters_by_name(devices::Device& device, const std::map<std::
     }
 }
 
-// The index of the model token of an M line: 5 when the line has four
-// terminals, M<name> <d> <g> <s> <b> <model>, which it has when the sixth token
-// names a model or starts with NMOS or PMOS; 4 otherwise, the bulk then tied to
-// the source. parse_mosfet_device and the renaming of a subcircuit body both
-// read an M line's nodes through this.
+// The index of the model token of an M line (model_index): 5 when the line has
+// four terminals, M<name> <d> <g> <s> <b> <model>; 4 otherwise, the bulk then
+// tied to the source. A word that starts with NMOS or PMOS stands for a model.
 std::size_t mosfet_model_index(const std::vector<std::string>& tokens,
                                const SimulationConfig& config) {
-    if (tokens.size() < 6) {
-        return 4;
-    }
-    std::string candidate = tokens[5];
-    std::transform(candidate.begin(), candidate.end(), candidate.begin(), ::toupper);
-    const bool nmos_or_pmos = candidate.rfind("NMOS", 0) == 0 || candidate.rfind("PMOS", 0) == 0;
-    return (nmos_or_pmos || !find_mosfet_cards(config, candidate).empty()) ? 5 : 4;
+    return model_index(tokens, [&](const std::string& word) {
+        return word.starts_with("NMOS") || word.starts_with("PMOS") || !find_mosfet_cards(config, word).empty();
+    });
 }
 
 static Real mos_parameter(const std::map<std::string, Real>& params, const char* key, Real fallback) {

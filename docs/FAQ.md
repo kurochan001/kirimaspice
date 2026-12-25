@@ -34,7 +34,7 @@ whole answer.
 | `singular matrix: check V(x)` | Node `x` has no DC path to ground | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
 | `no capacitance holds V(x)` | A transient stopped at a node without capacitance; add a load or `.OPTIONS CSHUNT` | [Answer](#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |
 | `Undefined SCR model` on an `S` line | A switch has four nodes before its model; three nodes make an SCR | [Answer](#how-do-i-write-a-switch) |
-| `Undefined MOSFET model: 0` | The `.MODEL` card is missing | [Answer](#why-does-undefined-bjt-model-or-mosfet-diode-jfet-mesfet-appear) |
+| `Undefined MOSFET model: NCH` | The `.MODEL` card is missing | [Answer](#why-does-undefined-bjt-model-or-mosfet-diode-jfet-mesfet-appear) |
 | `requires a mixed-signal session` | The netlist has `A` elements, which need a host | [Answer](#why-does-the-program-stop-with-requires-a-mixed-signal-session) |
 | −inf dB everywhere in an AC result | No source has `AC` | [Answer](#why-does-my-supply-not-appear-in-the-ac-result) |
 | A supply current is negative | It delivers current; SPICE counts into the `+` terminal | [Answer](#why-is-the-current-of-my-supply-negative) |
@@ -449,9 +449,7 @@ and the magnitudes are −inf dB.
 No `.MODEL` in the netlist has that name. Model names are not
 case-sensitive, and the `.MODEL` may stand before or after these elements;
 check the spelling and that the file with the model is read with
-`.INCLUDE` or `.LIB`. For a
-MOSFET with four terminals, the message names the bulk node instead of the
-model ([User Manual](USER_MANUAL.md#troubleshoot)).
+`.INCLUDE` or `.LIB`.
 
 ## Results and accuracy
 

@@ -707,9 +707,7 @@ Newton 法だけで動作点が求まらないときは、プログラムが自�
 
 ネットリストに、その名前の `.MODEL` がありません。綴りを確かめてください（大文字と小文字は
 問いません）。モデルのあるファイルを `.INCLUDE` や `.LIB` で読み込んでいるかも確かめてください。
-モデルが定義されていない 4 端子の MOSFET の行は、パーサーが 3 端子の行とみなすので、メッセージには
-モデルの代わりにバルクのノードの名前が出ます。`M1 a a 0 0 NOM` では `Undefined MOSFET model: 0` に
-なります。`J` と `Z` の行の `Undefined JFET model` と `Undefined MESFET model` も同じ意味です。
+`J` と `Z` の行の `Undefined JFET model` と `Undefined MESFET model` も同じ意味です。
 
 ### `PULSE takes 2 to 7 arguments` が出る
 

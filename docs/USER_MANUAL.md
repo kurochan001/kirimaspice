@@ -816,9 +816,7 @@ that need more than a line, and the
 
 No `.MODEL` in the netlist has that name. Check the spelling (case does not
 matter), and check that the file holding the model is read with
-`.INCLUDE` or `.LIB`. On a four-terminal MOSFET line whose model is not
-defined, the parser takes the line as three-terminal, so the message names
-the bulk node instead: `M1 a a 0 0 NOM` gives `Undefined MOSFET model: 0`.
+`.INCLUDE` or `.LIB`.
 `Undefined JFET model` and `Undefined MESFET model` mean the same for
 `J` and `Z` lines.
 

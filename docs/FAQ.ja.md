@@ -30,7 +30,7 @@
 | `singular matrix: check V(x)` | ノード `x` からグラウンドへの直流の経路がない | [答え](#動作点が収束しないときはどうすればよいですか) |
 | `no capacitance holds V(x)` | 容量のないノードで過渡解析が止まった。負荷か `.OPTIONS CSHUNT` を足す | [答え](#過渡解析が-newton-iteration-limit-で止まるときはどうすればよいですか) |
 | `S` の行で `Undefined SCR model` | スイッチのモデル名の前にはノードが 4 つ要る。3 つなら SCR になる | [答え](#スイッチはどう書けばよいですか) |
-| `Undefined MOSFET model: 0` | `.MODEL` がない | [答え](#undefined-bjt-modelまたは-mosfetdiodejfetmesfetが出るのはなぜですか) |
+| `Undefined MOSFET model: NCH` | `.MODEL` がない | [答え](#undefined-bjt-modelまたは-mosfetdiodejfetmesfetが出るのはなぜですか) |
 | `requires a mixed-signal session` | ネットリストに、ホストの要る `A` 素子がある | [答え](#requires-a-mixed-signal-session-で止まるのはなぜですか) |
 | AC の結果がすべて −inf dB になる | `AC` を書いた電源がない | [答え](#電源装置の分が-ac-の結果に出ないのはなぜですか) |
 | 電源の電流が負になる | 電流を供給している。SPICE は `+` 端子へ入る向きを正とする | [答え](#電源の電流が負になるのはなぜですか) |
@@ -400,8 +400,6 @@ AC 解析の入力になるのは、`AC` を書いた電源だけです。回路
 
 その名前の `.MODEL` がネットリストにありません。モデル名は大文字と小文字を区別せず、これらの素子の
 `.MODEL` は素子の前にも後ろにも置けます。綴りと、モデルのあるファイルを `.INCLUDE` や `.LIB` で読んでいるかを確かめてください。
-4 端子の MOSFET では、メッセージにはモデルの代わりにバルクのノードの名前が出ます
-（[ユーザーマニュアル](USER_MANUAL.ja.md#困ったとき)）。
 
 ## 結果と精度
 

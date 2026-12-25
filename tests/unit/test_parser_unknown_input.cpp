@@ -326,3 +326,21 @@ TEST(ParserUnknownInput, Level3CardNamesItDoesNotUse) {
     EXPECT_EQ(count(level3, "is not used"), 1u) << level3;
     EXPECT_EQ(count(level3, "Unrecognized"), 0u) << level3;
 }
+
+TEST(ParserUnknownInput, TheMessageNamesTheMissingModel) {
+    // With three terminals and with four: not the fourth node, a parameter, an
+    // area or OFF
+    for (const char* line : {"M1 d d 0 NOM", "M1 d d 0 NOM W=1u L=1u", "M1 d d 0 NOM W = 1u L = 1u",
+                             "M1 d d 0 0 NOM", "M1 d d 0 0 NOM W=1u L=1u", "M1 d d 0 0 NOM W = 1u L = 1u"}) {
+        const std::string error = parse_error_of(std::string("t\nV1 d 0 1\n") + line + "\n.end\n");
+        EXPECT_NE(error.find("Undefined MOSFET model: NOM"), std::string::npos) << line << ": " << error;
+    }
+    for (const char* line : {"Q1 d d 0 2N1", "Q1 d d 0 2N1 2.5", "Q1 d d 0 2N1 1e-1", "Q1 d d 0 2N1 OFF",
+                             "Q1 d d 0 2N1 AREA=2", "Q1 d d 0 0 2N1", "Q1 d d 0 0 2N1 2.5"}) {
+        const std::string error = parse_error_of(std::string("t\nV1 d 0 1\n") + line + "\n.end\n");
+        EXPECT_NE(error.find("Undefined BJT model: 2N1"), std::string::npos) << line << ": " << error;
+    }
+    const std::string error =
+        parse_error_of("t\nV1 d 0 1\nX1 d cell\n.subckt cell a\nM1 a a 0 0 NOM\n.ends\n.end\n");
+    EXPECT_NE(error.find("Undefined MOSFET model: NOM"), std::string::npos) << error;
+}

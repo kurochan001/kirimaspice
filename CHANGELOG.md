@@ -66,6 +66,9 @@
   noise. The names were listed in a warning, and the substrate had no
   resistance.
   [Resistances](docs/REFERENCE_MANUAL.md#gate-and-substrate-resistances-of-bsim4)
+- **The message for a missing model names the model** on a MOSFET line with four
+  terminals and a bipolar transistor's with a substrate. `M1 a a 0 0 NOM` gave
+  `Undefined MOSFET model: 0`, the name of the bulk node.
 
 ## v0.0.2 — 2026-12-25
 
