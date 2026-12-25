@@ -1870,7 +1870,7 @@ parser stores it, but the program does not use it (the library can).
 
 | Directive | Syntax | Status |
 | --- | --- | --- |
-| `.OP` | `.OP` | used: operating point (see [below](#how-the-program-chooses-analyses)) |
+| `.OP` | `.OP` | used: operating point (see [below](#how-the-program-chooses-analyses)), with the [operating values](#operating-values-of-transistors-and-diodes) of the transistors and diodes |
 | `.DC` | `.DC <src> <start> <stop> <step> [<src2> <start2> <stop2> <step2>]` | used; `<src>` is a voltage or current source, a resistor (the resistance as on its line) or `TEMP`, the temperature of the circuit in °C, and is swept for each value of `<src2>`; as in SPICE, each point starts from the solution of the one before it, and each inner sweep anew; a zero step is an error; so is a sweep of more than 4 294 967 295 values, as with `.STEP`; so is a line with another number of values than four or eight (fewer than four: skipped with a warning; ngspice-47 ignores a ninth value) |
 | `.TRAN` | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]` | used; the program steps by `tstep`, or by `tmax` when it is shorter (with `.OPTIONS ADAPTIVE_STEP=1`, by steps chosen from the truncation error, up to `tmax`), and onto every breakpoint of a source (the corners of `PULSE` and `PWL`, the delays of `SIN` and `EXP`); as in SPICE, the simulation runs from 0 and keeps the points from `tstart` on, with a point on `tstart`; `tstart` must be less than `tstop`, a `tmax` of 0 is not given, and a negative `tmax` is an error |
 | `.AC` | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | used; `DEC`, `OCT`: from `<fstart>` up by a fixed ratio while at most `<fstop>` + ratio × `<fstop>` × `RELTOL`, as ngspice-47: `OCT` by 2<sup>1/n</sup>; `DEC` by 10<sup>1/n</sup> when `<fstop>` is less than a decade above `<fstart>` (`.AC DEC 3 10 50` gives 10, 21.54, 46.42 Hz), and otherwise by the ratio that reaches `<fstop>` in floor(`<n>` × the number of decades) steps (`.AC DEC 2 1 50` gives 1, 3.684, 13.57, 50 Hz); `LIN`: `<n>` points in all, both ends included ([known issues](../KNOWN_ISSUES.md#analyses)); `<n>` is a whole number of at least 1, and another is an error |
@@ -1967,6 +1967,49 @@ extra elements:
 - **An expression that cannot be evaluated** is left out of the table with a warning, and
   its measure fails with the reason.
 - `.PRINT DISTO`, `.SAVE`, `.TF` and `.SENS` do not take it.
+
+### Operating values of transistors and diodes
+
+After the voltages and currents, `.OP` prints how each transistor and diode is biased. For
+[mos_amplifier.sp](../examples/mos_amplifier.sp), in columns separated by tabs:
+
+```text
+=== Device Operating Points ===
+Device  id           vgs  vds      vbs  vth  vdsat  gm           gds       gmb  cgs  cgd  cgb
+M1      4.79707e-05  1    1.32029  0    0.7  0.3    0.000319804  2.25e-06  0    0    0    0
+```
+
+| Devices | Values |
+| --- | --- |
+| `M` of level 1, 3, 8/49, 14/54 | `id` `vgs` `vds` `vbs` `vth` `vdsat` `gm` `gds` `gmb` `cgs` `cgd` `cgb` |
+| `J`, `Z`, and `M` with a `VDMOS` card | `id` `vgs` `vds` `vth` `gm` `gds` `cgs` `cgd` |
+| `M` of level 10, 11 | `id` `vgs` `vds` `vth` `gm` `gds` |
+| `M` of level 12, 20, 21 | `id` `vgs` `vds` `gm` `gds` |
+| `Q` | `ic` `ib` `vbe` `vbc` `vce` `gm` `gpi` `gmu` `go` `cpi` `cmu` |
+| `D` | `id` `vd` `gd` `cd` |
+
+| Value | Meaning |
+| --- | --- |
+| `id`, `ic`, `ib` [A] | the current of the channel into the drain, and those into the collector and the base |
+| `vgs`, `vds`, `vbs`, `vbe`, `vbc`, `vce`, `vd` [V] | the voltages between the terminals of the inner device, behind its series resistances |
+| `vth` [V] | the threshold voltage at this bias, with body effect and DIBL where the model has them; the pinch-off voltage of `J` and `Z` |
+| `vdsat` [V] | the drain voltage at which the channel saturates |
+| `gm`, `gds`, `gmb` [S] | the change of `id` with `vgs`, `vds` and `vbs` |
+| `gm`, `gpi`, `gmu`, `go` [S] | of a `Q`, the hybrid-π circuit: `gm` and `go` from collector to emitter, `gpi` from base to emitter, `gmu` from base to collector |
+| `cgs`, `cgd`, `cgb` [F] | the change of the gate's charge with the voltage of source, drain and bulk, the overlaps included |
+| `cpi`, `cmu`, `cd` [F] | the capacitances of base–emitter, base–collector and of the diode: depletion and diffusion |
+
+- **The signs are those at the terminals.** In a P device that conducts, `id`, `vgs`,
+  `vds`, `vth` and `vdsat` are negative, as `ic` and `vbe` of a PNP. The conductances and
+  capacitances are positive. ngspice-47 lists most of these values of a P device as those of an
+  N device.
+- With `M=<n>` the currents, conductances and capacitances are those of all copies.
+- `MV#body` is the body diode of the power MOSFET `MV`.
+- The values come from the same functions as the analyses
+  (`Device::operating_values`). For the levels 1, 3, 8 and 14, compared at one bias, `id`, `gm`,
+  `gds`, `gmb`, `vth` and `vdsat` agree with ngspice-47 in every digit it prints (run
+  2026-12-25). Its capacitances of BSIM4 leave out the overlaps.
+- `IGBT`s, `SCR`s, `TRIAC`s and switches have no such values.
 
 ### Small-signal distortion
 
@@ -2155,7 +2198,9 @@ results are:
 
 - operating point: `=== DC Operating Point ===`, then `V(0) = 0 V`, one
   `V(<node>) = <value> V` per node and one `I(<source>) = <value> A` per
-  voltage, `E`, `H` and voltage-form `B` source;
+  voltage, `E`, `H` and voltage-form `B` source; then, under `=== Device Operating
+  Points ===`, the [operating values](#operating-values-of-transistors-and-diodes) of the
+  transistors and diodes, one tab-separated table for each kind of device;
 - DC sweep: a summary, then, with `.PRINT DC <signals>`, `=== DC Sweep
   Table ===` and a table with a column of the swept source (two for a
   nested sweep) and one per signal, as for the transient;

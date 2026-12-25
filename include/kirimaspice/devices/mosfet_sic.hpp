@@ -145,6 +145,15 @@ public:
     void stamp_ac(ComplexMNASystem& sys, Real omega,
                  const DenseVector& dc_solution) const override;
 
+    OperatingValues operating_values(const DenseVector& x) const override {
+        const auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : x[node - 1]; };
+        Real vgs, vds;
+        compute_effective_voltages(voltage(nodes_[0]), voltage(nodes_[1]), voltage(nodes_[2]), vgs, vds);
+        const auto channel = drain_current(vgs, vds);
+        return FetOperatingPoint{.id = channel.id, .vgs = vgs, .vds = vds, .vth = get_effective_threshold(), .gm = channel.gm, .gds = channel.gds}
+            .values(PolarityTraits<P>::voltage_sign);
+    }
+
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                Real frequency) const override;
 

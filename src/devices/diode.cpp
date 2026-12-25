@@ -396,6 +396,13 @@ void Diode::stamp_ac(ComplexMNASystem& sys, Real omega,
     sys.Y.add_entry(x, x, Complex(0.0, omega * card_.vp * tt_));
 }
 
+OperatingValues Diode::operating_values(const DenseVector& x) const {
+    const auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : x[node - 1]; };
+    const Value v = Value::variable(voltage(anode()) - voltage(cathode()), 0);
+    const Value i = current(v), q = charge(v);
+    return {{"id", i.value}, {"vd", v.value}, {"gd", i.slope[0]}, {"cd", q.slope[0]}};
+}
+
 std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution,
                                                     Real frequency) const {
     // SPICE's diode: shot noise 2 q |Id| and flicker noise KF |Id|^AF / f

@@ -189,6 +189,8 @@ public:
     Real get_gate_drain_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff = 0.0) const;
     Real get_gate_bulk_capacitance(Real v_gs_eff, Real v_ds_eff, Real v_bs_eff = 0.0) const;
 
+    OperatingValues operating_values(const DenseVector& x) const override;
+
     /// Noise analysis: channel thermal noise + flicker noise
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                 Real frequency) const override;

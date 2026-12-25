@@ -548,6 +548,24 @@ std::vector<std::string> MOSFET_Level1<P>::get_perturbable_parameters() const {
     return {"KP", "VTO", "W", "L"};
 }
 
+template<Polarity P>
+OperatingValues MOSFET_Level1<P>::operating_values(const DenseVector& x) const {
+    const auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : x[node - 1]; };
+    Real vgs, vds;
+    compute_effective_voltages(voltage(drain()), voltage(gate()), voltage(source()), vgs, vds);
+    const Real vbs = effective_vbs(voltage(bulk()), voltage(source()));
+    const auto channel = channel_current(vgs, vds, vbs);
+    // The threshold is that at the end of the channel that acts as its source
+    const Real vth = threshold(vbs - std::min(vds, 0.0)).vth;
+    return FetOperatingPoint{.id = channel.id, .vgs = vgs, .vds = vds, .vbs = vbs, .vth = vth,
+                             .vdsat = std::max(vgs - std::min(vds, 0.0) - vth, 0.0),
+                             .gm = channel.gm, .gds = channel.gds, .gmb = channel.gmb,
+                             .cgs = get_gate_source_capacitance(vgs, vds, vbs),
+                             .cgd = get_gate_drain_capacitance(vgs, vds, vbs),
+                             .cgb = get_gate_bulk_capacitance(vgs, vds, vbs)}
+        .values(Traits::voltage_sign);
+}
+
 // Explicit template instantiations
 template class MOSFET_Level1<Polarity::N>;
 template class MOSFET_Level1<Polarity::P>;

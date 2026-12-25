@@ -205,6 +205,15 @@ void PowerMosfet::stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector&
     stamp_controlled(sys.Y, g, d, g, d, Complex(0.0, omega * charges[1].c));
 }
 
+OperatingValues PowerMosfet::operating_values(const DenseVector& x) const {
+    const auto v = channel_voltages([&](NodeId node) { return node == NODE_GND ? 0.0 : x[node - 1]; });
+    const Value id = drain_current(v.vgs, v.vds);
+    const auto [cgs, cgd] = gate_charges(v);
+    return FetOperatingPoint{.id = id.value, .vgs = v.vgs, .vds = v.vds, .vth = p_.vto,
+                             .gm = id.slope[0], .gds = id.slope[1], .cgs = cgs.c, .cgd = cgd.c}
+        .values(polarity_);
+}
+
 std::vector<NoiseSource> PowerMosfet::get_noise_sources(const DenseVector& dc_solution, Real frequency) const {
     const auto v = channel_voltages([&](NodeId n) { return core::safe_get_node_voltage(dc_solution, n); });
     const Value i = drain_current(v.vgs, v.vds);

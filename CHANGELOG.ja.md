@@ -19,6 +19,8 @@
   これまではエラーでした。`AM` と `SFFM` が 0 から跳ぶ時刻 `TD` に、過渡解析の計算点を置きます。
   [電源](docs/REFERENCE_MANUAL.ja.md#電源)
 - `.MEASURE` に `MAX_AT` と `MIN_AT` を加えました。ngspice-47 と同じく、最大・最小になる時刻、周波数、または掃引の値を求めます。
+- **`.OP` が、トランジスタとダイオードの動作点の値を表示します。** ngspice と同じく、`id`、`vth`、`vdsat`、`gm`、`gds`、容量などです。
+  [動作点の値](docs/REFERENCE_MANUAL.ja.md#トランジスタとダイオードの動作点の値)
 - **素子の式の中で、`HERTZ` が周波数になります。** ngspice-47 と同じく、`.AC`、`.NOISE`、`.SP` で
   `R1 a b R='0.1*sqrt(1+HERTZ/1e5)'` のように使えます。これまでは、知らない名前としてエラーでした。
   [ビヘイビア電源](docs/REFERENCE_MANUAL.ja.md#ビヘイビア電源)

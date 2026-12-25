@@ -1247,6 +1247,10 @@ add_executable(test_behavioral_source unit/test_behavioral_source.cpp)
 target_link_libraries(test_behavioral_source PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_behavioral_source PROPERTIES TIMEOUT 1200)
 
+add_executable(test_operating_values unit/test_operating_values.cpp)
+target_link_libraries(test_operating_values PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_operating_values PROPERTIES TIMEOUT 1200)
+
 add_executable(test_behavioral_lines unit/test_behavioral_lines.cpp)
 target_link_libraries(test_behavioral_lines PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_behavioral_lines PROPERTIES TIMEOUT 1200)

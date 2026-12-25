@@ -12,6 +12,7 @@
 #include <tuple>
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
+#include "kirimaspice/devices/operating_values.hpp"
 #include "kirimaspice/devices/wave_corner.hpp"
 #include <vector>
 #include <string>
@@ -199,6 +200,11 @@ public:
         (void)dc_solution; (void)frequency;  // Suppress unused parameter warnings
         return {};  // No noise by default
     }
+
+    /// What the model's own equations give at the solution x (node k at element
+    /// k - 1), such as the gm of a transistor, for the table that .OP prints;
+    /// empty for a device that has no such values
+    virtual OperatingValues operating_values(const DenseVector& /*x*/) const { return {}; }
 
     /// True if every RHS row written by the DC (including gmin) and transient
     /// stamps also has a matrix entry in that stamp. KCL already visits these

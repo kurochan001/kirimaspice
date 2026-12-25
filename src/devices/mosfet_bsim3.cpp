@@ -312,6 +312,19 @@ std::vector<NoiseSource> MOSFET_BSIM3<P>::get_noise_sources(const DenseVector& d
     return sources;
 }
 
+template <Polarity P>
+OperatingValues MOSFET_BSIM3<P>::operating_values(const DenseVector& x) const {
+    const BSIM3Voltages v = voltages_at(x, *this);
+    const auto channel = core_.evaluate(v);
+    Real cgs, cgd, cgb;
+    get_gate_capacitances(v.vgs, v.vds, v.vbs, cgs, cgd, cgb);
+    return FetOperatingPoint{.id = channel.ids.value, .vgs = v.vgs, .vds = v.vds, .vbs = v.vbs,
+                             .vth = channel.vth, .vdsat = channel.vdsat,
+                             .gm = channel.ids.slope[0], .gds = channel.ids.slope[1], .gmb = channel.ids.slope[2],
+                             .cgs = cgs, .cgd = cgd, .cgb = cgb}
+        .values(PolarityTraits<P>::voltage_sign);
+}
+
 template class MOSFET_BSIM3<Polarity::N>;
 template class MOSFET_BSIM3<Polarity::P>;
 

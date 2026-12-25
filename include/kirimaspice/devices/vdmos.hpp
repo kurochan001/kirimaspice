@@ -128,6 +128,15 @@ public:
                         const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr) const override;
     void stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const override;
 
+    OperatingValues operating_values(const DenseVector& x) const override {
+        const auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : x[node - 1]; };
+        Real vgs, vds;
+        compute_effective_voltages(voltage(nodes_[0]), voltage(nodes_[1]), voltage(nodes_[2]), vgs, vds);
+        const auto channel = drain_current(vgs, vds);
+        return FetOperatingPoint{.id = channel.id, .vgs = vgs, .vds = vds, .gm = channel.gm, .gds = channel.gds}
+            .values(is_n_channel ? 1.0 : -1.0);
+    }
+
     [[nodiscard]] std::vector<NoiseSource> get_noise_sources(
         const DenseVector& dc_solution, Real frequency) const override;
 

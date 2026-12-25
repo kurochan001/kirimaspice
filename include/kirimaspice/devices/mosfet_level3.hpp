@@ -130,6 +130,7 @@ public:
         junctions_.stamp_capacitances(junction_nodes(), bias, stamp_c);
     }
 
+    OperatingValues operating_values(const DenseVector& x) const override;
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                Real frequency) const override;
 

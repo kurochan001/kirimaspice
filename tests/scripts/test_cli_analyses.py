@@ -4974,6 +4974,33 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(plots, ["DC Operating Point"])
 
+    def test_operating_values_of_transistors_and_diodes(self):
+        # One table for each kind of device, after the voltages and currents
+        result, _ = self.run_deck("""t
+V1 a 0 1
+R1 a 0 1k
+M1 a a 0 0 n1 W=10u L=1u
+Q1 a b 0 qn
+D1 b 0 dd
+Rb a b 100k
+M2 a a 0 0 n1 W=20u L=1u
+.model n1 nmos(level=1 vto=0.5 kp=100u)
+.model qn npn(is=1f)
+.model dd d(is=1f)
+.op
+.end
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = result.stdout.split("=== Device Operating Points ===\n")[1]
+        tables = [[line.split("\t") for line in table.splitlines()] for table in text.rstrip("\n").split("\n\n")]
+        self.assertEqual([[row[0] for row in table] for table in tables], [["Device", "M1", "M2"], ["Device", "Q1"], ["Device", "D1"]])
+        self.assertEqual(tables[0][0][1:9], ["id", "vgs", "vds", "vbs", "vth", "vdsat", "gm", "gds"])
+        self.assertEqual(tables[0][1][1:8], ["0.000125", "1", "1", "0", "0.5", "0.5", "0.0005"])
+        self.assertEqual(tables[0][2][1], "0.00025")
+        # Nothing where the netlist has neither
+        result, _ = self.run_deck("t\nV1 a 0 1\nR1 a 0 1k\n.op\n.end\n")
+        self.assertNotIn("Device Operating Points", result.stdout)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

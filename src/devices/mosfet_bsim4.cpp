@@ -667,6 +667,23 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
 // Explicit Template Instantiations
 //==============================================================================
 
+template<Polarity P>
+OperatingValues MOSFET_BSIM4<P>::operating_values(const DenseVector& x) const {
+    const Voltages at = voltages_of(x);
+    const auto [vg, vd, vs, vb] = at.intrinsic;
+    const auto channel = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
+    const Charges& gate = charges(at);
+    const auto& slopes = gate.slopes[kGate];
+    // The core gives the current and the voltages at the terminals already
+    return FetOperatingPoint{.id = channel.ids, .vgs = vg - vs, .vds = vd - vs, .vbs = vb - vs,
+                             .vth = channel.vth, .vdsat = channel.vdsat,
+                             .gm = channel.gm, .gds = channel.gds, .gmb = channel.gmb,
+                             .cgs = gate.branches.cgs - slopes[kSource],
+                             .cgd = gate.branches.cgd - slopes[kDrain],
+                             .cgb = gate.branches.cgb - slopes[kBulk]}
+        .values(1.0);
+}
+
 template class MOSFET_BSIM4<Polarity::N>;
 template class MOSFET_BSIM4<Polarity::P>;
 

@@ -118,6 +118,7 @@ public:
     Real get_charge() const override { return history_.qbe.latest() + history_.qbc.latest() + history_.qbx.latest() + history_.qsub.latest(); }
     void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
+    OperatingValues operating_values(const DenseVector& x) const override;
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                Real frequency) const override;
 

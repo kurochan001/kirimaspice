@@ -374,6 +374,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/ac_solver.cpp
     src/solvers/noise_solver.cpp
     src/solvers/parameter_sweep.cpp
+    src/solvers/operating_point_table.cpp
     src/solvers/output_signal.cpp
     src/solvers/sensitivity_analyzer.cpp
     src/solvers/ac_sensitivity.cpp

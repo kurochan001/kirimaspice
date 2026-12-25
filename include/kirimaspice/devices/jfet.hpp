@@ -211,6 +211,14 @@ public:
         return sources;
     }
 
+    OperatingValues operating_values(const DenseVector& x) const override {
+        const auto [vgs, vgd] = gate_voltages(x);
+        const Channel ch = channel(vgs, vgs - vgd);
+        return FetOperatingPoint{.id = ch.id, .vgs = vgs, .vds = vgs - vgd, .vth = vto_, .gm = ch.gm, .gds = ch.gds,
+                                 .cgs = capacitance(cgs_, vgs), .cgd = capacitance(cgd_, vgd)}
+            .values(polarity_sign);
+    }
+
     void set_flicker_noise(Real kf, Real af) {
         kf_ = kf;
         af_ = af;

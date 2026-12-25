@@ -606,6 +606,23 @@ std::vector<std::string> BJT<Pol>::get_perturbable_parameters() const {
     return {"IS", "BF", "NF", "BR", "NR", "VAF", "VAR", "IKF", "IKR"};
 }
 
+template <BJTPolarity Pol>
+OperatingValues BJT<Pol>::operating_values(const DenseVector& x) const {
+    const auto [vbe, vbc] = junction_voltages(x, false);
+    const auto point = evaluate(vbe, vbc);
+    const auto caps = junction_storage(vbe, vbc, point).caps;
+    const Real outer = has_external_capacitance() ? external_depletion(external_junction_voltage(x, false)).c : 0.0;
+    // The hybrid pi of the inner transistor: gpi and cpi from base to emitter,
+    // gmu and cmu from base to collector, and from collector to emitter
+    // gm vbe and go
+    const auto& d = point.derivatives;
+    const Real gmu = d.dib_dvbc, go = -d.dic_dvbc - gmu;
+    return {{"ic", polarity * point.currents.ic}, {"ib", polarity * point.currents.ib},
+            {"vbe", polarity * vbe}, {"vbc", polarity * vbc}, {"vce", polarity * (vbe - vbc)},
+            {"gm", d.dic_dvbe - go}, {"gpi", d.dib_dvbe}, {"gmu", gmu}, {"go", go},
+            {"cpi", caps.cbe}, {"cmu", caps.cbc + outer}};
+}
+
 template class BJT<BJTPolarity::NPN>;
 template class BJT<BJTPolarity::PNP>;
 

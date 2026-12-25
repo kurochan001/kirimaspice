@@ -208,6 +208,7 @@ public:
     bool has_capacitance() const { return bottom_.cj > 0.0 || sidewall_.cj > 0.0 || card_.tt > 0.0; }
 
     /// Noise analysis: shot noise 2 q |Id| and flicker noise KF |Id|^AF / f
+    OperatingValues operating_values(const DenseVector& x) const override;
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution,
                                                 Real frequency) const override;
 

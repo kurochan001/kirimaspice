@@ -63,6 +63,7 @@ public:
         device_utils::stamp_terminal_admittance(g, terminals(), terminal_admittance(1.0, bias), source(), stamp_charge);
     }
 
+    OperatingValues operating_values(const DenseVector& x) const override;
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution, Real frequency) const override;
 
     Checkpoint checkpoint() override {

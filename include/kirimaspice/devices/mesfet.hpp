@@ -254,6 +254,17 @@ public:
         return noise_sources;
     }
 
+    OperatingValues operating_values(const DenseVector& x) const override {
+        const auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : x[node - 1]; };
+        Real vgs, vds;
+        compute_effective_voltages(voltage(nodes_[0]), voltage(nodes_[1]), voltage(nodes_[2]), vgs, vds);
+        const GateCharge gate = gate_charge(vgs, vgs - vds);
+        return FetOperatingPoint{.id = compute_drain_current(vgs, vds), .vgs = vgs, .vds = vds, .vth = threshold(),
+                                 .gm = compute_transconductance(vgs, vds), .gds = compute_output_conductance(vgs, vds),
+                                 .cgs = gate.gs, .cgd = gate.gd}
+            .values(polarity_sign);
+    }
+
     void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override {
         const BranchVoltages v = accepted_branch_voltages(node_voltages);
         const auto [source, drain] = gate_branches(v);

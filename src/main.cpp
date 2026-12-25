@@ -17,6 +17,7 @@
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
 #include "kirimaspice/solvers/noise_solver.hpp"
 #include "kirimaspice/solvers/sparam_solver.hpp"
+#include "kirimaspice/solvers/operating_point_table.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/output/ssf_writer.hpp"
@@ -336,6 +337,23 @@ static void print_measures(const char* title, const std::vector<MeasureResult>& 
     }
 }
 
+// The table of .OP with the operating values of the transistors and diodes,
+// one line for each device, under the names of the values
+static void print_operating_values(const std::vector<solvers::OperatingPointTable>& tables) {
+    if (tables.empty()) return;
+    std::cout << "\n=== Device Operating Points ===\n";
+    for (std::size_t k = 0; k < tables.size(); ++k) {
+        std::cout << (k > 0 ? "\n" : "") << "Device";
+        for (const auto& column : tables[k].columns) std::cout << "\t" << column;
+        std::cout << "\n";
+        for (const auto& row : tables[k].rows) {
+            std::cout << row.device;
+            for (const Real value : row.values) std::cout << "\t" << value;
+            std::cout << "\n";
+        }
+    }
+}
+
 static void print_skipped_sensitivities(const std::vector<std::string>& not_computed,
                                         const std::vector<std::string>& not_stepped) {
     const struct {
@@ -547,6 +565,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                   << solution[solution_idx + i] << " A\n";
                     }
                 }
+
+                print_operating_values(solvers::operating_point_tables(*circuit, solution));
 
                 // Reconstruct node_voltages and branch_currents for file writers
                 size_t num_non_ground_nodes = 0;

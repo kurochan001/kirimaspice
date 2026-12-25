@@ -24,6 +24,9 @@
   [Sources](docs/REFERENCE_MANUAL.md#sources)
 - `.MEASURE` has `MAX_AT` and `MIN_AT`, the time, frequency or swept value of the
   maximum and the minimum, as in ngspice-47.
+- **`.OP` prints the operating values of the transistors and diodes,** `id`, `vth`, `vdsat`,
+  `gm`, `gds`, the capacitances and others, as ngspice does.
+  [Operating values](docs/REFERENCE_MANUAL.md#operating-values-of-transistors-and-diodes)
 - **`HERTZ` is the frequency in the expressions of elements,** `R1 a b R='0.1*sqrt(1+HERTZ/1e5)'`,
   in `.AC`, `.NOISE` and `.SP`, as in ngspice-47. It was an unknown name.
   [Behavioural sources](docs/REFERENCE_MANUAL.md#behavioural-sources)

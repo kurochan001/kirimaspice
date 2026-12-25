@@ -117,6 +117,15 @@ public:
         vds_prev_ = vd - vs;
     }
 
+    OperatingValues operating_values(const DenseVector& x) const override {
+        const auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : x[node - 1]; };
+        const Real vgs = polarity_sign * (voltage(nodes_[1]) - voltage(nodes_[2]));
+        const Real vds = polarity_sign * (voltage(nodes_[0]) - voltage(nodes_[2]));
+        const auto channel = drain_current(vgs, vds);
+        return FetOperatingPoint{.id = channel.id, .vgs = vgs, .vds = vds, .vth = compute_temperature_scaled_vth(), .gm = channel.gm, .gds = channel.gds}
+            .values(polarity_sign);
+    }
+
     [[nodiscard]] std::vector<NoiseSource> get_noise_sources(
         const DenseVector& dc_solution, Real frequency) const override;
 

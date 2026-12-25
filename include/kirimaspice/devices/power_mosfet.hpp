@@ -106,6 +106,7 @@ public:
                          const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr) const override;
     void stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector& dc_solution) const override;
     std::vector<NoiseSource> get_noise_sources(const DenseVector& dc_solution, Real frequency) const override;
+    OperatingValues operating_values(const DenseVector& x) const override;
 
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return p_.cgs > 0.0 || p_.cgdmax > 0.0 || p_.cgdmin > 0.0; }

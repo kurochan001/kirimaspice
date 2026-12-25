@@ -585,6 +585,21 @@ Real MOSFET_Level3<P>::get_gate_bulk_capacitance(Real v_gs_eff, Real v_ds_eff, R
     return get_intrinsic_gate_capacitances(v_gs_eff, v_ds_eff, v_bs_eff).gb + overlaps()[2].capacitance;
 }
 
+template<Polarity P>
+OperatingValues MOSFET_Level3<P>::operating_values(const DenseVector& x) const {
+    Real vd, vg, vs, vb, vgs, vds, vbs;
+    terminal_voltages(x, vd, vg, vs, vb);
+    compute_effective_voltages(vd, vg, vs, vb, vgs, vds, vbs);
+    const auto channel = linearize(vgs, vds, vbs);
+    return FetOperatingPoint{.id = channel.ids.value, .vgs = vgs, .vds = vds, .vbs = vbs,
+                             .vth = channel.vth.value, .vdsat = channel.vdsat.value,
+                             .gm = channel.ids.slope[0], .gds = channel.ids.slope[1], .gmb = channel.ids.slope[2],
+                             .cgs = get_gate_source_capacitance(vgs, vds, vbs),
+                             .cgd = get_gate_drain_capacitance(vgs, vds, vbs),
+                             .cgb = get_gate_bulk_capacitance(vgs, vds, vbs)}
+        .values(Traits::voltage_sign);
+}
+
 // Explicit template instantiations
 template class MOSFET_Level3<Polarity::N>;
 template class MOSFET_Level3<Polarity::P>;
