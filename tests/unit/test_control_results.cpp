@@ -153,10 +153,9 @@ TEST(ControlResults, PartsInAC) {
     ASSERT_EQ(std::sscanf(commands.text().c_str(), "v(b)[1] = %lf,%lf", &re, &im), 2) << commands.text();
     EXPECT_NEAR(re, b.real(), 1e-6);
     EXPECT_NEAR(im, b.imag(), 1e-6);
-    // A variable holds real numbers
+    // g is complex: it is not among the real variables, and no error
     EXPECT_FALSE(commands.has("g"));
-    EXPECT_EQ(commands.messages, "LET command failed for 'g': v(b)[1] is a complex number in AC: name a part of it, vm(b)[1], "
-                                 "vdb(b)[1], vp(b)[1], vr(b)[1], vi(b)[1]\n");
+    EXPECT_EQ(commands.messages, "");
 }
 
 namespace {
@@ -720,5 +719,5 @@ TEST(ControlWaveforms, WhatIsRefused) {
     const auto in_ac = [](const std::string& command) { return Commands("ac lin 3 1k 3k\nlet h = v(b)/v(a)\n" + command).messages; };
     EXPECT_EQ(in_ac("print vecmax(h)"), "print vecmax(h): h is a complex number in AC: name a part of it, mag(h), db(h), ph(h), real(h), imag(h); left out\n");
     EXPECT_EQ(in_ac("let w = h > 1"), "LET command failed for 'w': complex numbers are computed with + - * / ^ and functions, and here stands >\n");
-    EXPECT_NE(in_ac("let w = h[1]").find("mag(h[1])"), std::string::npos);
+    EXPECT_NE(in_ac("let w = h[1]\nif w > 1\nend").find("mag(w)"), std::string::npos);
 }
