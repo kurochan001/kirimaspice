@@ -1038,7 +1038,8 @@ private:
     // block are not run again: their alterations are those of `config`.
     static void let_read_with_parameters(SimulationConfig& config, decltype(ControlledNetlist::read_again) read_again) {
         config.read_with_parameters = [read_again = std::move(read_again),
-                                       alterations = config.control_sweeps.alterations](
+                                       alterations = config.control_sweeps.alterations,
+                                       tran_requested = config.tran_requested, transient = config.transient](
                                           const std::map<std::string, Real>& parameters, Real kelvin) {
             const util::QuietLog quiet(spdlog::level::err);  // the first reading gave its messages
             const auto fail = [&](const std::exception& e, std::size_t line) {
@@ -1049,6 +1050,12 @@ private:
             NetlistReading again;
             try {
                 const std::shared_ptr<ControlledNetlist> netlist = read_again(parameters, kelvin);
+                // Its sources without times take those of the commands, as in the first reading
+                if (tran_requested && !netlist->config.tran_requested) {
+                    netlist->config.tran_requested = true;
+                    netlist->config.transient = transient;
+                }
+                resolve_source_times(netlist->pending_source_times, netlist->config);
                 complete_circuit(*netlist);
                 set_temperature(netlist->config, kelvin);
                 netlist->circuit->set_simulation_config(&netlist->config);

@@ -239,6 +239,18 @@ TEST(DCParameterSweep, RandomNumbersAreThoseOfTheFirstReading) {
     expect_near(values, {expected(0), expected(1e3), expected(0)}, "random values");
 }
 
+// A waveform without times and without a DC value has its value at time 0 in the sweep, and takes
+// its times from the transient of the .CONTROL block, in every reading of the netlist
+TEST(DCParameterSweep, WaveformsWithoutTimes) {
+    const std::string circuit = "\nR1 a b 1k\nR2 b 0 {r}\n.param r=1k\n.control\ndc param r 1k 3k 2k\n";
+    expect_near(sweep("V1 a 0 PULSE(2 5)" + circuit + ".endc"), {1.0, 1.5}, "PULSE, no transient");
+    for (const std::string waveform : {"PULSE(2 5)", "EXP(2 5)"}) {
+        expect_near(sweep("V1 a 0 " + waveform + circuit + "tran 1n 10n\n.endc"), {1.0, 1.5}, waveform);
+        expect_near(sweep("X1 a s" + circuit + "tran 1n 10n\n.endc\n.subckt s p\nV1 p 0 " + waveform + "\n.ends"),
+                    {1.0, 1.5}, waveform + " in a subcircuit");
+    }
+}
+
 TEST(DCParameterSweep, SweepsThatCannotBe) {
     // A sweep has one set of nodes
     solve(read(".param rl=1k\nV1 a 0 1\nR1 a b 1k\n.if (rl > 1.5k)\nR2 b c 1k\nR3 c 0 1k\n.else\nR2 b 0 1k\n.endif\n"
