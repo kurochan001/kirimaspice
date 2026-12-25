@@ -201,11 +201,10 @@ TEST(ControlResults, AMeasureThatFails) {
 
 TEST(ControlResults, WhatIsNoNumber) {
     const auto message = [](const std::string& command) { return Commands("dc V1 0 4 1\n" + command).messages; };
-    EXPECT_EQ(message("let w = v(b)"),
-              "LET command failed for 'w': v(b) has 5 points in dc1, and one number is needed: name the point, as in v(b)[0]\n");
+    EXPECT_EQ(message("let w = v(b)"), "");  // a waveform
     EXPECT_EQ(message("let w = v(b)[1,3]"), "LET command failed for 'w': v(b)[1,3]: one point is read, not a range\n");
     EXPECT_EQ(message("let w[2] = 1"), "LET command failed for 'w[2]': a variable holds one number, and has no points\n");
-    EXPECT_EQ(message("print dc2.v(b)[1]"), "print dc2.v(b)[1]: dc2.v(b): the signals of another plot are read behind setplot dc2; left out\n");
+    EXPECT_EQ(message("print dc2.v(b)[1]"), "print dc2.v(b)[1]: no analysis before the command has the plot dc2 (dc1); left out\n");
     EXPECT_EQ(message("let w = v(zz)[1]"), "LET command failed for 'w': the analysis has no signal v(zz)\n");
     EXPECT_NE(message("print v(b)[zz]").find("zz"), std::string::npos);
     EXPECT_NE(message("print length(zz)").find("zz"), std::string::npos);
