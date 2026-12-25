@@ -706,6 +706,7 @@ Newton 法だけで動作点が求まらないときは、プログラムが自�
 | `Undefined ... model` | その名前の `.MODEL` がない | [下の節](#undefined-diode-modelundefined-bjt-modelundefined-mosfet-model-が出る) |
 | `... is not used`（警告） | カードや素子の行に、モデルが読まないパラメーターがある | 結果に影響するかを判断する |
 | `unknown directive ... is ignored`（警告） | そのディレクティブはない | [ディレクティブ](REFERENCE_MANUAL.ja.md#ディレクティブ) |
+| `.OPTIONS ... is not supported and is ignored`（警告） | 計算を変える、ほかのシミュレーターのフラグ | [ほかのシミュレーターのフラグ](REFERENCE_MANUAL.ja.md#ほかのシミュレーターのフラグ) |
 | `Unknown .OPTION parameter`（警告） | オプションの綴りの誤りか、ないオプション。その設定なしで続ける | [オプション](REFERENCE_MANUAL.ja.md#オプション) |
 | `singular matrix: check ...` | 直流の経路がないノードか、電圧源のループ | [下の節](#singular-matrix-check-vノード-や-check-i電源-が出る) |
 | `Newton iteration limit (ITL4=...) reached` | 過渡解析の 1 つの刻みが収束しなかった | [FAQ](FAQ.ja.md#過渡解析が-newton-iteration-limit-で止まるときはどうすればよいですか) |

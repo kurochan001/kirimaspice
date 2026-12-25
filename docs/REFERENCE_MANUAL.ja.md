@@ -2067,9 +2067,11 @@ end
 
 ## オプション
 
-どのオプションも `<名前>=<値>` の形で、名前は大文字と小文字を区別しません。表が名前を挙げていない限り、
+どのオプションも `<名前>=<値>` の形で、名前は大文字と小文字を区別しません。表の既定値が 0 か 1 の切り替えは、
+値を省けます（`ADAPTIVE_STEP` は `ADAPTIVE_STEP=1`）。[ほかのシミュレーターのフラグ](#ほかのシミュレーターのフラグ)も、
+値なしで書けます。表が名前を挙げていない限り、
 値は数で、素子の値と同じく倍率と単位を付けて読みます（ngspice-45.2 と同じく、`RELTOL=10m` は 0.01、
-`ITL1=1k` は 1000）。反復の上限、回数、切り替えは整数を取ります。形の崩れたオプション、知らないオプション、
+`ITL1=1k` は 1000）。反復の上限、回数、切り替えは整数を取ります。知らないオプション、値の抜けたオプション、
 数でない値、整数の代わりの小数は、警告を出して無視します。
 
 | オプション | 既定値 | 意味 |
@@ -2115,6 +2117,19 @@ end
 `tmax`（`tmax` がなければ `tstep`）より長くはならず、やはり折れ点で止まります。C インターフェースの過渡解析の
 セッションは固定の刻みだけを使い、`ADAPTIVE_STEP=1` を受け付けません。動作点が収束しないときにそれぞれの方法をどう
 使うかは `src/solvers/dc_solver.cpp` にあり、このマニュアルでは説明しません。
+
+### ほかのシミュレーターのフラグ
+
+ngspice、PSpice、LTspice には、`.OPTIONS NOACCT` のように、名前を書くだけで有効になるオプションがあります。
+ここでは次のように読みます。`NOACCT=1` の形でも同じです。
+
+| フラグ | ここでの扱い |
+| --- | --- |
+| `ACCT` `NOACCT` `NOINIT` `LIST` `NOMOD` `NOPAGE` `NODE` `NOREFVALUE` `OPTS` `SEEDINFO` `KEEPOPINFO`（ngspice）、`EXPAND` `LIBRARY` `NOBIAS` `NOECHO` `NOOUTMSG` `NOPRBMSG` `NOREUSE`（PSpice）、`DEBUGTRAN` `FASTACCESS` `LOGOPINFO` `LOGPARAMS` `NOMARCH` `NO_CARET_WARNING`（LTspice） | 効果も警告もありません。結果ではなく、表示、ログ、保存の内容を選ぶものだからです。`ACCT`、`LIST`、`NODE`、`OPTS` などが求める一覧は書きません |
+| `KLU` `SPARSE` `BADMOS3`（ngspice）、`STEPGMIN`（PSpice） | 効果も警告もありません。方程式はいつも KLU で解き、レベル 3 の MOSFET は、ngspice が `BADMOS3` で計算する公開された式に従い、Gmin ステッピングは [`OP_FALLBACK`](#オプション) によって電源ステッピングより先に試します |
+| `AUTOSTOP` `INTERP` `NOOPITER` `NOOPAC` `SAVECURRENTS` `TRYTOCOMPACT`（ngspice）、`NOICTRANSLATE`（PSpice）、`ALLOW_AMBIGUOUS_MODELS` `FLAGLOADS` `REJECT_NUMBER_TAILS`（LTspice） | 対応していないので無視する、と警告します。計算、保存する値、読めるネットリストのどれかを変えるものだからです。`=0` ならここでの動作と同じなので、警告しません |
+
+`SAVECURRENTS` の代わりに、[`.PROBE`](#出力の信号) で素子の電流を出力ファイルに加えられます。
 
 ## 出力形式
 

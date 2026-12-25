@@ -292,18 +292,14 @@ static void read_model_context(const std::string& content, ParseState& state) {
                                          util::equals_icase(directive, ".OPTIONS"))) {
             const auto tokens = util::split_netlist_line(statement);
             for (std::size_t i = 1; i < tokens.size(); ++i) {
-                const auto eq = tokens[i].find('=');
-                if (eq != std::string::npos && util::equals_icase(tokens[i].substr(0, eq), "wnflag")) {
-                    const auto flag = safe_stod(tokens[i].substr(eq + 1), "wnflag");
-                    if (flag) state.config->bins_by_finger_width = *flag != 0.0;
-                }
+                const auto [name, value] = split_option(tokens[i]);
+                if (name != "wnflag") continue;
+                const auto flag = safe_stod(value, "wnflag");
+                if (flag) state.config->bins_by_finger_width = *flag != 0.0;
             }
             for (std::size_t i = 1; i < tokens.size(); ++i) {
-                const auto eq = tokens[i].find('=');
-                if (eq == std::string::npos || !util::equals_icase(tokens[i].substr(0, eq), "tnom")) {
-                    continue;
-                }
-                const auto value = tokens[i].substr(eq + 1);
+                const auto [name, value] = split_option(tokens[i]);
+                if (name != "tnom") continue;
                 // Brace expressions see the same global parameters and functions as elements.
                 state.line_number = line_number;
                 const auto celsius = value.starts_with('{')

@@ -817,6 +817,7 @@ that need more than a line, and the
 | `Undefined ... model` | No `.MODEL` has that name | [Below](#undefined-diode-model-undefined-bjt-model-or-undefined-mosfet-model) |
 | `... is not used` (warning) | A card or line gives a parameter the model does not read | Decide whether it matters for your result |
 | `unknown directive ... is ignored` (warning) | The program has no such directive | [Directives](REFERENCE_MANUAL.md#directives) |
+| `.OPTIONS ... is not supported and is ignored` (warning) | A flag of another simulator that would change the computation | [Flags of other simulators](REFERENCE_MANUAL.md#flags-of-other-simulators) |
 | `Unknown .OPTION parameter` (warning) | A misspelled or unsupported option; the run goes on without it | [Options](REFERENCE_MANUAL.md#options) |
 | `singular matrix: check ...` | A node without a DC path, or a loop of voltage sources | [Below](#singular-matrix-check-vnode-or-check-isource) |
 | `Newton iteration limit (ITL4=...) reached` | A step of the transient did not converge | [FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |

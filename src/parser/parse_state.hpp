@@ -95,6 +95,7 @@ public:
     using ParseError::ParseError;
 };
 
+void warn_option_without_value(const std::string& name);
 std::optional<double> safe_stod(const std::string& str, const std::string& param_name = "");
 std::uint32_t read_ac_point_count(const std::string& token);
 std::optional<int> safe_stoi(const std::string& str, const std::string& param_name = "");

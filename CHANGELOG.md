@@ -45,6 +45,9 @@
 - **`4k7` is 4.7k and `4R7` is 4.7,** also in expressions. On a line they were errors, but in an expression, and in
   `.param r=4k7`, they gave a wrong value without a word: `{4k7}` was 40007. There `3V3`, `10u2x` and `1k.5` are errors now,
   which were 33, 10<sup>−61</sup> and 1000.5. [Numbers](docs/REFERENCE_MANUAL.md#numbers)
+- **`.OPTIONS` takes words without a value.** `NOACCT`, `NOPAGE`, `KLU` and other flags that change no result pass in silence,
+  `AUTOSTOP`, `INTERP` and others are named as not supported, and a switch alone, `ADAPTIVE_STEP`, is on. Each was
+  skipped as malformed. [Flags of other simulators](docs/REFERENCE_MANUAL.md#flags-of-other-simulators)
 - `.PRINT DC`, `TRAN` and `OP` and the `print` command take an expression of signals without `par('...')`,
   `v(a)-v(b)`, as the `print` of ngspice-47 does. It was left out with a warning.
 - **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and

@@ -204,8 +204,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **Check the spacing of end comments.** For comments, change `$load`
   to `$ load` and `1k//load` to `1k //load`. Keep variables in `.control`
   and paths such as `inc//r.inc` intact. [Examples](FAQ.md#how-do-i-write-a-comment-at-the-end-of-a-line)
-- [ ] **Options without a value.** `.OPTIONS KLU` or `NOACCT` is named in a
-  warning and skipped: every option here is `<name>=<value>`.
+- [ ] **Options without a value.** Flags that only choose what is printed,
+  `NOACCT` or `NOPAGE`, and `KLU` have no effect here. Those that change the
+  computation, `AUTOSTOP` or `INTERP`, are named in a warning and ignored.
+  [Which are which](REFERENCE_MANUAL.md#flags-of-other-simulators)
 
 ### Sources
 

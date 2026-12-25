@@ -2441,11 +2441,14 @@ and needs no `reset`.
 
 ## Options
 
-Each option is `<name>=<value>`; names are not case-sensitive. A value is a
+Each option is `<name>=<value>`; names are not case-sensitive. A switch, with
+the default 0 or 1 in the table, may stand without its value: `ADAPTIVE_STEP`
+is `ADAPTIVE_STEP=1`. So do the [flags of other
+simulators](#flags-of-other-simulators). A value is a
 number, read as an element value is, with a scale factor and a unit
 (`RELTOL=10m` is 0.01, `ITL1=1k` is 1000, as ngspice-45.2 reads them),
 unless the table gives names; an iteration limit, a count or a switch
-takes a whole number. A malformed or unknown option, a value that is not a
+takes a whole number. An unknown option, a missing value, a value that is not a
 number and a fraction for a whole number give a warning and are ignored.
 
 | Option | Default | Meaning |
@@ -2494,6 +2497,19 @@ is not given), and also stops on the breakpoints. The transient session
 of the C interface takes fixed steps only and refuses `ADAPTIVE_STEP=1`. How each method is applied when the operating point does not
 converge is in `src/solvers/dc_solver.cpp`; this manual does not describe
 it.
+
+### Flags of other simulators
+
+ngspice, PSpice and LTspice have options that are on when they are named,
+`.OPTIONS NOACCT`. Here they are read, also as `NOACCT=1`:
+
+| Flags | Here |
+| --- | --- |
+| `ACCT` `NOACCT` `NOINIT` `LIST` `NOMOD` `NOPAGE` `NODE` `NOREFVALUE` `OPTS` `SEEDINFO` `KEEPOPINFO` (ngspice), `EXPAND` `LIBRARY` `NOBIAS` `NOECHO` `NOOUTMSG` `NOPRBMSG` `NOREUSE` (PSpice), `DEBUGTRAN` `FASTACCESS` `LOGOPINFO` `LOGPARAMS` `NOMARCH` `NO_CARET_WARNING` (LTspice) | No effect and no warning: they choose what is printed, logged or kept, not the results. The listings that `ACCT`, `LIST`, `NODE`, `OPTS` and others ask for are not written. |
+| `KLU` `SPARSE` `BADMOS3` (ngspice), `STEPGMIN` (PSpice) | No effect and no warning: KLU always solves the equations, the level 3 MOSFET follows the published equations that ngspice computes with `BADMOS3`, and Gmin stepping comes before source stepping by [`OP_FALLBACK`](#options). |
+| `AUTOSTOP` `INTERP` `NOOPITER` `NOOPAC` `SAVECURRENTS` `TRYTOCOMPACT` (ngspice), `NOICTRANSLATE` (PSpice), `ALLOW_AMBIGUOUS_MODELS` `FLAGLOADS` `REJECT_NUMBER_TAILS` (LTspice) | A warning says that the option is not supported and is ignored: it would change the computation, the values that are kept, or which netlists are read. With `=0` it is off, as here, and there is no warning. |
+
+For `SAVECURRENTS`, [`.PROBE`](#output-signals) puts the currents of elements in the output files.
 
 ## Output formats
 

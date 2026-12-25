@@ -422,9 +422,59 @@ bool run_control_analysis(const std::string& directive, const std::vector<std::s
     return true;
 }
 
+// The options of other simulators that are a word without a value, NOACCT or
+// AUTOSTOP. The switches of kirimaspice itself are in value_of_lone_option.
+enum class ForeignFlag {
+    NO_EFFECT,    // on the results: it chooses what is printed, logged or kept,
+                  // or asks for what kirimaspice does in any case
+    UNSUPPORTED,  // it changes the computation, the points that are kept, or
+                  // which netlists are read
+};
+
+static std::optional<ForeignFlag> foreign_flag(const std::string& name) {
+    using enum ForeignFlag;
+    static const std::map<std::string, ForeignFlag> flags = {
+        // ngspice-47, manual chapter 11.1. KLU is the solver here, and gives
+        // what SPARSE gives; the level 3 MOSFET follows the published
+        // equations, which ngspice computes with BADMOS3.
+        {"acct", NO_EFFECT}, {"noacct", NO_EFFECT}, {"noinit", NO_EFFECT}, {"list", NO_EFFECT},
+        {"nomod", NO_EFFECT}, {"nopage", NO_EFFECT}, {"node", NO_EFFECT}, {"norefvalue", NO_EFFECT},
+        {"opts", NO_EFFECT}, {"seedinfo", NO_EFFECT}, {"keepopinfo", NO_EFFECT}, {"klu", NO_EFFECT},
+        {"sparse", NO_EFFECT}, {"badmos3", NO_EFFECT},
+        {"autostop", UNSUPPORTED}, {"interp", UNSUPPORTED}, {"noopiter", UNSUPPORTED},
+        {"noopac", UNSUPPORTED}, {"savecurrents", UNSUPPORTED}, {"trytocompact", UNSUPPORTED},
+        // PSpice, reference guide, .OPTIONS. STEPGMIN tries Gmin stepping and
+        // then supply stepping where Newton's method fails, as OP_FALLBACK does.
+        {"expand", NO_EFFECT}, {"library", NO_EFFECT}, {"nobias", NO_EFFECT}, {"noecho", NO_EFFECT},
+        {"nooutmsg", NO_EFFECT}, {"noprbmsg", NO_EFFECT}, {"noreuse", NO_EFFECT}, {"stepgmin", NO_EFFECT},
+        {"noictranslate", UNSUPPORTED},
+        // LTspice, help page of .OPTIONS
+        {"debugtran", NO_EFFECT}, {"fastaccess", NO_EFFECT}, {"logopinfo", NO_EFFECT},
+        {"logparams", NO_EFFECT}, {"nomarch", NO_EFFECT}, {"no_caret_warning", NO_EFFECT},
+        {"allow_ambiguous_models", UNSUPPORTED}, {"flagloads", UNSUPPORTED}, {"reject_number_tails", UNSUPPORTED},
+    };
+    const auto it = flags.find(name);
+    return it == flags.end() ? std::nullopt : std::optional(it->second);
+}
+
+// The value of an option written as a word alone: 1 for the switches of
+// kirimaspice, and nothing for the options that need a value
+static std::string value_of_lone_option(const std::string& name) {
+    static const std::set<std::string> switches = {
+        "adaptive_step", "op_fallback", "source_stepping", "gmin_stepping", "dyn_gmin", "continuation",
+        "pseudo_transient", "voltage_limiting", "wnflag"};
+    return switches.contains(name) ? "1" : "";
+}
+
+OptionText split_option(const std::string& token) {
+    const auto eq = token.find('=');
+    const std::string name = util::to_lower_copy(token.substr(0, eq));
+    return {name, eq == std::string::npos ? value_of_lone_option(name) : token.substr(eq + 1)};
+}
+
 void parse_options_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .OPTION directive (ngspice-compatible)
-    // Syntax: .OPTION optname=value optname=value ...
+    // Syntax: .OPTION optname=value switch optname=value ...
     // Supported options:
     //   Integration methods: method=trap|gear|euler|bdf2|bdf3|gear2|gear3|tr_bdf2|ndf2|auto
     //   Error estimation: error_est=physical|predictor_corrector|combined
@@ -439,24 +489,18 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
     //   Voltage Limiting: voltage_limiting
 
     for (size_t i = 1; i < tokens.size(); ++i) {
-        std::string option = tokens[i];
+        auto [opt_name, opt_value] = split_option(tokens[i]);
+        opt_value = util::to_lower_copy(opt_value);
 
-        // Find '=' separator
-        size_t eq_pos = option.find('=');
-        if (eq_pos == std::string::npos) {
-            spdlog::warn("Skipping malformed .OPTION parameter (no '='): {}", option);
-            continue;
+        if (const auto flag = foreign_flag(opt_name)) {
+            const bool off = opt_value == "0" || opt_value == "false";
+            if (*flag == ForeignFlag::UNSUPPORTED && !off) {
+                spdlog::warn("Line {}: .OPTIONS {} is not supported and is ignored", state.line_number,
+                             util::to_upper_copy(opt_name));
+            }
         }
-
-        std::string opt_name = option.substr(0, eq_pos);
-        std::string opt_value = option.substr(eq_pos + 1);
-
-        // Convert option name to lowercase for comparison
-        std::transform(opt_name.begin(), opt_name.end(), opt_name.begin(), ::tolower);
-        std::transform(opt_value.begin(), opt_value.end(), opt_value.begin(), ::tolower);
-
         // Parse integration method
-        if (opt_name == "method") {
+        else if (opt_name == "method") {
             auto& tran = state.config->transient;
             if (opt_value == "trap" || opt_value == "trapezoidal" || opt_value == "auto") {
                 tran.method = IntegrationMethod::TRAPEZOIDAL;
@@ -470,6 +514,9 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
                 tran.method = IntegrationMethod::TR_BDF2;
             } else if (opt_value == "ndf2") {
                 tran.method = IntegrationMethod::NDF2;
+            } else if (opt_value.empty()) {
+                warn_option_without_value(opt_name);
+                continue;
             } else {
                 spdlog::warn("Ignoring unknown integration method: {}", opt_value);
                 continue;
@@ -491,6 +538,8 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
             } else if (opt_value == "combined" || opt_value == "both") {
                 state.config->transient.error_est = ErrorEstimation::COMBINED;
                 spdlog::debug("Set error_est=COMBINED");
+            } else if (opt_value.empty()) {
+                warn_option_without_value(opt_name);
             } else {
                 spdlog::warn("Unknown error estimation method: {}, using default", opt_value);
             }

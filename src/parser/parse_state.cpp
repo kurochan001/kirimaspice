@@ -18,11 +18,20 @@ namespace kirimaspice::parser {
 
 using util::parse_value_with_unit;
 
+// An option that needs a value, .OPTIONS RELTOL
+void warn_option_without_value(const std::string& name) {
+    spdlog::warn(".OPTIONS {0} needs a value, {0}=<value>, and is ignored", util::to_upper_copy(name));
+}
+
 // The number of an .OPTIONS value, with its scale factor or unit as an
 // element value takes it (util::parse_value_with_unit), as ngspice-45.2 reads
 // reltol=10m as 0.01 (run 2026-11-28); nothing, with a warning, for a value
 // that is not a number. Every numeric option is read here or in safe_stoi.
 std::optional<double> safe_stod(const std::string& str, const std::string& param_name) {
+    if (str.empty()) {
+        warn_option_without_value(param_name);
+        return std::nullopt;
+    }
     try {
         const double value = util::parse_value_with_unit(str);
         if (!std::isfinite(value)) {

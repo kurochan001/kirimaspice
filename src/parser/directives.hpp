@@ -22,6 +22,15 @@ bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& st
 bool run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
                           std::size_t line_number, parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
                           circuit::CircuitGraph& circuit, ControlAlterations& edits);
+
+/// A word of an .OPTIONS line: the name in lower case, and the value as
+/// written. A switch alone, ADAPTIVE_STEP, has the value 1, as a flag of
+/// ngspice or PSpice is on when it is named; another option alone has none.
+struct OptionText {
+    std::string name;
+    std::string value;
+};
+OptionText split_option(const std::string& token);
 void parse_options_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_ic_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_nodeset_directive(const std::vector<std::string>& tokens, ParseState& state);

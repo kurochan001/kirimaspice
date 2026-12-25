@@ -969,6 +969,10 @@ add_executable(test_units_parse unit/test_units_parse.cpp)
 target_link_libraries(test_units_parse PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_units_parse PROPERTIES TIMEOUT 1200)
 
+add_executable(test_option_flags unit/test_option_flags.cpp)
+target_link_libraries(test_option_flags PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_option_flags PROPERTIES TIMEOUT 1200)
+
 add_executable(test_decimal_point_letters unit/test_decimal_point_letters.cpp)
 target_link_libraries(test_decimal_point_letters PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_decimal_point_letters PROPERTIES TIMEOUT 1200)
