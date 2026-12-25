@@ -472,6 +472,58 @@ static std::optional<ConditionalDirective> conditional_directive(const std::stri
     return ConditionalDirective{name, rest};
 }
 
+// The lines of the analyses, of .OPTIONS and of the other directives that take
+// numbers, with each expression in braces written as its value: .tran {dt}
+// {5*tau}, .options reltol={tol}, .ic v(out)={v0}. ngspice-47 evaluates them
+// likewise before it reads the line. The parsers of these lines then see
+// numbers only. An expression has the global parameters and functions; the
+// lines of .SUBCKT bodies and of .CONTROL blocks stay as they are, and .MEASURE
+// and .PRINT read their own expressions.
+std::string evaluate_directive_values(const std::string& content, parser::ExpressionEvaluator& evaluator) {
+    static const std::set<std::string> kWithNumbers = {
+        ".TRAN", ".DC", ".AC", ".NOISE", ".SP", ".DISTO", ".PZ", ".TF", ".SENS", ".SENSITIVITY", ".IC", ".NODESET",
+        ".OPTION", ".OPTIONS", ".TEMP", ".STEP", ".WCASE", ".OPTIMIZE", ".MC", ".MONTECARLO", ".FOUR", ".FOURIER"};
+    if (content.find('{') == std::string::npos) return content;
+    std::istringstream input(content);
+    std::string out;
+    out.reserve(content.size());
+    std::string line;
+    bool elsewhere = false;  // in a .SUBCKT body or a .CONTROL block
+    for (std::size_t number = 1; std::getline(input, line); ++number) {
+        const std::size_t first = line.find_first_not_of(" \t");
+        if (number > 1 && first != std::string::npos && line[first] == '.') {
+            const std::string directive =
+                util::to_upper_copy(util::trim_copy(line.substr(first, line.find_first_of(" \t", first) - first)));
+            if (directive == ".SUBCKT" || directive == ".CONTROL") elsewhere = true;
+            if (directive == ".ENDS" || directive == ".ENDC") elsewhere = false;
+            // Behind the frequency of .FOUR stand signals, par({...}) among them
+            const bool first_only = directive.starts_with(".FOUR");
+            std::size_t open = !elsewhere && kWithNumbers.contains(directive) ? line.find('{') : std::string::npos;
+            while (open != std::string::npos) {
+                if (first_only && line.find_first_not_of(" \t", first + directive.size()) != open) break;
+                std::size_t close = open;
+                for (int depth = 0; close < line.size(); ++close) {
+                    if (line[close] == '{') ++depth;
+                    if (line[close] == '}' && --depth == 0) break;
+                }
+                if (close == line.size()) break;  // no pair: the line's parser names it
+                const std::string expression = line.substr(open + 1, close - open - 1);
+                std::string value;
+                try {
+                    value = fmt::format("{}", evaluator.evaluate(expression));
+                } catch (const std::exception& e) {
+                    throw ParseError(fmt::format("{}: cannot evaluate {{{}}}: {}", directive, expression, e.what()), number);
+                }
+                line.replace(open, close - open + 1, value);
+                open = line.find('{', open + value.size());
+            }
+        }
+        out += line;
+        out += '\n';
+    }
+    return out;
+}
+
 // Preprocess .IF/.ELIF/.ELSE/.ENDIF conditional directives
 // @param content: netlist content (may contain conditional directives)
 // @param evaluator: expression evaluator for condition evaluation

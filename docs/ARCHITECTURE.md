@@ -174,8 +174,9 @@ solver.
    file with the included lines. The lines of a `.SUBCKT` keep theirs
    (`SubcircuitDefinition::add_line`).
 2. Resolve the global `.PARAM` definitions, keeping any parameter overrides
-   supplied by the caller. Use these values to select conditional branches,
-   write each current of a terminal in the lines with outputs as `i(<label>)` and note its
+   supplied by the caller. Use these values to select conditional branches
+   and to write the value of each `{...}` into the lines of the analyses, `.OPTIONS` and others
+   (`evaluate_directive_values`), write each current of a terminal in the lines with outputs as `i(<label>)` and note its
    terminal (`read_output_probes`), then extract the `.CONTROL` block.
 3. Two scans of the text before the elements are read: the elements whose current an
    `I(...)` of a `B` expression reads, which get a 0 V source in series

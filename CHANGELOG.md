@@ -14,6 +14,10 @@
   ngspice-47: `.meas tran p avg par('v(d,s)*id(M1)')` gives the average power in `M1`. Before,
   only the right side of `WHEN` took it.
   [Expressions of signals](docs/REFERENCE_MANUAL.md#expressions-of-signals)
+- **The lines of the analyses, `.OPTIONS`, `.TEMP`, `.IC`, `.STEP` and others take
+  expressions,** `.tran {tau/100} {5*tau}`, as in ngspice-47. They were errors, and in
+  `.OPTIONS` warnings. A number that cannot be read is now named with its line.
+  [Expressions](docs/REFERENCE_MANUAL.md#expressions)
 - **A capacitor whose current a `B` expression reads keeps its voltage of `.IC` under
   `UIC`.** With `B1 b 0 V=I(C1)*1k` and `.IC V(out)=1`, `C1` at the node `out`
   started from 0 V.

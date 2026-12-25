@@ -35,6 +35,9 @@ std::string preprocess_includes(
 std::string preprocess_conditionals(
     const std::string& content,
     parser::ExpressionEvaluator& evaluator);
+std::string evaluate_directive_values(
+    const std::string& content,
+    parser::ExpressionEvaluator& evaluator);
 std::string preprocess_lib_sections(
     const std::string& content,
     const std::filesystem::path& base_path,

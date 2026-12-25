@@ -76,7 +76,7 @@ inline Real parse_value_with_unit(std::string_view str) {
     suffix_part.assign(it, s.end());
 
     if (num_part.empty()) {
-        throw std::runtime_error("Invalid number format: missing digits");
+        throw std::runtime_error("Invalid number format: '" + s + "' has no digits");
     }
 
     // Add strtod error checking for overflow/underflow

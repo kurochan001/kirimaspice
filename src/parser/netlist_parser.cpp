@@ -709,8 +709,14 @@ struct action<grammar::content_line> {
             state.circuit->set_title(line);
             spdlog::debug("Parsed title: {}", line);
         } else {
-            // Process other lines
-            process_line(line, state);
+            // Process other lines. A number that cannot be read has no line yet
+            try {
+                process_line(line, state);
+            } catch (const ParseError&) {
+                throw;
+            } catch (const std::runtime_error& e) {
+                throw ParseError(e.what(), state.line_number);
+            }
         }
 
         state.line_number++;
@@ -935,7 +941,8 @@ private:
         // ngspice-47 resolves global parameters before selecting the elements
         // of an .IF, including definitions that follow the conditional.
         read_global_definitions(content, state);
-        std::string preprocessed_content = read_output_probes(preprocess_conditionals(content, eval), config);
+        std::string preprocessed_content = read_output_probes(
+            evaluate_directive_values(preprocess_conditionals(content, eval), eval), config);
 
         // Preprocess .CONTROL/.ENDC blocks
         ControlBlock control_block;

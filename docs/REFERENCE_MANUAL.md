@@ -193,6 +193,15 @@ or, failing that, an expression, whose numbers take scale factors as in
 braces: `.param r = 2*1000` and `.param r = 2*1k` both give 2000, as in
 ngspice-47 (run 2026-12-06).
 
+The lines of the analyses, `.OPTIONS`, `.TEMP`, `.IC`, `.NODESET`, `.STEP`, `.MC`,
+`.WCASE` and `.OPTIMIZE` take an expression in braces or quotes wherever they take a
+number, and `.FOUR` for its frequency: `.tran {tau/100} {5*tau}`, `.ac dec {n} 1 {10*f0}`,
+`.options reltol={tol}`. ngspice-47 reads them likewise, but for `.FOUR` (run
+2026-12-25). The value is written into the line before the line is read
+(`evaluate_directive_values`). A name alone is not a number: `.tran 1u tstop` is an
+error, here as there. The commands of a `.control` block take numbers only. When the
+`.STEP` line itself has an expression, its parameter needs a `.PARAM` line.
+
 Beside ExprTk's functions (`sqrt`, `exp`, `abs`, `min`, `max`, `sin`, `atan2`
 and others), an expression in braces and that of a
 [behavioural source](#behavioural-sources) take these operators and functions

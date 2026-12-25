@@ -36,6 +36,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   使えます。ngspice-47 の `.probe` と同じく、0 V の電源で測ります（パーサーの `read_output_probes`）。
 - [x] **`.PRINT`、`.FOUR`、`.MEASURE` の信号の場所に書く `par('...')`**（S）。ngspice-47 と同じく、電力 `par('v(d,s)*id(M1)')`
   のような式を読みます（`WaveformExpression`）。
+- [x] **解析や `.OPTIONS` などの行に書く式**（S）。`.tran {tau/100} {5*tau}` のように書きます（`evaluate_directive_values`）。
 - [x] **`E`、`F`、`G`、`H` の `POLY` 形式**（M）。多項式の `B` 電源として読みます
   （`parse_poly_controlled_source`）。
 - [x] **`J` 素子**（M）。JFET を ngspice のレベル 1 にし、ゲートの容量を `device_utils::CapacitorHistory` で

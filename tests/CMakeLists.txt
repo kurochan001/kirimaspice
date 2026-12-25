@@ -1005,6 +1005,10 @@ add_executable(test_terminal_currents unit/test_terminal_currents.cpp)
 target_link_libraries(test_terminal_currents PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_terminal_currents PROPERTIES TIMEOUT 1200)
 
+add_executable(test_directive_expressions unit/test_directive_expressions.cpp)
+target_link_libraries(test_directive_expressions PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_directive_expressions PROPERTIES TIMEOUT 1200)
+
 add_executable(test_bjt_gummel_poon unit/test_bjt_gummel_poon.cpp)
 target_link_libraries(test_bjt_gummel_poon PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bjt_gummel_poon PROPERTIES TIMEOUT 1200)

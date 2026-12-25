@@ -691,6 +691,8 @@ R2 out 0 {RLOAD}
 - A value in braces is an expression. It can use parameters, `pi`, `e`
   and the usual mathematical functions. A `.PARAM` value is an expression
   without braces too (`.param r = 2*1000`).
+- The lines of the analyses and `.OPTIONS` take such values too:
+  `.tran {tau/100} {5*tau}` follows the time constant when a value changes.
 - The global `.PARAM` lines are read before the other lines, so an
   element may use a parameter defined after it. If a parameter is defined
   twice, the last value is used.

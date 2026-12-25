@@ -47,6 +47,8 @@ Small items with a direct effect on netlists written for ngspice.
   `.probe` (the parser's `read_output_probes`).
 - [x] **`par('...')` wherever `.PRINT`, `.FOUR` and `.MEASURE` take a signal** (S), as in
   ngspice-47: the power `par('v(d,s)*id(M1)')` (`WaveformExpression`).
+- [x] **Expressions on the lines of the analyses, `.OPTIONS` and others** (S):
+  `.tran {tau/100} {5*tau}` (`evaluate_directive_values`).
 - [x] **`POLY` form of `E`, `F`, `G` and `H`** (M), read as a `B` source
   of the polynomial (`parse_poly_controlled_source`).
 - [x] **`J` elements** (M), with the JFET as ngspice's level 1 and its
