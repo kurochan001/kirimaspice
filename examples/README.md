@@ -7,7 +7,7 @@ solution, and CTest runs each one and compares the result with it, within
 the tolerance given for that example in the table
 (`tests/scripts/test_examples.py`, tests `example_*`). Unless labelled otherwise, the measurements of the first
 six examples are from `60c52d5` on 2026-12-06, those of the next seven from
-`c8575ad` on 2026-12-23, those of the next three from 2026-12-24 and those of the last from 2026-12-25; CTest checks them against the analytic values, not these
+`c8575ad` on 2026-12-23, those of the next three from 2026-12-24 and those of the last two from 2026-12-25; CTest checks them against the analytic values, not these
 digits. Run the examples from the top of the source tree after
 [building](../docs/USER_MANUAL.md#build).
 
@@ -31,6 +31,7 @@ digits. Run the examples from the top of the source tree after
 | [divider_worst_case.sp](divider_worst_case.sp) | `.WCASE`, `.OPTIMIZE` and `.PARAM` | operating point, 9 cases and a search | largest V(out) with 5 % parts | 3.42131 V | 3.42131 V | 1e-5 V |
 | [bandgap_reference.sp](bandgap_reference.sp) | `.DC TEMP` and `M=` | DC sweep of the temperature | V(p) − V(e) at 125 °C | 71.3455 mV | 71.3454 mV | 1e-6 V |
 | [bjt_distortion.sp](bjt_distortion.sp) | `.DISTO`, `DISTOF1` and `.PRINT DISTO` | distortion | HD2 of V(c1) at 1 kHz | 0.966503 % | 0.966503 % | 1e-5 relative |
+| [buck_converter.sp](buck_converter.sp) | a power MOSFET, currents of elements, `par('...')` for powers and a diode that heats itself | transient | load and losses together | 9.4036 W, what the sources deliver | 9.4034 W | 1e-3 W |
 
 ## Voltage divider
 
@@ -386,11 +387,46 @@ of a bandgap reference:
 - `E1` adds 9.2 times the difference to V(p). The slopes cancel, and `vmax` and
   `vmin` are 1.19113 V and 1.18818 V. The rest is the curvature of V(p).
 
+## Where the power of a converter goes
+
+```sh
+build/kirimaspice examples/buck_converter.sp
+```
+
+![Left: the switched node is near 12 V for 4.2 of 10 µs and a little below 0 V for the rest; the current of the inductor flows through the transistor in the first part and through the diode in the second. Right: the losses, 0.399 W in the diode, 0.177 W in the wire of the inductor and 0.064 W in the transistor.](../docs/figures/buck-converter.svg)
+
+A buck converter lowers a voltage without a resistor that burns the difference. `M1`
+connects the inductor to 12 V for 4.167 µs of each 10 µs, and for the rest the diode
+`D1` carries its current. The mean voltage of an inductor is 0 in the steady state,
+and from this follows nearly everything:
+
+| Measurement | By hand | Program |
+| --- | --- | ---: |
+| `vout` | 0.4167 × (12 V − 0.06 V) − 0.5833 × 0.366 V − 0.094 V = 4.668 V, less by the 10 ns that `M1` conducts longer | 4.680 V |
+| `ripple` of `i(L1)` | (12 V − 0.06 V − 4.68 V − 0.094 V) × 4.167 µs / 47 µH = 0.635 A | 0.637 A |
+| `prl`, the loss in `RL` | 50 mΩ × ((1.872 A)² + (0.637 A)²/12) = 0.1769 W | 0.1770 W |
+| `pd1`, the loss in `D1` | 0.366 V × 1.872 A × 0.5833 = 0.400 W | 0.399 W |
+| `pm1`, the loss in `M1` and `RG` | 0.047 W while it conducts; the rest is lost at the edges | 0.064 W |
+| `warmer`, the temperature rise of `D1` | 60 K/W × 0.399 W = 23.96 K | 23.96 K |
+| `eff` | 8.763 W / 9.404 W | 93.2 % |
+
+- **The powers are measured, not estimated:** `.measure tran pd1 avg par('v(0,sw)*i(D1)')`
+  is the mean of voltage times current. Load and losses together are the power of the
+  two sources within 0.3 mW, a good check of any such run.
+- `D1 0 sw tj DS THERMAL` has a third node, whose voltage is the temperature rise in
+  kelvin. `CTH0` is far smaller than that of a real part, so that the diode is
+  warm after 1 ms.
+- `.options adaptive_step=1` takes short steps at the edges only. With fixed steps of
+  2 ns the run takes about ten times as long, and all values but `pgate` agree
+  within 0.2 %.
+- ngspice-47 gives the same values within 0.01 %, but for `pm1` (0.0647 W) and `pgate`
+  (run 2026-12-25 with 0 V sources in the place of the currents of the elements).
+
 ## What to change next
 
 Each line changes one thing in an example and has a result you can work out
 first. The values of the first six lines were run with v0.0.1 on 2026-12-20, the
-others with `c8575ad` on 2026-12-23, but the last four on 2026-12-24.
+others with `c8575ad` on 2026-12-23, but the last five on 2026-12-24 and 2026-12-25.
 
 | Start from | Change | Expect |
 | --- | --- | --- |
@@ -411,3 +447,4 @@ others with `c8575ad` on 2026-12-23, but the last four on 2026-12-24.
 | `divider_worst_case.sp` | `VAR=r1:1%,r2:1%` | A fifth of the tolerance gives about a fifth of the range: 3.28882 V to 3.33355 V |
 | `bandgap_reference.sp` | `M=16` and a gain of 6.9 | The same V(ref): 6.9 × ln 16 = 9.2 × ln 8 |
 | `bjt_distortion.sp` | `RE e2 x 12.9325` | gm·RE = 1/2: the third harmonic of v(c2) all but vanishes |
+| `buck_converter.sp` | `L1 sw lr 94u` | Half of the ripple, 0.318 A; the output voltage and the losses hardly change |

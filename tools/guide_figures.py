@@ -16,7 +16,8 @@ Each figure is written twice, with English and with Japanese text:
   from runs        rc-step-response, diode-iv, source-waveforms, four-analyses,
                    cmos-inverter, rlc-step, rc-step-param, square-fourier,
                    rc-noise, tline-reflection, measure-anatomy, monte-carlo,
-                   bandgap, bjt-distortion and channel-delay
+                   bandgap, bjt-distortion, channel-delay and
+                   buck-converter
                    run the program (--kirimaspice, build/kirimaspice by default)
 
 The numbers that the documents quote from the same runs are printed on
@@ -1158,6 +1159,56 @@ def channel_delay(out, ja, program, facts):
                      f"{[row[1:] for row in ac if abs(row[0] / 1e11 - 1) < 1e-3]} A")
 
 
+def buck_converter(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    plots, text = deck(program, "buck_converter", lambda d: d.replace(".end\n", ".save v(sw) i(L1) id(M1) i(D1)\n.end\n"))
+    value = {name: float(text.split(f"\n{name} = ")[1].split()[0]) for name in
+             ("vout", "ripple", "pin", "pgate", "pload", "pm1", "pd1", "prl", "warmer", "eff")}
+    period = [row for row in plots["Transient Analysis"] if 1.979e-3 <= row["time"] <= 1.994e-3]
+    time = [(row["time"] - 1.98e-3) * 1e6 for row in period]
+    s = Svg(880, 404, t("A buck converter and its losses", "降圧コンバーターとその損失"),
+            t(f"Left, over one and a half periods of 10 microseconds: the voltage at the switched node is near 12 V while the "
+              f"transistor conducts, for 4.2 microseconds, and a little below 0 V while the diode does. The current of the "
+              f"inductor rises in the first part, through the transistor, and falls in the second, through the diode, between "
+              f"1.55 and 2.19 A. Right: of {value['pin'] + value['pgate']:.2f} W the load gets {value['pload']:.2f} W; the diode "
+              f"takes {value['pd1']:.3f} W, the resistance of the inductor {value['prl']:.3f} W and the transistor {value['pm1']:.3f} W.",
+              f"左は、周期 10 µs の 1.5 周期分の波形。トランジスタが導通する 4.2 µs の間、スイッチのノードは 12 V の近くにあり、"
+              f"ダイオードが導通する間は 0 V より少し低い。コイルの電流は、前半ではトランジスタを通って増え、後半ではダイオードを通って減り、"
+              f"1.55 A と 2.19 A の間を動く。右は電力の行き先。{value['pin'] + value['pgate']:.2f} W のうち {value['pload']:.2f} W が負荷に届き、"
+              f"ダイオードで {value['pd1']:.3f} W、コイルの抵抗で {value['prl']:.3f} W、トランジスタで {value['pm1']:.3f} W を失う。"))
+    ticks = [(k * 2.5, f"{k * 2.5:g}") for k in range(6)]
+    s.text(66, 24, t("The switched node and the two currents", "スイッチのノードの電圧と 2 つの電流"), size=14, weight="bold")
+    p = Plot(s, 66, 40, 400, 100, (-1, 14), (-2, 14))
+    p.frame(ticks, [(0, "0"), (6, "6"), (12, "12")], "", "V(sw) [V]", zero=0)
+    p.curve(list(zip(time, (row["v(sw)"] for row in period))), C_REF)
+    q = Plot(s, 66, 196, 400, 140, (-1, 14), (-1.5, 3))
+    q.frame(ticks, [(k, minus(str(k))) for k in range(-1, 4)], t("time [µs]", "時刻 [µs]"), t("current [A]", "電流 [A]"), zero=0)
+    for name, color in (("i(m1:d)", C_BE), ("i(d1)", C_TRAP)):
+        q.curve(list(zip(time, (row[name] for row in period))), color)
+    s.legend(66, 182, [(t("id(M1), the transistor", "id(M1)（トランジスタ）"), C_BE, None),
+                       (t("i(D1), the diode", "i(D1)（ダイオード）"), C_TRAP, None)], gap=t(24, 60))
+    s.text(540, 24, t(f"Where {value['pin'] + value['pgate']:.2f} W go", f"{value['pin'] + value['pgate']:.2f} W の行き先"), size=14, weight="bold")
+    s.text(540, 52, t(f"The load R1 gets {value['pload']:.2f} W, {100 * value['eff']:.1f} %. The rest is lost:",
+                      f"負荷 R1 に {value['pload']:.2f} W（{100 * value['eff']:.1f} %）。残りは損失："), size=12.5)
+    losses = [(t("diode D1", "ダイオード D1"), value["pd1"]), (t("RL, the wire of the inductor", "コイルの巻線の抵抗 RL"), value["prl"]),
+              (t("transistor M1 and RG", "トランジスタ M1 と RG"), value["pm1"])]
+    for k, (name, watts) in enumerate(losses):
+        y = 84 + 62 * k
+        s.text(540, y, name, size=12.5)
+        s.rect(540, y + 8, 580 * watts, 20, fill=C_BE)
+        s.line(540, y + 5, 540, y + 31, stroke=AXIS)
+        s.text(548 + 580 * watts, y + 23, f"{watts:.3f} W", size=12.5)
+    s.text(540, 296, t(f"D1 becomes {value['warmer']:.1f} °C warmer: 60 K/W × {value['pd1']:.3f} W",
+                       f"D1 の温度上昇は {value['warmer']:.1f} °C（60 K/W × {value['pd1']:.3f} W）"), size=12.5)
+    s.text(66, 392, t("The two currents add up to that of L1. The peaks when M1 turns on charge the capacitance of D1.",
+                      "2 つの電流の和が L1 の電流になる。M1 がオンになるときの細い山は、D1 の容量を充電する電流。"), size=12.5, fill=MUTED)
+    save(s, out, "buck-converter", ja)
+    if not ja:
+        currents = [row["i(l1)"] for row in period]
+        facts.append("buck_converter: " + ", ".join(f"{k} {v:g}" for k, v in value.items()) +
+                     f", i(L1) {min(currents):.4g} to {max(currents):.4g} A")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "docs" / "figures", help="directory to write to")
@@ -1171,7 +1222,8 @@ def main() -> int:
                 local_ci]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
-                                          tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion, channel_delay]
+                                          tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion, channel_delay,
+                                          buck_converter]
     if plots and not args.kirimaspice.exists():
         print(f"guide_figures: {args.kirimaspice} not found; build it, give --kirimaspice, or pass --skip-runs",
               file=sys.stderr)

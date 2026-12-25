@@ -426,6 +426,32 @@ def case_bjt_distortion(binary: Path, examples: Path, tmp: Path) -> bool:
     return all(results)
 
 
+def case_buck_converter(binary: Path, examples: Path, tmp: Path) -> bool:
+    out = run(binary, examples / "buck_converter.sp")
+    vout, ripple, pin, pgate, pload, pm1, pd1, prl, warmer, eff = (value_of(out, name) for name in (
+        "vout", "ripple", "pin", "pgate", "pload", "pm1", "pd1", "prl", "warmer", "eff"))
+    on, period, current = 4.167e-6, 10e-6, vout / 2.5
+    # The voltage of M1 while it conducts: RD, RS and the channel, 1/(KP (VGS - VTO))
+    transistor = current * (0.020 + 0.005 + 1 / (20 * (10 - 0.005 * current - 3)))
+    # The voltage of D1 while it conducts, with IS at its own temperature
+    kelvin = KELVIN_27C + warmer
+    thermal, ratio = 1.05 * BOLTZMANN * kelvin / CHARGE, kelvin / KELVIN_27C
+    saturation = 1e-6 * ratio ** (3 / 1.05) * math.exp((ratio - 1) * 1.11 / thermal)
+    diode = thermal * math.log(current / saturation) + 0.020 * current
+    # In the steady state the mean voltage of L1 is 0. The edges of the gate add some 10 ns to the 4.167 us, 0.012 V.
+    expected = (on * (12 - transistor) - (period - on) * diode) / period - 0.050 * current
+    return all([
+        check("V(out)", vout, expected, 0.03),
+        check("ripple of i(L1)", ripple, (12 - transistor - vout - 0.050 * current) * on / 47e-6, 0.005),
+        check("power of the load and the losses", pload + pm1 + pd1 + prl, pin + pgate, 1e-3),
+        check("power of the load", pload, vout ** 2 / 2.5, 1e-3),
+        check("loss in RL", prl, 0.050 * (current ** 2 + ripple ** 2 / 12), 1e-4),
+        check("loss in D1", pd1, diode * current * (1 - on / period), 0.005),
+        check("temperature rise of D1", warmer, 60 * pd1, 0.01),
+        check("efficiency", eff, pload / (pin + pgate), 1e-5),
+    ])
+
+
 CASES = {
     "divider": case_divider,
     "params_subckt": case_params_subckt,
@@ -445,6 +471,7 @@ CASES = {
     "divider_worst_case": case_divider_worst_case,
     "bandgap_reference": case_bandgap_reference,
     "bjt_distortion": case_bjt_distortion,
+    "buck_converter": case_buck_converter,
 }
 
 

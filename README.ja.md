@@ -293,7 +293,7 @@ build/kirimaspice examples/test_simple_divider.sp
 [文書の案内](docs/README.ja.md)で、したいことから文書を選べます。
 
 - [ユーザーマニュアル](docs/USER_MANUAL.ja.md)：ビルド、ネットリストの書き方、実行、結果の読み方、Python のツール
-- [例題](examples/README.ja.md)：解析解と図のある 17 の小さなネットリスト
+- [例題](examples/README.ja.md)：解析解と図のある 19 の小さなネットリスト
 - [図で見る素子モデル](docs/DEVICE_MODELS.ja.md)：どのモデルを選ぶか、曲線のどの部分がどのパラメーターで決まるか
 - [リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md)：オプション、素子、ディレクティブ、出力形式、C のインターフェース
 - [回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md)：MNA、スタンプ、ニュートン法、時間積分、誤差推定を RC 回路で追う

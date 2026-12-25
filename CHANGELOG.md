@@ -18,6 +18,9 @@
   expressions,** `.tran {tau/100} {5*tau}`, as in ngspice-47. They were errors, and in
   `.OPTIONS` warnings. A number that cannot be read is now named with its line.
   [Expressions](docs/REFERENCE_MANUAL.md#expressions)
+- New example `buck_converter.sp`: a converter from 12 V to 4.7 V, its efficiency and
+  where the rest of the power goes
+  ([Examples](examples/README.md#where-the-power-of-a-converter-goes)).
 - **A capacitor whose current a `B` expression reads keeps its voltage of `.IC` under
   `UIC`.** With `B1 b 0 V=I(C1)*1k` and `.IC V(out)=1`, `C1` at the node `out`
   started from 0 V.
