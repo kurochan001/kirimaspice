@@ -27,6 +27,10 @@
 - **`.control` ブロックの `wrdata` コマンドで、信号をファイルに書けます。** ngspice-47 と同じ書式の、数値の列です。`setplot` と、変数
   `wr_singlescale`、`wr_vecnames`、`numdgt`、`appendwrite` も使えます。これまでは、警告して飛ばしていました。書けるのは、プログラムを
   起動したフォルダーと、その下だけです。[表のファイル](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata)
+- **`.control` ブロックの `alterparam` と `reset` で、パラメーターを変えて実行できます。** ngspice-47 と同じく、ループの中でも
+  使えます（`alterparam r=2k`、`alterparam <サブ回路> z=1k`）。これまでは警告を出して飛ばしていました。
+  `alter` の後に `reset` があるネットリストでは、そこで `alter` の値が元に戻るようになるため、結果が変わることがあります。
+  [パラメーターを変える](docs/REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)
 - `.PRINT DC`、`TRAN`、`OP` と `print` コマンドに、信号の式を `par('...')` なしで `v(a)-v(b)` と書けます（ngspice-47 では
   `print` で書ける形です）。これまでは、警告して省いていました。
 - **LTspice 用のネットリストのうち、動くものが増えました。** `C`、`L`、`V` の行の `Rser`、`Lser`、`Rpar`、`Cpar`、`RLshunt` が、

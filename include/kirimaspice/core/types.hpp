@@ -486,6 +486,8 @@ enum class ControlCommandType {
     OP,         ///< op, the operating point
     MEAS,       ///< meas <analysis> <name> <type> <signal> ...
     ALTER,      ///< alter <device> <param>=<value>
+    ALTERPARAM, ///< alterparam [<subcircuit>] <name>=<value>, from the next reset on
+    RESET,      ///< reset, which reads the netlist again
     UNKNOWN,    ///< Unknown command (for future extension)
     SENS,       ///< sens <output> [dc|ac ...]
     PZ,         ///< pz <input and output ports> <analysis type>
@@ -834,9 +836,9 @@ struct AnalysisRequest {
 
 struct SimulationConfig;
 
-/// The circuit of a netlist read for one temperature, with its subcircuits
-/// expanded, and the configuration that it refers to
-struct NetlistAtTemperature {
+/// The circuit of a netlist that was read more than once, for another
+/// temperature or by a reset, and the configuration that it refers to
+struct NetlistReading {
     std::shared_ptr<circuit::CircuitGraph> circuit;
     std::shared_ptr<SimulationConfig> config;
 };
@@ -874,8 +876,9 @@ struct SimulationConfig {
     /// Reads the netlist again for a temperature [K]. Set where values of
     /// the netlist (parameters, elements, models, .IF) read TEMPER, whose
     /// value is that of the temperature at which the netlist was read: an
-    /// analysis at another one needs the circuit from here.
-    std::function<NetlistAtTemperature(Real)> read_at_temperature;
+    /// analysis at another one needs the circuit from here, whose subcircuits
+    /// are expanded.
+    std::function<NetlistReading(Real)> read_at_temperature;
 
     // DC sweep
     DCSweepConfig dc_sweep;   ///< .DC sweep configuration (supports nested/2D sweeps)
@@ -1056,6 +1059,11 @@ struct SimulationConfig {
         std::vector<ControlWaveformSweep<Distortion>> disto;
         // A single history belongs to the circuit, even when a solver copies the config.
         std::shared_ptr<parser::ControlAlterations> alterations;
+        /// The netlist as it was read before each `reset` of the .CONTROL block,
+        /// in order, each with the analyses that the commands up to that reset
+        /// ask for; this configuration belongs to the reading after the last.
+        /// Their subcircuits are not expanded.
+        std::vector<NetlistReading> before_reset;
     } control_sweeps;
 
     // Measure statements

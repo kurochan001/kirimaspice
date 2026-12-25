@@ -467,6 +467,12 @@ static std::vector<T> commands_of(const std::vector<ControlWaveformSweep<Sweep>>
     return plot_commands(all, requests.front().*first, requests[index].*first, end);
 }
 
+// The kinds of analyses that a netlist asks for before and after one of its
+// readings, where the command `reset` reads it several times
+struct OtherReadings {
+    std::set<AnalysisRequest::Kind> before, after;
+};
+
 // Run the analyses of the netlist once, at the temperature of config, each in
 // its place in control_sweeps.order, or the operating point when the netlist
 // asks for none. Which ones is what the parser recorded, so an analysis line
@@ -475,8 +481,8 @@ static std::vector<T> commands_of(const std::vector<ControlWaveformSweep<Sweep>>
 // Returns the exit code. raw_append and raw_binary_append carry over from
 // run to run, so the raw files hold the plots of every run.
 static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationConfig& config,
-                        const SimulationConfig::ControlSweeps& control_sweeps, const OutputFiles& files, bool& raw_append_mode,
-                        bool& raw_binary_append_mode) {
+                        const SimulationConfig::ControlSweeps& control_sweeps, const OtherReadings& others,
+                        const OutputFiles& files, bool& raw_append_mode, bool& raw_binary_append_mode) {
     parser::ControlAlterations unchanged;
     auto& edits = control_sweeps.alterations ? *control_sweeps.alterations : unchanged;
     auto* circuit = &circuit_graph;
@@ -610,7 +616,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // The SSF file holds the last transient, or the last operating point of a
     // netlist without one
     const auto runs = [&](Kind kind) {
-        return std::ranges::any_of(order, [&](const auto& request) { return request.kind == kind; });
+        return others.before.contains(kind) || others.after.contains(kind) ||
+               std::ranges::contains(order, kind, &AnalysisRequest::kind);
     };
     const auto run_op = [&](std::size_t position) {
         spdlog::info("Running DC analysis...");
@@ -1033,7 +1040,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         const auto& request = order[k];
         edits.select(request);
         // The files that hold one plot take the last of a kind
-        const bool last = std::none_of(order.begin() + static_cast<std::ptrdiff_t>(k) + 1, order.end(),
+        const bool last = !others.after.contains(request.kind) &&
+                          std::none_of(order.begin() + static_cast<std::ptrdiff_t>(k) + 1, order.end(),
                                        [&](const auto& later) { return later.kind == request.kind; });
         const bool success = [&] {
             switch (request.kind) {
@@ -1045,7 +1053,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 case Kind::AC_SENS: return run_ac_sens(request.index);
                 case Kind::TRAN: return run_tran(request.index, last, request.data_files);
                 case Kind::AC: return run_ac(request.index, last, request.data_files);
-                case Kind::SP: return run_sp();
+                case Kind::SP: return !last || run_sp();
                 case Kind::DISTO: return run_disto(request.index, last);
                 case Kind::NOISE: return run_noise(request.index, request.data_files);
             }
@@ -1394,55 +1402,39 @@ int main(int argc, char* argv[]) {
                 analysing = false;
                 parse_result = parser.parse_file(netlist_file, {{step_name, *step_value}});
             }
-            auto& circuit = parse_result.circuit;
-            auto& config = parse_result.config;
-            // Keep the plot list outside the numerical configuration copied
-            // for each temperature and solver.
-            const auto control_sweeps = std::move(config.control_sweeps);
-
-            // If .TEMP is specified, use the first temperature as the base temperature
-            bool has_temp_sweep = config.temp_sweep.enabled && !config.temp_sweep.temperatures.empty();
-            if (has_temp_sweep) {
-                config.temperature = config.temp_sweep.temperatures.front();
+            // Each command `reset` of a .CONTROL block has read the netlist again:
+            // the analyses run by reading, without those that nothing asks for one
+            auto readings = std::move(parse_result.config.control_sweeps.before_reset);
+            readings.push_back({std::move(parse_result.circuit),
+                                std::make_shared<SimulationConfig>(std::move(parse_result.config))});
+            const auto asks = [](const NetlistReading& reading) { return !reading.config->control_sweeps.order.empty(); };
+            if (std::ranges::any_of(readings, asks)) {
+                std::erase_if(readings, std::not_fn(asks));
+            } else {
+                readings.erase(readings.begin(), readings.end() - 1);
             }
-
-            // Set simulation config for model parameter access during subcircuit expansion
-            circuit->set_simulation_config(&config);
-
-            // Expand subcircuits if any
-            circuit->expand_all_subcircuits();
-            if (!circuit->bridge_names().empty()) {
-                spdlog::error("{} requires a mixed-signal session", circuit->bridge_names().front());
-                return kExitInputError;
+            std::vector<OtherReadings> others(readings.size());
+            const auto add_kinds = [&](std::set<AnalysisRequest::Kind>& kinds, std::size_t of) {
+                for (const auto& request : readings[of].config->control_sweeps.order) kinds.insert(request.kind);
+            };
+            for (std::size_t k = 1; k < readings.size(); ++k) {
+                others[k].before = others[k - 1].before;
+                add_kinds(others[k].before, k - 1);
             }
-
-            spdlog::info("Circuit: {}", circuit->title());
-            spdlog::info("Nodes: {}", circuit->num_nodes());
-            spdlog::info("Devices: {}", circuit->num_devices());
-
-            // These repeat the analyses of the netlist's lines, not the
-            // commands of a .CONTROL block with their alterations
-            const bool monte_carlo = config.directives_read.count(".MC") || config.directives_read.count(".MONTECARLO");
-            for (const auto& [directive, asked] : {std::pair{".MC", monte_carlo}, {".WCASE", config.wcase.enabled},
-                                                   {".OPTIMIZE", config.optimizer.enabled}}) {
-                if (first_step && asked && config.control_block) {
-                    spdlog::warn("{} is not run: the netlist has a .CONTROL block", directive);
-                }
-            }
-            if (first_step && !config.control_block && (monte_carlo || config.wcase.enabled || config.optimizer.enabled)) {
-                for (const auto& [directive, lines] : {std::pair{".DC", control_sweeps.dc.size()},
-                                                       {".TRAN", control_sweeps.tran.size()},
-                                                       {".AC", control_sweeps.ac.size()}}) {
-                    if (lines > 1) spdlog::warn(".MC, .WCASE and .OPTIMIZE repeat only the last {} line", directive);
-                }
+            for (std::size_t k = readings.size() - 1; k > 0; --k) {
+                others[k - 1].after = others[k].after;
+                add_kinds(others[k - 1].after, k);
             }
             // A measure has nothing to measure without its analysis
-            for (const auto& m : config.measures) {
+            const auto any_reading = [&](bool SimulationConfig::*asks) {
+                return std::ranges::any_of(readings, [&](const auto& reading) { return (*reading.config).*asks; });
+            };
+            for (const auto& m : readings.back().config->measures) {
                 if (m.combined) continue;  // fails by the name of what it lacks
                 const bool transient = m.analysis_type == SimMode::TRANSIENT;
                 const bool dc = m.analysis_type == SimMode::DC;
-                const bool runs = transient ? config.tran_requested
-                                            : dc ? config.dc_sweep_enabled : config.ac_requested;
+                const bool runs = any_reading(transient ? &SimulationConfig::tran_requested
+                                              : dc ? &SimulationConfig::dc_sweep_enabled : &SimulationConfig::ac_requested);
                 if (first_step && !runs) {
                     spdlog::warn(".MEASURE {} {} is not evaluated: the netlist has no {} analysis",
                                  transient ? "TRAN" : dc ? "DC" : "AC", m.name,
@@ -1450,72 +1442,118 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            // .TEMP with one value is .OPTIONS TEMP (as in ngspice-47, which takes
-            // one value only); with several, every analysis runs at each of them,
-            // and the SSF, WAV and CSV files of a run carry its temperature in
-            // their names (out_27C.ssf, out_ac_27C.csv)
-            std::vector<std::optional<Real>> run_temperatures;
-            if (has_temp_sweep) {
-                run_temperatures.assign(config.temp_sweep.temperatures.begin(),
-                                        config.temp_sweep.temperatures.end());
-            } else {
-                run_temperatures.push_back(std::nullopt);
-            }
-            const bool several_temperatures = run_temperatures.size() > 1;
-            analysing = true;
-            first_step = false;
-            for (const auto& temperature : run_temperatures) {
-                SimulationConfig run_config = config;
-                std::string suffix = step_suffix;
-                if (temperature) {
-                    run_config.temperature = *temperature;
-                    run_config.temperature_explicitly_set = true;
-                    run_config.temp_sweep.enabled = false;
+            for (std::size_t reading = 0; reading < readings.size(); ++reading) {
+                analysing = false;
+                // Its memory is free when its analyses have run
+                const auto [circuit, own_config] = std::exchange(readings[reading], {});
+                auto& config = *own_config;
+                // Keep the plot list outside the numerical configuration copied
+                // for each temperature and solver.
+                const auto control_sweeps = std::move(config.control_sweeps);
+
+                // If .TEMP is specified, use the first temperature as the base temperature
+                bool has_temp_sweep = config.temp_sweep.enabled && !config.temp_sweep.temperatures.empty();
+                if (has_temp_sweep) {
+                    config.temperature = config.temp_sweep.temperatures.front();
                 }
-                if (several_temperatures) {
-                    const std::string celsius = sweep_label(*temperature, 273.15);
-                    suffix += "_" + celsius + "C";
-                    spdlog::info("Running the analyses at {} °C", celsius);
-                    std::cout << "\n=== Temperature " << celsius << " °C ===\n";
+
+                // Set simulation config for model parameter access during subcircuit expansion
+                circuit->set_simulation_config(&config);
+
+                // Expand subcircuits if any
+                circuit->expand_all_subcircuits();
+                if (!circuit->bridge_names().empty()) {
+                    spdlog::error("{} requires a mixed-signal session", circuit->bridge_names().front());
+                    return kExitInputError;
                 }
-                // The AC CSV is <base>_ac.csv, <base> being the -o path or the
-                // netlist path without the extension of its last component
-                // and the Touchstone file <base>.s2p for two ports;
-                // that of .DISTO is <base>_disto.csv
-                const std::string base = path_stem(output_file ? *output_file : netlist_file);
-                const std::string ac_csv = *with_suffix(base + "_ac.csv", suffix);
-                const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
-                const OutputFiles files{netlist_file, with_suffix(output_file, suffix), ac_csv, disto_csv, base + suffix, suffix,
-                                        raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),
-                                        wav_sample_rate, wav_bits_per_sample};
-                // Values that read TEMPER belong to the first temperature
-                NetlistAtTemperature again;
-                if (temperature && *temperature != config.temperature && config.read_at_temperature) {
-                    again = config.read_at_temperature(*temperature);
-                    run_config = *again.config;
+
+                spdlog::info("Circuit: {}", circuit->title());
+                spdlog::info("Nodes: {}", circuit->num_nodes());
+                spdlog::info("Devices: {}", circuit->num_devices());
+
+                // These repeat the analyses of the netlist's lines, not the
+                // commands of a .CONTROL block with their alterations
+                const bool monte_carlo = config.directives_read.count(".MC") || config.directives_read.count(".MONTECARLO");
+                for (const auto& [directive, asked] : {std::pair{".MC", monte_carlo}, {".WCASE", config.wcase.enabled},
+                                                       {".OPTIMIZE", config.optimizer.enabled}}) {
+                    if (first_step && asked && config.control_block) {
+                        spdlog::warn("{} is not run: the netlist has a .CONTROL block", directive);
+                    }
                 }
-                const int code = run_analyses(again.circuit ? *again.circuit : *circuit, run_config,
-                                              again.config ? again.config->control_sweeps : control_sweeps, files,
-                                              raw_append_mode, raw_binary_append_mode);
-                if (code != 0) {
-                    return code;
+                if (first_step && !config.control_block && (monte_carlo || config.wcase.enabled || config.optimizer.enabled)) {
+                    for (const auto& [directive, lines] : {std::pair{".DC", control_sweeps.dc.size()},
+                                                           {".TRAN", control_sweeps.tran.size()},
+                                                           {".AC", control_sweeps.ac.size()}}) {
+                        if (lines > 1) spdlog::warn(".MC, .WCASE and .OPTIMIZE repeat only the last {} line", directive);
+                    }
                 }
-                if (config.control_block) continue;
-                analysis::NetlistRunRequest request{.file = netlist_file, .temperature = temperature};
-                if (step_value) request.parameters[step_name] = *step_value;
-                int failure = 0;
-                if (monte_carlo) {
-                    failure = run_monte_carlo(request, config.monte_carlo, *with_suffix(base + "_mc.csv", suffix));
+                // .TEMP with one value is .OPTIONS TEMP (as in ngspice-47, which takes
+                // one value only); with several, every analysis runs at each of them,
+                // and the SSF, WAV and CSV files of a run carry its temperature in
+                // their names (out_27C.ssf, out_ac_27C.csv)
+                std::vector<std::optional<Real>> run_temperatures;
+                if (has_temp_sweep) {
+                    run_temperatures.assign(config.temp_sweep.temperatures.begin(),
+                                            config.temp_sweep.temperatures.end());
+                } else {
+                    run_temperatures.push_back(std::nullopt);
                 }
-                for (const auto& line : config.earlier_wcase) {
-                    if (failure == 0) failure = run_worst_case(request, line);
+                const bool several_temperatures = run_temperatures.size() > 1;
+                analysing = true;
+                first_step = false;
+                for (const auto& temperature : run_temperatures) {
+                    SimulationConfig run_config = config;
+                    std::string suffix = step_suffix;
+                    if (temperature) {
+                        run_config.temperature = *temperature;
+                        run_config.temperature_explicitly_set = true;
+                        run_config.temp_sweep.enabled = false;
+                    }
+                    if (several_temperatures) {
+                        const std::string celsius = sweep_label(*temperature, 273.15);
+                        suffix += "_" + celsius + "C";
+                        spdlog::info("Running the analyses at {} °C", celsius);
+                        std::cout << "\n=== Temperature " << celsius << " °C ===\n";
+                    }
+                    // The AC CSV is <base>_ac.csv, <base> being the -o path or the
+                    // netlist path without the extension of its last component
+                    // and the Touchstone file <base>.s2p for two ports;
+                    // that of .DISTO is <base>_disto.csv
+                    const std::string base = path_stem(output_file ? *output_file : netlist_file);
+                    const std::string ac_csv = *with_suffix(base + "_ac.csv", suffix);
+                    const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
+                    const OutputFiles files{netlist_file, with_suffix(output_file, suffix), ac_csv, disto_csv, base + suffix, suffix,
+                                            raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),
+                                            wav_sample_rate, wav_bits_per_sample};
+                    // Values that read TEMPER belong to the first temperature
+                    NetlistReading again;
+                    if (temperature && *temperature != config.temperature && config.read_at_temperature) {
+                        again = config.read_at_temperature(*temperature);
+                        run_config = *again.config;
+                    }
+                    const int code = run_analyses(again.circuit ? *again.circuit : *circuit, run_config,
+                                                  again.config ? again.config->control_sweeps : control_sweeps,
+                                                  others[reading], files, raw_append_mode, raw_binary_append_mode);
+                    if (code != 0) {
+                        return code;
+                    }
+                    if (config.control_block) continue;
+                    analysis::NetlistRunRequest request{.file = netlist_file, .temperature = temperature};
+                    if (step_value) request.parameters[step_name] = *step_value;
+                    int failure = 0;
+                    if (monte_carlo) {
+                        failure = run_monte_carlo(request, config.monte_carlo, *with_suffix(base + "_mc.csv", suffix));
+                    }
+                    for (const auto& line : config.earlier_wcase) {
+                        if (failure == 0) failure = run_worst_case(request, line);
+                    }
+                    if (failure == 0 && config.wcase.enabled) failure = run_worst_case(request, config.wcase);
+                    for (const auto& line : config.earlier_optimizer) {
+                        if (failure == 0) failure = run_optimization(request, line);
+                    }
+                    if (failure == 0 && config.optimizer.enabled) failure = run_optimization(request, config.optimizer);
+                    if (failure != 0) return failure;
                 }
-                if (failure == 0 && config.wcase.enabled) failure = run_worst_case(request, config.wcase);
-                for (const auto& line : config.earlier_optimizer) {
-                    if (failure == 0) failure = run_optimization(request, line);
-                }
-                if (failure == 0 && config.optimizer.enabled) failure = run_optimization(request, config.optimizer);
-                if (failure != 0) return failure;
             }
         }
         // The results on standard output are a file too when it is

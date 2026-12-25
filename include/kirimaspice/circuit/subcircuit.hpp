@@ -50,6 +50,11 @@ struct SubcircuitDefinition {
     /// one that the global parameters alone can give.
     std::map<std::string, std::string> default_expressions;
 
+    /// What the command alterparam gave parameters, as behind the = of a .PARAM
+    /// line, by name in upper case: in place of every definition of the name and
+    /// of the value on an X line, as in ngspice-47 (run 2026-12-26)
+    std::map<std::string, std::string> altered_params;
+
     /// Internal circuit definition (as raw netlist lines)
     /// Stored as lines to allow deferred parsing with parameter substitution
     std::vector<std::string> internal_netlist_lines;
@@ -86,6 +91,9 @@ struct SubcircuitDefinition {
     /// default reads it
     bool uses_parameter(const std::string& param_name) const;
 
+    /// Whether the .SUBCKT line or a .PARAM line of the body defines the name
+    bool defines_parameter(const std::string& param_name) const;
+
     /// Get parameter value (with default if not found)
     Real get_parameter(const std::string& param_name, Real fallback = 0.0) const {
         auto it = default_params.find(param_name);
@@ -95,7 +103,7 @@ struct SubcircuitDefinition {
     /// Substitute parameters in internal netlist lines
     /// Braces see, from the lowest priority, the global .PARAM values, the
     /// defaults of the .SUBCKT line, the .PARAM lines of the body and the
-    /// instance values. As on the global .PARAM lines, the order of the
+    /// instance values, and above all altered_params. As on the global .PARAM lines, the order of the
     /// definitions does not matter: each sees the final values of the
     /// others, the last definition of a name counts, and every line of the
     /// body sees them all. A definition in terms of its own name, w={2*w},
@@ -222,6 +230,11 @@ public:
     /// Get subcircuit definition
     /// @throws std::runtime_error if not found
     const SubcircuitDefinition& get_subcircuit(const std::string& name) const;
+
+    /// Give a parameter of a subcircuit another definition, in every instance
+    /// (SubcircuitDefinition::altered_params)
+    /// @throws std::runtime_error if the subcircuit is not defined
+    void alter_parameter(const std::string& subcircuit, const std::string& name, const std::string& text);
 
     /// Add a subcircuit instance
     void add_instance(const SubcircuitInstance& instance);

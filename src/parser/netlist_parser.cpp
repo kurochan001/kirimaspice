@@ -108,10 +108,12 @@ static Real evaluate_param_value(const std::string& value_str, const std::map<st
 // evaluating those whose names they use are known, until none is left; one
 // that is never solved (an undefined name, a definition by itself) is an
 // error at its line. The values set before parsing (initial_params, as a
-// sweep sets them) are kept. .PARAM lines in a .SUBCKT are its own
+// sweep sets them) are kept, and what alterparam gave stands after all
+// lines and above those values. .PARAM lines in a .SUBCKT are its own
 // (SubcircuitDefinition::substitute_parameters); .FUNC lines are global
 // wherever they are.
-static void read_global_definitions(const std::string& content, ParseState& state) {
+static void read_global_definitions(const std::string& content, ParseState& state,
+                                    const std::vector<AlteredParameter>& altered) {
     struct Definition {
         std::string name, value;
         std::size_t line;
@@ -174,6 +176,13 @@ static void read_global_definitions(const std::string& content, ParseState& stat
         }
     }
 
+    for (const auto& parameter : altered) {
+        if (!parameter.subcircuit.empty()) continue;
+        definitions.push_back({parameter.name, parameter.text, parameter.line});
+        std::erase_if(state.config->global_params,
+                      [&](const auto& given) { return util::equals_icase(given.first, parameter.name); });
+    }
+
     // The last definition of each name, in the order of the lines
     std::map<std::string, std::size_t> last;
     for (std::size_t i = 0; i < definitions.size(); ++i) {
@@ -225,10 +234,16 @@ static void read_global_definitions(const std::string& content, ParseState& stat
         pending = std::move(still);
     }
     if (!pending.empty()) {
-        const Definition& d = definitions[pending.front()];
-        throw ParseError(fmt::format("Error evaluating .PARAM {} = {}: {}", d.name, d.value,
-                                     errors[pending.front()]),
-                         d.line);
+        // The one at fault, not one that waits for another of them
+        const auto waits = [&](std::size_t index) {
+            return std::ranges::any_of(pending, [&](std::size_t other) {
+                return other != index && util::reads_name(definitions[index].value, definitions[other].name);
+            });
+        };
+        const auto at_fault = std::ranges::find_if_not(pending, waits);
+        const std::size_t index = at_fault == pending.end() ? pending.front() : *at_fault;
+        const Definition& d = definitions[index];
+        throw ParseError(fmt::format("Error evaluating .PARAM {} = {}: {}", d.name, d.value, errors[index]), d.line);
     }
     for (const auto& [name, value] : known) {
         state.config->global_params[name] = value;
@@ -809,7 +824,9 @@ public:
         auto result = circuit::values_read_temperature(content)
             ? parse_at_temperature(std::make_shared<const std::string>(std::move(content)), given, celsius, random)
             : parse_with_step(content, given, {}, random);
-        if (celsius) set_temperature(result.config, core::celsius_to_kelvin(*celsius));
+        if (celsius) {
+            for (auto* config : configurations_of(result.config)) set_temperature(*config, core::celsius_to_kelvin(*celsius));
+        }
         return result;
     }
 
@@ -826,6 +843,15 @@ private:
         config.temperature = kelvin;
         config.temperature_explicitly_set = true;
         config.temp_sweep.enabled = false;
+    }
+
+    // Those of all readings of a netlist (ControlSweeps::before_reset), the last
+    // being `last`
+    static std::vector<SimulationConfig*> configurations_of(SimulationConfig& last) {
+        std::vector<SimulationConfig*> all;
+        for (const auto& reading : last.control_sweeps.before_reset) all.push_back(reading.config.get());
+        all.push_back(&last);
+        return all;
     }
 
     // A netlist whose values read TEMPER, a parameter with the temperature
@@ -853,25 +879,49 @@ private:
             assumed = temperature_of(result.config);
             result = read(assumed);
         }
+        // Before a reset another temperature may have been that of the netlist
+        for (std::size_t k = 0; !celsius && k < result.config.control_sweeps.before_reset.size(); ++k) {
+            auto& reading = result.config.control_sweeps.before_reset[k];
+            const Real own = temperature_of(*reading.config);
+            if (own == assumed) continue;
+            reading = reading_of(std::make_shared<NetlistParseResult>(read(own)), k);
+            if (temperature_of(*reading.config) != own) {
+                throw ParseError("the temperature of the netlist depends on TEMPER", 0);
+            }
+        }
 
-        let_read_at_temperature(result.config, content, given, numbers);
+        const auto configurations = configurations_of(result.config);
+        for (std::size_t k = 0; k < configurations.size(); ++k) {
+            let_read_at_temperature(*configurations[k], k, content, given, numbers);
+        }
         return result;
     }
 
-    static void let_read_at_temperature(SimulationConfig& config, const std::shared_ptr<const std::string>& content,
-                                        const Parameters& given, const std::shared_ptr<DrawnNumbers>& numbers) {
-        config.read_at_temperature = [content, given, numbers,
+    // The netlist as it was read by the k-th reset, or at first
+    static NetlistReading reading_of(const std::shared_ptr<NetlistParseResult>& netlist, std::size_t k) {
+        const auto& earlier = netlist->config.control_sweeps.before_reset;
+        if (k > earlier.size()) {
+            throw std::runtime_error("the number of the reset commands that are reached depends on the temperature");
+        }
+        return k < earlier.size() ? earlier[k] : NetlistReading{{netlist, netlist->circuit.get()}, {netlist, &netlist->config}};
+    }
+
+    // Of the k-th reading
+    static void let_read_at_temperature(SimulationConfig& config, std::size_t k,
+                                        const std::shared_ptr<const std::string>& content, const Parameters& given,
+                                        const std::shared_ptr<DrawnNumbers>& numbers) {
+        config.read_at_temperature = [content, given, numbers, k,
                                       alterations = config.control_sweeps.alterations](Real kelvin) {
             const util::QuietLog quiet(spdlog::level::err);  // the first reading gave its messages
             Impl parser;
-            auto again = std::make_shared<NetlistParseResult>(parser.parse_with_step(
-                *content, given, {{kTemperatureName, celsius_of(kelvin)}}, DrawnNumbers::from_the_first(numbers)));
-            set_temperature(again->config, kelvin);
-            let_read_at_temperature(again->config, content, given, numbers);
-            again->circuit->set_simulation_config(&again->config);
-            again->circuit->expand_all_subcircuits();
-            if (alterations) again->config.control_sweeps.alterations->follow(*alterations);
-            return NetlistAtTemperature{{again, again->circuit.get()}, {again, &again->config}};
+            const auto again = reading_of(std::make_shared<NetlistParseResult>(parser.parse_with_step(
+                *content, given, {{kTemperatureName, celsius_of(kelvin)}}, DrawnNumbers::from_the_first(numbers))), k);
+            set_temperature(*again.config, kelvin);
+            let_read_at_temperature(*again.config, k, content, given, numbers);
+            again.circuit->set_simulation_config(again.config.get());
+            again.circuit->expand_all_subcircuits();
+            if (alterations) again.config->control_sweeps.alterations->follow(*alterations);
+            return again;
         };
     }
 
@@ -920,21 +970,66 @@ private:
         }
     }
 
+    // The netlist with its .CONTROL block, whose commands `reset` read it again
     NetlistParseResult parse_circuit(const std::string& content,
                                      const std::unordered_map<std::string, Real>& initial_params,
                                      const RandomNumbers& random) {
+        const auto read = [&](const std::vector<AlteredParameter>& altered) {
+            return read_circuit(content, initial_params, random, altered);
+        };
+        std::vector<std::unique_ptr<ControlledNetlist>> readings;
+        readings.push_back(read({}));
+        const bool controlled = readings.front()->config.control_block.has_value();
+        if (controlled) execute_control_commands(readings, read);
+
+        // The lines ask for their analyses last, of the netlist as it is then
+        std::set<AnalysisRequest::Kind> commanded;
+        for (const auto& netlist : readings) {
+            if (controlled) resolve_source_times(netlist->pending_source_times, netlist->config);
+            for (const auto& request : netlist->config.control_sweeps.order) commanded.insert(request.kind);
+        }
+        if (std::ranges::none_of(readings, [](const auto& netlist) { return netlist->lines.ran(); })) {
+            readings.back()->lines.finish(readings.back()->config, commanded);
+        }
+
+        std::vector<NetlistReading> before_reset;
+        for (auto& netlist : readings) {
+            auto& [circuit, config, evaluator, lines, alterations, source_times, warned_card_names] = *netlist;
+            circuit->set_node_shunt_capacitance(config.cshunt);
+
+            // Subcircuit bodies are read as the top level is, at expansion
+            circuit->set_subcircuit_line_reader(std::make_shared<BodyLineReader>(config, std::move(warned_card_names)));
+
+            measure::mark_combined_measures(config.measures);
+
+            if (!alterations.empty()) {
+                config.control_sweeps.alterations = std::make_shared<ControlAlterations>(std::move(alterations));
+            }
+            if (netlist == readings.back()) break;
+            before_reset.push_back({std::move(circuit), std::make_shared<SimulationConfig>(std::move(config))});
+        }
+        readings.back()->config.control_sweeps.before_reset = std::move(before_reset);
+        return NetlistParseResult(std::move(readings.back()->circuit), std::move(readings.back()->config));
+    }
+
+    // The netlist up to the commands of its .CONTROL block
+    static std::unique_ptr<ControlledNetlist> read_circuit(const std::string& content,
+                                                           const std::unordered_map<std::string, Real>& initial_params,
+                                                           const RandomNumbers& random,
+                                                           const std::vector<AlteredParameter>& altered) {
         // Check for empty netlist
         if (content.empty()) {
             throw ParseError("Empty netlist", 1);
         }
 
-        auto circuit = std::make_unique<circuit::CircuitGraph>();
-        ExpressionEvaluator eval;
-        SimulationConfig config;
+        auto netlist = std::make_unique<ControlledNetlist>();
+        netlist->circuit = std::make_unique<circuit::CircuitGraph>();
+        auto& circuit = netlist->circuit;
+        auto& eval = netlist->evaluator;
+        auto& config = netlist->config;
         config.global_params.insert(initial_params.begin(), initial_params.end());
         config.random = random;
 
-        std::vector<std::shared_ptr<TimedSourceWaveform>> pending_source_times;
         ParseState state;
         state.circuit = circuit.get();
         state.evaluator = &eval;
@@ -942,7 +1037,7 @@ private:
 
         // ngspice-47 resolves global parameters before selecting the elements
         // of an .IF, including definitions that follow the conditional.
-        read_global_definitions(content, state);
+        read_global_definitions(content, state, altered);
         std::string preprocessed_content = read_output_probes(
             evaluate_directive_values(
                 braces_for_parameter_names(
@@ -957,7 +1052,7 @@ private:
             if (control_block.enabled) {
                 spdlog::debug(".CONTROL/.ENDC block found with {} commands", control_block.commands.size());
                 config.control_block = control_block;
-                state.pending_source_times = &pending_source_times;
+                state.pending_source_times = &netlist->pending_source_times;
             }
         } catch (const ParseError& e) {
             throw;  // Re-throw ParseError as-is
@@ -1019,8 +1114,13 @@ private:
         // Resolve inductor references for MutualInductance devices
         circuit->resolve_mutual_inductance_references();
 
-        // Execute control block commands (if present)
-        ControlAlterations alterations;
+        for (const auto& parameter : altered) {
+            // An .IF may have taken the subcircuit out
+            if (circuit->subcircuits().has_subcircuit(parameter.subcircuit)) {
+                circuit->subcircuits().alter_parameter(parameter.subcircuit, parameter.name, parameter.text);
+            }
+        }
+
         // .OPTIONS may stand after a .TRAN line, whose own values are its times
         for (auto& line : state.tran_lines) {
             const auto own = std::exchange(line, config.transient);
@@ -1030,26 +1130,10 @@ private:
             line.max_step = own.max_step;
             line.use_initial_conditions = own.use_initial_conditions;
         }
-        LineAnalyses lines(config, std::move(state.dc_lines), std::move(state.tran_lines), std::move(state.ac_lines),
-                           std::move(state.disto_lines));
-        if (config.control_block.has_value()) {
-            execute_control_commands(config.control_block.value(), eval, config, *circuit, alterations, lines);
-            resolve_source_times(pending_source_times, config);
-        }
-
-        lines.finish(config);
-
-        circuit->set_node_shunt_capacitance(config.cshunt);
-
-        // Subcircuit bodies are read as the top level is, at expansion
-        circuit->set_subcircuit_line_reader(std::make_shared<BodyLineReader>(config, std::move(state.warned_card_names)));
-
-        measure::mark_combined_measures(config.measures);
-
-        if (!alterations.empty()) {
-            config.control_sweeps.alterations = std::make_shared<ControlAlterations>(std::move(alterations));
-        }
-        return NetlistParseResult(std::move(circuit), std::move(config));
+        netlist->lines = LineAnalyses(config, std::move(state.dc_lines), std::move(state.tran_lines),
+                                      std::move(state.ac_lines), std::move(state.disto_lines));
+        netlist->warned_card_names = std::move(state.warned_card_names);
+        return netlist;
     }
 };
 

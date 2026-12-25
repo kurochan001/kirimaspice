@@ -34,6 +34,10 @@
   the form of ngspice-47, with `setplot` and the variables `wr_singlescale`, `wr_vecnames`, `numdgt` and
   `appendwrite`. It was skipped with a warning. It writes only in the folder where the program was started,
   or below it. [Table files](docs/REFERENCE_MANUAL.md#table-files-wrdata)
+- **The commands `alterparam` and `reset` of a `.control` block run a netlist with other parameters,** also
+  in a loop, as in ngspice-47: `alterparam r=2k`, `alterparam <subcircuit> z=1k`. They were skipped with a warning.
+  So a netlist with a `reset` behind an `alter` may give other results: the `alter` ends there now.
+  [Other parameter values](docs/REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block)
 - `.PRINT DC`, `TRAN` and `OP` and the `print` command take an expression of signals without `par('...')`,
   `v(a)-v(b)`, as the `print` of ngspice-47 does. It was left out with a warning.
 - **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and

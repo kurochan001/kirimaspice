@@ -75,7 +75,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | --- | --- |
 | `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | 実行する。制限は下の確認項目 |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | ngspice と同じように読む。制限は同じ確認項目 |
-| `.CONTROL` | 解析、`alter`、`print`、`meas`、条件、繰り返し。結果はプログラムの順に出る |
+| `.CONTROL` | 解析、`alter`、`alterparam`、`print`、`meas`、条件、繰り返し。結果はプログラムの順に出る |
 | `.PSS .PLOT .CSPARAM .WIDTH` | 警告を出して無視する |
 | `.STEP`、`.MC`、`.WCASE`、`.OPTIMIZE`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
@@ -86,6 +86,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `ngspice -b circuit.cir` | `build/kirimaspice circuit.cir` |
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`、または `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
 | `.control` の解析 | 順は同じです。各コマンドの時点の `alter` を反映し、その後にネットリストの行を実行します。`run` があれば、行をもう一度実行することはありません。`run` がなければ、`tran`、`ac`、`dc`、`op`、`sp` のコマンドは同じ解析の行の代わりになります。[分圧回路の例](USER_MANUAL.ja.md#解析を選ぶ) |
+| `alterparam`、`reset` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)。ただし、乱数の関数は公称値のまま。`reset` を繰り返すモンテカルロ解析は、[`.MC`](REFERENCE_MANUAL.ja.md#ディレクティブ) の行に書き換える |
 | `wrdata` | [同じ書式で](REFERENCE_MANUAL.ja.md#表のファイルwrdata)書く。ただし、プログラムを起動したフォルダーとその下のファイルだけ |
 | `plot`（`print` は、その前の解析の `.PRINT` の表に信号を出す。`meas` は `.MEASURE` として読む） | raw ファイルを [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読む。AC の結果は必ず `<base>_ac.csv` にある |
 

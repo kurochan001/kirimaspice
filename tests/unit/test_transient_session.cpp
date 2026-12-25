@@ -89,6 +89,25 @@ TEST(TransientSession, UsesTheSettingsOfTheLastSelectedTransient) {
     exercise_pieces(of_line, reference);
 }
 
+// The host runs the last tran, on the circuit as the commands before it left it
+TEST(TransientSession, ResetSelectsTheCircuitOfTheLastTran) {
+    parser::NetlistParser parser;
+    const auto resistance_of = [&](const std::string& commands) {
+        const std::string deck = "t\n.param r=1k\nV1 in 0 1\nR1 in out {r}\nC1 out 0 1u\n.control\n" + commands +
+                                 ".endc\n.end\n";
+        TransientSession session(parser.parse_string(deck));
+        EXPECT_EQ(session.advance(session.stop_time()), ConvergenceStatus::SUCCESS);
+        // One step from 0 V with 1 V at R1: the backward Euler step v = h / (h + R C)
+        const auto& point = session.point();
+        const Real v = point.node_voltages[1];
+        return point.time * (1.0 / v - 1.0) / 1e-6;
+    };
+    const std::string tran = "tran 10u 10u uic\n";
+    EXPECT_NEAR(resistance_of(tran), 1e3, 1e-6);
+    EXPECT_NEAR(resistance_of("alterparam r=2k\nreset\n" + tran + "alterparam r=4k\nreset\nalter R1=9k\n"), 2e3, 1e-6);
+    EXPECT_NEAR(resistance_of(tran + "alterparam r=2k\nreset\n" + tran), 2e3, 1e-6);
+}
+
 TEST(TransientSession, NearbyWaveformCornersUseTheSameGridAsOneShot) {
     // The two corners straddle the same time within the accumulated grid rounding.
     check_deck("corners\nV1 in 0 PWL(0 0 1.25u 1 1.250001u 1.2 3u 0)\n"

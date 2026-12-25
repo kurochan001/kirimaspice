@@ -128,3 +128,30 @@ TEST(AnalysisRequests, OrderOfTheAnalyses) {
     EXPECT_EQ(order_of(".sp lin 1 1 1\n.tf v(b) V1\n.op\n.control\nsp lin 1 1 2\nalter R1=2k\nop\nsp lin 1 1 3\n.endc\n"),
               (Order{{Kind::OP, 0, 1}, {Kind::SP, 0, 1}, {Kind::TF, 0, all}}));
 }
+
+// The command reset reads the netlist again with what alterparam gave. The
+// commands go on with the new circuit, and with their variables, and the lines
+// follow on the last
+TEST(AnalysisRequests, ResetReadsTheNetlistAgain) {
+    using Kind = AnalysisRequest::Kind;
+    parser::NetlistParser parser;
+    const auto last = parser.parse_string(
+        "t\n.param r=1k\nV1 a 0 1 AC 1\nR1 a b {r}\nR2 b 0 1k\n.tf v(b) V1\n.op\n.control\nlet n=1\nop\nalter R1=3k\n"
+        "ac lin 1 1 1\nalterparam r=2k\nreset\nreset\nlet n=n+1\nalter R1=5k\ntran 1u 5u\n.endc\n.end\n");
+    const auto& before = last.config.control_sweeps.before_reset;
+    ASSERT_EQ(before.size(), 2u);
+
+    using Order = std::vector<std::tuple<Kind, std::size_t>>;
+    const auto check = [](const circuit::CircuitGraph& circuit, const SimulationConfig& config, Real parameter,
+                          Real resistance, const Order& expected) {
+        EXPECT_EQ(config.global_params.at("r"), parameter);
+        EXPECT_EQ(circuit.get_device("R1")->get_parameter("resistance"), resistance);
+        Order order;
+        for (const auto& request : config.control_sweeps.order) order.emplace_back(request.kind, request.alterations);
+        EXPECT_EQ(order, expected);
+    };
+    check(*before[0].circuit, *before[0].config, 1e3, 3e3, {{Kind::OP, 0}, {Kind::AC, 1}});
+    check(*before[1].circuit, *before[1].config, 2e3, 2e3, {});
+    check(*last.circuit, last.config, 2e3, 5e3, {{Kind::TRAN, 1}, {Kind::TF, AnalysisRequest::kAllAlterations}});
+    EXPECT_EQ(last.config.control_block->variables.at("n"), 2.0);
+}

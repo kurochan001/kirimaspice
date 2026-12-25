@@ -195,7 +195,9 @@ solver.
    successful `alter`, and each `AnalysisRequest` how many come before it.
    `select` undoes or replays the changes between two requests.
    `LineAnalyses` adds the lines of the netlist, where `run` stands or at
-   the end.
+   the end. A `reset` runs steps 2 to 6 again with the parameters of `alterparam`,
+   and the commands go on with the new circuit. The program then runs the
+   analyses of each `ControlledNetlist` in turn (`ControlSweeps::before_reset`).
 
 ```mermaid
 flowchart TD

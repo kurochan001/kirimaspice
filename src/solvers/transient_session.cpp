@@ -303,7 +303,23 @@ TransientSession::TransientSession(parser::NetlistParseResult input, std::span<c
                                    const InitialInputReader& read_input, std::span<const SourceVoltage> voltages)
     : impl_(std::make_unique<Impl>()) {
     impl_->owned = std::move(input);
-    auto& [circuit, config] = impl_->owned;
+    // The host runs config.transient, the last selected tran. A later
+    // ALTER or RESET must not change the circuit for that request.
+    const auto has_tran = [](const SimulationConfig& read) {
+        return std::ranges::contains(read.control_sweeps.order, AnalysisRequest::Kind::TRAN, &AnalysisRequest::kind);
+    };
+    auto* chosen_circuit = impl_->owned.circuit.get();
+    auto* chosen = &impl_->owned.config;
+    if (!has_tran(*chosen)) {
+        for (const auto& reading : chosen->control_sweeps.before_reset | std::views::reverse) {
+            if (!has_tran(*reading.config)) continue;
+            chosen_circuit = reading.circuit.get();
+            chosen = reading.config.get();
+            break;
+        }
+    }
+    auto* const circuit = chosen_circuit;
+    auto& config = *chosen;
     if (!circuit || !config.tran_requested || !config.step_configs.empty() ||
         config.temp_sweep.temperatures.size() > 1) {
         throw std::invalid_argument("a session requires one .TRAN without a sweep");
@@ -313,8 +329,6 @@ TransientSession::TransientSession(parser::NetlistParseResult input, std::span<c
     if (!std::isfinite(tran.initial_step) || !std::isfinite(tran.max_step)) {
         throw std::invalid_argument("invalid transient step");
     }
-    // The host runs config.transient, the last selected tran. A later
-    // ALTER must not change the circuit for that request.
     if (auto& edits = config.control_sweeps.alterations) {
         for (const auto& request : config.control_sweeps.order | std::views::reverse) {
             if (request.kind != AnalysisRequest::Kind::TRAN) continue;

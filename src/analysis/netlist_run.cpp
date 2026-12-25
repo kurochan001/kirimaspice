@@ -431,7 +431,7 @@ std::vector<Real> OutputEvaluator::operator()(const Values& values, SimMode sign
                 value = value == own.at(name) || own.at(name) == 0.0 ? given : given * (value / own.at(name));
             }
             const auto again = std::make_shared<Netlist>(with(there, moved));
-            return NetlistAtTemperature{{again, again->parsed.circuit.get()}, {again, &again->parsed.config}};
+            return NetlistReading{{again, again->parsed.circuit.get()}, {again, &again->parsed.config}};
         };
     }
     return outputs_of(*netlist.parsed.circuit, config, signals, outputs);

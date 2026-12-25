@@ -161,7 +161,9 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 6. 素子どうしの参照の解決。`F` と `H` の制御電源、`K` のインダクタです。
 7. `.CONTROL` のコマンドを処理します。`ControlAlterations` は成功した `alter` の変更履歴と、
    `AnalysisRequest` はその前にある変更の数を記録します。`select` は、二つの解析の間にある変更だけを、戻すか再適用します。
-   ネットリストの行の解析は、`run` の場所か最後に、`LineAnalyses` が加えます。
+   ネットリストの行の解析は、`run` の場所か最後に、`LineAnalyses` が加えます。`reset` は、`alterparam` のパラメーターで
+   手順 2〜6 をもう一度行い、続きのコマンドは新しい回路に対して働きます。プログラムは、読み込みごとの `ControlledNetlist` の
+   解析を順に実行します（`ControlSweeps::before_reset`）。
 
 ```mermaid
 flowchart TD

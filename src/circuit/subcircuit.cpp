@@ -97,6 +97,13 @@ const SubcircuitDefinition& SubcircuitRegistry::get_subcircuit(const std::string
     return it->second;
 }
 
+void SubcircuitRegistry::alter_parameter(const std::string& subcircuit, const std::string& name,
+                                         const std::string& text) {
+    const auto it = definitions_.find(util::to_upper_copy(subcircuit));
+    if (it == definitions_.end()) throw std::runtime_error(fmt::format("Subcircuit '{}' is not defined", subcircuit));
+    it->second.altered_params[util::to_upper_copy(name)] = text;
+}
+
 void SubcircuitRegistry::add_instance(const SubcircuitInstance& instance) {
     // Verify that the subcircuit type is defined
     if (!has_subcircuit(instance.subcircuit_type)) {
@@ -239,19 +246,29 @@ bool is_directive(const std::string& line, std::string_view directive) {
             std::isspace(static_cast<unsigned char>(line[first + directive.size()])));
 }
 
+// NAME=value or NAME={expression}, as on a global .PARAM line
+const std::regex& parameter_assignment() {
+    static const std::regex assignment(R"(([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\{[^}]*\}|[^\s{}=]+))");
+    return assignment;
+}
+
 }  // namespace
+
+bool SubcircuitDefinition::defines_parameter(const std::string& param_name) const {
+    return has_parameter(util::to_upper_copy(param_name)) ||
+           std::ranges::any_of(internal_netlist_lines, [&](const std::string& line) {
+               if (!is_directive(line, ".PARAM")) return false;
+               const std::sregex_iterator first(line.begin(), line.end(), parameter_assignment());
+               return std::any_of(first, std::sregex_iterator(),
+                                  [&](const auto& match) { return util::equals_icase(match[1].str(), param_name); });
+           });
+}
 
 bool SubcircuitDefinition::uses_parameter(const std::string& param_name) const {
     const auto reads = [&](const std::string& text) { return util::reads_name(text, param_name); };
     // What a .PARAM line of the body assigns, the X line replaces
-    const auto assigns = [&](const std::string& line) {
-        std::string names = line;
-        std::replace(names.begin(), names.end(), '=', ' ');
-        return is_directive(line, ".PARAM") && reads(names);
-    };
-    return has_parameter(param_name) ||
-           std::any_of(internal_netlist_lines.begin(), internal_netlist_lines.end(),
-                       [&](const std::string& line) { return reads(line) || assigns(line); }) ||
+    return has_parameter(param_name) || defines_parameter(param_name) ||
+           std::any_of(internal_netlist_lines.begin(), internal_netlist_lines.end(), reads) ||
            std::any_of(default_expressions.begin(), default_expressions.end(),
                        [&](const auto& entry) { return reads(entry.second); });
 }
@@ -291,8 +308,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
             "Failed to parse parameter expression '{{{}}}' in subcircuit '{}'", expression, name));
     };
 
-    // NAME=value or NAME={expression}, as on a global .PARAM line
-    static const std::regex assignment(R"(([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\{[^}]*\}|[^\s{}=]+))");
+    const std::regex& assignment = parameter_assignment();
     const auto is_param_line = [&](const std::string& line) { return is_directive(line, ".PARAM"); };
 
     // The definitions of each name, in order: the default of the .SUBCKT
@@ -320,6 +336,11 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
             definitions[upper((*it)[1].str())].push_back((*it)[2].str());
         }
     }
+    auto given = instance_params;
+    for (const auto& [key, text] : altered_params) {
+        definitions[key] = {text};
+        std::erase_if(given, [&key = key](const auto& entry) { return util::equals_icase(entry.first, key); });
+    }
 
     // A parameter of the instance hides the global one of its name, with the
     // definition from which that one draws its random numbers
@@ -333,7 +354,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
             hide_global(upper(key));
         }
     }
-    for (const auto& [key, value] : instance_params) {
+    for (const auto& [key, value] : given) {
         scope[upper(key)] = value;
         hide_global(upper(key));
     }
@@ -362,8 +383,8 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
             --first;
         }
         Pending entry{key, {}, std::nullopt};
-        const bool on_instance = std::any_of(instance_params.begin(), instance_params.end(),
-            [&key = key](const auto& given) { return util::equals_icase(given.first, key); });
+        const bool on_instance = std::any_of(given.begin(), given.end(),
+            [&key = key](const auto& entry) { return util::equals_icase(entry.first, key); });
         if (first != texts.begin() && !on_instance) {
             --first;  // a definition of its own starts the name anew
         } else if (const auto outer = scope.find(key); outer != scope.end()) {

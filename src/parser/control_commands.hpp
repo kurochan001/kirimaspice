@@ -11,17 +11,23 @@
 #include "kirimaspice/parser/netlist_parser.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace kirimaspice::parser {
 
+class TimedSourceWaveform;
+
 // The analyses that the lines of the netlist ask for. The run command asks for
 // all of them where it stands; those of a netlist without it follow the
 // .CONTROL block, as in ngspice-47.
 class LineAnalyses {
 public:
+    LineAnalyses() = default;
     LineAnalyses(const SimulationConfig& config, std::vector<DCSweepConfig> dc,
                  std::vector<SimulationConfig::Transient> tran, std::vector<SimulationConfig::AC> ac,
                  std::vector<SimulationConfig::Distortion> disto)
@@ -48,14 +54,13 @@ public:
         return config.control_sweeps.order.size() > before;
     }
 
-    // The end of the netlist: the lines without a run command. Commands of the
-    // same kind take the place of the .DC, .TRAN, .AC, .DISTO, .OP and .SP lines.
-    void finish(SimulationConfig& config) {
-        if (run_) return;
-        const auto commands = config.control_sweeps.order;
-        request(config, AnalysisRequest::kAllAlterations, [&](Kind kind) {
-            return std::ranges::none_of(commands, [&](const auto& command) { return command.kind == kind; });
-        });
+    // Whether the run command asked for them
+    bool ran() const { return run_; }
+
+    // The end of a netlist without a run command. Commands take the place of
+    // the .DC, .TRAN, .AC, .DISTO, .OP and .SP lines of the kinds in `commanded`.
+    void finish(SimulationConfig& config, const std::set<AnalysisRequest::Kind>& commanded) {
+        request(config, AnalysisRequest::kAllAlterations, [&](Kind kind) { return !commanded.contains(kind); });
     }
 
 private:
@@ -98,22 +103,38 @@ private:
     std::vector<SimulationConfig::Transient> tran_;
     std::vector<SimulationConfig::AC> ac_;
     std::vector<SimulationConfig::Distortion> disto_;
-    bool op_;
-    std::size_t pz_, tf_, noise_, outputs_, ac_sensitivities_;
+    bool op_ = false;
+    std::size_t pz_ = 0, tf_ = 0, noise_ = 0, outputs_ = 0, ac_sensitivities_ = 0;
     SParameterConfig sparam_;
     bool run_ = false;
 };
+
+// A parameter that the command alterparam has changed
+struct AlteredParameter {
+    std::string subcircuit;  // whose parameter it is; empty for a global one
+    std::string name;
+    std::string text;        // the new value, as behind the = of a .PARAM line
+    std::size_t line;        // of the command
+};
+
+// The netlist as it was read, on which the commands of its .CONTROL block work
+struct ControlledNetlist {
+    std::unique_ptr<circuit::CircuitGraph> circuit;
+    SimulationConfig config;
+    ExpressionEvaluator evaluator;
+    LineAnalyses lines;
+    ControlAlterations alterations;
+    std::vector<std::shared_ptr<TimedSourceWaveform>> pending_source_times;
+    std::set<std::string> warned_card_names;
+};
+
+// Reads the netlist with other values of parameters
+using NetlistReader = std::function<std::unique_ptr<ControlledNetlist>(const std::vector<AlteredParameter>&)>;
 
 std::vector<std::string> waveform_arguments(const std::vector<std::string>& tokens, std::size_t first);
 std::string preprocess_control_blocks(
     const std::string& content,
     ControlBlock& control_block);
-void execute_control_commands(
-    ControlBlock& control_block,
-    parser::ExpressionEvaluator& evaluator,
-    SimulationConfig& config,
-    circuit::CircuitGraph& circuit,
-    ControlAlterations& alterations,
-    LineAnalyses& lines);
+void execute_control_commands(std::vector<std::unique_ptr<ControlledNetlist>>& readings, const NetlistReader& read);
 
 } // namespace kirimaspice::parser

@@ -1369,7 +1369,7 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
     struct Swept {
         DCSolver* solver;
         std::vector<SweptQuantity> quantities;
-        NetlistAtTemperature netlist;
+        NetlistReading netlist;
         std::unique_ptr<DCSolver> own;
     };
     Swept here{this, {}, {}, nullptr};

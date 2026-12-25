@@ -174,6 +174,12 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = ControlCommandType::ALTER;
         // alter <device> <param>=<value>
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "ALTERPARAM") {
+        cmd.type = ControlCommandType::ALTERPARAM;
+        const auto text = line.find_first_of(" \t");
+        if (text != std::string::npos) cmd.args = {util::trim_copy(line.substr(text))};
+    } else if (keyword == "RESET") {
+        cmd.type = ControlCommandType::RESET;
     } else if (keyword == "RUN") {
         cmd.type = ControlCommandType::RUN;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
@@ -342,15 +348,25 @@ static int find_matching_block_end(
 // ngspice-47 keeps foreach words ($name) separate from let scalars ($&name).
 // Scalars first assigned before an analysis belong to the constant plot. A
 // scalar first assigned on an analysis plot lasts until the next analysis.
+// All of them, the set variables and the plots outlast a reset (run 2026-12-26).
 struct ControlBindings {
-    ControlBindings(ControlAlterations& edits, LineAnalyses& of_lines) : alterations(edits), lines(of_lines) {}
-    ControlAlterations& alterations;
-    LineAnalyses& lines;
+    // The netlist as read at first and by each reset: the commands work on the last
+    std::vector<std::unique_ptr<ControlledNetlist>>& readings;
+    const NetlistReader& read;
+    std::vector<AlteredParameter> altered;  // for the next reset
+    ControlledNetlist& now() const { return *readings.back(); }
+    ExpressionEvaluator& evaluator() const { return now().evaluator; }
+
+    // The reading with the results that print and meas take: that of the last analysis
+    std::size_t measured = 0;
+    bool on_analysis_plot = false;
+    ControlledNetlist& with_results() const { return on_analysis_plot ? *readings[measured] : now(); }
+
+    std::map<std::string, Real>& variables;  // of let and foreach, as they are written
     std::map<std::string, std::string> words;
     std::map<std::string, Real> constants;
     std::map<std::string, Real> plot_scalars;
     std::map<size_t, int> repeat_counts;
-    bool on_analysis_plot = false;
     std::string last_analysis;  // Target of an unqualified print command
 
     // The results of the analyses so far under the names that ngspice-47 gives
@@ -359,10 +375,11 @@ struct ControlBindings {
     struct Plot {
         std::string name;
         AnalysisRequest::Kind kind;
-        std::size_t nth;  // among the requests of its kind
+        std::size_t nth;      // among the requests of its kind
+        std::size_t reading;  // in this one of the readings
     };
     std::vector<Plot> plots;
-    std::map<AnalysisRequest::Kind, std::size_t> named;  // the requests that have a name
+    std::map<AnalysisRequest::Kind, std::size_t> named;  // the requests of the last reading that have a name
     int plot_number = 1;
     std::optional<Plot> current;  // that wrdata writes from: the last, or that of setplot
     DataFileRequest file_format;  // by the set commands so far
@@ -380,10 +397,20 @@ struct ControlBindings {
         return std::nullopt;
     }
 
-    // After an analysis command or run has added its requests to `order`. The
-    // analyses of one run are named, and the last of them taken, in ngspice's order.
-    void begin_plot(const std::vector<AnalysisRequest>& order) {
+    // The reading of a plot, and the analyses that it has
+    std::vector<AnalysisRequest>& requests_of(const Plot& plot) const {
+        return readings[plot.reading]->config.control_sweeps.order;
+    }
+    static std::size_t count(const std::vector<AnalysisRequest>& order, AnalysisRequest::Kind kind) {
+        return static_cast<std::size_t>(std::ranges::count(order, kind, &AnalysisRequest::kind));
+    }
+
+    // After an analysis command or run has added its requests. The analyses
+    // of one run are named, and the last of them taken, in ngspice's order.
+    void begin_plot() {
+        const auto& order = now().config.control_sweeps.order;
         on_analysis_plot = true;
+        measured = readings.size() - 1;
         plot_scalars.clear();
         using Kind = AnalysisRequest::Kind;
         static constexpr std::pair<Kind, const char*> kNames[] = {
@@ -391,17 +418,31 @@ struct ControlBindings {
             {Kind::DISTO, "disto"}, {Kind::NOISE, "noise"}, {Kind::SENS, "sens"}, {Kind::AC_SENS, "sens"}, {Kind::SP, "sp"}};
         if (!order.empty() && order.back().kind == Kind::SP) named[Kind::SP] = 0;  // it took the place of the one before
         for (const auto& [kind, word] : kNames) {
-            const auto requests = static_cast<std::size_t>(std::ranges::count(order, kind, &AnalysisRequest::kind));
+            const auto requests = count(order, kind);
             for (std::size_t& nth = named[kind]; nth < requests; ++nth) {
                 // The densities and the totals of the noise, the products of a distortion
                 for (int plot = kind == Kind::NOISE || kind == Kind::DISTO ? 2 : 1; plot > 0; --plot) {
                     std::string name = word + std::to_string(plot_number);
                     while (std::ranges::contains(plots, name, &Plot::name)) name = word + std::to_string(++plot_number);
-                    plots.push_back({name, kind, nth});
+                    plots.push_back({name, kind, nth, measured});
                 }
                 current = plots.back();
             }
         }
+    }
+
+    // reset: the netlist is read again with the values of alterparam. What
+    // alter changed has its value of the netlist again.
+    void reset(std::size_t line) {
+        try {
+            readings.push_back(read(altered));
+        } catch (const ParseError&) {
+            throw;
+        } catch (const std::exception& e) {
+            throw ParseError(fmt::format("reset: {}", e.what()), line);
+        }
+        named.clear();
+        for (const auto& [name, value] : variables) evaluator().set_variable(name, value);
     }
 
     // The name of a file with its {$x} and $x written out
@@ -537,9 +578,10 @@ static void assign_control_value(std::map<std::string, Real>& variables,
 
 // Numeric foreach words are also available to bare expressions in existing
 // decks. When a word becomes text, restore the earlier scalar or parameter.
-static void bind_foreach_word(ControlBindings& bindings, const std::string& name,
-                              const std::string& word, std::map<std::string, Real>& variables,
-                              parser::ExpressionEvaluator& evaluator, const SimulationConfig& config) {
+static void bind_foreach_word(ControlBindings& bindings, const std::string& name, const std::string& word) {
+    auto& variables = bindings.variables;
+    auto& evaluator = bindings.evaluator();
+    const auto& config = bindings.now().config;
     const auto key = util::to_upper_copy(name);
     bindings.words[key] = word;
     std::optional<Real> numeric;
@@ -582,8 +624,8 @@ static void alter_ac_input(ControlAlterations& edits, const std::shared_ptr<devi
 }
 
 // ALTER accepts a primary value, an explicit parameter, or @device[param].
-static void alter_control_device(std::vector<std::string> args, const ControlBindings& bindings,
-                                 ExpressionEvaluator& evaluator, circuit::CircuitGraph& circuit) {
+static void alter_control_device(std::vector<std::string> args, const ControlBindings& bindings) {
+    auto& netlist = bindings.now();
     if (!bindings.expand_arguments(args) || args.empty()) return;
     const auto assignment = fmt::format("{}", fmt::join(args, " "));
     const auto equal = assignment.find('=');
@@ -618,13 +660,13 @@ static void alter_control_device(std::vector<std::string> args, const ControlBin
         expression = expression.substr(1, expression.size() - 2);
     }
     try {
-        const auto device = circuit.get_device(target);
+        const auto device = netlist.circuit->get_device(target);
         if (util::equals_icase(parameter, "ac") && expression.starts_with('[')) {
-            alter_ac_input(bindings.alterations, device, expression);
+            alter_ac_input(netlist.alterations, device, expression);
             return;
         }
-        const Real value = evaluator.evaluate(expression);
-        if (std::isfinite(value) && bindings.alterations.assign(device, parameter, value)) {
+        const Real value = netlist.evaluator.evaluate(expression);
+        if (std::isfinite(value) && netlist.alterations.assign(device, parameter, value)) {
             spdlog::info("ALTER: device '{}', parameter '{}' = {}", target, parameter, value);
         } else {
             spdlog::warn("ALTER: failed to set parameter '{}' on device '{}'", parameter, target);
@@ -632,6 +674,56 @@ static void alter_control_device(std::vector<std::string> args, const ControlBin
     } catch (const std::exception& e) {
         spdlog::error("ALTER command failed: {}", e.what());
     }
+}
+
+// alterparam [<subcircuit>] <name>=<value>: from the next reset on. As in
+// ngspice-47 (run 2026-12-26), the value is one word, or an expression in
+// braces or quotes, and is evaluated by the reset, where the others that it
+// names have their new values.
+static void alter_parameter(ControlBindings& bindings, const ControlCommand& cmd) {
+    std::string text = cmd.args.empty() ? std::string() : cmd.args.front();
+    if (!bindings.expand(text)) return;
+    const auto equal = text.find('=');
+    const auto names = util::split_netlist_tokens(text.substr(0, equal));
+    std::string value = equal == std::string::npos ? std::string() : util::trim_copy(text.substr(equal + 1));
+    if (names.empty() || names.size() > 2 || value.empty()) {
+        spdlog::warn("{}: expected alterparam [<subcircuit>] <name>=<value>; skipped", cmd.raw_command);
+        return;
+    }
+    const char close = value.front() == '{' ? '}' : value.front() == '\'' ? '\'' : '\0';
+    const auto last = close ? value.find(close, 1) : value.find_first_of(" \t") - 1;
+    if (close && last == std::string::npos) {
+        spdlog::warn("{}: the value has no closing {}; skipped", cmd.raw_command, close);
+        return;
+    }
+    if (last < value.size() - 1) {
+        spdlog::warn("{}: takes one value; not read: {}", cmd.raw_command, util::trim_copy(value.substr(last + 1)));
+        value.resize(last + 1);
+    }
+    if (close == '\'') value = "{" + value.substr(1, value.size() - 2) + "}";
+
+    auto& netlist = bindings.now();
+    AlteredParameter altered{names.size() == 2 ? names.front() : std::string(), names.back(), value, cmd.line_number};
+    if (altered.subcircuit.empty()) {
+        const auto known = find_control_name(netlist.config.global_params, altered.name);
+        if (known == netlist.config.global_params.end() || util::equals_icase(altered.name, kTemperatureName)) {
+            spdlog::warn("{}: the netlist has no .PARAM {}; skipped", cmd.raw_command, altered.name);
+            return;
+        }
+        altered.name = known->first;
+    } else if (const auto& subcircuits = std::as_const(*netlist.circuit).subcircuits();
+               !subcircuits.has_subcircuit(altered.subcircuit)) {
+        spdlog::warn("{}: the netlist has no .SUBCKT {}; skipped", cmd.raw_command, altered.subcircuit);
+        return;
+    } else if (!subcircuits.get_subcircuit(altered.subcircuit).defines_parameter(altered.name)) {
+        spdlog::warn("{}: the subcircuit {} has no parameter {}; skipped", cmd.raw_command, altered.subcircuit, altered.name);
+        return;
+    }
+    std::erase_if(bindings.altered, [&](const auto& earlier) {
+        return util::equals_icase(earlier.subcircuit, altered.subcircuit) && util::equals_icase(earlier.name, altered.name);
+    });
+    spdlog::info("ALTERPARAM: {} from the next reset on", text);
+    bindings.altered.push_back(std::move(altered));
 }
 
 // set and unset: the variables that shape the files of wrdata. The others are
@@ -671,12 +763,13 @@ static void choose_plot(ControlBindings& bindings, const std::vector<std::string
         return;
     }
     bindings.current = *found;
+    bindings.measured = found->reading;
     static const std::map<AnalysisRequest::Kind, std::string> kTables = {
         {AnalysisRequest::Kind::OP, "op"}, {AnalysisRequest::Kind::DC, "dc"}, {AnalysisRequest::Kind::TRAN, "tran"},
         {AnalysisRequest::Kind::AC, "ac"}, {AnalysisRequest::Kind::DISTO, "disto"}};
     if (const auto table = kTables.find(found->kind); table != kTables.end()) {
         bindings.last_analysis = table->second;
-        if (found->nth + 1 < bindings.named[found->kind]) {
+        if (found->nth + 1 < ControlBindings::count(bindings.requests_of(*found), found->kind)) {
             spdlog::warn("setplot {}: print goes on writing to the table of the last {} analysis", found->name, table->second);
         }
     }
@@ -684,8 +777,7 @@ static void choose_plot(ControlBindings& bindings, const std::vector<std::string
 
 // wrdata <file> <signal> ...: signals of the analysis before it, or of that of
 // setplot, in a file that the program writes after that analysis
-static void request_data_file(const ControlBindings& bindings, const ControlCommand& cmd,
-                              std::vector<AnalysisRequest>& order) {
+static void request_data_file(const ControlBindings& bindings, const ControlCommand& cmd) {
     using Kind = AnalysisRequest::Kind;
     if (cmd.args.size() < 2) {
         spdlog::warn("wrdata takes the name of a file and signals: {}", cmd.raw_command);
@@ -695,7 +787,7 @@ static void request_data_file(const ControlBindings& bindings, const ControlComm
         spdlog::warn("{}: there is no analysis to write from; not written", cmd.raw_command);
         return;
     }
-    const auto [plot, kind, nth] = *bindings.current;
+    const auto& [plot, kind, nth, reading] = *bindings.current;
     if (kind != Kind::OP && kind != Kind::DC && kind != Kind::TRAN && kind != Kind::AC && kind != Kind::NOISE) {
         spdlog::warn("{}: wrdata writes results of op, dc, tran, ac and noise, not of {}; not written", cmd.raw_command, plot);
         return;
@@ -705,7 +797,7 @@ static void request_data_file(const ControlBindings& bindings, const ControlComm
     file.signals.assign(cmd.args.begin() + 1, cmd.args.end());
     if (!bindings.expand_file_name(file.path) || !bindings.expand_arguments(file.signals)) return;
     std::size_t before = nth;
-    for (auto& request : order) {
+    for (auto& request : bindings.requests_of(*bindings.current)) {
         if (request.kind == kind && before-- == 0) {
             request.data_files.push_back(std::move(file));
             return;
@@ -722,26 +814,24 @@ constexpr size_t kLeaveControlBlock = std::numeric_limits<size_t>::max();
 static size_t execute_commands_range(
     const std::vector<ControlCommand>& commands,
     size_t start, size_t limit, size_t depth,
-    parser::ExpressionEvaluator& evaluator,
-    SimulationConfig& config,
-    std::map<std::string, Real>& variables,
-    ControlBindings& bindings,
-    circuit::CircuitGraph& circuit)
+    ControlBindings& bindings)
 {
     auto execute_loop_body = [&](size_t opener, size_t end) {
-        for (const auto& [name, value] : variables) {
-            evaluator.set_variable(name, value);
+        for (const auto& [name, value] : bindings.variables) {
+            bindings.evaluator().set_variable(name, value);
         }
-        return execute_commands_range(commands, opener + 1, end, depth + 1, evaluator,
-                                      config, variables, bindings, circuit);
+        return execute_commands_range(commands, opener + 1, end, depth + 1, bindings);
     };
 
     auto request_analysis = [&](const std::string& directive, const ControlCommand& cmd,
                                 const char* print_target = nullptr) {
         auto args = cmd.args;
         if (!bindings.expand_arguments(args)) return;
-        if (!run_control_analysis(directive, args, cmd.line_number, evaluator, config, circuit, bindings.alterations)) return;
-        if (directive != ".MEAS") bindings.begin_plot(config.control_sweeps.order);
+        const bool measures = directive == ".MEAS";
+        auto& netlist = measures ? bindings.with_results() : bindings.now();
+        if (!run_control_analysis(directive, args, cmd.line_number, netlist.evaluator, netlist.config, *netlist.circuit,
+                                  netlist.alterations)) return;
+        if (!measures) bindings.begin_plot();
         if (print_target) bindings.last_analysis = print_target;
     };
 
@@ -761,7 +851,7 @@ static size_t execute_commands_range(
                     auto condition = fmt::format("{}", fmt::join(cmd.args, " "));
                     try {
                         selected = bindings.expand(condition) &&
-                                   evaluator.evaluate(control_comparisons(condition)) != 0.0;
+                                   bindings.evaluator().evaluate(control_comparisons(condition)) != 0.0;
                         spdlog::info("IF: condition='{}' evaluated to {}", condition, selected);
                     } catch (const std::exception& e) {
                         spdlog::error("IF condition evaluation failed: {}", e.what());
@@ -813,9 +903,9 @@ static size_t execute_commands_range(
                     auto expression = fmt::format("{}", fmt::join(cmd.args.begin() + 2, cmd.args.end(), " "));
                     if (!bindings.expand(expression)) break;
                     try {
-                        Real value = evaluator.evaluate(control_comparisons(expression));
+                        Real value = bindings.evaluator().evaluate(control_comparisons(expression));
                         bindings.assign_scalar(var_name, value);
-                        assign_control_value(variables, evaluator, var_name, value);
+                        assign_control_value(bindings.variables, bindings.evaluator(), var_name, value);
                         spdlog::info("LET: {} = {} (evaluated: {})", var_name, expression, value);
                     } catch (const std::exception& e) {
                         spdlog::error("LET command failed for '{}': {}", var_name, e.what());
@@ -844,12 +934,13 @@ static size_t execute_commands_range(
                     analysis = first_arg;
                     signal_start = 1;
                 }
+                auto& output = bindings.with_results().config.output;
                 for (const auto& signal : waveform_arguments(args, signal_start)) {
-                    if (analysis.empty() || analysis == "op") config.output.print_op_signals.push_back(signal);
-                    if (analysis.empty() || analysis == "dc") config.output.print_dc_signals.push_back(signal);
-                    if (analysis.empty() || analysis == "tran") config.output.print_tran_signals.push_back(signal);
-                    if (analysis.empty() || analysis == "ac") config.output.print_ac_signals.push_back(signal);
-                    if (analysis.empty() || analysis == "disto") config.output.print_disto_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "op") output.print_op_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "dc") output.print_dc_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "tran") output.print_tran_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "ac") output.print_ac_signals.push_back(signal);
+                    if (analysis.empty() || analysis == "disto") output.print_disto_signals.push_back(signal);
                 }
                 break;
             }
@@ -868,13 +959,15 @@ static size_t execute_commands_range(
             case ControlCommandType::TRAN:
                 request_analysis(".TRAN", cmd, "tran");
                 break;
-            case ControlCommandType::OP:
+            case ControlCommandType::OP: {
+                auto& config = bindings.now().config;
                 config.op_requested = true;
                 config.control_sweeps.order.push_back(
-                    {AnalysisRequest::Kind::OP, config.output.print_op_signals.size(), 1, bindings.alterations.size()});
-                bindings.begin_plot(config.control_sweeps.order);
+                    {AnalysisRequest::Kind::OP, config.output.print_op_signals.size(), 1, bindings.now().alterations.size()});
+                bindings.begin_plot();
                 bindings.last_analysis = "op";
                 break;
+            }
 
             case ControlCommandType::TF:
                 request_analysis(".TF", cmd, "tf");
@@ -906,13 +999,22 @@ static size_t execute_commands_range(
                 break;
 
             case ControlCommandType::ALTER:
-                alter_control_device(cmd.args, bindings, evaluator, circuit);
+                alter_control_device(cmd.args, bindings);
+                break;
+
+            case ControlCommandType::ALTERPARAM:
+                alter_parameter(bindings, cmd);
+                break;
+
+            case ControlCommandType::RESET:
+                spdlog::info("RESET: reading the netlist again");
+                bindings.reset(cmd.line_number);
                 break;
 
             case ControlCommandType::RUN:
                 // The analyses of the netlist's lines, here
-                if (bindings.lines.run(config, bindings.alterations.size())) {
-                    bindings.begin_plot(config.control_sweeps.order);
+                if (auto& netlist = bindings.now(); netlist.lines.run(netlist.config, netlist.alterations.size())) {
+                    bindings.begin_plot();
                     bindings.last_analysis.clear();  // print adds to every table
                 } else {
                     spdlog::warn("run: the netlist has no analysis line");
@@ -933,7 +1035,7 @@ static size_t execute_commands_range(
                 break;
 
             case ControlCommandType::WRDATA:
-                request_data_file(bindings, cmd, config.control_sweeps.order);
+                request_data_file(bindings, cmd);
                 break;
 
             case ControlCommandType::FOREACH: {
@@ -963,7 +1065,7 @@ static size_t execute_commands_range(
                 // Execute loop body for each value
                 for (const auto& value_str : values) {
                     try {
-                        bind_foreach_word(bindings, loop_var, value_str, variables, evaluator, config);
+                        bind_foreach_word(bindings, loop_var, value_str);
                         const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
                         if (levels > 1) return levels - 1;
                         if (levels == 1) break;
@@ -1009,7 +1111,7 @@ static size_t execute_commands_range(
                         if (!post_test || iteration > 0) {
                             auto current = condition;
                             if (!bindings.expand(current) ||
-                                evaluator.evaluate(control_comparisons(current)) == 0.0) break;
+                                bindings.evaluator().evaluate(control_comparisons(current)) == 0.0) break;
                         }
 
                         spdlog::debug("  {} iteration {}", name, iteration);
@@ -1112,23 +1214,20 @@ static size_t execute_commands_range(
     return 0;
 }
 
-void execute_control_commands(
-    ControlBlock& control_block,
-    parser::ExpressionEvaluator& evaluator,
-    SimulationConfig& config,
-    circuit::CircuitGraph& circuit,
-    ControlAlterations& alterations,
-    LineAnalyses& lines)
+// The commands of the .CONTROL block of readings.front(). Each reset adds a reading
+// by `read`; the variables of the block are in the last.
+void execute_control_commands(std::vector<std::unique_ptr<ControlledNetlist>>& readings, const NetlistReader& read)
 {
+    auto& control_block = readings.front()->config.control_block.value();
     if (!control_block.enabled || control_block.commands.empty()) {
         return;
     }
 
     spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
-    ControlBindings bindings(alterations, lines);
+    ControlBindings bindings{.readings = readings, .read = read, .variables = control_block.variables};
 
-    execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, evaluator,
-                           config, control_block.variables, bindings, circuit);
+    execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, bindings);
+    if (readings.size() > 1) bindings.now().config.control_block->variables = control_block.variables;
     spdlog::info(".CONTROL block execution complete");
 }
 
