@@ -152,6 +152,17 @@ T impact_ionization(Real alpha, Real beta0, Real leff, const T& excess) {
     return alpha / leff * excess * exp(-min(beta0 / excess, T(300.0)));
 }
 
+/// 1 / (2 cosh(x) - 2), which tells how the potential at the ends of a
+/// channel reaches its middle, for x > 0 with a limit at large x
+template <typename T>
+T short_channel_factor(const T& x) {
+    using std::exp;
+    if (x >= kExpThreshold) return 1.0 / (kMaxExp - 2.0);
+    const T t1 = exp(x);
+    const T t2 = t1 - 1.0;
+    return t1 / (t2 * t2 + 2.0 * t1 * kMinExp);
+}
+
 /// The gate voltage less the voltage across the depleted layer of the
 /// poly-silicon gate, for a gate voltage by `excess` above the flat band and
 /// surface potential, and scale = q eps_si Ngate / Cox^2 [V]. A smooth limit

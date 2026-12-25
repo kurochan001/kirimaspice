@@ -860,9 +860,9 @@ TEST(BSIM4BodyEffectCoefficients, DefaultWhenOnlyOneIsGiven) {
     EXPECT_DOUBLE_EQ(only_k2.k2, 0.01);
 }
 
-// The names of effects that the model does not compute are named in the
+// The names of an effect that the card does not select are named in the
 // "is not used" warning of the card: here those of a substrate and a gate
-// that are not silicon (MTRLMOD=1).
+// that are not silicon, without MTRLMOD=1.
 TEST(BSIM4CardNames, EffectsNotModelledAreNamedAsNotUsed) {
     const std::vector<std::string> not_modelled = {
         "easub", "phig", "epsrgate", "ni0sub", "bg0sub"};

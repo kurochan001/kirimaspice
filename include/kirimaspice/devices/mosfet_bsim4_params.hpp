@@ -28,6 +28,7 @@
 
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/devices/bsim_binning.hpp"
+#include "kirimaspice/devices/bsim_equations.hpp"
 
 #include <limits>
 #include <optional>
@@ -52,6 +53,9 @@ constexpr Real bsim4_thermal_voltage(Real kelvin) {
 inline constexpr Real kBsim4Eps0 = 8.85418e-12;
 inline constexpr Real kBsim4EpsSi = 1.03594e-10;
 inline constexpr Real kBsim4Charge = 1.60219e-19;
+/// The electron charge [C] of the noise spectra and of the depleted layer of
+/// the gate, where the BSIM4 4.8.3 code takes the program's own constant
+inline constexpr Real kElectronCharge = 1.602176634e-19;
 
 /// Effective dimensions of one finger in metres (BSIM4 section 1.3).
 struct BSIM4Dimensions {
@@ -110,6 +114,25 @@ struct BSIM4Params {
     Real toxp = std::numeric_limits<Real>::quiet_NaN();
     Real toxm = std::numeric_limits<Real>::quiet_NaN();
     Real epsrox = 3.9;      ///< Dielectric constant of gate oxide relative to vacuum
+
+    // The materials with MTRLMOD = 1 (BSIM4 manual, chapter 8)
+    Real eot = 1.5e-9;      ///< Thickness of the SiO2 that gives the capacitance of the gate dielectric [m]
+    Real vddeot = std::numeric_limits<Real>::quiet_NaN();  ///< Gate voltage at which EOT counts [V]; 1.5, or -1.5 for PMOS
+    Real tempeot = 300.15;  ///< Temperature at which EOT counts [K]
+    Real leffeot = 1.0;     ///< Channel length at which EOT counts [m]: a long one, as in b4set.c
+    Real weffeot = 10.0;    ///< Channel width at which EOT counts [m]
+    Real phig = 4.05;       ///< Work function of the gate [eV]
+    Real epsrgate = 11.7;   ///< Dielectric constant of the gate; 0 for a metal
+    Real easub = 4.05;      ///< Electron affinity of the substrate [eV]
+    Real epsrsub = 11.7;    ///< Dielectric constant of the substrate
+    Real ni0sub = 1.45e10;  ///< Intrinsic carrier density of the substrate at 300.15 K [cm⁻³]
+    Real bg0sub = 1.16;     ///< Band gap of the substrate at 0 K [eV]
+    Real tbgasub = 7.02e-4; ///< Its change with the temperature [eV/K]
+    Real tbgbsub = 1108.0;  ///< The temperature of that change [K]
+    /// Whether the flat-band voltage follows from PHIG and NSUB when the card
+    /// gives neither VFB nor VTH0
+    bool work_functions_given = false;
+
     Real cdsc = 2.4e-4;     ///< Drain/Source to channel coupling capacitance [F/m²]
     Real cdscb = 0.0;       ///< Body-bias sensitivity of cdsc [F/(Vm²)]
     Real cdscd = 0.0;       ///< Drain-bias sensitivity of cdsc [F/(Vm²)]
@@ -180,6 +203,8 @@ struct BSIM4Params {
     Real coxp = 0.0;        ///< Physical oxide capacitance (toxp-based) [F/m²] (derived)
     Real threshold = 0.0;   ///< TYPE VTH0 with the shifts by the layout and DELVTO [V] (derived)
     Real poly_onset = 0.0;  ///< VFB + phi, the gate voltage from which the poly-gate depletes [V] (derived)
+    Real leakage_offset = 0.0;   ///< Flat-band voltage of the overlaps in GIDL and GISL [V] (derived)
+    Real mobility_offset = 0.0;  ///< That the work function takes from the field of the mobility [V] (derived)
 
     //==========================================================================
     // Threshold Voltage Parameters
@@ -624,7 +649,8 @@ struct BSIM4Params {
     int permod = 1;         ///< Given PS and PD include the gate edge when nonzero
     int geomod = 0;         ///< Geometry-dependent parasitics model selector
     int rgeomod = 0;        ///< Source/drain resistance geometry model
-    int mtrlmod = 0;        ///< High-k metal gate model selector
+    int mtrlmod = 0;        ///< Materials: 0 silicon with an oxide of TOXE, 1 those of the card with EOT
+    int mtrlcompatmod = 0;  ///< TOXP and the mobility with MTRLMOD = 1: 0 by EOT and PHIG, 1 by EPSROX as before
     int diomod = 1;         ///< S/D junction diode IV model selector
     int tempmod = 0;        ///< Temperature model selector
 
@@ -640,6 +666,25 @@ struct BSIM4Params {
     //==========================================================================
     // Helper Methods
     //==========================================================================
+
+    /// The oxide that the gate's capacitance sees: TOXE of EPSROX, or EOT of SiO2
+    Real electrical_oxide() const { return mtrlmod == 1 ? eot : toxe; }  // [m]
+    Real oxide_permittivity() const { return (mtrlmod == 1 ? 3.9 : epsrox) * kBsim4Eps0; }  // [F/m]
+    Real coxe() const { return oxide_permittivity() / electrical_oxide(); }                 // [F/m^2]
+
+    /// The gate voltage less the voltage across the depleted layer of the gate,
+    /// which starts at `onset` (BSIM4 4.8.3, BSIM4polyDepletion of b4ld.c)
+    template <typename T>
+    T effective_gate_voltage(const T& vgs, Real onset) const {
+        const Real permittivity = mtrlmod == 1 ? epsrgate * kBsim4Eps0 : kBsim4EpsSi;
+        if (!(ngate > 1e18 && ngate < 1e25 && permittivity > 0.0) || vgs <= onset) return vgs;
+        const Real scale = 1e6 * kElectronCharge * permittivity * ngate / (coxe() * coxe());  // [V]
+        return bsim::poly_depletion<T>(vgs, vgs - onset, scale);
+    }
+
+    /// The band gap [eV] and the intrinsic carrier density [cm^-3] of the substrate
+    Real band_gap(Real temperature) const;
+    Real intrinsic_density(Real temperature) const;
 
     bool uses_terminal_charges() const {
         return capmod >= 0 && capmod <= 2 && xpart >= 0.0 && mult_q != 0.0;
@@ -731,6 +776,11 @@ struct BSIM4Params {
     std::vector<std::string> corrections;
 
 private:
+    /// The work function of the gate less that of the substrate's material with
+    /// a doping [cm^-3], of its own type (sign = type) or the opposite one [V]
+    Real work_function_difference(Real doping, Real sign) const;
+    Real physical_oxide_from_eot() const;
+
     /// The values of the parameters that the card leaves out and whose
     /// defaults follow from TYPE or from other parameters of the card
     void fill_defaults();

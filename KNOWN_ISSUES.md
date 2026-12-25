@@ -442,13 +442,9 @@ says otherwise.
     manual. `PCLM=0` turns the channel-length modulation off, where ngspice
     stops. `NOIMOD` 5 and 6 give a transistor the same noise when drain
     and source change places.
-- **BSIM4 leaves one part of the model out,** and names its switch and its
-  parameters in a warning: a substrate or a gate that is not silicon
-  (`MTRLMOD=1`). `TRNQSMOD` and `ACNQSMOD` 0 and 1, `CAPMOD` 0 to 2, `MOBMOD` 0 to 6, `RDSMOD` 0 and 1, `RGATEMOD` 0
-  to 3, `RBODYMOD` 0 to 2, `TEMPMOD` 0 to 3 and `WPEMOD` 0 and 1 are there.
-  Each of the other parameters of a card changes the DC and AC currents of
-  all four terminals as in ngspice-47 (runs of 2026-12-25), except for the
-  differences in the next items.
+- **BSIM4 differs from ngspice-47 in the next items.** Apart from them, each
+  selector and each parameter of a BSIM4 4.8.3 card changes the DC and AC currents
+  of all four terminals as it does there (runs of 2026-12-25).
 - **In AC, BSIM4's tunnelling current to the bulk (`IGBMOD=1`) differs
   slightly from ngspice-47.** The current has the factor V<sub>GS</sub> −
   V<sub>BS</sub>, and the BSIM4 4.8.3 code multiplies the derivative of this

@@ -1238,6 +1238,50 @@ cards at 6 bias points agree with ngspice-47 to 10<sup>−9</sup> from 10 MHz to
 and the transient ones of 4 cards to 2·10<sup>−5</sup> of their peak with steps of 0.1 ps
 (runs of 2026-12-25).
 
+### High-k dielectrics, metal gates and other substrates of BSIM4
+
+`MTRLMOD=1` on the card replaces the oxide of `TOXE`, the poly-silicon gate and the
+silicon substrate by materials of the card:
+
+```spice
+.MODEL hkmg NMOS (LEVEL=54 VERSION=4.8.3 VTH0=0.4 K1=0.4 K2=-0.01
++ MTRLMOD=1 EOT=1n TOXM=1n EPSRGATE=0 PHIG=4.3)
+```
+
+| Part | Parameters | Default |
+| --- | --- | --- |
+| Gate dielectric | `EOT`: the thickness of SiO<sub>2</sub> with the same capacitance, measured at the gate voltage `VDDEOT` and `TEMPEOT` (in kelvin) on a transistor of `LEFFEOT` and `WEFFEOT` | 1.5 nm, 1.5 V (PMOS −1.5 V), 300.15 K, a long and wide one |
+| Gate | `PHIG`: its work function; `EPSRGATE`: its dielectric constant, 0 for a metal | 4.05 eV, 11.7 |
+| Substrate | `EASUB`: electron affinity; `EPSRSUB`: dielectric constant; `NI0SUB`: intrinsic carrier density at 300.15 K, per cm³; `BG0SUB`, `TBGASUB`, `TBGBSUB`: the band gap E<sub>g</sub> = `BG0SUB` − `TBGASUB` T²/(T + `TBGBSUB`) | silicon: 4.05 eV, 11.7, 1.45e10, 1.16 eV, 7.02e-4 eV/K, 1108 K |
+
+- **Give `TOXM` too.** `K1` and `K2` count for the thickness `TOXM`, whose default is
+  `TOXE` (3 nm) and not `EOT`. For W/L = 1 µm / 0.1 µm at V<sub>GS</sub> = 1.2 V and
+  V<sub>DS</sub> = 1 V, the card above gives 0.67 mA without `PHIG`, and 1.48 mA
+  without `PHIG` and `TOXM`.
+- **`TOXP` follows from `EOT`:** the charge layer in the substrate at `VDDEOT` takes
+  its part of `EOT` away. A `TOXP`, `DTOX` or `EPSROX` on the card is named in a
+  warning. With `MTRLCOMPATMOD=1` they count, by `EOT`·`EPSROX`/3.9 = `TOXP` + `DTOX`,
+  and the mobility does not depend on `PHIG`.
+- **A metal gate has no depleted layer,** whatever `NGATE` is. With
+  `NGATE=1e20` and `EPSRGATE=11.7` the 0.67 mA above become 0.30 mA.
+- **`PHIG` does not shift a threshold voltage that the card gives.** It sets it
+  when the card has `PHIG` and `NSUB` but neither `VTH0` nor `VFB`. In any case it
+  counts in the mobility with `MOBMOD` 0, 1, 4 and 5, in the leakage of
+  `AGIDL` and `AGISL`, in the tunnelling through the overlaps and in the
+  resistances of `RDSMOD=1`.
+- **Give `VTH0` for a PMOS.** The BSIM4 4.8.3 code takes the difference of the
+  work functions with the same sign for both polarities, so that a larger `PHIG`
+  makes the threshold voltage of a PMOS more negative. In a real transistor
+  it becomes less negative. kirimaspice and ngspice-47 follow the code.
+
+Without `MTRLMOD=1` these parameters do nothing, and a warning names them. The
+equations are those of the BSIM4 manual, chapter 8, except that the field of the
+mobility has no factor 3.9/`EPSRSUB`, as in the BSIM4 4.8.3 code. The DC and AC
+currents of 36 cards, NMOS and PMOS, at 6 bias points and at −40, 27 and 85 °C agree
+with ngspice-47 to 10<sup>−7</sup>, except for the differences in
+[KNOWN_ISSUES](../KNOWN_ISSUES.md) that are there without `MTRLMOD=1` as well (runs of
+2026-12-25).
+
 ### BSIM4 gate tunnelling current (`LEVEL=14` or `54`)
 
 A current tunnels from the gate through a thin oxide, and grows by decades

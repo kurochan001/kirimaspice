@@ -652,7 +652,7 @@ std::vector<NoiseSource> MOSFET_BSIM4<P>::get_noise_sources(const DenseVector& d
         // A negative exponent at zero current is singular. ngspice-47
         // bounds the current used for the power at 1e-38 A.
         if (params_.af < 0.0) current = std::max(current, 1e-38);
-        const Real coxe = params_.epsrox * kBsim4Eps0 / params_.toxe;
+        const Real coxe = params_.coxe();
         const Real length = core_.dimensions().length;
         const Real spectrum = core::flicker_noise_simple_sq(current, params_.kf, params_.af, params_.ef, frequency);
         const Real density = current_scale * params_.mult_fn * spectrum / (coxe * length * length);

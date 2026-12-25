@@ -50,9 +50,6 @@ using std::min;
 using std::sqrt;
 using std::tanh;
 
-constexpr Real qElectron = 1.602176634e-19;  // C, of the noise spectra and the poly-gate depletion
-constexpr Real eps0 = kBsim4Eps0;
-
 using bsim::effective_drain_voltage;
 using bsim::effective_flat_band;
 using bsim::guard_positive;
@@ -60,17 +57,8 @@ using bsim::inversion_charges;
 using bsim::kExpThreshold;
 using bsim::kMaxExp;
 using bsim::kMinExp;
+using bsim::short_channel_factor;
 using bsim::smooth_positive;
-
-template <typename T>
-T short_channel_factor(const T& x) {
-    if (x >= kExpThreshold) {
-        return 1.0 / (kMaxExp - 2.0);
-    }
-    const T t1 = exp(x);
-    const T t2 = t1 - 1.0;
-    return t1 / (t2 * t2 + 2.0 * t1 * kMinExp);
-}
 
 template <typename T>
 std::array<T, 4> physical_charges(std::array<T, 4> q, bool reverse, Real polarity) {
@@ -124,15 +112,12 @@ core::Depletion junction_depletion(const BSIM4Params& p, const BSIM4JunctionGeom
     return total;
 }
 
-// The gate voltage less the voltage across the depleted layer of the
-// poly-silicon gate (BSIM4 4.8.3, BSIM4polyDepletion of b4ld.c). vgs counts
-// from the source or, for GISL, from the drain, in the device's own polarity.
+// The gate voltage less the voltage across the depleted layer of the gate.
+// vgs counts from the source or, for GISL, from the drain, in the device's own
+// polarity.
 template <typename T>
 T effective_gate_voltage(const BSIM4Params& p, const T& vgs) {
-    if (!(p.ngate > 1e18 && p.ngate < 1e25) || vgs <= p.poly_onset) return vgs;
-    const Real coxe = p.epsrox * eps0 / p.toxe;
-    const Real scale = 1e6 * qElectron * kBsim4EpsSi * p.ngate / (coxe * coxe);  // [V]
-    return bsim::poly_depletion<T>(vgs, vgs - p.poly_onset, scale);
+    return p.effective_gate_voltage(vgs, p.poly_onset);
 }
 
 /// Exp with the limits of the BSIM4 4.8.3 code.
@@ -173,8 +158,11 @@ T gate_induced_leakage(const BSIM4Params& p, const LeakageCard& card, Real width
                        const T& vds, const T& vgs, const T& vbd) {
     constexpr Real kLimit = 100.0, kMinExpl = 3.720075976e-44, kMaxExpl = 2.688117142e+43;
     const bool original = p.gidlmod == 0;
-    // The field [V/m] in the overlap, where silicon lies under the oxide
-    const T field = (vds - (original ? 1.0 : card.r) * effective_gate_voltage(p, vgs) - card.e) / (3.0 * p.toxe);
+    // The field [V/m] in the overlap, where the substrate lies under the oxide:
+    // the ratio of the permittivities is written as 3 for silicon
+    const Real thickness = (p.mtrlmod == 1 ? p.epsrsub / 3.9 : 3.0) * p.electrical_oxide();
+    const T field = (vds - (original ? 1.0 : card.r) * effective_gate_voltage(p, vgs) - card.e + p.leakage_offset) /
+                    thickness;
     if (card.a <= 0.0 || card.b <= 0.0 || field <= 0.0) return 0.0;
     const T exponent = card.b / field;
     const T tunnelling = width * card.a * field * (exponent < kLimit ? exp(-exponent) : T(kMinExpl));
@@ -220,11 +208,11 @@ BSIM4Core::Constants BSIM4Core::constants(Real given_temperature) const {
     k.given_temperature = given_temperature;
     const Real temp = k.temperature = guard_positive(given_temperature, p.tnom);
     k.vt = bsim4_thermal_voltage(temp);
-    k.coxe = guard_positive(p.epsrox, 3.9) * eps0 / guard_positive(p.toxe, 5e-10);
+    k.coxe = p.coxe();
     k.channel_capacitance = k.coxe * dimensions_.cv_width * dimensions_.cv_length;
     k.flat_band = zero_bias_flat_band(temp);
 
-    k.narrow_width = p.toxe * p.phi / (weff + p.w0);
+    k.narrow_width = p.electrical_oxide() * p.phi / (weff + p.w0);
     k.lpeb_factor = std::sqrt(1.0 + p.lpeb / leff);
     k.lpe0_shift = p.k1ox * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) * p.sqrtPhi;
     k.temperature_rise = (temp - p.tnom) / p.tnom;
@@ -240,7 +228,7 @@ BSIM4Core::Constants BSIM4Core::constants(Real given_temperature) const {
 
     k.mstar = 0.5 + std::atan(p.minv) / std::numbers::pi;
     k.voff = p.current_overdrive_offset(temp, leff);
-    const Real cdep0 = std::sqrt(kBsim4Charge * kBsim4EpsSi * p.ndep * 1.0e6 / (2.0 * p.phi));
+    const Real cdep0 = std::sqrt(kBsim4Charge * p.epssub * p.ndep * 1.0e6 / (2.0 * p.phi));
     k.cox_ratio = k.coxe / std::max(cdep0, 1e-12);
 
     // The mobility (BSIM4 4.8.3 sections 13.2 and 6)
@@ -285,14 +273,14 @@ Real BSIM4Core::unified_flicker_power(const BSIM4BiasState<Real>& bias, const BS
 
     constexpr Real boltzmann = 1.380649e-23;
     const Real vt = k.vt;
-    const Real cox = params_.epsrox * eps0 / params_.toxe;
-    const Real nstar = vt * (cox + th.depletion_capacitance + params_.cit) / qElectron;
+    const Real cox = params_.coxe();
+    const Real nstar = vt * (cox + th.depletion_capacitance + params_.cit) / kElectronCharge;
     return params_.parallel_copies() * params_.mult_fn *
            bsim::unified_flicker_noise({ids, th.vgsteff, bias.vds - current.vdseff, current.vdseff, th.abulk,
                                         noise_bulk_charge(th), th.ueff, th.esat, width, length,
                                         noise_length, cox, params_.litl, vt},
                                        {params_.noia, params_.noib, params_.noic, params_.em, nstar,
-                                        boltzmann * k.temperature, 1e10, qElectron});
+                                        boltzmann * k.temperature, 1e10, kElectronCharge});
 }
 
 void BSIM4Core::induced_gate_noise(const BSIM4BiasState<Real>& bias, const BSIM4ThresholdState<Real>& th,
@@ -511,7 +499,7 @@ Real BSIM4Core::zero_bias_flat_band(Real temperature) const {
     // 0 and 1 take the zero-bias threshold slope in 7.20.
     const Real slope = p.tempmod == 2 || p.tempmod == 3 ? -p.kt1 : p.kt1 + p.kt1l / leff;
     return p.threshold - p.phi - p.k1 * p.sqrtPhi -
-           rolloff * (p.vbi - p.phi) + p.k3 * p.toxe * p.phi / (weff + p.w0) +
+           rolloff * (p.vbi - p.phi) + p.k3 * p.electrical_oxide() * p.phi / (weff + p.w0) +
            p.k1ox * p.sqrtPhi * (std::sqrt(1.0 + p.lpe0 / leff) - 1.0) +
            slope * (temperature / p.tnom - 1.0);
 }
@@ -522,6 +510,7 @@ Real BSIM4Core::zero_bias_flat_band(Real temperature) const {
 template <typename T>
 BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, const Constants& k) const {
     const auto& p = params_;
+    const Real toxe = p.electrical_oxide();
     const auto& [bias, th, current] = channel;
     const Real flat_band = k.flat_band;
     const Real vt = p.tempmod < 2 ? k.vt : bsim4_thermal_voltage(p.tnom);
@@ -531,7 +520,7 @@ BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, const
     auto oxide_factor = [&](Real thickness) {
         return std::pow(p.toxref / thickness, p.ntox) / (thickness * thickness);
     };
-    const Real channel_area = dimensions_.width * dimensions_.length * oxide_factor(p.toxe);
+    const Real channel_area = dimensions_.width * dimensions_.length * oxide_factor(toxe);
 
     // The voltage across the oxide in accumulation, and in depletion and inversion
     const T vfbeff = effective_flat_band(flat_band, bias.vgs_eff - bias.vbs_eff);
@@ -550,7 +539,7 @@ BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, const
         // how the current falls along the channel
         const T threshold = p.igcmod == 1 ? T(p.threshold) : th.vth;
         const T supply = smooth_positive(bias.vgs_eff - threshold, T(p.nigc * vt));
-        const Real scale = b * p.toxe;
+        const Real scale = b * toxe;
         const T igc = a * channel_area * bias.vgs * supply *
                       OxideBarrier{p.aigc, p.bigc, p.cigc}.transparency(scale, inversion);
         T fall = p.pigcd;
@@ -566,7 +555,7 @@ BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, const
         if (bias.reverse_mode) std::swap(gate.source, gate.drain);
 
         // Igs and Igd, through the overlaps
-        const Real edge_oxide = p.toxe * p.poxedge;
+        const Real edge_oxide = toxe * p.poxedge;
         const Real edge_flat_band = p.diffusion_flat_band() +
                                     p.vfbsdoff * (1.0 + p.tvfbsdoff * (k.temperature - p.tnom));
         auto edge = [&](const T& v, Real length, const OxideBarrier& barrier) -> T {
@@ -582,7 +571,7 @@ BSIM4GateCurrents<T> BSIM4Core::gate_tunnelling(const Channel<T>& channel, const
     if (p.igbmod != 0) {
         // Igb takes the constants of electrons for both polarities, and
         // scaled ones in inversion
-        const Real scale = kElectronB * p.toxe;
+        const Real scale = kElectronB * toxe;
         const T in_accumulation =
             smooth_positive(flat_band - bias.vgs_eff + bias.vbs_eff, T(p.nigbacc * vt)) *
             OxideBarrier{p.aigbacc, p.bigbacc, p.cigbacc}.transparency(scale, accumulation);
@@ -627,7 +616,7 @@ std::array<T, 4> BSIM4Core::piecewise_charges(const std::array<T, 4>& v, const C
 Real BSIM4Core::oxide_capacitance() const {
     const auto& p = params_;
     const Real area = dimensions_.cv_length * dimensions_.cv_width * p.nf * p.m * p.mult_q;
-    return area * (p.epsrox * eps0 / p.toxe);
+    return area * p.coxe();
 }
 
 BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real temperature,
@@ -644,7 +633,7 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
 
     std::optional<Constants> own;
     const Constants& k = constants_at(temperature, own);
-    const Real coxe = p.epsrox * eps0 / p.toxe;
+    const Real coxe = p.coxe();
     const Real oxide_cap = oxide_capacitance();
     if (p.capmod == 0) {
         return charges_with_jacobian([&](const auto& v) {
@@ -708,8 +697,7 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     if ((params_.capmod < 0 || params_.capmod > 2) && params_.xpart >= 0.0) {
         const auto bias = compute_bias(vg, vd, vs, vb);
         // Gate oxide capacitance
-        const Real epsilon_ox = params_.epsrox * eps0;
-        Real cox = epsilon_ox / params_.toxe;   // [F/m²]
+        Real cox = params_.coxe();              // [F/m²]
         Real cgate = cox * weff * leff;         // total gate cap
 
         // Gate capacitances (Meyer-style) using unified vgs/vds (already polarity-adjusted).
@@ -949,7 +937,7 @@ void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4Threshold
         const T T3 = EsatL * Vgst2Vtm;
         th.vdsat = T3 * T0;
     } else {
-        const T WVCoxRds = th.width * k.vsat * (params_.epsrox * eps0 / params_.toxe) * Rds;
+        const T WVCoxRds = th.width * k.vsat * params_.coxe() * Rds;
         th.vdsat = bsim::saturation_voltage(Vgst2Vtm, Abulk, EsatL, WVCoxRds, Lambda);
     }
     th.vdsat = max(th.vdsat, 0.0);
@@ -991,7 +979,7 @@ void BSIM4Core::compute_saturation(const BSIM4BiasState<T>& bias, BSIM4Threshold
 
 template <typename T>
 T BSIM4Core::depletion_capacitance(const T& phis) const {
-    return sqrt(kBsim4Charge * kBsim4EpsSi * params_.ndep * 1.0e6 / (2.0 * max(phis, 1e-6)));
+    return sqrt(kBsim4Charge * params_.epssub * params_.ndep * 1.0e6 / (2.0 * max(phis, 1e-6)));
 }
 
 // The factor n of the subthreshold swing (BSIM4 4.8.3 b4ld.c)
@@ -1073,16 +1061,7 @@ std::pair<T, T> BSIM4Core::compute_coxeff_and_beta(const T& vgsteff, const T& ue
     // Step 2: Calculate Coxeff (series capacitance model)
     // Coxeff = (epssub * coxp) / (epssub + coxp * Tcen)
 
-    const Real epssub = kBsim4EpsSi;
-
-    // FIX: Compute coxp from toxp/toxe if not explicitly set
-    // Reference: ngspice b4temp.c lines 924-927
-    // coxp = ε_ox / toxp (or toxe if toxp not set)
-    Real coxp = params_.coxp;
-    if (coxp <= 0.0) {
-        const Real tox = (params_.toxp > 0.0) ? params_.toxp : params_.toxe;
-        coxp = params_.epsrox * eps0 / guard_positive(tox, 1e-9);
-    }
+    const Real epssub = params_.epssub, coxp = params_.coxp;
     const T Coxeff = epssub * coxp / max(epssub + coxp * Tcen, 1e-20);
 
     // Transconductance parameter beta (with Coxeff, not Cox)
@@ -1160,7 +1139,7 @@ BSIM4ChannelCurrent<T> BSIM4Core::compute_cdrain(const BSIM4BiasState<T>& bias,
     if (params_.pclm > 1e-10 && diffVds > 1e-10) {
         const T Cclm = th.pocket_factor * th.pvag_term * (1.0 + Rds * Idl) *
                        (leff + th.vdsat / max(th.esat_length, 1e-9) * leff) / (params_.pclm * params_.litl);
-        const Real coxe = params_.epsrox * eps0 / params_.toxe;
+        const Real coxe = params_.coxe();
         const T WVCoxRds = th.width * k.vsat * coxe * Rds;
         const T Lambda = max(bsim::saturation_lambda(params_.a1, params_.a2, vgsteff), 0.001);  // Prevent division by zero
         const T tmp4 = 1.0 - 0.5 * th.abulk * th.vdsat / max(Vgst2Vtm, 1e-12);
@@ -1204,18 +1183,20 @@ T BSIM4Core::compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, 
     // the bias-dependent threshold (BSIM4 5.15).
     const int mode = params_.mobmod;
     const bool flat_band = mode >= 4;
-    const Real toxe = guard_positive(params_.toxe, 5e-10);
+    const Real toxe = params_.electrical_oxide();
     const T scattering_voltage = flat_band ? T(params_.vtfbphi1) : vth;
     const T smoothing = sqrt(scattering_voltage * scattering_voltage + 1e-4);
     const T oxide_factor = toxe / (vgt_eff + 2.0 * smoothing);
     const T coulomb = ud * oxide_factor * oxide_factor * scattering_voltage * scattering_voltage;
 
-    // The degradation term T5 of each MOBMOD (MTRLMOD = 0)
+    // The degradation term T5 of each MOBMOD. The field of 0, 1, 4 and 5 counts
+    // from the work function of the gate with MTRLMOD = 1.
+    const Real offset = params_.mobility_offset;
     T t5;
     switch (mode) {
         case 1:
         case 5: {
-            const T eeff = (vgt_eff + (flat_band ? T(params_.vtfbphi1) : 2.0 * vth)) / toxe;
+            const T eeff = (vgt_eff + (flat_band ? T(params_.vtfbphi1) : 2.0 * vth) - offset) / toxe;
             t5 = eeff * (ua + ub * eeff) * (1.0 + uc * vbs_eff) + coulomb;
             break;
         }
@@ -1235,7 +1216,7 @@ T BSIM4Core::compute_mobility(const T& vgt_eff, const T& vth, const T& vbs_eff, 
             break;
         }
         default: {
-            const T eeff = (vgt_eff + (flat_band ? T(params_.vtfbphi1) : 2.0 * vth)) / toxe;
+            const T eeff = (vgt_eff + (flat_band ? T(params_.vtfbphi1) : 2.0 * vth) - offset) / toxe;
             t5 = eeff * (ua + uc * vbs_eff + ub * eeff) + coulomb;
             break;
         }

@@ -45,11 +45,6 @@ static constexpr Real eps0 = kBsim4Eps0;
 
 namespace {
 
-// Intrinsic silicon density for the default material model, in cm^-3.
-Real intrinsic_density(Real T) {
-    return bsim::intrinsic_density(T, bsim4_thermal_voltage(T));
-}
-
 // Exponential continuation used by the BSIM4 trap model in both its
 // temperature scaling and its voltage law. Return the value and derivative.
 std::pair<Real, Real> trap_exponential(Real x) {
@@ -264,7 +259,7 @@ BSIM4JunctionDiode BSIM4Params::junction_diode(bool source, Real temperature) co
             throw std::domain_error("BSIM4 junction tunneling requires a nonnegative voltage scale and a "
                                     "nonzero nominal emission coefficient");
         }
-        const Real exponent = core::silicon_band_gap(tnom) / vt * temperature_ratio * density_exponent;
+        const Real exponent = band_gap(tnom) / vt * temperature_ratio * density_exponent;
         diode.traps[diode.trap_count++] = {size * density * trap_exponential(exponent).first,
                                            emission_voltage, voltage_scale};
     };
@@ -281,8 +276,8 @@ BSIM4JunctionDiode BSIM4Params::junction_diode(bool source, Real temperature) co
                        + geometry.gate_edge * std::max(0.0, source ? jswgs : jswgd);
     if (nominal <= 0.0) return diode;
 
-    const Real energy = core::silicon_band_gap(tnom) / bsim4_thermal_voltage(tnom)
-                      - core::silicon_band_gap(temperature) / vt;
+    const Real energy = band_gap(tnom) / bsim4_thermal_voltage(tnom)
+                      - band_gap(temperature) / vt;
     const Real exponent = source ? xtis : xtid;
     const Real saturation = nominal * std::exp((energy + exponent * std::log(temperature / tnom)) / emission);
     if (saturation == 0.0) return diode;
@@ -504,7 +499,29 @@ BSIM4Params::LayoutEffects BSIM4Params::find_layout_effects() {
     return effects;
 }
 
+Real BSIM4Params::band_gap(Real temperature) const {
+    if (mtrlmod == 0) return core::silicon_band_gap(temperature);
+    return bg0sub - tbgasub * temperature * temperature / (temperature + tbgbsub);
+}
+
+Real BSIM4Params::intrinsic_density(Real temperature) const {
+    const Real vt = bsim4_thermal_voltage(temperature);
+    if (mtrlmod == 0) return bsim::intrinsic_density(temperature, vt);
+    // BSIM4 manual, eq. 8.3
+    return ni0sub * std::pow(temperature / 300.15, 1.5) * std::exp((band_gap(300.15) - band_gap(temperature)) / (2.0 * vt));
+}
+
+// The work function of the gate less that of silicon, or of the substrate's
+// material, doped with the density of its own type or the opposite one
+// (BSIM4 manual, eq. 8.7, for the source and the drain; b4temp.c for VFB)
+Real BSIM4Params::work_function_difference(Real doping, Real sign) const {
+    const Real half_gap = 0.5 * band_gap(tnom);
+    const Real fermi = std::min(bsim4_thermal_voltage(tnom) * std::log(doping / intrinsic_density(tnom)), half_gap);
+    return phig - (easub + half_gap + sign * fermi);
+}
+
 Real BSIM4Params::diffusion_flat_band() const {
+    if (mtrlmod == 1) return work_function_difference(nsd, -type);
     if (!(ngate > 0.0 && nsd > 0.0)) return 0.0;
     return bsim4_thermal_voltage(tnom) * std::log(ngate / nsd);
 }
@@ -539,10 +556,12 @@ void BSIM4Params::fill_defaults() {
     fill(noia, p_channel ? 6.188e40 : 6.25e41);
     fill(noib, p_channel ? 1.5e25 : 3.125e26);
 
-    const Real coxe = epsrox * eps0 / toxe;
+    fill(vddeot, 1.5 * type);
+
+    const Real coxe = this->coxe();
     // BSIM4 manual section 7.5.1, eq. 7.86. An explicit CF=0 disables the
     // outer fringe on both sides of the gate.
-    fill(cf, 2.0 * epsrox * eps0 / std::numbers::pi * std::log1p(4.0e-7 / toxe));
+    fill(cf, 2.0 * oxide_permittivity() / std::numbers::pi * std::log1p(4.0e-7 / electrical_oxide()));
     fill(ckappad, ckappas);
     fill(ketac, keta);
     fill(toxp, toxe);
@@ -648,6 +667,15 @@ void BSIM4Params::check_ranges() const {
     require(lpeb >= -size.length, "LPEB", lpeb, "-Leff or more");
     require(w0 != -size.width, "W0", w0, "other than -Weff");
     require(b1 != -size.width, "B1", b1, "other than -Weff");
+    if (mtrlmod == 1) {
+        for (const auto& [name, value] : {std::pair{"EOT", eot}, {"TEMPEOT (in kelvin)", tempeot}, {"LEFFEOT", leffeot},
+                                          {"EPSRSUB", epsrsub}, {"NI0SUB", ni0sub}}) {
+            require(value > 0.0, name, value, "positive");
+        }
+        require(epsrgate >= 0.0, "EPSRGATE", epsrgate, "0 or more");
+        require(easub >= 0.0, "EASUB", easub, "0 or more");
+        require(band_gap(tnom) > 0.0, "band gap of the substrate", band_gap(tnom), "positive");
+    }
     if (has_channel_delay()) require(xrcrg1 > 0.0, "XRCRG1", xrcrg1, "positive");
     if (rbodymod != 0) require(gbmin >= 0.0, "GBMIN", gbmin, "0 or more");
     if (rbodymod == 2) {
@@ -663,8 +691,9 @@ void BSIM4Params::compute_derived_params() {
     fill_defaults();
     apply_binning();
     // NDEP from GAMMA1 (BSIM4 manual, appendix A, the notes to NDEP; b4temp.c):
-    // (GAMMA1 Coxe)^2 / (2 q epsSi), per cm^3
-    if (!ndep_given && gamma1_given) ndep = 3.01248e22 * std::pow(gamma1 * epsrox * eps0 / toxe, 2);
+    // (GAMMA1 Coxe)^2 / (2 q epsSi), per cm^3. The BSIM4 4.8.3 code takes the
+    // permittivity of silicon here, and in K1 and K2 below, for every substrate
+    if (!ndep_given && gamma1_given) ndep = 3.01248e22 * std::pow(gamma1 * coxe(), 2);
     limit_to_ranges();
     check_ranges();
     const Real Vtm0 = bsim4_thermal_voltage(tnom);
@@ -673,25 +702,26 @@ void BSIM4Params::compute_derived_params() {
 
     // The surface potential phi = Vtm0 ln(NDEP / ni) + PHIN + 0.4, the
     // built-in voltage Vbi = Vtm0 ln(NSD NDEP / ni^2) and the depletion width
-    // at zero bias, Xdep0 = sqrt(2 epsSi phi / (q NDEP)) (b4temp.c), all at
+    // at zero bias, Xdep0 = sqrt(2 epssub phi / (q NDEP)) (b4temp.c), all at
     // TNOM. NDEP is in cm^-3.
+    epssub = mtrlmod == 1 ? epsrsub * eps0 : epsSi;
     phi = Vtm0 * std::log(ndep / ni) + phin + 0.4;
     if (!(phi > 0.0)) {
         throw std::domain_error(fmt::format("BSIM4: the surface potential from NDEP = {:g} and PHIN = {:g} must be "
                                             "positive, and is {:g} V", ndep, phin, phi));
     }
     sqrtPhi = std::sqrt(phi);
-    Xdep0 = std::sqrt(2.0 * epsSi / (qElectron * (ndep * 1e6))) * sqrtPhi;
+    Xdep0 = std::sqrt(2.0 * epssub / (qElectron * (ndep * 1e6))) * sqrtPhi;
     vbi = Vtm0 * std::log(nsd * ndep / (ni * ni));
 
-    // factor1 = sqrt(epsSi / epsOx * TOXE)
-    factor1 = std::sqrt(epsSi / (epsrox * eps0) * toxe);
+    // factor1 = sqrt(epssub / epsOx * TOXE)
+    factor1 = std::sqrt(epssub / oxide_permittivity() * electrical_oxide());
 
     // litl, the characteristic length of channel-length modulation and of
     // the substrate current (BSIM4 manual, eq. 5.40):
-    // sqrt(epsSi TOXE XJ / EPSROX), with epsSi/3.9 written as 3, as in the
-    // BSIM4 4.8.3 code: sqrt(3 * 3.9 / EPSROX * XJ * TOXE)
-    litl = std::sqrt(3.0 * 3.9 / epsrox * xj * toxe);
+    // sqrt(epssub TOXE XJ / EPSROX), with that of silicon written as 3 * 3.9,
+    // as in the BSIM4 4.8.3 code
+    litl = std::sqrt((mtrlmod == 1 ? epsrsub / 3.9 : 3.0 * 3.9 / epsrox) * xj * electrical_oxide());
 
     // K1 and K2 (BSIM4 manual, section 2.2, eqs. 2.13-2.17, and appendix
     // A.18, Notes 1, 3 and 5): when the card gives neither, they follow from
@@ -710,9 +740,8 @@ void BSIM4Params::compute_derived_params() {
             k2 = -0.0186;
         }
     } else {
-        const Real coxe = epsrox * eps0 / toxe;
         constexpr Real kFromDoping = std::numeric_limits<Real>::quiet_NaN();
-        const auto body = bsim::body_effect(phi, coxe, ndep, nsub, xt, vbm, gamma1_given ? gamma1 : kFromDoping,
+        const auto body = bsim::body_effect(phi, coxe(), ndep, nsub, xt, vbm, gamma1_given ? gamma1 : kFromDoping,
                                             gamma2_given ? gamma2 : kFromDoping, vbx_given ? vbx : kFromDoping);
         k1 = body.k1;
         k2 = body.k2;
@@ -737,8 +766,8 @@ void BSIM4Params::compute_derived_params() {
     vbsc = std::min(vbsc, vbm_limit);
 
     // K1ox and K2ox: K1 and K2 for the oxide thickness TOXE instead of TOXM
-    k1ox = k1 * toxe / toxm;
-    k2ox = k2 * toxe / toxm;
+    k1ox = k1 * electrical_oxide() / toxm;
+    k2ox = k2 * electrical_oxide() / toxm;
 
     // VTH0 from the flat-band voltage when the card does not give it
     // (see vth0_given): ngspice-47's current for a card without parameters
@@ -746,6 +775,7 @@ void BSIM4Params::compute_derived_params() {
     // the card's or TYPE * VTH0 - phi - K1 sqrt(phi) (BSIM4 4.8.3
     // b4temp.c), with VTH0 signed as on the card
     if (!vth0_given) {
+        if (mtrlmod == 1 && !vfb_given && work_functions_given) vfb = work_function_difference(nsub, type);
         vth0 = type * (vfb + phi + k1 * sqrtPhi);
     }
     const Real vfb = (vfb_given ? this->vfb : type * vth0 - phi - k1 * sqrtPhi) + type * delvto;
@@ -759,8 +789,69 @@ void BSIM4Params::compute_derived_params() {
     vtfbphi1 = std::max((type > 0.0 ? 2.0 : 2.5) * T3, 0.0);
     vtfbphi2 = std::max(4.0 * T3, 0.0);
 
-    epssub = epsSi;  // the substrate is silicon (MTRLMOD = 0)
-    coxp = epsrox * eps0 / toxp;
+    // The field at the ends of the channel, and that of the mobility, count
+    // from the work function of the gate (BSIM4 manual, eqs. 8.8 to 8.12)
+    leakage_offset = mtrlmod == 1 ? diffusion_flat_band() : 0.0;
+    mobility_offset = 0.0;
+    if (mtrlmod == 1 && mtrlcompatmod == 0) {
+        mobility_offset = 2.0 * type * (phig - easub - 0.5 * band_gap(tnom) + 0.45);
+        toxp = physical_oxide_from_eot();
+        coxp = oxide_permittivity() / toxp;
+    } else {
+        coxp = epsrox * eps0 / toxp;
+    }
+}
+
+// TOXP, the thickness of SiO2 without the charge layer in the substrate: EOT
+// less that layer's part of it at VDDEOT, for a transistor of LEFFEOT and
+// WEFFEOT at TEMPEOT without drain and body bias (BSIM4 manual, eq. 8.6;
+// b4temp.c)
+Real BSIM4Params::physical_oxide_from_eot() const {
+    const Real vt = bsim4_thermal_voltage(tempeot);
+    const Real ni = intrinsic_density(tnom);
+    const Real built_in = vt * std::log(nsd * ndep / (ni * ni));
+    const Real potential = vt * std::log(ndep / ni) + phin + 0.4;
+    if (!(potential > 0.0)) {
+        throw std::domain_error(fmt::format("BSIM4: the surface potential at TEMPEOT must be positive, and is {:g} V",
+                                            potential));
+    }
+    const Real root = std::sqrt(potential);
+    const Real vfb = poly_onset - phi;
+
+    // The threshold voltage
+    const Real lt = factor1 * std::sqrt(Xdep0);
+    const Real roll_off = bsim::short_channel_factor(dvt1 * leffeot / lt);
+    const Real narrow = bsim::short_channel_factor(dvt1w * weffeot * leffeot / lt);
+    Real vth = threshold + (k1ox - k1) * root * std::sqrt(1.0 + lpeb / leffeot)
+             - (dvt0 * roll_off + dvt0w * narrow) * (built_in - potential)
+             + k3 * eot * potential / (weffeot + w0)
+             + k1ox * (std::sqrt(1.0 + lpe0 / leffeot) - 1.0) * root
+             + (kt1 + kt1l / leffeot) * (tempeot / tnom - 1.0);
+    if (dvtp0 > 0.0) {
+        const Real excess = (nfactor * epssub / Xdep0 + cdsc * roll_off + cit) / coxe();
+        const Real n = excess >= -0.5 ? 1.0 + excess : (1.0 + 3.0 * excess) / (3.0 + 8.0 * excess);
+        vth -= n * vt * std::log(leffeot / (leffeot + 2.0 * dvtp0));
+    }
+
+    // The thickness of the layer depends on the field in TOXP
+    const Real overdrive = effective_gate_voltage(type * vddeot, vfb + potential) - vth
+                         + std::max(4.0 * (threshold - vfb - potential), 0.0);
+    if (!(overdrive > 0.0)) {
+        throw std::domain_error(fmt::format("BSIM4: VDDEOT = {:g} is below the threshold voltage, so that TOXP does not "
+                                            "follow from EOT", vddeot));
+    }
+    Real thickness = eot;
+    for (int i = 0; i < 5; ++i) {
+        const Real before = thickness;
+        const Real layer = ados * 1.9e-9 / (1.0 + std::pow(overdrive / (2.0e8 * before), 0.7 * bdos));
+        thickness = eot - 3.9 / epsrsub * layer;
+        if (std::abs(thickness - before) <= 1e-12) break;
+    }
+    if (!(thickness > 0.0)) {
+        throw std::domain_error(fmt::format("BSIM4: EOT = {:g} is thinner than the charge layer in the substrate, so that "
+                                            "TOXP is {:g}", eot, thickness));
+    }
+    return thickness;
 }
 
 namespace {
@@ -899,6 +990,47 @@ bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real v
     return true;
 }
 
+// The parameters of MTRLMOD = 1, which do nothing without it
+static const std::map<std::string, Real BSIM4Params::*>& material_parameters() {
+    using P = BSIM4Params;
+    static const std::map<std::string, Real P::*> names = {
+        {"eot", &P::eot}, {"vddeot", &P::vddeot}, {"tempeot", &P::tempeot}, {"leffeot", &P::leffeot},
+        {"weffeot", &P::weffeot}, {"phig", &P::phig}, {"epsrgate", &P::epsrgate}, {"easub", &P::easub},
+        {"epsrsub", &P::epsrsub}, {"ni0sub", &P::ni0sub}, {"bg0sub", &P::bg0sub}, {"tbgasub", &P::tbgasub},
+        {"tbgbsub", &P::tbgbsub},
+    };
+    return names;
+}
+
+// With MTRLMOD = 1 the thickness of the oxide is EOT. TOXE is only the default
+// of TOXM, and TOXP follows from EOT later. With MTRLCOMPATMOD = 1,
+// EOT EPSROX / 3.9 = TOXP + DTOX, and of EOT and TOXP the one that the card
+// leaves out follows from the other (b4temp.c).
+static void read_equivalent_oxide(BSIM4Params& p, const std::map<std::string, Real>& card,
+                                  std::vector<std::string>* unused) {
+    const auto name_unused = [&](const char* name) {
+        if (unused && card.contains(name)) unused->push_back(name);
+    };
+    if (card.contains("toxm")) {
+        name_unused("tox");
+        name_unused("toxe");
+    }
+    if (p.mtrlcompatmod == 0) {
+        for (const char* name : {"toxp", "dtox", "epsrox"}) name_unused(name);
+        return;
+    }
+    const auto found = card.find("dtox");
+    const Real dtox = found != card.end() ? found->second : 0.0, ratio = p.epsrox / 3.9;
+    if (card.contains("eot") && card.contains("toxp")) {
+        if (std::abs(p.eot * ratio - p.toxp - dtox) > 1e-20) name_unused("dtox");
+    } else if (card.contains("eot")) {
+        p.toxp = ratio * p.eot - dtox;
+    } else if (card.contains("toxp")) {
+        p.eot = (p.toxp + dtox) / ratio;
+        if (!card.contains("toxm")) p.toxm = p.eot;
+    }
+}
+
 BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_params,
                                     const std::string& model_name,
                                     std::vector<std::string>* unused,
@@ -922,6 +1054,10 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
     bsim4_params.ndep_given = model_params.count("ndep") > 0 || model_params.count("nch") > 0;
     const bool toxe_given = model_params.count("toxe") > 0 || model_params.count("tox") > 0;
     const bool toxp_given = model_params.count("toxp") > 0;
+    const auto material_model = model_params.find("mtrlmod");
+    const bool new_materials = material_model != model_params.end() && material_model->second == 1.0;
+    bsim4_params.mtrlmod = new_materials ? 1 : 0;
+    bsim4_params.work_functions_given = model_params.contains("phig") && model_params.contains("nsub");
 
     // Dopings are per cm^3. As in the BSIM4 4.8.3 code (b4mpar.c), a value
     // above the largest plausible one is per m^3.
@@ -1013,7 +1149,12 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "dtox") {}  // below
         else if (key == "paramchk") bsim4_params.paramchk = value == 1.0;
         // Effects that the model does not compute, switched off
-        else if (value == 0.0 && key == "mtrlmod") {}
+        else if (key == "mtrlmod" && (value == 0.0 || value == 1.0)) {}  // read above
+        else if (key == "mtrlcompatmod" && (value == 0.0 || (value == 1.0 && new_materials)))
+            bsim4_params.mtrlcompatmod = static_cast<int>(value);
+        else if (const auto it = material_parameters().find(key); new_materials && it != material_parameters().end()) {
+            bsim4_params.*it->second = value;
+        }
         else if (key == "wpemod" && (value == 0.0 || value == 1.0)) bsim4_params.wpemod = static_cast<int>(value);
         else if (key == "binunit") bsim4_params.binunit = static_cast<int>(value);
         // The size that a card is for: the element line's choice among cards
@@ -1032,7 +1173,10 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
 
     // TOXE = TOXP + DTOX (BSIM4 manual, section 1.2): of TOXE and TOXP the one
     // that the card leaves out follows from the other (b4temp.c)
-    if (const auto dtox = model_params.find("dtox"); dtox != model_params.end()) {
+    const auto dtox = model_params.find("dtox");
+    if (new_materials) {
+        read_equivalent_oxide(bsim4_params, model_params, unused);
+    } else if (dtox != model_params.end()) {
         if (toxe_given && !toxp_given) {
             bsim4_params.toxp = bsim4_params.toxe - dtox->second;
         } else if (toxp_given && !toxe_given) {
