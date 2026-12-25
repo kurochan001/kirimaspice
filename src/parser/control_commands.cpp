@@ -26,6 +26,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <regex>
 #include <sstream>
 
@@ -56,6 +57,36 @@ std::vector<std::string> waveform_arguments(const std::vector<std::string>& toke
         }
     }
     return signals;
+}
+
+// The arguments of wrdata: the name of the file, which is one word also with
+// {$x} in it and may stand in quotes, and the signals. A word that begins with
+// an operator, or stands behind one, belongs to the expression before it, as
+// in ngspice-47: v(b) - v(a) is one column.
+static std::vector<std::string> data_file_arguments(const std::string& line) {
+    std::size_t begin = line.find_first_of(" \t");
+    begin = begin == std::string::npos ? begin : line.find_first_not_of(" \t", begin);
+    if (begin == std::string::npos) return {};
+    std::size_t end = begin;
+    std::vector<std::string> arguments;
+    if (const char quote = line[begin]; quote == '"' || quote == '\'') {
+        end = std::min(line.find(quote, begin + 1), line.size());
+        arguments.push_back(line.substr(begin + 1, end - begin - 1));
+        end = std::min(end + 1, line.size());
+    } else {
+        for (int depth = 0; end < line.size() && (depth > 0 || !std::isspace(static_cast<unsigned char>(line[end]))); ++end) {
+            depth += line[end] == '{' ? 1 : line[end] == '}' ? -1 : 0;
+        }
+        arguments.push_back(line.substr(begin, end - begin));
+    }
+    constexpr std::string_view kOperators = "+-*/^";
+    bool joins = false;
+    for (const auto& word : waveform_arguments(util::split_netlist_tokens(line.substr(end)), 0)) {
+        if (arguments.size() > 1 && (joins || kOperators.contains(word.front()))) arguments.back() += word;
+        else arguments.push_back(word);
+        joins = kOperators.contains(word.back());
+    }
+    return arguments;
 }
 
 /// Parse a single control command line
@@ -151,6 +182,15 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
     } else if (keyword == "SET") {
         cmd.type = ControlCommandType::SET;
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "UNSET") {
+        cmd.type = ControlCommandType::UNSET;
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "WRDATA") {
+        cmd.type = ControlCommandType::WRDATA;
+        cmd.args = data_file_arguments(line);
+    } else if (keyword == "SETPLOT") {
+        cmd.type = ControlCommandType::SETPLOT;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
     } else if (keyword == "IF") {
         cmd.type = ControlCommandType::IF;
@@ -313,6 +353,20 @@ struct ControlBindings {
     bool on_analysis_plot = false;
     std::string last_analysis;  // Target of an unqualified print command
 
+    // The results of the analyses so far under the names that ngspice-47 gives
+    // its plots: one number for all kinds, which goes on when a name is taken
+    // (run 2026-12-25: tran1, then op, ac, noise twice: op1, ac1, noise1, noise2)
+    struct Plot {
+        std::string name;
+        AnalysisRequest::Kind kind;
+        std::size_t nth;  // among the requests of its kind
+    };
+    std::vector<Plot> plots;
+    std::map<AnalysisRequest::Kind, std::size_t> named;  // the requests that have a name
+    int plot_number = 1;
+    std::optional<Plot> current;  // that wrdata writes from: the last, or that of setplot
+    DataFileRequest file_format;  // by the set commands so far
+
     void assign_scalar(const std::string& name, Real value) {
         const auto key = util::to_upper_copy(name);
         auto& scalars = !on_analysis_plot || constants.count(key) ? constants : plot_scalars;
@@ -326,9 +380,40 @@ struct ControlBindings {
         return std::nullopt;
     }
 
-    void begin_plot() {
+    // After an analysis command or run has added its requests to `order`. The
+    // analyses of one run are named, and the last of them taken, in ngspice's order.
+    void begin_plot(const std::vector<AnalysisRequest>& order) {
         on_analysis_plot = true;
         plot_scalars.clear();
+        using Kind = AnalysisRequest::Kind;
+        static constexpr std::pair<Kind, const char*> kNames[] = {
+            {Kind::AC, "ac"}, {Kind::DC, "dc"}, {Kind::OP, "op"}, {Kind::TRAN, "tran"}, {Kind::PZ, "pz"}, {Kind::TF, "tf"},
+            {Kind::DISTO, "disto"}, {Kind::NOISE, "noise"}, {Kind::SENS, "sens"}, {Kind::AC_SENS, "sens"}, {Kind::SP, "sp"}};
+        if (!order.empty() && order.back().kind == Kind::SP) named[Kind::SP] = 0;  // it took the place of the one before
+        for (const auto& [kind, word] : kNames) {
+            const auto requests = static_cast<std::size_t>(std::ranges::count(order, kind, &AnalysisRequest::kind));
+            for (std::size_t& nth = named[kind]; nth < requests; ++nth) {
+                // The densities and the totals of the noise, the products of a distortion
+                for (int plot = kind == Kind::NOISE || kind == Kind::DISTO ? 2 : 1; plot > 0; --plot) {
+                    std::string name = word + std::to_string(plot_number);
+                    while (std::ranges::contains(plots, name, &Plot::name)) name = word + std::to_string(++plot_number);
+                    plots.push_back({name, kind, nth});
+                }
+                current = plots.back();
+            }
+        }
+    }
+
+    // The name of a file with its {$x} and $x written out
+    bool expand_file_name(std::string& name) const {
+        for (std::size_t open; (open = name.find('{')) != std::string::npos;) {
+            const auto close = name.find('}', open);
+            if (close == std::string::npos) break;
+            std::string inside = name.substr(open + 1, close - open - 1);
+            if (!expand(inside)) return false;
+            name.replace(open, close - open + 1, inside);
+        }
+        return expand(name);
     }
 
     // ngspice-47 reads repeat counts when it reads the outermost compound
@@ -549,6 +634,85 @@ static void alter_control_device(std::vector<std::string> args, const ControlBin
     }
 }
 
+// set and unset: the variables that shape the files of wrdata. The others are
+// logged and not used.
+static void set_control_variable(ControlBindings& bindings, std::vector<std::string> args, bool on) {
+    if (!bindings.expand_arguments(args)) return;
+    const auto text = fmt::format("{}", fmt::join(args, " "));
+    const auto equal = text.find('=');
+    const auto name = util::to_upper_copy(util::trim_copy(text.substr(0, equal)));
+    auto& format = bindings.file_format;
+    if (name == "WR_SINGLESCALE") {
+        format.one_scale = on;
+    } else if (name == "WR_VECNAMES") {
+        format.with_names = on;
+    } else if (name == "APPENDWRITE") {
+        format.append = on;
+    } else if (name == "NUMDGT") {
+        const auto digits = on && equal != std::string::npos ? safe_stoi(text.substr(equal + 1), "numdgt")
+                                                             : std::optional(DataFileRequest{}.digits);
+        if (!digits) return;
+        format.digits = std::clamp(*digits, 1, std::numeric_limits<Real>::max_digits10 - 1);
+    } else {
+        spdlog::info("{}: the variable is not used: {}", on ? "SET" : "UNSET", text);
+    }
+}
+
+// setplot <plot>: that wrdata and print take from here on, until the next analysis
+static void choose_plot(ControlBindings& bindings, const std::vector<std::string>& args) {
+    if (args.empty()) return;  // ngspice lists the plots
+    const auto found = std::ranges::find_if(bindings.plots, [&](const auto& plot) {
+        return util::equals_icase(plot.name, args.front());
+    });
+    if (found == bindings.plots.end()) {
+        bindings.current.reset();
+        spdlog::warn("setplot {}: no analysis before it has that plot ({})", args.front(),
+                     fmt::join(bindings.plots | std::views::transform(&ControlBindings::Plot::name), ", "));
+        return;
+    }
+    bindings.current = *found;
+    static const std::map<AnalysisRequest::Kind, std::string> kTables = {
+        {AnalysisRequest::Kind::OP, "op"}, {AnalysisRequest::Kind::DC, "dc"}, {AnalysisRequest::Kind::TRAN, "tran"},
+        {AnalysisRequest::Kind::AC, "ac"}, {AnalysisRequest::Kind::DISTO, "disto"}};
+    if (const auto table = kTables.find(found->kind); table != kTables.end()) {
+        bindings.last_analysis = table->second;
+        if (found->nth + 1 < bindings.named[found->kind]) {
+            spdlog::warn("setplot {}: print goes on writing to the table of the last {} analysis", found->name, table->second);
+        }
+    }
+}
+
+// wrdata <file> <signal> ...: signals of the analysis before it, or of that of
+// setplot, in a file that the program writes after that analysis
+static void request_data_file(const ControlBindings& bindings, const ControlCommand& cmd,
+                              std::vector<AnalysisRequest>& order) {
+    using Kind = AnalysisRequest::Kind;
+    if (cmd.args.size() < 2) {
+        spdlog::warn("wrdata takes the name of a file and signals: {}", cmd.raw_command);
+        return;
+    }
+    if (!bindings.current) {
+        spdlog::warn("{}: there is no analysis to write from; not written", cmd.raw_command);
+        return;
+    }
+    const auto [plot, kind, nth] = *bindings.current;
+    if (kind != Kind::OP && kind != Kind::DC && kind != Kind::TRAN && kind != Kind::AC && kind != Kind::NOISE) {
+        spdlog::warn("{}: wrdata writes results of op, dc, tran, ac and noise, not of {}; not written", cmd.raw_command, plot);
+        return;
+    }
+    DataFileRequest file = bindings.file_format;
+    file.path = cmd.args.front();
+    file.signals.assign(cmd.args.begin() + 1, cmd.args.end());
+    if (!bindings.expand_file_name(file.path) || !bindings.expand_arguments(file.signals)) return;
+    std::size_t before = nth;
+    for (auto& request : order) {
+        if (request.kind == kind && before-- == 0) {
+            request.data_files.push_back(std::move(file));
+            return;
+        }
+    }
+}
+
 // More loops than any block nests: each loop leaves and passes the rest on
 // (BREAK asks for at most its own depth)
 constexpr size_t kLeaveControlBlock = std::numeric_limits<size_t>::max();
@@ -577,7 +741,7 @@ static size_t execute_commands_range(
         auto args = cmd.args;
         if (!bindings.expand_arguments(args)) return;
         if (!run_control_analysis(directive, args, cmd.line_number, evaluator, config, circuit, bindings.alterations)) return;
-        if (directive != ".MEAS") bindings.begin_plot();
+        if (directive != ".MEAS") bindings.begin_plot(config.control_sweeps.order);
         if (print_target) bindings.last_analysis = print_target;
     };
 
@@ -708,7 +872,7 @@ static size_t execute_commands_range(
                 config.op_requested = true;
                 config.control_sweeps.order.push_back(
                     {AnalysisRequest::Kind::OP, config.output.print_op_signals.size(), 1, bindings.alterations.size()});
-                bindings.begin_plot();
+                bindings.begin_plot(config.control_sweeps.order);
                 bindings.last_analysis = "op";
                 break;
 
@@ -748,7 +912,7 @@ static size_t execute_commands_range(
             case ControlCommandType::RUN:
                 // The analyses of the netlist's lines, here
                 if (bindings.lines.run(config, bindings.alterations.size())) {
-                    bindings.begin_plot();
+                    bindings.begin_plot(config.control_sweeps.order);
                     bindings.last_analysis.clear();  // print adds to every table
                 } else {
                     spdlog::warn("run: the netlist has no analysis line");
@@ -760,7 +924,16 @@ static size_t execute_commands_range(
                 break;
 
             case ControlCommandType::SET:
-                spdlog::info("SET command recognized (not executed in this phase)");
+            case ControlCommandType::UNSET:
+                set_control_variable(bindings, cmd.args, cmd.type == ControlCommandType::SET);
+                break;
+
+            case ControlCommandType::SETPLOT:
+                choose_plot(bindings, cmd.args);
+                break;
+
+            case ControlCommandType::WRDATA:
+                request_data_file(bindings, cmd, config.control_sweeps.order);
                 break;
 
             case ControlCommandType::FOREACH: {

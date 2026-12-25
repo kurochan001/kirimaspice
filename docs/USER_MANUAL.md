@@ -672,7 +672,7 @@ python3 tools/ngspice_shim.py -b -r out.raw circuit.cir
   ignored with a message.
 - `KIRIMASPICE_BIN` names the program, as `--binary` does.
 - The netlists are read by kirimaspice, with its limits: for example,
-  the `plot` and `set` commands of a `.control` block are skipped.
+  the `plot` command of a `.control` block is skipped.
 - The script's help says it is meant for KiCad and Qucs-S. Use with them
   is not confirmed.
 

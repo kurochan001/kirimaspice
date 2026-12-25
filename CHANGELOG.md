@@ -30,6 +30,10 @@
 - `PWL FILE=<path>` takes the points of a source from a text file, `.PRINT OP` prints
   signals at the operating point, `all` stands for every node voltage and branch current,
   and `.PRINT NOISE` is read.
+- **The command `wrdata` of a `.control` block writes signals to a file,** as columns of numbers in
+  the form of ngspice-47, with `setplot` and the variables `wr_singlescale`, `wr_vecnames`, `numdgt` and
+  `appendwrite`. It was skipped with a warning. It writes only in the folder where the program was started,
+  or below it. [Table files](docs/REFERENCE_MANUAL.md#table-files-wrdata)
 - `.PRINT DC`, `TRAN` and `OP` and the `print` command take an expression of signals without `par('...')`,
   `v(a)-v(b)`, as the `print` of ngspice-47 does. It was left out with a warning.
 - **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and

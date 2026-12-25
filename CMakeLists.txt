@@ -407,6 +407,7 @@ add_library(kirimaspice_lib STATIC
     # Output
     src/output/ssf_writer.cpp
     src/output/ac_csv_writer.cpp
+    src/output/data_table_writer.cpp
     src/output/distortion_csv_writer.cpp
     src/output/monte_carlo_csv.cpp
     src/output/raw_writer.cpp     # (Nutmeg ASCII)

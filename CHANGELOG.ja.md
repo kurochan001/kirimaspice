@@ -24,6 +24,9 @@
   [電源](docs/REFERENCE_MANUAL.ja.md#電源)
 - `PWL FILE=<パス>` は、電源の折れ線の点をテキストファイルから読みます。`.PRINT OP` は動作点での信号を表示し、`all` は
   すべてのノードの電圧と枝の電流を表します。`.PRINT NOISE` も読みます。
+- **`.control` ブロックの `wrdata` コマンドで、信号をファイルに書けます。** ngspice-47 と同じ書式の、数値の列です。`setplot` と、変数
+  `wr_singlescale`、`wr_vecnames`、`numdgt`、`appendwrite` も使えます。これまでは、警告して飛ばしていました。書けるのは、プログラムを
+  起動したフォルダーと、その下だけです。[表のファイル](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata)
 - `.PRINT DC`、`TRAN`、`OP` と `print` コマンドに、信号の式を `par('...')` なしで `v(a)-v(b)` と書けます（ngspice-47 では
   `print` で書ける形です）。これまでは、警告して省いていました。
 - **LTspice 用のネットリストのうち、動くものが増えました。** `C`、`L`、`V` の行の `Rser`、`Lser`、`Rpar`、`Cpar`、`RLshunt` が、

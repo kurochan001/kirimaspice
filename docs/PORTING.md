@@ -95,7 +95,8 @@ programs and means another device.
 | `ngspice -b circuit.cir` | `build/kirimaspice circuit.cir` |
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`, or `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
 | analyses in `.control` | The same order, each with the `alter` settings at its command, then the lines of the netlist. After `run` the lines are not run again, and a command `tran`, `ac`, `dc`, `op` or `sp` without `run` takes the place of its lines. [Divider example](USER_MANUAL.md#choose-the-analyses) |
-| `plot`, `wrdata` (`print` prints its signals in the `.PRINT` table of the analysis before it, and `meas` is read as `.MEASURE`) | the raw file, read with the [Python tools](USER_MANUAL.md#use-the-python-tools); the AC result is always in `<base>_ac.csv` |
+| `wrdata` | read, [in the same form](REFERENCE_MANUAL.md#table-files-wrdata), but only for files in the folder where the program was started, or below it |
+| `plot` (`print` prints its signals in the `.PRINT` table of the analysis before it, and `meas` is read as `.MEASURE`) | the raw file, read with the [Python tools](USER_MANUAL.md#use-the-python-tools); the AC result is always in `<base>_ac.csv` |
 
 The program runs in batch only. It prints the operating point, a summary
 of a DC sweep, the tables of `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC`

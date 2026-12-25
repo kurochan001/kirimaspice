@@ -23,6 +23,7 @@
 #include "kirimaspice/output/ssf_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/ac_csv_writer.hpp"
+#include "kirimaspice/output/data_table_writer.hpp"
 #include "kirimaspice/output/distortion_csv_writer.hpp"
 #include "kirimaspice/output/monte_carlo_csv.hpp"
 #include "kirimaspice/output/raw_writer.hpp"  // (Nutmeg ASCII)
@@ -69,10 +70,12 @@ constexpr int kExitInternalError = 3;
 // The files a run writes; the SSF, WAV, CSV and Touchstone names carry
 // the temperature suffix of a run under a .TEMP list (with_suffix)
 struct OutputFiles {
+    std::string netlist;     // which the run reads, and must not write over
     std::optional<std::string> ssf;
     std::string ac_csv;
     std::string disto_csv;
     std::string touchstone;  // without its extension, .s<ports>p
+    std::string suffix;      // for the files of wrdata
     std::optional<std::string> raw;
     std::optional<std::string> raw_binary;
     std::optional<std::string> wav;
@@ -206,6 +209,36 @@ static std::vector<PrintColumn> print_columns(const std::string& analysis, const
         }
     }
     return columns;
+}
+
+// The files of the wrdata commands that follow an analysis (output::write_data_table).
+// `column_of` gives the values of a signal, or throws std::runtime_error: then
+// the file, whose columns count, is not written, as in ngspice-47.
+static void write_data_files(const std::vector<DataFileRequest>& requests, const OutputFiles& files,
+                             const circuit::CircuitGraph& circuit, const std::string& scale_name,
+                             const std::vector<Real>& scale,
+                             const std::function<output::DataTable::Column(const std::string&)>& column_of) {
+    for (const auto& request : requests) {
+        const std::string path = *with_suffix(request.path, files.suffix);
+        try {
+            if (const auto why = output::refused_data_file(path, files.netlist)) throw std::runtime_error(*why);
+            output::DataTable table{scale_name, scale, {}};
+            for (const auto& signal : named_signals(request.signals, circuit)) {
+                try {
+                    if (util::equals_icase(signal, scale_name)) table.columns.push_back({signal, scale});
+                    else table.columns.push_back(column_of(signal));
+                } catch (const std::runtime_error& e) {
+                    throw std::runtime_error(fmt::format("{}: {}", signal, e.what()));
+                }
+            }
+            output::write_data_table(path, request, table);
+            spdlog::info("wrdata: {} points written to {}", scale.size(), path);
+        } catch (const output::OutputFileError&) {
+            throw;
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("wrdata {} is not written: {}", path, e.what());
+        }
+    }
 }
 
 // One table: `rows` gives, for each point, its value in the first column
@@ -480,7 +513,22 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         spdlog::info("No analysis specified, running the operating point as for .OP");
     }
 
-    const auto run_dc = [&](std::size_t index) {
+    // The files of wrdata with the results of op, dc and tran
+    const auto write_real_files = [&](const std::vector<DataFileRequest>& requests, const std::string& analysis,
+                                      const std::string& scale_name, const auto& points, const auto& scale_of,
+                                      const auto& time_of) {
+        if (requests.empty()) return;
+        std::vector<Real> scale;
+        for (const auto& point : points) scale.push_back(scale_of(point));
+        write_data_files(requests, files, *circuit, scale_name, scale, [&](const std::string& signal) {
+            const auto column = read_column(analysis, signal, *circuit, config);
+            output::DataTable::Column values{signal, {}};
+            for (const auto& point : points) values.values.push_back(column.value_at(point, time_of(point)));
+            return values;
+        });
+    };
+
+    const auto run_dc = [&](std::size_t index, const std::vector<DataFileRequest>& data_files) {
         const auto& sweep = control_sweeps.dc[index].sweep;
         const auto signals = commands_of(control_sweeps.dc, index, &ControlWaveformSweep<DCSweepConfig>::first_print,
                                          config.output.print_dc_signals);
@@ -522,6 +570,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             SimMode::DC, "Measurements for DC Analysis",
             measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names),
             sweep.nested_sweep ? sweep.nested_sweep->source_name : "");
+
+        write_real_files(data_files, "DC", "v-sweep", sweep_result.points, [](const auto& point) { return point.sweep_value; },
+                         [](const auto&) { return 0.0; });
 
         if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
             sweep_result = saved.apply(std::move(sweep_result));
@@ -639,8 +690,10 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 }
 
                 const DenseVector device_values = circuit->device_values(solution);
-                print_operating_point_signals(signals, *circuit, config,
-                                              {0.0, {}, node_voltages, branch_currents, status, 0, device_values});
+                const DCSweepPoint point{0.0, {}, node_voltages, branch_currents, status, 0, device_values};
+                print_operating_point_signals(signals, *circuit, config, point);
+                const auto zero = [](const DCSweepPoint&) { return 0.0; };
+                write_real_files(order[position].data_files, "OP", "op", std::vector{point}, zero, zero);
 
                 // Write SSF/RAW outputs
                 if (output_file && !runs(Kind::TRAN)) {
@@ -772,7 +825,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // initial operating point according to this request's UIC flag.
     std::optional<SimulationConfig> plot_config;
     if (control_sweeps.tran.size() > 1) plot_config.emplace(config);
-    const auto run_tran = [&](std::size_t index, bool last) {
+    const auto run_tran = [&](std::size_t index, bool last, const std::vector<DataFileRequest>& data_files) {
         using Request = ControlWaveformSweep<SimulationConfig::Transient>;
         const auto& requests = control_sweeps.tran;
         const auto& sweep = requests[index].sweep;
@@ -796,6 +849,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
         report_measures(SimMode::TRANSIENT, "Measurements for Transient Analysis",
                         measure::transient_measures(measures, *circuit, result, measure_names));
+
+        const auto time = [](const auto& point) { return point.time; };
+        write_real_files(data_files, "TRAN", "time", result.timepoints, time, time);
 
         // A failed .FOUR ends the sweep after this transient's outputs.
         const bool final_plot = last || result.fourier_failed;
@@ -839,7 +895,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return !file_result.fourier_failed;
     };
 
-    const auto run_ac = [&](std::size_t index, bool last) {
+    const auto run_ac = [&](std::size_t index, bool last, const std::vector<DataFileRequest>& data_files) {
         using Request = ControlWaveformSweep<SimulationConfig::AC>;
         const auto& requests = control_sweeps.ac;
         const auto& sweep = requests[index].sweep;
@@ -856,6 +912,20 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         print_ac_table(signals, *circuit, config, result);
         report_measures(SimMode::AC, "Measurements for AC Analysis",
                         measure::ac_measures(measures, *circuit, result, measure_names));
+        std::vector<Real> frequencies;
+        for (const auto& point : result.frequency_points) frequencies.push_back(point.frequency);
+        write_data_files(data_files, files, *circuit, "frequency", frequencies, [&](const std::string& signal) {
+            const auto column = read_column("AC", signal, *circuit, config, &result.operating_point);
+            const std::size_t nodes = circuit->num_nodes() - 1;
+            output::DataTable::Column values{signal, {}};
+            for (const auto& point : result.frequency_points) {
+                const Complex value = column.expression ? column.expression->value_in(point.solution, nodes)
+                                                        : column.signal.value_in(point.solution, nodes);
+                values.values.push_back(column.part.empty() ? value.real() : solvers::ac_part(value, column.part));
+                if (column.part.empty()) values.imaginary.push_back(value.imag());
+            }
+            return values;
+        });
         if (last) {
             spdlog::info("Writing AC results to CSV: {}", files.ac_csv);
             output::ACCSVWriter writer(files.ac_csv, *circuit);
@@ -903,7 +973,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // input-referred noise at each frequency (NoiseSolver), then their
     // totals over the sweep (solvers::integrated_noise), as ngspice-45.2
     // gives onoise_spectrum, inoise_spectrum, onoise_total and inoise_total
-    const auto run_noise = [&](std::size_t index) {
+    const auto run_noise = [&](std::size_t index, const std::vector<DataFileRequest>& data_files) {
         spdlog::info("Running noise analysis...");
         auto node_of = [&](const std::string& name) -> std::optional<NodeId> {
             if (!circuit->has_node(name)) return std::nullopt;
@@ -934,11 +1004,28 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             std::cout << noise.frequency_points[k] << "\t" << noise.output_noise[k] << "\t"
                       << noise.input_referred_noise[k] << "\n";
         }
-        std::cout << "onoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.output_noise)
-                  << " V\n";
-        std::cout << "inoise_total = "
-                  << solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise) << " "
-                  << input_unit << "\n";
+        const Real output_total = solvers::integrated_noise(noise.frequency_points, noise.output_noise);
+        const Real input_total = solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise);
+        std::cout << "onoise_total = " << output_total << " V\n";
+        std::cout << "inoise_total = " << input_total << " " << input_unit << "\n";
+
+        // wrdata after noise: the densities, or the totals, which ngspice-47
+        // keeps in a plot of their own
+        for (const auto& request : data_files) {
+            const bool totals = std::ranges::any_of(request.signals, [](const std::string& signal) {
+                return util::to_upper_copy(signal).ends_with("NOISE_TOTAL");
+            });
+            write_data_files({request}, files, *circuit, totals ? "noise" : "frequency",
+                             totals ? std::vector<Real>{0.0} : noise.frequency_points, [&](const std::string& signal) {
+                const std::string name = util::to_upper_copy(signal);
+                if (totals && name == "ONOISE_TOTAL") return output::DataTable::Column{signal, {output_total}};
+                if (totals && name == "INOISE_TOTAL") return output::DataTable::Column{signal, {input_total}};
+                if (!totals && name == "ONOISE_SPECTRUM") return output::DataTable::Column{signal, noise.output_noise};
+                if (!totals && name == "INOISE_SPECTRUM") return output::DataTable::Column{signal, noise.input_referred_noise};
+                throw std::runtime_error("the noise is onoise_spectrum and inoise_spectrum, or onoise_total and "
+                                         "inoise_total in a file of their own");
+            });
+        }
         return true;
     };
 
@@ -950,17 +1037,17 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                        [&](const auto& later) { return later.kind == request.kind; });
         const bool success = [&] {
             switch (request.kind) {
-                case Kind::DC: return run_dc(request.index);
+                case Kind::DC: return run_dc(request.index, request.data_files);
                 case Kind::OP: return run_op(k);
                 case Kind::PZ: return run_pz(request.index);
                 case Kind::TF: return run_tf(request.index);
                 case Kind::SENS: return run_sens(request.index, request.count);
                 case Kind::AC_SENS: return run_ac_sens(request.index);
-                case Kind::TRAN: return run_tran(request.index, last);
-                case Kind::AC: return run_ac(request.index, last);
+                case Kind::TRAN: return run_tran(request.index, last, request.data_files);
+                case Kind::AC: return run_ac(request.index, last, request.data_files);
                 case Kind::SP: return run_sp();
                 case Kind::DISTO: return run_disto(request.index, last);
-                case Kind::NOISE: return run_noise(request.index);
+                case Kind::NOISE: return run_noise(request.index, request.data_files);
             }
             return false;
         }();
@@ -1398,8 +1485,8 @@ int main(int argc, char* argv[]) {
                 const std::string base = path_stem(output_file ? *output_file : netlist_file);
                 const std::string ac_csv = *with_suffix(base + "_ac.csv", suffix);
                 const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
-                const OutputFiles files{with_suffix(output_file, suffix), ac_csv, disto_csv, base + suffix, raw_output_file,
-                                        raw_binary_output_file, with_suffix(wav_output_file, suffix),
+                const OutputFiles files{netlist_file, with_suffix(output_file, suffix), ac_csv, disto_csv, base + suffix, suffix,
+                                        raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),
                                         wav_sample_rate, wav_bits_per_sample};
                 // Values that read TEMPER belong to the first temperature
                 NetlistAtTemperature again;

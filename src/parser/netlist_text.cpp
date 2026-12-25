@@ -521,7 +521,8 @@ std::string ac_parts_written_out(const std::string& content) {
         const auto words = util::split_netlist_line(line.substr(0, 200));
         const std::string first = words.empty() ? "" : util::to_upper_copy(words[0]);
         const std::string second = words.size() < 2 ? "" : util::to_upper_copy(words[1]);
-        const bool names_signals = first == ".PRINT" || first == "PRINT" || first.starts_with(".MEAS") || first.starts_with("MEAS");
+        const bool names_signals = first == ".PRINT" || first == "PRINT" || first == "WRDATA" ||
+                                   first.starts_with(".MEAS") || first.starts_with("MEAS");
         if (!title && names_signals && second != "TRAN" && second != "DC") {
             std::string changed;
             auto rest = line.cbegin();

@@ -579,7 +579,7 @@ python3 tools/ngspice_shim.py -b -r out.raw circuit.cir
 - `-o` はプログラムの出力をログファイルにまとめます。ほかのオプションは、メッセージを出して無視します。
 - `KIRIMASPICE_BIN` は、`--binary` と同じくプログラムを指定します。
 - ネットリストを読むのは kirimaspice なので、その制限があります。たとえば、`.control` の中の
-  `plot` や `set` のようなコマンドは実行されません。
+  `plot` は実行されません。
 - スクリプトのヘルプには KiCad と Qucs-S のためとありますが、それらと使えるかは未確認です。
 
 ## ネットリストの部品を使い回す

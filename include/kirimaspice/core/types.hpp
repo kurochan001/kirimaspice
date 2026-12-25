@@ -494,7 +494,10 @@ enum class ControlCommandType {
     TF,         ///< tf <output> <source>
     BREAK,      ///< break [number of enclosing loops]
     DOWHILE,    ///< dowhile <condition>, tested after the body
-    DISTO       ///< disto <dec|oct|lin> <npoints> <fstart> <fstop> [<f2overf1>]
+    DISTO,      ///< disto <dec|oct|lin> <npoints> <fstart> <fstop> [<f2overf1>]
+    WRDATA,     ///< wrdata <file> <signal> ...
+    SETPLOT,    ///< setplot <plot>, such as tran1
+    UNSET       ///< unset <variable>
 };
 
 /// Single control command
@@ -790,6 +793,17 @@ struct ControlWaveformSweep {
     std::size_t first_measure;
 };
 
+/// A table that the wrdata command of a .CONTROL block writes
+/// (output::write_data_table)
+struct DataFileRequest {
+    std::string path;                  ///< as written, from the folder where the program was started
+    std::vector<std::string> signals;  ///< of the analysis, or expressions of them
+    bool one_scale = false;            ///< set wr_singlescale
+    bool with_names = false;           ///< set wr_vecnames
+    bool append = false;               ///< set appendwrite
+    int digits = 8;                    ///< behind the point: set numdgt
+};
+
 /// One analysis that the program runs: by its kind, the place of its request in
 /// the lists of the SimulationConfig, and the settings of the devices for it
 struct AnalysisRequest {
@@ -814,6 +828,8 @@ struct AnalysisRequest {
     /// How many alterations of the .CONTROL block come before it
     /// (parser::ControlAlterations)
     std::size_t alterations = kAllAlterations;
+    /// The files that hold signals of its result
+    std::vector<DataFileRequest> data_files = {};
 };
 
 struct SimulationConfig;

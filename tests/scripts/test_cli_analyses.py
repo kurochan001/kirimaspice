@@ -53,6 +53,49 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^V\(out\) = (\S+) V$", result.stdout),
                          ["3", "2", "1.5", "1", "3"])
 
+    def rows_of_file(self, name):
+        return [[float(word) for word in line.split()] for line in (self.directory / name).read_text().splitlines()]
+
+    def test_wrdata_writes_the_signals_of_its_analysis(self):
+        # The columns and the form of the numbers are those of ngspice-47 (run 2026-12-25)
+        circuit = "t\nV1 a 0 DC 1 AC 1 PWL(0 0 1m 1)\nV2 c 0 1\nR1 a b 1k\nR2 b 0 3k\nR3 c 0 1k\n"
+        result, _ = self.run_deck(
+            circuit + ".control\nop\nwrdata op.txt v(b) i(V1)\ndc v1 0 2 1 v2 0 1 1\nwrdata sweep.txt v(b) v(c)\n"
+            "tran 0.5m 1m\nwrdata tran.txt v(b) v(a) - v(b) -v(a)*2 time\nwrdata 'two words' i(R2)\n"
+            "ac dec 1 1k 10k\nwrdata ac.txt v(b) db(v(b)) vm(b)\n"
+            "set wr_singlescale\nset wr_vecnames\nset numdgt=3\nwrdata named.txt v(b) vm(b)\n"
+            "unset wr_vecnames\nunset numdgt\nset appendwrite\nwrdata named.txt vm(b)\nunset appendwrite\nunset wr_singlescale\n"
+            "noise v(b) v1 dec 1 1k 10k\nwrdata noise.txt onoise_spectrum inoise_spectrum\nwrdata total.txt onoise_total\n"
+            "setplot tran1\nwrdata late.txt v(b)\n"
+            "foreach r 1k 3k\nalter r1=$r\nop\nwrdata r{$r}.txt v(b)\nend\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("warning", result.stderr)
+        self.assertEqual((self.directory / "op.txt").read_text(),
+                         " 0.00000000e+00  7.50000000e-01  0.00000000e+00 -2.50000000e-04 \n")
+        self.assertEqual(self.rows_of_file("sweep.txt"),
+                         [[x, 0.75 * x, x, y] for y in (0, 1) for x in (0, 1, 2)])
+        tran = self.rows_of_file("tran.txt")
+        self.assertEqual([row[0] for row in tran], [0, 0.5e-3, 1e-3])
+        for t, b, _, rest, _, time in tran:
+            self.assertAlmostEqual(b, 750 * t)
+            self.assertAlmostEqual(rest, 250 * t - 2000 * t)  # one column, as ngspice reads the line
+            self.assertEqual(time, t)
+        self.assertEqual(len((self.directory / "two words").read_text().splitlines()), 3)
+        decibels = 20 * math.log10(0.75)
+        self.assertEqual(self.rows_of_file("ac.txt"), [[f, 0.75, 0, f, float(f"{decibels:.8e}"), f, 0.75] for f in (1e3, 1e4)])
+        self.assertEqual((self.directory / "named.txt").read_text().splitlines(), [
+            " frequency  v(b)       v(b)       vm(b)     ",
+            " 1.000e+03  7.500e-01  0.000e+00  7.500e-01 ",
+            " 1.000e+04  7.500e-01  0.000e+00  7.500e-01 ",
+            " 1.00000000e+03  7.50000000e-01 ",
+            " 1.00000000e+04  7.50000000e-01 "])
+        noise = self.rows_of_file("noise.txt")
+        self.assertEqual([len(row) for row in noise], [4, 4])
+        self.assertAlmostEqual(noise[0][1] / math.sqrt(4 * 1.380649e-23 * 300.15 * 750), 1, delta=1e-5)
+        self.assertAlmostEqual(self.rows_of_file("total.txt")[0][1] / (noise[0][1] * math.sqrt(9e3)), 1, delta=1e-5)
+        self.assertEqual(self.rows_of_file("late.txt"), [row[:2] for row in tran])
+        self.assertEqual([self.rows_of_file(f"r{r}.txt")[0][1] for r in ("1k", "3k")], [0.75, 0.5])
+
     def test_print_takes_an_expression_without_par(self):
         circuit = "t\nV1 a 0 DC 1 AC 1 PWL(0 0 1m 1)\nR1 a b 1k\nR2 b 0 3k\n"
         result, _ = self.run_deck(circuit + ".op\n.tran 0.5m 1m\n.ac dec 1 1k 10k\n.print tran v(a)-v(b) -v(a)*2 v(b)\n"
@@ -63,6 +106,56 @@ class CliAnalyses(unittest.TestCase):
         self.assertIn("Frequency (Hz)\tv(b)_real\tv(b)_imag\n", result.stdout)
         self.assertIn(".PRINT AC v(a)-v(b): in AC an expression of signals stands in par('...'); left out", result.stderr)
         self.assertRegex(result.stderr, r"\.PRINT TRAN v\(a\)-v\(x\): [^\n]*x[^\n]*; left out")
+
+    def test_wrdata_takes_the_last_analysis_of_run(self):
+        # ngspice-47 runs AC, DC, the operating point and the transient in this order
+        circuit = "t\nV1 a 0 DC 2 AC 1 PWL(0 0 1m 1)\nR1 a 0 1k\n.op\n.tran 0.5m 1m\n.ac dec 1 1k 10k\n"
+        result, _ = self.run_deck(circuit + ".control\nrun\nwrdata last.txt v(a)\nsetplot ac1\nwrdata ac.txt v(a)\n"
+                                            "setplot op1\nwrdata op.txt v(a)\nsetplot dc1\nwrdata none.txt v(a)\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.rows_of_file("last.txt"), [[0, 0], [0.5e-3, 0.5], [1e-3, 1]])
+        self.assertEqual(self.rows_of_file("ac.txt"), [[1e3, 1, 0], [1e4, 1, 0]])
+        self.assertEqual(self.rows_of_file("op.txt"), [[0, 2]])
+        self.assertIn("setplot dc1: no analysis before it has that plot (ac1, op1, tran1)", result.stderr)
+        self.assertFalse((self.directory / "none.txt").exists())
+        # Each temperature has its file
+        result, _ = self.run_deck("t\nV1 a 0 1\nR1 a b 1k tc1=1e-3\nR2 b 0 1k\n.temp 27 127\n"
+                                  ".control\nop\nwrdata t.txt v(b)\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, value in (("t_27C.txt", 0.5), ("t_127C.txt", 1 / 2.1)):
+            self.assertAlmostEqual(self.rows_of_file(name)[0][1], value, delta=1e-8)
+
+    def test_wrdata_stays_in_the_folder_of_the_run(self):
+        # The netlist names the file, so it must not reach what lies elsewhere
+        outside = self.directory / "outside"
+        inside = self.directory / "work"
+        for folder in (outside, inside, inside / "sub"):
+            folder.mkdir()
+        (outside / "kept.txt").write_text("kept")
+        (inside / "link").symlink_to(outside)
+        (inside / "kept_link.txt").symlink_to(outside / "kept.txt")
+        deck = inside / "deck.cir"
+        refused = {
+            str(outside / "kept.txt"): "an absolute path", "../outside/kept.txt": "it leaves the folder",
+            "sub/../../outside/kept.txt": "it leaves the folder", "link/kept.txt": "a symbolic link leads out",
+            "kept_link.txt": "a symbolic link leads out", ".profile": "hidden", "sub/.x": "hidden",
+            "deck.cir": "it is the netlist", "sub": "no regular file", "sub/": "it names no file"}
+        commands = "".join(f"wrdata {name} v(a)\n" for name in refused)
+        text = f"t\nV1 a 0 1\nR1 a 0 1\n.control\nop\n{commands}wrdata sub/ok.txt v(a)\nwrdata bad.txt v(a) v(b)\n.endc\n.end\n"
+        deck.write_text(text)
+        run = lambda: subprocess.run([str(BINARY), "deck.cir"], cwd=inside, capture_output=True, text=True, timeout=60)
+        result = run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, reason in refused.items():
+            self.assertRegex(result.stderr, rf"wrdata {re.escape(name)} is not written: [^\n]*{reason}")
+        self.assertIn("wrdata bad.txt is not written: v(b): no such node", result.stderr)
+        self.assertEqual((outside / "kept.txt").read_text(), "kept")
+        self.assertEqual(deck.read_text(), text)
+        self.assertEqual([path.name for path in (inside / "sub").iterdir()], ["ok.txt"])
+        self.assertEqual(sorted(path.name for path in inside.iterdir()), ["deck.cir", "kept_link.txt", "link", "sub"])
+        # A folder that is not there is a file that cannot be written: exit code 2
+        deck.write_text("t\nV1 a 0 1\nR1 a 0 1\n.control\nop\nwrdata nowhere/x.txt v(a)\n.endc\n.end\n")
+        self.assertEqual(run().returncode, 2)
 
     def test_quit_ends_the_control_block(self):
         # ngspice-42 leaves at quit (one operating point, run 2026-12-18).

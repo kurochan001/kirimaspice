@@ -279,7 +279,7 @@ bool names_outputs(const std::string& word, bool in_control) {
     static const std::set<std::string> directives = {
         ".PRINT", ".SAVE", ".MEAS", ".MEASURE", ".FOUR", ".FOURIER", ".TF", ".SENS", ".SENSITIVITY", ".WCASE",
         ".OPTIMIZE", ".MC", ".MONTECARLO"};
-    static const std::set<std::string> commands = {"PRINT", "MEAS", "MEASURE", "TF", "SENS"};
+    static const std::set<std::string> commands = {"PRINT", "WRDATA", "MEAS", "MEASURE", "TF", "SENS"};
     return in_control ? commands.contains(word) : directives.contains(word);
 }
 

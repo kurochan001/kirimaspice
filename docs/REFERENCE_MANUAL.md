@@ -2120,8 +2120,8 @@ extra elements:
 - **An expression that cannot be evaluated** is left out of the table with a warning, and
   its measure fails with the reason.
 - `.PRINT DISTO`, `.SAVE`, `.TF` and `.SENS` do not take it.
-- **`.PRINT DC`, `TRAN` and `OP` and the `print` command also take the bare form** `v(a)-v(b)`,
-  without blanks. In AC they do not: there ngspice computes with the phasors, so
+- **`.PRINT DC`, `TRAN` and `OP`, `print` and `wrdata` also take the bare form** `v(a)-v(b)`,
+  without blanks but in `wrdata`. In AC they do not: there ngspice computes with the phasors, so
   that a product differs from `par('...')`.
 
 ### Operating values of transistors and diodes
@@ -2224,8 +2224,10 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   block has it; they do not follow the block then (ngspice-47 runs them once
   more). `print` adds signals to the named table (for example `print tran v(b)`)
   or to that of the analysis before it when the type is omitted.
-  `op` has no such table. `meas` uses the syntax of `.MEASURE`.
-  `plot` and `set` are logged and not executed.
+  After `op` it prints the values, as `.PRINT OP` does. `meas` uses the syntax of `.MEASURE`.
+  `wrdata` writes signals of the analysis before it to a [table in a file](#table-files-wrdata).
+  `setplot tran1` turns `print` and `wrdata` to an earlier analysis, by the name that ngspice
+  gives its result. `plot` is logged and not executed, and so is `set`, but for the variables of `wrdata`.
 - An analysis line counts as every other directive
   does: joined to its `+` continuation lines, in the text of `.INCLUDE`
   and `.LIB` files, in the branch of `.IF` that is taken; a comment never
@@ -2475,6 +2477,40 @@ response at f1 in %:
 ```text
 frequency,f1:v(<node>)_real,...,2f1:v(<node>)_real,2f1:v(<node>)_imag,2f1:v(<node>)_mag_dB,2f1:v(<node>)_phase_deg,2f1:v(<node>)_percent,...
 ```
+
+### Table files (`wrdata`)
+
+The command `wrdata <file> <signal> ...` of a `.control` block writes signals of the analysis
+before it as columns of numbers, for a plotting program or a script:
+
+```spice
+.control
+tran 10n 1m
+wrdata step.txt v(out) i(V1) v(in)-v(out)
+ac dec 20 10 1Meg
+wrdata gain.txt vdb(out) v(out)
+.endc
+```
+
+```text
+ <time>  <v(out)>  <time>  <i(V1)>  <time>  <v(in)-v(out)>
+```
+
+- **The form is that of ngspice-47.** Each signal has two columns, the scale (time, frequency or
+  swept value) and its value, and a complex one three, with the real and the imaginary part. `set wr_singlescale`
+  writes the scale once, `set wr_vecnames` a first line with the names, `set numdgt=<n>` n digits behind
+  the point in place of 8, and `set appendwrite` adds to a file that is there.
+- **The file must lie in the folder where the program was started, or below it.** An absolute path, `..`,
+  a hidden name (`.x`), a symbolic link that leads out and the netlist itself are refused with a warning, and
+  the run goes on. For it is the netlist that names this file, and you may have it from someone else.
+  ngspice-47 writes anywhere. A folder must exist. A file of that name is overwritten.
+- `wrdata` follows `op`, `dc`, `tran`, `ac`, `noise` and `run`, after which it takes the last analysis in the
+  order of ngspice: AC, DC, operating point, transient, noise. For another, put `setplot ac1` before it.
+- After `noise` the signals are `onoise_spectrum` and `inoise_spectrum`, or `onoise_total` and `inoise_total`
+  in a file of their own. ngspice needs `setplot noise1` for the first two.
+- The scale of an operating point and of the noise totals is 0; ngspice-47 repeats the first value there.
+- With a signal that the analysis does not have, the file is not written, as in ngspice-47.
+- `.TEMP` and `.STEP` runs add their endings to the name (`step_27C.txt`).
 
 ### Touchstone (`.SP`)
 
