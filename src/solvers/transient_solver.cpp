@@ -1544,7 +1544,9 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
     // Back onto the grid of dt after a breakpoint between two of its points
     Real dt_grid = dt;
     const Real next_grid = (std::floor(t / dt + 1e-6) + 1.0) * dt;
-    if (next_grid - t < dt * (1.0 - 1e-9)) {
+    // and before the rounding of many steps has put t so far behind its point of
+    // the grid that this point itself would be the next one
+    if (next_grid - t < dt * (1.0 - 1e-9) || next_grid - t > dt * (1.0 + 5e-7)) {
         dt_grid = next_grid - t;
     }
     Real dt_attempt = step_toward(t, t_stop, dt_grid);

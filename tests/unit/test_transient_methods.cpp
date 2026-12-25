@@ -558,6 +558,21 @@ TEST(TransientMethods, StepsGrowWithinTheZeroStabilityOfTheFormula) {
     }
 }
 
+// The rounding of the time adds up over many steps. After 260 000 of them a step
+// of 1e-6 of the others brought the time back to its grid, and the current of a
+// capacitor in such a step is the rounding of its voltage over next to no time.
+TEST(TransientMethods, ManyStepsStayOnTheirGridWithoutATinyOne) {
+    auto deck = parse("itl5=0", "10n 3m", "grid\nV1 a 0 SIN(0 1 1k)\nR1 a 0 1k\n");
+    const auto result = TransientSolver(*deck.circuit, deck.config).solve(0.0, 3e-3, 1e-8);
+    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(result.timepoints.size(), 300001u);
+    Real shortest = 1.0;
+    for (std::size_t k = 1; k < result.timepoints.size(); ++k) {
+        shortest = std::min(shortest, result.timepoints[k].time - result.timepoints[k - 1].time);
+    }
+    EXPECT_GT(shortest, 0.99e-8);
+}
+
 // ITL5 bounds the accepted steps, and 0 is no bound
 TEST(TransientMethods, Itl5OfZeroIsNoLimit) {
     for (const std::string itl5 : {"50", "0"}) {
