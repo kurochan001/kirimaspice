@@ -15,6 +15,7 @@
 #include "kirimaspice/devices/device.hpp"
 
 #include <memory>
+#include <array>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -102,7 +103,8 @@ private:
     }
     /// Stamps the element at a temperature
     template <class Stamp>
-    Sample sample(Real temp, const Checkpoint& start, const DenseVector& node_voltages, const Stamp& stamp) const;
+    void sample(Sample& result, Real temp, const Checkpoint& start, const DenseVector& node_voltages,
+                const Stamp& stamp) const;
     void add(const Sample& sample, MNASystem& mna) const;
     /// Stamps the element, as transient(mna) does or, without it, at DC, and its power
     template <class Transient>
@@ -118,6 +120,7 @@ private:
     mutable bool limited_ = false;
     std::optional<Real> held_;    // the temperature of hold_junction [K]
     mutable MNASystem scratch_;
+    mutable std::array<Sample, 5> samples_;  // of one stamp, kept for their memory
     // AC and noise solve their frequencies in parallel, and an evaluation sets
     // the temperature of the element
     mutable std::mutex small_signal_;

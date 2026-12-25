@@ -67,8 +67,8 @@ Device::Checkpoint HeatedElement::checkpoint() {
 // ---------------------------------------------------------------------- the stamps
 
 template <class Stamp>
-HeatedElement::Sample HeatedElement::sample(Real temp, const Checkpoint& start, const DenseVector& node_voltages,
-                                            const Stamp& stamp) const {
+void HeatedElement::sample(Sample& result, Real temp, const Checkpoint& start, const DenseVector& node_voltages,
+                           const Stamp& stamp) const {
     // From the same state each time, so that the limiting of the voltages,
     // which goes on from the last evaluation, gives the same ones
     if (start) start();
@@ -80,7 +80,9 @@ HeatedElement::Sample HeatedElement::sample(Real temp, const Checkpoint& start, 
     }
     stamp(scratch_);
 
-    Sample result{scratch_.G, std::vector<Real>(nodes.size()), std::vector<Real>(nodes.size())};
+    std::swap(result.g, scratch_.G);
+    result.b.assign(nodes.size(), 0.0);
+    result.current.assign(nodes.size(), 0.0);
     for (std::size_t k = 0; k < nodes.size(); ++k) {
         if (nodes[k] == NODE_GND || std::ranges::find(nodes, nodes[k]) != nodes.begin() + k) continue;
         result.b[k] = scratch_.b[nodes[k] - 1];
@@ -90,7 +92,6 @@ HeatedElement::Sample HeatedElement::sample(Real temp, const Checkpoint& start, 
             result.current[k] += result.g.values[e] * core::safe_get_node_voltage(node_voltages, result.g.cols[e] + 1);
         }
     }
-    return result;
 }
 
 void HeatedElement::add(const Sample& sample, MNASystem& mna) const {
@@ -113,9 +114,12 @@ void HeatedElement::stamp_at(MNASystem& mna, const DenseVector& node_voltages, c
     };
     const Checkpoint start = element_->checkpoint();
     if (held_) {
-        const Sample still = transient ? sample(*held_, start, node_voltages, *transient)
-                                       : sample(*held_, start, node_voltages, dc);
-        add(still, mna);
+        if (transient) {
+            sample(samples_[0], *held_, start, node_voltages, *transient);
+        } else {
+            sample(samples_[0], *held_, start, node_voltages, dc);
+        }
+        add(samples_[0], mna);
         limited_ = false;
         last_ = *held_;
         return;
@@ -124,14 +128,14 @@ void HeatedElement::stamp_at(MNASystem& mna, const DenseVector& node_voltages, c
     // The iterate may lie far from any temperature: a step of a quarter at
     // most, and no temperature at which the element has no parameters
     Real temp = std::clamp(wanted, 0.8 * last_, 1.25 * last_);
-    Sample warm, cold, warm_dc, cold_dc;
+    auto& [warm, cold, warm_dc, cold_dc, unused] = samples_;
     const auto evaluate = [&] {
         const Real above = temp * (1.0 + kTemperatureStep);
-        warm_dc = sample(above, start, node_voltages, dc);
-        cold_dc = sample(temp, start, node_voltages, dc);
+        sample(warm_dc, above, start, node_voltages, dc);
+        sample(cold_dc, temp, start, node_voltages, dc);
         if (!transient) return;
-        warm = sample(above, start, node_voltages, *transient);
-        cold = sample(temp, start, node_voltages, *transient);
+        sample(warm, above, start, node_voltages, *transient);
+        sample(cold, temp, start, node_voltages, *transient);
     };
     for (int halvings = 0;; ++halvings) {
         try {
@@ -203,10 +207,12 @@ void HeatedElement::stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVecto
         element_->set_voltage_limiting(false);
         element_->stamp_transient(system, dc_solution, kChargeStep, IntegrationMethod::BACKWARD_EULER);
     };
-    const Sample warm = sample(temp + step, start, dc_solution, dc), cold = sample(temp - step, start, dc_solution, dc);
-    const Sample warm_charging = sample(temp + step, start, dc_solution, charging);
-    const Sample cold_charging = sample(temp - step, start, dc_solution, charging);
-    const Sample bias = sample(temp, start, dc_solution, dc);
+    auto& [warm, cold, warm_charging, cold_charging, bias] = samples_;
+    sample(warm, temp + step, start, dc_solution, dc);
+    sample(cold, temp - step, start, dc_solution, dc);
+    sample(warm_charging, temp + step, start, dc_solution, charging);
+    sample(cold_charging, temp - step, start, dc_solution, charging);
+    sample(bias, temp, start, dc_solution, dc);
     if (start) start();
     element_->set_temperature(temp);
     element_->stamp_ac(sys, omega, dc_solution);
