@@ -192,6 +192,10 @@ struct AnalysisSignal {
     std::shared_ptr<WaveformExpression> expression = nullptr;  ///< of par('...'), in place of the signal
     std::shared_ptr<const ComputedWaveform> computed = nullptr;  ///< in place of the signal
 
+    /// Whether a command has computed it with complex numbers. Outside AC only
+    /// such a column has an imaginary part, and value_at() gives the real one.
+    bool computed_complex() const { return computed && computed->complex; }
+
     /// At a point of a transient, a DC sweep or an operating point, the one at `place`
     template <class Point>
     Real value_at(const Point& point, Real time, std::size_t place) const {

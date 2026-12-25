@@ -80,6 +80,19 @@ class ControlResults(unittest.TestCase):
         self.assertNotIn("@#", (self.folder / "out.raw").read_text())
         self.assertNotIn("@#", result.stdout)
 
+    def test_complex_waveforms_outside_ac(self):
+        # h is 0.5/(1 + j f/f0) with f0 = 1/(2 pi 500 1n), so that its parts at f0 are 0.25 and -0.25
+        circuit = DIVIDER.replace("R2", "C1 b 0 {1/(2*pi*500*100k)}\nR2")
+        result = self.run_deck(circuit, "ac lin 3 100k 100.0000001k\nlet h = v(b)/v(a)\ndc V1 0 2 1\nlet q = v(a)*ac1.h\n"
+                               "print q v(a) mag(q)\nwrdata parts q v(a)", "--log-level", "warning")
+        self.assertEqual(result.stderr, "")
+        self.assertIn("V1\tq_real\tq_imag\tv(a)\tmag(q)\n0\t0\t0\t0\t0\n1\t0.25\t-0.25\t1\t0.353553\n"
+                      "2\t0.5\t-0.5\t2\t0.707107\n", result.stdout.replace("\t-0\t", "\t0\t"))
+        rows = [[float(x) for x in line.split()] for line in (self.folder / "parts").read_text().splitlines()]
+        for row, v in zip(rows, (0, 1, 2), strict=True):
+            for value, expected in zip(row, (v, v / 4, -v / 4, v, v), strict=True):
+                self.assertAlmostEqual(value, expected, 6)
+
     def test_each_table_has_the_lines_behind_its_setplot(self):
         result = self.run_deck(DIVIDER, "dc V1 0 1 1\nlet p = v(b)*4\ndc V1 0 2 2\nprint v(b)\nmeas dc second max v(b)\nsetplot dc1\nprint p\n"
                                "meas dc first max p\nprint first", "--log-level", "warning")

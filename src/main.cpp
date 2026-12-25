@@ -153,6 +153,15 @@ static std::vector<solvers::AnalysisSignal> print_columns(const std::string& ana
     for (const auto& signal : named_signals(signals, circuit)) {
         try {
             columns.push_back(solvers::read_analysis_signal(analysis, signal, circuit, config, operating_point, waveforms));
+            // The tables of the others hold real numbers: a column for each part
+            if (analysis == "AC" || !columns.back().computed_complex()) continue;
+            const auto whole = columns.back().computed;
+            columns.pop_back();
+            for (const bool imaginary : {false, true}) {
+                auto part = std::make_shared<ComputedWaveform>(ComputedWaveform{whole->title + (imaginary ? "_imag" : "_real"), {}});
+                for (const auto& value : whole->values) part->values.emplace_back(imaginary ? value.imag() : value.real());
+                columns.push_back({part->title, {}, "r", part->title, nullptr, std::move(part)});
+            }
         } catch (const std::exception& e) {
             spdlog::warn(".PRINT {} {}: {}; left out", analysis, signal, e.what());
         }
@@ -481,6 +490,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             output::DataTable::Column values{column.title, {}};
             for (std::size_t k = 0; k < points.size(); ++k) {
                 values.values.push_back(column.value_at(points[k], time_of(points[k]), k));
+                if (column.computed_complex()) values.imaginary.push_back(column.computed->values.at(k).imag());
             }
             return values;
         });
