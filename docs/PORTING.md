@@ -338,7 +338,7 @@ of it here is from a [copy of its help](https://ltwiki.org/LTspiceHelp/LTspiceHe
 | `.meas p avg V(a)*I(R1)`, `.meas y param x*2` | read, as `par('...')` and `param='...'` |
 | `PWL file=load.txt` | [read](REFERENCE_MANUAL.md#points-from-a-file); relative times (`+1u`) are an error |
 | `.lib` with the path of LTspice's own library | an error: copy the cards that the netlist uses |
-| `D` cards with `Ron`, `Roff`, `Vfwd` | these parameters are not used, with a warning |
+| `D` cards with `Ron`, `Roff`, `Vfwd` | [diodes of straight lines](REFERENCE_MANUAL.md#diodes-of-straight-lines) |
 | `VDMOS` cards | read, with [other defaults](REFERENCE_MANUAL.md#power-mosfets-in-ngspice-and-ltspice) |
 | `A` elements (gates, flip-flops), `idt()`, `delay()`, `uplim()` in `B` | not there: an error |
 

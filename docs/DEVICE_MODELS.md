@@ -118,8 +118,17 @@ A diode does not stop conducting when its current is 0. The charge `TT`·I must 
 - **`VP`** makes the recovery soft: the figure's current turns at −3.9 A with `VP` = 0.4,
   and then falls with the time constant `VP`·`TT` = 12 ns.
 
+For the first look at a rectifier or a converter, a card with `RON`, `ROFF`, `VFWD`, `VREV` or
+`RREV` takes straight lines in place of all this, as in LTspice:
+`.model DM D(Ron=0.1 Vfwd=0.5)`.
+
+![Left: forward current. With RON and VFWD alone it is 0 up to 0.5 V and then a straight line of 0.1 Ω; EPSILON rounds the corner over 0.4 V; ILIMIT bends the line towards 5 A. Right: the same for the breakdown at −10 V with RREV, REVEPSILON and REVILIMIT.](figures/device-diode-straight.svg)
+
+It has no charge, no temperature and no noise.
+
 All parameters, the equations and the differences from ngspice and PSpice are
-in the reference manual, [Diode cards](REFERENCE_MANUAL.md#diode-cards).
+in the reference manual, [Diode cards](REFERENCE_MANUAL.md#diode-cards) and
+[Diodes of straight lines](REFERENCE_MANUAL.md#diodes-of-straight-lines).
 
 ## Bipolar transistor
 

@@ -35,6 +35,10 @@
   were not used, and on a `V` they were an error. `10µ`, `.tran 5m`, `.meas top MAX V(a)`,
   `.meas p AVG V(a)*I(R1) FROM 0 TO 1m` and `.meas y PARAM x*2` are read, and `mfg=OnSemi type=silicon` on a card is no error.
   [Netlists written for LTspice](docs/PORTING.md#netlists-written-for-ltspice)
+- **A `D` card with `RON`, `ROFF`, `VFWD`, `VREV` or `RREV` is a diode of straight lines,** as in
+  LTspice, with `EPSILON` and `ILIMIT` for a round corner and a limited current. Before, a warning
+  said that these were not used, and the diode was a junction of 10<sup>−14</sup> A.
+  [Diodes of straight lines](docs/REFERENCE_MANUAL.md#diodes-of-straight-lines)
 - **Sources give noise and random levels in a transient, `TRNOISE` and `TRRANDOM`,** with
   the arguments of ngspice-47: white and 1/f noise, telegraph signals, and four
   distributions. They were errors. The waveforms are the same in every run until

@@ -19,6 +19,7 @@
 #include "kirimaspice/devices/bjt_npn.hpp"
 #include "kirimaspice/devices/bjt_pnp.hpp"
 #include "kirimaspice/devices/epitaxial_layer.hpp"
+#include "kirimaspice/devices/piecewise_diode.hpp"
 #include "kirimaspice/devices/power_mosfet.hpp"
 #include "kirimaspice/devices/self_heating.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"  // Unified MOSFET Level 1
@@ -487,6 +488,16 @@ void CircuitGraph::add_diode(const std::string& name, const std::string& anode, 
         graph_[edge].device_id = id;
     }
     spdlog::debug("Added diode: {} {} {} Is={:.3e}A N={:.3f}", name, anode, cathode, card.is, card.n);
+}
+
+void CircuitGraph::add_piecewise_diode(const std::string& name, const std::string& anode, const std::string& cathode,
+                                       const devices::PiecewiseDiodeParams& params) {
+    const NodeId anode_id = add_node(anode), cathode_id = add_node(cathode);
+    const DeviceId id = next_device_id_++;
+    register_device(name, std::make_shared<devices::PiecewiseDiode>(id, name, anode_id, cathode_id, params));
+    if (auto [edge, success] = boost::add_edge(anode_id, cathode_id, graph_); success) {
+        graph_[edge].device_id = id;
+    }
 }
 
 void CircuitGraph::add_diode(const std::string& name,

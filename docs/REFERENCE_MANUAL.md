@@ -1186,6 +1186,50 @@ the program itself was not run. A card written for it gives other currents here,
 parameters are not implemented. The program names them in a warning and does
 not use them.
 
+#### Diodes of straight lines
+
+A `D` card with `RON`, `ROFF`, `VFWD`, `VREV` or `RREV` is not a junction but three
+straight lines, as in LTspice and in ngspice's code model `sidiode`:
+
+```spice
+Half-wave rectifier
+V1 in 0 SIN(0 10 50)
+D1 in out DM
+R1 out 0 100
+.model DM D(Ron=0.1 Roff=1Meg Vfwd=0.5 Epsilon=0.1)
+.tran 50u 40m
+.end
+```
+
+| Parameter | Meaning | Default |
+| --- | --- | --- |
+| `RON` | resistance of the diode when it conducts | 1 Ω |
+| `ROFF` | resistance when it is off | 1/`GMIN` |
+| `VFWD` | forward voltage from which it conducts | 0 V |
+| `VREV` | breakdown voltage, a positive number | no breakdown |
+| `RREV` | resistance in the breakdown | `RON` |
+| `ILIMIT`, `REVILIMIT` | largest forward and breakdown current | no limit |
+| `EPSILON`, `REVEPSILON` | width of the transition from off to on, and to the breakdown | 0 V |
+
+The current at the voltage V is
+
+> I = V/`ROFF` + f(V − `VFWD`) − f<sub>rev</sub>(−V − `VREV`)
+
+With g = 1/`RON` − 1/`ROFF` and ε = `EPSILON`, f(x) is 0 for x below 0, g·x²/(2ε) up to ε
+and g·(x − ε/2) from there on. A limit makes it `ILIMIT`·tanh(f/`ILIMIT`). f<sub>rev</sub> has
+`RREV`, `REVEPSILON` and `REVILIMIT` in the same places.
+[Figure](DEVICE_MODELS.md#diode)
+
+- The diode has no capacitance, no temperature and no noise. `.OP` and `@d1[id]` give
+  `id`, `vd` and `gd`.
+- `M` counts diodes in parallel. `AREA`, `THERMAL` (an error) and the parameters of a junction on
+  the same card do not act; a warning names them.
+- LTspice was not run. Its help describes the parabola and the tanh without their
+  equations, so the current within the transition and near a limit may differ there.
+- In ngspice-47 (run 2026-12-25) the parabola begins at `VFWD` too. Behind it the current jumps to
+  the line through `VFWD`, with `RON` = 0.1 Ω and `EPSILON` = 0.2 V from 1 A to 2 A; here it goes on without a
+  step. `sidiode` has `ROFF` = `RON` as the default.
+
 ### Bipolar cards
 
 `NPN` and `PNP` cards are of SPICE's Gummel–Poon model. The names, their

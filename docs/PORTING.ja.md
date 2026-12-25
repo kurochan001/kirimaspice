@@ -263,7 +263,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `.meas p avg V(a)*I(R1)`、`.meas y param x*2` | `par('...')`、`param='...'` として読む |
 | `PWL file=load.txt` | [読む](REFERENCE_MANUAL.ja.md#ファイルから読む折れ線)。相対時刻（`+1u`）はエラー |
 | LTspice 付属ライブラリのパスを書いた `.lib` | エラー。使うカードをネットリストに写す |
-| `Ron`、`Roff`、`Vfwd` のある `D` のカード | これらのパラメータは使わず、警告する |
+| `Ron`、`Roff`、`Vfwd` のある `D` のカード | [直線で表すダイオード](REFERENCE_MANUAL.ja.md#直線で表すダイオード)になる |
 | `VDMOS` のカード | 読む。[既定値が違う](REFERENCE_MANUAL.ja.md#ngspice-と-ltspice-のパワー-mosfet) |
 | `A` 素子（ゲート、フリップフロップ）、`B` の `idt()`、`delay()`、`uplim()` | ないのでエラー |
 

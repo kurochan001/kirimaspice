@@ -9,7 +9,8 @@
   tools/device_figures.py --out <dir>     # write somewhere else
 
   diagram          device-symbols: the terminals in the order of the netlist line
-  from runs        device-diode, device-diode-regions, device-diode-recovery, device-bjt, device-bjt-quasi-saturation,
+  from runs        device-diode, device-diode-regions, device-diode-recovery, device-diode-straight, device-bjt,
+                   device-bjt-quasi-saturation,
                    device-power-mosfet, device-mos-levels, device-mos-capacitance,
                    device-bsim4-effects, device-bsim4-tunnelling, device-mos-temperature,
                    device-mos-noise, device-jfet-mesfet, device-switching
@@ -474,6 +475,37 @@ def diode_regions(out, ja, program, facts):
         facts.append("device-diode-regions: " + ", ".join(
             f"{at(full, v):.3g} A at {v} V (IS alone {at(ideal, v):.3g} A, decade {decade(v):.0f} mV)"
             for v in (0.2, 0.3, 0.55, 0.6, 0.75, 0.8, 0.9)))
+
+
+def straight_diode(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 412, t("Diode of straight lines: RON, VFWD, EPSILON and ILIMIT", "直線で表すダイオード：RON、VFWD、EPSILON、ILIMIT"),
+            t("Left: the forward current. With RON and VFWD alone it is 0 up to 0.5 V and then a straight line of 0.1 ohm; "
+              "EPSILON rounds the corner over 0.4 V; ILIMIT bends the line towards 5 A. Right: the same for the breakdown at "
+              "-10 V with RREV, REVEPSILON and REVILIMIT.",
+              "左：順方向の電流。RON と VFWD だけなら 0.5 V まで 0 で、その先は 0.1 Ω の直線。EPSILON は角を 0.4 V の幅で丸め、ILIMIT は"
+              "直線を 5 A に向けて曲げる。右：−10 V の降伏でも、RREV、REVEPSILON、REVILIMIT が同じ働きをする。"))
+    common = "D(RON=0.1 VFWD=0.5 VREV=10 RREV=0.2"
+    sides = (((74, (0, 1.6), (0, 8), "0 1.6 0.01", -1.0), [(k / 5, f"{k / 5:.1f}") for k in range(0, 9, 2)],
+              [("RON, VFWD", "", C_BE), ("+ EPSILON", " EPSILON=0.4", C_TRB), ("+ ILIMIT", " ILIMIT=5", C_TRAP)],
+              t("Forward", "順方向")),
+             ((500, (-12, -9.5), (-8, 0), "-12 -9.5 0.02", -1.0), [(k, minus(str(k))) for k in (-12, -11, -10)],
+              [("VREV, RREV", "", C_BE), ("+ REVEPSILON", " REVEPSILON=0.8", C_TRB),
+               ("+ REVILIMIT", " REVILIMIT=4", C_TRAP)], t("Breakdown", "降伏")))
+    for (x, volts, amperes, sweep, sign), ticks, curves, title in sides:
+        p = Plot(s, x, 58, 334, 272, volts, amperes, ytitle_dx=40)
+        p.frame(ticks, [(k, minus(str(k))) for k in range(int(amperes[0]), int(amperes[1]) + 1, 2)],
+                t("diode voltage [V]", "ダイオードの電圧 [V]"), t("current [A]", "電流 [A]"))
+        for name, extra, color in reversed(curves):
+            curve = program.sweep(f"V1 a 0 0\nD1 a 0 DM\n.model DM {common}{extra})\n.dc V1 {sweep}", "v1", "i(v1)", sign)
+            p.curve([(v, i) for v, i in curve if amperes[0] <= i <= amperes[1]], color)
+            if not ja:
+                facts.append(f"device-diode-straight:{name}: " + ", ".join(
+                    f"{at(curve, v):.3g} A at {v} V" for v in ((0.7, 0.9, 1.0, 1.5) if x < 100 else (-10.4, -10.8, -11, -11.5))))
+        s.text(x, 24, title, size=14, weight="bold")
+        s.legend(x, 44, [(name, color, None) for name, _, color in curves], gap=14)
+    s.text(74, 392, f".model DM {common}); EPSILON=0.4, ILIMIT=5, REVEPSILON=0.8, REVILIMIT=4", size=12, fill=MUTED)
+    save(s, out, "device-diode-straight", ja)
 
 
 def diode_recovery(out, ja, program, facts):
@@ -1073,7 +1105,7 @@ def switching(out, ja, program, facts):
     save(s, out, "device-switching", ja)
 
 
-RUNS = [diode, diode_regions, diode_recovery, bipolar_curves, quasi_saturation, power_mosfet, self_heating, mos_levels,
+RUNS = [diode, diode_regions, diode_recovery, straight_diode, bipolar_curves, quasi_saturation, power_mosfet, self_heating, mos_levels,
         mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature, mos_noise, jfet_mesfet, switching]
 
 

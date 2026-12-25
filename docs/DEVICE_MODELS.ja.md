@@ -110,8 +110,15 @@ D1 a 0 DM
 - **`VP`** があると、ゆっくり回復します（ソフトリカバリ）。図の電流は、`VP` = 0.4 では −3.9 A で折り返し、時定数
   `VP`·`TT` = 12 ns で減ります。
 
+整流回路やコンバータの大まかな動きを見るときは、カードに `RON`、`ROFF`、`VFWD`、`VREV`、`RREV` のどれかを書くと、LTspice と同じく、
+上のすべての代わりに直線を使います。例：`.model DM D(Ron=0.1 Vfwd=0.5)`
+
+![左：順方向の電流。RON と VFWD だけなら 0.5 V まで 0 で、その先は 0.1 Ω の直線。EPSILON は角を 0.4 V の幅で丸め、ILIMIT は直線を 5 A に向けて曲げる。右：−10 V の降伏でも、RREV、REVEPSILON、REVILIMIT が同じ働きをする。](figures/device-diode-straight.ja.svg)
+
+電荷も、温度による変化も、雑音もありません。
+
 すべてのパラメータと式、ngspice や PSpice との違いは、リファレンスマニュアルの
-[ダイオードのカード](REFERENCE_MANUAL.ja.md#ダイオードのカード)にあります。
+[ダイオードのカード](REFERENCE_MANUAL.ja.md#ダイオードのカード)と[直線で表すダイオード](REFERENCE_MANUAL.ja.md#直線で表すダイオード)にあります。
 
 ## バイポーラトランジスタ
 

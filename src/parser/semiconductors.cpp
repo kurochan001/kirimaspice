@@ -7,6 +7,7 @@
 
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/diode.hpp"
+#include "kirimaspice/devices/piecewise_diode.hpp"
 #include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
@@ -26,6 +27,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <limits>
@@ -136,6 +138,54 @@ static devices::DiodeParams read_diode_card(const ModelDefinition& model, const 
     return card;
 }
 
+// Whether a diode's card asks for straight lines in place of the junction, by
+// one of the five names that make LTspice take them
+static bool is_piecewise_diode(const ModelDefinition& model) {
+    return std::ranges::any_of(std::array{"ron", "roff", "vfwd", "vrev", "rrev"},
+                               [&](const char* key) { return model.params.contains(key); });
+}
+
+static devices::PiecewiseDiodeParams read_piecewise_diode_card(const ModelDefinition& model, const std::string& name,
+                                                               ParseState& state) {
+    devices::PiecewiseDiodeParams card;
+    const std::string what = "Diode model " + name;
+    const auto read = [&](const std::string& key, Real value, bool may_be_zero) {
+        if (!(value > 0.0 || (may_be_zero && value == 0.0))) {
+            throw ParseError(fmt::format("{}: {} must {}", what, util::to_upper_copy(key),
+                                         may_be_zero ? "not be negative" : "be positive"), state.line_number);
+        }
+        return value;
+    };
+    std::vector<std::string> unused;
+    for (const auto& [key, value] : model.params) {
+        if (key == "ron") card.on_resistance = read(key, value, false);
+        else if (key == "roff") card.off_resistance = read(key, value, false);
+        else if (key == "rrev") card.reverse_resistance = read(key, value, false);
+        else if (key == "vfwd") card.forward_voltage = read(key, value, true);
+        else if (key == "vrev") card.breakdown_voltage = read(key, value, true);
+        else if (key == "ilimit") card.forward_limit = read(key, value, false);
+        else if (key == "revilimit") card.reverse_limit = read(key, value, false);
+        else if (key == "epsilon") card.forward_transition = read(key, value, true);
+        else if (key == "revepsilon") card.reverse_transition = read(key, value, true);
+        else if (key != "level" || value != 1.0) unused.push_back(key);
+    }
+    warn_unused_card_names(state, what, unused);
+    return card;
+}
+
+// D<name> <anode> <cathode> <model> with such a card
+static void parse_piecewise_diode(const std::vector<std::string>& tokens, const ModelDefinition& model,
+                                  const std::string& model_name, const std::string& dev_name, ParseState& state) {
+    if (heats_itself(tokens, 3)) {
+        throw ParseError(fmt::format("{}: a diode with RON, ROFF, VFWD, VREV or RREV has no temperature, so no THERMAL",
+                                     dev_name), state.line_number);
+    }
+    for (std::size_t i = 4; i < tokens.size(); ++i) warn_unused_token(state, dev_name, tokens[i]);
+    state.circuit->add_piecewise_diode(dev_name, tokens[1], tokens[2],
+                                       read_piecewise_diode_card(model, model_name, state));
+    state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
+}
+
 // The index of the model token of a D line: 3, or 4 where a node for the
 // temperature stands before the model, D<name> <a> <c> <tj> <model> THERMAL
 std::size_t diode_model_index(const std::vector<std::string>& tokens, const SimulationConfig& config) {
@@ -170,6 +220,10 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
         if (!model) throw UnresolvedDefinition(fmt::format("Undefined diode model: {}", name), state.line_number);
         if (model->device_type != DeviceType::DIODE) {
             throw ParseError(fmt::format("Model {} is not a DIODE model", name), state.line_number);
+        }
+        if (is_piecewise_diode(*model)) {
+            parse_piecewise_diode(tokens, *model, name, dev_name, state);
+            return;
         }
         card = read_diode_card(*model, name, heated, state);
         if (heated) heat_path = read_heat_path(*model, dev_name, "rth0", "cth0", 0.0, state);

@@ -326,6 +326,7 @@ add_library(kirimaspice_lib STATIC
     src/devices/random_waveform.cpp
     src/devices/behavioral_source.cpp
     src/devices/diode.cpp
+    src/devices/piecewise_diode.cpp
     src/devices/bjt.cpp         # BJT: one Gummel-Poon device for NPN and PNP
     src/devices/bjt_params.cpp  # BJT parameters from a card
     src/devices/epitaxial_layer.cpp  # Collector of a BJT in quasi-saturation

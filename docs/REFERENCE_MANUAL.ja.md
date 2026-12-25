@@ -982,6 +982,47 @@ PSpice の式は、Reference Guide（OrCAD 版の「Diode」の節）で確か�
 `BV_MAX`、`ID_MAX`、`PD_MAX`、`TE_MAX`、`LEVEL=3` とそのレイアウトのパラメータには対応していません。警告で名指しし、
 使いません。
 
+#### 直線で表すダイオード
+
+`D` のカードに `RON`、`ROFF`、`VFWD`、`VREV`、`RREV` のどれかがあると、接合ではなく、三つの直線のダイオードになります。LTspice と、
+ngspice のコードモデル `sidiode` にあるものです。
+
+```spice
+Half-wave rectifier
+V1 in 0 SIN(0 10 50)
+D1 in out DM
+R1 out 0 100
+.model DM D(Ron=0.1 Roff=1Meg Vfwd=0.5 Epsilon=0.1)
+.tran 50u 40m
+.end
+```
+
+| パラメータ | 意味 | 既定値 |
+| --- | --- | --- |
+| `RON` | 導通しているときの抵抗 | 1 Ω |
+| `ROFF` | オフのときの抵抗 | 1/`GMIN` |
+| `VFWD` | 導通し始める順方向の電圧 | 0 V |
+| `VREV` | 降伏電圧。正の数で書く | 降伏しない |
+| `RREV` | 降伏しているときの抵抗 | `RON` |
+| `ILIMIT`、`REVILIMIT` | 順方向と降伏の電流の上限 | なし |
+| `EPSILON`、`REVEPSILON` | オフから導通へ、オフから降伏へ移る電圧の幅 | 0 V |
+
+電圧 V での電流は次のとおりです。
+
+> I = V/`ROFF` + f(V − `VFWD`) − f<sub>rev</sub>(−V − `VREV`)
+
+g = 1/`RON` − 1/`ROFF`、ε = `EPSILON` とすると、f(x) は、x が 0 より小さければ 0、ε までは g·x²/(2ε)、その先は g·(x − ε/2) です。
+上限があれば `ILIMIT`·tanh(f/`ILIMIT`) になります。f<sub>rev</sub> では、`RREV`、`REVEPSILON`、`REVILIMIT` が同じ役目をします。
+[図](DEVICE_MODELS.ja.md#ダイオード)
+
+- 容量も、温度による変化も、雑音もありません。`.OP` と `@d1[id]` が示すのは、`id`、`vd`、`gd` です。
+- `M` は並列の個数です。`AREA` と、同じカードにある接合のパラメータは使わず、警告で名指しします。`THERMAL` はエラーです。
+- LTspice は実行していません。ヘルプには放物線と tanh を使うとあるだけで、式はないので、移り変わりの途中と上限の近くの
+  電流は LTspice と違うかもしれません。
+- ngspice-47（2026-12-25 に実行）でも、放物線は `VFWD` から始まります。しかし、その終わりで、電流は `VFWD` を通る直線へ跳びます。
+  `RON` = 0.1 Ω、`EPSILON` = 0.2 V なら 1 A から 2 A です。kirimaspice では段差なく続きます。`sidiode` の `ROFF` の既定値は
+  `RON` です。
+
 ### バイポーラトランジスタのカード
 
 `NPN` と `PNP` のカードは、SPICE の Gummel–Poon モデルです。名前、既定値、式は ngspice（マニュアルの 7.3.3 節）と同じで、

@@ -29,6 +29,9 @@
   `.meas top MAX V(a)`、`.meas p AVG V(a)*I(R1) FROM 0 TO 1m`、`.meas y PARAM x*2` も読み、カードの `mfg=OnSemi type=silicon` は
   エラーになりません。
   [LTspice 用のネットリスト](docs/PORTING.ja.md#ltspice-用のネットリスト)
+- **`D` のカードに `RON`、`ROFF`、`VFWD`、`VREV`、`RREV` のどれかがあると、直線で表すダイオードになります。** LTspice と同じで、
+  `EPSILON` で角を丸め、`ILIMIT` で電流を抑えられます。これまでは「使わない」と警告し、10<sup>−14</sup> A の接合として計算していました。
+  [直線で表すダイオード](docs/REFERENCE_MANUAL.ja.md#直線で表すダイオード)
 - **過渡解析で、電源から雑音と乱数を出せます（`TRNOISE`、`TRRANDOM`）。** 引数は ngspice-47 と同じで、白色雑音、1/f 雑音、
   電信雑音と、4 種類の分布を使えます。これまではエラーでした。波形は何度実行しても同じで、`.OPTIONS SEED` で変わります。
   [過渡解析での雑音と乱数の電源](docs/REFERENCE_MANUAL.ja.md#過渡解析での雑音と乱数の電源)

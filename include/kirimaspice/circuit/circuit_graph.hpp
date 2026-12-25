@@ -37,6 +37,7 @@ class CurrentSource;
 class BehavioralSource;
 class Diode;
 struct DiodeParams;
+struct PiecewiseDiodeParams;
 struct PowerMosfetParams;
 struct HeatPathCard;
 // MOSFET_N and MOSFET_P are type aliases defined in mosfet_level1.hpp
@@ -264,6 +265,9 @@ public:
     ///        card's values [K]
     void add_diode(const std::string& name, const std::string& anode, const std::string& cathode,
                    const devices::DiodeParams& card);
+    /// A diode of straight lines, from a card with RON, ROFF, VFWD, VREV or RREV
+    void add_piecewise_diode(const std::string& name, const std::string& anode, const std::string& cathode,
+                             const devices::PiecewiseDiodeParams& params);
     void add_diode(const std::string& name,
                   const std::string& anode,
                   const std::string& cathode,
