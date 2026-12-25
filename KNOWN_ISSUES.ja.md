@@ -327,6 +327,10 @@ ngspice について書いていることは、それぞれのマニュアルに
   チャネルの抵抗として使っています。`VTH0=0.4 RGATEMOD=2 RSHG=5`、W/L = 10 µm / 1 µm、V<sub>G</sub> = 0.7 V（200 Ω を
   通す）、ドレインから 1.2 V へ 2 kΩ の回路で、100 MHz のドレインの雑音は 10.233 nV/√Hz、ngspice-47 では 10.215 です
   （2026-12-25 に実行）。
+- **BSIM4 の `RDSMOD=1` の直列抵抗は、ngspice-47 より 1 mΩ 小さくなります。** ngspice-47 は、カードが抵抗を 0 とする場合も含めて、
+  ドレインとソースに 1 mΩ ずつ加えています。`VTH0=0.4 U0=0.05 TOXE=2n RDSMOD=1 RSW=0 RDW=0 RDSW=0`、W/L = 100 µm / 0.1 µm、
+  V<sub>G</sub> = 1.5 V、V<sub>D</sub> = 0.1 V のドレイン電流は、ここでは `RDSMOD=0` と同じ 30.468 mA、ngspice-47 では
+  30.452 mA です（2026-12-25 に実行）。
 - **AC 解析で、`GIDLMOD=1` と `KGIDL` を使う BSIM4 のリーク電流が、ngspice-47 と違います。** `KGIDL` の係数は、バルクと
   ドレインの間の電圧で変わります。ngspice-47 の AC 解析は、ドレイン電圧によるこの変化を入れていません。`KGIDL=0.3`、
   `FGIDL=0.4`、`RGIDL=0.7` の例では、V<sub>G</sub> = −1 V、V<sub>D</sub> = 1.2 V、V<sub>B</sub> = 0 で、ngspice-47 の AC の

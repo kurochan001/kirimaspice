@@ -476,6 +476,12 @@ says otherwise.
   `VTH0=0.4 RGATEMOD=2 RSHG=5`, W/L = 10 µm / 1 µm, V<sub>G</sub> = 0.7 V behind
   200 Ω and 2 kΩ from the drain to 1.2 V, the noise at the drain is 10.233 nV/√Hz
   at 100 MHz, and 10.215 there (run 2026-12-25).
+- **BSIM4's series resistances of `RDSMOD=1` are 1 mΩ smaller than in
+  ngspice-47,** which adds 1 mΩ at the drain and at the source, also where the
+  card asks for no resistance. With `VTH0=0.4 U0=0.05 TOXE=2n RDSMOD=1 RSW=0
+  RDW=0 RDSW=0`, W/L = 100 µm / 0.1 µm, V<sub>G</sub> = 1.5 V and V<sub>D</sub> =
+  0.1 V, the drain current is 30.468 mA, that of `RDSMOD=0`, and 30.452 mA there
+  (run 2026-12-25).
 - **In AC, BSIM4's leakage with `GIDLMOD=1` and `KGIDL` differs from
   ngspice-47.** The factor of `KGIDL` depends on the voltage between bulk
   and drain. The AC of ngspice-47 leaves its change with the drain voltage
