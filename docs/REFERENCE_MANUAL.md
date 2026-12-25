@@ -344,7 +344,7 @@ semiconductor devices do.
 | VCCS | `G<name> <n+> <n-> <nc+> <nc-> <gm>` or `G<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` |
 | CCVS | `H<name> <n+> <n-> <Vcontrol> <r>` or `H<name> <n+> <n-> POLY(<n>) <V1> ... <p0> <p1> ...` | `<Vcontrol>` must be a `V` source |
 | Behavioural source | `B<name> <n+> <n-> I=<expr>` or `V=<expr>` | [behavioural sources](#behavioural-sources) |
-| Diode | `D<name> <anode> <cathode> [<model> [<area>]] [PJ=<v>] [IS=<v>] [N=<v>]` |
+| Diode | `D<name> <anode> <cathode> [<tj>] [<model> [<area>]] [PJ=<v>] [IS=<v>] [N=<v>] [THERMAL]` |
 | Bipolar transistor | `Q<name> <c> <b> <e> <NPN\|PNP\|model> [<area>] [parameters]` |
 | MOSFET and related | `M<name> <d> <g> <s> [<b>] <NMOS\|PMOS\|model> [parameters]` | model `LEVEL` selects the device |
 | MESFET | `Z<name> <d> <g> <s> [<NMF\|PMF\|model> [<area>]] [parameters]` |
@@ -1044,7 +1044,7 @@ conductance and the capacitance of 34 cards from −12 to 0.95 V at 27 and 85 °
 | `IBV` below `IS`·`BV`/Vt, or 0 | `IBV` at −`BV`; 1 mA for 0 | the saturation current at −`BV` |
 | `TBV1` | PSpice's: above 0 it raises `BV` | another name of `TCV`: above 0 it lowers `BV` |
 | `TBV2`, `TIKF`, `IBVL`, `NBVL` | PSpice's | not used |
-| `JSW` without `NS` | `NS` = `N` everywhere | `N` in the current, 1 in its temperature law |
+| `JSW` without `NS` | `NS` = `N` everywhere | `N` in the current, 1 in its temperature law; with `RSW`, 1 in both |
 | `JSW` without `NS` and `RSW`, with `BV` | `IBV` at −`BV` | the sidewall's part of it is lost |
 | `JTUNSW` with `RSW` | the voltage behind `RSW` | the voltage behind `RS` |
 | `TLEV=2` with `GAP1` or `GAP2` | `CJO` by equation 7.14 of its manual | the band gap of silicon in one place |
@@ -1058,7 +1058,8 @@ the program itself was not run. A card written for it gives other currents here,
 - **it gives `BV` without `IBV` or `NBV`.** PSpice's defaults are 10<sup>−10</sup> A
   and 1, those here 1 mA and `N`.
 
-`RTH0` and `CTH0` (self-heating), the limits `FV_MAX`,
+`RTH0` and `CTH0` act with `THERMAL` on the element line
+([Self-heating](#self-heating-of-power-devices)). The limits `FV_MAX`,
 `BV_MAX`, `ID_MAX`, `PD_MAX` and `TE_MAX`, and `LEVEL=3` with its layout
 parameters are not implemented. The program names them in a warning and does
 not use them.
@@ -1207,10 +1208,12 @@ of this program.
 
 ```text
 M<name> <drain> <gate> <source> <model> [M=<copies>] [TEMP=<°C>] [DTEMP=<°C>]
+M<name> <drain> <gate> <source> [<tj> <tc>] <model> THERMAL [M=<copies>] ...
 ```
 
 The bulk is at the source. A fourth node before the model, as LTspice's
-schematics write it, must be the source.
+schematics write it, must be the source. With `THERMAL` the transistor
+[heats itself](#self-heating-of-power-devices).
 
 | Part | Parameters (default) |
 | --- | --- |
@@ -1309,8 +1312,80 @@ LTspice was not run. By its help
 - `SUBTHRES`, `PHI`, and `L` and `W`, on the card or on the element line, are named in a
   warning and not used.
 
-Not implemented: the limits such as `VGS_MAX`, which are named in a warning, and the
-self-heating of ngspice, `THERMAL` on the element line, which is an error. `RTHJC`, `RTHCA` and `CTHJ` act only with it.
+The limits such as `VGS_MAX` are not implemented and are named in a warning.
+`RTHJC`, `RTHCA` and `CTHJ` act only with `THERMAL`.
+
+### Self-heating of power devices
+
+With the word `THERMAL` on its line a power MOSFET with a `VDMOS` card, or a diode,
+heats itself, as in ngspice (sections 7.2 and 7.7 of its manual). The temperature is
+the voltage of a node, and the power flows into that node, 1 A for 1 W.
+
+![Left: drain current over the drain voltage for five gate voltages. With THERMAL the currents of 6, 7 and 8 V fall with the drain voltage, where without it they are flat. Right: a switched load. The temperature of the junction rises by 12 to 15 K in each pulse and falls again; that of the case rises slowly to 52 °C.](figures/device-self-heating.svg)
+
+```text
+M<name> <drain> <gate> <source> [<tj> <tc>] <model> THERMAL
+D<name> <anode> <cathode> [<tj>] <model> THERMAL
+```
+
+| | `VDMOS` | Diode |
+| --- | --- | --- |
+| Nodes | `<tj>` and `<tc>`, the temperatures of the junction and of the case in °C | `<tj>`, the temperature of the junction in K above that of the circuit |
+| Their names, when the line has none | `<name>#tj`, `<name>#tc` | `<name>#tj` |
+| Thermal resistances [K/W] | `RTHJC` from the junction to the case (needed), `RTHCA` from the case to the ambient (23) | `RTH0` from the junction to the ambient (needed) |
+| Heat capacity of the junction [J/K] | `CTHJ` (10<sup>−5</sup>) | `CTH0` (10<sup>−5</sup>) |
+
+- **The ambient** has the temperature of the circuit, or that of `TEMP` or `DTEMP` on the line.
+- **The power** is the sum of V·I over all parts of the device, its resistances and the body
+  diode too. The currents that charge its capacitances bring no heat.
+- **Every part** has the temperature of the junction. The temperature
+  laws are those of the [diode](#diode-temperature) and of the [power MOSFET](#power-mosfet-cards):
+  without `TCVTH`, `TRD1` and the like on the card, only `KP`, `RQ` and the body diode follow it.
+- **The nodes take other elements.** A capacitor from `<tc>` to ground is the heat capacity of
+  the case, a resistor to a voltage source a cooler of that temperature,
+  and a resistor between the `<tc>` of two transistors a common heat sink. A voltage source at `<tj>`
+  holds the temperature.
+- **`M`** stands for that number of devices, each with its own way for the heat:
+  the temperature stays the same, and `M` times the power flows. `AREA` makes one larger
+  diode on the same `RTH0`.
+- **Under `UIC`** the nodes start at 0 V as any other, which is 0 °C for a `VDMOS`. Write
+  `.ic V(tj)=27 V(tc)=27`.
+- **At the operating point** the devices warm up from the ambient
+  ([how](SOLVER_ALGORITHMS.md#operating-point)). When the power grows faster with the temperature than
+  the heat can leave, there is none, and the program ends with an error that names a
+  thermal runaway.
+- **AC, `.NOISE` and the other small-signal analyses** take the device at its temperature and
+  let the signal move it.
+
+```spice
+A heated switch with a heat sink
+VG g0 0 PULSE(0 10 1m 1u 1u 1m 2m)
+RG g0 g 10
+VDD dd 0 60
+RL dd d 6
+M1 d g 0 tj tc QM THERMAL
+CC tc 0 10m
+.model QM VDMOS(VTO=3 KP=0.5 RD=0.1 RS=20m TCVTH=-5m TRD1=6m
++               CGS=0.3n CGDMAX=0.3n CGDMIN=10p CJO=0.2n
++               RTHJC=0.5 RTHCA=1 CTHJ=2m)
+.tran 10u 40m
+.measure tran TMAX MAX V(tj)
+.end
+```
+
+The operating points of seven `VDMOS` cards (N and P channel, eight bias points) and of
+three diode cards agree with ngspice-47 within 2·10<sup>−5</sup> (run 2026-12-25), but for the cases
+of the two tables above and these:
+
+| Case | kirimaspice | ngspice-47 |
+| --- | --- | --- |
+| `RTHJC` or `RTH0` missing | an error | the device stays cold, without a message |
+| `RTHCA` missing | 23 K/W | the same; its manual says 1000 |
+| The heat of `RG` and `RDS` | part of the power | left out |
+| A diode with `M` | `M` diodes, each with its `RTH0` | one `RTH0` for all: a rise of 85.5 K in place of 48.2 K with `M=2` in one case |
+| AC | at low frequency the slope of the operating points | another value: −1.38 where its own operating points give −1.24, as here |
+| Several operating points, as with diodes in parallel | the one that the devices reach from the ambient | one of them: another diode carried the current in one case |
+
 
 ### BSIM3 (`LEVEL=8` or `49`)
 

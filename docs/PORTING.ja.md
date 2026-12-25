@@ -66,7 +66,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | **10** | **BSIMSOI 4** | **SiC MOSFET** |
 | 55〜58、60、68、73 | SOI のモデル、HiSIM2、HiSIM_HV | エラー |
 | 11、12、20、21 | マニュアルの表にない | GaN HEMT、FinFET、VDMOS、IGBT |
-| `VDMOS` 型のカード | パワー MOSFET | [同じモデル](REFERENCE_MANUAL.ja.md#パワー-mosfet-のカード)。`THERMAL` はない |
+| `VDMOS` 型のカード | パワー MOSFET | [同じモデル](REFERENCE_MANUAL.ja.md#パワー-mosfet-のカード)。`THERMAL` もある |
 
 **ドットのコマンド。**
 
@@ -190,7 +190,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 ### モデル
 
 - [ ] **モデルが読むパラメータ。** カードと素子の行で使わないものは、どのモデルも警告で名指しします
-  （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)）。ダイオードは、ngspice の `LEVEL=1` のうち、`RTH0`、`CTH0` と `BV_MAX` などの上限のほかをすべて読みます。**`TBV1` の意味は PSpice と同じで、** `BV` が温度とともに
+  （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)）。ダイオードは、ngspice の `LEVEL=1` のうち、`BV_MAX` などの上限のほかをすべて読みます。**`TBV1` の意味は PSpice と同じで、** `BV` が温度とともに
   増えます。ngspice-47 では `TCV` の別名で、減ります
   （[ngspice と PSpice のダイオード](REFERENCE_MANUAL.ja.md#ngspice-と-pspice-のダイオード)）。
   バイポーラトランジスタは、ngspice の `LEVEL=1` をすべて読みます。**PSpice の `PNP` のカードには、** ngspice と同じく

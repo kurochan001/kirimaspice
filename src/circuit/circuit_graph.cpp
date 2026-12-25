@@ -20,6 +20,7 @@
 #include "kirimaspice/devices/bjt_pnp.hpp"
 #include "kirimaspice/devices/epitaxial_layer.hpp"
 #include "kirimaspice/devices/power_mosfet.hpp"
+#include "kirimaspice/devices/self_heating.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"  // Unified MOSFET Level 1
 #include "kirimaspice/devices/mosfet_level3.hpp"  // Unified MOSFET Level 3
 #include "kirimaspice/devices/mosfet_bsim3.hpp"  // Unified BSIM3 template
@@ -1967,6 +1968,23 @@ void CircuitGraph::register_device(const std::string& name,
     }
     devices_.push_back(device);
     device_map_.emplace(device_key(name), device);
+}
+
+void CircuitGraph::add_self_heating(const std::string& name, std::size_t first, const std::string& junction,
+                                    const std::optional<std::string>& case_node, const devices::HeatPathCard& card,
+                                    Real copies) {
+    const NodeId tj = add_node(junction);
+    const auto tc = case_node ? std::optional(add_node(*case_node)) : std::nullopt;
+    const auto scale = case_node ? devices::JunctionScale::CELSIUS : devices::JunctionScale::RISE;
+    for (std::size_t i = first; i < devices_.size(); ++i) {
+        devices_[i] = std::make_shared<devices::HeatedElement>(devices_[i], tj, scale);
+        device_map_.at(device_key(devices_[i]->name())) = devices_[i];
+    }
+    const DeviceId id = next_device_id_++;
+    const auto path = std::make_shared<devices::HeatPath>(id, name + "#thermal", tj, tc, card);
+    path->set_parallel_copies(copies);
+    register_device(name + "#thermal", path);
+    if (auto [edge, success] = boost::add_edge(tj, tc.value_or(NODE_GND), graph_); success) graph_[edge].device_id = id;
 }
 
 std::uint32_t CircuitGraph::num_devices() const {

@@ -12,6 +12,8 @@
 #include "kirimaspice/devices/voltage_source.hpp"  // Source scaling/sweep
 #include "kirimaspice/devices/current_source.hpp"  // Source scaling
 #include "kirimaspice/devices/resistor.hpp"
+#include "kirimaspice/devices/self_heating.hpp"
+#include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
 #include "kirimaspice/solvers/parallel_stamper.hpp"
 #include "kirimaspice/core/constants.hpp"
@@ -130,11 +132,11 @@ void DCSolver::build_mna_system(const DenseVector& node_voltages) {
     // Stamp all devices
     stamp_devices(node_voltages);
 
-    // Nodes held at a voltage (hold_node_voltages): a Norton source of
-    // kHoldConductance to ground at the held value
-    for (const auto& [row, voltage] : held_nodes_) {
-        mna_.G.add_entry(row, row, kHoldConductance);
-        mna_.b[row] += kHoldConductance * voltage;
+    // Nodes held at a voltage (hold_node_voltages, solve_by_warming): a
+    // Norton source to ground at the held value
+    for (const auto& [row, voltage, conductance] : held_nodes_) {
+        mna_.G.add_entry(row, row, conductance);
+        mna_.b[row] += conductance * voltage;
     }
 
     spdlog::debug("Built MNA system: nnz={}", mna_.G.nnz());
@@ -152,7 +154,7 @@ void DCSolver::hold_node_voltages(const std::map<std::string, Real>& voltages) {
             spdlog::warn("V({})={} ignored: ground is 0 V", node_name, voltage);
             continue;
         }
-        held_nodes_.emplace_back(static_cast<std::uint32_t>(node_id - 1), voltage);
+        held_nodes_.push_back({static_cast<std::uint32_t>(node_id - 1), voltage});
     }
 }
 
@@ -253,10 +255,10 @@ bool DCSolver::check_convergence(const DenseVector& x_new, const DenseVector& x_
             }
         });
     }
-    for (const auto& [row, voltage] : held_nodes_) {
+    for (const HeldNode& held : held_nodes_) {
         residual.add([&](MNASystem& mna) {
-            mna.G.add_entry(row, row, kHoldConductance);
-            mna.b[row] += kHoldConductance * voltage;
+            mna.G.add_entry(held.row, held.row, held.conductance);
+            mna.b[held.row] += held.conductance * held.voltage;
         }, true);
     }
     if (extra_gmin > 0.0) {
@@ -484,6 +486,14 @@ ConvergenceStatus DCSolver::solve(DenseVector& solution, SolverStats& stats) {
         for (const auto& device : circuit_.get_devices()) device->reset_state();
     }
 
+    std::vector<const devices::HeatPath*> heat_paths;
+    for (const auto& device : circuit_.get_devices()) {
+        if (const auto* path = dynamic_cast<const devices::HeatPath*>(device.get())) heat_paths.push_back(path);
+    }
+    return heat_paths.empty() ? solve_circuit(solution, stats) : solve_by_warming(heat_paths, solution, stats);
+}
+
+ConvergenceStatus DCSolver::solve_circuit(DenseVector& solution, SolverStats& stats) {
     // Check if source stepping is enabled
     if (config_.dc.enable_source_stepping) {
         return solve_with_source_stepping(solution, stats);
@@ -499,6 +509,119 @@ ConvergenceStatus DCSolver::solve(DenseVector& solution, SolverStats& stats) {
         return status;
     }
     return solve_with_fallback(solution, stats, status);
+}
+
+// The heat of a device raises its current, and that its heat: Newton's method
+// may leave for the branch of the equations below the ambient, or stop at a
+// point that no device stays at. In time a junction follows
+//   C dT/dt = P(T) - G T,
+// so each step holds it at its last temperature through C / h, with h the
+// step: a conductance that falls from 10 G to 0 as long as the junctions keep
+// to small steps of temperature.
+ConvergenceStatus DCSolver::solve_by_warming(const std::vector<const devices::HeatPath*>& paths,
+                                             DenseVector& solution, SolverStats& stats) {
+    constexpr Real kLargestStep = 50.0;    // [K]
+    constexpr Real kHottest = 2000.0;      // [K]
+    struct Junction {
+        const devices::HeatPath* path;
+        std::uint32_t row;
+    };
+    const auto held_before = held_nodes_;
+    std::vector<Junction> junctions;
+    for (const auto* path : paths) {
+        const NodeId node = path->nodes().front();
+        const auto row = static_cast<std::uint32_t>(node - 1);
+        if (node == NODE_GND || std::ranges::any_of(held_before, [&](const HeldNode& h) { return h.row == row; })) continue;
+        junctions.push_back({path, row});
+    }
+
+    // The start: every junction at the ambient, or at the voltage of a .NODESET
+    for (const Junction& j : junctions) {
+        Real start = j.path->idle_voltage();
+        for (const auto& [name, voltage] : config_.nodeset) {
+            if (circuit_.has_node(name) && circuit_.get_node_id(name) == j.row + 1) start = voltage;
+        }
+        held_nodes_.push_back({j.row, start});
+    }
+    // At these temperatures the circuit is one like any other
+    DenseVector x;
+    ConvergenceStatus status;
+    {
+        std::vector<devices::HeatedElement*> heated;
+        for (const auto& device : circuit_.get_devices()) {
+            if (auto* element = dynamic_cast<devices::HeatedElement*>(device.get())) heated.push_back(element);
+        }
+        const auto let_go = [&](void*) { for (auto* element : heated) element->hold_junction(std::nullopt); };
+        const std::unique_ptr<void, decltype(let_go)> guard(this, let_go);
+        for (auto* element : heated) {
+            for (const HeldNode& h : held_nodes_) {
+                if (h.row + 1 == element->junction()) element->hold_junction(h.voltage);
+            }
+        }
+        status = solve_circuit(x, stats);
+    }
+    held_nodes_ = held_before;
+    if (status != ConvergenceStatus::SUCCESS || junctions.empty()) {
+        solution = std::move(x);
+        return status;
+    }
+
+    Real slowness = 10.0, release = 1e-2;  // C / (h G), and below what the step has no end
+    std::uint32_t steps = 0;
+    const Junction* hottest = &junctions.front();
+    const auto temperature = [&](const Junction& j) { return j.path->kelvin(x[j.row]); };
+    const auto celsius = [&](const Junction& j) { return temperature(j) - core::celsius_to_kelvin(0.0); };
+    while (slowness < 1e8 && ++steps <= 1000 && temperature(*hottest) < kHottest) {
+        const bool released = slowness < release;
+        if (!released) {
+            for (const Junction& j : junctions) {
+                held_nodes_.push_back({j.row, x[j.row], slowness * j.path->conductance()});
+            }
+        }
+        // The limiting of voltages and temperatures goes on from the last
+        // evaluation: a step that fails must not leave it far away
+        std::vector<devices::Device::Checkpoint> states;
+        for (const auto& device : circuit_.get_devices()) {
+            if (auto state = device->checkpoint()) states.push_back(std::move(state));
+        }
+        DenseVector next;
+        SolverStats step;
+        {
+            const util::QuietLog quiet(spdlog::level::off);
+            status = solve_standard(next, step, &x, 2);
+        }
+        held_nodes_ = held_before;
+        stats.total_iterations += step.total_iterations;
+        stats.jacobian_evals += step.jacobian_evals;
+        stats.linear_solves += step.linear_solves;
+        stats.function_evals += step.function_evals;
+        const bool small = status == ConvergenceStatus::SUCCESS &&
+                           std::ranges::all_of(junctions, [&](const Junction& j) {
+                               return std::abs(next[j.row] - x[j.row]) <= kLargestStep;
+                           });
+        spdlog::debug("DC: warming step {} at C / (h G) = {:.3g}: {}, {} was at {:.2f} C", steps, slowness,
+                      small ? "taken" : "too long", hottest->path->name(), celsius(*hottest));
+        if (!small) {
+            for (const auto& restore : states) restore();
+            if (released) release *= 1e-2;
+            slowness *= 5.0;
+            continue;
+        }
+        x = std::move(next);
+        hottest = &*std::ranges::max_element(junctions, {}, temperature);
+        if (released) {
+            spdlog::info("DC: the heated devices settled in {} steps, {} at {:.1f} C", steps, hottest->path->name(),
+                         celsius(*hottest));
+            solution = std::move(x);
+            last_solution_ = solution;
+            return ConvergenceStatus::SUCCESS;
+        }
+        slowness /= 3.0;
+    }
+    spdlog::error("DC: the temperature of a self-heated device does not settle; {} passed {:.0f} C (thermal runaway)",
+                  hottest->path->name(), celsius(*hottest));
+    solution = std::move(x);
+    return ConvergenceStatus::MAX_ITERATIONS;
 }
 
 ConvergenceStatus DCSolver::solve_by_newton(DenseVector& solution, SolverStats& stats) {
@@ -528,9 +651,9 @@ ConvergenceStatus DCSolver::solve_by_newton(DenseVector& solution, SolverStats& 
             }
             const auto row = static_cast<std::uint32_t>(node_id - 1);
             const bool held = std::any_of(held_nodes_.begin(), held_nodes_.end(),
-                                          [row](const auto& h) { return h.first == row; });
+                                          [row](const HeldNode& h) { return h.row == row; });
             if (!held) {
-                held_nodes_.emplace_back(row, voltage);
+                held_nodes_.push_back({row, voltage});
             }
         }
         DenseVector held_solution;

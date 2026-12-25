@@ -328,6 +328,7 @@ add_library(kirimaspice_lib STATIC
     src/devices/bjt_params.cpp  # BJT parameters from a card
     src/devices/epitaxial_layer.cpp  # Collector of a BJT in quasi-saturation
     src/devices/power_mosfet.cpp     # Cards of type VDMOS
+    src/devices/self_heating.cpp     # THERMAL of a VDMOS and of a diode
     src/devices/mosfet_junctions.cpp # Bulk junctions shared by MOS levels 1 and 3
     src/devices/mosfet_level1.cpp    # Unified Level 1 template (MOSFET_N/P)
     src/devices/mosfet_level3.cpp    # Unified Level 3 template (MOSFET_Level3_N/P)

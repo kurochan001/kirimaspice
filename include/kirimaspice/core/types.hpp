@@ -109,6 +109,8 @@ enum class DeviceType {
     EPITAXIAL_LAYER,   ///< Collector of a bipolar transistor in quasi-saturation
     POWER_MOSFET_N, POWER_MOSFET_P, ///< Channel of a card of type VDMOS
     DRIFT_RESISTANCE,  ///< Its drain resistance with quasi-saturation
+    HEATED_ELEMENT,    ///< An element of a device with THERMAL, at the temperature of its junction
+    HEAT_PATH,         ///< The thermal resistances and the heat capacity of such a device
 };
 
 /// Numerical integration method

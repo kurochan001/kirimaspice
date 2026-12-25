@@ -273,7 +273,7 @@ TSTOP を取ります。
 | 電源 | voltage_source、current_source（どちらも `waveform.hpp` の波形と一緒に）、behavioral_source、vcvs、vccs、cccs、ccvs |
 | ダイオードとバイポーラ | diode、bjt（bjt_npn と bjt_pnp は別名）、epitaxial_layer（バイポーラトランジスタの `RCO` の層 `<名前>#rco`） |
 | MOSFET | mosfet_base、mosfet_level1、mosfet_level3、mosfet_bsim3（bsim3_core と一緒に）、mosfet_bsim4（bsim4_core とそのパラメータと一緒に。bsim_equations は BSIM3 と BSIM4 に共通の方程式）、mosfet_sic、finfet |
-| パワー素子とそのほか | power_mosfet（`VDMOS` 型のカード。チャネルと、ドレインの抵抗 `<名前>#rd`。ボディダイオードには diode を使う）、gan_hemt、vdmos（`LEVEL=20`）、igbt、jfet、mesfet、scr、triac |
+| パワー素子とそのほか | power_mosfet（`VDMOS` 型のカード。チャネルと、ドレインの抵抗 `<名前>#rd`。ボディダイオードには diode を使う）、self_heating（`THERMAL`。`HeatedElement` は素子の一部分をノードの温度で計算し、`HeatPath`（`<名前>#thermal`）はその熱を周囲へ運ぶ）、gan_hemt、vdmos（`LEVEL=20`）、igbt、jfet、mesfet、scr、triac |
 | ミックスドシグナルの境界 | bridge（`DacBridge` と `AdcBridge`。`A` の素子） |
 
 MOSFET のモデルは、`Polarity`（`polarity.hpp`）についてのクラステンプレートです。GaN HEMT、IGBT、JFET、

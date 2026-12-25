@@ -39,7 +39,10 @@
   [バイポーラトランジスタのカード](docs/REFERENCE_MANUAL.ja.md#バイポーラトランジスタのカード)
 - **ngspice や LTspice にある `VDMOS` 型のパワー MOSFET のカードを使えます。** `.model QM VDMOS(pchan Vto=-4 Kp=30 Rd=20m
   Cgdmax=1n ...)` のように書きます。弱反転、準飽和、ゲート電荷、ボディダイオード、温度特性を計算します。これまではエラーでした。
-  自己発熱の `THERMAL` には対応していません。[パワー MOSFET のカード](docs/REFERENCE_MANUAL.ja.md#パワー-mosfet-のカード)
+  [パワー MOSFET のカード](docs/REFERENCE_MANUAL.ja.md#パワー-mosfet-のカード)
+- **パワー MOSFET とダイオードの自己発熱を計算します。** ngspice と同じく、素子の行に `THERMAL` と書き、`VDMOS` のカードでは `RTHJC`、
+  `RTHCA`、`CTHJ`、`D` のカードでは `RTH0`、`CTH0` で熱抵抗と熱容量を指定します。接合とケースの温度は、ノードの電圧になります。
+  [パワー素子の自己発熱](docs/REFERENCE_MANUAL.ja.md#パワー素子の自己発熱)
 - **寸法ごとに分かれた BSIM3 と BSIM4 のカードを使えます。** `nch` と書いたトランジスタは、ngspice と同じく、`LMIN`、`LMAX`、
   `WMIN`、`WMAX` の範囲に自分の寸法が入るカード（`nch.1`、`nch.2` …）を使います。これまではエラーでした。BSIM4 では、
   ビニング用のパラメーター（`LVTH0`、`WVTH0`、`PVTH0` など）も読みます。これまでは警告で名指しするだけで使っていなかったので、

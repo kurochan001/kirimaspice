@@ -997,6 +997,10 @@ add_executable(test_diode_recovery unit/test_diode_recovery.cpp)
 target_link_libraries(test_diode_recovery PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_diode_recovery PROPERTIES TIMEOUT 1200)
 
+add_executable(test_self_heating unit/test_self_heating.cpp)
+target_link_libraries(test_self_heating PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_self_heating PROPERTIES TIMEOUT 1200)
+
 add_executable(test_bjt_gummel_poon unit/test_bjt_gummel_poon.cpp)
 target_link_libraries(test_bjt_gummel_poon PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bjt_gummel_poon PROPERTIES TIMEOUT 1200)

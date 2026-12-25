@@ -56,8 +56,11 @@
 - **Power MOSFET cards of type `VDMOS`,** as ngspice and LTspice have them: `.model QM
   VDMOS(pchan Vto=-4 Kp=30 Rd=20m Cgdmax=1n ...)`, with weak inversion,
   quasi-saturation, the gate charge, the body diode and the temperature. They were an error.
-  Without the self-heating of `THERMAL`.
   [Power MOSFET cards](docs/REFERENCE_MANUAL.md#power-mosfet-cards)
+- **Self-heating of power MOSFETs and diodes,** `THERMAL` on the element line with
+  `RTHJC`, `RTHCA` and `CTHJ` of a `VDMOS` card or `RTH0` and `CTH0` of a `D` card, as in ngspice. The
+  temperatures of the junction and of the case are the voltages of nodes.
+  [Self-heating](docs/REFERENCE_MANUAL.md#self-heating-of-power-devices)
 - **BSIM3 and BSIM4 cards of a process with several sizes.** A transistor
   that names `nch` takes the card `nch.1`, `nch.2`, ... whose `LMIN`, `LMAX`,
   `WMIN` and `WMAX` hold its size, as in ngspice. It was an error. BSIM4 also

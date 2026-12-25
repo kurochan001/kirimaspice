@@ -339,7 +339,7 @@ BJT, the level-1 MOSFET and the resistor keep a parameter set through
 | sources | voltage_source, current_source (both with a waveform of `waveform.hpp`), behavioral_source, vcvs, vccs, cccs, ccvs |
 | diodes and bipolar | diode, bjt (bjt_npn and bjt_pnp are aliases), epitaxial_layer (a bipolar transistor's layer of `RCO`, `<name>#rco`) |
 | MOSFET | mosfet_base, mosfet_level1, mosfet_level3, mosfet_bsim3 (with bsim3_core), mosfet_bsim4 (with bsim4_core and its parameters; bsim_equations has the equations that BSIM3 and BSIM4 share), mosfet_sic, finfet |
-| power and others | power_mosfet (cards of type `VDMOS`: the channel, and the drain resistance `<name>#rd`; the body diode is a diode), gan_hemt, vdmos (`LEVEL=20`), igbt, jfet, mesfet, scr, triac |
+| power and others | power_mosfet (cards of type `VDMOS`: the channel, and the drain resistance `<name>#rd`; the body diode is a diode), self_heating (`THERMAL`: `HeatedElement` evaluates one part of a device at the temperature of a node, and `HeatPath`, `<name>#thermal`, carries its heat to the ambient), gan_hemt, vdmos (`LEVEL=20`), igbt, jfet, mesfet, scr, triac |
 | mixed-signal boundary | bridge (`DacBridge` and `AdcBridge`, the `A` element) |
 
 The MOSFET models are class templates over `Polarity` (`polarity.hpp`).

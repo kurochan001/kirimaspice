@@ -585,8 +585,11 @@ static std::vector<std::string> rename_body_line(
             tokens.push_back(model);
             break;
         }
-        case 'R': case 'C': case 'L': case 'V': case 'I': case 'D': case 'B':
+        case 'R': case 'C': case 'L': case 'V': case 'I': case 'B':
             nodes(1, 2);
+            break;
+        case 'D':
+            nodes(1, diode_model_index(tokens, config) - 1);
             break;
         case 'E': case 'G':
             if (auto form = read_poly_form(tokens, type, line_number)) {

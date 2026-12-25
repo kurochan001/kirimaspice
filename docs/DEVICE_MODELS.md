@@ -364,6 +364,15 @@ ngspice and LTspice, so that the cards of manufacturers for those programs can b
   voltage falls, all of the gate current goes into `CGD`, and the gate voltage
   stands still. This part sets how fast the transistor switches.
 - **The body diode** from the source to the drain is on the same card, with `IS`, `RB`, `CJO`, `TT`, `VP` and `BV`.
+- **`THERMAL`** on the element line lets the transistor heat itself. The nodes `tj` and `tc` have the
+  temperatures of the junction and of the case:
+
+![Left: drain current over the drain voltage for five gate voltages. With THERMAL the currents of 6, 7 and 8 V fall with the drain voltage, where without it they are flat. Right: a switched load. The temperature of the junction rises by 12 to 15 K in each pulse and falls again; that of the case rises slowly to 52 °C.](figures/device-self-heating.svg)
+
+At a gate voltage of 8 V and 20 V on the drain this transistor reaches 161 °C, and carries 4.5 A in place of
+6.0 A: `KP` falls and `RD` grows. At 4 V it carries a little more than when cold, as the threshold falls
+too. There a transistor that is kept partly on can run away.
+[Self-heating of power devices](REFERENCE_MANUAL.md#self-heating-of-power-devices)
 
 All parameters, the equations and the differences from the other programs are in the reference manual,
 [Power MOSFET cards](REFERENCE_MANUAL.md#power-mosfet-cards).

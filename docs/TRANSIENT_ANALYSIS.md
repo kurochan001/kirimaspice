@@ -794,6 +794,7 @@ The model details below identify the quantities integrated and the limitations.
 | SiC, GaN, FinFET | Capacitances through `device_utils::CapacitorHistory`, by the chosen method |
 | MESFET | `CDS` as above. The change of Statz's gate charge over a step goes to the gate–source and gate–drain branches, to each the part along its own voltage, and the selected method integrates both |
 | `VDMOS` card | The charges of `CGS` and `CGD`, `CGD` integrated over its voltage, through `device_utils::CapacitorHistory`, by the chosen method; the body diode as the diode |
+| `THERMAL` of a `VDMOS` or a diode | The selected method integrates the heat capacity `CTHJ` or `CTH0` at the node of the junction, and the charges of the device at its temperature |
 | VDMOS, `LEVEL=20` | `CDS` as above. `CGS` and the `CGD` that depends on the drain–source voltage go through `MeyerGateHistory`, as Meyer's capacitances do |
 | IGBT | `CGE` and `CCE` through the shared capacitor helper for every method; the tail is the stored-carrier current, a lag of `TAU` behind the channel current, integrated exactly between accepted points |
 | Switches `S`, `W` | A step has one state from its start to its end, so it ends where a switch turns (`Device::switched_at`, `TransientSolver::retry_at_switching`); the integration starts again there |

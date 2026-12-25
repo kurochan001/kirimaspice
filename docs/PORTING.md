@@ -75,7 +75,7 @@ programs and means another device.
 | **10** | **BSIMSOI 4** | **SiC MOSFET** |
 | 55 to 58, 60, 68, 73 | SOI models, HiSIM2, HiSIM_HV | Error |
 | 11, 12, 20, 21 | Not in the manual's table | GaN HEMT, FinFET, VDMOS, IGBT |
-| A card of type `VDMOS` | Power MOSFET | [The same model](REFERENCE_MANUAL.md#power-mosfet-cards), without `THERMAL` |
+| A card of type `VDMOS` | Power MOSFET | [The same model](REFERENCE_MANUAL.md#power-mosfet-cards), with `THERMAL` |
 
 **Dot commands.**
 
@@ -239,7 +239,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **The parameters the models read.** Every model names in a warning what
   it does not use of its card and of its element line
   ([Reference Manual](REFERENCE_MANUAL.md#models)). The diode reads all of
-  ngspice's `LEVEL=1` but `RTH0`, `CTH0` and the limits such as
+  ngspice's `LEVEL=1` but the limits such as
   `BV_MAX`. **`TBV1` means here what it means in PSpice,** a rising `BV`; ngspice-47
   takes it for its `TCV`, a falling one
   ([Diodes in ngspice and PSpice](REFERENCE_MANUAL.md#diodes-in-ngspice-and-pspice)).

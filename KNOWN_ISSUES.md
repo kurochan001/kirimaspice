@@ -88,8 +88,8 @@ document also lists differences not decided there.
   with R1 on node `a` and R2 on node `c`, both programs make `c_vmeas_0`
   and `a_vmeas_1` (run on 2026-12-06). For ngspice-45.2 this is not
   confirmed.
-- **The diode has no self-heating (`RTH0`, `CTH0`) and no `LEVEL=3`,**
-  and names them in a warning. Where its other parameters give other
+- **The diode has no `LEVEL=3`,**
+  and names it in a warning. Where its other parameters give other
   results than in ngspice-47 and PSpice is listed under
   [Diodes in ngspice and PSpice](docs/REFERENCE_MANUAL.md#diodes-in-ngspice-and-pspice).
   Its currents differ from ngspice-45.2's by 6·10<sup>−6</sup> at most with
@@ -194,9 +194,11 @@ document also lists differences not decided there.
   the quasi-saturation are in the reference manual,
   [Bipolar cards](docs/REFERENCE_MANUAL.md#bipolar-cards). VBIC, HICUM, and
   `XCJC2` and `XCJS` of PSpice are not implemented.
-- **The power MOSFET of `VDMOS` cards has no self-heating.**
-  `THERMAL` on its line is an error. The defaults are ngspice's, not LTspice's
+- **The defaults of `VDMOS` cards are ngspice's, not LTspice's**
   ([Power MOSFET cards](docs/REFERENCE_MANUAL.md#power-mosfets-in-ngspice-and-ltspice)).
+- **Only diodes and `VDMOS` cards heat themselves (`THERMAL`),** and of several operating
+  points the program gives the one that the devices reach from the ambient temperature
+  ([Self-heating](docs/REFERENCE_MANUAL.md#self-heating-of-power-devices)).
 - **`.MODEL` has no SCR or TRIAC type:** both take `NAME=value`
   parameters on their lines only, and a model name there is an error.
 - **`.SENS` gives the sensitivities to the parameters the devices expose

@@ -1030,6 +1030,16 @@ the transient run above reaches at 2 ms. When Newton's method alone does not con
 stepping and then source stepping are tried, and last Gmin stepping by decades from 10 mS
 (`.OPTIONS OP_FALLBACK=0` turns that off); the other convergence aids run only when
 `.OPTIONS` asks for them.
+
+A device with [`THERMAL`](REFERENCE_MANUAL.md#self-heating-of-power-devices) heats itself: its heat
+changes its current, and the current its heat. Newton's method may then leave for a solution
+below the ambient temperature, or find one that no device would stay at. So the first solve
+holds every junction at the ambient, and the next ones follow the warming up in time,
+`C dT/dt = P(T) − T/R` with `T` above the ambient, by backward Euler. Each step begins at the solution of the last. The step
+grows by 3 when no junction moved by more than 50 K, and shrinks by 5 otherwise, and at the
+end the term `C dT/dt` is left out. Without a balance of the heat the junctions leave
+every bound, and the program names a thermal runaway.
+
 [DC solver](../src/solvers/dc_solver.cpp) · [DC analysis in the architecture](ARCHITECTURE.md#dc-analysis)
 
 ### AC, transfer function and noise

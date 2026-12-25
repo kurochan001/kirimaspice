@@ -48,6 +48,8 @@ POWER = "NPN(IS=1e-14 BF=100 VAF=100 IKF=0.5 NKF={nkf} ISE=1e-13 NE=1.6 RC=0.2{e
 EPITAXY = " RCO=25 VO=8 GAMMA=1e-8"
 VDMOS = "VDMOS(VTO=4 KP=30 RD=20m RS=5m RG=3 RB=10m{extra} CGS=1.5n CGDMAX=1.5n CGDMIN=60p A=0.4 CJO=1n IS=50p)"
 DRIFT = " RQ=0.2 VQ=10"
+HEATED = ("VDMOS(VTO=3 KP=0.5 RD=0.1 RS=20m TCVTH=-5m TRD1=6m CGS=0.3n CGDMAX=0.3n CGDMIN=10p CJO=0.2n IS=1p "
+          "RTHJC=0.5 RTHCA=1 CTHJ=2m)")
 MOS1 = "NMOS(LEVEL=1 VTO=0.45 KP=302u LAMBDA=0.08 GAMMA=0.5 PHI=0.85 TOX=4n)"
 MOS3 = ("NMOS(LEVEL=3 VTO=0.45 UO=350 TOX=4n NSUB=2e17 GAMMA=0.5 VMAX=1e5 THETA=0.15 ETA=0.003 KAPPA=0.3 "
         "XJ=0.05u NFS=2e11)")
@@ -655,6 +657,52 @@ def power_mosfet(out, ja, program, facts):
     save(s, out, "device-power-mosfet", ja)
 
 
+def self_heating(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 430, t("Power MOSFET: self-heating", "パワー MOSFET：自己発熱"),
+            t("Left: drain current over the drain voltage for five gate voltages, with THERMAL and without. At 4 V the "
+              "heat raises the current a little, at 5 V it changes nothing, and at 6, 7 and 8 V the current falls with the drain "
+              "voltage where it is flat without the heat. Right: temperatures of the junction and of the case while the transistor "
+              "switches a load, 1 ms on and 1 ms off. The junction rises by 12 to 15 K in each pulse and falls again, and the "
+              "case warms up slowly and smoothly below it.",
+              "左：五つのゲート電圧でのドレイン電圧とドレイン電流。THERMAL ありとなし。4 V では熱で電流が少し増え、5 V では"
+              "変わらず、6、7、8 V では、熱がなければ平らなところで、ドレイン電圧とともに電流が減る。右：負荷を 1 ms オン、1 ms オフで"
+              "切り替える間の、接合とケースの温度。接合はパルスごとに 12〜15 K 上がってまた下がり、ケースはその下でゆっくり"
+              "滑らかに温まる。"))
+    p = Plot(s, 74, 58, 334, 272, (0, 20), (0, 7))
+    p.frame([(k, str(k)) for k in range(0, 21, 5)], [(k, str(k)) for k in range(8)],
+            t("drain voltage [V]", "ドレインの電圧 [V]"), t("drain current [A]", "ドレイン電流 [A]"))
+    for gate in (4, 5, 6, 7, 8):
+        curves = {}
+        for line, color, dash in (("M1 d g 0 QM", C_REF, "5 4"), ("M1 d g 0 tj tc QM THERMAL", C_TRB, None)):
+            rows, _ = program.run(f"heat\nVG g 0 {gate}\nVD d 0 0\n{line}\n.model QM {HEATED}\n.dc VD 0 20 0.2\n.end\n")
+            curves[line] = [(r["vd"], -r["i(vd)"]) for r in rows]
+            p.curve(curves[line], color, dash=dash, width=2 if not dash else 1.6)
+            if "THERMAL" in line and not ja:
+                facts.append(f"device-self-heating: VG={gate}: {curves[line][-1][1]:.3g} A at 20 V and {rows[-1]['v(tj)']:.0f} C, "
+                             f"without {curves['M1 d g 0 QM'][-1][1]:.3g} A")
+        label(p, 19.8, curves["M1 d g 0 QM"][-1][1], f"VGS = {gate} V", dy=-7, anchor="end", size=11.5, fill=MUTED)
+    s.text(74, 24, t("Output curves", "出力特性"), size=14, weight="bold")
+    s.legend(74, 44, [(t("with THERMAL", "THERMAL あり"), C_TRB, None), (t("without", "なし"), C_REF, "5 4")], gap=30)
+    q = Plot(s, 500, 58, 334, 272, (0, 40), (20, 80))
+    q.frame([(k, str(k)) for k in range(0, 41, 10)], [(k, str(k)) for k in range(20, 81, 10)], t("time [ms]", "時刻 [ms]"),
+            t("temperature [°C]", "温度 [°C]"))
+    rows, _ = program.run("switch\nVG g0 0 PULSE(0 10 1m 1u 1u 1m 2m)\nRG g0 g 10\nVD dd 0 60\nRL dd d 6\n"
+                          f"M1 d g 0 tj tc QM THERMAL\nCC tc 0 10m\n.model QM {HEATED}\n.tran 10u 40m\n.end\n")
+    curves = [("tj", t("junction, tj", "接合、tj"), C_TRB), ("tc", t("case, tc", "ケース、tc"), C_BE)]
+    for node, _, color in curves:
+        q.curve([(r["time"] * 1e3, r[f"v({node})"]) for r in rows[::4]], color)
+        if not ja:
+            last = [r[f"v({node})"] for r in rows if r["time"] > 37.5e-3]
+            facts.append(f"device-self-heating: {node} in the last pulse from {min(last):.1f} to {max(last):.1f} C")
+    s.text(500, 24, t("A switched load", "負荷の切り替え"), size=14, weight="bold")
+    s.legend(500, 44, [(name, color, None) for _, name, color in curves], gap=24)
+    s.text(74, 392, t("Right: 60 V, 6 Ω, a gate of 10 V, and a capacitor of 10 mF from tc to ground as the case, 10 mJ/K.",
+                      "右：60 V、6 Ω、ゲート 10 V。tc と接地の間の 10 mF のコンデンサがケースの熱容量、10 mJ/K。"), size=12, fill=MUTED)
+    s.text(74, 412, ".model QM " + HEATED, size=9.5, fill=MUTED)
+    save(s, out, "device-self-heating", ja)
+
+
 def mos_levels(out, ja, program, facts):
     t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
     s = Svg(860, 420, t("One transistor in three MOSFET levels", "同じトランジスタを三つのレベルで"),
@@ -1025,8 +1073,8 @@ def switching(out, ja, program, facts):
     save(s, out, "device-switching", ja)
 
 
-RUNS = [diode, diode_regions, diode_recovery, bipolar_curves, quasi_saturation, power_mosfet, mos_levels, mos_capacitance,
-        bsim4_effects, gate_tunnelling, mos_temperature, mos_noise, jfet_mesfet, switching]
+RUNS = [diode, diode_regions, diode_recovery, bipolar_curves, quasi_saturation, power_mosfet, self_heating, mos_levels,
+        mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature, mos_noise, jfet_mesfet, switching]
 
 
 def main() -> int:

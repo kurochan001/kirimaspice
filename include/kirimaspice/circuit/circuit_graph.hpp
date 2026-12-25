@@ -38,6 +38,7 @@ class BehavioralSource;
 class Diode;
 struct DiodeParams;
 struct PowerMosfetParams;
+struct HeatPathCard;
 // MOSFET_N and MOSFET_P are type aliases defined in mosfet_level1.hpp
 class TLineLossless;
 class TLineLossy;
@@ -300,6 +301,16 @@ public:
     /// diode <name>#body and its resistances. The parser adds them through this
     void add_power_mosfet(const std::string& name, const std::string& drain, const std::string& gate,
                           const std::string& source, const devices::PowerMosfetParams& params);
+
+    /// Let the devices from `first` on (their place in get_devices()), the
+    /// elements of the device `name`, heat themselves: they take the
+    /// temperature of the node `junction` and send it their power
+    /// (HeatedElement), and the element <name>#thermal carries it away
+    /// (HeatPath). With a case the junction's node counts in degrees Celsius,
+    /// without one from the temperature of the device. copies: M
+    void add_self_heating(const std::string& name, std::size_t first, const std::string& junction,
+                          const std::optional<std::string>& case_node, const devices::HeatPathCard& card,
+                          Real copies);
 
     void add_bjt_npn(const std::string& name,
                      const std::string& collector,

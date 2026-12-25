@@ -13,6 +13,7 @@
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
 #include "kirimaspice/devices/power_mosfet.hpp"
+#include "kirimaspice/devices/self_heating.hpp"
 #include "kirimaspice/devices/switch.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
@@ -72,9 +73,37 @@ static void warn_negative_values(
     }
 }
 
+// Whether a device heats itself: the word THERMAL behind its model. In front
+// of it the word may name a node.
+static bool heats_itself(const std::vector<std::string>& tokens, std::size_t model_index) {
+    return std::any_of(tokens.begin() + static_cast<std::ptrdiff_t>(std::min(model_index + 1, tokens.size())),
+                       tokens.end(), [](const std::string& word) { return util::equals_icase(word, "THERMAL"); });
+}
+
+// The thermal resistances and the heat capacity of a card. Without the first
+// there is no way for the heat: ngspice-47 leaves the self-heating out then.
+static devices::HeatPathCard read_heat_path(const ModelDefinition& model, const std::string& dev_name,
+                                            const char* resistance, const char* capacitance, Real case_resistance,
+                                            const ParseState& state) {
+    const auto value = [&](const char* name, Real fallback) {
+        const auto found = model.params.find(name);
+        return found == model.params.end() ? fallback : found->second;
+    };
+    devices::HeatPathCard card{value(resistance, 0.0), value(capacitance, 1e-5), case_resistance};
+    if (!model.params.contains(resistance)) {
+        throw ParseError(fmt::format("{}: THERMAL needs {} on the card {}", dev_name, util::to_upper_copy(resistance),
+                                     model.name), state.line_number);
+    }
+    if (const char* error = card.error()) {
+        throw ParseError(fmt::format("{}: card {}: {}", dev_name, model.name, error), state.line_number);
+    }
+    return card;
+}
+
 // The parameters of a diode's card. Every name that the diode does not use is
-// named in a warning.
-static devices::DiodeParams read_diode_card(const ModelDefinition& model, const std::string& name, ParseState& state) {
+// named in a warning. heated: with THERMAL on the element line
+static devices::DiodeParams read_diode_card(const ModelDefinition& model, const std::string& name, bool heated,
+                                            ParseState& state) {
     using P = devices::DiodeParams;
     P card;
     card.tnom = state.default_tnom_kelvin();
@@ -83,7 +112,7 @@ static devices::DiodeParams read_diode_card(const ModelDefinition& model, const 
         const auto parameter = P::named(key);
         if (parameter) {
             card.*parameter = parameter == &P::tnom ? core::celsius_to_kelvin(value) : value;
-        } else if (key != "level" || value != 1.0) {
+        } else if ((key != "level" || value != 1.0) && !(heated && (key == "rth0" || key == "cth0"))) {
             unused.push_back(key);
         }
     }
@@ -107,8 +136,20 @@ static devices::DiodeParams read_diode_card(const ModelDefinition& model, const 
     return card;
 }
 
+// The index of the model token of a D line: 3, or 4 where a node for the
+// temperature stands before the model, D<name> <a> <c> <tj> <model> THERMAL
+std::size_t diode_model_index(const std::vector<std::string>& tokens, const SimulationConfig& config) {
+    if (!heats_itself(tokens, 3) || util::equals_icase(tokens[4], "THERMAL")) return 3;
+    const auto names_model = [&](std::size_t i) { return config.find_model(util::to_upper_copy(tokens[i])) != nullptr; };
+    if (names_model(4) || names_model(3)) return names_model(4) ? 4 : 3;
+    // A model that is not known yet: behind it stands a number or a parameter
+    return tokens[4].find('=') != std::string::npos || std::isdigit(static_cast<unsigned char>(tokens[4][0])) ||
+                   tokens[4].find_first_of(".{'") == 0 ? 3 : 4;
+}
+
 void parse_diode_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
     // D<name> <anode> <cathode> [<model> [<area>]] [IS=<v>] [N=<v>] [AREA=<v>] [PJ=<v>]
+    // D<name> <anode> <cathode> [<tj>] <model> [<area>] THERMAL [AREA=<v>] [PJ=<v>]
     // The defaults of a line without a model are those of an empty card.
     if (tokens.size() < 3) {
         throw ParseError("Invalid diode syntax: D<name> <anode> <cathode> [model | parameters]", state.line_number);
@@ -119,16 +160,20 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
     devices::DiodeParams card;
     card.tnom = state.default_tnom_kelvin();
     size_t param_start = 3;
-    if (tokens.size() > 3 && tokens[3].find('=') == std::string::npos) {
-        std::string name = tokens[3];
+    const std::size_t model_index = diode_model_index(tokens, *state.config);
+    const bool heated = heats_itself(tokens, model_index);
+    devices::HeatPathCard heat_path;
+    if (tokens.size() > model_index && tokens[model_index].find('=') == std::string::npos) {
+        std::string name = tokens[model_index];
         std::transform(name.begin(), name.end(), name.begin(), ::toupper);
         const ModelDefinition* model = state.config->find_model(name);
         if (!model) throw UnresolvedDefinition(fmt::format("Undefined diode model: {}", name), state.line_number);
         if (model->device_type != DeviceType::DIODE) {
             throw ParseError(fmt::format("Model {} is not a DIODE model", name), state.line_number);
         }
-        card = read_diode_card(*model, name, state);
-        param_start = 4;
+        card = read_diode_card(*model, name, heated, state);
+        if (heated) heat_path = read_heat_path(*model, dev_name, "rth0", "cth0", 0.0, state);
+        param_start = model_index + 1;
     }
 
     // Parse optional parameters (can override model parameters)
@@ -154,9 +199,10 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
             } else {
                 warn_unused_token(state, dev_name, tokens[i]);
             }
-        } else if (i == 4 && param_start == 4 && is_positional_area(tokens[i])) {
+        } else if (i == param_start && i > 3 && is_positional_area(tokens[i]) &&
+                   !(heated && param == "thermal")) {
             card.area = read_area(tokens[i], dev_name, state);
-        } else {
+        } else if (!(heated && param == "thermal")) {
             warn_unused_token(state, dev_name, tokens[i]);
         }
     }
@@ -181,8 +227,13 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
         sidewall = card.sidewall();
         card.pj = 0.0;
     }
+    const std::size_t first = state.circuit->get_devices().size();
     add(dev_name, dev_name + "#internal", dev_name + "#rs", card);
     if (sidewall) add(dev_name + "#sw", dev_name + "#internalsw", dev_name + "#rsw", *sidewall);
+    if (heated) {
+        state.circuit->add_self_heating(dev_name, first, model_index == 4 ? tokens[3] : dev_name + "#tj", std::nullopt,
+                                        heat_path, state.copies);
+    }
 }
 
 // The name of a switch's model on an S or W line, and ON or OFF after it. The
@@ -947,9 +998,21 @@ static void set_parameters_by_name(devices::Device& device, const std::map<std::
 // tied to the source. A word that starts with NMOS or PMOS stands for a model.
 std::size_t mosfet_model_index(const std::vector<std::string>& tokens,
                                const SimulationConfig& config) {
-    return model_index(tokens, [&](const std::string& word) {
+    const auto names_model = [&](const std::string& word) {
         return word.starts_with("NMOS") || word.starts_with("PMOS") || !find_mosfet_cards(config, word).empty();
-    });
+    };
+    // M<name> <d> <g> <s> <tj> <tc> <model> THERMAL, or the same without the
+    // nodes of the temperatures. A model that is not known yet stands before
+    // THERMAL or the first parameter
+    if (heats_itself(tokens, 4)) {
+        for (const std::size_t i : {6, 5, 4}) {
+            if (i < tokens.size() && names_model(util::to_upper_copy(tokens[i]))) return i;
+        }
+        std::size_t i = 4;
+        while (!util::equals_icase(tokens[i + 1], "THERMAL") && tokens[i + 1].find('=') == std::string::npos) ++i;
+        return i;
+    }
+    return model_index(tokens, names_model);
 }
 
 static Real mos_parameter(const std::map<std::string, Real>& params, const char* key, Real fallback) {
@@ -1002,7 +1065,8 @@ static std::pair<Real, Real> level1_contact_resistances(ParseState& state, const
 }
 
 // M<name> <drain> <gate> <source> [<source>] <model> [M=<v>] of a card of type
-// VDMOS. LTspice writes the source a second time, as the bulk.
+// VDMOS. LTspice writes the source a second time, as the bulk. With THERMAL
+// behind the model the nodes <tj> <tc> may stand before it.
 static void parse_power_mosfet(const std::vector<std::string>& tokens, std::size_t model_index,
                                const std::string& dev_name, const ModelDefinition& model, ParseState& state) {
     using P = devices::PowerMosfetParams;
@@ -1014,7 +1078,7 @@ static void parse_power_mosfet(const std::vector<std::string>& tokens, std::size
     for (const auto& [key, value] : model.params) {
         if (const auto parameter = P::named(key)) {
             card.*parameter = parameter == &P::tnom ? core::celsius_to_kelvin(value) : value;
-        } else if (key != "rthjc" && key != "rthca" && key != "cthj") {  // of THERMAL (parse_mosfet_device)
+        } else if (key != "rthjc" && key != "rthca" && key != "cthj") {  // of THERMAL (below)
             unused.push_back(key);
         }
     }
@@ -1038,14 +1102,32 @@ static void parse_power_mosfet(const std::vector<std::string>& tokens, std::size
         throw ParseError(fmt::format("{}: a VDMOS has its bulk at its source; the fourth node must be the source",
                                      dev_name), state.line_number);
     }
+    const bool heated = heats_itself(tokens, model_index);
     for (std::size_t i = model_index + 1; i < tokens.size(); ++i) {
         if (util::starts_with_icase(tokens[i], "M=")) {
             card.copies = require_positive_copies(read_element_value(tokens[i].substr(2), state), dev_name, state);
-        } else {
+        } else if (!util::equals_icase(tokens[i], "THERMAL")) {
             warn_unused_token(state, dev_name, tokens[i]);
         }
     }
+    devices::HeatPathCard heat_path;
+    if (heated) {
+        // The RTHCA that ngspice-47 takes without one, that of a TO-220 case;
+        // its manual says 1000
+        const auto rthca = model.params.find("rthca");
+        heat_path = read_heat_path(model, dev_name, "rthjc", "cthj", rthca == model.params.end() ? 23.0 : rthca->second,
+                                   state);
+        if (!(heat_path.case_resistance > 0.0)) {
+            throw ParseError(fmt::format("{}: card {}: RTHCA must be positive", dev_name, model.name), state.line_number);
+        }
+    }
+    const std::size_t first = state.circuit->get_devices().size();
     state.circuit->add_power_mosfet(dev_name, tokens[1], tokens[2], tokens[3], card);
+    if (heated) {
+        const bool named = model_index == 6;
+        state.circuit->add_self_heating(dev_name, first, named ? tokens[4] : dev_name + "#tj",
+                                        named ? tokens[5] : dev_name + "#tc", heat_path, card.copies);
+    }
 }
 
 void parse_mosfet_device(const std::vector<std::string>& tokens, const std::string& dev_name, const std::string& line, ParseState& state) {
@@ -1059,14 +1141,6 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         throw ParseError("Invalid MOSFET syntax: M<name> <drain> <gate> <source> [<bulk>] <NMOS|PMOS|model> [parameters]", state.line_number);
     }
 
-    // ngspice's word for a VDMOS that heats itself, with two more nodes before the model
-    for (std::size_t i = mosfet_model_index(tokens, *state.config) + 1; i < tokens.size(); ++i) {
-        if (util::equals_icase(tokens[i], "THERMAL")) {
-            throw ParseError(fmt::format("{}: THERMAL, the self-heating of a VDMOS, is not implemented", dev_name),
-                             state.line_number);
-        }
-    }
-
     std::string drain = tokens[1];
     std::string gate = tokens[2];
     std::string source = tokens[3];
@@ -1074,24 +1148,11 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
     std::string type_or_model;
     size_t param_start_idx;  // Index where optional parameters start
 
-    // Determine if 3-terminal or 4-terminal syntax (mosfet_model_index)
-    std::string candidate_model_4 = tokens[4];
-    std::transform(candidate_model_4.begin(), candidate_model_4.end(), candidate_model_4.begin(), ::toupper);
-
-    const bool is_4_terminal = mosfet_model_index(tokens, *state.config) == 5;
-    if (is_4_terminal) {
-        bulk = tokens[4];
-        type_or_model = tokens[5];
-        std::transform(type_or_model.begin(), type_or_model.end(), type_or_model.begin(), ::toupper);
-        param_start_idx = 6;
-    }
-
-    if (!is_4_terminal) {
-        // 3-terminal syntax (or fallback)
-        bulk = source;  // Bulk tied to source by default
-        type_or_model = candidate_model_4;
-        param_start_idx = 5;
-    }
+    // The bulk is the source where the line gives none (mosfet_model_index)
+    const std::size_t model_index = mosfet_model_index(tokens, *state.config);
+    bulk = model_index == 5 ? tokens[4] : source;
+    type_or_model = util::to_upper_copy(tokens[model_index]);
+    param_start_idx = model_index + 1;
 
     // Check if it's a model reference
     std::string mosfet_type;
@@ -1136,8 +1197,12 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
 
     if (cards.named && (cards.named->device_type == DeviceType::POWER_MOSFET_N ||
                         cards.named->device_type == DeviceType::POWER_MOSFET_P)) {
-        parse_power_mosfet(tokens, param_start_idx - 1, dev_name, *cards.named, state);
+        parse_power_mosfet(tokens, model_index, dev_name, *cards.named, state);
         return;
+    }
+    if (heats_itself(tokens, model_index)) {
+        throw ParseError(fmt::format("{}: THERMAL is for a card of type VDMOS; {} is of another type", dev_name,
+                                     type_or_model), state.line_number);
     }
 
     // The parameters of the element line; they override the card's

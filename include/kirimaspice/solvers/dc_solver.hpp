@@ -20,6 +20,10 @@
 #include <utility>
 #include <vector>
 
+namespace kirimaspice::devices {
+class HeatPath;
+}
+
 namespace kirimaspice::solvers {
 
 /// DC operating point solver
@@ -173,6 +177,18 @@ private:
                                      std::uint32_t min_iterations = 1);
 
 private:
+    /// The operating point as the options ask for it, else by
+    /// solve_by_newton and, where that fails, solve_with_fallback
+    ConvergenceStatus solve_circuit(DenseVector& solution, SolverStats& stats);
+
+    /// The operating point of a circuit with self-heated devices: that at
+    /// which they arrive as they warm up from their start, in steps of time
+    /// that grow until nothing changes. So of several points the one is
+    /// found that the circuit reaches, and a temperature that never settles
+    /// is told as such.
+    ConvergenceStatus solve_by_warming(const std::vector<const devices::HeatPath*>& paths, DenseVector& solution,
+                                       SolverStats& stats);
+
     /// The operating point by Newton's method: continuation when it is
     /// asked for, the .NODESET pass, the plain iteration, and the
     /// pseudo-transient when it is asked for
@@ -206,7 +222,13 @@ private:
 
     bool use_initial_guess_override_ = false;
     DenseVector initial_guess_override_;
-    std::vector<std::pair<std::uint32_t, Real>> held_nodes_;  ///< (MNA row, voltage)
+    /// A node tied to a voltage through a conductance
+    struct HeldNode {
+        std::uint32_t row;  ///< in the MNA system
+        Real voltage;
+        Real conductance = kHoldConductance;
+    };
+    std::vector<HeldNode> held_nodes_;
 };
 
 } // namespace kirimaspice::solvers

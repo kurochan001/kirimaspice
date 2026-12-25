@@ -679,6 +679,7 @@ BE は後退 Euler 法に固定、— は過渡モデルにその項がないこ
 | SiC、GaN、FinFET | 容量は `device_utils::CapacitorHistory` を通し、選んだ積分法で積分する |
 | MESFET | `CDS` は上と同じ。Statz のゲート電荷の 1 刻みの変化を、ゲート・ソース間とゲート・ドレイン間に、それぞれの電圧に沿った分ずつ分け、選んだ積分法で積分する |
 | `VDMOS` 型のカード | `CGS` と、`CGD` を電圧で積分した電荷は、`device_utils::CapacitorHistory` を通し、選んだ積分法で積分する。ボディダイオードはダイオードと同じ |
+| `VDMOS` とダイオードの `THERMAL` | 接合のノードにつながる熱容量 `CTHJ` か `CTH0` と、その温度での素子の電荷を、選んだ積分法で積分する |
 | VDMOS（`LEVEL=20`） | `CDS` は上と同じ。`CGS` と、ドレイン–ソース間の電圧で変わる `CGD` は、Meyer の容量と同じ `MeyerGateHistory` を通す |
 | IGBT | `CGE` と `CCE` は、すべての積分法で共通の容量ヘルパーを通す。テールは蓄積キャリアの電流で、チャネル電流に `TAU` で遅れて従い、受け入れた点の間で厳密に積分する |
 | スイッチ `S`、`W` | 1 刻みの間、状態は 1 つなので、切り替わる時刻で刻みを区切り（`Device::switched_at`、`TransientSolver::retry_at_switching`）、そこから積分をやり直す |
