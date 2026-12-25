@@ -112,6 +112,7 @@ private:
     // Adaptive order control state
     std::uint32_t current_order_ = 1;  ///< Current integration order (1=BDF1, 2=BDF2, 3=BDF3)
     std::uint32_t history_count_ = 0;  ///< Number of accumulated history steps
+    std::uint32_t step_limit_ = 0;     ///< Most accepted steps of this run (ITL5); 0: no limit
 
     bool after_event_ = false;  ///< First step after a breakpoint or host drive change
 

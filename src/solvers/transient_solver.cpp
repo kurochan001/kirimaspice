@@ -49,8 +49,8 @@ namespace {
 // rest of the interval when that is shorter than dt or longer by less than
 // the rounding of a sum of steps; 0 when t has reached t_stop within that
 // rounding. Adding up N steps of dt rounds by at most about N^2 1.1e-16 dt,
-// below 1e-5 dt for the 100 000 steps of ITL5, so a rest below that is the
-// rounding of the steps, not a step of its own.
+// below 1e-5 dt for 300 000 steps, so a rest below that is the rounding of
+// the steps, not a step of its own. Of more steps the last may be a short one.
 constexpr Real kStepRounding = 1e-5;
 
 Real step_toward(Real t, Real t_stop, Real dt) {
@@ -180,6 +180,12 @@ TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
             config_.transient.max_step = limit;
         }
     }
+
+    // Without ITL5, ten times the steps that the .TRAN line asks for: corners of
+    // the sources and the error of adaptive steps add some. The bounds leave a
+    // coarse step its corners, and a TSTOP written by mistake a memory of some GB.
+    const Real asked = timestep > 0.0 ? 10.0 * stop / timestep : 0.0;
+    step_limit_ = config_.transient.max_timesteps.value_or(static_cast<std::uint32_t>(std::clamp(asked, 1e5, 1e7)));
 
     // Every device at the circuit temperature, 27 C unless .TEMP or
     // .OPTIONS TEMP gives another (as DCSolver::solve)
@@ -1427,9 +1433,9 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
                                                 Real& t, Real t_stop, Real& dt, std::uint32_t& step_count) {
     while (step_toward(t, t_stop, dt) > 0.0) {
         // Check ITL5 limit (max timesteps)
-        if (config_.transient.max_timesteps > 0 && step_count >= config_.transient.max_timesteps) {
-            spdlog::error("Transient analysis exceeded ITL5 limit (max_timesteps={})",
-                         config_.transient.max_timesteps);
+        if (step_limit_ > 0 && step_count >= step_limit_) {
+            spdlog::error("transient step {} at t={} s: ITL5 limit of {} steps reached", std::uint64_t{step_count} + 1, t,
+                          step_limit_);
             result.status = ConvergenceStatus::MAX_ITERATIONS;
             return;
         }
@@ -1528,10 +1534,10 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         if (failure) *failure = std::move(message);
     };
     const auto step_number = static_cast<std::uint64_t>(step_count) + 1;
-    if (config_.transient.max_timesteps > 0 && step_count >= config_.transient.max_timesteps) {
+    if (step_limit_ > 0 && step_count >= step_limit_) {
         fail(ConvergenceStatus::MAX_ITERATIONS,
              fmt::format("transient step {} at t={} s: ITL5 limit of {} steps reached",
-                         step_number, t, config_.transient.max_timesteps));
+                         step_number, t, step_limit_));
         return;
     }
 
@@ -1653,8 +1659,7 @@ std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
     // Every period of a source takes a step at least, so ITL5 ends the run
     // before it can pass more periods than it allows steps: a TSTOP far
     // beyond them takes no memory.
-    const std::size_t periods = config_.transient.max_timesteps > 0
-        ? std::size_t{config_.transient.max_timesteps} + 1 : std::numeric_limits<std::size_t>::max();
+    const std::size_t periods = step_limit_ > 0 ? std::size_t{step_limit_} + 1 : std::numeric_limits<std::size_t>::max();
     std::vector<Real> breakpoints;
     for (const auto& device : circuit_.get_devices()) {
         const devices::Waveform* waveform = nullptr;

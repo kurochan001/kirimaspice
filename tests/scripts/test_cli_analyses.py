@@ -1852,6 +1852,19 @@ class CliAnalyses(unittest.TestCase):
             results.append(result.stdout)
         self.assertEqual(*results)
 
+    def test_as_many_steps_as_the_transient_asks_for(self):
+        # More than the 100000 steps that are the least limit without ITL5
+        deck = "t\nV1 a 0 PULSE(0 1 0 1n 1n 5u 10u)\nR1 a b 1k\nC1 b 0 1n\n.tran 10n 2m\n.meas tran mean avg v(b)\n"
+        result, _ = self.run_deck(deck + ".end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        steps = int(re.search(r"Transient analysis completed: (\d+) timepoints", result.stderr).group(1))
+        self.assertGreater(steps, 200000)
+        self.assertAlmostEqual(float(re.search(r"^mean = (\S+)", result.stdout, re.M).group(1)), 0.5, delta=1e-3)
+        result, _ = self.run_deck(deck + ".options itl5=1000\n.end\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("transient step 1001 at t=9.9", result.stderr)
+        self.assertIn("ITL5 limit of 1000 steps reached", result.stderr)
+
     def test_transient_and_measures_as_ltspice_writes_them(self):
         deck = "t\nV1 a 0 SIN(0 2 1k)\nR1 a 0 1k\n"
         result, _ = self.run_deck(

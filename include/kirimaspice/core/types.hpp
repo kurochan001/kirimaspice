@@ -988,7 +988,9 @@ struct SimulationConfig {
         Real reltol = 1e-3;    ///< Relative tolerance
         Real vntol = 1e-6;     ///< Voltage tolerance
 
-        std::uint32_t max_timesteps = 100000; ///< Maximum of accepted steps (ITL5); 0: no limit
+        /// Maximum of accepted steps (ITL5); 0: no limit. Without it as many as the
+        /// .TRAN line needs (TransientSolver::begin_run)
+        std::optional<std::uint32_t> max_timesteps;
 
         std::uint32_t max_order = 2; ///< Highest automatic order; 3 adds BDF3, which can feed weakly damped resonances
         bool adaptive_order = true;  ///< Automatic order for adaptive steps unless METHOD was named

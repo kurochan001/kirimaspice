@@ -554,7 +554,7 @@ even this fixed-step mode can write irregularly spaced points.
 | `VNTOL` | `1e-6 V` | Absolute voltage tolerance |
 | `ABSTOL` | `1e-12 A` | Absolute current tolerance |
 | `ITL4` | 20 | Newton iterations per solve/stage |
-| `ITL5` | 100000 | Accepted time advances, including those before `TSTART`, without those that end where a wave arrives on a line; 0 for no limit |
+| `ITL5` | ten times the steps that `.TRAN` asks for, 100000 to 10<sup>7</sup> | Accepted time advances, including those before `TSTART`, without those that end where a wave arrives on a line; 0 for no limit |
 
 `ITL5` is not a limit on the sum of Newton iterations. A TR-BDF2 step has
 two Newton stages, each bounded by `ITL4`. Options take numeric values

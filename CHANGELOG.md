@@ -39,6 +39,9 @@
   LTspice, with `EPSILON` and `ILIMIT` for a round corner and a limited current. Before, a warning
   said that these were not used, and the diode was a junction of 10<sup>−14</sup> A.
   [Diodes of straight lines](docs/REFERENCE_MANUAL.md#diodes-of-straight-lines)
+- **`.tran 20n 4m` runs to its end.** The limit `ITL5` stopped every transient after 100000 steps. Without
+  `.OPTIONS ITL5` it is now ten times the steps that the `.TRAN` line asks for, up to 10<sup>7</sup>.
+  [Options](docs/REFERENCE_MANUAL.md#options)
 - **Sources give noise and random levels in a transient, `TRNOISE` and `TRRANDOM`,** with
   the arguments of ngspice-47: white and 1/f noise, telegraph signals, and four
   distributions. They were errors. The waveforms are the same in every run until
