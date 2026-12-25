@@ -39,6 +39,19 @@ inline std::optional<std::string> par_expression(std::string_view text) {
     return inside.substr(1, inside.size() - 2);
 }
 
+/// Whether `name` before "(" makes a signal of what follows: v(b), i(r1), with
+/// a part in AC vdb(b), im(r1), and par('...'), also as dc1.v(b) of a command.
+/// Any other name is a function, as f(x) or gm(x) of a .FUNC line.
+inline bool names_signal(std::string_view name) {
+    if (const auto dot = name.rfind('.'); dot != std::string_view::npos) name.remove_prefix(dot + 1);
+    if (name.empty()) return false;
+    if (equals_icase(name, "par")) return true;
+    if (!equals_icase(name.substr(0, 1), "v") && !equals_icase(name.substr(0, 1), "i")) return false;
+    const auto part = name.substr(1);
+    return part.empty() || equals_icase(part, "r") || equals_icase(part, "i") || equals_icase(part, "m") ||
+           equals_icase(part, "p") || equals_icase(part, "db");
+}
+
 /// `expression` with its names replaced: a name before "(" by
 /// `function_of` of it, and any other by the text that `text_of` gives, if
 /// it gives one. The arguments of V( and I( and numbers with their scale

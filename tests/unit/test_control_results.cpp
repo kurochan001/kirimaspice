@@ -506,6 +506,21 @@ TEST(ControlWaveforms, FunctionsOfTheNetlist) {
     EXPECT_EQ(commands.text(), "half(vecmax(v(a))) = 1\n");
 }
 
+// Whatever its name is: that of a signal has the letter v or i before the part
+TEST(ControlResults, FunctionsWithShortNames) {
+    const std::string circuit = "t\n.func f(x) {2*x}\n.func gm(x) {3*x}\n.func kp(x) {4*x}\nV1 a 0 DC 1 AC 1\nR1 a 0 1k\n";
+    const Commands commands("let x = f(3)\ndc V1 0 2 1\nlet y = gm(3)\nif kp(2) > 7\necho above\nend\nac lin 2 1k 2k\nlet z = f(x)\nprint f(1)", circuit);
+    EXPECT_EQ(commands.messages, "");
+    EXPECT_DOUBLE_EQ(commands.variable("x"), 6.0);
+    EXPECT_DOUBLE_EQ(commands.variable("y"), 9.0);
+    EXPECT_DOUBLE_EQ(commands.variable("z"), 12.0);
+    EXPECT_EQ(commands.text(), "above\nf(1) = 2\n");
+    const Commands of_signals("dc V1 0 2 1\nprint f(v(a)) gm(v(a)[2])", circuit);
+    EXPECT_EQ(of_signals.messages, "");
+    expect_values(column(of_signals, 0, 0), {0.0, 2.0, 4.0});
+    EXPECT_EQ(of_signals.text(), "gm(v(a)[2]) = 6\n");
+}
+
 TEST(ControlWaveforms, WhatIsRefused) {
     const auto message = [](const std::string& command) { return Commands("dc V1 0 4 1\nlet p = v(b)\n" + command).messages; };
     // Where one number is needed

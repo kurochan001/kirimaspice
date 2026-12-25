@@ -110,7 +110,7 @@ std::vector<Part> parts_of(const std::string& text) {
             const std::string head = name.substr(dot == std::string::npos ? 0 : dot + 1);
             // im(r1) is the magnitude of a current, and im(v(b)) an imaginary part
             const bool imaginary = util::equals_icase(head, "im") && std::string_view(text).substr(open + 1, close - open - 1).contains('(');
-            if (!imaginary && (solvers::ac_part_of(head) || util::equals_icase(head, "par"))) {
+            if (!imaginary && util::names_signal(head)) {
                 parts.push_back({SIGNAL, head + text.substr(open, close + 1 - open), "",
                                  dot == std::string::npos ? "" : name.substr(0, dot)});
             } else {
