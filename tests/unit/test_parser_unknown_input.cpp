@@ -117,9 +117,9 @@ TEST(ParserUnknownInput, UnusedCardNamesAreNamedOncePerCard) {
     // Two transistors on one card: each name the card gives and the device
     // does not take is named once
     const std::string bjt = parse_warnings(
-        "t\nV1 c 0 1\nQ1 c c 0 QM\nQ2 c c 0 QM AREAB=2\n.model QM NPN BF=100 FOO=1\n.end\n");
+        "t\nV1 c 0 1\nQ1 c c 0 QM\nQ2 c c 0 QM BAR=2\n.model QM NPN BF=100 FOO=1\n.end\n");
     EXPECT_EQ(count(bjt, "BJT model QM: foo is not used"), 1u) << bjt;
-    EXPECT_EQ(count(bjt, "Q2: 'AREAB=2' is not used"), 1u) << bjt;
+    EXPECT_EQ(count(bjt, "Q2: 'BAR=2' is not used"), 1u) << bjt;
     const std::string bsim4 = parse_warnings(
         "t\nV1 d 0 1\nM1 d d 0 0 NB\nM2 d d 0 0 NB\n.model NB NMOS LEVEL=14 BAR=3\n.end\n");
     EXPECT_EQ(count(bsim4, "BSIM4 model NB: bar is not used"), 1u) << bsim4;
