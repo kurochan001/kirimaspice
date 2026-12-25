@@ -21,6 +21,7 @@ void write_distortion_csv(const std::string& path, const circuit::CircuitGraph& 
     std::ofstream out(path);
     if (!out.is_open()) throw OutputFileError(fmt::format("Failed to open file for writing: {}", path));
 
+    const auto probe_nodes = circuit.probe_nodes();
     std::vector<std::string> nodes(circuit.num_nodes() - 1);  // without ground
     for (const auto& name : circuit.get_node_names()) {
         const auto id = circuit.get_node_id(name);
@@ -40,6 +41,7 @@ void write_distortion_csv(const std::string& path, const circuit::CircuitGraph& 
         if (ratio) out << fmt::format(",{}:v({})_percent", product, node);
     };
     for (const auto& node : nodes) {
+        if (probe_nodes.contains(node)) continue;
         name_columns("f1", node, false);
         for (const auto& product : result.products) name_columns(product.name, node, true);
     }
@@ -52,6 +54,7 @@ void write_distortion_csv(const std::string& path, const circuit::CircuitGraph& 
     for (std::size_t row = 0; row < result.frequencies.size(); ++row) {
         out << fmt::format("{:.15e}", result.frequencies[row]);
         for (std::size_t node = 0; node < nodes.size(); ++node) {
+            if (probe_nodes.contains(nodes[node])) continue;
             const Complex fundamental = result.fundamental[row][node];
             write(fundamental);
             for (const auto& product : result.products) {

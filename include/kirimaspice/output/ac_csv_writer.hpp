@@ -42,7 +42,7 @@ public:
     void write_column_headers(const std::vector<std::string>& node_names);
 
     /// Write data rows
-    void write_data_rows(const solvers::ACResult& result);
+    void write_data_rows(const solvers::ACResult& result, const std::vector<NodeId>& nodes);
 
 private:
     std::string filepath_;

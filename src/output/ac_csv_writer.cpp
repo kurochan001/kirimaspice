@@ -37,16 +37,21 @@ void ACCSVWriter::write(const solvers::ACResult& result,
 
     // Build list of node names (exclude ground)
     std::vector<std::string> node_names;
+    std::vector<NodeId> nodes;
+    const auto probe_nodes = circuit_.probe_nodes();
     std::uint32_t num_nodes = circuit_.num_nodes() - 1; // Exclude GND
     for (NodeId node_id = 1; node_id <= num_nodes; ++node_id) {
-        node_names.push_back(get_node_name(node_id));
+        auto name = get_node_name(node_id);
+        if (probe_nodes.contains(name)) continue;
+        node_names.push_back(std::move(name));
+        nodes.push_back(node_id);
     }
 
     // Write column headers
     write_column_headers(node_names);
 
     // Write data rows
-    write_data_rows(result);
+    write_data_rows(result, nodes);
 
     close_output(out_, filepath_);
 
@@ -69,7 +74,7 @@ void ACCSVWriter::write_metadata(const std::string& title,
     out_ << "# Simulator: kirimaspice v" KIRIMASPICE_VERSION "\n";
     out_ << "# Analysis Type: AC (Small-Signal Frequency Domain)\n";
     out_ << "# Num Frequency Points: " << result.frequency_points.size() << "\n";
-    out_ << "# Num Nodes: " << (circuit_.num_nodes() - 1) << "\n";
+    out_ << "# Num Nodes: " << (circuit_.num_nodes() - 1 - circuit_.probe_nodes().size()) << "\n";
 
     if (!result.frequency_points.empty()) {
         out_ << fmt::format("# Frequency Range: {:.3e} Hz to {:.3e} Hz\n",
@@ -98,15 +103,13 @@ void ACCSVWriter::write_column_headers(const std::vector<std::string>& node_name
     out_ << "\n";
 }
 
-void ACCSVWriter::write_data_rows(const solvers::ACResult& result) {
-    std::uint32_t num_nodes = circuit_.num_nodes() - 1; // Exclude GND
-
+void ACCSVWriter::write_data_rows(const solvers::ACResult& result, const std::vector<NodeId>& nodes) {
     for (const auto& point : result.frequency_points) {
         // First column: frequency
         out_ << fmt::format("{:.15e}", point.frequency);
 
         // For each node: real, imag, mag_dB, phase_deg
-        for (NodeId node_id = 1; node_id <= num_nodes; ++node_id) {
+        for (const NodeId node_id : nodes) {
             std::uint32_t idx = node_id - 1; // 0-indexed in solution vector
 
             // Boundary check: ensure idx is within solution vector bounds

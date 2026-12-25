@@ -1206,7 +1206,27 @@ public:
     /// This must be called after all devices are added, before running simulation
     void resolve_controlled_source_references();
 
-    /// The current unknown of a source named in an expression.
+    /// What the outputs call the current of a voltage source that the parser
+    /// has put in series with a terminal (its read_output_probes)
+    void label_branch(const std::string& source, const std::string& label);
+
+    /// Whether a source is such a probe, and no element of the netlist
+    bool is_labelled(const std::string& source) const;
+
+    /// The names of the nodes behind those probes, which no line of the
+    /// netlist has and the output files leave out
+    std::set<std::string> probe_nodes() const;
+
+    /// Gives the node behind each probe the voltage of the net before it, for
+    /// a start from given voltages (.IC with UIC), which no solve precedes.
+    /// @param voltages by NodeId, ground first
+    void follow_probes(DenseVector& voltages) const;
+
+    /// The names of the branch currents, in the order of get_voltage_sources():
+    /// those of the sources, or their labels
+    std::vector<std::string> branch_names() const;
+
+    /// The current unknown of a source, or of a label, named in an expression.
     std::optional<BranchId> current_branch(const std::string& name) const;
 
     /// Resolve inductor references for MutualInductance devices
@@ -1288,6 +1308,7 @@ private:
     std::size_t num_shunted_nodes_ = 1;                    ///< Nodes that add_node_shunts has seen; ground is the first
     std::vector<std::shared_ptr<devices::Device>> devices_; ///< Device list
     std::unordered_map<std::string, std::shared_ptr<devices::Device>> device_map_; ///< Device name → pointer
+    std::map<std::string, std::string> branch_labels_;  ///< label_branch: by the source's key, the label
     std::vector<std::shared_ptr<devices::Device>> voltage_sources_; ///< Voltage sources, for branch current management
     std::string title_;                                    ///< Circuit title
     NodeId next_node_id_;                                  ///< Next node ID counter

@@ -5,10 +5,7 @@
 #include "kirimaspice/solvers/output_signal.hpp"
 
 #include <cctype>
-#include <exception>
-#include <memory>
 
-#include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 namespace kirimaspice::solvers {
@@ -38,28 +35,12 @@ static std::optional<OutputSignal> resolve_signal(const circuit::CircuitGraph& c
     if (util::equals_icase(kind, "i")) {
         std::string name = inside;
         util::trim_inplace(name);
-        if (waveform) {
-            const auto& branches = circuit.get_voltage_sources();
-            for (std::size_t i = 0; i < branches.size(); ++i) {
-                if (util::equals_icase(branches[i]->name(), name)) {
-                    OutputSignal output;
-                    output.current = true;
-                    output.branch = static_cast<BranchId>(i);
-                    return output;
-                }
-            }
-            return std::nullopt;
-        }
-        try {
-            if (auto v = std::dynamic_pointer_cast<devices::VoltageSource>(circuit.get_device(name))) {
-                OutputSignal output;
-                output.current = true;
-                output.branch = v->branch_id();
-                return output;
-            }
-        } catch (const std::exception&) {
-        }
-        return std::nullopt;
+        const auto branch = circuit.current_branch(name);
+        if (!branch) return std::nullopt;
+        OutputSignal output;
+        output.current = true;
+        output.branch = *branch;
+        return output;
     }
     if (!util::equals_icase(kind, "v")) {
         return std::nullopt;

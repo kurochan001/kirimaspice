@@ -9,6 +9,7 @@
 #include "kirimaspice/util/string_utils.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -28,16 +29,20 @@ public:
     /// @param node_names the circuit's node names, ground first
     ///        (CircuitGraph::get_node_names)
     /// @param branch_names the names of the branches, in their order
+    /// @param probe_nodes the nodes behind the probes of currents
+    ///        (CircuitGraph::probe_nodes), which only .SAVE by name keeps
     SavedSignals(const SimulationConfig::Output& output, const std::vector<std::string>& node_names,
-                 const std::vector<std::string>& branch_names)
+                 const std::vector<std::string>& branch_names, const std::set<std::string>& probe_nodes = {})
         : node_names_(node_names), branch_names_(branch_names) {
         const std::size_t nodes = node_names.empty() ? 0 : node_names.size() - 1;
         const bool all = output.saved_signals.empty();
-        keep_nodes_.assign(nodes, all);
+        std::vector<bool> circuit_nodes(nodes);
+        for (std::size_t k = 0; k < nodes; ++k) circuit_nodes[k] = !probe_nodes.contains(node_names[k + 1]);
+        keep_nodes_ = all ? circuit_nodes : std::vector<bool>(nodes, false);
         keep_branches_.assign(branch_names.size(), all);
         for (const auto& signal : output.saved_signals) {
             if (util::equals_icase(signal, "all")) {
-                keep_nodes_.assign(nodes, true);
+                keep_nodes_ = circuit_nodes;
                 keep_branches_.assign(branch_names.size(), true);
                 continue;
             }

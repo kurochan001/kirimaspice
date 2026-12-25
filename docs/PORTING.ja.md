@@ -72,10 +72,10 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 | ディレクティブ | kirimaspice での扱い |
 | --- | --- |
-| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE` | 実行する。制限は下の確認項目 |
+| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | 実行する。制限は下の確認項目 |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | ngspice と同じように読む。制限は同じ確認項目 |
 | `.CONTROL` | 解析、`alter`、`print`、`meas`、条件、繰り返し。結果はプログラムの順に出る |
-| `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | 警告を出して無視する |
+| `.PSS .PLOT .CSPARAM .WIDTH` | 警告を出して無視する |
 | `.STEP`、`.MC`、`.WCASE`、`.OPTIMIZE`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
 ## 実行する
@@ -174,6 +174,10 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 - [ ] **`B` 電源の式の `I(...)` が指せるのは、最上位の素子か、その `B` 電源と同じサブサーキットの素子です。**
   `I(R1)` は ngspice と同じく読みます。サブサーキットのインスタンスの中の素子を、その外から指すことはできません
   （[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
+- [ ] **電流を出力するのに、測定用の電源は要りません。** `.print`、`.meas`、`.save` など、出力を書く行は、`i(R1)`、`id(M1)`、
+  `i(X1.Q2:b)` と、ngspice の `@m1[id]` を読みます（[出力の信号](REFERENCE_MANUAL.ja.md#出力の信号)）。`@<素子>[...]` で読むのは
+  電流だけで、`gm`、`vth`、`p` は読みません。過渡解析での MOSFET の端子の電流は、ゲートを充放電する電流を含みます。
+  ngspice-47 の `@m1[id]` はそれを含みません（`CGDO` のあるレベル 1 で、2026-12-25 に実行）。
 
 ### サブ回路とパラメータ
 

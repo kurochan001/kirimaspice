@@ -117,6 +117,7 @@ SensitivityAnalysisResult SensitivityAnalyzer::analyze(const DenseVector& nomina
 
     for (const auto& device : circuit_.get_devices()) {
         if (auto v = std::dynamic_pointer_cast<devices::VoltageSource>(device)) {
+            if (circuit_.is_labelled(v->name())) continue;
             if (!add(v->name(), kSourceValue, v->present_value(),
                      source_derivative(dc_solver_, *v, nominal_solution))) {
                 return result;

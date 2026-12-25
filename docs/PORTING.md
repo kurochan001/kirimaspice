@@ -81,10 +81,10 @@ programs and means another device.
 
 | Directive | In kirimaspice |
 | --- | --- |
-| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE` | Run, within the limits of the checklist below |
+| `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | Run, within the limits of the checklist below |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | Read as in ngspice, with the same checklist |
 | `.CONTROL` | Analyses, `alter`, `print`, `meas`, conditions and loops; results in the program's order |
-| `.PSS .PLOT .PROBE .CSPARAM .WIDTH` | Ignored with a warning |
+| `.PSS .PLOT .CSPARAM .WIDTH` | Ignored with a warning |
 | `.STEP`, `.MC`, `.WCASE`, `.OPTIMIZE`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
 ## Run it
@@ -217,6 +217,11 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   or of the same subcircuit as the `B` source.** `I(R1)` is read as in
   ngspice; an element inside a subcircuit instance cannot be named from
   outside it ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
+- [ ] **Currents as outputs need no sense source.** `.print`, `.meas`, `.save` and the
+  other lines with outputs read `i(R1)`, `id(M1)`, `i(X1.Q2:b)` and ngspice's `@m1[id]`
+  ([Output signals](REFERENCE_MANUAL.md#output-signals)). Of `@<element>[...]` only the currents are
+  read, not `gm`, `vth` or `p`. In a transient the current of a MOSFET's terminal includes that which
+  charges the gate; the `@m1[id]` of ngspice-47 leaves it out (level 1 with `CGDO`, run 2026-12-25).
 
 ### Subcircuits and parameters
 

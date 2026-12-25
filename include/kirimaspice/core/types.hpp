@@ -887,6 +887,11 @@ struct SimulationConfig {
     /// 0 V source in series with the first terminal of each (its
     /// read_current_probes and apply_current_probe)
     std::map<std::string, std::map<std::string, std::size_t>> current_probes;
+    /// The terminals whose current an output names (.PRINT, .MEASURE and
+    /// others): by the element with the names of its instances, in upper case
+    /// (X1.M1), and by the number of the terminal, what the outputs call it
+    /// (X1.M1:d). The parser's read_output_probes and apply_output_probes
+    std::map<std::string, std::map<std::size_t, std::string>> output_probes;
 
     /// Find a .MODEL definition by name, ignoring case as SPICE does.
     /// Elements and subcircuit expansion look models up only through this.
@@ -1032,6 +1037,8 @@ struct SimulationConfig {
         /// keep alone when there is one (output::SavedSignals); the print
         /// command of a .control block does not add to them, as in ngspice
         std::vector<std::string> saved_signals;
+        /// Those of the .PROBE lines, which add to them
+        std::vector<std::string> probe_signals;
     } output;
 
     // Sensitivity analysis

@@ -42,6 +42,9 @@ Small items with a direct effect on netlists written for ngspice.
 - [x] **`I(<name>)` of other elements in `B` expressions** (M): the current
   into the element's first terminal, through a 0 V source in series, as
   ngspice-45.2 reads `I(R1)` (the parser's `read_current_probes`).
+- [x] **Currents of every terminal as outputs** (M): `i(R1)`, `id(M1)`, `i(X1.Q2:b)`, `@m1[id]` in
+  every line with outputs, and `.PROBE`, through 0 V sources as with ngspice-47's
+  `.probe` (the parser's `read_output_probes`).
 - [x] **`POLY` form of `E`, `F`, `G` and `H`** (M), read as a `B` source
   of the polynomial (`parse_poly_controlled_source`).
 - [x] **`J` elements** (M), with the JFET as ngspice's level 1 and its

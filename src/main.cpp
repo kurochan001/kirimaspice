@@ -369,14 +369,10 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const auto wav_bits_per_sample = files.wav_bits_per_sample;
 
     auto node_names = circuit->get_node_names();
-    auto voltage_sources = circuit->get_voltage_sources();
-    std::vector<std::string> branch_names;
-    branch_names.reserve(voltage_sources.size());
-    for (const auto& vsrc : voltage_sources) {
-        branch_names.push_back(vsrc->name());
-    }
+    const auto branch_names = circuit->branch_names();
     // The signals the output files hold: all, or those of .SAVE
-    const output::SavedSignals saved(config.output, node_names, branch_names);
+    const auto probe_nodes = circuit->probe_nodes();
+    const output::SavedSignals saved(config.output, node_names, branch_names, probe_nodes);
 
     // What a PARAM measure may name beside the measures of its analysis
     const measure::MeasureNames measure_names{config.global_params, config.global_funcs};
@@ -509,8 +505,10 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                         continue; // Skip ground node
                     }
                     if (solution_idx < solution.size()) {
-                        std::cout << "V(" << name << ") = "
-                                  << solution[solution_idx] << " V\n";
+                        if (!probe_nodes.contains(name)) {
+                            std::cout << "V(" << name << ") = "
+                                      << solution[solution_idx] << " V\n";
+                        }
                         solution_idx++;
                     }
                 }
@@ -729,7 +727,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
         if (final_plot && wav_output_file) {
             output::WavWriter wav_writer(*wav_output_file, wav_sample_rate, wav_bits_per_sample);
-            wav_writer.write_transient(node_names, result);
+            // Every node of the netlist, also with .SAVE
+            const output::SavedSignals channels({}, node_names, branch_names, probe_nodes);
+            if (probe_nodes.empty()) {
+                wav_writer.write_transient(node_names, result);
+            } else {
+                wav_writer.write_transient(channels.node_names(), channels.apply(result));
+            }
         }
         return !file_result.fourier_failed;
     };

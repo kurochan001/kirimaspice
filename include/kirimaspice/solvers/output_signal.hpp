@@ -16,7 +16,8 @@
 namespace kirimaspice::solvers {
 
 /// The output of .TF and of .SENS: the voltage v(<node>) or v(<n1>,<n2>),
-/// by its two nodes, or the current i(<source>) of a voltage source, by its
+/// by its two nodes, or the current i(<name>) of a voltage source, or of a
+/// terminal that has a probe (CircuitGraph::current_branch), by its
 /// branch. The letter is read in either case.
 struct OutputSignal {
     bool current = false;
@@ -74,8 +75,8 @@ inline Real ac_part(const Complex& value, const std::string& part) {
 }
 
 /// The output a signal names, or nothing for a node or source the circuit
-/// does not have, a single node that is ground, or a current of anything
-/// but a voltage source
+/// does not have, a single node that is ground, or a current that is no
+/// unknown of the circuit
 std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
 
 /// A signal for waveform output (.PRINT and .FOUR). All MNA branch

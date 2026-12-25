@@ -883,6 +883,19 @@ void parse_save_directive(const std::vector<std::string>& tokens, ParseState& st
     spdlog::debug("Parsed .SAVE directive with {} signals (selective save mode enabled)", tokens.size() - 1);
 }
 
+// .PROBE [<signal> ...]: read_output_probes has put the sources of its currents
+// into the circuit and written each as i(<label>)
+void parse_probe_directive(const std::vector<std::string>& tokens, ParseState& state) {
+    for (const auto& signal : waveform_arguments(tokens, 1)) {
+        const std::string kind = util::to_upper_copy(signal.substr(0, signal.find('(')));
+        if (kind == "V" || kind == "I") {
+            state.config->output.probe_signals.push_back(signal);
+        } else {
+            spdlog::warn("Line {}: .PROBE {}: only v() and i() are probed; left out", state.line_number, signal);
+        }
+    }
+}
+
 void parse_global_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .GLOBAL directive
     // Syntax: .GLOBAL node1 [node2 node3 ...]

@@ -174,7 +174,7 @@ std::string CircuitGraph::unknown_name(std::uint32_t index) const {
         return "V(" + (id < node_names_.size() ? node_names_[id] : std::to_string(id)) + ")";
     }
     if (index - nodes < voltage_sources_.size()) {
-        return "I(" + voltage_sources_[index - nodes]->name() + ")";
+        return "I(" + branch_names()[index - nodes] + ")";
     }
     return "unknown " + std::to_string(index);
 }
@@ -2003,12 +2003,66 @@ std::shared_ptr<devices::Device> CircuitGraph::get_device(const std::string& nam
     return it->second;
 }
 
+void CircuitGraph::label_branch(const std::string& source, const std::string& label) {
+    branch_labels_[device_key(source)] = label;
+}
+
+bool CircuitGraph::is_labelled(const std::string& source) const {
+    return branch_labels_.contains(device_key(source));
+}
+
+void CircuitGraph::follow_probes(DenseVector& voltages) const {
+    std::vector<std::pair<NodeId, NodeId>> probes;
+    for (const auto& source : voltage_sources_) {
+        if (is_labelled(source->name())) probes.emplace_back(source->nodes().at(0), source->nodes().at(1));
+    }
+    // The net of an element in an instance may lie behind the probe of the
+    // instance itself, so once more for each level
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (const auto& [net, behind] : probes) {
+            changed = changed || voltages[behind] != voltages[net];
+            voltages[behind] = voltages[net];
+        }
+    }
+}
+
+std::set<std::string> CircuitGraph::probe_nodes() const {
+    std::set<NodeId> behind;
+    for (const auto& source : voltage_sources_) {
+        if (is_labelled(source->name())) behind.insert(source->nodes().at(1));
+    }
+    std::set<std::string> names;
+    if (behind.empty()) return names;
+    for (const auto& name : get_node_names()) {
+        if (behind.contains(get_node_id(name))) names.insert(name);
+    }
+    return names;
+}
+
+std::vector<std::string> CircuitGraph::branch_names() const {
+    std::vector<std::string> names;
+    names.reserve(voltage_sources_.size());
+    for (const auto& source : voltage_sources_) {
+        const auto label = branch_labels_.find(device_key(source->name()));
+        names.push_back(label == branch_labels_.end() ? source->name() : label->second);
+    }
+    return names;
+}
+
 std::optional<BranchId> CircuitGraph::current_branch(const std::string& name) const {
-    const auto found = device_map_.find(device_key(name));
-    if (found == device_map_.end()) return std::nullopt;
-    const auto it = std::find(voltage_sources_.begin(), voltage_sources_.end(), found->second);
-    if (it == voltage_sources_.end()) return std::nullopt;
-    return static_cast<BranchId>(it - voltage_sources_.begin());
+    const auto branch_of = [&](const std::string& key) -> std::optional<BranchId> {
+        const auto found = device_map_.find(key);
+        if (found == device_map_.end()) return std::nullopt;
+        const auto it = std::find(voltage_sources_.begin(), voltage_sources_.end(), found->second);
+        if (it == voltage_sources_.end()) return std::nullopt;
+        return static_cast<BranchId>(it - voltage_sources_.begin());
+    };
+    if (const auto branch = branch_of(device_key(name))) return branch;
+    const auto labelled = std::ranges::find_if(branch_labels_, [&](const auto& entry) {
+        return util::equals_icase(entry.second, name);
+    });
+    return labelled == branch_labels_.end() ? std::nullopt : branch_of(labelled->first);
 }
 
 void CircuitGraph::resolve_controlled_source_references() {

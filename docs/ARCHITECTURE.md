@@ -158,6 +158,7 @@ solver.
 | `definitions.cpp` | `.MODEL`, `.SUBCKT` |
 | `elements.cpp` | the element lines, with `B` and the source waveforms |
 | `semiconductors.cpp` | the lines of diodes, transistors, switches and thyristors |
+| `current_probes.cpp` | the 0 V sources that read the current of a terminal, for `B` expressions and for the outputs |
 | `binned_models.cpp` | the card of a transistor by its size (`nch.1`, `nch.2`) |
 | `control_commands.cpp`, `control_alterations.cpp` | the `.CONTROL` block and the order of the analyses |
 | `parse_state.cpp` | `ParseState`, and single values |
@@ -174,7 +175,8 @@ solver.
    (`SubcircuitDefinition::add_line`).
 2. Resolve the global `.PARAM` definitions, keeping any parameter overrides
    supplied by the caller. Use these values to select conditional branches,
-   then extract the `.CONTROL` block.
+   write each current of a terminal in the lines with outputs as `i(<label>)` and note its
+   terminal (`read_output_probes`), then extract the `.CONTROL` block.
 3. Two scans of the text before the elements are read: the elements whose current an
    `I(...)` of a `B` expression reads, which get a 0 V source in series
    (`read_current_probes`; `I(R1)` reads the current of `v_R1`), and the
@@ -265,6 +267,10 @@ devices:
   `has_node`, so they are compared without case; the writers name the
   signals `v(<node>)` and `i(<source>)` in lower case through
   `include/kirimaspice/output/signal_names.hpp`.
+- The 0 V source of an output such as `i(M1:s)` goes in when the line of `M1` is read
+  (`apply_output_probes`). `label_branch` gives its current the name `M1:s` in
+  `branch_names` and `current_branch`, and its node is one of `probe_nodes`, which the
+  output files leave out.
 - `unknown_name` names the unknown of a row, `V(<node>)` or
   `I(<source>)`; when KLU finds a matrix singular, the solvers report its
   column through `solvers::factorization_failure` as `singular matrix:

@@ -202,11 +202,8 @@ private:
 void add_operating_point(NetlistRunResult& run, const circuit::CircuitGraph& circuit,
                          const SimulationConfig& config, const DenseVector& solution) {
     const auto nodes = circuit.get_node_names();
-    std::vector<std::string> branches;
-    for (const auto& source : circuit.get_voltage_sources()) {
-        branches.push_back(source->name());
-    }
-    const output::SavedSignals saved(config.output, nodes, branches);
+    const auto branches = circuit.branch_names();
+    const output::SavedSignals saved(config.output, nodes, branches, circuit.probe_nodes());
     const auto split = solution.begin() + static_cast<std::ptrdiff_t>(std::min(nodes.size() - 1, solution.size()));
     auto add = [&](char kind, const std::vector<std::string>& names, const DenseVector& values) {
         for (std::size_t k = 0; k < names.size() && k < values.size(); ++k) {

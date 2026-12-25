@@ -133,8 +133,8 @@ struct TransientSession::Impl {
         dt = timestep;
         nodes = circuit.get_node_names();
         nodes.erase(nodes.begin());  // MNA omits ground
+        branches = circuit.branch_names();
         for (const auto& device : circuit.get_voltage_sources()) {
-            branches.push_back(device->name());
             auto* source = dynamic_cast<devices::VoltageSource*>(device.get());
             if (source && !source->waveform() && !dynamic_cast<devices::DacBridge*>(source))
                 voltage_sources.push_back({source, source->dc_setting()});

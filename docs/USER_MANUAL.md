@@ -307,11 +307,11 @@ carry `_<name>_<value>` in their names. Only the first `.STEP` line is
 run; another is named in a warning.
 
 `.TF <output> <source>` prints the small-signal DC gain from the source to
-`v(<node>)`, `v(<node>,<node>)` or `i(<voltage source>)` and the input and
+`v(<node>)`, `v(<node>,<node>)` or `i(<element>)` and the input and
 output resistances,
 under `=== Transfer Function ===`.
 `.SENS <output> [<output> ...]` prints, for each output (`v(<node>)`,
-`v(<node>,<node>)` or `i(<voltage source>)`) under
+`v(<node>,<node>)` or `i(<element>)`) under
 `=== Sensitivity of <output> ===`, the output at the operating point and
 one row per parameter: the element, the parameter (`DC` is a source's
 value), its value, the sensitivity (the change of the output per unit of
@@ -477,7 +477,7 @@ line per voltage source (and per `E`, `H` and voltage-form `B` source).
 ### DC sweep
 
 The program prints a summary (source, range, number of points solved).
-With `.PRINT DC v(<node>) i(<source>) ...` it also prints a table: a
+With `.PRINT DC v(<node>) i(<element>) ...` it also prints a table: a
 column of the swept source (two for a nested sweep) and one column per
 signal, one row per point. Every value is written to a raw file when you
 add `--raw-out`:
@@ -556,9 +556,15 @@ temperature, with `_<t>C` before the extension: `out_27C.ssf`,
 each value of the parameter, with `_<name>_<value>`: `out_rv_1000.ssf`,
 `out_ac_rv_1000.csv`.
 
-`.SAVE v(<node>) i(<source>) ...` keeps only those signals in the raw and
+`.SAVE v(<node>) i(<element>) ...` keeps only those signals in the raw and
 SSF files; `.SAVE all` keeps every one. The WAV file and the AC CSV hold
 every node either way.
+
+The files hold the currents of the voltage sources, and of the other elements those that
+the netlist names. `i(R1)`, `id(M1)`, `ib(X1.Q2)` and the like can stand on `.PRINT`,
+`.SAVE`, `.MEASURE` and every other line with outputs, and
+`.PROBE ALLI` adds the currents of all elements
+([Output signals](REFERENCE_MANUAL.md#output-signals)).
 
 - When a netlist runs more than one analysis, the raw file holds one plot
   per analysis, one after another. The SSF file holds one analysis: with

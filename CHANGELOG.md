@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- **The current into any terminal of any element is an output.** `.print tran i(R1)
+  id(M1) ic(X1.Q3)`, `.meas tran peak max i(L1)`, and likewise in `.SAVE`, `.FOUR`, `.TF`,
+  `.SENS`, `.WCASE`, `.OPTIMIZE` and the commands of a `.control` block, also as ngspice's
+  `@m1[id]`. Before, only the currents of voltage sources were outputs. `.PROBE`
+  adds currents to the output files, as in ngspice-47; it was ignored.
+  [Output signals](docs/REFERENCE_MANUAL.md#output-signals)
 - **`E` and `G` take a transfer function as a table of frequency, gain and
   phase,** `E1 out 0 FREQ {V(in)} = (0,0,0) (1k,-3,-45)`, with PSpice's words
   `DB`, `MAG`, `DEG`, `RAD`, `R_I` and `DELAY=`. All analyses but `.PZ` use it. The form

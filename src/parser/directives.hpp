@@ -26,6 +26,7 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
 void parse_ic_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_nodeset_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_print_directive(const std::vector<std::string>& tokens, ParseState& state);
+void parse_probe_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_save_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_global_directive(const std::vector<std::string>& tokens, ParseState& state);
 StepConfig read_step_config(const std::vector<std::string>& tokens, std::size_t line_number);

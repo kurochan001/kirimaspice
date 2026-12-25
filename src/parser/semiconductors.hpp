@@ -16,6 +16,8 @@ namespace kirimaspice::parser {
 std::size_t diode_model_index(const std::vector<std::string>& tokens, const SimulationConfig& config);
 void parse_diode_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state);
 bool is_switch_line(const std::vector<std::string>& tokens);
+/// Whether the model of an M line is known and a card of type VDMOS
+bool is_power_mosfet_line(const std::vector<std::string>& tokens, const SimulationConfig& config);
 void parse_current_switch_device(const std::vector<std::string>& tokens, const std::string& dev_name,
                                  ParseState& state);
 void parse_scr_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state);

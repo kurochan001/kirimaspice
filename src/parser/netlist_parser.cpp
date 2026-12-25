@@ -347,6 +347,7 @@ void process_line(const std::string& raw_line, ParseState& state) {
         if (directive == ".NODESET") { parse_nodeset_directive(tokens, state); return; }
         if (directive == ".PRINT") { parse_print_directive(tokens, state); return; }
         if (directive == ".SAVE") { parse_save_directive(tokens, state); return; }
+        if (directive == ".PROBE") { parse_probe_directive(tokens, state); return; }
         if (directive == ".GLOBAL") { parse_global_directive(tokens, state); return; }
         if (directive == ".PARAM") {
             // Inside a .SUBCKT, .PARAM is local: kept with the body and
@@ -431,10 +432,21 @@ void process_line(const std::string& raw_line, ParseState& state) {
     }
 
     const char dev_type = static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0])));
+    // Those of the outputs need the model, so a line deferred for it comes
+    // back without them
+    const auto top = state.config->current_probes.find("");
+    const bool probed = top != state.config->current_probes.end() && top->second.contains(util::to_upper_copy(tokens[0]));
+    const auto output_probes = apply_output_probes(tokens, tokens[0], probed, *state.config);
+    const auto deferred = state.deferred_elements.size();
     parse_element(tokens, dev_type, tokens[0], line, state);
-    if (probe) {
-        parse_element(*probe, 'V', probe->front(), fmt::format("{}", fmt::join(*probe, " ")),
-                      state);
+    const auto read_probe = [&](const std::vector<std::string>& source) {
+        parse_element(source, 'V', source.front(), fmt::format("{}", fmt::join(source, " ")), state);
+    };
+    if (probe) read_probe(*probe);
+    if (state.deferred_elements.size() != deferred) return;
+    for (const auto& [source, label] : output_probes) {
+        if (source.size() > 1) read_probe(source);
+        state.circuit->label_branch(source.front(), label);
     }
 }
 
@@ -604,10 +616,13 @@ public:
         // The current probes of this body (read_current_probes): the probe's
         // line is a line of the body too, read after the element's
         std::optional<std::vector<std::string>> probe;
+        bool probed = false;
         if (const auto probes = config_.current_probes.find(util::to_upper_copy(subcircuit_name));
             probes != config_.current_probes.end()) {
+            probed = probes->second.contains(util::to_upper_copy(tokens[0]));
             probe = apply_current_probe(tokens, probes->second);
         }
+        const auto output_probes = apply_output_probes(tokens, instance_name + "." + tokens[0], probed, config);
         auto read_tokens = [&](std::vector<std::string> body_tokens) {
             const char type =
                 static_cast<char>(std::toupper(static_cast<unsigned char>(body_tokens[0][0])));
@@ -631,6 +646,10 @@ public:
         read_tokens(std::move(tokens));
         if (probe) {
             read_tokens(std::move(*probe));
+        }
+        for (const auto& [source, label] : output_probes) {
+            if (source.size() > 1) read_tokens(source);
+            circuit.label_branch(instance_name + "." + source.front(), label);
         }
     }
 
@@ -912,7 +931,7 @@ private:
         // ngspice-47 resolves global parameters before selecting the elements
         // of an .IF, including definitions that follow the conditional.
         read_global_definitions(content, state);
-        std::string preprocessed_content = preprocess_conditionals(content, eval);
+        std::string preprocessed_content = read_output_probes(preprocess_conditionals(content, eval), config);
 
         // Preprocess .CONTROL/.ENDC blocks
         ControlBlock control_block;
@@ -973,6 +992,9 @@ private:
             process_line(line, state);
         }
         state.inside_subcircuit = was_inside_subcircuit;
+
+        // .PROBE adds to the signals of .SAVE; without one the files hold all
+        add_probe_signals(*circuit, config);
 
         // Resolve control voltage source references for CCCS and CCVS
         circuit->resolve_controlled_source_references();

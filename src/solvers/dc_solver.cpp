@@ -1413,13 +1413,8 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
         own.temperature = core::celsius_to_kelvin(celsius);
         own.read_at_temperature = nullptr;
         swept.netlist = config_.read_at_temperature(own.temperature);
-        const auto names_of_branches = [](const circuit::CircuitGraph& circuit) {
-            std::vector<std::string> names;
-            for (const auto& source : circuit.get_voltage_sources()) names.push_back(source->name());
-            return names;
-        };
         if (swept.netlist.circuit->get_node_names() != circuit_.get_node_names() ||
-            names_of_branches(*swept.netlist.circuit) != names_of_branches(circuit_)) {
+            swept.netlist.circuit->branch_names() != circuit_.branch_names()) {
             spdlog::error("DC Sweep: an .IF that reads TEMPER gives the circuit other nodes or sources at {} C", celsius);
             return nullptr;
         }

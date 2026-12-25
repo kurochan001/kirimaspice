@@ -14,6 +14,10 @@
 #include <string>
 #include <vector>
 
+namespace kirimaspice::circuit {
+class CircuitGraph;
+}
+
 namespace kirimaspice::parser {
 
 // The current probes of the netlist (SimulationConfig::current_probes). A B
@@ -37,5 +41,34 @@ void read_current_probes(const std::string& content, SimulationConfig& config);
 // probe's branch current.
 std::optional<std::vector<std::string>> apply_current_probe(std::vector<std::string>& tokens,
                                                             const std::map<std::string, std::size_t>& probes);
+
+// The currents that the directives with outputs read (.PRINT, .SAVE, .PROBE,
+// .MEASURE, .FOUR, .TF, .SENS, .WCASE and others, and those commands of a
+// .CONTROL block): i(<element>) for the first terminal of any element,
+// i(<element>,<terminal>) with its number, its letter or the name of a
+// subcircuit's pin, id(M1), ic(Q1) and so on, ix(X1:<pin>), and ngspice's
+// @m1[id]. A path leads into instances, X1.R1. The current goes into the
+// element, as ngspice-47's .probe gives it. Returns the netlist with each of
+// them as i(<label>), and in SimulationConfig::output_probes the terminals
+// that need a 0 V source. What names no terminal stays as it is, for the
+// warning of its directive.
+std::string read_output_probes(const std::string& content, SimulationConfig& config);
+
+/// Adds the signals of .PROBE to those of .SAVE, when there are any: without
+/// them the output files hold every signal
+void add_probe_signals(const circuit::CircuitGraph& circuit, SimulationConfig& config);
+
+/// A 0 V source for a current of read_output_probes
+struct OutputProbe {
+    std::vector<std::string> tokens;  ///< its line, or its name alone when apply_current_probe has put it in already
+    std::string label;                ///< what the outputs call its current (CircuitGraph::label_branch)
+};
+
+/// Puts the probes of an element into its line: each probed terminal goes to a
+/// node of its own, <name>#i<terminal>, and the source v_<name> (the first
+/// terminal) or v_<name>_<terminal> from the net to it. element: the name with
+/// those of its instances; probed: whether apply_current_probe has one there
+std::vector<OutputProbe> apply_output_probes(std::vector<std::string>& tokens, const std::string& element, bool probed,
+                                             const SimulationConfig& config);
 
 }  // namespace kirimaspice::parser

@@ -136,6 +136,7 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 | `definitions.cpp` | `.MODEL`、`.SUBCKT` |
 | `elements.cpp` | 素子の行。`B` と電源の波形を含む |
 | `semiconductors.cpp` | ダイオード、トランジスタ、スイッチ、サイリスタの行 |
+| `current_probes.cpp` | 端子の電流を読む 0 V の電源。`B` の式と、出力のためのもの |
 | `binned_models.cpp` | 寸法によるトランジスタのカードの選択（`nch.1`、`nch.2`） |
 | `control_commands.cpp`、`control_alterations.cpp` | `.CONTROL` ブロックと、解析の順 |
 | `parse_state.cpp` | `ParseState` と、値の読み込み |
@@ -147,7 +148,8 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
    段階 2 で取り除く行は、代わりに空の行を残すので、`ParseError` の行番号は、インクルードした行を入れたファイルの
    行番号です。`.SUBCKT` の中の行も、自分の番号を保ちます（`SubcircuitDefinition::add_line`）。
 2. 呼び出し側が上書きした値を優先して、グローバルの `.PARAM` を解決します。
-   その値で条件分岐を選び、次に `.CONTROL` ブロックを取り出します。
+   その値で条件分岐を選びます。出力を書く行にある端子の電流は、`i(<ラベル>)` に書き直して、その端子を記録します
+   （`read_output_probes`）。次に `.CONTROL` ブロックを取り出します。
 3. 素子より先に 2 つを読みます。`B` の式の `I(...)` が電流を読む素子で、直列に 0 V の電源を受けるもの
    （`read_current_probes`。`I(R1)` は `v_R1` の電流を読みます）と、`NPN` のような型の名前を付けた `.MODEL`
    カード（`read_keyword_named_cards`）です。
@@ -214,6 +216,9 @@ TSTOP を取ります。
 - ノードの名前は `add_node`、`get_node_id`、`has_node` で小文字にそろえるので、大文字小文字を区別せずに
   比べます。出力の書き手は、`include/kirimaspice/output/signal_names.hpp` を通して、信号を小文字の
   `v(<ノード>)`、`i(<電源>)` と名付けます。
+- `i(M1:s)` のような出力のための 0 V の電源は、`M1` の行を読むときに入ります（`apply_output_probes`）。`label_branch` が、
+  その電流に、`branch_names` と `current_branch` での名前 `M1:s` を付けます。電源の先のノードは `probe_nodes` に入り、
+  出力ファイルには書きません。
 - `unknown_name` は行の未知数を `V(<ノード>)` または `I(<電源>)` と名付けます。KLU が行列を特異と
   判定すると、ソルバーはその列を `solvers::factorization_failure` を通して
   `singular matrix: check V(b)` のように報告します。

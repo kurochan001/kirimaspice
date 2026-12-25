@@ -880,6 +880,32 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(self.raw_variables(binary), [["V1", "v(b)", "i(v1)"], ["v(b)", "i(v1)"],
                                                      ["time", "v(b)", "i(v1)"]])
 
+    def test_currents_of_elements_stand_in_every_output(self):
+        # 2 V across 1k and 3k: 0.5 mA. The sources that read the currents, and
+        # their nodes, are in no output
+        circuit = ("t\nV1 a 0 DC 2 AC 1\nX1 a b half\nR2 b 0 3k\n.subckt half p n\nR1 p n 1k\n.ends\n"
+                   ".op\n.dc V1 0 2 2\n.tran 1u 2u\n.ac lin 1 1k 1k\n")
+        result, _ = self.run_deck(
+            circuit + ".print dc i(X1.R1) i(R2,2)\n.print ac im(x1.r1) ix(X1:n)\n.print tran @r2[i]\n"
+            ".meas dc top max i(R2)\n.meas tran q integ ix(x1:n) from=0 to=2u\n.tf i(R2) V1\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for line in ("I(X1.R1) = 0.0005 A", "I(X1:n) = -0.0005 A", "I(R2:2) = -0.0005 A", "2\t0.0005\t-0.0005",
+                     "Frequency (Hz)\tim(x1.r1)\ti(X1:n)_real\ti(X1:n)_imag", "top = 0.0005 at= 2",
+                     "q = -1e-09 from= 0 to= 2e-06", "Transfer function i(R2)/V1 = 0.00025"):
+            self.assertIn(line + "\n", result.stdout)
+        self.assertNotIn("#", result.stdout)
+        kept = ["v(a)", "v(b)", "i(v1)", "i(x1:n)", "i(r2)", "i(r2:2)", "i(x1.r1)"]
+        self.assertEqual([sorted(plot) for plot in self.raw_variables(self.directory / "out.raw")],
+                         [sorted(["V1"] + kept), sorted(kept), sorted(["time"] + kept)])
+        titles = next(line for line in (self.directory / "circuit_ac.csv").read_text().splitlines()
+                      if line.startswith("frequency"))
+        self.assertEqual([t for t in titles.split(",") if t.endswith("_real")], ["v(a)_real", "v(b)_real"])
+        # .PROBE adds to the signals of .SAVE
+        result, _ = self.run_deck(circuit + ".save v(b)\n.probe i(X1) i(X1.R1) p(R2)\n.end\n")
+        self.assertIn(".PROBE p(R2)", result.stderr)
+        self.assertEqual(self.raw_variables(self.directory / "out.raw")[1],
+                         ["v(b)", "i(x1:p)", "i(x1:n)", "i(x1.r1)"])
+
     def test_save_shares_filtered_results_and_keeps_wav_channels(self):
         deck = self.directory / "multi.cir"
         wav = self.directory / "all.wav"

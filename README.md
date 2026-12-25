@@ -109,7 +109,7 @@ Directives such as `.MODEL`, `.PARAM` and `.SUBCKT` define the circuit.
 The CLI runs `.TF`, `.SENS`, `.NOISE`, the distortion analysis `.DISTO` and the pole-zero analysis `.PZ`.
 `.MC` repeats the analyses with random part values and gives the statistics of the results,
 `.WCASE` gives their limits, and `.OPTIMIZE` searches for the part values that give a wanted result.
-The CLI names a directive that it skips, such as `.PROBE`, in a warning. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
+The CLI names a directive that it skips, such as `.PLOT`, in a warning. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
 and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-library).
 
 Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP`,

@@ -1274,6 +1274,8 @@ void TransientSolver::initialize_uic_mode(TransientResult& result, Real t_start,
     } else {
         spdlog::debug("No .IC specified, using zero initial conditions");
     }
+    circuit_.follow_probes(initial_voltages);
+    for (NodeId node = 1; node < circuit_.num_nodes(); ++node) solution[node - 1] = initial_voltages[node];
 
     // Let devices accept initial solution, then take the IC= of capacitors
     // and inductors (SPICE: an element's IC= is used under UIC only)

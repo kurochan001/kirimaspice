@@ -1015,6 +1015,16 @@ std::size_t mosfet_model_index(const std::vector<std::string>& tokens,
     return model_index(tokens, names_model);
 }
 
+static bool is_power_mosfet(const ModelDefinition* card) {
+    return card && (card->device_type == DeviceType::POWER_MOSFET_N || card->device_type == DeviceType::POWER_MOSFET_P);
+}
+
+bool is_power_mosfet_line(const std::vector<std::string>& tokens, const SimulationConfig& config) {
+    if (tokens.size() < 5 || std::toupper(static_cast<unsigned char>(tokens[0][0])) != 'M') return false;
+    const std::size_t index = mosfet_model_index(tokens, config);
+    return index < tokens.size() && is_power_mosfet(find_mosfet_cards(config, util::to_upper_copy(tokens[index])).named);
+}
+
 static Real mos_parameter(const std::map<std::string, Real>& params, const char* key, Real fallback) {
     const auto found = params.find(key);
     return found == params.end() ? fallback : found->second;
@@ -1195,8 +1205,7 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         }
     }
 
-    if (cards.named && (cards.named->device_type == DeviceType::POWER_MOSFET_N ||
-                        cards.named->device_type == DeviceType::POWER_MOSFET_P)) {
+    if (is_power_mosfet(cards.named)) {
         parse_power_mosfet(tokens, model_index, dev_name, *cards.named, state);
         return;
     }
