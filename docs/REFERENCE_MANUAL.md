@@ -481,8 +481,9 @@ value is an error. [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
   | `PULSE` | `V1 V2 [TD [TR [TF [PW [PER]]]]]`; `TD` 0, `TR` and `TF` `TSTEP`, `PW` and `PER` `TSTOP` | `V1` before `TD`, then the rise, `V2` for `PW`, the fall, repeating every `PER`; with a `TR` or `TF` of 0 a corner has the level before it, and the new level follows just after it (ngspice-47 ramps a zero `TR` or `TF` over `TSTEP`) |
   | `SIN` | `VO VA [FREQ [TD [THETA [PHASE]]]]`; `FREQ` 1/`TSTOP`, the others 0 | `VO + VA sin(PHASE)` before `TD`, then `VO + VA e^(−THETA (t − TD)) sin(2π FREQ (t − TD) + PHASE)`; `PHASE` in degrees |
   | `EXP` | `V1 V2 [TD1 [TAU1 [TD2 [TAU2]]]]`; `TD1`, `TAU1` and `TAU2` `TSTEP`, `TD2` `TD1` + `TSTEP`, as ngspice-47 takes them | `V1` before `TD1`, then `V1 + (V2 − V1)(1 − e^(−(t − TD1)/TAU1))`, from `TD2` on plus `(V1 − V2)(1 − e^(−(t − TD2)/TAU2))` |
-  | `PWL` | `T1 V1 T2 V2 ...` | linear between the points, `V1` before `T1`, the last value after the last point; times must not decrease |
+  | `PWL` | `T1 V1 T2 V2 ...`, then `R=<time>` and `TD=<delay>` after the points | linear between the points, `V1` before `T1`, the last value after the last point; times must not decrease. With `R`, one of the times but the last, the part from there to the last point repeats for ever (`R=-1`: it does not); `TD` delays all of it. As in ngspice-47, which has both for voltage sources only |
   | `SFFM` | `VO VA [FC [MDI [FS [TD [PHASEM [PHASEC]]]]]]`; `FC` 5/`TSTOP`, `MDI` 90, `FS` 500/`TSTOP` (also for a `FS` of 0), the others 0, as ngspice-47 takes them; `MDI` is kept within 0 and `FC`/`FS`, with a warning | 0 up to `TD`, then `VO + VA sin(2π FC t + PHASEC + MDI sin(2π FS t + PHASEM))` with t = time − `TD`, phases in degrees; so 0 in the operating point of a source without a DC value, as in ngspice-47 |
+  | `AM` | `VO VMO [VMA [FM [FC [TD [PHASEM [PHASEC]]]]]]`; `VMA` 1, `FM` 5/`TSTOP`, `FC` 500/`TSTOP`, the others 0, as ngspice-47 takes them (older versions had another order) | 0 up to `TD`, then `VO + (VMO + VMA sin(2π FM t + PHASEM)) sin(2π FC t + PHASEC)` with t = time − `TD`, phases in degrees |
 
   The arguments are in parentheses, or follow the keyword without them,
   separated by spaces or commas; each may be an expression in braces. An
@@ -497,10 +498,10 @@ value is an error. [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
 
   ![Pulse from 0 to 5 V with a 1 µs delay, 1 µs rise, 3 µs flat top, 2 µs fall and 8 µs period.](figures/pulse-timing.svg)
 
-  The other four waveforms, drawn from runs of the program with the
+  The other waveforms, drawn from runs of the program with the
   arguments above each panel:
 
-  ![SIN is zero until its delay and then a decaying sine. EXP rises from its first delay and falls from its second. PWL joins its points with straight lines and keeps the last value. SFFM is a sine whose frequency swings.](figures/source-waveforms.svg)
+  ![SIN is zero until its delay and then a decaying sine. EXP rises from its first delay and falls from its second. PWL joins its points with straight lines and keeps the last value. SFFM is a sine whose frequency swings. PWL with R=0 repeats. AM is a sine whose amplitude swings.](figures/source-waveforms.svg)
 
 - Only a source whose line has `AC` is an input of AC analysis; `AC`
   without a magnitude means 1, and the phase, in degrees, defaults to 0. A

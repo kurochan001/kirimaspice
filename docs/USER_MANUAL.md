@@ -195,7 +195,7 @@ surprise someone who has used another SPICE simulator; the
 - **A `.MODEL` line may stand anywhere** in the netlist, before or after
   the elements that use it.
 - **A source takes a DC value, an AC input and a waveform** (`PULSE`,
-  `SIN`, `EXP`, `PWL` or `SFFM`), each optional:
+  `SIN`, `EXP`, `PWL`, `SFFM` or `AM`), each optional:
   `V1 in 0 DC 0 AC 1 PULSE(0 1 0 1n 1n 1 2)`. For `PULSE(0 1)`, the delay
   defaults to zero, both edge times to `TSTEP`, and the width and period to
   `TSTOP`. The [Reference Manual](REFERENCE_MANUAL.md#sources) illustrates

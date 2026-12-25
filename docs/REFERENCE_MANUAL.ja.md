@@ -407,8 +407,9 @@ l = `L` − `SHORT`、w = `W` − `NARROW` とすると、次のようになり�
   | `PULSE` | `V1 V2 [TD [TR [TF [PW [PER]]]]]`。`TD` は 0、`TR` と `TF` は `TSTEP`、`PW` と `PER` は `TSTOP` | `TD` より前は `V1`、その後に立ち上がり、`PW` の間 `V2`、立ち下がりで、`PER` ごとに繰り返す。`TR` や `TF` が 0 なら、角の上では前の値で、そのすぐ後から新しい値（ngspice-47 は 0 の `TR` や `TF` を `TSTEP` にわたる傾きにする） |
   | `SIN` | `VO VA [FREQ [TD [THETA [PHASE]]]]`。`FREQ` は 1/`TSTOP`、ほかは 0 | `TD` より前は `VO + VA sin(PHASE)`、その後は `VO + VA e^(−THETA (t − TD)) sin(2π FREQ (t − TD) + PHASE)`。`PHASE` は度 |
   | `EXP` | `V1 V2 [TD1 [TAU1 [TD2 [TAU2]]]]`。ngspice-47 と同じく、`TD1`、`TAU1`、`TAU2` は `TSTEP`、`TD2` は `TD1` + `TSTEP` | `TD1` より前は `V1`、その後は `V1 + (V2 − V1)(1 − e^(−(t − TD1)/TAU1))`。`TD2` からは、それに `(V1 − V2)(1 − e^(−(t − TD2)/TAU2))` を加える |
-  | `PWL` | `T1 V1 T2 V2 ...` | 点の間は直線。`T1` より前は `V1`、最後の点の後は最後の値。時刻は減ってはならない |
+  | `PWL` | `T1 V1 T2 V2 ...`。点の後に `R=<時刻>` と `TD=<遅延>` を書ける | 点の間は直線。`T1` より前は `V1`、最後の点の後は最後の値。時刻は減ってはならない。`R` に最後の点以外の点の時刻を書くと、そこから最後の点までを繰り返す（`R=-1` は繰り返さない）。`TD` は全体を遅らせる。ngspice-47 と同じだが、ngspice-47 では電圧源だけで使える |
   | `SFFM` | `VO VA [FC [MDI [FS [TD [PHASEM [PHASEC]]]]]]`。ngspice-47 と同じく、`FC` は 5/`TSTOP`、`MDI` は 90、`FS` は 500/`TSTOP`（0 の `FS` でも）、ほかは 0。`MDI` は 0 から `FC`/`FS` の間に収め、警告する | `TD` までは 0、その後は t = 時刻 − `TD` で `VO + VA sin(2π FC t + PHASEC + MDI sin(2π FS t + PHASEM))`。位相は度。そのため、ngspice-47 と同じく、DC の値のない電源の動作点は 0 |
+  | `AM` | `VO VMO [VMA [FM [FC [TD [PHASEM [PHASEC]]]]]]`。ngspice-47 と同じく、`VMA` は 1、`FM` は 5/`TSTOP`、`FC` は 500/`TSTOP`、ほかは 0（古い ngspice では順番が違う） | `TD` までは 0、その後は t = 時刻 − `TD` で `VO + (VMO + VMA sin(2π FM t + PHASEM)) sin(2π FC t + PHASEC)`。位相は度 |
 
   引数は、かっこで囲むか、かっこなしでキーワードの後に続け、空白かカンマで区切ります。どの引数も
   波かっこの式にできます。省いた引数は、ネットリストの `.TRAN`（電源より後にあってもよい）の `TSTEP` と
@@ -420,9 +421,9 @@ l = `L` − `SHORT`、w = `W` − `NARROW` とすると、次のようになり�
 
   ![0 V から 5 V へのパルス。遅延 1 µs、立ち上がり 1 µs、平坦部 3 µs、立ち下がり 2 µs、周期 8 µs。](figures/pulse-timing.svg)
 
-  残りの四つの波形です。各図の上に書いた引数で、プログラムを実行して描きました。
+  残りの波形です。各図の上に書いた引数で、プログラムを実行して描きました。
 
-  ![SIN は遅延の間 0 で、その後は減衰する正弦波。EXP は最初の遅延から上がり、二つ目の遅延から下がる。PWL は点を直線で結び、最後の値を保つ。SFFM は周波数が揺れる正弦波。](figures/source-waveforms.ja.svg)
+  ![SIN は遅延の間 0 で、その後は減衰する正弦波。EXP は最初の遅延から上がり、二つ目の遅延から下がる。PWL は点を直線で結び、最後の値を保つ。SFFM は周波数が揺れる正弦波。R=0 の PWL は繰り返す。AM は振幅が揺れる正弦波。](figures/source-waveforms.ja.svg)
 
 - AC 解析の入力になるのは、行に `AC` がある電源だけです。振幅を省いた `AC` は振幅 1 で、位相（度）の
   既定値は 0 です。`AC` のない電源は振幅 0 です。サブサーキットの中でも同じです。

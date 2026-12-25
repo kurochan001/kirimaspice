@@ -101,7 +101,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 `.PLOT` など、使わないディレクティブは警告で名指しします。各ディレクティブの扱いは[リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md#ディレクティブ)、
 ライブラリで利用できる解析は[設計](docs/ARCHITECTURE.ja.md#ライブラリにあるほかの解析)にあります。
 
-電圧源と電流源には DC 値、AC 入力のほか、`PULSE`、`SIN`、`EXP`、`PWL`、`SFFM` の
+電圧源と電流源には DC 値、AC 入力のほか、`PULSE`、`SIN`、`EXP`、`PWL`、`SFFM`、`AM` の
 波形を指定できます。線形ソルバーは SuiteSparse の KLU です。
 
 ## ほかの SPICE シミュレータとの比較

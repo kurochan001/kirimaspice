@@ -256,3 +256,93 @@ TEST(SourceWaveforms, OmittedArgumentsWithoutTran) {
     EXPECT_NEAR(operating_point(parse("op\nV1 a 0 SIN(0.25 1)\nR1 a 0 1k\n.end\n"), "a"), 0.25, 1e-12);
     EXPECT_THROW(parse("op\nV1 a 0 EXP(0 1)\nR1 a 0 1k\n.end\n"), parser::ParseError);
 }
+
+// PWL with R=<time> and TD=<delay>: ngspice-47 gives the same values (run
+// 2026-12-25 with sources of voltage; it has no R and TD for a current source).
+TEST(SourceWaveforms, PwlRepeatsAndStartsLater) {
+    struct Case { const char* text; Real time, value; };
+    for (const Case& c : {
+             // 0-4 us again and again: at 5 us as at 1 us, at 11 us as at 3 us
+             Case{"PWL(0 0 1u 1 3u 1 4u 0) R=0", 0.5e-6, 0.5}, Case{"PWL(0 0 1u 1 3u 1 4u 0) R=0", 4.5e-6, 0.5},
+             Case{"PWL(0 0 1u 1 3u 1 4u 0) R=0", 11.25e-6, 0.75}, Case{"PWL(0 0 1u 1 3u 1 4u 0) R=0", 8e-6, 0.0},
+             // from 1 us on, a period of 3 us: 7.5 us is 1.5 us, and 7 us the end of a period
+             Case{"PWL 0 0 1u 1 3u 5 4u 2 R=1u", 7.5e-6, 2.0}, Case{"PWL 0 0 1u 1 3u 5 4u 2 R=1u", 7e-6, 2.0},
+             Case{"PWL(0 0 1u 1 3u 1 4u 0) TD=2u R=0", 1.9e-6, 0.0}, Case{"PWL(0 0 1u 1 3u 1 4u 0) TD=2u R=0", 6.5e-6, 0.5},
+             Case{"PWL(0 3 1u 1) TD={2*1u}", 2.5e-6, 2.0}, Case{"PWL(0 3 1u 1) R=-1", 9e-6, 1.0},
+             Case{"PWL(0 0 1u 1) R=0 AC 1", 3.25e-6, 0.25}}) {
+        const auto parsed = parse(std::string("t\nI1 0 a DC 7 ") + c.text + "\nR1 a 0 1\n.end\n");
+        const auto result = transient(parsed, 12e-6, 0.25e-6);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS) << c.text;
+        Real value = std::nan("");
+        for (std::size_t k = 1; k < result.timepoints.size(); ++k) {
+            const auto &before = result.timepoints[k - 1], &after = result.timepoints[k];
+            if (after.time < c.time * (1 - 1e-9)) continue;
+            value = before.node_voltages[0] + (after.node_voltages[0] - before.node_voltages[0]) *
+                                                  (c.time - before.time) / (after.time - before.time);
+            break;
+        }
+        EXPECT_NEAR(value, c.value, 1e-9) << c.text << " at " << c.time;
+    }
+    EXPECT_THROW(parse("t\nV1 a 0 PWL(0 0 1u 1) R=0.5u\nR1 a 0 1\n.end\n"), parser::ParseError);  // no point there
+    EXPECT_THROW(parse("t\nV1 a 0 PWL(0 0 1u 1) R=1u\nR1 a 0 1\n.end\n"), parser::ParseError);    // the last one
+    EXPECT_THROW(parse("t\nV1 a 0 PULSE(0 1) R=0\nR1 a 0 1\n.end\n"), parser::ParseError);
+}
+
+// Each corner of each repetition is a point of the transient, and holds the
+// level before the jump.
+TEST(SourceWaveforms, CornersOfARepeatedPwlAreTimePoints) {
+    const auto parsed = parse("t\nV1 a 0 PWL(0 0 1u 0 1u 1 1.7u 1 1.7u 0 2.3u 0) R=0 TD=0.1u\nR1 a 0 1\n.end\n");
+    const auto result = transient(parsed, 200e-6, 0.4e-6);
+    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    int corners = 0;
+    for (const auto& point : result.timepoints) {
+        const Real t = std::fmod(point.time - 0.1e-6 + 1e-12, 2.3e-6);
+        if (point.time < 0.1e-6) continue;
+        const bool rises = std::abs(t - 1e-6) < 1e-11, falls = std::abs(t - 1.7e-6) < 1e-11;
+        corners += rises || falls;
+        const Real expected = t > 1e-6 + 1e-11 && t < 1.7e-6 + 1e-11 ? 1.0 : 0.0;
+        EXPECT_NEAR(point.node_voltages[0], expected, 1e-9) << point.time;
+    }
+    EXPECT_EQ(corners, 174);  // 86 whole periods in 199.9 us, and two corners of the 87th
+}
+
+// AM(VO VMO VMA FM FC TD PHASEM PHASEC) by its formula; the values left out
+// are VMA 1, FM 5/TSTOP and FC 500/TSTOP (ngspice-47's vsrcload.c).
+TEST(SourceWaveforms, AmplitudeModulation) {
+    const auto check = [](const std::string& text, Real tstop, Real tstep, const std::function<Real(Real)>& wave) {
+        const auto parsed = parse("t\nV1 a 0 " + text + "\nR1 a 0 1\n.tran 1n " + std::to_string(tstop) + "\n.end\n");
+        const auto result = transient(parsed, tstop, tstep);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS) << text;
+        ASSERT_GT(result.timepoints.size(), 100u);
+        for (const auto& point : result.timepoints) {
+            ASSERT_NEAR(point.node_voltages[0], wave(point.time), 1e-9) << text << " at " << point.time;
+        }
+    };
+    const Real degree = kPi / 180.0;
+    check("AM(0.5 2 1.8 2k 50k 0.1m 30 45)", 1e-3, 1.3e-6, [&](Real time) {
+        const Real t = time - 0.1e-3;
+        if (t <= 1e-12) return 0.0;
+        return 0.5 + (2.0 + 1.8 * std::sin(2 * kPi * 2e3 * t + 30 * degree)) * std::sin(2 * kPi * 5e4 * t + 45 * degree);
+    });
+    check("AM(0 3)", 1e-3, 1.3e-7, [&](Real t) {
+        return (3.0 + std::sin(2 * kPi * 5e3 * t)) * std::sin(2 * kPi * 5e5 * t);
+    });
+    // Without a DC value the operating point takes the value 0 at time 0
+    EXPECT_NEAR(operating_point(parse("t\nV1 a 0 AM(0.5 2)\nR1 a 0 1\n.end\n"), "a"), 0.0, 1e-12);
+    EXPECT_THROW(parse("t\nV1 a 0 AM(1)\nR1 a 0 1\n.end\n"), parser::ParseError);
+}
+
+// AM and SFFM jump from 0 at TD: a point of the transient lies there, so that
+// the jump takes no longer than one step.
+TEST(SourceWaveforms, TheDelayOfAmAndSffmIsATimePoint) {
+    for (const std::string text : {"AM(1 0 0 1k 10k 0.33m)", "SFFM(1 0 1k 0 100 0.33m)"}) {
+        const auto result = transient(parse("t\nV1 a 0 " + text + "\nR1 a 0 1\n.tran 1u 1m\n.end\n"), 1e-3, 0.1e-3);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS) << text;
+        bool found = false;
+        for (const auto& point : result.timepoints) {
+            found |= std::abs(point.time - 0.33e-3) < 1e-12;
+            EXPECT_NEAR(point.node_voltages[0], point.time > 0.33e-3 + 1e-12 ? 1.0 : 0.0, 1e-12) << text << point.time;
+        }
+        EXPECT_TRUE(found) << text;
+    }
+}

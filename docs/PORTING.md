@@ -203,9 +203,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 ### Sources
 
 - [ ] **Nothing after a waveform but `DC` or `AC`.** `PULSE`, `SIN`,
-  `EXP`, `PWL` and `SFFM` work on voltage and current sources, with the
+  `EXP`, `PWL`, `SFFM` and `AM` work on voltage and current sources, with the
   defaults of the arguments left out, as in ngspice-47; anything after
-  the waveform other than `DC` or `AC` is an error.
+  the waveform other than `DC` or `AC`, or the `R=` and `TD=` of a `PWL`, is an
+  error. `TRNOISE`, `TRRANDOM` and `EXTERNAL` are not there.
 - [ ] **A `PULSE` with `TR` or `TF` of 0 is an ideal step.** The corner
   takes the level before it and the step after it the new level, which
   gives the analytic step response; ngspice-47 ramps a zero `TR` or `TF`

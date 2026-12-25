@@ -549,6 +549,10 @@ WAVEFORMS = [
      ("keeps the last value", "最後の値を保つ")),
     ("SFFM", "SFFM(0 1 3k 4 500)", 4, (-1, 1), [-1, 0, 1],
      ("the frequency swings at FS", "FS の周期で周波数が揺れる")),
+    ("PWL R=0", "PWL(0 0 1m 5 2m 5 3m 1) R=0 TD=1m", 8, (0, 5), [0, 2.5, 5],
+     ("repeats from the time R, all of it TD later", "時刻 R から繰り返し、全体が TD だけ遅れる")),
+    ("AM", "AM(0 1 0.8 500 5k)", 4, (-2, 2), [-2, 0, 2],
+     ("the amplitude swings at FM", "FM の周期で振幅が揺れる")),
 ]
 
 
@@ -557,11 +561,12 @@ def source_waveforms(out, ja, session, facts):
     for _, text, stop, *_rest in WAVEFORMS:
         r = session.run_netlist(f"waveform\nV1 a 0 {text}\nR1 a 0 1k\n.tran 5u {stop}m\n.end\n")
         runs.append((r.series("time"), r.series("v(a)")))
-    s = Svg(820, 520, "SIN, EXP, PWL, SFFM",
-            ("四つの電源の波形。減衰する正弦波、二つの時定数で上がって下がる指数波形、折れ線、周波数変調波。プログラムを"
+    s = Svg(820, 772, "SIN, EXP, PWL, SFFM, AM",
+            ("六つの電源の波形。減衰する正弦波、二つの時定数で上がって下がる指数波形、折れ線、周波数変調波、繰り返す折れ線、振幅変調波。プログラムを"
              "実行した結果を描いた。" if ja else
-             "Four source waveforms drawn from runs of the program: a decaying sine that starts after its delay, an "
-             "exponential rise and fall, a piecewise linear waveform and a frequency-modulated sine."))
+             "Six source waveforms drawn from runs of the program: a decaying sine that starts after its delay, an "
+             "exponential rise and fall, a piecewise linear waveform, a frequency-modulated sine, a piecewise linear "
+             "waveform that repeats and an amplitude-modulated sine."))
     for k, ((name, text, stop, ylim, yticks, notes), (time, volts)) in enumerate(zip(WAVEFORMS, runs)):
         x, y = 66 + 400 * (k % 2), 62 + 252 * (k // 2)
         span = ylim[1] - ylim[0]

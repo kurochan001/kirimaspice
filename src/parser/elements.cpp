@@ -248,7 +248,7 @@ static void parse_behavioral_device(const std::vector<std::string>& tokens, cons
 
 // The specification of an independent source after its nodes, in any order:
 // [DC] <value>, AC [<magnitude> [<phase>]], and a transient waveform
-// PULSE, SIN, EXP, PWL or SFFM with its arguments in parentheses (or without
+// PULSE, SIN, EXP, PWL, SFFM or AM with its arguments in parentheses (or without
 // them, up to the next keyword), separated by spaces or commas; an argument
 // may be an expression in braces. Every analysis reads the source through
 // VoltageSource or CurrentSource (set_waveform): the operating point and the
@@ -282,7 +282,7 @@ static std::optional<Real>* port_parameter(const std::string& token, SourceSpeci
 static bool is_waveform_keyword(const std::string& token, std::string& keyword) {
     std::string upper = token.substr(0, token.find('('));
     std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
-    for (const char* name : {"PULSE", "SIN", "EXP", "PWL", "SFFM"}) {
+    for (const char* name : {"PULSE", "SIN", "EXP", "PWL", "SFFM", "AM"}) {
         if (upper == name) {
             keyword = name;
             return true;
@@ -388,7 +388,39 @@ static std::shared_ptr<const devices::Waveform> build_source_waveform(
         return std::make_shared<devices::SffmWaveform>(a[0], a[1], fc, mdi, fs, arg(5, zero), arg(6, zero),
                                                        arg(7, zero));
     }
-    // PWL
+    // AM: VMA 1, FM 5/TSTOP, FC 500/TSTOP, TD, PHASEM and PHASEC 0, as
+    // ngspice-47 takes them (vsrcload.c, read 2026-12-25)
+    need(2, 8, "2 to 8 arguments: VO VMO [VMA [FM [FC [TD [PHASEM [PHASEC]]]]]]");
+    return std::make_shared<devices::AmWaveform>(a[0], a[1], arg(2, [] { return 1.0; }),
+                                                 arg(3, [&] { return 5.0 / tran().second; }),
+                                                 arg(4, [&] { return 500.0 / tran().second; }), arg(5, zero),
+                                                 arg(6, zero), arg(7, zero));
+}
+
+// R=<time> and TD=<delay> after a PWL: the time from which it repeats (-1:
+// it does not), and how much later all of it comes
+struct PwlOptions {
+    std::optional<Real> repeat_from;
+    Real delay = 0.0;
+};
+
+// Whether the token is an option of a PWL, whose value then is set
+static bool read_pwl_option(const std::string& token, PwlOptions& options, ParseState& state) {
+    const auto equal = token.find('=');
+    if (equal == std::string::npos) return false;
+    const auto name = token.substr(0, equal);
+    if (util::equals_icase(name, "TD")) {
+        options.delay = read_element_value(token.substr(equal + 1), state);
+        return true;
+    }
+    if (!util::equals_icase(name, "R")) return false;
+    const Real from = read_element_value(token.substr(equal + 1), state);
+    options.repeat_from = from < -0.5 ? std::nullopt : std::optional(from);
+    return true;
+}
+
+static std::shared_ptr<const devices::Waveform> make_pwl(const std::vector<Real>& a, const PwlOptions& options,
+                                                         std::size_t line) {
     if (a.size() < 2 || a.size() % 2 != 0) {
         throw ParseError(fmt::format("PWL takes pairs of time and value ({} numbers given)",
                                      a.size()),
@@ -401,7 +433,11 @@ static std::shared_ptr<const devices::Waveform> build_source_waveform(
         }
         points.emplace_back(a[k], a[k + 1]);
     }
-    return std::make_shared<devices::PWLWaveform>(std::move(points));
+    try {
+        return std::make_shared<devices::PWLWaveform>(std::move(points), options.delay, options.repeat_from);
+    } catch (const std::invalid_argument& e) {
+        throw ParseError(e.what(), line);
+    }
 }
 
 // Only shapes with an omitted timing argument retain their original
@@ -497,12 +533,17 @@ static SourceSpecification parse_source_specification(const std::vector<std::str
             // The text from the keyword to its closing parenthesis, or to the
             // next DC, AC, DISTOF1, DISTOF2, PORTNUM or Z0 when there are no parentheses
             std::string text;
+            PwlOptions pwl;
+            const auto pwl_option = [&] {
+                return keyword == "PWL" && idx < tokens.size() && read_pwl_option(tokens[idx], pwl, state);
+            };
             int depth = 0;
             bool parenthesized = false;
             for (; idx < tokens.size(); ++idx) {
                 if (!text.empty() && !parenthesized &&
                     (util::equals_icase(tokens[idx], "DC") || util::equals_icase(tokens[idx], "AC") ||
-                     distortion_input(tokens[idx], spec) || port_parameter(tokens[idx], spec))) {
+                     distortion_input(tokens[idx], spec) || port_parameter(tokens[idx], spec) ||
+                     pwl_option())) {
                     break;
                 }
                 text += (text.empty() ? "" : " ") + tokens[idx];
@@ -530,7 +571,9 @@ static SourceSpecification parse_source_specification(const std::vector<std::str
             for (const auto& argument : split_waveform_arguments(inside)) {
                 arguments.push_back(read_value(argument));
             }
-            spec.waveform = make_waveform(keyword, arguments, state);
+            while (pwl_option()) ++idx;
+            spec.waveform = keyword == "PWL" ? make_pwl(arguments, pwl, state.line_number)
+                                             : make_waveform(keyword, arguments, state);
         } else if (auto* parameter = port_parameter(token, spec)) {
             // PORTNUM <number> and Z0 <ohm>, also with =, as in ngspice-47
             const auto equal = token.find('=');

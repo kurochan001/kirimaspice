@@ -4,10 +4,14 @@
 // include/kirimaspice/devices/waveform.hpp
 #pragma once
 #include "kirimaspice/core/types.hpp"
-#include <vector>
-#include <memory>
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace kirimaspice::devices {
 
@@ -205,59 +209,60 @@ private:
     Real period_;      // PER (s)
 };
 
-/// Piecewise Linear waveform: Interpolate between time-voltage pairs
-/// SPICE syntax: PWL(T1 V1 T2 V2 T3 V3 ...)
-/// Values before T1 are V1, values after last time point are held constant
+/// Piecewise linear waveform, PWL(T1 V1 T2 V2 ...) [R=<time>] [TD=<delay>]:
+/// V1 before T1, straight lines between the points and the last value after
+/// them, all of it TD later. With R, one of the times but the last, the part
+/// from there to the last point repeats for ever, as in ngspice-47. On a time
+/// given twice the value is the first one, the level before the jump.
 class PWLWaveform : public Waveform {
 public:
-    void breakpoints(Real t_stop, std::size_t /*periods*/, std::vector<Real>& out) const override {
-        for (const auto& [time, value] : points_) {
-            if (time > 0.0 && time < t_stop) {
-                out.push_back(time);
-            }
+    /// points: (time, value), sorted by time; repeat_from: R
+    explicit PWLWaveform(std::vector<std::pair<Real, Real>> points, Real delay = 0.0,
+                         std::optional<Real> repeat_from = std::nullopt)
+        : points_(std::move(points)), delay_(delay), repeat_from_(repeat_from) {
+        if (points_.empty()) {
+            throw std::invalid_argument("PWLWaveform: points vector cannot be empty");
+        }
+        const auto on_repeat = [&](const auto& point) { return point.first == *repeat_from_; };
+        if (repeat_from_ && (std::ranges::none_of(points_, on_repeat) || !(period() > 0.0))) {
+            throw std::invalid_argument("the time R of a PWL must be that of one of its points, but not of the last");
         }
     }
 
-    /// Construct from time-voltage pairs
-    /// @param points Vector of (time, voltage) pairs, must be sorted by time
-    PWLWaveform(std::vector<std::pair<Real, Real>> points)
-        : points_(std::move(points))
-    {
-        if (points_.empty()) {
-            throw std::invalid_argument("PWLWaveform: points vector cannot be empty");
+    void breakpoints(Real t_stop, std::size_t periods, std::vector<Real>& out) const override {
+        for (std::size_t k = 0; k < periods; ++k) {
+            const Real shift = delay_ + (k ? static_cast<Real>(k) * period() : 0.0);
+            if (k > 0 && *repeat_from_ + shift >= t_stop) return;
+            for (const auto& [time, value] : points_) {
+                if (k > 0 && time <= *repeat_from_) continue;
+                if (time + shift > 0.0 && time + shift < t_stop) out.push_back(time + shift);
+            }
+            if (!repeat_from_) return;
         }
     }
 
     Real evaluate(Real time) const override {
-        // Before first point: return first voltage
-        if (time <= points_.front().first) {
-            return points_.front().second;
+        // A time within a few roundings of a point is on it (PulseWaveform::evaluate)
+        const Real on_point = 16.0 * std::numeric_limits<Real>::epsilon() * (std::abs(time) + std::abs(delay_));
+        Real t = time - delay_;
+        const auto& [end, last] = points_.back();
+        if (repeat_from_ && t > end + on_point) {
+            t = std::fmod(t - *repeat_from_, period());
+            t = t <= on_point ? end : *repeat_from_ + t;  // the start of a period is the end of the one before
         }
-
-        // After last point: return last voltage
-        if (time >= points_.back().first) {
-            return points_.back().second;
-        }
-
-        // Linear interpolation between points
-        for (size_t i = 0; i < points_.size() - 1; ++i) {
-            Real t1 = points_[i].first;
-            Real v1 = points_[i].second;
-            Real t2 = points_[i + 1].first;
-            Real v2 = points_[i + 1].second;
-
-            if (time >= t1 && time <= t2) {
-                Real fraction = (time - t1) / (t2 - t1);
-                return v1 + (v2 - v1) * fraction;
-            }
-        }
-
-        // Should never reach here
-        return points_.back().second;
+        const auto next = std::ranges::lower_bound(points_, t - on_point, {}, &std::pair<Real, Real>::first);
+        if (next == points_.end()) return last;
+        if (next == points_.begin() || next->first <= t) return next->second;
+        const auto& [t1, v1] = *(next - 1);
+        return v1 + (next->second - v1) * ((t - t1) / (next->first - t1));
     }
 
 private:
-    std::vector<std::pair<Real, Real>> points_;  // (time, voltage) pairs
+    Real period() const { return points_.back().first - *repeat_from_; }
+
+    std::vector<std::pair<Real, Real>> points_;  // (time, value)
+    Real delay_;
+    std::optional<Real> repeat_from_;
 };
 
 /// Exponential waveform, SPICE syntax EXP(V1 V2 TD1 TAU1 TD2 TAU2):
@@ -308,6 +313,11 @@ public:
           signal_phase_(signal_phase_deg * M_PI / 180.0),
           carrier_phase_(carrier_phase_deg * M_PI / 180.0) {}
 
+    /// TD, where the value jumps from 0
+    void breakpoints(Real t_stop, std::size_t /*periods*/, std::vector<Real>& out) const override {
+        if (delay_ > 0.0 && delay_ < t_stop) out.push_back(delay_);
+    }
+
     Real evaluate(Real time) const override {
         const Real t = time - delay_;
         if (t <= 0.0) {
@@ -321,6 +331,35 @@ public:
 private:
     Real offset_, amplitude_, carrier_, modulation_index_, signal_, delay_, signal_phase_,
         carrier_phase_;
+};
+
+/// Amplitude-modulated waveform, AM(VO VMO VMA FM FC TD PHASEM PHASEC), as
+/// ngspice-47 gives it (src/spicelib/devices/vsrc/vsrcload.c, Modified BSD,
+/// read 2026-12-25): 0 up to TD, then, with t = time - TD,
+///   VO + (VMO + VMA sin(2 pi FM t + PHASEM)) sin(2 pi FC t + PHASEC)
+/// with the phases in degrees
+class AmWaveform : public Waveform {
+public:
+    AmWaveform(Real offset, Real carrier_amplitude, Real modulation, Real signal, Real carrier, Real delay = 0.0,
+               Real signal_phase_deg = 0.0, Real carrier_phase_deg = 0.0)
+        : offset_(offset), carrier_amplitude_(carrier_amplitude), modulation_(modulation), signal_(signal),
+          carrier_(carrier), delay_(delay), signal_phase_(signal_phase_deg * M_PI / 180.0),
+          carrier_phase_(carrier_phase_deg * M_PI / 180.0) {}
+
+    /// TD, where the value jumps from 0
+    void breakpoints(Real t_stop, std::size_t /*periods*/, std::vector<Real>& out) const override {
+        if (delay_ > 0.0 && delay_ < t_stop) out.push_back(delay_);
+    }
+
+    Real evaluate(Real time) const override {
+        const Real t = time - delay_;
+        if (t <= 0.0) return 0.0;
+        const Real envelope = carrier_amplitude_ + modulation_ * std::sin(2.0 * M_PI * signal_ * t + signal_phase_);
+        return offset_ + envelope * std::sin(2.0 * M_PI * carrier_ * t + carrier_phase_);
+    }
+
+private:
+    Real offset_, carrier_amplitude_, modulation_, signal_, carrier_, delay_, signal_phase_, carrier_phase_;
 };
 
 } // namespace kirimaspice::devices
