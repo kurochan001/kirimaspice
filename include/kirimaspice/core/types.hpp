@@ -827,6 +827,7 @@ struct SimulationConfig {
     /// nch.2, ... of a BSIM4 transistor
     bool bins_by_finger_width = false;
     Real cshunt = 0.0;         ///< Capacitance from each node of the netlist to ground [F] (.OPTIONS CSHUNT), 0 for none
+    std::uint64_t seed = 1;    ///< That of the random waveforms of sources, TRNOISE and TRRANDOM (.OPTIONS SEED)
 
     // Initial conditions
     std::map<std::string, Real> nodeset;  ///< .NODESET V(node)=value (DC initial guess)

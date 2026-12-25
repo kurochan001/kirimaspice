@@ -1666,6 +1666,26 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(self.monte_carlo(f"{deck}.op\n.mc 20 dc seed=7\n.end\n")[2]["v(g)"], columns["v(g)"][:20])
         self.assertNotEqual(self.monte_carlo(f"{deck}.op\n.mc 20 dc seed=8\n.end\n")[2]["v(g)"], columns["v(g)"][:20])
 
+    def test_monte_carlo_runs_have_noise_of_their_own(self):
+        # A sample of white noise of 10 mV on 1 V, and a random level of 0 to 2 V,
+        # over the runs. The bounds are 5 standard errors.
+        runs = 400
+        deck = ("t\nV1 a 0 DC 1 TRNOISE(10m 1n)\nR1 a 0 1k\nI1 0 b TRRANDOM(1 20n 0 1m 1m)\nR2 b 0 1k\n"
+                ".tran 1n 10n\n.meas tran noise find v(a) at=5n\n.meas tran level find v(b) at=5n\n")
+        _, _, columns = self.monte_carlo(f"{deck}.mc {runs} tran seed=5\n.end\n")
+        for name, mean, deviation in (("noise", 1, 0.01), ("level", 1, 1 / math.sqrt(3))):
+            with self.subTest(measure=name):
+                values = columns[name]
+                self.assertEqual(len(set(values)), runs)
+                self.assertAlmostEqual(statistics.mean(values), mean, delta=5 * deviation / math.sqrt(runs))
+                self.assertAlmostEqual(statistics.stdev(values), deviation, delta=5 * deviation / math.sqrt(2 * runs))
+        self.assertEqual(self.monte_carlo(f"{deck}.mc 20 tran seed=5\n.end\n")[2]["noise"], columns["noise"][:20])
+
+    def test_random_sources_with_too_short_an_interval(self):
+        result, _ = self.run_deck("t\nV1 a 0 TRNOISE(1m 1f)\nR1 a 0 1k\n.tran 1u 1m\n.end\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("TRNOISE: the transient has more than 1e7 of its intervals", result.stderr)
+
     def test_mc_draws_a_number_at_each_use_of_a_random_parameter(self):
         # A parameter whose own definition calls a random function gives a new
         # number at each use, one defined by its name gives one number, and so

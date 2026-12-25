@@ -484,6 +484,8 @@ value is an error. [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
   | `PWL` | `T1 V1 T2 V2 ...`, then `R=<time>` and `TD=<delay>` after the points | linear between the points, `V1` before `T1`, the last value after the last point; times must not decrease. With `R`, one of the times but the last, the part from there to the last point repeats for ever (`R=-1`: it does not); `TD` delays all of it. As in ngspice-47, which has both for voltage sources only |
   | `SFFM` | `VO VA [FC [MDI [FS [TD [PHASEM [PHASEC]]]]]]`; `FC` 5/`TSTOP`, `MDI` 90, `FS` 500/`TSTOP` (also for a `FS` of 0), the others 0, as ngspice-47 takes them; `MDI` is kept within 0 and `FC`/`FS`, with a warning | 0 up to `TD`, then `VO + VA sin(2π FC t + PHASEC + MDI sin(2π FS t + PHASEM))` with t = time − `TD`, phases in degrees; so 0 in the operating point of a source without a DC value, as in ngspice-47 |
   | `AM` | `VO VMO [VMA [FM [FC [TD [PHASEM [PHASEC]]]]]]`; `VMA` 1, `FM` 5/`TSTOP`, `FC` 500/`TSTOP`, the others 0, as ngspice-47 takes them (older versions had another order) | 0 up to `TD`, then `VO + (VMO + VMA sin(2π FM t + PHASEM)) sin(2π FC t + PHASEC)` with t = time − `TD`, phases in degrees |
+  | `TRNOISE` | `NA NT [NALPHA [NAMP [RTSAM [RTSCAPT [RTSEMT]]]]]`, the others 0 | the DC value plus [noise](#noise-and-random-levels-in-a-transient), 0 at time 0 |
+  | `TRRANDOM` | `TYPE TS [TD [PARAM1 [PARAM2]]]`; `TD` 0, `PARAM1` 1, `PARAM2` 0 | the DC value plus `PARAM2` up to `TD`, then plus a [random level](#noise-and-random-levels-in-a-transient) for each time `TS` |
 
   The arguments are in parentheses, or follow the keyword without them,
   separated by spaces or commas; each may be an expression in braces. An
@@ -514,6 +516,42 @@ value is an error. [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
   terminal through the source, so a source delivering current has a
   negative current. `F` and `H` use that current as their control.
 - `F` and `H` name a voltage source that may appear later in the netlist.
+
+#### Noise and random levels in a transient
+
+`TRNOISE` adds noise to a voltage or current source in the transient. It is the
+sum of up to three parts, each left out when its amplitude is 0:
+
+| Part | Arguments | What it is | One-sided density |
+| --- | --- | --- | --- |
+| white | `NA`, `NT` | a normal number of the standard deviation `NA` at each multiple of `NT`, with straight lines between them | `2 NA² NT` well below `1/NT` |
+| 1/f | `NALPHA`, `NAMP`, `NT` | normal numbers of the standard deviation `NAMP` through Kasdin's filter for 1/f^`NALPHA`, 0 < `NALPHA` < 2 | `2 NAMP² NT / (2 sin(π f NT))^NALPHA`; for `NALPHA` = 1 about `NAMP²/(π f)` |
+| telegraph | `RTSAM`, `RTSCAPT`, `RTSEMT` | 0 and `RTSAM` in turn, starting at 0, for exponentially distributed times with the means `RTSCAPT` (at 0) and `RTSEMT` (at `RTSAM`) | |
+
+For the thermal noise of a resistor `R`, `4kTR`, take
+`NA = sqrt(4kTR/(2 NT))`: for 1 kΩ at 27 °C and `NT` = 50 ns that is
+12.9 µV. Choose `NT` well below the time constants of the circuit.
+
+`TRRANDOM` holds a new random level for each time `TS`:
+
+| `TYPE` | Distribution | Mean | Standard deviation |
+| --- | --- | --- | --- |
+| 1 | uniform from `PARAM2` − `PARAM1` to `PARAM2` + `PARAM1` | `PARAM2` | `PARAM1`/√3 |
+| 2 | normal | `PARAM2` | `PARAM1` |
+| 3 | `PARAM2` plus an exponential number | `PARAM2` + `PARAM1` | `PARAM1` |
+| 4 | `PARAM2` plus a Poisson number | `PARAM2` + `PARAM1` | √`PARAM1` |
+
+![White noise jitters about zero from sample to sample. 1/f noise wanders slowly with small jitter on it. The telegraph signal jumps between 0 and 1. TRRANDOM is zero up to its delay and then holds a new level every 0.2 ms.](figures/random-sources.svg)
+
+- The transient sets a time point on each multiple of `NT`, on each change of
+  the telegraph signal and at the end of each `TS`, so short times make it slow.
+- The numbers come from [`.OPTIONS SEED`](#options) and the name of the source.
+  A netlist therefore gives the same waveforms in every run, and another seed
+  gives others; each source has its own. In [`.MC`](#directives) every run has a
+  seed of its own. ngspice draws other numbers, so only the statistics compare.
+- The operating point, `.DC` and AC do not see the noise. `.NOISE` computes the
+  noise of the devices themselves; the transient has none but that of these
+  sources.
 
 ### Ports
 
@@ -2155,6 +2193,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `GMIN` | 1e-12 | parallel conductance (S) of each semiconductor junction: the diode, the gate junctions of the JFET and the Statz MESFET, the junctions of the bipolar transistor, and the bulk junctions of levels 1 and 3 and BSIM4; the MESFET and BSIM4 have one per parallel copy. Also the lower bound of the dynamic Gmin convergence aid. Other devices keep a fixed 1e-12 S between terminals where they have one |
 | `WNFLAG` | 0 | 1 compares `W/NF`, not `W`, with the `WMIN` and `WMAX` of [binned model cards](#binning-of-bsim3-and-bsim4-cards); set at the top level |
 | `CSHUNT` | 0 | capacitance (F) from every node of the netlist to ground, those inside subcircuits included, as in ngspice; 0 adds none. The internal nodes of a device get none. It acts in every analysis as capacitors named `cshunt#<node>` do. For transients that stop at a node without capacitance ([FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit)) |
+| `SEED` | 1 | a positive integer from which the random waveforms of sources, [`TRNOISE` and `TRRANDOM`](#noise-and-random-levels-in-a-transient), draw their numbers. The numbers of `.MC` have a seed of their own, on its line |
 | `ABSTOL` | 1e-12 | absolute current tolerance (DC and transient) |
 | `RELTOL` | 1e-3 | relative tolerance (DC and transient) |
 | `VNTOL` | 1e-6 | voltage tolerance (DC and transient) |

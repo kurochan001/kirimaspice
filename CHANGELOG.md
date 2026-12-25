@@ -22,6 +22,11 @@
   `AM` is there,** as in ngspice-47. They were errors. The transient sets a point
   on the `TD` of `AM` and `SFFM`, where they jump from 0.
   [Sources](docs/REFERENCE_MANUAL.md#sources)
+- **Sources give noise and random levels in a transient, `TRNOISE` and `TRRANDOM`,** with
+  the arguments of ngspice-47: white and 1/f noise, telegraph signals, and four
+  distributions. They were errors. The waveforms are the same in every run until
+  `.OPTIONS SEED` changes them.
+  [Noise and random levels](docs/REFERENCE_MANUAL.md#noise-and-random-levels-in-a-transient)
 - `.MEASURE` has `MAX_AT` and `MIN_AT`, the time, frequency or swept value of the
   maximum and the minimum, as in ngspice-47.
 - **`.OP` prints the operating values of the transistors and diodes,** `id`, `vth`, `vdsat`,

@@ -78,7 +78,7 @@ public:
 
     /// Finds the response in time, for the first transient
     /// @throws DeviceEvaluationError if none is near to the table
-    void set_transient_times(Real step, Real stop) override;
+    void set_transient_times(Real step, Real stop, std::uint64_t seed) override;
     /// A delay reads the input from the accepted points, as a transmission line
     Real max_time_step() const override;
     std::optional<WaveCorner> sent_corner() const override;

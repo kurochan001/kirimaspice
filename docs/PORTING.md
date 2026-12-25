@@ -203,10 +203,17 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 ### Sources
 
 - [ ] **Nothing after a waveform but `DC` or `AC`.** `PULSE`, `SIN`,
-  `EXP`, `PWL`, `SFFM` and `AM` work on voltage and current sources, with the
+  `EXP`, `PWL`, `SFFM`, `AM`, `TRNOISE` and `TRRANDOM` work on voltage and current sources, with the
   defaults of the arguments left out, as in ngspice-47; anything after
   the waveform other than `DC` or `AC`, or the `R=` and `TD=` of a `PWL`, is an
-  error. `TRNOISE`, `TRRANDOM` and `EXTERNAL` are not there.
+  error. `EXTERNAL` is not there.
+- [ ] **`TRNOISE` and `TRRANDOM` draw other numbers than ngspice.** The
+  arguments and the statistics are those of ngspice-47, but the waveforms are the
+  same in every run until `.OPTIONS SEED=<n>` changes them. The 1/f noise has the
+  deviation `NAMP` before its filter throughout; in an ngspice-47 built with
+  FFTW it is about 0.85 `NAMP` in the first half of the transient and
+  1.7 `NAMP` in the second (measured 2026-12-25)
+  ([Reference Manual](REFERENCE_MANUAL.md#noise-and-random-levels-in-a-transient)).
 - [ ] **A `PULSE` with `TR` or `TF` of 0 is an ideal step.** The corner
   takes the level before it and the step after it the new level, which
   gives the analytic step response; ngspice-47 ramps a zero `TR` or `TF`

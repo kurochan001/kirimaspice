@@ -323,6 +323,7 @@ add_library(kirimaspice_lib STATIC
     src/devices/inductor.cpp
     src/devices/voltage_source.cpp
     src/devices/current_source.cpp
+    src/devices/random_waveform.cpp
     src/devices/behavioral_source.cpp
     src/devices/diode.cpp
     src/devices/bjt.cpp         # BJT: one Gummel-Poon device for NPN and PNP

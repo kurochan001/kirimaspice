@@ -6,10 +6,12 @@
 #include "kirimaspice/core/types.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -21,15 +23,25 @@ class Waveform {
 public:
     virtual ~Waveform() = default;
 
-    /// A source with omitted timing arguments may need a different shape
-    /// for each transient. An empty result keeps the reference shape.
-    virtual std::shared_ptr<const Waveform> for_transient(Real, Real) const { return {}; }
+    /// The shape for a transient with this TSTEP and TSTOP, where it depends on
+    /// them, as with omitted timing arguments, or on the seed of its random
+    /// numbers (RandomWaveform). An empty result keeps the reference shape.
+    virtual std::shared_ptr<const Waveform> for_transient(Real step, Real stop, std::uint64_t seed) const {
+        (void)step;
+        (void)stop;
+        (void)seed;
+        return {};
+    }
     virtual const Waveform& reference_shape() const { return *this; }
 
     /// Evaluate waveform at given time
     /// @param time Simulation time (seconds)
     /// @return The value at time t
     virtual Real evaluate(Real time) const = 0;
+
+    /// Whether the DC value of the source is added to the waveform, rather than
+    /// replaced by it
+    virtual bool adds_to_dc() const { return false; }
 
     /// The times in (0, t_stop) at which the waveform or its slope jumps,
     /// appended to out: the transient steps onto each of them
@@ -42,6 +54,10 @@ public:
     }
 };
 
+/// The seed of the source of that name, in either case, in a netlist with that
+/// seed: every source has random numbers of its own (random_waveform.cpp)
+std::uint64_t source_seed(std::uint64_t netlist_seed, const std::string& source);
+
 /// The netlist shape and, while a transient runs, the shape resolved for
 /// its TSTEP and TSTOP. Each independent source owns its run-time state.
 class SourceWaveform {
@@ -51,14 +67,21 @@ public:
         active_.reset();
     }
 
-    void begin(Real step, Real stop) {
-        active_ = reference_ ? reference_->for_transient(step, stop) : nullptr;
+    void begin(Real step, Real stop, std::uint64_t seed) {
+        active_ = reference_ ? reference_->for_transient(step, stop, seed) : nullptr;
     }
     void end() { active_.reset(); }
 
     const Waveform* get() const {
         if (active_) return active_.get();
         return reference_ ? &reference_->reference_shape() : nullptr;
+    }
+
+    /// The value of the source at a time, or its DC value without a waveform
+    Real value(Real time, Real dc) const {
+        const Waveform* shape = get();
+        if (!shape) return dc;
+        return shape->evaluate(time) + (shape->adds_to_dc() ? dc : 0.0);
     }
 
 private:

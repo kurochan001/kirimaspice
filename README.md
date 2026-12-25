@@ -113,7 +113,7 @@ The CLI names a directive that it skips, such as `.PLOT`, in a warning. See the 
 and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-library).
 
 Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP`,
-`PWL`, `SFFM` and `AM` waveforms. The linear solver is KLU from SuiteSparse.
+`PWL`, `SFFM`, `AM`, `TRNOISE` and `TRRANDOM` waveforms. The linear solver is KLU from SuiteSparse.
 
 ## Compared with other SPICE simulators
 

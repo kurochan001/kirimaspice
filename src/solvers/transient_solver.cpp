@@ -170,7 +170,7 @@ TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
     // the delay of a transmission line), as SPICE limits the step to the
     // shortest line delay
     for (const auto& device : circuit_.get_devices()) {
-        device->set_transient_times(source_step, stop);
+        device->set_transient_times(source_step, stop, config_.seed);
         const Real limit = device->max_time_step();
         if (limit > 0.0 && limit < timestep) {
             spdlog::info("The step is limited to {:g} s by {}", limit, device->name());

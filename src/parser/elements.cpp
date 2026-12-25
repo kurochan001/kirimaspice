@@ -14,6 +14,7 @@
 #include "kirimaspice/devices/current_source.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/inductor.hpp"
+#include "kirimaspice/devices/random_waveform.hpp"
 #include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/devices/tline_lossless.hpp"
 #include "kirimaspice/devices/tline_lossy.hpp"
@@ -282,7 +283,7 @@ static std::optional<Real>* port_parameter(const std::string& token, SourceSpeci
 static bool is_waveform_keyword(const std::string& token, std::string& keyword) {
     std::string upper = token.substr(0, token.find('('));
     std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
-    for (const char* name : {"PULSE", "SIN", "EXP", "PWL", "SFFM", "AM"}) {
+    for (const char* name : {"PULSE", "SIN", "EXP", "PWL", "SFFM", "AM", "TRNOISE", "TRRANDOM"}) {
         if (upper == name) {
             keyword = name;
             return true;
@@ -388,6 +389,36 @@ static std::shared_ptr<const devices::Waveform> build_source_waveform(
         return std::make_shared<devices::SffmWaveform>(a[0], a[1], fc, mdi, fs, arg(5, zero), arg(6, zero),
                                                        arg(7, zero));
     }
+    if (keyword == "TRNOISE") {
+        need(2, 7, "2 to 7 arguments: NA NT [NALPHA [NAMP [RTSAM [RTSCAPT [RTSEMT]]]]]");
+        const devices::NoiseWaveform::Parameters noise{a[0], a[1], arg(2, zero), arg(3, zero), arg(4, zero), arg(5, zero),
+                                                       arg(6, zero)};
+        if (noise.white < 0.0 || noise.flicker < 0.0 || noise.step < 0.0) {
+            throw ParseError("TRNOISE: NA, NT and NAMP must not be negative", line);
+        }
+        if (noise.flicker > 0.0 && !(noise.exponent > 0.0 && noise.exponent < 2.0)) {
+            throw ParseError("TRNOISE: NALPHA must lie between 0 and 2", line);
+        }
+        if (noise.telegraph != 0.0 && !(noise.capture > 0.0 && noise.emission > 0.0)) {
+            throw ParseError("TRNOISE: RTSAM needs positive times RTSCAPT and RTSEMT", line);
+        }
+        if (noise.step == 0.0 && (noise.white > 0.0 || noise.flicker > 0.0)) {
+            spdlog::warn("Line {}: TRNOISE: with NT = 0 there is no noise of NA and NAMP", line);
+        }
+        return std::make_shared<devices::NoiseWaveform>(noise);
+    }
+    if (keyword == "TRRANDOM") {
+        need(2, 5, "2 to 5 arguments: TYPE TS [TD [PARAM1 [PARAM2]]]");
+        using Type = devices::RandomLevelsWaveform::Type;
+        if (a[0] != 1.0 && a[0] != 2.0 && a[0] != 3.0 && a[0] != 4.0) {
+            throw ParseError("TRRANDOM: TYPE is 1 (uniform), 2 (normal), 3 (exponential) or 4 (Poisson)", line);
+        }
+        const auto type = static_cast<Type>(static_cast<int>(a[0]));
+        const Real delay = arg(2, zero), first = arg(3, [] { return 1.0; });
+        if (!(a[1] > 0.0) || delay < 0.0) throw ParseError("TRRANDOM needs TS above 0 and TD of at least 0", line);
+        if (first < 0.0) throw ParseError("TRRANDOM: PARAM1 must not be negative", line);
+        return std::make_shared<devices::RandomLevelsWaveform>(type, a[1], delay, first, arg(4, zero));
+    }
     // AM: VMA 1, FM 5/TSTOP, FC 500/TSTOP, TD, PHASEM and PHASEC 0, as
     // ngspice-47 takes them (vsrcload.c, read 2026-12-25)
     need(2, 8, "2 to 8 arguments: VO VMO [VMA [FM [FC [TD [PHASEM [PHASEC]]]]]]");
@@ -455,7 +486,7 @@ public:
             : SourceTimes{0.0, std::numeric_limits<Real>::infinity()};
         reference_ = build_source_waveform(keyword_, args_, line_, config.tran_requested, [&] { return times; });
     }
-    std::shared_ptr<const devices::Waveform> for_transient(Real step, Real stop) const override {
+    std::shared_ptr<const devices::Waveform> for_transient(Real step, Real stop, std::uint64_t) const override {
         return build_source_waveform(keyword_, args_, line_, true, [&] { return SourceTimes{step, stop}; });
     }
     const devices::Waveform& reference_shape() const override {

@@ -34,7 +34,7 @@ For practical questions see the [FAQ](FAQ.md).
 
 | Term | Meaning |
 | --- | --- |
-| independent source | A voltage (`V`) or current (`I`) source whose value does not depend on the circuit. It has a DC value and may have an AC input and a transient waveform (`PULSE`, `SIN`, `EXP`, `PWL`, `SFFM`, `AM`) ([Reference Manual](REFERENCE_MANUAL.md#sources)) |
+| independent source | A voltage (`V`) or current (`I`) source whose value does not depend on the circuit. It has a DC value and may have an AC input and a transient waveform (`PULSE`, `SIN`, `EXP`, `PWL`, `SFFM`, `AM`, `TRNOISE`, `TRRANDOM`) ([Reference Manual](REFERENCE_MANUAL.md#sources)) |
 | <a id="ac-input"></a>AC input | A source whose line has `AC [<magnitude> [<phase>]]`; only such sources drive an AC analysis |
 | controlled source | A source whose value depends on a voltage (`E` gives a voltage, `G` a current) or on the current of a voltage source (`H` gives a voltage, `F` a current). In the `POLY(<n>)` form the value is a polynomial of the controls |
 | <a id="behavioural-source"></a>behavioural source | A `B` element whose voltage or current is an expression of node voltages, element currents (`I(<name>)`), parameters, `.FUNC` functions, `TIME`, the time of the transient, and `TEMPER`, the temperature. `E`, `G`, `R`, `C` and `L` with such an expression are read as one |

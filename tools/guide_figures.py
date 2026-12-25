@@ -13,10 +13,10 @@ Each figure is written twice, with English and with Japanese text:
   diagrams         overview, netlist-anatomy, params-subckt, op-fallback,
                    documents-map, transistor-layout, substrate-network,
                    local-ci
-  from runs        rc-step-response, diode-iv, source-waveforms, four-analyses,
-                   cmos-inverter, rlc-step, rc-step-param, square-fourier,
-                   rc-noise, tline-reflection, measure-anatomy, monte-carlo,
-                   bandgap, bjt-distortion, channel-delay,
+  from runs        rc-step-response, diode-iv, source-waveforms, random-sources,
+                   four-analyses, cmos-inverter, rlc-step, rc-step-param,
+                   square-fourier, rc-noise, tline-reflection, measure-anatomy,
+                   monte-carlo, bandgap, bjt-distortion, channel-delay,
                    buck-converter and gm-over-id
                    run the program (--kirimaspice, build/kirimaspice by default)
 
@@ -556,18 +556,25 @@ WAVEFORMS = [
 ]
 
 
-def source_waveforms(out, ja, session, facts):
+RANDOM_SOURCES = [
+    ("white", "TRNOISE(1 20u)", 4, (-4, 4), [-4, 0, 4],
+     ("white: a new number every 20 µs", "白色：20 µs ごとに新しい乱数")),
+    ("1/f", "TRNOISE(0 20u 1 1)", 4, (-4, 4), [-4, 0, 4],
+     ("1/f: slow swings are the largest", "1/f：ゆっくりした揺れほど大きい")),
+    ("telegraph", "TRNOISE(0 0 0 0 1 0.4m 0.2m)", 4, (0, 1), [0, 1],
+     ("telegraph: 0.4 ms low, 0.2 ms high on average", "電信雑音：平均で 0.4 ms の間 0、0.2 ms の間 1")),
+    ("levels", "TRRANDOM(1 0.2m 1m 2 0)", 4, (-2, 2), [-2, 0, 2],
+     ("uniform levels of 0.2 ms from TD on", "TD から 0.2 ms ごとの一様乱数")),
+]
+
+
+def waveform_panels(s, waveforms, ja, session, facts):
+    """Each source as a run of the program gives it, two panels in a row."""
     runs = []
-    for _, text, stop, *_rest in WAVEFORMS:
+    for _, text, stop, *_rest in waveforms:
         r = session.run_netlist(f"waveform\nV1 a 0 {text}\nR1 a 0 1k\n.tran 5u {stop}m\n.end\n")
         runs.append((r.series("time"), r.series("v(a)")))
-    s = Svg(820, 772, "SIN, EXP, PWL, SFFM, AM",
-            ("六つの電源の波形。減衰する正弦波、二つの時定数で上がって下がる指数波形、折れ線、周波数変調波、繰り返す折れ線、振幅変調波。プログラムを"
-             "実行した結果を描いた。" if ja else
-             "Six source waveforms drawn from runs of the program: a decaying sine that starts after its delay, an "
-             "exponential rise and fall, a piecewise linear waveform, a frequency-modulated sine, a piecewise linear "
-             "waveform that repeats and an amplitude-modulated sine."))
-    for k, ((name, text, stop, ylim, yticks, notes), (time, volts)) in enumerate(zip(WAVEFORMS, runs)):
+    for k, ((name, text, stop, ylim, yticks, notes), (time, volts)) in enumerate(zip(waveforms, runs)):
         x, y = 66 + 400 * (k % 2), 62 + 252 * (k // 2)
         span = ylim[1] - ylim[0]
         p = Plot(s, x, y, 326, 148, (0, stop), (ylim[0] - 0.08 * span, ylim[1] + 0.08 * span), ytitle_dx=40)
@@ -579,7 +586,27 @@ def source_waveforms(out, ja, session, facts):
         s.text(x, y - 14, notes[1] if ja else notes[0], size=12, fill=MUTED)
         if not ja:
             facts.append(f"{name}: {text}, {len(time)} points, {min(volts):.4g} to {max(volts):.4g} V")
+
+
+def source_waveforms(out, ja, session, facts):
+    s = Svg(820, 772, "SIN, EXP, PWL, SFFM, AM",
+            ("六つの電源の波形。減衰する正弦波、二つの時定数で上がって下がる指数波形、折れ線、周波数変調波、繰り返す折れ線、振幅変調波。プログラムを"
+             "実行した結果を描いた。" if ja else
+             "Six source waveforms drawn from runs of the program: a decaying sine that starts after its delay, an "
+             "exponential rise and fall, a piecewise linear waveform, a frequency-modulated sine, a piecewise linear "
+             "waveform that repeats and an amplitude-modulated sine."))
+    waveform_panels(s, WAVEFORMS, ja, session, facts)
     save(s, out, "source-waveforms", ja)
+
+
+def random_sources(out, ja, session, facts):
+    s = Svg(820, 520, "TRNOISE, TRRANDOM",
+            ("乱数を出す四つの電源の波形。白色雑音、1/f 雑音、0 と 1 を行き来する電信雑音、0.2 ms ごとに変わる乱数の値。"
+             "プログラムを実行した結果を描いた。" if ja else
+             "Four random sources drawn from runs of the program: white noise, 1/f noise with its slow swings, a "
+             "telegraph signal between 0 and 1, and random levels that change every 0.2 ms after a delay of 1 ms."))
+    waveform_panels(s, RANDOM_SOURCES, ja, session, facts)
+    save(s, out, "random-sources", ja)
 
 
 def deck(program, name, change=None):
@@ -1266,7 +1293,7 @@ def main() -> int:
     facts = []
     diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, transistor_layout, substrate_network,
                 local_ci]
-    plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
+    plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms, random_sources]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
                                           tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion, channel_delay,
                                           buck_converter, gm_over_id]

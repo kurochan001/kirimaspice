@@ -86,7 +86,7 @@ void FrequencyResponse::stamp_dc_linear(MNASystem& mna, const DenseVector& /*nod
 // Transient
 //------------------------------------------------------------------------------
 
-void FrequencyResponse::set_transient_times(Real /*step*/, Real /*stop*/) {
+void FrequencyResponse::set_transient_times(Real /*step*/, Real /*stop*/, std::uint64_t /*seed*/) {
     if (in_time_) return;
     const FittedResponse fit = fit_response(table_);
     spdlog::debug("{}: a response of {} terms and a delay of {:g} s follows the table of FREQ within {:.2g}",

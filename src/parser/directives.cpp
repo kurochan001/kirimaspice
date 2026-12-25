@@ -391,6 +391,7 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
     //   Tolerances: trtol, chgtol, abstol, reltol, vntol, lte_abstol, lte_reltol
     //   Iteration limits: itl1, itl2, itl4
     //   Numerical stability and temperatures: gmin, cshunt, temp, tnom
+    //   Random waveforms of sources: seed
     //   Models: wnflag (the width that chooses among binned BSIM4 cards)
     //   Integration parameters: maxord (1-6)
     //   Source Stepping: source_stepping, source_steps, source_start
@@ -543,6 +544,14 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
                 } else {
                     state.config->cshunt = *v;
                     spdlog::debug("Set CSHUNT (capacitance from each node to ground)={}", *v);
+                }
+            }
+        } else if (opt_name == "seed") {
+            if (auto v = safe_stod(opt_value, "seed")) {
+                if (*v < 1.0 || *v != std::floor(*v) || *v > 0x1p53) {
+                    spdlog::warn("Line {}: .OPTIONS SEED={} is no positive integer and ignored", state.line_number, opt_value);
+                } else {
+                    state.config->seed = static_cast<std::uint64_t>(*v);
                 }
             }
         } else if (opt_name == "tnom" || opt_name == "wnflag") {

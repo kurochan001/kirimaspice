@@ -63,7 +63,7 @@ public:
     bool is_linear() const override { return true; }
     bool is_dynamic() const override { return false; }
 
-    /// A transient waveform (PULSE, SIN, EXP, PWL, SFFM). As in SPICE, the
+    /// A transient waveform (PULSE, SIN, TRNOISE and others). As in SPICE, the
     /// transient and its operating point take the waveform at the time of
     /// the transient (Device::set_time); outside a transient the source has
     /// its DC value, or, when the netlist gives none (dc_given false), the
@@ -73,7 +73,9 @@ public:
         dc_given_ = dc_given;
     }
     const Waveform* waveform() const { return waveform_.get(); }
-    void set_transient_times(Real step, Real stop) override { waveform_.begin(step, stop); }
+    void set_transient_times(Real step, Real stop, std::uint64_t seed) override {
+        waveform_.begin(step, stop, source_seed(seed, name()));
+    }
     void set_time(std::optional<Real> time) override {
         time_ = time;
         if (!time) waveform_.end();
@@ -81,10 +83,7 @@ public:
 
     /// The value the next stamp takes, before source stepping
     Real present_value() const {
-        if (time_ || !dc_given_) {
-            if (const auto* shape = waveform()) return shape->evaluate(time_.value_or(0.0));
-        }
-        return dc_value_;
+        return time_ || !dc_given_ ? waveform_.value(time_.value_or(0.0), dc_value_) : dc_value_;
     }
 
     // Accessors

@@ -7,7 +7,9 @@
 #include "kirimaspice/analysis/monte_carlo_executor.hpp"
 #include "kirimaspice/analysis/random_distribution.hpp"
 #include "kirimaspice/core/constants.hpp"
-#include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/current_source.hpp"
+#include "kirimaspice/devices/random_waveform.hpp"
+#include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
 #include "kirimaspice/output/saved_signals.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
@@ -21,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <memory>
@@ -87,6 +90,16 @@ struct Netlist {
         config.temp_sweep.enabled = false;
         parsed.circuit->set_simulation_config(&config);
         parsed.circuit->expand_all_subcircuits();
+        // The noise of the sources differs from run to run as the values do
+        const auto is_random = [](const auto& device) {
+            const auto* voltage = dynamic_cast<const devices::VoltageSource*>(device.get());
+            const auto* current = dynamic_cast<const devices::CurrentSource*>(device.get());
+            const auto* shape = voltage ? voltage->waveform() : current ? current->waveform() : nullptr;
+            return dynamic_cast<const devices::RandomWaveform*>(shape) != nullptr;
+        };
+        if (request.random.uniform && std::ranges::any_of(parsed.circuit->get_devices(), is_random)) {
+            config.seed = static_cast<std::uint64_t>(request.random.uniform() * 0x1p53);
+        }
         set_device_parameters(*parsed.circuit, config, request.parameters);
     }
     Netlist(const Netlist&) = delete;  // the circuit points to the configuration
@@ -228,7 +241,7 @@ std::vector<Real> outputs_of(circuit::CircuitGraph& circuit, const SimulationCon
         const auto line = std::find_if(config.measures.begin(), config.measures.end(),
                                        [&](const auto& m) { return util::equals_icase(m.name, output); });
         if (line == config.measures.end()) {
-            if (output.find('(') == std::string::npos) {
+            if (output.find('(') == std::string::npos && !output.starts_with('@')) {
                 throw std::invalid_argument(fmt::format("{} is neither a .MEASURE nor v(<node>) or i(<source>)", output));
             }
             values.push_back(analyses.signal(signals, output));
