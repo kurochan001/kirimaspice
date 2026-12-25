@@ -472,7 +472,7 @@ TEST(NetlistLines, LossyLineOfAnLtraCard) {
 // was 1.5 kohm. ngspice-47 (run 2026-11-21) stops on the first ("unknown
 // parameter (*)") and reads the second as 1.5 ohm.
 TEST(NetlistLines, TextAfterANumberIsAnError) {
-    for (const std::string line : {"R1 a 0 2*1k", "R1 a 0 1.5.3k", "C1 a 0 1n5", ".tran 1n 1u*2",
+    for (const std::string line : {"R1 a 0 2*1k", "R1 a 0 1.5.3k", "C1 a 0 1.2n5", ".tran 1n 1u*2",
                                    ".model dm D IS=1e-14x2"}) {
         parser::NetlistParser parser;
         EXPECT_THROW(parser.parse_string("t\nV1 a 0 1\nR9 a 0 1k\n" + line + "\n.op\n.end\n"),

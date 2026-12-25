@@ -103,12 +103,15 @@ TEST(UnitsParse, ScaleFactorsKeepDoublePrecisionWithoutWarning) {
 // Only letters, a scale factor and a unit, may follow the number; anything
 // else is an error, not dropped (parse_value_with_unit). ngspice-47 (run
 // 2026-11-21) stops on "R1 a 0 2*1k" with "unknown parameter (*)", and reads
-// 1.5.3k as 1.5, 1k5 as 1k and 2k_x as 2k; here each is an error.
+// 1.5.3k as 1.5, 1.2k3 as 1.2k and 2k_x as 2k; here each is an error. 1k5 was
+// one too until a person decided on 2026-12-26 that it is 1.5k
+// (test_decimal_point_letters.cpp).
 TEST(UnitsParse, TextAfterTheNumberIsAnError) {
-    for (const char* text : {"2*1k", "1.5.3k", "1k5", "2k_x", "2.5e+", "3)", "0x10", "1k,"}) {
+    for (const char* text : {"2*1k", "1.5.3k", "1.2k3", "2k_x", "2.5e+", "3)", "0x10", "1k,"}) {
         EXPECT_THROW(parse_value_with_unit(text), std::runtime_error) << text;
     }
     EXPECT_DOUBLE_EQ(parse_value_with_unit(" 1.5k "), 1.5e3);
+    EXPECT_DOUBLE_EQ(parse_value_with_unit("1k5"), 1.5e3);
     EXPECT_DOUBLE_EQ(parse_value_with_unit("-2.5e-3"), -2.5e-3);
     EXPECT_DOUBLE_EQ(parse_value_with_unit("1e3meg"), 1e9);
 }
