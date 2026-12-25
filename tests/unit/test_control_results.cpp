@@ -501,6 +501,125 @@ TEST(ControlResults, NumbersBehindSetplot) {
     EXPECT_DOUBLE_EQ(commands.variable("v"), 2.0);
 }
 
+// ---- One complex number in a variable: let x = h[3] ----
+
+namespace {
+
+/// The complex number that `print <expression>` writes behind the commands
+Complex complex_of(const std::string& commands, const std::string& expression) {
+    const Commands all(commands + "\nprint " + expression);
+    EXPECT_EQ(all.messages, "") << expression;
+    double re = std::nan(""), im = std::nan("");
+    const auto text = all.text();
+    EXPECT_EQ(std::sscanf(text.c_str(), (expression + " = %lf,%lf\n").c_str(), &re, &im), 2) << text;
+    return {re, im};
+}
+
+void expect_complex(const std::string& commands, const std::string& expression, const Complex& expected) {
+    EXPECT_NEAR(std::abs(complex_of(commands, expression) - expected), 0.0, 2e-6 * std::max(1.0, std::abs(expected))) << expression;
+}
+
+}  // namespace
+
+// v(b)/v(a) is 0.5/(1 + j w 500 1n)
+TEST(ControlComplex, VariablesOfAC) {
+    const std::string commands = "ac lin 3 100k 300k\nlet h = v(b)/v(a)\nlet x = h[1]\nlet m = mean(h)";
+    std::vector<Complex> h;
+    for (const Real f : {100e3, 200e3, 300e3}) h.push_back(0.5 / Complex(1.0, 2.0 * std::numbers::pi * f * 0.5e-6));
+    expect_complex(commands, "x", h[1]);
+    expect_complex(commands, "m", (h[0] + h[1] + h[2]) / 3.0);
+    expect_complex(commands, "x*2-x^2/(1+x)", h[1] * 2.0 - h[1] * h[1] / (1.0 + h[1]));
+    expect_complex(commands, "x[0]", h[1]);
+    const Commands parts(commands + "\nlet a = mag(x)\nlet b = db(x)\nlet c = ph(x)\nlet d = real(x)\nlet e2 = imag(x)\nlet f = abs(x)\n"
+                         "let n = length(x)\nlet w = h*x\nprint w");
+    EXPECT_EQ(parts.messages, "");
+    EXPECT_NEAR(parts.variable("a"), std::abs(h[1]), 1e-9);
+    EXPECT_NEAR(parts.variable("b"), 20.0 * std::log10(std::abs(h[1])), 1e-7);
+    EXPECT_NEAR(parts.variable("c"), std::arg(h[1]), 1e-9);
+    EXPECT_NEAR(parts.variable("d"), h[1].real(), 1e-9);
+    EXPECT_NEAR(parts.variable("e2"), h[1].imag(), 1e-9);
+    EXPECT_NEAR(parts.variable("f"), std::abs(h[1]), 1e-9);
+    EXPECT_DOUBLE_EQ(parts.variable("n"), 1.0);
+    // The variables of the block's result are the real ones
+    EXPECT_FALSE(parts.has("x"));
+    for (std::size_t k = 0; k < 3; ++k) EXPECT_NEAR(std::abs(parts.order()[0].waveforms.at(0)->values[k] - h[k] * h[1]), 0.0, 1e-9);
+}
+
+// At one frequency a voltage is one number
+TEST(ControlComplex, OneFrequency) {
+    const Complex h = 0.5 / Complex(1.0, 2.0 * std::numbers::pi * 100e3 * 0.5e-6);
+    expect_complex("ac lin 1 100k 100k\nlet h = v(b)/v(a)", "h", h);
+    expect_complex("ac lin 1 100k 100k\nlet h = v(b)/v(a)", "1/h", 1.0 / h);
+    const Commands commands("ac lin 1 100k 100k\nlet h = v(b)/v(a)\nlet g = mag(h)\nwrdata out h");
+    EXPECT_EQ(commands.messages, "");
+    EXPECT_NEAR(commands.variable("g"), std::abs(h), 1e-9);
+    ASSERT_EQ(commands.order()[0].data_files.size(), 1u);
+    EXPECT_TRUE(commands.order()[0].waveforms.at(0)->complex);
+}
+
+TEST(ControlComplex, HowTheyAreWritten) {
+    expect_complex("let z = (3,4)", "z", {3.0, 4.0});
+    expect_complex("let n = 3\nlet z = (n,2*n)*(1,1)", "z", Complex(3.0, 6.0) * Complex(1.0, 1.0));
+    EXPECT_EQ(printed("let z = j(2)\nprint z real(z)"), "z = 0,2\nreal(z) = 0\n");
+    expect_complex("let z = 50+20*i", "z", {50.0, 20.0});
+    expect_complex("let z = 50+j(20)", "z", {50.0, 20.0});
+    expect_complex("let z = (50,-20)", "conj(z)", {50.0, 20.0});
+    expect_complex("let z = (50,-20)", "j(z)", {20.0, 50.0});
+    expect_complex("let z = (50,-20)", "-z", {-50.0, 20.0});
+    expect_complex("let z = 1", "sqrt((-4,0))", {0.0, 2.0});
+    expect_complex("let z = 1", "exp(j(pi/2))", {0.0, 1.0});
+    expect_complex("let z = 1", "(0,1)^3^2", {0.0, 1.0});  // i^9
+    EXPECT_DOUBLE_EQ(number_of("let z = (3,4)", "mag(z)*conj(2)"), 10.0);
+    // A pair of waveforms
+    const Commands pair("ac lin 2 100k 200k\nlet d = (vr(b),vi(b))-v(b)\nlet big = vecmax(mag(d))");
+    EXPECT_NEAR(pair.variable("big"), 0.0, 1e-12);
+    // i is what the block or the netlist calls so, before it is the unit
+    EXPECT_DOUBLE_EQ(number_of("let i = 4", "2*i"), 8.0);
+    EXPECT_EQ(Commands("op\nprint i", "t\n.param i=6\nV1 a 0 1\nR1 a 0 1k\n").text().find(","), std::string::npos);
+    EXPECT_DOUBLE_EQ(Commands("let y = i*i", "t\n.param i=6\nV1 a 0 1\nR1 a 0 1k\n").variable("y"), 36.0);
+    // One of .FUNC comes first
+    EXPECT_DOUBLE_EQ(Commands("let y = j(6)", "t\n.func j(x) {x+1}\nV1 a 0 1\nR1 a 0 1k\n").variable("y"), 7.0);
+}
+
+// It outlasts its analysis by its bare name, like a real number, and a name has one value
+TEST(ControlComplex, HowLongTheyLast) {
+    const std::string ac = "ac lin 3 100k 300k\nlet x = (1,2)\nop\n";
+    expect_complex(ac + "let y = v(a)*x", "y", {1.0, 2.0});
+    expect_complex(ac + "let x = 5", "ac1.x", {1.0, 2.0});
+    EXPECT_EQ(printed(ac + "let x = 5\nprint x*1"), "x*1 = 5\n");
+    EXPECT_EQ(printed("let x = 5\nlet x = (1,2)\nprint x\nlet x = 6\necho $&x"), "x = 1,2\n6\n");
+    // A waveform takes its name, and a word of foreach
+    const Commands waveform("dc V1 0 2 1\nlet x = (1,2)\nlet x = v(a)\nprint x[2]");
+    EXPECT_EQ(waveform.messages, "");
+    EXPECT_EQ(waveform.text(), "x[2] = 2\n");
+    // Outside AC a waveform becomes complex with it
+    const Commands sweep("dc V1 0 2 1\nlet x = (1,2)\nlet q = v(a)*x\nprint q[2]\nlet m = vecmax(mag(q))");
+    EXPECT_EQ(sweep.messages, "");
+    EXPECT_EQ(sweep.text(), "q[2] = 2,4\n");
+    EXPECT_NEAR(sweep.variable("m"), 2.0 * std::sqrt(5.0), 1e-12);
+    // A parameter of the netlist has its name back only by a new assignment
+    EXPECT_EQ(Commands("let r = (1,2)\nprint r", "t\n.param r=1k\nV1 a 0 1\nR1 a 0 {r}\n").text(), "r = 1,2\n");
+}
+
+TEST(ControlComplex, WhereARealNumberIsNeeded) {
+    const auto message = [](const std::string& command) { return Commands("ac lin 3 1k 3k\nlet x = (3,4)\n" + command).messages; };
+    const std::string parts = "x is a complex number: name a part of it, mag(x), db(x), ph(x), real(x), imag(x)\n";
+    EXPECT_EQ(message("if x > 0\necho no\nend"), "IF condition evaluation failed: " + parts);
+    EXPECT_EQ(message("if x\necho no\nend"), "IF condition evaluation failed: " + parts);
+    EXPECT_EQ(message("if not x\necho no\nend"), "IF condition evaluation failed: " + parts);
+    EXPECT_EQ(message("alter R1 = x"), "ALTER command failed: " + parts);
+    EXPECT_EQ(message("let y = v(b)[x]"), "LET command failed for 'y': " + parts);
+    EXPECT_EQ(message("let y = vecmax(x)"), "LET command failed for 'y': " + parts);
+    EXPECT_EQ(message("let y = v(b)[i]"), "LET command failed for 'y': i is the imaginary unit, as no variable and no parameter has this name\n");
+    EXPECT_EQ(message("meas ac m max x"), "meas m: x is complex in AC, and a measure takes real numbers: let x=mag(x) or db(x) before it; left out\n");
+    EXPECT_EQ(message("let y = (1,2,3)"), "LET command failed for 'y': (1,2,3): a complex number has two parts\n");
+    EXPECT_NE(message("let y = sqrt(-4)").find("root of a negative number"), std::string::npos);
+    // The comma of $&x would begin another word but in a message
+    EXPECT_EQ(message("alter R1 = $&x"), "$&x: a complex number stands in echo only; write x without $&, or a part of it, mag(x)\n");
+    EXPECT_EQ(printed("let x = (3,-0.25)\necho x is $&x now"), "x is 3,-0.25 now\n");
+    EXPECT_EQ(printed("let x = (3,4)\nif mag(x) eq 5\necho five\nend\nalter R2 = 1k*mag(x)-4k\nop\nprint v(b)[0]"), "five\nv(b)[0] = 0.5\n");
+}
+
 // The files of wrdata have the variable by its name
 TEST(ControlWaveforms, DataFiles) {
     const Commands commands("dc V1 0 2 1\nlet p = v(b)*2\nwrdata out p v(b) v(b)*3 mean(p)\nwrdata one p");

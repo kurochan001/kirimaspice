@@ -148,7 +148,11 @@ struct Item {
     bool complex() const { return number ? number->complex : waveform && waveform->complex; }
 };
 
-[[noreturn]] void refuse_complex(const std::string& written) {
+/// For a place that takes real numbers. `number`: one, and no waveform of AC.
+[[noreturn]] void refuse_complex(const std::string& written, bool number) {
+    if (util::equals_icase(written, "i")) {
+        throw std::runtime_error("i is the imaginary unit, as no variable and no parameter has this name");
+    }
     const auto open = written.find('(');
     const std::string kind = util::to_upper_copy(written.substr(0, open));
     std::string parts;
@@ -159,19 +163,31 @@ struct Item {
     } else {
         parts = fmt::format("mag({0}), db({0}), ph({0}), real({0}), imag({0})", written);
     }
-    throw std::runtime_error(fmt::format("{} is a complex number in AC: name a part of it, {}", written, parts));
+    throw std::runtime_error(fmt::format("{} is a complex number{}: name a part of it, {}", written, number ? "" : " in AC", parts));
 }
+
+/// Where the first comma stands outside inner brackets, or npos
+std::size_t first_comma(const std::string& text) {
+    int depth = 0;
+    for (std::size_t k = 0; k < text.size(); ++k) {
+        depth += (text[k] == '(' || text[k] == '[') - (text[k] == ')' || text[k] == ']');
+        if (text[k] == ',' && depth == 0) return k;
+    }
+    return std::string::npos;
+}
+bool has_comma(const std::string& text) { return first_comma(text) != std::string::npos; }
 
 /// Functions of this file, in lower case, with one argument
 enum class WaveformFunction { LENGTH, MEAN, LARGEST, SMALLEST, DEVIATION, INTEGRAL, SLOPE, CONTINUOUS_PHASE,
-                              MAGNITUDE, DECIBEL, PHASE, REAL_PART, IMAGINARY_PART };
+                              MAGNITUDE, DECIBEL, PHASE, REAL_PART, IMAGINARY_PART, TIMES_I, CONJUGATE };
 std::optional<WaveformFunction> waveform_function(const std::string& name) {
     using enum WaveformFunction;
     static const std::map<std::string, WaveformFunction> kFunctions = {
         {"length", LENGTH}, {"mean", MEAN}, {"vecmax", LARGEST}, {"maximum", LARGEST}, {"vecmin", SMALLEST},
         {"minimum", SMALLEST}, {"stddev", DEVIATION}, {"integ", INTEGRAL}, {"deriv", SLOPE}, {"cph", CONTINUOUS_PHASE},
         {"cphase", CONTINUOUS_PHASE}, {"mag", MAGNITUDE}, {"magnitude", MAGNITUDE}, {"db", DECIBEL}, {"ph", PHASE},
-        {"phase", PHASE}, {"real", REAL_PART}, {"re", REAL_PART}, {"imag", IMAGINARY_PART}, {"im", IMAGINARY_PART}};
+        {"phase", PHASE}, {"real", REAL_PART}, {"re", REAL_PART}, {"imag", IMAGINARY_PART}, {"im", IMAGINARY_PART},
+        {"j", TIMES_I}, {"conj", CONJUGATE}};
     const auto found = kFunctions.find(util::to_lower_copy(name));
     return found == kFunctions.end() ? std::nullopt : std::optional(found->second);
 }
@@ -179,7 +195,7 @@ std::optional<WaveformFunction> waveform_function(const std::string& name) {
 /// Functions of ngspice that are not here, for the message
 bool is_unknown_waveform_function(const std::string& name) {
     static constexpr std::array kNames = {"unwrap", "avg", "norm", "vector", "unitvec", "cvector", "vecd", "fft", "ifft",
-                                          "group_delay", "sortorder", "m3avg", "mtimeavg", "j", "conj"};
+                                          "group_delay", "sortorder", "m3avg", "mtimeavg"};
     return std::ranges::any_of(kNames, [&](const char* known) { return util::equals_icase(name, known); });
 }
 
@@ -244,7 +260,7 @@ private:
         }
         Item all;
         for (const auto& item : items) {
-            if (item.number && !std::isfinite(item.number->value.real())) {
+            if (item.number && !(std::isfinite(item.number->value.real()) && std::isfinite(item.number->value.imag()))) {
                 throw std::runtime_error(fmt::format("{} is not a finite number", item.written));
             }
             all.text += item.text;
@@ -300,6 +316,11 @@ private:
 
         [[noreturn]] void stop() const {
             const std::string at = next_ < items_.size() ? util::trim_copy(items_[next_]->text) : "the end";
+            // x > 1 of a number, which has no order
+            const auto number = std::ranges::find_if(items_, [](const Item* item) { return item->number && item->number->complex; });
+            if (number != items_.end() && (is_operator(at) || std::string_view("<>=!&|?").contains(at.front()))) {
+                refuse_complex((*number)->written, true);
+            }
             throw std::runtime_error(fmt::format("complex numbers are computed with + - * / ^ and functions, and here stands {}", at));
         }
         /// The operator that comes next, one of `kinds`, or 0
@@ -385,15 +406,6 @@ private:
         return static_cast<std::size_t>(taken);
     }
 
-    static bool has_comma(const std::string& text) {
-        int depth = 0;
-        for (const char c : text) {
-            depth += (c == '(' || c == '[') - (c == ')' || c == ']');
-            if (c == ',' && depth == 0) return true;
-        }
-        return false;
-    }
-
     /// The operand at one of its points; a number is a waveform of one point
     Item point(const Item& of, const Part& index) {
         const std::string written = of.written + index.text;
@@ -437,6 +449,12 @@ private:
     }
 
     Item group(const std::string& inside, const std::string& written) {
+        if (const auto comma = first_comma(inside); comma != std::string::npos) {
+            // (3,4) is 3 + 4 i
+            const std::string imaginary = inside.substr(comma + 1);
+            if (has_comma(imaginary)) throw std::runtime_error(fmt::format("{}: a complex number has two parts", written));
+            return value_of(std::vector{value_of(inside.substr(0, comma)), Item{"+", "+"}, times_i(value_of(imaginary), imaginary)}, written);
+        }
         const auto items = items_of(inside);
         if (items.size() == 1 && (items.front().number || items.front().waveform)) {
             Item only = items.front();
@@ -489,7 +507,11 @@ private:
             if (name == "abs") return changed(x, written, false, [](const Complex& z) { return Complex(std::abs(z)); });
             if (const auto known = kFunctions.find(name); known != kFunctions.end()) return changed(x, written, true, known->second);
         }
-        refuse_complex(part.inside);
+        refuse_complex(part.inside, x.number.has_value());
+    }
+
+    Item times_i(const Item& x, const std::string& written) {
+        return changed(x, written, true, [](const Complex& z) { return Complex(0.0 - z.imag(), z.real()); });
     }
 
     Item of_waveform(WaveformFunction kind, const Part& part, const std::string& written) {
@@ -501,12 +523,13 @@ private:
             else if (items.size() > 1 || !items.front().waveform) values_at(all, 0, 1);
             return number_item({static_cast<Real>(std::max<std::size_t>(all.points, 1))}, written);
         }
-        const bool part_of_value = kind == MAGNITUDE || kind == DECIBEL || kind == PHASE || kind == REAL_PART || kind == IMAGINARY_PART;
+        const bool part_of_value = kind == MAGNITUDE || kind == DECIBEL || kind == PHASE || kind == REAL_PART || kind == IMAGINARY_PART ||
+                                   kind == CONJUGATE;
         if (part_of_value && std::ranges::none_of(items, &Item::complex)) {
             // Of real numbers these are expressions, and the text stays one
             Item all = joined(items, written);
             const std::string x = "(" + all.text + ")";
-            all.text = kind == MAGNITUDE ? "abs" + x : kind == DECIBEL ? "(20*log10(abs" + x + "))" : kind == REAL_PART ? x
+            all.text = kind == MAGNITUDE ? "abs" + x : kind == DECIBEL ? "(20*log10(abs" + x + "))" : kind == REAL_PART || kind == CONJUGATE ? x
                      : kind == IMAGINARY_PART ? "(0*" + x + ")" : fmt::format("if({}<0,{},0)", x, std::numbers::pi);
             return all;
         }
@@ -517,6 +540,8 @@ private:
             case PHASE: return changed(x, written, false, [](const Complex& z) { return Complex(std::arg(z)); });
             case REAL_PART: return changed(x, written, false, [](const Complex& z) { return Complex(z.real()); });
             case IMAGINARY_PART: return changed(x, written, false, [](const Complex& z) { return Complex(z.imag()); });
+            case CONJUGATE: return changed(x, written, true, [](const Complex& z) { return std::conj(z); });
+            case TIMES_I: return times_i(x, written);
             case CONTINUOUS_PHASE: {
                 // Without the jumps of 2 pi, from the first point on
                 Real before = 0.0;
@@ -538,7 +563,7 @@ private:
             default:
                 break;
         }
-        if (x.complex()) refuse_complex(part.inside);
+        if (x.complex()) refuse_complex(part.inside, x.number.has_value());
         if (kind == LARGEST || kind == SMALLEST) {
             if (x.number) return number_item(*x.number, written);
             Real extreme = x.waveform->values.front().real();
@@ -634,7 +659,7 @@ Real real_number(const CommandResult& value, const std::string& expression) {
                                              "take mean(), vecmax() or vecmin()",
                                              util::trim_copy(expression), value.waveform->values.size(), value.plot));
     }
-    if (value.number->complex) refuse_complex(util::trim_copy(expression));
+    if (value.number->complex) refuse_complex(util::trim_copy(expression), true);
     return value.number->value.real();
 }
 
@@ -654,7 +679,8 @@ ExpressionNames names_of_expression(const std::string& expression) {
         found.points = found.points || part.kind == POINT || !part.plot.empty();
         found.functions = found.functions || part.kind == FUNCTION;
         found.of_waveforms = found.of_waveforms ||
-            (part.kind == FUNCTION && (waveform_function(part.text) || is_unknown_waveform_function(part.text)));
+            (part.kind == FUNCTION && (waveform_function(part.text) || is_unknown_waveform_function(part.text))) ||
+            (part.kind == GROUP && has_comma(part.inside));  // (3,4)
         if (part.kind != GROUP && part.kind != FUNCTION && part.kind != POINT) continue;
         const auto inside = names_of_expression(part.inside);
         found.names.insert(found.names.end(), inside.names.begin(), inside.names.end());

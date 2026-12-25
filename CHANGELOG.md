@@ -44,6 +44,9 @@
   complex numbers, `print db(v(out)/v(in))`, and `tran1.v(b)` reads the result of another analysis. These were
   errors, or left out with a warning. `print` behind `setplot` writes to the table of that analysis, also when
   another of its kind follows. [Waveforms in the commands](docs/REFERENCE_MANUAL.md#waveforms-in-the-commands-of-a-control-block)
+- **A variable of a `.control` block holds a complex number too,** as in ngspice-47: `let x = h[3]`, `let z = (50,10)`,
+  and behind `ac lin 1` `let h = v(b)/v(a)`. They were errors. `j()`, `conj()` and the imaginary unit `i` are new.
+  [Complex numbers in the commands](docs/REFERENCE_MANUAL.md#complex-numbers-in-the-commands)
 - **Powers in a row are read from the right in the commands of a `.control` block and in a bare expression on a
   `.PRINT` line,** as in ngspice-47: `let x = 2^3^2` gives 512, and gave 64. A netlist with such a command gives other
   results. The expressions of the netlist itself keep 64, as in ngspice.

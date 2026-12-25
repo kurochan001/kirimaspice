@@ -97,6 +97,7 @@ programs and means another device.
 | analyses in `.control` | The same order, each with the `alter` settings at its command, then the lines of the netlist. After `run` the lines are not run again, and a command `tran`, `ac`, `dc`, `op` or `sp` without `run` takes the place of its lines. [Divider example](USER_MANUAL.md#choose-the-analyses) |
 | `let`, `if`, `echo` with results, `print v(b)[3]` | [the same](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block) for single numbers and measures |
 | `let p = v(a)*i(V1)`, `mean(p)`, `print db(v(b)/v(a))` | [the same](REFERENCE_MANUAL.md#waveforms-in-the-commands-of-a-control-block); without ranges, `let p[1]=7`, `vector()`, `avg()`, `norm()` and `fft()` |
+| `let x = h[3]`, `(3,4)`, `50+20*i`, `j()`, `conj()` | [the same](REFERENCE_MANUAL.md#complex-numbers-in-the-commands); `if x > 0` with a complex `x` is an error, `echo $&x` writes both parts |
 | `alterparam`, `reset` | [the same](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block), but random functions keep their nominal values: a Monte Carlo loop with `reset` becomes a [`.MC`](REFERENCE_MANUAL.md#directives) line |
 | `wrdata` | read, [in the same form](REFERENCE_MANUAL.md#table-files-wrdata), but only for files in the folder where the program was started, or below it |
 | `plot` (`print` prints its signals in the `.PRINT` table of the analysis before it, and `meas` is read as `.MEASURE`) | the raw file, read with the [Python tools](USER_MANUAL.md#use-the-python-tools); the AC result is always in `<base>_ac.csv` |

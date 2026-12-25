@@ -19,7 +19,8 @@
 
 namespace kirimaspice::parser {
 
-/// A number of a command: complex when it is that of a voltage or current in AC
+/// A number of a command: complex when it comes from a voltage or current in
+/// AC, or is written so, (3,4)
 struct CommandValue {
     Complex value;
     bool complex = false;
@@ -103,7 +104,7 @@ struct ExpressionNames {
     bool signals = false;
     bool points = false;             ///< v(b)[3]
     bool functions = false;          ///< any function
-    bool of_waveforms = false;       ///< one that only evaluate_command() knows: mean(), db()
+    bool of_waveforms = false;       ///< what only evaluate_command() knows: mean(), db(), (3,4)
     bool one_signal = false;         ///< it is a signal and nothing else
 };
 ExpressionNames names_of_expression(const std::string& expression);

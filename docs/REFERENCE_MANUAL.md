@@ -2475,8 +2475,9 @@ end
 - **The number of the point** is an expression too, `v(b)[i+1]`, and goes to the nearest whole number. Outside
   the points the first or the last one is taken, with a warning. In a nested DC sweep the points of
   one inner sweep follow those of the one before.
-- **In AC a voltage is complex.** `print v(b)[1]` prints the real and the imaginary part, `0.5,-0.003`. A
-  variable with one number holds a real one: take `vm(b)[1]`, `vdb(b)[1]`, `vp(b)[1]`, `vr(b)[1]` or `vi(b)[1]`.
+- **In AC a voltage is complex.** `print v(b)[1]` prints the real and the imaginary part, `0.5,-0.003`, and
+  `let x = v(b)[1]` is a [complex number](#complex-numbers-in-the-commands) too. For a real one take
+  `vm(b)[1]`, `vdb(b)[1]`, `vp(b)[1]`, `vr(b)[1]` or `vi(b)[1]`.
 - **`print`** writes a number as a line, `v(b)[3] = 1.5`, behind the output of the analysis. Waveforms go to
   its table as before.
 - **`echo`** writes its text there too, with `$&x` for a variable or a measure and `$r` for a word of `foreach`. Quotes
@@ -2527,13 +2528,15 @@ variable stands in `print` (a column of the table), `wrdata`, `meas`, other expr
 | `abs(p)`, `sqrt(p)`, `exp(p)` ... | the function at each point |
 | `mag(h)`, `db(h)`, `ph(h)`, `real(h)`, `imag(h)` | in AC the magnitude, 20 log10 of it, the phase in radians, and the two parts. `magnitude`, `phase`, `re` and `im` are other names |
 | `cph(h)` | the phase without jumps of 2π |
+| `conj(h)`, `j(h)` | the conjugate, and i times h |
 
 - **The numbers in the expression** are those at the `let`: `let p = k*v(a)` stays as it is when `k` changes.
 - **It belongs to its analysis.** Behind the next one it is `tran1.p`, and `setplot tran1` turns back to it. So
   `let d = v(b) - tran1.v(b)` compares two runs. The two waveforms need the same number of points; ngspice-47
   goes on with the last value of the shorter one.
 - **In AC the numbers are complex,** with `+ - * / ^`, the functions of the table, `sqrt`, `exp`, `ln`, `log` and
-  `log10`. `print` and `wrdata` write the real and the imaginary part. `meas`, `vecmax()` and the comparisons
+  `log10`. `print` and `wrdata` write the real and the imaginary part, also when such a waveform
+  belongs to another analysis, `let q = v(a)*ac1.x` behind `dc`. `meas`, `vecmax()` and the comparisons
   need a real waveform: `vecmax(mag(gain))`. `mean()` takes a complex one. `im(V1)` with the bare name of an element is the
   magnitude of its current; for a variable write `imag(h)`.
 - **`if`, `while` and `alter` need one number:** `if vecmax(p) > 1`. ngspice-47 takes a waveform there, and it is
@@ -2544,6 +2547,38 @@ variable stands in `print` (a column of the table), `wrdata`, `meas`, other expr
   and `fft()`. The raw file has the signals of the circuit, and no variables: write these with `wrdata`.
 
 Where the list names no difference, the rules are those of ngspice-47 (run 2026-12-26).
+
+### Complex numbers in the commands
+
+A variable of `let` can hold one complex number:
+
+```spice
+.control
+ac lin 1 100k 100k
+let zin = -v(in)/i(V1)
+let zref = (50,10)
+let refl = (zin-zref)/(zin+zref)
+print zin refl mag(refl)
+echo the input impedance is $&zin
+.endc
+```
+
+`print` and `echo` write the two parts: for 1 kΩ in series with 1 nF `zin = 1000,-1591.55`.
+
+| Written | The number |
+| --- | --- |
+| `h[3]`, `mean(h)`, `ac1.x` | a point or the mean of a complex waveform, a variable of another analysis |
+| `v(b)/v(a)` behind `ac lin 1 ...` | at one frequency, which has one point, the expression itself |
+| `(3,4)` | 3 + 4i; the parts may be expressions |
+| `50+20*i` | `i` is the imaginary unit, unless a variable or a parameter has this name |
+
+- It goes into the expressions and functions of [waveforms](#waveforms-in-the-commands-of-a-control-block) in AC, and it
+  outlasts its analysis by its bare name as a real number does.
+- **Where one real number is needed it is an error,** in `if`, `while`, `alter`, as the number of a point and in
+  `meas`: take `mag(x)`, `real(x)` or another part. ngspice-47 takes `if x > 0`.
+- **`$&x` stands for both parts in `echo`,** and is an error in the other commands, where the comma would begin
+  another value: write `x` there. ngspice-47 takes the real part, without a message.
+- `sqrt(-4)` is an error as in every other expression, and `sqrt((-4,0))` is 2i. ngspice-47 gives 2i for both.
 
 ### Other parameter values in a `.control` block
 

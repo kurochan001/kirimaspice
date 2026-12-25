@@ -367,6 +367,21 @@ static auto find_control_name(auto& values, const std::string& name) {
     });
 }
 
+static void assign_control_value(std::map<std::string, Real>& variables,
+                                 parser::ExpressionEvaluator& evaluator,
+                                 const std::string& name, Real value) {
+    const auto prior = find_control_name(variables, name);
+    if (prior == variables.end()) variables.emplace(name, value);
+    else prior->second = value;
+    evaluator.set_variable(name, value);
+}
+
+// A number as print and echo write it, by the format of one: 0.5 or 0.5,-0.2
+static std::string printed(const CommandValue& number, fmt::string_view format) {
+    const auto one = [&](Real value) { return fmt::vformat(format, fmt::make_format_args(value)); };
+    return number.complex ? one(number.value.real()) + "," + one(number.value.imag()) : one(number.value.real());
+}
+
 // ngspice-47 keeps foreach words ($name) separate from let scalars ($&name).
 // Scalars first assigned before an analysis belong to the constant plot. A
 // scalar first assigned on an analysis plot lasts until the next analysis.
@@ -385,12 +400,15 @@ struct ControlBindings {
     bool on_analysis_plot = false;
     ControlledNetlist& with_results() const { return on_analysis_plot ? *readings[measured] : now(); }
 
-    std::map<std::string, Real>& variables;  // of let and foreach, as they are written
+    std::map<std::string, Real>& variables;  // of let and foreach, as they are written: the real ones
     std::map<std::string, std::string> words;
-    std::map<std::string, Real> constants;
+    std::map<std::string, CommandValue> constants;
+    // The last complex numbers of let, by their names in upper case: a name is
+    // in here or in `variables`
+    std::map<std::string, Complex> complex_numbers;
     // What let has assigned on each plot, by its name and theirs in upper case
     struct PlotVariables {
-        std::map<std::string, Real> scalars;
+        std::map<std::string, CommandValue> scalars;
         std::map<std::string, std::shared_ptr<const ComputedWaveform>> waveforms;
     };
     std::map<std::string, PlotVariables> plot_variables;
@@ -416,7 +434,7 @@ struct ControlBindings {
     mutable std::map<std::string, PlotResult> results;
     std::string first_text;  // of print and echo before the first analysis
 
-    void assign_scalar(const std::string& name, Real value) {
+    void assign_scalar(const std::string& name, const CommandValue& value) {
         const auto key = util::to_upper_copy(name);
         if (current) plot_variables[current->name].waveforms.erase(key);
         if (!on_analysis_plot || !current || (constants.count(key) && !has_measure(key))) constants[key] = value;
@@ -435,6 +453,7 @@ struct ControlBindings {
         named->title = name;
         plot_variables[own.plot()].scalars.erase(key);
         plot_variables[own.plot()].waveforms[key] = std::move(named);
+        complex_numbers.erase(key);
         forget_number(name);
     }
 
@@ -445,8 +464,21 @@ struct ControlBindings {
         return found == variables_there->second.waveforms.end() ? nullptr : found->second;
     }
 
-    // The variable of let or foreach is no number any more: its name is that of
-    // the parameter of the netlist again, if there is one
+    // let x=h[3]
+    void assign_number(const std::string& name, const CommandValue& value) {
+        assign_scalar(name, value);
+        const auto key = util::to_upper_copy(name);
+        if (value.complex) {
+            forget_number(name);
+            complex_numbers[key] = value.value;
+        } else {
+            complex_numbers.erase(key);
+            assign_control_value(variables, evaluator(), name, value.value.real());
+        }
+    }
+
+    // The variable of let or foreach is no real number any more: its name is
+    // that of the parameter of the netlist again, if there is one
     void forget_number(const std::string& name) {
         const auto prior = find_control_name(variables, name);
         if (prior == variables.end()) return;
@@ -458,7 +490,7 @@ struct ControlBindings {
     }
 
     // A scalar of let or a measure, as $&name reads it
-    std::optional<Real> scalar_value(const std::string& key) const {
+    std::optional<CommandValue> scalar_value(const std::string& key) const {
         if (current) {
             if (waveform_variable(key, current->name)) return std::nullopt;  // that has taken the name
             if (const auto value = scalar_of(*current, key)) return value;
@@ -468,11 +500,11 @@ struct ControlBindings {
     }
 
     // One of a plot
-    std::optional<Real> scalar_of(const Plot& plot, const std::string& key) const {
+    std::optional<CommandValue> scalar_of(const Plot& plot, const std::string& key) const {
         if (const auto known = plot_variables.find(plot.name); known != plot_variables.end()) {
             if (const auto it = known->second.scalars.find(key); it != known->second.scalars.end()) return it->second;
         }
-        if (has_measure(key, plot)) return result_of(plot).measure(measures(plot), key, request_of(plot).waveforms);
+        if (has_measure(key, plot)) return CommandValue{result_of(plot).measure(measures(plot), key, request_of(plot).waveforms)};
         return std::nullopt;
     }
 
@@ -587,7 +619,7 @@ struct ControlBindings {
     // analysis, or as p of dc1.p on that plot. A bare name also reads the
     // scalars of the plots before.
     std::optional<CommandResult> variable(const std::string& name) const {
-        const auto number = [](Real value) { return CommandResult{CommandValue{value}, nullptr, ""}; };
+        const auto number = [](const CommandValue& value) { return CommandResult{value, nullptr, ""}; };
         if (const auto dot = name.find('.'); dot != std::string::npos) {
             const auto* plot = plot_named(name.substr(0, dot));
             if (!plot) return std::nullopt;
@@ -604,12 +636,21 @@ struct ControlBindings {
         }
         if (const auto value = scalar_value(key)) return number(*value);
         const auto known = find_control_name(variables, name);
-        if (known != variables.end()) return number(known->second);
+        if (known != variables.end()) return number({known->second});
+        if (const auto complex = complex_numbers.find(key); complex != complex_numbers.end()) return number({complex->second, true});
         const auto& parameters = now().config.global_params;
         if (const auto* plot = plot_with_waveform(key); plot && find_control_name(parameters, name) == parameters.end()) {
             throw std::runtime_error(fmt::format("{0} is a waveform of {1}: read it as {1}.{0}, or behind setplot {1}", name, plot->name));
         }
+        if (is_imaginary_unit(name)) return number({Complex(0.0, 1.0), true});
         return std::nullopt;
+    }
+
+    // i, when no variable and no parameter has this name
+    bool is_imaginary_unit(const std::string& name) const {
+        const auto& parameters = now().config.global_params;
+        return util::equals_icase(name, "i") && find_control_name(variables, name) == variables.end() &&
+               find_control_name(parameters, name) == parameters.end();
     }
 
     // The last plot that has a waveform of this name
@@ -622,7 +663,14 @@ struct ControlBindings {
     // Whether the expression needs more than the last numbers of let and the netlist
     bool reads_results(const ExpressionNames& names) const {
         return names.signals || names.points || names.of_waveforms || names_scale(names) || names_waveform(names) ||
-               names_scalar_of_plot(names);
+               names_scalar_of_plot(names) || names_complex(names);
+    }
+
+    // A complex number, by the name of its variable or as i
+    bool names_complex(const ExpressionNames& names) const {
+        return std::ranges::any_of(names.names, [&](const auto& name) {
+            return complex_numbers.contains(util::to_upper_copy(name)) || is_imaginary_unit(name);
+        });
     }
 
     // Behind setplot a number of that plot is not the last one of its name
@@ -674,7 +722,7 @@ struct ControlBindings {
         using Kind = AnalysisRequest::Kind;
         const auto names = names_of_expression(signal);
         const bool has_results = kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::AC;
-        const bool own = names.points || names.of_waveforms || names_waveform(names) ||
+        const bool own = names.points || names.of_waveforms || names_waveform(names) || names_complex(names) ||
             std::ranges::any_of(names.names, [&](const auto& name) { return find_control_name(variables, name) != variables.end(); });
         const bool expression = has_results &&
             (names_scale(names) || names.functions || (kind == Kind::AC && names.signals && !names.one_signal));
@@ -862,6 +910,14 @@ struct ControlBindings {
                            [&](std::string& argument) { return expand(argument); });
     }
 
+    // The text of $&x: in a message as print has it, and in another command,
+    // where a comma would begin the next word, only a real number
+    static std::string number_text(const std::string& name, const CommandValue& number, bool message) {
+        if (message) return printed(number, "{:g}");
+        if (!number.complex) return printed(number, "{}");
+        throw std::runtime_error(fmt::format("a complex number stands in echo only; write {0} without $&, or a part of it, mag({0})", name));
+    }
+
     // Expand each selected request at the point where the loop reaches it.
     // Keep the original foreach spelling, including SPICE scale suffixes.
     // `message`: that of echo, with 6 digits, and nothing for an unknown name,
@@ -885,7 +941,7 @@ struct ControlBindings {
             std::optional<std::string> value;
             if (scalar) {
                 try {
-                    if (const auto scalar = scalar_value(key)) value = message ? fmt::format("{:g}", *scalar) : fmt::format("{}", *scalar);
+                    if (const auto number = scalar_value(key)) value = number_text(argument.substr(start, end - start), *number, message);
                 } catch (const std::runtime_error& e) {
                     spdlog::error("{}: {}", argument.substr(pos, end - pos), e.what());
                     if (!message) return false;
@@ -913,15 +969,6 @@ struct ControlBindings {
     }
 };
 
-static void assign_control_value(std::map<std::string, Real>& variables,
-                                 parser::ExpressionEvaluator& evaluator,
-                                 const std::string& name, Real value) {
-    const auto prior = find_control_name(variables, name);
-    if (prior == variables.end()) variables.emplace(name, value);
-    else prior->second = value;
-    evaluator.set_variable(name, value);
-}
-
 // Numeric foreach words are also available to bare expressions in existing
 // decks. When a word becomes text, restore the earlier scalar or parameter.
 static void bind_foreach_word(ControlBindings& bindings, const std::string& name, const std::string& word) {
@@ -934,9 +981,11 @@ static void bind_foreach_word(ControlBindings& bindings, const std::string& name
     try {
         numeric = parse_value_with_unit(word);
     } catch (const std::runtime_error&) {
-        numeric = bindings.scalar_value(key);
+        const auto number = bindings.scalar_value(key);
+        if (number && !number->complex) numeric = number->value.real();
     }
     if (numeric) {
+        bindings.complex_numbers.erase(key);
         assign_control_value(variables, evaluator, name, *numeric);
         return;
     }
@@ -1191,8 +1240,7 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
         try {
             const auto column = bindings.column(signal, kind);
             if (const auto& number = column.number) {
-                bindings.write(number->complex ? fmt::format("{} = {:g},{:g}\n", signal, number->value.real(), number->value.imag())
-                                               : fmt::format("{} = {:g}\n", signal, number->value.real()));
+                bindings.write(fmt::format("{} = {}\n", signal, printed(*number, "{:g}")));
             } else if (on_current && (column.signal != signal || analysis == table->first)) {
                 to_current(column.signal);
             } else {
@@ -1217,6 +1265,7 @@ static std::optional<std::vector<std::string>> measured_waveforms(const ControlB
     const auto read = [&](std::string& word) {
         const auto key = util::to_upper_copy(word);
         const auto waveform = kKeywords.contains(key) ? nullptr : bindings.waveform_variable(key, plot.name);
+        if (!waveform && bindings.complex_numbers.contains(key)) complex = word;
         if (!waveform) return;
         if (waveform->complex) complex = word;
         word = bindings.reference(waveform);
@@ -1389,10 +1438,8 @@ static size_t execute_commands_range(
                             spdlog::info("LET: {} = {} ({} points)", var_name, expression, result.waveform->values.size());
                             break;
                         }
-                        const Real value = real_number(result, expression);
-                        bindings.assign_scalar(var_name, value);
-                        assign_control_value(bindings.variables, bindings.evaluator(), var_name, value);
-                        spdlog::info("LET: {} = {} (evaluated: {})", var_name, expression, value);
+                        bindings.assign_number(var_name, *result.number);
+                        spdlog::info("LET: {} = {} (evaluated: {})", var_name, expression, printed(*result.number, "{}"));
                     } catch (const std::exception& e) {
                         spdlog::error("LET command failed for '{}': {}", var_name, e.what());
                     }

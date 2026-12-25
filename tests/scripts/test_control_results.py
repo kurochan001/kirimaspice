@@ -93,6 +93,18 @@ class ControlResults(unittest.TestCase):
             for value, expected in zip(row, (v, v / 4, -v / 4, v, v), strict=True):
                 self.assertAlmostEqual(value, expected, 6)
 
+    def test_one_frequency(self):
+        # h is 0.5/(1 + j) there
+        circuit = DIVIDER.replace("R2", "C1 b 0 {1/(2*pi*500*100k)}\nR2")
+        result = self.run_deck(circuit, "ac lin 1 100k 100k\nlet h = v(b)/v(a)\nprint h\necho h is $&h\nwrdata one h\nop\nlet y = v(a)*h\nprint y",
+                               "--log-level", "warning")
+        self.assertEqual(result.stderr, "")
+        self.assertTrue(result.stdout.startswith("h = 0.25,-0.25\nh is 0.25,-0.25\n"), result.stdout)
+        self.assertTrue(result.stdout.endswith("\ny = 0.25,-0.25\n"), result.stdout)
+        values = [float(x) for x in (self.folder / "one").read_text().split()]
+        for value, expected in zip(values, (1e5, 0.25, -0.25), strict=True):
+            self.assertAlmostEqual(value, expected, 6)
+
     def test_each_table_has_the_lines_behind_its_setplot(self):
         result = self.run_deck(DIVIDER, "dc V1 0 1 1\nlet p = v(b)*4\ndc V1 0 2 2\nprint v(b)\nmeas dc second max v(b)\nsetplot dc1\nprint p\n"
                                "meas dc first max p\nprint first", "--log-level", "warning")

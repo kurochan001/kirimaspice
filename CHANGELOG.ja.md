@@ -35,6 +35,9 @@
   使えます。関数 `mean`、`vecmax`、`vecmin`、`stddev`、`integ`、`deriv` も加わりました。AC では `print db(v(out)/v(in))` のように複素数で計算し、
   `tran1.v(b)` でほかの解析の結果も読めます。これまではエラーか、警告して省いていました。`setplot` の後の `print` は、後ろに同じ
   種類の解析があっても、選んだ解析の表に書きます。[波形を計算する](docs/REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)
+- **`.control` ブロックの変数に、複素数も入れられます。** ngspice-47 と同じく、`let x = h[3]`、`let z = (50,10)`、`ac lin 1` の後の
+  `let h = v(b)/v(a)` を使えます（これまではエラー）。`j()`、`conj()`、虚数単位の `i` も加わりました。
+  [コマンドで複素数を使う](docs/REFERENCE_MANUAL.ja.md#コマンドで複素数を使う)
 - **続けて書いたべき乗を、`.control` ブロックのコマンドと、`.PRINT` の行にそのまま書いた式では、右から計算します。** ngspice-47 と
   同じです。`let x = 2^3^2` は 512 になります（これまでは 64）。このように書いたコマンドのあるネットリストでは、結果が変わります。
   ネットリストの式では、ngspice と同じく 64 のままです。[続けて書いたべき乗](docs/REFERENCE_MANUAL.ja.md#続けて書いたべき乗)
