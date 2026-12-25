@@ -54,29 +54,19 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId bas
               Real ikf, Real ikr, Real rb, Real rbm, Real irb, Real ise, Real ne, Real isc_leak,
               Real nc, Real cje, Real vje, Real mje, Real cjc, Real vjc, Real mjc, Real tf, Real tr,
               Real kf, Real af, Real ff, Real xti, Real xtb, Real eg, Real tnom, Real fc)
-    : Device(id, name, Pol == BJTPolarity::NPN ? DeviceType::BJT_NPN : DeviceType::BJT_PNP),
-      nodes_{collector, base, emitter},
-      is_(is), beta_f_(beta_f), nf_(nf), isc_(isc > 0.0 ? isc : is), beta_r_(beta_r), nr_(nr),
-      vaf_(vaf), var_(var), ikf_(ikf), ikr_(ikr), rb_(rb), rbm_(rbm > 0.0 ? rbm : rb), irb_(irb),
-      ise_(ise), ne_(ne), isc_leak_(isc_leak), nc_(nc), cje_(cje), vje_(vje), mje_(mje),
-      cjc_(cjc), vjc_(vjc), mjc_(mjc), tf_(tf), tr_(tr), fc_(std::min(fc, kBjtMaxFc)), kf_(kf),
-      af_(af), ff_(ff), xti_(xti), xtb_(xtb), eg_(eg), tnom_(tnom),
-      cje_tnom_(cje), vje_tnom_(vje), cjc_tnom_(cjc), vjc_tnom_(vjc), isc_tracks_is_(isc <= 0.0) {
-    if (is_ <= 0.0) throw std::runtime_error("BJT " + name + ": IS must be above 0");
-    if (beta_f_ <= 0.0 || beta_r_ <= 0.0) throw std::runtime_error("BJT " + name + ": BF and BR must be above 0");
-    if (nf_ <= 0.0 || nr_ <= 0.0 || ne_ <= 0.0 || nc_ <= 0.0) {
-        throw std::runtime_error("BJT " + name + ": NF, NR, NE and NC must be above 0");
-    }
-    is_tnom_ = is_;
-    isc_tnom_ = isc_;
-    ise_tnom_ = ise_;
-    isc_leak_tnom_ = isc_leak_;
-    beta_f_tnom_ = beta_f_;
-    beta_r_tnom_ = beta_r_;
-    temp_ = tnom_;
-    vt_ = core::compute_thermal_voltage(tnom_);
-    connect_substrate(NODE_GND, 0);
-}
+    : BJT(id, name, collector, base, emitter, [&] {
+          BJTParams p;
+          p.is = is, p.beta_f = beta_f, p.nf = nf, p.beta_r = beta_r, p.nr = nr;
+          if (isc > 0.0) p.ibc = isc;
+          p.vaf = vaf, p.var = var, p.ikf = ikf, p.ikr = ikr;
+          p.rb = rb, p.irb = irb;
+          if (rbm > 0.0) p.rbm = rbm;
+          p.ise = ise, p.ne = ne, p.isc = isc_leak, p.nc = nc;
+          p.cje = cje, p.vje = vje, p.mje = mje, p.cjc = cjc, p.vjc = vjc, p.mjc = mjc, p.fc = fc;
+          p.tf = tf, p.tr = tr, p.kf = kf, p.af = af, p.ff = ff;
+          p.xti = xti, p.xtb = xtb, p.eg = eg, p.tnom = tnom;
+          return p;
+      }()) {}
 
 // The substrate junction of a vertical transistor lies between the
 // substrate and the collector, that of a lateral one between the base and
@@ -84,40 +74,27 @@ BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId bas
 // vertical and a PNP lateral. A substrate that is not given is ground, and
 // its junction carries GMIN there as well (ngspice-47, run 2026-12-22).
 template <BJTPolarity Pol>
-void BJT<Pol>::connect_substrate(NodeId substrate, int subs) {
-    const bool vertical = subs == 0 ? Pol == BJTPolarity::NPN : subs == 1;
+void BJT<Pol>::connect_substrate(NodeId substrate) {
+    const bool vertical = card_.subs == 0.0 ? Pol == BJTPolarity::NPN : card_.subs == 1.0;
     substrate_nodes_ = vertical ? std::pair{substrate, nodes_[0]} : std::pair{nodes_[1], substrate};
 }
 
 template <BJTPolarity Pol>
 BJT<Pol>::BJT(DeviceId id, const std::string& name, NodeId collector, NodeId intrinsic_base,
-              NodeId emitter, const BJTParams& p, std::optional<NodeId> base_contact,
+              NodeId emitter, const BJTParams& card, std::optional<NodeId> base_contact,
               std::optional<NodeId> substrate)
-    : BJT(id, name, collector, intrinsic_base, emitter, p.is, p.beta_f, p.nf, p.isc, p.beta_r,
-          p.nr, p.vaf, p.var, p.ikf, p.ikr, p.rb, p.rbm, p.irb, p.ise, p.ne, p.isc_leak, p.nc,
-          p.cje, p.vje, p.mje, p.cjc, p.vjc, p.mjc, p.tf, p.tr, p.kf, p.af, p.ff, p.xti, p.xtb,
-          p.eg, p.tnom, p.fc) {
-    size_ = p.size;
-    set_parallel_copies(p.copies);
-    connect_substrate(substrate.value_or(NODE_GND), p.subs);
-    if (p.iss < 0.0 || !(p.ns > 0.0))
-        throw std::invalid_argument("BJT " + name + ": ISS must be nonnegative and NS positive");
-    iss_ = iss_tnom_ = p.iss;
-    ns_ = p.ns;
-    cjs_ = cjs_tnom_ = p.cjs;
-    vjs_ = vjs_tnom_ = p.vjs;
-    mjs_ = p.mjs;
-    if (p.ptf < 0.0) throw std::invalid_argument("BJT " + name + ": PTF must be nonnegative");
-    if (tf_ > 0.0) phase_delay_ = tf_ * ((std::numbers::pi_v<Real> / 180.0) * p.ptf);
+    : Device(id, name, Pol == BJTPolarity::NPN ? DeviceType::BJT_NPN : DeviceType::BJT_PNP), nodes_{collector, intrinsic_base, emitter}, card_(card), temp_(card.tnom) {
+    if (const char* error = card_.error()) throw std::runtime_error("BJT " + name + ": " + error);
+    card_.fc = std::min(card_.fc, kBjtMaxFc);
+    set_parallel_copies(card_.copies);
+    set_temperature(temp_);
+    connect_substrate(substrate.value_or(NODE_GND));
+    if (card_.tf > 0.0) phase_delay_ = card_.tf * ((std::numbers::pi_v<Real> / 180.0) * card_.ptf);
     if (!std::isfinite(phase_delay_)) throw std::invalid_argument("BJT " + name + ": excess phase delay is out of range");
-    xtf_ = p.xtf;
-    vtf_ = p.vtf;
-    itf_ = p.itf;
-    if (p.rbm_given && p.rbm >= 0.0) rbm_ = p.rbm;
-    if (base_contact && rb_ > 0.0 && *base_contact != intrinsic_base) {
+    if (base_contact && p_.rb > 0.0 && *base_contact != intrinsic_base) {
         base_contact_ = base_contact;
         nodes_.push_back(*base_contact);
-        if (p.xcjc >= 0.0 && p.xcjc <= 1.0) xcjc_ = p.xcjc;
+        if (card_.xcjc >= 0.0 && card_.xcjc <= 1.0) xcjc_ = card_.xcjc;
     }
     if (substrate) nodes_.push_back(*substrate);
 }
@@ -127,73 +104,55 @@ void BJT<Pol>::set_temperature(Real temp_kelvin) {
     if (temp_kelvin <= 0.0) {
         throw std::runtime_error("Temperature must be positive: " + name_);
     }
+    try {
+        p_ = card_.at(temp_kelvin, Pol == BJTPolarity::PNP);
+    } catch (const DeviceEvaluationError& e) {
+        throw DeviceEvaluationError("BJT " + name_ + ": " + e.what());
+    }
     temp_ = temp_kelvin;
     vt_ = core::compute_thermal_voltage(temp_kelvin);
-    // SPICE's Gummel-Poon, with r = T/TNOM and
-    // f = EG/Vt(T) (r - 1) + XTI ln r:
-    //   IS(T) = IS exp(f), the emission coefficients not in it
-    //   BF(T) = BF r^XTB, BR(T) = BR r^XTB
-    //   ISE(T) = ISE exp(f/NE) / r^XTB, ISC(T) = ISC exp(f/NC) / r^XTB
-    // The reverse transport current, IS unless the constructor gave
-    // another, follows IS. At T = TNOM f = 0 and r^XTB = 1 exactly.
-    const Real ratio = temp_kelvin / tnom_;
-    const Real factlog = eg_ / vt_ * (ratio - 1.0) + xti_ * std::log(ratio);
-    const Real bfactor = std::pow(ratio, xtb_);
-    const Real saturation_scale = std::exp(factlog);
-    is_ = is_tnom_ * saturation_scale;
-    isc_ = isc_tnom_ * saturation_scale;
-    iss_ = iss_tnom_ * saturation_scale;
-    ise_ = ise_tnom_ * std::exp(factlog / ne_) / bfactor;
-    isc_leak_ = isc_leak_tnom_ * std::exp(factlog / nc_) / bfactor;
-    beta_f_ = beta_f_tnom_ * bfactor;
-    beta_r_ = beta_r_tnom_ * bfactor;
-
-    vje_ = core::junction_potential_at(vje_tnom_, temp_kelvin, tnom_);
-    vjc_ = core::junction_potential_at(vjc_tnom_, temp_kelvin, tnom_);
-    if (cjs_tnom_ > 0.0) {
-        vjs_ = core::junction_potential_at(vjs_tnom_, temp_kelvin, tnom_);
-        cjs_ = core::depletion_capacitance_at(cjs_tnom_, vjs_tnom_, vjs_, mjs_, temp_kelvin, tnom_);
-    }
-    cje_ = core::depletion_capacitance_at(cje_tnom_, vje_tnom_, vje_, mje_, temp_kelvin, tnom_);
-    cjc_ = core::depletion_capacitance_at(cjc_tnom_, vjc_tnom_, vjc_, mjc_, temp_kelvin, tnom_);
 }
 
 // SPICE's Gummel-Poon model:
-//   If = IS (exp(vbe/(NF vt)) - 1),             Ir = IS (exp(vbc/(NR vt)) - 1)
+//   If = IBE (exp(vbe/(NF vt)) - 1),            Ir = IBC (exp(vbc/(NR vt)) - 1)
 //   ILE = ISE (exp(vbe/(NE vt)) - 1),           ILC = ISC (exp(vbc/(NC vt)) - 1)
 //   q1 = 1 / (1 - vbc/VAF - vbe/VAR),  q2 = If/IKF + Ir/IKR
-//   qb = q1 (1 + sqrt(1 + 4 q2)) / 2
+//   qb = q1 (1 + (1 + 4 q2)^NKF) / 2
 //   Ic = (If - Ir) / qb - Ir/BR - ILC - GMIN vbc
 //   Ib = If/BF + ILE + Ir/BR + ILC + GMIN (vbe + vbc)
-// with one GMIN in parallel with each junction, outside the transport
+// with IBE = IBC = IS unless the card has both, NKF = 1/2,
+// and one GMIN in parallel with each junction, outside the transport
 // current, the base charge qb and the division by BF and BR, as ngspice-47
 // has it (run 2026-12-22, changing vbe and vbc one at a time)
 template <BJTPolarity Pol>
 typename BJT<Pol>::Evaluation BJT<Pol>::evaluate(Real vbe, Real vbc) const {
-    const Junction forward = junction(vbe, nf_ * vt_, is_);
-    const Junction reverse = junction(vbc, nr_ * vt_, isc_);
-    const Junction leak_be = junction(vbe, ne_ * vt_, ise_);
-    const Junction leak_bc = junction(vbc, nc_ * vt_, isc_leak_);
+    const Junction forward = junction(vbe, p_.nf * vt_, p_.ibe);
+    const Junction reverse = junction(vbc, p_.nr * vt_, p_.ibc);
+    const Junction leak_be = junction(vbe, p_.ne * vt_, p_.ise);
+    const Junction leak_bc = junction(vbc, p_.nc * vt_, p_.isc);
     const Real i_f = forward.i, g_f = forward.g;
     const Real i_r = reverse.i, g_r = reverse.g;
 
     Real inv_q1 = 1.0;
-    if (vaf_ > 0.0) inv_q1 -= vbc / vaf_;
-    if (var_ > 0.0) inv_q1 -= vbe / var_;
+    if (p_.vaf > 0.0) inv_q1 -= vbc / p_.vaf;
+    if (p_.var > 0.0) inv_q1 -= vbe / p_.var;
     const bool q1_limited = inv_q1 <= 1e-4;
     inv_q1 = std::max(inv_q1, 1e-4);  // the base of a punched-through device
     const Real q1 = 1.0 / inv_q1;
-    const Real dq1_be = (!q1_limited && var_ > 0.0) ? q1 * q1 / var_ : 0.0;
-    const Real dq1_bc = (!q1_limited && vaf_ > 0.0) ? q1 * q1 / vaf_ : 0.0;
+    const Real dq1_be = (!q1_limited && p_.var > 0.0) ? q1 * q1 / p_.var : 0.0;
+    const Real dq1_bc = (!q1_limited && p_.vaf > 0.0) ? q1 * q1 / p_.vaf : 0.0;
     Real q2 = 0.0;
-    if (ikf_ > 0.0) q2 += i_f / ikf_;
-    if (ikr_ > 0.0) q2 += i_r / ikr_;
-    const Real root = std::sqrt(std::max(0.0, 1.0 + 4.0 * q2));
+    if (p_.ikf > 0.0) q2 += i_f / p_.ikf;
+    if (p_.ikr > 0.0) q2 += i_r / p_.ikr;
+    const Real charge = std::max(0.0, 1.0 + 4.0 * q2);
+    const Real root = p_.nkf == 0.5 ? std::sqrt(charge) : std::pow(charge, p_.nkf);
+    // d root / d q2, over 2
+    const Real slope = root <= 0.0 ? 0.0 : p_.nkf == 0.5 ? 1.0 / root : 2.0 * p_.nkf * root / charge;
     const Real qb = q1 * (1.0 + root) / 2.0;
     const Real dqb_be = dq1_be * (1.0 + root) / 2.0 +
-                        ((root > 0.0 && ikf_ > 0.0) ? q1 * g_f / (root * ikf_) : 0.0);
+                        (p_.ikf > 0.0 ? q1 * g_f * slope / p_.ikf : 0.0);
     const Real dqb_bc = dq1_bc * (1.0 + root) / 2.0 +
-                        ((root > 0.0 && ikr_ > 0.0) ? q1 * g_r / (root * ikr_) : 0.0);
+                        (p_.ikr > 0.0 ? q1 * g_r * slope / p_.ikr : 0.0);
     const Real transport = (i_f - i_r) / qb;
 
     Evaluation e;
@@ -206,13 +165,13 @@ typename BJT<Pol>::Evaluation BJT<Pol>::evaluate(Real vbe, Real vbc) const {
         e.dforward_dvbe = (g_f - e.forward_transport * dqb_be) / qb;
         e.dforward_dvbc = -e.forward_transport * dqb_bc / qb;
     }
-    c.ic = transport - i_r / beta_r_ - leak_bc.i - junction_gmin_ * vbc;
-    c.ib = i_f / beta_f_ + leak_be.i + i_r / beta_r_ + leak_bc.i + junction_gmin_ * (vbe + vbc);
+    c.ic = transport - i_r / p_.beta_r - leak_bc.i - junction_gmin_ * vbc;
+    c.ib = i_f / p_.beta_f + leak_be.i + i_r / p_.beta_r + leak_bc.i + junction_gmin_ * (vbe + vbc);
     auto& d = e.derivatives;
     d.dic_dvbe = (g_f - transport * dqb_be) / qb;
-    d.dic_dvbc = (-g_r - transport * dqb_bc) / qb - g_r / beta_r_ - leak_bc.g - junction_gmin_;
-    d.dib_dvbe = g_f / beta_f_ + leak_be.g + junction_gmin_;
-    d.dib_dvbc = g_r / beta_r_ + leak_bc.g + junction_gmin_;
+    d.dic_dvbc = (-g_r - transport * dqb_bc) / qb - g_r / p_.beta_r - leak_bc.g - junction_gmin_;
+    d.dib_dvbe = g_f / p_.beta_f + leak_be.g + junction_gmin_;
+    d.dib_dvbc = g_r / p_.beta_r + leak_bc.g + junction_gmin_;
     return e;
 }
 
@@ -233,24 +192,24 @@ Real BJT<Pol>::get_base_resistance(Real vbe, Real vbc) const {
 
 template <BJTPolarity Pol>
 Real BJT<Pol>::base_resistance(const Currents& c) const {
-    if (rb_ <= 0.0) {
+    if (p_.rb <= 0.0) {
         return 0.0;
     }
-    if (rb_ == rbm_) return rb_;
-    if (irb_ <= 0.0) {
-        return rbm_ + (rb_ - rbm_) / c.qb;
+    if (p_.rb == p_.rbm) return p_.rb;
+    if (p_.irb <= 0.0) {
+        return p_.rbm + (p_.rb - p_.rbm) / c.qb;
     }
     // Crowding follows forward base current. At reverse bias ngspice-47
     // gives the zero-current resistance even when |Ib| is comparable to IRB.
-    const Real ratio = std::max(c.ib, 0.0) / irb_;
+    const Real ratio = std::max(c.ib, 0.0) / p_.irb;
     // Rationalize sqrt(1 + a) - 1: it loses all digits as Ib approaches 0.
     const Real z = 6.0 * std::sqrt(ratio) / (1.0 + std::sqrt(1.0 + 144.0 / (M_PI * M_PI) * ratio));
     if (z < 1e-4) {
         // 3 (tan z - z) / (z tan^2 z) = 1 - 4 z^2 / 15 + O(z^4).
-        return rbm_ + (rb_ - rbm_) * (1.0 - 4.0 * z * z / 15.0);
+        return p_.rbm + (p_.rb - p_.rbm) * (1.0 - 4.0 * z * z / 15.0);
     }
     const Real tz = std::tan(z);
-    return rbm_ + 3.0 * (rb_ - rbm_) * (tz - z) / (z * tz * tz);
+    return p_.rbm + 3.0 * (p_.rb - p_.rbm) * (tz - z) / (z * tz * tz);
 }
 
 template <BJTPolarity Pol>
@@ -263,37 +222,37 @@ Real BJT<Pol>::base_contact_conductance(const Currents& c) const {
 template <BJTPolarity Pol>
 typename BJT<Pol>::JunctionStorage BJT<Pol>::junction_storage(Real vbe, Real vbc,
                                                               const Evaluation& bias) const {
-    const auto be = core::depletion(vbe, cje_, vje_, mje_, fc_);
-    const auto bc = core::depletion(vbc, xcjc_ * cjc_, vjc_, mjc_, fc_);
-    const auto forward = junction(vbe, nf_ * vt_, is_);
-    const auto reverse = junction(vbc, nr_ * vt_, isc_);
+    const auto be = core::depletion(vbe, p_.cje, p_.vje, p_.mje, p_.fc);
+    const auto bc = core::depletion(vbc, xcjc_ * p_.cjc, p_.vjc, p_.mjc, p_.fc);
+    const auto forward = junction(vbe, p_.nf * vt_, p_.ibe);
+    const auto reverse = junction(vbc, p_.nr * vt_, p_.ibc);
     const Real qb = bias.currents.qb;
-    Real diffusion = tf_ * forward.i / qb;
-    Real forward_slope = tf_ * forward.g;
+    Real diffusion = p_.tf * forward.i / qb;
+    Real forward_slope = p_.tf * forward.g;
     Real voltage_slope = 0.0;
-    const bool modulated = xtf_ != 0.0 && tf_ != 0.0 && vbe > 0.0;
+    const bool modulated = p_.xtf != 0.0 && p_.tf != 0.0 && vbe > 0.0;
     if (modulated) {
         // Additional forward charge is (TF If/qb) w, where
         // w = XTF exp(Vbc/(1.44 VTF)) a², a = If/(If + ITF).
         // An omitted or zero VTF or ITF makes its factor one.
-        const Real sum = forward.i + itf_;
-        if (itf_ != 0.0 && sum == 0.0)
+        const Real sum = forward.i + p_.itf;
+        if (p_.itf != 0.0 && sum == 0.0)
             throw DeviceEvaluationError("BJT " + name_ + ": forward current + ITF is zero");
-        const Real a = itf_ == 0.0 ? 1.0 : forward.i / sum;
-        const Real voltage_factor = vtf_ == 0.0 ? 1.0 : std::exp((vbc / 1.44) / vtf_);
-        const Real w = xtf_ * a * a * voltage_factor;
+        const Real a = p_.itf == 0.0 ? 1.0 : forward.i / sum;
+        const Real voltage_factor = p_.vtf == 0.0 ? 1.0 : std::exp((vbc / 1.44) / p_.vtf);
+        const Real w = p_.xtf * a * a * voltage_factor;
         const Real extra = diffusion * w;
         diffusion += extra;
         // d(If a²)/dIf = a² (3 - 2a).
         forward_slope += forward_slope * w * (3.0 - 2.0 * a);
-        if (vtf_ != 0.0) voltage_slope = (extra / 1.44) / vtf_;
+        if (p_.vtf != 0.0) voltage_slope = (extra / 1.44) / p_.vtf;
     }
     const Real cbe = be.c + (forward_slope - diffusion * bias.dqb_dvbe) / qb;
     const Real cross = voltage_slope - diffusion * bias.dqb_dvbc / qb;
     if (modulated && (!std::isfinite(diffusion) || !std::isfinite(cbe) || !std::isfinite(cross)))
         throw DeviceEvaluationError("BJT " + name_ + ": forward transit charge or derivative is out of range");
-    return {{be.q + diffusion, bc.q + tr_ * reverse.i},
-            {modulated ? cbe : std::max(0.0, cbe), std::max(0.0, bc.c + tr_ * reverse.g)}, cross};
+    return {{be.q + diffusion, bc.q + p_.tr * reverse.i},
+            {modulated ? cbe : std::max(0.0, cbe), std::max(0.0, bc.c + p_.tr * reverse.g)}, cross};
 }
 
 template <BJTPolarity Pol>
@@ -337,8 +296,8 @@ void BJT<Pol>::stamp_nonlinear(MNASystem& mna, const DenseVector& node_voltages,
     // (SPICE's pnjlim); at convergence the limited voltages are the voltages
     Real vbe_lim = vbe, vbc_lim = vbc;
     if (enable_voltage_limiting_) {
-        vbe_lim = core::limit_junction_step(vbe, iteration_.vbe, nf_ * vt_, core::compute_vcrit(nf_ * vt_, is_));
-        vbc_lim = core::limit_junction_step(vbc, iteration_.vbc, nr_ * vt_, core::compute_vcrit(nr_ * vt_, isc_));
+        vbe_lim = core::limit_junction_step(vbe, iteration_.vbe, p_.nf * vt_, core::compute_vcrit(p_.nf * vt_, p_.ibe));
+        vbc_lim = core::limit_junction_step(vbc, iteration_.vbc, p_.nr * vt_, core::compute_vcrit(p_.nr * vt_, p_.ibc));
     }
     iteration_.vbe = vbe_lim;
     iteration_.vbc = vbc_lim;
@@ -380,20 +339,20 @@ void BJT<Pol>::stamp_substrate(MNASystem& mna, const DenseVector& voltages) cons
     const Real requested = branch_voltage(voltages, false, p, n);
     Real v = requested;
     Junction diode;
-    if (iss_ > 0.0) {
-        const Real nvt = ns_ * vt_;
+    if (p_.iss > 0.0) {
+        const Real nvt = p_.ns * vt_;
         if (enable_voltage_limiting_) {
-            v = core::limit_junction_step(requested, iteration_.vsub, nvt, core::compute_vcrit(nvt, iss_));
+            v = core::limit_junction_step(requested, iteration_.vsub, nvt, core::compute_vcrit(nvt, p_.iss));
             iteration_.limited |= v != requested;
         }
         if (v >= -3.0 * nvt) {
             const Real x = v / nvt;
-            diode = {iss_ * std::expm1(x), iss_ * std::exp(x) / nvt};
+            diode = {p_.iss * std::expm1(x), p_.iss * std::exp(x) / nvt};
         } else {
             // Match the value and slope at -3 nVt and approach -ISS at reverse bias.
             const Real ratio = (-3.0 / std::numbers::e_v<Real>) * (nvt / v);
-            const Real tail = iss_ * ratio * ratio * ratio;
-            diode = {tail - iss_, -3.0 * tail / v};
+            const Real tail = p_.iss * ratio * ratio * ratio;
+            diode = {tail - p_.iss, -3.0 * tail / v};
         }
     }
     iteration_.vsub = v;
@@ -449,7 +408,7 @@ void BJT<Pol>::stamp_transient(MNASystem& mna, const DenseVector& node_voltages,
         const auto bx = external_depletion(vbx);
         stamp(*base_contact_, collector(), h.qbx, h.ibx, bx.q, bx.c, vbx);
     }
-    if (cjs_ > 0.0) {
+    if (p_.cjs > 0.0) {
         const auto [p, n] = substrate_nodes_;
         const Real vsub = iteration_.vsub;
         const auto sub = substrate_depletion(vsub);
@@ -522,7 +481,7 @@ void BJT<Pol>::accept_solution(const DenseVector& node_voltages) {
         h.qbx.initialize(0.0);
         h.ibx = 0.0;
     }
-    if (cjs_ > 0.0) {
+    if (p_.cjs > 0.0) {
         const auto [p, n] = substrate_nodes_;
         accept(h.qsub, h.isub, substrate_depletion(branch_voltage(node_voltages, true, p, n)).q);
     }
@@ -562,7 +521,7 @@ void BJT<Pol>::append_charges(const DenseVector& node_voltages, std::vector<Real
     charges.insert(charges.end(), {q.qbe, q.qbc});
     if (has_external_capacitance())
         charges.push_back(external_depletion(external_junction_voltage(node_voltages, true)).q);
-    if (cjs_ > 0.0) {
+    if (p_.cjs > 0.0) {
         const auto [p, n] = substrate_nodes_;
         charges.push_back(substrate_depletion(branch_voltage(node_voltages, true, p, n)).q);
     }
@@ -583,84 +542,62 @@ std::vector<NoiseSource> BJT<Pol>::get_noise_sources(const DenseVector& dc_solut
         const Real thermal = core::thermal_noise_current_sq(base_contact_conductance(c), 1.0, temp_);
         sources.push_back({name_ + "_rb_thermal", *base_contact_, base(), thermal, true});
     }
-    if (kf_ > 0.0 && frequency > 0.0) {
+    if (p_.kf > 0.0 && frequency > 0.0) {
         sources.push_back({name_ + "_flicker", nodes_[1], nodes_[2],
-                           kf_ * std::pow(std::abs(c.ib), af_) / std::pow(frequency, ff_), true});
+                           p_.kf * std::pow(std::abs(c.ib), p_.af) / std::pow(frequency, p_.ff), true});
     }
     return sources;
 }
 
+namespace {
+
+/// A parameter of the transistor itself. RB, RE, RC, XCJC, SUBS, TNOM and those
+/// of the quasi-saturation shape the elements around it.
+Real BJTParams::* own_parameter(std::string name) {
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto parameter = bjt_parameter(name);
+    for (const auto other : {&BJTParams::rb, &BJTParams::re, &BJTParams::rc, &BJTParams::tre1, &BJTParams::tre2,
+                             &BJTParams::trc1, &BJTParams::trc2, &BJTParams::xcjc, &BJTParams::subs,
+                             &BJTParams::tnom, &BJTParams::ptf}) {
+        if (parameter == other) return nullptr;
+    }
+    if (std::ranges::find(kQuasiSaturation, parameter) != kQuasiSaturation.end()) return nullptr;
+    return parameter;
+}
+
+}  // namespace
+
+// The values are the card's, at TNOM and for the area 1, in both; the device
+// then takes them at its temperature
 template <BJTPolarity Pol>
 std::optional<Real> BJT<Pol>::get_parameter(const std::string& param_name) const {
-    std::string key = param_name;
-    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return std::toupper(c); });
-    if (key == "BETA_F") key = "BF";
-    if (key == "BETA_R") key = "BR";
-    // IS, BF, BR, ISE and ISC at TNOM; the currents and capacitances for the
-    // area 1, as on the card
-    if (key == "IS") return is_tnom_ / size_;
-    if (key == "BF") return beta_f_tnom_;
-    if (key == "NF") return nf_;
-    if (key == "BR") return beta_r_tnom_;
-    if (key == "NR") return nr_;
-    if (key == "VAF") return vaf_;
-    if (key == "VAR") return var_;
-    if (key == "IKF") return ikf_ / size_;
-    if (key == "IKR") return ikr_ / size_;
-    if (key == "ISE") return ise_tnom_ / size_;
-    if (key == "NE") return ne_;
-    if (key == "ISC") return isc_leak_tnom_ / size_;
-    if (key == "NC") return nc_;
-    if (key == "CJE") return cje_tnom_ / size_;
-    if (key == "CJC") return cjc_tnom_ / size_;
-    if (key == "FC") return fc_;
-    return std::nullopt;
+    const auto parameter = own_parameter(param_name);
+    if (!parameter) return std::nullopt;
+    const Real value = card_.*parameter;
+    // IBE and IBC that the card leaves out are IS, and RBM is RB
+    return !std::isnan(value) ? value : parameter == &BJTParams::rbm ? card_.rb : card_.is;
 }
 
 template <BJTPolarity Pol>
 bool BJT<Pol>::set_parameter(const std::string& param_name, Real value) {
-    std::string key = param_name;
-    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return std::toupper(c); });
-    if (key == "BETA_F") key = "BF";
-    if (key == "BETA_R") key = "BR";
-    if (!std::isfinite(value)) return false;
-    // IS, BF, BR, ISE and ISC are the card's, at TNOM; the device then takes
-    // them, and those the emission coefficients scale, at its temperature
-    if (key == "IS" && value > 0.0) {
-        is_tnom_ = value * size_;
-        if (isc_tracks_is_) isc_tnom_ = is_tnom_;
-    } else if (key == "BF" && value > 0.0) {
-        beta_f_tnom_ = value;
-    } else if (key == "NF" && value > 0.0) {
-        nf_ = value;
-    } else if (key == "BR" && value > 0.0) {
-        beta_r_tnom_ = value;
-    } else if (key == "NR" && value > 0.0) {
-        nr_ = value;
-    } else if (key == "VAF" && value >= 0.0) {
-        vaf_ = value;
-    } else if (key == "VAR" && value >= 0.0) {
-        var_ = value;
-    } else if (key == "IKF" && value >= 0.0) {
-        ikf_ = value * size_;
-    } else if (key == "IKR" && value >= 0.0) {
-        ikr_ = value * size_;
-    } else if (key == "ISE" && value >= 0.0) {
-        ise_tnom_ = value * size_;
-    } else if (key == "NE" && value > 0.0) {
-        ne_ = value;
-    } else if (key == "ISC" && value >= 0.0) {
-        isc_leak_tnom_ = value * size_;
-    } else if (key == "NC" && value > 0.0) {
-        nc_ = value;
-    } else if (key == "CJE" && value >= 0.0) {
-        cje_tnom_ = value * size_;
-    } else if (key == "CJC" && value >= 0.0) {
-        cjc_tnom_ = value * size_;
-    } else {
+    const auto parameter = own_parameter(param_name);
+    if (!parameter || !std::isfinite(value)) return false;
+    // Below 0 these have no meaning
+    for (const auto other : {&BJTParams::vaf, &BJTParams::var, &BJTParams::ikf, &BJTParams::ikr, &BJTParams::irb,
+                             &BJTParams::rbm, &BJTParams::ise, &BJTParams::isc, &BJTParams::cje, &BJTParams::cjc,
+                             &BJTParams::cjs, &BJTParams::kf}) {
+        if (parameter == other && value < 0.0) return false;
+    }
+    const BJTParams before = card_;
+    card_.*parameter = value;
+    card_.fc = std::min(card_.fc, kBjtMaxFc);
+    try {
+        if (card_.error()) throw DeviceEvaluationError(card_.error());
+        set_temperature(temp_);
+    } catch (const DeviceEvaluationError&) {
+        card_ = before;
         return false;
     }
-    set_temperature(temp_);
     return true;
 }
 

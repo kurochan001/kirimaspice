@@ -243,6 +243,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   `BV_MAX`. **`TBV1` means here what it means in PSpice,** a rising `BV`; ngspice-47
   takes it for its `TCV`, a falling one
   ([Diodes in ngspice and PSpice](REFERENCE_MANUAL.md#diodes-in-ngspice-and-pspice)).
+  The bipolar transistor reads all of ngspice's `LEVEL=1`. **A `PNP` card of
+  PSpice needs `SUBS=1` here,** as in ngspice
+  ([Bipolar transistors in ngspice and PSpice](REFERENCE_MANUAL.md#bipolar-transistors-in-ngspice-and-pspice)).
 - [ ] **The `LEVEL` of each MOSFET card.** The levels here are 1, 3,
   8/49 (BSIM3), 10 (SiC), 11 (GaN HEMT), 12 (FinFET), 14/54
   (BSIM4), 20 (VDMOS) and 21 (IGBT)

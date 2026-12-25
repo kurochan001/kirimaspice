@@ -18,6 +18,7 @@
 #include "kirimaspice/devices/diode.hpp"
 #include "kirimaspice/devices/bjt_npn.hpp"
 #include "kirimaspice/devices/bjt_pnp.hpp"
+#include "kirimaspice/devices/epitaxial_layer.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"  // Unified MOSFET Level 1
 #include "kirimaspice/devices/mosfet_level3.hpp"  // Unified MOSFET Level 3
 #include "kirimaspice/devices/mosfet_bsim3.hpp"  // Unified BSIM3 template
@@ -535,8 +536,21 @@ void CircuitGraph::add_bjt(const std::string& name, const std::string& collector
     const NodeId contact = add_node(base);
     add_node(emitter);
     const auto substrate_id = substrate ? std::optional(add_node(*substrate)) : std::nullopt;
-    const NodeId collector_id = series_resistor_node(name, collector, "collector", "rc", p.rc);
-    const NodeId emitter_id = series_resistor_node(name, emitter, "emitter", "re", p.re);
+    const auto contact_node = [&](const std::string& terminal, const char* node, const char* resistor, Real resistance,
+                                  Real first, Real second) {
+        const NodeId inner = series_resistor_node(name, terminal, node, resistor, resistance / p.emitter_size());
+        if (resistance > 0.0 && (first != 0.0 || second != 0.0)) {
+            static_cast<devices::Resistor&>(*get_device(name + "#" + resistor))
+                .set_temperature_coefficients(first, second, p.tnom);
+        }
+        return inner;
+    };
+    // With quasi-saturation the epitaxial layer lies between RC and the
+    // intrinsic collector
+    const bool layer = p.rco > 0.0;
+    const NodeId contact_side = contact_node(collector, layer ? "collcx" : "collector", "rc", p.rc, p.trc1, p.trc2);
+    const NodeId collector_id = layer ? add_node(name + "#collector") : contact_side;
+    const NodeId emitter_id = contact_node(emitter, "emitter", "re", p.re, p.tre1, p.tre2);
     const NodeId intrinsic_base = p.rb > 0.0 ? add_node(name + "#base") : contact;
     const DeviceId id = next_device_id_++;
     std::shared_ptr<devices::Device> bjt;
@@ -551,6 +565,13 @@ void CircuitGraph::add_bjt(const std::string& name, const std::string& collector
     auto [edge, success] = boost::add_edge(collector_id, emitter_id, graph_);
     if (success) {
         graph_[edge].device_id = id;
+    }
+    if (layer) {
+        const DeviceId layer_id = next_device_id_++;
+        register_device(name + "#rco", std::make_shared<devices::EpitaxialLayer>(layer_id, name + "#rco", contact_side,
+                                                                                collector_id, intrinsic_base, pnp, p));
+        auto [layer_edge, added] = boost::add_edge(contact_side, collector_id, graph_);
+        if (added) graph_[layer_edge].device_id = layer_id;
     }
 }
 

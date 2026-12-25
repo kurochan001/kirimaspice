@@ -84,7 +84,7 @@ public:
         if (has_external_capacitance()) {
             stamp_c(*base_contact_, collector(), external_depletion(external_junction_voltage(bias, false)).c);
         }
-        if (cjs_ > 0.0) {
+        if (p_.cjs > 0.0) {
             const auto [p, n] = substrate_nodes_;
             stamp_c(p, n, substrate_depletion(branch_voltage(bias, false, p, n)).c);
         }
@@ -104,7 +104,7 @@ public:
 
     bool is_linear() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }
-    bool is_dynamic() const override { return cje_ > 0.0 || cjc_ > 0.0 || cjs_ > 0.0 || tf_ > 0.0 || tr_ > 0.0; }
+    bool is_dynamic() const override { return p_.cje > 0.0 || p_.cjc > 0.0 || p_.cjs > 0.0 || p_.tf > 0.0 || p_.tr > 0.0; }
 
     void accept_solution(const DenseVector& node_voltages) override;
     Checkpoint checkpoint() override {
@@ -129,24 +129,24 @@ public:
     bool voltage_limiting_enabled() const { return enable_voltage_limiting_; }
     bool limited_in_last_stamp() const override { return iteration_.limited; }
 
-    /// Scale IS (XTI, EG), BF and BR (XTB), and ISE and ISC (XTI, EG, NE or
-    /// NC, XTB) to temp_kelvin. Both junctions use their temperature-
-    /// adjusted potential and zero-bias depletion capacitance.
+    /// Take the parameters of the card at temp_kelvin (BJTParams::at)
     void set_temperature(Real temp_kelvin) override;
 
-    // Parameters
-    Real saturation_current() const { return is_; }
-    Real forward_beta() const { return beta_f_; }
-    Real forward_emission_coefficient() const { return nf_; }
-    Real collector_saturation_current() const { return isc_; }
-    Real reverse_beta() const { return beta_r_; }
-    Real reverse_emission_coefficient() const { return nr_; }
-    Real forward_early_voltage() const { return vaf_; }
-    Real reverse_early_voltage() const { return var_; }
-    Real get_xti() const { return xti_; }
-    Real get_xtb() const { return xtb_; }
-    Real get_eg() const { return eg_; }
-    Real get_tnom() const { return tnom_; }
+    /// The card, at TNOM and for the area 1
+    const BJTParams& params() const { return card_; }
+    // Parameters of the whole element at the present temperature
+    Real saturation_current() const { return p_.is; }
+    Real forward_beta() const { return p_.beta_f; }
+    Real forward_emission_coefficient() const { return p_.nf; }
+    Real collector_saturation_current() const { return p_.ibc; }
+    Real reverse_beta() const { return p_.beta_r; }
+    Real reverse_emission_coefficient() const { return p_.nr; }
+    Real forward_early_voltage() const { return p_.vaf; }
+    Real reverse_early_voltage() const { return p_.var; }
+    Real get_xti() const { return card_.xti; }
+    Real get_xtb() const { return card_.xtb; }
+    Real get_eg() const { return card_.eg; }
+    Real get_tnom() const { return card_.tnom; }
 
     /// The collector and base currents of the NPN-like device at the junction
     /// voltages vbe and vbc (SPICE's Gummel-Poon equations)
@@ -245,9 +245,9 @@ private:
     /// (node k at element k - 1, or at element k when ground_at_zero)
     std::array<Real, 2> junction_voltages(const DenseVector& v, bool ground_at_zero) const;
 
-    bool has_external_capacitance() const { return xcjc_ < 1.0 && cjc_ > 0.0; }
+    bool has_external_capacitance() const { return xcjc_ < 1.0 && p_.cjc > 0.0; }
     void stamp_nonlinear(MNASystem& mna, const DenseVector& voltages, bool transient) const;
-    void connect_substrate(NodeId substrate, int subs);
+    void connect_substrate(NodeId substrate);
     void stamp_substrate(MNASystem& mna, const DenseVector& voltages) const;
     static Real branch_voltage(const DenseVector& v, bool ground_at_zero, NodeId p, NodeId n);
     Real external_junction_voltage(const DenseVector& v, bool ground_at_zero) const {
@@ -255,35 +255,22 @@ private:
     }
     core::Depletion substrate_depletion(Real voltage) const {
         // The substrate junction continues linearly from zero forward bias.
-        return core::depletion(voltage, cjs_, vjs_, mjs_, 0.0);
+        return core::depletion(voltage, p_.cjs, p_.vjs, p_.mjs, 0.0);
     }
     core::Depletion external_depletion(Real vbx) const {
-        return core::depletion(vbx, (1.0 - xcjc_) * cjc_, vjc_, mjc_, fc_);
+        return core::depletion(vbx, (1.0 - xcjc_) * p_.cjc, p_.vjc, p_.mjc, p_.fc);
     }
 
     std::vector<NodeId> nodes_;  // intrinsic C/B/E, then optional contact and substrate
     std::optional<NodeId> base_contact_;
     std::pair<NodeId, NodeId> substrate_nodes_{NODE_GND, NODE_GND};
-    Real cjs_ = 0.0, vjs_ = .75, mjs_ = 0.0;
-    Real cjs_tnom_ = 0.0, vjs_tnom_ = .75;
-    Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across each junction [S]
-    Real size_ = 1.0;  // BJTParams::size, in the currents and capacitances below
-    Real iss_ = 0.0, iss_tnom_ = 0.0, ns_ = 1.0;
-
-    // Parameters (at the present temperature; _tnom at TNOM)
-    Real is_, beta_f_, nf_, isc_, beta_r_, nr_, vaf_, var_, ikf_, ikr_;
-    Real rb_, rbm_, irb_, ise_, ne_, isc_leak_, nc_;
-    Real cje_, vje_, mje_, cjc_, vjc_, mjc_, tf_, tr_;
-    Real xcjc_ = 1.0;
-    Real xtf_ = 0.0, vtf_ = 0.0, itf_ = 0.0;
-    Real phase_delay_ = 0.0;
-    Real fc_;  // FC, at most kBjtMaxFc
-    Real kf_, af_, ff_, xti_, xtb_, eg_, tnom_;
-    Real is_tnom_, isc_tnom_, ise_tnom_, isc_leak_tnom_, beta_f_tnom_, beta_r_tnom_;
-    Real cje_tnom_, vje_tnom_, cjc_tnom_, vjc_tnom_;
-    Real temp_;  // the present temperature [K]: TNOM until set_temperature
+    BJTParams card_;  // at TNOM and for the area 1, with the size of the element
+    BJTParams p_;     // of the whole element at the present temperature (BJTParams::at)
+    Real temp_;       // the present temperature [K]: TNOM until set_temperature
     Real vt_;
-    bool isc_tracks_is_;
+    Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across each junction [S]
+    Real xcjc_ = 1.0;         // XCJC with a base contact
+    Real phase_delay_ = 0.0;  // PTF at the frequency 1/(2 pi TF), as a time
 
     bool enable_voltage_limiting_ = true;
     struct JunctionIteration {

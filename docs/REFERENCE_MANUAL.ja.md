@@ -333,8 +333,8 @@ ngspice は `.MC` がなくても乱数を引きます（2026-12-24 に実行）
   あれば、2 つを掛け合わせます。`.SUBCKT` の行か本体の `.PARAM` が `M` という名前のパラメーターを宣言していれば、
   `M=` はそのパラメーターの値になるだけです。
 - `AREA` は、カードの電流と容量に掛かり、抵抗を割ります。ダイオードでは `IS`、`ISR`、`IKF`、`IKR`、
-  `JTUN`、`IBV`、`IBVL`、`CJO` と `RS`、バイポーラトランジスタでは `IS`、`ISE`、`ISC`、`ISS`、`IKF`、`IKR`、`IRB`、`ITF`、`CJE`、`CJC`、`CJS` と `RB`、`RBM`、`RE`、
-  `RC`、JFET と MESFET では `BETA`、`IS`、`CGS`、`CGD` と `RD`、`RS` です。
+  `JTUN`、`IBV`、`IBVL`、`CJO` と `RS`、バイポーラトランジスタでは `IS`、`ISE`、`ISC`、`ISS`、`IKF`、`IKR`、`IRB`、`ITF`、`CJE`、`CJC`、`CJS`、`QCO` と `RB`、`RBM`、`RE`、
+  `RC`、`RCO`（[ほかの面積](#バイポーラトランジスタのカード)）、JFET と MESFET では `BETA`、`IS`、`CGS`、`CGD` と `RD`、`RS` です。
 - `M` と `AREA` で違うのは、フリッカ雑音だけです。n 個のトランジスタは、それぞれ、全体の 1/n の電流で決まる雑音を
   出します。
 - `.SENS` と、抵抗を掃引する `.DC` は、n 個のうちの 1 つの値、つまり行に書いた値を扱います。
@@ -628,7 +628,7 @@ SCR と TRIAC の素子の行にあるほかのパラメーターは使わず、
 | 素子 | パラメーター（既定値） |
 | --- | --- |
 | `D` | [ダイオードのカード](#ダイオードのカード)。素子の行には `AREA`、`PJ` または `PERIM`、`IS`、`N` を書け、カードの値の代わりになる |
-| `Q` | `IS`（1e-16 A。ngspice-45.2 と同じ）、`BF`（100）、`NF` または `N`（1）、`BR`（1）、`NR`（1）、`VAF` または `VA`（∞）、`VAR` または `VB`（∞）、`IKF` または `IK`（∞）、`IKR`（∞）、`RB`、`RBM`、`IRB`（0）、`RE`、`RC`（0 Ω）、`ISE`（0）、`NE`（1.5）、`ISC`（0）、`NC`（2）、`CJE`（0）、`VJE` または `PE`（0.75 V）、`MJE` または `ME`（0.33）、`CJC`（0）、`VJC` または `PC`（0.75 V）、`MJC` または `MC`（0.33）、`FC`（0.5。0.9999 を超える値は、ngspice-45.2 と同じく警告して 0.9999 とする）、`TF`、`TR`（0）、`PTF`（過剰位相、0°）、`XTI`（3）、`XTB`（0）、`EG`（1.11 eV）、`TNOM`（27 °C）、ノイズの `KF`（0）、`AF`（1）、`FF`（1）。カードが先で、素子の行が後 |
+| `Q` | [バイポーラトランジスタのカード](#バイポーラトランジスタのカード)。素子の行には `AREA`、`AREAB`、`AREAC` と、カードのすべてのパラメータを書け、カードの値に代わる |
 | `M`、レベル 1 | カードがあれば ngspice-47 の既定値：`KP`（2e-5 A/V²）、`W`、`L`（100 µm）、カードの `VTO` または `VTH` と素子の行の `VTH`。デバイスの符号付き（0。正の値の PMOS はディプレッション型）、`GAMMA`（0、基板効果）、`PHI`（0.6 V）、`LAMBDA`（0）、`TNOM`（°C）、`TOX`（なし。Cox = 3.9 ε₀/`TOX`）、`U0` または `UO`（600 cm²/Vs。`KP` のないカードは、`TOX` があれば `KP` = `U0`·Cox）、ノイズの `KF`（0）、`AF`（1。周波数の指数）。ここは ngspice-45.2 と同じ。`TOX` はゲート容量も決める。ゲート容量、重なり容量、バルク接合電流と空乏容量は下記参照。カードなしの行の `NMOS` や `PMOS` は `W` 10 µm、`L` 1 µm、`VTH` ±0.7 V |
 | `J` | `NJF` か `PJF`。ngspice-45.2 と同じく ngspice のレベル 1（Shichman と Hodges。チャネルの両方向）：`VTO`（−2 V。どちらの極性でも）、`BETA`（1e-4 A/V²）、`LAMBDA`（0）、ゲートの接合それぞれの `IS`（1e-14 A）と `N`（1）、それと並列の GMIN、`CGS` と `CGD`（0）、空乏容量 C0/√(1 − V/`PB`)（`FC`·`PB` より上は直線で延長）、`PB`（1 V）、`FC`（0.5）、`RD` と `RS`（0 Ω。ドレインとソースに直列に入る抵抗で、面積で割る）、`TNOM`（27 °C）、`EG`（1.11 eV。IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))）。温度 T では、`VTO` は `VTOTC`·(T − TNOM) だけ動き、カードに `VTOTC` がなければ −`TCV`·(T − TNOM) だけ動く。`BETA` は `BETA`·1.01^(`BETATCE`·(T − TNOM)) で、カードに `BETATCE` がなければ `BETA`·(T/TNOM)^`BEX`（4 つとも既定は 0。0 と書いたものも、書いたものとして扱う）。`PB`、`CGS`、`CGD` は、ダイオードの VJ と CJO の温度則に M = 0.5 で従う。`B` はドーピングの裾（既定 1）。フリッカー雑音には `KF` と `AF` を使う。ほかは、名前を挙げて警告し、使わない（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
 | `Z` | `LEVEL`/`MODEL`（ngspice-47 と同じく 1 が既定でただ一つのレベルで Statz、V<sub>DS</sub> = 3/α より下で β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>)。ほかの `LEVEL` はエラー。[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)）、`BETA`（0.0025）、`VTO`（モデルカードでは `NMF`、`PMF` とも N チャネル基準。素子行の上書きは素子の符号を使う）、`AREA`、`M`、`RD`、`RS`、`LAMBDA`（0）、`ALPHA`（2）、`B`（0.3）、`CGS`、`CGD`（0）、`PB`（1 V。0.5 V より大きいこと）。ここまでの既定値は ngspice-45.2 と同じ。`IS`（モデルカード、1e-14 A）、`CDS`（0）、`KF`、`AF`、`EF`、`TNOM`（27 °C） |
@@ -655,12 +655,6 @@ SCR と TRIAC の素子の行にあるほかのパラメーターは使わず、
   バンドギャップを通した SPICE のレベル 1 の法則に従います（KP は (T/TNOM)<sup>−1.5</sup> に比例し、PHI(T) と
   ビルトイン電圧から VTO(T) が決まります）。カードで `TNOM` を指定できます。
 - v0.0.1 からのレベル 1 MOS では、各バルク接合の飽和電流にカードの `IS`（既定 1e-14 A）を使います。電流密度 `JS`（A/m²）と素子の拡散面積 `AD`・`AS`（m²）がすべて正なら、ドレイン側には `JS × AD`、ソース側には `JS × AS` を使います。片側の面積が 0 または省略なら両側で `IS` を使います。飽和電流は `TNOM` から動作温度に換算し、物理電流に並列数 `M` を掛けます。並列の `GMIN` は各接合に 1 本で、`M` に依存しません。DC・過渡解析では接合電流を計算し、AC・`.PZ` では動作点での微分コンダクタンスを使います。
-- SPICE と同じく、バイポーラトランジスタの `RE` と `RC` は、正の値のとき、エミッタ・コレクタと内部ノード
-  `<名前>#emitter`・`<名前>#collector` の間に入り、接合は内部ノードの側にあります。`RB` が正なら、
-  外部ベースと内部ノード `<名前>#base` の間にベース抵抗が入ります（[既知の問題](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
-- 温度について、バイポーラトランジスタは IS、BF、BR、ISE、ISC を、`XTI`、`XTB`、`EG` で SPICE の
-  Gummel–Poon の法則に従って変えます。接合電位と空乏層容量も温度で変わります
-  （[既知の問題](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - SCR と TRIAC のパラメーターは素子の行にだけ書けます。`.MODEL` に SCR と TRIAC の型はないので、それらの
   行にあるモデルの名前はエラーです（`Undefined SCR model`、`Undefined TRIAC model`）。
 - 3 端子の `M` では、バルクをソースにつなぎます。パーサーは、6 番目の字句が `NMOS` か `PMOS` で
@@ -748,7 +742,7 @@ M 倍になり、接合の `GMIN` は変わりません。レベル 3 のカー�
 | `E`、`F`、`G`、`H` | — | — | — | — | 対応 |
 | `B` | — | — | — | — | 対応 |
 | `D` | 接合（`CJO`）、側面（`CJP`）、拡散（`TT`） | ショット、フリッカ、`RS` の熱雑音 | あり | `IS`、`N`、`CJ0` | 対応 |
-| `Q` | 接合、走行電荷、過剰位相 | ショット、フリッカ、抵抗の熱雑音 | あり | `IS`、`BF`、`NF`、`BR`、`NR`、`VAF`、`VAR`、`IKF`、`IKR` | 対応 |
+| `Q` | 接合、走行電荷、過剰位相、準飽和の層（`QCO`） | ショット、フリッカ、抵抗の熱雑音 | あり | `IS`、`BF`、`NF`、`BR`、`NR`、`VAF`、`VAR`、`IKF`、`IKR` と、`<名前>#rco` の `RCO`、`VO`、`GAMMA` | 対応 |
 | `J` | 二つのゲート接合 | チャネルの熱雑音、フリッカ | 接合は常に、`VTO` と `BETA` は係数を与えたとき | — | 対応 |
 | `Z` | `CGS`、`CGD`、`PB` によるゲート電荷、一定の `CDS` | チャネルの熱雑音、フリッカ | なし | `VTO`、`BETA`、`ALPHA`、`LAMBDA`、`CGS`、`CGD`、`CDS` | 対応 |
 | `M` レベル 1 | ゲート（Meyer、`TOX` があるとき）、ゲートの重なり、バルクの接合 | チャネルの熱雑音、フリッカ | あり | `VTO`、`KP`、`W`、`L` | 対応 |
@@ -874,6 +868,120 @@ PSpice の式は、Reference Guide（OrCAD 版の「Diode」の節）で確か�
 
 `VP`（ソフトリカバリ）、`RTH0` と `CTH0`（自己発熱）、上限の `FV_MAX`、`BV_MAX`、`ID_MAX`、`PD_MAX`、`TE_MAX`、`LEVEL=3` と
 そのレイアウトのパラメータには対応していません。警告で名指しし、使いません。
+
+### バイポーラトランジスタのカード
+
+`NPN` と `PNP` のカードは、SPICE の Gummel–Poon モデルです。名前、既定値、式は ngspice（マニュアルの 7.3.3 節）と同じで、
+準飽和の式は PSpice と同じです。三つのプログラムの違いは
+[ngspice と PSpice のバイポーラトランジスタ](#ngspice-と-pspice-のバイポーラトランジスタ)にまとめています。
+
+![左：四つのベース電流での、コレクタ電圧に対するコレクタ電流。RCO があると最大 4 V までかけてゆっくり立ち上がり、なければ 0.3 V から平らになる。右：NKF が 0.35、0.5、0.65 のときの、コレクタ電流に対する電流増幅率。IKF より上で下がる。](figures/device-bjt-quasi-saturation.ja.svg)
+
+| 部分 | パラメータ（既定値） |
+| --- | --- |
+| 輸送電流 | `IS`（1e-16 A）、`NF` または `N`（1）、`NR`（1）。`IBE` と `IBC` は、ベース–エミッタ接合とベース–コレクタ接合で `IS` に代わる値で、両方あるときだけ効く |
+| ベース電流 | `BF`（100）、`BR`（1）。再結合は `ISE`（0 A）、`NE`（1.5）、`ISC`（0 A）、`NC`（2）。`C2`、`C4` は `IS` の倍数で書くときの名前 |
+| アーリー効果 | `VAF` または `VA`、`VAR` または `VB`（無限大） |
+| 高注入 | `IKF` または `IK`、`IKR`（無限大）、`NKF` または `NK`（0.5） |
+| 準飽和。`RCO` があるとき | `RCO`（なし）、`VO`（10 V）、`GAMMA`（1e-11）、`QCO`（0 C） |
+| 抵抗 | `RC`、`RE`（0 Ω）、`RB`（0 Ω）、`RBM`（`RB`）、`IRB`（無限大） |
+| 接合容量 | `CJE`（0 F）、`VJE` または `PE`（0.75 V）、`MJE` または `ME`（0.33）、`CJC`（0 F）、`VJC` または `PC`（0.75 V）、`MJC` または `MC`（0.33）。`XCJC`（1）は `CJC` のうち `RB` の内側に付く割合。`FC`（0.5。上限は 0.9999） |
+| 走行時間 | `TF`、`TR`（0 s）、`XTF`、`ITF`（0）、`VTF`（無限大）、`PTF`（0°） |
+| 基板の接合 | `ISS`（0 A）、`NS`（1）、`CJS`、`CCS` または `CSUB`（0 F）、`VJS` または `PS`（0.75 V）、`MJS` または `MS`（0）。`SUBS` は、1 なら縦型でコレクタに、−1 なら横型でベースに付く（`NPN` は 1、`PNP` は −1） |
+| 雑音 | `KF`（0）、`AF`（1）、`FF`（1） |
+| 温度 | `TNOM` または `TREF`（27 °C）。ほかは[下の表](#バイポーラトランジスタの温度特性) |
+
+I<sub>F</sub> = `IBE` (e<sup>Vbe/(NF·Vt)</sup> − 1)、I<sub>R</sub> = `IBC` (e<sup>Vbc/(NR·Vt)</sup> − 1) とします。
+`IBE` と `IBC` のないカードでは、どちらも `IS` です。
+
+> I<sub>C</sub> = (I<sub>F</sub> − I<sub>R</sub>)/q<sub>b</sub>
+> − I<sub>R</sub>/`BR` − `ISC` (e<sup>Vbc/(NC·Vt)</sup> − 1)
+>
+> I<sub>B</sub> = I<sub>F</sub>/`BF` + `ISE` (e<sup>Vbe/(NE·Vt)</sup> − 1)
+> + I<sub>R</sub>/`BR` + `ISC` (e<sup>Vbc/(NC·Vt)</sup> − 1)
+>
+> q<sub>b</sub> = (1 + (1 + 4 (I<sub>F</sub>/`IKF` + I<sub>R</sub>/`IKR`))<sup>`NKF`</sup>)
+> / (2 (1 − Vbc/`VAF` − Vbe/`VAR`))
+
+- **`RC` と `RE`** は、端子と内部ノード `<名前>#collector`、`<名前>#emitter` の間にあり、`RB` は、ベースと
+  `<名前>#base` の間にあります。`RB` は大電流で `RBM` まで下がります。下がり方は 1/q<sub>b</sub> に比例し、`IRB` があれば
+  エミッタの電流集中の式に従います。
+- **準飽和。** 大電流では、コレクタの不純物の薄い層が電圧を受け持ち、コレクタの電圧がまだ数 V あるうちに、内側の
+  トランジスタが飽和します。`RCO` が正なら、この層が素子 `<名前>#rco` として、`RC` と `<名前>#collector` の間に入ります。
+  外側のノードは `<名前>#collcx` です。K(v) = √(1 + `GAMMA` e<sup>v/Vt</sup>)、内側のベースからそのノードまでの電圧を
+  Vbw、V = Vbc − Vbw とすると、電流は次の式です。
+
+> I = (V + Vt (K(Vbc) − K(Vbw) − ln((1 + K(Vbc))/(1 + K(Vbw))))) / (`RCO` (1 + |V|/`VO`))
+
+  層の両端には、電荷 `QCO`·(K(Vbc) − 1) と `QCO`·(K(Vbw) − 1) があります。ngspice や PSpice と同じく、層の雑音は
+  ありません。
+- **`GMIN`**（既定 10<sup>−12</sup> S）は、基板の接合を含むすべての接合に並列に入ります。3 端子のトランジスタの基板は、
+  グラウンドです。
+- **面積。** `AREA` は、電流と容量に掛かり、抵抗を割ります。素子の行の `AREAB` と `AREAC`（書かなければ `AREA`）は、次の
+  二か所で `AREA` に代わります。`IBC`、`ISC`、`CJC` には、縦型なら `AREAB`、横型なら `AREAC` が掛かります。`CJS` には、残りの
+  一方が掛かり、`IBE` と `IBC` があれば `ISS` も同じです。`RCO` と `QCO` には `AREA` を使います。
+
+```spice
+A power transistor in quasi-saturation
+VC c 0 0
+IB 0 b 0.9m
+Q1 c b 0 QP
+.model QP NPN(IS=1e-14 BF=100 VAF=100 IKF=0.5 ISE=1e-13 NE=1.6 RC=0.2
++             RCO=25 VO=8 GAMMA=1e-8)
+.dc VC 0 10 0.1
+.end
+```
+
+#### バイポーラトランジスタの温度特性
+
+ΔT = T − `TNOM`、r = T/`TNOM`、f = (r − 1)·`EG`/Vt + `XTI` ln r です。
+
+| 量 | 法則 | パラメータ（既定値） |
+| --- | --- | --- |
+| `IS`、`ISS` | × e<sup>f</sup> | `EG`（1.11 eV）、`XTI`（3） |
+| `IBE`、`IBC` | × e<sup>f/NF</sup>、e<sup>f/NR</sup> | |
+| `ISE`、`ISC` | × e<sup>f/NE</sup>/b、e<sup>f/NC</sup>/b | |
+| `BF`、`BR` | × b。b = r<sup>XTB</sup> で、`TLEV=1` なら 1 + `XTB`·ΔT。`TBF1` か `TBF2`、`TBR1` か `TBR2` があれば、代わりにそれを使う | `XTB`（0）、`TLEV`（0） |
+| `TLEV=3` のときの電流 | `IS`<sup>1 + TIS1·ΔT + TIS2·ΔT²</sup>（`IS` は A で表した数）など。b = 1 | `TIS1`、`TIS2`（`IBE` と `IBC` にも使う）、`TISE1`、`TISE2`、`TISC1`、`TISC2`、`TISS1`、`TISS2`（0） |
+| `VJE`、`VJC`、`VJS`、`CJE`、`CJC`、`CJS` | SPICE の法則。シリコンのバンドギャップを使う | |
+| `TLEVC=1` のときの同じ量 | `VJE` − `TVJE`·ΔT、`CJE` (1 + `CTE`·ΔT) など | `TVJE`、`TVJC`、`TVJS`、`CTE`、`CTC`、`CTS`（0） |
+| `QUASIMOD=1` のときの `RCO`、`VO`、`GAMMA` | × r<sup>CN</sup>、r<sup>CN − D</sup>、r³ e<sup>(r − 1)·VG/Vt</sup> | `CN`（`NPN` 2.42、`PNP` 2.2）、`D`（0.87、0.52）、`VG`（1.206 V）、`QUASIMOD`（0） |
+
+次のパラメータには、それぞれ 1 + T1·ΔT + T2·ΔT² が掛かります。かっこの中は二つの係数 T1 と T2（既定値 0）です。
+`BF`（`TBF1`、`TBF2`）、`BR`（`TBR1`、`TBR2`）、`VAF`（`TVAF1`、`TVAF2`）、`VAR`（`TVAR1`、`TVAR2`）、`IKF`（`TIKF1`、`TIKF2`）、
+`IKR`（`TIKR1`、`TIKR2`）、`NF`（`TNF1`、`TNF2`）、`NR`（`TNR1`、`TNR2`）、`NE`（`TNE1`、`TNE2`）、`NC`（`TNC1`、`TNC2`）、
+`NS`（`TNS1`、`TNS2`）、`RB`（`TRB1` または `TRB`、`TRB2`）、`RBM`（`TRM1` または `TRBM1`、`TRM2` または `TRBM2`）、
+`IRB`（`TIRB1`、`TIRB2`）、`RE`（`TRE1` または `TRE`、`TRE2`）、`RC`（`TRC1` または `TRC`、`TRC2`）、`TF`（`TTF1`、`TTF2`）、
+`ITF`（`TITF1`、`TITF2`）、`TR`（`TTR1`、`TTR2`）、`MJE`（`TMJE1`、`TMJE2`）、`MJC`（`TMJC1`、`TMJC2`）、`MJS`（`TMJS1`、
+`TMJS2`）。このどれかが 0 以下になる温度では、エラーになります。
+
+#### ngspice と PSpice のバイポーラトランジスタ
+
+33 種のカードの直流と交流（1 MHz）の電流を、`NPN` と `PNP`、14 のバイアス点、27 °C と 85 °C で ngspice-47 と比べました
+（2026-12-25 に実行）。差は 10<sup>−4</sup> 以内です。大きな電流どうしが打ち消し合って残る交流電流では、最大 0.7 % 違います。
+次の場合は、これより大きく違います。
+
+| 場合 | kirimaspice | ngspice-47 |
+| --- | --- | --- |
+| `IBC` のないカードの `AREA` | 両方の接合に `IS`·`AREA` | ベース–コレクタ接合では `IS`·`AREA`·`AREAB`（横型では `AREAC`）。`AREA=2` で電流が 4 倍になる |
+| `IBE` と `IBC` のあるカードの `ISS(T)` | × e<sup>f</sup> | × e<sup>f/NR</sup> |
+| `RCO`、`QCO` と `AREA` | マニュアルどおり `RCO`/`AREA`、PSpice と同じ `QCO`·`AREA` | 面積によらずカードの値 |
+| コレクタの端子へ向かう電流が `RCO` の層を流れるとき | PSpice と同じく、反対向きと同じ式 | `RCO` だけで、電荷はない。電流の向きが変わる点で電荷が不連続になる |
+| `RCO` があるときの AC | 直流の電流の傾き | 別の値。85 °C の一例では、自身の直流電流の傾きより 14 % 大きい |
+| `QCO` があるときの過渡解析 | | 試したスイッチングの回路では「Timestep too small」で止まった。`QCO` がなければ両者は一致する |
+| `QUASIMOD=1` の `VO` | PSpice と同じ × r<sup>CN − D</sup> | × r<sup>D</sup> |
+| `QUASIMOD=1` の `GAMMA` | PSpice と同じ × r³ … | × r<sup>XTI</sup> … |
+
+PSpice の式は、Reference Guide（OrCAD 版の「Bipolar transistor」の節）で確かめました。プログラムは実行していません。PSpice 用の
+カードは、次の点が違います。
+
+- **PSpice の `PNP` は縦型で、** 基板の接合はコレクタに付きます。ここと ngspice では横型です。カードに `SUBS=1` と書いて
+  ください。PSpice の横型の型 `LPNP` は、ここの `PNP` に当たります。
+- PSpice では、1 を超える `ISE` と `ISC` は `IS` の倍数です。ここでは A 単位の値で、倍数は `C2` と `C4` に書きます。
+- `XCJC2` と `XCJS` には対応していません。警告で名指しし、使いません。
+
+`LEVEL` は 1 か 2 で、ngspice-47 と同じく、どちらも同じモデルです。ほかの値はエラーになります。VBIC（`LEVEL` 4 と 9）と
+HICUM（`LEVEL=8`）には対応していません。
 
 ### BSIM3（`LEVEL=8` または `49`）
 

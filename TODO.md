@@ -206,6 +206,10 @@ commit.
   tunnelling, the sidewall, PSpice's soft breakdown and every temperature
   coefficient, against ngspice-47 and the PSpice Reference Guide.
   [Diode cards](docs/REFERENCE_MANUAL.md#diode-cards)
+- [x] **The complete bipolar card** (M): quasi-saturation, `NKF`, `IBE` and
+  `IBC`, three areas and every temperature coefficient, against ngspice-47 and
+  the PSpice Reference Guide.
+  [Bipolar cards](docs/REFERENCE_MANUAL.md#bipolar-cards)
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
   Implemented in `cf89994` and covered by the inverter-chain regression enabled in `2e68dfe`.
 - [x] **BSIM4 intrinsic capacitance for `CAPMOD=0` and `1`, and source

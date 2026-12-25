@@ -153,6 +153,9 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **ダイオードのカードをすべて使う**（M）。再結合、高注入、トンネル電流、側面、PSpice のなだらかな降伏、すべての
   温度係数を、ngspice-47 と PSpice Reference Guide に照らして実装しました。
   [ダイオードのカード](docs/REFERENCE_MANUAL.ja.md#ダイオードのカード)
+- [x] **バイポーラトランジスタのカードをすべて使う**（M）。準飽和、`NKF`、`IBE` と `IBC`、三つの面積、すべての温度係数を、
+  ngspice-47 と PSpice Reference Guide に照らして実装しました。
+  [バイポーラトランジスタのカード](docs/REFERENCE_MANUAL.ja.md#バイポーラトランジスタのカード)
 - [x] **BSIM4 の既定の `CAPMOD=2` に端子電荷モデルを実装する**（L）。`cf89994` で実装し、
   `2e68dfe` で 3 段インバータの回帰テストを通常実行に戻しました。
 - [x] **BSIM4 の `CAPMOD=0` と `1` の内部容量、および DC でのソース・ドレイン接合電流を実装する**。

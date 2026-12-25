@@ -122,11 +122,9 @@ document also lists differences not decided there.
   ngspice-47 in a few places** (run 2026-12-24; elsewhere the two programs
   agree within 7·10<sup>−6</sup>, and within 4·10<sup>−5</sup> for the noise,
   which ngspice prints with fewer digits).
-  - `AREAB` and `AREAC` of a bipolar transistor are named in a warning and not
-    used. With `AREA=2` alone, ngspice-47 gives a forward-biased base–collector
-    junction four times the current, not twice; with `AREAB=1` added for a
-    vertical transistor, or `AREAC=1` for a lateral one, it gives twice, as
-    here.
+  - With `AREA=2` alone, ngspice-47 gives a forward-biased base–collector
+    junction of a bipolar transistor four times the current; here it is twice
+    ([the other differences](docs/REFERENCE_MANUAL.md#bipolar-transistors-in-ngspice-and-pspice)).
   - The number after the model of a `Z` line is the area. ngspice-47 has it in
     its manual and ignores it without a message. It also ignores `DTEMP` of
     BSIM4 and refuses `TEMP` of BSIM3 and BSIM4 and both of a `Z`; here all
@@ -192,9 +190,10 @@ document also lists differences not decided there.
   operating point for 0.75 V on the base and 5 V through 100 Ω to the
   collector; run 2026-11-29). Transient analysis applies the selected method
   to the junction charges. Excess phase (`TF > 0` and `PTF > 0`) uses
-  backward Euler (code at `bbf12e0`). Temperature
-  scales IS, ISE, ISC, BF and BR by SPICE's Gummel–Poon laws (since
-  `ba291cd`). The base–emitter and base–collector depletion capacitances and junction potentials also follow temperature (`729e267`), as do those of the substrate junction when its capacitance is positive.
+  backward Euler (code at `bbf12e0`). The laws of the temperature, the areas and
+  the quasi-saturation are in the reference manual,
+  [Bipolar cards](docs/REFERENCE_MANUAL.md#bipolar-cards). VBIC, HICUM, and
+  `XCJC2` and `XCJS` of PSpice are not implemented.
 - **`.MODEL` has no SCR or TRIAC type:** both take `NAME=value`
   parameters on their lines only, and a model name there is an error.
 - **`.SENS` gives the sensitivities to the parameters the devices expose

@@ -194,6 +194,9 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   `CTH0` と `BV_MAX` などの上限のほかをすべて読みます。**`TBV1` の意味は PSpice と同じで、** `BV` が温度とともに
   増えます。ngspice-47 では `TCV` の別名で、減ります
   （[ngspice と PSpice のダイオード](REFERENCE_MANUAL.ja.md#ngspice-と-pspice-のダイオード)）。
+  バイポーラトランジスタは、ngspice の `LEVEL=1` をすべて読みます。**PSpice の `PNP` のカードには、** ngspice と同じく
+  **`SUBS=1` が必要です**
+  （[ngspice と PSpice のバイポーラトランジスタ](REFERENCE_MANUAL.ja.md#ngspice-と-pspice-のバイポーラトランジスタ)）。
 - [ ] **MOSFET のカードそれぞれの `LEVEL`。** ここでのレベルは 1、3、8/49（BSIM3）、10（SiC）、
   11（GaN HEMT）、12（FinFET）、14/54（BSIM4）、20（VDMOS）、21（IGBT）です
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)）。ネットリストのそれぞれのカードが、その番号で

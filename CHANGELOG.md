@@ -42,6 +42,13 @@
   others) and the temperature coefficients (`TRS1`, `TBV1`, `TIKF`, `TLEV`
   and others). They were named in a warning and not used: results with such cards
   change. [Diode cards](docs/REFERENCE_MANUAL.md#diode-cards)
+- **The bipolar transistor uses all of the parameters of ngspice's `LEVEL=1` cards:**
+  quasi-saturation (`RCO`, `VO`, `GAMMA`, `QCO`), the roll-off exponent `NKF`,
+  separate currents `IBE` and `IBC`, the areas `AREAB` and `AREAC`, `TREF`, `TLEV`, `TLEVC` and
+  the temperature coefficients (`TRB1`, `TBF1`, `TIKF1` and others). They were
+  named in a warning and not used: results with such cards change. A `LEVEL`
+  other than 1 and 2 is an error.
+  [Bipolar cards](docs/REFERENCE_MANUAL.md#bipolar-cards)
 - **BSIM3 and BSIM4 cards of a process with several sizes.** A transistor
   that names `nch` takes the card `nch.1`, `nch.2`, ... whose `LMIN`, `LMAX`,
   `WMIN` and `WMAX` hold its size, as in ngspice. It was an error. BSIM4 also

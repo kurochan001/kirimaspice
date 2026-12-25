@@ -134,6 +134,21 @@ It is not one number:
 - The charges come from `CJE`, `CJC`, `TF` and `TR`, all 0 without a value:
   a transistor whose card has none of them switches without delay.
 
+Power transistors need two more effects:
+
+![Left: collector current over the collector voltage for four base currents; with RCO the curves rise slowly over up to 4 V, without it they are flat from 0.3 V on. Right: current gain over the collector current for NKF 0.35, 0.5 and 0.65, falling above IKF.](figures/device-bjt-quasi-saturation.svg)
+
+- **`RCO`, `VO` and `GAMMA`** describe the lightly doped layer of the collector.
+  At I<sub>B</sub> = 1.2 mA the figure's transistor carries 99 mA at 1 V without the
+  layer and 51 mA with it: the layer takes the voltage, and the inner transistor
+  is saturated. This is the quasi-saturation. `QCO` is the charge that the layer
+  stores then, which slows down switching off.
+- **`NKF`** sets how fast the gain falls above `IKF`. At 2 A, four times `IKF`,
+  it is 46, 21 and 4 for `NKF` = 0.35, 0.5 and 0.65.
+
+All parameters, the equations and the differences from ngspice and PSpice are
+in the reference manual, [Bipolar cards](REFERENCE_MANUAL.md#bipolar-cards).
+
 ## MOSFET: which level
 
 ![Left: drain current over V(d) for LEVEL=1, 3 and 54. At V(g) = 1.8 V level 1 reaches 12.6 mA and the other two about 4.5 mA. Right: drain current over V(g) on a logarithmic scale. Level 1 drops at once to 2 pA at 0.45 V; level 3 and BSIM4 fall as straight lines.](figures/device-mos-levels.svg)

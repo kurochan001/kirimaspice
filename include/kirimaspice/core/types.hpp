@@ -106,6 +106,7 @@ enum class DeviceType {
     DAC_BRIDGE, ADC_BRIDGE, ///< XSPICE digital/voltage boundary models
     FREQUENCY_RESPONSE, ///< Transfer function of an E or G with FREQ
     BSIM4_ACCESS_RESISTANCE, ///< External LDD and sheet resistance in RDSMOD=1
+    EPITAXIAL_LAYER,   ///< Collector of a bipolar transistor in quasi-saturation
 };
 
 /// Numerical integration method

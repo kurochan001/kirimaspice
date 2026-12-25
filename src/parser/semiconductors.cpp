@@ -31,6 +31,7 @@
 #include <optional>
 #include <set>
 #include <utility>
+#include <vector>
 
 namespace kirimaspice::parser {
 
@@ -858,20 +859,31 @@ void parse_bjt_device(const std::vector<std::string>& tokens, const std::string&
         } else {
             throw ParseError(fmt::format("Model {} is not a BJT model", type_or_model), state.line_number);
         }
+        // As for a MOSFET, a LEVEL that no device has is an error. ngspice-47 takes 2 for 1 too
+        if (const auto level = model.params.find("level");
+            level != model.params.end() && level->second != 1.0 && level->second != 2.0) {
+            throw ParseError(fmt::format("BJT model {}: LEVEL={} is not implemented (1 and 2, the Gummel-Poon model)",
+                                         type_or_model, level->second),
+                             state.line_number);
+        }
         std::vector<std::string> unused;
         params = devices::bjt_params_from_model(model.params, &unused);
+        std::erase(unused, "level");
         warn_unused_card_names(state, "BJT model " + type_or_model, unused);
     }
 
-    Real area = 1.0;
     for (size_t i = model_index + 1; i < tokens.size(); ++i) {
         std::string param = tokens[i];
         std::transform(param.begin(), param.end(), param.begin(), ::tolower);
         const size_t eq_pos = param.find('=');
         if (param.starts_with("area=")) {
-            area = read_area(param.substr(5), dev_name, state);
+            params.area = read_area(param.substr(5), dev_name, state);
+        } else if (param.starts_with("areab=")) {
+            params.areab = read_area(param.substr(6), dev_name, state);
+        } else if (param.starts_with("areac=")) {
+            params.areac = read_area(param.substr(6), dev_name, state);
         } else if (i == model_index + 1 && is_positional_area(param)) {
-            area = read_area(param, dev_name, state);
+            params.area = read_area(param, dev_name, state);
         } else if (eq_pos == std::string::npos ||
             !devices::set_bjt_parameter(params, param.substr(0, eq_pos),
                                         read_element_value(param.substr(eq_pos + 1), state))) {
@@ -886,8 +898,24 @@ void parse_bjt_device(const std::vector<std::string>& tokens, const std::string&
         spdlog::warn("BJT model {}: FC limited to {}", type_or_model, devices::kBjtMaxFc);
     }
     warn_negative_values(state, "BJT model " + type_or_model,
-                                     {{"RB", params.rb}, {"RBM", params.rbm}, {"RE", params.re}, {"RC", params.rc}});
-    params = params.sized(area, state.copies);
+                                     {{"RB", params.rb}, {"RBM", params.rbm}, {"RE", params.re}, {"RC", params.rc}, {"RCO", params.rco}});
+    if (found_model && !(params.rco > 0.0)) {
+        std::vector<std::string> unused;
+        for (const auto& [key, value] : found_model->params) {
+            const auto parameter = devices::bjt_parameter(key);
+            if (parameter != &devices::BJTParams::rco &&
+                std::ranges::find(devices::kQuasiSaturation, parameter) != devices::kQuasiSaturation.end()) {
+                unused.push_back(key + " without rco");
+            }
+        }
+        warn_unused_card_names(state, "BJT model " + type_or_model, unused);
+    }
+    // The two junctions have currents of their own only together, as in ngspice-47
+    if (std::isnan(params.ibe) != std::isnan(params.ibc)) {
+        warn_unused_card_names(state, "BJT model " + type_or_model, {std::isnan(params.ibe) ? "ibc without ibe" : "ibe without ibc"});
+        params.ibe = params.ibc = devices::BJTParams::kFromOthers;
+    }
+    params.copies = state.copies;
     state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params, substrate);
     spdlog::debug("Added BJT_{}: {} C={} B={} E={} Is={:.3e}A BF={:.1f} VAF={:.3g} IKF={:.3g}",
                   pnp ? "PNP" : "NPN", dev_name, collector, base, emitter, params.is,

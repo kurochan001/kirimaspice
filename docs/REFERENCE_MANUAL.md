@@ -395,8 +395,8 @@ the instance, `X1.R1` and `x1.n1`.
 - `AREA` multiplies the currents and the capacitances of the card and divides
   its resistances: `IS`, `ISR`, `IKF`, `IKR`, `JTUN`, `IBV`, `IBVL`, `CJO` and `RS`
   of a diode; `IS`, `ISE`, `ISC`,
-  `ISS`, `IKF`, `IKR`, `IRB`, `ITF`, `CJE`, `CJC`, `CJS`, `RB`, `RBM`, `RE` and
-  `RC` of a bipolar transistor; `BETA`, `IS`, `CGS`, `CGD`, `RD` and `RS` of a
+  `ISS`, `IKF`, `IKR`, `IRB`, `ITF`, `CJE`, `CJC`, `CJS`, `QCO`, `RB`, `RBM`, `RE`,
+  `RC` and `RCO` of a bipolar transistor ([more areas](#bipolar-cards)); `BETA`, `IS`, `CGS`, `CGD`, `RD` and `RS` of a
   JFET and a MESFET.
 - `M` and `AREA` differ in the flicker noise only: each of n transistors has
   the noise of its own current, 1/n of the whole.
@@ -764,7 +764,7 @@ subcircuit read it. An instance parameter overrides the model's.
 | Element | Parameters (default) |
 | --- | --- |
 | `D` | [Diode cards](#diode-cards); on the element line `AREA`, `PJ` or `PERIM`, `IS` and `N`, which replace the card's |
-| `Q` | `IS` (1e-16 A, as in ngspice-45.2), `BF` (100), `NF` or `N` (1), `BR` (1), `NR` (1), `VAF` or `VA` (∞), `VAR` or `VB` (∞), `IKF` or `IK` (∞), `IKR` (∞), `RB`, `RBM`, `IRB` (0), `RE`, `RC` (0 Ω), `ISE` (0), `NE` (1.5), `ISC` (0), `NC` (2), `CJE` (0), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33), `CJC` (0), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33), `FC` (0.5; one above 0.9999 is taken as 0.9999 with a warning, as in ngspice-45.2), `TF`, `TR` (0), `PTF` (excess phase, 0°), `XTI` (3), `XTB` (0), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), `FF` (1); the card first, then the element line |
+| `Q` | [Bipolar cards](#bipolar-cards); on the element line `AREA`, `AREAB` and `AREAC`, and every parameter of the card, which it replaces |
 | `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TNOM` (°C), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; `TOX` also gives the gate capacitance; see below for it, gate overlaps, bulk junction currents and depletion capacitances. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
 | `J` | `NJF` or `PJF`, ngspice's level 1 (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` sets the doping tail (default 1). `KF` and `AF` set flicker noise. Other parameters trigger a warning ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | `Z` | `LEVEL`/`MODEL` (1, the default and the only level, as ngspice-47's: Statz, β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>) below V<sub>DS</sub> = 3/α; another `LEVEL` is an error; [known issues](../KNOWN_ISSUES.md#device-models)), `BETA` (0.0025), `VTO` (both `NMF` and `PMF` model cards use the N-channel frame, instance overrides use the device sign), `AREA`, `M`, `RD`, `RS`, `LAMBDA` (0), `ALPHA` (2), `B` (0.3), `CGS`, `CGD` (0), `PB` (1 V, above 0.5 V), the defaults of ngspice-45.2, `IS` (model card, 1e-14 A), `CDS` (0), `KF`, `AF`, `EF`, `TNOM` (27 °C) |
@@ -798,15 +798,6 @@ subcircuit read it. An instance parameter overrides the model's.
   band gap of silicon (KP ∝ (T/TNOM)<sup>−1.5</sup>; PHI(T) and the
   built-in voltage, from which VTO(T) follows). The card can set `TNOM`.
 - Since v0.0.1, each level-1 bulk junction uses the card's saturation current `IS` (default 1e-14 A). If the density `JS` (A/m²) and both instance areas `AD` and `AS` (m²) are positive, the drain and source junctions use `JS × AD` and `JS × AS` respectively. If either area is zero or omitted, both use `IS`. The model scales the saturation currents from `TNOM` to the operating temperature and multiplies the physical current by the instance multiplier `M`. Each junction has one parallel `GMIN` shunt independent of `M`. DC and transient analysis evaluate the junction current. AC and `.PZ` use its slope at the operating point.
-- As in SPICE, the bipolar transistor's `RE` and `RC`, when positive, lie
-  between the emitter and the collector and the internal nodes
-  `<name>#emitter` and `<name>#collector`, where the junctions are. Positive `RB`
-  adds base resistance between the external base and `<name>#base`
-  ([known issues](../KNOWN_ISSUES.md#netlist-input)).
-- With temperature, the bipolar transistor scales IS, BF, BR, ISE and ISC
-  by SPICE's Gummel–Poon laws with `XTI`, `XTB` and `EG`; its junction
-  potentials and depletion capacitances follow temperature too
-  ([known issues](../KNOWN_ISSUES.md#netlist-input)).
 - An SCR and a TRIAC take parameters only on the element line: `.MODEL` has no
   SCR or TRIAC type, so a model name on their line is an error
   (`Undefined SCR model`, `Undefined TRIAC model`).
@@ -921,7 +912,7 @@ device in a small circuit and reading its class.
 | `E`, `F`, `G`, `H` | — | — | — | — | yes |
 | `B` | — | — | — | — | yes |
 | `D` | junction (`CJO`), sidewall (`CJP`), diffusion (`TT`) | shot, flicker, thermal of `RS` | yes | `IS`, `N`, `CJ0` | yes |
-| `Q` | junctions, transit charge, excess phase | shot, flicker, thermal of the resistances | yes | `IS`, `BF`, `NF`, `BR`, `NR`, `VAF`, `VAR`, `IKF`, `IKR` | yes |
+| `Q` | junctions, transit charge, excess phase, the layer of the quasi-saturation (`QCO`) | shot, flicker, thermal of the resistances | yes | `IS`, `BF`, `NF`, `BR`, `NR`, `VAF`, `VAR`, `IKF`, `IKR`; `RCO`, `VO` and `GAMMA` of `<name>#rco` | yes |
 | `J` | both gate junctions | channel thermal, flicker | junctions always, `VTO` and `BETA` by their coefficients | — | yes |
 | `Z` | the gate charge of `CGS`, `CGD` and `PB`, a constant `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `CGS`, `CGD`, `CDS` | yes |
 | `M` level 1 | gate (Meyer, with `TOX`), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L` | yes |
@@ -1062,6 +1053,139 @@ the program itself was not run. A card written for it gives other currents here,
 `BV_MAX`, `ID_MAX`, `PD_MAX` and `TE_MAX`, and `LEVEL=3` with its layout
 parameters are not implemented. The program names them in a warning and does
 not use them.
+
+### Bipolar cards
+
+`NPN` and `PNP` cards are of SPICE's Gummel–Poon model. The names, their
+defaults and the equations are those of ngspice (section 7.3.3 of its manual),
+and those of PSpice for the quasi-saturation.
+[Bipolar transistors in ngspice and PSpice](#bipolar-transistors-in-ngspice-and-pspice)
+lists where the three programs differ.
+
+![Left: collector current over the collector voltage for four base currents; with RCO the curves rise slowly over up to 4 V, without it they are flat from 0.3 V on. Right: current gain over the collector current for NKF 0.35, 0.5 and 0.65, falling above IKF.](figures/device-bjt-quasi-saturation.svg)
+
+| Part | Parameters (default) |
+| --- | --- |
+| Transport current | `IS` (1e-16 A), `NF` or `N` (1), `NR` (1); `IBE` and `IBC`, which replace `IS` in the base–emitter and the base–collector junction and act only together |
+| Base current | `BF` (100), `BR` (1); recombination `ISE` (0 A), `NE` (1.5), `ISC` (0 A), `NC` (2), or `C2`, `C4` as multiples of `IS` |
+| Early effect | `VAF` or `VA`, `VAR` or `VB` (infinite) |
+| High injection | `IKF` or `IK`, `IKR` (infinite), `NKF` or `NK` (0.5) |
+| Quasi-saturation, with `RCO` | `RCO` (none), `VO` (10 V), `GAMMA` (1e-11), `QCO` (0 C) |
+| Resistances | `RC`, `RE` (0 Ω); `RB` (0 Ω), `RBM` (`RB`), `IRB` (infinite) |
+| Junction capacitances | `CJE` (0 F), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33); `CJC` (0 F), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33); `XCJC` (1), the part of `CJC` at the inner end of `RB`; `FC` (0.5, at most 0.9999) |
+| Transit times | `TF`, `TR` (0 s); `XTF`, `ITF` (0), `VTF` (infinite); `PTF` (0°) |
+| Substrate junction | `ISS` (0 A), `NS` (1), `CJS`, `CCS` or `CSUB` (0 F), `VJS` or `PS` (0.75 V), `MJS` or `MS` (0); `SUBS`: 1 vertical, at the collector, −1 lateral, at the base (`NPN` 1, `PNP` −1) |
+| Noise | `KF` (0), `AF` (1), `FF` (1) |
+| Temperature | `TNOM` or `TREF` (27 °C); the others [below](#bipolar-temperature) |
+
+With I<sub>F</sub> = `IBE` (e<sup>Vbe/(NF·Vt)</sup> − 1) and
+I<sub>R</sub> = `IBC` (e<sup>Vbc/(NR·Vt)</sup> − 1), both of `IS` on a card
+without `IBE` and `IBC`:
+
+> I<sub>C</sub> = (I<sub>F</sub> − I<sub>R</sub>)/q<sub>b</sub>
+> − I<sub>R</sub>/`BR` − `ISC` (e<sup>Vbc/(NC·Vt)</sup> − 1)
+>
+> I<sub>B</sub> = I<sub>F</sub>/`BF` + `ISE` (e<sup>Vbe/(NE·Vt)</sup> − 1)
+> + I<sub>R</sub>/`BR` + `ISC` (e<sup>Vbc/(NC·Vt)</sup> − 1)
+>
+> q<sub>b</sub> = (1 + (1 + 4 (I<sub>F</sub>/`IKF` + I<sub>R</sub>/`IKR`))<sup>`NKF`</sup>)
+> / (2 (1 − Vbc/`VAF` − Vbe/`VAR`))
+
+- **`RC` and `RE`** lie between the terminals and the internal nodes
+  `<name>#collector` and `<name>#emitter`, and `RB` between the base and
+  `<name>#base`. `RB` falls to `RBM` at high current: with 1/q<sub>b</sub>, or
+  by the crowding of the emitter when `IRB` is given.
+- **Quasi-saturation.** At high current the voltage over the lightly doped
+  layer of the collector saturates the inner transistor while the collector
+  voltage is still some volts. With a positive `RCO` this layer lies between
+  `RC` and `<name>#collector`, as the element `<name>#rco`; the node on its
+  outer side is `<name>#collcx`. With
+  K(v) = √(1 + `GAMMA` e<sup>v/Vt</sup>), Vbw the voltage from the inner base to that
+  node and V = Vbc − Vbw its current is
+
+> I = (V + Vt (K(Vbc) − K(Vbw) − ln((1 + K(Vbc))/(1 + K(Vbw))))) / (`RCO` (1 + |V|/`VO`))
+
+  and at its two ends lie the charges `QCO`·(K(Vbc) − 1) and
+  `QCO`·(K(Vbw) − 1). The layer has no noise of its own, as in ngspice and
+  PSpice.
+- **`GMIN`** (10<sup>−12</sup> S by default) is in parallel with each junction,
+  that of the substrate included. A transistor of three terminals has its
+  substrate at ground.
+- **The areas.** `AREA` multiplies the currents and the capacitances and divides
+  the resistances. `AREAB` and `AREAC` of the element line (each `AREA` when it
+  is not given) replace it in two places: `IBC`, `ISC` and `CJC` have `AREAB` in a
+  vertical transistor and `AREAC` in a lateral one, and `CJS`, and beside `IBE` and
+  `IBC` also `ISS`, the other of the two. `RCO` and `QCO` have `AREA`.
+
+```spice
+A power transistor in quasi-saturation
+VC c 0 0
+IB 0 b 0.9m
+Q1 c b 0 QP
+.model QP NPN(IS=1e-14 BF=100 VAF=100 IKF=0.5 ISE=1e-13 NE=1.6 RC=0.2
++             RCO=25 VO=8 GAMMA=1e-8)
+.dc VC 0 10 0.1
+.end
+```
+
+#### Bipolar temperature
+
+With ΔT = T − `TNOM`, r = T/`TNOM` and f = (r − 1)·`EG`/Vt + `XTI` ln r:
+
+| Quantity | Law | Parameters (default) |
+| --- | --- | --- |
+| `IS`, `ISS` | × e<sup>f</sup> | `EG` (1.11 eV), `XTI` (3) |
+| `IBE`, `IBC` | × e<sup>f/NF</sup>, e<sup>f/NR</sup> | |
+| `ISE`, `ISC` | × e<sup>f/NE</sup>/b, e<sup>f/NC</sup>/b | |
+| `BF`, `BR` | × b, with b = r<sup>XTB</sup>, or 1 + `XTB`·ΔT with `TLEV=1`; with `TBF1` or `TBF2`, or `TBR1` or `TBR2`, those instead | `XTB` (0), `TLEV` (0) |
+| the currents with `TLEV=3` | `IS`<sup>1 + TIS1·ΔT + TIS2·ΔT²</sup> with the number of `IS` in A, and so on; b = 1 | `TIS1`, `TIS2` (also for `IBE` and `IBC`), `TISE1`, `TISE2`, `TISC1`, `TISC2`, `TISS1`, `TISS2` (0) |
+| `VJE`, `VJC`, `VJS`, `CJE`, `CJC`, `CJS` | SPICE's, with the band gap of silicon | |
+| the same with `TLEVC=1` | `VJE` − `TVJE`·ΔT, `CJE` (1 + `CTE`·ΔT), and so on | `TVJE`, `TVJC`, `TVJS`, `CTE`, `CTC`, `CTS` (0) |
+| `RCO`, `VO`, `GAMMA` with `QUASIMOD=1` | × r<sup>CN</sup>, r<sup>CN − D</sup>, r³ e<sup>(r − 1)·VG/Vt</sup> | `CN` (`NPN` 2.42, `PNP` 2.2), `D` (0.87, 0.52), `VG` (1.206 V), `QUASIMOD` (0) |
+
+Each of these parameters is multiplied by 1 + T1·ΔT + T2·ΔT², with T1 and T2
+its two coefficients (0): `BF` (`TBF1`, `TBF2`), `BR` (`TBR1`, `TBR2`), `VAF` (`TVAF1`,
+`TVAF2`), `VAR` (`TVAR1`, `TVAR2`), `IKF` (`TIKF1`, `TIKF2`), `IKR` (`TIKR1`,
+`TIKR2`), `NF` (`TNF1`, `TNF2`), `NR` (`TNR1`, `TNR2`), `NE` (`TNE1`, `TNE2`), `NC`
+(`TNC1`, `TNC2`), `NS` (`TNS1`, `TNS2`), `RB` (`TRB1` or `TRB`, `TRB2`), `RBM` (`TRM1` or
+`TRBM1`, `TRM2` or `TRBM2`), `IRB` (`TIRB1`, `TIRB2`), `RE` (`TRE1` or `TRE`,
+`TRE2`), `RC` (`TRC1` or `TRC`, `TRC2`), `TF` (`TTF1`, `TTF2`), `ITF` (`TITF1`,
+`TITF2`), `TR` (`TTR1`, `TTR2`), `MJE` (`TMJE1`, `TMJE2`), `MJC` (`TMJC1`, `TMJC2`)
+and `MJS` (`TMJS1`, `TMJS2`). A temperature at which one of them is not above 0 any more
+is an error.
+
+#### Bipolar transistors in ngspice and PSpice
+
+ngspice-47 and kirimaspice agree within 10<sup>−4</sup> on the DC and the AC
+currents (1 MHz) of 33 cards, `NPN` and `PNP`, at 14 bias points and at 27 and
+85 °C (run 2026-12-25). An AC current that is left where larger ones cancel
+differs by up to 0.7 %. These cases differ by more:
+
+| Case | kirimaspice | ngspice-47 |
+| --- | --- | --- |
+| `AREA` on a card without `IBC` | `IS`·`AREA` in both junctions | `IS`·`AREA`·`AREAB` in the base–collector junction (`AREAC` in a lateral one): four times the current for `AREA=2` |
+| `ISS(T)` on a card with `IBE` and `IBC` | × e<sup>f</sup> | × e<sup>f/NR</sup> |
+| `RCO` and `QCO` with `AREA` | `RCO`/`AREA`, as in its manual, and `QCO`·`AREA`, as in PSpice | the values of the card for every area |
+| the layer of `RCO` with a current towards the collector terminal | the same equation as in the other direction, as PSpice's | `RCO` alone, without a charge; the charge jumps where the current changes its sign |
+| AC with `RCO` | the slope of the DC current | another one: 14 % more at 85 °C in one case, against the slope of its own DC current |
+| the transient with `QCO` | | stopped with "Timestep too small" in the switching stage that was tried; without `QCO` the two agree |
+| `VO` with `QUASIMOD=1` | × r<sup>CN − D</sup>, as PSpice's | × r<sup>D</sup> |
+| `GAMMA` with `QUASIMOD=1` | × r³ …, as PSpice's | × r<sup>XTI</sup> … |
+
+PSpice's equations are those of its Reference Guide (OrCAD, section "Bipolar
+transistor"); the program itself was not run. A card written for it differs in
+these points:
+
+- **A `PNP` of PSpice is vertical,** with its substrate junction at the
+  collector. Here and in ngspice it is lateral: write `SUBS=1` on its card. PSpice's type
+  `LPNP`, the lateral one, is `PNP` here.
+- `ISE` and `ISC` above 1 are multiples of `IS` in PSpice. Here they are
+  amperes; `C2` and `C4` are the multiples.
+- `XCJC2` and `XCJS` are not implemented. The program names them in a warning
+  and does not use them.
+
+`LEVEL` is 1 or 2, which are the same model, as in ngspice-47; any other is an
+error. VBIC (`LEVEL` 4 and 9) and HICUM (`LEVEL=8`) are not implemented.
 
 ### BSIM3 (`LEVEL=8` or `49`)
 

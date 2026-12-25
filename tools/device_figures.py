@@ -9,7 +9,8 @@
   tools/device_figures.py --out <dir>     # write somewhere else
 
   diagram          device-symbols: the terminals in the order of the netlist line
-  from runs        device-diode, device-diode-regions, device-bjt, device-mos-levels, device-mos-capacitance,
+  from runs        device-diode, device-diode-regions, device-bjt, device-bjt-quasi-saturation, device-mos-levels,
+                   device-mos-capacitance,
                    device-bsim4-effects, device-bsim4-tunnelling, device-mos-temperature,
                    device-mos-noise, device-jfet-mesfet, device-switching
 
@@ -42,6 +43,8 @@ DIODE = "D(IS=1e-14 N=1.05 RS=2 CJO=2p VJ=0.7 M=0.4 BV=12)"
 REGIONS = "D(IS=1e-14 ISR=1e-10 NR=2 IKF=1m RS=0.5 VJ=0.7 M=0.4 BV=12 IBV=1m NBV=2{extra})"
 BJT = "NPN(IS=1e-15 BF=100 VAF=50 IKF=20m ISE=1e-13 NE=2 RB=50 RC=5 RE=0.5)"
 # One oxide (4 nm), one low-field mobility (350 cm2/Vs) and one threshold (0.45 V) in three levels
+POWER = "NPN(IS=1e-14 BF=100 VAF=100 IKF=0.5 NKF={nkf} ISE=1e-13 NE=1.6 RC=0.2{extra})"
+EPITAXY = " RCO=25 VO=8 GAMMA=1e-8"
 MOS1 = "NMOS(LEVEL=1 VTO=0.45 KP=302u LAMBDA=0.08 GAMMA=0.5 PHI=0.85 TOX=4n)"
 MOS3 = ("NMOS(LEVEL=3 VTO=0.45 UO=350 TOX=4n NSUB=2e17 GAMMA=0.5 VMAX=1e5 THETA=0.15 ETA=0.003 KAPPA=0.3 "
         "XJ=0.05u NFS=2e11)")
@@ -518,6 +521,51 @@ def bipolar_curves(out, ja, program, facts):
 MOS_LEVELS = [("LEVEL=1", MOS1, C_BE, None), ("LEVEL=3", MOS3, C_TRAP, None), ("LEVEL=54 (BSIM4)", MOS4, C_TRB, None)]
 
 
+def quasi_saturation(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 412, t("Bipolar transistor: quasi-saturation and the current gain", "バイポーラトランジスタ：準飽和と電流増幅率"),
+            t("Left: collector current over the collector voltage for four base currents. Without RCO the curves rise "
+              "steeply and turn flat below 0.3 V. With RCO they leave that line and rise slowly, over several volts, to "
+              "a flat part a few percent lower. Right: current gain over the collector current for three values of NKF. The gain falls "
+              "above IKF, the faster the larger NKF is.",
+              "左：四つのベース電流でのコレクタ電圧とコレクタ電流。RCO がなければ急に立ち上がり、0.3 V より下で平らになる。RCO が"
+              "あるとその線から離れ、数 V をかけてゆっくり同じ平らな部分に近づく。右：三つの NKF でのコレクタ電流と電流増幅率。"
+              "IKF より上で下がり、NKF が大きいほど速い。"))
+    p = Plot(s, 74, 58, 334, 272, (0, 10), (0, 120))
+    p.frame([(k, str(k)) for k in range(0, 11, 2)], [(k, str(k)) for k in range(0, 121, 20)],
+            t("collector voltage [V]", "コレクタの電圧 [V]"), t("collector current [mA]", "コレクタ電流 [mA]"))
+    for ib in (0.3, 0.6, 0.9, 1.2):
+        for extra, color, dash in (("", C_REF, "5 4"), (EPITAXY, C_BE, None)):
+            curve = program.sweep(f"VC c 0 0\nIB 0 b {ib}m\nQ1 c b 0 QP\n.model QP {POWER.format(nkf=0.5, extra=extra)}\n"
+                                  ".dc VC 0 10 0.05", "vc", "i(vc)")
+            p.curve([(v, i * 1e3) for v, i in curve], color, dash=dash, width=2 if not dash else 1.6)
+            if not ja:
+                facts.append(f"device-bjt-quasi-saturation:{extra or ' plain'} IB={ib}m: " +
+                             ", ".join(f"{at(curve, v) * 1e3:.3g} mA at {v} V" for v in (0.3, 1, 2, 4, 9.9)))
+            if dash:
+                label(p, 9.9, at(curve, 9.9) * 1e3, f"IB = {ib} mA", dy=-7, anchor="end", size=11.5, fill=MUTED)
+    s.text(74, 24, t("Output curves", "出力特性"), size=14, weight="bold")
+    s.legend(74, 44, [(t("with RCO, VO and GAMMA", "RCO、VO、GAMMA あり"), C_BE, None), (t("without", "なし"), C_REF, "5 4")], gap=30)
+    q = Plot(s, 500, 58, 334, 272, (1e-4, 10), (0, 100), xlog=True)
+    q.frame(decades(-4, 1), [(k, str(k)) for k in range(0, 101, 20)], t("collector current [A]", "コレクタ電流 [A]"),
+            t("current gain IC / IB", "電流増幅率 IC / IB"))
+    s.line(q.X(0.5), q.y, q.X(0.5), q.y + q.h, stroke=RULE, dash="4 3")
+    label(q, 0.5, 94, "IKF", dx=6)
+    curves = [("0.35", C_TRB), ("0.5", C_BE), ("0.65", C_TRAP)]
+    for nkf, color in curves:
+        rows, _ = program.run(f"gain\nVB b 0 0\nVC c 0 3\nQ1 c b 0 QP\n.model QP {POWER.format(nkf=nkf, extra='')}\n"
+                              ".dc VB 0.5 1.4 0.005\n.end\n")
+        gain = [(-r["i(vc)"], r["i(vc)"] / r["i(vb)"]) for r in rows]
+        q.curve([(i, g) for i, g in gain if 1e-4 < i < 10], color)
+        if not ja:
+            facts.append(f"device-bjt-quasi-saturation: NKF={nkf}: " +
+                         ", ".join(f"{at(gain, i):.3g} at {i} A" for i in (0.01, 0.1, 0.5, 2, 5)))
+    s.text(500, 24, t("Current gain at V(c) = 3 V", "電流増幅率（V(c) = 3 V）"), size=14, weight="bold")
+    s.legend(500, 44, [(f"NKF={nkf}", color, None) for nkf, color in curves], gap=16)
+    s.text(74, 392, ".model QP " + POWER.format(nkf=0.5, extra=EPITAXY), size=12, fill=MUTED)
+    save(s, out, "device-bjt-quasi-saturation", ja)
+
+
 def mos_levels(out, ja, program, facts):
     t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
     s = Svg(860, 420, t("One transistor in three MOSFET levels", "同じトランジスタを三つのレベルで"),
@@ -888,7 +936,7 @@ def switching(out, ja, program, facts):
     save(s, out, "device-switching", ja)
 
 
-RUNS = [diode, diode_regions, bipolar_curves, mos_levels, mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature,
+RUNS = [diode, diode_regions, bipolar_curves, quasi_saturation, mos_levels, mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature,
         mos_noise, jfet_mesfet, switching]
 
 
