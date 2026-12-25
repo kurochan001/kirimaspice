@@ -6,6 +6,7 @@
 
 #include "binned_models.hpp"
 #include "control_commands.hpp"
+#include "current_probes.hpp"
 #include "definitions.hpp"
 #include "directives.hpp"
 #include "elements.hpp"
@@ -303,111 +304,6 @@ static void read_model_context(const std::string& content, ParseState& state) {
         }
     }
     state.line_number = 1;
-}
-
-// The current probes of the netlist (SimulationConfig::current_probes). A B
-// expression reads the current of an element as I(name): directly for a
-// voltage source, an E or H source and a voltage-form B source, whose
-// current is an unknown of the circuit, and for any other element with
-// terminals through a 0 V source in series with its first terminal, as
-// ngspice-45.2 does (v_r1 between in and in_vmeas_0 for I(R1) of
-// R1 in 0 1k; run 2026-11-28). This finds the elements that need one, in
-// each scope: an I(name) in a .SUBCKT names an element of that body. A K
-// line has no terminal, and a name no element of the scope has gets none;
-// both are errors of CircuitGraph::resolve_controlled_source_references.
-static void read_current_probes(const std::string& content, SimulationConfig& config) {
-    struct Scope {
-        std::map<std::string, char> letters;  // each element, in upper case, with its letter
-        std::set<std::string> voltage_form;   // the elements given by a voltage, V=
-        std::vector<std::string> read;        // the names in I(), in the order read
-    };
-    std::map<std::string, Scope> scopes;
-    std::string scope;  // "" at the top level
-    std::istringstream input(content);
-    std::string line;
-    std::size_t line_number = 0;
-    const auto same = [](const std::string& name) { return name; };
-    while (std::getline(input, line)) {
-        if (++line_number == 1) {
-            continue;  // the title
-        }
-        util::trim_inplace(line);
-        if (line.empty() || line[0] == '*') {
-            continue;
-        }
-        const auto tokens = util::split_netlist_line(line);
-        if (tokens.empty()) {
-            continue;
-        }
-        if (line[0] == '.') {
-            if (util::equals_icase(tokens[0], ".SUBCKT") && tokens.size() > 1) {
-                scope = util::to_upper_copy(tokens[1]);
-            } else if (util::equals_icase(tokens[0], ".ENDS")) {
-                scope.clear();
-            }
-            continue;
-        }
-        Scope& here = scopes[scope];
-        const std::string name = util::to_upper_copy(tokens[0]);
-        here.letters[name] = name[0];
-        const auto form = circuit::behavioral_form(tokens, name[0]);
-        if (!form) {
-            continue;
-        }
-        if (form->kind == 'V' || form->kind == 'L') {
-            here.voltage_form.insert(name);
-        }
-        (void)map_node_voltages(form->expression, same, [&](const std::string& read) {
-            here.read.push_back(util::to_upper_copy(read));
-            return read;
-        });
-    }
-    for (const auto& [scope_name, here] : scopes) {
-        std::size_t count = 0;
-        for (const auto& read : here.read) {
-            const auto element = here.letters.find(read);
-            if (element == here.letters.end()) {
-                continue;
-            }
-            const char letter = element->second;
-            if (letter == 'V' || letter == 'E' || letter == 'H' || letter == 'K' || here.voltage_form.contains(read)) {
-                continue;
-            }
-            auto& probes = config.current_probes[scope_name];
-            if (!probes.contains(read)) {
-                probes.emplace(read, count++);
-            }
-        }
-    }
-}
-
-// Puts the current probes of a scope (its table of read_current_probes) into
-// a line of that scope. In a B line, each I(name) of a probed element reads
-// the probe instead, I(v_name). The line of a probed element takes the
-// probe's node, <node>_vmeas_<k>, in place of its first node, and the
-// probe's own line, v_<name> <node> <node>_vmeas_<k> 0, is returned, to be
-// read after it: the current into the element's first terminal is the
-// probe's branch current.
-static std::optional<std::vector<std::string>> apply_current_probe(
-    std::vector<std::string>& tokens, const std::map<std::string, std::size_t>& probes) {
-    if (probes.empty() || tokens.size() < 2) {
-        return std::nullopt;
-    }
-    const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0])));
-    rewrite_behavioral_expression(tokens, letter, [&](const std::string& expression) {
-        return map_node_voltages(
-            expression, [](const std::string& node) { return node; },
-            [&](const std::string& name) {
-                return probes.contains(util::to_upper_copy(name)) ? "v_" + name : name;
-            });
-    });
-    const auto probe = probes.find(util::to_upper_copy(tokens[0]));
-    if (probe == probes.end()) {
-        return std::nullopt;
-    }
-    const std::string node = tokens[1];
-    tokens[1] = node + "_vmeas_" + std::to_string(probe->second);
-    return std::vector<std::string>{"v_" + tokens[0], node, tokens[1], "0"};
 }
 
 void process_line(const std::string& raw_line, ParseState& state) {

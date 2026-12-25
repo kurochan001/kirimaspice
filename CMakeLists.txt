@@ -299,6 +299,7 @@ add_library(kirimaspice_lib STATIC
     # Parser
     src/parser/netlist_parser.cpp
     src/parser/control_commands.cpp
+    src/parser/current_probes.cpp  # 0 V sources that read the currents of elements
     src/parser/definitions.cpp
     src/parser/directives.cpp
     src/parser/elements.cpp
