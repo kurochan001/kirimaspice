@@ -8,6 +8,7 @@
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/fourier_analyzer.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/util/expression_names.hpp"
 
 // Only the device headers used directly here are included; the
 // temperature-dependent device headers are in temperature_utils.cpp
@@ -195,8 +196,16 @@ bool TransientSolver::run_fourier_analysis(const TransientResult& result,
                                            const std::string& signal_name) const {
     spdlog::info("Performing Fourier analysis on signal: {}", signal_name);
 
+    std::optional<WaveformExpression> expression;
     const auto output = waveform_signal(circuit_, signal_name);
-    if (!output) {
+    if (const auto text = util::par_expression(signal_name)) {
+        try {
+            expression.emplace(*text, circuit_, config_.global_params, config_.global_funcs);
+        } catch (const std::exception& e) {
+            spdlog::error("Fourier signal {}: {}", signal_name, e.what());
+            return false;
+        }
+    } else if (!output) {
         spdlog::error("Unknown Fourier signal: {}", signal_name);
         return false;
     }
@@ -205,7 +214,8 @@ bool TransientSolver::run_fourier_analysis(const TransientResult& result,
     signal.reserve(result.timepoints.size());
     for (const auto& tp : result.timepoints) {
         time.push_back(tp.time);
-        signal.push_back(output->value_of(tp.node_voltages, tp.branch_currents));
+        signal.push_back(expression ? expression->value_of(tp.node_voltages, tp.branch_currents, tp.time)
+                                    : output->value_of(tp.node_voltages, tp.branch_currents));
     }
 
     if (time.empty()) {

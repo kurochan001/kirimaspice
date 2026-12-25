@@ -5,13 +5,17 @@
 #pragma once
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/circuit/signal_expression.hpp"
+#include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/types.hpp"
 
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace kirimaspice::solvers {
 
@@ -82,5 +86,44 @@ std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, 
 /// A signal for waveform output (.PRINT and .FOUR). All MNA branch
 /// currents and the zero waveform V(0) can be measured.
 std::optional<OutputSignal> waveform_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
+
+/// An expression of signals and TIME, as par('v(d)*i(M1:d)') on a line with
+/// outputs (util::par_expression gives its text): .PRINT, .FOUR and .MEASURE
+/// evaluate it here. It reads saved solutions and leaves the circuit unchanged.
+class WaveformExpression {
+public:
+    /// @param parameters, functions those of the netlist, which it may name
+    ///        (SimulationConfig::global_params and global_funcs)
+    /// @throws std::runtime_error when it does not compile, names a signal
+    ///         that the circuit does not have, TEMPER or ddt()
+    WaveformExpression(const std::string& text, const circuit::CircuitGraph& circuit,
+                       const std::map<std::string, Real>& parameters,
+                       const std::map<std::string, std::string>& functions);
+
+    /// Its value at a point of a transient, or of a DC sweep (at time 0)
+    Real value_of(const DenseVector& node_voltages, const DenseVector& branch_currents, Real time = 0.0);
+
+    /// Its slopes at the operating point, which AC needs before value_in
+    /// @throws std::runtime_error when there is none or a slope is not finite
+    void linearize(const DenseVector& operating_point, std::size_t nodes);
+
+    /// Its small-signal response in the solution at one frequency, as ngspice
+    /// gives that of the B source it puts in place of par(...)
+    template <class Vector>
+    Complex value_in(const Vector& x, std::size_t nodes) const {
+        Complex response{};
+        for (std::size_t i = 0; i < inputs_.size(); ++i) response += slopes_[i] * inputs_[i].signal.value_in(x, nodes);
+        return response;
+    }
+
+private:
+    struct Input {
+        Real* value;
+        OutputSignal signal;
+    };
+    circuit::SignalExpression expression_;
+    std::vector<Input> inputs_;
+    std::vector<Real> slopes_;
+};
 
 }  // namespace kirimaspice::solvers

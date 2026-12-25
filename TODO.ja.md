@@ -34,6 +34,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   端子に 0 V の電源を直列に入れ、その端子へ流れ込む電流を読みます（パーサーの `read_current_probes`）。
 - [x] **すべての端子の電流の出力**（M）。出力を書くどの行でも `i(R1)`、`id(M1)`、`i(X1.Q2:b)`、`@m1[id]` を読み、`.PROBE` も
   使えます。ngspice-47 の `.probe` と同じく、0 V の電源で測ります（パーサーの `read_output_probes`）。
+- [x] **`.PRINT`、`.FOUR`、`.MEASURE` の信号の場所に書く `par('...')`**（S）。ngspice-47 と同じく、電力 `par('v(d,s)*id(M1)')`
+  のような式を読みます（`WaveformExpression`）。
 - [x] **`E`、`F`、`G`、`H` の `POLY` 形式**（M）。多項式の `B` 電源として読みます
   （`parse_poly_controlled_source`）。
 - [x] **`J` 素子**（M）。JFET を ngspice のレベル 1 にし、ゲートの容量を `device_utils::CapacitorHistory` で

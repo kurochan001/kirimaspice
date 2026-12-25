@@ -3,6 +3,7 @@
 
 // src/measure/measure.cpp
 #include "kirimaspice/measure/measure.hpp"
+#include "kirimaspice/util/expression_names.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -277,7 +278,21 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
     const std::string x_unit = config.analysis_type == SimMode::TRANSIENT ? "s" : "Hz";
     std::string missing;
     std::string expression_error;
+    // par('<text>'); `left` is the signal that it is compared with, whose
+    // letters name the part of the response in AC
+    auto expression_wave = [&](const std::string& text, const std::string& left) -> std::optional<std::vector<Real>> {
+        try {
+            if (!waveforms.par) throw std::runtime_error("no waveform expression evaluator");
+            auto y = waveforms.par(text, left);
+            if (y.size() != waveforms.x.size()) throw std::runtime_error("waveform length differs from the analysis");
+            return y;
+        } catch (const std::exception& e) {
+            expression_error = "par(" + text + "): " + e.what();
+            return std::nullopt;
+        }
+    };
     auto wave = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
+        if (const auto text = util::par_expression(signal)) return expression_wave(*text, "v(");
         auto y = waveforms.y ? waveforms.y(signal) : std::nullopt;
         if (!y || y->size() != waveforms.x.size()) {
             missing = signal;
@@ -300,15 +315,7 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
         if (config.expression.empty()) {
             against = wave(config.when_against);
         } else {
-            try {
-                if (!waveforms.par) throw std::runtime_error("no waveform expression evaluator");
-                against = waveforms.par(config.expression, left);
-                if (against->size() != y->size())
-                    throw std::runtime_error("waveform length differs from the analysis");
-            } catch (const std::exception& e) {
-                expression_error = "par(" + config.expression + "): " + e.what();
-                return std::nullopt;
-            }
+            against = expression_wave(config.expression, util::par_expression(left) ? "v(" : left);
         }
         if (!against) {
             return std::nullopt;
@@ -342,14 +349,14 @@ MeasureResult MeasureEngine::evaluate(const MeasureConfig& config, const Wavefor
             const auto trig = point(config.trig_at, config.trig_signal, config.trig_value,
                                     config.trig_edge, config.trig_occurrence, config.trig_td);
             if (!trig) {
-                return missing.empty() ? MeasureResult::failure_result(config.name,
-                                                                       "Trigger crossing not found")
-                                       : no_signal();
+                return missing.empty() && expression_error.empty()
+                           ? MeasureResult::failure_result(config.name, "Trigger crossing not found")
+                           : no_signal();
             }
             const auto targ = point(config.targ_at, config.targ_signal, config.targ_value,
                                     config.targ_edge, config.targ_occurrence, config.targ_td);
             if (!targ) {
-                return missing.empty()
+                return missing.empty() && expression_error.empty()
                            ? MeasureResult::failure_result(config.name, "Target crossing not found")
                            : no_signal();
             }

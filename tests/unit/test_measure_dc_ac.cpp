@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <numbers>
 #include <complex>
 #include <map>
 #include <set>
@@ -579,4 +580,27 @@ TEST(MeasureDc, SingleSweepHasNoOuterValue) {
         dc_all(std::string(kDivider) + ".dc V1 0 2 0.1\n.meas dc mx max v(out)\n.end\n");
     ASSERT_EQ(single.size(), 1u);
     EXPECT_FALSE(single[0].outer_sweep_value.has_value());
+}
+
+// par('...') in place of a signal. In AC it is the response of the expression at the
+// operating point, V i + I v for a product, and its real part, as ngspice-47 gives
+// them for this RC at 1 kHz (-2.83043e-04 and 2 of p1 and p3, run 2026-12-25)
+TEST(MeasureAC, ExpressionsOfSignals) {
+    const auto r = ac("t\nV1 in 0 DC 1 AC 1\nR1 in out 1k\nC1 out 0 0.1u\n.ac dec 1 100 10k\n"
+                      ".meas ac p find par('v(in)*i(v1)') at=1k\n.meas ac d find par('v(in)-v(out)') at=1k\n"
+                      ".meas ac s find par('v(in)*v(in)') at=1k\n.meas ac w when par('v(in)-v(out)')=0.283042508 cross=1\n.end\n");
+    const Real wrc = 2.0 * std::numbers::pi * 1e3 * 1e-4, real = wrc * wrc / (1.0 + wrc * wrc);
+    EXPECT_NEAR(value(r, "p"), -real / 1e3, 1e-12);
+    EXPECT_NEAR(value(r, "d"), real, 1e-9);
+    EXPECT_NEAR(value(r, "s"), 2.0, 1e-9);
+    EXPECT_NEAR(value(r, "w"), 1e3, 1.0);
+}
+
+TEST(MeasureDC, ExpressionsOfSignals) {
+    const std::string circuit = "t\nV1 in 0 1\nR1 in out 1k\nR2 out 0 1k\n.dc V1 0 2 0.5\n";
+    // The power of R2 is V^2/4k
+    const auto all = dc_all(circuit + ".meas dc p max par('v(out)*i(R2)')\n.meas dc x when par('v(in)+v(out)')=2.25\n.end\n");
+    ASSERT_EQ(all.size(), 2u);
+    EXPECT_NEAR(all[0].value, 1e-3, 1e-9);
+    EXPECT_NEAR(all[1].value, 1.5, 1e-9);
 }

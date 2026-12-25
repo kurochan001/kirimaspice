@@ -10,6 +10,10 @@
   `@m1[id]`. Before, only the currents of voltage sources were outputs. `.PROBE`
   adds currents to the output files, as in ngspice-47; it was ignored.
   [Output signals](docs/REFERENCE_MANUAL.md#output-signals)
+- **`par('...')` stands wherever `.PRINT`, `.FOUR` and `.MEASURE` take a signal,** as in
+  ngspice-47: `.meas tran p avg par('v(d,s)*id(M1)')` gives the average power in `M1`. Before,
+  only the right side of `WHEN` took it.
+  [Expressions of signals](docs/REFERENCE_MANUAL.md#expressions-of-signals)
 - **A capacitor whose current a `B` expression reads keeps its voltage of `.IC` under
   `UIC`.** With `B1 b 0 V=I(C1)*1k` and `.IC V(out)=1`, `C1` at the node `out`
   started from 0 V.

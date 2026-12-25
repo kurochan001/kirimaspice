@@ -18,6 +18,7 @@
 #include "kirimaspice/solvers/noise_solver.hpp"
 #include "kirimaspice/solvers/sparam_solver.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/output/ssf_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/ac_csv_writer.hpp"
@@ -119,19 +120,40 @@ static std::string sweep_label(Real value, Real offset = 0.0) {
 // and DISTO also vr, vi, vm, vp
 // (radians) and vdb, and ir, ii, im, ip and idb, as ngspice-45.2 takes them,
 // and v(<node>) and i(<source>) give two columns there, _real and _imag, as
-// the AC CSV file has them. A signal that names no node or source is left
-// out with a warning.
+// the AC CSV file has them. par('...') is an expression of signals, in AC its
+// response at the operating point; a signal that names no node or element is
+// left out with a warning.
 struct PrintColumn {
     std::string title;
     solvers::OutputSignal signal;
     std::string part;   // AC and DISTO: "", "r", "i", "m", "p" or "db"
     std::string whole;  // the signal without that letter
+    std::shared_ptr<solvers::WaveformExpression> expression = nullptr;  // of par('...'), in place of the signal
+
+    Real value_of(const DenseVector& node_voltages, const DenseVector& branch_currents, Real time) const {
+        return expression ? expression->value_of(node_voltages, branch_currents, time)
+                          : signal.value_of(node_voltages, branch_currents);
+    }
 };
 
 static std::vector<PrintColumn> print_columns(const std::string& analysis, const std::vector<std::string>& signals,
-                                              const circuit::CircuitGraph& circuit) {
+                                              const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                                              const DenseVector* operating_point = nullptr) {
     std::vector<PrintColumn> columns;
     for (const auto& signal : signals) {
+        if (const auto text = util::par_expression(signal)) {
+            try {
+                if (analysis == "DISTO") throw std::runtime_error("the distortion of an expression is not computed");
+                PrintColumn column{signal, {}, "", signal};
+                column.expression = std::make_shared<solvers::WaveformExpression>(*text, circuit, config.global_params,
+                                                                                  config.global_funcs);
+                if (operating_point) column.expression->linearize(*operating_point, circuit.num_nodes() - 1);
+                columns.push_back(std::move(column));
+            } catch (const std::exception& e) {
+                spdlog::warn(".PRINT {} {}: {}; left out", analysis, signal, e.what());
+            }
+            continue;
+        }
         const auto open = signal.find('(');
         std::string part;
         std::string base = signal;
@@ -192,52 +214,54 @@ static void print_table(const std::string& heading, const std::string& x_title,
 }
 
 static void print_transient_table(const std::vector<std::string>& signals,
-                                  const circuit::CircuitGraph& circuit,
+                                  const circuit::CircuitGraph& circuit, const SimulationConfig& config,
                                   const solvers::TransientResult& result) {
     print_table<Real>(
-        "Transient Analysis Results", "Time (s)", print_columns("TRAN", signals, circuit),
+        "Transient Analysis Results", "Time (s)", print_columns("TRAN", signals, circuit, config),
         result.timepoints.size(), [&](std::size_t row) { return std::vector<Real>{result.timepoints[row].time}; },
         [&](std::size_t row, const PrintColumn& c) {
-            return c.signal.value_of(result.timepoints[row].node_voltages, result.timepoints[row].branch_currents);
+            const auto& point = result.timepoints[row];
+            return c.value_of(point.node_voltages, point.branch_currents, point.time);
         });
 }
 
 static void print_dc_sweep_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
-                                 const DCSweepConfig& sweep,
+                                 const SimulationConfig& config, const DCSweepConfig& sweep,
                                  const DCSweepResult& result) {
     std::string x_title = sweep.source_name;
     if (sweep.nested_sweep) {
         x_title += "\t" + sweep.nested_sweep->source_name;
     }
     print_table<Real>(
-        "DC Sweep Table", x_title, print_columns("DC", signals, circuit), result.points.size(),
+        "DC Sweep Table", x_title, print_columns("DC", signals, circuit, config), result.points.size(),
         [&](std::size_t row) {
             std::vector<Real> x{result.points[row].sweep_value};
             if (result.points[row].nested_sweep_value) x.push_back(*result.points[row].nested_sweep_value);
             return x;
         },
         [&](std::size_t row, const PrintColumn& c) {
-            return c.signal.value_of(result.points[row].node_voltages, result.points[row].branch_currents);
+            return c.value_of(result.points[row].node_voltages, result.points[row].branch_currents, 0.0);
         });
 }
 
 static void print_ac_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
-                           const solvers::ACResult& result) {
+                           const SimulationConfig& config, const solvers::ACResult& result) {
     print_table<Complex>(
-        "AC Analysis Table", "Frequency (Hz)", print_columns("AC", signals, circuit),
+        "AC Analysis Table", "Frequency (Hz)", print_columns("AC", signals, circuit, config, &result.operating_point),
         result.frequency_points.size(),
         [&](std::size_t row) { return std::vector<Real>{result.frequency_points[row].frequency}; },
         [&](std::size_t row, const PrintColumn& c) {
             const auto& x = result.frequency_points[row].solution;
-            return c.signal.value_in(x, circuit.num_nodes() - 1);
+            const std::size_t nodes = circuit.num_nodes() - 1;
+            return c.expression ? c.expression->value_in(x, nodes) : c.signal.value_in(x, nodes);
         });
 }
 
 // The products of .DISTO, a table for each, and their ratios to the fundamental
 static void print_distortion_tables(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
-                                    const solvers::DistortionResult& result) {
+                                    const SimulationConfig& config, const solvers::DistortionResult& result) {
     const std::size_t nodes = circuit.num_nodes() - 1;
-    const auto columns = print_columns("DISTO", signals, circuit);
+    const auto columns = print_columns("DISTO", signals, circuit, config);
     const auto frequency = [&](std::size_t row) { return std::vector<Real>{result.frequencies[row]}; };
     for (const auto& product : result.products) {
         print_table<Complex>("Distortion Product " + product.name, "f1 (Hz)", columns,
@@ -430,7 +454,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                       << ", last sweep value: " << last.sweep_value << "\n";
         }
         std::cout << "The swept values are in the raw files (--raw-out, --raw-binary-out).\n";
-        print_dc_sweep_table(signals, *circuit, sweep, sweep_result);
+        print_dc_sweep_table(signals, *circuit, config, sweep, sweep_result);
         report_measures(
             SimMode::DC, "Measurements for DC Analysis",
             measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names),
@@ -691,7 +715,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                      result.timepoints.size());
         spdlog::info("Total iterations: {}", result.stats.total_iterations);
 
-        print_transient_table(signals, *circuit, result);
+        print_transient_table(signals, *circuit, config, result);
 
         report_measures(SimMode::TRANSIENT, "Measurements for Transient Analysis",
                         measure::transient_measures(measures, *circuit, result, measure_names));
@@ -752,7 +776,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             return false;
         }
         spdlog::info("AC analysis completed: {} frequency points", result.frequency_points.size());
-        print_ac_table(signals, *circuit, result);
+        print_ac_table(signals, *circuit, config, result);
         report_measures(SimMode::AC, "Measurements for AC Analysis",
                         measure::ac_measures(measures, *circuit, result, measure_names));
         if (last) {
@@ -776,7 +800,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             spdlog::error("Distortion analysis failed: {}", result.error_message);
             return false;
         }
-        print_distortion_tables(signals, *circuit, result);
+        print_distortion_tables(signals, *circuit, config, result);
         if (last) output::write_distortion_csv(files.disto_csv, *circuit, result);
         return true;
     };

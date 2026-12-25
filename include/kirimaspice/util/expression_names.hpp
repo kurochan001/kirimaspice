@@ -18,6 +18,27 @@
 
 namespace kirimaspice::util {
 
+/// The expression in par('<expression>') or par({<expression>}), the way
+/// SPICE writes an expression of signals where a line takes a signal;
+/// nothing for other text
+inline std::optional<std::string> par_expression(std::string_view text) {
+    if (text.size() < 5 || !equals_icase(text.substr(0, 4), "par(") || text.back() != ')') return std::nullopt;
+    const std::string inside = trim_copy(std::string(text.substr(4, text.size() - 5)));
+    if (inside.size() < 3) return std::nullopt;
+    std::size_t end = std::string::npos;  // of the quoted text that begins there
+    if (inside.front() == '\'') {
+        end = inside.find('\'', 1);
+    } else if (inside.front() == '{') {
+        int depth = 0;
+        for (end = 0; end < inside.size(); ++end) {
+            if (inside[end] == '{') ++depth;
+            if (inside[end] == '}' && --depth == 0) break;
+        }
+    }
+    if (end != inside.size() - 1) return std::nullopt;
+    return inside.substr(1, inside.size() - 2);
+}
+
 /// `expression` with its names replaced: a name before "(" by
 /// `function_of` of it, and any other by the text that `text_of` gives, if
 /// it gives one. The arguments of V( and I( and numbers with their scale

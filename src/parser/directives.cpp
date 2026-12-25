@@ -1107,7 +1107,7 @@ void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& st
         const auto kind = signal.empty() ? 0 : std::tolower(static_cast<unsigned char>(signal.front()));
         if (signal.size() < 4 || (kind != 'v' && kind != 'i') || signal[1] != '(' ||
             signal.back() != ')') {
-            throw ParseError(fmt::format("Invalid .SENS output: {} (expected v(node), v(node,node) or i(source))",
+            throw ParseError(fmt::format("Invalid .SENS output: {} (expected v(node), v(node,node) or i(element))",
                                          signal), state.line_number);
         }
     }
@@ -1221,7 +1221,9 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
     // v(...) or i(...); in AC with the letters of a part after the v or i
     // (vdb, vm, vp, vr, vi), which the analysis reads (measure::ac_measures)
     const bool with_parts = analysis->second == SimMode::AC;
+    // or par('...')
     auto is_signal = [with_parts](const std::string& word) {
+        if (util::par_expression(word)) return true;
         const auto open = word.find('(');
         if (open == std::string::npos || open == 0 || word.back() != ')') {
             return false;
@@ -1318,7 +1320,12 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
         if (i >= words.size()) {
             return false;
         }
-        const auto close = words[i].find(")=");
+        auto close = words[i].find(")=");
+        // An expression may hold these characters too: par('v(a)==1')=0.5
+        while (close != std::string::npos && util::equals_icase(words[i].substr(0, 4), "par(") &&
+               !util::par_expression(words[i].substr(0, close + 1))) {
+            close = words[i].find(")=", close + 1);
+        }
         if (close == std::string::npos) {
             return false;
         }
@@ -1340,11 +1347,8 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
             // The two signals cross where their difference crosses 0
             measure.when_against = right;
             measure.when_value = 0.0;
-        } else if (right.size() > 7 && util::equals_icase(right.substr(0, 4), "par(") &&
-                   right.back() == ')' &&
-                   ((right[4] == '\'' && right[right.size() - 2] == '\'') ||
-                    (right[4] == '{' && right[right.size() - 2] == '}'))) {
-            measure.expression = right.substr(5, right.size() - 7);
+        } else if (const auto expression = util::par_expression(right)) {
+            measure.expression = *expression;
         } else {
             return false;
         }
@@ -1590,7 +1594,7 @@ void parse_four_directive(const std::vector<std::string>& tokens, ParseState& st
     // The signals: v(node), v(positive, negative) or i(branch), in any case
     const auto signals = waveform_arguments(tokens, 2);
     for (const auto& signal : signals) {
-        bool valid_signal = false;
+        bool valid_signal = util::par_expression(signal).has_value();
         if (signal.size() >= 4) {
             const char kind = static_cast<char>(std::tolower(static_cast<unsigned char>(signal[0])));
             if ((kind == 'v' || kind == 'i') && signal[1] == '(' && signal.back() == ')') {
@@ -1598,7 +1602,7 @@ void parse_four_directive(const std::vector<std::string>& tokens, ParseState& st
             }
         }
         if (!valid_signal) {
-            throw ParseError(fmt::format("Invalid .FOUR signal format: {} (expected v(node), v(node,node) or i(source))", signal),
+            throw ParseError(fmt::format("Invalid .FOUR signal format: {} (expected v(node), v(node,node), i(element) or par('...'))", signal),
                             state.line_number);
         }
     }

@@ -38,7 +38,14 @@ std::vector<std::string> waveform_arguments(const std::vector<std::string>& toke
     std::vector<std::string> signals;
     for (std::size_t i = first; i < tokens.size(); ++i) {
         const auto& token = tokens[i];
-        if (!signals.empty() && signals.back().find('(') != std::string::npos &&
+        const auto open_par = [](const std::string& signal) {
+            return util::equals_icase(signal.substr(0, 4), "par(") && !util::par_expression(signal);
+        };
+        if (!signals.empty() && open_par(signals.back())) {
+            // The blanks inside par('...') belong to it
+            const bool brace = signals.back().back() == '(' || token == ")";
+            signals.back() += (brace ? "" : " ") + token;
+        } else if (!signals.empty() && signals.back().find('(') != std::string::npos &&
             signals.back().back() != ')' && token.find('(') == std::string::npos) {
             signals.back() += " " + token;
         } else {

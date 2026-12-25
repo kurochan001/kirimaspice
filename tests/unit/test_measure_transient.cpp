@@ -474,6 +474,43 @@ TEST(MeasureTransient, DelayOfAnRcStep) {
 
 // The engine on waveforms given by hand: a point on the threshold is one
 // crossing, and a signal the analysis does not have fails the measure
+// par('...') wherever a measure takes a signal. A sine of 2 V at 1 kHz across 1 kOhm has the
+// power 4 mW sin^2, 2 mW on average and 2 uJ in a period, and is at 1 V after 1/12 of
+// the period and again after 5/12
+TEST(MeasureTransient, ExpressionsOfSignals) {
+    const std::string circuit = "V9 a 0 SIN(0 2 1k)\nR9 a 0 {rl}\n.param rl=1k gain=2\n.func square(x) {x*x}\n.tran 1u 2m\n";
+    const auto r = run(".meas tran pavg avg par('v(a)*i(R9)') from=1m to=2m\n"
+                       ".meas tran energy integ par({v(a) * i(R9)}) from=1m to=2m\n"
+                       ".meas tran pmax max par('square(v(a))/rl')\n"
+                       ".meas tran rms rms par('gain*v(a)') from=1m to=2m\n"
+                       ".meas tran span pp par('v(a)*gain') from=1m to=2m\n"
+                       ".meas tran at find par('v(a)+time*1k') at=1.25m\n"
+                       ".meas tran half when par('v(a)*gain')=2 rise=1\n"
+                       ".meas tran half2 when par('v(a)*gain')=par('v(a)+1') rise=1\n"
+                       ".meas tran is when par('v(a)>=1')=0.5 rise=1\n"
+                       ".meas tran width trig par('v(a)*gain') val=2 rise=1 targ par('v(a)*gain') val=2 fall=1\n"
+                       ".meas tran then find par('v(a)*3') when par('v(a)*gain')=2 rise=1\n"
+                       ".meas tran none avg par('v(zz)*2')\n.meas tran broken avg par('v(a)*')\n"
+                       ".meas tran start trig par('i(R7)') val=1 rise=1 targ v(a) val=1 rise=1\n", circuit);
+    EXPECT_NEAR(value(r, "pavg"), 2e-3, 1e-8);
+    EXPECT_NEAR(value(r, "energy"), 2e-6, 1e-11);
+    EXPECT_NEAR(value(r, "pmax"), 4e-3, 1e-8);
+    EXPECT_NEAR(value(r, "rms"), 4.0 / std::sqrt(2.0), 1e-4);
+    EXPECT_NEAR(value(r, "span"), 8.0, 1e-4);
+    EXPECT_NEAR(value(r, "at"), 2.0 + 1.25, 1e-4);
+    for (const std::string name : {"half", "half2"}) EXPECT_NEAR(value(r, name), 1e-3 / 12.0, 1e-9) << name;
+    EXPECT_NEAR(value(r, "is"), 1e-3 / 12.0, 1e-6);
+    EXPECT_NEAR(value(r, "width"), 1e-3 / 3.0, 1e-9);
+    EXPECT_NEAR(value(r, "then"), 3.0, 1e-9);
+    const std::pair<std::string, std::string> failures[] = {
+        {"none", "no signal v(zz)"}, {"broken", "cannot compile"}, {"start", "no branch current i(R7)"}};
+    for (const auto& [name, reason] : failures) {
+        ASSERT_TRUE(r.by_name.contains(name)) << name;
+        EXPECT_FALSE(r.by_name.at(name).success) << name;
+        EXPECT_NE(r.by_name.at(name).error_message.find(reason), std::string::npos) << r.by_name.at(name).error_message;
+    }
+}
+
 TEST(MeasureEngineWaveforms, CrossingOnAPointAndMissingSignal) {
     measure::Waveforms waveforms;
     waveforms.x = {0.0, 1.0, 2.0, 3.0, 4.0};

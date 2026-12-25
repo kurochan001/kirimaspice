@@ -906,6 +906,36 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(self.raw_variables(self.directory / "out.raw")[1],
                          ["v(b)", "i(x1:p)", "i(x1:n)", "i(x1.r1)"])
 
+    def test_print_and_four_take_expressions_of_signals(self):
+        # ngspice-47 prints these values for the .PRINT AC line (run on
+        # 2026-12-25), the response of the expression at the operating point
+        circuit = "t\nV1 in 0 DC 1 AC 1 SIN(0 2 1k)\nR1 in out 1k\nC1 out 0 0.1u\n.param k=2\n"
+        result, _ = self.run_deck(
+            circuit + ".ac dec 1 100 10k\n.print ac par('v(in)*i(v1)') par({v(in) - v(out)})\n"
+            ".tran 1u 3m\n.print tran par('k*v(in) + time*1k') par('v(zz)')\n"
+            ".four 1k par('v(in)*v(in)') par('k*v(in)')\n.print disto par('v(in)')\n"
+            ".dc V1 0 2 2\n.print dc par('v(in) * i(R1)') par('v(in)^k')\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        titles, rows = self.table(result.stdout, "AC Analysis Table")
+        self.assertEqual(titles[1:], ["par('v(in)*i(v1)')_real", "par('v(in)*i(v1)')_imag",
+                                      "par({v(in) - v(out)})_real", "par({v(in) - v(out)})_imag"])
+        for value, reference in zip(rows[1], [1e3, -2.83043e-4, -4.50477e-4, 2.830432e-1, 4.504772e-1]):
+            self.assertAlmostEqual(value, reference, delta=1e-5 * abs(reference))
+        titles, rows = self.table(result.stdout, "Transient Analysis Results")
+        self.assertEqual(titles, ["Time (s)", "par('k*v(in) + time*1k')"])
+        self.assertAlmostEqual(rows[-1][1], 3.0, places=5)
+        self.assertIn(".PRINT TRAN par('v(zz)'): the analysis has no signal v(zz); left out", result.stderr)
+        titles, rows = self.table(result.stdout, "DC Sweep Table")
+        self.assertEqual((titles[2], rows[1][2]), ("par('v(in)^k')", 4))
+        # sin^2 has the constant 2 and the second harmonic 2; the other is a sine of 4 V
+        fourier = result.stdout.split("Signal: par(")[1:]
+        self.assertRegex(fourier[0], r"DC component: 2\.0000\d\de\+00")
+        self.assertRegex(fourier[0], r"(?m)^ +2 2\.000000e\+03 2\.0000\d\de\+00")
+        self.assertRegex(fourier[1], r"(?m)^ +1 1\.000000e\+03 (4\.0000\d\d|3\.9999\d\d)e\+00")
+        result, _ = self.run_deck(circuit + ".tran 1u 1m\n.four 1k par('v(zz)')\n.end\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the analysis has no signal v(zz)", result.stderr)
+
     def test_save_shares_filtered_results_and_keeps_wav_channels(self):
         deck = self.directory / "multi.cir"
         wav = self.directory / "all.wav"
