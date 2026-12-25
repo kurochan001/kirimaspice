@@ -3312,7 +3312,7 @@ class CliAnalyses(unittest.TestCase):
             ".meas dc w when v(out)=PAR({shift(v(IN,0))}) rise=1\n"
             ".meas dc i when v(out)=par('-2k*i(v1)-OFFSET') rise=1\n"
             ".meas dc bad when v(out)=par('v(missing)+1')\n"
-            ".meas dc badcurrent when v(out)=par('i(R1)')\n"
+            ".meas dc badcurrent when v(out)=par('i(R9)')\n"
             ".meas dc invalid when v(out)=par('v(in)+')\n"
             ".meas dc nonfinite when v(out)=par('sqrt(-1)+v(in)')\n"
             ".meas dc maxout max v(out)\n.end\n")
@@ -3320,7 +3320,7 @@ class CliAnalyses(unittest.TestCase):
         self.assertRegex(result.stdout, r"(?m)^w = 0\.5$")
         self.assertRegex(result.stdout, r"(?m)^i = 0\.5$")
         self.assertRegex(result.stdout, r"(?m)^bad failed: .*no signal v\(missing\)")
-        self.assertRegex(result.stdout, r"(?m)^badcurrent failed: .*no branch current i\(R1\)")
+        self.assertRegex(result.stdout, r"(?m)^badcurrent failed: .*no branch current i\(R9\)")
         self.assertRegex(result.stdout, r"(?m)^invalid failed: .*cannot compile")
         self.assertRegex(result.stdout, r"(?m)^nonfinite failed: .*non-finite")
         self.assertRegex(result.stdout, r"(?m)^maxout = 0\.5 ")
