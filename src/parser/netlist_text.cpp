@@ -15,6 +15,7 @@
 #include <cstring>
 #include <map>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <utility>
 #include <vector>
@@ -88,10 +89,66 @@ std::string without_comments(std::string_view text, bool has_title) {
     return result;
 }
 
-std::string read_netlist_file(std::ifstream& file, bool has_title) {
+// The points of a PWL waveform in a file, as they stand in a netlist: numbers
+// between blanks, commas or line ends. A line that starts with '*', ';' or '#'
+// is a comment.
+static std::string waveform_file_points(const std::filesystem::path& path, std::size_t line_number) {
+    std::error_code ec;
+    std::ifstream file(path);
+    if (!std::filesystem::is_regular_file(path, ec) || !file) {
+        throw ParseError(fmt::format("PWL FILE: cannot open '{}'", path.string()), line_number);
+    }
+    std::string points;
+    std::size_t numbers = 0;
+    for (std::string line; std::getline(file, line);) {
+        std::ranges::replace(line, ',', ' ');
+        util::trim_inplace(line);
+        if (line.empty() || std::strchr("*;#", line.front())) continue;
+        std::istringstream words(line);
+        for (std::string word; words >> word; ++numbers) {
+            if (numbers % 2 == 0 && word.front() == '+') {
+                throw ParseError(fmt::format("PWL FILE: '{}' gives the time {} relative to the one before; only "
+                                             "absolute times are read", path.string(), word), line_number);
+            }
+            points += " " + word;
+        }
+    }
+    return points;
+}
+
+// The netlist with the points of each waveform V1 a 0 PWL FILE=<path>, or
+// PWL(FILE="<path>"), in place of the name of its file, as LTspice and PSpice
+// read them. A relative path starts at `dir`, the directory of the netlist or
+// of the included file that has the line, as that of .INCLUDE does.
+std::string with_waveform_files(const std::string& content, const std::filesystem::path& dir) {
+    static const std::regex form(R"re((\bPWL)\s*(\()?\s*FILE(?:\s*=\s*|\s+)("[^"]*"|'[^']*'|[^\s()"']+)\s*(\))?)re",
+                                 std::regex::icase);
+    std::istringstream input(content);
+    std::string out, line;
+    out.reserve(content.size());
+    for (std::size_t number = 1; std::getline(input, line); ++number) {
+        const std::size_t first = line.find_first_not_of(" \t");
+        std::smatch found;
+        if (first != std::string::npos && std::strchr("VvIi", line[first]) &&
+            util::to_upper_copy(line).find("FILE") != std::string::npos && std::regex_search(line, found, form) &&
+            found[2].matched == found[4].matched) {
+            std::string name = found[3];
+            if (name.front() == '"' || name.front() == '\'') name = name.substr(1, name.size() - 2);
+            const std::filesystem::path path(name);
+            line = found.prefix().str() + "PWL(" +
+                waveform_file_points(path.is_absolute() ? path : dir / path, number) + ")" + found.suffix().str();
+        }
+        out += line;
+        out += '\n';
+    }
+    return out;
+}
+
+// The text of a netlist or of a file that it includes, from the directory `dir`
+std::string read_netlist_file(std::ifstream& file, const std::filesystem::path& dir, bool has_title) {
     std::stringstream buffer;
     buffer << file.rdbuf();
-    return without_comments(without_carriage_returns(buffer.str()), has_title);
+    return with_waveform_files(without_comments(without_carriage_returns(buffer.str()), has_title), dir);
 }
 
 // Preprocess continuation lines
@@ -599,7 +656,8 @@ std::string preprocess_includes(
                 }
 
                 const std::string include_content =
-                    anchor_library_paths(read_netlist_file(include_file, false), canonical_path.parent_path());
+                    anchor_library_paths(read_netlist_file(include_file, canonical_path.parent_path(), false),
+                                         canonical_path.parent_path());
 
                 spdlog::debug("Including file: {} (depth {})", canonical_path.string(), depth);
 
@@ -1150,7 +1208,7 @@ std::string preprocess_lib_sections(
                         line_number);
                 }
 
-                std::string file_content = read_netlist_file(lib_file, false);
+                std::string file_content = read_netlist_file(lib_file, canonical_path.parent_path(), false);
 
                 // Extract section if specified
                 if (!section_name.empty()) {

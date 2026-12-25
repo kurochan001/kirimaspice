@@ -787,7 +787,7 @@ struct ControlWaveformSweep {
 struct AnalysisRequest {
     enum class Kind {
         DC,       ///< control_sweeps.dc[index]
-        OP,
+        OP,       ///< output.print_op_signals from index on, up to the next OP
         PZ,       ///< earlier_pz[index], or pz after them
         TF,       ///< earlier_tf[index], or tf
         SENS,     ///< sensitivity.outputs, `count` of them from index on
@@ -1040,6 +1040,7 @@ struct SimulationConfig {
         std::vector<std::string> print_signals;  ///< .print specified signals (e.g., "v(out)", "i(v1)")
         std::vector<std::string> print_tran_signals;  ///< the signals of .PRINT TRAN, in order
         std::vector<std::string> print_dc_signals;    ///< the signals of .PRINT DC, in order
+        std::vector<std::string> print_op_signals;    ///< the signals of .PRINT OP, in order
         std::vector<std::string> print_ac_signals;    ///< the signals of .PRINT AC, in order
         std::vector<std::string> print_disto_signals; ///< the signals of .PRINT DISTO, in order
         std::vector<std::string> save_signals;   ///< .save specified signals (subset of print_signals for SSF)

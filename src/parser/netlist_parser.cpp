@@ -1121,15 +1121,14 @@ NetlistParser::parse_file(
         throw std::runtime_error("Cannot open file: " + filepath);
     }
 
-    const std::string text = read_netlist_file(file, true);
-
-    // Preprocess .INCLUDE directives
     std::filesystem::path file_path(filepath);
     std::filesystem::path base_path = file_path.parent_path();
     if (base_path.empty()) {
         base_path = std::filesystem::current_path();
     }
+    const std::string text = read_netlist_file(file, base_path, true);
 
+    // Preprocess .INCLUDE directives
     std::set<std::filesystem::path> included_files;
     std::string after_includes = preprocess_includes(text, base_path, included_files);
 
@@ -1153,7 +1152,7 @@ NetlistParser::parse_string(
     // Preprocess .LIB directives
     std::filesystem::path base_path = std::filesystem::current_path();
     LibraryChain library_chain;
-    const auto text = without_comments(without_carriage_returns(netlist), true);
+    const auto text = with_waveform_files(without_comments(without_carriage_returns(netlist), true), base_path);
     std::string after_lib = preprocess_lib_sections(text, base_path, library_chain);
 
     // Preprocess continuation lines
@@ -1169,15 +1168,14 @@ NetlistParser::parse_file_legacy(const std::string& filepath) {
         throw std::runtime_error("Cannot open file: " + filepath);
     }
 
-    const std::string text = read_netlist_file(file, true);
-
-    // Preprocess .INCLUDE directives
     std::filesystem::path file_path(filepath);
     std::filesystem::path base_path = file_path.parent_path();
     if (base_path.empty()) {
         base_path = std::filesystem::current_path();
     }
+    const std::string text = read_netlist_file(file, base_path, true);
 
+    // Preprocess .INCLUDE directives
     std::set<std::filesystem::path> included_files;
     std::string after_includes = preprocess_includes(text, base_path, included_files);
 
@@ -1197,7 +1195,7 @@ NetlistParser::parse_string_legacy(const std::string& netlist) {
     // Preprocess .LIB directives
     std::filesystem::path base_path = std::filesystem::current_path();
     LibraryChain library_chain;
-    const auto text = without_comments(without_carriage_returns(netlist), true);
+    const auto text = with_waveform_files(without_comments(without_carriage_returns(netlist), true), base_path);
     std::string after_lib = preprocess_lib_sections(text, base_path, library_chain);
 
     // Preprocess continuation lines

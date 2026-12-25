@@ -494,7 +494,7 @@ value is an error. [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
   | `PULSE` | `V1 V2 [TD [TR [TF [PW [PER]]]]]`; `TD` 0, `TR` and `TF` `TSTEP`, `PW` and `PER` `TSTOP` | `V1` before `TD`, then the rise, `V2` for `PW`, the fall, repeating every `PER`; with a `TR` or `TF` of 0 a corner has the level before it, and the new level follows just after it (ngspice-47 ramps a zero `TR` or `TF` over `TSTEP`) |
   | `SIN` | `VO VA [FREQ [TD [THETA [PHASE]]]]`; `FREQ` 1/`TSTOP`, the others 0 | `VO + VA sin(PHASE)` before `TD`, then `VO + VA e^(−THETA (t − TD)) sin(2π FREQ (t − TD) + PHASE)`; `PHASE` in degrees |
   | `EXP` | `V1 V2 [TD1 [TAU1 [TD2 [TAU2]]]]`; `TD1`, `TAU1` and `TAU2` `TSTEP`, `TD2` `TD1` + `TSTEP`, as ngspice-47 takes them | `V1` before `TD1`, then `V1 + (V2 − V1)(1 − e^(−(t − TD1)/TAU1))`, from `TD2` on plus `(V1 − V2)(1 − e^(−(t − TD2)/TAU2))` |
-  | `PWL` | `T1 V1 T2 V2 ...`, then `R=<time>` and `TD=<delay>` after the points | linear between the points, `V1` before `T1`, the last value after the last point; times must not decrease. With `R`, one of the times but the last, the part from there to the last point repeats for ever (`R=-1`: it does not); `TD` delays all of it. As in ngspice-47, which has both for voltage sources only |
+  | `PWL` | `T1 V1 T2 V2 ...` or [`FILE=<path>`](#points-from-a-file), then `R=<time>` and `TD=<delay>` after the points | linear between the points, `V1` before `T1`, the last value after the last point; times must not decrease. With `R`, one of the times but the last, the part from there to the last point repeats for ever (`R=-1`: it does not); `TD` delays all of it. As in ngspice-47, which has both for voltage sources only |
   | `SFFM` | `VO VA [FC [MDI [FS [TD [PHASEM [PHASEC]]]]]]`; `FC` 5/`TSTOP`, `MDI` 90, `FS` 500/`TSTOP` (also for a `FS` of 0), the others 0, as ngspice-47 takes them; `MDI` is kept within 0 and `FC`/`FS`, with a warning | 0 up to `TD`, then `VO + VA sin(2π FC t + PHASEC + MDI sin(2π FS t + PHASEM))` with t = time − `TD`, phases in degrees; so 0 in the operating point of a source without a DC value, as in ngspice-47 |
   | `AM` | `VO VMO [VMA [FM [FC [TD [PHASEM [PHASEC]]]]]]`; `VMA` 1, `FM` 5/`TSTOP`, `FC` 500/`TSTOP`, the others 0, as ngspice-47 takes them (older versions had another order) | 0 up to `TD`, then `VO + (VMO + VMA sin(2π FM t + PHASEM)) sin(2π FC t + PHASEC)` with t = time − `TD`, phases in degrees |
   | `TRNOISE` | `NA NT [NALPHA [NAMP [RTSAM [RTSCAPT [RTSEMT]]]]]`, the others 0 | the DC value plus [noise](#noise-and-random-levels-in-a-transient), 0 at time 0 |
@@ -529,6 +529,24 @@ value is an error. [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
   terminal through the source, so a source delivering current has a
   negative current. `F` and `H` use that current as their control.
 - `F` and `H` name a voltage source that may appear later in the netlist.
+
+#### Points from a file
+
+`V1 a 0 PWL FILE=load.txt` or `PWL(FILE="load 2.txt")` takes the points from a text
+file, as LTspice and PSpice do:
+
+```text
+* time  value
+0       0
+1m      2
+2m,     1
+```
+
+- Blanks, commas and line ends separate the numbers, which take scale factors; a line
+  that starts with `*`, `;` or `#` is a comment.
+- A relative path starts at the directory of the file that has the line, as with
+  `.INCLUDE`. `FILE=` stands on the same line as `PWL`, not behind a `+`.
+- LTspice's relative times (`+1u`) are an error.
 
 #### Noise and random levels in a transient
 
@@ -1938,7 +1956,7 @@ parser stores it, but the program does not use it (the library can).
 | `.LIB` / `.ENDL` | `.LIB <file> [<section>]` | used; without a section, the whole file. Blanks or tabs separate the two; a file name in quotes may hold blanks |
 | `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<expr>)` or `.IF(<expr>)`; `.ELSEIF` for `.ELIF` | conditions use the final global `.PARAM` values. A condition that cannot be evaluated is a parse error. Use `.ELSEIF` for ngspice-47 compatibility |
 | `.END` | `.END` | ignored; lines after it are read, as in ngspice-47 |
-| `.PRINT`, `.SAVE` | `.PRINT DC\|TRAN\|AC\|DISTO <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` used: their signals are the table of their analysis on standard output (below); a `.PRINT` of another analysis (`OP`, `NOISE`) is named in a warning and ignored; `.SAVE` used: the raw files (ASCII and binary) and the SSF file hold only its [signals](#output-signals) (or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed |
+| `.PRINT`, `.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` used: their signals are the table of their analysis on standard output (below); `.PRINT OP` prints one line for each signal behind each operating point; `.PRINT NOISE` is read, and the table of `.NOISE` has both spectra without it; `all` stands for every node voltage and branch current; `.SAVE` used: the raw files (ASCII and binary) and the SSF file hold only its [signals](#output-signals) (or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed |
 | `.PROBE` | `.PROBE <signals>`, `.PROBE ALLI` | used, as in ngspice-47: adds the [currents of elements](#output-signals) to the output files, and to the signals of `.SAVE` where there is one. `i(Q1)` without a terminal is every terminal of the element, `ALLI` every terminal of every element of the top level. `p(...)` and `vd(...)` are named in a warning and left out |
 | `.FOUR`, `.FOURIER` | `.FOUR <frequency> <signal> ...`, each an [output signal](#output-signals) or an [expression](#expressions-of-signals) | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it. If any signal fails, the program processes the other signals, writes the requested transient table, measurements and waveform files, then exits with code 1 before later analyses or temperatures |
 | `.STEP` | `.STEP [DEC\|OCT] PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | used: every analysis runs once per value, the netlist read again with the parameter given that value; the parameter needs no `.PARAM` line, since an element, a `.PARAM` or an `.IF` may take it from the `.STEP` line alone; the first `.STEP` line only, a second named in a warning (below) |

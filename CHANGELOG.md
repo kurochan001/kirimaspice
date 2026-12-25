@@ -27,6 +27,9 @@
   `AM` is there,** as in ngspice-47. They were errors. The transient sets a point
   on the `TD` of `AM` and `SFFM`, where they jump from 0.
   [Sources](docs/REFERENCE_MANUAL.md#sources)
+- `PWL FILE=<path>` takes the points of a source from a text file, `.PRINT OP` prints
+  signals at the operating point, `all` stands for every node voltage and branch current,
+  and `.PRINT NOISE` is read.
 - **Sources give noise and random levels in a transient, `TRNOISE` and `TRRANDOM`,** with
   the arguments of ngspice-47: white and 1/f noise, telegraph signals, and four
   distributions. They were errors. The waveforms are the same in every run until

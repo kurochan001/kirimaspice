@@ -79,7 +79,7 @@ private:
             for (std::size_t k = 0; k < number; ++k) add(kind, k);
         };
         add_sweeps(Kind::DC, dc_, runs.dc, config.dc_sweep, config.output.print_dc_signals);
-        if (op_ && wanted(Kind::OP)) add(Kind::OP);
+        if (op_ && wanted(Kind::OP)) add(Kind::OP, config.output.print_op_signals.size());
         add_each(Kind::PZ, pz_);
         add_each(Kind::TF, tf_);
         if (outputs_ > 0) add(Kind::SENS, 0, outputs_);

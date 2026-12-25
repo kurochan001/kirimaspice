@@ -122,8 +122,8 @@ static std::string sweep_label(Real value, Real offset = 0.0) {
 // (radians) and vdb, and ir, ii, im, ip and idb, as ngspice-45.2 takes them,
 // and v(<node>) and i(<source>) give two columns there, _real and _imag, as
 // the AC CSV file has them. par('...') is an expression of signals, in AC its
-// response at the operating point; a signal that names no node or element is
-// left out with a warning.
+// response at the operating point; `all` is every node voltage and every branch
+// current; a signal that names no node or element is left out with a warning.
 struct PrintColumn {
     std::string title;
     solvers::OutputSignal signal;
@@ -141,7 +141,19 @@ static std::vector<PrintColumn> print_columns(const std::string& analysis, const
                                               const circuit::CircuitGraph& circuit, const SimulationConfig& config,
                                               const DenseVector* operating_point = nullptr) {
     std::vector<PrintColumn> columns;
+    std::vector<std::string> names;
     for (const auto& signal : signals) {
+        if (!util::equals_icase(signal, "all")) {
+            names.push_back(signal);
+            continue;
+        }
+        const auto probes = circuit.probe_nodes();
+        for (const auto& node : circuit.get_node_names()) {
+            if (node != NODE_GND_NAME && !probes.contains(node)) names.push_back("v(" + node + ")");
+        }
+        for (const auto& branch : circuit.branch_names()) names.push_back("i(" + branch + ")");
+    }
+    for (const auto& signal : names) {
         if (const auto text = util::par_expression(signal)) {
             try {
                 if (analysis == "DISTO") throw std::runtime_error("the distortion of an expression is not computed");
@@ -247,6 +259,15 @@ static void print_dc_sweep_table(const std::vector<std::string>& signals, const 
         [&](std::size_t row, const PrintColumn& c) {
             return c.value_at(result.points[row], 0.0);
         });
+}
+
+// The values of .PRINT OP, one line for each
+static void print_operating_point_signals(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
+                                          const SimulationConfig& config, const DCSweepPoint& point) {
+    const auto columns = print_columns("OP", signals, circuit, config);
+    if (columns.empty()) return;
+    std::cout << "\n=== Operating Point Values ===\n";
+    for (const auto& c : columns) std::cout << c.title << " = " << c.value_at(point, 0.0) << "\n";
 }
 
 static void print_ac_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
@@ -523,7 +544,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const auto runs = [&](Kind kind) {
         return std::ranges::any_of(order, [&](const auto& request) { return request.kind == kind; });
     };
-    const auto run_op = [&] {
+    const auto run_op = [&](std::size_t position) {
         spdlog::info("Running DC analysis...");
         solvers::DCSolver dc_solver(*circuit, config);
 
@@ -573,6 +594,14 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
                 print_operating_values(solvers::operating_point_tables(*circuit, solution));
 
+                // The signals before the first operating point belong to each,
+                // and the others to the one that they follow (commands_of)
+                const auto& op_signals = config.output.print_op_signals;
+                const auto is_op = [](const AnalysisRequest& request) { return request.kind == Kind::OP; };
+                const auto next = std::find_if(order.begin() + static_cast<std::ptrdiff_t>(position) + 1, order.end(), is_op);
+                const auto signals = plot_commands(op_signals, std::ranges::find_if(order, is_op)->index, order[position].index,
+                                                   next == order.end() ? op_signals.size() : next->index);
+
                 // Reconstruct node_voltages and branch_currents for file writers
                 size_t num_non_ground_nodes = 0;
                 for (const auto& name : node_names) {
@@ -593,6 +622,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 }
 
                 const DenseVector device_values = circuit->device_values(solution);
+                print_operating_point_signals(signals, *circuit, config,
+                                              {0.0, {}, node_voltages, branch_currents, status, 0, device_values});
 
                 // Write SSF/RAW outputs
                 if (output_file && !runs(Kind::TRAN)) {
@@ -903,7 +934,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         const bool success = [&] {
             switch (request.kind) {
                 case Kind::DC: return run_dc(request.index);
-                case Kind::OP: return run_op();
+                case Kind::OP: return run_op(k);
                 case Kind::PZ: return run_pz(request.index);
                 case Kind::TF: return run_tf(request.index);
                 case Kind::SENS: return run_sens(request.index, request.count);

@@ -25,7 +25,8 @@ using LibraryChain = std::set<std::pair<std::filesystem::path, std::string>>;
 
 std::string without_carriage_returns(std::string text);
 std::string without_comments(std::string_view text, bool has_title);
-std::string read_netlist_file(std::ifstream& file, bool has_title);
+std::string with_waveform_files(const std::string& content, const std::filesystem::path& dir);
+std::string read_netlist_file(std::ifstream& file, const std::filesystem::path& dir, bool has_title);
 std::string preprocess_continuations(const std::string& content);
 std::string braces_for_quotes(const std::string& content);
 std::string functions_of_param_lines(const std::string& content);

@@ -1725,6 +1725,62 @@ class CliAnalyses(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertRegex(result.stderr, r"line [45]: .*Invalid number format")
 
+    def test_print_at_the_operating_point(self):
+        # The signals of the netlist belong to every operating point, those of a
+        # print command to the op before it
+        result, _ = self.run_deck(
+            "t\nV1 a 0 2\nR1 a b 1k\nR2 b 0 1k\nM1 a b 0 0 n W=1u L=1u\n.model n nmos level=1 vto=0.5 kp=1m\n"
+            ".print op i(R1) par('v(a)*i(R1)') @m1[gm] v(nowhere)\n"
+            ".control\nop\nprint v(b)\nalter R2=3k\nop\nprint op v(a,b)\n.endc\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tables = result.stdout.split("=== Operating Point Values ===\n")[1:]
+        values = [dict(line.split(" = ") for line in table.split("\n\n")[0].strip().splitlines()) for table in tables]
+        self.assertEqual(values, [
+            {"i(R1)": "0.001", "par('v(a)*i(R1)')": "0.002", "@m1[gm]": "0.0005", "v(b)": "1"},
+            {"i(R1)": "0.0005", "par('v(a)*i(R1)')": "0.001", "@m1[gm]": "0.001", "v(a,b)": "0.5"}])
+        self.assertIn(".PRINT OP v(nowhere): no such node", result.stderr)
+
+    def test_print_all(self):
+        # Every node voltage and branch current, without the probe of I(R1)
+        result, _ = self.run_deck("t\nV1 a 0 2 AC 1\nR1 a b 1k\nR2 b 0 1k\n.dc V1 0 2 2\n.ac lin 1 1 1\n.print dc all\n"
+                                  ".print ac all\n.print tran i(R1)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        head, *rows = result.stdout.split("=== DC Sweep Table ===\n")[1].split("\n\n")[0].splitlines()
+        self.assertEqual(head.split("\t")[:4], ["V1", "v(a)", "v(b)", "i(V1)"])
+        self.assertEqual(rows[1].split("\t")[:4], ["2", "2", "1", "-0.001"])
+        self.assertIn("v(a)_real\tv(a)_imag\tv(b)_real\tv(b)_imag\ti(V1)_real", result.stdout)
+
+    def test_print_noise(self):
+        # The table of .NOISE stands with or without the line
+        deck = "t\nV1 a 0 AC 1\nR1 a b 1k\nC1 b 0 1n\n.noise v(b) V1 lin 1 1k 1k\n"
+        without, _ = self.run_deck(f"{deck}.end\n")
+        result, _ = self.run_deck(f"{deck}.print noise onoise_spectrum INOISE v(b)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, without.stdout)
+        self.assertIn("Line 6: .PRINT NOISE v(b): .NOISE gives onoise and inoise; left out", result.stderr)
+        self.assertNotIn("INOISE:", result.stderr)
+
+    def test_pwl_points_from_a_file(self):
+        # A path starts at the file that has the line, as that of .INCLUDE
+        (self.directory / "sub").mkdir()
+        (self.directory / "w.txt").write_text("* time, value\n0, 0\r\n1m 2\n# end\n2m,1\n")
+        (self.directory / "sub" / "v 2.txt").write_text("0 5 1m 7")
+        (self.directory / "sub" / "part.inc").write_text('I1 0 c PWL FILE="v 2.txt"\nR3 c 0 1\n')
+        result, _ = self.run_deck("t\nV1 a 0 DC 3 PWL(file=w.txt) TD=1m\nR1 a 0 1\n.include sub/part.inc\n.tran 0.5m 3m\n"
+                                  ".meas tran up find v(a) at=1.5m\n.meas tran top find v(a) at=2m\n"
+                                  ".meas tran last find v(a) at=3m\n.meas tran c find v(c) at=0.5m\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, value in (("up", "1"), ("top", "2"), ("last", "1"), ("c", "6")):
+            self.assertRegex(result.stdout, rf"(?m)^{name} = {value}$")
+        for text, message in (("0 0 +1m 1", r"gives the time \+1m relative"), ("0 0 1m", "PWL takes pairs"), (None, "cannot open")):
+            with self.subTest(file=text):
+                if text:
+                    (self.directory / "bad.txt").write_text(text)
+                name = "bad.txt" if text else "missing.txt"
+                result, _ = self.run_deck(f"t\nV1 a 0 PWL FILE={name}\nR1 a 0 1\n.tran 1u 1m\n.end\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertRegex(result.stderr, "line 2: .*" + message)
+
     def test_random_sources_with_too_short_an_interval(self):
         result, _ = self.run_deck("t\nV1 a 0 TRNOISE(1m 1f)\nR1 a 0 1k\n.tran 1u 1m\n.end\n")
         self.assertNotEqual(result.returncode, 0)

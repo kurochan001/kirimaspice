@@ -807,7 +807,7 @@ void parse_nodeset_directive(const std::vector<std::string>& tokens, ParseState&
 
 void parse_print_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .PRINT directive (Selective signal output)
-    // Syntax: .PRINT dc|tran|ac|disto signal1 signal2 ...
+    // Syntax: .PRINT op|dc|tran|ac|disto|noise signal1 signal2 ...
     // Examples:
     //   .PRINT dc v(out) i(v1)
     //   .PRINT tran v(in) v(out) i(r1)
@@ -820,7 +820,7 @@ void parse_print_directive(const std::vector<std::string>& tokens, ParseState& s
     //   vm(node)   - Voltage magnitude
 
     if (tokens.size() < 3) {
-        spdlog::warn("Invalid .PRINT syntax (expected: .PRINT dc|tran|ac|disto signal1 signal2 ...)");
+        spdlog::warn("Invalid .PRINT syntax (expected: .PRINT op|dc|tran|ac|disto|noise signal1 signal2 ...)");
         return;
     }
 
@@ -828,12 +828,13 @@ void parse_print_directive(const std::vector<std::string>& tokens, ParseState& s
     std::transform(analysis_type.begin(), analysis_type.end(), analysis_type.begin(), ::tolower);
 
     // Validate analysis type
-    if (analysis_type != "dc" && analysis_type != "tran" && analysis_type != "ac" && analysis_type != "disto") {
-        spdlog::warn("Invalid .PRINT analysis type: {} (expected dc|tran|ac|disto)", analysis_type);
+    if (analysis_type != "op" && analysis_type != "dc" && analysis_type != "tran" && analysis_type != "ac" &&
+        analysis_type != "disto" && analysis_type != "noise") {
+        spdlog::warn("Invalid .PRINT analysis type: {} (expected op|dc|tran|ac|disto|noise)", analysis_type);
         return;
     }
 
-    // .PRINT DC, TRAN, AC and DISTO are recorded as directives of
+    // .PRINT OP, DC, TRAN, AC, DISTO and NOISE are recorded as directives of
     // their own (SimulationConfig::directives_read), since a program may
     // print one kind and not another
     std::string kind = analysis_type;
@@ -841,12 +842,25 @@ void parse_print_directive(const std::vector<std::string>& tokens, ParseState& s
     state.config->directives_read.insert(".PRINT " + kind);
 
     const auto signals = waveform_arguments(tokens, 2);
+    if (analysis_type == "noise") {
+        // The table of .NOISE has both spectra and their totals, with or
+        // without this line: onoise_spectrum, V(ONOISE), inoise and all
+        for (const auto& signal : signals) {
+            const std::string name = util::to_upper_copy(signal);
+            if (name != "ALL" && name.find("NOISE") == std::string::npos) {
+                spdlog::warn("Line {}: .PRINT NOISE {}: .NOISE gives onoise and inoise; left out", state.line_number, signal);
+            }
+        }
+        return;
+    }
     for (const auto& signal : signals) {
 
         // Store signal in config (analysis type is implicit, can be extracted later)
         state.config->output.print_signals.push_back(signal);
         if (analysis_type == "tran") {
             state.config->output.print_tran_signals.push_back(signal);
+        } else if (analysis_type == "op") {
+            state.config->output.print_op_signals.push_back(signal);
         } else if (analysis_type == "dc") {
             state.config->output.print_dc_signals.push_back(signal);
         } else if (analysis_type == "disto") {

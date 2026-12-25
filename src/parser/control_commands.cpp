@@ -673,11 +673,12 @@ static size_t execute_commands_range(
                 std::transform(first_arg.begin(), first_arg.end(), first_arg.begin(), ::tolower);
                 std::size_t signal_start = 0;
                 std::string analysis = bindings.last_analysis;
-                if (first_arg == "dc" || first_arg == "tran" || first_arg == "ac" || first_arg == "disto") {
+                if (first_arg == "op" || first_arg == "dc" || first_arg == "tran" || first_arg == "ac" || first_arg == "disto") {
                     analysis = first_arg;
                     signal_start = 1;
                 }
                 for (const auto& signal : waveform_arguments(args, signal_start)) {
+                    if (analysis.empty() || analysis == "op") config.output.print_op_signals.push_back(signal);
                     if (analysis.empty() || analysis == "dc") config.output.print_dc_signals.push_back(signal);
                     if (analysis.empty() || analysis == "tran") config.output.print_tran_signals.push_back(signal);
                     if (analysis.empty() || analysis == "ac") config.output.print_ac_signals.push_back(signal);
@@ -703,7 +704,7 @@ static size_t execute_commands_range(
             case ControlCommandType::OP:
                 config.op_requested = true;
                 config.control_sweeps.order.push_back(
-                    {AnalysisRequest::Kind::OP, 0, 1, bindings.alterations.size()});
+                    {AnalysisRequest::Kind::OP, config.output.print_op_signals.size(), 1, bindings.alterations.size()});
                 bindings.begin_plot();
                 bindings.last_analysis = "op";
                 break;
