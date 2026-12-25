@@ -9,7 +9,7 @@
   tools/device_figures.py --out <dir>     # write somewhere else
 
   diagram          device-symbols: the terminals in the order of the netlist line
-  from runs        device-diode, device-diode-regions, device-bjt, device-bjt-quasi-saturation, device-mos-levels,
+  from runs        device-diode, device-diode-regions, device-bjt, device-bjt-quasi-saturation, device-power-mosfet, device-mos-levels,
                    device-mos-capacitance,
                    device-bsim4-effects, device-bsim4-tunnelling, device-mos-temperature,
                    device-mos-noise, device-jfet-mesfet, device-switching
@@ -45,6 +45,8 @@ BJT = "NPN(IS=1e-15 BF=100 VAF=50 IKF=20m ISE=1e-13 NE=2 RB=50 RC=5 RE=0.5)"
 # One oxide (4 nm), one low-field mobility (350 cm2/Vs) and one threshold (0.45 V) in three levels
 POWER = "NPN(IS=1e-14 BF=100 VAF=100 IKF=0.5 NKF={nkf} ISE=1e-13 NE=1.6 RC=0.2{extra})"
 EPITAXY = " RCO=25 VO=8 GAMMA=1e-8"
+VDMOS = "VDMOS(VTO=4 KP=30 RD=20m RS=5m RG=3 RB=10m{extra} CGS=1.5n CGDMAX=1.5n CGDMIN=60p A=0.4 CJO=1n IS=50p)"
+DRIFT = " RQ=0.2 VQ=10"
 MOS1 = "NMOS(LEVEL=1 VTO=0.45 KP=302u LAMBDA=0.08 GAMMA=0.5 PHI=0.85 TOX=4n)"
 MOS3 = ("NMOS(LEVEL=3 VTO=0.45 UO=350 TOX=4n NSUB=2e17 GAMMA=0.5 VMAX=1e5 THETA=0.15 ETA=0.003 KAPPA=0.3 "
         "XJ=0.05u NFS=2e11)")
@@ -566,6 +568,55 @@ def quasi_saturation(out, ja, program, facts):
     save(s, out, "device-bjt-quasi-saturation", ja)
 
 
+def power_mosfet(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 412, t("Power MOSFET: output curves and gate charge", "パワー MOSFET：出力特性とゲート電荷"),
+            t("Left: drain current over the drain voltage for four gate voltages. Without RQ and VQ the curves rise "
+              "steeply and turn flat. With them the resistance of the drain grows with its voltage, and the curves of the higher "
+              "gate voltages stay close together over many volts. Right: gate voltage over the charge that a constant "
+              "current brings to the gate, for supplies of 20 and 80 V. It rises, stands still while the drain "
+              "voltage falls, and rises again. The higher the supply, the longer it stands still.",
+              "左：四つのゲート電圧でのドレイン電圧とドレイン電流。RQ と VQ がなければ急に立ち上がって平らになる。あると、"
+              "ドレインの抵抗が電圧とともに増え、高いゲート電圧の曲線が広い電圧の範囲で互いに近づく。右：一定の電流でゲートに"
+              "入れた電荷とゲート電圧。電源が 20 V と 80 V の場合。上がり、ドレイン電圧が下がる間は止まり、また上がる。電源の"
+              "電圧が高いほど、止まる時間が長い。"))
+    p = Plot(s, 74, 58, 334, 272, (0, 20), (0, 250))
+    p.frame([(k, str(k)) for k in range(0, 21, 5)], [(k, str(k)) for k in range(0, 251, 50)],
+            t("drain voltage [V]", "ドレインの電圧 [V]"), t("drain current [A]", "ドレイン電流 [A]"))
+    for gate in (6, 7, 8, 9):
+        for extra, color, dash in (("", C_REF, "5 4"), (DRIFT, C_BE, None)):
+            curve = program.sweep(f"VG g 0 {gate}\nVD d 0 0\nM1 d g 0 QM\n.model QM {VDMOS.format(extra=extra)}\n"
+                                  ".dc VD 0 20 0.1", "vd", "i(vd)")
+            p.curve(curve, color, dash=dash, width=2 if not dash else 1.6)
+            if not ja:
+                facts.append(f"device-power-mosfet:{extra or ' plain'} VG={gate}: " +
+                             ", ".join(f"{at(curve, v):.4g} A at {v} V" for v in (1, 5, 10, 20)))
+            if dash:
+                x = 9.3 if gate == 7 else 19.8  # clear of the other curves
+                label(p, x, at(curve, x), f"VGS = {gate} V", dy=-7, anchor="end", size=11.5, fill=MUTED)
+    s.text(74, 24, t("Output curves", "出力特性"), size=14, weight="bold")
+    s.legend(74, 44, [(t("with RQ and VQ", "RQ、VQ あり"), C_BE, None), (t("without", "なし"), C_REF, "5 4")], gap=30)
+    q = Plot(s, 500, 58, 334, 272, (0, 40), (0, 12))
+    q.frame([(k, str(k)) for k in range(0, 41, 10)], [(k, str(k)) for k in range(0, 13, 2)],
+            t("gate charge [nC]", "ゲート電荷 [nC]"), t("gate voltage [V]", "ゲートの電圧 [V]"))
+    curves = [(20, C_TRB), (80, C_BE)]
+    for supply, color in curves:
+        # 10 mA into the gate: 1 us is 10 nC. The load is a current of 10 A with a freewheeling diode
+        rows, _ = program.run(f"gate charge\nIG 0 g PWL(0 0 1n 10m)\nRG g 0 1meg\nM1 d g 0 QM\n.model QM {VDMOS.format(extra='')}\n"
+                              f"VDD dd 0 {supply}\nIL dd d 10\nD1 d dd DF\n.model DF D(IS=1p N=0.5)\n.tran 5n 4u\n.end\n")
+        charge = [(1e9 * 10e-3 * r["time"], r["v(g)"]) for r in rows]
+        drain = [(1e9 * 10e-3 * r["time"], r["v(d)"]) for r in rows]
+        q.curve([(x, v) for x, v in charge if v <= 12], color)
+        if not ja:
+            flat = [x for x, v in drain if 0.05 * supply < v < 0.95 * supply]
+            facts.append(f"device-power-mosfet: VDD={supply}: drain falls from {flat[0]:.3g} to {flat[-1]:.3g} nC at VG = "
+                         f"{at(charge, (flat[0] + flat[-1]) / 2):.3g} V, 10 V at {min(charge, key=lambda c: abs(c[1] - 10))[0]:.3g} nC")
+    s.text(500, 24, t("Gate charge at 10 A", "ゲート電荷（10 A）"), size=14, weight="bold")
+    s.legend(500, 44, [(t(f"supply {supply} V", f"電源 {supply} V"), color, None) for supply, color in curves], gap=24)
+    s.text(74, 392, ".model QM " + VDMOS.format(extra=DRIFT), size=11, fill=MUTED)
+    save(s, out, "device-power-mosfet", ja)
+
+
 def mos_levels(out, ja, program, facts):
     t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
     s = Svg(860, 420, t("One transistor in three MOSFET levels", "同じトランジスタを三つのレベルで"),
@@ -936,7 +987,7 @@ def switching(out, ja, program, facts):
     save(s, out, "device-switching", ja)
 
 
-RUNS = [diode, diode_regions, bipolar_curves, quasi_saturation, mos_levels, mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature,
+RUNS = [diode, diode_regions, bipolar_curves, quasi_saturation, power_mosfet, mos_levels, mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature,
         mos_noise, jfet_mesfet, switching]
 
 

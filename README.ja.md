@@ -85,7 +85,8 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 | `X` | サブサーキットのインスタンス |
 
 `M` では、`.model` の `LEVEL` でモデルを選びます。1（既定）、3、8 または 49（BSIM3）、
-14 または 54（BSIM4）、10（SiC MOSFET）、11（GaN HEMT）、12（FinFET）、20（VDMOS）、21（IGBT）です。
+14 または 54（BSIM4）、10（SiC MOSFET）、11（GaN HEMT）、12（FinFET）、20（簡単な VDMOS）、21（IGBT）です。
+`VDMOS` 型の `.model` は、ngspice や LTspice のパワー MOSFET です。
 どこまで実装されているかはモデルごとに違い、それぞれにテストがあります。
 [図で見る素子モデル](docs/DEVICE_MODELS.ja.md)で、曲線を比べて選べます。
 

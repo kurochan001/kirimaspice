@@ -37,6 +37,7 @@ class CurrentSource;
 class BehavioralSource;
 class Diode;
 struct DiodeParams;
+struct PowerMosfetParams;
 // MOSFET_N and MOSFET_P are type aliases defined in mosfet_level1.hpp
 class TLineLossless;
 class TLineLossy;
@@ -294,6 +295,11 @@ public:
     void add_bjt(const std::string& name, const std::string& collector,
                  const std::string& base, const std::string& emitter, bool pnp,
                  const devices::BJTParams& params, const std::optional<std::string>& substrate = std::nullopt);
+
+    /// Add a power MOSFET of a card of type VDMOS: its channel, its body
+    /// diode <name>#body and its resistances. The parser adds them through this
+    void add_power_mosfet(const std::string& name, const std::string& drain, const std::string& gate,
+                          const std::string& source, const devices::PowerMosfetParams& params);
 
     void add_bjt_npn(const std::string& name,
                      const std::string& collector,

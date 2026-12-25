@@ -96,6 +96,17 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
     std::transform(device_type_str.begin(), device_type_str.end(),
                  device_type_str.begin(), ::toupper);
 
+    // The words after the type, with or without parentheses around them
+    const auto has_word = [&](std::string_view word) {
+        for (size_t i = 2; i < tokens.size(); ++i) {
+            std::string text = tokens[i];
+            std::ranges::replace_if(text, [](char c) { return c == '(' || c == ')' || c == ','; }, ' ');
+            const auto words = util::split_netlist_tokens(text);
+            if (std::ranges::any_of(words, [&](const std::string& w) { return util::equals_icase(w, word); })) return true;
+        }
+        return false;
+    };
+
     // Parse device type
     DeviceType device_type;
     if (device_type_str == "DAC_BRIDGE") {
@@ -124,6 +135,10 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
         device_type = DeviceType::MOSFET_N;
     } else if (device_type_str == "PMOS") {
         device_type = DeviceType::MOSFET_P;
+    } else if (device_type_str == "VDMOS" || device_type_str == "VDMOSN" || device_type_str == "VDMOSP") {
+        // The channel is a word among the parameters, NCHAN or PCHAN; N without one
+        device_type = device_type_str == "VDMOSP" || has_word("PCHAN") ? DeviceType::POWER_MOSFET_P
+                                                                       : DeviceType::POWER_MOSFET_N;
     } else if (device_type_str == "NMF") {
         device_type = DeviceType::MESFET_N;
     } else if (device_type_str == "PMF") {
@@ -133,7 +148,7 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
     } else if (device_type_str == "PJF") {
         device_type = DeviceType::JFET_P;
     } else {
-        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected R, C, L, NPN, PNP, D, NMOS, PMOS, NMF, PMF, NJF, PJF, SW, CSW, LTRA, DAC_BRIDGE, ADC_BRIDGE)",
+        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected R, C, L, NPN, PNP, D, NMOS, PMOS, VDMOS, NMF, PMF, NJF, PJF, SW, CSW, LTRA, DAC_BRIDGE, ADC_BRIDGE)",
                                     device_type_str), state.line_number);
     }
 
@@ -186,6 +201,13 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
 
             // Convert key to lowercase
             std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+
+            // What the cards of power MOSFETs tell the reader: the maker, the
+            // rated voltage, the on-resistance and the gate charge
+            if ((device_type == DeviceType::POWER_MOSFET_N || device_type == DeviceType::POWER_MOSFET_P) &&
+                (key == "mfg" || key == "vds" || key == "ron" || key == "qg")) {
+                continue;
+            }
 
             // VERSION is text, such as 4.8.3, not a number: it is kept as
             // written, for the model that compares it (bsim4_params_from_model)

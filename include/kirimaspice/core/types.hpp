@@ -107,6 +107,8 @@ enum class DeviceType {
     FREQUENCY_RESPONSE, ///< Transfer function of an E or G with FREQ
     BSIM4_ACCESS_RESISTANCE, ///< External LDD and sheet resistance in RDSMOD=1
     EPITAXIAL_LAYER,   ///< Collector of a bipolar transistor in quasi-saturation
+    POWER_MOSFET_N, POWER_MOSFET_P, ///< Channel of a card of type VDMOS
+    DRIFT_RESISTANCE,  ///< Its drain resistance with quasi-saturation
 };
 
 /// Numerical integration method

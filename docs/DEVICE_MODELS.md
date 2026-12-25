@@ -343,6 +343,22 @@ RG g k 1k
 .end
 ```
 
+**The power MOSFET with a card of type `VDMOS`** is the one of these with the model of
+ngspice and LTspice, so that the cards of manufacturers for those programs can be used:
+
+![Left: drain current over the drain voltage for four gate voltages. With RQ and VQ the curves rise slowly and lie close together, without them they turn flat below 10 V. Right: gate voltage over the gate charge for supplies of 20 and 80 V. Both stand still at 4.9 V while the drain voltage falls, longer for 80 V.](figures/device-power-mosfet.svg)
+
+- **`RQ` and `VQ`** make the resistance of the drain grow with its voltage. At
+  5 V the figure's transistor carries 146 A at a gate voltage of 9 V without them and
+  51 A with them, hardly more than at 7 V.
+- **`CGDMAX`, `CGDMIN` and `A`** set the flat part of the right curve: while the drain
+  voltage falls, all of the gate current goes into `CGD`, and the gate voltage
+  stands still. This part sets how fast the transistor switches.
+- **The body diode** from the source to the drain is on the same card, with `IS`, `RB`, `CJO`, `TT` and `BV`.
+
+All parameters, the equations and the differences from the other programs are in the reference manual,
+[Power MOSFET cards](REFERENCE_MANUAL.md#power-mosfet-cards).
+
 **The IGBT (`LEVEL=21`)** keeps conducting after its gate goes low: the
 stored carriers leave with the lifetime `TAU`. The current falls to 37 %,
 e<sup>−1</sup>, in each `TAU`, and this tail is what makes an IGBT lose
@@ -352,7 +368,7 @@ energy at turn-off.
 | --- | --- | --- |
 | SiC MOSFET | 10 | A drift resistance, `RDRIFT`, in the drain |
 | GaN HEMT | 11 | A constant `CGS`, `CGD` and `CDS`, extra current above `VBD` |
-| VDMOS | 20 | A `CGD` that moves between `CGDMAX` and `CGDMIN` with the voltage |
+| VDMOS, simple | 20 | A `CGD` that moves between `CGDMAX` and `CGDMIN` with the voltage |
 | IGBT | 21 | The tail current of `TAU`; the terminals are collector, gate, emitter |
 
 These four are kirimaspice's own simplified models, so a manufacturer's model

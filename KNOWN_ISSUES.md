@@ -194,6 +194,10 @@ document also lists differences not decided there.
   the quasi-saturation are in the reference manual,
   [Bipolar cards](docs/REFERENCE_MANUAL.md#bipolar-cards). VBIC, HICUM, and
   `XCJC2` and `XCJS` of PSpice are not implemented.
+- **The power MOSFET of `VDMOS` cards has no self-heating and no soft recovery.**
+  `THERMAL` on its line is an error, and `VP` is named in a warning and not used. The
+  defaults are ngspice's, not LTspice's
+  ([Power MOSFET cards](docs/REFERENCE_MANUAL.md#power-mosfets-in-ngspice-and-ltspice)).
 - **`.MODEL` has no SCR or TRIAC type:** both take `NAME=value`
   parameters on their lines only, and a model name there is an error.
 - **`.SENS` gives the sensitivities to the parameters the devices expose

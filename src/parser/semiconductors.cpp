@@ -12,6 +12,7 @@
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
+#include "kirimaspice/devices/power_mosfet.hpp"
 #include "kirimaspice/devices/switch.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
@@ -1000,6 +1001,53 @@ static std::pair<Real, Real> level1_contact_resistances(ParseState& state, const
     return {rd / scale, rs / scale};
 }
 
+// M<name> <drain> <gate> <source> [<source>] <model> [M=<v>] of a card of type
+// VDMOS. LTspice writes the source a second time, as the bulk.
+static void parse_power_mosfet(const std::vector<std::string>& tokens, std::size_t model_index,
+                               const std::string& dev_name, const ModelDefinition& model, ParseState& state) {
+    using P = devices::PowerMosfetParams;
+    P card;
+    card.p_channel = model.device_type == DeviceType::POWER_MOSFET_P;
+    card.tnom = state.default_tnom_kelvin();
+    const std::string what = "VDMOS model " + util::to_upper_copy(model.name);
+    std::vector<std::string> unused;
+    for (const auto& [key, value] : model.params) {
+        if (const auto parameter = P::named(key)) {
+            card.*parameter = parameter == &P::tnom ? core::celsius_to_kelvin(value) : value;
+        } else if (key != "rthjc" && key != "rthca" && key != "cthj") {  // of THERMAL (parse_mosfet_device)
+            unused.push_back(key);
+        }
+    }
+    // The two of the quasi-saturation act only together, and with RD, as in ngspice-47
+    if (std::isnan(card.rq) != std::isnan(card.vq)) {
+        unused.push_back(std::isnan(card.vq) ? "rq without vq" : "vq without rq");
+        card.rq = card.vq = P::kNotGiven;
+    } else if (!std::isnan(card.rq) && !(card.rd > 0.0)) {
+        unused.push_back("rq without rd");
+    }
+    warn_unused_card_names(state, what, unused);
+    const std::pair<const char*, Real P::*> not_negative[] = {
+        {"RD", &P::rd}, {"RS", &P::rs}, {"RG", &P::rg}, {"RB", &P::rb}, {"RDS", &P::rds}, {"RQ", &P::rq}};
+    for (const auto& [name, parameter] : not_negative) {
+        warn_negative_values(state, what, {{name, card.*parameter}});
+        if (card.*parameter < 0.0) card.*parameter = P{}.*parameter;
+    }
+    if (const char* error = card.error()) throw ParseError(fmt::format("{}: {}", what, error), state.line_number);
+
+    if (model_index == 5 && !util::equals_icase(tokens[4], tokens[3])) {
+        throw ParseError(fmt::format("{}: a VDMOS has its bulk at its source; the fourth node must be the source",
+                                     dev_name), state.line_number);
+    }
+    for (std::size_t i = model_index + 1; i < tokens.size(); ++i) {
+        if (util::starts_with_icase(tokens[i], "M=")) {
+            card.copies = require_positive_copies(read_element_value(tokens[i].substr(2), state), dev_name, state);
+        } else {
+            warn_unused_token(state, dev_name, tokens[i]);
+        }
+    }
+    state.circuit->add_power_mosfet(dev_name, tokens[1], tokens[2], tokens[3], card);
+}
+
 void parse_mosfet_device(const std::vector<std::string>& tokens, const std::string& dev_name, const std::string& line, ParseState& state) {
     // MOSFET: M<name> <drain> <gate> <source> [<bulk>] <type_or_model> [parameters]
     // 3-terminal: M<name> <drain> <gate> <source> <NMOS|PMOS|model> [params]
@@ -1009,6 +1057,14 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
 
     if (tokens.size() < 5) {
         throw ParseError("Invalid MOSFET syntax: M<name> <drain> <gate> <source> [<bulk>] <NMOS|PMOS|model> [parameters]", state.line_number);
+    }
+
+    // ngspice's word for a VDMOS that heats itself, with two more nodes before the model
+    for (std::size_t i = mosfet_model_index(tokens, *state.config) + 1; i < tokens.size(); ++i) {
+        if (util::equals_icase(tokens[i], "THERMAL")) {
+            throw ParseError(fmt::format("{}: THERMAL, the self-heating of a VDMOS, is not implemented", dev_name),
+                             state.line_number);
+        }
     }
 
     std::string drain = tokens[1];
@@ -1076,6 +1132,12 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
                 }
             }
         }
+    }
+
+    if (cards.named && (cards.named->device_type == DeviceType::POWER_MOSFET_N ||
+                        cards.named->device_type == DeviceType::POWER_MOSFET_P)) {
+        parse_power_mosfet(tokens, param_start_idx - 1, dev_name, *cards.named, state);
+        return;
     }
 
     // The parameters of the element line; they override the card's

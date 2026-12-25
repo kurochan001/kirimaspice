@@ -66,7 +66,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | **10** | **BSIMSOI 4** | **SiC MOSFET** |
 | 55〜58、60、68、73 | SOI のモデル、HiSIM2、HiSIM_HV | エラー |
 | 11、12、20、21 | マニュアルの表にない | GaN HEMT、FinFET、VDMOS、IGBT |
-| `VDMOS` 型のカード | パワー MOSFET | エラー。ここでは `NMOS` か `PMOS` の `LEVEL=20` |
+| `VDMOS` 型のカード | パワー MOSFET | [同じモデル](REFERENCE_MANUAL.ja.md#パワー-mosfet-のカード)。`VP` と `THERMAL` はない |
 
 **ドットのコマンド。**
 
@@ -197,6 +197,9 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   バイポーラトランジスタは、ngspice の `LEVEL=1` をすべて読みます。**PSpice の `PNP` のカードには、** ngspice と同じく
   **`SUBS=1` が必要です**
   （[ngspice と PSpice のバイポーラトランジスタ](REFERENCE_MANUAL.ja.md#ngspice-と-pspice-のバイポーラトランジスタ)）。
+  `VDMOS` のカードでは、ソフトリカバリの `VP` と上限の値を使いません。既定値は ngspice と同じなので、**LTspice 用のカードが
+  `VTO`、`KP`、容量を省略しているときは、値を書き足してください**
+  （[ngspice と LTspice のパワー MOSFET](REFERENCE_MANUAL.ja.md#ngspice-と-ltspice-のパワー-mosfet)）。
 - [ ] **MOSFET のカードそれぞれの `LEVEL`。** ここでのレベルは 1、3、8/49（BSIM3）、10（SiC）、
   11（GaN HEMT）、12（FinFET）、14/54（BSIM4）、20（VDMOS）、21（IGBT）です
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)）。ネットリストのそれぞれのカードが、その番号で

@@ -75,7 +75,7 @@ programs and means another device.
 | **10** | **BSIMSOI 4** | **SiC MOSFET** |
 | 55 to 58, 60, 68, 73 | SOI models, HiSIM2, HiSIM_HV | Error |
 | 11, 12, 20, 21 | Not in the manual's table | GaN HEMT, FinFET, VDMOS, IGBT |
-| A card of type `VDMOS` | Power MOSFET | Error; here it is `NMOS` or `PMOS` with `LEVEL=20` |
+| A card of type `VDMOS` | Power MOSFET | [The same model](REFERENCE_MANUAL.md#power-mosfet-cards), without `VP` and `THERMAL` |
 
 **Dot commands.**
 
@@ -246,6 +246,9 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   The bipolar transistor reads all of ngspice's `LEVEL=1`. **A `PNP` card of
   PSpice needs `SUBS=1` here,** as in ngspice
   ([Bipolar transistors in ngspice and PSpice](REFERENCE_MANUAL.md#bipolar-transistors-in-ngspice-and-pspice)).
+  Of a `VDMOS` card the soft recovery `VP` and the limits are not used. **A card written for LTspice that
+  leaves out `VTO`, `KP` or a capacitance needs it here,** since the defaults are those of ngspice
+  ([Power MOSFETs in ngspice and LTspice](REFERENCE_MANUAL.md#power-mosfets-in-ngspice-and-ltspice)).
 - [ ] **The `LEVEL` of each MOSFET card.** The levels here are 1, 3,
   8/49 (BSIM3), 10 (SiC), 11 (GaN HEMT), 12 (FinFET), 14/54
   (BSIM4), 20 (VDMOS) and 21 (IGBT)

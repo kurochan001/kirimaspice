@@ -143,6 +143,9 @@ ngspice について書いていることは、それぞれのマニュアルに
   温度の法則、面積、準飽和は、リファレンスマニュアルの
   [バイポーラトランジスタのカード](docs/REFERENCE_MANUAL.ja.md#バイポーラトランジスタのカード)にあります。VBIC、HICUM と、
   PSpice の `XCJC2`、`XCJS` には対応していません。
+- **`VDMOS` 型のカードのパワー MOSFET には、自己発熱とソフトリカバリがありません。** 素子の行の `THERMAL` はエラーになり、
+  `VP` は警告で名指しして使いません。既定値は LTspice ではなく ngspice と同じです
+  （[パワー MOSFET のカード](docs/REFERENCE_MANUAL.ja.md#ngspice-と-ltspice-のパワー-mosfet)）。
 - **`.MODEL` には SCR と TRIAC の型がありません。** どちらも行の上の `名前=値` のパラメーターだけを取り、
   そこにモデル名を書くとエラーです。
 - **`.SENS` が出すのは、デバイスが公開するパラメーターと電源の値への感度で、ngspice が並べるすべての

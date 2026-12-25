@@ -656,7 +656,7 @@ BE は後退 Euler 法に固定、— は過渡モデルにその項がないこ
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `C`、`L`、相互インダクタンス `K` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | ダイオード、BSIM3、BSIM4、IGBT の容量・電荷 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| JFET、SiC MOSFET、GaN HEMT、VDMOS、FinFET、MESFET の容量 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| JFET、SiC MOSFET、GaN HEMT、VDMOS（両方のモデル）、FinFET、MESFET の容量 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | ビヘイビア電源の `ddt()`、式で書いた `C=`、`Q=`、`L=` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | BJT の接合電荷と、`<名前>#rco` の `QCO` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | BJT の過剰位相（`TF > 0` かつ `PTF > 0`） | BE | BE | BE | BE | BE | BE |
@@ -678,7 +678,8 @@ BE は後退 Euler 法に固定、— は過渡モデルにその項がないこ
 | BSIM4 | `CAPMOD=0/1/2` は各モデルの真性端子電荷を計算し、選んだ方法で時間積分する。オーバーラップ容量、フリンジ容量、接合容量は共通の容量ヘルパーで扱う。 |
 | SiC、GaN、FinFET | 容量は `device_utils::CapacitorHistory` を通し、選んだ積分法で積分する |
 | MESFET | `CDS` は上と同じ。Statz のゲート電荷の 1 刻みの変化を、ゲート・ソース間とゲート・ドレイン間に、それぞれの電圧に沿った分ずつ分け、選んだ積分法で積分する |
-| VDMOS | `CDS` は上と同じ。`CGS` と、ドレイン–ソース間の電圧で変わる `CGD` は、Meyer の容量と同じ `MeyerGateHistory` を通す |
+| `VDMOS` 型のカード | `CGS` と、`CGD` を電圧で積分した電荷は、`device_utils::CapacitorHistory` を通し、選んだ積分法で積分する。ボディダイオードはダイオードと同じ |
+| VDMOS（`LEVEL=20`） | `CDS` は上と同じ。`CGS` と、ドレイン–ソース間の電圧で変わる `CGD` は、Meyer の容量と同じ `MeyerGateHistory` を通す |
 | IGBT | `CGE` と `CCE` は、すべての積分法で共通の容量ヘルパーを通す。テールは蓄積キャリアの電流で、チャネル電流に `TAU` で遅れて従い、受け入れた点の間で厳密に積分する |
 | スイッチ `S`、`W` | 1 刻みの間、状態は 1 つなので、切り替わる時刻で刻みを区切り（`Device::switched_at`、`TransientSolver::retry_at_switching`）、そこから積分をやり直す |
 | SCR、TRIAC | 容量はない。履歴は書き込みが設定し解除するラッチで、あきらめたステップではほかの状態とともに元に戻す |

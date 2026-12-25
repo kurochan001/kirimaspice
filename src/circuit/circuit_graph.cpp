@@ -19,6 +19,7 @@
 #include "kirimaspice/devices/bjt_npn.hpp"
 #include "kirimaspice/devices/bjt_pnp.hpp"
 #include "kirimaspice/devices/epitaxial_layer.hpp"
+#include "kirimaspice/devices/power_mosfet.hpp"
 #include "kirimaspice/devices/mosfet_level1.hpp"  // Unified MOSFET Level 1
 #include "kirimaspice/devices/mosfet_level3.hpp"  // Unified MOSFET Level 3
 #include "kirimaspice/devices/mosfet_bsim3.hpp"  // Unified BSIM3 template
@@ -573,6 +574,49 @@ void CircuitGraph::add_bjt(const std::string& name, const std::string& collector
         auto [layer_edge, added] = boost::add_edge(contact_side, collector_id, graph_);
         if (added) graph_[layer_edge].device_id = layer_id;
     }
+}
+
+void CircuitGraph::add_power_mosfet(const std::string& name, const std::string& drain, const std::string& gate,
+                                    const std::string& source, const devices::PowerMosfetParams& p) {
+    for (const auto& terminal : {drain, gate, source}) add_node(terminal);
+    const auto resistor = [&](const std::string& suffix, const std::string& from, const std::string& to, Real resistance,
+                              Real first, Real second) {
+        add_resistor(name + suffix, from, to, resistance / p.copies);
+        static_cast<devices::Resistor&>(*get_device(name + suffix)).set_temperature_coefficients(first, second, p.tnom);
+    };
+    // The inner end of a resistance, or the terminal without one
+    const auto inner = [&](const std::string& terminal, const char* node, Real resistance) {
+        return resistance > 0.0 ? name + "#" + node : terminal;
+    };
+    const std::string inner_drain = inner(drain, "drain", p.rd), inner_gate = inner(gate, "gate", p.rg);
+    const std::string inner_source = inner(source, "source", p.rs), body = inner(source, "bodyend", p.rb);
+    if (p.rg > 0.0) resistor("#rg", gate, inner_gate, p.rg, p.trg1, p.trg2);
+    if (p.rs > 0.0) resistor("#rs", source, inner_source, p.rs, p.trs1, p.trs2);
+    if (p.rds > 0.0) resistor("#rds", drain, source, p.rds, 0.0, 0.0);
+    const auto place = [&](const std::string& element, NodeId from, NodeId to, const auto& make) {
+        const DeviceId id = next_device_id_++;
+        register_device(element, make(id));
+        if (auto [edge, success] = boost::add_edge(from, to, graph_); success) graph_[edge].device_id = id;
+    };
+    const NodeId d = add_node(drain), s = add_node(source);
+    const NodeId channel_drain = add_node(inner_drain), channel_source = add_node(inner_source);
+    if (p.has_drift_law()) {
+        place(name + "#rd", d, channel_drain, [&](DeviceId id) {
+            return std::make_shared<devices::DriftResistance>(id, name + "#rd", d, channel_drain, s, p);
+        });
+    } else if (p.rd > 0.0) {
+        resistor("#rd", drain, inner_drain, p.rd, p.trd1, p.trd2);
+    }
+    place(name, channel_drain, channel_source, [&](DeviceId id) {
+        return std::make_shared<devices::PowerMosfet>(id, name, channel_drain, add_node(inner_gate), channel_source, p);
+    });
+
+    // The body diode, with RB at the source, lies beside the channel and RD
+    // and RS. It conducts from the source of an N channel to its drain
+    if (p.rb > 0.0) resistor("#rb", source, body, p.rb, p.trb1, p.trb2);
+    if (p.p_channel) add_diode(name + "#body", drain, body, p.body_diode());
+    else add_diode(name + "#body", body, drain, p.body_diode());
+    get_device(name + "#body")->set_parallel_copies(p.copies);
 }
 
 void CircuitGraph::add_bjt_npn(const std::string& name,

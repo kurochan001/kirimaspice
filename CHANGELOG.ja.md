@@ -33,6 +33,9 @@
   温度係数（`TRB1`、`TBF1`、`TIKF1` など）です。これまでは警告で名指しするだけで使っていなかったので、このような
   カードでは結果が変わります。1 と 2 のほかの `LEVEL` はエラーになります。
   [バイポーラトランジスタのカード](docs/REFERENCE_MANUAL.ja.md#バイポーラトランジスタのカード)
+- **ngspice や LTspice にある `VDMOS` 型のパワー MOSFET のカードを使えます。** `.model QM VDMOS(pchan Vto=-4 Kp=30 Rd=20m
+  Cgdmax=1n ...)` のように書きます。弱反転、準飽和、ゲート電荷、ボディダイオード、温度特性を計算します。これまではエラーでした。
+  `VP` と `THERMAL` には対応していません。[パワー MOSFET のカード](docs/REFERENCE_MANUAL.ja.md#パワー-mosfet-のカード)
 - **寸法ごとに分かれた BSIM3 と BSIM4 のカードを使えます。** `nch` と書いたトランジスタは、ngspice と同じく、`LMIN`、`LMAX`、
   `WMIN`、`WMAX` の範囲に自分の寸法が入るカード（`nch.1`、`nch.2` …）を使います。これまではエラーでした。BSIM4 では、
   ビニング用のパラメーター（`LVTH0`、`WVTH0`、`PVTH0` など）も読みます。これまでは警告で名指しするだけで使っていなかったので、

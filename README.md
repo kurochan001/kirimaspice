@@ -93,7 +93,8 @@ The parser accepts these elements:
 
 For `M`, the `LEVEL` of the `.model` selects the model: 1 (default), 3,
 8 or 49 (BSIM3), 14 or 54 (BSIM4), 10 (SiC MOSFET), 11 (GaN
-HEMT), 12 (FinFET), 20 (VDMOS) and 21 (IGBT). How complete each model is
+HEMT), 12 (FinFET), 20 (a simple VDMOS) and 21 (IGBT); a `.model` of type `VDMOS`
+is the power MOSFET of ngspice and LTspice. How complete each model is
 varies; each has its own tests.
 [Device models in pictures](docs/DEVICE_MODELS.md) compares their curves and helps to choose one.
 

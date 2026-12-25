@@ -210,6 +210,11 @@ commit.
   `IBC`, three areas and every temperature coefficient, against ngspice-47 and
   the PSpice Reference Guide.
   [Bipolar cards](docs/REFERENCE_MANUAL.md#bipolar-cards)
+- [x] **Power MOSFET cards of type `VDMOS`** (M), the model of ngspice and
+  LTspice, against ngspice-47.
+  [Power MOSFET cards](docs/REFERENCE_MANUAL.md#power-mosfet-cards)
+- [ ] **Soft recovery and self-heating of power devices** (M): `VP` of the
+  diode and of the body diode, and `THERMAL` of a `VDMOS`.
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
   Implemented in `cf89994` and covered by the inverter-chain regression enabled in `2e68dfe`.
 - [x] **BSIM4 intrinsic capacitance for `CAPMOD=0` and `1`, and source

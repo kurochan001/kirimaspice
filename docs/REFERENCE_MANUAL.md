@@ -813,7 +813,7 @@ subcircuit read it. An instance parameter overrides the model's.
 ```
 
 - `<type>` is `R` (or `RES`), `C`, `L`, `NPN`, `PNP`, `D` (or `DIODE`),
-  `NMOS`, `PMOS`, `NMF`, `PMF`, `NJF`, `PJF`, `SW`, `CSW` or `LTRA`, or, for `A`
+  `NMOS`, `PMOS`, `VDMOS`, `NMF`, `PMF`, `NJF`, `PJF`, `SW`, `CSW` or `LTRA`, or, for `A`
   elements, `ADC_BRIDGE` or `DAC_BRIDGE`, in any case. Any other type is an error.
 - Parameter names are not case-sensitive; `NAME = value` with spaces is
   accepted; values may be expressions in braces.
@@ -844,7 +844,8 @@ subcircuit read it. An instance parameter overrides the model's.
   see it, before or after the line, as in ngspice-45.2; without such a
   card they stand for the type with its defaults.
 
-For `NMOS` and `PMOS`, `LEVEL` selects the device:
+For `NMOS` and `PMOS`, `LEVEL` selects the device; the cards of type `VDMOS` are in
+[Power MOSFET cards](#power-mosfet-cards):
 
 | `LEVEL` | Device | Unknown card parameters | Element-line parameters |
 | --- | --- | --- | --- |
@@ -855,7 +856,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 | 10 | SiC MOSFET | warning | all, by name |
 | 11 | GaN HEMT (`VTO` with the device's sign, as for the other levels: −2 V for N and +2 V for P by default; `KT1`, `KT2` move the threshold of the N-like voltages; above `VBD` the drain adds 1 mS × (V<sub>DS</sub> − `VBD`), with the channel on or off) | warning | all, by name |
 | 12 | FinFET | warning | `L` only; others named in a warning |
-| 20 | VDMOS | warning | all, by name |
+| 20 | a simple VDMOS; the model of ngspice and LTspice has [cards of its own](#power-mosfet-cards) | warning | all, by name |
 | 21 | IGBT (`M` terminals are collector, gate, emitter; in the transient the collector carries the larger of the channel current and the stored-carrier current, which follows the channel current with the lifetime `TAU`, so it decays as exp(−t/`TAU`) after a turn-off) | warning | all, by name |
 
 Any other `LEVEL` is an error at the `.MODEL` line, as in ngspice-47,
@@ -922,7 +923,8 @@ device in a small circuit and reading its class.
 | `M` SiC MOSFET | gate overlaps `CGSO`, `CGDO` | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L`, `THETA`, `RDRIFT` | yes |
 | `M` GaN HEMT | constant `CGS`, `CGD`, `CDS` | channel thermal, flicker | yes | `vth`, `beta`, `lambda` | yes |
 | `M` FinFET | constant `CGS`, `CGD` | channel thermal, flicker | threshold and mobility | `VTH`, `HFIN`, `U0` | yes |
-| `M` VDMOS | `CGS`, `CDS`, and a `CGD` between `CGDMAX` and `CGDMIN` | channel thermal, flicker | yes | `VTO`, `KP`, `RDS`, `VBD`, `LAMBDA` | yes |
+| `M` with a `VDMOS` card | `CGS`, `CGD` between `CGDMAX` and `CGDMIN`, those of the body diode | channel thermal, flicker, thermal of the resistances, shot of the body diode | yes | `VTO`, `KP`, `LAMBDA`, `THETA`, `MTRIODE`, `KSUBTHRES`; `RD`, `RQ` and `VQ` of `<name>#rd`; those of `<name>#body` | yes |
+| `M` VDMOS, `LEVEL=20` | `CGS`, `CDS`, and a `CGD` between `CGDMAX` and `CGDMIN` | channel thermal, flicker | yes | `VTO`, `KP`, `RDS`, `VBD`, `LAMBDA` | yes |
 | `M` IGBT | `CGE`, `CCE`, stored-carrier current | channel thermal, flicker | yes | `VGE_TH`, `KP`, `AREA`, `VCE_SAT`, `TAU` | yes |
 | `S`, `W` switches | — (the state is their history) | thermal of the present resistance | no | `RON`, `ROFF` | yes |
 | `S` (SCR), `Y` | — (the latch is their history) | thermal of `RON` when on | no | `RON`, `IGT`, `IH`, `VBF` or `VBO` | yes |
@@ -1186,6 +1188,123 @@ these points:
 
 `LEVEL` is 1 or 2, which are the same model, as in ngspice-47; any other is an
 error. VBIC (`LEVEL` 4 and 9) and HICUM (`LEVEL=8`) are not implemented.
+
+### Power MOSFET cards
+
+A card of type `VDMOS` describes a vertical power MOSFET, as ngspice (section 7.7
+of its manual) and LTspice have it. The names, the defaults and the equations
+are those of ngspice-47. `NMOS` or `PMOS` with `LEVEL=20` is another, simpler model
+of this program.
+
+![Left: drain current over the drain voltage for four gate voltages. With RQ and VQ the curves rise slowly and lie close together, without them they turn flat below 10 V. Right: gate voltage over the gate charge for supplies of 20 and 80 V. Both stand still at 4.9 V while the drain voltage falls, longer for 80 V.](figures/device-power-mosfet.svg)
+
+```text
+M<name> <drain> <gate> <source> <model> [M=<copies>] [TEMP=<°C>] [DTEMP=<°C>]
+```
+
+The bulk is at the source. A fourth node before the model, as LTspice's
+schematics write it, must be the source.
+
+| Part | Parameters (default) |
+| --- | --- |
+| Polarity | the word `PCHAN` on the card makes a P channel, `NCHAN` (the default) an N channel; also as the type `VDMOSP` or `VDMOSN` |
+| Channel | `VTO` or `VTH0` (3 V; P channel −3 V, with the sign of the device), `KP` (20 A/V²; P channel 10), `LAMBDA` (0), `THETA` (0), `MTRIODE` (1) |
+| Weak inversion | `KSUBTHRES` (0.1 V), `SUBSHIFT` (0 V) |
+| Resistances | `RD`, `RS`, `RG` (0 Ω); `RDS` between the terminals drain and source (none) |
+| Quasi-saturation | `RQ` and `VQ` (none), only together and with `RD` |
+| Gate capacitances | `CGS` (1.4 nF), `CGDMAX` (2 nF), `CGDMIN` (20 pF), `A` (1 V<sup>−1</sup>) |
+| Body diode | `IS` (1e-14 A), `N` (1), `RB` (0 Ω), `BV` (none), `IBV` (1e-10 A), `NBV` (1), `CJO` (0.5 nF), `VJ` (0.8 V), `M` (0.5), `FC` (0.5), `TT` (0 s) |
+| Noise | `KF` (0), `AF` (1) |
+| Temperature | `TNOM` (27 °C), and those in the table below |
+| What the card tells its reader | `MFG`, `VDS`, `RON`, `QG`: read and not used |
+
+With V<sub>GS</sub> and V<sub>DS</sub> of the inner transistor, V<sub>DS</sub> ≥ 0:
+
+> V = `KSUBTHRES` ln(1 + e<sup>(VGS − VTO − SUBSHIFT)/KSUBTHRES</sup>)
+>
+> β = `KP` (1 + `LAMBDA` V<sub>DS</sub>) / (1 + `THETA` max(V<sub>GS</sub> − `VTO`, 0)),
+> U = `MTRIODE` V<sub>DS</sub>
+>
+> I<sub>D</sub> = β/2 V² for V ≤ U, and β U (V − U/2) for V > U
+
+- **Above the threshold** V is V<sub>GS</sub> − `VTO`, and this is the level 1
+  MOSFET with W/L = 1. Far below it the current falls by e² for each `KSUBTHRES`.
+  For V<sub>DS</sub> < 0 the drain and the source change places.
+- **Quasi-saturation.** The drain resistance is
+  `RD` + `RQ` V/(V + |`VQ`|), with V the voltage between the terminals drain and
+  source, and `RD` alone for a negative one.
+- **The gate.** `CGS` is constant. `CGD` goes from `CGDMIN` for a drain far above the
+  gate to `CGDMAX` for a gate far above the drain. With
+  S = (`CGDMAX` − `CGDMIN`)/(1 + π/2) it is `CGDMAX` − S + S tanh(`A` V<sub>GD</sub>) for a
+  positive V<sub>GD</sub>, and with atan in place of tanh for a negative one.
+- **The body diode** lies between the terminals source and drain, outside `RS` and `RD`.
+  Its equations are those of the [diode](#diode-cards).
+- **The parts.** Each part is an element of its own, which `.SENS` and `.NOISE`
+  name: the channel `<name>` between the nodes `<name>#drain`, `<name>#gate` and
+  `<name>#source`, the resistances `<name>#rd`, `<name>#rg`, `<name>#rs`,
+  `<name>#rds` and `<name>#rb`, and the diode `<name>#body`.
+- **`M`** stands for that number of transistors in parallel. A resistance below 0 is named in
+  a warning and not used.
+
+With ΔT = T − `TNOM` and r = T/`TNOM` in kelvin:
+
+| Quantity | Law | Parameters (default) |
+| --- | --- | --- |
+| `VTO` | + `TCVTH`·ΔT, on the value as the card has it: a positive one raises the threshold of an N channel and lowers that of a P channel | `TCVTH` or `VTOTC` (0) |
+| `KP` | × r<sup>MU</sup> | `MU` or `BEX` (−1.5) |
+| `KSUBTHRES` | × (1 + `TKSUBTHRES1`·ΔT + `TKSUBTHRES2`·ΔT²) | `TKSUBTHRES1`, `TKSUBTHRES2` (0) |
+| `RD` | × (1 + `TRD1`·ΔT + `TRD2`·ΔT²), or × r<sup>TEXP0</sup> on a card with `TEXP0` | `TRD1`, `TRD2` (0), `TEXP0` (none) |
+| `RQ` | × r<sup>TEXP1</sup> | `TEXP1` (0.3) |
+| `RS`, `RG`, `RB` | × (1 + `TRS1`·ΔT + `TRS2`·ΔT²), and so on | `TRS1`, `TRS2`, `TRG1`, `TRG2`, `TRB1`, `TRB2` (0) |
+| the body diode | as the diode's `IS`, `VJ` and `CJO` | `EG` (1.11 eV), `XTI` (3) |
+
+This netlist gives the curve for 80 V of the figure: 10 mA flow into the gate while the
+load holds the drain current at 10 A. The gate reaches 10 V after 3.98 µs, so
+that the gate charge at 10 V is 39.8 nC.
+
+```spice
+Gate charge of a power MOSFET
+IG 0 g PWL(0 0 1n 10m)
+RG g 0 1meg
+M1 d g 0 QM
+.model QM VDMOS(VTO=4 KP=30 RD=20m RS=5m RG=3 RB=10m CGS=1.5n
++               CGDMAX=1.5n CGDMIN=60p A=0.4 CJO=1n IS=50p)
+VDD dd 0 80
+IL dd d 10
+D1 d dd DF
+.model DF D(IS=1p N=0.5)
+.tran 5n 4u
+.measure tran T10 WHEN V(g)=10
+.end
+```
+
+#### Power MOSFETs in ngspice and LTspice
+
+ngspice-47 and kirimaspice agree within 3·10<sup>−5</sup> on the DC and the AC currents (1 MHz)
+of 23 cards, N and P channel, at 21 bias points and at 27 and 85 °C (run
+2026-12-25), but for these cases:
+
+| Case | kirimaspice | ngspice-47 |
+| --- | --- | --- |
+| `LAMBDA` with V<sub>DS</sub> < 0 | 1 + `LAMBDA` \|V<sub>DS</sub>\|, the same channel in both directions | 1 + `LAMBDA` V<sub>DS</sub>, which falls below 1: 2.6 % less current in one case |
+| AC with `RQ` and `VQ` | the slope of the DC current | without the change of the resistance with the voltage: twice the slope of its own DC current in one case |
+| AC with `THETA` around the threshold | the slope of the DC current | 0.5 % from the slope of its own DC current in one case |
+| Body diode far below `BV` | the current of the breakdown fades as e<sup>(V − BV)/(NBV·Vt)</sup> | without it: 1.3 % less leakage 2 V below `BV` in one case |
+| Noise of `RG` and `RDS` | thermal noise | none: 50 Ω of `RG` raise the output noise of a stage 21 times here and not at all there |
+| Flicker noise with `M` | M independent transistors | `KF` I<sup>AF</sup> with the current of all of them |
+
+LTspice was not run. By its help
+([a copy of an older version](https://ltwiki.org/LTspiceHelp/LTspiceHelp/M_MOSFET.htm), read
+2026-12-25) a card written for it differs in these points:
+
+- **Its defaults are others:** `VTO` 0 V, `KP` 1 A/V², `CGS`, `CGDMAX`, `CGDMIN` and
+  `CJO` 0 F, `VJ` 1 V. Write each of them on a card that leaves it out.
+- `SUBTHRES`, `PHI`, and `L` and `W`, on the card or on the element line, are named in a
+  warning and not used.
+
+Not implemented: the soft recovery `VP` of the body diode and the limits such as
+`VGS_MAX`, which are named in a warning, and the self-heating of ngspice, `THERMAL`
+on the element line, which is an error. `RTHJC`, `RTHCA` and `CTHJ` act only with it.
 
 ### BSIM3 (`LEVEL=8` or `49`)
 
