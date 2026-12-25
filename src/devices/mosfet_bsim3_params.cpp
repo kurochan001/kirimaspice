@@ -120,6 +120,13 @@ const char* BSIM3Params::error() const {
     return nullptr;
 }
 
+// Dopings, and their binning terms, are per cm^3. A value above the largest
+// plausible one is per m^3 (ngspice-47, runs of 2026-12-25).
+static Real per_cm3(const std::string& parameter, Real value) {
+    const Real largest = parameter == "nch" ? 1e20 : parameter == "ngate" ? 1e23 : std::numeric_limits<Real>::infinity();
+    return value > largest ? value * 1e-6 : value;
+}
+
 BSIM3Params bsim3_params_from_card(const std::map<std::string, Real>& card, bool p_channel,
                                    std::vector<std::string>* unused) {
     BSIM3Params p;
@@ -138,21 +145,18 @@ BSIM3Params bsim3_params_from_card(const std::map<std::string, Real>& card, bool
         if (name == "lmin" || name == "lmax" || name == "wmin" || name == "wmax") continue;
         if (name == "tnom") { p.tnom = core::celsius_to_kelvin(value); continue; }
         if (const auto parameter = bsim3_card_parameter(name)) {
-            p.*parameter = value;
+            p.*parameter = per_cm3(name, value);
             continue;
         }
         const std::string base = name.substr(1);
         if (std::string_view("lwp").find(name[0]) != std::string_view::npos && can_be_binned(base)) {
-            p.binning.push_back({bsim3_card_parameter(base), name[0], value});
+            p.binning.push_back({bsim3_card_parameter(base), name[0], per_cm3(base, value)});
             continue;
         }
         if (unused && !((name == "nqsmod" || name == "acnqsmod" || name == "acm") && value == 0.0)) {
             unused->push_back(name);
         }
     }
-    // Dopings are per cm^3; a value above the largest plausible one is per m^3
-    if (p.nch > 1e20) p.nch *= 1e-6;
-    if (p.ngate > 1e23) p.ngate *= 1e-6;
     return p;
 }
 

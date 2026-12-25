@@ -1017,7 +1017,10 @@ before the name of most other parameters:
 finger, in micrometres with `BINUNIT=1` (the default) and in metres otherwise.
 The parameters that take these terms are those of Berkeley's BSIM3v3.3 manual
 (appendix D) and of the BSIM4 4.8.3 code; a term of a parameter that the
-model does not use, such as `LTOXE` for BSIM4, is named in a warning.
+model does not use, such as `LTOXE` for BSIM4, is named in a warning. A value
+that the model cannot take after the terms are added is an error. The dopings
+`NCH` and `NGATE` of BSIM3 are per cm³, or per m³ above 1e20 and 1e23; the
+same holds for each of their terms by itself, as in ngspice-47.
 For BSIM4:
 
 - The terms of `AIGSD`, `BIGSD` and `CIGSD` count for source and drain. Those of

@@ -73,6 +73,9 @@ BSIM3Core::BSIM3Core(const BSIM3Params& card, bool p_channel, Real temperature)
     leff_cv_ = p_.get_leff_cv();
     weff_cv_ = p_.get_weff_cv();
     bsim::apply_binning(p_, leff_, weff_);
+    if (const char* error = p_.error()) {
+        throw std::domain_error(std::string("BSIM3: ") + error + " with the binning terms added");
+    }
 
     // Doping, surface potential and body effect (A.10)
     if (std::isnan(p_.nch)) {

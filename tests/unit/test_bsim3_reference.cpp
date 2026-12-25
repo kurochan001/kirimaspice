@@ -587,6 +587,38 @@ TEST(BSIM3Card, ValuesTheModelCannotTakeAreErrors) {
     EXPECT_THROW(parser.parse_string(netlist), parser::ParseError);
 }
 
+// A binning term of a doping has the unit of the doping, per cm^3 or, above
+// the same limit, per m^3. Drain current and threshold of ngspice-47 (run of
+// 2026-12-25) at VGS = VDS = 1 V and VBS = -0.5 V.
+TEST(BSIM3Card, BinningTermsOfTheDopings) {
+    const struct {
+        const char* terms;
+        Real id, vth;
+    } cases[] = {
+        {"", 3.516414291756e-09, 1.220059440069},
+        {"lnch=1e16", 2.760134352818e-10, 1.321297361121},
+        {"lnch=1e22", 2.760134352818e-10, 1.321297361121},
+        {"wnch=1e22", 1.888331742276e-09, 1.244874919517},
+        {"pnch=1e22", 1.003339113654e-09, 1.270026548832},
+        {"ngate=5e19 lngate=5e18", 2.549030175026e-09, 1.220059440069},
+        {"ngate=5e19 lngate=5e24", 2.549030175026e-09, 1.220059440069},
+        {"ngate=5e19 pngate=5e24", 2.476271568016e-09, 1.220059440069},
+    };
+    for (const auto& c : cases) {
+        const BSIM3Core core(device(std::string("nch=1.7e17 vth0=0.5 ") + c.terms, "w=2u l=0.5u"), false, 300.15);
+        const auto op = core.evaluate({1.0, 1.0, -0.5});
+        expect_relative(op.ids.value, c.id, 1e-6, std::string("ID with ") + c.terms);
+        expect_relative(op.vth, c.vth, 1e-7, std::string("VTH with ") + c.terms);
+    }
+}
+
+// The limits of the parameters hold with the binning terms added
+TEST(BSIM3Card, BinnedValuesTheModelCannotTakeAreErrors) {
+    for (const char* card : {"ngate=5e19 lngate=-1e20", "nch=1.7e17 lnch=-1e18", "vsat=8e4 wvsat=-1e6", "u0=0.05 lu0=-1"}) {
+        EXPECT_THROW(BSIM3Core(device(card, "w=2u l=0.5u"), false), std::domain_error) << card;
+    }
+}
+
 // A parameter set on a device moves the current as the same card does, and a
 // value the model cannot take changes nothing
 TEST(BSIM3Card, ParametersCanBeSet) {

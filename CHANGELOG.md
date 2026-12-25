@@ -42,6 +42,10 @@
   reads the binning parameters (`LVTH0`, `WVTH0`, `PVTH0` and the others),
   which were named in a warning and not used: results with such cards change.
   [Binning](docs/REFERENCE_MANUAL.md#binning-of-bsim3-and-bsim4-cards)
+- **BSIM3 reads the binning terms of `NCH` and `NGATE` per m³ too,** as the
+  parameters themselves: `LNCH` above 1e20, `LNGATE` above 1e23. They were taken
+  per cm³, and such a transistor carried a wrong current or none. A value that
+  the binning terms move out of the model's range is an error.
 - **BSIM4 reads `JSS`,** the saturation current of the bulk junctions. It was
   named in a warning, and the source, and the drain without `JSD`, took the
   default 1e-4 A/m². Leakage and forward currents of such cards change.
