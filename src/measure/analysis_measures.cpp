@@ -167,8 +167,9 @@ void turn_back(MeasureResult& result, MeasureType type) {
 
 /// The measures of one analysis on its waveforms; with `reason`, each fails
 /// with it. With `along_minus_x` the waveforms hold -x of a sweep that
-/// falls (mirrored, turn_back). The PARAM measures come last, in the order
-/// of the netlist, and take the values as they are reported.
+/// falls (mirrored, turn_back). The PARAM measures, and those with a value that
+/// names other measures, come last, in the order of the netlist, and take the
+/// values as they are reported.
 std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measures,
                                         SimMode analysis, const Waveforms& waveforms,
                                         const MeasureNames& names, const std::string& reason = "",
@@ -176,6 +177,14 @@ std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measur
     std::vector<MeasureResult> results;
     std::vector<const MeasureConfig*> configs;
     NamedValues values;
+    const auto on_waveforms = [&](const MeasureConfig& measure) {
+        MeasureResult result = MeasureEngine::evaluate(along_minus_x ? mirrored(measure) : measure, waveforms);
+        if (along_minus_x) turn_back(result, measure.type);
+        return result;
+    };
+    const auto comes_last = [](const MeasureConfig& measure) {
+        return measure.type == MeasureType::PARAM || !measure.computed.empty();
+    };
     for (const auto& measure : measures) {
         if (measure.analysis_type != analysis || measure.combined) {
             continue;
@@ -183,13 +192,10 @@ std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measur
         configs.push_back(&measure);
         if (!reason.empty()) {
             results.push_back(MeasureResult::failure_result(measure.name, reason));
-        } else if (measure.type == MeasureType::PARAM) {
+        } else if (comes_last(measure)) {
             results.push_back(MeasureResult::failure_result(measure.name, "not evaluated"));
-        } else if (along_minus_x) {
-            results.push_back(MeasureEngine::evaluate(mirrored(measure), waveforms));
-            turn_back(results.back(), measure.type);
         } else {
-            results.push_back(MeasureEngine::evaluate(measure, waveforms));
+            results.push_back(on_waveforms(measure));
         }
         const MeasureResult& result = results.back();
         values[util::to_upper_copy(measure.name)].value =
@@ -201,10 +207,27 @@ std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measur
 
     ParamEvaluator evaluate(names);
     for (std::size_t i = 0; i < configs.size(); ++i) {
-        if (configs[i]->type != MeasureType::PARAM) {
+        if (!comes_last(*configs[i])) {
             continue;
         }
-        results[i] = evaluate(*configs[i], [&](const std::string& name) { return value_named(values, name); });
+        const auto measured = [&](const std::string& name) { return value_named(values, name); };
+        if (configs[i]->type == MeasureType::PARAM) {
+            results[i] = evaluate(*configs[i], measured);
+        } else {
+            MeasureConfig measure = *configs[i], param;
+            param.name = measure.name;
+            std::optional<MeasureResult> failed;
+            for (const auto& [expression, set] : measure.computed) {
+                param.expression = expression;
+                const MeasureResult value = evaluate(param, measured);
+                if (!value.success) {
+                    failed = value;
+                    break;
+                }
+                set(measure, value.value);
+            }
+            results[i] = failed ? *failed : on_waveforms(measure);
+        }
         if (results[i].success) {
             values[util::to_upper_copy(configs[i]->name)].value = results[i].value;
         }

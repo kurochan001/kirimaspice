@@ -38,6 +38,8 @@
 - PSpice の関数のうち、`limit(x, min, max)` を `B` 電源の式で、`pwrs(x, y)` と `stp(x)` をすべての式で使えます。
 - `.PRINT AC`、`.MEASURE AC`、`print` コマンドで、ngspice-47 と同じく、`vdb(out)` などを `db(v(out))`、`mag()`、`ph()`、`real()`、
   `imag()` とも書けます。これまでは、警告して省いていました。
+- `.MEASURE` で、LTspice と同じく、前の測定の値を使えます。帯域幅は `.meas ac bw trig vm(out)=top/sqrt(2) rise=1
+  targ vm(out)=top/sqrt(2) fall=last` で求まります。これまでは、警告してこの行を省いていました。
 - `PULSE` には、ngspice-47 と同じくパルスの数を `PULSE(0 1 0 1n 1n 5u 10u 3)` のように、`SIN` には、LTspice と同じく周期の数を
   書けます。これまではエラーでした。
 - **過渡解析で、電源から雑音と乱数を出せます（`TRNOISE`、`TRRANDOM`）。** 引数は ngspice-47 と同じで、白色雑音、1/f 雑音、

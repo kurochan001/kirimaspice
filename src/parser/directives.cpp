@@ -1286,6 +1286,33 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
             return std::nullopt;
         }
     };
+    // A value that is an expression with measures of this analysis before this
+    // one, top/sqrt(2): it is computed when they are known, and set then
+    auto computed = [&](std::string word, std::function<void(MeasureConfig&, Real)> set) {
+        if (word.size() >= 2 && ((word.front() == '\'' && word.back() == '\'') ||
+                                 (word.front() == '{' && word.back() == '}'))) {
+            word = word.substr(1, word.size() - 2);
+        }
+        bool names_measure = false;
+        util::substitute_names(word, [&](const std::string& name) -> std::optional<std::string> {
+            names_measure = names_measure || std::ranges::any_of(state.config->measures, [&](const auto& before) {
+                return before.analysis_type == measure.analysis_type && util::equals_icase(before.name, name);
+            });
+            return std::nullopt;
+        });
+        if (names_measure) measure.computed.push_back({word, std::move(set)});
+        return names_measure;
+    };
+    // The place where a <signal>=<value> is divided, behind the signal, or npos
+    auto end_of_signal = [&](const std::string& word) {
+        auto close = word.find(word.starts_with('@') ? "]=" : ")=");
+        // An expression may hold these characters too: par('v(a)==1')=0.5
+        while (close != std::string::npos && util::equals_icase(word.substr(0, 4), "par(") &&
+               !util::par_expression(word.substr(0, close + 1))) {
+            close = word.find(")=", close + 1);
+        }
+        return close == std::string::npos || !is_signal(word.substr(0, close + 1)) ? std::string::npos : close + 1;
+    };
     // <key>=<value> at words[i], the key in upper case
     auto assignment = [&](std::size_t i) -> std::optional<std::pair<std::string, std::string>> {
         if (i >= words.size()) {
@@ -1322,11 +1349,22 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
     const std::string kind = words.empty() ? "" : util::to_upper_copy(words[0]);
     std::size_t i = 1;
 
-    // TRIG or TARG from words[i] on: AT=<t>, or a signal with VAL, TD and an edge
-    auto trig_or_targ = [&](std::string& signal, Real& value, MeasureEdge& edge_kind,
+    // TRIG or TARG from words[i] on: AT=<t>, or a signal with VAL, TD and an
+    // edge; VAL may stand behind the signal, v(a)=0.5, as LTspice has it
+    auto trig_or_targ = [&](std::string& signal, Real MeasureConfig::* level, MeasureEdge& edge_kind,
                             int& occurrence, std::optional<Real>& td, std::optional<Real>& at) {
+        Real& value = measure.*level;
+        const auto set_level = [level](MeasureConfig& config, Real given) { config.*level = given; };
         bool has_value = false;
-        if (i < words.size() && is_signal(words[i])) {
+        const auto end = i < words.size() ? end_of_signal(words[i]) : std::string::npos;
+        if (end != std::string::npos) {
+            const std::string given = words[i].substr(end + 1);
+            const auto n = number(given);
+            if (!n && !computed(given, set_level)) return false;
+            signal = words[i++].substr(0, end);
+            value = n.value_or(0.0);
+            has_value = true;
+        } else if (i < words.size() && is_signal(words[i])) {
             signal = words[i++];
         }
         for (; i < words.size(); ++i) {
@@ -1339,6 +1377,8 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
                 at = *n;
             } else if (a->first == "VAL" && n && !signal.empty()) {
                 value = *n;
+                has_value = true;
+            } else if (a->first == "VAL" && !signal.empty() && computed(a->second, set_level)) {
                 has_value = true;
             } else if (a->first == "TD" && n) {
                 td = *n;
@@ -1355,21 +1395,12 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
         if (i >= words.size()) {
             return false;
         }
-        auto close = words[i].find(words[i].starts_with('@') ? "]=" : ")=");
-        // An expression may hold these characters too: par('v(a)==1')=0.5
-        while (close != std::string::npos && util::equals_icase(words[i].substr(0, 4), "par(") &&
-               !util::par_expression(words[i].substr(0, close + 1))) {
-            close = words[i].find(")=", close + 1);
-        }
-        if (close == std::string::npos) {
+        const auto end = end_of_signal(words[i]);
+        if (end == std::string::npos) {
             return false;
         }
-        const std::string signal = words[i].substr(0, close + 1);
-        const std::string right = words[i].substr(close + 2);
-        if (!is_signal(signal)) {
-            return false;
-        }
-        measure.when_signal = signal;
+        const std::string right = words[i].substr(end + 1);
+        measure.when_signal = words[i].substr(0, end);
         // One pair of parentheses that closes at the end, as v(a) or v(a,b)
         const bool right_is_one_signal =
             is_signal(right) && (right.starts_with('@') || (std::count(right.begin(), right.end(), '(') == 1 &&
@@ -1384,7 +1415,7 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
             measure.when_value = 0.0;
         } else if (const auto expression = util::par_expression(right)) {
             measure.expression = *expression;
-        } else {
+        } else if (!computed(right, [](MeasureConfig& config, Real given) { config.when_value = given; })) {
             return false;
         }
         for (++i; i < words.size(); ++i) {
@@ -1420,12 +1451,12 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
         read = !expression.empty();
     } else if (kind == "TRIG") {
         measure.type = MeasureType::TRIG_TARG;
-        read = trig_or_targ(measure.trig_signal, measure.trig_value, measure.trig_edge,
+        read = trig_or_targ(measure.trig_signal, &MeasureConfig::trig_value, measure.trig_edge,
                             measure.trig_occurrence, measure.trig_td, measure.trig_at) &&
                i < words.size() && util::to_upper_copy(words[i]) == "TARG";
         if (read) {
             ++i;
-            read = trig_or_targ(measure.targ_signal, measure.targ_value, measure.targ_edge,
+            read = trig_or_targ(measure.targ_signal, &MeasureConfig::targ_value, measure.targ_edge,
                                 measure.targ_occurrence, measure.targ_td, measure.targ_at) &&
                    i == words.size();
         }
@@ -1437,9 +1468,10 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
         measure.type = MeasureType::FIND;
         measure.signal = words[i++];
         const auto a = assignment(i);
-        if (a && a->first == "AT" && number(a->second) && i + 1 == words.size()) {
-            measure.at = *number(a->second);
-            read = true;
+        if (a && a->first == "AT" && i + 1 == words.size()) {
+            const auto n = number(a->second);
+            measure.at = n.value_or(0.0);
+            read = n || computed(a->second, [](MeasureConfig& config, Real given) { config.at = given; });
         } else if (i < words.size() && util::to_upper_copy(words[i]) == "WHEN") {
             ++i;
             read = when();

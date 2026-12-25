@@ -45,6 +45,8 @@
 - `B` expressions take `limit(x, min, max)`, and all expressions `pwrs(x, y)` and `stp(x)`, as in PSpice.
 - `.PRINT AC`, `.MEASURE AC` and the `print` command take `db(v(out))`, `mag()`, `ph()`, `real()` and
   `imag()` beside `vdb(out)` and the others, as in ngspice-47. They were left out with a warning.
+- A `.MEASURE` uses the values of measures before it, as in LTspice: the bandwidth is `.meas ac bw trig vm(out)=top/sqrt(2) rise=1
+  targ vm(out)=top/sqrt(2) fall=last`. Such lines were left out with a warning.
 - `PULSE` takes the number of its pulses, `PULSE(0 1 0 1n 1n 5u 10u 3)`, as in ngspice-47, and
   `SIN` that of its periods, as in LTspice. They were errors.
 - **Sources give noise and random levels in a transient, `TRNOISE` and `TRRANDOM`,** with

@@ -1831,6 +1831,34 @@ class CliAnalyses(unittest.TestCase):
         self.assertRegex(result.stdout, r"(?m)^top = 0\.9999")
         self.assertAlmostEqual(float(re.search(r"^corner = (\S+)", result.stdout, re.M).group(1)), 159.155, delta=0.1)
 
+    def test_measures_with_the_values_of_measures(self):
+        # The bandwidth as the help of LTspice measures it, on a resonance of R, L
+        # and C in series: the current falls to 1/sqrt(2) at two frequencies R/(2 pi L) apart
+        result, _ = self.run_deck(
+            "t\nV1 a 0 AC 1\nR1 a b 10\nL1 b c 1m\nC1 c 0 1u\n.ac lin 20001 3k 8k\n"
+            ".meas ac top max mag(I(R1))\n"
+            ".meas ac bw trig mag(I(R1))=top/sqrt(2) rise=1 targ mag(I(R1))=top/sqrt(2) fall=last\n"
+            ".meas ac half param='top/sqrt(2)'\n.meas ac low when im(R1)=half rise=1\n"
+            ".meas ac same trig im(R1) val={half} rise=1 targ im(R1) val='half' fall=1\n"
+            ".meas ac back find im(R1) at=low\n.meas ac none when im(R1)=20*top\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        width = 10 / (2 * math.pi * 1e-3)
+        middle = 1 / (2 * math.pi * math.sqrt(1e-3 * 1e-6))
+        for name, value in (("top", 0.1), ("bw", width), ("same", width), ("half", 0.1 / math.sqrt(2)),
+                            ("low", math.sqrt(middle**2 + width**2 / 4) - width / 2), ("back", 0.1 / math.sqrt(2))):
+            found = re.search(rf"^{name} = (\S+)", result.stdout, re.M)
+            self.assertIsNotNone(found, name + result.stdout + result.stderr)
+            self.assertAlmostEqual(float(found.group(1)) / value, 1, delta=1e-4)
+        self.assertRegex(result.stdout, r"(?m)^none failed: ")
+        # On a falling sweep, and with a measure that fails or stands behind
+        result, _ = self.run_deck(
+            "t\nV1 a 0 0\nR1 a 0 1\n.dc V1 4 0 -1\n.meas dc top max v(a)\n.meas dc x when v(a)=top/4\n"
+            ".meas dc bad when v(a)=9\n.meas dc y when v(a)=bad/2\n.meas dc z when v(a)=later/2\n"
+            ".meas dc later max v(a)\n.end\n")
+        self.assertRegex(result.stdout, r"(?m)^x = 1$")
+        self.assertRegex(result.stdout, r"(?m)^y failed: it uses the measure bad")
+        self.assertIn("z when v(a)=later/2 is not evaluated", result.stderr)
+
     def test_sources_with_a_number_of_periods(self):
         # LTspice's word SINE and its NCYCLES, and the NP of PULSE, as in ngspice-47
         result, _ = self.run_deck(

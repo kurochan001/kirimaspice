@@ -278,6 +278,14 @@ struct MeasureConfig {
     /// Also holds the body of par(...) on the right of WHEN.
     std::string expression;
 
+    /// A value of this measure that names measures before it in the netlist,
+    /// WHEN vm(out)=top/sqrt(2): its expression, and where the value belongs
+    struct Computed {
+        std::string expression;
+        std::function<void(MeasureConfig&, Real)> set;
+    };
+    std::vector<Computed> computed;
+
     /// A PARAM that names a measure of another analysis, or a PARAM that
     /// does: evaluated after all analyses (measure::mark_combined_measures)
     bool combined = false;
