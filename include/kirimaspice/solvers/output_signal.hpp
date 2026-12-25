@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -117,11 +118,13 @@ public:
                        const std::map<std::string, Real>& parameters,
                        const std::map<std::string, std::string>& functions);
 
-    /// Its value at a point of a transient, or of a DC sweep (at time 0)
+    /// Its value at a point of a transient, or of a DC sweep (at time 0),
+    /// with the values that the parameters have at that point
     template <class Point>
     Real value_at(const Point& point, Real time = 0.0) {
+        if constexpr (requires { point.parameters; }) read_parameters(point.parameters);
         for (const auto& input : inputs_) *input.value = input.signal.value_at(point);
-        return expression_.evaluate(time);
+        return expression_->evaluate(time);
     }
 
     /// Its slopes at the operating point, which AC needs before value_in
@@ -143,7 +146,20 @@ private:
         Real* value;
         OutputSignal signal;
     };
-    circuit::SignalExpression expression_;
+    using Parameters = std::map<std::string, Real>;
+
+    /// Lets expression_ take its inputs from the signals
+    void bind();
+    /// Compiles the expression with the values at a point of a DC sweep
+    /// (DCSweepPoint::parameters)
+    void read_parameters(const std::shared_ptr<const Parameters>& parameters);
+
+    std::string text_;
+    Parameters own_;                                    ///< of the netlist
+    std::map<std::string, std::string> functions_;
+    std::shared_ptr<const Parameters> parameters_;      ///< those compiled with; null for own_
+    std::optional<circuit::SignalExpression> expression_;
+    std::vector<OutputSignal> nodes_, sources_;         ///< those that it names, in its order
     std::vector<Input> inputs_;
     std::vector<Real> slopes_;
 };

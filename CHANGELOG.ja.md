@@ -31,6 +31,10 @@
   使えます（`alterparam r=2k`、`alterparam <サブ回路> z=1k`）。これまでは警告を出して飛ばしていました。
   `alter` の後に `reset` があるネットリストでは、そこで `alter` の値が元に戻るようになるため、結果が変わることがあります。
   [パラメーターを変える](docs/REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)
+- **`.DC` でパラメーターを掃引できます**（`.dc param rload 1k 10k 1k`）。PSpice と同じく `DEC`、`OCT`、`LIST` も使え、
+  入れ子や `dc` コマンドでも書けます。これまではエラーでした。`.PRINT DC` と `.MEASURE DC` の式の中のパラメーターは、点ごとの
+  値になります。`TEMPER` を読むパラメーターも、`.DC TEMP` の点ごとの値になります（これまでは回路の温度での値でした）。
+  [`.DC` の掃引](docs/REFERENCE_MANUAL.ja.md#dc-の掃引)
 - `.PRINT DC`、`TRAN`、`OP` と `print` コマンドに、信号の式を `par('...')` なしで `v(a)-v(b)` と書けます（ngspice-47 では
   `print` で書ける形です）。これまでは、警告して省いていました。
 - **LTspice 用のネットリストのうち、動くものが増えました。** `C`、`L`、`V` の行の `Rser`、`Lser`、`Rpar`、`Cpar`、`RLshunt` が、

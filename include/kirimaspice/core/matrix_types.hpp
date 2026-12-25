@@ -156,6 +156,9 @@ struct DCSweepPoint {
     ConvergenceStatus status;                   ///< Convergence status for this point
     std::uint32_t iterations;                   ///< Number of Newton-Raphson iterations
     DenseVector device_values{};                ///< Those that the outputs name (CircuitGraph::device_values)
+    /// The global parameters of the netlist as it was read for this point;
+    /// null where the sweep reads it only once
+    std::shared_ptr<const std::map<std::string, Real>> parameters{};
 };
 
 /// DC sweep analysis results

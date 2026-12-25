@@ -154,7 +154,8 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   with values after the second sweep is an error, where ngspice-47 ignores
   them. A line with fewer than four values is skipped with a warning, where
   ngspice-47 stops with an error; an incomplete second sweep is an error
-  in both.
+  in both. `DEC`, `OCT`, `LIST` and `PARAM` of PSpice's `.DC` are
+  [read here](REFERENCE_MANUAL.md#sweeps-of-dc), and errors in ngspice-47.
 - [ ] **Directives that do nothing here:**
 
   | Status | Directives |

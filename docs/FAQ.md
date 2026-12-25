@@ -283,9 +283,9 @@ points of the grid ([rules](REFERENCE_MANUAL.md#switches)).
 | --- | --- | --- |
 | A source, in steps | `.DC V1 0 5 0.1` | One sweep; a second source can be nested |
 | A component or model value | `.PARAM rv=1k`, `R1 in out {rv}`, `.STEP PARAM rv LIST 1k 2k` | Every analysis once per value |
-| A resistor, or the temperature, in steps | `.DC R1 1k 10k 1k`, `.DC TEMP -40 125 5` | One sweep of the operating point ([example](../examples/README.md#a-voltage-that-does-not-depend-on-the-temperature)) |
+| A resistor, the temperature or a parameter, in steps | `.DC R1 1k 10k 1k`, `.DC TEMP -40 125 5`, [`.DC PARAM rv 1k 10k 1k`](REFERENCE_MANUAL.md#sweeps-of-dc) | One sweep of the operating point ([example](../examples/README.md#a-voltage-that-does-not-depend-on-the-temperature)) |
 | The temperature in every analysis | `.TEMP -40 27 125` | Every analysis once per temperature |
-| Two parameters | A loop in Python | The program runs the first `.STEP` line only |
+| Two parameters | `.DC PARAM ra 1k 5k 1k PARAM rb LIST 1k 2k`; for other analyses a loop in Python | A nested sweep of the operating point; the program runs the first `.STEP` line only |
 
 For an RC low-pass of 1 µF, the `.STEP` line above with
 `.MEASURE TRAN td WHEN v(out)=0.5` gives 0.693202 ms and 1.38632 ms: the

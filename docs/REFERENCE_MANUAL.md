@@ -2057,7 +2057,7 @@ parser stores it, but the program does not use it (the library can).
 | Directive | Syntax | Status |
 | --- | --- | --- |
 | `.OP` | `.OP` | used: operating point (see [below](#how-the-program-chooses-analyses)), with the [operating values](#operating-values-of-transistors-and-diodes) of the transistors and diodes |
-| `.DC` | `.DC <src> <start> <stop> <step> [<src2> <start2> <stop2> <step2>]` | used; `<src>` is a voltage or current source, a resistor (the resistance as on its line) or `TEMP`, the temperature of the circuit in °C, and is swept for each value of `<src2>`; as in SPICE, each point starts from the solution of the one before it, and each inner sweep anew; a zero step is an error; so is a sweep of more than 4 294 967 295 values, as with `.STEP`; so is a line with another number of values than four or eight (fewer than four: skipped with a warning; ngspice-47 ignores a ninth value) |
+| `.DC` | `.DC <src> <start> <stop> <step> [<src2> <start2> <stop2> <step2>]`; `.DC DEC\|OCT <src> <start> <stop> <points>`; `.DC <src> LIST <value> ...` | used; `<src>` is a voltage or current source, a resistor (the resistance as on its line), `TEMP`, the temperature of the circuit in °C, or `PARAM <name>`, a global parameter ([sweeps of `.DC`](#sweeps-of-dc)), and is swept for each value of `<src2>`; as in SPICE, each point starts from the solution of the one before it, and each inner sweep anew; a zero step is an error; so is a sweep of more than 4 294 967 295 values, as with `.STEP`; so is a line with values behind the second sweep, or with a sweep that lacks some (fewer than four values and none of the words above: skipped with a warning; ngspice-47 ignores a ninth value) |
 | `.TRAN` | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]`, or `.TRAN <tstop>` as in LTspice; without a `tstep`, or with one of 0, it is `tstop`/1000 | used; the program steps by `tstep`, or by `tmax` when it is shorter (with `.OPTIONS ADAPTIVE_STEP=1`, by steps chosen from the truncation error, up to `tmax`), and onto every breakpoint of a source (the corners of `PULSE` and `PWL`, the delays of `SIN` and `EXP`); as in SPICE, the simulation runs from 0 and keeps the points from `tstart` on, with a point on `tstart`; `tstart` must be less than `tstop`, a `tmax` of 0 is not given, and a negative `tmax` is an error |
 | `.AC` | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | used; `DEC`, `OCT`: from `<fstart>` up by a fixed ratio while at most `<fstop>` + ratio × `<fstop>` × `RELTOL`, as ngspice-47: `OCT` by 2<sup>1/n</sup>; `DEC` by 10<sup>1/n</sup> when `<fstop>` is less than a decade above `<fstart>` (`.AC DEC 3 10 50` gives 10, 21.54, 46.42 Hz), and otherwise by the ratio that reaches `<fstop>` in floor(`<n>` × the number of decades) steps (`.AC DEC 2 1 50` gives 1, 3.684, 13.57, 50 Hz); `LIN`: `<n>` points in all, both ends included ([known issues](../KNOWN_ISSUES.md#analyses)); `<n>` is a whole number of at least 1, and another is an error |
 | `.TEMP` | `.TEMP <t1> [<t2> ...]` (°C) | used; one value is `.OPTIONS TEMP=<t1>` (as in ngspice-47, which takes one value only); with several, every analysis runs at each value (see [below](#how-the-program-chooses-analyses)) |
@@ -2331,6 +2331,52 @@ function, sensitivity, transient, AC, S-parameters, distortion, noise. What each
 | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | — | — | — | — |
 
 The `PARAM` measures of several analyses come last.
+
+### Sweeps of `.DC`
+
+A sweep of `.DC` moves a source, a resistor, the temperature or a parameter of the netlist:
+
+```spice
+.param rload=1k
+V1 in 0 5
+R1 in out 1k
+R2 out 0 {rload}
+.dc param rload 100 10k 100                       ; from 100 to 10k in steps of 100
+.print dc v(out) par('v(out)^2/rload')
+.measure dc pmax MAX par('v(out)^2/rload')
+.measure dc rbest MAX_AT par('v(out)^2/rload')
+.end
+```
+
+This finds the load that takes the most power: 6.25 mW at 1 kΩ.
+
+| Form | Values |
+| --- | --- |
+| `.DC V1 0 5 0.1`, `.DC LIN V1 0 5 0.1` | from 0 to 5 in steps of 0.1 |
+| `.DC DEC R1 100 100k 10`, `.DC OCT ...` | 10 points per decade, or per octave, both ends included; the ends are above 0 |
+| `.DC TEMP LIST -40 27 125` | these, in this order; they may go up and down again, but a `.MEASURE DC` needs values that only rise or only fall |
+| `.DC PARAM rload 1k 10k 1k` | a parameter, with each of the forms above |
+| `.DC V1 0 5 0.1 PARAM rload LIST 1k 3k` | two sweeps: `V1` from 0 to 5 for each value of `rload` |
+
+The command `dc` of a `.control` block takes the same forms. `DEC`, `OCT`, `LIST` and `PARAM` are those of
+PSpice's `.DC`; ngspice-47 has none of them. Against PSpice itself the results are not confirmed.
+
+**A swept parameter** is a global one, of a `.PARAM` line. The program reads the netlist again for each value:
+
+- Everything computed from it follows: elements, models, subcircuits, other parameters and `.IF`. An `.IF` that gives
+  the circuit other nodes or voltage sources is an error.
+- In the expressions of `.PRINT DC` and `.MEASURE DC`, as above, the parameters have the values of each point.
+- The circuit temperature, the options of the solver and the lines of the analyses keep the values that they have
+  without the sweep.
+- Each point starts from the solution of the one before it, and a [switch](#switches) keeps its state, as with a swept source.
+- The sweep stands above the values of `.STEP` and `alterparam`, and ends with the analysis. What `alter` has changed stays so
+  during the sweep.
+- A value with which the netlist cannot be read, such as a resistance of 0, is an error that names it.
+- To sweep a parameter of a model, write it as a parameter on the card: `.model dm D(IS={is0})` with `.dc dec param is0 1f 1p 5`.
+  PSpice's `.DC NPN QFAST(IS) ...` is not read.
+
+For a large circuit such a sweep takes longer than one of a source, which reads the netlist once: 50 points of a
+circuit of 4000 elements took 3.7 s and 0.1 s (one computer, 2026-12-26).
 
 ### Other parameter values in a `.control` block
 

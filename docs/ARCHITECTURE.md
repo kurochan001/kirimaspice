@@ -123,7 +123,10 @@ shared library `kirimaspice_c`.
    `SimulationConfig::read_at_temperature`: it parses the netlist again, with
    the same random numbers, and gives an expanded circuit for one
    temperature. This step takes the circuit of each value from it, and
-   `DCSolver::solve_sweep` that of each point of `.DC TEMP`:
+   `DCSolver::solve_sweep` that of each point of `.DC TEMP`. A `.DC PARAM`
+   takes its circuits from `SimulationConfig::read_with_parameters`, which every
+   netlist has: it reads the lines with other values of parameters, without
+   running the `.CONTROL` block again, and makes the alterations in force:
 
 | Netlist has | Runs | Standard output | Files |
 | --- | --- | --- | --- |

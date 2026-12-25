@@ -292,6 +292,19 @@ static void print_transient_table(const std::vector<std::string>& signals,
         });
 }
 
+// "V1 swept from 0 to 5 (step=1)"
+static void print_swept_range(const DCSweepConfig& sweep) {
+    std::cout << sweep.source_name << " swept ";
+    if (sweep.sweep_type == StepType::LIST) {
+        std::cout << "over " << sweep.list_values.size() << " values\n";
+        return;
+    }
+    std::cout << "from " << sweep.start_value << " to " << sweep.stop_value;
+    if (sweep.sweep_type == StepType::LIN) std::cout << " (step=" << sweep.step_value << ")\n";
+    else std::cout << " (" << std::trunc(sweep.step_value) << " points per "
+                   << (sweep.sweep_type == StepType::DEC ? "decade" : "octave") << ")\n";
+}
+
 static void print_dc_sweep_table(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit,
                                  const SimulationConfig& config, const DCSweepConfig& sweep,
                                  const DCSweepResult& result) {
@@ -551,16 +564,11 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }
 
         std::cout << "\n=== DC Sweep Results ===\n";
-        std::cout << "Source " << sweep.source_name
-                  << " swept from " << sweep.start_value
-                  << " to " << sweep.stop_value
-                  << " (step=" << sweep.step_value << ")\n";
+        std::cout << (sweep.parameter ? "Parameter " : "Source ");
+        print_swept_range(sweep);
         if (sweep.nested_sweep) {
-            const auto& nested = *sweep.nested_sweep;
-            std::cout << "Nested source " << nested.source_name
-                      << " swept from " << nested.start_value
-                      << " to " << nested.stop_value
-                      << " (step=" << nested.step_value << ")\n";
+            std::cout << (sweep.nested_sweep->parameter ? "Nested parameter " : "Nested source ");
+            print_swept_range(*sweep.nested_sweep);
         }
         std::cout << "Points solved: " << sweep_result.points.size()
                   << " (status=" << (sweep_result.all_converged() ? "SUCCESS" : "PARTIAL") << ")\n";
@@ -577,7 +585,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names),
             sweep.nested_sweep ? sweep.nested_sweep->source_name : "");
 
-        write_real_files(data_files, "DC", "v-sweep", sweep_result.points, [](const auto& point) { return point.sweep_value; },
+        write_real_files(data_files, "DC", sweep.parameter ? sweep.source_name : "v-sweep", sweep_result.points, [](const auto& point) { return point.sweep_value; },
                          [](const auto&) { return 0.0; });
 
         if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {

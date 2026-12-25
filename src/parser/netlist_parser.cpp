@@ -821,9 +821,9 @@ public:
             celsius = it->second;
             it = given.erase(it);
         }
-        auto result = circuit::values_read_temperature(content)
-            ? parse_at_temperature(std::make_shared<const std::string>(std::move(content)), given, celsius, random)
-            : parse_with_step(content, given, {}, random);
+        const auto lines = std::make_shared<const std::string>(std::move(content));
+        auto result = circuit::values_read_temperature(*lines) ? parse_at_temperature(lines, given, celsius, random)
+                                                               : parse_with_step(lines, given, {}, random);
         if (celsius) {
             for (auto* config : configurations_of(result.config)) set_temperature(*config, core::celsius_to_kelvin(*celsius));
         }
@@ -864,7 +864,7 @@ private:
                                             const RandomNumbers& random) {
         const auto numbers = std::make_shared<DrawnNumbers>(random);
         const auto read = [&](Real at) {
-            return parse_with_step(*content, given, {{kTemperatureName, at}}, DrawnNumbers::from_the_first(numbers));
+            return parse_with_step(content, given, {{kTemperatureName, at}}, DrawnNumbers::from_the_first(numbers));
         };
         // The temperature stands on a line of its own, which may come after
         // the values, or is set by a command of a .CONTROL block
@@ -915,7 +915,7 @@ private:
             const util::QuietLog quiet(spdlog::level::err);  // the first reading gave its messages
             Impl parser;
             const auto again = reading_of(std::make_shared<NetlistParseResult>(parser.parse_with_step(
-                *content, given, {{kTemperatureName, celsius_of(kelvin)}}, DrawnNumbers::from_the_first(numbers))), k);
+                content, given, {{kTemperatureName, celsius_of(kelvin)}}, DrawnNumbers::from_the_first(numbers))), k);
             set_temperature(*again.config, kelvin);
             let_read_at_temperature(*again.config, k, content, given, numbers);
             again.circuit->set_simulation_config(again.config.get());
@@ -927,8 +927,8 @@ private:
 
     // The netlist with the parameters `given` and `more`; without one given,
     // the first value of a .STEP where the netlist cannot be read otherwise
-    NetlistParseResult parse_with_step(const std::string& content, const Parameters& given, const Parameters& more,
-                                       const RandomNumbers& random) {
+    NetlistParseResult parse_with_step(const std::shared_ptr<const std::string>& content, const Parameters& given,
+                                       const Parameters& more, const RandomNumbers& random) {
         Parameters initial_params = given;
         initial_params.insert(more.begin(), more.end());
         if (!given.empty()) {
@@ -941,7 +941,7 @@ private:
             // used by an element, a .PARAM or an .IF. Try the first value
             // from the deck, accepting it only if the normal parser selects
             // that sweep (after conditionals, control blocks and subcircuits).
-            std::istringstream lines(content);
+            std::istringstream lines(*content);
             std::string line;
             std::getline(lines, line);  // title
             std::size_t line_number = 1;
@@ -971,11 +971,30 @@ private:
     }
 
     // The netlist with its .CONTROL block, whose commands `reset` read it again
-    NetlistParseResult parse_circuit(const std::string& content,
+    NetlistParseResult parse_circuit(const std::shared_ptr<const std::string>& content,
                                      const std::unordered_map<std::string, Real>& initial_params,
                                      const RandomNumbers& random) {
         const auto read = [&](const std::vector<AlteredParameter>& altered) {
-            return read_circuit(content, initial_params, random, altered);
+            const auto numbers = std::make_shared<DrawnNumbers>(random);
+            auto netlist = read_circuit(*content, initial_params, DrawnNumbers::from_the_first(numbers), altered);
+            netlist->read_again = [content, initial_params, altered, numbers](
+                                      const std::map<std::string, Real>& parameters, Real kelvin) {
+                auto given = initial_params;
+                auto others = altered;
+                for (const auto& [name, value] : parameters) {
+                    std::erase_if(given, [&](const auto& p) { return util::equals_icase(p.first, name); });
+                    std::erase_if(others, [&](const auto& p) {
+                        return p.subcircuit.empty() && util::equals_icase(p.name, name);
+                    });
+                    given[name] = value;
+                }
+                // Only a netlist whose values read it has the temperature among them
+                if (const auto celsius = given.find(kTemperatureName); celsius != given.end()) {
+                    celsius->second = celsius_of(kelvin);
+                }
+                return read_circuit(*content, given, DrawnNumbers::from_the_first(numbers), others);
+            };
+            return netlist;
         };
         std::vector<std::unique_ptr<ControlledNetlist>> readings;
         readings.push_back(read({}));
@@ -994,22 +1013,59 @@ private:
 
         std::vector<NetlistReading> before_reset;
         for (auto& netlist : readings) {
-            auto& [circuit, config, evaluator, lines, alterations, source_times, warned_card_names] = *netlist;
-            circuit->set_node_shunt_capacitance(config.cshunt);
-
-            // Subcircuit bodies are read as the top level is, at expansion
-            circuit->set_subcircuit_line_reader(std::make_shared<BodyLineReader>(config, std::move(warned_card_names)));
+            complete_circuit(*netlist);
+            auto& circuit = netlist->circuit;
+            auto& config = netlist->config;
 
             measure::mark_combined_measures(config.measures);
 
-            if (!alterations.empty()) {
-                config.control_sweeps.alterations = std::make_shared<ControlAlterations>(std::move(alterations));
+            if (!netlist->alterations.empty()) {
+                config.control_sweeps.alterations = std::make_shared<ControlAlterations>(std::move(netlist->alterations));
             }
+            let_read_with_parameters(config, std::move(netlist->read_again));
             if (netlist == readings.back()) break;
             before_reset.push_back({std::move(circuit), std::make_shared<SimulationConfig>(std::move(config))});
         }
         readings.back()->config.control_sweeps.before_reset = std::move(before_reset);
         return NetlistParseResult(std::move(readings.back()->circuit), std::move(readings.back()->config));
+    }
+
+    // What a circuit needs besides its lines
+    static void complete_circuit(ControlledNetlist& netlist) {
+        netlist.circuit->set_node_shunt_capacitance(netlist.config.cshunt);
+        // Subcircuit bodies are read as the top level is, at expansion
+        netlist.circuit->set_subcircuit_line_reader(
+            std::make_shared<BodyLineReader>(netlist.config, std::move(netlist.warned_card_names)));
+    }
+
+    // SimulationConfig::read_with_parameters. The commands of the .CONTROL
+    // block are not run again: their alterations are those of `config`.
+    static void let_read_with_parameters(SimulationConfig& config, decltype(ControlledNetlist::read_again) read_again) {
+        config.read_with_parameters = [read_again = std::move(read_again),
+                                       alterations = config.control_sweeps.alterations](
+                                          const std::map<std::string, Real>& parameters, Real kelvin) {
+            const util::QuietLog quiet(spdlog::level::err);  // the first reading gave its messages
+            const auto fail = [&](const std::exception& e, std::size_t line) {
+                std::string values;
+                for (const auto& [name, value] : parameters) values += fmt::format("{} = {:g}: ", name, value);
+                throw ParseError(values + e.what(), line);
+            };
+            NetlistReading again;
+            try {
+                const std::shared_ptr<ControlledNetlist> netlist = read_again(parameters, kelvin);
+                complete_circuit(*netlist);
+                set_temperature(netlist->config, kelvin);
+                netlist->circuit->set_simulation_config(&netlist->config);
+                netlist->circuit->expand_all_subcircuits();
+                again = {{netlist, netlist->circuit.get()}, {netlist, &netlist->config}};
+            } catch (const ParseError& e) {
+                fail(e, e.line());
+            } catch (const std::runtime_error& e) {
+                fail(e, 0);
+            }
+            if (alterations) alterations->repeat_in(*again.circuit);
+            return again;
+        };
     }
 
     // The netlist up to the commands of its .CONTROL block

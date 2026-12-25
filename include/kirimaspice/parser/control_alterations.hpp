@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <functional>
 
+namespace kirimaspice::circuit { class CircuitGraph; }
 namespace kirimaspice::devices { class Device; }
 
 namespace kirimaspice::parser {
@@ -30,6 +31,11 @@ public:
     /// The settings of the circuit as those of `other`, the alterations of
     /// the same netlist read another time
     void follow(const ControlAlterations& other) { seek(other.applied_); }
+
+    /// The settings that this circuit has now, made in `circuit`: the same
+    /// netlist read again without its commands. A device that is not there,
+    /// by an .IF, has none.
+    void repeat_in(const circuit::CircuitGraph& circuit) const;
 
 private:
     struct Change {

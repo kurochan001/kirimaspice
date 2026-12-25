@@ -111,33 +111,47 @@ static std::string with_device_values(const std::string& text) {
 WaveformExpression::WaveformExpression(const std::string& text, const circuit::CircuitGraph& circuit,
                                        const std::map<std::string, Real>& parameters,
                                        const std::map<std::string, std::string>& functions)
-    : expression_(util::substitute_parameter_names(with_device_values(text), parameters), functions, parameters) {
-    if (expression_.reads_temperature()) throw std::runtime_error("it cannot read TEMPER");
-    if (expression_.reads_frequency()) throw std::runtime_error("it cannot read HERTZ");
-    if (!expression_.time_calls().empty()) throw std::runtime_error("it cannot take ddt(), sdt(), idt(), idtmod() or delay()");
-    for (std::size_t i = 0; i < expression_.nodes().size(); ++i) {
-        const auto& name = expression_.nodes()[i];
+    : text_(with_device_values(text)), own_(parameters), functions_(functions) {
+    expression_.emplace(util::substitute_parameter_names(text_, own_), functions_, own_);
+    if (expression_->reads_temperature()) throw std::runtime_error("it cannot read TEMPER");
+    if (expression_->reads_frequency()) throw std::runtime_error("it cannot read HERTZ");
+    if (!expression_->time_calls().empty()) throw std::runtime_error("it cannot take ddt(), sdt(), idt(), idtmod() or delay()");
+    for (const auto& name : expression_->nodes()) {
         if (name.starts_with('@')) {
             const auto value = device_value_signal(circuit, name);
             if (!value) throw std::runtime_error(fmt::format("the circuit has no value {}", name));
-            inputs_.push_back({&expression_.voltages()[i], *value});
+            nodes_.push_back(*value);
             continue;
         }
         if (!circuit.has_node(name)) throw std::runtime_error(fmt::format("the analysis has no signal v({})", name));
-        OutputSignal voltage;
-        voltage.first = circuit.get_node_id(name);
-        if (voltage.first == NODE_GND) continue;  // ground is constant, including in AC
-        inputs_.push_back({&expression_.voltages()[i], voltage});
+        nodes_.emplace_back().first = circuit.get_node_id(name);
     }
-    for (std::size_t i = 0; i < expression_.sources().size(); ++i) {
-        const auto& name = expression_.sources()[i];
+    for (const auto& name : expression_->sources()) {
         const auto branch = circuit.current_branch(name);
         if (!branch) throw std::runtime_error(fmt::format("the analysis has no branch current i({})", name));
-        OutputSignal current;
+        OutputSignal& current = sources_.emplace_back();
         current.current = true;
         current.branch = *branch;
-        inputs_.push_back({&expression_.currents()[i], current});
     }
+    bind();
+}
+
+void WaveformExpression::bind() {
+    inputs_.clear();
+    for (std::size_t i = 0; i < nodes_.size(); ++i) {
+        // Ground is constant, including in AC
+        const bool ground = !nodes_[i].device_value && nodes_[i].first == NODE_GND;
+        if (!ground) inputs_.push_back({&expression_->voltages()[i], nodes_[i]});
+    }
+    for (std::size_t i = 0; i < sources_.size(); ++i) inputs_.push_back({&expression_->currents()[i], sources_[i]});
+}
+
+void WaveformExpression::read_parameters(const std::shared_ptr<const Parameters>& parameters) {
+    if (parameters == parameters_) return;
+    parameters_ = parameters;
+    const Parameters& values = parameters ? *parameters : own_;
+    expression_.emplace(util::substitute_parameter_names(text_, values), functions_, values);
+    bind();
 }
 
 void WaveformExpression::linearize(const DenseVector& operating_point, std::size_t nodes) {
@@ -146,11 +160,11 @@ void WaveformExpression::linearize(const DenseVector& operating_point, std::size
         throw std::runtime_error("the operating values of devices have no small-signal response");
     }
     for (const auto& input : inputs_) *input.value = input.signal.value_in(operating_point, nodes);
-    if (!std::isfinite(expression_.evaluate(0.0))) throw std::runtime_error("non-finite value at the AC operating point");
+    if (!std::isfinite(expression_->evaluate(0.0))) throw std::runtime_error("non-finite value at the AC operating point");
     slopes_.clear();
     for (const auto& input : inputs_) {
         const Real slope = util::partial_derivative(*input.value, input.signal.current ? 1e-3 : 1.0,
-                                                    [&] { return expression_.evaluate(0.0); });
+                                                    [&] { return expression_->evaluate(0.0); });
         if (!std::isfinite(slope)) throw std::runtime_error("non-finite small-signal derivative");
         slopes_.push_back(slope);
     }

@@ -193,80 +193,115 @@ static void check_sweep_intervals(const char* line, Real intervals, std::size_t 
     }
 }
 
+// Decades and octaves have positive ends, and points between them
+static void check_logarithmic_sweep(const char* line, const StepConfig& sweep, std::size_t line_number) {
+    if (!(sweep.start_value > 0 && sweep.stop_value > 0)) {
+        throw ParseError(fmt::format("Invalid {}: start and stop values must be positive for DEC/OCT sweep", line),
+                         line_number);
+    }
+    if (!(sweep.step_value >= 1)) {
+        throw ParseError(fmt::format("Invalid {}: points per decade/octave must be >= 1", line), line_number);
+    }
+    const Real ratio = sweep.stop_value / sweep.start_value;
+    check_sweep_intervals(line, sweep.step_value * (sweep.sweep_type == StepType::DEC ? std::log10(ratio) : std::log2(ratio)),
+                          line_number);
+}
+
+// One sweep of a .DC line, from tokens[at] on, which is then behind it:
+//   [LIN] <variable> <start> <stop> <step>
+//   DEC|OCT <variable> <start> <stop> <points per decade or octave>
+//   <variable> LIST <value> <value> ...
+// with a source, a resistor, TEMP or PARAM <name> as the variable. The values
+// of a LIST end where a word is no number: the nested sweep begins with a name.
+static DCSweepConfig read_dc_sweep(const std::vector<std::string>& tokens, std::size_t& at, const ParseState& state) {
+    const auto next = [&]() -> const std::string& {
+        if (at < tokens.size()) return tokens[at++];
+        throw ParseError(fmt::format("Invalid .DC: {} values; a sweep is [LIN|DEC|OCT] <source> <start> <stop> <step> or "
+                                     "<source> LIST <value> ..., with PARAM <name> as the <source> for a parameter, "
+                                     "and a nested sweep follows it likewise",
+                                     tokens.size() - 1),
+                         state.line_number);
+    };
+    const auto keyword = [&](const char* word) {
+        const bool here = at < tokens.size() && util::equals_icase(tokens[at], word);
+        at += here;
+        return here;
+    };
+    DCSweepConfig sweep;
+    if (keyword("DEC")) sweep.sweep_type = StepType::DEC;
+    else if (keyword("OCT")) sweep.sweep_type = StepType::OCT;
+    else (void)keyword("LIN");
+    sweep.parameter = keyword("PARAM");
+    sweep.source_name = next();
+    if (sweep.parameter) {
+        const auto& known = state.config->global_params;
+        if (util::equals_icase(sweep.source_name, kTemperatureName)) {
+            throw ParseError(fmt::format("Invalid .DC: {} is the temperature of the circuit, which .DC TEMP sweeps",
+                                         sweep.source_name), state.line_number);
+        }
+        if (std::ranges::none_of(known, [&](const auto& p) { return util::equals_icase(p.first, sweep.source_name); })) {
+            throw ParseError(fmt::format("Invalid .DC: the netlist has no .PARAM {}", sweep.source_name),
+                             state.line_number);
+        }
+    }
+
+    if (sweep.sweep_type == StepType::LIN && keyword("LIST")) {
+        sweep.sweep_type = StepType::LIST;
+        const auto is_number = [](const std::string& word) {
+            return std::isdigit(static_cast<unsigned char>(word.front())) || std::strchr("+-.", word.front());
+        };
+        do {
+            sweep.list_values.push_back(parse_value_with_unit(next()));
+        } while (at < tokens.size() && is_number(tokens[at]));
+        sweep.start_value = sweep.list_values.front();
+        sweep.stop_value = sweep.list_values.back();
+        return sweep;
+    }
+    sweep.start_value = parse_value_with_unit(next());
+    sweep.stop_value = parse_value_with_unit(next());
+    sweep.step_value = parse_value_with_unit(next());
+    if (sweep.sweep_type == StepType::LIN) {
+        if (sweep.step_value == 0.0) throw ParseError("Invalid .DC: step value cannot be zero", state.line_number);
+        check_sweep_intervals(".DC", (sweep.stop_value - sweep.start_value) / sweep.step_value, state.line_number);
+    } else {
+        check_logarithmic_sweep(".DC", {sweep.source_name, sweep.sweep_type, sweep.start_value, sweep.stop_value,
+                                        sweep.step_value, {}}, state.line_number);
+    }
+    return sweep;
+}
+
 bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // Parse .DC directive (DC Sweep)
-    // Syntax 1D: .DC source_name start stop step
-    // Syntax 2D: .DC source1 start1 stop1 step1 source2 start2 stop2 step2
+    // .DC <sweep> [<nested sweep>], as PSpice writes them (read_dc_sweep)
     // Example 1D: .DC V1 0 10 1
     // Example 2D: .DC V1 0 5 0.5 V2 0 3 1
+    // Example with a parameter: .DC V1 0 5 0.5 PARAM rload LIST 1k 2k 5k
 
     // Skip if incomplete (for backward compatibility with existing tests)
-    if (tokens.size() < 5) {
+    static const std::set<std::string> kWords = {"PARAM", "LIST", "LIN", "DEC", "OCT"};
+    if (tokens.size() < 5 && std::ranges::none_of(tokens, [](const auto& token) {
+            return kWords.contains(util::to_upper_copy(token)); })) {
         spdlog::warn("Skipping incomplete .DC directive at line {} (expected: .DC source start stop step)",
                     state.line_number);
         return false;
     }
 
-    // A sweep is four values, and a nested sweep four more. Any other count
-    // is an error, as in ngspice-47 ("Bad syntax" for .dc V1 0 1 0.5 V2 0 1),
-    // not a sweep with the rest of the line dropped.
-    if (tokens.size() != 5 && tokens.size() != 9) {
-        throw ParseError(
-            fmt::format("Invalid .DC: {} values; a sweep is <source> <start> <stop> <step>, "
-                        "and a nested sweep four more",
-                        tokens.size() - 1),
-            state.line_number);
+    std::size_t at = 1;
+    DCSweepConfig sweep = read_dc_sweep(tokens, at, state);
+    if (at < tokens.size()) sweep.nested_sweep = std::make_shared<DCSweepConfig>(read_dc_sweep(tokens, at, state));
+    // Any other count of values is an error, as in ngspice-47 ("Bad syntax" for
+    // .dc V1 0 1 0.5 V2 0 1), not a sweep with the rest of the line dropped.
+    if (at < tokens.size()) {
+        throw ParseError(fmt::format("Invalid .DC: '{}' follows the nested sweep, which is the last", tokens[at]),
+                         state.line_number);
     }
-
-    // Parse primary sweep (required)
-    auto primary_sweep = std::make_shared<DCSweepConfig>();
-    primary_sweep->source_name = tokens[1];
-    primary_sweep->start_value = parse_value_with_unit(tokens[2]);
-    primary_sweep->stop_value = parse_value_with_unit(tokens[3]);
-    primary_sweep->step_value = parse_value_with_unit(tokens[4]);
-    primary_sweep->nested_sweep = nullptr;  // Will be set if 2D sweep
-
-    // Validate primary sweep
-    if (primary_sweep->step_value == 0.0) {
-        throw ParseError(fmt::format("Invalid .DC: step value cannot be zero"),
-                        state.line_number);
-    }
-    check_sweep_intervals(".DC", (primary_sweep->stop_value - primary_sweep->start_value) / primary_sweep->step_value,
-                          state.line_number);
-
-    // Check for nested sweep (2D)
-    if (tokens.size() == 9) {
-        // Parse secondary sweep
-        auto nested_sweep = std::make_shared<DCSweepConfig>();
-        nested_sweep->source_name = tokens[5];
-        nested_sweep->start_value = parse_value_with_unit(tokens[6]);
-        nested_sweep->stop_value = parse_value_with_unit(tokens[7]);
-        nested_sweep->step_value = parse_value_with_unit(tokens[8]);
-        nested_sweep->nested_sweep = nullptr;  // No 3D sweeps supported
-
-        // Validate nested sweep
-        if (nested_sweep->step_value == 0.0) {
-            throw ParseError(fmt::format("Invalid .DC: nested step value cannot be zero"),
-                            state.line_number);
-        }
-        check_sweep_intervals(".DC", (nested_sweep->stop_value - nested_sweep->start_value) / nested_sweep->step_value,
-                              state.line_number);
-
-        primary_sweep->nested_sweep = nested_sweep;
-
-        spdlog::info("Parsed .DC (2D): primary={} [{}, {}, step={}], nested={} [{}, {}, step={}]",
-                    primary_sweep->source_name,
-                    primary_sweep->start_value, primary_sweep->stop_value, primary_sweep->step_value,
-                    nested_sweep->source_name,
-                    nested_sweep->start_value, nested_sweep->stop_value, nested_sweep->step_value);
-    } else {
-        spdlog::info("Parsed .DC (1D): source={}, start={}, stop={}, step={}",
-                    primary_sweep->source_name,
-                    primary_sweep->start_value, primary_sweep->stop_value, primary_sweep->step_value);
+    for (const DCSweepConfig* read : {&std::as_const(sweep), static_cast<const DCSweepConfig*>(sweep.nested_sweep.get())}) {
+        if (!read) continue;
+        spdlog::info("Parsed .DC: {}{} [{}, {}], {} points", read->parameter ? "parameter " : "", read->source_name,
+                     read->start_value, read->stop_value, read->num_points());
     }
 
     // Store DC sweep configuration
-    state.config->dc_sweep = *primary_sweep;
+    state.config->dc_sweep = std::move(sweep);
     state.config->dc_sweep_enabled = true;
 
     return true;
@@ -1070,18 +1105,7 @@ StepConfig read_step_config(const std::vector<std::string>& tokens, std::size_t 
     }
 
     if (step_config.sweep_type == StepType::DEC || step_config.sweep_type == StepType::OCT) {
-        if (step_config.start_value <= 0 || step_config.stop_value <= 0) {
-            throw ParseError("Invalid .STEP: start and stop values must be positive for DEC/OCT sweep",
-                            line_number);
-        }
-        if (step_config.step_value < 1) {
-            throw ParseError("Invalid .STEP: points per decade/octave must be >= 1",
-                            line_number);
-        }
-        const Real ratio = step_config.stop_value / step_config.start_value;
-        check_sweep_intervals(".STEP", step_config.step_value * (step_config.sweep_type == StepType::DEC
-                                                                 ? std::log10(ratio) : std::log2(ratio)),
-                              line_number);
+        check_logarithmic_sweep(".STEP", step_config, line_number);
     }
 
     return step_config;

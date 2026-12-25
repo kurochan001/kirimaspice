@@ -38,6 +38,10 @@
   in a loop, as in ngspice-47: `alterparam r=2k`, `alterparam <subcircuit> z=1k`. They were skipped with a warning.
   So a netlist with a `reset` behind an `alter` may give other results: the `alter` ends there now.
   [Other parameter values](docs/REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block)
+- **`.DC` sweeps a parameter of the netlist,** `.dc param rload 1k 10k 1k`, and takes `DEC`, `OCT` and `LIST`,
+  as PSpice's does, alone or nested, also as the command `dc`. They were errors. In the expressions of `.PRINT DC` and
+  `.MEASURE DC` the parameters have the values of each point, also in a `.DC TEMP` where they read `TEMPER`: there they had
+  those of the circuit temperature. [Sweeps of `.DC`](docs/REFERENCE_MANUAL.md#sweeps-of-dc)
 - `.PRINT DC`, `TRAN` and `OP` and the `print` command take an expression of signals without `par('...')`,
   `v(a)-v(b)`, as the `print` of ngspice-47 does. It was left out with a warning.
 - **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and

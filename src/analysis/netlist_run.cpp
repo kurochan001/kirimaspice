@@ -54,8 +54,14 @@ void set_device_parameter(const circuit::CircuitGraph& circuit, const std::strin
     }
 }
 
-// Set the parameters of devices among `values`, also in the circuit that a
-// configuration reads for another temperature
+// A value `given` in place of the netlist's `own`, where a sweep makes that one
+// `there`: it moves with it, so that a value given as it is changes nothing
+Real moved_with(Real given, Real own, Real there) {
+    return there == own || own == 0.0 ? given : given * (there / own);
+}
+
+// Set the parameters of devices among `values`, also in the circuits that a
+// configuration reads for another temperature or another value of a parameter
 void set_device_parameters(const circuit::CircuitGraph& circuit, SimulationConfig& config,
                            const std::map<std::string, Real>& values) {
     const auto set = [values](const circuit::CircuitGraph& in) {
@@ -64,6 +70,23 @@ void set_device_parameters(const circuit::CircuitGraph& circuit, SimulationConfi
         }
     };
     set(circuit);
+    if (config.read_with_parameters) {
+        config.read_with_parameters = [read = config.read_with_parameters, values](
+                                          const std::map<std::string, Real>& parameters, Real kelvin) {
+            auto netlist = read(parameters, kelvin);
+            NetlistReading own;
+            for (const auto& [name, value] : values) {
+                if (!names_device(name)) continue;
+                if (!own.circuit) own = read({}, kelvin);
+                const std::string parameter = name.substr(name.rfind('.') + 1);
+                const auto before = device_of(*own.circuit, name)->get_parameter(parameter);
+                const auto there = device_of(*netlist.circuit, name)->get_parameter(parameter);
+                set_device_parameter(*netlist.circuit, name,
+                                     before && there ? moved_with(value, *before, *there) : value);
+            }
+            return netlist;
+        };
+    }
     if (!config.read_at_temperature) return;
     config.read_at_temperature = [read = config.read_at_temperature, set](Real kelvin) {
         auto netlist = read(kelvin);
@@ -416,24 +439,25 @@ std::vector<Real> OutputEvaluator::operator()(const Values& values, SimMode sign
     };
     Netlist netlist(with(request_, values));
     auto& config = netlist.parsed.config;
-    if (config.read_at_temperature) {
-        // The values are those at the temperature of the netlist. A sweep
-        // moves each as it moves the value that the netlist gives.
-        config.read_at_temperature = [&](Real kelvin) {
-            auto there = request_;
-            there.temperature = kelvin;
-            std::vector<std::string> names;
-            for (const auto& value : values) names.push_back(value.first);
-            const auto own = values_of(names);
-            auto moved = OutputEvaluator(there).values_of(names);
-            for (auto& [name, value] : moved) {
-                const Real given = values.at(name);
-                value = value == own.at(name) || own.at(name) == 0.0 ? given : given * (value / own.at(name));
-            }
-            const auto again = std::make_shared<Netlist>(with(there, moved));
-            return NetlistReading{{again, again->parsed.circuit.get()}, {again, &again->parsed.config}};
-        };
-    }
+    // The values are those of the netlist as it stands. A sweep of the
+    // temperature or of a parameter moves each as it moves the value that the
+    // netlist gives; a parameter that it sweeps has the values of the sweep.
+    const auto netlist_at = [&](const Values& swept, Real kelvin) {
+        auto there = with(request_, swept);
+        there.temperature = kelvin;
+        std::vector<std::string> names;
+        for (const auto& value : values) names.push_back(value.first);
+        const auto own = values_of(names);
+        auto moved = OutputEvaluator(there).values_of(names);
+        for (auto& [name, value] : moved) {
+            if (std::ranges::any_of(swept, [&](const auto& p) { return util::equals_icase(p.first, name); })) continue;
+            value = moved_with(values.at(name), own.at(name), value);
+        }
+        const auto again = std::make_shared<Netlist>(with(there, moved));
+        return NetlistReading{{again, again->parsed.circuit.get()}, {again, &again->parsed.config}};
+    };
+    config.read_with_parameters = netlist_at;
+    if (config.read_at_temperature) config.read_at_temperature = [&](Real kelvin) { return netlist_at({}, kelvin); };
     return outputs_of(*netlist.parsed.circuit, config, signals, outputs);
 }
 

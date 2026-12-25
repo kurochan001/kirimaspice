@@ -366,7 +366,7 @@ struct StepConfig {
             const Real density = std::max(1.0, std::trunc(step_value));
             const Real intervals = std::floor(std::abs(log_stop - log_start) * density);
             if (!(intervals < static_cast<Real>(points.max_size()))) {
-                throw std::length_error(".STEP has too many logarithmic sweep points");
+                throw std::length_error("a sweep has too many logarithmic points");
             }
             const auto count = static_cast<std::size_t>(intervals);
             points.reserve(count + 1);
@@ -766,21 +766,37 @@ struct OptimizerResult {
 };
 
 /// DC sweep configuration
-/// Describes a DC sweep analysis where a voltage or current source is varied
+/// Describes a DC sweep analysis where a source, a resistor, the temperature or a
+/// parameter of the netlist is varied
 /// Note: DCSweepPoint and DCSweepResult are defined in matrix_types.hpp due to DenseVector dependency
 struct DCSweepConfig {
-    std::string source_name = "";  ///< Name of source to sweep (e.g., "V1", "I1")
-    Real start_value = 0.0;         ///< Starting value [V or A]
-    Real stop_value = 0.0;          ///< Ending value [V or A]
-    Real step_value = 1.0;          ///< Step size [V or A]
+    std::string source_name = "";  ///< Voltage or current source, resistor, TEMP, or the parameter to sweep
+    Real start_value = 0.0;         ///< Starting value [V, A, ohm or C]
+    Real stop_value = 0.0;          ///< Ending value
+    Real step_value = 1.0;          ///< Step size (LIN), or points per decade or octave (DEC, OCT)
 
     /// Optional nested sweep (for 2D sweeps)
     /// Example: .dc V1 0 5 0.5 V2 0 3 1
     std::shared_ptr<DCSweepConfig> nested_sweep = nullptr;
 
+    /// source_name is a global parameter of the netlist, which is read again
+    /// for each value (SimulationConfig::read_with_parameters)
+    bool parameter = false;
+    StepType sweep_type = StepType::LIN;
+    std::vector<Real> list_values{};  ///< those of a LIST
+
+    /// The swept values in their order
+    std::vector<Real> values() const {
+        // A linear sweep goes from start to stop, whatever the sign of its step
+        const Real size = std::abs(step_value);
+        const Real step = sweep_type == StepType::LIN && stop_value < start_value ? -size : size;
+        return StepConfig{source_name, sweep_type, start_value, stop_value, step, list_values}.generate_points();
+    }
+
     /// Number of points in this sweep
     std::size_t num_points() const {
-        return linear_sweep_point_count(start_value, stop_value, step_value);
+        return sweep_type == StepType::LIN ? linear_sweep_point_count(start_value, stop_value, step_value)
+                                           : values().size();
     }
 };
 
@@ -879,6 +895,14 @@ struct SimulationConfig {
     /// analysis at another one needs the circuit from here, whose subcircuits
     /// are expanded.
     std::function<NetlistReading(Real)> read_at_temperature;
+
+    /// Reads the netlist again with other values of global parameters, by
+    /// their names, at a temperature [K]: a DC sweep of a parameter takes each
+    /// of its circuits from here. The random numbers are the same ones, the
+    /// subcircuits are expanded, and the alterations in force in the circuit
+    /// of this configuration (ControlSweeps::alterations) are made. Set in
+    /// every netlist that the parser has read.
+    std::function<NetlistReading(const std::map<std::string, Real>&, Real)> read_with_parameters;
 
     // DC sweep
     DCSweepConfig dc_sweep;   ///< .DC sweep configuration (supports nested/2D sweeps)

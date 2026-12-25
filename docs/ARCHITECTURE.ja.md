@@ -103,7 +103,9 @@ flowchart LR
    `SimulationConfig` で 1 回ずつ実行します（`.TEMP` がなければ 1 回です）。ネットリストの値が `TEMPER` を読むとき、
    パーサーは `SimulationConfig::read_at_temperature` を設定します。これは、同じ乱数でネットリストを読み直し、一つの温度の、
    展開済みの回路を返す関数です。ここでは `.TEMP` の値ごとに、`DCSolver::solve_sweep` では `.DC TEMP` の点ごとに、
-   回路をこれから受け取ります。
+   回路をこれから受け取ります。`.DC PARAM` は、どのネットリストにもある `SimulationConfig::read_with_parameters` から
+   回路を受け取ります。これは、`.CONTROL` ブロックを実行し直さずに、パラメーターの別の値で行を読み、そのとき有効な `alter` の
+   値を入れます。
 
 | ネットリストにあるもの | 実行するもの | 標準出力 | ファイル |
 | --- | --- | --- | --- |

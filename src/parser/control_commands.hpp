@@ -126,6 +126,9 @@ struct ControlledNetlist {
     ControlAlterations alterations;
     std::vector<std::shared_ptr<TimedSourceWaveform>> pending_source_times;
     std::set<std::string> warned_card_names;
+    /// Reads the netlist again as this one was, up to the commands, with
+    /// other values of global parameters and at a temperature [K]
+    std::function<std::unique_ptr<ControlledNetlist>(const std::map<std::string, Real>&, Real)> read_again;
 };
 
 // Reads the netlist with other values of parameters

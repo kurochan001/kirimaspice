@@ -1356,105 +1356,140 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
     // The loops, the inner one first
     struct Loop {
         const DCSweepConfig& sweep;
-        std::size_t points;
-
-        Real value(std::size_t k) const {
-            const Real direction = sweep.stop_value >= sweep.start_value ? 1.0 : -1.0;
-            const Real at = sweep.start_value + direction * std::abs(sweep.step_value) * static_cast<Real>(k);
-            return direction > 0 ? std::min(at, sweep.stop_value) : std::max(at, sweep.stop_value);
-        }
+        std::vector<Real> values;
+        // Each value has a circuit of its own, from the netlist read again: a
+        // parameter, and TEMP where values of the netlist read TEMPER
+        bool rereads;
     };
     std::vector<Loop> loops;
     // A circuit with what the loops set in it, in their order
     struct Swept {
         DCSolver* solver;
-        std::vector<SweptQuantity> quantities;
+        std::vector<SweptQuantity> quantities;  // of a loop that reads the netlist again, nothing to set
+        std::vector<std::optional<Real>> set;   // what they are set to
         NetlistReading netlist;
+        std::shared_ptr<const std::map<std::string, Real>> parameters;
         std::unique_ptr<DCSolver> own;
     };
-    Swept here{this, {}, {}, nullptr};
-    std::optional<std::size_t> temperature;  // the loop over TEMP
+    const SweptQuantity nothing{[](Real) {}, [] {}, -std::numeric_limits<Real>::infinity()};
+    Swept here{this, {}, {}, {}, nullptr, nullptr};
     for (const DCSweepConfig* sweep : {&config, static_cast<const DCSweepConfig*>(config.nested_sweep.get())}) {
         if (!sweep) continue;
-        spdlog::info("DC sweep of {}: [{}, {}], step {}", sweep->source_name, sweep->start_value, sweep->stop_value,
-                     sweep->step_value);
-        const auto quantity = swept_quantity(sweep->source_name);
+        const auto quantity = sweep->parameter ? std::optional(nothing) : swept_quantity(sweep->source_name);
+        Loop loop{*sweep, sweep->values(), sweep->parameter};
+        spdlog::info("DC sweep of {}: {} points", sweep->source_name, loop.values.size());
         if (!quantity) {
-            spdlog::error("DC Sweep: no voltage source, current source or resistor '{}'; TEMP is the temperature",
-                          sweep->source_name);
-        } else if (!(std::min(sweep->start_value, sweep->stop_value) > quantity->above)) {
+            const bool is_parameter = std::ranges::any_of(config_.global_params, [&](const auto& p) {
+                return util::equals_icase(p.first, sweep->source_name);
+            });
+            spdlog::error("DC Sweep: no voltage source, current source or resistor '{}'; {}", sweep->source_name,
+                          is_parameter ? fmt::format("the parameter is swept by .DC PARAM {}", sweep->source_name)
+                                       : "TEMP is the temperature");
+        } else if (sweep->parameter && !config_.read_with_parameters) {
+            spdlog::error("DC Sweep: the circuit has no netlist to read with another value of '{}'", sweep->source_name);
+        } else if (loop.values.empty() || !(std::ranges::min(loop.values) > quantity->above)) {
             spdlog::error("DC Sweep: the values of '{}' must be above {}", sweep->source_name, quantity->above);
         } else {
-            if (util::equals_icase(sweep->source_name, "TEMP")) temperature = loops.size();
-            loops.push_back({*sweep, sweep->num_points()});
+            loop.rereads = loop.rereads || (util::equals_icase(sweep->source_name, "TEMP") && config_.read_at_temperature);
+            loops.push_back(std::move(loop));
             here.quantities.push_back(*quantity);
             continue;
         }
         return result.status = ConvergenceStatus::NUMERICAL_ERROR;
     }
+    here.set.resize(loops.size());
     const Loop& inner = loops.front();
     const Loop* outer = loops.size() > 1 ? &loops.back() : nullptr;
-    const std::size_t outer_points = outer ? outer->points : 1;
-    result.points.reserve(outer_points * inner.points);
+    const std::size_t outer_points = outer ? outer->values.size() : 1;
+    result.points.reserve(outer_points * inner.values.size());
 
     // ITL2 is the limit of the iterations of a point
     const std::uint32_t max_iterations = config_.dc.max_iterations;
     if (config_.dc.dc_sweep_max_iterations > 0) config_.dc.max_iterations = config_.dc.dc_sweep_max_iterations;
+    const struct AtTheEnd {
+        std::function<void()> put_back;
+        ~AtTheEnd() { put_back(); }
+    } at_the_end{[&] {
+        config_.dc.max_iterations = max_iterations;
+        for (const SweptQuantity& quantity : here.quantities) quantity.restore();
+    }};
 
-    // Where values of the netlist read TEMPER, each temperature has a circuit
-    // of its own
-    const bool rereads = temperature && config_.read_at_temperature;
-    std::map<Real, Swept> at_temperature;
-    const auto circuit_at = [&](Real celsius) -> Swept* {
-        const auto [it, added] = at_temperature.try_emplace(celsius);
+    // The circuits that were read again, by the values of the loops that do so
+    const bool rereads = std::ranges::any_of(loops, &Loop::rereads);
+    std::map<std::vector<Real>, Swept> read;
+    const auto circuit_at = [&](const std::vector<Real>& values) -> Swept* {
+        std::vector<Real> key;
+        std::map<std::string, Real> parameters;
+        std::string place;
+        Real kelvin = config_.temperature;
+        for (std::size_t l = 0; l < loops.size(); ++l) {
+            if (!loops[l].rereads) continue;
+            key.push_back(values[l]);
+            if (!place.empty()) place += ", ";
+            if (loops[l].sweep.parameter) {
+                parameters[loops[l].sweep.source_name] = values[l];
+                place += fmt::format("{} = {}", loops[l].sweep.source_name, values[l]);
+            } else {
+                kelvin = core::celsius_to_kelvin(values[l]);
+                place += fmt::format("{} C", values[l]);
+            }
+        }
+        const auto [it, added] = read.try_emplace(std::move(key));
         Swept& swept = it->second;
         if (!added) return &swept;
         SimulationConfig own = config_;
-        own.temperature = core::celsius_to_kelvin(celsius);
+        own.temperature = kelvin;
         own.read_at_temperature = nullptr;
-        swept.netlist = config_.read_at_temperature(own.temperature);
+        own.read_with_parameters = nullptr;
+        swept.netlist = parameters.empty() ? config_.read_at_temperature(kelvin)
+                                           : config_.read_with_parameters(parameters, kelvin);
         if (swept.netlist.circuit->get_node_names() != circuit_.get_node_names() ||
             swept.netlist.circuit->branch_names() != circuit_.branch_names()) {
-            spdlog::error("DC Sweep: an .IF that reads TEMPER gives the circuit other nodes or sources at {} C", celsius);
+            spdlog::error("DC Sweep: an .IF{} gives the circuit other nodes or sources at {}",
+                          parameters.empty() ? " that reads TEMPER" : "", place);
             return nullptr;
         }
+        swept.parameters = std::make_shared<const std::map<std::string, Real>>(swept.netlist.config->global_params);
         swept.own = std::make_unique<DCSolver>(*swept.netlist.circuit, own, execution_);
         swept.solver = swept.own.get();
+        swept.set.resize(loops.size());
         apply_temperature_to_devices(*swept.netlist.circuit, own.temperature, own.gmin);
         apply_voltage_limiting_option(*swept.netlist.circuit, own);
         for (const Loop& loop : loops) {
-            auto quantity = swept.solver->swept_quantity(loop.sweep.source_name);
-            if (!quantity) return nullptr;
+            auto quantity = loop.rereads ? std::optional(nothing) : swept.solver->swept_quantity(loop.sweep.source_name);
+            if (!quantity) {
+                spdlog::error("DC Sweep: an .IF leaves the circuit without '{}' at {}", loop.sweep.source_name, place);
+                return nullptr;
+            }
             swept.quantities.push_back(std::move(*quantity));
         }
         return &swept;
     };
-    const auto finish = [&] {
-        config_.dc.max_iterations = max_iterations;
-        for (const SweptQuantity& quantity : here.quantities) quantity.restore();
-    };
 
     for (std::size_t j = 0; j < outer_points; ++j) {
-        if (outer && !rereads) here.quantities.back().set(outer->value(j));
         // Each inner sweep starts anew, as in ngspice, so that a circuit
         // with hysteresis does not enter it in the state the sweep before
         // ended in; its other points go on from the one before them
         // (solve_sweep_point)
         DenseVector previous;
         const Swept* last = nullptr;
-        for (std::size_t i = 0; i < inner.points; ++i) {
+        for (std::size_t i = 0; i < inner.values.size(); ++i) {
             DCSweepPoint point;
-            point.sweep_value = inner.value(i);
-            if (outer) point.nested_sweep_value = outer->value(j);
-            Swept* const present = rereads ? circuit_at(*temperature == 0 ? inner.value(i) : outer->value(j)) : &here;
+            point.sweep_value = inner.values[i];
+            std::vector<Real> values{point.sweep_value};
+            if (outer) values.push_back(outer->values[j]);
+            if (outer) point.nested_sweep_value = values.back();
+            Swept* const present = rereads ? circuit_at(values) : &here;
             if (!present) {
-                finish();
                 result.points.clear();
                 return result.status = ConvergenceStatus::NUMERICAL_ERROR;
             }
             Swept& swept = *present;
-            if (outer && rereads && *temperature != 1) swept.quantities.back().set(outer->value(j));
-            if (!rereads || *temperature != 0) swept.quantities.front().set(point.sweep_value);
+            for (std::size_t l = loops.size(); l-- > 0;) {
+                if (loops[l].rereads || swept.set[l] == values[l]) continue;
+                swept.quantities[l].set(values[l]);
+                swept.set[l] = values[l];
+            }
 
             if (last && last != &swept) {
                 // An .IF may give the two circuits other elements
@@ -1467,15 +1502,17 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
                 }
             }
             last = &swept;
-            // Only a sweep of TEMP inside another comes back to a temperature
-            if (rereads && !(outer && *temperature == 0)) {
-                std::erase_if(at_temperature, [&](const auto& entry) { return &entry.second != &swept; });
+            // Only an inner loop that reads again comes back to its circuits,
+            // where the outer one does not
+            if (rereads && !(outer && !outer->rereads)) {
+                std::erase_if(read, [&](const auto& entry) { return &entry.second != &swept; });
             }
 
             DenseVector solution;
             SolverStats stats;
             point.status = swept.solver->solve_sweep_point(previous, solution, stats);
             point.iterations = stats.total_iterations;
+            point.parameters = swept.parameters;
             result.total_iterations += stats.total_iterations;
             if (point.status == ConvergenceStatus::SUCCESS) {
                 const std::size_t node_count = std::min<std::size_t>(mna_.num_nodes, solution.size());
@@ -1492,7 +1529,6 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
             result.points.push_back(std::move(point));
         }
     }
-    finish();
 
     const std::chrono::duration<Real> elapsed = high_resolution_clock::now() - start_time;
     spdlog::info("DC Sweep completed: {} points, {} total iterations ({:.3f} ms)", result.points.size(),
