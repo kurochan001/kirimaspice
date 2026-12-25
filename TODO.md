@@ -202,6 +202,10 @@ commit.
 - [x] **Level-1 MOS intrinsic gate capacitance from `TOX`** (M). Meyer's capacitances, in the same code as level 3's, on cards that give `TOX`. [Reference manual](docs/REFERENCE_MANUAL.md)
 - [x] **The diode's remaining parameters** (S): `FC`, `KF`, `AF`, `TNOM`,
   `EG` and `XTI` are read from the card, with the values of ngspice-45.2.
+- [x] **The complete diode card** (M): recombination, high injection,
+  tunnelling, the sidewall, PSpice's soft breakdown and every temperature
+  coefficient, against ngspice-47 and the PSpice Reference Guide.
+  [Diode cards](docs/REFERENCE_MANUAL.md#diode-cards)
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
   Implemented in `cf89994` and covered by the inverter-chain regression enabled in `2e68dfe`.
 - [x] **BSIM4 intrinsic capacitance for `CAPMOD=0` and `1`, and source

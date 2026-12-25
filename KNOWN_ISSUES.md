@@ -88,15 +88,11 @@ document also lists differences not decided there.
   with R1 on node `a` and R2 on node `c`, both programs make `c_vmeas_0`
   and `a_vmeas_1` (run on 2026-12-06). For ngspice-45.2 this is not
   confirmed.
-- **The diode reads `IS`, `N`, `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`,
-  `FC`, `XTI`, `EG`, `TNOM`, `KF` and `AF` only, and names the others in
-  a warning.** For BJT junction charges and level-1 and level-3 MOSFET gate
-  overlaps, see the [device integration table](docs/TRANSIENT_ANALYSIS.md#device-model-limits).
-  A top-level `.OPTIONS TNOM` supplies the default for cards that omit `TNOM`, including
-  level-1 MOSFETs. Inside a `.SUBCKT`, the simulator warns and ignores the
-  option. ngspice-47 applies it globally when that subcircuit is instantiated
-  (checked 2026-12-17). The diode's
-  currents differ from ngspice-45.2's by 6·10<sup>−6</sup> at most with
+- **The diode has no `VP`, no self-heating (`RTH0`, `CTH0`) and no `LEVEL=3`,**
+  and names them in a warning. Where its other parameters give other
+  results than in ngspice-47 and PSpice is listed under
+  [Diodes in ngspice and PSpice](docs/REFERENCE_MANUAL.md#diodes-in-ngspice-and-pspice).
+  Its currents differ from ngspice-45.2's by 6·10<sup>−6</sup> at most with
   `XTI`, `EG` and `TNOM` on the card; 5.5·10<sup>−6</sup> of that is in
   the thermal voltage at 27 °C, where the 2019 values of k and q, which
   kirimaspice takes, and those of 2014 give by hand this program's
@@ -106,6 +102,12 @@ document also lists differences not decided there.
   A negative `KF` of the diode is named in a warning and not used;
   ngspice-45.2 takes it and gives NaN for the flicker noise and for the
   spectrum (run 2026-11-29).
+- **Notes on other cards.** For BJT junction charges and level-1 and level-3 MOSFET gate
+  overlaps, see the [device integration table](docs/TRANSIENT_ANALYSIS.md#device-model-limits).
+  A top-level `.OPTIONS TNOM` supplies the default for cards that omit `TNOM`, including
+  level-1 MOSFETs. Inside a `.SUBCKT`, the simulator warns and ignores the
+  option. ngspice-47 applies it globally when that subcircuit is instantiated
+  (checked 2026-12-17).
   Level 3 names `LAMBDA` and a negative `KF` on the card in a warning and
   does not use them. `LAMBDA` is no parameter of ngspice-45.2's level 3
   either ("unrecognized parameter", run 2026-11-29).

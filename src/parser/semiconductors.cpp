@@ -7,6 +7,7 @@
 
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/diode.hpp"
+#include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
@@ -54,107 +55,78 @@ static const ModelDefinition* card_named_as_keyword(const std::string& keyword, 
     return nullptr;
 }
 
-// A negative series resistance of a card (RE and RC of a bipolar transistor,
-// RD and RS of a level-3 MOSFET) is not put in the circuit
-// (CircuitGraph::series_resistor_node takes the positive ones) and is named,
-// once per card. ngspice-45.2 puts the negative resistance in the circuit.
-static void warn_negative_series_resistances(
+// A value of a card that has no meaning below 0 is not used and is named, once
+// per card. A series resistance (RE and RC of a bipolar transistor, RD and RS
+// of a level-3 MOSFET) is not put in the circuit then
+// (CircuitGraph::series_resistor_node takes the positive ones); ngspice-45.2
+// puts the negative resistance in the circuit.
+static void warn_negative_values(
     ParseState& state, const std::string& what,
-    std::initializer_list<std::pair<const char*, Real>> resistances) {
-    for (const auto& [name, value] : resistances) {
+    std::initializer_list<std::pair<const char*, Real>> values) {
+    for (const auto& [name, value] : values) {
         if (value < 0.0 && state.warned_card_names.insert(what + ": negative " + name).second) {
             spdlog::warn("{}: a negative {} is not used", what, name);
         }
     }
 }
 
+// The parameters of a diode's card. Every name that the diode does not use is
+// named in a warning.
+static devices::DiodeParams read_diode_card(const ModelDefinition& model, const std::string& name, ParseState& state) {
+    using P = devices::DiodeParams;
+    P card;
+    card.tnom = state.default_tnom_kelvin();
+    std::vector<std::string> unused;
+    for (const auto& [key, value] : model.params) {
+        const auto parameter = P::named(key);
+        if (parameter) {
+            card.*parameter = parameter == &P::tnom ? core::celsius_to_kelvin(value) : value;
+        } else if (key != "level" || value != 1.0) {
+            unused.push_back(key);
+        }
+    }
+    const std::string what = "Diode model " + name;
+    warn_unused_card_names(state, what, unused);
+
+    // A negative value of these has no meaning. BV, IBV and the knee currents
+    // are not there when they are 0, as in ngspice-47.
+    const std::pair<const char*, Real P::*> not_negative[] = {
+        {"RS", &P::rs}, {"RSW", &P::rsw}, {"TT", &P::tt}, {"KF", &P::kf}, {"BV", &P::bv}, {"IBV", &P::ibv},
+        {"IBVL", &P::ibvl}, {"IKF", &P::ikf}, {"IKR", &P::ikr}, {"IKP", &P::ikp}, {"JSW", &P::jsw},
+        {"ISR", &P::isr}, {"JTUN", &P::jtun}, {"JTUNSW", &P::jtunsw}};
+    for (const auto& [parameter_name, parameter] : not_negative) {
+        warn_negative_values(state, what, {{parameter_name, card.*parameter}});
+        if (card.*parameter < 0.0) card.*parameter = P{}.*parameter;
+    }
+    if (card.ibv == 0.0) card.ibv = P{}.ibv;
+    if (const char* error = card.error()) {
+        throw ParseError(fmt::format("{}: {}", what, error), state.line_number);
+    }
+    return card;
+}
+
 void parse_diode_device(const std::vector<std::string>& tokens, const std::string& dev_name, ParseState& state) {
-    // Diode: D<name> <anode> <cathode> [model_name] [is=<value> n=<value>]
-    // The card gives IS, N, CJO (or CJ0), VJ (or PB) and M (or MJ), with the
-    // defaults of ngspice-47 (1e-14 A, 1, 0, 1 V, 0.5), RS, TT, BV and IBV,
-    // and, with the defaults of ngspice-45.2 (run 2026-11-29), FC (0.5),
-    // XTI, EG and TNOM (in degrees Celsius) of the temperature laws (3,
-    // 1.11 eV, 27), and KF and AF of the flicker noise (0, 1); the element
-    // line may give IS and N. Every other name is not used and is named in a
-    // warning.
+    // D<name> <anode> <cathode> [<model> [<area>]] [IS=<v>] [N=<v>] [AREA=<v>] [PJ=<v>]
+    // The defaults of a line without a model are those of an empty card.
     if (tokens.size() < 3) {
         throw ParseError("Invalid diode syntax: D<name> <anode> <cathode> [model | parameters]", state.line_number);
     }
-    std::string anode = tokens[1];
-    std::string cathode = tokens[2];
+    const std::string& anode = tokens[1];
+    const std::string& cathode = tokens[2];
 
-    Real is = 1e-14;
-    Real n = 1.0;
-    Real cj0 = 0.0;
-    Real vj = 1.0;
-    Real m = 0.5;
-    Real tt = 0.0;   // transit time
-    Real bv = 0.0;   // breakdown voltage, none when 0
-    Real ibv = 0.0;  // current at BV, the device's 1 mA when 0
-    Real rs = 0.0;   // series resistance
-    Real fc = 0.5;   // the depletion capacitance is a straight line from FC VJ on
-    Real xti = 3.0;  // IS(T): the exponent of T/TNOM
-    Real eg = 1.11;  // IS(T): the energy gap [eV]
-    Real tnom = state.default_tnom_kelvin();
-    Real kf = 0.0;   // flicker noise KF |Id|^AF / f
-    Real af = 1.0;
-    Real area = 1.0;  // scales IS, CJO and IBV, and divides RS
-
-    // Check if tokens[3] is a model reference
+    devices::DiodeParams card;
+    card.tnom = state.default_tnom_kelvin();
     size_t param_start = 3;
-    if (tokens.size() > 3) {
-        std::string potential_model = tokens[3];
-        std::transform(potential_model.begin(), potential_model.end(),
-                     potential_model.begin(), ::toupper);
-
-        // Check if it's a parameter (contains '=')
-        if (potential_model.find('=') == std::string::npos) {
-            // It's a model reference
-            const ModelDefinition* found_model = state.config->find_model(potential_model);
-            if (found_model != nullptr) {
-                const ModelDefinition& model = *found_model;
-
-                // Verify model type
-                if (model.device_type != DeviceType::DIODE) {
-                    throw ParseError(fmt::format("Model {} is not a DIODE model", potential_model),
-                                   state.line_number);
-                }
-
-                std::vector<std::string> unused;
-                for (const auto& [key, value] : model.params) {
-                    if (key == "is") is = value;
-                    else if (key == "n") n = value;
-                    else if (key == "cjo" || key == "cj0") cj0 = value;
-                    else if (key == "vj" || key == "pb") vj = value;
-                    else if (key == "m" || key == "mj") m = value;
-                    else if (key == "tt") tt = value;
-                    else if (key == "bv") bv = value;
-                    else if (key == "rs") rs = value;
-                    else if (key == "ibv") ibv = value;
-                    else if (key == "fc") fc = value;
-                    else if (key == "xti") xti = value;
-                    else if (key == "eg") eg = value;
-                    else if (key == "tnom") tnom = core::celsius_to_kelvin(value);
-                    else if (key == "kf") kf = value;
-                    else if (key == "af") af = value;
-                    else unused.push_back(key);
-                }
-                warn_unused_card_names(state, "Diode model " + potential_model, unused);
-                // ngspice-45.2 takes any FC and has no capacitance (NaN) above
-                // VJ for one from 1 on; here that card is an error
-                if (!(fc < 1.0)) {
-                    throw ParseError(fmt::format("Diode model {}: FC must be below 1 (got {})",
-                                                 potential_model, fc),
-                                     state.line_number);
-                }
-
-                param_start = 4;  // Skip model name in parameter parsing
-            }
-            else {
-                throw UnresolvedDefinition(fmt::format("Undefined diode model: {}", potential_model),
-                                      state.line_number);
-            }
+    if (tokens.size() > 3 && tokens[3].find('=') == std::string::npos) {
+        std::string name = tokens[3];
+        std::transform(name.begin(), name.end(), name.begin(), ::toupper);
+        const ModelDefinition* model = state.config->find_model(name);
+        if (!model) throw UnresolvedDefinition(fmt::format("Undefined diode model: {}", name), state.line_number);
+        if (model->device_type != DeviceType::DIODE) {
+            throw ParseError(fmt::format("Model {} is not a DIODE model", name), state.line_number);
         }
+        card = read_diode_card(*model, name, state);
+        param_start = 4;
     }
 
     // Parse optional parameters (can override model parameters)
@@ -164,22 +136,24 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
 
         size_t eq_pos = param.find('=');
         if (eq_pos != std::string::npos) {
-            std::string key = param.substr(0, eq_pos);
-            std::string value_str = param.substr(eq_pos + 1);
-
+            const std::string key = param.substr(0, eq_pos), value_str = param.substr(eq_pos + 1);
             const Real value = read_element_value(value_str, state);
-
             if (key == "is") {
-                is = value;
+                card.is = value;
             } else if (key == "n") {
-                n = value;
+                card.n = value;
             } else if (key == "area") {
-                area = read_area(value_str, dev_name, state);
+                card.area = read_area(value_str, dev_name, state);
+            } else if (key == "pj" || key == "perim") {
+                if (!(value >= 0.0)) {
+                    throw ParseError(fmt::format("{}: PJ must not be negative", dev_name), state.line_number);
+                }
+                card.pj = value;
             } else {
                 warn_unused_token(state, dev_name, tokens[i]);
             }
         } else if (i == 4 && param_start == 4 && is_positional_area(tokens[i])) {
-            area = read_area(tokens[i], dev_name, state);
+            card.area = read_area(tokens[i], dev_name, state);
         } else {
             warn_unused_token(state, dev_name, tokens[i]);
         }
@@ -187,29 +161,26 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
 
     // RS, as in SPICE: the junction sits between an internal node and the
     // cathode, and RS between the anode and that node
-    std::string junction_anode = anode;
-    if (rs > 0.0) {
-        junction_anode = dev_name + "#internal";
-        state.circuit->add_resistor(dev_name + "#rs", anode, junction_anode, rs / (area * state.copies));
+    const auto add = [&](const std::string& name, const std::string& node, const std::string& resistor,
+                         const devices::DiodeParams& junction) {
+        std::string junction_anode = anode;
+        if (junction.rs > 0.0) {
+            junction_anode = node;
+            state.circuit->add_resistor(resistor, anode, junction_anode, junction.rs / (junction.area * state.copies));
+            static_cast<devices::Resistor&>(*state.circuit->get_device(resistor))
+                .set_temperature_coefficients(junction.trs1, junction.trs2, junction.tnom);
+        }
+        state.circuit->add_diode(name, junction_anode, cathode, junction);
+        state.circuit->get_device(name)->set_parallel_copies(state.copies);
+    };
+    // With RSW the sidewall is a diode of its own, with its own resistance
+    std::optional<devices::DiodeParams> sidewall;
+    if (card.rsw > 0.0 && card.pj > 0.0) {
+        sidewall = card.sidewall();
+        card.pj = 0.0;
     }
-    state.circuit->add_diode(dev_name, junction_anode, cathode, is, n, cj0, vj, m, xti, eg, tnom);
-    auto diode = state.circuit->get_device(dev_name);
-    if (tt != 0.0) {
-        diode->set_parameter("tt", tt);
-    }
-    if (bv != 0.0) {
-        diode->set_parameter("bv", bv);
-    }
-    if (ibv != 0.0) {
-        diode->set_parameter("ibv", ibv);
-    }
-    diode->set_parameter("fc", fc);
-    diode->set_parameter("kf", kf);
-    diode->set_parameter("af", af);
-    static_cast<devices::Diode&>(*diode).set_area(area);
-    diode->set_parallel_copies(state.copies);
-    spdlog::debug("Added diode: {} {} {} Is={:.3e}A N={:.3f} Cj0={:.3e}F Vj={:.3f}V M={:.3f}",
-                  dev_name, anode, cathode, is, n, cj0, vj, m);
+    add(dev_name, dev_name + "#internal", dev_name + "#rs", card);
+    if (sidewall) add(dev_name + "#sw", dev_name + "#internalsw", dev_name + "#rsw", *sidewall);
 }
 
 // The name of a switch's model on an S or W line, and ON or OFF after it. The
@@ -914,7 +885,7 @@ void parse_bjt_device(const std::vector<std::string>& tokens, const std::string&
         state.warned_card_names.insert("BJT " + type_or_model + ": fc limited").second) {
         spdlog::warn("BJT model {}: FC limited to {}", type_or_model, devices::kBjtMaxFc);
     }
-    warn_negative_series_resistances(state, "BJT model " + type_or_model,
+    warn_negative_values(state, "BJT model " + type_or_model,
                                      {{"RB", params.rb}, {"RBM", params.rbm}, {"RE", params.re}, {"RC", params.rc}});
     params = params.sized(area, state.copies);
     state.circuit->add_bjt(dev_name, collector, base, emitter, pnp, params, substrate);
@@ -993,9 +964,9 @@ static std::pair<Real, Real> level1_contact_resistances(ParseState& state, const
     const Real nrd = mos_parameter(instance, "nrd", 1.0), nrs = mos_parameter(instance, "nrs", 1.0);
     const Real rd = mos_parameter(card, "rd", std::max(sheet, 0.0) * std::max(nrd, 0.0));
     const Real rs = mos_parameter(card, "rs", std::max(sheet, 0.0) * std::max(nrs, 0.0));
-    warn_negative_series_resistances(state, "MOSFET model " + model->name + " (level 1)",
+    warn_negative_values(state, "MOSFET model " + model->name + " (level 1)",
                                      {{"RSH", sheet}, {"RD", rd}, {"RS", rs}});
-    warn_negative_series_resistances(state, device, {{"NRD", nrd}, {"NRS", nrs}});
+    warn_negative_values(state, device, {{"NRD", nrd}, {"NRS", nrs}});
     // set_parallel_multiplier retains the device default of one for invalid M.
     const Real scale = copies > 0.0 && std::isfinite(copies) ? copies : 1.0;
     return {rd / scale, rs / scale};
@@ -1350,9 +1321,9 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         } else {
             spdlog::warn("{}: MOSFET parallel multiplier M must be positive and finite; keeping 1", dev_name);
         }
-        warn_negative_series_resistances(state, "MOSFET model " + type_or_model + " (level 3)",
+        warn_negative_values(state, "MOSFET model " + type_or_model + " (level 3)",
                                          {{"RD", level3_params.rd}, {"RS", level3_params.rs}, {"RSH", level3_params.rsh}});
-        warn_negative_series_resistances(state, dev_name, {{"NRD", level3_params.nrd}, {"NRS", level3_params.nrs}});
+        warn_negative_values(state, dev_name, {{"NRD", level3_params.nrd}, {"NRS", level3_params.nrs}});
         // LAMBDA is no parameter of SPICE's level 3, and no analysis uses it
         std::vector<std::string> unused;
         if (model.params.count("lambda")) unused.push_back("lambda");

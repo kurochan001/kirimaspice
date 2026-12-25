@@ -36,6 +36,7 @@ class VoltageSource;
 class CurrentSource;
 class BehavioralSource;
 class Diode;
+struct DiodeParams;
 // MOSFET_N and MOSFET_P are type aliases defined in mosfet_level1.hpp
 class TLineLossless;
 class TLineLossy;
@@ -259,6 +260,8 @@ public:
     /// @param xti, eg, tnom The temperature laws: the exponent of T/TNOM and
     ///        the energy gap [eV] of IS(T), and the temperature of the
     ///        card's values [K]
+    void add_diode(const std::string& name, const std::string& anode, const std::string& cathode,
+                   const devices::DiodeParams& card);
     void add_diode(const std::string& name,
                   const std::string& anode,
                   const std::string& cathode,

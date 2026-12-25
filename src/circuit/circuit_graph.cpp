@@ -472,6 +472,17 @@ void CircuitGraph::add_current_source_with_waveform(
         ->set_waveform(std::move(waveform), dc_given);
 }
 
+void CircuitGraph::add_diode(const std::string& name, const std::string& anode, const std::string& cathode,
+                             const devices::DiodeParams& card) {
+    const NodeId anode_id = add_node(anode), cathode_id = add_node(cathode);
+    const DeviceId id = next_device_id_++;
+    register_device(name, std::make_shared<devices::Diode>(id, name, anode_id, cathode_id, card));
+    if (auto [edge, success] = boost::add_edge(anode_id, cathode_id, graph_); success) {
+        graph_[edge].device_id = id;
+    }
+    spdlog::debug("Added diode: {} {} {} Is={:.3e}A N={:.3f}", name, anode, cathode, card.is, card.n);
+}
+
 void CircuitGraph::add_diode(const std::string& name,
                              const std::string& anode,
                              const std::string& cathode,
@@ -483,21 +494,16 @@ void CircuitGraph::add_diode(const std::string& name,
                              Real xti,
                              Real eg,
                              Real tnom) {
-    NodeId anode_id = add_node(anode);
-    NodeId cathode_id = add_node(cathode);
-
-    DeviceId id = next_device_id_++;
-    auto diode = std::make_shared<devices::Diode>(id, name, anode_id, cathode_id, is, n, cj0, vj, m,
-                                                  xti, eg, tnom);
-
-    register_device(name, diode);
-
-    auto [edge, success] = boost::add_edge(anode_id, cathode_id, graph_);
-    if (success) {
-        graph_[edge].device_id = id;
-    }
-
-    spdlog::debug("Added diode: {} {} {} Is={:.3e}A N={:.3f}", name, anode, cathode, is, n);
+    devices::DiodeParams card;
+    card.is = is;
+    card.n = n;
+    card.cjo = cj0;
+    card.vj = vj;
+    card.m = m;
+    card.xti = xti;
+    card.eg = eg;
+    card.tnom = tnom;
+    add_diode(name, anode, cathode, card);
 }
 
 NodeId CircuitGraph::series_resistor_node(const std::string& device, const std::string& terminal,

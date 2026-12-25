@@ -93,6 +93,25 @@ D1 a 0 DM
 
 With `--raw-out`, the raw file holds one plot for each temperature.
 
+Real diodes leave the straight line of `IS` at both ends, and leak in reverse.
+The cards of manufacturers describe this with more parameters:
+
+![Left: forward current of a card with ISR, IS, IKF and RS, four regions of different slope, against the straight line of IS alone. Right: reverse current with the breakdown at −12 V, and with the leakage of IBVL and of JTUN added.](figures/device-diode-regions.svg)
+
+| Region | Set by | In the figure |
+| --- | --- | --- |
+| Low forward voltage | `ISR`, `NR` | 27 nA at 0.3 V, where `IS` alone gives 1.1 nA; a decade every 120 mV |
+| Middle | `IS`, `N` | From about 0.45 V on; 17 µA at 0.55 V |
+| High current | `IKF` | Half the current of `IS` at `IKF` = 1 mA, and half its slope above |
+| Top | `RS` | 62 mA at 0.9 V, where the 0.5 Ω take 31 mV |
+| Reverse, before the breakdown | `ISR` | 0.14 nA at −1 V and 0.30 nA at −10 V: the depletion layer grows |
+| The same with a leakage | `JTUN`, `NTUN` | 63 nA at −10 V |
+| Soft knee | `IBVL`, `NBVL` | 40 nA at −11 V instead of 0.31 nA |
+| Breakdown | `BV`, `IBV`, `NBV` | `IBV` = 1 mA at −12 V |
+
+All parameters, the equations and the differences from ngspice and PSpice are
+in the reference manual, [Diode cards](REFERENCE_MANUAL.md#diode-cards).
+
 ## Bipolar transistor
 
 ![Left: Gummel plot, collector and base current over V(b), with the current gain marked at three points: 34, 96 and 27. Right: collector current over V(c) for base currents of 10 to 50 µA, slightly rising lines.](figures/device-bjt.svg)

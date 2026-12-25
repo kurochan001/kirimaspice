@@ -1013,6 +1013,10 @@ add_executable(test_diode_card unit/test_diode_card.cpp)
 target_link_libraries(test_diode_card PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_diode_card PROPERTIES TIMEOUT 1200)
 
+add_executable(test_diode_parameters unit/test_diode_parameters.cpp)
+target_link_libraries(test_diode_parameters PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_diode_parameters PROPERTIES TIMEOUT 1200)
+
 add_executable(test_sic_reverse unit/test_sic_reverse.cpp)
 target_link_libraries(test_sic_reverse PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_sic_reverse PROPERTIES TIMEOUT 1200)

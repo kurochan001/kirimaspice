@@ -236,11 +236,13 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
 ### Models
 
-- [ ] **The parameters the models read.** The diode reads `IS`, `N`,
-  `CJO`, `VJ`, `M`, `RS`, `TT`, `BV`, `IBV`, `FC`, `XTI`, `EG`, `TNOM`,
-  `KF` and `AF`, and the other models read part of their parameters. Every
-  model names the rest of its card and of its element line in a warning
-  ([Reference Manual](REFERENCE_MANUAL.md#models)).
+- [ ] **The parameters the models read.** Every model names in a warning what
+  it does not use of its card and of its element line
+  ([Reference Manual](REFERENCE_MANUAL.md#models)). The diode reads all of
+  ngspice's `LEVEL=1` but `VP`, `RTH0`, `CTH0` and the limits such as
+  `BV_MAX`. **`TBV1` means here what it means in PSpice,** a rising `BV`; ngspice-47
+  takes it for its `TCV`, a falling one
+  ([Diodes in ngspice and PSpice](REFERENCE_MANUAL.md#diodes-in-ngspice-and-pspice)).
 - [ ] **The `LEVEL` of each MOSFET card.** The levels here are 1, 3,
   8/49 (BSIM3), 10 (SiC), 11 (GaN HEMT), 12 (FinFET), 14/54
   (BSIM4), 20 (VDMOS) and 21 (IGBT)

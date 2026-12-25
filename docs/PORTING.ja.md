@@ -189,9 +189,11 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 ### モデル
 
-- [ ] **モデルが読むパラメータ。** ダイオードは `IS`、`N`、`CJO`、`VJ`、`M`、`RS`、`TT`、`BV`、`IBV`、`FC`、`XTI`、`EG`、`TNOM`、`KF`、`AF` を読み、
-  ほかのモデルもパラメータの一部しか読みません。カードと素子の行の残りの名前は、どのモデルも警告で名指し
-  します（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)）。
+- [ ] **モデルが読むパラメータ。** カードと素子の行で使わないものは、どのモデルも警告で名指しします
+  （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)）。ダイオードは、ngspice の `LEVEL=1` のうち、`VP`、`RTH0`、
+  `CTH0` と `BV_MAX` などの上限のほかをすべて読みます。**`TBV1` の意味は PSpice と同じで、** `BV` が温度とともに
+  増えます。ngspice-47 では `TCV` の別名で、減ります
+  （[ngspice と PSpice のダイオード](REFERENCE_MANUAL.ja.md#ngspice-と-pspice-のダイオード)）。
 - [ ] **MOSFET のカードそれぞれの `LEVEL`。** ここでのレベルは 1、3、8/49（BSIM3）、10（SiC）、
   11（GaN HEMT）、12（FinFET）、14/54（BSIM4）、20（VDMOS）、21（IGBT）です
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#モデル)）。ネットリストのそれぞれのカードが、その番号で

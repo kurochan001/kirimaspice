@@ -9,7 +9,7 @@
   tools/device_figures.py --out <dir>     # write somewhere else
 
   diagram          device-symbols: the terminals in the order of the netlist line
-  from runs        device-diode, device-bjt, device-mos-levels, device-mos-capacitance,
+  from runs        device-diode, device-diode-regions, device-bjt, device-mos-levels, device-mos-capacitance,
                    device-bsim4-effects, device-bsim4-tunnelling, device-mos-temperature,
                    device-mos-noise, device-jfet-mesfet, device-switching
 
@@ -39,6 +39,7 @@ MONO = "ui-monospace, Menlo, Consolas, monospace"
 # ---------------------------------------------------------------------- the model cards of the document
 
 DIODE = "D(IS=1e-14 N=1.05 RS=2 CJO=2p VJ=0.7 M=0.4 BV=12)"
+REGIONS = "D(IS=1e-14 ISR=1e-10 NR=2 IKF=1m RS=0.5 VJ=0.7 M=0.4 BV=12 IBV=1m NBV=2{extra})"
 BJT = "NPN(IS=1e-15 BF=100 VAF=50 IKF=20m ISE=1e-13 NE=2 RB=50 RC=5 RE=0.5)"
 # One oxide (4 nm), one low-field mobility (350 cm2/Vs) and one threshold (0.45 V) in three levels
 MOS1 = "NMOS(LEVEL=1 VTO=0.45 KP=302u LAMBDA=0.08 GAMMA=0.5 PHI=0.85 TOX=4n)"
@@ -412,6 +413,59 @@ def diode(out, ja, program, facts):
         formula = max(abs(c / (2 * (1 - v / 0.7) ** -0.4) - 1) for v, c in cap if v <= 0.35)
         facts.append(f"device-diode: C {at(cap, -10):.4f} pF at -10 V, {at(cap, 0):.4f} pF at 0 V, "
                      f"largest difference from the formula below FC VJ {formula:.1e}")
+
+
+def diode_regions(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 412, t("Diode: which parameter rules which region", "ダイオード：どの領域をどのパラメータが決めるか"),
+            t("Left: the forward current on a logarithmic scale. Below 0.45 V the recombination current of ISR is the "
+              "larger one, with a decade every 119 mV; then the current of IS, with a decade every 60 mV; above IKF the "
+              "slope halves again, and RS bends the curve at the top. Right: the reverse current. The generation current "
+              "of ISR grows slowly up to the breakdown at 12 V; JTUN adds a leakage that grows with the voltage, and "
+              "IBVL a soft knee before the breakdown.",
+              "左：順方向の電流（対数目盛り）。0.45 V より下では ISR の再結合電流が大きく、119 mV ごとに 1 桁増える。その上では IS の"
+              "電流が 60 mV ごとに 1 桁増え、IKF より上では傾きが再び半分になり、一番上は RS で曲がる。右：逆方向の電流。ISR の生成"
+              "電流は 12 V の降伏までゆっくり増える。JTUN は電圧とともに増える漏れ電流を、IBVL は降伏の手前のなだらかな立ち上がりを加える。"))
+
+    def run(card, sweep, sign):
+        return program.sweep(f"V1 a 0 0\nD1 a 0 DM\n.model DM {card}\n.options GMIN=1e-18\n.dc V1 {sweep}", "v1", "i(v1)",
+                             sign)
+
+    p = Plot(s, 74, 58, 334, 272, (0, 1.0), (1e-12, 1), ylog=True, ytitle_dx=52)
+    p.frame([(k / 5, f"{k / 5:.1f}") for k in range(6)], decades(-12, 0, 2),
+            t("diode voltage [V]", "ダイオードの電圧 [V]"), t("current [A]", "電流 [A]"))
+    ideal = run("D(IS=1e-14)", "0.02 1.0 0.01", -1.0)
+    full = run(REGIONS.format(extra=""), "0.02 1.0 0.01", -1.0)
+    p.curve([(v, i) for v, i in ideal if 1e-12 < i < 1], C_REF, width=1.6, dash="5 4")
+    p.curve([(v, i) for v, i in full if i > 1e-12], C_BE)
+    s.text(74, 24, t("Forward current", "順方向の電流"), size=14, weight="bold")
+    s.legend(74, 44, [(t("the card below", "下のカード"), C_BE, None), (t("IS alone", "IS だけ"), C_REF, "5 4")], gap=34)
+    for v, name, dx, dy, anchor in ((0.22, "ISR", -8, -8, "end"), (0.56, "IS", 10, 12, "start"),
+                                    (0.74, "IKF", 10, 14, "start"), (0.92, "RS", 0, 22, "middle")):
+        label(p, v, at(full, v), name, dx=dx, dy=dy, anchor=anchor, size=12.5)
+    q = Plot(s, 500, 58, 334, 272, (-14, 0), (1e-12, 1), ylog=True, ytitle_dx=52)
+    q.frame([(k, minus(str(k))) for k in range(-14, 1, 2)], decades(-12, 0, 2),
+            t("diode voltage [V]", "ダイオードの電圧 [V]"), t("reverse current [A]", "逆方向の電流 [A]"))
+    curves = [("", C_BE, "ISR, BV, IBV"), (" IBVL=1u NBVL=12", C_TRB, "+ IBVL, NBVL"),
+              (" JTUN=1e-10 NTUN=60", C_TRAP, "+ JTUN, NTUN")]
+    for extra, color, _ in reversed(curves):
+        curve = run(REGIONS.format(extra=extra), "-14 -0.02 0.02", 1.0)
+        q.curve([(v, i) for v, i in curve if 1e-12 < i < 1], color)
+        if not ja:
+            facts.append(f"device-diode-regions:{extra or ' plain'}: " +
+                         ", ".join(f"{at(curve, v):.3g} A at {v} V" for v in (-1, -5, -10, -11, -12)))
+    s.text(500, 24, t("Reverse current", "逆方向の電流"), size=14, weight="bold")
+    s.legend(500, 44, [(name, color, None) for _, color, name in curves], gap=8)
+    s.line(q.X(-12), q.y, q.X(-12), q.y + q.h, stroke=RULE, dash="4 3")
+    label(q, -12, 0.2, "BV", dx=6)
+    s.text(74, 392, ".model DM " + REGIONS.format(extra=""), size=12, fill=MUTED)
+    save(s, out, "device-diode-regions", ja)
+    if not ja:
+        def decade(v):
+            return 0.02 / math.log10(at(full, v + 0.01) / at(full, v - 0.01)) * 1e3
+        facts.append("device-diode-regions: " + ", ".join(
+            f"{at(full, v):.3g} A at {v} V (IS alone {at(ideal, v):.3g} A, decade {decade(v):.0f} mV)"
+            for v in (0.2, 0.3, 0.55, 0.6, 0.75, 0.8, 0.9)))
 
 
 def bipolar_curves(out, ja, program, facts):
@@ -834,7 +888,7 @@ def switching(out, ja, program, facts):
     save(s, out, "device-switching", ja)
 
 
-RUNS = [diode, bipolar_curves, mos_levels, mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature,
+RUNS = [diode, diode_regions, bipolar_curves, mos_levels, mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature,
         mos_noise, jfet_mesfet, switching]
 
 

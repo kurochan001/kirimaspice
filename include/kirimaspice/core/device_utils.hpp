@@ -334,29 +334,34 @@ inline Real scale_saturation_current(Real is0, Real xti, Real eg, Real n,
 /// potentials [K]
 inline constexpr Real kSpiceReferenceTemperature = 300.15;
 
-/// SPICE's band gap of silicon [eV]: Eg(T) = 1.16 - 7.02e-4 T^2 / (T + 1108)
-inline Real silicon_band_gap(Real temp) {
-    return 1.16 - 7.02e-4 * temp * temp / (temp + 1108.0);
-}
+/// SPICE's band gap [eV], Eg(T) = Eg(0) - a T^2 / (T + b), of silicon unless
+/// a model card gives its own
+struct BandGap {
+    Real at_zero = 1.16;     ///< [eV]
+    Real slope = 7.02e-4;    ///< [eV/K]
+    Real offset = 1108.0;    ///< [K]
+    Real at(Real temp) const { return at_zero - slope * temp * temp / (temp + offset); }
+};
+inline Real silicon_band_gap(Real temp) { return BandGap{}.at(temp); }
 
 /// SPICE's p(T) = -3 Vt(T) ln(T/Tref) + Eg(T) - Eg(Tref) T/Tref [V], with
 /// Tref = 300.15 K: a junction potential (a diode's VJ, a MOSFET's PHI)
 /// that is P at TNOM is P(T) = (P - p(TNOM)) T/TNOM + p(T), as the
 /// diode's and the level-1 MOSFET's set_temperature take it
-inline Real band_gap_potential(Real temp) {
+inline Real band_gap_potential(Real temp, const BandGap& gap = {}) {
     const Real fact = temp / kSpiceReferenceTemperature;
-    return -3.0 * compute_thermal_voltage(temp) * std::log(fact) + silicon_band_gap(temp) -
-           silicon_band_gap(kSpiceReferenceTemperature) * fact;
+    return -3.0 * compute_thermal_voltage(temp) * std::log(fact) + gap.at(temp) -
+           gap.at(kSpiceReferenceTemperature) * fact;
 }
 
 /// SPICE's junction potential at the temperature T, for a potential P at
 /// TNOM: P(T) = (P - p(TNOM)) T/TNOM + p(T), with p(T) of
 /// band_gap_potential. P(T) - P is formed so that it is 0 at T = TNOM
 /// exactly. The diode's VJ and the JFET's PB take it.
-inline Real junction_potential_at(Real potential, Real temp, Real tnom) {
+inline Real junction_potential_at(Real potential, Real temp, Real tnom, const BandGap& gap = {}) {
     const Real ratio = temp / tnom;
-    const Real p_tnom = band_gap_potential(tnom);
-    return potential + ((ratio - 1.0) * (potential - p_tnom) + (band_gap_potential(temp) - p_tnom));
+    const Real p_tnom = band_gap_potential(tnom, gap);
+    return potential + ((ratio - 1.0) * (potential - p_tnom) + (band_gap_potential(temp, gap) - p_tnom));
 }
 
 /// Surface potential, built-in potential in the channel's effective-voltage
@@ -383,12 +388,12 @@ inline MosThreshold mos_threshold_at(Real vto_nom, Real phi_nom, Real gamma, Rea
 ///            / (1 + M (4e-4 (TNOM - Tref) - (P - P0)/P0))
 /// The diode's CJO and the JFET's CGS and CGD (M = 0.5) take it.
 inline Real depletion_capacitance_at(Real capacitance, Real potential, Real potential_at_temp,
-                                     Real m, Real temp, Real tnom) {
+                                     Real m, Real temp, Real tnom, const BandGap& gap = {}) {
     if (!(capacitance > 0.0)) {
         return capacitance;
     }
     const Real tref = kSpiceReferenceTemperature;
-    const Real p0 = (potential - band_gap_potential(tnom)) * tref / tnom;
+    const Real p0 = (potential - band_gap_potential(tnom, gap)) * tref / tnom;
     const Real at_t = 1.0 + m * (4e-4 * (temp - tref) - (potential_at_temp - p0) / p0);
     const Real at_tnom = 1.0 + m * (4e-4 * (tnom - tref) - (potential - p0) / p0);
     return capacitance * (at_t / at_tnom);

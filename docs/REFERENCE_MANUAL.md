@@ -344,7 +344,7 @@ semiconductor devices do.
 | VCCS | `G<name> <n+> <n-> <nc+> <nc-> <gm>` or `G<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` |
 | CCVS | `H<name> <n+> <n-> <Vcontrol> <r>` or `H<name> <n+> <n-> POLY(<n>) <V1> ... <p0> <p1> ...` | `<Vcontrol>` must be a `V` source |
 | Behavioural source | `B<name> <n+> <n-> I=<expr>` or `V=<expr>` | [behavioural sources](#behavioural-sources) |
-| Diode | `D<name> <anode> <cathode> [<model> [<area>]] [IS=<v>] [N=<v>]` |
+| Diode | `D<name> <anode> <cathode> [<model> [<area>]] [PJ=<v>] [IS=<v>] [N=<v>]` |
 | Bipolar transistor | `Q<name> <c> <b> <e> <NPN\|PNP\|model> [<area>] [parameters]` |
 | MOSFET and related | `M<name> <d> <g> <s> [<b>] <NMOS\|PMOS\|model> [parameters]` | model `LEVEL` selects the device |
 | MESFET | `Z<name> <d> <g> <s> [<NMF\|PMF\|model> [<area>]] [parameters]` |
@@ -382,6 +382,7 @@ the instance, `X1.R1` and `x1.n1`.
 | --- | --- | --- |
 | `M=<n>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `I`, `F`, `G`, `B` with `I=`, `M` of levels 1, 3, 8, 14, 49 and 54, and `X` | n equal elements in parallel; above 0, not only whole numbers (1) |
 | `AREA=<a>`, or the number after the model | `D`, `Q`, `J`, `Z` | one device with a times the area; above 0 (1) |
+| `PJ=<p>` or `PERIM=<p>` | `D` | the perimeter, by which the card's sidewall values scale (that of the card, 0) |
 | `TEMP=<°C>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `M`, and `B`, `E`, `G` with an expression | the temperature of this element (the circuit's) |
 | `DTEMP=<°C>` | the same | how much hotter the element is than the circuit; not used beside `TEMP` (0) |
 
@@ -392,7 +393,8 @@ the instance, `X1.R1` and `x1.n1`.
   two multiply. When the `.SUBCKT` line or a `.PARAM` in the body declares a
   parameter `M`, `M=` is the value of that parameter and nothing else.
 - `AREA` multiplies the currents and the capacitances of the card and divides
-  its resistances: `IS`, `CJO`, `IBV` and `RS` of a diode; `IS`, `ISE`, `ISC`,
+  its resistances: `IS`, `ISR`, `IKF`, `IKR`, `JTUN`, `IBV`, `IBVL`, `CJO` and `RS`
+  of a diode; `IS`, `ISE`, `ISC`,
   `ISS`, `IKF`, `IKR`, `IRB`, `ITF`, `CJE`, `CJC`, `CJS`, `RB`, `RBM`, `RE` and
   `RC` of a bipolar transistor; `BETA`, `IS`, `CGS`, `CGD`, `RD` and `RS` of a
   JFET and a MESFET.
@@ -761,7 +763,7 @@ subcircuit read it. An instance parameter overrides the model's.
 
 | Element | Parameters (default) |
 | --- | --- |
-| `D` | `IS` (1e-14 A), `N` (1), `CJO` or `CJ0` (0), `VJ` or `PB` (1 V), `M` or `MJ` (0.5), `RS` (0 Ω), `TT` (0 s), `BV` (none), `IBV` (1 mA), the defaults of ngspice-47; `FC` (0.5, below 1), `XTI` (3), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), the defaults of ngspice-45.2 (run 2026-11-29); `IS` and `N` also on the element line; other names, on the card or the line, are named in a warning and not used |
+| `D` | [Diode cards](#diode-cards); on the element line `AREA`, `PJ` or `PERIM`, `IS` and `N`, which replace the card's |
 | `Q` | `IS` (1e-16 A, as in ngspice-45.2), `BF` (100), `NF` or `N` (1), `BR` (1), `NR` (1), `VAF` or `VA` (∞), `VAR` or `VB` (∞), `IKF` or `IK` (∞), `IKR` (∞), `RB`, `RBM`, `IRB` (0), `RE`, `RC` (0 Ω), `ISE` (0), `NE` (1.5), `ISC` (0), `NC` (2), `CJE` (0), `VJE` or `PE` (0.75 V), `MJE` or `ME` (0.33), `CJC` (0), `VJC` or `PC` (0.75 V), `MJC` or `MC` (0.33), `FC` (0.5; one above 0.9999 is taken as 0.9999 with a warning, as in ngspice-45.2), `TF`, `TR` (0), `PTF` (excess phase, 0°), `XTI` (3), `XTB` (0), `EG` (1.11 eV), `TNOM` (27 °C), noise `KF` (0), `AF` (1), `FF` (1); the card first, then the element line |
 | `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TNOM` (°C), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; `TOX` also gives the gate capacitance; see below for it, gate overlaps, bulk junction currents and depletion capacitances. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
 | `J` | `NJF` or `PJF`, ngspice's level 1 (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` sets the doping tail (default 1). `KF` and `AF` set flicker noise. Other parameters trigger a warning ([known issues](../KNOWN_ISSUES.md#device-models)) |
@@ -796,21 +798,6 @@ subcircuit read it. An instance parameter overrides the model's.
   band gap of silicon (KP ∝ (T/TNOM)<sup>−1.5</sup>; PHI(T) and the
   built-in voltage, from which VTO(T) follows). The card can set `TNOM`.
 - Since v0.0.1, each level-1 bulk junction uses the card's saturation current `IS` (default 1e-14 A). If the density `JS` (A/m²) and both instance areas `AD` and `AS` (m²) are positive, the drain and source junctions use `JS × AD` and `JS × AS` respectively. If either area is zero or omitted, both use `IS`. The model scales the saturation currents from `TNOM` to the operating temperature and multiplies the physical current by the instance multiplier `M`. Each junction has one parallel `GMIN` shunt independent of `M`. DC and transient analysis evaluate the junction current. AC and `.PZ` use its slope at the operating point.
-- The diode carries the `GMIN` option's conductance (10<sup>−12</sup> S by
-  default) in parallel with its junction, as in SPICE, in DC, transient
-  and AC. With temperature, IS, VJ and CJO follow SPICE's diode laws from
-  the card's values at `TNOM`: IS with `XTI` and `EG`, VJ and CJO with
-  the band gap of silicon, whatever `EG` is, as in ngspice-45.2. As in
-  SPICE, `RS` lies between the
-  anode and the internal node `<name>#internal`, and the junction between
-  that node and the cathode; `TT` adds the diffusion capacitance TT·gd to
-  the junction capacitance; with `BV` the diode carries `IBV` at −BV, and
-  the reverse current grows by e every N·Vt below it. The junction
-  capacitance is `CJO`·(1 − V/`VJ`)<sup>−`M`</sup> below `FC`·`VJ`, and
-  from there on the straight line that leaves that curve with its slope;
-  an `FC` from 1 on is an error. The noise sources are the shot noise
-  2q·|I| and the flicker noise `KF`·|I|<sup>`AF`</sup>/f, with I the
-  current through the junction and its GMIN, in either direction.
 - As in SPICE, the bipolar transistor's `RE` and `RC`, when positive, lie
   between the emitter and the collector and the internal nodes
   `<name>#emitter` and `<name>#collector`, where the junctions are. Positive `RB`
@@ -933,7 +920,7 @@ device in a small circuit and reading its class.
 | `V`, `I` | — | — | — | `DC`, and in AC `ACMAG`, `ACPHASE` | yes |
 | `E`, `F`, `G`, `H` | — | — | — | — | yes |
 | `B` | — | — | — | — | yes |
-| `D` | junction (`CJO`), diffusion (`TT`) | shot, flicker, thermal of `RS` | yes | `IS`, `N`, `CJ0` | yes |
+| `D` | junction (`CJO`), sidewall (`CJP`), diffusion (`TT`) | shot, flicker, thermal of `RS` | yes | `IS`, `N`, `CJ0` | yes |
 | `Q` | junctions, transit charge, excess phase | shot, flicker, thermal of the resistances | yes | `IS`, `BF`, `NF`, `BR`, `NR`, `VAF`, `VAR`, `IKF`, `IKR` | yes |
 | `J` | both gate junctions | channel thermal, flicker | junctions always, `VTO` and `BETA` by their coefficients | — | yes |
 | `Z` | the gate charge of `CGS`, `CGD` and `PB`, a constant `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `CGS`, `CGD`, `CDS` | yes |
@@ -956,6 +943,125 @@ resistor of its own, `<name>#rs`, with its own noise and `.SENS` row.
 each charge follows is in the [device table](TRANSIENT_ANALYSIS.md#device-model-limits),
 and how far each model can be trusted in
 [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).
+
+### Diode cards
+
+A `D` card without parameters is an ideal junction of 10<sup>−14</sup> A. The
+names, their defaults and the equations are those of ngspice (section 7.2 of
+its manual); five more come from PSpice.
+[Diodes in ngspice and PSpice](#diodes-in-ngspice-and-pspice) lists where the
+three programs differ.
+
+![Left: forward current of a card with ISR, IS, IKF and RS, four regions of different slope, against the straight line of IS alone. Right: reverse current with the breakdown at −12 V, and with the leakage of IBVL and of JTUN added.](figures/device-diode-regions.svg)
+
+| Part | Parameters (default) |
+| --- | --- |
+| Ideal diode | `IS` or `JS` (1e-14 A), `N` (1) |
+| Recombination, at low forward voltage; in reverse, the leakage | `ISR` (0 A), `NR` (2), with `VJ` and `M` |
+| High injection, at high current | `IKF` or `IK` (none), forward; `IKR` (none), reverse |
+| Series resistance | `RS` (0 Ω) |
+| Breakdown | `BV`, `VB`, `VRB` or `VAR` (none), `IBV` or `IB` (1 mA), `NBV` or `NZ` (`N`); PSpice's soft knee before it, `IBVL` (0 A), `NBVL` (1) |
+| Tunnelling | `JTUN` (0 A), `NTUN` (30) |
+| Junction capacitance | `CJO`, `CJ0` or `CJ` (0 F), `VJ` or `PB` (1 V), `M` or `MJ` (0.5), `FC` (0.5, below 1) |
+| Diffusion charge | `TT` (0 s) |
+| Sidewall, by the perimeter `PJ` | `JSW` or `ISW` (0 A), `NS` (`N`), `IKP` (none), `JTUNSW` (0 A), `RSW` (0 Ω), `CJP` or `CJSW` (0 F), `PHP` or `VJSW` (1 V), `MJSW` (0.33), `FCS` (0.5, below 1) |
+| Size | `AREA` (1), `PJ` (0), for elements whose line gives none |
+| Noise | `KF` (0), `AF` (1) |
+| Temperature | `TNOM` or `TREF` (27 °C); the others [below](#diode-temperature) |
+
+The current of the junction at the voltage V is
+
+> I<sub>0</sub> = `IS` (e<sup>V/(N·Vt)</sup> − 1)
+> + `ISR` (e<sup>V/(NR·Vt)</sup> − 1) ((1 − V/`VJ`)² + 0.005)<sup>M/2</sup>
+> − `IBV` e<sup>−(BV + V)/(NBV·Vt)</sup> − `IBVL` e<sup>−(BV + V)/(NBVL·Vt)</sup>
+> − `JTUN` (e<sup>−V/(NTUN·Vt)</sup> − 1)
+>
+> I = I<sub>0</sub> / (1 + √(|I<sub>0</sub>|/IK)), with `IKF` as IK for I<sub>0</sub> above 0 and `IKR` below
+
+- **A term is there when its parameter is.** An `IKF`, `IKR`, `IKP` or `BV` of 0
+  means none. `IBV` = 0 is taken as 1 mA.
+- **The charge** is that of the depletion layer plus `TT`·I. The junction
+  capacitance is `CJO`·(1 − V/`VJ`)<sup>−`M`</sup> below `FC`·`VJ`, and from
+  there on the straight line that leaves that curve with its slope.
+- **`RS`** lies between the anode and the internal node `<name>#internal`, as in
+  SPICE, and the junction between that node and the cathode.
+- **The sidewall** has the same equations with its own parameters, without
+  recombination, breakdown and `TT`. Its current and charge add to those of the bottom.
+  With `RSW` it is a diode of its own, `<name>#sw`, behind the resistor
+  `<name>#rsw`, from the same anode to the same cathode.
+- **`GMIN`** (10<sup>−12</sup> S by default) is in parallel with the junction in
+  every analysis.
+- **The noise** is the shot noise 2q·|I| and the flicker noise
+  `KF`·|I|<sup>`AF`</sup>/f, with I the current through the junction and its
+  GMIN, in either direction.
+
+`AREA` multiplies `IS`, `ISR`, `IKF`, `IKR`, `IBV`, `IBVL`, `JTUN` and `CJO` and
+divides `RS`. `PJ` does the same to `JSW`, `IKP`, `JTUNSW` and `CJP`, and to
+`RSW`. A sidewall needs a `PJ`, on the line or on the card.
+
+```spice
+Regions of a diode
+V1 a 0 0
+D1 a 0 DM AREA=2 PJ=6
+.model DM D(IS=1e-14 ISR=1e-10 NR=2 IKF=1m RS=0.5 BV=12 IBV=1m NBV=2
++           CJO=2p VJ=0.7 M=0.4 JSW=1e-15 CJSW=0.2p)
+.dc V1 -12.5 1 0.05
+.end
+```
+
+#### Diode temperature
+
+With ΔT = T − `TNOM`:
+
+| Quantity | Law | Parameters (default) |
+| --- | --- | --- |
+| `IS`, `JSW`, `ISR` | × (T/`TNOM`)<sup>XTI/n</sup> e<sup>(T/TNOM − 1)·EG/(n·Vt)</sup>, with n = `N`, `NS` or `NR` | `XTI` (3), `EG` (1.11 eV) |
+| `JTUN`, `JTUNSW` | the same with `XTITUN` for `XTI`, `KEG`·`EG` for `EG` and n = `NTUN` | `XTITUN` (3), `KEG` (1) |
+| `VJ`, `PHP`, `CJO`, `CJP` | SPICE's, with the band gap of silicon, whatever `EG` is | |
+| the same with `TLEVC=1` | `VJ` − `TPB`·ΔT, `CJO` (1 + `CTA`·ΔT); `PHP` − `TPHP`·ΔT, `CJP` (1 + `CTP`·ΔT) | `TPB` or `TVJ`, `CTA` or `CTC`, `TPHP`, `CTP` (0) |
+| `RS`, `RSW` | × (1 + `TRS1`·ΔT + `TRS2`·ΔT²) | `TRS1` or `TRS`, `TRS2` (0) |
+| `M` | × (1 + `TM1`·ΔT + `TM2`·ΔT²) | `TM1`, `TM2` (0) |
+| `TT` | × (1 + `TTT1`·ΔT + `TTT2`·ΔT²) | `TTT1`, `TTT2` (0) |
+| `BV` | `BV` (1 + `TBV1`·ΔT + `TBV2`·ΔT²) − `TCV`·ΔT; with `TLEV` 1 or 2, `TCV`·`BV`·ΔT is taken off | `TBV1`, `TBV2` (PSpice's), `TCV` (0) |
+| `IKF` | × (1 + `TIKF`·ΔT) | `TIKF` (PSpice's, 0) |
+
+With `TLEV=2` the card has its own band gap, `EG` − `GAP1`·T²/(T + `GAP2`)
+(1.16 eV, 7.02e-4 eV/K, 1108 K), which the saturation currents, `VJ` and `CJO`
+follow.
+
+#### Diodes in ngspice and PSpice
+
+ngspice-47 and kirimaspice agree within 3·10<sup>−5</sup> on the current, the
+conductance and the capacitance of 34 cards from −12 to 0.95 V at 27 and 85 °C
+(run 2026-12-25), but for these cases:
+
+| Case | kirimaspice | ngspice-47 |
+| --- | --- | --- |
+| `IS` below −3 `N`·Vt | the exponential | an approximation, up to 0.4 % off, with another slope |
+| `ISR` in reverse | grows with the depletion layer, as PSpice's does | stays at its value at −3 `N`·Vt |
+| `ISR` in AC | the slope of the current | a slope without the factor 1/`VJ` |
+| `IKR` | acts from 0 V on | acts below −3 `N`·Vt only, with a step there |
+| `IBV` with `AREA` | `IBV`·`AREA`, as in ngspice's manual | `IBV` for every area |
+| `IBV` below `IS`·`BV`/Vt, or 0 | `IBV` at −`BV`; 1 mA for 0 | the saturation current at −`BV` |
+| `TBV1` | PSpice's: above 0 it raises `BV` | another name of `TCV`: above 0 it lowers `BV` |
+| `TBV2`, `TIKF`, `IBVL`, `NBVL` | PSpice's | not used |
+| `JSW` without `NS` | `NS` = `N` everywhere | `N` in the current, 1 in its temperature law |
+| `JSW` without `NS` and `RSW`, with `BV` | `IBV` at −`BV` | the sidewall's part of it is lost |
+| `JTUNSW` with `RSW` | the voltage behind `RSW` | the voltage behind `RS` |
+| `TLEV=2` with `GAP1` or `GAP2` | `CJO` by equation 7.14 of its manual | the band gap of silicon in one place |
+
+PSpice's equations are those of its Reference Guide (OrCAD, section "Diode");
+the program itself was not run. A card written for it gives other currents here, as in ngspice, where
+
+- **it has an `IKF`.** PSpice multiplies the current of `IS` by
+  √(`IKF`/(`IKF` + I)): 71 % is left at I = `IKF`, and 50 % here.
+- **it gives `BV` without `IBV` or `NBV`.** PSpice's defaults are 10<sup>−10</sup> A
+  and 1, those here 1 mA and `N`.
+
+`VP` (soft recovery), `RTH0` and `CTH0` (self-heating), the limits `FV_MAX`,
+`BV_MAX`, `ID_MAX`, `PD_MAX` and `TE_MAX`, and `LEVEL=3` with its layout
+parameters are not implemented. The program names them in a warning and does
+not use them.
 
 ### BSIM3 (`LEVEL=8` or `49`)
 

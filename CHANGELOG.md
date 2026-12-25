@@ -36,6 +36,12 @@
   also for BSIM4 and `B` sources, where ngspice-47 gives 0. The line was read and
   not run; its old form `.DISTO <rload> <inter>` is an error now.
   [Small-signal distortion](docs/REFERENCE_MANUAL.md#small-signal-distortion)
+- **The diode uses nearly all of the parameters of ngspice's and PSpice's cards:** recombination
+  (`ISR`, `NR`), high injection (`IKF`, `IKR`), the breakdown's `NBV`, `IBVL` and
+  `NBVL`, tunnelling (`JTUN`), the sidewall (`PJ` with `JSW`, `CJP`, `RSW` and
+  others) and the temperature coefficients (`TRS1`, `TBV1`, `TIKF`, `TLEV`
+  and others). They were named in a warning and not used: results with such cards
+  change. [Diode cards](docs/REFERENCE_MANUAL.md#diode-cards)
 - **BSIM3 and BSIM4 cards of a process with several sizes.** A transistor
   that names `nch` takes the card `nch.1`, `nch.2`, ... whose `LMIN`, `LMAX`,
   `WMIN` and `WMAX` hold its size, as in ngspice. It was an error. BSIM4 also

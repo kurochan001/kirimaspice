@@ -3,80 +3,221 @@
 
 // src/devices/diode.cpp
 #include "kirimaspice/devices/diode.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
-#include "kirimaspice/core/constants.hpp"  // For safe_get_node_voltage
+#include "kirimaspice/devices/device_evaluation_error.hpp"
 #include <spdlog/spdlog.h>
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <stdexcept>
 
 namespace kirimaspice::devices {
 
-Diode::Diode(DeviceId id, const std::string& name,
-             NodeId anode, NodeId cathode,
-             Real is, Real n, Real cj0, Real vj, Real m,
-             Real xti, Real eg, Real tnom)
-    : Device(id, name, DeviceType::DIODE)
-    , nodes_{anode, cathode}
-    , is_(is)
-    , n_(n)
-    , vt_(k_boltzmann * tnom / q_electron)  // Vt at nominal temperature
-    , cj0_(cj0)
-    , vj_(vj)
-    , m_(m)
-    , xti_(xti)
-    , eg_(eg)
-    , tnom_(tnom)
-    , is_tnom_(is)  // Store nominal IS
-    , cj0_tnom_(cj0)
-    , vj_tnom_(vj)
-    , temp_(tnom) {
+namespace {
 
-    if (is <= 0.0) {
-        throw std::runtime_error("Diode saturation current must be positive: " + name);
-    }
-    if (n <= 0.0) {
-        throw std::runtime_error("Diode emission coefficient must be positive: " + name);
-    }
-    if (cj0 < 0.0) {
-        throw std::runtime_error("Diode junction capacitance must be non-negative: " + name);
-    }
-    if (vj <= 0.0 && cj0 > 0.0) {
-        throw std::runtime_error("Diode junction potential must be positive when Cj0 > 0: " + name);
-    }
-    if (m <= 0.0 && cj0 > 0.0) {
-        throw std::runtime_error("Diode grading coefficient must be positive when Cj0 > 0: " + name);
-    }
+using Value = Diode::Value;
 
-    spdlog::debug("Created diode {} (anode={}, cathode={}, Is={:.6e}A, N={:.3f}, Vt={:.6f}V, Cj0={:.6e}F)",
-                  name, anode, cathode, is_, n_, vt_, cj0_);
+/// scale (exp(v / vt) - 1), linear where the exponential would overflow
+Value exponential(const Value& v, Real vt, Real scale) {
+    constexpr Real kNoCutoff = -std::numeric_limits<Real>::infinity();
+    const Real slope = core::safe_exp_conductance(v.value, vt, scale / vt, 0.0, kNoCutoff);
+    return slope * (v - v.value) + core::safe_exp_junction(v.value, vt, scale, kNoCutoff);
 }
+
+}  // namespace
+
+// ========== The card ==========
+
+const char* DiodeParams::error() const {
+    if (!(is > 0.0)) return "IS must be positive";
+    if (!(n > 0.0)) return "N must be positive";
+    if (!(nr > 0.0)) return "NR must be positive";
+    if (!(ntun > 0.0)) return "NTUN must be positive";
+    if (!(nbvl > 0.0)) return "NBVL must be positive";
+    if (ns <= 0.0) return "NS must be positive";
+    if (nbv <= 0.0) return "NBV must be positive";
+    if (jsw < 0.0 || isr < 0.0 || jtun < 0.0 || jtunsw < 0.0) {
+        return "JSW, ISR, JTUN and JTUNSW must not be negative";
+    }
+    if (ikf < 0.0 || ikr < 0.0 || ikp < 0.0) return "IKF, IKR and IKP must not be negative";
+    if (bv < 0.0) return "BV must not be negative";
+    if (!(ibv > 0.0)) return "IBV must be positive";
+    if (ibvl < 0.0) return "IBVL must not be negative";
+    if (cjo < 0.0 || cjp < 0.0) return "CJO and CJP must not be negative";
+    if ((cjo > 0.0 || isr > 0.0) && !(vj > 0.0)) return "VJ must be positive";
+    if (cjo > 0.0 && !(m > 0.0)) return "M must be positive";
+    if (cjp > 0.0 && !(php > 0.0)) return "PHP must be positive";
+    if (cjp > 0.0 && !(mjsw > 0.0)) return "MJSW must be positive";
+    // At FC = 1 the line would leave the curve at VJ, where it has no value
+    if (!(fc < 1.0)) return "FC must be below 1";
+    if (!(fcs < 1.0)) return "FCS must be below 1";
+    if (tt < 0.0) return "TT must not be negative";
+    if (kf < 0.0) return "KF must not be negative";
+    if (!(tnom > 0.0)) return "TNOM must be above absolute zero";
+    if (tlev != 0.0 && tlev != 1.0 && tlev != 2.0) return "TLEV must be 0, 1 or 2";
+    if (tlevc != 0.0 && tlevc != 1.0) return "TLEVC must be 0 or 1";
+    if (!(area > 0.0)) return "AREA must be positive";
+    if (pj < 0.0) return "PJ must not be negative";
+    return nullptr;
+}
+
+Real DiodeParams::*DiodeParams::named(const std::string& name) {
+    using P = DiodeParams;
+    static const std::map<std::string, Real P::*> parameters = {
+        {"is", &P::is}, {"js", &P::is}, {"n", &P::n}, {"isr", &P::isr}, {"nr", &P::nr},
+        {"ikf", &P::ikf}, {"ik", &P::ikf}, {"ikr", &P::ikr}, {"ikp", &P::ikp},
+        {"jsw", &P::jsw}, {"isw", &P::jsw}, {"ns", &P::ns},
+        {"jtun", &P::jtun}, {"jtunsw", &P::jtunsw}, {"ntun", &P::ntun}, {"xtitun", &P::xtitun}, {"keg", &P::keg},
+        {"bv", &P::bv}, {"vb", &P::bv}, {"vrb", &P::bv}, {"var", &P::bv}, {"ibv", &P::ibv}, {"ib", &P::ibv},
+        {"nbv", &P::nbv}, {"nz", &P::nbv}, {"ibvl", &P::ibvl}, {"nbvl", &P::nbvl},
+        {"rs", &P::rs}, {"rsw", &P::rsw}, {"trs1", &P::trs1}, {"trs", &P::trs1}, {"trs2", &P::trs2},
+        {"cjo", &P::cjo}, {"cj0", &P::cjo}, {"cj", &P::cjo}, {"vj", &P::vj}, {"pb", &P::vj},
+        {"m", &P::m}, {"mj", &P::m}, {"fc", &P::fc}, {"tm1", &P::tm1}, {"tm2", &P::tm2},
+        {"cjp", &P::cjp}, {"cjsw", &P::cjp}, {"php", &P::php}, {"vjsw", &P::php}, {"mjsw", &P::mjsw}, {"fcs", &P::fcs},
+        {"tt", &P::tt}, {"ttt1", &P::ttt1}, {"ttt2", &P::ttt2},
+        {"tnom", &P::tnom}, {"tref", &P::tnom}, {"eg", &P::eg}, {"gap1", &P::gap1}, {"gap2", &P::gap2},
+        {"xti", &P::xti}, {"tlev", &P::tlev}, {"tlevc", &P::tlevc},
+        {"cta", &P::cta}, {"ctc", &P::cta}, {"ctp", &P::ctp}, {"tpb", &P::tpb}, {"tvj", &P::tpb}, {"tphp", &P::tphp},
+        {"tcv", &P::tcv}, {"tbv1", &P::tbv1}, {"tbv2", &P::tbv2}, {"tikf", &P::tikf},
+        {"kf", &P::kf}, {"af", &P::af}, {"area", &P::area}, {"pj", &P::pj},
+    };
+    const auto found = parameters.find(name);
+    return found == parameters.end() ? nullptr : found->second;
+}
+
+DiodeParams DiodeParams::sidewall() const {
+    DiodeParams p = *this;
+    p.is = std::max(jsw, 1e-28);  // the smallest current of SPICE's junctions, where only the charge is there
+    p.n = std::isnan(ns) ? n : ns;
+    p.ikf = ikp;
+    p.jtun = jtunsw;
+    p.isr = p.ikr = p.tikf = p.jsw = p.jtunsw = p.ikp = 0.0;
+    p.ns = kFromOthers;
+    p.bv = 0.0;
+    p.rs = rsw;
+    p.cjo = cjp;
+    p.vj = php;
+    p.m = mjsw;
+    p.fc = fcs;
+    p.tm1 = p.tm2 = p.tt = p.cjp = p.rsw = 0.0;
+    p.cta = ctp;
+    p.tpb = tphp;
+    p.area = pj;
+    p.pj = 0.0;
+    return p;
+}
+
+// ========== The junction ==========
+
+Diode::Diode(DeviceId id, const std::string& name, NodeId anode, NodeId cathode, const DiodeParams& card)
+    : Device(id, name, DeviceType::DIODE), nodes_{anode, cathode}, card_(card),
+      area_(card.area), perimeter_(card.pj), temp_(card.tnom) {
+    if (const char* error = card_.error()) {
+        throw std::runtime_error(std::string("Diode ") + error + ": " + name);
+    }
+    set_temperature(temp_);
+}
+
+Diode::Diode(DeviceId id, const std::string& name, NodeId anode, NodeId cathode,
+             Real is, Real n, Real cj0, Real vj, Real m, Real xti, Real eg, Real tnom)
+    : Diode(id, name, anode, cathode, [&] {
+          DiodeParams card;
+          card.is = is;
+          card.n = n;
+          card.cjo = cj0;
+          card.vj = vj;
+          card.m = m;
+          card.xti = xti;
+          card.eg = eg;
+          card.tnom = tnom;
+          return card;
+      }()) {}
 
 void Diode::set_temperature(Real temp_kelvin) {
     if (temp_kelvin <= 0.0) {
         throw std::runtime_error("Temperature must be positive: " + name_);
     }
     temp_ = temp_kelvin;
+    const auto& p = card_;
+    const Real rise = temp_ - p.tnom;
+    const Real vt = core::compute_thermal_voltage(temp_);
+    const auto quadratic = [&](Real first, Real second) { return 1.0 + rise * (first + rise * second); };
 
-    // Update thermal voltage using utility function
-    vt_ = core::compute_thermal_voltage(temp_kelvin);
+    // Every saturation current follows SPICE's law with its own emission
+    // coefficient: with the constant gap EG, or with TLEV = 2 with that of
+    // each temperature
+    const bool gap_of_card = p.tlev == 2.0;
+    const Real eg = get_eg();
+    const core::BandGap gap = gap_of_card ? core::BandGap{eg, p.gap1, p.gap2} : core::BandGap{};
+    const auto saturation = [&](Real current, Real n, Real xti, Real gap_factor) {
+        if (!gap_of_card) return core::scale_saturation_current(current, xti, gap_factor * eg, n, temp_, p.tnom);
+        return current * std::pow(temp_ / p.tnom, xti / n) *
+               std::exp(gap_factor / n * (gap.at(p.tnom) / core::compute_thermal_voltage(p.tnom) - gap.at(temp_) / vt));
+    };
+    const auto depletion_layer = [&](Junction& j, Real size, Real cj, Real vj, Real m, Real fc, Real cj_slope,
+                                     Real vj_slope) {
+        if (p.tlevc == 1.0) {
+            j.vj = vj - vj_slope * rise;
+            j.cj = size * (cj * (1.0 + cj_slope * rise));
+        } else {
+            j.vj = core::junction_potential_at(vj, temp_, p.tnom, gap);
+            j.cj = size * core::depletion_capacitance_at(cj, vj, j.vj, m, temp_, p.tnom, gap);
+        }
+        j.m = m;
+        j.fc = fc;
+        if ((cj > 0.0 || j.isr > 0.0) && !(j.vj > 0.0 && j.cj >= 0.0)) {
+            throw DeviceEvaluationError("Diode " + name_ + ": no junction potential or capacitance above 0 at " +
+                                        std::to_string(temp_) + " K");
+        }
+    };
 
-    // Update saturation current IS(T) using utility function
-    // SPICE equation: IS(T) = IS(Tnom) * (T/Tnom)^(XTI/N) * exp(-EG/N * (1/Vt(T) - 1/Vt(Tnom)))
-    is_ = size() * core::scale_saturation_current(is_tnom_, xti_, eg_, n_, temp_kelvin, tnom_);
+    const Real area = area_ * parallel_copies(), perimeter = perimeter_ * parallel_copies();
+    const Real ns = std::isnan(p.ns) ? p.n : p.ns;
+    bottom_ = {};
+    bottom_.is = area * saturation(p.is, p.n, p.xti, 1.0);
+    bottom_.n_vt = p.n * vt;
+    bottom_.isr = area * saturation(p.isr, p.nr, p.xti, 1.0);
+    bottom_.nr_vt = p.nr * vt;
+    bottom_.tunnel = area * saturation(p.jtun, p.ntun, p.xtitun, p.keg);
+    bottom_.tunnel_vt = p.ntun * vt;
+    bottom_.knee = area * p.ikf * std::max(quadratic(p.tikf, 0.0), 0.0);
+    bottom_.reverse_knee = area * p.ikr;
+    depletion_layer(bottom_, area, p.cjo, p.vj, p.m * quadratic(p.tm1, p.tm2), p.fc, p.cta, p.tpb);
 
-    // The junction potential and the depletion capacitance, as SPICE's
-    // diode: VJ(T) and CJO(T) of core::junction_potential_at and
-    // core::depletion_capacitance_at
-    vj_ = core::junction_potential_at(vj_tnom_, temp_kelvin, tnom_);
-    cj0_ = size() * core::depletion_capacitance_at(cj0_tnom_, vj_tnom_, vj_, m_, temp_kelvin, tnom_);
+    sidewall_ = {};
+    sidewall_.is = perimeter * saturation(p.jsw, ns, p.xti, 1.0);
+    sidewall_.n_vt = ns * vt;
+    sidewall_.tunnel = perimeter * saturation(p.jtunsw, p.ntun, p.xtitun, p.keg);
+    sidewall_.tunnel_vt = p.ntun * vt;
+    sidewall_.knee = perimeter * p.ikp;
+    depletion_layer(sidewall_, perimeter, p.cjp, p.php, p.mjsw, p.fcs, p.ctp, p.tphp);
+
+    // Breakdown. TCV lowers BV, by volts with TLEV = 0; TBV1 and TBV2 raise it
+    bv_ = std::max(p.bv * quadratic(p.tbv1, p.tbv2) - p.tcv * rise * (p.tlev == 0.0 ? 1.0 : p.bv), 0.0);
+    ibv_ = area * p.ibv;
+    nbv_vt_ = (std::isnan(p.nbv) ? p.n : p.nbv) * vt;
+    ibvl_ = area * p.ibvl;
+    nbvl_vt_ = p.nbvl * vt;
+    tt_ = p.tt * std::max(quadratic(p.ttt1, p.ttt2), 0.0);
 
     spdlog::debug("{} set temperature to {:.2f}K (Vt={:.6f}V, IS={:.6e}A, VJ={:.4f}V, CJO={:.4e}F)",
-                  name_, temp_kelvin, vt_, is_, vj_, cj0_);
+                  name_, temp_, vt, bottom_.is, bottom_.vj, bottom_.cj);
+}
+
+Real Diode::get_eg() const {
+    return !std::isnan(card_.eg) ? card_.eg : card_.tlev == 2.0 ? 1.16 : 1.11;
 }
 
 void Diode::set_area(Real area) {
     area_ = area;
+    set_temperature(temp_);
+}
+
+void Diode::set_perimeter(Real perimeter) {
+    perimeter_ = perimeter;
     set_temperature(temp_);
 }
 
@@ -85,163 +226,95 @@ void Diode::set_parallel_copies(Real copies) {
     set_temperature(temp_);
 }
 
-Real Diode::get_current(Real voltage) const {
-    // Shockley equation: I = Is * (exp(V/(N*Vt)) - 1), and the breakdown
-    // current below -BV; safe_exp_junction for numerical stability
-    Real n_vt = n_ * vt_;
-    return core::safe_exp_junction(voltage, n_vt, is_) + get_breakdown_current(voltage);
-}
-
-Real Diode::get_breakdown_current(Real voltage) const {
-    // -IBV exp(-(BV + V)/(N Vt)): IBV at V = -BV, rising by e every N Vt
-    // below it and falling as fast above it, as ngspice-47 gives; extended
-    // linearly where the exponential would overflow, and never cut off
-    if (bv_ <= 0.0) {
-        return 0.0;
+Diode::Value Diode::Junction::current(const Value& v, const Value& breakdown) const {
+    Value i = exponential(v, n_vt, is) + breakdown;
+    if (isr > 0.0) {
+        // Recombination in the depletion layer, whose width follows the
+        // voltage; in reverse bias it is the generation current
+        const Value depth = 1.0 - v / vj;
+        i += exponential(v, nr_vt, isr) * exp(0.5 * m * log(depth * depth + 0.005));
     }
-    const Real n_vt = n_ * vt_;
-    constexpr Real kNoCutoff = -std::numeric_limits<Real>::infinity();
-    return -(core::safe_exp_junction(-(bv_ + voltage), n_vt, sized_ibv(), kNoCutoff) + sized_ibv());
+    if (tunnel > 0.0) i -= exponential(-v, tunnel_vt, tunnel);
+    // High injection: I / (1 + sqrt(|I| / IK))
+    const Real limit = i > 0.0 ? knee : reverse_knee;
+    return limit > 0.0 ? i / (1.0 + sqrt(abs(i) / limit)) : i;
 }
 
-Real Diode::get_breakdown_conductance(Real voltage) const {
-    if (bv_ <= 0.0) {
-        return 0.0;
-    }
-    const Real n_vt = n_ * vt_;
-    constexpr Real kNoCutoff = -std::numeric_limits<Real>::infinity();
-    return core::safe_exp_conductance(-(bv_ + voltage), n_vt, sized_ibv() / n_vt, 0.0, kNoCutoff);
+Diode::Value Diode::Junction::depletion_charge(const Value& v) const {
+    // SPICE's depletion capacitance (core::depletion): CJ (1 - V/VJ)^-M
+    // below FC VJ, and above it the straight line that leaves the curve
+    // there with its slope
+    const auto [q, c] = core::depletion(v.value, cj, vj, m, fc);
+    return c * (v - v.value) + q;
 }
 
-Real Diode::get_conductance(Real voltage) const {
-    // The junction's conductance with the GMIN that SPICE puts in parallel
-    // with it: the derivative of the current the stamps take,
-    // Is (exp(V/(N Vt)) - 1) + GMIN V
-    return get_small_signal_conductance(voltage) + junction_gmin_;
+Diode::Value Diode::breakdown_current(const Value& v) const {
+    // -IBV exp(-(BV + V)/(NBV Vt)): IBV at V = -BV, rising by e every NBV Vt
+    // below it and falling as fast above it, as ngspice-47 gives, and the
+    // same with IBVL and NBVL as PSpice has it; extended linearly where the
+    // exponential would overflow, and never cut off
+    if (bv_ <= 0.0) return 0.0;
+    const Value beyond = -(bv_ + v);
+    const auto part = [&](Real current, Real vt) { return -(exponential(beyond, vt, current) + current); };
+    Value i = part(ibv_, nbv_vt_);
+    if (ibvl_ > 0.0) i += part(ibvl_, nbvl_vt_);
+    return i;
 }
+
+Diode::Value Diode::current(const Value& v) const {
+    Value i = bottom_.current(v, breakdown_current(v));
+    if (perimeter_ > 0.0) i += sidewall_.current(v, 0.0);
+    return i;
+}
+
+Diode::Value Diode::depletion_charge(const Value& v) const {
+    return bottom_.depletion_charge(v) + sidewall_.depletion_charge(v);
+}
+
+Diode::Value Diode::charge(const Value& v) const {
+    return depletion_charge(v) + tt_ * current(v);
+}
+
+// ========== Stamps ==========
 
 void Diode::stamp_dc_nonlinear(MNASystem& mna,
                                const DenseVector& node_voltages) const {
-    // Newton-Raphson linearization:
-    // I(V) = Is * (exp(V/(N*Vt)) - 1)
-    // g_eq = dI/dV = (Is/(N*Vt)) * exp(V/(N*Vt))
-    // I_eq = I(V) - g_eq * V
-    //
     // With voltage limiting, the junction is evaluated at V_lim, the voltage
     // of this iterate with its step from the last evaluation limited
     // (core::limit_junction_step), and linearized there:
     // I_eq = I(V_lim) - g(V_lim) * V_lim
     // At convergence V_lim = V, so the solution follows I(V).
-    //
-    // MNA stamp (same pattern as resistor + current source):
-    // G matrix: stamp g_eq
-    // b vector: stamp I_eq (current flows from anode to cathode)
-
-    NodeId anode_node = nodes_[0];
-    NodeId cathode_node = nodes_[1];
-
-    // Get anode and cathode voltages with bounds checking
-    // Use safe_get_node_voltage for bounds checking
-    Real v_anode = core::safe_get_node_voltage(node_voltages, anode_node);
-    Real v_cathode = core::safe_get_node_voltage(node_voltages, cathode_node);
-    Real voltage = v_anode - v_cathode;
-
-    // Limit the step of the junction voltage from its last evaluation
-    Real n_vt = n_ * vt_;
+    const Real voltage = core::safe_get_node_voltage(node_voltages, anode()) -
+                         core::safe_get_node_voltage(node_voltages, cathode());
     Real voltage_limited = voltage;
     if (enable_voltage_limiting_) {
-        if (bv_ > 0.0 && voltage < -bv_ + 10.0 * n_vt) {
+        if (bv_ > 0.0 && voltage < -bv_ + 10.0 * nbv_vt_) {
             // In breakdown the junction is limited as SPICE limits it, on
             // the voltage beyond -BV
             const Real beyond = -(voltage + bv_);
             const Real beyond_last = -(v_last_eval_ + bv_);
-            voltage_limited = -(core::limit_junction_step(beyond, beyond_last, n_vt,
-                                                          core::compute_vcrit(n_vt, sized_ibv())) + bv_);
+            voltage_limited = -(core::limit_junction_step(beyond, beyond_last, nbv_vt_,
+                                                          core::compute_vcrit(nbv_vt_, ibv_)) + bv_);
         } else {
-            voltage_limited = core::limit_junction_step(voltage, v_last_eval_, n_vt,
-                                                        core::compute_vcrit(n_vt, is_));
+            voltage_limited = core::limit_junction_step(voltage, v_last_eval_, bottom_.n_vt,
+                                                        core::compute_vcrit(bottom_.n_vt, bottom_.is + sidewall_.is));
         }
     }
     v_last_eval_ = voltage_limited;
     limited_in_last_stamp_ = (voltage_limited != voltage);
 
-    // Linearize the junction, with its GMIN in parallel (get_conductance),
-    // at the voltage where it is evaluated
-    Real current = get_current(voltage_limited) + junction_gmin_ * voltage_limited;
-    Real g_eq = get_conductance(voltage_limited);
-    Real i_eq = current - g_eq * voltage_limited;
+    // Linearize the junction, with its GMIN in parallel, at the voltage
+    // where it is evaluated
+    const Value i = current(Value::variable(voltage_limited, 0)) +
+                    junction_gmin_ * Value::variable(voltage_limited, 0);
+    const Real g_eq = i.slope[0];
+    const Real i_eq = i.value - g_eq * voltage_limited;
 
-    spdlog::trace("{} stamp_nonlinear: V={:.6f}V, V_lim={:.6f}V, I={:.6e}A, g_eq={:.6e}S, I_eq={:.6e}A",
-                 name_, voltage, voltage_limited, current, g_eq, i_eq);
-
-    // Convert to MNA indices
-    auto anode_idx = (anode_node == NODE_GND) ? -1 : static_cast<int>(anode_node - 1);
-    auto cathode_idx = (cathode_node == NODE_GND) ? -1 : static_cast<int>(cathode_node - 1);
-
-    // Stamp G matrix (conductance)
-    if (anode_idx >= 0) {
-        mna.G.add_entry(anode_idx, anode_idx, g_eq);
-        if (cathode_idx >= 0) {
-            mna.G.add_entry(anode_idx, cathode_idx, -g_eq);
-        }
-    }
-
-    if (cathode_idx >= 0) {
-        mna.G.add_entry(cathode_idx, cathode_idx, g_eq);
-        if (anode_idx >= 0) {
-            mna.G.add_entry(cathode_idx, anode_idx, -g_eq);
-        }
-    }
-
-    // Stamp RHS (equivalent current source)
-    // Current flows from anode (+) to cathode (-)
-    if (anode_idx >= 0) {
-        mna.b[anode_idx] -= i_eq;  // Current flows OUT of anode
-    }
-    if (cathode_idx >= 0) {
-        mna.b[cathode_idx] += i_eq;  // Current flows INTO cathode
-    }
-}
-
-Real Diode::get_small_signal_conductance(Real voltage) const {
-    // Small-signal conductance: gd = dI/dV of the junction and its
-    // breakdown, without gmin
-    return get_junction_conductance(voltage) + get_breakdown_conductance(voltage);
-}
-
-Real Diode::get_junction_conductance(Real voltage) const {
-    Real n_vt = n_ * vt_;
-
-    // Use named constants
-    if (voltage < core::JUNCTION_CUTOFF_FACTOR * n_vt) {
-        // Reverse bias: gd ≈ 0
-        return 0.0;
-    }
-
-    Real v_normalized = voltage / n_vt;
-    if (v_normalized > core::EXP_OVERFLOW_LIMIT) {
-        // For very large forward voltage, use constant conductance
-        Real exp_limit = std::exp(core::EXP_OVERFLOW_LIMIT);
-        return is_ * exp_limit / n_vt;
-    }
-
-    // Normal range: gd = (Is/(N*Vt)) * exp(V/(N*Vt))
-    return is_ * std::exp(v_normalized) / n_vt;
-}
-
-Real Diode::get_capacitance(Real voltage) const {
-    return get_junction_capacitance(voltage) + tt_ * get_small_signal_conductance(voltage);
-}
-
-Real Diode::stored_charge(Real voltage) const {
-    return core::depletion(voltage, cj0_, vj_, m_, fc_).q + tt_ * get_current(voltage);
-}
-
-Real Diode::get_junction_capacitance(Real voltage) const {
-    // SPICE's depletion capacitance (core::depletion): CJO (1 - V/VJ)^-M
-    // below FC VJ, and above it the straight line that leaves the curve
-    // there with its slope
-    return core::depletion(voltage, cj0_, vj_, m_, fc_).c;
+    const int a = anode() == NODE_GND ? -1 : static_cast<int>(anode() - 1);
+    const int c = cathode() == NODE_GND ? -1 : static_cast<int>(cathode() - 1);
+    device_utils::stamp_conductance_ds(mna.G, a, c, g_eq);
+    if (a >= 0) mna.b[a] -= i_eq;  // Current flows OUT of anode
+    if (c >= 0) mna.b[c] += i_eq;  // Current flows INTO cathode
 }
 
 void Diode::stamp_transient(MNASystem& mna,
@@ -262,57 +335,27 @@ void Diode::stamp_transient(MNASystem& mna,
     // The current dQ/dt of the stored charge, linearised where stamp_dc_nonlinear
     // has just evaluated the junction
     const Real v = v_last_eval_;
-    charge_history_.stamp_charge(mna, anode_idx, cathode_idx, v, {stored_charge(v), get_capacitance(v)},
+    const Value q = charge(Value::variable(v, 0));
+    charge_history_.stamp_charge(mna, anode_idx, cathode_idx, v, {q.value, q.slope[0]},
                                  method, timestep, bdf_coef, tr_bdf2_coef);
 }
 
 void Diode::stamp_ac(ComplexMNASystem& sys, Real omega,
                      const DenseVector& dc_solution) const {
-    // Small-signal AC analysis:
-    // Y(jω) = gd + jωCj
-    //
-    // where:
-    //   gd = small-signal conductance at DC operating point
-    //   Cj = junction capacitance at DC operating point
-
-    NodeId anode_node = nodes_[0];
-    NodeId cathode_node = nodes_[1];
-
-    // Get DC operating point voltage
-    Real v_anode = (anode_node == NODE_GND) ? 0.0 : dc_solution[anode_node - 1];
-    Real v_cathode = (cathode_node == NODE_GND) ? 0.0 : dc_solution[cathode_node - 1];
-    Real voltage = v_anode - v_cathode;
-
-    // Calculate small-signal parameters
-    Real gd = get_conductance(voltage);
-    Real cj = get_capacitance(voltage);
-
-    // Complex admittance: Y = gd + jωCj
-    Complex admittance(gd, omega * cj);
-
-    spdlog::trace("{} stamp_ac: V_dc={:.6f}V, gd={:.6e}S, Cj={:.6e}F, ω={:.3e}rad/s, Y={:.6e}+j{:.6e}",
-                 name_, voltage, gd, cj, omega, admittance.real(), admittance.imag());
-
-    // Convert to MNA indices
-    auto anode_idx = (anode_node == NODE_GND) ? -1 : static_cast<int>(anode_node - 1);
-    auto cathode_idx = (cathode_node == NODE_GND) ? -1 : static_cast<int>(cathode_node - 1);
-
-    // Stamp Y matrix (same pattern as resistor/capacitor)
-    if (anode_idx >= 0) {
-        sys.Y.add_entry(anode_idx, anode_idx, admittance);
-        if (cathode_idx >= 0) {
-            sys.Y.add_entry(anode_idx, cathode_idx, -admittance);
-        }
+    // Small-signal admittance gd + jωCj at the DC operating point
+    const Real voltage = core::safe_get_node_voltage(dc_solution, anode()) -
+                         core::safe_get_node_voltage(dc_solution, cathode());
+    const Complex admittance(get_conductance(voltage), omega * get_capacitance(voltage));
+    const int a = anode() == NODE_GND ? -1 : static_cast<int>(anode() - 1);
+    const int c = cathode() == NODE_GND ? -1 : static_cast<int>(cathode() - 1);
+    if (a >= 0) {
+        sys.Y.add_entry(a, a, admittance);
+        if (c >= 0) sys.Y.add_entry(a, c, -admittance);
     }
-
-    if (cathode_idx >= 0) {
-        sys.Y.add_entry(cathode_idx, cathode_idx, admittance);
-        if (anode_idx >= 0) {
-            sys.Y.add_entry(cathode_idx, anode_idx, -admittance);
-        }
+    if (c >= 0) {
+        sys.Y.add_entry(c, c, admittance);
+        if (a >= 0) sys.Y.add_entry(c, a, -admittance);
     }
-
-    // No current source contribution for AC analysis (linearized at DC operating point)
 }
 
 std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution,
@@ -321,21 +364,20 @@ std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution
     // [A^2/Hz], current sources across the junction, at every current,
     // reverse ones too. Id is the current the stamps take: the junction's,
     // with its breakdown, and that of the GMIN in parallel with it.
-    const NodeId anode_node = nodes_[0];
-    const NodeId cathode_node = nodes_[1];
-    const Real v_anode = (anode_node == NODE_GND) ? 0.0 : dc_solution[anode_node - 1];
-    const Real v_cathode = (cathode_node == NODE_GND) ? 0.0 : dc_solution[cathode_node - 1];
-    const Real voltage = v_anode - v_cathode;
+    constexpr Real q_electron = 1.602176634e-19;  // Elementary charge [C]
+    const Real voltage = core::safe_get_node_voltage(dc_solution, anode()) -
+                         core::safe_get_node_voltage(dc_solution, cathode());
     const Real current = std::abs(get_current(voltage) + junction_gmin_ * voltage);
 
     std::vector<NoiseSource> sources;
     sources.push_back(
-        {name_ + "_shot", anode_node, cathode_node, 2.0 * q_electron * current, true});
-    if (kf_ > 0.0 && frequency > 0.0) {
+        {name_ + "_shot", anode(), cathode(), 2.0 * q_electron * current, true});
+    if (card_.kf > 0.0 && frequency > 0.0) {
         // Each of M devices carries current / M, and their noise powers add
         const Real copies = parallel_copies();
-        sources.push_back({name_ + "_flicker", anode_node, cathode_node,
-                           copies * core::flicker_noise_simple_sq(current / copies, kf_, af_, 1.0, frequency), true});
+        sources.push_back({name_ + "_flicker", anode(), cathode(),
+                           copies * core::flicker_noise_simple_sq(current / copies, card_.kf, card_.af, 1.0, frequency),
+                           true});
     }
     return sources;
 }
@@ -364,132 +406,57 @@ void Diode::accept_solution(const DenseVector& node_voltages) {
 
 void Diode::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
     if (!has_capacitance()) return;
-    charges.push_back(stored_charge(core::accepted_node_voltage(node_voltages, nodes_[0]) -
-                                    core::accepted_node_voltage(node_voltages, nodes_[1])));
+    charges.push_back(stored_charge(core::accepted_node_voltage(node_voltages, anode()) -
+                                    core::accepted_node_voltage(node_voltages, cathode())));
 }
 
 // ========== Sensitivity Analysis: Parameter Access ==========
 
-std::optional<Real> Diode::get_parameter(const std::string& param_name) const {
-    if (param_name == "IS" || param_name == "is") {
-        return is_tnom_;
-    } else if (param_name == "N" || param_name == "n") {
-        return n_;
-    } else if (param_name == "CJ0" || param_name == "cj0") {
-        return cj0_tnom_;
-    } else if (param_name == "VJ" || param_name == "vj") {
-        return vj_tnom_;
-    } else if (param_name == "M" || param_name == "m") {
-        return m_;
-    } else if (param_name == "TT" || param_name == "tt") {
-        return tt_;
-    } else if (param_name == "BV" || param_name == "bv") {
-        return bv_;
-    } else if (param_name == "IBV" || param_name == "ibv") {
-        return ibv_;
-    } else if (param_name == "FC" || param_name == "fc") {
-        return fc_;
-    } else if (param_name == "KF" || param_name == "kf") {
-        return kf_;
-    } else if (param_name == "AF" || param_name == "af") {
-        return af_;
+namespace {
+
+/// A parameter of the junction itself. The series resistances are elements of
+/// their own, and the size is that of the element's line.
+Real DiodeParams::*junction_parameter(std::string name) {
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto parameter = DiodeParams::named(name);
+    for (const auto other : {&DiodeParams::rs, &DiodeParams::rsw, &DiodeParams::trs1, &DiodeParams::trs2,
+                             &DiodeParams::area, &DiodeParams::pj, &DiodeParams::tnom}) {
+        if (parameter == other) return nullptr;
     }
-    return std::nullopt;  // Parameter not found
+    return parameter;
+}
+
+}  // namespace
+
+std::optional<Real> Diode::get_parameter(const std::string& param_name) const {
+    const auto parameter = junction_parameter(param_name);
+    if (!parameter) return std::nullopt;
+    const Real value = card_.*parameter;
+    // One that the card leaves to another has the value of that one
+    return !std::isnan(value) ? value : parameter == &DiodeParams::eg ? get_eg() : card_.n;
 }
 
 bool Diode::set_parameter(const std::string& param_name, Real value) {
-    if (param_name == "TT" || param_name == "tt") {
-        if (value < 0.0) {
-            spdlog::warn("Diode {}: TT must be non-negative (got {}), not updated", name_, value);
-            return false;
-        }
-        tt_ = value;
-        return true;
+    const auto parameter = junction_parameter(param_name);
+    if (!parameter) return false;
+    DiodeParams changed = card_;
+    changed.*parameter = value;
+    const char* error = changed.error();
+    if (!error && !std::isfinite(value)) error = "a parameter must be a finite number";
+    if (error) {
+        spdlog::warn("Diode {}: {} (got {}), not updated", name_, error, value);
+        return false;
     }
-    if (param_name == "KF" || param_name == "kf") {
-        if (value < 0.0) {
-            spdlog::warn("Diode {}: KF must be non-negative (got {}), not updated", name_, value);
-            return false;
-        }
-        kf_ = value;
-        return true;
+    std::swap(card_, changed);
+    try {
+        set_temperature(temp_);
+    } catch (const DeviceEvaluationError& reason) {
+        spdlog::warn("{} ({} = {}), not updated", reason.what(), param_name, value);
+        card_ = changed;
+        set_temperature(temp_);
+        return false;
     }
-    if (param_name == "AF" || param_name == "af") {
-        af_ = value;
-        return true;
-    }
-    if (param_name == "FC" || param_name == "fc") {
-        // Below 1: at FC = 1 the line would leave the curve at VJ, where the
-        // curve has no value
-        if (!(value < 1.0)) {
-            spdlog::warn("Diode {}: FC must be below 1 (got {}), not updated", name_, value);
-            return false;
-        }
-        fc_ = value;
-        return true;
-    }
-    if (param_name == "BV" || param_name == "bv" || param_name == "IBV" || param_name == "ibv") {
-        const bool is_bv = (param_name == "BV" || param_name == "bv");
-        if (value <= 0.0) {
-            spdlog::warn("Diode {}: {} must be positive (got {}), not updated", name_,
-                         is_bv ? "BV" : "IBV", value);
-            return false;
-        }
-        (is_bv ? bv_ : ibv_) = value;
-        return true;
-    }
-    if (param_name == "IS" || param_name == "is") {
-        if (value <= 0.0) {
-            spdlog::warn("Diode {}: IS must be positive (got {}), not updated",
-                        name_, value);
-            return false;
-        }
-        is_tnom_ = value;
-        set_temperature(temp_);  // IS(T)
-        spdlog::trace("Diode {}: set IS = {} A", name_, is_tnom_);
-        return true;
-    } else if (param_name == "N" || param_name == "n") {
-        if (value <= 0.0) {
-            spdlog::warn("Diode {}: N must be positive (got {}), not updated",
-                        name_, value);
-            return false;
-        }
-        n_ = value;
-        set_temperature(temp_);  // IS(T) has N in it
-        spdlog::trace("Diode {}: set N = {}", name_, n_);
-        return true;
-    } else if (param_name == "CJ0" || param_name == "cj0") {
-        if (value < 0.0) {
-            spdlog::warn("Diode {}: CJ0 must be non-negative (got {}), not updated",
-                        name_, value);
-            return false;
-        }
-        cj0_tnom_ = value;
-        set_temperature(temp_);  // CJO(T)
-        spdlog::trace("Diode {}: set CJ0 = {} F", name_, cj0_tnom_);
-        return true;
-    } else if (param_name == "VJ" || param_name == "vj") {
-        if (value <= 0.0) {
-            spdlog::warn("Diode {}: VJ must be positive (got {}), not updated",
-                        name_, value);
-            return false;
-        }
-        vj_tnom_ = value;
-        set_temperature(temp_);  // VJ(T) and CJO(T)
-        spdlog::trace("Diode {}: set VJ = {} V", name_, vj_tnom_);
-        return true;
-    } else if (param_name == "M" || param_name == "m") {
-        if (value <= 0.0 || value >= 1.0) {
-            spdlog::warn("Diode {}: M must be in (0, 1) (got {}), not updated",
-                        name_, value);
-            return false;
-        }
-        m_ = value;
-        set_temperature(temp_);  // CJO(T) has M in it
-        spdlog::trace("Diode {}: set M = {}", name_, m_);
-        return true;
-    }
-    return false;  // Parameter not found
+    return true;
 }
 
 std::vector<std::string> Diode::get_perturbable_parameters() const {
