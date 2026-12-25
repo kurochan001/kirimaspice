@@ -873,7 +873,7 @@ For `NMOS` and `PMOS`, `LEVEL` selects the device:
 | 1 (default) | level 1 (square law) | warning, once per card | `KP`, `W`, `L`, `VTH`, `KF`, `AF`, `M`, `AD`, `AS`, `PD`, `PS`, `NRD`, `NRS`. Other names draw a warning. |
 | 3 | SPICE level 3 | warning | `W`, `L` (default 100 µm), `M` (default 1), `AD`, `AS`, `PD`, `PS` (default 0), `NRD`, `NRS` (default 1). Others named in a warning. Omitted `RD` and `RS` use `RSH` times the corresponding diffusion square count. |
 | 8, 49 | BSIM3v3.3 ([known issues](../KNOWN_ISSUES.md#device-models); a model card with another `VERSION` gives a warning) | warning, once per card | `W`, `L` (5 µm), `M`, `AS`, `AD`, `PS`, `PD` (0), `NRD`, `NRS` (1); others named in a warning |
-| 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `SA`, `SB`, `SD`, `SC`, `SCA`, `SCB`, `SCC`, `DELVTO`, `MULU0` ([layout](#layout-of-bsim4-transistors)), `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
+| 14, 54 | BSIM4 (a model card with a `VERSION` other than 4.8.3 or 4.83 gives a warning) | warning, once per card | `W` (the width of all `NF` fingers), `L` (5 µm), `NF`, `MIN`, `M`, `AS`, `AD`, `PS`, `PD`, `NRD`, `NRS`, `SA`, `SB`, `SD`, `SC`, `SCA`, `SCB`, `SCC`, `DELVTO`, `MULU0` ([layout](#layout-of-bsim4-transistors)), `GEOMOD`, `RGEOMOD`, `RGATEMOD`, `NGCON`, `XGW`, `RBODYMOD`, `RBPB`, `RBPS`, `RBPD`, `RBSB`, `RBDB` ([resistances](#gate-and-substrate-resistances-of-bsim4)), `MULT_I`, `MULT_Q` (scales all charges and capacitances), `MULT_FN`; others named in a warning |
 | 10 | SiC MOSFET | warning | all, by name |
 | 11 | GaN HEMT (`VTO` with the device's sign, as for the other levels: −2 V for N and +2 V for P by default; `KT1`, `KT2` move the threshold of the N-like voltages; above `VBD` the drain adds 1 mS × (V<sub>DS</sub> − `VBD`), with the channel on or off) | warning | all, by name |
 | 12 | FinFET | warning | `L` only; others named in a warning |
@@ -1135,6 +1135,67 @@ These equations are those of the BSIM4 4.8.3 code. The shifts agree with
 ngspice-47 (runs of 2026-12-25); it leaves the change of the mobility by `KU0`
 and `KU0WE` out, and agrees when `U0`, `VSAT` and `AT` of its card have the
 factors above.
+
+### Gate and substrate resistances of BSIM4
+
+At high frequencies the resistances of the gate and of the substrate below the
+transistor count, and they add thermal noise. Both are off by default.
+`RGATEMOD` and `RBODYMOD` select them, on the card or on the element line.
+
+| `RGATEMOD` | Resistance of the gate |
+| --- | --- |
+| 0 | none |
+| 1 | the electrode: `RSHG` (`XGW` + W/(3 `NGCON`)) / (`NGCON` (L + `XL` − `XGL`) `NF`), with the width W of a finger |
+| 2 | the electrode, and in series with it the resistance of the channel for the gate's charge, which follows the bias (`XRCRG1`, `XRCRG2`) |
+| 3 | as 2, but the overlap capacitances are at the electrode, before the resistance of the channel |
+
+`RSHG` is 0.1 Ω a square, `XRCRG1` 12 and `XRCRG2` 1. `NGCON` is 1 for a gate
+with a contact at one end and 2 for contacts at both.
+
+With `RBODYMOD` 1 or 2, five resistances connect the substrate below the
+channel and at the two junctions to the bulk terminal:
+
+![The junctions of source and drain end at two nodes of the substrate, and the body below the channel at a third. RBPS and RBPD connect the third to the other two; RBSB, RBPB and RBDB connect the three to the bulk terminal.](figures/substrate-network.svg)
+
+| `RBODYMOD` | The resistances |
+| --- | --- |
+| 0 | none; all three nodes are the bulk terminal |
+| 1 | `RBPB`, `RBPS`, `RBPD`, `RBSB` and `RBDB`, 50 Ω each by default, from the element line or the card |
+| 2 | by the size, from the card only |
+
+They are those of the whole transistor with all its fingers; `M` devices in
+parallel have 1/`M` of them. A resistance below 1 mΩ is taken as 1 mΩ, and
+`GBMIN` (1e-12 S) is in parallel with each other one. The voltages of the inner
+nodes are `V(M1#body)`, `V(M1#source_body)` and `V(M1#drain_body)`.
+
+With `RBODYMOD=2` each resistance is R0 L<sup>a</sup> W<sup>b</sup>
+`NF`<sup>c</sup>, with the effective length and width of a finger in µm:
+
+| Resistance | R0 | Exponents a, b, c (0 each) |
+| --- | --- | --- |
+| `RBPS` | `RBPS0` | `RBPSL`, `RBPSW`, `RBPSNF` |
+| `RBPD` | `RBPD0` | `RBPDL`, `RBPDW`, `RBPDNF` |
+| `RBPB`, two in parallel | `RBPBX0` (100 Ω) | `RBPBXL`, `RBPBXW`, `RBPBXNF` |
+| | `RBPBY0` (100 Ω) | `RBPBYL`, `RBPBYW`, `RBPBYNF` |
+| `RBSB` and `RBDB`, two in parallel each | `RBSBX0`, `RBDBX0` | `RBSDBXL`, `RBSDBXW`, `RBSDBXNF` |
+| | `RBSBY0`, `RBDBY0` | `RBSDBYL`, `RBSDBYW`, `RBSDBYNF` |
+
+What the card gives selects the network:
+
+- without `RBPS0` or without `RBPD0`, `RBPB` alone, with 1 mΩ to the junctions;
+- with both, but with neither of `RBSBX0` and `RBSBY0`, or with neither of
+  `RBDBX0` and `RBDBY0`: `RBPB`, `RBPS` and `RBPD`;
+- else all five, where a missing one of a pair is 100 Ω.
+
+```spice
+* the substrate as one resistance to the bulk contact
+M1 d g s b nch W=10u L=0.13u NF=5 RGATEMOD=1
+.MODEL nch NMOS (LEVEL=54 VERSION=4.8.3 VTH0=0.4 RSHG=8 RBODYMOD=2 RBPBX0=300 RBPBXNF=-1)
+```
+
+The equations are those of the BSIM4 manual, section 9.3, and of the BSIM4
+4.8.3 code. With the substrate resistances the DC and AC currents, the noise and
+the transient agree with ngspice-47 (runs of 2026-12-25).
 
 ### BSIM4 gate tunnelling current (`LEVEL=14` or `54`)
 

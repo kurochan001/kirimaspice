@@ -67,6 +67,12 @@ namespace kirimaspice::devices {
 template<Polarity P>
 class MOSFET_BSIM4 : public Device {
 public:
+    /// The substrate beside the two diffusions, where the resistances of the
+    /// substrate separate it from the body below the channel
+    struct JunctionBodies {
+        NodeId drain, source;
+    };
+
     /// Polarity traits for compile-time constants
     using Traits = PolarityTraits<P>;
 
@@ -81,13 +87,15 @@ public:
      * @param drain Drain node ID
      * @param gate Gate node ID
      * @param source Source node ID
-     * @param bulk Bulk/substrate node ID
+     * @param bulk Bulk/substrate node ID: the body below the channel
      * @param params BSIM4 model parameters
      * @param gate_electrode Optional terminal on the contact side of the intrinsic input resistance
+     * @param junction_bodies Optional terminals of the two junctions other than the bulk
      */
     MOSFET_BSIM4(DeviceId id, const std::string& name,
                  NodeId drain, NodeId gate, NodeId source, NodeId bulk,
-                 const BSIM4Params& params, std::optional<NodeId> gate_electrode = std::nullopt);
+                 const BSIM4Params& params, std::optional<NodeId> gate_electrode = std::nullopt,
+                 std::optional<JunctionBodies> junction_bodies = std::nullopt);
 
     ~MOSFET_BSIM4() override;
 
@@ -123,9 +131,9 @@ public:
     template<class StampCharge>
     void stamp_small_signal(SparseMatrix& g, const DenseVector& bias, StampCharge stamp_charge) const {
         const auto ports = terminal_nodes();
-        // Y at 1 rad/s is G + jC. The fifth port is there with a gate electrode only.
-        device_utils::stamp_terminal_admittance(g, std::span(ports).first(nodes_.size()),
-                                                terminal_admittance(1.0, bias), source_, stamp_charge);
+        // Y at 1 rad/s is G + jC
+        device_utils::stamp_terminal_admittance(g, std::span<const NodeId>(ports), terminal_admittance(1.0, bias),
+                                                source_, stamp_charge);
     }
 
     // Device characteristics
@@ -177,17 +185,42 @@ public:
     NodeId bulk() const { return bulk_; }
 
 private:
-    // The fifth port, when present, is the gate electrode outside the
-    // channel input resistance. The intrinsic charges retain four ports.
-    using TerminalAdmittance = device_utils::TerminalAdmittance<5>;
-    std::array<NodeId, 5> terminal_nodes() const;
-    NodeId overlap_gate_node() const;
-    BSIM4Terminals terminal_voltages(const DenseVector& solution) const;
+    /// The order of terminal_nodes(): the four of the intrinsic device, the
+    /// gate electrode outside the channel input resistance, and the
+    /// substrate at the drain and at the source
+    enum Terminal { kGate, kDrain, kSource, kBulk, kElectrode, kDrainBody, kSourceBody, kTerminals };
+    using TerminalAdmittance = device_utils::TerminalAdmittance<kTerminals>;
+    using System = device_utils::TerminalSystem<kTerminals>;
+    /// The gate and the bulk stand for those of the last three that are not there
+    std::array<NodeId, kTerminals> terminal_nodes() const;
     TerminalAdmittance terminal_admittance(Real omega, const DenseVector& solution) const;
 
-    /// The order of terminal_nodes()
-    enum Terminal { kGate, kDrain, kSource, kBulk, kElectrode };
-    using System = device_utils::TerminalSystem<5>;
+    /// The gate's terminal of the overlap capacitances
+    Terminal overlap_gate() const;
+    /// The bulk's terminal of a junction
+    Terminal junction_body(bool source) const {
+        return !junction_bodies_ ? kBulk : source ? kSourceBody : kDrainBody;
+    }
+
+    struct Voltages {
+        BSIM4Terminals intrinsic{};  ///< Of the first four terminals
+        Real overlap_gate = 0.0, drain_body = 0.0, source_body = 0.0;
+        bool operator==(const Voltages&) const = default;
+    };
+    /// node_voltage gives the voltage of a node
+    template<class NodeVoltage>
+    Voltages voltages(NodeVoltage node_voltage) const;
+    Voltages voltages_of(const DenseVector& solution) const;           ///< In the stamps' vectors
+    Voltages accepted_voltages_of(const DenseVector& solution) const;  ///< In accept_solution's
+    /// A capacitance between two terminals
+    struct CapacitiveBranch {
+        Real voltage, capacitance;
+        std::optional<Real> nonlinear_charge{};
+        Real sample() const { return nonlinear_charge.value_or(voltage); }
+        Real scale() const { return nonlinear_charge ? 1.0 : capacitance; }
+        Real charge() const { return nonlinear_charge.value_or(capacitance * voltage); }
+    };
+    static std::array<CapacitiveBranch, 5> capacitive_branches(const BSIM4Capacitances& c, const Voltages& v);
     void add_gmin(System& system) const;
     /// The currents of the channel, of the junctions and of the gate
     void add_currents(System& system, const DenseVector& node_voltages) const;
@@ -201,16 +234,17 @@ private:
     // Those of the last voltages are kept: only for the stamps and the
     // acceptance of a solution, where one thread at a time has the device
     const BSIM4OperatingPoint& operating_point(const BSIM4Terminals& voltages) const;
-    const Charges& charges(const BSIM4Terminals& voltages, Real overlap_gate) const;
+    const Charges& charges(const Voltages& voltages) const;
     mutable core::LastResult<BSIM4Terminals, BSIM4OperatingPoint> last_point_;
-    mutable core::LastResult<std::array<Real, 5>, Charges> last_charges_;
+    mutable core::LastResult<Voltages, Charges> last_charges_;
 
-    std::vector<NodeId> nodes_;  ///< [drain, gate, source, bulk]
+    std::vector<NodeId> nodes_;  ///< [drain, gate, source, bulk], then those of the optional terminals
     NodeId drain_;               ///< Drain node
     NodeId gate_;                ///< Gate node
     NodeId source_;              ///< Source node
     NodeId bulk_;                ///< Bulk/substrate node
     std::optional<NodeId> gate_electrode_;
+    std::optional<JunctionBodies> junction_bodies_;
     BSIM4Params params_;         ///< Model parameters
     BSIM4Core core_;             ///< Compact-model core evaluator (DC gm/gds/gmb)
 
@@ -247,15 +281,6 @@ private:
 
     // Instance-specific DIBL parameter (theta0vb0)
     Real theta0vb0_ = 0.0;  ///< DIBL coefficient at Vbs=0 (instance-specific)
-
-    // Private helper methods
-    /// Compute gate capacitances (Meyer model + overlap capacitances)
-    void compute_gate_capacitances(Real vgs, Real vds, Real vbs, Real vth,
-                                    Real& cgs, Real& cgd, Real& cgb) const;
-
-    /// Compute junction capacitances (bottom + sidewall + gate-edge)
-    void compute_junction_capacitances(Real vbs, Real vbd,
-                                        Real& cbd, Real& cbs) const;
 
     /// Helper to get polarity name for logging
     static constexpr const char* polarity_name() {

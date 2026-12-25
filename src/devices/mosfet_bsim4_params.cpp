@@ -145,6 +145,43 @@ Real BSIM4Params::gate_electrode_resistance() const {
     return rshg * path / (contacts * length * fingers * parallel_copies() * channel_current_factor());
 }
 
+// BSIM4 manual, section 9.3; b4temp.c
+std::optional<BSIM4Params::BodyConductances> BSIM4Params::body_conductances() const {
+    if (rbodymod == 0) return std::nullopt;
+    constexpr Real least = 1e-3;  // [ohm]
+    constexpr Real none = std::numeric_limits<Real>::infinity();
+    Real source = rbps, drain = rbpd, bulk = rbpb, source_to_bulk = rbsb, drain_to_bulk = rbdb;
+    if (rbodymod == 2) {
+        const auto size = effective_dimensions();
+        const Real length = std::log(size.length * 1e6), width = std::log(size.width * 1e6), fingers = std::log(nf);
+        auto scale = [&](Real by_length, Real by_width, Real by_fingers) {
+            return std::exp(by_length * length + by_width * width + by_fingers * fingers);
+        };
+        auto parallel = [](Real x, Real y) { return x * y / (x + y); };
+        bulk = parallel(rbpbx0 * scale(rbpbxl, rbpbxw, rbpbxnf), rbpby0 * scale(rbpbyl, rbpbyw, rbpbynf));
+
+        // One, three or five resistances, by the values that the card gives
+        auto given = [](Real value) { return !std::isnan(value); };
+        const bool three = given(rbps0) && given(rbpd0);
+        const bool five = three && (given(rbsbx0) || given(rbsby0)) && (given(rbdbx0) || given(rbdby0));
+        source = three ? rbps0 * scale(rbpsl, rbpsw, rbpsnf) : 0.0;
+        drain = three ? rbpd0 * scale(rbpdl, rbpdw, rbpdnf) : 0.0;
+        auto side = [&](Real x0, Real y0) {
+            constexpr Real standard = 100.0;  // of the contacts that the card leaves out [ohm]
+            return parallel((given(x0) ? x0 : standard) * scale(rbsdbxl, rbsdbxw, rbsdbxnf),
+                            (given(y0) ? y0 : standard) * scale(rbsdbyl, rbsdbyw, rbsdbynf));
+        };
+        source_to_bulk = five ? side(rbsbx0, rbsby0) : none;
+        drain_to_bulk = five ? side(rbdbx0, rbdby0) : none;
+    }
+    const Real copies = parallel_copies() * channel_current_factor();
+    auto conductance = [&](Real resistance) {
+        return copies * (resistance < least ? 1.0 / least : gbmin + 1.0 / resistance);
+    };
+    return BodyConductances{conductance(source), conductance(drain), conductance(bulk),
+                            conductance(source_to_bulk), conductance(drain_to_bulk)};
+}
+
 Real BSIM4Params::diffusion_resistance(bool source) const {
     // An explicit square count overrides the contact layout on its side only.
     const Real squares = source ? nrs : nrd;
@@ -607,6 +644,14 @@ void BSIM4Params::check_ranges() const {
     require(lpeb >= -size.length, "LPEB", lpeb, "-Leff or more");
     require(w0 != -size.width, "W0", w0, "other than -Weff");
     require(b1 != -size.width, "B1", b1, "other than -Weff");
+    if (rbodymod != 0) require(gbmin >= 0.0, "GBMIN", gbmin, "0 or more");
+    if (rbodymod == 2) {
+        for (const auto& [name, value] : {std::pair{"RBPS0", rbps0}, {"RBPD0", rbpd0}, {"RBPBX0", rbpbx0},
+                                          {"RBPBY0", rbpby0}, {"RBSBX0", rbsbx0}, {"RBSBY0", rbsby0},
+                                          {"RBDBX0", rbdbx0}, {"RBDBY0", rbdby0}}) {
+            require(!(value <= 0.0), name, value, "positive");
+        }
+    }
 }
 
 void BSIM4Params::compute_derived_params() {
@@ -772,13 +817,19 @@ const std::map<std::string, Real BSIM4Params::*>& card_parameters() {
         {"aigbinv", &P::aigbinv}, {"bigbinv", &P::bigbinv}, {"cigbinv", &P::cigbinv}, {"eigbinv", &P::eigbinv},
         {"nigbinv", &P::nigbinv}, {"nigc", &P::nigc}, {"poxedge", &P::poxedge}, {"pigcd", &P::pigcd},
         {"ntox", &P::ntox}, {"toxref", &P::toxref}, {"vfbsdoff", &P::vfbsdoff}, {"tvfbsdoff", &P::tvfbsdoff},
+        {"gbmin", &P::gbmin}, {"rbps0", &P::rbps0}, {"rbpsl", &P::rbpsl}, {"rbpsw", &P::rbpsw},
+        {"rbpsnf", &P::rbpsnf}, {"rbpd0", &P::rbpd0}, {"rbpdl", &P::rbpdl}, {"rbpdw", &P::rbpdw},
+        {"rbpdnf", &P::rbpdnf}, {"rbpbx0", &P::rbpbx0}, {"rbpbxl", &P::rbpbxl}, {"rbpbxw", &P::rbpbxw},
+        {"rbpbxnf", &P::rbpbxnf}, {"rbpby0", &P::rbpby0}, {"rbpbyl", &P::rbpbyl}, {"rbpbyw", &P::rbpbyw},
+        {"rbpbynf", &P::rbpbynf}, {"rbsbx0", &P::rbsbx0}, {"rbsby0", &P::rbsby0}, {"rbdbx0", &P::rbdbx0},
+        {"rbdby0", &P::rbdby0}, {"rbsdbxl", &P::rbsdbxl}, {"rbsdbxw", &P::rbsdbxw}, {"rbsdbxnf", &P::rbsdbxnf},
+        {"rbsdbyl", &P::rbsdbyl}, {"rbsdbyw", &P::rbsdbyw}, {"rbsdbynf", &P::rbsdbynf},
     };
     return parameters;
 }
 
 // The parameters P that may have the binning terms LP, WP and PP: those that
-// b4temp.c of the BSIM4 4.8.3 code bins, without the names of effects that
-// the model does not compute (ALPHA0, DWG, ...)
+// b4temp.c of the BSIM4 4.8.3 code bins
 bool can_be_binned(const std::string& name) {
     static const std::set<std::string> names = {
         "a0", "a1", "a2", "acde", "agidl", "agisl", "ags", "aigbacc", "aigbinv", "aigc", "aigd", "aigs", "aigsd",
@@ -808,6 +859,12 @@ bool set_bsim4_instance_parameter(BSIM4Params& p, const std::string& key, Real v
         p.rgatemod = static_cast<int>(value);
     else if (key == "rgeomod" && value >= 0.0 && value <= 8.0 && value == std::trunc(value))
         p.rgeomod = static_cast<int>(value);
+    else if (key == "rbodymod" && (value == 0.0 || value == 1.0 || value == 2.0)) p.rbodymod = static_cast<int>(value);
+    else if (key == "rbpb") p.rbpb = value;
+    else if (key == "rbps") p.rbps = value;
+    else if (key == "rbpd") p.rbpd = value;
+    else if (key == "rbsb") p.rbsb = value;
+    else if (key == "rbdb") p.rbdb = value;
     else if (key == "ngcon") p.ngcon = value;
     else if (key == "xgw") p.xgw = value;
     else if (key == "geomod" && value >= 0.0 && value <= 10.0 && value == std::trunc(value))
@@ -949,7 +1006,7 @@ BSIM4Params bsim4_params_from_model(const std::map<std::string, Real>& model_par
         else if (key == "dtox") {}  // below
         else if (key == "paramchk") bsim4_params.paramchk = value == 1.0;
         // Effects that the model does not compute, switched off
-        else if (value == 0.0 && (key == "mtrlmod" || key == "trnqsmod" || key == "acnqsmod" || key == "rbodymod")) {}
+        else if (value == 0.0 && (key == "mtrlmod" || key == "trnqsmod" || key == "acnqsmod")) {}
         else if (key == "wpemod" && (value == 0.0 || value == 1.0)) bsim4_params.wpemod = static_cast<int>(value);
         else if (key == "binunit") bsim4_params.binunit = static_cast<int>(value);
         // The size that a card is for: the element line's choice among cards

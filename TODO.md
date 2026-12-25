@@ -291,8 +291,9 @@ commit.
   the bias, velocity overshoot, the velocity limit at the source end, the
   stress of the trench isolation and the proximity of the well. The currents
   agree with ngspice-47 to 10<sup>−8</sup>.
-- [ ] **BSIM4's substrate resistances** (M): `RBODYMOD` 1 and 2 with their
-  noise.
+- [x] **BSIM4's substrate resistances** (M): `RBODYMOD` 1 and 2 with their
+  noise. The DC and AC currents agree with ngspice-47 to 10<sup>−7</sup>.
+- [ ] **The delay of BSIM4's channel charge** (L): `TRNQSMOD` and `ACNQSMOD`.
 - [x] **BSIM4's gate-induced leakage** (M): GIDL and GISL with `GIDLMOD` 0
   and 1. The currents of all four terminals agree with ngspice-47 to
   5·10<sup>−6</sup> for 12 cards at 60 bias points each, NMOS and PMOS.

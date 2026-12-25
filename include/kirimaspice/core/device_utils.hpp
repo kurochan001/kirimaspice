@@ -5,6 +5,7 @@
 #pragma once
 
 #include "types.hpp"
+#include <bit>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -770,13 +771,14 @@ struct TerminalSystem {
     /// Add the sums at the nodes of the terminals
     template <class MNA>
     void stamp(MNA& mna, const std::array<NodeId, N>& nodes) const {
+        for (auto rest = G.used; rest != 0; rest &= rest - 1) {
+            const auto entry = static_cast<std::size_t>(std::countr_zero(rest));
+            const std::size_t i = entry / N, j = entry % N;
+            if (nodes[i] == NODE_GND || nodes[j] == NODE_GND) continue;
+            mna.G.add_entry(nodes[i] - 1, nodes[j] - 1, G.values[i][j]);
+        }
         for (std::size_t i = 0; i < N; ++i) {
-            if (nodes[i] == NODE_GND) continue;
-            for (std::size_t j = 0; j < N; ++j) {
-                if (nodes[j] == NODE_GND || !(G.used >> (N * i + j) & 1)) continue;
-                mna.G.add_entry(nodes[i] - 1, nodes[j] - 1, G.values[i][j]);
-            }
-            if (b[i] != 0.0) mna.b[nodes[i] - 1] += b[i];
+            if (nodes[i] != NODE_GND && b[i] != 0.0) mna.b[nodes[i] - 1] += b[i];
         }
     }
 };

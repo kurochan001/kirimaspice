@@ -189,7 +189,13 @@ public:
     /// evaluate() returns it, with the device's sign; the junction voltages
     /// are positive in each junction's forward direction.
     BSIM4Capacitances compute_capacitances(Real vg, Real vd, Real vs, Real vb,
-                                           Real vth, Real temperature) const;
+                                           Real vth, Real temperature) const {
+        return compute_capacitances(vg, vd, vs, vb, vth, temperature, vb, vb);
+    }
+    /// With the voltages of the substrate at the drain and at the source,
+    /// which the junctions take, apart from that of the body vb
+    BSIM4Capacitances compute_capacitances(Real vg, Real vd, Real vs, Real vb, Real vth, Real temperature,
+                                           Real drain_body, Real source_body) const;
 
 private:
     /// What the equations take from the card, the dimensions and the

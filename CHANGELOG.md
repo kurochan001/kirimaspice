@@ -62,6 +62,10 @@
   card), the proximity of the well's edge (`WPEMOD=1`, `SC` or `SCA`, `SCB`,
   `SCC`), and `DELVTO` and `MULU0` on the element line.
   [Layout](docs/REFERENCE_MANUAL.md#layout-of-bsim4-transistors)
+- **The substrate resistances of BSIM4,** `RBODYMOD` 1 and 2, with their thermal
+  noise. The names were listed in a warning, and the substrate had no
+  resistance.
+  [Resistances](docs/REFERENCE_MANUAL.md#gate-and-substrate-resistances-of-bsim4)
 
 ## v0.0.2 — 2026-12-25
 

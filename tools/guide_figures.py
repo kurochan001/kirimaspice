@@ -11,7 +11,8 @@
 Each figure is written twice, with English and with Japanese text:
 
   diagrams         overview, netlist-anatomy, params-subckt, op-fallback,
-                   documents-map, transistor-layout, local-ci
+                   documents-map, transistor-layout, substrate-network,
+                   local-ci
   from runs        rc-step-response, diode-iv, source-waveforms, four-analyses,
                    cmos-inverter, rlc-step, rc-step-param, square-fourier,
                    rc-noise, tline-reflection, measure-anatomy, monte-carlo,
@@ -371,6 +372,59 @@ def transistor_layout(out, ja):
     s.text(60, 358, t("NF = 2: two gates, W is the sum of their widths.", "NF = 2 の例。ゲートは 2 本で、W は 2 本の幅の合計。"),
            size=12.5, fill=MUTED)
     save(s, out, "transistor-layout", ja)
+
+
+def substrate_network(out, ja):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(720, 400, t("The substrate resistances of BSIM4", "BSIM4 の基板抵抗"),
+            t("The junctions of source and drain end at two nodes of the substrate, and the channel's body at a third. RBPS "
+              "and RBPD connect the body below the channel to the other two. RBSB, RBPB and RBDB connect the three to the "
+              "bulk terminal.",
+              "ソースとドレインの接合は基板の 2 つのノードに、チャネルの下は 3 つ目のノードにつながる。RBPS と RBPD は"
+              "チャネルの下とほかの 2 つを結び、RBSB、RBPB、RBDB は 3 つのノードをそれぞれバルク端子につなぐ。"))
+    left, middle, right, body, bulk = 170, 360, 550, 226, 344
+
+    s.rect(120, 40, 480, 62, fill=GREEN_FILL, stroke=GREEN_LINE, width=1.5, rx=4)
+    s.text(middle, 66, t("transistor", "トランジスタ"), anchor="middle", weight="bold")
+    s.text(middle, 86, t("channel, gate, charges", "チャネル、ゲート、電荷"), size=12.5, anchor="middle", fill=MUTED)
+    s.text(left, 76, t("source", "ソース"), anchor="middle")
+    s.text(right, 76, t("drain", "ドレイン"), anchor="middle")
+
+    def wire(*points):
+        for (x1, y1), (x2, y2) in zip(points, points[1:]):
+            s.line(x1, y1, x2, y2, stroke=TEXT, width=1.5)
+
+    # The junctions, drawn for an NMOS: from the substrate to the diffusion
+    for x in (left, right):
+        wire((x, 102), (x, 138))
+        wire((x - 11, 138), (x + 11, 138))
+        wire((x, 138), (x - 11, 158), (x + 11, 158), (x, 138))
+        wire((x, 158), (x, body))
+    s.text(left + 22, 153, t("junction", "接合"), fill=MUTED)
+    s.text(right + 22, 153, t("junction", "接合"), fill=MUTED)
+    wire((middle, 102), (middle, body))
+    s.text(middle + 10, 145, t("leakage, impact", "リーク電流、"), fill=MUTED)
+    s.text(middle + 10, 162, t("ionization", "インパクトイオン化"), fill=MUTED)
+
+    def box(x, y, w, h, name, dx, dy, anchor):
+        s.rect(x - w / 2, y - h / 2, w, h, fill="#ffffff", stroke=ACCENT, width=1.5)
+        s.text(x + dx, y + dy, name, anchor=anchor, weight="bold")
+
+    wire((left, body), (right, body))
+    for x, name in (((left + middle) / 2, "RBPS"), ((middle + right) / 2, "RBPD")):
+        box(x, body, 56, 16, name, 0, 26, "middle")
+    for x, name in ((left, "RBSB"), (middle, "RBPB"), (right, "RBDB")):
+        wire((x, body), (x, bulk))
+        box(x, (body + bulk) / 2 + 6, 16, 48, name, 18, 5, "start")
+    wire((left, bulk), (right + 60, bulk))
+    s.text(right + 68, bulk + 5, t("bulk (B)", "バルク（B）"))
+    for x, y in ((left, body), (middle, body), (right, body), (middle, bulk)):
+        s.dot(x, y, TEXT, r=3.5)
+    s.text(left - 10, body - 8, "M1#source_body", size=12.5, anchor="end", fill=MUTED)
+    s.text(middle + 8, body - 8, "M1#body", size=12.5, fill=MUTED)
+    s.text(right + 10, body - 8, "M1#drain_body", size=12.5, fill=MUTED)
+    s.text(20, 386, t("Each resistance has GBMIN in parallel.", "どの抵抗にも GBMIN が並列に入る。"), size=12.5, fill=MUTED)
+    save(s, out, "substrate-network", ja)
 
 
 def local_ci(out, ja):
@@ -1059,7 +1113,8 @@ def main() -> int:
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     facts = []
-    diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, transistor_layout, local_ci]
+    diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, transistor_layout, substrate_network,
+                local_ci]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
                                           tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion]

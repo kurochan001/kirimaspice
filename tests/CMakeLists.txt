@@ -1081,6 +1081,11 @@ add_executable(test_bsim4_effects unit/test_bsim4_effects.cpp)
 target_link_libraries(test_bsim4_effects PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bsim4_effects PROPERTIES TIMEOUT 1200)
 
+# The substrate resistances of BSIM4
+add_executable(test_bsim4_body unit/test_bsim4_body.cpp)
+target_link_libraries(test_bsim4_body PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_bsim4_body PROPERTIES TIMEOUT 1200)
+
 add_executable(test_bsim4_binning unit/test_bsim4_binning.cpp)
 target_link_libraries(test_bsim4_binning PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bsim4_binning PROPERTIES TIMEOUT 1200)

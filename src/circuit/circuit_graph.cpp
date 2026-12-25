@@ -871,7 +871,21 @@ void CircuitGraph::add_mosfet_bsim4(const std::string& name, const std::string& 
     const NodeId gate_id = input_resistance ? add_node(name + "#gate_intrinsic") : contact;
     const NodeId source_id = external_ldd ? add_node(name + "#source")
         : series_resistor_node(name, source, "source", "rs", params.diffusion_resistance(true));
-    const NodeId bulk_id = add_node(bulk);
+    NodeId bulk_id = add_node(bulk);
+    std::optional<typename Mosfet::JunctionBodies> junction_bodies;
+    if (const auto conductances = params.body_conductances()) {
+        const std::string body = name + "#body", at_drain = name + "#drain_body", at_source = name + "#source_body";
+        bulk_id = add_node(body);
+        junction_bodies = {add_node(at_drain), add_node(at_source)};
+        const auto connect = [&](const char* resistor, const std::string& from, const std::string& to, Real conductance) {
+            if (conductance > 0.0) add_resistor(name + resistor, from, to, 1.0 / conductance);
+        };
+        connect("#rbpb", body, bulk, conductances->bulk);
+        connect("#rbps", body, at_source, conductances->source);
+        connect("#rbpd", body, at_drain, conductances->drain);
+        connect("#rbsb", at_source, bulk, conductances->source_to_bulk);
+        connect("#rbdb", at_drain, bulk, conductances->drain_to_bulk);
+    }
     if (external_ldd) {
         const auto model = std::make_shared<const devices::BSIM4Params>(params);
         auto add_access = [&](const std::string& terminal, NodeId inner, bool is_source) {
@@ -891,7 +905,8 @@ void CircuitGraph::add_mosfet_bsim4(const std::string& name, const std::string& 
 
     DeviceId id = next_device_id_++;
     auto mosfet = std::make_shared<Mosfet>(id, name, drain_id, gate_id, source_id, bulk_id, params,
-                                           input_resistance ? std::optional<NodeId>(contact) : std::nullopt);
+                                           input_resistance ? std::optional<NodeId>(contact) : std::nullopt,
+                                           junction_bodies);
 
     register_device(name, mosfet);
 

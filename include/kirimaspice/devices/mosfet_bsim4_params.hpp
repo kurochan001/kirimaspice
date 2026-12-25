@@ -30,6 +30,7 @@
 #include "kirimaspice/devices/bsim_binning.hpp"
 
 #include <limits>
+#include <optional>
 #include <map>
 #include <string>
 #include <utility>
@@ -585,13 +586,36 @@ struct BSIM4Params {
     Real off = 0.0;         ///< Device disable flag (1=disable, 0=enable)
 
     //==========================================================================
+    // Resistances of the substrate, for the whole device (RBODYMOD; BSIM4
+    // manual, section 9.3)
+    //==========================================================================
+
+    Real gbmin = 1e-12;     ///< Conductance in parallel with each of them [S]
+    // RBODYMOD = 1 [ohm]
+    Real rbpb = 50.0;       ///< From the channel's body to the bulk terminal
+    Real rbps = 50.0;       ///< From the channel's body to the substrate at the source
+    Real rbpd = 50.0;       ///< From the channel's body to the substrate at the drain
+    Real rbsb = 50.0;       ///< From the substrate at the source to the bulk terminal
+    Real rbdb = 50.0;       ///< From the substrate at the drain to the bulk terminal
+    // RBODYMOD = 2: R0 (Leff/um)^L (Weff/um)^W NF^NF of each, or of its
+    // horizontal (X) and vertical (Y) contacts in parallel. NaN: not given
+    Real rbps0 = std::numeric_limits<Real>::quiet_NaN(), rbpsl = 0.0, rbpsw = 0.0, rbpsnf = 0.0;
+    Real rbpd0 = std::numeric_limits<Real>::quiet_NaN(), rbpdl = 0.0, rbpdw = 0.0, rbpdnf = 0.0;
+    Real rbpbx0 = 100.0, rbpbxl = 0.0, rbpbxw = 0.0, rbpbxnf = 0.0;
+    Real rbpby0 = 100.0, rbpbyl = 0.0, rbpbyw = 0.0, rbpbynf = 0.0;
+    Real rbsbx0 = std::numeric_limits<Real>::quiet_NaN(), rbsby0 = std::numeric_limits<Real>::quiet_NaN();
+    Real rbdbx0 = std::numeric_limits<Real>::quiet_NaN(), rbdby0 = std::numeric_limits<Real>::quiet_NaN();
+    Real rbsdbxl = 0.0, rbsdbxw = 0.0, rbsdbxnf = 0.0;  ///< Of RBSBX0 and RBDBX0
+    Real rbsdbyl = 0.0, rbsdbyw = 0.0, rbsdbynf = 0.0;  ///< Of RBSBY0 and RBDBY0
+
+    //==========================================================================
     // Model Selection Flags
     //==========================================================================
 
     int mobmod = 0;         ///< Mobility model selector (0 to 6)
     int rdsmod = 0;         ///< S/D resistance model selector
     int rgatemod = 0;       ///< Gate resistance model selector
-    int rbodymod = 0;       ///< Body resistance model selector
+    int rbodymod = 0;       ///< Resistances of the substrate: 0 none, 1 as given, 2 by the size
     int capmod = 2;         ///< Capacitance model selector
     int trnqsmod = 0;       ///< Transient NQS model selector
     int acnqsmod = 0;       ///< AC NQS model selector
@@ -641,6 +665,13 @@ struct BSIM4Params {
     Real gate_electrode_resistance() const;  ///< Lumped electrode resistance [ohm]
     bool has_intrinsic_gate_resistance() const { return rgatemod == 2 || rgatemod == 3; }
     Real diffusion_resistance(bool source) const;  ///< External diffusion resistance [ohm]
+    /// Conductances of the substrate [S]
+    struct BodyConductances {
+        Real source, drain;                  ///< From the channel's body to that at the diffusions
+        Real bulk;                           ///< From the channel's body to the bulk terminal
+        Real source_to_bulk, drain_to_bulk;  ///< From the body at the diffusions to the bulk terminal
+    };
+    std::optional<BodyConductances> body_conductances() const;  ///< None with RBODYMOD = 0
     BSIM4JunctionGeometry junction_geometry(bool source) const;
     BSIM4JunctionDiode junction_diode(bool source, Real temperature) const;
 

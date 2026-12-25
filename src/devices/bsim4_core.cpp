@@ -681,8 +681,8 @@ BSIM4Terminals BSIM4Core::intrinsic_charges(const BSIM4Terminals& voltages, Real
     return charges_with_jacobian(charge, voltages, jacobian);
 }
 
-BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Real vb,
-                                                  Real vth, Real temperature) const {
+BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Real vb, Real vth, Real temperature,
+                                                  Real drain_body, Real source_body) const {
     // Effective dimensions, as the current takes them: NF fingers of Weff
     const Real weff = std::max(params_.nf, 1.0) * dimensions_.width;
     const Real leff = dimensions_.length;
@@ -739,8 +739,8 @@ BSIM4Capacitances BSIM4Core::compute_capacitances(Real vg, Real vd, Real vs, Rea
     // The junctions belong to the physical source and drain (not swapped),
     // and their voltages are positive in the forward direction: Vbs and Vbd
     // for N, Vsb and Vdb for P, whose bulk is n-type
-    const Real vbs_raw = polarity_ * (vb - vs);
-    const Real vbd_raw = polarity_ * (vb - vd);
+    const Real vbs_raw = polarity_ * (source_body - vs);
+    const Real vbd_raw = polarity_ * (drain_body - vd);
 
     const auto drain = junction_depletion(params_, drain_geometry_, false, vbd_raw, temperature);
     const auto source = junction_depletion(params_, source_geometry_, true, vbs_raw, temperature);
