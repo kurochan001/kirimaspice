@@ -34,6 +34,11 @@
   the form of ngspice-47, with `setplot` and the variables `wr_singlescale`, `wr_vecnames`, `numdgt` and
   `appendwrite`. It was skipped with a warning. It writes only in the folder where the program was started,
   or below it. [Table files](docs/REFERENCE_MANUAL.md#table-files-wrdata)
+- **The commands of a `.control` block compute with the results,** as in ngspice-47: `print v(b)[3]`,
+  `let f = 1/t50` with a measure of `meas`, `if v(b)[3] > 1`, `alter R1 = 2k*x`. They were errors, or left
+  out with a warning. `print x` prints a variable, and `echo` writes to standard output with the values of
+  `$&x`; it wrote its text as it stood to the log.
+  [Numbers from the results](docs/REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block)
 - **The commands `alterparam` and `reset` of a `.control` block run a netlist with other parameters,** also
   in a loop, as in ngspice-47: `alterparam r=2k`, `alterparam <subcircuit> z=1k`. They were skipped with a warning.
   So a netlist with a `reset` behind an `alter` may give other results: the `alter` ends there now.

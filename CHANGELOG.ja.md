@@ -27,6 +27,10 @@
 - **`.control` ブロックの `wrdata` コマンドで、信号をファイルに書けます。** ngspice-47 と同じ書式の、数値の列です。`setplot` と、変数
   `wr_singlescale`、`wr_vecnames`、`numdgt`、`appendwrite` も使えます。これまでは、警告して飛ばしていました。書けるのは、プログラムを
   起動したフォルダーと、その下だけです。[表のファイル](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata)
+- **`.control` ブロックのコマンドで、解析の結果を計算に使えます。** ngspice-47 と同じく、`print v(b)[3]`、`meas` の測定を使う
+  `let f = 1/t50`、`if v(b)[3] > 1`、`alter R1 = 2k*x` のように書きます。これまではエラーか、警告して省いていました。`print x` は変数の
+  値を表示します。`echo` は `$&x` を値に置き換えて標準出力に書きます。これまでは、書かれた文字のままログに出していました。
+  [結果の値を使う](docs/REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)
 - **`.control` ブロックの `alterparam` と `reset` で、パラメーターを変えて実行できます。** ngspice-47 と同じく、ループの中でも
   使えます（`alterparam r=2k`、`alterparam <サブ回路> z=1k`）。これまでは警告を出して飛ばしていました。
   `alter` の後に `reset` があるネットリストでは、そこで `alter` の値が元に戻るようになるため、結果が変わることがあります。

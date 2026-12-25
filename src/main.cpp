@@ -19,6 +19,7 @@
 #include "kirimaspice/solvers/sparam_solver.hpp"
 #include "kirimaspice/solvers/operating_point_table.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/solvers/requested_analysis.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/output/ssf_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
@@ -116,31 +117,6 @@ static std::string sweep_label(Real value, Real offset = 0.0) {
     return fmt::format("{}", displayed);
 }
 
-// The tables of .PRINT DC, .PRINT TRAN, .PRINT AC and .PRINT DISTO after their
-// analysis: a column of the swept value (the source of .DC, time, frequency)
-// and one for each signal at every point, as SPICE prints .PRINT; nothing
-// without a .PRINT of that analysis (the raw, SSF, WAV and CSV files hold the
-// whole result). A signal is v(node), v(positive,negative) or i(branch); in AC
-// and DISTO also vr, vi, vm, vp
-// (radians) and vdb, and ir, ii, im, ip and idb, as ngspice-45.2 takes them,
-// and v(<node>) and i(<source>) give two columns there, _real and _imag, as
-// the AC CSV file has them. par('...') is an expression of signals, in AC its
-// response at the operating point, and in the others an expression may also stand
-// alone, v(a)-v(b); `all` is every node voltage and every branch current; a signal
-// that names no node or element is left out with a warning.
-struct PrintColumn {
-    std::string title;
-    solvers::OutputSignal signal;
-    std::string part;   // AC and DISTO: "", "r", "i", "m", "p" or "db"
-    std::string whole;  // the signal without that letter
-    std::shared_ptr<solvers::WaveformExpression> expression = nullptr;  // of par('...'), in place of the signal
-
-    template <class Point>
-    Real value_at(const Point& point, Real time) const {
-        return expression ? expression->value_at(point, time) : signal.value_at(point);
-    }
-};
-
 // The signals with `all` written out
 static std::vector<std::string> named_signals(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit) {
     std::vector<std::string> names;
@@ -158,52 +134,25 @@ static std::vector<std::string> named_signals(const std::vector<std::string>& si
     return names;
 }
 
-// One signal of `analysis`; throws std::runtime_error with the reason when it
-// has no values there
-static PrintColumn read_column(const std::string& analysis, const std::string& signal, const circuit::CircuitGraph& circuit,
-                               const SimulationConfig& config, const DenseVector* operating_point = nullptr) {
-    const bool small_signal = analysis == "AC" || analysis == "DISTO";
-    const auto expression = [&](const std::string& text) {
-        if (analysis == "DISTO") throw std::runtime_error("the distortion of an expression is not computed");
-        PrintColumn column{signal, {}, "", signal};
-        column.expression =
-            std::make_shared<solvers::WaveformExpression>(text, circuit, config.global_params, config.global_funcs);
-        if (operating_point) column.expression->linearize(*operating_point, circuit.num_nodes() - 1);
-        return column;
-    };
-    if (const auto text = util::par_expression(signal)) return expression(*text);
-    const auto open = signal.find('(');
-    std::string part;
-    std::string base = signal;
-    if (small_signal && open != std::string::npos && open > 1) {
-        const auto named = solvers::ac_part_of(signal.substr(0, open));
-        if (named) {
-            part = *named;
-            base = signal.substr(0, 1) + signal.substr(open);
-        }
-    }
-    const auto output = solvers::waveform_signal(circuit, base);
-    if (output && output->device_value && small_signal) {
-        throw std::runtime_error("an operating value has no small-signal response");
-    }
-    if (output) return {signal, *output, part, base};
-    // v(a)-v(b). In AC ngspice computes with the complex values, and par('...')
-    // is the response of the expression: they agree for sums only, so that
-    // the short form is not taken there.
-    if (signal.find_first_of("+-*/^") != std::string::npos) {
-        if (!small_signal) return expression(signal);
-        if (analysis == "AC") throw std::runtime_error("in AC an expression of signals stands in par('...')");
-    }
-    throw std::runtime_error("no such node, element or value");
-}
-
-static std::vector<PrintColumn> print_columns(const std::string& analysis, const std::vector<std::string>& signals,
+// The tables of .PRINT DC, .PRINT TRAN, .PRINT AC and .PRINT DISTO after their
+// analysis: a column of the swept value (the source of .DC, time, frequency)
+// and one for each signal at every point, as SPICE prints .PRINT; nothing
+// without a .PRINT of that analysis (the raw, SSF, WAV and CSV files hold the
+// whole result). A signal is v(node), v(positive,negative) or i(branch); in AC
+// and DISTO also vr, vi, vm, vp
+// (radians) and vdb, and ir, ii, im, ip and idb, as ngspice-45.2 takes them,
+// and v(<node>) and i(<source>) give two columns there, _real and _imag, as
+// the AC CSV file has them. par('...') is an expression of signals, in AC its
+// response at the operating point, and in the others an expression may also stand
+// alone, v(a)-v(b); `all` is every node voltage and every branch current; a signal
+// that names no node or element is left out with a warning.
+static std::vector<solvers::AnalysisSignal> print_columns(const std::string& analysis, const std::vector<std::string>& signals,
                                               const circuit::CircuitGraph& circuit, const SimulationConfig& config,
                                               const DenseVector* operating_point = nullptr) {
-    std::vector<PrintColumn> columns;
+    std::vector<solvers::AnalysisSignal> columns;
     for (const auto& signal : named_signals(signals, circuit)) {
         try {
-            columns.push_back(read_column(analysis, signal, circuit, config, operating_point));
+            columns.push_back(solvers::read_analysis_signal(analysis, signal, circuit, config, operating_point));
         } catch (const std::exception& e) {
             spdlog::warn(".PRINT {} {}: {}; left out", analysis, signal, e.what());
         }
@@ -245,9 +194,9 @@ static void write_data_files(const std::vector<DataFileRequest>& requests, const
 // and the value of a column (by reference to the node or branch) there
 template <typename Value>
 static void print_table(const std::string& heading, const std::string& x_title,
-                        const std::vector<PrintColumn>& columns, std::size_t rows,
+                        const std::vector<solvers::AnalysisSignal>& columns, std::size_t rows,
                         const std::function<std::vector<Real>(std::size_t)>& x_of,
-                        const std::function<Value(std::size_t, const PrintColumn&)>& value_of) {
+                        const std::function<Value(std::size_t, const solvers::AnalysisSignal&)>& value_of) {
     if (columns.empty()) {
         return;
     }
@@ -286,7 +235,7 @@ static void print_transient_table(const std::vector<std::string>& signals,
     print_table<Real>(
         "Transient Analysis Results", "Time (s)", print_columns("TRAN", signals, circuit, config),
         result.timepoints.size(), [&](std::size_t row) { return std::vector<Real>{result.timepoints[row].time}; },
-        [&](std::size_t row, const PrintColumn& c) {
+        [&](std::size_t row, const solvers::AnalysisSignal& c) {
             const auto& point = result.timepoints[row];
             return c.value_at(point, point.time);
         });
@@ -319,7 +268,7 @@ static void print_dc_sweep_table(const std::vector<std::string>& signals, const 
             if (result.points[row].nested_sweep_value) x.push_back(*result.points[row].nested_sweep_value);
             return x;
         },
-        [&](std::size_t row, const PrintColumn& c) {
+        [&](std::size_t row, const solvers::AnalysisSignal& c) {
             return c.value_at(result.points[row], 0.0);
         });
 }
@@ -339,10 +288,10 @@ static void print_ac_table(const std::vector<std::string>& signals, const circui
         "AC Analysis Table", "Frequency (Hz)", print_columns("AC", signals, circuit, config, &result.operating_point),
         result.frequency_points.size(),
         [&](std::size_t row) { return std::vector<Real>{result.frequency_points[row].frequency}; },
-        [&](std::size_t row, const PrintColumn& c) {
+        [&](std::size_t row, const solvers::AnalysisSignal& c) {
             const auto& x = result.frequency_points[row].solution;
             const std::size_t nodes = circuit.num_nodes() - 1;
-            return c.expression ? c.expression->value_in(x, nodes) : c.signal.value_in(x, nodes);
+            return c.value_in(x, nodes);
         });
 }
 
@@ -355,12 +304,12 @@ static void print_distortion_tables(const std::vector<std::string>& signals, con
     for (const auto& product : result.products) {
         print_table<Complex>("Distortion Product " + product.name, "f1 (Hz)", columns,
                              result.frequencies.size(), frequency,
-                             [&](std::size_t row, const PrintColumn& c) {
+                             [&](std::size_t row, const solvers::AnalysisSignal& c) {
                                  return c.signal.value_in(product.phasors[row], nodes);
                              });
     }
     // v(out) and vdb(out) have the same ratios
-    std::vector<PrintColumn> wholes;
+    std::vector<solvers::AnalysisSignal> wholes;
     for (const auto& c : columns) {
         if (std::ranges::none_of(wholes, [&](const auto& other) { return other.whole == c.whole; })) wholes.push_back(c);
     }
@@ -461,25 +410,6 @@ static void print_skipped_sensitivities(const std::vector<std::string>& not_comp
     }
 }
 
-template<class T>
-static std::vector<T> plot_commands(const std::vector<T>& all, size_t common,
-                                    size_t first, size_t end) {
-    std::vector<T> selected;
-    selected.reserve(common + end - first);
-    selected.insert(selected.end(), all.begin(), all.begin() + common);
-    selected.insert(selected.end(), all.begin() + first, all.begin() + end);
-    return selected;
-}
-
-// The signals or measures of one request of DC, transient or AC: those before
-// the first request, which every one has, and those up to the next
-template<class Sweep, class T>
-static std::vector<T> commands_of(const std::vector<ControlWaveformSweep<Sweep>>& requests, std::size_t index,
-                                  std::size_t ControlWaveformSweep<Sweep>::*first, const std::vector<T>& all) {
-    const auto end = index + 1 < requests.size() ? requests[index + 1].*first : all.size();
-    return plot_commands(all, requests.front().*first, requests[index].*first, end);
-}
-
 // The kinds of analyses that a netlist asks for before and after one of its
 // readings, where the command `reset` reads it several times
 struct OtherReadings {
@@ -532,6 +462,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         spdlog::info("No analysis specified, running the operating point as for .OP");
     }
 
+    // The result of an op, dc, tran or ac request: that which a command of the
+    // .CONTROL block has read already, or computed here
+    const auto result_of = [&](const AnalysisRequest& request) {
+        return request.result ? std::move(*request.result)
+                              : solvers::run_requested_analysis(*circuit, config, control_sweeps, request);
+    };
+
     // The files of wrdata with the results of op, dc and tran
     const auto write_real_files = [&](const std::vector<DataFileRequest>& requests, const std::string& analysis,
                                       const std::string& scale_name, const auto& points, const auto& scale_of,
@@ -540,28 +477,26 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         std::vector<Real> scale;
         for (const auto& point : points) scale.push_back(scale_of(point));
         write_data_files(requests, files, *circuit, scale_name, scale, [&](const std::string& signal) {
-            const auto column = read_column(analysis, signal, *circuit, config);
+            const auto column = solvers::read_analysis_signal(analysis, signal, *circuit, config);
             output::DataTable::Column values{signal, {}};
             for (const auto& point : points) values.values.push_back(column.value_at(point, time_of(point)));
             return values;
         });
     };
 
-    const auto run_dc = [&](std::size_t index, const std::vector<DataFileRequest>& data_files) {
+    const auto run_dc = [&](const AnalysisRequest& request) {
+        const auto index = request.index;
         const auto& sweep = control_sweeps.dc[index].sweep;
-        const auto signals = commands_of(control_sweeps.dc, index, &ControlWaveformSweep<DCSweepConfig>::first_print,
+        const auto signals = solvers::commands_of(control_sweeps.dc, index, &ControlWaveformSweep<DCSweepConfig>::first_print,
                                          config.output.print_dc_signals);
-        const auto measures = commands_of(control_sweeps.dc, index,
+        const auto measures = solvers::commands_of(control_sweeps.dc, index,
                                           &ControlWaveformSweep<DCSweepConfig>::first_measure, config.measures);
-        spdlog::info("Running DC sweep analysis...");
-        solvers::DCSolver dc_solver(*circuit, config);
-        DCSweepResult sweep_result;
-        auto sweep_status = dc_solver.solve_sweep(sweep, sweep_result);
-
-        if (sweep_status != ConvergenceStatus::SUCCESS) {
+        auto result = result_of(request);
+        if (result.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("DC sweep failed; no sweep output written");
             return false;
         }
+        auto& sweep_result = std::get<DCSweepResult>(result.values);
 
         std::cout << "\n=== DC Sweep Results ===\n";
         std::cout << (sweep.parameter ? "Parameter " : "Source ");
@@ -585,7 +520,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names),
             sweep.nested_sweep ? sweep.nested_sweep->source_name : "");
 
-        write_real_files(data_files, "DC", sweep.parameter ? sweep.source_name : "v-sweep", sweep_result.points, [](const auto& point) { return point.sweep_value; },
+        write_real_files(request.data_files, "DC", sweep.parameter ? sweep.source_name : "v-sweep", sweep_result.points, [](const auto& point) { return point.sweep_value; },
                          [](const auto&) { return 0.0; });
 
         if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
@@ -628,114 +563,83 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                std::ranges::contains(order, kind, &AnalysisRequest::kind);
     };
     const auto run_op = [&](std::size_t position) {
-        spdlog::info("Running DC analysis...");
-        solvers::DCSolver dc_solver(*circuit, config);
+        const auto result = result_of(order[position]);
+        if (result.status != ConvergenceStatus::SUCCESS) {
+            spdlog::error("DC analysis failed to converge");
+            return false;
+        }
+        const auto& [solution, stats, point] = std::get<solvers::RequestedAnalysis::OperatingPoint>(result.values);
 
-        {
-            DenseVector solution;
-            SolverStats stats;
+        // Print node voltages
+        std::cout << "\n=== DC Operating Point ===\n";
 
-            auto status = dc_solver.solve(solution, stats);
-
-            if (status == ConvergenceStatus::SUCCESS) {
-                spdlog::info("DC analysis converged in {} iterations", stats.total_iterations);
-
-                // Print node voltages
-                std::cout << "\n=== DC Operating Point ===\n";
-
-                // Print ground node explicitly (always 0V)
-                for (const auto& name : node_names) {
-                    if (name == NODE_GND_NAME) {
-                        std::cout << "V(0) = 0 V\n";
-                        break;
-                    }
-                }
-
-                // Print non-ground nodes from solution vector
-                size_t solution_idx = 0;
-                for (const auto& name : node_names) {
-                    if (name == NODE_GND_NAME) {
-                        continue; // Skip ground node
-                    }
-                    if (solution_idx < solution.size()) {
-                        if (!probe_nodes.contains(name)) {
-                            std::cout << "V(" << name << ") = "
-                                      << solution[solution_idx] << " V\n";
-                        }
-                        solution_idx++;
-                    }
-                }
-
-                // Print branch currents if available
-                size_t remaining = solution.size() - solution_idx;
-                if (remaining > 0 && !branch_names.empty()) {
-                    for (size_t i = 0; i < remaining && i < branch_names.size(); ++i) {
-                        std::cout << "I(" << branch_names[i] << ") = "
-                                  << solution[solution_idx + i] << " A\n";
-                    }
-                }
-
-                print_operating_values(solvers::operating_point_tables(*circuit, solution));
-
-                // The signals before the first operating point belong to each,
-                // and the others to the one that they follow (commands_of)
-                const auto& op_signals = config.output.print_op_signals;
-                const auto is_op = [](const AnalysisRequest& request) { return request.kind == Kind::OP; };
-                const auto next = std::find_if(order.begin() + static_cast<std::ptrdiff_t>(position) + 1, order.end(), is_op);
-                const auto signals = plot_commands(op_signals, std::ranges::find_if(order, is_op)->index, order[position].index,
-                                                   next == order.end() ? op_signals.size() : next->index);
-
-                // Reconstruct node_voltages and branch_currents for file writers
-                size_t num_non_ground_nodes = 0;
-                for (const auto& name : node_names) {
-                    if (name != NODE_GND_NAME) {
-                        num_non_ground_nodes++;
-                    }
-                }
-
-                size_t available_nodes = std::min(num_non_ground_nodes, solution.size());
-                DenseVector node_voltages(solution.begin(), solution.begin() + available_nodes);
-
-                remaining = solution.size() - available_nodes;
-                size_t branch_count = std::min(branch_names.size(), remaining);
-                DenseVector branch_currents;
-                if (branch_count > 0) {
-                    branch_currents.assign(solution.begin() + available_nodes,
-                                           solution.begin() + available_nodes + branch_count);
-                }
-
-                const DenseVector device_values = circuit->device_values(solution);
-                const DCSweepPoint point{0.0, {}, node_voltages, branch_currents, status, 0, device_values};
-                print_operating_point_signals(signals, *circuit, config, point);
-                const auto zero = [](const DCSweepPoint&) { return 0.0; };
-                write_real_files(order[position].data_files, "OP", "op", std::vector{point}, zero, zero);
-
-                // Write SSF/RAW outputs
-                if (output_file && !runs(Kind::TRAN)) {
-                    spdlog::info("Writing DC results to SSF: {}", *output_file);
-                    output::SSFWriter writer(*output_file);
-                    writer.write_dc_analysis(saved.nodes(node_voltages), saved.node_names(),
-                                             saved.branches(branch_currents, device_values), saved.branch_names());
-                    spdlog::info("SSF file written successfully");
-                }
-
-                if (raw_output_file) {
-                    output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
-                    raw_writer.write_dc(saved.node_names(), saved.nodes(node_voltages), saved.branch_names(),
-                                        saved.branches(branch_currents, device_values));
-                    raw_append_mode = true;
-                }
-
-                if (raw_binary_output_file) {
-                    output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
-                    raw_binary_writer.write_dc(saved.node_names(), saved.nodes(node_voltages), saved.branch_names(),
-                                               saved.branches(branch_currents, device_values));
-                    raw_binary_append_mode = true;
-                }
-            } else {
-                spdlog::error("DC analysis failed to converge");
-                return false;
+        // Print ground node explicitly (always 0V)
+        for (const auto& name : node_names) {
+            if (name == NODE_GND_NAME) {
+                std::cout << "V(0) = 0 V\n";
+                break;
             }
+        }
+
+        // Print non-ground nodes from solution vector
+        size_t solution_idx = 0;
+        for (const auto& name : node_names) {
+            if (name == NODE_GND_NAME) {
+                continue; // Skip ground node
+            }
+            if (solution_idx < solution.size()) {
+                if (!probe_nodes.contains(name)) {
+                    std::cout << "V(" << name << ") = "
+                              << solution[solution_idx] << " V\n";
+                }
+                solution_idx++;
+            }
+        }
+
+        // Print branch currents if available
+        size_t remaining = solution.size() - solution_idx;
+        if (remaining > 0 && !branch_names.empty()) {
+            for (size_t i = 0; i < remaining && i < branch_names.size(); ++i) {
+                std::cout << "I(" << branch_names[i] << ") = "
+                          << solution[solution_idx + i] << " A\n";
+            }
+        }
+
+        print_operating_values(solvers::operating_point_tables(*circuit, solution));
+
+        // The signals before the first operating point belong to each,
+        // and the others to the one that they follow (commands_of)
+        const auto& op_signals = config.output.print_op_signals;
+        const auto is_op = [](const AnalysisRequest& request) { return request.kind == Kind::OP; };
+        const auto next = std::find_if(order.begin() + static_cast<std::ptrdiff_t>(position) + 1, order.end(), is_op);
+        const auto signals = solvers::plot_commands(op_signals, std::ranges::find_if(order, is_op)->index, order[position].index,
+                                           next == order.end() ? op_signals.size() : next->index);
+
+        print_operating_point_signals(signals, *circuit, config, point);
+        const auto zero = [](const DCSweepPoint&) { return 0.0; };
+        write_real_files(order[position].data_files, "OP", "op", std::vector{point}, zero, zero);
+
+        // Write SSF/RAW outputs
+        if (output_file && !runs(Kind::TRAN)) {
+            spdlog::info("Writing DC results to SSF: {}", *output_file);
+            output::SSFWriter writer(*output_file);
+            writer.write_dc_analysis(saved.nodes(point.node_voltages), saved.node_names(),
+                                     saved.branches(point.branch_currents, point.device_values), saved.branch_names());
+            spdlog::info("SSF file written successfully");
+        }
+
+        if (raw_output_file) {
+            output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
+            raw_writer.write_dc(saved.node_names(), saved.nodes(point.node_voltages), saved.branch_names(),
+                                saved.branches(point.branch_currents, point.device_values));
+            raw_append_mode = true;
+        }
+
+        if (raw_binary_output_file) {
+            output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
+            raw_binary_writer.write_dc(saved.node_names(), saved.nodes(point.node_voltages), saved.branch_names(),
+                                       saved.branches(point.branch_currents, point.device_values));
+            raw_binary_append_mode = true;
         }
         return true;
     };
@@ -836,29 +740,19 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return true;
     };
 
-    // A new solver resets the device histories and computes the
-    // initial operating point according to this request's UIC flag.
-    std::optional<SimulationConfig> plot_config;
-    if (control_sweeps.tran.size() > 1) plot_config.emplace(config);
-    const auto run_tran = [&](std::size_t index, bool last, const std::vector<DataFileRequest>& data_files) {
+    const auto run_tran = [&](const AnalysisRequest& request, bool last) {
         using Request = ControlWaveformSweep<SimulationConfig::Transient>;
         const auto& requests = control_sweeps.tran;
-        const auto& sweep = requests[index].sweep;
-        const auto signals = commands_of(requests, index, &Request::first_print, config.output.print_tran_signals);
-        const auto measures = commands_of(requests, index, &Request::first_measure, config.measures);
-        if (plot_config) plot_config->transient = sweep;
-        const Real step = std::min(sweep.initial_step, sweep.max_step);
-        spdlog::info("Running transient analysis: {} to {} s (step: {} s)",
-                     sweep.start_time, sweep.end_time, step);
-        solvers::TransientSolver solver(*circuit, plot_config ? *plot_config : config);
-        auto result = solver.solve(sweep.start_time, sweep.end_time, step);
-        if (result.status != ConvergenceStatus::SUCCESS) {
+        const auto index = request.index;
+        const auto signals = solvers::commands_of(requests, index, &Request::first_print, config.output.print_tran_signals);
+        const auto measures = solvers::commands_of(requests, index, &Request::first_measure, config.measures);
+        auto computed = result_of(request);
+        if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("Transient analysis failed");
             return false;
         }
-        spdlog::info("Transient analysis completed: {} timepoints",
-                     result.timepoints.size());
-        spdlog::info("Total iterations: {}", result.stats.total_iterations);
+        auto& result = std::get<solvers::TransientResult>(computed.values);
+        result.fourier_failed = !solvers::run_fourier_analyses(*circuit, config, result);
 
         print_transient_table(signals, *circuit, config, result);
 
@@ -866,7 +760,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                         measure::transient_measures(measures, *circuit, result, measure_names));
 
         const auto time = [](const auto& point) { return point.time; };
-        write_real_files(data_files, "TRAN", "time", result.timepoints, time, time);
+        write_real_files(request.data_files, "TRAN", "time", result.timepoints, time, time);
 
         // A failed .FOUR ends the sweep after this transient's outputs.
         const bool final_plot = last || result.fourier_failed;
@@ -910,32 +804,29 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return !file_result.fourier_failed;
     };
 
-    const auto run_ac = [&](std::size_t index, bool last, const std::vector<DataFileRequest>& data_files) {
+    const auto run_ac = [&](const AnalysisRequest& request, bool last) {
         using Request = ControlWaveformSweep<SimulationConfig::AC>;
         const auto& requests = control_sweeps.ac;
-        const auto& sweep = requests[index].sweep;
-        const auto signals = commands_of(requests, index, &Request::first_print, config.output.print_ac_signals);
-        const auto measures = commands_of(requests, index, &Request::first_measure, config.measures);
-        spdlog::info("Running AC analysis...");
-        solvers::ACSolver ac_solver(*circuit, config);
-        const auto result = ac_solver.solve_sweep(sweep);
-        if (result.status != ConvergenceStatus::SUCCESS) {
+        const auto index = request.index;
+        const auto signals = solvers::commands_of(requests, index, &Request::first_print, config.output.print_ac_signals);
+        const auto measures = solvers::commands_of(requests, index, &Request::first_measure, config.measures);
+        const auto computed = result_of(request);
+        if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("AC analysis failed");
             return false;
         }
-        spdlog::info("AC analysis completed: {} frequency points", result.frequency_points.size());
+        const auto& result = std::get<solvers::ACResult>(computed.values);
         print_ac_table(signals, *circuit, config, result);
         report_measures(SimMode::AC, "Measurements for AC Analysis",
                         measure::ac_measures(measures, *circuit, result, measure_names));
         std::vector<Real> frequencies;
         for (const auto& point : result.frequency_points) frequencies.push_back(point.frequency);
-        write_data_files(data_files, files, *circuit, "frequency", frequencies, [&](const std::string& signal) {
-            const auto column = read_column("AC", signal, *circuit, config, &result.operating_point);
+        write_data_files(request.data_files, files, *circuit, "frequency", frequencies, [&](const std::string& signal) {
+            const auto column = solvers::read_analysis_signal("AC", signal, *circuit, config, &result.operating_point);
             const std::size_t nodes = circuit->num_nodes() - 1;
             output::DataTable::Column values{signal, {}};
             for (const auto& point : result.frequency_points) {
-                const Complex value = column.expression ? column.expression->value_in(point.solution, nodes)
-                                                        : column.signal.value_in(point.solution, nodes);
+                const Complex value = column.value_in(point.solution, nodes);
                 values.values.push_back(column.part.empty() ? value.real() : solvers::ac_part(value, column.part));
                 if (column.part.empty()) values.imaginary.push_back(value.imag());
             }
@@ -955,7 +846,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const auto run_disto = [&](std::size_t index, bool last) {
         using Request = ControlWaveformSweep<SimulationConfig::Distortion>;
         const auto& requests = control_sweeps.disto;
-        const auto signals = commands_of(requests, index, &Request::first_print, config.output.print_disto_signals);
+        const auto signals = solvers::commands_of(requests, index, &Request::first_print, config.output.print_disto_signals);
         spdlog::info("Running distortion analysis...");
         const auto result = solvers::DistortionSolver(*circuit, config).solve(requests[index].sweep);
         if (result.status != ConvergenceStatus::SUCCESS) {
@@ -1053,14 +944,14 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                        [&](const auto& later) { return later.kind == request.kind; });
         const bool success = [&] {
             switch (request.kind) {
-                case Kind::DC: return run_dc(request.index, request.data_files);
+                case Kind::DC: return run_dc(request);
                 case Kind::OP: return run_op(k);
                 case Kind::PZ: return run_pz(request.index);
                 case Kind::TF: return run_tf(request.index);
                 case Kind::SENS: return run_sens(request.index, request.count);
                 case Kind::AC_SENS: return run_ac_sens(request.index);
-                case Kind::TRAN: return run_tran(request.index, last, request.data_files);
-                case Kind::AC: return run_ac(request.index, last, request.data_files);
+                case Kind::TRAN: return run_tran(request, last);
+                case Kind::AC: return run_ac(request, last);
                 case Kind::SP: return !last || run_sp();
                 case Kind::DISTO: return run_disto(request.index, last);
                 case Kind::NOISE: return run_noise(request.index, request.data_files);
@@ -1068,6 +959,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             return false;
         }();
         if (!success) return kExitAnalysisFailed;
+        std::cout << request.text;
     }
 
     print_measures("Measurements of Several Analyses",
@@ -1410,6 +1302,8 @@ int main(int argc, char* argv[]) {
                 analysing = false;
                 parse_result = parser.parse_file(netlist_file, {{step_name, *step_value}});
             }
+            // What the commands print and echo write before the first analysis
+            std::cout << parse_result.config.control_sweeps.first_text;
             // Each command `reset` of a .CONTROL block has read the netlist again:
             // the analyses run by reading, without those that nothing asks for one
             auto readings = std::move(parse_result.config.control_sweeps.before_reset);

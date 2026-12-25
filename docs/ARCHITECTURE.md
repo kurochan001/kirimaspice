@@ -164,6 +164,7 @@ solver.
 | `current_probes.cpp` | the 0 V sources that read the current of a terminal, for `B` expressions and for the outputs |
 | `binned_models.cpp` | the card of a transistor by its size (`nch.1`, `nch.2`) |
 | `control_commands.cpp`, `control_alterations.cpp` | the `.CONTROL` block and the order of the analyses |
+| `control_results.cpp` | the points of waveforms and the measures in the expressions of commands |
 | `parse_state.cpp` | `ParseState`, and single values |
 
 `NetlistParser::parse_file` works in steps:
@@ -201,6 +202,9 @@ solver.
    the end. A `reset` runs steps 2 to 6 again with the parameters of `alterparam`,
    and the commands go on with the new circuit. The program then runs the
    analyses of each `ControlledNetlist` in turn (`ControlSweeps::before_reset`).
+   A command that needs a result, `let x=v(b)[3]`, runs the analysis before it at once
+   (`solvers::run_requested_analysis`, on a circuit read again for it), and leaves the result in
+   `AnalysisRequest::result`, from which the program writes its output later without computing it again.
 
 ```mermaid
 flowchart TD

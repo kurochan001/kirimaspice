@@ -508,9 +508,10 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
 
 // db(v(out)), mag(), ph(), real() and imag() of one voltage or current, on the lines
 // that name AC outputs, as the signals vdb(out), vm(out), vp(out), vr(out) and
-// vi(out), which are the same in ngspice-47 (run 2026-12-25).
+// vi(out), which are the same in ngspice-47 (run 2026-12-25). db(v(out)[2]) is vdb(out)[2].
 std::string ac_parts_written_out(const std::string& content) {
-    static const std::regex form(R"re(\b(db|mag|ph|real|imag)\(\s*([vi])\(([^()]*)\)\s*\))re", std::regex::icase);
+    static const std::regex form(R"re(\b(db|mag|ph|real|imag)\(\s*([vi])\(([^()]*)\)\s*(\[[^\[\]()]*\])?\s*\))re", std::regex::icase);
+    static const std::set<std::string> kCommands = {".PRINT", "PRINT", "WRDATA", "LET", "IF", "WHILE", "DOWHILE", "ALTER"};
     static const std::map<std::string, std::string> kLetters = {
         {"DB", "db"}, {"MAG", "m"}, {"PH", "p"}, {"REAL", "r"}, {"IMAG", "i"}};
     std::string out;
@@ -521,14 +522,13 @@ std::string ac_parts_written_out(const std::string& content) {
         const auto words = util::split_netlist_line(line.substr(0, 200));
         const std::string first = words.empty() ? "" : util::to_upper_copy(words[0]);
         const std::string second = words.size() < 2 ? "" : util::to_upper_copy(words[1]);
-        const bool names_signals = first == ".PRINT" || first == "PRINT" || first == "WRDATA" ||
-                                   first.starts_with(".MEAS") || first.starts_with("MEAS");
+        const bool names_signals = kCommands.contains(first) || first.starts_with(".MEAS") || first.starts_with("MEAS");
         if (!title && names_signals && second != "TRAN" && second != "DC") {
             std::string changed;
             auto rest = line.cbegin();
             for (std::sregex_iterator m(line.begin(), line.end(), form), end; m != end; ++m) {
                 changed.append(rest, line.cbegin() + m->position());
-                changed += (*m)[2].str() + kLetters.at(util::to_upper_copy((*m)[1].str())) + "(" + (*m)[3].str() + ")";
+                changed += (*m)[2].str() + kLetters.at(util::to_upper_copy((*m)[1].str())) + "(" + (*m)[3].str() + ")" + (*m)[4].str();
                 rest = line.cbegin() + m->position() + m->length();
             }
             line = changed.append(rest, line.cend());

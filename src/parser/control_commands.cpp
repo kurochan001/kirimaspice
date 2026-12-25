@@ -4,6 +4,7 @@
 // src/parser/control_commands.cpp
 #include "control_commands.hpp"
 
+#include "control_results.hpp"
 #include "directives.hpp"
 #include "parse_state.hpp"
 
@@ -29,6 +30,7 @@
 #include <ranges>
 #include <regex>
 #include <sstream>
+#include <type_traits>
 
 namespace kirimaspice::parser {
 
@@ -59,10 +61,24 @@ std::vector<std::string> waveform_arguments(const std::vector<std::string>& toke
     return signals;
 }
 
+// The expressions of print and wrdata. A word that begins with an operator or
+// a bracket, or stands behind an operator, belongs to the expression before it,
+// as in ngspice-47: v(b) - v(a) is one column.
+static std::vector<std::string> expression_arguments(const std::vector<std::string>& tokens, std::size_t first) {
+    constexpr std::string_view kOperators = "+-*/^";
+    std::vector<std::string> expressions;
+    for (const auto& word : waveform_arguments(tokens, first)) {
+        const bool joins = !expressions.empty() &&
+            (kOperators.contains(word.front()) || word.front() == '[' || kOperators.contains(expressions.back().back()) ||
+             std::ranges::count(expressions.back(), '[') > std::ranges::count(expressions.back(), ']'));
+        if (joins) expressions.back() += word;
+        else expressions.push_back(word);
+    }
+    return expressions;
+}
+
 // The arguments of wrdata: the name of the file, which is one word also with
-// {$x} in it and may stand in quotes, and the signals. A word that begins with
-// an operator, or stands behind one, belongs to the expression before it, as
-// in ngspice-47: v(b) - v(a) is one column.
+// {$x} in it and may stand in quotes, and the signals
 static std::vector<std::string> data_file_arguments(const std::string& line) {
     std::size_t begin = line.find_first_of(" \t");
     begin = begin == std::string::npos ? begin : line.find_first_not_of(" \t", begin);
@@ -79,13 +95,7 @@ static std::vector<std::string> data_file_arguments(const std::string& line) {
         }
         arguments.push_back(line.substr(begin, end - begin));
     }
-    constexpr std::string_view kOperators = "+-*/^";
-    bool joins = false;
-    for (const auto& word : waveform_arguments(util::split_netlist_tokens(line.substr(end)), 0)) {
-        if (arguments.size() > 1 && (joins || kOperators.contains(word.front()))) arguments.back() += word;
-        else arguments.push_back(word);
-        joins = kOperators.contains(word.back());
-    }
+    std::ranges::move(expression_arguments(util::split_netlist_tokens(line.substr(end)), 0), std::back_inserter(arguments));
     return arguments;
 }
 
@@ -345,10 +355,58 @@ static int find_matching_block_end(
     return -1;  // Not found
 }
 
+// The expression of let, if, while or dowhile with the comparison words of
+// ngspice's control language (gt, lt, ge, le, eq, ne) written as ExprTk's
+// operators. The words and, or and not are ExprTk's own. A word is an
+// operator only between two operands, so a parameter named ne stays a name.
+static std::string control_comparisons(const std::string& expression) {
+    static const std::map<std::string, std::string_view> kComparisons = {
+        {"GT", ">"}, {"LT", "<"}, {"GE", ">="}, {"LE", "<="}, {"EQ", "=="}, {"NE", "!="}};
+    const auto in_word = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.';
+    };
+    std::string out;
+    char before = '\0';  // the last character that is not a blank
+    for (std::size_t i = 0; i < expression.size();) {
+        if (!in_word(expression[i])) {
+            if (!std::isspace(static_cast<unsigned char>(expression[i]))) before = expression[i];
+            out += expression[i++];
+            continue;
+        }
+        std::size_t end = i;
+        while (end < expression.size() && in_word(expression[end])) ++end;
+        const std::string word = expression.substr(i, end - i);
+        const auto next = expression.find_first_not_of(" \t", end);
+        const bool operand_after = next != std::string::npos &&
+            (in_word(expression[next]) || std::string_view("(+-").find(expression[next]) != std::string_view::npos);
+        const auto comparison = kComparisons.find(util::to_upper_copy(word));
+        if (comparison != kComparisons.end() && (in_word(before) || before == ')') && operand_after) {
+            out += comparison->second;
+            before = comparison->second.back();
+        } else {
+            out += word;
+            before = word.back();
+        }
+        i = end;
+    }
+    return out;
+}
+
+// Preserve the first spelling in the public variable map. ExprTk and
+// the control language treat different cases as the same numeric name.
+static auto find_control_name(auto& values, const std::string& name) {
+    const auto exact = values.find(name);
+    if (exact != values.end()) return exact;
+    return std::find_if(values.begin(), values.end(), [&](const auto& entry) {
+        return util::equals_icase(entry.first, name);
+    });
+}
+
 // ngspice-47 keeps foreach words ($name) separate from let scalars ($&name).
 // Scalars first assigned before an analysis belong to the constant plot. A
 // scalar first assigned on an analysis plot lasts until the next analysis.
 // All of them, the set variables and the plots outlast a reset (run 2026-12-26).
+// A measure of an analysis is a scalar of its plot.
 struct ControlBindings {
     // The netlist as read at first and by each reset: the commands work on the last
     std::vector<std::unique_ptr<ControlledNetlist>>& readings;
@@ -384,17 +442,123 @@ struct ControlBindings {
     std::optional<Plot> current;  // that wrdata writes from: the last, or that of setplot
     DataFileRequest file_format;  // by the set commands so far
 
+    // By the names of their plots, those that the commands since the last analysis have read
+    mutable std::map<std::string, PlotResult> results;
+    std::string first_text;  // of print and echo before the first analysis
+
     void assign_scalar(const std::string& name, Real value) {
         const auto key = util::to_upper_copy(name);
-        auto& scalars = !on_analysis_plot || constants.count(key) ? constants : plot_scalars;
+        auto& scalars = !on_analysis_plot || (constants.count(key) && !has_measure(key)) ? constants : plot_scalars;
         scalars[key] = value;
     }
 
+    // A scalar of let or a measure, as $&name reads it
     std::optional<Real> scalar_value(const std::string& key) const {
-        const auto& scalars = constants.count(key) ? constants : plot_scalars;
-        const auto it = scalars.find(key);
-        if (it != scalars.end()) return it->second;
+        if (const auto it = plot_scalars.find(key); it != plot_scalars.end()) return it->second;
+        if (has_measure(key)) return result().measure(measures(), key);
+        if (const auto it = constants.find(key); it != constants.end()) return it->second;
         return std::nullopt;
+    }
+
+    // The request of a plot
+    AnalysisRequest& request_of(const Plot& plot) const {
+        auto before = plot.nth;
+        return *std::ranges::find_if(requests_of(plot), [&](const auto& request) {
+            return request.kind == plot.kind && before-- == 0;
+        });
+    }
+
+    // The measures of the current plot, those of the .MEASURE lines among them
+    std::vector<MeasureConfig> measures() const {
+        if (!current) return {};
+        using Kind = AnalysisRequest::Kind;
+        const auto& config = readings[current->reading]->config;
+        const auto& sweeps = config.control_sweeps;
+        const auto of = [&](const auto& requests, SimMode mode) {
+            using Request = std::decay_t<decltype(requests.front())>;
+            auto all = solvers::commands_of(requests, request_of(*current).index, &Request::first_measure, config.measures);
+            std::erase_if(all, [&](const auto& measure) { return measure.analysis_type != mode; });
+            return all;
+        };
+        switch (current->kind) {
+            case Kind::DC: return of(sweeps.dc, SimMode::DC);
+            case Kind::TRAN: return of(sweeps.tran, SimMode::TRANSIENT);
+            case Kind::AC: return of(sweeps.ac, SimMode::AC);
+            default: return {};
+        }
+    }
+
+    bool has_measure(const std::string& name) const {
+        return std::ranges::any_of(measures(), [&](const auto& measure) { return util::equals_icase(measure.name, name); });
+    }
+
+    // Thrown where the commands end because an analysis that they need has
+    // failed, which the program reports when it comes to it, or because they
+    // are run again for each value of a .STEP. It is no std::exception, which
+    // ends one command only.
+    struct CommandsEnd {};
+
+    // The result of a plot. The first command that needs it runs the analysis;
+    // the program writes the output of it later, with the same result.
+    const PlotResult& result_of(const Plot& plot) const {
+        if (const auto known = results.find(plot.name); known != results.end()) return known->second;
+        using Kind = AnalysisRequest::Kind;
+        if (plot.kind != Kind::OP && plot.kind != Kind::DC && plot.kind != Kind::TRAN && plot.kind != Kind::AC) {
+            throw std::runtime_error(fmt::format("the commands read results of op, dc, tran and ac, not of {}", plot.name));
+        }
+        auto& netlist = *readings[plot.reading];
+        if (!netlist.read_for_analysis) throw CommandsEnd{};
+        auto& request = request_of(plot);
+        try {
+            netlist.alterations.select(request);
+            const auto reading = netlist.read_for_analysis();
+            if (!request.result) {
+                request.result = std::make_shared<solvers::RequestedAnalysis>(solvers::run_requested_analysis(
+                    *reading.circuit, *reading.config, netlist.config.control_sweeps, request));
+            }
+            netlist.alterations.restore_final();
+            if (request.result->status == ConvergenceStatus::SUCCESS) {
+                return results.emplace(plot.name, PlotResult(plot.name, reading, request.result)).first->second;
+            }
+        } catch (const std::exception& e) {
+            spdlog::debug("{}: {}", plot.name, e.what());
+            netlist.alterations.restore_final();
+        }
+        throw CommandsEnd{};
+    }
+
+    const PlotResult& result() const {
+        if (!current) throw std::runtime_error("there is no analysis before the command");
+        return result_of(*current);
+    }
+
+    ExpressionSources sources() const {
+        return {[this]() -> const PlotResult& { return result(); },
+                [this](const std::string& name) { return variable(name); },
+                [this](const std::string& expression) { return evaluator().evaluate(control_comparisons(expression)); }};
+    }
+
+    // A bare name also reads the scalars of the plots before
+    std::optional<Real> variable(const std::string& name) const {
+        if (const auto value = scalar_value(util::to_upper_copy(name))) return value;
+        const auto known = find_control_name(variables, name);
+        return known == variables.end() ? std::nullopt : std::optional(known->second);
+    }
+
+    // An expression of let, if, while, dowhile and alter
+    Real evaluate(const std::string& expression) const {
+        const auto names = names_of_expression(expression);
+        const bool reads_results = names.signals || names.points ||
+            std::ranges::any_of(names.names, [&](const auto& name) { return has_measure(name); });
+        if (!reads_results) return evaluator().evaluate(control_comparisons(expression));
+        return evaluate_command(expression, sources());
+    }
+
+    // What print and echo write, behind the output of the analysis before them
+    void write(const std::string& text) {
+        const auto asks = [](const auto& netlist) { return !netlist->config.control_sweeps.order.empty(); };
+        const auto last = std::find_if(readings.rbegin(), readings.rend(), asks);
+        (last == readings.rend() ? first_text : (*last)->config.control_sweeps.order.back().text) += text;
     }
 
     // The reading of a plot, and the analyses that it has
@@ -412,6 +576,7 @@ struct ControlBindings {
         on_analysis_plot = true;
         measured = readings.size() - 1;
         plot_scalars.clear();
+        results.clear();
         using Kind = AnalysisRequest::Kind;
         static constexpr std::pair<Kind, const char*> kNames[] = {
             {Kind::AC, "ac"}, {Kind::DC, "dc"}, {Kind::OP, "op"}, {Kind::TRAN, "tran"}, {Kind::PZ, "pz"}, {Kind::TF, "tf"},
@@ -486,7 +651,9 @@ struct ControlBindings {
 
     // Expand each selected request at the point where the loop reaches it.
     // Keep the original foreach spelling, including SPICE scale suffixes.
-    bool expand(std::string& argument) const {
+    // `message`: that of echo, with 6 digits, and nothing for an unknown name,
+    // as in ngspice-47 (run 2026-12-26).
+    bool expand(std::string& argument, bool message = false) const {
         size_t pos = 0;
         while ((pos = argument.find('$', pos)) != std::string::npos) {
             const bool scalar = argument.compare(pos, 2, "$&") == 0;
@@ -504,14 +671,21 @@ struct ControlBindings {
             const auto key = util::to_upper_copy(argument.substr(start, end - start));
             std::optional<std::string> value;
             if (scalar) {
-                if (const auto scalar = scalar_value(key)) value = fmt::format("{}", *scalar);
+                try {
+                    if (const auto scalar = scalar_value(key)) value = message ? fmt::format("{:g}", *scalar) : fmt::format("{}", *scalar);
+                } catch (const std::runtime_error& e) {
+                    spdlog::error("{}: {}", argument.substr(pos, end - pos), e.what());
+                    if (!message) return false;
+                    value = "";
+                }
             } else {
                 const auto it = words.find(key);
                 if (it != words.end()) value = it->second;
             }
             if (!value) {
                 spdlog::error("No such control variable: {}", argument.substr(pos, end - pos));
-                return false;
+                if (!message) return false;
+                value = "";
             }
             argument.replace(pos, end - pos, *value);
             pos += value->size();
@@ -519,53 +693,6 @@ struct ControlBindings {
         return true;
     }
 };
-
-// The expression of let, if, while or dowhile with the comparison words of
-// ngspice's control language (gt, lt, ge, le, eq, ne) written as ExprTk's
-// operators. The words and, or and not are ExprTk's own. A word is an
-// operator only between two operands, so a parameter named ne stays a name.
-static std::string control_comparisons(const std::string& expression) {
-    static const std::map<std::string, std::string_view> kComparisons = {
-        {"GT", ">"}, {"LT", "<"}, {"GE", ">="}, {"LE", "<="}, {"EQ", "=="}, {"NE", "!="}};
-    const auto in_word = [](char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.';
-    };
-    std::string out;
-    char before = '\0';  // the last character that is not a blank
-    for (std::size_t i = 0; i < expression.size();) {
-        if (!in_word(expression[i])) {
-            if (!std::isspace(static_cast<unsigned char>(expression[i]))) before = expression[i];
-            out += expression[i++];
-            continue;
-        }
-        std::size_t end = i;
-        while (end < expression.size() && in_word(expression[end])) ++end;
-        const std::string word = expression.substr(i, end - i);
-        const auto next = expression.find_first_not_of(" \t", end);
-        const bool operand_after = next != std::string::npos &&
-            (in_word(expression[next]) || std::string_view("(+-").find(expression[next]) != std::string_view::npos);
-        const auto comparison = kComparisons.find(util::to_upper_copy(word));
-        if (comparison != kComparisons.end() && (in_word(before) || before == ')') && operand_after) {
-            out += comparison->second;
-            before = comparison->second.back();
-        } else {
-            out += word;
-            before = word.back();
-        }
-        i = end;
-    }
-    return out;
-}
-
-// Preserve the first spelling in the public variable map. ExprTk and
-// the control language treat different cases as the same numeric name.
-static auto find_control_name(auto& values, const std::string& name) {
-    const auto exact = values.find(name);
-    if (exact != values.end()) return exact;
-    return std::find_if(values.begin(), values.end(), [&](const auto& entry) {
-        return util::equals_icase(entry.first, name);
-    });
-}
 
 static void assign_control_value(std::map<std::string, Real>& variables,
                                  parser::ExpressionEvaluator& evaluator,
@@ -665,7 +792,7 @@ static void alter_control_device(std::vector<std::string> args, const ControlBin
             alter_ac_input(netlist.alterations, device, expression);
             return;
         }
-        const Real value = netlist.evaluator.evaluate(expression);
+        const Real value = bindings.evaluate(expression);
         if (std::isfinite(value) && netlist.alterations.assign(device, parameter, value)) {
             spdlog::info("ALTER: device '{}', parameter '{}' = {}", target, parameter, value);
         } else {
@@ -796,13 +923,92 @@ static void request_data_file(const ControlBindings& bindings, const ControlComm
     file.path = cmd.args.front();
     file.signals.assign(cmd.args.begin() + 1, cmd.args.end());
     if (!bindings.expand_file_name(file.path) || !bindings.expand_arguments(file.signals)) return;
-    std::size_t before = nth;
-    for (auto& request : bindings.requests_of(*bindings.current)) {
-        if (request.kind == kind && before-- == 0) {
-            request.data_files.push_back(std::move(file));
-            return;
+    bindings.request_of(*bindings.current).data_files.push_back(std::move(file));
+}
+
+// print [<analysis>] <signal> ...: the signals go to the .PRINT table of the
+// analysis named first (print ac v(out)), else of the last analysis command
+// before it, else of every analysis. What is one number, v(b)[3], x or t50, is
+// a line of its own behind the output of the analysis.
+static void print_signals(ControlBindings& bindings, std::vector<std::string> args) {
+    using Kind = AnalysisRequest::Kind;
+    static const std::map<std::string, Kind> kTables = {
+        {"op", Kind::OP}, {"dc", Kind::DC}, {"tran", Kind::TRAN}, {"ac", Kind::AC}, {"disto", Kind::DISTO}};
+    if (args.empty() || !bindings.expand_arguments(args)) return;
+    std::string analysis = bindings.last_analysis;
+    std::string first = args.front();
+    std::ranges::transform(first, first.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const auto named = kTables.find(first);
+    auto sources = bindings.sources();
+    if (named != kTables.end()) {
+        analysis = named->first;
+        const auto plot = std::ranges::find(bindings.plots.rbegin(), bindings.plots.rend(), named->second, &ControlBindings::Plot::kind);
+        if (plot != bindings.plots.rend()) {
+            sources.result = [&bindings, plot]() -> const PlotResult& { return bindings.result_of(*plot); };
         }
     }
+    auto& output = bindings.with_results().config.output;
+    const auto to_table = [&](const std::string& signal) {
+        if (analysis.empty() || analysis == "op") output.print_op_signals.push_back(signal);
+        if (analysis.empty() || analysis == "dc") output.print_dc_signals.push_back(signal);
+        if (analysis.empty() || analysis == "tran") output.print_tran_signals.push_back(signal);
+        if (analysis.empty() || analysis == "ac") output.print_ac_signals.push_back(signal);
+        if (analysis.empty() || analysis == "disto") output.print_disto_signals.push_back(signal);
+    };
+    for (const auto& signal : expression_arguments(args, named != kTables.end() ? 1 : 0)) {
+        const auto names = names_of_expression(signal);
+        const bool numbers = names.points || std::ranges::any_of(names.names, [&](const auto& name) {
+            return bindings.has_measure(name) || find_control_name(bindings.variables, name) != bindings.variables.end();
+        });
+        if (!numbers) {
+            to_table(signal);
+            continue;
+        }
+        try {
+            const auto written = write_out_points(signal, sources);
+            if (written.waveform) {
+                to_table(written.text);
+                continue;
+            }
+            const auto value = written.single ? *written.single : CommandValue{sources.evaluate(written.text)};
+            bindings.write(value.complex ? fmt::format("{} = {:g},{:g}\n", signal, value.value.real(), value.value.imag())
+                                         : fmt::format("{} = {:g}\n", signal, value.value.real()));
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("print {}: {}; left out", signal, e.what());
+        }
+    }
+}
+
+// echo [-n] <text>: a line of the output, -n without its end. As in ngspice-47
+// (run 2026-12-26), one blank stands between two words, quotes keep their
+// blanks, and quotes and braces are not written: out_{$r}.txt.
+static void echo(ControlBindings& bindings, const std::string& command) {
+    std::vector<std::string> words;
+    char quote = '\0';
+    bool inside = false;
+    for (const char c : command) {
+        if (quote ? c == quote : c == '"' || c == '\'') {
+            quote = quote ? '\0' : c;
+            if (!inside) words.emplace_back();
+            inside = true;
+        } else if (!quote && std::isspace(static_cast<unsigned char>(c))) {
+            inside = false;
+        } else {
+            if (!inside) words.emplace_back();
+            inside = true;
+            words.back() += c;
+        }
+    }
+    words.erase(words.begin());  // echo itself
+    const bool open = !words.empty() && words.front() == "-n";
+    if (open) words.erase(words.begin());
+    std::erase_if(words, [&](std::string& word) {
+        const bool written = !word.empty();
+        bindings.expand(word, true);
+        return written && word.empty();  // a name without a value
+    });
+    for (auto& word : words) std::erase_if(word, [](char c) { return c == '{' || c == '}'; });
+    bindings.write(fmt::format("{}{}", fmt::join(words, " "), open ? "" : "\n"));
 }
 
 // More loops than any block nests: each loop leaves and passes the rest on
@@ -829,8 +1035,13 @@ static size_t execute_commands_range(
         if (!bindings.expand_arguments(args)) return;
         const bool measures = directive == ".MEAS";
         auto& netlist = measures ? bindings.with_results() : bindings.now();
+        const auto measured = netlist.config.measures.size();
         if (!run_control_analysis(directive, args, cmd.line_number, netlist.evaluator, netlist.config, *netlist.circuit,
                                   netlist.alterations)) return;
+        // A measure takes the place of a scalar that has its name
+        for (auto k = measured; k < netlist.config.measures.size(); ++k) {
+            bindings.plot_scalars.erase(util::to_upper_copy(netlist.config.measures[k].name));
+        }
         if (!measures) bindings.begin_plot();
         if (print_target) bindings.last_analysis = print_target;
     };
@@ -851,7 +1062,7 @@ static size_t execute_commands_range(
                     auto condition = fmt::format("{}", fmt::join(cmd.args, " "));
                     try {
                         selected = bindings.expand(condition) &&
-                                   bindings.evaluator().evaluate(control_comparisons(condition)) != 0.0;
+                                   bindings.evaluate(condition) != 0.0;
                         spdlog::info("IF: condition='{}' evaluated to {}", condition, selected);
                     } catch (const std::exception& e) {
                         spdlog::error("IF condition evaluation failed: {}", e.what());
@@ -888,10 +1099,7 @@ static size_t execute_commands_range(
             }
 
             case ControlCommandType::ECHO:
-                // Echo command: output message to log
-                if (!cmd.args.empty()) {
-                    spdlog::info("ECHO: {}", cmd.args[0]);
-                }
+                echo(bindings, cmd.raw_command);
                 break;
 
             case ControlCommandType::LET: {
@@ -899,11 +1107,15 @@ static size_t execute_commands_range(
                 // Format: let <var> = <expression>
                 if (cmd.args.size() >= 3 && cmd.args[1] == "=") {
                     std::string var_name = cmd.args[0];
+                    if (var_name.contains('[')) {
+                        spdlog::error("LET command failed for '{}': a variable holds one number, and has no points", var_name);
+                        break;
+                    }
 
                     auto expression = fmt::format("{}", fmt::join(cmd.args.begin() + 2, cmd.args.end(), " "));
                     if (!bindings.expand(expression)) break;
                     try {
-                        Real value = bindings.evaluator().evaluate(control_comparisons(expression));
+                        Real value = bindings.evaluate(expression);
                         bindings.assign_scalar(var_name, value);
                         assign_control_value(bindings.variables, bindings.evaluator(), var_name, value);
                         spdlog::info("LET: {} = {} (evaluated: {})", var_name, expression, value);
@@ -916,34 +1128,9 @@ static size_t execute_commands_range(
                 break;
             }
 
-            case ControlCommandType::PRINT: {
-                // print writes the values of its signals, as in ngspice, and
-                // the output files keep every signal: they go to the .PRINT
-                // table of the analysis named first (print ac v(out)), else of
-                // the last analysis command before it, else of every analysis
-                if (cmd.args.empty()) {
-                    break;
-                }
-                auto args = cmd.args;
-                if (!bindings.expand_arguments(args)) break;
-                std::string first_arg = args[0];
-                std::transform(first_arg.begin(), first_arg.end(), first_arg.begin(), ::tolower);
-                std::size_t signal_start = 0;
-                std::string analysis = bindings.last_analysis;
-                if (first_arg == "op" || first_arg == "dc" || first_arg == "tran" || first_arg == "ac" || first_arg == "disto") {
-                    analysis = first_arg;
-                    signal_start = 1;
-                }
-                auto& output = bindings.with_results().config.output;
-                for (const auto& signal : waveform_arguments(args, signal_start)) {
-                    if (analysis.empty() || analysis == "op") output.print_op_signals.push_back(signal);
-                    if (analysis.empty() || analysis == "dc") output.print_dc_signals.push_back(signal);
-                    if (analysis.empty() || analysis == "tran") output.print_tran_signals.push_back(signal);
-                    if (analysis.empty() || analysis == "ac") output.print_ac_signals.push_back(signal);
-                    if (analysis.empty() || analysis == "disto") output.print_disto_signals.push_back(signal);
-                }
+            case ControlCommandType::PRINT:
+                print_signals(bindings, cmd.args);
                 break;
-            }
 
             // The analysis commands mean what their directives mean: dc, ac,
             // disto and tran are read by the parsers of .DC, .AC, .DISTO and .TRAN
@@ -1111,7 +1298,7 @@ static size_t execute_commands_range(
                         if (!post_test || iteration > 0) {
                             auto current = condition;
                             if (!bindings.expand(current) ||
-                                bindings.evaluator().evaluate(control_comparisons(current)) == 0.0) break;
+                                bindings.evaluate(current) == 0.0) break;
                         }
 
                         spdlog::debug("  {} iteration {}", name, iteration);
@@ -1226,7 +1413,12 @@ void execute_control_commands(std::vector<std::unique_ptr<ControlledNetlist>>& r
     spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
     ControlBindings bindings{.readings = readings, .read = read, .variables = control_block.variables};
 
-    execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, bindings);
+    try {
+        execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, bindings);
+    } catch (const ControlBindings::CommandsEnd&) {
+        spdlog::debug("The commands end before the block does");
+    }
+    bindings.now().config.control_sweeps.first_text = std::move(bindings.first_text);
     if (readings.size() > 1) bindings.now().config.control_block->variables = control_block.variables;
     spdlog::info(".CONTROL block execution complete");
 }

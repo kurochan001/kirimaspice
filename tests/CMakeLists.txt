@@ -66,6 +66,11 @@ add_test(NAME cli_control_reset
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_control_results
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_control_results.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 add_test(NAME cli_dc_parameter_sweep
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_dc_parameter_sweep.py
         --binary $<TARGET_FILE:kirimaspice>
@@ -1313,6 +1318,10 @@ gtest_discover_tests(test_temperature_values PROPERTIES TIMEOUT 1200)
 add_executable(test_dc_parameter_sweep unit/test_dc_parameter_sweep.cpp)
 target_link_libraries(test_dc_parameter_sweep PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_dc_parameter_sweep PROPERTIES TIMEOUT 1200)
+
+add_executable(test_control_results unit/test_control_results.cpp)
+target_link_libraries(test_control_results PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_control_results PROPERTIES TIMEOUT 1200)
 
 # BSIM4 ngspice comparison tests
 add_executable(test_bsim4_ngspice_compare unit/test_bsim4_ngspice_compare.cpp)

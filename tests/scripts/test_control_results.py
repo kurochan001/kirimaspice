@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 The kirimaspice Authors
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+"""The program with commands of a .control block that compute with results: the
+order of its output, the files, and the runs of .STEP and .TEMP. The values are
+those of voltage dividers, computed here. The commands themselves are tested in
+tests/unit/test_control_results.cpp."""
+
+import argparse
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+BINARY = ""
+
+DIVIDER = "divider\n.param r=1k\nV1 a 0 dc 1 ac 1\nR1 a b 1k\nR2 b 0 {r}\n"
+
+
+class ControlResults(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def run_deck(self, circuit, commands, *options, code=0):
+        deck = self.folder / "deck.cir"
+        deck.write_text(circuit + ".control\n" + commands + "\n.endc\n.end\n", encoding="utf-8")
+        result = subprocess.run([BINARY, str(deck), *options], cwd=self.folder, capture_output=True, text=True,
+                                timeout=60, check=False)
+        self.assertEqual(result.returncode, code, result.stderr)
+        return result
+
+    def test_the_lines_stand_behind_their_analysis(self):
+        result = self.run_deck(DIVIDER, "echo start\ndc V1 0 4 1\nprint v(b) v(b)[2]\nlet x = v(b)[3]\n"
+                               "alter R2 = 1k*x*2\nop\nprint v(b)\nprint v(b)[0]\nlet y = x + v(b)\necho y is $&y", "--log-level", "warning")
+        self.assertEqual(result.stderr, "")
+        # In the order of the commands; the table has no column more
+        parts = ["start\n", "=== DC Sweep Results ===", "V1\tv(b)\n0\t0\n1\t0.5\n2\t1\n3\t1.5\n4\t2\n", "v(b)[2] = 1\n",
+                 "=== DC Operating Point ===", "V(b) = 0.75 V\n", "v(b) = 0.75\n", "v(b)[0] = 0.75\ny is 2.25\n"]
+        places = [result.stdout.find(part) for part in parts]
+        self.assertNotIn(-1, places, result.stdout)
+        self.assertEqual(places, sorted(places), result.stdout)
+
+    def test_the_output_is_that_without_the_commands(self):
+        # A command that reads a result runs the analysis before the program does
+        circuit = ("rc\nV1 a 0 PULSE(0 1 0 1u) ac 1\nR1 a b 1k\nC1 b 0 1n\nD1 b 0 dm\n.model dm d(is=1f)\n"
+                   ".save v(b) @d1[id]\n.four 100k v(b)\n.param q=1k\nR2 b 0 {q}\n")
+        commands = ["dc V1 0 1 0.5\nmeas dc m max v(b)\n", "dc param q 1k 3k 1k\nprint v(b)\n", "op\nprint v(b)\n",
+                    "tran 0.1u 20u\nmeas tran t when v(b)=0.2\nprint v(b)\nwrdata t.txt v(b)\n", "alter R1 = 2k\ntran 0.1u 10u\n",
+                    "ac dec 3 1k 1meg\nprint vm(b)\n"]
+        outputs = []
+        for more in ("", "let x = length(time)\n"):
+            for name in ("out.raw", "t.txt", "deck_ac.csv"):
+                (self.folder / name).unlink(missing_ok=True)
+            block = "".join(c + (more.replace("time", "v(b)")) for c in commands)
+            result = self.run_deck(circuit, block, "--log-level", "warning", "--raw-out", "out.raw")
+            self.assertEqual(result.stderr, "")
+            files = [(self.folder / name).read_text() for name in ("out.raw", "t.txt", "deck_ac.csv")]
+            # The two runs have another date, and may take another time
+            files = [re.sub(r"^(?:Date|# Date|# Total Time):.*$", "", text, flags=re.MULTILINE) for text in files]
+            outputs.append([result.stdout, *files])
+        self.assertIn("Fourier", outputs[0][0])
+        self.assertEqual(outputs[0], outputs[1])
+
+    def test_each_value_of_step_and_temp_has_its_results(self):
+        block = "op\nlet x = v(b)\nif x > 0.6\necho above $&x\nelse\necho below $&x\nend"
+        result = self.run_deck(DIVIDER.replace("V1", ".step param r list 1k 3k 4k\nV1"), block, "--log-level", "warning")
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(re.findall(r"^(?:above|below) .*$", result.stdout, re.MULTILINE), ["below 0.5", "above 0.75", "above 0.8"])
+        # R1 is 1 kOhm at 27 C and grows by 10 Ohm for each degree
+        circuit = "t\nV1 a 0 1\nR1 a b 1k tc1=0.01\nR2 b 0 1k\n.temp 27 77 127\n"
+        result = self.run_deck(circuit, block, "--log-level", "warning")
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(re.findall(r"^(?:above|below) .*$", result.stdout, re.MULTILINE), ["below 0.5", "below 0.4", "below 0.333333"])
+
+    def test_values_that_read_the_temperature(self):
+        # R2 is 1 kOhm at 27 C and 2 kOhm at 127 C, also in a sweep of the temperature
+        circuit = "t\nV1 a 0 1\nR1 a b 1k\nR2 b 0 {1k*(1+(temper-27)/100)}\n.temp 127\n"
+        result = self.run_deck(circuit, "op\nprint v(b)[0]\ndc temp 27 127 50\nprint v(b)[0] v(b)[2]", "--log-level", "warning")
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(re.findall(r"^v\(b\)\[\d\] = (\S+)$", result.stdout, re.MULTILINE), ["0.666667", "0.5", "0.666667"])
+
+    def test_an_analysis_that_fails_ends_the_run_once(self):
+        circuit = "t\nV1 a 0 1\nV2 a 0 2\nR1 a 0 1k\n"
+        plain = self.run_deck(circuit, "op", "--log-level", "error", code=1)
+        read = self.run_deck(circuit, "echo before\nop\nlet x = v(a)\necho behind", "--log-level", "error", code=1)
+        self.assertEqual(read.stderr, plain.stderr)
+        self.assertEqual(read.stdout, "before\n" + plain.stdout)
+
+    def test_echo_is_on_standard_output(self):
+        result = self.run_deck(DIVIDER, "let x = 2\necho x is $&x\nop\necho after op")
+        self.assertTrue(result.stdout.startswith("x is 2\n\n=== DC Operating Point ==="), result.stdout)
+        self.assertTrue(result.stdout.endswith("\nafter op\n"), result.stdout)
+        self.assertNotIn("after op", result.stderr)
+
+
+if __name__ == "__main__":
+    arguments = argparse.ArgumentParser()
+    arguments.add_argument("--binary", required=True)
+    known, rest = arguments.parse_known_args()
+    BINARY = str(Path(known.binary).resolve())
+    unittest.main(argv=[sys.argv[0], *rest])

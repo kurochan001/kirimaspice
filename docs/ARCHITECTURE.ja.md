@@ -141,6 +141,7 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 | `current_probes.cpp` | 端子の電流を読む 0 V の電源。`B` の式と、出力のためのもの |
 | `binned_models.cpp` | 寸法によるトランジスタのカードの選択（`nch.1`、`nch.2`） |
 | `control_commands.cpp`、`control_alterations.cpp` | `.CONTROL` ブロックと、解析の順 |
+| `control_results.cpp` | コマンドの式にある、波形の点と測定の値 |
 | `parse_state.cpp` | `ParseState` と、値の読み込み |
 
 `NetlistParser::parse_file` は、段階を追って処理します。
@@ -166,6 +167,8 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
    ネットリストの行の解析は、`run` の場所か最後に、`LineAnalyses` が加えます。`reset` は、`alterparam` のパラメーターで
    手順 2〜6 をもう一度行い、続きのコマンドは新しい回路に対して働きます。プログラムは、読み込みごとの `ControlledNetlist` の
    解析を順に実行します（`ControlSweeps::before_reset`）。
+   `let x=v(b)[3]` のように結果の要るコマンドは、直前の解析をその場で実行します（`solvers::run_requested_analysis`。そのために
+   読み直した回路を使います）。結果は `AnalysisRequest::result` に残り、プログラムは後で、計算し直さずにそこから出力を書きます。
 
 ```mermaid
 flowchart TD

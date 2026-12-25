@@ -2210,7 +2210,7 @@ extra elements:
   its measure fails with the reason.
 - `.PRINT DISTO`, `.SAVE`, `.TF` and `.SENS` do not take it.
 - **`.PRINT DC`, `TRAN` and `OP`, `print` and `wrdata` also take the bare form** `v(a)-v(b)`,
-  without blanks but in `wrdata`. In AC they do not: there ngspice computes with the phasors, so
+  without blanks but in `print` and `wrdata`. In AC they do not: there ngspice computes with the phasors, so
   that a product differs from `par('...')`.
 
 ### Operating values of transistors and diodes
@@ -2315,6 +2315,7 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   more). `print` adds signals to the named table (for example `print tran v(b)`)
   or to that of the analysis before it when the type is omitted.
   After `op` it prints the values, as `.PRINT OP` does. `meas` uses the syntax of `.MEASURE`.
+  [`v(b)[3]`, `let x=v(b)[3]` and `echo`](#numbers-from-the-results-in-a-control-block) take single numbers from the results.
   `wrdata` writes signals of the analysis before it to a [table in a file](#table-files-wrdata).
   `setplot tran1` turns `print` and `wrdata` to an earlier analysis, by the name that ngspice
   gives its result. `plot` is logged and not executed, and so is `set`, but for the variables of `wrdata`.
@@ -2427,6 +2428,58 @@ PSpice's `.DC`; ngspice-47 has none of them. Against PSpice itself the results a
 
 For a large circuit such a sweep takes longer than one of a source, which reads the netlist once: 50 points of a
 circuit of 4000 elements took 3.7 s and 0.1 s (one computer, 2026-12-26).
+
+### Numbers from the results in a `.control` block
+
+The commands `let`, `if`, `while`, `alter`, `print` and `echo` compute with the results of the
+analysis before them: one point of a waveform, and the measures of `meas`.
+
+```spice
+.control
+foreach r 1k 2k 5k
+  alter R1 = $r
+  tran 10n 20u
+  meas tran t50 when v(out)=0.5
+  let f = 1/t50
+  if f > 500k
+    print f v(out)[length(v(out))-1]
+    echo fast with R1 = $r: $&t50 s
+  end
+end
+.endc
+```
+
+| Written | The number |
+| --- | --- |
+| `v(b)[3]`, `v(a,b)[3]`, `i(V1)[3]`, `@m1[gm][3]` | the signal at point 3; the first point is `[0]` |
+| `(v(a)-v(b))[3]`, `abs(v(b))[3]` | an expression of signals at that point |
+| `time[3]`, `frequency[3]` | the time in a transient, the frequency in AC |
+| `length(v(b))` | how many points the analysis has |
+| `t50` | a measure of this analysis, by `meas` or a `.MEASURE` line |
+| `v(b)` | after `op`, which has one point, the signal itself |
+
+- **The number of the point** is an expression too, `v(b)[i+1]`, and goes to the nearest whole number. Outside
+  the points the first or the last one is taken, with a warning. In a nested DC sweep the points of
+  one inner sweep follow those of the one before.
+- **In AC a voltage is complex.** `print v(b)[1]` prints the real and the imaginary part, `0.5,-0.003`. A
+  variable holds a real number: take `vm(b)[1]`, `vdb(b)[1]`, `vp(b)[1]`, `vr(b)[1]` or `vi(b)[1]`.
+- **`print`** writes a number as a line, `v(b)[3] = 1.5`, behind the output of the analysis. Waveforms go to
+  its table as before.
+- **`echo`** writes its text there too, with `$&x` for a variable or a measure and `$r` for a word of `foreach`. Quotes
+  keep blanks, and `echo -n` does not end the line.
+- **How long a variable lives:** `$&x` knows one that was set behind an analysis up to the next analysis, as in
+  ngspice, and one that was set before the first analysis to the end. A bare `x` in an expression keeps its
+  value in both cases; in ngspice it does not.
+- **Another analysis:** `setplot tran1` before the command.
+- **A transient has other points here than in ngspice,** so `v(b)[3]` there is the value at another time. For
+  a given time use `meas tran x find v(b) at=2u`.
+- A variable holds one number, no waveform: `let p = v(a)*i(V1)` is an error, as are ranges (`v(b)[2,4]`)
+  and `mean()` or `vecmax()`. For these there are the [measures](#directives) `AVG` and `MAX`.
+- The program goes through all the commands first and writes the output then. Up to there it keeps the
+  results that commands have read, so that a loop over many large transients needs memory for all of them.
+
+Where the list names no difference, these rules are those of ngspice-47 (run 2026-12-26). It does not know the
+measures of `.MEASURE` lines in the block.
 
 ### Other parameter values in a `.control` block
 

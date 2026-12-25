@@ -150,17 +150,7 @@ TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep)
                  result.stats.total_time_seconds);
 
     // Step 4: Fourier analysis of each signal of .FOUR, over the last period
-    if (config_.fourier.enabled) {
-        std::vector<std::string> signals = config_.fourier.signals;
-        if (signals.empty()) {
-            signals.push_back(config_.fourier.signal);
-        }
-        for (const auto& signal_name : signals) {
-            if (!run_fourier_analysis(result, signal_name)) {
-                result.fourier_failed = true;
-            }
-        }
-    }
+    result.fourier_failed = !run_fourier_analyses(circuit_, config_, result);
 
     return result;
 }
@@ -201,15 +191,15 @@ TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
     return initialize_simulation(0.0, timestep);
 }
 
-bool TransientSolver::run_fourier_analysis(const TransientResult& result,
-                                           const std::string& signal_name) const {
+static bool run_fourier_analysis(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                                 const TransientResult& result, const std::string& signal_name) {
     spdlog::info("Performing Fourier analysis on signal: {}", signal_name);
 
     std::optional<WaveformExpression> expression;
-    const auto output = waveform_signal(circuit_, signal_name);
+    const auto output = waveform_signal(circuit, signal_name);
     if (const auto text = util::par_expression(signal_name)) {
         try {
-            expression.emplace(*text, circuit_, config_.global_params, config_.global_funcs);
+            expression.emplace(*text, circuit, config.global_params, config.global_funcs);
         } catch (const std::exception& e) {
             spdlog::error("Fourier signal {}: {}", signal_name, e.what());
             return false;
@@ -231,10 +221,20 @@ bool TransientSolver::run_fourier_analysis(const TransientResult& result,
         return false;
     }
     const FourierResult fourier_result = FourierAnalyzer::analyze(
-        time, signal, config_.fourier.fundamental_freq, signal_name,
-        config_.fourier.num_harmonics);
+        time, signal, config.fourier.fundamental_freq, signal_name,
+        config.fourier.num_harmonics);
     FourierAnalyzer::print_result(fourier_result);
     return fourier_result.success;
+}
+
+bool run_fourier_analyses(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                          const TransientResult& result) {
+    if (!config.fourier.enabled) return true;
+    std::vector<std::string> signals = config.fourier.signals;
+    if (signals.empty()) signals.push_back(config.fourier.signal);
+    bool success = true;
+    for (const auto& signal : signals) success = run_fourier_analysis(circuit, config, result, signal) && success;
+    return success;
 }
 
 bool TransientSolver::initialize_dc_operating_point(DenseVector& solution) {

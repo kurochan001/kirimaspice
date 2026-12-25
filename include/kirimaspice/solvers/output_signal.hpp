@@ -164,4 +164,33 @@ private:
     std::vector<Real> slopes_;
 };
 
+/// One signal as the tables of .PRINT, the files of wrdata and the commands of
+/// a .CONTROL block name it
+struct AnalysisSignal {
+    std::string title;
+    OutputSignal signal;
+    std::string part;   ///< AC and DISTO: "", "r", "i", "m", "p" or "db"
+    std::string whole;  ///< the signal without that letter
+    std::shared_ptr<WaveformExpression> expression = nullptr;  ///< of par('...'), in place of the signal
+
+    /// At a point of a transient, a DC sweep or an operating point
+    template <class Point>
+    Real value_at(const Point& point, Real time) const {
+        return expression ? expression->value_at(point, time) : signal.value_at(point);
+    }
+
+    /// In the solution at one frequency; its part is ac_part of this
+    template <class Vector>
+    Complex value_in(const Vector& x, std::size_t nodes) const {
+        return expression ? expression->value_in(x, nodes) : signal.value_in(x, nodes);
+    }
+};
+
+/// One signal of `analysis` (OP, DC, TRAN, AC or DISTO); AC needs the
+/// operating point for an expression
+/// @throws std::runtime_error with the reason when it has no values there
+AnalysisSignal read_analysis_signal(const std::string& analysis, const std::string& signal,
+                                    const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                                    const DenseVector* operating_point = nullptr);
+
 }  // namespace kirimaspice::solvers

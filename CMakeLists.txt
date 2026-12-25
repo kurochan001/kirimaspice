@@ -299,6 +299,7 @@ add_library(kirimaspice_lib STATIC
     # Parser
     src/parser/netlist_parser.cpp
     src/parser/control_commands.cpp
+    src/parser/control_results.cpp  # The results of the analyses for the commands behind them
     src/parser/current_probes.cpp  # 0 V sources that read the currents of elements
     src/parser/definitions.cpp
     src/parser/directives.cpp
@@ -378,6 +379,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/parameter_sweep.cpp
     src/solvers/operating_point_table.cpp
     src/solvers/output_signal.cpp
+    src/solvers/requested_analysis.cpp  # One operating point, sweep, transient or AC sweep of the order
     src/solvers/sensitivity_analyzer.cpp
     src/solvers/ac_sensitivity.cpp
     src/solvers/transfer_function_solver.cpp

@@ -38,11 +38,17 @@ public:
           outputs_(config.sensitivity.outputs.size()), ac_sensitivities_(config.ac_sensitivity.size()),
           sparam_(config.sparam) {}
 
-    // There is one S-parameter request: the last
+    // There is one S-parameter request: the last. What print and echo wrote
+    // behind the one before it stays in its place.
     static void request_sparam(SimulationConfig& config, std::size_t alterations) {
         auto& order = config.control_sweeps.order;
-        std::erase_if(order, [](const auto& earlier) { return earlier.kind == Kind::SP; });
+        std::string text;
+        if (const auto earlier = std::ranges::find(order, Kind::SP, &AnalysisRequest::kind); earlier != order.end()) {
+            (earlier == order.begin() ? text : std::prev(earlier)->text) += earlier->text;
+            order.erase(earlier);
+        }
         order.push_back({Kind::SP, 0, 1, alterations});
+        order.back().text = std::move(text);
     }
 
     // The run command, after `alterations` of them
@@ -129,6 +135,11 @@ struct ControlledNetlist {
     /// Reads the netlist again as this one was, up to the commands, with
     /// other values of global parameters and at a temperature [K]
     std::function<std::unique_ptr<ControlledNetlist>(const std::map<std::string, Real>&, Real)> read_again;
+    /// The circuit with the alterations in force and its subcircuits expanded,
+    /// for an analysis whose result a command needs. Empty where the program
+    /// reads the netlist again for each value of a .STEP: the commands from
+    /// there on have their results then.
+    std::function<NetlistReading()> read_for_analysis;
 };
 
 // Reads the netlist with other values of parameters

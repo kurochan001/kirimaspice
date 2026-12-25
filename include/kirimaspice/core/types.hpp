@@ -25,6 +25,7 @@ namespace kirimaspice {
 
 namespace circuit { class CircuitGraph; }
 namespace parser { class ControlAlterations; }
+namespace solvers { struct RequestedAnalysis; }
 
 // Basic type definitions
 using Real = double;                 ///< Real number type (default: double)
@@ -848,6 +849,12 @@ struct AnalysisRequest {
     std::size_t alterations = kAllAlterations;
     /// The files that hold signals of its result
     std::vector<DataFileRequest> data_files = {};
+    /// The lines that the commands print and echo of the .CONTROL block write
+    /// behind its output
+    std::string text = {};
+    /// The result, when a command behind it has read it while the netlist was
+    /// parsed; else the program computes it (solvers::run_requested_analysis)
+    std::shared_ptr<solvers::RequestedAnalysis> result = {};
 };
 
 struct SimulationConfig;
@@ -1088,6 +1095,8 @@ struct SimulationConfig {
         /// ask for; this configuration belongs to the reading after the last.
         /// Their subcircuits are not expanded.
         std::vector<NetlistReading> before_reset;
+        /// What print and echo write before the first analysis of the block
+        std::string first_text;
     } control_sweeps;
 
     // Measure statements

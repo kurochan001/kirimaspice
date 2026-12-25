@@ -818,8 +818,9 @@ public:
             it = given.erase(it);
         }
         const auto lines = std::make_shared<const std::string>(std::move(content));
-        auto result = circuit::values_read_temperature(*lines) ? parse_at_temperature(lines, given, celsius, random)
-                                                               : parse_with_step(lines, given, {}, random);
+        const bool at_temperature = circuit::values_read_temperature(*lines) || commands_at_several_temperatures(*lines);
+        auto result = at_temperature ? parse_at_temperature(lines, given, celsius, random)
+                                     : parse_with_step(lines, given, {}, random);
         if (celsius) {
             for (auto* config : configurations_of(result.config)) set_temperature(*config, core::celsius_to_kelvin(*celsius));
         }
@@ -841,6 +842,19 @@ private:
         config.temp_sweep.enabled = false;
     }
 
+    // Whether a .CONTROL block, whose commands may read results, is run at
+    // each of the temperatures of a .TEMP line
+    static bool commands_at_several_temperatures(const std::string& content) {
+        bool commands = false, temperatures = false;
+        std::istringstream lines(content);
+        for (std::string line; std::getline(lines, line);) {
+            util::trim_inplace(line);
+            commands = commands || util::starts_with_icase(line, ".control");
+            if (util::starts_with_icase(line, ".temp")) temperatures = temperatures || util::split_netlist_line(line).size() > 2;
+        }
+        return commands && temperatures;
+    }
+
     // Those of all readings of a netlist (ControlSweeps::before_reset), the last
     // being `last`
     static std::vector<SimulationConfig*> configurations_of(SimulationConfig& last) {
@@ -850,7 +864,8 @@ private:
         return all;
     }
 
-    // A netlist whose values read TEMPER, a parameter with the temperature
+    // A netlist whose values read TEMPER, or whose commands may read results
+    // at each of several temperatures. TEMPER is a parameter with the temperature
     // of the circuit in degrees Celsius: `celsius`, or that of the netlist's
     // own .TEMP and .OPTIONS TEMP lines. Another temperature needs the
     // netlist read again (SimulationConfig::read_at_temperature), with the
@@ -928,10 +943,10 @@ private:
         Parameters initial_params = given;
         initial_params.insert(more.begin(), more.end());
         if (!given.empty()) {
-            return parse_circuit(content, initial_params, random);
+            return parse_circuit(content, initial_params, random, false);
         }
         try {
-            return parse_circuit(content, initial_params, random);
+            return parse_circuit(content, initial_params, random, true);
         } catch (const ParseError&) {
             // An unseeded parse can fail when a .STEP supplies a parameter
             // used by an element, a .PARAM or an .IF. Try the first value
@@ -952,7 +967,7 @@ private:
                     const Real first = first_step_value(step);
                     auto with_step = initial_params;
                     with_step.emplace(step.param_name, first);
-                    auto result = parse_circuit(content, with_step, random);
+                    auto result = parse_circuit(content, with_step, random, true);
                     const auto& active = result.config.step_configs;
                     if (!active.empty() && util::equals_icase(active.front().param_name, step.param_name) &&
                         first_step_value(active.front()) == first) {
@@ -966,10 +981,11 @@ private:
         }
     }
 
-    // The netlist with its .CONTROL block, whose commands `reset` read it again
+    // The netlist with its .CONTROL block, whose commands `reset` read it again.
+    // `before_steps`: with a .STEP line the program reads it again for each value.
     NetlistParseResult parse_circuit(const std::shared_ptr<const std::string>& content,
                                      const std::unordered_map<std::string, Real>& initial_params,
-                                     const RandomNumbers& random) {
+                                     const RandomNumbers& random, bool before_steps) {
         const auto read = [&](const std::vector<AlteredParameter>& altered) {
             const auto numbers = std::make_shared<DrawnNumbers>(random);
             auto netlist = read_circuit(*content, initial_params, DrawnNumbers::from_the_first(numbers), altered);
@@ -990,6 +1006,9 @@ private:
                 }
                 return read_circuit(*content, given, DrawnNumbers::from_the_first(numbers), others);
             };
+            if (!before_steps || netlist->config.step_configs.empty()) {
+                netlist->read_for_analysis = [netlist = netlist.get()] { return netlist_for_analysis(*netlist); };
+            }
             return netlist;
         };
         std::vector<std::unique_ptr<ControlledNetlist>> readings;
@@ -1069,6 +1088,35 @@ private:
             if (alterations) alterations->repeat_in(*again.circuit);
             return again;
         };
+    }
+
+    // ControlledNetlist::read_for_analysis: a circuit of its own, since the
+    // commands work on that of `netlist`, whose subcircuits are not expanded.
+    // It has what the program gives to its analyses.
+    static NetlistReading netlist_for_analysis(ControlledNetlist& netlist) {
+        const auto& temperatures = netlist.config.temp_sweep;
+        Real kelvin = temperatures.enabled && !temperatures.temperatures.empty() ? temperatures.temperatures.front()
+                                                                                 : netlist.config.temperature;
+        const auto& parameters = netlist.config.global_params;
+        const auto celsius = parameters.find(kTemperatureName);
+        if (celsius != parameters.end()) kelvin = core::celsius_to_kelvin(celsius->second);
+
+        // The alterations belong to `netlist`, which outlives its commands
+        const std::shared_ptr<ControlAlterations> alterations(std::shared_ptr<void>(), &netlist.alterations);
+        SimulationConfig reader;
+        reader.control_sweeps.alterations = alterations;
+        reader.tran_requested = netlist.config.tran_requested;
+        reader.transient = netlist.config.transient;
+        let_read_with_parameters(reader, netlist.read_again);
+        auto reading = reader.read_with_parameters({}, kelvin);
+        reading.config->read_with_parameters = reader.read_with_parameters;
+        if (celsius != parameters.end()) {
+            reading.config->read_at_temperature = [read = reader.read_with_parameters](Real at) { return read({}, at); };
+        }
+        if (!reading.circuit->bridge_names().empty()) {
+            throw std::runtime_error(reading.circuit->bridge_names().front() + " requires a mixed-signal session");
+        }
+        return reading;
     }
 
     // The netlist up to the commands of its .CONTROL block

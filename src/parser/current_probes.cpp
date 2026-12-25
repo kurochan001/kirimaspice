@@ -296,7 +296,8 @@ bool names_outputs(const std::string& word, bool in_control) {
     static const std::set<std::string> directives = {
         ".PRINT", ".SAVE", ".MEAS", ".MEASURE", ".FOUR", ".FOURIER", ".TF", ".SENS", ".SENSITIVITY", ".WCASE",
         ".OPTIMIZE", ".MC", ".MONTECARLO"};
-    static const std::set<std::string> commands = {"PRINT", "WRDATA", "MEAS", "MEASURE", "TF", "SENS"};
+    static const std::set<std::string> commands = {"PRINT", "WRDATA", "MEAS", "MEASURE", "TF", "SENS", "LET", "IF", "WHILE",
+                                                   "DOWHILE", "ALTER"};
     return in_control ? commands.contains(word) : directives.contains(word);
 }
 
@@ -337,10 +338,13 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
     for_each_line(content, [&](const std::string& line, std::size_t number, bool in_control) {
         const std::string word = util::to_upper_copy(line.substr(0, line.find_first_of(" \t")));
         if (names_outputs(word, in_control)) {
-            lines[number - 1] = map_currents(line, scopes, [&](const Terminal& terminal, bool, const std::string& head) {
-                probe(terminal);
-                return head + "(" + terminal.label + ")";
-            }, device_value);
+            // alter @m1[w]=2*@m1[gm][0]: the target is no output
+            const auto target = word == "ALTER" ? std::min(line.find('='), line.size()) : 0;
+            lines[number - 1] = line.substr(0, target) +
+                map_currents(line.substr(target), scopes, [&](const Terminal& terminal, bool, const std::string& head) {
+                    probe(terminal);
+                    return head + "(" + terminal.label + ")";
+                }, device_value);
         } else if (word == ".PROBE" && !in_control) {
             std::string changed = map_currents(line, scopes, [&](const Terminal& terminal, bool whole, const std::string&) {
                 if (whole) return all_of(terminal.element);

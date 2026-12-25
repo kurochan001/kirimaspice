@@ -1,0 +1,289 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The commands of a .CONTROL block compute with the results of the analysis
+// before them (src/parser/control_results.cpp): v(b)[3], length(v(b)) and the
+// measures of meas. The rules, which point an index names and what outlasts an
+// analysis, are those of ngspice-47 (run 2026-12-26); the values are those of
+// the divider and of the RC circuit, computed here.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <complex>
+#include <memory>
+#include <numbers>
+#include <sstream>
+#include <string>
+
+#include <spdlog/sinks/ostream_sink.h>
+#include <spdlog/spdlog.h>
+
+#include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/requested_analysis.hpp"
+
+using namespace kirimaspice;
+
+namespace {
+
+// v(b) is half of v(a) at DC
+const std::string kDivider = "t\nV1 a 0 DC 1 AC 1\nR1 a b 1k\nR2 b 0 1k\nC1 b 0 1n\n";
+
+class Commands {
+public:
+    explicit Commands(const std::string& commands, const std::string& circuit = kDivider,
+                      const std::unordered_map<std::string, Real>& parameters = {}) {
+        std::ostringstream log;
+        const auto before = spdlog::default_logger();
+        auto logger = std::make_shared<spdlog::logger>("test", std::make_shared<spdlog::sinks::ostream_sink_st>(log));
+        logger->set_pattern("%v");
+        logger->set_level(spdlog::level::warn);
+        spdlog::set_default_logger(logger);
+        try {
+            parsed = parser::NetlistParser().parse_string(circuit + ".control\n" + commands + "\n.endc\n.end\n", parameters);
+        } catch (...) {
+            spdlog::set_default_logger(before);
+            throw;
+        }
+        spdlog::set_default_logger(before);
+        messages = log.str();
+    }
+
+    /// What the commands print and echo wrote, from the first to the last
+    std::string text() const {
+        const auto& sweeps = parsed.config.control_sweeps;
+        std::string all = sweeps.first_text;
+        for (const auto& reading : sweeps.before_reset) {
+            for (const auto& request : reading.config->control_sweeps.order) all += request.text;
+        }
+        for (const auto& request : sweeps.order) all += request.text;
+        return all;
+    }
+    const std::vector<AnalysisRequest>& order() const { return parsed.config.control_sweeps.order; }
+    Real variable(const std::string& name) const { return parsed.config.control_block->variables.at(name); }
+    bool has(const std::string& name) const { return parsed.config.control_block->variables.contains(name); }
+
+    parser::NetlistParseResult parsed;
+    std::string messages;
+};
+
+std::string printed(const std::string& commands) { return Commands(commands).text(); }
+
+}  // namespace
+
+// The points of the sweep are 0, 1, ... 10 V, and v(b) is half of them
+TEST(ControlResults, PointsOfAWaveform) {
+    EXPECT_EQ(printed("dc V1 0 10 1\nprint v(b)[3] v(a,b)[4] i(V1)[2]"), "v(b)[3] = 1.5\nv(a,b)[4] = 2\ni(V1)[2] = -0.001\n");
+    EXPECT_EQ(printed("dc V1 0 10 1\nprint (v(a)-v(b))[4]\nprint abs(v(b)-4)[2]"), "(v(a)-v(b))[4] = 2\nabs(v(b)-4)[2] = 3\n");
+    EXPECT_EQ(printed("dc V1 0 10 1\nprint v(b)[3]*2 + v(a)[2] - 1"), "v(b)[3]*2+v(a)[2]-1 = 4\n");
+    EXPECT_EQ(printed("dc V1 0 10 1\nprint length(v(b)) v(b)[length(v(b))-1]"), "length(v(b)) = 11\nv(b)[length(v(b))-1] = 5\n");
+    // An index of another index, and one of a number
+    EXPECT_EQ(printed("dc V1 0 10 1\nprint v(b)[v(b)[4]]\nprint v(b)[3][0]"), "v(b)[v(b)[4]] = 1\nv(b)[3][0] = 1.5\n");
+    // The blank before the bracket
+    EXPECT_EQ(printed("dc V1 0 10 1\nprint v(b) [3]"), "v(b)[3] = 1.5\n");
+}
+
+TEST(ControlResults, TheNearestPoint) {
+    const Commands commands("dc V1 0 10 1\nprint v(b)[1.4] v(b)[1.5] v(b)[2.5]");
+    EXPECT_EQ(commands.text(), "v(b)[1.4] = 0.5\nv(b)[1.5] = 1\nv(b)[2.5] = 1.5\n");
+    EXPECT_EQ(commands.messages, "");
+    const Commands outside("dc V1 1 10 1\nprint v(b)[99] v(b)[-1]");
+    EXPECT_EQ(outside.text(), "v(b)[99] = 5\nv(b)[-1] = 0.5\n");
+    EXPECT_EQ(outside.messages, "v(b)[99]: there is no point 99, the last is 9\nv(b)[-1]: there is no point -1, the first is 0\n");
+}
+
+TEST(ControlResults, VariablesHoldTheNumbers) {
+    const Commands commands("dc V1 0 10 1\nlet x = v(b)[3]\nlet i = 4\nlet y = v(b)[i+1] + x\nprint x y v(b)[$&i]\nprint x*2");
+    EXPECT_DOUBLE_EQ(commands.variable("x"), 1.5);
+    EXPECT_DOUBLE_EQ(commands.variable("y"), 4.0);
+    EXPECT_EQ(commands.text(), "x = 1.5\ny = 4\nv(b)[4] = 2\nx*2 = 3\n");
+    EXPECT_EQ(commands.messages, "");
+}
+
+TEST(ControlResults, ConditionsAndLoops) {
+    EXPECT_EQ(printed("dc V1 0 10 1\nif v(b)[3] > 1\necho yes\nelse\necho no\nend"), "yes\n");
+    EXPECT_EQ(printed("dc V1 0 10 1\nif not (v(b)[3] gt 1)\necho yes\nelse\necho no\nend"), "no\n");
+    // Words beside a value: 0.5 gt 1 is not 0.5g and more
+    EXPECT_EQ(printed("dc V1 0 10 1\nlet a = v(b)[1]gt 1\nlet b = v(b)[3]gt 1\nprint a b"), "a = 0\nb = 1\n");
+    // The first point above 2 V
+    EXPECT_EQ(printed("dc V1 0 10 1\nlet k = 0\nwhile v(b)[k] le 2\nlet k = k + 1\nend\nprint k"), "k = 5\n");
+    // An analysis in each round: R2 doubles until v(b) is above 0.85 V, at 8 kOhm
+    EXPECT_EQ(printed("let r = 1k\nlet b = 0\nwhile b < 0.85\nlet r = r*2\nalter R2 = r\nop\nlet b = v(b)\nend\nprint r"), "r = 8000\n");
+}
+
+// An alteration counts for the analyses behind it alone, whenever their result is read
+TEST(ControlResults, AlterWithAResult) {
+    const Commands commands("op\nalter R2 = 3k\nlet before = v(b)\nop\nlet after = v(b)\nalter R1 = 2k*after");
+    EXPECT_NEAR(commands.variable("before"), 0.5, 1e-9);
+    EXPECT_NEAR(commands.variable("after"), 0.75, 1e-9);
+    EXPECT_NEAR(*commands.parsed.circuit->get_device("R1")->get_parameter("resistance"), 1500.0, 1e-5);
+    EXPECT_NEAR(*commands.parsed.circuit->get_device("R2")->get_parameter("resistance"), 3000.0, 1e-9);
+}
+
+// After op a signal is a number itself
+TEST(ControlResults, OneOperatingPoint) {
+    const Commands commands("op\nlet d = v(a) - v(b)\nlet n = length(v(b))\nif v(b) > 0.4\necho above\nend");
+    EXPECT_NEAR(commands.variable("d"), 0.5, 1e-9);
+    EXPECT_EQ(commands.variable("n"), 1.0);
+    EXPECT_EQ(commands.text(), "above\n");
+}
+
+// The points of the inner sweep, 0, 1 and 2 V, for V2 = 0 and then for V2 = 1 V
+TEST(ControlResults, NestedSweep) {
+    const Commands commands("dc V1 0 2 1 V2 0 1 1\nprint v(b)[4] length(v(b))", "t\nV1 a 0 0\nV2 c 0 0\nR1 a b 1k\nR2 b c 1k\n");
+    EXPECT_EQ(commands.text(), "v(b)[4] = 1\nlength(v(b)) = 6\n");
+}
+
+// v(b) = 1/2 / (1 + j w 500 Ohm 1 nF)
+TEST(ControlResults, PartsInAC) {
+    const Commands commands("ac lin 3 100k 300k\nlet m = vm(b)[1]\nlet db = vdb(b)[1]\nlet p = vp(b)[1]\nlet re = vr(b)[1]\n"
+                            "let im = vi(b)[1]\nlet f = frequency[1]\nlet m2 = mag(v(b)[1])\nprint v(b)[1]\nlet g = v(b)[1]");
+    const Complex b = 0.5 / Complex(1.0, 2.0 * std::numbers::pi * 200e3 * 500.0 * 1e-9);
+    EXPECT_NEAR(commands.variable("m"), std::abs(b), 1e-9);
+    EXPECT_NEAR(commands.variable("m2"), std::abs(b), 1e-9);
+    EXPECT_NEAR(commands.variable("db"), 20.0 * std::log10(std::abs(b)), 1e-7);
+    EXPECT_NEAR(commands.variable("p"), std::arg(b), 1e-9);
+    EXPECT_NEAR(commands.variable("re"), b.real(), 1e-9);
+    EXPECT_NEAR(commands.variable("im"), b.imag(), 1e-9);
+    EXPECT_DOUBLE_EQ(commands.variable("f"), 200e3);
+    double re = 0, im = 0;
+    ASSERT_EQ(std::sscanf(commands.text().c_str(), "v(b)[1] = %lf,%lf", &re, &im), 2) << commands.text();
+    EXPECT_NEAR(re, b.real(), 1e-6);
+    EXPECT_NEAR(im, b.imag(), 1e-6);
+    // A variable holds real numbers
+    EXPECT_FALSE(commands.has("g"));
+    EXPECT_EQ(commands.messages, "LET command failed for 'g': v(b)[1] is a complex number in AC: name a part of it, vm(b)[1], "
+                                 "vdb(b)[1], vp(b)[1], vr(b)[1], vi(b)[1]\n");
+}
+
+namespace {
+
+// v(b) rises to 1 V with the time constant 1 us, from the end of a step of 1 ps on
+const std::string kStep = "t\nV1 a 0 PULSE(0 1 0 1p 1p 1 2)\nR1 a b 1k\nC1 b 0 1n\n.options reltol=1e-6\n";
+
+}  // namespace
+
+TEST(ControlResults, TransientAndItsMeasures) {
+    const Commands commands("tran 2n 5u\nmeas tran t50 when v(b)=0.5\nlet f = 1/t50\nprint t50\nif t50 > 0.5u\necho slow $&t50\nend\n"
+                            "let last = time[length(time)-1]\nlet at = v(b)[length(time)-1]", kStep);
+    EXPECT_NEAR(commands.variable("f"), 1.0 / (std::numbers::ln2 * 1e-6), 100.0);
+    EXPECT_NEAR(commands.variable("last"), 5e-6, 1e-15);
+    EXPECT_NEAR(commands.variable("at"), 1.0 - std::exp(-5.0), 1e-5);
+    double t50 = 0;
+    ASSERT_EQ(std::sscanf(commands.text().c_str(), "t50 = %lf", &t50), 1) << commands.text();
+    EXPECT_NEAR(t50, std::numbers::ln2 * 1e-6, 1e-10);
+    EXPECT_NE(commands.text().find("\nslow 6.93"), std::string::npos) << commands.text();
+    EXPECT_EQ(commands.messages, "");
+}
+
+// Each analysis has its own measures, and let gives one of them another value. A name
+// that the analysis has no measure of is the variable, which keeps its last value.
+TEST(ControlResults, MeasuresBelongToTheirAnalysis) {
+    const Commands commands("let m = 7\ndc V1 0 4 1\nmeas dc m max v(b)\nlet first = m\nlet m = m + 1\nlet second = m\n"
+                            "dc V1 0 8 1\nlet third = m\nmeas dc m max v(b)\nlet fourth = m\nsetplot dc1\nprint v(b)[4]\nop\nlet fifth = m");
+    EXPECT_DOUBLE_EQ(commands.variable("first"), 2.0);
+    EXPECT_DOUBLE_EQ(commands.variable("second"), 3.0);
+    EXPECT_DOUBLE_EQ(commands.variable("third"), 3.0);
+    EXPECT_DOUBLE_EQ(commands.variable("fourth"), 4.0);
+    EXPECT_DOUBLE_EQ(commands.variable("fifth"), 3.0);
+    EXPECT_EQ(commands.text(), "v(b)[4] = 2\n");
+}
+
+TEST(ControlResults, AMeasureThatFails) {
+    const Commands commands("dc V1 0 4 1\nmeas dc high when v(b)=9\nlet x = high\nprint high\nprint v(b)[1]");
+    EXPECT_FALSE(commands.has("x"));
+    EXPECT_EQ(commands.text(), "v(b)[1] = 0.5\n");
+    EXPECT_EQ(commands.messages, "LET command failed for 'x': the measure high failed\nprint high: the measure high failed; left out\n");
+}
+
+TEST(ControlResults, WhatIsNoNumber) {
+    const auto message = [](const std::string& command) { return Commands("dc V1 0 4 1\n" + command).messages; };
+    EXPECT_EQ(message("let w = v(b)"),
+              "LET command failed for 'w': v(b) has 5 points in dc1, and one number is needed: name the point, as in v(b)[0]\n");
+    EXPECT_EQ(message("let w = v(b)[1,3]"), "LET command failed for 'w': v(b)[1,3]: one point is read, not a range\n");
+    EXPECT_EQ(message("let w[2] = 1"), "LET command failed for 'w[2]': a variable holds one number, and has no points\n");
+    EXPECT_EQ(message("print dc2.v(b)[1]"), "print dc2.v(b)[1]: dc2.v(b): the signals of another plot are read behind setplot dc2; left out\n");
+    EXPECT_EQ(message("let w = v(zz)[1]"), "LET command failed for 'w': the analysis has no signal v(zz)\n");
+    EXPECT_NE(message("print v(b)[zz]").find("zz"), std::string::npos);
+    EXPECT_NE(message("print length(zz)").find("zz"), std::string::npos);
+    EXPECT_EQ(message("let w = v(b)[1]v(b)[2]"), "LET command failed for 'w': no operator stands between v(b)[1] and v(b)[2]\n");
+    EXPECT_EQ(message("let w = v(b)[1] 2"), "LET command failed for 'w': no operator stands between v(b)[1] and 2\n");
+    EXPECT_EQ(Commands("let w = v(b)[1]").messages, "LET command failed for 'w': there is no analysis before the command\n");
+    EXPECT_EQ(Commands("tf v(b) V1\nlet w = v(b)[1]").messages,
+              "LET command failed for 'w': the commands read results of op, dc, tran and ac, not of tf1\n");
+}
+
+// Only a command that needs it runs the analysis at once, and the program has its result then
+TEST(ControlResults, TheResultIsKept) {
+    const Commands commands("op\nprint v(b)\ndc V1 0 4 1\nprint v(b)\nlet x = v(b)[1]\nlet y = v(b)[2]\nac lin 1 1k 1k\nprint vm(b)");
+    ASSERT_EQ(commands.order().size(), 3u);
+    EXPECT_EQ(commands.order()[0].result, nullptr);
+    ASSERT_NE(commands.order()[1].result, nullptr);
+    EXPECT_EQ(commands.order()[1].result->status, ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(std::get<DCSweepResult>(commands.order()[1].result->values).points.size(), 5u);
+    EXPECT_EQ(commands.order()[2].result, nullptr);
+    EXPECT_EQ(commands.text(), "");
+    EXPECT_EQ(commands.parsed.config.output.print_dc_signals, std::vector<std::string>{"v(b)"});
+}
+
+// The commands end where an analysis fails that they need: the program ends there too
+TEST(ControlResults, AnAnalysisThatFails) {
+    const Commands commands("echo before\nop\nlet x = v(a)\necho behind\nop", "t\nV1 a 0 1\nV2 a 0 2\nR1 a 0 1k\n");
+    ASSERT_EQ(commands.order().size(), 1u);
+    ASSERT_NE(commands.order()[0].result, nullptr);
+    EXPECT_NE(commands.order()[0].result->status, ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(commands.text(), "before\n");
+}
+
+// Each line stands behind the analysis before it, also over a reset
+TEST(ControlResults, WhereTheLinesStand) {
+    const Commands commands("echo first\nop\necho op\nalterparam r=3k\nreset\necho still op\ndc V1 0 2 1\nprint v(b)[2]",
+                            "t\n.param r=1k\nV1 a 0 1\nR1 a b 1k\nR2 b 0 {r}\n");
+    const auto& sweeps = commands.parsed.config.control_sweeps;
+    EXPECT_EQ(sweeps.first_text, "first\n");
+    ASSERT_EQ(sweeps.before_reset.size(), 1u);
+    EXPECT_EQ(sweeps.before_reset[0].config->control_sweeps.order[0].text, "op\nstill op\n");
+    EXPECT_EQ(sweeps.order[0].text, "v(b)[2] = 1.5\n");
+    // The last sp takes the place of the one before it, whose lines stay
+    const Commands ports("op\nsp lin 1 1k 1k\necho one\nsp lin 1 2k 2k\necho two",
+                         "t\nV1 a 0 0 portnum 1 z0 50\nR1 a b 50\nV2 b 0 0 portnum 2 z0 50\n");
+    ASSERT_EQ(ports.order().size(), 2u);
+    EXPECT_EQ(ports.order()[0].text, "one\n");
+    EXPECT_EQ(ports.order()[1].text, "two\n");
+}
+
+TEST(ControlResults, Echo) {
+    const Commands commands("let x = 1/3\nlet big = 1e10\nforeach r 1k 2k\necho r is $r\nend\necho \"a  b\" c   d\necho 'x' $&x end\n"
+                            "echo one $&nosuch two\necho out_{$r}.txt\necho\necho -n no\necho  end\necho $&big");
+    EXPECT_EQ(commands.text(), "r is 1k\nr is 2k\na  b c d\nx 0.333333 end\none two\nout_2k.txt\n\nnoend\n1e+10\n");
+    EXPECT_EQ(commands.messages, "No such control variable: $&nosuch\n");
+}
+
+// The program reads the netlist again for each value of a .STEP, and only then runs the analyses
+TEST(ControlResults, Steps) {
+    const std::string circuit = "t\n.param r=1k\n.step param r list 1k 3k\nV1 a 0 1\nR1 a b 1k\nR2 b 0 {r}\n";
+    const Commands before("op\nlet x = v(b)\necho $&x", circuit);
+    EXPECT_FALSE(before.has("x"));
+    EXPECT_EQ(before.order()[0].result, nullptr);
+    EXPECT_EQ(before.messages, "");
+    const Commands at("op\nlet x = v(b)\necho $&x", circuit, {{"r", 3e3}});
+    EXPECT_EQ(at.text(), "0.75\n");
+}
+
+// The defaults of its times are those of the transient that is read
+TEST(ControlResults, WaveformsWithoutTimes) {
+    const Commands commands("tran 1n 10n\nlet x = v(b)[length(time)-1]", "t\nV1 a 0 EXP(0 1)\nR1 a b 1k\nR2 b 0 1k\n");
+    // TD1, TAU1 and TAU2 are TSTEP, and TD2 is 2 TSTEP: 9 time constants of rise, 8 of fall
+    const Real expected = 0.5 * (std::exp(-8.0) - std::exp(-9.0));
+    EXPECT_NEAR(commands.variable("x"), expected, 1e-9);
+}
+
+// Signals of elements that need a probe or a place among the values of devices
+TEST(ControlResults, CurrentsAndValuesOfDevices) {
+    const Commands commands("dc V1 0 4 1\nlet i = i(R2)[2]\nlet r = v(b)[2]/@r2[i][2]\nif i(X1.R3)[4] > 1.9m\necho in the instance\nend",
+                            "t\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\nX1 a s\n.subckt s p\nR3 p 0 2k\n.ends\n");
+    EXPECT_NEAR(commands.variable("i"), 1e-3, 1e-12);
+    EXPECT_NEAR(commands.variable("r"), 1e3, 1e-6);
+    EXPECT_EQ(commands.text(), "in the instance\n");
+}

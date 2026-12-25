@@ -170,4 +170,41 @@ void WaveformExpression::linearize(const DenseVector& operating_point, std::size
     }
 }
 
+AnalysisSignal read_analysis_signal(const std::string& analysis, const std::string& signal,
+                                    const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                                    const DenseVector* operating_point) {
+    const bool small_signal = analysis == "AC" || analysis == "DISTO";
+    const auto expression = [&](const std::string& text) {
+        if (analysis == "DISTO") throw std::runtime_error("the distortion of an expression is not computed");
+        AnalysisSignal column{signal, {}, "", signal};
+        column.expression =
+            std::make_shared<WaveformExpression>(text, circuit, config.global_params, config.global_funcs);
+        if (operating_point) column.expression->linearize(*operating_point, circuit.num_nodes() - 1);
+        return column;
+    };
+    if (const auto text = util::par_expression(signal)) return expression(*text);
+    const auto open = signal.find('(');
+    std::string part;
+    std::string base = signal;
+    if (small_signal && open != std::string::npos && open > 1) {
+        if (const auto named = ac_part_of(signal.substr(0, open))) {
+            part = *named;
+            base = signal.substr(0, 1) + signal.substr(open);
+        }
+    }
+    const auto output = waveform_signal(circuit, base);
+    if (output && output->device_value && small_signal) {
+        throw std::runtime_error("an operating value has no small-signal response");
+    }
+    if (output) return {signal, *output, part, base};
+    // v(a)-v(b). In AC ngspice computes with the complex values, and par('...')
+    // is the response of the expression: they agree for sums only, so that
+    // the short form is not taken there.
+    if (signal.find_first_of("+-*/^") != std::string::npos) {
+        if (!small_signal) return expression(signal);
+        if (analysis == "AC") throw std::runtime_error("in AC an expression of signals stands in par('...')");
+    }
+    throw std::runtime_error("no such node, element or value");
+}
+
 }  // namespace kirimaspice::solvers

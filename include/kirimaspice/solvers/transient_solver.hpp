@@ -36,6 +36,12 @@ struct TransientResult {
     bool fourier_failed = false;  ///< A .FOUR signal failed after the transient succeeded.
 };
 
+/// The Fourier analysis of each signal of .FOUR over the last period of a
+/// transient, printed; without .FOUR nothing. TransientSolver::solve does it.
+/// @return false when one of them failed
+bool run_fourier_analyses(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                          const TransientResult& result);
+
 /// Transient temperature sweep point
 /// Result of transient analysis at a specific temperature
 struct TransientTemperatureSweepPoint {
@@ -173,10 +179,6 @@ private:
                             IntegrationMethod method,
                             const BDFCoefficients* bdf_coef = nullptr,
                             const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr);
-
-    /// The Fourier analysis of one signal of .FOUR (v(node) or i(source))
-    /// over the time points of result, printed
-    bool run_fourier_analysis(const TransientResult& result, const std::string& signal_name) const;
 
     /// Give every device the time of the next stamps, or none after the
     /// transient (Device::set_time)
