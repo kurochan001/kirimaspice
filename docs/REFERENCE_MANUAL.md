@@ -956,7 +956,7 @@ three programs differ.
 | Breakdown | `BV`, `VB`, `VRB` or `VAR` (none), `IBV` or `IB` (1 mA), `NBV` or `NZ` (`N`); PSpice's soft knee before it, `IBVL` (0 A), `NBVL` (1) |
 | Tunnelling | `JTUN` (0 A), `NTUN` (30) |
 | Junction capacitance | `CJO`, `CJ0` or `CJ` (0 F), `VJ` or `PB` (1 V), `M` or `MJ` (0.5), `FC` (0.5, below 1) |
-| Diffusion charge | `TT` (0 s) |
+| Diffusion charge | `TT` (0 s), `VP` (0, at most 1) for a soft recovery |
 | Sidewall, by the perimeter `PJ` | `JSW` or `ISW` (0 A), `NS` (`N`), `IKP` (none), `JTUNSW` (0 A), `RSW` (0 Ω), `CJP` or `CJSW` (0 F), `PHP` or `VJSW` (1 V), `MJSW` (0.33), `FCS` (0.5, below 1) |
 | Size | `AREA` (1), `PJ` (0), for elements whose line gives none |
 | Noise | `KF` (0), `AF` (1) |
@@ -976,6 +976,12 @@ The current of the junction at the voltage V is
 - **The charge** is that of the depletion layer plus `TT`·I. The junction
   capacitance is `CJO`·(1 − V/`VJ`)<sup>−`M`</sup> below `FC`·`VJ`, and from
   there on the straight line that leaves that curve with its slope.
+- **Soft recovery.** With `VP` and `TT` above 0 the diffusion charge Q follows the
+  current with a delay: Q + `VP`·`TT` dQ/dt = `TT`·I, and the diode carries
+  I + (1 − `VP`) dQ/dt in place of I + `TT` dI/dt (K. J. Tseng and S. Pan, Electronics Letters 32,
+  1996, as in ngspice). After the diode has turned off, its reverse current falls with the
+  time constant `VP`·`TT`. The internal node `<name>#qp` has the voltage Q/`TT`, 1 V
+  for 1 A. [Figure](DEVICE_MODELS.md#diode)
 - **`RS`** lies between the anode and the internal node `<name>#internal`, as in
   SPICE, and the junction between that node and the cathode.
 - **The sidewall** has the same equations with its own parameters, without
@@ -1042,6 +1048,7 @@ conductance and the capacitance of 34 cards from −12 to 0.95 V at 27 and 85 °
 | `JSW` without `NS` and `RSW`, with `BV` | `IBV` at −`BV` | the sidewall's part of it is lost |
 | `JTUNSW` with `RSW` | the voltage behind `RSW` | the voltage behind `RS` |
 | `TLEV=2` with `GAP1` or `GAP2` | `CJO` by equation 7.14 of its manual | the band gap of silicon in one place |
+| `.DISTO` with `VP` | the Fourier components of a transient with a small signal | other values; without `VP` the two agree |
 
 PSpice's equations are those of its Reference Guide (OrCAD, section "Diode");
 the program itself was not run. A card written for it gives other currents here, as in ngspice, where
@@ -1051,7 +1058,7 @@ the program itself was not run. A card written for it gives other currents here,
 - **it gives `BV` without `IBV` or `NBV`.** PSpice's defaults are 10<sup>−10</sup> A
   and 1, those here 1 mA and `N`.
 
-`VP` (soft recovery), `RTH0` and `CTH0` (self-heating), the limits `FV_MAX`,
+`RTH0` and `CTH0` (self-heating), the limits `FV_MAX`,
 `BV_MAX`, `ID_MAX`, `PD_MAX` and `TE_MAX`, and `LEVEL=3` with its layout
 parameters are not implemented. The program names them in a warning and does
 not use them.
@@ -1213,7 +1220,7 @@ schematics write it, must be the source.
 | Resistances | `RD`, `RS`, `RG` (0 Ω); `RDS` between the terminals drain and source (none) |
 | Quasi-saturation | `RQ` and `VQ` (none), only together and with `RD` |
 | Gate capacitances | `CGS` (1.4 nF), `CGDMAX` (2 nF), `CGDMIN` (20 pF), `A` (1 V<sup>−1</sup>) |
-| Body diode | `IS` (1e-14 A), `N` (1), `RB` (0 Ω), `BV` (none), `IBV` (1e-10 A), `NBV` (1), `CJO` (0.5 nF), `VJ` (0.8 V), `M` (0.5), `FC` (0.5), `TT` (0 s) |
+| Body diode | `IS` (1e-14 A), `N` (1), `RB` (0 Ω), `BV` (none), `IBV` (1e-10 A), `NBV` (1), `CJO` (0.5 nF), `VJ` (0.8 V), `M` (0.5), `FC` (0.5), `TT` (0 s), `VP` (0) |
 | Noise | `KF` (0), `AF` (1) |
 | Temperature | `TNOM` (27 °C), and those in the table below |
 | What the card tells its reader | `MFG`, `VDS`, `RON`, `QG`: read and not used |
@@ -1302,9 +1309,8 @@ LTspice was not run. By its help
 - `SUBTHRES`, `PHI`, and `L` and `W`, on the card or on the element line, are named in a
   warning and not used.
 
-Not implemented: the soft recovery `VP` of the body diode and the limits such as
-`VGS_MAX`, which are named in a warning, and the self-heating of ngspice, `THERMAL`
-on the element line, which is an error. `RTHJC`, `RTHCA` and `CTHJ` act only with it.
+Not implemented: the limits such as `VGS_MAX`, which are named in a warning, and the
+self-heating of ngspice, `THERMAL` on the element line, which is an error. `RTHJC`, `RTHCA` and `CTHJ` act only with it.
 
 ### BSIM3 (`LEVEL=8` or `49`)
 

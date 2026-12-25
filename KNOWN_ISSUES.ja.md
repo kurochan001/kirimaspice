@@ -68,7 +68,7 @@ ngspice について書いていることは、それぞれのマニュアルに
   ngspice-45.2 と同じ `<ノード>_vmeas_<k>` で、`<k>` はその範囲でプローブを入れた素子を、式が指した順に数えます。
   ngspice-47 も同じ順に番号を付けます。R1 がノード `a`、R2 がノード `c` にあるとき、`I(R2)*1k + I(R1)*10k` では
   どちらのプログラムも `c_vmeas_0` と `a_vmeas_1` を作ります（2026-12-06 に実行）。ngspice-45.2 では未確認です。
-- **ダイオードには、`VP`、自己発熱（`RTH0`、`CTH0`）、`LEVEL=3` がありません。** カードにあれば警告で名指しします。
+- **ダイオードには、自己発熱（`RTH0`、`CTH0`）と `LEVEL=3` がありません。** カードにあれば警告で名指しします。
   ほかのパラメータで、結果が ngspice-47 や PSpice と違う場合は、
   [ngspice と PSpice のダイオード](docs/REFERENCE_MANUAL.ja.md#ngspice-と-pspice-のダイオード)にまとめています。
   カードに `XTI`、`EG`、`TNOM` があるときのダイオードの電流は、ngspice-45.2 と最大 6·10<sup>−6</sup> 違います。
@@ -143,8 +143,7 @@ ngspice について書いていることは、それぞれのマニュアルに
   温度の法則、面積、準飽和は、リファレンスマニュアルの
   [バイポーラトランジスタのカード](docs/REFERENCE_MANUAL.ja.md#バイポーラトランジスタのカード)にあります。VBIC、HICUM と、
   PSpice の `XCJC2`、`XCJS` には対応していません。
-- **`VDMOS` 型のカードのパワー MOSFET には、自己発熱とソフトリカバリがありません。** 素子の行の `THERMAL` はエラーになり、
-  `VP` は警告で名指しして使いません。既定値は LTspice ではなく ngspice と同じです
+- **`VDMOS` 型のカードのパワー MOSFET には、自己発熱がありません。** 素子の行の `THERMAL` はエラーになります。既定値は LTspice ではなく ngspice と同じです
   （[パワー MOSFET のカード](docs/REFERENCE_MANUAL.ja.md#ngspice-と-ltspice-のパワー-mosfet)）。
 - **`.MODEL` には SCR と TRIAC の型がありません。** どちらも行の上の `名前=値` のパラメーターだけを取り、
   そこにモデル名を書くとエラーです。

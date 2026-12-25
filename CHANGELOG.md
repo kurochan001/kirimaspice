@@ -42,6 +42,10 @@
   others) and the temperature coefficients (`TRS1`, `TBV1`, `TIKF`, `TLEV`
   and others). They were named in a warning and not used: results with such cards
   change. [Diode cards](docs/REFERENCE_MANUAL.md#diode-cards)
+- **Soft recovery of diodes, `VP`,** for `D` cards and the body diode of `VDMOS` cards, as in ngspice:
+  after a turn-off the reverse current falls with the time constant `VP`·`TT` and does not stop at once.
+  It was named in a warning and not used: results with such cards change.
+  [Diode cards](docs/REFERENCE_MANUAL.md#diode-cards)
 - **The bipolar transistor uses all of the parameters of ngspice's `LEVEL=1` cards:**
   quasi-saturation (`RCO`, `VO`, `GAMMA`, `QCO`), the roll-off exponent `NKF`,
   separate currents `IBE` and `IBC`, the areas `AREAB` and `AREAC`, `TREF`, `TLEV`, `TLEVC` and
@@ -52,7 +56,7 @@
 - **Power MOSFET cards of type `VDMOS`,** as ngspice and LTspice have them: `.model QM
   VDMOS(pchan Vto=-4 Kp=30 Rd=20m Cgdmax=1n ...)`, with weak inversion,
   quasi-saturation, the gate charge, the body diode and the temperature. They were an error.
-  Without `VP` and `THERMAL`.
+  Without the self-heating of `THERMAL`.
   [Power MOSFET cards](docs/REFERENCE_MANUAL.md#power-mosfet-cards)
 - **BSIM3 and BSIM4 cards of a process with several sizes.** A transistor
   that names `nch` takes the card `nch.1`, `nch.2`, ... whose `LMIN`, `LMAX`,

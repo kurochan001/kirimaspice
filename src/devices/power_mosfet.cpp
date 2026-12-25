@@ -52,7 +52,7 @@ Real PowerMosfetParams::*PowerMosfetParams::named(const std::string& name) {
         {"rq", &P::rq}, {"vq", &P::vq},
         {"cgs", &P::cgs}, {"cgdmax", &P::cgdmax}, {"cgdmin", &P::cgdmin}, {"a", &P::a},
         {"is", &P::is}, {"n", &P::n}, {"cjo", &P::cjo}, {"vj", &P::vj}, {"m", &P::m}, {"fc", &P::fc},
-        {"tt", &P::tt}, {"eg", &P::eg}, {"xti", &P::xti}, {"bv", &P::bv}, {"ibv", &P::ibv}, {"nbv", &P::nbv},
+        {"tt", &P::tt}, {"vp", &P::vp}, {"eg", &P::eg}, {"xti", &P::xti}, {"bv", &P::bv}, {"ibv", &P::ibv}, {"nbv", &P::nbv},
         {"kf", &P::kf}, {"af", &P::af}, {"tnom", &P::tnom}, {"tcvth", &P::tcvth}, {"vtotc", &P::tcvth},
         {"mu", &P::mu}, {"bex", &P::mu}, {"texp0", &P::texp0}, {"texp1", &P::texp1},
         {"trd1", &P::trd1}, {"trd2", &P::trd2}, {"trg1", &P::trg1}, {"trg2", &P::trg2},
@@ -84,6 +84,7 @@ DiodeParams PowerMosfetParams::body_diode() const {
     d.m = m;
     d.fc = fc;
     d.tt = tt;
+    d.vp = vp;
     d.eg = eg;
     d.xti = xti;
     d.bv = std::abs(bv);

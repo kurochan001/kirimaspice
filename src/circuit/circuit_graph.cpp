@@ -477,8 +477,9 @@ void CircuitGraph::add_current_source_with_waveform(
 void CircuitGraph::add_diode(const std::string& name, const std::string& anode, const std::string& cathode,
                              const devices::DiodeParams& card) {
     const NodeId anode_id = add_node(anode), cathode_id = add_node(cathode);
+    const NodeId charge = card.soft_recovery() ? add_node(name + "#qp") : NODE_GND;
     const DeviceId id = next_device_id_++;
-    register_device(name, std::make_shared<devices::Diode>(id, name, anode_id, cathode_id, card));
+    register_device(name, std::make_shared<devices::Diode>(id, name, anode_id, cathode_id, card, charge));
     if (auto [edge, success] = boost::add_edge(anode_id, cathode_id, graph_); success) {
         graph_[edge].device_id = id;
     }

@@ -48,7 +48,7 @@ struct PowerMosfetParams {
     Real cgdmin = 2e-11;       ///< and of a negative one [F]
     Real a = 1.0;              ///< Steepness of the change between them [1/V]
     // Body diode
-    Real is = 1e-14, n = 1.0, cjo = 5e-10, vj = 0.8, m = 0.5, fc = 0.5, tt = 0.0, eg = 1.11, xti = 3.0;
+    Real is = 1e-14, n = 1.0, cjo = 5e-10, vj = 0.8, m = 0.5, fc = 0.5, tt = 0.0, vp = 0.0, eg = 1.11, xti = 3.0;
     Real bv = 0.0;             ///< Breakdown voltage [V]; 0: none
     Real ibv = 1e-10, nbv = 1.0;
     // Noise

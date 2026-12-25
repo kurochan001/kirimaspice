@@ -9,8 +9,8 @@
   tools/device_figures.py --out <dir>     # write somewhere else
 
   diagram          device-symbols: the terminals in the order of the netlist line
-  from runs        device-diode, device-diode-regions, device-bjt, device-bjt-quasi-saturation, device-power-mosfet, device-mos-levels,
-                   device-mos-capacitance,
+  from runs        device-diode, device-diode-regions, device-diode-recovery, device-bjt, device-bjt-quasi-saturation,
+                   device-power-mosfet, device-mos-levels, device-mos-capacitance,
                    device-bsim4-effects, device-bsim4-tunnelling, device-mos-temperature,
                    device-mos-noise, device-jfet-mesfet, device-switching
 
@@ -43,6 +43,7 @@ DIODE = "D(IS=1e-14 N=1.05 RS=2 CJO=2p VJ=0.7 M=0.4 BV=12)"
 REGIONS = "D(IS=1e-14 ISR=1e-10 NR=2 IKF=1m RS=0.5 VJ=0.7 M=0.4 BV=12 IBV=1m NBV=2{extra})"
 BJT = "NPN(IS=1e-15 BF=100 VAF=50 IKF=20m ISE=1e-13 NE=2 RB=50 RC=5 RE=0.5)"
 # One oxide (4 nm), one low-field mobility (350 cm2/Vs) and one threshold (0.45 V) in three levels
+RECOVERY = "D(IS=1n N=1.5 RS=10m CJO=300p TT=30n VP={vp})"
 POWER = "NPN(IS=1e-14 BF=100 VAF=100 IKF=0.5 NKF={nkf} ISE=1e-13 NE=1.6 RC=0.2{extra})"
 EPITAXY = " RCO=25 VO=8 GAMMA=1e-8"
 VDMOS = "VDMOS(VTO=4 KP=30 RD=20m RS=5m RG=3 RB=10m{extra} CGS=1.5n CGDMAX=1.5n CGDMIN=60p A=0.4 CJO=1n IS=50p)"
@@ -471,6 +472,43 @@ def diode_regions(out, ja, program, facts):
         facts.append("device-diode-regions: " + ", ".join(
             f"{at(full, v):.3g} A at {v} V (IS alone {at(ideal, v):.3g} A, decade {decade(v):.0f} mV)"
             for v in (0.2, 0.3, 0.55, 0.6, 0.75, 0.8, 0.9)))
+
+
+def diode_recovery(out, ja, program, facts):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(860, 430, t("Diode: reverse recovery", "ダイオード：逆回復"),
+            t("A diode that carries 9 A is turned off through an inductor. Left: its current falls through zero to "
+              "−6.4, −5.8 and −3.9 A with VP = 0, 0.1 and 0.4. With 0 it then stops at once, with the others it returns "
+              "exponentially, the slower the larger VP is. Right: the voltage of the diode falls from 1 V to −60 V at "
+              "once with VP = 0 and more slowly with 0.4, and its lowest value is −83 and −75 V.",
+              "9 A を流しているダイオードを、インダクタを通してオフにする。左：電流は 0 を過ぎ、VP が 0、0.1、0.4 のとき −6.4、−5.8、"
+              "−3.9 A まで下がる。0 ではそこで急に止まり、ほかは指数関数で戻る。VP が大きいほど遅い。右：ダイオードの電圧は、"
+              "VP = 0 では 1 V から −60 V まで一気に下がり、0.4 ではゆっくり下がる。最も低い値は −83 V と −75 V。"))
+    p = Plot(s, 74, 58, 334, 272, (0, 200), (-8, 12))
+    p.frame([(k, str(k)) for k in range(0, 201, 50)], [(k, minus(str(k))) for k in range(-8, 13, 4)], t("time [ns]", "時刻 [ns]"),
+            t("current [A]", "電流 [A]"), zero=0)
+    q = Plot(s, 500, 58, 334, 272, (0, 200), (-100, 20))
+    q.frame([(k, str(k)) for k in range(0, 201, 50)], [(k, minus(str(k))) for k in range(-100, 21, 20)], t("time [ns]", "時刻 [ns]"),
+            t("voltage [V]", "電圧 [V]"), zero=0)
+    curves = [("0", C_REF), ("0.1", C_TRB), ("0.4", C_BE)]
+    for vp, color in curves:
+        rows, _ = program.run("recovery\nV1 a 0 PWL(0 10 10n 10 20n -50)\nR1 a b 1\nL1 b c 200n\nRS c e 10\nCS e 0 2n\n"
+                              "VS c d 0\nD1 d 0 DM\n"
+                              f".model DM {RECOVERY.format(vp=vp)}\n.tran 0.1n 200n\n.end\n")
+        for plot, name in ((p, "i(vs)"), (q, "v(d)")):
+            plot.curve([(r["time"] * 1e9, r[name]) for r in rows], color, width=2 if vp != "0" else 1.6)
+        if not ja:
+            low, spike = min(rows, key=lambda r: r["i(vs)"]), min(rows, key=lambda r: r["v(d)"])
+            facts.append(f"device-diode-recovery: VP={vp}: smallest current {low['i(vs)']:.3g} A at {low['time'] * 1e9:.3g} ns, "
+                         f"smallest voltage {spike['v(d)']:.4g} V")
+    s.text(74, 24, t("Current", "電流"), size=14, weight="bold")
+    s.text(500, 24, t("Voltage", "電圧"), size=14, weight="bold")
+    for x in (74, 500):
+        s.legend(x, 44, [(f"VP={vp}", color, None) for vp, color in curves], gap=16)
+    s.text(74, 392, t("The source goes from 10 V to −50 V at 10 ns, behind 1 Ω and 200 nH; 10 Ω and 2 nF lie over the diode.",
+                      "1 Ω と 200 nH の先の電源を、10 ns に 10 V から −50 V へ下げる。ダイオードに並列に 10 Ω と 2 nF。"), size=12, fill=MUTED)
+    s.text(74, 412, ".model DM " + RECOVERY.format(vp="…"), size=12, fill=MUTED)
+    save(s, out, "device-diode-recovery", ja)
 
 
 def bipolar_curves(out, ja, program, facts):
@@ -987,8 +1025,8 @@ def switching(out, ja, program, facts):
     save(s, out, "device-switching", ja)
 
 
-RUNS = [diode, diode_regions, bipolar_curves, quasi_saturation, power_mosfet, mos_levels, mos_capacitance, bsim4_effects, gate_tunnelling, mos_temperature,
-        mos_noise, jfet_mesfet, switching]
+RUNS = [diode, diode_regions, diode_recovery, bipolar_curves, quasi_saturation, power_mosfet, mos_levels, mos_capacitance,
+        bsim4_effects, gate_tunnelling, mos_temperature, mos_noise, jfet_mesfet, switching]
 
 
 def main() -> int:

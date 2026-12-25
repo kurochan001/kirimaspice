@@ -75,7 +75,7 @@ programs and means another device.
 | **10** | **BSIMSOI 4** | **SiC MOSFET** |
 | 55 to 58, 60, 68, 73 | SOI models, HiSIM2, HiSIM_HV | Error |
 | 11, 12, 20, 21 | Not in the manual's table | GaN HEMT, FinFET, VDMOS, IGBT |
-| A card of type `VDMOS` | Power MOSFET | [The same model](REFERENCE_MANUAL.md#power-mosfet-cards), without `VP` and `THERMAL` |
+| A card of type `VDMOS` | Power MOSFET | [The same model](REFERENCE_MANUAL.md#power-mosfet-cards), without `THERMAL` |
 
 **Dot commands.**
 
@@ -239,14 +239,14 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **The parameters the models read.** Every model names in a warning what
   it does not use of its card and of its element line
   ([Reference Manual](REFERENCE_MANUAL.md#models)). The diode reads all of
-  ngspice's `LEVEL=1` but `VP`, `RTH0`, `CTH0` and the limits such as
+  ngspice's `LEVEL=1` but `RTH0`, `CTH0` and the limits such as
   `BV_MAX`. **`TBV1` means here what it means in PSpice,** a rising `BV`; ngspice-47
   takes it for its `TCV`, a falling one
   ([Diodes in ngspice and PSpice](REFERENCE_MANUAL.md#diodes-in-ngspice-and-pspice)).
   The bipolar transistor reads all of ngspice's `LEVEL=1`. **A `PNP` card of
   PSpice needs `SUBS=1` here,** as in ngspice
   ([Bipolar transistors in ngspice and PSpice](REFERENCE_MANUAL.md#bipolar-transistors-in-ngspice-and-pspice)).
-  Of a `VDMOS` card the soft recovery `VP` and the limits are not used. **A card written for LTspice that
+  Of a `VDMOS` card the limits are not used. **A card written for LTspice that
   leaves out `VTO`, `KP` or a capacitance needs it here,** since the defaults are those of ngspice
   ([Power MOSFETs in ngspice and LTspice](REFERENCE_MANUAL.md#power-mosfets-in-ngspice-and-ltspice)).
 - [ ] **The `LEVEL` of each MOSFET card.** The levels here are 1, 3,

@@ -109,6 +109,15 @@ The cards of manufacturers describe this with more parameters:
 | Soft knee | `IBVL`, `NBVL` | 40 nA at −11 V instead of 0.31 nA |
 | Breakdown | `BV`, `IBV`, `NBV` | `IBV` = 1 mA at −12 V |
 
+A diode does not stop conducting when its current is 0. The charge `TT`·I must leave first:
+
+![Left: current of a diode that is turned off through an inductor. It falls to −6.4 A and stops at once with VP = 0; with 0.1 and 0.4 it turns earlier and returns exponentially. Right: its voltage, which falls at once with VP = 0 and more slowly with 0.4.](figures/device-diode-recovery.svg)
+
+- **`TT`** sets the charge and with it how long the reverse current flows. With `TT` alone it stops at
+  once, a hard recovery, which makes voltage peaks and ringing in a power circuit.
+- **`VP`** makes the recovery soft: the figure's current turns at −3.9 A with `VP` = 0.4,
+  and then falls with the time constant `VP`·`TT` = 12 ns.
+
 All parameters, the equations and the differences from ngspice and PSpice are
 in the reference manual, [Diode cards](REFERENCE_MANUAL.md#diode-cards).
 
@@ -354,7 +363,7 @@ ngspice and LTspice, so that the cards of manufacturers for those programs can b
 - **`CGDMAX`, `CGDMIN` and `A`** set the flat part of the right curve: while the drain
   voltage falls, all of the gate current goes into `CGD`, and the gate voltage
   stands still. This part sets how fast the transistor switches.
-- **The body diode** from the source to the drain is on the same card, with `IS`, `RB`, `CJO`, `TT` and `BV`.
+- **The body diode** from the source to the drain is on the same card, with `IS`, `RB`, `CJO`, `TT`, `VP` and `BV`.
 
 All parameters, the equations and the differences from the other programs are in the reference manual,
 [Power MOSFET cards](REFERENCE_MANUAL.md#power-mosfet-cards).

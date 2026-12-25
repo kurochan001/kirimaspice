@@ -158,7 +158,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   [バイポーラトランジスタのカード](docs/REFERENCE_MANUAL.ja.md#バイポーラトランジスタのカード)
 - [x] **`VDMOS` 型のパワー MOSFET のカード**（M）。ngspice と LTspice のモデルを、ngspice-47 に照らして実装しました。
   [パワー MOSFET のカード](docs/REFERENCE_MANUAL.ja.md#パワー-mosfet-のカード)
-- [ ] **パワー素子のソフトリカバリと自己発熱**（M）。ダイオードとボディダイオードの `VP` と、`VDMOS` の `THERMAL`。
+- [x] **ダイオードのソフトリカバリ**（S）。ダイオードとボディダイオードの `VP`。
+- [ ] **パワー素子の自己発熱**（M）。`VDMOS` の `THERMAL` と、ダイオードの `RTH0`、`CTH0`。
 - [x] **BSIM4 の既定の `CAPMOD=2` に端子電荷モデルを実装する**（L）。`cf89994` で実装し、
   `2e68dfe` で 3 段インバータの回帰テストを通常実行に戻しました。
 - [x] **BSIM4 の `CAPMOD=0` と `1` の内部容量、および DC でのソース・ドレイン接合電流を実装する**。

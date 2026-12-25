@@ -49,6 +49,7 @@ struct DiodeParams {
     Real cjo = 0.0, vj = 1.0, m = 0.5, fc = 0.5;
     Real cjp = 0.0, php = 1.0, mjsw = 0.33, fcs = 0.5;
     Real tt = 0.0;
+    Real vp = 0.0;            ///< Soft recovery: the delay of the stored charge in TT, 0 (none) to 1
     // Temperature
     Real tnom = 300.15;       ///< [K]
     Real eg = kFromOthers;    ///< Energy gap [eV]; NaN: 1.11, or 1.16 with TLEV = 2
@@ -78,18 +79,26 @@ struct DiodeParams {
     static Real DiodeParams::*named(const std::string& name);
     /// The card of the sidewall as a diode of its own, for AREA = PJ
     DiodeParams sidewall() const;
+    /// Whether the charge TT I follows the current with a delay, for which the diode needs a node
+    bool soft_recovery() const { return vp > 0.0 && tt > 0.0; }
 };
 
 /// Diode: a junction from the anode to the cathode. Its current is that of the
 /// ideal diode, IS (exp(V / (N Vt)) - 1), with recombination, tunnelling,
 /// breakdown and high injection, and its charge that of the depletion layer
 /// and TT times the current. The series resistance is an element of its own.
+/// With VP the stored charge Q follows the junction's current I(V) with a delay:
+///   Q + VP TT dQ/dt = TT I(V),   the diode's current is I(V) + (1 - VP) dQ/dt
+/// (K. J. Tseng and S. Pan, Electronics Letters 32 (1996) 404, as ngspice has
+/// it). Q / TT is the voltage of a node of its own, 1 V for 1 A.
 class Diode : public Device {
 public:
     /// A value at a junction voltage with its derivative in it
     using Value = core::Dual<1>;
 
-    Diode(DeviceId id, const std::string& name, NodeId anode, NodeId cathode, const DiodeParams& card);
+    /// charge_node: the node of Q / TT, for a card with soft_recovery() and for no other
+    Diode(DeviceId id, const std::string& name, NodeId anode, NodeId cathode, const DiodeParams& card,
+          NodeId charge_node = NODE_GND);
     Diode(DeviceId id, const std::string& name,
           NodeId anode, NodeId cathode,
           Real is = 1e-14,   // Saturation current [A] at Tnom
@@ -190,11 +199,11 @@ public:
         return depletion_charge(Value::variable(voltage, 0)).slope[0];
     }
 
-    /// The charge of the depletion layer and TT times the current, of which
-    /// get_capacitance is the derivative
+    /// The charge that follows the voltage at once, of which get_capacitance is
+    /// the derivative: that of the depletion layer and, without VP, TT times the current
     Real stored_charge(Real voltage) const { return charge(Value::variable(voltage, 0)).value; }
-    /// The capacitance the stamps take: the junction's and the diffusion
-    /// capacitance TT gd of the stored charge TT I (SPICE's diode)
+    /// The capacitance the stamps take: the junction's and, without VP, the
+    /// diffusion capacitance TT gd of the stored charge TT I (SPICE's diode)
     Real get_capacitance(Real voltage) const { return charge(Value::variable(voltage, 0)).slope[0]; }
     bool has_capacitance() const { return bottom_.cj > 0.0 || sidewall_.cj > 0.0 || card_.tt > 0.0; }
 
@@ -242,7 +251,12 @@ private:
     Value depletion_charge(const Value& v) const;
     Value charge(const Value& v) const;
 
-    std::vector<NodeId> nodes_;  // [anode, cathode]
+    /// Adds I(V) = i.value + i.slope (V - v), without GMIN, to the node of Q / TT,
+    /// and the current (1 - VP) dQ/dt that follows from both to the junction
+    void stamp_recovery(MNASystem& mna, const Value& i, Real v) const;
+    bool has_recovery() const { return nodes_.size() > 2; }
+
+    std::vector<NodeId> nodes_;  // [anode, cathode], and the node of Q / TT with VP
     DiodeParams card_;
     Real area_ = 1.0, perimeter_ = 0.0;  // AREA and PJ
 
@@ -255,7 +269,8 @@ private:
 
     Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across the junction [S]
 
-    device_utils::CapacitorHistory charge_history_, saved_charge_history_;  // of stored_charge
+    device_utils::CapacitorHistory charge_history_, saved_charge_history_;      // of stored_charge
+    device_utils::CapacitorHistory recovery_history_, saved_recovery_history_;  // of VP Q
 
     // Voltage limiting
     mutable bool enable_voltage_limiting_ = true;  ///< Enable PN junction voltage limiting

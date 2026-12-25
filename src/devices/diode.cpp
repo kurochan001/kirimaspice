@@ -55,6 +55,7 @@ const char* DiodeParams::error() const {
     if (!(fc < 1.0)) return "FC must be below 1";
     if (!(fcs < 1.0)) return "FCS must be below 1";
     if (tt < 0.0) return "TT must not be negative";
+    if (!(vp >= 0.0 && vp <= 1.0)) return "VP must be between 0 and 1";
     if (kf < 0.0) return "KF must not be negative";
     if (!(tnom > 0.0)) return "TNOM must be above absolute zero";
     if (tlev != 0.0 && tlev != 1.0 && tlev != 2.0) return "TLEV must be 0, 1 or 2";
@@ -77,7 +78,7 @@ Real DiodeParams::*DiodeParams::named(const std::string& name) {
         {"cjo", &P::cjo}, {"cj0", &P::cjo}, {"cj", &P::cjo}, {"vj", &P::vj}, {"pb", &P::vj},
         {"m", &P::m}, {"mj", &P::m}, {"fc", &P::fc}, {"tm1", &P::tm1}, {"tm2", &P::tm2},
         {"cjp", &P::cjp}, {"cjsw", &P::cjp}, {"php", &P::php}, {"vjsw", &P::php}, {"mjsw", &P::mjsw}, {"fcs", &P::fcs},
-        {"tt", &P::tt}, {"ttt1", &P::ttt1}, {"ttt2", &P::ttt2},
+        {"tt", &P::tt}, {"ttt1", &P::ttt1}, {"ttt2", &P::ttt2}, {"vp", &P::vp},
         {"tnom", &P::tnom}, {"tref", &P::tnom}, {"eg", &P::eg}, {"gap1", &P::gap1}, {"gap2", &P::gap2},
         {"xti", &P::xti}, {"tlev", &P::tlev}, {"tlevc", &P::tlevc},
         {"cta", &P::cta}, {"ctc", &P::cta}, {"ctp", &P::ctp}, {"tpb", &P::tpb}, {"tvj", &P::tpb}, {"tphp", &P::tphp},
@@ -102,7 +103,7 @@ DiodeParams DiodeParams::sidewall() const {
     p.vj = php;
     p.m = mjsw;
     p.fc = fcs;
-    p.tm1 = p.tm2 = p.tt = p.cjp = p.rsw = 0.0;
+    p.tm1 = p.tm2 = p.tt = p.vp = p.cjp = p.rsw = 0.0;
     p.cta = ctp;
     p.tpb = tphp;
     p.area = pj;
@@ -112,11 +113,16 @@ DiodeParams DiodeParams::sidewall() const {
 
 // ========== The junction ==========
 
-Diode::Diode(DeviceId id, const std::string& name, NodeId anode, NodeId cathode, const DiodeParams& card)
+Diode::Diode(DeviceId id, const std::string& name, NodeId anode, NodeId cathode, const DiodeParams& card,
+             NodeId charge_node)
     : Device(id, name, DeviceType::DIODE), nodes_{anode, cathode}, card_(card),
       area_(card.area), perimeter_(card.pj), temp_(card.tnom) {
     if (const char* error = card_.error()) {
         throw std::runtime_error(std::string("Diode ") + error + ": " + name);
+    }
+    if (charge_node != NODE_GND) nodes_.push_back(charge_node);
+    if (has_recovery() != card_.soft_recovery()) {
+        throw std::runtime_error("Diode with VP and TT needs a node for its charge, and no other does: " + name);
     }
     set_temperature(temp_);
 }
@@ -272,7 +278,7 @@ Diode::Value Diode::depletion_charge(const Value& v) const {
 }
 
 Diode::Value Diode::charge(const Value& v) const {
-    return depletion_charge(v) + tt_ * current(v);
+    return has_recovery() ? depletion_charge(v) : depletion_charge(v) + tt_ * current(v);
 }
 
 // ========== Stamps ==========
@@ -305,8 +311,8 @@ void Diode::stamp_dc_nonlinear(MNASystem& mna,
 
     // Linearize the junction, with its GMIN in parallel, at the voltage
     // where it is evaluated
-    const Value i = current(Value::variable(voltage_limited, 0)) +
-                    junction_gmin_ * Value::variable(voltage_limited, 0);
+    const Value junction = current(Value::variable(voltage_limited, 0));
+    const Value i = junction + junction_gmin_ * Value::variable(voltage_limited, 0);
     const Real g_eq = i.slope[0];
     const Real i_eq = i.value - g_eq * voltage_limited;
 
@@ -315,6 +321,22 @@ void Diode::stamp_dc_nonlinear(MNASystem& mna,
     device_utils::stamp_conductance_ds(mna.G, a, c, g_eq);
     if (a >= 0) mna.b[a] -= i_eq;  // Current flows OUT of anode
     if (c >= 0) mna.b[c] += i_eq;  // Current flows INTO cathode
+    if (has_recovery()) stamp_recovery(mna, junction, voltage_limited);
+}
+
+void Diode::stamp_recovery(MNASystem& mna, const Value& i, Real v) const {
+    // With x = Q / TT the law is x + VP TT dx/dt = I(V), of which the
+    // capacitance VP TT is in stamp_transient. So (1 - VP) dQ/dt is
+    // (1 - VP) / VP (I(V) - x), and nothing at the operating point
+    const NodeId x = nodes_[2];
+    const Real gain = (1.0 - card_.vp) / card_.vp, constant = i.value - i.slope[0] * v;
+    for (const auto& [node, factor] : {std::pair{anode(), gain}, std::pair{cathode(), -gain}, std::pair{x, -1.0}}) {
+        if (node == NODE_GND) continue;
+        if (anode() != NODE_GND) mna.G.add_entry(node - 1, anode() - 1, factor * i.slope[0]);
+        if (cathode() != NODE_GND) mna.G.add_entry(node - 1, cathode() - 1, -factor * i.slope[0]);
+        mna.G.add_entry(node - 1, x - 1, -factor);
+        mna.b[node - 1] -= factor * constant;
+    }
 }
 
 void Diode::stamp_transient(MNASystem& mna,
@@ -338,6 +360,11 @@ void Diode::stamp_transient(MNASystem& mna,
     const Value q = charge(Value::variable(v, 0));
     charge_history_.stamp_charge(mna, anode_idx, cathode_idx, v, {q.value, q.slope[0]},
                                  method, timestep, bdf_coef, tr_bdf2_coef);
+    if (has_recovery()) {
+        const Real x = core::safe_get_node_voltage(node_voltages, nodes_[2]), c = card_.vp * tt_;
+        recovery_history_.stamp_charge(mna, static_cast<int>(nodes_[2] - 1), -1, x, {c * x, c}, method, timestep,
+                                       bdf_coef, tr_bdf2_coef);
+    }
 }
 
 void Diode::stamp_ac(ComplexMNASystem& sys, Real omega,
@@ -356,6 +383,17 @@ void Diode::stamp_ac(ComplexMNASystem& sys, Real omega,
         sys.Y.add_entry(c, c, admittance);
         if (a >= 0) sys.Y.add_entry(c, a, -admittance);
     }
+    if (!has_recovery()) return;
+    // stamp_recovery, with the capacitance of the node
+    const int x = static_cast<int>(nodes_[2] - 1);
+    const Real gain = (1.0 - card_.vp) / card_.vp, slope = get_small_signal_conductance(voltage);
+    for (const auto& [row, factor] : {std::pair{a, gain}, std::pair{c, -gain}, std::pair{x, -1.0}}) {
+        if (row < 0) continue;
+        if (a >= 0) sys.Y.add_entry(row, a, Complex(factor * slope));
+        if (c >= 0) sys.Y.add_entry(row, c, Complex(-factor * slope));
+        sys.Y.add_entry(row, x, Complex(-factor));
+    }
+    sys.Y.add_entry(x, x, Complex(0.0, omega * card_.vp * tt_));
 }
 
 std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution,
@@ -384,16 +422,20 @@ std::vector<NoiseSource> Diode::get_noise_sources(const DenseVector& dc_solution
 
 void Diode::save_state() {
     saved_charge_history_ = charge_history_;
+    saved_recovery_history_ = recovery_history_;
 }
 
 void Diode::restore_state() {
     charge_history_ = saved_charge_history_;
     charge_history_.discard_trial();
+    recovery_history_ = saved_recovery_history_;
+    recovery_history_.discard_trial();
 }
 
 void Diode::reset_state() {
-    charge_history_.reset();
-    saved_charge_history_.reset();
+    for (auto* history : {&charge_history_, &saved_charge_history_, &recovery_history_, &saved_recovery_history_}) {
+        history->reset();
+    }
     v_last_eval_ = 0.0;
     limited_in_last_stamp_ = false;
 }
@@ -402,12 +444,16 @@ void Diode::accept_solution(const DenseVector& node_voltages) {
     const Real v = core::accepted_node_voltage(node_voltages, anode()) -
                    core::accepted_node_voltage(node_voltages, cathode());
     charge_history_.accept(stored_charge(v));
+    if (has_recovery()) {
+        recovery_history_.accept(card_.vp * tt_ * core::accepted_node_voltage(node_voltages, nodes_[2]));
+    }
 }
 
 void Diode::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
     if (!has_capacitance()) return;
     charges.push_back(stored_charge(core::accepted_node_voltage(node_voltages, anode()) -
                                     core::accepted_node_voltage(node_voltages, cathode())));
+    if (has_recovery()) charges.push_back(tt_ * core::accepted_node_voltage(node_voltages, nodes_[2]));
 }
 
 // ========== Sensitivity Analysis: Parameter Access ==========
@@ -443,6 +489,7 @@ bool Diode::set_parameter(const std::string& param_name, Real value) {
     changed.*parameter = value;
     const char* error = changed.error();
     if (!error && !std::isfinite(value)) error = "a parameter must be a finite number";
+    if (!error && changed.soft_recovery() != has_recovery()) error = "VP and TT cannot become 0 or leave 0 in a circuit that is built";
     if (error) {
         spdlog::warn("Diode {}: {} (got {}), not updated", name_, error, value);
         return false;

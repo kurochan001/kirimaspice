@@ -213,8 +213,9 @@ commit.
 - [x] **Power MOSFET cards of type `VDMOS`** (M), the model of ngspice and
   LTspice, against ngspice-47.
   [Power MOSFET cards](docs/REFERENCE_MANUAL.md#power-mosfet-cards)
-- [ ] **Soft recovery and self-heating of power devices** (M): `VP` of the
-  diode and of the body diode, and `THERMAL` of a `VDMOS`.
+- [x] **Soft recovery of diodes** (S): `VP` of the diode and of the body diode.
+- [ ] **Self-heating of power devices** (M): `THERMAL` of a `VDMOS`, and `RTH0` and
+  `CTH0` of a diode.
 - [x] **BSIM4 terminal charges for the default `CAPMOD=2`** (L).
   Implemented in `cf89994` and covered by the inverter-chain regression enabled in `2e68dfe`.
 - [x] **BSIM4 intrinsic capacitance for `CAPMOD=0` and `1`, and source

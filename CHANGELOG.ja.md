@@ -28,6 +28,10 @@
   降伏の `NBV`、`IBVL`、`NBVL`、トンネル電流（`JTUN`）、側面（`PJ` と、`JSW`、`CJP`、`RSW` など）、温度係数（`TRS1`、
   `TBV1`、`TIKF`、`TLEV` など）です。これまでは警告で名指しするだけで使っていなかったので、このようなカードでは結果が
   変わります。[ダイオードのカード](docs/REFERENCE_MANUAL.ja.md#ダイオードのカード)
+- **ダイオードのソフトリカバリ `VP` を計算します。** `D` のカードと、`VDMOS` のカードのボディダイオードで使え、ngspice と同じ
+  モデルです。オフになったあとの逆方向の電流は、急に止まらず、時定数 `VP`·`TT` で減ります。これまでは警告で名指しするだけで
+  使っていなかったので、このようなカードでは結果が変わります。
+  [ダイオードのカード](docs/REFERENCE_MANUAL.ja.md#ダイオードのカード)
 - **バイポーラトランジスタが、ngspice の `LEVEL=1` のカードのパラメータをすべて使います。** 準飽和（`RCO`、`VO`、`GAMMA`、
   `QCO`）、高注入での下がり方の `NKF`、接合ごとの電流 `IBE` と `IBC`、面積 `AREAB` と `AREAC`、`TREF`、`TLEV`、`TLEVC` と、
   温度係数（`TRB1`、`TBF1`、`TIKF1` など）です。これまでは警告で名指しするだけで使っていなかったので、このような
@@ -35,7 +39,7 @@
   [バイポーラトランジスタのカード](docs/REFERENCE_MANUAL.ja.md#バイポーラトランジスタのカード)
 - **ngspice や LTspice にある `VDMOS` 型のパワー MOSFET のカードを使えます。** `.model QM VDMOS(pchan Vto=-4 Kp=30 Rd=20m
   Cgdmax=1n ...)` のように書きます。弱反転、準飽和、ゲート電荷、ボディダイオード、温度特性を計算します。これまではエラーでした。
-  `VP` と `THERMAL` には対応していません。[パワー MOSFET のカード](docs/REFERENCE_MANUAL.ja.md#パワー-mosfet-のカード)
+  自己発熱の `THERMAL` には対応していません。[パワー MOSFET のカード](docs/REFERENCE_MANUAL.ja.md#パワー-mosfet-のカード)
 - **寸法ごとに分かれた BSIM3 と BSIM4 のカードを使えます。** `nch` と書いたトランジスタは、ngspice と同じく、`LMIN`、`LMAX`、
   `WMIN`、`WMAX` の範囲に自分の寸法が入るカード（`nch.1`、`nch.2` …）を使います。これまではエラーでした。BSIM4 では、
   ビニング用のパラメーター（`LVTH0`、`WVTH0`、`PVTH0` など）も読みます。これまでは警告で名指しするだけで使っていなかったので、
