@@ -41,6 +41,8 @@
 - **`.OPTIONS` に、値のない語を書けます。** `NOACCT`、`NOPAGE`、`KLU` など、結果を変えないフラグは警告なしで受け付け、
   `AUTOSTOP`、`INTERP` などは対応していないと警告します。`ADAPTIVE_STEP` のような切り替えは、名前だけで有効になります。
   これまでは、どれも書式の誤りとして読み飛ばしていました。[ほかのシミュレーターのフラグ](docs/REFERENCE_MANUAL.ja.md#ほかのシミュレーターのフラグ)
+- **`.OPTIONS SAVECURRENTS` で、すべての素子の電流を出力ファイルに加えられます。** ngspice と同じく、サブサーキットの中の素子も
+  含みます。これまでは、警告して読み飛ばしていました。[すべての素子の電流を保存する](docs/REFERENCE_MANUAL.ja.md#すべての素子の電流を保存する)
 - `.PRINT DC`、`TRAN`、`OP` と `print` コマンドに、信号の式を `par('...')` なしで `v(a)-v(b)` と書けます（ngspice-47 では
   `print` で書ける形です）。これまでは、警告して省いていました。
 - **LTspice 用のネットリストのうち、動くものが増えました。** `C`、`L`、`V` の行の `Rser`、`Lser`、`Rpar`、`Cpar`、`RLshunt` が、

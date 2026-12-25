@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "kirimaspice/output/saved_signals.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
@@ -247,4 +248,72 @@ TEST(TerminalCurrents, Probe) {
     const Outputs all("V1 a 0 1\nR1 a b 1k\nR2 b 0 1k\nK1 L1 L2 0.5\nL1 a l 1m\nL2 l 0 1m\n.save v(b)\n.probe ALLI");
     EXPECT_EQ(all.parsed.config.output.saved_signals,
               (std::vector<std::string>{"v(b)", "i(L1)", "i(L2)", "i(R1)", "i(R2)", "i(V1)"}));
+}
+
+// .OPTIONS SAVECURRENTS: the current into every terminal of every element, in
+// instances of instances too, but not into the pins of the X lines. The values
+// are those of ngspice-47's vectors @r.x1.r1[i] and so on (run 2026-12-26), but
+// for the sign of the substrate current: its @q1[is] is positive out of the
+// terminal, as the current of a source there shows.
+TEST(TerminalCurrents, SaveCurrentsOfNgspice) {
+    const Outputs o("V1 vdd 0 10\nV2 in 0 2\nX1 vdd in stage\nR9 in 0 1k\n"
+                    ".subckt stage p i\nR1 p c 1k\nQ1 c b e 0 QN\nR2 i b 10k\nRE e 0 100\nX2 p i follower\n.ends\n"
+                    ".subckt follower p i\nM1 p i s 0 NM L=1u W=100u\nRS s 0 100\nD1 0 k DZ\nR3 k p 5k\nJ1 p i js JN\n"
+                    "RJ js 0 1k\nB1 q 0 I=1m*V(i)\nRQ q 0 1k\n.ends\n"
+                    ".model QN NPN(BF=100)\n.model NM NMOS(VTO=1 KP=50u)\n.model DZ D(BV=5)\n.model JN NJF\n"
+                    ".options savecurrents");
+    const std::vector<std::pair<std::string, double>> ngspice = {
+        {"i(V1)", -0.009285524059},         {"i(V2)", -0.002715272019},        {"i(R9)", 0.002},
+        {"i(X1.R1)", 0.005870597045},       {"i(X1.Q1:c)", 0.005870597041},    {"i(X1.Q1:b)", 5.870596849e-05},
+        {"i(X1.Q1:e)", -0.005929303014},    {"i(X1.Q1:s)", -4.129402955e-12},  {"i(X1.R2)", 5.870596849e-05},
+        {"i(X1.RE)", 0.00592930301},        {"i(X1.X2.M1:d)", 0.001715728763}, {"i(X1.X2.M1:g)", 0.0},
+        {"i(X1.X2.M1:s)", -0.001715728752}, {"i(X1.X2.M1:b)", -1.019157288e-11}, {"i(X1.X2.RS)", 0.001715728752},
+        {"i(X1.X2.D1)", -0.001},            {"i(X1.X2.R3)", -0.001},           {"i(X1.X2.J1:d)", 0.0006991982508},
+        {"i(X1.X2.J1:g)", 0.000656566051},  {"i(X1.X2.J1:s)", -0.001355764302}, {"i(X1.X2.RJ)", 0.001355764302},
+        {"i(X1.X2.B1)", 0.002},             {"i(X1.X2.RQ)", -0.002}};
+    for (const auto& [signal, value] : ngspice) {
+        EXPECT_NEAR(o.value(signal), value, 5e-5 * std::abs(value) + 5e-12) << signal;
+    }
+    EXPECT_EQ(o.parsed.circuit->branch_names().size(), ngspice.size());  // no others, of X1 or X1.X2
+}
+
+// They are all in the output files, beside the signals of .SAVE
+TEST(TerminalCurrents, SaveCurrentsAddsToSave) {
+    const auto saved = [](const std::string& lines) {
+        const Outputs o("V1 a 0 1\nR1 a b 1k\nX1 b 0 s\n.subckt s p n\nR2 p c 1k\nR3 c n 1k\n.ends\n" + lines);
+        const output::SavedSignals signals(o.parsed.config.output, o.parsed.circuit->get_node_names(),
+                                           o.parsed.circuit->branch_names(), o.parsed.circuit->probe_nodes());
+        auto names = signals.node_names();
+        names.erase(names.begin());  // ground
+        const auto branches = signals.branch_names();
+        names.insert(names.end(), branches.begin(), branches.end());
+        return names;
+    };
+    using Names = std::vector<std::string>;
+    const Names currents = {"V1", "R1", "X1.R2", "X1.R3"};
+    const auto with = [&](Names nodes) {
+        nodes.insert(nodes.end(), currents.begin(), currents.end());
+        return nodes;
+    };
+    EXPECT_EQ(saved(".options savecurrents"), with({"a", "b", "x1.c"}));
+    EXPECT_EQ(saved(".save v(b)\n.options SaveCurrents"), with({"b"}));
+    EXPECT_EQ(saved(".option savecurrents=1 reltol=1e-4\n.save v(b)"), with({"b"}));
+    EXPECT_EQ(saved(".options savecurrents_bsim4\n.save v(b)"), with({"b"}));
+    // Off, and off again: the last word counts
+    EXPECT_EQ(saved(".save v(b)\n.options savecurrents=0"), Names{"b"});
+    EXPECT_EQ(saved(".save v(b)\n.options savecurrents\n.options savecurrents=0"), Names{"b"});
+    // With .PROBE, which adds the pins of the instance
+    EXPECT_EQ(saved(".save v(b)\n.options savecurrents\n.probe i(X1)").size(), 1 + currents.size() + 2);
+}
+
+// A subcircuit that holds itself is the error it was, and not a search without an end
+TEST(TerminalCurrents, SaveCurrentsInASubcircuitThatHoldsItself) {
+    parser::NetlistParser parser;
+    EXPECT_THROW(
+        {
+            auto parsed = parser.parse_string(
+                "t\nV1 a 0 1\nX1 a 0 s\n.subckt s p n\nR1 p n 1k\nX2 p n s\n.ends\n.options savecurrents\n.end\n");
+            parsed.circuit->expand_all_subcircuits();
+        },
+        std::runtime_error);
 }

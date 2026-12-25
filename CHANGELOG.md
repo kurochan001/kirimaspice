@@ -48,6 +48,8 @@
 - **`.OPTIONS` takes words without a value.** `NOACCT`, `NOPAGE`, `KLU` and other flags that change no result pass in silence,
   `AUTOSTOP`, `INTERP` and others are named as not supported, and a switch alone, `ADAPTIVE_STEP`, is on. Each was
   skipped as malformed. [Flags of other simulators](docs/REFERENCE_MANUAL.md#flags-of-other-simulators)
+- **`.OPTIONS SAVECURRENTS` puts the currents of all elements in the output files,** those inside subcircuits too, as in
+  ngspice. It was skipped with a warning. [Save the currents of all elements](docs/REFERENCE_MANUAL.md#save-the-currents-of-all-elements)
 - `.PRINT DC`, `TRAN` and `OP` and the `print` command take an expression of signals without `par('...')`,
   `v(a)-v(b)`, as the `print` of ngspice-47 does. It was left out with a warning.
 - **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and

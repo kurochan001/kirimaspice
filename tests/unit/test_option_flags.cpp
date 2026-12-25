@@ -86,6 +86,26 @@ TEST(OptionFlags, SwitchesOfKirimaspiceAreOnWhenNamed) {
     EXPECT_FALSE(off.bins_by_finger_width);
 }
 
+// SAVECURRENTS itself is in test_terminal_currents.cpp
+TEST(OptionFlags, SaveCurrents) {
+    for (const char* on : {"savecurrents", "SAVECURRENTS=1"}) {
+        const auto [config, warnings] = read_options(on);
+        EXPECT_TRUE(config.output.save_currents) << on;
+        EXPECT_EQ(warnings, "") << on;
+    }
+    EXPECT_FALSE(read_options("savecurrents=0").first.output.save_currents);
+    EXPECT_FALSE(read_options("noacct").first.output.save_currents);
+    // ngspice adds the inner currents of the transistors
+    for (const std::string model : {"MOS1", "BSIM3", "BSIM4"}) {
+        const auto [config, warnings] = read_options("savecurrents_" + model);
+        EXPECT_TRUE(config.output.save_currents);
+        EXPECT_EQ(warnings, "Line 2: .OPTIONS SAVECURRENTS_" + model + " saves the currents into the terminals, as "
+                            "SAVECURRENTS does, but not the inner ones, such as @m1[ibd]\n");
+        EXPECT_EQ(read_options("savecurrents_" + model + "=0").second, "");
+    }
+    EXPECT_EQ(read_options("savecurrents_foo").second, "Unknown .OPTION parameter: savecurrents_foo\n");
+}
+
 TEST(OptionFlags, OthersNeedTheirValue) {
     const SimulationConfig defaults;
     for (const char* name : {"RELTOL", "ITL1", "METHOD", "ERROR_EST", "TNOM", "SEED"}) {

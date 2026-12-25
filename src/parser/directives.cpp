@@ -442,7 +442,7 @@ static std::optional<ForeignFlag> foreign_flag(const std::string& name) {
         {"opts", NO_EFFECT}, {"seedinfo", NO_EFFECT}, {"keepopinfo", NO_EFFECT}, {"klu", NO_EFFECT},
         {"sparse", NO_EFFECT}, {"badmos3", NO_EFFECT},
         {"autostop", UNSUPPORTED}, {"interp", UNSUPPORTED}, {"noopiter", UNSUPPORTED},
-        {"noopac", UNSUPPORTED}, {"savecurrents", UNSUPPORTED}, {"trytocompact", UNSUPPORTED},
+        {"noopac", UNSUPPORTED}, {"trytocompact", UNSUPPORTED},
         // PSpice, reference guide, .OPTIONS. STEPGMIN tries Gmin stepping and
         // then supply stepping where Newton's method fails, as OP_FALLBACK does.
         {"expand", NO_EFFECT}, {"library", NO_EFFECT}, {"nobias", NO_EFFECT}, {"noecho", NO_EFFECT},
@@ -472,6 +472,13 @@ OptionText split_option(const std::string& token) {
     return {name, eq == std::string::npos ? value_of_lone_option(name) : token.substr(eq + 1)};
 }
 
+bool is_off(const OptionText& option) { return option.value == "0" || util::equals_icase(option.value, "false"); }
+
+bool saves_currents(const std::string& name) {
+    return name == "savecurrents" || name == "savecurrents_mos1" || name == "savecurrents_bsim3" ||
+           name == "savecurrents_bsim4";
+}
+
 void parse_options_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .OPTION directive (ngspice-compatible)
     // Syntax: .OPTION optname=value switch optname=value ...
@@ -489,14 +496,22 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
     //   Voltage Limiting: voltage_limiting
 
     for (size_t i = 1; i < tokens.size(); ++i) {
-        auto [opt_name, opt_value] = split_option(tokens[i]);
-        opt_value = util::to_lower_copy(opt_value);
+        const OptionText option = split_option(tokens[i]);
+        const std::string& opt_name = option.name;
+        const std::string opt_value = util::to_lower_copy(option.value);
 
         if (const auto flag = foreign_flag(opt_name)) {
-            const bool off = opt_value == "0" || opt_value == "false";
-            if (*flag == ForeignFlag::UNSUPPORTED && !off) {
+            if (*flag == ForeignFlag::UNSUPPORTED && !is_off(option)) {
                 spdlog::warn("Line {}: .OPTIONS {} is not supported and is ignored", state.line_number,
                              util::to_upper_copy(opt_name));
+            }
+        }
+        // read_output_probes has put the probes of the currents into the circuit
+        else if (saves_currents(opt_name)) {
+            if (opt_name != "savecurrents" && !is_off(option)) {
+                spdlog::warn("Line {}: .OPTIONS {} saves the currents into the terminals, as SAVECURRENTS does, "
+                             "but not the inner ones, such as @m1[ibd]",
+                             state.line_number, util::to_upper_copy(opt_name));
             }
         }
         // Parse integration method

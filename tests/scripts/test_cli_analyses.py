@@ -1010,6 +1010,23 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(self.raw_variables(self.directory / "out.raw")[1],
                          ["v(b)", "i(x1:p)", "i(x1:n)", "i(x1.r1)"])
 
+    def test_savecurrents_puts_every_current_in_the_raw_file(self):
+        # 2 V across 1k and 3k: 0.5 mA, in each of the three plots
+        circuit = ("t\nV1 a 0 2\nX1 a b half\nR2 b 0 3k\n.subckt half p n\nR1 p n 1k\n.ends\n"
+                   ".op\n.dc V1 0 2 2\n.tran 1u 2u\n.print dc v(b)\n")
+        plain, _ = self.run_deck(circuit + ".end\n")
+        currents = ["i(v1)", "i(r2)", "i(x1.r1)"]
+        for more, nodes in ((".options savecurrents", ["v(a)", "v(b)"]), (".options savecurrents\n.save v(b)", ["v(b)"])):
+            result, _ = self.run_deck(circuit + more + "\n.end\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("warning", result.stderr)
+            self.assertEqual(self.raw_variables(self.directory / "out.raw"),
+                             [["V1"] + nodes + currents, nodes + currents, ["time"] + nodes + currents])
+            self.assertIn("I(X1.R1) = 0.0005 A\n", result.stdout)
+            # The tables of .PRINT do not change
+            title = "=== DC Sweep Table ==="
+            self.assertEqual(result.stdout.split(title)[1].split("===")[0], plain.stdout.split(title)[1].split("===")[0])
+
     def test_print_and_four_take_expressions_of_signals(self):
         # ngspice-47 prints these values for the .PRINT AC line (run on
         # 2026-12-25), the response of the expression at the operating point

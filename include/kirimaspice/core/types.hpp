@@ -1109,6 +1109,9 @@ struct SimulationConfig {
         std::vector<std::string> saved_signals;
         /// Those of the .PROBE lines, which add to them
         std::vector<std::string> probe_signals;
+        /// .OPTIONS SAVECURRENTS: every current is among them, and each
+        /// element, those in instances too, has the probes for its own
+        bool save_currents = false;
     } output;
 
     // Sensitivity analysis

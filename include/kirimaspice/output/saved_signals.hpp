@@ -20,7 +20,8 @@ namespace kirimaspice::output {
 /// file the scale and the vectors of its .save lines, of every analysis, and
 /// everything for .save all (run 2026-11-28); the print command of a
 /// .control block keeps everything there, and here (Output::saved_signals
-/// holds the .SAVE lines' signals alone). A signal is v(<node>),
+/// holds the .SAVE lines' signals alone). .OPTIONS SAVECURRENTS adds every
+/// current to those of .SAVE, as in ngspice-47 (run 2026-12-26). A signal is v(<node>),
 /// i(<source>) or a node's name; names are not case-sensitive. One that names
 /// no node or source is left out with a warning. The raw files (ASCII and
 /// binary) and the SSF file take their signals from here.
@@ -43,7 +44,7 @@ public:
         std::vector<bool> circuit_nodes(nodes);
         for (std::size_t k = 0; k < nodes; ++k) circuit_nodes[k] = !probe_nodes.contains(node_names[k + 1]);
         keep_nodes_ = all ? circuit_nodes : std::vector<bool>(nodes, false);
-        keep_branches_.assign(branch_names.size(), all);
+        keep_branches_.assign(branch_names.size(), all || output.save_currents);
         for (const auto& signal : output.saved_signals) {
             if (util::equals_icase(signal, "all")) {
                 keep_nodes_ = circuit_nodes;

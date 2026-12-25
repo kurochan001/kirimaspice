@@ -4,6 +4,7 @@
 // src/parser/current_probes.cpp
 #include "current_probes.hpp"
 
+#include "directives.hpp"
 #include "elements.hpp"
 #include "semiconductors.hpp"
 
@@ -205,6 +206,22 @@ std::optional<Terminal> find_terminal(const Scopes& scopes, const std::string& p
     return terminal;
 }
 
+/// Calls use(path) for each element of a scope and of the instances in it, but
+/// not for the X lines themselves. path: the names of the instances before it,
+/// X1.X2.; open: the subcircuits around it, since one that holds itself, an
+/// error of the expansion, has no end here.
+template <class Use>
+void for_each_element(const Scopes& scopes, const std::string& scope, const std::string& path,
+                      std::set<std::string>& open, const Use& use) {
+    const auto here = scopes.find(scope);
+    if (here == scopes.end() || !open.insert(scope).second) return;
+    for (const auto& [name, element] : here->second.elements) {
+        if (element.letter == 'X') for_each_element(scopes, element.subcircuit, path + name + ".", open, use);
+        else use(path + name);
+    }
+    open.erase(scope);
+}
+
 /// Puts use(terminal) in the place of each current of a terminal in the text
 /// of a directive: i(<element>), i(<element>,<terminal>),
 /// i(<element>:<terminal>), id(<element>) and so on, ix(<X element>:<pin>) and
@@ -299,6 +316,21 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
         }
         return signal;
     };
+    // Without a terminal every one of the element, as in ngspice-47
+    const auto all_of = [&](const std::string& path) {
+        std::string signals;
+        const Element& element = *find_element(scopes, path).first;
+        const bool transistor = element.letter == 'M' || element.letter == 'Q';
+        const std::size_t last = element.terminals == 2 ? 1 : transistor && !element.fourth ? 3 : SIZE_MAX;
+        for (std::size_t k = 1; k <= last; ++k) {
+            const auto terminal = find_terminal(scopes, path, std::to_string(k));
+            if (!terminal) break;
+            probe(*terminal);
+            signals += " i(" + terminal->label + ")";
+        }
+        return signals;
+    };
+    bool save_currents = false;
     std::vector<std::string> lines;
     std::istringstream input(content);
     for (std::string line; std::getline(input, line);) lines.push_back(line);
@@ -310,20 +342,6 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
                 return head + "(" + terminal.label + ")";
             }, device_value);
         } else if (word == ".PROBE" && !in_control) {
-            // Without a terminal every one of the element, as in ngspice-47
-            const auto all_of = [&](const std::string& path) {
-                std::string signals;
-                const Element& element = *find_element(scopes, path).first;
-                const bool transistor = element.letter == 'M' || element.letter == 'Q';
-                const std::size_t last = element.terminals == 2 ? 1 : transistor && !element.fourth ? 3 : SIZE_MAX;
-                for (std::size_t k = 1; k <= last; ++k) {
-                    const auto terminal = find_terminal(scopes, path, std::to_string(k));
-                    if (!terminal) break;
-                    probe(*terminal);
-                    signals += " i(" + terminal->label + ")";
-                }
-                return signals;
-            };
             std::string changed = map_currents(line, scopes, [&](const Terminal& terminal, bool whole, const std::string&) {
                 if (whole) return all_of(terminal.element);
                 probe(terminal);
@@ -340,8 +358,18 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
                 }
             }
             lines[number - 1] = changed;
+        } else if ((word == ".OPTION" || word == ".OPTIONS") && !in_control) {
+            for (const auto& token : util::split_netlist_line(line)) {
+                const OptionText option = split_option(token);
+                if (saves_currents(option.name)) save_currents = !is_off(option);
+            }
         }
     });
+    if (save_currents) {
+        config.output.save_currents = true;
+        std::set<std::string> open;
+        for_each_element(scopes, "", "", open, all_of);
+    }
     std::string out;
     out.reserve(content.size());
     for (const auto& line : lines) out += line + "\n";

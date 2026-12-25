@@ -50,7 +50,9 @@ std::optional<std::vector<std::string>> apply_current_probe(std::vector<std::str
 // @m1[id]. A path leads into instances, X1.R1. The current goes into the
 // element, as ngspice-47's .probe gives it. Returns the netlist with each of
 // them as i(<label>), and in SimulationConfig::output_probes the terminals
-// that need a 0 V source. Any other @m1[gm] is an operating value of the
+// that need a 0 V source. .OPTIONS SAVECURRENTS does the same for every
+// terminal of every element, those in instances too, but the pins of the X
+// lines, as in ngspice-47 (run 2026-12-26). Any other @m1[gm] is an operating value of the
 // element, for SimulationConfig::device_values. What names no terminal stays
 // as it is, for the warning of its directive.
 std::string read_output_probes(const std::string& content, SimulationConfig& config);

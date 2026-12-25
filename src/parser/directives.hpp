@@ -31,6 +31,14 @@ struct OptionText {
     std::string value;
 };
 OptionText split_option(const std::string& token);
+
+/// Whether a switch is off: ADAPTIVE_STEP=0. With another value or none it is on.
+bool is_off(const OptionText& option);
+
+/// Whether the option is ngspice's SAVECURRENTS, or one of its forms that add
+/// the inner currents of one MOSFET model, SAVECURRENTS_BSIM4
+/// (read_output_probes)
+bool saves_currents(const std::string& name);
 void parse_options_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_ic_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_nodeset_directive(const std::vector<std::string>& tokens, ParseState& state);

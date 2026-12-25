@@ -2095,7 +2095,7 @@ parser stores it, but the program does not use it (the library can).
 | `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<expr>)` or `.IF(<expr>)`; `.ELSEIF` for `.ELIF` | conditions use the final global `.PARAM` values. A condition that cannot be evaluated is a parse error. Use `.ELSEIF` for ngspice-47 compatibility |
 | `.END` | `.END` | ignored; lines after it are read, as in ngspice-47 |
 | `.PRINT`, `.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` used: their signals are the table of their analysis on standard output (below); `.PRINT OP` prints one line for each signal behind each operating point; `.PRINT NOISE` is read, and the table of `.NOISE` has both spectra without it; `all` stands for every node voltage and branch current; `.SAVE` used: the raw files (ASCII and binary) and the SSF file hold only its [signals](#output-signals) (or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed |
-| `.PROBE` | `.PROBE <signals>`, `.PROBE ALLI` | used, as in ngspice-47: adds the [currents of elements](#output-signals) to the output files, and to the signals of `.SAVE` where there is one. `i(Q1)` without a terminal is every terminal of the element, `ALLI` every terminal of every element of the top level. `p(...)` and `vd(...)` are named in a warning and left out |
+| `.PROBE` | `.PROBE <signals>`, `.PROBE ALLI` | used, as in ngspice-47: adds the [currents of elements](#output-signals) to the output files, and to the signals of `.SAVE` where there is one. `i(Q1)` without a terminal is every terminal of the element, `ALLI` every terminal of every element of the top level. [`.OPTIONS SAVECURRENTS`](#save-the-currents-of-all-elements) takes the elements in instances too. `p(...)` and `vd(...)` are named in a warning and left out |
 | `.FOUR`, `.FOURIER` | `.FOUR <frequency> <signal> ...`, each an [output signal](#output-signals) or an [expression](#expressions-of-signals) | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it. If any signal fails, the program processes the other signals, writes the requested transient table, measurements and waveform files, then exits with code 1 before later analyses or temperatures |
 | `.STEP` | `.STEP [DEC\|OCT] PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | used: every analysis runs once per value, the netlist read again with the parameter given that value; the parameter needs no `.PARAM` line, since an element, a `.PARAM` or an `.IF` may take it from the `.STEP` line alone; the first `.STEP` line only, a second named in a warning (below) |
 | `.TF` | `.TF v(<node>[,<node>])\|i(<element>) <source>`, `v` and `i` in either case (an [output signal](#output-signals)) | used: at the operating point, the small-signal DC gain from the source (an independent voltage or current source) to the output, the input resistance seen by the source and the output resistance at the output, as ngspice-45.2 gives them; printed under `=== Transfer Function ===` after the operating point; for a current output, the gain is that of the current into the terminal and the output resistance 1e20, as ngspice-45.2 prints it; a gain or a resistance that is not finite (`inf` or `nan`, for a gain beyond the range of a number) fails the analysis with exit code 1, where ngspice-45.2 prints `inf` or `nan` |
@@ -2155,8 +2155,37 @@ commands `print`, `meas`, `tf` and `sens` of a `.control` block:
   in a warning or an error. A `K` and an `A` element have no currents.
 
 ngspice-47 reads such currents of elements other than voltage sources only on `.probe`
-lines, and those of elements in instances not at all (run 2026-12-25). The `I(...)` of a
+lines, and those of elements in instances not at all (run 2026-12-25), but for the vectors
+`@r.x1.r1[i]` of its option `SAVECURRENTS`. The `I(...)` of a
 [`B` expression](#behavioural-sources) reads the first terminal of an element of its own level.
+
+#### Save the currents of all elements
+
+`.OPTIONS SAVECURRENTS` puts the current into every terminal of every element in the
+output files, those of elements inside subcircuits too, as in ngspice:
+
+```spice
+.options savecurrents
+.save v(out)
+```
+
+- **Which files:** the raw and SSF files of operating point, DC sweep and transient. With `.SAVE`
+  they hold its signals and all currents, without it all voltages and all currents. The list of
+  the operating point on standard output has them too; the tables of `.PRINT` do not change. In AC
+  name the currents on a `.PRINT AC` line.
+- **The names** are those above, `i(r1)`, `i(m1:d)`, `i(x1.r1)`. ngspice-47 writes `i(@r1[i])`,
+  `i(@m1[id])`, `i(@r.x1.r1[i])` for the same currents, with the same signs (run 2026-12-26). A
+  bipolar transistor with a current into its substrate is the exception: there ngspice's `@q1[is]` has the
+  other sign, and `@q1[ic]` and `@q1[ie]` are not the currents of the wires. Voltage sources in the wires show,
+  in both programs, the values that `i(q1:c)`, `i(q1:e)` and `i(q1:s)` have here.
+- **The pins of an `X` line** are not among them; `.PROBE` adds them. `.PROBE ALLI` takes the
+  elements of the top level and these pins.
+- **`SAVECURRENTS=0`** turns it off. In ngspice-47 it is on also then.
+- **`SAVECURRENTS_MOS1`, `_BSIM3` and `_BSIM4`** do the same here, with a warning: ngspice adds the inner
+  currents of these transistors, such as `@m1[ibd]`, which are no outputs here.
+- **The cost:** each current is one more unknown of the circuit. A transient with 4000 elements took
+  0.42 s instead of 0.14 s, and its raw file was 4.5 times as long. In a large circuit name the
+  currents you need in `.PROBE` or `.SAVE`.
 
 #### Expressions of signals
 
@@ -2487,6 +2516,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `PSEUDO_TRANSIENT` | 0 | 1 turns the pseudo-transient on |
 | `PSEUDO_DT`, `PSEUDO_STEPS`, `PSEUDO_CAP` | 1e-9, 30, 1e-12 | its step, count and capacitance |
 | `OP_FALLBACK` | 1 | when Newton's method alone does not reach an operating point (also at a DC sweep point and before a transient), Gmin stepping and then source stepping are tried, with the settings above, and last, when the iteration does not settle, Gmin stepping from 10 mS with a step per decade; 0 leaves the failure. `GMIN_STEPPING=1` or `SOURCE_STEPPING=1` runs that method alone instead |
+| `SAVECURRENTS` | 0 | 1, or the name alone, puts the [currents of all elements](#save-the-currents-of-all-elements) in the output files, as in ngspice |
 | `VOLTAGE_LIMITING` | 1 | limiting of the junction, gate and drain voltages between iterations; 0 turns it off |
 
 The options marked "only with `ADAPTIVE_STEP=1`" act on the variable
@@ -2507,9 +2537,7 @@ ngspice, PSpice and LTspice have options that are on when they are named,
 | --- | --- |
 | `ACCT` `NOACCT` `NOINIT` `LIST` `NOMOD` `NOPAGE` `NODE` `NOREFVALUE` `OPTS` `SEEDINFO` `KEEPOPINFO` (ngspice), `EXPAND` `LIBRARY` `NOBIAS` `NOECHO` `NOOUTMSG` `NOPRBMSG` `NOREUSE` (PSpice), `DEBUGTRAN` `FASTACCESS` `LOGOPINFO` `LOGPARAMS` `NOMARCH` `NO_CARET_WARNING` (LTspice) | No effect and no warning: they choose what is printed, logged or kept, not the results. The listings that `ACCT`, `LIST`, `NODE`, `OPTS` and others ask for are not written. |
 | `KLU` `SPARSE` `BADMOS3` (ngspice), `STEPGMIN` (PSpice) | No effect and no warning: KLU always solves the equations, the level 3 MOSFET follows the published equations that ngspice computes with `BADMOS3`, and Gmin stepping comes before source stepping by [`OP_FALLBACK`](#options). |
-| `AUTOSTOP` `INTERP` `NOOPITER` `NOOPAC` `SAVECURRENTS` `TRYTOCOMPACT` (ngspice), `NOICTRANSLATE` (PSpice), `ALLOW_AMBIGUOUS_MODELS` `FLAGLOADS` `REJECT_NUMBER_TAILS` (LTspice) | A warning says that the option is not supported and is ignored: it would change the computation, the values that are kept, or which netlists are read. With `=0` it is off, as here, and there is no warning. |
-
-For `SAVECURRENTS`, [`.PROBE`](#output-signals) puts the currents of elements in the output files.
+| `AUTOSTOP` `INTERP` `NOOPITER` `NOOPAC` `TRYTOCOMPACT` (ngspice), `NOICTRANSLATE` (PSpice), `ALLOW_AMBIGUOUS_MODELS` `FLAGLOADS` `REJECT_NUMBER_TAILS` (LTspice) | A warning says that the option is not supported and is ignored: it would change the computation, the values that are kept, or which netlists are read. With `=0` it is off, as here, and there is no warning. |
 
 ## Output formats
 
