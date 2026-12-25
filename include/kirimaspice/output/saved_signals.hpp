@@ -31,9 +31,13 @@ public:
     /// @param branch_names the names of the branches, in their order
     /// @param probe_nodes the nodes behind the probes of currents
     ///        (CircuitGraph::probe_nodes), which only .SAVE by name keeps
+    /// @param device_values the names of the operating values of devices
+    ///        (CircuitGraph::device_value_names), which only .SAVE by name keeps
     SavedSignals(const SimulationConfig::Output& output, const std::vector<std::string>& node_names,
-                 const std::vector<std::string>& branch_names, const std::set<std::string>& probe_nodes = {})
-        : node_names_(node_names), branch_names_(branch_names) {
+                 const std::vector<std::string>& branch_names, const std::set<std::string>& probe_nodes = {},
+                 const std::vector<std::string>& device_values = {})
+        : node_names_(node_names), branch_names_(branch_names), device_values_(device_values),
+          keep_values_(device_values.size(), false) {
         const std::size_t nodes = node_names.empty() ? 0 : node_names.size() - 1;
         const bool all = output.saved_signals.empty();
         std::vector<bool> circuit_nodes(nodes);
@@ -54,6 +58,13 @@ public:
                 name = signal.substr(open + 1, signal.size() - open - 2);
             }
             bool found = false;
+            for (std::size_t k = 0; k < device_values.size(); ++k) {
+                if (!device_values[k].empty() && util::equals_icase(device_values[k], name)) {
+                    keep_values_[k] = true;
+                    found = true;
+                }
+            }
+            if (found) continue;
             if (util::equals_icase(kind, "V")) {
                 for (std::size_t id = 1; id < node_names.size(); ++id) {
                     if (util::equals_icase(node_names[id], name)) {
@@ -70,14 +81,15 @@ public:
                 }
             }
             if (!found) {
-                spdlog::warn(".SAVE {}: no such node or voltage source; left out", signal);
+                spdlog::warn(".SAVE {}: no such node, element or value; left out", signal);
             }
         }
     }
 
     bool keeps_all() const {
         return std::find(keep_nodes_.begin(), keep_nodes_.end(), false) == keep_nodes_.end() &&
-               std::find(keep_branches_.begin(), keep_branches_.end(), false) == keep_branches_.end();
+               std::find(keep_branches_.begin(), keep_branches_.end(), false) == keep_branches_.end() &&
+               std::find(keep_values_.begin(), keep_values_.end(), true) == keep_values_.end();
     }
 
     /// The node names the files take, ground first as the writers expect
@@ -92,22 +104,33 @@ public:
         return names;
     }
 
+    /// The names of the branch currents the files take, and then those of the
+    /// operating values of devices, @<device>[<value>] (branch_signal)
     std::vector<std::string> branch_names() const {
         std::vector<std::string> names;
         for (std::size_t k = 0; k < keep_branches_.size(); ++k) {
             if (keep_branches_[k]) names.push_back(branch_names_[k]);
+        }
+        for (std::size_t k = 0; k < keep_values_.size(); ++k) {
+            if (keep_values_[k]) names.push_back(device_values_[k]);
         }
         return names;
     }
 
     /// The kept node voltages of a solution (node k + 1 at element k)
     DenseVector nodes(const DenseVector& voltages) const { return pick(voltages, keep_nodes_); }
-    DenseVector branches(const DenseVector& currents) const { return pick(currents, keep_branches_); }
+    /// The kept branch currents and operating values, as branch_names has them
+    DenseVector branches(const DenseVector& currents, const DenseVector& device_values = {}) const {
+        DenseVector kept = pick(currents, keep_branches_);
+        const DenseVector values = pick(device_values, keep_values_);
+        kept.insert(kept.end(), values.begin(), values.end());
+        return kept;
+    }
 
     DCSweepResult apply(DCSweepResult result) const {
         for (auto& point : result.points) {
             point.node_voltages = nodes(point.node_voltages);
-            point.branch_currents = branches(point.branch_currents);
+            point.branch_currents = branches(point.branch_currents, point.device_values);
         }
         return result;
     }
@@ -115,7 +138,7 @@ public:
     solvers::TransientResult apply(solvers::TransientResult result) const {
         for (auto& point : result.timepoints) {
             point.node_voltages = nodes(point.node_voltages);
-            point.branch_currents = branches(point.branch_currents);
+            point.branch_currents = branches(point.branch_currents, point.device_values);
         }
         return result;
     }
@@ -129,8 +152,8 @@ private:
         return kept;
     }
 
-    std::vector<std::string> node_names_, branch_names_;
-    std::vector<bool> keep_nodes_, keep_branches_;
+    std::vector<std::string> node_names_, branch_names_, device_values_;
+    std::vector<bool> keep_nodes_, keep_branches_, keep_values_;
 };
 
 }  // namespace kirimaspice::output

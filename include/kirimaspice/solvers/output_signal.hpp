@@ -12,6 +12,7 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -22,11 +23,22 @@ namespace kirimaspice::solvers {
 /// The output of .TF and of .SENS: the voltage v(<node>) or v(<n1>,<n2>),
 /// by its two nodes, or the current i(<name>) of a voltage source, or of a
 /// terminal that has a probe (CircuitGraph::current_branch), by its
-/// branch. The letter is read in either case.
+/// branch. The letter is read in either case. The outputs of a transient and
+/// of a DC sweep may also be an operating value of a device, @M1[gm], by its
+/// place in CircuitGraph::device_values.
 struct OutputSignal {
     bool current = false;
     NodeId first = NODE_GND, second = NODE_GND;
     BranchId branch = 0;
+    std::optional<std::size_t> device_value{};
+
+    /// The output at a point of a transient or of a DC sweep
+    template <class Point>
+    Real value_at(const Point& point) const {
+        if (!device_value) return value_of(point.node_voltages, point.branch_currents);
+        return *device_value < point.device_values.size() ? point.device_values[*device_value]
+                                                          : std::numeric_limits<Real>::quiet_NaN();
+    }
 
     /// The output in a solution that holds the voltages of the nodes other
     /// than ground and then the branch currents: the voltage of the first
@@ -83,8 +95,13 @@ inline Real ac_part(const Complex& value, const std::string& part) {
 /// unknown of the circuit
 std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
 
+/// An operating value of a device, @M1[gm] or v(@M1[vth]), at the points of a
+/// transient or of a DC sweep; nothing for one that the circuit does not have
+std::optional<OutputSignal> device_value_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
+
 /// A signal for waveform output (.PRINT and .FOUR). All MNA branch
-/// currents and the zero waveform V(0) can be measured.
+/// currents, the zero waveform V(0) and the operating values of devices can
+/// be measured.
 std::optional<OutputSignal> waveform_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
 
 /// An expression of signals and TIME, as par('v(d)*i(M1:d)') on a line with
@@ -101,10 +118,15 @@ public:
                        const std::map<std::string, std::string>& functions);
 
     /// Its value at a point of a transient, or of a DC sweep (at time 0)
-    Real value_of(const DenseVector& node_voltages, const DenseVector& branch_currents, Real time = 0.0);
+    template <class Point>
+    Real value_at(const Point& point, Real time = 0.0) {
+        for (const auto& input : inputs_) *input.value = input.signal.value_at(point);
+        return expression_.evaluate(time);
+    }
 
     /// Its slopes at the operating point, which AC needs before value_in
-    /// @throws std::runtime_error when there is none or a slope is not finite
+    /// @throws std::runtime_error when there is none, a slope is not finite, or
+    ///         it reads an operating value of a device
     void linearize(const DenseVector& operating_point, std::size_t nodes);
 
     /// Its small-signal response in the solution at one frequency, as ngspice

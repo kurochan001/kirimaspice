@@ -220,9 +220,12 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   outside it ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
 - [ ] **Currents as outputs need no sense source.** `.print`, `.meas`, `.save` and the
   other lines with outputs read `i(R1)`, `id(M1)`, `i(X1.Q2:b)` and ngspice's `@m1[id]`
-  ([Output signals](REFERENCE_MANUAL.md#output-signals)). Of `@<element>[...]` only the currents are
-  read, not `gm`, `vth` or `p`. In a transient the current of a MOSFET's terminal includes that which
-  charges the gate; the `@m1[id]` of ngspice-47 leaves it out (level 1 with `CGDO`, run 2026-12-25).
+  ([Output signals](REFERENCE_MANUAL.md#output-signals)). Of the other `@<element>[...]` they
+  read the [operating values](REFERENCE_MANUAL.md#operating-values-of-transistors-and-diodes) of
+  transistors and diodes, such as `gm` and `vth`, without a `.save`, but no parameters such as
+  `@m1[w]` and no `@m1[p]`; write the power as `par('v(d,s)*id(M1)')`. In a transient the current
+  of a MOSFET's terminal includes that which charges the gate; the `@m1[id]` of ngspice-47 leaves it
+  out (level 1 with `CGDO`, run 2026-12-25).
 
 ### Subcircuits and parameters
 

@@ -49,6 +49,7 @@
 #include <fmt/ranges.h>  // fmt::join
 #include <stdexcept>
 #include <algorithm>
+#include <limits>
 #include <set>
 
 #include "kirimaspice/util/expression_names.hpp"
@@ -2069,6 +2070,62 @@ std::optional<BranchId> CircuitGraph::current_branch(const std::string& name) co
         return util::equals_icase(entry.second, name);
     });
     return labelled == branch_labels_.end() ? std::nullopt : branch_of(labelled->first);
+}
+
+void CircuitGraph::set_device_values(std::vector<SimulationConfig::DeviceValue> values) {
+    device_values_ = std::move(values);
+}
+
+/// The wanted operating values at a solution, empty for those that no device
+/// has; device_of(name) is a device of the circuit, or nullptr
+template <class DeviceOf>
+static std::vector<std::optional<Real>> read_device_values(const std::vector<SimulationConfig::DeviceValue>& wanted,
+                                                           const DeviceOf& device_of, const DenseVector& solution) {
+    std::vector<std::optional<Real>> values;
+    const devices::Device* last = nullptr;
+    devices::OperatingValues all;  // those of the last device
+    for (const auto& one : wanted) {
+        auto& value = values.emplace_back();
+        const devices::Device* device = device_of(one.device);
+        if (!device) continue;
+        if (device != last) all = device->operating_values(solution);
+        last = device;
+        const auto named = std::ranges::find(all, one.value, &devices::OperatingValue::name);
+        if (named != all.end()) value = named->value;
+    }
+    return values;
+}
+
+std::vector<std::string> CircuitGraph::device_value_names() const {
+    const auto device_of = [&](const std::string& name) -> const devices::Device* {
+        const auto found = device_map_.find(device_key(name));
+        return found == device_map_.end() ? nullptr : found->second.get();
+    };
+    const DenseVector zero(num_nodes() - 1 + voltage_sources_.size(), 0.0);
+    const auto values = read_device_values(device_values_, device_of, zero);
+    std::vector<std::string> names;
+    for (std::size_t k = 0; k < values.size(); ++k) names.push_back(values[k] ? device_values_[k].signal : "");
+    return names;
+}
+
+std::optional<std::size_t> CircuitGraph::device_value(const std::string& signal) const {
+    if (signal.empty() || device_values_.empty()) return std::nullopt;
+    const auto names = device_value_names();
+    const auto found = std::ranges::find_if(names, [&](const auto& name) { return util::equals_icase(name, signal); });
+    if (found == names.end()) return std::nullopt;
+    return static_cast<std::size_t>(found - names.begin());
+}
+
+DenseVector CircuitGraph::device_values(const DenseVector& solution) const {
+    const auto device_of = [&](const std::string& name) -> const devices::Device* {
+        const auto found = device_map_.find(device_key(name));
+        return found == device_map_.end() ? nullptr : found->second.get();
+    };
+    DenseVector values;
+    for (const auto& value : read_device_values(device_values_, device_of, solution)) {
+        values.push_back(value.value_or(std::numeric_limits<Real>::quiet_NaN()));
+    }
+    return values;
 }
 
 void CircuitGraph::resolve_controlled_source_references() {

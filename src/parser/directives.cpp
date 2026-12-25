@@ -1221,9 +1221,10 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
     // v(...) or i(...); in AC with the letters of a part after the v or i
     // (vdb, vm, vp, vr, vi), which the analysis reads (measure::ac_measures)
     const bool with_parts = analysis->second == SimMode::AC;
-    // or par('...')
+    // or par('...'), or outside AC an operating value of a device, @M1[gm]
     auto is_signal = [with_parts](const std::string& word) {
         if (util::par_expression(word)) return true;
+        if (word.starts_with('@') && word.back() == ']') return !with_parts;
         const auto open = word.find('(');
         if (open == std::string::npos || open == 0 || word.back() != ')') {
             return false;
@@ -1320,7 +1321,7 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
         if (i >= words.size()) {
             return false;
         }
-        auto close = words[i].find(")=");
+        auto close = words[i].find(words[i].starts_with('@') ? "]=" : ")=");
         // An expression may hold these characters too: par('v(a)==1')=0.5
         while (close != std::string::npos && util::equals_icase(words[i].substr(0, 4), "par(") &&
                !util::par_expression(words[i].substr(0, close + 1))) {
@@ -1336,9 +1337,9 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
         }
         measure.when_signal = signal;
         // One pair of parentheses that closes at the end, as v(a) or v(a,b)
-        const bool right_is_one_signal = is_signal(right) &&
-                                         std::count(right.begin(), right.end(), '(') == 1 &&
-                                         right.find(')') == right.size() - 1;
+        const bool right_is_one_signal =
+            is_signal(right) && (right.starts_with('@') || (std::count(right.begin(), right.end(), '(') == 1 &&
+                                                            right.find(')') == right.size() - 1));
         // A value first: what evaluates is a value, also a call that has
         // the form of a signal, as if(...) or a .FUNC named vlim(...) in AC
         if (const auto value = number(right)) {
@@ -1595,7 +1596,7 @@ void parse_four_directive(const std::vector<std::string>& tokens, ParseState& st
     // The signals: v(node), v(positive, negative) or i(branch), in any case
     const auto signals = waveform_arguments(tokens, 2);
     for (const auto& signal : signals) {
-        bool valid_signal = util::par_expression(signal).has_value();
+        bool valid_signal = util::par_expression(signal).has_value() || (signal[0] == '@' && signal.back() == ']');
         if (signal.size() >= 4) {
             const char kind = static_cast<char>(std::tolower(static_cast<unsigned char>(signal[0])));
             if ((kind == 'v' || kind == 'i') && signal[1] == '(' && signal.back() == ')') {

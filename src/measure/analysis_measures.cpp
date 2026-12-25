@@ -26,6 +26,12 @@ namespace kirimaspice::measure {
 
 namespace {
 
+/// The signal of a measure of a transient or a DC sweep
+std::optional<solvers::OutputSignal> measured_signal(const circuit::CircuitGraph& circuit, const std::string& signal) {
+    const auto value = solvers::device_value_signal(circuit, signal);
+    return value ? value : solvers::output_signal(circuit, signal);
+}
+
 /// The values of par('<text>') at the points of a transient or a DC sweep
 template<class Points, class TimeOf>
 std::vector<Real> expression_samples(const std::string& text, const circuit::CircuitGraph& circuit,
@@ -34,7 +40,7 @@ std::vector<Real> expression_samples(const std::string& text, const circuit::Cir
     std::vector<Real> values;
     values.reserve(points.size());
     for (const auto& point : points) {
-        const Real value = expression.value_of(point.node_voltages, point.branch_currents, time_of(point));
+        const Real value = expression.value_at(point, time_of(point));
         if (!std::isfinite(value)) throw std::runtime_error("non-finite waveform value");
         values.push_back(value);
     }
@@ -232,14 +238,14 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
         waveforms.x.push_back(point.time);
     }
     waveforms.y = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
-        const auto output = solvers::output_signal(circuit, signal);
+        const auto output = measured_signal(circuit, signal);
         if (!output) {
             return std::nullopt;
         }
         std::vector<Real> y;
         y.reserve(result.timepoints.size());
         for (const auto& point : result.timepoints) {
-            y.push_back(output->value_of(point.node_voltages, point.branch_currents));
+            y.push_back(output->value_at(point));
         }
         return y;
     };
@@ -281,14 +287,14 @@ std::vector<MeasureResult> one_sweep_measures(const std::vector<MeasureConfig>& 
         }
     }
     waveforms.y = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
-        const auto output = solvers::output_signal(circuit, signal);
+        const auto output = measured_signal(circuit, signal);
         if (!output) {
             return std::nullopt;
         }
         std::vector<Real> y;
         y.reserve(last - first);
         for (std::size_t k = first; k < last; ++k) {
-            y.push_back(output->value_of(points[k].node_voltages, points[k].branch_currents));
+            y.push_back(output->value_at(points[k]));
         }
         return y;
     };

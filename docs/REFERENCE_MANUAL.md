@@ -1926,6 +1926,11 @@ commands `print`, `meas`, `tf` and `sens` of a `.control` block:
 | `i(X1.R1)`, `id(X1.X2.M3)` | of an element inside an instance |
 | `@m1[id]`, `@r1[i]`, `@m.x1.m1[id]` | the same currents, as ngspice writes them |
 
+- **The [operating values](#operating-values-of-transistors-and-diodes) of transistors and
+  diodes** are outputs too, `@m1[gm]`, `@m.x1.m1[vth]`, `@d1[gd]`: in `.PRINT DC` and `TRAN`,
+  `.MEASURE DC` and `TRAN`, `.FOUR`, `.SAVE` and `par('...')`. So `par('@m1[gm]/@m1[id]')` over
+  a `.DC` sweep gives gm/ID. They are taken at each point with the temperature that the device has
+  there. The output files hold those that `.SAVE` names.
 - **In AC the letters of a part come before the bracket,** `im(C1)`, `idb(Q1,b)`,
   `ip(M1:s)`: `r`, `i`, `m`, `p` and `db`. The terminal goes behind the name of the element.
 - **A current is positive into the terminal,** so that of a battery that
@@ -1939,7 +1944,7 @@ commands `print`, `meas`, `tf` and `sens` of a `.control` block:
   the sources and the nodes between them and the elements do not.
 - **An element in an instance with `M=2`** stands for its copies, and its current
   is the sum of theirs.
-- **A name that is no element or terminal** is left as it is, and its line names it
+- **A name that is no element, terminal or value** is left as it is, and its line names it
   in a warning or an error. A `K` and an `A` element have no currents.
 
 ngspice-47 reads such currents of elements other than voltage sources only on `.probe`
@@ -2010,6 +2015,8 @@ M1      4.79707e-05  1    1.32029  0    0.7  0.3    0.000319804  2.25e-06  0    
   `gds`, `gmb`, `vth` and `vdsat` agree with ngspice-47 in every digit it prints (run
   2026-12-25). Its capacitances of BSIM4 leave out the overlaps.
 - `IGBT`s, `SCR`s, `TRIAC`s and switches have no such values.
+- `@m1[gm]` is the same value at each point of a DC sweep or a transient
+  ([output signals](#output-signals)).
 
 ### Small-signal distortion
 

@@ -1481,6 +1481,7 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
                 const std::size_t node_count = std::min<std::size_t>(mna_.num_nodes, solution.size());
                 point.node_voltages.assign(solution.begin(), solution.begin() + node_count);
                 point.branch_currents = extract_all_branch_currents(solution);
+                point.device_values = swept.solver->circuit_.device_values(solution);
                 previous = std::move(solution);
             } else {
                 spdlog::warn("DC Sweep: Failed to converge at {} = {}{}", config.source_name, point.sweep_value,

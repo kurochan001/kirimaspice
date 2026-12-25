@@ -133,7 +133,8 @@ void RawWriter::write_dc(const std::vector<std::string>& node_names,
         variables.emplace_back(voltage_signal(name), "voltage");
     }
     for (std::size_t i = 0; i < branch_currents.size() && i < branch_names.size(); ++i) {
-        variables.emplace_back(current_signal(branch_names[i]), "current");
+        const auto signal = branch_signal(branch_names[i]);
+        variables.emplace_back(signal.name, signal.quantity);
     }
 
     auto values = build_dc_values(node_voltages, branch_currents);
@@ -178,7 +179,8 @@ void RawWriter::write_dc_sweep(const std::string& sweep_name,
         variables.emplace_back(voltage_signal(name), "voltage");
     }
     for (const auto& bname : aligned_branches) {
-        variables.emplace_back(current_signal(bname), "current");
+        const auto signal = branch_signal(bname);
+        variables.emplace_back(signal.name, signal.quantity);
     }
 
     std::ofstream out = open_stream();
@@ -246,7 +248,8 @@ void RawWriter::write_transient(const std::vector<std::string>& node_names,
     }
 
     for (const auto& bname : aligned_branches) {
-        variables.emplace_back(current_signal(bname), "current");
+        const auto signal = branch_signal(bname);
+        variables.emplace_back(signal.name, signal.quantity);
     }
 
     std::ofstream out = open_stream();

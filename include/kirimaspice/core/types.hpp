@@ -894,6 +894,14 @@ struct SimulationConfig {
     /// (X1.M1), and by the number of the terminal, what the outputs call it
     /// (X1.M1:d). The parser's read_output_probes and apply_output_probes
     std::map<std::string, std::map<std::size_t, std::string>> output_probes;
+    /// An operating value of a device that an output names, as @M1[gm]
+    /// (devices::Device::operating_values)
+    struct DeviceValue {
+        std::string signal;  ///< what the outputs call it, @X1.M1[gm]
+        std::string device;  ///< with the names of its instances, X1.M1
+        std::string value;   ///< in lower case, gm
+    };
+    std::vector<DeviceValue> device_values;
 
     /// Find a .MODEL definition by name, ignoring case as SPICE does.
     /// Elements and subcircuit expansion look models up only through this.

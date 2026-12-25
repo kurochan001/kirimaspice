@@ -155,6 +155,7 @@ struct DCSweepPoint {
     DenseVector branch_currents;                ///< Branch currents at this sweep point
     ConvergenceStatus status;                   ///< Convergence status for this point
     std::uint32_t iterations;                   ///< Number of Newton-Raphson iterations
+    DenseVector device_values{};                ///< Those that the outputs name (CircuitGraph::device_values)
 };
 
 /// DC sweep analysis results

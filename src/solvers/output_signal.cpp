@@ -6,7 +6,9 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <cctype>
+#include <regex>
 #include <stdexcept>
 
 #include "kirimaspice/util/expression_names.hpp"
@@ -83,18 +85,44 @@ std::optional<OutputSignal> output_signal(const circuit::CircuitGraph& circuit, 
 }
 
 std::optional<OutputSignal> waveform_signal(const circuit::CircuitGraph& circuit, const std::string& signal) {
+    if (const auto value = device_value_signal(circuit, signal)) return value;
     return resolve_signal(circuit, signal, true);
+}
+
+std::optional<OutputSignal> device_value_signal(const circuit::CircuitGraph& circuit, const std::string& signal) {
+    // ngspice writes a voltage of a device as v(@m1[vth]) too
+    const auto at = signal.find('@');
+    const bool in_brackets = at == 2 && signal[1] == '(' && signal.back() == ')';
+    if (at != 0 && !in_brackets) return std::nullopt;
+    const auto place = circuit.device_value(in_brackets ? signal.substr(2, signal.size() - 3) : signal);
+    if (!place) return std::nullopt;
+    OutputSignal output;
+    output.device_value = place;
+    return output;
+}
+
+/// `text` with each @<device>[<value>] as v(@<device>[<value>]), so that the
+/// expression reads it as it reads the voltage of a node
+static std::string with_device_values(const std::string& text) {
+    static const std::regex value(R"(([vViI]\(\s*)?(@[^@\[\]\s(),]+\[[A-Za-z]+\])(\s*\))?)");
+    return std::regex_replace(text, value, "v($2)");
 }
 
 WaveformExpression::WaveformExpression(const std::string& text, const circuit::CircuitGraph& circuit,
                                        const std::map<std::string, Real>& parameters,
                                        const std::map<std::string, std::string>& functions)
-    : expression_(util::substitute_parameter_names(text, parameters), functions, parameters) {
+    : expression_(util::substitute_parameter_names(with_device_values(text), parameters), functions, parameters) {
     if (expression_.reads_temperature()) throw std::runtime_error("it cannot read TEMPER");
     if (expression_.reads_frequency()) throw std::runtime_error("it cannot read HERTZ");
     if (!expression_.rates().empty()) throw std::runtime_error("it cannot take ddt()");
     for (std::size_t i = 0; i < expression_.nodes().size(); ++i) {
         const auto& name = expression_.nodes()[i];
+        if (name.starts_with('@')) {
+            const auto value = device_value_signal(circuit, name);
+            if (!value) throw std::runtime_error(fmt::format("the circuit has no value {}", name));
+            inputs_.push_back({&expression_.voltages()[i], *value});
+            continue;
+        }
         if (!circuit.has_node(name)) throw std::runtime_error(fmt::format("the analysis has no signal v({})", name));
         OutputSignal voltage;
         voltage.first = circuit.get_node_id(name);
@@ -112,13 +140,11 @@ WaveformExpression::WaveformExpression(const std::string& text, const circuit::C
     }
 }
 
-Real WaveformExpression::value_of(const DenseVector& node_voltages, const DenseVector& branch_currents, Real time) {
-    for (const auto& input : inputs_) *input.value = input.signal.value_of(node_voltages, branch_currents);
-    return expression_.evaluate(time);
-}
-
 void WaveformExpression::linearize(const DenseVector& operating_point, std::size_t nodes) {
     if (operating_point.empty()) throw std::runtime_error("missing AC operating point");
+    if (std::ranges::any_of(inputs_, [](const auto& input) { return input.signal.device_value.has_value(); })) {
+        throw std::runtime_error("the operating values of devices have no small-signal response");
+    }
     for (const auto& input : inputs_) *input.value = input.signal.value_in(operating_point, nodes);
     if (!std::isfinite(expression_.evaluate(0.0))) throw std::runtime_error("non-finite value at the AC operating point");
     slopes_.clear();

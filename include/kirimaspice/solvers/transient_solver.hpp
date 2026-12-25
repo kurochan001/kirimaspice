@@ -25,6 +25,7 @@ struct TimePoint {
     Real time;
     DenseVector node_voltages;
     DenseVector branch_currents;
+    DenseVector device_values{};  ///< Those that the outputs name (CircuitGraph::device_values)
 };
 
 /// Transient analysis results
@@ -351,6 +352,10 @@ private:
     /// @param solution Solution vector to initialize
     /// @return true if initialization succeeded
     bool initialize_dc_mode(TransientResult& result, Real t_start, DenseVector& solution);
+
+    /// The point of the results at time t: the solution, and what the outputs
+    /// read of the devices there
+    TimePoint time_point(Real t, const DenseVector& solution) const;
 
     /// Initialize simulation (DC operating point / UIC mode)
     /// @param t_start Starting time

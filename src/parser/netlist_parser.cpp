@@ -1007,6 +1007,7 @@ private:
 
         // .PROBE adds to the signals of .SAVE; without one the files hold all
         add_probe_signals(*circuit, config);
+        circuit->set_device_values(config.device_values);
 
         // Resolve control voltage source references for CCCS and CCVS
         circuit->resolve_controlled_source_references();

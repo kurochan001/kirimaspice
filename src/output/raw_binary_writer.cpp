@@ -154,7 +154,8 @@ void RawBinaryWriter::write_dc(const std::vector<std::string>& node_names,
     }
 
     for (const auto& branch : aligned_branches) {
-        vars.emplace_back(current_signal(branch), "current");
+        const auto signal = branch_signal(branch);
+        vars.emplace_back(signal.name, signal.quantity);
     }
 
     write_header(out, "DC Operating Point", "real", vars.size(), 1);
@@ -202,7 +203,8 @@ void RawBinaryWriter::write_dc_sweep(const std::string& sweep_name,
     }
 
     for (const auto& branch : aligned_branches) {
-        vars.emplace_back(current_signal(branch), "current");
+        const auto signal = branch_signal(branch);
+        vars.emplace_back(signal.name, signal.quantity);
     }
 
     write_header(out, "DC Sweep", "real", vars.size(), num_points, "DC Sweep Analysis");
@@ -271,7 +273,8 @@ void RawBinaryWriter::write_transient(const std::vector<std::string>& node_names
     }
 
     for (const auto& branch : aligned_branches) {
-        vars.emplace_back(current_signal(branch), "current");
+        const auto signal = branch_signal(branch);
+        vars.emplace_back(signal.name, signal.quantity);
     }
 
     write_header(out, "Transient Analysis", "real", vars.size(), num_points);

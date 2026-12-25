@@ -214,8 +214,7 @@ bool TransientSolver::run_fourier_analysis(const TransientResult& result,
     signal.reserve(result.timepoints.size());
     for (const auto& tp : result.timepoints) {
         time.push_back(tp.time);
-        signal.push_back(expression ? expression->value_of(tp.node_voltages, tp.branch_currents, tp.time)
-                                    : output->value_of(tp.node_voltages, tp.branch_currents));
+        signal.push_back(expression ? expression->value_at(tp, tp.time) : output->value_at(tp));
     }
 
     if (time.empty()) {
@@ -1315,18 +1314,20 @@ void TransientSolver::initialize_uic_mode(TransientResult& result, Real t_start,
     if (jumps) arrivals_.insert(2.0 * kStepRounding * longest_step(timestep));
 
     // Save initial state (t=t_start)
-    TimePoint initial_tp;
-    initial_tp.time = t_start;
-    initial_tp.node_voltages.assign(solution.begin(), solution.begin() + mna_.num_nodes);
-    initial_tp.branch_currents.assign(solution.begin() + mna_.num_nodes, solution.end());
-
-    result.timepoints.push_back(initial_tp);
+    result.timepoints.push_back(time_point(t_start, solution));
 
     if (!config_.ic.empty()) {
         spdlog::debug("Initial conditions (t={}) set from .IC directive", t_start);
     } else {
         spdlog::debug("Initial conditions (t={}) set to zero (UIC mode)", t_start);
     }
+}
+
+TimePoint TransientSolver::time_point(Real t, const DenseVector& solution) const {
+    const auto branches = solution.begin() + static_cast<std::ptrdiff_t>(mna_.num_nodes);
+    return {t, DenseVector(solution.begin(), branches),
+            DenseVector(branches, branches + static_cast<std::ptrdiff_t>(mna_.num_branches)),
+            circuit_.device_values(solution)};
 }
 
 bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
@@ -1370,20 +1371,7 @@ bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
     }
 
     // Save initial state (t=t_start) with DC operating point
-    TimePoint initial_tp;
-    initial_tp.time = t_start;
-    initial_tp.node_voltages.resize(mna_.num_nodes);
-    for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
-        initial_tp.node_voltages[i] = solution[i];  // Exclude GND
-    }
-    initial_tp.branch_currents.resize(mna_.num_branches);
-
-    // Extract branch currents from DC solution
-    for (std::size_t i = 0; i < mna_.num_branches; ++i) {
-        initial_tp.branch_currents[i] = solution[mna_.num_nodes + i];
-    }
-
-    result.timepoints.push_back(initial_tp);
+    result.timepoints.push_back(time_point(t_start, solution));
 
     spdlog::debug("Initial conditions (t={}) set from DC operating point", t_start);
     return true;
@@ -1500,19 +1488,7 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
                              timestep_history_.size(), accepted_dt);
 
                 // Save timepoint
-                TimePoint tp;
-                tp.time = t;
-                tp.node_voltages.resize(mna_.num_nodes);
-                tp.branch_currents.resize(mna_.num_branches);
-
-                for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
-                    tp.node_voltages[i] = solution[i];
-                }
-                for (std::size_t i = 0; i < mna_.num_branches; ++i) {
-                    tp.branch_currents[i] = solution[mna_.num_nodes + i];
-                }
-
-                result.timepoints.push_back(tp);
+                result.timepoints.push_back(time_point(t, solution));
 
                 // Update timestep for next iteration
                 dt = next_dt;
@@ -1661,19 +1637,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
     if (!follow_corners(t, dt)) step_count++;
 
     // Save timepoint
-    TimePoint tp;
-    tp.time = t;
-    tp.node_voltages.resize(mna_.num_nodes);
-    tp.branch_currents.resize(mna_.num_branches);
-
-    for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
-        tp.node_voltages[i] = solution[i];
-    }
-    for (std::size_t i = 0; i < mna_.num_branches; ++i) {
-        tp.branch_currents[i] = solution[mna_.num_nodes + i];
-    }
-
-    result.timepoints.push_back(std::move(tp));
+    result.timepoints.push_back(time_point(t, solution));
 
     // Track accepted step count for LTE warm-up/order control
     update_history_count();

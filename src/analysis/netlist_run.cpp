@@ -167,14 +167,17 @@ public:
         }
         const auto open = name.find('(');
         const auto part = mode == SimMode::AC ? solvers::ac_part_of(name.substr(0, open)) : std::nullopt;
-        const auto signal = solvers::output_signal(circuit_, part ? name.substr(0, 1) + name.substr(open) : name);
+        const auto value = mode == SimMode::AC ? std::nullopt : solvers::device_value_signal(circuit_, name);
+        const auto signal =
+            value ? value : solvers::output_signal(circuit_, part ? name.substr(0, 1) + name.substr(open) : name);
         if (!signal) {
             throw std::invalid_argument(fmt::format("{} names no node or voltage source of the circuit", name));
         }
         if (mode == SimMode::TRANSIENT) {
             const auto& last = transient().timepoints.back();
-            return signal->value_of(last.node_voltages, last.branch_currents);
+            return signal->value_at(last);
         }
+        if (signal->device_value) return circuit_.device_values(operating_point())[*signal->device_value];
         const std::size_t nodes = circuit_.num_nodes() - 1;
         if (mode == SimMode::AC) {
             const auto value = signal->value_in(ac().frequency_points.back().solution, nodes);
@@ -203,18 +206,18 @@ void add_operating_point(NetlistRunResult& run, const circuit::CircuitGraph& cir
                          const SimulationConfig& config, const DenseVector& solution) {
     const auto nodes = circuit.get_node_names();
     const auto branches = circuit.branch_names();
-    const output::SavedSignals saved(config.output, nodes, branches, circuit.probe_nodes());
+    const output::SavedSignals saved(config.output, nodes, branches, circuit.probe_nodes(), circuit.device_value_names());
     const auto split = solution.begin() + static_cast<std::ptrdiff_t>(std::min(nodes.size() - 1, solution.size()));
     auto add = [&](char kind, const std::vector<std::string>& names, const DenseVector& values) {
         for (std::size_t k = 0; k < names.size() && k < values.size(); ++k) {
-            run.names.push_back(fmt::format("{}({})", kind, names[k]));
+            run.names.push_back(names[k].starts_with('@') ? names[k] : fmt::format("{}({})", kind, names[k]));
             run.values.push_back(values[k]);
         }
     };
     auto node_names = saved.node_names();
     node_names.erase(node_names.begin());  // the ground
     add('v', node_names, saved.nodes(DenseVector(solution.begin(), split)));
-    add('i', saved.branch_names(), saved.branches(DenseVector(split, solution.end())));
+    add('i', saved.branch_names(), saved.branches(DenseVector(split, solution.end()), circuit.device_values(solution)));
 }
 
 std::vector<Real> outputs_of(circuit::CircuitGraph& circuit, const SimulationConfig& config, SimMode signals,

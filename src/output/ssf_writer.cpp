@@ -254,7 +254,7 @@ void SSFWriter::init_dc_metadata(const std::vector<std::string>& node_names,
     // Add branch current signals (with filtering)
     for (size_t i = 0; i < branch_names.size(); ++i) {
         const auto& branch_name = branch_names[i];
-        std::string signal_name = current_signal(branch_name);
+        const auto [signal_name, quantity, unit] = branch_signal(branch_name);
 
         // Check if signal should be saved
         if (!should_save_signal(signal_name)) {
@@ -276,8 +276,8 @@ void SSFWriter::init_dc_metadata(const std::vector<std::string>& node_names,
         signals_.push_back(sig);
 
         metadata_[fmt::format("signal.{}.name", signal_id)] = sig.name;
-        metadata_[fmt::format("signal.{}.quantity", signal_id)] = "current";
-        metadata_[fmt::format("signal.{}.unit", signal_id)] = "A";
+        metadata_[fmt::format("signal.{}.quantity", signal_id)] = quantity;
+        metadata_[fmt::format("signal.{}.unit", signal_id)] = unit;
         metadata_[fmt::format("signal.{}.device", signal_id)] = branch_name;
 
         ++signal_id;
@@ -373,7 +373,7 @@ void SSFWriter::init_transient_metadata(const solvers::TransientResult& result,
     // Add branch current signals (with filtering)
     for (size_t i = 0; i < branch_names.size(); ++i) {
         const auto& branch_name = branch_names[i];
-        std::string signal_name = current_signal(branch_name);
+        const auto [signal_name, quantity, unit] = branch_signal(branch_name);
 
         // Check if signal should be saved
         if (!should_save_signal(signal_name)) {
@@ -395,8 +395,8 @@ void SSFWriter::init_transient_metadata(const solvers::TransientResult& result,
         signals_.push_back(sig);
 
         metadata_[fmt::format("signal.{}.name", signal_id)] = sig.name;
-        metadata_[fmt::format("signal.{}.quantity", signal_id)] = "current";
-        metadata_[fmt::format("signal.{}.unit", signal_id)] = "A";
+        metadata_[fmt::format("signal.{}.quantity", signal_id)] = quantity;
+        metadata_[fmt::format("signal.{}.unit", signal_id)] = unit;
         metadata_[fmt::format("signal.{}.device", signal_id)] = branch_name;
 
         ++signal_id;

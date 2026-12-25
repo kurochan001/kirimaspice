@@ -210,9 +210,11 @@ std::optional<Terminal> find_terminal(const Scopes& scopes, const std::string& p
 /// i(<element>:<terminal>), id(<element>) and so on, ix(<X element>:<pin>) and
 /// ngspice's @<element>[id]. The letters of a part in AC, idb(R1), stay:
 /// use(terminal, whole, i): `whole` when no terminal was named, and `i` the
-/// text before the bracket. What names no element stays as it is.
-template <class Use>
-std::string map_currents(const std::string& text, const Scopes& scopes, const Use& use) {
+/// text before the bracket. Another @<element>[<value>] is an operating value
+/// of the element, for which value(name of the element, value) gives the text,
+/// if any. What names no element stays as it is.
+template <class Use, class Value>
+std::string map_currents(const std::string& text, const Scopes& scopes, const Use& use, const Value& value) {
     static const std::regex current(
         R"(([iI])([A-Za-z]{0,2})\(\s*([^(),\s'"{}]+)\s*(?:,\s*([^(),\s'"{}]+)\s*)?\)|@([^@\[\]\s(),]+)\[([A-Za-z]+)\])");
     std::string out;
@@ -229,7 +231,15 @@ std::string map_currents(const std::string& text, const Scopes& scopes, const Us
         if (m[5].matched) {
             const std::string parameter = util::to_upper_copy(m[6].str());
             element = m[5].str();
-            if (parameter[0] != 'I' || parameter.size() > 2) continue;
+            if (parameter[0] != 'I' || parameter.size() > 2) {
+                const auto [found, written] = find_element(scopes, element);
+                const auto name = found ? value(written, m[6].str()) : std::optional<std::string>();
+                if (!name) continue;
+                out.append(rest, begin);
+                out += util::equals_icase(*name, m[0].str()) ? m[0].str() : *name;
+                rest = begin + m.length();
+                continue;
+            }
             // The one current of a diode has the name id
             const char type = static_cast<char>(std::toupper(static_cast<unsigned char>(element[0])));
             terminal = type == 'D' && parameter == "ID" ? "" : parameter.substr(1);
@@ -280,6 +290,15 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
     const auto probe = [&](const Terminal& terminal) {
         if (!terminal.own_current) config.output_probes[terminal.element].try_emplace(terminal.index, terminal.label);
     };
+    const auto device_value = [&](const std::string& element, std::string value) -> std::optional<std::string> {
+        std::ranges::transform(value, value.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const std::string signal = "@" + element + "[" + value + "]";
+        auto& values = config.device_values;
+        if (!std::ranges::contains(values, signal, &SimulationConfig::DeviceValue::signal)) {
+            values.push_back({signal, element, value});
+        }
+        return signal;
+    };
     std::vector<std::string> lines;
     std::istringstream input(content);
     for (std::string line; std::getline(input, line);) lines.push_back(line);
@@ -289,7 +308,7 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
             lines[number - 1] = map_currents(line, scopes, [&](const Terminal& terminal, bool, const std::string& head) {
                 probe(terminal);
                 return head + "(" + terminal.label + ")";
-            });
+            }, device_value);
         } else if (word == ".PROBE" && !in_control) {
             // Without a terminal every one of the element, as in ngspice-47
             const auto all_of = [&](const std::string& path) {
@@ -309,7 +328,7 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
                 if (whole) return all_of(terminal.element);
                 probe(terminal);
                 return "i(" + terminal.label + ")";
-            });
+            }, [](const std::string&, const std::string&) { return std::optional<std::string>(); });
             const auto tokens = util::split_netlist_line(changed);
             if (std::ranges::any_of(tokens, [](const auto& t) { return util::equals_icase(t, "alli"); })) {
                 changed = tokens[0];

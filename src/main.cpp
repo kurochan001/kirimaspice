@@ -131,9 +131,9 @@ struct PrintColumn {
     std::string whole;  // the signal without that letter
     std::shared_ptr<solvers::WaveformExpression> expression = nullptr;  // of par('...'), in place of the signal
 
-    Real value_of(const DenseVector& node_voltages, const DenseVector& branch_currents, Real time) const {
-        return expression ? expression->value_of(node_voltages, branch_currents, time)
-                          : signal.value_of(node_voltages, branch_currents);
+    template <class Point>
+    Real value_at(const Point& point, Real time) const {
+        return expression ? expression->value_at(point, time) : signal.value_at(point);
     }
 };
 
@@ -167,7 +167,11 @@ static std::vector<PrintColumn> print_columns(const std::string& analysis, const
         }
         const auto output = solvers::waveform_signal(circuit, base);
         if (!output) {
-            spdlog::warn(".PRINT {} {}: no such node or voltage source; left out", analysis, signal);
+            spdlog::warn(".PRINT {} {}: no such node, element or value; left out", analysis, signal);
+            continue;
+        }
+        if (output->device_value && (analysis == "AC" || analysis == "DISTO")) {
+            spdlog::warn(".PRINT {} {}: an operating value has no small-signal response; left out", analysis, signal);
             continue;
         }
         columns.push_back({signal, *output, part, base});
@@ -222,7 +226,7 @@ static void print_transient_table(const std::vector<std::string>& signals,
         result.timepoints.size(), [&](std::size_t row) { return std::vector<Real>{result.timepoints[row].time}; },
         [&](std::size_t row, const PrintColumn& c) {
             const auto& point = result.timepoints[row];
-            return c.value_of(point.node_voltages, point.branch_currents, point.time);
+            return c.value_at(point, point.time);
         });
 }
 
@@ -241,7 +245,7 @@ static void print_dc_sweep_table(const std::vector<std::string>& signals, const 
             return x;
         },
         [&](std::size_t row, const PrintColumn& c) {
-            return c.value_of(result.points[row].node_voltages, result.points[row].branch_currents, 0.0);
+            return c.value_at(result.points[row], 0.0);
         });
 }
 
@@ -416,7 +420,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const auto branch_names = circuit->branch_names();
     // The signals the output files hold: all, or those of .SAVE
     const auto probe_nodes = circuit->probe_nodes();
-    const output::SavedSignals saved(config.output, node_names, branch_names, probe_nodes);
+    const output::SavedSignals saved(config.output, node_names, branch_names, probe_nodes,
+                                     circuit->device_value_names());
 
     // What a PARAM measure may name beside the measures of its analysis
     const measure::MeasureNames measure_names{config.global_params, config.global_funcs};
@@ -587,26 +592,28 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                            solution.begin() + available_nodes + branch_count);
                 }
 
+                const DenseVector device_values = circuit->device_values(solution);
+
                 // Write SSF/RAW outputs
                 if (output_file && !runs(Kind::TRAN)) {
                     spdlog::info("Writing DC results to SSF: {}", *output_file);
                     output::SSFWriter writer(*output_file);
-                    writer.write_dc_analysis(saved.nodes(node_voltages), saved.node_names(), saved.branches(branch_currents),
-                                             saved.branch_names());
+                    writer.write_dc_analysis(saved.nodes(node_voltages), saved.node_names(),
+                                             saved.branches(branch_currents, device_values), saved.branch_names());
                     spdlog::info("SSF file written successfully");
                 }
 
                 if (raw_output_file) {
                     output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
                     raw_writer.write_dc(saved.node_names(), saved.nodes(node_voltages), saved.branch_names(),
-                                        saved.branches(branch_currents));
+                                        saved.branches(branch_currents, device_values));
                     raw_append_mode = true;
                 }
 
                 if (raw_binary_output_file) {
                     output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
                     raw_binary_writer.write_dc(saved.node_names(), saved.nodes(node_voltages), saved.branch_names(),
-                                               saved.branches(branch_currents));
+                                               saved.branches(branch_currents, device_values));
                     raw_binary_append_mode = true;
                 }
             } else {

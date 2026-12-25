@@ -1233,6 +1233,22 @@ public:
     /// The current unknown of a source, or of a label, named in an expression.
     std::optional<BranchId> current_branch(const std::string& name) const;
 
+    /// The operating values of devices that the outputs name (@M1[gm])
+    void set_device_values(std::vector<SimulationConfig::DeviceValue> values);
+
+    /// What the outputs call them, in their order; "" for one that the
+    /// circuit does not have
+    std::vector<std::string> device_value_names() const;
+
+    /// The place of such a signal in device_values, or nothing for one that
+    /// the circuit does not have
+    std::optional<std::size_t> device_value(const std::string& signal) const;
+
+    /// Their values at a solution of the circuit (the node voltages, then the
+    /// branch currents), at the temperature that the devices have now. The
+    /// analyses call it at each point that they keep.
+    DenseVector device_values(const DenseVector& solution) const;
+
     /// Resolve inductor references for MutualInductance devices
     /// This must be called after all devices are added, before running simulation
     void resolve_mutual_inductance_references();
@@ -1314,6 +1330,7 @@ private:
     std::unordered_map<std::string, std::shared_ptr<devices::Device>> device_map_; ///< Device name → pointer
     std::set<std::string> probes_;                      ///< mark_probe: the sources' keys
     std::map<std::string, std::string> branch_labels_;  ///< label_branch: by the source's key, the label
+    std::vector<SimulationConfig::DeviceValue> device_values_;  ///< set_device_values
     std::vector<std::shared_ptr<devices::Device>> voltage_sources_; ///< Voltage sources, for branch current management
     std::string title_;                                    ///< Circuit title
     NodeId next_node_id_;                                  ///< Next node ID counter
