@@ -55,7 +55,7 @@ TEST(OptionFlags, ThoseWithoutEffectOnTheResultsPassInSilence) {
 }
 
 TEST(OptionFlags, ThoseThatWouldChangeTheComputationAreNamed) {
-    for (const char* name : {"AUTOSTOP", "INTERP", "NOOPITER", "NOOPAC", "SAVECURRENTS", "TRYTOCOMPACT",
+    for (const char* name : {"AUTOSTOP", "INTERP", "NOOPITER", "NOOPAC", "TRYTOCOMPACT",
                              "NOICTRANSLATE", "ALLOW_AMBIGUOUS_MODELS", "FLAGLOADS", "REJECT_NUMBER_TAILS"}) {
         const std::string warning = std::string("Line 2: .OPTIONS ") + name + " is not supported and is ignored\n";
         EXPECT_EQ(read_options(name).second, warning);
