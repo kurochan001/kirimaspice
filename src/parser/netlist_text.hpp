@@ -10,6 +10,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -27,6 +28,8 @@ std::string without_comments(std::string_view text, bool has_title);
 std::string read_netlist_file(std::ifstream& file, bool has_title);
 std::string preprocess_continuations(const std::string& content);
 std::string braces_for_quotes(const std::string& content);
+std::string functions_of_param_lines(const std::string& content);
+std::string braces_for_parameter_names(const std::string& content, const std::map<std::string, Real>& global_params);
 std::string preprocess_includes(
     const std::string& content,
     const std::filesystem::path& base_path,

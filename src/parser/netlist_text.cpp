@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -225,6 +226,203 @@ std::string braces_for_quotes(const std::string& content) {
         out += line;
         out += '\n';
     }
+    return out;
+}
+
+// The netlist with each function that a .PARAM line defines, .param f(x)='2*x',
+// written as the .FUNC line it means, as ngspice reads it. The function stands
+// alone on its line.
+std::string functions_of_param_lines(const std::string& content) {
+    std::istringstream input(content);
+    std::string out;
+    out.reserve(content.size());
+    std::string line;
+    for (bool title = true; std::getline(input, line); title = false) {
+        const auto text = util::trim_copy(line);
+        const auto name = text.find_first_not_of(" \t", 6);
+        const auto open = text.find('(');
+        const auto close = text.find(')', open);
+        const auto equals = close == std::string::npos ? close : text.find_first_not_of(" \t", close + 1);
+        if (!title && util::starts_with_icase(text, ".PARAM") && name != std::string::npos && name > 6 &&
+            open < text.find_first_of("={") && equals != std::string::npos && text[equals] == '=') {
+            const auto body = util::trim_copy(text.substr(equals + 1));
+            line = fmt::format(".FUNC {} {}", text.substr(name, close + 1 - name),
+                               body.starts_with('{') ? body : "{" + body + "}");
+        }
+        out += line;
+        out += '\n';
+    }
+    return out;
+}
+
+namespace {
+
+struct Word {
+    std::size_t begin, end;  // its place in a line
+};
+
+// Behind the '}' of the expression that begins at `open`
+std::size_t behind_braces(const std::string& line, std::size_t open) {
+    int depth = 0;
+    for (std::size_t i = open; i < line.size(); ++i) {
+        depth += (line[i] == '{') - (line[i] == '}');
+        if (depth == 0) return i + 1;
+    }
+    return line.size();
+}
+
+bool in_name(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+// The names between two places of a line that stand for themselves, between
+// blanks, commas and parentheses. What is in braces is an expression, and a
+// name before '=' is that of an argument. With `after_equals`, those alone
+// that follow an '=', directly or as a further part of a list, ic=v0,v1.
+std::vector<Word> single_names(const std::string& line, std::size_t begin, bool after_equals) {
+    std::vector<Word> words;
+    const auto next = [&](std::size_t i) { return std::min(line.find_first_not_of(" \t", i), line.size()); };
+    char before = ' ';  // the last character that was no blank, or the one that a list follows
+    for (std::size_t i = next(begin); i < line.size(); i = next(i)) {
+        if (line[i] == '{') {
+            i = behind_braces(line, i);
+            before = before == '=' && next(i) < line.size() && line[next(i)] == ',' ? '=' : 'x';
+            continue;
+        }
+        if (std::strchr("=(),", line[i])) {
+            if (line[i] != ',' || before != '=') before = line[i];
+            ++i;
+            continue;
+        }
+        const std::size_t end = std::min(line.find_first_of(" \t=(),{", i), line.size());
+        const bool is_name = !std::isdigit(static_cast<unsigned char>(line[i])) &&
+            std::all_of(line.begin() + static_cast<std::ptrdiff_t>(i), line.begin() + static_cast<std::ptrdiff_t>(end), in_name);
+        const std::size_t follows = next(end);
+        const char after = follows < line.size() ? line[follows] : ' ';
+        const bool named = after == '=' || (after == '(' && follows == end);
+        if (is_name && !named && (!after_equals || before == '=')) words.push_back({i, end});
+        before = before == '=' && after == ',' ? '=' : 'x';
+        i = end;
+    }
+    return words;
+}
+
+}  // namespace
+
+// The netlist with each parameter that stands alone for a value, R1 a b rv or
+// M1 d g s b nch w=wn, written in braces, as ngspice-47 reads the lines of
+// elements, of .MODEL and of .SUBCKT. Where a value may stand and the word is
+// the name of a parameter, it is the parameter, also if a .MODEL has the name;
+// a word that no parameter has stays, for the line's parser to name. In a
+// .SUBCKT its own parameters count too. Expressions need their braces or
+// quotes, and so do the values of the other directives.
+std::string braces_for_parameter_names(const std::string& content, const std::map<std::string, Real>& global_params) {
+    static const std::set<std::string> kSourceWords = {"DC", "AC", "PULSE", "SIN", "EXP", "PWL", "SFFM", "AM", "TRNOISE",
+                                                       "TRRANDOM", "DISTOF1", "DISTOF2", "PORTNUM", "Z0"};
+    std::vector<std::string> lines;
+    std::istringstream input(content);
+    for (std::string line; std::getline(input, line);) lines.push_back(std::move(line));
+
+    // The names of the parameters of each .SUBCKT, by its line: those of the
+    // line itself and of the .PARAM lines of its body
+    const auto directive_of = [](const std::string& line) {
+        const std::size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] != '.') return std::string();
+        return util::to_upper_copy(line.substr(first, line.find_first_of(" \t", first) - first));
+    };
+    std::map<std::size_t, std::set<std::string>> own_names;
+    std::vector<std::size_t> open;
+    for (std::size_t i = 1; i < lines.size(); ++i) {
+        const std::string directive = directive_of(lines[i]);
+        if (directive == ".SUBCKT") open.push_back(i);
+        if (directive == ".ENDS" && !open.empty()) open.pop_back();
+        if (open.empty() || (directive != ".SUBCKT" && directive != ".PARAM")) continue;
+        for (const auto& token : util::split_netlist_line(lines[i])) {
+            if (const auto equals = token.find('='); equals != std::string::npos) {
+                own_names[open.back()].insert(util::to_upper_copy(token.substr(0, equals)));
+            }
+        }
+    }
+    if (global_params.empty() && own_names.empty()) return content;
+
+    std::set<std::string> global_names;
+    for (const auto& [name, value] : global_params) global_names.insert(util::to_upper_copy(name));
+    const auto is_parameter = [&](const std::string& name) {
+        return global_names.contains(name) ||
+            std::ranges::any_of(open, [&](std::size_t line) { return own_names[line].contains(name); });
+    };
+
+    open.clear();
+    bool inside_control = false;
+    for (std::size_t i = 1; i < lines.size(); ++i) {
+        std::string& line = lines[i];
+        const std::size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos) continue;
+        const std::string directive = directive_of(line);
+        if (directive == ".CONTROL") inside_control = true;
+        if (directive == ".ENDC") inside_control = false;
+        if (directive == ".ENDS" && !open.empty()) open.pop_back();
+        if (directive == ".SUBCKT") open.push_back(i);
+        const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(line[first])));
+        if (inside_control || (letter == '.' ? directive != ".SUBCKT" && directive != ".MODEL" : !std::isalpha(letter)) ||
+            letter == 'B') {
+            continue;
+        }
+
+        std::vector<Word> values = single_names(line, first, true);
+        if (letter != '.') {
+            // The words without '=' that stand for a value, by the element
+            std::vector<Word> words;
+            for (std::size_t at = first; at < line.size();) {
+                std::size_t end = at;
+                while (end < line.size() && line[end] != ' ' && line[end] != '\t') {
+                    end = line[end] == '{' ? behind_braces(line, end) : end + 1;
+                }
+                words.push_back({at, end});
+                at = std::min(line.find_first_not_of(" \t", end), line.size());
+            }
+            const auto behind = [&](std::size_t count) {
+                return words.size() > count ? single_names(line, words[count].begin, false) : std::vector<Word>{};
+            };
+            std::vector<Word> more;
+            switch (letter) {
+                case 'R': case 'C': case 'L':
+                case 'V': case 'I':
+                    more = behind(3);
+                    if (letter == 'V' || letter == 'I') {
+                        std::erase_if(more, [&](const Word& w) {
+                            return kSourceWords.contains(util::to_upper_copy(line.substr(w.begin, w.end - w.begin)));
+                        });
+                    }
+                    break;
+                case 'E': case 'G': case 'F': case 'H': {
+                    // The gain is the last word; the other forms have more or
+                    // fewer words, or an expression
+                    const std::size_t count = letter == 'E' || letter == 'G' ? 5 : 4;
+                    if (words.size() == count + 1 || (words.size() > count && line.find('=', words[count].end) != std::string::npos)) {
+                        more = behind(count);
+                        if (!more.empty() && more.front().begin == words[count].begin) more.resize(1);
+                        else more.clear();
+                    }
+                    break;
+                }
+                case 'K':
+                    if (words.size() > 3) more = behind(words.size() - 1);
+                    break;
+                default:
+                    break;
+            }
+            values.insert(values.end(), more.begin(), more.end());
+        }
+        std::ranges::sort(values, {}, &Word::begin);
+        for (auto word = values.rbegin(); word != values.rend(); ++word) {
+            if (word != values.rbegin() && word->begin == std::prev(word)->begin) continue;
+            if (!is_parameter(util::to_upper_copy(line.substr(word->begin, word->end - word->begin)))) continue;
+            line.insert(word->end, "}");
+            line.insert(word->begin, "{");
+        }
+    }
+    std::string out;
+    out.reserve(content.size());
+    for (const auto& line : lines) out += line + '\n';
     return out;
 }
 

@@ -1681,6 +1681,50 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(statistics.stdev(values), deviation, delta=5 * deviation / math.sqrt(2 * runs))
         self.assertEqual(self.monte_carlo(f"{deck}.mc 20 tran seed=5\n.end\n")[2]["noise"], columns["noise"][:20])
 
+    def test_a_parameter_alone_stands_for_its_value(self):
+        # R1 a 0 rv for R1 a 0 {rv}: ngspice-47 gives the same values
+        nmos = ".model nch nmos level=1 vto=0.7 kp=100u\n"
+        cases = {
+            "resistor": (".param rv=2k\nV1 a 0 1\nR1 a 0 rv\n", "I(V1)", -0.5e-3),
+            "the parameter before the model": (".param rm=2k\nV1 a 0 1\nR1 a 0 rm\n.model rm r(r=500)\n", "I(V1)", -0.5e-3),
+            "by name and TC": (".param rv=1k t1=1m t2=0\nV1 a 0 1\nR1 a 0 r=rv tc=t1 t2\n.temp 127\n", "I(V1)", -1e-3 / 1.1),
+            "DC value": (".param vdd=2\nV1 a 0 vdd\nR1 a 0 1k\n", "V(a)", 2),
+            "DC value by name": (".param Vdd=2\nV1 a 0 DC vDD AC 1\nR1 a 0 1k\n", "V(a)", 2),
+            "current": (".param i0=2m\nI1 0 a i0\nR1 a 0 1k\n", "V(a)", 2),
+            "waveform": (".param v0=0.5 tr=1n\nV1 a 0 pulse(v0 2 0 tr,tr 1u 2u)\nR1 a 0 1k\n", "V(a)", 0.5),
+            "gain of E": (".param k=3\nV1 a 0 1\nE1 b 0 a 0 k\nR1 b 0 1k\n", "V(b)", 3),
+            "gain of G": (".param g=3m\nV1 a 0 1\nG1 0 b a 0 g m=2\nR1 b 0 1k\n", "V(b)", 6),
+            "gain of F": (".param k=3\nV1 a 0 1\nR2 a 0 1k\nF1 0 b V1 k\nR1 b 0 1k\n", "V(b)", -3),
+            "expression of E": (".param k=3\nV1 a 0 1\nE1 b 0 VALUE={v(a)* k }\nR1 b 0 1k\n", "V(b)", 3),
+            "transistor": (".param wn=2u lmin=1u\nV1 a 0 1.5\nM1 a a 0 0 nch W=wn L = lmin\n" + nmos, "I(V1)", -64e-6),
+            "model": (".param v=0.5\nV1 a 0 1.5\nM1 a a 0 0 n1 W=1u L=1u\n.model n1 nmos (vto=v kp=1e-4)\n", "I(V1)", -50e-6),
+            "subcircuit": (".param r=2k\nV1 a 0 1\nX1 a 0 s rr=r\n.subckt s a b rr=1k\nR1 a b rr\n.ends\n", "I(V1)", -0.5e-3),
+            "default of a subcircuit": (".param r=2k\nV1 a 0 1\nX1 a 0 s\n.subckt s a b rr=r\nR1 a b rr\n.ends\n", "I(V1)", -0.5e-3),
+            "own parameter first": (".param r=4k\nV1 a 0 1\nX1 a 0 s\n.subckt s a b r=2k\nR1 a b r\n.ends\n", "I(V1)", -0.5e-3),
+            "own .param": ("V1 a 0 1\nX1 a 0 s\n.subckt s a b\nR1 a b rx\n.param rx=2k\n.ends\n", "I(V1)", -0.5e-3),
+            "function on .param": (".param f(x, y)='x*y'\nV1 a 0 {f(2,3)}\nR1 a 0 1k\n", "V(a)", 6),
+        }
+        for name, (deck, signal, value) in cases.items():
+            with self.subTest(form=name):
+                result, _ = self.run_deck(f"t\n{deck}.op\n.end\n")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                found = re.search(rf"^{re.escape(signal)} = (\S+)", result.stdout, re.M | re.I)
+                self.assertIsNotNone(found, result.stdout)
+                self.assertAlmostEqual(float(found.group(1)), value, delta=2e-6 * abs(value))
+
+    def test_what_is_no_parameter_alone_stays_as_written(self):
+        # A node and a model may have the name of a parameter; ac is a keyword; an
+        # expression needs its braces, and the values of the directives do too
+        result, _ = self.run_deck("t\n.param a=5 nch=3 ac=2\nV1 a 0 1.5 ac\nM1 a a 0 0 nch W=1u L=1u\n"
+                                  ".model nch nmos level=1 vto=0.5 kp=1e-4\n.op\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("V(a) = 1.5 V", result.stdout)
+        for line in ("R1 a 0 2*r", "R1 a 0 1k tc1=foo", "R1 a 0 1k\n.tran 1n r"):
+            with self.subTest(line=line):
+                result, _ = self.run_deck(f"t\n.param r=1k\nV1 a 0 1\n{line}\n.op\n.end\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertRegex(result.stderr, r"line [45]: .*Invalid number format")
+
     def test_random_sources_with_too_short_an_interval(self):
         result, _ = self.run_deck("t\nV1 a 0 TRNOISE(1m 1f)\nR1 a 0 1k\n.tran 1u 1m\n.end\n")
         self.assertNotEqual(result.returncode, 0)

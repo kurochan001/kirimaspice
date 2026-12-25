@@ -790,7 +790,7 @@ public:
     ) {
         std::string content;
         try {
-            content = circuit::behavioral_lines(braces_for_quotes(netlist));
+            content = circuit::behavioral_lines(functions_of_param_lines(braces_for_quotes(netlist)));
         } catch (const circuit::LineError& e) {
             throw ParseError(e.what(), e.line);
         }
@@ -943,7 +943,9 @@ private:
         // of an .IF, including definitions that follow the conditional.
         read_global_definitions(content, state);
         std::string preprocessed_content = read_output_probes(
-            evaluate_directive_values(write_out_like_cards(preprocess_conditionals(content, eval)), eval), config);
+            evaluate_directive_values(
+                braces_for_parameter_names(write_out_like_cards(preprocess_conditionals(content, eval)),
+                                           config.global_params), eval), config);
 
         // Preprocess .CONTROL/.ENDC blocks
         ControlBlock control_block;

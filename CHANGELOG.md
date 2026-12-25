@@ -18,6 +18,11 @@
   expressions,** `.tran {tau/100} {5*tau}`, as in ngspice-47. They were errors, and in
   `.OPTIONS` warnings. A number that cannot be read is now named with its line.
   [Expressions](docs/REFERENCE_MANUAL.md#expressions)
+- **The name of a parameter stands for its value without braces,** `R1 a b rv`,
+  `M1 d g s b nch W=wn`, on the lines of elements, `.MODEL` and `.SUBCKT`, as in ngspice-47,
+  and `.param f(x)='2*x'` defines a function. They were errors, but where an `R`, `C` or `L`
+  line named a parameter and a `.MODEL` of one name: now the parameter counts.
+  [Expressions](docs/REFERENCE_MANUAL.md#expressions)
 - **`PWL` repeats with `R=<time>` and starts later with `TD=<delay>`, and the waveform
   `AM` is there,** as in ngspice-47. They were errors. The transient sets a point
   on the `TD` of `AM` and `SFFM`, where they jump from 0.
