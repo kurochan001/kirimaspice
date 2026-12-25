@@ -20,11 +20,16 @@ on a small netlist on the same day. The manual is summarized, not quoted.
   `M` (10⁻³), `U` (10⁻⁶), `N` (10⁻⁹), `P` (10⁻¹²), `F` (10⁻¹⁵), `A`
   (10⁻¹⁸). Letters after a number that are not a scale factor, and letters
   after a scale factor, are ignored. So `M` and `m` are both milli,
-  `10MHz` is 10×10⁻³, and `1A` is 10⁻¹⁸.
+  `10MHz` is 10×10⁻³, and `1A` is 10⁻¹⁸. Between two whole numbers a scale
+  factor, or `R` for 1, also stands for the decimal point: `4k7` is 4700 and
+  `4R7` is 4.7, in expressions too.
 - **ngspice:** sections 2.1.3.2 (table 2.1) and 2.1.3.3. A resistor of `1M`
-  was 1 mΩ; `1MEG` was 1 MΩ.
+  was 1 mΩ; `1MEG` was 1 MΩ. A resistor of `4k7` was 4 kΩ, and 4.7 kΩ in the
+  LT mode (section 12.11.6), which LTspice's help gives for its numbers; this
+  rule follows the latter two.
 - **Before:** upper-case `M`, and `M` followed by `H`, `O`, `V`, `W`, `S`
-  or `F`, was 10⁶; `MIL` and `A` were not scale factors.
+  or `F`, was 10⁶; `MIL` and `A` were not scale factors. `4k7` was an
+  error, and 40007 in an expression.
 
 ## 2. Inputs of AC analysis
 

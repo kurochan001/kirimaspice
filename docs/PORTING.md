@@ -196,7 +196,10 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
 ### Names and numbers
 
-- [ ] **Nothing but letters after a number.** ngspice-47 reads `1k5` as 1k
+- [ ] **`4k7` is 4700.** ngspice-47 reads 4000, and 4700 only for resistors and
+  capacitors in its LT mode; here the [scale factor may stand for the decimal
+  point](REFERENCE_MANUAL.md#numbers) in every number, as LTspice's help has it.
+- [ ] **Nothing else after a number.** ngspice-47 reads `1.2k3` as 1.2k
   and `1.5.3k` as 1.5; here they are errors.
 - [ ] **Check the spacing of end comments.** For comments, change `$load`
   to `$ load` and `1k//load` to `1k //load`. Keep variables in `.control`

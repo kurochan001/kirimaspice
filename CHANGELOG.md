@@ -42,6 +42,9 @@
   as PSpice's does, alone or nested, also as the command `dc`. They were errors. In the expressions of `.PRINT DC` and
   `.MEASURE DC` the parameters have the values of each point, also in a `.DC TEMP` where they read `TEMPER`: there they had
   those of the circuit temperature. [Sweeps of `.DC`](docs/REFERENCE_MANUAL.md#sweeps-of-dc)
+- **`4k7` is 4.7k and `4R7` is 4.7,** also in expressions. On a line they were errors, but in an expression, and in
+  `.param r=4k7`, they gave a wrong value without a word: `{4k7}` was 40007. There `3V3`, `10u2x` and `1k.5` are errors now,
+  which were 33, 10<sup>−61</sup> and 1000.5. [Numbers](docs/REFERENCE_MANUAL.md#numbers)
 - `.PRINT DC`, `TRAN` and `OP` and the `print` command take an expression of signals without `par('...')`,
   `v(a)-v(b)`, as the `print` of ngspice-47 does. It was left out with a warning.
 - **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and

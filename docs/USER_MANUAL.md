@@ -189,8 +189,9 @@ surprise someone who has used another SPICE simulator; the
   `N`, `P`, `F` and `A` in either case, as in ngspice. **`M` is milli
   whatever its case**: write `1MEG` for 10⁶. Letters after a number or a
   scale factor are ignored, so `10mA` is 0.01, `1kHz` is 1000, and `10MHz`
-  is 0.01 and `1A` is 10⁻¹⁸; anything else after a number is an error
-  (`2*1k`, `1.5.3k`). Expressions (`{2*1k}` is 2000) and `.OPTIONS`
+  is 0.01 and `1A` is 10⁻¹⁸. A scale factor or `R` may stand for the
+  decimal point: `4k7` is 4700 and `4R7` is 4.7. Anything else after a
+  number is an error (`2*1k`, `1.5.3k`). Expressions (`{2*1k}` is 2000) and `.OPTIONS`
   values (`ITL1=1k` is 1000) take scale factors too.
 - **A `.MODEL` line may stand anywhere** in the netlist, before or after
   the elements that use it.
@@ -808,7 +809,7 @@ that need more than a line, and the
 | --- | --- | --- |
 | `Cannot open file: ...` | The path of the netlist, or of an included file, is wrong | Check it from the directory you run in; `.INCLUDE` starts from the file that holds it |
 | `unknown option --...` | The command line has an option the program does not know | `build/kirimaspice --help` lists them |
-| `Invalid number format: '1k5'` | Something other than letters follows the number | Write `1.5k` |
+| `Invalid number format: '1.2k3'` | Something other than a scale factor and a unit follows the number | Write `1.23k`, or [`1k23`](REFERENCE_MANUAL.md#numbers) |
 | `insufficient data` from `.FOUR` | Less than one period of saved samples | Save at least one period with `.TRAN`. The transient outputs are available even when `.FOUR` returns exit code 1 |
 | `Unknown element letter 'W'` | There is no such element | [Element letters side by side](PORTING.md#side-by-side) |
 | `Unknown .MODEL device type: ...` | The card's type is not one of those listed in the message | [Models](REFERENCE_MANUAL.md#models) |

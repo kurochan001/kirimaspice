@@ -9,11 +9,56 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <stdexcept>
 
 namespace kirimaspice::util {
+
+// A number with a scale factor, or R, in the place of its decimal point, the
+// code for resistances and capacitances, with the decimal point written: 4k7
+// as 4.7k, 4R7 as 4.7R, 1meg5ohm as 1.5megohm. Before the letters stands a
+// whole number, behind them digits and then at most a unit: other letters,
+// 10u2x, are taken for a slip of the pen. Nothing for any other text, such as
+// 1.2k3 or 3V3.
+inline std::optional<std::string> with_decimal_point(std::string_view text) {
+    const auto end_of = [&](std::size_t i, auto&& kind) {
+        while (i < text.size() && kind(static_cast<unsigned char>(text[i])) != 0) ++i;
+        return i;
+    };
+    const auto digit = [](unsigned char c) { return std::isdigit(c); };
+    const auto letter = [](unsigned char c) { return std::isalpha(c); };
+    const auto upper = [](std::string_view part) {
+        std::string out(part);
+        std::transform(out.begin(), out.end(), out.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        return out;
+    };
+
+    const std::size_t first = !text.empty() && (text[0] == '+' || text[0] == '-') ? 1 : 0;
+    const std::size_t point = end_of(first, digit);
+    const std::size_t fraction = end_of(point, letter);
+    const std::size_t unit = end_of(fraction, digit);
+    if (point == first || unit == fraction) return std::nullopt;
+
+    static constexpr std::string_view factors[] = {"T", "G", "MEG", "K", "MIL", "M", "U", "N", "P", "F", "A", "R"};
+    static constexpr std::string_view units[] = {"",  "OHM", "OHMS", "F",   "FARAD", "H",    "HENRY", "V", "VOLT", "VOLTS",
+                                                 "A", "AMP", "AMPS", "W",   "WATT",  "S",    "SEC",   "HZ", "M"};
+    const std::string factor = upper(text.substr(point, fraction - point));
+    if (std::find(std::begin(factors), std::end(factors), factor) == std::end(factors) ||
+        std::find(std::begin(units), std::end(units), upper(text.substr(unit))) == std::end(units)) {
+        return std::nullopt;
+    }
+
+    std::string out(text.substr(0, point));
+    out += '.';
+    out += text.substr(fraction, unit - fraction);
+    out += factor;
+    out += text.substr(unit);
+    return out;
+}
 
 // Parse a numeric value with an optional scale factor
 // (docs/spec/NETLIST_CONVENTIONS.md, rule 1, as in ngspice):
@@ -22,9 +67,13 @@ namespace kirimaspice::util {
 //   its case; mega is MEG.
 // - Letters after the number that are not a scale factor, and letters after a
 //   scale factor, are ignored: "10mA" -> 0.01, "1kHz" -> 1000, "10MHz" -> 0.01.
+// - A scale factor or R may stand in the place of the decimal point: "4k7" is
+//   4.7k and "4R7" 4.7 (with_decimal_point), as LTspice's help has it for the
+//   scale factors and as ngspice-47 reads R and C lines in its LT mode; else
+//   ngspice-47 drops the last digit, 4k (run 2026-12-26).
 // - Anything else after the number is an error, not dropped: "2*1k", "1.5.3k",
-//   "1k5" and "2k_x" are not numbers (ngspice-47 stops on the first and reads
-//   the others as 1.5, 1k and 2k). A token that is not a number may be an
+//   "1.2k3" and "2k_x" are not numbers (ngspice-47 stops on the first and reads
+//   the others as 1.5, 1.2k and 2k). A token that is not a number may be an
 //   expression, which the caller evaluates.
 // - Handles scientific notation (1e-3) and leading +/-, trims surrounding whitespace.
 // - The scale factor multiplies the number in double precision. IEEE 754
@@ -97,6 +146,9 @@ inline Real parse_value_with_unit(std::string_view str) {
     const std::string rest = std::string(endptr) + suffix_part;
     if (!std::all_of(rest.begin(), rest.end(),
                      [](unsigned char c) { return std::isalpha(c) != 0; })) {
+        if (const auto decimal = with_decimal_point(s)) {
+            return parse_value_with_unit(*decimal);
+        }
         throw std::runtime_error("Invalid number format: '" + s +
                                  "' (only a scale factor and a unit, letters, may follow the number)");
     }
@@ -151,12 +203,14 @@ Real read_parameter_value(const std::string& text, Evaluate&& evaluate) {
 }
 
 /// An expression with each number that carries a SPICE scale factor or unit
-/// (2*1k, 1.5meg, 10uF) written as its plain value, as ngspice-47 reads
+/// (2*1k, 1.5meg, 10uF, 4k7) written as its plain value, as ngspice-47 reads
 /// numbers in expressions (2*1k is 2000 there, run 2026-11-21), so that
 /// ExprTk, which has no scale factors, can compile it. Names, digits within
-/// them (n1, x1k) included, and numbers without a suffix are kept as written;
-/// a number whose suffix is not a scale factor or unit is kept too, and
-/// ExprTk names it. Every expression is compiled after this
+/// them (n1, x1k) included, and numbers without a suffix are kept as written.
+/// Letters after a number and all that follows them without a break are one
+/// word with it, read by parse_value_with_unit, which throws on 10u2x or
+/// 3V3: written piece by piece they were other numbers (1k5 was 10005), or a
+/// product with a name. Every expression is compiled after this
 /// (the .PARAM, element value, .FUNC, subcircuit and B source evaluators).
 inline std::string expand_scale_factors(std::string_view expression) {
     std::string out;
@@ -187,20 +241,15 @@ inline std::string expand_scale_factors(std::string_view expression) {
             j += 2;
             while (j < expression.size() && is_digit(expression[j])) ++j;
         }
-        const std::size_t number_end = j;
-        while (j < expression.size() && is_alpha(expression[j])) ++j;
-        if (j > number_end) {
-            try {
-                char buffer[32];
-                std::snprintf(buffer, sizeof buffer, "%.17g", parse_value_with_unit(expression.substr(i, j - i)));
-                out += buffer;
-                i = j;
-                continue;
-            } catch (const std::exception&) {
-                // not a scale factor or unit: kept as written
-            }
+        if (j < expression.size() && is_alpha(expression[j])) {
+            while (j < expression.size() && (is_alpha(expression[j]) || is_digit(expression[j]) ||
+                                             expression[j] == '_' || expression[j] == '.')) ++j;
+            char buffer[32];
+            std::snprintf(buffer, sizeof buffer, "%.17g", parse_value_with_unit(expression.substr(i, j - i)));
+            out += buffer;
+        } else {
+            out.append(expression.substr(i, j - i));
         }
-        out.append(expression.substr(i, j - i));
         i = j;
     }
     return out;

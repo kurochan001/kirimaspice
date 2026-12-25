@@ -156,9 +156,30 @@ alike.
 A number is a decimal or scientific number followed by an optional scale
 factor, in any case, as in ngspice. Letters after the number that are not
 a scale factor, and letters after a scale factor, are ignored (`10mA` is
-0.01, `10MHz` is 0.01). Anything else after the number is an error:
-`2*1k`, `1k5` and `1.5.3k` are not numbers, where ngspice-47 reads `1k5`
-as 1k and `1.5.3k` as 1.5.
+0.01, `10MHz` is 0.01).
+
+A scale factor, or `R`, may stand in the place of the decimal point, as on
+the labels of resistors and capacitors. The number before it is a whole one,
+and a unit may follow (`ohm`, `F`, `H`, `V`, `A`, `W`, `s`, `Hz` or `m`, also
+as `ohms`, `farad`, `henry`, `volt`, `volts`, `amp`, `amps`, `watt`, `sec`):
+
+| Written | Value | ngspice-47 | ngspice-47 in its LT mode |
+| --- | --- | --- | --- |
+| `4k7`, `4k7ohm` | 4700 | 4000 | 4700 |
+| `4R7` | 4.7 | 4 | 4.7 |
+| `2n2` | 2.2×10⁻⁹ | 2×10⁻⁹ | 2.2×10⁻⁹ |
+| `1M5` (`M` is milli) | 1.5×10⁻³ | 10⁻³ | 1.5×10⁻³ |
+| `1MEG5` | 1.5×10⁶ | 10⁶ | 1.5×10⁶ |
+
+This holds wherever a number stands, also in expressions (`{2*4k7}` is 9400),
+as LTspice's help has it for the scale factors; how LTspice reads `4R7` and
+numbers in expressions is not confirmed. ngspice-47 reads such numbers only
+on the lines of resistors and capacitors, and its expressions refuse them.
+
+Anything else after the number is an error: `2*1k`, `1.2k3`, `3V3`, `10u2x` and
+`1.5.3k` are not numbers, where ngspice-47 reads `1.2k3` as 1.2k and
+`1.5.3k` as 1.5. `R47` for 0.47 is the name of a model, not a number. A name
+may look like a number: the model `2N3904` and the node `1p8` stay names.
 
 | Scale factor | Scale |
 | --- | --- |
