@@ -147,6 +147,10 @@ document also lists differences not decided there.
   - A power of a negative number is that of mathematics: `(-0.7)^3` is −0.343 in
     braces too, where ngspice takes |x|<sup>y</sup>, and `(-0.7)^0.5` is an
     error there. `pow(0,0)` is 1.
+  - A sign behind an operator comes after the power, `{2*-3^2}` is −18, and that of an
+    exponent after the powers behind it, `{2^-3^2}` is 1/512. In braces and `.PARAM`
+    ngspice takes the sign first, 18 and 1/64; in its `B` sources and commands
+    the values are those of kirimaspice (run 2026-12-26). Brackets give one value everywhere.
   - `V={k}*V(a)+1` and `V=V(a)*{k+1}` take a value in braces as a whole. ngspice
     puts its text in the place, so that the second is `V(a)*k+1` there.
   - `limit(x, low, high)` with three arguments is an error; ngspice gives 0.

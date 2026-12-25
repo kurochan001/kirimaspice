@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/expression_operators.hpp"
 #include "kirimaspice/util/partial_derivative.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
@@ -237,11 +238,12 @@ AnalysisSignal read_analysis_signal(const std::string& analysis, const std::stri
         throw std::runtime_error("an operating value has no small-signal response");
     }
     if (output) return {signal, *output, part, base};
-    // v(a)-v(b). In AC ngspice computes with the complex values, and par('...')
-    // is the response of the expression: they agree for sums only, so that
-    // the short form is not taken there.
+    // v(a)-v(b), with powers in a row from the right, as ngspice-47 has them
+    // here and not in par('...'). In AC ngspice computes with the complex
+    // values, and par('...') is the response of the expression: they agree for
+    // sums only, so that the short form is not taken there.
     if (signal.find_first_of("+-*/^") != std::string::npos) {
-        if (!small_signal) return expression(signal);
+        if (!small_signal) return expression(util::PowersFromTheRight::bracketed(signal));
         if (analysis == "AC") throw std::runtime_error("in AC an expression of signals stands in par('...')");
     }
     throw std::runtime_error("no such node, element or value");

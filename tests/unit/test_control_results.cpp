@@ -521,6 +521,43 @@ TEST(ControlResults, FunctionsWithShortNames) {
     EXPECT_EQ(of_signals.text(), "gm(v(a)[2]) = 6\n");
 }
 
+// The commands read powers in a row from the right, and the netlist from the
+// left: 2^(3^2) is 512, and (2^3)^2 is 64. The values are those of ngspice-47
+// (run 2026-12-26), but for .FUNC, which its commands do not know.
+TEST(ControlResults, PowersInARow) {
+    const std::string circuit = "t\n.param p=2^3^2 r=1k\n.func f(x) {x^3^2}\nV1 a 0 DC 2 AC 1\nR1 a b {r}\nC1 b 0 1n\nV2 q 0 {p}\n";
+    const Commands numbers("let w = 2^3^2\nop\nlet x = 2**3**2\nlet y = 2^-1^2 - 2^2\nlet z = v(a)^3^2\nlet h = 2^3^2^0.5\nlet s = 2^-v(a)^3\n"
+                           "print v(q)[0] f(2) par('v(a)^3^2')[0]\nif 2^3^2 > 100\necho right\nend\n"
+                           "alter V2 = 2^2^3\nop\nprint v(q)[0]\nalterparam p=2^3^2\nreset\nop\nprint v(q)[0]", circuit);
+    EXPECT_EQ(numbers.messages, "");
+    EXPECT_DOUBLE_EQ(numbers.variable("w"), 512.0);
+    EXPECT_DOUBLE_EQ(numbers.variable("x"), 512.0);
+    EXPECT_DOUBLE_EQ(numbers.variable("y"), -3.5);
+    EXPECT_DOUBLE_EQ(numbers.variable("z"), 512.0);
+    EXPECT_NEAR(numbers.variable("h"), std::pow(2.0, std::pow(3.0, std::sqrt(2.0))), 1e-9);
+    EXPECT_DOUBLE_EQ(numbers.variable("s"), 1.0 / 256.0);
+    EXPECT_EQ(numbers.text(), "v(q)[0] = 64\nf(2) = 64\npar('v(a)^3^2')[0] = 64\nright\nv(q)[0] = 256\nv(q)[0] = 64\n");
+    // Waveforms, with their expression as it was written for a title
+    const Commands sweep("dc V1 2 3 1\nlet p = v(a)^3^2\nprint p vecmax(p) abs(v(a))^3^2", circuit);
+    EXPECT_EQ(sweep.messages, "");
+    expect_values(column(sweep, 0, 0), {512.0, 19683.0});
+    expect_values(column(sweep, 0, 1), {512.0, 19683.0});
+    EXPECT_EQ(sweep.order()[0].waveforms[1]->title, "abs(v(a))^3^2");
+    EXPECT_EQ(sweep.text(), "vecmax(p) = 19683\n");
+    // Complex numbers: h^2^3 is h^8, and h^-1^2 is 1/h
+    const Commands ac("ac lin 2 100k 200k\nlet h = v(b)/v(a)\nprint h^2^3 h^8 h^-1^2 1/h", circuit);
+    EXPECT_EQ(ac.messages, "");
+    const auto& waveforms = ac.order()[0].waveforms;
+    ASSERT_EQ(waveforms.size(), 4u);
+    for (std::size_t k = 0; k < 2; ++k) {
+        const Complex h = 1.0 / Complex(1.0, 2.0 * std::numbers::pi * (1.0 + static_cast<Real>(k)) * 0.1);
+        EXPECT_NEAR(std::abs(waveforms[0]->values[k] - std::pow(h, 8)), 0.0, 1e-9);
+        EXPECT_NEAR(std::abs(waveforms[1]->values[k] - waveforms[0]->values[k]), 0.0, 1e-12);
+        EXPECT_NEAR(std::abs(waveforms[2]->values[k] - 1.0 / h), 0.0, 1e-9);
+        EXPECT_NEAR(std::abs(waveforms[3]->values[k] - waveforms[2]->values[k]), 0.0, 1e-12);
+    }
+}
+
 TEST(ControlWaveforms, WhatIsRefused) {
     const auto message = [](const std::string& command) { return Commands("dc V1 0 4 1\nlet p = v(b)\n" + command).messages; };
     // Where one number is needed

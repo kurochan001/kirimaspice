@@ -243,7 +243,7 @@ of ngspice:
 
 | Written | Meaning |
 | --- | --- |
-| `^`, `**` | power, from left to right: `2^3^2` is 64. A minus sign before a number comes after its power, `-2^2` is −4, and the sign of an exponent before the powers of the exponent, `2^-3^2` is 2<sup>−9</sup> |
+| `^`, `**` | power; for several in a row see [below](#powers-in-a-row). A minus sign before a number comes after its power, `-2^2` is −4, and the sign of an exponent before the powers of the exponent, `2^-3^2` is 2<sup>−9</sup> |
 | `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=` | 1 where it holds, else 0 |
 | `!`, `&&`, `\|\|` or `not`, `and`, `or` | logic, in this order; every value but 0 is true |
 | `<x> ? <y> : <z>`, `ternary_fcn(x, y, z)` | y where x is not 0, else z |
@@ -260,6 +260,18 @@ of ngspice:
 A `.FUNC` with the name of a built-in function takes its place. An expression in braces without
 a value, as `{(0-1)^0.5}`, is an error.
 [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
+
+#### Powers in a row
+
+The order of `a^b^c` depends on the place, as in ngspice-47 (run 2026-12-26):
+
+| Place | Order | `2^3^2` |
+| --- | --- | --- |
+| values in braces, `.PARAM`, `.FUNC`, `.IF`; `B` sources and other elements with an expression; `par('...')`; `PARAM=` of `.MEASURE` and `meas`; `alterparam` | from the left, (2<sup>3</sup>)<sup>2</sup> | 64 |
+| the commands `let`, `if`, `while`, `dowhile`, `alter`, `print` and `wrdata`, there also in braces; an expression that stands bare on a `.PRINT` line, `.print dc v(a)^3^2` | from the right, 2<sup>(3<sup>2</sup>)</sup> | 512 |
+
+**Write the brackets,** `(2^3)^2` or `2^(3^2)`, and the value is the same in every place. A `.FUNC` that a command
+calls keeps the order of its line. The commands take `**` like `^`; in those of ngspice-47 `2**3**2` is an error.
 
 ### The temperature in a value
 

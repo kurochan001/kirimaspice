@@ -86,6 +86,41 @@ TEST(SpiceOperators, AreWrittenAsExprTkReadsThem) {
     }
 }
 
+// In commands and bare expressions of .PRINT. Only powers in a row get
+// brackets; the names of nodes and the expression of par('...') stay as they are.
+TEST(PowersFromTheRight, HaveBrackets) {
+    const std::vector<std::pair<std::string, std::string>> pairs = {
+        {"2^3^2", "2^(3^2)"},
+        {"2**3**x", "2**(3**x)"},
+        {"2 ^ 3 ^ x - 1", "2 ^ (3 ^ x) - 1"},
+        {"a^b^c^d", "a^(b^(c^d))"},
+        {"2^-x^3", "2^(-x^3)"},
+        {"2^-2^-1", "2^(-2^-1)"},
+        {"-x^2", "-x^2"},
+        {"2*3^2/x^2", "2*3^2/x^2"},
+        {"(2^3)^2", "(2^3)^2"},
+        {"1.5e-3^2^2", "1.5e-3^(2^2)"},
+        {"2^1e-3^2", "2^(1e-3^2)"},
+        {"f(x^2^3, y)^2", "f(x^(2^3), y)^2"},
+        {"v(a^b^c)^2^3", "v(a^b^c)^(2^3)"},
+        {"dc1.v(b)[1]^2^3", "dc1.v(b)[1]^(2^3)"},
+        {"2^v(b)[k^2^3]^2", "2^(v(b)[k^(2^3)]^2)"},
+        {"2^@m1[gm]^2", "2^(@m1[gm]^2)"},
+        {"par('x^2^3')^2^3", "par('x^2^3')^(2^3)"},
+        {"im(v(b)^2^3)", "im(v(b)^(2^3))"},
+        {"{2^3^2}", "{2^(3^2)}"},
+        {"x^2^3 gt 1", "x^(2^3) gt 1"},
+        {"(2^3^2", "(2^(3^2)"},
+        {"2)^3^2", "2)^3^2"},
+        {"2^3^", "2^(3^)"},
+        {"", ""},
+    };
+    for (const auto& [written, expected] : pairs) {
+        EXPECT_EQ(util::PowersFromTheRight::bracketed(written), expected) << written;
+        EXPECT_EQ(util::PowersFromTheRight::bracketed(expected), expected) << "again " << written;
+    }
+}
+
 // Values of ngspice-47 (run 2026-12-24), but for table(), a function of this
 // program: pwl() goes on beyond its points, and table() ends in their values
 TEST(SpiceFunctions, InBraces) {

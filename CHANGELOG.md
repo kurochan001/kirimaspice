@@ -44,6 +44,10 @@
   complex numbers, `print db(v(out)/v(in))`, and `tran1.v(b)` reads the result of another analysis. These were
   errors, or left out with a warning. `print` behind `setplot` writes to the table of that analysis, also when
   another of its kind follows. [Waveforms in the commands](docs/REFERENCE_MANUAL.md#waveforms-in-the-commands-of-a-control-block)
+- **Powers in a row are read from the right in the commands of a `.control` block and in a bare expression on a
+  `.PRINT` line,** as in ngspice-47: `let x = 2^3^2` gives 512, and gave 64. A netlist with such a command gives other
+  results. The expressions of the netlist itself keep 64, as in ngspice.
+  [Powers in a row](docs/REFERENCE_MANUAL.md#powers-in-a-row)
 - **The commands `alterparam` and `reset` of a `.control` block run a netlist with other parameters,** also
   in a loop, as in ngspice-47: `alterparam r=2k`, `alterparam <subcircuit> z=1k`. They were skipped with a warning.
   So a netlist with a `reset` behind an `alter` may give other results: the `alter` ends there now.

@@ -14,6 +14,7 @@
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/expression_operators.hpp"
 #include "kirimaspice/util/source_syntax.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
@@ -640,13 +641,18 @@ struct ControlBindings {
     // An expression of let
     CommandResult evaluate_any(const std::string& expression) const {
         if (reads_results(names_of_expression(expression))) return evaluate_command(expression, sources());
-        return {CommandValue{evaluator().evaluate(control_comparisons(expression))}, nullptr, ""};
+        return {CommandValue{number_of(expression)}, nullptr, ""};
     }
 
     // One of if, while, dowhile and alter
     Real evaluate(const std::string& expression) const {
         if (reads_results(names_of_expression(expression))) return evaluate_number(expression, sources());
-        return evaluator().evaluate(control_comparisons(expression));
+        return number_of(expression);
+    }
+
+    // An expression of the numbers of let and the netlist
+    Real number_of(const std::string& expression) const {
+        return evaluator().evaluate(control_comparisons(util::PowersFromTheRight::bracketed(expression)));
     }
 
     // What a signal of print or wrdata is for the output of the current plot:

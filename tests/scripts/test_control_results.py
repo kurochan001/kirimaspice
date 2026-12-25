@@ -89,6 +89,23 @@ class ControlResults(unittest.TestCase):
         self.assertNotIn(-1, places, result.stdout)
         self.assertEqual(places, sorted(places), result.stdout)
 
+    def test_powers_in_a_row(self):
+        # In a bare expression from the right, as in the commands, and in par('...') and .MEASURE from the left
+        deck = self.folder / "lines.cir"
+        deck.write_text(DIVIDER + ".dc V1 2 3 1\n.print dc par('v(a)^3^2') v(a)^3^2 (v(a)^3)^2\n.meas dc m param='2^3^2'\n"
+                        ".meas dc p max par('v(a)^3^2')\n.end\n", encoding="utf-8")
+        result = subprocess.run([BINARY, str(deck), "--log-level", "warning"], cwd=self.folder, capture_output=True, text=True,
+                                timeout=60, check=False)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertIn("V1\tpar('v(a)^3^2')\tv(a)^3^2\t(v(a)^3)^2\n2\t64\t512\t64\n3\t729\t19683\t729\n", result.stdout)
+        self.assertIn("m = 64\n", result.stdout)
+        self.assertIn("p = 729 at= 3\n", result.stdout)
+        result = self.run_deck(DIVIDER, "dc V1 2 3 1\nprint v(a)^3^2 par('v(a)^3^2')\nwrdata powers v(a)^3^2 par('v(a)^3^2')", "--log-level", "warning")
+        self.assertEqual(result.stderr, "")
+        self.assertIn("V1\tv(a)^3^2\tpar('v(a)^3^2')\n2\t512\t64\n3\t19683\t729\n", result.stdout)
+        rows = [[float(x) for x in line.split()] for line in (self.folder / "powers").read_text().splitlines()]
+        self.assertEqual(rows, [[2, 512, 2, 64], [3, 19683, 3, 729]])
+
     def test_each_value_of_step_and_temp_has_its_results(self):
         block = "op\nlet x = v(b)\nif x > 0.6\necho above $&x\nelse\necho below $&x\nend"
         result = self.run_deck(DIVIDER.replace("V1", ".step param r list 1k 3k 4k\nV1"), block, "--log-level", "warning")

@@ -8,6 +8,7 @@
 #include "kirimaspice/measure/analysis_measures.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/expression_operators.hpp"
 #include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
@@ -108,9 +109,7 @@ std::vector<Part> parts_of(const std::string& text) {
             // v(a,b), idb(r1), par('v(a)*2'), dc1.v(b)
             const auto dot = name.rfind('.');
             const std::string head = name.substr(dot == std::string::npos ? 0 : dot + 1);
-            // im(r1) is the magnitude of a current, and im(v(b)) an imaginary part
-            const bool imaginary = util::equals_icase(head, "im") && std::string_view(text).substr(open + 1, close - open - 1).contains('(');
-            if (!imaginary && util::names_signal(head)) {
+            if (util::names_signal(name, std::string_view(text).substr(open + 1, close - open - 1))) {
                 parts.push_back({SIGNAL, head + text.substr(open, close + 1 - open), "",
                                  dot == std::string::npos ? "" : name.substr(0, dot)});
             } else {
@@ -274,7 +273,8 @@ private:
     }
 
     /// + - * / ^ of complex numbers and waveforms, in the order that the
-    /// expressions of real numbers have: -a^2 is -(a^2), a^b^c is (a^b)^c
+    /// expressions of real numbers have: -a^2 is -(a^2). Powers in a row have
+    /// their brackets here.
     class Arithmetic {
     public:
         Arithmetic(Evaluation& all, const std::vector<Item>& items, const std::string& written)
@@ -353,7 +353,7 @@ private:
         }
         Operand read_power() {
             Operand base = read_operand();
-            while (take("^")) {
+            if (take("^")) {
                 const char sign = take("+-");
                 Operand exponent = read_operand();
                 if (sign == '-') std::ranges::for_each(exponent.values, [](Complex& x) { x = -x; });
@@ -620,7 +620,7 @@ private:
 }  // namespace
 
 CommandResult evaluate_command(const std::string& expression, const ExpressionSources& sources) {
-    const auto value = Evaluation(sources).value_of(expression);
+    const auto value = Evaluation(sources).value_of(util::PowersFromTheRight::bracketed(expression));
     return {value.number, value.waveform, value.plot};
 }
 
