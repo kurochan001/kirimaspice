@@ -53,6 +53,17 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^V\(out\) = (\S+) V$", result.stdout),
                          ["3", "2", "1.5", "1", "3"])
 
+    def test_print_takes_an_expression_without_par(self):
+        circuit = "t\nV1 a 0 DC 1 AC 1 PWL(0 0 1m 1)\nR1 a b 1k\nR2 b 0 3k\n"
+        result, _ = self.run_deck(circuit + ".op\n.tran 0.5m 1m\n.ac dec 1 1k 10k\n.print tran v(a)-v(b) -v(a)*2 v(b)\n"
+                                            ".print op v(a)*i(R2)\n.print ac v(a)-v(b) v(b)\n.print tran v(a)-v(x)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Time (s)\tv(a)-v(b)\t-v(a)*2\tv(b)\n0\t0\t-0\t0\n0.0005\t0.125\t-1\t0.375\n", result.stdout)
+        self.assertIn("\nv(a)*i(R2) = 0.00025\n", result.stdout)
+        self.assertIn("Frequency (Hz)\tv(b)_real\tv(b)_imag\n", result.stdout)
+        self.assertIn(".PRINT AC v(a)-v(b): in AC an expression of signals stands in par('...'); left out", result.stderr)
+        self.assertRegex(result.stderr, r"\.PRINT TRAN v\(a\)-v\(x\): [^\n]*x[^\n]*; left out")
+
     def test_quit_ends_the_control_block(self):
         # ngspice-42 leaves at quit (one operating point, run 2026-12-18).
         # Before, the commands after it ran. The requests before it and the

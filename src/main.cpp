@@ -122,8 +122,9 @@ static std::string sweep_label(Real value, Real offset = 0.0) {
 // (radians) and vdb, and ir, ii, im, ip and idb, as ngspice-45.2 takes them,
 // and v(<node>) and i(<source>) give two columns there, _real and _imag, as
 // the AC CSV file has them. par('...') is an expression of signals, in AC its
-// response at the operating point; `all` is every node voltage and every branch
-// current; a signal that names no node or element is left out with a warning.
+// response at the operating point, and in the others an expression may also stand
+// alone, v(a)-v(b); `all` is every node voltage and every branch current; a signal
+// that names no node or element is left out with a warning.
 struct PrintColumn {
     std::string title;
     solvers::OutputSignal signal;
@@ -137,10 +138,8 @@ struct PrintColumn {
     }
 };
 
-static std::vector<PrintColumn> print_columns(const std::string& analysis, const std::vector<std::string>& signals,
-                                              const circuit::CircuitGraph& circuit, const SimulationConfig& config,
-                                              const DenseVector* operating_point = nullptr) {
-    std::vector<PrintColumn> columns;
+// The signals with `all` written out
+static std::vector<std::string> named_signals(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit) {
     std::vector<std::string> names;
     for (const auto& signal : signals) {
         if (!util::equals_icase(signal, "all")) {
@@ -153,40 +152,58 @@ static std::vector<PrintColumn> print_columns(const std::string& analysis, const
         }
         for (const auto& branch : circuit.branch_names()) names.push_back("i(" + branch + ")");
     }
-    for (const auto& signal : names) {
-        if (const auto text = util::par_expression(signal)) {
-            try {
-                if (analysis == "DISTO") throw std::runtime_error("the distortion of an expression is not computed");
-                PrintColumn column{signal, {}, "", signal};
-                column.expression = std::make_shared<solvers::WaveformExpression>(*text, circuit, config.global_params,
-                                                                                  config.global_funcs);
-                if (operating_point) column.expression->linearize(*operating_point, circuit.num_nodes() - 1);
-                columns.push_back(std::move(column));
-            } catch (const std::exception& e) {
-                spdlog::warn(".PRINT {} {}: {}; left out", analysis, signal, e.what());
-            }
-            continue;
+    return names;
+}
+
+// One signal of `analysis`; throws std::runtime_error with the reason when it
+// has no values there
+static PrintColumn read_column(const std::string& analysis, const std::string& signal, const circuit::CircuitGraph& circuit,
+                               const SimulationConfig& config, const DenseVector* operating_point = nullptr) {
+    const bool small_signal = analysis == "AC" || analysis == "DISTO";
+    const auto expression = [&](const std::string& text) {
+        if (analysis == "DISTO") throw std::runtime_error("the distortion of an expression is not computed");
+        PrintColumn column{signal, {}, "", signal};
+        column.expression =
+            std::make_shared<solvers::WaveformExpression>(text, circuit, config.global_params, config.global_funcs);
+        if (operating_point) column.expression->linearize(*operating_point, circuit.num_nodes() - 1);
+        return column;
+    };
+    if (const auto text = util::par_expression(signal)) return expression(*text);
+    const auto open = signal.find('(');
+    std::string part;
+    std::string base = signal;
+    if (small_signal && open != std::string::npos && open > 1) {
+        const auto named = solvers::ac_part_of(signal.substr(0, open));
+        if (named) {
+            part = *named;
+            base = signal.substr(0, 1) + signal.substr(open);
         }
-        const auto open = signal.find('(');
-        std::string part;
-        std::string base = signal;
-        if ((analysis == "AC" || analysis == "DISTO") && open != std::string::npos && open > 1) {
-            const auto named = solvers::ac_part_of(signal.substr(0, open));
-            if (named) {
-                part = *named;
-                base = signal.substr(0, 1) + signal.substr(open);
-            }
+    }
+    const auto output = solvers::waveform_signal(circuit, base);
+    if (output && output->device_value && small_signal) {
+        throw std::runtime_error("an operating value has no small-signal response");
+    }
+    if (output) return {signal, *output, part, base};
+    // v(a)-v(b). In AC ngspice computes with the complex values, and par('...')
+    // is the response of the expression: they agree for sums only, so that
+    // the short form is not taken there.
+    if (signal.find_first_of("+-*/^") != std::string::npos) {
+        if (!small_signal) return expression(signal);
+        if (analysis == "AC") throw std::runtime_error("in AC an expression of signals stands in par('...')");
+    }
+    throw std::runtime_error("no such node, element or value");
+}
+
+static std::vector<PrintColumn> print_columns(const std::string& analysis, const std::vector<std::string>& signals,
+                                              const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                                              const DenseVector* operating_point = nullptr) {
+    std::vector<PrintColumn> columns;
+    for (const auto& signal : named_signals(signals, circuit)) {
+        try {
+            columns.push_back(read_column(analysis, signal, circuit, config, operating_point));
+        } catch (const std::exception& e) {
+            spdlog::warn(".PRINT {} {}: {}; left out", analysis, signal, e.what());
         }
-        const auto output = solvers::waveform_signal(circuit, base);
-        if (!output) {
-            spdlog::warn(".PRINT {} {}: no such node, element or value; left out", analysis, signal);
-            continue;
-        }
-        if (output->device_value && (analysis == "AC" || analysis == "DISTO")) {
-            spdlog::warn(".PRINT {} {}: an operating value has no small-signal response; left out", analysis, signal);
-            continue;
-        }
-        columns.push_back({signal, *output, part, base});
     }
     return columns;
 }

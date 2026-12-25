@@ -2120,6 +2120,9 @@ extra elements:
 - **An expression that cannot be evaluated** is left out of the table with a warning, and
   its measure fails with the reason.
 - `.PRINT DISTO`, `.SAVE`, `.TF` and `.SENS` do not take it.
+- **`.PRINT DC`, `TRAN` and `OP` and the `print` command also take the bare form** `v(a)-v(b)`,
+  without blanks. In AC they do not: there ngspice computes with the phasors, so
+  that a product differs from `par('...')`.
 
 ### Operating values of transistors and diodes
 

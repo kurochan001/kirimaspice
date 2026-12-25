@@ -19,6 +19,7 @@
 #include <fmt/ranges.h>  // fmt::join
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -38,6 +39,9 @@ std::vector<std::string> waveform_arguments(const std::vector<std::string>& toke
     std::vector<std::string> signals;
     for (std::size_t i = first; i < tokens.size(); ++i) {
         const auto& token = tokens[i];
+        const auto open = [](const std::string& signal) {
+            return std::ranges::count(signal, '(') > std::ranges::count(signal, ')');
+        };
         const auto open_par = [](const std::string& signal) {
             return util::equals_icase(signal.substr(0, 4), "par(") && !util::par_expression(signal);
         };
@@ -45,8 +49,7 @@ std::vector<std::string> waveform_arguments(const std::vector<std::string>& toke
             // The blanks inside par('...') belong to it
             const bool brace = signals.back().back() == '(' || token == ")";
             signals.back() += (brace ? "" : " ") + token;
-        } else if (!signals.empty() && signals.back().find('(') != std::string::npos &&
-            signals.back().back() != ')' && token.find('(') == std::string::npos) {
+        } else if (!signals.empty() && open(signals.back()) && token.find('(') == std::string::npos) {
             signals.back() += " " + token;
         } else {
             signals.push_back(token);

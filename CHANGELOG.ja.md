@@ -24,6 +24,8 @@
   [電源](docs/REFERENCE_MANUAL.ja.md#電源)
 - `PWL FILE=<パス>` は、電源の折れ線の点をテキストファイルから読みます。`.PRINT OP` は動作点での信号を表示し、`all` は
   すべてのノードの電圧と枝の電流を表します。`.PRINT NOISE` も読みます。
+- `.PRINT DC`、`TRAN`、`OP` と `print` コマンドに、信号の式を `par('...')` なしで `v(a)-v(b)` と書けます（ngspice-47 では
+  `print` で書ける形です）。これまでは、警告して省いていました。
 - **LTspice 用のネットリストのうち、動くものが増えました。** `C`、`L`、`V` の行の `Rser`、`Lser`、`Rpar`、`Cpar`、`RLshunt` が、
   回路の素子になります。これまでは「使わない」という警告だけで、`V` ではエラーでした。`SINE(0 1 1k)`、`10µ`、`.tran 5m`、
   `.meas top MAX V(a)`、`.meas p AVG V(a)*I(R1) FROM 0 TO 1m`、`.meas y PARAM x*2` も読みます。`.tran 0 5m` は、時刻 0 だけで終わらず、5 µs 刻みで計算します。カードの `mfg=OnSemi type=silicon` は

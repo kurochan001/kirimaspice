@@ -30,6 +30,8 @@
 - `PWL FILE=<path>` takes the points of a source from a text file, `.PRINT OP` prints
   signals at the operating point, `all` stands for every node voltage and branch current,
   and `.PRINT NOISE` is read.
+- `.PRINT DC`, `TRAN` and `OP` and the `print` command take an expression of signals without `par('...')`,
+  `v(a)-v(b)`, as the `print` of ngspice-47 does. It was left out with a warning.
 - **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and
   `RLshunt` on the lines of `C`, `L` and `V` are elements of the circuit; before, a warning said that they
   were not used, and on a `V` they were an error. `SINE(0 1 1k)`, `10µ`, `.tran 5m`, `.meas top MAX V(a)`,
