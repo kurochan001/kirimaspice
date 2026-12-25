@@ -187,7 +187,7 @@ TEST(ControlResults, MeasuresBelongToTheirAnalysis) {
     EXPECT_DOUBLE_EQ(commands.variable("second"), 3.0);
     EXPECT_DOUBLE_EQ(commands.variable("third"), 3.0);
     EXPECT_DOUBLE_EQ(commands.variable("fourth"), 4.0);
-    EXPECT_DOUBLE_EQ(commands.variable("fifth"), 3.0);
+    EXPECT_DOUBLE_EQ(commands.variable("fifth"), 4.0);
     EXPECT_EQ(commands.text(), "v(b)[4] = 2\n");
 }
 
