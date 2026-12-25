@@ -6,11 +6,15 @@
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/value_scaling.hpp"
+#include "kirimaspice/devices/wave_history.hpp"
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/util/time_functions.hpp"
 #include <atomic>
 #include <functional>
 #include <mutex>
 #include "kirimaspice/devices/device_evaluation_error.hpp"
+#include <limits>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -35,7 +39,8 @@ public:
 /// Expressions can reference TIME, TEMPER, V(node), I(source) of a source with a
 /// branch current (V, E, H and voltage-form B), the global .PARAM names, the
 /// .FUNC functions and ExprTk's constants and functions (REFERENCE_MANUAL,
-/// Behavioural sources), and the time derivative ddt(<x>) of an expression.
+/// Behavioural sources), and the functions over the time, util::kTimeFunctions:
+/// derivatives, integrals and delays of an expression.
 /// Every stamp linearizes the expression at the present voltages and currents
 /// (linearize, small_signal).
 class BehavioralSource : public Device {
@@ -53,7 +58,7 @@ public:
         const DenseVector& x;  ///< the node voltages, then the branch currents from x[num_nodes]
         std::size_t num_nodes;
         const std::vector<BranchId>& branches;  ///< of the controlling sources, in their order
-        const std::vector<Real>& rates;         ///< the values of the ddt() (set_differentiated)
+        const std::vector<Real>& time_values;   ///< of the functions over the time (set_time_calls)
     };
     using ExpressionEvaluator = std::function<Real(const Point& at)>;
 
@@ -115,16 +120,21 @@ public:
     bool is_linear() const override { return false; }  // Expression can be nonlinear
 
     /// Nothing where the value goes linearly with each ddt(), times anything,
-    /// no ddt() stands inside another and HERTZ is not read
+    /// no ddt() stands inside another, nothing is integrated or delayed and
+    /// HERTZ is not read
     std::optional<std::string> missing_in_ac_stamps(const DenseVector& x, std::size_t num_nodes) const override;
     std::vector<std::size_t> unknowns_read(std::size_t num_nodes) const override;
-    bool is_dynamic() const override { return !differentiated_.empty(); }
+    bool is_dynamic() const override { return !calls_.empty(); }
 
-    Checkpoint checkpoint() override { return checkpoint_fields(histories_); }
-    void save_state() override { saved_histories_ = histories_; }
-    void restore_state() override { histories_ = saved_histories_; }
+    Checkpoint checkpoint() override { return checkpoint_fields(states_, delayed_); }
+    void save_state() override;
+    void restore_state() override;
     void reset_state() override;
     void accept_solution(const DenseVector& node_voltages) override;
+    void accept_initial_point(const DenseVector& node_voltages) override;
+    std::vector<WaveCorner> sent_corners() const override;
+    std::optional<Real> threshold_at() const override;
+    Onward goes_on() const override;
     void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
 
     // Accessors
@@ -142,12 +152,34 @@ public:
     void set_scaling(Real multiplier, const ValueScaling& coefficients, bool reciprocal);
     void set_temperature(Real kelvin) override;
 
-    /// What the expression takes the time derivative of, <x> of each ddt(<x>)
-    /// in it, one inside another before it. The source keeps the history of
-    /// each as a capacitor that of its charge: the transient's method gives
-    /// the derivative, the step control sees the values, AC takes jw times
-    /// the change, and an operating point 0.
-    void set_differentiated(std::vector<ExpressionEvaluator> arguments);
+    /// A call of a function over the time in the expression
+    struct TimeCall {
+        struct Argument {
+            ExpressionEvaluator evaluate;  ///< empty: not given
+            std::optional<Real> constant;  ///< the value of one that is a number
+        };
+        util::TimeFunction function;
+        util::ByTimeArgument<Argument> arguments;
+    };
+    /// The calls in the expression, one inside another before it.
+    ///
+    /// Of ddt(x) the source keeps the history of x as a capacitor that of its
+    /// charge: the transient's method gives the derivative, the step control
+    /// sees x, AC takes jw times the change, and an operating point 0.
+    ///
+    /// An integral has the same history, of itself, and x is its derivative.
+    /// An operating point has its initial value, and so has every point after
+    /// one at which its reset is above 0.5. AC takes the change of x over jw,
+    /// or that of the initial value where the operating point holds the integral
+    /// there. A folded one is folded only in the value.
+    ///
+    /// A delay reads x between the accepted points in a straight line, the
+    /// point being solved among them, and before time 0 as it is at time 0.
+    /// An operating point has x itself, and AC its change times e^(-jwt).
+    void set_time_calls(std::vector<TimeCall> calls);
+    /// Whether the expression has an integral or a delay, whose small signal
+    /// is not that of conductances and capacitances
+    bool integrates_or_delays() const;
 
     /// Whether the expression reads HERTZ, so that its small signal is not that
     /// of conductances and of the ddt()
@@ -190,23 +222,58 @@ private:
     bool reciprocal_ = false;
     Real factor_ = 1.0;  ///< multiplier_ and the coefficients at the present temperature
 
-    std::vector<ExpressionEvaluator> differentiated_;  ///< the arguments of the ddt()
-    std::vector<device_utils::CapacitorHistory> histories_, saved_histories_;  ///< of their values
+    std::vector<TimeCall> calls_;
+    /// What a call takes from an accepted point to the next steps
+    struct TimeState {
+        device_utils::CapacitorHistory samples;  ///< of the x of a ddt(), of an integral
+        Real reset = 0.0;                        ///< of an integral
+        Onward onward = Onward::SMOOTH;          ///< of an integral
+        Real delay = 0.0;
+        Real longest = std::numeric_limits<Real>::infinity();  ///< delay, as it is at the start
+    };
+    std::vector<TimeState> states_, saved_states_;
+    std::vector<WaveHistory<1>> delayed_;  ///< the x of each delay
     /// Of the last stamp; accept_solution finds the branch currents with it
     mutable std::size_t num_nodes_ = 0;
 
-    /// The values of the ddt() for those of their arguments: g x + i_eq over
-    /// the step of a transient, 0 in an operating point (an empty vector)
+    /// The formula of the present step of a transient for each call: the
+    /// derivative of a value x is g x + i_eq. Empty in an operating point.
     using Steps = std::vector<device_utils::CapacitorCompanion>;
+    mutable Steps last_steps_;                ///< of the last stamp, until it is accepted
+    mutable std::vector<Real> last_resets_;   ///< of the integrals at the last stamp
+    mutable bool first_stage_ = false;        ///< it was TR-BDF2's, which ends between two points
 
-    /// One of the functions of this source: the argument of its k-th ddt(),
-    /// or after all of them its value
-    Real evaluate_part(std::size_t part, Moment moment, const DenseVector& x, std::size_t num_nodes,
-                       const std::vector<Real>& rates) const;
-    /// The arguments of the ddt() and then the value, each with the values of
-    /// those before it
-    std::vector<Real> evaluate_parts(Real time, const DenseVector& x, std::size_t num_nodes, const Steps& steps) const;
-    Real evaluate_expression(Real time, const DenseVector& x, std::size_t num_nodes, const Steps& steps) const;
+    struct At {
+        Moment moment;
+        const DenseVector& x;
+        std::size_t num_nodes;
+    };
+    /// The expression, or with `scaled` false an argument in it
+    Real evaluate(const ExpressionEvaluator& evaluator, const At& at, const std::vector<Real>& time_values,
+                  bool scaled) const;
+    Real evaluate(const TimeCall::Argument& argument, const At& at, const std::vector<Real>& time_values,
+                  Real otherwise) const;
+
+    /// Every call at a point, each with the values of those before it, and the
+    /// value of the expression with all of them
+    struct Evaluation {
+        struct Call {
+            Real x = 0.0;
+            Real integral = 0.0;
+            Real turns = 0.0;  ///< the widths taken off by the folding
+            Real reset = 0.0;
+            Real delay = 0.0;
+        };
+        std::vector<Call> calls;
+        std::vector<Real> values;  ///< of the calls
+        Real value = 0.0;
+    };
+    /// `beside`: the evaluation at a point close by, of whose change only the
+    /// value is needed; both are folded alike
+    Evaluation evaluate_calls(const At& at, const Steps& steps, const Evaluation* beside = nullptr) const;
+    /// The x of the k-th call, a delay, `delay` before the time of a step
+    Real delayed(std::size_t k, Real time, Real x, Real delay) const;
+    [[noreturn]] void refuse_delay(Real delay) const;
 
     /// Call `use` with the column and the scale of each unknown that the
     /// expression reads: 1 V for a voltage, 1 mA for a current

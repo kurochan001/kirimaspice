@@ -232,7 +232,9 @@ document also lists differences not decided there.
   order in the frequency.** In a stage with `PTF=30` and `TF=50p` at 100 MHz the
   second harmonic differs by 0.08 % and the third by 0.13 % from those of a
   transient. A `B` source that is not linear in its `ddt()`, as with a product of
-  two or one inside another, is an error in `.DISTO`.
+  two or one inside another, or that has an
+  [integral or a delay](docs/REFERENCE_MANUAL.md#integrals-and-delays), is an error in `.DISTO`;
+  `.PZ` does not take integrals and delays either.
 - **`.MC` gives statistics of the operating point and of `.MEASURE` only.** The
   results of `.TF`, `.SENS`, `.PZ`, `.NOISE`, `.DISTO`, `.FOUR` and `.SP` are not repeated,
   and a netlist with a `.CONTROL` block runs without `.MC`. With one seed the

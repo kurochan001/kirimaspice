@@ -29,6 +29,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <utility>
 
@@ -52,6 +53,8 @@ namespace {
 // below 1e-5 dt for 300 000 steps, so a rest below that is the rounding of
 // the steps, not a step of its own. Of more steps the last may be a short one.
 constexpr Real kStepRounding = 1e-5;
+// How far apart two points may lie at least, as a part of the longest step
+constexpr Real kPointDistance = 2.0 * kStepRounding;
 
 Real step_toward(Real t, Real t_stop, Real dt) {
     const Real tolerance = kStepRounding * dt;
@@ -338,14 +341,14 @@ bool TransientSolver::follow_corners(Real t, Real dt) {
     if (std::exchange(at_corner_, false)) {
         const Real longest = config_.transient.use_adaptive_timestep ? config_.transient.max_step : dt;
         for (const auto& device : circuit_.get_devices()) {
-            const auto corner = device->sent_corner();
-            if (!corner) continue;
-            const auto next = arrivals_.lower_bound(corner->arrival);
-            const Real after = next == arrivals_.end() ? longest : std::min(longest, *next - corner->arrival);
-            const Real before = next == arrivals_.begin() ? longest : std::min(longest, corner->arrival - *std::prev(next));
-            const Real missed = corner->bend * before * after / (before + after);
-            if (missed > config_.transient.reltol * corner->amplitude + config_.transient.vntol) {
-                arrivals_.insert(next, corner->arrival);
+            for (const auto& corner : device->sent_corners()) {
+                const auto next = arrivals_.lower_bound(corner.arrival);
+                const Real after = next == arrivals_.end() ? longest : std::min(longest, *next - corner.arrival);
+                const Real before = next == arrivals_.begin() ? longest : std::min(longest, corner.arrival - *std::prev(next));
+                const Real missed = corner.bend * before * after / (before + after);
+                if (missed > config_.transient.reltol * corner.amplitude + config_.transient.vntol) {
+                    arrivals_.insert(next, corner.arrival);
+                }
             }
         }
     }
@@ -354,6 +357,22 @@ bool TransientSolver::follow_corners(Real t, Real dt) {
         at_corner_ = true;
     }
     return at_corner_;
+}
+
+devices::Device::Onward TransientSolver::onward() const {
+    auto most = devices::Device::Onward::SMOOTH;
+    for (const auto& device : circuit_.get_devices()) most = std::max(most, device->goes_on());
+    return most;
+}
+
+bool TransientSolver::follow_jumps(Real t, Real dt) {
+    using Onward = devices::Device::Onward;
+    const Onward next = onward();
+    if (next == Onward::SMOOTH) return false;
+    restart_integration();
+    if (next != Onward::JUMP) return false;
+    arrivals_.insert(t + kPointDistance * longest_step(dt));
+    return true;
 }
 
 IntegrationMethod TransientSolver::startup_method(IntegrationMethod requested) const {
@@ -385,6 +404,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
     const Real step_start = current_time_;
     const Real first_dt = current_dt;
     Real switching_margin = kSwitchingMargin;
+    ThresholdBracket threshold;
 
     // Every rejection shortens the step, so the loop ends at min_step
     for (;;) {
@@ -455,6 +475,12 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         if (const auto retry = retry_at_switching(current_dt, first_dt, switching_margin)) {
             if (*retry < current_dt) rejects++;
             current_dt = *retry;
+            threshold = {};
+            continue;
+        }
+        if (const auto retry = retry_at_threshold(current_dt, first_dt, longest_step(first_dt), threshold)) {
+            rejects++;
+            current_dt = *retry;
             continue;
         }
 
@@ -522,6 +548,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             reject_count++;
             rejects++;
             current_dt = new_dt;  // shorter, and at least min_step
+            threshold = {};
 
             spdlog::debug("Timestep REJECTED ({}): LTE={:.3e}, of charges {:.3e}, too large, retrying with dt={:.3e}",
                          reject_count, lte, charge_lte, current_dt);
@@ -749,7 +776,7 @@ std::optional<Real> TransientSolver::retry_at_switching(Real dt, Real first_dt, 
     const auto at = first_switching();
     if (!at || dt <= config_.transient.min_step) return std::nullopt;
     const Real early = *at * dt;
-    const bool elsewhere = early > 1e-3 * first_dt;
+    const bool elsewhere = early > 1e-3 * first_dt && onward() != devices::Device::Onward::JUMP;
     if (!elsewhere && history_count_ == 0) return std::nullopt;
     restore_device_states();
     spdlog::debug("A switch turns {:.3e} s into the step of {:.3e} s", early, dt);
@@ -760,6 +787,30 @@ std::optional<Real> TransientSolver::retry_at_switching(Real dt, Real first_dt, 
     }
     restart_integration();
     return dt;
+}
+
+std::optional<Real> TransientSolver::retry_at_threshold(Real dt, Real first_dt, Real longest,
+                                                       ThresholdBracket& between) {
+    std::optional<Real> at;
+    for (const auto& device : circuit_.get_devices()) {
+        if (const auto own = device->threshold_at()) at = std::min(*own, at.value_or(*own));
+    }
+    const bool first_trial = !between.after;
+    if (at) between.after = dt;
+    else if (between.after) between.before = dt;
+    else return std::nullopt;
+
+    const Real allowed = std::max(1e-3 * first_dt, kPointDistance * longest);
+    const Real between_them = *between.after - between.before;
+    if (at && ((1.0 - *at) * dt <= allowed || between_them <= allowed || dt <= config_.transient.min_step)) {
+        return std::nullopt;
+    }
+    restore_device_states();
+    if (between_them <= allowed) return between.after;
+    const Real line = at.value_or(0.0) * dt + 0.5 * allowed;
+    const Real next = first_trial && line < dt ? line : std::midpoint(between.before, *between.after);
+    spdlog::debug("A threshold lies in the step of {:.3e} s; tried again with {:.3e} s", dt, next);
+    return std::max(config_.transient.min_step, next);
 }
 
 DenseVector TransientSolver::accepted_vector(const DenseVector& solution) {
@@ -1313,11 +1364,11 @@ void TransientSolver::initialize_uic_mode(TransientResult& result, Real t_start,
     // point where they arrive: the edge stays that steep through every
     // reflection.
     const bool jumps = std::ranges::any_of(circuit_.get_devices(), [&](const auto& device) {
-        return device->sent_corner() && std::ranges::any_of(device->nodes(), [&](NodeId node) {
+        return !device->sent_corners().empty() && std::ranges::any_of(device->nodes(), [&](NodeId node) {
             return node != NODE_GND && std::abs(node_voltages[node]) > config_.transient.vntol;
         });
     });
-    if (jumps) arrivals_.insert(2.0 * kStepRounding * longest_step(timestep));
+    if (jumps) arrivals_.insert(kPointDistance * longest_step(timestep));
 
     // Save initial state (t=t_start)
     result.timepoints.push_back(time_point(t_start, solution));
@@ -1431,6 +1482,7 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
 
 void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVector& solution,
                                                 Real& t, Real t_stop, Real& dt, std::uint32_t& step_count) {
+    std::optional<Real> after_jump;  // the step to go on with after a jump
     while (step_toward(t, t_stop, dt) > 0.0) {
         // Check ITL5 limit (max timesteps)
         if (step_limit_ > 0 && step_count >= step_limit_) {
@@ -1497,7 +1549,9 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
                 result.timepoints.push_back(time_point(t, solution));
 
                 // Update timestep for next iteration
-                dt = next_dt;
+                const Real tried_dt = dt;
+                dt = std::max(next_dt, std::exchange(after_jump, std::nullopt).value_or(0.0));
+                if (follow_jumps(t, accepted_dt)) after_jump = std::max(tried_dt, dt);
 
                 if (step_count % 100 == 0) {
                     spdlog::debug("Completed {} timesteps (t={}, rejects={})",
@@ -1555,6 +1609,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
     if (dt_attempt == 0.0) dt_attempt = t_stop - t;
     const Real first_dt = dt_attempt;
     Real switching_margin = kSwitchingMargin;
+    ThresholdBracket threshold;
     // A caller's limit can cut a natural step. Preserve the original dt
     // exactly when the limit already lands on that step's rounded endpoint.
     const Real natural_end = advance_time(t, t_stop, dt_attempt);
@@ -1595,7 +1650,9 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         result.stats.total_iterations += iter_count;
 
         if (status == ConvergenceStatus::SUCCESS) {
-            const auto retry = retry_at_switching(dt_attempt, first_dt, switching_margin);
+            auto retry = retry_at_switching(dt_attempt, first_dt, switching_margin);
+            if (retry) threshold = {};
+            else retry = retry_at_threshold(dt_attempt, first_dt, dt, threshold);
             if (!retry) break; // accept
             dt_attempt = *retry;
             tried_backwards = false;
@@ -1628,6 +1685,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
 
         dt_attempt = std::max(config_.transient.min_step, dt_attempt * 0.5);
         attempt++;
+        threshold = {};
         tried_backwards = false; // reset fallback for new smaller dt
     }
 
@@ -1649,6 +1707,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
 
     // Track accepted step count for LTE warm-up/order control
     update_history_count();
+    follow_jumps(t, dt);
 
     if (step_count % 100 == 0) {
         spdlog::debug("Completed {} timesteps (t={})", step_count, t);

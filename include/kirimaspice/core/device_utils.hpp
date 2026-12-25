@@ -1050,6 +1050,13 @@ public:
 
     void reset() { *this = CapacitorHistory(); }
 
+    /// Begin anew from a value that changes at `rate`, for an integral
+    void start(Real value, Real rate) {
+        voltages_.initialize(value);
+        i1_ = rate;
+        stamped_ = false;
+    }
+
     /// The latest accepted voltage, including the point at which a junction
     /// capacitance is evaluated for the second stage of TR-BDF2.
     Real last_voltage() const { return voltages_.latest(); }

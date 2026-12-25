@@ -858,6 +858,12 @@ their grid. A relaxation oscillator with a discharge of 10 µs in a period of 0.
 period to 0.001 % with adaptive steps and `.TRAN 1u 10m 0 10u` (2026-12-24); without this rule the
 error was 0.8 %.
 
+**Where an integral goes back.** The reset of [`idt()`](REFERENCE_MANUAL.md#integrals-and-delays) acts from the
+next point on, so a step in which its condition passes 0.5 ends just after that instant: at the place
+that a straight line gives, or by halves where the condition is a comparison, which has only the
+values 0 and 1. The jump back takes one step of 2e-5 of the longest step, and the integration starts
+again before and after it.
+
 The following step is the accepted one times a multiplier. A local indicator cannot guarantee a
 maximum error for the whole waveform.
 

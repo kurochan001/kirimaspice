@@ -343,7 +343,8 @@ of it here is from a [copy of its help](https://ltwiki.org/LTspiceHelp/LTspiceHe
 | `.lib` with the path of LTspice's own library | an error: copy the cards that the netlist uses |
 | `D` cards with `Ron`, `Roff`, `Vfwd` | [diodes of straight lines](REFERENCE_MANUAL.md#diodes-of-straight-lines) |
 | `VDMOS` cards | read, with [other defaults](REFERENCE_MANUAL.md#power-mosfets-in-ngspice-and-ltspice) |
-| `A` elements (gates, flip-flops), `idt()`, `delay()`, `uplim()` in `B` | not there: an error |
+| `idt()`, `sdt()`, `idtmod()`, `delay()`, `absdelay()` in `B` | [read](REFERENCE_MANUAL.md#integrals-and-delays); the values of an operating point are not confirmed to be the same |
+| `A` elements (gates, flip-flops), `uplim()`, `dnlim()` in `B` | not there: an error |
 
 ## Compare the results
 

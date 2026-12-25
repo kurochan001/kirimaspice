@@ -159,6 +159,59 @@ TEST(TransientSession, RetakesTablesOfTheFrequency) {
     }
 }
 
+TEST(TransientSession, RetakesIntegralsAndDelays) {
+    // The corners of the pulse arrive between two points of the grid
+    for (const char* method : {"trap", "gear", "gear3", "tr_bdf2", "be"}) {
+        SCOPED_TRACE(method);
+        check_deck(std::string("integrals and delays\nV1 a 0 PULSE(0 1 20n 3n 3n 100n 400n)\nR1 a b 1k\nC1 b 0 5p\n"
+                               "B1 c 0 V=sdt(V(a)*1meg)+delay(V(a),33.3n)+delay(V(b),20n*(1+V(a)))\nR2 c 0 1k\n"
+                               ".options method=") + method + "\n.tran 10n 1.5u\n.end\n");
+    }
+}
+
+TEST(TransientSession, RetakesTheResetsOfAnIntegral) {
+    // A sawtooth that resets itself about every eighth step, and later as well.
+    // A host's tick shortens the step in which the reset is searched for, so
+    // the points are those of the whole run only within a thousandth of a step.
+    constexpr Real rate = 12.3e6, late = 33.3e-9;
+    parser::NetlistParser parser;
+    for (const char* method : {"trap", "gear", "gear3", "tr_bdf2", "be"}) {
+        SCOPED_TRACE(method);
+        TransientSession session(parser.parse_string(
+            std::string("resets\nB1 saw 0 V=idt(12.3meg,0,V(saw)-0.5)\nR1 saw 0 1k\n"
+                        "B2 c 0 V=delay(V(saw),33.3n)\nR2 c 0 1k\n.options method=") + method +
+            "\n.tran 10n 1.5u\n.end\n"));
+        std::mt19937 random(3741);
+        std::size_t falls = 0;
+        while (session.point().time < session.stop_time()) {
+            const Real start = session.point().time;
+            const Real limit = std::min(session.stop_time(), start + 1e-9 * static_cast<Real>(1 + random() % 60));
+            std::vector<TimePoint> first, second;
+            for (auto* points : {&first, &second}) {
+                points->push_back(session.point());
+                while (session.point().time < limit) {
+                    ASSERT_EQ(session.advance(limit), ConvergenceStatus::SUCCESS);
+                    points->push_back(session.point());
+                }
+                if (points == &first) session.rollback();
+            }
+            session.commit();
+            ASSERT_EQ(first.size(), second.size());
+            for (std::size_t i = 0; i < first.size(); ++i) {
+                ASSERT_NO_FATAL_FAILURE(same_point(first[i], second[i]));
+                const Real t = first[i].time;
+                const auto off = [](Real value, Real periods) {
+                    return std::abs(value - periods - std::round(value - periods));
+                };
+                EXPECT_LT(off(first[i].node_voltages[0], rate * t), 2e-3) << t;
+                EXPECT_LT(off(first[i].node_voltages[1], rate * std::max(t - late, 0.0)), 2e-3) << t;
+                if (i > 0 && first[i].node_voltages[0] < first[i - 1].node_voltages[0] - 0.5) ++falls;
+            }
+        }
+        EXPECT_EQ(falls, 18U);
+    }
+}
+
 TEST(TransientSession, RetakesNonlinearChargeAcrossIntegrationMethods) {
     const std::string deck =
         "junctions\n.subckt load a b\nD1 a b junction\nC1 b 0 2n\n.ends\n"

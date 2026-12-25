@@ -268,7 +268,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | LTspice 付属ライブラリのパスを書いた `.lib` | エラー。使うカードをネットリストに写す |
 | `Ron`、`Roff`、`Vfwd` のある `D` のカード | [直線で表すダイオード](REFERENCE_MANUAL.ja.md#直線で表すダイオード)になる |
 | `VDMOS` のカード | 読む。[既定値が違う](REFERENCE_MANUAL.ja.md#ngspice-と-ltspice-のパワー-mosfet) |
-| `A` 素子（ゲート、フリップフロップ）、`B` の `idt()`、`delay()`、`uplim()` | ないのでエラー |
+| `B` の `idt()`、`sdt()`、`idtmod()`、`delay()`、`absdelay()` | [読む](REFERENCE_MANUAL.ja.md#積分と遅延)。動作点での値が同じかは未確認 |
+| `A` 素子（ゲート、フリップフロップ）、`B` の `uplim()`、`dnlim()` | ないのでエラー |
 
 ## 結果を比べる
 

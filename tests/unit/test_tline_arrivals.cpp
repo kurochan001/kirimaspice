@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // A corner of a wave on a transmission line gets a time point where it
-// arrives (Device::sent_corner, TransientSolver::follow_corners): the line
+// arrives (Device::sent_corners, TransientSolver::follow_corners): the line
 // reads its waves between accepted points in a straight line, so a corner that
 // has none is cut, and the cut stays in every later reflection. The expected
 // values are the lattice of reflections between two resistances, a sum of

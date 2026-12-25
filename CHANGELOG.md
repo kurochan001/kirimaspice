@@ -48,6 +48,9 @@
 - **`.tran 20n 4m` runs to its end.** The limit `ITL5` stopped every transient after 100000 steps. Without
   `.OPTIONS ITL5` it is now ten times the steps that the `.TRAN` line asks for, up to 10<sup>7</sup>.
   [Options](docs/REFERENCE_MANUAL.md#options)
+- **The expressions of elements integrate and delay,** with `sdt()`, `idt()`, `idtmod()`, `delay()` and
+  `absdelay()`, the names of LTspice; `SDT()` is PSpice's too. `B1 saw 0 V=idt(10k, 0, V(saw) > 1)` is an oscillator.
+  They were errors. [Integrals and delays](docs/REFERENCE_MANUAL.md#integrals-and-delays)
 - `B` expressions take `limit(x, min, max)`, and all expressions `pwrs(x, y)` and `stp(x)`, as in PSpice.
 - `.PRINT AC`, `.MEASURE AC` and the `print` command take `db(v(out))`, `mag()`, `ph()`, `real()` and
   `imag()` beside `vdb(out)` and the others, as in ngspice-47. They were left out with a warning.

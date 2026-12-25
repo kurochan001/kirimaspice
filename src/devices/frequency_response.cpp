@@ -113,10 +113,10 @@ Real FrequencyResponse::max_time_step() const {
     return in_time_ && in_time_->delay > 0.0 ? in_time_->delay : Device::max_time_step();
 }
 
-std::optional<WaveCorner> FrequencyResponse::sent_corner() const {
-    if (!in_time_ || in_time_->delay == 0.0) return std::nullopt;
+std::vector<WaveCorner> FrequencyResponse::sent_corners() const {
+    if (!in_time_ || in_time_->delay == 0.0) return {};
     const Real largest = std::ranges::max_element(table_.entries(), {}, &FrequencyTable::Entry::magnitude)->magnitude;
-    return inputs_.corner(in_time_->delay, largest);
+    return {inputs_.corner(in_time_->delay, largest)};
 }
 
 // With z a filter's output, a its rate and u = u0 + (u1 - u0) t/d its input,

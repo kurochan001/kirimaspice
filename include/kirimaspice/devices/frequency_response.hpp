@@ -81,7 +81,7 @@ public:
     void set_transient_times(Real step, Real stop, std::uint64_t seed) override;
     /// A delay reads the input from the accepted points, as a transmission line
     Real max_time_step() const override;
-    std::optional<WaveCorner> sent_corner() const override;
+    std::vector<WaveCorner> sent_corners() const override;
 
     Checkpoint checkpoint() override;
     void save_state() override;

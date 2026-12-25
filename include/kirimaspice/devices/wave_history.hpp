@@ -33,6 +33,8 @@ public:
         save();
     }
     void add(const Wave& wave) { waves_.push_back(wave); }
+    std::size_t size() const { return waves_.size(); }
+    const Wave& last() const { return waves_.back(); }
     /// Nothing before this time is read again
     void pass(Real time) {
         while (first_ + 1 < waves_.size() && waves_[first_ + 1].time <= time) ++first_;
@@ -71,9 +73,9 @@ public:
         }
     }
 
-    /// The corner that went in at the point before the last (Device::sent_corner),
+    /// The corner that went in at the point before the last (Device::sent_corners),
     /// of the wave times `scale`
-    std::optional<WaveCorner> corner(Real delay, Real scale) const {
+    WaveCorner corner(Real delay, Real scale) const {
         return wave_corner(waves_.size(), delay, [&](std::size_t k) {
             const Wave& wave = waves_[waves_.size() - 1 - k];
             std::array<Real, 2> port{};

@@ -116,9 +116,10 @@ private:
 
     bool after_event_ = false;  ///< First step after a breakpoint or host drive change
 
-    // The corners of the waves of transmission lines (Device::sent_corner)
+    // The corners of the waves of transmission lines and other delays (Device::sent_corners)
     /// When corners arrive at the ends of lines, after the present time; at
-    /// first the end of a jump at time 0 (initialize_uic_mode)
+    /// first the end of a jump at time 0 (initialize_uic_mode); also the end of
+    /// a jump that follows the present point (follow_jumps)
     std::set<Real> arrivals_;
     bool at_corner_ = true;    ///< The present point is one where slopes jump
     /// The longest step of a run whose fixed steps are timestep
@@ -129,6 +130,14 @@ private:
     /// out at its start. True where one arrives at t: such a point is one more
     /// than the steps that ITL5 counts
     bool follow_corners(Real t, Real dt);
+
+    /// How the devices go on from the last accepted point (Device::goes_on): a
+    /// jump when one of them jumps, and else a corner when one has a corner
+    devices::Device::Onward onward() const;
+    /// Where a device goes on differently from the point just accepted
+    /// (Device::goes_on), the integration starts again. Before a jump the next
+    /// step is made as short as two points may lie apart; true then.
+    bool follow_jumps(Real t, Real dt);
 
     // Variable-timestep BDF support
     std::vector<Real> timestep_history_;  ///< History of last 3 timesteps for BDF coefficient computation
@@ -252,8 +261,26 @@ private:
     /// ends at the end of every step, however short. So each retry of a step
     /// ends earlier than the estimate by ten times the part of the one
     /// before, `margin`, which the caller starts at kSwitchingMargin.
+    ///
+    /// The short step of a jump (follow_jumps) is not cut: a switch that the jump
+    /// turns has its new position from the start of it.
     std::optional<Real> retry_at_switching(Real dt, Real first_dt, Real& margin);
     static constexpr Real kSwitchingMargin = 1e-4;
+
+    /// The part of a step in which a device came to a threshold
+    /// (Device::threshold_at): it had not at `before`, and has at `after`
+    struct ThresholdBracket {
+        Real before = 0.0;
+        std::optional<Real> after;
+    };
+    /// What follows a threshold begins at the next accepted point. So a step in
+    /// which a device comes to one ends there instead, later than the threshold by
+    /// at most a thousandth of the step tried first, but no less than two points
+    /// may lie apart in a run of steps up to `longest`: at the place that a
+    /// straight line gives, or else by halves. Returns the step to solve again,
+    /// with the states of the devices restored, or none when the solution
+    /// stands.
+    std::optional<Real> retry_at_threshold(Real dt, Real first_dt, Real longest, ThresholdBracket& between);
 
     /// The largest difference of two solutions of a node voltage, over
     /// LTE_RELTOL of the voltage and LTE_ABSTOL

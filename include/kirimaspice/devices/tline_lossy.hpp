@@ -31,8 +31,8 @@ public:
     /// The delay TD: the step is no longer than it (Device::max_time_step), so
     /// that every delayed value is accepted
     Real max_time_step() const override { return td_; }
-    std::optional<WaveCorner> sent_corner() const override {
-        return waves_.corner(td_, dual_ ? 1.0 : 1.0 / at_once_);
+    std::vector<WaveCorner> sent_corners() const override {
+        return {waves_.corner(td_, dual_ ? 1.0 : 1.0 / at_once_)};
     }
 
     TLineLossy(DeviceId id, const std::string& name,

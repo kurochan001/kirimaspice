@@ -160,7 +160,7 @@ public:
     /// Under UIC, after the point at time 0 has been solved with the charges
     /// and fluxes held: its voltages, in the layout of accept_solution. An
     /// input that is not 0 there has jumped at time 0. A filter of its input
-    /// goes on from that value. A delay (sent_corner) goes back to rest, as it
+    /// goes on from that value. A line (sent_corners) goes back to rest, as it
     /// was before time 0: the solver makes the first step so short that it
     /// passes on the jump, not a slope over a whole step.
     virtual void accept_initial_point(const DenseVector& /*node_voltages*/) {}
@@ -171,11 +171,25 @@ public:
     /// and SPICE limits the step to TD. The transient takes no longer step.
     virtual Real max_time_step() const { return std::numeric_limits<Real>::infinity(); }
 
-    /// The corner of a wave that left a transmission line at the accepted
-    /// point before the last one. The transient sets a time point where it
-    /// arrives, as it does on a corner of a source: the wave is read between
-    /// accepted points in a straight line, and a corner between two is cut.
-    virtual std::optional<WaveCorner> sent_corner() const { return std::nullopt; }
+    /// The corners of the waves that left a transmission line, or went into
+    /// another delay, at the accepted point before the last one. The transient
+    /// sets a time point where one arrives, as it does on a corner of a source:
+    /// the wave is read between accepted points in a straight line, and a corner
+    /// between two is cut. Before the first step a delay that was at rest until
+    /// time 0 (accept_initial_point) has a corner too.
+    virtual std::vector<WaveCorner> sent_corners() const { return {}; }
+
+    /// Where in the solve just made the device came to a threshold from which
+    /// it goes on differently after the next accepted point (goes_on), as the
+    /// fraction of the way from the point where the step began. The step ends
+    /// there (TransientSolver::retry_at_threshold).
+    virtual std::optional<Real> threshold_at() const { return std::nullopt; }
+
+    /// How the device goes on from the accepted point: a corner is one of the
+    /// slopes of its values; in a jump the values go elsewhere at once, and the
+    /// next step is made very short
+    enum class Onward { SMOOTH, CORNER, JUMP };
+    virtual Onward goes_on() const { return Onward::SMOOTH; }
 
     /// Where in the solve just made a switch passed its threshold, as the
     /// fraction of the way of its control from the point where the step began;

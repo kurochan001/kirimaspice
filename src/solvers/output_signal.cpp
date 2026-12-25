@@ -114,7 +114,7 @@ WaveformExpression::WaveformExpression(const std::string& text, const circuit::C
     : expression_(util::substitute_parameter_names(with_device_values(text), parameters), functions, parameters) {
     if (expression_.reads_temperature()) throw std::runtime_error("it cannot read TEMPER");
     if (expression_.reads_frequency()) throw std::runtime_error("it cannot read HERTZ");
-    if (!expression_.rates().empty()) throw std::runtime_error("it cannot take ddt()");
+    if (!expression_.time_calls().empty()) throw std::runtime_error("it cannot take ddt(), sdt(), idt(), idtmod() or delay()");
     for (std::size_t i = 0; i < expression_.nodes().size(); ++i) {
         const auto& name = expression_.nodes()[i];
         if (name.starts_with('@')) {

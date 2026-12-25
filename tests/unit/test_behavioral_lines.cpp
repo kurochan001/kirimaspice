@@ -114,6 +114,17 @@ TEST(BehavioralLines, WriteOutTheFunctionsThatReadTheSolution) {
     }
 }
 
+// Each call of an integral or a delay has a history of its own too, but a
+// function of the netlist that has the name of one is an ordinary function
+TEST(BehavioralLines, WriteOutTheFunctionsOverTheTime) {
+    const std::string own = "t\n.func sum(x) {sdt(x)}\n.func late(x) {2*AbsDelay(x,1n)}\n";
+    EXPECT_EQ(kirimaspice::circuit::behavioral_lines(own + "B1 a 0 V=sum(2)+late(3)\n"),
+              own + "B1 a 0 V={(sdt((2)))+(2*AbsDelay((3),1n))}\n");
+    const std::string same_name = "t\n.func delay(x) {2*x}\n.func late(x) {delay(x)}\n";
+    EXPECT_EQ(kirimaspice::circuit::behavioral_lines(same_name + "B1 a 0 V=late(3)\n"),
+              same_name + "B1 a 0 V={late(3)}\n");
+}
+
 TEST(BehavioralLines, KeepTheNumberOfEveryLine) {
     const std::string netlist = "B1 x 0 V=1*2\n.control\nR1 a b {V(a)}\n.endc\n* B1 x 0 V={k}*2\n\nB1 x 0 V=V(a)\n";
     EXPECT_EQ(kirimaspice::circuit::behavioral_lines(netlist),

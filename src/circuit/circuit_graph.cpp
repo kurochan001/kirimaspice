@@ -380,7 +380,7 @@ std::shared_ptr<devices::BehavioralSource> CircuitGraph::add_behavioral_source(c
             const std::size_t k = at.num_nodes + static_cast<std::size_t>(at.branches[i]);
             compiled->currents()[i] = k < at.x.size() ? at.x[k] : 0.0;
         }
-        std::copy(at.rates.begin(), at.rates.end(), compiled->rates().begin());
+        std::copy(at.time_values.begin(), at.time_values.end(), compiled->time_values().begin());
     };
 
     auto bsource = std::make_shared<Source>(
@@ -390,14 +390,21 @@ std::shared_ptr<devices::BehavioralSource> CircuitGraph::add_behavioral_source(c
             return compiled->evaluate(at.moment.time, at.temperature, at.moment.hertz);
         },
         referenced_ids, compiled->sources());
-    std::vector<Source::ExpressionEvaluator> differentiated;
-    for (std::size_t k = 0; k < compiled->rates().size(); ++k) {
-        differentiated.emplace_back([compiled, set, k](const Source::Point& at) {
-            set(at);
-            return compiled->differentiated(k, at.moment.time, at.temperature, at.moment.hertz);
-        });
+    std::vector<Source::TimeCall> calls;
+    for (std::size_t k = 0; k < compiled->time_calls().size(); ++k) {
+        const auto& written = compiled->time_calls()[k];
+        auto& call = calls.emplace_back(Source::TimeCall{written.function, {}});
+        for (std::size_t place = 0; place < util::kTimeArguments; ++place) {
+            const auto which = static_cast<util::TimeArgument>(place);
+            if (!written.given[which]) continue;
+            call.arguments[which].constant = written.constant[which];
+            call.arguments[which].evaluate = [compiled, set, k, which](const Source::Point& at) {
+                set(at);
+                return compiled->argument(k, which, at.moment.time, at.temperature, at.moment.hertz);
+            };
+        }
     }
-    bsource->set_differentiated(std::move(differentiated));
+    bsource->set_time_calls(std::move(calls));
     bsource->set_reads_frequency(compiled->reads_frequency());
 
     // If voltage source, add to voltage_sources_ and assign branch_id

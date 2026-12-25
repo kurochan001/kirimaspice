@@ -40,6 +40,9 @@
 - **`.tran 20n 4m` が最後まで動きます。** これまでは、上限 `ITL5` のため、どの過渡解析も 100000 ステップで止まっていました。
   `.OPTIONS ITL5` を書かないときの上限は、`.TRAN` の行が求める刻みの数の 10 倍（最大 10<sup>7</sup>）になりました。
   [オプション](docs/REFERENCE_MANUAL.ja.md#オプション)
+- **素子の式で、積分と遅延を使えます。** 関数は `sdt()`、`idt()`、`idtmod()`、`delay()`、`absdelay()` です。名前は LTspice と
+  同じで、`SDT()` は PSpice にもあります。`B1 saw 0 V=idt(10k, 0, V(saw) > 1)` だけで発振器になります。これまではエラーでした。
+  [積分と遅延](docs/REFERENCE_MANUAL.ja.md#積分と遅延)
 - PSpice の関数のうち、`limit(x, min, max)` を `B` 電源の式で、`pwrs(x, y)` と `stp(x)` をすべての式で使えます。
 - `.PRINT AC`、`.MEASURE AC`、`print` コマンドで、ngspice-47 と同じく、`vdb(out)` などを `db(v(out))`、`mag()`、`ph()`、`real()`、
   `imag()` とも書けます。これまでは、警告して省いていました。

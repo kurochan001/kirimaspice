@@ -43,7 +43,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **`TRNOISE` と `TRRANDOM`**（M）。過渡解析での雑音と乱数です（`devices::RandomWaveform`）。
 - [x] **LTspice 用のネットリスト**（M）。1 行に書く直列・並列の素子、測定、直線で表すダイオード、`.tran <tstop>` などです
   （[一覧](docs/PORTING.ja.md#ltspice-用のネットリスト)）。
-- [ ] **`B` 電源の式の積分と遅延**（M）。LTspice の `idt()` と `delay()`、PSpice の `SDT()` です。
+- [x] **`B` 電源の式の積分と遅延**（M）。LTspice の `idt()`、`idtmod()`、`delay()`、PSpice の `SDT()` です
+  （`util::kTimeFunctions`、`devices::BehavioralSource`）。
 - [x] **`E`、`F`、`G`、`H` の `POLY` 形式**（M）。多項式の `B` 電源として読みます
   （`parse_poly_controlled_source`）。
 - [x] **`J` 素子**（M）。JFET を ngspice のレベル 1 にし、ゲートの容量を `device_utils::CapacitorHistory` で

@@ -652,7 +652,7 @@ element line, without regard to case (`V(A)` and `V(a)` are one node, and
 level and inside subcircuits (either node may be ground),
 `TIME`, `HERTZ`, `TEMPER` (the temperature of the circuit in °C), `pi` and `e`, the
 [operators and functions](#expressions) of every expression, the time derivative
-`ddt(<expr>)`, the functions defined by `.FUNC`, and the global `.PARAM` names, in any case,
+`ddt(<expr>)`, [integrals and delays](#integrals-and-delays), the functions defined by `.FUNC`, and the global `.PARAM` names, in any case,
 as in ngspice-47 (the argument of `V(` stays a node, also one with a
 parameter's name), and in a subcircuit body the parameters of the
 instance as well, in braces or not (ngspice-45.2 reads `V={g*V(i)}` and
@@ -697,6 +697,44 @@ After the expression, `TC1=<v>` and `TC2=<v>` multiply the value by
 temperature of the element (`TEMP=`, `DTEMP=`); `M=<n>` puts n current sources
 in parallel. An expression that is no number at the first guess of the
 operating point, as `V(a)/V(b)` at 0 V, is taken a little beside it there.
+
+### Integrals and delays
+
+The expression of a `B` source, or of another
+[element given by an expression](#elements-given-by-an-expression), can look back in time:
+
+| Function | In a transient | In an operating point | In AC |
+| --- | --- | --- | --- |
+| `sdt(x, ic, a)`, `idt(x, ic, a)` | the integral of x over the time, which starts at `ic` | `ic` | x/(jω) |
+| `idtmod(x, ic, m, o)` | the same, folded into the range of width `m` that begins at `o` | `ic`, folded | x/(jω) |
+| `delay(x, t, tmax)`, `absdelay(x, t, tmax)` | x as it was a time `t` earlier | x | x·e<sup>−jωt</sup> |
+
+Only x and the `t` of a delay are needed. Without them `ic`, `a` and `o` are 0, and
+without `m` nothing is folded.
+
+```spice
+B1 saw 0 V=idt(10k, 0, V(saw) > 1)                   ; a sawtooth of 10 kHz
+B2 vco 0 V=sin(2*pi*idtmod(1k + 500*V(ctl), 0, 1))   ; the frequency follows V(ctl)
+B3 late 0 V=delay(V(saw), 25u)
+```
+
+- **`a` takes the integral back to `ic`:** from the point after one at which it is above 0.5,
+  until it is no longer. The transient puts a point where `a` passes 0.5, a thousandth of a step
+  late at most, and the integral goes back in a very short step. So an integral can reset itself,
+  as the sawtooth does: over 19 periods its period is 0.002 % too long with 20 steps in each
+  (2026-12-25). Where `a` is above 0.5 at the operating point, the integral has the small signal of
+  `ic` in AC.
+- **The integration method of the transient** gives the integral, as the voltage of a capacitor, and
+  adaptive steps judge its error as they do that of a charge.
+- **A delay reads x in straight lines** between the points of the transient. Until `t` has passed it
+  gives x at time 0. Where a corner of x arrives, the transient puts a point, as at the end of a
+  transmission line. `t` may change with the time; `tmax`, read at time 0, is its largest value.
+  A `t` below 0 is an error.
+- **Not in** `par('...')`, `.PZ` and `.DISTO`: they are errors there.
+
+The names are those of LTspice, and `SDT(x)` is PSpice's too; ngspice-47 has none of them. PSpice's
+manual gives `SDT` for the transient only, and LTspice's help does not say what these functions are in an
+operating point, or what a delay is before `t` has passed: whether those values agree is not confirmed.
 
 ### Elements given by an expression
 
@@ -2112,7 +2150,8 @@ extra elements:
 ```
 
 - **It may hold** voltages, currents, `TIME`, the global `.PARAM` values, the `.FUNC`
-  functions and the functions of [expressions](#expressions). `TEMPER` and `ddt()` are errors.
+  functions and the functions of [expressions](#expressions). `TEMPER`, `ddt()`,
+  integrals and delays are errors.
 - **In AC it is the small-signal response** of the expression at the operating point, a
   complex number like a voltage. So `par('v(a)*i(R1)')` is V·i + I·v, with the DC values V and I,
   not the product of the two phasors. ngspice-47 gives the same (run 2026-12-25). A measure takes
@@ -2201,7 +2240,8 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   circuit they add up. An `<f2overf1>` such as 0.49 instead of 0.5 keeps them apart.
 - **Errors:** no source has `DISTOF1`; `<f2overf1>` is given, but no source has
   `DISTOF2`; a `B` source is not linear in its `ddt()`, as with a product of two,
-  `abs(ddt(V(a)))` or one inside another; a BSIM4 transistor has
+  `abs(ddt(V(a)))` or one inside another, or it has an
+  [integral or a delay](#integrals-and-delays); a BSIM4 transistor has
   [`ACNQSMOD=1`](#the-delay-of-bsim4s-channel-charge).
 - **A corner of an equation at the operating point,** as that of `abs(V(a))` at
   0 V, has no series. A warning names the device.

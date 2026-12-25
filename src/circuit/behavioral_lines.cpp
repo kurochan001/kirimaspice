@@ -8,6 +8,7 @@
 
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/string_utils.hpp"
+#include "kirimaspice/util/time_functions.hpp"
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -26,9 +27,10 @@ namespace kirimaspice::circuit {
 namespace {
 
 /// The .FUNC functions whose bodies read the solution, the time or the
-/// temperature, or take a time derivative, themselves or in another function.
-/// Their calls are written out, so that V() is a node of the place that calls
-/// and each call of ddt() has a history of its own, as in ngspice-47. This
+/// temperature, or call a function over the time (util::kTimeFunctions),
+/// themselves or in another function. Their calls are written out, so that V()
+/// is a node of the place that calls and each call of ddt() has a history of
+/// its own, as in ngspice-47. This
 /// is not possible for a function that calls itself.
 class SolutionFunctions {
 public:
@@ -367,9 +369,15 @@ SolutionFunctions::SolutionFunctions(const std::string& netlist) {
             }
         }
     }
+    const auto over_time = [&](const std::string& body) {
+        return std::ranges::any_of(util::kTimeFunctions, [&](const auto& form) {
+            return util::calls_function(body, form.name) &&
+                   std::ranges::none_of(all, [&](const auto& own) { return util::equals_icase(own.name, form.name); });
+        });
+    };
     const auto reads = [&](std::size_t f) {
-        return reads_solution(all[f].body) || names(all[f].body, "temper") ||
-               util::calls_function(all[f].body, "ddt") || util::calls_function(all[f].body, "laplace");
+        return reads_solution(all[f].body) || names(all[f].body, "temper") || over_time(all[f].body) ||
+               util::calls_function(all[f].body, "laplace");
     };
     const auto recursive = [&](std::size_t f) { return reached[f].contains(f); };
     for (std::size_t f = 0; f < all.size(); ++f) {
@@ -412,7 +420,7 @@ std::string SolutionFunctions::written_out(std::string expression) const {
     for (const auto& name : without_end_) {
         if (!util::calls_function(expression, name)) continue;
         throw std::runtime_error(fmt::format(
-            ".FUNC {} calls itself, and reads a voltage, a current, TIME, TEMPER or ddt()", name));
+            ".FUNC {} calls itself, and reads a voltage, a current, TIME, TEMPER, ddt(), sdt() or delay()", name));
     }
     return expression;
 }

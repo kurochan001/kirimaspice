@@ -447,7 +447,7 @@ void add_ac_stamp(devices::Device& device, const DenseVector& bias, std::uint32_
     // Two frequencies outside a table show the same value
     if (device.type() == DeviceType::FREQUENCY_RESPONSE) refuse();
     if (const auto* source = dynamic_cast<const devices::BehavioralSource*>(&device);
-        source && source->reads_frequency()) {
+        source && (source->reads_frequency() || source->integrates_or_delays())) {
         refuse();
     }
     device.linearize_at(bias);

@@ -772,7 +772,7 @@ The table describes the implementation. It gives no accuracy guarantee for a cir
 | `C`, `L`, mutual inductance `K` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Diode, BSIM3, BSIM4 and IGBT capacitances or charges | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | JFET, SiC MOSFET, GaN HEMT, VDMOS (both models), FinFET and MESFET capacitances | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `ddt()` of a behavioural source, `C=`, `Q=` and `L=` with an expression | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `ddt()` and integrals of a behavioural source, `C=`, `Q=` and `L=` with an expression | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | BJT junction charges, and `QCO` of `<name>#rco` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | BJT excess phase (`TF > 0` and `PTF > 0`) | BE | BE | BE | BE | BE | BE |
 | Level-1 and level-3 MOSFET gate overlaps | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -798,6 +798,7 @@ The model details below identify the quantities integrated and the limitations.
 | VDMOS, `LEVEL=20` | `CDS` as above. `CGS` and the `CGD` that depends on the drain–source voltage go through `MeyerGateHistory`, as Meyer's capacitances do |
 | IGBT | `CGE` and `CCE` through the shared capacitor helper for every method; the tail is the stored-carrier current, a lag of `TAU` behind the channel current, integrated exactly between accepted points |
 | Switches `S`, `W` | A step has one state from its start to its end, so it ends where a switch turns (`Device::switched_at`, `TransientSolver::retry_at_switching`); the integration starts again there |
+| Integrals and delays of a behavioural source | An integral has the history of a capacitor, with its argument as the derivative. A step ends where the condition of its reset passes 0.5 (`Device::threshold_at`, `TransientSolver::retry_at_threshold`); the integral goes back in a step of 2e-5 of the longest, and the integration starts again on both sides (`TransientSolver::follow_jumps`). A delay reads its argument as a [line](#waves-on-transmission-lines) its waves, without a limit of the step |
 | SCR, TRIAC | No capacitance; their history is the latch, which their stamps set and clear, and a step given up restores it with the rest of their state |
 | `A` bridges | Only in a mixed-signal session ([MIXED_SIGNAL](MIXED_SIGNAL.md)); the CLI rejects a netlist with one |
 | Lossless transmission line | The step is no longer than `TD` (`Device::max_time_step`). Where a corner of a wave arrives, a time point is added ([below](#waves-on-transmission-lines)) |
@@ -835,7 +836,9 @@ arrives:
 
 - A corner starts where slopes jump: at time 0, at a corner of a source, where
   a switch turns, where the host changes an input, and where another corner
-  arrives. So reflections, and lines after one another, are followed.
+  arrives, and on both sides of the reset of an
+  [integral](REFERENCE_MANUAL.md#integrals-and-delays). So reflections, and lines after one another,
+  are followed.
 - A point is added when the wave without it would miss more than
   `RELTOL` · |wave| + `VNTOL`. Reflections that die out need no more points.
 - The integration goes on there and does not start again. In a test with 5 pF at

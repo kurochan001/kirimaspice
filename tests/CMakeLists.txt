@@ -56,6 +56,11 @@ add_test(NAME cli_behavioral_elements
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_time_functions
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_time_functions.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 # Python integration tests (REPL + PyAPI)
 add_test(NAME python_tools_pyapi
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_pyapi.py

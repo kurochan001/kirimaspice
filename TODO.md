@@ -56,7 +56,8 @@ Small items with a direct effect on netlists written for ngspice.
 - [x] **Netlists written for LTspice** (M): series and parallel elements on one line, the
   measures, the diode of straight lines, `.tran <tstop>`
   ([list](docs/PORTING.md#netlists-written-for-ltspice)).
-- [ ] **Integrals and delays in `B` expressions** (M): LTspice's `idt()` and `delay()`, PSpice's `SDT()`.
+- [x] **Integrals and delays in `B` expressions** (M): LTspice's `idt()`, `idtmod()` and `delay()`,
+  PSpice's `SDT()` (`util::kTimeFunctions`, `devices::BehavioralSource`).
 - [x] **`POLY` form of `E`, `F`, `G` and `H`** (M), read as a `B` source
   of the polynomial (`parse_poly_controlled_source`).
 - [x] **`J` elements** (M), with the JFET as ngspice's level 1 and its
