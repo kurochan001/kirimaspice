@@ -237,14 +237,16 @@ private:
         return waveform_item(std::move(values.values), values.complex, result.plot(), written);
     }
 
-    /// The number of points, and the plot, of an expression with two operands
+    /// The number of points, and the plot, of an expression with two operands.
+    /// Of two plots it is the current one, whose signals the text may name, when
+    /// that has these points, and else the first: its scale has a value for each.
     void join(Item& all, const Item& more) const {
         if (!more.points) return;
         if (all.points && all.points != more.points) {
             throw std::runtime_error(fmt::format("{} has {} points and {} has {}", all.written, all.points, more.written, more.points));
         }
-        if (all.points && all.plot != more.plot) all.plot = sources_.result().plot();
-        else all.plot = more.plot;
+        if (!all.points) all.plot = more.plot;
+        else if (all.plot != more.plot && sources_.result().points() == all.points) all.plot = sources_.result().plot();
         if (!all.points) all.written = more.written;
         all.points = more.points;
     }

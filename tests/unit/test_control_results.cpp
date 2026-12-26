@@ -435,6 +435,14 @@ TEST(ControlWaveforms, IntegralsAndSlopes) {
 }
 
 // The points of a sweep over a parameter have its values
+// Of two plots, behind an analysis with fewer points: over the scale of the
+// first. v(b)^2 is x^2/4, and the trapezoids below it up to 5 V are 10.625.
+TEST(ControlWaveforms, AnIntegralOfTwoOtherPlots) {
+    const std::string sweeps = "dc V1 0 5 1\ndc V1 0 5 1\n";
+    EXPECT_EQ(printed(sweeps + "op\nprint vecmax(integ(dc1.v(b)*dc2.v(b)))"), "vecmax(integ(dc1.v(b)*dc2.v(b))) = 10.625\n");
+    EXPECT_EQ(printed(sweeps + "dc V1 0 1 0.5\nprint deriv(dc1.v(b)+dc2.v(b))[5]"), "deriv(dc1.v(b)+dc2.v(b))[5] = 1\n");
+}
+
 TEST(ControlWaveforms, ASweptParameter) {
     const Commands commands("dc param r 1k 3k 1k\nlet i = v(b)/r\nlet w = v(b)*r/1k\nprint i w", "t\n.param r=1k\nV1 a 0 1\nR1 a b 1k\nR2 b 0 {r}\n");
     EXPECT_EQ(commands.messages, "");
