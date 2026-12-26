@@ -139,6 +139,28 @@ TEST(BSIM3Tangent, ReachesAsFarAsTheSteepestCurrentAllows) {
     for (const Real nj : {0.5, 2.0}) check_reach<MOSFET_BSIM3_N>(1.0, {.nj = nj});
 }
 
+// The device keeps the currents of its junctions while its voltages stay: each
+// stamp has the numbers of a new device
+TEST(BSIM3Tangent, KeepsTheCurrentsOfTheJunctionsUnchanged) {
+    const auto device = transistor<MOSFET_BSIM3_N>({}, 0.0);
+    device->set_voltage_limiting(false);
+    const Voltages bias{0.1, 0.2, 0.0, 0.6};
+    // The gate, then each junction alone, then both
+    const Voltages walk[] = {bias, bias, moved(bias, 1, 0.3), moved(bias, 2, -0.1), bias, moved(bias, 0, 0.2),
+                             moved(bias, 3, 0.05), bias};
+    for (const Real step : {0.0, kLongStep, kShortStep}) {
+        for (const Voltages& v : walk) {
+            EXPECT_EQ(stamp(*device, v, step).numbers, stamp(*transistor<MOSFET_BSIM3_N>({}, 0.0), v, step).numbers);
+        }
+    }
+    ASSERT_TRUE(device->set_parameter("NJ", 1.5));
+    const auto warm = transistor<MOSFET_BSIM3_N>({.nj = 1.5}, 0.0);
+    EXPECT_EQ(stamp(*device, bias, 0.0).numbers, stamp(*warm, bias, 0.0).numbers);
+    device->set_temperature(350.0);
+    warm->set_temperature(350.0);
+    EXPECT_EQ(stamp(*device, bias, 0.0).numbers, stamp(*warm, bias, 0.0).numbers);
+}
+
 // Small steps in one direction: the distance counts from the evaluation, not
 // from the stamp before
 TEST(BSIM3Tangent, DoesNotDriftAway) {

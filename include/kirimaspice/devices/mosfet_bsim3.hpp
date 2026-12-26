@@ -158,6 +158,7 @@ private:
     void forget_last_results();
     mutable core::LastResult<BSIM3Voltages, BSIM3OperatingPoint> last_point_;
     mutable core::LastResult<BSIM3Voltages, BSIM3Charges> last_charges_;
+    mutable core::LastResult<BSIM3Voltages, std::array<BSIM3Value, 2>> last_junctions_;  ///< At the drain and at the source
 
     std::vector<NodeId> nodes_;  ///< drain, gate, source, bulk
     BSIM3Params card_;

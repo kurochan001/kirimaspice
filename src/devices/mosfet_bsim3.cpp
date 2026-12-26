@@ -104,6 +104,7 @@ template <Polarity P>
 void MOSFET_BSIM3<P>::forget_last_results() {
     last_point_.reset();
     last_charges_.reset();
+    last_junctions_.reset();
     evaluated_at_.reset();
 }
 
@@ -170,8 +171,11 @@ void MOSFET_BSIM3<P>::add_currents(System& system, const DenseVector& node_volta
     if (op.source_substrate.value != 0.0) stamp(kBsim3Source, kBsim3Bulk, op.source_substrate, bias);
     // The steps of the junctions are not limited
     const BSIM3Voltages& junction = limited_in_last_stamp_ ? iterate : bias;
-    stamp(kBsim3Bulk, kBsim3Drain, core_.junction(false, junction), junction);
-    stamp(kBsim3Bulk, kBsim3Source, core_.junction(true, junction), junction);
+    const auto& currents = last_junctions_.at(junction, [&] {
+        return std::array{core_.junction(false, junction), core_.junction(true, junction)};
+    });
+    stamp(kBsim3Bulk, kBsim3Drain, currents[0], junction);
+    stamp(kBsim3Bulk, kBsim3Source, currents[1], junction);
 }
 
 template <Polarity P>
