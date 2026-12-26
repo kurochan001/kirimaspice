@@ -680,7 +680,10 @@ ConvergenceStatus TransientSolver::solve_timestep_tr_bdf2(DenseVector& solution,
     stage.gamma = fraction;
     stage.full_dt = timestep;
     stage.stage_dt = fraction * timestep;
-    DenseVector intermediate = solution;
+    // A guess that is not the last point is the parabola's value at the end of
+    // the step. The first stage ends earlier and starts from the value there.
+    const bool guessed = !solution_history_.empty() && solution != solution_history_.back();
+    DenseVector intermediate = guessed ? extrapolate(solution_history_, stage.stage_dt, 2) : solution;
     current_time_ = (end - timestep) + stage.stage_dt;
     auto status = solve_timestep(intermediate, stage.stage_dt, iterations,
                                  IntegrationMethod::TR_BDF2, nullptr, &stage);
@@ -708,6 +711,7 @@ ConvergenceStatus TransientSolver::solve_timestep_tr_bdf2(DenseVector& solution,
         stage.alpha1 = -(1.0 + stage.alpha2);
         stage.beta0 = diagonal;
     }
+    if (guessed) intermediate = solution;
     std::uint32_t second_iterations = 0;
     status = solve_timestep(intermediate, timestep, second_iterations,
                             IntegrationMethod::TR_BDF2, nullptr, &stage);

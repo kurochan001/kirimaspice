@@ -87,6 +87,17 @@ TEST(TransientNewton, SmoothWaveformsTakeLittleMoreThanOneIteration) {
     }
 }
 
+// Each stage of TR-BDF2 starts on the parabola at its own time, so the two of
+// a step need little more than two iterations
+TEST(TransientNewton, SoDoTheStagesOfTrBdf2) {
+    for (const auto& circuit : kCircuits) {
+        const auto result = run(std::string(circuit.netlist) + ".options method=tr-bdf2\n");
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS) << circuit.name;
+        const Real steps = static_cast<Real>(result.timepoints.size() - 1);
+        EXPECT_LT(result.stats.total_iterations / steps, 2.6) << circuit.name;
+    }
+}
+
 // Most gates of a logic circuit are at rest. The current of their supply is
 // then no more than leakage, but it has the rounding of what flows in all
 // transistors that are on. No iteration makes that smaller, and none is
