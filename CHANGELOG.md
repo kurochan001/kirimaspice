@@ -228,6 +228,9 @@
   before by less than the tolerance (`RELTOL`), and a linear circuit runs with `ITL4=1`.
   [Measurements](KNOWN_ISSUES.md#analyses),
   [when an iteration has converged](docs/SOLVER_ALGORITHMS.md#decide-that-the-iteration-has-converged)
+- **Waveform files are written faster,** with the same content. For an RC low-pass with 200 000 points, the SSF file of
+  `-o` adds 0.04 s to a run instead of 0.29 s, `--raw-out` 0.05 s instead of 0.29 s and `--raw-binary-out` 0.01 s
+  instead of 0.04 s.
 
 ## v0.0.2 — 2026-12-25
 

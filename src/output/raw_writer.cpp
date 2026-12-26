@@ -3,12 +3,13 @@
 
 #include "kirimaspice/output/raw_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
+#include "kirimaspice/output/point_rows.hpp"
 #include "kirimaspice/output/signal_names.hpp"
 
 #include <chrono>
 #include <ctime>
 #include <fmt/format.h>
-#include <iomanip>
+#include <iterator>
 #include <spdlog/spdlog.h>
 
 namespace kirimaspice::output {
@@ -67,6 +68,12 @@ std::vector<std::string> RawWriter::align_node_names(const std::vector<std::stri
     return aligned;
 }
 
+/// A point is its index and then its values, the first on the line of the index
+/// and each further one on its own
+static void append_value(fmt::memory_buffer& text, Real value) {
+    fmt::format_to(std::back_inserter(text), "\t{:.12e}\n", value);
+}
+
 static std::vector<std::string> align_branch_names(const std::vector<std::string>& branch_names,
                                                    std::size_t expected) {
     std::vector<std::string> aligned;
@@ -103,17 +110,6 @@ void RawWriter::write_header(std::ofstream& out,
     out << "No. Points: " << num_points << "\n";
 }
 
-void RawWriter::write_values_block(std::ofstream& out,
-                                   std::size_t point_index,
-                                   Real abscissa,
-                                   const std::vector<Real>& values) const {
-    out << point_index << "\t" << std::scientific << std::setprecision(OUTPUT_PRECISION) << abscissa << "\n";
-    out << std::scientific << std::setprecision(OUTPUT_PRECISION);
-    for (Real value : values) {
-        out << "\t" << value << "\n";
-    }
-}
-
 std::vector<Real> RawWriter::build_dc_values(const DenseVector& node_voltages,
                                              const DenseVector& branch_currents) const {
     std::vector<Real> values;
@@ -147,8 +143,10 @@ void RawWriter::write_dc(const std::vector<std::string>& node_names,
     // point index. The operating point has no scale variable, so that first
     // value is the first variable's.
     if (!values.empty()) {
-        const std::vector<Real> rest(values.begin() + 1, values.end());
-        write_values_block(out, 0, values.front(), rest);
+        CollectedOutput<fmt::memory_buffer> text(out);
+        fmt::format_to(std::back_inserter(text.buffer()), "0");
+        for (const Real value : values) append_value(text.buffer(), value);
+        text.write();
     }
     out << "\n";
     close_output(out, filepath_);
@@ -194,33 +192,17 @@ void RawWriter::write_dc_sweep(const std::string& sweep_name,
     write_variables(out, variables);
     out << "Values:\n";
 
-    std::vector<Real> value_buffer(variables.size() - 1);
+    CollectedOutput<fmt::memory_buffer> text(out);
     for (std::size_t idx = 0; idx < result.points.size(); ++idx) {
         const auto& point = result.points[idx];
-        std::size_t offset = 0;
-
-        if (has_nested) {
-            value_buffer[offset++] = point.nested_sweep_value.value_or(0.0);
-        }
-
-        for (std::size_t n = 0; n < aligned_nodes.size(); ++n) {
-            if (n < point.node_voltages.size()) {
-                value_buffer[offset++] = point.node_voltages[n];
-            } else {
-                value_buffer[offset++] = 0.0;
-            }
-        }
-
-        for (std::size_t b = 0; b < aligned_branches.size(); ++b) {
-            if (b < point.branch_currents.size()) {
-                value_buffer[offset++] = point.branch_currents[b];
-            } else {
-                value_buffer[offset++] = 0.0;
-            }
-        }
-
-        write_values_block(out, idx, point.sweep_value, value_buffer);
+        const auto append = [&](Real value) { append_value(text.buffer(), value); };
+        fmt::format_to(std::back_inserter(text.buffer()), "{}", idx);
+        append(point.sweep_value);
+        if (has_nested) append(point.nested_sweep_value.value_or(0.0));
+        for_each_value(point, aligned_nodes.size(), aligned_branches.size(), append);
+        text.end_point();
     }
+    text.write();
     out << "\n";
     close_output(out, filepath_);
 }
@@ -257,31 +239,16 @@ void RawWriter::write_transient(const std::vector<std::string>& node_names,
     write_variables(out, variables);
     out << "Values:\n";
 
-    std::vector<Real> value_buffer;
-    value_buffer.resize(variables.size() - 1); // exclude time
-
-    for (std::size_t idx = 0; idx < result.timepoints.size(); ++idx) {
-        const auto& tp = result.timepoints[idx];
-        std::size_t offset = 0;
-        // Node voltages
-        for (std::size_t n = 0; n < aligned_nodes.size(); ++n) {
-            if (n < tp.node_voltages.size()) {
-                value_buffer[offset++] = tp.node_voltages[n];
-            } else {
-                value_buffer[offset++] = 0.0;
-            }
-        }
-        // Branch currents
-        for (std::size_t b = 0; b < aligned_branches.size(); ++b) {
-            if (b < tp.branch_currents.size()) {
-                value_buffer[offset++] = tp.branch_currents[b];
-            } else {
-                value_buffer[offset++] = 0.0;
-            }
-        }
-
-        write_values_block(out, idx, tp.time, value_buffer);
+    CollectedOutput<fmt::memory_buffer> text(out);
+    for (std::size_t idx = 0; idx < num_points; ++idx) {
+        const auto& point = result.timepoints[idx];
+        const auto append = [&](Real value) { append_value(text.buffer(), value); };
+        fmt::format_to(std::back_inserter(text.buffer()), "{}", idx);
+        append(point.time);
+        for_each_value(point, aligned_nodes.size(), aligned_branches.size(), append);
+        text.end_point();
     }
+    text.write();
     out << "\n";
     close_output(out, filepath_);
 }

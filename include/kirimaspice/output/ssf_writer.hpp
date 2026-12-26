@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -151,7 +152,10 @@ private:
 
     // Data blocks and L1 index
     std::vector<L1IndexEntry> l1_index_;
-    std::vector<std::vector<std::byte>> data_blocks_;
+    std::vector<std::byte> data_blocks_;  ///< The frames of all blocks, one behind the other as in the file
+    std::vector<std::byte> block_;        ///< The block at work, before its compression
+    class Compressor;
+    std::unique_ptr<Compressor> compressor_;
 
     // Output configuration
     const SimulationConfig::Output* output_config_ = nullptr;
@@ -192,26 +196,20 @@ private:
 
     /// Encode varint (variable-length integer)
     static std::vector<std::byte> encode_varint(std::uint64_t value);
+    static void append_varint(std::vector<std::byte>& data, std::uint64_t value);
 
     /// Encode string with varint length prefix (UTF-8)
     /// @param str UTF-8 encoded string (ASCII is a valid subset of UTF-8)
     /// @note SSF V4.3 requires UTF-8 encoding for all strings
     static std::vector<std::byte> encode_string(const std::string& str);
 
-    /// Compress data using zstd with streaming frame format
-    /// @param data Uncompressed data
-    /// @return Compressed frame: [uncompressed_size: uint32 LE] + compressed_payload
-    std::vector<std::byte> compress_zstd_frame(const std::vector<std::byte>& data) const;
+    /// Add the block of one point, with the values of the saved signals, and
+    /// its entry in the L1 index
+    void add_block(std::uint64_t timestamp, const DenseVector& node_voltages, const DenseVector& branch_currents);
 
-    /// Build data block for DC analysis
-    /// @return Serialized block bytes (before compression)
-    std::vector<std::byte> build_dc_data_block(const DenseVector& node_voltages,
-                                               const DenseVector& branch_currents) const;
-
-    /// Build data blocks for transient analysis
-    /// @return Vector of serialized block bytes (before compression)
-    std::vector<std::vector<std::byte>> build_transient_data_blocks(
-        const solvers::TransientResult& result) const;
+    /// Append block_ to data_blocks_ as a streaming frame:
+    /// [uncompressed_size: uint32 LE] + compressed_payload
+    void append_frame();
 
     /// Check if a signal should be included in output
     /// @param signal_name Signal name (e.g., "v(out)", "i(V1)")

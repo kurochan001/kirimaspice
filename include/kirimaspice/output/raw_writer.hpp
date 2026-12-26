@@ -33,8 +33,6 @@ public:
                          const solvers::TransientResult& result);
 
 private:
-    static constexpr int OUTPUT_PRECISION = 12;
-
     std::ofstream open_stream();
     std::string current_timestamp() const;
     std::vector<std::string> align_node_names(const std::vector<std::string>& node_names,
@@ -47,10 +45,6 @@ private:
                       std::size_t num_vars,
                       std::size_t num_points,
                       const std::string& title_suffix = "") const;
-    void write_values_block(std::ofstream& out,
-                            std::size_t point_index,
-                            Real abscissa,
-                            const std::vector<Real>& values) const;
     std::vector<Real> build_dc_values(const DenseVector& node_voltages,
                                       const DenseVector& branch_currents) const;
 

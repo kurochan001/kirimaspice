@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstring>
 #include <iomanip>
+#include <new>
 #include <sstream>
 #include <stdexcept>
 
@@ -60,6 +61,29 @@ void SSFHeader::write_to_stream(std::ofstream& out) const {
 //==============================================================================
 // SSFWriter implementation
 //==============================================================================
+
+/// One compressor for all blocks: making one takes longer than a short block
+class SSFWriter::Compressor {
+public:
+    Compressor() : context_(ZSTD_createCCtx()) {
+        if (!context_) throw std::bad_alloc();
+    }
+    ZSTD_CCtx* get() const { return context_.get(); }
+
+private:
+    struct Free {
+        void operator()(ZSTD_CCtx* context) const { ZSTD_freeCCtx(context); }
+    };
+    std::unique_ptr<ZSTD_CCtx, Free> context_;
+};
+
+namespace {
+
+void append_little_endian(std::vector<std::byte>& data, std::uint64_t value, int bytes) {
+    for (int i = 0; i < bytes; ++i) data.push_back(static_cast<std::byte>(value >> (8 * i)));
+}
+
+}  // namespace
 
 SSFWriter::SSFWriter(const std::string& filename, std::uint8_t compression_type)
     : filename_(filename) {
@@ -123,22 +147,7 @@ void SSFWriter::write_dc_analysis(const DenseVector& node_voltages,
 
     init_dc_metadata(node_names, branch_names);
 
-    // Build single data block for DC operating point
-    auto block_data = build_dc_data_block(node_voltages, branch_currents);
-
-    // Compress block
-    auto compressed_frame = compress_zstd_frame(block_data);
-
-    // Add to data blocks
-    data_blocks_.push_back(compressed_frame);
-
-    // Add L1 index entry
-    L1IndexEntry entry;
-    entry.timestamp = 0;  // DC is at t=0
-    entry.block_id = 0;
-    entry.data_offset = 0;  // Will be updated in write_data_blocks()
-    entry.size = compressed_frame.size();
-    l1_index_.push_back(entry);
+    add_block(0, node_voltages, branch_currents);  // DC is at t=0
 
     finalize();
 }
@@ -151,22 +160,10 @@ void SSFWriter::write_transient_analysis(const solvers::TransientResult& result,
 
     init_transient_metadata(result, node_names, branch_names);
 
-    // Build data blocks for all timepoints
-    auto blocks = build_transient_data_blocks(result);
-
-    // Compress and add to data blocks
-    for (size_t i = 0; i < blocks.size(); ++i) {
-        auto compressed_frame = compress_zstd_frame(blocks[i]);
-        data_blocks_.push_back(compressed_frame);
-
-        // Add L1 index entry
-        L1IndexEntry entry;
-        entry.timestamp = static_cast<std::uint64_t>(
-            result.timepoints[i].time * 1e9);  // Convert to ns
-        entry.block_id = static_cast<std::uint32_t>(i);
-        entry.data_offset = 0;  // Will be updated in write_data_blocks()
-        entry.size = compressed_frame.size();
-        l1_index_.push_back(entry);
+    l1_index_.reserve(result.timepoints.size());
+    for (const auto& point : result.timepoints) {
+        add_block(static_cast<std::uint64_t>(point.time * 1e9),  // Convert to ns
+                  point.node_voltages, point.branch_currents);
     }
 
     finalize();
@@ -502,31 +499,31 @@ void SSFWriter::write_signal_directory() {
 }
 
 void SSFWriter::write_data_blocks() {
-    std::uint64_t offset = file_.tellp();
+    const std::uint64_t offset = file_.tellp();
+    write_bytes(file_, data_blocks_);
 
-    // Write each data block and update L1 index offsets
-    for (size_t i = 0; i < data_blocks_.size(); ++i) {
-        l1_index_[i].data_offset = file_.tellp();
-        write_bytes(file_, data_blocks_[i]);
-    }
+    // The index counts from the start of the file
+    for (auto& entry : l1_index_) entry.data_offset += offset;
 
     header_.data_blocks_offset = offset;
-    header_.data_blocks_size = static_cast<std::uint64_t>(file_.tellp()) - offset;
+    header_.data_blocks_size = data_blocks_.size();
 }
 
 void SSFWriter::write_l1_index() {
     std::uint64_t offset = file_.tellp();
 
-    // Write each L1 index entry (28 bytes each)
+    std::vector<std::byte> data;
+    data.reserve(l1_index_.size() * 28);  // 28 bytes per entry
     for (const auto& entry : l1_index_) {
-        write_uint64(file_, entry.timestamp);
-        write_uint64(file_, entry.data_offset);
-        write_uint64(file_, entry.size);
-        write_uint32(file_, entry.block_id);
+        append_little_endian(data, entry.timestamp, 8);
+        append_little_endian(data, entry.data_offset, 8);
+        append_little_endian(data, entry.size, 8);
+        append_little_endian(data, entry.block_id, 4);
     }
+    write_bytes(file_, data);
 
     header_.l1_index_offset = offset;
-    header_.l1_index_size = l1_index_.size() * 28;  // 28 bytes per entry
+    header_.l1_index_size = data.size();
 }
 
 void SSFWriter::finalize() {
@@ -560,97 +557,41 @@ void SSFWriter::finalize() {
 }
 
 //==============================================================================
-// Data block builders
+// Data blocks
 //==============================================================================
 
-std::vector<std::byte> SSFWriter::build_dc_data_block(
-    const DenseVector& node_voltages,
-    const DenseVector& branch_currents) const {
-    std::vector<std::byte> data;
+void SSFWriter::add_block(std::uint64_t timestamp, const DenseVector& node_voltages,
+                          const DenseVector& branch_currents) {
+    constexpr R0Quantizer quantizer{1e-6, 0};  // 1 uV
 
-    // R0 quantizer (1μV resolution)
-    R0Quantizer quantizer{1e-6, 0};
-
-    // Write all values (with filtering)
-    std::vector<Real> all_values;
-    all_values.insert(all_values.end(), node_voltages.begin(), node_voltages.end());
-    all_values.insert(all_values.end(), branch_currents.begin(), branch_currents.end());
-
-    // Apply signal filtering using signal_index_map_
-    for (size_t i = 0; i < all_values.size(); ++i) {
-        // Check if this signal is filtered out
-        if (i < signal_index_map_.size() && signal_index_map_[i] == -1) {
-            continue;  // Skip filtered signals
-        }
-
-        Real value = all_values[i];
-        std::int64_t quant = quantizer.quantize(value);
-        // Store as signed varint (use zigzag encoding for negative values)
-        std::uint64_t zigzag = (quant << 1) ^ (quant >> 63);
-        auto varint = encode_varint(zigzag);
-        data.insert(data.end(), varint.begin(), varint.end());
-    }
-
-    return data;
-}
-
-std::vector<std::vector<std::byte>> SSFWriter::build_transient_data_blocks(
-    const solvers::TransientResult& result) const {
-    std::vector<std::vector<std::byte>> blocks;
-
-    // R0 quantizer (1μV resolution)
-    R0Quantizer quantizer{1e-6, 0};
-
-    for (const auto& tp : result.timepoints) {
-        std::vector<std::byte> data;
-
-        // Write all values (node voltages + branch currents) with filtering
-        std::vector<Real> all_values;
-        all_values.insert(all_values.end(),
-                         tp.node_voltages.begin(), tp.node_voltages.end());
-        all_values.insert(all_values.end(),
-                         tp.branch_currents.begin(), tp.branch_currents.end());
-
-        // Apply signal filtering using signal_index_map_
-        for (size_t i = 0; i < all_values.size(); ++i) {
-            // Check if this signal is filtered out
-            if (i < signal_index_map_.size() && signal_index_map_[i] == -1) {
-                continue;  // Skip filtered signals
-            }
-
-            Real value = all_values[i];
-            std::int64_t quant = quantizer.quantize(value);
+    block_.clear();
+    std::size_t signal = 0;
+    for (const DenseVector* values : {&node_voltages, &branch_currents}) {
+        for (const Real value : *values) {
+            const bool saved = signal >= signal_index_map_.size() || signal_index_map_[signal] != -1;
+            ++signal;
+            if (!saved) continue;
             // Zigzag encoding for signed values
-            std::uint64_t zigzag = (quant << 1) ^ (quant >> 63);
-            auto varint = encode_varint(zigzag);
-            data.insert(data.end(), varint.begin(), varint.end());
+            const std::int64_t quant = quantizer.quantize(value);
+            append_varint(block_, static_cast<std::uint64_t>((quant << 1) ^ (quant >> 63)));
         }
-
-        blocks.push_back(data);
     }
 
-    return blocks;
+    // The offset is that in data_blocks_ until write_data_blocks()
+    const std::size_t start = data_blocks_.size();
+    append_frame();
+    l1_index_.push_back({.timestamp = timestamp,
+                         .data_offset = start,
+                         .size = data_blocks_.size() - start,
+                         .block_id = static_cast<std::uint32_t>(l1_index_.size())});
 }
 
-//==============================================================================
-// Compression
-//==============================================================================
+void SSFWriter::append_frame() {
+    append_little_endian(data_blocks_, block_.size(), 4);
 
-std::vector<std::byte> SSFWriter::compress_zstd_frame(
-    const std::vector<std::byte>& data) const {
     if (header_.compression_type == 0) {
-        // No compression - still need streaming frame format
-        std::vector<std::byte> frame;
-        std::uint32_t uncompressed_size = static_cast<std::uint32_t>(data.size());
-
-        // Little-endian 4 bytes
-        frame.push_back(static_cast<std::byte>(uncompressed_size & 0xFF));
-        frame.push_back(static_cast<std::byte>((uncompressed_size >> 8) & 0xFF));
-        frame.push_back(static_cast<std::byte>((uncompressed_size >> 16) & 0xFF));
-        frame.push_back(static_cast<std::byte>((uncompressed_size >> 24) & 0xFF));
-
-        frame.insert(frame.end(), data.begin(), data.end());
-        return frame;
+        data_blocks_.insert(data_blocks_.end(), block_.begin(), block_.end());
+        return;
     }
 
     if (header_.compression_type != 3) {
@@ -658,37 +599,16 @@ std::vector<std::byte> SSFWriter::compress_zstd_frame(
             fmt::format("Unsupported compression type: {}", header_.compression_type));
     }
 
-    // Zstd compression
-    size_t compressed_size_bound = ZSTD_compressBound(data.size());
-    std::vector<std::byte> compressed(compressed_size_bound);
-
-    size_t compressed_size = ZSTD_compress(
-        compressed.data(), compressed.size(),
-        data.data(), data.size(),
-        3  // Compression level
-    );
-
-    if (ZSTD_isError(compressed_size)) {
+    if (!compressor_) compressor_ = std::make_unique<Compressor>();
+    const std::size_t start = data_blocks_.size();
+    data_blocks_.resize(start + ZSTD_compressBound(block_.size()));
+    const std::size_t size = ZSTD_compressCCtx(compressor_->get(), data_blocks_.data() + start, data_blocks_.size() - start,
+                                               block_.data(), block_.size(), 3);  // Compression level
+    if (ZSTD_isError(size)) {
         throw std::runtime_error(
-            fmt::format("Zstd compression failed: {}", ZSTD_getErrorName(compressed_size)));
+            fmt::format("Zstd compression failed: {}", ZSTD_getErrorName(size)));
     }
-
-    compressed.resize(compressed_size);
-
-    // Build streaming frame: [uncompressed_size: uint32 LE] + compressed_payload
-    std::vector<std::byte> frame;
-    std::uint32_t uncompressed_size = static_cast<std::uint32_t>(data.size());
-
-    // Little-endian 4 bytes
-    frame.push_back(static_cast<std::byte>(uncompressed_size & 0xFF));
-    frame.push_back(static_cast<std::byte>((uncompressed_size >> 8) & 0xFF));
-    frame.push_back(static_cast<std::byte>((uncompressed_size >> 16) & 0xFF));
-    frame.push_back(static_cast<std::byte>((uncompressed_size >> 24) & 0xFF));
-
-    // Compressed payload
-    frame.insert(frame.end(), compressed.begin(), compressed.end());
-
-    return frame;
+    data_blocks_.resize(start + size);
 }
 
 //==============================================================================
@@ -697,15 +617,19 @@ std::vector<std::byte> SSFWriter::compress_zstd_frame(
 
 std::vector<std::byte> SSFWriter::encode_varint(std::uint64_t value) {
     std::vector<std::byte> result;
+    append_varint(result, value);
+    return result;
+}
+
+void SSFWriter::append_varint(std::vector<std::byte>& data, std::uint64_t value) {
     do {
         std::uint8_t byte = value & 0x7F;
         value >>= 7;
         if (value != 0) {
             byte |= 0x80;  // Continuation bit
         }
-        result.push_back(static_cast<std::byte>(byte));
+        data.push_back(static_cast<std::byte>(byte));
     } while (value != 0);
-    return result;
 }
 
 std::vector<std::byte> SSFWriter::encode_string(const std::string& str) {

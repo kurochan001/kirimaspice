@@ -3,6 +3,7 @@
 
 #include "kirimaspice/output/raw_binary_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
+#include "kirimaspice/output/point_rows.hpp"
 #include "kirimaspice/output/signal_names.hpp"
 
 #include <chrono>
@@ -68,6 +69,21 @@ std::vector<std::string> RawBinaryWriter::align_node_names(
     return aligned;
 }
 
+/// The points of a sweep or a transient, each with its value of the scale first
+template <class Points, class Scale>
+static void write_points(std::ofstream& out, const Points& points, Scale scale, std::size_t nodes,
+                         std::size_t branches) {
+    static_assert(sizeof(Real) == 8, "the format has 8-byte floating-point numbers");
+    CollectedOutput<std::vector<Real>> collected(out);
+    auto& values = collected.buffer();
+    for (const auto& point : points) {
+        values.push_back(point.*scale);
+        for_each_value(point, nodes, branches, [&](Real value) { values.push_back(value); });
+        collected.end_point();
+    }
+    collected.write();
+}
+
 static std::vector<std::string> align_branch_names(const std::vector<std::string>& branch_names,
                                                    std::size_t expected) {
     std::vector<std::string> aligned;
@@ -111,11 +127,8 @@ void RawBinaryWriter::write_binary_marker(std::ofstream& out) const {
 
 void RawBinaryWriter::write_binary_values(std::ofstream& out,
                                           const std::vector<Real>& values) const {
-    // Write binary data as 8-byte doubles (little-endian)
-    for (Real value : values) {
-        double d = static_cast<double>(value);
-        out.write(reinterpret_cast<const char*>(&d), sizeof(double));
-    }
+    out.write(reinterpret_cast<const char*>(values.data()),
+              static_cast<std::streamsize>(values.size() * sizeof(Real)));
 }
 
 std::vector<Real> RawBinaryWriter::build_dc_values(
@@ -211,36 +224,7 @@ void RawBinaryWriter::write_dc_sweep(const std::string& sweep_name,
     write_variables(out, vars);
     write_binary_marker(out);
 
-    // Write data points
-    for (std::size_t pt = 0; pt < num_points; ++pt) {
-        const auto& point = result.points[pt];
-        std::vector<Real> point_values;
-        point_values.reserve(vars.size());
-
-        // Sweep parameter value
-        point_values.push_back(point.sweep_value);
-
-        // Node voltages
-        for (std::size_t i = 0; i < aligned_nodes.size(); ++i) {
-            if (i < point.node_voltages.size()) {
-                point_values.push_back(point.node_voltages[i]);
-            } else {
-                point_values.push_back(0.0);
-            }
-        }
-
-        // Branch currents
-        for (std::size_t i = 0; i < aligned_branches.size(); ++i) {
-            if (i < point.branch_currents.size()) {
-                point_values.push_back(point.branch_currents[i]);
-            } else {
-                point_values.push_back(0.0);
-            }
-        }
-
-        write_binary_values(out, point_values);
-    }
-
+    write_points(out, result.points, &DCSweepPoint::sweep_value, aligned_nodes.size(), aligned_branches.size());
     close_output(out, filepath_);
 
     spdlog::info("Wrote DC sweep to RAW Binary file: {} ({} points, {} variables)",
@@ -281,36 +265,7 @@ void RawBinaryWriter::write_transient(const std::vector<std::string>& node_names
     write_variables(out, vars);
     write_binary_marker(out);
 
-    // Write data points
-    for (std::size_t pt = 0; pt < num_points; ++pt) {
-        const auto& tp = result.timepoints[pt];
-        std::vector<Real> point_values;
-        point_values.reserve(vars.size());
-
-        // Time value
-        point_values.push_back(tp.time);
-
-        // Node voltages
-        for (std::size_t i = 0; i < aligned_nodes.size(); ++i) {
-            if (i < tp.node_voltages.size()) {
-                point_values.push_back(tp.node_voltages[i]);
-            } else {
-                point_values.push_back(0.0);
-            }
-        }
-
-        // Branch currents
-        for (std::size_t i = 0; i < aligned_branches.size(); ++i) {
-            if (i < tp.branch_currents.size()) {
-                point_values.push_back(tp.branch_currents[i]);
-            } else {
-                point_values.push_back(0.0);
-            }
-        }
-
-        write_binary_values(out, point_values);
-    }
-
+    write_points(out, result.timepoints, &solvers::TimePoint::time, aligned_nodes.size(), aligned_branches.size());
     close_output(out, filepath_);
 
     spdlog::info("Wrote transient analysis to RAW Binary file: {} ({} points, {} variables)",

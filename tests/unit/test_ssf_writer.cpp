@@ -325,6 +325,8 @@ namespace {
 struct DecodedSsf {
     std::vector<std::string> signals;
     std::vector<std::vector<double>> blocks;
+    std::vector<std::uint64_t> times;  // of the blocks, in ns
+    std::size_t broken = 0;            // blocks that do not unpack to the size they give
 };
 
 std::uint64_t read_varint(const std::vector<unsigned char>& b, std::size_t& i) {
@@ -369,13 +371,15 @@ DecodedSsf decode_ssf(const std::string& path) {
     }
     for (std::uint64_t e = 0; e < ls / 28; ++e) {
         const std::uint64_t off = u64(lo + 28 * e + 8), size = u64(lo + 28 * e + 16);
+        out.times.push_back(u64(lo + 28 * e));
         std::uint32_t raw_size;
         std::memcpy(&raw_size, &d.at(off), 4);
         std::vector<unsigned char> raw(raw_size);
         if (compression == 3) {
-            ZSTD_decompress(raw.data(), raw.size(), &d.at(off + 4), size - 4);
+            if (ZSTD_decompress(raw.data(), raw.size(), &d.at(off + 4), size - 4) != raw_size) ++out.broken;
         } else {
             raw.assign(d.begin() + off + 4, d.begin() + off + size);
+            if (raw.size() != raw_size) ++out.broken;
         }
         std::vector<double> values;
         std::size_t p = 0;
@@ -412,4 +416,39 @@ TEST(SSFWriter, SignalsMatchTheValuesOfEachBlock) {
     EXPECT_NEAR(ssf.blocks[0][0], 2.0, 1e-12);
     EXPECT_NEAR(ssf.blocks[0][1], 1.0, 1e-12);
     EXPECT_NEAR(ssf.blocks[0][2], -1.235e-3, 1e-12);
+}
+
+// The index finds the block of every point, with its own time and values, in a
+// file with many of them; a signal that is not saved leaves no gap
+TEST(SSFWriter, IndexFindsTheBlockOfEveryPoint) {
+    constexpr std::size_t kPoints = 5000;
+    TransientResult result;
+    for (std::size_t k = 0; k < kPoints; ++k) {
+        const Real x = static_cast<Real>(k);
+        result.timepoints.push_back({x * 1e-9, {x * 1e-3, -x}, {(k % 7) * -1e-6}});
+    }
+    SimulationConfig::Output saved;
+    saved.save_all = false;
+    saved.save_signals = {"v(b)", "i(V1)"};
+    for (const std::uint8_t compression : {0, 3}) {
+        SCOPED_TRACE(testing::Message() << "compression " << int{compression});
+        const auto path = std::filesystem::path(testing::TempDir()) /
+                          ("ssf_index_" + std::to_string(::getpid()) + ".ssf");
+        {
+            SSFWriter writer(path.string(), compression);
+            writer.set_output_config(saved);
+            writer.write_transient_analysis(result, {"0", "a", "b"}, {"V1"});
+        }
+        const DecodedSsf ssf = decode_ssf(path.string());
+        std::filesystem::remove(path);
+        EXPECT_EQ(ssf.signals, (std::vector<std::string>{"v(b)", "i(v1)"}));
+        ASSERT_EQ(ssf.blocks.size(), kPoints);
+        EXPECT_EQ(ssf.broken, 0u);
+        for (std::size_t k = 0; k < kPoints; ++k) {
+            ASSERT_EQ(ssf.times[k], k) << "ns";
+            ASSERT_EQ(ssf.blocks[k].size(), 2u) << k;
+            ASSERT_NEAR(ssf.blocks[k][0], -static_cast<Real>(k), 1e-9) << k;
+            ASSERT_NEAR(ssf.blocks[k][1], (k % 7) * -1e-6, 1e-12) << k;
+        }
+    }
 }
