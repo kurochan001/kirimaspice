@@ -87,7 +87,7 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 
 ### 自分の回路で kirimaspice を使えますか？
 
-最新のリリースは [v0.0.2](../CHANGELOG.ja.md) です。まず解析解が分かる小さな回路で結果を照合してください。
+最新のリリースは [v0.0.3](../CHANGELOG.ja.md) です。まず解析解が分かる小さな回路で結果を照合してください。
 プログラムは、ネットリストの
 [動作点](GLOSSARY.ja.md#operating-point)、[DC スイープ](GLOSSARY.ja.md#dc-sweep)、
 [過渡解析](GLOSSARY.ja.md#transient)、[AC 解析](GLOSSARY.ja.md#ac-analysis)、
@@ -101,7 +101,7 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 ### 結果を再現できるように、何を残せばよいですか？
 
 版（`kirimaspice --version`、またはプログラムが最初にログに出す行
-`kirimaspice: info: kirimaspice v0.0.2 - SPICE circuit simulator`）、ビルドしたコミット、ネットリスト、
+`kirimaspice: info: kirimaspice v0.0.3 - SPICE circuit simulator`）、ビルドしたコミット、ネットリスト、
 コマンドライン、OS、コンパイラと SuiteSparse の版です。
 
 ### ログの行はどこに出ますか？
@@ -657,7 +657,7 @@ ngspice を入れていない Ubuntu 24.04 の v0.0.1 では、1,826 件のう�
 
 ### どのプラットフォームで動きますか？
 
-コミット `f61664b` では、macOS 27.3.0（arm64）で GCC 16.2.0 を使って、CI では Ubuntu 24.04（x86-64）で
+コミット `b3e4d99` では、macOS 27.3.0（arm64）で GCC 16.2.0 を使って、CI では Ubuntu 24.04（x86-64）で
 GCC と clang を使って、ビルドとテストを行いました（[結果](../README.ja.md#現状)）。Homebrew の clang 23.1.4 と Apple clang 21.0.0
 は 2026-11-14 には同じテストの結果でしたが、このコミットでは未確認です（`CMAKE_CXX_COMPILER` にそれぞれを
 指定してビルドし、CTest を実行すれば確かめられます）。Windows は試していません。WSL 2 の Ubuntu 24.04 なら CI と同じ

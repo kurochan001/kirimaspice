@@ -7,7 +7,7 @@ analyses the program offers and reading the results. It was reviewed on
 **2026-12-06** against commit `60c52d5`, built on macOS 27.2.1 (arm64)
 with GCC 16.2.0; the program reported `kirimaspice v0.0.0`, and the values
 its examples show were checked by running that build. It is updated with the
-program since; on 2026-12-26 its complete netlists ran without an error at `f61664b`.
+program since; on 2026-12-26 its complete netlists ran without an error at `b3e4d99`.
 
 For lookup by option, element, directive or output format, use the
 [Reference Manual](REFERENCE_MANUAL.md). For what is known to be wrong or
@@ -59,7 +59,7 @@ ctest --test-dir build --output-on-failure
   for the latest measured totals.
 
 The program is `build/kirimaspice`; `build/kirimaspice --version` prints
-its version, for example `kirimaspice 0.0.2`, and the first line it logs
+its version, for example `kirimaspice 0.0.3`, and the first line it logs
 in a run gives it too. Keep the version, and the commit you built, with
 any result you want to reproduce.
 

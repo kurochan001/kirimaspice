@@ -6,7 +6,7 @@
 結果の読み方を説明します。**2026-12-06** にコミット `60c52d5` で見直しました。macOS 27.2.1（arm64）と
 GCC 16.2.0 でビルドし、プログラムは `kirimaspice v0.0.0` と表示しました。例が示す値は、そのビルドを
 実行して確かめました。その後もプログラムに合わせて直しています。2026-12-26 には、完全な形で載せた
-ネットリストが `f61664b` でどれもエラーなく動くことを確かめました。
+ネットリストが `b3e4d99` でどれもエラーなく動くことを確かめました。
 
 オプション、素子、ディレクティブ、出力形式を引くときは[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)を
 使ってください。間違っていることや足りないことは [KNOWN_ISSUES.md](../KNOWN_ISSUES.ja.md) にあります。
@@ -53,7 +53,7 @@ ctest --test-dir build --output-on-failure
 - `python3 tools/local_ci.py` はビルドとテストを実行し、失敗・スキップ・無効の件数を報告します。
   最新の実測値は [README の「現状」](../README.ja.md#現状) にあります。
 
-プログラムは `build/kirimaspice` です。`build/kirimaspice --version` が版を表示します（例：`kirimaspice 0.0.2`）。
+プログラムは `build/kirimaspice` です。`build/kirimaspice --version` が版を表示します（例：`kirimaspice 0.0.3`）。
 実行のときに最初に出すログの行にも版があります。結果を再現したいときは、版とビルドしたコミットを結果と
 一緒に残してください。
 

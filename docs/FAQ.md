@@ -97,7 +97,7 @@ copy of `_deps` and pass
 
 ### Can I use kirimaspice on my circuits now?
 
-[v0.0.2](../CHANGELOG.md) is the latest release. Start with a small
+[v0.0.3](../CHANGELOG.md) is the latest release. Start with a small
 circuit whose result you can check analytically. The program runs the [operating point](GLOSSARY.md#operating-point),
 [DC sweep](GLOSSARY.md#dc-sweep), [transient](GLOSSARY.md#transient),
 [AC](GLOSSARY.md#ac-analysis), [transfer function](GLOSSARY.md#transfer-function),
@@ -112,7 +112,7 @@ parameters the parser reads; read
 ### What should I record when a result needs reproducing?
 
 The version (`kirimaspice --version`, or the first line the program logs,
-`kirimaspice: info: kirimaspice v0.0.2 - SPICE circuit simulator`), the
+`kirimaspice: info: kirimaspice v0.0.3 - SPICE circuit simulator`), the
 commit you built, the netlist, the command line, your operating system,
 compiler and SuiteSparse version.
 
@@ -745,7 +745,7 @@ place at a time; sessions on several threads were not tested.
 
 ### Which platforms does it run on?
 
-At commit `f61664b` it was built and tested on macOS 27.3.0 (arm64) with
+At commit `b3e4d99` it was built and tested on macOS 27.3.0 (arm64) with
 GCC 16.2.0, and in CI on Ubuntu 24.04 (x86-64) with GCC and clang
 ([results](../README.md#status)). Homebrew's clang 23.1.4 and Apple clang 21.0.0 gave the same test
 results on 2026-11-14; with this commit they are not confirmed (build

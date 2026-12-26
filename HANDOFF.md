@@ -1,11 +1,11 @@
-# 開発引き継ぎ（2026年12月26日更新）
+# 開発引き継ぎ（2026年12月27日更新）
 
-公開 `main` の基点は `f61664b`。最新のリリースは v0.0.2（2026年12月25日）で、変更点は [リリースノート](CHANGELOG.ja.md) にある。
+最新のリリースは v0.0.3（2026年12月27日）で、変更点は [リリースノート](CHANGELOG.ja.md) にある。
 
 ## 検証
 
-- `python3 tools/local_ci.py` は `f61664b` で 2,383 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-26）。
-- 同じコミットの [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51853354817) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。
+- `python3 tools/local_ci.py` は `b3e4d99` で 2,424 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-26）。
+- 同じコミットの [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。
 
 ## 12月20日版の残件の結果
 
@@ -19,7 +19,7 @@
 | BSIM4 の残差検査の高速化 | `e292cde` で、検査する行を素子の端子に限った |
 | 可変刻みを既定にするか | 固定刻みのままとする（2026-12-24 に決定）。比較は[過渡解析の手引き](docs/TRANSIENT_ANALYSIS.ja.md)にある |
 
-## v0.0.2 の後に加えたもの
+## v0.0.3 で加えたもの
 
 | 項目 | コミット |
 | --- | --- |
@@ -31,7 +31,7 @@
 | `.control`：結果・波形・複素数の計算、`alterparam`、`wrdata`、`meas` の値を使うこと | `f61664b` まで |
 | `.DC PARAM`、`4k7`、`.OPTIONS SAVECURRENTS` | `ac8b278` まで |
 | 過渡解析の速さ：反復の始めと終わり、BSIM4 と BSIM3 の接線、波形ファイルの書き出し、電流則の確認、線形素子の行列の使い回し | `9417831`〜`8f8e499`、`09233f3`、`44f70dc` |
-| `.control`：波形の範囲、点への代入、`vector()` と `unitvec()` | `38de689` の次のコミットから |
+| `.control`：波形の範囲、点への代入、`vector()` と `unitvec()` | `1dce0d3`〜`1acfdc6` |
 
 ## 次の候補
 

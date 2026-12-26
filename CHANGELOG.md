@@ -2,7 +2,68 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
-## Unreleased
+## v0.0.3 — 2026-12-27
+
+This release runs more netlists that were written for ngspice, LTspice and
+PSpice, computes nearly every parameter of diode, bipolar and BSIM4 cards, adds
+the distortion analysis `.DISTO` and lets the commands of a `.control` block
+compute with the results. Transients of BSIM circuits take about a third of the
+time. It also corrects six faults of v0.0.2 that gave wrong results without an
+error. Follow the [build instructions](README.md#building) for Linux or macOS.
+APIs, netlist syntax and output formats may still change during 0.x development.
+
+**Results of existing netlists can change.** These changes are the largest:
+
+| If a netlist has | Then |
+| --- | --- |
+| a `D`, `Q` or BSIM4 card with parameters that v0.0.2 named in a warning, such as `ISR`, `IKF`, `VP`, `NKF`, `RCO`, `JSS`, `LVTH0` or `RBODYMOD` | its currents, charges or noise change: these parameters are computed now |
+| a BSIM4 card with values that the model does not allow, such as `A2=0.005`, or with `VSAT` below 1e4, `DTOX` or `GAMMA1` | its currents change, or the netlist stops with an error |
+| a line `T` or `O` | its reflected edges and, under `UIC`, its first edge are right, and the transient has more points; the lossy line `O` is computed exactly |
+| `4k7` or `3V3` in an expression | `4k7` is 4700, and was 40007; `3V3` is an error |
+| an `R`, `C` or `L` line whose value is the name of a parameter and of a `.MODEL` too | the value of the parameter counts, and not the card |
+| `Rser`, `Lser`, `Rpar` or `Cpar` on a `C` or `L` line | they are elements of the circuit, and were named in a warning |
+| a `.control` block with `wrdata`, `echo`, `reset` or `2^3^2` | `wrdata` writes its file, `echo` writes to standard output, `reset` undoes an `alter`, and `2^3^2` is 512 |
+| the word `ADAPTIVE_STEP` alone in `.OPTIONS` | adaptive steps are on; the word was skipped |
+| `.DISTO <rload> <inter>`, or a `Q` card with a `LEVEL` other than 1 and 2 | it stops with an error |
+
+The voltages of other transients differ from those of v0.0.2 by less than the
+tolerance `RELTOL`.
+
+### Faults of v0.0.2 that gave wrong results
+
+- **Under `UIC` a source that is on at time 0 sends a steep edge into a line `T`
+  or `O`.** It was taken for a slope over the first step, which grew wider with
+  each reflection: points of a line of 1.03 ns with steps of 0.1 ns were up to
+  0.63 V off, and are now within 10<sup>−9</sup> V. The voltages of `.IC` at the ends of a line
+  no longer send a wave into it. In v0.0.2, let the source rise shortly after time 0.
+- **The transient sets a time point where a corner of a wave arrives at the
+  end of a line `T` or `O`.** When the delay is no whole number of steps,
+  reflected edges were cut: one point on the edge of a line of 10.03 ns with
+  steps of 0.1 ns was 0.23 V off, and is now within 10<sup>−9</sup> V. Such a run has more points;
+  `ITL5` does not count them. With a delay of whole steps nothing changes: choose such a step
+  in v0.0.2.
+- **`4k7` is 4.7k and `4R7` is 4.7,** also in expressions. On a line they were errors, but in an expression, and in
+  `.param r=4k7`, they gave a wrong value without a word: `{4k7}` was 40007. There `3V3`, `10u2x` and `1k.5` are errors now,
+  which were 33, 10<sup>−61</sup> and 1000.5. In v0.0.2, write `4.7k`.
+  [Numbers](docs/REFERENCE_MANUAL.md#numbers)
+- **A capacitor whose current a `B` expression reads keeps its voltage of `.IC` under
+  `UIC`.** With `B1 b 0 V=I(C1)*1k` and `.IC V(out)=1`, `C1` at the node `out`
+  started from 0 V. In v0.0.2, write `IC=1` on the line of `C1`.
+- **BSIM4 checks a card's values as the BSIM4 code does.** `A2` outside 0.01 to
+  1, a negative `PRWG` and others are corrected, with a warning; the current of
+  a card with `A2=0.005` was off by half. Values without a meaning, such as a
+  negative `DVT1` or `VSAT`, stop with an error instead of a wrong result. A
+  `VSAT` below 1e4 m/s was raised to it, and is used as it is. `DTOX` gives `TOXP`,
+  and `GAMMA1` gives `NDEP` that the card leaves out: neither had an effect. In v0.0.2, give `TOXP` and `NDEP`
+  themselves.
+  [Checks](docs/REFERENCE_MANUAL.md#checks-of-bsim4-cards)
+- **BSIM3 reads the binning terms of `NCH` and `NGATE` per m³ too,** as the
+  parameters themselves: `LNCH` above 1e20, `LNGATE` above 1e23. They were taken
+  per cm³, and such a transistor carried a wrong current or none.
+  In v0.0.2, give `NCH` and its terms per cm³. A value that
+  the binning terms move out of the model's range is an error.
+
+### Analyses and outputs
 
 - **The current into any terminal of any element is an output.** `.print tran i(R1)
   id(M1) ic(X1.Q3)`, `.meas tran peak max i(L1)`, and likewise in `.SAVE`, `.FOUR`, `.TF`,
@@ -14,26 +75,39 @@
   ngspice-47: `.meas tran p avg par('v(d,s)*id(M1)')` gives the average power in `M1`. Before,
   only the right side of `WHEN` took it.
   [Expressions of signals](docs/REFERENCE_MANUAL.md#expressions-of-signals)
-- **The lines of the analyses, `.OPTIONS`, `.TEMP`, `.IC`, `.STEP` and others take
-  expressions,** `.tran {tau/100} {5*tau}`, as in ngspice-47. They were errors, and in
-  `.OPTIONS` warnings. A number that cannot be read is now named with its line.
-  [Expressions](docs/REFERENCE_MANUAL.md#expressions)
-- **The name of a parameter stands for its value without braces,** `R1 a b rv`,
-  `M1 d g s b nch W=wn`, on the lines of elements, `.MODEL` and `.SUBCKT`, as in ngspice-47,
-  and `.param f(x)='2*x'` defines a function. They were errors, but where an `R`, `C` or `L`
-  line named a parameter and a `.MODEL` of one name: now the parameter counts.
-  [Expressions](docs/REFERENCE_MANUAL.md#expressions)
-- **`PWL` repeats with `R=<time>` and starts later with `TD=<delay>`, and the waveform
-  `AM` is there,** as in ngspice-47. They were errors. The transient sets a point
-  on the `TD` of `AM` and `SFFM`, where they jump from 0.
-  [Sources](docs/REFERENCE_MANUAL.md#sources)
+- **`.OP` prints the operating values of the transistors and diodes,** `id`, `vth`, `vdsat`,
+  `gm`, `gds`, the capacitances and others, as ngspice does. `.PRINT`, `.MEASURE`, `.FOUR` and
+  `.SAVE` take them at each point of a DC sweep or a transient: `@m1[gm]`,
+  `par('@m1[gm]/@m1[id]')`.
+  [Operating values](docs/REFERENCE_MANUAL.md#operating-values-of-transistors-and-diodes)
+- **`.DISTO` computes the distortion of small signals,** with the syntax of
+  ngspice: `.DISTO DEC 10 1k 100meg` gives the second and the third harmonic of
+  the sources with `DISTOF1`, and a value of F2OVERF1 behind it the products of
+  two tones. `.PRINT DISTO v(out)` prints them with their ratios to the signal in
+  %, and `<base>_disto.csv` holds them for every node. It works for every device,
+  also for BSIM4 and `B` sources, where ngspice-47 gives 0. The line was read and
+  not run; its old form `.DISTO <rload> <inter>` is an error now.
+  [Small-signal distortion](docs/REFERENCE_MANUAL.md#small-signal-distortion)
+- **`.DC` sweeps a parameter of the netlist,** `.dc param rload 1k 10k 1k`, and takes `DEC`, `OCT` and `LIST`,
+  as PSpice's does, alone or nested, also as the command `dc`. They were errors. In the expressions of `.PRINT DC` and
+  `.MEASURE DC` the parameters have the values of each point, also in a `.DC TEMP` where they read `TEMPER`: there they had
+  those of the circuit temperature. [Sweeps of `.DC`](docs/REFERENCE_MANUAL.md#sweeps-of-dc)
+- **`.OPTIONS SAVECURRENTS` puts the currents of all elements in the output files,** those inside subcircuits too, as in
+  ngspice. It was skipped with a warning. [Save the currents of all elements](docs/REFERENCE_MANUAL.md#save-the-currents-of-all-elements)
+- `.PRINT DC`, `TRAN` and `OP` and the `print` command take an expression of signals without `par('...')`,
+  `v(a)-v(b)`, as the `print` of ngspice-47 does. It was left out with a warning.
+- `.PRINT AC`, `.MEASURE AC` and the `print` command take `db(v(out))`, `mag()`, `ph()`, `real()` and
+  `imag()` beside `vdb(out)` and the others, as in ngspice-47. They were left out with a warning.
 - `PWL FILE=<path>` takes the points of a source from a text file, `.PRINT OP` prints
   signals at the operating point, `all` stands for every node voltage and branch current,
   and `.PRINT NOISE` is read.
-- **The command `wrdata` of a `.control` block writes signals to a file,** as columns of numbers in
-  the form of ngspice-47, with `setplot` and the variables `wr_singlescale`, `wr_vecnames`, `numdgt` and
-  `appendwrite`. It was skipped with a warning. It writes only in the folder where the program was started,
-  or below it. [Table files](docs/REFERENCE_MANUAL.md#table-files-wrdata)
+- A `.MEASURE` uses the values of measures before it, as in LTspice: the bandwidth is `.meas ac bw trig vm(out)=top/sqrt(2) rise=1
+  targ vm(out)=top/sqrt(2) fall=last`. Such lines were left out with a warning.
+- `.MEASURE` has `MAX_AT` and `MIN_AT`, the time, frequency or swept value of the
+  maximum and the minimum, as in ngspice-47.
+
+### Commands of a `.control` block
+
 - **The commands of a `.control` block compute with the results,** as in ngspice-47: `print v(b)[3]`,
   `let f = 1/t50` with a measure of `meas`, `if v(b)[3] > 1`, `alter R1 = 2k*x`. They were errors, or left
   out with a warning. `print x` prints a variable, and `echo` writes to standard output with the values of
@@ -55,44 +129,54 @@
   `.PRINT` line,** as in ngspice-47: `let x = 2^3^2` gives 512, and gave 64. A netlist with such a command gives other
   results. The expressions of the netlist itself keep 64, as in ngspice.
   [Powers in a row](docs/REFERENCE_MANUAL.md#powers-in-a-row)
+- **The command `wrdata` of a `.control` block writes signals to a file,** as columns of numbers in
+  the form of ngspice-47, with `setplot` and the variables `wr_singlescale`, `wr_vecnames`, `numdgt` and
+  `appendwrite`. It was skipped with a warning. It writes only in the folder where the program was started,
+  or below it. [Table files](docs/REFERENCE_MANUAL.md#table-files-wrdata)
 - **The commands `alterparam` and `reset` of a `.control` block run a netlist with other parameters,** also
   in a loop, as in ngspice-47: `alterparam r=2k`, `alterparam <subcircuit> z=1k`. They were skipped with a warning.
   So a netlist with a `reset` behind an `alter` may give other results: the `alter` ends there now.
   [Other parameter values](docs/REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block)
-- **`.DC` sweeps a parameter of the netlist,** `.dc param rload 1k 10k 1k`, and takes `DEC`, `OCT` and `LIST`,
-  as PSpice's does, alone or nested, also as the command `dc`. They were errors. In the expressions of `.PRINT DC` and
-  `.MEASURE DC` the parameters have the values of each point, also in a `.DC TEMP` where they read `TEMPER`: there they had
-  those of the circuit temperature. [Sweeps of `.DC`](docs/REFERENCE_MANUAL.md#sweeps-of-dc)
-- **`4k7` is 4.7k and `4R7` is 4.7,** also in expressions. On a line they were errors, but in an expression, and in
-  `.param r=4k7`, they gave a wrong value without a word: `{4k7}` was 40007. There `3V3`, `10u2x` and `1k.5` are errors now,
-  which were 33, 10<sup>−61</sup> and 1000.5. [Numbers](docs/REFERENCE_MANUAL.md#numbers)
+- A line of comment in the block, which begins with `*`, is no longer named in a warning as an unknown command.
+
+### Netlists and expressions
+
+- **The lines of the analyses, `.OPTIONS`, `.TEMP`, `.IC`, `.STEP` and others take
+  expressions,** `.tran {tau/100} {5*tau}`, as in ngspice-47. They were errors, and in
+  `.OPTIONS` warnings. A number that cannot be read is now named with its line.
+  [Expressions](docs/REFERENCE_MANUAL.md#expressions)
+- **The name of a parameter stands for its value without braces,** `R1 a b rv`,
+  `M1 d g s b nch W=wn`, on the lines of elements, `.MODEL` and `.SUBCKT`, as in ngspice-47,
+  and `.param f(x)='2*x'` defines a function. They were errors, but where an `R`, `C` or `L`
+  line named a parameter and a `.MODEL` of one name: now the parameter counts.
+  [Expressions](docs/REFERENCE_MANUAL.md#expressions)
 - **`.OPTIONS` takes words without a value.** `NOACCT`, `NOPAGE`, `KLU` and other flags that change no result pass in silence,
   `AUTOSTOP`, `INTERP` and others are named as not supported, and a switch alone, `ADAPTIVE_STEP`, is on. Each was
   skipped as malformed. [Flags of other simulators](docs/REFERENCE_MANUAL.md#flags-of-other-simulators)
-- **`.OPTIONS SAVECURRENTS` puts the currents of all elements in the output files,** those inside subcircuits too, as in
-  ngspice. It was skipped with a warning. [Save the currents of all elements](docs/REFERENCE_MANUAL.md#save-the-currents-of-all-elements)
-- `.PRINT DC`, `TRAN` and `OP` and the `print` command take an expression of signals without `par('...')`,
-  `v(a)-v(b)`, as the `print` of ngspice-47 does. It was left out with a warning.
 - **Netlists written for LTspice run in more cases.** `Rser`, `Lser`, `Rpar`, `Cpar` and
   `RLshunt` on the lines of `C`, `L` and `V` are elements of the circuit; before, a warning said that they
   were not used, and on a `V` they were an error. `SINE(0 1 1k)`, `10µ`, `.tran 5m`, `.meas top MAX V(a)`,
   `.meas p AVG V(a)*I(R1) FROM 0 TO 1m` and `.meas y PARAM x*2` are read, `.tran 0 5m` steps by 5 µs instead of ending at 0, and `mfg=OnSemi type=silicon` on a card is no error.
   [Netlists written for LTspice](docs/PORTING.md#netlists-written-for-ltspice)
-- **A `D` card with `RON`, `ROFF`, `VFWD`, `VREV` or `RREV` is a diode of straight lines,** as in
-  LTspice, with `EPSILON` and `ILIMIT` for a round corner and a limited current. Before, a warning
-  said that these were not used, and the diode was a junction of 10<sup>−14</sup> A.
-  [Diodes of straight lines](docs/REFERENCE_MANUAL.md#diodes-of-straight-lines)
-- **`.tran 20n 4m` runs to its end.** The limit `ITL5` stopped every transient after 100000 steps. Without
-  `.OPTIONS ITL5` it is now ten times the steps that the `.TRAN` line asks for, up to 10<sup>7</sup>.
-  [Options](docs/REFERENCE_MANUAL.md#options)
+- **`E` and `G` take a transfer function as a table of frequency, gain and
+  phase,** `E1 out 0 FREQ {V(in)} = (0,0,0) (1k,-3,-45)`, with PSpice's words
+  `DB`, `MAG`, `DEG`, `RAD`, `R_I` and `DELAY=`. All analyses but `.PZ` use it. The form
+  was an error. The transient finds the filter behind the table, and stops with
+  an error where none comes within 10 %.
+  [Transfer functions from a table](docs/REFERENCE_MANUAL.md#transfer-functions-from-a-table)
 - **The expressions of elements integrate and delay,** with `sdt()`, `idt()`, `idtmod()`, `delay()` and
   `absdelay()`, the names of LTspice; `SDT()` is PSpice's too. `B1 saw 0 V=idt(10k, 0, V(saw) > 1)` is an oscillator.
   They were errors. [Integrals and delays](docs/REFERENCE_MANUAL.md#integrals-and-delays)
+- **`HERTZ` is the frequency in the expressions of elements,** `R1 a b R='0.1*sqrt(1+HERTZ/1e5)'`,
+  in `.AC`, `.NOISE` and `.SP`, as in ngspice-47. It was an unknown name.
+  [Behavioural sources](docs/REFERENCE_MANUAL.md#behavioural-sources)
 - `B` expressions take `limit(x, min, max)`, and all expressions `pwrs(x, y)` and `stp(x)`, as in PSpice.
-- `.PRINT AC`, `.MEASURE AC` and the `print` command take `db(v(out))`, `mag()`, `ph()`, `real()` and
-  `imag()` beside `vdb(out)` and the others, as in ngspice-47. They were left out with a warning.
-- A `.MEASURE` uses the values of measures before it, as in LTspice: the bandwidth is `.meas ac bw trig vm(out)=top/sqrt(2) rise=1
-  targ vm(out)=top/sqrt(2) fall=last`. Such lines were left out with a warning.
+- **A `.MODEL` card may be like another one,** `.model q2 AKO:q1 (bf=50)`, as in PSpice.
+  It was an error. [Models](docs/REFERENCE_MANUAL.md#models)
+- **`PWL` repeats with `R=<time>` and starts later with `TD=<delay>`, and the waveform
+  `AM` is there,** as in ngspice-47. They were errors. The transient sets a point
+  on the `TD` of `AM` and `SFFM`, where they jump from 0.
+  [Sources](docs/REFERENCE_MANUAL.md#sources)
 - `PULSE` takes the number of its pulses, `PULSE(0 1 0 1n 1n 5u 10u 3)`, as in ngspice-47, and
   `SIN` that of its periods, as in LTspice. They were errors.
 - **Sources give noise and random levels in a transient, `TRNOISE` and `TRRANDOM`,** with
@@ -100,59 +184,20 @@
   distributions. They were errors. The waveforms are the same in every run until
   `.OPTIONS SEED` changes them.
   [Noise and random levels](docs/REFERENCE_MANUAL.md#noise-and-random-levels-in-a-transient)
-- `.MEASURE` has `MAX_AT` and `MIN_AT`, the time, frequency or swept value of the
-  maximum and the minimum, as in ngspice-47.
-- **`.OP` prints the operating values of the transistors and diodes,** `id`, `vth`, `vdsat`,
-  `gm`, `gds`, the capacitances and others, as ngspice does. `.PRINT`, `.MEASURE`, `.FOUR` and
-  `.SAVE` take them at each point of a DC sweep or a transient: `@m1[gm]`,
-  `par('@m1[gm]/@m1[id]')`.
-  [Operating values](docs/REFERENCE_MANUAL.md#operating-values-of-transistors-and-diodes)
-- **`HERTZ` is the frequency in the expressions of elements,** `R1 a b R='0.1*sqrt(1+HERTZ/1e5)'`,
-  in `.AC`, `.NOISE` and `.SP`, as in ngspice-47. It was an unknown name.
-  [Behavioural sources](docs/REFERENCE_MANUAL.md#behavioural-sources)
-- **A `.MODEL` card may be like another one,** `.model q2 AKO:q1 (bf=50)`, as in PSpice.
-  It was an error. [Models](docs/REFERENCE_MANUAL.md#models)
 - **One `K` line couples more than two inductors,** `K1 L1 L2 L3 0.99`, each pair with
   the same coefficient, as in PSpice and LTspice. It was an error.
 - The line `T` takes its length as `F=<frequency> NL=<wavelengths>` too, as in ngspice.
-- New example `buck_converter.sp`: a converter from 12 V to 4.7 V, its efficiency and
-  where the rest of the power goes
-  ([Examples](examples/README.md#where-the-power-of-a-converter-goes)).
-- **A capacitor whose current a `B` expression reads keeps its voltage of `.IC` under
-  `UIC`.** With `B1 b 0 V=I(C1)*1k` and `.IC V(out)=1`, `C1` at the node `out`
-  started from 0 V.
-- **`E` and `G` take a transfer function as a table of frequency, gain and
-  phase,** `E1 out 0 FREQ {V(in)} = (0,0,0) (1k,-3,-45)`, with PSpice's words
-  `DB`, `MAG`, `DEG`, `RAD`, `R_I` and `DELAY=`. All analyses but `.PZ` use it. The form
-  was an error. The transient finds the filter behind the table, and stops with
-  an error where none comes within 10 %.
-  [Transfer functions from a table](docs/REFERENCE_MANUAL.md#transfer-functions-from-a-table)
-- **The transient of the lossy line `O` is no longer an approximation.** It
-  solves the telegrapher's equations for any `R` and `G`. A 1 V step through a
-  line of 2 m, 50 Ω and `R=5` differed by up to 0.17 V on its edge, and is now
-  within 10<sup>−8</sup> V of the exact answer. Results with a lossy line
-  change. The step is limited to `TD`, no longer to a sixteenth of it.
 - **`O` takes an `LTRA` card, as in ngspice:** `O1 a 0 b 0 lm` with
   `.model lm ltra(r=5 l=250n c=100p len=2)`. It was an error. `L` and `C` must
   be above 0. A word of an `O` line that is not used is named in a warning.
-- **The transient sets a time point where a corner of a wave arrives at the
-  end of a line `T` or `O`.** When the delay is no whole number of steps,
-  reflected edges were cut: one point on the edge of a line of 10.03 ns with
-  steps of 0.1 ns was 0.23 V off, and is now within 10<sup>−9</sup> V. Such a run has more points;
-  `ITL5` does not count them. With a delay of whole steps nothing changes.
-- **Under `UIC` a source that is on at time 0 sends a steep edge into a line `T`
-  or `O`.** It was taken for a slope over the first step, which grew wider with
-  each reflection: points of a line of 1.03 ns with steps of 0.1 ns were up to
-  0.63 V off, and are now within 10<sup>−9</sup> V. The voltages of `.IC` at the ends of a line
-  no longer send a wave into it.
-- **`.DISTO` computes the distortion of small signals,** with the syntax of
-  ngspice: `.DISTO DEC 10 1k 100meg` gives the second and the third harmonic of
-  the sources with `DISTOF1`, and a value of F2OVERF1 behind it the products of
-  two tones. `.PRINT DISTO v(out)` prints them with their ratios to the signal in
-  %, and `<base>_disto.csv` holds them for every node. It works for every device,
-  also for BSIM4 and `B` sources, where ngspice-47 gives 0. The line was read and
-  not run; its old form `.DISTO <rload> <inter>` is an error now.
-  [Small-signal distortion](docs/REFERENCE_MANUAL.md#small-signal-distortion)
+- **The message for a missing model names the model** on a MOSFET line with four
+  terminals and a bipolar transistor's with a substrate. `M1 a a 0 0 NOM` gave
+  `Undefined MOSFET model: 0`, the name of the bulk node.
+- Three new [examples](examples/README.md): `buck_converter.sp`, a converter from 12 V to 4.7 V and where the rest
+  of its power goes, `gm_over_id.sp`, which sizes a transistor by g<sub>m</sub>/I<sub>D</sub>, and `bjt_distortion.sp`.
+
+### Device models
+
 - **The diode uses nearly all of the parameters of ngspice's and PSpice's cards:** recombination
   (`ISR`, `NR`), high injection (`IKF`, `IKR`), the breakdown's `NBV`, `IBVL` and
   `NBVL`, tunnelling (`JTUN`), the sidewall (`PJ` with `JSW`, `CJP`, `RSW` and
@@ -170,6 +215,10 @@
   named in a warning and not used: results with such cards change. A `LEVEL`
   other than 1 and 2 is an error.
   [Bipolar cards](docs/REFERENCE_MANUAL.md#bipolar-cards)
+- **A `D` card with `RON`, `ROFF`, `VFWD`, `VREV` or `RREV` is a diode of straight lines,** as in
+  LTspice, with `EPSILON` and `ILIMIT` for a round corner and a limited current. Before, a warning
+  said that these were not used, and the diode was a junction of 10<sup>−14</sup> A.
+  [Diodes of straight lines](docs/REFERENCE_MANUAL.md#diodes-of-straight-lines)
 - **Power MOSFET cards of type `VDMOS`,** as ngspice and LTspice have them: `.model QM
   VDMOS(pchan Vto=-4 Kp=30 Rd=20m Cgdmax=1n ...)`, with weak inversion,
   quasi-saturation, the gate charge, the body diode and the temperature. They were an error.
@@ -184,20 +233,9 @@
   reads the binning parameters (`LVTH0`, `WVTH0`, `PVTH0` and the others),
   which were named in a warning and not used: results with such cards change.
   [Binning](docs/REFERENCE_MANUAL.md#binning-of-bsim3-and-bsim4-cards)
-- **BSIM3 reads the binning terms of `NCH` and `NGATE` per m³ too,** as the
-  parameters themselves: `LNCH` above 1e20, `LNGATE` above 1e23. They were taken
-  per cm³, and such a transistor carried a wrong current or none. A value that
-  the binning terms move out of the model's range is an error.
 - **BSIM4 reads `JSS`,** the saturation current of the bulk junctions. It was
   named in a warning, and the source, and the drain without `JSD`, took the
   default 1e-4 A/m². Leakage and forward currents of such cards change.
-- **BSIM4 checks a card's values as the BSIM4 code does.** `A2` outside 0.01 to
-  1, a negative `PRWG` and others are corrected, with a warning; the current of
-  a card with `A2=0.005` was off by half. Values without a meaning, such as a
-  negative `DVT1` or `VSAT`, stop with an error instead of a wrong result. A
-  `VSAT` below 1e4 m/s was raised to it, and is used as it is. `DTOX` gives `TOXP`,
-  and `GAMMA1` gives `NDEP` that the card leaves out: neither had an effect.
-  [Checks](docs/REFERENCE_MANUAL.md#checks-of-bsim4-cards)
 - **More effects of BSIM4,** which were named in a warning and not computed:
   impact ionization (`ALPHA0`, `ALPHA1`, `BETA0`), the channel width that
   depends on the bias (`DWG`, `DWB`), the velocity overshoot (`LAMBDA`), the
@@ -221,19 +259,29 @@
   in a warning. With this the model computes everything that a BSIM4 4.8.3 card
   can select.
   [Materials](docs/REFERENCE_MANUAL.md#high-k-dielectrics-metal-gates-and-other-substrates-of-bsim4)
-- **The message for a missing model names the model** on a MOSFET line with four
-  terminals and a bipolar transistor's with a substrate. `M1 a a 0 0 NOM` gave
-  `Undefined MOSFET model: 0`, the name of the bulk node.
+- The saturation voltage of BSIM4 takes a low mobility as it is. With `MOBMOD=2` above
+  `TNOM` the drain current was off by up to 1e-5 of its value.
+
+### Transients and speed
+
 - **Transients take less time.** A ring of 21 BSIM4 inverters takes
-  0.31 s instead of 0.75 s (ngspice-47: 0.32 s), one of BSIM3 inverters 0.23 s instead of 0.52 s (0.24 s),
-  40 BSIM3 inverters most of which are at rest 0.20 s instead of 0.83 s (0.46 s), and an RC ladder of 200 sections
-  0.09 s instead of 0.34 s (0.23 s). Fixed steps start their iterations on the parabola
+  0.32 s instead of 0.86 s (ngspice-47: 0.32 s), one of BSIM3 inverters 0.23 s instead of 0.62 s (0.24 s),
+  40 BSIM3 inverters most of which are at rest 0.21 s instead of 0.98 s (0.45 s), and an RC ladder of 200 sections
+  0.09 s instead of 0.33 s (0.24 s). Fixed steps start their iterations on the parabola
   through the last points, the iterations end where the next one would change nothing that matters, a BSIM3 or BSIM4
   transistor that hardly moved keeps its last evaluation, and the matrix entries of linear elements are kept
   while the step stays the same. The waveforms differ from those
   before by less than the tolerance (`RELTOL`), and a linear circuit runs with `ITL4=1`.
   [Measurements](KNOWN_ISSUES.md#analyses),
   [when an iteration has converged](docs/SOLVER_ALGORITHMS.md#decide-that-the-iteration-has-converged)
+- **`.tran 20n 4m` runs to its end.** The limit `ITL5` stopped every transient after 100000 steps. Without
+  `.OPTIONS ITL5` it is now ten times the steps that the `.TRAN` line asks for, up to 10<sup>7</sup>.
+  [Options](docs/REFERENCE_MANUAL.md#options)
+- **The transient of the lossy line `O` is no longer an approximation.** It
+  solves the telegrapher's equations for any `R` and `G`. A 1 V step through a
+  line of 2 m, 50 Ω and `R=5` differed by up to 0.17 V on its edge, and is now
+  within 10<sup>−8</sup> V of the exact answer. Results with a lossy line
+  change. The step is limited to `TD`, no longer to a sixteenth of it.
 - **Waveform files are written faster,** with the same content. For an RC low-pass with 200 000 points, the SSF file of
   `-o` adds 0.04 s to a run instead of 0.29 s, `--raw-out` 0.05 s instead of 0.29 s and `--raw-binary-out` 0.01 s
   instead of 0.04 s.

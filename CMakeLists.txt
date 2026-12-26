@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 cmake_minimum_required(VERSION 3.25)
-project(kirimaspice VERSION 0.0.2 LANGUAGES CXX C)
+project(kirimaspice VERSION 0.0.3 LANGUAGES CXX C)
 
 # kirimaspice is built as C++23. 26 is accepted too, to see when it can move.
 if(NOT DEFINED CMAKE_CXX_STANDARD)

@@ -2,12 +2,12 @@
 
 [日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-26** for commit `f61664b`. Choose a document by what you
+**Updated 2026-12-26** for v0.0.3. Choose a document by what you
 want to do. The guides and manuals say near their top the commit they were
 checked against, and KNOWN_ISSUES and the examples say the commit of their
 measurements; when a document and the program disagree, the program is
 what runs, and the disagreement is a bug in one of them. Save the version line the program
-logs first (`kirimaspice v0.0.2`) and the commit you built when you report
+logs first (`kirimaspice v0.0.3`) and the commit you built when you report
 a result.
 
 ![Five paths from the README. To use it: Examples, User Manual, Reference Manual. From ngspice: Moving from ngspice, Netlist conventions, Known issues. To choose a model: Device models, What each includes, Known issues. To understand it: How the solver works, Transient analysis, Architecture. To connect or change it: Mixed-signal, Development, CLAUDE.md.](figures/documents-map.svg)

@@ -18,6 +18,10 @@ python3 tools/check_references.py --write NAME  # 差のあるファイルを置
 しています。ファイルの置き換えは期待値の変更なので、理由を書いて別のコミットにします
 （[規則](../docs/DEVELOPMENT.ja.md#期待値と参照データ)）。
 
+多くのデッキは、参照ファイル自体を書く `wrdata` コマンドで終わります。kirimaspice も v0.0.3 からこれを実行します。
+ソースツリーの最上位で実行すると、ngspice の結果が kirimaspice の結果に置き換わります。別のフォルダーに空のフォルダー
+`validation/` を作り、そこで実行してください。
+
 | ファイル | デッキ | 差 | 読むテスト |
 | --- | --- | --- | --- |
 | `rc_lowpass_ac_ngspice.csv` | `rc_lowpass_ac.cir` | なし | `test_rc_ac_validation` |

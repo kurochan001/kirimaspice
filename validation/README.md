@@ -21,6 +21,11 @@ in `mosfet_2stage_amplifier_ac.cir` names ngspice-45.2 for its file. A
 replaced file is a changed expected value: it goes in its own commit with
 its reason ([rules](../docs/DEVELOPMENT.md#expected-values-and-reference-data)).
 
+Most decks end with the command `wrdata`, which writes the reference file itself.
+kirimaspice runs it too since v0.0.3. At the top of the source tree its result
+would take the place of ngspice's: run a deck in another folder that has an
+empty folder `validation/`.
+
 | File | Deck | Difference | Read by |
 | --- | --- | --- | --- |
 | `rc_lowpass_ac_ngspice.csv` | `rc_lowpass_ac.cir` | none | `test_rc_ac_validation` |
