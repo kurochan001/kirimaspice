@@ -170,9 +170,6 @@ void Capacitor::accept_solution(const DenseVector& node_voltages) {
         first_accept_ = false;
     }
     charge_ = capacitance_ * voltage_prev_;
-
-    spdlog::trace("{} accept: V_prev={:.6e}, V_prev2={:.6e}, V_prev3={:.6e}, I_prev={:.6e}", name_,
-                  voltage_prev_, voltage_prev2_, voltage_prev3_, current_prev_);
 }
 
 void Capacitor::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {

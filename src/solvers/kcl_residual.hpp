@@ -66,7 +66,10 @@ private:
     const DenseVector* x_ = nullptr;
     MNASystem scratch_;
     std::size_t first_ = 0;  ///< The first entry of the stamp added last
-    DenseVector sum_, scale_, part_, magnitude_, rounding_;
+    DenseVector sum_, scale_, part_, magnitude_;
+    // Only where the entries are kept, for drop_rounding(): in each row the sum
+    // of |G| over the nodes, and that of |G x| over the branch currents
+    DenseVector conductance_, branch_terms_;
     DenseVector total_b_;  ///< The sum of all right-hand sides; empty unless the entries are kept
     std::vector<char> touched_;
     std::vector<std::uint32_t> rows_;

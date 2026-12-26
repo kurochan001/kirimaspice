@@ -766,7 +766,7 @@ No general benchmark has been run. [KNOWN_ISSUES](../KNOWN_ISSUES.md#analyses)
 records the transients of ring oscillators of BSIM3 and BSIM4 inverters, of
 chains of them that are mostly at rest and
 of a 200-section RC ladder, with the commands to reproduce them. They take 0.7 to
-1.5 times as long as in ngspice-47 (2026-12-26).
+1.3 times as long as in ngspice-47 (2026-12-26).
 
 For a feeling of the size that is practical, these are RC ladders of
 100 Ω and 10 pF sections with v0.0.1:

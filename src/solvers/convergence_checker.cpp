@@ -44,7 +44,7 @@ void KclResidual::start(const DenseVector& x, MNASystem&& system) {
     scratch_.G.clear();
     const std::size_t n = scratch_.size();
     scratch_.b.assign(n, 0.0);
-    for (auto* rows : {&sum_, &scale_, &part_, &magnitude_, &total_b_}) rows->assign(n, 0.0);
+    for (auto* rows : {&sum_, &scale_, &part_, &magnitude_, &conductance_, &branch_terms_, &total_b_}) rows->assign(n, 0.0);
     touched_.assign(n, 0);
 }
 
@@ -63,6 +63,7 @@ void KclResidual::accumulate(bool rhs_rows_covered_by_matrix, std::span<const No
     const auto n = sum_.size();
     const auto& G = scratch_.G;
     const DenseVector& x = *x_;
+    const bool keeps_entries = !total_b_.empty();
     rows_.clear();
     for (std::size_t k = first_; k < G.values.size(); ++k) {
         const auto i = G.rows[k];
@@ -71,6 +72,10 @@ void KclResidual::accumulate(bool rhs_rows_covered_by_matrix, std::span<const No
         const Real term = G.values[k] * x[j];
         part_[i] += term;
         magnitude_[i] += std::abs(term);
+        if (keeps_entries) {
+            if (j < scratch_.num_nodes) conductance_[i] += std::abs(G.values[k]);
+            else branch_terms_[i] += std::abs(term);
+        }
         if (!touched_[i]) {
             touched_[i] = 1;
             rows_.push_back(i);
@@ -127,16 +132,9 @@ bool KclResidual::drop_rounding() {
     const std::size_t nodes = scratch_.num_nodes;
     Real highest = 0.0;
     for (std::size_t i = 0; i < nodes; ++i) highest = std::max(highest, std::abs(x[i]));
-    const auto& G = scratch_.G;
-    rounding_.assign(n, 0.0);
-    for (std::size_t k = 0; k < G.values.size(); ++k) {
-        const auto i = G.rows[k];
-        const auto j = G.cols[k];
-        if (i < n && j < n) rounding_[i] += std::abs(G.values[k]) * (j < nodes ? highest : std::abs(x[j]));
-    }
     bool all = true;
     for (std::size_t i = 0; i < n; ++i) {
-        if (std::abs(sum_[i]) <= kRoundingOfSum * rounding_[i]) {
+        if (std::abs(sum_[i]) <= kRoundingOfSum * (highest * conductance_[i] + branch_terms_[i])) {
             sum_[i] = 0.0;
         } else {
             all = false;
