@@ -185,6 +185,9 @@ TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
     // .OPTIONS TEMP gives another (as DCSolver::solve)
     apply_temperature_to_devices(circuit_, config_.temperature, config_.gmin);
     apply_voltage_limiting_option(circuit_, config_);
+    for (const auto& device : circuit_.get_devices()) {
+        device->set_transient_tolerance(config_.transient.reltol);
+    }
 
     // Step 1: Initialize simulation (DC operating point / UIC mode / Pure DC),
     // at time 0 whatever t_start is: as in SPICE, the transient is simulated

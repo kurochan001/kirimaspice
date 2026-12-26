@@ -1397,6 +1397,10 @@ add_executable(test_bsim4_high_vds_vth unit/test_bsim4_high_vds_vth.cpp)
 target_link_libraries(test_bsim4_high_vds_vth PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bsim4_high_vds_vth PROPERTIES TIMEOUT 1200)
 
+add_executable(test_bsim4_tangent unit/test_bsim4_tangent.cpp)
+target_link_libraries(test_bsim4_tangent PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_bsim4_tangent PROPERTIES TIMEOUT 1200)
+
 # BSIM4 transient analysis tests (ngspice comparison)
 add_executable(test_bsim4_transient unit/test_bsim4_transient.cpp)
 target_link_libraries(test_bsim4_transient PRIVATE kirimaspice_lib GTest::gtest_main)

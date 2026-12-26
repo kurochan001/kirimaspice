@@ -109,6 +109,12 @@ public:
     /// (apply_temperature_to_devices).
     virtual void set_junction_gmin(Real gmin) { (void)gmin; }
 
+    /// The relative tolerance of the transient that begins (.OPTIONS RELTOL).
+    /// Near the voltages of its last evaluation a device may take its currents
+    /// and charges from their tangent there, where the error of that is small
+    /// against this tolerance; the others ignore it.
+    virtual void set_transient_tolerance(Real reltol) { (void)reltol; }
+
     /// The time of the transient at which the next stamps are evaluated:
     /// the end of the step being solved, 0 for the operating point that
     /// starts a transient, and none outside a transient

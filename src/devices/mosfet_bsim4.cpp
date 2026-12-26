@@ -52,6 +52,9 @@ std::array<Real, 5> input_current_slopes(const BSIM4OperatingPoint& op, Real dro
             drop * db, op.input_conductance};
 }
 
+// The error of a current taken from its tangent, over RELTOL
+constexpr Real kTangentError = 1e-4;
+
 // theta0vb0, the DIBL factor of Vth at Vbs = 0: the short-channel factor of
 // DSUB Leff / lt0 with lt0 = factor1 sqrt(Xdep0), as the BSIM4 4.8.3 code
 // computes it (b4temp.c). Xdep0, factor1 and Leff are positive.
@@ -132,7 +135,9 @@ void MOSFET_BSIM4<P>::set_temperature(Real temp_kelvin) {
     temperature_ = temp_kelvin;
     core_.prepare(temp_kelvin);
     last_point_.reset();
+    last_intrinsic_charges_.reset();
     last_charges_.reset();
+    evaluated_at_.reset();
 
     spdlog::debug("{} {}: temperature set to {:.2f} K", polarity_name(), name(), temp_kelvin);
 }
@@ -142,9 +147,30 @@ const BSIM4OperatingPoint& MOSFET_BSIM4<P>::operating_point(const BSIM4Terminals
     return last_point_.at(v, [&] { return core_.evaluate(v[0], v[1], v[2], v[3], temperature_, theta0vb0_); });
 }
 
+// The channel below threshold has the current that bends most: at the steepest
+// it grows by the factor e in a thermal voltage VT. A step d of the voltage puts
+// it off its tangent by the part (d / VT)^2 / 2.
 template<Polarity P>
-auto MOSFET_BSIM4<P>::charges(const Voltages& at) const -> const Charges& {
-    return last_charges_.at(at, [&] {
+void MOSFET_BSIM4<P>::set_transient_tolerance(Real reltol) {
+    tangent_reach_ = std::sqrt(2.0 * kTangentError * std::max(reltol, 0.0));
+}
+
+template<Polarity P>
+BSIM4Terminals MOSFET_BSIM4<P>::evaluation_point(const BSIM4Terminals& v) const {
+    // The delayed charge of the channel and Meyer's capacitances read the
+    // evaluation at the voltages themselves
+    if (!evaluated_at_ || params_.trnqsmod == 1 || !params_.uses_terminal_charges()) return v;
+    const auto& last = *evaluated_at_;
+    const Real reach = tangent_reach_ * core::compute_thermal_voltage(temperature_);
+    const auto near = [&](Terminal terminal) {
+        return std::abs((v[terminal] - v[kSource]) - (last[terminal] - last[kSource])) <= reach;
+    };
+    return near(kGate) && near(kDrain) && near(kBulk) ? last : v;
+}
+
+template<Polarity P>
+auto MOSFET_BSIM4<P>::charges(const Voltages& at, const BSIM4Terminals& evaluated_at) const -> const Charges& {
+    return last_charges_.at({at, evaluated_at}, [&] {
         const auto& v = at.intrinsic;
         Charges at_bias;
         // Only the Meyer capacitances take the threshold voltage
@@ -153,8 +179,22 @@ auto MOSFET_BSIM4<P>::charges(const Voltages& at) const -> const Charges& {
         at_bias.branches = core_.compute_capacitances(at.overlap_gate, v[1], v[2], v[3], vth, temperature_,
                                                        at.drain_body, at.source_body);
         if (terminal_charges) {
-            at_bias.terminal = core_.intrinsic_charges(v, temperature_, theta0vb0_, &at_bias.slopes,
-                                                       last_point_.known(v));
+            const auto& there = last_intrinsic_charges_.at(evaluated_at, [&] {
+                IntrinsicCharges q;
+                q.charge = core_.intrinsic_charges(evaluated_at, temperature_, theta0vb0_, &q.slopes,
+                                                   last_point_.known(evaluated_at));
+                return q;
+            });
+            at_bias.terminal = there.charge;
+            at_bias.slopes = there.slopes;
+            if (v != evaluated_at) {
+                const Real shift = v[kSource] - evaluated_at[kSource];
+                for (std::size_t i = 0; i < v.size(); ++i) {
+                    for (const auto j : {kGate, kDrain, kBulk}) {
+                        at_bias.terminal[i] += there.slopes[i][j] * (v[j] - evaluated_at[j] - shift);
+                    }
+                }
+            }
         }
         return at_bias;
     });
@@ -182,39 +222,47 @@ template<Polarity P>
 void MOSFET_BSIM4<P>::stamp_dc_linear(MNASystem& mna, const DenseVector& node_voltages) const {
     System system;
     add_gmin(system);
-    add_currents(system, node_voltages);
+    add_currents(system, node_voltages, Analysis::DC);
     system.stamp(mna, terminal_nodes());
 }
 
 template<Polarity P>
 void MOSFET_BSIM4<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltages) const {
     System system;
-    add_currents(system, node_voltages);
+    add_currents(system, node_voltages, Analysis::DC);
     system.stamp(mna, terminal_nodes());
 }
 
 template<Polarity P>
-void MOSFET_BSIM4<P>::add_currents(System& system, const DenseVector& node_voltages) const {
+void MOSFET_BSIM4<P>::add_currents(System& system, const DenseVector& node_voltages, Analysis analysis) const {
     const Voltages at_terminals = voltages_of(node_voltages);
     const auto [vg, vd, vs, vb] = at_terminals.intrinsic;
 
     // The channel is evaluated and linearized at voltages whose steps from
-    // the last evaluation are limited; they equal the iterate at convergence
+    // the last evaluation are limited; at convergence they equal the iterate,
+    // or are so near that its tangent holds there (evaluation_point)
     Real vgs = vg - vs;
     Real vds = vd - vs;
-    const Real vbs = vb - vs;
     const core::FetVoltages iterate{Traits::voltage_sign * vgs, Traits::voltage_sign * vds};
     core::FetVoltages at = iterate;
     if (enable_voltage_limiting_ && last_evaluation_) {
         at = core::limit_fet_steps(iterate, last_evaluation_->voltages, last_evaluation_->vth);
     }
     limited_in_last_stamp_ = at != iterate;
+    BSIM4Terminals where = at_terminals.intrinsic;
+    Real vbs = vb - vs;
     if (limited_in_last_stamp_) {
         vgs = Traits::voltage_sign * at.vgs;
         vds = Traits::voltage_sign * at.vds;
+        where = {vs + vgs, vs + vds, vs, vb};
+    } else if (analysis == Analysis::TRANSIENT) {
+        where = evaluation_point(where);
+        vgs = where[kGate] - where[kSource];
+        vds = where[kDrain] - where[kSource];
+        vbs = where[kBulk] - where[kSource];
     }
-    const BSIM4OperatingPoint& op = operating_point(
-        limited_in_last_stamp_ ? BSIM4Terminals{vs + vgs, vs + vds, vs, vb} : BSIM4Terminals{vg, vd, vs, vb});
+    const BSIM4OperatingPoint& op = operating_point(where);
+    evaluated_at_ = where;
     last_evaluation_ = std::isfinite(op.vth)
         ? std::optional(core::FetEvaluation{at, Traits::voltage_sign * op.vth}) : std::nullopt;
 
@@ -281,10 +329,10 @@ void MOSFET_BSIM4<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
                                        const TR_BDF2_Coefficients* tr_bdf2_coef) const {
     System system;
     add_gmin(system);
-    add_currents(system, node_voltages);
+    add_currents(system, node_voltages, Analysis::TRANSIENT);
 
     const Voltages at_terminals = voltages_of(node_voltages);
-    const Charges& at_bias = charges(at_terminals);
+    const Charges& at_bias = charges(at_terminals, evaluation_point(at_terminals.intrinsic));
 
     // The companion of each capacitance (device_utils::capacitor_companion),
     // the current g v + i_eq from the first terminal to the second
@@ -526,7 +574,7 @@ void MOSFET_BSIM4<P>::stamp_ac(ComplexMNASystem& mna, Real omega, const DenseVec
 template<Polarity P>
 void MOSFET_BSIM4<P>::accept_solution(const DenseVector& node_voltages) {
     const Voltages at = accepted_voltages_of(node_voltages);
-    const Charges& at_bias = charges(at);
+    const Charges& at_bias = charges(at, evaluation_point(at.intrinsic));
     const auto branches = capacitive_branches(at_bias.branches, at);
     auto& h = history_;
     const auto* tr = cap_tr_bdf2_ ? &*cap_tr_bdf2_ : nullptr;
@@ -561,6 +609,8 @@ void MOSFET_BSIM4<P>::reset_state() {
     saved_history_ = {};
     last_evaluation_.reset();
     saved_last_evaluation_.reset();
+    evaluated_at_.reset();
+    saved_evaluated_at_.reset();
     limited_in_last_stamp_ = false;
     cap_dt_ = 0.0;
     cap_method_ = IntegrationMethod::BACKWARD_EULER;
@@ -575,7 +625,7 @@ void MOSFET_BSIM4<P>::reset_state() {
 template<Polarity P>
 void MOSFET_BSIM4<P>::append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const {
     const Voltages at = accepted_voltages_of(node_voltages);
-    const Charges& at_bias = this->charges(at);
+    const Charges& at_bias = this->charges(at, evaluation_point(at.intrinsic));
     for (const auto& branch : capacitive_branches(at_bias.branches, at)) {
         charges.push_back(branch.charge());
     }
@@ -672,7 +722,7 @@ OperatingValues MOSFET_BSIM4<P>::operating_values(const DenseVector& x) const {
     const Voltages at = voltages_of(x);
     const auto [vg, vd, vs, vb] = at.intrinsic;
     const auto channel = core_.evaluate(vg, vd, vs, vb, temperature_, theta0vb0_);
-    const Charges& gate = charges(at);
+    const Charges& gate = charges(at, at.intrinsic);
     const auto& slopes = gate.slopes[kGate];
     // The core gives the current and the voltages at the terminals already
     return FetOperatingPoint{.id = channel.ids, .vgs = vg - vs, .vds = vd - vs, .vbs = vb - vs,

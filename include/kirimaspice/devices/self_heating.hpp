@@ -71,6 +71,7 @@ public:
     void set_junction_gmin(Real gmin) override { element_->set_junction_gmin(gmin); }
     void set_parallel_copies(Real copies) override;
     void set_voltage_limiting(bool enable) override { element_->set_voltage_limiting(enable); }
+    void set_transient_tolerance(Real reltol) override { element_->set_transient_tolerance(reltol); }
     bool limited_in_last_stamp() const override { return limited_ || element_->limited_in_last_stamp(); }
 
     Checkpoint checkpoint() override;

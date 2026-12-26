@@ -162,15 +162,18 @@ public:
     void reset_state() override;
     Checkpoint checkpoint() override {
         return checkpoint_fields(history_, saved_history_, cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_,
-                                 last_evaluation_, saved_last_evaluation_, limited_in_last_stamp_);
+                                 last_evaluation_, saved_last_evaluation_, evaluated_at_, saved_evaluated_at_,
+                                 limited_in_last_stamp_);
     }
     void save_state() override {
         saved_history_ = history_;
         saved_last_evaluation_ = last_evaluation_;
+        saved_evaluated_at_ = evaluated_at_;
     }
     void restore_state() override {
         history_ = saved_history_;
         last_evaluation_ = saved_last_evaluation_;
+        evaluated_at_ = saved_evaluated_at_;
         cap_dt_ = 0.0;
     }
 
@@ -178,6 +181,8 @@ public:
     /// (core::limit_fet_steps), as SPICE's BSIM4 does; on by default
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
+
+    void set_transient_tolerance(Real reltol) override;
 
     // Physical LTE estimation
     void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
@@ -242,8 +247,10 @@ private:
     };
     static std::array<CapacitiveBranch, 5> capacitive_branches(const BSIM4Capacitances& c, const Voltages& v);
     void add_gmin(System& system) const;
+    /// The analysis that a stamp is for: only the transient takes tangents
+    enum class Analysis { DC, TRANSIENT };
     /// The currents of the channel, of the junctions and of the gate
-    void add_currents(System& system, const DenseVector& node_voltages) const;
+    void add_currents(System& system, const DenseVector& node_voltages, Analysis analysis) const;
 
     /// What the time integration takes at some voltages
     struct Charges {
@@ -273,9 +280,21 @@ private:
     // Those of the last voltages are kept: only for the stamps and the
     // acceptance of a solution, where one thread at a time has the device
     const BSIM4OperatingPoint& operating_point(const BSIM4Terminals& voltages) const;
-    const Charges& charges(const Voltages& voltages) const;
+    /// With the charges of the intrinsic device from their tangent at
+    /// evaluated_at, those of the overlaps and the junctions at the voltages
+    const Charges& charges(const Voltages& voltages, const BSIM4Terminals& evaluated_at) const;
+    struct IntrinsicCharges {
+        BSIM4Terminals charge{};
+        BSIM4ChargeJacobian slopes{};
+    };
+    struct ChargeArgument {
+        Voltages voltages;
+        BSIM4Terminals evaluated_at{};
+        bool operator==(const ChargeArgument&) const = default;
+    };
     mutable core::LastResult<BSIM4Terminals, BSIM4OperatingPoint> last_point_;
-    mutable core::LastResult<Voltages, Charges> last_charges_;
+    mutable core::LastResult<BSIM4Terminals, IntrinsicCharges> last_intrinsic_charges_;
+    mutable core::LastResult<ChargeArgument, Charges> last_charges_;
 
     std::vector<NodeId> nodes_;  ///< [drain, gate, source, bulk], then those of the optional terminals
     NodeId drain_;               ///< Drain node
@@ -310,6 +329,15 @@ private:
     // evaluation is at the iterate itself
     mutable std::optional<core::FetEvaluation> last_evaluation_;
     std::optional<core::FetEvaluation> saved_last_evaluation_;
+    /// Where a transient evaluates the intrinsic device for the voltages v:
+    /// where it last did while Vgs, Vds and Vbs are near those there, and
+    /// else at v. The point goes with the state of the device, so that a step
+    /// taken again gives the same result.
+    BSIM4Terminals evaluation_point(const BSIM4Terminals& v) const;
+    mutable std::optional<BSIM4Terminals> evaluated_at_;
+    std::optional<BSIM4Terminals> saved_evaluated_at_;
+    Real tangent_reach_ = 0.0;  ///< How near, over the thermal voltage; 0: only there
+
     mutable bool limited_in_last_stamp_ = false;
     bool enable_voltage_limiting_ = true;
 
