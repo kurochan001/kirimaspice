@@ -332,6 +332,7 @@ Every device derives from `Device` (`include/kirimaspice/devices/device.hpp`):
 | --- | --- |
 | `nodes()` | the terminals |
 | `is_linear()`, `is_dynamic()` | which stamps the solvers call |
+| `is_linear()`, `is_static()` | what a transient keeps from step to step: the matrix entries of a linear device may depend only on the step's length and method; a static one has the same entries at every step and no right-hand side |
 | `stamp_dc_linear`, `stamp_dc_nonlinear`, `stamp_gmin` | DC: the linear part, the Newton linearisation at the present solution, the gmin conductances |
 | `stamp_transient(mna, v, dt, method, ...)` | transient: the companion model of the integration method |
 | `stamp_ac`, `linearize_at` | AC: the small-signal stamp at the operating point |
@@ -495,7 +496,9 @@ ground fails with them as without them.
   Newton iteration of a transient step takes the
   same test with each device's `stamp_transient` of that step
   (`TransientSolver::check_convergence`), so a stamp must not change the
-  device's history; `accept_solution` advances it. There it comes first:
+  device's history; `accept_solution` advances it. The linear devices
+  count there with their sum (`LinearStamps::sum_at`), and one by one only
+  where the largest contributions of the others do not decide. There it comes first:
   `KclResidual` keeps the entries, which are the system of the next
   iteration if one is needed, and its sums with the factors at hand give the step
   that iteration would take. That step decides
@@ -550,6 +553,11 @@ steps in time.
   for the current solve to each device's `stamp_transient`, along with BDF
   coefficients or TR-BDF2 stage data as needed. The device combines these
   with its history to form the matrix and right-hand side contributions.
+  The linear devices are stamped once per step, before the others
+  (`LinearStamps` in `src/solvers/linear_stamps.hpp`). Their matrix entries are kept
+  while the step's length, method and coefficients stay the same, and only
+  their right-hand side is new; `restart_integration` drops them, since a host may have
+  driven an `A` bridge to Z. In a circuit without other devices the LU factors are kept with them.
   Capacitive terms can use `device_utils::capacitor_companion`. Inductors and
   mutual inductances use its dual, `device_utils::inductor_companion`.
   A new model can reuse the [shared history code](../include/kirimaspice/core/device_utils.hpp)

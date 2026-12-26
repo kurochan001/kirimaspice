@@ -269,6 +269,7 @@ TSTOP を取ります。
 | --- | --- |
 | `nodes()` | 端子 |
 | `is_linear()`、`is_dynamic()` | ソルバーがどの書き込みを呼ぶか |
+| `is_linear()`、`is_static()` | 過渡解析がステップの間で何を使い回すか。線形デバイスの行列の要素は、刻み幅と積分法だけで決まらなければならない。`is_static()` のデバイスは、どのステップでも要素が同じで、右辺には書かない |
 | `stamp_dc_linear`、`stamp_dc_nonlinear`、`stamp_gmin` | DC。線形の部分、今の解での Newton 法の線形化、gmin のコンダクタンス |
 | `stamp_transient(mna, v, dt, method, ...)` | 過渡解析。積分法のコンパニオンモデル |
 | `stamp_ac`、`linearize_at` | AC。動作点での小信号の書き込み |
@@ -393,7 +394,9 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   ノード、gmin は、書く行のすべてに行列の要素があるので（`rhs_rows_covered_by_matrix`）、走査しません。
   過渡解析の 1 ステップの Newton 反復も、そのステップの各デバイスの `stamp_transient` で
   同じ判定をします（`TransientSolver::check_convergence`）。そのため、書き込みはデバイスの履歴を変えては
-  いけません。履歴を進めるのは `accept_solution` です。過渡解析ではこの判定が先で、`KclResidual` は要素を残し、
+  いけません。履歴を進めるのは `accept_solution` です。線形デバイスはまとめて 1 つの和として加え
+  （`LinearStamps::sum_at`）、残りのデバイスの寄与だけでは決まらないときに限り、1 つずつ調べます。
+  過渡解析ではこの判定が先で、`KclResidual` は要素を残し、
   反復がもう 1 回要るときはそれが次の系になります。残差の和と手元の LU 因子から、次の反復で動く量を求め、
   それで合否を決めます（[規則](SOLVER_ALGORITHMS.ja.md#収束を判定する)）。
 - **制限。** Newton 法の一歩全体は制限しません。SPICE と同じく、デバイスが自分の電圧を制限します。
@@ -431,6 +434,10 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   `TransientSolver::stamp_devices_transient` は、そのステップの積分法、刻み幅、必要に応じて
   BDF 系の係数や TR-BDF2 の段の情報を各素子の `stamp_transient` に渡します。
   素子はこれらと履歴から、行列と右辺に加える値を求めます。
+  線形の素子は、ほかの素子より先に、1 ステップに 1 回だけ書き込みます（`src/solvers/linear_stamps.hpp` の
+  `LinearStamps`）。刻み幅、積分法、係数が同じ間は行列の要素を使い回し、右辺だけを計算し直します。
+  ホストが `A` ブリッジを Z にすると行列が変わるので、`restart_integration` は要素を捨てます。
+  線形の素子だけの回路では、LU 因子も使い回します。
   容量には `device_utils::capacitor_companion`、インダクタと相互インダクタンスには
   その双対の `device_utils::inductor_companion` が使えます。
   新しいモデルでも、[共通の履歴処理](../include/kirimaspice/core/device_utils.hpp)を使えば

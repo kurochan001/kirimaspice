@@ -224,11 +224,13 @@
 - **The message for a missing model names the model** on a MOSFET line with four
   terminals and a bipolar transistor's with a substrate. `M1 a a 0 0 NOM` gave
   `Undefined MOSFET model: 0`, the name of the bulk node.
-- **Transients take less time,** above all those with BSIM3 and BSIM4 transistors. A ring of 21 BSIM4 inverters takes
-  0.37 s instead of 0.69 s (ngspice-47: 0.30 s), one of BSIM3 inverters 0.29 s instead of 0.53 s (0.25 s), and
-  40 BSIM3 inverters most of which are at rest 0.31 s instead of 0.84 s (0.46 s). Fixed steps start their iterations on the parabola
-  through the last points, the iterations end where the next one would change nothing that matters, and a
-  transistor of these models that hardly moved keeps its last evaluation. The waveforms differ from those
+- **Transients take less time.** A ring of 21 BSIM4 inverters takes
+  0.36 s instead of 0.75 s (ngspice-47: 0.32 s), one of BSIM3 inverters 0.24 s instead of 0.51 s (0.24 s),
+  40 BSIM3 inverters most of which are at rest 0.24 s instead of 0.83 s (0.45 s), and an RC ladder of 200 sections
+  0.09 s instead of 0.34 s (0.23 s). Fixed steps start their iterations on the parabola
+  through the last points, the iterations end where the next one would change nothing that matters, a BSIM3 or BSIM4
+  transistor that hardly moved keeps its last evaluation, and the matrix entries of linear elements are kept
+  while the step stays the same. The waveforms differ from those
   before by less than the tolerance (`RELTOL`), and a linear circuit runs with `ITL4=1`.
   [Measurements](KNOWN_ISSUES.md#analyses),
   [when an iteration has converged](docs/SOLVER_ALGORITHMS.md#decide-that-the-iteration-has-converged)

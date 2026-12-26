@@ -332,19 +332,22 @@ says otherwise.
   1.7 V with `METHOD=TRAP` (432 points). Name `METHOD=TRAP` for oscillators
   and lower `LTE_RELTOL`: with 1e-5 the error is 0.07 V in 1978 points
   (measured 2026-12-24).
-- **Most transients take longer than in ngspice-47**, up to 1.3 times as long
-  in the circuits measured here:
+- **Transients of BSIM4 circuits that switch take longer than in ngspice-47**, up to
+  1.2 times as long in the circuits measured here. The other circuits of this table take as long or less:
 
   | Transient | `fc9cb30` | 2026-12-26 | ngspice-47 |
   | --- | ---: | ---: | ---: |
-  | [Ring oscillator](tests/benchmarks/ring_oscillator.py) of 21 BSIM3 inverters, 5 ns in steps of 1 ps | 0.53 s (5.28 G) | 0.29 s (3.01 G) | 0.25 s (2.30 G) |
-  | The same with BSIM4 | 0.69 s (7.68 G) | 0.37 s (4.32 G) | 0.30 s (3.14 G) |
-  | [Logic at rest](tests/benchmarks/logic_at_rest.py): one of 8 chains of 5 BSIM3 inverters switches, 5 ns in steps of 1 ps | 0.84 s (8.47 G) | 0.31 s (3.50 G) | 0.46 s (4.27 G) |
-  | The same with BSIM4 | 0.97 s (10.84 G) | 0.46 s (5.71 G) | 0.55 s (5.88 G) |
-  | [RC ladder](tests/benchmarks/rc_ladder.py) of 200 sections, 10 µs in steps of 1 ns, far-end voltage saved | 0.33 s (3.70 G) | 0.29 s (3.27 G) | 0.22 s (1.80 G) |
-  | The same, all 203 vectors saved | 0.40 s (4.39 G) | 0.30 s (3.27 G) | 0.26 s (1.98 G) |
+  | [Ring oscillator](tests/benchmarks/ring_oscillator.py) of 21 BSIM3 inverters, 5 ns in steps of 1 ps | 0.51 s (5.29 G) | 0.24 s (2.69 G) | 0.24 s (2.31 G) |
+  | The same with BSIM4 | 0.75 s (7.68 G) | 0.36 s (3.98 G) | 0.32 s (3.15 G) |
+  | [Logic at rest](tests/benchmarks/logic_at_rest.py): one of 8 chains of 5 BSIM3 inverters switches, 5 ns in steps of 1 ps | 0.83 s (8.47 G) | 0.24 s (2.92 G) | 0.45 s (4.27 G) |
+  | The same with BSIM4 | 1.04 s (10.84 G) | 0.42 s (5.12 G) | 0.59 s (5.88 G) |
+  | [RC ladder](tests/benchmarks/rc_ladder.py) of 200 sections, 10 µs in steps of 1 ns, far-end voltage saved | 0.34 s (3.70 G) | 0.09 s (1.06 G) | 0.23 s (1.80 G) |
+  | The same, all 203 vectors saved | 0.41 s (4.39 G) | 0.10 s (1.07 G) | 0.27 s (1.98 G) |
 
-  Each value is the processor time of the fastest of seven runs, the three
+  With ten RC sections of wiring behind each inverter, the ring of BSIM4 inverters takes 0.55 s, and
+  0.48 s in ngspice-47.
+
+  Each value is the processor time of the fastest of seven runs (three with the wiring), the
   programs of a row in turn, on a machine that other work also used (macOS arm64,
   Release, binary raw output); in brackets, the instructions it executed, on which
   the other work has little effect. The points of kirimaspice are those of `fc9cb30`, and the voltages
@@ -357,8 +360,10 @@ says otherwise.
     where the next one would change the solution by no more than 10<sup>−4</sup> of the tolerance
     ([rule](docs/SOLVER_ALGORITHMS.md#decide-that-the-iteration-has-converged)):
     1.2 for each step instead of 2.7. The check of Kirchhoff's current law
-    leaves the system of the next iteration, so a device is stamped once for
+    leaves the system of the next iteration, so a nonlinear device is stamped once for
     each iterate.
+  - Linear elements are stamped once per step. Their entries of the matrix are kept while
+    the step's length and method stay the same; only the right-hand side is new.
   - A BSIM device is evaluated once for the voltages of an iterate. A
     transistor whose voltages have moved by no more than 12 µV
     is not evaluated again: its tangent holds. This saves most
@@ -368,13 +373,14 @@ says otherwise.
   - On the BSIM4 ring the time that remains goes to the equations of the transistors
     (about two fifths), to writing their stamps and keeping their history (three tenths)
     and to the factorization, the solutions and their check (a sixth); on the BSIM3 ring the
-    equations take about a third.
+    equations take a little more than a third.
   - The matrix of the RC ladder stays the same, and one factorization serves nearly all
-    steps (4 for 10 002 systems). Its time goes to the stamps and the history of the
-    elements (two fifths) and to the check of Kirchhoff's current law (a third).
-  - The check of the current law reads only the rows that a device writes.
-    `B` sources, coupled inductors, transmission lines and the `A` bridges
-    do not name them, so it reads every row for each of these.
+    steps (4 for 10 002 systems). About a third of its time goes to the solutions and their
+    check, and about a fifth each to the stamps and the history of the elements and to the
+    check of Kirchhoff's current law.
+  - The check of the current law takes the linear elements together, as one sum. Of the others
+    it reads only the rows that a device writes. `B` sources do not name them, so it reads every
+    row for each of these.
 
   To reproduce, run
   `python3 tests/benchmarks/ring_oscillator.py --bsim 3 --stop 5n > ring.cir`,

@@ -306,7 +306,8 @@ circuit passes in its first iteration. The last change would pass too early, bec
 starts near the solution moves little, however much of the way it leaves; the errors of many steps then add up in
 the charges. From the third iteration on, a step is also accepted when the last change is within the full tolerance,
 `RELTOL × max(|new|, |old|) + VNTOL` (`ABSTOL` for a current). If the candidate does not pass, the same
-stamps are the system of the next iteration, so each iterate is evaluated once.
+stamps are the system of the next iteration, so each iterate is evaluated once. The stamps of linear elements do not
+depend on the iterate and are made once per step.
 
 A residual that is no larger than its rounding counts as zero, and an iterate at which all are is accepted. The
 rounding of a row is 16 times the machine epsilon of `Σ|G| × the highest node voltage`, with the branch currents of the row at
