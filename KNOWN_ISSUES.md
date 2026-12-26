@@ -332,20 +332,20 @@ says otherwise.
   1.7 V with `METHOD=TRAP` (432 points). Name `METHOD=TRAP` for oscillators
   and lower `LTE_RELTOL`: with 1e-5 the error is 0.07 V in 1978 points
   (measured 2026-12-24).
-- **Most transients take longer than in ngspice-47**, up to 1.8 times as long
+- **Most transients take longer than in ngspice-47**, up to 1.4 times as long
   in the circuits measured here:
 
   | Transient | `fc9cb30` | 2026-12-26 | ngspice-47 |
   | --- | ---: | ---: | ---: |
-  | [Ring oscillator](tests/benchmarks/ring_oscillator.py) of 21 BSIM3 inverters, 5 ns in steps of 1 ps | 0.48 s (5.29 G) | 0.41 s (4.54 G) | 0.23 s (2.30 G) |
+  | [Ring oscillator](tests/benchmarks/ring_oscillator.py) of 21 BSIM3 inverters, 5 ns in steps of 1 ps | 0.53 s (5.28 G) | 0.29 s (3.01 G) | 0.25 s (2.30 G) |
   | The same with BSIM4 | 0.69 s (7.68 G) | 0.37 s (4.32 G) | 0.30 s (3.14 G) |
-  | [Logic at rest](tests/benchmarks/logic_at_rest.py): one of 8 chains of 5 BSIM3 inverters switches, 5 ns in steps of 1 ps | 0.77 s (8.47 G) | 0.73 s (7.79 G) | 0.43 s (4.27 G) |
+  | [Logic at rest](tests/benchmarks/logic_at_rest.py): one of 8 chains of 5 BSIM3 inverters switches, 5 ns in steps of 1 ps | 0.84 s (8.47 G) | 0.31 s (3.50 G) | 0.46 s (4.27 G) |
   | The same with BSIM4 | 0.97 s (10.84 G) | 0.46 s (5.71 G) | 0.55 s (5.88 G) |
   | [RC ladder](tests/benchmarks/rc_ladder.py) of 200 sections, 10 µs in steps of 1 ns, far-end voltage saved | 0.31 s (3.70 G) | 0.31 s (3.52 G) | 0.22 s (1.80 G) |
   | The same, all 203 vectors saved | 0.39 s (4.39 G) | 0.39 s (4.22 G) | 0.26 s (1.98 G) |
 
   Each value is the processor time of the fastest of seven runs, the three
-  programs in turn, on a machine that other work also used (macOS arm64,
+  programs of a row in turn, on a machine that other work also used (macOS arm64,
   Release, binary raw output); in brackets, the instructions it executed, on which
   the other work has little effect. The points of kirimaspice are those of `fc9cb30`, and the voltages
   of both rings are as near as before to those of a run with
@@ -359,17 +359,16 @@ says otherwise.
     1.2 for each step instead of 2.7. The check of Kirchhoff's current law
     leaves the system of the next iteration, so a device is stamped once for
     each iterate.
-  - A BSIM device is evaluated once for the voltages of an iterate. A BSIM4
+  - A BSIM device is evaluated once for the voltages of an iterate. A
     transistor whose voltages have moved by no more than 12 µV
-    is not evaluated again: its tangent holds. BSIM3 has no such rule yet, which costs most
-    where a circuit is at rest: with `METHOD=GEAR2` the chains above take 10 % more
-    instructions than in `fc9cb30`.
+    is not evaluated again: its tangent holds. This saves most
+    where a circuit is at rest.
     The matrix keeps the places of its entries while the pattern stays the same, and
     KLU keeps its pivots while they suit the values.
   - On the BSIM4 ring the time that remains goes to the equations of the transistors
     (about two fifths), to writing their stamps and keeping their history (three tenths)
     and to the factorization, the solutions and their check (a sixth); on the BSIM3 ring the
-    equations take more than half.
+    equations take about a third.
   - The matrix is factorized for every step, also where it is that of the step
     before, as in the RC ladder.
   - The check of the current law reads only the rows that a device writes.

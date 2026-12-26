@@ -401,8 +401,9 @@ law and for the history of an accepted point. `MOSFET_BSIM3` and
 `MOSFET_BSIM4` keep the results of the last voltages (`core::LastResult`,
 `core/last_result.hpp`) and forget them when the temperature or a parameter
 changes. An AC analysis, whose threads share the devices, does not use them.
-In a transient, `MOSFET_BSIM4` also takes the tangent at its last evaluation
-for voltages very close to it (`evaluation_point`; the solver passes `RELTOL`
+In a transient, both also take the tangent at their last evaluation
+for voltages very close to it (`evaluation_point`, as far as
+`core::TangentReach` allows; the solver passes `RELTOL`
 with `Device::set_transient_tolerance`). Where that evaluation was belongs to the
 state of the device, which `save_state` and `checkpoint` keep, so that a step
 taken again gives the same numbers.

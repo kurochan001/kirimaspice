@@ -321,8 +321,8 @@ g<sub>mb</sub> を求めます。式を変えると、導関数も一緒に変�
 電流則の確認、受け入れた点の履歴です。`MOSFET_BSIM3` と `MOSFET_BSIM4` は、最後の電圧での結果を覚えておき
 （`core::LastResult`、`core/last_result.hpp`）、温度やパラメータが変わると捨てます。複数のスレッドが
 同じデバイスを使う AC 解析では、この仕組みを使いません。
-過渡解析では、`MOSFET_BSIM4` は最後に評価した点のごく近くの電圧に対しても、その点での接線を使います
-（`evaluation_point`。`RELTOL` はソルバーが `Device::set_transient_tolerance` で渡します）。どこで評価したかは
+過渡解析では、どちらも最後に評価した点のごく近くの電圧に対して、その点での接線を使います
+（`evaluation_point`。範囲は `core::TangentReach` が決め、`RELTOL` はソルバーが `Device::set_transient_tolerance` で渡します）。どこで評価したかは
 デバイスの状態の一部で、`save_state` と `checkpoint` が保存します。このため、やり直した歩は同じ数値になります。
 
 ## 方程式と線形ソルバー

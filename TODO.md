@@ -135,11 +135,10 @@ Small items with a direct effect on netlists written for ngspice.
 
 ## 2. Analyses
 
-- [ ] **The transient's speed** (M). ngspice-47 is still faster, by a factor of 1.2 on a
-  ring of BSIM4 inverters and 1.8 on one of BSIM3 inverters. What takes the time, with the
+- [ ] **The transient's speed** (M). ngspice-47 is still faster, by a factor of 1.2 on
+  rings of BSIM3 and BSIM4 inverters and 1.4 on an RC ladder, but not on inverters at rest. What takes the time, with the
   measurements and how to repeat them, is in
-  [KNOWN_ISSUES](KNOWN_ISSUES.md#analyses). What is left to try: the
-  tangent of a transistor that hardly moved, which BSIM4 takes, for BSIM3 too, and no new
+  [KNOWN_ISSUES](KNOWN_ISSUES.md#analyses). What is left to try: no new
   factorization where the matrix is that of the step before.
 - [x] **Adaptive integration startup and physical LTE**. The library builds
   history before using the named higher-order method. BDF2 and BDF3 keep
