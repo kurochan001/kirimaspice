@@ -47,7 +47,7 @@ std::optional<std::vector<std::string>> apply_current_probe(std::vector<std::str
 // .CONTROL block): i(<element>) for the first terminal of any element,
 // i(<element>,<terminal>) with its number, its letter or the name of a
 // subcircuit's pin, id(M1), ic(Q1) and so on, ix(X1:<pin>), and ngspice's
-// @m1[id]. A path leads into instances, X1.R1. The current goes into the
+// @m1[id], and v1#branch for i(V1). A path leads into instances, X1.R1. The current goes into the
 // element, as ngspice-47's .probe gives it. Returns the netlist with each of
 // them as i(<label>), and in SimulationConfig::output_probes the terminals
 // that need a 0 V source. .OPTIONS SAVECURRENTS does the same for every

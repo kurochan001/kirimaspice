@@ -2474,6 +2474,7 @@ end
 | `length(v(b))` | how many points the analysis has |
 | `t50` | a measure of this analysis, by `meas` or a `.MEASURE` line |
 | `v(b)` | after `op`, which has one point, the signal itself |
+| `b[3]`, `v1#branch[3]` | ngspice's names of `v(b)[3]` and `i(V1)[3]` |
 
 - **The number of the point** is an expression too, `v(b)[i+1]`, and goes to the nearest whole number. Outside
   the points the first or the last one is taken, with a warning. In a nested DC sweep the points of
@@ -2483,6 +2484,10 @@ end
   `vm(b)[1]`, `vdb(b)[1]`, `vp(b)[1]`, `vr(b)[1]` or `vi(b)[1]`.
 - **`print`** writes a number as a line, `v(b)[3] = 1.5`, behind the output of the analysis. Waveforms go to
   its table as before.
+- **A node's name alone is its voltage:** `print b`, `let p = b*2`, `wrdata f.txt b` and `meas tran t when b=1` read `v(b)`, and
+  `tran1.b` and `x1.in` work too. A variable, a measure and `time` come before a node of the same name, and a node
+  before `e` and `pi`. In an expression a parameter of the netlist also comes before the node, with
+  a warning; ngspice does not read parameters there. Alone, `print vdd` is the node.
 - **`echo`** writes its text there too, with `$&x` for a variable or a measure and `$r` for a word of `foreach`. Quotes
   keep blanks, and `echo -n` does not end the line.
 - **How long a variable lives:** `$&x` knows one that was set behind an analysis up to the next analysis, as in

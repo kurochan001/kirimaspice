@@ -109,6 +109,11 @@ struct ExpressionNames {
 };
 ExpressionNames names_of_expression(const std::string& expression);
 
+/// `expression` with the text that `text_of` gives for each name in it but those
+/// of functions. `alone`: nothing but its points stands beside the name, b or b[3].
+std::string replace_names_of_expression(const std::string& expression,
+                                        const std::function<std::string(const std::string& name, bool alone)>& text_of);
+
 /// `expression` with the comparisons of ngspice in the form that expressions take: x gt 1 is x > 1
 std::string control_comparisons(const std::string& expression);
 

@@ -292,6 +292,27 @@ std::string map_currents(const std::string& text, const Scopes& scopes, const Us
     return out;
 }
 
+/// Writes v1#branch, ngspice's name of the current of V1, as i(v1), also behind
+/// the name of a plot, tran1.v1#branch. What names no element stays as it is.
+std::string branch_names_as_currents(const std::string& text, const Scopes& scopes) {
+    static const std::regex branch(R"(([A-Za-z_][^\s#()\[\]{},'"=+*/^-]*)#[bB][rR][aA][nN][cC][hH]\b)");
+    std::string out;
+    auto rest = text.begin();
+    for (std::sregex_iterator match(text.begin(), text.end(), branch), end; match != end; ++match) {
+        std::string plot, name = (*match)[1].str();
+        if (const auto dot = name.find('.'); !find_element(scopes, name).first && dot != std::string::npos) {
+            plot = name.substr(0, dot + 1);
+            name.erase(0, dot + 1);
+        }
+        if (!find_element(scopes, name).first) continue;
+        out.append(rest, text.begin() + match->position());
+        out += plot + "i(" + name + ")";
+        rest = text.begin() + match->position() + match->length();
+    }
+    out.append(rest, text.end());
+    return out;
+}
+
 bool names_outputs(const std::string& word, bool in_control) {
     static const std::set<std::string> directives = {
         ".PRINT", ".SAVE", ".MEAS", ".MEASURE", ".FOUR", ".FOURIER", ".TF", ".SENS", ".SENSITIVITY", ".WCASE",
@@ -341,7 +362,7 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
             // alter @m1[w]=2*@m1[gm][0]: the target is no output
             const auto target = word == "ALTER" ? std::min(line.find('='), line.size()) : 0;
             lines[number - 1] = line.substr(0, target) +
-                map_currents(line.substr(target), scopes, [&](const Terminal& terminal, bool, const std::string& head) {
+                map_currents(branch_names_as_currents(line.substr(target), scopes), scopes, [&](const Terminal& terminal, bool, const std::string& head) {
                     probe(terminal);
                     return head + "(" + terminal.label + ")";
                 }, device_value);

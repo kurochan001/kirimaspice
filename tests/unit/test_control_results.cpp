@@ -981,6 +981,36 @@ TEST(ControlWaveforms, RunningMeanAndNorm) {
     EXPECT_EQ(Commands("dc V1 0 2 1\nlet n = norm(0*v(a))").messages, "LET command failed for 'n': 0*v(a) is 0 at every point\n");
 }
 
+// b is v(b), as ngspice-47 names the voltages of its plots; what has a value of that
+// name stands before the node
+TEST(ControlResults, NamesOfNodes) {
+    EXPECT_EQ(printed("dc V1 0 10 1\nprint b[3] (a-b)[4] vecmax(b) dc1.b[2]\nlet x = b[1]*2\nprint x"),
+              "b[3] = 1.5\n(a-b)[4] = 2\nvecmax(b) = 5\ndc1.b[2] = 1\nx = 1\n");
+    EXPECT_EQ(printed("op\nif b > 0.4\necho above\nend\nalter R2 = 2k*b\nop\nlet c = b"), "above\n");
+    EXPECT_EQ(printed("dc V1 0 10 1\nlet b = 7\nprint b v(b)[2]"), "b = 7\nv(b)[2] = 1\n");
+    EXPECT_EQ(printed("dc V1 0 10 1\nmeas dc a max v(b)\nprint a"), "a = 5\n");
+    EXPECT_EQ(printed("dc V1 0 10 1\nprint v1#branch[2] dc1.V1#Branch[4]"), "i(v1)[2] = -0.001\ndc1.i(V1)[4] = -0.002\n");
+    // The signal of a table is v(b), and b of an operating point its number
+    const Commands table("tran 1u 2u\nprint b\nmeas tran top max b\nmeas tran half when b=0.4 cross=1");
+    EXPECT_EQ(table.parsed.config.output.print_tran_signals, std::vector<std::string>{"v(b)"});
+    EXPECT_EQ(table.parsed.config.measures.at(0).signal, "v(b)");
+    // In a subcircuit, and between two of them
+    const std::string nested = "t\nV1 a 0 4\nX1 a mid s\nX2 mid 0 s\n.subckt s p q\nR1 p in 1k\nR2 in q 1k\n.ends\n";
+    EXPECT_EQ(Commands("op\nprint mid*2 x1.in+1 op1.x2.in\nlet m = mid\nprint m", nested).text(), "op1.x2.in = 1\nm = 2\n");
+    // Without a result, and what is no node
+    EXPECT_NE(Commands("let x = b").messages, "");
+    EXPECT_NE(Commands("op\nlet x = zz").messages, "");
+}
+
+// ngspice does not read parameters in its commands: a name alone in print is the node
+TEST(ControlResults, ANodeWithTheNameOfAParameter) {
+    const std::string circuit = ".param b = 3\n";
+    const Commands commands("op\nprint b\nprint b*2\nlet x = b\nprint x v(b)", kDivider + circuit);
+    EXPECT_EQ(commands.text(), "x = 3\n");
+    EXPECT_EQ(commands.parsed.config.output.print_op_signals, (std::vector<std::string>{"v(b)", "b*2", "v(b)"}));
+    EXPECT_EQ(commands.messages, "b is a parameter and a node of the netlist: b*2 takes the parameter; write v(b) for the node\n");
+}
+
 TEST(ControlWaveforms, WhatIsRefused) {
     const auto message = [](const std::string& command) { return Commands("dc V1 0 4 1\nlet p = v(b)\n" + command).messages; };
     // Where one number is needed

@@ -455,6 +455,8 @@ struct ControlBindings {
         ~CurrentPlot() { current = std::move(before); }
     };
 
+    mutable std::set<std::string> ambiguous;  // names of a parameter and of a node, with a warning
+
     // By the names of their plots, those that the commands since the last analysis have read
     mutable std::map<std::string, PlotResult> results;
     std::string first_text;  // of print and echo before the first analysis
@@ -711,12 +713,17 @@ struct ControlBindings {
     // ends one command only.
     struct CommandsEnd {};
 
+    static bool has_results(AnalysisRequest::Kind kind) {
+        using Kind = AnalysisRequest::Kind;
+        return kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::AC;
+    }
+
     // The result of a plot. The first command that needs it runs the analysis;
     // the program writes the output of it later, with the same result.
     const PlotResult& result_of(const Plot& plot) const {
         if (const auto known = results.find(plot.name); known != results.end()) return known->second;
         using Kind = AnalysisRequest::Kind;
-        if (plot.kind != Kind::OP && plot.kind != Kind::DC && plot.kind != Kind::TRAN && plot.kind != Kind::AC) {
+        if (!has_results(plot.kind)) {
             throw std::runtime_error(fmt::format("the commands read results of op, dc, tran and ac, not of {}", plot.name));
         }
         auto& netlist = *readings[plot.reading];
@@ -847,10 +854,60 @@ struct ControlBindings {
     }
 
     // time of a transient, frequency of AC
-    bool names_scale(const ExpressionNames& names) const {
+    static bool is_scale(const Plot& plot, const std::string& name) {
         using Kind = AnalysisRequest::Kind;
-        const char* scale = !current ? nullptr : current->kind == Kind::TRAN ? "time" : current->kind == Kind::AC ? "frequency" : nullptr;
-        return scale && std::ranges::any_of(names.names, [&](const auto& name) { return util::equals_icase(name, scale); });
+        return (plot.kind == Kind::TRAN && util::equals_icase(name, "time")) ||
+               (plot.kind == Kind::AC && util::equals_icase(name, "frequency"));
+    }
+    bool names_scale(const ExpressionNames& names) const {
+        return current && std::ranges::any_of(names.names, [&](const auto& name) { return is_scale(*current, name); });
+    }
+
+    // The expression with b as v(b) for each node of the circuit, as ngspice-47
+    // names the voltages of its plots (run 2026-12-27); tran1.b too. A
+    // variable, a measure and the scale stand before a node of the same name, and in an
+    // expression a parameter does, with a warning: ngspice does not read
+    // parameters. `signal`: where one name alone, b or b[3], can be a signal only.
+    std::string with_node_names(const std::string& expression, bool signal) const {
+        if (!current) return expression;
+        return replace_names_of_expression(expression, [&](const std::string& name, bool alone) {
+            const Plot* plot = &*current;
+            std::string own = name;
+            if (const auto dot = name.find('.'); dot != std::string::npos) {
+                if (const auto* named = plot_named(name.substr(0, dot))) {
+                    plot = named;
+                    own = name.substr(dot + 1);
+                }
+            }
+            const std::string prefix = name.substr(0, name.size() - own.size());
+            if (has_value(*plot, own, prefix.empty()) || !has_node(*plot, own)) return name;
+            const auto& parameters = now().config.global_params;
+            if (prefix.empty() && !(signal && alone) && find_control_name(parameters, own) != parameters.end()) {
+                if (ambiguous.insert(util::to_upper_copy(own)).second) {
+                    spdlog::warn("{0} is a parameter and a node of the netlist: {1} takes the parameter; write v({0}) for the node",
+                                 own, util::trim_copy(expression));
+                }
+                return name;
+            }
+            return prefix + "v(" + own + ")";
+        });
+    }
+
+    // Whether the name is one of let, meas, foreach or the scale of the plot.
+    // `bare`: without the name of the plot, so that those from before it count
+    bool has_value(const Plot& plot, const std::string& name, bool bare) const {
+        const auto key = util::to_upper_copy(name);
+        const auto known = plot_variables.find(plot.name);
+        if (known != plot_variables.end() && (known->second.scalars.contains(key) || known->second.waveforms.contains(key))) return true;
+        if (is_scale(plot, name) || has_measure(name, plot)) return true;
+        return bare && (is_constant(key) || complex_numbers.contains(key) || find_control_name(variables, name) != variables.end());
+    }
+
+    // A node of the circuit with its subcircuits, which are expanded for the analysis only
+    bool has_node(const Plot& plot, const std::string& name) const {
+        const auto& circuit = std::as_const(*readings[plot.reading]->circuit);
+        if (circuit.has_node(name)) return true;
+        return !circuit.subcircuits().get_instances().empty() && has_results(plot.kind) && result_of(plot).netlist().circuit->has_node(name);
     }
 
     // A waveform or a measure, by its name or with that of its plot
@@ -863,13 +920,15 @@ struct ControlBindings {
     }
 
     // An expression of let
-    CommandResult evaluate_any(const std::string& expression) const {
+    CommandResult evaluate_any(const std::string& given) const {
+        const auto expression = with_node_names(given, false);
         if (reads_results(names_of_expression(expression))) return evaluate_command(expression, sources());
         return {CommandValue{number_of(expression)}, nullptr, ""};
     }
 
     // One of if, while, dowhile and alter
-    Real evaluate(const std::string& expression) const {
+    Real evaluate(const std::string& given) const {
+        const auto expression = with_node_names(given, false);
         if (reads_results(names_of_expression(expression))) return evaluate_number(expression, sources());
         return number_of(expression);
     }
@@ -885,9 +944,11 @@ struct ControlBindings {
         std::string signal;                   // empty for one number, and for points with a scale of their own
         std::optional<CommandValue> number;
         std::shared_ptr<const ComputedWaveform> own{};  // v(b)[2,4], vector(5)
+        bool reference = false;               // the signal is one that reference() gives
     };
-    Column column(const std::string& signal, AnalysisRequest::Kind kind) const {
+    Column column(const std::string& given, AnalysisRequest::Kind kind) const {
         using Kind = AnalysisRequest::Kind;
+        const std::string signal = with_node_names(given, true);
         const auto names = names_of_expression(signal);
         const bool has_results = kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::AC;
         const bool own = names.points || names.of_waveforms || names_waveform(names) || names_complex(names) || names_scalar_of_plot(names) ||
@@ -914,7 +975,7 @@ struct ControlBindings {
             titled = std::move(copy);
         }
         if (titled->scale && !(current && titled->scale->is_that_of(current->name))) return {"", {}, std::move(titled)};
-        return {reference(std::move(titled)), {}};
+        return {reference(std::move(titled)), {}, {}, true};
     }
 
     // The name for the lines of the current analysis, which gets the waveform
@@ -1605,7 +1666,7 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
                 bindings.write(fmt::format("{} = {}\n", signal, printed(*number, "{:g}")));
             } else if (column.own) {
                 own.push_back(column.own);
-            } else if (on_current && (column.signal != signal || analysis == table->first)) {
+            } else if (on_current && (column.reference || analysis == table->first)) {
                 to_current(column.signal);
             } else {
                 for (const auto& [name, of] : kTables) {
@@ -1632,12 +1693,17 @@ static std::optional<std::vector<std::string>> measured_waveforms(const ControlB
     static const std::set<std::string> kKeywords = {"AT", "FROM", "TO", "TD", "VAL", "RISE", "FALL", "CROSS", "WHEN", "FIND", "TRIG",
                                                     "TARG", "PARAM", "GOAL", "MINVAL", "WEIGHT", "TARGET", "DEFAULT"};
     std::string complex, own;
+    const auto names_node = [&](const std::string& word) {
+        return !word.empty() && !std::isdigit(static_cast<unsigned char>(word.front())) &&
+               word.find_first_of("()[]{}'\"+-*/^") == std::string::npos && bindings.has_node(plot, word);
+    };
     const auto read = [&](std::string& word) {
         const auto key = util::to_upper_copy(word);
         auto waveform = kKeywords.contains(key) ? nullptr : bindings.waveform_variable(key, plot.name);
         const auto constant = bindings.constant_waveforms.find(key);
         if (!waveform && !kKeywords.contains(key) && constant != bindings.constant_waveforms.end()) waveform = constant->second;
         if (!waveform && bindings.complex_numbers.contains(key)) complex = word;
+        if (!waveform && !kKeywords.contains(key) && names_node(word)) word = "v(" + word + ")";
         if (!waveform) return;
         if (waveform->scale && !waveform->scale->is_that_of(plot.name)) own = word;
         if (waveform->complex) complex = word;

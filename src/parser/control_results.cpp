@@ -829,6 +829,32 @@ ExpressionNames names_of_expression(const std::string& expression) {
     return found;
 }
 
+std::string replace_names_of_expression(const std::string& expression,
+                                        const std::function<std::string(const std::string&, bool)>& text_of) {
+    using enum Part::Kind;
+    std::vector<Part> parts;
+    try {
+        parts = parts_of(expression);
+    } catch (const std::runtime_error&) {
+        return expression;  // evaluate_command() gives the reason
+    }
+    const auto operand = [](const Part& part) { return part.kind != POINT && part.text != " " && part.text != "\t"; };
+    const bool alone = std::ranges::count_if(parts, operand) == 1;
+    std::string out;
+    for (const auto& part : parts) {
+        if (part.kind == NAME) {
+            out += is_operator(part.text) ? part.text : text_of(part.text, alone);
+        } else if (part.kind == GROUP || part.kind == FUNCTION || part.kind == POINT) {
+            const bool index = part.kind == POINT;
+            out += part.kind == FUNCTION ? part.text : "";
+            out += (index ? "[" : "(") + replace_names_of_expression(part.inside, text_of) + (index ? "]" : ")");
+        } else {
+            out += (part.plot.empty() ? "" : part.plot + ".") + part.text;
+        }
+    }
+    return out;
+}
+
 // The expression of let, if, while or dowhile with the comparison words of
 // ngspice's control language (gt, lt, ge, le, eq, ne) written as ExprTk's
 // operators. The words and, or and not are ExprTk's own. A word is an
