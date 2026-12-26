@@ -275,7 +275,8 @@ std::string preprocess_control_blocks(
         trimmed.erase(0, trimmed.find_first_not_of(" \t"));
         trimmed.erase(trimmed.find_last_not_of(" \t") + 1);
 
-        if (trimmed.empty()) {
+        // A comment outside the block goes on with the netlist
+        if (trimmed.empty() || (inside_control && trimmed.front() == '*')) {
             output << '\n';
             continue;
         }

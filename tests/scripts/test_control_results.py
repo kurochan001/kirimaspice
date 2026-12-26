@@ -188,6 +188,13 @@ class ControlResults(unittest.TestCase):
         self.assertEqual(read.stderr, plain.stderr)
         self.assertEqual(read.stdout, "before\n" + plain.stdout)
 
+    def test_a_line_of_comment_is_no_command(self):
+        plain = self.run_deck(DIVIDER, "foreach r 1k 3k\nalter R2 = $r\nop\nend\nprint v(b)", "--log-level", "warning")
+        read = self.run_deck(DIVIDER, "* first\nforeach r 1k 3k\n  * of the loop\nalter R2 = $r\n*op\nop\nend\nprint v(b)\n*",
+                             "--log-level", "warning")
+        self.assertIn("v(b) = 0.75", plain.stdout)
+        self.assertEqual((read.stdout, read.stderr), (plain.stdout, ""))
+
     def test_echo_is_on_standard_output(self):
         result = self.run_deck(DIVIDER, "let x = 2\necho x is $&x\nop\necho after op")
         self.assertTrue(result.stdout.startswith("x is 2\n\n=== DC Operating Point ==="), result.stdout)
