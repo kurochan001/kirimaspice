@@ -5,7 +5,7 @@
 **2026-12-06 に全体を確認**（`60c52d5`）し、2026-12-20 に質問を増やしました。増やした答えのネットリスト、スクリプト、
 メッセージは、Ubuntu 24.04（x86-64、GCC 13.3.0）の v0.0.1（`d7389e3`）で動かして確かめています。
 素子ごとの積分法は `bbf12e0` のコードで確認しました。`.control` ブロック、スイープ、波形のファイル、速さについての
-答えは、2026-12-26 に今のプログラムに合わせました。
+答えは、2026-12-26 に今のプログラムに合わせました。時間刻みと積分法の表は、同じ日に v0.0.3 で測り直しました。
 ここでの答えは、今の kirimaspice の振る舞いです。詳しくは
 [ユーザーマニュアル](USER_MANUAL.ja.md)と[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)に、分かっている
 問題は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) に、用語は[用語集](GLOSSARY.ja.md)にあります。
@@ -68,7 +68,9 @@ cmake --build build --target kirimaspice
 | プログラム、ライブラリ、すべてのテスト | 707 | 約 14 分 | 4.0 GB |
 
 CPU 2 コアの仮想マシン（2.3 GHz、Ubuntu 24.04、GCC 13.3.0）で、2026-12-20 に v0.0.1 を測りました。ほかに configure に
-約 1 分かかります。1,826 件のテストは、そのあと 22 秒で終わりました。テストを除くと、ビルドの結果を確かめるものがありません。少なくとも
+約 1 分かかります。1,826 件のテストは、そのあと 22 秒で終わりました。
+v0.0.3 のテストは 2,424 件です。GitHub のランナーでは、configure とすべてのビルド、テストに 11〜12 分かかります
+（[2026-12-26 の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068)）。テストを除くと、ビルドの結果を確かめるものがありません。少なくとも
 [例題](../examples/README.ja.md)は動かしてください。
 
 ### CMake が `SuiteSparse (KLU) was not found` と言います。何が足りませんか？
@@ -513,7 +515,7 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 | RC の充電、`.tran 10u 5m 0 100u` | 点の数 | 1 ms の V(out) [V] | 誤差 [V] |
 | --- | ---: | ---: | ---: |
 | 固定刻み（10 µs） | 502 | 0.632105 | −1.5e-5 |
-| `.OPTIONS ADAPTIVE_STEP=1` | 57 | 0.633094 | +9.7e-4 |
+| `.OPTIONS ADAPTIVE_STEP=1` | 68 | 0.632724 | +6.0e-4 |
 
 ### 動作点が収束しないときはどうすればよいですか？
 
@@ -612,10 +614,8 @@ transient step 21 from t=1.875e-10 s with dt=1e-15 s: Newton iteration limit (IT
 実行されます。BSIM4 の温度のテストはリポジトリに入れた ngspice-45.2 の参照データに対して、
 VDSAT 分岐のテストは ngspice-45.2 で確認した参照値に対して、BSIM4 のインバーターチェーンの過渡解析は
 保存した ngspice-47 の波形に対して実行されます（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#テスト)）。
-`9cd3e40` では、通常の CI の各ジョブで 1,808 件のうち 1 件をスキップし、ngspice 42 を入れた
-[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/50168108329) では全件に合格しました。
-ngspice を入れていない Ubuntu 24.04 の v0.0.1 では、1,826 件のうち 1,825 件に合格し、この 1 件をスキップしました
-（2026-12-20）。
+`b3e4d99` では、[通常の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068) の各ジョブで 2,424 件のうち 1 件をスキップしました。
+ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51859997807) では、`f61664b` の全 2,383 件に合格しました。
 
 ## デジタルシミュレータとの協調シミュレーション
 

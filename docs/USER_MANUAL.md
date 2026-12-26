@@ -275,8 +275,8 @@ after its `+` continuation lines are joined, in the text of `.INCLUDE` and
 `.LIB` files, and in the branch of `.IF` that is taken, never in a
 comment; `.OPTIONS` is no analysis line.
 
-A `.control` block can request `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz` and
-`noise` repeatedly, and `sp`, of which the last counts. Each request uses the settings in effect at that command.
+A `.control` block can request `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`,
+`noise` and `disto` repeatedly, and `sp`, of which the last counts. Each request uses the settings in effect at that command.
 The divider below first uses two 1 kΩ resistors, then 3 kΩ and 1 kΩ.
 For a 2 V supply, `V(out)` is 1 V and then 0.5 V.
 

@@ -26,7 +26,7 @@
 | <a id="subcircuit"></a>サブサーキット | `.SUBCKT` と `.ENDS` の間に定義し、`X` 素子で置く回路。名前は大文字と小文字を区別しない。中のノードと素子は `x1.n1`、`X1.R1` のような名前になる（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#素子)） |
 | <a id="parameter"></a>パラメーター | `.PARAM` で定義し、`{...}` の式で使う名前。グローバルの `.PARAM` の行はほかの行より先に読み、同じ名前を 2 回定義すると最後のものを使う。`.FUNC` は `{...}` の式と `B` 電源で使う関数を定義する |
 | 式 | 波かっこ `{...}` で囲んだ値。ExprTk のライブラリで評価する。中の数は、ngspice と同じく倍率を取れる |
-| <a id="control-block"></a>control ブロック | `.CONTROL` と `.ENDC` の間の行で、ngspice のコマンド。プログラムは、その `op`、`dc`、`tran`、`ac`、`tf`、`sens`、`pz`、`noise`、`sp` をディレクティブとして、`print` を `.PRINT` として、`meas` を `.MEASURE` として読み、ブロックの順に実行する。ほかのコマンドは、回路を変え、繰り返し、結果を使って計算する（[ユーザーマニュアル](USER_MANUAL.ja.md#結果を使って計算する)） |
+| <a id="control-block"></a>control ブロック | `.CONTROL` と `.ENDC` の間の行で、ngspice のコマンド。プログラムは、その `op`、`dc`、`tran`、`ac`、`tf`、`sens`、`pz`、`noise`、`disto`、`sp` をディレクティブとして、`print` を `.PRINT` として、`meas` を `.MEASURE` として読み、ブロックの順に実行する。ほかのコマンドは、回路を変え、繰り返し、結果を使って計算する（[ユーザーマニュアル](USER_MANUAL.ja.md#結果を使って計算する)） |
 | <a id="plot"></a>プロット | 1 つの解析の結果。raw ファイルには解析ごとに 1 つ入る。control ブロックでは `op1`、`dc1`、`tran1`、`ac1` のような名前が付き、後のコマンドがその名前で読む：`tran1.v(out)`、`setplot tran1` |
 | <a id="control-variable"></a>control ブロックの変数 | `let` で、実数、複素数、または波形全体に付ける名前。その前の解析のプロットに属する（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)） |
 | <a id="scale-factor"></a>倍率 | 数に付けて桁を表す接尾辞で、大文字小文字を問わない：`T`、`G`、`MEG`、`K`、`MIL`、`M`（ミリ）、`U`、`N`、`P`、`F`、`A`（アト）。メガは `MEG` |

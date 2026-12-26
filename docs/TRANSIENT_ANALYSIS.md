@@ -10,6 +10,8 @@ diode probe, the ngspice-47 pulse comparison, the adaptive API example
 and the targeted test selection were run again on that build and give
 the numbers below; a number given with another commit was measured at
 that commit. The integration methods and step control reflect `4959c20`.
+On **2026-12-26** the discharge and ramp studies and the kirimaspice columns of the
+table of fixed and adaptive steps were run again with v0.0.3 (macOS arm64).
 The device table is based on the code at `bbf12e0`.
 This is a description of the
 implementation and its measured behaviour, not a new specification.
@@ -179,7 +181,7 @@ a `TMAX`, and with a `TMAX` of a fiftieth of the run. Fixed steps stay at
 `TSTEP` there. Each cell gives the number of points and the rms error in
 percent: that of the node voltage with the largest one, relative to its
 range, with the points joined by straight lines, against adaptive steps
-with `LTE_RELTOL=1e-6` and `RELTOL=1e-6` (measured 2026-12-24).
+with `LTE_RELTOL=1e-6` and `RELTOL=1e-6` (kirimaspice v0.0.3, 2026-12-26; ngspice-47, 2026-12-24).
 
 | Example | Fixed | Adaptive | ngspice-47 | Adaptive, long `TMAX` | ngspice-47, long `TMAX` |
 | --- | --- | --- | --- | --- | --- |
@@ -189,12 +191,12 @@ with `LTE_RELTOL=1e-6` and `RELTOL=1e-6` (measured 2026-12-24).
 | `rc_step.sp` | 502, 0.002 | 514, 0.0002 | 526, 0.0005 | 68, 0.053 | 79, 0.019 |
 | `rlc_step.sp` | 2002, 0.002 | 2017, 0.001 | 2026, 0.002 | 245, 0.32 | 81, 1.4 |
 | `square_fourier.sp` | 10021, 0.001 | 10183, 0.00002 | 10345, 0.0003 | 673, 0.14 | 575, 0.82 |
-| `tline_reflection.sp` | 1002, 1.8 | 1092, 0.048 | 1019, 1.1 | 171, 0.16 | 73, 7.7 |
+| `tline_reflection.sp` | 1010, 0.001 | 1097, 0.001 | 1019, 1.1 | 177, 0.006 | 73, 7.7 |
 
 - Without a `TMAX` no step is longer than `TSTEP`, in either program, so the
-  number of points hardly differs. Adaptive steps add points where something
-  happens between two points of the grid, as the arrival of a wave at the
-  end of the line.
+  number of points hardly differs. Both kinds of steps set a point where a
+  wave arrives at the end of a line; adaptive steps add more where something
+  else happens between two points of the grid.
 - With a long `TMAX` adaptive steps need a half to a fifteenth of the
   points, for an error of up to 0.5 %. They suit runs in which little
   happens most of the time.
@@ -701,7 +703,7 @@ Use the exact discharge deck above, add `.OPTIONS METHOD=<name>` before
 `.tran`, and repeat with `TSTEP=10u`, `5u` and `2.5u`. Select the
 **Transient Analysis** plot from the raw file. Compare `V(out)` at exactly
 1 ms with `exp(-1)`. The table gives absolute errors in volts for all six
-methods measured on the same Linux x86-64 build at `4959c20`.
+methods with v0.0.3 (2026-12-26); `4959c20` on Linux x86-64 gave the same digits.
 
 | Method | 10 microseconds | 5 microseconds | 2.5 microseconds | Reduction when halved |
 | --- | --- | --- | --- | --- |
@@ -743,7 +745,7 @@ At 1 ms it is again `exp(-1)` volts.
 The error drops by about 4 when the step is halved, second-order
 behaviour. Until commit `d251cbd` both stages took the sources at the end
 of the step, and this ramp gave `9.36316e-4 V`, `4.65525e-4 V` and
-`2.32098e-4 V`, an error that halved with the step. At `4959c20` all six methods matched
+`2.32098e-4 V`, an error that halved with the step. With v0.0.3 all six methods match
 the discharge errors to the digits shown.
 
 ### Apply the same procedure to a real circuit
@@ -972,9 +974,8 @@ ctest --test-dir build -j4 --output-on-failure --no-tests=error \
 **Earlier verification runs**
 
 On 2026-11-15, the following targeted selection ran **74 tests: 74 passed,
-0 failed, 0 skipped** at `0cb0ac3`. At `60c52d5` it selects 86 tests
-(`ctest -N`); on 2026-12-06 the nine test programs that hold them,
-run with these suites as a GoogleTest filter, passed all 86:
+0 failed, 0 skipped** at `0cb0ac3`. At `60c52d5` it selected 86 tests, and
+with v0.0.3 it selects 94 (`ctest -N`); all of them passed on 2026-12-26:
 
 ```sh
 ctest --test-dir build -j4 --output-on-failure \

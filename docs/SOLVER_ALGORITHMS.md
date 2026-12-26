@@ -7,9 +7,8 @@ point on a waveform. Adding a diode to the same circuit shows where the Jacobian
 iteration enter the calculation. The netlist examples, their voltages and the step and iteration
 counts were run again with kirimaspice at `60c52d5` on 2026-12-06 (macOS arm64, GCC 16.2.0) and
 gave the values of the earlier run at `3854fbd` (Linux x86-64, GCC 15.2.0).
-The step-halving and two-time-constant examples include NDF2 and were measured at
-`76d648c` and checked at `4959c20`. The [cost comparison](#measure-cost-and-accuracy-on-the-same-rc-circuit)
-uses the library at `4959c20` and the measurement tool in this revision of the guide.
+On 2026-12-26 v0.0.3 gave them again, and those of the step-halving and two-time-constant examples. The [cost comparison](#measure-cost-and-accuracy-on-the-same-rc-circuit)
+uses the library of 2026-12-26 and the measurement tool in this revision of the guide.
 `tools/solver_figures.py` draws all figures except the circuit from formulas or measured data.
 
 ## Contents
@@ -806,15 +805,15 @@ the voltage estimates.
 The `combined` setting makes both comparisons and takes the larger estimate.
 
 **What the estimate costs and gives.** An LC circuit without a loss (1 mH, 1 µF, 10 V switched on,
-`.TRAN 1u 2m 0 2m UIC`) shows both, with `METHOD=TRAP` over ten periods (measured 2026-12-24). At
+`.TRAN 1u 2m 0 2m UIC`) shows both, with `METHOD=TRAP` over ten periods (v0.0.3, 2026-12-26). At
 the same error `pc` needs a quarter to a third of the points, and each takes one solution instead of two.
 For a more accurate oscillation lower `LTE_RELTOL`.
 
 | `LTE_RELTOL` | `pc`: points | Largest error [V] | `physical`: points | Largest error [V] |
 | ---: | ---: | ---: | ---: | ---: |
-| 1e-3 (default) | 432 | 1.68 | 4,181 | 0.255 |
-| 1e-4 | 912 | 0.343 | 10,538 | 0.028 |
-| 1e-5 | 1,978 | 0.074 | 24,833 | 0.005 |
+| 1e-3 (default) | 432 | 1.68 | 4,181 | 0.254 |
+| 1e-4 | 912 | 0.344 | 10,538 | 0.027 |
+| 1e-5 | 1,978 | 0.073 | 24,833 | 0.004 |
 
 **How many solves does one trial take?** Count one Newton loop per implicit stage.
 Each row assumes all stages converge. A retry counts as another trial.

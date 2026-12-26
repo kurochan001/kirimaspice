@@ -50,7 +50,7 @@ ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 
 Three tables show at a glance what carries over. The ngspice columns are
 from its manual (version 42, Table 2.1, sections 2.2 and 11.2); the
-kirimaspice columns were checked by running v0.0.1 on 2026-12-20.
+kirimaspice columns were checked by running v0.0.3 on 2026-12-26.
 
 **First letters.** Look for the rows in bold: the letter exists in both
 programs and means another device.
@@ -116,7 +116,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
 - [ ] **Analyses as dot directives.** The program runs `.OP`, `.DC`,
   `.TF`, `.PZ`, `.SENS`, `.TRAN`, `.AC`, `.SP`, `.DISTO` and `.NOISE`, and `.FOUR` after a
-  transient, and the `op`, `dc`, `tran`, `ac`, `tf`, `pz`, `sens`, `noise` and `sp` commands of a `.control`
+  transient, and the `op`, `dc`, `tran`, `ac`, `tf`, `pz`, `sens`, `noise`, `disto` and `sp` commands of a `.control`
   block: these in the order of the block, and the lines in an order of its own.
 - [ ] **S-parameters from the file.** `.SP` and the ports of voltage sources
   (`portnum`, `z0`) are those of ngspice-47. The results go to a Touchstone

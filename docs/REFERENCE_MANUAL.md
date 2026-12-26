@@ -1096,8 +1096,8 @@ parameters of the card and then of the element line by name.
 
 Every device takes part in the operating point, the DC sweep, the transient
 and AC. The table shows what it contributes beyond its DC current. "—"
-means nothing. [Device models in pictures](DEVICE_MODELS.md) shows the curves. The `.PZ` column is that of 2026-12-24; the rest was made on 2026-12-20 with v0.0.1, by running each
-device in a small circuit and reading its class.
+means nothing. [Device models in pictures](DEVICE_MODELS.md) shows the curves. The table was made by running each
+device in a small circuit and reading its class; the last two columns were run again with v0.0.3 on 2026-12-26.
 
 | Device | Charge or capacitance | Noise | Follows temperature | Parameters in `.SENS` | `.PZ` |
 | --- | --- | --- | --- | --- | --- |
@@ -1110,7 +1110,7 @@ device in a small circuit and reading its class.
 | `D` | junction (`CJO`), sidewall (`CJP`), diffusion (`TT`) | shot, flicker, thermal of `RS` | yes | `IS`, `N`, `CJ0` | yes |
 | `Q` | junctions, transit charge, excess phase, the layer of the quasi-saturation (`QCO`) | shot, flicker, thermal of the resistances | yes | `IS`, `BF`, `NF`, `BR`, `NR`, `VAF`, `VAR`, `IKF`, `IKR`; `RCO`, `VO` and `GAMMA` of `<name>#rco` | yes |
 | `J` | both gate junctions | channel thermal, flicker | junctions always, `VTO` and `BETA` by their coefficients | — | yes |
-| `Z` | the gate charge of `CGS`, `CGD` and `PB`, a constant `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `CGS`, `CGD`, `CDS` | yes |
+| `Z` | the gate charge of `CGS`, `CGD` and `PB`, a constant `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `VP`, `CGS`, `CGD`, `CDS` | yes |
 | `M` level 1 | gate (Meyer, with `TOX`), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L` | yes |
 | `M` level 3 | gate (Meyer), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `UO`, `W`, `L`, `GAMMA`, `THETA` | yes |
 | `M` BSIM3 | terminal charges, overlaps, fringes, junctions | channel thermal, flicker | yes | `VTH0`, `U0`, `TOX`, `VSAT`, `W`, `L` | yes |

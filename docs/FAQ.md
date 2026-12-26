@@ -6,7 +6,8 @@
 netlists, scripts and messages of the answers added then were run with
 v0.0.1 (`d7389e3`) on Ubuntu 24.04 (x86-64, GCC 13.3.0). The device
 integration paths were checked in the code at `bbf12e0`. On 2026-12-26 the
-answers on `.control` blocks, sweeps, waveform files and speed were brought up to date.
+answers on `.control` blocks, sweeps, waveform files and speed were brought up to date,
+and the tables of time steps and methods were run again with v0.0.3.
 These answers describe what
 kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 [Reference Manual](REFERENCE_MANUAL.md) give the details,
@@ -74,7 +75,8 @@ cmake --build build --target kirimaspice
 
 Measured with v0.0.1 on a virtual machine with two CPU cores (2.3 GHz,
 Ubuntu 24.04, GCC 13.3.0, 2026-12-20), after a configure step of about a
-minute. The 1,826 tests then ran in 22 s. Without the
+minute. The 1,826 tests then ran in 22 s. v0.0.3 has 2,424 tests: GitHub's runner needs 11 to 12 minutes to configure,
+build everything and run them ([CI of 2026-12-26](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068)). Without the
 tests nothing checks your build: run at least the
 [examples](../examples/README.md).
 
@@ -579,7 +581,7 @@ points on either side.
 | RC charge, `.tran 10u 5m 0 100u` | Points | V(out) at 1 ms [V] | Error [V] |
 | --- | ---: | ---: | ---: |
 | Fixed step (10 µs) | 502 | 0.632105 | −1.5e-5 |
-| `.OPTIONS ADAPTIVE_STEP=1` | 57 | 0.633094 | +9.7e-4 |
+| `.OPTIONS ADAPTIVE_STEP=1` | 68 | 0.632724 | +6.0e-4 |
 
 ### What can I do when the operating point does not converge?
 
@@ -697,10 +699,9 @@ looked for reference data in a directory where it was not; they now run.
 So do the BSIM4 temperature and VDSAT branch tests, against a committed
 ngspice-45.2 reference and values verified with ngspice-45.2, and the
 BSIM4 inverter-chain transient, against a stored ngspice-47 waveform
-([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)). At `9cd3e40`, each compiler job
-skipped one of 1,808 tests. The [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/50168108329) with ngspice 42 passed all of them.
-With v0.0.1 on Ubuntu 24.04 without ngspice, 1,825 of the 1,826 tests
-passed and this one was skipped (2026-12-20).
+([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)). At `b3e4d99`, each
+[compiler job](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068) skipped one of 2,424 tests. The
+[nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/51859997807) with ngspice 42 passed all 2,383 of `f61664b`.
 
 ## Co-simulation with a digital simulator
 

@@ -108,7 +108,7 @@ at 1 V and the transient releases it, as in SPICE, so the result is the
 same (CTest checks both).
 
 Change only `METHOD` on the `.OPTIONS` line. The example specifies `trap`.
-These measurements at `4959c20` use a fixed 10 µs step. The errors against
+These measurements with v0.0.3 use a fixed 10 µs step. The errors against
 the exact $e^{-1}$ V at 1 ms were calculated before rounding for display.
 
 | `METHOD` | Formula | Nominal order | V(out) at 1 ms [V] | Absolute error [V] |
@@ -456,8 +456,7 @@ threshold voltage, which BSIM4 raises by 3 mV for the narrower transistor.
 ## What to change next
 
 Each line changes one thing in an example and has a result you can work out
-first. The values of the first six lines were run with v0.0.1 on 2026-12-20, the
-others with `c8575ad` on 2026-12-23, but the last six on 2026-12-24 and 2026-12-25.
+first. The values were run with v0.0.3 on 2026-12-26.
 
 | Start from | Change | Expect |
 | --- | --- | --- |

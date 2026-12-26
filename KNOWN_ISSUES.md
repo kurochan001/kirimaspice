@@ -10,9 +10,8 @@ history; an entry whose result did not change keeps the date and commit of
 its measurement. The runs at `60c52d5` used a Release build on macOS 27.2.1
 (arm64) with GCC 16.2.0, CMake 4.4.4 and SuiteSparse 7.7.0.
 
-The v0.0.0 notes below update the control commands, pole-zero limits and
-device models changed since that review. Historical measurements apply
-to their stated revisions. See the [preview notes](CHANGELOG.md).
+The entries were updated with the program since; those changed after that review give
+the date of their own runs. What a release corrected is in the [release notes](CHANGELOG.md).
 
 ## Tests
 
@@ -51,9 +50,9 @@ The known-failure list is empty.
   kirimaspice agrees with them.
 - `BSIM4Transient.InverterChain_MatchesNgspiceReference` and the reference
   generator read the [same netlist](validation/bsim4_inv_chain.cir) (Gear,
-  1 ps step, 10 ns duration). On macOS at `60c52d5`, the maximum absolute
-  voltage errors against ngspice-47 were 2.51 mV at n1, 2.07 mV at n2
-  and 2.39 mV at n3. The limit is 50 mV at each node.
+  1 ps step, 10 ns duration). With v0.0.3 on macOS, the maximum absolute
+  voltage errors against ngspice-47 are 2.47 mV at n1, 1.93 mV at n2
+  and 2.25 mV at n3 (2026-12-26). The limit is 50 mV at each node.
 - At commit `02261a2` on macOS, CTest had 1188 tests: 1158 passed, 22 were
   skipped (the twenty comparison tests, which looked for their data in the
   wrong directory then, `TemperatureSweepValidation` and
@@ -313,7 +312,7 @@ document also lists differences not decided there.
   `when v(out)=0.4 td=1.5` gives 0.8 V in ngspice-45.2 and fails here
   (run on 2026-11-29).
 - **A `.control` block runs `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`,
-  `noise`, `sp` and `run` in its order,** each with the device settings at that
+  `noise`, `disto`, `sp` and `run` in its order,** each with the device settings at that
   command. Of the variables of `set` only those that shape the files of
   [`wrdata`](docs/REFERENCE_MANUAL.md#table-files-wrdata) act; the others and `plot` are
   logged and not used, commands that the program does not know, such as `write` and
@@ -690,5 +689,5 @@ Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
   the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
 - **Large files.** Three source files have more than 2000 lines (counted on
-  2026-12-26 at `f61664b`): `tests/unit/test_parser.cpp` (4552),
+  2026-12-26 for v0.0.3): `tests/unit/test_parser.cpp` (4552),
   `src/circuit/circuit_graph.cpp` (2531) and `src/parser/directives.cpp` (2066).

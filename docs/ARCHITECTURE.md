@@ -2,7 +2,8 @@
 
 [日本語](ARCHITECTURE.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Reviewed 2026-12-06** at `60c52d5`. The model integration paths were checked in the code at `bbf12e0`.
+**Reviewed 2026-12-06** at `60c52d5`, and updated with the program since; the files,
+classes and functions it names are those of v0.0.3 (2026-12-26). The model integration paths were checked in the code at `bbf12e0`.
 This document describes how
 kirimaspice is built: the parts of the library, the path a netlist takes
 through them, and the places where the design is not yet as intended. It
@@ -196,8 +197,9 @@ solver.
 3. Two scans of the text before the elements are read: the elements whose current an
    `I(...)` of a `B` expression reads, which get a 0 V source in series
    (`read_current_probes`; `I(R1)` reads the current of `v_R1`), and the
-   `.MODEL` cards named like a type keyword such as `NPN`
-   (`read_keyword_named_cards`).
+   `.MODEL` cards that a line cannot be read without: those named like a type
+   keyword such as `NPN`, and the cards of one transistor for several sizes
+   (`read_model_context`).
 4. A PEGTL pass. The grammar only splits the text into a title line and
    other lines; each line goes to `process_line`, where the parsing is
    hand-written tokenising (`util::split_netlist_tokens`). Text that the
@@ -223,7 +225,7 @@ solver.
 flowchart TD
   A[preprocess_includes] --> B[preprocess_lib_sections] --> C[preprocess_continuations]
   C --> P[read_global_definitions] --> D[preprocess_conditionals] --> E[preprocess_control_blocks]
-  E --> R["read_current_probes, read_keyword_named_cards"]
+  E --> R["read_current_probes, read_model_context"]
   R --> G["PEGTL pass: process_line for each line"]
   G -->|directive| H["parse_*_directive"]
   G -->|inside .SUBCKT| I["the body, stored as text"]

@@ -166,8 +166,8 @@ Small items with a direct effect on netlists written for ngspice.
 - [x] **Fixed and adaptive steps against ngspice-47** (S), on the examples
   ([table](docs/TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps)).
 - [ ] **Decide the default time step** (S). Fixed steps are the default since
-  2026-12-06. Without a `tmax` adaptive ones take as many points and miss no
-  event between them; with one they take fewer. Against them: circuits that
+  2026-12-06. Without a `tmax` adaptive ones take about as many points and
+  follow what happens between them; with one they take fewer. Against them: circuits that
   ring take many points, as ngspice-47 judges the charges only (3585 for a
   flyback converter over 50 µs, where adaptive steps take 40 369;
   2026-12-24), and the points of every netlist would change.

@@ -2,7 +2,8 @@
 
 [English](ARCHITECTURE.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-06 に全体を確認**。基準は `60c52d5` です。積分法とモデルの関係は `bbf12e0` のコードで確認しました。
+**2026-12-06 に全体を確認**。基準は `60c52d5` で、その後もプログラムに合わせて直しています。名前を挙げたファイル、クラス、関数は、
+v0.0.3 のものです（2026-12-26）。積分法とモデルの関係は `bbf12e0` のコードで確認しました。
 この文書は、kirimaspice の作りを説明します。
 ライブラリの部品、ネットリストがそれらを通る道筋、設計がまだ意図どおりになっていない箇所です。コードを
 読んで書きました。実行しても確かめたものは、そう書いています。場所は行番号ではなく、ファイルと関数で
@@ -166,8 +167,8 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
    （`evaluate_directive_values`）。出力を書く行にある端子の電流は、`i(<ラベル>)` に書き直して、その端子を記録します
    （`read_output_probes`）。次に `.CONTROL` ブロックを取り出します。
 3. 素子より先に 2 つを読みます。`B` の式の `I(...)` が電流を読む素子で、直列に 0 V の電源を受けるもの
-   （`read_current_probes`。`I(R1)` は `v_R1` の電流を読みます）と、`NPN` のような型の名前を付けた `.MODEL`
-   カード（`read_keyword_named_cards`）です。
+   （`read_current_probes`。`I(R1)` は `v_R1` の電流を読みます）と、素子の行を読む前に必要な `.MODEL` カードです
+   （`read_model_context`。`NPN` のような型の名前を付けたカードと、寸法ごとに分けた 1 つのトランジスタのカード）。
 4. PEGTL による処理。文法はテキストをタイトルの行とほかの行に分けるだけで、それぞれの行は
    `process_line` に渡ります。その中の解析は、手書きの字句の切り出し（`util::split_netlist_tokens`）です。
    文法が読めないテキストは、捨てずに `ParseError` にします。
@@ -187,7 +188,7 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 flowchart TD
   A[preprocess_includes] --> B[preprocess_lib_sections] --> C[preprocess_continuations]
   C --> P[read_global_definitions] --> D[preprocess_conditionals] --> E[preprocess_control_blocks]
-  E --> R["read_current_probes、read_keyword_named_cards"]
+  E --> R["read_current_probes、read_model_context"]
   R --> G["PEGTL による処理：行ごとに process_line"]
   G -->|ディレクティブ| H["parse_*_directive"]
   G -->|".SUBCKT の中"| I["本体をテキストのまま保存"]

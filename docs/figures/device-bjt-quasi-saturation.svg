@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="412" viewBox="0 0 860 412" role="img" aria-labelledby="title desc">
   <title id="title">Bipolar transistor: quasi-saturation and the current gain</title>
-  <desc id="desc">Left: collector current over the collector voltage for four base currents. Without RCO the curves rise steeply and turn flat below 0.3 V. With RCO they leave that line and rise slowly, over several volts, to the same flat part. Right: current gain over the collector current for three values of NKF. The gain falls above IKF, the faster the larger NKF is.</desc>
+  <desc id="desc">Left: collector current over the collector voltage for four base currents. Without RCO the curves rise steeply and turn flat below 0.3 V. With RCO they leave that line and rise slowly, over several volts, to a flat part a few percent lower. Right: current gain over the collector current for three values of NKF. The gain falls above IKF, the faster the larger NKF is.</desc>
   <rect width="860" height="412" rx="8" fill="#fff"/>
   <g font-family="sans-serif" font-size="13" fill="#192d3b">
     <line x1="74" y1="330" x2="408" y2="330" stroke="#dde4e8" stroke-width="1"/>
