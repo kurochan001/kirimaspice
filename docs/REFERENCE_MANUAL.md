@@ -2540,6 +2540,8 @@ variable stands in `print` (a column of the table), `wrdata`, `meas`, other expr
 - **It belongs to its analysis.** Behind the next one it is `tran1.p`, and `setplot tran1` turns back to it. So
   `let d = v(b) - tran1.v(b)` compares two runs. The two waveforms need the same number of points; ngspice-47
   goes on with the last value of the shorter one.
+- **A name from before the first analysis,** `let p = 0`, stays to the end with a waveform too: behind the next analysis
+  `p` is what it was, with its own times.
 - **In AC the numbers are complex,** with `+ - * / ^`, the functions of the table, `sqrt`, `exp`, `ln`, `log` and
   `log10`. `print` and `wrdata` write the real and the imaginary part, also when such a waveform
   belongs to another analysis, `let q = v(a)*ac1.x` behind `dc`. `meas`, `vecmax()` and the comparisons

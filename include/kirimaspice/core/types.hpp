@@ -835,6 +835,10 @@ struct WaveformScale {
     std::vector<Real> x;
     std::string outer_title = {};  ///< the outer source of a nested DC sweep
     std::vector<Real> outer = {};  ///< its value at each point, or none
+    bool whole = false;            ///< these are all points of the plot, in their order
+
+    /// Whether a waveform with this scale stands in the tables of a plot
+    bool is_that_of(const std::string& other) const { return whole && plot == other; }
 
     bool operator==(const WaveformScale&) const = default;
 };

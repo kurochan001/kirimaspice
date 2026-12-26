@@ -938,6 +938,35 @@ TEST(ControlRanges, ARowGathersResults) {
     EXPECT_EQ(Commands("let r = vector(2)\necho $&r").messages, "$&r is a waveform of 2 points: take one of them, let x=r[0], or its vecmax()\n");
 }
 
+// A name from before the first analysis outlasts every one, also with a waveform
+TEST(ControlWaveforms, UnderANameFromBeforeTheFirstAnalysis) {
+    const std::string p = "let p = 0\n" + kSweep + "\nlet p = v(a)*2\n";
+    // Behind its analysis it is one of the others: in the table, for meas and for wrdata
+    const Commands there(p + "print p v(b)\nmeas dc top max p\nwrdata f p v(b)\nprint top");
+    EXPECT_EQ(there.messages, "");
+    EXPECT_EQ(there.text(), "top = 10\n");
+    expect_values(column(there, 0, 0), {0.0, 2.0, 4.0, 6.0, 8.0, 10.0});
+    EXPECT_EQ(there.parsed.config.output.print_dc_signals.size(), 2u);
+    // Behind the next ones it keeps its values and its scale
+    for (const std::string next : {"op\n", "dc V1 0 1 1\n", "op\ndc V1 0 9 1\n", "noise v(b) V1 lin 1 1k 1k\n"}) {
+        expect_values(points_of(p + next, "p"), {0.0, 2.0, 4.0, 6.0, 8.0, 10.0});
+        expect_values(points_of(p + next, "integ(p)"), {0.0, 1.0, 4.0, 9.0, 16.0, 25.0});
+    }
+    EXPECT_EQ(printed("let p = 0\ndc V1 0 2 2\nlet p = v(a)\nop\nprint p"), "\n=== Selected Points ===\nV1\tp\n0\t0\n2\t2\n");
+    EXPECT_EQ(Commands(p + "dc V1 0 1 1\nmeas dc top max p").messages, "meas top: p has points of its own, and a measure takes those of dc2; left out\n");
+    // A run compared with the first one, on the plot of the second
+    const Commands compared(p + "alter R1 = 3k\n" + kSweep + "\nlet d = p - v(b)\nprint d p-v(a)\nmeas dc top max d\nprint top");
+    EXPECT_EQ(compared.messages, "");
+    expect_values(column(compared, 1, 0), {0.0, 1.75, 3.5, 5.25, 7.0, 8.75});
+    expect_values(column(compared, 1, 1), {0.0, 1.0, 2.0, 3.0, 4.0, 5.0});
+    EXPECT_EQ(compared.text(), "top = 8.75\n");
+    // Points of it, another value, and a measure with its name
+    expect_values(points_of(p + "op\nlet p[1] = 7\nop", "p[0,2]"), {0.0, 7.0, 4.0});
+    EXPECT_EQ(printed(p + "op\nlet p = 3\nop\nprint p"), "p = 3\n");
+    EXPECT_EQ(printed("let p = 0\n" + kSweep + "\nmeas dc p max v(b)\nlet p = v(a)\nprint p[5]\nop\nprint p[5]"), "p[5] = 5\np[5] = 5\n");
+    EXPECT_EQ(printed("let p = 0\n" + kSweep + "\nlet p = v(a)\nop\n" + kSweep + "\nmeas dc p max v(b)\nop\nprint p"), "p = 2.5\n");
+}
+
 TEST(ControlWaveforms, WhatIsRefused) {
     const auto message = [](const std::string& command) { return Commands("dc V1 0 4 1\nlet p = v(b)\n" + command).messages; };
     // Where one number is needed

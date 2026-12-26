@@ -269,6 +269,7 @@ private:
             all.scale = more.scale;
         } else if (!more.plot.empty() && all.plot != more.plot && sources_.result().points() == all.points) {
             all.plot = sources_.result().plot();
+            if (all.scale && all.scale->whole) all.scale = nullptr;  // these are the points of that plot now
         }
         if (!all.points) all.written = more.written;
         all.points = more.points;
@@ -894,6 +895,7 @@ WaveformScale PlotResult::scale() const {
         [&](const solvers::ACResult& ac) {
             for (const auto& point : ac.frequency_points) scale.x.push_back(point.frequency);
         }}, result_->values);
+    scale.whole = true;
     return scale;
 }
 

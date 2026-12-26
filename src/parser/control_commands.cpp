@@ -494,13 +494,13 @@ struct ControlBindings {
     }
 
     // let p=v(a)*i(V1), let w=v(b)[2,4], let r=vector(5). A number of that name
-    // from before ends. As in ngspice-47 (run 2026-12-26), a waveform from before
-    // the first analysis, let r=vector(5), outlasts every analysis, and so does what
-    // its name gets later: that keeps the scale of its plot.
+    // from before ends. As in ngspice-47 (run 2026-12-26), a name from before the
+    // first analysis outlasts every one, whatever it gets: let p=0, then let p=v(a).
+    // Its waveform keeps the scale of its plot.
     void assign_waveform(const std::string& name, const CommandResult& value) {
         const auto key = util::to_upper_copy(name);
         const bool behind_analysis = on_analysis_plot && current;
-        const bool constant = !behind_analysis || constant_waveforms.contains(key);
+        const bool constant = !behind_analysis || is_constant(key);
         auto named = std::make_shared<ComputedWaveform>(*value.waveform);
         named->title = name;
         if (!named->scale && constant) {
@@ -894,7 +894,7 @@ struct ControlBindings {
             copy->title = signal;
             titled = std::move(copy);
         }
-        if (titled->scale) return {"", {}, std::move(titled)};
+        if (titled->scale && !(current && titled->scale->is_that_of(current->name))) return {"", {}, std::move(titled)};
         return {reference(std::move(titled)), {}};
     }
 
@@ -1448,7 +1448,7 @@ static std::optional<std::vector<std::string>> measured_waveforms(const ControlB
         if (!waveform && !kKeywords.contains(key) && constant != bindings.constant_waveforms.end()) waveform = constant->second;
         if (!waveform && bindings.complex_numbers.contains(key)) complex = word;
         if (!waveform) return;
-        if (waveform->scale) own = word;
+        if (waveform->scale && !waveform->scale->is_that_of(plot.name)) own = word;
         if (waveform->complex) complex = word;
         word = bindings.reference(waveform);
     };
