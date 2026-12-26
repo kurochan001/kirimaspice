@@ -794,6 +794,9 @@ struct DCSweepConfig {
         return StepConfig{source_name, sweep_type, start_value, stop_value, step, list_values}.generate_points();
     }
 
+    /// The name of its scale in the files of wrdata, as ngspice-47 has it
+    std::string scale_name() const { return parameter ? source_name : "v-sweep"; }
+
     /// Number of points in this sweep
     std::size_t num_points() const {
         return sweep_type == StepType::LIN ? linear_sweep_point_count(start_value, stop_value, step_value)
@@ -823,13 +826,28 @@ struct DataFileRequest {
     int digits = 8;                    ///< behind the point: set numdgt
 };
 
+/// What the points of a waveform stand for: the times of a transient, the
+/// frequencies of AC, the values of a DC sweep, or their own numbers
+struct WaveformScale {
+    std::string plot;              ///< whose points they are, tran1; empty for numbers
+    std::string name;              ///< time, frequency, v-sweep, index: in the files of wrdata
+    std::string title;             ///< Time (s), Frequency (Hz), the swept source, Index: in the tables of print
+    std::vector<Real> x;
+    std::string outer_title = {};  ///< the outer source of a nested DC sweep
+    std::vector<Real> outer = {};  ///< its value at each point, or none
+
+    bool operator==(const WaveformScale&) const = default;
+};
+
 /// A waveform that the commands of a .CONTROL block have computed from the
 /// results of an analysis: let p=v(a)*i(V1), or print db(v(b)/v(a)) in AC. It
-/// has a value for each point of the analysis.
+/// has a value for each point of the analysis, or for those of its own scale:
+/// a range, v(b)[2,4], and a row, vector(5).
 struct ComputedWaveform {
     std::string title;            ///< the variable, or the expression as written
     std::vector<Complex> values;
-    bool complex = false;         ///< whether the imaginary parts count: only in AC
+    bool complex = false;         ///< whether the imaginary parts count
+    std::shared_ptr<const WaveformScale> scale = {};
 };
 
 /// Those of one analysis. Where a line names a signal, v(@#<k>) is the one at

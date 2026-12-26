@@ -2494,7 +2494,7 @@ end
 - **Another analysis:** `tran1.v(b)[3]`, `tran1.t50` or `tran1.x`, or `setplot tran1` before the command.
 - **A transient has other points here than in ngspice,** so `v(b)[3]` there is the value at another time. For
   a given time use `meas tran x find v(b) at=2u`.
-- Ranges (`v(b)[2,4]`) are an error.
+- `v(b)[2,4]` is a [part of the waveform](#ranges-points-and-rows-in-a-control-block).
 - The program goes through all the commands first and writes the output then. Up to there it keeps the
   results that commands have read, so that a loop over many large transients needs memory for all of them.
 
@@ -2549,8 +2549,63 @@ variable stands in `print` (a column of the table), `wrdata`, `meas`, other expr
   true when one of its points is not 0.
 - In a nested DC sweep `integ` and `deriv` begin anew with each inner sweep; in ngspice-47 `deriv` goes on over the jump.
 - **A function of `.FUNC`** comes before one of the table that has its name.
-- **Not there,** each with an error: assigning one point (`let p[1]=7`), `vector()`, `unitvec()`, `avg()`, `norm()`
-  and `fft()`. The raw file has the signals of the circuit, and no variables: write these with `wrdata`.
+- **Not there,** each with an error: `avg()`, `norm()` and `fft()`. The raw file has the signals of the circuit, and no variables: write these with `wrdata`.
+
+Where the list names no difference, the rules are those of ngspice-47 (run 2026-12-26).
+
+### Ranges, points and rows in a `.control` block
+
+```spice
+The peak at the output for three loads
+V1 in 0 PULSE(0 5 0 1n 1n 10u 1)
+R1 in out 1k
+C1 out 0 10n
+RL out 0 1k
+.control
+let peak = unitvec(3)
+let k = 0
+foreach r 500 1k 2k
+  alter RL = $r
+  tran 0.1u 20u
+  let peak[k] = vecmax(v(out))
+  let k = k + 1
+end
+print peak
+let q = integ(v(out)[[10u,20u]])/2k
+print mean(v(out)[[5u,10u]]) q[length(q)-1]
+.endc
+.end
+```
+
+`peak` gathers a number of each analysis, and `print` writes it as a table. `q` is the charge that flows
+through `RL` in the second half of the transient.
+
+| Written | Meaning |
+| --- | --- |
+| `v(b)[2,4]` | the points 2 to 4, with both ends; `[4,2]` is the same backwards |
+| `v(b)[[5u,10u]]` | the points with a time from 5 µs to 10 µs; in AC the frequency and in `dc` the swept value. `[[10u,5u]]` is backwards |
+| `let p[1] = 7` | point 1 of a variable gets another value |
+| `let p[1:2] = v(b)[3,4]` | several points get as many values |
+| `vector(5)`, `unitvec(5)` | rows of numbers: 0 1 2 3 4, and 1 1 1 1 1 |
+
+- **A range is a waveform** of an expression, a variable or another range, `p[2,9][0,1]`. The numbers of its points
+  follow the rules of [`v(b)[3]`](#numbers-from-the-results-in-a-control-block). Where only one point is left, it is a
+  number. When no point lies in `[[ ]]`, it is an error.
+- **A range keeps its times,** so `integ(v(b)[2,4])` is the integral between them. In ngspice-47 the
+  range begins at the start of the scale: with uneven steps its integral is another, and `print` writes the
+  values beside the first times.
+- **`print` writes a table for each scale,** behind the output of the analysis. In `wrdata` a range has its own
+  scale, and all columns of a file need the same number of points; ngspice-47 fills up the shorter ones with stray numbers.
+  `meas` takes no range: give it `from=` and `to=`.
+- **Two ranges are computed point by point** and need the same number of points. The result has the times of
+  the first: `(v(b)[1,9]-v(b)[0,8])`.
+- **Assigning** needs a variable that has the point; one outside is an error, not the last one. `let x[0]=9`
+  works for a number. A complex value needs a complex variable. What `print` and `wrdata` have taken before stays.
+- **The results of an analysis stay as they are:** `let v(b)[2]=55` is an error, and ngspice-47 overwrites the result.
+  Write `let p=v(b)` first.
+- **A row from before the first analysis outlasts every analysis;** one from behind an analysis belongs to it as other
+  variables do. The scale of a row is the number of the point. Computed with a waveform, `vector(length(v(b)))*v(b)`, it
+  takes the scale of that. A row has 1 to 100 million points; ngspice-47 takes `vector(-3)` for `vector(3)`.
 
 Where the list names no difference, the rules are those of ngspice-47 (run 2026-12-26).
 
@@ -2859,6 +2914,8 @@ wrdata gain.txt vdb(out) v(out)/v(in)
   in a file of their own. ngspice needs `setplot noise1` for the first two.
 - The scale of an operating point and of the noise totals is 0; ngspice-47 repeats the first value there.
 - With a signal that the analysis does not have, the file is not written, as in ngspice-47.
+- [Ranges and rows](#ranges-points-and-rows-in-a-control-block) have their own scale. The columns of a file need the same
+  number of points, and with `wr_singlescale` the same scale; else it is not written.
 - `.TEMP` and `.STEP` runs add their endings to the name (`step_27C.txt`).
 
 ### Touchstone (`.SP`)

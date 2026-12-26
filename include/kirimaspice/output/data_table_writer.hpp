@@ -6,6 +6,7 @@
 
 #include "kirimaspice/core/types.hpp"
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,6 +20,8 @@ struct DataTable {
         std::string name;
         std::vector<Real> values;
         std::vector<Real> imaginary = {};  ///< as many, for a complex signal, or none
+        /// In place of the scale of the table: that of v(b)[2,4]
+        std::shared_ptr<const WaveformScale> scale = {};
     };
     std::string scale_name;
     std::vector<Real> scale;
@@ -37,7 +40,8 @@ std::optional<std::string> refused_data_file(const std::string& path, const std:
 /// the value, or the scale, the real and the imaginary part. With `one_scale`
 /// the scale stands in the first column only, and with `with_names` the first
 /// line holds the names. Throws OutputFileError when `path`, which takes the
-/// place of request.path, cannot be written.
+/// place of request.path, cannot be written, and std::runtime_error when the
+/// columns have not as many values, or with `one_scale` not the same scale.
 void write_data_table(const std::string& path, const DataFileRequest& request, const DataTable& table);
 
 }  // namespace kirimaspice::output

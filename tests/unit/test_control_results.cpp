@@ -3,7 +3,8 @@
 
 // The commands of a .CONTROL block compute with the results of the analysis
 // before them (src/parser/control_results.cpp): v(b)[3], length(v(b)), the
-// measures of meas, and whole waveforms, let p=v(a)*i(V1). The rules, which point an index names and what outlasts an
+// measures of meas, and whole waveforms, let p=v(a)*i(V1), ranges of them,
+// v(b)[2,4], and rows of numbers, vector(5). The rules, which point an index names and what outlasts an
 // analysis, are those of ngspice-47 (run 2026-12-26); the values are those of
 // the divider and of the RC circuit, computed here.
 
@@ -740,6 +741,201 @@ TEST(ControlResults, PowersInARow) {
         EXPECT_NEAR(std::abs(waveforms[2]->values[k] - 1.0 / h), 0.0, 1e-9);
         EXPECT_NEAR(std::abs(waveforms[3]->values[k] - waveforms[2]->values[k]), 0.0, 1e-12);
     }
+}
+
+// ---- Ranges: v(b)[2,4], and points of variables: let p[1] = 7 ----
+
+namespace {
+
+/// The values of an expression at each of its points
+std::vector<Real> points_of(const std::string& commands, const std::string& expression, const std::string& circuit = kDivider) {
+    const Commands all(commands + "\nlet w_ = " + expression + "\nlet n_ = length(w_)", circuit);
+    EXPECT_EQ(all.messages, "");
+    std::vector<Real> values;
+    for (int k = 0; k < static_cast<int>(all.variable("n_")); ++k) {
+        const std::string one = commands + "\nlet w_ = " + expression + fmt::format("\nlet x_ = w_[{}]", k);
+        values.push_back(Commands(one, circuit).variable("x_"));
+    }
+    return values;
+}
+
+const std::string kSweep = "dc V1 0 5 1";  // v(b) is 0, 0.5, ... 2.5
+
+}  // namespace
+
+TEST(ControlRanges, FromOnePointToAnother) {
+    expect_values(points_of(kSweep, "v(b)[2,4]"), {1.0, 1.5, 2.0});
+    expect_values(points_of(kSweep, "v(b)[4,2]"), {2.0, 1.5, 1.0});
+    expect_values(points_of(kSweep, "v(b)[0.6,2.4]"), {0.5, 1.0});  // the nearest points
+    expect_values(points_of(kSweep, "(v(a)-v(b)/2)[1,2]"), {0.75, 1.5});
+    expect_values(points_of(kSweep, "v(b)[1,4][1,2]"), {1.0, 1.5});
+    expect_values(points_of(kSweep, "v(b)[length(v(b))-2, 1^2^3]"), {2.0, 1.5, 1.0, 0.5});
+    expect_values(points_of(kSweep + "\nlet p = v(b)*2", "p[1,3]"), {1.0, 2.0, 3.0});
+    // All that takes a waveform takes them
+    EXPECT_EQ(printed(kSweep + "\nprint mean(v(b)[2,4]) length(v(b)[2,4]) v(b)[2,4][1] vecmax(v(b)[0,2])"),
+              "mean(v(b)[2,4]) = 1.5\nlength(v(b)[2,4]) = 3\nv(b)[2,4][1] = 1.5\nvecmax(v(b)[0,2]) = 1\n");
+    // One point is a number, and so is a number itself
+    EXPECT_EQ(printed(kSweep + "\nlet x = 3\nprint v(b)[2,2] x[0,0]"), "v(b)[2,2] = 1\nx[0,0] = 3\n");
+    const Commands outside(kSweep + "\nprint length(v(b)[4,9]) v(b)[-1,0]");
+    EXPECT_EQ(outside.text(), "length(v(b)[4,9]) = 2\nv(b)[-1,0] = 0\n");
+    EXPECT_EQ(outside.messages, "v(b)[4,9]: there is no point 9, the last is 5\nv(b)[-1,0]: there is no point -1, the first is 0\n");
+}
+
+TEST(ControlRanges, ByTheScale) {
+    expect_values(points_of(kSweep, "v(b)[[1.5,3]]"), {1.0, 1.5});
+    expect_values(points_of(kSweep, "v(b)[[3,1.5]]"), {1.5, 1.0});
+    EXPECT_EQ(printed(kSweep + "\nprint v(b)[[2]] length(v(b)[1,4][[3,9]])"), "v(b)[[2]] = 1\nlength(v(b)[1,4][[3,9]]) = 2\n");
+    // Points that differ from the ends by their rounding: 0.1 + 0.1 + 0.1 is above 0.3
+    expect_values(points_of("dc V1 0 1 0.1", "v(a)[[0.1,0.3]]"), {0.1, 0.2, 0.3});
+    expect_values(points_of("dc V1 0 1 0.1", "v(a)[[0.6,0.8]]"), {0.6, 0.7, 0.8});
+    expect_values(points_of("dc V1 -1 1 0.1", "v(a)[[0,0.1]]"), {0.0, 0.1});
+    // By the frequency, and by the time of a ramp of 1 V/us
+    expect_values(points_of("ac dec 1 1k 1meg", "frequency[[5k,200k]]"), {1e4, 1e5}, 1e-6);
+    const std::string ramp = "t\nV1 a 0 PWL(0 0 20u 20)\nR1 a 0 1k\n";
+    const Commands times("tran 1u 20u\nlet w = v(a)[[5u,10u]]\nlet first = w[0]\nlet last = w[length(w)-1]\n"
+                         "let below = vecmax(v(a)[0,length(v(a))-1-length(v(a)[[5u,20u]])])", ramp);
+    EXPECT_EQ(times.messages, "");
+    EXPECT_NEAR(times.variable("first"), 5.0, 0.5);
+    EXPECT_GE(times.variable("first"), 5.0 - 1e-6);
+    EXPECT_LT(times.variable("below"), 5.0 - 1e-6);  // the point before it
+    EXPECT_NEAR(times.variable("last"), 10.0, 0.5);
+    EXPECT_LE(times.variable("last"), 10.0 + 1e-6);
+    EXPECT_EQ(Commands(kSweep + "\nprint v(b)[[7,9]]").messages,
+              "print v(b)[[7,9]]: v(b)[[7,9]]: no point lies there, V1 goes from 0 to 5; left out\n");
+}
+
+// Their integrals and slopes are those of the waveform there
+TEST(ControlRanges, TheyKeepTheirPlaceOnTheScale) {
+    expect_values(points_of(kSweep, "integ(v(a)[1,3])"), {0.0, 1.5, 4.0});
+    expect_values(points_of(kSweep, "deriv(v(a)[1,3]^2)"), {2.0, 4.0, 6.0});
+    // Over the uneven steps of a sweep by decades: 1, 10, 100, 1000
+    expect_values(points_of("dc dec V1 1 1000 1", "integ(v(a)[1,2])"), {0.0, 0.5 * 90.0 * 110.0});
+    // Backwards the integral has the other sign
+    expect_values(points_of(kSweep, "integ(v(a)[3,1])"), {0.0, -2.5, -4.0});
+    // The first of two scales, and never that of a row
+    expect_values(points_of(kSweep, "integ((v(a)[1,3]-v(a)[0,2])*v(a)[0,2])"), {0.0, 0.5, 2.0});
+    expect_values(points_of(kSweep, "integ(vector(3)*v(a)[2,4])"), {0.0, 1.5, 7.0});
+    expect_values(points_of("dc dec V1 1 100 1", "integ(unitvec(3)*v(a))"), {0.0, 49.5, 49.5 + 4950.0});
+}
+
+// Each sweep of the inner source begins anew, and the table has both values
+TEST(ControlRanges, NestedSweep) {
+    const std::string circuit = "t\nV1 a 0 0\nV2 c 0 0\nR1 a c 1k\n";
+    const Commands commands("dc V1 0 2 1 V2 0 1 1\nprint v(a)[1,4] integ(v(a)[1,4])\nprint v(c)[[1.5,2]]", circuit);
+    EXPECT_EQ(commands.messages, "");
+    EXPECT_EQ(commands.text(), "\n=== Selected Points ===\nV1\tV2\tv(a)[1,4]\tinteg(v(a)[1,4])\n"
+                               "1\t0\t1\t0\n2\t0\t2\t1.5\n0\t1\t0\t0\n1\t1\t1\t0.5\n"
+                               "\n=== Selected Points ===\nV1\tV2\tv(c)[[1.5,2]]\n2\t0\t0\n2\t1\t1\n");
+}
+
+// A table for each scale, behind the output of the analysis
+TEST(ControlRanges, Tables) {
+    const Commands commands(kSweep + "\nprint v(b)[2,3] v(b) v(a)[1,2] v(a)[2,3] v(b)[1]");
+    EXPECT_EQ(commands.messages, "");
+    EXPECT_EQ(commands.text(), "v(b)[1] = 0.5\n"
+                               "\n=== Selected Points ===\nV1\tv(b)[2,3]\tv(a)[2,3]\n2\t1\t2\n3\t1.5\t3\n"
+                               "\n=== Selected Points ===\nV1\tv(a)[1,2]\n1\t1\n2\t2\n");
+    ASSERT_EQ(commands.parsed.config.output.print_dc_signals.size(), 1u);  // v(b), in the table of the analysis
+    // In AC a complex one has two columns
+    const Commands ac("ac dec 1 1 100\nprint v(a)[0,1]*(1,2) vm(a)[[1,10]]");
+    EXPECT_EQ(ac.text(), "\n=== Selected Points ===\nFrequency (Hz)\tv(a)[0,1]*(1,2)_real\tv(a)[0,1]*(1,2)_imag\tvm(a)[[1,10]]\n"
+                         "1\t1\t2\t1\n10\t1\t2\t1\n");
+    const std::string ramp = "t\nV1 a 0 PWL(0 0 20u 20)\nR1 a 0 1k\n";
+    EXPECT_TRUE(Commands("tran 1u 20u\nprint v(a)[0,1]", ramp).text().starts_with("\n=== Selected Points ===\nTime (s)\tv(a)[0,1]\n0\t0\n"));
+}
+
+// A range stays what it is on the plot of its variable, whatever the points of that
+TEST(ControlRanges, InVariables) {
+    const std::string two = kSweep + "\nlet w = v(b)[2,4]\ndc V1 0 1 1\n";
+    expect_values(points_of(two, "dc1.w*2"), {2.0, 3.0, 4.0});
+    expect_values(points_of(two, "integ(dc1.v(a)[2,4])"), {0.0, 2.5, 6.0});
+    expect_values(points_of(two + "let u = dc1.w", "integ(u)"), {0.0, 1.25, 3.0});
+    EXPECT_EQ(Commands(two + "print w").messages, "print w: w is a waveform of dc1: read it as dc1.w, or behind setplot dc1; left out\n");
+    EXPECT_EQ(Commands(kSweep + "\nlet w = v(b)[1,2] - v(b)").messages, "LET command failed for 'w': v(b)[1,2] has 2 points and v(b) has 6\n");
+    EXPECT_EQ(Commands(kSweep + "\nlet w = v(b)[2,4]\nmeas dc m find w at=1").messages,
+              "meas m: w has points of its own, and a measure takes those of dc1; left out\n");
+}
+
+TEST(ControlRanges, AssignedPoints) {
+    const std::string p = kSweep + "\nlet p = v(a)\n";
+    expect_values(points_of(p + "let p[1] = 7", "p"), {0.0, 7.0, 2.0, 3.0, 4.0, 5.0});
+    expect_values(points_of(p + "let k = 2\nlet p [ k + 1.4 ] = v(b)[1]*4", "p"), {0.0, 1.0, 2.0, 2.0, 4.0, 5.0});
+    expect_values(points_of(p + "let p[1:2] = v(b)[4,5]", "p"), {0.0, 2.0, 2.5, 3.0, 4.0, 5.0});
+    expect_values(points_of(p + "foreach k 0 5\nlet p[$k] = -1\nend", "p"), {-1.0, 1.0, 2.0, 3.0, 4.0, -1.0});
+    expect_values(points_of(p + "let p[p[1]+p[2]] = 9", "p"), {0.0, 1.0, 2.0, 9.0, 4.0, 5.0});
+    // Another variable, and a table from before, keep theirs
+    const Commands before(p + "let q = p\nprint p\nlet p[1] = 7\nprint q");
+    EXPECT_EQ(before.messages, "");
+    expect_values(column(before, 0, 0), {0.0, 1.0, 2.0, 3.0, 4.0, 5.0});
+    expect_values(column(before, 0, 1), {0.0, 1.0, 2.0, 3.0, 4.0, 5.0});
+    // A number has the point 0
+    EXPECT_EQ(printed(kSweep + "\nlet x = 3\nlet x[0] = 9\nprint x"), "x = 9\n");
+    // Complex numbers in a complex waveform, and real ones too
+    EXPECT_EQ(printed("ac lin 3 1 3\nlet h = v(a)\nlet h[1] = (3,4)\nlet h[2] = 5\nprint h[1] h[2]"), "h[1] = 3,4\nh[2] = 5,0\n");
+}
+
+// Nothing changes then
+TEST(ControlRanges, PointsThatCannotBeAssigned) {
+    const auto message = [](const std::string& command) {
+        const Commands all(kSweep + "\nlet p = v(a)\nlet x = 3\n" + command + "\nprint p");
+        expect_values(column(all, 0, 0), {0.0, 1.0, 2.0, 3.0, 4.0, 5.0});
+        const auto reason = all.messages.find("': ");
+        return reason == std::string::npos ? all.messages : all.messages.substr(reason + 3);
+    };
+    EXPECT_EQ(message("let p[6] = 1"), "there is no point 6, p has 0 to 5\n");
+    EXPECT_EQ(message("let p[-1] = 1"), "there is no point -1, p has 0 to 5\n");
+    EXPECT_EQ(message("let p[1:9] = 1"), "there is no point 9, p has 0 to 5\n");
+    EXPECT_EQ(message("let p[1:2] = 9"), "the value has 1 point, and p[1:2] takes 2\n");
+    EXPECT_EQ(message("let p[1] = v(b)[1,2]"), "the value has 2 points, and p[1] takes 1\n");
+    EXPECT_EQ(message("let p[3:1] = v(b)[0,2]"), "p[3:1] ends before it begins\n");
+    EXPECT_EQ(message("let p[1,2] = 1"), "p[1] names one point, and p[1:2] several\n");
+    EXPECT_EQ(message("let p[1] = (3,4)"), "p has real numbers, and the value is complex: let p=(1,0)*p makes it complex\n");
+    EXPECT_EQ(message("let x[1] = 1"), "there is no point 1, x has only 0\n");
+    EXPECT_EQ(message("let z[1] = 1"), "there is no variable z: let z=vector(5) or unitvec(5) makes one with 5 points\n");
+    EXPECT_EQ(message("let v(b)[2] = 55"), "v(b) is a result of the analysis, which stays as it is: let p=v(b) makes a variable\n");
+    EXPECT_EQ(message("let p[] = 1"), "Invalid LET command syntax: let p[] = 1\n");
+    const Commands time("tran 1u 3u\nlet time[1] = 1");
+    EXPECT_NE(time.messages.find("time is a result of the analysis"), std::string::npos) << time.messages;
+}
+
+TEST(ControlRanges, RowsOfNumbers) {
+    expect_values(points_of("", "vector(4)"), {0.0, 1.0, 2.0, 3.0});
+    expect_values(points_of("", "unitvec(3)"), {1.0, 1.0, 1.0});
+    expect_values(points_of("", "vector(2.6)"), {0.0, 1.0, 2.0});
+    expect_values(points_of("let n = 2", "10*(vector(n+1)+1)^2"), {10.0, 40.0, 90.0});
+    expect_values(points_of("", "vector(9)[[4,5]]"), {4.0, 5.0});
+    expect_values(points_of(kSweep, "vector(length(v(b)))*v(b)"), {0.0, 0.5, 2.0, 4.5, 8.0, 12.5});
+    EXPECT_EQ(printed("print vector(3) unitvec(3)*2 vector(1) mean(vector(5))"),
+              "vector(1) = 0\nmean(vector(5)) = 2\n\n=== Values by Index ===\nIndex\tvector(3)\tunitvec(3)*2\n0\t0\t2\n1\t1\t2\n2\t2\t2\n");
+    for (const std::string count : {"0", "-3", "1e12"}) {
+        EXPECT_EQ(Commands("let r = vector(" + count + ")").messages,
+                  "LET command failed for 'r': vector(" + count + "): the number of points is from 1 to 100000000\n");
+    }
+    EXPECT_EQ(Commands("let r = vector(3)\nif r > 1\nend").messages,
+              "IF condition evaluation failed: r > 1 has 3 points, and one number is needed: "
+              "name the point, as in v(b)[0], or take mean(), vecmax() or vecmin()\n");
+    // A function of the netlist has the name
+    EXPECT_EQ(Commands("print vector(3)", "t\n.func vector(x) {x*x}\nV1 a 0 1\n").text(), "vector(3) = 9\n");
+}
+
+// Made before the first analysis, a row gathers a number of each one
+TEST(ControlRanges, ARowGathersResults) {
+    const Commands loop("let r = unitvec(3)\nlet k = 0\nforeach load 1k 3k 9k\nalter R2 = $load\nop\nlet r[k] = v(b)\nlet k = k+1\nend\nprint r");
+    EXPECT_EQ(loop.messages, "");
+    EXPECT_EQ(loop.text(), "\n=== Values by Index ===\nIndex\tr\n0\t0.5\n1\t0.75\n2\t0.9\n");
+    const Commands measured("let r = vector(2)\n" + kSweep + "\nmeas dc top max v(b)\nlet r[0] = top\ndc V1 0 9 1\nmeas dc top max v(b)\nlet r[1] = top\nprint r[0] r[1]");
+    EXPECT_EQ(measured.messages, "");
+    EXPECT_EQ(measured.text(), "r[0] = 2.5\nr[1] = 4.5\n");
+    // One from behind an analysis ends with its plot
+    EXPECT_NE(Commands("op\nlet r = vector(2)\nop\nlet r[1] = 3").messages.find("there is no variable r"), std::string::npos);
+    // Results of kinds that the commands do not read are no hindrance
+    EXPECT_EQ(printed("noise v(b) V1 lin 1 1k 1k\nlet r = vector(3)*2\nlet r[0] = 7\nprint r[0]+r[2]"), "r[0]+r[2] = 11\n");
+    // The name keeps outlasting them with another waveform, whose places stay, and with a number
+    const std::string other = "let r = vector(2)\n" + kSweep + "\nlet r = v(a)\nop\n";
+    expect_values(points_of(other, "integ(r)"), {0.0, 0.5, 2.0, 4.5, 8.0, 12.5});
+    EXPECT_EQ(printed("let r = vector(2)\nop\nlet r = 4\nop\nprint r"), "r = 4\n");
+    EXPECT_EQ(printed("let r = vector(2)\nop\nmeas dc m max v(b)\n" + kSweep + "\nmeas dc r max v(b)\nop\nprint r"), "r = 2.5\n");
+    EXPECT_EQ(Commands("let r = vector(2)\necho $&r").messages, "$&r is a waveform of 2 points: take one of them, let x=r[0], or its vecmax()\n");
 }
 
 TEST(ControlWaveforms, WhatIsRefused) {

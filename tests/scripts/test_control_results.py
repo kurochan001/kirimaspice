@@ -80,6 +80,31 @@ class ControlResults(unittest.TestCase):
         self.assertNotIn("@#", (self.folder / "out.raw").read_text())
         self.assertNotIn("@#", result.stdout)
 
+    def test_ranges_and_rows(self):
+        # In the files each has its own scale; those of another length need another file
+        result = self.run_deck(DIVIDER, "let r = vector(3)\ndc V1 0 4 1\nlet w = v(b)[3,1]\nprint v(b) w v(a)[1,2]\nprint r\nwrdata own v(b)[2,4] w\n"
+                               "wrdata mixed w v(b)\nset wr_vecnames\nwrdata named r w\nset wr_singlescale\nwrdata one v(b)[2,4] v(a)[2,4]\n"
+                               "wrdata two r w\nac lin 3 1k 3k\nwrdata gain v(b)[[2k,3k]]\nnoise v(b) V1 lin 1 1k 1k\nlet r[1] = 9\nwrdata row r",
+                               "--log-level", "warning")
+        self.assertEqual(re.findall(r"wrdata .*", result.stderr),
+                         ["wrdata mixed is not written: w has 3 points and v(b) has 5: the columns of a file need the same number",
+                          "wrdata two is not written: r and w have different scales, and set wr_singlescale asks for one"])
+        parts = ["=== DC Sweep Table ===\nV1\tv(b)\n0\t0\n1\t0.5\n2\t1\n3\t1.5\n4\t2\n", "=== Selected Points ===\nV1\tw\n3\t1.5\n2\t1\n1\t0.5\n",
+                 "=== Selected Points ===\nV1\tv(a)[1,2]\n1\t1\n2\t2\n", "=== Values by Index ===\nIndex\tr\n0\t0\n1\t1\n2\t2\n", "=== Noise Analysis"]
+        places = [result.stdout.find(part) for part in parts]
+        self.assertNotIn(-1, places, result.stdout)
+        self.assertEqual(places, sorted(places), result.stdout)
+        lines = lambda name: (self.folder / name).read_text().splitlines()
+        numbers = lambda rows: [[float(x) for x in line.split()] for line in rows]
+        self.assertEqual(numbers(lines("own")), [[2, 1, 3, 1.5], [3, 1.5, 2, 1], [4, 2, 1, 0.5]])
+        self.assertEqual((lines("named")[0].split(), numbers(lines("named")[1:])),
+                         (["index", "r", "v-sweep", "w"], [[0, 0, 3, 1.5], [1, 1, 2, 1], [2, 2, 1, 0.5]]))
+        self.assertEqual((lines("one")[0].split(), numbers(lines("one")[1:])),
+                         (["v-sweep", "v(b)[2,4]", "v(a)[2,4]"], [[2, 1, 2], [3, 1.5, 3], [4, 2, 4]]))
+        self.assertEqual(numbers(lines("gain")[1:]), [[2000, 0.5, 0], [3000, 0.5, 0]])
+        self.assertEqual(numbers(lines("row")[1:]), [[0, 0], [1, 9], [2, 2]])
+        self.assertEqual([(self.folder / name).exists() for name in ("mixed", "two")], [False, False])
+
     def test_complex_waveforms_outside_ac(self):
         # h is 0.5/(1 + j f/f0) with f0 = 1/(2 pi 500 1n), so that its parts at f0 are 0.25 and -0.25
         circuit = DIVIDER.replace("R2", "C1 b 0 {1/(2*pi*500*100k)}\nR2")

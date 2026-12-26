@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace kirimaspice::parser {
@@ -30,7 +31,7 @@ struct CommandValue {
 struct CommandResult {
     std::optional<CommandValue> number;
     std::shared_ptr<const ComputedWaveform> waveform;  ///< in place of the number
-    std::string plot;                                  ///< that the waveform belongs to
+    std::string plot;                                  ///< that the waveform belongs to; empty for a row, vector(5)
 };
 
 /// The result of one op, dc, tran or ac
@@ -38,7 +39,9 @@ class PlotResult {
 public:
     /// @param plot the name of ngspice, tran1
     /// @param netlist in which it was computed; result: its values, SUCCESS
-    PlotResult(std::string plot, NetlistReading netlist, std::shared_ptr<const solvers::RequestedAnalysis> result);
+    /// @param sweep that of a DC sweep, which names the scale, else null
+    PlotResult(std::string plot, NetlistReading netlist, std::shared_ptr<const solvers::RequestedAnalysis> result,
+               const DCSweepConfig* sweep);
 
     const std::string& plot() const { return plot_; }
     std::size_t points() const;
@@ -47,13 +50,8 @@ public:
     /// Whether the name is that of the scale: time of a transient, frequency of AC
     bool is_scale(const std::string& name) const;
 
-    /// The time, the frequency or the value of the inner sweep at every point,
-    /// and the points where the sweeps of a nested DC sweep begin
-    struct Scale {
-        std::vector<Real> x;
-        std::vector<std::size_t> sweeps{0};
-    };
-    Scale scale() const;
+    /// The time, the frequency or the swept value at every point
+    WaveformScale scale() const;
 
     /// A signal, the scale, or outside AC an expression of signals and of
     /// `waveforms`, at `count` of its points from `first` on
@@ -61,9 +59,8 @@ public:
     ComputedWaveform values(const std::string& text, std::size_t first, std::size_t count,
                             const ComputedWaveforms& waveforms = {}) const;
 
-    /// An expression that names nothing but `waveforms`, at their points
-    std::vector<Real> values_of_waveforms(const std::string& text, std::size_t first, std::size_t count,
-                                          const ComputedWaveforms& waveforms) const;
+    /// The netlist in which it was computed
+    const NetlistReading& netlist() const { return netlist_; }
 
     /// The value of one of its measures, which may name `waveforms`
     /// @throws std::runtime_error when it failed, or has several values
@@ -73,6 +70,7 @@ private:
     std::string plot_;
     NetlistReading netlist_;
     std::shared_ptr<const solvers::RequestedAnalysis> result_;
+    WaveformScale names_;  // of the scale
 };
 
 /// What the expressions of commands name
@@ -82,11 +80,13 @@ struct ExpressionSources {
     std::function<std::optional<CommandResult>(const std::string& name)> variable;  ///< of let or meas; dc1.p of another plot
     std::function<bool(const std::string& name)> is_function;                       ///< a .FUNC of the netlist
     std::function<Real(const std::string& expression)> evaluate;                    ///< with numbers and parameters
+    std::function<std::pair<const circuit::CircuitGraph&, const SimulationConfig&>()> netlist;  ///< as read last
 };
 
 /// The value of an expression of a command. Points of waveforms, v(b)[3], and
 /// the functions of whole waveforms, mean(p), are written into it as numbers;
-/// what is left is evaluated once, or at each point.
+/// what is left is evaluated once, or at each point. Ranges, v(b)[2,4], and
+/// rows, vector(5), are waveforms with a scale of their own.
 /// @throws std::runtime_error with the reason when a part has no value
 CommandResult evaluate_command(const std::string& expression, const ExpressionSources& sources);
 
@@ -102,7 +102,7 @@ Real evaluate_number(const std::string& expression, const ExpressionSources& sou
 struct ExpressionNames {
     std::vector<std::string> names;  ///< of variables and parameters
     bool signals = false;
-    bool points = false;             ///< v(b)[3]
+    bool points = false;             ///< v(b)[3] and v(b)[2,4]
     bool functions = false;          ///< any function
     bool of_waveforms = false;       ///< what only evaluate_command() knows: mean(), db(), (3,4)
     bool one_signal = false;         ///< it is a signal and nothing else

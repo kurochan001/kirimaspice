@@ -92,7 +92,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **ブロックの順の `.control`**（M）。ngspice と同じく、それぞれのコマンドを書かれた位置で実行します。`run` は、
   ネットリストの解析の行を実行します（`AnalysisRequest`）（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [x] **`.control` ブロックで結果を使う計算**（L）。`let`、`if`、`print`、`echo`、`alter` で、1 つの値、波形全体、
-  複素数を使えます。`mean()`、`vecmax()`、`db()` などの関数もあり、ngspice-47 と照合しました（`parser::evaluate_command`）
+  複素数を使えます。`mean()`、`vecmax()`、`db()` などの関数、波形の範囲、点への代入、数の並びもあり、
+  ngspice-47 と照合しました（`parser::evaluate_command`）
   （[リファレンス](docs/REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)）。
 - [x] **`alterparam` と `reset`**（M）。パラメーターを変えて、ネットリストをもう一度読みます。繰り返しの中でも使えます
   （[リファレンス](docs/REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)）。

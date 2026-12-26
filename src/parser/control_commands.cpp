@@ -153,7 +153,11 @@ static ControlCommand parse_control_command(const std::string& line) {
         // comparison operators on the right remain part of the expression.
         const auto equal = line.find('=');
         if (equal != std::string::npos) {
-            const auto left = util::split_netlist_tokens(line.substr(0, equal));
+            auto left = util::split_netlist_tokens(line.substr(0, equal));
+            // Blanks may stand in p[i + 1]
+            if (left.size() > 2 && (left[1].contains('[') || left[2].starts_with('['))) {
+                left = {left[0], fmt::format("{}", fmt::join(left.begin() + 1, left.end(), " "))};
+            }
             if (left.size() == 2) {
                 cmd.args = {left[1], "="};
                 const auto expression = util::split_netlist_tokens(line.substr(equal + 1));
@@ -402,7 +406,8 @@ struct ControlBindings {
 
     std::map<std::string, Real>& variables;  // of let and foreach, as they are written: the real ones
     std::map<std::string, std::string> words;
-    std::map<std::string, CommandValue> constants;
+    std::map<std::string, CommandValue> constants;  // from before the first analysis: they outlast every one
+    std::map<std::string, std::shared_ptr<const ComputedWaveform>> constant_waveforms;  // a name is in one of the two
     // The last complex numbers of let, by their names in upper case: a name is
     // in here or in `variables`
     std::map<std::string, Complex> complex_numbers;
@@ -439,13 +444,18 @@ struct ControlBindings {
         const auto key = util::to_upper_copy(name);
         if (current) plot_variables[current->name].waveforms.erase(key);
         const bool behind_analysis = on_analysis_plot && current;
-        const bool constant = !behind_analysis || constants.contains(key);
-        if (constant) constants[key] = value;
+        const bool constant = !behind_analysis || is_constant(key);
+        if (constant) {
+            constants[key] = value;
+            constant_waveforms.erase(key);
+        }
         // A measure of the plot that has not given the constant its value stands before it
         if (behind_analysis && (!constant || (has_measure(key) && !is_measured_constant(*current, key)))) {
             plot_variables[current->name].scalars[key] = value;
         }
     }
+
+    bool is_constant(const std::string& key) const { return constants.contains(key) || constant_waveforms.contains(key); }
 
     bool is_measured_constant(const Plot& plot, const std::string& key) const {
         const auto known = plot_variables.find(plot.name);
@@ -463,7 +473,7 @@ struct ControlBindings {
         own.scalars.erase(key);
         own.waveforms.erase(key);
         own.measured_constants.erase(key);
-        const bool constant = constants.contains(key);
+        const bool constant = is_constant(key);
         if (!constant && !complex_numbers.contains(key) && find_control_name(variables, name) == variables.end()) return;
         Real value = 0.0;
         try {
@@ -475,6 +485,7 @@ struct ControlBindings {
         complex_numbers.erase(key);
         if (constant) {
             constants[key] = {value};
+            constant_waveforms.erase(key);
             own.measured_constants.insert(key);
             assign_control_value(variables, evaluator(), name, value);
         } else {
@@ -482,20 +493,103 @@ struct ControlBindings {
         }
     }
 
-    // let p=v(a)*i(V1). A number of that name from before ends.
+    // let p=v(a)*i(V1), let w=v(b)[2,4], let r=vector(5). A number of that name
+    // from before ends. As in ngspice-47 (run 2026-12-26), a waveform from before
+    // the first analysis, let r=vector(5), outlasts every analysis, and so does what
+    // its name gets later: that keeps the scale of its plot.
     void assign_waveform(const std::string& name, const CommandResult& value) {
-        const auto& own = result();
-        if (value.waveform->values.size() != own.points()) {
-            throw std::runtime_error(fmt::format("the waveform has {} points, and {} has {}", value.waveform->values.size(),
-                                                 own.plot(), own.points()));
-        }
         const auto key = util::to_upper_copy(name);
+        const bool behind_analysis = on_analysis_plot && current;
+        const bool constant = !behind_analysis || constant_waveforms.contains(key);
         auto named = std::make_shared<ComputedWaveform>(*value.waveform);
         named->title = name;
-        plot_variables[own.plot()].scalars.erase(key);
-        plot_variables[own.plot()].waveforms[key] = std::move(named);
+        if (!named->scale && constant) {
+            named->scale = std::make_shared<WaveformScale>(result_named(value.plot).scale());
+        } else if (!named->scale && named->values.size() != result().points()) {
+            throw std::runtime_error(fmt::format("the waveform has {} points, and {} has {}", named->values.size(),
+                                                 result().plot(), result().points()));
+        }
+        keep_waveform(key, std::move(named), constant);
         complex_numbers.erase(key);
         forget_number(name);
+    }
+
+    void keep_waveform(const std::string& key, std::shared_ptr<const ComputedWaveform> waveform, bool constant) {
+        if (constant) {
+            constants.erase(key);
+            for (auto& [plot, there] : plot_variables) there.measured_constants.erase(key);
+            constant_waveforms[key] = waveform;
+        }
+        if (!current) return;
+        auto& own = plot_variables[current->name];
+        own.scalars.erase(key);
+        own.waveforms.erase(key);
+        // A measure of the plot stands before what outlasts the plot
+        if (!constant || has_measure(key)) own.waveforms[key] = std::move(waveform);
+    }
+
+    // let p[1]=7 and let p[1:2]=v(b)[3,4], as in ngspice-47 (run 2026-12-26): the
+    // points are there, and as many as the values. The results of an analysis
+    // stay as they are, which ngspice overwrites. What print and wrdata have
+    // taken before keeps its values.
+    void assign_points(const std::string& name, const std::string& index, const CommandResult& value) {
+        const auto key = util::to_upper_copy(name);
+        const auto waveform = waveform_named(key);
+        const bool number = !waveform && (scalar_value(key) || find_control_name(variables, name) != variables.end() ||
+                                          complex_numbers.contains(key));
+        if (!waveform && !number) {
+            if (name.contains('(') || (current && names_scale({.names = {name}}))) {
+                throw std::runtime_error(fmt::format("{0} is a result of the analysis, which stays as it is: let p={0} makes a variable", name));
+            }
+            throw std::runtime_error(fmt::format("there is no variable {0}: let {0}=vector(5) or unitvec(5) makes one with 5 points", name));
+        }
+        const auto [first, last] = points_named(name, index, waveform ? waveform->values.size() : 1);
+        const auto count = last - first + 1, given = value.number ? 1 : value.waveform->values.size();
+        if (given != count) {
+            throw std::runtime_error(fmt::format("the value has {} point{}, and {}[{}] takes {}", given, given == 1 ? "" : "s", name, index, count));
+        }
+        const bool complex = value.number ? value.number->complex : value.waveform->complex;
+        const auto before = waveform ? std::nullopt : variable(name);
+        if (complex && !(waveform ? waveform->complex : before->number->complex)) {
+            throw std::runtime_error(fmt::format("{0} has real numbers, and the value is complex: let {0}=(1,0)*{0} makes it complex", name));
+        }
+        if (!waveform) {
+            assign_number(name, {value.number->value, before->number->complex});
+            return;
+        }
+        // In place, unless more than the variable holds it: a loop may assign each point
+        const auto changed = waveform.use_count() == 2 ? std::const_pointer_cast<ComputedWaveform>(waveform)
+                                                       : std::make_shared<ComputedWaveform>(*waveform);
+        for (std::size_t k = 0; k < count; ++k) changed->values[first + k] = value.number ? value.number->value : value.waveform->values[k];
+        const bool own = current && waveform_variable(key, current->name) == waveform;
+        const bool constant = constant_waveforms.contains(key) && constant_waveforms.at(key) == waveform;
+        if (constant) constant_waveforms[key] = changed;
+        if (own) plot_variables[current->name].waveforms[key] = changed;
+    }
+
+    // The points of p[1] and p[1:2], of `points`
+    std::pair<std::size_t, std::size_t> points_named(const std::string& name, const std::string& index, std::size_t points) const {
+        std::size_t colon = std::string::npos;
+        int depth = 0;
+        for (std::size_t k = 0; k < index.size(); ++k) {
+            depth += (index[k] == '(' || index[k] == '[') - (index[k] == ')' || index[k] == ']');
+            if (depth == 0 && index[k] == ',') {
+                throw std::runtime_error(fmt::format("{0}[1] names one point, and {0}[1:2] several", name));
+            }
+            if (depth == 0 && index[k] == ':') colon = k;
+        }
+        const auto place = [&](const std::string& text) {
+            const Real k = std::floor(evaluate(text) + 0.5);  // the nearest one, as when it is read
+            if (!(k >= 0.0 && k < static_cast<Real>(points))) {
+                throw std::runtime_error(fmt::format("there is no point {}, {} has {}", k, name,
+                                                     points == 1 ? "only 0" : fmt::format("0 to {}", points - 1)));
+            }
+            return static_cast<std::size_t>(k);
+        };
+        const auto first = place(index.substr(0, colon));
+        const auto last = colon == std::string::npos ? first : place(index.substr(colon + 1));
+        if (last < first) throw std::runtime_error(fmt::format("{}[{}:{}] ends before it begins", name, first, last));
+        return {first, last};
     }
 
     std::shared_ptr<const ComputedWaveform> waveform_variable(const std::string& key, const std::string& plot) const {
@@ -503,6 +597,16 @@ struct ControlBindings {
         if (variables_there == plot_variables.end()) return nullptr;
         const auto found = variables_there->second.waveforms.find(key);
         return found == variables_there->second.waveforms.end() ? nullptr : found->second;
+    }
+
+    // That of the current plot, or else from before the first analysis
+    std::shared_ptr<const ComputedWaveform> waveform_named(const std::string& key) const {
+        if (current) {
+            if (auto waveform = waveform_variable(key, current->name)) return waveform;
+        }
+        const auto constant = constant_waveforms.find(key);
+        if (constant == constant_waveforms.end() || (current && scalar_of(*current, key))) return nullptr;
+        return constant->second;
     }
 
     // let x=h[3]
@@ -608,7 +712,8 @@ struct ControlBindings {
             }
             netlist.alterations.restore_final();
             if (request.result->status == ConvergenceStatus::SUCCESS) {
-                return results.emplace(plot.name, PlotResult(plot.name, reading, request.result)).first->second;
+                const auto* sweep = plot.kind == Kind::DC ? &netlist.config.control_sweeps.dc[request.index].sweep : nullptr;
+                return results.emplace(plot.name, PlotResult(plot.name, reading, request.result, sweep)).first->second;
             }
         } catch (const std::exception& e) {
             spdlog::debug("{}: {}", plot.name, e.what());
@@ -654,7 +759,8 @@ struct ControlBindings {
                     const auto& functions = now().config.global_funcs;
                     return std::ranges::any_of(functions, [&](const auto& own) { return util::equals_icase(own.first, name); });
                 },
-                [this](const std::string& expression) { return evaluator().evaluate(control_comparisons(expression)); }};
+                [this](const std::string& expression) { return evaluator().evaluate(control_comparisons(expression)); },
+                [this]() { return std::pair<const circuit::CircuitGraph&, const SimulationConfig&>(*now().circuit, now().config); }};
     }
 
     // What let or meas gave the name: on the current plot, before the first
@@ -673,9 +779,7 @@ struct ControlBindings {
             return CommandResult{{}, std::make_shared<ComputedWaveform>(there.values(own, 0, there.points())), plot->name};
         }
         const auto key = util::to_upper_copy(name);
-        if (current) {
-            if (auto waveform = waveform_variable(key, current->name)) return CommandResult{{}, std::move(waveform), current->name};
-        }
+        if (auto waveform = waveform_named(key)) return CommandResult{{}, std::move(waveform), current ? current->name : ""};
         if (const auto value = scalar_value(key)) return number(*value);
         const auto known = find_control_name(variables, name);
         if (known != variables.end()) return number({known->second});
@@ -733,7 +837,9 @@ struct ControlBindings {
     // A waveform or a measure, by its name or with that of its plot
     bool names_waveform(const ExpressionNames& names) const {
         return std::ranges::any_of(names.names, [&](const auto& name) {
-            return has_measure(name) || plot_with_waveform(util::to_upper_copy(name)) || plot_named(name.substr(0, name.find('.')));
+            const auto key = util::to_upper_copy(name);
+            return has_measure(name) || constant_waveforms.contains(key) || plot_with_waveform(key) ||
+                   plot_named(name.substr(0, name.find('.')));
         });
     }
 
@@ -757,8 +863,9 @@ struct ControlBindings {
     // What a signal of print or wrdata is for the output of the current plot:
     // its text, when the program reads it there, or else what it gives here
     struct Column {
-        std::string signal;                   // empty for one number
+        std::string signal;                   // empty for one number, and for points with a scale of their own
         std::optional<CommandValue> number;
+        std::shared_ptr<const ComputedWaveform> own{};  // v(b)[2,4], vector(5)
     };
     Column column(const std::string& signal, AnalysisRequest::Kind kind) const {
         using Kind = AnalysisRequest::Kind;
@@ -777,17 +884,17 @@ struct ControlBindings {
             throw;
         }
         if (value.number) return {"", value.number};
-        const auto& there = result();
-        if (value.waveform->values.size() != there.points()) {
-            throw std::runtime_error(fmt::format("it has {} points, and {} has {}: write it behind setplot {}", value.waveform->values.size(),
-                                                 there.plot(), there.points(), value.plot));
-        }
         auto titled = value.waveform;
+        if (!titled->scale && titled->values.size() != result().points()) {
+            throw std::runtime_error(fmt::format("it has {} points, and {} has {}: write it behind setplot {}", titled->values.size(),
+                                                 result().plot(), result().points(), value.plot));
+        }
         if (titled->title != signal) {
             auto copy = std::make_shared<ComputedWaveform>(*titled);
             copy->title = signal;
             titled = std::move(copy);
         }
+        if (titled->scale) return {"", {}, std::move(titled)};
         return {reference(std::move(titled)), {}};
     }
 
@@ -994,7 +1101,7 @@ struct ControlBindings {
                 if (it != words.end()) value = it->second;
             }
             if (!value) {
-                const auto waveform = scalar && current ? waveform_variable(key, current->name) : nullptr;
+                const auto waveform = scalar ? waveform_named(key) : nullptr;
                 if (waveform) {
                     spdlog::error("{} is a waveform of {} points: take one of them, let x={}[0], or its vecmax()",
                                   argument.substr(pos, end - pos), waveform->values.size(), waveform->title);
@@ -1230,6 +1337,7 @@ static void request_data_file(const ControlBindings& bindings, const ControlComm
             if (column.number && bindings.result().points() > 1) throw std::runtime_error("it is one number, which print writes");
             signal = column.number ? bindings.reference(std::make_shared<ComputedWaveform>(
                                          ComputedWaveform{signal, {column.number->value}, column.number->complex}))
+                   : column.own    ? bindings.reference(column.own)
                                    : column.signal;
         } catch (const std::runtime_error& e) {
             spdlog::warn("wrdata {} is not written: {}: {}", file.path, signal, e.what());
@@ -1239,10 +1347,30 @@ static void request_data_file(const ControlBindings& bindings, const ControlComm
     bindings.request_of(*bindings.current).data_files.push_back(std::move(file));
 }
 
+// A table of waveforms with the same scale of their own, v(b)[2,4] v(a)[2,4]
+static std::string own_table(const std::vector<std::shared_ptr<const ComputedWaveform>>& columns) {
+    const auto& scale = *columns.front()->scale;
+    std::string text = fmt::format("\n=== {} ===\n{}", scale.plot.empty() ? "Values by Index" : "Selected Points", scale.title);
+    if (!scale.outer.empty()) text += "\t" + scale.outer_title;
+    for (const auto& column : columns) {
+        text += column->complex ? fmt::format("\t{0}_real\t{0}_imag", column->title) : "\t" + column->title;
+    }
+    for (std::size_t k = 0; k < scale.x.size(); ++k) {
+        text += fmt::format("\n{:g}", scale.x[k]);
+        if (!scale.outer.empty()) text += fmt::format("\t{:g}", scale.outer[k]);
+        for (const auto& column : columns) {
+            text += fmt::format("\t{:g}", column->values[k].real());
+            if (column->complex) text += fmt::format("\t{:g}", column->values[k].imag());
+        }
+    }
+    return text + "\n";
+}
+
 // print [<analysis>] <signal> ...: the signals go to the .PRINT table of the
 // analysis named first (print ac v(out)), else of the last analysis command
 // before it, or of that of setplot, else of every analysis. What is one number,
-// v(b)[3], x or t50, is a line of its own behind the output of the analysis.
+// v(b)[3], x or t50, is a line of its own behind the output of the analysis, and
+// ranges and rows, v(b)[2,4] and vector(5), have tables there, one for each scale.
 static void print_signals(ControlBindings& bindings, std::vector<std::string> args) {
     using Kind = AnalysisRequest::Kind;
     static const std::map<std::string, Kind> kTables = {
@@ -1278,11 +1406,14 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
         signals.push_back(signal);
         bindings.give_signals(signals, signals.size() - 1);
     };
+    std::vector<std::shared_ptr<const ComputedWaveform>> own;
     for (const auto& signal : expression_arguments(args, named != kTables.end() ? 1 : 0)) {
         try {
             const auto column = bindings.column(signal, kind);
             if (const auto& number = column.number) {
                 bindings.write(fmt::format("{} = {}\n", signal, printed(*number, "{:g}")));
+            } else if (column.own) {
+                own.push_back(column.own);
             } else if (on_current && (column.signal != signal || analysis == table->first)) {
                 to_current(column.signal);
             } else {
@@ -1294,6 +1425,12 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
             spdlog::warn("print {}: {}; left out", signal, e.what());
         }
     }
+    while (!own.empty()) {
+        const auto scale = own.front()->scale;
+        const auto others = std::ranges::stable_partition(own, [&](const auto& column) { return *column->scale == *scale; }).begin();
+        bindings.write(own_table({own.begin(), others}));
+        own.erase(own.begin(), others);
+    }
 }
 
 // meas <analysis> <name> <function> <signal> ...: a waveform of let stands where
@@ -1303,12 +1440,15 @@ static std::optional<std::vector<std::string>> measured_waveforms(const ControlB
                                                                   const ControlBindings::Plot& plot) {
     static const std::set<std::string> kKeywords = {"AT", "FROM", "TO", "TD", "VAL", "RISE", "FALL", "CROSS", "WHEN", "FIND", "TRIG",
                                                     "TARG", "PARAM", "GOAL", "MINVAL", "WEIGHT", "TARGET", "DEFAULT"};
-    std::string complex;
+    std::string complex, own;
     const auto read = [&](std::string& word) {
         const auto key = util::to_upper_copy(word);
-        const auto waveform = kKeywords.contains(key) ? nullptr : bindings.waveform_variable(key, plot.name);
+        auto waveform = kKeywords.contains(key) ? nullptr : bindings.waveform_variable(key, plot.name);
+        const auto constant = bindings.constant_waveforms.find(key);
+        if (!waveform && !kKeywords.contains(key) && constant != bindings.constant_waveforms.end()) waveform = constant->second;
         if (!waveform && bindings.complex_numbers.contains(key)) complex = word;
         if (!waveform) return;
+        if (waveform->scale) own = word;
         if (waveform->complex) complex = word;
         word = bindings.reference(waveform);
     };
@@ -1319,6 +1459,10 @@ static std::optional<std::vector<std::string>> measured_waveforms(const ControlB
         read(left);
         if (!assigns) read(right);
         args[k] = left + (equal == std::string::npos ? "" : "=" + right);
+    }
+    if (!own.empty()) {
+        spdlog::warn("meas {}: {} has points of its own, and a measure takes those of {}; left out", args[1], own, plot.name);
+        return std::nullopt;
     }
     if (complex.empty()) return args;
     spdlog::warn("meas {}: {} is complex in AC, and a measure takes real numbers: let x=mag({}) or db({}) before it; left out",
@@ -1461,11 +1605,11 @@ static size_t execute_commands_range(
                 // Format: let <var> = <expression>
                 if (cmd.args.size() >= 3 && cmd.args[1] == "=") {
                     std::string var_name = cmd.args[0];
-                    if (var_name.contains('[')) {
-                        const auto key = util::to_upper_copy(var_name.substr(0, var_name.find('[')));
-                        const bool waveform = bindings.current && bindings.waveform_variable(key, bindings.current->name);
-                        spdlog::error("LET command failed for '{}': {}", var_name,
-                                      waveform ? "one point of a waveform cannot be assigned" : "a variable holds one number, and has no points");
+                    // p[1] and p[1:2]
+                    const auto bracket = var_name.find('[');
+                    std::string index = bracket == std::string::npos ? "" : util::trim_copy(var_name.substr(bracket));
+                    if (!index.empty() && (index.size() < 3 || index.back() != ']' || !bindings.expand(index))) {
+                        spdlog::warn("Invalid LET command syntax: {}", cmd.raw_command);
                         break;
                     }
 
@@ -1473,6 +1617,11 @@ static size_t execute_commands_range(
                     if (!bindings.expand(expression)) break;
                     try {
                         const auto result = bindings.evaluate_any(expression);
+                        if (!index.empty()) {
+                            bindings.assign_points(util::trim_copy(var_name.substr(0, bracket)), index.substr(1, index.size() - 2), result);
+                            spdlog::info("LET: {} = {}", var_name, expression);
+                            break;
+                        }
                         if (result.waveform) {
                             bindings.assign_waveform(var_name, result);
                             spdlog::info("LET: {} = {} ({} points)", var_name, expression, result.waveform->values.size());

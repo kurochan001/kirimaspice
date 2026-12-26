@@ -124,7 +124,7 @@ Small items with a direct effect on netlists written for ngspice.
   (`AnalysisRequest`) ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **Computing with the results in a `.control` block** (L): numbers, whole waveforms and
   complex numbers in `let`, `if`, `print`, `echo` and `alter`, with `mean()`, `vecmax()`, `db()`
-  and others, against ngspice-47 (`parser::evaluate_command`)
+  and others, ranges, assigned points and rows, against ngspice-47 (`parser::evaluate_command`)
   ([reference](docs/REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block)).
 - [x] **`alterparam` and `reset`** (M): the netlist read again with other parameters, also in a
   loop ([reference](docs/REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block)).

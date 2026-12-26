@@ -304,6 +304,8 @@ RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
 | --- | --- |
 | 1 つの値や波形全体に名前を付ける | `let x = v(out)[3]`、`let p = v(out)*i(V1)` |
 | 平均、最大値、積分を求める | `mean(p)`、`vecmax(p)`、`integ(p)` |
+| 波形の一部を、点の番号か時刻で取り出す | `v(out)[0,9]`、`mean(v(out)[[5u,10u]])` |
+| ループの各回の値を 1 つずつ集める | 最初の解析より前に `let r = unitvec(3)`、ループの中で `let r[k] = last`、最後に `print r` |
 | AC で利得を dB で求める | `print db(v(out)/v(in))` |
 | 条件で分け、繰り返す | `if x > 1`、`while`、`repeat 5`、`foreach r 1k 2k` |
 | 素子や、ネットリストのパラメーターを変える | `alter R1 = 2k`。パラメーターは `alterparam rv=2k` の後に `reset` |
@@ -311,7 +313,8 @@ RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
 | 1 行を表示する、表をファイルに書く | `echo x is $&x`、`wrdata out.txt v(out) p` |
 
 決まりはリファレンスマニュアルにあります：[1 つの値](REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)、
-[波形](REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)、[複素数](REFERENCE_MANUAL.ja.md#コマンドで複素数を使う)、
+[波形](REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)、
+[範囲と数の並び](REFERENCE_MANUAL.ja.md#control-ブロックで波形の一部を使う)、[複素数](REFERENCE_MANUAL.ja.md#コマンドで複素数を使う)、
 [パラメーターの変更](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)、
 [表のファイル](REFERENCE_MANUAL.ja.md#表のファイルwrdata)。
 

@@ -171,9 +171,10 @@ static std::vector<solvers::AnalysisSignal> print_columns(const std::string& ana
 
 // The files of the wrdata commands that follow an analysis (output::write_data_table).
 // `column_of` gives the values of a signal, or throws std::runtime_error: then
-// the file, whose columns count, is not written, as in ngspice-47.
-static void write_data_files(const std::vector<DataFileRequest>& requests, const OutputFiles& files,
-                             const circuit::CircuitGraph& circuit, const std::string& scale_name,
+// the file, whose columns count, is not written, as in ngspice-47. `waveforms`:
+// those of the analysis, of which some have a scale of their own, v(b)[2,4].
+static void write_data_files(const std::vector<DataFileRequest>& requests, const ComputedWaveforms& waveforms,
+                             const OutputFiles& files, const circuit::CircuitGraph& circuit, const std::string& scale_name,
                              const std::vector<Real>& scale,
                              const std::function<output::DataTable::Column(const std::string&)>& column_of) {
     for (const auto& request : requests) {
@@ -183,6 +184,14 @@ static void write_data_files(const std::vector<DataFileRequest>& requests, const
             output::DataTable table{scale_name, scale, {}};
             for (const auto& signal : named_signals(request.signals, circuit)) {
                 try {
+                    if (const auto own = solvers::computed_waveform(waveforms, signal); own && own->scale) {
+                        auto& column = table.columns.emplace_back(output::DataTable::Column{own->title, {}, {}, own->scale});
+                        for (const auto& value : own->values) {
+                            column.values.push_back(value.real());
+                            if (own->complex) column.imaginary.push_back(value.imag());
+                        }
+                        continue;
+                    }
                     if (util::equals_icase(signal, scale_name)) table.columns.push_back({signal, scale});
                     else table.columns.push_back(column_of(signal));
                 } catch (const std::runtime_error& e) {
@@ -190,7 +199,7 @@ static void write_data_files(const std::vector<DataFileRequest>& requests, const
                 }
             }
             output::write_data_table(path, request, table);
-            spdlog::info("wrdata: {} points written to {}", scale.size(), path);
+            spdlog::info("wrdata: {} points written to {}", table.columns.front().values.size(), path);
         } catch (const output::OutputFileError&) {
             throw;
         } catch (const std::runtime_error& e) {
@@ -485,7 +494,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         if (request.data_files.empty()) return;
         std::vector<Real> scale;
         for (const auto& point : points) scale.push_back(scale_of(point));
-        write_data_files(request.data_files, files, *circuit, scale_name, scale, [&](const std::string& signal) {
+        write_data_files(request.data_files, request.waveforms, files, *circuit, scale_name, scale, [&](const std::string& signal) {
             const auto column = solvers::read_analysis_signal(analysis, signal, *circuit, config, nullptr, request.waveforms);
             output::DataTable::Column values{column.title, {}};
             for (std::size_t k = 0; k < points.size(); ++k) {
@@ -532,7 +541,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             measure::dc_sweep_measures(measures, *circuit, sweep_result, measure_names, request.waveforms),
             sweep.nested_sweep ? sweep.nested_sweep->source_name : "");
 
-        write_real_files(request, "DC", sweep.parameter ? sweep.source_name : "v-sweep", sweep_result.points, [](const auto& point) { return point.sweep_value; },
+        write_real_files(request, "DC", sweep.scale_name(), sweep_result.points, [](const auto& point) { return point.sweep_value; },
                          [](const auto&) { return 0.0; });
 
         if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
@@ -833,7 +842,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                         measure::ac_measures(measures, *circuit, result, measure_names, request.waveforms));
         std::vector<Real> frequencies;
         for (const auto& point : result.frequency_points) frequencies.push_back(point.frequency);
-        write_data_files(request.data_files, files, *circuit, "frequency", frequencies, [&](const std::string& signal) {
+        write_data_files(request.data_files, request.waveforms, files, *circuit, "frequency", frequencies, [&](const std::string& signal) {
             const auto column = solvers::read_analysis_signal("AC", signal, *circuit, config, &result.operating_point,
                                                               request.waveforms);
             const std::size_t nodes = circuit->num_nodes() - 1;
@@ -892,14 +901,14 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // input-referred noise at each frequency (NoiseSolver), then their
     // totals over the sweep (solvers::integrated_noise), as ngspice-45.2
     // gives onoise_spectrum, inoise_spectrum, onoise_total and inoise_total
-    const auto run_noise = [&](std::size_t index, const std::vector<DataFileRequest>& data_files) {
+    const auto run_noise = [&](const AnalysisRequest& asked) {
         spdlog::info("Running noise analysis...");
         auto node_of = [&](const std::string& name) -> std::optional<NodeId> {
             if (!circuit->has_node(name)) return std::nullopt;
             return circuit->get_node_id(name);
         };
         SimulationConfig noise_config = config;
-        const auto& request = index < config.earlier_noise.size() ? config.earlier_noise[index] : config.noise;
+        const auto& request = asked.index < config.earlier_noise.size() ? config.earlier_noise[asked.index] : config.noise;
         const auto output = node_of(request.output_node);
         const auto reference = node_of(request.reference_node);
         if (!output || !reference) {
@@ -930,11 +939,11 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
         // wrdata after noise: the densities, or the totals, which ngspice-47
         // keeps in a plot of their own
-        for (const auto& request : data_files) {
+        for (const auto& request : asked.data_files) {
             const bool totals = std::ranges::any_of(request.signals, [](const std::string& signal) {
                 return util::to_upper_copy(signal).ends_with("NOISE_TOTAL");
             });
-            write_data_files({request}, files, *circuit, totals ? "noise" : "frequency",
+            write_data_files({request}, asked.waveforms, files, *circuit, totals ? "noise" : "frequency",
                              totals ? std::vector<Real>{0.0} : noise.frequency_points, [&](const std::string& signal) {
                 const std::string name = util::to_upper_copy(signal);
                 if (totals && name == "ONOISE_TOTAL") return output::DataTable::Column{signal, {output_total}};
@@ -967,7 +976,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 case Kind::AC: return run_ac(request, last);
                 case Kind::SP: return !last || run_sp();
                 case Kind::DISTO: return run_disto(request.index, last);
-                case Kind::NOISE: return run_noise(request.index, request.data_files);
+                case Kind::NOISE: return run_noise(request);
             }
             return false;
         }();

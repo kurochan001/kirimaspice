@@ -87,7 +87,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `ngspice -b -r out.raw circuit.cir` | `build/kirimaspice circuit.cir --raw-out out.raw`、または `python3 tools/ngspice_shim.py -b -r out.raw circuit.cir` |
 | `.control` の解析 | 順は同じです。各コマンドの時点の `alter` を反映し、その後にネットリストの行を実行します。`run` があれば、行をもう一度実行することはありません。`run` がなければ、`tran`、`ac`、`dc`、`op`、`sp` のコマンドは同じ解析の行の代わりになります。[分圧回路の例](USER_MANUAL.ja.md#解析を選ぶ) |
 | 結果を使う `let`、`if`、`echo` と `print v(b)[3]` | 1 つの値と測定なら[同じ](REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う) |
-| `let p = v(a)*i(V1)`、`mean(p)`、`print db(v(b)/v(a))` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)。範囲、`let p[1]=7`、`vector()`、`avg()`、`norm()`、`fft()` は使えない |
+| `let p = v(a)*i(V1)`、`mean(p)`、`print db(v(b)/v(a))` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)。`v(b)[2,4]`、`let p[1]=7`、`vector()` も使え、[範囲は元の時刻を保つ](REFERENCE_MANUAL.ja.md#control-ブロックで波形の一部を使う)。`avg()`、`norm()`、`fft()` は使えない |
 | `let x = h[3]`、`(3,4)`、`50+20*i`、`j()`、`conj()` | [同じ](REFERENCE_MANUAL.ja.md#コマンドで複素数を使う)。複素数の `x` で `if x > 0` と書くとエラーになり、`echo $&x` は実部と虚部を書く |
 | `alterparam`、`reset` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)。ただし、乱数の関数は公称値のまま。`reset` を繰り返すモンテカルロ解析は、[`.MC`](REFERENCE_MANUAL.ja.md#ディレクティブ) の行に書き換える |
 | `wrdata` | [同じ書式で](REFERENCE_MANUAL.ja.md#表のファイルwrdata)書く。ただし、プログラムを起動したフォルダーとその下のファイルだけ |
