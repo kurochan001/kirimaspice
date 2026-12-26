@@ -93,8 +93,8 @@ public:
     // State management
     Checkpoint checkpoint() override {
         return checkpoint_fields(current_prev_, voltage_prev_, current_prev2_, current_prev3_,
-                                 flux_, last_timestep_, last_method_,
-                                 current_gamma_, voltage_gamma_, bdf_, tr_bdf2_);
+                                 flux_, last_timestep_,
+                                 current_gamma_, voltage_gamma_, step_, first_stage_);
     }
 
     void save_state() override;
@@ -145,7 +145,6 @@ public:
     Real voltage_prev() const { return voltage_prev_; }
     Real voltage_gamma() const { return voltage_gamma_; }
     Real last_timestep() const { return last_timestep_; }
-    IntegrationMethod last_method() const { return last_method_; }
     /// The currents of the history as the companion of a step takes them
     /// (device_utils::inductor_companion): those accepted at the last three
     /// time points, or, in TR-BDF2's second stage, the point of its first
@@ -189,9 +188,7 @@ private:
     mutable Real flux_;          // Φ = L * I (current)
     mutable Real flux_saved_;
     mutable Real last_timestep_; // Last timestep used (for accept_solution)
-    mutable IntegrationMethod last_method_;  // Integration method used in last stamp
     mutable Real timestep_saved_;  // Saved timestep for restore
-    mutable IntegrationMethod method_saved_;  // Saved method for restore
 
     // TR-BDF2 intermediate state (Stage 1 gamma-point solution)
     mutable Real current_gamma_;  // I(t + γΔt) - current at gamma point (Stage 1 solution)
@@ -200,15 +197,12 @@ private:
     mutable Real voltage_gamma_saved_;  // Saved gamma voltage for restore
     mutable bool is_coupled_;     // Flag: true if part of a mutual inductance pair
 
-    // The coefficients of the step last stamped, for accept_solution
-    mutable std::optional<BDFCoefficients> bdf_;
-    mutable std::optional<TR_BDF2_Coefficients> tr_bdf2_;
-
-    /// The companion of the step last stamped, the current g v + i_eq from
-    /// np to nn (device_utils::inductor_companion): stamp_transient stamps
-    /// it, and accept_solution and append_charges take the new point's
-    /// current from it
-    device_utils::InductorCompanion companion() const;
+    /// The step last stamped: the current g v + i_eq from np to nn
+    /// (device_utils::inductor_companion), which accept_solution and
+    /// append_charges take the new point's current from, and whether it was
+    /// TR-BDF2's first stage
+    mutable device_utils::InductorCompanion step_;
+    mutable bool first_stage_ = false;
 };
 
 } // namespace kirimaspice::devices

@@ -28,9 +28,7 @@ Inductor::Inductor(DeviceId id, const std::string& name,
     , flux_(0.0)
     , flux_saved_(0.0)
     , last_timestep_(0.0)  // No step stamped yet (see reset_state)
-    , last_method_(IntegrationMethod::BACKWARD_EULER)  // Default method
     , timestep_saved_(0.0)
-    , method_saved_(IntegrationMethod::BACKWARD_EULER)  // Default method for saved state
     , current_gamma_(0.0)  // TR-BDF2 intermediate state
     , voltage_gamma_(0.0)
     , current_gamma_saved_(0.0)
@@ -56,39 +54,24 @@ Inductor::CurrentHistory Inductor::current_history(IntegrationMethod method,
     return {current_prev_, current_prev2_, current_prev3_};
 }
 
-device_utils::InductorCompanion Inductor::companion() const {
-    // No step, no change of the current: the inductor holds its last one
-    if (!(last_timestep_ > 0.0)) {
-        return {0.0, current_prev_};
-    }
-    const TR_BDF2_Coefficients* tr_bdf2 = tr_bdf2_ ? &*tr_bdf2_ : nullptr;
-    const CurrentHistory h = current_history(last_method_, tr_bdf2);
-    return device_utils::inductor_companion(last_method_, inductance_, last_timestep_, h.i1, h.i2,
-                                            h.i3, voltage_prev_, bdf_ ? &*bdf_ : nullptr, tr_bdf2);
-}
-
-void Inductor::stamp_transient(MNASystem& mna,
-                               const DenseVector& node_voltages,
-                               Real timestep,
-                               IntegrationMethod method,
-                               const BDFCoefficients* bdf_coef,
+void Inductor::stamp_transient(MNASystem& mna, const DenseVector& /*node_voltages*/, Real timestep,
+                               IntegrationMethod method, const BDFCoefficients* bdf_coef,
                                const TR_BDF2_Coefficients* tr_bdf2_coef) const {
-    (void)node_voltages;
-    // The step, which accept_solution takes the current from
     last_timestep_ = timestep;
-    last_method_ = method;
-    bdf_ = bdf_coef ? std::optional<BDFCoefficients>(*bdf_coef) : std::nullopt;
-    tr_bdf2_ = tr_bdf2_coef ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2_coef) : std::nullopt;
-
+    first_stage_ = method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef && tr_bdf2_coef->stage == 1;
     // The current g v + i_eq from np to nn over this step, by the method
     // (device_utils::inductor_companion); it is stamped as a capacitor's
-    // companion is, a conductance beside a current source
-    const device_utils::InductorCompanion ic = companion();
+    // companion is, a conductance beside a current source. Without a step the
+    // current does not change: the inductor holds its last one.
+    const CurrentHistory h = current_history(method, tr_bdf2_coef);
+    step_ = timestep > 0.0 ? device_utils::inductor_companion(method, inductance_, timestep, h.i1, h.i2, h.i3,
+                                                              voltage_prev_, bdf_coef, tr_bdf2_coef)
+                           : device_utils::InductorCompanion{0.0, current_prev_};
     const NodeId np = nodes_[0];
     const NodeId nn = nodes_[1];
     device_utils::stamp_capacitor_companion(mna, (np == NODE_GND) ? -1 : static_cast<int>(np - 1),
-                                            (nn == NODE_GND) ? -1 : static_cast<int>(nn - 1), ic.g,
-                                            ic.i_eq, 1.0);
+                                            (nn == NODE_GND) ? -1 : static_cast<int>(nn - 1), step_.g,
+                                            step_.i_eq, 1.0);
 }
 
 void Inductor::save_state() {
@@ -98,7 +81,6 @@ void Inductor::save_state() {
     current_saved2_ = current_prev2_;
     current_saved3_ = current_prev3_;
     timestep_saved_ = last_timestep_;
-    method_saved_ = last_method_;
     // TR-BDF2 gamma-point state
     current_gamma_saved_ = current_gamma_;
     voltage_gamma_saved_ = voltage_gamma_;
@@ -111,7 +93,6 @@ void Inductor::restore_state() {
     current_prev2_ = current_saved2_;
     current_prev3_ = current_saved3_;
     last_timestep_ = timestep_saved_;
-    last_method_ = method_saved_;
     // TR-BDF2 gamma-point state
     current_gamma_ = current_gamma_saved_;
     voltage_gamma_ = voltage_gamma_saved_;
@@ -120,7 +101,7 @@ void Inductor::restore_state() {
 void Inductor::add_current_delta(Real delta) {
     // accept_solution of TR-BDF2's first stage records I(t + gamma h) and
     // keeps I(t) for the second stage
-    if (last_method_ == IntegrationMethod::TR_BDF2 && tr_bdf2_ && tr_bdf2_->stage == 1) {
+    if (first_stage_) {
         current_gamma_ += delta;
         return;
     }
@@ -148,11 +129,9 @@ void Inductor::reset_state() {
     // start under UIC) integrates nothing, so the inductor carries no
     // current until its own IC= gives it one (apply_initial_condition)
     last_timestep_ = 0.0;
-    last_method_ = IntegrationMethod::BACKWARD_EULER;
-    bdf_.reset();
-    tr_bdf2_.reset();
+    step_ = {};
+    first_stage_ = false;
     timestep_saved_ = 0.0;
-    method_saved_ = IntegrationMethod::BACKWARD_EULER;  // Default method for saved state
 
     spdlog::trace("[{}] reset_state: all state variables reset to initial values", name_);
 }
@@ -190,9 +169,8 @@ void Inductor::accept_solution(const DenseVector& node_voltages) {
 
     if (last_timestep_ > 0.0) {
         // The current of the companion that ended at this point
-        const device_utils::InductorCompanion ic = companion();
-        const Real current_new = ic.g * voltage_new + ic.i_eq;
-        if (last_method_ == IntegrationMethod::TR_BDF2 && tr_bdf2_ && tr_bdf2_->stage == 1) {
+        const Real current_new = step_.g * voltage_new + step_.i_eq;
+        if (first_stage_) {
             // The point of TR-BDF2's first stage, at t + gamma dt: kept
             // beside the history, which moves on after the second stage
             current_gamma_ = current_new;
@@ -222,9 +200,8 @@ void Inductor::append_charges(const DenseVector& node_voltages, std::vector<Real
 
     // node_voltages holds a solution that accept_solution has not taken yet,
     // so its current is that of the stamped companion.
-    const device_utils::InductorCompanion ic = companion();
-    charges.push_back(inductance_ * (ic.g * (core::accepted_node_voltage(node_voltages, nodes_[0]) -
-                                             core::accepted_node_voltage(node_voltages, nodes_[1])) + ic.i_eq));
+    charges.push_back(inductance_ * (step_.g * (core::accepted_node_voltage(node_voltages, nodes_[0]) -
+                                                core::accepted_node_voltage(node_voltages, nodes_[1])) + step_.i_eq));
 }
 
 void Inductor::stamp_ac(ComplexMNASystem& sys,

@@ -53,17 +53,15 @@ public:
 
     // State management
     Checkpoint checkpoint() override {
-        return checkpoint_fields(voltage_prev_, current_prev_, voltage_prev2_, voltage_prev3_,
-                                 charge_, timestep_, last_method_, first_accept_,
-                                 voltage_gamma_, current_gamma_, bdf_, tr_bdf2_);
+        return checkpoint_fields(history_, step_, first_stage_);
     }
 
-    void save_state() override;
-    void restore_state() override;
+    void save_state() override { saved_ = history_; }
+    void restore_state() override { history_ = saved_; }
     void reset_state() override;
     void accept_solution(const DenseVector& node_voltages) override;
 
-    Real get_charge() const override { return charge_; }
+    Real get_charge() const override { return capacitance_ * history_.v1; }
 
     // Physical quantity-based error estimation
     void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
@@ -100,38 +98,20 @@ private:
     Real temperature_ = 300.15;  // [K]
     std::optional<Real> initial_voltage_;  // IC= (V)
 
-    // State variables
-    mutable Real voltage_prev_;  // V(t) - voltage at previous timestep
-    mutable Real current_prev_;  // I(t) - current at previous timestep (for Trapezoidal)
-    mutable Real voltage_prev2_; // V(t-Δt) - voltage at t-Δt (for BDF2)
-    mutable Real voltage_prev3_; // V(t-2Δt) - voltage at t-2Δt (for BDF3)
-    mutable Real voltage_saved_; // Saved voltage for restore
-    mutable Real current_saved_; // Saved current for restore
-    mutable Real voltage_saved2_; // Saved V(t-Δt) for restore
-    mutable Real voltage_saved3_; // Saved V(t-2Δt) for restore
-    mutable Real charge_;        // Q = C * V (current)
-    mutable Real charge_saved_;
-    mutable Real timestep_;      // Current timestep (for accept_solution)
-    mutable IntegrationMethod last_method_;  // Integration method used in last stamp
-    mutable Real timestep_saved_;  // Saved timestep for restore
-    mutable IntegrationMethod method_saved_;  // Saved method for restore
-    mutable bool first_accept_;  // Flag for first accept_solution() call
-    bool first_accept_saved_ = true;
+    /// The accepted time points before the present step
+    struct History {
+        Real v1 = 0.0, v2 = 0.0, v3 = 0.0;  ///< The voltages at the last three, the newest first
+        Real i1 = 0.0;                      ///< The current at the last one
+        Real v_gamma = 0.0;                 ///< The voltage after the first stage of TR-BDF2
+        bool started = false;               ///< One has been accepted
+    };
+    History history_, saved_;
 
-    // TR-BDF2 intermediate state (Stage 1 gamma-point solution)
-    mutable Real voltage_gamma_;  // V(t + γΔt) - voltage at gamma point (Stage 1 solution)
-    mutable Real current_gamma_;  // I(t + γΔt) - current at gamma point (Stage 1 solution)
-    mutable Real voltage_gamma_saved_;  // Saved gamma voltage for restore
-    mutable Real current_gamma_saved_;  // Saved gamma current for restore
-
-    // The coefficients of the step last stamped, for accept_solution
-    mutable std::optional<BDFCoefficients> bdf_;
-    mutable std::optional<TR_BDF2_Coefficients> tr_bdf2_;
-
-    /// The companion of the step last stamped, the current g v + i_eq from
-    /// np to nn (device_utils::capacitor_companion): stamp_transient stamps
-    /// it, and accept_solution takes the accepted point's current from it
-    device_utils::CapacitorCompanion companion() const;
+    /// The step last stamped: the current g v + i_eq from np to nn
+    /// (device_utils::capacitor_companion), which accept_solution takes the
+    /// accepted point's current from, and whether it was TR-BDF2's first stage
+    mutable device_utils::CapacitorCompanion step_;
+    mutable bool first_stage_ = false;
 };
 
 } // namespace kirimaspice::devices
