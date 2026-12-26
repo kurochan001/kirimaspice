@@ -21,9 +21,13 @@ using namespace kirimaspice;
 
 namespace {
 
-solvers::TransientResult run(const std::string& netlist) {
+/// @param scale Of the tolerances of the transient alone
+solvers::TransientResult run(const std::string& netlist, Real scale = 1.0) {
     auto parsed = parser::NetlistParser().parse_string("t\n" + netlist + ".end\n");
-    const auto& tran = parsed.config.transient;
+    auto& tran = parsed.config.transient;
+    tran.reltol *= scale;
+    tran.vntol *= scale;
+    tran.abstol *= scale;
     return solvers::TransientSolver(*parsed.circuit, parsed.config).solve(tran.start_time, tran.end_time, tran.max_step);
 }
 
@@ -144,10 +148,11 @@ TEST(TransientNewton, TheErrorOfTheIterationsStaysFarBelowTheTolerance) {
 
 // Tolerances below the rounding of the currents, about 1e-17 A in 10 mA here,
 // cannot be met. The iterations end at the rounding instead of going on from
-// one last digit to the other and halving the step.
+// one last digit to the other and halving the step. The operating point keeps
+// tolerances that it can meet: its iterations have no such end.
 TEST(TransientNewton, TolerancesBelowRoundingEndAtTheRounding) {
     for (const auto& circuit : kCircuits) {
-        const auto result = run(std::string(circuit.netlist) + ".options reltol=1e-15 vntol=1e-18 abstol=1e-22\n");
+        const auto result = run(std::string(circuit.netlist) + kTight, 1e-6);
         const auto exact = run(std::string(circuit.netlist) + kTight);
         ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS) << circuit.name;
         ASSERT_EQ(result.timepoints.size(), exact.timepoints.size()) << circuit.name;
