@@ -386,10 +386,11 @@ TEST(ControlWaveforms, WhatALetKeeps) {
     EXPECT_EQ(number.messages, "");
     EXPECT_EQ(number.text(), "p[1] = 8\n");
     EXPECT_FALSE(number.has("p"));
-    // Over a number from before the first analysis, which is there again behind this one
+    // Over a number from before the first analysis, whose name keeps the waveform behind the next one
     const Commands constant("let p = 1\ndc V1 0 2 1\nlet p = v(a)\nprint p[2]\necho $&p\nop\necho $&p");
-    EXPECT_EQ(constant.text(), "p[2] = 2\n\n1\n");
-    EXPECT_EQ(constant.messages, "$&p is a waveform of 3 points: take one of them, let x=p[0], or its vecmax()\n");
+    EXPECT_EQ(constant.text(), "p[2] = 2\n\n\n");
+    const std::string waveform = "$&p is a waveform of 3 points: take one of them, let x=p[0], or its vecmax()\n";
+    EXPECT_EQ(constant.messages, waveform + waveform);
     // A parameter of the netlist has its name back behind the analysis
     const std::string circuit = "t\n.param r=2k\nV1 a 0 1\nR1 a 0 {r}\n";
     EXPECT_EQ(Commands("dc V1 0 2 1\nlet r = 3\nlet r = v(a)\nop\nlet y = r\nprint y", circuit).text(), "y = 2000\n");
