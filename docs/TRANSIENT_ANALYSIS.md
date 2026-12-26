@@ -526,7 +526,7 @@ flowchart TD
 ```
 
 The iterations start on the parabola through the last three accepted
-points. At each Newton iteration, devices linearize their contributions and the
+points, for TR-BDF2 at the time of each stage. At each Newton iteration, devices linearize their contributions and the
 sparse solver solves `G x_new = b`. KLU checks whether it can reuse the
 previous factors at each iteration.
 
@@ -544,9 +544,9 @@ voltage: |next change| <= 1e-4 * (RELTOL * |new| + VNTOL)
 current: |next change| <= 1e-4 * (RELTOL * |new| + ABSTOL)
 ```
 
-Otherwise the same stamps are the system of the next iteration. From the
-third iteration on, a last change within the full tolerance is enough, and
-so are residuals as small as their rounding
+Residuals no larger than their rounding count as zero. If the change is
+larger, the same stamps are the system of the next iteration. From the
+third iteration on, a last change within the full tolerance is enough
 ([why](SOLVER_ALGORITHMS.md#decide-that-the-iteration-has-converged)).
 A linear circuit takes one iteration for each step.
 

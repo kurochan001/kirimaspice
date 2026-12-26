@@ -763,8 +763,9 @@ speed-up has not been measured.
 ### How fast is it?
 
 No general benchmark has been run. [KNOWN_ISSUES](../KNOWN_ISSUES.md#analyses)
-records the transients of ring oscillators of BSIM3 and BSIM4 inverters and
-of a 200-section RC ladder, with the commands to reproduce them. They take 1.2 to
+records the transients of ring oscillators of BSIM3 and BSIM4 inverters, of
+chains of them that are mostly at rest and
+of a 200-section RC ladder, with the commands to reproduce them. They take 0.8 to
 1.8 times as long as in ngspice-47 (2026-12-26).
 
 For a feeling of the size that is practical, these are RC ladders of

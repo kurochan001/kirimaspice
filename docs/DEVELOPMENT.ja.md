@@ -220,8 +220,9 @@ cmake --build build-bench --target bench_device_stamping
 します。`bench_large_circuit`、`bench_solver_backends_ac`、`bench_sparse_refactorize`、
 `bench_sparse_matrix_zero`、`bench_device_stamping`、`bench_dc_thread_profile` です。CTest は実行せず、CI は
 ビルドせず、その結果は公開していません。`tests/benchmarks/rc_ladder.py` は 200 段の RC ラダー、
-`tests/benchmarks/ring_oscillator.py` は BSIM3 か BSIM4 のインバータのリング発振器のネットリストを
-書き出します。どちらも、このプログラムと ngspice の両方が実行します。それぞれにかかる時間と、比較の
+`tests/benchmarks/ring_oscillator.py` は BSIM3 か BSIM4 のインバータのリング発振器、
+`tests/benchmarks/logic_at_rest.py` は同じインバータを並べて 1 列だけを動かす回路のネットリストを
+書き出します。ソルバーを変えたときは、動き続ける回路と止まっている回路の両方で測ってください。どれも、このプログラムと ngspice の両方が実行します。それぞれにかかる時間と、比較の
 やり直し方は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#解析) にあります。
 
 ## 文書の図

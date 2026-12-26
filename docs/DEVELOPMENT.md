@@ -261,9 +261,11 @@ cmake --build build-bench --target bench_device_stamping
 `bench_sparse_refactorize`, `bench_sparse_matrix_zero`,
 `bench_device_stamping` and `bench_dc_thread_profile`. CTest does not run
 them, CI does not build them, and their results are not published.
-`tests/benchmarks/rc_ladder.py` prints a 200-section RC ladder netlist and
+`tests/benchmarks/rc_ladder.py` prints a 200-section RC ladder netlist,
 `tests/benchmarks/ring_oscillator.py` a ring oscillator of BSIM3 or BSIM4
-inverters. Both the program and ngspice run them;
+inverters and `tests/benchmarks/logic_at_rest.py` chains of them of which one
+switches. Measure a change of the solver on both kinds, circuits that move and
+circuits at rest. Both the program and ngspice run them;
 [KNOWN_ISSUES](../KNOWN_ISSUES.md#analyses) records how long each takes
 and how to repeat the comparison.
 

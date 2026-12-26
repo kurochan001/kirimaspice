@@ -305,13 +305,18 @@ candidate `x` give the residuals `F(x)`, and the factors of the last solve give 
 circuit passes in its first iteration. The last change would pass too early, because an iteration that
 starts near the solution moves little, however much of the way it leaves; the errors of many steps then add up in
 the charges. From the third iteration on, a step is also accepted when the last change is within the full tolerance,
-`RELTOL × max(|new|, |old|) + VNTOL` (`ABSTOL` for a current), or when the residuals are no larger than
-their rounding, 16 times the machine epsilon of the sum of the magnitudes. If the candidate does not pass, the same
+`RELTOL × max(|new|, |old|) + VNTOL` (`ABSTOL` for a current). If the candidate does not pass, the same
 stamps are the system of the next iteration, so each iterate is evaluated once.
+
+A residual that is no larger than its rounding counts as zero, and an iterate at which all are is accepted. The
+rounding of a row is 16 times the machine epsilon of `Σ|G| × the highest node voltage`, with the branch currents of the row at
+their own size. This matters in a circuit at rest: the current of its supply is only leakage, but it carries the
+rounding of all transistors that are on, about 10⁻¹⁵ A for eighty of them, and no iteration makes that smaller.
 [Tests](../tests/unit/test_transient_newton.cpp)
 
 **Fixed steps start close.** Newton's first guess is the parabola through the last three accepted points. After a
 corner of a source it is the last point, then the line through two; after a failed try it is the last point again.
+Each stage of TR-BDF2 takes the value of the parabola at its own time.
 On smooth waveforms most steps take one iteration.
 
 **A BSIM4 transistor that hardly moved is not evaluated again.** While V<sub>GS</sub>, V<sub>DS</sub> and

@@ -221,7 +221,7 @@
   terminals and a bipolar transistor's with a substrate. `M1 a a 0 0 NOM` gave
   `Undefined MOSFET model: 0`, the name of the bulk node.
 - **Transients take less time,** above all those with BSIM4 transistors: a ring of 21 inverters
-  0.36 s instead of 0.70 s, where ngspice-47 takes 0.30 s. Fixed steps start their iterations on the parabola
+  0.37 s instead of 0.69 s, where ngspice-47 takes 0.30 s. Fixed steps start their iterations on the parabola
   through the last points, the iterations end where the next one would change nothing that matters, and a
   BSIM4 transistor that hardly moved keeps its last evaluation. The waveforms differ from those
   before by less than the tolerance (`RELTOL`), and a linear circuit runs with `ITL4=1`.
