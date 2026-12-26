@@ -84,7 +84,7 @@ programs and means another device.
 | --- | --- |
 | `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | Run, within the limits of the checklist below |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | Read as in ngspice, with the same checklist |
-| `.CONTROL` | Analyses in the order of the commands, `alter`, `alterparam`, `reset`, `option`, `let`, `print`, `meas`, `echo`, `wrdata`, `write`, `linearize`, `fft`, `fourier`, `setplot`, conditions and loops; the others are named in a message ([below](#run-it)) |
+| `.CONTROL` | Analyses in the order of the commands, `alter`, `alterparam`, `reset`, `option`, `save`, `let`, `print`, `meas`, `echo`, `wrdata`, `write`, `linearize`, `fft`, `fourier`, `setplot`, conditions and loops; the others are named in a message ([below](#run-it)) |
 | `.PSS .PLOT .CSPARAM .WIDTH` | Ignored with a warning |
 | `.STEP`, `.MC`, `.WCASE`, `.OPTIMIZE`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
@@ -99,6 +99,7 @@ programs and means another device.
 | `let p = v(a)*i(V1)`, `mean(p)`, `print db(v(b)/v(a))` | [the same](REFERENCE_MANUAL.md#waveforms-in-the-commands-of-a-control-block); `v(b)[2,4]`, `let p[1]=7` and `vector()` too, and a [range keeps its times](REFERENCE_MANUAL.md#ranges-points-and-rows-in-a-control-block) |
 | `print b`, `v1#branch` | read as [`v(b)` and `i(v1)`](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block); in an expression, a parameter of the same name comes first, with a warning |
 | `linearize`, `fft`, `fourier`, `set specwindow` | [the same](REFERENCE_MANUAL.md#spectra-in-a-control-block); `fft` of uneven times asks for `linearize`; without `psd`, `spec` and the function `fft()` |
+| `save v(out)` | the same for the [output files](REFERENCE_MANUAL.md#directives); the commands still read every signal |
 | `let x = h[3]`, `(3,4)`, `50+20*i`, `j()`, `conj()` | [the same](REFERENCE_MANUAL.md#complex-numbers-in-the-commands); `if x > 0` with a complex `x` is an error, `echo $&x` writes both parts |
 | `alterparam`, `reset` | [the same](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block), but random functions keep their nominal values: a Monte Carlo loop with `reset` becomes a [`.MC`](REFERENCE_MANUAL.md#directives) line |
 | `option temp=125`, `set temp=125` | [the same](REFERENCE_MANUAL.md#other-options-in-a-control-block), for the options that kirimaspice has; without a list of the settings |

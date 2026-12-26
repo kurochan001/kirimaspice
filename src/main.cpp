@@ -522,10 +522,20 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     auto node_names = circuit->get_node_names();
     const auto branch_names = circuit->branch_names();
-    // The signals the output files hold: all, or those of .SAVE
+    // The signals the output files hold: all, or those of .SAVE and of the
+    // save commands before the analysis (AnalysisRequest::saved)
     const auto probe_nodes = circuit->probe_nodes();
-    const output::SavedSignals saved(config.output, node_names, branch_names, probe_nodes,
-                                     circuit->device_value_names());
+    const auto saved_first = [&](std::size_t count) {
+        auto output = config.output;
+        output.saved_signals.resize(std::min(count, output.saved_signals.size()));
+        return output::SavedSignals(output, node_names, branch_names, probe_nodes, circuit->device_value_names());
+    };
+    const auto saved_by_all = saved_first(AnalysisRequest::kAllSaved);
+    const auto saved_for = [&](const AnalysisRequest& request) {
+        if (request.saved >= config.output.saved_signals.size()) return saved_by_all;
+        const util::QuietLog quiet(spdlog::level::err);  // that of all of them has given the messages
+        return saved_first(request.saved);
+    };
 
     // What a PARAM measure may name beside the measures of its analysis
     const measure::MeasureNames measure_names{config.global_params, config.global_funcs};
@@ -558,7 +568,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                       const auto& points, const auto& scale_of, const auto& time_of) {
         if (request.data_files.empty()) return;
         for (const auto& point : points) scale.values.push_back(scale_of(point));
-        write_data_files(request.data_files, request.waveforms, files, *circuit, saved, scale, [&](const std::string& signal) {
+        write_data_files(request.data_files, request.waveforms, files, *circuit, saved_for(request), scale, [&](const std::string& signal) {
             const auto column = solvers::read_analysis_signal(analysis, signal, *circuit, config, nullptr, request.waveforms);
             output::DataTable::Column values{column.title, {}};
             for (std::size_t k = 0; k < points.size(); ++k) {
@@ -608,6 +618,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         write_real_files(request, "DC", {sweep.scale_name(), {}, raw_dc_plot(sweep)}, sweep_result.points,
                          [](const auto& point) { return point.sweep_value; }, [](const auto&) { return 0.0; });
 
+        const auto saved = saved_for(request);
         if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
             sweep_result = saved.apply(std::move(sweep_result));
         }
@@ -705,6 +716,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         write_real_files(order[position], "OP", {"op", {}, {"Operating Point", "", ""}}, std::vector{point}, zero, zero);
 
         // Write SSF/RAW outputs
+        const auto saved = saved_for(order[position]);
         if (output_file && !runs(Kind::TRAN)) {
             spdlog::info("Writing DC results to SSF: {}", *output_file);
             output::SSFWriter writer(*output_file);
@@ -855,6 +867,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         // A failed .FOUR ends the sweep after this transient's outputs.
         const bool final_plot = last || result.fourier_failed;
         // WAV uses the complete result. The other formats share one selection.
+        const auto saved = saved_for(request);
         std::optional<solvers::TransientResult> filtered;
         if (((final_plot && output_file) || raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
             filtered.emplace(final_plot && wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
@@ -911,7 +924,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                         measure::ac_measures(measures, *circuit, result, measure_names, request.waveforms));
         FileScale frequencies{"frequency", {}, {"AC Analysis", "frequency", "frequency", true}};
         for (const auto& point : result.frequency_points) frequencies.values.push_back(point.frequency);
-        write_data_files(request.data_files, request.waveforms, files, *circuit, saved, frequencies, [&](const std::string& signal) {
+        write_data_files(request.data_files, request.waveforms, files, *circuit, saved_for(request), frequencies, [&](const std::string& signal) {
             const auto column = solvers::read_analysis_signal("AC", signal, *circuit, config, &result.operating_point,
                                                               request.waveforms);
             const std::size_t nodes = circuit->num_nodes() - 1;
@@ -1016,7 +1029,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             const auto scale = totals ? FileScale{"noise", {0.0}, {"Integrated Noise", "", ""}}
                                       : FileScale{"frequency", noise.frequency_points,
                                                   {"Noise Spectral Density Curves", "frequency", "frequency"}};
-            write_data_files({request}, asked.waveforms, files, *circuit, saved, scale, [&](const std::string& signal) {
+            write_data_files({request}, asked.waveforms, files, *circuit, saved_for(asked), scale, [&](const std::string& signal) {
                 const std::string name = util::to_upper_copy(signal);
                 const auto column = [&](const std::vector<Real>& values, const std::string& quantity) {
                     return output::DataTable::Column{signal, values, {}, {}, totals ? quantity : quantity + "-density"};
@@ -1038,7 +1051,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const auto write_spectrum = [&](const AnalysisRequest& request) {
         const auto& spectrum = std::get<solvers::Spectrum>(request.result->values);
         const FileScale scale{"frequency", spectrum.frequencies, {"Spectrum", "frequency", "frequency", true}};
-        write_data_files(request.data_files, request.waveforms, files, *circuit, saved, scale, [&](const std::string& signal) {
+        write_data_files(request.data_files, request.waveforms, files, *circuit, saved_for(request), scale, [&](const std::string& signal) {
             const auto computed = solvers::computed_waveform(request.waveforms, signal);
             if (!computed) throw std::runtime_error("it is not in the spectrum");
             output::DataTable::Column values{computed->title, {}, {}, {}, "notype"};

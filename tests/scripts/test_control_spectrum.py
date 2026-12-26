@@ -2,7 +2,7 @@
 # Copyright (c) 2026 The kirimaspice Authors
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-"""The commands linearize, fft and fourier of a .control block. The values
+"""The commands linearize, fft, fourier and save of a .control block. The values
 are those of sines, of a divider and of one RC element, computed here; the plots, the
 points and the scaling are those of ngspice-47 (run 2026-12-27)."""
 
@@ -181,6 +181,26 @@ class ControlSpectrum(unittest.TestCase):
         # 0.5 + sin^2 = 1 - 0.5 cos 2x
         second = re.search(r"^ +2 \S+ (\S+)", tables[0], re.MULTILINE).group(1)
         self.assertAlmostEqual(float(second), 0.5, delta=1e-3)
+
+    def test_save_counts_from_the_next_analysis_on(self):
+        commands = ("op\nwrite 0.raw\nsave b\nop\nwrite 1.raw\nwrite 2.raw v(a)\nsave V1#branch @r1[i]\noption reltol=1e-4\ndc V1 0 2 1\nwrite 3.raw\n"
+                    "print v(a)[2]\nsave all\nop\nwrite 4.raw\nreset\nop\nwrite 5.raw")
+        output, messages = self.run_deck(SINE.replace("SIN", "dc 1 SIN"), commands, "--raw-out", "all.raw")
+        self.assertEqual(messages, [])
+        a, b, v1, r1 = ("v(a)", "voltage"), ("v(b)", "voltage"), ("i(v1)", "current"), ("i(r1)", "current")
+        expected = [[a, b, v1, r1], [b], [a], [("v(v-sweep)", "voltage"), b, v1, r1], [a, b, v1, r1], [a, b, v1, r1]]
+        self.assertEqual([self.plots(f"{k}.raw")[0][2] for k in range(6)], expected)
+        self.assertEqual(self.value(output, "v(a)[2]"), 2.0)
+        counts = re.findall(r"^No\. Variables: (\d+)", (self.folder / "all.raw").read_text(), re.MULTILINE)
+        self.assertEqual([int(count) for count in counts], [4, 1, 4, 4, 4])
+
+    def test_save_adds_to_the_lines(self):
+        circuit = "l\nV1 a 0 1\nR1 a b 1k\nR2 b c 1k\nR3 c 0 1k\n.save v(a)\n.op\n"
+        self.assertEqual(self.run_deck(circuit, "save v(c)", "--raw-out", "x.raw")[1], [])
+        self.assertEqual(re.findall(r"\tv\((\w)\)\t", (self.folder / "x.raw").read_text()), ["a", "c"])
+        messages = self.run_deck(circuit.replace(".save v(a)\n", ""), "save none\nsave v(b) v(zz)\nsave", "--raw-out", "y.raw")[1]
+        self.assertEqual(messages, ["save takes signals, all or none", ".SAVE v(zz): no such node, element or value; left out"])
+        self.assertEqual(re.findall(r"\tv\((\w)\)\t", (self.folder / "y.raw").read_text()), ["b"])
 
     def test_each_value_of_a_step_has_its_own(self):
         circuit = SINE.replace("R2 b 0 1k", "R2 b 0 {r}") + ".param r=1k\n.step param r list 1k 3k\n.tran 25u 3.975m\n"

@@ -376,7 +376,7 @@ commit.
 - [x] **Raw files with `write`** (S), with the names and plots of ngspice-47 (`output::write_raw_plot`)
   ([form](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)).
 - [x] **Spectra with `linearize`, `fft` and `fourier`** (M), with the windows and values of ngspice-47
-  (`src/solvers/spectrum.cpp`)
+  (`src/solvers/spectrum.cpp`), and the command `save`
   ([rules](docs/REFERENCE_MANUAL.md#spectra-in-a-control-block)).
 - [x] **`run_netlist` of the Python tools with relative `.include`** (S):
   `run_file` runs a netlist file where it is, and `run_netlist` takes the

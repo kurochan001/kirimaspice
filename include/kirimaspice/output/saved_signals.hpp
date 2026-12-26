@@ -18,7 +18,7 @@ namespace kirimaspice::output {
 /// The signals that the output files hold: every node voltage and branch
 /// current, or, with .SAVE, those it names, as ngspice-45.2 keeps in its raw
 /// file the scale and the vectors of its .save lines, of every analysis, and
-/// everything for .save all (run 2026-11-28); the print command of a
+/// everything for .save all (run 2026-11-28) and nothing for .save none; the print command of a
 /// .control block keeps everything there, and here (Output::saved_signals
 /// holds the .SAVE lines' signals alone). .OPTIONS SAVECURRENTS adds every
 /// current to those of .SAVE, as in ngspice-47 (run 2026-12-26). A signal is v(<node>),
@@ -51,6 +51,7 @@ public:
                 keep_branches_.assign(branch_names.size(), true);
                 continue;
             }
+            if (util::equals_icase(signal, "none")) continue;  // none but the others, as in ngspice-47
             std::string kind = "V";
             std::string name = signal;
             const auto open = signal.find('(');

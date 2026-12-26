@@ -5,6 +5,7 @@
 #include "control_commands.hpp"
 
 #include "control_results.hpp"
+#include "current_probes.hpp"
 #include "directives.hpp"
 #include "parse_state.hpp"
 
@@ -212,8 +213,8 @@ static ControlCommand parse_control_command(const std::string& line) {
     } else if (keyword == "OPTION" || keyword == "OPTIONS") {
         cmd.type = ControlCommandType::OPTION;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
-    } else if (keyword == "LINEARIZE" || keyword == "FFT" || keyword == "FOURIER") {
-        cmd.type = keyword == "LINEARIZE" ? ControlCommandType::LINEARIZE
+    } else if (keyword == "SAVE" || keyword == "LINEARIZE" || keyword == "FFT" || keyword == "FOURIER") {
+        cmd.type = keyword == "SAVE" ? ControlCommandType::SAVE : keyword == "LINEARIZE" ? ControlCommandType::LINEARIZE
                  : keyword == "FFT" ? ControlCommandType::FFT : ControlCommandType::FOURIER;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
     } else if (keyword == "UNSET") {
@@ -467,6 +468,7 @@ struct ControlBindings {
         ~CurrentPlot() { current = std::move(before); }
     };
 
+    std::vector<std::string> saved;          // by the command save since the last reset
     mutable std::set<std::string> ambiguous;  // names of a parameter and of a node, with a warning
 
     // By the names of their plots, those that the commands since the last analysis have read
@@ -1113,7 +1115,10 @@ struct ControlBindings {
     // After an analysis command or run has added its requests. The analyses
     // of one run are named, and the last of them taken, in ngspice's order.
     void begin_plot() {
-        const auto& order = now().config.control_sweeps.order;
+        auto& order = now().config.control_sweeps.order;
+        for (auto& request : order) {
+            if (request.saved == AnalysisRequest::kAllSaved) request.saved = now().config.output.saved_signals.size();
+        }
         on_analysis_plot = true;
         measured = readings.size() - 1;
         results.clear();
@@ -1148,7 +1153,7 @@ struct ControlBindings {
         const auto netlist = result_of(source).netlist();
         auto& order = requests_of(source);
         const auto& from = request_of(source);
-        AnalysisRequest request{.kind = kind, .index = index, .alterations = from.alterations, .derived = true};
+        AnalysisRequest request{.kind = kind, .index = index, .alterations = from.alterations, .derived = true, .saved = from.saved};
         request.result = std::make_shared<solvers::RequestedAnalysis>(std::move(values));
         const Plot plot{new_plot_name(word), kind, count(order, kind), source.reading, std::move(signals)};
         results.emplace(plot.name, PlotResult(plot.name, netlist, request.result, nullptr));
@@ -1162,6 +1167,7 @@ struct ControlBindings {
     // alter changed has its value of the netlist again.
     void reset(std::size_t line) {
         changes = {.parameters = altered, .options = {}, .temperature = {}};
+        saved.clear();
         try {
             readings.push_back(read(changes, nullptr));
         } catch (const ParseError&) {
@@ -1194,6 +1200,21 @@ struct ControlBindings {
     void begin_reading() {
         named.clear();
         for (const auto& [name, value] : variables) evaluator().set_variable(name, value);
+        save({});
+    }
+
+    // save: `more` signals for the files of the analyses from here on
+    void save(const std::vector<std::string>& more) {
+        saved.insert(saved.end(), more.begin(), more.end());
+        const auto& added = more.empty() ? saved : more;  // a new reading has none of them
+        if (added.empty()) return;
+        auto& config = now().config;
+        const bool first = config.output.saved_signals.empty();
+        config.output.saved_signals.insert(config.output.saved_signals.end(), added.begin(), added.end());
+        if (first) {
+            const util::QuietLog quiet(spdlog::level::err);  // the reading gave its messages
+            add_probe_signals(*now().circuit, config);
+        }
     }
 
     // The name of a file with its {$x} and $x written out
@@ -1837,6 +1858,16 @@ static void echo(ControlBindings& bindings, const std::string& command) {
     bindings.write(fmt::format("{}{}", fmt::join(words, " "), open ? "" : "\n"));
 }
 
+// save <signal> ...: the files of the analyses from here on have these signals and
+// those of .SAVE, up to the next reset, as in ngspice-47 (run 2026-12-27). The
+// other results are there for the commands.
+static void save_signals(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    if (args.empty()) spdlog::warn("save takes signals, all or none");
+    else bindings.save(waveform_arguments(args, 0));
+}
+
 // The transient that linearize, fft and fourier take
 static const solvers::TransientResult* current_transient(const ControlBindings& bindings, const std::string& command) {
     if (!bindings.current || bindings.current->kind != AnalysisRequest::Kind::TRAN) {
@@ -2236,6 +2267,10 @@ static size_t execute_commands_range(
             case ControlCommandType::UNSET:
             case ControlCommandType::OPTION:
                 change_settings(bindings, cmd);
+                break;
+
+            case ControlCommandType::SAVE:
+                save_signals(bindings, cmd);
                 break;
 
             case ControlCommandType::LINEARIZE:

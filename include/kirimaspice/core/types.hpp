@@ -518,6 +518,7 @@ enum class ControlCommandType {
     SETPLOT,    ///< setplot <plot>, such as tran1
     UNSET,      ///< unset <variable>
     OPTION,     ///< option <name>[=<value>] ..., the options of the analyses from here on
+    SAVE,       ///< save <signal> ..., with those of .SAVE for the analyses from here on
     LINEARIZE,  ///< linearize [<signal> ...], a transient at even times
     FFT,        ///< fft <signal> ..., the spectra of a transient
     FOURIER     ///< fourier <frequency> <signal> ..., the table of .FOUR
@@ -906,6 +907,7 @@ struct AnalysisRequest {
         SPECTRUM  ///< of the command fft
     };
     static constexpr std::size_t kAllAlterations = static_cast<std::size_t>(-1);
+    static constexpr std::size_t kAllSaved = static_cast<std::size_t>(-1);
 
     Kind kind;
     std::size_t index = 0;
@@ -927,6 +929,9 @@ struct AnalysisRequest {
     /// (TRAN) or fft (SPECTRUM). The lines of the netlist and the output files of
     /// the program are for that one.
     bool derived = false;
+    /// How many of output.saved_signals its files keep: the command save adds
+    /// to them for the analyses behind it
+    std::size_t saved = kAllSaved;
 };
 
 struct SimulationConfig;
@@ -1186,7 +1191,8 @@ struct SimulationConfig {
         std::vector<std::string> print_disto_signals; ///< the signals of .PRINT DISTO, in order
         std::vector<std::string> save_signals;   ///< .save specified signals (subset of print_signals for SSF)
         bool save_all = true;                    ///< Default: save all signals (no .save directive)
-        /// The signals of the .SAVE lines, in order, which the output files
+        /// The signals of the .SAVE lines, in order, and of the command save
+        /// (AnalysisRequest::saved), which the output files
         /// keep alone when there is one (output::SavedSignals); the print
         /// command of a .control block does not add to them, as in ngspice
         std::vector<std::string> saved_signals;
