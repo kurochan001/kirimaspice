@@ -737,17 +737,18 @@ bool TransientSolver::check_convergence(const DenseVector& x_new, const DenseVec
     }
     solved = solved && residual.holds(tran_config.reltol, tran_config.abstol, tran_config.vntol) &&
              !any_device_limited(circuit_);
+    // Where only the rounding of the currents is left, no tolerance asks for
+    // more. A supply's current has the rounding of all that it feeds, which
+    // is more than its share of ABSTOL when they are at rest.
+    const bool exact = solved && residual.drop_rounding();
     mna_ = residual.take_system();
-    if (!solved) return false;
+    if (!solved || exact) return solved;
 
     // The step just taken: |dx| <= RELTOL max(|x_new|, |x_old|) + VNTOL
     // (ABSTOL for branch currents). It says how far x_new is from the
     // solution only once the iterations settle: the first ones may be short
     // because their start is near, and still far from it by that measure.
-    // Below the rounding of the currents no tolerance can be met: there the
-    // iterations end where only that is left.
     if (iteration >= kSettlingIterations) {
-        if (residual.holds_to_rounding()) return true;
         ConvergenceConfig conv_config;
         conv_config.abstol = tran_config.abstol;
         conv_config.reltol = tran_config.reltol;

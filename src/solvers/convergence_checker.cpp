@@ -27,8 +27,8 @@ namespace {
 // Of the magnitude of the terms a row of the system adds up: about 4500
 // times the double-precision epsilon
 constexpr Real kRoundingAllowance = 1e-12;
-// The part of that magnitude which the rounding of a sum of some tens of terms
-// may reach: 16 times the epsilon
+// What the rounding of a sum of some tens of terms may reach, as a part of
+// their size: 16 times the epsilon
 constexpr Real kRoundingOfSum = 16 * std::numeric_limits<Real>::epsilon();
 }  // namespace
 
@@ -118,11 +118,31 @@ bool KclResidual::holds(Real reltol, Real abstol, Real vntol) const {
     return true;
 }
 
-bool KclResidual::holds_to_rounding() const {
-    for (std::size_t i = 0; i < sum_.size(); ++i) {
-        if (!(std::abs(sum_[i]) <= kRoundingOfSum * magnitude_[i])) return false;
+bool KclResidual::drop_rounding() {
+    // A device takes its currents and charges from differences of voltages. At
+    // a node near 0 V their rounding is that of the voltages at its other
+    // terminals, so each conductance counts with the highest voltage there is.
+    const DenseVector& x = *x_;
+    const std::size_t n = sum_.size();
+    const std::size_t nodes = scratch_.num_nodes;
+    Real highest = 0.0;
+    for (std::size_t i = 0; i < nodes; ++i) highest = std::max(highest, std::abs(x[i]));
+    const auto& G = scratch_.G;
+    rounding_.assign(n, 0.0);
+    for (std::size_t k = 0; k < G.values.size(); ++k) {
+        const auto i = G.rows[k];
+        const auto j = G.cols[k];
+        if (i < n && j < n) rounding_[i] += std::abs(G.values[k]) * (j < nodes ? highest : std::abs(x[j]));
     }
-    return true;
+    bool all = true;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (std::abs(sum_[i]) <= kRoundingOfSum * rounding_[i]) {
+            sum_[i] = 0.0;
+        } else {
+            all = false;
+        }
+    }
+    return all;
 }
 
 bool kirchhoff_current_law_holds(

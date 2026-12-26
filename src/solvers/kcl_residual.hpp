@@ -39,9 +39,11 @@ public:
 
     bool holds(Real reltol, Real abstol, Real vntol) const;
 
-    /// Every sum is what rounding leaves of the terms added up, so that no
-    /// iteration comes nearer to the solution than x
-    bool holds_to_rounding() const;
+    /// Of the sums whose entries are kept, zeroes those that are no more than
+    /// what rounding leaves of the terms: they say nothing about how far x is
+    /// from the solution. True if no other is left, so that no iteration comes
+    /// nearer to it than x.
+    bool drop_rounding();
 
     /// The largest current of one device into each node, and the largest
     /// voltage of one device in each branch equation
@@ -64,7 +66,7 @@ private:
     const DenseVector* x_ = nullptr;
     MNASystem scratch_;
     std::size_t first_ = 0;  ///< The first entry of the stamp added last
-    DenseVector sum_, scale_, part_, magnitude_;
+    DenseVector sum_, scale_, part_, magnitude_, rounding_;
     DenseVector total_b_;  ///< The sum of all right-hand sides; empty unless the entries are kept
     std::vector<char> touched_;
     std::vector<std::uint32_t> rows_;

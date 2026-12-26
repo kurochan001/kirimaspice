@@ -87,6 +87,30 @@ TEST(TransientNewton, SmoothWaveformsTakeLittleMoreThanOneIteration) {
     }
 }
 
+// Most gates of a logic circuit are at rest. The current of their supply is
+// then no more than leakage, but it has the rounding of what flows in all
+// transistors that are on. No iteration makes that smaller, and none is
+// spent on it. Here one chain of eight switches.
+TEST(TransientNewton, ACircuitAtRestTakesOneIteration) {
+    std::string netlist = "VDD dd 0 1.8\nV1 a0 0 PULSE(0 1.8 0.1n 0.1n 0.1n 1 2)\nV2 b0 0 0\nV3 c0 0 0\nV4 d0 0 0\n"
+                          "V5 e0 0 0\nV6 f0 0 0\nV7 g0 0 0\nV8 h0 0 0\n"
+                          ".model n nmos level=1 vto=0.5 kp=300u gamma=0.4 tox=4n cgso=2e-10 cgdo=2e-10\n"
+                          ".model p pmos level=1 vto=-0.5 kp=80u gamma=0.4 tox=4n cgso=2e-10 cgdo=2e-10\n";
+    for (const char chain : std::string("abcdefgh")) {
+        for (int k = 0; k < 5; ++k) {
+            const std::string in = chain + std::to_string(k), out = chain + std::to_string(k + 1);
+            netlist += "MP" + in + " " + out + " " + in + " dd dd p W=4u L=0.18u\nMN" + in + " " + out + " " + in +
+                       " 0 0 n W=2u L=0.18u\nC" + in + " " + out + " 0 5f\n";
+        }
+    }
+    for (const std::string method : {"trap", "gear2", "be"}) {
+        const auto result = run(netlist + ".options method=" + method + "\n.tran 1p 3n\n");
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS) << method;
+        const Real steps = static_cast<Real>(result.timepoints.size() - 1);
+        EXPECT_LT(result.stats.total_iterations / steps, 1.4) << method;
+    }
+}
+
 // The iterations end where the next one would move the solution by 1e-4 of
 // the tolerance, so what all steps leave together stays below 1e-3 of it
 TEST(TransientNewton, TheErrorOfTheIterationsStaysFarBelowTheTolerance) {
@@ -123,6 +147,30 @@ TEST(TransientNewton, TolerancesBelowRoundingEndAtTheRounding) {
             }
         }
     }
+}
+
+// A sum counts as rounding by the conductances of its row and the highest
+// voltage: node 2 is at 0 V, but what its device adds up is not that small
+TEST(TransientNewton, SumsNoLargerThanRoundingAreDropped) {
+    const DenseVector x{1.0, 0.0};
+    const auto residual_with = [&](Real current) {
+        solvers::KclResidual residual;
+        MNASystem system;
+        system.resize(2, 0);
+        residual.start(x, std::move(system));
+        residual.add([&](MNASystem& mna) {
+            mna.G.add_entry(1, 1, 1e-3);
+            mna.b[1] = -current;
+        });
+        return residual;
+    };
+    auto rounding = residual_with(1e-18);  // 1 mS at 1 V: up to 3.6e-18 A
+    EXPECT_NE(rounding.sums()[1], 0.0);
+    EXPECT_TRUE(rounding.drop_rounding());
+    EXPECT_EQ(rounding.sums()[1], 0.0);
+    auto more = residual_with(1e-17);
+    EXPECT_FALSE(more.drop_rounding());
+    EXPECT_EQ(more.sums()[1], 1e-17);
 }
 
 // The entries that a sum keeps are those of one stamp of the whole circuit,
