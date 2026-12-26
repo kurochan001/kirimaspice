@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace kirimaspice::solvers {
 
@@ -26,12 +27,25 @@ namespace {
 // Of the magnitude of the terms a row of the system adds up: about 4500
 // times the double-precision epsilon
 constexpr Real kRoundingAllowance = 1e-12;
+// The part of that magnitude which the rounding of a sum of some tens of terms
+// may reach: 16 times the epsilon
+constexpr Real kRoundingOfSum = 16 * std::numeric_limits<Real>::epsilon();
 }  // namespace
 
 KclResidual::KclResidual(const DenseVector& x, std::uint32_t num_nodes, std::uint32_t num_branches)
-    : x_(x), sum_(static_cast<std::size_t>(num_nodes) + num_branches),
+    : x_(&x), sum_(static_cast<std::size_t>(num_nodes) + num_branches),
       scale_(sum_.size()), part_(sum_.size()), magnitude_(sum_.size()), touched_(sum_.size()) {
     scratch_.resize(num_nodes, num_branches);
+}
+
+void KclResidual::start(const DenseVector& x, MNASystem&& system) {
+    x_ = &x;
+    scratch_ = std::move(system);
+    scratch_.G.clear();
+    const std::size_t n = scratch_.size();
+    scratch_.b.assign(n, 0.0);
+    for (auto* rows : {&sum_, &scale_, &part_, &magnitude_, &total_b_}) rows->assign(n, 0.0);
+    touched_.assign(n, 0);
 }
 
 void KclResidual::finish_row(std::size_t row) {
@@ -39,6 +53,7 @@ void KclResidual::finish_row(std::size_t row) {
     magnitude_[row] += std::abs(scratch_.b[row]);
     sum_[row] += part_[row];
     scale_[row] = std::max(scale_[row], std::abs(part_[row]));
+    if (!total_b_.empty()) total_b_[row] += scratch_.b[row];
     part_[row] = 0.0;
     scratch_.b[row] = 0.0;
     touched_[row] = 0;
@@ -47,12 +62,13 @@ void KclResidual::finish_row(std::size_t row) {
 void KclResidual::accumulate(bool rhs_rows_covered_by_matrix, std::span<const NodeId> rhs_nodes) {
     const auto n = sum_.size();
     const auto& G = scratch_.G;
+    const DenseVector& x = *x_;
     rows_.clear();
-    for (std::size_t k = 0; k < G.values.size(); ++k) {
+    for (std::size_t k = first_; k < G.values.size(); ++k) {
         const auto i = G.rows[k];
         const auto j = G.cols[k];
         if (i >= n || j >= n) continue;
-        const Real term = G.values[k] * x_[j];
+        const Real term = G.values[k] * x[j];
         part_[i] += term;
         magnitude_[i] += std::abs(term);
         if (!touched_[i]) {
@@ -98,6 +114,13 @@ bool KclResidual::holds(Real reltol, Real abstol, Real vntol) const {
                           node ? "A" : "V", tolerance);
             return false;
         }
+    }
+    return true;
+}
+
+bool KclResidual::holds_to_rounding() const {
+    for (std::size_t i = 0; i < sum_.size(); ++i) {
+        if (!(std::abs(sum_[i]) <= kRoundingOfSum * magnitude_[i])) return false;
     }
     return true;
 }

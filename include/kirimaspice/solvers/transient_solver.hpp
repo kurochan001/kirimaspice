@@ -19,6 +19,7 @@ namespace kirimaspice::solvers {
 
 // Forward declaration
 class DCSolver;
+class KclResidual;
 
 /// Time point result
 struct TimePoint {
@@ -110,6 +111,8 @@ private:
     SolverExecution execution_;
     MNASystem mna_;
     std::unique_ptr<ISparseLinearSolver> lin_solver_;
+    std::unique_ptr<KclResidual> residual_;  ///< Of check_convergence
+    DenseVector next_step_;                  ///< Of check_convergence
     std::unique_ptr<DCSolver> dc_solver_;
 
     // Unified thread-local MNA manager for parallel device stamping
@@ -224,9 +227,17 @@ private:
     /// restore_device_states.
     std::string describe_unsettled_nodes(const DenseVector& solution, Real timestep);
 
-    /// Check convergence for Newton-Raphson iteration
-    bool check_convergence(const DenseVector& x_new,
-                          const DenseVector& x_old) const;
+    /// Linearizes the circuit at x_new, the solution of the iteration that
+    /// started at x_old, into mna_, and tells whether x_new solves the step:
+    /// Kirchhoff's current law holds there, and the next step would be within
+    /// kNextStep of the tolerance or, once the iterations settle, the last one
+    /// was within the tolerance or rounding is all that is left to correct
+    /// @param iteration 0 for the first iteration of the solve
+    bool check_convergence(const DenseVector& x_new, const DenseVector& x_old, std::uint32_t iteration);
+    /// The part of the tolerance that the error of an iterate may take. The
+    /// errors of the steps add up in what a circuit stores.
+    static constexpr Real kNextStep = 1e-4;
+    static constexpr std::uint32_t kSettlingIterations = 2;
 
     /// Save device states before timestep
     void save_device_states();

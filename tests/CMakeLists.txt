@@ -990,6 +990,10 @@ add_executable(test_dc_convergence_kcl unit/test_dc_convergence_kcl.cpp)
 target_link_libraries(test_dc_convergence_kcl PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_dc_convergence_kcl PROPERTIES TIMEOUT 1200)
 
+add_executable(test_transient_newton unit/test_transient_newton.cpp)
+target_link_libraries(test_transient_newton PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_transient_newton PROPERTIES TIMEOUT 1200)
+
 add_executable(test_netlist_lines unit/test_netlist_lines.cpp)
 target_link_libraries(test_netlist_lines PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_netlist_lines PROPERTIES TIMEOUT 1200)

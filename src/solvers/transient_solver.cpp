@@ -114,6 +114,7 @@ TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit, const Sim
 
     // Create linear solver backend (ENV or default)
     lin_solver_ = make_solver(execution.backend);
+    residual_ = std::make_unique<KclResidual>();
 }
 
 TransientSolver::~TransientSolver() = default;
@@ -258,7 +259,7 @@ void TransientSolver::build_mna_transient(const DenseVector& node_voltages,
                                           const TR_BDF2_Coefficients* tr_bdf2_coef) {
     // Clear system
     mna_.G.clear();
-    mna_.b.assign(mna_.b.size(), 0.0);
+    mna_.b.assign(mna_.size(), 0.0);
 
     // Stamp all devices
     stamp_devices_transient(node_voltages, timestep, method, bdf_coef, tr_bdf2_coef);
@@ -570,14 +571,13 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
 
     iterations = 0;
     unsettled_nodes_.clear();
-    DenseVector x_old = solution;
+    DenseVector x_old = solution, x_new;
 
-    // Newton-Raphson iteration
+    // Newton-Raphson iteration: check_convergence leaves the circuit
+    // linearized at x_new, the system of the next iteration
+    build_mna_transient(x_old, timestep, method, bdf_coef, tr_bdf2_coef);
     for (std::uint32_t iter = 0; iter < config_.transient.max_iterations; ++iter) {
         iterations++;
-
-        // Build MNA system at current operating point
-        build_mna_transient(x_old, timestep, method, bdf_coef, tr_bdf2_coef);
 
         // The solver keeps its analysis while the pattern of the entries stays
         // the same. An iteration may change it: a behavioural source has
@@ -589,7 +589,6 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
         }
 
         // Solve G*x_new = b
-        DenseVector x_new;
         bool solve_ok = lin_solver_->solve(mna_.b, x_new);
 
         if (!solve_ok) {
@@ -598,8 +597,8 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
         }
 
         // Check convergence
-        if (check_convergence(x_new, x_old)) {
-            solution = x_new;
+        if (check_convergence(x_new, x_old, iter)) {
+            solution = std::move(x_new);
             return ConvergenceStatus::SUCCESS;
         }
 
@@ -614,7 +613,7 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
             std::ranges::stable_sort(unsettled_nodes_, std::greater{}, change);
         }
 
-        x_old = x_new;
+        std::swap(x_old, x_new);
     }
 
     return ConvergenceStatus::MAX_ITERATIONS;
@@ -714,42 +713,55 @@ ConvergenceStatus TransientSolver::solve_timestep_tr_bdf2(DenseVector& solution,
     return status;
 }
 
-bool TransientSolver::check_convergence(const DenseVector& x_new,
-                                       const DenseVector& x_old) const {
+bool TransientSolver::check_convergence(const DenseVector& x_new, const DenseVector& x_old,
+                                        std::uint32_t iteration) {
     const auto& tran_config = config_.transient;
 
-    if (x_new.size() < mna_.b.size() || x_new.size() != x_old.size()) return false;
-
     // An iterate from a stamp with a limited junction is not a solution yet
-    if (any_device_limited(circuit_)) {
-        return false;
-    }
-
-    // The step: |dx| <= RELTOL max(|x_new|, |x_old|) + VNTOL (ABSTOL for
-    // branch currents)
-    ConvergenceConfig conv_config;
-    conv_config.abstol = tran_config.abstol;
-    conv_config.reltol = tran_config.reltol;
-    conv_config.vntol = tran_config.vntol;
-    conv_config.check_residual = false;
-    ConvergenceChecker checker(mna_.num_nodes);
-    if (!checker.check(x_new, x_old, conv_config, nullptr)) {
-        return false;
-    }
+    bool solved = !any_device_limited(circuit_);
 
     // KCL at x_new, with each device's stamp of this step there
     // (kirchhoff_current_law_holds), as for the DC iterations
     const StampContext& context = stamp_context_;
     const BDFCoefficients* bdf = context.bdf ? &*context.bdf : nullptr;
     const TR_BDF2_Coefficients* tr_bdf2 = context.tr_bdf2 ? &*context.tr_bdf2 : nullptr;
-    KclResidual residual(x_new, mna_.num_nodes, mna_.num_branches);
+    KclResidual& residual = *residual_;
+    residual.start(x_new, std::move(mna_));
     for (const auto& device : circuit_.get_devices()) {
         residual.add_device(*device, [&](MNASystem& mna) {
             device->stamp_transient(mna, x_new, context.timestep, context.method, bdf, tr_bdf2);
         });
     }
-    if (!residual.holds(tran_config.reltol, tran_config.abstol, tran_config.vntol)) return false;
-    return !any_device_limited(circuit_);
+    solved = solved && residual.holds(tran_config.reltol, tran_config.abstol, tran_config.vntol) &&
+             !any_device_limited(circuit_);
+    mna_ = residual.take_system();
+    if (!solved) return false;
+
+    // The step just taken: |dx| <= RELTOL max(|x_new|, |x_old|) + VNTOL
+    // (ABSTOL for branch currents). It says how far x_new is from the
+    // solution only once the iterations settle: the first ones may be short
+    // because their start is near, and still far from it by that measure.
+    // Below the rounding of the currents no tolerance can be met: there the
+    // iterations end where only that is left.
+    if (iteration >= kSettlingIterations) {
+        if (residual.holds_to_rounding()) return true;
+        ConvergenceConfig conv_config;
+        conv_config.abstol = tran_config.abstol;
+        conv_config.reltol = tran_config.reltol;
+        conv_config.vntol = tran_config.vntol;
+        conv_config.check_residual = false;
+        if (ConvergenceChecker(mna_.num_nodes).check(x_new, x_old, conv_config, nullptr)) return true;
+    }
+
+    // The next step, from the currents at x_new and the factors at hand (the
+    // simplified Newton step): it is the distance to the solution
+    if (!lin_solver_->solve(residual.sums(), next_step_)) return false;
+    for (std::size_t i = 0; i < next_step_.size(); ++i) {
+        const Real tolerance = tran_config.reltol * std::abs(x_new[i]) +
+                               (i < mna_.num_nodes ? tran_config.vntol : tran_config.abstol);
+        if (!(std::abs(next_step_[i]) <= kNextStep * tolerance)) return false;
+    }
+    return true;
 }
 
 void TransientSolver::save_device_states() {
@@ -1625,6 +1637,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
     ConvergenceStatus status = ConvergenceStatus::SUCCESS;
     std::uint32_t iter_count = 0;
     bool tried_backwards = false;  // try a lower-order fallback before shrinking dt
+    bool from_last_point = solution_history_.size() < 2;  // where the iterations start
 
     while (true) {
         if (!(advance_time(t, t_stop, dt_attempt) > t)) {
@@ -1645,15 +1658,20 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         const IntegrationMethod method = tried_backwards ? IntegrationMethod::BACKWARD_EULER
                                                         : startup_method(config_.transient.method);
 
-        // Solve for this timestep
-        status = solve_timestep(solution, dt_attempt, iter_count, method);
+        // Solve for this timestep. The iterations start on the parabola through
+        // the last three points, after a failure at the last point
+        DenseVector next = from_last_point ? solution : extrapolate(solution_history_, dt_attempt, 2);
+        status = solve_timestep(next, dt_attempt, iter_count, method);
         result.stats.total_iterations += iter_count;
 
         if (status == ConvergenceStatus::SUCCESS) {
             auto retry = retry_at_switching(dt_attempt, first_dt, switching_margin);
             if (retry) threshold = {};
             else retry = retry_at_threshold(dt_attempt, first_dt, dt, threshold);
-            if (!retry) break; // accept
+            if (!retry) {  // accept
+                solution = std::move(next);
+                break;
+            }
             dt_attempt = *retry;
             tried_backwards = false;
             continue;
@@ -1661,6 +1679,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
 
         // Retry with fallback or smaller timestep if allowed
         restore_device_states();
+        from_last_point = true;
 
         // First, try a lower-order BACKWARD_EULER solve at the same dt before shrinking
         if (!tried_backwards && method != IntegrationMethod::BACKWARD_EULER) {

@@ -14,12 +14,19 @@ class KclResidual {
 public:
     KclResidual(const DenseVector& x, std::uint32_t num_nodes, std::uint32_t num_branches);
 
+    /// An empty one for start(), which uses its memory again each time
+    KclResidual() = default;
+
+    /// Begins a new sum at x that keeps the entries of all stamps: together
+    /// they are the system of the circuit linearized at x (take_system)
+    /// @param system One of the circuit, whose memory is used again
+    void start(const DenseVector& x, MNASystem&& system);
+
     template<class Stamp>
     void add(const Stamp& stamp, bool rhs_rows_covered_by_matrix = false,
              std::span<const NodeId> rhs_nodes = {}) {
-        scratch_.G.rows.clear();
-        scratch_.G.cols.clear();
-        scratch_.G.values.clear();
+        if (total_b_.empty()) scratch_.G.clear();
+        first_ = scratch_.G.values.size();
         stamp(scratch_);
         accumulate(rhs_rows_covered_by_matrix, rhs_nodes);
     }
@@ -32,17 +39,33 @@ public:
 
     bool holds(Real reltol, Real abstol, Real vntol) const;
 
+    /// Every sum is what rounding leaves of the terms added up, so that no
+    /// iteration comes nearer to the solution than x
+    bool holds_to_rounding() const;
+
     /// The largest current of one device into each node, and the largest
     /// voltage of one device in each branch equation
     const std::vector<Real>& largest_terms() const { return scale_; }
+
+    /// What each row is off by: the current that leaves each node, and the
+    /// voltage by which each branch equation fails
+    const DenseVector& sums() const { return sum_; }
+
+    /// The system whose entries were kept. No stamp can be added after it.
+    MNASystem take_system() {
+        std::swap(scratch_.b, total_b_);
+        return std::move(scratch_);
+    }
 
 private:
     void accumulate(bool rhs_rows_covered_by_matrix, std::span<const NodeId> rhs_nodes);
     void finish_row(std::size_t row);
 
-    const DenseVector& x_;
+    const DenseVector* x_ = nullptr;
     MNASystem scratch_;
+    std::size_t first_ = 0;  ///< The first entry of the stamp added last
     DenseVector sum_, scale_, part_, magnitude_;
+    DenseVector total_b_;  ///< The sum of all right-hand sides; empty unless the entries are kept
     std::vector<char> touched_;
     std::vector<std::uint32_t> rows_;
 };
