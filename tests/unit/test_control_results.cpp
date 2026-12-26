@@ -247,8 +247,8 @@ TEST(ControlResults, AMeasureThatFails) {
 TEST(ControlResults, WhatIsNoNumber) {
     const auto message = [](const std::string& command) { return Commands("dc V1 0 4 1\n" + command).messages; };
     EXPECT_EQ(message("let w = v(b)"), "");  // a waveform
-    EXPECT_EQ(message("let w = v(b)[1,3]"), "LET command failed for 'w': v(b)[1,3]: one point is read, not a range\n");
-    EXPECT_EQ(message("let w[2] = 1"), "LET command failed for 'w[2]': a variable holds one number, and has no points\n");
+    EXPECT_EQ(message("let w = v(b)[1,3]"), "");  // three points of it
+    EXPECT_EQ(message("let w[2] = 1"), "LET command failed for 'w[2]': there is no variable w: let w=vector(5) or unitvec(5) makes one with 5 points\n");
     EXPECT_EQ(message("print dc2.v(b)[1]"), "print dc2.v(b)[1]: no analysis before the command has the plot dc2 (dc1); left out\n");
     EXPECT_EQ(message("let w = v(zz)[1]"), "LET command failed for 'w': the analysis has no signal v(zz)\n");
     EXPECT_NE(message("print v(b)[zz]").find("zz"), std::string::npos);
@@ -951,10 +951,10 @@ TEST(ControlWaveforms, WhatIsRefused) {
     EXPECT_EQ(message("dc V1 0 2 1\nprint dc1.p"), "print dc1.p: it has 5 points, and dc2 has 3: write it behind setplot dc1; left out\n");
     EXPECT_EQ(message("dc V1 0 2 1\nprint p"), "print p: p is a waveform of dc1: read it as dc1.p, or behind setplot dc1; left out\n");
     EXPECT_EQ(message("print dc1.zz"), "print dc1.zz: dc1 has no variable zz; left out\n");
-    // Parts of ngspice's language that are not here
-    EXPECT_EQ(message("let p[1] = 7"), "LET command failed for 'p[1]': one point of a waveform cannot be assigned\n");
-    EXPECT_EQ(message("let w = p[2,4]"), "LET command failed for 'w': p[2,4]: one point is read, not a range\n");
-    for (const std::string name : {"vector", "unitvec", "avg", "norm", "fft"}) {
+    // These are taken (ControlRanges), and other parts of ngspice's language are not here
+    EXPECT_EQ(message("let p[1] = 7"), "");
+    EXPECT_EQ(message("let w = p[2,4]"), "");
+    for (const std::string name : {"avg", "norm", "fft"}) {
         EXPECT_EQ(message("let w = " + name + "(5)"),
                   "LET command failed for 'w': the function " + name + "() of ngspice is not implemented here\n");
     }
