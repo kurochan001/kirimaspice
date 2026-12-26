@@ -249,7 +249,8 @@ formula above, not taken from a run of the program.
 Far from the root the change shrinks slowly. Near the root each change is roughly proportional
 to the square of the one before: 2.40 mV, then 66.0 µV, then 46.9 nV. The horizontal
 line is the tolerance for a node at 0.512 V, `RELTOL × |v| + VNTOL = 0.51 mV`. The fourth change
-is the first below it.
+is the first below it. It also shows how to see the end earlier: the residual at a new trial value,
+over the slope at hand, foretells the next change before a new system is solved.
 
 ### Limit the junction voltage
 
@@ -289,8 +290,8 @@ for the chosen time step, not the accuracy of that step.
 
 | Test | Quantity | Passes when |
 | --- | --- | --- |
-| Change, transient step | Each node voltage | `\|new − old\| ≤ RELTOL × max(\|new\|, \|old\|) + VNTOL` |
-| Change, transient step | Each branch current | `\|new − old\| ≤ RELTOL × max(\|new\|, \|old\|) + ABSTOL` |
+| Next change, transient step | Each node voltage | `\|next change\| ≤ 10⁻⁴ × (RELTOL × \|new\| + VNTOL)` |
+| Next change, transient step | Each branch current | `\|next change\| ≤ 10⁻⁴ × (RELTOL × \|new\| + ABSTOL)` |
 | Change, operating point | Each unknown | `\|new − old\| ≤ VNTOL` (`ABSTOL` for a branch current), or `\|new − old\| ≤ RELTOL × (\|new\| + VNTOL)` |
 | Residual | Sum of the device currents in each node row, with the devices stamped again at the candidate solution | `\|sum\| ≤ RELTOL × largest term + ABSTOL` |
 | Residual | Each constraint row, in the same way | `\|sum\| ≤ RELTOL × largest term + VNTOL` |
@@ -298,9 +299,31 @@ for the chosen time step, not the accuracy of that step.
 
 The residual tests also allow 10⁻¹² of the sum of the magnitudes of a row's terms for rounding.
 
+**A transient step looks at the next change, not at the last one.** The devices stamped again at the
+candidate `x` give the residuals `F(x)`, and the factors of the last solve give `Δx` from
+`J Δx = −F(x)`: nearly the change that the next iteration would make, and so the error of `x`. A linear
+circuit passes in its first iteration. The last change would pass too early, because an iteration that
+starts near the solution moves little, however much of the way it leaves; the errors of many steps then add up in
+the charges. From the third iteration on, a step is also accepted when the last change is within the full tolerance,
+`RELTOL × max(|new|, |old|) + VNTOL` (`ABSTOL` for a current), or when the residuals are no larger than
+their rounding, 16 times the machine epsilon of the sum of the magnitudes. If the candidate does not pass, the same
+stamps are the system of the next iteration, so each iterate is evaluated once.
+[Tests](../tests/unit/test_transient_newton.cpp)
+
+**Fixed steps start close.** Newton's first guess is the parabola through the last three accepted points. After a
+corner of a source it is the last point, then the line through two; after a failed try it is the last point again.
+On smooth waveforms most steps take one iteration.
+
+**A BSIM4 transistor that hardly moved is not evaluated again.** While V<sub>GS</sub>, V<sub>DS</sub> and
+V<sub>BS</sub> stay within `V_T √(2 × 10⁻⁴ × RELTOL)` of the voltages of its last evaluation, 12 µV at the default
+`RELTOL`, a transient takes its currents and charges from their tangent there. A current that grows by the factor e in the
+thermal voltage V<sub>T</sub> is then off by at most 10⁻⁴ `RELTOL` of itself. The junctions and the
+overlap capacitances are computed at the voltages themselves, and an operating point or a DC sweep takes no tangents.
+[Tests](../tests/unit/test_bsim4_tangent.cpp)
+
 | Option | Default | Meaning |
 | --- | ---: | --- |
-| `RELTOL` | 10⁻³ | Relative tolerance of the change and of the residual |
+| `RELTOL` | 10⁻³ | Relative tolerance of the change and of the residual, and with it how far a BSIM4 tangent reaches |
 | `VNTOL` | 1 µV | Absolute tolerance of a voltage |
 | `ABSTOL` | 1 pA | Absolute tolerance of a current |
 | `ITL1` | 100 | Most iterations of an operating point |
@@ -941,31 +964,32 @@ solver choose between BE and BDF2 with `adaptive_order=true` and `max_order=2`.
 
 | Method | Step | Accepted steps | Newton iterations | Max voltage error | Median solve time |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `BE` | Fixed 1 µs | 10,000 | 10,692 | 0.184 mV | 12.97 ms |
-| `TRAP` | Fixed 1 µs | 10,000 | 10,692 | 0.000499 mV | 12.53 ms |
-| `GEAR2` | Fixed 1 µs | 10,000 | 10,692 | 0.00124 mV | 11.31 ms |
-| `GEAR3` | Fixed 1 µs | 10,000 | 10,692 | 0.000724 mV | 11.45 ms |
-| `NDF2` | Fixed 1 µs | 10,000 | 10,692 | 0.00073 mV | 12.84 ms |
-| `TR_BDF2` | Fixed 1 µs | 10,000 | 20,803 | 0.000499 mV | 25.43 ms |
-| `BE` | Fixed 15 µs | 667 | 1,334 | 2.75 mV | 0.98 ms |
-| `TRAP` | Fixed 15 µs | 667 | 1,334 | 0.136 mV | 0.96 ms |
-| `GEAR2` | Fixed 15 µs | 667 | 1,334 | 0.282 mV | 0.97 ms |
-| `GEAR3` | Fixed 15 µs | 667 | 1,334 | 0.179 mV | 0.98 ms |
-| `NDF2` | Fixed 15 µs | 667 | 1,334 | 0.18 mV | 0.97 ms |
-| `TR_BDF2` | Fixed 15 µs | 667 | 2,666 | 0.136 mV | 1.89 ms |
-| `BE` | Adaptive | 142 | 288 | 6.99 mV | 0.31 ms |
-| `TRAP` | Adaptive | 108 | 215 | 0.895 mV | 0.21 ms |
-| `GEAR2` | Adaptive | 108 | 217 | 1.07 mV | 0.21 ms |
-| `GEAR3` | Adaptive | 110 | 216 | 0.929 mV | 0.22 ms |
-| `NDF2` | Adaptive | 108 | 215 | 0.754 mV | 0.21 ms |
-| `TR_BDF2` | Adaptive | 108 | 436 | 0.939 mV | 0.35 ms |
-| Auto (BE / BDF2) | Adaptive | 108 | 217 | 1.07 mV | 0.21 ms |
+| `BE` | Fixed 1 µs | 10,000 | 10,000 | 0.184 mV | 5.07 ms |
+| `TRAP` | Fixed 1 µs | 10,000 | 10,000 | 0.000499 mV | 5.16 ms |
+| `GEAR2` | Fixed 1 µs | 10,000 | 10,000 | 0.00124 mV | 5.25 ms |
+| `GEAR3` | Fixed 1 µs | 10,000 | 10,000 | 0.000724 mV | 5.32 ms |
+| `NDF2` | Fixed 1 µs | 10,000 | 10,000 | 0.00073 mV | 5.26 ms |
+| `TR_BDF2` | Fixed 1 µs | 10,000 | 19,999 | 0.000499 mV | 9.04 ms |
+| `BE` | Fixed 15 µs | 667 | 667 | 2.75 mV | 0.34 ms |
+| `TRAP` | Fixed 15 µs | 667 | 667 | 0.136 mV | 0.35 ms |
+| `GEAR2` | Fixed 15 µs | 667 | 667 | 0.282 mV | 0.36 ms |
+| `GEAR3` | Fixed 15 µs | 667 | 667 | 0.179 mV | 0.37 ms |
+| `NDF2` | Fixed 15 µs | 667 | 667 | 0.18 mV | 0.35 ms |
+| `TR_BDF2` | Fixed 15 µs | 667 | 1,333 | 0.136 mV | 0.63 ms |
+| `BE` | Adaptive | 142 | 146 | 6.99 mV | 0.12 ms |
+| `TRAP` | Adaptive | 108 | 111 | 0.895 mV | 0.09 ms |
+| `GEAR2` | Adaptive | 108 | 112 | 1.07 mV | 0.09 ms |
+| `GEAR3` | Adaptive | 110 | 113 | 0.929 mV | 0.09 ms |
+| `NDF2` | Adaptive | 108 | 111 | 0.754 mV | 0.09 ms |
+| `TR_BDF2` | Adaptive | 108 | 218 | 0.939 mV | 0.13 ms |
+| Auto (BE / BDF2) | Adaptive | 108 | 112 | 1.07 mV | 0.09 ms |
 
-![RC charging cost and error for six methods. All adaptive runs of order 2 and 3 take about 0.2 ms with errors near 1 mV, TR-BDF2 0.35 ms.](figures/solver-cost.svg)
+![RC charging cost and error for six methods. All adaptive runs of order 2 and 3 take about 0.09 ms with errors near 1 mV, TR-BDF2 0.13 ms.](figures/solver-cost.svg)
 
 Both axes are logarithmic. Points farther left take less time, and lower
 points have smaller maximum voltage errors. The cross in each panel marks
-the same automatic-order run. The adaptive runs take about a fifth of the time of the fixed steps of
+the same automatic-order run. Every solve of this linear circuit takes one Newton iteration; the few
+more are those of the first steps, which compare two solutions. The adaptive runs take about a quarter of the time of the fixed steps of
 15 µs. Their errors, near 1 mV, are mostly those of the straight lines between points 100 µs apart.
 The next plot shows how the steps of GEAR2, NDF2 and the automatic order grow.
 
@@ -981,7 +1005,7 @@ error. Times depend on host load and the relative costs may change on another ci
 
 **Measurement procedure**
 
-Each run used the library of 2026-12-24 (macOS arm64,
+Each run used the library of 2026-12-26 (macOS arm64,
 GCC 16, Release), a fresh circuit and solver, and logging off. We timed only
 `solve()` and report the median of 21 runs per setting, rotating the order
 after one warm-up per setting. Other programs were running during timing.

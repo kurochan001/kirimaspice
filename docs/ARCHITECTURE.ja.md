@@ -321,6 +321,9 @@ g<sub>mb</sub> を求めます。式を変えると、導関数も一緒に変�
 電流則の確認、受け入れた点の履歴です。`MOSFET_BSIM3` と `MOSFET_BSIM4` は、最後の電圧での結果を覚えておき
 （`core::LastResult`、`core/last_result.hpp`）、温度やパラメータが変わると捨てます。複数のスレッドが
 同じデバイスを使う AC 解析では、この仕組みを使いません。
+過渡解析では、`MOSFET_BSIM4` は最後に評価した点のごく近くの電圧に対しても、その点での接線を使います
+（`evaluation_point`。`RELTOL` はソルバーが `Device::set_transient_tolerance` で渡します）。どこで評価したかは
+デバイスの状態の一部で、`save_state` と `checkpoint` が保存します。このため、やり直した歩は同じ数値になります。
 
 ## 方程式と線形ソルバー
 
@@ -390,7 +393,9 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   ノード、gmin は、書く行のすべてに行列の要素があるので（`rhs_rows_covered_by_matrix`）、走査しません。
   過渡解析の 1 ステップの Newton 反復も、そのステップの各デバイスの `stamp_transient` で
   同じ判定をします（`TransientSolver::check_convergence`）。そのため、書き込みはデバイスの履歴を変えては
-  いけません。履歴を進めるのは `accept_solution` です。
+  いけません。履歴を進めるのは `accept_solution` です。過渡解析ではこの判定が先で、`KclResidual` は要素を残し、
+  反復がもう 1 回要るときはそれが次の系になります。残差の和と手元の LU 因子から、次の反復で動く量を求め、
+  それで合否を決めます（[規則](SOLVER_ALGORITHMS.ja.md#収束を判定する)）。
 - **制限。** Newton 法の一歩全体は制限しません。SPICE と同じく、デバイスが自分の電圧を制限します。
   ダイオード、バイポーラトランジスタ（NPN と PNP）、JFET のゲート接合、レベル 1 と 3 の MOS のバルク接合は、反復の間に接合電圧が動く幅を
   制限し（`core::limit_junction_step`。SPICE と同じです）、IGBT は V<sub>CE</sub> を SPICE3 の FET の

@@ -401,6 +401,11 @@ law and for the history of an accepted point. `MOSFET_BSIM3` and
 `MOSFET_BSIM4` keep the results of the last voltages (`core::LastResult`,
 `core/last_result.hpp`) and forget them when the temperature or a parameter
 changes. An AC analysis, whose threads share the devices, does not use them.
+In a transient, `MOSFET_BSIM4` also takes the tangent at its last evaluation
+for voltages very close to it (`evaluation_point`; the solver passes `RELTOL`
+with `Device::set_transient_tolerance`). Where that evaluation was belongs to the
+state of the device, which `save_state` and `checkpoint` keep, so that a step
+taken again gives the same numbers.
 
 ## Equations and linear solvers
 
@@ -489,7 +494,11 @@ ground fails with them as without them.
   Newton iteration of a transient step takes the
   same test with each device's `stamp_transient` of that step
   (`TransientSolver::check_convergence`), so a stamp must not change the
-  device's history; `accept_solution` advances it.
+  device's history; `accept_solution` advances it. There it comes first:
+  `KclResidual` keeps the entries, which are the system of the next
+  iteration if one is needed, and its sums with the factors at hand give the step
+  that iteration would take. That step decides
+  ([the rule](SOLVER_ALGORITHMS.md#decide-that-the-iteration-has-converged)).
 - **Limiting.** The Newton step as a whole is not limited; as in SPICE,
   the devices limit their own voltages. The diode, the bipolar
   transistor (NPN and PNP), the JFET gate junctions and the MOS bulk junctions of levels 1 and 3 limit

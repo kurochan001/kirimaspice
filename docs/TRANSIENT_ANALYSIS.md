@@ -525,22 +525,30 @@ flowchart TD
     K -->|yes| M["Return failure status<br/>with any partial result"]
 ```
 
-At each Newton iteration, devices linearize their contributions and the
+The iterations start on the parabola through the last three accepted
+points. At each Newton iteration, devices linearize their contributions and the
 sparse solver solves `G x_new = b`. KLU checks whether it can reuse the
-previous factors at each iteration. Success requires
-small changes in both node voltages and source branch currents:
-
-```text
-voltage: |new-old| <= RELTOL * max(|new|, |old|) + VNTOL
-current: |new-old| <= RELTOL * max(|new|, |old|) + ABSTOL
-```
+previous factors at each iteration.
 
 The solver then re-stamps at the candidate solution using the same
 integration context and checks row residuals. The tolerance includes a
 relative scale from the largest device contribution, an absolute current
 or voltage tolerance as appropriate for the row, and a small floating-point
 roundoff allowance. Active device voltage limiting prevents acceptance.
-This catches cases where a small Newton update alone would be misleading.
+From the residuals and the factors at hand it computes what the next
+iteration would change. Success requires that to be small in both node
+voltages and source branch currents:
+
+```text
+voltage: |next change| <= 1e-4 * (RELTOL * |new| + VNTOL)
+current: |next change| <= 1e-4 * (RELTOL * |new| + ABSTOL)
+```
+
+Otherwise the same stamps are the system of the next iteration. From the
+third iteration on, a last change within the full tolerance is enough, and
+so are residuals as small as their rounding
+([why](SOLVER_ALGORITHMS.md#decide-that-the-iteration-has-converged)).
+A linear circuit takes one iteration for each step.
 
 If the selected non-BE method fails, fixed stepping first tries BE at the
 same size. If that fails too, it halves the step and retries, for up to
