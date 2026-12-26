@@ -984,7 +984,7 @@ TEST(ControlWaveforms, WhatIsRefused) {
     // These are taken (ControlRanges), and other parts of ngspice's language are not here
     EXPECT_EQ(message("let p[1] = 7"), "");
     EXPECT_EQ(message("let w = p[2,4]"), "");
-    for (const std::string name : {"avg", "norm", "fft"}) {
+    for (const std::string name : {"unwrap", "ifft", "fft"}) {
         EXPECT_EQ(message("let w = " + name + "(5)"),
                   "LET command failed for 'w': the function " + name + "() of ngspice is not implemented here\n");
     }
