@@ -479,7 +479,7 @@ bool saves_currents(const std::string& name) {
            name == "savecurrents_bsim4";
 }
 
-void parse_options_directive(const std::vector<std::string>& tokens, ParseState& state) {
+std::vector<std::string> parse_options_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .OPTION directive (ngspice-compatible)
     // Syntax: .OPTION optname=value switch optname=value ...
     // Supported options:
@@ -495,6 +495,7 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
     //   Gmin Stepping: gmin_stepping, gmin_steps, gmin_start, gmin_end
     //   Voltage Limiting: voltage_limiting
 
+    std::vector<std::string> unknown;
     for (size_t i = 1; i < tokens.size(); ++i) {
         const OptionText option = split_option(tokens[i]);
         const std::string& opt_name = option.name;
@@ -825,11 +826,12 @@ void parse_options_directive(const std::vector<std::string>& tokens, ParseState&
         else if (opt_name == "plotwinsize" || opt_name == "numdgt") {
         }
         else {
-            spdlog::warn("Unknown .OPTION parameter: {}", opt_name);
+            unknown.push_back(opt_name);
         }
     }
 
     spdlog::debug("Parsed .OPTION directive with {} parameters", tokens.size() - 1);
+    return unknown;
 }
 
 void parse_ic_directive(const std::vector<std::string>& tokens, ParseState& state) {

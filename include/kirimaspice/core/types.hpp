@@ -516,7 +516,8 @@ enum class ControlCommandType {
     WRDATA,     ///< wrdata <file> <signal> ...
     WRITE,      ///< write [<file>] [<signal> ...]
     SETPLOT,    ///< setplot <plot>, such as tran1
-    UNSET       ///< unset <variable>
+    UNSET,      ///< unset <variable>
+    OPTION      ///< option <name>[=<value>] ..., the options of the analyses from here on
 };
 
 /// Single control command
@@ -934,6 +935,8 @@ struct SimulationConfig {
     // Common settings
     Real temperature = 300.15; ///< Temperature [K] (27°C)
     bool temperature_explicitly_set = false; ///< True if temperature was set via .TEMP or .OPTIONS TEMP
+    /// The command option temp= of a .CONTROL block has set it, in place of the netlist's lines
+    bool temperature_by_command = false;
     Real gmin = 1e-12;         ///< Minimum conductance [S]
     /// .OPTIONS WNFLAG: W over NF, not W, chooses among the cards nch.1,
     /// nch.2, ... of a BSIM4 transistor
@@ -1153,8 +1156,8 @@ struct SimulationConfig {
         std::vector<ControlWaveformSweep<Distortion>> disto;
         // A single history belongs to the circuit, even when a solver copies the config.
         std::shared_ptr<parser::ControlAlterations> alterations;
-        /// The netlist as it was read before each `reset` of the .CONTROL block,
-        /// in order, each with the analyses that the commands up to that reset
+        /// The netlist as it was read before each `reset` or `option` of the .CONTROL
+        /// block, in order, each with the analyses that the commands up to that one
         /// ask for; this configuration belongs to the reading after the last.
         /// Their subcircuits are not expanded.
         std::vector<NetlistReading> before_reset;

@@ -353,7 +353,10 @@ void process_line(const std::string& raw_line, ParseState& state) {
             if (parse_tran_directive(tokens, state)) state.tran_lines.push_back(state.config->transient);
             return;
         }
-        if (directive == ".OPTION" || directive == ".OPTIONS") { parse_options_directive(tokens, state); return; }
+        if (directive == ".OPTION" || directive == ".OPTIONS") {
+            for (const auto& name : parse_options_directive(tokens, state)) spdlog::warn("Unknown .OPTION parameter: {}", name);
+            return;
+        }
         if (directive == ".IC") { parse_ic_directive(tokens, state); return; }
         if (directive == ".NODESET") { parse_nodeset_directive(tokens, state); return; }
         if (directive == ".PRINT") { parse_print_directive(tokens, state); return; }
@@ -822,7 +825,9 @@ public:
         auto result = at_temperature ? parse_at_temperature(lines, given, celsius, random)
                                      : parse_with_step(lines, given, {}, random);
         if (celsius) {
-            for (auto* config : configurations_of(result.config)) set_temperature(*config, core::celsius_to_kelvin(*celsius));
+            for (auto* config : configurations_of(result.config)) {
+                if (!config->temperature_by_command) set_temperature(*config, core::celsius_to_kelvin(*celsius));
+            }
         }
         return result;
     }
@@ -881,7 +886,9 @@ private:
         // the values, or is set by a command of a .CONTROL block
         Real assumed = celsius.value_or(written_temperature(*content));
         auto result = read(assumed);
-        const auto temperature_of = [](const SimulationConfig& config) {
+        const auto temperature_of = [&assumed](const SimulationConfig& config) {
+            // What option temp has set was known to the reading (parse_circuit)
+            if (config.temperature_by_command) return assumed;
             return celsius_of(config.temp_sweep.enabled && !config.temp_sweep.temperatures.empty()
                                   ? config.temp_sweep.temperatures.front() : config.temperature);
         };
@@ -921,6 +928,12 @@ private:
     static void let_read_at_temperature(SimulationConfig& config, std::size_t k,
                                         const std::shared_ptr<const std::string>& content, const Parameters& given,
                                         const std::shared_ptr<DrawnNumbers>& numbers) {
+        if (config.temperature_by_command) {
+            // The commands before option temp have run at the netlist's own
+            // temperature. Only a sweep asks for others, of this reading alone.
+            config.read_at_temperature = [read = config.read_with_parameters](Real kelvin) { return read({}, kelvin); };
+            return;
+        }
         config.read_at_temperature = [content, given, numbers, k,
                                       alterations = config.control_sweeps.alterations](Real kelvin) {
             const util::QuietLog quiet(spdlog::level::err);  // the first reading gave its messages
@@ -986,12 +999,24 @@ private:
     NetlistParseResult parse_circuit(const std::shared_ptr<const std::string>& content,
                                      const std::unordered_map<std::string, Real>& initial_params,
                                      const RandomNumbers& random, bool before_steps) {
-        const auto read = [&](const std::vector<AlteredParameter>& altered) {
-            const auto numbers = std::make_shared<DrawnNumbers>(random);
-            auto netlist = read_circuit(*content, initial_params, DrawnNumbers::from_the_first(numbers), altered);
-            netlist->read_again = [content, initial_params, altered, numbers](
+        const auto read = [&](const ReadingChanges& changes, const ControlledNetlist* same_numbers) {
+            const auto numbers = same_numbers ? same_numbers->numbers : std::make_shared<DrawnNumbers>(random);
+            // The options of the commands stand behind those of the netlist
+            const auto text = changes.options.empty()
+                ? content : std::make_shared<const std::string>(*content + "\n" + changes.options);
+            auto first = initial_params;
+            if (const auto celsius = first.find(kTemperatureName); changes.temperature && celsius != first.end()) {
+                celsius->second = celsius_of(*changes.temperature);
+            }
+            auto netlist = read_circuit(*text, first, DrawnNumbers::from_the_first(numbers), changes.parameters);
+            netlist->numbers = numbers;
+            if (changes.temperature) {
+                set_temperature(netlist->config, *changes.temperature);
+                netlist->config.temperature_by_command = true;
+            }
+            netlist->read_again = [content = text, first, altered = changes.parameters, numbers](
                                       const std::map<std::string, Real>& parameters, Real kelvin) {
-                auto given = initial_params;
+                auto given = first;
                 auto others = altered;
                 for (const auto& [name, value] : parameters) {
                     std::erase_if(given, [&](const auto& p) { return util::equals_icase(p.first, name); });
@@ -1012,7 +1037,7 @@ private:
             return netlist;
         };
         std::vector<std::unique_ptr<ControlledNetlist>> readings;
-        readings.push_back(read({}));
+        readings.push_back(read({}, nullptr));
         const bool controlled = readings.front()->config.control_block.has_value();
         if (controlled) execute_control_commands(readings, read);
 

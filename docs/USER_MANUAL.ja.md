@@ -309,6 +309,7 @@ RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
 | AC で利得を dB で求める | `print db(v(out)/v(in))` |
 | 条件で分け、繰り返す | `if x > 1`、`while`、`repeat 5`、`foreach r 1k 2k` |
 | 素子や、ネットリストのパラメーターを変える | `alter R1 = 2k`。パラメーターは `alterparam rv=2k` の後に `reset` |
+| 温度など、オプションを変える | `option temp=125 reltol=1e-4` |
 | 直前より前の解析を読む | `tran1.v(out)`、または `setplot tran1` |
 | 1 行を表示する、表か raw ファイルを書く | `echo x is $&x`、`wrdata out.txt v(out) p`、`write out.raw v(out) p` |
 
@@ -316,6 +317,7 @@ RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
 [波形](REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)、
 [範囲と数の並び](REFERENCE_MANUAL.ja.md#control-ブロックで波形の一部を使う)、[複素数](REFERENCE_MANUAL.ja.md#コマンドで複素数を使う)、
 [パラメーターの変更](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)、
+[オプションの変更](REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)、
 [表のファイル](REFERENCE_MANUAL.ja.md#表のファイルwrdata)、[raw ファイル](REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)。
 
 ### すべての解析を繰り返す

@@ -30,12 +30,16 @@ public:
 
     /// The settings of the circuit as those of `other`, the alterations of
     /// the same netlist read another time
-    void follow(const ControlAlterations& other) { seek(other.applied_); }
+    void follow(const ControlAlterations& other) { seek(std::min(other.applied_, changes_.size())); }
 
     /// The settings that this circuit has now, made in `circuit`: the same
     /// netlist read again without its commands. A device that is not there,
     /// by an .IF, has none.
     void repeat_in(const circuit::CircuitGraph& circuit) const;
+
+    /// Makes here the alterations in force of `other`, whose circuit is
+    /// another reading of the netlist; `circuit` is the one of this
+    void take_over(const ControlAlterations& other, const circuit::CircuitGraph& circuit);
 
 private:
     struct Change {
@@ -47,6 +51,9 @@ private:
     std::vector<Change> changes_;
     std::size_t applied_ = 0;
     void seek(std::size_t target);
+    /// For each change in force whose device `circuit` has: that device and the change
+    void for_each_in(const circuit::CircuitGraph& circuit,
+                     const std::function<void(const std::shared_ptr<devices::Device>&, const Change&)>& use) const;
 };
 
 } // namespace kirimaspice::parser

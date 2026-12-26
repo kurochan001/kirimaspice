@@ -343,6 +343,7 @@ passes 1 V after 50 µs × ln(1/0.6) = 25.54 µs. ngspice-47 reads the same netl
 | get a gain in dB in AC | `print db(v(out)/v(in))` |
 | decide and repeat | `if x > 1`, `while`, `repeat 5`, `foreach r 1k 2k` |
 | change an element, or a parameter of the netlist | `alter R1 = 2k`; `alterparam rv=2k` and then `reset` |
+| change the temperature or another option | `option temp=125 reltol=1e-4` |
 | read an analysis before the last one | `tran1.v(out)`, or `setplot tran1` |
 | write a line, or a table or a raw file | `echo x is $&x`, `wrdata out.txt v(out) p`, `write out.raw v(out) p` |
 
@@ -351,6 +352,7 @@ The rules are in the Reference Manual: [numbers](REFERENCE_MANUAL.md#numbers-fro
 [ranges and rows](REFERENCE_MANUAL.md#ranges-points-and-rows-in-a-control-block),
 [complex numbers](REFERENCE_MANUAL.md#complex-numbers-in-the-commands),
 [other parameter values](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block),
+[other options](REFERENCE_MANUAL.md#other-options-in-a-control-block),
 [table files](REFERENCE_MANUAL.md#table-files-wrdata) and [raw files](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write).
 
 ### Repeat every analysis

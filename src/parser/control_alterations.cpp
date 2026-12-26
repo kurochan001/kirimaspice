@@ -33,16 +33,32 @@ void ControlAlterations::seek(std::size_t target) {
     }
 }
 
-void ControlAlterations::repeat_in(const circuit::CircuitGraph& circuit) const {
-    std::unordered_map<std::string, devices::Device*> devices;
-    for (const auto& device : circuit.get_devices()) devices[device->name()] = device.get();
+void ControlAlterations::for_each_in(
+    const circuit::CircuitGraph& circuit,
+    const std::function<void(const std::shared_ptr<devices::Device>&, const Change&)>& use) const {
+    if (applied_ == 0) return;
+    std::unordered_map<std::string, std::shared_ptr<devices::Device>> devices;
+    for (const auto& device : circuit.get_devices()) devices[device->name()] = device;
     for (std::size_t k = 0; k < applied_; ++k) {
-        const auto& change = changes_[k];
-        const auto same = devices.find(change.device->name());
-        if (same != devices.end() && !same->second->set_parameter(change.parameter, change.value)) {
-            throw std::runtime_error("cannot repeat ALTER parameter on " + change.device->name());
-        }
+        const auto same = devices.find(changes_[k].device->name());
+        if (same != devices.end()) use(same->second, changes_[k]);
     }
+}
+
+static void require_repeated(bool done, const devices::Device& device) {
+    if (!done) throw std::runtime_error("cannot repeat ALTER parameter on " + device.name());
+}
+
+void ControlAlterations::repeat_in(const circuit::CircuitGraph& circuit) const {
+    for_each_in(circuit, [](const auto& device, const Change& change) {
+        require_repeated(device->set_parameter(change.parameter, change.value), *device);
+    });
+}
+
+void ControlAlterations::take_over(const ControlAlterations& other, const circuit::CircuitGraph& circuit) {
+    other.for_each_in(circuit, [this](const auto& device, const Change& change) {
+        require_repeated(assign(device, change.parameter, change.value), *device);
+    });
 }
 
 } // namespace kirimaspice::parser

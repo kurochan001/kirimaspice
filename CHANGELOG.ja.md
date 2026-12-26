@@ -4,6 +4,13 @@
 
 ## 未リリース
 
+**既存のネットリストの結果が変わることがあります。** `.control` ブロックに `option temp=125` や `set reltol=1e-5` があるネットリストは、
+これまでネットリストの行の設定で計算していましたが、いまはこの値で計算します。
+
+- **コマンド `option` と `set` で、その後の解析のオプションと温度を変えられます。** `option temp=$t reltol=1e-5` のように書き、
+  ngspice-47 と同じく `reset` まで働きます。これまで、`option` は警告で名指しし、`set temp=125` はログに記録するだけで、どちらも
+  効きませんでした。
+  [control ブロックでオプションを変える](docs/REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)
 - **`.control` ブロックのコマンド `write` で raw ファイルを書けます。** `write out.raw` は直前の解析の全部の信号を、
   `write out.raw v(out) v(a)-v(b) p` は名指した信号を書きます。式と `let` の波形も書けます。形は ngspice-47 と同じで、
   バイナリか、`set filetype=ascii` の後ならテキストです。これまでは、警告で名指しするだけで、何も書きませんでした。

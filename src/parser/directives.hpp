@@ -39,7 +39,8 @@ bool is_off(const OptionText& option);
 /// the inner currents of one MOSFET model, SAVECURRENTS_BSIM4
 /// (read_output_probes)
 bool saves_currents(const std::string& name);
-void parse_options_directive(const std::vector<std::string>& tokens, ParseState& state);
+/// Returns the names that are no options, for a message.
+std::vector<std::string> parse_options_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_ic_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_nodeset_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_print_directive(const std::vector<std::string>& tokens, ParseState& state);

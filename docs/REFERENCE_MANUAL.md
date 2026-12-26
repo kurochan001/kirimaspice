@@ -2333,7 +2333,8 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   `wrdata` writes signals of the analysis before it to a [table in a file](#table-files-wrdata), and `write` to a
   [raw file](#raw-files-of-a-control-block-write).
   `setplot tran1` turns `print`, `wrdata` and `write` to an earlier analysis, by the name that ngspice
-  gives its result. `plot` is logged and not executed, and so is `set`, but for the variables of `wrdata` and `write`.
+  gives its result. `option` and `set` [change the options](#other-options-in-a-control-block), such as `temp`, for the analyses
+  after them. `plot` is logged and not executed, and so is `set` with a variable that is neither an option nor one of `wrdata` and `write`.
 - An analysis line counts as every other directive
   does: joined to its `+` continuation lines, in the text of `.INCLUDE`
   and `.LIB` files, in the branch of `.IF` that is taken; a comment never
@@ -2676,13 +2677,42 @@ end
 - **What stays over a `reset`:** the variables of `let`, `set` and `foreach`, and the results: `print`, `meas` and
   `wrdata` after it still belong to the analysis before it, and `setplot tran1` finds it.
 - **Lines of analyses** that run after the block, because it has no `run`, run once, with the values of the last `reset`.
-- A `PARAM` measure over several analyses takes those between two `reset`.
+- A `PARAM` measure over several analyses takes those between two `reset`, or [`option`](#other-options-in-a-control-block).
 - The [random functions](#random-functions) keep their nominal values. ngspice draws new numbers at each `reset`;
   here [`.MC`](#directives) does that.
 - `alterparam` stands above the value of a `.STEP`.
 
 These rules are those of ngspice-47 (run 2026-12-26), but for the random numbers and `.STEP`. For one element, `alter` is enough
 and needs no `reset`.
+
+### Other options in a `.control` block
+
+`option` changes the [options](#options) and the temperature for the analyses after it:
+
+```spice
+.control
+foreach t -40 27 125
+  option temp = $t
+  op
+  print v(out)
+end
+option temp=27 reltol=1e-5
+tran 10n 1m
+.endc
+```
+
+- **It acts from the next analysis until a `reset`,** also on the lines of analyses that run after the block. It stands above
+  `.OPTIONS` and `.TEMP`: a list of `.TEMP` is only for the analyses before it.
+- **`set temp=125` does the same.** The two commands are one, and take names and values as `.OPTIONS` does, with the same
+  warnings. `options` is another name for `option`. The variables that shape the files of [`wrdata`](#table-files-wrdata) and
+  [`write`](#raw-files-of-a-control-block-write), such as `numdgt`, may stand in either. Another variable of `set` has no effect.
+- **A value** is a word (`125`, `$t`, `$&x`) or an expression in braces, `option temp={t0+50}`, which ngspice-47 does not
+  take. `option temp 125`, without the `=`, changes nothing and gives a warning.
+- What `alter` changed and the variables of `let` stay. A new value of `alterparam` still waits for the `reset`.
+- `option` alone, which lists the settings in ngspice, gives a message only. `unset temp` changes nothing; ngspice-47 stops
+  there, or goes on at 0 °C.
+
+The other rules are those of ngspice-47 (run 2026-12-27).
 
 ## Options
 

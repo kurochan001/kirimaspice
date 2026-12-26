@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -123,6 +124,15 @@ struct AlteredParameter {
     std::size_t line;        // of the command
 };
 
+// What the commands of a .CONTROL block change in a netlist that is read again
+struct ReadingChanges {
+    std::vector<AlteredParameter> parameters;  // alterparam, from the last reset on
+    std::string options;                       // option and set: the text of their .OPTIONS lines
+    std::optional<Real> temperature;           // [K], of option temp
+};
+
+class DrawnNumbers;  // in netlist_parser.cpp
+
 // The netlist as it was read, on which the commands of its .CONTROL block work
 struct ControlledNetlist {
     std::unique_ptr<circuit::CircuitGraph> circuit;
@@ -140,10 +150,12 @@ struct ControlledNetlist {
     /// reads the netlist again for each value of a .STEP: the commands from
     /// there on have their results then.
     std::function<NetlistReading()> read_for_analysis;
+    std::shared_ptr<DrawnNumbers> numbers;  // that the random functions have given
 };
 
-// Reads the netlist with other values of parameters
-using NetlistReader = std::function<std::unique_ptr<ControlledNetlist>(const std::vector<AlteredParameter>&)>;
+// Reads the netlist with changes, and with the random numbers of another
+// reading or, without one, with the next
+using NetlistReader = std::function<std::unique_ptr<ControlledNetlist>(const ReadingChanges&, const ControlledNetlist*)>;
 
 std::vector<std::string> waveform_arguments(const std::vector<std::string>& tokens, std::size_t first);
 std::string preprocess_control_blocks(

@@ -213,7 +213,8 @@ solver.
    `select` undoes or replays the changes between two requests.
    `LineAnalyses` adds the lines of the netlist, where `run` stands or at
    the end. A `reset` runs steps 2 to 6 again with the parameters of `alterparam`,
-   and the commands go on with the new circuit. The program then runs the
+   and an `option` with its options behind the lines of the netlist and the changes of `alter` made again
+   (`ReadingChanges`); the commands go on with the new circuit. The program then runs the
    analyses of each `ControlledNetlist` in turn (`ControlSweeps::before_reset`).
    A command that needs a result, `let x=v(b)[3]`, runs the analysis before it at once
    (`solvers::run_requested_analysis`, on a circuit read again for it), and leaves the result in

@@ -221,9 +221,9 @@ ngspice について書いていることは、それぞれのマニュアルに
   同じく、交差を数え始める位置です。ngspice-45.2 は DC では `TD` を見ません。0〜2 V の v(out) = V1/2 で
   `when v(out)=0.4 td=1.5` は、ngspice-45.2 では 0.8 V、ここでは失敗です（2026-11-29 に実行）。
 - **`.control` ブロックの `op`、`dc`、`tran`、`ac`、`tf`、`sens`、`pz`、`noise`、`disto`、`sp`、`run` は、書かれた順に実行します。**
-  素子の値は、そのコマンドの時点のものです。`set` の変数のうち、働くのは [`wrdata`](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata) と
-  [`write`](docs/REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite) のファイルの形を
-  決めるものだけです。ほかの変数と `plot` は、ログに記録するだけで使いません。`linearize` や `display` など、プログラムの知らない
+  素子の値は、そのコマンドの時点のものです。`set` の変数のうち、働くのは、[オプション](docs/REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)と、
+  [`wrdata`](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata) と [`write`](docs/REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite) の
+  ファイルの形を決めるものだけです。ほかの変数と `plot` は、ログに記録するだけで使いません。`linearize` や `display` など、プログラムの知らない
   コマンドは警告で名指しします。`quit` と `exit` でブロックが終わります。
   ngspice-47 は、ブロックの後に必ず、ネットリストの解析の行を実行します。ここでは、`run` の後と、同じ解析のコマンドがブロックに
   あるときは実行しません。`sp` は、最後のものだけを実行します。

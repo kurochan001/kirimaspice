@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+**Results of existing netlists can change:** a netlist whose `.control` block has `option temp=125` or `set reltol=1e-5`
+was computed with the settings of its lines before, and is computed with these now.
+
+- **The commands `option` and `set` change the options** and the temperature for the analyses after them, until a `reset`,
+  as in ngspice-47: `option temp=$t reltol=1e-5`. Before, `option` was named in a warning and `set temp=125`
+  only in the log, and neither had an effect.
+  [Other options in a control block](docs/REFERENCE_MANUAL.md#other-options-in-a-control-block)
 - **The command `write` of a `.control` block writes raw files:** `write out.raw` has all signals of the analysis before
   it, `write out.raw v(out) v(a)-v(b) p` those named, also expressions and waveforms of `let`, in the form of ngspice-47, binary or
   with `set filetype=ascii` as text. It was named in a warning before, and nothing was written.

@@ -15,6 +15,7 @@
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/expression_operators.hpp"
+#include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/util/source_syntax.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
@@ -205,6 +206,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
     } else if (keyword == "SET") {
         cmd.type = ControlCommandType::SET;
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "OPTION" || keyword == "OPTIONS") {
+        cmd.type = ControlCommandType::OPTION;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
     } else if (keyword == "UNSET") {
         cmd.type = ControlCommandType::UNSET;
@@ -397,10 +401,11 @@ static std::string printed(const CommandValue& number, fmt::string_view format) 
 // All of them, the set variables and the plots outlast a reset (run 2026-12-26).
 // A measure of an analysis is a scalar of its plot.
 struct ControlBindings {
-    // The netlist as read at first and by each reset: the commands work on the last
+    // The netlist as read at first and by each reset and option: the commands work on the last
     std::vector<std::unique_ptr<ControlledNetlist>>& readings;
     const NetlistReader& read;
     std::vector<AlteredParameter> altered;  // for the next reset
+    ReadingChanges changes;                 // of the last reading
     ControlledNetlist& now() const { return *readings.back(); }
     ExpressionEvaluator& evaluator() const { return now().evaluator; }
 
@@ -1044,13 +1049,37 @@ struct ControlBindings {
     // reset: the netlist is read again with the values of alterparam. What
     // alter changed has its value of the netlist again.
     void reset(std::size_t line) {
+        changes = {.parameters = altered, .options = {}, .temperature = {}};
         try {
-            readings.push_back(read(altered));
+            readings.push_back(read(changes, nullptr));
         } catch (const ParseError&) {
             throw;
         } catch (const std::exception& e) {
             throw ParseError(fmt::format("reset: {}", e.what()), line);
         }
+        begin_reading();
+    }
+
+    // option: the netlist is read again with `more` .OPTIONS lines or another
+    // temperature, and keeps what alter changed
+    void change_options(const std::string& more, std::optional<Real> temperature, const ControlCommand& cmd) {
+        changes.options += more;
+        if (temperature) changes.temperature = temperature;
+        std::unique_ptr<ControlledNetlist> next;
+        try {
+            const util::QuietLog quiet(spdlog::level::err);  // the first reading gave its messages
+            next = read(changes, &now());
+            next->alterations.take_over(now().alterations, *next->circuit);
+        } catch (const std::exception& e) {
+            throw ParseError(fmt::format("{}: {}", cmd.raw_command, e.what()), cmd.line_number);
+        }
+        // Only the first reading has the commands, and nothing else a reading without an analysis
+        if (readings.size() > 1 && now().config.control_sweeps.order.empty()) readings.pop_back();
+        readings.push_back(std::move(next));
+        begin_reading();
+    }
+
+    void begin_reading() {
         named.clear();
         for (const auto& [name, value] : variables) evaluator().set_variable(name, value);
     }
@@ -1299,14 +1328,41 @@ static void alter_parameter(ControlBindings& bindings, const ControlCommand& cmd
     bindings.altered.push_back(std::move(altered));
 }
 
-// set and unset: the variables that shape the files of wrdata and write. The others are
-// logged and not used.
-static void set_control_variable(ControlBindings& bindings, std::vector<std::string> args, bool on) {
-    if (!bindings.expand_arguments(args)) return;
-    const auto text = fmt::format("{}", fmt::join(args, " "));
-    const auto equal = text.find('=');
-    const auto name = util::to_upper_copy(util::trim_copy(text.substr(0, equal)));
-    auto& format = bindings.file_format;
+// One of the words of set, unset and option
+struct Setting {
+    std::string name;
+    std::optional<std::string> value;  // behind an =
+    std::string text() const { return value ? name + "=" + *value : name; }
+};
+
+// name, name=value or name = value; a value in brackets may have blanks
+static std::vector<Setting> read_settings(const std::string& text) {
+    std::vector<Setting> settings;
+    const auto word_at = [&](std::size_t begin, bool value) {
+        const auto closing = value ? std::string_view("{}()\"\"''").find(text[begin]) : std::string_view::npos;
+        if (closing != std::string_view::npos && closing % 2 == 0) {
+            const auto close = text.find("{}()\"\"''"[closing + 1], begin + 1);
+            if (close != std::string::npos) return close + 1;
+        }
+        return std::min(text.find_first_of(value ? " \t" : " \t=", begin), text.size());
+    };
+    for (std::size_t at = 0; (at = text.find_first_not_of(" \t", at)) != std::string::npos;) {
+        auto end = word_at(at, false);
+        settings.push_back({text.substr(at, end - at), std::nullopt});
+        at = end;
+        const auto equal = text.find_first_not_of(" \t", at);
+        if (equal == std::string::npos || text[equal] != '=') continue;
+        at = std::min(text.find_first_not_of(" \t", equal + 1), text.size());
+        end = at == text.size() ? at : word_at(at, true);
+        settings.back().value = text.substr(at, end - at);
+        at = end;
+    }
+    return settings;
+}
+
+// The variables that shape the files of wrdata and write. Returns whether it is one of them
+static bool set_file_variable(DataFileRequest& format, const Setting& setting, bool on) {
+    const auto name = util::to_upper_copy(setting.name);
     if (name == "WR_SINGLESCALE") {
         format.one_scale = on;
     } else if (name == "WR_VECNAMES") {
@@ -1314,20 +1370,69 @@ static void set_control_variable(ControlBindings& bindings, std::vector<std::str
     } else if (name == "APPENDWRITE") {
         format.append = on;
     } else if (name == "FILETYPE") {
-        const auto type = on && equal != std::string::npos ? util::to_upper_copy(util::trim_copy(text.substr(equal + 1))) : "BINARY";
+        const auto type = on && setting.value ? util::to_upper_copy(*setting.value) : "BINARY";
         if (type != "ASCII" && type != "BINARY") {
-            spdlog::warn("set {}: the type of a raw file is ascii or binary", text);
-            return;
+            spdlog::warn("set {}: the type of a raw file is ascii or binary", setting.text());
+            return true;
         }
         format.ascii = type == "ASCII";
     } else if (name == "NUMDGT") {
-        const auto digits = on && equal != std::string::npos ? safe_stoi(text.substr(equal + 1), "numdgt")
-                                                             : std::optional(DataFileRequest{}.digits);
-        if (!digits) return;
-        format.digits = std::clamp(*digits, 1, std::numeric_limits<Real>::max_digits10 - 1);
+        const auto digits = on && setting.value ? safe_stoi(*setting.value, "numdgt") : std::optional(DataFileRequest{}.digits);
+        if (digits) format.digits = std::clamp(*digits, 1, std::numeric_limits<Real>::max_digits10 - 1);
     } else {
-        spdlog::info("{}: the variable is not used: {}", on ? "SET" : "UNSET", text);
+        return false;
     }
+    return true;
+}
+
+// set, unset and option. As in ngspice-47 (run 2026-12-27), set and option are
+// one for an option of .OPTIONS, which they change from the next analysis on.
+// The other variables of set are logged and not used.
+static void change_settings(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    const bool on = cmd.type != ControlCommandType::UNSET, option = cmd.type == ControlCommandType::OPTION;
+    if (option && args.empty()) {
+        spdlog::warn("{}: it lists no options here; it changes them, option reltol=1e-4", cmd.raw_command);
+        return;
+    }
+    std::string lines;
+    SimulationConfig config;
+    for (auto& setting : read_settings(fmt::format("{}", fmt::join(args, " ")))) {
+        if (set_file_variable(bindings.file_format, setting, on)) continue;
+        if (!on) {
+            spdlog::info("UNSET: the variable is not used: {}", setting.text());
+            continue;
+        }
+        if (setting.value && setting.value->size() > 1 && setting.value->front() == '{' && setting.value->back() == '}') {
+            try {
+                setting.value = fmt::format("{}", bindings.evaluate(setting.value->substr(1, setting.value->size() - 2)));
+            } catch (const std::exception& e) {
+                spdlog::error("{}: {}", cmd.raw_command, e.what());
+                continue;
+            }
+        }
+        // Read here for the messages, and for the temperature, which is that of the whole reading
+        ParseState state;
+        state.config = &config;
+        state.line_number = cmd.line_number;
+        const std::vector<std::string> line = {".OPTIONS", setting.text()};
+        if (const auto unknown = parse_options_directive(line, state); !unknown.empty()) {
+            if (option) {
+                spdlog::warn("{}: unknown option {}", cmd.raw_command, setting.name);
+            } else {
+                spdlog::info("SET: the variable is not used: {}", setting.text());
+            }
+            continue;
+        }
+        const auto name = util::to_lower_copy(setting.name);
+        if (name == "temp") continue;
+        // The reader takes these two before the elements
+        if ((name == "tnom" || name == "wnflag") && !safe_stod(setting.value.value_or(""), name)) continue;
+        lines += fmt::format("{} {}\n", line[0], line[1]);
+    }
+    const auto temperature = config.temperature_explicitly_set ? std::optional(config.temperature) : std::nullopt;
+    if (!lines.empty() || temperature) bindings.change_options(lines, temperature, cmd);
 }
 
 // setplot <plot>: that wrdata, write and print take from here on, until the next analysis
@@ -1810,7 +1915,8 @@ static size_t execute_commands_range(
 
             case ControlCommandType::SET:
             case ControlCommandType::UNSET:
-                set_control_variable(bindings, cmd.args, cmd.type == ControlCommandType::SET);
+            case ControlCommandType::OPTION:
+                change_settings(bindings, cmd);
                 break;
 
             case ControlCommandType::SETPLOT:

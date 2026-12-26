@@ -371,6 +371,8 @@ commit.
   ([command line and output](KNOWN_ISSUES.md#command-line-and-output)).
 - [x] **Table files with `wrdata`** (S), in the form of ngspice-47 (`output::write_data_table`)
   ([form](docs/REFERENCE_MANUAL.md#table-files-wrdata)).
+- [x] **Options from the commands `option` and `set`** (S), until a `reset`
+  ([rules](docs/REFERENCE_MANUAL.md#other-options-in-a-control-block)).
 - [x] **Raw files with `write`** (S), with the names and plots of ngspice-47 (`output::write_raw_plot`)
   ([form](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)).
 - [x] **`run_netlist` of the Python tools with relative `.include`** (S):

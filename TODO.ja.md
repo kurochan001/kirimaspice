@@ -276,6 +276,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   整えます（[コマンドラインと出力](KNOWN_ISSUES.ja.md#コマンドラインと出力)）。
 - [x] **`wrdata` の表のファイル**（S）。ngspice-47 と同じ書式です（`output::write_data_table`）
   （[書式](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata)）。
+- [x] **コマンド `option` と `set` のオプション**（S）。`reset` まで働きます
+  （[規則](docs/REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)）。
 - [x] **`write` の raw ファイル**（S）。名前とプロットは ngspice-47 と同じです（`output::write_raw_plot`）
   （[書式](docs/REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)）。
 - [x] **Python ツールの `run_netlist` で相対の `.include` を使えるようにする**（S）。`run_file` は

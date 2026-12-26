@@ -177,7 +177,8 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 7. `.CONTROL` のコマンドを処理します。`ControlAlterations` は成功した `alter` の変更履歴と、
    `AnalysisRequest` はその前にある変更の数を記録します。`select` は、二つの解析の間にある変更だけを、戻すか再適用します。
    ネットリストの行の解析は、`run` の場所か最後に、`LineAnalyses` が加えます。`reset` は、`alterparam` のパラメーターで
-   手順 2〜6 をもう一度行い、続きのコマンドは新しい回路に対して働きます。プログラムは、読み込みごとの `ControlledNetlist` の
+   手順 2〜6 をもう一度行います。`option` は、そのオプションをネットリストの行の後に加えて同じことを行い、`alter` の変更も
+   もう一度加えます（`ReadingChanges`）。続きのコマンドは新しい回路に対して働きます。プログラムは、読み込みごとの `ControlledNetlist` の
    解析を順に実行します（`ControlSweeps::before_reset`）。
    `let x=v(b)[3]` のように結果の要るコマンドは、直前の解析をその場で実行します（`solvers::run_requested_analysis`。そのために
    読み直した回路を使います）。結果は `AnalysisRequest::result` に残り、プログラムは後で、計算し直さずにそこから出力を書きます。
