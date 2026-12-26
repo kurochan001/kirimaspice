@@ -339,6 +339,12 @@ std::pair<Real, Real> BSIM4JunctionTrap::evaluate(Real voltage) const {
     return {-current_scale * excess, -current_scale * slope * dx};
 }
 
+Real BSIM4JunctionDiode::steepest() const {
+    Real least = saturation_current != 0.0 ? thermal_voltage : std::numeric_limits<Real>::infinity();
+    for (std::size_t i = 0; i < trap_count; ++i) least = std::min(least, std::abs(traps[i].emission_voltage));
+    return least;
+}
+
 std::pair<Real, Real> BSIM4JunctionDiode::evaluate(Real voltage) const {
     auto [current, slope] = diffusion_current(voltage);
     for (std::size_t i = 0; i < trap_count; ++i) {

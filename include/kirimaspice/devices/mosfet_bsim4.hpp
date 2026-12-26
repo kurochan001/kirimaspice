@@ -246,18 +246,26 @@ private:
         Real scale() const { return nonlinear_charge ? 1.0 : capacitance; }
         Real charge() const { return nonlinear_charge.value_or(capacitance * voltage); }
     };
-    static std::array<CapacitiveBranch, 5> capacitive_branches(const BSIM4Capacitances& c, const Voltages& v);
+    /// The branches at v, on the tangent c to those at the voltages `at`
+    static std::array<CapacitiveBranch, 5> capacitive_branches(const BSIM4Capacitances& c, const Voltages& at,
+                                                               const Voltages& v);
     void add_gmin(System& system) const;
     /// The analysis that a stamp is for: only the transient takes tangents
     enum class Analysis { DC, TRANSIENT };
     /// The currents of the channel, of the junctions and of the gate
     void add_currents(System& system, const DenseVector& node_voltages, Analysis analysis) const;
 
-    /// What the time integration takes at some voltages
-    struct Charges {
+    /// The charges at some voltages
+    struct Evaluation {
         BSIM4Capacitances branches;  ///< Overlaps and junctions
         BSIM4Terminals terminal{};   ///< Charges of the intrinsic device [C]
         BSIM4ChargeJacobian slopes{};
+    };
+    /// What the time integration takes at some voltages
+    struct Charges {
+        std::array<CapacitiveBranch, 5> branches;
+        BSIM4Terminals terminal;
+        const BSIM4ChargeJacobian& slopes;
     };
     /// With TRNQSMOD = 1 the channel's charge q follows its value qe in
     /// equilibrium with dq/dt = rate (qe - q)
@@ -281,21 +289,14 @@ private:
     // Those of the last voltages are kept: only for the stamps and the
     // acceptance of a solution, where one thread at a time has the device
     const BSIM4OperatingPoint& operating_point(const BSIM4Terminals& voltages) const;
-    /// With the charges of the intrinsic device from their tangent at
-    /// evaluated_at, those of the overlaps and the junctions at the voltages
-    const Charges& charges(const Voltages& voltages, const BSIM4Terminals& evaluated_at) const;
-    struct IntrinsicCharges {
-        BSIM4Terminals charge{};
-        BSIM4ChargeJacobian slopes{};
-    };
-    struct ChargeArgument {
-        Voltages voltages;
-        BSIM4Terminals evaluated_at{};
-        bool operator==(const ChargeArgument&) const = default;
-    };
+    const Evaluation& evaluated_charges(const Voltages& at) const;
+    /// The charges at v, on their tangent at evaluation_point(v)
+    Charges charges(const Voltages& v) const;
+    using JunctionCurrents = std::array<std::pair<Real, Real>, 2>;  ///< Current and slope at the drain and at the source
+    const JunctionCurrents& junction_currents(const Voltages& v) const;
     mutable core::LastResult<BSIM4Terminals, BSIM4OperatingPoint> last_point_;
-    mutable core::LastResult<BSIM4Terminals, IntrinsicCharges> last_intrinsic_charges_;
-    mutable core::LastResult<ChargeArgument, Charges> last_charges_;
+    mutable core::LastResult<Voltages, Evaluation> last_charges_;
+    mutable core::LastResult<std::array<Real, 2>, JunctionCurrents> last_junctions_;
 
     std::vector<NodeId> nodes_;  ///< [drain, gate, source, bulk], then those of the optional terminals
     NodeId drain_;               ///< Drain node
@@ -307,7 +308,10 @@ private:
     BSIM4Params params_;         ///< Model parameters
     BSIM4Core core_;             ///< Compact-model core evaluator (DC gm/gds/gmb)
 
+    /// The junctions at the temperature of the device
+    void set_junctions(const BSIM4JunctionDiode& drain, const BSIM4JunctionDiode& source);
     BSIM4JunctionDiode drain_diode_{}, source_diode_{};
+    Real steepest_ = 0.0;  ///< The least voltage in which a current of the device grows by the factor e [V]
     Real junction_gmin_ = core::GMIN_DEFAULT;  // GMIN across each bulk junction [S]
 
     // Branch order is GS, GD, GB, BD, BS. The two TR-BDF2 stages and
@@ -330,13 +334,13 @@ private:
     // evaluation is at the iterate itself
     mutable std::optional<core::FetEvaluation> last_evaluation_;
     std::optional<core::FetEvaluation> saved_last_evaluation_;
-    /// Where a transient evaluates the intrinsic device for the voltages v:
-    /// where it last did while Vgs, Vds and Vbs are near those there, and
-    /// else at v. The point goes with the state of the device, so that a step
-    /// taken again gives the same result.
-    BSIM4Terminals evaluation_point(const BSIM4Terminals& v) const;
-    mutable std::optional<BSIM4Terminals> evaluated_at_;
-    std::optional<BSIM4Terminals> saved_evaluated_at_;
+    /// Where a transient evaluates the device for the voltages v: where it
+    /// last did while all of them, against the source, are near those there,
+    /// and else at v. The point goes with the state of the device, so that a
+    /// step taken again gives the same result.
+    const Voltages& evaluation_point(const Voltages& v) const;
+    mutable std::optional<Voltages> evaluated_at_;
+    std::optional<Voltages> saved_evaluated_at_;
     core::TangentReach tangent_reach_;  ///< How near
 
     mutable bool limited_in_last_stamp_ = false;

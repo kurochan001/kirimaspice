@@ -90,6 +90,10 @@ struct BSIM4JunctionDiode {
     std::array<BSIM4JunctionTrap, 3> traps{};
     std::size_t trap_count{};
     bool active() const { return saturation_current != 0.0 || trap_count != 0; }
+    /// The least voltage in which one of its currents grows by the factor e [V]:
+    /// NJ thermal voltages forward and at the breakdown, NJTS and the like of
+    /// them for the tunnelling in reverse
+    Real steepest() const;
     // Current [A] and slope [S] at the signed forward bias of one junction.
     std::pair<Real, Real> evaluate(Real voltage) const;
 

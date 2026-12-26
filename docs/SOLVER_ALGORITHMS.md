@@ -323,9 +323,10 @@ On smooth waveforms most steps take one iteration.
 **A BSIM3 or BSIM4 transistor that hardly moved is not evaluated again.** While V<sub>GS</sub>, V<sub>DS</sub> and
 V<sub>BS</sub> stay within `V_T √(2 × 10⁻⁴ × RELTOL)` of the voltages of its last evaluation, 12 µV at the default
 `RELTOL`, a transient takes its currents and charges from their tangent there. A current that grows by the factor e in the
-thermal voltage V<sub>T</sub> is then off by at most 10⁻⁴ `RELTOL` of itself. BSIM3 takes the whole transistor from the
-tangent, with its junctions and overlap capacitances; an emission coefficient `NJ` below 1 shortens the reach by that
-factor. BSIM4 computes its junctions and overlap capacitances at the voltages themselves. An operating point or a DC sweep takes no tangents.
+thermal voltage V<sub>T</sub> is then off by at most 10⁻⁴ `RELTOL` of itself. The tangent has the whole transistor,
+with its junctions and overlap capacitances. An emission coefficient of a junction below 1 (`NJ`; `NJS`, `NJD` and, for the
+tunnelling in reverse, `NJTS` and its kin) shortens the reach by that factor. The inner terminals that `RGATEMOD=3` and `RBODYMOD=1` add to a BSIM4
+transistor count as the others do. BSIM4 with `TRNQSMOD=1`, an operating point and a DC sweep take no tangents.
 [Reach](../include/kirimaspice/core/tangent_reach.hpp) ·
 [BSIM3 tests](../tests/unit/test_bsim3_tangent.cpp) · [BSIM4 tests](../tests/unit/test_bsim4_tangent.cpp)
 

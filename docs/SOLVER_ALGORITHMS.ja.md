@@ -299,8 +299,9 @@ TR-BDF2 の各段は、その段の時刻での放物線の値から始めます
 **ほとんど動いていない BSIM3 と BSIM4 のトランジスタは、計算し直しません。** V<sub>GS</sub>、V<sub>DS</sub>、V<sub>BS</sub> が、最後に評価した電圧から
 `V_T √(2 × 10⁻⁴ × RELTOL)`（既定の `RELTOL` で 12 µV）以内にある間、過渡解析は電流と電荷をその点での接線から求めます。
 熱電圧 V<sub>T</sub> ごとに e 倍になる電流でも、誤差はその電流の 10⁻⁴ `RELTOL` 倍以下です。
-BSIM3 では、接合とオーバーラップ容量も含めて、トランジスタ全体を接線から求めます。接合の放射係数 `NJ` が 1 より小さければ、範囲もその分だけ狭くします。
-BSIM4 では、接合とオーバーラップ容量はその電圧自体で計算します。動作点と DC スイープでは接線を使いません。
+接合とオーバーラップ容量も含めて、トランジスタ全体を接線から求めます。接合の放射係数（BSIM3 の `NJ`、BSIM4 の `NJS` と `NJD`、
+逆方向のトンネル電流の `NJTS` など）が 1 より小さければ、範囲もその分だけ狭くします。BSIM4 の `RGATEMOD=3` と `RBODYMOD=1` で増える内部の端子も、
+ほかの端子と同じように数えます。`TRNQSMOD=1` の BSIM4、動作点、DC スイープでは接線を使いません。
 [範囲の計算](../include/kirimaspice/core/tangent_reach.hpp) ·
 [BSIM3 のテスト](../tests/unit/test_bsim3_tangent.cpp) · [BSIM4 のテスト](../tests/unit/test_bsim4_tangent.cpp)
 
