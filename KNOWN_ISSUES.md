@@ -332,7 +332,7 @@ says otherwise.
   1.7 V with `METHOD=TRAP` (432 points). Name `METHOD=TRAP` for oscillators
   and lower `LTE_RELTOL`: with 1e-5 the error is 0.07 V in 1978 points
   (measured 2026-12-24).
-- **Most transients take longer than in ngspice-47**, up to 1.4 times as long
+- **Most transients take longer than in ngspice-47**, up to 1.5 times as long
   in the circuits measured here:
 
   | Transient | `fc9cb30` | 2026-12-26 | ngspice-47 |
@@ -341,8 +341,8 @@ says otherwise.
   | The same with BSIM4 | 0.69 s (7.68 G) | 0.37 s (4.32 G) | 0.30 s (3.14 G) |
   | [Logic at rest](tests/benchmarks/logic_at_rest.py): one of 8 chains of 5 BSIM3 inverters switches, 5 ns in steps of 1 ps | 0.84 s (8.47 G) | 0.31 s (3.50 G) | 0.46 s (4.27 G) |
   | The same with BSIM4 | 0.97 s (10.84 G) | 0.46 s (5.71 G) | 0.55 s (5.88 G) |
-  | [RC ladder](tests/benchmarks/rc_ladder.py) of 200 sections, 10 µs in steps of 1 ns, far-end voltage saved | 0.31 s (3.70 G) | 0.31 s (3.52 G) | 0.22 s (1.80 G) |
-  | The same, all 203 vectors saved | 0.39 s (4.39 G) | 0.39 s (4.22 G) | 0.26 s (1.98 G) |
+  | [RC ladder](tests/benchmarks/rc_ladder.py) of 200 sections, 10 µs in steps of 1 ns, far-end voltage saved | 0.34 s (3.70 G) | 0.34 s (3.51 G) | 0.23 s (1.80 G) |
+  | The same, all 203 vectors saved | 0.43 s (4.39 G) | 0.34 s (3.51 G) | 0.27 s (1.98 G) |
 
   Each value is the processor time of the fastest of seven runs, the three
   programs of a row in turn, on a machine that other work also used (macOS arm64,
@@ -369,8 +369,9 @@ says otherwise.
     (about two fifths), to writing their stamps and keeping their history (three tenths)
     and to the factorization, the solutions and their check (a sixth); on the BSIM3 ring the
     equations take about a third.
-  - The matrix is factorized for every step, also where it is that of the step
-    before, as in the RC ladder.
+  - The matrix of the RC ladder stays the same, and one factorization serves nearly all
+    steps (4 for 10 002 systems). Its time goes to the check of Kirchhoff's current law
+    (two fifths) and to the stamps and the history of the elements (a third).
   - The check of the current law reads only the rows that a device writes.
     `B` sources, coupled inductors, transmission lines and the `A` bridges
     do not name them, so it reads every row for each of these.
