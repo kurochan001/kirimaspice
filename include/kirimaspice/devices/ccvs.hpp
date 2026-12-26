@@ -66,6 +66,7 @@ public:
 
     bool rhs_rows_covered_by_matrix() const override { return true; }
     bool is_linear() const override { return true; }
+    bool is_static() const override { return true; }
     bool is_dynamic() const override { return false; }
 
     // Accessors

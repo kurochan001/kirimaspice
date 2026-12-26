@@ -48,6 +48,24 @@ void KclResidual::start(const DenseVector& x, MNASystem&& system) {
     touched_.assign(n, 0);
 }
 
+void KclResidual::start(const DenseVector& x, MNASystem&& system, const LinearStamps& linear) {
+    x_ = &x;
+    scratch_ = std::move(system);
+    scratch_.G.truncate(linear.entries());
+    const std::size_t n = scratch_.size();
+    scratch_.b.assign(n, 0.0);
+    scale_.assign(n, 0.0);
+    part_.assign(n, 0.0);
+    touched_.assign(n, 0);
+    linear.sum_at(x, sum_, magnitude_, branch_terms_);
+    conductance_ = linear.conductance();
+    total_b_ = linear.b();
+}
+
+void KclResidual::count_terms(const KclResidual& devices) {
+    for (std::size_t i = 0; i < scale_.size(); ++i) scale_[i] = std::max(scale_[i], devices.scale_[i]);
+}
+
 void KclResidual::finish_row(std::size_t row) {
     part_[row] -= scratch_.b[row];
     magnitude_[row] += std::abs(scratch_.b[row]);

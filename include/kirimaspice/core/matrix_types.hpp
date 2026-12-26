@@ -20,12 +20,16 @@ struct SparseMatrix {
     std::vector<Real> values;          ///< Non-zero elements
     std::uint32_t n_rows = 0;          ///< Number of rows
     std::uint32_t n_cols = 0;          ///< Number of columns
+    /// The devices that stamp next would write entries that are here already:
+    /// add_entry() leaves them, and only the right-hand side is new
+    bool has_entries = false;
 
     /// Add entry (duplicates are automatically summed). An entry of value zero
     /// counts: were it left out where conductances cancel (as in a BJT), the
     /// pattern would change from iteration to iteration, and KLU's analysis of
     /// it with it.
     void add_entry(std::uint32_t row, std::uint32_t col, Real value) {
+        if (has_entries) return;
         rows.push_back(row);
         cols.push_back(col);
         values.push_back(value);
@@ -47,6 +51,13 @@ struct SparseMatrix {
 
     /// Clear all entries
     void clear();
+
+    /// Keep only the first entries
+    void truncate(std::size_t entries) {
+        rows.resize(entries);
+        cols.resize(entries);
+        values.resize(entries);
+    }
 
     /// Get number of non-zero elements
     std::size_t nnz() const { return values.size(); }

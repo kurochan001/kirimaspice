@@ -264,8 +264,15 @@ public:
     virtual void set_parallel_copies(Real copies) { copies_ = copies; }
     Real parallel_copies() const { return copies_; }
 
-    /// Is device linear? (R, C, L, independent sources are true)
+    /// Is device linear? (R, C, L, independent sources are true). The stamps of
+    /// a linear device do not depend on the solution that they are given, and
+    /// the matrix entries of its transient stamp only on the step's length and
+    /// method: its history and the time enter the right-hand side.
     virtual bool is_linear() const = 0;
+
+    /// Whether a linear device has neither: its stamps are matrix entries alone
+    /// that are the same at every step (R and the controlled sources)
+    virtual bool is_static() const { return false; }
 
     /// Nothing where the AC stamps at all voltages tell the whole of a
     /// nonlinear device's equations, from which .DISTO takes their curvature;

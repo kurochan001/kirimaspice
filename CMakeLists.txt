@@ -372,6 +372,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/solver_factory.cpp
     src/solvers/dc_solver.cpp
     src/solvers/convergence_checker.cpp
+    src/solvers/linear_stamps.cpp
     src/solvers/transient_session.cpp
     src/solvers/transient_solver.cpp
     src/solvers/ac_solver.cpp

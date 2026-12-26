@@ -89,6 +89,7 @@ void SparseMatrix::reserve(std::size_t estimated_nnz) {
 }
 
 void SparseMatrix::clear() {
+    has_entries = false;
     rows.clear();
     cols.clear();
     values.clear();

@@ -137,6 +137,8 @@ struct BDFCoefficients {
         // BDF2 plus the third backward difference divided by 6h.
         return {10.0 / 6.0, -15.0 / 6.0, 1.0, -1.0 / 6.0, h};
     }
+
+    bool operator==(const BDFCoefficients&) const = default;
 };
 
 /// TR-BDF2 two-stage coefficients
@@ -153,6 +155,19 @@ struct TR_BDF2_Coefficients {
     Real alpha2;  ///< Coefficient for V_n
     Real beta0;   ///< Effective timestep denominator
     bool restart = false;  ///< SDIRK2 stages after a change of drive
+
+    bool operator==(const TR_BDF2_Coefficients&) const = default;
+};
+
+/// A step of a transient, or a stage of one, as the devices take it for their
+/// stamps
+struct IntegrationStep {
+    Real length = 0.0;
+    IntegrationMethod method = IntegrationMethod::BACKWARD_EULER;
+    std::optional<BDFCoefficients> bdf;
+    std::optional<TR_BDF2_Coefficients> tr_bdf2;
+
+    bool operator==(const IntegrationStep&) const = default;
 };
 
 /// How adaptive steps estimate the error of the node voltages. The charges

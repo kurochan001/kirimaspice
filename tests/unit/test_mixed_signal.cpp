@@ -148,6 +148,28 @@ TEST(MixedSignal, AReversedRampAndHighImpedanceUseThePresentVoltage) {
     EXPECT_NEAR(voltage(s, "out"), .95, 1e-12);
 }
 
+// At Z the bridge has the entry of its resistance in the matrix, which the
+// transient keeps while the steps and their method are the same. Backward Euler
+// also takes the first step after a drive, so nothing but the drive tells it.
+TEST(MixedSignal, HighImpedanceChangesTheMatrixBetweenEqualSteps) {
+    parser::NetlistParser parser;
+    auto p = parser.parse_string("equal steps\nVref ref 0 1\nRpull ref out 1k\nA1 [D] [out] dac\n"
+        ".model dac dac_bridge(t_rise=0 t_fall=0 r_z=9k)\n.options method=be\n.tran 1n 10n\n.end\n");
+    TransientSession s(std::move(p), std::span(&initially_low, 1));
+    Real time = 0.0;
+    const auto next_point = [&](Logic value, Real expected) {
+        s.drive("D", value);
+        time += 2e-9;
+        ASSERT_NO_FATAL_FAILURE(reach(s, time));
+        EXPECT_NEAR(voltage(s, "out"), expected, 1e-12) << "at " << time;
+        s.commit();
+    };
+    next_point(Logic::zero, 0.0);
+    next_point(Logic::z, 0.9);
+    next_point(Logic::one, 1.0);
+    next_point(Logic::z, 0.9);
+}
+
 TEST(MixedSignal, FailedFanoutDriveLeavesEveryChannelAtItsOriginalLevel) {
     parser::NetlistParser parser;
     const char* deck = "fanout\nA1 [d] [p] first\nA2 [d] [q] second\nRp p 0 1k\nRq q 0 1k\n"

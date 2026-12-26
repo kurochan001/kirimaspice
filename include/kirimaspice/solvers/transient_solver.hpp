@@ -20,6 +20,7 @@ namespace kirimaspice::solvers {
 // Forward declaration
 class DCSolver;
 class KclResidual;
+class LinearStamps;
 
 /// Time point result
 struct TimePoint {
@@ -115,6 +116,11 @@ private:
     DenseVector next_step_;                  ///< Of check_convergence
     std::unique_ptr<DCSolver> dc_solver_;
 
+    std::unique_ptr<LinearStamps> linear_stamps_;  ///< Of the linear devices, the first entries of mna_
+    std::vector<std::shared_ptr<devices::Device>> nonlinear_;  ///< The other devices
+    std::vector<devices::Device*> moving_;  ///< All devices that are not static, couplings last
+    bool factors_hold_ = false;             ///< lin_solver_ has the factors of mna_, which stays the same
+
     // Unified thread-local MNA manager for parallel device stamping
     ThreadLocalMNAManager thread_local_mna_mgr_;  ///< Thread-local MNA systems (reused across timesteps)
 
@@ -161,13 +167,7 @@ private:
     /// How the devices were stamped for the Newton iteration in progress
     /// (stamp_devices_transient), so that check_convergence stamps them the
     /// same way at the new solution
-    struct StampContext {
-        Real timestep = 0.0;
-        IntegrationMethod method = IntegrationMethod::BACKWARD_EULER;
-        std::optional<BDFCoefficients> bdf;
-        std::optional<TR_BDF2_Coefficients> tr_bdf2;
-    };
-    StampContext stamp_context_;
+    IntegrationStep stamped_step_;
 
     /// The nodes whose voltage still moved by more than the tolerance in the
     /// last iteration of a solve that reached ITL4, the largest change first;
@@ -177,17 +177,11 @@ private:
     /// Initialize operating point using DC solver
     bool initialize_dc_operating_point(DenseVector& solution);
 
-    /// Build MNA system for transient analysis at current time
-    void build_mna_transient(const DenseVector& node_voltages, Real timestep,
-                            IntegrationMethod method,
-                            const BDFCoefficients* bdf_coef = nullptr,
-                            const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr);
-
     /// Give every device the time of the next stamps, or none after the
     /// transient (Device::set_time)
     void set_device_time(std::optional<Real> time);
 
-    /// Stamp all devices for transient analysis
+    /// Makes mna_ the system of all devices for a step that ends at the current time
     void stamp_devices_transient(const DenseVector& node_voltages, Real timestep,
                                 IntegrationMethod method,
                                 const BDFCoefficients* bdf_coef = nullptr,

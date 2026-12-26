@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "linear_stamps.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/devices/device.hpp"
 
@@ -21,6 +22,14 @@ public:
     /// they are the system of the circuit linearized at x (take_system)
     /// @param system One of the circuit, whose memory is used again
     void start(const DenseVector& x, MNASystem&& system);
+
+    /// The same with the linear devices, whose entries are the first of the
+    /// system's matrix. largest_terms() does not count them: they may add
+    /// to the tolerance of holds(), not take from it (count_terms).
+    void start(const DenseVector& x, MNASystem&& system, const LinearStamps& linear);
+
+    /// Counts the largest terms of other devices with those of this sum
+    void count_terms(const KclResidual& devices);
 
     template<class Stamp>
     void add(const Stamp& stamp, bool rhs_rows_covered_by_matrix = false,

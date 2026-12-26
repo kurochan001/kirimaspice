@@ -239,3 +239,83 @@ TEST(TransientNewton, TheCheckLeavesTheLinearizedCircuit) {
         EXPECT_FALSE(residual.holds(1e-3, 1e-12, 1e-6));
     }
 }
+
+// The linear devices together (LinearStamps) are what they are one by one, in
+// the system of a step, whatever the steps before it were, and in the check of
+// Kirchhoff's current law
+TEST(TransientNewton, TheLinearDevicesTogetherAreTheSameAsOneByOne) {
+    auto parsed = parser::NetlistParser().parse_string(
+        "t\nV1 in 0 SIN(0 1 100meg)\nI1 0 out SIN(0 1m 200meg)\nR1 in out 1k\nC1 out 0 1p\nC2 in out 2p\nD1 out x d\n"
+        "L1 x 0 1u\nL2 y 0 2u\nK1 L1 L2 0.4\nR2 y 0 50\nE1 z 0 out 0 2\nR3 z 0 1k\nG1 0 y in 0 1m\nB1 0 x I=1m*v(out)^2\n"
+        ".model d d(is=1e-14)\n.end\n");
+    const auto& devices = parsed.circuit->get_devices();
+    const std::uint32_t nodes = parsed.circuit->num_nodes() - 1;
+    const auto branches = static_cast<std::uint32_t>(parsed.circuit->branch_names().size());
+
+    constexpr Real h = 1e-9, gamma = 0.6;
+    const TR_BDF2_Coefficients first{1, gamma, gamma * h, h, 0.0, 0.0, 0.0, 0.0};
+    const TR_BDF2_Coefficients second{2, gamma, (1.0 - gamma) * h, h, 1.0, -1.2, 0.2, 0.3};
+    const IntegrationStep trapezoidal{h, IntegrationMethod::TRAPEZOIDAL, {}, {}};
+    const IntegrationStep longer{2.0 * h, IntegrationMethod::TRAPEZOIDAL, {}, {}};
+    const IntegrationStep euler{h, IntegrationMethod::BACKWARD_EULER, {}, {}};
+    const IntegrationStep stage_1{gamma * h, IntegrationMethod::TR_BDF2, {}, first};
+    const IntegrationStep stage_2{h, IntegrationMethod::TR_BDF2, {}, second};
+    // Each step, and whether its matrix is that of the step before
+    const std::vector<std::pair<IntegrationStep, bool>> steps{
+        {trapezoidal, false}, {trapezoidal, true}, {longer, false}, {longer, true}, {euler, false},
+        {stage_1, false}, {stage_2, false}, {stage_1, false}, {stage_2, false}, {stage_2, true}, {trapezoidal, false}};
+
+    solvers::LinearStamps linear(devices);
+    solvers::KclResidual together, one_by_one;
+    MNASystem system, other;
+    system.resize(nodes, branches);
+    other.resize(nodes, branches);
+    Real time = 0.0;
+    for (const auto& [step, same] : steps) {
+        SCOPED_TRACE(time);
+        time += h;
+        DenseVector x(nodes + branches), accepted(x.size() + 1);
+        for (std::size_t i = 0; i < x.size(); ++i) x[i] = accepted[i + 1] = 0.3 * std::cos(1e9 * time + static_cast<Real>(i));
+        for (const auto& device : devices) device->set_time(time);
+
+        EXPECT_EQ(linear.stamp(system, x, step), same);
+        MNASystem fresh;
+        fresh.resize(nodes, branches);
+        solvers::KclResidual linear_devices(x, nodes, branches);
+        for (const auto& device : devices) {
+            if (!device->is_linear()) continue;
+            solvers::stamp_step(*device, fresh, x, step);
+            linear_devices.add_device(*device, [&](MNASystem& mna) { solvers::stamp_step(*device, mna, x, step); });
+        }
+        EXPECT_EQ(system.G.rows, fresh.G.rows);
+        EXPECT_EQ(system.G.cols, fresh.G.cols);
+        EXPECT_EQ(system.G.values, fresh.G.values);
+        EXPECT_EQ(system.b, fresh.b);
+
+        together.start(x, std::move(system), linear);
+        one_by_one.start(x, std::move(other));
+        const auto add = [&](solvers::KclResidual& residual, bool is_linear) {
+            for (const auto& device : devices) {
+                if (device->is_linear() != is_linear) continue;
+                if (!is_linear) device->reset_state();
+                residual.add_device(*device, [&](MNASystem& mna) { solvers::stamp_step(*device, mna, x, step); });
+            }
+        };
+        add(together, false);
+        add(one_by_one, true);
+        add(one_by_one, false);
+        EXPECT_NE(together.largest_terms(), one_by_one.largest_terms());
+        together.count_terms(linear_devices);
+        EXPECT_EQ(together.largest_terms(), one_by_one.largest_terms());
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            EXPECT_NEAR(together.sums()[i], one_by_one.sums()[i], 1e-14 * one_by_one.largest_terms()[i]) << i;
+        }
+        // The next stamp finds the entries of the other devices behind
+        system = together.take_system();
+        other = one_by_one.take_system();
+        EXPECT_EQ(system.G.rows, other.G.rows);
+        EXPECT_EQ(system.G.cols, other.G.cols);
+        EXPECT_EQ(system.G.values, other.G.values);
+        for (const auto& device : devices) device->accept_solution(accepted);
+    }
+}

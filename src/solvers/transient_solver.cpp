@@ -115,6 +115,16 @@ TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit, const Sim
     // Create linear solver backend (ENV or default)
     lin_solver_ = make_solver(execution.backend);
     residual_ = std::make_unique<KclResidual>();
+
+    linear_stamps_ = std::make_unique<LinearStamps>(circuit_.get_devices());
+    // The current of a coupling is added to those that its inductors accept
+    std::vector<devices::Device*> couplings;
+    for (const auto& device : circuit_.get_devices()) {
+        if (!device->is_linear()) nonlinear_.push_back(device);
+        if (device->is_static()) continue;
+        (device->type() == DeviceType::MUTUAL_INDUCTANCE ? couplings : moving_).push_back(device.get());
+    }
+    moving_.insert(moving_.end(), couplings.begin(), couplings.end());
 }
 
 TransientSolver::~TransientSolver() = default;
@@ -255,19 +265,6 @@ bool TransientSolver::initialize_dc_operating_point(DenseVector& solution) {
     return true;
 }
 
-void TransientSolver::build_mna_transient(const DenseVector& node_voltages,
-                                          Real timestep,
-                                          IntegrationMethod method,
-                                          const BDFCoefficients* bdf_coef,
-                                          const TR_BDF2_Coefficients* tr_bdf2_coef) {
-    // Clear system
-    mna_.G.clear();
-    mna_.b.assign(mna_.size(), 0.0);
-
-    // Stamp all devices
-    stamp_devices_transient(node_voltages, timestep, method, bdf_coef, tr_bdf2_coef);
-}
-
 void TransientSolver::stamp_devices_transient(const DenseVector& node_voltages,
                                               Real timestep,
                                               IntegrationMethod method,
@@ -288,21 +285,19 @@ void TransientSolver::stamp_devices_transient(const DenseVector& node_voltages,
                      method == IntegrationMethod::GEAR2 ? "GEAR2" :
                      method == IntegrationMethod::GEAR3 ? "GEAR3" : "NDF2", timestep);
     }
-    stamp_context_.timestep = timestep;
-    stamp_context_.method = method;
-    stamp_context_.bdf = bdf_coef ? std::optional<BDFCoefficients>(*bdf_coef) : std::nullopt;
-    stamp_context_.tr_bdf2 =
-        tr_bdf2_coef ? std::optional<TR_BDF2_Coefficients>(*tr_bdf2_coef) : std::nullopt;
+    stamped_step_ = {timestep, method, bdf_coef ? std::optional(*bdf_coef) : std::nullopt,
+                     tr_bdf2_coef ? std::optional(*tr_bdf2_coef) : std::nullopt};
 
     // Before the parallel stamping, which must not change device state
     set_device_time(current_time_);
 
-    const auto& devices = circuit_.get_devices();
+    const bool same_matrix = linear_stamps_->stamp(mna_, node_voltages, stamped_step_);
+    factors_hold_ = factors_hold_ && same_matrix;
 
     // Use unified ParallelDeviceStamper
     // benchmark results: threshold=1000000 (effectively disabled for transient)
     ParallelDeviceStamper::execute(
-        devices, mna_, thread_local_mna_mgr_,
+        nonlinear_, mna_, thread_local_mna_mgr_,
         [&](const Device& dev, MNASystem& mna) {
             dev.stamp_transient(mna, node_voltages, timestep, method, bdf_coef, tr_bdf2_coef);
         },
@@ -323,6 +318,8 @@ void TransientSolver::restart_integration() {
     timestep_history_.clear();
     after_event_ = true;
     at_corner_ = true;
+    // A D/A bridge that the host drives to Z has one more entry
+    linear_stamps_->forget();
 }
 
 Real TransientSolver::longest_step(Real timestep) const {
@@ -365,7 +362,7 @@ bool TransientSolver::follow_corners(Real t, Real dt) {
 
 devices::Device::Onward TransientSolver::onward() const {
     auto most = devices::Device::Onward::SMOOTH;
-    for (const auto& device : circuit_.get_devices()) most = std::max(most, device->goes_on());
+    for (const auto& device : nonlinear_) most = std::max(most, device->goes_on());
     return most;
 }
 
@@ -578,17 +575,20 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
 
     // Newton-Raphson iteration: check_convergence leaves the circuit
     // linearized at x_new, the system of the next iteration
-    build_mna_transient(x_old, timestep, method, bdf_coef, tr_bdf2_coef);
+    stamp_devices_transient(x_old, timestep, method, bdf_coef, tr_bdf2_coef);
     for (std::uint32_t iter = 0; iter < config_.transient.max_iterations; ++iter) {
         iterations++;
 
         // The solver keeps its analysis while the pattern of the entries stays
         // the same. An iteration may change it: a behavioural source has
         // entries only where its derivatives are not zero.
-        if (!lin_solver_->analyze_and_factorize(mna_.G)) {
-            spdlog::error("Linear solver factorization failed: {}",
-                         factorization_failure(circuit_, *lin_solver_));
-            return ConvergenceStatus::SINGULAR_MATRIX;
+        if (!factors_hold_) {
+            if (!lin_solver_->analyze_and_factorize(mna_.G)) {
+                spdlog::error("Linear solver factorization failed: {}",
+                             factorization_failure(circuit_, *lin_solver_));
+                return ConvergenceStatus::SINGULAR_MATRIX;
+            }
+            factors_hold_ = nonlinear_.empty();
         }
 
         // Solve G*x_new = b
@@ -634,7 +634,7 @@ std::string TransientSolver::describe_unsettled_nodes(const DenseVector& solutio
 
     // A capacitance is what makes the row of a node depend on the time step
     const auto rows = [&](Real step) {
-        build_mna_transient(solution, step, IntegrationMethod::BACKWARD_EULER);
+        stamp_devices_transient(solution, step, IntegrationMethod::BACKWARD_EULER);
         std::map<std::pair<std::uint32_t, std::uint32_t>, Real> entries;
         for (std::size_t k = 0; k < mna_.G.nnz(); ++k) {
             entries[{mna_.G.rows[k], mna_.G.cols[k]}] += mna_.G.values[k];
@@ -725,22 +725,31 @@ bool TransientSolver::check_convergence(const DenseVector& x_new, const DenseVec
     const auto& tran_config = config_.transient;
 
     // An iterate from a stamp with a limited junction is not a solution yet
-    bool solved = !any_device_limited(circuit_);
+    const auto limited = [&] {
+        return std::ranges::any_of(nonlinear_, [](const auto& device) { return device->limited_in_last_stamp(); });
+    };
+    bool solved = !limited();
 
     // KCL at x_new, with each device's stamp of this step there
-    // (kirchhoff_current_law_holds), as for the DC iterations
-    const StampContext& context = stamp_context_;
-    const BDFCoefficients* bdf = context.bdf ? &*context.bdf : nullptr;
-    const TR_BDF2_Coefficients* tr_bdf2 = context.tr_bdf2 ? &*context.tr_bdf2 : nullptr;
+    // (kirchhoff_current_law_holds), as for the DC iterations. That of the
+    // linear devices is the one at hand.
     KclResidual& residual = *residual_;
-    residual.start(x_new, std::move(mna_));
-    for (const auto& device : circuit_.get_devices()) {
-        residual.add_device(*device, [&](MNASystem& mna) {
-            device->stamp_transient(mna, x_new, context.timestep, context.method, bdf, tr_bdf2);
-        });
+    const std::uint32_t nodes = mna_.num_nodes, branches = mna_.num_branches;
+    residual.start(x_new, std::move(mna_), *linear_stamps_);
+    for (const auto& device : nonlinear_) {
+        residual.add_device(*device, [&](MNASystem& mna) { stamp_step(*device, mna, x_new, stamped_step_); });
     }
-    solved = solved && residual.holds(tran_config.reltol, tran_config.abstol, tran_config.vntol) &&
-             !any_device_limited(circuit_);
+    const auto holds = [&] { return residual.holds(tran_config.reltol, tran_config.abstol, tran_config.vntol); };
+    solved = solved && !limited();
+    if (solved && !holds()) {
+        // The current of a linear device may be the largest at its node
+        KclResidual devices(x_new, nodes, branches);
+        for (const auto* device : linear_stamps_->devices()) {
+            devices.add_device(*device, [&](MNASystem& mna) { stamp_step(*device, mna, x_new, stamped_step_); });
+        }
+        residual.count_terms(devices);
+        solved = holds();
+    }
     // Where only the rounding of the currents is left, no tolerance asks for
     // more. A supply's current has the rounding of all that it feeds, which
     // is more than its share of ABSTOL when they are at rest.
@@ -773,20 +782,20 @@ bool TransientSolver::check_convergence(const DenseVector& x_new, const DenseVec
 }
 
 void TransientSolver::save_device_states() {
-    for (const auto& device : circuit_.get_devices()) {
+    for (auto* device : moving_) {
         device->save_state();
     }
 }
 
 void TransientSolver::restore_device_states() {
-    for (const auto& device : circuit_.get_devices()) {
+    for (auto* device : moving_) {
         device->restore_state();
     }
 }
 
 std::optional<Real> TransientSolver::first_switching() const {
     std::optional<Real> first;
-    for (const auto& device : circuit_.get_devices()) {
+    for (const auto& device : nonlinear_) {
         if (const auto at = device->switched_at()) first = std::min(*at, first.value_or(*at));
     }
     return first;
@@ -812,7 +821,7 @@ std::optional<Real> TransientSolver::retry_at_switching(Real dt, Real first_dt, 
 std::optional<Real> TransientSolver::retry_at_threshold(Real dt, Real first_dt, Real longest,
                                                        ThresholdBracket& between) {
     std::optional<Real> at;
-    for (const auto& device : circuit_.get_devices()) {
+    for (const auto& device : nonlinear_) {
         if (const auto own = device->threshold_at()) at = std::min(*own, at.value_or(*own));
     }
     const bool first_trial = !between.after;
@@ -840,16 +849,7 @@ DenseVector TransientSolver::accepted_vector(const DenseVector& solution) {
 }
 
 void TransientSolver::accept_devices(const DenseVector& node_voltages) {
-    for (const auto& device : circuit_.get_devices()) {
-        if (device->type() != DeviceType::MUTUAL_INDUCTANCE) {
-            device->accept_solution(node_voltages);
-        }
-    }
-    for (const auto& device : circuit_.get_devices()) {
-        if (device->type() == DeviceType::MUTUAL_INDUCTANCE) {
-            device->accept_solution(node_voltages);
-        }
-    }
+    for (auto* device : moving_) device->accept_solution(node_voltages);
 }
 
 void TransientSolver::accept_timestep_solution(const DenseVector& solution, bool intermediate) {
@@ -1455,7 +1455,7 @@ bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
 }
 
 void TransientSolver::set_device_time(std::optional<Real> time) {
-    for (const auto& device : circuit_.get_devices()) {
+    for (auto* device : moving_) {
         device->set_time(time);
     }
 }
@@ -1466,6 +1466,7 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
     result.stats = SolverStats{};
 
     // A new run has no previous step, including when the same solver is reused.
+    linear_stamps_->forget();
     after_event_ = false;
     at_corner_ = true;
     arrivals_.clear();
