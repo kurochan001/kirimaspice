@@ -180,12 +180,12 @@ std::size_t first_comma(const std::string& text) {
 bool has_comma(const std::string& text) { return first_comma(text) != std::string::npos; }
 
 /// Functions of this file, in lower case, with one argument
-enum class WaveformFunction { LENGTH, MEAN, LARGEST, SMALLEST, DEVIATION, INTEGRAL, SLOPE, CONTINUOUS_PHASE,
+enum class WaveformFunction { LENGTH, MEAN, RUNNING_MEAN, NORMALIZED, LARGEST, SMALLEST, DEVIATION, INTEGRAL, SLOPE, CONTINUOUS_PHASE,
                               MAGNITUDE, DECIBEL, PHASE, REAL_PART, IMAGINARY_PART, TIMES_I, CONJUGATE };
 std::optional<WaveformFunction> waveform_function(const std::string& name) {
     using enum WaveformFunction;
     static const std::map<std::string, WaveformFunction> kFunctions = {
-        {"length", LENGTH}, {"mean", MEAN}, {"vecmax", LARGEST}, {"maximum", LARGEST}, {"vecmin", SMALLEST},
+        {"length", LENGTH}, {"mean", MEAN}, {"avg", RUNNING_MEAN}, {"norm", NORMALIZED}, {"vecmax", LARGEST}, {"maximum", LARGEST}, {"vecmin", SMALLEST},
         {"minimum", SMALLEST}, {"stddev", DEVIATION}, {"integ", INTEGRAL}, {"deriv", SLOPE}, {"cph", CONTINUOUS_PHASE},
         {"cphase", CONTINUOUS_PHASE}, {"mag", MAGNITUDE}, {"magnitude", MAGNITUDE}, {"db", DECIBEL}, {"ph", PHASE},
         {"phase", PHASE}, {"real", REAL_PART}, {"re", REAL_PART}, {"imag", IMAGINARY_PART}, {"im", IMAGINARY_PART},
@@ -206,7 +206,7 @@ bool is_range(const Part& index) { return has_comma(index.inside) || is_range_of
 
 /// Functions of ngspice that are not here, for the message
 bool is_unknown_waveform_function(const std::string& name) {
-    static constexpr std::array kNames = {"unwrap", "avg", "norm", "cvector", "vecd", "fft", "ifft", "group_delay",
+    static constexpr std::array kNames = {"unwrap", "cvector", "vecd", "fft", "ifft", "group_delay",
                                           "sortorder", "m3avg", "mtimeavg"};
     return std::ranges::any_of(kNames, [&](const char* known) { return util::equals_icase(name, known); });
 }
@@ -613,7 +613,7 @@ private:
         if (x.number) return number_item({change(x.number->value), complex}, written);
         std::vector<Complex> values;
         values.reserve(x.points);
-        std::ranges::transform(x.waveform->values, std::back_inserter(values), change);
+        for (const auto& z : x.waveform->values) values.push_back(change(z));  // one after another, as the running mean needs it
         return waveform_item(std::move(values), complex, x, written);
     }
 
@@ -681,6 +681,18 @@ private:
                 const auto& all = x.waveform->values;
                 const Complex sum = std::accumulate(all.begin(), all.end(), Complex{});
                 return finite({sum / static_cast<Real>(all.size()), x.waveform->complex}, written);
+            }
+            case RUNNING_MEAN: {
+                // Of the points up to each one, not weighted by their distances, as in ngspice-47 (run 2026-12-27)
+                Complex sum;
+                Real count = 0.0;
+                return changed(x, written, x.complex(), [&](const Complex& z) { return (sum += z) / ++count; });
+            }
+            case NORMALIZED: {
+                Real largest = x.number ? std::abs(x.number->value) : 0.0;
+                if (x.waveform) for (const auto& z : x.waveform->values) largest = std::max(largest, std::abs(z));
+                if (!(largest > 0.0)) throw std::runtime_error(fmt::format("{} is 0 at every point", part.inside));
+                return changed(x, written, x.complex(), [&](const Complex& z) { return z / largest; });
             }
             default:
                 break;

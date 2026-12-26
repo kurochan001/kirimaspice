@@ -2531,6 +2531,8 @@ variable stands in `print` (a column of the table), `wrdata`, `meas`, other expr
 | `mean(p)` | one number: the mean of the points. For the mean over time, whose points lie at unequal distances, take `meas tran x avg p` |
 | `vecmax(p)`, `maximum(p)`, `vecmin(p)`, `minimum(p)` | the largest and the smallest value |
 | `stddev(p)` | the standard deviation of the points, over their number less one |
+| `avg(p)` | a waveform: at each point the mean of the points up to it |
+| `norm(p)` | a waveform: `p` over its largest magnitude; an error where `p` is 0 at every point |
 | `integ(p)` | a waveform: the integral over the time, the frequency or the swept value by trapezoids, from 0 on |
 | `deriv(p)` | the slope at each point, of the parabola through it and its neighbours |
 | `abs(p)`, `sqrt(p)`, `exp(p)` ... | the function at each point |
@@ -2553,7 +2555,7 @@ variable stands in `print` (a column of the table), `wrdata`, `meas`, other expr
   true when one of its points is not 0.
 - In a nested DC sweep `integ` and `deriv` begin anew with each inner sweep; in ngspice-47 `deriv` goes on over the jump.
 - **A function of `.FUNC`** comes before one of the table that has its name.
-- **Not there,** each with an error: `avg()`, `norm()` and `fft()`. The files of `--raw-out` and `--raw-binary-out` have the signals of the circuit, and no variables: write these with `write` or `wrdata`.
+- **Not there,** with an error: `fft()`. The files of `--raw-out` and `--raw-binary-out` have the signals of the circuit, and no variables: write these with `write` or `wrdata`.
 
 Where the list names no difference, the rules are those of ngspice-47 (run 2026-12-26).
 

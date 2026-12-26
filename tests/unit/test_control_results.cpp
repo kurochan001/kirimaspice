@@ -968,6 +968,19 @@ TEST(ControlWaveforms, UnderANameFromBeforeTheFirstAnalysis) {
     EXPECT_EQ(printed("let p = 0\n" + kSweep + "\nlet p = v(a)\nop\n" + kSweep + "\nmeas dc p max v(b)\nop\nprint p"), "p = 2.5\n");
 }
 
+// The running mean of the points and the waveform over its largest magnitude, as in ngspice-47 (run 2026-12-27)
+TEST(ControlWaveforms, RunningMeanAndNorm) {
+    const Commands commands("dc V1 -4 2 2\nlet m = avg(v(b))\nlet n = norm(v(b))\nprint m[0] m[1] m[2] m[3]\nprint n[0] n[1] n[2] n[3]\n"
+                            "print avg(v(b))[3]-mean(v(b)) avg(v(b)[1,2])[1] avg(5) norm(-5)");
+    EXPECT_EQ(commands.text(), "m[0] = -2\nm[1] = -1.5\nm[2] = -1\nm[3] = -0.5\nn[0] = -1\nn[1] = -0.5\nn[2] = 0\nn[3] = 0.5\n"
+                               "avg(v(b))[3]-mean(v(b)) = 0\navg(v(b)[1,2])[1] = -0.5\navg(5) = 5\nnorm(-5) = -1\n");
+    EXPECT_EQ(commands.messages, "");
+    // Over all points of a nested sweep; of complex numbers
+    EXPECT_EQ(printed("dc V1 0 2 1 R1 1k 3k 2k\nprint avg(v(a))[5] avg(v(a))[3]"), "avg(v(a))[5] = 1\navg(v(a))[3] = 0.75\n");
+    EXPECT_EQ(printed("ac lin 3 1k 3k\nlet z = (3,4)*real(v(a))\nprint norm(z)[1] avg(z)[2]"), "norm(z)[1] = 0.6,0.8\navg(z)[2] = 3,4\n");
+    EXPECT_EQ(Commands("dc V1 0 2 1\nlet n = norm(0*v(a))").messages, "LET command failed for 'n': 0*v(a) is 0 at every point\n");
+}
+
 TEST(ControlWaveforms, WhatIsRefused) {
     const auto message = [](const std::string& command) { return Commands("dc V1 0 4 1\nlet p = v(b)\n" + command).messages; };
     // Where one number is needed

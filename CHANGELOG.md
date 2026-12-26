@@ -7,6 +7,7 @@
 **Results of existing netlists can change:** a netlist whose `.control` block has `option temp=125` or `set reltol=1e-5`
 was computed with the settings of its lines before, and is computed with these now.
 
+- **The functions `avg()` and `norm()`** of `let` and `print`: the running mean, and a waveform over its largest magnitude.
 - **The commands `option` and `set` change the options** and the temperature for the analyses after them, until a `reset`,
   as in ngspice-47: `option temp=$t reltol=1e-5`. Before, `option` was named in a warning and `set temp=125`
   only in the log, and neither had an effect.
