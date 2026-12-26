@@ -135,10 +135,10 @@ Small items with a direct effect on netlists written for ngspice.
 
 ## 2. Analyses
 
-- [ ] **The transient's speed** (M). ngspice-47 is still faster on rings of BSIM4 inverters, by a factor of 1.1,
-  or 1.2 with RC wiring, but not on rings of BSIM3 inverters, on inverters at rest and on an RC ladder. What takes the
+- [ ] **The transient's speed** (M). Rings of BSIM3 and BSIM4 inverters take about as long as in ngspice-47, with
+  1.1 to 1.2 times as many instructions for BSIM4; inverters at rest and an RC ladder take less time. What takes the
   time, with the measurements and how to repeat them, is in
-  [KNOWN_ISSUES](KNOWN_ISSUES.md#analyses). What is left to try: the junctions of BSIM4 from the tangent.
+  [KNOWN_ISSUES](KNOWN_ISSUES.md#analyses). What is left to try: the integration rule once for all charges of a transistor.
 - [x] **Adaptive integration startup and physical LTE**. The library builds
   history before using the named higher-order method. BDF2 and BDF3 keep
   a circuit at rest, and capacitor charge and inductor flux predictions

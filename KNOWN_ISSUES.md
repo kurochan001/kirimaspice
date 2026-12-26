@@ -332,22 +332,22 @@ says otherwise.
   1.7 V with `METHOD=TRAP` (432 points). Name `METHOD=TRAP` for oscillators
   and lower `LTE_RELTOL`: with 1e-5 the error is 0.07 V in 1978 points
   (measured 2026-12-24).
-- **Transients of BSIM4 circuits that switch take longer than in ngspice-47**, up to
-  1.2 times as long in the circuits measured here. The other circuits of this table take as long or less:
+- **Transients of BSIM circuits that switch take about as long as in ngspice-47.** Those of BSIM4 inverters execute
+  1.1 to 1.2 times as many instructions. The other circuits of this table take less time:
 
   | Transient | `fc9cb30` | 2026-12-26 | ngspice-47 |
   | --- | ---: | ---: | ---: |
-  | [Ring oscillator](tests/benchmarks/ring_oscillator.py) of 21 BSIM3 inverters, 5 ns in steps of 1 ps | 0.51 s (5.29 G) | 0.24 s (2.69 G) | 0.24 s (2.31 G) |
-  | The same with BSIM4 | 0.75 s (7.68 G) | 0.36 s (3.98 G) | 0.32 s (3.15 G) |
-  | [Logic at rest](tests/benchmarks/logic_at_rest.py): one of 8 chains of 5 BSIM3 inverters switches, 5 ns in steps of 1 ps | 0.83 s (8.47 G) | 0.24 s (2.92 G) | 0.45 s (4.27 G) |
-  | The same with BSIM4 | 1.04 s (10.84 G) | 0.42 s (5.12 G) | 0.59 s (5.88 G) |
+  | [Ring oscillator](tests/benchmarks/ring_oscillator.py) of 21 BSIM3 inverters, 5 ns in steps of 1 ps | 0.52 s (5.29 G) | 0.23 s (2.57 G) | 0.24 s (2.30 G) |
+  | The same with BSIM4 | 0.75 s (7.68 G) | 0.31 s (3.50 G) | 0.32 s (3.14 G) |
+  | [Logic at rest](tests/benchmarks/logic_at_rest.py): one of 8 chains of 5 BSIM3 inverters switches, 5 ns in steps of 1 ps | 0.83 s (8.47 G) | 0.20 s (2.59 G) | 0.46 s (4.27 G) |
+  | The same with BSIM4 | 1.07 s (10.84 G) | 0.29 s (3.64 G) | 0.61 s (5.88 G) |
   | [RC ladder](tests/benchmarks/rc_ladder.py) of 200 sections, 10 µs in steps of 1 ns, far-end voltage saved | 0.34 s (3.70 G) | 0.09 s (1.06 G) | 0.23 s (1.80 G) |
   | The same, all 203 vectors saved | 0.41 s (4.39 G) | 0.10 s (1.07 G) | 0.27 s (1.98 G) |
 
-  With ten RC sections of wiring behind each inverter, the ring of BSIM4 inverters takes 0.55 s, and
-  0.48 s in ngspice-47.
+  With ten RC sections of wiring behind each inverter, the ring of BSIM4 inverters takes 0.50 s (4.96 G), and
+  0.48 s (4.03 G) in ngspice-47.
 
-  Each value is the processor time of the fastest of seven runs (three with the wiring), the
+  Each value is the processor time of the fastest of seven runs, the
   programs of a row in turn, on a machine that other work also used (macOS arm64,
   Release, binary raw output); in brackets, the instructions it executed, on which
   the other work has little effect. The points of kirimaspice are those of `fc9cb30`, and the voltages
@@ -366,14 +366,14 @@ says otherwise.
     the step's length and method stay the same; only the right-hand side is new.
   - A BSIM device is evaluated once for the voltages of an iterate. A
     transistor whose voltages have moved by no more than 12 µV
-    is not evaluated again: its tangent holds. This saves most
-    where a circuit is at rest.
+    is not evaluated again: its tangent holds, for the channel, the junctions and the overlap
+    capacitances. This saves most where a circuit is at rest.
     The matrix keeps the places of its entries while the pattern stays the same, and
     KLU keeps its pivots while they suit the values.
   - On the BSIM4 ring the time that remains goes to the equations of the transistors
-    (about two fifths), to writing their stamps and keeping their history (three tenths)
+    (about a third), to writing their stamps and keeping their history (as much)
     and to the factorization, the solutions and their check (a sixth); on the BSIM3 ring the
-    equations take a little more than a third.
+    equations take a third too.
   - The matrix of the RC ladder stays the same, and one factorization serves nearly all
     steps (4 for 10 002 systems). About a third of its time goes to the solutions and their
     check, and about a fifth each to the stamps and the history of the elements and to the
