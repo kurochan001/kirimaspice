@@ -87,7 +87,8 @@ def main() -> None:
     summary: List[Dict[str, float]] = []
     for vgs in NGSPICE_47:
         deck_text = render_template(template_path, vgs)
-        raw = session.run_netlist(deck_text)
+        # Its raw file is that of --raw-out; the deck's own is for ngspice
+        raw = session.run_netlist(deck_text.replace("write @RAWFILE@\n", ""))
         ids = extract_ids(raw.samples)
         ids_results.append((vgs, ids))
 
