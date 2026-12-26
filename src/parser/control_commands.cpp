@@ -10,7 +10,9 @@
 
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/solvers/fourier_analyzer.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/solvers/spectrum.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -209,6 +211,10 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
     } else if (keyword == "OPTION" || keyword == "OPTIONS") {
         cmd.type = ControlCommandType::OPTION;
+        cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "LINEARIZE" || keyword == "FFT" || keyword == "FOURIER") {
+        cmd.type = keyword == "LINEARIZE" ? ControlCommandType::LINEARIZE
+                 : keyword == "FFT" ? ControlCommandType::FFT : ControlCommandType::FOURIER;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
     } else if (keyword == "UNSET") {
         cmd.type = ControlCommandType::UNSET;
@@ -439,12 +445,18 @@ struct ControlBindings {
         AnalysisRequest::Kind kind;
         std::size_t nth;      // among the requests of its kind
         std::size_t reading;  // in this one of the readings
+        std::vector<std::string> signals = {};  // its `all`, when that is not every signal of the circuit
     };
     std::vector<Plot> plots;
     std::map<AnalysisRequest::Kind, std::size_t> named;  // the requests of the last reading that have a name
     int plot_number = 1;
     std::optional<Plot> current;  // that wrdata and write write from: the last, or that of setplot
-    DataFileRequest file_format;  // by the set commands so far
+    // By the set commands so far
+    DataFileRequest file_format;
+    solvers::SpectrumWindow window;
+    static constexpr std::string_view kGridVariables[] = {"LIN-TSTART", "LIN-TSTOP", "LIN-TSTEP"};
+    static constexpr int kFourierLines = 10;
+    int fourier_lines = kFourierLines;  // of a table of fourier, with the mean: 9 harmonics
     std::map<std::filesystem::path, std::size_t> files;  // DataFileRequest::file by the names of the files
     std::size_t files_begun = 0;
 
@@ -634,6 +646,7 @@ struct ControlBindings {
     void assign_number(const std::string& name, const CommandValue& value) {
         assign_scalar(name, value);
         const auto key = util::to_upper_copy(name);
+        if (std::ranges::contains(kGridVariables, key)) return;  // for linearize only: no name of an expression
         if (value.complex) {
             forget_number(name);
             complex_numbers[key] = value.value;
@@ -690,7 +703,8 @@ struct ControlBindings {
         const auto& sweeps = config.control_sweeps;
         const auto of = [&](const auto& requests, SimMode mode) {
             using Request = std::decay_t<decltype(requests.front())>;
-            auto all = solvers::commands_of(requests, request_of(plot).index, &Request::first_measure, config.measures);
+            const auto& request = request_of(plot);
+            auto all = solvers::commands_of(requests, request.index, &Request::first_measure, config.measures, request.derived);
             std::erase_if(all, [&](const auto& measure) { return measure.analysis_type != mode; });
             return all;
         };
@@ -715,7 +729,7 @@ struct ControlBindings {
 
     static bool has_results(AnalysisRequest::Kind kind) {
         using Kind = AnalysisRequest::Kind;
-        return kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::AC;
+        return kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::AC || kind == Kind::SPECTRUM;
     }
 
     // The result of a plot. The first command that needs it runs the analysis;
@@ -853,11 +867,11 @@ struct ControlBindings {
         });
     }
 
-    // time of a transient, frequency of AC
+    // time of a transient, frequency of AC and of a spectrum
     static bool is_scale(const Plot& plot, const std::string& name) {
         using Kind = AnalysisRequest::Kind;
         return (plot.kind == Kind::TRAN && util::equals_icase(name, "time")) ||
-               (plot.kind == Kind::AC && util::equals_icase(name, "frequency"));
+               ((plot.kind == Kind::AC || plot.kind == Kind::SPECTRUM) && util::equals_icase(name, "frequency"));
     }
     bool names_scale(const ExpressionNames& names) const {
         return current && std::ranges::any_of(names.names, [&](const auto& name) { return is_scale(*current, name); });
@@ -943,11 +957,16 @@ struct ControlBindings {
     struct Column {
         std::string signal;                   // empty for one number, and for points with a scale of their own
         std::optional<CommandValue> number;
-        std::shared_ptr<const ComputedWaveform> own{};  // v(b)[2,4], vector(5)
+        std::shared_ptr<const ComputedWaveform> own{};  // v(b)[2,4], vector(5), and those of a spectrum
         bool reference = false;               // the signal is one that reference() gives
     };
     Column column(const std::string& given, AnalysisRequest::Kind kind) const {
         using Kind = AnalysisRequest::Kind;
+        const bool spectrum = current && kind == Kind::SPECTRUM;
+        if (spectrum) {
+            // Also an expression whose spectrum fft has given, v(a)*2
+            if (auto known = result().spectrum_of(given)) return {"", {}, std::move(known)};
+        }
         const std::string signal = with_node_names(given, true);
         const auto names = names_of_expression(signal);
         const bool has_results = kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::AC;
@@ -955,7 +974,7 @@ struct ControlBindings {
             std::ranges::any_of(names.names, [&](const auto& name) { return find_control_name(variables, name) != variables.end(); });
         const bool expression = has_results &&
             (names_scale(names) || names.functions || (kind == Kind::AC && names.signals && !names.one_signal));
-        if (!own && !(current && expression)) return {signal, {}};
+        if (!own && !(current && expression) && !spectrum) return {signal, {}};
         CommandResult value;
         try {
             value = evaluate_command(signal, sources());
@@ -974,8 +993,18 @@ struct ControlBindings {
             copy->title = signal;
             titled = std::move(copy);
         }
-        if (titled->scale && !(current && titled->scale->is_that_of(current->name))) return {"", {}, std::move(titled)};
+        if (spectrum || (titled->scale && !(current && titled->scale->is_that_of(current->name)))) return {"", {}, std::move(titled)};
         return {reference(std::move(titled)), {}, {}, true};
+    }
+
+    // The signals with the `all` of a plot that has its own written out
+    void write_out_all(std::vector<std::string>& signals) const {
+        if (!current || current->signals.empty()) return;
+        for (std::size_t k = signals.size(); k-- > 0;) {
+            if (!util::equals_icase(signals[k], "all")) continue;
+            signals.erase(signals.begin() + static_cast<std::ptrdiff_t>(k));
+            signals.insert(signals.begin() + static_cast<std::ptrdiff_t>(k), current->signals.begin(), current->signals.end());
+        }
     }
 
     // The name for the lines of the current analysis, which gets the waveform
@@ -1098,13 +1127,35 @@ struct ControlBindings {
             for (std::size_t& nth = named[kind]; nth < requests; ++nth) {
                 // The densities and the totals of the noise, the products of a distortion
                 for (int plot = kind == Kind::NOISE || kind == Kind::DISTO ? 2 : 1; plot > 0; --plot) {
-                    std::string name = word + std::to_string(plot_number);
-                    while (std::ranges::contains(plots, name, &Plot::name)) name = word + std::to_string(++plot_number);
-                    plots.push_back({name, kind, nth, measured});
+                    plots.push_back({new_plot_name(word), kind, nth, measured});
                 }
                 current = plots.back();
             }
         }
+    }
+
+    std::string new_plot_name(const std::string& word) {
+        std::string name = word + std::to_string(plot_number);
+        while (std::ranges::contains(plots, name, &Plot::name)) name = word + std::to_string(++plot_number);
+        return name;
+    }
+
+    // linearize and fft: the plot of a result that is computed from that of
+    // `source`, and becomes the current one. Its request stands behind those of
+    // the same reading. signals: its `all`, or none for every signal.
+    void add_derived_plot(const Plot source, AnalysisRequest::Kind kind, const char* word, std::size_t index,
+                          solvers::RequestedAnalysis&& values, std::vector<std::string> signals) {
+        const auto netlist = result_of(source).netlist();
+        auto& order = requests_of(source);
+        const auto& from = request_of(source);
+        AnalysisRequest request{.kind = kind, .index = index, .alterations = from.alterations, .derived = true};
+        request.result = std::make_shared<solvers::RequestedAnalysis>(std::move(values));
+        const Plot plot{new_plot_name(word), kind, count(order, kind), source.reading, std::move(signals)};
+        results.emplace(plot.name, PlotResult(plot.name, netlist, request.result, nullptr));
+        order.push_back(std::move(request));
+        if (plot.reading == readings.size() - 1) ++named[kind];
+        plots.push_back(plot);
+        current = plot;
     }
 
     // reset: the netlist is read again with the values of alterparam. What
@@ -1421,9 +1472,17 @@ static std::vector<Setting> read_settings(const std::string& text) {
     return settings;
 }
 
-// The variables that shape the files of wrdata and write. Returns whether it is one of them
-static bool set_file_variable(DataFileRequest& format, const Setting& setting, bool on) {
+// The variables that other commands read: the form of the files of wrdata and write, the
+// window of fft and the lines of fourier. Returns whether it is one of them
+static bool set_command_variable(ControlBindings& bindings, const Setting& setting, bool on) {
     const auto name = util::to_upper_copy(setting.name);
+    auto& format = bindings.file_format;
+    // A whole number from `least` on, or without one the value of `unset`
+    const auto number = [&](int& target, int unset, int least) {
+        const auto value = on ? safe_stoi(setting.value.value_or(""), setting.name) : std::optional(unset);
+        if (value && *value < least) spdlog::warn("set {}: it takes a number from {} on", setting.text(), least);
+        else if (value) target = *value;
+    };
     if (name == "WR_SINGLESCALE") {
         format.one_scale = on;
     } else if (name == "WR_VECNAMES") {
@@ -1440,6 +1499,15 @@ static bool set_file_variable(DataFileRequest& format, const Setting& setting, b
     } else if (name == "NUMDGT") {
         const auto digits = on && setting.value ? safe_stoi(*setting.value, "numdgt") : std::optional(DataFileRequest{}.digits);
         if (digits) format.digits = std::clamp(*digits, 1, std::numeric_limits<Real>::max_digits10 - 1);
+    } else if (name == "NFREQS") {
+        number(bindings.fourier_lines, ControlBindings::kFourierLines, 2);
+    } else if (name == "SPECWINDOWORDER") {
+        number(bindings.window.order, solvers::SpectrumWindow{}.order, 2);
+    } else if (name == "SPECWINDOW") {
+        const auto window = on ? setting.value.value_or("") : solvers::SpectrumWindow{}.name;
+        if (solvers::SpectrumWindow::known(window)) bindings.window.name = window;
+        else spdlog::warn("set {}: there is no such window of fft, but {}; {} stays", setting.text(),
+                          solvers::SpectrumWindow::names(), bindings.window.name);
     } else {
         return false;
     }
@@ -1460,7 +1528,7 @@ static void change_settings(ControlBindings& bindings, const ControlCommand& cmd
     std::string lines;
     SimulationConfig config;
     for (auto& setting : read_settings(fmt::format("{}", fmt::join(args, " ")))) {
-        if (set_file_variable(bindings.file_format, setting, on)) continue;
+        if (set_command_variable(bindings, setting, on)) continue;
         if (!on) {
             spdlog::info("UNSET: the variable is not used: {}", setting.text());
             continue;
@@ -1580,12 +1648,13 @@ static void request_data_file(ControlBindings& bindings, const ControlCommand& c
     const ControlBindings::CurrentPlot restore{bindings.current};
     for (auto& [plot, signals] : parts) {
         const auto kind = plot.kind;
-        if (kind != Kind::OP && kind != Kind::DC && kind != Kind::TRAN && kind != Kind::AC && kind != Kind::NOISE) {
+        if (!ControlBindings::has_results(kind) && kind != Kind::NOISE) {
             spdlog::warn("{}: {} writes results of op, dc, tran, ac and noise, not of {}; not written", cmd.raw_command, command, plot.name);
             return;
         }
         bindings.current = plot;
         if (raw && kind == Kind::NOISE) bindings.write_out_noise(signals);
+        bindings.write_out_all(signals);
         for (auto& signal : signals) {
             try {
                 signal = signal_for_file(bindings, signal);
@@ -1604,9 +1673,9 @@ static void request_data_file(ControlBindings& bindings, const ControlCommand& c
 }
 
 // A table of waveforms with the same scale of their own, v(b)[2,4] v(a)[2,4]
-static std::string own_table(const std::vector<std::shared_ptr<const ComputedWaveform>>& columns) {
+static std::string own_table(const char* heading, const std::vector<std::shared_ptr<const ComputedWaveform>>& columns) {
     const auto& scale = *columns.front()->scale;
-    std::string text = fmt::format("\n=== {} ===\n{}", scale.plot.empty() ? "Values by Index" : "Selected Points", scale.title);
+    std::string text = fmt::format("\n=== {} ===\n{}", heading, scale.title);
     if (!scale.outer.empty()) text += "\t" + scale.outer_title;
     for (const auto& column : columns) {
         text += column->complex ? fmt::format("\t{0}_real\t{0}_imag", column->title) : "\t" + column->title;
@@ -1659,13 +1728,21 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
         bindings.give_signals(signals, signals.size() - 1);
     };
     std::vector<std::shared_ptr<const ComputedWaveform>> own;
-    for (const auto& signal : expression_arguments(args, named != kTables.end() ? 1 : 0)) {
+    std::shared_ptr<const WaveformScale> whole;  // of a spectrum, whose waveforms have none
+    auto signals = expression_arguments(args, named != kTables.end() ? 1 : 0);
+    bindings.write_out_all(signals);
+    for (const auto& signal : signals) {
         try {
             const auto column = bindings.column(signal, kind);
             if (const auto& number = column.number) {
                 bindings.write(fmt::format("{} = {}\n", signal, printed(*number, "{:g}")));
-            } else if (column.own) {
+            } else if (column.own && column.own->scale) {
                 own.push_back(column.own);
+            } else if (column.own) {
+                if (!whole) whole = std::make_shared<WaveformScale>(bindings.result().scale());
+                auto scaled = std::make_shared<ComputedWaveform>(*column.own);
+                scaled->scale = whole;
+                own.push_back(std::move(scaled));
             } else if (on_current && (column.reference || analysis == table->first)) {
                 to_current(column.signal);
             } else {
@@ -1680,7 +1757,8 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
     while (!own.empty()) {
         const auto scale = own.front()->scale;
         const auto others = std::ranges::stable_partition(own, [&](const auto& column) { return *column->scale == *scale; }).begin();
-        bindings.write(own_table({own.begin(), others}));
+        const char* heading = scale == whole ? "Spectrum" : scale->plot.empty() ? "Values by Index" : "Selected Points";
+        bindings.write(own_table(heading, {own.begin(), others}));
         own.erase(own.begin(), others);
     }
 }
@@ -1757,6 +1835,181 @@ static void echo(ControlBindings& bindings, const std::string& command) {
     });
     for (auto& word : words) std::erase_if(word, [](char c) { return c == '{' || c == '}'; });
     bindings.write(fmt::format("{}{}", fmt::join(words, " "), open ? "" : "\n"));
+}
+
+// The transient that linearize, fft and fourier take
+static const solvers::TransientResult* current_transient(const ControlBindings& bindings, const std::string& command) {
+    if (!bindings.current || bindings.current->kind != AnalysisRequest::Kind::TRAN) {
+        spdlog::warn("{}: it takes the results of a transient, and {}; left out", command,
+                     bindings.current ? "the current plot is " + bindings.current->name : "there is no analysis before it");
+        return nullptr;
+    }
+    return &std::get<solvers::TransientResult>(bindings.result().analysis().values);
+}
+
+// linearize [<signal> ...]: the current transient at even times, from TSTART on
+// every TSTEP, or by the variables lin-tstart, lin-tstop and lin-tstep, as a new
+// plot. As in ngspice-47 (run 2026-12-27) but for its last point, which may lie
+// behind TSTOP there. Its variables are there too.
+static void linearize(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    const auto* transient = current_transient(bindings, cmd.raw_command);
+    if (!transient) return;
+    const auto source = *bindings.current;
+    const auto& result = bindings.result();
+    const auto& own = bindings.plot_variables[source.name].waveforms;
+    std::vector<std::string> signals;
+    std::map<std::string, std::shared_ptr<const ComputedWaveform>> variables;  // by their names in upper case
+    auto asked = expression_arguments(args, 0);
+    bindings.write_out_all(asked);
+    for (const auto& name : asked) {
+        const auto key = util::to_upper_copy(name);
+        const auto signal = bindings.with_node_names(name, true);
+        const auto waveform = bindings.waveform_named(key);
+        try {
+            if (waveform && (!waveform->scale || waveform->scale->is_that_of(source.name))) {
+                variables[key] = waveform;
+            } else if (waveform) {
+                throw std::runtime_error("it has points of its own");
+            } else if (!names_of_expression(signal).one_signal && !util::equals_icase(signal, "all")) {
+                throw std::runtime_error("it is no signal and no waveform of let");
+            } else if (!util::equals_icase(signal, "all")) {
+                (void)result.values(signal, 0, 1);
+            }
+            signals.push_back(signal);
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("linearize {}: {}; left out", name, e.what());
+        }
+    }
+    if (!asked.empty() && signals.empty()) return;
+    const bool every = asked.empty() || std::ranges::any_of(signals, [](const auto& name) { return util::equals_icase(name, "all"); });
+    if (every) {
+        signals.clear();
+        for (const auto& [key, waveform] : own) {
+            if (!waveform->scale || waveform->scale->is_that_of(source.name)) variables[key] = waveform;
+        }
+    }
+
+    auto& sweeps = bindings.readings[source.reading]->config.control_sweeps.tran;
+    auto times = sweeps[bindings.request_of(source).index].sweep;
+    Real* const grid[] = {&times.start_time, &times.end_time, &times.initial_step};
+    for (std::size_t k = 0; k < std::size(grid); ++k) {
+        if (const auto value = bindings.scalar_value(std::string(ControlBindings::kGridVariables[k]))) *grid[k] = value->value.real();
+    }
+    std::optional<solvers::EvenTimes> even;
+    try {
+        even.emplace(result.scale().x, times.start_time, times.end_time, times.initial_step);
+    } catch (const std::runtime_error& e) {
+        spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
+        return;
+    }
+    times.end_time = even->times().back();  // for another linearize
+    const auto& output = bindings.readings[source.reading]->config;
+    sweeps.push_back({times, output.output.print_tran_signals.size(), output.measures.size()});
+    bindings.add_derived_plot(source, AnalysisRequest::Kind::TRAN, "tran", sweeps.size() - 1,
+                              {ConvergenceStatus::SUCCESS, even->values(*transient)}, std::move(signals));
+    for (const auto& [key, waveform] : variables) {
+        bindings.plot_variables[bindings.current->name].waveforms[key] = std::make_shared<ComputedWaveform>(
+            ComputedWaveform{waveform->title, even->values(waveform->values), waveform->complex});
+    }
+    bindings.last_analysis = "tran";
+    spdlog::info("LINEARIZE: {} has {} points", bindings.current->name, even->times().size());
+}
+
+// The waveforms of fft and fourier: signals, variables and expressions of the
+// transient, with a value for each of its times
+static std::vector<std::shared_ptr<const ComputedWaveform>> transient_waveforms(const ControlBindings& bindings, const std::string& command,
+                                                                                std::vector<std::string> signals) {
+    bindings.write_out_all(signals);
+    const auto points = bindings.result().points();
+    std::vector<std::shared_ptr<const ComputedWaveform>> waveforms;
+    for (std::size_t k = 0; k < signals.size(); ++k) {
+        if (util::equals_icase(signals[k], "all")) {
+            const auto every = solvers::every_signal(*bindings.result().netlist().circuit);
+            signals.erase(signals.begin() + static_cast<std::ptrdiff_t>(k));
+            signals.insert(signals.begin() + static_cast<std::ptrdiff_t>(k), every.begin(), every.end());
+        }
+        const auto signal = bindings.with_node_names(signals[k], true);
+        try {
+            const auto value = evaluate_command(signal, bindings.sources());
+            if (value.number) throw std::runtime_error("it is one number");
+            const auto& scale = value.waveform->scale;
+            if ((scale && !scale->is_that_of(bindings.current->name)) || value.waveform->values.size() != points) {
+                throw std::runtime_error(fmt::format("it has not the times of {}", bindings.current->name));
+            }
+            if (value.waveform->complex) throw std::runtime_error("it is complex");
+            waveforms.push_back(std::make_shared<ComputedWaveform>(ComputedWaveform{signal, value.waveform->values}));
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("{} {}: {}; left out", command, signals[k], e.what());
+        }
+    }
+    return waveforms;
+}
+
+// fft <signal> ...: the spectra of the current transient, as a new plot. Its times are to be
+// even, where ngspice-47 takes any for even ones, without a message.
+static void add_spectrum(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    if (args.empty()) {
+        spdlog::warn("fft takes signals, as in fft v(b)");
+        return;
+    }
+    if (!current_transient(bindings, cmd.raw_command)) return;
+    const auto times = bindings.result().scale().x;
+    if (!solvers::evenly_spaced(times)) {
+        spdlog::warn("{}: the times of {} are not evenly spaced, so that it gives no spectrum: write linearize before it; left out",
+                     cmd.raw_command, bindings.current->name);
+        return;
+    }
+    const auto waveforms = transient_waveforms(bindings, "fft", expression_arguments(args, 0));
+    if (waveforms.empty()) return;
+    const auto window = bindings.window.factors(times.size());
+    solvers::Spectrum spectrum{
+        solvers::spectrum_frequencies(times.size(), (times.back() - times.front()) / static_cast<Real>(times.size() - 1)), {}};
+    std::vector<std::string> signals;
+    std::map<std::string, std::shared_ptr<const ComputedWaveform>> variables;
+    for (const auto& waveform : waveforms) {
+        spectrum.signals.push_back(std::make_shared<ComputedWaveform>(
+            ComputedWaveform{waveform->title, solvers::amplitude_spectrum(waveform->values, window), true}));
+        signals.push_back(waveform->title);
+        const auto names = names_of_expression(waveform->title);
+        if (names.names.size() == 1 && names.names.front() == waveform->title) {
+            variables[util::to_upper_copy(waveform->title)] = spectrum.signals.back();
+        }
+    }
+    bindings.add_derived_plot(*bindings.current, AnalysisRequest::Kind::SPECTRUM, "sp", 0,
+                              {ConvergenceStatus::SUCCESS, std::move(spectrum)}, std::move(signals));
+    bindings.plot_variables[bindings.current->name].waveforms = std::move(variables);
+    bindings.last_analysis = "spectrum";
+    spdlog::info("FFT: {} has {} frequencies, window {}", bindings.current->name, times.size() / 2 + 1, bindings.window.name);
+}
+
+// fourier <frequency> <signal> ...: the table of .FOUR for the current transient
+static void print_fourier(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    if (args.size() < 2) {
+        spdlog::warn("{}: fourier takes a frequency and signals, as in fourier 1k v(b)", cmd.raw_command);
+        return;
+    }
+    if (!current_transient(bindings, cmd.raw_command)) return;
+    Real frequency = 0.0;
+    try {
+        frequency = bindings.evaluate(args.front());
+    } catch (const std::exception& e) {
+        spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
+        return;
+    }
+    const auto times = bindings.result().scale().x;
+    for (const auto& waveform : transient_waveforms(bindings, "fourier", expression_arguments(args, 1))) {
+        std::vector<Real> values;
+        std::ranges::transform(waveform->values, std::back_inserter(values), [](const Complex& value) { return value.real(); });
+        const auto result = FourierAnalyzer::analyze(times, values, frequency, waveform->title,
+                                                     static_cast<std::uint32_t>(bindings.fourier_lines - 1));
+        bindings.write(FourierAnalyzer::table_of(result));
+    }
 }
 
 // More loops than any block nests: each loop leaves and passes the rest on
@@ -1983,6 +2236,18 @@ static size_t execute_commands_range(
             case ControlCommandType::UNSET:
             case ControlCommandType::OPTION:
                 change_settings(bindings, cmd);
+                break;
+
+            case ControlCommandType::LINEARIZE:
+                linearize(bindings, cmd);
+                break;
+
+            case ControlCommandType::FFT:
+                add_spectrum(bindings, cmd);
+                break;
+
+            case ControlCommandType::FOURIER:
+                print_fourier(bindings, cmd);
                 break;
 
             case ControlCommandType::SETPLOT:

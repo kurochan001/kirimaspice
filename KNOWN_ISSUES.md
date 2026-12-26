@@ -315,8 +315,9 @@ document also lists differences not decided there.
   `noise`, `disto`, `sp` and `run` in its order,** each with the device settings at that
   command. Of the variables of `set` the [options](docs/REFERENCE_MANUAL.md#other-options-in-a-control-block) act and
   those that shape the files of [`wrdata`](docs/REFERENCE_MANUAL.md#table-files-wrdata) and
-  [`write`](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write); the others and `plot` are
-  logged and not used, commands that the program does not know, such as `linearize` and
+  [`write`](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write) and those of
+  [`fft` and `fourier`](docs/REFERENCE_MANUAL.md#spectra-in-a-control-block); the others and `plot` are
+  logged and not used, commands that the program does not know, such as `psd` and
   `display`, are named in a warning, and `quit` and `exit` end the block. ngspice-47 runs the analysis lines of the netlist after the
   block in every case; here they are not run after a `run`, nor those of an
   analysis that the block has as a command. Of several `sp` only the last is run.

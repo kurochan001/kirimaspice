@@ -305,8 +305,11 @@ TransientSession::TransientSession(parser::NetlistParseResult input, std::span<c
     impl_->owned = std::move(input);
     // The host runs config.transient, the last selected tran. A later
     // ALTER or RESET must not change the circuit for that request.
-    const auto has_tran = [](const SimulationConfig& read) {
-        return std::ranges::contains(read.control_sweeps.order, AnalysisRequest::Kind::TRAN, &AnalysisRequest::kind);
+    const auto runs_transient = [](const AnalysisRequest& request) {
+        return request.kind == AnalysisRequest::Kind::TRAN && !request.derived;
+    };
+    const auto has_tran = [&](const SimulationConfig& read) {
+        return std::ranges::any_of(read.control_sweeps.order, runs_transient);
     };
     auto* chosen_circuit = impl_->owned.circuit.get();
     auto* chosen = &impl_->owned.config;
@@ -331,7 +334,7 @@ TransientSession::TransientSession(parser::NetlistParseResult input, std::span<c
     }
     if (auto& edits = config.control_sweeps.alterations) {
         for (const auto& request : config.control_sweeps.order | std::views::reverse) {
-            if (request.kind != AnalysisRequest::Kind::TRAN) continue;
+            if (!runs_transient(request)) continue;
             edits->select(request);
             break;
         }

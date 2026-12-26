@@ -1774,7 +1774,7 @@ V<sub>SG</sub> と V<sub>SD</sub> で使い、電流はソースからドレイ�
 | `.LIB` / `.ENDL` | `.LIB <ファイル> [<セクション>]` | 使う。セクションがなければファイル全体。2 つは空白かタブで区切る。引用符で囲んだファイル名には空白があってもよい |
 | `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<式>)` または `.IF(<式>)`。`.ELIF` の代わりに `.ELSEIF` も可 | 条件にはグローバルの `.PARAM` の最終値を使う。評価できない条件は構文エラー。ngspice-47 と共用する場合は `.ELSEIF` と書く |
 | `.END` | `.END` | 無視。ngspice-47 と同じく、その後の行も読む |
-| `.PRINT`、`.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <信号>`、`.SAVE <信号>` | `.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.PRINT DISTO` は使う：その信号が、標準出力のその解析の表になる（下記）。`.PRINT OP` は、動作点ごとに信号を 1 行ずつ表示する。`.PRINT NOISE` は読むだけで、`.NOISE` の表にはこの行がなくても両方のスペクトルが出る。`all` は、すべてのノードの電圧と枝の電流を表す。`.SAVE` は使う：ngspice-45.2 と同じく、raw ファイル（ASCII とバイナリ）と SSF ファイルは、どの解析でも、その[信号](#出力の信号)（ノードの名前だけでもよい）だけを持つ。複数の `.SAVE` の行は合わせる。`.SAVE all` はすべてを持ち、何も名指さない信号は警告を出して外す。WAV と AC の CSV のファイルは変えない。`.control` ブロックのコマンド `save <信号>` は、その後の解析の信号を `reset` まで加える。コマンドは、どの信号も読める |
+| `.PRINT`、`.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <信号>`、`.SAVE <信号>` | `.PRINT DC`、`.PRINT TRAN`、`.PRINT AC`、`.PRINT DISTO` は使う：その信号が、標準出力のその解析の表になる（下記）。`.PRINT OP` は、動作点ごとに信号を 1 行ずつ表示する。`.PRINT NOISE` は読むだけで、`.NOISE` の表にはこの行がなくても両方のスペクトルが出る。`all` は、すべてのノードの電圧と枝の電流を表す。`.SAVE` は使う：ngspice-45.2 と同じく、raw ファイル（ASCII とバイナリ）と SSF ファイルは、どの解析でも、その[信号](#出力の信号)（ノードの名前だけでもよい）だけを持つ。複数の `.SAVE` の行は合わせる。`.SAVE all` はすべてを持ち、何も名指さない信号は警告を出して外す。WAV と AC の CSV のファイルは変えない |
 | `.PROBE` | `.PROBE <信号>`、`.PROBE ALLI` | 使う：ngspice-47 と同じく、[素子の電流](#出力の信号)を出力ファイルに加える。`.SAVE` があれば、その信号に加える。端子を書かない `i(Q1)` は素子のすべての端子、`ALLI` は最上位のすべての素子のすべての端子。インスタンスの中の素子も含めるには [`.OPTIONS SAVECURRENTS`](#すべての素子の電流を保存する)。`p(...)` と `vd(...)` は、警告で名指しして外す |
 | `.FOUR`、`.FOURIER` | `.FOUR <周波数> <信号> ...`。それぞれ[出力の信号](#出力の信号)か[式](#信号の式) | `.TRAN` と一緒に使う。過渡解析の後に、それぞれの信号の最後の 1 周期の高調波と THD を表示する。各高調波の位相は、ngspice-47 と同じく、その周期の始まりからの正弦波の位相。失敗した信号があっても残りの信号を処理し、指定された過渡解析の表、測定値、波形ファイルを出力してから終了コード 1 で止まる。後続の解析や次の温度には進まない |
 | `.STEP` | `.STEP [DEC\|OCT] PARAM <名前> <開始> <終了> <刻み>`、`.STEP PARAM <名前> LIST <値>` | 使う：パラメーターをその値にしてネットリストを読み直し、値ごとにすべての解析を 1 回実行する。素子、`.PARAM`、`.IF` は `.STEP` の行だけからそのパラメーターを取れるので、パラメーターに `.PARAM` の行は要らない。最初の `.STEP` の行だけで、2 行目からは警告で名指しする（下記） |
@@ -1965,9 +1965,10 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   [`let p=v(a)*i(V1)`](#control-ブロックで波形を計算する) は波形を計算します。
   `wrdata` は、直前の解析の信号を[表のファイル](#表のファイルwrdata)に、`write` は
   [raw ファイル](#control-ブロックの-raw-ファイルwrite)に書きます。`setplot tran1` と書くと、`print`、`wrdata`、`write` は、
-  ngspice が結果に付ける名前で選んだ、前の解析を使います。`option` と `set` は、その後の解析の
+  ngspice が結果に付ける名前で選んだ、前の解析を使います。[`linearize`、`fft`、`fourier`](#control-ブロックでスペクトルを求める) は
+  過渡解析を等間隔の時刻の値にし、スペクトルを求めます。`option` と `set` は、その後の解析の
   [オプション](#control-ブロックでオプションを変える)（`temp` など）を変えます。`plot` はログに記録するだけです。`set` も、オプションでも
-  `wrdata` と `write` の変数でもないものは同じです。
+  `wrdata`、`write`、`fft`、`fourier` の変数でもないものは同じです。
 - 解析の行は、ほかのディレクティブと同じに数えます。`+` の継続行とつないだもの、`.INCLUDE` と `.LIB` の
   ファイルの中のもの、`.IF` の選ばれた分岐の中のものです。コメントは数えず、`.OPTIONS` は解析の行では
   ありません。`.OP` と `.DC` の両方があると、ngspice-45.2 と同じく両方を実行します（2026-11-28 に実行）。
@@ -2178,10 +2179,69 @@ meas ac fc when g=-3
   0 でない点が 1 つでもあれば真です。
 - 入れ子の DC スイープでは、`integ` と `deriv` は内側のスイープごとに始めからやり直します。ngspice-47 の `deriv` は、跳びをまたいで続けます。
 - **`.FUNC` の関数**が表の関数と同じ名前なら、`.FUNC` の方を使います。
-- **`fft()` は使えず、**エラーになります。
+- **`let` の関数 `fft()` は使えず、**エラーになります。コマンド [`fft`](#control-ブロックでスペクトルを求める)を使ってください。
   `--raw-out` と `--raw-binary-out` のファイルに入るのは回路の信号だけで、変数は入りません。変数は `write` か `wrdata` で書いてください。
 
 上に違いを書いていないところは、ngspice-47 と同じ規則です（2026-12-26 に実行）。
+
+### `.control` ブロックでスペクトルを求める
+
+`fft` は、過渡解析のスペクトルを計算します。そのためには等間隔の時刻が要るので、先に `linearize` を使います。
+
+```spice
+ダイオードで削った正弦波の高調波
+V1 in 0 SIN(0 2 1k)
+R1 in out 1k
+D1 out 0 dd
+.model dd D(IS=1e-14)
+.control
+tran 5u 9.995m
+linearize
+set specwindow=none
+fft out in
+print db(out)[10] db(out)[20] db(out)[30]
+wrdata spectrum.txt db(out)
+setplot tran2
+fourier 1k v(out)
+.endc
+.end
+```
+
+1、2、3 kHz の成分は、1 V を基準にして、3.0、−9.1、−19.4 dB です。
+
+| コマンド | 働き |
+| --- | --- |
+| `linearize`、`linearize v(b) p` | 直前の過渡解析を、TSTART、TSTART + TSTEP、… と TSTOP までの時刻の値にする（直線で補間）。すべての信号と `let` の波形か、名指したもの |
+| `fft v(b) p v(a)-v(b)` | 信号、変数、式のスペクトル |
+| `fourier 1k v(b)` | 最後の 1 周期について、1 kHz の高調波の表を表示する。[`.FOUR`](#ディレクティブ) と同じ |
+| `set specwindow=blackman` | 次からの `fft` の窓（下の表） |
+| `set nfreqs=20` | 次からの `fourier` の、平均を含めた行の数。この例では 19 次まで。書かなければ 10 |
+
+- **結果は新しいプロットになり、**続きのコマンドはそれを読みます。`tran1` の後の `linearize` は `tran2` を、その後の `fft` は `sp2` を
+  作ります。`setplot tran1` で戻れます。`tran1.v(b)` のようにも読めます。
+- **スペクトル**は、N 点から、0 Hz から 1/(N·TSTEP) おきに N/2 + 1 本の線になります。値は複素数で、大きさは振幅（ピーク値）、
+  位相は余弦を基準にしたものです。`SIN(0 2 1k)` なら、大きさは 2、位相は −π/2 です。0 Hz の線は平均です。`print`、`let`、`wrdata`、`write` で、
+  AC の結果と同じように `mag(b)`、`db(b)`、`ph(b)`、`vdb(b)`、`frequency` を使えます。スペクトルにあるのは、`fft` に書いた信号だけです。
+- **周期のちょうど整数倍**にすると、高調波が 1 本の線に乗ります。例の 0〜9.995 ms の点は、1 kHz のちょうど 10 周期分です。10 ms まで
+  にすると 1 点多くなり、高調波の一部が隣の線に漏れます。窓を使うと、この漏れが小さくなります。
+- **時刻が等間隔でなければ、スペクトルは計算しません。** `linearize` を使うように警告します。固定刻みの過渡解析でも、電源の波形の
+  縁に計算点が加わるので、等間隔とは限りません。ngspice-47 は、メッセージを出さずに、どんな時刻も等間隔とみなします。
+- **`linearize` の時刻**は、その前の `let lin-tstart=1m`、`let lin-tstop=5m`、`let lin-tstep=2u` で、`tran` の値から変えられます。
+  TSTOP を超える点はありません。ngspice-47 は刻みの数を四捨五入するので、超えることがあります。
+- このようなプロットについて表示するのは、コマンドで求めた表と測定だけです。`-o`、`--raw-out`、`--wav-out` のファイルに入るのは、元の
+  過渡解析だけです。プロットは `write` で書けます。
+- **使えないもの：** スペクトルの `meas`、`psd`、`spec`、`fourier` の変数 `polydegree`。
+
+| 窓（`specwindow`） | 使いどころ |
+| --- | --- |
+| `hanning`（`hann`、`cosine` も同じ）。`set` がなければこれ | どんな信号にも |
+| `none`（`rectangular` も同じ） | 周期のちょうど整数倍のとき。高調波が 1 本の線になる |
+| `hamming`、`bartlet`（`bartlett`、`triangle` も同じ） | `hanning` に近く、すその形が違う |
+| `blackman`、`blackmanharris` | 大きな線の近くにある小さな線 |
+| `flattop` | 2 本の線の間の周波数にある成分の振幅 |
+| `gaussian` | 次数は `set specwindoworder=3` のように 2 以上で決める。書かなければ 2。振幅は、次数 2 では 0.7 % 小さく、3 以上では最大 4 % 大きくなる |
+
+窓は、線の振幅を保ち、隣の線に広げます。値、窓、プロットの名前は ngspice-47 と同じです（2026-12-27 に実行）。
 
 ### `.control` ブロックで波形の一部を使う
 
@@ -2325,8 +2385,8 @@ tran 10n 1m
 - **次の解析から `reset` まで働きます。** ブロックの後に実行する解析の行にも効きます。`.OPTIONS` と `.TEMP` より優先し、
   `.TEMP` に並べた温度は、`option` より前の解析だけで使います。
 - **`set temp=125` も同じです。** 2 つのコマンドの働きは同じで、名前、値、警告は `.OPTIONS` と同じです。`options` とも書けます。
-  `numdgt` など、[`wrdata`](#表のファイルwrdata) と [`write`](#control-ブロックの-raw-ファイルwrite) のファイルの形を決める変数は、
-  どちらのコマンドにも書けます。`set` のほかの変数は働きません。
+  `numdgt` など、[`wrdata`](#表のファイルwrdata) と [`write`](#control-ブロックの-raw-ファイルwrite) のファイルの形を決める変数と、
+  [`fft` と `fourier`](#control-ブロックでスペクトルを求める) の変数は、どちらのコマンドにも書けます。`set` のほかの変数は働きません。
 - **値**は、1 語（`125`、`$t`、`$&x`）か、波かっこの式 `option temp={t0+50}` です。この式は ngspice-47 では使えません。
   `=` のない `option temp 125` は何も変えず、警告になります。
 - `alter` で変えた値と `let` の変数は、そのまま残ります。`alterparam` の新しい値が効くのは、やはり `reset` からです。
@@ -2551,7 +2611,8 @@ write both.raw v(out) tran1.v(out)
 - **信号の名前、量の種類、プロットは ngspice-47 と同じです**（2026-12-27 に実行）。そのため、`--raw-out` のファイルとは違います。
   `Title` はネットリストのタイトルです。DC スイープの最初の変数は、`v(v-sweep)`、`i(i-sweep)`、`res-sweep`、`temp-sweep`、または
   パラメーターの名前です。AC の値は複素数です。プロットの名前は、`Operating Point`、`DC transfer characteristic`、
-  `Transient Analysis`、`AC Analysis`、`Noise Spectral Density Curves`、`Integrated Noise` です。式と `let` の変数の量の種類は
+  `Transient Analysis`、`AC Analysis`、`Noise Spectral Density Curves`、`Integrated Noise` で、`linearize` と `fft` の後では
+  `Transient Analysis (linearized)` と `Spectrum` です。式と `let` の変数の量の種類は
   `notype` です。このファイルは ngspice-47 で読み込めます。
 - **いくつかの解析の信号**を書くと、解析ごとに 1 つのプロットになり、解析の順に並びます。`set appendwrite` で、すでにあるファイルに
   プロットを書き足します。

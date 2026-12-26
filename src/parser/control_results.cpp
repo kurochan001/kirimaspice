@@ -150,8 +150,8 @@ struct Item {
     bool complex() const { return number ? number->complex : waveform && waveform->complex; }
 };
 
-/// For a place that takes real numbers. `number`: one, and no waveform of AC.
-[[noreturn]] void refuse_complex(const std::string& written, bool number) {
+/// For a place that takes real numbers. `where`: " in AC" for a waveform there
+[[noreturn]] void refuse_complex(const std::string& written, const char* where) {
     if (util::equals_icase(written, "i")) {
         throw std::runtime_error("i is the imaginary unit, as no variable and no parameter has this name");
     }
@@ -165,7 +165,7 @@ struct Item {
     } else {
         parts = fmt::format("mag({0}), db({0}), ph({0}), real({0}), imag({0})", written);
     }
-    throw std::runtime_error(fmt::format("{} is a complex number{}: name a part of it, {}", written, number ? "" : " in AC", parts));
+    throw std::runtime_error(fmt::format("{} is a complex number{}: name a part of it, {}", written, where, parts));
 }
 
 /// Where the first comma stands outside inner brackets, or npos
@@ -249,7 +249,7 @@ private:
             const auto only = result.values(text, 0, 1);
             return number_item({only.values.front(), only.complex}, written);
         }
-        if (plot.empty() && !result.is_ac()) return {text, written, true, {}, {}, result.points(), result.plot()};
+        if (plot.empty() && !result.is_complex()) return {text, written, true, {}, {}, result.points(), result.plot()};
         auto values = result.values(text, 0, result.points());
         values.title = written;
         return waveform_item(std::make_shared<ComputedWaveform>(std::move(values)), result.plot(), written);
@@ -312,7 +312,7 @@ private:
         }
         const auto& result = sources_.plot(item.plot);
         // Signals of the plot may stand in the text
-        if (!result.is_ac() && result.points() == item.points) return result.values(text, first, count, waveforms_).values;
+        if (!result.is_complex() && result.points() == item.points) return result.values(text, first, count, waveforms_).values;
         return of_waveforms(*result.netlist().circuit, *result.netlist().config);
     }
 
@@ -355,7 +355,7 @@ private:
             // x > 1 of a number, which has no order
             const auto number = std::ranges::find_if(items_, [](const Item* item) { return item->number && item->number->complex; });
             if (number != items_.end() && (is_operator(at) || std::string_view("<>=!&|?").contains(at.front()))) {
-                refuse_complex((*number)->written, true);
+                refuse_complex((*number)->written, "");
             }
             throw std::runtime_error(fmt::format("complex numbers are computed with + - * / ^ and functions, and here stands {}", at));
         }
@@ -629,7 +629,12 @@ private:
             if (name == "abs") return changed(x, written, false, [](const Complex& z) { return Complex(std::abs(z)); });
             if (const auto known = kFunctions.find(name); known != kFunctions.end()) return changed(x, written, true, known->second);
         }
-        refuse_complex(part.inside, x.number.has_value());
+        refuse(x, part.inside);
+    }
+
+    /// A complex value where a real one is needed
+    [[noreturn]] void refuse(const Item& x, const std::string& written) const {
+        refuse_complex(written, x.number ? "" : x.plot.empty() || sources_.plot(x.plot).is_ac() ? " in AC" : " of a spectrum");
     }
 
     Item times_i(const Item& x, const std::string& written) {
@@ -697,7 +702,7 @@ private:
             default:
                 break;
         }
-        if (x.complex()) refuse_complex(part.inside, x.number.has_value());
+        if (x.complex()) refuse(x, part.inside);
         if (kind == LARGEST || kind == SMALLEST) {
             if (x.number) return number_item(*x.number, written);
             Real extreme = x.waveform->values.front().real();
@@ -794,7 +799,7 @@ Real real_number(const CommandResult& value, const std::string& expression) {
                                              util::trim_copy(expression), value.waveform->values.size(),
                                              value.plot.empty() ? "" : " in " + value.plot));
     }
-    if (value.number->complex) refuse_complex(util::trim_copy(expression), true);
+    if (value.number->complex) refuse_complex(util::trim_copy(expression), "");
     return value.number->value.real();
 }
 
@@ -896,7 +901,7 @@ PlotResult::PlotResult(std::string plot, NetlistReading netlist, std::shared_ptr
                        const DCSweepConfig* sweep)
     : plot_(std::move(plot)), netlist_(std::move(netlist)), result_(std::move(result)),
       names_{std::holds_alternative<solvers::TransientResult>(result_->values) ? WaveformScale{plot_, "time", "Time (s)", {}}
-             : is_ac() ? WaveformScale{plot_, "frequency", "Frequency (Hz)", {}} : WaveformScale{plot_, "op", "op", {}}} {
+             : is_complex() ? WaveformScale{plot_, "frequency", "Frequency (Hz)", {}} : WaveformScale{plot_, "op", "op", {}}} {
     if (!sweep) return;
     names_.name = sweep->scale_name();
     names_.title = sweep->source_name;
@@ -907,15 +912,29 @@ std::size_t PlotResult::points() const {
     return std::visit(Overloaded{[](const OperatingPoint&) { return std::size_t{1}; },
                                  [](const DCSweepResult& dc) { return dc.points.size(); },
                                  [](const solvers::TransientResult& tran) { return tran.timepoints.size(); },
-                                 [](const solvers::ACResult& ac) { return ac.frequency_points.size(); }}, result_->values);
+                                 [](const solvers::ACResult& ac) { return ac.frequency_points.size(); },
+                                 [](const solvers::Spectrum& spectrum) { return spectrum.frequencies.size(); }}, result_->values);
 }
 
 bool PlotResult::is_scale(const std::string& name) const {
     return (util::equals_icase(name, "time") && std::holds_alternative<solvers::TransientResult>(result_->values)) ||
-           (util::equals_icase(name, "frequency") && std::holds_alternative<solvers::ACResult>(result_->values));
+           (util::equals_icase(name, "frequency") && is_complex());
 }
 
 bool PlotResult::is_ac() const { return std::holds_alternative<solvers::ACResult>(result_->values); }
+
+bool PlotResult::is_complex() const { return is_ac() || std::holds_alternative<solvers::Spectrum>(result_->values); }
+
+std::shared_ptr<const ComputedWaveform> PlotResult::spectrum_of(const std::string& signal) const {
+    const auto* spectrum = std::get_if<solvers::Spectrum>(&result_->values);
+    if (!spectrum) return nullptr;
+    const auto plain = [](std::string text) {
+        std::erase_if(text, [](unsigned char c) { return std::isspace(c); });
+        return util::to_lower_copy(text);
+    };
+    const auto found = std::ranges::find(spectrum->signals, plain(signal), [&](const auto& known) { return plain(known->title); });
+    return found == spectrum->signals.end() ? nullptr : *found;
+}
 
 WaveformScale PlotResult::scale() const {
     WaveformScale scale = names_;
@@ -932,7 +951,8 @@ WaveformScale PlotResult::scale() const {
         },
         [&](const solvers::ACResult& ac) {
             for (const auto& point : ac.frequency_points) scale.x.push_back(point.frequency);
-        }}, result_->values);
+        },
+        [&](const solvers::Spectrum& spectrum) { scale.x = spectrum.frequencies; }}, result_->values);
     scale.whole = true;
     return scale;
 }
@@ -977,6 +997,26 @@ ComputedWaveform PlotResult::values(const std::string& given, std::size_t first,
                 const Complex value = signal.value_in(point.solution, circuit.num_nodes() - 1, k);
                 return out.complex ? value : Complex(solvers::ac_part(value, signal.part));
             });
+        },
+        [&](const solvers::Spectrum& spectrum) {
+            if (is_scale(text)) {
+                each(spectrum.frequencies, [](Real frequency, std::size_t) { return Complex(frequency); });
+                return;
+            }
+            // vdb(b) is a part of v(b), as in AC
+            const auto open = std::min(text.find('('), text.size());
+            const auto part = solvers::ac_part_of(text.substr(0, open)).value_or("");
+            auto whole = spectrum_of(text);
+            if (!whole && !part.empty()) whole = spectrum_of(text.front() + text.substr(open));
+            if (!whole) {
+                std::string known;
+                for (const auto& signal : spectrum.signals) known += (known.empty() ? "" : ", ") + signal->title;
+                throw std::runtime_error(fmt::format("{} is not in the spectrum {}, which has {}", text, plot_, known));
+            }
+            out.complex = part.empty();
+            each(whole->values, [&](const Complex& value, std::size_t) {
+                return out.complex ? value : Complex(solvers::ac_part(value, part));
+            });
         }}, result_->values);
     return out;
 }
@@ -990,7 +1030,8 @@ Real PlotResult::measure(const std::vector<MeasureConfig>& measures, const std::
         [&](const OperatingPoint&) { return std::vector<MeasureResult>(); },
         [&](const DCSweepResult& dc) { return measure::dc_sweep_measures(measures, circuit, dc, names, waveforms); },
         [&](const solvers::TransientResult& tran) { return measure::transient_measures(measures, circuit, tran, names, waveforms); },
-        [&](const solvers::ACResult& ac) { return measure::ac_measures(measures, circuit, ac, names, waveforms); }}, result_->values);
+        [&](const solvers::ACResult& ac) { return measure::ac_measures(measures, circuit, ac, names, waveforms); },
+        [&](const solvers::Spectrum&) { return std::vector<MeasureResult>(); }}, result_->values);
     const MeasureResult* found = nullptr;
     for (const auto& result : all) {
         if (!util::equals_icase(result.name, name)) continue;

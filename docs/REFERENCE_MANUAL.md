@@ -2333,8 +2333,9 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   `wrdata` writes signals of the analysis before it to a [table in a file](#table-files-wrdata), and `write` to a
   [raw file](#raw-files-of-a-control-block-write).
   `setplot tran1` turns `print`, `wrdata` and `write` to an earlier analysis, by the name that ngspice
-  gives its result. `option` and `set` [change the options](#other-options-in-a-control-block), such as `temp`, for the analyses
-  after them. `plot` is logged and not executed, and so is `set` with a variable that is neither an option nor one of `wrdata` and `write`.
+  gives its result. [`linearize`, `fft` and `fourier`](#spectra-in-a-control-block) make even times and spectra of a transient.
+  `option` and `set` [change the options](#other-options-in-a-control-block), such as `temp`, for the analyses
+  after them. `plot` is logged and not executed, and so is `set` with a variable that is neither an option nor one of `wrdata`, `write`, `fft` and `fourier`.
 - An analysis line counts as every other directive
   does: joined to its `+` continuation lines, in the text of `.INCLUDE`
   and `.LIB` files, in the branch of `.IF` that is taken; a comment never
@@ -2560,9 +2561,69 @@ variable stands in `print` (a column of the table), `wrdata`, `meas`, other expr
   true when one of its points is not 0.
 - In a nested DC sweep `integ` and `deriv` begin anew with each inner sweep; in ngspice-47 `deriv` goes on over the jump.
 - **A function of `.FUNC`** comes before one of the table that has its name.
-- **Not there,** with an error: `fft()`. The files of `--raw-out` and `--raw-binary-out` have the signals of the circuit, and no variables: write these with `write` or `wrdata`.
+- **`fft()` of `let` is not there,** and gives an error: take the command [`fft`](#spectra-in-a-control-block). The files of `--raw-out` and `--raw-binary-out` have the signals of the circuit, and no variables: write these with `write` or `wrdata`.
 
 Where the list names no difference, the rules are those of ngspice-47 (run 2026-12-26).
+
+### Spectra in a `.control` block
+
+`fft` computes the spectra of a transient, and `linearize` first gives it the even times that they need:
+
+```spice
+The harmonics of a clipped sine
+V1 in 0 SIN(0 2 1k)
+R1 in out 1k
+D1 out 0 dd
+.model dd D(IS=1e-14)
+.control
+tran 5u 9.995m
+linearize
+set specwindow=none
+fft out in
+print db(out)[10] db(out)[20] db(out)[30]
+wrdata spectrum.txt db(out)
+setplot tran2
+fourier 1k v(out)
+.endc
+.end
+```
+
+The harmonics at 1, 2 and 3 kHz have 3.0, −9.1 and −19.4 dB, relative to 1 V.
+
+| Command | What it does |
+| --- | --- |
+| `linearize`, `linearize v(b) p` | the transient before it at the times TSTART, TSTART + TSTEP ... up to TSTOP, interpolated linearly: all signals and the waveforms of `let`, or those named |
+| `fft v(b) p v(a)-v(b)` | the spectra of signals, variables and expressions |
+| `fourier 1k v(b)` | prints the harmonics of 1 kHz over the last period, as [`.FOUR`](#directives) does |
+| `set specwindow=blackman` | the window of the next `fft` (below) |
+| `set nfreqs=20` | the lines of the next `fourier`, with the mean: 19 harmonics. Without it there are 10 |
+
+- **Each result is a new plot,** and the commands after it read this one: `linearize` makes `tran2` of `tran1`, and `fft`
+  then `sp2`. `setplot tran1` turns back, and `tran1.v(b)` reads from there.
+- **A spectrum** has N/2 + 1 lines from 0 Hz on for N points, 1/(N·TSTEP) apart. Each value is complex, with
+  the peak amplitude and the phase of a cosine: `SIN(0 2 1k)` gives 2 at −π/2. The line at 0 Hz is the mean. `print`, `let`, `wrdata` and `write` take it like a result of
+  AC: `mag(b)`, `db(b)`, `ph(b)`, `vdb(b)`, `frequency`. A spectrum has only the signals that `fft` named.
+- **Whole periods** put a harmonic on a line. The points from 0 to 9.995 ms above are 10 periods of 1 kHz; up to 10 ms
+  they would be one too many, and part of each harmonic would fall on the lines beside it. A window makes this part small.
+- **Uneven times give no spectrum,** but a warning that names `linearize`. A transient with fixed steps can have them too, because
+  the edges of its sources get points of their own. ngspice-47 takes any times for even ones, without a message.
+- **Other times for `linearize`:** `let lin-tstart=1m`, `let lin-tstop=5m` and `let lin-tstep=2u` before it take
+  the place of those of the `tran`. No point lies behind TSTOP; ngspice-47 rounds the number of steps and may give one.
+- The program prints the tables and measures that the commands ask of such a plot. The files of `-o`, `--raw-out` and
+  `--wav-out` have the transient alone; `write` writes the plots.
+- **Not there:** `meas` on a spectrum, `psd`, `spec` and the variable `polydegree` of `fourier`.
+
+| Window (`specwindow`) | Use |
+| --- | --- |
+| `hanning` (also `hann`, `cosine`), without a `set` | any signal |
+| `none` (also `rectangular`) | whole periods: each harmonic on one line |
+| `hamming`, `bartlet` (also `bartlett`, `triangle`) | as `hanning`, with other sides |
+| `blackman`, `blackmanharris` | small lines beside a large one |
+| `flattop` | the amplitude of a line between two frequencies |
+| `gaussian` | with its order `set specwindoworder=3`, from 2 on; 2 without it. Its amplitudes are 0.7 % too small at order 2 and up to 4 % too large above |
+
+A window keeps the amplitude of a line and spreads it over its neighbours. Values, windows and names of the plots are those of
+ngspice-47 (run 2026-12-27).
 
 ### Ranges, points and rows in a `.control` block
 
@@ -2712,7 +2773,8 @@ tran 10n 1m
   `.OPTIONS` and `.TEMP`: a list of `.TEMP` is only for the analyses before it.
 - **`set temp=125` does the same.** The two commands are one, and take names and values as `.OPTIONS` does, with the same
   warnings. `options` is another name for `option`. The variables that shape the files of [`wrdata`](#table-files-wrdata) and
-  [`write`](#raw-files-of-a-control-block-write), such as `numdgt`, may stand in either. Another variable of `set` has no effect.
+  [`write`](#raw-files-of-a-control-block-write), such as `numdgt`, and those of [`fft` and `fourier`](#spectra-in-a-control-block)
+  may stand in either. Another variable of `set` has no effect.
 - **A value** is a word (`125`, `$t`, `$&x`) or an expression in braces, `option temp={t0+50}`, which ngspice-47 does not
   take. `option temp 125`, without the `=`, changes nothing and gives a warning.
 - What `alter` changed and the variables of `let` stay. A new value of `alterparam` still waits for the `reset`.
@@ -2980,8 +3042,8 @@ write both.raw v(out) tran1.v(out)
 - **Names, quantities and plots are those of ngspice-47** (run 2026-12-27), and so differ from the files of
   `--raw-out`: `Title` is the netlist's title, the first variable of a DC sweep is `v(v-sweep)`, `i(i-sweep)`,
   `res-sweep`, `temp-sweep` or the name of the parameter, and AC values are complex. The plots are `Operating Point`,
-  `DC transfer characteristic`, `Transient Analysis`, `AC Analysis`, `Noise Spectral Density Curves` and
-  `Integrated Noise`. An expression and a variable of `let` have the quantity `notype`. ngspice-47 loads the files.
+  `DC transfer characteristic`, `Transient Analysis`, `AC Analysis`, `Noise Spectral Density Curves`,
+  `Integrated Noise`, and behind `linearize` and `fft` `Transient Analysis (linearized)` and `Spectrum`. An expression and a variable of `let` have the quantity `notype`. ngspice-47 loads the files.
 - **Signals of several analyses** make a plot for each, in the order of the analyses.
   `set appendwrite` adds the plots to a file that is there.
 - The signals of one plot need the same points, so a [range](#ranges-points-and-rows-in-a-control-block) goes with

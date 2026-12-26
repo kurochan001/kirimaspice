@@ -105,6 +105,10 @@ std::optional<OutputSignal> device_value_signal(const circuit::CircuitGraph& cir
 /// be measured.
 std::optional<OutputSignal> waveform_signal(const circuit::CircuitGraph& circuit, const std::string& signal);
 
+/// What `all` is where a line takes signals: every node voltage and every branch
+/// current of the circuit, without the nodes of its current probes
+std::vector<std::string> every_signal(const circuit::CircuitGraph& circuit);
+
 /// The name of the waveform at the place k of a list, where a line takes a signal
 std::string computed_waveform_name(std::size_t k);
 

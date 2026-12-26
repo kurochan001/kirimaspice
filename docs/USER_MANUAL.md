@@ -341,6 +341,7 @@ passes 1 V after 50 µs × ln(1/0.6) = 25.54 µs. ngspice-47 reads the same netl
 | take a part of a waveform, by its points or by the time | `v(out)[0,9]`, `mean(v(out)[[5u,10u]])` |
 | gather a number of each run of a loop | `let r = unitvec(3)` before the first analysis, `let r[k] = last`, `print r` |
 | get a gain in dB in AC | `print db(v(out)/v(in))` |
+| get the harmonics or the spectrum of a transient | `fourier 1k v(out)`; `linearize`, `fft v(out)`, `print db(v(out))` |
 | decide and repeat | `if x > 1`, `while`, `repeat 5`, `foreach r 1k 2k` |
 | change an element, or a parameter of the netlist | `alter R1 = 2k`; `alterparam rv=2k` and then `reset` |
 | change the temperature or another option | `option temp=125 reltol=1e-4` |
@@ -350,6 +351,7 @@ passes 1 V after 50 µs × ln(1/0.6) = 25.54 µs. ngspice-47 reads the same netl
 The rules are in the Reference Manual: [numbers](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block),
 [waveforms](REFERENCE_MANUAL.md#waveforms-in-the-commands-of-a-control-block),
 [ranges and rows](REFERENCE_MANUAL.md#ranges-points-and-rows-in-a-control-block),
+[spectra](REFERENCE_MANUAL.md#spectra-in-a-control-block),
 [complex numbers](REFERENCE_MANUAL.md#complex-numbers-in-the-commands),
 [other parameter values](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block),
 [other options](REFERENCE_MANUAL.md#other-options-in-a-control-block),

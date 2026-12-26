@@ -223,7 +223,8 @@ ngspice について書いていることは、それぞれのマニュアルに
 - **`.control` ブロックの `op`、`dc`、`tran`、`ac`、`tf`、`sens`、`pz`、`noise`、`disto`、`sp`、`run` は、書かれた順に実行します。**
   素子の値は、そのコマンドの時点のものです。`set` の変数のうち、働くのは、[オプション](docs/REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)と、
   [`wrdata`](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata) と [`write`](docs/REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite) の
-  ファイルの形を決めるものだけです。ほかの変数と `plot` は、ログに記録するだけで使いません。`linearize` や `display` など、プログラムの知らない
+  ファイルの形を決めるものと、[`fft` と `fourier`](docs/REFERENCE_MANUAL.ja.md#control-ブロックでスペクトルを求める)のものだけです。
+  ほかの変数と `plot` は、ログに記録するだけで使いません。`psd` や `display` など、プログラムの知らない
   コマンドは警告で名指しします。`quit` と `exit` でブロックが終わります。
   ngspice-47 は、ブロックの後に必ず、ネットリストの解析の行を実行します。ここでは、`run` の後と、同じ解析のコマンドがブロックに
   あるときは実行しません。`sp` は、最後のものだけを実行します。

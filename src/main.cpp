@@ -129,11 +129,8 @@ static std::vector<std::string> named_signals(const std::vector<std::string>& si
             names.push_back(signal);
             continue;
         }
-        const auto probes = circuit.probe_nodes();
-        for (const auto& node : circuit.get_node_names()) {
-            if (node != NODE_GND_NAME && !probes.contains(node)) names.push_back("v(" + node + ")");
-        }
-        for (const auto& branch : circuit.branch_names()) names.push_back("i(" + branch + ")");
+        const auto every = solvers::every_signal(circuit);
+        names.insert(names.end(), every.begin(), every.end());
     }
     return names;
 }
@@ -316,11 +313,11 @@ static void print_table(const std::string& heading, const std::string& x_title,
     }
 }
 
-static void print_transient_table(const std::vector<std::string>& signals,
+static void print_transient_table(const std::string& heading, const std::vector<std::string>& signals,
                                   const circuit::CircuitGraph& circuit, const SimulationConfig& config,
                                   const solvers::TransientResult& result, const ComputedWaveforms& waveforms) {
     print_table<Real>(
-        "Transient Analysis Results", "Time (s)", print_columns("TRAN", signals, circuit, config, waveforms),
+        heading, "Time (s)", print_columns("TRAN", signals, circuit, config, waveforms),
         result.timepoints.size(), [&](std::size_t row) { return std::vector<Real>{result.timepoints[row].time}; },
         [&](std::size_t row, const solvers::AnalysisSignal& c) {
             const auto& point = result.timepoints[row];
@@ -832,23 +829,28 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         using Request = ControlWaveformSweep<SimulationConfig::Transient>;
         const auto& requests = control_sweeps.tran;
         const auto index = request.index;
-        const auto signals = solvers::commands_of(requests, index, &Request::first_print, config.output.print_tran_signals);
-        const auto measures = solvers::commands_of(requests, index, &Request::first_measure, config.measures);
+        // One of linearize has the commands behind it, and no line of the netlist
+        const bool derived = request.derived;
+        const auto signals = solvers::commands_of(requests, index, &Request::first_print, config.output.print_tran_signals, derived);
+        const auto measures = solvers::commands_of(requests, index, &Request::first_measure, config.measures, derived);
         auto computed = result_of(request);
         if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("Transient analysis failed");
             return false;
         }
         auto& result = std::get<solvers::TransientResult>(computed.values);
-        result.fourier_failed = !solvers::run_fourier_analyses(*circuit, config, result);
+        result.fourier_failed = !derived && !solvers::run_fourier_analyses(*circuit, config, result);
 
-        print_transient_table(signals, *circuit, config, result, request.waveforms);
+        print_transient_table(derived ? "Transient Analysis Results (linearized)" : "Transient Analysis Results",
+                              signals, *circuit, config, result, request.waveforms);
 
         report_measures(SimMode::TRANSIENT, "Measurements for Transient Analysis",
                         measure::transient_measures(measures, *circuit, result, measure_names, request.waveforms));
 
         const auto time = [](const auto& point) { return point.time; };
-        write_real_files(request, "TRAN", {"time", {}, {"Transient Analysis", "time", "time"}}, result.timepoints, time, time);
+        const std::string title = derived ? "Transient Analysis (linearized)" : "Transient Analysis";
+        write_real_files(request, "TRAN", {"time", {}, {title, "time", "time"}}, result.timepoints, time, time);
+        if (derived) return true;
 
         // A failed .FOUR ends the sweep after this transient's outputs.
         const bool final_plot = last || result.fourier_failed;
@@ -1032,13 +1034,30 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return true;
     };
 
+    // The files of a spectrum of fft, which the command has computed
+    const auto write_spectrum = [&](const AnalysisRequest& request) {
+        const auto& spectrum = std::get<solvers::Spectrum>(request.result->values);
+        const FileScale scale{"frequency", spectrum.frequencies, {"Spectrum", "frequency", "frequency", true}};
+        write_data_files(request.data_files, request.waveforms, files, *circuit, saved, scale, [&](const std::string& signal) {
+            const auto computed = solvers::computed_waveform(request.waveforms, signal);
+            if (!computed) throw std::runtime_error("it is not in the spectrum");
+            output::DataTable::Column values{computed->title, {}, {}, {}, "notype"};
+            for (const auto& value : computed->values) {
+                values.values.push_back(value.real());
+                if (computed->complex) values.imaginary.push_back(value.imag());
+            }
+            return values;
+        });
+        return true;
+    };
+
     for (std::size_t k = 0; k < order.size(); ++k) {
         const auto& request = order[k];
         edits.select(request);
         // The files that hold one plot take the last of a kind
         const bool last = !others.after.contains(request.kind) &&
                           std::none_of(order.begin() + static_cast<std::ptrdiff_t>(k) + 1, order.end(),
-                                       [&](const auto& later) { return later.kind == request.kind; });
+                                       [&](const auto& later) { return later.kind == request.kind && !later.derived; });
         const bool success = [&] {
             switch (request.kind) {
                 case Kind::DC: return run_dc(request);
@@ -1052,6 +1071,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 case Kind::SP: return !last || run_sp();
                 case Kind::DISTO: return run_disto(request.index, last);
                 case Kind::NOISE: return run_noise(request);
+                case Kind::SPECTRUM: return write_spectrum(request);
             }
             return false;
         }();

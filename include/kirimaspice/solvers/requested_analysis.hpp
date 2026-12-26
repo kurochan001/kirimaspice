@@ -7,6 +7,7 @@
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
+#include "kirimaspice/solvers/spectrum.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 
 #include <cstddef>
@@ -19,7 +20,8 @@ class CircuitGraph;
 
 namespace kirimaspice::solvers {
 
-/// What an operating point, a DC sweep, a transient or an AC sweep has given.
+/// What an operating point, a DC sweep, a transient or an AC sweep has given, or
+/// the command fft.
 /// The values count when the status is SUCCESS.
 struct RequestedAnalysis {
     struct OperatingPoint {
@@ -28,7 +30,7 @@ struct RequestedAnalysis {
         DCSweepPoint point;    ///< the same as a point of a DC sweep has it
     };
     ConvergenceStatus status = ConvergenceStatus::MAX_ITERATIONS;
-    std::variant<OperatingPoint, DCSweepResult, TransientResult, ACResult> values;
+    std::variant<OperatingPoint, DCSweepResult, TransientResult, ACResult, Spectrum> values;
 };
 
 /// Runs an AnalysisRequest of the kind OP, DC, TRAN or AC: the program does so
@@ -52,12 +54,13 @@ std::vector<T> plot_commands(const std::vector<T>& all, std::size_t common, std:
 }
 
 /// The signals or measures of one request of DC, transient or AC: those before
-/// the first request, which every one has, and those up to the next
+/// the first request, which every one has but a derived one (AnalysisRequest::derived),
+/// and those up to the next
 template <class Sweep, class T>
 std::vector<T> commands_of(const std::vector<ControlWaveformSweep<Sweep>>& requests, std::size_t index,
-                           std::size_t ControlWaveformSweep<Sweep>::*first, const std::vector<T>& all) {
+                           std::size_t ControlWaveformSweep<Sweep>::*first, const std::vector<T>& all, bool derived = false) {
     const auto end = index + 1 < requests.size() ? requests[index + 1].*first : all.size();
-    return plot_commands(all, requests.front().*first, requests[index].*first, end);
+    return plot_commands(all, derived ? 0 : requests.front().*first, requests[index].*first, end);
 }
 
 }  // namespace kirimaspice::solvers

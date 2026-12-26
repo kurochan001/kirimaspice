@@ -184,6 +184,8 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
    読み直した回路を使います）。結果は `AnalysisRequest::result` に残り、プログラムは後で、計算し直さずにそこから出力を書きます。
    `wrdata` と `write` も同じで、解析に `DataFileRequest` を残し、プログラムがほかの出力と一緒に、表（`output::write_data_table`）か
    プロット（`output::write_raw_plot`）を書きます。
+   `linearize` と `fft` は、このような結果から別の結果を計算し（`solvers::EvenTimes`、`solvers::Spectrum`）、独立した要求として
+   残します（`AnalysisRequest::derived`）。プログラムは、これについては解析を実行しません。
 
 ```mermaid
 flowchart TD

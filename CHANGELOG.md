@@ -5,9 +5,13 @@
 ## Unreleased
 
 **Results of existing netlists can change:** a netlist whose `.control` block has `option temp=125` or `set reltol=1e-5`
-was computed with the settings of its lines before, and is computed with these now. In an expression of its
-commands, a name such as `e` or `pi` is the voltage of the node with that name, if there is one, and not the constant.
+was computed with the settings of its lines before, and is computed with these now. One with `linearize`, `fft` or
+`fourier` follows these commands. In an expression of its commands, a name such as `e` or `pi` is
+the voltage of the node with that name, if there is one, and not the constant.
 
+- **Spectra in a `.control` block:** `linearize` gives a transient even times, `fft v(b)` computes its spectrum, with eight windows of
+  `set specwindow=`, and `fourier 1k v(b)` prints the harmonics as `.FOUR` does. The values are those of ngspice-47. The commands were named in a
+  warning before. [Spectra in a control block](docs/REFERENCE_MANUAL.md#spectra-in-a-control-block)
 - **`print b` and `v1#branch`** in the commands read `v(b)` and `i(v1)`, as in ngspice. They were an error or were left out.
 - **The functions `avg()` and `norm()`** of `let` and `print`: the running mean, and a waveform over its largest magnitude.
 - **The commands `option` and `set` change the options** and the temperature for the analyses after them, until a `reset`,

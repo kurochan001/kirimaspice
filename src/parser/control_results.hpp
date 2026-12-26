@@ -34,7 +34,7 @@ struct CommandResult {
     std::string plot;                                  ///< that the waveform belongs to; empty for a row, vector(5)
 };
 
-/// The result of one op, dc, tran or ac
+/// The result of one op, dc, tran or ac, or of the command fft
 class PlotResult {
 public:
     /// @param plot the name of ngspice, tran1
@@ -46,8 +46,10 @@ public:
     const std::string& plot() const { return plot_; }
     std::size_t points() const;
     bool is_ac() const;
+    /// Whether its signals are complex: those of AC and of fft
+    bool is_complex() const;
 
-    /// Whether the name is that of the scale: time of a transient, frequency of AC
+    /// Whether the name is that of the scale: time of a transient, frequency of AC and of fft
     bool is_scale(const std::string& name) const;
 
     /// The time, the frequency or the swept value at every point
@@ -59,8 +61,14 @@ public:
     ComputedWaveform values(const std::string& text, std::size_t first, std::size_t count,
                             const ComputedWaveforms& waveforms = {}) const;
 
+    /// The spectrum that fft has given the signal or expression, or null
+    std::shared_ptr<const ComputedWaveform> spectrum_of(const std::string& signal) const;
+
     /// The netlist in which it was computed
     const NetlistReading& netlist() const { return netlist_; }
+
+    /// Its values
+    const solvers::RequestedAnalysis& analysis() const { return *result_; }
 
     /// The value of one of its measures, which may name `waveforms`
     /// @throws std::runtime_error when it failed, or has several values

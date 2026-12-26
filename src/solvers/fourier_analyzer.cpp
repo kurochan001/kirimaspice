@@ -123,38 +123,28 @@ FourierResult FourierAnalyzer::analyze(const std::vector<Real>& time,
     return result;
 }
 
-void FourierAnalyzer::print_result(const FourierResult& result) {
-    if (!result.success) {
-        fmt::print("\nFourier analysis FAILED for {}\n", result.signal);
-        return;
-    }
+std::string FourierAnalyzer::table_of(const FourierResult& result) {
+    if (!result.success) return fmt::format("\nFourier analysis FAILED for {}\n", result.signal);
 
-    fmt::print("\n");
-    fmt::print("Fourier Analysis Results\n");
-    fmt::print("========================\n");
-    fmt::print("Signal: {}\n", result.signal);
-    fmt::print("Fundamental frequency: {:.6e} Hz\n", result.fundamental_freq);
-    fmt::print("DC component: {:.6e}\n", result.dc_component);
-    fmt::print("\n");
-
-    // Print header
-    fmt::print("{:>8} {:>12} {:>12} {:>12} {:>12} {:>12}\n",
-               "Harmonic", "Frequency", "Fourier", "Normalized", "Phase", "Norm Phase");
-    fmt::print("{:>8} {:>12} {:>12} {:>12} {:>12} {:>12}\n",
-               "Number", "(Hz)", "Component", "Component", "(deg)", "(deg)");
-    fmt::print("{:->8} {:->12} {:->12} {:->12} {:->12} {:->12}\n",
-               "", "", "", "", "", "");
-
-    // Print harmonics
+    std::string text = "\nFourier Analysis Results\n========================\n";
+    text += fmt::format("Signal: {}\n", result.signal);
+    text += fmt::format("Fundamental frequency: {:.6e} Hz\n", result.fundamental_freq);
+    text += fmt::format("DC component: {:.6e}\n\n", result.dc_component);
+    text += fmt::format("{:>8} {:>12} {:>12} {:>12} {:>12} {:>12}\n",
+                        "Harmonic", "Frequency", "Fourier", "Normalized", "Phase", "Norm Phase");
+    text += fmt::format("{:>8} {:>12} {:>12} {:>12} {:>12} {:>12}\n",
+                        "Number", "(Hz)", "Component", "Component", "(deg)", "(deg)");
+    text += fmt::format("{:->8} {:->12} {:->12} {:->12} {:->12} {:->12}\n", "", "", "", "", "", "");
     for (const auto& h : result.harmonics) {
-        fmt::print("{:8d} {:12.6e} {:12.6e} {:12.6e} {:12.6e} {:12.6e}\n",
-                   h.harmonic_number, h.frequency, h.magnitude, h.normalized_mag,
-                   h.phase_degrees, h.normalized_phase);
+        text += fmt::format("{:8d} {:12.6e} {:12.6e} {:12.6e} {:12.6e} {:12.6e}\n",
+                            h.harmonic_number, h.frequency, h.magnitude, h.normalized_mag,
+                            h.phase_degrees, h.normalized_phase);
     }
+    return text + fmt::format("\nTotal Harmonic Distortion (THD): {:.4f}%\n\n", result.thd);
+}
 
-    fmt::print("\n");
-    fmt::print("Total Harmonic Distortion (THD): {:.4f}%\n", result.thd);
-    fmt::print("\n");
+void FourierAnalyzer::print_result(const FourierResult& result) {
+    fmt::print("{}", table_of(result));
 }
 
 Real FourierAnalyzer::compute_dc_component(const std::vector<Real>& time,

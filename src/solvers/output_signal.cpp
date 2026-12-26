@@ -106,6 +106,16 @@ std::optional<OutputSignal> device_value_signal(const circuit::CircuitGraph& cir
     return output;
 }
 
+std::vector<std::string> every_signal(const circuit::CircuitGraph& circuit) {
+    std::vector<std::string> names;
+    const auto probes = circuit.probe_nodes();
+    for (const auto& node : circuit.get_node_names()) {
+        if (node != NODE_GND_NAME && !probes.contains(node)) names.push_back("v(" + node + ")");
+    }
+    for (const auto& branch : circuit.branch_names()) names.push_back("i(" + branch + ")");
+    return names;
+}
+
 // No line of a netlist gives a node or a device such a name
 static constexpr std::string_view kComputedNode = "@#";
 

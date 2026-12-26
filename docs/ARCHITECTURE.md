@@ -221,6 +221,8 @@ solver.
    `AnalysisRequest::result`, from which the program writes its output later without computing it again.
    So do `wrdata` and `write`: they leave a `DataFileRequest` with the analysis, and the program writes the table
    (`output::write_data_table`) or the plot (`output::write_raw_plot`) with the other output.
+   `linearize` and `fft` compute a result from such a result (`solvers::EvenTimes`, `solvers::Spectrum`), and leave it as
+   a request of its own (`AnalysisRequest::derived`), for which the program runs no analysis.
 
 ```mermaid
 flowchart TD

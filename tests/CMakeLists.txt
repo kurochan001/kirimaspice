@@ -76,6 +76,11 @@ add_test(NAME cli_control_write
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_control_spectrum
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_control_spectrum.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 add_test(NAME cli_control_option
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_control_option.py
         --binary $<TARGET_FILE:kirimaspice>
@@ -210,6 +215,10 @@ gtest_discover_tests(test_transfer_function PROPERTIES TIMEOUT 1200)
 add_executable(test_fourier_analyzer unit/test_fourier_analyzer.cpp)
 target_link_libraries(test_fourier_analyzer PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_fourier_analyzer PROPERTIES TIMEOUT 1200)
+
+add_executable(test_spectrum unit/test_spectrum.cpp)
+target_link_libraries(test_spectrum PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_spectrum PROPERTIES TIMEOUT 1200)
 
 add_executable(test_pole_zero unit/test_pole_zero.cpp)
 target_link_libraries(test_pole_zero PRIVATE kirimaspice_lib GTest::gtest_main)

@@ -6,6 +6,7 @@
 
 #include "kirimaspice/core/types.hpp"
 
+#include <string>
 #include <vector>
 
 namespace kirimaspice {
@@ -27,6 +28,9 @@ public:
                                  Real fundamental_freq,
                                  const std::string& signal_name,
                                  std::uint32_t num_harmonics = 9);
+
+    /// The table of a result, as .FOUR and the command fourier print it
+    static std::string table_of(const FourierResult& result);
 
     /// Print Fourier analysis result to console
     /// @param result Fourier analysis result

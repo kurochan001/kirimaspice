@@ -381,6 +381,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/operating_point_table.cpp
     src/solvers/output_signal.cpp
     src/solvers/requested_analysis.cpp  # One operating point, sweep, transient or AC sweep of the order
+    src/solvers/spectrum.cpp  # Even times, windows and the Fourier transform of linearize and fft
     src/solvers/sensitivity_analyzer.cpp
     src/solvers/ac_sensitivity.cpp
     src/solvers/transfer_function_solver.cpp

@@ -517,7 +517,10 @@ enum class ControlCommandType {
     WRITE,      ///< write [<file>] [<signal> ...]
     SETPLOT,    ///< setplot <plot>, such as tran1
     UNSET,      ///< unset <variable>
-    OPTION      ///< option <name>[=<value>] ..., the options of the analyses from here on
+    OPTION,     ///< option <name>[=<value>] ..., the options of the analyses from here on
+    LINEARIZE,  ///< linearize [<signal> ...], a transient at even times
+    FFT,        ///< fft <signal> ..., the spectra of a transient
+    FOURIER     ///< fourier <frequency> <signal> ..., the table of .FOUR
 };
 
 /// Single control command
@@ -899,7 +902,8 @@ struct AnalysisRequest {
         AC,       ///< control_sweeps.ac[index]
         SP,
         DISTO,    ///< control_sweeps.disto[index]
-        NOISE     ///< earlier_noise[index], or noise
+        NOISE,    ///< earlier_noise[index], or noise
+        SPECTRUM  ///< of the command fft
     };
     static constexpr std::size_t kAllAlterations = static_cast<std::size_t>(-1);
 
@@ -919,6 +923,10 @@ struct AnalysisRequest {
     std::shared_ptr<solvers::RequestedAnalysis> result = {};
     /// Those that its tables, files and measures name
     ComputedWaveforms waveforms = {};
+    /// A command has computed the result from that of another request: linearize
+    /// (TRAN) or fft (SPECTRUM). The lines of the netlist and the output files of
+    /// the program are for that one.
+    bool derived = false;
 };
 
 struct SimulationConfig;
