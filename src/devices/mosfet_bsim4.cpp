@@ -52,9 +52,6 @@ std::array<Real, 5> input_current_slopes(const BSIM4OperatingPoint& op, Real dro
             drop * db, op.input_conductance};
 }
 
-// The error of a current taken from its tangent, over RELTOL
-constexpr Real kTangentError = 1e-4;
-
 // theta0vb0, the DIBL factor of Vth at Vbs = 0: the short-channel factor of
 // DSUB Leff / lt0 with lt0 = factor1 sqrt(Xdep0), as the BSIM4 4.8.3 code
 // computes it (b4temp.c). Xdep0, factor1 and Leff are positive.
@@ -148,20 +145,14 @@ const BSIM4OperatingPoint& MOSFET_BSIM4<P>::operating_point(const BSIM4Terminals
 }
 
 // The channel below threshold has the current that bends most: at the steepest
-// it grows by the factor e in a thermal voltage VT. A step d of the voltage puts
-// it off its tangent by the part (d / VT)^2 / 2.
-template<Polarity P>
-void MOSFET_BSIM4<P>::set_transient_tolerance(Real reltol) {
-    tangent_reach_ = std::sqrt(2.0 * kTangentError * std::max(reltol, 0.0));
-}
-
+// it grows by the factor e in a thermal voltage
 template<Polarity P>
 BSIM4Terminals MOSFET_BSIM4<P>::evaluation_point(const BSIM4Terminals& v) const {
     // The delayed charge of the channel and Meyer's capacitances read the
     // evaluation at the voltages themselves
     if (!evaluated_at_ || params_.trnqsmod == 1 || !params_.uses_terminal_charges()) return v;
     const auto& last = *evaluated_at_;
-    const Real reach = tangent_reach_ * core::compute_thermal_voltage(temperature_);
+    const Real reach = tangent_reach_.step(core::compute_thermal_voltage(temperature_));
     const auto near = [&](Terminal terminal) {
         return std::abs((v[terminal] - v[kSource]) - (last[terminal] - last[kSource])) <= reach;
     };

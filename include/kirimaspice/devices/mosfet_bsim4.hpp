@@ -33,6 +33,7 @@
 #include "kirimaspice/devices/polarity.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/core/last_result.hpp"
+#include "kirimaspice/core/tangent_reach.hpp"
 #include "kirimaspice/devices/bsim4_core.hpp"
 
 namespace kirimaspice::devices {
@@ -182,7 +183,7 @@ public:
     void set_voltage_limiting(bool enable) override { enable_voltage_limiting_ = enable; }
     bool limited_in_last_stamp() const override { return limited_in_last_stamp_; }
 
-    void set_transient_tolerance(Real reltol) override;
+    void set_transient_tolerance(Real reltol) override { tangent_reach_.set_tolerance(reltol); }
 
     // Physical LTE estimation
     void append_charges(const DenseVector& node_voltages, std::vector<Real>& charges) const override;
@@ -336,7 +337,7 @@ private:
     BSIM4Terminals evaluation_point(const BSIM4Terminals& v) const;
     mutable std::optional<BSIM4Terminals> evaluated_at_;
     std::optional<BSIM4Terminals> saved_evaluated_at_;
-    Real tangent_reach_ = 0.0;  ///< How near, over the thermal voltage; 0: only there
+    core::TangentReach tangent_reach_;  ///< How near
 
     mutable bool limited_in_last_stamp_ = false;
     bool enable_voltage_limiting_ = true;

@@ -58,6 +58,12 @@ BSIM3Voltages accepted_voltages(const DenseVector& solution, const MOSFET_BSIM3<
     return voltages_of<P>(v(device.gate()), v(device.drain()), v(device.source()), v(device.bulk()));
 }
 
+/// The value at v on the tangent at the voltages of the evaluation
+Real on_tangent(const BSIM3Value& evaluated, const BSIM3Voltages& at, const BSIM3Voltages& v) {
+    const auto& [dg, dd, db] = evaluated.slope;
+    return evaluated.value + dg * (v.vgs - at.vgs) + dd * (v.vds - at.vds) + db * (v.vbs - at.vbs);
+}
+
 }  // namespace
 
 template <Polarity P>
@@ -74,14 +80,31 @@ void MOSFET_BSIM3<P>::set_temperature(Real temperature) {
 }
 
 template <Polarity P>
-const BSIM3Charges& MOSFET_BSIM3<P>::charges(const BSIM3Voltages& v) const {
-    return last_charges_.at(v, [&] { return core_.charges(v, last_point_.known(v)); });
+BSIM3Voltages MOSFET_BSIM3<P>::evaluation_point(const BSIM3Voltages& v) const {
+    if (!evaluated_at_) return v;
+    // The channel below threshold grows at most by the factor e in a thermal
+    // voltage, and the current of a junction in NJ of them
+    const Real steepest = core::compute_thermal_voltage(core_.temperature()) * std::min(core_.params().nj, 1.0);
+    const Real reach = tangent_reach_.step(steepest);
+    const auto near = [&](Real BSIM3Voltages::* part) { return std::abs(v.*part - (*evaluated_at_).*part) <= reach; };
+    return near(&BSIM3Voltages::vgs) && near(&BSIM3Voltages::vds) && near(&BSIM3Voltages::vbs) ? *evaluated_at_ : v;
+}
+
+template <Polarity P>
+BSIM3Charges MOSFET_BSIM3<P>::charges(const BSIM3Voltages& v) const {
+    const BSIM3Voltages at = evaluation_point(v);
+    BSIM3Charges q = last_charges_.at(at, [&] { return core_.charges(at, last_point_.known(at)); });
+    if (at != v) {
+        for (auto& charge : q) charge.value = on_tangent(charge, at, v);
+    }
+    return q;
 }
 
 template <Polarity P>
 void MOSFET_BSIM3<P>::forget_last_results() {
     last_point_.reset();
     last_charges_.reset();
+    evaluated_at_.reset();
 }
 
 template <Polarity P>
@@ -106,23 +129,26 @@ void MOSFET_BSIM3<P>::stamp_dc_linear(MNASystem& mna, const DenseVector& node_vo
 template <Polarity P>
 void MOSFET_BSIM3<P>::stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltages) const {
     System system;
-    add_currents(system, node_voltages);
+    add_currents(system, node_voltages, Analysis::DC);
     system.stamp(mna, terminals());
 }
 
 template <Polarity P>
-void MOSFET_BSIM3<P>::add_currents(System& system, const DenseVector& node_voltages) const {
+void MOSFET_BSIM3<P>::add_currents(System& system, const DenseVector& node_voltages, Analysis analysis) const {
     const auto iterate = voltages_at(node_voltages, *this);
 
     // The channel is linearized at voltages whose steps from the last
-    // evaluation are limited; they equal the iterate at convergence
+    // evaluation are limited; at convergence they equal the iterate, or are
+    // so near that its tangent holds there (evaluation_point)
     const core::FetVoltages wanted{iterate.vgs, iterate.vds};
     core::FetVoltages at = wanted;
     if (enable_voltage_limiting_ && last_evaluation_) {
         at = core::limit_fet_steps(wanted, last_evaluation_->voltages, last_evaluation_->vth);
     }
     limited_in_last_stamp_ = at != wanted;
-    const BSIM3Voltages bias{at.vgs, at.vds, iterate.vbs};
+    BSIM3Voltages bias{at.vgs, at.vds, iterate.vbs};
+    if (analysis == Analysis::TRANSIENT && !limited_in_last_stamp_) bias = evaluation_point(bias);
+    evaluated_at_ = bias;
     const auto& op = last_point_.at(bias, [&] { return core_.evaluate(bias); });
     last_evaluation_ = std::isfinite(op.vth) ? std::optional(core::FetEvaluation{at, op.vth}) : std::nullopt;
 
@@ -142,8 +168,10 @@ void MOSFET_BSIM3<P>::add_currents(System& system, const DenseVector& node_volta
     stamp(kBsim3Drain, kBsim3Source, op.ids, bias);
     if (op.drain_substrate.value != 0.0) stamp(kBsim3Drain, kBsim3Bulk, op.drain_substrate, bias);
     if (op.source_substrate.value != 0.0) stamp(kBsim3Source, kBsim3Bulk, op.source_substrate, bias);
-    stamp(kBsim3Bulk, kBsim3Drain, core_.junction(false, iterate), iterate);
-    stamp(kBsim3Bulk, kBsim3Source, core_.junction(true, iterate), iterate);
+    // The steps of the junctions are not limited
+    const BSIM3Voltages& junction = limited_in_last_stamp_ ? iterate : bias;
+    stamp(kBsim3Bulk, kBsim3Drain, core_.junction(false, junction), junction);
+    stamp(kBsim3Bulk, kBsim3Source, core_.junction(true, junction), junction);
 }
 
 template <Polarity P>
@@ -152,7 +180,7 @@ void MOSFET_BSIM3<P>::stamp_transient(MNASystem& mna, const DenseVector& node_vo
                                       const TR_BDF2_Coefficients* tr_bdf2_coef) const {
     System system;
     add_gmin(system);
-    add_currents(system, node_voltages);
+    add_currents(system, node_voltages, Analysis::TRANSIENT);
 
     cap_dt_ = timestep;
     cap_method_ = method;
@@ -237,6 +265,8 @@ void MOSFET_BSIM3<P>::reset_state() {
     saved_history_ = {};
     last_evaluation_.reset();
     saved_last_evaluation_.reset();
+    evaluated_at_.reset();
+    saved_evaluated_at_.reset();
     limited_in_last_stamp_ = false;
     cap_dt_ = 0.0;
     cap_method_ = IntegrationMethod::BACKWARD_EULER;

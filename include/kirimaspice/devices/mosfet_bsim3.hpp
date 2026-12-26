@@ -8,6 +8,7 @@
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/core/last_result.hpp"
+#include "kirimaspice/core/tangent_reach.hpp"
 #include "kirimaspice/devices/bsim3_core.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
@@ -51,6 +52,7 @@ public:
     void stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltages) const override;
     void stamp_gmin(MNASystem& mna, const DenseVector& node_voltages) const override;
     void set_junction_gmin(Real gmin) override { junction_gmin_ = gmin; }
+    void set_transient_tolerance(Real reltol) override { tangent_reach_.set_tolerance(reltol); }
     void stamp_transient(MNASystem& mna, const DenseVector& node_voltages, Real timestep, IntegrationMethod method,
                          const BDFCoefficients* bdf_coef = nullptr,
                          const TR_BDF2_Coefficients* tr_bdf2_coef = nullptr) const override;
@@ -68,15 +70,18 @@ public:
 
     Checkpoint checkpoint() override {
         return checkpoint_fields(history_, saved_history_, cap_dt_, cap_method_, cap_bdf_, cap_tr_bdf2_,
-                                 last_evaluation_, saved_last_evaluation_, limited_in_last_stamp_);
+                                 last_evaluation_, saved_last_evaluation_, evaluated_at_, saved_evaluated_at_,
+                                 limited_in_last_stamp_);
     }
     void save_state() override {
         saved_history_ = history_;
         saved_last_evaluation_ = last_evaluation_;
+        saved_evaluated_at_ = evaluated_at_;
     }
     void restore_state() override {
         history_ = saved_history_;
         last_evaluation_ = saved_last_evaluation_;
+        evaluated_at_ = saved_evaluated_at_;
         cap_dt_ = 0.0;
     }
     void accept_solution(const DenseVector& node_voltages) override;
@@ -133,11 +138,23 @@ private:
     using System = device_utils::TerminalSystem<kTerminals>;
     void add_gmin(System& system) const;
     /// The currents of the channel, of the substrate and of the junctions
-    void add_currents(System& system, const DenseVector& node_voltages) const;
+    enum class Analysis { DC, TRANSIENT };
+    void add_currents(System& system, const DenseVector& node_voltages, Analysis analysis) const;
 
-    // Those of the last voltages are kept: only for the stamps and the
+    /// Where a transient evaluates the device for the voltages v: where it
+    /// last did while VGS, VDS and VBS are near those there, and else at v.
+    /// The point goes with the state of the device, so that a step taken again
+    /// gives the same result.
+    BSIM3Voltages evaluation_point(const BSIM3Voltages& v) const;
+    mutable std::optional<BSIM3Voltages> evaluated_at_;
+    std::optional<BSIM3Voltages> saved_evaluated_at_;
+    core::TangentReach tangent_reach_;  ///< How near
+
+    /// The charges at v, on their tangent at evaluation_point(v)
+    BSIM3Charges charges(const BSIM3Voltages& v) const;
+
+    // The results at the last evaluation are kept: only for the stamps and the
     // acceptance of a solution, where one thread at a time has the device
-    const BSIM3Charges& charges(const BSIM3Voltages& v) const;
     void forget_last_results();
     mutable core::LastResult<BSIM3Voltages, BSIM3OperatingPoint> last_point_;
     mutable core::LastResult<BSIM3Voltages, BSIM3Charges> last_charges_;
