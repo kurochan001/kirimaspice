@@ -110,13 +110,14 @@ TEST(Cshunt, ActsInAcAnalysis) {
 }
 
 // Two nodes that jump whatever the time step: a current switched at 1 ns into
-// a resistor (a), and into 1e-18 F (h). With one iteration per step neither
-// settles, and only a is without capacitance.
+// a nonlinear resistance (a), and into one beside 1e-18 F (h). With one iteration
+// per step neither settles, and only a is without capacitance.
 TEST(Cshunt, AFailedTransientNamesTheNodesWithoutCapacitance) {
     const auto run = [](const std::string& options) {
         return logged([&] {
             auto parsed = parser::NetlistParser().parse_string(
-                "t\nB1 0 a I=time>1n?1m:0\nR1 a 0 100k\nB2 0 h I=time>1n?1m:0\nR2 h 0 1g\nC2 h 0 1e-18\n"
+                "t\nB1 0 a I=time>1n?1m:0\nR1 a 0 100k\nB3 a 0 I=1u*v(a)^3\n"
+                "B2 0 h I=time>1n?1m:0\nR2 h 0 1g\nC2 h 0 1e-18\nB4 h 0 I=10u*v(h)^3\n"
                 ".options itl4=1 " + options + "\n.tran 0.3n 3n\n.end\n");
             const auto result = run_transient(parsed);
             EXPECT_EQ(result.status, ConvergenceStatus::MAX_ITERATIONS);

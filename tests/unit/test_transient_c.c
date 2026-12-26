@@ -65,8 +65,9 @@ int main(void) {
     kirimaspice_transient_end(s);
 
     /* The driven source changes after initialization. One Newton iteration
-       cannot both change its voltage and verify convergence, even after halving. */
-    CHECK(kirimaspice_transient_begin("Newton limit\nV1 in 0 0\nR1 in out 1k\nC1 out 0 1u\n"
+       takes the current of B1 at its new voltage from the slope at the old one,
+       which is wrong however short the step is after halving. */
+    CHECK(kirimaspice_transient_begin("Newton limit\nV1 in 0 0\nB1 in 0 I=1m*v(in)^3\nR1 in out 1k\nC1 out 0 1u\n"
                                       ".options itl4=1\n.tran 10u 100u\n.end\n", &s, &error) == KIRIMASPICE_OK);
     CHECK(kirimaspice_transient_stop_time(s, &stop) == KIRIMASPICE_OK);
     CHECK(kirimaspice_transient_drive_voltage(s, "V1", 1, &error) == KIRIMASPICE_OK);
