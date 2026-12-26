@@ -413,6 +413,7 @@ add_library(kirimaspice_lib STATIC
     src/output/data_table_writer.cpp
     src/output/distortion_csv_writer.cpp
     src/output/monte_carlo_csv.cpp
+    src/output/raw_plot_writer.cpp
     src/output/raw_writer.cpp     # (Nutmeg ASCII)
     src/output/raw_binary_writer.cpp  # (Raw Binary)
     src/output/wav_writer.cpp     # (WAV)

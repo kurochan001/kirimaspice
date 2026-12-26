@@ -2,6 +2,16 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
+## Unreleased
+
+- **The command `write` of a `.control` block writes raw files:** `write out.raw` has all signals of the analysis before
+  it, `write out.raw v(out) v(a)-v(b) p` those named, also expressions and waveforms of `let`, in the form of ngspice-47, binary or
+  with `set filetype=ascii` as text. It was named in a warning before, and nothing was written.
+  [Raw files of a control block](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)
+- `set appendwrite` and `setplot` together lost data of `wrdata`: after `tran` and `ac`, a table of the first that was added
+  to a file begun with the second was overwritten. Now each file has what the commands wrote to it, in
+  the order of the analyses.
+
 ## v0.0.3 — 2026-12-27
 
 This release runs more netlists that were written for ngspice, LTspice and

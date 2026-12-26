@@ -4,10 +4,9 @@
 #include "kirimaspice/output/raw_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/point_rows.hpp"
+#include "kirimaspice/output/raw_plot_writer.hpp"
 #include "kirimaspice/output/signal_names.hpp"
 
-#include <chrono>
-#include <ctime>
 #include <fmt/format.h>
 #include <iterator>
 #include <spdlog/spdlog.h>
@@ -30,20 +29,6 @@ std::ofstream RawWriter::open_stream() {
 
     append_mode_ = true; // Subsequent writes append
     return out;
-}
-
-std::string RawWriter::current_timestamp() const {
-    auto now = std::chrono::system_clock::now();
-    std::time_t now_time = std::chrono::system_clock::to_time_t(now);
-    std::tm tm_buf;
-#if defined(_WIN32)
-    localtime_s(&tm_buf, &now_time);
-#else
-    localtime_r(&now_time, &tm_buf);
-#endif
-    char buffer[64];
-    std::strftime(buffer, sizeof(buffer), "%a %b %d %H:%M:%S %Y", &tm_buf);
-    return buffer;
 }
 
 std::vector<std::string> RawWriter::align_node_names(const std::vector<std::string>& node_names,
@@ -103,7 +88,7 @@ void RawWriter::write_header(std::ofstream& out,
                              std::size_t num_points,
                              const std::string& title_suffix) const {
     out << "Title: kirimaspice " << (title_suffix.empty() ? plotname : title_suffix) << "\n";
-    out << "Date: " << current_timestamp() << "\n";
+    out << "Date: " << raw_file_date() << "\n";
     out << "Plotname: " << plotname << "\n";
     out << "Flags: " << flags << "\n";
     out << "No. Variables: " << num_vars << "\n";

@@ -371,6 +371,8 @@ commit.
   ([command line and output](KNOWN_ISSUES.md#command-line-and-output)).
 - [x] **Table files with `wrdata`** (S), in the form of ngspice-47 (`output::write_data_table`)
   ([form](docs/REFERENCE_MANUAL.md#table-files-wrdata)).
+- [x] **Raw files with `write`** (S), with the names and plots of ngspice-47 (`output::write_raw_plot`)
+  ([form](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)).
 - [x] **`run_netlist` of the Python tools with relative `.include`** (S):
   `run_file` runs a netlist file where it is, and `run_netlist` takes the
   directory of the text's relative paths as `base_dir`.

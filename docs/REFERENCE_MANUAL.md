@@ -2330,9 +2330,10 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   After `op` it prints the values, as `.PRINT OP` does. `meas` uses the syntax of `.MEASURE`.
   [`v(b)[3]`, `let x=v(b)[3]` and `echo`](#numbers-from-the-results-in-a-control-block) take single numbers from the results,
   and [`let p=v(a)*i(V1)`](#waveforms-in-the-commands-of-a-control-block) computes a waveform.
-  `wrdata` writes signals of the analysis before it to a [table in a file](#table-files-wrdata).
-  `setplot tran1` turns `print` and `wrdata` to an earlier analysis, by the name that ngspice
-  gives its result. `plot` is logged and not executed, and so is `set`, but for the variables of `wrdata`.
+  `wrdata` writes signals of the analysis before it to a [table in a file](#table-files-wrdata), and `write` to a
+  [raw file](#raw-files-of-a-control-block-write).
+  `setplot tran1` turns `print`, `wrdata` and `write` to an earlier analysis, by the name that ngspice
+  gives its result. `plot` is logged and not executed, and so is `set`, but for the variables of `wrdata` and `write`.
 - An analysis line counts as every other directive
   does: joined to its `+` continuation lines, in the text of `.INCLUDE`
   and `.LIB` files, in the branch of `.IF` that is taken; a comment never
@@ -2551,7 +2552,7 @@ variable stands in `print` (a column of the table), `wrdata`, `meas`, other expr
   true when one of its points is not 0.
 - In a nested DC sweep `integ` and `deriv` begin anew with each inner sweep; in ngspice-47 `deriv` goes on over the jump.
 - **A function of `.FUNC`** comes before one of the table that has its name.
-- **Not there,** each with an error: `avg()`, `norm()` and `fft()`. The raw file has the signals of the circuit, and no variables: write these with `wrdata`.
+- **Not there,** each with an error: `avg()`, `norm()` and `fft()`. The files of `--raw-out` and `--raw-binary-out` have the signals of the circuit, and no variables: write these with `write` or `wrdata`.
 
 Where the list names no difference, the rules are those of ngspice-47 (run 2026-12-26).
 
@@ -2919,6 +2920,40 @@ wrdata gain.txt vdb(out) v(out)/v(in)
 - [Ranges and rows](#ranges-points-and-rows-in-a-control-block) have their own scale. The columns of a file need the same
   number of points, and with `wr_singlescale` the same scale; else it is not written.
 - `.TEMP` and `.STEP` runs add their endings to the name (`step_27C.txt`).
+
+### Raw files of a control block (`write`)
+
+The command `write <file> <signal> ...` of a `.control` block writes signals of the analysis before it to a
+SPICE3 raw file, for a waveform viewer, the command `load` of ngspice or a script:
+
+```spice
+.control
+tran 10n 1m
+let p = v(in)*i(V1)
+write all.raw
+write power.raw v(out) v(in)-v(out) p
+ac dec 20 10 1Meg
+write both.raw v(out) tran1.v(out)
+.endc
+```
+
+- **Without signals, `write` writes them all;** with a `.SAVE`, those that it names. `write` alone writes the
+  file `rawspice.raw`. A signal may be an expression or a waveform of `let`.
+- The file is binary; after `set filetype=ascii` it is text, with 15 digits behind the point.
+- **Names, quantities and plots are those of ngspice-47** (run 2026-12-27), and so differ from the files of
+  `--raw-out`: `Title` is the netlist's title, the first variable of a DC sweep is `v(v-sweep)`, `i(i-sweep)`,
+  `res-sweep`, `temp-sweep` or the name of the parameter, and AC values are complex. The plots are `Operating Point`,
+  `DC transfer characteristic`, `Transient Analysis`, `AC Analysis`, `Noise Spectral Density Curves` and
+  `Integrated Noise`. An expression and a variable of `let` have the quantity `notype`. ngspice-47 loads the files.
+- **Signals of several analyses** make a plot for each, in the order of the analyses.
+  `set appendwrite` adds the plots to a file that is there.
+- The signals of one plot need the same points, so a [range](#ranges-points-and-rows-in-a-control-block) goes with
+  others of its points; else the file is not written, nor with a single number of `let`, which `print` writes.
+  ngspice-47 fills a shorter signal with zeros.
+- After `noise`, `write` alone takes the totals; the densities follow `setplot noise1`, or are named (`onoise_spectrum`).
+- Where the file may lie, the analyses that `write` follows, a signal that is not there and the endings of
+  `.TEMP` and `.STEP` runs: as for [`wrdata`](#table-files-wrdata). The file of `--raw-out` or `--raw-binary-out`
+  is refused too. Before the first analysis nothing is written; ngspice-47 writes its constants.
 
 ### Touchstone (`.SP`)
 

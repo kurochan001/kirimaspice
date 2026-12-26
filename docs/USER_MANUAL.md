@@ -344,14 +344,14 @@ passes 1 V after 50 µs × ln(1/0.6) = 25.54 µs. ngspice-47 reads the same netl
 | decide and repeat | `if x > 1`, `while`, `repeat 5`, `foreach r 1k 2k` |
 | change an element, or a parameter of the netlist | `alter R1 = 2k`; `alterparam rv=2k` and then `reset` |
 | read an analysis before the last one | `tran1.v(out)`, or `setplot tran1` |
-| write a line, or a table to a file | `echo x is $&x`, `wrdata out.txt v(out) p` |
+| write a line, or a table or a raw file | `echo x is $&x`, `wrdata out.txt v(out) p`, `write out.raw v(out) p` |
 
 The rules are in the Reference Manual: [numbers](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block),
 [waveforms](REFERENCE_MANUAL.md#waveforms-in-the-commands-of-a-control-block),
 [ranges and rows](REFERENCE_MANUAL.md#ranges-points-and-rows-in-a-control-block),
 [complex numbers](REFERENCE_MANUAL.md#complex-numbers-in-the-commands),
-[other parameter values](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block) and
-[table files](REFERENCE_MANUAL.md#table-files-wrdata).
+[other parameter values](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block),
+[table files](REFERENCE_MANUAL.md#table-files-wrdata) and [raw files](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write).
 
 ### Repeat every analysis
 
@@ -599,6 +599,7 @@ shows where this point falls on the gain and phase curves.
 | `--wav-out <file>` | WAV audio |
 | (always) | CSV of the AC result |
 | the command `wrdata <file> <signals>` of a `.control` block | a text table of the signals and expressions that it names ([form](REFERENCE_MANUAL.md#table-files-wrdata)) |
+| the command `write <file> <signals>` of a `.control` block | SPICE3 raw, binary or ASCII, of the signals and expressions that it names, or of all ([form](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)) |
 
 Not every run writes every file:
 

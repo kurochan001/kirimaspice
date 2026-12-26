@@ -26,6 +26,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <optional>
@@ -63,7 +64,7 @@ std::vector<std::string> waveform_arguments(const std::vector<std::string>& toke
     return signals;
 }
 
-// The expressions of print and wrdata. A word that begins with an operator or
+// The expressions of print, wrdata and write. A word that begins with an operator or
 // a bracket, or stands behind an operator, belongs to the expression before it,
 // as in ngspice-47: v(b) - v(a) is one column.
 static std::vector<std::string> expression_arguments(const std::vector<std::string>& tokens, std::size_t first) {
@@ -79,7 +80,7 @@ static std::vector<std::string> expression_arguments(const std::vector<std::stri
     return expressions;
 }
 
-// The arguments of wrdata: the name of the file, which is one word also with
+// The arguments of wrdata and write: the name of the file, which is one word also with
 // {$x} in it and may stand in quotes, and the signals
 static std::vector<std::string> data_file_arguments(const std::string& line) {
     std::size_t begin = line.find_first_of(" \t");
@@ -210,6 +211,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
     } else if (keyword == "WRDATA") {
         cmd.type = ControlCommandType::WRDATA;
+        cmd.args = data_file_arguments(line);
+    } else if (keyword == "WRITE") {
+        cmd.type = ControlCommandType::WRITE;
         cmd.args = data_file_arguments(line);
     } else if (keyword == "SETPLOT") {
         cmd.type = ControlCommandType::SETPLOT;
@@ -434,8 +438,17 @@ struct ControlBindings {
     std::vector<Plot> plots;
     std::map<AnalysisRequest::Kind, std::size_t> named;  // the requests of the last reading that have a name
     int plot_number = 1;
-    std::optional<Plot> current;  // that wrdata writes from: the last, or that of setplot
+    std::optional<Plot> current;  // that wrdata and write write from: the last, or that of setplot
     DataFileRequest file_format;  // by the set commands so far
+    std::map<std::filesystem::path, std::size_t> files;  // DataFileRequest::file by the names of the files
+    std::size_t files_begun = 0;
+
+    // Gives the commands their current plot again, after one that has taken others
+    struct CurrentPlot {
+        std::optional<Plot>& current;
+        std::optional<Plot> before = current;
+        ~CurrentPlot() { current = std::move(before); }
+    };
 
     // By the names of their plots, those that the commands since the last analysis have read
     mutable std::map<std::string, PlotResult> results;
@@ -861,7 +874,7 @@ struct ControlBindings {
         return evaluator().evaluate(control_comparisons(util::PowersFromTheRight::bracketed(expression)));
     }
 
-    // What a signal of print or wrdata is for the output of the current plot:
+    // What a signal of print, wrdata or write is for the output of the current plot:
     // its text, when the program reads it there, or else what it gives here
     struct Column {
         std::string signal;                   // empty for one number, and for points with a scale of their own
@@ -971,6 +984,27 @@ struct ControlBindings {
         const auto asks = [](const auto& netlist) { return !netlist->config.control_sweeps.order.empty(); };
         const auto last = std::find_if(readings.rbegin(), readings.rend(), asks);
         (last == readings.rend() ? first_text : (*last)->config.control_sweeps.order.back().text) += text;
+    }
+
+    // `all` for the plots of a noise analysis, the densities and then the totals
+    void write_out_noise(std::vector<std::string>& signals) const {
+        const auto next = std::ranges::find(plots, current->name, &Plot::name) + 1;
+        const bool densities = next != plots.end() && next->kind == current->kind && next->nth == current->nth &&
+                               next->reading == current->reading;
+        const std::string what = densities ? "noise_spectrum" : "noise_total";
+        for (std::size_t k = signals.size(); k-- > 0;) {
+            if (!util::equals_icase(signals[k], "all")) continue;
+            signals[k] = "o" + what;
+            signals.insert(signals.begin() + static_cast<std::ptrdiff_t>(k) + 1, "i" + what);
+        }
+    }
+
+    // DataFileRequest::file for one more command. One without appendwrite begins the file anew.
+    std::size_t file_number(const std::string& path, bool append) {
+        const auto place = std::filesystem::path(path).lexically_normal();
+        if (!append) return files[place] = ++files_begun;
+        const auto known = files.find(place);
+        return known == files.end() ? 0 : known->second;
     }
 
     // The reading of a plot, and the analyses that it has
@@ -1265,7 +1299,7 @@ static void alter_parameter(ControlBindings& bindings, const ControlCommand& cmd
     bindings.altered.push_back(std::move(altered));
 }
 
-// set and unset: the variables that shape the files of wrdata. The others are
+// set and unset: the variables that shape the files of wrdata and write. The others are
 // logged and not used.
 static void set_control_variable(ControlBindings& bindings, std::vector<std::string> args, bool on) {
     if (!bindings.expand_arguments(args)) return;
@@ -1279,6 +1313,13 @@ static void set_control_variable(ControlBindings& bindings, std::vector<std::str
         format.with_names = on;
     } else if (name == "APPENDWRITE") {
         format.append = on;
+    } else if (name == "FILETYPE") {
+        const auto type = on && equal != std::string::npos ? util::to_upper_copy(util::trim_copy(text.substr(equal + 1))) : "BINARY";
+        if (type != "ASCII" && type != "BINARY") {
+            spdlog::warn("set {}: the type of a raw file is ascii or binary", text);
+            return;
+        }
+        format.ascii = type == "ASCII";
     } else if (name == "NUMDGT") {
         const auto digits = on && equal != std::string::npos ? safe_stoi(text.substr(equal + 1), "numdgt")
                                                              : std::optional(DataFileRequest{}.digits);
@@ -1289,7 +1330,7 @@ static void set_control_variable(ControlBindings& bindings, std::vector<std::str
     }
 }
 
-// setplot <plot>: that wrdata and print take from here on, until the next analysis
+// setplot <plot>: that wrdata, write and print take from here on, until the next analysis
 static void choose_plot(ControlBindings& bindings, const std::vector<std::string>& args) {
     if (args.empty()) return;  // ngspice lists the plots
     const auto found = std::ranges::find_if(bindings.plots, [&](const auto& plot) {
@@ -1311,11 +1352,41 @@ static void choose_plot(ControlBindings& bindings, const std::vector<std::string
     }
 }
 
-// wrdata <file> <signal> ...: signals of the analysis before it, or of that of
-// setplot, in a file that the program writes after that analysis
-static void request_data_file(const ControlBindings& bindings, const ControlCommand& cmd) {
+// The signal without its plot, when it is one signal, one variable or all
+// signals of a plot by its name: tran1.v(b), tran1.p, tran1.all
+static std::optional<std::pair<ControlBindings::Plot, std::string>> signal_of_plot(const ControlBindings& bindings,
+                                                                                    const std::string& signal) {
+    const auto dot = signal.find('.');
+    if (dot == std::string::npos) return std::nullopt;
+    const auto* plot = bindings.plot_named(signal.substr(0, dot));
+    if (!plot) return std::nullopt;
+    const auto own = signal.substr(dot + 1);
+    const bool word = std::ranges::all_of(own, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+    if (own.empty() || (!word && !names_of_expression(own).one_signal)) return std::nullopt;
+    return std::pair{*plot, own};
+}
+
+// A signal of wrdata or write for the output of the current plot
+static std::string signal_for_file(const ControlBindings& bindings, const std::string& signal) {
+    const auto column = bindings.column(signal, bindings.current->kind);
+    if (column.number && bindings.result().points() > 1) throw std::runtime_error("it is one number, which print writes");
+    if (column.number) {
+        return bindings.reference(std::make_shared<ComputedWaveform>(
+            ComputedWaveform{signal, {column.number->value}, column.number->complex}));
+    }
+    return column.own ? bindings.reference(column.own) : column.signal;
+}
+
+// wrdata <file> <signal> ... and write [<file>] [<signal> ...]: signals of the
+// analysis before it, or of that of setplot, in a file that the program writes
+// after that analysis. write also takes those of other plots, tran1.v(b), each
+// plot after its analysis, and without signals all of the current one.
+static void request_data_file(ControlBindings& bindings, const ControlCommand& cmd) {
     using Kind = AnalysisRequest::Kind;
-    if (cmd.args.size() < 2) {
+    using Form = DataFileRequest::Form;
+    const bool raw = cmd.type == ControlCommandType::WRITE;
+    const char* command = raw ? "write" : "wrdata";
+    if (!raw && cmd.args.size() < 2) {
         spdlog::warn("wrdata takes the name of a file and signals: {}", cmd.raw_command);
         return;
     }
@@ -1323,29 +1394,47 @@ static void request_data_file(const ControlBindings& bindings, const ControlComm
         spdlog::warn("{}: there is no analysis to write from; not written", cmd.raw_command);
         return;
     }
-    const auto& [plot, kind, nth, reading] = *bindings.current;
-    if (kind != Kind::OP && kind != Kind::DC && kind != Kind::TRAN && kind != Kind::AC && kind != Kind::NOISE) {
-        spdlog::warn("{}: wrdata writes results of op, dc, tran, ac and noise, not of {}; not written", cmd.raw_command, plot);
-        return;
-    }
     DataFileRequest file = bindings.file_format;
-    file.path = cmd.args.front();
-    file.signals.assign(cmd.args.begin() + 1, cmd.args.end());
+    file.form = raw ? Form::RAW : Form::TABLE;
+    file.path = cmd.args.empty() ? "rawspice.raw" : cmd.args.front();
+    if (cmd.args.size() > 1) file.signals.assign(cmd.args.begin() + 1, cmd.args.end());
+    else file.signals = {"all"};
     if (!bindings.expand_file_name(file.path) || !bindings.expand_arguments(file.signals)) return;
-    for (auto& signal : file.signals) {
-        try {
-            const auto column = bindings.column(signal, kind);
-            if (column.number && bindings.result().points() > 1) throw std::runtime_error("it is one number, which print writes");
-            signal = column.number ? bindings.reference(std::make_shared<ComputedWaveform>(
-                                         ComputedWaveform{signal, {column.number->value}, column.number->complex}))
-                   : column.own    ? bindings.reference(column.own)
-                                   : column.signal;
-        } catch (const std::runtime_error& e) {
-            spdlog::warn("wrdata {} is not written: {}: {}", file.path, signal, e.what());
+
+    // The signals by their plots, as the command names them first
+    std::vector<std::pair<ControlBindings::Plot, std::vector<std::string>>> parts;
+    for (const auto& signal : file.signals) {
+        const auto of_plot = raw ? signal_of_plot(bindings, signal) : std::nullopt;
+        const auto& [plot, own] = of_plot ? *of_plot : std::pair{*bindings.current, signal};
+        auto part = std::ranges::find(parts, plot.name, [](const auto& known) { return known.first.name; });
+        if (part == parts.end()) part = parts.insert(parts.end(), {plot, {}});
+        part->second.push_back(own);
+    }
+
+    const ControlBindings::CurrentPlot restore{bindings.current};
+    for (auto& [plot, signals] : parts) {
+        const auto kind = plot.kind;
+        if (kind != Kind::OP && kind != Kind::DC && kind != Kind::TRAN && kind != Kind::AC && kind != Kind::NOISE) {
+            spdlog::warn("{}: {} writes results of op, dc, tran, ac and noise, not of {}; not written", cmd.raw_command, command, plot.name);
             return;
         }
+        bindings.current = plot;
+        if (raw && kind == Kind::NOISE) bindings.write_out_noise(signals);
+        for (auto& signal : signals) {
+            try {
+                signal = signal_for_file(bindings, signal);
+            } catch (const std::runtime_error& e) {
+                spdlog::warn("{} {} is not written: {}: {}", command, file.path, signal, e.what());
+                return;
+            }
+        }
     }
-    bindings.request_of(*bindings.current).data_files.push_back(std::move(file));
+
+    file.file = bindings.file_number(file.path, file.append);
+    for (auto& [plot, signals] : parts) {
+        file.signals = std::move(signals);
+        bindings.request_of(plot).data_files.push_back(file);
+    }
 }
 
 // A table of waveforms with the same scale of their own, v(b)[2,4] v(a)[2,4]
@@ -1381,11 +1470,7 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
     const auto named = kTables.find(util::to_lower_copy(args.front()));
 
     // Of a named analysis the last result is the current one for this command
-    struct Restore {
-        std::optional<ControlBindings::Plot>& current;
-        std::optional<ControlBindings::Plot> before;
-        ~Restore() { current = std::move(before); }
-    } restore{bindings.current, bindings.current};
+    const ControlBindings::CurrentPlot restore{bindings.current};
     if (named != kTables.end()) {
         analysis = named->first;
         if (!bindings.current || bindings.current->kind != named->second) {
@@ -1733,6 +1818,7 @@ static size_t execute_commands_range(
                 break;
 
             case ControlCommandType::WRDATA:
+            case ControlCommandType::WRITE:
                 request_data_file(bindings, cmd);
                 break;
 

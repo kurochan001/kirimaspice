@@ -1963,8 +1963,10 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   加えます。`op` の後では、`.PRINT OP` と同じく値を表示します。`meas` は `.MEASURE` と同じ書式です。
   [`v(b)[3]`、`let x=v(b)[3]`、`echo`](#control-ブロックで結果の値を使う) では、結果から 1 つずつ値を取り出せます。
   [`let p=v(a)*i(V1)`](#control-ブロックで波形を計算する) は波形を計算します。
-  `wrdata` は、直前の解析の信号を[表のファイル](#表のファイルwrdata)に書きます。`setplot tran1` と書くと、`print` と `wrdata` は、
-  ngspice が結果に付ける名前で選んだ、前の解析を使います。`plot` はログに記録するだけです。`set` も、`wrdata` の変数のほかは同じです。
+  `wrdata` は、直前の解析の信号を[表のファイル](#表のファイルwrdata)に、`write` は
+  [raw ファイル](#control-ブロックの-raw-ファイルwrite)に書きます。`setplot tran1` と書くと、`print`、`wrdata`、`write` は、
+  ngspice が結果に付ける名前で選んだ、前の解析を使います。`plot` はログに記録するだけです。`set` も、`wrdata` と `write` の変数の
+  ほかは同じです。
 - 解析の行は、ほかのディレクティブと同じに数えます。`+` の継続行とつないだもの、`.INCLUDE` と `.LIB` の
   ファイルの中のもの、`.IF` の選ばれた分岐の中のものです。コメントは数えず、`.OPTIONS` は解析の行では
   ありません。`.OP` と `.DC` の両方があると、ngspice-45.2 と同じく両方を実行します（2026-11-28 に実行）。
@@ -2169,7 +2171,7 @@ meas ac fc when g=-3
 - 入れ子の DC スイープでは、`integ` と `deriv` は内側のスイープごとに始めからやり直します。ngspice-47 の `deriv` は、跳びをまたいで続けます。
 - **`.FUNC` の関数**が表の関数と同じ名前なら、`.FUNC` の方を使います。
 - **使えないもの**（どれもエラーになります）：`avg()`、`norm()`、`fft()`。
-  raw ファイルに入るのは回路の信号だけで、変数は入りません。変数は `wrdata` で書いてください。
+  `--raw-out` と `--raw-binary-out` のファイルに入るのは回路の信号だけで、変数は入りません。変数は `write` か `wrdata` で書いてください。
 
 上に違いを書いていないところは、ngspice-47 と同じ規則です（2026-12-26 に実行）。
 
@@ -2489,6 +2491,38 @@ wrdata gain.txt vdb(out) v(out)/v(in)
 - 動作点とノイズの合計では、目盛りは 0 です。ngspice-47 は、そこに最初の値をもう一度書きます。
 - 解析にない信号があれば、ngspice-47 と同じく、そのファイルは書きません。
 - `.TEMP` と `.STEP` では、名前に終わりが付きます（`step_27C.txt`）。
+
+### control ブロックの raw ファイル（`write`）
+
+`.control` ブロックのコマンド `write <ファイル> <信号> ...` は、直前の解析の信号を SPICE3 raw ファイルに書きます。波形ビューアー、
+ngspice の `load` コマンド、スクリプトで読むためのものです。
+
+```spice
+.control
+tran 10n 1m
+let p = v(in)*i(V1)
+write all.raw
+write power.raw v(out) v(in)-v(out) p
+ac dec 20 10 1Meg
+write both.raw v(out) tran1.v(out)
+.endc
+```
+
+- **信号を書かなければ、全部の信号を書きます。** `.SAVE` があれば、そこに書いた信号だけです。`write` だけなら、ファイルは
+  `rawspice.raw` です。信号には、式と、`let` の波形も書けます。
+- ファイルはバイナリです。`set filetype=ascii` の後はテキストで、小数点の後は 15 桁です。
+- **信号の名前、量の種類、プロットは ngspice-47 と同じです**（2026-12-27 に実行）。そのため、`--raw-out` のファイルとは違います。
+  `Title` はネットリストのタイトルです。DC スイープの最初の変数は、`v(v-sweep)`、`i(i-sweep)`、`res-sweep`、`temp-sweep`、または
+  パラメーターの名前です。AC の値は複素数です。プロットの名前は、`Operating Point`、`DC transfer characteristic`、
+  `Transient Analysis`、`AC Analysis`、`Noise Spectral Density Curves`、`Integrated Noise` です。式と `let` の変数の量の種類は
+  `notype` です。このファイルは ngspice-47 で読み込めます。
+- **いくつかの解析の信号**を書くと、解析ごとに 1 つのプロットになり、解析の順に並びます。`set appendwrite` で、すでにあるファイルに
+  プロットを書き足します。
+- 1 つのプロットの信号は、点が同じでなければなりません。[範囲](#control-ブロックで波形の一部を使う)と一緒に書けるのは、同じ点の信号だけで、
+  違えばファイルを書きません。`let` の 1 つの数も書けないので、`print` を使ってください。ngspice-47 は、短い方を 0 で埋めます。
+- `noise` の後に信号を書かなければ、合計を書きます。スペクトルは、`setplot noise1` の後に書くか、名前（`onoise_spectrum`）で書きます。
+- 書ける場所、`write` を書ける解析、解析にない信号、`.TEMP` と `.STEP` で付く終わりは、[`wrdata`](#表のファイルwrdata) と同じです。
+  `--raw-out` と `--raw-binary-out` のファイルも断ります。最初の解析より前では何も書きません。ngspice-47 は、そこで定数を書きます。
 
 ### Touchstone（`.SP`）
 

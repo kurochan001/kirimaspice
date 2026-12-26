@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md) · [README](README.ja.md) · [既知の問題](KNOWN_ISSUES.ja.md)
 
+## 未リリース
+
+- **`.control` ブロックのコマンド `write` で raw ファイルを書けます。** `write out.raw` は直前の解析の全部の信号を、
+  `write out.raw v(out) v(a)-v(b) p` は名指した信号を書きます。式と `let` の波形も書けます。形は ngspice-47 と同じで、
+  バイナリか、`set filetype=ascii` の後ならテキストです。これまでは、警告で名指しするだけで、何も書きませんでした。
+  [control ブロックの raw ファイル](docs/REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)
+- `set appendwrite` と `setplot` を一緒に使うと、`wrdata` のデータが失われることがありました。`tran` と `ac` の後で、`ac` の表で始めた
+  ファイルに `tran` の表を書き足すと、`tran` の表が上書きされて消えました。いまは、コマンドが書いたものがすべて、解析の順に入ります。
+
 ## v0.0.3 — 2026-12-27
 
 ngspice、LTspice、PSpice 用に書いたネットリストのうち、動くものが増えました。ダイオード、バイポーラトランジスタ、BSIM4 のカードは、

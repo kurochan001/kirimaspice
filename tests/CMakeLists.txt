@@ -71,6 +71,11 @@ add_test(NAME cli_control_results
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_control_write
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_control_write.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 add_test(NAME cli_dc_parameter_sweep
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_dc_parameter_sweep.py
         --binary $<TARGET_FILE:kirimaspice>

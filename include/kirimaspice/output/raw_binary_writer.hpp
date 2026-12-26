@@ -71,7 +71,6 @@ private:
     static constexpr int OUTPUT_PRECISION = 12;
 
     std::ofstream open_stream();
-    std::string current_timestamp() const;
     std::vector<std::string> align_node_names(const std::vector<std::string>& node_names,
                                               std::size_t expected) const;
 

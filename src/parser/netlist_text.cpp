@@ -511,7 +511,7 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
 // vi(out), which are the same in ngspice-47 (run 2026-12-25). db(v(out)[2]) is vdb(out)[2].
 std::string ac_parts_written_out(const std::string& content) {
     static const std::regex form(R"re(\b(db|mag|ph|real|imag)\(\s*([vi])\(([^()]*)\)\s*(\[[^\[\]()]*\])?\s*\))re", std::regex::icase);
-    static const std::set<std::string> kCommands = {".PRINT", "PRINT", "WRDATA", "LET", "IF", "WHILE", "DOWHILE", "ALTER"};
+    static const std::set<std::string> kCommands = {".PRINT", "PRINT", "WRDATA", "WRITE", "LET", "IF", "WHILE", "DOWHILE", "ALTER"};
     static const std::map<std::string, std::string> kLetters = {
         {"DB", "db"}, {"MAG", "m"}, {"PH", "p"}, {"REAL", "r"}, {"IMAG", "i"}};
     std::string out;

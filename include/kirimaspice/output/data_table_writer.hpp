@@ -22,6 +22,7 @@ struct DataTable {
         std::vector<Real> imaginary = {};  ///< as many, for a complex signal, or none
         /// In place of the scale of the table: that of v(b)[2,4]
         std::shared_ptr<const WaveformScale> scale = {};
+        std::string quantity = {};  ///< for a raw file, when the name does not tell it
     };
     std::string scale_name;
     std::vector<Real> scale;

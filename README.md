@@ -110,7 +110,7 @@ The CLI runs `.TF`, `.SENS`, `.NOISE`, the distortion analysis `.DISTO` and the 
 `.MC` repeats the analyses with random part values and gives the statistics of the results,
 `.WCASE` gives their limits, and `.OPTIMIZE` searches for the part values that give a wanted result.
 A `.control` block runs analyses in loops and conditions, changes the circuit between them (`alter`, `alterparam`),
-computes with their results (`let p = v(a)*i(V1)`, `if vecmax(p) > 1`) and writes them to text tables (`wrdata`).
+computes with their results (`let p = v(a)*i(V1)`, `if vecmax(p) > 1`) and writes them to text tables (`wrdata`) and raw files (`write`).
 The CLI names a directive that it skips, such as `.PLOT`, in a warning. See the [directive reference](docs/REFERENCE_MANUAL.md#directives)
 and the [list of library analyses](docs/ARCHITECTURE.md#other-analyses-in-the-library).
 

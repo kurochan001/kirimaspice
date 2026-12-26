@@ -74,7 +74,7 @@ the second half of `core/device_utils.hpp` is in
 | `solvers` | DC, transient, AC and the other analyses; `ConvergenceChecker`; the linear-solver interface and KLU |
 | `analysis` | Monte Carlo, worst case, optimization with NLopt, BSIM4 parameter extraction |
 | `measure` | `MeasureEngine` for `.MEASURE`-style measurements |
-| `output` | SPICE3 raw (ASCII and binary), SSF, CSV of AC, `.DISTO` and `.MC`, the text tables of `wrdata`, Touchstone, WAV |
+| `output` | SPICE3 raw (ASCII and binary, and the plots of the command `write`), SSF, CSV of AC, `.DISTO` and `.MC`, the text tables of `wrdata`, Touchstone, WAV |
 | `core` | types (`SimulationConfig`, `IntegrationMethod`), matrices (`SparseMatrix`, `MNASystem`), constants, device helpers, derivatives (`Dual`) |
 | `util` | headers only: string helpers, the constants, `.FUNC` functions and names of expressions, scale factors (`units.hpp`) and source syntax, and `MemoryPool` |
 
@@ -218,8 +218,8 @@ solver.
    A command that needs a result, `let x=v(b)[3]`, runs the analysis before it at once
    (`solvers::run_requested_analysis`, on a circuit read again for it), and leaves the result in
    `AnalysisRequest::result`, from which the program writes its output later without computing it again.
-   So does a `wrdata`: it leaves a `DataFileRequest` with the analysis, and the program writes the table
-   (`output::write_data_table`) with the other output.
+   So do `wrdata` and `write`: they leave a `DataFileRequest` with the analysis, and the program writes the table
+   (`output::write_data_table`) or the plot (`output::write_raw_plot`) with the other output.
 
 ```mermaid
 flowchart TD

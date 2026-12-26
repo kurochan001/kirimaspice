@@ -310,13 +310,13 @@ RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
 | 条件で分け、繰り返す | `if x > 1`、`while`、`repeat 5`、`foreach r 1k 2k` |
 | 素子や、ネットリストのパラメーターを変える | `alter R1 = 2k`。パラメーターは `alterparam rv=2k` の後に `reset` |
 | 直前より前の解析を読む | `tran1.v(out)`、または `setplot tran1` |
-| 1 行を表示する、表をファイルに書く | `echo x is $&x`、`wrdata out.txt v(out) p` |
+| 1 行を表示する、表か raw ファイルを書く | `echo x is $&x`、`wrdata out.txt v(out) p`、`write out.raw v(out) p` |
 
 決まりはリファレンスマニュアルにあります：[1 つの値](REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)、
 [波形](REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)、
 [範囲と数の並び](REFERENCE_MANUAL.ja.md#control-ブロックで波形の一部を使う)、[複素数](REFERENCE_MANUAL.ja.md#コマンドで複素数を使う)、
 [パラメーターの変更](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)、
-[表のファイル](REFERENCE_MANUAL.ja.md#表のファイルwrdata)。
+[表のファイル](REFERENCE_MANUAL.ja.md#表のファイルwrdata)、[raw ファイル](REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)。
 
 ### すべての解析を繰り返す
 
@@ -522,6 +522,7 @@ DC 値だけを指定した電源も動作点を決めます。ソルバーは�
 | `--wav-out <ファイル>` | WAV 音声 |
 | （常に） | AC の結果の CSV |
 | `.control` ブロックのコマンド `wrdata <ファイル> <信号>` | 名指した信号と式のテキストの表（[書式](REFERENCE_MANUAL.ja.md#表のファイルwrdata)） |
+| `.control` ブロックのコマンド `write <ファイル> <信号>` | 名指した信号と式、またはすべての信号の SPICE3 raw、バイナリか ASCII（[書式](REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)） |
 
 どの実行でもすべてのファイルを書くわけではありません。
 

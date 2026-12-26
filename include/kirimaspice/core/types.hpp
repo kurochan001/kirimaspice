@@ -514,6 +514,7 @@ enum class ControlCommandType {
     DOWHILE,    ///< dowhile <condition>, tested after the body
     DISTO,      ///< disto <dec|oct|lin> <npoints> <fstart> <fstop> [<f2overf1>]
     WRDATA,     ///< wrdata <file> <signal> ...
+    WRITE,      ///< write [<file>] [<signal> ...]
     SETPLOT,    ///< setplot <plot>, such as tran1
     UNSET       ///< unset <variable>
 };
@@ -830,15 +831,25 @@ struct ControlWaveformSweep {
     std::size_t first_measure;
 };
 
-/// A table that the wrdata command of a .CONTROL block writes
-/// (output::write_data_table)
+/// A file that the wrdata or the write command of a .CONTROL block writes
+/// (output::write_data_table, output::write_raw_plot)
 struct DataFileRequest {
+    enum class Form {
+        TABLE,  ///< of wrdata: columns of numbers
+        RAW     ///< of write: a plot of a SPICE3 raw file
+    };
+    Form form = Form::TABLE;
     std::string path;                  ///< as written, from the folder where the program was started
     std::vector<std::string> signals;  ///< of the analysis, or expressions of them
     bool one_scale = false;            ///< set wr_singlescale
     bool with_names = false;           ///< set wr_vecnames
     bool append = false;               ///< set appendwrite
-    int digits = 8;                    ///< behind the point: set numdgt
+    int digits = 8;                    ///< behind the point, in a table: set numdgt
+    bool ascii = false;                ///< a raw file as text: set filetype=ascii
+    /// The commands that write one file, from one without appendwrite on, have
+    /// one number: that whose analysis runs first begins the file, the others follow in
+    /// it, and a lower number no longer writes it. 0: it adds to a file from before
+    std::size_t file = 0;
 };
 
 /// What the points of a waveform stand for: the times of a transient, the

@@ -84,7 +84,7 @@ programs and means another device.
 | --- | --- |
 | `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | Run, within the limits of the checklist below |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | Read as in ngspice, with the same checklist |
-| `.CONTROL` | Analyses in the order of the commands, `alter`, `alterparam`, `reset`, `let`, `print`, `meas`, `echo`, `wrdata`, `setplot`, conditions and loops; the others are named in a message ([below](#run-it)) |
+| `.CONTROL` | Analyses in the order of the commands, `alter`, `alterparam`, `reset`, `let`, `print`, `meas`, `echo`, `wrdata`, `write`, `setplot`, conditions and loops; the others are named in a message ([below](#run-it)) |
 | `.PSS .PLOT .CSPARAM .WIDTH` | Ignored with a warning |
 | `.STEP`, `.MC`, `.WCASE`, `.OPTIMIZE`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
@@ -100,6 +100,7 @@ programs and means another device.
 | `let x = h[3]`, `(3,4)`, `50+20*i`, `j()`, `conj()` | [the same](REFERENCE_MANUAL.md#complex-numbers-in-the-commands); `if x > 0` with a complex `x` is an error, `echo $&x` writes both parts |
 | `alterparam`, `reset` | [the same](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block), but random functions keep their nominal values: a Monte Carlo loop with `reset` becomes a [`.MC`](REFERENCE_MANUAL.md#directives) line |
 | `wrdata` | read, [in the same form](REFERENCE_MANUAL.md#table-files-wrdata), but only for files in the folder where the program was started, or below it |
+| `write` | [the same](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write), for files in the same places; signals with other points than the first are refused, not filled with zeros |
 | `plot` (`print` prints its signals in the `.PRINT` table of the analysis before it, and `meas` is read as `.MEASURE`) | the raw file, read with the [Python tools](USER_MANUAL.md#use-the-python-tools); the AC result is always in `<base>_ac.csv` |
 
 The program runs in batch only. It prints the operating point, a summary

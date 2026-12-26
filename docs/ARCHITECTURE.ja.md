@@ -67,7 +67,7 @@ flowchart LR
 | `solvers` | DC、過渡、AC とほかの解析。`ConvergenceChecker`。線形ソルバーのインターフェースと KLU |
 | `analysis` | モンテカルロ、ワーストケース、NLopt による最適化、BSIM4 のパラメータ抽出 |
 | `measure` | `.MEASURE` 風の測定をする `MeasureEngine` |
-| `output` | SPICE3 raw（ASCII とバイナリ）、SSF、AC と `.DISTO` と `.MC` の CSV、`wrdata` のテキストの表、Touchstone、WAV |
+| `output` | SPICE3 raw（ASCII とバイナリ、コマンド `write` のプロット）、SSF、AC と `.DISTO` と `.MC` の CSV、`wrdata` のテキストの表、Touchstone、WAV |
 | `core` | 型（`SimulationConfig`、`IntegrationMethod`）、行列（`SparseMatrix`、`MNASystem`）、定数、デバイスの補助、導関数（`Dual`） |
 | `util` | ヘッダーだけ。文字列の補助、式の定数と `.FUNC` の関数と名前、倍率（`units.hpp`）、電源の書式、`MemoryPool` |
 
@@ -181,8 +181,8 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
    解析を順に実行します（`ControlSweeps::before_reset`）。
    `let x=v(b)[3]` のように結果の要るコマンドは、直前の解析をその場で実行します（`solvers::run_requested_analysis`。そのために
    読み直した回路を使います）。結果は `AnalysisRequest::result` に残り、プログラムは後で、計算し直さずにそこから出力を書きます。
-   `wrdata` も同じで、解析に `DataFileRequest` を残し、プログラムがほかの出力と一緒に表を書きます
-   （`output::write_data_table`）。
+   `wrdata` と `write` も同じで、解析に `DataFileRequest` を残し、プログラムがほかの出力と一緒に、表（`output::write_data_table`）か
+   プロット（`output::write_raw_plot`）を書きます。
 
 ```mermaid
 flowchart TD
