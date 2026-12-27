@@ -119,13 +119,10 @@ Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP
 
 ## Compared with other SPICE simulators
 
-The tables set kirimaspice beside SPICE simulators that are free to use;
-paid commercial products are left out. The first table was checked on
-2026-12-06 and the others on 2026-12-20, against the sources listed at the
-end of this section; the column of kirimaspice is that of 2026-12-27. "Not confirmed" marks what those sources did not
-settle; it does not mean that the program lacks the feature. "Library only"
-marks what kirimaspice has in its C++ library and its tests but the program
-does not run.
+These tables compare SPICE simulators that are free to use. The kirimaspice
+column describes `main` on 2026-12-27 unless a release is named. For example,
+JFET `LEVEL=2` and the `fft` command are [additions since v0.0.3](CHANGELOG.md#unreleased).
+"Not confirmed" means the sources at the end of this section did not settle the question.
 
 | If you need | Look first at | Why |
 | --- | --- | --- |
@@ -162,7 +159,7 @@ does not run.
 | Transient | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Small-signal AC | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Noise over frequency | Yes | Yes | Yes | Yes | Not confirmed | Yes | Yes |
-| Noise over time | `TRNOISE` and `TRRANDOM` sources | `TRNOISE` sources | Not confirmed | Not confirmed | Yes, for linear circuits | Not confirmed | Not confirmed |
+| Noise over time | `TRNOISE` and `TRRANDOM` sources | `TRNOISE` and `TRRANDOM` sources | Not confirmed | Not confirmed | Yes, for linear circuits | Not confirmed | Not confirmed |
 | Transfer function (`.TF`) | Yes | Yes | Not confirmed | Yes | Not confirmed | Yes | Yes |
 | Sensitivity (`.SENS`) | DC and AC | DC and AC | Yes | Not confirmed | Not confirmed | DC and AC | DC |
 | Poles and zeros (`.PZ`) | Yes | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Not confirmed |
@@ -172,8 +169,16 @@ does not run.
 | Periodic steady state | No | `.PSS`, experimental | Harmonic balance | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Parameter sweep | `.STEP PARAM`, one line; `.DC PARAM`; loop in a `.control` block | Loop in a `.control` script | `.STEP` | `.STEP` | Yes | Not confirmed | Not confirmed |
 | Temperature sweep | `.TEMP` with a list, `.DC TEMP` | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | Yes | Not confirmed | `.TEMP` |
-| Monte Carlo | [`.MC`](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis) | Loop in a `.control` script | `.SAMPLING` | Not confirmed | Yes | Not confirmed | Not confirmed |
-| Measurements | `.MEASURE` | `.MEAS` | `.MEASURE` | `.MEAS` | `.MEAS` | Not confirmed | Not confirmed |
+| Monte Carlo | [`.MC`](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis) | Loop in a `.control` script | `.SAMPLING` | `.STEP` with `mc()` | Yes | Not confirmed | Not confirmed |
+| Random seeds | `.MC … SEED=n` (positive n), `.OPTIONS SEED` for random sources, `setseed` in `.control` | `setseed` | `SEED` for sampling, overridden by `-randseed` | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+| Worst-case analysis | [`.WCASE`](docs/REFERENCE_MANUAL.md#worst-case-and-optimization) checks every combination of low, nominal and high values for up to 10 parameters | Enumerate cases with nested `.control` loops | List cases in a table for `.STEP DATA=` | `.STEP` with user-defined functions | Not confirmed | Not confirmed | Not confirmed |
+| Parameter optimization | [`.OPTIMIZE`](docs/REFERENCE_MANUAL.md#worst-case-and-optimization) searches locally within bounds for a minimum, maximum or target | External optimizer such as ASCO | `.MEASURE … ERROR` supplies an error to an external optimizer | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+| Measurements | `.MEASURE` or `.MEAS` for DC sweeps, transients and AC | `.MEAS` | `.MEASURE` for DC, transient, AC and noise | `.MEAS` | `.MEAS` | Not confirmed | Not confirmed |
+
+For two components, `.WCASE` checks nine combinations. Applying the cited LTspice
+method to the same two components checks the four corners and the nominal pair.
+Both can miss a peak between the sampled values. If a netlist contains a
+`.control` block, kirimaspice warns and skips `.MC`, `.WCASE` and `.OPTIMIZE`.
 
 ### Device models
 
@@ -183,6 +188,7 @@ does not run.
 | FinFET | Simplified model (`LEVEL=12`) | BSIM-CMG through OSDI | BSIM-CMG | Not confirmed | Not confirmed | No | No |
 | Verilog-A models | No | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
 | Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS | VDMOS | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |
+| Device self-heating (examples) | Diodes and VDMOS with [`THERMAL`](docs/REFERENCE_MANUAL.md#self-heating-of-power-devices) | Diodes, VDMOS, VBIC | MEXTRAM (`LEVEL=505`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Bipolar transistor | Gummel–Poon | Gummel–Poon, VBIC, HICUM | Spice3's model, VBIC, HICUM, FBH | Not confirmed | Not confirmed | Gummel–Poon | Yes |
 | JFET and MESFET | Both (`J` levels 1 and 2, `Z` Statz) | Both | Most of Spice3's models | MESFET; JFET not confirmed | JFET; MESFET not confirmed | Both | JFET |
 | Transmission lines | Lossless `T`, lossy `O` | `T`, `O`, `Y`, coupled `P`, RC line `U` | `T`, `O` | `T`, `O`, RC line `U` | Not confirmed | `T`, `O`, RC line `U` | Yes |
@@ -196,11 +202,11 @@ releases (1993 and 1983).
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Integration | Backward Euler, trapezoidal, BDF2, BDF3, NDF2, TR-BDF2 | Trapezoidal, Gear up to order 6 | Order limit from 1 to 5; formulas not confirmed | Modified trapezoidal (default), trapezoidal, Gear | Trapezoidal, Gear | Trapezoidal, Gear | Not confirmed |
-| Time step | Fixed by default; from the truncation error with `ADAPTIVE_STEP=1` | Chosen by the program | Not confirmed | Not confirmed | Chosen from the error | Not confirmed | Not confirmed |
+| Integration | Backward Euler, trapezoidal, BDF2, BDF3, NDF2, TR-BDF2 | Trapezoidal, Gear up to order 6 | Variable-order trapezoidal (default), Gear | Modified trapezoidal (default), trapezoidal, Gear | Trapezoidal, Gear | Trapezoidal, Gear | Not confirmed |
+| Time step | Fixed by default; from the truncation error with `ADAPTIVE_STEP=1` | Chosen by the program | Local truncation error by default, Newton iteration count with `ERROPTION=1` | Not confirmed | Chosen from the error | Not confirmed | Not confirmed |
 | Linear solver | KLU | Sparse 1.3 (default), KLU | KLU, KSparse, SuperLU, AztecOO, Belos, ShyLU | Its own sparse solver, Normal or Alternate | Not confirmed | Sparse 1.3 | Not confirmed |
 | When Newton's method does not reach the operating point | Gmin stepping, source stepping, then a pseudo-transient, by itself | Gmin stepping, then source stepping, by itself | Gmin and source stepping, MOSFET continuation, pseudo-transient | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
-| Parallel work | OpenMP: frequency points of AC, some vector operations | OpenMP in BSIM3, BSIM4 and SOI models; CUSPICE for GPUs | MPI | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+| Parallel work | OpenMP for AC and `.DISTO` frequencies, `.MC` runs, `.WCASE` cases and some vector operations | OpenMP in BSIM3, BSIM4 and SOI models; CUSPICE for GPUs | MPI | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 
 No table here compares speed: see [How fast is it?](docs/FAQ.md#how-fast-is-it)
 
@@ -209,15 +215,19 @@ No table here compares speed: see [How fast is it?](docs/FAQ.md#how-fast-is-it)
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Netlists of other programs | Follows ngspice where dialects differ; reads [many forms of LTspice](docs/PORTING.md#netlists-written-for-ltspice); others not confirmed | Modes for PSPICE, LTspice and HSPICE | XDM translates HSPICE and PSPICE netlists | Not confirmed | SPICE netlists and other makers' models | SPICE2 | — |
-| Waveform files | SPICE3 raw (ASCII, binary), SSF, WAV; AC as CSV; text tables; Touchstone | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
+| Output files | SPICE3 raw (ASCII, binary), SSF, WAV, CSV (AC, `.DISTO`, `.MC`), text tables, Touchstone | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
 | Viewing a waveform | No window; the [Python tools](docs/USER_MANUAL.md#use-the-python-tools) plot with matplotlib | Built-in plots | Other programs | Built-in viewer | Built-in viewer | nutmeg | Line-printer plots |
 | Drawing a schematic | No | With KiCad, Qucs-S or XSCHEM | With gEDA or Qucs-S | Built-in editor | Built-in editor | Not confirmed | No |
 | Automation | Python tools; `.control` scripts, without some commands | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |
 
 <details>
-<summary>Sources (first table 2026-12-06, the others 2026-12-20)</summary>
+<summary>Sources (overview checked 2026-12-06, detailed tables 2026-12-20, additions 2026-12-27)</summary>
 
 - kirimaspice: [Status](#status), [platforms in KNOWN_ISSUES](KNOWN_ISSUES.md#platforms), [Mixed-signal simulation](docs/MIXED_SIGNAL.md), the [Reference Manual](docs/REFERENCE_MANUAL.md) and [Other analyses in the library](docs/ARCHITECTURE.md#other-analyses-in-the-library)
+- Additional references checked on 2026-12-27:
+  - ngspice [control language tutorial, section 9](https://ngspice.sourceforge.io/ngspice-control-language-tutorial.html) (nested loops), [manual 46](https://ngspice.sourceforge.io/docs/ngspice-46-manual.pdf) (`TRRANDOM`, `setseed`, self-heating) and [manual 44](https://ngspice.sourceforge.io/docs/ngspice-44-manual.pdf) (ASCO)
+  - Xyce [Reference Guide 7.9](https://xyce.sandia.gov/files/xyce/Xyce_Reference_Guide_7.9.pdf) (`.STEP DATA`, `.MEASURE`, `TIMEINT`, sampling seeds and MEXTRAM)
+  - Analog Devices, [Worst-Case Circuit Analysis with Minimal Simulations Runs](https://www.analog.com/en/resources/technical-articles/ltspice-worst-case-circuit-analysis-with-minimal-simulations-runs.html) (`mc()`, `.STEP` and the corner combinations)
 - ngspice: [Wikipedia: Ngspice](https://en.wikipedia.org/wiki/Ngspice) (release 47, language, systems, `d_cosim`, shared library, XSCHEM);
   [release files](https://sourceforge.net/projects/ngspice/files/ng-spice-rework/);
   [FAQ](https://ngspice.sourceforge.io/faq.html) (license);

@@ -108,10 +108,9 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 ## ほかの SPICE シミュレータとの比較
 
-無料で使える SPICE シミュレータと kirimaspice を並べました。有償の商用製品は含めていません。最初の表は 2026-12-06 に、
-ほかの表は 2026-12-20 に、この節の終わりの出典で確認しました。kirimaspice の列は 2026-12-27 のものです。「未確認」は、その出典では分からなかった項目です。
-その機能がないという意味ではありません。「ライブラリのみ」は、C++ のライブラリとそのテストにはあり、
-プログラムからは実行できないものです。
+無料で使える SPICE シミュレータを比べます。kirimaspice の列は、版を明記した箇所以外は 2026-12-27 の
+`main` が対象です。例えば JFET の `LEVEL=2` と `fft` コマンドは [v0.0.3 より後の追加](CHANGELOG.ja.md#未リリース)です。
+「未確認」はこの節の出典で確認できなかった項目です。非対応という意味ではありません。
 
 | 必要なもの | まず見るもの | 理由 |
 | --- | --- | --- |
@@ -148,7 +147,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 過渡解析 | あり | あり | あり | あり | あり | あり | あり |
 | 小信号 AC | あり | あり | あり | あり | あり | あり | あり |
 | 周波数ごとの雑音 | あり | あり | あり | あり | 未確認 | あり | あり |
-| 時間領域の雑音 | `TRNOISE` と `TRRANDOM` の電源 | `TRNOISE` 電源 | 未確認 | 未確認 | あり（線形回路） | 未確認 | 未確認 |
+| 時間領域の雑音 | `TRNOISE` と `TRRANDOM` の電源 | `TRNOISE` と `TRRANDOM` の電源 | 未確認 | 未確認 | あり（線形回路） | 未確認 | 未確認 |
 | 伝達関数（`.TF`） | あり | あり | 未確認 | あり | 未確認 | あり | あり |
 | 感度（`.SENS`） | DC と AC | DC と AC | あり | 未確認 | 未確認 | DC と AC | DC |
 | 極と零点（`.PZ`） | あり | あり | 未確認 | 未確認 | 未確認 | あり | 未確認 |
@@ -158,8 +157,15 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 周期定常解析 | なし | `.PSS`（実験的） | ハーモニックバランス | 未確認 | 未確認 | 未確認 | 未確認 |
 | パラメータのスイープ | `.STEP PARAM`（1 行だけ）、`.DC PARAM`、`.control` の繰り返し | `.control` のスクリプトで繰り返す | `.STEP` | `.STEP` | あり | 未確認 | 未確認 |
 | 温度のスイープ | `.TEMP` に複数の値、`.DC TEMP` | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | あり | 未確認 | `.TEMP` |
-| モンテカルロ | [`.MC`](docs/FAQ.ja.md#モンテカルロ解析はどうすればできますか) | `.control` のスクリプトで繰り返す | `.SAMPLING` | 未確認 | あり | 未確認 | 未確認 |
-| 測定 | `.MEASURE` | `.MEAS` | `.MEASURE` | `.MEAS` | `.MEAS` | 未確認 | 未確認 |
+| モンテカルロ | [`.MC`](docs/FAQ.ja.md#モンテカルロ解析はどうすればできますか) | `.control` のスクリプトで繰り返す | `.SAMPLING` | `.STEP` と `mc()` | あり | 未確認 | 未確認 |
+| 乱数シード | `.MC … SEED=n`（正の整数）、乱数電源は `.OPTIONS SEED`、`.control` 内は `setseed` | `setseed` | サンプリングの `SEED`。コマンドラインの `-randseed` が優先 | 未確認 | 未確認 | 未確認 | 未確認 |
+| ワーストケース解析 | [`.WCASE`](docs/REFERENCE_MANUAL.ja.md#ワーストケースと最適化) で下限・公称値・上限の全組み合わせを調べる（最大 10 変数） | `.control` の多重ループで列挙 | `.STEP DATA=` に組み合わせの表を指定 | `.STEP` とユーザー定義関数 | 未確認 | 未確認 | 未確認 |
+| パラメータの最適化 | [`.OPTIMIZE`](docs/REFERENCE_MANUAL.ja.md#ワーストケースと最適化) で範囲内の最小値・最大値・目標値を局所探索 | ASCO などの外部ツール | `.MEASURE … ERROR` で外部の最適化に使う誤差を求める | 未確認 | 未確認 | 未確認 | 未確認 |
+| 測定 | DC スイープ・過渡・AC の `.MEASURE`、`.MEAS` | `.MEAS` | DC・過渡・AC・雑音の `.MEASURE` | `.MEAS` | `.MEAS` | 未確認 | 未確認 |
+
+2 素子の公差を調べる場合、`.WCASE` は 3 × 3 の 9 通り、出典の LTspice の例と同じ方法なら四隅と公称値の 5 通りです。
+どちらも調べた点の間にあるピークを見逃すことがあります。kirimaspice では、`.control` ブロックがあると
+`.MC`、`.WCASE`、`.OPTIMIZE` は警告を出してスキップします。
 
 ### デバイスモデル
 
@@ -169,6 +175,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | FinFET | 簡略なモデル（`LEVEL=12`） | OSDI で BSIM-CMG | BSIM-CMG | 未確認 | 未確認 | なし | なし |
 | Verilog-A のモデル | なし | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
 | パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS | VDMOS | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |
+| 素子の自己発熱（例） | ダイオードと VDMOS の [`THERMAL`](docs/REFERENCE_MANUAL.ja.md#パワー素子の自己発熱) | ダイオード、VDMOS、VBIC | MEXTRAM（`LEVEL=505`） | 未確認 | 未確認 | 未確認 | 未確認 |
 | バイポーラ | Gummel–Poon | Gummel–Poon、VBIC、HICUM | Spice3 のモデル、VBIC、HICUM、FBH | 未確認 | 未確認 | Gummel–Poon | あり |
 | JFET と MESFET | 両方（`J` はレベル 1 と 2、`Z` は Statz） | 両方 | Spice3 のモデルの大部分 | MESFET。JFET は未確認 | JFET。MESFET は未確認 | 両方 | JFET |
 | 伝送線路 | 無損失 `T`、有損失 `O` | `T`、`O`、`Y`、結合線路 `P`、RC 線路 `U` | `T`、`O` | `T`、`O`、RC 線路 `U` | 未確認 | `T`、`O`、RC 線路 `U` | あり |
@@ -181,11 +188,11 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 積分法 | 後退オイラー、台形則、BDF2、BDF3、NDF2、TR-BDF2 | 台形則、Gear（6 次まで） | 次数の上限は 1〜5。式は未確認 | 修正台形則（既定）、台形則、Gear | 台形則、Gear | 台形則、Gear | 未確認 |
-| 時間刻み | 既定は固定。`ADAPTIVE_STEP=1` で打ち切り誤差から選ぶ | プログラムが選ぶ | 未確認 | 未確認 | 誤差から選ぶ | 未確認 | 未確認 |
+| 積分法 | 後退オイラー、台形則、BDF2、BDF3、NDF2、TR-BDF2 | 台形則、Gear（6 次まで） | 可変次数の台形則（既定）、Gear | 修正台形則（既定）、台形則、Gear | 台形則、Gear | 台形則、Gear | 未確認 |
+| 時間刻み | 既定は固定。`ADAPTIVE_STEP=1` で打ち切り誤差から選ぶ | プログラムが選ぶ | 既定は局所打ち切り誤差。`ERROPTION=1` でニュートン反復回数を使う | 未確認 | 誤差から選ぶ | 未確認 | 未確認 |
 | 線形ソルバー | KLU | Sparse 1.3（既定）、KLU | KLU、KSparse、SuperLU、AztecOO、Belos、ShyLU | 独自の疎行列ソルバー（Normal と Alternate） | 未確認 | Sparse 1.3 | 未確認 |
 | ニュートン法で動作点が求まらないとき | Gmin ステッピング、ソースステッピング、疑似過渡を自動で試す | Gmin ステッピング、ソースステッピングを自動で試す | Gmin と電源のステッピング、MOSFET の連続法、疑似過渡解析 | 未確認 | 未確認 | 未確認 | 未確認 |
-| 並列処理 | OpenMP：AC の周波数点と一部のベクトル演算 | OpenMP：BSIM3、BSIM4、SOI のモデル。GPU 向けの CUSPICE | MPI | 未確認 | 未確認 | 未確認 | 未確認 |
+| 並列処理 | OpenMP で AC と `.DISTO` の周波数点、`.MC` の各回、`.WCASE` の各条件、一部のベクトル演算を並列化 | OpenMP：BSIM3、BSIM4、SOI のモデル。GPU 向けの CUSPICE | MPI | 未確認 | 未確認 | 未確認 | 未確認 |
 
 速度は比べていません。[どのくらい速いですか？](docs/FAQ.ja.md#どのくらい速いですか)を参照してください。
 
@@ -194,15 +201,19 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ほかのプログラムのネットリスト | 方言が違うところは ngspice に合わせる。[LTspice の書き方も多くを読む](docs/PORTING.ja.md#ltspice-用のネットリスト)。ほかは未確認 | PSPICE、LTspice、HSPICE 向けのモード | XDM が HSPICE と PSPICE のネットリストを変換 | 未確認 | SPICE のネットリストと他社のモデル | SPICE2 | — |
-| 波形のファイル | SPICE3 raw（ASCII、バイナリ）、SSF、WAV。AC は CSV。テキストの表。Touchstone | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
+| 出力ファイル | SPICE3 raw（ASCII、バイナリ）、SSF、WAV、CSV（AC、`.DISTO`、`.MC`）、テキストの表、Touchstone | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
 | 波形を見る | 画面はない。[Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)が matplotlib で描く | 組み込みのプロット | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
 | 回路図を描く | なし | KiCad、Qucs-S、XSCHEM と組み合わせる | gEDA、Qucs-S と組み合わせる | 組み込みのエディタ | 組み込みのエディタ | 未確認 | なし |
 | 自動化 | Python のツール、`.control` のスクリプト（使えないコマンドもある） | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
 
 <details>
-<summary>出典（最初の表は 2026-12-06、ほかの表は 2026-12-20 に確認）</summary>
+<summary>出典（概要は 2026-12-06、詳細は 2026-12-20、追記分は 2026-12-27 に確認）</summary>
 
 - kirimaspice：[現状](#現状)、[KNOWN_ISSUES のプラットフォーム](KNOWN_ISSUES.ja.md#プラットフォーム)、[デジタル・アナログ混在シミュレーション](docs/MIXED_SIGNAL.ja.md)、[リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md)、[ライブラリにあるほかの解析](docs/ARCHITECTURE.ja.md#ライブラリにあるほかの解析)
+- 2026-12-27 に追加で確認した資料
+  - ngspice の[制御言語の解説 9 節](https://ngspice.sourceforge.io/ngspice-control-language-tutorial.html)（多重ループ）、[マニュアル 46](https://ngspice.sourceforge.io/docs/ngspice-46-manual.pdf)（`TRRANDOM`、`setseed`、自己発熱）、[マニュアル 44](https://ngspice.sourceforge.io/docs/ngspice-44-manual.pdf)（ASCO）
+  - Xyce の [Reference Guide 7.9](https://xyce.sandia.gov/files/xyce/Xyce_Reference_Guide_7.9.pdf)（`.STEP DATA`、`.MEASURE`、`TIMEINT`、サンプリングのシード、MEXTRAM）
+  - Analog Devices の [LTspice のワーストケース解析例](https://www.analog.com/en/resources/technical-articles/ltspice-worst-case-circuit-analysis-with-minimal-simulations-runs.html)（`mc()`、`.STEP`、公差の上下限の組み合わせ）
 - ngspice：[Wikipedia: Ngspice](https://en.wikipedia.org/wiki/Ngspice)（リリース 47、言語、OS、`d_cosim`、共有ライブラリ、XSCHEM）、
   [リリースのファイル](https://sourceforge.net/projects/ngspice/files/ng-spice-rework/)、
   [FAQ](https://ngspice.sourceforge.io/faq.html)（ライセンス）、
