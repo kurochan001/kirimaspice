@@ -277,7 +277,7 @@ near the knee of the exponential, and the iteration climbs from there. The limit
 previous iterate, so at a converged solution, where the proposal equals the previous voltage, it
 changes nothing. An iteration in which a device limited a voltage is not accepted as converged.
 This rule limits the diode and bipolar transistor junctions, the JFET gate junctions and the MOS bulk junctions of levels 1 and 3. The
-MOSFETs of levels 1 and 3, BSIM4 and the MESFET limit their gate and drain voltages by rules of their own, and the IGBT its
+MOSFETs of levels 1 and 3, BSIM4 and the MESFET limit their gate and drain voltages by rules of their own, the JFET of level 2 its gate voltages, and the IGBT its
 collector-emitter voltage by the drain rule; the other MOSFET models limit nothing
 ([Architecture](ARCHITECTURE.md#dc-analysis)). `.OPTIONS VOLTAGE_LIMITING=0` turns the limits
 off in every device. [Limiting rules](../include/kirimaspice/core/device_utils.hpp)

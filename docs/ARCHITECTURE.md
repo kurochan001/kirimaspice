@@ -376,7 +376,7 @@ BJT, the level-1 MOSFET and the resistor keep a parameter set through
 | sources | voltage_source, current_source (both with a waveform of `waveform.hpp`; random_waveform for `TRNOISE` and `TRRANDOM`), behavioral_source (with frequency_response, the table of `FREQ`, and rational_response, its response in a transient), vcvs, vccs, cccs, ccvs |
 | diodes and bipolar | diode, piecewise_diode (a card with `RON`, `ROFF`, `VFWD` and the like), bjt (bjt_npn and bjt_pnp are aliases), epitaxial_layer (a bipolar transistor's layer of `RCO`, `<name>#rco`) |
 | MOSFET | mosfet_base, mosfet_level1, mosfet_level3, mosfet_bsim3 (with bsim3_core), mosfet_bsim4 (with bsim4_core and its parameters; bsim_equations has the equations that BSIM3 and BSIM4 share), mosfet_sic, finfet |
-| power and others | power_mosfet (cards of type `VDMOS`: the channel, and the drain resistance `<name>#rd`; the body diode is a diode), self_heating (`THERMAL`: `HeatedElement` evaluates one part of a device at the temperature of a node, and `HeatPath`, `<name>#thermal`, carries its heat to the ambient), gan_hemt, vdmos (`LEVEL=20`), igbt, jfet, mesfet, scr, triac |
+| power and others | power_mosfet (cards of type `VDMOS`: the channel, and the drain resistance `<name>#rd`; the body diode is a diode), self_heating (`THERMAL`: `HeatedElement` evaluates one part of a device at the temperature of a node, and `HeatPath`, `<name>#thermal`, carries its heat to the ambient), gan_hemt, vdmos (`LEVEL=20`), igbt, jfet, jfet_level2 (the model of Parker and Skellern), mesfet, scr, triac |
 | mixed-signal boundary | bridge (`DacBridge` and `AdcBridge`, the `A` element) |
 
 The MOSFET models are class templates over `Polarity` (`polarity.hpp`).
@@ -393,7 +393,12 @@ noise, `mos_channel_noise` (`mosfet_noise.hpp`). The bipolar transistor is
 come from `BJT::evaluate` in DC, AC, transient and noise analysis. Its
 junction charges give the capacitances. The JFET (`J`, `NJF` and `PJF`
 cards) integrates its gate junctions' capacitances as capacitors are
-integrated, through `device_utils::CapacitorHistory`.
+integrated, through `device_utils::CapacitorHistory`. The JFET of level 2,
+`JfetLevel2`, is a class of its own. Its channel is evaluated once with
+`core::Dual`, which gives the derivatives by the gate voltages and by their
+averages. The averages are nodes of the circuit, so AC, `.PZ` and `.DISTO` see them
+without code of their own. The MESFET and this JFET split the change of the
+gate's charge between source and drain with `device_utils::split_gate_charge`.
 
 The channel equations of BSIM3 (`BSIM3Core`), of BSIM4 (`BSIM4Core`) and of
 level 3 (`MOSFET_Level3::evaluate_forward`) are templates of the scalar
@@ -518,7 +523,7 @@ ground fails with them as without them.
   by SPICE3's rule for a FET's V<sub>DS</sub> (`core::limit_fet_drain_step`),
   and the MOSFETs of levels 1 and 3, BSIM4 and the MESFET limit V<sub>GS</sub> by SPICE3's
   rule for a FET's gate (`core::limit_fet_gate_step`) and V<sub>DS</sub> by the
-  drain rule. The three MOSFETs share `core::limit_fet_steps`, which limits
+  drain rule. The JFET of level 2 limits V<sub>GS</sub> and V<sub>GD</sub> by the gate rule. The three MOSFETs share `core::limit_fet_steps`, which limits
   V<sub>GD</sub> in place of V<sub>GS</sub> in reverse mode. Level 3 takes
   V<sub>BS</sub> of its channel from the junction as limited, and evaluates a
   step from above V<sub>DSAT</sub> to below it at its middle, where that is

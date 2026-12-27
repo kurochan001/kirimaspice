@@ -306,7 +306,7 @@ TSTOP を取ります。
 | 電源 | voltage_source、current_source（どちらも `waveform.hpp` の波形と一緒に。`TRNOISE` と `TRRANDOM` は random_waveform）、behavioral_source（`FREQ` の表は frequency_response、過渡解析でのその応答は rational_response）、vcvs、vccs、cccs、ccvs |
 | ダイオードとバイポーラ | diode、piecewise_diode（`RON`、`ROFF`、`VFWD` などのあるカード）、bjt（bjt_npn と bjt_pnp は別名）、epitaxial_layer（バイポーラトランジスタの `RCO` の層 `<名前>#rco`） |
 | MOSFET | mosfet_base、mosfet_level1、mosfet_level3、mosfet_bsim3（bsim3_core と一緒に）、mosfet_bsim4（bsim4_core とそのパラメータと一緒に。bsim_equations は BSIM3 と BSIM4 に共通の方程式）、mosfet_sic、finfet |
-| パワー素子とそのほか | power_mosfet（`VDMOS` 型のカード。チャネルと、ドレインの抵抗 `<名前>#rd`。ボディダイオードには diode を使う）、self_heating（`THERMAL`。`HeatedElement` は素子の一部分をノードの温度で計算し、`HeatPath`（`<名前>#thermal`）はその熱を周囲へ運ぶ）、gan_hemt、vdmos（`LEVEL=20`）、igbt、jfet、mesfet、scr、triac |
+| パワー素子とそのほか | power_mosfet（`VDMOS` 型のカード。チャネルと、ドレインの抵抗 `<名前>#rd`。ボディダイオードには diode を使う）、self_heating（`THERMAL`。`HeatedElement` は素子の一部分をノードの温度で計算し、`HeatPath`（`<名前>#thermal`）はその熱を周囲へ運ぶ）、gan_hemt、vdmos（`LEVEL=20`）、igbt、jfet、jfet_level2（Parker と Skellern のモデル）、mesfet、scr、triac |
 | ミックスドシグナルの境界 | bridge（`DacBridge` と `AdcBridge`。`A` の素子） |
 
 MOSFET のモデルは、`Polarity`（`polarity.hpp`）についてのクラステンプレートです。GaN HEMT、IGBT、JFET、
@@ -317,7 +317,9 @@ MESFET、SCR、VDMOS は、それぞれ自分の極性の列挙型（`GaNPolarit
 （`mosfet_meyer.hpp`）、チャネルのノイズの `mos_channel_noise`（`mosfet_noise.hpp`）を共有します。バイポーラトランジスタは `BJT<BJTPolarity>` で、`bjt.cpp` で NPN と PNP を実体化します。
 `BJT_NPN` と `BJT_PNP` はその別名です。DC、AC、過渡、ノイズ解析の電流と解析的な微分は
 `BJT::evaluate` から取り、容量は接合の電荷から求めます。JFET（`J`、`NJF` と `PJF` のカード）は、ゲートの
-接合の容量を、キャパシタと同じく `device_utils::CapacitorHistory` で積分します。
+接合の容量を、キャパシタと同じく `device_utils::CapacitorHistory` で積分します。レベル 2 の JFET は別のクラス `JfetLevel2` です。
+チャネルを `core::Dual` で 1 回評価し、ゲートの電圧とその平均についての微分も一緒に求めます。平均は回路のノードなので、AC、`.PZ`、`.DISTO` に
+専用のコードは要りません。MESFET とこの JFET は、ゲートの電荷の変化を `device_utils::split_gate_charge` でソース側とドレイン側に分けます。
 
 BSIM3（`BSIM3Core`）、BSIM4（`BSIM4Core`）、レベル 3（`MOSFET_Level3::evaluate_forward`）のチャネルの式は、
 数値の型についてのテンプレートです。`Real` では、BSIM4 のノイズの計算に使う電流などの値を求めます。
@@ -410,7 +412,7 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   制限し（`core::limit_junction_step`。SPICE と同じです）、IGBT は V<sub>CE</sub> を SPICE3 の FET の
   V<sub>DS</sub> の規則で制限します（`core::limit_fet_drain_step`）。レベル 1 と 3 の MOSFET、BSIM4、MESFET は、V<sub>GS</sub> を
   SPICE3 の FET のゲートの規則で（`core::limit_fet_gate_step`）、V<sub>DS</sub> をドレインの
-  規則で制限します。3 つの MOSFET は `core::limit_fet_steps` を共有し、逆モードでは V<sub>GS</sub> の代わりに
+  規則で制限します。レベル 2 の JFET は、V<sub>GS</sub> と V<sub>GD</sub> をゲートの規則で制限します。3 つの MOSFET は `core::limit_fet_steps` を共有し、逆モードでは V<sub>GS</sub> の代わりに
   V<sub>GD</sub> を制限します。レベル 3 のチャネルは、接合で制限した V<sub>BS</sub> を使います。また、V<sub>DSAT</sub> の上から下への変化は、
   中点がまだ上にあれば中点で評価します。`KAPPA` があると、電流がそこで平方根で増えるためです
   （`limit_saturation_step`）。BSIM4 が制限するのは

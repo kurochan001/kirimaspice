@@ -48,11 +48,11 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-27 commit `5f79260` passed all of its 2,436 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) installs ngspice and runs that test too. What `main` has beyond v0.0.3 is in the [changelog](CHANGELOG.md#unreleased).
+On 2026-12-27 commit `b38fbd0` passed all of its 2,453 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) installs ngspice and runs that test too. What `main` has beyond v0.0.3 is in the [changelog](CHANGELOG.md#unreleased).
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64, GCC 16.2.0, ngspice 47 (`5f79260`, local) | 2,436 | 2,436 | 0 | 0 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`b38fbd0`, local) | 2,453 | 2,453 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)) | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC, ngspice 42 ([v0.0.3, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)) | 2,424 | 2,424 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.2](https://github.com/kurochan001/kirimaspice/actions/runs/51606104926)) | 2,070 | 2,069 | 0 | 1 | 0 |
@@ -85,7 +85,7 @@ The parser accepts these elements:
 | `Q` | Bipolar transistor (NPN, PNP) |
 | `M` | MOSFET and related devices, chosen by the model's `LEVEL` (below) |
 | `Z` | MESFET (`NMF`, `PMF`) |
-| `J` | JFET (`NJF`, `PJF`) |
+| `J` | JFET (`NJF`, `PJF`; levels 1 and 2) |
 | `S`, `W` | Switches controlled by a voltage or a current |
 | `S` with three nodes, `Y` | SCR, TRIAC |
 | `T`, `O` | Lossless and lossy transmission lines |
@@ -184,7 +184,7 @@ does not run.
 | Verilog-A models | No | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
 | Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS | VDMOS | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |
 | Bipolar transistor | Gummel–Poon | Gummel–Poon, VBIC, HICUM | Spice3's model, VBIC, HICUM, FBH | Not confirmed | Not confirmed | Gummel–Poon | Yes |
-| JFET and MESFET | Both (`J` level 1, `Z` Statz) | Both | Most of Spice3's models | MESFET; JFET not confirmed | JFET; MESFET not confirmed | Both | JFET |
+| JFET and MESFET | Both (`J` levels 1 and 2, `Z` Statz) | Both | Most of Spice3's models | MESFET; JFET not confirmed | JFET; MESFET not confirmed | Both | JFET |
 | Transmission lines | Lossless `T`, lossy `O` | `T`, `O`, `Y`, coupled `P`, RC line `U` | `T`, `O` | `T`, `O`, RC line `U` | Not confirmed | `T`, `O`, RC line `U` | Yes |
 | Switches | [`S`, `W`](docs/FAQ.md#how-do-i-write-a-switch) | `S`, `W` | Not confirmed | `S`, `W` | Not confirmed | `SW`, `CSW` models | Not confirmed |
 | Behavioral source | `B`, `POLY` of `E`, `F`, `G`, `H` | `B`, `POLY` | Expressions with user functions | Not confirmed | C++ and Verilog blocks | Not confirmed | Not confirmed |

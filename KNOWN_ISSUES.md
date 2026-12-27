@@ -416,6 +416,13 @@ says otherwise.
   only if the output has a single one within the bounds; start from other values
   to look for others. `BOBYQA` and `NELDERMEAD` take no `CONSTRAINT`.
   The optimum is printed and does not change the results of the other analyses.
+- **The operating point of some differential pairs of JFETs is not found,** and the program ends with
+  `DC analysis failed to converge`. Of 1200 pairs on a JFET as the current source, with random cards and supplies of
+  ±15 V, this happened with 20 for cards of level 2 and with 121 for the same cards read as level 1 (run 2026-12-27 with `RELTOL=1e-9`).
+  ngspice-47 finds the operating point of the 20, and of the 40 that were run there of the 121. In the
+  case examined, Newton's iteration goes round through the same three states, one of them with both transistors cut
+  off. A `.NODESET` for the node of the two sources helped in 19 of the 20. Level 2 limits the steps of the gate voltages as SPICE does
+  for a FET, without which 101 fail; level 1 limits only its gate junctions.
 
 ## Device models
 
@@ -639,10 +646,12 @@ says otherwise.
   channel thermal noise and flicker noise.** Both gate junction charges
   enter transient integration and the adaptive error estimate (`47e0cb5`,
   `63b232e`). The older constant-capacitance comparison predates this change.
-- **A JFET card with `LEVEL=2` is computed as level 1,** with a warning that `level` and the parameters of level 2
-  are not used. In ngspice it is another model, of Parker and Skellern. With
-  `NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`, V(gs) = −1 V and V(ds) = 5 V the drain current is 2.000 mA here
-  and 2.227 mA in ngspice-47 (run 2026-12-27).
+- **The AC of a level 2 JFET with `TAUG` differs from ngspice-47 when its drain is below its source.** ngspice's
+  small signal contradicts its own transient there, and this program follows the
+  model's equations. With `NJF(LEVEL=2 VTO=-2 BETA=1m LFGAM=0.05 HFGAM=0.02 HFETA=0.1 TAUG=1m)`, V(gs) = 0 V and V(ds) = −0.4 V, a small
+  step of the drain gives a conductance of 4.646 mS in both programs. The AC at 1 MHz gives 4.647 mS here
+  and 4.751 mS in ngspice-47; at 1 mHz both give 4.727 mS (run 2026-12-27). The noise takes its gain from the AC
+  and differed by up to 1.3 % in reverse; forward the two agree within 2 × 10<sup>−7</sup>.
 - **The FinFET is a simplified model** (`src/devices/finfet.cpp`), one
   equation with the square law, the subthreshold swing `SS` and the velocity
   `VSAT` as its limits. `CGS` and `CGD` are constant. It has no series

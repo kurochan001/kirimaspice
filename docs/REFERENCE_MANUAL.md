@@ -454,7 +454,7 @@ the instance, `X1.R1` and `x1.n1`.
   of a diode; `IS`, `ISE`, `ISC`,
   `ISS`, `IKF`, `IKR`, `IRB`, `ITF`, `CJE`, `CJC`, `CJS`, `QCO`, `RB`, `RBM`, `RE`,
   `RC` and `RCO` of a bipolar transistor ([more areas](#bipolar-cards)); `BETA`, `IS`, `CGS`, `CGD`, `RD` and `RS` of a
-  JFET and a MESFET.
+  JFET and a MESFET, and for a JFET of level 2 also `IBD` and `CDS`.
 - `M` and `AREA` differ in the flicker noise only: each of n transistors has
   the noise of its own current, 1/n of the whole.
 - `.SENS` and a `.DC` over a resistor take the value of one of the n elements,
@@ -955,7 +955,7 @@ subcircuit read it. An instance parameter overrides the model's.
 | `D` | [Diode cards](#diode-cards); on the element line `AREA`, `PJ` or `PERIM`, `IS` and `N`, which replace the card's |
 | `Q` | [Bipolar cards](#bipolar-cards); on the element line `AREA`, `AREAB` and `AREAC`, and every parameter of the card, which it replaces |
 | `M`, level 1 | with a card, the defaults of ngspice-47: `KP` (2e-5 A/V²), `W`, `L` (100 µm), `VTO` or `VTH` on the card and `VTH` on the element line, with the device's sign (0; a positive one makes a depletion PMOS), `GAMMA` (0, the body effect), `PHI` (0.6 V), `LAMBDA` (0), `TNOM` (°C), `TOX` (none; Cox = 3.9 ε₀/`TOX`), `U0` or `UO` (600 cm²/Vs; a card without `KP` takes `KP` = `U0`·Cox when it gives `TOX`), noise `KF` (0), `AF` (1, the exponent of the frequency), as in ngspice-45.2; `TOX` also gives the gate capacitance; see below for it, gate overlaps, bulk junction currents and depletion capacitances. The line's `NMOS` or `PMOS` without a card gives `W` 10 µm, `L` 1 µm and `VTH` ±0.7 V |
-| `J` | `NJF` or `PJF`, ngspice's level 1 (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` sets the doping tail (default 1). `KF` and `AF` set flicker noise. Other parameters trigger a warning ([known issues](../KNOWN_ISSUES.md#device-models)) |
+| `J` | `NJF` or `PJF`. `LEVEL` is 1, the default, or 2, [the model of Parker and Skellern](#jfet-cards-of-level-2); 0 is level 1, and any other is an error, as in ngspice-47. Level 1 is ngspice's (Shichman and Hodges, in both directions of the channel), as ngspice-45.2 gives it: `VTO` (−2 V, for both polarities), `BETA` (1e-4 A/V²), `LAMBDA` (0), `IS` (1e-14 A) and `N` (1) of each gate junction, with GMIN in parallel, `CGS` and `CGD` (0), depletion capacitances C0/√(1 − V/`PB`) continued linearly above `FC`·`PB`, `PB` (1 V), `FC` (0.5), `RD` and `RS` (0 Ω, resistors in series with the drain and the source, divided by the area), `TNOM` (27 °C), `EG` (1.11 eV, in IS(T) = IS exp((T/TNOM − 1) EG/(N Vt))); with the temperature T, `VTO` moves by `VTOTC`·(T − TNOM), or by −`TCV`·(T − TNOM) on a card without `VTOTC`, `BETA` is `BETA`·1.01^(`BETATCE`·(T − TNOM)), or `BETA`·(T/TNOM)^`BEX` on a card without `BETATCE` (all four 0; one given as 0 counts as given), and `PB`, `CGS` and `CGD` follow the diode's law for VJ and CJO with M = 0.5; `B` sets the doping tail (default 1). `KF` and `AF` set flicker noise. Other parameters trigger a warning ([known issues](../KNOWN_ISSUES.md#device-models)) |
 | `Z` | `LEVEL`/`MODEL` (1, the default and the only level, as ngspice-47's: Statz, β v<sub>ov</sub><sup>2</sup>/(1 + B v<sub>ov</sub>) (1 + λ V<sub>DS</sub>) (1 − (1 − α V<sub>DS</sub>/3)<sup>3</sup>) below V<sub>DS</sub> = 3/α; another `LEVEL` is an error; [known issues](../KNOWN_ISSUES.md#device-models)), `BETA` (0.0025), `VTO` (both `NMF` and `PMF` model cards use the N-channel frame, instance overrides use the device sign), `AREA`, `M`, `RD`, `RS`, `LAMBDA` (0), `ALPHA` (2), `B` (0.3), `CGS`, `CGD` (0), `PB` (1 V, above 0.5 V), the defaults of ngspice-45.2, `IS` (model card, 1e-14 A), `CDS` (0), `KF`, `AF`, `EF`, `TNOM` (27 °C) |
 | `S` with three nodes | `VBF` (400 V), `IGT` (20 mA), `IH` (10 mA), `IL` (30 mA), `VGT` (1 V), `RON` (0.1 Ω), `VTM` (1.5 V), `DV_DT` (10), `TNOM` (27 °C) |
 | `Y` | `VBO` (400 V), `IGT` (20 mA), `IH` (10 mA), `VGT` (1 V), `RON` (0.1 Ω), `VTM` (1.5 V), `DV_DT` or `DVDT` (10), `TNOM` (27 °C) |
@@ -1109,7 +1109,8 @@ device in a small circuit and reading its class; the last two columns were run a
 | `B` | — | — | — | — | yes |
 | `D` | junction (`CJO`), sidewall (`CJP`), diffusion (`TT`) | shot, flicker, thermal of `RS` | yes | `IS`, `N`, `CJ0` | yes |
 | `Q` | junctions, transit charge, excess phase, the layer of the quasi-saturation (`QCO`) | shot, flicker, thermal of the resistances | yes | `IS`, `BF`, `NF`, `BR`, `NR`, `VAF`, `VAR`, `IKF`, `IKR`; `RCO`, `VO` and `GAMMA` of `<name>#rco` | yes |
-| `J` | both gate junctions | channel thermal, flicker | junctions always, `VTO` and `BETA` by their coefficients | — | yes |
+| `J` level 1 | both gate junctions | channel thermal, flicker | junctions always, `VTO` and `BETA` by their coefficients | — | yes |
+| `J` level 2 | a gate charge of `CGS` and `CGD`, a constant `CDS`; the averages over `TAUG` and `TAUD` | channel thermal, flicker | the junctions | — | yes |
 | `Z` | the gate charge of `CGS`, `CGD` and `PB`, a constant `CDS` | channel thermal, flicker | no | `VTO`, `BETA`, `ALPHA`, `LAMBDA`, `VP`, `CGS`, `CGD`, `CDS` | yes |
 | `M` level 1 | gate (Meyer, with `TOX`), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `KP`, `W`, `L` | yes |
 | `M` level 3 | gate (Meyer), gate overlaps, bulk junctions | channel thermal, flicker | yes | `VTO`, `UO`, `W`, `L`, `GAMMA`, `THETA` | yes |
@@ -1435,6 +1436,70 @@ these points:
 
 `LEVEL` is 1 or 2, which are the same model, as in ngspice-47; any other is an
 error. VBIC (`LEVEL` 4 and 9) and HICUM (`LEVEL=8`) are not implemented.
+
+### JFET cards of level 2
+
+An `NJF` or `PJF` card with `LEVEL=2` has the model of A. E. Parker and D. J. Skellern (IEEE Transactions on Microwave
+Theory and Techniques 45, 1997), made for GaAs MESFETs and for JFETs. Beyond level 1 it has
+
+- an exponent of its own for the current in saturation (`Q`) and in the linear region (`P`), and a smooth knee between them (`Z`);
+- the saturation of the carriers' velocity (`XI`, `MXI`);
+- a current that falls exponentially below `VTO` (`VST`, `MVST`);
+- a threshold that moves with the voltages of the gate, for slow signals in another way than for fast ones (`LFGAM`,
+  `HFGAM`, `TAUG` and those related);
+- a current that falls as the power heats the channel (`DELTA`, `TAUD`).
+
+The output conductance of a GaAs transistor is higher for fast signals than for slow ones. `TAUG` sets where it changes:
+
+```spice
+Output conductance of a JFET with a slow threshold
+VD d 0 DC 5 AC 1
+VG g 0 -1
+J1 d g 0 jp
+.model jp NJF(LEVEL=2 VTO=-2 BETA=1m Q=1.8 LAMBDA=0.01 LFGAM=0.02 HFGAM=0.08 TAUG=10u)
+.op
+.ac dec 1 100 10meg
+.print ac ir(VD)
+.end
+```
+
+The drain current is 1.287 mA. The output conductance is 0.054 mS at 100 Hz, as `gds` of the operating point says,
+0.089 mS at 10 kHz and 0.178 mS at 1 MHz. ngspice-47 gives the same (run 2026-12-27).
+
+| Parameters | Default | Meaning |
+| --- | --- | --- |
+| `BETA`, `VTO` or `VT0`, `LAMBDA` | 1e-4 A/V<sup>Q</sup>, −2 V, 0 | As in level 1; `VTO` has the sign of an N channel for both polarities |
+| `Q`, `P` | 2, 2 | The exponents of the saturated current and of the linear region |
+| `VBI` or `PB` | 1 V | The potential of the gate junctions, which the channel reads too |
+| `Z` | 1 | The width of the knee between the linear region and saturation; 0 makes it sharp |
+| `XI`, `MXI` | 1000, 0 | The saturation of the velocity. A small `XI` lowers the voltage of the knee |
+| `VST`, `MVST` | 0 V, 0 1/V | The slope of the current below `VTO`, and how it changes with V<sub>DS</sub>. With `VST=0` the current ends at `VTO` |
+| `LFGAM`, `LFG1`, `LFG2` | 0 | How far V<sub>GD</sub> moves the threshold for slow signals, and how this depends on the voltages |
+| `HFGAM`, `HFG1`, `HFG2` | `LFGAM`, 0, 0 | The same for fast signals |
+| `HFETA`, `HFE1`, `HFE2` | 0 | How far V<sub>GS</sub> moves it for fast signals |
+| `TAUG` | 0 s | The time between slow and fast. With 0 every signal is slow |
+| `DELTA`, `TAUD` | 0 1/W, 0 s | The current is divided by 1 + `DELTA`·I·V<sub>DS</sub> for area 1. The power is averaged over `TAUD` |
+| `IS`, `N` | 1e-14 A, 1 | The two gate junctions, each with `GMIN` in parallel |
+| `IBD`, `VBD` | 0 A, 1 V | Their breakdown, a reverse current `IBD` exp(−V/`VBD`) |
+| `CGS`, `CGD`, `CDS` | 0 F | The gate's capacitances at 0 V, and a constant one from drain to source |
+| `FC`, `XC`, `ACGAM` | 0.5, 0, 0 | Where the depletion charge becomes linear, the part of `CGS` left below `VTO`, and how V<sub>DS</sub> moves the gate charge |
+| `KF`, `AF` | 0, 1 | Flicker noise, `KF`·I<sub>D</sub><sup>`AF`</sup>/f |
+| `RD`, `RS` | 0 Ω | Resistors in series with the drain and the source |
+| `TNOM` | 27 °C | The temperature of the values |
+
+- **The averages are nodes.** `<name>#vgs` and `<name>#vgd` have the averages of the two gate voltages over `TAUG`,
+  `<name>#power` has `DELTA`·I·V<sub>DS</sub> averaged over `TAUD` (1 V stands for 1). A card that does
+  not need them has none. In the operating point they equal the present values. A transient
+  with `UIC` begins with 0 in them, as in ngspice-47.
+- **The `gm` and `gds` of the operating point** are those of slow signals. The channel's thermal noise, 8/3 kT·gm, takes the same `gm`.
+- **With the temperature** `IS`, `VBI`, `CGS` and `CGD` move, by the laws of level 1 with an energy gap of 1.11 eV. The other
+  parameters do not.
+- `VER` is read and has no effect. Other names, such as `RG`, `LG` and `CDSS`, are named in a warning and not used, as those of
+  level 1 that the model does not have: `B`, `VTOTC`, `BETATCE`.
+- The equations are written out in [jfet_level2.hpp](../include/kirimaspice/devices/jfet_level2.hpp). Where the publication and ngspice-47
+  differ (the defaults of `Z` and `HFGAM`), or where it says nothing (`LAMBDA`, `MXI`, `CDS`),
+  the program follows ngspice-47. For 300 random cards at −40, 27 and 100 °C, the drain currents agree within 3 × 10<sup>−7</sup> while the gate does not conduct
+  (2 × 10<sup>−5</sup> when it does), and the small signals within 3 × 10<sup>−5</sup>, but for [one case](../KNOWN_ISSUES.md#device-models).
 
 ### Power MOSFET cards
 

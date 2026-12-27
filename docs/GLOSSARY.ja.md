@@ -52,7 +52,7 @@
 | <a id="meyer"></a>Meyer の容量 | MOSFET のレベル 1 と 3 のゲート容量。ゲートからソース、ドレイン、バルクへの三つのキャパシタで、動作領域によって変わる（[図](DEVICE_MODELS.ja.md#mosfetゲート容量)） |
 | <a id="gummel-plot"></a>ガンメルプロット | ベース電圧に対するコレクタ電流とベース電流を対数の目盛りで描いた図。2 本の線の間隔が電流増幅率（[図](DEVICE_MODELS.ja.md#バイポーラトランジスタ)） |
 | <a id="tail-current"></a>電流の裾 | IGBT のゲートを下げたあとも流れ続けるコレクタ電流。たまったキャリアが寿命 `TAU` で抜けるまで続く |
-| <a id="jfet"></a>JFET | `NJF` か `PJF` のカードを持つ `J` 素子。ngspice のレベル 1 の接合型電界効果トランジスタ（Shichman–Hodges） |
+| <a id="jfet"></a>JFET | `NJF` か `PJF` のカードを持つ `J` 素子。接合型電界効果トランジスタで、ngspice のレベル 1（Shichman–Hodges）か、`LEVEL=2` なら Parker と Skellern のモデル |
 | <a id="mesfet"></a>MESFET | `NMF` か `PMF` のカードを持つ `Z` 素子。既定の `LEVEL=1` は ngspice と同じく Statz のモデルで、ほかのレベルはエラー |
 | <a id="mutual-inductance"></a>相互インダクタンス | 2 つのインダクタを係数 k で結合する `K` 素子。M = k·√(L1·L2) |
 | <a id="lossless-line"></a>無損失線路 | 特性インピーダンス `Z0` と遅延 `TD` を持つ伝送線路の `T` 素子。特性曲線法で計算する |

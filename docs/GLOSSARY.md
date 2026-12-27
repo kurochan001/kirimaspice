@@ -53,7 +53,7 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="meyer"></a>Meyer capacitances | The gate capacitances of MOSFET levels 1 and 3: three capacitors from the gate to source, drain and bulk that follow the operating region ([figure](DEVICE_MODELS.md#mosfet-gate-capacitances)) |
 | <a id="gummel-plot"></a>Gummel plot | Collector and base current over the base voltage on a logarithmic scale; the distance of the two lines is the current gain ([figure](DEVICE_MODELS.md#bipolar-transistor)) |
 | <a id="tail-current"></a>tail current | The collector current that an IGBT carries on after its gate goes low, while the stored carriers leave with the lifetime `TAU` |
-| <a id="jfet"></a>JFET | A `J` element with an `NJF` or `PJF` card: the junction field-effect transistor of ngspice's level 1 (Shichman–Hodges) |
+| <a id="jfet"></a>JFET | A `J` element with an `NJF` or `PJF` card: the junction field-effect transistor, with ngspice's level 1 (Shichman–Hodges) or, with `LEVEL=2`, the model of Parker and Skellern |
 | <a id="mesfet"></a>MESFET | A `Z` element with an `NMF` or `PMF` card. `LEVEL=1`, the default, is Statz's model, as in ngspice; other levels are errors |
 | <a id="mutual-inductance"></a>mutual inductance | A `K` element coupling two inductors with coefficient k, so that M = k·√(L1·L2) |
 | <a id="lossless-line"></a>lossless line | A `T` element: a transmission line with characteristic impedance `Z0` and delay `TD`, simulated by the method of characteristics |

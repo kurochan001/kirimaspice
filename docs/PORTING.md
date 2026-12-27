@@ -316,8 +316,8 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   that are not read, such as the gates `AND` and `OR` of `E`
   ([KNOWN_ISSUES](../KNOWN_ISSUES.md#netlist-input)).
 - [ ] **`J` elements.** A JFET card's `RD`, `RS`, doping tail `B`, noise and
-  temperature coefficients are read as in ngspice's level 1; its other JFET
-  model is not here. `OFF` and `IC=` on the line are named in a warning and
+  temperature coefficients are read as in ngspice's level 1, and a card with
+  `LEVEL=2` as its [other JFET model](REFERENCE_MANUAL.md#jfet-cards-of-level-2). `OFF` and `IC=` on the line are named in a warning and
   not used.
 
 ### Transient

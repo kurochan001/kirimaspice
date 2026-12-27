@@ -7,8 +7,12 @@
 **Results of existing netlists can change:** a netlist whose `.control` block has `option temp=125` or `set reltol=1e-5`
 was computed with the settings of its lines before, and is computed with these now. One with `linearize`, `fft`, `fourier` or
 `save` follows these commands. In an expression of its commands, a name such as `e` or `pi` is
-the voltage of the node with that name, if there is one, and not the constant.
+the voltage of the node with that name, if there is one, and not the constant. A JFET card with `LEVEL=2` was
+computed as level 1 and is another model now; one with `LEVEL=3` or another level that is not implemented is an error.
 
+- **JFET cards with `LEVEL=2`** have the model of Parker and Skellern, as in ngspice, in every analysis. With
+  `NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`, V(gs) = −1 V and V(ds) = 5 V the drain current is 2.227 mA, that of ngspice-47;
+  it was 2.000 mA, with a warning. [JFET cards of level 2](docs/REFERENCE_MANUAL.md#jfet-cards-of-level-2)
 - **Spectra in a `.control` block:** `linearize` gives a transient even times, `fft v(b)` computes its spectrum, with eight windows of
   `set specwindow=`, and `fourier 1k v(b)` prints the harmonics as `.FOUR` does. The values are those of ngspice-47. The commands were named in a
   warning before. [Spectra in a control block](docs/REFERENCE_MANUAL.md#spectra-in-a-control-block)

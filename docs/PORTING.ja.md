@@ -248,7 +248,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
   読みます（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#式で決まる素子)）。負の数のべき乗、電圧源の `M`、`E` のゲート（`AND`、`OR` など）
   のように対応していない形がないか、確かめてください（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [ ] **`J` 素子。** JFET のカードの `RD`、`RS`、ドーピングの裾の `B`、雑音、温度係数は、ngspice のレベル 1 と同じく
-  読みます。ngspice のもう 1 つの JFET モデルはありません。行の `OFF` と `IC=` は、警告で名指しして使いません。
+  読みます。`LEVEL=2` のカードは、ngspice の[もう 1 つの JFET モデル](REFERENCE_MANUAL.ja.md#レベル-2-の-jfet-のカード)として読みます。行の `OFF` と `IC=` は、警告で名指しして使いません。
 
 ### 過渡解析
 

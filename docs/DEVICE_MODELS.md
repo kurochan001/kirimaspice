@@ -336,6 +336,10 @@ lies at 3/`ALPHA`, whatever the gate voltage.
 | Capacitance | Follows the voltage, `CGS`, `CGD`, `PB` | The same, by Statz's gate charge; a constant `CDS` |
 | Temperature | Yes | No |
 
+The table is for `LEVEL=1`. A JFET card with `LEVEL=2` has the model of Parker and Skellern, for GaAs transistors whose
+threshold and output conductance differ between slow and fast signals
+([its parameters, with an example](REFERENCE_MANUAL.md#jfet-cards-of-level-2)).
+
 In normal use the gate junctions are reverse biased. A gate above about
 0.6 V conducts, in the circuit as in the model.
 

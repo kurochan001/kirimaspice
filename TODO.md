@@ -286,6 +286,11 @@ commit.
   flicker noise and the doping tail. With `B=0.6`, `KF=1e-15` and `AF=1.2`
   the output noise and the operating point agree with ngspice-42 to five
   digits (run on 2026-12-18) ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **The JFET of `LEVEL=2`** (M), the model of Parker and Skellern
+  (`devices::JfetLevel2`). A level that is not implemented is an error.
+- [ ] **Limit the gate voltages of the level 1 JFET** (S) as level 2 does
+  (`core::limit_fet_gate_step`), and find why the operating point of some
+  differential pairs is still not found ([analyses](KNOWN_ISSUES.md#analyses)).
 - [x] **BSIM4's gm, gds and gmb from analytic derivatives** (M): one
   evaluation of the drain current with `core::Dual` gives the current and
   its derivatives, where central differences took seven. The equations are
