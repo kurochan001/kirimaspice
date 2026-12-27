@@ -59,7 +59,10 @@ public:
     bool is_scale(const std::string& name) const;
 
     /// The time, the frequency or the swept value at every point
-    WaveformScale scale() const;
+    WaveformScale scale() const { return chosen_ ? *chosen_ : own_scale(); }
+    /// The times, frequencies or swept values, whatever setscale has chosen
+    WaveformScale own_scale() const;
+    void choose_scale(std::shared_ptr<const WaveformScale> scale) { chosen_ = std::move(scale); }
 
     /// A signal, the scale, or outside AC an expression of signals and of
     /// `waveforms`, at `count` of its points from `first` on
@@ -89,6 +92,7 @@ private:
     std::optional<solvers::NamedResults> named_;
     std::size_t part_;
     WaveformScale names_;  // of the scale
+    std::shared_ptr<const WaveformScale> chosen_;
 };
 
 /// What the expressions of commands name

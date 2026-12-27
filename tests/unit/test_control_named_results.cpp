@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // The commands of a .CONTROL block read the results of noise, tf, pz, sens, sp
-// and disto (solvers::named_results). The names and the plots are those of
+// and disto (solvers::named_results), over the scale of setscale. The names and the plots are those of
 // ngspice-47 (run 2026-12-27); the values are those of dividers, RC circuits
 // and two-ports, computed here.
 
@@ -301,4 +301,50 @@ TEST(ControlNamedResults, GroupDelay) {
     expect_relative(x_of(kLowPass, "ac dec 5 100 1Meg\nlet x = group_delay(v(b))[20]"), 2.931305e-11);
     EXPECT_EQ(Commands(kLowPass, "op\nprint group_delay(v(b))").messages,
               "print group_delay(v(b)): group_delay() takes a complex signal over the frequency, as v(b) of ac, and not v(b); left out\n");
+}
+
+// setscale: a signal stands in place of the swept values, the times or the frequencies,
+// in every command that reads them
+TEST(ControlNamedResults, SetScale) {
+    const std::string dc = "dc V1 0 4 1\nlet q = 2*v(b)\nsetscale v(b)\n";  // v(b) = 0, 0.5, ... 2
+    expect_relative(x_of(kDivider, dc + "let x = deriv(q)[2]"), 2.0);
+    expect_relative(x_of(kDivider, dc + "let x = integ(q)[4]"), 4.0);
+    expect_relative(x_of(kDivider, dc + "let x = length(v(a)[[0.4,1.1]])"), 2.0);
+    expect_relative(x_of(kDivider, dc + "setscale v-sweep\nlet x = deriv(q)[2]"), 1.0);
+    // meas reads it, a rising one and a falling one, and measures from before stay
+    expect_relative(x_of(kDivider, dc + "meas dc m when v(a)=2.5\nlet x = m"), 1.25);
+    expect_relative(x_of(kDivider, dc + "meas dc m find v(a) at=0.75\nlet x = m"), 1.5);
+    expect_relative(x_of(kDivider, "dc V1 0 4 1\nlet n = 1-v(b)\nsetscale n\nmeas dc m find v(a) at=0.25\nlet x = m"), 1.5);
+    expect_relative(x_of(kDivider, "dc V1 0 4 1\nmeas dc m0 max v(a)\nsetscale v(b)\nmeas dc m1 when v(a)=3\n"
+                                   "meas dc m param='m0+m1'\nlet x = m"), 5.5);
+    // Each is over the scale at its command, and one may name those over another
+    expect_relative(x_of(kDivider, dc + "meas dc m1 when v(a)=3\nsetscale v-sweep\nmeas dc m2 when v(a)=3\nlet x = m2+m1"), 4.5);
+    expect_relative(x_of(kDivider, dc + "meas dc m1 when v(a)=3\nsetscale v-sweep\nmeas dc m param='2*m1'\nlet x = m"), 3.0);
+    // Results with names of their own, and the variables of a plot of setplot new
+    expect_relative(x_of(kTwoPort, "sp dec 1 1k 100k\nlet lf = log10(frequency)\nsetscale lf\nmeas sp m find lf at=4.5\nlet x = m"), 4.5);
+    expect_relative(x_of(kDivider, "setplot new\nlet a = 2*vector(4)\nlet y = a^2\nsetscale a\nlet x = deriv(y)[2]"), 8.0);
+
+    EXPECT_EQ(Commands(kDivider, "dc V1 0 2 1\nsetscale v(b)\nprint v(a)\nsetscale\nsetscale v-sweep\nsetscale").text(),
+              "\n=== DC transfer characteristic ===\nv(b)\tv(a)\n0\t0\n0.5\t1\n1\t2\nThe scale of dc1 is v(b)\nThe scale of dc1 is v-sweep\n");
+    EXPECT_EQ(Commands(kLowPass, "setscale v(b)\nac lin 3 1 3\nsetscale v(b)\nsetscale 3\nsetscale nosuch\nlet w = 2*v(b)[0,1]\nsetscale w").messages,
+              "setscale v(b): there is no plot before it; left out\n"
+              "setscale v(b): v(b) is complex, and a scale has real numbers: let x=mag(v(b)) before it; left out\n"
+              "setscale 3: 3 is one number; left out\n"
+              "setscale nosuch: Expression parse error: nosuch: ERR239 - Undefined symbol: 'nosuch'; left out\n"
+              "setscale w: w is complex, and a scale has real numbers: let x=mag(w) before it; left out\n");
+    EXPECT_EQ(Commands(kDivider, "dc V1 0 4 1\nlet w = v(b)[0,1]\nsetscale w").messages, "setscale w: w has 2 points, and dc1 has 5; left out\n");
+}
+
+TEST(ControlNamedResults, SetType) {
+    EXPECT_EQ(Commands(kDivider, "dc V1 0 2 1\nlet p = v(a)*i(V1)\nsettype POWER p\nsettype current v(b) v(a)\nsetscale v(b)\ndisplay").text(),
+              "Here are the vectors currently active:\nTitle: t\nName: dc1 (DC transfer characteristic)\n"
+              "    v-sweep             : voltage, real, 3 long\n"
+              "    v(a)                : current, real, 3 long\n"
+              "    v(b)                : current, real, 3 long [default scale]\n"
+              "    i(V1)               : current, real, 3 long\n"
+              "    p                   : power, real, 3 long\n");
+    const auto messages = Commands(kDivider, "settype power v(a)\nop\nsettype power\nsettype foo v(a)").messages;
+    EXPECT_NE(messages.find("settype power v(a): there is no plot before it; left out\n"), std::string::npos) << messages;
+    EXPECT_NE(messages.find("settype power: settype takes a quantity and signals, as in settype power p; left out\n"), std::string::npos);
+    EXPECT_NE(messages.find("settype foo v(a): no quantity foo: there are admittance, capacitance, "), std::string::npos);
 }

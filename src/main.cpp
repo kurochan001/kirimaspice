@@ -273,8 +273,8 @@ static void write_data_files(const std::vector<DataFileRequest>& requests, const
             if (request.plot_name) plot.name = *request.plot_name;
             for (const auto& signal : raw ? kept_signals(request.signals, saved, scale.raw.complex) : named_signals(request.signals, circuit)) {
                 try {
-                    if (const auto own = solvers::computed_waveform(waveforms, signal); own && own->scale) {
-                        auto& column = table.columns.emplace_back(output::DataTable::Column{own->title, {}, {}, own->scale});
+                    if (const auto own = solvers::computed_waveform(waveforms, signal)) {
+                        auto& column = table.columns.emplace_back(output::DataTable::Column{own->title, {}, {}, own->scale, own->quantity});
                         for (const auto& value : own->values) {
                             column.values.push_back(value.real());
                             if (own->complex) column.imaginary.push_back(value.imag());
@@ -776,24 +776,19 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return true;
     };
 
-    // The measures of meas sp, and the files of wrdata and write, with results that have
-    // names of their own, and the files of the plots of setplot new behind them
+    // The files of wrdata and write with results that have names of their own, and of
+    // the plots of setplot new behind them
     const auto report_named_results = [&](const AnalysisRequest& request, const solvers::RequestedAnalysis& result) {
-        if (request.data_files.empty() && request.measures.empty()) return;
+        if (request.data_files.empty()) return;
         const auto plots = solvers::named_results(*circuit, config, request, result);
         const auto titles = solvers::plot_titles(config, control_sweeps, request);
-        if (!request.measures.empty()) {
-            print_measures(("Measurements for " + titles.front()).c_str(),
-                           measure::frequency_measures(request.measures, plots.front().frequencies, measure_names, request.waveforms));
-        }
         for (const auto& file : request.data_files) {
             const auto& plot = plots.at(file.part);
             const bool complex = std::ranges::any_of(plot.signals, [](const auto& signal) { return signal->complex; });
             FileScale scale{plot.scale, plot.frequencies, {titles.at(file.part), plot.scale, plot.scale, complex}};
             if (plot.frequencies.empty()) scale = {plot.scale, {0.0}, {titles.at(file.part), "", "", complex}};
             write_data_files({file}, request.waveforms, files, *circuit, saved_for(request), scale, [&](const std::string& signal) {
-                auto known = solvers::computed_waveform(request.waveforms, signal);
-                if (!known) known = plot.find(signal);
+                const auto known = plot.find(signal);
                 if (!known) throw std::runtime_error("it is no result of the analysis");
                 output::DataTable::Column column{known->title, {}, {}, {}, known->quantity.empty() ? "notype" : known->quantity};
                 for (const auto& value : known->values) {
@@ -1101,6 +1096,10 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             return false;
         }();
         if (!success) return kExitAnalysisFailed;
+        if (!request.measures.empty()) {
+            const auto title = "Measurements for " + solvers::plot_title(request.kind);
+            print_measures(title.c_str(), measure::command_measures(request.measures, measure_names, request.waveforms));
+        }
         std::cout << request.text;
     }
 

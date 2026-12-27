@@ -177,21 +177,38 @@ void turn_back(MeasureResult& result, MeasureType type) {
     }
 }
 
-/// The measures of one analysis on its waveforms; with `reason`, each fails
-/// with it. With `along_minus_x` the waveforms hold -x of a sweep that
-/// falls (mirrored, turn_back). The PARAM measures, and those with a value that
+/// What measures are evaluated on; with `reason`, each fails with it. With
+/// `along_minus_x` the waveforms hold -x of a sweep that falls (mirrored, turn_back).
+struct Axis {
+    Waveforms waveforms;
+    std::string reason = {};
+    bool along_minus_x = false;
+
+    /// Takes x as it rises, or along -x
+    /// @param what for the message when it does neither
+    void set(std::vector<Real> x, const std::string& what) {
+        const bool rises = std::ranges::adjacent_find(x, std::less_equal{}, std::negate{}) == x.end();
+        const bool falls = std::ranges::adjacent_find(x, std::less_equal{}) == x.end();
+        along_minus_x = falls && !rises;
+        if (!rises && !falls) reason = fmt::format("the values of {} neither rise nor fall", what);
+        if (along_minus_x) std::ranges::transform(x, x.begin(), std::negate{});
+        waveforms.x = std::move(x);
+    }
+};
+
+/// The measures of one analysis, each on its axis. The PARAM measures, and those with a value that
 /// names other measures, come last, in the order of the netlist, and take the
 /// values as they are reported.
 std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measures,
-                                        SimMode analysis, const Waveforms& waveforms,
-                                        const MeasureNames& names, const std::string& reason = "",
-                                        bool along_minus_x = false) {
+                                        SimMode analysis, const MeasureNames& names,
+                                        const std::function<const Axis&(const MeasureConfig&)>& axis_of) {
     std::vector<MeasureResult> results;
     std::vector<const MeasureConfig*> configs;
     NamedValues values;
     const auto on_waveforms = [&](const MeasureConfig& measure) {
-        MeasureResult result = MeasureEngine::evaluate(along_minus_x ? mirrored(measure) : measure, waveforms);
-        if (along_minus_x) turn_back(result, measure.type);
+        const Axis& axis = axis_of(measure);
+        MeasureResult result = MeasureEngine::evaluate(axis.along_minus_x ? mirrored(measure) : measure, axis.waveforms);
+        if (axis.along_minus_x) turn_back(result, measure.type);
         return result;
     };
     const auto comes_last = [](const MeasureConfig& measure) {
@@ -202,7 +219,7 @@ std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measur
             continue;
         }
         configs.push_back(&measure);
-        if (!reason.empty()) {
+        if (const auto& reason = axis_of(measure).reason; !reason.empty()) {
             results.push_back(MeasureResult::failure_result(measure.name, reason));
         } else if (comes_last(measure)) {
             results.push_back(MeasureResult::failure_result(measure.name, "not evaluated"));
@@ -213,13 +230,10 @@ std::vector<MeasureResult> evaluate_all(const std::vector<MeasureConfig>& measur
         values[util::to_upper_copy(measure.name)].value =
             result.success ? std::optional<Real>(result.value) : std::nullopt;
     }
-    if (!reason.empty()) {
-        return results;
-    }
 
     ParamEvaluator evaluate(names);
     for (std::size_t i = 0; i < configs.size(); ++i) {
-        if (!comes_last(*configs[i])) {
+        if (!comes_last(*configs[i]) || !axis_of(*configs[i]).reason.empty()) {
             continue;
         }
         const auto measured = [&](const std::string& name) { return value_named(values, name); };
@@ -288,7 +302,8 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
     waveforms.par = [&](const std::string& text, const std::string&) {
         return expression_samples(text, circuit, names, result.timepoints, [](const auto& point) { return point.time; });
     };
-    return evaluate_all(measures, SimMode::TRANSIENT, waveforms, names);
+    const Axis axis{std::move(waveforms)};
+    return evaluate_all(measures, SimMode::TRANSIENT, names, [&](const auto&) -> const Axis& { return axis; });
 }
 
 namespace {
@@ -300,28 +315,12 @@ std::vector<MeasureResult> one_sweep_measures(const std::vector<MeasureConfig>& 
                                               const std::vector<DCSweepPoint>& points,
                                               std::size_t first, std::size_t last,
                                               const MeasureNames& names, const ComputedWaveforms& computed) {
-    Waveforms waveforms;
-    std::string reason;
-    bool rises = true, falls = true;
-    waveforms.x.reserve(last - first);
-    for (std::size_t k = first; k < last; ++k) {
-        const DCSweepPoint& point = points[k];
-        if (!waveforms.x.empty()) {
-            rises = rises && point.sweep_value > waveforms.x.back();
-            falls = falls && point.sweep_value < waveforms.x.back();
-        }
-        waveforms.x.push_back(point.sweep_value);
-    }
-    // A sweep that falls is measured along -x (mirrored, turn_back)
-    const bool along_minus_x = reason.empty() && falls && !rises;
-    if (reason.empty() && !rises && !falls) {
-        reason = "the values of the sweep neither rise nor fall";
-    }
-    if (along_minus_x) {
-        for (Real& x : waveforms.x) {
-            x = -x;
-        }
-    }
+    Axis axis;
+    std::vector<Real> x;
+    x.reserve(last - first);
+    for (std::size_t k = first; k < last; ++k) x.push_back(points[k].sweep_value);
+    axis.set(std::move(x), "the sweep");
+    Waveforms& waveforms = axis.waveforms;
     waveforms.y = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
         if (auto values = computed_samples(computed, signal, first, last - first)) return values;
         const auto output = measured_signal(circuit, signal);
@@ -339,7 +338,7 @@ std::vector<MeasureResult> one_sweep_measures(const std::vector<MeasureConfig>& 
         return expression_samples(text, circuit, names, std::span(points).subspan(first, last - first),
                                   [](const auto&) { return 0.0; });
     };
-    return evaluate_all(measures, SimMode::DC, waveforms, names, reason, along_minus_x);
+    return evaluate_all(measures, SimMode::DC, names, [&](const auto&) -> const Axis& { return axis; });
 }
 
 }  // namespace
@@ -415,18 +414,26 @@ std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measure
         }
         return values;
     };
-    return evaluate_all(measures, SimMode::AC, waveforms, names);
+    const Axis axis{std::move(waveforms)};
+    return evaluate_all(measures, SimMode::AC, names, [&](const auto&) -> const Axis& { return axis; });
 }
 
-std::vector<MeasureResult> frequency_measures(const std::vector<MeasureConfig>& measures, const std::vector<Real>& frequencies,
-                                              const MeasureNames& names, const ComputedWaveforms& computed) {
-    Waveforms waveforms;
-    waveforms.x = frequencies;
-    waveforms.y = [&](const std::string& signal) { return computed_samples(computed, signal, 0, frequencies.size()); };
-    waveforms.par = [](const std::string&, const std::string&) -> std::vector<Real> {
-        throw std::runtime_error("the commands compute expressions before the measure");
-    };
-    return evaluate_all(measures, SimMode::AC, waveforms, names);
+std::vector<MeasureResult> command_measures(const std::vector<MeasureConfig>& measures, const MeasureNames& names,
+                                            const ComputedWaveforms& computed) {
+    if (measures.empty()) return {};
+    std::map<const WaveformScale*, Axis> axes;
+    for (const auto& measure : measures) {
+        const auto& over = *measure.over;
+        auto& axis = axes[&over];
+        if (axis.waveforms.y) continue;
+        axis.set(over.x, over.name);
+        axis.waveforms.y = [&](const std::string& signal) { return computed_samples(computed, signal, 0, over.x.size()); };
+        axis.waveforms.par = [](const std::string&, const std::string&) -> std::vector<Real> {
+            throw std::runtime_error("the commands compute expressions before the measure");
+        };
+    }
+    return evaluate_all(measures, measures.front().analysis_type, names,
+                        [&](const auto& measure) -> const Axis& { return axes.at(measure.over.get()); });
 }
 
 void mark_combined_measures(std::vector<MeasureConfig>& measures) {

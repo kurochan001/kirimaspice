@@ -228,6 +228,7 @@ enum class MeasureEdge {
 ///   .measure tran delay TRIG v(in) VAL=2.5 RISE=1 TARG v(out) VAL=2.5 RISE=1
 ///   .measure ac gain FIND vdb(out) AT=1kHz
 ///   .measure dc vmax MAX v(out) FROM=0 TO=5
+struct WaveformScale;
 struct MeasureConfig {
     std::string name;        ///< Measurement name (e.g., "delay", "gain")
     SimMode analysis_type;   ///< Analysis type (DC/TRAN/AC)
@@ -307,6 +308,10 @@ struct MeasureConfig {
     /// A PARAM that names a measure of another analysis, or a PARAM that
     /// does: evaluated after all analyses (measure::mark_combined_measures)
     bool combined = false;
+
+    /// Of a command (measure::command_measures): what its x is, the frequency of
+    /// meas sp, or the scale that setscale has given the plot
+    std::shared_ptr<const WaveformScale> over = {};
 };
 
 /// Number of points of a linear sweep from start to stop by step, as in a
@@ -537,6 +542,8 @@ enum class ControlCommandType {
     FFT,        ///< fft <signal> ..., the spectra of a transient
     PSD,        ///< psd <points> <signal> ..., their power densities
     SPEC,       ///< spec <start> <stop> <step> <signal> ..., the spectra at these frequencies
+    SETSCALE,   ///< setscale [<signal>], in place of the time or the frequency
+    SETTYPE,    ///< settype <quantity> <signal> ...
     FOURIER     ///< fourier <frequency> <signal> ..., the table of .FOUR
 };
 
@@ -891,6 +898,7 @@ struct WaveformScale {
     std::string outer_title = {};  ///< the outer source of a nested DC sweep
     std::vector<Real> outer = {};  ///< its value at each point, or none
     bool whole = false;            ///< these are all points of the plot, in their order
+    std::string quantity = {};  ///< of settype, for a raw file
 
     /// Whether a waveform with this scale stands in the tables of a plot
     bool is_that_of(const std::string& other) const { return whole && plot == other; }
@@ -950,8 +958,8 @@ struct AnalysisRequest {
     std::shared_ptr<solvers::RequestedAnalysis> result = {};
     /// Those that its tables, files and measures name
     ComputedWaveforms waveforms = {};
-    /// Those of the command meas sp, over the frequency by the rules of AC. The measures
-    /// of dc, tran and ac are among SimulationConfig::measures.
+    /// Those of the command meas with an x of their own (MeasureConfig::over). The others
+    /// are among SimulationConfig::measures.
     std::vector<MeasureConfig> measures = {};
     /// A command has computed the result from that of another request: linearize
     /// (TRAN) or fft (SPECTRUM). The lines of the netlist and the output files of

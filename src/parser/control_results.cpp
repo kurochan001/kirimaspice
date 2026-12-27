@@ -1072,7 +1072,7 @@ std::string PlotResult::known_names() const {
     return names.empty() ? "none" : fmt::format("{}{}", fmt::join(names, ", "), more ? ", ..." : "");
 }
 
-WaveformScale PlotResult::scale() const {
+WaveformScale PlotResult::own_scale() const {
     WaveformScale scale = names_;
     std::visit(Overloaded{
         [&](const OperatingPoint&) { scale.x = {0.0}; },
@@ -1171,19 +1171,20 @@ ComputedWaveform PlotResult::values(const std::string& given, std::size_t first,
     return out;
 }
 
-Real PlotResult::measure(const std::vector<MeasureConfig>& measures, const std::string& name,
+Real PlotResult::measure(const std::vector<MeasureConfig>& asked, const std::string& name,
                          const ComputedWaveforms& waveforms) const {
     const util::QuietLog quiet(spdlog::level::err);  // the output of the analysis has its messages
     const auto& circuit = *netlist_.circuit;
     const measure::MeasureNames names{netlist_.config->global_params, netlist_.config->global_funcs};
-    const auto all = std::visit(Overloaded{
+    std::vector<MeasureConfig> measures, own;
+    std::ranges::partition_copy(asked, std::back_inserter(own), std::back_inserter(measures), [](const auto& one) { return one.over != nullptr; });
+    auto all = std::visit(Overloaded{
         [&](const OperatingPoint&) { return std::vector<MeasureResult>(); },
         [&](const DCSweepResult& dc) { return measure::dc_sweep_measures(measures, circuit, dc, names, waveforms); },
         [&](const solvers::TransientResult& tran) { return measure::transient_measures(measures, circuit, tran, names, waveforms); },
         [&](const solvers::ACResult& ac) { return measure::ac_measures(measures, circuit, ac, names, waveforms); },
-        [&](const auto&) {
-            return named_ ? measure::frequency_measures(measures, named_->frequencies, names, waveforms) : std::vector<MeasureResult>();
-        }}, result_->values);
+        [&](const auto&) { return std::vector<MeasureResult>(); }}, result_->values);
+    std::ranges::move(measure::command_measures(own, names, waveforms), std::back_inserter(all));
     const MeasureResult* found = nullptr;
     for (const auto& result : all) {
         if (!util::equals_icase(result.name, name)) continue;

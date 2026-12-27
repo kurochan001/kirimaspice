@@ -43,6 +43,7 @@ static std::string raw_name(const std::string& title) {
 // The quantity of a signal by its name; that of an expression is not known
 static std::string raw_quantity(const std::string& name) {
     if (name.starts_with('@')) return branch_signal(name).quantity;
+    if (name == "time" || name == "frequency") return name;
     const auto open = name.find('(');
     // One signal, whose bracket the end closes; it may have a range, v(b)[2,4]
     const auto close = name.find(')');
@@ -61,7 +62,7 @@ void write_raw_plot(const std::string& path, const DataFileRequest& request, con
                     const RawPlotKind& kind, const DataTable& table) {
     std::vector<const DataTable::Column*> columns;
     for (const auto& column : table.columns) {
-        if (!util::equals_icase(column.name, table.scale_name)) columns.push_back(&column);
+        if (column.scale || !util::equals_icase(column.name, table.scale_name)) columns.push_back(&column);
     }
     const auto scale_of = [&](const DataTable::Column& column) -> const std::vector<Real>& {
         return column.scale ? column.scale->x : table.scale;
@@ -80,7 +81,8 @@ void write_raw_plot(const std::string& path, const DataFileRequest& request, con
     std::vector<Variable> variables;
     const auto* own = columns.empty() ? nullptr : columns.front()->scale.get();
     if (own && own->name != table.scale_name) {
-        variables.push_back({own->name, "notype", &own->x, nullptr});
+        const auto name = raw_name(own->name);
+        variables.push_back({name, own->quantity.empty() ? raw_quantity(name) : own->quantity, &own->x, nullptr});
     } else if (!kind.scale.empty()) {
         variables.push_back({kind.scale, kind.scale_quantity, own ? &own->x : &table.scale, nullptr});
     }
@@ -89,7 +91,7 @@ void write_raw_plot(const std::string& path, const DataFileRequest& request, con
         auto quantity = column->quantity;
         if (quantity.empty()) {
             quantity = raw_quantity(name);
-        } else if (quantity == "voltage" || quantity == "current") {
+        } else if ((quantity == "voltage" || quantity == "current") && !name.contains('(')) {
             name = fmt::format("{}({})", quantity == "voltage" ? 'v' : 'i', name);  // v(onoise_total), as in ngspice-47
         }
         const auto* imaginary = column->imaginary.empty() ? nullptr : &column->imaginary;

@@ -318,7 +318,7 @@ bool names_outputs(const std::string& word, bool in_control) {
         ".PRINT", ".SAVE", ".MEAS", ".MEASURE", ".FOUR", ".FOURIER", ".TF", ".SENS", ".SENSITIVITY", ".WCASE",
         ".OPTIMIZE", ".MC", ".MONTECARLO"};
     static const std::set<std::string> commands = {"PRINT", "WRDATA", "WRITE", "MEAS", "MEASURE", "TF", "SENS", "LET", "IF", "WHILE",
-                                                   "DOWHILE", "ALTER", "SAVE", "LINEARIZE", "FFT", "PSD", "SPEC", "FOURIER"};
+                                                   "DOWHILE", "ALTER", "SAVE", "LINEARIZE", "FFT", "PSD", "SPEC", "FOURIER", "SETSCALE", "SETTYPE"};
     return in_control ? commands.contains(word) : directives.contains(word);
 }
 

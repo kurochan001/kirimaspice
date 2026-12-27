@@ -72,12 +72,12 @@ std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measure
                                        const MeasureNames& names = {},
                                        const ComputedWaveforms& waveforms = {});
 
-/// Those of the command meas sp, on S-parameters or a spectrum: x is the frequency,
-/// and each signal is one of `waveforms`
-std::vector<MeasureResult> frequency_measures(const std::vector<MeasureConfig>& measures,
-                                              const std::vector<Real>& frequencies,
-                                              const MeasureNames& names,
-                                              const ComputedWaveforms& waveforms);
+/// Those of one request that have an x of their own (MeasureConfig::over), and whose
+/// signals are all among `waveforms`. An x that falls is measured as that of a DC
+/// sweep, and one that does neither gives no value.
+std::vector<MeasureResult> command_measures(const std::vector<MeasureConfig>& measures,
+                                            const MeasureNames& names,
+                                            const ComputedWaveforms& waveforms);
 
 /// Marks the PARAM measures that name a measure of another analysis, or a
 /// PARAM that does (MeasureConfig::combined). A name is that of a measure of

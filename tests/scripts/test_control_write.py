@@ -202,6 +202,28 @@ class ControlWrite(unittest.TestCase):
             self.assertAlmostEqual(abs(plot[3][0][1]), exact, delta=1e-12, msg=plot[0])
         self.assertAlmostEqual(float((self.folder / "d.txt").read_text().split()[1]), 0.0, delta=1e-12)
 
+    def test_the_scale_of_setscale(self):
+        """Its signal is the first one, and that of the analysis is among all"""
+        self.assertEqual(self.run_deck(DIVIDER, "dc V1 0 4 2\nsetscale v(b)\nsettype power v(A)\nwrite dc.raw v(A) v(A)*2\nwrdata dc.txt v(A)\n"
+                                       "tran 1u 2u uic\nlet ms=time*1e3\nsetscale ms\nwrite tran.raw\n"
+                                       "ac lin 2 1k 2k\nlet k=frequency/1k\nsettype frequency k\nsetscale k\nwrite ac.raw v(b)\n"
+                                       "setplot new\nlet a=vector(3)+1\nlet y=a^2\nlet z=a^3\nsetscale a\nwrite own.raw y z"), [])
+        [(_, _, signals, values, _)] = self.plots("dc.raw")
+        self.assertEqual(signals, [("v(b)", "voltage"), ("v(a)", "power"), ("v(a)*2", "notype")])
+        self.assert_values(values, [[0.0, 0.0, 0.0], [1.5, 2.0, 4.0], [3.0, 4.0, 8.0]])
+        self.assertEqual([list(map(float, line.split())) for line in (self.folder / "dc.txt").read_text().splitlines()],
+                         [[0.0, 0.0], [1.5, 2.0], [3.0, 4.0]])
+        [(_, _, signals, values, _)] = self.plots("tran.raw")
+        self.assertEqual(signals, [("ms", "notype"), ("time", "time"), ("v(a)", "voltage"), ("v(b)", "voltage"), ("i(v1)", "current")])
+        for ms, time, *_ in values:
+            self.assertAlmostEqual(ms, 1e3 * time, delta=1e-15)
+        [(_, flags, signals, values, _)] = self.plots("ac.raw")
+        self.assertEqual((flags, signals), ("complex", [("k", "frequency"), ("v(b)", "voltage")]))
+        self.assert_values(values, [[1.0, 0.75], [2.0, 0.75]])
+        [(_, _, signals, values, _)] = self.plots("own.raw")
+        self.assertEqual(signals, [("a", "notype"), ("y", "notype"), ("z", "notype")])
+        self.assert_values(values, [[1.0, 1.0, 1.0], [2.0, 4.0, 8.0], [3.0, 9.0, 27.0]])
+
     def test_signals_of_several_plots(self):
         self.assertEqual(self.run_deck(DIVIDER, "tran 1u 2u\nlet p = 2*v(b)\nac lin 2 1k 2k\nwrite two.raw v(b) tran1.v(b) tran1.p\n"
                                        "write other.raw tran1.all"), [])

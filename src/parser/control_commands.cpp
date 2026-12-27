@@ -260,8 +260,9 @@ static ControlCommand parse_control_command(const std::string& line) {
     } else if (keyword == "OPTION" || keyword == "OPTIONS") {
         cmd.type = ControlCommandType::OPTION;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
-    } else if (keyword == "PSD" || keyword == "SPEC") {
-        cmd.type = keyword == "PSD" ? ControlCommandType::PSD : ControlCommandType::SPEC;
+    } else if (keyword == "PSD" || keyword == "SPEC" || keyword == "SETSCALE" || keyword == "SETTYPE") {
+        cmd.type = keyword == "PSD" ? ControlCommandType::PSD : keyword == "SPEC" ? ControlCommandType::SPEC
+                 : keyword == "SETSCALE" ? ControlCommandType::SETSCALE : ControlCommandType::SETTYPE;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "SAVE" || keyword == "LINEARIZE" || keyword == "FFT" || keyword == "FOURIER") {
         cmd.type = keyword == "SAVE" ? ControlCommandType::SAVE : keyword == "LINEARIZE" ? ControlCommandType::LINEARIZE
@@ -608,7 +609,7 @@ struct ControlBindings {
         if (!constant && !complex_numbers.contains(key) && find_control_name(variables, name) == variables.end()) return;
         Real value = 0.0;
         try {
-            value = result_of(plot).measure(measures(plot), key, request_of(plot).waveforms);
+            value = result_of(plot).measure(every_measure(plot), key, request_of(plot).waveforms);
         } catch (const std::runtime_error& e) {
             spdlog::debug("{}: {}", name, e.what());  // the output of the analysis has the message
             return;
@@ -739,7 +740,30 @@ struct ControlBindings {
         const auto variables_there = plot_variables.find(plot);
         if (variables_there == plot_variables.end()) return nullptr;
         const auto found = variables_there->second.waveforms.find(key);
-        return found == variables_there->second.waveforms.end() ? nullptr : found->second;
+        if (found == variables_there->second.waveforms.end()) return nullptr;
+        // Those of setplot new have scales of their own, but for that of setscale
+        const auto chosen = scales.find(plot);
+        const auto* there = chosen == scales.end() ? nullptr : plot_named(plot);
+        if (!there || there->kind || found->second->values.size() != chosen->second->x.size()) return found->second;
+        auto waveform = std::make_shared<ComputedWaveform>(*found->second);
+        waveform->scale = chosen->second;
+        return waveform;
+    }
+
+    // By the names of their plots: what setscale has put in place of their scales, and the
+    // quantities of settype by the names of the signals in upper case
+    std::map<std::string, std::shared_ptr<const WaveformScale>> scales;
+    std::map<std::string, std::map<std::string, std::string>> quantities;
+    void choose_scale(const Plot& plot, std::shared_ptr<const WaveformScale> scale) {
+        if (scale) scales[plot.name] = scale;
+        else scales.erase(plot.name);
+        if (const auto known = results.find(plot.name); known != results.end()) known->second.choose_scale(std::move(scale));
+    }
+    std::optional<std::string> chosen_quantity(const std::string& plot, const std::string& signal) const {
+        const auto there = quantities.find(plot);
+        if (there == quantities.end()) return std::nullopt;
+        const auto found = there->second.find(util::to_upper_copy(signal));
+        return found == there->second.end() ? std::nullopt : std::optional(found->second);
     }
 
     // That of the current plot, or else from before the first analysis
@@ -795,7 +819,7 @@ struct ControlBindings {
         if (const auto known = plot_variables.find(plot.name); known != plot_variables.end()) {
             if (const auto it = known->second.scalars.find(key); it != known->second.scalars.end()) return it->second;
         }
-        if (has_measure(key, plot)) return CommandValue{result_of(plot).measure(measures(plot), key, request_of(plot).waveforms)};
+        if (has_measure(key, plot)) return CommandValue{result_of(plot).measure(every_measure(plot), key, request_of(plot).waveforms)};
         return std::nullopt;
     }
 
@@ -827,9 +851,33 @@ struct ControlBindings {
             default: return request_of(plot).measures;
         }
     }
+    // A measure names others among those with an x of their own (MeasureConfig::over), or
+    // among those without. The names of the others give way to their values here.
+    void write_values_of_measures(const Plot& plot, std::vector<std::string>& args, bool own_x) const {
+        const auto& own = request_of(plot).measures;
+        if (own.empty() && !own_x) return;
+        const auto all = measures(plot);
+        for (std::size_t k = 2; k < args.size(); ++k) {
+            args[k] = util::substitute_names(args[k], [&](const std::string& name) -> std::optional<std::string> {
+                const auto named = [&](const auto& measure) { return util::equals_icase(measure.name, name); };
+                if (std::ranges::any_of(own_x ? own : all, named) || std::ranges::none_of(own_x ? all : own, named)) return std::nullopt;
+                return fmt::format("{:.17g}", result_of(plot).measure(every_measure(plot), name, request_of(plot).waveforms));
+            });
+        }
+    }
+
+    // With those that have an x of their own
+    std::vector<MeasureConfig> every_measure(const Plot& plot) const {
+        auto all = measures(plot);
+        if (!plot.kind) return all;
+        for (const auto& own : request_of(plot).measures) {
+            if (std::ranges::none_of(all, [&](const auto& known) { return known.over && util::equals_icase(known.name, own.name); })) all.push_back(own);
+        }
+        return all;
+    }
 
     bool has_measure(const std::string& name, const Plot& plot) const {
-        return std::ranges::any_of(measures(plot), [&](const auto& measure) { return util::equals_icase(measure.name, name); });
+        return std::ranges::any_of(every_measure(plot), [&](const auto& measure) { return util::equals_icase(measure.name, name); });
     }
     bool has_measure(const std::string& name) const { return current && has_measure(name, *current); }
 
@@ -868,7 +916,9 @@ struct ControlBindings {
                 const auto* sweep = plot.kind == Kind::DC ? &netlist.config.control_sweeps.dc[request.index].sweep : nullptr;
                 std::optional<solvers::NamedResults> named;
                 if (has_names(plot)) named = solvers::named_results(*reading.circuit, netlist.config, request, *request.result).at(plot.part);
-                return results.emplace(plot.name, PlotResult(plot.name, reading, request.result, sweep, std::move(named), plot.part)).first->second;
+                auto& result = results.emplace(plot.name, PlotResult(plot.name, reading, request.result, sweep, std::move(named), plot.part)).first->second;
+                if (const auto chosen = scales.find(plot.name); chosen != scales.end()) result.choose_scale(chosen->second);
+                return result;
             }
         } catch (const std::exception& e) {
             spdlog::debug("{}: {}", plot.name, e.what());
@@ -1193,7 +1243,7 @@ struct ControlBindings {
         if (named && !has_value(*current, given, true)) {
             // Also an expression whose spectrum fft has given, v(a)*2
             if (const auto known = named_result(given); known && (known->number || known->plot == current->name)) {
-                return {"", known->number, known->waveform};
+                return {"", known->number, known->waveform ? with_chosen_scale(known->waveform) : nullptr};
             }
         }
         const std::string text = functions.written_out(given);
@@ -1204,10 +1254,11 @@ struct ControlBindings {
         const bool own = written_out || names.points || names.of_waveforms || names_waveform(names) || names_complex(names) || names_scalar_of_plot(names) ||
             std::ranges::any_of(names.names, [&](const auto& name) { return find_control_name(variables, name) != variables.end(); }) ||
             (functions.degrees && (names.functions || names_phase(signal))) || is_constant_expression(names);
+        const bool rescaled = current && current->kind && scales.contains(current->name);
         const bool expression = !named &&
             (names_scale(names) || names.functions || (small_signal && names.signals && !names.one_signal) ||
              (names.signals && signal.find_first_of("<>=&|") != std::string::npos));
-        if (!own && !(current && expression) && !named && !variables_only) return {signal, {}};
+        if (!own && !(current && expression) && !named && !variables_only && !rescaled) return {signal, {}};
         CommandResult value;
         try {
             value = evaluate_signal(signal);
@@ -1233,10 +1284,20 @@ struct ControlBindings {
             copy->title = signal;
             titled = std::move(copy);
         }
+        if (rescaled && !titled->scale) return {"", {}, with_chosen_scale(std::move(titled))};
         // The table of a distortion has the products of every plot
         const bool apart = named || kind == Kind::DISTO;
         if (apart || (titled->scale && !(current && titled->scale->is_that_of(current->name)))) return {"", {}, std::move(titled)};
         return {reference(std::move(titled)), {}, {}, true};
+    }
+
+    // A waveform with all points of the current plot, over the scale of setscale
+    std::shared_ptr<const ComputedWaveform> with_chosen_scale(std::shared_ptr<const ComputedWaveform> waveform) const {
+        const auto chosen = current && current->kind ? scales.find(current->name) : scales.end();
+        if (chosen == scales.end() || waveform->scale) return waveform;
+        auto scaled = std::make_shared<ComputedWaveform>(*waveform);
+        scaled->scale = chosen->second;
+        return scaled;
     }
 
     // vp(b) and ip(v1), also in an expression
@@ -1273,6 +1334,11 @@ struct ControlBindings {
             else if (names_constant(signals[k])) every = variables_of(kConstants);
             else if (plot && prefix.empty() && !plot->signals.empty()) every = plot->signals;
             else if (plot && prefix.empty() && has_names(*plot)) every = result_of(*plot).named()->names();
+            else if (plot && prefix.empty() && scales.contains(plot->name)) {
+                const auto& result = result_of(*plot);
+                every = solvers::every_signal(*result.netlist().circuit);
+                if (const auto own = result.own_scale().name; result.is_scale(own)) every.insert(every.begin(), own);
+            }
             else continue;
             for (auto& name : every) name.insert(0, prefix);
             signals.erase(signals.begin() + static_cast<std::ptrdiff_t>(k));
@@ -1470,6 +1536,8 @@ struct ControlBindings {
         plots.erase(place);
         plot_variables.erase(name);
         results.erase(name);
+        scales.erase(name);
+        quantities.erase(name);
         // Waveforms from there have their points as their own
         const auto detach = [&](auto& waveforms) {
             for (auto& [key, waveform] : waveforms) {
@@ -2203,8 +2271,17 @@ static std::optional<std::pair<ControlBindings::Plot, std::string>> signal_of_pl
 static std::string signal_for_file(const ControlBindings& bindings, const std::string& signal) {
     const auto& plot = *bindings.current;
     const bool variables_only = !plot.kind;
+    if (const auto quantity = bindings.chosen_quantity(plot.name, bindings.with_node_names(signal, true))) {
+        const auto value = bindings.value_of_signal(signal);
+        if (value.waveform) {
+            auto typed = variables_only ? bindings.with_scale(value, plot.name) : *value.waveform;
+            typed.title = bindings.with_node_names(signal, true);
+            typed.quantity = *quantity;
+            return bindings.reference(bindings.with_chosen_scale(std::make_shared<ComputedWaveform>(std::move(typed))));
+        }
+    }
     // A result with a name of its own is there for the program too
-    if (ControlBindings::has_names(plot) && !bindings.has_value(plot, signal, true) && bindings.result().named()->find(signal)) return signal;
+    if (!bindings.scales.contains(plot.name) && ControlBindings::has_names(plot) && !bindings.has_value(plot, signal, true) && bindings.result().named()->find(signal)) return signal;
     const auto column = bindings.column(signal, plot.kind);
     if (column.number && !variables_only && bindings.result().points() > 1) throw std::runtime_error("it is one number, which print writes");
     if (column.number) {
@@ -2317,7 +2394,8 @@ static std::string own_tables(const ControlBindings& bindings, std::vector<std::
         const auto others = std::ranges::stable_partition(own, [&](const auto& column) { return *column->scale == *scale; }).begin();
         const auto* plot = bindings.plot_named(scale->plot);
         const bool named = plot && scale->whole &&
-                           (every_plot || ControlBindings::has_names(*plot) || plot->kind == AnalysisRequest::Kind::DISTO);
+                           (every_plot || ControlBindings::has_names(*plot) || plot->kind == AnalysisRequest::Kind::DISTO ||
+                            bindings.scales.contains(plot->name));
         const std::string heading = scale->plot.empty() ? "Values by Index" : plot && !plot->kind ? bindings.title_of(*plot)
                                   : named ? bindings.type_of(*plot) : "Selected Points";
         text += own_table(heading, {own.begin(), others});
@@ -2476,7 +2554,10 @@ static void display(ControlBindings& bindings, const ControlCommand& cmd) {
     auto args = cmd.args;
     if (!bindings.expand_arguments(args)) return;
     std::string text;
-    const auto line = [&](const std::string& name, const std::string& quantity, bool complex, std::size_t points, bool scale = false) {
+    const auto chosen = bindings.scales.find(bindings.current ? bindings.current->name : "");
+    const auto line = [&](const std::string& name, const std::string& given, bool complex, std::size_t points, bool own_scale = false) {
+        const bool scale = chosen == bindings.scales.end() ? own_scale : util::equals_icase(chosen->second->name, name);
+        const auto quantity = bindings.current ? bindings.chosen_quantity(bindings.current->name, name).value_or(given) : given;
         text += fmt::format("    {:<20}: {}, {}, {} long{}\n", name, quantity, complex ? "complex" : "real", points, scale ? " [default scale]" : "");
     };
     const auto quantity = [](const std::string& name) {
@@ -2508,7 +2589,7 @@ static void display(ControlBindings& bindings, const ControlCommand& cmd) {
     if (current && current->kind) {
         const auto& result = bindings.result();
         const auto* named = result.named();
-        if (const auto scale = result.scale(); *current->kind != AnalysisRequest::Kind::OP && !(named && named->frequencies.empty())) {
+        if (const auto scale = result.own_scale(); *current->kind != AnalysisRequest::Kind::OP && !(named && named->frequencies.empty())) {
             line(scale.name, quantity(scale.name), false, result.points(), true);
         }
         const auto signals = !current->signals.empty() ? current->signals : named ? named->names() : solvers::every_signal(*result.netlist().circuit);
@@ -2566,7 +2647,7 @@ static std::optional<std::vector<std::string>> measured_waveforms(ControlBinding
         word = bindings.reference(std::move(real));
     };
     const auto read = [&](std::string& word) {
-        if (ControlBindings::has_names(plot)) return read_named(word);
+        if (ControlBindings::has_names(plot) || bindings.scales.contains(plot.name)) return read_named(word);
         if (const auto signal = computed(word); !signal.empty()) {
             word = signal;
             return;
@@ -2718,6 +2799,88 @@ static const solvers::TransientResult* current_transient(const ControlBindings& 
     return &std::get<solvers::TransientResult>(bindings.result().analysis().values);
 }
 
+// setscale [<signal>]: the values of a signal or variable of the current plot stand in place of
+// its time, frequency or swept value, in print, wrdata, write, meas, deriv() and
+// integ(), as in ngspice-47 (run 2026-12-27). Its own scale by its name takes it back.
+static void set_scale(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    const auto signals = expression_arguments(args, 0);
+    try {
+        if (!bindings.current) throw std::runtime_error("there is no plot before it");
+        if (signals.size() > 1) throw std::runtime_error("it takes one signal");
+        const auto plot = *bindings.current;
+        const auto* result = plot.kind ? &bindings.result() : nullptr;
+        if (signals.empty()) {
+            const auto chosen = bindings.scales.find(plot.name);
+            const std::string name = chosen != bindings.scales.end() ? chosen->second->name : result ? result->own_scale().name : "";
+            bindings.write(name.empty() ? fmt::format("Each variable of {} has its own scale\n", plot.name)
+                                        : fmt::format("The scale of {} is {}\n", plot.name, name));
+            return;
+        }
+        if (result && util::equals_icase(signals.front(), result->own_scale().name)) return bindings.choose_scale(plot, nullptr);
+        const auto value = bindings.value_of_signal(signals.front());
+        if (value.number) throw std::runtime_error(fmt::format("{} is one number", signals.front()));
+        if (value.waveform->complex) {
+            throw std::runtime_error(fmt::format("{0} is complex, and a scale has real numbers: let x=mag({0}) before it", signals.front()));
+        }
+        if (result && value.waveform->values.size() != result->points()) {
+            throw std::runtime_error(fmt::format("{} has {} points, and {} has {}", signals.front(), value.waveform->values.size(), plot.name,
+                                                 result->points()));
+        }
+        const std::string name = bindings.with_node_names(signals.front(), true);
+        auto scale = std::make_shared<WaveformScale>(WaveformScale{plot.name, name, name, {}});
+        scale->quantity = bindings.chosen_quantity(plot.name, name).value_or("");
+        std::ranges::transform(value.waveform->values, std::back_inserter(scale->x), [](const Complex& x) { return x.real(); });
+        if (result) {
+            const auto own = result->own_scale();
+            scale->outer_title = own.outer_title;
+            scale->outer = own.outer;
+            scale->whole = true;
+        }
+        bindings.choose_scale(plot, std::move(scale));
+    } catch (const std::runtime_error& e) {
+        spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
+    }
+}
+
+// settype <quantity> <signal> ...: what display and write call the signals of the current plot
+static void set_quantity(ControlBindings& bindings, const ControlCommand& cmd) {
+    static const std::set<std::string> kQuantities = {
+        "notype", "time", "frequency", "voltage", "current", "voltage-density", "current-density", "voltage^2-density", "current^2-density",
+        "temperature", "charge", "capacitance", "admittance", "impedance", "power", "phase", "decibel", "s-param", "temp-sweep", "res-sweep",
+        "pole", "zero"};
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    if (args.size() < 2) {
+        spdlog::warn("{}: settype takes a quantity and signals, as in settype power p; left out", cmd.raw_command);
+        return;
+    }
+    const auto quantity = util::to_lower_copy(args.front());
+    if (!kQuantities.contains(quantity)) {
+        spdlog::warn("{}: no quantity {}: there are {}; left out", cmd.raw_command, args.front(), fmt::join(kQuantities, ", "));
+        return;
+    }
+    auto signals = expression_arguments(args, 1);
+    bindings.write_out_all(signals);
+    for (const auto& signal : signals) {
+        try {
+            if (!bindings.current) throw std::runtime_error("there is no plot before it");
+            (void)bindings.value_of_signal(signal);
+            const auto& plot = bindings.current->name;
+            const auto name = bindings.with_node_names(signal, true);
+            bindings.quantities[plot][util::to_upper_copy(name)] = quantity;
+            if (const auto chosen = bindings.scales.find(plot); chosen != bindings.scales.end() && util::equals_icase(chosen->second->name, name)) {
+                auto scale = *chosen->second;
+                scale.quantity = quantity;
+                bindings.choose_scale(*bindings.current, std::make_shared<WaveformScale>(std::move(scale)));
+            }
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("settype {} {}: {}; left out", args.front(), signal, e.what());
+        }
+    }
+}
+
 // linearize [<signal> ...]: the current transient at even times, from TSTART on
 // every TSTEP, or by the variables lin-tstart, lin-tstop and lin-tstep, as a new
 // plot. As in ngspice-47 (run 2026-12-27) but for its last point, which may lie
@@ -2770,7 +2933,7 @@ static void linearize(ControlBindings& bindings, const ControlCommand& cmd) {
     }
     std::optional<solvers::EvenTimes> even;
     try {
-        even.emplace(result.scale().x, times.start_time, times.end_time, times.initial_step);
+        even.emplace(result.own_scale().x, times.start_time, times.end_time, times.initial_step);
     } catch (const std::runtime_error& e) {
         spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
         return;
@@ -2864,7 +3027,7 @@ static void add_spectrum(ControlBindings& bindings, const ControlCommand& cmd) {
         return;
     }
     if (!current_transient(bindings, cmd.raw_command)) return;
-    const auto times = bindings.result().scale().x;
+    const auto times = bindings.result().own_scale().x;
     if (!solvers::evenly_spaced(times)) {
         spdlog::warn("{}: the times of {} are not evenly spaced, so that it gives no spectrum: write linearize before it; left out",
                      cmd.raw_command, bindings.current->name);
@@ -2938,7 +3101,7 @@ static void print_fourier(ControlBindings& bindings, const ControlCommand& cmd) 
         spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
         return;
     }
-    const auto times = bindings.result().scale().x;
+    const auto times = bindings.result().own_scale().x;
     for (const auto& waveform : transient_waveforms(bindings, "fourier", expression_arguments(args, 1))) {
         std::vector<Real> values;
         std::ranges::transform(waveform->values, std::back_inserter(values), [](const Complex& value) { return value.real(); });
@@ -3045,11 +3208,13 @@ static Flow execute_commands_range(
         auto& netlist = measures ? bindings.with_results() : bindings.now();
         const auto measured = netlist.config.measures.size();
         const auto* plot = measures && !args.empty() ? bindings.plot_to_measure(args.front()) : nullptr;
+        const bool own_x = plot && (ControlBindings::has_names(*plot) || bindings.scales.contains(plot->name));
         if (plot) {
             try {
                 const auto read = measured_waveforms(bindings, args, *plot);
                 if (!read) return;
                 args = *read;
+                bindings.write_values_of_measures(*plot, args, own_x);
             } catch (const std::runtime_error& e) {
                 spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
                 return;
@@ -3058,14 +3223,18 @@ static Flow execute_commands_range(
             spdlog::warn("{}: there is no sp or fft before it; left out", cmd.raw_command);
             return;
         }
-        if (plot && ControlBindings::has_names(*plot)) {
-            // They are those of the request, among which a measure names others
+        if (own_x) {
             auto& own = bindings.request_of(*plot).measures;
             const auto before = own.size();
             std::swap(netlist.config.measures, own);
             run_control_analysis(directive, args, cmd.line_number, netlist.evaluator, netlist.config, *netlist.circuit, netlist.alterations);
             std::swap(netlist.config.measures, own);
-            if (own.size() > before) bindings.take_name_of_variable(*plot, own.back().name);
+            if (own.size() > before) {
+                const auto chosen = bindings.scales.find(plot->name);
+                own.back().over = chosen != bindings.scales.end() ? chosen->second
+                                : before > 0 ? own.front().over : std::make_shared<WaveformScale>(bindings.result_of(*plot).own_scale());
+                bindings.take_name_of_variable(*plot, own.back().name);
+            }
             return;
         }
         if (!run_control_analysis(directive, args, cmd.line_number, netlist.evaluator, netlist.config, *netlist.circuit,
@@ -3297,6 +3466,14 @@ static Flow execute_commands_range(
 
             case ControlCommandType::LINEARIZE:
                 linearize(bindings, cmd);
+                break;
+
+            case ControlCommandType::SETSCALE:
+                set_scale(bindings, cmd);
+                break;
+
+            case ControlCommandType::SETTYPE:
+                set_quantity(bindings, cmd);
                 break;
 
             case ControlCommandType::FFT:
