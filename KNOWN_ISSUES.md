@@ -655,7 +655,7 @@ says otherwise.
 
 - **The line number of a message counts the lines of the included files.** With a file of two lines
   included on line 2, an error on its second line is reported at line 3, and no file is named (run on 2026-12-27
-  at `a0e2e3e`). The `error` of [`inspect`](docs/INSPECT.md#errors) gives the file and its own line.
+  at `b0b1e20`). The `error` of [`inspect`](docs/INSPECT.md#errors) gives the file and its own line.
 - No SSF file is written for a DC sweep.
 - The SSF output format has no published specification in this repository.
 - **SSF stores voltages and currents as integers of 1 µV and 1 µA, and

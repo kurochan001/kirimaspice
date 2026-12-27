@@ -378,14 +378,10 @@ commit.
 
 ## 5. Output and tools
 
-- [ ] **`kirimaspice inspect`** (M): the circuit that the program read, as JSON: circuits, instances,
-  elements, terminals, nets and values, with the file, line and column of each element and node name.
-  It is the first step towards schematics in kirimasim-vscode, K1 of
-  [its plan](https://github.com/kurochan001/kirimasim-vscode/blob/main/docs/spice.md#stages): the
-  extension first shows the circuit of a netlist (S2) and later lets the user draw one (S7), and both
-  need this output. The specification comes first. It has to settle whether the program uses
-  `nlohmann/json`, which only a test uses today, and it takes terminals and nets from the lines of the
-  netlist, because the solver splits a power transistor into several devices.
+- [x] **`kirimaspice inspect`** (M): the circuit of a netlist as JSON, with the file, line and column of
+  each element and node name, for schematics in kirimasim-vscode, K1 of
+  [its plan](https://github.com/kurochan001/kirimasim-vscode/blob/main/docs/spice.md#stages)
+  ([format](docs/INSPECT.md)).
 - [ ] **SSF** (M): a written specification, a scale for small values,
   exact block times, the version, and a file for DC sweeps
   ([command line and output](KNOWN_ISSUES.md#command-line-and-output)).

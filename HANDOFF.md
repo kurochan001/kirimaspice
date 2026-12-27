@@ -4,7 +4,7 @@
 
 ## 検証
 
-- `python3 tools/local_ci.py` は `448c8ad` で 2,522 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-27）。
+- `python3 tools/local_ci.py` は `b0b1e20` で 2,525 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-27）。
 - v0.0.3 の [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は 2,424 件すべて成功。
 
 ## 12月20日版の残件の結果
@@ -54,7 +54,8 @@
 
 | 項目 | 状態 |
 | --- | --- |
-| `kirimaspice inspect`：読み取った回路を JSON で出す（[TODO](TODO.ja.md#5-出力とツール)） | 次の作業。kirimasim-vscode で回路図を表示し（S2）、作図する（S7）ための最初の段階（K1）で、この順番は 2026年12月27日に決定。仕様案と承認から始める |
+| kirimasim-vscode の S2：ネットリストの回路図を表示する | 必要な `kirimaspice inspect`（K1）は `b0b1e20` で実装（[形式](docs/INSPECT.ja.md)）。次は拡張機能の側の作業で、仕様案と承認から始める |
+| メッセージの行番号を、取り込んだファイルの中の行にする | [KNOWN_ISSUES](KNOWN_ISSUES.ja.md#コマンドラインと出力)。`inspect` の `error` と同じ対応表（`SourceLines`）を使える。案を示してから |
 | 過渡解析の速さの残り：積分の式をトランジスタの全電荷について 1 回にまとめる | まだ試していない。[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。効果を測り、案を示してから |
 | SCR と TRIAC の、保持電流より下での式 | 保留。モデル式を決めてから着手する |
 

@@ -44,11 +44,11 @@ Linux または macOS でソースからビルドできます。
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-27 に、コミット `448c8ad` が、ngspice 47 を入れた macOS で CTest 全 2,522 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は ngspice を入れて、このテストも実行します。v0.0.3 の後に `main` に入ったものは[変更履歴](CHANGELOG.ja.md#未リリース)にあります。
+2026-12-27 に、コミット `b0b1e20` が、ngspice 47 を入れた macOS で CTest 全 2,525 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は ngspice を入れて、このテストも実行します。v0.0.3 の後に `main` に入ったものは[変更履歴](CHANGELOG.ja.md#未リリース)にあります。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64、GCC 16.2.0、ngspice 47（`448c8ad`、ローカル） | 2,522 | 2,522 | 0 | 0 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（`b0b1e20`、ローカル） | 2,525 | 2,525 | 0 | 0 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)） | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC、ngspice 42（[v0.0.3、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)） | 2,424 | 2,424 | 0 | 0 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.2](https://github.com/kurochan001/kirimaspice/actions/runs/51606104926)） | 2,070 | 2,069 | 0 | 1 | 0 |

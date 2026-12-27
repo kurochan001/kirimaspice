@@ -281,12 +281,10 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 
 ## 5. 出力とツール
 
-- [ ] **`kirimaspice inspect`**（M）。プログラムが読み取った回路を JSON で出します。回路、インスタンス、素子、端子、
-  ネット、値と、素子とノード名のファイル・行・桁です。kirimasim-vscode で回路図を扱うための最初の段階で、
-  [その計画](https://github.com/kurochan001/kirimasim-vscode/blob/main/docs/spice.ja.md#段階)の K1 に当たります。
-  拡張機能は、まずネットリストの回路を表示し（S2）、その後に作図を加えます（S7）。どちらにもこの出力が必要です。
-  仕様を先に決めます。今はテスト 1 件だけが使う `nlohmann/json` をプログラムで使うかどうかも、そこで決めます。
-  ソルバーはパワートランジスタを複数の素子に分けるので、端子とネットはネットリストの行から取ります。
+- [x] **`kirimaspice inspect`**（M）。ネットリストの回路を、素子とノード名のファイル・行・桁とともに JSON で出します。
+  kirimasim-vscode で回路図を扱うためのもので、
+  [その計画](https://github.com/kurochan001/kirimasim-vscode/blob/main/docs/spice.ja.md#段階)の K1 に当たります
+  （[形式](docs/INSPECT.ja.md)）。
 - [ ] **SSF**（M）。仕様を書き、小さな値の倍率、正確なブロックの時刻、バージョン、DC スイープのファイルを
   整えます（[コマンドラインと出力](KNOWN_ISSUES.ja.md#コマンドラインと出力)）。
 - [x] **`wrdata` の表のファイル**（S）。ngspice-47 と同じ書式です（`output::write_data_table`）
