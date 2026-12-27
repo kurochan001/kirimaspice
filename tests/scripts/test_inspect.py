@@ -133,7 +133,7 @@ class Inspect(unittest.TestCase):
         self.assertEqual(document["files"], [{"path": str(path), "sha256": hashlib.sha256(INVERTER.encode()).hexdigest()}])
         place = lambda column: {"file": 0, "line": 4, "column": column}
         self.assertEqual(self.elements(document)["MP"], {
-            "name": "MP", "kind": "pmos", "location": place(1),
+            "name": "MP", "kind": "pmos", "location": place(1), "end": place(32),
             "terminals": [{"name": n, "net": net, "location": place(c)}
                           for n, net, c in (("d", "out", 4), ("g", "in", 8), ("s", "vdd", 11), ("b", "vdd", 15))],
             "model": {"name": "PCH", "location": place(19)},
