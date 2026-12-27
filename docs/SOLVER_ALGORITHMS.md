@@ -1068,10 +1068,20 @@ The iteration starts from zero at every node, or from the values of `.NODESET`. 
 circuit needs one solve and one more pass to confirm it. With the diode, the junction limit
 holds the first iterations near the knee of the exponential, and the solution is the value that
 the transient run above reaches at 2 ms. When Newton's method alone does not converge, Gmin
-stepping and then source stepping are tried, and last Gmin stepping by decades from 10 mS
+stepping, source stepping, Gmin stepping by decades from 10 mS and a pseudo-transient are tried in this order
 (`.OPTIONS OP_FALLBACK=0` turns that off). Where a step of Gmin stepping fails, it goes on from the last one that converged by half
 of the way, on the logarithmic scale. The other convergence aids run only when
 `.OPTIONS` asks for them.
+
+The solution that Gmin stepping follows can end at a conductance above zero: in some amplifiers with positive feedback, two
+solutions meet there and vanish, and only one far away is left. No smaller step passes such a point. The pseudo-transient
+(`DCSolver::solve_with_pseudo_transient`) puts a capacitor $C$ from every node to ground and follows the circuit from the starting
+values until it is at rest, by the backward Euler rule: a step $h$ holds each node at its last voltage through the
+conductance $C/h$. In time the voltages move on where a solution ends. Each step is solved by Newton's method in at most 50
+iterations and is ten times as long as the one before; one that fails is taken again, ten times shorter. $C/h$ starts at 1 mS;
+below 1 pS a last solve without the capacitors gives the operating point. A circuit whose only operating point is unstable
+may not come to rest: with the pseudo-transient alone, 82 of 300 CMOS rings of two to nine inverters failed, all of them with
+five, seven or nine (run 2026-12-27). Newton's method alone solves all 300.
 
 A device with [`THERMAL`](REFERENCE_MANUAL.md#self-heating-of-power-devices) heats itself: its heat
 changes its current, and the current its heat. Newton's method may then leave for a solution

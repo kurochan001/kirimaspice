@@ -2500,9 +2500,9 @@ tran 10n 1m
 | `DYN_GMIN_STALL`、`DYN_GMIN_IMPROVE`、`DYN_GMIN_TARGET` | 4、0.1、1e-9 | その制御 |
 | `CONTINUATION` | 0 | 1 で連続法を有効にする |
 | `CONTINUATION_STEPS`、`CONTINUATION_START` | 8、0.05 | その段数と最初の値 |
-| `PSEUDO_TRANSIENT` | 0 | 1 で疑似過渡を有効にする |
-| `PSEUDO_DT`、`PSEUDO_STEPS`、`PSEUDO_CAP` | 1e-9、30、1e-12 | その刻み、回数、キャパシタンス |
-| `OP_FALLBACK` | 1 | Newton 法だけで動作点（DC スイープの各点や、過渡解析の前のものも）が求まらないとき、上の設定で Gmin ステッピング、次にソースステッピングを試し、それでも反復が落ち着かなければ、最後に 10 mS から 1 桁に 1 段以上で下げる Gmin ステッピングを試す。0 で失敗のままにする。`GMIN_STEPPING=1` や `SOURCE_STEPPING=1` は、代わりにその方法だけを使う |
+| `PSEUDO_TRANSIENT` | 0 | 1 で、Newton 法のすぐ後、ほかの補助より先に疑似過渡を試す。全ノードとグラウンドの間にキャパシタを置き、回路が落ち着くまで時間を進める |
+| `PSEUDO_DT`、`PSEUDO_STEPS`、`PSEUDO_CAP` | 1e-9、200、1e-12 | その最初の刻み（s）、歩数の上限、キャパシタンス（F）。次の 1 歩は 10 倍の長さにし、収束しなければ 1/10 にする。上限に達したら、キャパシタなしで解く |
+| `OP_FALLBACK` | 1 | Newton 法だけで動作点（DC スイープの各点や、過渡解析の前のものも）が求まらないとき、上の設定で Gmin ステッピング、次にソースステッピングを試し、それでも反復が落ち着かなければ、10 mS から 1 桁に 1 段以上で下げる Gmin ステッピング、最後に疑似過渡を試す。0 で失敗のままにする。`GMIN_STEPPING=1` や `SOURCE_STEPPING=1` は、代わりにその方法だけを使う |
 | `SAVECURRENTS` | 0 | 1 にするか名前だけを書くと、ngspice と同じく、[すべての素子の電流](#すべての素子の電流を保存する)を出力ファイルに加える |
 | `VOLTAGE_LIMITING` | 1 | 反復の間に接合、ゲート、ドレインの電圧が動く幅の制限。0 で無効 |
 

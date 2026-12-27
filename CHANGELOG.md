@@ -16,6 +16,9 @@ computed as level 1 and is another model now; one with `LEVEL=3` or another leve
 - **More operating points are found.** Some differential pairs of JFETs and some amplifiers of bipolar transistors ended with
   `DC analysis failed to converge`. The gate voltages of a JFET are now limited between iterations as in SPICE, and Gmin
   stepping goes on with smaller steps where one fails. A circuit with several solutions can come to another one of them.
+- **The pseudo-transient is the last of the convergence aids,** and is tried by itself. It finds the operating point of amplifiers with
+  positive feedback where Gmin stepping stops. Each of its steps now has to converge: `PSEUDO_STEPS` is the most steps, 200 by
+  default (30 before), and `PSEUDO_DT` the first step. [Options](docs/REFERENCE_MANUAL.md#options)
 - **Spectra in a `.control` block:** `linearize` gives a transient even times, `fft v(b)` computes its spectrum, with eight windows of
   `set specwindow=`, and `fourier 1k v(b)` prints the harmonics as `.FOUR` does. The values are those of ngspice-47. The commands were named in a
   warning before. [Spectra in a control block](docs/REFERENCE_MANUAL.md#spectra-in-a-control-block)

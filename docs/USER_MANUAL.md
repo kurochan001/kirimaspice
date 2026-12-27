@@ -824,14 +824,14 @@ The [runnable example](../examples/params_subckt.sp) includes `X1`.
 ## Help the operating point converge
 
 When Newton's method alone does not reach the operating point, the
-program tries Gmin stepping, then source stepping and then Gmin stepping by
-decades from 10 mS by itself, and says so in a warning;
+program tries Gmin stepping, source stepping, Gmin stepping by decades from
+10 mS and then a pseudo-transient by itself, and says so in a warning;
 `.OPTIONS OP_FALLBACK=0` turns that off. The points of a `.DC` sweep after
 the first start from the point before them. The following
 `.OPTIONS` choose a method instead. Each takes
 `<name>=<value>`; a value is a number, with a scale factor if you like.
 
-![Newton's method comes first. If it fails, Gmin stepping, source stepping and Gmin stepping by decades follow; the first that converges gives the operating point, and if none does the program exits with code 1.](figures/op-fallback.svg)
+![Newton's method comes first. If it fails, Gmin stepping, source stepping, Gmin stepping by decades and a pseudo-transient follow; the first that converges gives the operating point, and if none does the program exits with code 1.](figures/op-fallback.svg)
 
 | Option | Effect |
 | --- | --- |
@@ -839,7 +839,7 @@ the first start from the point before them. The following
 | `SOURCE_STEPPING=1` | ramp the sources up from a fraction of their value |
 | `DYN_GMIN=1` | adjust the conductance to ground while iterating |
 | `CONTINUATION=1` | homotopy continuation |
-| `PSEUDO_TRANSIENT=1` | march a pseudo-transient with small capacitors to ground |
+| `PSEUDO_TRANSIENT=1` | go straight to the pseudo-transient: small capacitors to ground, followed in time until the circuit is at rest |
 | `ITL1=<n>` | the iteration limit (default 100) |
 
 `.NODESET V(<node>)=<value>` gives a starting guess. The tolerances, the

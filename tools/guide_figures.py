@@ -229,13 +229,13 @@ def params_subckt(out, ja):
 
 def op_fallback(out, ja):
     t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
-    s = Svg(880, 336, t("How the program looks for an operating point", "動作点を求める順序"),
-            t("Newton's method is tried first. If it fails, Gmin stepping, then source stepping, and then Gmin stepping "
-              "by decades from 10 mS are tried; the last one is left out when the matrix is singular. The first that "
-              "converges gives the operating point. If none does, the analysis fails with exit code 1. "
-              "OP_FALLBACK=0 stops after Newton's method.",
+    s = Svg(980, 336, t("How the program looks for an operating point", "動作点を求める順序"),
+            t("Newton's method is tried first. If it fails, Gmin stepping, source stepping, Gmin stepping by decades "
+              "from 10 mS and a pseudo-transient are tried in this order; the last two are left out when the matrix is "
+              "singular. The first that converges gives the operating point. If none does, the analysis fails with "
+              "exit code 1. OP_FALLBACK=0 stops after Newton's method.",
               "まずニュートン法で解く。収束しなければ Gmin ステッピング、ソースステッピング、10 mS から 1 桁ずつ下げる "
-              "Gmin ステッピングを順に試す。行列が特異なときは最後の方法を試さない。どれかが収束すれば動作点になり、"
+              "Gmin ステッピング、疑似過渡を順に試す。行列が特異なときは最後の 2 つを試さない。どれかが収束すれば動作点になり、"
               "すべて失敗すると終了コード 1 になる。OP_FALLBACK=0 ではニュートン法だけで止まる。"))
     marker(s, "ok", ACCENT)
     marker(s, "ng", WARN)
@@ -243,33 +243,38 @@ def op_fallback(out, ja):
         (t("1 Newton's method", "1 ニュートン法"),
          [t("from 0 V or .NODESET", "0 V か .NODESET から"), t("ITL1 = 100 iterations", "ITL1 = 100 回まで")]),
         (t("2 Gmin stepping", "2 Gmin ステッピング"),
-         [t("a conductance to ground,", "対地コンダクタンスを"), t("1 µS down to 1 pS, then none", "1 µS → 1 pS → なし")]),
+         [t("a conductance to ground,", "対地コンダクタンスを"), t("1 µS to 1 pS, then none", "1 µS → 1 pS → なし")]),
         (t("3 Source stepping", "3 ソースステッピング"),
          [t("all sources from 1 %", "全電源を 1 % から"), t("up to their full value", "本来の値まで上げる")]),
         (t("4 Gmin by decades", "4 1 桁ずつの Gmin"),
-         [t("starts at 10 mS", "10 mS から始める"), t("not for a singular matrix", "特異な行列では試さない")]),
+         [t("starts at 10 mS, ten times", "10 mS から始めて"), t("less at each step", "1 桁ずつ下げる")]),
+        (t("5 Pseudo-transient", "5 疑似過渡"),
+         [t("a capacitor at each node,", "全ノードにキャパシタ、"), t("in time until it is at rest", "落ち着くまで時間を進める")]),
     ]
-    xs = [20, 240, 460, 680]
+    width, pitch = 166, 193.5
+    xs = [20 + pitch * i for i in range(len(cards))]
     for x, (title, lines) in zip(xs, cards):
-        card(s, x, 60, 180, 88, title, lines, fill=BLUE_FILL, stroke=BLUE_LINE, size=12)
+        card(s, x, 60, width, 88, title, lines, fill=BLUE_FILL, stroke=BLUE_LINE, size=12)
     for x in xs[:-1]:
-        arrow(s, [(x + 182, 104), (x + 217, 104)], color=WARN, name="ng", width=2)
-        s.text(x + 199, 94, t("fails", "失敗"), size=11.5, anchor="middle", fill=WARN)
-    s.rect(20, 226, 620, 46, fill=GREEN_FILL, stroke=GREEN_LINE, width=1.5, rx=8)
-    s.text(330, 254, t("operating point found: the analysis goes on", "動作点が求まり、解析が続く"), size=14, anchor="middle",
-           weight="bold")
-    s.rect(680, 226, 180, 46, fill=WARN_FILL, stroke=WARN_LINE, width=1.5, rx=8)
-    s.text(770, 254, t("error, exit code 1", "エラー、終了コード 1"), size=13.5, anchor="middle", weight="bold")
+        arrow(s, [(x + width + 2, 104), (x + pitch - 3, 104)], color=WARN, name="ng", width=2)
+        s.text(x + (width + pitch) / 2, 94, t("fails", "失敗"), size=10.5, anchor="middle", fill=WARN)
+    last = xs[-1]
+    s.rect(20, 226, xs[-2] + width - 20, 46, fill=GREEN_FILL, stroke=GREEN_LINE, width=1.5, rx=8)
+    s.text((20 + xs[-2] + width) / 2, 254, t("operating point found: the analysis goes on", "動作点が求まり、解析が続く"), size=14,
+           anchor="middle", weight="bold")
+    s.rect(last, 226, width, 46, fill=WARN_FILL, stroke=WARN_LINE, width=1.5, rx=8)
+    s.text(last + width / 2, 254, t("error, exit code 1", "エラー、終了コード 1"), size=13.5, anchor="middle", weight="bold")
     for x in xs[:-1]:
-        arrow(s, [(x + 90, 150), (x + 90, 222)], color=ACCENT, name="ok", width=2)
-    s.text(118, 190, t("converged", "収束"), size=12, fill=ACCENT)
-    arrow(s, [(720, 150), (720, 188), (610, 188), (610, 222)], color=ACCENT, name="ok", width=2)
-    arrow(s, [(810, 150), (810, 222)], color=WARN, name="ng", width=2)
-    s.text(818, 190, t("fails", "失敗"), size=12, fill=WARN)
-    s.text(20, 34, t("Steps 2 to 4 run only after a failure, each named in a warning. OP_FALLBACK=0 leaves them out.",
-                     "2 から 4 は失敗したときだけ動き、それぞれ警告に出る。OP_FALLBACK=0 で省ける。"), size=12.5, fill=MUTED)
-    s.text(20, 308, t("A node without a DC path to ground makes the matrix singular, and no step here mends that: add the path.",
-                      "グラウンドへの直流の経路がないノードがあると行列は特異になり、どの段階でも直らない。経路を足す。"),
+        arrow(s, [(x + width / 2, 150), (x + width / 2, 222)], color=ACCENT, name="ok", width=2)
+    s.text(xs[0] + width / 2 + 8, 190, t("converged", "収束"), size=12, fill=ACCENT)
+    arrow(s, [(last + 36, 150), (last + 36, 188), (last - 58, 188), (last - 58, 222)], color=ACCENT, name="ok", width=2)
+    arrow(s, [(last + 120, 150), (last + 120, 222)], color=WARN, name="ng", width=2)
+    s.text(last + 128, 190, t("fails", "失敗"), size=12, fill=WARN)
+    s.text(20, 34, t("Steps 2 to 5 run only after a failure, each named in a warning. OP_FALLBACK=0 leaves them out.",
+                     "2 から 5 は失敗したときだけ動き、それぞれ警告に出る。OP_FALLBACK=0 で省ける。"), size=12.5, fill=MUTED)
+    s.text(20, 308, t("A node without a DC path to ground makes the matrix singular. No step here mends that, and 4 and 5 are "
+                      "left out: add the path.",
+                      "グラウンドへの直流の経路がないノードがあると行列は特異になる。どの段階でも直らず、4 と 5 は試さない。経路を足す。"),
            size=12.5, fill=MUTED)
     save(s, out, "op-fallback", ja)
 

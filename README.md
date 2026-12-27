@@ -48,11 +48,11 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-27 commit `4661d8b` passed all of its 2,457 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) installs ngspice and runs that test too. What `main` has beyond v0.0.3 is in the [changelog](CHANGELOG.md#unreleased).
+On 2026-12-27 commit `acb01fb` passed all of its 2,460 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) installs ngspice and runs that test too. What `main` has beyond v0.0.3 is in the [changelog](CHANGELOG.md#unreleased).
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64, GCC 16.2.0, ngspice 47 (`4661d8b`, local) | 2,457 | 2,457 | 0 | 0 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`acb01fb`, local) | 2,460 | 2,460 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)) | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC, ngspice 42 ([v0.0.3, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)) | 2,424 | 2,424 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.2](https://github.com/kurochan001/kirimaspice/actions/runs/51606104926)) | 2,070 | 2,069 | 0 | 1 | 0 |
@@ -199,7 +199,7 @@ releases (1993 and 1983).
 | Integration | Backward Euler, trapezoidal, BDF2, BDF3, NDF2, TR-BDF2 | Trapezoidal, Gear up to order 6 | Order limit from 1 to 5; formulas not confirmed | Modified trapezoidal (default), trapezoidal, Gear | Trapezoidal, Gear | Trapezoidal, Gear | Not confirmed |
 | Time step | Fixed by default; from the truncation error with `ADAPTIVE_STEP=1` | Chosen by the program | Not confirmed | Not confirmed | Chosen from the error | Not confirmed | Not confirmed |
 | Linear solver | KLU | Sparse 1.3 (default), KLU | KLU, KSparse, SuperLU, AztecOO, Belos, ShyLU | Its own sparse solver, Normal or Alternate | Not confirmed | Sparse 1.3 | Not confirmed |
-| When Newton's method does not reach the operating point | Gmin stepping, then source stepping, by itself | Gmin stepping, then source stepping, by itself | Gmin and source stepping, MOSFET continuation, pseudo-transient | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+| When Newton's method does not reach the operating point | Gmin stepping, source stepping, then a pseudo-transient, by itself | Gmin stepping, then source stepping, by itself | Gmin and source stepping, MOSFET continuation, pseudo-transient | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Parallel work | OpenMP: frequency points of AC, some vector operations | OpenMP in BSIM3, BSIM4 and SOI models; CUSPICE for GPUs | MPI | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 
 No table here compares speed: see [How fast is it?](docs/FAQ.md#how-fast-is-it)

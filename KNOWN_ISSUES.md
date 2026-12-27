@@ -416,11 +416,6 @@ says otherwise.
   only if the output has a single one within the bounds; start from other values
   to look for others. `BOBYQA` and `NELDERMEAD` take no `CONSTRAINT`.
   The optimum is printed and does not change the results of the other analyses.
-- **The operating point of some amplifiers with positive feedback is not found,** and the program ends with
-  `DC analysis failed to converge`. Of 3600 direct-coupled amplifiers of two to eight bipolar transistors with random values,
-  14 fail (run 2026-12-27). All have an even number of stages and a resistor from the output to the input. Gmin stepping comes to a conductance
-  that it does not pass even in steps of 0.1 %; that the solution it follows ends there is likely, but not confirmed. ngspice-47 solves all 14.
-  A `.NODESET` for one node, such as the output, near its voltage helps in each of them.
 
 ## Device models
 

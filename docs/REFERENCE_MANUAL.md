@@ -2893,9 +2893,9 @@ number and a fraction for a whole number give a warning and are ignored.
 | `DYN_GMIN_STALL`, `DYN_GMIN_IMPROVE`, `DYN_GMIN_TARGET` | 4, 0.1, 1e-9 | its control |
 | `CONTINUATION` | 0 | 1 turns continuation on |
 | `CONTINUATION_STEPS`, `CONTINUATION_START` | 8, 0.05 | its steps and starting value |
-| `PSEUDO_TRANSIENT` | 0 | 1 turns the pseudo-transient on |
-| `PSEUDO_DT`, `PSEUDO_STEPS`, `PSEUDO_CAP` | 1e-9, 30, 1e-12 | its step, count and capacitance |
-| `OP_FALLBACK` | 1 | when Newton's method alone does not reach an operating point (also at a DC sweep point and before a transient), Gmin stepping and then source stepping are tried, with the settings above, and last, when the iteration does not settle, Gmin stepping from 10 mS with a step per decade; 0 leaves the failure. `GMIN_STEPPING=1` or `SOURCE_STEPPING=1` runs that method alone instead |
+| `PSEUDO_TRANSIENT` | 0 | 1 tries the pseudo-transient right after Newton's method, before the other aids: the circuit with a capacitor from every node to ground, followed in time until it is at rest |
+| `PSEUDO_DT`, `PSEUDO_STEPS`, `PSEUDO_CAP` | 1e-9, 200, 1e-12 | its first step (s), the most steps, and the capacitance (F). A step is ten times as long as the one before, or as short where it does not converge; after the most steps the circuit is solved without the capacitors |
+| `OP_FALLBACK` | 1 | when Newton's method alone does not reach an operating point (also at a DC sweep point and before a transient), Gmin stepping and then source stepping are tried, with the settings above, and then, when the iteration does not settle, Gmin stepping from 10 mS with a step per decade and last the pseudo-transient; 0 leaves the failure. `GMIN_STEPPING=1` or `SOURCE_STEPPING=1` runs that method alone instead |
 | `SAVECURRENTS` | 0 | 1, or the name alone, puts the [currents of all elements](#save-the-currents-of-all-elements) in the output files, as in ngspice |
 | `VOLTAGE_LIMITING` | 1 | limiting of the junction, gate and drain voltages between iterations; 0 turns it off |
 

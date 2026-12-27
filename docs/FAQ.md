@@ -632,10 +632,10 @@ points on either side.
 
 ### What can I do when the operating point does not converge?
 
-The program has already tried Gmin stepping and source stepping by itself
-when it reports the failure:
+The program has already tried Gmin stepping, source stepping and a
+pseudo-transient by itself when it reports the failure:
 
-![Newton's method comes first. If it fails, Gmin stepping, source stepping and Gmin stepping by decades follow; the first that converges gives the operating point, and if none does the program exits with code 1.](figures/op-fallback.svg)
+![Newton's method comes first. If it fails, Gmin stepping, source stepping, Gmin stepping by decades and a pseudo-transient follow; the first that converges gives the operating point, and if none does the program exits with code 1.](figures/op-fallback.svg)
 
 Read the last error line first. It tells the two cases apart:
 
@@ -652,8 +652,8 @@ When it does not settle, in this order:
 2. Give a starting point near the answer with
    `.NODESET V(out)=2.5`.
 3. Raise the iteration limit with `.OPTIONS ITL1=500`.
-4. Choose another method: `DYN_GMIN=1`, `CONTINUATION=1` or
-   `PSEUDO_TRANSIENT=1` ([User Manual](USER_MANUAL.md#help-the-operating-point-converge)).
+4. Choose another method: `DYN_GMIN=1` or `CONTINUATION=1`
+   ([User Manual](USER_MANUAL.md#help-the-operating-point-converge)).
 5. Cut the circuit down until it converges. If the part that fails is an
    SCR or a TRIAC near its holding current, see
    [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models).

@@ -473,11 +473,13 @@ flowchart TD
 `DCSolver::solve` (`src/solvers/dc_solver.cpp`) runs, in this order of
 preference, source stepping, gmin stepping or continuation when an option
 asks for it, and otherwise `solve_standard`, the Newton loop; with
-`PSEUDO_TRANSIENT=1`, pseudo-transient continuation is its fallback (it is
-off by default). When these fail, `solve_with_fallback` tries gmin
+`PSEUDO_TRANSIENT=1`, the pseudo-transient follows it at once, before the
+other aids. When these fail, `solve_with_fallback` tries gmin
 stepping and then source stepping, unless `OP_FALLBACK=0`. Where the
 iteration still does not settle, it tries gmin stepping by decades from
-10 mS. A step that fails is halved, from the last one that converged.
+10 mS, and last the pseudo-transient (`solve_with_pseudo_transient`), each
+step of which has to converge. A step of gmin stepping that fails is
+halved, from the last one that converged.
 Gmin stepping and dynamic gmin end with a solve of the
 circuit without their shunt to ground, so a circuit with no path to
 ground fails with them as without them.

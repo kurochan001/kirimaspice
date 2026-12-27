@@ -184,6 +184,8 @@ Small items with a direct effect on netlists written for ngspice.
   `.OPTIONS OP_FALLBACK=0` to turn it off); a circuit that converges
   without them keeps its result. What ngspice-47 does by default is not
   confirmed.
+- [x] **The operating point of amplifiers with positive feedback** (S): the pseudo-transient, whose
+  steps now have to converge, is the last of the aids (`DCSolver::solve_with_pseudo_transient`).
 - [x] **Junction GMIN in the remaining device models** (M). The diode, the JFET, the bipolar transistor and BSIM4 now take `.OPTIONS GMIN` too, through one function (`Device::set_junction_gmin`). Level 3 takes it since its bulk junctions were added (below). BSIM3 takes it since BSIM3v3 replaced the simplified model (below).
 - [x] **GMIN across the junctions of the bipolar transistor** (S), where ngspice-47 puts it: in parallel with each junction, outside the gains and the base charge.
 - [x] **The substrate junction of a bipolar transistor with three terminals** (S), as a person decided on 2026-12-22: its substrate is ground, and its junction carries GMIN there, as in ngspice-47.
