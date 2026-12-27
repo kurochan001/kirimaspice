@@ -103,6 +103,16 @@ class ControlLoad(unittest.TestCase):
                      "deriv(y)[1] = 3", "onoise_total = 2", "Frequency (Hz)\tvm(b)", "1000\t5", "2000\t10", "vdb(b)[1] = 20", "m = 10"):
             self.assertIn(line + "\n", text)
 
+    def test_the_names_of_the_plots(self):
+        """By a word in the kind, the first of several, as ngspice-47 names them (run 2026-12-27)"""
+        kinds = {"Operating Point": "op", "DC Operating Point": "op", "DC Sweep": "dc", "DC transfer characteristic": "dc", "Transfer Function": "tf",
+                 "My transient": "tran", "Function and Transient": "tran", "AC and DC": "dc", "AC Noise": "ac", "Integrated Noise": "noise",
+                 "Pole-Zero Analysis": "pz", "Harmonic Balance": "harm", "Corners": "unknown"}
+        self.write("ref.raw", *(raw_plot(kind, TRAN, TRAN_POINTS, title=f"plot {k}") for k, kind in enumerate(kinds)))
+        named = re.findall(r"([a-z]+)\d+\tplot (\d+) ", self.run_deck("load ref.raw\nsetplot"))
+        self.assertEqual({list(kinds)[int(k)]: word for word, k in named}, kinds)
+        self.assertEqual(self.warnings, [])
+
     def test_the_spectrum_of_a_file(self):
         """fft takes even times of a file, and linearize a transient of the netlist"""
         self.write("ref.raw", raw_plot("Transient Analysis", TRAN[:2], [[k * 1e-3, 3.0] for k in range(4)]))

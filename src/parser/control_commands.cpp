@@ -2427,15 +2427,18 @@ static void request_touchstone_file(ControlBindings& bindings, const ControlComm
     bindings.request_of(*current).data_files.push_back(std::move(file));
 }
 
-// The name of a plot of load before its number, as ngspice-47 has it (run 2026-12-27): that of
-// the analysis whose title it begins like, tran of Transient Analysis (linearized)
+// The name of a plot of load before its number, by the first of these words that its kind holds,
+// as ngspice-47 has it (run 2026-12-27): op of DC Operating Point. psd is here only.
 static std::string word_of_plot(const std::string& type) {
-    const auto begins_with = [&](std::string word) { return util::to_lower_copy(type).starts_with(util::to_lower_copy(std::move(word))); };
-    for (const auto& [kind, word] : ControlBindings::kPlotNames) {
-        const auto title = solvers::plot_title(kind);
-        if (begins_with(title.substr(0, title.find(' ')))) return word;
-    }
-    return begins_with("integrated noise") ? "noise" : begins_with("psd") ? "sp" : "unknown";
+    static constexpr std::pair<std::string_view, std::string_view> kWords[] = {
+        {"transient", "tran"}, {"op", "op"},       {"function", "tf"},    {"d.c.", "dc"},     {"dc", "dc"},     {"transfer", "dc"},
+        {"a.c.", "ac"},        {"ac", "ac"},       {"pz", "pz"},          {"pole-zero", "pz"}, {"disto", "disto"}, {"dist", "dist"},
+        {"noise", "noise"},    {"sens", "sens"},   {"s.p.", "sp"},        {"sp", "sp"},       {"harm", "harm"}, {"periodic", "pss"},
+        {"psd", "sp"},
+    };
+    const auto kind = util::to_lower_copy(type);
+    const auto found = std::ranges::find_if(kWords, [&](const auto& entry) { return kind.contains(entry.first); });
+    return found == std::end(kWords) ? "unknown" : std::string(found->second);
 }
 
 // What a plot of a raw file gives the commands
