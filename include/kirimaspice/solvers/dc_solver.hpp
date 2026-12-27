@@ -163,10 +163,10 @@ private:
     /// Continuation (homotopy) method wrapper
     ConvergenceStatus solve_with_continuation(DenseVector& solution, SolverStats& stats);
 
-    /// Pseudo-transient fallback
+    /// From initialize_solution, with a capacitor at every node, in time to
+    /// the state of rest (PSEUDO_TRANSIENT=1)
     ConvergenceStatus solve_with_pseudo_transient(DenseVector& solution, SolverStats& stats);
 
-    void apply_pseudo_capacitance_terms(Real capacitance, Real timestep, const DenseVector& prev_state);
     void set_initial_guess_override(const DenseVector& guess);
     void clear_initial_guess_override();
     /// Newton's method from `initial_guess` (without one, from

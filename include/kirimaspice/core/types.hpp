@@ -1093,8 +1093,8 @@ struct SimulationConfig {
 
         // Pseudo-transient fallback
         bool enable_pseudo_transient = false;        ///< Enable pseudo-transient after Newton failure
-        Real pseudo_transient_dt = 1e-9;             ///< Artificial timestep [s]
-        std::uint32_t pseudo_transient_steps = 30;   ///< Number of pseudo steps
+        Real pseudo_transient_dt = 1e-9;             ///< First artificial timestep [s]
+        std::uint32_t pseudo_transient_steps = 200;  ///< Most pseudo steps
         Real pseudo_transient_capacitance = 1e-12;   ///< Virtual capacitance to ground [F]
 
         // Voltage Limiting

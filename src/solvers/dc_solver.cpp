@@ -1202,68 +1202,79 @@ ConvergenceStatus DCSolver::solve_with_continuation(DenseVector& solution, Solve
     return status;
 }
 
-void DCSolver::apply_pseudo_capacitance_terms(Real capacitance, Real timestep, const DenseVector& prev_state) {
-    if (capacitance <= 0.0 || timestep <= 0.0) {
-        return;
-    }
-
-    Real coeff = capacitance / timestep;
-    std::uint32_t num_nodes = mna_.num_nodes;
-    for (std::uint32_t i = 0; i < num_nodes; ++i) {
-        mna_.G.add_entry(i, i, coeff);
-        if (i < mna_.b.size() && i < prev_state.size()) {
-            mna_.b[i] += coeff * prev_state[i];
-        }
-    }
-}
-
+// The circuit with a capacitor C from every node to ground, followed in time
+// by the backward Euler rule until it is at rest: each step holds the nodes at
+// their last voltages through C / h. The solution of Gmin stepping can end at
+// a conductance above 0 (a fold), and no smaller step passes that point; in
+// time the voltages move on from there to the solution that is left.
+// A step that does not converge is taken again, ten times shorter.
 ConvergenceStatus DCSolver::solve_with_pseudo_transient(DenseVector& solution, SolverStats& stats) {
-    spdlog::info("Starting pseudo-transient fallback (dt={:.3e}, steps={})",
-                 config_.dc.pseudo_transient_dt, config_.dc.pseudo_transient_steps);
-
-    DenseVector state = solution;
-    if (state.empty()) {
-        initialize_solution(state);
-    }
-
-    DenseVector prev_state = state;
-    Real dt = std::max(config_.dc.pseudo_transient_dt, 1e-15);
-    Real cap = std::max(config_.dc.pseudo_transient_capacitance, 1e-18);
-
-    for (std::uint32_t step = 0; step < config_.dc.pseudo_transient_steps; ++step) {
-        build_mna_system(prev_state);
-        apply_pseudo_capacitance_terms(cap, dt, prev_state);
-
-        bool factorize_ok;
-        if (step == 0) {
-            factorize_ok = lin_solver_->analyze_and_factorize(mna_.G);
-        } else {
-            factorize_ok = lin_solver_->refactorize(mna_.G);
-            if (!factorize_ok) {
-                factorize_ok = lin_solver_->analyze_and_factorize(mna_.G);
+    constexpr Real kShortest = 1e6, kLongest = 1e-12;  // C / h [S]; below, no capacitor is left
+    const auto max_iterations = config_.dc.max_iterations;
+    // Of one step, and of the last
+    const std::uint32_t of_step = 50, of_last = std::max(max_iterations, of_step);
+    const auto held_before = held_nodes_;
+    stats = SolverStats{};
+    DenseVector x;
+    initialize_solution(x);
+    Real hold = std::max(config_.dc.pseudo_transient_capacitance, 1e-18) /
+                std::max(config_.dc.pseudo_transient_dt, 1e-15);
+    std::uint32_t steps = 0, failed = 0;
+    while (hold < kShortest) {
+        // After the steps allowed, one without capacitors in any case
+        const bool last = steps >= config_.dc.pseudo_transient_steps;
+        const bool released = last || hold < kLongest;
+        ++steps;
+        if (!released) {
+            for (std::uint32_t row = 0; row < mna_.num_nodes; ++row) {
+                if (std::ranges::none_of(held_before, [row](const HeldNode& h) { return h.row == row; })) {
+                    held_nodes_.push_back({row, x[row], hold});
+                }
             }
         }
-        if (!factorize_ok) {
-            spdlog::warn("Pseudo-transient factorization failed: {}",
-                         factorization_failure(circuit_, *lin_solver_));
-            return ConvergenceStatus::SINGULAR_MATRIX;
+        // As in solve_by_warming: a step that fails must not leave the
+        // limiting of voltages far away
+        std::vector<devices::Device::Checkpoint> states;
+        for (const auto& device : circuit_.get_devices()) {
+            if (auto state = device->checkpoint()) states.push_back(std::move(state));
         }
-
-        DenseVector x_new;
-        if (!lin_solver_->solve(mna_.b, x_new)) {
-            spdlog::warn("Pseudo-transient linear solve failed: {}", lin_solver_->last_error());
-            return ConvergenceStatus::NUMERICAL_ERROR;
+        DenseVector next;
+        SolverStats step;
+        config_.dc.max_iterations = released ? of_last : of_step;
+        ConvergenceStatus status;
+        {
+            const util::QuietLog quiet(spdlog::level::off);
+            status = solve_standard(next, step, &x);
         }
-        prev_state = x_new;
+        config_.dc.max_iterations = max_iterations;
+        held_nodes_ = held_before;
+        stats.total_iterations += step.total_iterations;
+        stats.jacobian_evals += step.jacobian_evals;
+        stats.linear_solves += step.linear_solves;
+        stats.function_evals += step.function_evals;
+        const bool converged = status == ConvergenceStatus::SUCCESS;
+        spdlog::debug("Pseudo-transient: step {} at C/h={:.3e} S {} in {} iterations", steps, hold,
+                      converged ? "converged" : "failed", step.total_iterations);
+        if (converged) {
+            x = std::move(next);
+            if (released) {
+                spdlog::info("Pseudo-transient: at rest after {} steps ({} failed), {} iterations", steps, failed,
+                             stats.total_iterations);
+                solution = std::move(x);
+                last_solution_ = solution;
+                return ConvergenceStatus::SUCCESS;
+            }
+            hold /= 10.0;
+            continue;
+        }
+        if (last) break;
+        for (const auto& restore : states) restore();
+        hold *= 10.0;
+        ++failed;
     }
-
-    set_initial_guess_override(prev_state);
-    auto original_max_iter = config_.dc.max_iterations;
-    config_.dc.max_iterations = std::max<std::uint32_t>(original_max_iter, 25u);
-    auto status = solve_standard(solution, stats);
-    config_.dc.max_iterations = original_max_iter;
-    clear_initial_guess_override();
-    return status;
+    spdlog::warn("Pseudo-transient: not at rest after {} steps ({} failed)", steps, failed);
+    solution = std::move(x);
+    return ConvergenceStatus::MAX_ITERATIONS;
 }
 
 // ============================================================================
