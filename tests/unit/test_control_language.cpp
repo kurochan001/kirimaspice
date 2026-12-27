@@ -1,7 +1,8 @@
 // Copyright (c) 2026 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// The language of a .CONTROL block: the variables of set (src/parser/control_words.cpp). The rules are those of
+// The language of a .CONTROL block: the variables of set (src/parser/control_words.cpp)
+// and the commands that change the order of the others. The rules are those of
 // ngspice-47 (run 2026-12-27); where kirimaspice differs, the test says so.
 
 #include <gtest/gtest.h>
@@ -74,4 +75,55 @@ TEST(ControlWords, Plots) {
 // Those of the options too
 TEST(ControlWords, Options) {
     EXPECT_EQ(printed("set temp = 50 wr_singlescale\noption gmin = 1p\necho $temp $wr_singlescale $gmin $?batchmode"), "50 TRUE 1e-12 1\n");
+}
+
+// ---- continue, goto and label
+
+TEST(ControlFlow, Continue) {
+    EXPECT_EQ(printed("foreach x 1 2 3\nif $x = 2\ncontinue\nend\necho $x\nend"), "1\n3\n");
+    EXPECT_EQ(printed("let k = 0\nrepeat 3\nlet k = k+1\nif k = 2\ncontinue\nend\necho $&k\nend"), "1\n3\n");
+    // The test comes first, also at the end of dowhile
+    EXPECT_EQ(printed("let k = 0\nwhile k < 3\nlet k = k+1\nif k = 2\ncontinue\nend\necho $&k\nend"), "1\n3\n");
+    EXPECT_EQ(printed("let k = 0\ndowhile k < 2\nlet k = k+1\nif k = 2\ncontinue\nend\necho $&k\nend\necho end"), "1\nend\n");
+}
+
+TEST(ControlFlow, ContinueAnOuterLoop) {
+    const std::string loops = "foreach x 1 2\nforeach y 1 2 3\nif $y = 2\ncontinue {}\nend\necho $x $y\nend\necho a $x\nend\necho end";
+    const auto with = [&](const std::string& levels) { return std::string(loops).replace(loops.find("{}"), 2, levels); };
+    EXPECT_EQ(printed(with("2")), "1 1\n2 1\nend\n");
+    // The innermost loop. Here ngspice-47 goes on with the outer one, as after
+    // continue 2, when the command stands in an if of an inner loop; without the
+    // if, and with break, it takes the innermost
+    EXPECT_EQ(printed(with("")), "1 1\n1 3\na 1\n2 1\n2 3\na 2\nend\n");
+    EXPECT_EQ(printed(with("3")), "1 1\nend\n[messages] CONTINUE requests 3 levels at loop depth 2\n");
+    EXPECT_EQ(printed("foreach x 1 2\ncontinue 0\necho $x\nend"),
+              "1\n2\n[messages] CONTINUE with zero levels has no effect\nCONTINUE with zero levels has no effect\n");
+    EXPECT_EQ(printed("continue\necho end"), "end\n[messages] CONTINUE requests 1 levels at loop depth 0\n");
+}
+
+TEST(ControlFlow, Goto) {
+    EXPECT_EQ(printed("goto Behind\necho no\nlabel behind\necho end"), "end\n");
+    EXPECT_EQ(printed("let k = 0\nlabel again\nlet k = k+1\necho $&k\nif k < 3\ngoto again\nend\necho end"), "1\n2\n3\nend\n");
+    EXPECT_EQ(printed("set where = there\ngoto $where\necho no\nlabel there"), "");
+    // Out of the loops, to a label behind or before them
+    EXPECT_EQ(printed("foreach x 1 2\nrepeat 2\necho $x\ngoto out\nend\nend\necho no\nlabel out\necho end"), "1\nend\n");
+    EXPECT_EQ(printed("let k = 0\nlabel again\nlet k = k+1\nforeach x 1 2\nif k = 1\ngoto again\nend\necho $&k $x\nend"), "2 1\n2 2\n");
+    // To the innermost label with the name
+    EXPECT_EQ(printed("foreach x 1 2\ngoto on\necho no\nlabel on\necho $x\nend\nlabel on\necho end"), "1\n2\nend\n");
+}
+
+TEST(ControlFlow, GotoWithoutItsLabel) {
+    EXPECT_EQ(printed("goto nowhere\necho end"), "end\n[messages] goto nowhere: there is no label nowhere outside of the blocks\n");
+    // Not into a block, and not into the other branch of an if
+    EXPECT_EQ(printed("goto in\nif 1\nlabel in\necho in\nend"), "in\n[messages] goto in: there is no label in outside of the blocks\n");
+    EXPECT_EQ(printed("if 1\ngoto in\necho no\nelse\nlabel in\necho no\nend\necho end"),
+              "end\n[messages] goto in: there is no label in in the blocks around it, which end here\n");
+    EXPECT_EQ(printed("foreach x 1 2\nif 1\ngoto nowhere\nend\necho no\nend\necho end"),
+              "end\n[messages] goto nowhere: there is no label nowhere in the blocks around it, which end here\n");
+    EXPECT_EQ(printed("goto\nlabel\necho end"), "end\n[messages] goto: goto takes the name of one label\nlabel: a label needs a name\n");
+}
+
+// ngspice-47 goes on for ever
+TEST(ControlFlow, EndlessGoto) {
+    EXPECT_EQ(printed("let k = 0\nlabel a\nlet k = k+1\ngoto a\necho $&k"), "10001\n[messages] goto a exceeded maximum iterations (10000)\n");
 }

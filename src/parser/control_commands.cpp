@@ -251,8 +251,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = ControlCommandType::REPEAT;
         // repeat <count>
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
-    } else if (keyword == "BREAK") {
-        cmd.type = ControlCommandType::BREAK;
+    } else if (keyword == "BREAK" || keyword == "CONTINUE" || keyword == "GOTO" || keyword == "LABEL") {
+        cmd.type = keyword == "BREAK" ? ControlCommandType::BREAK : keyword == "CONTINUE" ? ControlCommandType::CONTINUE
+                 : keyword == "GOTO" ? ControlCommandType::GOTO : ControlCommandType::LABEL;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "QUIT" || keyword == "EXIT") {
         cmd.type = ControlCommandType::QUIT;
@@ -449,8 +450,8 @@ struct ControlBindings {
         std::size_t reading;  // in this one of the readings
         std::vector<std::string> signals = {};  // its `all`, when that is not every signal of the circuit
     };
-    std::vector<Plot> plots;
     static constexpr const char* kConstants = "const";  // the plot before the first analysis
+    std::vector<Plot> plots;
     std::map<AnalysisRequest::Kind, std::size_t> named;  // the requests of the last reading that have a name
     int plot_number = 1;
     std::optional<Plot> current;  // that wrdata and write write from: the last, or that of setplot
@@ -1253,8 +1254,8 @@ struct ControlBindings {
         return next;
     }
 
-    bool expand_arguments(std::vector<std::string>& arguments) const {
     // Each word of a list, $v, is an argument
+    bool expand_arguments(std::vector<std::string>& arguments) const {
         std::vector<std::string> expanded;
         for (auto& argument : arguments) {
             bool list = false;
@@ -1571,7 +1572,6 @@ static bool set_command_variable(ControlBindings& bindings, const Setting& setti
     return true;
 }
 
-// set, unset and option. As in ngspice-47 (run 2026-12-27), set and option are
 // setplot <plot>: that wrdata, write and print take from here on, until the next analysis
 static void choose_plot(ControlBindings& bindings, std::vector<std::string> args) {
     if (!bindings.expand_arguments(args) || args.empty()) return;  // ngspice lists the plots
@@ -1597,6 +1597,7 @@ static void choose_plot(ControlBindings& bindings, std::vector<std::string> args
 // The variables that name the plots, which the program itself sets
 static const std::set<std::string> kPlotWords = {"CURPLOT", "CURPLOTNAME", "CURPLOTTITLE", "PLOTS"};
 
+// set, unset and option. As in ngspice-47 (run 2026-12-27), set and option are
 // one for an option of .OPTIONS, which they change from the next analysis on.
 // Every one of them can be read by its name, $x.
 static void change_settings(ControlBindings& bindings, const ControlCommand& cmd) {
@@ -1629,9 +1630,9 @@ static void change_settings(ControlBindings& bindings, const ControlCommand& cmd
                 continue;
             }
         }
-        // Read here for the messages, and for the temperature, which is that of the whole reading
         bindings.words.insert_or_assign(key, ControlWords::read(setting.value));
         if (set_command_variable(bindings, setting, on)) continue;
+        // Read here for the messages, and for the temperature, which is that of the whole reading
         ParseState state;
         state.config = &config;
         state.line_number = cmd.line_number;
@@ -2090,22 +2091,93 @@ static void print_fourier(ControlBindings& bindings, const ControlCommand& cmd) 
     }
 }
 
-// More loops than any block nests: each loop leaves and passes the rest on
-// (BREAK asks for at most its own depth)
-constexpr size_t kLeaveControlBlock = std::numeric_limits<size_t>::max();
+// What a command makes of the order of the commands behind it
+struct Flow {
+    enum class Kind {
+        NEXT,      // the next one
+        BREAK,     // leaves `count` loops
+        CONTINUE,  // the next pass of the loop `count` - 1 loops around this one
+        JUMP,      // goes on at the command `count`, a label
+        LEAVE      // the end of the block
+    };
+    Kind kind = Kind::NEXT;
+    std::size_t count = 0;
+};
+
+// The labels that a goto can reach: those of the blocks around it, each branch of
+// an if for itself, from the innermost out, as in ngspice-47 (run 2026-12-27)
+class Labels {
+public:
+    explicit Labels(const std::vector<ControlCommand>& commands) : commands_(commands), around_(commands.size(), kOutside) {
+        std::size_t block = kOutside;  // the command that opens it
+        for (std::size_t k = 0; k < commands.size(); ++k) {
+            const auto type = commands[k].type;
+            const bool closes = type == ControlCommandType::END || type == ControlCommandType::ELSE;
+            if (closes && block != kOutside) block = around_[block];
+            around_[k] = block;
+            if (opens_control_block(type) || type == ControlCommandType::ELSE) block = k;
+        }
+    }
+
+    std::optional<std::size_t> from(std::size_t command, const std::string& name) const {
+        for (auto block = around_[command];; block = around_[block]) {
+            for (std::size_t k = 0; k < commands_.size(); ++k) {
+                if (around_[k] == block && commands_[k].type == ControlCommandType::LABEL && !commands_[k].args.empty() &&
+                    util::equals_icase(commands_[k].args.front(), name)) return k;
+            }
+            if (block == kOutside) return std::nullopt;
+        }
+    }
+
+    /// The end of the outermost block around a command, or the command outside of blocks
+    std::size_t end_of_blocks(std::size_t command) const {
+        if (around_[command] == kOutside) return command;
+        while (command < commands_.size() && (around_[command] != kOutside || commands_[command].type != ControlCommandType::END)) ++command;
+        return command;
+    }
+
+private:
+    static constexpr std::size_t kOutside = std::numeric_limits<std::size_t>::max();
+    const std::vector<ControlCommand>& commands_;
+    std::vector<std::size_t> around_;  // the block of each command
+};
+
+// The number of loops that break and continue name: the digits that begin the first
+// argument, as in ngspice-47, or nothing when it has no effect
+static std::optional<std::size_t> loops_to_leave(const ControlCommand& cmd, const char* name) {
+    if (cmd.args.empty()) return 1;
+    std::size_t levels = 0;
+    const auto& token = cmd.args.front();
+    if (std::from_chars(token.data(), token.data() + token.size(), levels).ec == std::errc::result_out_of_range) {
+        levels = std::numeric_limits<std::size_t>::max();
+    }
+    if (cmd.args.size() > 1) spdlog::warn("{} ignores arguments after '{}'", name, token);
+    if (levels > 0) return levels;
+    spdlog::warn("{} with zero levels has no effect", name);
+    return std::nullopt;
+}
+
+// The passes of a while or dowhile, and the jumps back of a goto
+constexpr int kMostPasses = 10000;
 
 // Read selected commands at every nesting depth with the same analysis and variable state.
-// The result is the number of enclosing loops still to leave.
-static size_t execute_commands_range(
+static Flow execute_commands_range(
     const std::vector<ControlCommand>& commands,
     size_t start, size_t limit, size_t depth,
-    ControlBindings& bindings)
+    ControlBindings& bindings, const Labels& labels, std::map<std::size_t, int>& jumps_back)
 {
+    // One pass of a loop. Returns whether it goes on; what leaves it is in `leaving`
+    Flow leaving;
     auto execute_loop_body = [&](size_t opener, size_t end) {
         for (const auto& [name, value] : bindings.variables) {
             bindings.evaluator().set_variable(name, value);
         }
-        return execute_commands_range(commands, opener + 1, end, depth + 1, bindings);
+        leaving = execute_commands_range(commands, opener + 1, end, depth + 1, bindings, labels, jumps_back);
+        if (leaving.kind != Flow::Kind::BREAK && leaving.kind != Flow::Kind::CONTINUE) return leaving.kind == Flow::Kind::NEXT;
+        if (--leaving.count > 0) return false;
+        const bool next = leaving.kind == Flow::Kind::CONTINUE;
+        leaving = {};
+        return next;
     };
 
     auto request_analysis = [&](const std::string& directive, const ControlCommand& cmd,
@@ -2133,7 +2205,18 @@ static size_t execute_commands_range(
     };
 
     size_t next_compound = start;
-    for (size_t i = start; i < limit; ++i) {
+    size_t i = start;
+    // Behind a loop: at its end, or at the label of a goto in it that stands here.
+    // Returns whether these commands end too
+    const auto leave = [&](size_t end) {
+        i = end;
+        if (leaving.kind == Flow::Kind::NEXT) return false;
+        if (leaving.kind != Flow::Kind::JUMP || leaving.count < start || leaving.count >= limit) return true;
+        i = leaving.count;
+        leaving = {};
+        return false;
+    };
+    for (; i < limit; ++i) {
         const auto& cmd = commands[i];
         if (depth == 0 && i >= next_compound && opens_control_block(cmd.type)) {
             next_compound = bindings.capture_repeat_counts(commands, i, limit);
@@ -2374,9 +2457,7 @@ static size_t execute_commands_range(
                 for (const auto& value_str : values) {
                     try {
                         bind_foreach_word(bindings, loop_var, value_str);
-                        const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
-                        if (levels > 1) return levels - 1;
-                        if (levels == 1) break;
+                        if (!execute_loop_body(i, static_cast<size_t>(end_index))) break;
                     } catch (const ParseError&) {
                         throw;
                     } catch (const std::exception& e) {
@@ -2384,8 +2465,7 @@ static size_t execute_commands_range(
                     }
                 }
 
-                // Skip to END
-                i = static_cast<size_t>(end_index);
+                if (leave(static_cast<size_t>(end_index))) return leaving;
                 break;
             }
 
@@ -2410,10 +2490,9 @@ static size_t execute_commands_range(
                 spdlog::info("{}: condition={}", name, condition);
 
                 // Execute while loop (with maximum iteration limit for safety)
-                const int MAX_ITERATIONS = 10000;
                 int iteration = 0;
 
-                while (iteration < MAX_ITERATIONS) {
+                while (iteration < kMostPasses) {
                     try {
                         // DOWHILE enters the body once before evaluating its condition.
                         if (!post_test || iteration > 0) {
@@ -2424,9 +2503,7 @@ static size_t execute_commands_range(
 
                         spdlog::debug("  {} iteration {}", name, iteration);
 
-                        const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
-                        if (levels > 1) return levels - 1;
-                        if (levels == 1) break;
+                        if (!execute_loop_body(i, static_cast<size_t>(end_index))) break;
 
                         iteration++;
                     } catch (const ParseError&) {
@@ -2437,12 +2514,11 @@ static size_t execute_commands_range(
                     }
                 }
 
-                if (iteration >= MAX_ITERATIONS) {
-                    spdlog::warn("{} loop exceeded maximum iterations ({})", name, MAX_ITERATIONS);
+                if (iteration >= kMostPasses) {
+                    spdlog::warn("{} loop exceeded maximum iterations ({})", name, kMostPasses);
                 }
 
-                // Skip to END
-                i = static_cast<size_t>(end_index);
+                if (leave(static_cast<size_t>(end_index))) return leaving;
                 break;
             }
 
@@ -2472,9 +2548,7 @@ static size_t execute_commands_range(
                     try {
                         spdlog::debug("  REPEAT iteration {}/{}", iteration + 1, repeat_count);
 
-                        const size_t levels = execute_loop_body(i, static_cast<size_t>(end_index));
-                        if (levels > 1) return levels - 1;
-                        if (levels == 1) break;
+                        if (!execute_loop_body(i, static_cast<size_t>(end_index))) break;
                     } catch (const ParseError&) {
                         throw;
                     } catch (const std::exception& e) {
@@ -2483,27 +2557,51 @@ static size_t execute_commands_range(
                     }
                 }
 
-                // Skip to END
-                i = static_cast<size_t>(end_index);
+                if (leave(static_cast<size_t>(end_index))) return leaving;
                 break;
             }
 
-            case ControlCommandType::BREAK: {
-                size_t levels = 1;
-                if (!cmd.args.empty()) {
-                    // ngspice-47 reads the leading decimal digits of the first argument.
-                    const auto& token = cmd.args.front();
-                    const auto parsed = std::from_chars(token.data(), token.data() + token.size(), levels);
-                    if (parsed.ec == std::errc::result_out_of_range) levels = std::numeric_limits<size_t>::max();
-                    if (parsed.ec == std::errc::invalid_argument) levels = 0;
-                    if (cmd.args.size() > 1) spdlog::warn("BREAK ignores arguments after '{}'", token);
+            case ControlCommandType::BREAK:
+                if (const auto levels = loops_to_leave(cmd, "BREAK")) {
+                    if (*levels > depth) spdlog::warn("BREAK requests {} levels at loop depth {}", *levels, depth);
+                    if (depth > 0) return {Flow::Kind::BREAK, std::min(*levels, depth)};
                 }
-                if (levels == 0) {
-                    spdlog::warn("BREAK with zero levels has no effect");
-                } else {
-                    if (levels > depth) spdlog::warn("BREAK requests {} levels at loop depth {}", levels, depth);
-                    if (depth > 0) return std::min(levels, depth);
+                break;
+
+            case ControlCommandType::CONTINUE:
+                // Out of all loops, when there are not so many, as in ngspice-47
+                if (const auto levels = loops_to_leave(cmd, "CONTINUE")) {
+                    if (*levels <= depth) return {Flow::Kind::CONTINUE, *levels};
+                    spdlog::warn("CONTINUE requests {} levels at loop depth {}", *levels, depth);
+                    if (depth > 0) return {Flow::Kind::BREAK, depth};
                 }
+                break;
+
+            case ControlCommandType::LABEL:
+                if (cmd.args.empty()) spdlog::warn("{}: a label needs a name", cmd.raw_command);
+                break;
+
+            case ControlCommandType::GOTO: {
+                auto args = cmd.args;
+                if (!bindings.expand_arguments(args)) break;
+                if (args.size() != 1) {
+                    spdlog::error("{}: goto takes the name of one label", cmd.raw_command);
+                    break;
+                }
+                auto label = labels.from(i, args.front());
+                if (!label) {
+                    // Behind the blocks around it, as in ngspice-47
+                    label = labels.end_of_blocks(i);
+                    spdlog::error("{}: there is no label {} {}", cmd.raw_command, args.front(),
+                                  *label == i ? "outside of the blocks" : "in the blocks around it, which end here");
+                    if (*label == i) break;
+                }
+                if (*label < i && ++jumps_back[i] > kMostPasses) {
+                    spdlog::warn("{} exceeded maximum iterations ({})", cmd.raw_command, kMostPasses);
+                    break;
+                }
+                leaving = {Flow::Kind::JUMP, *label};
+                if (leave(i)) return leaving;
                 break;
             }
 
@@ -2512,14 +2610,14 @@ static size_t execute_commands_range(
                 // follows is not read. The requests before it run, and the
                 // directives of the netlist, whatever the block holds.
                 spdlog::info("QUIT: the rest of the .CONTROL block is skipped");
-                return kLeaveControlBlock;
+                return {Flow::Kind::LEAVE};
 
             default:
                 spdlog::warn("Unknown command type: {}", cmd.raw_command);
                 break;
         }
     }
-    return 0;
+    return {};
 }
 
 // The commands of the .CONTROL block of readings.front(). Each reset adds a reading
@@ -2535,7 +2633,9 @@ void execute_control_commands(std::vector<std::unique_ptr<ControlledNetlist>>& r
     ControlBindings bindings{.readings = readings, .read = read, .variables = control_block.variables};
 
     try {
-        execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, bindings);
+        std::map<std::size_t, int> jumps_back;
+        execute_commands_range(control_block.commands, 0, control_block.commands.size(), 0, bindings,
+                               Labels(control_block.commands), jumps_back);
     } catch (const ControlBindings::CommandsEnd&) {
         spdlog::debug("The commands end before the block does");
     }

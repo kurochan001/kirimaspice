@@ -513,6 +513,9 @@ enum class ControlCommandType {
     NOISE,      ///< noise <output> <source> <frequency sweep>
     TF,         ///< tf <output> <source>
     BREAK,      ///< break [number of enclosing loops]
+    CONTINUE,   ///< continue [number of enclosing loops], the next pass of a loop
+    GOTO,       ///< goto <label>
+    LABEL,      ///< label <name>
     DOWHILE,    ///< dowhile <condition>, tested after the body
     DISTO,      ///< disto <dec|oct|lin> <npoints> <fstart> <fstop> [<f2overf1>]
     WRDATA,     ///< wrdata <file> <signal> ...
