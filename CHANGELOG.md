@@ -2,60 +2,97 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
-## Unreleased
+## v0.0.4 — 2026-12-28
 
-**Results of existing netlists can change:** a netlist whose `.control` block has `option temp=125` or `set reltol=1e-5`
-was computed with the settings of its lines before, and is computed with these now. One with `linearize`, `fft`, `fourier`,
-`save`, `altermod`, `continue`, `goto`, `psd`, `spec`, `setscale` or `load` follows these commands, one with several `sp` runs each, and `echo` and `print` with `> file` write that file. In an expression of its commands, a name such as `e` or `pi` is
-the voltage of the node with that name, if there is one, and not the constant. A JFET card with `LEVEL=2` was
-computed as level 1 and is another model now; one with `LEVEL=3` or another level that is not implemented is an error.
+This release runs many more commands of the `.control` blocks written for
+ngspice, among them `write`, `option`, `fft`, `altermod` and `load`. It
+computes JFET cards of level 2, finds operating points that v0.0.3 gave up, and
+writes the circuit of a netlist as JSON for other programs. It also corrects three
+faults of v0.0.3 that gave wrong results without a warning.
+Follow the [build instructions](README.md#building) for Linux or macOS.
+APIs, netlist syntax and output formats may still change during 0.x development.
 
-- **JFET cards with `LEVEL=2`** have the model of Parker and Skellern, as in ngspice, in every analysis. With
-  `NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`, V(gs) = −1 V and V(ds) = 5 V the drain current is 2.227 mA, that of ngspice-47;
-  it was 2.000 mA, with a warning. [JFET cards of level 2](docs/REFERENCE_MANUAL.md#jfet-cards-of-level-2)
-- **More operating points are found.** Some differential pairs of JFETs and some amplifiers of bipolar transistors ended with
-  `DC analysis failed to converge`. The gate voltages of a JFET are now limited between iterations as in SPICE, and Gmin
-  stepping goes on with smaller steps where one fails. A circuit with several solutions can come to another one of them.
-- **The pseudo-transient is the last of the convergence aids,** and is tried by itself. It finds the operating point of amplifiers with
-  positive feedback where Gmin stepping stops. Each of its steps now has to converge: `PSEUDO_STEPS` is the most steps, 200 by
-  default (30 before), and `PSEUDO_DT` the first step. [Options](docs/REFERENCE_MANUAL.md#options)
-- **Spectra in a `.control` block:** `linearize` gives a transient even times, `fft v(b)` computes its spectrum, with eight windows of
-  `set specwindow=`, and `fourier 1k v(b)` prints the harmonics as `.FOUR` does. The values are those of ngspice-47. The commands were named in a
-  warning before. [Spectra in a control block](docs/REFERENCE_MANUAL.md#spectra-in-a-control-block)
-- **`print b` and `v1#branch`** in the commands read `v(b)` and `i(v1)`, as in ngspice. They were an error or were left out.
-- **The command `save v(b)`** adds signals to those of `.SAVE` for the analyses after it.
-- **The functions `avg()` and `norm()`** of `let` and `print`: the running mean, and a waveform over its largest magnitude.
-- **Variables, functions and jumps in a `.control` block:** `set v = ( 1k 2k )` with `$v[2]`, `$#v` and `$?v`, `define last(x) x[length(x)-1]`,
+**Results of existing netlists can change:**
+
+| If a netlist has | Then |
+| --- | --- |
+| `option temp=125` or `set reltol=1e-5` in a `.control` block | the analyses after it are computed with this value; it had no effect |
+| `linearize`, `fft`, `fourier`, `save`, `altermod`, `continue`, `goto`, `psd`, `spec`, `setscale` or `load` there | the command is run; it was skipped with a warning |
+| several `sp` commands there | each is run, and not the last alone |
+| `echo` or `print` with `> file` there | the text goes to that file, and not to standard output |
+| a node with the name `e`, `pi` or `i`, and this name in an expression of the commands | it is the voltage of the node, and not the constant |
+| a JFET card with `LEVEL=2` | another model computes it; it was taken as level 1, with a warning |
+| a JFET card with `LEVEL=3` or another level that is not implemented | it stops with an error |
+| a circuit with several operating points | the program can come to another one of them |
+| the file name `inspect` | run it as `./inspect`; the word alone is a command now |
+
+The 68 netlists of the repository give the same results as with v0.0.3, but
+for three that use `linearize` and four that print into a file.
+
+### Faults of v0.0.3 that gave wrong results
+
+- **`set temp=77` in a `.control` block sets the temperature,** and `set reltol=1e-5` the option. Both were named as
+  not used, but in the log alone: a diode behind 1 kΩ at 1 V had 0.629 V, its value at 27 °C, and has 0.542 V now.
+  `set units=degrees` had no effect either: `cos(60)` was −0.95 and is 0.5. In v0.0.3, write `.TEMP 77` and `.OPTIONS RELTOL=1e-5` as lines of the
+  netlist, and give angles in radians.
+  [Other options in a control block](docs/REFERENCE_MANUAL.md#other-options-in-a-control-block)
+- **A node with the name `e`, `pi` or `i` is its voltage in the expressions of the commands,** as in ngspice. With 5 V at the node `e`, `e*2` was
+  5.44 and `if e > 4` was false. In v0.0.3, write `v(e)`.
+- **`set appendwrite` and `setplot` together keep all data of `wrdata`.** After `tran` and `ac`, a table of `tran` that was added
+  to a file begun with `ac` was lost. Now each file has what the commands wrote to it, in
+  the order of the analyses. In v0.0.3, give each table its own file.
+
+### Commands of a `.control` block
+
+- **The commands `option` and `set` change the options** and the temperature for the analyses after them, until a `reset`,
+  as in ngspice-47: `option temp=$t reltol=1e-5`.
+  [Other options in a control block](docs/REFERENCE_MANUAL.md#other-options-in-a-control-block)
+- **The command `write` writes raw files:** `write out.raw` has all signals of the analysis before
+  it, `write out.raw v(out) v(a)-v(b) p` those named, also expressions and waveforms of `let`, in the form of ngspice-47, binary or
+  with `set filetype=ascii` as text.
+  [Raw files of a control block](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)
+- **The command `load ref.raw`** reads the plots of a raw file, so that `v(out) - tran1.v(out)` compares the circuit with an earlier or a measured
+  result. [Raw files as a reference](docs/REFERENCE_MANUAL.md#raw-files-as-a-reference-load)
+- **Spectra:** `linearize` gives a transient even times, `fft v(b)` computes its spectrum, with eight windows of
+  `set specwindow=`, and `fourier 1k v(b)` prints the harmonics as `.FOUR` does. The values are those of ngspice-47.
+  `psd` gives the power density of a waveform, and `spec` its spectrum at chosen frequencies.
+  [Spectra in a control block](docs/REFERENCE_MANUAL.md#spectra-in-a-control-block)
+- **The commands read the results of `noise`, `tf`, `pz`, `sens`, `sp` and `disto`,** by the names of ngspice-47: `print inoise_total onoise_total_r1`,
+  `let g = transfer_function`, `pole(1)`, `db(S_2_1)`, and `meas sp fc when g=-3`. `wrs2p` writes the S-parameters of each `sp`.
+  [Results in a control block](docs/REFERENCE_MANUAL.md#results-of-noise-tf-pz-sens-sp-and-disto-in-a-control-block)
+- **Variables, functions and jumps:** `set v = ( 1k 2k )` with `$v[2]`, `$#v` and `$?v`, `define last(x) x[length(x)-1]`,
   `continue`, `goto`, `compose`, `strcmp`, the random numbers `sgauss()` and `sunif()` with `setseed`, and `set units=degrees`, as in ngspice-47.
-  Before, `$r` of `foreach` alone was read, and the commands were left out with a warning.
+  Before, `$r` of `foreach` alone was read.
   [Variables and functions in a control block](docs/REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block)
 - **Plots of variables and text files:** `setplot new`, `destroy`, `unlet`, `display`, `print line`, `print col`, and `echo` and `print` with `> file` or
   `>> file`, in the folder where the program was started or below it.
   [Plots and text files in a control block](docs/REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block)
-- **The command `altermod nm vto=0.6 kp=200u`** changes a model card for the analyses after it, also one in a subcircuit, `x1:nm`.
-- **The commands `option` and `set` change the options** and the temperature for the analyses after them, until a `reset`,
-  as in ngspice-47: `option temp=$t reltol=1e-5`. Before, `option` was named in a warning and `set temp=125`
-  only in the log, and neither had an effect.
-  [Other options in a control block](docs/REFERENCE_MANUAL.md#other-options-in-a-control-block)
-- **The command `write` of a `.control` block writes raw files:** `write out.raw` has all signals of the analysis before
-  it, `write out.raw v(out) v(a)-v(b) p` those named, also expressions and waveforms of `let`, in the form of ngspice-47, binary or
-  with `set filetype=ascii` as text. It was named in a warning before, and nothing was written.
-  [Raw files of a control block](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)
-- **The commands read the results of `noise`, `tf`, `pz`, `sens`, `sp` and `disto`,** by the names of ngspice-47: `print inoise_total onoise_total_r1`,
-  `let g = transfer_function`, `pole(1)`, `db(S_2_1)`, and `meas sp fc when g=-3`. Each `sp` command is run, not the last alone.
-  [Results in a control block](docs/REFERENCE_MANUAL.md#results-of-noise-tf-pz-sens-sp-and-disto-in-a-control-block)
-- **The command `load ref.raw`** reads the plots of a raw file, so that `v(out) - tran1.v(out)` compares the circuit with an earlier or a measured
-  result. [Raw files as a reference](docs/REFERENCE_MANUAL.md#raw-files-as-a-reference-load)
-- **The commands `psd` and `spec`** give the power density of a waveform, and its spectrum at chosen frequencies. `group_delay()` is the group delay in AC.
-- **The command `setscale v(in)`** puts a signal in place of the time in `print`, `meas`, `wrdata` and `write`; `settype` names the
-  quantity of a variable, and `wrs2p` writes the S-parameters of each `sp`.
-- **`kirimaspice inspect --format=json deck.cir`** writes the circuit of a netlist for another program: elements, terminals,
-  nets, models and subcircuits, each with its file, line and column. It solves nothing. A netlist with the name `inspect` is
-  now run as `./inspect`. [The circuit of a netlist as JSON](docs/INSPECT.md)
+- **`altermod nm vto=0.6 kp=200u`** changes a model card for the analyses after it, also one in a subcircuit, `x1:nm`.
+- **`save v(b)`** adds signals to those of `.SAVE` for the analyses after it.
+- **`setscale v(in)`** puts a signal in place of the time in `print`, `meas`, `wrdata` and `write`; `settype` names the
+  quantity of a variable.
+- **`print b` and `v1#branch`** read `v(b)` and `i(v1)`, as in ngspice. They were an error or were left out.
+- **The functions `avg()`, `norm()` and `group_delay()`:** the running mean, a waveform over its largest magnitude, and the group delay in AC.
 - A command that the program does not know gives one warning; it gave two.
-- `set appendwrite` and `setplot` together lost data of `wrdata`: after `tran` and `ac`, a table of the first that was added
-  to a file begun with the second was overwritten. Now each file has what the commands wrote to it, in
-  the order of the analyses.
+
+### Operating points and device models
+
+- **JFET cards with `LEVEL=2`** have the model of Parker and Skellern, as in ngspice, in every analysis. With
+  `NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`, V(gs) = −1 V and V(ds) = 5 V the drain current is 2.227 mA, that of ngspice-47;
+  it was 2.000 mA. [JFET cards of level 2](docs/REFERENCE_MANUAL.md#jfet-cards-of-level-2)
+- **More operating points are found.** Some differential pairs of JFETs and some amplifiers of bipolar transistors ended with
+  `DC analysis failed to converge`: 45 of 3,600 amplifiers with random values, and none of them now. The gate voltages of a JFET
+  are limited between iterations as in SPICE, and Gmin stepping goes on with smaller steps where one fails.
+- **The pseudo-transient is the last of the convergence aids,** and is tried by itself. It finds the operating point of amplifiers with
+  positive feedback where Gmin stepping stops. Each of its steps now has to converge: `PSEUDO_STEPS` is the most steps, 200 by
+  default (30 before), and `PSEUDO_DT` the first step. [Options](docs/REFERENCE_MANUAL.md#options)
+
+### The circuit of a netlist for other programs
+
+- **`kirimaspice inspect --format=json deck.cir`** writes the circuit of a netlist: elements, terminals,
+  nets, models and subcircuits, each with its file, line and column. It solves nothing. An editor can draw the
+  circuit from it. [The circuit of a netlist as JSON](docs/INSPECT.md)
+- The program contains [JSON for Modern C++](THIRD_PARTY_NOTICES.md) (MIT) for this command. The build fetched it before too, for a test.
 
 ## v0.0.3 — 2026-12-27
 

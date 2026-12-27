@@ -14,7 +14,7 @@
 kirimaspice は、開発初期のオープンソースの SPICE 回路シミュレータで、SystemVerilog シミュレータ
 [kirimasim](https://github.com/kurochan001/kirimasim) の姉妹プロジェクトです。SPICE のネットリストを読み、
 動作点、DC スイープ、過渡、AC、ノイズ、伝達関数、感度の解析を行い、結果を SPICE3 の raw ファイル、CSV、SSF、WAV で書き出します。
-最新のリリースは [v0.0.3](CHANGELOG.ja.md) で、v0.0.2 がエラーを出さずに結果をまちがえていた不具合を直しています。
+最新のリリースは [v0.0.4](CHANGELOG.ja.md) で、v0.0.3 が警告を出さずに結果をまちがえていた不具合を直しています。
 Linux または macOS でソースからビルドできます。
 設計判断に結果を使う前に、[既知の問題](KNOWN_ISSUES.ja.md)を確認してください。
 
@@ -44,14 +44,14 @@ Linux または macOS でソースからビルドできます。
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-27 に、コミット `b0b1e20` が、ngspice 47 を入れた macOS で CTest 全 2,525 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は ngspice を入れて、このテストも実行します。v0.0.3 の後に `main` に入ったものは[変更履歴](CHANGELOG.ja.md#未リリース)にあります。
+2026-12-28 に、v0.0.4 が、ngspice 47 を入れた macOS で CTest 全 2,525 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/52118224335) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は ngspice を入れて、このテストも実行します。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64、GCC 16.2.0、ngspice 47（`b0b1e20`、ローカル） | 2,525 | 2,525 | 0 | 0 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（v0.0.4、ローカル） | 2,525 | 2,525 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC・Clang の各ジョブ（[`97380e4`](https://github.com/kurochan001/kirimaspice/actions/runs/52118224335)、リリースノートの前） | 2,525 | 2,524 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)） | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC、ngspice 42（[v0.0.3、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)） | 2,424 | 2,424 | 0 | 0 | 0 |
-| Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.2](https://github.com/kurochan001/kirimaspice/actions/runs/51606104926)） | 2,070 | 2,069 | 0 | 1 | 0 |
 | Debian 13、GCC 14.2、ngspice 44.2（`13e1dbe`、ローカル） | 1,809 | 1,809 | 0 | 0 | 0 |
 
 ダイオードと BJT のテスト 6 件は、プロジェクトのモデルカードを使います。BSIM4 の 3 段インバータのテストは、
@@ -128,7 +128,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 開発元 | The kirimaspice Authors | ngspice の開発者 | Sandia National Laboratories | Analog Devices（当初は Linear Technology） | Qorvo | UC Berkeley | UC Berkeley |
 | 開始 | 2026 年 | 1999 年 | 1999 年。オープンソースは 6.0（2013 年）から | 1999 年 | 2023 年 | 1989 年 | 1975 年 |
-| 最新のリリース | [v0.0.3](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.3) | 47（2026 年 8 月） | 7.10（2025 年） | 26.1.1（Windows x64）、26.0.2（macOS） | 未確認 | 3f5（1993 年） | 2G6（1983 年） |
+| 最新のリリース | [v0.0.4](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.4) | 47（2026 年 8 月） | 7.10（2025 年） | 26.1.1（Windows x64）、26.0.2（macOS） | 未確認 | 3f5（1993 年） | 2G6（1983 年） |
 | 開発 | 継続中（初期段階） | 継続中 | 継続中 | 継続中 | 継続中 | 3f5 の後のリリースはない | 終了。2G6 が FORTRAN 版の最後 |
 | 言語 | C++23 | C | C++ | 未確認 | 未確認 | C | FORTRAN |
 | ライセンス | Apache-2.0 WITH LLVM-exception | 修正 BSD（一部のファイルは異なる） | GPL-3.0-or-later | フリーウェア（ソース非公開） | フリーウェア（ソース非公開）。商用利用も無料 | BSD（現在） | パブリックドメイン |

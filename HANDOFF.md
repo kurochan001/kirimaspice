@@ -1,10 +1,11 @@
-# 開発引き継ぎ（2026年12月27日更新）
+# 開発引き継ぎ（2026年12月28日更新）
 
-最新のリリースは v0.0.3（2026年12月27日、`b46b89c`）で、変更点は [リリースノート](CHANGELOG.ja.md) にある。`main` には、その後の変更が入っている。
+最新のリリースは v0.0.4（2026年12月28日）で、変更点は [リリースノート](CHANGELOG.ja.md) にある。
 
 ## 検証
 
-- `python3 tools/local_ci.py` は `b0b1e20` で 2,525 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-27）。
+- `python3 tools/local_ci.py` は v0.0.4 で 2,525 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-28）。
+- リリースノートの前の `97380e4` の [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/52118224335) は、GCC と Clang の両方で成功（2,525 件のうち、ngspice が要る 1 件をスキップ）。
 - v0.0.3 の [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は 2,424 件すべて成功。
 
 ## 12月20日版の残件の結果
@@ -33,7 +34,7 @@
 | 過渡解析の速さ：反復の始めと終わり、BSIM4 と BSIM3 の接線、波形ファイルの書き出し、電流則の確認、線形素子の行列の使い回し | `9417831`〜`8f8e499`、`09233f3`、`44f70dc` |
 | `.control`：波形の範囲、点への代入、`vector()` と `unitvec()` | `1dce0d3`〜`1acfdc6` |
 
-## v0.0.3 の後に加えたもの（未リリース）
+## v0.0.4 で加えたもの
 
 | 項目 | コミット |
 | --- | --- |
@@ -49,12 +50,13 @@
 | `.control`：`$x` とリスト、`continue`、`goto`、`altermod`、`define`、乱数、度の単位 | `3693028`〜`0b5663d` |
 | `.control`：`setplot new`、`destroy`、`unlet`、`compose`、`strcmp`、`display`、`print line`、`> file` | `7540b41`、`947d53b` |
 | `.control`：`noise`、`tf`、`pz`、`sens`、`sp`、`disto` の結果、`meas sp`、`psd`、`spec`、`setscale`、`load`、`wrs2p` | `6ec383a`〜`a60c7c2` |
+| ネットリストの回路を JSON で出す `inspect` | `c8febb5`、`b0b1e20` |
 
 ## 次の候補
 
 | 項目 | 状態 |
 | --- | --- |
-| kirimasim-vscode の S2：ネットリストの回路図を表示する | 必要な `kirimaspice inspect`（K1）は `b0b1e20` で実装（[形式](docs/INSPECT.ja.md)）。次は拡張機能の側の作業で、仕様案と承認から始める |
+| kirimasim-vscode の S7：回路図を描いてネットリストにする | ネットリストの回路図の表示（S2）は、[`inspect`](docs/INSPECT.ja.md) を使って拡張機能の `main` に入った（`3175e38`）。S7 は仕様案と承認から始める |
 | メッセージの行番号を、取り込んだファイルの中の行にする | [KNOWN_ISSUES](KNOWN_ISSUES.ja.md#コマンドラインと出力)。`inspect` の `error` と同じ対応表（`SourceLines`）を使える。案を示してから |
 | 過渡解析の速さの残り：積分の式をトランジスタの全電荷について 1 回にまとめる | まだ試していない。[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。効果を測り、案を示してから |
 | SCR と TRIAC の、保持電流より下での式 | 保留。モデル式を決めてから着手する |

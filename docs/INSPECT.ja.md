@@ -43,7 +43,7 @@ MN out in 0 0 NCH W=2u L=1u
 
 ```json
 {"schema": "kirimaspice.inspect/1",
- "tool": {"name": "kirimaspice", "version": "0.0.3"},
+ "tool": {"name": "kirimaspice", "version": "0.0.4"},
  "files": [{"path": "inverter.sp", "sha256": "…"}],
  "circuits": [{"name": "", "ports": [], "elements": [
    {"name": "MP", "kind": "pmos", "location": {"file": 0, "line": 4, "column": 1},
@@ -162,7 +162,7 @@ kirimasim と同じくバイト単位です。`.INCLUDE` や `.LIB` で取り込
 ## エラー
 
 ```json
-{"schema": "kirimaspice.inspect/1", "tool": {"name": "kirimaspice", "version": "0.0.3"},
+{"schema": "kirimaspice.inspect/1", "tool": {"name": "kirimaspice", "version": "0.0.4"},
  "files": [{"path": "deck.cir", "sha256": "…"}, {"path": "/work/parts.inc", "sha256": "…"}],
  "error": {"message": "Error parsing device 'R9': Invalid resistor syntax", "location": {"file": 1, "line": 2}}}
 ```

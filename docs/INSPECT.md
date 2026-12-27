@@ -45,7 +45,7 @@ Its output, with line breaks added, one of the four elements and one of its four
 
 ```json
 {"schema": "kirimaspice.inspect/1",
- "tool": {"name": "kirimaspice", "version": "0.0.3"},
+ "tool": {"name": "kirimaspice", "version": "0.0.4"},
  "files": [{"path": "inverter.sp", "sha256": "…"}],
  "circuits": [{"name": "", "ports": [], "elements": [
    {"name": "MP", "kind": "pmos", "location": {"file": 0, "line": 4, "column": 1},
@@ -171,7 +171,7 @@ is listed also where a condition may keep it from running.
 ## Errors
 
 ```json
-{"schema": "kirimaspice.inspect/1", "tool": {"name": "kirimaspice", "version": "0.0.3"},
+{"schema": "kirimaspice.inspect/1", "tool": {"name": "kirimaspice", "version": "0.0.4"},
  "files": [{"path": "deck.cir", "sha256": "…"}, {"path": "/work/parts.inc", "sha256": "…"}],
  "error": {"message": "Error parsing device 'R9': Invalid resistor syntax", "location": {"file": 1, "line": 2}}}
 ```

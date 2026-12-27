@@ -2,59 +2,93 @@
 
 [English](CHANGELOG.md) · [README](README.ja.md) · [既知の問題](KNOWN_ISSUES.ja.md)
 
-## 未リリース
+## v0.0.4 — 2026-12-28
 
-**既存のネットリストの結果が変わることがあります。** `.control` ブロックに `option temp=125` や `set reltol=1e-5` があるネットリストは、
-これまでネットリストの行の設定で計算していましたが、いまはこの値で計算します。`linearize`、`fft`、`fourier`、`save`、`altermod`、
-`continue`、`goto`、`psd`、`spec`、`setscale`、`load` も、書いてあれば働き、`sp` はいくつあってもすべて実行し、`> file` の付いた `echo` と `print` はそのファイルを書きます。コマンドの式の中の `e` や `pi` は、その名前のノードがあれば、定数ではなくノードの電圧になります。`LEVEL=2` の JFET のカードは、
-これまでレベル 1 として計算していましたが、別のモデルになります。`LEVEL=3` など、対応していないレベルの JFET のカードはエラーになります。
+ngspice 用に書いた `.control` ブロックのコマンドのうち、動くものが大きく増えました（`write`、`option`、`fft`、`altermod`、`load` など）。
+レベル 2 の JFET のカードを計算し、v0.0.3 では求まらなかった動作点も求め、ネットリストの回路をほかのプログラムのために JSON で書き出せます。
+v0.0.3 で、警告を出さずに結果をまちがえていた不具合も 3 件直しました。
+[ビルド手順](README.ja.md#ビルド)に従って、Linux または macOS でビルドしてください。0.x の開発中は、API、ネットリストの書き方、
+出力形式が変わることがあります。
 
-- **`LEVEL=2` の JFET のカードを、** ngspice と同じ Parker と Skellern のモデルで計算します。すべての解析で使えます。
-  `NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`、V(gs) = −1 V、V(ds) = 5 V でのドレイン電流は、ngspice-47 と同じ 2.227 mA です。
-  これまでは、警告を出して 2.000 mA としていました。[レベル 2 の JFET のカード](docs/REFERENCE_MANUAL.ja.md#レベル-2-の-jfet-のカード)
-- **動作点の求まる回路が増えました。** JFET の差動対とバイポーラトランジスタの増幅器には、`DC analysis failed to converge` で終わるものが
-  ありました。JFET のゲート電圧が反復の間に動く幅を SPICE と同じく制限し、Gmin ステッピングは、失敗したところから小さい段で続けます。
-  解が複数ある回路では、別の解になることがあります。
-- **収束の補助の最後に、疑似過渡を自動で試します。** Gmin ステッピングが途中で進めなくなる、正帰還のある増幅器の動作点も求まります。疑似過渡は 1 歩ごとに
-  収束させるようになりました。`PSEUDO_STEPS` は歩数の上限になり、既定値は 200 です（前は 30）。`PSEUDO_DT` は最初の刻みです。
-  [オプション](docs/REFERENCE_MANUAL.ja.md#オプション)
-- **`.control` ブロックでスペクトルを求められます。** `linearize` は過渡解析を等間隔の時刻の値にし、`fft v(b)` はスペクトルを
+**これまでのネットリストで、結果が変わることがあります。**
+
+| ネットリストにあるもの | 変わること |
+| --- | --- |
+| `.control` ブロックの `option temp=125` や `set reltol=1e-5` | その後の解析を、この値で計算します。これまでは効きませんでした |
+| `.control` ブロックの `linearize`、`fft`、`fourier`、`save`、`altermod`、`continue`、`goto`、`psd`、`spec`、`setscale`、`load` | コマンドを実行します。これまでは警告して飛ばしていました |
+| `.control` ブロックの複数の `sp` | 最後のものだけでなく、すべて実行します |
+| `.control` ブロックの、`> file` の付いた `echo` と `print` | 標準出力ではなく、そのファイルに書きます |
+| `e`、`pi`、`i` という名前のノードと、コマンドの式の中の同じ名前 | 定数ではなく、ノードの電圧になります |
+| `LEVEL=2` の JFET のカード | 別のモデルで計算します。これまでは、警告してレベル 1 として計算していました |
+| `LEVEL=3` など、対応していないレベルの JFET のカード | エラーで止まります |
+| 動作点が複数ある回路 | 別の動作点になることがあります |
+| `inspect` という名前のファイル | `./inspect` と指定します。`inspect` だけならコマンドになります |
+
+リポジトリのネットリスト 68 件の結果は、`linearize` を使う 3 件と、ファイルに `print` する 4 件を除いて、v0.0.3 と同じです。
+
+### v0.0.3 で結果をまちがえていた不具合
+
+- **`.control` ブロックの `set temp=77` で温度を、** `set reltol=1e-5` でオプションを変えられます。これまでは、使わない変数として
+  ログに記録するだけでした。1 V の電源に 1 kΩ を通してつないだダイオードの電圧は、27 °C での値の 0.629 V でしたが、いまは 0.542 V です。
+  `set units=degrees` も効かず、`cos(60)` は −0.95 でしたが、いまは 0.5 です。v0.0.3 では、`.TEMP 77` と `.OPTIONS RELTOL=1e-5` をネットリストの行に
+  書き、角度はラジアンで書いてください。
+  [control ブロックでオプションを変える](docs/REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)
+- **コマンドの式の中の `e`、`pi`、`i` は、その名前のノードがあれば、** ngspice と同じくノードの電圧になります。ノード `e` が 5 V のとき、
+  `e*2` は 5.44 になり、`if e > 4` は偽になっていました。v0.0.3 では `v(e)` と書いてください。
+- **`set appendwrite` と `setplot` を一緒に使っても、`wrdata` のデータが失われなくなりました。** `tran` と `ac` の後で、`ac` の表で始めた
+  ファイルに `tran` の表を書き足すと、`tran` の表が消えていました。いまは、コマンドが書いたものがすべて、解析の順に入ります。
+  v0.0.3 では、表ごとに別のファイルに書いてください。
+
+### `.control` ブロックのコマンド
+
+- **コマンド `option` と `set` で、その後の解析のオプションと温度を変えられます。** `option temp=$t reltol=1e-5` のように書き、
+  ngspice-47 と同じく `reset` まで働きます。
+  [control ブロックでオプションを変える](docs/REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)
+- **コマンド `write` で raw ファイルを書けます。** `write out.raw` は直前の解析の全部の信号を、
+  `write out.raw v(out) v(a)-v(b) p` は名指した信号を書きます。式と `let` の波形も書けます。形は ngspice-47 と同じで、
+  バイナリか、`set filetype=ascii` の後ならテキストです。
+  [control ブロックの raw ファイル](docs/REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)
+- **コマンド `load ref.raw`** で raw ファイルの中のプロットを読めます。`v(out) - tran1.v(out)` のように、前の結果や測定値と比べられます。
+  [raw ファイルを基準にして比べる](docs/REFERENCE_MANUAL.ja.md#raw-ファイルを基準にして比べるload)
+- **スペクトルを求められます。** `linearize` は過渡解析を等間隔の時刻の値にし、`fft v(b)` はスペクトルを
   計算します（窓は `set specwindow=` で 8 種類）。`fourier 1k v(b)` は、`.FOUR` と同じ高調波の表を表示します。値は ngspice-47 と同じです。
-  これまでは、警告で名指しするだけでした。
+  `psd` は波形の電力密度を、`spec` は選んだ周波数でのスペクトルを求めます。
   [control ブロックでスペクトルを求める](docs/REFERENCE_MANUAL.ja.md#control-ブロックでスペクトルを求める)
-- **コマンドの `print b` と `v1#branch`** を、ngspice と同じく `v(b)` と `i(v1)` として読みます。これまでは、エラーになるか、外していました。
-- **コマンド `save v(b)`** で、その後の解析について、`.SAVE` の信号に加えられます。
-- **`let` と `print` の関数 `avg()` と `norm()`** を加えました。そこまでの点の平均と、絶対値の最大で割った波形です。
-- **`.control` ブロックで、変数、関数、ジャンプを使えます。** `set v = ( 1k 2k )` と `$v[2]`、`$#v`、`$?v`、`define last(x) x[length(x)-1]`、
+- **`noise`、`tf`、`pz`、`sens`、`sp`、`disto` の結果を読めます。** 名前は ngspice-47 と同じです。`print inoise_total onoise_total_r1`、
+  `let g = transfer_function`、`pole(1)`、`db(S_2_1)`、`meas sp fc when g=-3` のように書きます。`wrs2p` は、`sp` ごとの S パラメータをファイルに書きます。
+  [control ブロックで雑音や S パラメータの結果を使う](docs/REFERENCE_MANUAL.ja.md#control-ブロックで雑音や-s-パラメータの結果を使う)
+- **変数、関数、ジャンプを使えます。** `set v = ( 1k 2k )` と `$v[2]`、`$#v`、`$?v`、`define last(x) x[length(x)-1]`、
   `continue`、`goto`、`compose`、`strcmp`、乱数の `sgauss()` と `sunif()`、`setseed`、`set units=degrees` を、ngspice-47 と同じように書けます。
-  これまで読めたのは `foreach` の `$r` だけで、これらのコマンドは警告して飛ばしていました。
+  これまで読めたのは `foreach` の `$r` だけでした。
   [control ブロックで変数と関数を使う](docs/REFERENCE_MANUAL.ja.md#control-ブロックで変数と関数を使う)
 - **変数のプロットと、テキストのファイルを使えます。** `setplot new`、`destroy`、`unlet`、`display`、`print line`、`print col` と、`echo` と
   `print` の `> file`、`>> file` です。書けるのは、プログラムを起動したフォルダーとその下だけです。
   [control ブロックでプロットとファイルを扱う](docs/REFERENCE_MANUAL.ja.md#control-ブロックでプロットとファイルを扱う)
-- **コマンド `altermod nm vto=0.6 kp=200u`** で、その後の解析について、モデルのカードを変えられます。`x1:nm` と書けば、サブ回路の中のカードも変えられます。
-- **コマンド `option` と `set` で、その後の解析のオプションと温度を変えられます。** `option temp=$t reltol=1e-5` のように書き、
-  ngspice-47 と同じく `reset` まで働きます。これまで、`option` は警告で名指しし、`set temp=125` はログに記録するだけで、どちらも
-  効きませんでした。
-  [control ブロックでオプションを変える](docs/REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)
-- **`.control` ブロックのコマンド `write` で raw ファイルを書けます。** `write out.raw` は直前の解析の全部の信号を、
-  `write out.raw v(out) v(a)-v(b) p` は名指した信号を書きます。式と `let` の波形も書けます。形は ngspice-47 と同じで、
-  バイナリか、`set filetype=ascii` の後ならテキストです。これまでは、警告で名指しするだけで、何も書きませんでした。
-  [control ブロックの raw ファイル](docs/REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)
-- **コマンドで `noise`、`tf`、`pz`、`sens`、`sp`、`disto` の結果を読めます。** 名前は ngspice-47 と同じです。`print inoise_total onoise_total_r1`、
-  `let g = transfer_function`、`pole(1)`、`db(S_2_1)`、`meas sp fc when g=-3` のように書きます。`sp` のコマンドは、最後のものだけでなく、すべて実行します。
-  [control ブロックで雑音や S パラメータの結果を使う](docs/REFERENCE_MANUAL.ja.md#control-ブロックで雑音や-s-パラメータの結果を使う)
-- **コマンド `load ref.raw`** で raw ファイルの中のプロットを読めます。`v(out) - tran1.v(out)` のように、前の結果や測定値と比べられます。
-  [raw ファイルを基準にして比べる](docs/REFERENCE_MANUAL.ja.md#raw-ファイルを基準にして比べるload)
-- **コマンド `psd` と `spec`** を加えました。波形の電力密度と、選んだ周波数でのスペクトルです。関数 `group_delay()` は、AC での群遅延です。
-- **コマンド `setscale v(in)`** で、`print`、`meas`、`wrdata`、`write` の時刻の代わりに、信号を目盛りにできます。`settype` は変数の量の種類を決め、
-  `wrs2p` は `sp` ごとの S パラメータをファイルに書きます。
-- **`kirimaspice inspect --format=json deck.cir`** は、ネットリストの回路をほかのプログラムのために書き出します。素子、端子、ネット、
-  モデル、サブサーキットと、それぞれのファイル・行・桁です。解析はしません。`inspect` という名前のネットリストは、これからは
-  `./inspect` と指定します。[ネットリストの回路を JSON で出す](docs/INSPECT.ja.md)
+- **`altermod nm vto=0.6 kp=200u`** で、その後の解析について、モデルのカードを変えられます。`x1:nm` と書けば、サブ回路の中のカードも変えられます。
+- **`save v(b)`** で、その後の解析について、`.SAVE` の信号に加えられます。
+- **`setscale v(in)`** で、`print`、`meas`、`wrdata`、`write` の時刻の代わりに、信号を目盛りにできます。`settype` は変数の量の種類を決めます。
+- **`print b` と `v1#branch`** を、ngspice と同じく `v(b)` と `i(v1)` として読みます。これまでは、エラーになるか、外していました。
+- **関数 `avg()`、`norm()`、`group_delay()`** を加えました。そこまでの点の平均、絶対値の最大で割った波形、AC での群遅延です。
 - プログラムの知らないコマンドの警告は、1 回になりました。これまでは 2 回でした。
-- `set appendwrite` と `setplot` を一緒に使うと、`wrdata` のデータが失われることがありました。`tran` と `ac` の後で、`ac` の表で始めた
-  ファイルに `tran` の表を書き足すと、`tran` の表が上書きされて消えました。いまは、コマンドが書いたものがすべて、解析の順に入ります。
+
+### 動作点と素子のモデル
+
+- **`LEVEL=2` の JFET のカードを、** ngspice と同じ Parker と Skellern のモデルで計算します。すべての解析で使えます。
+  `NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`、V(gs) = −1 V、V(ds) = 5 V でのドレイン電流は、ngspice-47 と同じ 2.227 mA です。
+  これまでは 2.000 mA でした。[レベル 2 の JFET のカード](docs/REFERENCE_MANUAL.ja.md#レベル-2-の-jfet-のカード)
+- **動作点の求まる回路が増えました。** JFET の差動対とバイポーラトランジスタの増幅器には、`DC analysis failed to converge` で終わるものが
+  ありました。乱数で値を決めた増幅器 3,600 個では、45 個が失敗していましたが、いまはすべて求まります。JFET のゲート電圧が反復の間に動く幅を SPICE と同じく制限し、
+  Gmin ステッピングは、失敗したところから小さい段で続けます。
+- **収束の補助の最後に、疑似過渡を自動で試します。** Gmin ステッピングが途中で進めなくなる、正帰還のある増幅器の動作点も求まります。疑似過渡は 1 歩ごとに
+  収束させるようになりました。`PSEUDO_STEPS` は歩数の上限になり、既定値は 200 です（前は 30）。`PSEUDO_DT` は最初の刻みです。
+  [オプション](docs/REFERENCE_MANUAL.ja.md#オプション)
+
+### ネットリストの回路をほかのプログラムに渡す
+
+- **`kirimaspice inspect --format=json deck.cir`** は、ネットリストの回路を書き出します。素子、端子、ネット、
+  モデル、サブサーキットと、それぞれのファイル・行・桁です。解析はしません。エディターは、これを読んで回路図を描けます。
+  [ネットリストの回路を JSON で出す](docs/INSPECT.ja.md)
+- このコマンドのために、プログラムに [JSON for Modern C++](THIRD_PARTY_NOTICES.md)（MIT）が入りました。ビルドは、これまでもテスト用に取得していました。
 
 ## v0.0.3 — 2026-12-27
 
