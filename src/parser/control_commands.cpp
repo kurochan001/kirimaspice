@@ -5,6 +5,7 @@
 #include "control_commands.hpp"
 
 #include "control_results.hpp"
+#include "control_words.hpp"
 #include "current_probes.hpp"
 #include "directives.hpp"
 #include "parse_state.hpp"
@@ -102,7 +103,7 @@ static std::vector<std::string> data_file_arguments(const std::string& line) {
         }
         arguments.push_back(line.substr(begin, end - begin));
     }
-    std::ranges::move(expression_arguments(util::split_netlist_tokens(line.substr(end)), 0), std::back_inserter(arguments));
+    std::ranges::move(expression_arguments(command_words(line.substr(end)), 0), std::back_inserter(arguments));
     return arguments;
 }
 
@@ -114,7 +115,7 @@ static ControlCommand parse_control_command(const std::string& line) {
     cmd.type = ControlCommandType::UNKNOWN;
 
     // Tokenize the line
-    std::vector<std::string> tokens = util::split_netlist_tokens(line);
+    std::vector<std::string> tokens = command_words(line);
     if (tokens.empty()) {
         return cmd;
     }
@@ -158,14 +159,14 @@ static ControlCommand parse_control_command(const std::string& line) {
         // comparison operators on the right remain part of the expression.
         const auto equal = line.find('=');
         if (equal != std::string::npos) {
-            auto left = util::split_netlist_tokens(line.substr(0, equal));
+            auto left = command_words(line.substr(0, equal));
             // Blanks may stand in p[i + 1]
             if (left.size() > 2 && (left[1].contains('[') || left[2].starts_with('['))) {
                 left = {left[0], fmt::format("{}", fmt::join(left.begin() + 1, left.end(), " "))};
             }
             if (left.size() == 2) {
                 cmd.args = {left[1], "="};
-                const auto expression = util::split_netlist_tokens(line.substr(equal + 1));
+                const auto expression = command_words(line.substr(equal + 1));
                 cmd.args.insert(cmd.args.end(), expression.begin(), expression.end());
             }
         }
@@ -402,7 +403,7 @@ static std::string printed(const CommandValue& number, fmt::string_view format) 
     return number.complex ? one(number.value.real()) + "," + one(number.value.imag()) : one(number.value.real());
 }
 
-// ngspice-47 keeps foreach words ($name) separate from let scalars ($&name).
+// ngspice-47 keeps the words of set and foreach ($name) separate from let scalars ($&name).
 // Scalars first assigned before an analysis belong to the constant plot. A
 // scalar first assigned on an analysis plot lasts until the next analysis.
 // All of them, the set variables and the plots outlast a reset (run 2026-12-26).
@@ -422,7 +423,7 @@ struct ControlBindings {
     ControlledNetlist& with_results() const { return on_analysis_plot ? *readings[measured] : now(); }
 
     std::map<std::string, Real>& variables;  // of let and foreach, as they are written: the real ones
-    std::map<std::string, std::string> words;
+    std::map<std::string, ControlWords> words;  // of set and foreach, by their names in upper case
     std::map<std::string, CommandValue> constants;  // from before the first analysis: they outlast every one
     std::map<std::string, std::shared_ptr<const ComputedWaveform>> constant_waveforms;  // a name is in one of the two
     // The last complex numbers of let, by their names in upper case: a name is
@@ -449,6 +450,7 @@ struct ControlBindings {
         std::vector<std::string> signals = {};  // its `all`, when that is not every signal of the circuit
     };
     std::vector<Plot> plots;
+    static constexpr const char* kConstants = "const";  // the plot before the first analysis
     std::map<AnalysisRequest::Kind, std::size_t> named;  // the requests of the last reading that have a name
     int plot_number = 1;
     std::optional<Plot> current;  // that wrdata and write write from: the last, or that of setplot
@@ -1252,8 +1254,31 @@ struct ControlBindings {
     }
 
     bool expand_arguments(std::vector<std::string>& arguments) const {
-        return std::all_of(arguments.begin(), arguments.end(),
-                           [&](std::string& argument) { return expand(argument); });
+    // Each word of a list, $v, is an argument
+        std::vector<std::string> expanded;
+        for (auto& argument : arguments) {
+            bool list = false;
+            if (!expand(argument, false, &list)) return false;
+            if (list) std::ranges::move(util::split_netlist_tokens(argument), std::back_inserter(expanded));
+            else expanded.push_back(std::move(argument));
+        }
+        arguments = std::move(expanded);
+        return true;
+    }
+
+    // $x of set, foreach or what the program itself sets, as ngspice-47 does
+    std::optional<ControlWords> words_named(const std::string& key) const {
+        if (const auto known = words.find(key); known != words.end()) return known->second;
+        if (key == "CURPLOT") return ControlWords(current ? current->name : kConstants);
+        if (key == "CURPLOTNAME") return ControlWords(current ? solvers::plot_title(current->kind, request_of(*current).derived) : "Constant values");
+        if (key == "CURPLOTTITLE") return ControlWords(current ? readings[current->reading]->circuit->title() : "Constant values");
+        if (key == "PLOTS") {
+            std::vector<std::string> names{kConstants};
+            std::ranges::transform(plots, std::back_inserter(names), &Plot::name);
+            return ControlWords(names);
+        }
+        if (key == "BATCHMODE") return ControlWords("TRUE");  // no command waits for a person
+        return std::nullopt;
     }
 
     // The text of $&x: in a message as print has it, and in another command,
@@ -1267,49 +1292,56 @@ struct ControlBindings {
     // Expand each selected request at the point where the loop reaches it.
     // Keep the original foreach spelling, including SPICE scale suffixes.
     // `message`: that of echo, with 6 digits, and nothing for an unknown name,
-    // as in ngspice-47 (run 2026-12-26).
-    bool expand(std::string& argument, bool message = false) const {
+    // as in ngspice-47 (run 2026-12-26). `list`: set where a list has been written out.
+    bool expand(std::string& argument, bool message = false, bool* list = nullptr) const {
         size_t pos = 0;
         while ((pos = argument.find('$', pos)) != std::string::npos) {
-            const bool scalar = argument.compare(pos, 2, "$&") == 0;
-            const size_t start = pos + (scalar ? 2 : 1);
-            size_t end = start;
-            while (end < argument.size()) {
-                const auto c = static_cast<unsigned char>(argument[end]);
-                if (!std::isalnum(c) && c != '_' && c != '.') break;
-                ++end;
-            }
-            if (end == start) {
-                pos = start;
+            const auto reference = WordReference::at(argument, pos);
+            if (!reference) {
+                ++pos;
                 continue;
             }
-            const auto key = util::to_upper_copy(argument.substr(start, end - start));
+            using Kind = WordReference::Kind;
+            const auto& name = reference->name;
+            const auto key = util::to_upper_copy(name);
+            bool with_index = false;
             std::optional<std::string> value;
-            if (scalar) {
-                try {
-                    if (const auto number = scalar_value(key)) value = number_text(argument.substr(start, end - start), *number, message);
-                } catch (const std::runtime_error& e) {
-                    spdlog::error("{}: {}", argument.substr(pos, end - pos), e.what());
-                    if (!message) return false;
-                    value = "";
+            try {
+                if (reference->kind == Kind::NUMBER) {
+                    if (const auto number = scalar_value(key)) value = number_text(name, *number, message);
+                } else if (const auto known = words_named(key); reference->kind == Kind::KNOWN) {
+                    value = known ? "1" : "0";
+                } else if (known && reference->kind == Kind::COUNT) {
+                    value = fmt::format("{}", known->size());
+                } else if (known) {
+                    // Behind one word, v(b) of foreach, the brackets name a point
+                    with_index = known->is_list() && reference->index;
+                    std::string index = reference->index.value_or("");
+                    if (with_index && !expand(index)) return false;
+                    const auto some = with_index ? known->at(index) : *known;
+                    value = some.text(message);
+                    if (list && some.is_list()) *list = true;
                 }
-            } else {
-                const auto it = words.find(key);
-                if (it != words.end()) value = it->second;
+            } catch (const std::runtime_error& e) {
+                spdlog::error("{}: {}", argument.substr(pos, (with_index ? reference->index_end : reference->end) - pos), e.what());
+                if (!message) return false;
+                value = "";
             }
             if (!value) {
-                const auto waveform = scalar ? waveform_named(key) : nullptr;
+                const auto waveform = reference->kind == Kind::NUMBER ? waveform_named(key) : nullptr;
+                const auto written = argument.substr(pos, reference->end - pos);
                 if (waveform) {
                     spdlog::error("{} is a waveform of {} points: take one of them, let x={}[0], or its vecmax()",
-                                  argument.substr(pos, end - pos), waveform->values.size(), waveform->title);
+                                  written, waveform->values.size(), waveform->title);
                 } else {
-                    spdlog::error("No such control variable: {}", argument.substr(pos, end - pos));
+                    spdlog::error("No such control variable: {}", written);
                 }
                 if (!message) return false;
                 value = "";
             }
-            argument.replace(pos, end - pos, *value);
-            pos += value->size();
+            const auto [begin, end] = reference->place(argument, with_index);
+            argument.replace(begin, end - begin, *value);
+            pos = begin + value->size();
         }
         return true;
     }
@@ -1322,7 +1354,7 @@ static void bind_foreach_word(ControlBindings& bindings, const std::string& name
     auto& evaluator = bindings.evaluator();
     const auto& config = bindings.now().config;
     const auto key = util::to_upper_copy(name);
-    bindings.words[key] = word;
+    bindings.words.insert_or_assign(key, ControlWords(word));
     std::optional<Real> numeric;
     try {
         numeric = parse_value_with_unit(word);
@@ -1474,8 +1506,12 @@ static std::vector<Setting> read_settings(const std::string& text) {
     const auto word_at = [&](std::size_t begin, bool value) {
         const auto closing = value ? std::string_view("{}()\"\"''").find(text[begin]) : std::string_view::npos;
         if (closing != std::string_view::npos && closing % 2 == 0) {
-            const auto close = text.find("{}()\"\"''"[closing + 1], begin + 1);
-            if (close != std::string::npos) return close + 1;
+            const char open = text[begin], close = "{}()\"\"''"[closing + 1];
+            int depth = 1;
+            for (auto k = begin + 1; k < text.size(); ++k) {
+                depth += text[k] == close ? -1 : text[k] == open ? 1 : 0;
+                if (depth == 0) return k + 1;
+            }
         }
         return std::min(text.find_first_of(value ? " \t" : " \t=", begin), text.size());
     };
@@ -1536,58 +1572,9 @@ static bool set_command_variable(ControlBindings& bindings, const Setting& setti
 }
 
 // set, unset and option. As in ngspice-47 (run 2026-12-27), set and option are
-// one for an option of .OPTIONS, which they change from the next analysis on.
-// The other variables of set are logged and not used.
-static void change_settings(ControlBindings& bindings, const ControlCommand& cmd) {
-    auto args = cmd.args;
-    if (!bindings.expand_arguments(args)) return;
-    const bool on = cmd.type != ControlCommandType::UNSET, option = cmd.type == ControlCommandType::OPTION;
-    if (option && args.empty()) {
-        spdlog::warn("{}: it lists no options here; it changes them, option reltol=1e-4", cmd.raw_command);
-        return;
-    }
-    std::string lines;
-    SimulationConfig config;
-    for (auto& setting : read_settings(fmt::format("{}", fmt::join(args, " ")))) {
-        if (set_command_variable(bindings, setting, on)) continue;
-        if (!on) {
-            spdlog::info("UNSET: the variable is not used: {}", setting.text());
-            continue;
-        }
-        if (setting.value && setting.value->size() > 1 && setting.value->front() == '{' && setting.value->back() == '}') {
-            try {
-                setting.value = fmt::format("{}", bindings.evaluate(setting.value->substr(1, setting.value->size() - 2)));
-            } catch (const std::exception& e) {
-                spdlog::error("{}: {}", cmd.raw_command, e.what());
-                continue;
-            }
-        }
-        // Read here for the messages, and for the temperature, which is that of the whole reading
-        ParseState state;
-        state.config = &config;
-        state.line_number = cmd.line_number;
-        const std::vector<std::string> line = {".OPTIONS", setting.text()};
-        if (const auto unknown = parse_options_directive(line, state); !unknown.empty()) {
-            if (option) {
-                spdlog::warn("{}: unknown option {}", cmd.raw_command, setting.name);
-            } else {
-                spdlog::info("SET: the variable is not used: {}", setting.text());
-            }
-            continue;
-        }
-        const auto name = util::to_lower_copy(setting.name);
-        if (name == "temp") continue;
-        // The reader takes these two before the elements
-        if ((name == "tnom" || name == "wnflag") && !safe_stod(setting.value.value_or(""), name)) continue;
-        lines += fmt::format("{} {}\n", line[0], line[1]);
-    }
-    const auto temperature = config.temperature_explicitly_set ? std::optional(config.temperature) : std::nullopt;
-    if (!lines.empty() || temperature) bindings.change_options(lines, temperature, cmd);
-}
-
 // setplot <plot>: that wrdata, write and print take from here on, until the next analysis
-static void choose_plot(ControlBindings& bindings, const std::vector<std::string>& args) {
-    if (args.empty()) return;  // ngspice lists the plots
+static void choose_plot(ControlBindings& bindings, std::vector<std::string> args) {
+    if (!bindings.expand_arguments(args) || args.empty()) return;  // ngspice lists the plots
     const auto found = std::ranges::find_if(bindings.plots, [&](const auto& plot) {
         return util::equals_icase(plot.name, args.front());
     });
@@ -1605,6 +1592,66 @@ static void choose_plot(ControlBindings& bindings, const std::vector<std::string
     if (const auto table = kTables.find(found->kind); table != kTables.end()) {
         bindings.last_analysis = table->second;
     }
+}
+
+// The variables that name the plots, which the program itself sets
+static const std::set<std::string> kPlotWords = {"CURPLOT", "CURPLOTNAME", "CURPLOTTITLE", "PLOTS"};
+
+// one for an option of .OPTIONS, which they change from the next analysis on.
+// Every one of them can be read by its name, $x.
+static void change_settings(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    const bool on = cmd.type != ControlCommandType::UNSET, option = cmd.type == ControlCommandType::OPTION;
+    if (option && args.empty()) {
+        spdlog::warn("{}: it lists no options here; it changes them, option reltol=1e-4", cmd.raw_command);
+        return;
+    }
+    std::string lines;
+    SimulationConfig config;
+    for (auto& setting : read_settings(fmt::format("{}", fmt::join(args, " ")))) {
+        const auto key = util::to_upper_copy(setting.name);
+        if (!on) {
+            bindings.words.erase(key);
+            set_command_variable(bindings, setting, on);
+            continue;
+        }
+        if (kPlotWords.contains(key)) {
+            if (key == "CURPLOT") choose_plot(bindings, {setting.value.value_or("")});
+            else spdlog::warn("{}: {} can only be read; left out", cmd.raw_command, setting.name);
+            continue;
+        }
+        if (setting.value && setting.value->size() > 1 && setting.value->front() == '{' && setting.value->back() == '}') {
+            try {
+                setting.value = fmt::format("{}", bindings.evaluate(setting.value->substr(1, setting.value->size() - 2)));
+            } catch (const std::exception& e) {
+                spdlog::error("{}: {}", cmd.raw_command, e.what());
+                continue;
+            }
+        }
+        // Read here for the messages, and for the temperature, which is that of the whole reading
+        bindings.words.insert_or_assign(key, ControlWords::read(setting.value));
+        if (set_command_variable(bindings, setting, on)) continue;
+        ParseState state;
+        state.config = &config;
+        state.line_number = cmd.line_number;
+        const std::vector<std::string> line = {".OPTIONS", setting.text()};
+        if (const auto unknown = parse_options_directive(line, state); !unknown.empty()) {
+            if (option) {
+                spdlog::warn("{}: unknown option {}", cmd.raw_command, setting.name);
+            } else {
+                spdlog::info("SET: {}", setting.text());
+            }
+            continue;
+        }
+        const auto name = util::to_lower_copy(setting.name);
+        if (name == "temp") continue;
+        // The reader takes these two before the elements
+        if ((name == "tnom" || name == "wnflag") && !safe_stod(setting.value.value_or(""), name)) continue;
+        lines += fmt::format("{} {}\n", line[0], line[1]);
+    }
+    const auto temperature = config.temperature_explicitly_set ? std::optional(config.temperature) : std::nullopt;
+    if (!lines.empty() || temperature) bindings.change_options(lines, temperature, cmd);
 }
 
 // The signal without its plot, when it is one signal, one variable or all
@@ -2146,7 +2193,12 @@ static size_t execute_commands_range(
                 // Format: let <var> = <expression>
                 if (cmd.args.size() >= 3 && cmd.args[1] == "=") {
                     std::string var_name = cmd.args[0];
-                    // p[1] and p[1:2]
+                    // v{$run}, p[1] and p[1:2]
+                    if (std::string name = var_name.substr(0, var_name.find('[')); name.contains('$')) {
+                        const auto written = name.size();
+                        if (!bindings.expand(name)) break;
+                        var_name.replace(0, written, name);
+                    }
                     const auto bracket = var_name.find('[');
                     std::string index = bracket == std::string::npos ? "" : util::trim_copy(var_name.substr(bracket));
                     if (!index.empty() && (index.size() < 3 || index.back() != ']' || !bindings.expand(index))) {
@@ -2313,8 +2365,8 @@ static size_t execute_commands_range(
                 // Snapshot the expanded list before the body can change its names.
                 std::vector<std::string> values;
                 for (auto it = cmd.args.begin() + 1; it != cmd.args.end(); ++it) {
-                    auto word = *it;
-                    if (bindings.expand(word)) values.push_back(std::move(word));
+                    std::vector<std::string> words{*it};
+                    if (bindings.expand_arguments(words)) std::ranges::move(words, std::back_inserter(values));
                 }
                 spdlog::info("FOREACH: var={}, values={}", loop_var, values.size());
 

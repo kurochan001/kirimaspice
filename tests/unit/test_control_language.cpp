@@ -1,0 +1,77 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The language of a .CONTROL block: the variables of set (src/parser/control_words.cpp). The rules are those of
+// ngspice-47 (run 2026-12-27); where kirimaspice differs, the test says so.
+
+#include <gtest/gtest.h>
+
+#include <string>
+
+#include "control_commands.hpp"
+
+using kirimaspice::test::Commands;
+using kirimaspice::test::printed;
+
+// ---- set
+
+TEST(ControlWords, NumbersTextAndLists) {
+    EXPECT_EQ(printed("set x = 5\necho $x x$x {$x}a\nset l\necho $l"), "5 x5 5a\nTRUE\n");
+    EXPECT_EQ(printed("set v = ( 1k 2k 5k )\necho $v / $#v\nset w = (a \"b c\")\necho $w[2] $#w"), "1000 2000 5000 / 3\nb c 2\n");
+    EXPECT_EQ(printed("set a = 5 b = 6 c\necho $a $b $c"), "5 6 TRUE\n");
+    EXPECT_EQ(printed("set Case = 3\necho $case $CASE"), "3 3\n");
+    // A number with a scale factor and a unit has its value; 1k5 and the name of a model are text
+    EXPECT_EQ(printed("set b = 2k c = 1.5u d = 5V e = -.5 f = 1k5 g = 2N2222 h = nan\necho $b $c $d $e $f $g $h"),
+              "2000 1.5e-06 5 -0.5 1k5 2N2222 nan\n");
+}
+
+// Six digits in echo, as in ngspice-47, which has no more of them anywhere
+TEST(ControlWords, AllDigitsInCalculations) {
+    EXPECT_EQ(printed("set p = 3.14159265358979\necho $p\nlet d = ($p-3.14159265)*1e9\nprint d"), "3.14159\nd = 3.58979\n");
+}
+
+TEST(ControlWords, WordsOfAList) {
+    const std::string list = "set v = ( a b c d )\nset n = 2\nlet m = 3\n";
+    EXPECT_EQ(printed(list + "echo $v[2] $v[2-3] $v[3-] $v[-2] $v[$n] $v[$&m]"), "b b c c d a b b c\n");
+    EXPECT_EQ(printed(list + "echo $v[4-9]"), "d\n");
+    const Commands outside(list + "echo $v[5]e\necho $v[0]e\necho $v[x]e");
+    EXPECT_EQ(outside.text, "e\ne\ne\n");
+    EXPECT_EQ(outside.messages, "$v[5]: the list has 4 words, from 1 on\n$v[0]: the list has 4 words, from 1 on\n"
+                                "$v[x]: the words of a list have the numbers 2, 2-3, 2- or -3\n");
+    // Behind one word the brackets are those of a waveform
+    EXPECT_EQ(printed("dc V1 0 4 1\nforeach s v(a) v(b)\nprint $s[2]\nend"), "v(a)[2] = 2\nv(b)[2] = 1\n");
+}
+
+TEST(ControlWords, WhatIsSet) {
+    EXPECT_EQ(printed("echo $?x\nset x = 0\necho $?x\nif $?x\necho set\nend\nunset x\necho $?x\nunset x"), "0\n1\nset\n0\n");
+    const Commands unknown("echo a$x b\nlet y = $x");
+    EXPECT_EQ(unknown.text, "a b\n");
+    EXPECT_EQ(unknown.messages, "No such control variable: $x\nNo such control variable: $x\n");
+}
+
+TEST(ControlWords, InTheCommands) {
+    // Each word of a list is a word of foreach and an argument of print
+    EXPECT_EQ(printed("set v = ( 1k 3k )\nforeach r $v 7k\nalter R1 = $r\nop\nlet y = v(b)\necho $r $&y\nend"),
+              "1000 0.5\n3000 0.25\n7k 0.125\n");
+    EXPECT_EQ(printed("dc V1 0 2 1\nset s = ( v(a)[2] v(b)[2] )\nprint $s"), "v(a)[2] = 2\nv(b)[2] = 1\n");
+    EXPECT_EQ(printed("set v = ( 1 2 )\nset w = ( $v 3 )\necho $#w $w[3]"), "3 3\n");
+    // As the values of an analysis and in the name of a variable
+    EXPECT_EQ(printed("set stop = 4\ndc V1 0 $stop 1\nset k = 2\nlet p{$k} = v(b)[$k]\nprint p2 length(v(b))"), "p2 = 1\nlength(v(b)) = 5\n");
+}
+
+TEST(ControlWords, Plots) {
+    EXPECT_EQ(printed("echo $curplot $plots"), "const const\n");
+    EXPECT_EQ(printed("op\nset first = $curplot\nalter R1 = 3k\nop\necho $curplot, $curplotname, $curplottitle, $plots\nlet d = {$first}.v(b)-v(b)\nprint d"),
+              "op2, Operating Point, t, const op1 op2\nd = 0.25\n");
+    EXPECT_EQ(printed("dc V1 0 1 1\necho $curplotname\nac lin 1 1k 1k\necho $curplotname\ntran 1u 2u\necho $curplotname\nlinearize\necho $curplotname"),
+              "DC transfer characteristic\nAC Analysis\nTransient Analysis\nTransient Analysis (linearized)\n");
+    // set curplot is setplot
+    EXPECT_EQ(printed("op\nset first = $curplot\nalter R1 = 3k\nop\nset curplot = $first\nlet y = v(b)\necho $&y\nsetplot op2\nlet z = v(b)\necho $&z"),
+              "0.5\n0.25\n");
+    EXPECT_EQ(printed("op\nset curplotname = x"), "[messages] set curplotname = x: curplotname can only be read; left out\n");
+}
+
+// Those of the options too
+TEST(ControlWords, Options) {
+    EXPECT_EQ(printed("set temp = 50 wr_singlescale\noption gmin = 1p\necho $temp $wr_singlescale $gmin $?batchmode"), "50 TRUE 1e-12 1\n");
+}

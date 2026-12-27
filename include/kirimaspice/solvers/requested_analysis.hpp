@@ -11,6 +11,7 @@
 #include "kirimaspice/solvers/transient_solver.hpp"
 
 #include <cstddef>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -41,6 +42,10 @@ struct RequestedAnalysis {
 /// @throws std::invalid_argument for another kind
 RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const SimulationConfig& config,
                                          const SimulationConfig::ControlSweeps& sweeps, const AnalysisRequest& request);
+
+/// What an analysis is called in a raw file and by $curplotname, as in
+/// ngspice-47 (run 2026-12-27). `derived`: that of linearize
+std::string plot_title(AnalysisRequest::Kind kind, bool derived = false);
 
 /// Of `all`, the first `common` ones and those of [first, end)
 template <class T>

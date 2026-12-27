@@ -50,6 +50,25 @@ static RequestedAnalysis run_transient(circuit::CircuitGraph& circuit, const Sim
     return {status, std::move(result)};
 }
 
+std::string plot_title(AnalysisRequest::Kind kind, bool derived) {
+    using Kind = AnalysisRequest::Kind;
+    switch (kind) {
+        case Kind::DC: return "DC transfer characteristic";
+        case Kind::OP: return "Operating Point";
+        case Kind::PZ: return "Pole-Zero Analysis";
+        case Kind::TF: return "Transfer Function";
+        case Kind::SENS:
+        case Kind::AC_SENS: return "Sensitivity Analysis";
+        case Kind::TRAN: return derived ? "Transient Analysis (linearized)" : "Transient Analysis";
+        case Kind::AC: return "AC Analysis";
+        case Kind::SP: return "SP Analysis";
+        case Kind::DISTO: return "Distortion Analysis";
+        case Kind::NOISE: return "Noise Spectral Density Curves";
+        case Kind::SPECTRUM: return "Spectrum";
+    }
+    return "";
+}
+
 RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const SimulationConfig& config,
                                          const SimulationConfig::ControlSweeps& sweeps, const AnalysisRequest& request) {
     using Kind = AnalysisRequest::Kind;

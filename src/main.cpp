@@ -201,7 +201,7 @@ struct FileScale {
 // (run 2026-12-27); a parameter, which ngspice cannot sweep, has its own name
 static output::RawPlotKind raw_dc_plot(const DCSweepConfig& sweep) {
     const auto plot = [](const std::string& scale, const std::string& quantity) {
-        return output::RawPlotKind{"DC transfer characteristic", scale, quantity};
+        return output::RawPlotKind{solvers::plot_title(AnalysisRequest::Kind::DC), scale, quantity};
     };
     if (sweep.parameter) return plot(sweep.source_name, "notype");
     if (util::equals_icase(sweep.source_name, "TEMP")) return plot("temp-sweep", "temp-sweep");
@@ -713,7 +713,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
         print_operating_point_signals(signals, *circuit, config, point);
         const auto zero = [](const DCSweepPoint&) { return 0.0; };
-        write_real_files(order[position], "OP", {"op", {}, {"Operating Point", "", ""}}, std::vector{point}, zero, zero);
+        write_real_files(order[position], "OP", {"op", {}, {solvers::plot_title(Kind::OP), "", ""}}, std::vector{point}, zero, zero);
 
         // Write SSF/RAW outputs
         const auto saved = saved_for(order[position]);
@@ -860,7 +860,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                         measure::transient_measures(measures, *circuit, result, measure_names, request.waveforms));
 
         const auto time = [](const auto& point) { return point.time; };
-        const std::string title = derived ? "Transient Analysis (linearized)" : "Transient Analysis";
+        const std::string title = solvers::plot_title(Kind::TRAN, derived);
         write_real_files(request, "TRAN", {"time", {}, {title, "time", "time"}}, result.timepoints, time, time);
         if (derived) return true;
 
@@ -922,7 +922,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         print_ac_table(signals, *circuit, config, result, request.waveforms);
         report_measures(SimMode::AC, "Measurements for AC Analysis",
                         measure::ac_measures(measures, *circuit, result, measure_names, request.waveforms));
-        FileScale frequencies{"frequency", {}, {"AC Analysis", "frequency", "frequency", true}};
+        FileScale frequencies{"frequency", {}, {solvers::plot_title(Kind::AC), "frequency", "frequency", true}};
         for (const auto& point : result.frequency_points) frequencies.values.push_back(point.frequency);
         write_data_files(request.data_files, request.waveforms, files, *circuit, saved_for(request), frequencies, [&](const std::string& signal) {
             const auto column = solvers::read_analysis_signal("AC", signal, *circuit, config, &result.operating_point,
@@ -1028,7 +1028,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             });
             const auto scale = totals ? FileScale{"noise", {0.0}, {"Integrated Noise", "", ""}}
                                       : FileScale{"frequency", noise.frequency_points,
-                                                  {"Noise Spectral Density Curves", "frequency", "frequency"}};
+                                                  {solvers::plot_title(Kind::NOISE), "frequency", "frequency"}};
             write_data_files({request}, asked.waveforms, files, *circuit, saved_for(asked), scale, [&](const std::string& signal) {
                 const std::string name = util::to_upper_copy(signal);
                 const auto column = [&](const std::vector<Real>& values, const std::string& quantity) {
@@ -1050,7 +1050,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // The files of a spectrum of fft, which the command has computed
     const auto write_spectrum = [&](const AnalysisRequest& request) {
         const auto& spectrum = std::get<solvers::Spectrum>(request.result->values);
-        const FileScale scale{"frequency", spectrum.frequencies, {"Spectrum", "frequency", "frequency", true}};
+        const FileScale scale{"frequency", spectrum.frequencies, {solvers::plot_title(Kind::SPECTRUM), "frequency", "frequency", true}};
         write_data_files(request.data_files, request.waveforms, files, *circuit, saved_for(request), scale, [&](const std::string& signal) {
             const auto computed = solvers::computed_waveform(request.waveforms, signal);
             if (!computed) throw std::runtime_error("it is not in the spectrum");
