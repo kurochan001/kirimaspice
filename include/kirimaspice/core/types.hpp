@@ -524,6 +524,8 @@ enum class ControlCommandType {
     SETPLOT,    ///< setplot <plot>, such as tran1
     UNSET,      ///< unset <variable>
     OPTION,     ///< option <name>[=<value>] ..., the options of the analyses from here on
+    DESTROY,    ///< destroy [<plot> ... | all]
+    UNLET,      ///< unlet <variable> ...
     DEFINE,     ///< define <function>(<argument>, ...) <expression>
     UNDEFINE,   ///< undefine <function> ..., or * for all
     SETSEED,    ///< setseed [<number>], of sgauss() and its like
@@ -864,6 +866,10 @@ struct DataFileRequest {
     /// one number: that whose analysis runs first begins the file, the others follow in
     /// it, and a lower number no longer writes it. 0: it adds to a file from before
     std::size_t file = 0;
+    /// Of a raw file, when it is not that of the analysis: set curplotname and
+    /// curplottitle, and the plots of setplot new
+    std::optional<std::string> plot_name = {}, plot_title = {};
+    bool of_variables = false;         ///< from setplot new: its waveforms have scales of their own
 };
 
 /// What the points of a waveform stand for: the times of a transient, the

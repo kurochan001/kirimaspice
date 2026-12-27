@@ -226,6 +226,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = keyword == "DEFINE" ? ControlCommandType::DEFINE : keyword == "UNDEFINE" ? ControlCommandType::UNDEFINE
                  : ControlCommandType::SETSEED;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "DESTROY" || keyword == "UNLET") {
+        cmd.type = keyword == "DESTROY" ? ControlCommandType::DESTROY : ControlCommandType::UNLET;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "UNSET") {
         cmd.type = ControlCommandType::UNSET;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
@@ -453,10 +456,11 @@ struct ControlBindings {
     // (run 2026-12-25: tran1, then op, ac, noise twice: op1, ac1, noise1, noise2)
     struct Plot {
         std::string name;
-        AnalysisRequest::Kind kind;
+        std::optional<AnalysisRequest::Kind> kind;  // none: that of setplot new, which has variables only
         std::size_t nth;      // among the requests of its kind
         std::size_t reading;  // in this one of the readings
         std::vector<std::string> signals = {};  // its `all`, when that is not every signal of the circuit
+        std::optional<std::string> type = {}, title = {};  // of set curplotname= and curplottitle=
     };
     static constexpr const char* kConstants = "const";  // the plot before the first analysis
     std::vector<Plot> plots;
@@ -488,6 +492,25 @@ struct ControlBindings {
         ~CurrentPlot() { current = std::move(before); }
     };
 
+    // let tran1.p=... and unlet tran1.p: the plot of the name is the current one meanwhile, and
+    // const for const.p. The name loses the plot.
+    struct PlotOfName {
+        ControlBindings& bindings;
+        CurrentPlot restore{bindings.current};
+        PlotOfName(ControlBindings& all, std::string& name) : bindings(all) {
+            const auto dot = std::string_view(name).substr(0, name.find('[')).find('.');
+            if (dot == std::string::npos) return;
+            const auto plot = name.substr(0, dot);
+            const auto* named = bindings.plot_named(plot);
+            if (!named && !util::equals_icase(plot, kConstants)) throw std::runtime_error(bindings.no_plot(plot));
+            bindings.elsewhere = named && !(bindings.current && bindings.current->name == named->name);
+            bindings.current = named ? std::optional(*named) : std::nullopt;
+            name.erase(0, dot + 1);
+        }
+        ~PlotOfName() { bindings.elsewhere = false; }
+    };
+    bool elsewhere = false;  // the variable is for another plot: its bare name keeps what it means here
+
     std::vector<std::string> saved;          // by the command save since the last reset
     mutable std::set<std::string> ambiguous;  // names of a parameter and of a node, with a warning
 
@@ -498,17 +521,19 @@ struct ControlBindings {
     void assign_scalar(const std::string& name, const CommandValue& value) {
         const auto key = util::to_upper_copy(name);
         if (current) plot_variables[current->name].waveforms.erase(key);
-        const bool behind_analysis = on_analysis_plot && current;
-        const bool constant = !behind_analysis || is_constant(key);
+        const bool constant = is_for_constants(key);
         if (constant) {
             constants[key] = value;
             constant_waveforms.erase(key);
         }
         // A measure of the plot that has not given the constant its value stands before it
-        if (behind_analysis && (!constant || (has_measure(key) && !is_measured_constant(*current, key)))) {
+        if (current && (!constant || (has_measure(key) && !is_measured_constant(*current, key)))) {
             plot_variables[current->name].scalars[key] = value;
         }
     }
+
+    // Whether let assigns the name in the constant plot: before the first analysis, and one from there
+    bool is_for_constants(const std::string& key) const { return !current || (!elsewhere && is_constant(key)); }
 
     bool is_constant(const std::string& key) const { return constants.contains(key) || constant_waveforms.contains(key); }
 
@@ -554,9 +579,9 @@ struct ControlBindings {
     // Its waveform keeps the scale of its plot.
     void assign_waveform(const std::string& name, const CommandResult& value) {
         const auto key = util::to_upper_copy(name);
-        const bool behind_analysis = on_analysis_plot && current;
-        const bool constant = !behind_analysis || is_constant(key);
-        auto named = std::make_shared<ComputedWaveform>(*value.waveform);
+        const bool constant = is_for_constants(key);
+        const bool own_scale = !constant && !current->kind;
+        auto named = std::make_shared<ComputedWaveform>(own_scale ? with_scale(value, current->name) : *value.waveform);
         named->title = name;
         if (!named->scale && constant) {
             named->scale = std::make_shared<WaveformScale>(result_named(value.plot).scale());
@@ -565,8 +590,20 @@ struct ControlBindings {
                                                  result().plot(), result().points()));
         }
         keep_waveform(key, std::move(named), constant);
+        if (elsewhere) return;
         complex_numbers.erase(key);
         forget_number(name);
+    }
+
+    // A waveform with the points of its plot as its own, for a plot that has none
+    ComputedWaveform with_scale(const CommandResult& value, const std::string& plot) const {
+        auto waveform = *value.waveform;
+        if (waveform.scale && waveform.scale->plot.empty()) return waveform;  // numbers
+        auto scale = waveform.scale ? *waveform.scale : result_named(value.plot).scale();
+        scale.plot = plot;
+        scale.whole = false;
+        waveform.scale = std::make_shared<WaveformScale>(std::move(scale));
+        return waveform;
     }
 
     void keep_waveform(const std::string& key, std::shared_ptr<const ComputedWaveform> waveform, bool constant) {
@@ -667,6 +704,7 @@ struct ControlBindings {
     // let x=h[3]
     void assign_number(const std::string& name, const CommandValue& value) {
         assign_scalar(name, value);
+        if (elsewhere) return;
         const auto key = util::to_upper_copy(name);
         if (std::ranges::contains(kGridVariables, key)) return;  // for linearize only: no name of an expression
         if (value.complex) {
@@ -730,7 +768,8 @@ struct ControlBindings {
             std::erase_if(all, [&](const auto& measure) { return measure.analysis_type != mode; });
             return all;
         };
-        switch (plot.kind) {
+        if (!plot.kind) return {};
+        switch (*plot.kind) {
             case Kind::DC: return of(sweeps.dc, SimMode::DC);
             case Kind::TRAN: return of(sweeps.tran, SimMode::TRANSIENT);
             case Kind::AC: return of(sweeps.ac, SimMode::AC);
@@ -759,7 +798,8 @@ struct ControlBindings {
     const PlotResult& result_of(const Plot& plot) const {
         if (const auto known = results.find(plot.name); known != results.end()) return known->second;
         using Kind = AnalysisRequest::Kind;
-        if (!has_results(plot.kind)) {
+        if (!plot.kind) throw std::runtime_error(fmt::format("{} has variables only, and no signals of the circuit", plot.name));
+        if (!has_results(*plot.kind)) {
             throw std::runtime_error(fmt::format("the commands read results of op, dc, tran and ac, not of {}", plot.name));
         }
         auto& netlist = *readings[plot.reading];
@@ -809,8 +849,11 @@ struct ControlBindings {
     }
     const PlotResult& result_named(const std::string& name) const {
         if (const auto* plot = plot_named(name)) return result_of(*plot);
-        throw std::runtime_error(fmt::format("no analysis before the command has the plot {} ({})", name,
-                                             fmt::join(plots | std::views::transform(&Plot::name), ", ")));
+        throw std::runtime_error(no_plot(name));
+    }
+    std::string no_plot(const std::string& name) const {
+        return fmt::format("no analysis before the command has the plot {} ({})", name,
+                           fmt::join(plots | std::views::transform(&Plot::name), ", "));
     }
 
     ExpressionSources sources() const {
@@ -833,16 +876,22 @@ struct ControlBindings {
         const auto number = [](const CommandValue& value) { return CommandResult{value, nullptr, ""}; };
         if (const auto dot = name.find('.'); dot != std::string::npos) {
             const auto* plot = plot_named(name.substr(0, dot));
-            if (!plot) return std::nullopt;
             const std::string own = name.substr(dot + 1), key = util::to_upper_copy(own);
-            if (auto waveform = waveform_variable(key, plot->name)) return CommandResult{{}, std::move(waveform), plot->name};
+            if (!plot && names_constant(name)) {
+                if (const auto it = constant_waveforms.find(key); it != constant_waveforms.end()) return CommandResult{{}, it->second, ""};
+                if (const auto it = constants.find(key); it != constants.end()) return number(it->second);
+                if (const auto it = kConstantValues.find(key); it != kConstantValues.end()) return number({it->second});
+                throw std::runtime_error(fmt::format("{} has no variable {}", kConstants, own));
+            }
+            if (!plot) return std::nullopt;
+            if (auto waveform = waveform_variable(key, plot->name)) return CommandResult{{}, std::move(waveform), plot->kind ? plot->name : ""};
             if (const auto value = scalar_of(*plot, key)) return number(*value);
-            const auto& there = result_of(*plot);
-            if (!there.is_scale(own)) throw std::runtime_error(fmt::format("{} has no variable {}", plot->name, own));
-            return CommandResult{{}, std::make_shared<ComputedWaveform>(there.values(own, 0, there.points())), plot->name};
+            const auto* there = plot->kind ? &result_of(*plot) : nullptr;
+            if (!there || !there->is_scale(own)) throw std::runtime_error(fmt::format("{} has no variable {}", plot->name, own));
+            return CommandResult{{}, std::make_shared<ComputedWaveform>(there->values(own, 0, there->points())), plot->name};
         }
         const auto key = util::to_upper_copy(name);
-        if (auto waveform = waveform_named(key)) return CommandResult{{}, std::move(waveform), current ? current->name : ""};
+        if (auto waveform = waveform_named(key)) return CommandResult{{}, std::move(waveform), current && current->kind ? current->name : ""};
         if (const auto value = scalar_value(key)) return number(*value);
         const auto known = find_control_name(variables, name);
         if (known != variables.end()) return number({known->second});
@@ -857,14 +906,20 @@ struct ControlBindings {
     }
 
     // The constants of ngspice in these commands alone, when nothing else has the name
+    inline static const std::map<std::string, Real> kConstantValues = {
+        {"C", 299792458.0}, {"KELVIN", -273.15}, {"ECHARGE", 1.602176634e-19}, {"BOLTZ", 1.380649e-23}, {"PLANCK", 6.62607015e-34},
+        {"YES", 1.0}, {"TRUE", 1.0}, {"NO", 0.0}, {"FALSE", 0.0}, {"PI", std::numbers::pi}, {"E", std::numbers::e}};
     std::optional<Real> constant_named(const std::string& name) const {
-        static const std::map<std::string, Real> kValues = {
-            {"C", 299792458.0}, {"KELVIN", -273.15}, {"ECHARGE", 1.602176634e-19}, {"BOLTZ", 1.380649e-23}, {"PLANCK", 6.62607015e-34},
-            {"YES", 1.0}, {"TRUE", 1.0}, {"NO", 0.0}, {"FALSE", 0.0}, {"PI", std::numbers::pi}, {"E", std::numbers::e}};
         const auto& parameters = now().config.global_params;
-        const auto known = kValues.find(util::to_upper_copy(name));
+        const auto known = kConstantValues.find(util::to_upper_copy(name));
         const bool other = find_control_name(variables, name) != variables.end() || find_control_name(parameters, name) != parameters.end();
-        return known == kValues.end() || other ? std::nullopt : std::optional(known->second);
+        return known == kConstantValues.end() || other ? std::nullopt : std::optional(known->second);
+    }
+
+    // const.pi, const.p of let before the first analysis
+    static bool names_constant(const std::string& name) {
+        const auto dot = name.find('.');
+        return dot != std::string::npos && util::equals_icase(name.substr(0, dot), kConstants);
     }
 
     // i, when no variable and no parameter has this name
@@ -955,9 +1010,10 @@ struct ControlBindings {
 
     // A node of the circuit with its subcircuits, which are expanded for the analysis only
     bool has_node(const Plot& plot, const std::string& name) const {
+        if (!plot.kind) return false;
         const auto& circuit = std::as_const(*readings[plot.reading]->circuit);
         if (circuit.has_node(name)) return true;
-        return !circuit.subcircuits().get_instances().empty() && has_results(plot.kind) && result_of(plot).netlist().circuit->has_node(name);
+        return !circuit.subcircuits().get_instances().empty() && has_results(*plot.kind) && result_of(plot).netlist().circuit->has_node(name);
     }
 
     // A waveform or a measure, by its name or with that of its plot
@@ -965,7 +1021,7 @@ struct ControlBindings {
         return std::ranges::any_of(names.names, [&](const auto& name) {
             const auto key = util::to_upper_copy(name);
             return has_measure(name) || constant_waveforms.contains(key) || plot_with_waveform(key) ||
-                   plot_named(name.substr(0, name.find('.')));
+                   plot_named(name.substr(0, name.find('.'))) || names_constant(name);
         });
     }
 
@@ -996,8 +1052,9 @@ struct ControlBindings {
         std::shared_ptr<const ComputedWaveform> own{};  // v(b)[2,4], vector(5), and those of a spectrum
         bool reference = false;               // the signal is one that reference() gives
     };
-    Column column(const std::string& given, AnalysisRequest::Kind kind) const {
+    Column column(const std::string& given, std::optional<AnalysisRequest::Kind> kind) const {
         using Kind = AnalysisRequest::Kind;
+        const bool variables_only = current && !current->kind;
         const bool spectrum = current && kind == Kind::SPECTRUM;
         if (spectrum) {
             // Also an expression whose spectrum fft has given, v(a)*2
@@ -1013,17 +1070,17 @@ struct ControlBindings {
             (functions.degrees && (names.functions || names_phase(signal))) || is_constant_expression(names);
         const bool expression = has_results &&
             (names_scale(names) || names.functions || (kind == Kind::AC && names.signals && !names.one_signal));
-        if (!own && !(current && expression) && !spectrum) return {signal, {}};
+        if (!own && !(current && expression) && !spectrum && !variables_only) return {signal, {}};
         CommandResult value;
         try {
             value = evaluate_command(signal, sources());
         } catch (const std::runtime_error&) {
-            if (current && !has_results) result();  // which says that those of sp or noise are not read
+            if (current && current->kind && !has_results) result();  // which says that those of sp or noise are not read
             throw;
         }
         if (value.number) return {"", value.number};
         if (written_out) signal = given;
-        auto titled = value.waveform;
+        auto titled = variables_only ? std::make_shared<ComputedWaveform>(with_scale(value, current->name)) : value.waveform;
         if (!titled->scale && titled->values.size() != result().points()) {
             throw std::runtime_error(fmt::format("it has {} points, and {} has {}: write it behind setplot {}", titled->values.size(),
                                                  result().plot(), result().points(), value.plot));
@@ -1059,18 +1116,41 @@ struct ControlBindings {
     }
 
     // The signals with the `all` of a plot that has its own written out
+    // or none but variables: all, unknown1.all and const.all
     void write_out_all(std::vector<std::string>& signals) const {
-        if (!current || current->signals.empty()) return;
         for (std::size_t k = signals.size(); k-- > 0;) {
-            if (!util::equals_icase(signals[k], "all")) continue;
+            const auto dot = signals[k].find('.');
+            const std::string prefix = dot == std::string::npos ? "" : signals[k].substr(0, dot + 1);
+            if (!util::equals_icase(signals[k].substr(prefix.size()), "all")) continue;
+            const auto* plot = prefix.empty() ? (current ? &*current : nullptr) : plot_named(prefix.substr(0, dot));
+            std::vector<std::string> every;
+            if (plot && !plot->kind) every = variables_of(plot->name);
+            else if (names_constant(signals[k])) every = variables_of(kConstants);
+            else if (plot && prefix.empty() && !plot->signals.empty()) every = plot->signals;
+            else continue;
+            for (auto& name : every) name.insert(0, prefix);
             signals.erase(signals.begin() + static_cast<std::ptrdiff_t>(k));
-            signals.insert(signals.begin() + static_cast<std::ptrdiff_t>(k), current->signals.begin(), current->signals.end());
+            signals.insert(signals.begin() + static_cast<std::ptrdiff_t>(k), every.begin(), every.end());
         }
+    }
+
+    // What let has assigned on a plot, in alphabetical order
+    std::vector<std::string> variables_of(const std::string& plot) const {
+        static const PlotVariables kNone;
+        const auto known = plot_variables.find(plot);
+        const auto& own = known == plot_variables.end() ? kNone : known->second;
+        const bool constant = plot == kConstants;
+        std::map<std::string, std::string> names;
+        for (const auto& [key, value] : constant ? constants : own.scalars) names[key] = util::to_lower_copy(key);
+        for (const auto& [key, waveform] : constant ? constant_waveforms : own.waveforms) names[key] = waveform->title;
+        std::vector<std::string> list;
+        for (const auto& [key, name] : names) list.push_back(name);
+        return list;
     }
 
     // The name for the lines of the current analysis, which gets the waveform
     std::string reference(std::shared_ptr<const ComputedWaveform> waveform) const {
-        auto& waveforms = request_of(*current).waveforms;
+        auto& waveforms = request_for_files(*current).waveforms;
         const auto known = std::ranges::find(waveforms, waveform);
         const auto place = static_cast<std::size_t>(known - waveforms.begin());
         if (known == waveforms.end()) waveforms.push_back(std::move(waveform));
@@ -1086,7 +1166,7 @@ struct ControlBindings {
         const auto of = [&](auto& requests) {
             for (auto& request : requests) begins.push_back(&request.first_print);
         };
-        switch (current->kind) {
+        switch (*current->kind) {
             case Kind::DC: of(sweeps.dc); break;
             case Kind::TRAN: of(sweeps.tran); break;
             case Kind::AC: of(sweeps.ac); break;
@@ -1140,6 +1220,18 @@ struct ControlBindings {
         const auto asks = [](const auto& netlist) { return !netlist->config.control_sweeps.order.empty(); };
         const auto last = std::find_if(readings.rbegin(), readings.rend(), asks);
         (last == readings.rend() ? first_text : (*last)->config.control_sweeps.order.back().text) += text;
+    }
+
+    // The request whose files are written with those of the plot: its own, and for a plot of
+    // setplot new that of the last analysis so far
+    AnalysisRequest& request_for_files(const Plot& plot) const {
+        if (plot.kind) return request_of(plot);
+        for (auto& netlist : readings | std::views::reverse) {
+            for (auto& request : netlist->config.control_sweeps.order | std::views::reverse) {
+                if (has_results(request.kind) || request.kind == AnalysisRequest::Kind::NOISE) return request;
+            }
+        }
+        throw std::runtime_error("there is no op, dc, tran, ac or noise before it, with which the program writes files");
     }
 
     // `all` for the plots of a noise analysis, the densities and then the totals
@@ -1196,6 +1288,68 @@ struct ControlBindings {
                 current = plots.back();
             }
         }
+    }
+
+    // setplot and destroy: the plot that the commands read from here on, or none for the constants
+    void take_plot(const std::optional<Plot>& plot) {
+        current = plot;
+        if (!plot || !plot->kind) return;
+        measured = plot->reading;
+        using Kind = AnalysisRequest::Kind;
+        static const std::map<Kind, std::string> kTables = {
+            {Kind::OP, "op"}, {Kind::DC, "dc"}, {Kind::TRAN, "tran"}, {Kind::AC, "ac"}, {Kind::DISTO, "disto"}};
+        if (const auto table = kTables.find(*plot->kind); table != kTables.end()) last_analysis = table->second;
+    }
+
+    // setplot new
+    void add_plot_of_variables() {
+        plots.push_back({new_plot_name("unknown"), std::nullopt, 0, readings.size() - 1});
+        current = plots.back();
+    }
+
+    // As ngspice-47 calls them (run 2026-12-27): Operating Point, and the title of the netlist
+    std::string type_of(const Plot& plot) const {
+        if (plot.type) return *plot.type;
+        return plot.kind ? solvers::plot_title(*plot.kind, request_of(plot).derived) : "unknown";
+    }
+    std::string title_of(const Plot& plot) const {
+        if (plot.title) return *plot.title;
+        return plot.kind ? readings[plot.reading]->circuit->title() : "Anonymous";
+    }
+
+    // destroy: the plot and its variables are gone, and its name is free. The output of its
+    // analysis stays. Behind the current plot the one before it takes its place, as in ngspice-47.
+    void destroy(const std::string& name) {
+        const auto place = std::ranges::find(plots, name, &Plot::name);
+        const bool taken = current && current->name == name;
+        if (taken) take_plot(place == plots.begin() ? std::nullopt : std::optional(*(place - 1)));
+        plots.erase(place);
+        plot_variables.erase(name);
+        results.erase(name);
+        // Waveforms from there have their points as their own
+        const auto detach = [&](auto& waveforms) {
+            for (auto& [key, waveform] : waveforms) {
+                if (waveform->scale && waveform->scale->is_that_of(name)) {
+                    waveform = std::make_shared<ComputedWaveform>(with_scale({{}, waveform, name}, name));
+                }
+            }
+        };
+        detach(constant_waveforms);
+        for (auto& [plot, there] : plot_variables) detach(there.waveforms);
+    }
+
+    // unlet: whether the current plot, or before the first analysis the block, had the variable
+    bool forget_variable(const std::string& name) {
+        const auto key = util::to_upper_copy(name);
+        auto& own = plot_variables[current ? current->name : kConstants];
+        const auto erased = current ? own.scalars.erase(key) + own.waveforms.erase(key) : constants.erase(key) + constant_waveforms.erase(key);
+        if (erased == 0) return false;
+        if (elsewhere) return true;
+        complex_numbers.erase(key);
+        forget_number(name);
+        // One from before the first analysis has its name again
+        if (const auto known = constants.find(key); known != constants.end()) assign_number(name, CommandValue(known->second));
+        return true;
     }
 
     std::string new_plot_name(const std::string& word) {
@@ -1349,8 +1503,8 @@ struct ControlBindings {
     std::optional<ControlWords> words_named(const std::string& key) const {
         if (const auto known = words.find(key); known != words.end()) return known->second;
         if (key == "CURPLOT") return ControlWords(current ? current->name : kConstants);
-        if (key == "CURPLOTNAME") return ControlWords(current ? solvers::plot_title(current->kind, request_of(*current).derived) : "Constant values");
-        if (key == "CURPLOTTITLE") return ControlWords(current ? readings[current->reading]->circuit->title() : "Constant values");
+        if (key == "CURPLOTNAME") return ControlWords(current ? type_of(*current) : "constants");
+        if (key == "CURPLOTTITLE") return ControlWords(current ? title_of(*current) : "Constant values");
         if (key == "PLOTS") {
             std::vector<std::string> names{kConstants};
             std::ranges::transform(plots, std::back_inserter(names), &Plot::name);
@@ -1718,26 +1872,106 @@ static bool set_command_variable(ControlBindings& bindings, const Setting& setti
     return true;
 }
 
-// setplot <plot>: that wrdata, write and print take from here on, until the next analysis
+// setplot <plot>: that wrdata, write and print take from here on, until the next analysis;
+// new makes one for variables, and previous and next go by the order of the analyses,
+// before which there is const. Alone it lists them.
 static void choose_plot(ControlBindings& bindings, std::vector<std::string> args) {
-    if (!bindings.expand_arguments(args) || args.empty()) return;  // ngspice lists the plots
-    const auto found = std::ranges::find_if(bindings.plots, [&](const auto& plot) {
+    if (!bindings.expand_arguments(args)) return;
+    const auto& plots = bindings.plots;
+    const auto& current = bindings.current;
+    if (args.empty()) {
+        std::string lines = "List of plots available:\n";
+        const auto line = [&](bool taken, const std::string& name, const std::string& title, const std::string& type) {
+            lines += fmt::format("{}\t{}\t{} ({})\n", taken ? "Current" : "", name, title, type);
+        };
+        for (const auto& plot : plots | std::views::reverse) {
+            line(current && current->name == plot.name, plot.name, bindings.title_of(plot), bindings.type_of(plot));
+        }
+        line(!current, ControlBindings::kConstants, "Constant values", "constants");
+        bindings.write(lines);
+        return;
+    }
+    if (util::equals_icase(args.front(), "new")) {
+        bindings.add_plot_of_variables();
+        return;
+    }
+    if (util::equals_icase(args.front(), ControlBindings::kConstants)) {
+        bindings.take_plot(std::nullopt);
+        return;
+    }
+    if (const bool next = util::equals_icase(args.front(), "next"); next || util::equals_icase(args.front(), "previous")) {
+        // 0 is const
+        const auto place = current ? std::ranges::find(plots, current->name, &ControlBindings::Plot::name) - plots.begin() + 1 : 0;
+        const auto other = place + (next ? 1 : -1);
+        if (other < 0 || other > std::ssize(plots)) {
+            spdlog::warn("setplot {}: there is none, and {} stays", args.front(), current ? current->name : ControlBindings::kConstants);
+            return;
+        }
+        bindings.take_plot(other == 0 ? std::nullopt : std::optional(plots[static_cast<std::size_t>(other - 1)]));
+        return;
+    }
+    const auto found = std::ranges::find_if(plots, [&](const auto& plot) {
         return util::equals_icase(plot.name, args.front());
     });
-    if (found == bindings.plots.end()) {
+    if (found == plots.end()) {
         bindings.current.reset();
         spdlog::warn("setplot {}: no analysis before it has that plot ({})", args.front(),
                      fmt::join(bindings.plots | std::views::transform(&ControlBindings::Plot::name), ", "));
         return;
     }
-    bindings.current = *found;
-    bindings.measured = found->reading;
-    static const std::map<AnalysisRequest::Kind, std::string> kTables = {
-        {AnalysisRequest::Kind::OP, "op"}, {AnalysisRequest::Kind::DC, "dc"}, {AnalysisRequest::Kind::TRAN, "tran"},
-        {AnalysisRequest::Kind::AC, "ac"}, {AnalysisRequest::Kind::DISTO, "disto"}};
-    if (const auto table = kTables.find(found->kind); table != kTables.end()) {
-        bindings.last_analysis = table->second;
+    bindings.take_plot(*found);
+}
+
+// destroy [<plot> ... | all]: without a name the current one. Behind all of them the
+// numbers in the names begin at 1 again, as in ngspice-47 (run 2026-12-27).
+static void destroy_plots(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    if (args.empty()) args.push_back(bindings.current ? bindings.current->name : ControlBindings::kConstants);
+    for (const auto& name : args) {
+        if (util::equals_icase(name, "all")) {
+            while (!bindings.plots.empty()) bindings.destroy(std::string(bindings.plots.back().name));
+            bindings.take_plot(std::nullopt);
+            bindings.plot_number = 1;
+        } else if (util::equals_icase(name, ControlBindings::kConstants)) {
+            spdlog::warn("{}: the plot of the constants stays", cmd.raw_command);
+        } else if (const auto* plot = bindings.plot_named(name)) {
+            bindings.destroy(std::string(plot->name));
+        } else {
+            spdlog::warn("{}: {}", cmd.raw_command, bindings.no_plot(name));
+        }
     }
+}
+
+// unlet <variable> ...: those of the current plot, or tran1.p of that one. ngspice-47
+// also takes away the results of an analysis, which stay here.
+static void forget_variables(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    if (args.empty()) spdlog::warn("unlet takes the names of variables, as in unlet x");
+    for (const auto& arg : args) {
+        try {
+            auto name = arg;
+            const ControlBindings::PlotOfName plot(bindings, name);
+            if (!bindings.forget_variable(name)) {
+                throw std::runtime_error(fmt::format("{} has no variable {} of let", bindings.current ? bindings.current->name
+                                                                                                 : ControlBindings::kConstants, name));
+            }
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("unlet {}: {}", arg, e.what());
+        }
+    }
+}
+
+// set curplotname=... and curplottitle=...: in setplot and in the files of write
+static void name_plot(ControlBindings& bindings, const ControlCommand& cmd, const std::string& key, const std::string& text) {
+    if (!bindings.current) {
+        spdlog::warn("{}: the constants keep their name; left out", cmd.raw_command);
+        return;
+    }
+    auto& plot = *std::ranges::find(bindings.plots, bindings.current->name, &ControlBindings::Plot::name);
+    (key == "CURPLOTNAME" ? plot.type : plot.title) = text;
+    bindings.current = plot;
 }
 
 // The variables that name the plots, which the program itself sets
@@ -1765,6 +1999,7 @@ static void change_settings(ControlBindings& bindings, const ControlCommand& cmd
         }
         if (kPlotWords.contains(key)) {
             if (key == "CURPLOT") choose_plot(bindings, {setting.value.value_or("")});
+            else if (key != "PLOTS") name_plot(bindings, cmd, key, ControlWords::read(setting.value).text(false));
             else spdlog::warn("{}: {} can only be read; left out", cmd.raw_command, setting.name);
             continue;
         }
@@ -1818,10 +2053,12 @@ static std::optional<std::pair<ControlBindings::Plot, std::string>> signal_of_pl
 // A signal of wrdata or write for the output of the current plot
 static std::string signal_for_file(const ControlBindings& bindings, const std::string& signal) {
     const auto column = bindings.column(signal, bindings.current->kind);
-    if (column.number && bindings.result().points() > 1) throw std::runtime_error("it is one number, which print writes");
+    const bool variables_only = !bindings.current->kind;
+    if (column.number && !variables_only && bindings.result().points() > 1) throw std::runtime_error("it is one number, which print writes");
     if (column.number) {
-        return bindings.reference(std::make_shared<ComputedWaveform>(
-            ComputedWaveform{signal, {column.number->value}, column.number->complex}));
+        ComputedWaveform point{signal, {column.number->value}, column.number->complex};
+        if (variables_only) point.scale = std::make_shared<WaveformScale>(WaveformScale{"", "index", "Index", {0.0}});
+        return bindings.reference(std::make_shared<ComputedWaveform>(std::move(point)));
     }
     return column.own ? bindings.reference(column.own) : column.signal;
 }
@@ -1863,7 +2100,7 @@ static void request_data_file(ControlBindings& bindings, const ControlCommand& c
     const ControlBindings::CurrentPlot restore{bindings.current};
     for (auto& [plot, signals] : parts) {
         const auto kind = plot.kind;
-        if (!ControlBindings::has_results(kind) && kind != Kind::NOISE) {
+        if (kind && !ControlBindings::has_results(*kind) && kind != Kind::NOISE) {
             spdlog::warn("{}: {} writes results of op, dc, tran, ac and noise, not of {}; not written", cmd.raw_command, command, plot.name);
             return;
         }
@@ -1882,13 +2119,26 @@ static void request_data_file(ControlBindings& bindings, const ControlCommand& c
 
     file.file = bindings.file_number(file.path, file.append);
     for (auto& [plot, signals] : parts) {
-        file.signals = std::move(signals);
-        bindings.request_of(plot).data_files.push_back(file);
+        auto& request = bindings.request_for_files(plot);
+        file.plot_name = plot.kind ? plot.type : bindings.type_of(plot);
+        file.plot_title = plot.kind ? plot.title : bindings.title_of(plot);
+        file.of_variables = !plot.kind;
+        while (!signals.empty()) {
+            // The signals of one plot of a raw file have the same points: each scale of
+            // setplot new has one there, as in ngspice-47 (run 2026-12-27)
+            const auto scale = [&](const std::string& signal) { return solvers::computed_waveform(request.waveforms, signal)->scale; };
+            const auto others = raw && !plot.kind ? std::ranges::stable_partition(signals, [&, first = scale(signals.front())](const auto& signal) {
+                return *scale(signal) == *first;
+            }).begin() : signals.end();
+            file.signals.assign(signals.begin(), others);
+            signals.erase(signals.begin(), others);
+            request.data_files.push_back(file);
+        }
     }
 }
 
 // A table of waveforms with the same scale of their own, v(b)[2,4] v(a)[2,4]
-static std::string own_table(const char* heading, const std::vector<std::shared_ptr<const ComputedWaveform>>& columns) {
+static std::string own_table(const std::string& heading, const std::vector<std::shared_ptr<const ComputedWaveform>>& columns) {
     const auto& scale = *columns.front()->scale;
     std::string text = fmt::format("\n=== {} ===\n{}", heading, scale.title);
     if (!scale.outer.empty()) text += "\t" + scale.outer_title;
@@ -1929,8 +2179,8 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
         }
     }
     const auto& current = bindings.current;
-    const auto kind = current ? current->kind : Kind::NOISE;
-    const auto table = std::ranges::find(kTables, kind, &std::pair<const std::string, Kind>::second);
+    const auto kind = current ? current->kind : std::nullopt;
+    const auto table = std::ranges::find_if(kTables, [&](const auto& one) { return one.second == kind; });
     const bool on_current = current && table != kTables.end();
 
     const auto list_of = [](SimulationConfig::Output& output, Kind of) -> std::vector<std::string>& {
@@ -1938,7 +2188,7 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
              : of == Kind::TRAN ? output.print_tran_signals : of == Kind::AC ? output.print_ac_signals : output.print_disto_signals;
     };
     const auto to_current = [&](const std::string& signal) {
-        auto& signals = list_of(bindings.readings[current->reading]->config.output, kind);
+        auto& signals = list_of(bindings.readings[current->reading]->config.output, *kind);
         signals.push_back(signal);
         bindings.give_signals(signals, signals.size() - 1);
     };
@@ -1947,6 +2197,17 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
     auto signals = expression_arguments(args, named != kTables.end() ? 1 : 0);
     bindings.write_out_all(signals);
     for (const auto& signal : signals) {
+        // tran1.all as behind setplot tran1
+        if (const auto dot = signal.find('.'); dot != std::string::npos && util::equals_icase(signal.substr(dot), ".all")) {
+            if (const auto* plot = bindings.plot_named(signal.substr(0, dot))) {
+                const auto before = std::pair{bindings.last_analysis, bindings.measured};
+                const ControlBindings::CurrentPlot back{bindings.current};
+                bindings.take_plot(*plot);
+                print_signals(bindings, {"all"});
+                std::tie(bindings.last_analysis, bindings.measured) = before;
+                continue;
+            }
+        }
         try {
             const auto column = bindings.column(signal, kind);
             if (const auto& number = column.number) {
@@ -1972,7 +2233,9 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
     while (!own.empty()) {
         const auto scale = own.front()->scale;
         const auto others = std::ranges::stable_partition(own, [&](const auto& column) { return *column->scale == *scale; }).begin();
-        const char* heading = scale == whole ? "Spectrum" : scale->plot.empty() ? "Values by Index" : "Selected Points";
+        const auto* plot = bindings.plot_named(scale->plot);
+        const std::string heading = scale == whole ? "Spectrum" : scale->plot.empty() ? "Values by Index"
+                                  : plot && !plot->kind ? bindings.title_of(*plot) : "Selected Points";
         bindings.write(own_table(heading, {own.begin(), others}));
         own.erase(own.begin(), others);
     }
@@ -2450,8 +2713,10 @@ static Flow execute_commands_range(
                     if (!bindings.expand(expression)) break;
                     try {
                         const auto result = bindings.evaluate_any(expression);
+                        const ControlBindings::PlotOfName plot(bindings, var_name);
                         if (!index.empty()) {
-                            bindings.assign_points(util::trim_copy(var_name.substr(0, bracket)), index.substr(1, index.size() - 2), result);
+                            bindings.assign_points(util::trim_copy(var_name.substr(0, var_name.find('['))),
+                                                   index.substr(1, index.size() - 2), result);
                             spdlog::info("LET: {} = {}", var_name, expression);
                             break;
                         }
@@ -2589,6 +2854,14 @@ static Flow execute_commands_range(
 
             case ControlCommandType::SETPLOT:
                 choose_plot(bindings, cmd.args);
+                break;
+
+            case ControlCommandType::DESTROY:
+                destroy_plots(bindings, cmd);
+                break;
+
+            case ControlCommandType::UNLET:
+                forget_variables(bindings, cmd);
                 break;
 
             case ControlCommandType::WRDATA:

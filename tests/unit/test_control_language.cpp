@@ -74,7 +74,7 @@ TEST(ControlWords, Plots) {
     // set curplot is setplot
     EXPECT_EQ(printed("op\nset first = $curplot\nalter R1 = 3k\nop\nset curplot = $first\nlet y = v(b)\necho $&y\nsetplot op2\nlet z = v(b)\necho $&z"),
               "0.5\n0.25\n");
-    EXPECT_EQ(printed("op\nset curplotname = x"), "[messages] set curplotname = x: curplotname can only be read; left out\n");
+    EXPECT_EQ(printed("op\nset plots = x"), "[messages] set plots = x: plots can only be read; left out\n");
 }
 
 // Those of the options too
@@ -244,6 +244,98 @@ TEST(ControlFunctions, Constants) {
     EXPECT_EQ(printed("let c = 3\nprint c yes", kDivider + ".param yes=5\n"), "c = 3\nyes = 5\n");
     EXPECT_EQ(printed("op\nlet y = c\necho $&y", "t\nV1 c 0 2\nR1 c 0 1\n"), "2\n");
     EXPECT_EQ(printed("print 2*3 sin(0)+1 k", kDivider + ".param k=7\n"), "2*3 = 6\nsin(0)+1 = 1\nk = 7\n");
+}
+
+// ---- setplot new, let on other plots, unlet and destroy
+
+TEST(ControlPlots, PlotOfVariables) {
+    EXPECT_EQ(printed("op\nsetplot new\necho $curplot, $curplotname, $curplottitle\nlet a = 3\nlet w = op1.v(b)*2\nprint a w\nsetplot op1\n"
+                      "print unknown1.a\nlet a = 4\nprint a unknown1.a"),
+              "unknown1, unknown, Anonymous\na = 3\nw = 1\nunknown1.a = 3\na = 4\nunknown1.a = 3\n");
+    // It is no analysis
+    EXPECT_EQ(printed("op\nsetplot new\nprint v(b)"), "[messages] print v(b): unknown1 has variables only, and no signals of the circuit; left out\n");
+    // Before the first analysis too, and a name from before it stays a constant
+    EXPECT_EQ(printed("let run = 1\nsetplot new\nlet run = run+1\nlet x = 5\nop\nprint run\nprint unknown1.x"), "run = 2\nunknown1.x = 5\n");
+    EXPECT_EQ(printed("set curplot = new\nset curplottitle = \"All runs\"\nset curplotname = mine\necho $curplottitle, $curplotname\nlet a = 1\nsetplot"),
+              "All runs, mine\nList of plots available:\nCurrent\tunknown1\tAll runs (mine)\n\tconst\tConstant values (constants)\n");
+}
+
+// The loop of a Monte Carlo analysis: each run gives a waveform to one plot
+TEST(ControlPlots, WaveformsOfSeveralRuns) {
+    const std::string loop = "setplot new\nset all = $curplot\nset k = 1\nforeach r 1k 3k\nalter R1 = $r\ndc V1 0 4 2\nset one = $curplot\n"
+                             "setplot $all\nlet v{$k} = {$one}.v(b)\nlet n = $k + 1\nset k = $&n\ndestroy $one\nend\n";
+    EXPECT_EQ(printed(loop + "print v1 v2\nlet d = v1-v2\nprint d[2] vecmax(v1)\necho $plots"),
+              "\n=== Anonymous ===\nV1\tv1\tv2\n0\t0\t0\n2\t1\t0.5\n4\t2\t1\nd[2] = 1\nvecmax(v1) = 2\nconst unknown1\n");
+    // all: every variable, from another plot too
+    EXPECT_EQ(printed(loop + "unlet v2\nprint all\nop\nprint {$all}.all"),
+              "n = 3\n\n=== Anonymous ===\nV1\tv1\n0\t0\n2\t1\n4\t2\n"
+              "unknown1.n = 3\n\n=== Anonymous ===\nV1\tunknown1.v1\n0\t0\n2\t1\n4\t2\n");
+    // Of plots with the same points, and with others
+    EXPECT_EQ(printed("dc V1 0 1 1\nalter R1 = 3k\ndc V1 0 1 1\ndc V1 0 2 1\nsetplot new\nlet d = dc1.v(b)-dc2.v(b)\nprint d[1]\nlet e = dc1.v(b)-dc3.v(b)"),
+              "d[1] = 0.25\n[messages] LET command failed for 'e': dc1.v(b) has 2 points and dc3.v(b) has 3\n");
+}
+
+TEST(ControlPlots, LetOnAnotherPlot) {
+    EXPECT_EQ(printed("setplot new\nlet r = vector(3)\nset p = $curplot\nop\nlet x = 1\nlet {$p}.r[1] = 7\nlet {$p}.x = v(b)*4\n"
+                      "print {$p}.r[1] {$p}.x x\nlet const.g = 4\nop\nprint g const.g const.pi"),
+              "unknown1.r[1] = 7\nunknown1.x = 2\nx = 1\ng = 4\nconst.g = 4\nconst.pi = 3.14159\n");
+    EXPECT_EQ(printed("op\nlet foo.x = 3\nprint op1.y"), "[messages] LET command failed for 'foo.x': no analysis before the command has the plot foo (op1)\n"
+                                                         "print op1.y: op1 has no variable y; left out\n");
+}
+
+// const stands before the first analysis
+TEST(ControlPlots, PreviousAndNext) {
+    EXPECT_EQ(printed("op\nac lin 1 1k 1k\nsetplot previous\necho $curplot\nsetplot previous\necho $curplot\nsetplot previous\nsetplot next\necho $curplot\n"
+                      "setplot const\necho $curplot $curplotname\nlet y = 2\nop\nprint y"),
+              "op1\nconst\nop1\nconst constants\ny = 2\n[messages] setplot previous: there is none, and const stays\n");
+    EXPECT_EQ(printed("op\nsetplot next"), "[messages] setplot next: there is none, and op1 stays\n");
+}
+
+TEST(ControlPlots, Unlet) {
+    EXPECT_EQ(printed("let k = 2\nop\nlet a1 = 1\nlet b1 = (1,2)\nunlet a1 b1\nlet x = a1\nlet y = b1\nlet z = k\necho $&z"),
+              "2\n[messages] LET command failed for 'x': Expression parse error: a1: ERR239 - Undefined symbol: 'a1'\n"
+              "LET command failed for 'y': Expression parse error: b1: ERR239 - Undefined symbol: 'b1'\n");
+    // A parameter has its name again, and the results stay
+    EXPECT_EQ(printed("op\nlet p = 1\nunlet p\nprint p*1\nunlet v(b) x\nlet y = v(b)\necho $&y", kDivider + ".param p=8\n"),
+              "0.5\n[messages] unlet v(b): op1 has no variable v(b) of let\nunlet x: op1 has no variable x of let\n");
+    EXPECT_EQ(printed("setplot new\nlet a = 1\nop\nunlet unknown1.a\nprint unknown1.a\nlet c1 = 3\nsetplot const\nlet d1 = 4\nunlet d1\necho $&d1"),
+              "\n[messages] print unknown1.a: unknown1 has no variable a; left out\nNo such control variable: $&d1\n");
+}
+
+TEST(ControlPlots, Destroy) {
+    // The numbers go on, and begin at 1 again behind all
+    EXPECT_EQ(printed("op\ntran 1u 2u\ntran 1u 3u\ndestroy tran1\necho $plots\ndestroy\necho $curplot\nop\necho $curplot\ndestroy all\necho $curplot $plots\n"
+                      "ac lin 1 1 1\necho $curplot"),
+              "const op1 tran2\nop1\nop2\nconst const\nac1\n");
+    EXPECT_EQ(printed("op\ndestroy const nosuch\ndestroy op1\nprint op1.v(b)\ndestroy"),
+              "[messages] destroy const nosuch: the plot of the constants stays\n"
+              "destroy const nosuch: no analysis before the command has the plot nosuch (op1)\n"
+              "print op1.v(b): no analysis before the command has the plot op1 (); left out\n"
+              "destroy: the plot of the constants stays\n");
+    // A variable from there keeps its points, beside a new plot of the same name
+    EXPECT_EQ(printed("let p = 0\ndc V1 0 2 1\nlet p = v(b)\ndestroy all\ndc V1 0 4 4\nlet q = p[2]\necho $curplot $&q\nprint p"),
+              "dc1 1\n\n=== Selected Points ===\nV1\tp\n0\t0\n1\t0.5\n2\t1\n");
+    // The analysis itself is run, and its files are written
+    const Commands gone("op\nwrdata f v(b)\ndestroy all");
+    ASSERT_EQ(gone.order().size(), 1u);
+    EXPECT_EQ(gone.order().front().data_files.size(), 1u);
+}
+
+// With the files of the last analysis, and each scale as a plot of its own
+TEST(ControlPlots, FilesOfVariables) {
+    const Commands files("op\nsetplot new\nset curplottitle = Two\nlet a = vector(3)\nlet b = 2*a\nlet c = 5\nwrite f.raw\nwrdata g a b");
+    EXPECT_EQ(files.messages, "");
+    const auto& requests = files.order().back().data_files;
+    ASSERT_EQ(requests.size(), 3u);
+    EXPECT_EQ(requests[0].signals.size(), 2u);
+    EXPECT_EQ(requests[1].signals.size(), 1u);
+    EXPECT_EQ(requests[2].signals.size(), 2u);
+    EXPECT_EQ(requests[0].file, requests[1].file);
+    EXPECT_TRUE(requests[0].of_variables);
+    EXPECT_EQ(requests[0].plot_title, "Two");
+    EXPECT_EQ(requests[0].plot_name, "unknown");
+    EXPECT_EQ(printed("setplot new\nlet a = 1\nwrdata g a"),
+              "[messages] wrdata g is not written: a: there is no op, dc, tran, ac or noise before it, with which the program writes files\n");
 }
 
 // ---- altermod

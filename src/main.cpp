@@ -237,6 +237,12 @@ static void write_data_files(const std::vector<DataFileRequest>& requests, const
         try {
             if (const auto why = refused_file(path, files)) throw std::runtime_error(*why);
             output::DataTable table{scale.name, scale.values, {}};
+            auto plot = scale.raw;
+            if (request.of_variables) {
+                table = {};
+                plot = {};
+            }
+            if (request.plot_name) plot.name = *request.plot_name;
             for (const auto& signal : raw ? kept_signals(request.signals, saved, scale.raw.complex) : named_signals(request.signals, circuit)) {
                 try {
                     if (const auto own = solvers::computed_waveform(waveforms, signal); own && own->scale) {
@@ -259,7 +265,7 @@ static void write_data_files(const std::vector<DataFileRequest>& requests, const
             if (begun != files.begun->end() && begun->second > request.file) continue;
             request.append = request.file == 0 || (begun != files.begun->end() && begun->second == request.file);
             if (raw) {
-                output::write_raw_plot(path, request, circuit.title(), scale.raw, table);
+                output::write_raw_plot(path, request, request.plot_title.value_or(circuit.title()), plot, table);
             } else {
                 output::write_data_table(path, request, table);
             }

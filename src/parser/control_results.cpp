@@ -258,6 +258,16 @@ private:
         return waveform_item(std::make_shared<ComputedWaveform>(std::move(values)), result.plot(), written);
     }
 
+    /// A plot, or null when it has no results: const, one of setplot new, and one
+    /// that destroy has taken away
+    static const PlotResult* results_or_null(const std::function<const PlotResult&()>& plot) {
+        try {
+            return &plot();
+        } catch (const std::runtime_error&) {
+            return nullptr;
+        }
+    }
+
     /// The number of points, and the plot, of an expression with two operands.
     /// Of two plots it is the current one, whose signals the text may name, when
     /// that has these points, and else the first: its scale has a value for each.
@@ -270,8 +280,9 @@ private:
         if (!all.points || (all.plot.empty() && !more.plot.empty())) {
             all.plot = more.plot;
             all.scale = more.scale;
-        } else if (!more.plot.empty() && all.plot != more.plot && sources_.result().points() == all.points) {
-            all.plot = sources_.result().plot();
+        } else if (const auto* current = !more.plot.empty() && all.plot != more.plot ? results_or_null(sources_.result) : nullptr;
+                   current && current->points() == all.points) {
+            all.plot = current->plot();
             if (all.scale && all.scale->whole) all.scale = nullptr;  // these are the points of that plot now
         }
         if (!all.points) all.written = more.written;
@@ -309,14 +320,15 @@ private:
             for (std::size_t k = first; k < first + count; ++k) values.emplace_back(expression.value_of_waveforms(k));
             return values;
         };
-        if (item.plot.empty()) {
+        const auto* result = item.plot.empty() ? nullptr
+                           : results_or_null([&]() -> const PlotResult& { return sources_.plot(item.plot); });
+        if (!result) {
             const auto [circuit, config] = sources_.netlist();
             return of_waveforms(circuit, config);
         }
-        const auto& result = sources_.plot(item.plot);
         // Signals of the plot may stand in the text
-        if (!result.is_complex() && result.points() == item.points) return result.values(text, first, count, waveforms_).values;
-        return of_waveforms(*result.netlist().circuit, *result.netlist().config);
+        if (!result->is_complex() && result->points() == item.points) return result->values(text, first, count, waveforms_).values;
+        return of_waveforms(*result->netlist().circuit, *result->netlist().config);
     }
 
     Item value_of(const std::vector<Item>& items, const std::string& written) {
