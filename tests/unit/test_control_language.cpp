@@ -2,17 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // The language of a .CONTROL block: the variables of set (src/parser/control_words.cpp),
-// the commands that change the order of the others, and altermod
+// the commands that change the order of the others, the functions of define and
+// the random numbers (src/parser/control_functions.cpp), and altermod
 // (src/parser/model_alterations.cpp). The rules are those of
 // ngspice-47 (run 2026-12-27); where kirimaspice differs, the test says so.
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <string>
+#include <utility>
 
 #include "control_commands.hpp"
 
 using kirimaspice::test::Commands;
+using kirimaspice::test::kDivider;
 using kirimaspice::test::printed;
 
 // ---- set
@@ -127,6 +131,119 @@ TEST(ControlFlow, GotoWithoutItsLabel) {
 // ngspice-47 goes on for ever
 TEST(ControlFlow, EndlessGoto) {
     EXPECT_EQ(printed("let k = 0\nlabel a\nlet k = k+1\ngoto a\necho $&k"), "10001\n[messages] goto a exceeded maximum iterations (10000)\n");
+}
+
+// ---- define, random numbers, the unit of angles and constants
+
+TEST(ControlFunctions, Define) {
+    EXPECT_EQ(printed("define f(a,b) a+2*b\nprint f(1,2) f(1+1,3)*2\nlet y = f(2,f(1,1))\necho $&y"), "f(1,2) = 5\nf(1+1,3)*2 = 16\n8\n");
+    // Its arguments are whole operands, and so is its value
+    EXPECT_EQ(printed("define s(x) x^2\ndefine d(x) x-1\nprint s(1+2) 2*d(3)"), "s(1+2) = 9\n2*d(3) = 4\n");
+    // One for each number of arguments; a function in the text is that of the moment
+    EXPECT_EQ(printed("define f(a) a*2\ndefine f(a b) a+b\ndefine g(x) f(x)+1\ndefine F(a) a*100\nprint f(3) f(3,4) g(3)"),
+              "f(3) = 300\nf(3,4) = 7\ng(3) = 7\n");
+    // In place of min and max, of the functions of the netlist, but not of those of the program
+    EXPECT_EQ(printed("define max(a,b) a+b\ndefine twice(x) x*20\nprint max(1,2) twice(1)", kDivider + ".func twice(x) {2*x}\n"),
+              "max(1,2) = 3\ntwice(1) = 20\n");
+    EXPECT_EQ(printed("define sin(x) x\nprint sin(0)"), "sin(0) = 0\n[messages] define sin(x) x: sin is a function of the program; left out\n");
+    EXPECT_EQ(printed("define f(x) = x\ndefine g(a,b) f(a)+b\ndefine\ndefine g\nundefine f\nundefine h\ndefine"),
+              "f(x) = x\ng(a, b) = ((a))+b\ng(a, b) = ((a))+b\ng(a, b) = ((a))+b\n[messages] undefine h: there is no such function of define\n");
+}
+
+TEST(ControlFunctions, DefineOfWaveforms) {
+    // Also with the name of a node, v(x), and in every command
+    EXPECT_EQ(printed("define g(x) v(x)*4\ndc V1 0 2 1\nlet y = g(b)[2]\nmeas dc top max g(b)\nlet z = top\necho $&y $&z\n"
+                      "if g(a)[1] = 4\necho yes\nend\nlet k = 0\nwhile g(b)[k] < 4\nlet k = k+1\nend\necho $&k"),
+              "4 4\nyes\n2\n");
+    // 1 / |2 + jwRC|
+    EXPECT_EQ(printed("define gain(o,i) mag(o/i)\nac lin 2 1k 2k\nlet q = gain(v(b),v(a))\nlet r = q[1]*1000\necho $&r"), "499.99\n");
+    // The column keeps the name of the call
+    const Commands table("define twice(x) 2*x\nop\nprint twice(v(b))\ndc V1 0 1 1\nprint twice(v(b))");
+    EXPECT_EQ(table.text, "twice(v(b)) = 1\n");
+    EXPECT_EQ(table.order().back().waveforms.back()->title, "twice(v(b))");
+}
+
+namespace {
+
+/// The mean and the standard deviation of 4000 numbers of a function
+std::pair<double, double> statistics(const std::string& function) {
+    const Commands run("let x = " + function + "\nlet m = mean(x)\nlet s = stddev(x)");
+    EXPECT_EQ(run.messages, "");
+    const auto& values = run.parsed.config.control_block->variables;
+    return {values.at("m"), values.at("s")};
+}
+
+}  // namespace
+
+// The numbers of 4000 draws lie within 4 standard errors of the distribution
+TEST(ControlFunctions, RandomNumbers) {
+    const double root = std::sqrt(4000.0);
+    const auto near = [&](const std::string& function, double mean, double deviation) {
+        const auto [m, s] = statistics(function);
+        EXPECT_NEAR(m, mean, 4.0 * deviation / root) << function;
+        EXPECT_NEAR(s, deviation, 0.08 * deviation) << function;
+    };
+    near("sgauss(vector(4000))", 0.0, 1.0);
+    near("sunif(vector(4000))", 0.0, 1.0 / std::sqrt(3.0));
+    near("rnd(10*unitvec(4000))", 4.5, std::sqrt(99.0 / 12.0));
+    near("poisson(3*unitvec(4000))", 3.0, std::sqrt(3.0));
+    near("exponential(3*unitvec(4000))", 3.0, 3.0);
+    // Whole numbers below 10, from 0 on
+    EXPECT_EQ(printed("let r = rnd(10*unitvec(4000))\nlet a = vecmin(r)\nlet b = vecmax(r)\nlet c = vecmax(r-floor(r))\necho $&a $&b $&c"), "0 9 0\n");
+    EXPECT_EQ(printed("let r = sunif(vector(4000))\nlet a = vecmin(r) > -1 and vecmin(r) < -0.99 and vecmax(r) < 1 and vecmax(r) > 0.99\necho $&a"), "1\n");
+}
+
+TEST(ControlFunctions, SeedOfTheRandomNumbers) {
+    const auto draw = [](const std::string& before) { return printed(before + "\nlet x = sgauss(0)*1e6\necho $&x"); };
+    EXPECT_EQ(draw(""), draw(""));
+    EXPECT_EQ(draw("setseed 5"), draw("let y = sunif(0)\nset n = 5\nsetseed $n"));
+    EXPECT_EQ(draw("setseed 5"), draw("set rndseed = 5\nsetseed"));
+    EXPECT_EQ(draw("setseed 5\nlet y = rnd(3)\nsetseed"), draw(""));
+    EXPECT_NE(draw("setseed 5"), draw("setseed 6"));
+    EXPECT_NE(draw("setseed 5"), draw("setseed 5\nlet y = sunif(0)"));
+    EXPECT_TRUE(draw("setseed 0").ends_with("[messages] setseed 0: the seed is a whole number from 1 on; left out\n"));
+}
+
+// As the functions of the netlist are written for ngspice, with a loop of analyses
+TEST(ControlFunctions, MonteCarlo) {
+    EXPECT_EQ(printed("define unif(nom, var) (nom + (nom*var) * sunif(0))\ndefine limit(nom, avar) (nom + ((sgauss(0) >= 0) ? avar : -avar))\n"
+                      "let bad = 0\nlet other = 0\nrepeat 20\nalter R1 = unif(1k, 0.1)\nop\n"
+                      "if v(b) < 1/2.1 or v(b) > 1/1.9\nlet bad = bad+1\nend\nif abs(v(b)-0.5) > 1e-6\nlet other = other+1\nend\n"
+                      "let l = limit(5, 1)\nif l ne 4 and l ne 6\nlet bad = bad+1\nend\nend\necho $&bad $&other"), "0 20\n");
+}
+
+// sinh() too, as in ngspice-47, and not exp()
+TEST(ControlFunctions, Degrees) {
+    EXPECT_EQ(printed("set units=degrees\nprint sin(90) cos(60) tan(45) atan(1) asin(1) sinh(180) exp(1)\nprint ph((0,1)) ph((-1,0))\n"
+                      "set units=radians\nprint sin(pi/2) atan(1)\nset units=d\nprint atan(1)\nset units\nprint atan(1)\nunset units\nprint atan(1)"),
+              "sin(90) = 1\ncos(60) = 0.5\ntan(45) = 1\natan(1) = 45\nasin(1) = 90\nsinh(180) = 11.5487\nexp(1) = 2.71828\n"
+              "ph((0,1)) = 90\nph((-1,0)) = 180\nsin(pi/2) = 1\natan(1) = 0.785398\natan(1) = 45\natan(1) = 45\natan(1) = 0.785398\n");
+    EXPECT_EQ(printed("set units=degrees\nlet a = sin(30*vector(4))\nlet b = a[1] + a[3]\necho $&b\nif cos(90) < 1e-9\necho yes\nend"), "1.5\nyes\n");
+}
+
+// R1 = 1k and 1 F/(2 pi) at 1 mHz: the corner, where the phase is -45 degrees
+TEST(ControlFunctions, DegreesOfAnalyses) {
+    const std::string corner = "t\nV1 a 0 ac 1\nR1 a b 1k\nC1 b 0 {1/(2*pi)}\n";
+    EXPECT_EQ(printed("set units=degrees\nac lin 2 1m 1\nlet p = vp(b)\nlet x = p[0]\nlet y = ph(v(b))[0]\nlet z = cph(v(b))[0]\n"
+                      "meas ac m find vp(b) at=1m\nlet w = m\necho $&x $&y $&z $&w\nunset units\nlet q = vp(b)[0]\necho $&q $&x", corner),
+              "-45 -45 -45 -45\n-0.785398 -45\n");
+    const Commands table("set units=degrees\nac lin 2 1m 1\nprint vp(b)", corner);
+    const auto& waveform = *table.order().back().waveforms.back();
+    EXPECT_EQ(waveform.title, "vp(b)");
+    EXPECT_NEAR(waveform.values.front().real(), -45.0, 1e-9);
+    // The lines of the netlist have their unit
+    const Commands lines("set units=degrees\nac lin 2 1m 1", corner + ".print ac vp(b)\n");
+    EXPECT_EQ(lines.messages, "set units=degrees: it is for the commands; the lines .PRINT and .MEASURE of the netlist have vp() and ip() in radians\n");
+}
+
+TEST(ControlFunctions, Constants) {
+    EXPECT_EQ(printed("print pi 2*pi\nprint c kelvin yes no\nprint planck*c/echarge\nop\nprint boltz/echarge"),
+              "pi = 3.14159\n2*pi = 6.28319\nc = 2.99792e+08\nkelvin = -273.15\nyes = 1\nno = 0\nplanck*c/echarge = 1.23984e-06\n"
+              "boltz/echarge = 8.61733e-05\n");
+    // A variable, a parameter and a node of that name stand before them
+    EXPECT_EQ(printed("let c = 3\nprint c yes", kDivider + ".param yes=5\n"), "c = 3\nyes = 5\n");
+    EXPECT_EQ(printed("op\nlet y = c\necho $&y", "t\nV1 c 0 2\nR1 c 0 1\n"), "2\n");
+    EXPECT_EQ(printed("print 2*3 sin(0)+1 k", kDivider + ".param k=7\n"), "2*3 = 6\nsin(0)+1 = 1\nk = 7\n");
 }
 
 // ---- altermod

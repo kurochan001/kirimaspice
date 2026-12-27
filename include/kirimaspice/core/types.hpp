@@ -524,6 +524,9 @@ enum class ControlCommandType {
     SETPLOT,    ///< setplot <plot>, such as tran1
     UNSET,      ///< unset <variable>
     OPTION,     ///< option <name>[=<value>] ..., the options of the analyses from here on
+    DEFINE,     ///< define <function>(<argument>, ...) <expression>
+    UNDEFINE,   ///< undefine <function> ..., or * for all
+    SETSEED,    ///< setseed [<number>], of sgauss() and its like
     SAVE,       ///< save <signal> ..., with those of .SAVE for the analyses from here on
     LINEARIZE,  ///< linearize [<signal> ...], a transient at even times
     FFT,        ///< fft <signal> ..., the spectra of a transient

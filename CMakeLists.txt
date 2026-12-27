@@ -299,6 +299,7 @@ add_library(kirimaspice_lib STATIC
     # Parser
     src/parser/netlist_parser.cpp
     src/parser/control_commands.cpp
+    src/parser/control_functions.cpp  # define, sgauss() and the unit of angles
     src/parser/control_results.cpp  # The results of the analyses for the commands behind them
     src/parser/control_words.cpp  # The variables of set and foreach: $x, $v[2]
     src/parser/current_probes.cpp  # 0 V sources that read the currents of elements

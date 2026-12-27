@@ -7,6 +7,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/spdlog.h>
@@ -40,6 +41,8 @@ struct Commands {
         }
         for (const auto& request : sweeps.order) text += request.text;
     }
+
+    const std::vector<AnalysisRequest>& order() const { return parsed.config.control_sweeps.order; }
 
     parser::NetlistParseResult parsed;
     std::string text, messages;

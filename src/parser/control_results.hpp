@@ -20,6 +20,8 @@
 
 namespace kirimaspice::parser {
 
+class CommandFunctions;
+
 /// A number of a command: complex when it comes from a voltage or current in
 /// AC, or is written so, (3,4)
 struct CommandValue {
@@ -89,6 +91,7 @@ struct ExpressionSources {
     std::function<bool(const std::string& name)> is_function;                       ///< a .FUNC of the netlist
     std::function<Real(const std::string& expression)> evaluate;                    ///< with numbers and parameters
     std::function<std::pair<const circuit::CircuitGraph&, const SimulationConfig&>()> netlist;  ///< as read last
+    CommandFunctions* functions;                                                    ///< random numbers and the unit of angles
 };
 
 /// The value of an expression of a command. Points of waveforms, v(b)[3], and
@@ -121,6 +124,16 @@ ExpressionNames names_of_expression(const std::string& expression);
 /// of functions. `alone`: nothing but its points stands beside the name, b or b[3].
 std::string replace_names_of_expression(const std::string& expression,
                                         const std::function<std::string(const std::string& name, bool alone)>& text_of);
+
+/// `expression` with the text that `text_of` gives for each call of a function in it, or
+/// with the call when it gives none. The arguments have their own calls replaced.
+std::string replace_calls_of_expression(
+    const std::string& expression,
+    const std::function<std::optional<std::string>(const std::string& name, const std::vector<std::string>& arguments)>& text_of);
+
+/// The text of a function with values in place of its arguments, also in v(x)
+std::string replace_arguments_of_expression(const std::string& expression, const std::vector<std::string>& arguments,
+                                            const std::vector<std::string>& values);
 
 /// `expression` with the comparisons of ngspice in the form that expressions take: x gt 1 is x > 1
 std::string control_comparisons(const std::string& expression);

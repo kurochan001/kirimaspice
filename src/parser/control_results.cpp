@@ -4,6 +4,8 @@
 // src/parser/control_results.cpp
 #include "control_results.hpp"
 
+#include "control_functions.hpp"
+
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
@@ -12,7 +14,7 @@
 #include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
-#include <fmt/format.h>
+#include <fmt/ranges.h>  // fmt::join
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
@@ -24,6 +26,7 @@
 #include <map>
 #include <numbers>
 #include <numeric>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -245,12 +248,12 @@ private:
     Item signal(const std::string& text, const std::string& plot) {
         const auto& result = plot.empty() ? sources_.result() : sources_.plot(plot);
         const std::string written = plot.empty() ? text : plot + "." + text;
-        if (result.points() == 1) {
-            const auto only = result.values(text, 0, 1);
-            return number_item({only.values.front(), only.complex}, written);
-        }
-        if (plot.empty() && !result.is_complex()) return {text, written, true, {}, {}, result.points(), result.plot()};
+        if (plot.empty() && !result.is_complex() && result.points() > 1) return {text, written, true, {}, {}, result.points(), result.plot()};
         auto values = result.values(text, 0, result.points());
+        if (solvers::ac_part_of(text.substr(0, text.find('('))) == "p") {
+            for (auto& value : values.values) value *= sources_.functions->radian();
+        }
+        if (result.points() == 1) return number_item({values.values.front(), values.complex}, written);
         values.title = written;
         return waveform_item(std::make_shared<ComputedWaveform>(std::move(values)), result.plot(), written);
     }
@@ -601,11 +604,37 @@ private:
         if (!own && is_unknown_waveform_function(part.text)) {
             throw std::runtime_error(fmt::format("the function {}() of ngspice is not implemented here", part.text));
         }
+        if (!own && CommandFunctions::is_random(part.text)) return random(part, written);
         const auto items = items_of(part.inside);
         if (std::ranges::any_of(items, &Item::complex)) return of_complex(part, value_of(items, part.inside), written);
         Item all = joined(items, written);
+        const auto angle = own || !sources_.functions->degrees ? std::nullopt : angle_of(part.text);
+        if (angle == Angle::ARGUMENT) all.text = fmt::format("({})/{}", all.text, sources_.functions->radian());
         all.text = part.text + "(" + all.text + ")";
+        if (angle == Angle::VALUE) all.text = fmt::format("({}*{})", all.text, sources_.functions->radian());
         return all;
+    }
+
+    /// What of a function is an angle, in the unit of set units=. As in ngspice-47
+    /// (run 2026-12-27) that is so of sinh() too, but not of exp()
+    enum class Angle { ARGUMENT, VALUE };
+    static std::optional<Angle> angle_of(const std::string& function) {
+        static const std::set<std::string> kOfAngles = {"sin", "cos", "tan", "sinh", "cosh", "tanh"};
+        static const std::set<std::string> kAngles = {"asin", "acos", "atan", "atan2"};
+        const auto name = util::to_lower_copy(function);
+        return kOfAngles.contains(name) ? std::optional(Angle::ARGUMENT) : kAngles.contains(name) ? std::optional(Angle::VALUE) : std::nullopt;
+    }
+
+    /// sgauss(0) and its like: a number for each value of the argument
+    Item random(const Part& part, const std::string& written) {
+        if (has_comma(part.inside) || util::trim_copy(part.inside).empty()) {
+            throw std::runtime_error(fmt::format("{}() takes one argument", part.text));
+        }
+        const Item x = value_of(items_of(part.inside), part.inside);
+        return changed(x, written, x.complex(), [&](const Complex& z) {
+            const Real real = sources_.functions->random(part.text, z.real());
+            return Complex(real, x.complex() ? sources_.functions->random(part.text, z.imag()) : 0.0);
+        });
     }
 
     /// `change` of each value of a number or a waveform
@@ -643,6 +672,7 @@ private:
 
     Item of_waveform(WaveformFunction kind, const Part& part, const std::string& written) {
         using enum WaveformFunction;
+        const Real radian = sources_.functions->radian();
         const auto items = items_of(part.inside);
         if (kind == LENGTH) {
             const Item all = joined(items, part.inside);
@@ -657,14 +687,14 @@ private:
             Item all = joined(items, written);
             const std::string x = "(" + all.text + ")";
             all.text = kind == MAGNITUDE ? "abs" + x : kind == DECIBEL ? "(20*log10(abs" + x + "))" : kind == REAL_PART || kind == CONJUGATE ? x
-                     : kind == IMAGINARY_PART ? "(0*" + x + ")" : fmt::format("if({}<0,{},0)", x, std::numbers::pi);
+                     : kind == IMAGINARY_PART ? "(0*" + x + ")" : fmt::format("if({}<0,{},0)", x, std::numbers::pi * radian);
             return all;
         }
         const Item x = value_of(items, part.inside);
         switch (kind) {
             case MAGNITUDE: return changed(x, written, false, [](const Complex& z) { return Complex(std::abs(z)); });
             case DECIBEL: return changed(x, written, false, [](const Complex& z) { return Complex(20.0 * std::log10(std::abs(z))); });
-            case PHASE: return changed(x, written, false, [](const Complex& z) { return Complex(std::arg(z)); });
+            case PHASE: return changed(x, written, false, [&](const Complex& z) { return Complex(std::arg(z) * radian); });
             case REAL_PART: return changed(x, written, false, [](const Complex& z) { return Complex(z.real()); });
             case IMAGINARY_PART: return changed(x, written, false, [](const Complex& z) { return Complex(z.imag()); });
             case CONJUGATE: return changed(x, written, true, [](const Complex& z) { return std::conj(z); });
@@ -678,7 +708,7 @@ private:
                     if (!first) phase -= 2.0 * std::numbers::pi * std::round((phase - before) / (2.0 * std::numbers::pi));
                     first = false;
                     before = phase;
-                    return Complex(phase);
+                    return Complex(phase * radian);
                 });
             }
             case MEAN: {
@@ -820,7 +850,8 @@ ExpressionNames names_of_expression(const std::string& expression) {
         found.functions = found.functions || part.kind == FUNCTION;
         found.of_waveforms = found.of_waveforms ||
             (part.kind == FUNCTION &&
-             (waveform_function(part.text) || is_row_function(part.text) || is_unknown_waveform_function(part.text))) ||
+             (waveform_function(part.text) || is_row_function(part.text) || is_unknown_waveform_function(part.text) ||
+              CommandFunctions::is_random(part.text))) ||
             (part.kind == GROUP && has_comma(part.inside));  // (3,4)
         if (part.kind != GROUP && part.kind != FUNCTION && part.kind != POINT) continue;
         const auto inside = names_of_expression(part.inside);
@@ -853,6 +884,63 @@ std::string replace_names_of_expression(const std::string& expression,
             const bool index = part.kind == POINT;
             out += part.kind == FUNCTION ? part.text : "";
             out += (index ? "[" : "(") + replace_names_of_expression(part.inside, text_of) + (index ? "]" : ")");
+        } else {
+            out += (part.plot.empty() ? "" : part.plot + ".") + part.text;
+        }
+    }
+    return out;
+}
+
+/// The parts of `text` between its commas outside of inner brackets
+static std::vector<std::string> between_commas(std::string text) {
+    std::vector<std::string> parts;
+    for (std::size_t comma; (comma = first_comma(text)) != std::string::npos; text = text.substr(comma + 1)) {
+        parts.push_back(util::trim_copy(text.substr(0, comma)));
+    }
+    parts.push_back(util::trim_copy(text));
+    return parts;
+}
+
+std::string replace_calls_of_expression(
+    const std::string& expression,
+    const std::function<std::optional<std::string>(const std::string&, const std::vector<std::string>&)>& text_of) {
+    using enum Part::Kind;
+    std::string out;
+    for (const auto& part : parts_of(expression)) {
+        if (part.kind == GROUP || part.kind == FUNCTION || part.kind == POINT) {
+            const bool index = part.kind == POINT;
+            const auto inside = replace_calls_of_expression(part.inside, text_of);
+            const auto call = part.kind == FUNCTION ? text_of(part.text, between_commas(inside)) : std::nullopt;
+            out += call ? *call : (part.kind == FUNCTION ? part.text : "") + (index ? "[" : "(") + inside + (index ? "]" : ")");
+        } else {
+            out += (part.plot.empty() ? "" : part.plot + ".") + part.text;
+        }
+    }
+    return out;
+}
+
+std::string replace_arguments_of_expression(const std::string& expression, const std::vector<std::string>& arguments,
+                                            const std::vector<std::string>& values) {
+    using enum Part::Kind;
+    const auto value_of = [&](const std::string& name) -> const std::string* {
+        const auto known = std::ranges::find_if(arguments, [&](const auto& argument) { return util::equals_icase(argument, name); });
+        return known == arguments.end() ? nullptr : &values.at(static_cast<std::size_t>(known - arguments.begin()));
+    };
+    std::string out;
+    for (const auto& part : parts_of(expression)) {
+        if (part.kind == GROUP || part.kind == FUNCTION || part.kind == POINT) {
+            const bool index = part.kind == POINT;
+            out += (part.kind == FUNCTION ? part.text : "") + (index ? "[" : "(") +
+                   replace_arguments_of_expression(part.inside, arguments, values) + (index ? "]" : ")");
+        } else if (const auto* value = part.kind == NAME ? value_of(part.text) : nullptr) {
+            out += "(" + *value + ")";
+        } else if (const auto open = part.text.find('('); part.kind == SIGNAL && open != std::string::npos) {
+            // The names of nodes: v(x,y)
+            auto nodes = between_commas(part.text.substr(open + 1, part.text.size() - open - 2));
+            for (auto& node : nodes) {
+                if (const auto* name = value_of(node)) node = *name;
+            }
+            out += (part.plot.empty() ? "" : part.plot + ".") + part.text.substr(0, open) + fmt::format("({})", fmt::join(nodes, ","));
         } else {
             out += (part.plot.empty() ? "" : part.plot + ".") + part.text;
         }

@@ -4,6 +4,7 @@
 // src/parser/control_commands.cpp
 #include "control_commands.hpp"
 
+#include "control_functions.hpp"
 #include "control_results.hpp"
 #include "control_words.hpp"
 #include "current_probes.hpp"
@@ -221,6 +222,10 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = keyword == "SAVE" ? ControlCommandType::SAVE : keyword == "LINEARIZE" ? ControlCommandType::LINEARIZE
                  : keyword == "FFT" ? ControlCommandType::FFT : ControlCommandType::FOURIER;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "DEFINE" || keyword == "UNDEFINE" || keyword == "SETSEED") {
+        cmd.type = keyword == "DEFINE" ? ControlCommandType::DEFINE : keyword == "UNDEFINE" ? ControlCommandType::UNDEFINE
+                 : ControlCommandType::SETSEED;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "UNSET") {
         cmd.type = ControlCommandType::UNSET;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
@@ -461,11 +466,20 @@ struct ControlBindings {
     // By the set commands so far
     DataFileRequest file_format;
     solvers::SpectrumWindow window;
+    mutable CommandFunctions functions;  // of define, and of the random numbers, which each call draws
     static constexpr std::string_view kGridVariables[] = {"LIN-TSTART", "LIN-TSTOP", "LIN-TSTEP"};
     static constexpr int kFourierLines = 10;
     int fourier_lines = kFourierLines;  // of a table of fourier, with the mean: 9 harmonics
     std::map<std::filesystem::path, std::size_t> files;  // DataFileRequest::file by the names of the files
     std::size_t files_begun = 0;
+
+    bool lines_with_phase = has_lines_with_phase(now().config);  // vp(b) in .PRINT or .MEASURE, without a message so far
+    static bool has_lines_with_phase(const SimulationConfig& config) {
+        return std::ranges::any_of(config.output.print_ac_signals, names_phase) || std::ranges::any_of(config.measures, [](const auto& m) {
+            return m.analysis_type == SimMode::AC && (names_phase(m.signal) || names_phase(m.trig_signal) || names_phase(m.targ_signal) ||
+                                                      names_phase(m.when_signal) || names_phase(m.when_against));
+        });
+    }
 
     // Gives the commands their current plot again, after one that has taken others
     struct CurrentPlot {
@@ -808,7 +822,8 @@ struct ControlBindings {
                     return std::ranges::any_of(functions, [&](const auto& own) { return util::equals_icase(own.first, name); });
                 },
                 [this](const std::string& expression) { return evaluator().evaluate(control_comparisons(expression)); },
-                [this]() { return std::pair<const circuit::CircuitGraph&, const SimulationConfig&>(*now().circuit, now().config); }};
+                [this]() { return std::pair<const circuit::CircuitGraph&, const SimulationConfig&>(*now().circuit, now().config); },
+                &functions};
     }
 
     // What let or meas gave the name: on the current plot, before the first
@@ -837,7 +852,19 @@ struct ControlBindings {
             throw std::runtime_error(fmt::format("{0} is a waveform of {1}: read it as {1}.{0}, or behind setplot {1}", name, plot->name));
         }
         if (is_imaginary_unit(name)) return number({Complex(0.0, 1.0), true});
+        if (const auto value = constant_named(name)) return number({*value});
         return std::nullopt;
+    }
+
+    // The constants of ngspice in these commands alone, when nothing else has the name
+    std::optional<Real> constant_named(const std::string& name) const {
+        static const std::map<std::string, Real> kValues = {
+            {"C", 299792458.0}, {"KELVIN", -273.15}, {"ECHARGE", 1.602176634e-19}, {"BOLTZ", 1.380649e-23}, {"PLANCK", 6.62607015e-34},
+            {"YES", 1.0}, {"TRUE", 1.0}, {"NO", 0.0}, {"FALSE", 0.0}, {"PI", std::numbers::pi}, {"E", std::numbers::e}};
+        const auto& parameters = now().config.global_params;
+        const auto known = kValues.find(util::to_upper_copy(name));
+        const bool other = find_control_name(variables, name) != variables.end() || find_control_name(parameters, name) != parameters.end();
+        return known == kValues.end() || other ? std::nullopt : std::optional(known->second);
     }
 
     // i, when no variable and no parameter has this name
@@ -857,7 +884,8 @@ struct ControlBindings {
     // Whether the expression needs more than the last numbers of let and the netlist
     bool reads_results(const ExpressionNames& names) const {
         return names.signals || names.points || names.of_waveforms || names_scale(names) || names_waveform(names) ||
-               names_scalar_of_plot(names) || names_complex(names);
+               names_scalar_of_plot(names) || names_complex(names) || (functions.degrees && names.functions) ||
+               std::ranges::any_of(names.names, [&](const auto& name) { return constant_named(name).has_value(); });
     }
 
     // A complex number, by the name of its variable or as i
@@ -943,14 +971,14 @@ struct ControlBindings {
 
     // An expression of let
     CommandResult evaluate_any(const std::string& given) const {
-        const auto expression = with_node_names(given, false);
+        const auto expression = with_node_names(functions.written_out(given), false);
         if (reads_results(names_of_expression(expression))) return evaluate_command(expression, sources());
         return {CommandValue{number_of(expression)}, nullptr, ""};
     }
 
     // One of if, while, dowhile and alter
     Real evaluate(const std::string& given) const {
-        const auto expression = with_node_names(given, false);
+        const auto expression = with_node_names(functions.written_out(given), false);
         if (reads_results(names_of_expression(expression))) return evaluate_number(expression, sources());
         return number_of(expression);
     }
@@ -975,11 +1003,14 @@ struct ControlBindings {
             // Also an expression whose spectrum fft has given, v(a)*2
             if (auto known = result().spectrum_of(given)) return {"", {}, std::move(known)};
         }
-        const std::string signal = with_node_names(given, true);
+        const std::string text = functions.written_out(given);
+        const bool written_out = text != given;  // f(v(b)) of define, which keeps its name
+        std::string signal = with_node_names(text, true);
         const auto names = names_of_expression(signal);
         const bool has_results = kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::AC;
-        const bool own = names.points || names.of_waveforms || names_waveform(names) || names_complex(names) || names_scalar_of_plot(names) ||
-            std::ranges::any_of(names.names, [&](const auto& name) { return find_control_name(variables, name) != variables.end(); });
+        const bool own = written_out || names.points || names.of_waveforms || names_waveform(names) || names_complex(names) || names_scalar_of_plot(names) ||
+            std::ranges::any_of(names.names, [&](const auto& name) { return find_control_name(variables, name) != variables.end(); }) ||
+            (functions.degrees && (names.functions || names_phase(signal))) || is_constant_expression(names);
         const bool expression = has_results &&
             (names_scale(names) || names.functions || (kind == Kind::AC && names.signals && !names.one_signal));
         if (!own && !(current && expression) && !spectrum) return {signal, {}};
@@ -991,6 +1022,7 @@ struct ControlBindings {
             throw;
         }
         if (value.number) return {"", value.number};
+        if (written_out) signal = given;
         auto titled = value.waveform;
         if (!titled->scale && titled->values.size() != result().points()) {
             throw std::runtime_error(fmt::format("it has {} points, and {} has {}: write it behind setplot {}", titled->values.size(),
@@ -1003,6 +1035,27 @@ struct ControlBindings {
         }
         if (spectrum || (titled->scale && !(current && titled->scale->is_that_of(current->name)))) return {"", {}, std::move(titled)};
         return {reference(std::move(titled)), {}, {}, true};
+    }
+
+    // vp(b) and ip(v1), also in an expression
+    static bool names_phase(const std::string& expression) {
+        const auto text = util::to_lower_copy(expression);
+        for (std::size_t at = 0; (at = text.find("p(", at)) != std::string::npos; ++at) {
+            const bool letter = at > 0 && (text[at - 1] == 'v' || text[at - 1] == 'i');
+            if (letter && (at == 1 || !std::isalnum(static_cast<unsigned char>(text[at - 2])))) return true;
+        }
+        return false;
+    }
+
+    // 2*pi, and before the first analysis every expression of numbers and parameters.
+    // Behind one, those without a constant of these commands are for its output.
+    bool is_constant_expression(const ExpressionNames& names) const {
+        const auto& parameters = now().config.global_params;
+        const auto constant = [&](const std::string& name) { return constant_named(name).has_value(); };
+        return !names.signals && !names.points && (!current || std::ranges::any_of(names.names, constant)) &&
+               std::ranges::all_of(names.names, [&](const auto& name) {
+                   return constant(name) || find_control_name(parameters, name) != parameters.end();
+               });
     }
 
     // The signals with the `all` of a plot that has its own written out
@@ -1585,8 +1638,40 @@ static std::vector<Setting> read_settings(const std::string& text) {
     return settings;
 }
 
+// define, undefine and setseed
+static void change_functions(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto text = fmt::format("{}", fmt::join(cmd.args, " "));
+    if (!bindings.expand(text)) return;
+    std::erase(text, '"');  // around the name and the expression
+    auto& functions = bindings.functions;
+    try {
+        if (cmd.type == ControlCommandType::DEFINE && text.contains('(')) {
+            functions.define(text);
+        } else if (cmd.type == ControlCommandType::DEFINE) {
+            bindings.write(functions.list(util::trim_copy(text)));
+        } else if (cmd.type == ControlCommandType::UNDEFINE) {
+            for (const auto& name : util::split_netlist_tokens(text)) {
+                if (!functions.undefine(name) && name != "*") spdlog::warn("undefine {}: there is no such function of define", name);
+            }
+        } else {
+            // Without a number that of set rndseed
+            if (text.empty()) {
+                if (const auto seed = bindings.words_named("RNDSEED")) text = seed->text(false);
+            }
+            std::uint64_t seed = 0;
+            const auto read = std::from_chars(text.data(), text.data() + text.size(), seed);
+            if (!text.empty() && (read.ec != std::errc() || read.ptr != text.data() + text.size() || seed == 0)) {
+                throw std::runtime_error("the seed is a whole number from 1 on");
+            }
+            functions.set_seed(text.empty() ? std::nullopt : std::optional(seed));
+        }
+    } catch (const std::runtime_error& e) {
+        spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
+    }
+}
+
 // The variables that other commands read: the form of the files of wrdata and write, the
-// window of fft and the lines of fourier. Returns whether it is one of them
+// window of fft, the lines of fourier and the unit of angles. Returns whether it is one of them
 static bool set_command_variable(ControlBindings& bindings, const Setting& setting, bool on) {
     const auto name = util::to_upper_copy(setting.name);
     auto& format = bindings.file_format;
@@ -1612,6 +1697,12 @@ static bool set_command_variable(ControlBindings& bindings, const Setting& setti
     } else if (name == "NUMDGT") {
         const auto digits = on && setting.value ? safe_stoi(*setting.value, "numdgt") : std::optional(DataFileRequest{}.digits);
         if (digits) format.digits = std::clamp(*digits, 1, std::numeric_limits<Real>::max_digits10 - 1);
+    } else if (name == "UNITS") {
+        // Any word but one that begins as degrees is radians, as in ngspice-47
+        if (!on || setting.value) bindings.functions.degrees = on && util::starts_with_icase(*setting.value, "d");
+        if (bindings.functions.degrees && std::exchange(bindings.lines_with_phase, false)) {
+            spdlog::warn("set {}: it is for the commands; the lines .PRINT and .MEASURE of the netlist have vp() and ip() in radians", setting.text());
+        }
     } else if (name == "NFREQS") {
         number(bindings.fourier_lines, ControlBindings::kFourierLines, 2);
     } else if (name == "SPECWINDOWORDER") {
@@ -1899,7 +1990,16 @@ static std::optional<std::vector<std::string>> measured_waveforms(const ControlB
         return !word.empty() && !std::isdigit(static_cast<unsigned char>(word.front())) &&
                word.find_first_of("()[]{}'\"+-*/^") == std::string::npos && bindings.has_node(plot, word);
     };
+    // f(v(b)) of define, and vp(b) in degrees: the measure takes the values from here
+    const auto computed = [&](const std::string& word) {
+        const auto text = bindings.functions.written_out(word);
+        return text != word || (bindings.functions.degrees && word.contains('(')) ? bindings.column(word, plot.kind).signal : std::string();
+    };
     const auto read = [&](std::string& word) {
+        if (const auto signal = computed(word); !signal.empty()) {
+            word = signal;
+            return;
+        }
         const auto key = util::to_upper_copy(word);
         auto waveform = kKeywords.contains(key) ? nullptr : bindings.waveform_variable(key, plot.name);
         const auto constant = bindings.constant_waveforms.find(key);
@@ -2064,9 +2164,11 @@ static std::vector<std::shared_ptr<const ComputedWaveform>> transient_waveforms(
             signals.erase(signals.begin() + static_cast<std::ptrdiff_t>(k));
             signals.insert(signals.begin() + static_cast<std::ptrdiff_t>(k), every.begin(), every.end());
         }
-        const auto signal = bindings.with_node_names(signals[k], true);
+        auto signal = bindings.with_node_names(signals[k], true);
         try {
-            const auto value = evaluate_command(signal, bindings.sources());
+            const auto text = bindings.functions.written_out(signals[k]);
+            if (text != signals[k]) signal = signals[k];
+            const auto value = evaluate_command(bindings.with_node_names(text, true), bindings.sources());
             if (value.number) throw std::runtime_error("it is one number");
             const auto& scale = value.waveform->scale;
             if ((scale && !scale->is_that_of(bindings.current->name)) || value.waveform->values.size() != points) {
@@ -2461,6 +2563,12 @@ static Flow execute_commands_range(
             case ControlCommandType::UNSET:
             case ControlCommandType::OPTION:
                 change_settings(bindings, cmd);
+                break;
+
+            case ControlCommandType::DEFINE:
+            case ControlCommandType::UNDEFINE:
+            case ControlCommandType::SETSEED:
+                change_functions(bindings, cmd);
                 break;
 
             case ControlCommandType::SAVE:
