@@ -426,6 +426,31 @@ TEST(JfetElement, MatchesNgspice) {
                 11.80135, 1e-5);
 }
 
+// LEVEL=0 is level 1, as in ngspice-47 (run 2026-12-27), and any other level
+// but 2 is an error, as there. A card that no element uses may have one
+TEST(JfetElement, LevelOfTheCard) {
+    const auto current = [](const std::string& level) {
+        return operating_point("Vd d 0 5\nVg g 0 -1\nJ1 d g 0 jx\n.model jx NJF(BETA=1m VTO=-2 LAMBDA=0.01 " + level +
+                               ")\n").current("Vd");
+    };
+    EXPECT_NEAR(current("LEVEL=0"), -1.05e-3, 1e-8);
+    EXPECT_EQ(current("LEVEL=0"), current(""));
+    EXPECT_EQ(current("LEVEL=1"), current(""));
+    for (const char* level : {"3", "1.5", "-1"}) {
+        const std::string card = ".model jx NJF(LEVEL=" + std::string(level) + ")\n";
+        parser::NetlistParser parser;
+        try {
+            parser.parse_string("t\nVd d 0 5\nJ1 d 0 0 jx\n" + card + ".end\n");
+            ADD_FAILURE() << level;
+        } catch (const parser::ParseError& e) {
+            EXPECT_NE(std::string(e.what()).find("LEVEL=" + std::string(level) + " is not implemented (levels 1 and 2)"),
+                      std::string::npos)
+                << e.what();
+        }
+        EXPECT_NO_THROW(parser::NetlistParser().parse_string("t\nVd d 0 5\nR1 d 0 1k\n" + card + ".end\n"));
+    }
+}
+
 TEST(JfetElement, DopingTailFollowsNominalPinchoffVoltage) {
     JFET_N device(1, "J1", 1, 2, 0, 1e-4, -2, 0, 1e-14, 1, 0, 0, .8, .5, 0);
     // With B = 0 the saturated channel carries BETA u³/(PB - VTO).

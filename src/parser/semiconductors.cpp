@@ -624,9 +624,9 @@ static devices::JfetLevel2Card read_jfet_level2_card(const ModelDefinition& mode
 }
 
 // A JFET, J<name> <drain> <gate> <source> <model> [<area>], with the model of an
-// NJF or PJF card: ngspice's level 1 (devices::JFET) or level 2
-// (devices::JfetLevel2). The area multiplies the currents and the
-// capacitances, as in SPICE. A card parameter the device does not
+// NJF or PJF card: ngspice's level 1 (devices::JFET), also for LEVEL=0 as
+// there, or level 2 (devices::JfetLevel2). The area multiplies the currents
+// and the capacitances, as in SPICE. A card parameter the device does not
 // use is named in a warning (warn_unused_card_names), as are the tokens
 // after the area (OFF, IC=, TEMP=), which the device does not take either.
 void parse_jfet_device(const std::vector<std::string>& tokens, const std::string& dev_name,
@@ -649,6 +649,10 @@ void parse_jfet_device(const std::vector<std::string>& tokens, const std::string
         return given == model->params.end() ? otherwise : given->second;
     };
     const Real level = card_value("level", 1.0);
+    if (level != 0.0 && level != 1.0 && level != 2.0) {
+        throw ParseError(fmt::format("JFET model {}: LEVEL={} is not implemented (levels 1 and 2)", model_name, level),
+                         state.line_number);
+    }
     std::vector<std::string> unused;
     Real beta = 1e-4, vto = -2.0, lambda = 0.0, is = 1e-14, n = 1.0, cgs = 0.0, cgd = 0.0;
     Real pb = 1.0, fc = 0.5, tnom = 300.15, eg = 1.11;
@@ -686,7 +690,7 @@ void parse_jfet_device(const std::vector<std::string>& tokens, const std::string
                 bex = value;
             else if (key == "betatce")
                 betatce = value;
-            else if ((key == "level" && value == 1.0) || key == "rd" || key == "rs") {}
+            else if (key == "level" || key == "rd" || key == "rs") {}
             else if (key == "b") doping_tail = value;
             else unused.push_back(key);
         }
