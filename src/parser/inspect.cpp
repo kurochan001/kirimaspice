@@ -526,37 +526,20 @@ private:
     std::map<std::size_t, std::vector<const InspectedLines::Line*>> cards_;  // of the models, by the line of their .SUBCKT
 };
 
-/// The netlist with the files that it includes in place of the lines that name them
-std::string whole_text(const std::string& path, std::istream* given, SourceLines& source) {
-    std::ifstream file;
-    if (!given) file.open(path, std::ios::binary);
-    if (!file) throw std::runtime_error("Cannot open file: " + path);
-    const std::filesystem::path file_path(path);
-    const auto folder = file_path.has_parent_path() ? file_path.parent_path() : std::filesystem::current_path();
-    std::string text = read_netlist_file(given ? *given : file, file_path, true, &source);
-    std::set<std::filesystem::path> included;
-    text = preprocess_includes(text, folder, included, 0, &source);
-    LibraryChain inserting;
-    text = preprocess_lib_sections(text, folder, inserting, 0, &source);
-    source.at.reset();
-    return preprocess_continuations(text);
-}
-
 } // namespace
 
 Inspection inspect_netlist(const std::string& path, std::istream* text) {
     Json out = {{"schema", "kirimaspice.inspect/1"},
                 {"tool", {{"name", "kirimaspice"}, {"version", KIRIMASPICE_VERSION}}},
                 {"files", Json::array()}};
-    SourceLines source;
+    const auto source = std::make_shared<SourceLines>();
     Inspection result;
     const auto add_files = [&] {
-        for (const auto& file : source.files) {
+        for (const auto& file : source->files) {
             out["files"].push_back({{"path", file.path.string()}, {"sha256", util::sha256(file.bytes)}});
         }
     };
-    const auto fail = [&](const std::exception& e, std::size_t line) {
-        const auto at = source.at || line == 0 || line > source.lines.size() ? source.at : source.lines[line - 1];
+    const auto fail = [&](const std::exception& e, std::optional<SourceLines::Line> at) {
         add_files();
         out["error"] = {{"message", e.what()}};
         if (at) out["error"]["location"] = {{"file", at->file}, {"line", at->number}};
@@ -564,18 +547,25 @@ Inspection inspect_netlist(const std::string& path, std::istream* text) {
     };
     try {
         InspectedLines lines;
+        std::ifstream file;
+        if (!text) file.open(path, std::ios::binary);
+        if (!file) throw std::runtime_error("Cannot open file: " + path);
+        const std::string whole = whole_netlist(text ? *text : file, path, true, *source);
         NetlistParser parser;
-        NetlistParseResult netlist = parser.parse_for_inspection(whole_text(path, text, source), lines);
+        NetlistParseResult netlist = parser.parse_for_inspection(whole, source, lines);
         netlist.circuit->set_simulation_config(&netlist.config);
         netlist.circuit->expand_all_subcircuits();
         add_files();
-        Inspector(source, netlist, lines).write(out);
+        Inspector(*source, netlist, lines).write(out);
     } catch (const ParseError& e) {
-        fail(e, e.line());
-    } catch (const circuit::LineError& e) {
-        fail(e, e.line);
+        const auto file = std::ranges::find(source->files, e.file(), &SourceLines::File::name);
+        if (e.line() == 0 || file == source->files.end()) {
+            fail(e, std::nullopt);
+        } else {
+            fail(e, SourceLines::Line{static_cast<std::size_t>(file - source->files.begin()), e.line()});
+        }
     } catch (const std::exception& e) {
-        fail(e, 0);
+        fail(e, source->at);
     }
     // A name that is no UTF-8 text gets the replacement character for the bytes that are none
     result.json = out.dump(-1, ' ', false, Json::error_handler_t::replace);

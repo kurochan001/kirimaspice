@@ -285,6 +285,10 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   kirimasim-vscode で回路図を扱うためのもので、
   [その計画](https://github.com/kurochan001/kirimasim-vscode/blob/main/docs/spice.ja.md#段階)の K1 に当たります
   （[形式](docs/INSPECT.ja.md)）。
+- [x] **`inspect --stdin`**（S）。エディターでまだ保存していない文章を読み、各回路のモデルの一覧と、素子の終わりの位置も出します。
+  回路図からネットリストを編集するためのもので、同じ計画の K7 に当たります。
+- [x] **取り込んだファイルの行を、そのファイルの名前と行番号で示すメッセージ**（S）
+  （[規則](docs/REFERENCE_MANUAL.ja.md#行)）。
 - [ ] **SSF**（M）。仕様を書き、小さな値の倍率、正確なブロックの時刻、バージョン、DC スイープのファイルを
   整えます（[コマンドラインと出力](KNOWN_ISSUES.ja.md#コマンドラインと出力)）。
 - [x] **`wrdata` の表のファイル**（S）。ngspice-47 と同じ書式です（`output::write_data_table`）

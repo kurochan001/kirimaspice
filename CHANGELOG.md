@@ -7,6 +7,9 @@
 - **`kirimaspice inspect --stdin deck.cir`** reads the text of the netlist from standard input, for an editor that has not
   saved it. The document also lists the models of each circuit, and says where each element, `.SUBCKT` and model card
   ends ([format](docs/INSPECT.md)).
+- **An error or a warning about a line of an included file names the file:** `Parse error at line 2 of models/diodes.lib: ...`.
+  The numbers of the lines behind an `.INCLUDE` or `.LIB` line are those of your editor. The lines of the included files counted
+  too, and no file was named.
 
 ## v0.0.4 — 2026-12-28
 

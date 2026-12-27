@@ -416,7 +416,7 @@ using SourceTimes = std::pair<Real, Real>;
 
 template<class Times>
 static std::shared_ptr<const devices::Waveform> build_source_waveform(
-    const std::string& keyword, const std::vector<Real>& a, size_t line, bool has_tran, Times tran) {
+    const std::string& keyword, const std::vector<Real>& a, const LineNumber& line, bool has_tran, Times tran) {
     const auto need = [&](std::size_t low, std::size_t high, const char* syntax) {
         if (a.size() < low || a.size() > high) {
             throw ParseError(fmt::format("{} takes {} ({} given)", keyword, syntax, a.size()),
@@ -570,9 +570,9 @@ static std::shared_ptr<const devices::Waveform> make_pwl(const std::vector<Real>
 // parameters. All runs use the same builder as an explicit .TRAN card.
 class TimedSourceWaveform final : public devices::Waveform {
 public:
-    TimedSourceWaveform(std::string keyword, std::vector<Real> args, size_t line,
+    TimedSourceWaveform(std::string keyword, std::vector<Real> args, LineNumber line,
                         std::shared_ptr<const devices::Waveform> reference)
-        : keyword_(std::move(keyword)), args_(std::move(args)), line_(line),
+        : keyword_(std::move(keyword)), args_(std::move(args)), line_(std::move(line)),
           reference_(std::move(reference)) {}
 
     void resolve_reference(const SimulationConfig& config) {
@@ -582,7 +582,11 @@ public:
         reference_ = build_source_waveform(keyword_, args_, line_, config.tran_requested, [&] { return times; });
     }
     std::shared_ptr<const devices::Waveform> for_transient(Real step, Real stop, std::uint64_t) const override {
-        return build_source_waveform(keyword_, args_, line_, true, [&] { return SourceTimes{step, stop}; });
+        try {
+            return build_source_waveform(keyword_, args_, line_, true, [&] { return SourceTimes{step, stop}; });
+        } catch (const ParseError& error) {
+            throw line_.source->placed(error);  // the parser has returned long ago
+        }
     }
     const devices::Waveform& reference_shape() const override {
         if (!reference_) throw ParseError("Source timing has not been resolved", line_);
@@ -596,7 +600,7 @@ public:
 private:
     std::string keyword_;
     std::vector<Real> args_;
-    size_t line_;
+    LineNumber line_;
     std::shared_ptr<const devices::Waveform> reference_;
 };
 

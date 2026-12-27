@@ -1693,7 +1693,8 @@ int main(int argc, char* argv[]) {
         return 0;
 
     } catch (const parser::ParseError& e) {
-        spdlog::error("Parse error at line {}: {}", e.line(), e.what());
+        const std::string place = e.place();
+        spdlog::error("Parse error{}: {}", place.empty() ? place : " at " + place, e.what());
         return kExitInputError;
     } catch (const output::OutputFileError& e) {
         spdlog::error("Error: {}", e.what());

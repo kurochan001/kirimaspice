@@ -2271,7 +2271,7 @@ static void change_settings(ControlBindings& bindings, const ControlCommand& cmd
         // Read here for the messages, and for the temperature, which is that of the whole reading
         ParseState state;
         state.config = &config;
-        state.line_number = cmd.line_number;
+        state.line_number = {cmd.line_number, bindings.now().source};
         const std::vector<std::string> line = {".OPTIONS", setting.text()};
         if (const auto unknown = parse_options_directive(line, state); !unknown.empty()) {
             if (option) {
@@ -3362,7 +3362,7 @@ static Flow execute_commands_range(
             auto& own = bindings.request_of(*plot).measures;
             const auto before = own.size();
             std::swap(netlist.config.measures, own);
-            run_control_analysis(directive, args, cmd.line_number, netlist.evaluator, netlist.config, *netlist.circuit, netlist.alterations);
+            run_control_analysis(directive, args, {cmd.line_number, netlist.source}, netlist.evaluator, netlist.config, *netlist.circuit, netlist.alterations);
             std::swap(netlist.config.measures, own);
             if (own.size() > before) {
                 const auto chosen = bindings.scales.find(plot->name);
@@ -3372,7 +3372,7 @@ static Flow execute_commands_range(
             }
             return;
         }
-        if (!run_control_analysis(directive, args, cmd.line_number, netlist.evaluator, netlist.config, *netlist.circuit,
+        if (!run_control_analysis(directive, args, {cmd.line_number, netlist.source}, netlist.evaluator, netlist.config, *netlist.circuit,
                                   netlist.alterations)) return;
         if (plot && netlist.config.measures.size() > measured) {
             const auto name = netlist.config.measures.back().name;

@@ -2400,9 +2400,9 @@ void CircuitGraph::expand_subcircuit_instance(const std::string& instance_name) 
     // Verify pin count matches
     if (instance.connected_nodes.size() != definition.pins.size()) {
         throw LineError(fmt::format(
-            "Subcircuit instance '{}' has {} pins, but definition '{}' expects {} pins (line {})",
+            "Subcircuit instance '{}' has {} pins, but definition '{}' expects {} pins",
             instance_name, instance.connected_nodes.size(),
-            definition.name, definition.pins.size(), instance.instance_line), instance.instance_line);
+            definition.name, definition.pins.size()), instance.instance_line);
     }
 
     // Create pin mapping: internal_pin_name -> external_node_name. Node
@@ -2464,7 +2464,7 @@ void CircuitGraph::expand_subcircuit_instance(const std::string& instance_name) 
                  instance_name, definition.internal_netlist_lines.size());
 }
 
-void CircuitGraph::expand_all_subcircuits() {
+void CircuitGraph::expand_all_subcircuits() try {
     // Nested subcircuit expansion with iterative approach
 
     // 1. Check for circular references and get topological sort order
@@ -2537,6 +2537,10 @@ void CircuitGraph::expand_all_subcircuits() {
     resolve_controlled_source_references();
     resolve_mutual_inductance_references();
     add_node_shunts();
+} catch (const LineError& error) {
+    // The parser knows the file of the line
+    if (subcircuit_line_reader_) subcircuit_line_reader_->refuse(error.what(), error.line);
+    throw;
 }
 
 void CircuitGraph::set_node_shunt_capacitance(Real capacitance) {

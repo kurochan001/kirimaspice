@@ -141,10 +141,11 @@ alike.
   (`is read, but this program does not run it`). An element of a letter not in the table
   below (such as `U`) is a parse error, `Unknown element letter`, also in
   a subcircuit body.
-- Line numbers in messages are those of the netlist file, also in a
-  subcircuit body and behind continuation lines, `.IF` and `.CONTROL`. The
-  lines that an `.INCLUDE` or `.LIB` line brings count in its place, so the
-  numbers behind it are higher.
+- A message names a line as an editor shows it, also in a subcircuit body and
+  behind continuation lines, `.IF`, `.CONTROL`, `.INCLUDE` and `.LIB`: `line 5` of
+  the netlist, or `line 2 of models/diodes.lib` for a line of an included
+  file. The path starts at the working directory if the file is below it; otherwise it is absolute.
+  A statement over several lines has the number of its first one.
 
 ### Names
 

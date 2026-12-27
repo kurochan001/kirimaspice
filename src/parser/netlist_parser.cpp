@@ -193,8 +193,9 @@ static void read_global_definitions(const std::string& content, ParseState& stat
         last[key] = i;
     }
     if (const auto temperature = last.find(kTemperatureName); temperature != last.end()) {
+        state.line_number = definitions[temperature->second].line;
         spdlog::warn("Line {}: .PARAM {} is not used: the name is that of the circuit's temperature",
-                     definitions[temperature->second].line, definitions[temperature->second].name);
+                     state.line_number, definitions[temperature->second].name);
     }
     std::set<std::string> fixed;
     for (const auto& [name, value] : state.config->global_params) {
@@ -505,8 +506,9 @@ class BodyLineReader : public circuit::SubcircuitLineReader {
 public:
     /// `warned` has the warnings that the netlist's own lines gave
     /// (ParseState::warned_card_names); `altered`: ControlledNetlist::altered_models
-    BodyLineReader(const SimulationConfig& config, std::set<std::string> warned, std::vector<AlteredModel> altered)
-        : config_(config), altered_(std::move(altered)), warned_(std::move(warned)) {
+    BodyLineReader(const SimulationConfig& config, std::set<std::string> warned, std::vector<AlteredModel> altered,
+                   std::shared_ptr<const SourceLines> source)
+        : config_(config), altered_(std::move(altered)), warned_(std::move(warned)), source_(std::move(source)) {
         for (const auto& [name, value] : config_.global_params) {
             evaluator_.set_variable(name, value);
         }
@@ -528,7 +530,7 @@ public:
               const std::string& instance_name,
               const std::function<std::string(const std::string&)>& map_node,
               std::size_t line_number,
-              const std::map<std::string, Real>& parameters, Real copies) override {
+              const std::map<std::string, Real>& parameters, Real copies) override try {
         std::vector<std::string> tokens = util::split_netlist_line(line);
         if (tokens.empty()) {
             return;
@@ -545,7 +547,7 @@ public:
                 ParseState state;
                 state.config = &config;
                 state.evaluator = &evaluator_;
-                state.line_number = line_number;
+                state.line_number = {line_number, source_};
                 state.warned_card_names.swap(warned_);
                 parse_model_directive(tokens, state);
                 state.warned_card_names.swap(warned_);
@@ -577,7 +579,7 @@ public:
             state.circuit = &circuit;
             state.evaluator = &evaluator_;
             state.config = &config;
-            state.line_number = line_number;
+            state.line_number = {line_number, source_};
             state.resolving_deferred = true;  // every model is known by now
             state.instance_copies = copies;
             if (!parameters.empty()) {
@@ -597,6 +599,12 @@ public:
             if (source.size() > 1) read_tokens(source);
             circuit.label_branch(instance_name + "." + source.front(), label);
         }
+    } catch (const ParseError& error) {
+        throw source_->placed(error);
+    }
+
+    void refuse(const std::string& message, std::size_t line_number) const override {
+        throw source_->placed({message, line_number});
     }
 
 private:
@@ -640,6 +648,7 @@ private:
     std::map<std::string, SimulationConfig> altered_configs_;
     std::vector<AlteredModel> altered_;
     std::set<std::string> warned_;  ///< over all bodies, so that each line warns once
+    std::shared_ptr<const SourceLines> source_;  ///< of the netlist's lines
     ExpressionEvaluator evaluator_;
 };
 
@@ -673,7 +682,7 @@ struct action<grammar::content_line> {
             }
         }
 
-        state.line_number++;
+        state.line_number = state.line_number + 1;
     }
 };
 
@@ -740,17 +749,33 @@ public:
     /// runs no command of a .CONTROL block
     InspectedLines* inspected = nullptr;
 
+    /// `netlist`: a text with all its files (whole_netlist), whose lines come from `source`
     NetlistParseResult parse(
         const std::string& netlist,
+        const std::shared_ptr<const SourceLines>& source,
         const std::unordered_map<std::string, Real>& initial_params = {},
         const RandomNumbers& random = {}
     ) {
-        std::string content;
         try {
-            content = circuit::behavioral_lines(functions_of_param_lines(braces_for_quotes(netlist)));
-        } catch (const circuit::LineError& e) {
-            throw ParseError(e.what(), e.line);
+            return parse_lines(netlist, source, initial_params, random);
+        } catch (const ParseError& error) {
+            throw source->placed(error);
+        } catch (const circuit::LineError& error) {
+            throw source->placed({error.what(), error.line});
         }
+    }
+
+private:
+    using Parameters = std::unordered_map<std::string, Real>;
+
+    // The text of a netlist, and where its lines come from
+    struct NetlistText {
+        std::string lines;
+        std::shared_ptr<const SourceLines> source;
+    };
+
+    NetlistParseResult parse_lines(const std::string& netlist, const std::shared_ptr<const SourceLines>& source,
+                                   const Parameters& initial_params, const RandomNumbers& random) {
         // The names of the parameters are not case-sensitive
         auto given = initial_params;
         std::optional<Real> celsius;
@@ -762,10 +787,12 @@ public:
             celsius = it->second;
             it = given.erase(it);
         }
-        const auto lines = std::make_shared<const std::string>(std::move(content));
-        const bool at_temperature = circuit::values_read_temperature(*lines) || commands_at_several_temperatures(*lines);
-        auto result = at_temperature ? parse_at_temperature(lines, given, celsius, random)
-                                     : parse_with_step(lines, given, {}, random);
+        const auto content = std::make_shared<const NetlistText>(
+            circuit::behavioral_lines(functions_of_param_lines(braces_for_quotes(netlist))), source);
+        const bool at_temperature =
+            circuit::values_read_temperature(content->lines) || commands_at_several_temperatures(content->lines);
+        auto result = at_temperature ? parse_at_temperature(content, given, celsius, random)
+                                     : parse_with_step(content, given, {}, random);
         if (celsius) {
             for (auto* config : configurations_of(result.config)) {
                 if (!config->temperature_by_command) set_temperature(*config, core::celsius_to_kelvin(*celsius));
@@ -773,15 +800,6 @@ public:
         }
         return result;
     }
-
-    // Legacy: parse and return circuit only (for backward compatibility)
-    std::unique_ptr<circuit::CircuitGraph> parse_legacy(const std::string& content) {
-        NetlistParseResult result = parse(content);
-        return std::move(result.circuit);
-    }
-
-private:
-    using Parameters = std::unordered_map<std::string, Real>;
 
     static void set_temperature(SimulationConfig& config, Real kelvin) {
         config.temperature = kelvin;
@@ -817,7 +835,7 @@ private:
     // own .TEMP and .OPTIONS TEMP lines. Another temperature needs the
     // netlist read again (SimulationConfig::read_at_temperature), with the
     // same random numbers.
-    NetlistParseResult parse_at_temperature(const std::shared_ptr<const std::string>& content,
+    NetlistParseResult parse_at_temperature(const std::shared_ptr<const NetlistText>& content,
                                             const Parameters& given, std::optional<Real> celsius,
                                             const RandomNumbers& random) {
         const auto numbers = std::make_shared<DrawnNumbers>(random);
@@ -826,7 +844,7 @@ private:
         };
         // The temperature stands on a line of its own, which may come after
         // the values, or is set by a command of a .CONTROL block
-        Real assumed = celsius.value_or(written_temperature(*content));
+        Real assumed = celsius.value_or(written_temperature(content->lines));
         auto result = read(assumed);
         const auto temperature_of = [&assumed](const SimulationConfig& config) {
             // What option temp has set was known to the reading (parse_circuit)
@@ -868,7 +886,7 @@ private:
 
     // Of the k-th reading
     static void let_read_at_temperature(SimulationConfig& config, std::size_t k,
-                                        const std::shared_ptr<const std::string>& content, const Parameters& given,
+                                        const std::shared_ptr<const NetlistText>& content, const Parameters& given,
                                         const std::shared_ptr<DrawnNumbers>& numbers) {
         if (config.temperature_by_command) {
             // The commands before option temp have run at the netlist's own
@@ -893,7 +911,7 @@ private:
 
     // The netlist with the parameters `given` and `more`; without one given,
     // the first value of a .STEP where the netlist cannot be read otherwise
-    NetlistParseResult parse_with_step(const std::shared_ptr<const std::string>& content, const Parameters& given,
+    NetlistParseResult parse_with_step(const std::shared_ptr<const NetlistText>& content, const Parameters& given,
                                        const Parameters& more, const RandomNumbers& random) {
         Parameters initial_params = given;
         initial_params.insert(more.begin(), more.end());
@@ -907,7 +925,7 @@ private:
             // used by an element, a .PARAM or an .IF. Try the first value
             // from the deck, accepting it only if the normal parser selects
             // that sweep (after conditionals, control blocks and subcircuits).
-            std::istringstream lines(*content);
+            std::istringstream lines(content->lines);
             std::string line;
             std::getline(lines, line);  // title
             std::size_t line_number = 1;
@@ -938,14 +956,14 @@ private:
 
     // The netlist with its .CONTROL block, whose commands `reset` read it again.
     // `before_steps`: with a .STEP line the program reads it again for each value.
-    NetlistParseResult parse_circuit(const std::shared_ptr<const std::string>& content,
+    NetlistParseResult parse_circuit(const std::shared_ptr<const NetlistText>& content,
                                      const std::unordered_map<std::string, Real>& initial_params,
                                      const RandomNumbers& random, bool before_steps) {
         const auto read = [&](const ReadingChanges& changes, const ControlledNetlist* same_numbers) {
             const auto numbers = same_numbers ? same_numbers->numbers : std::make_shared<DrawnNumbers>(random);
             // The options of the commands stand behind those of the netlist
             const auto text = changes.options.empty()
-                ? content : std::make_shared<const std::string>(*content + "\n" + changes.options);
+                ? content : std::make_shared<const NetlistText>(content->lines + "\n" + changes.options, content->source);
             auto first = initial_params;
             if (const auto celsius = first.find(kTemperatureName); changes.temperature && celsius != first.end()) {
                 celsius->second = celsius_of(*changes.temperature);
@@ -1004,7 +1022,7 @@ private:
             if (!netlist->alterations.empty()) {
                 config.control_sweeps.alterations = std::make_shared<ControlAlterations>(std::move(netlist->alterations));
             }
-            let_read_with_parameters(config, std::move(netlist->read_again));
+            let_read_with_parameters(config, std::move(netlist->read_again), netlist->source);
             if (netlist == readings.back()) break;
             before_reset.push_back({std::move(circuit), std::make_shared<SimulationConfig>(std::move(config))});
         }
@@ -1017,21 +1035,23 @@ private:
         netlist.circuit->set_node_shunt_capacitance(netlist.config.cshunt);
         // Subcircuit bodies are read as the top level is, at expansion
         netlist.circuit->set_subcircuit_line_reader(
-            std::make_shared<BodyLineReader>(netlist.config, std::move(netlist.warned_card_names), netlist.altered_models));
+            std::make_shared<BodyLineReader>(netlist.config, std::move(netlist.warned_card_names), netlist.altered_models,
+                                             netlist.source));
     }
 
     // SimulationConfig::read_with_parameters. The commands of the .CONTROL
     // block are not run again: their alterations are those of `config`.
-    static void let_read_with_parameters(SimulationConfig& config, decltype(ControlledNetlist::read_again) read_again) {
+    static void let_read_with_parameters(SimulationConfig& config, decltype(ControlledNetlist::read_again) read_again,
+                                         const std::shared_ptr<const SourceLines>& source) {
         config.read_with_parameters = [read_again = std::move(read_again),
                                        alterations = config.control_sweeps.alterations,
-                                       tran_requested = config.tran_requested, transient = config.transient](
+                                       tran_requested = config.tran_requested, transient = config.transient, source](
                                           const std::map<std::string, Real>& parameters, Real kelvin) {
             const util::QuietLog quiet(spdlog::level::err);  // the first reading gave its messages
-            const auto fail = [&](const std::exception& e, std::size_t line) {
+            const auto fail = [&](const ParseError& e) {
                 std::string values;
                 for (const auto& [name, value] : parameters) values += fmt::format("{} = {:g}: ", name, value);
-                throw ParseError(values + e.what(), line);
+                throw ParseError(values + e.what(), source->placed(e));
             };
             NetlistReading again;
             try {
@@ -1048,9 +1068,9 @@ private:
                 netlist->circuit->expand_all_subcircuits();
                 again = {{netlist, netlist->circuit.get()}, {netlist, &netlist->config}};
             } catch (const ParseError& e) {
-                fail(e, e.line());
+                fail(e);
             } catch (const std::runtime_error& e) {
-                fail(e, 0);
+                fail({e.what(), 0});
             }
             if (alterations) alterations->repeat_in(*again.circuit);
             return again;
@@ -1074,7 +1094,7 @@ private:
         reader.control_sweeps.alterations = alterations;
         reader.tran_requested = netlist.config.tran_requested;
         reader.transient = netlist.config.transient;
-        let_read_with_parameters(reader, netlist.read_again);
+        let_read_with_parameters(reader, netlist.read_again, netlist.source);
         auto reading = reader.read_with_parameters({}, kelvin);
         reading.config->read_with_parameters = reader.read_with_parameters;
         if (celsius != parameters.end()) {
@@ -1087,17 +1107,19 @@ private:
     }
 
     // The netlist up to the commands of its .CONTROL block
-    static std::unique_ptr<ControlledNetlist> read_circuit(const std::string& content,
+    static std::unique_ptr<ControlledNetlist> read_circuit(const NetlistText& text,
                                                            const std::unordered_map<std::string, Real>& initial_params,
                                                            const RandomNumbers& random,
                                                            const ReadingChanges& changes,
                                                            InspectedLines* inspected = nullptr) {
+        const std::string& content = text.lines;
         // Check for empty netlist
         if (content.empty()) {
             throw ParseError("Empty netlist", 1);
         }
 
         auto netlist = std::make_unique<ControlledNetlist>();
+        netlist->source = text.source;
         netlist->circuit = std::make_unique<circuit::CircuitGraph>();
         auto& circuit = netlist->circuit;
         auto& eval = netlist->evaluator;
@@ -1106,6 +1128,7 @@ private:
         config.random = random;
 
         ParseState state;
+        state.line_number.source = text.source;
         state.circuit = circuit.get();
         state.evaluator = &eval;
         state.config = &config;
@@ -1156,10 +1179,7 @@ private:
         }
         if (!read_to_end) {
             throw ParseError(
-                fmt::format("Line {}: the line cannot be read: it holds a carriage return "
-                            "that does not end it",
-                            state.line_number),
-                state.line_number);
+                "the line cannot be read: it holds a carriage return that does not end it", state.line_number);
         }
 
         // A .SUBCKT must end with .ENDS, as ngspice requires ("Mismatch of
@@ -1285,27 +1305,12 @@ NetlistParser::parse_file(
     if (!file) {
         throw std::runtime_error("Cannot open file: " + filepath);
     }
-
-    std::filesystem::path file_path(filepath);
-    std::filesystem::path base_path = file_path.parent_path();
-    if (base_path.empty()) {
-        base_path = std::filesystem::current_path();
-    }
-    const std::string text = read_netlist_file(file, file_path, true);
-
-    // Preprocess .INCLUDE directives
-    std::set<std::filesystem::path> included_files;
-    std::string after_includes = preprocess_includes(text, base_path, included_files);
-
-    // Preprocess .LIB directives
-    LibraryChain library_chain;
-    std::string after_lib = preprocess_lib_sections(after_includes, base_path, library_chain);
-
-    // Preprocess continuation lines
-    std::string preprocessed = preprocess_continuations(after_lib);
+    const auto source = std::make_shared<SourceLines>();
+    const std::string text = whole_netlist(file, filepath, true, *source);
+    for (auto& read : source->files) read.bytes = {};  // only inspect needs them
 
     spdlog::info("Parsing netlist: {}", filepath);
-    return pimpl_->parse(preprocessed, initial_params, random);
+    return pimpl_->parse(text, source, initial_params, random);
 }
 
 NetlistParseResult
@@ -1314,64 +1319,28 @@ NetlistParser::parse_string(
     const std::unordered_map<std::string, Real>& initial_params,
     const RandomNumbers& random
 ) {
-    // Preprocess .LIB directives
-    std::filesystem::path base_path = std::filesystem::current_path();
-    LibraryChain library_chain;
-    const auto text = with_waveform_files(without_comments(without_carriage_returns(netlist), true), base_path);
-    std::string after_lib = preprocess_lib_sections(text, base_path, library_chain);
-
-    // Preprocess continuation lines
-    std::string preprocessed = preprocess_continuations(after_lib);
-    return pimpl_->parse(preprocessed, initial_params, random);
+    std::istringstream input(netlist);
+    const auto source = std::make_shared<SourceLines>();
+    const std::string text = whole_netlist(input, {}, false, *source);
+    return pimpl_->parse(text, source, initial_params, random);
 }
 
-NetlistParseResult NetlistParser::parse_for_inspection(const std::string& text, InspectedLines& lines) {
+NetlistParseResult NetlistParser::parse_for_inspection(const std::string& text, std::shared_ptr<const SourceLines> source,
+                                                       InspectedLines& lines) {
     Impl parser;
     parser.inspected = &lines;
-    return parser.parse(text);
+    return parser.parse(text, source);
 }
 
 // Legacy methods (for backward compatibility)
 std::unique_ptr<circuit::CircuitGraph>
 NetlistParser::parse_file_legacy(const std::string& filepath) {
-    std::ifstream file(filepath);
-    if (!file) {
-        throw std::runtime_error("Cannot open file: " + filepath);
-    }
-
-    std::filesystem::path file_path(filepath);
-    std::filesystem::path base_path = file_path.parent_path();
-    if (base_path.empty()) {
-        base_path = std::filesystem::current_path();
-    }
-    const std::string text = read_netlist_file(file, file_path, true);
-
-    // Preprocess .INCLUDE directives
-    std::set<std::filesystem::path> included_files;
-    std::string after_includes = preprocess_includes(text, base_path, included_files);
-
-    // Preprocess .LIB directives
-    LibraryChain library_chain;
-    std::string after_lib = preprocess_lib_sections(after_includes, base_path, library_chain);
-
-    // Preprocess continuation lines
-    std::string preprocessed = preprocess_continuations(after_lib);
-
-    spdlog::info("Parsing netlist (legacy): {}", filepath);
-    return pimpl_->parse_legacy(preprocessed);
+    return std::move(parse_file(filepath).circuit);
 }
 
 std::unique_ptr<circuit::CircuitGraph>
 NetlistParser::parse_string_legacy(const std::string& netlist) {
-    // Preprocess .LIB directives
-    std::filesystem::path base_path = std::filesystem::current_path();
-    LibraryChain library_chain;
-    const auto text = with_waveform_files(without_comments(without_carriage_returns(netlist), true), base_path);
-    std::string after_lib = preprocess_lib_sections(text, base_path, library_chain);
-
-    // Preprocess continuation lines
-    std::string preprocessed = preprocess_continuations(after_lib);
-    return pimpl_->parse_legacy(preprocessed);
+    return std::move(parse_string(netlist).circuit);
 }
 
 ExpressionEvaluator::ExpressionEvaluator()

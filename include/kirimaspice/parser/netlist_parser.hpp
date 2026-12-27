@@ -20,11 +20,26 @@ class ParseError : public std::runtime_error {
 public:
     ParseError(const std::string& msg, std::size_t line_number)
         : std::runtime_error(msg), line_(line_number) {}
+    /// `file`: as messages name it; empty for the netlist itself
+    ParseError(const std::string& msg, std::size_t line_number, std::string file)
+        : std::runtime_error(msg), line_(line_number), file_(std::move(file)) {}
+    /// Another message at the place of an error
+    ParseError(const std::string& msg, const ParseError& at)
+        : std::runtime_error(msg), line_(at.line_), file_(at.file_) {}
 
+    /// The number of the line in its file, or 0 where none is known. Inside the
+    /// parser, while the file is not known (has_file), it counts the lines of the
+    /// included files too
     std::size_t line() const { return line_; }
+    bool has_file() const { return file_.has_value(); }
+    /// The file that .INCLUDE or .LIB inserted, or empty for the netlist itself
+    std::string file() const { return file_.value_or(""); }
+    /// "line 5", "line 2 of models/diodes.lib", or empty where no line is known
+    std::string place() const;
 
 private:
     std::size_t line_;
+    std::optional<std::string> file_;
 };
 
 /// Netlist parse result
@@ -39,6 +54,7 @@ struct NetlistParseResult {
 };
 
 struct InspectedLines;
+struct SourceLines;
 
 /// Netlist parser (PEGTL-based)
 class NetlistParser {
@@ -68,8 +84,10 @@ public:
     );
 
     /// For the command inspect: the circuit of a netlist whose files are all
-    /// inserted. No command of a .CONTROL block runs. `lines` gets the lines.
-    NetlistParseResult parse_for_inspection(const std::string& text, InspectedLines& lines);
+    /// inserted, from those of `source`. No command of a .CONTROL block runs.
+    /// `lines` gets the lines.
+    NetlistParseResult parse_for_inspection(const std::string& text, std::shared_ptr<const SourceLines> source,
+                                            InspectedLines& lines);
 
     /// Legacy: Parse from file (returns circuit only, for backward compatibility)
     /// @deprecated Use parse_file() instead

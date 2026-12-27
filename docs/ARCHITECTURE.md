@@ -195,9 +195,11 @@ solver, and the command `fourier` with the result that the transient left; both 
    detection; `.INC` is its short form), `.LIB` sections (nested up to
    10 deep), and continuation lines. Included files are inserted. A
    continuation line that is joined, and each line that step 2 takes out,
-   leaves an empty one, so the line number of a `ParseError` is that of the
-   file with the included lines. The lines of a `.SUBCKT` keep theirs
-   (`SubcircuitDefinition::add_line`).
+   leaves an empty one, so a line of the text keeps its number to the end, also
+   in a `.SUBCKT` (`SubcircuitDefinition::add_line`). `SourceLines` has the
+   file of each line and its number there. A warning takes them as it writes
+   out a `LineNumber`, and an error as it leaves `NetlistParser::parse_file` or the
+   reader of the body lines (`SourceLines::placed`).
 2. Resolve the global `.PARAM` definitions, keeping any parameter overrides
    supplied by the caller. Use these values to select conditional branches
    and to write the value of each `{...}` into the lines of the analyses, `.OPTIONS` and others

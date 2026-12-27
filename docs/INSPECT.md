@@ -215,9 +215,7 @@ is listed also where a condition may keep it from running.
 ```
 
 `error` stands in place of the circuit. `location` has no column, and it is missing
-where the program knows no line. The same message goes to standard error. A line number inside a
-`message` counts the lines of the included files too; `location` does not
-([KNOWN_ISSUES](../KNOWN_ISSUES.md#command-line-and-output)).
+where the program knows no line. The same message goes to standard error.
 
 ## Limits
 

@@ -12,6 +12,7 @@
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "netlist_text.hpp"
 
 #include <cstdint>
 #include <map>
@@ -39,7 +40,7 @@ struct ParseState {
     ExpressionEvaluator* evaluator = nullptr;
     SimulationConfig* config = nullptr;  // NEW: Simulation configuration
     InspectedLines* inspected = nullptr;  // of the command inspect
-    std::size_t line_number = 1;
+    LineNumber line_number;
 
     // The sweeps of the lines .DC, .TRAN, .AC and .DISTO, each an analysis of its own
     std::vector<DCSweepConfig> dc_lines;

@@ -212,6 +212,9 @@ public:
                       const std::function<std::string(const std::string&)>& map_node,
                       std::size_t line_number,
                       const std::map<std::string, Real>& parameters, Real copies) = 0;
+
+    /// Throws the parser's error for a line that the circuit cannot take
+    [[noreturn]] virtual void refuse(const std::string& message, std::size_t line_number) const = 0;
 };
 
 /// Subcircuit registry

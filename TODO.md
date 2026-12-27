@@ -382,6 +382,10 @@ commit.
   each element and node name, for schematics in kirimasim-vscode, K1 of
   [its plan](https://github.com/kurochan001/kirimasim-vscode/blob/main/docs/spice.md#stages)
   ([format](docs/INSPECT.md)).
+- [x] **`inspect --stdin`** (S): the text of an editor that has not saved it, the models of each circuit and
+  the ends of the elements, for editing a netlist in its schematic, K7 of the same plan.
+- [x] **Messages with the file and its own line** (S) for the lines of included files
+  ([rules](docs/REFERENCE_MANUAL.md#lines)).
 - [ ] **SSF** (M): a written specification, a scale for small values,
   exact block times, the version, and a file for DC sweeps
   ([command line and output](KNOWN_ISSUES.md#command-line-and-output)).

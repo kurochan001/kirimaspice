@@ -71,8 +71,7 @@ void SubcircuitRegistry::register_subcircuit(const SubcircuitDefinition& def) {
     // Check for duplicate definition
     if (definitions_.find(name_upper) != definitions_.end()) {
         throw std::runtime_error(fmt::format(
-            "Subcircuit '{}' is already defined (line {})",
-            def.name, def.definition_line));
+            "Subcircuit '{}' is already defined", def.name));
     }
 
     // Store definition
@@ -108,8 +107,8 @@ void SubcircuitRegistry::add_instance(const SubcircuitInstance& instance) {
     // Verify that the subcircuit type is defined
     if (!has_subcircuit(instance.subcircuit_type)) {
         throw std::runtime_error(fmt::format(
-            "Subcircuit instance '{}' references undefined subcircuit type '{}' (line {})",
-            instance.instance_name, instance.subcircuit_type, instance.instance_line));
+            "Subcircuit instance '{}' references undefined subcircuit type '{}'",
+            instance.instance_name, instance.subcircuit_type));
     }
 
     // An instance name, as an element name, is used once (CircuitGraph::
@@ -117,8 +116,7 @@ void SubcircuitRegistry::add_instance(const SubcircuitInstance& instance) {
     for (const auto& other : instances_) {
         if (util::equals_icase(other.instance_name, instance.instance_name)) {
             throw std::runtime_error(fmt::format(
-                "Element '{}' is already defined (line {})", instance.instance_name,
-                instance.instance_line));
+                "Element '{}' is already defined", instance.instance_name));
         }
     }
 

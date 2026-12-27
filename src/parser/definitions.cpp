@@ -499,7 +499,11 @@ void parse_ends_directive(const std::vector<std::string>& tokens, ParseState& st
     }
 
     // Register subcircuit in circuit
-    state.circuit->subcircuits().register_subcircuit(*state.current_subcircuit);
+    try {
+        state.circuit->subcircuits().register_subcircuit(*state.current_subcircuit);
+    } catch (const std::runtime_error& e) {
+        throw ParseError(e.what(), state.current_subcircuit->definition_line);
+    }
 
     spdlog::debug("Ended .SUBCKT: name={}, internal_lines={}",
                  state.current_subcircuit->name,
