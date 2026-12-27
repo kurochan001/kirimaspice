@@ -49,7 +49,7 @@ const T& one_of(const std::vector<T>& earlier, const T& last, std::size_t index)
 /// devices of the circuit have the settings of the request already. It prints
 /// nothing: .FOUR is run_fourier_analyses.
 /// @param asked,sweeps whose lists hold the request, by AnalysisRequest::Kind
-/// @throws std::invalid_argument for the kind SPECTRUM, which only a command computes
+/// @throws std::invalid_argument for the kinds SPECTRUM and LOADED, which only a command gives
 RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const SimulationConfig& config, const SimulationConfig& asked,
                                          const SimulationConfig::ControlSweeps& sweeps, const AnalysisRequest& request);
 

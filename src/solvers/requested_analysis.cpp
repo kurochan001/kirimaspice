@@ -87,6 +87,7 @@ std::string plot_title(AnalysisRequest::Kind kind, bool derived) {
         case Kind::DISTO: return "Distortion Analysis";
         case Kind::NOISE: return "Noise Spectral Density Curves";
         case Kind::SPECTRUM: return "Spectrum";
+        case Kind::LOADED: return "Raw File";
     }
     return "";
 }
@@ -168,9 +169,10 @@ RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const S
             return {status, std::move(result)};
         }
         case Kind::SPECTRUM:
+        case Kind::LOADED:
             break;
     }
-    throw std::invalid_argument("the spectrum of a command is not computed again");
+    throw std::invalid_argument("the result of a command is not computed again");
 }
 
 }  // namespace kirimaspice::solvers

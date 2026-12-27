@@ -544,6 +544,8 @@ enum class ControlCommandType {
     SPEC,       ///< spec <start> <stop> <step> <signal> ..., the spectra at these frequencies
     SETSCALE,   ///< setscale [<signal>], in place of the time or the frequency
     SETTYPE,    ///< settype <quantity> <signal> ...
+    LOAD,       ///< load <raw file> ...
+    WRS2P,      ///< wrs2p [<file>], the S-parameters of sp
     FOURIER     ///< fourier <frequency> <signal> ..., the table of .FOUR
 };
 
@@ -866,7 +868,8 @@ struct DataFileRequest {
     enum class Form {
         TABLE,  ///< of wrdata: columns of numbers
         RAW,    ///< of write: a plot of a SPICE3 raw file
-        TEXT    ///< of print, echo and display with > or >>: `text`
+        TEXT,   ///< of print, echo and display with > or >>: `text`
+        TOUCHSTONE  ///< of wrs2p: the S-parameters of sp
     };
     Form form = Form::TABLE;
     std::string path;                  ///< as written, from the folder where the program was started
@@ -937,7 +940,8 @@ struct AnalysisRequest {
         SP,       ///< control_sweeps.sp[index], between the ports of sparam
         DISTO,    ///< control_sweeps.disto[index]
         NOISE,    ///< earlier_noise[index], or noise
-        SPECTRUM  ///< of the command fft
+        SPECTRUM, ///< of the commands fft, psd and spec
+        LOADED    ///< a plot of a raw file, of the command load
     };
     static constexpr std::size_t kAllAlterations = static_cast<std::size_t>(-1);
     static constexpr std::size_t kAllSaved = static_cast<std::size_t>(-1);
@@ -961,8 +965,8 @@ struct AnalysisRequest {
     /// Those of the command meas with an x of their own (MeasureConfig::over). The others
     /// are among SimulationConfig::measures.
     std::vector<MeasureConfig> measures = {};
-    /// A command has computed the result from that of another request: linearize
-    /// (TRAN) or fft (SPECTRUM). The lines of the netlist and the output files of
+    /// A command has given the result, from that of another request or from a file:
+    /// linearize (TRAN), fft (SPECTRUM) or load (LOADED). The lines of the netlist and the output files of
     /// the program are for that one.
     bool derived = false;
     /// How many of output.saved_signals its files keep: the command save adds

@@ -207,6 +207,14 @@ static output::RawPlotKind raw_dc_plot(const DCSweepConfig& sweep) {
     }
 }
 
+// The same for the scale of results with names of their own: frequency, or that of a raw file
+static std::pair<std::string, std::string> raw_scale(const std::string& name) {
+    if (name == "v-sweep") return {"v(v-sweep)", "voltage"};
+    if (name == "i-sweep") return {"i(i-sweep)", "current"};
+    const bool own = name == "time" || name == "frequency" || name.ends_with("-sweep");
+    return {name, own ? name : "notype"};
+}
+
 // Why a command of the netlist may not write a file, or nothing when it may
 static std::optional<std::string> refused_file(const std::string& path, const OutputFiles& files) {
     if (const auto why = output::refused_data_file(path, files.netlist)) return why;
@@ -575,7 +583,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     auto order = control_sweeps.order;
     // A netlist without an analysis line runs the operating point as if it had
     // .OP; .OP with .DC runs both, as ngspice-45.2 does (run 2026-11-28)
-    if (config.asks_for_no_analysis()) {
+    if (order.empty() && config.asks_for_no_analysis()) {
         order = {{Kind::OP}};
         spdlog::info("No analysis specified, running the operating point as for .OP");
     }
@@ -783,9 +791,19 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         const auto plots = solvers::named_results(*circuit, config, request, result);
         const auto titles = solvers::plot_titles(config, control_sweeps, request);
         for (const auto& file : request.data_files) {
+            if (file.form == DataFileRequest::Form::TOUCHSTONE) {
+                write_file_of_command(file, files, "wrs2p", [&](const DataFileRequest& own) {
+                    using output::TouchstoneWriter;
+                    if (!TouchstoneWriter::write(own.path, std::get<SParameterResult>(result.values), TouchstoneWriter::Format::RI)) {
+                        throw output::OutputFileError("Failed to write " + own.path);
+                    }
+                });
+                continue;
+            }
             const auto& plot = plots.at(file.part);
             const bool complex = std::ranges::any_of(plot.signals, [](const auto& signal) { return signal->complex; });
-            FileScale scale{plot.scale, plot.frequencies, {titles.at(file.part), plot.scale, plot.scale, complex}};
+            const auto [scale_name, scale_quantity] = raw_scale(plot.scale);
+            FileScale scale{plot.scale, plot.frequencies, {titles.at(file.part), scale_name, scale_quantity, complex}};
             if (plot.frequencies.empty()) scale = {plot.scale, {0.0}, {titles.at(file.part), "", "", complex}};
             write_data_files({file}, request.waveforms, files, *circuit, saved_for(request), scale, [&](const std::string& signal) {
                 const auto known = plot.find(signal);
@@ -1065,8 +1083,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return true;
     };
 
-    // The files of a spectrum of fft, which the command has computed
-    const auto write_spectrum = [&](const AnalysisRequest& request) {
+    // The files of a spectrum of fft or of a plot of load, which the command has given
+    const auto write_given = [&](const AnalysisRequest& request) {
         report_named_results(request, *request.result);
         return true;
     };
@@ -1091,7 +1109,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 case Kind::SP: return run_sp(request, last);
                 case Kind::DISTO: return run_disto(request, last);
                 case Kind::NOISE: return run_noise(request);
-                case Kind::SPECTRUM: return write_spectrum(request);
+                case Kind::SPECTRUM:
+                case Kind::LOADED: return write_given(request);
             }
             return false;
         }();

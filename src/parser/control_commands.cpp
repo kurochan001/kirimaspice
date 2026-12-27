@@ -13,6 +13,7 @@
 
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/output/raw_plot_reader.hpp"
 #include "kirimaspice/solvers/fourier_analyzer.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/solvers/spectrum.hpp"
@@ -260,6 +261,9 @@ static ControlCommand parse_control_command(const std::string& line) {
     } else if (keyword == "OPTION" || keyword == "OPTIONS") {
         cmd.type = ControlCommandType::OPTION;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "LOAD" || keyword == "WRS2P") {
+        cmd.type = keyword == "LOAD" ? ControlCommandType::LOAD : ControlCommandType::WRS2P;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "PSD" || keyword == "SPEC" || keyword == "SETSCALE" || keyword == "SETTYPE") {
         cmd.type = keyword == "PSD" ? ControlCommandType::PSD : keyword == "SPEC" ? ControlCommandType::SPEC
                  : keyword == "SETSCALE" ? ControlCommandType::SETSCALE : ControlCommandType::SETTYPE;
@@ -527,6 +531,7 @@ struct ControlBindings {
     int fourier_lines = kFourierLines;  // of a table of fourier, with the mean: 9 harmonics
     std::map<std::filesystem::path, std::size_t> files;  // DataFileRequest::file by the names of the files
     std::size_t files_begun = 0;
+    std::map<std::filesystem::path, std::vector<std::string>> plots_of_files;  // which wrdata and write write to them
 
     bool lines_with_phase = has_lines_with_phase(now().config);  // vp(b) in .PRINT or .MEASURE, without a message so far
     static bool has_lines_with_phase(const SimulationConfig& config) {
@@ -1012,10 +1017,22 @@ struct ControlBindings {
             {"DC", {Kind::DC}}, {"TRAN", {Kind::TRAN}}, {"AC", {Kind::AC}}, {"SP", {Kind::SP, Kind::SPECTRUM}}};
         const auto kinds = kKinds.find(util::to_upper_copy(analysis));
         if (kinds == kKinds.end() || !on_analysis_plot) return nullptr;
-        const auto fits = [&](const Plot& plot) { return plot.kind && kinds->second.contains(*plot.kind) && plot.reading == measured; };
+        const auto fits = [&](const Plot& plot) {
+            return plot.kind && plot.reading == measured &&
+                   (kinds->second.contains(*plot.kind) || (plot.kind == Kind::LOADED && is_loaded(plot, kinds->first)));
+        };
         if (current && fits(*current)) return plot_named(current->name);
         const auto found = std::ranges::find_if(plots.rbegin(), plots.rend(), fits);
         return found == plots.rend() ? nullptr : &*found;
+    }
+
+    // Whether the points of a plot of load are those of the analysis
+    bool is_loaded(const Plot& plot, const std::string& analysis) const {
+        const auto& result = result_of(plot);
+        if (result.named()->frequencies.empty()) return false;
+        if (analysis == "TRAN") return result.is_scale("time");
+        const bool frequencies = result.is_scale("frequency");
+        return analysis == "DC" ? !frequencies && !result.is_scale("time") : frequencies;
     }
 
     const Plot* plot_named(const std::string& name) const {
@@ -1138,10 +1155,11 @@ struct ControlBindings {
     }
 
     // time of a transient, and frequency of the analyses and spectra over it
-    static bool is_scale(const Plot& plot, const std::string& name) {
+    bool is_scale(const Plot& plot, const std::string& name) const {
         using Kind = AnalysisRequest::Kind;
         static const std::set<Kind> kOfFrequency = {Kind::AC, Kind::SPECTRUM, Kind::DISTO, Kind::SP, Kind::AC_SENS, Kind::NOISE};
         if (plot.kind == Kind::TRAN) return util::equals_icase(name, "time");
+        if (plot.kind == Kind::LOADED) return result_of(plot).is_scale(name);
         const bool totals = plot.kind == Kind::NOISE && plot.part > 0;
         return plot.kind && kOfFrequency.contains(*plot.kind) && !totals && util::equals_icase(name, "frequency");
     }
@@ -1503,7 +1521,8 @@ struct ControlBindings {
         current = plot;
         if (!plot || !plot->kind) return;
         measured = plot->reading;
-        last_analysis = std::ranges::find(kPlotNames, *plot->kind, [](const auto& known) { return known.first; })->second;
+        const auto known = std::ranges::find(kPlotNames, *plot->kind, [](const auto& one) { return one.first; });
+        last_analysis = known == std::end(kPlotNames) ? "loaded" : known->second;
     }
 
     // setplot new
@@ -1575,12 +1594,31 @@ struct ControlBindings {
     // the same reading. signals: its `all`, or none for every signal.
     void add_derived_plot(const Plot source, AnalysisRequest::Kind kind, const char* word, std::size_t index,
                           solvers::RequestedAnalysis&& values, std::vector<std::string> signals) {
-        const auto netlist = result_of(source).netlist();
-        auto& order = requests_of(source);
         const auto& from = request_of(source);
-        AnalysisRequest request{.kind = kind, .index = index, .alterations = from.alterations, .derived = true, .saved = from.saved};
+        add_plot_with_result({.kind = kind, .index = index, .alterations = from.alterations, .derived = true, .saved = from.saved},
+                             result_of(source).netlist(), source.reading, word, std::move(values), std::move(signals));
+    }
+
+    // load: the plot of results that are of no analysis of the netlist
+    void add_loaded_plot(const std::string& word, solvers::NamedResults&& results_there, const std::string& type, const std::string& title) {
+        if (!now().read_for_analysis) throw CommandsEnd{};
+        on_analysis_plot = true;
+        measured = readings.size() - 1;
+        add_plot_with_result({.kind = AnalysisRequest::Kind::LOADED, .alterations = now().alterations.size(), .derived = true,
+                              .saved = now().config.output.saved_signals.size()},
+                             now().read_for_analysis(), measured, word, {ConvergenceStatus::SUCCESS, std::move(results_there)}, {});
+        plots.back().type = type;
+        plots.back().title = title;
+        current = plots.back();
+        last_analysis = "loaded";
+    }
+
+    void add_plot_with_result(AnalysisRequest request, const NetlistReading& netlist, std::size_t reading, const std::string& word,
+                              solvers::RequestedAnalysis&& values, std::vector<std::string> signals) {
+        const auto kind = request.kind;
+        auto& order = readings[reading]->config.control_sweeps.order;
         request.result = std::make_shared<solvers::RequestedAnalysis>(std::move(values));
-        const Plot plot{new_plot_name(word), kind, count(order, kind), source.reading, std::move(signals)};
+        const Plot plot{new_plot_name(word), kind, count(order, kind), reading, std::move(signals)};
         std::optional<solvers::NamedResults> named_there;
         if (const auto* spectrum = std::get_if<solvers::NamedResults>(&request.result->values)) named_there = *spectrum;
         results.emplace(plot.name, PlotResult(plot.name, netlist, request.result, nullptr, std::move(named_there)));
@@ -2347,6 +2385,8 @@ static void request_data_file(ControlBindings& bindings, const ControlCommand& c
 
     file.file = bindings.file_number(file.path, file.append);
     for (auto& [plot, signals] : parts) {
+        auto& written = bindings.plots_of_files[std::filesystem::path(file.path).lexically_normal()];
+        if (!std::ranges::contains(written, plot.name)) written.push_back(plot.name);
         auto& request = bindings.request_for_files(plot);
         file.plot_name = plot.kind ? plot.type : bindings.type_of(plot);
         file.plot_title = plot.kind ? plot.title : bindings.title_of(plot);
@@ -2362,6 +2402,88 @@ static void request_data_file(ControlBindings& bindings, const ControlCommand& c
             file.signals.assign(signals.begin(), others);
             signals.erase(signals.begin(), others);
             request.data_files.push_back(file);
+        }
+    }
+}
+
+// wrs2p [<file>]: the S-parameters of the sp before it, between two ports, in a Touchstone file
+static void request_touchstone_file(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    DataFileRequest file{.form = DataFileRequest::Form::TOUCHSTONE, .path = args.empty() ? "s_param.s2p" : args.front()};
+    if (!bindings.expand_file_name(file.path)) return;
+    const auto& current = bindings.current;
+    if (!current || current->kind != AnalysisRequest::Kind::SP) {
+        spdlog::warn("{}: it takes the results of sp, and {}; not written", cmd.raw_command,
+                     current ? "the current plot is " + current->name : "there is no analysis before it");
+        return;
+    }
+    const auto ports = bindings.result().netlist().config->sparam.ports.size();
+    if (ports != 2) {
+        spdlog::warn("{}: it takes two ports, and the netlist has {}: --touchstone writes a file of any number; not written", cmd.raw_command, ports);
+        return;
+    }
+    file.file = bindings.file_number(file.path, false);
+    bindings.request_of(*current).data_files.push_back(std::move(file));
+}
+
+// The name of a plot of load before its number, as ngspice-47 has it (run 2026-12-27): that of
+// the analysis whose title it begins like, tran of Transient Analysis (linearized)
+static std::string word_of_plot(const std::string& type) {
+    const auto begins_with = [&](std::string word) { return util::to_lower_copy(type).starts_with(util::to_lower_copy(std::move(word))); };
+    for (const auto& [kind, word] : ControlBindings::kPlotNames) {
+        const auto title = solvers::plot_title(kind);
+        if (begins_with(title.substr(0, title.find(' ')))) return word;
+    }
+    return begins_with("integrated noise") ? "noise" : begins_with("psd") ? "sp" : "unknown";
+}
+
+// What a plot of a raw file gives the commands
+static solvers::NamedResults results_of(const output::RawPlot& plot) {
+    solvers::NamedResults results{.scale = "op", .frequencies = {}, .signals = {}, .of_file = true};
+    auto first = plot.variables.begin();
+    if (plot.has_scale()) {
+        // v(v-sweep) and i(i-sweep) are v-sweep and i-sweep of dc
+        results.scale = util::to_lower_copy(first->name);
+        if (results.scale.ends_with("-sweep)")) results.scale = results.scale.substr(2, results.scale.size() - 3);
+        std::ranges::transform(first->values, std::back_inserter(results.frequencies), [](const Complex& x) { return x.real(); });
+        ++first;
+    }
+    for (; first != plot.variables.end(); ++first) {
+        results.signals.push_back(std::make_shared<ComputedWaveform>(ComputedWaveform{first->name, first->values, plot.complex, {}, first->quantity}));
+    }
+    return results;
+}
+
+// load <file> ...: each plot of a raw file becomes one here, and the last is the current one. The
+// program writes the files of this run behind all commands, so that they cannot be read here.
+static void load_files(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    if (args.empty()) spdlog::warn("load takes raw files, as in load ref.raw");
+    for (auto& path : args) {
+        if (!bindings.expand_file_name(path)) return;
+        const auto place = std::filesystem::path(path).lexically_normal();
+        if (const auto own = bindings.plots_of_files.find(place); own != bindings.plots_of_files.end()) {
+            spdlog::warn("load {}: this run writes the file, behind all commands: its signals are those of {}, as in setplot {}; left out", path,
+                         fmt::join(own->second, " and "), own->second.back());
+            continue;
+        }
+        std::vector<output::RawPlot> plots;
+        try {
+            plots = output::read_raw_plots(path);
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("load {}: {}; left out", path, e.what());
+            continue;
+        }
+        for (const auto& plot : plots) {
+            auto results = results_of(plot);
+            const bool known = results.scale == "time" || results.scale == "frequency" || results.scale.ends_with("-sweep");
+            const auto scale = util::to_upper_copy(results.scale);
+            bindings.add_loaded_plot(word_of_plot(plot.name), std::move(results), plot.name, plot.title);
+            const auto& name = bindings.current->name;
+            if (plot.has_scale() && !known) bindings.quantities[name][scale] = plot.variables.front().quantity;
+            bindings.write(fmt::format("load {}: {} is {}, {} point{}\n", path, name, plot.name, plot.points(), plot.points() == 1 ? "" : "s"));
         }
     }
 }
@@ -2789,14 +2911,24 @@ static void save_signals(ControlBindings& bindings, const ControlCommand& cmd) {
     else bindings.save(waveform_arguments(args, 0));
 }
 
-// The transient that linearize, fft and fourier take
+// Whether fft, psd, spec and fourier have the transient that they take, of tran or of load
+static bool on_transient(const ControlBindings& bindings, const std::string& command) {
+    const auto& current = bindings.current;
+    if (current && bindings.is_scale(*current, "time")) return true;
+    spdlog::warn("{}: it takes the results of a transient, and {}; left out", command,
+                 current ? "the current plot is " + current->name : "there is no analysis before it");
+    return false;
+}
+
+// That of linearize
 static const solvers::TransientResult* current_transient(const ControlBindings& bindings, const std::string& command) {
-    if (!bindings.current || bindings.current->kind != AnalysisRequest::Kind::TRAN) {
-        spdlog::warn("{}: it takes the results of a transient, and {}; left out", command,
-                     bindings.current ? "the current plot is " + bindings.current->name : "there is no analysis before it");
-        return nullptr;
+    if (!on_transient(bindings, command)) return nullptr;
+    const auto* transient = std::get_if<solvers::TransientResult>(&bindings.result().analysis().values);
+    if (!transient) {
+        spdlog::warn("{}: {} is of a file, and linearize takes a transient of the netlist: write linearize before the write of the file; left out",
+                     command, bindings.current->name);
     }
-    return &std::get<solvers::TransientResult>(bindings.result().analysis().values);
+    return transient;
 }
 
 // setscale [<signal>]: the values of a signal or variable of the current plot stand in place of
@@ -3026,7 +3158,7 @@ static void add_spectrum(ControlBindings& bindings, const ControlCommand& cmd) {
                             : "fft takes signals, as in fft v(b)");
         return;
     }
-    if (!current_transient(bindings, cmd.raw_command)) return;
+    if (!on_transient(bindings, cmd.raw_command)) return;
     const auto times = bindings.result().own_scale().x;
     if (!solvers::evenly_spaced(times)) {
         spdlog::warn("{}: the times of {} are not evenly spaced, so that it gives no spectrum: write linearize before it; left out",
@@ -3093,7 +3225,7 @@ static void print_fourier(ControlBindings& bindings, const ControlCommand& cmd) 
         spdlog::warn("{}: fourier takes a frequency and signals, as in fourier 1k v(b)", cmd.raw_command);
         return;
     }
-    if (!current_transient(bindings, cmd.raw_command)) return;
+    if (!on_transient(bindings, cmd.raw_command)) return;
     Real frequency = 0.0;
     try {
         frequency = bindings.evaluate(args.front());
@@ -3697,6 +3829,14 @@ static Flow execute_commands_range(
                 // directives of the netlist, whatever the block holds.
                 spdlog::info("QUIT: the rest of the .CONTROL block is skipped");
                 return {Flow::Kind::LEAVE};
+
+            case ControlCommandType::LOAD:
+                load_files(bindings, cmd);
+                break;
+
+            case ControlCommandType::WRS2P:
+                request_touchstone_file(bindings, cmd);
+                break;
 
             default:
                 spdlog::warn("Unknown command type: {}", cmd.raw_command);

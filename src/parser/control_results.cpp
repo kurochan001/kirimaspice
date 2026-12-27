@@ -1033,6 +1033,7 @@ PlotResult::PlotResult(std::string plot, NetlistReading netlist, std::shared_ptr
     : plot_(std::move(plot)), netlist_(std::move(netlist)), result_(std::move(result)), named_(std::move(named)), part_(part),
       names_{std::holds_alternative<solvers::TransientResult>(result_->values) ? WaveformScale{plot_, "time", "Time (s)", {}}
              : is_scale("frequency") ? WaveformScale{plot_, "frequency", "Frequency (Hz)", {}}
+             : is_scale("time") ? WaveformScale{plot_, "time", "Time (s)", {}}
              : named_ ? WaveformScale{plot_, named_->scale, named_->scale, {}} : WaveformScale{plot_, "op", "op", {}}} {
     if (!sweep) return;
     names_.name = sweep->scale_name();
@@ -1050,8 +1051,8 @@ std::size_t PlotResult::points() const {
 }
 
 bool PlotResult::is_scale(const std::string& name) const {
-    return (util::equals_icase(name, "time") && std::holds_alternative<solvers::TransientResult>(result_->values)) ||
-           (util::equals_icase(name, "frequency") && gives_waveforms() && !(named_ && named_->frequencies.empty()));
+    if (named_) return !named_->frequencies.empty() && util::equals_icase(name, named_->scale);
+    return util::equals_icase(name, std::holds_alternative<solvers::TransientResult>(result_->values) ? "time" : gives_waveforms() ? "frequency" : "");
 }
 
 bool PlotResult::is_ac() const { return std::holds_alternative<solvers::ACResult>(result_->values); }
@@ -1061,7 +1062,9 @@ bool PlotResult::gives_waveforms() const {
 }
 
 const char* PlotResult::place_of_complex() const {
-    return is_ac() ? " in AC" : std::holds_alternative<solvers::NamedResults>(result_->values) ? " of a spectrum" : "";
+    if (is_ac()) return " in AC";
+    const auto* own = std::get_if<solvers::NamedResults>(&result_->values);
+    return !own ? "" : own->of_file ? " in the file" : " of a spectrum";
 }
 
 std::string PlotResult::known_names() const {
@@ -1159,8 +1162,9 @@ ComputedWaveform PlotResult::values(const std::string& given, std::size_t first,
             if (whole) part.clear();
             else if (!part.empty()) whole = named_->find(text.front() + text.substr(open));
             if (!whole && open < text.size()) whole = named_->find(text.substr(open + 1, text.size() - open - 2));
+            if (!whole && named_->of_file) whole = named_->difference(text.front() + text.substr(open));
             if (!whole) {
-                const bool spectrum = std::is_same_v<std::decay_t<decltype(result)>, solvers::NamedResults>;
+                const bool spectrum = std::is_same_v<std::decay_t<decltype(result)>, solvers::NamedResults> && !named_->of_file;
                 throw std::runtime_error(fmt::format("{} is not in {}{}, which has {}", text, spectrum ? "the spectrum " : "", plot_, known_names()));
             }
             out.complex = part.empty() && whole->complex;

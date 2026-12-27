@@ -37,11 +37,30 @@ static std::string without_letter_of_element(const std::string& name) {
 }
 
 std::shared_ptr<const ComputedWaveform> NamedResults::find(const std::string& name) const {
-    for (const auto& wanted : {plain(name), without_letter_of_element(plain(name))}) {
+    std::vector<std::string> names{plain(name), without_letter_of_element(plain(name))};
+    if (of_file && name.find('(') == std::string::npos) {
+        for (const char* letter : {"v(", "i("}) names.push_back(letter + plain(name) + ")");
+    }
+    for (const auto& wanted : names) {
         const auto found = std::ranges::find(signals, wanted, [](const auto& known) { return plain(known->title); });
         if (found != signals.end()) return *found;
     }
     return nullptr;
+}
+
+std::shared_ptr<const ComputedWaveform> NamedResults::difference(const std::string& name) const {
+    const auto text = plain(name);
+    const auto comma = text.find(',');
+    if (!text.starts_with("v(") || !text.ends_with(')') || comma == std::string::npos) return nullptr;
+    const auto voltage = [&](const std::string& node) {
+        if (node == "0") return std::make_shared<const ComputedWaveform>(ComputedWaveform{"0", std::vector<Complex>(points())});
+        return find("v(" + node + ")");
+    };
+    const auto first = voltage(text.substr(2, comma - 2)), second = voltage(text.substr(comma + 1, text.size() - comma - 2));
+    if (!first || !second) return nullptr;
+    auto between = std::make_shared<ComputedWaveform>(ComputedWaveform{name, first->values, first->complex || second->complex, {}, "voltage"});
+    std::ranges::transform(first->values, second->values, between->values.begin(), std::minus{});
+    return between;
 }
 
 std::vector<std::string> NamedResults::names() const {
