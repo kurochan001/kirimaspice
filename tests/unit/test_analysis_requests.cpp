@@ -126,7 +126,7 @@ TEST(AnalysisRequests, OrderOfTheAnalyses) {
     EXPECT_EQ(order_of(".tf v(b) V1\n.op\n.control\ntf v(a) V1\nalter R1=2k\nrun\nalter R2=2k\nop\n.endc\n"),
               (Order{{Kind::TF, 1, 0}, {Kind::OP, 0, 1}, {Kind::TF, 0, 1}, {Kind::OP, 0, 2}}));
     EXPECT_EQ(order_of(".sp lin 1 1 1\n.tf v(b) V1\n.op\n.control\nsp lin 1 1 2\nalter R1=2k\nop\nsp lin 1 1 3\n.endc\n"),
-              (Order{{Kind::OP, 0, 1}, {Kind::SP, 0, 1}, {Kind::TF, 0, all}}));
+              (Order{{Kind::SP, 0, 0}, {Kind::OP, 0, 1}, {Kind::SP, 1, 1}, {Kind::TF, 0, all}}));
 }
 
 // The command reset reads the netlist again with what alterparam gave. The

@@ -291,12 +291,13 @@ TEST(ControlResults, WhereTheLinesStand) {
     ASSERT_EQ(sweeps.before_reset.size(), 1u);
     EXPECT_EQ(sweeps.before_reset[0].config->control_sweeps.order[0].text, "op\nstill op\n");
     EXPECT_EQ(sweeps.order[0].text, "v(b)[2] = 1.5\n");
-    // The last sp takes the place of the one before it, whose lines stay
+    // Each sp is an analysis of its own
     const Commands ports("op\nsp lin 1 1k 1k\necho one\nsp lin 1 2k 2k\necho two",
                          "t\nV1 a 0 0 portnum 1 z0 50\nR1 a b 50\nV2 b 0 0 portnum 2 z0 50\n");
-    ASSERT_EQ(ports.order().size(), 2u);
-    EXPECT_EQ(ports.order()[0].text, "one\n");
-    EXPECT_EQ(ports.order()[1].text, "two\n");
+    ASSERT_EQ(ports.order().size(), 3u);
+    EXPECT_EQ(ports.order()[0].text, "");
+    EXPECT_EQ(ports.order()[1].text, "one\n");
+    EXPECT_EQ(ports.order()[2].text, "two\n");
 }
 
 TEST(ControlResults, Echo) {
